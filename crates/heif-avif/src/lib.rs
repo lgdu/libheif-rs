@@ -108,14 +108,11 @@ fn run(
     {
         return Err(Unsupported("pixel depth"));
     }
+    // AV1 only signals a chroma position in the bitstream for 4:2:0.
+    // For 4:4:4, libheif accepts all non-reserved av1C positions alike.
     let chroma_position = header[2] & 3;
     if chroma_position == 3 {
         return Err(Invalid("reserved chroma position"));
-    }
-    // AV1 omits chroma_sample_position for 4:4:4. Accept the default
-    // (unknown) and the colocated value written by libheif for 4:4:4.
-    if format.chroma_divisor() == 1 && chroma_position == 1 {
-        return Err(Invalid("4:4:4 chroma position"));
     }
     let expected = Av1Config {
         format,

@@ -324,14 +324,20 @@ fn verify_444_chroma_position() {
     for mut data in [i444(), i444p10()] {
         let config = field(&data, b"av1C");
         let expected = decode_planar(&data).unwrap();
-        let flags = data[config + 2];
-        data[config + 2] = flags | 2; // colocated
-        assert_eq!(decode_planar(&data).unwrap().bytes, expected.bytes);
-        data[config + 2] = flags | 1; // vertical
-        assert_eq!(
-            decode_planar(&data).unwrap_err(),
-            DecodeError::Invalid("4:4:4 chroma position")
-        );
+        let rgb = decode(&data).unwrap().rgb;
+        let flags = data[config + 2] & !3;
+        for position in 0..=2 {
+            data[config + 2] = flags | position;
+            let planar = decode_planar(&data).unwrap();
+            assert_eq!(planar.format, expected.format);
+            assert_eq!(planar.source_color, expected.source_color);
+            assert_eq!(planar.bytes, expected.bytes);
+            assert_eq!(decode(&data).unwrap().rgb, rgb);
+        }
+        data[config + 2] = flags | 3;
+        let reserved = DecodeError::Invalid("reserved chroma position");
+        assert_eq!(decode_planar(&data).unwrap_err(), reserved);
+        assert_eq!(decode(&data).unwrap_err(), reserved);
     }
 }
 

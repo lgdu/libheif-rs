@@ -25,6 +25,23 @@ def main(directory):
         if expected != actual:
             raise SystemExit(f"{fmt} RGB8 mismatch")
         print(fmt, "RGB8 identical")
+        if fmt.startswith("yuv444"):
+            # Only these generated fixtures are used here. The chroma
+            # position has no matching bitstream field in AV1 4:4:4.
+            data = bytearray(sample.read_bytes())
+            flags = data.index(b"av1C") + 6
+            for position in range(4):
+                data[flags] = (data[flags] & ~3) | position
+                sample.write_bytes(data)
+                if check_output([reference, sample, VERSION]) != expected:
+                    raise SystemExit(f"{fmt} reference changed for position {position}")
+                result = run([rust, sample], capture_output=True)
+                if position == 3:
+                    if result.returncode != 1 or b"reserved chroma position" not in result.stderr:
+                        raise SystemExit(f"{fmt} review reserved chroma position behavior")
+                elif result.returncode or result.stdout != expected:
+                    raise SystemExit(f"{fmt} RGB8 mismatch for position {position}")
+            print(fmt, "positions 0-2 identical, reserved 3 rejected only by Rust")
 
 
 if __name__ == "__main__":
