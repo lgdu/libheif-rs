@@ -42,7 +42,22 @@ HEIC 的只读路径必须保留原输入，遇到奇数尺寸要准备补边平
 | AVIF Q80 | 718–166,342 B | 42.67–61.15 dB | 0.9946 | 0 B |
 | AVIF 无损 | 25,148–567,229 B | 全部零误差 | 1 | 0 B |
 
-输入格式为 `I400p12`、`I420p12`、`I422p12` 和 `I444p12`，低 12 位有效，小端 16 位字。AV1 的四种布局均使用 Professional Profile。HEIC 用 `heix`，12 位配置不写 `miaf`。x265 缺所需位深时返回 `UnsupportedBitDepth` 且不消耗原地输入。libaom 缺高位深能力时返回编码器错误。两者都不自动降位。本机后端均支持 12 位，缺失能力的分支未用裁剪后的后端实测。
+输入格式为 `I400p12`、`I420p12`、`I422p12` 和 `I444p12`，低 12 位有效，小端 16 位字。AV1 的四种布局均使用 Professional Profile。HEIC 用 `heix`，12 位配置不写 `miaf`。x265 缺所需位深时返回 `UnsupportedBitDepth` 且不消耗原地输入。libaom 缺高位深能力时返回编码器错误。两者都不自动降位。正式测量使用支持 12 位的后端。缺失能力时的行为用下述独立构建验证。
+
+### 后端只支持 8 位时的行为
+
+另行构建同一版本的 x265 4.1 和 libaom 3.12.1，均只启用 8 位。对 129×97 合成平面验证 3 条路径 × 4 种采样 × 3 种位深 × 2 种模式，共 72 项。24 项 8 位编码成功，48 项 10/12 位编码返回预期错误。HEIC 另查失败时原地输入的地址、容量和每个样本。此次只验证功能，未把这些构建用于性能对照。
+
+- [HEIC 测试](../crates/heif-heic/tests/encode.rs)使用单独构建的 x265，关闭 `HIGH_BIT_DEPTH`，不链接或加载额外的 Main10、Main12 或多位深库。
+- [AVIF 测试](../crates/heif-avif/tests/encode.rs)使用 `CONFIG_AV1_HIGHBITDEPTH=0` 的 libaom。8 位和多位深库要与各自的编译头文件及 ABI 匹配。
+
+在 Linux 上，将两个仅 8 位的共享库目录放在本次测试的动态库搜索路径最前面。常规测试仍使用多位深后端。
+
+```sh
+LD_LIBRARY_PATH=/path/to/x265-8:/path/to/aom-8 \
+  cargo test --locked --release -p heif-avif -p heif-heic --features encode \
+  --test encode eight_bit_only_backend -- --ignored --exact
+```
 
 ## 宽通道解码
 

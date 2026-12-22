@@ -588,3 +588,30 @@ fn upstream_odd_ispe_normal_orientation() {
     let visible = decode_planar(&file).unwrap();
     assert_eq!((visible.width, visible.height), (121, 99));
 }
+
+#[test]
+#[ignore = "requires a single-depth 8-bit x265 with no Main10 or Main12 libraries"]
+fn eight_bit_only_backend() {
+    for format in PLANAR_FORMATS {
+        let reference = planar(129, 97, format);
+        for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+            let mut input = planar(129, 97, format);
+            let cap = planar_input_capacity(129, 97, format).unwrap();
+            input.bytes.reserve_exact(cap - input.bytes.len());
+            let allocation = (input.bytes.as_ptr(), input.bytes.capacity());
+            let readonly = encode_planar(&reference, mode);
+            let consumed = encode_planar_in_place(&mut input, mode);
+            if format.bit_depth() == 8 {
+                let file = readonly.unwrap();
+                assert!(!file.is_empty() && file == consumed.unwrap());
+                assert!(input.bytes.is_empty());
+            } else {
+                let error = EncodeError::UnsupportedBitDepth(format.bit_depth());
+                assert_eq!(readonly.unwrap_err(), error);
+                assert_eq!(consumed.unwrap_err(), error);
+                assert!(input.bytes == reference.bytes);
+            }
+            assert_eq!((input.bytes.as_ptr(), input.bytes.capacity()), allocation);
+        }
+    }
+}

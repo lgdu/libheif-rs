@@ -368,3 +368,19 @@ fn upstream_odd_ispe_normal_orientation() {
     let visible = decode_planar(&file).unwrap();
     assert_eq!((visible.width, visible.height), (121, 99));
 }
+
+#[test]
+#[ignore = "requires libaom built with CONFIG_AV1_HIGHBITDEPTH=0"]
+fn eight_bit_only_backend() {
+    for (format, _) in PLANAR_CASES {
+        let input = planar(129, 97, format);
+        for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+            let encoded = encode_planar(&input, mode);
+            if format.bit_depth() == 8 {
+                assert!(!encoded.unwrap().is_empty());
+            } else {
+                assert_eq!(encoded.unwrap_err(), EncodeError::Codec);
+            }
+        }
+    }
+}
