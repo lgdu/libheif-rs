@@ -115,12 +115,14 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     const bool mono = (fixture && task.mode.rfind("gray", 0) == 0) || fmt.substr(0, 4) == "gray";
     const bool is422 = (fixture && task.mode.rfind("422", 0) == 0) || fmt.substr(0, 6) == "yuv422";
     const bool is444 = (fixture && task.mode.rfind("444", 0) == 0) || fmt.substr(0, 6) == "yuv444";
-    const bool ten = (fixture || native) && task.mode.find("10") != std::string::npos;
+    // 12-bit is restricted to reference-only HEIC fixture generation.
+    const int depth = fixture && task.mode.find("12") != std::string::npos ? 12 :
+                      (fixture || native) && task.mode.find("10") != std::string::npos ? 10 : 8;
     const bool planar = task.mode == "i420" || fixture || native, extracting = task.mode == "capture";
     if (width <= 0 || height <= 0) throw BenchError("invalid input dimensions");
     const auto cw = is444 ? width : width / 2 + width % 2;
     const auto ch = is422 || is444 ? height : height / 2 + height % 2;
-    const size_t bytes = ten ? 2 : 1;
+    const size_t bytes = depth > 8 ? 2 : 1;
     const size_t pixels = static_cast<size_t>(width) * height;
     if (input.size() != (planar ? bytes * (pixels + (mono ? 0 : 2ull * cw * ch)) : pixels * 3)) {
         throw BenchError("incorrect pixel buffer size");
@@ -147,7 +149,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     auto img = own(image, heif_image_release);
     auto* src = input.data();
     auto copy = [&](heif_channel channel, int w, int h, size_t row) {
-        check(heif_image_add_plane_safe(image, channel, w, h, ten ? 10 : 8,
+        check(heif_image_add_plane_safe(image, channel, w, h, depth,
                                         heif_context_get_security_limits(ctx.get())));
         size_t stride = 0;
         auto* dst = heif_image_get_plane2(image, channel, &stride);
@@ -156,12 +158,14 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
         meter::Caller caller;
 #endif
         for (int y = 0; y < h; ++y, src += row) {
-            if (native && ten) {
-                // Raw files store low-aligned little-endian words. libheif
-                // expects host order. This is part of the caller's input fill.
+            if (depth > 8) {
+                // Raw files use little-endian words. Reference-only fixture
+                // inputs and libheif use native order.
                 for (size_t x = 0; x < row; x += 2) {
-                    const uint16_t sample = src[x] | (uint16_t(src[x+1]) << 8);
-                    if (sample > 1023) throw BenchError("invalid 10-bit input sample");
+                    uint16_t sample;
+                    if (fixture) std::memcpy(&sample, src + x, sizeof(sample));
+                    else sample = src[x] | (uint16_t(src[x+1]) << 8);
+                    if (sample >= (1u << depth)) throw BenchError("input sample exceeds declared bit depth");
                     std::memcpy(dst + y * stride + x, &sample, sizeof(sample));
                 }
             } else {
@@ -228,9 +232,10 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     auto handle = own(primary, heif_image_handle_release);
     const auto bits = heif_image_handle_get_luma_bits_per_pixel(primary);
     // Bitstream capture is depth-independent. The I420 diagnostics still
-    // require 8-bit input and reject 10-bit pictures before conversion.
-    const bool allow_10bit = task.mode == "rgb" || native_planes || extracting;
-    if (heif_image_handle_has_alpha_channel(primary) || (bits != 8 && !(allow_10bit && bits == 10))) {
+    // require 8-bit input and reject wider pictures before conversion.
+    const bool wide = bits == 10 || bits == 12;
+    const bool allow_wide = task.mode == "rgb" || native_planes || extracting;
+    if (heif_image_handle_has_alpha_channel(primary) || (bits != 8 && !(allow_wide && wide))) {
         throw BenchError("unsupported primary image depth or alpha");
     }
 
@@ -294,29 +299,29 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
         }
         // The wide-plane wire format is low-aligned little-endian u16 even
         // when the library stores samples in a different host byte order.
-        Bytes little_endian(task.fd >= 0 && bits == 10 ? size_t(task.width) * 2 : 0);
+        Bytes little_endian(task.fd >= 0 && wide ? size_t(task.width) * 2 : 0);
         for (int i = 0; i < count; ++i) {
             const auto channel = channels[i];
             const int w = i && layout != heif_chroma_444 ? (task.width + 1) / 2 : task.width;
             const int h = i && layout == heif_chroma_420 ? (task.height + 1) / 2 : task.height;
-            const size_t row = size_t(w) * (bits == 10 ? 2 : 1);
+            const size_t row = size_t(w) * (wide ? 2 : 1);
             length += row * h;
             const auto stride = strides[i];
             const auto* pixels = data[i];
             if (!pixels || stride < row ||
                 heif_image_get_width(image, channel) != w || heif_image_get_height(image, channel) != h ||
                 heif_image_get_bits_per_pixel_range(image, channel) != bits ||
-                heif_image_get_bits_per_pixel(image, channel) != (bits == 10 ? 16 : 8)) {
+                heif_image_get_bits_per_pixel(image, channel) != (wide ? 16 : 8)) {
                 throw BenchError("invalid planar layout");
             }
             if (task.fd >= 0) {
                 for (int y = 0; y < h; ++y) {
                     const auto* source = pixels + y * stride;
-                    if (bits == 10) {
+                    if (wide) {
                         for (size_t x = 0; x < row; x += 2) {
                             uint16_t sample;
                             std::memcpy(&sample, source + x, sizeof(sample));
-                            if (sample > 1023) throw BenchError("invalid 10-bit sample");
+                            if (sample >= (1u << bits)) throw BenchError("sample exceeds declared bit depth");
                             little_endian[x] = uint8_t(sample);
                             little_endian[x+1] = uint8_t(sample >> 8);
                         }

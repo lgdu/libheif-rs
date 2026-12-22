@@ -59,6 +59,7 @@ pub fn encode_with_threads(
 /// Provide tightly packed Y, then U and V if present, with 8-bit samples
 /// or 10-bit samples in the low bits of little-endian words. Chroma sizes
 /// round up on subsampled axes. For RGB identity coding see [`encode_lossless`].
+/// Twelve-bit formats are supported only for decoding.
 /// [`EncodeMode::Lossless`] preserves every source sample. Lossy quality
 /// is in 0..=100. Dimensions and padding limits are as in [`encode`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
@@ -77,6 +78,7 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
 }
 
 /// Minimum total capacity in bytes for [`encode_planar_in_place`].
+/// Only 8- and 10-bit formats are accepted.
 /// The encoder rounds each side up to an even size of at least 64.
 /// Reserve this capacity but fill only the tightly packed visible planes.
 pub fn planar_input_capacity(
@@ -84,6 +86,7 @@ pub fn planar_input_capacity(
     height: u32,
     format: Format,
 ) -> Result<usize, EncodeError> {
+    check_planar_depth(format)?;
     let (w, h) = storage_dimensions(width, height)?;
     Ok(in_place::capacity(w, h, format))
 }
@@ -240,6 +243,13 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
     Ok((w, h))
 }
 
+fn check_planar_depth(format: Format) -> Result<(), EncodeError> {
+    match format.bit_depth() {
+        8 | 10 => Ok(()),
+        _ => Err(EncodeError::Invalid("encoding bit depth")),
+    }
+}
+
 enum Input<'a> {
     Rgb(&'a [u8]),
     Planar(&'a [u8], Format),
@@ -330,6 +340,9 @@ fn encode_input(
     use EncodeError::*;
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
+    }
+    if let Input::Planar(_, format) | Input::InPlace(_, format) = &input {
+        check_planar_depth(*format)?;
     }
     let quality = match mode {
         EncodeMode::Lossy(q) if q <= 100 => u32::from(q),

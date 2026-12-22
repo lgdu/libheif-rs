@@ -18,8 +18,8 @@ const fn mask(block: usize, channel: usize) -> [i8; 32] {
 
 // Expand 32 luma samples to 96 bytes without constructing chroma planes.
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn mono(dst: &mut Vec<u8>, y: &[u8], ten: bool) {
-    let bytes = if ten { 2 } else { 1 };
+pub(super) unsafe fn mono<const SHIFT: i32>(dst: &mut Vec<u8>, y: &[u8]) {
+    let bytes = if SHIFT != 0 { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
     let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
@@ -28,9 +28,9 @@ pub(super) unsafe fn mono(dst: &mut Vec<u8>, y: &[u8], ten: bool) {
     unsafe {
         for x in (0..n).step_by(32) {
             let ptr = y.as_ptr().add(x * bytes);
-            let gray = if ten {
-                let lo = _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.cast()));
-                let hi = _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.add(32).cast()));
+            let gray = if SHIFT != 0 {
+                let lo = _mm256_srli_epi16::<SHIFT>(_mm256_loadu_si256(ptr.cast()));
+                let hi = _mm256_srli_epi16::<SHIFT>(_mm256_loadu_si256(ptr.add(32).cast()));
                 _mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(lo, hi))
             } else {
                 _mm256_loadu_si256(ptr.cast())
@@ -39,18 +39,18 @@ pub(super) unsafe fn mono(dst: &mut Vec<u8>, y: &[u8], ten: bool) {
         }
         dst.set_len(dst.len() + 3 * n);
     }
-    super::mono_row(super::scalar_buffer(dst, width - n), &y[n * bytes..], ten);
+    super::mono_row::<SHIFT>(super::scalar_buffer(dst, width - n), &y[n * bytes..]);
 }
 
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn row<const TEN: bool>(
+pub(super) unsafe fn row<const SHIFT: i32>(
     dst: &mut Vec<u8>,
     y: &[u8],
     u: &[u8],
     v: &[u8],
     coeff: [i32; 4],
 ) {
-    let bytes = if TEN { 2 } else { 1 };
+    let bytes = if SHIFT != 0 { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
     let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
@@ -66,14 +66,14 @@ pub(super) unsafe fn row<const TEN: bool>(
         let blue = _mm256_set1_epi16(b as i16);
         let green = _mm256_set1_epi32((gu & 0xffff) | (gv << 16));
         let load16 = |ptr: *const u8| {
-            if TEN {
-                _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.cast()))
+            if SHIFT != 0 {
+                _mm256_srli_epi16::<SHIFT>(_mm256_loadu_si256(ptr.cast()))
             } else {
                 _mm256_cvtepu8_epi16(_mm_loadu_si128(ptr.cast()))
             }
         };
         for x in (0..n).step_by(32) {
-            let y8 = if TEN {
+            let y8 = if SHIFT != 0 {
                 let ptr = y.as_ptr().add(x * 2);
                 let packed = _mm256_packus_epi16(load16(ptr), load16(ptr.add(32)));
                 _mm256_permute4x64_epi64::<0xd8>(packed)
@@ -112,7 +112,7 @@ pub(super) unsafe fn row<const TEN: bool>(
         // The spare slice above guarantees capacity for all n pixels.
         dst.set_len(dst.len() + 3 * n);
     }
-    super::full_row::<TEN>(
+    super::full_row::<SHIFT>(
         super::scalar_buffer(dst, width - n),
         &y[n * bytes..],
         &u[n / 2 * bytes..],
@@ -144,7 +144,7 @@ unsafe fn store_rgb(out: *mut u8, red: __m256i, green: __m256i, blue: __m256i) {
 }
 
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
+pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
     dst: &mut Vec<u8>,
     y: &[u8],
     u: &[u8],
@@ -152,7 +152,7 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
     [r, gu, gv, b]: [f32; 4],
     full: bool,
 ) {
-    let bytes = if TEN { 2 } else { 1 };
+    let bytes = if SHIFT != 0 { 2 } else { 1 };
     let div = if SUB { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
@@ -163,9 +163,9 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
     // samples and 4 or 8 chroma samples per channel, with unaligned loads.
     // Each output block holds all 96 bytes produced by store_rgb.
     unsafe {
-        let scale = if TEN { 4.0 } else { 1.0 };
+        let scale = (1 << SHIFT) as f32;
         let load = |p: *const u8, double: bool| {
-            let values = match (TEN, double) {
+            let values = match (SHIFT != 0, double) {
                 (true, true) => {
                     let four = _mm_loadl_epi64(p.cast());
                     _mm256_cvtepu16_epi32(_mm_unpacklo_epi16(four, four))
@@ -188,14 +188,10 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
             }
         };
         // Match the reference's order of operations. Shift only after
-        // rounding to a 10-bit RGB integer in the limited-range path.
+        // rounding to an RGB integer at source depth.
         let round = |f| {
             let rounded = _mm256_cvttps_epi32(_mm256_add_ps(f, _mm256_set1_ps(0.5)));
-            if TEN {
-                _mm256_srai_epi32::<2>(rounded)
-            } else {
-                rounded
-            }
+            _mm256_srai_epi32::<SHIFT>(rounded)
         };
         let eight = |i: usize| {
             let luma = load(y.as_ptr().add(i * bytes), false);
@@ -233,7 +229,7 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
         // The spare slice above guarantees capacity for all n pixels.
         dst.set_len(dst.len() + 3 * n);
     }
-    super::float_row::<TEN, SUB>(
+    super::float_row::<SHIFT, SUB>(
         super::scalar_buffer(dst, width - n),
         &y[n * bytes..],
         &u[n / div * bytes..],

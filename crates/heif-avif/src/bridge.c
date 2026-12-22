@@ -25,19 +25,22 @@ static void borrowed(const uint8_t *data, void *cookie) {
 static int picture_layout(const Dav1dPicture *picture) {
     const Dav1dSequenceHeader *seq = picture->seq_hdr;
     if (!seq || !seq->still_picture || seq->layout != picture->p.layout ||
-        seq->hbd > 1 || picture->p.bpc != 8 + 2 * seq->hbd ||
+        seq->hbd > 2 || picture->p.bpc != 8 + 2 * seq->hbd ||
         seq->monochrome != (picture->p.layout == DAV1D_PIXEL_LAYOUT_I400)) {
         return 0;
     }
+    // dav1d's hbd is 0, 1 or 2 for 8, 10 or 12 bits. Profile 2 covers
+    // every 12-bit layout and all 4:2:2 pictures.
+    const int twelve_bit = seq->hbd == 2;
     switch (picture->p.layout) {
     case DAV1D_PIXEL_LAYOUT_I400:
-        return seq->profile == 0 && seq->ss_hor && seq->ss_ver ? 400 : 0;
+        return seq->profile == (twelve_bit ? 2 : 0) && seq->ss_hor && seq->ss_ver ? 400 : 0;
     case DAV1D_PIXEL_LAYOUT_I420:
-        return seq->profile == 0 && seq->ss_hor && seq->ss_ver ? 420 : 0;
+        return seq->profile == (twelve_bit ? 2 : 0) && seq->ss_hor && seq->ss_ver ? 420 : 0;
     case DAV1D_PIXEL_LAYOUT_I422:
         return seq->profile == 2 && seq->ss_hor && !seq->ss_ver ? 422 : 0;
     case DAV1D_PIXEL_LAYOUT_I444:
-        return seq->profile == 1 && !seq->ss_hor && !seq->ss_ver ? 444 : 0;
+        return seq->profile == (twelve_bit ? 2 : 1) && !seq->ss_hor && !seq->ss_ver ? 444 : 0;
     default:
         return 0;
     }

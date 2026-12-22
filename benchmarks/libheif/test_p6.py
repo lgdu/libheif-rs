@@ -23,16 +23,16 @@ class NativeLayouts(unittest.TestCase):
             for codec in ("heic", "avif"):
                 case = codec + "-decode"
                 layouts = p6.NEW_LAYOUTS + (("yuv444p", "yuv444p10le") if codec == "heic" else ())
-                for fmt in layouts:
+                for fmt in (*layouts, *p6.TWELVE_BIT):
                     for pattern in ("gradient", "limited"):
                         with self.subTest(codec=codec, fmt=fmt, pattern=pattern):
                             path = Path(folder) / f"{fmt}-{pattern}.{codec}"
                             getattr(p6, codec)(path, fmt, w, h, pattern)
-                            pixels = w * h if fmt.startswith("gray") else (w + 2*((w+1)//2))*h
-                            if fmt.startswith("yuv444"):
-                                pixels = 3*w*h
-                            depth = 10 if "10" in fmt else 8
-                            expected = pixels * (2 if depth == 10 else 1)
+                            depth = run.fidelity.NATIVE_LAYOUT[fmt][0]
+                            dx = 1 if "444" in fmt else 2
+                            dy = 2 if "420" in fmt else 1
+                            chroma = 0 if fmt.startswith("gray") else ((w+dx-1)//dx)*((h+dy-1)//dy)
+                            expected = (w*h + 2*chroma) * (2 if depth > 8 else 1)
                             with path.open("rb") as source, tempfile.TemporaryFile() as native, \
                                     tempfile.TemporaryFile() as independent:
                                 run.once(args, case, source, size, native, "verify-native")
@@ -44,16 +44,49 @@ class NativeLayouts(unittest.TestCase):
                                 *nclx, bits, layout = run.PLANE_HEADER.unpack(native.read(run.PLANE_HEADER.size))
                                 self.assertEqual(run.PLANE_FORMATS[bits, layout], fmt)
                                 self.assertEqual(nclx, [1, 1, 1, 0] if pattern == "limited" else [1, 13, 6, 1])
-                                if depth == 10:
-                                    self.assertTrue(any(v & 3 for v in native.read()[::2]))
-                                for mode in ("verify-native", "verify-borrowed"):
+                                if depth > 8:
+                                    samples = native.read()
+                                    self.assertTrue(any(v & 3 for v in samples[::2]))
+                                    self.assertLess(max(samples[1::2]), 1 << (depth - 8))
+                                    if depth == 12:
+                                        self.assertGreater(max(samples[1::2]), 3)
+                                if depth == 12:
+                                    with tempfile.TemporaryFile() as tmp, self.assertRaisesRegex(
+                                            RuntimeError, "unsupported primary"):
+                                        run.once(args, case, source, size, tmp, "verify420")
+                                for mode in ("verify-native", "verify-borrowed", "verify-planar-into"):
                                     with tempfile.TemporaryFile() as rust:
-                                        run.rust_once(args, case, source, size, mode, rust)
+                                        run.rust_once(args, case, source, size, mode, rust, buffer_bytes=expected)
                                         run.require_same(native, rust, mode)
                                 with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as rust:
                                     run.once(args, case, source, size, rgb)
                                     run.rust_once(args, case, source, size, "verify-rgb", rust)
                                     run.require_same(rgb, rust, "RGB8")
+
+    def test_seventh_inputs_and_output_order(self):
+        modes = ["RGB8", "planar", "planar-into", "borrowed"]
+        with tempfile.TemporaryDirectory() as folder, patch.object(p6, "PICTURES", [(65, 67, "gradient")]):
+            root = Path(folder)
+            jobs = list(p6.prepare(root, "seventh-decode"))
+            self.assertEqual(len(jobs), 32)
+            self.assertEqual({(case, spec["format"]) for _, case, _, spec in jobs},
+                             {(codec + "-decode", fmt) for codec in ("heic", "avif")
+                              for fmt in ("gray12le", "yuv420p12le", "yuv422p12le", "yuv444p12le")})
+            self.assertEqual(len({spec["sha256"] for *_, spec in jobs}), 8)
+
+            def result(output, name, case, options, spec, batch, cpu):
+                return {"name": name, "cpu": cpu, "batch": batch}
+
+            with patch.object(p6, "measure", side_effect=result) as call:
+                p6.batches(root, jobs, [1, 2])
+            for i in range(0, len(jobs), 4):
+                spec = jobs[i][3]
+                trials = [c for c in call.call_args_list if c.args[4]["sha256"] == spec["sha256"]]
+                self.assertEqual([c.args[4]["path"] for c in trials], modes + modes[::-1])
+                self.assertEqual({c.kwargs["cpu"] for c in trials}, {1 + (i // 4) % 2})
+                for c in trials:
+                    mode = c.args[4]["path"]
+                    self.assertEqual(c.args[3][2:], [] if mode == "RGB8" else ["--" + mode])
 
     def test_sixth_buffer_costs_and_paired_order(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(p6, "PICTURES", [(65, 67, "gradient")]):

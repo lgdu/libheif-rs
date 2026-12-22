@@ -136,7 +136,11 @@ struct Task {
                mode == "422" || mode == "422-limited" ||
                mode == "422p10" || mode == "422p10-limited" ||
                mode == "444" || mode == "444-limited" ||
-               mode == "444p10" || mode == "444p10-limited";
+               mode == "444p10" || mode == "444p10-limited" ||
+               mode == "gray12" || mode == "gray12-limited" ||
+               mode == "420p12" || mode == "420p12-limited" ||
+               mode == "422p12" || mode == "422p12-limited" ||
+               mode == "444p12" || mode == "444p12-limited";
     }
     bool hevc() const { return name.compare(0, 4, "heic") == 0; }
     bool encoding() const { return name.compare(5, 6, "encode") == 0; }

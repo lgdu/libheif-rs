@@ -73,6 +73,9 @@ pub fn prepare_planar(
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Cow<'_, [u8]>, PixelError> {
+    if format.bit_depth() == 12 {
+        return Err(PixelError::Layout);
+    }
     let (w, h, stride, rows) = geometry(width, height, padded_width, padded_height)?;
     let tight = (w, h) == (stride, rows);
     let (dx, dy) = (format.chroma_divisor(), format.chroma_divisor_y());

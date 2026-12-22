@@ -168,12 +168,16 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
     let format = match (header[16] & 3, header[17] & 7, header[18] & 7) {
         (0, 0, 0) => Format::I400,
         (0, 2, 2) => Format::I400p10,
+        (0, 4, 4) => Format::I400p12,
         (1, 0, 0) => Format::I420,
         (1, 2, 2) => Format::I420p10,
+        (1, 4, 4) => Format::I420p12,
         (2, 0, 0) => Format::I422,
         (2, 2, 2) => Format::I422p10,
+        (2, 4, 4) => Format::I422p12,
         (3, 0, 0) => Format::I444,
         (3, 2, 2) => Format::I444p10,
+        (3, 4, 4) => Format::I444p12,
         _ => return Err(Unsupported("hvcC pixel format")),
     };
     if item.pixel_depths.is_some_and(|d| {

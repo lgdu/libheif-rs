@@ -21,33 +21,42 @@ pub enum Format {
     I400,
     /// 10-bit monochrome, one 16-bit word per sample.
     I400p10,
+    /// 12-bit monochrome, one 16-bit word per sample.
+    I400p12,
     /// 8-bit 4:2:0.
     I420,
     /// 10-bit 4:2:0, one 16-bit word per sample.
     I420p10,
+    /// 12-bit 4:2:0, one 16-bit word per sample.
+    I420p12,
     /// 8-bit 4:2:2.
     I422,
     /// 10-bit 4:2:2, one 16-bit word per sample.
     I422p10,
+    /// 12-bit 4:2:2, one 16-bit word per sample.
+    I422p12,
     /// 8-bit 4:4:4.
     I444,
     /// 10-bit 4:4:4, one 16-bit word per sample.
     I444p10,
+    /// 12-bit 4:4:4, one 16-bit word per sample.
+    I444p12,
 }
 
 impl Format {
     /// Chroma format identifier shared by the encoders and the HEVC SPS.
     pub fn chroma_id(self) -> u8 {
         match self {
-            Self::I400 | Self::I400p10 => 0,
-            Self::I420 | Self::I420p10 => 1,
-            Self::I422 | Self::I422p10 => 2,
-            Self::I444 | Self::I444p10 => 3,
+            Self::I400 | Self::I400p10 | Self::I400p12 => 0,
+            Self::I420 | Self::I420p10 | Self::I420p12 => 1,
+            Self::I422 | Self::I422p10 | Self::I422p12 => 2,
+            Self::I444 | Self::I444p10 | Self::I444p12 => 3,
         }
     }
 
     pub fn bit_depth(self) -> u8 {
         match self {
+            Self::I400p12 | Self::I420p12 | Self::I422p12 | Self::I444p12 => 12,
             Self::I400p10 | Self::I420p10 | Self::I422p10 | Self::I444p10 => 10,
             Self::I400 | Self::I420 | Self::I422 | Self::I444 => 8,
         }
@@ -60,7 +69,7 @@ impl Format {
     /// Monochrome pictures contain only Y.
     pub fn plane_count(self) -> usize {
         match self {
-            Self::I400 | Self::I400p10 => 1,
+            Self::I400 | Self::I400p10 | Self::I400p12 => 1,
             _ => 3,
         }
     }
@@ -68,7 +77,12 @@ impl Format {
     /// Horizontal subsampling factor. Round up when computing chroma width.
     pub fn chroma_divisor(self) -> usize {
         match self {
-            Self::I420 | Self::I420p10 | Self::I422 | Self::I422p10 => 2,
+            Self::I420
+            | Self::I420p10
+            | Self::I420p12
+            | Self::I422
+            | Self::I422p10
+            | Self::I422p12 => 2,
             _ => 1,
         }
     }
@@ -76,7 +90,7 @@ impl Format {
     /// Vertical subsampling factor. Round up when computing chroma height.
     pub fn chroma_divisor_y(self) -> usize {
         match self {
-            Self::I420 | Self::I420p10 => 2,
+            Self::I420 | Self::I420p10 | Self::I420p12 => 2,
             _ => 1,
         }
     }
@@ -128,7 +142,7 @@ fn populate_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
 }
 
 /// A single live YUV picture. Return only visible, initialized rows as
-/// bytes. 10-bit samples occupy the low bits of native-endian u16 words.
+/// bytes. 10- and 12-bit samples occupy the low bits of native-endian u16 words.
 pub trait Planes {
     fn row(&self, plane: usize, row: usize) -> &[u8];
 }
@@ -169,7 +183,7 @@ impl PlanarInfo {
 
 /// Read-only native samples, valid only inside the decoder callback.
 ///
-/// Rows omit stride padding. A 10-bit sample occupies the low ten bits of
+/// Rows omit stride padding. A 10- or 12-bit sample occupies the low bits of
 /// a **native-endian** word. Read it with `u16::from_ne_bytes`. For owned,
 /// little-endian storage use `decode_planar` or `decode_planar_into`.
 pub struct PlaneView<'a> {
@@ -308,7 +322,7 @@ pub struct Image {
 
 /// Visible Y, then U and V if present, tightly packed in top-down rows.
 /// 4:2:2 halves chroma width and 4:2:0 halves both dimensions, rounding up.
-/// 10-bit samples occupy the low bits of little-endian u16 words.
+/// 10- and 12-bit samples occupy the low bits of little-endian u16 words.
 #[derive(Debug)]
 pub struct PlanarImage {
     pub width: u32,
@@ -369,7 +383,7 @@ pub fn render(
 }
 
 /// Convert a live frame or copy its visible planes in Y, U, V order.
-/// The packed planar representation uses little-endian words for 10 bits.
+/// The packed planar representation uses little-endian words for 10 or 12 bits.
 pub fn render_format(
     planes: &impl Planes,
     width: u32,
@@ -427,12 +441,16 @@ mod tests {
         for (format, len) in [
             (Format::I400, 15),
             (Format::I400p10, 30),
+            (Format::I400p12, 30),
             (Format::I420, 27),
             (Format::I420p10, 54),
+            (Format::I420p12, 54),
             (Format::I422, 33),
             (Format::I422p10, 66),
+            (Format::I422p12, 66),
             (Format::I444, 45),
             (Format::I444p10, 90),
+            (Format::I444p12, 90),
         ] {
             assert_eq!(PlanarInfo::required_bytes(5, 3, format), Some(len));
             assert_eq!(

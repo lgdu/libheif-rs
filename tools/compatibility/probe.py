@@ -14,8 +14,10 @@ def main(directory):
     run(["cc", "-Wall", "-Werror", Path(__file__).with_name("decode.c"),
          "-I" + str(install / "include"), "-L" + str(install / "lib"),
          "-Wl,-rpath," + str(install / "lib"), "-lheif", "-o", reference], check=True)
-    for fmt in ("gray", "gray10le", "yuv420p", "yuv420p10le",
-                "yuv422p", "yuv422p10le", "yuv444p", "yuv444p10le"):
+    for fmt in ("gray", "gray10le", "gray12le",
+                "yuv420p", "yuv420p10le", "yuv420p12le",
+                "yuv422p", "yuv422p10le", "yuv422p12le",
+                "yuv444p", "yuv444p10le", "yuv444p12le"):
         sample = directory / f"{fmt}.avif"
         run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
              f"testsrc2=size=128x96:rate=1,format={fmt}", "-frames:v", "1",

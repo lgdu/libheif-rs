@@ -11,11 +11,13 @@ DECODERS = {"avif-encode": "libaom-av1", "heic-encode": "hevc"}
 
 # Layout identifiers match the verify-native wire header, independent of
 # HEVC's chroma_format_idc values.
-PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le",
-                 (8, 1): "yuv444p", (10, 1): "yuv444p10le",
-                 (8, 2): "yuv422p", (10, 2): "yuv422p10le",
-                 (8, 3): "gray", (10, 3): "gray10le"}
+PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le", (12, 0): "yuv420p12le",
+                 (8, 1): "yuv444p", (10, 1): "yuv444p10le", (12, 1): "yuv444p12le",
+                 (8, 2): "yuv422p", (10, 2): "yuv422p10le", (12, 2): "yuv422p12le",
+                 (8, 3): "gray", (10, 3): "gray10le", (12, 3): "gray12le"}
 NATIVE_LAYOUT = {fmt: info for info, fmt in PLANE_FORMATS.items()}
+# Wider decode fixtures must not silently extend Rust encoder acceptance.
+ENCODE_FORMATS = tuple(fmt for fmt, (depth, _) in NATIVE_LAYOUT.items() if depth in (8, 10))
 
 
 def plane_sizes(size, fmt):
@@ -30,7 +32,7 @@ def plane_sizes(size, fmt):
 
 def raw_size(size, fmt):
     depth, _ = NATIVE_LAYOUT[fmt]
-    return sum(w*h for w, h in plane_sizes(size, fmt)) * (2 if depth == 10 else 1)
+    return sum(w*h for w, h in plane_sizes(size, fmt)) * (2 if depth > 8 else 1)
 
 
 def dependencies(case):
@@ -45,13 +47,13 @@ def dependencies(case):
 
 
 def planar_pattern(dest, size, kind, fmt):
-    """Deterministic full-range native samples, including all ten bits."""
+    """Deterministic full-range native samples, including the low bits."""
     import numpy as np
     if fmt not in NATIVE_LAYOUT or kind not in ("gradient", "noise"):
         raise ValueError("unsupported planar pattern")
-    ten = NATIVE_LAYOUT[fmt][0] == 10
-    peak = 1023 if ten else 255
-    dtype = "<u2" if ten else "u1"
+    depth = NATIVE_LAYOUT[fmt][0]
+    peak = (1 << depth) - 1
+    dtype = "<u2" if depth > 8 else "u1"
     rng = np.random.default_rng(42)
     for plane, (width, height) in enumerate(plane_sizes(size, fmt)):
         x = np.arange(width, dtype=np.int64)

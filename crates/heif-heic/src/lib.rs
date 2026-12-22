@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Decode a single opaque 8- or 10-bit HEIC picture from an in-memory file.
+//! Decode a single opaque 8-, 10- or 12-bit HEIC picture from an in-memory file.
 //! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
 //! Rust reads the container, validates HEVC framing and returns RGB8 or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
-//! feature adds lossy and lossless encoding with x265 for full-range inputs
-//! in those layouts, as well as RGB8. No libheif linkage is required.
+//! feature adds lossy and lossless encoding with x265 for full-range 8- and
+//! 10-bit inputs in those layouts, plus RGB8. No libheif linkage is required.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
@@ -66,13 +66,14 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 
 /// Decode the visible planes with one libde265 worker thread, preserving
 /// the source bit depth and chroma sampling. Monochrome returns only Y.
+/// Each 10- or 12-bit sample occupies the low bits of a little-endian u16.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
 }
 
 /// Decode into a reusable slice with one libde265 worker thread. The output
-/// matches [`decode_planar`] byte for byte, including little-endian 10-bit
-/// samples. Visible rows are copied directly from the decoder picture.
+/// matches [`decode_planar`] byte for byte, including little-endian 10- and
+/// 12-bit samples. Visible rows are copied directly from the decoder picture.
 ///
 /// Only the first [`PlanarInfo::byte_len`] bytes are written. Use
 /// [`PlanarInfo::required_bytes`] for known visible dimensions and format.
@@ -95,8 +96,9 @@ fn run_into(
 }
 
 /// Borrow the visible libde265 rows during a single callback, without
-/// copying the frame. Uses one worker thread. Ten-bit samples occupy the
-/// low bits of native-endian words. Use [`decode_planar`] for owned planes.
+/// copying the frame. Uses one worker thread. Each 10- or 12-bit sample
+/// occupies the low bits of a native-endian u16. Use [`decode_planar`] for
+/// owned planes.
 ///
 /// The decoder releases the picture when the callback returns or unwinds.
 /// Row slices cannot escape the callback.

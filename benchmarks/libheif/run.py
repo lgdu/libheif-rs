@@ -32,10 +32,10 @@ CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
 PLANE_FORMATS = fidelity.PLANE_FORMATS
-PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010",
-                "yuv444p": "I444", "yuv444p10le": "I410",
-                "yuv422p": "I422", "yuv422p10le": "I210",
-                "gray": "Y8", "gray10le": "Y10"}
+PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010", "yuv420p12le": "I012",
+                "yuv444p": "I444", "yuv444p10le": "I410", "yuv444p12le": "I412",
+                "yuv422p": "I422", "yuv422p10le": "I210", "yuv422p12le": "I212",
+                "gray": "Y8", "gray10le": "Y10", "gray12le": "Y12"}
 PLANE_HEADER = struct.Struct(">HHHBBB")  # NCLX, depth, layout
 NUMA_WARNINGS = {
     "x265 [error]: unable to set thread affinity for NUMA node mask",
@@ -61,7 +61,7 @@ def arguments():
     source.add_argument("--rgb-dir", type=Path, help="local RGB JPEG, PNG or PPM files (Pillow)")
     source.add_argument("--raw-input", type=Path, help="one planar frame with --size and --input-format")
     parser.add_argument("--size", type=dimensions, metavar="WxH", help="dimensions of --raw-input")
-    parser.add_argument("--input-format", choices=("rgb24", *fidelity.NATIVE_LAYOUT),
+    parser.add_argument("--input-format", choices=("rgb24", *fidelity.ENCODE_FORMATS),
                         help="paired encoder input, default rgb24, native planes use full-range NCLX 1/13/6")
     parser.add_argument("--pattern", choices=["gradient", "noise", "limited"], default="gradient",
                         help="synthetic gradient/checkerboard, seeded RGB noise or limited BT.709 gradient")
@@ -93,7 +93,7 @@ def arguments():
     args = parser.parse_args()
     args.core_only = not (args.compare_codecs or args.end_to_end)
     if args.in_place and (not args.compare_rust or set(args.case or []) != {"heic-encode"} or
-                          args.input_format not in fidelity.NATIVE_LAYOUT):
+                          args.input_format not in fidelity.ENCODE_FORMATS):
         parser.error("--in-place requires --compare-rust --case heic-encode and a native --input-format")
     if args.lossless or args.input_format or args.raw_input:
         if not args.compare_rust or not args.case or any(case not in RUST_ENCODERS for case in args.case):
@@ -140,6 +140,8 @@ def pixel_mode(args):
 
 def encode_mode(args):
     fmt = getattr(args, "input_format", "rgb24")
+    if fmt != "rgb24" and fmt not in fidelity.ENCODE_FORMATS:
+        raise RuntimeError("unsupported encoder input format")
     mode = "rgb" if fmt == "rgb24" else "native-" + fmt
     return mode + ("-lossless" if getattr(args, "lossless", False) else "")
 
@@ -359,7 +361,7 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
 
 def verify_planes(args, case, stream, size, reference=None):
     # Compare native samples after any clean-aperture crop. Converting to
-    # I420 first could conceal differences in chroma or the two low bits.
+    # I420 first could conceal differences in chroma or low sample bits.
     mode = "verify-native"
     with (nullcontext(reference) if reference is not None else tempfile.TemporaryFile()) as planes, \
             tempfile.TemporaryFile() as actual:

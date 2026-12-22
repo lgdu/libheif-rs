@@ -64,6 +64,7 @@ fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
         Format::I420 | Format::I420p10 => width.div_ceil(2) * height.div_ceil(2),
         Format::I422 | Format::I422p10 => width.div_ceil(2) * height,
         Format::I444 | Format::I444p10 => width * height,
+        _ => unreachable!("the encoder supports 8- and 10-bit planes"),
     };
     let samples = width * height + 2 * chroma;
     let mut bytes = Vec::new();
@@ -82,6 +83,40 @@ fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
         format,
         source_color: YUV,
         bytes,
+    }
+}
+
+#[test]
+fn reject_12bit_input_before_preparing_or_encoding_planes() {
+    for (format, samples) in [
+        (Format::I400p12, 15),
+        (Format::I420p12, 27),
+        (Format::I422p12, 33),
+        (Format::I444p12, 45),
+    ] {
+        let mut image = PlanarImage {
+            width: 5,
+            height: 3,
+            source_color: YUV,
+            format,
+            bytes: vec![0; samples * 2],
+        };
+        let error = EncodeError::Invalid("encoding bit depth");
+        for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+            assert_eq!(encode_planar(&image, mode), Err(error));
+            #[cfg(feature = "bench")]
+            {
+                use heif_avif::bench;
+                let mut timer = bench::Timing::default();
+                assert_eq!(
+                    bench::encode_planar(&image.bytes, 5, 3, format, mode, 1, Some(&mut timer)),
+                    Err(error)
+                );
+                assert_eq!(timer.calls, 0);
+            }
+        }
+        image.bytes.clear();
+        assert_eq!(encode_planar(&image, EncodeMode::Lossless), Err(error));
     }
 }
 

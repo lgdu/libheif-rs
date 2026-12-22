@@ -18,10 +18,10 @@ fn write_header(out: &mut impl Write, color: Nclx, format: Option<Format>) -> io
     out.write_all(&[u8::from(color.full_range)])?;
     if let Some(format) = format {
         let layout = match format {
-            Format::I420 | Format::I420p10 => 0,
-            Format::I444 | Format::I444p10 => 1,
-            Format::I422 | Format::I422p10 => 2,
-            Format::I400 | Format::I400p10 => 3,
+            Format::I420 | Format::I420p10 | Format::I420p12 => 0,
+            Format::I444 | Format::I444p10 | Format::I444p12 => 1,
+            Format::I422 | Format::I422p10 | Format::I422p12 => 2,
+            Format::I400 | Format::I400p10 | Format::I400p12 => 3,
         };
         out.write_all(&[format.bit_depth(), layout])?;
     }

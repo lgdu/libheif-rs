@@ -172,7 +172,7 @@ impl heif_pixels::Planes for Planes<'_> {
         let offset = row * self.frame.stride[chroma] as usize;
         // SAFETY: dav1d owns this live picture through the callback. checked_planes
         // checked the actual layout, pointers, byte strides and extent arithmetic.
-        // 10-bit samples are native-endian words with the low 10 bits in use.
+        // Wide samples use the low 10 or 12 bits of a native-endian word.
         unsafe { std::slice::from_raw_parts(ptr.add(offset), self.row_bytes[chroma]) }
     }
 }
@@ -185,12 +185,16 @@ fn checked_planes<'a, F, T>(f: &'a Frame, req: &Request<F, T>) -> Result<Planes<
     let format = match (f.depth, f.layout) {
         (8, 400) => Format::I400,
         (10, 400) => Format::I400p10,
+        (12, 400) => Format::I400p12,
         (8, 420) => Format::I420,
         (10, 420) => Format::I420p10,
+        (12, 420) => Format::I420p12,
         (8, 422) => Format::I422,
         (10, 422) => Format::I422p10,
+        (12, 422) => Format::I422p12,
         (8, 444) => Format::I444,
         (10, 444) => Format::I444p10,
+        (12, 444) => Format::I444p12,
         _ => return Err(DecodeError::Unsupported("AV1 picture layout")),
     };
     // AV1 only signals chroma_sample_position for subsampled 4:2:0.

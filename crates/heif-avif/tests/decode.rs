@@ -70,7 +70,7 @@ fn field(data: &[u8], tag: &[u8; 4]) -> usize {
 }
 
 #[test]
-fn reject_invalid_dimensions_and_unsupported_depth() {
+fn reject_invalid_dimensions_and_inconsistent_depth() {
     let mut data = image();
     let ispe = field(&data, b"ispe");
     data[ispe + 7] = 6;
@@ -215,6 +215,187 @@ fn i444p10() -> Vec<u8> {
     ))
 }
 
+// Lossless 5x3 Professional profile AVIFs. For each plane p, sample
+// (x,y) is given by samples_12bit below. YUV and mono use libheif
+// 1.23.7 + libaom 3.12.1, speed 6, tune ssim, NCLX 1/13/6 full.
+fn i400p12() -> Vec<u8> {
+    hex(concat!(
+        "0000001c6674797061766966000000006d696631617669666d696166000000e8",
+        "6d657461000000000000002168646c7200000000000000007069637400000000",
+        "00000000000000000000000022696c6f63000000004440000100010000000001",
+        "0c0001000000000000004c0000002369696e6600000000000100000015696e66",
+        "65020000000001000061763031000000000e7069746d00000000000100000068",
+        "69707270000000496970636f0000000c6176314381407c0000000013636f6c72",
+        "6e636c780001000d000680000000146973706500000000000000050000000300",
+        "00000e7069786900000000010c0000001769706d610000000000000001000104",
+        "81020304000000546d64617412000a08580864c780868350323e100046f3c7ff",
+        "fffeb6d565d5515e6ef821018e7346b016d85761d116337279b53dd089bd9058",
+        "ccd2eb2a1defd163371e24c6fcdabbd503508707eb370888"
+    ))
+}
+
+fn i420p12() -> Vec<u8> {
+    hex(concat!(
+        "0000001c6674797061766966000000006d696631617669666d696166000000ea",
+        "6d657461000000000000002168646c7200000000000000007069637400000000",
+        "00000000000000000000000022696c6f63000000004440000100010000000001",
+        "0e000100000000000000960000002369696e6600000000000100000015696e66",
+        "65020000000001000061763031000000000e7069746d0000000000010000006a",
+        "697072700000004b6970636f0000000c6176314381406c0000000013636f6c72",
+        "6e636c780001000d000680000000146973706500000000000000050000000300",
+        "0000107069786900000000030c0c0c0000001769706d61000000000000000100",
+        "0104810203040000009e6d64617412000a09580864c680868370803286011000",
+        "004741d9ffffffb9b5696fe6978e66876a4393f96bd658141f741634d99ecd1a",
+        "0416726358d331b70a57dbf1634d97e77052c65f2ebc7c218769cd878b83d55c",
+        "401fec2a7fff84670b99cc0218f091ef091bd4d194a197c99bd7a8a817848dea",
+        "2b0b63068cd1707f2be0b16a6a9100231b9c3331acefd686d2f06a3d59d3ec19",
+        "98d67510"
+    ))
+}
+
+fn i422p12() -> Vec<u8> {
+    hex(concat!(
+        "0000001c6674797061766966000000006d696631617669666d696166000000ea",
+        "6d657461000000000000002168646c7200000000000000007069637400000000",
+        "00000000000000000000000022696c6f63000000004440000100010000000001",
+        "0e000100000000000000940000002369696e6600000000000100000015696e66",
+        "65020000000001000061763031000000000e7069746d0000000000010000006a",
+        "697072700000004b6970636f0000000c6176314381406a0000000013636f6c72",
+        "6e636c780001000d000680000000146973706500000000000000050000000300",
+        "0000107069786900000000030c0c0c0000001769706d61000000000000000100",
+        "0104810203040000009c6d64617412000a08580864c680868362328501100000",
+        "47c692ffffffadb5597554579bbe0840639cd1ac05b615d874458cdc9e6d4f74",
+        "226f64163334baca877bf458cdc78931bf36aef540d421c1facdc221e168e7bd",
+        "2bfef83bffa2a93adfc2cfb6b3c657cf44ac69d2c6210778c01678cdde339ec5",
+        "b0dac3c986ffca9fe9ae603eb8bf602a792b5e9ad2e3712e1c439c2f6555d6e7",
+        "0d50"
+    ))
+}
+
+fn i444p12() -> Vec<u8> {
+    hex(concat!(
+        "0000001c6674797061766966000000006d696631617669666d696166000000ea",
+        "6d657461000000000000002168646c7200000000000000007069637400000000",
+        "00000000000000000000000022696c6f63000000004440000100010000000001",
+        "0e000100000000000000b90000002369696e6600000000000100000015696e66",
+        "65020000000001000061763031000000000e7069746d0000000000010000006a",
+        "697072700000004b6970636f0000000c617631438140620000000013636f6c72",
+        "6e636c780001000d000680000000146973706500000000000000050000000300",
+        "0000107069786900000000030c0c0c0000001769706d61000000000000000100",
+        "010481020304000000c16d64617412000a08580864c68086834432aa01100000",
+        "fb6704fffffe706cd4f3fbbdbaf629a60da565712342613db3227b835eb56668",
+        "8d491083b4a4194c2bcfe20ed72c2ccb6601250fff5cbe1af09086ceac466581",
+        "5b4ccba782a34b163f380f7e1ccba903e498967fffffffffd509545a61ca1fa2",
+        "387c27810c17b386d65bc47386def28adfb62bca2acd6f359be2958af735bdd5",
+        "81e889b0c7e2341df9845233f9d2366153747b5a094293e54ac75b5ba1547592",
+        "5bdfb2a7596170"
+    ))
+}
+
+// FFmpeg 7.1.5 with gbrp12le, libaom-av1 -crf 0 -still-picture 1
+// -cpu-used 6 -color_range pc -colorspace rgb.
+fn gbrp12() -> Vec<u8> {
+    hex(concat!(
+        "0000001c667479706176696600000000617669666d6966316d696166000000f9",
+        "6d657461000000000000002f68646c7200000000000000007069637400000000",
+        "00000000000000005069637475726548616e646c6572000000000e7069746d00",
+        "00000000010000001e696c6f6300000000440000010001000000010000011d00",
+        "0000b30000002869696e660000000000010000001a696e666502000000000100",
+        "0061763031436f6c6f72000000006a697072700000004b6970636f0000001469",
+        "737065000000000000000500000003000000107069786900000000030c0c0c00",
+        "00000c617631438140600000000013636f6c726e636c78000200020000800000",
+        "001769706d61000000000000000100010401028304000000bb6d6461740a0858",
+        "0864de8086801032a6011000004952bffffffff631e3ee6965f2d7a6fe02f330",
+        "127e7e5aa66286797b6fd2276d43be1079e5e6732c4eb3fe6797b6b58e3ea03a",
+        "b360958434eb79b4f01277e6bf0303ffb54f03850d7dbbe6693adc0cdc0d39fa",
+        "7a1b15d8cf9bac900d3aa6ed6f072e004835387673cd6a23023dffffffffff28",
+        "30e8ad1da8e05fe8101e46bca029776613d3297791386d076904e1b0a27cec8b",
+        "0bb397f289f8b37830ac3e2cce9b97be"
+    ))
+}
+
+fn samples_12bit((cw, ch): (u16, u16)) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (p, w, h) in [(0, 5, 3), (1, cw, ch), (2, cw, ch)] {
+        for y in 0..h {
+            for x in 0..w {
+                let sample = (4095 - p * 1109 + x * 797 + y * 1303 + x * y * 13) & 4095;
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+    }
+    bytes
+}
+
+#[test]
+fn decode_12bit_professional_preserves_samples_and_matches_reference_rgb() {
+    // RGB8 from libheif 1.23.7 + dav1d 1.5.1, with and without the
+    // container full-range flag set. Neither case changes native samples.
+    for (mut data, format, chroma, matrix, full, limited) in [
+        (
+            i400p12(),
+            Format::I400p12,
+            (0, 0),
+            6,
+            "ffffff313131636363959595c7c7c7515151848484b6b6b6e9e9e91b1b1ba2a2a2d6d6d60909093d3d3d707070",
+            "ffffff313131636363959595c7c7c7515151848484b6b6b6e9e9e91b1b1ba2a2a2d6d6d60909093d3d3d707070",
+        ),
+        (
+            i420p12(),
+            Format::I420p12,
+            (3, 2),
+            6,
+            "f0f3ff2225989a22ffcc54ffffaa194245b87578ebed75ffffa8ff960000ff9800ffcc08b30000e7000000b155",
+            "ffffff16199ea017ffda51ffffb4103b3ec37679feff78ffffb3ff9c0000ff9f00ffdb00bb0000f7000000bb53",
+        ),
+        (
+            i422p12(),
+            Format::I422p12,
+            (3, 3),
+            6,
+            "f0f3ff2225999a22ffcc54ffffa91ab44600e77900ff7642ffa975005c0111f86544ff99002927005c5b6f59e9",
+            "ffffff16199ea017ffda51ffffb410bd4000f87b00ff793effb47900580005ff6541ffa1001c1a0058576f56fb",
+        ),
+        (
+            i444p12(),
+            Format::I444p12,
+            (5, 3),
+            6,
+            "f0f3ff6800f1e0450000f94068f6cab44600ff431040f79cbaf4ff3400b511f8658cf5f40800828300ffff4400",
+            "ffffff6600fff03f0000ff3a6affd9bd4000ff3e033cffa5c8ffff2900bd05ff6593ffff0000838500ffff3f00",
+        ),
+        (
+            gbrp12(),
+            Format::I444p12,
+            (5, 3),
+            0,
+            "75ffbaa731ecd8631e0a95503cc781c6510cf9843e2cb6715ee9a3911bd618a25d4bd6907f09c4b23df7e5702b",
+            "73ffc3ac27fbe56110009b4932d682d04c00ff873520c26f59fda9930de209ab5844e7937e00ceb934fff4701f",
+        ),
+    ] {
+        let nclx = field(&data, b"nclx");
+        for (full_range, rgb) in [(true, full), (false, limited)] {
+            if !full_range {
+                data[nclx + 6] = 0;
+            }
+            let planar = decode_planar(&data).unwrap();
+            assert_eq!((planar.width, planar.height), (5, 3));
+            assert_eq!(planar.source_color.matrix, matrix);
+            assert_eq!(planar.source_color.full_range, full_range);
+            assert_eq!(planar.format, format);
+            assert_eq!(planar.bytes, samples_12bit(chroma));
+            let image = decode(&data).unwrap();
+            assert_eq!(image.source_color, planar.source_color);
+            assert_eq!(
+                image.rgb,
+                hex(rgb),
+                "{format:?} matrix {matrix} full {full_range}"
+            );
+            assert_eq!(decode_with_threads(&data, 2).unwrap().rgb, image.rgb);
+        }
+    }
+}
+
 #[test]
 fn decode_extended_formats_at_odd_sizes() {
     for (data, format, yuv, rgb) in [
@@ -350,6 +531,10 @@ fn verify_pixel_depths_and_optional_pixi() {
         (i420p10(), Format::I420p10),
         (i422p10(), Format::I422p10),
         (i444p10(), Format::I444p10),
+        (i400p12(), Format::I400p12),
+        (i420p12(), Format::I420p12),
+        (i422p12(), Format::I422p12),
+        (i444p12(), Format::I444p12),
     ] {
         let pixi = field(&data, b"pixi");
         data[pixi + 4 + format.plane_count()] = 8;
@@ -364,7 +549,12 @@ fn verify_pixel_depths_and_optional_pixi() {
 
 #[test]
 fn require_one_pixi_channel_for_monochrome_and_three_for_color() {
-    for (mut data, profile, flags) in [(i400(), 2, 0x08), (i422(), 0, 0x1c)] {
+    for (mut data, profile, flags) in [
+        (i400(), 2, 0x08),
+        (i422(), 0, 0x1c),
+        (i400p12(), 2, 0x68),
+        (i422p12(), 2, 0x7c),
+    ] {
         let config = field(&data, b"av1C");
         data[config + 1..config + 3].copy_from_slice(&[profile << 5, flags]);
         assert_eq!(
@@ -387,10 +577,13 @@ fn reject_unsupported_av1_configurations() {
         (1, 0x48), // 10-bit 4:2:2 in profile 1
         (1, 0x1c), // monochrome in profile 1
         (0, 0x10), // monochrome without the inferred subsampling flags
-        (2, 0x7c), // 12-bit monochrome
-        (2, 0x6c), // 12-bit 4:2:0
-        (2, 0x68), // 12-bit 4:2:2
-        (2, 0x60), // 12-bit 4:4:4
+        (0, 0x7c), // 12-bit monochrome in profile 0
+        (0, 0x6c), // 12-bit 4:2:0 in profile 0
+        (1, 0x68), // 12-bit 4:2:2 in profile 1
+        (1, 0x60), // 12-bit 4:4:4 in profile 1
+        (2, 0x28), // twelve_bit without high_bitdepth
+        (2, 0x70), // 12-bit monochrome without inferred subsampling
+        (2, 0x64), // unsupported vertical-only subsampling
     ] {
         data[config + 1] = profile << 5;
         data[config + 2] = flags;
@@ -418,6 +611,17 @@ fn verify_coded_layout_depth_and_chroma_position() {
         (i444p10(), 1, 0, 8),
         (i420p10(), 1, 0x40, 10),
         (i444(), 1, 0x40, 10),
+        (i400p10(), 2, 0x7c, 12),
+        (i420p10(), 2, 0x6c, 12),
+        (i422p10(), 2, 0x68, 12),
+        (i444p10(), 2, 0x60, 12),
+        (i400p12(), 0, 0x5c, 10),
+        (i420p12(), 0, 0x4c, 10),
+        (i422p12(), 2, 0x48, 10),
+        (i444p12(), 1, 0x40, 10),
+        (i420p12(), 2, 0x68, 12),
+        (i422p12(), 2, 0x60, 12),
+        (i444p12(), 2, 0x6c, 12),
     ] {
         let config = field(&data, b"av1C");
         let pixi = field(&data, b"pixi");
@@ -426,27 +630,42 @@ fn verify_coded_layout_depth_and_chroma_position() {
         data[pixi + 5..pixi + 5 + channels].fill(depth);
         let error = DecodeError::Invalid("av1C and coded format");
         assert_eq!(decode_planar(&data).unwrap_err(), error);
+        assert_eq!(
+            with_decoded_planes(&data, |_| panic!("invalid frame")),
+            Err::<(), _>(error)
+        );
         let mut output = [42; 128];
         assert_eq!(decode_planar_into(&data, &mut output), Err(error));
         assert_eq!(output, [42; 128]);
     }
-    let mut data = i420p10();
-    let config = field(&data, b"av1C");
-    data[config + 2] |= 1;
-    assert_eq!(
-        decode(&data).unwrap_err(),
-        DecodeError::Invalid("av1C and coded format")
-    );
-    data[config + 2] |= 2;
-    assert_eq!(
-        decode(&data).unwrap_err(),
-        DecodeError::Invalid("reserved chroma position")
-    );
+    for mut data in [i420p10(), i420p12()] {
+        let config = field(&data, b"av1C");
+        data[config + 2] |= 1;
+        assert_eq!(
+            decode(&data).unwrap_err(),
+            DecodeError::Invalid("av1C and coded format")
+        );
+        data[config + 2] |= 2;
+        assert_eq!(
+            decode(&data).unwrap_err(),
+            DecodeError::Invalid("reserved chroma position")
+        );
+    }
 }
 
 #[test]
 fn ignore_non_reserved_chroma_positions_outside_420() {
-    for mut data in [i400(), i400p10(), i422(), i422p10(), i444(), i444p10()] {
+    for mut data in [
+        i400(),
+        i400p10(),
+        i400p12(),
+        i422(),
+        i422p10(),
+        i422p12(),
+        i444(),
+        i444p10(),
+        i444p12(),
+    ] {
         let config = field(&data, b"av1C");
         let expected = decode_planar(&data).unwrap();
         let rgb = decode(&data).unwrap().rgb;
@@ -486,7 +705,8 @@ fn reject_inconsistent_coded_planes_despite_valid_444_metadata() {
     }
 }
 
-fn all_layouts() -> [Vec<u8>; 8] {
+fn all_layouts() -> impl Iterator<Item = Vec<u8>> {
+    let twelve = [i400p12(), i420p12(), i422p12(), i444p12(), gbrp12()];
     [
         i400(),
         i400p10(),
@@ -497,12 +717,18 @@ fn all_layouts() -> [Vec<u8>; 8] {
         i444(),
         i444p10(),
     ]
+    .into_iter()
+    .chain(twelve.into_iter().flat_map(|full| {
+        let mut limited = full.clone();
+        limited[field(&full, b"nclx") + 6] = 0;
+        [full, limited]
+    }))
 }
 
 #[test]
 fn reusable_output_matches_owned_planes_and_preserves_unused_bytes() {
     let mut buffer = [0u8; 128];
-    // The byte slice may begin on an odd address even for 10-bit output.
+    // The byte slice may begin on an odd address even for 16-bit words.
     let start = 1 + buffer.as_ptr().align_offset(2);
     for data in all_layouts() {
         let owned = decode_planar(&data).unwrap();

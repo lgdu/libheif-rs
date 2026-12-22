@@ -57,6 +57,7 @@ pub(super) fn avif(
         Format::I420 | Format::I420p10 => (0, 0x0c),
         Format::I422 | Format::I422p10 => (2, 0x0a),
         Format::I444 | Format::I444p10 => (1, 0x02),
+        _ => return Err(EncodeError::Packet),
     };
     let flags = sampling | if format.bit_depth() == 10 { 0x40 } else { 0 };
     let seq_level = level(payload, profile).ok_or(EncodeError::Packet)?;

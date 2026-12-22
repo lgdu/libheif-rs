@@ -208,7 +208,7 @@ fn reject_inconsistent_ten_bit_signalling() {
         decode_planar(&data).unwrap_err(),
         DecodeError::Unsupported("pixel depth")
     );
-    for format in [[3, 2, 0], [1, 2, 0], [1, 0, 2], [1, 4, 4]] {
+    for format in [[3, 2, 0], [1, 2, 0], [1, 0, 2], [1, 6, 6]] {
         let mut data = original.clone();
         data[config + 16..config + 19].copy_from_slice(&format);
         assert_eq!(
@@ -577,7 +577,209 @@ fn reject_inconsistent_chroma_and_plane_count() {
     );
 }
 
-fn all_layouts() -> [Vec<u8>; 8] {
+// HEVC units from synthetic 5x3 full-range NCLX 1/13/6 planes, encoded
+// losslessly with libheif 1.23.7 and x265 4.1 (medium, one frame thread).
+// RGB8 bytes were independently decoded by libheif 1.23.7.
+struct Probe12 {
+    format: Format,
+    config: &'static str,
+    vps: &'static str,
+    sps: &'static str,
+    pps: &'static str,
+    idr: &'static str,
+    rgb: &'static str,
+}
+
+const PROBES_12: [Probe12; 4] = [
+    Probe12 {
+        format: Format::I400p12,
+        config: "01040800000099f800000000fff000fcfcfcfc00000f03",
+        vps: "40010c01ffff04080000030099f80000030000ffba0240",
+        sps: "42010104080000030099f80000030000ffc08204114a5baaba6b9b808683020000030032000003000210",
+        pps: "4401c1718912",
+        idr: concat!(
+            "2801ae0b702c76fc331fffff73459ee659fbe596de3c9de98f61130df955e041be119363",
+            "934e1f0ae2af863934e445d651726694dd2803fe8bfd0fe6fc2f85f85f03b7e1be1bccf2",
+            "7e1be1bd8f57f9a728bfec19a1e2ccbee49f5c00618071c0",
+        ),
+        rgb: "0000000606060c0c0c1212121818180303030a0a0a1010101616161c1c1c0707070e0e0e1414141b1b1b212121",
+    },
+    Probe12 {
+        format: Format::I420p12,
+        config: "01040800000099b800000000fff000fcfdfcfc00000f03",
+        vps: "40010c01ffff04080000030099b80000030000ffba0240",
+        sps: "42010104080000030099b80000030000ffa02081045296eaae9ae6e021a0c08000000c800000030084",
+        pps: "4401c1718912",
+        idr: concat!(
+            "2801af05b821e3b606a3ffffee68b3dccb3f7cb2dbc793bd31ec2261bf2abc0837c2326c",
+            "7269c3e15c55f0c7269c88baca2e4cd29ba5007fd17fa1fcdf85f0bf0be076fc37c3799e",
+            "4fc37c37b1eafeeadffff2276bfffff5faffafc03af6135d46569396cdc59c6f5a4e5b42",
+            "f7f99d9d2d6d0bdfe67794adfe678b244fff63dd003ffab3ff55ffd4ffe9ffe8ffe2bfe4",
+            "afe8ffe2cfd23f92ff8b3f48fdabf48fc258be3921b1f5e0cf482cd523e08525d65e5750",
+            "df27ee8006ac",
+        ),
+        rgb: "0e0d001413002213002819003718001110001817002617002c1d003b1c001b1000221700301700371e00471c00",
+    },
+    Probe12 {
+        format: Format::I422p12,
+        config: "010408000000993800000000fff000fcfefcfc00000f03",
+        vps: "40010c01ffff04080000030099380000030000ffba0240",
+        sps: "42010104080000030099380000030000ffb02081045296eaae9ae6e021a0c08000000c800000030084",
+        pps: "4401c1718912",
+        idr: concat!(
+            "2801af05b821e3d0db194fffffb9a2cf732cfdf2cb6f1e4ef4c7b08986fcaaf020df08c9",
+            "b1c9a70f857157c31c9a7222eb28b9334a6e9401ff45fe87f37e17c2fc2f81dbf0df0de6",
+            "793f0df0dec7abfbab7ffff615afffffd4b89ea565eca22ddac74d80d3603609d5cee75a",
+            "7dd69f76d0bdfe67674b59d2d794ae2c913fff91b20099f5d93eb9f38e4db67553085308",
+            "438ab40d48ce48ce39c411e8f9b6f9b6996ebb223ff90d9233e3144bdf7db23143df63b4",
+            "dd0de3e0a0027a",
+        ),
+        rgb: "0e0c00141200231200291800381800180c001e12002d1200331800421800210c002812003712003e18004d1800",
+    },
+    Probe12 {
+        format: Format::I444p12,
+        config: "010408000000983800000000fff000fcfffcfc00000f03",
+        vps: "40010c01ffff04080000030098380000030000ffba0240",
+        sps: "42010104080000030098380000030000ff900410208a52dd55d35cdc043418100000030190000003001080",
+        pps: "4401c17030609120",
+        idr: concat!(
+            "2801af05b821e3d2ff3107fffffd247ffa47ffeaabff507ff525ff5f3ff577ff5afff5f5",
+            "ff6c3ff63bff679ff6c3ff6fdff741ff7be543ffffb0ad7ffffe722fd4acbd9445bb58e4",
+            "7229b01b04eae773a3f7eb4fbb685eff33aaa5ece96bca5716489fffc8d9004cfb9b13d7",
+            "3e71c9b6ceab782e98421c55a06abec24671ce208f49a087cdb4cb75b515400ffa2ff43f",
+            "9bf0be17e17c0edf86f86f33c9f86f86f63d516bd9f6c401677d36f79734a8b51951674e",
+            "a55cd5c60d4055cd5ca463b06233f401e74eb69994142ea5d85d47c5a194993fab901949",
+            "94564fedfe5ceaf696affb9d79e9544f54f74e773ceba3000b58006140",
+        ),
+        rgb: "0e0c001d0c002c0b003a0b00490b00180c00270c00360b00450b00540a00210c00310b00400b00500b005f0a00",
+    },
+];
+
+impl Probe12 {
+    fn file(&self) -> Vec<u8> {
+        // The writer supports an 8/10-bit pixi. Use its high-depth container
+        // layout, then set pixi to the actual depth of the 12-bit NALs.
+        let mut file = heif_core::SingleImage::Heic {
+            config: hex(self.config).try_into().unwrap(),
+            parameters: [&hex(self.vps), &hex(self.sps), &hex(self.pps)],
+            nals: &[&hex(self.idr)],
+            padded_size: (64, 64),
+        }
+        .mux_planar(5, 3, 10, self.format.chroma_id())
+        .unwrap();
+        let depth = payload(&file, b"pixi") + 5;
+        file[depth..depth + self.format.plane_count()].fill(12);
+        file
+    }
+
+    fn expected(&self, left: usize, top: usize, width: usize, height: usize) -> Vec<u8> {
+        // Same low-bit pattern as the 12-bit reference probe.
+        let mut packed = Vec::new();
+        for plane in 0..self.format.plane_count() {
+            let (dx, dy) = match (plane, self.format) {
+                (0, _) => (1, 1),
+                (_, Format::I420p12) => (2, 2),
+                (_, Format::I422p12) => (2, 1),
+                _ => (1, 1),
+            };
+            let (x0, y0) = (left / dx, top / dy);
+            for y in y0..y0 + height.div_ceil(dy) {
+                for x in x0..x0 + width.div_ceil(dx) {
+                    let v = (plane * 1109 + x * 97 + y * 63 + x * y * 3) & 4095;
+                    packed.extend_from_slice(&(v as u16).to_le_bytes());
+                }
+            }
+        }
+        packed
+    }
+}
+
+#[test]
+fn twelve_bit_planes_and_rgb_match_reference() {
+    let color = Nclx {
+        primaries: 1,
+        transfer: 13,
+        matrix: 6,
+        full_range: true,
+    };
+    for probe in &PROBES_12 {
+        let data = probe.file();
+        let planar = decode_planar(&data).unwrap();
+        assert_eq!((planar.width, planar.height), (5, 3));
+        assert_eq!(planar.format, probe.format);
+        assert_eq!(planar.source_color, color);
+        assert_eq!(planar.bytes, probe.expected(0, 0, 5, 3));
+        let rgb = decode_with_threads(&data, 2).unwrap();
+        assert_eq!(rgb.source_color, color);
+        assert_eq!(rgb.rgb, hex(probe.rgb));
+    }
+}
+
+#[test]
+fn twelve_bit_crops_use_whole_samples_on_each_plane() {
+    for probe in &PROBES_12 {
+        let mut file = probe.file();
+        let clap = payload(&file, b"clap");
+        let (left, top) = match probe.format {
+            Format::I420p12 => (2, 2),
+            Format::I422p12 => (2, 1),
+            _ => (1, 1),
+        };
+        // Keep an odd-width right-hand crop with a non-zero origin.
+        for (offset, value) in [(0, 3i32), (8, 1), (16, 2 * left - 61), (24, 2 * top - 63)] {
+            file[clap + offset..clap + offset + 4].copy_from_slice(&value.to_be_bytes());
+        }
+        let expected = probe.expected(left as usize, top as usize, 3, 1);
+        let mut output = vec![0; expected.len()];
+        let info = decode_planar_into(&file, &mut output).unwrap();
+        assert_eq!((info.width, info.height, info.format), (3, 1, probe.format));
+        assert_eq!(output, expected);
+        if left == 2 {
+            file[clap + 16..clap + 20].copy_from_slice(&(-59i32).to_be_bytes());
+            assert!(matches!(
+                decode_planar_into(&file, &mut output),
+                Err(DecodeError::Unsupported(_))
+            ));
+            assert_eq!(output, expected);
+        }
+    }
+}
+
+#[test]
+fn reject_conflicting_twelve_bit_signalling() {
+    let probe = &PROBES_12[1];
+    let mut file = probe.file();
+    let config = payload(&file, b"hvcC");
+    let depths = payload(&file, b"pixi") + 5;
+    file[config + 18] = 0xfa;
+    assert_eq!(
+        decode_planar(&file).unwrap_err(),
+        DecodeError::Unsupported("hvcC pixel format")
+    );
+    file[config + 17] = 0xfa;
+    assert_eq!(
+        decode_planar(&file).unwrap_err(),
+        DecodeError::Unsupported("pixel depth")
+    );
+    file[depths..depths + 3].fill(10);
+    assert_eq!(
+        decode_planar(&file).unwrap_err(),
+        DecodeError::Invalid("SPS and hvcC bit depth")
+    );
+    // A 12-bit in-band SPS must not silently enlarge a 10-bit picture.
+    let mut file = fixture10();
+    let sps = hex(probe.sps);
+    let mut sample = (sps.len() as u32).to_be_bytes().to_vec();
+    sample.extend_from_slice(&sps);
+    sample.extend_from_slice(&file[payload(&file, b"mdat")..]);
+    replace_sample(&mut file, &sample);
+    assert_eq!(
+        decode_planar(&file).unwrap_err(),
+        DecodeError::Invalid("SPS and hvcC bit depth")
+    );
+}
+
+fn all_layouts() -> impl Iterator<Item = Vec<u8>> {
     [
         fixture(),
         fixture10(),
@@ -588,12 +790,14 @@ fn all_layouts() -> [Vec<u8>; 8] {
         hex(YUV444_8),
         hex(YUV444_10),
     ]
+    .into_iter()
+    .chain(PROBES_12.iter().map(Probe12::file))
 }
 
 #[test]
 fn reusable_output_matches_owned_planes_and_preserves_unused_bytes() {
     let mut buffer = [0u8; 128];
-    // The byte slice may begin on an odd address even for 10-bit output.
+    // The byte slice may begin on an odd address even for 10- or 12-bit output.
     let start = 1 + buffer.as_ptr().align_offset(2);
     for data in all_layouts() {
         let owned = decode_planar(&data).unwrap();

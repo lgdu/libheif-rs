@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode an opaque static AVIF primary picture into RGB8 or planar YUV
 //! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
-//! each at 8 or 10 bits. The optional `encode` feature adds lossy and lossless
-//! encoding of these planes or RGB8 with libaom.
+//! each at 8, 10 or 12 bits. The optional `encode` feature adds lossy and
+//! lossless encoding of 8- or 10-bit planes or RGB8 with libaom.
 //! Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 
@@ -62,14 +62,15 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 
 /// Decode with one dav1d thread, preserving the source depth and chroma
 /// sampling without color conversion or HDR tone mapping. Monochrome
-/// pictures return just the luma plane.
+/// pictures return just the luma plane. Each 10- or 12-bit sample occupies
+/// the low bits of a little-endian `u16`.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
 }
 
 /// Decode into a reusable slice with one dav1d thread. The output
-/// matches [`decode_planar`] byte for byte, including little-endian 10-bit
-/// samples. Visible rows are copied directly from the decoder picture.
+/// matches [`decode_planar`] byte for byte, including little-endian 10- and
+/// 12-bit samples. Visible rows are copied directly from the decoder picture.
 ///
 /// Only the first [`PlanarInfo::byte_len`] bytes are written. Use
 /// [`PlanarInfo::required_bytes`] for known visible dimensions and format.
@@ -93,7 +94,7 @@ fn run_into(
 
 /// Decode with one dav1d thread and visit the validated picture once.
 /// Rows borrow visible samples from dav1d, using native-endian `u16`
-/// words for 10-bit samples. No color conversion or row packing is done.
+/// words for 10- and 12-bit samples. No color conversion or row packing is done.
 /// With unwinding enabled, a panic in `f` resumes after decoder cleanup.
 ///
 /// A borrowed row cannot outlive the visit.
@@ -154,18 +155,23 @@ fn run_with<T>(
         .ok_or(Invalid("short av1C"))?;
     // av1C carries the profile followed by high_bitdepth, twelve_bit,
     // monochrome and horizontal/vertical chroma subsampling flags.
+    // All 12-bit layouts require AV1 Professional (profile 2).
     if header[0] != 0x81 {
         return Err(Unsupported("AV1 configuration"));
     }
     let format = match (header[1] >> 5, header[2] & 0x7c) {
         (0, 0x1c) => Format::I400,
         (0, 0x5c) => Format::I400p10,
+        (2, 0x7c) => Format::I400p12,
         (0, 0x0c) => Format::I420,
         (0, 0x4c) => Format::I420p10,
+        (2, 0x6c) => Format::I420p12,
         (2, 0x08) => Format::I422,
         (2, 0x48) => Format::I422p10,
+        (2, 0x68) => Format::I422p12,
         (1, 0) => Format::I444,
         (1, 0x40) => Format::I444p10,
+        (2, 0x60) => Format::I444p12,
         _ => return Err(Unsupported("AV1 configuration")),
     };
     if item.pixel_depths.is_some_and(|depths| {

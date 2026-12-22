@@ -58,6 +58,7 @@ pub fn encode_lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, E
 /// The source must use full-range NCLX 1/13/6 and little-endian words
 /// for 10-bit samples. [`EncodeMode::Lossless`] preserves the original
 /// plane samples. For an exact RGB8 round trip use [`encode_lossless`].
+/// A 12-bit input returns [`EncodeError::Invalid`] before encoding.
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
     if image.source_color != ENCODE_COLOR {
         return Err(EncodeError::Invalid("expected full-range NCLX 1/13/6"));
@@ -237,6 +238,9 @@ fn encode_frame(
             (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
         }
         Source::Planar(data, format) => {
+            if !matches!(format.bit_depth(), 8 | 10) {
+                return Err(Invalid("encoding bit depth"));
+            }
             let yuv = prepare_planar(data, width, height, format, width, height).map_err(
                 |err| match err {
                     PixelError::Limit => Limit,
