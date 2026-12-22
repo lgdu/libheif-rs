@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // This test links only the Rust implementation. Its reference process builds
 // against the pinned libheif headers and exchanges tight planes or whole files.
+use Format::*;
 use codec::{AlphaOptions, DecodeError, EncodeMode, Format, PlanarImage, PlanarInfo, WideFormat};
 use heif_core::ImageIndex;
 use std::{
@@ -12,6 +13,9 @@ use std::{
 
 const WIDTH: u32 = 65;
 const HEIGHT: u32 = 67;
+const FORMATS: [Format; 12] = [
+    I400, I420, I422, I444, I400p10, I420p10, I422p10, I444p10, I400p12, I420p12, I422p12, I444p12,
+];
 
 struct Reference(PathBuf);
 
@@ -22,10 +26,10 @@ impl Drop for Reference {
 }
 
 impl Reference {
-    fn build() -> Self {
+    fn build(fixture: &str) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let directory = root.join("target/libheif-bench");
-        let program = directory.join(format!("alpha-{CONTAINER}-{}", std::process::id()));
+        let program = directory.join(format!("{fixture}-{CONTAINER}-{}", std::process::id()));
         let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
             .current_dir(&directory)
             .args(["-std=c11", "-Wall", "-Wextra", "-Iinstall/include"])
@@ -45,14 +49,14 @@ impl Reference {
         Self(program)
     }
 
-    fn run(&self, fmt: Format, prem: bool, mode: &str, input: &[u8]) -> Vec<u8> {
+    fn run(&self, fmt: Format, fixture: &str, mode: &str, input: &[u8]) -> Vec<u8> {
         let layout = ["400", "420", "422", "444"][usize::from(fmt.chroma_id())];
         let mut child = Command::new(&self.0)
             .args([
                 CONTAINER,
                 layout,
                 &fmt.bit_depth().to_string(),
-                if prem { "prem" } else { "straight" },
+                fixture,
                 mode,
             ])
             .stdin(Stdio::piped())
@@ -64,14 +68,14 @@ impl Reference {
         let output = child.wait_with_output().unwrap();
         assert!(
             output.status.success(),
-            "{CONTAINER} {fmt:?} {mode}: {}",
+            "{CONTAINER} {fmt:?} {fixture} {mode}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         output.stdout
     }
 }
 
-fn pattern(format: Format, prem: bool) -> (PlanarImage, Vec<u8>) {
+fn pattern(format: Format, prem: bool, offset: u32) -> (PlanarImage, Vec<u8>) {
     let max = (1u32 << format.bit_depth()) - 1;
     let push = |bytes: &mut Vec<u8>, sample: u32| {
         bytes.extend_from_slice(&sample.to_le_bytes()[..format.bytes_per_sample()]);
@@ -103,7 +107,7 @@ fn pattern(format: Format, prem: bool) -> (PlanarImage, Vec<u8>) {
                 if plane == 0 {
                     push(&mut alpha, a);
                 }
-                let value = (x * 17 + y * 41 + 157 * plane as u32) & max;
+                let value = (x * 17 + y * 41 + 157 * plane as u32 + offset) & max;
                 let sample = if prem {
                     (value * a + base * (max - a) + max / 2) / max
                 } else {
@@ -168,7 +172,7 @@ fn same_item(a: &[u8], b: &[u8], alpha: bool) {
 
 #[test]
 fn reused_alpha_outputs_are_checked_together() {
-    let (source, mask) = pattern(Format::I420, true);
+    let (source, mask) = pattern(Format::I420, true, 0);
     let options = AlphaOptions {
         threads: Some(1),
         premultiplied: true,
@@ -221,11 +225,12 @@ fn reused_alpha_outputs_are_checked_together() {
 fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
     use EncodeMode::{Lossless, Lossy};
     let prem = options.premultiplied;
+    let fixture = if prem { "prem" } else { "straight" };
     eprintln!("{CONTAINER} {format:?} {options:?}");
-    let (source, mask) = pattern(format, prem);
+    let (source, mask) = pattern(format, prem, 0);
     let input = [source.bytes.as_slice(), mask.as_slice()].concat();
     let encoded = codec::encode_planar_with_alpha(&source, &mask, options).unwrap();
-    let encode = |mode| reference.run(format, prem, mode, &input);
+    let encode = |mode| reference.run(format, fixture, mode, &input);
     let common_mode = |mode| match mode {
         Lossy(80) => "q80",
         Lossy(42) => "q42",
@@ -248,7 +253,7 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
             same_item(&encoded, &encode(common_mode(a)), true);
         }
     }
-    let expected = reference.run(format, prem, "decode", &encoded);
+    let expected = reference.run(format, fixture, "decode", &encoded);
     let (color, rest) = expected.split_at(source.bytes.len());
     let (alpha, wide) = rest.split_at(mask.len());
     let image = codec::decode_planar_with_alpha(&encoded).unwrap();
@@ -304,12 +309,8 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
 #[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
 fn planar_alpha_matches_libheif() {
     use EncodeMode::{Lossless, Lossy};
-    use Format::*;
-    let reference = Reference::build();
-    for format in [
-        I400, I420, I422, I444, I400p10, I420p10, I422p10, I444p10, I400p12, I420p12, I422p12,
-        I444p12,
-    ] {
+    let reference = Reference::build("alpha");
+    for format in FORMATS {
         for color in [Lossy(80), Lossless] {
             for premultiplied in [false, true] {
                 compare(
@@ -339,6 +340,49 @@ fn planar_alpha_matches_libheif() {
                     threads: None,
                 },
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn planar_collection_matches_libheif() {
+    use EncodeMode::{Lossless, Lossy};
+    let reference = Reference::build("collection");
+    for format in FORMATS {
+        // Distinct planes expose a swapped item, repeated extent or incorrect ID
+        // even when all three images share the same property associations.
+        let sources = [0, 71, 137].map(|offset| pattern(format, false, offset).0);
+        let input = sources
+            .each_ref()
+            .map(|image| image.bytes.as_slice())
+            .concat();
+        for (mode, quality) in [(Lossy(80), "q80"), (Lossless, "lossless")] {
+            eprintln!("{CONTAINER} {format:?} {mode:?} collection");
+            let singles = sources
+                .each_ref()
+                .map(|image| codec::encode_planar(image, mode).unwrap());
+            let file = heif_core::mux_images(&singles.each_ref().map(Vec::as_slice), 2).unwrap();
+            let original = reference.run(format, "collection", quality, &input);
+            same_bytes(&file, &original, "collection");
+
+            let index = ImageIndex::parse(&original).unwrap();
+            assert_eq!(index.primary_id(), 2);
+            assert!(index.top_level_images().map(|item| item.id).eq(1..=3));
+            assert_eq!(index.references().count(), 0);
+            let expected = reference.run(format, "collection", "decode", &file);
+            assert_eq!(expected.len(), input.len());
+            for (id, pixels) in (1..=3).zip(expected.chunks_exact(sources[0].bytes.len())) {
+                let source = &sources[id as usize - 1];
+                let image = codec::decode_item_planar(&original, id).unwrap();
+                assert_eq!((image.width, image.height), (WIDTH, HEIGHT));
+                assert_eq!(image.format, format);
+                assert_eq!(image.source_color, source.source_color);
+                same_bytes(&image.bytes, pixels, "collection native planes");
+                if mode == Lossless {
+                    same_bytes(pixels, &source.bytes, "lossless collection");
+                }
+            }
         }
     }
 }

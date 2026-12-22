@@ -31,7 +31,7 @@ static heif_error append(heif_context* ctx, const void* data, size_t size, void*
   return (heif_error){heif_error_Ok, heif_suberror_Unspecified, NULL};
 }
 
-enum fixture { COLLECTION, SWITCHED, PAIR, THUMB, STRAIGHT, PREMULTIPLIED };
+enum fixture { COLLECTION, SWITCHED, PAIR, THUMB, THREE, FIVE, INVENTORY, STRAIGHT, PREMULTIPLIED };
 #ifndef RGBA_WIDTH
 #define RGBA_WIDTH 129
 #endif
@@ -39,6 +39,23 @@ enum fixture { COLLECTION, SWITCHED, PAIR, THUMB, STRAIGHT, PREMULTIPLIED };
 #define RGBA_HEIGHT 97
 #endif
 static uint8_t source_rgba[RGBA_WIDTH * RGBA_HEIGHT * 4];
+
+static int top_count(enum fixture kind) {
+  if (kind == INVENTORY) return 1000;
+  if (kind == FIVE) return 5;
+  if (kind == THREE) return 3;
+  return kind == PAIR || kind == COLLECTION || kind == SWITCHED ? 2 : 1;
+}
+
+static int primary_index(enum fixture kind) {
+  if (kind == INVENTORY) return 998;
+  if (kind == FIVE) return 3;
+  return kind == PAIR || kind == COLLECTION || kind == THREE ? 1 : 0;
+}
+
+static int with_thumbnail(enum fixture kind) {
+  return kind == COLLECTION || kind == SWITCHED || kind == THUMB;
+}
 
 static heif_image* pattern(heif_context* ctx, int w, int h, int seed, enum fixture kind) {
   heif_image* image = NULL;
@@ -91,45 +108,40 @@ static void encode(int hevc, enum fixture kind, int lossless) {
     check(heif_encoder_set_parameter_integer(encoder, "speed", 6));
     if (lossless) check(heif_encoder_set_parameter_string(encoder, "tune", "ssim"));
   }
-  if (kind == COLLECTION || kind == PAIR || kind == THUMB) {
-    heif_image* first = pattern(ctx, 192, 144, 0, kind);
-    heif_image* second = pattern(ctx, 129, 97, 1, kind);
-    heif_image_handle *a = NULL, *b = NULL, *thumb = NULL;
-    check(heif_context_encode_image(ctx, first, encoder, NULL, &a));
-    // Insert a thumbnail between the two images to exercise noncontiguous IDs.
-    if (kind != PAIR) {
-      check(heif_context_encode_thumbnail(ctx, first, a, encoder, NULL, 97, &thumb));
+  heif_encoding_options* options = NULL;
+  heif_color_profile_nclx* profile = NULL;
+  if (lossless) {
+    options = heif_encoding_options_alloc();
+    profile = heif_nclx_color_profile_alloc();
+    require(options && profile, "missing encoding options");
+    check(heif_nclx_color_profile_set_color_primaries(profile, 1));
+    check(heif_nclx_color_profile_set_transfer_characteristics(profile, 13));
+    check(heif_nclx_color_profile_set_matrix_coefficients(profile, 0));
+    profile->full_range_flag = 1;
+    options->output_nclx_profile = profile;
+    options->macOS_compatibility_workaround_no_nclx_profile = 0;
+  }
+  // Images 2 and 5 share dimensions but differ in their pixel data.
+  static const int sizes[][2] = {{192,144}, {129,97}, {64,64}, {82,74}, {129,97}};
+  const int alpha = kind == STRAIGHT || kind == PREMULTIPLIED;
+  for (int i = 0; i < top_count(kind); ++i) {
+    heif_image* image = alpha ? pattern(ctx, RGBA_WIDTH, RGBA_HEIGHT, 1, kind) :
+                                pattern(ctx, sizes[i][0], sizes[i][1], i, kind);
+    heif_image_handle* handle = NULL;
+    check(heif_context_encode_image(ctx, image, encoder, options, &handle));
+    if (i == 0 && with_thumbnail(kind)) {
+      // Insert a thumbnail before any second image to exercise noncontiguous IDs.
+      heif_image_handle* thumb = NULL;
+      check(heif_context_encode_thumbnail(ctx, image, handle, encoder, NULL, 97, &thumb));
       require(thumb != NULL, "missing thumbnail");
       heif_image_handle_release(thumb);
     }
-    if (kind != THUMB) {
-      check(heif_context_encode_image(ctx, second, encoder, NULL, &b));
-      check(heif_context_set_primary_image(ctx, b));
-      heif_image_handle_release(b);
-    }
-    heif_image_handle_release(a);
-    heif_image_release(second);
-    heif_image_release(first);
-  } else {
-    heif_image* image = pattern(ctx, RGBA_WIDTH, RGBA_HEIGHT, 1, kind);
-    if (lossless) {
-      heif_encoding_options* options = heif_encoding_options_alloc();
-      heif_color_profile_nclx* profile = heif_nclx_color_profile_alloc();
-      require(options && profile, "missing encoding options");
-      check(heif_nclx_color_profile_set_color_primaries(profile, 1));
-      check(heif_nclx_color_profile_set_transfer_characteristics(profile, 13));
-      check(heif_nclx_color_profile_set_matrix_coefficients(profile, 0));
-      profile->full_range_flag = 1;
-      options->output_nclx_profile = profile;
-      options->macOS_compatibility_workaround_no_nclx_profile = 0;
-      check(heif_context_encode_image(ctx, image, encoder, options, NULL));
-      heif_nclx_color_profile_free(profile);
-      heif_encoding_options_free(options);
-    } else {
-      check(heif_context_encode_image(ctx, image, encoder, NULL, NULL));
-    }
+    if (i > 0 && i == primary_index(kind)) check(heif_context_set_primary_image(ctx, handle));
+    heif_image_handle_release(handle);
     heif_image_release(image);
   }
+  if (options) heif_encoding_options_free(options);
+  if (profile) heif_nclx_color_profile_free(profile);
   heif_writer writer = {1, append};
   check(heif_context_write(ctx, &writer, NULL));
   heif_encoder_release(encoder);
@@ -145,7 +157,7 @@ static void number(uint32_t n) {
   write_bytes(bytes, sizeof(bytes));
 }
 
-static void pixels(heif_image_handle* handle, heif_item_id id) {
+static void pixels(heif_image_handle* handle, heif_item_id id, int lossless) {
   require(heif_image_handle_get_item_id(handle) == id, "wrong image handle");
   heif_image* image = NULL;
   check(heif_decode_image(handle, &image, heif_colorspace_RGB, heif_chroma_interleaved_RGB, NULL));
@@ -165,10 +177,11 @@ static void pixels(heif_image_handle* handle, heif_item_id id) {
   check(heif_decode_image(handle, &image, heif_colorspace_undefined, heif_chroma_undefined, options));
   heif_decoding_options_free(options);
   require(heif_image_get_colorspace(image) == heif_colorspace_YCbCr &&
-          heif_image_get_chroma_format(image) == heif_chroma_420, "expected native YUV420");
+          heif_image_get_chroma_format(image) == (lossless ? heif_chroma_444 : heif_chroma_420),
+          "unexpected native RGB source layout");
   const heif_channel channels[] = {heif_channel_Y, heif_channel_Cb, heif_channel_Cr};
   for (int i = 0; i < 3; ++i) {
-    int width = i ? (w+1)/2 : w, height = i ? (h+1)/2 : h;
+    int width = i && !lossless ? (w+1)/2 : w, height = i && !lossless ? (h+1)/2 : h;
     heif_channel channel = channels[i];
     const uint8_t* data = heif_image_get_plane_readonly2(image, channel, &stride);
     require(data && stride >= (size_t)width &&
@@ -180,31 +193,39 @@ static void pixels(heif_image_handle* handle, heif_item_id id) {
   heif_image_release(image);
 }
 
-static void collection(heif_context* ctx, enum fixture kind) {
-  int total = kind == THUMB ? 1 : 2;
-  int first = kind == SWITCHED || kind == THUMB;
-  heif_item_id primary, ids[2];
+static void collection(heif_context* ctx, enum fixture kind, int lossless) {
+  const int total = top_count(kind);
+  heif_item_id primary, ids[1000];
   check(heif_context_get_primary_image_ID(ctx, &primary));
   require(heif_context_get_number_of_top_level_images(ctx) == total &&
-          heif_context_get_list_of_top_level_image_IDs(ctx, ids, 2) == total &&
-          ids[first ? 0 : 1] == primary, "unexpected top-level IDs or primary");
+          heif_context_get_list_of_top_level_image_IDs(ctx, ids, total) == total &&
+          ids[primary_index(kind)] == primary, "unexpected top-level IDs or primary");
   // Big-endian u32 fields, length-prefixed container, then each top-level
-  // image (id, w, h, tight RGB8, I420) followed by its thumbnail count and images.
+  // image (id, w, h, tight RGB8, native planes), thumbnail count and thumbnails.
   number(primary);
   for (int i = 0; i < total; ++i) {
     heif_image_handle* handle = NULL;
     check(heif_context_get_image_handle(ctx, ids[i], &handle));
     require(!!heif_image_handle_is_primary_image(handle) == (ids[i] == primary), "primary flag");
-    pixels(handle, ids[i]);
+    if (kind == INVENTORY) {
+      // Check all IDs and dimensions, but only decode the selected picture.
+      require(ids[i] == (heif_item_id)(i+1) && heif_image_handle_get_item_id(handle) == ids[i] &&
+              heif_image_handle_get_width(handle) == 64 && heif_image_handle_get_height(handle) == 64,
+              "unexpected inventory ID or size");
+      if (ids[i] == primary) pixels(handle, primary, lossless);
+      heif_image_handle_release(handle);
+      continue;
+    }
+    pixels(handle, ids[i], lossless);
     int count = heif_image_handle_get_number_of_thumbnails(handle);
-    require(count == (kind != PAIR && i == 0), "unexpected thumbnail count");
+    require(count == (with_thumbnail(kind) && i == 0), "unexpected thumbnail count");
     number(count);
     if (count) {
       heif_item_id id;
       require(heif_image_handle_get_list_of_thumbnail_IDs(handle, &id, 1) == 1, "no thumbnail ID");
       heif_image_handle* thumb = NULL;
       check(heif_image_handle_get_thumbnail(handle, id, &thumb));
-      pixels(thumb, id);
+      pixels(thumb, id, lossless);
       heif_image_handle_release(thumb);
     }
     heif_image_handle_release(handle);
@@ -235,19 +256,22 @@ int main(int argc, char** argv) {
   if (argc != 3 || (strcmp(argv[1], "heic") && strcmp(argv[1], "avif")) ||
       strcmp(heif_get_version(), "1.23.7")) return 2;
   enum fixture kind;
-  int read_back = 0, lossless = 0;
-  if (!strcmp(argv[2], "collection")) kind = COLLECTION;
-  else if (!strcmp(argv[2], "pair")) kind = PAIR;
-  else if (!strcmp(argv[2], "thumb")) kind = THUMB;
-  else if (!strcmp(argv[2], "read-pair")) { kind = PAIR; read_back = 1; }
-  else if (!strcmp(argv[2], "read-thumb")) { kind = THUMB; read_back = 1; }
-  else if (!strcmp(argv[2], "switched")) kind = SWITCHED;
-  else if (!strcmp(argv[2], "straight")) kind = STRAIGHT;
-  else if (!strcmp(argv[2], "premultiplied")) kind = PREMULTIPLIED;
-  else if (!strcmp(argv[2], "straight-lossless")) { kind = STRAIGHT; lossless = 1; }
-  else if (!strcmp(argv[2], "premultiplied-lossless")) { kind = PREMULTIPLIED; lossless = 1; }
-  else if (!strcmp(argv[2], "read-straight")) { kind = STRAIGHT; read_back = 1; }
-  else if (!strcmp(argv[2], "read-premultiplied")) { kind = PREMULTIPLIED; read_back = 1; }
+  const int read_back = !strncmp(argv[2], "read-", 5);
+  const char* mode = argv[2] + (read_back ? 5 : 0);
+  int lossless = 0;
+  if (!strcmp(mode, "collection")) kind = COLLECTION;
+  else if (!strcmp(mode, "pair")) kind = PAIR;
+  else if (!strcmp(mode, "thumb")) kind = THUMB;
+  else if (!strcmp(mode, "three")) kind = THREE;
+  else if (!strcmp(mode, "five")) kind = FIVE;
+  else if (!strcmp(mode, "three-lossless")) { kind = THREE; lossless = 1; }
+  else if (!strcmp(mode, "five-lossless")) { kind = FIVE; lossless = 1; }
+  else if (read_back && !strcmp(mode, "inventory")) { kind = INVENTORY; lossless = 1; }
+  else if (!strcmp(mode, "switched")) kind = SWITCHED;
+  else if (!strcmp(mode, "straight")) kind = STRAIGHT;
+  else if (!strcmp(mode, "premultiplied")) kind = PREMULTIPLIED;
+  else if (!strcmp(mode, "straight-lossless")) { kind = STRAIGHT; lossless = 1; }
+  else if (!strcmp(mode, "premultiplied-lossless")) { kind = PREMULTIPLIED; lossless = 1; }
   else return 2;
   check(heif_init(NULL));
   if (kind == SWITCHED || read_back) {
@@ -261,7 +285,7 @@ int main(int argc, char** argv) {
   check(heif_context_read_from_memory_without_copy(ctx, container, length, NULL));
   number((uint32_t)length);
   write_bytes(container, length);
-  if (kind != STRAIGHT && kind != PREMULTIPLIED) collection(ctx, kind);
+  if (kind != STRAIGHT && kind != PREMULTIPLIED) collection(ctx, kind, lossless);
   else {
     rgba(ctx, kind == PREMULTIPLIED);
     if (!read_back) write_bytes(source_rgba, sizeof(source_rgba));

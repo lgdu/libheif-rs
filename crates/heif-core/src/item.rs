@@ -6,7 +6,10 @@ use std::borrow::Cow;
 mod index;
 pub use index::{ImageIndex, ItemInfo, ItemReference};
 
-const MAX_ITEMS: usize = 1000;
+pub(crate) const MAX_ITEMS: usize = 1000;
+// The default libheif limit for ipco is max_children_per_box, while
+// iinf uses max_items. Share the property limit with the collection writer.
+pub(crate) const MAX_PROPERTIES: usize = 100;
 const MAX_EXTENTS: usize = 32;
 const MAX_ITEM_BYTES: usize = 256 << 20;
 
@@ -318,7 +321,7 @@ impl<'a> PrimaryItem<'a> {
     fn properties(&mut self, iprp: &'a [u8]) -> Result<()> {
         let props = required(iprp, b"ipco")?;
         // Index only the associated properties, without a heap map.
-        let mut associations = [None; 100];
+        let mut associations = [None; MAX_PROPERTIES];
         let mut count = 0;
         for b in children(props) {
             b?;

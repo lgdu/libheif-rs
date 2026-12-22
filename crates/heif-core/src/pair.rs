@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Pair two canonical single-image files without re-encoding their payloads.
+//! Combine canonical single-image files without re-encoding their payloads.
 use crate::ItemError::{Invalid, Limit, Unsupported};
 use crate::boxes::{Reader, Result};
 use crate::{BoxView, Boxes};
+
+mod collection;
+pub use collection::mux_images;
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";
@@ -264,7 +267,11 @@ fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
 /// Set `premultiplied` only if the colour samples were already multiplied
 /// by opacity. No samples are changed. The output is limited to 256 MiB.
 pub fn mux_alpha(color_file: &[u8], alpha_file: &[u8], premultiplied: bool) -> Result<Vec<u8>> {
-    mux_pair(color_file, alpha_file, Pair::Alpha(premultiplied))
+    mux_pair(
+        Source::parse(color_file)?,
+        Source::parse(alpha_file)?,
+        Relation::Alpha(premultiplied),
+    )
 }
 
 /// Combine two independently encoded RGB8 images. The first file becomes
@@ -276,20 +283,28 @@ pub fn mux_collection(first_file: &[u8], second_file: &[u8], primary_id: u32) ->
     if !matches!(primary_id, 1 | 2) {
         return Err(Invalid("primary image id"));
     }
-    mux_pair(first_file, second_file, Pair::Collection(primary_id as u8))
+    mux_pair(
+        Source::parse(first_file)?,
+        Source::parse(second_file)?,
+        Relation::Collection(primary_id as u16),
+    )
 }
 
 /// Attach an already encoded thumbnail (item 2) to a primary image (item 1).
 /// Both visible dimensions must be strictly smaller. The caller supplies the
 /// thumbnail pixels. Input layouts and limits are as for [`mux_collection`].
 pub fn mux_thumbnail(color_file: &[u8], thumb_file: &[u8]) -> Result<Vec<u8>> {
-    mux_pair(color_file, thumb_file, Pair::Thumbnail)
+    mux_pair(
+        Source::parse(color_file)?,
+        Source::parse(thumb_file)?,
+        Relation::Thumbnail,
+    )
 }
 
 #[derive(Clone, Copy)]
-enum Pair {
+enum Relation {
     Alpha(bool),
-    Collection(u8),
+    Collection(u16),
     Thumbnail,
 }
 
@@ -347,16 +362,32 @@ impl<'a> Extra<'a> {
             associations,
         })
     }
+}
+
+// A validated input has at most five associations. The alpha path replaces
+// the temporary colr with auxC, so the same storage works for every output.
+struct Image<'a> {
+    packet: &'a [u8],
+    associations: [u8; 6],
+}
+
+impl<'a> Image<'a> {
+    fn new(source: &Source<'a>) -> Self {
+        let mut associations = [0; 6];
+        associations[..source.associations.len()].copy_from_slice(source.associations);
+        Self {
+            packet: source.packet,
+            associations,
+        }
+    }
 
     fn associations(&self) -> &[u8] {
         &self.associations[..=self.associations[0] as usize]
     }
 }
 
-fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>> {
-    let alpha = matches!(pair, Pair::Alpha(_));
-    let first = Source::parse(first_file)?;
-    let second = Source::parse(second_file)?;
+fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec<u8>> {
+    let alpha = matches!(pair, Relation::Alpha(_));
     if first.kind != second.kind
         || first.depth != second.depth
         || (!alpha && (first.planar || second.planar || first.chroma != second.chroma))
@@ -364,19 +395,19 @@ fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>
         return Err(Invalid("image pair layout"));
     }
     let primary = match pair {
-        Pair::Alpha(_) => {
+        Relation::Alpha(_) => {
             if second.chroma != 0 || first.ispe != second.ispe || first.clap != second.clap {
                 return Err(Invalid("alpha pair layout"));
             }
             1
         }
-        Pair::Thumbnail => {
+        Relation::Thumbnail => {
             if second.visible.0 >= first.visible.0 || second.visible.1 >= first.visible.1 {
                 return Err(Invalid("thumbnail dimensions"));
             }
             1
         }
-        Pair::Collection(id) => id,
+        Relation::Collection(id) => id,
     };
     // libheif derives compatible brands from the selected primary. In
     // particular, odd 4:2:0 HEIC dimensions affect the miaf brand.
@@ -391,32 +422,72 @@ fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>
     } else {
         HEVC_ALPHA
     };
-    let reference_size = match pair {
-        Pair::Collection(_) => 0,
-        Pair::Thumbnail => 26,
-        Pair::Alpha(premultiplied) => 26 + 14 * usize::from(premultiplied),
+    let properties_size = first.ipco.len()
+        + extra
+            .properties
+            .iter()
+            .flatten()
+            .map(|p| 8 + p.payload.len())
+            .sum::<usize>()
+        + if alpha { 12 + urn.len() } else { 0 };
+    let images = [
+        Image::new(&first),
+        Image {
+            packet: second.packet,
+            associations: extra.associations,
+        },
+    ];
+    write_images(ftyp, &first.kind, pair, &images, properties_size, |out| {
+        out.extend_from_slice(first.ipco);
+        for property in extra.properties.iter().flatten() {
+            atom(out, &property.kind, |out| {
+                out.extend_from_slice(property.payload)
+            });
+        }
+        if alpha {
+            atom(out, b"auxC", |out| {
+                out.extend_from_slice(&[0; 4]);
+                out.extend_from_slice(urn);
+            });
+        }
+    })
+}
+
+// The pair fast path and the general collection share the container writer.
+// All sizes, item IDs and absolute offsets are known before allocating mdat.
+fn write_images(
+    ftyp: &[u8],
+    kind: &[u8; 4],
+    relation: Relation,
+    images: &[Image<'_>],
+    properties_size: usize,
+    write_properties: impl FnOnce(&mut Vec<u8>),
+) -> Result<Vec<u8>> {
+    let (primary, reference_size) = match relation {
+        Relation::Collection(id) => (id, 0),
+        Relation::Thumbnail => (1, 26),
+        Relation::Alpha(premultiplied) => (1, 26 + 14 * usize::from(premultiplied)),
     };
-    let properties_size: usize = extra
-        .properties
-        .iter()
-        .flatten()
-        .map(|p| 8 + p.payload.len())
-        .sum();
-    // New iloc record, infe, properties, ipma record, references and data.
-    let size = first_file.len() - first.ftyp.len()
-        + ftyp.len()
-        + 18
-        + 21
-        + properties_size
-        + if alpha { 12 + urn.len() } else { 0 }
-        + 2
-        + extra.associations().len()
-        + reference_size
-        + second.packet.len();
-    if size > MAX_BYTES {
-        return Err(Limit);
+    let count = u16::try_from(images.len()).map_err(|_| Limit)?;
+    // At most 100 properties (each hvcC has three u16-length parameter
+    // sets) and 1000 short item records. Only packet sums can exceed u32.
+    let iloc = 16 + 18 * images.len();
+    let iinf = 14 + 21 * images.len();
+    let ipma = 16
+        + images
+            .iter()
+            .map(|i| 2 + i.associations().len())
+            .sum::<usize>();
+    let iprp = 8 + 8 + properties_size + ipma;
+    let meta = 12 + 8 + HANDLER.len() + iloc + iinf + 14 + iprp + reference_size;
+    let start = 8 + ftyp.len() + meta + 8;
+    let mut size = start;
+    for image in images {
+        size = size.checked_add(image.packet.len()).ok_or(Limit)?;
+        if size > MAX_BYTES {
+            return Err(Limit);
+        }
     }
-    let start = size - first.packet.len() - second.packet.len();
     let mut out = Vec::new();
     out.try_reserve_exact(size).map_err(|_| Limit)?;
     atom(&mut out, b"ftyp", |out| out.extend_from_slice(ftyp));
@@ -424,10 +495,13 @@ fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>
         out.extend_from_slice(&[0; 4]);
         atom(out, b"hdlr", |out| out.extend_from_slice(HANDLER));
         atom(out, b"iloc", |out| {
-            out.extend_from_slice(&[0, 0, 0, 0, 0x44, 0x40, 0, 2]);
+            out.extend_from_slice(&[0, 0, 0, 0, 0x44, 0x40]);
+            out.extend_from_slice(&count.to_be_bytes());
             let mut offset = start;
-            for (id, packet) in [(1, first.packet), (2, second.packet)] {
-                out.extend_from_slice(&[0, id, 0, 0]);
+            for (id, image) in (1..=count).zip(images) {
+                let packet = image.packet;
+                out.extend_from_slice(&id.to_be_bytes());
+                out.extend_from_slice(&[0, 0]);
                 out.extend_from_slice(&(offset as u32).to_be_bytes());
                 out.extend_from_slice(&[0, 1, 0, 0, 0, 0]);
                 out.extend_from_slice(&(packet.len() as u32).to_be_bytes());
@@ -435,47 +509,41 @@ fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>
             }
         });
         atom(out, b"iinf", |out| {
-            out.extend_from_slice(&[0, 0, 0, 0, 0, 2]);
-            for id in [1, 2] {
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&count.to_be_bytes());
+            for id in 1..=count {
                 atom(out, b"infe", |out| {
-                    out.extend_from_slice(&[2, 0, 0, 0, 0, id, 0, 0]);
-                    out.extend_from_slice(&first.kind);
+                    out.extend_from_slice(&[2, 0, 0, 0]);
+                    out.extend_from_slice(&id.to_be_bytes());
+                    out.extend_from_slice(&[0, 0]);
+                    out.extend_from_slice(kind);
                     out.push(0);
                 });
             }
         });
         atom(out, b"pitm", |out| {
-            out.extend_from_slice(&[0, 0, 0, 0, 0, primary])
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&primary.to_be_bytes());
         });
         atom(out, b"iprp", |out| {
-            atom(out, b"ipco", |out| {
-                out.extend_from_slice(first.ipco);
-                for property in extra.properties.iter().flatten() {
-                    atom(out, &property.kind, |out| {
-                        out.extend_from_slice(property.payload)
-                    });
-                }
-                if alpha {
-                    atom(out, b"auxC", |out| {
-                        out.extend_from_slice(&[0; 4]);
-                        out.extend_from_slice(urn);
-                    });
-                }
-            });
+            atom(out, b"ipco", write_properties);
             atom(out, b"ipma", |out| {
-                out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 2, 0, 1]);
-                out.extend_from_slice(first.associations);
-                out.extend_from_slice(&[0, 2]);
-                out.extend_from_slice(extra.associations());
+                out.extend_from_slice(&[0; 4]);
+                out.extend_from_slice(&u32::from(count).to_be_bytes());
+                for (id, image) in (1..=count).zip(images) {
+                    out.extend_from_slice(&id.to_be_bytes());
+                    out.extend_from_slice(image.associations());
+                }
             });
         });
         if reference_size != 0 {
             atom(out, b"iref", |out| {
                 out.extend_from_slice(&[0; 4]);
+                let alpha = matches!(relation, Relation::Alpha(_));
                 atom(out, if alpha { b"auxl" } else { b"thmb" }, |out| {
                     out.extend_from_slice(&[0, 2, 0, 1, 0, 1])
                 });
-                if matches!(pair, Pair::Alpha(true)) {
+                if matches!(relation, Relation::Alpha(true)) {
                     atom(out, b"prem", |out| {
                         out.extend_from_slice(&[0, 1, 0, 1, 0, 2])
                     });
@@ -484,8 +552,9 @@ fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>
         }
     });
     atom(&mut out, b"mdat", |out| {
-        out.extend_from_slice(first.packet);
-        out.extend_from_slice(second.packet);
+        for image in images {
+            out.extend_from_slice(image.packet);
+        }
     });
     debug_assert_eq!(out.len(), size);
     Ok(out)

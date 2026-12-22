@@ -77,7 +77,7 @@ fn number(input: &mut &[u8]) -> u32 {
     u32::from_be_bytes(take(input, 4).try_into().unwrap())
 }
 
-fn compare(input: &mut &[u8], file: &[u8], id: u32, primary: bool) {
+fn compare(input: &mut &[u8], file: &[u8], id: u32, primary: bool, format: codec::Format) {
     assert_eq!(number(input), id);
     let (w, h) = (number(input), number(input));
     let expected = take(input, (w * h * 3) as usize);
@@ -87,15 +87,15 @@ fn compare(input: &mut &[u8], file: &[u8], id: u32, primary: bool) {
         image.rgb == expected,
         "RGB8 differs for {CONTAINER} item {id}"
     );
-    let size = w * h + 2 * w.div_ceil(2) * h.div_ceil(2);
-    let planes = take(input, size as usize);
+    let size = codec::PlanarInfo::required_bytes(w, h, format).unwrap();
+    let planes = take(input, size);
     let native = codec::decode_item_planar(file, id).unwrap();
     assert_eq!((native.width, native.height), (w, h));
-    assert_eq!(native.format, codec::Format::I420);
+    assert_eq!(native.format, format);
     assert_eq!(native.source_color, image.source_color);
     assert!(
         native.bytes == planes,
-        "I420 differs for {CONTAINER} item {id}"
+        "{format:?} differs for {CONTAINER} item {id}"
     );
     if primary {
         let image = codec::decode(file).unwrap();
@@ -107,7 +107,7 @@ fn compare(input: &mut &[u8], file: &[u8], id: u32, primary: bool) {
         let native = codec::decode_planar(file).unwrap();
         assert!(
             native.bytes == planes,
-            "I420 differs for the default primary"
+            "{format:?} differs for the default primary"
         );
     }
 }
@@ -130,13 +130,13 @@ fn static_image_ids_primary_and_thumbnail_match_libheif() {
     assert_eq!(top[1], primary);
     assert_eq!(index.images().count(), 3);
     for &id in &top {
-        compare(input, file, id, id == primary);
+        compare(input, file, id, id == primary, codec::Format::I420);
         let thumbnails: Vec<_> = index.thumbnails(id).collect();
         assert_eq!(thumbnails.len(), number(input) as usize);
         for thumb in thumbnails {
             let item = index.item(thumb).unwrap();
             assert!(item.is_thumbnail && !item.is_top_level());
-            compare(input, file, thumb, false);
+            compare(input, file, thumb, false, codec::Format::I420);
         }
     }
     assert!(input.is_empty(), "unverified libheif bytes");
@@ -156,7 +156,7 @@ fn static_image_ids_primary_and_thumbnail_match_libheif() {
     assert!(take(input, switched.len()) == switched);
     assert_eq!(number(input), top[0]);
     assert!(*input == records, "IDs, thumbnails or pixels changed");
-    compare(input, &switched, top[0], true);
+    compare(input, &switched, top[0], true, codec::Format::I420);
 }
 
 struct Rgba<'a> {
@@ -347,31 +347,102 @@ fn write_collection_and_thumbnail_match_libheif() {
         |image: &codec::Image| codec::encode(&image.rgb, image.width, image.height, 80).unwrap();
     let pair = heif_core::mux_collection(&single(&first), &single(&second), 2).unwrap();
     let thumb = codec::encode_with_thumbnail(&first, codec::EncodeMode::Lossy(80), 97).unwrap();
-    for (name, file) in [("pair", pair), ("thumb", thumb)] {
-        let original = reference.run(name, &[]);
-        let actual = reference.run(&format!("read-{name}"), &file);
-        let mut original = original.as_slice();
-        let mut actual = actual.as_slice();
-        let expected_len = number(&mut original) as usize;
-        let expected = take(&mut original, expected_len);
-        assert_eq!(number(&mut actual) as usize, file.len());
-        assert!(take(&mut actual, file.len()) == file);
-        assert!(
-            original == actual,
-            "{name} pixel, ID or thumbnail difference"
-        );
-        let index = ImageIndex::parse(&file).unwrap();
-        let primary = number(&mut actual);
-        assert_eq!(index.primary_id(), primary);
-        for id in index.top_level_images().map(|i| i.id) {
-            compare(&mut actual, &file, id, id == primary);
-            assert_eq!(index.thumbnails(id).count(), number(&mut actual) as usize);
-            for child in index.thumbnails(id) {
-                compare(&mut actual, &file, child, false);
-            }
+    check_collection(&reference, "pair", &pair, codec::Format::I420, 2, 2);
+    check_collection(&reference, "thumb", &thumb, codec::Format::I420, 1, 1);
+}
+
+#[cfg(feature = "encode")]
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn write_multiple_images_matches_libheif() {
+    use codec::Format::{I420, I444};
+    let reference = Reference::build("images");
+    let sizes = [(192, 144), (129, 97), (64, 64), (82, 74), (129, 97)];
+    for (format, suffix) in [(I420, ""), (I444, "-lossless")] {
+        let mut singles = Vec::new();
+        for (seed, (w, h)) in sizes.into_iter().enumerate() {
+            let image = pattern(w, h, seed as u32);
+            let single = if format == I444 {
+                codec::encode_lossless(&image.rgb, w, h)
+            } else {
+                codec::encode(&image.rgb, w, h, 80)
+            };
+            singles.push(single.unwrap());
         }
-        assert!(actual.is_empty());
-        assert_eq!(file.len(), expected_len);
-        assert!(file == expected, "{CONTAINER} {name} files differ");
+        let files: Vec<_> = singles.iter().map(Vec::as_slice).collect();
+        for (name, count, primary) in [("three", 3, 2), ("five", 5, 4)] {
+            let file = heif_core::mux_images(&files[..count], primary).unwrap();
+            check_collection(
+                &reference,
+                &format!("{name}{suffix}"),
+                &file,
+                format,
+                count as u32,
+                primary,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "encode")]
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn libheif_reopens_a_thousand_images_with_primary_999() {
+    let reference = Reference::build("inventory");
+    let color = [17u8, 137, 245].repeat(64 * 64);
+    let single = codec::encode_lossless(&color, 64, 64).unwrap();
+    let file = heif_core::mux_images(&[single.as_slice(); 1000], 999).unwrap();
+    assert!(file.len() < 1 << 20);
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.primary_id(), 999);
+    assert!(index.top_level_images().map(|i| i.id).eq(1..=1000));
+    let data = reference.run("read-inventory", &file);
+    let input = &mut data.as_slice();
+    assert_eq!(number(input) as usize, file.len());
+    assert!(take(input, file.len()) == file);
+    assert_eq!(number(input), 999);
+    compare(input, &file, 999, true, codec::Format::I444);
+    assert!(input.is_empty());
+    assert!(codec::decode_item(&file, 999).unwrap().rgb == color);
+}
+
+#[cfg(feature = "encode")]
+fn check_collection(
+    reference: &Reference,
+    name: &str,
+    file: &[u8],
+    format: codec::Format,
+    count: u32,
+    primary: u32,
+) {
+    // libheif independently encodes the sources and then reopens both files.
+    let original = reference.run(name, &[]);
+    let actual = reference.run(&format!("read-{name}"), file);
+    let mut original = original.as_slice();
+    let mut actual = actual.as_slice();
+    let expected_len = number(&mut original) as usize;
+    let expected = take(&mut original, expected_len);
+    assert_eq!(number(&mut actual) as usize, file.len());
+    assert!(take(&mut actual, file.len()) == file);
+    assert!(
+        original == actual,
+        "{CONTAINER} {name} pixel, ID or thumbnail difference"
+    );
+    let index = ImageIndex::parse(file).unwrap();
+    assert_eq!(number(&mut actual), primary);
+    assert_eq!(index.primary_id(), primary);
+    assert!(index.top_level_images().map(|i| i.id).eq(1..=count));
+    for id in 1..=count {
+        compare(&mut actual, file, id, id == primary, format);
+        assert_eq!(index.thumbnails(id).count(), number(&mut actual) as usize);
+        for child in index.thumbnails(id) {
+            compare(&mut actual, file, child, false, format);
+        }
+    }
+    assert!(actual.is_empty());
+    assert_eq!(file.len(), expected_len, "{CONTAINER} {name} file size");
+    if file != expected {
+        let byte = file.iter().zip(expected).position(|(a, b)| a != b).unwrap();
+        panic!("{CONTAINER} {name} files differ at byte {byte}");
     }
 }

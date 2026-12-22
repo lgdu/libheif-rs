@@ -15,6 +15,7 @@
 static const heif_channel channels[] = {
   heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha
 };
+enum fixture { STRAIGHT, PREMULTIPLIED, COLLECTION };
 static uint8_t container[1 << 20];
 static size_t length;
 
@@ -46,8 +47,9 @@ static heif_colorspace space(heif_chroma layout) {
   return layout == heif_chroma_planar ? heif_colorspace_monochrome : heif_colorspace_YCbCr;
 }
 
-static void planes(heif_context* ctx, heif_image* image, heif_chroma layout, int depth, int input) {
-  for (size_t i = 0; i < 4; ++i) {
+static void planes(heif_context* ctx, heif_image* image, heif_chroma layout, int depth,
+                   int input, int alpha) {
+  for (size_t i = 0; i < (alpha ? 4u : 3u); ++i) {
     const int uv = (i == 1 || i == 2);
     if (uv && layout == heif_chroma_planar) continue;
     const heif_channel channel = channels[i];
@@ -88,13 +90,8 @@ static void planes(heif_context* ctx, heif_image* image, heif_chroma layout, int
   }
 }
 
-static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, int prem,
+static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, enum fixture kind,
                    const char* mode) {
-  heif_image* image = NULL;
-  check(heif_image_create(WIDTH, HEIGHT, space(layout), layout, &image));
-  planes(ctx, image, layout, depth, 1);
-  require(fgetc(stdin) == EOF && !ferror(stdin), "trailing input samples");
-  heif_image_set_premultiplied_alpha(image, prem);
   heif_encoder* enc = NULL;
   check(heif_context_get_encoder_for_format(ctx,
         hevc ? heif_compression_HEVC : heif_compression_AV1, &enc));
@@ -121,32 +118,34 @@ static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, i
   check(heif_nclx_color_profile_set_transfer_characteristics(profile, 13));
   check(heif_nclx_color_profile_set_matrix_coefficients(profile, 6));
   profile->full_range_flag = 1;
-  check(heif_image_set_nclx_color_profile(image, profile));
   options->output_nclx_profile = profile;
   options->macOS_compatibility_workaround_no_nclx_profile = 0;
-  check(heif_context_encode_image(ctx, image, enc, options, NULL));
+  for (int i = 0; i < (kind == COLLECTION ? 3 : 1); ++i) {
+    heif_image* image = NULL;
+    check(heif_image_create(WIDTH, HEIGHT, space(layout), layout, &image));
+    planes(ctx, image, layout, depth, 1, kind != COLLECTION);
+    heif_image_set_premultiplied_alpha(image, kind == PREMULTIPLIED);
+    check(heif_image_set_nclx_color_profile(image, profile));
+    heif_image_handle* handle = NULL;
+    check(heif_context_encode_image(ctx, image, enc, options, &handle));
+    if (i == 1) check(heif_context_set_primary_image(ctx, handle));
+    heif_image_handle_release(handle);
+    heif_image_release(image);
+  }
+  require(fgetc(stdin) == EOF && !ferror(stdin), "trailing input samples");
   heif_writer writer = {1, append};
   check(heif_context_write(ctx, &writer, NULL));
   write_bytes(container, length);
   heif_nclx_color_profile_free(profile);
   heif_encoding_options_free(options);
   heif_encoder_release(enc);
-  heif_image_release(image);
 }
 
-static void decode(heif_context* ctx, heif_chroma layout, int depth, int prem) {
-  length = fread(container, 1, sizeof(container), stdin);
-  require(length && feof(stdin) && !ferror(stdin), "bad encoded input");
-  check(heif_context_read_from_memory_without_copy(ctx, container, length, NULL));
-  heif_image_handle* handle = NULL;
-  check(heif_context_get_primary_image_handle(ctx, &handle));
-  require(heif_image_handle_has_alpha_channel(handle) &&
-          !!heif_image_handle_is_premultiplied_alpha(handle) == prem, "bad alpha flags");
-  heif_decoding_options* options = heif_decoding_options_alloc();
-  require(options != NULL, "missing decoding options");
-  options->num_codec_threads = 1;
-  options->strict_decoding = 1;
-  options->output_image_nclx_profile_passthrough = 1;
+static void decode_item(heif_context* ctx, heif_image_handle* handle, heif_decoding_options* options,
+                        heif_chroma layout, int depth, enum fixture kind) {
+  require(!!heif_image_handle_has_alpha_channel(handle) == (kind != COLLECTION) &&
+          !!heif_image_handle_is_premultiplied_alpha(handle) == (kind == PREMULTIPLIED),
+          "bad alpha flags");
   heif_image* image = NULL;
   check(heif_decode_image(handle, &image, heif_colorspace_undefined, heif_chroma_undefined, options));
   require(heif_image_get_colorspace(image) == space(layout) &&
@@ -156,8 +155,9 @@ static void decode(heif_context* ctx, heif_chroma layout, int depth, int prem) {
   require(profile->color_primaries == 1 && profile->transfer_characteristics == 13 &&
           profile->matrix_coefficients == 6 && profile->full_range_flag, "unexpected NCLX");
   heif_nclx_color_profile_free(profile);
-  planes(ctx, image, layout, depth, 0);
+  planes(ctx, image, layout, depth, 0, kind != COLLECTION);
   heif_image_release(image);
+  if (kind == COLLECTION) return;
 
   options->output_image_nclx_profile_passthrough = 0;
   const heif_chroma wide[] = {
@@ -177,8 +177,32 @@ static void decode(heif_context* ctx, heif_chroma layout, int depth, int prem) {
     for (int y = 0; y < HEIGHT; ++y) write_bytes(data + y*stride, WIDTH * 8);
     heif_image_release(image);
   }
+}
+
+static void decode(heif_context* ctx, heif_chroma layout, int depth, enum fixture kind) {
+  length = fread(container, 1, sizeof(container), stdin);
+  require(length && feof(stdin) && !ferror(stdin), "bad encoded input");
+  check(heif_context_read_from_memory_without_copy(ctx, container, length, NULL));
+  heif_decoding_options* options = heif_decoding_options_alloc();
+  require(options != NULL, "missing decoding options");
+  options->num_codec_threads = 1;
+  options->strict_decoding = 1;
+  options->output_image_nclx_profile_passthrough = 1;
+  heif_item_id ids[3], primary;
+  if (kind == COLLECTION) {
+    check(heif_context_get_primary_image_ID(ctx, &primary));
+    require(primary == 2 && heif_context_get_number_of_top_level_images(ctx) == 3 &&
+            heif_context_get_list_of_top_level_image_IDs(ctx, ids, 3) == 3 &&
+            ids[0] == 1 && ids[1] == 2 && ids[2] == 3, "unexpected collection IDs");
+  }
+  for (int i = 0; i < (kind == COLLECTION ? 3 : 1); ++i) {
+    heif_image_handle* handle = NULL;
+    if (kind == COLLECTION) check(heif_context_get_image_handle(ctx, ids[i], &handle));
+    else check(heif_context_get_primary_image_handle(ctx, &handle));
+    decode_item(ctx, handle, options, layout, depth, kind);
+    heif_image_handle_release(handle);
+  }
   heif_decoding_options_free(options);
-  heif_image_handle_release(handle);
 }
 
 int main(int argc, char** argv) {
@@ -192,8 +216,12 @@ int main(int argc, char** argv) {
   else return 2;
   const int depth = !strcmp(argv[3], "8") ? 8 : !strcmp(argv[3], "10") ? 10 :
                     !strcmp(argv[3], "12") ? 12 : 0;
-  if (!depth || (strcmp(argv[4], "straight") && strcmp(argv[4], "prem"))) return 2;
-  const int prem = !strcmp(argv[4], "prem");
+  if (!depth) return 2;
+  enum fixture kind;
+  if (!strcmp(argv[4], "straight")) kind = STRAIGHT;
+  else if (!strcmp(argv[4], "prem")) kind = PREMULTIPLIED;
+  else if (!strcmp(argv[4], "collection")) kind = COLLECTION;
+  else return 2;
   const int hevc = !strcmp(argv[1], "heic");
   const char* mode = argv[5];
   check(heif_init(NULL));
@@ -201,9 +229,9 @@ int main(int argc, char** argv) {
   require(ctx != NULL, "missing context");
   if (!strcmp(mode, "lossless") || !strcmp(mode, "q80") || !strcmp(mode, "q42") ||
       (!hevc && (!strcmp(mode, "alpha-lossless") || !strcmp(mode, "alpha42")))) {
-    encode(ctx, hevc, layout, depth, prem, mode);
+    encode(ctx, hevc, layout, depth, kind, mode);
   } else if (!strcmp(mode, "decode")) {
-    decode(ctx, layout, depth, prem);
+    decode(ctx, layout, depth, kind);
   } else return 2;
   heif_context_free(ctx);
   heif_deinit();
