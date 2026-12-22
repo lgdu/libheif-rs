@@ -1,0 +1,22 @@
+/target/
+**/*.rs.bk
+.DS_Store
+/.idea/
+/.vscode/
+.env
+.env.*
+# Keep local corpora and profiling data outside version control.
+/corpus/
+/bench-results/
+*.[hH][eE][iI][fF]
+*.[hH][eE][iI][cC]
+*.[hH][iI][fF]
+*.[aA][vV][iI][fF]
+*.[yY][uU][vV]
+*.[rR][gG][bB][aA]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.log
+*.profraw
+perf.data*
