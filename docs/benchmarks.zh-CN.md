@@ -197,6 +197,13 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --alpha-plan
 
 `--alpha-plane` 使用合成的原生颜色和同位深单色透明平面。解码默认返回两份独立输出。指定 `--planar-into` 时另记两份常驻缓冲总量 `caller_buffer_bytes` 和分配、写入时间之和 `buffer_setup_ns`。选择 `--borrowed` 只在回调内访问两张图，计时外逐字节校验全部可见行。
 
+[P7 脚本](../benchmarks/libheif/p7.py)默认用两轮反序运行 112 项常规对照。`--hd` 独立运行 24 项 1080p 对照，限定 Q80 渐变图。两种模式均支持 `--reuse-only`。输出目录内有逐项 JSON 和 `summary.csv`，需要选择不存在的新目录。
+
+```sh
+python3 benchmarks/libheif/p7.py --output target/alpha-standard
+python3 benchmarks/libheif/p7.py --hd --output target/alpha-hd
+```
+
 本机使用 `--rgba --rgb-dir` 读非预乘 RGBA8 图像，需安装 Pillow。使用 `--rgba --corpus` 只解码已有透明文件，保留原有预乘状态，不传编码质量或无损选项。两者均不上传文件。逐图 JSON 仍包含图像尺寸和体积，应留在本地。
 
 ```sh

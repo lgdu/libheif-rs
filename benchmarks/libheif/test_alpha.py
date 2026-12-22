@@ -11,10 +11,29 @@ import unittest
 from unittest.mock import patch
 
 import fidelity
+import p7
 import run
 
 
 class AlphaProtocol(unittest.TestCase):
+    def test_distinct_synthetic_suites_and_output_lifetimes(self):
+        for hd, count in ((False, 56), (True, 12)):
+            jobs = list(p7.cases(hd))
+            self.assertEqual(len(jobs), count)
+            self.assertEqual(len(set(jobs)), count)
+            self.assertEqual({job[0] for job in jobs}, set(run.CASES))
+            for case, fmt, size, pattern, lossless, pixels in jobs:
+                self.assertEqual(hd, size == "1920x1080")
+                if hd:
+                    self.assertEqual((pattern, lossless), ("gradient", False))
+                if fmt == "rgba":
+                    self.assertEqual(pixels, "RGBA8")
+                elif case in run.RUST_ENCODERS:
+                    self.assertEqual(pixels, "alpha-planar")
+                else:
+                    self.assertEqual({j[-1] for j in jobs if j[:-1] == (case, fmt, size, pattern, lossless)},
+                                     {"alpha-planar", "alpha-planar-into", "alpha-borrowed"})
+
     def test_reject_incompatible_options(self):
         synthetic = ["--synthetic", "65x67"]
         decode = ["--compare-rust", "--case", "avif-decode"]

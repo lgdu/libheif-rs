@@ -15,20 +15,24 @@ import sys
 import run
 
 
-def cases():
+def cases(hd=False):
+    fixtures = (
+        ("rgba", "129x97", "gradient"),
+        ("rgba", "640x360", "gradient"),
+        ("rgba", "320x240", "noise"),
+        ("yuv420p10le", "640x360", "gradient"),
+        ("yuv444p12le", "321x181", "gradient"),
+    )
+    if hd:
+        fixtures = (("rgba", "1920x1080", "gradient"), ("yuv420p10le", "1920x1080", "gradient"))
     for case in run.CASES:
-        for fmt, size, pattern in (
-            ("rgba", "129x97", "gradient"),
-            ("rgba", "640x360", "gradient"),
-            ("rgba", "320x240", "noise"),
-            ("yuv420p10le", "640x360", "gradient"),
-            ("yuv444p12le", "321x181", "gradient"),
-        ):
-            for lossless in (False, True):
+        for fmt, size, pattern in fixtures:
+            for lossless in ((False,) if hd else (False, True)):
                 yield case, fmt, size, pattern, lossless, "RGBA8" if fmt == "rgba" else "alpha-planar"
                 if case.endswith("-decode") and fmt != "rgba":
-                    yield case, fmt, size, pattern, lossless, "alpha-borrowed"
-                    yield case, fmt, size, pattern, lossless, "alpha-planar-into"
+                    paths = ("alpha-borrowed", "alpha-planar-into")
+                    for path in (paths[::-1] if hd else paths):
+                        yield case, fmt, size, pattern, lossless, path
 
 
 def measure(job, output, batch, cpu):
@@ -82,6 +86,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new directory for JSON and CSV")
     parser.add_argument("--cpus", help="one or more available CPU numbers, separated by commas")
+    parser.add_argument("--hd", action="store_true", help="separate 1080p Q80 gradient suite")
     parser.add_argument("--reuse-only", action="store_true", help="measure only caller-provided alpha buffers")
     args = parser.parse_args()
     cpus = [None]
@@ -96,7 +101,7 @@ def main():
     # Bind each operation to the same CPU in both batches, including the
     # owned and borrowed reads of a given image. Reverse each lane on repeat.
     lanes = {cpu: [] for cpu in cpus}
-    for job in cases():
+    for job in cases(args.hd):
         if args.reuse_only and job[-1] != "alpha-planar-into":
             continue
         cpu = cpus[run.CASES.index(job[0]) % len(cpus)]
