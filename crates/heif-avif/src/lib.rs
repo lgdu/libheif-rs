@@ -107,7 +107,7 @@ fn run(
 pub mod bench {
     use super::DecodeError;
     #[cfg(feature = "encode")]
-    pub use super::encoder::{run as encode, version as aom_version};
+    pub use super::encoder::{run as encode, version as aom_version, version as encoder_version};
     pub use super::native::{Output, Timing, version};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;

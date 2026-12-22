@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! ISO BMFF writer for a single opaque 8-bit primary item.
+use crate::{FileType, ItemError};
+
+struct Writer(Vec<u8>);
+impl Writer {
+    fn u16(&mut self, n: u16) {
+        self.0.extend_from_slice(&n.to_be_bytes());
+    }
+    fn u32(&mut self, n: u32) {
+        self.0.extend_from_slice(&n.to_be_bytes());
+    }
+    fn patch(&mut self, at: usize, value: usize) {
+        self.0[at..at + 4].copy_from_slice(&(value as u32).to_be_bytes());
+    }
+    fn start(&mut self, kind: &[u8; 4]) -> usize {
+        let pos = self.0.len();
+        self.u32(0);
+        self.0.extend_from_slice(kind);
+        pos
+    }
+    fn end(&mut self, pos: usize) {
+        self.patch(pos, self.0.len() - pos);
+    }
+    fn leaf(&mut self, kind: &[u8; 4], data: &[u8]) {
+        let pos = self.start(kind);
+        self.0.extend_from_slice(data);
+        self.end(pos);
+    }
+}
+
+/// Borrowed, already encoded primary image. Configuration records and
+/// compressed data are supplied by the corresponding codec adapter.
+pub enum SingleImage<'a> {
+    /// Main-profile AV1 with the sequence header in the packet.
+    Avif { config: [u8; 4], packet: &'a [u8] },
+    /// Single-layer HEVC. VPS, SPS and PPS are stored in hvcC, all
+    /// remaining NAL units in mdat. None include Annex B start codes.
+    Heic {
+        config: [u8; 23],
+        parameters: [&'a [u8]; 3],
+        nals: &'a [&'a [u8]],
+        padded_size: (u32, u32),
+    },
+}
+
+impl SingleImage<'_> {
+    /// Write a complete file, cropping right and bottom padding if needed.
+    pub fn mux(self, width: u32, height: u32) -> Result<Vec<u8>, ItemError> {
+        use ItemError::{Invalid, Limit};
+        let (item_type, brand, (w, h), config_len, payload_len) = match self {
+            Self::Avif { packet, .. } => (b"av01", *b"avif", (width, height), 4, packet.len()),
+            Self::Heic {
+                parameters,
+                nals,
+                padded_size,
+                ..
+            } => {
+                if parameters
+                    .iter()
+                    .any(|nal| nal.is_empty() || nal.len() > u16::MAX as usize)
+                {
+                    return Err(Invalid("HEVC parameter set length"));
+                }
+                let config_len = 23 + 3 * 5 + parameters.iter().map(|n| n.len()).sum::<usize>();
+                let payload_len = nals
+                    .iter()
+                    .try_fold(0usize, |size, nal| {
+                        size.checked_add(4)?.checked_add(nal.len())
+                    })
+                    .ok_or(Limit)?;
+                (b"hvc1", *b"heic", padded_size, config_len, payload_len)
+            }
+        };
+        if width == 0
+            || height == 0
+            || width > w
+            || height > h
+            || w > i32::MAX as u32
+            || h > i32::MAX as u32
+            || payload_len == 0
+        {
+            return Err(Invalid("image size"));
+        }
+        if payload_len > 256 << 20 {
+            return Err(Limit);
+        }
+        let crop = (w, h) != (width, height);
+        // Match libheif's MIAF brand policy for subsampled HEVC images.
+        let miaf = brand == *b"avif" || (width | height) & 1 == 0;
+        let brands = [*b"mif1", brand, *b"miaf"];
+        let count = if miaf { 3 } else { 2 };
+        // Fixed fields excluding the brand list, configuration and optional
+        // 40-byte clap + one extra association. All offsets fit in u32.
+        let size = 234 + count * 4 + config_len + usize::from(crop) * 41 + payload_len;
+        let mut out = Writer(Vec::new());
+        out.0.try_reserve_exact(size).map_err(|_| Limit)?;
+        FileType::new(brand, 0, &brands[..count])
+            .map_err(|_| Invalid("brand"))?
+            .write_to(&mut out.0)
+            .map_err(|_| Limit)?;
+        let meta = out.start(b"meta");
+        out.u32(0);
+        let hdlr = out.start(b"hdlr");
+        out.0.extend_from_slice(&[0; 8]);
+        out.0.extend_from_slice(b"pict");
+        out.0.extend_from_slice(&[0; 13]);
+        out.end(hdlr);
+
+        let iloc = out.start(b"iloc");
+        out.u32(0);
+        out.u16(0x4440); // four-byte offset, length and base offset
+        out.u16(1); // item count
+        out.u16(1); // item id
+        out.u16(0); // local data
+        let offset = out.0.len();
+        out.u32(0);
+        out.u16(1); // one extent
+        out.u32(0);
+        out.u32(payload_len as u32);
+        out.end(iloc);
+
+        let iinf = out.start(b"iinf");
+        out.u32(0);
+        out.u16(1);
+        let infe = out.start(b"infe");
+        out.u32(2 << 24);
+        out.u16(1);
+        out.u16(0);
+        out.0.extend_from_slice(item_type);
+        out.0.push(0);
+        out.end(infe);
+        out.end(iinf);
+        out.leaf(b"pitm", &[0, 0, 0, 0, 0, 1]);
+
+        let iprp = out.start(b"iprp");
+        let ipco = out.start(b"ipco");
+        match self {
+            Self::Avif { config, .. } => out.leaf(b"av1C", &config),
+            Self::Heic {
+                config, parameters, ..
+            } => {
+                let hvcc = out.start(b"hvcC");
+                out.0.extend_from_slice(&config);
+                for (kind, nal) in (32u8..=34).zip(parameters) {
+                    // Match the array header emitted by libheif 1.23.7.
+                    out.0.push(0x40 | kind);
+                    out.u16(1);
+                    out.u16(nal.len() as u16);
+                    out.0.extend_from_slice(nal);
+                }
+                out.end(hvcc);
+            }
+        }
+        let ispe = out.start(b"ispe");
+        out.u32(0);
+        out.u32(w);
+        out.u32(h);
+        out.end(ispe);
+        if crop {
+            let clap = out.start(b"clap");
+            // Align the display aperture to the upper-left of the padded frame.
+            // Offsets are signed half-pixels relative to its center.
+            for value in [
+                width,
+                1,
+                height,
+                1,
+                width.wrapping_sub(w),
+                2,
+                height.wrapping_sub(h),
+                2,
+            ] {
+                out.u32(value);
+            }
+            out.end(clap);
+        }
+        out.leaf(b"pixi", &[0, 0, 0, 0, 3, 8, 8, 8]);
+        out.end(ipco);
+        let ipma = out.start(b"ipma");
+        out.u32(0);
+        out.u32(1);
+        out.u16(1);
+        // The codec configuration and any clean aperture are essential.
+        if crop {
+            out.0.extend_from_slice(&[4, 0x81, 2, 4, 0x83]);
+        } else {
+            out.0.extend_from_slice(&[3, 0x81, 2, 3]);
+        }
+        out.end(ipma);
+        out.end(iprp);
+        out.end(meta);
+        let mdat = out.start(b"mdat");
+        out.patch(offset, out.0.len());
+        match self {
+            Self::Avif { packet, .. } => out.0.extend_from_slice(packet),
+            Self::Heic { nals, .. } => {
+                for nal in nals {
+                    out.u32(nal.len() as u32);
+                    out.0.extend_from_slice(nal);
+                }
+            }
+        }
+        out.end(mdat);
+        debug_assert_eq!(out.0.len(), size);
+        Ok(out.0)
+    }
+}

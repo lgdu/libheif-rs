@@ -21,7 +21,9 @@ WORKER = ROOT / "target/libheif-bench/heif-worker"
 DIRECT = WORKER.with_name("codec-worker")
 RUST_DECODERS = {fmt + "-decode": ROOT / f"target/release/examples/{fmt}-worker"
                 for fmt in ("heic", "avif")}
-RUST_WORKERS = {**RUST_DECODERS, "avif-encode": ROOT / "target/release/examples/avif-encode-worker"}
+RUST_ENCODERS = {fmt + "-encode": ROOT / f"target/release/examples/{fmt}-encode-worker"
+                 for fmt in ("heic", "avif")}
+RUST_WORKERS = {**RUST_DECODERS, **RUST_ENCODERS}
 CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
@@ -43,7 +45,7 @@ def arguments():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--core-only", action="store_true", help="libheif self time and live heap (default)")
     scope.add_argument("--compare-rust", action="store_true",
-                       help="paired HEIC/AVIF decode or AVIF encode (default avif-decode)")
+                       help="paired HEIC/AVIF decode or encode (default avif-decode)")
     scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
     scope.add_argument("--compare-codecs", action="store_true",
                        help="diagnostic RGB8, I420 and direct codec trials")
@@ -72,17 +74,27 @@ def arguments():
         except ValueError:
             parser.error("expected positive WIDTHxHEIGHT up to 142606336 pixels")
     if args.compare_rust:
-        if args.case and not set(args.case) <= RUST_WORKERS.keys():
-            parser.error("--compare-rust supports heic-decode, avif-decode or avif-encode")
-        if args.case and "avif-encode" in args.case:
+        if args.case and any(case in RUST_ENCODERS for case in args.case):
             if len(set(args.case)) != 1:
-                parser.error("run the AVIF encode comparison separately from decoding")
+                parser.error("run each encode comparison separately")
             if args.pattern == "limited":
                 parser.error("--pattern limited is only for decode comparisons")
         args.case = args.case or ["avif-decode"]
     args.case = list(dict.fromkeys(args.case or CASES))
     args.warnings = set()
     return args
+
+
+def check_diagnostics(case, warnings, stderr):
+    # Never forward arbitrary native diagnostics from private samples.
+    if not stderr:
+        return
+    if case != "heic-encode" or not set(stderr.splitlines()) <= NUMA_WARNINGS:
+        raise RuntimeError(f"{case}: unexpected codec diagnostic")
+    note = "x265 could not apply NUMA policy. Check CPU affinity before comparing results."
+    if note not in warnings:
+        warnings.add(note)
+        print(f"Warning: {note}", file=sys.stderr)
 
 
 def invoke(command, warnings, worker=WORKER, **kwargs):
@@ -93,14 +105,7 @@ def invoke(command, warnings, worker=WORKER, **kwargs):
         if process.stdout.startswith("error\t"):
             reason = process.stdout.splitlines()[0].removeprefix("error\t")
         raise RuntimeError(f"{command[0]}: {reason}")
-    if process.stderr:
-        # Never forward arbitrary native diagnostics from private samples.
-        if command[0] != "heic-encode" or not set(process.stderr.splitlines()) <= NUMA_WARNINGS:
-            raise RuntimeError(f"{command[0]}: unexpected codec diagnostic")
-        note = "x265 could not apply NUMA policy. Check CPU affinity before comparing results."
-        if note not in warnings:
-            warnings.add(note)
-            print(f"Warning: {note}", file=sys.stderr)
+    check_diagnostics(command[0], warnings, process.stderr)
     return process.stdout
 
 
@@ -220,14 +225,15 @@ def require_same(a, b, description):
 def rust_once(args, case, stream, size, mode, dest=None):
     stream.seek(0)
     command = [RUST_WORKERS[case], mode, str(args.threads)]
-    if case == "avif-encode":
+    if case in RUST_ENCODERS:
         command += [str(size[0]), str(size[1]), str(args.quality)]
     if dest is not None:
         command.append("emit")
     p = subprocess.run(command, stdin=stream, stdout=dest or subprocess.PIPE, stderr=subprocess.PIPE)
-    if p.returncode or p.stderr:
+    if p.returncode:
         # Native diagnostics could contain input or machine details.
         raise RuntimeError(f"Rust {case} {mode} failed, check supported image features and worker build")
+    check_diagnostics(case, args.warnings, p.stderr.decode(errors="replace"))
     if dest is not None:
         return
     try:
@@ -248,7 +254,7 @@ def rust_once(args, case, stream, size, mode, dest=None):
 
 def measure_core(args, case, stream, size, fixture):
     # Compare full files / valid RGB bytes outside the measurement processes.
-    encoding = args.compare_rust and case == "avif-encode"
+    encoding = args.compare_rust and case in RUST_ENCODERS
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
         if reference is None:
@@ -266,10 +272,10 @@ def measure_core(args, case, stream, size, fixture):
                     if encoding and mode == "time":
                         # Measure both real files, even though byte identity is
                         # required for this matched, deterministic configuration.
-                        ref_scores = fidelity.check(once, args, stream, reference, size)
-                        rust_scores = fidelity.check(once, args, stream, output, size)
+                        ref_scores = fidelity.check(once, args, case, stream, reference, size)
+                        rust_scores = fidelity.check(once, args, case, stream, output, size)
                         if ref_scores != rust_scores:
-                            raise RuntimeError("inconsistent AVIF reconstruction")
+                            raise RuntimeError(f"{case}: inconsistent reconstruction")
         if args.compare_rust and not encoding:
             with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
                 once(args, case, stream, size, planes, "verify420")
@@ -370,6 +376,10 @@ def benchmark_sample(args, path, sample_id, results):
         else:
             size = pattern(raw, args.synthetic, args.pattern)
 
+        if args.compare_rust and "heic-encode" in args.case and min(size) < 64:
+            raise RuntimeError("paired HEIC encoding requires both dimensions to be at least 64 "
+                               "for the Rust encoder's fixed 64x64 CTU setting")
+
         for fmt in ("heic", "avif"):
             encode, decode = fmt + "-encode", fmt + "-decode"
             # With native inputs, decode the originals only. With RGB inputs,
@@ -464,14 +474,18 @@ def check_rust_workers(args, versions):
     versions["libde265_runtime"] = versions["libde265"].split(", version ")[-1]
     if "avif-encode" in args.case:
         versions["aom_runtime"] = versions["aom"].removeprefix("AOMedia Project AV1 Encoder ")
-        versions.update(fidelity.dependencies())
+    if "heic-encode" in args.case:
+        versions["x265_runtime"] = versions["x265"].removeprefix("x265 HEVC encoder (").removesuffix(")")
+    if args.case[0] in RUST_ENCODERS:
+        versions.update(fidelity.dependencies(args.case[0]))
     for case in args.case:
         worker = RUST_WORKERS[case]
         fmt = case.split("-")[0]
         backend = "libde265" if fmt == "heic" else "dav1d"
         features = "bench"
-        if case == "avif-encode":
-            backend, features = "aom", "bench,encode"
+        if case in RUST_ENCODERS:
+            backend = "x265" if fmt == "heic" else "aom"
+            features = "bench,encode"
         if not worker.is_file():
             raise RuntimeError(f"build with cargo build --release --locked -p heif-{fmt} "
                                f"--features {features} --example {worker.name}")
@@ -549,15 +563,16 @@ def main():
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
         report["verified"] = ["RGB8", "I420", "NCLX"]
-        if "avif-encode" in args.case:
-            report["verified"] += ["AVIF", "FFmpeg/libaom-av1"]
+        if lane in RUST_ENCODERS:
+            fmt = lane.split("-")[0].upper()
+            report["verified"] += [fmt, "FFmpeg/" + fidelity.DECODERS[lane]]
             report["settings"]["metrics"] = "RGB8 PSNR, area-weighted RGB8 SSIM (8x8 population)"
             report["settings"]["nclx"] = [1, 13, 6, 1]
             # Both the full file and the independently computed metrics
             # matched exactly for every input, before any performance trials.
             pairs = [(a["reconstruction"], b["reconstruction"]) for a, b in zip(
-                results["rgb"]["avif-encode"], results["rust"]["avif-encode"], strict=True)]
-            comparison = report["comparison"]["avif-encode"]
+                results["rgb"][lane], results["rust"][lane], strict=True)]
+            comparison = report["comparison"][lane]
             same_quality = all(a["squared_error"] == b["squared_error"] and a["ssim"] == b["ssim"]
                                for a, b in pairs)
             same_size = all(a["file_bytes"] == b["file_bytes"] for a, b in pairs)
@@ -595,8 +610,8 @@ def main():
             print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
         for case, comparison in report["comparison"].items():
             checks = "RGB8, I420 and NCLX"
-            if case == "avif-encode":
-                checks = "AVIF files, RGB8, I420 and NCLX"
+            if case in RUST_ENCODERS:
+                checks = f"{case.split('-')[0].upper()} files, RGB8, I420 and NCLX"
                 for sample in results["rust"][case]:
                     s = sample["reconstruction"]
                     psnr = "inf" if s["psnr_db"] is None else f"{s['psnr_db']:.4f}"

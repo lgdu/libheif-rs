@@ -25,7 +25,7 @@ jobs:
       - name: Install native codec development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev libaom-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev libaom-dev libx265-dev
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |
@@ -59,7 +59,7 @@ jobs:
           python3 tools/compatibility/matrix.py --check --library target/libheif-bench/install/lib/libheif.so
           python3 -m unittest discover -s tools/compatibility -v
       - name: Build the Rust comparison workers
-        run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,heif-avif/encode --examples
+        run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
       - name: Compare synthetic AVIF output and documented format gaps
         run: python3 tools/compatibility/probe.py
       - name: Test all four operations on synthetic images

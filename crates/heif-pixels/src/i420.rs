@@ -13,7 +13,7 @@ const Y: [f32; 3] = [KR, KG, KB];
 const U: [f32; 3] = [-KR / (1.0 - KB) / 2.0, -KG / (1.0 - KB) / 2.0, 0.5];
 const V: [f32; 3] = [0.5, -KG / (1.0 - KR) / 2.0, -KB / (1.0 - KR) / 2.0];
 
-/// I420 with luma stride and storage height rounded up to even dimensions.
+/// I420 with even luma stride and storage height.
 /// U and V each have half the storage width and half the storage height.
 pub struct I420 {
     bytes: Vec<u8>,
@@ -41,16 +41,43 @@ pub fn i420_kernel() -> &'static str {
 
 /// Convert a tightly packed RGB8 image to the native encoder's input layout.
 pub fn rgb_to_i420(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
-    if width == 0 || height == 0 || width.checked_mul(height).ok_or(PixelError::Limit)? > MAX_PIXELS
+    let even = |n: u32| n.checked_next_multiple_of(2).ok_or(PixelError::Limit);
+    convert(rgb, width, height, even(width)?, even(height)?, false)
+}
+
+/// Convert directly into a larger even I420 surface. Replicate the last
+/// visible sample and row of each plane to fill the entire storage area.
+pub fn rgb_to_i420_padded(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    stride: u32,
+    rows: u32,
+) -> Result<I420, PixelError> {
+    convert(rgb, width, height, stride, rows, true)
+}
+
+fn convert(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    stride: u32,
+    rows: u32,
+    extend: bool,
+) -> Result<I420, PixelError> {
+    if width == 0 || height == 0 || stride.checked_mul(rows).ok_or(PixelError::Limit)? > MAX_PIXELS
     {
         return Err(PixelError::Limit);
+    }
+    if stride < width || rows < height || stride % 2 != 0 || rows % 2 != 0 {
+        return Err(PixelError::Layout);
     }
     let (w, h) = (width as usize, height as usize);
     if rgb.len() != w * h * 3 {
         return Err(PixelError::Layout);
     }
-    let stride = w.next_multiple_of(2);
-    let luma = stride * h.next_multiple_of(2);
+    let stride = stride as usize;
+    let luma = stride * rows as usize;
     let size = luma + luma / 2;
     let mut bytes = Vec::new();
     bytes
@@ -87,7 +114,27 @@ pub fn rgb_to_i420(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelErr
             &mut cr[start / 2..],
         );
     }
+    if extend {
+        extend_plane(y, stride, w, h);
+        for plane in [u, v] {
+            extend_plane(plane, stride / 2, w.div_ceil(2), h.div_ceil(2));
+        }
+    }
     Ok(I420 { bytes })
+}
+
+fn extend_plane(data: &mut [u8], stride: usize, width: usize, height: usize) {
+    let (visible, padding) = data.split_at_mut(stride * height);
+    if width < stride {
+        for row in visible.chunks_exact_mut(stride) {
+            let last = row[width - 1];
+            row[width..].fill(last);
+        }
+    }
+    let last = &visible[visible.len() - stride..];
+    for row in padding.chunks_exact_mut(stride) {
+        row.copy_from_slice(last);
+    }
 }
 
 #[inline]
@@ -124,6 +171,34 @@ mod tests {
         assert!(rgb_to_i420(&rgb, 3, 2).is_err());
         assert!(rgb_to_i420(&[], 0, 1).is_err());
         assert!(rgb_to_i420(&[], u32::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn padded_planes_repeat_only_visible_edges() {
+        for (w, h) in [(1, 1), (2, 3), (5, 4), (31, 33), (65, 63)] {
+            let input: Vec<_> = (0..3 * w * h).map(|i| (i * 17 + i / 9) as u8).collect();
+            let img = rgb_to_i420_padded(&input, w, h, 68, 64).unwrap();
+            let plain = rgb_to_i420(&input, w, h).unwrap();
+            let mut src = plain.as_bytes();
+            let mut dst = img.as_bytes();
+            for scale in [1, 2, 2] {
+                let stride = w.next_multiple_of(2) / scale;
+                let rows = h.next_multiple_of(2) / scale;
+                let (p, tail) = src.split_at((stride * rows) as usize);
+                src = tail;
+                for y in 0..64 / scale {
+                    for x in 0..68 / scale {
+                        let index = y.min((h - 1) / scale) * stride + x.min((w - 1) / scale);
+                        assert_eq!(dst[0], p[index as usize]);
+                        dst = &dst[1..];
+                    }
+                }
+            }
+            assert!(dst.is_empty() && src.is_empty());
+        }
+        for (stride, rows) in [(0, 4), (4, 2), (3, 4), (4, 5), (u32::MAX - 1, 2)] {
+            assert!(rgb_to_i420_padded(&[0; 27], 3, 3, stride, rows).is_err());
+        }
     }
 
     #[test]

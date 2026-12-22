@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! A single opaque 8-bit 4:2:0 HEIC picture, decoded from an in-memory file.
 //! Rust reads the container, validates HEVC framing and renders RGB8 from
-//! borrowed libde265 planes. No libheif linkage is required.
+//! borrowed libde265 planes. The optional `encode` feature adds lossy RGB8
+//! encoding with x265. No libheif linkage is required.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
 mod aperture;
+#[cfg(feature = "encode")]
+mod encoder;
+#[cfg(feature = "encode")]
+pub use encoder::{EncodeError, encode, encode_with_threads};
 mod hevc;
 mod native;
 
@@ -90,7 +95,11 @@ fn run(
 #[doc(hidden)]
 pub mod bench {
     use super::DecodeError;
+    #[cfg(feature = "encode")]
+    pub use super::encoder::{run as encode, version as encoder_version};
     pub use super::native::{Timing, version};
+    #[cfg(feature = "encode")]
+    pub use heif_pixels::i420_kernel;
     pub use heif_pixels::{Output, color_kernel};
     pub fn decode(
         data: &[u8],

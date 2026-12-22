@@ -5,7 +5,7 @@ use heif_core::Nclx;
 
 mod color;
 mod i420;
-pub use i420::{I420, i420_kernel, rgb_to_i420};
+pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 
 /// Shared ceiling for an 8-bit picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;

@@ -68,7 +68,8 @@ impl Bits<'_> {
     }
 }
 
-fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<()> {
+// The 12 profile_tier_level bytes also populate the encoder's hvcC record.
+pub(crate) fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<[u8; 12]> {
     let mut bits = Bits {
         src: payload,
         ..Bits::default()
@@ -79,7 +80,10 @@ fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<()> {
         return Err(Invalid("SPS sublayers"));
     }
     bits.read(1)?; // sps_temporal_id_nesting_flag
-    bits.read(96)?; // general profile_tier_level and level_idc
+    let mut profile = [0; 12];
+    for byte in &mut profile {
+        *byte = bits.read(8)? as u8;
+    }
     if layers != 0 {
         let mut flags = [0; 6];
         for flag in &mut flags[..layers] {
@@ -134,7 +138,7 @@ fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<()> {
     if bits.ue()? != 0 || bits.ue()? != 0 {
         return Err(Unsupported("HEVC bit depth"));
     }
-    Ok(())
+    Ok(profile)
 }
 
 pub fn submit(

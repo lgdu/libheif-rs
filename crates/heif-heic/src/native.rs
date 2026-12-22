@@ -51,6 +51,7 @@ pub fn version() -> &'static str {
         .unwrap_or("unknown")
 }
 
+#[repr(C)]
 #[derive(Default)]
 pub struct Timing {
     pub ns: u64,

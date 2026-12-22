@@ -15,6 +15,15 @@ import run
 
 
 class Statistics(unittest.TestCase):
+    def test_hevc_capture_converts_each_length_prefix_and_rejects_truncation(self):
+        from io import BytesIO
+        packet = BytesIO(bytes.fromhex("00000002 4001 00000003 4201af"))
+        run.fidelity.annex_b(packet)
+        self.assertEqual(packet.read(), bytes.fromhex("00000001 4001 00000001 4201af"))
+        for prefix in ["00", "00000001 40", "00000004 4201af", "00000002 4001 00"]:
+            with self.assertRaisesRegex(RuntimeError, "NAL length"):
+                run.fidelity.annex_b(BytesIO(bytes.fromhex(prefix)))
+
     @unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy required for encode comparison")
     def test_rgb_quality_handles_exact_and_partial_blocks(self):
         from io import BytesIO
@@ -246,55 +255,78 @@ class Reference(unittest.TestCase):
             self.assertNotIn("target_core_ms", rust)
             self.assertEqual(rust["core_peak_bytes"], 160 * 96 * 3)
 
-    @unittest.skipUnless(run.RUST_WORKERS["avif-encode"].is_file(), "build the AVIF encoder worker")
-    def test_avif_encode_full_file_fidelity_and_counters(self):
-        # Exceed FFmpeg's pipe read-ahead buffer so this also exercises
-        # seeking back to the first AVIF item during independent decode.
-        data = self.cli("--compare-rust", "--case", "avif-encode", "--synthetic", "385x257",
-                        "--pattern", "noise", "--warmup", "0", "--runs", "2", "--quality", "65")
-        case = "avif-encode"
-        self.assertEqual(data["scope"], "avif-encode-core-comparison")
-        self.assertEqual(data["versions"]["aom_runtime"], data["versions"]["rust_aom"])
+    def assert_paired_encoding(self, case, size, pattern, backend, decoder):
+        w, h = size
+        data = self.cli("--compare-rust", "--case", case, "--synthetic", f"{w}x{h}",
+                        "--pattern", pattern, "--warmup", "0", "--runs", "2", "--quality", "65")
+        self.assertEqual(data["scope"], case + "-core-comparison")
+        self.assertEqual(data["versions"][backend + "_runtime"], data["versions"]["rust_" + backend])
+        self.assertEqual(data["settings"]["nclx"], [1, 13, 6, 1])
+        self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX", case[:4].upper(), "FFmpeg/" + decoder])
         ref, = data["measurements"][case]
         rust, = data["rust"]["measurements"][case]
         scores = rust["reconstruction"]
-        self.assertIn("FFmpeg/libaom-av1", data["verified"])
         self.assertEqual(ref["reconstruction"], scores)
         self.assertGreater(scores["psnr_db"], 0)
         self.assertLess(scores["ssim"], 1)
         self.assertEqual(len(rust["runs"]), 2)
+        padded_i420 = ((w+1) & ~1) * ((h+1) & ~1) * 3//2
         for r in rust["runs"]:
             self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
             self.assertGreater(r["native_calls"], 0)
             self.assertEqual(r["caller_ns"], 0)
-            self.assertEqual(r["allocations"], 2)
             self.assertEqual(r["output_bytes"], scores["file_bytes"])
-            self.assertEqual(r["core_peak_bytes"], 386*258*3//2 + scores["file_bytes"])
+            self.assertEqual(r["allocations"], 2)
+            self.assertEqual(r["core_peak_bytes"], padded_i420 + scores["file_bytes"])
         check = data["comparison"][case]
         self.assertTrue(check["files_identical"] and check["quality_pass"] and check["size_pass"])
         self.assertEqual(check["passed"], check["time_pass"] and check["heap_pass"])
+        return data
 
-    @unittest.skipUnless(run.RUST_WORKERS["avif-encode"].is_file(), "build the AVIF encoder worker")
-    def test_avif_encode_from_corpus_uses_same_decoded_rgb(self):
+    @unittest.skipUnless(run.RUST_ENCODERS["avif-encode"].is_file(), "build the AVIF encoder worker")
+    def test_avif_encode_full_file_fidelity_and_counters(self):
+        # Exceed FFmpeg's pipe read-ahead buffer so this also exercises
+        # seeking back to the first AVIF item during independent decode.
+        self.assert_paired_encoding("avif-encode", (385, 257), "noise", "aom", "libaom-av1")
+
+    @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
+    def test_heic_encode_full_file_cropped_fidelity_and_counters(self):
+        data = self.assert_paired_encoding("heic-encode", self.size, "gradient", "x265", "hevc")
+        self.assertEqual(data["settings"]["x265_preset"], "medium")
+        self.assertEqual(data["settings"]["x265_pools"], "none")
+
+    def assert_paired_encoding_from_corpus(self, case):
         self.fixture("heic")
         self.fixture("avif")
-        data = self.cli("--corpus", self.root, "--compare-rust", "--case", "avif-encode",
+        data = self.cli("--corpus", self.root, "--compare-rust", "--case", case,
                         "--warmup", "0", "--runs", "1")
-        samples = data["rust"]["measurements"]["avif-encode"]
+        samples = data["rust"]["measurements"][case]
         self.assertEqual([s["input_bytes"] for s in samples], [129*97*3]*2)
-        self.assertTrue(data["comparison"]["avif-encode"]["files_identical"])
+        self.assertTrue(data["comparison"][case]["files_identical"])
 
-    def test_rust_rejects_other_cases(self):
-        msg = self.cli("--synthetic", "64x64", "--compare-rust", "--case", "heic-encode",
-                       success=False)
-        self.assertIn("avif-decode", msg)
+    @unittest.skipUnless(run.RUST_ENCODERS["avif-encode"].is_file(), "build the AVIF encoder worker")
+    def test_avif_encode_from_corpus_uses_same_decoded_rgb(self):
+        self.assert_paired_encoding_from_corpus("avif-encode")
+
+    @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
+    def test_heic_encode_from_corpus_uses_same_decoded_rgb(self):
+        self.assert_paired_encoding_from_corpus("heic-encode")
+
+    @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
+    def test_heic_encode_rejects_undersized_images(self):
+        msg = self.cli("--synthetic", "63x64", "--compare-rust", "--case", "heic-encode", success=False)
+        self.assertIn("at least 64", msg)
         self.assertFalse(self.output.exists())
 
     def test_rust_encode_rejects_unmatched_settings(self):
-        for option in [("--case", "heic-decode"), ("--pattern", "limited")]:
-            self.cli("--synthetic", "64x64", "--compare-rust", "--case", "avif-encode",
-                     *option, success=False)
-            self.assertFalse(self.output.exists())
+        for case in run.RUST_ENCODERS:
+            for option in [("--case", "heic-decode"), ("--pattern", "limited")]:
+                self.cli("--synthetic", "64x64", "--compare-rust", "--case", case,
+                         *option, success=False)
+                self.assertFalse(self.output.exists())
+        msg = self.cli("--synthetic", "64x64", "--compare-rust", "--case", "heic-encode",
+                       "--case", "avif-encode", success=False)
+        self.assertIn("run each encode comparison separately", msg)
 
     def test_codec_comparison(self):
         data = self.cli("--synthetic", "160x96", "--pattern", "noise", "--compare-codecs",
