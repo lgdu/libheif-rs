@@ -1,12 +1,12 @@
 # Contributing
 
-Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. Install pkg-config and libde265 development files for HEIC. AVIF needs a C compiler, pkg-config and dav1d development files. Use `cargo test -p heif-core --locked` for container-only work.
+Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. Install pkg-config and libde265 development files for HEIC. AVIF needs a C compiler, pkg-config and dav1d development files. Install the libaom development package for the optional `encode` feature. AVIF encoding comparisons also require NumPy and FFmpeg with the `libaom-av1` decoder. Use `cargo test -p heif-core --locked` for container-only work.
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-cargo test --workspace --locked
-cargo doc --workspace --no-deps --locked
+cargo test --workspace --all-features --locked
+cargo doc --workspace --all-features --no-deps --locked
 ```
 
 - Add small, deterministic tests for normal inputs and error handling. Prefer constructing data in memory. Keep `heif-core` safe Rust. Propose native adapters separately and specify buffer ownership, lifetime and threading rules.

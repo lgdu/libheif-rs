@@ -37,11 +37,30 @@ python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /yo
 python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --case avif-decode --synthetic 320x240
 ```
 
-为保持 P2 命令的行为，`--compare-rust` 省略 `--case` 时仍只测 AVIF。显式选择 HEIC 时读取 HEIC、HEIF、HIF 后缀的文件。选两项时按格式分别统计，使用本地目录时需要两种格式。合成图可选 `--pattern noise` 或 `--pattern limited`。后者在测量前用原版将渐变图编码成有限范围 BT.709。
+为保持 P2 命令的行为，`--compare-rust` 省略 `--case` 时仍只测 AVIF 解码。显式选择 HEIC 时读取 HEIC、HEIF、HIF 后缀的文件。选两项时按格式分别统计，使用本地目录时需要两种格式。合成图可选 `--pattern noise` 或 `--pattern limited`。后者在测量前用原版将渐变图编码成有限范围 BT.709。
 
 两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、保留源颜色描述的 I420 有效字节和 NCLX。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
 
 对照报告使用 `schema = 2`，单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
+
+### 对比 Rust 与原版的 AVIF 编码
+
+构建原版后，安装 NumPy 和带 `libaom-av1` 解码器的 FFmpeg。使用 RGB 图片目录时还需要 Pillow。保持两端 libaom 版本、RGB8 输入、线程、质量和 speed 6 一致。编码与解码分开运行。以下目录分别举例，按需选择一个输入源。
+
+```sh
+sudo apt-get install -y python3-numpy python3-pil ffmpeg
+cargo build --release --locked -p heif-avif --features bench,encode --example avif-encode-worker
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 1920x1080 --pattern noise
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /your/local/rgb
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --corpus /your/local/heif
+```
+
+P4 采用更严格的整文件一致性条件。对每张图，原版与 Rust 的计时、堆统计版本分别与未插桩原版逐字节比对完整 AVIF。两端各自的文件均交给原版 libheif/dav1d 与 FFmpeg/libaom 解码，比对有效 I420 像素，检查图像尺寸和全范围 NCLX 1/13/6。随后用原版解码出的 RGB8 分别和共同输入计算 PSNR、SSIM。所有校验都在计时区外，任一不一致会停止本次测量。
+
+报告使用 `scope = avif-encode-core-comparison`。原版和 Rust 的 `measurements.avif-encode` 各含逐图 `reconstruction`，记录完整文件字节数 `file_bytes`、RGB8 平方误差和 `squared_error`、`psnr_db` 及 `ssim`。零误差时 PSNR 为正无穷，JSON 用 `null` 表示。SSIM 使用互不重叠的 8 × 8 窗口、总体方差和协方差，按实际面积加权并平均三个颜色通道。详见 [AVIF 编码实测与复现](avif-encode.zh-CN.md)。
+
+`comparison.avif-encode` 给出 `files_identical`、`quality_pass`、`size_pass`、`time_pass`、`heap_pass` 和总判定 `passed`。性能未达标也会记录原始轮次。编码测量计入 Rust 持有的完整 AVIF 输出。原版调用方写入接收缓冲区的时间和内存按既有口径排除。
 
 ### 选择一组输入
 

@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and still-image decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. Encoding is still planned.
+**Experimental Rust HEIF parser, HEIC/AVIF decoders and AVIF encoder.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. The optional `encode` feature in `heif-avif` uses libaom. HEIC encoding is planned.
 
 [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -55,6 +55,29 @@ Both decoders expect a single coded primary picture without auxiliary images, gr
 
 See the [HEIC results and supported inputs](docs/heic-decode.zh-CN.md) and [AVIF results](docs/avif-decode.zh-CN.md).
 
+## Encode an AVIF image
+
+Enable `heif-avif/encode` to write a complete AVIF from packed RGB8. The current implementation targets opaque SDR still images with full-range 8-bit 4:2:0 output. Install the dav1d development files for this crate and libaom development files for encoding.
+
+```sh
+sudo apt-get install -y build-essential pkg-config libdav1d-dev libaom-dev
+cargo test --locked -p heif-avif --features encode
+# Input is exactly width × height × 3 raw bytes, without a file header.
+cargo run --release --locked -p heif-avif --features encode --example encode-avif \
+  -- 1920 1080 80 < frame.rgb > image.avif
+```
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let rgb = vec![128u8; 320 * 240 * 3];
+    let avif = heif_avif::encode(&rgb, 320, 240, 80)?;
+    std::fs::write("image.avif", avif)?;
+    Ok(())
+}
+```
+
+Use `encode_with_threads(rgb, width, height, quality, threads)` to set the thread budget. Quality ranges from 0 through 100. Chroma subsampling can change RGB pixels even at 100.
+
 ## Benchmark upstream libheif on Linux
 
 From the repository root on Ubuntu 24.04, build the pinned release and run a quick check with a generated RGB image.
@@ -68,13 +91,22 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
-For paired comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, I420 and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
+For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, I420 and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
 
 ```sh
 cargo build --release --locked -p heif-heic -p heif-avif --features bench --examples
 python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --synthetic 1920x1080
 python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --corpus /path/to/heic
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /path/to/avif
+```
+
+For the [AVIF encode comparison](docs/avif-encode.zh-CN.md), verify complete files, decode each one with libheif/dav1d and FFmpeg/libaom, then compare RGB PSNR and SSIM against the common input. The local directory example accepts RGB JPEG, PNG and PPM files.
+
+```sh
+sudo apt-get install -y python3-numpy python3-pil ffmpeg
+cargo build --release --locked -p heif-avif --features bench,encode --example avif-encode-worker
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /path/to/rgb
 ```
 
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
@@ -87,7 +119,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)和 [AVIF 解码](docs/avif-decode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

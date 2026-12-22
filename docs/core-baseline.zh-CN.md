@@ -1,6 +1,6 @@
 # libheif v1.23.7 自身耗时与堆峰值
 
-HEIC 和 AVIF 的编码、解码分别验收。每张表的原版列来自合成图实测，目标列按耗时减半、堆峰值降低 30% 算出。两条 Rust 路径的结果见 [AVIF 解码同机对照](avif-decode.zh-CN.md)和 [HEIC 解码同机对照](heic-decode.zh-CN.md)。正式验收仍要使用同一套本地真实样本。
+HEIC 和 AVIF 的编码、解码分别验收。每张表的原版列来自合成图实测，目标列按耗时减半、堆峰值降低 30% 算出。Rust 路径的同机对照见 [AVIF 解码](avif-decode.zh-CN.md)、[HEIC 解码](heic-decode.zh-CN.md)和 [AVIF 编码](avif-encode.zh-CN.md)。正式验收仍要使用同一套本地真实样本。
 
 按[验收方法](benchmarks.zh-CN.md)计入容器、像素转换、元数据、适配器内的复制和包装。每轮从操作耗时中扣除原生 API 调用及调用方填充和接收数据的耗时。堆峰值只统计 libheif 直接申请且同时存活的堆内存，包括它创建的图像平面。原生库工作区、调用方缓冲区、栈和分配器开销均排除。整进程 RSS 仅供[历史诊断](codecs.zh-CN.md)使用。
 

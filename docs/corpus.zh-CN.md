@@ -22,11 +22,18 @@ HEIF_CORPUS=/your/local/corpus cargo test --locked --test local_corpus -- --igno
 python3 benchmarks/libheif/run.py --corpus /your/local/corpus
 ```
 
-按[测量指南](benchmarks.zh-CN.md)编译 Rust 对照程序后，使用以下命令对比原版和 Rust。两个方向各自验收。按 [HEIC 支持范围](heic-decode.zh-CN.md)和 [AVIF 支持范围](avif-decode.zh-CN.md)预先分开样本，遇到不支持的图片或输出不一致时会停止整批测量。
+按[测量指南](benchmarks.zh-CN.md)编译 Rust 对照程序后，使用以下命令对比原版和 Rust 的解码。两个方向各自验收。按 [HEIC 支持范围](heic-decode.zh-CN.md)和 [AVIF 支持范围](avif-decode.zh-CN.md)预先分开样本，遇到不支持的图片或输出不一致时会停止整批测量。
 
 ```sh
 python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --corpus /your/local/heic
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /your/local/avif
+```
+
+对比 [AVIF 编码](avif-encode.zh-CN.md)时，优先选用原始 RGB 图片。JPEG、PNG、PPM 使用 `--rgb-dir`。HEIC 或 AVIF 使用 `--corpus`，两端共享原版预解码后的同一份 RGB8。后一种测得的是再次压缩相对预解码像素的质量变化。文件大小对比使用当次生成的两份 AVIF，原始照片的文件大小不参与判定。
+
+```sh
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /your/local/rgb
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --corpus /your/local/heif
 ```
 
 构建脚本需要下载上游源码。运行测试时无需联网，也不触发 GitHub Actions。临时像素和码流用匿名临时文件传递。若素材有存储限制，请将 `TMPDIR` 设为获准的本地目录。JSON 默认写入被 Git 忽略的 `bench-results/`，包含分辨率、字节数和平台信息，请按本地测量资料保管。
