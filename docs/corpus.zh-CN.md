@@ -14,7 +14,17 @@ HEIF_CORPUS=/your/local/corpus cargo test --locked --test local_corpus -- --igno
 
 默认的 `cargo test` 和仓库 CI 均跳过这项测试。忽略规则只降低误提交概率，无法阻止程序读取文件。请始终分开存放照片和代码。
 
-## 接入性能测试时的建议
+## 在本机测量性能
+
+按[基准指南](benchmarks.zh-CN.md)构建后，显式传入本地目录。基准命令不会自动读取 `HEIF_CORPUS`。以下命令适用于同时包含 HEIC 和 AVIF 的目录。
+
+```sh
+python3 benchmarks/libheif/run.py --corpus /your/local/corpus
+```
+
+构建脚本需要下载上游源码。运行测试时无需联网，也不触发 GitHub Actions。临时像素和码流用匿名临时文件传递。若素材有存储限制，请将 `TMPDIR` 设为获准的本地目录。JSON 默认写入被 Git 忽略的 `bench-results/`，包含分辨率、字节数和平台信息，请按本地测量资料保管。
+
+## 未来接入自托管 runner 时的建议
 
 | 位置 | 触发与权限 | 允许处理的内容 |
 | --- | --- | --- |

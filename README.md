@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust implementation of the HEIF and AVIF container layer.** The first working part reads and writes the ISO BMFF file type box (`ftyp`). Image encoding and decoding are planned. No end-to-end speed or memory results are available yet.
+**Experimental Rust implementation of the HEIF and AVIF container layer.** The Rust crate reads and writes the ISO BMFF file type box (`ftyp`). The benchmark suite measures upstream libheif. Rust image encoding, decoding and comparative results are still pending.
 
 [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -31,6 +31,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The parser expects a leading `ftyp` box, borrows the compatible brand list and accepts at most 1,024 entries. The writer outputs a single box. A brand alone cannot tell you whether a file contains a valid, decodable image.
 
+## Benchmark upstream libheif on Linux
+
+From the repository root on Ubuntu 24.04, build the pinned release and run a quick check with a generated RGB image.
+
+```sh
+sudo apt-get install -y build-essential cmake pkg-config curl python3 \
+  libx265-dev libde265-dev libaom-dev libdav1d-dev
+benchmarks/libheif/build.sh
+python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
+```
+
+For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. Each operation reports elapsed time and peak process RSS. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
+
 ## Direction
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
@@ -39,7 +52,7 @@ The parser expects a leading `ftyp` box, borrows the compatible brand list and a
 
 ## 中文入门
 
-当前可以读写文件头中的格式标识，尚不能生成完整图片或解码像素。先运行上面的测试，再按[路线图](docs/roadmap.zh-CN.md)搭建原版对照程序。仓库内测试使用合成数据，照片和测量日志请保留在仓库外。
+Rust 核心目前可读写文件头中的格式标识。原版 libheif 的 HEIC、AVIF 编码和解码基准已可运行。按[本地测量指南](docs/benchmarks.zh-CN.md)先跑合成图，再在本地指定素材目录。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

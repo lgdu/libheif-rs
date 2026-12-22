@@ -17,6 +17,9 @@
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[pP][nN][gG]
+*.[pP][pP][mM]
+*.[rR][gG][bB]
+__pycache__/
 *.log
 *.profraw
 perf.data*

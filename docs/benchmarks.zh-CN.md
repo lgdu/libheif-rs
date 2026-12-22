@@ -1,6 +1,6 @@
 # 编码与解码的性能验收
 
-先比较相同软件后端的完整路径。要求每行在**同一套配置**下同时满足时间、峰值内存和质量条件。每行单独判定，四行都通过才可以宣称首版目标实现。以下是实验设计，暂无端到端实测结果。
+[原版基准程序](../benchmarks/libheif/)已可在 Linux 上测量下列四条路径。当前只测上游 libheif v1.23.7。Rust 实现接通后，每行在**同一套配置**下同时验收时间、峰值内存和质量，四行都通过才可以宣称首版目标实现。
 
 | 方向 | 原版和 Rust 版的共同后端 | 计时输入 | 计时终点 |
 | --- | --- | --- | --- |
@@ -9,7 +9,61 @@
 | AVIF 编码 | libaom | 内存中的原始像素 | 编码器刷新结束，内存中有完整 AVIF 文件 |
 | AVIF 解码 | dav1d | 内存中的 AVIF 文件 | 完整主图已按约定布局输出并应用所需变换 |
 
-## 1. 冻结实验
+## 先跑原版基准
+
+在仓库根目录执行。以下示例使用 Ubuntu 24.04、Python 3.10 以上和支持 C++20 的编译器。只运行基准无需安装 Rust。
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential cmake pkg-config curl python3 \
+  libx265-dev libde265-dev libaom-dev libdav1d-dev
+benchmarks/libheif/build.sh
+python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
+```
+
+构建脚本下载并校验[官方发布包](https://github.com/strukturag/libheif/releases/tag/v1.23.7)的 SHA-256，将 Release 库和测量程序放在 `target/libheif-bench/`。默认并行构建 4 个任务，内存受限时可用 `JOBS=2 benchmarks/libheif/build.sh`。四个适配器编入 libheif，关闭动态插件搜索。后端库来自本机，比较前请核对 `target/libheif-bench/heif-worker info`。dav1d 的实际版本见 `dav1d_runtime`。
+
+### 选择一组输入
+
+```sh
+# 一张渐变与棋盘格合成图，四项都用默认轮数
+python3 benchmarks/libheif/run.py --synthetic 1920x1080
+
+# 本机目录中同时有 HEIC、AVIF，测四项
+python3 benchmarks/libheif/run.py --corpus /your/local/corpus
+
+# 只有 HEIC 时，选择其中两项。也可单选 --case avif-decode 等
+python3 benchmarks/libheif/run.py --corpus /your/local/heic \
+  --case heic-encode --case heic-decode
+
+# 可选输入。给当前 Python 安装 Pillow，Ubuntu 系统包为 python3-pil
+python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
+```
+
+| 输入 | 两种编码器的共同输入 | 解码计时使用的文件 |
+| --- | --- | --- |
+| `--corpus` | 将目录中的每张主图预解码一次，取紧密排列的 RGB8 像素 | 各自的原始文件。按后缀将 HEIC、HEIF、HIF 交给 HEVC 后端，AVIF 交给 AV1 后端 |
+| `--rgb-dir` | 用 Pillow 读取 RGB 模式的 JPEG、PNG、PPM，按 EXIF 方向整理为 RGB8 | 预先用各自的编码器生成固定文件 |
+| `--synthetic WxH` | 生成版本为 `synthetic-v1` 的确定性 RGB8 图案 | 同上 |
+
+两种目录模式均只扫描第一层普通文件，按文件名排序，后缀不区分大小写，跳过符号链接。样本编号从 1 开始。若目录有 3 张 HEIC、2 张 AVIF，两项编码各测 5 张，两项解码分别测 3 张和 2 张。用 `--corpus` 测解码时需提供对应格式的原文件。缺少样本、格式错误或处理失败时命令返回非零，不写成功报告。
+
+首轮仅测 **8 位不透明主图**。请把 10 位、透明、动画等样本另放，按分辨率或特性分目录跑。准备工作和编码结果的独立回读检查都在正式测量之外。回读校验可解码性、RGB8 布局和尺寸，完整的画质验收见第 3 节。
+
+默认每张图每项预热 2 轮、正式测 7 轮，参数为 `--warmup 2 --runs 7 --threads 1 --quality 80`。编码固定 4:2:0，x265 使用 medium、1 个帧线程，线程池为 none 或请求数减 1，libaom 使用 speed 6。解码启用严格模式和图像变换，关闭并行图块解码。`--threads` 是传给后端的线程设置，进程实际线程数可能不同。正式比较建议固定相同 CPU 集合，例如在允许使用 CPU 2 的主机上为命令加 `taskset -c 2`。如出现 NUMA 警告，先确认实际亲和性。
+
+### 读取结果
+
+终端按路径显示耗时和峰值。完整 JSON 默认保存到 `bench-results/libheif-<UTC>.json`，也可以用 `--output` 指定一个新文件。脚本不会覆盖已有报告。报告不含图片、EXIF、素材路径或文件名。版本、尺寸和字节数等信息仍请留在本机。
+
+- `measurements` 按样本记录尺寸、输入字节数和每轮的 `elapsed_ns`、`peak_rss_kib`、`output_bytes`。编码输出按完整文件计，解码输出按有效 RGB8 字节计。
+- `summary.total_ms` 为逐图耗时中位数之和。`p50_ms` 和 `p95_ms` 在各图中位数上计算，前者取中位数，后者取排序后第 ⌈0.95 × 样本数⌉ 项。`slowest_sample` 是最慢样本编号。`peak_rss_mib` 取所有正式轮次的最大值。
+- `target_total_ms` 和 `target_peak_rss_mib` 分别是 Rust 版实现 2 倍速度和峰值降低 30% 所需的上限。两项都是按当前输入推算的预算。
+- `benchmark_commit` 记录可用的 Git HEAD，未提交的修改需另行记录。`versions`、`system`、`settings`、`warnings` 用于核对依赖、主机、参数和调度异常。
+
+每轮使用原生子进程，预读输入并初始化库后才开启单调时钟，计至内存输出完成。峰值 RSS 统计整个子进程，含输入、输出、库初始化及原生分配。Python 控制程序、准备码流和额外校验使用的内存不计入。GitHub 托管 CI 只运行合成数据的功能测试，可在本机用 `python3 -m unittest discover -s benchmarks/libheif -v` 复现。
+
+## 1. 冻结正式对比实验
 
 - 基线使用 [v1.23.7 的 Release 构建](https://github.com/strukturag/libheif/blob/v1.23.7/CMakePresets.json#L70-L97)，Rust 使用 `cargo build --release --locked`。记录提交、编译器、优化标志、CPU 指令集、系统、分配器、动态库实际版本、后端版本和设置。若本机原库版本不符，先构建固定版本，不能直接替代。
 - 首轮以一台固定 Linux x86-64 CPU 主机为准，建议绑定 4 个物理核、单请求运行。单核、并行批处理与其他硬件分开报告。两端使用相同 CPU 集合和总线程预算。记录实际线程数，同时控制图块调度与后端线程。[上游线程和颜色参数](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/api/libheif/heif_decoding.h#L34-L47)分属不同层。
