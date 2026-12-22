@@ -1,6 +1,6 @@
 # Contributing
 
-Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. Install pkg-config and libde265 development files for HEIC. AVIF needs a C compiler, pkg-config and dav1d development files. Install the libaom development package for the optional `encode` feature. AVIF encoding comparisons also require NumPy and FFmpeg with the `libaom-av1` decoder. Use `cargo test -p heif-core --locked` for container-only work.
+Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. Install pkg-config and libde265 development files for HEIC. AVIF needs a C compiler, pkg-config and dav1d development files. For the optional `encode` features, install a C compiler, x265 development files for HEIC and libaom development files for AVIF. Encoding comparisons also require NumPy and FFmpeg with the `hevc` and `libaom-av1` decoders. Use `cargo test -p heif-core --locked` for container-only work.
 
 ```sh
 cargo fmt --all -- --check
@@ -16,7 +16,7 @@ cargo doc --workspace --all-features --no-deps --locked
 
 ## Compatibility inventory
 
-The [matrix](docs/compatibility.zh-CN.md) uses the same release archive and SHA-256 as the benchmark. On Linux x86-64, install the [reference dependencies](README.md#benchmark-upstream-libheif-on-linux), GCC/G++, binutils, Python 3.10+ with pip and FFmpeg with AVIF and libaom support. The pinned libclang wheel is a documentation tool only. These commands do not need a photo directory.
+The [matrix](docs/compatibility.zh-CN.md) uses the same release archive and SHA-256 as the benchmark. On Linux x86-64, install the [reference dependencies](README.md#benchmark-upstream-libheif-on-linux), GCC/G++, binutils, Python 3.10+ with pip and NumPy, and FFmpeg with AVIF, libaom and HEVC support. The pinned libclang wheel is a documentation tool only. These commands do not need a photo directory.
 
 ```sh
 benchmarks/libheif/build.sh
@@ -26,13 +26,15 @@ python3 tools/compatibility/matrix.py --check --library target/libheif-bench/ins
 python3 -m unittest discover -s tools/compatibility -v
 cargo build --release --locked -p heif-avif --example decode
 python3 tools/compatibility/probe.py
+cargo build --release --locked -p heif-heic --features bench,encode --example heic-encode-worker
+python3 benchmarks/libheif/check_small_heic.py
 ```
 
 Open `target/compatibility.html` locally for search and filters. For a source-only refresh, pass the verified tarball with `--archive PATH` and omit `--library`. Run `python3 tools/compatibility/matrix.py` without `--check` to regenerate the Markdown report and CSV files. Commit both inputs and outputs.
 
 - Edit [features.tsv](tools/compatibility/features.tsv) for scoped behavior and evidence. Keep the release file and a unique source anchor where possible. Update [report.py](tools/compatibility/report.py) when the interpretation changes.
 - For an extracted row, copy the table stem and the exact category, module, name and upstream location into [status.tsv](tools/compatibility/status.tsv). Supply implementation, verification, gap, repository evidence paths separated by spaces and phase. Use the existing Chinese labels. Include a reproducible test or a comparison report for every verified claim. Duplicate keys, obsolete entries and missing evidence paths fail validation.
-- Keep C ABI claims distinct from Rust equivalents. A similar test is a lead. Mark a port verified only after checking the original inputs, assertions and conditional branches. When a known difference starts matching, review it, update the matrix and keep a positive regression case in [probe.py](tools/compatibility/probe.py).
+- Keep C ABI claims distinct from Rust equivalents. A similar test is a lead. Mark a port verified only after checking the original inputs, assertions and conditional branches. When a known difference starts matching, review it, update the matrix and keep a positive regression case in [the AVIF probe](tools/compatibility/probe.py) or [the HEIC comparison tests](benchmarks/libheif/test_benchmark.py).
 - For an upstream bump, update the benchmark and inventory pins together. Review the header manifest, release-specific extraction checks, options, registration forms, test counts and changed source anchors before accepting regenerated output. Run the reference export check on a clean build. Check upstream licensing and attribution when porting code.
 
 The upstream declarations and test identifiers are indexed from [strukturag/libheif](https://github.com/strukturag/libheif/tree/v1.23.7). Refer to the linked source files for authors, copyright notices and applicable licenses. The repository distributes no upstream test media in this inventory.

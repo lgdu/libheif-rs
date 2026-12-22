@@ -313,7 +313,38 @@ class Reference(unittest.TestCase):
         self.assert_paired_encoding_from_corpus("heic-encode")
 
     @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
-    def test_heic_encode_rejects_undersized_images(self):
+    def test_heic_quality_mapping_matches_reference_files(self):
+        # Odd quality values exercise the half steps in the x265 CRF mapping.
+        for size in [(64, 64), self.size]:
+            for quality in (0, 1, 50, 79, 80, 81, 99, 100):
+                with self.subTest(size=size, quality=quality), tempfile.TemporaryFile() as rgb, \
+                        tempfile.TemporaryFile() as reference, tempfile.TemporaryFile() as rust:
+                    args = SimpleNamespace(threads=1, quality=quality, warnings=set())
+                    run.pattern(rgb, size)
+                    run.once(args, "heic-encode", rgb, size, reference)
+                    run.rust_once(args, "heic-encode", rgb, size, "time", rust)
+                    run.require_same(reference, rust, "HEIC quality mapping")
+
+    @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
+    def test_heic_small_picture_diagnostic(self):
+        result = subprocess.check_output(
+            [sys.executable, Path(run.__file__).with_name("check_small_heic.py")], timeout=90,
+        )
+        data = json.loads(result)
+        self.assertEqual(data["scope"], "heic-small-ctu-diagnostic")
+        pictures = data["samples"]
+        self.assertEqual([(p["width"], p["height"]) for p in pictures],
+                         [(1, 1), (32, 32), (49, 98), (63, 64)])
+        # Different builds of x265 can produce different bytes or quality.
+        # If every case matches, review and retire the documented gap.
+        self.assertTrue(any(not p["files_identical"] for p in pictures))
+        for picture in pictures:
+            for key in ("reference", "rust"):
+                self.assertGreater(picture[key]["file_bytes"], 0)
+                self.assertLessEqual(picture[key]["ssim"], 1.0)
+
+    @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
+    def test_heic_benchmark_rejects_undersized_images(self):
         msg = self.cli("--synthetic", "63x64", "--compare-rust", "--case", "heic-encode", success=False)
         self.assertIn("at least 64", msg)
         self.assertFalse(self.output.exists())

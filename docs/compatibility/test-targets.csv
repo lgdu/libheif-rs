@@ -31,7 +31,7 @@ CTest,libheif,vvc_sps,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,
 CTest,libheif,av1_coded_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,AV1 配置 · tests/av1_coded_size.cc,,P6,tests/CMakeLists.txt#L76
 CTest,libheif,coded_picture_count,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/coded_picture_count.cc,,P6,tests/CMakeLists.txt#L77
 CTest,libheif,hevc_sps,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/hevc_sps.cc,,P6,tests/CMakeLists.txt#L78
-CTest,libheif,hevc_brands,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC 编码 · tests/hevc_brands.cc,,P5,tests/CMakeLists.txt#L79
+CTest,libheif,hevc_brands,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC 编码 · tests/hevc_brands.cc,,P6,tests/CMakeLists.txt#L79
 CTest,libheif,file_layout,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,主图索引 · tests/file_layout.cc,,P7,tests/CMakeLists.txt#L80
 CTest,libheif,image_description_metadata,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,元数据块 · tests/image_description_metadata.cc,,P9,tests/CMakeLists.txt#L81
 CTest,libheif,read_color_profile_properties,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,NCLX 读取与 ICC 配置 · tests/read_color_profile_properties.cc,,P9,tests/CMakeLists.txt#L82
@@ -41,9 +41,9 @@ CTest,libheif,pixel_data_types,BUILD_TESTING AND ENABLE_EXPERIMENTAL_FEATURES AN
 CTest,libheif,uncompressed_box,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_box.cc,,P11,tests/CMakeLists.txt#L99
 CTest,libheif,uncompressed_interleaved_alpha_plane_internal,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_interleaved_alpha_plane_internal.cc,,P11,tests/CMakeLists.txt#L104
 CTest,libheif,clap_decode,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 裁剪与尺寸限制 · tests/clap_decode.cc,,P8,tests/CMakeLists.txt#L109
-CTest,libheif,encode,BUILD_TESTING,未移植,未在 Rust 运行,静态图编码 · tests/encode.cc,,P5,tests/CMakeLists.txt#L110
+CTest,libheif,encode,BUILD_TESTING,部分移植,局部验证,P5 覆盖 HEVC 正常方向的奇数尺寸和超限输入，其他断言待移植,crates/heif-heic/tests/encode.rs,P6,tests/CMakeLists.txt#L110
 CTest,libheif,encode_grid,BUILD_TESTING,未移植,未在 Rust 运行,网格编码 · tests/encode_grid.cc,,P8,tests/CMakeLists.txt#L111
-CTest,libheif,encode_hevc_bitdepth,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 编码 · tests/encode_hevc_bitdepth.cc,,P5,tests/CMakeLists.txt#L112
+CTest,libheif,encode_hevc_bitdepth,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 编码 · tests/encode_hevc_bitdepth.cc,,P6,tests/CMakeLists.txt#L112
 CTest,libheif,sequence_mixed_frame_size,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_mixed_frame_size.cc,,P10,tests/CMakeLists.txt#L113
 CTest,libheif,entity_groups,BUILD_TESTING,未移植,未在 Rust 运行,实体组 · tests/entity_groups.cc,,P7,tests/CMakeLists.txt#L114
 CTest,libheif,extended_type,BUILD_TESTING,未移植,未在 Rust 运行,box 边界与位流 · tests/extended_type.cc,,P7,tests/CMakeLists.txt#L115

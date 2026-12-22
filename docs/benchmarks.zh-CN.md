@@ -43,6 +43,22 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --case avif-
 
 对照报告使用 `schema = 2`，单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
 
+### 对比 Rust 与原版的 HEIC 编码
+
+构建原版后，在安装了 libde265、x265 开发包和 Rust 的机器上运行以下命令。每次只比较一条编码路径。使用本地 RGB 图片目录时需要 Pillow，使用 HEIC 或 AVIF 目录时，两端共用预解码得到的 RGB8。
+
+```sh
+sudo apt-get install -y python3-numpy python3-pil ffmpeg
+cargo build --release --locked -p heif-heic --features bench,encode --example heic-encode-worker
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --rgb-dir /your/local/rgb
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --corpus /your/local/heif
+```
+
+P5 对照要求宽、高都至少为 64。更小的输入在原版中会触发不同的 CTU 大小。按既有基准设置，两端都使用 `medium`，上游插件未设参数时默认使用 `slow`。正式测量前，确认两端 x265 版本相同，并将计时和堆统计版本输出的完整 HEIC 分别与未插桩原版逐字节比较。两个文件都由 libheif/libde265 回读。另从原版解封装接口提取 HEVC 参数集和图像数据，用 FFmpeg 的原生 HEVC 解码器解码并取可见区域。核对尺寸、I420 有效像素、全范围 NCLX 1/13/6，再按共同输入计算 RGB8 画质。
+
+查看 `scope = heic-encode-core-comparison`、`comparison.heic-encode` 和两端的 `measurements.heic-encode`。画质、体积和性能判定字段与下文 AVIF 编码一致。Rust 峰值计入填充后的 I420 和完整 HEIC 输出。复现步骤和已知小图差异见 [HEIC 编码报告](heic-encode.zh-CN.md)。
+
 ### 对比 Rust 与原版的 AVIF 编码
 
 构建原版后，安装 NumPy 和带 `libaom-av1` 解码器的 FFmpeg。使用 RGB 图片目录时还需要 Pillow。保持两端 libaom 版本、RGB8 输入、线程、质量和 speed 6 一致。编码与解码分开运行。以下目录分别举例，按需选择一个输入源。

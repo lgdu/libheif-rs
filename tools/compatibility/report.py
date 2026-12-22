@@ -25,8 +25,8 @@ def report(tables, names):
 **当前无法直接替换上游共享库。** 在 {len(features)} 项有明确边界的功能中，{count["已实现"]} 项已实现，{count["部分实现"]} 项部分实现，{count["未实现"]} 项未实现。{verified} 项在表内限定范围已有验证，{len(gaps)} 项复现了与原版的差异。各条目的工作量和粒度不同，不计算总兼容率。
 
 - **公开接口**　上游 Linux 对照构建导出 {len(stable)} 个 `heif_*` 符号，含 465 个函数和 1 个数据符号。Rust 已验证兼容 {sum(r.verification == "已验证" for r in stable)} 个。Rust 中相似的能力单列在对应说明中。
-- **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。已在 Rust 侧等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
-- **近期顺序**　[P5 补 HEIC 编码，P6 补像素格式与转换](roadmap.zh-CN.md#规划与验收)。[P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md) 仅对指定合成图和设置给出性能证据。真实素材留在本地。
+- **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。部分移植 {sum(r.implementation == "部分移植" for r in tests)} 条，已在 Rust 侧完整等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
+- **近期顺序**　[P5 已打通 HEIC 编码，P6 补像素格式与转换](roadmap.zh-CN.md#规划与验收)。[P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md)、[P5](heic-encode.zh-CN.md) 仅对指定合成图和设置给出性能证据。真实素材留在本地。
 
 ## 逐项清单
 
@@ -48,7 +48,7 @@ def report(tables, names):
     lines.append("""
 ## 先看已知差异
 
-[合成图对照](../tools/compatibility/probe.py) 使用 FFmpeg/libaom 生成 128×96 AVIF，直接调用原版 C API 与 Rust 解码示例。8 位 4:2:0 对照图输出的 RGB8 逐字节一致。以下项目保留实际差异，修复后须更新对照结果和条目。
+[合成图对照](../tools/compatibility/probe.py) 使用 FFmpeg/libaom 生成 128×96 AVIF，直接调用原版 C API 与 Rust 解码示例。8 位 4:2:0 对照图输出的 RGB8 逐字节一致。[HEIC 小图对照](../benchmarks/libheif/check_small_heic.py) 另查编码树单元大小引起的差异。以下项目保留实际差异，修复后须更新对照结果和条目。
 """)
     for r in gaps:
         lines.append(f"- **{r.name}**　{r.gap}。{r.phase} 复测。")

@@ -55,6 +55,20 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(any("from_range(GetAllColorStates(GetUnsupportedMatrices()))" in r.name
                             for r in details))
 
+    def test_heic_scope_is_independent_from_abi_and_full_port(self):
+        entries = {r.name: r for r in self.tables["features"]}
+        self.assertEqual(entries["HEIC 编码"].verification, "已验证")
+        self.assertIn("64", entries["HEIC 编码"].detail)
+        self.assertEqual(entries["HEIC 小图编码"].verification, "差异复现")
+        backend, = [r for r in self.tables["codecs"] if r.name == "x265"]
+        self.assertEqual(backend.implementation, "部分实现")
+        options = {r.name: r for r in self.tables["config"] if r.group == "x265"}
+        self.assertIn("medium", options["preset"].gap)
+        self.assertEqual(options["lossless"].implementation, "未实现")
+        cases = {r.name: r for r in self.tables["test-cases"]}
+        self.assertEqual(cases["HEVC ispe odd size"].implementation, "部分移植")
+        self.assertEqual(cases["x265 rejects oversized images"].verification, "局部验证")
+
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
         with tempfile.TemporaryDirectory() as tmp:

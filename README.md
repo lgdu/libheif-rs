@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser, HEIC/AVIF decoders and AVIF encoder.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. The optional `encode` feature in `heif-avif` uses libaom. HEIC encoding is planned.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -57,6 +57,28 @@ Both decoders expect a single coded primary picture without auxiliary images, gr
 
 See the [HEIC results and supported inputs](docs/heic-decode.zh-CN.md) and [AVIF results](docs/avif-decode.zh-CN.md).
 
+## Encode a HEIC image
+
+Enable `heif-heic/encode` for a complete HEIC file from packed RGB8. Output is a single opaque, full-range, 8-bit 4:2:0 picture. The default build keeps x265 optional.
+
+```sh
+sudo apt-get install -y build-essential pkg-config libde265-dev libx265-dev
+cargo test --locked -p heif-heic --features encode
+cargo run --release --locked -p heif-heic --features encode --example encode-heic \
+  -- 1920 1080 80 < frame.rgb > image.heic
+```
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let rgb = vec![128u8; 321 * 241 * 3];
+    let file = heif_heic::encode(&rgb, 321, 241, 80)?;
+    std::fs::write("image.heic", file)?;
+    Ok(())
+}
+```
+
+Use `encode_with_threads(rgb, width, height, quality, threads)` for 1–64 threads. Quality 0–100 is lossy. The benchmark explicitly selects `medium` in upstream libheif to match the fixed Rust preset. Upstream defaults to `slow`. Odd dimensions and small images use edge replication and a clean aperture. The encoder uses a fixed 64×64 coding tree unit (CTU) for process-wide x265 compatibility. Files with either edge below 64 pixels can differ from upstream. See [HEIC results and limits](docs/heic-encode.zh-CN.md).
+
 ## Encode an AVIF image
 
 Enable `heif-avif/encode` to write a complete AVIF from packed RGB8. The current implementation targets opaque SDR still images with full-range 8-bit 4:2:0 output. Install the dav1d development files for this crate and libaom development files for encoding.
@@ -102,11 +124,13 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --corpus /pa
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /path/to/avif
 ```
 
-For the [AVIF encode comparison](docs/avif-encode.zh-CN.md), verify complete files, decode each one with libheif/dav1d and FFmpeg/libaom, then compare RGB PSNR and SSIM against the common input. The local directory example accepts RGB JPEG, PNG and PPM files.
+Run the [HEIC](docs/heic-encode.zh-CN.md) and [AVIF](docs/avif-encode.zh-CN.md) encode comparisons separately. Both check complete file identity and compare decoded RGB PSNR and SSIM against the same input. FFmpeg independently decodes the extracted HEVC stream or the AVIF file. For matched HEIC settings, both dimensions must be at least 64. Local RGB input accepts JPEG, PNG and PPM files.
 
 ```sh
 sudo apt-get install -y python3-numpy python3-pil ffmpeg
-cargo build --release --locked -p heif-avif --features bench,encode --example avif-encode-worker
+cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --rgb-dir /path/to/rgb
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 1920x1080
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /path/to/rgb
 ```
@@ -121,8 +145,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and sample handling. The source is licensed under the [GNU Lesser General Public License, version 3 or later](LICENSE) (`LGPL-3.0-or-later`), which incorporates the [GNU GPL v3](COPYING). Native codec libraries and third-party data have their own terms.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and sample handling. The source is licensed under the [GNU Lesser General Public License, version 3 or later](LICENSE) (`LGPL-3.0-or-later`), which incorporates the [GNU GPL v3](COPYING). Native codec libraries and third-party data have their own terms. The optional HEIC encoder links to x265. Review the [x265 license](https://www.videolan.org/developers/x265.html) and applicable HEVC patent requirements before distributing binaries.

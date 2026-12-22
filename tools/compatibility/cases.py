@@ -82,8 +82,6 @@ def topic(name):
 
 
 def phase(name):
-    if name in ("encode", "encode_hevc_bitdepth", "hevc_brands"):
-        return "P5"
     for stage, prefix in [
         ("P7", "alpha duplicate_alpha entity_groups idat file_layout item_writing id_creator mini box_equals extended_type"),
         ("P8", "grid encode_grid clap overlay tiling transfor rotate parallel_grid iden derived pixelimage_overlay"),

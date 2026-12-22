@@ -37,7 +37,7 @@ def build_options(data):
         "WITH_DAV1D": ("heif-avif 解码直接依赖 dav1d", "crates/heif-avif/build.rs"),
         "WITH_AOM_ENCODER": ("heif-avif 的 encode 特性", "crates/heif-avif/Cargo.toml"),
         "WITH_LIBDE265": ("heif-heic 解码直接依赖 libde265", "crates/heif-heic/build.rs"),
-        "WITH_X265": ("目前只在对照程序启用 x265", "benchmarks/libheif/build.sh"),
+        "WITH_X265": ("heif-heic 的 encode 特性", "crates/heif-heic/Cargo.toml"),
     }
     for file in ["CMakeLists.txt", "libheif/CMakeLists.txt", "heifio/CMakeLists.txt"]:
         for i, line in enumerate(data[file].splitlines(), 1):
@@ -58,8 +58,8 @@ def build_options(data):
                            ("WITH_" + args[0] + "_PLUGIN", args[3], args[1] + " as plugin")]
             for name, default, description in entries:
                 note, evidence = ports.get(name, ("未映射到 Rust 构建或发布配置", ""))
-                partial = bool(evidence) and name != "WITH_X265"
-                phase = "P5" if name == "WITH_X265" else "P12"
+                partial = bool(evidence)
+                phase = "P12"
                 detail = f"默认 {default or '空'} {description}".strip()
                 if name == "BUILD_FRAMEWORK":
                     detail += " (APPLE)"
@@ -122,7 +122,7 @@ def encoder_parameters(data):
         if not re.fullmatch(r"libheif/plugins/encoder_\w+\.cc", file):
             continue
         backend = file.split("encoder_")[-1][:-3]
-        phase = {"aom": "P6", "x265": "P5", "mask": "P10"}.get(backend, "P11")
+        phase = {"aom": "P6", "x265": "P6", "mask": "P10"}.get(backend, "P11")
         body = strip_comments(raw)
         guards = dict(cpp_guards(body))
         names = dict(re.findall(r'(kParam_\w+)\s*=\s*"([^"]+)"', raw))
@@ -160,6 +160,15 @@ def encoder_parameters(data):
                     note = "支持 0–100 有损输入" if name == "quality" else "支持 1–64 线程"
                     evidence, check = "crates/heif-avif/tests/encode.rs", "局部验证"
                 impl = "部分实现"
+            if backend == "x265":
+                fixed = {"preset": "medium", "tune": "ssim", "chroma": "420", "tu-intra-depth": "2"}
+                if name in fixed:
+                    note = "固定为 " + fixed[name] + "，未提供选择器"
+                    evidence, impl, check = "crates/heif-heic/src/x265.c", "部分实现", "仅源码核对"
+                if name == "quality":
+                    note = "支持 0–100，CRF = (100 − quality) / 2，未提供参数反射"
+                    evidence = "crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py docs/heic-encode.zh-CN.md"
+                    impl, check = "部分实现", "局部验证"
             if "0" in guards[line]:
                 impl, check, note = "未实现", "上游停用", "上游 #if 0"
             yield Row("编码器参数", backend, name, " / ".join(fields), impl, check,
@@ -171,6 +180,7 @@ def encoder_parameters(data):
 
 def codecs(data):
     paths = {
+        ("HEIC", "编码", "x265"): ("8 位 4:2:0 有损单图，固定 CTU 64", "heic-encode", "P6"),
         ("HEIC", "解码", "libde265"): ("8 位主图，可用受限 clap", "heic-decode", "P6"),
         ("AVIF", "解码", "dav1d"): ("8 位主图，固定 RGB8 输出", "avif-decode", "P6"),
         ("AVIF", "编码", "libaom"): ("8 位有损单图，固定 4:2:0", "avif-encode", "P6"),
@@ -188,8 +198,6 @@ def codecs(data):
                     note, report, phase = paths[key]
                     evidence = f"docs/{report}.zh-CN.md"
                     impl, check = "部分实现", "局部验证"
-                elif key == ("HEIC", "编码", "x265"):
-                    note, phase = "仅对照组可编码，产品路径待接入", "P5"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 

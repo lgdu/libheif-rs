@@ -95,11 +95,11 @@ Catch2,derived_images_shared_input_threads,derived images on grid tile threads s
 Catch2,duplicate_alpha_channel,transfer_channel_from_image_as rejects a duplicate destination channel,Alpha 通道 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P7,tests/duplicate_alpha_channel.cc#L32
 Catch2,duplicate_alpha_channel,overlay rejects an Alpha plane whose size does not match the other channels,Alpha 通道 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P7,tests/duplicate_alpha_channel.cc#L67
 Catch2,duplicate_alpha_channel,overlay blends normally when the Alpha plane size matches,Alpha 通道 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P7,tests/duplicate_alpha_channel.cc#L87
-Catch2,encode,Create images,静态图编码 / BUILD_TESTING / #if 0 [heif_image],未移植,上游停用,记录停用声明，单独评审,,P5,tests/encode.cc#L87
-Catch2,encode,Encode HDR,静态图编码 / BUILD_TESTING / #if 0 [heif_encoder],未移植,上游停用,记录停用声明，单独评审,,P5,tests/encode.cc#L96
-Catch2,encode,HEVC ispe odd size,静态图编码 / BUILD_TESTING [heif_context] / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P5,tests/encode.cc#L145
+Catch2,encode,Create images,静态图编码 / BUILD_TESTING / #if 0 [heif_image],未移植,上游停用,记录停用声明，单独评审,,P6,tests/encode.cc#L87
+Catch2,encode,Encode HDR,静态图编码 / BUILD_TESTING / #if 0 [heif_encoder],未移植,上游停用,记录停用声明，单独评审,,P6,tests/encode.cc#L96
+Catch2,encode,HEVC ispe odd size,静态图编码 / BUILD_TESTING [heif_context] / 含 SKIP,部分移植,局部验证,121×99 写入 122×100，普通方向已验证，旋转 90° 与 180° 待补,crates/heif-heic/tests/encode.rs,P8,tests/encode.cc#L145
 Catch2,encode,AVIF ispe odd size,静态图编码 / BUILD_TESTING [heif_context] / 含 SKIP,未移植,未在 Rust 运行,complete_avif_and_odd_size_round_trip 验证了奇数尺寸，仍需复用上游输入并对齐 ispe 断言,crates/heif-avif/tests/encode.rs,P6,tests/encode.cc#L157
-Catch2,encode,x265 rejects oversized images,静态图编码 / BUILD_TESTING [heif_encoder] / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P5,tests/encode.cc#L170
+Catch2,encode,x265 rejects oversized images,静态图编码 / BUILD_TESTING [heif_encoder] / 含 SKIP,部分移植,局部验证,16384×8705 在分配前返回 Limit，未覆盖原版单色平面及 C 错误子码,crates/heif-heic/tests/encode.rs,P6,tests/encode.cc#L170
 Catch2,encode,kvazaar encodes monochrome images,静态图编码 / BUILD_TESTING [heif_encoder] / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/encode.cc#L211
 Catch2,encode,thumbnail of an image fitting the bounding box returns a null handle,静态图编码 / BUILD_TESTING [heif_encoder],未移植,未在 Rust 运行,待映射原始断言,,P7,tests/encode.cc#L259
 Catch2,encode_grid,heif_context_encode_grid roundtrip - uncompressed,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L237
@@ -108,7 +108,7 @@ Catch2,encode_grid,heif_context_encode_grid roundtrip - AV1,网格编码 / BUILD
 Catch2,encode_grid,heif_context_encode_grid roundtrip - uncompressed YCbCr 4:2:0 planar,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L324
 Catch2,encode_grid,grid encoding tile-by-tile - uncompressed YCbCr 4:2:0 (extract_area edge padding),网格编码 / BUILD_TESTING [heif_context_encode_grid][heif_context_add_image_tile],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L380
 Catch2,encode_handle_queries,queries and decoding on the handle of an encoded image fail without crashing,静态图编码 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P6,tests/encode_handle_queries.cc#L86
-Catch2,encode_hevc_bitdepth,HEVC images with 16 bits per sample are refused,HEIC 编码 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P5,tests/encode_hevc_bitdepth.cc#L148
+Catch2,encode_hevc_bitdepth,HEVC images with 16 bits per sample are refused,HEIC 编码 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,编码 API 仅接受 RGB8，尚无等价的 16 位输入对象,,P6,tests/encode_hevc_bitdepth.cc#L148
 Catch2,encode_htj2k,Encode High Throughput JPEG2000 lossy,HTJ2K / BUILD_TESTING AND WITH_OPENJPH_ENCODER AND SUPPORTS_J2K_HT_ENCODING,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/encode_htj2k.cc#L75
 Catch2,encode_htj2k,Encode High Throughput JPEG2000 lossless,HTJ2K / BUILD_TESTING AND WITH_OPENJPH_ENCODER AND SUPPORTS_J2K_HT_ENCODING,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/encode_htj2k.cc#L81
 Catch2,encode_jpeg2000,Encode JPEG2000 lossy,JPEG 2000 / BUILD_TESTING AND WITH_OpenJPEG_ENCODER AND SUPPORTS_J2K_ENCODING,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/encode_jpeg2000.cc#L76
@@ -159,7 +159,7 @@ Catch2,grid_tile_missing,grid: out-of-range tile coordinate returns error instea
 Catch2,grid_tile_missing,grid: rotated grid rejects tile coord beyond displayed bounds,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L471
 Catch2,grid_tile_missing,grid: real error is reported when all tiles fail to decode,网格解码 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L527
 Catch2,grid_tile_missing,grid: missing decoder for tiles is reported instead of generic error,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L571
-Catch2,hevc_brands,brands of an HEVC image follow its profile,HEIC 编码 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P5,tests/hevc_brands.cc#L327
+Catch2,hevc_brands,brands of an HEVC image follow its profile,HEIC 编码 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,已检查实际 x265 单图的 heic、mif1 和 miaf，尚未移植上游多种 profile 的替换测试,crates/heif-heic/tests/encode.rs,P6,tests/hevc_brands.cc#L327
 Catch2,hevc_brands,brands of an HEVC grid image follow the profile of its tiles,HEIC 编码 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY) / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/hevc_brands.cc#L337
 Catch2,hevc_brands,brand of an HEVC image sequence follows its profile,HEIC 编码 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY) / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/hevc_brands.cc#L347
 Catch2,hevc_sps,SPS sub-layer profile consumes all 88 bits,HEVC 配置 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,有相关 Rust 测试，需对齐断言,crates/heif-heic/src/hevc.rs,P6,tests/hevc_sps.cc#L98

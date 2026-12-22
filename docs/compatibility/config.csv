@@ -6,7 +6,7 @@
 构建配置,CMakeLists.txt,PLUGIN_INSTALL_DIRECTORY,默认 空 Plugin install directory (leaving it empty will use PLUGIN_DIRECTORY),未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L94
 构建配置,CMakeLists.txt,WITH_LIBDE265,默认 ON libde265 HEVC decoder,部分实现,仅源码核对,heif-heic 解码直接依赖 libde265,crates/heif-heic/build.rs,P12,CMakeLists.txt#L136
 构建配置,CMakeLists.txt,WITH_LIBDE265_PLUGIN,默认 OFF libde265 HEVC decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L136
-构建配置,CMakeLists.txt,WITH_X265,默认 ON x265 HEVC encoder,未实现,未验证,目前只在对照程序启用 x265,benchmarks/libheif/build.sh,P5,CMakeLists.txt#L143
+构建配置,CMakeLists.txt,WITH_X265,默认 ON x265 HEVC encoder,部分实现,仅源码核对,heif-heic 的 encode 特性,crates/heif-heic/Cargo.toml,P12,CMakeLists.txt#L143
 构建配置,CMakeLists.txt,WITH_X265_PLUGIN,默认 OFF x265 HEVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L143
 构建配置,CMakeLists.txt,WITH_KVAZAAR,默认 OFF kvazaar HEVC encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L150
 构建配置,CMakeLists.txt,WITH_KVAZAAR_PLUGIN,默认 OFF kvazaar HEVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L150
@@ -240,11 +240,11 @@
 编码器参数,x264,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L341
 编码器参数,x264,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L354
 透传参数,x264,x264:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P11,libheif/plugins/encoder_x264.cc#L587
-编码器参数,x265,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L230
-编码器参数,x265,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L243
-编码器参数,x265,preset,"type=string / default_value=""slow"" / has_default=true / valid_values=""ultrafast"", ""superfast"", ""veryfast"", ""faster"", ""fast"", ""medium"", ""slow"", ""slower"", ""veryslow"", ""placebo"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L251
-编码器参数,x265,tune,"type=string / default_value=""ssim"" / has_default=true / valid_values=""psnr"", ""ssim"", ""grain"", ""fastdecode"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L260
-编码器参数,x265,tu-intra-depth,type=integer / default_value=2 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=4,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L269
-编码器参数,x265,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L282
-编码器参数,x265,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L295
-透传参数,x265,x265:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P5,libheif/plugins/encoder_x265.cc#L533
+编码器参数,x265,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,部分实现,局部验证,支持 0–100，CRF = (100 − quality) / 2，未提供参数反射,crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py docs/heic-encode.zh-CN.md,P6,libheif/plugins/encoder_x265.cc#L230
+编码器参数,x265,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_x265.cc#L243
+编码器参数,x265,preset,"type=string / default_value=""slow"" / has_default=true / valid_values=""ultrafast"", ""superfast"", ""veryfast"", ""faster"", ""fast"", ""medium"", ""slow"", ""slower"", ""veryslow"", ""placebo"", nullptr",部分实现,仅源码核对,固定为 medium，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L251
+编码器参数,x265,tune,"type=string / default_value=""ssim"" / has_default=true / valid_values=""psnr"", ""ssim"", ""grain"", ""fastdecode"", nullptr",部分实现,仅源码核对,固定为 ssim，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L260
+编码器参数,x265,tu-intra-depth,type=integer / default_value=2 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=4,部分实现,仅源码核对,固定为 2，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L269
+编码器参数,x265,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_x265.cc#L282
+编码器参数,x265,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,仅源码核对,固定为 420，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L295
+透传参数,x265,x265:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P6,libheif/plugins/encoder_x265.cc#L533
