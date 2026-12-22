@@ -123,6 +123,35 @@ fn gbr_row<const TEN: bool>(dst: &mut [u8], g: &[u8], b: &[u8], r: &[u8], full: 
     }
 }
 
+// Large, newly allocated RGB buffers usually fault once per page as the SIMD
+// loop advances. Linux 5.14+ can populate the same writable pages in one call.
+// This advice changes neither the mapping policy nor the initialized length.
+// On older kernels, unsupported mappings or errors, ordinary stores fault in
+// any pages still needed. Small outputs use the ordinary path throughout.
+#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
+    use std::ffi::{c_int, c_void};
+    unsafe extern "C" {
+        fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
+    }
+    const MADV_POPULATE_WRITE: c_int = 23;
+    const PAGE: usize = 4096; // Linux x86-64 base page size
+    if bytes.len() < 1024 * 1024 {
+        return;
+    }
+    let skip = bytes.as_ptr().align_offset(PAGE);
+    let Some(pages) = bytes.get_mut(skip..) else {
+        return;
+    };
+    let len = pages.len() / PAGE * PAGE;
+    // SAFETY: the page-aligned span lies wholly in the exclusive allocation.
+    // No allocator metadata or neighbouring objects share the advised pages.
+    // We still initialize every output byte before exposing it to the caller.
+    unsafe {
+        madvise(pages.as_mut_ptr().cast(), len, MADV_POPULATE_WRITE);
+    }
+}
+
 // Scalar conversion needs an initialized slice. On AVX2 this is at most
 // the final 31 pixels of each YCbCr row, regardless of image size.
 fn scalar_buffer(output: &mut Vec<u8>, pixels: usize) -> &mut [u8] {
@@ -172,6 +201,11 @@ pub(super) fn rgb(
         }
         #[cfg(target_arch = "x86_64")]
         if avx2 {
+            // Wait for a valid first row before touching the RGB allocation.
+            #[cfg(all(feature = "prefault", target_os = "linux"))]
+            if row == 0 && w >= 32 {
+                prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
+            }
             // SAFETY: runtime detection above, all kernels check row bounds.
             unsafe {
                 match (format, full) {
@@ -209,6 +243,38 @@ pub(super) fn rgb(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_rgb_buffer_includes_every_row_and_tail() {
+        // A little over 1 MiB, with both partial pages and a scalar tail.
+        const W: usize = 1025;
+        const H: usize = 343;
+        struct Neutral;
+        impl Planes for Neutral {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                match (plane, row % 2) {
+                    (0, 0) => &[17; W],
+                    (0, _) => &[220; W],
+                    _ => &[128; W],
+                }
+            }
+        }
+        let nclx = Nclx {
+            primaries: 1,
+            transfer: 13,
+            matrix: 6,
+            full_range: true,
+        };
+        let out = rgb(&Neutral, W, H, nclx, Format::I444).unwrap();
+        assert_eq!(out.len(), W * H * 3);
+        for (row, pixels) in out.chunks_exact(W * 3).enumerate() {
+            assert!(
+                pixels
+                    .iter()
+                    .all(|&c| c == if row % 2 == 0 { 17 } else { 220 })
+            );
+        }
+    }
 
     #[test]
     fn limited_black_and_white() {

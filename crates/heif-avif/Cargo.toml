@@ -12,6 +12,8 @@ heif-core = { path = "../heif-core" }
 heif-pixels = { path = "../heif-pixels" }
 
 [features]
+default = ["prefault"]
+prefault = ["heif-pixels/prefault"]
 bench = []
 encode = []
 

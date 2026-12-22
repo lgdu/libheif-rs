@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 heif-core = { path = "../heif-core" }
 
+[features]
+prefault = []
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
