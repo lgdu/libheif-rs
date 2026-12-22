@@ -14,11 +14,14 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import fidelity
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = ROOT / "target/libheif-bench/heif-worker"
 DIRECT = WORKER.with_name("codec-worker")
-RUST_WORKERS = {fmt + "-decode": ROOT / f"target/release/examples/{fmt}-worker"
+RUST_DECODERS = {fmt + "-decode": ROOT / f"target/release/examples/{fmt}-worker"
                 for fmt in ("heic", "avif")}
+RUST_WORKERS = {**RUST_DECODERS, "avif-encode": ROOT / "target/release/examples/avif-encode-worker"}
 CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
@@ -40,7 +43,7 @@ def arguments():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--core-only", action="store_true", help="libheif self time and live heap (default)")
     scope.add_argument("--compare-rust", action="store_true",
-                       help="paired HEIC or AVIF decode with I420, NCLX and RGB8 checks (default AVIF)")
+                       help="paired HEIC/AVIF decode or AVIF encode (default avif-decode)")
     scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
     scope.add_argument("--compare-codecs", action="store_true",
                        help="diagnostic RGB8, I420 and direct codec trials")
@@ -70,7 +73,12 @@ def arguments():
             parser.error("expected positive WIDTHxHEIGHT up to 142606336 pixels")
     if args.compare_rust:
         if args.case and not set(args.case) <= RUST_WORKERS.keys():
-            parser.error("--compare-rust supports only --case heic-decode or --case avif-decode")
+            parser.error("--compare-rust supports heic-decode, avif-decode or avif-encode")
+        if args.case and "avif-encode" in args.case:
+            if len(set(args.case)) != 1:
+                parser.error("run the AVIF encode comparison separately from decoding")
+            if args.pattern == "limited":
+                parser.error("--pattern limited is only for decode comparisons")
         args.case = args.case or ["avif-decode"]
     args.case = list(dict.fromkeys(args.case or CASES))
     args.warnings = set()
@@ -212,6 +220,8 @@ def require_same(a, b, description):
 def rust_once(args, case, stream, size, mode, dest=None):
     stream.seek(0)
     command = [RUST_WORKERS[case], mode, str(args.threads)]
+    if case == "avif-encode":
+        command += [str(size[0]), str(size[1]), str(args.quality)]
     if dest is not None:
         command.append("emit")
     p = subprocess.run(command, stdin=stream, stdout=dest or subprocess.PIPE, stderr=subprocess.PIPE)
@@ -224,8 +234,8 @@ def rust_once(args, case, stream, size, mode, dest=None):
         w, h, length, ns, native, calls, peak, allocations = map(int, p.stdout.split())
     except ValueError:
         raise RuntimeError("invalid Rust worker response") from None
-    if (w, h) != size or length != w * h * 3 or ns <= 0:
-        raise RuntimeError("invalid Rust RGB8 output")
+    if (w, h) != size or length <= 0 or ns <= 0 or (case in RUST_DECODERS and length != w*h*3):
+        raise RuntimeError("invalid Rust worker output")
     if mode == "time":
         if not 0 < native < ns or calls <= 0 or peak or allocations:
             raise RuntimeError("invalid Rust native timing")
@@ -238,6 +248,7 @@ def rust_once(args, case, stream, size, mode, dest=None):
 
 def measure_core(args, case, stream, size, fixture):
     # Compare full files / valid RGB bytes outside the measurement processes.
+    encoding = args.compare_rust and case == "avif-encode"
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
         if reference is None:
@@ -251,8 +262,15 @@ def measure_core(args, case, stream, size, fixture):
             if args.compare_rust:
                 with tempfile.TemporaryFile() as output:
                     rust_once(args, case, stream, size, mode, output)
-                    require_same(reference, output, f"Rust {mode} RGB8")
-        if args.compare_rust:
+                    require_same(reference, output, f"Rust {case} {mode} output")
+                    if encoding and mode == "time":
+                        # Measure both real files, even though byte identity is
+                        # required for this matched, deterministic configuration.
+                        ref_scores = fidelity.check(once, args, stream, reference, size)
+                        rust_scores = fidelity.check(once, args, stream, output, size)
+                        if ref_scores != rust_scores:
+                            raise RuntimeError("inconsistent AVIF reconstruction")
+        if args.compare_rust and not encoding:
             with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
                 once(args, case, stream, size, planes, "verify420")
                 if args.pattern == "limited":
@@ -279,8 +297,12 @@ def measure_core(args, case, stream, size, fixture):
         if index >= 0:
             for name in names:
                 runs[name].append(trials[name])
-    return {name: {"input_bytes": os.fstat(stream.fileno()).st_size, "runs": trials}
-            for name, trials in runs.items()}
+    batches = {name: {"input_bytes": os.fstat(stream.fileno()).st_size, "runs": trials}
+               for name, trials in runs.items()}
+    if encoding:
+        batches["rgb"]["reconstruction"] = ref_scores
+        batches["rust"]["reconstruction"] = rust_scores
+    return batches
 
 
 def compare(args, case, stream, size, fixture):
@@ -440,13 +462,19 @@ def check_rust_workers(args, versions):
     # The pinned HEVC plugin reports the runtime de265_get_version()
     # after a fixed prefix. The AV1 plugin reports its ABI separately.
     versions["libde265_runtime"] = versions["libde265"].split(", version ")[-1]
+    if "avif-encode" in args.case:
+        versions["aom_runtime"] = versions["aom"].removeprefix("AOMedia Project AV1 Encoder ")
+        versions.update(fidelity.dependencies())
     for case in args.case:
         worker = RUST_WORKERS[case]
         fmt = case.split("-")[0]
         backend = "libde265" if fmt == "heic" else "dav1d"
+        features = "bench"
+        if case == "avif-encode":
+            backend, features = "aom", "bench,encode"
         if not worker.is_file():
             raise RuntimeError(f"build with cargo build --release --locked -p heif-{fmt} "
-                               f"--features bench --example {fmt}-worker")
+                               f"--features {features} --example {worker.name}")
         info = invoke(["info"], args.warnings, worker).strip().split("\t")
         if len(info) != 3 or info[0] != versions[backend + "_runtime"]:
             raise RuntimeError(f"expected Rust and libheif workers with matching {backend} versions")
@@ -478,7 +506,8 @@ def main():
     commit = revision()
     scope = "libheif-core" if args.core_only else "codec-diagnostic" if args.compare_codecs else "end-to-end"
     if args.compare_rust:
-        scope = (args.case[0].split("-")[0] if len(args.case) == 1 else "decode") + "-core-comparison"
+        lane = args.case[0] if len(args.case) == 1 else "decode"
+        scope = lane.removesuffix("-decode") + "-core-comparison"
     print(f"libheif {versions['libheif']}   {scope}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
     modes = ("rgb", "i420", "direct") if args.compare_codecs else ("rgb",)
@@ -520,6 +549,20 @@ def main():
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
         report["verified"] = ["RGB8", "I420", "NCLX"]
+        if "avif-encode" in args.case:
+            report["verified"] += ["AVIF", "FFmpeg/libaom-av1"]
+            report["settings"]["metrics"] = "RGB8 PSNR, area-weighted RGB8 SSIM (8x8 population)"
+            report["settings"]["nclx"] = [1, 13, 6, 1]
+            # Both the full file and the independently computed metrics
+            # matched exactly for every input, before any performance trials.
+            pairs = [(a["reconstruction"], b["reconstruction"]) for a, b in zip(
+                results["rgb"]["avif-encode"], results["rust"]["avif-encode"], strict=True)]
+            comparison = report["comparison"]["avif-encode"]
+            same_quality = all(a["squared_error"] == b["squared_error"] and a["ssim"] == b["ssim"]
+                               for a, b in pairs)
+            same_size = all(a["file_bytes"] == b["file_bytes"] for a, b in pairs)
+            comparison.update(files_identical=True, quality_pass=same_quality, size_pass=same_size,
+                              passed=comparison["passed"] and same_quality and same_size)
     if args.compare_codecs:
         diagnostic = {}
         for name in ("i420", "direct"):
@@ -551,7 +594,15 @@ def main():
             fmt = case.split("-")[0].upper()
             print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
         for case, comparison in report["comparison"].items():
-            print(f"{case} RGB8, I420 and NCLX identical. Speedup {comparison['speedup']:.3f}x, "
+            checks = "RGB8, I420 and NCLX"
+            if case == "avif-encode":
+                checks = "AVIF files, RGB8, I420 and NCLX"
+                for sample in results["rust"][case]:
+                    s = sample["reconstruction"]
+                    psnr = "inf" if s["psnr_db"] is None else f"{s['psnr_db']:.4f}"
+                    print(f"Sample {sample['sample']} both {s['file_bytes']} B, "
+                          f"RGB PSNR {psnr} dB, SSIM {s['ssim']:.6f}")
+            print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "
                   f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
                   f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "
                   f"heap {'PASS' if comparison['heap_pass'] else 'MISS'}")

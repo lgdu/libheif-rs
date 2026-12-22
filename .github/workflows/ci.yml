@@ -22,20 +22,20 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal --component clippy,rustfmt
-      - name: Install native decoder development headers
+      - name: Install native codec development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev libaom-dev
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
       - name: Check documentation and examples
         run: |
-          cargo doc --no-deps --workspace --locked
+          cargo doc --no-deps --workspace --all-features --locked
           cargo check --workspace --all-features --examples --locked
 
   reference:
@@ -48,11 +48,11 @@ jobs:
       - name: Install native benchmark dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake pkg-config python3-pil \
+          sudo apt-get install -y --no-install-recommends cmake pkg-config python3-pil python3-numpy ffmpeg \
             libaom-dev libdav1d-dev libde265-dev libx265-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
       - name: Build the Rust comparison workers
-        run: cargo build --release --locked -p heif-avif -p heif-heic --features bench --examples
+        run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,heif-avif/encode --examples
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v

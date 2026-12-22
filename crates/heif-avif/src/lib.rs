@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode the opaque 8-bit 4:2:0 primary picture of a static AVIF into RGB8.
-//! Only the native dav1d codec is linked. The caller owns the compressed input
-//! throughout the synchronous operation. The RGB pixels outlive the decoder.
+//! Decode with dav1d. The optional `encode` feature adds single-image RGB8
+//! encoding with libaom. Both APIs borrow the input and return owned output.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
+#[cfg(feature = "encode")]
+mod encoder;
 mod native;
+#[cfg(feature = "encode")]
+pub use encoder::{EncodeError, encode, encode_with_threads};
 
 pub use heif_pixels::{Image, MAX_PIXELS};
 
@@ -102,7 +106,11 @@ fn run(
 #[doc(hidden)]
 pub mod bench {
     use super::DecodeError;
+    #[cfg(feature = "encode")]
+    pub use super::encoder::{run as encode, version as aom_version};
     pub use super::native::{Output, Timing, version};
+    #[cfg(feature = "encode")]
+    pub use heif_pixels::i420_kernel;
 
     pub use heif_pixels::color_kernel;
 

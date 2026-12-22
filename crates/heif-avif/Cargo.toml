@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Single-image AVIF decoding from borrowed HEIF data and dav1d planes"
+description = "Static AVIF decoding with dav1d and optional encoding with libaom"
 publish = false
 
 [dependencies]
@@ -13,6 +13,15 @@ heif-pixels = { path = "../heif-pixels" }
 
 [features]
 bench = []
+encode = []
+
+[[example]]
+name = "encode-avif"
+required-features = ["encode"]
+
+[[example]]
+name = "avif-encode-worker"
+required-features = ["bench", "encode"]
 
 [[example]]
 name = "avif-worker"
