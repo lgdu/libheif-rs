@@ -286,11 +286,18 @@ impl Borrowed<'_, '_> {
             planar,
             self.format,
         )
-        .map_err(|e| match e {
-            PixelError::Limit => DecodeError::Limit,
+        .map_err(DecodeError::from)
+    }
+}
+
+impl From<PixelError> for DecodeError {
+    fn from(error: PixelError) -> Self {
+        match error {
+            PixelError::Limit => Self::Limit,
             PixelError::Layout => Invalid("plane layout"),
             PixelError::UnsupportedMatrix => Unsupported("color matrix"),
-        })
+            PixelError::OutputTooSmall { required } => Self::OutputTooSmall { required },
+        }
     }
 }
 

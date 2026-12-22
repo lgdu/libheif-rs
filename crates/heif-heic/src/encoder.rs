@@ -9,6 +9,7 @@ use std::{
     fmt, ptr,
 };
 
+mod in_place;
 mod mux;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +67,45 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
     }
     run_planar(
         &image.bytes,
+        image.width,
+        image.height,
+        image.format,
+        mode,
+        1,
+        None,
+    )
+}
+
+/// Minimum total capacity in bytes for [`encode_planar_in_place`].
+/// The encoder rounds each side up to an even size of at least 64.
+/// Reserve this capacity but fill only the tightly packed visible planes.
+pub fn planar_input_capacity(
+    width: u32,
+    height: u32,
+    format: Format,
+) -> Result<usize, EncodeError> {
+    let (w, h) = storage_dimensions(width, height)?;
+    Ok(in_place::capacity(w, h, format))
+}
+
+/// Encode the same input as [`encode_planar`] using its spare capacity
+/// to replicate edges without allocating a second input frame.
+///
+/// Allocate at least [`planar_input_capacity`] bytes of capacity before
+/// filling the image. Ten-bit input must start on a two-byte boundary.
+/// Validation errors, including insufficient capacity, leave the image
+/// untouched. Once validation succeeds, this consumes the samples even if
+/// encoding fails or no padding was needed. On return, `image.bytes` is
+/// empty and retains its allocation for reuse. The metadata is unchanged.
+pub fn encode_planar_in_place(
+    image: &mut PlanarImage,
+    mode: EncodeMode,
+) -> Result<Vec<u8>, EncodeError> {
+    if image.source_color != ENCODE_COLOR {
+        return Err(EncodeError::Invalid("color profile"));
+    }
+    run_planar_in_place(
+        &mut image.bytes,
         image.width,
         image.height,
         image.format,
@@ -186,6 +226,26 @@ fn padded(n: u32) -> u32 {
     n.max(64).next_multiple_of(2)
 }
 
+fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError> {
+    if width == 0 || height == 0 {
+        return Err(EncodeError::Invalid("dimensions"));
+    }
+    if width > 65535 || height > 65535 {
+        return Err(EncodeError::Limit);
+    }
+    let (w, h) = (padded(width), padded(height));
+    if u64::from(w) * u64::from(h) > u64::from(MAX_PIXELS) {
+        return Err(EncodeError::Limit);
+    }
+    Ok((w, h))
+}
+
+enum Input<'a> {
+    Rgb(&'a [u8]),
+    Planar(&'a [u8], Format),
+    InPlace(&'a mut Vec<u8>, Format),
+}
+
 pub fn run(
     rgb: &[u8],
     width: u32,
@@ -195,10 +255,9 @@ pub fn run(
     timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_input(
-        rgb,
+        Input::Rgb(rgb),
         width,
         height,
-        None,
         EncodeMode::Lossy(quality),
         threads,
         timing,
@@ -213,10 +272,9 @@ pub fn run_lossless(
     timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_input(
-        rgb,
+        Input::Rgb(rgb),
         width,
         height,
-        None,
         EncodeMode::Lossless,
         threads,
         timing,
@@ -232,14 +290,39 @@ pub fn run_planar(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_input(data, width, height, Some(format), mode, threads, timing)
+    encode_input(
+        Input::Planar(data, format),
+        width,
+        height,
+        mode,
+        threads,
+        timing,
+    )
+}
+
+pub fn run_planar_in_place(
+    data: &mut Vec<u8>,
+    width: u32,
+    height: u32,
+    format: Format,
+    mode: EncodeMode,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_input(
+        Input::InPlace(data, format),
+        width,
+        height,
+        mode,
+        threads,
+        timing,
+    )
 }
 
 fn encode_input(
-    data: &[u8],
+    mut input: Input<'_>,
     width: u32,
     height: u32,
-    planar: Option<Format>,
     mode: EncodeMode,
     threads: u32,
     timing: Option<&mut Timing>,
@@ -254,16 +337,7 @@ fn encode_input(
         // The plugin leaves its default quality in place and sets bLossless.
         EncodeMode::Lossless => 50,
     };
-    if width == 0 || height == 0 {
-        return Err(Invalid("dimensions"));
-    }
-    if width > 65535
-        || height > 65535
-        || u64::from(padded(width)) * u64::from(padded(height)) > u64::from(MAX_PIXELS)
-    {
-        return Err(Limit);
-    }
-    let (w, h) = (padded(width), padded(height));
+    let (w, h) = storage_dimensions(width, height)?;
     let lossless = mode == EncodeMode::Lossless;
     // An odd side grows by one above the 64-pixel storage minimum. Borrow
     // chroma if every growing axis is subsampled (or there is only luma).
@@ -271,7 +345,7 @@ fn encode_input(
     let luma_only = width >= 63
         && height >= 63
         && (w, h) != (width, height)
-        && planar.is_some_and(|format| {
+        && matches!(&input, Input::Planar(data, format) if {
             let native = format.bytes_per_sample() == 1
                 || cfg!(target_endian = "little") && data.as_ptr().align_offset(2) == 0;
             native
@@ -280,18 +354,22 @@ fn encode_input(
                         && (h == height || format.chroma_divisor_y() == 2))
         });
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
-    let (format, color, pixels) = match planar {
-        Some(format) => (
-            format,
+    let (format, color, pixels) = match &mut input {
+        Input::InPlace(data, format) => {
+            in_place::expand(data, width, height, *format, (w, h))?;
+            (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))
+        }
+        Input::Planar(data, format) => (
+            *format,
             Color::Planar,
-            prepare_planar(data, width, height, format, sw, sh),
+            prepare_planar(data, width, height, *format, sw, sh),
         ),
-        None if lossless => (
+        Input::Rgb(data) if lossless => (
             Format::I444,
             Color::Identity,
             rgb_to_gbr(data, width, height, w, h).map(Cow::Owned),
         ),
-        None => (
+        Input::Rgb(data) => (
             Format::I420,
             Color::Implicit,
             rgb_to_i420_padded(data, width, height, w, h)
@@ -300,7 +378,7 @@ fn encode_input(
     };
     let input_error = |err| match err {
         PixelError::Limit => Limit,
-        _ if planar.is_some() => Invalid("planar samples"),
+        _ if color == Color::Planar => Invalid("planar samples"),
         _ => Invalid("RGB8 buffer length"),
     };
     let pixels = pixels.map_err(input_error)?;
@@ -350,6 +428,9 @@ fn encode_input(
             timing.map_or(ptr::null_mut(), ptr::from_mut),
         )
     };
+    if let Input::InPlace(data, _) = input {
+        data.clear();
+    }
     if status != 0 {
         return Err(Codec);
     }

@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import os
+import statistics
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +32,7 @@ ENCODE_PICTURES = (
 ENCODE_MODES = (("yuv420p10le", False), ("yuv420p10le", True), ("rgb24", True), ("yuv420p", True))
 NEW_LAYOUTS = ("gray", "gray10le", "yuv422p", "yuv422p10le")
 NATIVE_FORMATS = (*NEW_LAYOUTS, "yuv444p", "yuv444p10le")
+ODD_PICTURES = ((641, 361, "gradient"),)
 # Three common pictures from suite four isolate parity and noisy inputs.
 # Retain the full five-picture decode set including 1080p and 4K.
 NATIVE_PICTURES = ((640, 360, "gradient"), (641, 361, "gradient"), (320, 240, "noise"))
@@ -91,29 +93,40 @@ def heic(path, fmt, w, h, pattern):
 
 
 def prepare(directory, suite="first"):
-    if suite in ("fourth", "fifth-encode"):
+    if suite in ("fourth", "fifth-encode", "sixth-encode"):
         pictures, settings = ENCODE_PICTURES, ENCODE_MODES
-        if suite == "fifth-encode":
+        codecs = ("avif", "heic")
+        if suite != "fourth":
             pictures = NATIVE_PICTURES
+            if suite == "sixth-encode":
+                pictures, codecs = ODD_PICTURES, ("heic",)
             settings = tuple((fmt, lossless) for fmt in NATIVE_FORMATS for lossless in (False, True))
         for w, h, pattern in pictures:
             # Rotate the HEIC order to avoid assigning all of the larger
             # 10-bit inputs to one CPU when running with four lanes.
-            for codec in ("avif", "heic"):
+            for codec in codecs:
                 modes = settings if codec == "avif" else settings[::-1]
                 for fmt, lossless in modes:
                     name = f"{codec}-{fmt}-{'lossless' if lossless else 'q80'}-{w}x{h}-{pattern}"
                     options = ["--synthetic", f"{w}x{h}", "--pattern", pattern, "--input-format", fmt]
                     if lossless:
                         options.append("--lossless")
-                    yield name, codec+"-encode", options, {"width": w, "height": h,
-                        "input_format": fmt, "lossless": lossless, "pattern": pattern}
+                    spec = {"width": w, "height": h, "input_format": fmt,
+                            "lossless": lossless, "pattern": pattern}
+                    if suite == "sixth-encode":
+                        yield name, "heic-encode", options, dict(spec, path="read-only")
+                        yield "in-place-" + name, "heic-encode", [*options, "--in-place"], dict(spec, path="in-place")
+                    else:
+                        yield name, codec + "-encode", options, spec
         return
     if suite == "first":
         formats = (("avif", "yuv420p10le", PICTURES), ("avif", "yuv444p", PICTURES))
     elif suite == "second":
         formats = (("heic", "yuv420p10le", PICTURES), ("avif", "yuv444p10le", PICTURES),
                    ("avif", "yuv444p", ((1920, 1080, "noise"),)))
+    elif suite == "sixth-decode":
+        formats = [(codec, fmt, PICTURES) for codec in ("heic", "avif")
+                   for fmt in ("yuv444p", "yuv444p10le")]
     elif suite == "fifth-decode":
         formats = [("heic", fmt, PICTURES) for fmt in ("yuv444p", "yuv444p10le")]
     elif suite == "third":
@@ -139,6 +152,10 @@ def prepare(directory, suite="first"):
                 "nclx": [1, 1, 1, 0] if pattern == "limited" else [1, 13, 6, 1],
                 "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
             }
+            if suite == "sixth-decode":
+                for mode in ("planar", "planar-into"):
+                    yield mode + "-" + name, codec + "-decode", ["--corpus", group, "--" + mode], dict(spec, path=mode)
+                continue
             if suite != "third" or fmt in NEW_LAYOUTS:
                 yield name, codec + "-decode", ["--corpus", group], spec
             if suite == "fifth-decode" or (suite == "third" and "10" in fmt):
@@ -176,11 +193,13 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
                 raise RuntimeError(f"unexpected {key} for {name}")
         if spec["input_format"] != "rgb24":
             pixels = spec["input_format"]
+    if "--planar-into" in options:
+        pixels = "planar-into"
     if report["settings"]["pixels"] != pixels:
         raise RuntimeError(f"unexpected output for {name}")
     sample, = report["measurements"][case]
     if any(sample[key] != value for key, value in spec.items() if key not in
-           ("sha256", "input_format", "lossless", "pattern")):
+           ("sha256", "input_format", "lossless", "pattern", "path")):
         raise RuntimeError(f"unexpected sample properties for {name}")
     row = {"name": name, "batch": batch, "case": case}
     for key, data in (("reference", report), ("rust", report["rust"])):
@@ -195,20 +214,47 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
         for field in ("files_identical", "quality_pass", "size_pass"):
             row[field] = stats[field]
         row["lossless_pass"] = stats.get("lossless_pass")
+    if "path" in spec:
+        row.update(buffer_costs(report, case, spec["path"]))
     return row
 
 
+def buffer_costs(report, case, path):
+    """Keep caller preparation separate from the original core targets."""
+    variant = path if path in ("in-place", "planar-into") else None
+    if report["settings"].get("buffer_mode") != variant:
+        raise RuntimeError(f"unexpected buffer mode for {case}")
+    sample, = report["rust"]["measurements"][case]
+    runs = sample["runs"]
+    # Count additional space beyond the common tightly packed input.
+    # For decode the caller supplies the complete destination. For encode
+    # the caller supplies the same input as before plus the padding capacity.
+    capacity = runs[0]["caller_buffer_bytes"] if variant else 0
+    extra = capacity - (sample["input_bytes"] if path == "in-place" else 0)
+    if extra < 0 or any(t.get("caller_buffer_bytes", 0) != capacity for t in runs):
+        raise RuntimeError(f"inconsistent buffer size for {case}")
+    return {
+        "path": path, "caller_buffer_bytes": capacity, "caller_extra_bytes": extra,
+        "buffer_setup_ms": statistics.median(t["buffer_setup_ns"] for t in runs)/1e6 if variant else None,
+        "core_with_setup_ms": statistics.median(
+            t["core_ns"] + t["buffer_setup_ns"] for t in runs)/1e6 if variant else None,
+        "peak_with_extra_bytes": max(t["core_peak_bytes"] for t in runs) + extra,
+    }
+
+
 def batches(output, groups, cpus):
-    # Keep all decode variants of each file together. A synthetic encoding
-    # job is independent. Both batches keep the same CPU for each pair.
+    # Assign all variants of an input to the same CPU in both batches.
     lanes = [[] for _ in cpus]
     files = {}
     for group in groups:
-        path = group[0] if "input_format" in group[3] else group[2][1]
+        path = group[0].removeprefix("in-place-") if "input_format" in group[3] else group[2][1]
         index = files.setdefault(path, len(files))
         lanes[index % len(cpus)].append(group)
 
     def lane(cpu, jobs, batch):
+        if batch == 2 and jobs and "path" in jobs[0][3]:
+            # Reverse the order of the two API variants for the repeat.
+            jobs = [job for i in range(0, len(jobs), 2) for job in reversed(jobs[i:i + 2])]
         return [measure(output, *job, batch, cpu=cpu) for job in jobs]
 
     with (output / "summary.csv").open("x", encoding="utf-8", newline="") as out, \
@@ -243,16 +289,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
     parser.add_argument("--suite", default="first",
-                        choices=("first", "second", "third", "fourth", "fifth-encode", "fifth-decode"),
+                        choices=("first", "second", "third", "fourth", "fifth-encode", "fifth-decode",
+                                 "sixth-encode", "sixth-decode"),
                         help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
                              "third tests monochrome, 422 and all 10-bit planar outputs; "
                              "fourth tests high bit depth and lossless encoding; "
                              "fifth-encode tests native monochrome, 422 and 444; "
-                             "fifth-decode tests HEIC 444 in all output modes")
+                             "fifth-decode tests HEIC 444 in all output modes; "
+                             "sixth compares odd HEIC input padding or reusable 444 decode buffers")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
     parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
-                        "jobs in suites three to five, e.g. 1,2,4. Default: sequential, inherit affinity")
+                        "jobs in suites three to six, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -262,7 +310,7 @@ def main():
             parser.error("--cpus requires comma-separated CPU IDs")
         if (args.suite in ("first", "second") or len(set(cpus)) != len(cpus)
                 or not set(cpus) <= os.sched_getaffinity(0)):
-            parser.error("--cpus requires suite three to five and distinct, available CPUs")
+            parser.error("--cpus requires suite three to six and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)

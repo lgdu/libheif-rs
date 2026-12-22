@@ -77,6 +77,10 @@ def arguments():
                         help="measure Rust owned native planes with --compare-rust and a decode --case")
     pixels.add_argument("--borrowed", action="store_true",
                         help="measure Rust borrowed plane views with --compare-rust and a decode --case")
+    pixels.add_argument("--planar-into", action="store_true",
+                        help="decode native planes into a caller-provided buffer with --compare-rust")
+    pixels.add_argument("--in-place", action="store_true",
+                        help="encode native HEIC using caller-provided padding space with --compare-rust")
     parser.add_argument("--case", choices=CASES, action="append", help="repeat, default all four")
     parser.add_argument("--warmup", type=int, default=2, help="discarded runs per sample (2)")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per sample (7)")
@@ -88,6 +92,9 @@ def arguments():
     parser.add_argument("--output", type=Path, help="new JSON file (default bench-results/)")
     args = parser.parse_args()
     args.core_only = not (args.compare_codecs or args.end_to_end)
+    if args.in_place and (not args.compare_rust or set(args.case or []) != {"heic-encode"} or
+                          args.input_format not in fidelity.NATIVE_LAYOUT):
+        parser.error("--in-place requires --compare-rust --case heic-encode and a native --input-format")
     if args.lossless or args.input_format or args.raw_input:
         if not args.compare_rust or not args.case or any(case not in RUST_ENCODERS for case in args.case):
             parser.error("--lossless, --input-format and --raw-input require --compare-rust and one encode --case")
@@ -100,8 +107,8 @@ def arguments():
         parser.error("native planes require --raw-input or --synthetic")
     if args.quality is None and not args.lossless:
         args.quality = 80
-    if (args.planar or args.borrowed) and (not args.compare_rust or not args.case or
-                                          any(case not in RUST_DECODERS for case in args.case)):
+    if pixel_mode(args) != "RGB8" and (not args.compare_rust or not args.case or
+                                      any(case not in RUST_DECODERS for case in args.case)):
         parser.error(f"--{pixel_mode(args)} requires --compare-rust and --case avif-decode or heic-decode")
     if args.pattern != "gradient" and not args.synthetic:
         parser.error("--pattern requires --synthetic")
@@ -124,6 +131,8 @@ def arguments():
 
 
 def pixel_mode(args):
+    if getattr(args, "planar_into", False):
+        return "planar-into"
     if getattr(args, "borrowed", False):
         return "borrowed"
     return "planar" if getattr(args, "planar", False) else "RGB8"
@@ -283,11 +292,18 @@ def require_same(a, b, description, reference_offset=0):
             return
 
 
-def rust_once(args, case, stream, size, mode, dest=None):
+def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
     stream.seek(0)
     pixels = pixel_mode(args)
     planar = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
-    command = [RUST_WORKERS[case], f"{mode}-{pixels}" if planar else mode, str(args.threads)]
+    in_place = case == "heic-encode" and mode in CORE and getattr(args, "in_place", False)
+    into = (planar and pixels == "planar-into") or mode == "verify-planar-into"
+    request = f"{mode}-{pixels}" if planar else f"{mode}-in-place" if in_place else mode
+    command = [RUST_WORKERS[case], request, str(args.threads)]
+    if into:
+        if buffer_bytes is None or buffer_bytes <= 0:
+            raise RuntimeError("missing reference plane size")
+        command.append(str(buffer_bytes))
     if case in RUST_ENCODERS:
         command += [str(size[0]), str(size[1]), str(args.quality or 0)]
         request = encode_mode(args)
@@ -303,19 +319,35 @@ def rust_once(args, case, stream, size, mode, dest=None):
     if dest is not None:
         return
     try:
-        w, h, length, ns, native, calls, peak, allocations = map(int, p.stdout.split())
+        fields = list(map(int, p.stdout.split()))
+        if in_place or into:
+            capacity, setup_ns = fields[8:]
+            fields = fields[:8]
+        w, h, length, ns, native, calls, peak, allocations = fields
     except ValueError:
         raise RuntimeError("invalid Rust worker response") from None
     rgb = case in RUST_DECODERS and not planar
     if (w, h) != size or length <= 0 or ns <= 0 or (rgb and length != w*h*3):
         raise RuntimeError("invalid Rust worker output")
+    buffer_stats = {}
+    if in_place or into:
+        if in_place:
+            padded = tuple(max(64, (n+1) & ~1) for n in size)
+            buffer_bytes = fidelity.raw_size(padded, args.input_format)
+        if capacity != buffer_bytes or (into and capacity != length) or setup_ns < 0:
+            raise RuntimeError("invalid Rust caller buffer measurement")
+        # Both worker passes check capacity against the same independent
+        # size. Only the timing pass supplies setup time to the merged trial.
+        # Setup precedes operation_ns, so never subtract it from core_ns.
+        if mode == "time":
+            buffer_stats = {"caller_buffer_bytes": capacity, "buffer_setup_ns": setup_ns}
     if mode == "time":
         if not 0 < native < ns or calls <= 0 or peak or allocations:
             raise RuntimeError("invalid Rust native timing")
         return {"core_ns": ns - native, "operation_ns": ns, "native_ns": native,
-                "caller_ns": 0, "native_calls": calls, "output_bytes": length}
-    if pixels == "borrowed":
-        # A decoder-owned frame may require no Rust allocation. The worker
+                "caller_ns": 0, "native_calls": calls, "output_bytes": length, **buffer_stats}
+    if pixels == "borrowed" or into:
+        # A borrowed or caller-owned frame may require no Rust allocation. The worker
         # must still supply both counters and report consistent values.
         valid_heap = peak >= 0 and allocations >= 0 and (peak == 0) == (allocations == 0)
     else:
@@ -345,8 +377,12 @@ def verify_planes(args, case, stream, size, reference=None):
         expected = PLANE_HEADER.size + fidelity.raw_size(size, fmt)
         if os.fstat(planes.fileno()).st_size != expected:
             raise RuntimeError("unexpected native plane size")
-        rust_mode = "verify-borrowed" if pixel_mode(args) == "borrowed" else mode
-        rust_once(args, case, stream, size, rust_mode, actual)
+        if pixel_mode(args) == "planar-into":
+            rust_once(args, case, stream, size, "verify-planar-into", actual,
+                      buffer_bytes=expected - PLANE_HEADER.size)
+        else:
+            rust_mode = "verify-borrowed" if pixel_mode(args) == "borrowed" else mode
+            rust_once(args, case, stream, size, rust_mode, actual)
         require_same(planes, actual, "Rust NCLX and " + PLANE_LABELS[fmt])
         return {"format": fmt, "bit_depth": depth, "nclx": nclx}
 
@@ -376,13 +412,14 @@ def measure_core(args, case, stream, size, fixture):
             once(args, case, stream, size, decoded)
             reference = decoded
         length = os.fstat(reference.fileno()).st_size - offset
+        buffer_bytes = length if pixel_mode(args) == "planar-into" else None
         for mode in CORE:
             with tempfile.TemporaryFile() as output:
                 once(args, case, stream, size, output, mode)
                 require_same(reference, output, f"{case} {mode} output", offset)
             if args.compare_rust:
                 with tempfile.TemporaryFile() as output:
-                    rust_once(args, case, stream, size, mode, output)
+                    rust_once(args, case, stream, size, mode, output, buffer_bytes=buffer_bytes)
                     require_same(reference, output, f"Rust {case} {mode} output", offset)
                     if encoding and mode == "time":
                         # Measure both real files, even though byte identity is
@@ -402,7 +439,7 @@ def measure_core(args, case, stream, size, fixture):
         for mode in (("time", "heap") if index % 2 == 0 else ("heap", "time")):
             for name in (names if index % 2 == 0 else names[::-1]):
                 if name == "rust":
-                    metrics = rust_once(args, case, stream, size, mode)
+                    metrics = rust_once(args, case, stream, size, mode, buffer_bytes=buffer_bytes)
                 else:
                     _, metrics = once(args, case, stream, size, mode=mode)
                 if metrics["output_bytes"] != length:
@@ -677,7 +714,8 @@ def main():
     scope = "libheif-core" if args.core_only else "codec-diagnostic" if args.compare_codecs else "end-to-end"
     if args.compare_rust:
         lane = args.case[0] if len(args.case) == 1 else "decode"
-        suffix = "" if pixel_mode(args) == "RGB8" else "-" + pixel_mode(args)
+        variant = "in-place" if args.in_place else pixel_mode(args)
+        suffix = "" if variant == "RGB8" else "-" + variant
         scope = lane.removesuffix("-decode") + suffix + "-core-comparison"
     print(f"libheif {versions['libheif']}   {scope}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
@@ -702,6 +740,8 @@ def main():
         "x265_frame_threads": 1, "x265_pools": str(args.threads - 1) if args.threads > 1 else "none",
         "tile_threads": 0, "pixels": pixel_mode(args), "encode_chroma": "420",
     }
+    if args.in_place or args.planar_into:
+        settings["buffer_mode"] = "in-place" if args.in_place else "planar-into"
     report = {
         "schema": 2, "scope": scope, "time_utc": now.isoformat(), "benchmark_commit": commit,
         "versions": versions,

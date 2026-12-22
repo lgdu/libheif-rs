@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use heif_core::{Nclx, PrimaryItem};
 use heif_heic::{
-    DecodeError, Format, decode, decode_planar, decode_with_threads, with_decoded_planes,
+    DecodeError, Format, PlanarInfo, decode, decode_planar, decode_planar_into,
+    decode_with_threads, with_decoded_planes,
 };
 use std::borrow::Cow;
 
@@ -540,14 +541,20 @@ fn crop_alignment_follows_chroma_sampling() {
         let planar = decode_planar(&data).unwrap();
         assert_eq!((planar.width, planar.height), (3, 2));
         assert_eq!(planar.bytes, hex(expected));
+        let mut output = vec![0; planar.bytes.len()];
+        let info = decode_planar_into(&data, &mut output).unwrap();
+        assert_eq!((info.width, info.height), (3, 2));
+        assert_eq!(info.byte_len, output.len());
+        assert_eq!(output, planar.bytes);
     }
     let mut data = hex(YUV422_8);
     let clap = payload(&data, b"clap");
     data[clap + 16..clap + 20].copy_from_slice(&(-57i32).to_be_bytes());
-    assert_eq!(
-        decode_planar(&data).unwrap_err(),
-        DecodeError::Unsupported("non-aligned 4:2:2 aperture")
-    );
+    let error = DecodeError::Unsupported("non-aligned 4:2:2 aperture");
+    assert_eq!(decode_planar(&data).unwrap_err(), error);
+    let mut output = [42; 64];
+    assert_eq!(decode_planar_into(&data, &mut output), Err(error));
+    assert_eq!(output, [42; 64]);
 }
 
 #[test]
@@ -570,9 +577,8 @@ fn reject_inconsistent_chroma_and_plane_count() {
     );
 }
 
-#[test]
-fn borrowed_rows_match_visible_packed_planes() {
-    for data in [
+fn all_layouts() -> [Vec<u8>; 8] {
+    [
         fixture(),
         fixture10(),
         hex(MONO8),
@@ -581,7 +587,65 @@ fn borrowed_rows_match_visible_packed_planes() {
         hex(YUV422_10),
         hex(YUV444_8),
         hex(YUV444_10),
-    ] {
+    ]
+}
+
+#[test]
+fn reusable_output_matches_owned_planes_and_preserves_unused_bytes() {
+    let mut buffer = [0u8; 128];
+    // The byte slice may begin on an odd address even for 10-bit output.
+    let start = 1 + buffer.as_ptr().align_offset(2);
+    for data in all_layouts() {
+        let owned = decode_planar(&data).unwrap();
+        let required = owned.bytes.len();
+        let expected = PlanarInfo {
+            width: owned.width,
+            height: owned.height,
+            format: owned.format,
+            source_color: owned.source_color,
+            byte_len: required,
+        };
+        assert_eq!(
+            PlanarInfo::required_bytes(owned.width, owned.height, owned.format),
+            Some(required)
+        );
+        let before = buffer;
+        assert_eq!(
+            decode_planar_into(&data, &mut buffer[..required - 1]),
+            Err(DecodeError::OutputTooSmall { required })
+        );
+        assert_eq!(buffer, before);
+        let info = decode_planar_into(&data, &mut buffer[start..]).unwrap();
+        assert_eq!(info, expected);
+        let end = start + info.byte_len;
+        assert_eq!(&buffer[..start], &before[..start]);
+        assert_eq!(&buffer[start..end], owned.bytes);
+        assert_eq!(&buffer[end..], &before[end..]);
+    }
+}
+
+#[cfg(feature = "bench")]
+#[test]
+fn reused_output_checks_threads_and_times_native_calls() {
+    use heif_heic::bench;
+    let data = hex(YUV422_10);
+    let mut buffer = [42; 66];
+    let mut timing = bench::Timing::default();
+    assert_eq!(
+        bench::decode_planar_into(&data, &mut buffer, 0, Some(&mut timing)),
+        Err(DecodeError::Invalid("thread count"))
+    );
+    assert_eq!(timing.calls, 0);
+    assert_eq!(buffer, [42; 66]);
+    let info = bench::decode_planar_into(&data, &mut buffer, 2, Some(&mut timing)).unwrap();
+    assert!(timing.calls > 0);
+    assert_eq!(info.byte_len, buffer.len());
+    assert_eq!(buffer.as_slice(), decode_planar(&data).unwrap().bytes);
+}
+
+#[test]
+fn borrowed_rows_match_visible_packed_planes() {
+    for data in all_layouts() {
         let owned = decode_planar(&data).unwrap();
         let consumed = with_decoded_planes(&data, |view| {
             assert_eq!((view.width(), view.height()), (owned.width, owned.height));

@@ -55,6 +55,44 @@ class NativeLayouts(unittest.TestCase):
                                     run.rust_once(args, case, source, size, "verify-rgb", rust)
                                     run.require_same(rgb, rust, "RGB8")
 
+    def test_sixth_buffer_costs_and_paired_order(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(p6, "PICTURES", [(65, 67, "gradient")]):
+            root = Path(folder)
+            jobs = list(p6.prepare(root, "sixth-decode"))
+            self.assertEqual(len(jobs), 8)
+            for first, second in zip(jobs[::2], jobs[1::2], strict=True):
+                self.assertEqual(first[3]["sha256"], second[3]["sha256"])
+                self.assertEqual((first[3]["path"], second[3]["path"]), ("planar", "planar-into"))
+            jobs = list(p6.prepare(root, "sixth-encode"))
+            self.assertEqual(len(jobs), 24)
+            self.assertEqual({job[1] for job in jobs}, {"heic-encode"})
+
+            def result(output, name, case, options, spec, batch, cpu):
+                return {"name": name, "cpu": cpu, "batch": batch}
+
+            with patch.object(p6, "measure", side_effect=result) as call:
+                p6.batches(root, jobs[:4], [1, 2])
+            for i, cpu in enumerate((1, 2)):
+                trials = [c.args[4]["path"] for c in call.call_args_list if c.kwargs["cpu"] == cpu]
+                self.assertEqual(trials, ["read-only", "in-place", "in-place", "read-only"])
+                self.assertEqual(len({c.args[4]["input_format"] for c in call.call_args_list
+                                      if c.kwargs["cpu"] == cpu}), 1)
+                self.assertEqual({c.args[4]["lossless"] for c in call.call_args_list
+                                  if c.kwargs["cpu"] == cpu}, {jobs[2*i][3]["lossless"]})
+
+        trials = [{"caller_buffer_bytes": 1050, "core_ns": t, "core_peak_bytes": 100,
+                   "buffer_setup_ns": s} for t, s in [(10, 500), (400, 20), (40, 30)]]
+        sample = {"input_bytes": 1000, "runs": trials}
+        report = {"settings": {"buffer_mode": "in-place"},
+                  "rust": {"measurements": {"heic-encode": [sample]}}}
+        costs = p6.buffer_costs(report, "heic-encode", "in-place")
+        self.assertEqual(costs["peak_with_extra_bytes"], 150)
+        self.assertEqual(costs["buffer_setup_ms"], 30/1e6)
+        self.assertEqual(costs["core_with_setup_ms"], 420/1e6)
+        trials[-1]["caller_buffer_bytes"] += 1
+        with self.assertRaisesRegex(RuntimeError, "inconsistent buffer"):
+            p6.buffer_costs(report, "heic-encode", "in-place")
+
     def test_fifth_decode_inputs(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(p6, "PICTURES", [(127, 97, "gradient")]):
             jobs = list(p6.prepare(Path(folder), "fifth-decode"))

@@ -38,6 +38,23 @@ unsafe impl GlobalAlloc for Meter {
 #[global_allocator]
 static METER: Meter = Meter;
 
+/// Provision one caller-owned frame before the isolated library call. Touch
+/// every byte so the run represents reuse of resident pages. Report the cost
+/// of this preparation separately, including allocation and the first write.
+pub fn caller_buffer(size: usize) -> Result<(Vec<u8>, u128), &'static str> {
+    if size == 0 || size > heif_pixels::MAX_PIXELS as usize * 6 {
+        return Err("invalid frame size");
+    }
+    let start = std::time::Instant::now();
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| "frame too large")?;
+    bytes.resize(size, 0xa5);
+    std::hint::black_box(bytes.as_slice());
+    Ok((bytes, start.elapsed().as_nanos()))
+}
+
 pub fn measure<T>(heap: bool, operation: impl FnOnce() -> T) -> (T, u128) {
     let start = std::time::Instant::now();
     ACTIVE.store(heap, Relaxed);

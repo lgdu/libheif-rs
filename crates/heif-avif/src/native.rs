@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use crate::{Av1Config, DecodeError, MAX_PIXELS};
 use heif_core::{Nclx, PrimaryItem};
-use heif_pixels::{Format, PlaneView};
+use heif_pixels::{Format, PixelError, PlaneView};
 use std::ffi::{c_int, c_void};
 use std::panic::{self, AssertUnwindSafe};
 
@@ -149,11 +149,18 @@ impl Planes<'_> {
             planar,
             self.format,
         )
-        .map_err(|e| match e {
-            heif_pixels::PixelError::Limit => DecodeError::Limit,
-            heif_pixels::PixelError::UnsupportedMatrix => DecodeError::Unsupported("color matrix"),
-            heif_pixels::PixelError::Layout => DecodeError::Invalid("plane layout"),
-        })
+        .map_err(DecodeError::from)
+    }
+}
+
+impl From<PixelError> for DecodeError {
+    fn from(error: PixelError) -> Self {
+        match error {
+            PixelError::Limit => Self::Limit,
+            PixelError::UnsupportedMatrix => Self::Unsupported("color matrix"),
+            PixelError::Layout => Self::Invalid("plane layout"),
+            PixelError::OutputTooSmall { required } => Self::OutputTooSmall { required },
+        }
     }
 }
 

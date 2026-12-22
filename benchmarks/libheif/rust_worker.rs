@@ -64,17 +64,58 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let (timed, heap) = match mode.as_str() {
-        "time" | "time-planar" | "time-borrowed" => (true, false),
-        "heap" | "heap-planar" | "heap-borrowed" => (false, true),
-        "verify420" | "verify-native" | "verify-rgb" | "verify-borrowed" => (false, false),
+        "time" | "time-planar" | "time-borrowed" | "time-planar-into" => (true, false),
+        "heap" | "heap-planar" | "heap-borrowed" | "heap-planar-into" => (false, true),
+        "verify420" | "verify-native" | "verify-rgb" | "verify-borrowed" | "verify-planar-into" => {
+            (false, false)
+        }
         _ => return Err("invalid worker mode".into()),
     };
     let threads = args.next().ok_or("missing threads")?.parse()?;
-    let emit = args.next().as_deref() == Some("emit");
+    let destination_size = if mode.ends_with("-planar-into") {
+        Some(args.next().ok_or("missing output size")?.parse::<usize>()?)
+    } else {
+        None
+    };
+    let emit = match args.next().as_deref() {
+        Some("emit") if args.next().is_none() => true,
+        None => false,
+        _ => return Err("invalid output mode".into()),
+    };
     let mut input = Vec::new();
     io::stdin().lock().read_to_end(&mut input)?;
     let mut stats = bench::Timing::default();
     let timer = timed.then_some(&mut stats);
+    if let Some(size) = destination_size {
+        let (mut buffer, setup_ns) = meter::caller_buffer(size)?;
+        let (result, elapsed) = meter::measure(heap, || {
+            bench::decode_planar_into(&input, &mut buffer, threads, timer)
+        });
+        let frame = result?;
+        if frame.byte_len != size {
+            return Err("unexpected planar output length".into());
+        }
+        // The worker owns the resident destination before and after the call.
+        let (peak, count) = meter::stats(heap, &Vec::new())?;
+        if emit {
+            let mut out = io::stdout().lock();
+            if mode == "verify-planar-into" {
+                write_header(&mut out, frame.source_color, Some(frame.format))?;
+            }
+            out.write_all(&buffer)?;
+        } else {
+            std::hint::black_box(buffer.as_slice());
+            println!(
+                "{} {} {size} {elapsed} {} {} {peak} {count} {} {setup_ns}",
+                frame.width,
+                frame.height,
+                stats.ns,
+                stats.calls,
+                buffer.capacity()
+            );
+        }
+        return Ok(());
+    }
     let (width, height, length, elapsed, peak, count) = if mode.ends_with("-borrowed") {
         if emit {
             bench::with_decoded_planes(&input, threads, None, |view| {

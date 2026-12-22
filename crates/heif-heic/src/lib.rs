@@ -13,19 +13,26 @@ mod aperture;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
-pub use encoder::{EncodeError, encode, encode_lossless, encode_planar, encode_with_threads};
+pub use encoder::{
+    EncodeError, encode, encode_lossless, encode_planar, encode_planar_in_place,
+    encode_with_threads, planar_input_capacity,
+};
 #[cfg(feature = "encode")]
 pub use heif_pixels::EncodeMode;
 mod hevc;
 mod native;
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlaneView};
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlanarInfo, PlaneView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
     Container(ItemError),
     Unsupported(&'static str),
     Invalid(&'static str),
+    /// The output slice cannot hold all visible planes. No bytes were written.
+    OutputTooSmall {
+        required: usize,
+    },
     Limit,
     Codec,
 }
@@ -36,6 +43,9 @@ impl fmt::Display for DecodeError {
             Self::Container(e) => e.fmt(f),
             Self::Unsupported(s) => write!(f, "unsupported HEIC {s}"),
             Self::Invalid(s) => write!(f, "invalid HEIC {s}"),
+            Self::OutputTooSmall { required } => {
+                write!(f, "HEIC planar output requires {required} bytes")
+            }
             Self::Limit => write!(f, "HEIC resource limit exceeded"),
             Self::Codec => write!(f, "libde265 failed to decode the primary image"),
         }
@@ -58,6 +68,30 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 /// the source bit depth and chroma sampling. Monochrome returns only Y.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
+}
+
+/// Decode into a reusable slice with one libde265 worker thread. The output
+/// matches [`decode_planar`] byte for byte, including little-endian 10-bit
+/// samples. Visible rows are copied directly from the decoder picture.
+///
+/// Only the first [`PlanarInfo::byte_len`] bytes are written. Use
+/// [`PlanarInfo::required_bytes`] for known visible dimensions and format.
+/// A short slice is left untouched and [`DecodeError::OutputTooSmall`]
+/// reports the required size.
+pub fn decode_planar_into(data: &[u8], output: &mut [u8]) -> Result<PlanarInfo, DecodeError> {
+    run_into(data, output, 1, None)
+}
+
+fn run_into(
+    data: &[u8],
+    output: &mut [u8],
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+) -> Result<PlanarInfo, DecodeError> {
+    with_picture(data, threads, timing, |picture| {
+        picture.view().copy_into(output)
+    })?
+    .map_err(DecodeError::from)
 }
 
 /// Borrow the visible libde265 rows during a single callback, without
@@ -129,11 +163,12 @@ fn with_picture<T>(
 pub mod bench {
     #[cfg(feature = "encode")]
     pub use super::encoder::{
-        run as encode, run_lossless as encode_lossless, run_planar as encode_planar,
+        planar_input_capacity, run as encode, run_lossless as encode_lossless,
+        run_planar as encode_planar, run_planar_in_place as encode_planar_in_place,
         version as encoder_version,
     };
     pub use super::native::{Timing, version};
-    use super::{DecodeError, PlaneView};
+    use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;
     pub use heif_pixels::{Output, color_kernel};
@@ -145,6 +180,15 @@ pub mod bench {
     ) -> Result<Output, DecodeError> {
         super::run(data, threads, planar, timing)
     }
+    pub fn decode_planar_into(
+        data: &[u8],
+        output: &mut [u8],
+        threads: u32,
+        timing: Option<&mut Timing>,
+    ) -> Result<PlanarInfo, DecodeError> {
+        super::run_into(data, output, threads, timing)
+    }
+
     pub fn with_decoded_planes<T>(
         data: &[u8],
         threads: u32,

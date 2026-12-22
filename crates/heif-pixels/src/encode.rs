@@ -148,7 +148,12 @@ fn append_plane(
     }
 }
 
-fn valid_ten(data: &[u8]) -> bool {
+/// Accept only complete little-endian words in the range 0..=1023.
+#[doc(hidden)]
+pub fn valid_ten(data: &[u8]) -> bool {
+    if data.len() % 2 != 0 {
+        return false;
+    }
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: the processor supports AVX2 and the length is even.
@@ -280,6 +285,7 @@ mod tests {
         for n in [1, 15, 16, 17, 31, 32, 33, 255] {
             let mut data = vec![3; n * 2];
             assert!(valid_ten(&data));
+            assert!(!valid_ten(&data[..data.len() - 1]));
             for pos in (1..data.len()).step_by(2) {
                 data[pos] = 4;
                 assert!(!valid_ten(&data));

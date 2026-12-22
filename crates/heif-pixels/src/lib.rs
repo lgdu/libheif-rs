@@ -5,7 +5,9 @@ use heif_core::Nclx;
 
 mod color;
 mod encode;
-pub use encode::{ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr};
+pub use encode::{
+    ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr, valid_ten,
+};
 mod i420;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 
@@ -78,6 +80,13 @@ impl Format {
             _ => 1,
         }
     }
+
+    fn chroma_dimensions(self, width: u32, height: u32) -> (usize, usize) {
+        (
+            (width as usize).div_ceil(self.chroma_divisor()),
+            (height as usize).div_ceil(self.chroma_divisor_y()),
+        )
+    }
 }
 
 // Large, newly allocated outputs usually fault once per page as the pixel
@@ -124,22 +133,54 @@ pub trait Planes {
     fn row(&self, plane: usize, row: usize) -> &[u8];
 }
 
+/// Layout of a visible picture written into a caller-provided buffer.
+///
+/// The first `byte_len` bytes use the same layout as [`PlanarImage`]. Rows
+/// are tightly packed, with Y first, then U and V for color pictures.
+/// Ten-bit samples occupy the low ten bits of little-endian `u16` words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanarInfo {
+    pub width: u32,
+    pub height: u32,
+    pub source_color: Nclx,
+    pub format: Format,
+    /// Number of bytes written, excluding unused output capacity.
+    pub byte_len: usize,
+}
+
+impl PlanarInfo {
+    /// Buffer size for known visible dimensions and sampling. Subsampled
+    /// chroma dimensions round up. Returns `None` for empty pictures or
+    /// dimensions exceeding [`MAX_PIXELS`].
+    pub fn required_bytes(width: u32, height: u32, format: Format) -> Option<usize> {
+        let pixels = width.checked_mul(height)?;
+        if pixels == 0 || pixels > MAX_PIXELS {
+            return None;
+        }
+        // At most six bytes per pixel, within usize even on 32-bit targets.
+        let mut samples = pixels as usize;
+        if format.plane_count() > 1 {
+            let (cw, ch) = format.chroma_dimensions(width, height);
+            samples += 2 * cw * ch;
+        }
+        Some(samples * format.bytes_per_sample())
+    }
+}
+
 /// Read-only native samples, valid only inside the decoder callback.
 ///
 /// Rows omit stride padding. A 10-bit sample occupies the low ten bits of
 /// a **native-endian** word. Read it with `u16::from_ne_bytes`. For owned,
-/// little-endian storage use the decoder's `decode_planar` instead.
+/// little-endian storage use `decode_planar` or `decode_planar_into`.
 pub struct PlaneView<'a> {
     planes: &'a dyn Planes,
-    width: u32,
-    height: u32,
-    color: Nclx,
-    format: Format,
+    info: PlanarInfo,
 }
 
 impl<'a> PlaneView<'a> {
     /// For codec adapters, after validating all plane extents.
     #[doc(hidden)]
+    #[inline]
     pub fn new(
         planes: &'a dyn Planes,
         width: u32,
@@ -147,52 +188,49 @@ impl<'a> PlaneView<'a> {
         color: Nclx,
         format: Format,
     ) -> Self {
-        assert!(width > 0 && height > 0 && width <= MAX_PIXELS / height);
+        let byte_len = PlanarInfo::required_bytes(width, height, format)
+            .expect("codec adapters validate picture dimensions before borrowing");
         Self {
             planes,
-            width,
-            height,
-            color,
-            format,
+            info: PlanarInfo {
+                width,
+                height,
+                source_color: color,
+                format,
+                byte_len,
+            },
         }
     }
 
     pub fn width(&self) -> u32 {
-        self.width
+        self.info.width
     }
 
     pub fn height(&self) -> u32 {
-        self.height
+        self.info.height
     }
 
     pub fn source_color(&self) -> Nclx {
-        self.color
+        self.info.source_color
     }
 
     pub fn format(&self) -> Format {
-        self.format
+        self.info.format
     }
 
     /// The width and height of the requested plane, in samples.
     pub fn dimensions(&self, plane: usize) -> Option<(usize, usize)> {
-        let (w, h) = (self.width as usize, self.height as usize);
+        let (w, h) = (self.width(), self.height());
         match plane {
-            0 => Some((w, h)),
-            i if i < self.format.plane_count() => Some((
-                w.div_ceil(self.format.chroma_divisor()),
-                h.div_ceil(self.format.chroma_divisor_y()),
-            )),
+            0 => Some((w as usize, h as usize)),
+            i if i < self.format().plane_count() => Some(self.format().chroma_dimensions(w, h)),
             _ => None,
         }
     }
 
     /// Number of visible bytes across all planes, excluding padding.
     pub fn byte_len(&self) -> usize {
-        let mut pixels = self.width as usize * self.height as usize;
-        if let Some((cw, ch)) = self.dimensions(1) {
-            pixels += 2 * cw * ch;
-        }
-        pixels * self.format.bytes_per_sample()
+        self.info.byte_len
     }
 
     /// Visible row of plane 0 (Y), 1 (U), or 2 (V). Invalid indices return
@@ -203,7 +241,50 @@ impl<'a> PlaneView<'a> {
             return None;
         }
         let bytes = self.planes.row(plane, row);
-        (bytes.len() == width * self.format.bytes_per_sample()).then_some(bytes)
+        (bytes.len() == width * self.format().bytes_per_sample()).then_some(bytes)
+    }
+
+    /// Copy the visible rows directly into a caller's packed buffer. Check
+    /// the complete extent before requesting a single row from the codec.
+    #[doc(hidden)]
+    #[inline]
+    pub fn copy_into(&self, output: &mut [u8]) -> Result<PlanarInfo, PixelError> {
+        let required = self.byte_len();
+        let dst = output
+            .get_mut(..required)
+            .ok_or(PixelError::OutputTooSmall { required })?;
+        let mut offset = 0;
+        self.packed_chunks(|bytes| {
+            let end = offset + bytes.len();
+            dst[offset..end].copy_from_slice(bytes);
+            offset = end;
+        })?;
+        debug_assert_eq!(offset, required);
+        Ok(self.info)
+    }
+
+    // Share row validation and byte order between owned and reused output.
+    // On little-endian targets each chunk is one whole visible row.
+    #[inline]
+    fn packed_chunks(&self, mut append: impl FnMut(&[u8])) -> Result<(), PixelError> {
+        let bytes = self.format().bytes_per_sample();
+        for i in 0..self.format().plane_count() {
+            let (width, height) = self.dimensions(i).ok_or(PixelError::Layout)?;
+            for y in 0..height {
+                let row = self.planes.row(i, y);
+                if row.len() != bytes * width {
+                    return Err(PixelError::Layout);
+                }
+                if cfg!(target_endian = "big") && bytes == 2 {
+                    for word in row.chunks_exact(2) {
+                        append(&[word[1], word[0]]);
+                    }
+                } else {
+                    append(row);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -212,6 +293,7 @@ pub enum PixelError {
     Limit,
     UnsupportedMatrix,
     Layout,
+    OutputTooSmall { required: usize },
 }
 
 /// Tightly packed, top-down RGB8. The color description identifies the
@@ -304,31 +386,17 @@ pub fn render_format(
     let bytes = if planar {
         let mut pixels = Vec::new();
         let view = PlaneView::new(planes, width, height, color, format);
-        let bytes = format.bytes_per_sample();
         let len = view.byte_len();
         pixels
             .try_reserve_exact(len)
             .map_err(|_| PixelError::Limit)?;
-        for i in 0..format.plane_count() {
-            let (width, height) = view.dimensions(i).ok_or(PixelError::Layout)?;
-            for y in 0..height {
-                let row = planes.row(i, y);
-                if row.len() != bytes * width {
-                    return Err(PixelError::Layout);
-                }
-                #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
-                if i == 0 && y == 0 {
-                    prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
-                }
-                if cfg!(target_endian = "big") && bytes == 2 {
-                    for word in row.chunks_exact(2) {
-                        pixels.extend_from_slice(&[word[1], word[0]]);
-                    }
-                } else {
-                    pixels.extend_from_slice(row);
-                }
+        view.packed_chunks(|row| {
+            #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+            if pixels.is_empty() {
+                prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
             }
-        }
+            pixels.extend_from_slice(row);
+        })?;
         pixels
     } else {
         color::rgb(planes, w, h, color, format)?
@@ -347,5 +415,73 @@ pub fn color_kernel() -> &'static str {
         "avx2"
     } else {
         "scalar"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_lengths_use_visible_dimensions_and_round_chroma_up() {
+        for (format, len) in [
+            (Format::I400, 15),
+            (Format::I400p10, 30),
+            (Format::I420, 27),
+            (Format::I420p10, 54),
+            (Format::I422, 33),
+            (Format::I422p10, 66),
+            (Format::I444, 45),
+            (Format::I444p10, 90),
+        ] {
+            assert_eq!(PlanarInfo::required_bytes(5, 3, format), Some(len));
+            assert_eq!(
+                PlanarInfo::required_bytes(1, 1, format),
+                Some(format.bytes_per_sample() * format.plane_count())
+            );
+        }
+        for (w, h) in [(0, 1), (1, 0), (MAX_PIXELS + 1, 1), (u32::MAX, 2)] {
+            assert_eq!(PlanarInfo::required_bytes(w, h, Format::I400), None);
+        }
+        assert_eq!(
+            PlanarInfo::required_bytes(1, MAX_PIXELS, Format::I444p10),
+            Some(MAX_PIXELS as usize * 6)
+        );
+    }
+
+    #[test]
+    fn short_output_is_rejected_before_reading_any_row() {
+        struct Unreadable;
+        impl Planes for Unreadable {
+            fn row(&self, _: usize, _: usize) -> &[u8] {
+                panic!("output must be checked before copying")
+            }
+        }
+        let view = PlaneView::new(&Unreadable, 5, 3, ENCODE_COLOR, Format::I422p10);
+        let mut buf = [42; 65];
+        assert!(matches!(
+            view.copy_into(&mut buf),
+            Err(PixelError::OutputTooSmall { required: 66 })
+        ));
+        assert_eq!(buf, [42; 65]);
+    }
+
+    #[test]
+    fn malformed_rows_fail_in_both_packed_paths() {
+        struct ShortRow;
+        impl Planes for ShortRow {
+            fn row(&self, _: usize, _: usize) -> &[u8] {
+                &[0]
+            }
+        }
+        let view = PlaneView::new(&ShortRow, 1, 1, ENCODE_COLOR, Format::I400p10);
+        assert!(matches!(
+            view.copy_into(&mut [0; 2]),
+            Err(PixelError::Layout)
+        ));
+        assert!(matches!(
+            render_format(&ShortRow, 1, 1, ENCODE_COLOR, true, Format::I400p10),
+            Err(PixelError::Layout)
+        ));
     }
 }

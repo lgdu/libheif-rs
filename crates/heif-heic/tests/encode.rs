@@ -3,7 +3,7 @@
 use heif_core::{FileType, Nclx, PrimaryItem};
 use heif_heic::{
     EncodeError, EncodeMode, Format, PlanarImage, decode, decode_planar, encode, encode_lossless,
-    encode_planar, encode_with_threads,
+    encode_planar, encode_planar_in_place, encode_with_threads, planar_input_capacity,
 };
 use std::borrow::Cow;
 
@@ -282,6 +282,102 @@ fn planar_lossy_quality_preserves_source_format() {
             assert_eq!((output.width, output.height), (97, 65));
             assert_eq!(output.bytes.len(), input.bytes.len());
         }
+    }
+}
+
+#[test]
+fn in_place_reuses_one_allocation_and_matches_read_only_encoding() {
+    // Tiny, unchanged, width-only, height-only and both-axis expansion.
+    for (w, h) in [(1, 1), (5, 3), (64, 64), (65, 66), (66, 65), (129, 97)] {
+        for format in PLANAR_FORMATS {
+            let reference = planar(w, h, format);
+            let capacity = planar_input_capacity(w, h, format).unwrap();
+            let padded = planar(
+                w.max(64).next_multiple_of(2),
+                h.max(64).next_multiple_of(2),
+                format,
+            );
+            assert_eq!(capacity, padded.bytes.len());
+            let mut input = PlanarImage {
+                width: w,
+                height: h,
+                source_color: reference.source_color,
+                format,
+                bytes: Vec::with_capacity(capacity),
+            };
+            let allocation = (input.bytes.as_ptr(), input.bytes.capacity());
+            for mode in [EncodeMode::Lossless, EncodeMode::Lossy(80)] {
+                input.bytes.extend_from_slice(&reference.bytes);
+                let expected = encode_planar(&reference, mode).unwrap();
+                let actual = encode_planar_in_place(&mut input, mode).unwrap();
+                assert!(actual == expected, "{format:?} at {w}x{h} in {mode:?}");
+                assert!(input.bytes.is_empty());
+                assert_eq!((input.bytes.as_ptr(), input.bytes.capacity()), allocation);
+                assert_eq!((input.width, input.height, input.format), (w, h, format));
+                assert_eq!(input.source_color, reference.source_color);
+            }
+        }
+    }
+}
+
+#[test]
+fn in_place_validation_preserves_the_visible_planes() {
+    use EncodeError::{Invalid, Limit};
+    use EncodeMode::{Lossless, Lossy};
+    let format = Format::I422p10;
+    assert_eq!(
+        planar_input_capacity(0, 1, format),
+        Err(Invalid("dimensions"))
+    );
+    for (w, h) in [(u32::MAX, 1), (65536, 64), (16385, 8703)] {
+        assert_eq!(planar_input_capacity(w, h, format), Err(Limit));
+    }
+    let check = |input: &mut PlanarImage, mode, error| {
+        let original = input.bytes.clone();
+        let allocation = (input.bytes.as_ptr(), input.bytes.capacity());
+        assert_eq!(encode_planar_in_place(input, mode), Err(error));
+        assert_eq!(input.bytes, original);
+        assert_eq!((input.bytes.as_ptr(), input.bytes.capacity()), allocation);
+    };
+    let mut input = planar(7, 5, format);
+    let capacity = planar_input_capacity(7, 5, format).unwrap();
+    let mut short = Vec::with_capacity(capacity - 1);
+    short.extend_from_slice(&input.bytes);
+    input.bytes = short;
+    check(&mut input, Lossless, Invalid("planar input capacity"));
+    input.bytes.reserve_exact(capacity - input.bytes.len());
+    check(&mut input, Lossy(101), Invalid("quality"));
+    input.source_color.matrix = 0;
+    check(&mut input, Lossless, Invalid("color profile"));
+    input.source_color.matrix = 6;
+    input.width = 0;
+    check(&mut input, Lossless, Invalid("dimensions"));
+    input.width = 7;
+    *input.bytes.last_mut().unwrap() = 4;
+    check(&mut input, Lossless, Invalid("planar samples"));
+    input.bytes.pop();
+    check(&mut input, Lossless, Invalid("planar samples"));
+}
+
+#[cfg(feature = "bench")]
+#[test]
+fn in_place_checks_threads_before_moving_samples() {
+    let mut image = planar(65, 63, Format::I420);
+    let capacity = planar_input_capacity(65, 63, image.format).unwrap();
+    image.bytes.reserve_exact(capacity - image.bytes.len());
+    let original = image.bytes.clone();
+    for threads in [0, 65] {
+        let result = heif_heic::bench::encode_planar_in_place(
+            &mut image.bytes,
+            65,
+            63,
+            image.format,
+            EncodeMode::Lossless,
+            threads,
+            None,
+        );
+        assert_eq!(result, Err(EncodeError::Invalid("thread count")));
+        assert_eq!(image.bytes, original);
     }
 }
 

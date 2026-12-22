@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use heif_avif::{
-    DecodeError, Format, PlaneView, decode, decode_planar, decode_with_threads, with_decoded_planes,
+    DecodeError, Format, PlanarInfo, PlaneView, decode, decode_planar, decode_planar_into,
+    decode_with_threads, with_decoded_planes,
 };
 use heif_core::{Nclx, PrimaryItem};
 use std::borrow::Cow;
@@ -423,10 +424,11 @@ fn verify_coded_layout_depth_and_chroma_position() {
         data[config + 1..config + 3].copy_from_slice(&[profile << 5, flags]);
         let channels = usize::from(data[pixi + 4]);
         data[pixi + 5..pixi + 5 + channels].fill(depth);
-        assert_eq!(
-            decode_planar(&data).unwrap_err(),
-            DecodeError::Invalid("av1C and coded format")
-        );
+        let error = DecodeError::Invalid("av1C and coded format");
+        assert_eq!(decode_planar(&data).unwrap_err(), error);
+        let mut output = [42; 128];
+        assert_eq!(decode_planar_into(&data, &mut output), Err(error));
+        assert_eq!(output, [42; 128]);
     }
     let mut data = i420p10();
     let config = field(&data, b"av1C");
@@ -484,9 +486,8 @@ fn reject_inconsistent_coded_planes_despite_valid_444_metadata() {
     }
 }
 
-#[test]
-fn borrowed_rows_match_packed_planes_for_all_layouts() {
-    for data in [
+fn all_layouts() -> [Vec<u8>; 8] {
+    [
         i400(),
         i400p10(),
         image(),
@@ -495,7 +496,65 @@ fn borrowed_rows_match_packed_planes_for_all_layouts() {
         i422p10(),
         i444(),
         i444p10(),
-    ] {
+    ]
+}
+
+#[test]
+fn reusable_output_matches_owned_planes_and_preserves_unused_bytes() {
+    let mut buffer = [0u8; 128];
+    // The byte slice may begin on an odd address even for 10-bit output.
+    let start = 1 + buffer.as_ptr().align_offset(2);
+    for data in all_layouts() {
+        let owned = decode_planar(&data).unwrap();
+        let required = owned.bytes.len();
+        let expected = PlanarInfo {
+            width: owned.width,
+            height: owned.height,
+            format: owned.format,
+            source_color: owned.source_color,
+            byte_len: required,
+        };
+        assert_eq!(
+            PlanarInfo::required_bytes(owned.width, owned.height, owned.format),
+            Some(required)
+        );
+        let before = buffer;
+        assert_eq!(
+            decode_planar_into(&data, &mut buffer[..required - 1]),
+            Err(DecodeError::OutputTooSmall { required })
+        );
+        assert_eq!(buffer, before);
+        let info = decode_planar_into(&data, &mut buffer[start..]).unwrap();
+        assert_eq!(info, expected);
+        let end = start + info.byte_len;
+        assert_eq!(&buffer[..start], &before[..start]);
+        assert_eq!(&buffer[start..end], owned.bytes);
+        assert_eq!(&buffer[end..], &before[end..]);
+    }
+}
+
+#[cfg(feature = "bench")]
+#[test]
+fn reused_output_checks_threads_and_times_native_calls() {
+    use heif_avif::bench;
+    let data = i422p10();
+    let mut buffer = [42; 66];
+    let mut timing = bench::Timing::default();
+    assert_eq!(
+        bench::decode_planar_into(&data, &mut buffer, 0, Some(&mut timing)),
+        Err(DecodeError::Invalid("thread count"))
+    );
+    assert_eq!(timing.calls, 0);
+    assert_eq!(buffer, [42; 66]);
+    let info = bench::decode_planar_into(&data, &mut buffer, 2, Some(&mut timing)).unwrap();
+    assert!(timing.calls > 0);
+    assert_eq!(info.byte_len, buffer.len());
+    assert_eq!(buffer.as_slice(), decode_planar(&data).unwrap().bytes);
+}
+
+#[test]
+fn borrowed_rows_match_packed_planes_for_all_layouts() {
+    for data in all_layouts() {
         let packed = decode_planar(&data).unwrap();
         let mut visits = 0;
         let token = String::from("visited");

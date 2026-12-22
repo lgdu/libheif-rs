@@ -17,13 +17,17 @@ pub use encoder::{EncodeError, encode, encode_lossless, encode_planar, encode_wi
 #[cfg(feature = "encode")]
 pub use heif_pixels::EncodeMode;
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlaneView};
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlanarInfo, PlaneView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
     Container(ItemError),
     Unsupported(&'static str),
     Invalid(&'static str),
+    /// The output slice cannot hold all visible planes. No bytes were written.
+    OutputTooSmall {
+        required: usize,
+    },
     Limit,
     Codec,
 }
@@ -34,6 +38,9 @@ impl fmt::Display for DecodeError {
             Self::Container(e) => e.fmt(f),
             Self::Unsupported(s) => write!(f, "unsupported AVIF {s}"),
             Self::Invalid(s) => write!(f, "invalid AVIF {s}"),
+            Self::OutputTooSmall { required } => {
+                write!(f, "AVIF planar output requires {required} bytes")
+            }
             Self::Limit => write!(f, "AVIF resource limit exceeded"),
             Self::Codec => write!(f, "dav1d failed to decode the primary image"),
         }
@@ -58,6 +65,30 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 /// pictures return just the luma plane.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
+}
+
+/// Decode into a reusable slice with one dav1d thread. The output
+/// matches [`decode_planar`] byte for byte, including little-endian 10-bit
+/// samples. Visible rows are copied directly from the decoder picture.
+///
+/// Only the first [`PlanarInfo::byte_len`] bytes are written. Use
+/// [`PlanarInfo::required_bytes`] for known visible dimensions and format.
+/// A short slice is left untouched and [`DecodeError::OutputTooSmall`]
+/// reports the required size.
+pub fn decode_planar_into(data: &[u8], output: &mut [u8]) -> Result<PlanarInfo, DecodeError> {
+    run_into(data, output, 1, None)
+}
+
+fn run_into(
+    data: &[u8],
+    output: &mut [u8],
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+) -> Result<PlanarInfo, DecodeError> {
+    run_with(data, threads, timing, |picture| {
+        picture.view().copy_into(output)
+    })?
+    .map_err(DecodeError::from)
 }
 
 /// Decode with one dav1d thread and visit the validated picture once.
@@ -180,7 +211,7 @@ pub mod bench {
         version as aom_version, version as encoder_version,
     };
     pub use super::native::{Output, Timing, version};
-    use super::{DecodeError, PlaneView};
+    use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;
 
@@ -193,6 +224,15 @@ pub mod bench {
         timing: Option<&mut Timing>,
     ) -> Result<Output, DecodeError> {
         super::run(data, threads, planar, timing)
+    }
+
+    pub fn decode_planar_into(
+        data: &[u8],
+        output: &mut [u8],
+        threads: u32,
+        timing: Option<&mut Timing>,
+    ) -> Result<PlanarInfo, DecodeError> {
+        super::run_into(data, output, threads, timing)
     }
 
     pub fn with_decoded_planes<T>(
