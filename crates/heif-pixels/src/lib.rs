@@ -15,6 +15,8 @@ mod i420;
 mod region;
 mod sampling;
 mod scale;
+#[cfg(target_arch = "x86_64")]
+mod stream;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 pub use sampling::ChromaFilter;
 
@@ -274,6 +276,12 @@ impl<'a> PlaneView<'a> {
         let dst = output
             .get_mut(..required)
             .ok_or(PixelError::OutputTooSmall { required })?;
+        #[cfg(target_arch = "x86_64")]
+        if required >= 16 << 20 && self.width() >= 2048 && is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was detected and dst covers the complete picture.
+            unsafe { stream::copy(self, dst)? };
+            return Ok(self.info);
+        }
         let mut offset = 0;
         self.packed_chunks(|bytes| {
             let end = offset + bytes.len();
