@@ -73,7 +73,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     unsigned quality = options->quality, threads = options->threads;
     unsigned depth = options->depth;
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
-        quality > 100 || threads < 1 || threads > 64 || options->lossless > 1 ||
+        quality > 100 || (!threads && !options->alpha) || threads > 64 || options->lossless > 1 ||
         !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
         (options->alpha && (options->chroma || depth != 8)) ||
         options->identity > 1 || (options->identity &&
@@ -136,7 +136,10 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
         {"colorprim", options->alpha ? NULL : "1"},
         {"transfer", options->alpha ? NULL : "13"},
         {"colormatrix", options->alpha ? NULL : options->identity ? "0" : "6"}, {"tu-intra-depth", "2"},
-        {"frame-threads", "1"}, {"pools", pools},
+        // libheif creates a new alpha encoder. Its copy_parameters_from
+        // does not copy private x265:* settings. Preserve the native defaults
+        // unless an explicit per-pass budget was requested.
+        {"frame-threads", threads ? "1" : NULL}, {"pools", threads ? pools : NULL},
     };
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
         if (!settings[i][1]) continue;

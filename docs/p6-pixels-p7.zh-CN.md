@@ -11,7 +11,7 @@
 | [PlanarImage::from_planes 和 PlaneView::copy_to_planes](../crates/heif-pixels/tests/region.rs) | 每平面独立的正字节步长，末行可无尾部填充。输出先校验所有目标范围，保留行间填充 | 外部 10/12 位是小端 16 位字。直接借用原生行时仍用本机字节序 |
 | [crop、extract_area、extend_with_zero](../crates/heif-pixels/src/region.rs) | 按四边裁剪、按原点和宽高提取、向右和向下补零 | 裁剪起点不对齐时先双线性升采样，提取区域时色度起点向上取整。只接受图内起点 |
 | [容器 pasp](../crates/heif-core/tests/items.rs) | PrimaryItem 保留原始水平和垂直间距，pixel_aspect_ratio_or_default 缺省为 1/1。SingleImage::with_pixel_aspect_ratio 可写非等值间距 | 不约分，相等时省略属性，不改编码器的序列参数 |
-| 编解码线程 | 两端的原生平面、借用与复用、宽通道、无损编码，以及 HEIC 原地输入都有对应的 `_with_threads` 接口 | 预算 1–64，默认 1。具体调度由后端决定。按 ID 解码、带缩略图或 Alpha 的编码仍为单线程预算 |
+| 编解码线程 | 两端的原生平面、借用与复用、宽通道、无损编码，以及 HEIC 原地输入都有对应的 `_with_threads` 接口 | 预算 1–64，默认 1。具体调度由后端决定。按 ID 解码与带缩略图的编码为单线程预算。HEIC Alpha 的默认线程见下文 |
 
 重采样的 [C 对照](../crates/heif-pixels/tests/sampling.c)覆盖 96 组双线性和平均转换。84 组完整比对一致。另 12 组奇宽 4:4:4 到 4:2:2 中，原版没有写入两个色度平面各自最后一个样本。对照排除这 24 个值，其他可见样本一致。Rust 对末样本复制有效边缘，测试另与源样本核对。近邻和双线性还对照独立计算的 486 种小尺寸及位深组合。
 
@@ -34,7 +34,11 @@
 
 [decode_rgba](../crates/native/rgba.rs)在没有辅助图时补 255。有透明通道时仅接受一张同编码、同尺寸的 8 位 Alpha 辅助图。读取 auxl、auxC 和 prem，保留是否预乘的标志。普通 RGB8、原生平面及宽通道接口不承诺处理独立 Alpha。
 
-[encode_rgba](../crates/native/encode_rgba.rs)把 RGB 和单色 Alpha 分开编码，再写入同一文件。调用方负责提供与预乘标志一致的像素。两个平面沿用同一质量模式，Q80 下透明度也有损。AVIF 有损 Alpha 使用 PSNR 调优。原版的辅助图编码器由插件另行创建，部分私有线程选项可能不会复制，因此这里只比较文件与像素。
+[encode_rgba](../crates/native/encode_rgba.rs)把 RGB 和单色 Alpha 分开编码，再写入同一文件。调用方负责提供与预乘标志一致的像素。两个平面沿用同一质量模式，Q80 下透明度也有损。AVIF 有损 Alpha 使用 PSNR 调优。
+
+**HEIC 透明度的线程行为。** [原版](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/context.cc#L1770-L1782)为 Alpha 另建编码器，只拷贝可枚举的参数，主图的私有 `x265:pools` 和 `x265:frame-threads` 不会继承。Rust 默认保留相同行为。需要限制两个阶段的线程时，使用 `encode_rgba_with_threads` 指定 1–64。两个阶段依次执行。AVIF 的 Alpha 继承 libaom 线程预算。
+
+起初 Rust 给 HEIC Alpha 也强制指定了单线程。Ubuntu 上原版的 Q80 透明图为 3,393 B，Rust 为 3,387 B。保持输入不变，仅切换 x265 的工作线程池即可在本地复现这 6 B 的差异，回读像素相同。波前并行处理会影响码流，下面的字节数是本地结果。测试在同一环境内逐字节比较双方文件，未固定跨机器的大小，也不用于推导透明图性能。
 
 129×97 合成图覆盖全透明、半透明和不透明区域。两套实现都分别重读了双方的文件。下列 8 项的完整文件、颜色、Alpha 和预乘标记均一致。无损模式逐字节还原原始 RGBA，Q80 的 Alpha 相对原始样本最大绝对误差为 1。
 

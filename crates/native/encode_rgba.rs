@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{EncodeError, EncodeMode, MAX_PIXELS, encode, encode_lossless, encoder};
+use super::{
+    EncodeError, EncodeMode, MAX_PIXELS, encode_lossless_with_threads, encode_with_threads, encoder,
+};
 use heif_core::{ItemError, mux_alpha};
 
 /// Encode packed RGBA8 as a color picture plus an 8-bit monochrome auxiliary
-/// picture. The same quality or lossless setting applies to both. Each codec
-/// runs sequentially with a budget of one thread. A lossy alpha plane may
-/// change even fully transparent or opaque values.
+/// picture. The same quality or lossless setting applies to both. A lossy
+/// alpha plane may change even fully transparent or opaque values.
+///
+/// Match libheif's separate alpha encoder. Color uses one thread. AVIF
+/// alpha inherits that budget, while HEIC alpha uses x265's automatic
+/// thread settings. Use [`encode_rgba_with_threads`] to bound both passes.
 ///
 /// Set `premultiplied` only if RGB has already been multiplied by alpha.
 /// The flag is stored in the file without changing the input samples.
@@ -15,6 +20,34 @@ pub fn encode_rgba(
     height: u32,
     mode: EncodeMode,
     premultiplied: bool,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_pair(rgba, width, height, mode, premultiplied, None)
+}
+
+/// Like [`encode_rgba`] with a budget of 1 to 64 threads for each of the
+/// two sequential passes. Explicit HEIC thread settings may change the
+/// alpha bitstream because x265 can disable wavefront parallel processing.
+pub fn encode_rgba_with_threads(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    premultiplied: bool,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    if !(1..=64).contains(&threads) {
+        return Err(EncodeError::Invalid("thread count"));
+    }
+    encode_pair(rgba, width, height, mode, premultiplied, Some(threads))
+}
+
+fn encode_pair(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    premultiplied: bool,
+    threads: Option<u32>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::*;
     if width == 0 || height == 0 {
@@ -37,13 +70,16 @@ pub fn encode_rgba(
     for pixel in rgba.chunks_exact(4) {
         samples.extend_from_slice(&pixel[..3]);
     }
+    let color_threads = threads.unwrap_or(1);
     let color = match mode {
-        EncodeMode::Lossy(q) => encode(&samples, width, height, q),
-        EncodeMode::Lossless => encode_lossless(&samples, width, height),
+        EncodeMode::Lossy(q) => encode_with_threads(&samples, width, height, q, color_threads),
+        EncodeMode::Lossless => {
+            encode_lossless_with_threads(&samples, width, height, color_threads)
+        }
     }?;
     samples.clear();
     samples.extend(rgba.chunks_exact(4).map(|p| p[3]));
-    let alpha = encoder::encode_alpha(&samples, width, height, mode)?;
+    let alpha = encoder::encode_alpha(&samples, width, height, mode, threads)?;
     drop(samples);
     mux_alpha(&color, &alpha, premultiplied).map_err(|err| match err {
         ItemError::Limit => Limit,
@@ -54,7 +90,7 @@ pub fn encode_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{decode_rgba, decode_rgba_with_threads};
+    use crate::{decode_rgba, decode_rgba_with_threads, encode_lossless};
 
     #[test]
     fn rejects_bad_rgba_before_encoding() {
@@ -63,6 +99,24 @@ mod tests {
         }
         for n in [0, 65] {
             assert!(decode_rgba_with_threads(&[], n).is_err());
+            assert_eq!(
+                encode_rgba_with_threads(&[0; 4], 1, 1, EncodeMode::Lossless, false, n),
+                Err(EncodeError::Invalid("thread count"))
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_rgba_budgets_keep_color_and_alpha_lossless() {
+        // Three CTU columns and two rows allow WPP when a pool is active.
+        let input: Vec<u8> = (0..129 * 97 * 4).map(|n| (n * 23) as u8).collect();
+        for threads in [1, 2] {
+            let file =
+                encode_rgba_with_threads(&input, 129, 97, EncodeMode::Lossless, false, threads)
+                    .unwrap();
+            let decoded = decode_rgba(&file).unwrap();
+            assert!(!decoded.premultiplied);
+            assert!(decoded.rgba == input);
         }
     }
 

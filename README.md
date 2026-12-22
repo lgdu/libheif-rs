@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 With `encode` enabled, `encode_with_thumbnail(&image, mode, max_edge)` includes a smaller RGB8 image when needed. `heif_core::mux_collection(&first, &second, 2)` joins two canonical, same-codec RGB8 files from these encoders with matching layouts, selecting the second as primary. `mux_thumbnail` accepts a smaller second image.
 
-Use `encode_rgba(&rgba, width, height, mode, premultiplied)` to write RGBA8 and `decode_rgba(&file)` to recover samples and the premultiplication flag. Set the flag only for samples already premultiplied by the caller. Both color and alpha follow the same quality mode. Lossy encoding can change alpha. See [scope, reference checks and known differences](docs/p6-pixels-p7.zh-CN.md).
+Use `encode_rgba(&rgba, width, height, mode, premultiplied)` to write RGBA8 and `decode_rgba(&file)` to recover samples and the premultiplication flag. Set the flag only for samples already premultiplied by the caller. Both color and alpha follow the same quality mode. Lossy encoding can change alpha. As in libheif, HEIC alpha uses x265’s automatic thread settings by default. Use `encode_rgba_with_threads(&rgba, width, height, mode, premultiplied, threads)` to bound both sequential passes. An explicit thread budget can change the encoded bytes. See [scope, reference checks and known differences](docs/p6-pixels-p7.zh-CN.md).
 
 ## Encode a HEIC image
 

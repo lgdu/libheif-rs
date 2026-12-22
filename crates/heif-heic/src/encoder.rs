@@ -331,8 +331,16 @@ pub(super) fn encode_alpha(
     width: u32,
     height: u32,
     mode: EncodeMode,
+    threads: Option<u32>,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_input(Input::Alpha(data), width, height, mode, 1, None)
+    encode_input(
+        Input::Alpha(data),
+        width,
+        height,
+        mode,
+        threads.unwrap_or(0),
+        None,
+    )
 }
 
 pub fn run_planar(
@@ -382,7 +390,9 @@ fn encode_input(
     timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::*;
-    if !(1..=64).contains(&threads) {
+    // Zero is an internal sentinel for libheif's fresh x265 alpha encoder.
+    // All public thread budgets, including explicit RGBA budgets, start at 1.
+    if threads > 64 || (threads == 0 && !matches!(input, Input::Alpha(_))) {
         return Err(Invalid("thread count"));
     }
     let quality = match mode {

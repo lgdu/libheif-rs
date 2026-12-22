@@ -180,7 +180,7 @@ def encoder_parameters(data):
                     evidence, check = "crates/heif-avif/src/aom.c", "仅源码核对"
                 else:
                     note = ("支持 0–100 有损输入，RGBA8 的 alpha 与颜色共用质量值" if name == "quality" else
-                            "RGB8 和原生平面有损、无损编码均可选 1–64 线程，默认 1。encode_rgba 和 encode_with_thumbnail 固定单线程")
+                            "RGB8 和原生平面有损、无损编码均可选 1–64 线程，默认 1。RGBA8 可显式指定线程预算，encode_with_thumbnail 固定单线程")
                     evidence, check = "crates/heif-avif/tests/encode.rs " + ALPHA, "局部验证"
                 impl = "部分实现"
             if backend == "aom" and name in ("lossless-alpha", "alpha-quality", "alpha-min-q", "alpha-max-q"):
@@ -220,14 +220,14 @@ def encoder_parameters(data):
 
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
-                "RGBA8 另写单色辅助图，固定单线程")
+                "RGBA8 另写单色辅助图，可显式指定线程预算")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "可按 ID 解码独立图片，RGBA8 主图可带单张同编码的 8 位 alpha 辅助图")
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA
     decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
                       + WIDE + " " + RGBA + " tools/compatibility/multi_image.rs")
     paths = {
-        ("HEIC", "编码", "x265"): (encoding + "。原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
+        ("HEIC", "编码", "x265"): (encoding + "。默认 Alpha 线程由 x265 调度。原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
                                   reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
         ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
                                       decode_reports + " docs/p6-native.zh-CN.md benchmarks/libheif/check_heic444.py"),

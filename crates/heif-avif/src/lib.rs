@@ -5,7 +5,7 @@
 //! lossless encoding of these planes or RGB8 with libaom.
 //! Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
-
+//!
 //! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
 //! With the `encode` feature, `encode_rgba` writes straight or premultiplied RGBA8.
 
@@ -18,7 +18,7 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
-pub use encode_rgba::encode_rgba;
+pub use encode_rgba::{encode_rgba, encode_rgba_with_threads};
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;

@@ -6,7 +6,7 @@
 //! feature adds lossy and lossless encoding for full-range inputs in those
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
 //! requested bit depth. No libheif linkage is required.
-
+//!
 //! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
 //! With the `encode` feature, `encode_rgba` writes straight or premultiplied RGBA8.
 
@@ -20,7 +20,7 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
-pub use encode_rgba::encode_rgba;
+pub use encode_rgba::{encode_rgba, encode_rgba_with_threads};
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;

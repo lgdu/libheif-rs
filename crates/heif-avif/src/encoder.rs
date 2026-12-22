@@ -206,8 +206,16 @@ pub(super) fn encode_alpha(
     width: u32,
     height: u32,
     mode: EncodeMode,
+    threads: Option<u32>,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_frame(Source::Alpha(data), width, height, mode, 1, None)
+    encode_frame(
+        Source::Alpha(data),
+        width,
+        height,
+        mode,
+        threads.unwrap_or(1),
+        None,
+    )
 }
 
 pub fn run_planar(
