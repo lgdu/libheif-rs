@@ -109,6 +109,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+Use `heif_core::mux_images` to combine 1–1000 canonical independent images from these encoders without recompression. IDs start at 1 in input order. Choose a primary image by ID. All files must share codec, color layout, sampling and depth. This supports RGB8 or 8/10/12-bit native inputs. The resulting collection is limited to 100 distinct properties and 256 MiB. See [supported layouts and reference checks](docs/p7-collections.zh-CN.md).
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let a = std::fs::read("first.avif")?;
+    let b = std::fs::read("cover.avif")?;
+    let c = std::fs::read("last.avif")?;
+    let file = heif_core::mux_images(&[&a, &b, &c], 2)?;
+    assert_eq!(heif_core::ImageIndex::parse(&file)?.primary_id(), 2);
+    std::fs::write("collection.avif", file)?;
+    Ok(())
+}
+```
+
 With `encode` enabled, `encode_with_thumbnail(&image, mode, max_edge)` includes a smaller RGB8 image when needed. `heif_core::mux_collection(&first, &second, 2)` joins two canonical, same-codec RGB8 files from these encoders with matching layouts, selecting the second as primary. `mux_thumbnail` accepts a smaller second image.
 
 Use `encode_rgba(&rgba, width, height, mode, premultiplied)` to write RGBA8 and `decode_rgba(&file)` to recover samples and the premultiplication flag. Set the flag only for samples already premultiplied by the caller. The short form applies one quality setting to both color and alpha. Lossy encoding can change alpha. As in libheif, HEIC alpha uses x265’s automatic thread settings by default. Use `encode_rgba_with_threads(&rgba, width, height, mode, premultiplied, threads)` to bound both sequential passes. An explicit thread budget can change the encoded bytes. See [scope, reference checks and known differences](docs/p6-pixels-p7.zh-CN.md).
@@ -310,7 +324,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。[P7 第三批](docs/p7-collections.zh-CN.md)支持把多张同布局的标准独立单图合并为集合并指定主图。
 
 原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 

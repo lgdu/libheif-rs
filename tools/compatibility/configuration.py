@@ -11,8 +11,6 @@ def option_field(group, owner, name, text, origin):
     item = "crates/heif-core/src/item.rs"
     fixed = {
         "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
-        "max_items": ("MAX_ITEMS = 1000", item),
-        "max_children_per_box": ("子 box 固定上限 1000", item),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
     }
@@ -22,6 +20,12 @@ def option_field(group, owner, name, text, origin):
         note, evidence = fixed[name]
         note += "，不可按上下文配置"
         check = "仅源码核对"
+    if owner == "heif_security_limits" and name in ("max_items", "max_children_per_box"):
+        note = ("MAX_ITEMS = 1000。集合写入与读取共用上限" if name == "max_items" else
+                "ipco 限 100 个属性，iinf 限 1000 个图像项。其他子 box 扫描仍按 1000 限制")
+        note += "，不可按上下文配置"
+        evidence = item + " crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs"
+        check = "局部验证"
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
             "preferred_chroma_upsampling_algorithm": "4:2:0 或 4:2:2 到 4:4:4 可选近邻或双线性。默认 RGB 解码仍用近邻",

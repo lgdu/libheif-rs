@@ -108,6 +108,8 @@ relate("read_main_brand read_minor_version_brand has_compatible_brand list_compa
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
+COLLECTION = ("crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs "
+              "tools/compatibility/multi_image.rs tools/compatibility/multi_image.c docs/p7-collections.zh-CN.md")
 RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs crates/heif-pixels/src/color/wide.rs " + ALPHA_REFERENCE
 ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs crates/heif-pixels/src/encode.rs " + ALPHA_REFERENCE
 REGION = "crates/heif-pixels/src/region.rs crates/heif-pixels/tests/region.rs"
@@ -121,7 +123,8 @@ relate("context_read_from_memory_without_copy context_get_primary_image_ID conte
 relate("context_get_number_of_items context_get_list_of_item_IDs item_get_item_type item_is_item_hidden",
        "ImageIndex::items 按 ID 列出图像和非图像项目，item 可查类型和隐藏标记，限 infe v2/v3", INDEX)
 relate("context_get_number_of_top_level_images context_is_top_level_image_ID context_get_list_of_top_level_image_IDs",
-       "ImageIndex::top_level_images 排除隐藏图、缩略图与辅助图，ItemInfo::is_top_level 可逐项查询", INDEX)
+       "ImageIndex::top_level_images 排除隐藏图、缩略图与辅助图，ItemInfo::is_top_level 可逐项查询。"
+       "mux_images 按输入顺序分配 ID，最多 1000 个独立图像", INDEX + " " + COLLECTION)
 relate("context_get_image_handle image_handle_get_number_of_thumbnails image_handle_get_list_of_thumbnail_IDs "
        "image_handle_get_thumbnail",
        "ImageIndex::thumbnails 按 thmb 列出 ID，resolve 按需解析。decode_item 和 decode_item_planar "
@@ -131,8 +134,9 @@ relate("context_encode_thumbnail context_assign_thumbnail",
        "encode_with_thumbnail 对 RGB8 等比缩小并向下取偶，mux_thumbnail 可关联两份同格式单图。尚无通用图像句柄",
        "crates/native/thumbnail.rs crates/heif-core/tests/pair.rs tools/compatibility/multi_image.rs")
 relate("context_set_primary_image",
-       "ImageIndex::file_with_primary 仅在副本中改写 pitm。新主图须是可见、无保护、无出向引用和辅助图的独立 AV1 或 HEVC 图像",
-       INDEX)
+       "ImageIndex::file_with_primary 仅在副本中改写 pitm。新主图须是可见、无保护、无出向引用和辅助图的独立 AV1 或 HEVC 图像。"
+       "mux_images 可在组装时指定主图并沿用其品牌",
+       INDEX + " " + COLLECTION)
 relate("context_get_item_references",
        "ImageIndex::references 按文件顺序遍历 iref，保留重复目标，缺通用引用编辑器", INDEX)
 relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs "
@@ -211,8 +215,8 @@ relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossle
        ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE)
 relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
        "crates/heif-core/src/single.rs")
-relate("context_write", "编码时返回完整 AVIF 或 HEIC，可含单张 Alpha 辅助图、缩略图或另一张独立图片，未提供通用写回调",
-       "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs")
+relate("context_write", "编码时返回完整 AVIF 或 HEIC，可含单张 Alpha 辅助图或缩略图。mux_images 可封装同布局的独立单图，未提供通用写回调",
+       "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + COLLECTION)
 relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
        "预留单色和 YUV 输入容量，缺通用可变平面接口",
        "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs crates/heif-heic/src/encoder/in_place.rs docs/p6-buffers.zh-CN.md")

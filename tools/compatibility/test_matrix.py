@@ -260,7 +260,16 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((entries[name].implementation, entries[name].verification),
                              ("部分实现", "局部验证"))
             self.assertIn("tools/compatibility/multi_image.rs", entries[name].evidence)
-        self.assertIn("mux_collection", entries["多图与主图选择"].gap)
+        collection = entries["多图与主图选择"]
+        for term in ("mux_collection", "mux_images", "1–1000", "100 个去重属性", "256 MiB"):
+            self.assertIn(term, collection.gap)
+        self.assertIn("docs/p7-collections.zh-CN.md", collection.evidence)
+        limits = {r.name: r for r in self.tables["config"] if r.group == "heif_security_limits"}
+        for key in ("max_items", "max_children_per_box"):
+            self.assertEqual(limits[key].implementation, "部分实现")
+            self.assertEqual(limits[key].verification, "局部验证")
+            self.assertIn("crates/heif-core/tests/pair/collection.rs", limits[key].evidence)
+        self.assertIn("ipco 限 100 个属性", limits["max_children_per_box"].gap)
         self.assertIn("encode_with_thumbnail", entries["缩略图"].gap)
         cases = {r.origin: r for r in self.tables["test-cases"]}
         for module, lines in (("conversion", (777, 827, 874, 942)), ("scale_plane_checks", (97,)),

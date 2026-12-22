@@ -151,13 +151,13 @@
 运行时字段,heif_security_limits,max_image_size_pixels,uint64_t max_image_size_pixels / 默认 32768 * 32768,部分实现,仅源码核对,MAX_PIXELS = 142606336，不可按上下文配置,crates/heif-pixels/src/lib.rs,P12,libheif/api/libheif/heif_security.h#L46
 运行时字段,heif_security_limits,max_number_of_tiles,uint64_t max_number_of_tiles / 默认 4096 * 4096,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L47
 运行时字段,heif_security_limits,max_bayer_pattern_pixels,uint32_t max_bayer_pattern_pixels / 默认 16 * 16,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L49
-运行时字段,heif_security_limits,max_items,uint32_t max_items / 默认 1000,部分实现,仅源码核对,MAX_ITEMS = 1000，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L50
+运行时字段,heif_security_limits,max_items,uint32_t max_items / 默认 1000,部分实现,局部验证,MAX_ITEMS = 1000。集合写入与读取共用上限，不可按上下文配置,crates/heif-core/src/item.rs crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs,P12,libheif/api/libheif/heif_security.h#L50
 运行时字段,heif_security_limits,max_color_profile_size,uint32_t max_color_profile_size / 默认 100 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L52
 运行时字段,heif_security_limits,max_memory_block_size,uint64_t max_memory_block_size / 默认 UINT64_C(4) * 1024 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L53
 运行时字段,heif_security_limits,max_components,uint32_t max_components / 默认 256,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L55
 运行时字段,heif_security_limits,max_iloc_extents_per_item,uint32_t max_iloc_extents_per_item / 默认 32,部分实现,仅源码核对,MAX_EXTENTS = 32，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L57
 运行时字段,heif_security_limits,max_size_entity_group,uint32_t max_size_entity_group / 默认 64,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L58
-运行时字段,heif_security_limits,max_children_per_box,uint32_t max_children_per_box / 默认 100,部分实现,仅源码核对,子 box 固定上限 1000，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L60
+运行时字段,heif_security_limits,max_children_per_box,uint32_t max_children_per_box / 默认 100,部分实现,局部验证,ipco 限 100 个属性，iinf 限 1000 个图像项。其他子 box 扫描仍按 1000 限制，不可按上下文配置,crates/heif-core/src/item.rs crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs,P12,libheif/api/libheif/heif_security.h#L60
 运行时字段,heif_security_limits,max_total_memory,uint64_t max_total_memory / 默认 UINT64_C(4) * 1024 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L64
 运行时字段,heif_security_limits,max_sample_description_box_entries,uint32_t max_sample_description_box_entries / 默认 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L65
 运行时字段,heif_security_limits,max_sample_group_description_box_entries,uint32_t max_sample_group_description_box_entries / 默认 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L66
