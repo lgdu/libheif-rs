@@ -16,12 +16,22 @@ import run
 
 class Statistics(unittest.TestCase):
     def test_differences_keep_negative_values(self):
-        rgb = dict(total_ms=10, peak_rss_mib=20, target_total_ms=5, target_peak_rss_mib=14)
+        rgb = dict(total_ms=10, peak_rss_mib=20)
         delta = run.differences(rgb, dict(total_ms=9), dict(total_ms=11, peak_rss_mib=21))
         self.assertEqual(delta["rgb_minus_direct_ms"], -1)
         self.assertEqual(delta["i420_minus_direct_ms"], -2)
-        self.assertEqual(delta["time_budget_after_direct_ms"], -6)
-        self.assertEqual(delta["peak_budget_minus_direct_mib"], -7)
+        self.assertFalse(any("budget" in key for key in delta))
+
+    def test_core_budgets_use_per_image_medians_and_peak_live_bytes(self):
+        def sample(n, times, peaks):
+            return {"sample": n, "runs": [{"core_ns": ms * 1_000_000, "core_peak_bytes": heap}
+                                          for ms, heap in zip(times, peaks)]}
+
+        s = run.summarize([sample(1, [3, 1, 99], [17, 19, 101]), sample(2, [6, 4, 5], [3, 4, 5])])
+        self.assertEqual((s["core_total_ms"], s["target_core_ms"]), (8, 4))
+        self.assertEqual((s["core_peak_bytes"], s["target_core_peak_bytes"]), (101, 70))
+        self.assertNotIn("peak_rss_mib", s)
+        self.assertEqual(s["slowest_sample"], 2)
 
     def test_output_equality_requires_identical_bytes(self):
         with tempfile.TemporaryFile() as a, tempfile.TemporaryFile() as b:
@@ -49,7 +59,6 @@ class Statistics(unittest.TestCase):
         self.assertEqual(table, {
             "samples": 2, "total_ms": 8, "p50_ms": 4, "p95_ms": 5,
             "slowest_sample": 2, "peak_rss_mib": 20,
-            "target_total_ms": 4, "target_peak_rss_mib": 14,
         })
 
 
@@ -89,6 +98,8 @@ class Reference(unittest.TestCase):
 
     def test_four_cases(self):
         data = self.cli("--synthetic", "129x97", "--warmup", "1", "--runs", "2")
+        self.assertEqual(data["scope"], "libheif-core")
+        self.assertEqual(data["schema"], 2)
         self.assertEqual(data["versions"]["libheif"], "1.23.7")
         for codec in ("x265", "libde265", "aom", "dav1d", "dav1d_runtime"):
             self.assertTrue(data["versions"][codec])
@@ -98,16 +109,34 @@ class Reference(unittest.TestCase):
             self.assertEqual((sample["width"], sample["height"]), self.size)
             self.assertEqual(len(sample["runs"]), 2)
             for trial in sample["runs"]:
-                for field in ("elapsed_ns", "peak_rss_kib", "output_bytes"):
+                for field in ("core_ns", "core_peak_bytes", "allocations", "output_bytes",
+                              "native_ns", "native_calls"):
                     self.assertGreater(trial[field], 0)
+                self.assertEqual(trial["core_ns"] + trial["native_ns"] + trial["caller_ns"],
+                                 trial["operation_ns"])
+                self.assertNotIn("peak_rss_kib", trial)
+                self.assertGreaterEqual(trial["core_peak_bytes"], 129 * 97 * 3)
                 if case.endswith("-decode"):
                     self.assertEqual(trial["output_bytes"], 129 * 97 * 3)
+                    self.assertEqual(trial["caller_ns"], 0)
+                else:
+                    self.assertGreater(trial["caller_ns"], 0)
             self.assertEqual(data["summary"][case], run.summarize([sample]))
+
+    def test_whole_process_only_for_diagnostics(self):
+        data = self.cli("--synthetic", "129x97", "--end-to-end", "--case", "heic-decode",
+                        "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["scope"], "end-to-end")
+        stats = data["summary"]["heic-decode"]
+        self.assertGreater(stats["peak_rss_mib"], 0)
+        self.assertFalse(any("target" in key for key in stats))
 
     def test_codec_comparison(self):
         data = self.cli("--synthetic", "160x96", "--pattern", "noise", "--compare-codecs",
                         "--warmup", "1", "--runs", "2")
         diag = data["diagnostics"]
+        self.assertEqual(data["scope"], "codec-diagnostic")
+        self.assertNotIn("target_", json.dumps(data))
         self.assertEqual(data["settings"]["input"], "synthetic-noise-v1")
         for case in run.CASES:
             encoding = case.endswith("-encode")

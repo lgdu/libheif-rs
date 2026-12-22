@@ -6,8 +6,19 @@
 #include <libheif/heif_items.h>
 #include "capture.h"
 #include "probe.h"
+#ifdef HEIF_CORE_METER
+#include "meter.h"
+#endif
 
 namespace {
+Clock::duration finish(Clock::time_point start) {
+    const auto elapsed = Clock::now() - start;
+#ifdef HEIF_CORE_METER
+    meter::stop();
+#endif
+    return elapsed;
+}
+
 constexpr auto rgb = heif_chroma_interleaved_RGB;
 constexpr auto plane = heif_channel_interleaved;
 struct Codec {
@@ -64,6 +75,9 @@ void info() {
 }
 
 heif_error append(heif_context*, const void* data, size_t size, void* user) noexcept {
+#ifdef HEIF_CORE_METER
+    meter::Caller caller;
+#endif
     try {
         auto& output = *static_cast<Bytes*>(user);
         auto* bytes = static_cast<const uint8_t*>(data);
@@ -117,6 +131,9 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
         size_t stride = 0;
         auto* dst = heif_image_get_plane2(image, channel, &stride);
         if (!dst || stride < row) throw BenchError("invalid input plane");
+#ifdef HEIF_CORE_METER
+        meter::Caller caller;
+#endif
         for (int y = 0; y < h; ++y, src += row) std::memcpy(dst + y * stride, src, row);
     };
     if (planar) {
@@ -134,7 +151,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     Bytes output;
     heif_writer writer{1, append};
     check(heif_context_write(ctx.get(), &writer, &output));
-    const auto elapsed = Clock::now() - start;
+    const auto elapsed = finish(start);
 
     if (output.empty()) throw BenchError("empty encoded output");
     if (task.fd >= 0) emit(task.fd, output.data(), output.size());
@@ -191,7 +208,7 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     }
     size_t stride = 0;
     auto* pixels = heif_image_get_plane_readonly2(image, plane, &stride);
-    const auto elapsed = Clock::now() - start;
+    const auto elapsed = finish(start);
 
     const int width = heif_image_get_width(image, plane);
     const int height = heif_image_get_height(image, plane);
@@ -222,7 +239,18 @@ BenchResult run(const Task& task) {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();
-    return task.encoding() ? encode(codec, task, input) : decode(codec, task, input);
+#ifdef HEIF_CORE_METER
+    if (task.mode != "rgb") throw BenchError("core metrics require RGB mode");
+    meter::start();
+#endif
+    const auto result = task.encoding() ? encode(codec, task, input) : decode(codec, task, input);
+#ifdef HEIF_CORE_METER
+    const auto stats = meter::stats();
+    if (stats.invalid) throw BenchError("invalid core measurement");
+    std::cout << stats.native_ns << ' ' << stats.caller_ns << ' '
+              << stats.peak_bytes << ' ' << stats.allocations << ' ' << stats.calls << ' ';
+#endif
+    return result;
 }
 } // namespace
 

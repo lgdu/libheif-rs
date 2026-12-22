@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = ROOT / "target/libheif-bench/heif-worker"
 DIRECT = WORKER.with_name("codec-worker")
+CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
@@ -34,8 +35,11 @@ def arguments():
     source.add_argument("--rgb-dir", type=Path, help="local RGB JPEG, PNG or PPM files (Pillow)")
     parser.add_argument("--pattern", choices=["gradient", "noise"], default="gradient",
                         help="synthetic gradient/checkerboard or seeded RGB noise")
-    parser.add_argument("--compare-codecs", action="store_true",
-                        help="interleave libheif RGB8, libheif I420 and direct codec trials")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--core-only", action="store_true", help="libheif self time and live heap (default)")
+    scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
+    scope.add_argument("--compare-codecs", action="store_true",
+                       help="diagnostic RGB8, I420 and direct codec trials")
     parser.add_argument("--case", choices=CASES, action="append", help="repeat, default all four")
     parser.add_argument("--warmup", type=int, default=2, help="discarded runs per sample (2)")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per sample (7)")
@@ -43,6 +47,7 @@ def arguments():
     parser.add_argument("--quality", type=int, default=80, help="lossy encoder quality (80)")
     parser.add_argument("--output", type=Path, help="new JSON file (default bench-results/)")
     args = parser.parse_args()
+    args.core_only = not (args.compare_codecs or args.end_to_end)
     if args.pattern != "gradient" and not args.synthetic:
         parser.error("--pattern requires --synthetic")
     if args.runs < 1 or args.warmup < 0:
@@ -86,11 +91,15 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     source.seek(0)
     fds = () if dest is None else (dest.fileno(),)
     command = [case, str(args.threads), str(args.quality),
-               *map(str, size or (0, 0)), str(fds[0] if fds else -1), mode]
-    worker = DIRECT if mode == "direct" else WORKER
+               *map(str, size or (0, 0)), str(fds[0] if fds else -1), "rgb" if mode in CORE else mode]
+    worker = DIRECT if mode == "direct" else CORE.get(mode, WORKER)
     text = invoke(command, args.warnings, worker, stdin=source, pass_fds=fds)
     try:
-        w, h, length, ns, plugin_ns, entry_kib, exit_kib, kib = map(int, text.split())
+        fields = list(map(int, text.split()))
+        if mode in CORE:
+            native, caller, peak, allocations, calls = fields[:5]
+            fields = fields[5:]
+        w, h, length, ns, plugin_ns, entry_kib, exit_kib, kib = fields
     except ValueError:
         raise RuntimeError(f"{case}: invalid worker response") from None
     if min(w, h, length, ns, kib) <= 0:
@@ -99,6 +108,16 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
         raise RuntimeError(f"{case}: dimensions changed")
     if dest is not None and dest.seek(0, os.SEEK_END) != length:
         raise RuntimeError(f"{case}: incomplete preparation output")
+    if mode == "time":
+        if calls < 1 or native <= 0 or caller < 0 or native + caller >= ns or allocations:
+            raise RuntimeError(f"{case}: invalid native timing")
+        return (w, h), {"core_ns": ns - native - caller, "operation_ns": ns,
+                        "native_ns": native, "caller_ns": caller, "native_calls": calls,
+                        "output_bytes": length}
+    if mode == "heap":
+        if peak <= 0 or allocations <= 0 or calls:
+            raise RuntimeError(f"{case}: invalid heap tracking")
+        return (w, h), {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
     trial = {"elapsed_ns": ns, "peak_rss_kib": kib, "output_bytes": length}
     if mode in ("observed", "i420"):
         if not 0 < plugin_ns <= ns or not 0 < entry_kib <= exit_kib <= kib:
@@ -180,6 +199,33 @@ def require_same(a, b, description):
             return
 
 
+def measure_core(args, case, stream, size, fixture):
+    # Compare full files / valid RGB bytes outside the measurement processes.
+    with tempfile.TemporaryFile() as decoded:
+        reference = fixture
+        if reference is None:
+            once(args, case, stream, size, decoded)
+            reference = decoded
+        length = os.fstat(reference.fileno()).st_size
+        for mode in CORE:
+            with tempfile.TemporaryFile() as output:
+                once(args, case, stream, size, output, mode)
+                require_same(reference, output, f"{case} {mode} output")
+
+    runs = []
+    for index in range(-args.warmup, args.runs):
+        # No allocator tracing in the timing process. Never subtract RSS peaks.
+        trial = {}
+        for mode in (("time", "heap") if index % 2 == 0 else ("heap", "time")):
+            _, metrics = once(args, case, stream, size, mode=mode)
+            if metrics["output_bytes"] != length:
+                raise RuntimeError(f"{case}: inconsistent output size")
+            trial.update(metrics)
+        if index >= 0:
+            runs.append(trial)
+    return runs
+
+
 def compare(args, case, stream, size, fixture):
     # Complete all verification in separate, untimed processes. Compare the
     # actual payload, not just the file size, dimensions or requested quality.
@@ -220,8 +266,10 @@ def benchmark_sample(args, path, sample_id, results):
         if args.compare_codecs:
             batches = compare(args, case, stream, size, fixture)
         else:
+            runs = (measure_core(args, case, stream, size, fixture) if args.core_only
+                    else measure(args, case, stream, size))
             batches = {"rgb": {"input_bytes": os.fstat(stream.fileno()).st_size,
-                               "runs": measure(args, case, stream, size)}}
+                               "runs": runs}}
         for mode, batch in batches.items():
             results[mode][case].append({"sample": sample_id, "width": size[0],
                                         "height": size[1], **batch})
@@ -258,21 +306,25 @@ def benchmark_sample(args, path, sample_id, results):
                     record(decode, fixture, size)
 
 
-def summarize(samples, targets=True):
-    medians = [statistics.median(r["elapsed_ns"] for r in s["runs"]) for s in samples]
+def summarize(samples):
+    core = "core_ns" in samples[0]["runs"][0]
+    key = "core_ns" if core else "elapsed_ns"
+    medians = [statistics.median(r[key] for r in s["runs"]) for s in samples]
     ordered = sorted(medians)
-    peak = max(r["peak_rss_kib"] for s in samples for r in s["runs"])
     total_ms = sum(medians) / 1e6
     result = {
         "samples": len(samples),
-        "total_ms": total_ms,
         "p50_ms": statistics.median(ordered) / 1e6,
         "p95_ms": ordered[(95 * len(ordered) - 1) // 100] / 1e6,
         "slowest_sample": samples[medians.index(max(medians))]["sample"],
-        "peak_rss_mib": peak / 1024,
     }
-    if targets:
-        result.update(target_total_ms=total_ms / 2, target_peak_rss_mib=peak * 0.70 / 1024)
+    if core:
+        peak = max(r["core_peak_bytes"] for s in samples for r in s["runs"])
+        result.update(core_total_ms=total_ms, core_peak_bytes=peak, core_peak_mib=peak / 2**20,
+                      target_core_ms=total_ms / 2, target_core_peak_bytes=peak * 7 // 10)
+        return result
+    peak = max(r["peak_rss_kib"] for s in samples for r in s["runs"])
+    result.update(total_ms=total_ms, peak_rss_mib=peak / 1024)
     if "plugin_ns" in samples[0]["runs"][0]:
         for key in ("plugin", "outside_plugin"):
             result[key + "_ms"] = sum(statistics.median(r[key + "_ns"] for r in s["runs"])
@@ -294,8 +346,6 @@ def differences(rgb, i420, direct):
         "direct_time_share": direct["total_ms"] / time,
         "rgb_minus_direct_peak_mib": rss - direct["peak_rss_mib"],
         "peak_reduction_fraction": 1 - direct["peak_rss_mib"] / rss,
-        "time_budget_after_direct_ms": rgb["target_total_ms"] - direct["total_ms"],
-        "peak_budget_minus_direct_mib": rgb["target_peak_rss_mib"] - direct["peak_rss_mib"],
     }
 
 
@@ -321,6 +371,7 @@ def revision():
 def main():
     args = arguments()
     if (not sys.platform.startswith("linux") or not WORKER.is_file() or
+            (args.core_only and not all(w.is_file() for w in CORE.values())) or
             (args.compare_codecs and not DIRECT.is_file())):
         raise RuntimeError("run benchmarks/libheif/build.sh on Linux first")
     files = inputs(args)
@@ -334,7 +385,8 @@ def main():
     if args.pattern == "noise":
         mode = "synthetic-noise-v1"
     commit = revision()
-    print(f"libheif {versions['libheif']}   {mode}   {args.warmup} warmups + {args.runs} runs",
+    scope = "libheif-core" if args.core_only else "codec-diagnostic" if args.compare_codecs else "end-to-end"
+    print(f"libheif {versions['libheif']}   {scope}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
     modes = ("rgb", "i420", "direct") if args.compare_codecs else ("rgb",)
     results = {name: {case: [] for case in args.case} for name in modes}
@@ -356,7 +408,8 @@ def main():
         "tile_threads": 0, "pixels": "RGB8", "encode_chroma": "420",
     }
     report = {
-        "schema": 1, "time_utc": now.isoformat(), "benchmark_commit": commit, "versions": versions,
+        "schema": 2, "scope": scope, "time_utc": now.isoformat(), "benchmark_commit": commit,
+        "versions": versions,
         "warnings": sorted(args.warnings),
         "system": {"arch": platform.machine(), "kernel": platform.release(), "cpu_model": cpu_model(),
                    "cpu_affinity": sorted(os.sched_getaffinity(0))},
@@ -366,7 +419,7 @@ def main():
     if args.compare_codecs:
         diagnostic = {}
         for name in ("i420", "direct"):
-            stats = {k: summarize(v, targets=False) for k, v in results[name].items()}
+            stats = {k: summarize(v) for k, v in results[name].items()}
             diagnostic[name] = {"summary": stats, "measurements": results[name]}
         diagnostic["verified"] = {case: "bitstream" if case.endswith("-encode") else "I420"
                                   for case in args.case}
@@ -379,10 +432,16 @@ def main():
     with output.open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
         out.write("\n")
-    print(f"{'case':14} {'images':>6} {'total ms':>12} {'p50 ms':>12} {'p95 ms':>12} {'peak MiB':>12}")
-    for case, s in summary.items():
-        print(f"{case:14} {s['samples']:6d} {s['total_ms']:12.3f} {s['p50_ms']:12.3f}"
-              f" {s['p95_ms']:12.3f} {s['peak_rss_mib']:12.3f}")
+    if args.core_only:
+        print(f"{'case':14} {'images':>6} {'core ms':>12} {'heap MiB':>12} {'goal ms':>12} {'goal MiB':>12}")
+        for case, s in summary.items():
+            print(f"{case:14} {s['samples']:6d} {s['core_total_ms']:12.3f} {s['core_peak_mib']:12.3f}"
+                  f" {s['target_core_ms']:12.3f} {s['target_core_peak_bytes'] / 2**20:12.3f}")
+    else:
+        print(f"{'case':14} {'images':>6} {'total ms':>12} {'p50 ms':>12} {'p95 ms':>12} {'peak MiB':>12}")
+        for case, s in summary.items():
+            print(f"{case:14} {s['samples']:6d} {s['total_ms']:12.3f} {s['p50_ms']:12.3f}"
+                  f" {s['p95_ms']:12.3f} {s['peak_rss_mib']:12.3f}")
     if args.compare_codecs:
         print("All codec inputs checked. Times in ms, peak RSS in MiB.")
         print(f"{'case':14} {'RGB ms':>10} {'I420 ms':>10} {'direct ms':>10}"

@@ -20,7 +20,7 @@ if [[ ! -f $archive ]]; then
 fi
 printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
 tar -xzf "$archive"
-cmake -S "libheif-$version" -B build -DCMAKE_BUILD_TYPE=Release \
+cmake -S "libheif-$version" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_INSTALL_PREFIX="$PWD/install" -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF \
     -DWITH_EXAMPLES=OFF -DWITH_GDK_PIXBUF=OFF -DENABLE_PLUGIN_LOADING=OFF \
@@ -39,3 +39,4 @@ cmake --install build
 read -r -a codec_flags <<< "$(pkg-config --cflags --libs x265 libde265 aom dav1d)"
 "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -Wall -Wextra -pedantic \
     "$here/codecs.cc" "${codec_flags[@]}" -o codec-worker
+python3 "$here/build_meter.py"
