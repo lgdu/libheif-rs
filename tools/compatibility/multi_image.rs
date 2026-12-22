@@ -19,6 +19,10 @@ impl Drop for Reference {
 
 impl Reference {
     fn build(suite: &str) -> Self {
+        Self::build_for(suite, 129, 97)
+    }
+
+    fn build_for(suite: &str, width: u32, height: u32) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let directory = root.join("target/libheif-bench");
         let program = directory.join(format!(
@@ -28,6 +32,8 @@ impl Reference {
         let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
             .current_dir(&directory)
             .args(["-std=c11", "-Wall", "-Wextra", "-Iinstall/include"])
+            .arg(format!("-DRGBA_WIDTH={width}"))
+            .arg(format!("-DRGBA_HEIGHT={height}"))
             .arg(root.join("tools/compatibility/multi_image.c"))
             .args([
                 "-Linstall/lib",
@@ -212,15 +218,36 @@ fn rgba_and_premultiplication_match_libheif() {
 #[test]
 #[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
 fn rgba_encoding_matches_libheif() {
+    // Include tiny fully transparent images, coding-unit boundaries and
+    // odd dimensions with both partially transparent and opaque pixels.
+    for (width, height) in [
+        (1, 1),
+        (5, 3),
+        (31, 64),
+        (64, 64),
+        (65, 67),
+        (127, 65),
+        (128, 96),
+        (129, 97),
+        (254, 159),
+        (321, 241),
+    ] {
+        check_rgba_size(width, height);
+    }
+}
+
+#[cfg(feature = "encode")]
+fn check_rgba_size(width: u32, height: u32) {
     use codec::EncodeMode::{Lossless, Lossy};
 
-    let reference = Reference::build("rgba-encode");
+    let reference = Reference::build_for("rgba-encode", width, height);
     for mode in [Lossy(80), Lossless] {
         for name in ["straight", "premultiplied"] {
             let premultiplied = name == "premultiplied";
             let suffix = if mode == Lossless { "-lossless" } else { "" };
             let data = reference.run(&format!("{name}{suffix}"), &[]);
             let original = rgba(&data, premultiplied);
+            assert_eq!((original.width, original.height), (width, height));
             assert_eq!(original.source.len(), original.decoded.len());
             let encoded = codec::encode_rgba(
                 original.source,
@@ -249,7 +276,7 @@ fn rgba_encoding_matches_libheif() {
                 alpha += usize::from(a[3] != b[3]);
             }
             eprintln!(
-                "{CONTAINER} {name} {mode:?}: libheif {} B, Rust {} B, differing pixels RGB {rgb}, alpha {alpha}",
+                "{CONTAINER} {width}x{height} {name} {mode:?}: libheif {} B, Rust {} B, differing pixels RGB {rgb}, alpha {alpha}",
                 original.file.len(),
                 encoded.len()
             );

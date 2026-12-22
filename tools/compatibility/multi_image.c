@@ -19,8 +19,7 @@ static void require(int ok, const char* reason) {
   }
 }
 
-// Keep the generated container in a bounded in-memory writer. The uncompressed
-// inputs, including the thumbnail, together occupy less than 160 KiB.
+// The largest uncompressed fixture (321x241 RGBA) fits in 304 KiB.
 static uint8_t container[1 << 20];
 static size_t length;
 static heif_error append(heif_context* ctx, const void* data, size_t size, void* user) {
@@ -33,7 +32,12 @@ static heif_error append(heif_context* ctx, const void* data, size_t size, void*
 }
 
 enum fixture { COLLECTION, SWITCHED, PAIR, THUMB, STRAIGHT, PREMULTIPLIED };
-enum { RGBA_WIDTH = 129, RGBA_HEIGHT = 97 };
+#ifndef RGBA_WIDTH
+#define RGBA_WIDTH 129
+#endif
+#ifndef RGBA_HEIGHT
+#define RGBA_HEIGHT 97
+#endif
 static uint8_t source_rgba[RGBA_WIDTH * RGBA_HEIGHT * 4];
 
 static heif_image* pattern(heif_context* ctx, int w, int h, int seed, enum fixture kind) {
