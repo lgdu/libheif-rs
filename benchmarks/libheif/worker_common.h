@@ -89,12 +89,18 @@ struct Task {
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid wide RGB decode request");
             }
-        } else if (mode == "verify420" || mode == "verify-native" || mode == "planar") {
-            if (encoding() || (mode != "planar" && fd < 0) || width <= 0 || height <= 0 ||
+        } else if (mode == "verify420" || mode == "verify-native" || planar_output()) {
+            if (encoding() || (!planar_output() && fd < 0) || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid planar decode request");
             }
-        } else if (!native_format().empty() || mode == "rgb-lossless") {
+        } else if (rgba8() && !encoding()) {
+            // An untimed probe may discover the dimensions from the file.
+            if (lossless() || ((width || height) && (width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336))) {
+                throw BenchError("invalid RGBA decode request");
+            }
+        } else if (!native_format().empty() || mode == "rgb-lossless" || rgba8()) {
             if (!encoding() || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid encode request");
@@ -115,6 +121,9 @@ struct Task {
         }
     }
 
+    bool planar_output() const { return mode == "planar" || mode == "alpha-planar"; }
+    bool planar_alpha() const { return mode.compare(0, 6, "alpha-") == 0; }
+    bool rgba8() const { return mode == "rgba" || mode == "rgba-lossless"; }
     bool wide_rgb() const {
         return mode == "rgb-le" || mode == "rgb-be" || mode == "rgba-le" || mode == "rgba-be";
     }
@@ -122,8 +131,8 @@ struct Task {
         std::string_view fmt(mode);
         // Keep the original unprefixed 420 requests. Prefix all new modes
         // to distinguish measured encodes from HEIC fixture generation.
-        const bool prefixed = fmt.substr(0, 7) == "native-";
-        if (prefixed) fmt.remove_prefix(7);
+        const bool prefixed = fmt.substr(0, 7) == "native-" || planar_alpha();
+        if (prefixed) fmt.remove_prefix(planar_alpha() ? 6 : 7);
         constexpr std::string_view suffix = "-lossless";
         if (fmt.size() >= suffix.size() && fmt.substr(fmt.size() - suffix.size()) == suffix) {
             fmt.remove_suffix(suffix.size());

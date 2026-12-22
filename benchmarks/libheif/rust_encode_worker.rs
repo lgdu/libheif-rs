@@ -28,7 +28,9 @@ pub struct InPlace {
 enum Request {
     Rgb(u8),
     RgbLossless,
+    Rgba(EncodeMode),
     Planar(Format, EncodeMode),
+    Alpha(Format, EncodeMode),
 }
 
 fn parse_request(input: &str, quality: u8) -> Result<Request, &'static str> {
@@ -39,8 +41,14 @@ fn parse_request(input: &str, quality: u8) -> Result<Request, &'static str> {
         Some(name) => (name, EncodeMode::Lossless),
         None => (input, EncodeMode::Lossy(quality)),
     };
+    if name == "rgba" {
+        return Ok(Request::Rgba(mode));
+    }
     // Older callers used unprefixed names for the two original 4:2:0 formats.
-    let format = match name.strip_prefix("native-") {
+    let format = match name
+        .strip_prefix("native-")
+        .or_else(|| name.strip_prefix("alpha-"))
+    {
         Some(name) => name,
         None if matches!(name, "yuv420p" | "yuv420p10le") => name,
         None => return Err("invalid input mode"),
@@ -60,7 +68,11 @@ fn parse_request(input: &str, quality: u8) -> Result<Request, &'static str> {
         "yuv444p12le" => Format::I444p12,
         _ => return Err("invalid native format"),
     };
-    Ok(Request::Planar(format, mode))
+    Ok(if name.starts_with("alpha-") {
+        Request::Alpha(format, mode)
+    } else {
+        Request::Planar(format, mode)
+    })
 }
 
 pub fn run(extension: Option<InPlace>) -> Result<(), Box<dyn std::error::Error>> {
@@ -115,10 +127,54 @@ pub fn run(extension: Option<InPlace>) -> Result<(), Box<dyn std::error::Error>>
     } else {
         io::stdin().lock().read_to_end(&mut input)?;
     }
+    // Keep both caller-owned input buffers outside timing and heap tracking.
+    let color = if let Request::Alpha(format, _) = request {
+        let len = heif_pixels::PlanarInfo::required_bytes(width, height, format)
+            .ok_or("invalid alpha layout")?;
+        if input.len() != len + (width * height) as usize * format.bytes_per_sample() {
+            return Err("incorrect alpha input length".into());
+        }
+        let mask = input.split_off(len);
+        let bytes = std::mem::replace(&mut input, mask);
+        Some(heif_pixels::PlanarImage {
+            width,
+            height,
+            format,
+            source_color: heif_pixels::ENCODE_COLOR,
+            bytes,
+        })
+    } else {
+        None
+    };
     let mut stats = bench::Timing::default();
     let heap = mode == "heap";
     let timer = (!heap).then_some(&mut stats);
     let (output, elapsed) = meter::measure(heap, || match request {
+        Request::Alpha(_, mode) => {
+            if threads != 1 {
+                return Err(EncodeError::Invalid("alpha benchmark threads"));
+            }
+            bench::encode_planar_with_alpha(
+                color.as_ref().expect("prepared alpha input"),
+                &input,
+                heif_pixels::AlphaOptions::new(mode),
+                timer,
+            )
+        }
+        Request::Rgba(mode) => {
+            // The pinned reference applies private x265 thread options to
+            // color only. Default alpha dispatch preserves that behavior.
+            if threads != 1 {
+                return Err(EncodeError::Invalid("RGBA benchmark threads"));
+            }
+            bench::encode_rgba(
+                &input,
+                width,
+                height,
+                heif_pixels::AlphaOptions::new(mode),
+                timer,
+            )
+        }
         Request::Rgb(q) => bench::encode(&input, width, height, q, threads, timer),
         Request::RgbLossless => bench::encode_lossless(&input, width, height, threads, timer),
         Request::Planar(format, mode) => match (&extension, setup) {

@@ -74,6 +74,10 @@ def arguments():
     scope.add_argument("--compare-codecs", action="store_true",
                        help="diagnostic RGB8, I420 and direct codec trials")
     pixels = parser.add_mutually_exclusive_group()
+    parser.add_argument("--alpha-plane", choices=fidelity.ENCODE_FORMATS,
+                        help="synthetic full-range native color plus one same-depth alpha plane")
+    pixels.add_argument("--rgba", action="store_true",
+                        help="paired RGBA8 encode or decode with a real auxiliary alpha plane")
     pixels.add_argument("--planar", action="store_true",
                         help="measure Rust owned native planes with --compare-rust and a decode --case")
     pixels.add_argument("--borrowed", action="store_true",
@@ -98,7 +102,22 @@ def arguments():
     if args.in_place and (not args.compare_rust or set(args.case or []) != {"heic-encode"} or
                           args.input_format not in fidelity.ENCODE_FORMATS):
         parser.error("--in-place requires --compare-rust --case heic-encode and a native --input-format")
-    if args.lossless or args.input_format or args.raw_input:
+    if args.rgba or args.alpha_plane:
+        if not args.compare_rust or not args.case or len(set(args.case)) != 1:
+            parser.error("alpha requires --compare-rust and one --case")
+        if args.input_format or args.raw_input or args.pattern == "limited":
+            parser.error("alpha expects RGBA8 or synthetic full-range planes")
+        if args.threads != 1:
+            parser.error("alpha uses one color thread and default alpha encoder settings")
+        if args.alpha_plane:
+            if (not args.synthetic or args.rgba or args.planar or args.planar_into or args.wide_rgb
+                    or (args.borrowed and args.case[0] not in RUST_DECODERS)):
+                parser.error("--alpha-plane expects --synthetic and optionally --borrowed for decode")
+        if args.corpus and args.case[0] in RUST_ENCODERS:
+            parser.error("--rgba --corpus only supports decode, use --rgb-dir for straight RGBA input")
+        if args.corpus and (args.lossless or args.quality is not None):
+            parser.error("--corpus with --rgba uses existing files; omit --lossless and --quality")
+    elif args.lossless or args.input_format or args.raw_input:
         if not args.compare_rust or not args.case or any(case not in RUST_ENCODERS for case in args.case):
             parser.error("--lossless, --input-format and --raw-input require --compare-rust and one encode --case")
     args.input_format = args.input_format or "rgb24"
@@ -110,8 +129,8 @@ def arguments():
         parser.error("native planes require --raw-input or --synthetic")
     if args.quality is None and not args.lossless:
         args.quality = 80
-    if pixel_mode(args) != "RGB8" and (not args.compare_rust or not args.case or
-                                      any(case not in RUST_DECODERS for case in args.case)):
+    if pixel_mode(args) not in ("RGB8", "rgba", "alpha-planar") and (
+            not args.compare_rust or not args.case or any(case not in RUST_DECODERS for case in args.case)):
         flag = "wide-rgb" if args.wide_rgb else pixel_mode(args)
         parser.error(f"--{flag} requires --compare-rust and --case avif-decode or heic-decode")
     if args.pattern != "gradient" and not args.synthetic:
@@ -135,6 +154,10 @@ def arguments():
 
 
 def pixel_mode(args):
+    if getattr(args, "alpha_plane", None):
+        return "alpha-borrowed" if args.borrowed else "alpha-planar"
+    if getattr(args, "rgba", False):
+        return "rgba"
     if getattr(args, "wide_rgb", None):
         return args.wide_rgb
     if getattr(args, "planar_into", False):
@@ -145,6 +168,9 @@ def pixel_mode(args):
 
 
 def encode_mode(args):
+    if getattr(args, "alpha_plane", None) or getattr(args, "rgba", False):
+        mode = "rgba" if args.rgba else "alpha-" + args.alpha_plane
+        return mode + ("-lossless" if args.lossless else "")
     fmt = getattr(args, "input_format", "rgb24")
     if fmt != "rgb24" and fmt not in fidelity.ENCODE_FORMATS:
         raise RuntimeError("unsupported encoder input format")
@@ -184,7 +210,9 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     if mode in CORE:
         pixels = pixel_mode(args)
         request = pixels if pixels in WIDE_RGB else "rgb" if pixels == "RGB8" else "planar"
-    if request == "rgb" and case in RUST_ENCODERS:
+    if (getattr(args, "alpha_plane", None) or getattr(args, "rgba", False)) and mode in ("rgb", *CORE):
+        request = encode_mode(args) if case in RUST_ENCODERS else "rgba" if args.rgba else "alpha-planar"
+    elif request == "rgb" and case in RUST_ENCODERS:
         request = encode_mode(args)
     # The wire protocol always carries a quality slot. Lossless workers
     # ignore this placeholder and select the codec's lossless API.
@@ -245,14 +273,34 @@ def pattern(dest, size, kind="gradient"):
     return size
 
 
-def load_rgb(dest, path):
+def rgba_pattern(dest, size, kind):
+    """Use the existing color patterns plus a separate coverage gradient or noise."""
+    w, h = size
+    alpha = bytes(min(255, max(0, (x*3*255 // max(w-1, 1)) - 255)) for x in range(w))
+    noise = random.Random(43)
+    with tempfile.TemporaryFile() as rgb:
+        pattern(rgb, size, kind)
+        rgb.seek(0)
+        row = bytearray(4*w)
+        for _ in range(h):
+            color = rgb.read(3*w)
+            for channel in range(3):
+                row[channel::4] = color[channel::3]
+            row[3::4] = noise.randbytes(w) if kind == "noise" else alpha
+            dest.write(row)
+    return size
+
+
+def load_rgb(dest, path, rgba=False):
     try:
         from PIL import Image, ImageOps
     except ImportError:
         raise RuntimeError("--rgb-dir requires Pillow") from None
     try:
         with Image.open(path) as image:
-            if image.mode != "RGB" or "transparency" in image.info:
+            if rgba and image.mode != "RGBA":
+                raise RuntimeError("expected a straight RGBA8 image")
+            if not rgba and (image.mode != "RGB" or "transparency" in image.info):
                 raise RuntimeError("expected RGB8 without transparency")
             oriented = ImageOps.exif_transpose(image)
             dest.write(oriented.tobytes())
@@ -337,7 +385,7 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
         raise RuntimeError("invalid Rust worker response") from None
     packed = None
     if case in RUST_DECODERS:
-        packed = WIDE_RGB.get(pixels) if alternate else 3
+        packed = 4 if pixels == "rgba" else WIDE_RGB.get(pixels) if alternate else 3
     if (w, h) != size or length <= 0 or ns <= 0 or (packed and length != w*h*packed):
         raise RuntimeError("invalid Rust worker output")
     buffer_stats = {}
@@ -357,7 +405,7 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
             raise RuntimeError("invalid Rust native timing")
         return {"core_ns": ns - native, "operation_ns": ns, "native_ns": native,
                 "caller_ns": 0, "native_calls": calls, "output_bytes": length, **buffer_stats}
-    if pixels == "borrowed" or into:
+    if pixels in ("borrowed", "alpha-borrowed") or into:
         # A borrowed or caller-owned frame may require no Rust allocation. The worker
         # must still supply both counters and report consistent values.
         valid_heap = peak >= 0 and allocations >= 0 and (peak == 0) == (allocations == 0)
@@ -402,6 +450,23 @@ def plane_labels(samples):
     return sorted({PLANE_LABELS[s["format"]] for s in samples})
 
 
+def check_alpha(args, case, source, encoded, size):
+    """Compare both decoders on the output file, outside the measured windows."""
+    decode = case.replace("-encode", "-decode")
+    with tempfile.TemporaryFile() as pixels, tempfile.TemporaryFile() as actual:
+        once(args, decode, encoded, size, pixels)
+        rust_once(args, decode, encoded, size, "time", actual)
+        require_same(pixels, actual, f"{case} color or alpha reconstruction")
+        if args.alpha_plane:
+            scores = fidelity.alpha_metrics(source, pixels, size, args.alpha_plane)
+        else:
+            scores = fidelity.rgba_metrics(source, pixels, size)
+        if args.lossless and not scores["exact"]:
+            raise RuntimeError(f"{case}: lossless color or alpha changed")
+        scores["file_bytes"] = os.fstat(encoded.fileno()).st_size
+        return scores
+
+
 def measure_core(args, case, stream, size, fixture):
     # Verify all bytes outside the measurement processes. The header is
     # emitted only by verify-native and never included in output_bytes.
@@ -411,7 +476,7 @@ def measure_core(args, case, stream, size, fixture):
     offset = 0
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
-        if pixels != "RGB8":
+        if pixels not in ("RGB8", "rgba", "alpha-planar", "alpha-borrowed"):
             with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as actual:
                 once(args, case, stream, size, rgb)
                 rust_once(args, case, stream, size, "verify-rgb", actual)
@@ -430,6 +495,14 @@ def measure_core(args, case, stream, size, fixture):
             once(args, case, stream, size, decoded)
             reference = decoded
         length = os.fstat(reference.fileno()).st_size - offset
+        if not encoding and pixels in ("alpha-planar", "alpha-borrowed"):
+            fmt = args.alpha_plane
+            depth = fidelity.NATIVE_LAYOUT[fmt][0]
+            if length != fidelity.raw_size(size, fmt) + size[0]*size[1]*(1 if depth == 8 else 2):
+                raise RuntimeError(f"{case}: incomplete color or alpha planes")
+            plane_info.update(format=fmt, bit_depth=depth)
+        if pixels == "rgba" and not encoding and length != 4*size[0]*size[1]:
+            raise RuntimeError(f"{case}: incomplete RGBA8 output")
         buffer_bytes = length if pixel_mode(args) == "planar-into" else None
         for mode in CORE:
             with tempfile.TemporaryFile() as output:
@@ -442,8 +515,12 @@ def measure_core(args, case, stream, size, fixture):
                     if encoding and mode == "time":
                         # Measure both real files, even though byte identity is
                         # required for this matched, deterministic configuration.
-                        ref_scores = fidelity.check(once, args, case, stream, reference, size)
-                        rust_scores = fidelity.check(once, args, case, stream, output, size)
+                        if pixels in ("rgba", "alpha-planar"):
+                            ref_scores = check_alpha(args, case, stream, reference, size)
+                            rust_scores = check_alpha(args, case, stream, output, size)
+                        else:
+                            ref_scores = fidelity.check(once, args, case, stream, reference, size)
+                            rust_scores = fidelity.check(once, args, case, stream, output, size)
                         if ref_scores != rust_scores:
                             raise RuntimeError(f"{case}: inconsistent reconstruction")
         if args.compare_rust and not encoding and pixels == "RGB8":
@@ -535,7 +612,7 @@ def benchmark_sample(args, path, sample_id, results):
                 if native_case in args.case:
                     record(native_case, compressed, size)
         elif args.rgb_dir:
-            size = load_rgb(raw, path)
+            size = load_rgb(raw, path, getattr(args, "rgba", False))
         elif args.raw_input:
             size = args.size
             expected = fidelity.raw_size(size, args.input_format)
@@ -543,6 +620,10 @@ def benchmark_sample(args, path, sample_id, results):
                 if os.fstat(source.fileno()).st_size != expected:
                     raise RuntimeError("raw input size does not match dimensions and pixel format")
                 shutil.copyfileobj(source, raw)
+        elif getattr(args, "alpha_plane", None):
+            size = fidelity.alpha_pattern(raw, args.synthetic, args.pattern, args.alpha_plane)
+        elif getattr(args, "rgba", False):
+            size = rgba_pattern(raw, args.synthetic, args.pattern)
         elif args.input_format != "rgb24":
             size = fidelity.planar_pattern(raw, args.synthetic, args.pattern, args.input_format)
         else:
@@ -644,9 +725,19 @@ def check_rust_workers(args, versions):
         versions["aom_runtime"] = versions["aom"].removeprefix("AOMedia Project AV1 Encoder ")
     if "heic-encode" in args.case:
         versions["x265_runtime"] = versions["x265"].removeprefix("x265 HEVC encoder (").removesuffix(")")
-    if args.case[0] in RUST_ENCODERS:
+    workers = list(args.case)
+    encoding = args.case[0] in RUST_ENCODERS
+    if getattr(args, "alpha_plane", None) or (encoding and getattr(args, "rgba", False)):
+        try:
+            import numpy as np
+        except ImportError:
+            raise RuntimeError("alpha comparison requires NumPy") from None
+        versions["numpy"] = np.__version__
+        if encoding:
+            workers.append(args.case[0].replace("-encode", "-decode"))
+    elif encoding:
         versions.update(fidelity.dependencies(args.case[0]))
-    for case in args.case:
+    for case in workers:
         worker = RUST_WORKERS[case]
         fmt = case.split("-")[0]
         backend = "libde265" if fmt == "heic" else "dav1d"
@@ -691,6 +782,10 @@ def report_encoding(args, case, report):
 
     # The files must match byte for byte before any trials. Check the
     # independently measured reconstructions and lossless input equality.
+    compare_reconstructions(args, case, report)
+
+
+def compare_reconstructions(args, case, report):
     pairs = [(a["reconstruction"], b["reconstruction"]) for a, b in zip(
         report["measurements"][case], report["rust"]["measurements"][case], strict=True)]
     comparison = report["comparison"][case]
@@ -777,7 +872,26 @@ def main():
             rust_summary[case] = rust
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
-        if lane in RUST_ENCODERS:
+        if args.rgba or args.alpha_plane:
+            settings.update(alpha="straight" if not args.corpus else "stored", lossless=args.lossless)
+            if args.rgba:
+                settings.update(pixels="RGBA8", encode_chroma="444" if args.lossless else "420")
+            else:
+                depth, sampling = fidelity.NATIVE_LAYOUT[args.alpha_plane]
+                settings.update(format=args.alpha_plane, bit_depth=depth, nclx=[1, 13, 6, 1],
+                                encode_chroma=("420", "444", "422", "400")[sampling])
+            if lane.startswith("heic"):
+                settings["x265_alpha_encoder_threads"] = "auto"
+            if args.corpus and lane in RUST_DECODERS:
+                for key in ("encode_chroma", "lossless", "quality", "x265_alpha_encoder_threads"):
+                    settings.pop(key, None)
+            report["verified"] = ["RGBA8"] if args.rgba else [args.alpha_plane, "alpha"]
+            if lane in RUST_ENCODERS:
+                settings.update(input_format=args.alpha_plane or "rgba",
+                                metrics="combined and separate color / alpha PSNR and SSIM")
+                report["verified"].append(lane.split("-")[0].upper())
+                compare_reconstructions(args, lane, report)
+        elif lane in RUST_ENCODERS:
             report_encoding(args, lane, report)
         else:
             decoded = [s for case in args.case for s in results["rgb"][case]]
@@ -822,6 +936,8 @@ def main():
             if case in RUST_ENCODERS:
                 checked = ", ".join(report["verified"][:-3])
                 checks = f"{case.split('-')[0].upper()} files, {checked} and NCLX"
+                if args.rgba or args.alpha_plane:
+                    checks = f"{fmt} files, color and alpha reconstruction"
                 for sample in results["rust"][case]:
                     s = sample["reconstruction"]
                     psnr = "inf" if s["psnr_db"] is None else f"{s['psnr_db']:.4f}"
@@ -829,9 +945,7 @@ def main():
                     print(f"Sample {sample['sample']} both {s['file_bytes']} B, "
                           f"{settings['pixels']} PSNR {psnr} dB, SSIM {s['ssim']:.6f}{exact}")
             else:
-                checks = "RGB8, " + ", ".join(plane_labels(results["rgb"][case])) + " and NCLX"
-                if args.wide_rgb:
-                    checks = args.wide_rgb + ", " + checks
+                checks = ", ".join(report["verified"])
             print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "
                   f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
                   f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "

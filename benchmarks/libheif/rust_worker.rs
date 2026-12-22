@@ -72,8 +72,20 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
     };
     let (timed, heap) = match mode.as_str() {
         _ if wide.is_some() => (mode.starts_with("time-"), mode.starts_with("heap-")),
-        "time" | "time-planar" | "time-borrowed" | "time-planar-into" => (true, false),
-        "heap" | "heap-planar" | "heap-borrowed" | "heap-planar-into" => (false, true),
+        "time"
+        | "time-alpha-planar"
+        | "time-alpha-borrowed"
+        | "time-rgba"
+        | "time-planar"
+        | "time-borrowed"
+        | "time-planar-into" => (true, false),
+        "heap"
+        | "heap-alpha-planar"
+        | "heap-alpha-borrowed"
+        | "heap-rgba"
+        | "heap-planar"
+        | "heap-borrowed"
+        | "heap-planar-into" => (false, true),
         "verify420" | "verify-native" | "verify-rgb" | "verify-borrowed" | "verify-planar-into" => {
             (false, false)
         }
@@ -124,7 +136,56 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let (width, height, length, elapsed, peak, count) = if let Some(format) = wide {
+    let (width, height, length, elapsed, peak, count) = if mode.ends_with("-alpha-planar") {
+        let (result, elapsed) = meter::measure(heap, || {
+            bench::decode_planar_with_alpha(&input, threads, timer)
+        });
+        let image = result?;
+        let color = image.color;
+        let length = color.bytes.len() + image.alpha.len();
+        let (peak, count) =
+            meter::stats_for_capacity(heap, color.bytes.capacity() + image.alpha.capacity())?;
+        if emit {
+            let mut out = io::stdout().lock();
+            out.write_all(&color.bytes)?;
+            out.write_all(&image.alpha)?;
+            return Ok(());
+        }
+        (color.width, color.height, length, elapsed, peak, count)
+    } else if mode.ends_with("-alpha-borrowed") {
+        if emit {
+            bench::with_decoded_alpha_planes(&input, threads, None, |color, alpha, _| {
+                emit_borrowed(color, false)?;
+                emit_borrowed(alpha, false)
+            })??;
+            return Ok(());
+        }
+        let (result, elapsed) = meter::measure(heap, || {
+            bench::with_decoded_alpha_planes(&input, threads, timer, |color, alpha, prem| {
+                let (c, a, _) = std::hint::black_box((color, alpha, prem));
+                (c.width(), c.height(), c.byte_len() + a.byte_len())
+            })
+        });
+        let (w, h, len) = result?;
+        let (peak, count) = meter::stats_for_capacity(heap, 0)?;
+        (w, h, len, elapsed, peak, count)
+    } else if mode.ends_with("-rgba") {
+        let (result, elapsed) = meter::measure(heap, || bench::decode_rgba(&input, threads, timer));
+        let frame = result?;
+        let (peak, count) = meter::stats(heap, &frame.rgba)?;
+        if emit {
+            io::stdout().lock().write_all(&frame.rgba)?;
+            return Ok(());
+        }
+        (
+            frame.width,
+            frame.height,
+            frame.rgba.len(),
+            elapsed,
+            peak,
+            count,
+        )
+    } else if let Some(format) = wide {
         let (result, elapsed) = meter::measure(heap, || {
             bench::with_decoded_planes(&input, threads, timer, |view| {
                 (

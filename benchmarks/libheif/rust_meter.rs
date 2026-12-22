@@ -64,8 +64,12 @@ pub fn measure<T>(heap: bool, operation: impl FnOnce() -> T) -> (T, u128) {
 }
 
 pub fn stats(heap: bool, output: &Vec<u8>) -> Result<(usize, usize), &'static str> {
-    // Only the returned Vec may still be live. Count its allocated capacity.
-    if heap && LIVE.load(Relaxed) != output.capacity() {
+    stats_for_capacity(heap, output.capacity())
+}
+
+// Only the returned buffers may still be live. Count their allocated capacity.
+pub fn stats_for_capacity(heap: bool, capacity: usize) -> Result<(usize, usize), &'static str> {
+    if heap && LIVE.load(Relaxed) != capacity {
         return Err("unbalanced heap measurement");
     }
     Ok((PEAK.load(Relaxed), COUNT.load(Relaxed)))

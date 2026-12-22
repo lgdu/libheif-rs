@@ -70,6 +70,24 @@ def planar_pattern(dest, size, kind, fmt):
     return size
 
 
+def alpha_pattern(dest, size, kind, fmt):
+    """Append an independent, full-resolution coverage plane, including low bits."""
+    import numpy as np
+    planar_pattern(dest, size, kind, fmt)
+    w, h = size
+    depth = NATIVE_LAYOUT[fmt][0]
+    maximum = (1 << depth) - 1
+    rng = np.random.default_rng(43)
+    x = np.arange(w, dtype=np.int64)
+    for y in range(h):
+        if kind == "noise":
+            values = rng.integers(0, maximum+1, size=w)
+        else:
+            values = np.clip((3*x+y)*maximum//max(1, w+h//3) - maximum, 0, maximum)
+        dest.write(values.astype("<u2" if depth > 8 else "u1").tobytes())
+    return size
+
+
 def _score_plane(source, decoded, w, h, components, peak):
     """Accumulate errors and area-weighted SSIM in non-overlapping 8x8
     windows, with population moments. Read at most eight rows at a time.
@@ -109,16 +127,18 @@ def _score_plane(source, decoded, w, h, components, peak):
     return squared_error, max_error, scores
 
 
-def metrics(source, decoded, size, fmt="rgb24"):
+def metrics(source, decoded, size, fmt="rgb24", *, with_alpha=False):
     """Weight each native sample equally. For RGB, average over the channels."""
     w, h = size
     source.seek(0)
     decoded.seek(0)
-    if fmt == "rgb24":
-        peak, planes = 255, [(w, h, 3)]
+    if fmt in ("rgb24", "rgba"):
+        peak, planes = 255, [(w, h, 3 if fmt == "rgb24" else 4)]
     else:
         peak = (1 << NATIVE_LAYOUT[fmt][0]) - 1
         planes = [(pw, ph, 1) for pw, ph in plane_sizes(size, fmt)]
+    if with_alpha:
+        planes.append((w, h, 1))
     count = sum(width*height*n for width, height, n in planes)
     squared_error = max_error = 0
     scores = 0.0
@@ -130,9 +150,50 @@ def metrics(source, decoded, size, fmt="rgb24"):
     if source.read(1) or decoded.read(1):
         raise RuntimeError("unexpected extra reconstruction data")
     # JSON has no infinity. A null PSNR with zero squared error denotes +inf.
+    return scores_dict(peak, count, squared_error, max_error, scores, fmt)
+
+
+def scores_dict(peak, count, squared_error, max_error, scores, fmt):
     return {"psnr_db": 10*math.log10(peak**2*count/squared_error) if squared_error else None,
             "squared_error": squared_error, "ssim": scores/count, "max_abs_error": max_error,
             "exact": squared_error == 0, "pixel_format": fmt}
+
+
+def alpha_metrics(source, decoded, size, fmt):
+    """Preserve independent color and coverage metrics in addition to the total."""
+    result = metrics(source, decoded, size, fmt, with_alpha=True)
+    source.seek(0)
+    decoded.seek(0)
+    peak = (1 << NATIVE_LAYOUT[fmt][0])-1
+    err = maximum = count = 0
+    total = 0.0
+    for w, h in plane_sizes(size, fmt):
+        sq, worst, ssim = _score_plane(source, decoded, w, h, 1, peak)
+        err += sq
+        maximum = max(maximum, worst)
+        total += ssim
+        count += w*h
+    result["color"] = scores_dict(peak, count, err, maximum, total, fmt)
+    result["alpha"] = scores_dict(peak, size[0]*size[1],
+                                  *_score_plane(source, decoded, *size, 1, peak), "alpha")
+    return result
+
+
+def rgba_metrics(source, decoded, size):
+    """Keep separate alpha scores so opaque pixels cannot hide coverage errors."""
+    result = metrics(source, decoded, size, "rgba")
+    with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as alpha, \
+            tempfile.TemporaryFile() as colors, tempfile.TemporaryFile() as masks:
+        for packed, color, mask in ((source, rgb, alpha), (decoded, colors, masks)):
+            packed.seek(0)
+            while chunk := packed.read(256*1024):
+                samples = bytearray(chunk)
+                mask.write(samples[3::4])
+                del samples[3::4]
+                color.write(samples)
+        result["rgb"] = metrics(rgb, colors, size)
+        result["alpha"] = metrics(alpha, masks, size, "gray")
+    return result
 
 
 def annex_b(stream):

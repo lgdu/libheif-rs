@@ -29,16 +29,20 @@ int main() {
 
     meter::start();
     const auto start = meter::Clock::now();
-    meter::invoke([] {
+    // Colour and auxiliary alpha use consecutive codec passes. Each outer
+    // native call contributes once, even if it nests another wrapped call.
+    for (int pass = 0; pass < 2; ++pass) {
         meter::invoke([] {
-            const auto end = meter::Clock::now() + std::chrono::milliseconds(1);
-            while (meter::Clock::now() < end) {}
+            meter::invoke([] {
+                const auto end = meter::Clock::now() + std::chrono::milliseconds(1);
+                while (meter::Clock::now() < end) {}
+            });
         });
-    });
+    }
     const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         meter::Clock::now() - start).count();
     meter::stop();
     const auto timing = meter::stats();
-    assert(!timing.invalid && timing.calls == 1 && timing.peak_bytes == 0);
-    assert(timing.native_ns >= 1000000 && timing.native_ns <= static_cast<uint64_t>(ns));
+    assert(!timing.invalid && timing.calls == 2 && timing.peak_bytes == 0);
+    assert(timing.native_ns >= 2000000 && timing.native_ns <= static_cast<uint64_t>(ns));
 }
