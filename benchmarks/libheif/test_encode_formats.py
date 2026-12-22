@@ -158,6 +158,48 @@ class PairedEncoding(unittest.TestCase):
                         else:
                             self.assertIn(row["rust_peak_bytes"], (peak, staged + row["file_bytes"]))
 
+    def test_p6_eighth_encode(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(p6, "NATIVE_PICTURES", [(65, 67, "noise")]):
+            root = Path(folder)
+            jobs = list(p6.prepare(root, "eighth-encode"))
+            self.assertEqual({(case, s["path"], s["input_format"], s["lossless"]) for _, case, _, s in jobs},
+                             {(case, path, fmt, lossless) for case, path in (
+                                 ("avif-encode", "read-only"), ("heic-encode", "read-only"),
+                                 ("heic-encode", "in-place"))
+                              for fmt in ("gray12le", "yuv420p12le", "yuv422p12le", "yuv444p12le")
+                              for lossless in (False, True)})
+            for job in jobs:
+                name, case, _, spec = job
+                fmt = spec["input_format"]
+                with self.subTest(name=name):
+                    row = p6.measure(root, *job, 1, runs=1)
+                    report = json.loads((root / f"{name}-1.json").read_text())
+                    self.assertEqual(report["settings"]["bit_depth"], 12)
+                    self.assertEqual(report["settings"]["nclx"], [1, 13, 6, 1])
+                    self.assertIn(run.PLANE_LABELS[fmt], report["verified"])
+                    self.assertIn("FFmpeg/" + fidelity.DECODERS[case], report["verified"])
+                    self.assertTrue(row["files_identical"] and row["quality_pass"] and row["size_pass"])
+                    self.assertEqual(row["pixel_format"], fmt)
+                    reference, = report["measurements"][case]
+                    sample, = report["rust"]["measurements"][case]
+                    self.assertEqual(sample["reconstruction"], reference["reconstruction"])
+                    self.assertEqual(sample["input_bytes"], fidelity.raw_size((65, 67), fmt))
+                    trial, = sample["runs"]
+                    self.assertEqual(trial["output_bytes"], row["file_bytes"])
+                    self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
+                    if spec["path"] == "in-place":
+                        capacity = fidelity.raw_size((66, 68), fmt)
+                        self.assertEqual(row["caller_buffer_bytes"], capacity)
+                        self.assertEqual(row["caller_extra_bytes"], capacity - sample["input_bytes"])
+                        self.assertGreaterEqual(row["buffer_setup_ms"], 0)
+                    else:
+                        self.assertEqual(row["caller_buffer_bytes"], 0)
+                    if spec["lossless"]:
+                        self.assertTrue(row["lossless_pass"] and row["exact"])
+                        self.assertEqual((row["max_abs_error"], row["ssim"], row["psnr_db"]), (0, 1, None))
+                    else:
+                        self.assertGreater(row["psnr_db"], 0)
+
     def test_local_raw_and_validation(self):
         with tempfile.TemporaryDirectory() as folder:
             frame = Path(folder) / "private-input.yuv"

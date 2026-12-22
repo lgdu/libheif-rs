@@ -121,6 +121,7 @@ class PairedBuffers(unittest.TestCase):
             ("yuv420p", 65, 67, 66*68*3//2, False),
             ("yuv422p10le", 129, 97, 130*98*4, True),
             ("yuv444p10le", 128, 96, 128*96*6, False),
+            ("yuv420p12le", 5, 3, 64*64*3, True),
         ):
             with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)

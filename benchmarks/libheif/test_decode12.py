@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""12-bit decode contracts using generated pictures only."""
+"""12-bit plane contracts using generated pictures only."""
 from contextlib import redirect_stderr
 from io import BytesIO, StringIO
+import math
 import sys
 from types import SimpleNamespace
 import unittest
@@ -20,7 +21,7 @@ FORMATS = {
 }
 
 
-class DecodeOnlyFormats(unittest.TestCase):
+class TwelveBitFormats(unittest.TestCase):
     def test_visible_sample_counts_and_low_bits(self):
         for fmt, (layout, label, samples) in FORMATS.items():
             with self.subTest(fmt=fmt):
@@ -36,10 +37,11 @@ class DecodeOnlyFormats(unittest.TestCase):
                 changed[-2] ^= 1
                 score = fidelity.metrics(generated, BytesIO(changed), (5, 3), fmt)
                 self.assertEqual(score["squared_error"], 1)
+                self.assertAlmostEqual(score["psnr_db"], 10*math.log10(samples * 4095**2))
                 self.assertFalse(score["exact"])
 
-    def test_native_12bit_encoding_is_not_exposed(self):
-        for fmt in FORMATS:
+    def test_unsupported_native_encoding_is_not_exposed(self):
+        for fmt in ("gray16le", "yuv420p12be", "yuv422p14le", "yuv444p9le"):
             self.assertNotIn(fmt, fidelity.ENCODE_FORMATS)
             with self.assertRaisesRegex(RuntimeError, "unsupported encoder input"):
                 run.encode_mode(SimpleNamespace(input_format=fmt))
