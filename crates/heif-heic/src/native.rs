@@ -172,7 +172,7 @@ impl<'a> Decoder<'a> {
         area: Area,
         format: Format,
     ) -> Result<Borrowed<'_, 'a>, DecodeError> {
-        let mut channels = [Channel::default(); 3];
+        let mut channels = [Channel::EMPTY; 3];
         let bytes_per_sample = format.bytes_per_sample();
         let timer = &mut self.timer;
         // SAFETY: finish holds a queued picture. Query only the channels
@@ -240,12 +240,23 @@ impl<'a> Decoder<'a> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Channel {
     start: *const u8,
     stride: usize,
     row_bytes: usize,
     rows: usize,
+}
+
+impl Channel {
+    // Missing chroma has no readable rows. Raw pointers do not implement
+    // Default on the minimum supported Rust version.
+    const EMPTY: Self = Self {
+        start: ptr::null(),
+        stride: 0,
+        row_bytes: 0,
+        rows: 0,
+    };
 }
 
 pub(super) struct Borrowed<'pic, 'timer> {
