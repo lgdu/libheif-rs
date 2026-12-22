@@ -38,5 +38,4 @@ cmake --install build
 ./heif-worker info
 read -r -a codec_flags <<< "$(pkg-config --cflags --libs x265 libde265 aom dav1d)"
 "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -Wall -Wextra -pedantic \
-    -isystem "$(pkg-config --variable=includedir x265)" "$here/codecs.cc" "${codec_flags[@]}" \
-    -o codec-worker
+    "$here/codecs.cc" "${codec_flags[@]}" -o codec-worker
