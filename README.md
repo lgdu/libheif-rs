@@ -44,6 +44,12 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. Each operation reports elapsed time and peak process RSS. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
+Add `--compare-codecs` to measure the RGB8 path, the same library with planar YUV 4:2:0, and a separate executable calling x265, libde265, libaom and dav1d directly. The diagnostic checks encoded payloads and decoded planes byte for byte. The direct path omits container and RGB processing. See the [method and feasibility assessment](docs/codecs.zh-CN.md).
+
+```sh
+python3 benchmarks/libheif/run.py --synthetic 1920x1080 --compare-codecs
+```
+
 ## Direction
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
@@ -52,7 +58,7 @@ For a local directory containing both HEIC and AVIF files, run `python3 benchmar
 
 ## 中文入门
 
-Rust 核心目前可读写文件头中的格式标识。原版 libheif 的 HEIC、AVIF 编码和解码基准已可运行。按[本地测量指南](docs/benchmarks.zh-CN.md)先跑合成图，再在本地指定素材目录。真实图片和测量日志请勿提交。
+Rust 核心目前可读写文件头中的格式标识。原版 libheif 的 HEIC、AVIF 编码和解码基准已可运行。按[本地测量指南](docs/benchmarks.zh-CN.md)先跑合成图，再在本地指定素材目录。查看[直调后端的实测结果和性能目标评估](docs/codecs.zh-CN.md)。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 
