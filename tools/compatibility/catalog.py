@@ -107,8 +107,9 @@ def relate(names, note, file):
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
-RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs"
-ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs"
+ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
+RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs crates/heif-pixels/src/color/wide.rs " + ALPHA_REFERENCE
+ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs crates/heif-pixels/src/encode.rs " + ALPHA_REFERENCE
 REGION = "crates/heif-pixels/src/region.rs crates/heif-pixels/tests/region.rs"
 DECODE = "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs"
 ENCODE = "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs"
@@ -139,10 +140,11 @@ relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_aux
        "ImageIndex::auxiliary_images 查询 auxl，resolve 读取辅助图的 auxC，未提供按类型过滤的 C 句柄",
        INDEX + " crates/heif-core/src/item.rs")
 relate("image_handle_has_alpha_channel image_handle_is_premultiplied_alpha image_is_premultiplied_alpha",
-       "decode_rgba 识别同编码、同尺寸的单张 8 位 alpha 辅助图，缺失时补 255。校验 prem 引用，"
-       "RgbaImage::premultiplied 保留标记，不改变预乘状态", RGBA + " " + ALPHA)
+       "decode_planar_with_alpha 要求单张与主图同编码、同尺寸、同位深的 8/10/12 位单色 Alpha。"
+       "decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值。校验 prem 引用并保留标记，不改变预乘状态", RGBA)
 relate("image_set_premultiplied_alpha",
-       "encode_rgba 可写入 prem 引用，调用方须提供已预乘的样本。无自动预乘或反预乘处理", ALPHA)
+       "encode_rgba_with_options 和 encode_planar_with_alpha 按 AlphaOptions.premultiplied 写入 prem 引用。"
+       "调用方须提供对应样本，无自动预乘或反预乘处理", ALPHA)
 relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data image_handle_get_nclx_color_profile",
        "PrimaryItem 和 ImageIndex::resolve 可读取所选独立图像的属性和数据，连续区间可借用，缺通用项目读取",
        "crates/heif-core/src/item.rs " + INDEX)
@@ -163,20 +165,24 @@ relate("item_get_transformation_properties item_get_property_transform_crop_bord
        "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
        "image_get_plane_readonly image_get_plane_readonly2",
-       "PlaneView 可在回调内借用可见行并查询各平面尺寸，10/12 位按本机字节序读取，缺通用通道视图",
-       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-12bit.zh-CN.md")
+       "PlaneView 可在回调内借用可见行并查询各平面尺寸，with_decoded_alpha_planes 同时借用颜色和单色 Alpha。"
+       "10/12 位按本机字节序读取，缺通用通道视图",
+       "crates/heif-pixels/src/lib.rs " + DECODE + " docs/p6-12bit.zh-CN.md " + RGBA)
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
-       "连续或借用平面。decode_planar_into 复用输出，decode_rgba 单独支持 8 位透明主图，缺通用解码选项",
+       "连续或借用平面。decode_planar_into 复用输出。单张同位深单色 Alpha 支持 decode_planar_with_alpha、"
+       "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位，缺通用解码选项",
        DECODE + " " + RGBA + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
-       "Rust 主图解码的 *_with_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置", DECODE)
+       "Rust 主图解码的 *_with_threads 或 *_and_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置",
+       DECODE + " " + RGBA)
 relate("image_create image_add_plane image_add_plane_safe",
        "PlanarImage::from_planes 按字节步长导入单色或 YUV 数据，输出紧排，缺通用 C 分配器、逐通道分配与上下文预算",
        REGION + " crates/heif-pixels/src/lib.rs docs/p6-buffers.zh-CN.md")
 relate("image_get_plane image_get_plane2",
        "decode_planar_into 写入紧排切片，PlaneView::copy_to_planes 支持逐平面字节步长，"
+       "decode_planar_with_alpha_into 分别复用颜色和 Alpha 切片，容量不足时均保持原样。"
        "10/12 位输出采用小端字，未提供可变 C 通道指针",
-       DECODE + " " + REGION + " docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md")
+       DECODE + " " + REGION + " docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + RGBA)
 relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
        "Format 区分 8/10/12 位和存储字节数。WideImage 用 16 位字存放有效 10 或 12 位，缺通用按通道查询",
        "crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color/wide.rs docs/p6-12bit.zh-CN.md " + WIDE)
@@ -193,14 +199,15 @@ relate("image_get_primary_width image_get_primary_height image_get_nclx_color_pr
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
-       "encode_rgba 将 RGBA8 拆为颜色和单色 alpha 辅助图。仅 HEIC 支持 encode_planar_in_place，校验通过后消耗输入样本",
+       "encode_rgba_with_options 和 encode_planar_with_alpha 分别为 RGBA8 和全范围 1/13/6 原生平面写入同编码、"
+       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本",
        ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
 relate("encoder_set_lossy_quality",
        "HEIC 和 AVIF 的 RGB8、RGBA8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面支持质量参数 0–100，"
-       "RGBA8 的颜色与 alpha 共用质量值",
+       "AlphaOptions 可分别设置颜色与 Alpha 质量，HEIC 的独立质量是 Rust 扩展",
        ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md " + WIDE)
 relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossless 保留 RGBA8 或 8/10/12 位单色、"
-       "4:2:0、4:2:2 和 4:4:4 原生样本",
+       "4:2:0、4:2:2 和 4:4:4 原生样本。AlphaOptions 可分别选择颜色与 Alpha 的无损模式",
        ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE)
 relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
        "crates/heif-core/src/single.rs")

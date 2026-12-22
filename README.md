@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images, thumbnails and auxiliary references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images, thumbnails and auxiliary references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -87,7 +87,7 @@ See [12-bit HEIC and AVIF across all four layouts](docs/p6-12bit.zh-CN.md), [mon
 
 ### Wide output and pixel operations
 
-For both codecs, `decode_wide(&file, WideFormat::RgbLe)` returns packed 16-bit words. Select `RgbBe`, `RgbaLe` or `RgbaBe` for the other layouts. Read the low `bit_depth` bits of each word. 8-bit inputs expand to 10 bits. 10- and 12-bit inputs retain their original depth. Wide RGBA fills alpha with the maximum value and accepts only opaque pictures. Use `PlaneView::write_wide_rgb` for a caller-owned output.
+For both codecs, `decode_wide(&file, WideFormat::RgbLe)` returns packed 16-bit words. Select `RgbBe`, `RgbaLe` or `RgbaBe` for the other layouts. Read the low `bit_depth` bits of each word. 8-bit inputs expand to 10 bits. 10- and 12-bit inputs retain their original depth. `decode_wide` accepts opaque pictures and fills the alpha channel with the maximum value. For an optional stored alpha channel use `decode_wide_rgba(&file, WideFormat::RgbaLe)` or `RgbaBe`. It returns the wide image and the premultiplication flag. Use `PlaneView::write_wide_rgb` for a caller-owned output.
 
 `PlaneView::copy_to_planes` and `PlanarImage::from_planes` accept a separate byte stride per plane. `Image::scale` and `PlanarImage::scale` use nearest-neighbour sampling. The planar type also provides `crop`, `extract_area`, `extend_with_zero` and `resample_chroma`. Choose `ChromaFilter::Bilinear` or `Nearest` for 4:2:0 or 4:2:2 to 4:4:4, and `Average` for the reverse operation. The format must retain the same bit depth.
 
@@ -111,7 +111,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 With `encode` enabled, `encode_with_thumbnail(&image, mode, max_edge)` includes a smaller RGB8 image when needed. `heif_core::mux_collection(&first, &second, 2)` joins two canonical, same-codec RGB8 files from these encoders with matching layouts, selecting the second as primary. `mux_thumbnail` accepts a smaller second image.
 
-Use `encode_rgba(&rgba, width, height, mode, premultiplied)` to write RGBA8 and `decode_rgba(&file)` to recover samples and the premultiplication flag. Set the flag only for samples already premultiplied by the caller. Both color and alpha follow the same quality mode. Lossy encoding can change alpha. As in libheif, HEIC alpha uses x265’s automatic thread settings by default. Use `encode_rgba_with_threads(&rgba, width, height, mode, premultiplied, threads)` to bound both sequential passes. An explicit thread budget can change the encoded bytes. See [scope, reference checks and known differences](docs/p6-pixels-p7.zh-CN.md).
+Use `encode_rgba(&rgba, width, height, mode, premultiplied)` to write RGBA8 and `decode_rgba(&file)` to recover samples and the premultiplication flag. Set the flag only for samples already premultiplied by the caller. The short form applies one quality setting to both color and alpha. Lossy encoding can change alpha. As in libheif, HEIC alpha uses x265’s automatic thread settings by default. Use `encode_rgba_with_threads(&rgba, width, height, mode, premultiplied, threads)` to bound both sequential passes. An explicit thread budget can change the encoded bytes. See [scope, reference checks and known differences](docs/p6-pixels-p7.zh-CN.md).
+
+For exact opacity alongside lossy color, pass `AlphaOptions` to either encoder. The following example uses a straight RGBA8 image.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use heif_avif::{AlphaOptions, EncodeMode, decode_rgba, encode_rgba_with_options};
+    let rgba = [20u8, 80, 90, 137].repeat(65 * 67);
+    let mut options = AlphaOptions::new(EncodeMode::Lossy(80));
+    options.alpha = EncodeMode::Lossless;
+    let file = encode_rgba_with_options(&rgba, 65, 67, options)?;
+    let image = decode_rgba(&file)?;
+    assert!(image.rgba.chunks_exact(4).all(|pixel| pixel[3] == 137));
+    Ok(())
+}
+```
+
+`encode_planar_with_alpha(&color, &alpha, options)` takes full-range NCLX 1/13/6 native color and one full-resolution monochrome alpha plane of the same depth. Use one byte per 8-bit sample or little-endian words for 10 or 12 bits. Independent HEIC alpha quality extends the upstream x265 plugin.
+
+- `decode_planar_with_alpha(&file)` returns owned pixels for both images.
+- `decode_planar_with_alpha_into(&file, &mut color, &mut alpha)` reuses two caller-owned slices. It checks both sizes before writing and returns the color layout and premultiplication flag.
+- `with_decoded_alpha_planes(&file, |color, alpha, premultiplied| ...)` lends native rows for the callback only.
+
+All three require a stored monochrome alpha picture of matching codec, size and depth. See the [alpha interoperability and benchmark report](docs/p7-alpha.zh-CN.md) for the cost of each output choice.
 
 ## Encode a HEIC image
 
@@ -275,6 +298,8 @@ Suite seven covers 12-bit HEIC and AVIF decoding. It measures RGB8, allocated pl
 
 Suite eight compares 12-bit native encoding at Q80 and lossless, including the HEIC in-place path. Suite nine compares wide RGB and opaque RGBA outputs in both byte orders. Both suites need 12-bit capable backends.
 
+For transparent pictures, use `--compare-rust` with one `--case` and either `--rgba` or `--alpha-plane yuv420p10le`. The [P7 suite](benchmarks/libheif/p7.py) measures both codecs and reports owned, reusable and borrowed native outputs separately.
+
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
 
 ## Direction
@@ -285,7 +310,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。
 
 原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 

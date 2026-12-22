@@ -184,6 +184,26 @@ P4 采用更严格的整文件一致性条件。对每张图，原版与 Rust �
 
 `comparison.avif-encode` 给出 `files_identical`、`quality_pass`、`size_pass`、`time_pass`、`heap_pass` 和总判定 `passed`。性能未达标也会记录原始轮次。编码测量计入 Rust 持有的完整 AVIF 输出。原版调用方写入接收缓冲区的时间和内存按既有口径排除。
 
+### 单独核对带 Alpha 的 HEIC 和 AVIF
+
+先按上文构建原版和带 `bench,encode` 的 Rust workers。使用 NumPy 计算颜色和透明度各自的 PSNR、SSIM 与最大误差。每次只指定一个方向，固定一个颜色线程。HEIC 透明通道编码沿用 x265 的自动调度。颜色与 Alpha 的原生调用时间均扣除，库内分配的两份输出均计入峰值。详见[对照结果与接口边界](p7-alpha.zh-CN.md)。
+
+```sh
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --rgba --synthetic 129x97 --quality 80
+python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --rgba --synthetic 320x240 --pattern noise
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --alpha-plane yuv444p12le --synthetic 321x181 --lossless
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --alpha-plane yuv420p10le --synthetic 640x360 --planar-into
+```
+
+`--alpha-plane` 使用合成的原生颜色和同位深单色透明平面。解码默认返回两份独立输出。指定 `--planar-into` 时另记两份常驻缓冲总量 `caller_buffer_bytes` 和分配、写入时间之和 `buffer_setup_ns`。选择 `--borrowed` 只在回调内访问两张图，计时外逐字节校验全部可见行。
+
+本机使用 `--rgba --rgb-dir` 读非预乘 RGBA8 图像，需安装 Pillow。使用 `--rgba --corpus` 只解码已有透明文件，保留原有预乘状态，不传编码质量或无损选项。两者均不上传文件。逐图 JSON 仍包含图像尺寸和体积，应留在本地。
+
+```sh
+python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgba --rgb-dir /your/local/rgba
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --rgba --corpus /your/local/heic-alpha
+```
+
 ### 选择一组输入
 
 ```sh

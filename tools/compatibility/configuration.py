@@ -34,17 +34,17 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
-        note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均有 *_with_threads 入口，"
-                "范围 1–64，默认 1。按 ID 解码固定单线程，未对齐上游 0 的自动策略")
+        note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
+                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。按 ID 解码固定单线程，未对齐上游 0 的自动策略")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + ALPHA)
+                    "crates/heif-heic/tests/decode.rs " + RGBA)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
-        note = ("encode_rgba 为 RGBA8 写入同编码的单色 alpha 辅助图，颜色和 alpha 共用有损质量或无损模式。"
-                "不保存 alpha 时须自行传入 RGB8，缺独立开关")
+        note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"
+                "单张同编码、同尺寸、同位深的单色 Alpha。丢弃 Alpha 须改用不透明编码入口，缺通用开关")
         evidence, check = ALPHA, "局部验证"
     if (owner, name) == ("heif_color_conversion_options_ext", "alpha_composition_mode"):
-        note = "decode_rgba 保留 RGBA8 和 prem 标记，不做背景合成，未提供混合模式选择器"
+        note = "decode_rgba、decode_wide_rgba 和原生平面保留 Alpha 和 prem 标记，不做背景合成，未提供混合模式选择器"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = "8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
@@ -174,18 +174,28 @@ def encoder_parameters(data):
                 fields.append("条件 " + " && ".join(guards[line]))
             note, evidence, check = "未提供同名参数", "", "未验证"
             impl = "未实现"
+            parameter_phase = phase
             if backend == "aom" and name in ("quality", "threads", "speed"):
                 if name == "speed":
                     note = "当前固定为 6"
                     evidence, check = "crates/heif-avif/src/aom.c", "仅源码核对"
                 else:
-                    note = ("支持 0–100 有损输入，RGBA8 的 alpha 与颜色共用质量值" if name == "quality" else
-                            "RGB8 和原生平面有损、无损编码均可选 1–64 线程，默认 1。RGBA8 可显式指定线程预算，encode_with_thumbnail 固定单线程")
+                    note = ("支持 0–100 有损输入，AlphaOptions 可单独指定 Alpha 质量" if name == "quality" else
+                            "RGB8、RGBA8 和原生平面有损、无损编码均可选 1–64 线程，默认 1。"
+                            "Alpha 沿用主图线程预算，encode_with_thumbnail 固定单线程")
                     evidence, check = "crates/heif-avif/tests/encode.rs " + ALPHA, "局部验证"
                 impl = "部分实现"
             if backend == "aom" and name in ("lossless-alpha", "alpha-quality", "alpha-min-q", "alpha-max-q"):
-                note = "encode_rgba 的 alpha 沿用主图有损质量或无损模式，未实现独立 alpha 参数"
-                evidence, phase = ALPHA, "P7"
+                parameter_phase = "P7"
+                if name in ("lossless-alpha", "alpha-quality"):
+                    mode = ("EncodeMode::Lossless" if name == "lossless-alpha" else
+                            "EncodeMode::Lossy（0–100）")
+                    note = (f"RGBA8 和原生平面可用 AlphaOptions.alpha 独立指定 {mode}，"
+                            "缺同名参数接口及反射")
+                    evidence = ALPHA + " crates/heif-avif/src/aom.c"
+                    impl, check = "部分实现", "局部验证"
+                else:
+                    note = "AlphaOptions 只指定质量或无损模式，未开放 Alpha 量化器上下限"
             if backend == "x265":
                 fixed = {"preset": "medium", "tune": "ssim", "tu-intra-depth": "2"}
                 if name in fixed:
@@ -193,26 +203,28 @@ def encoder_parameters(data):
                     evidence, impl, check = "crates/heif-heic/src/x265.c", "部分实现", "仅源码核对"
                 if name == "quality":
                     note = ("支持 0–100，CRF = (100 − quality) / 2。低质量 4:4:4 在 Q0、Q10 等档位有跨解码器色度差异，"
-                            "部分 12 位样本还涉及亮度。未提供参数反射")
+                            "部分 12 位样本还涉及亮度。HEIC 独立 Alpha 质量是 Rust 扩展，未提供参数反射")
                     evidence = ("crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py "
-                                "benchmarks/libheif/check_heic444.py docs/heic-encode.zh-CN.md docs/p6-native.zh-CN.md")
+                                "benchmarks/libheif/check_heic444.py docs/heic-encode.zh-CN.md docs/p6-native.zh-CN.md " + ALPHA)
                     impl, check = "部分实现", "局部验证"
             if backend in ("aom", "x265") and name in ("chroma", "lossless"):
                 note = {
                     "chroma": "8/10/12 位原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，"
-                              "无损转 4:4:4 GBR，RGBA8 另写单色 alpha，缺独立采样选项",
-                    "lossless": "支持 RGB8、RGBA8 和 8/10/12 位单色、4:2:0、4:2:2、4:4:4 平面无损，尚无通用参数反射",
+                              "无损转 4:4:4 GBR。RGBA8 和原生平面可另写同位深单色 Alpha，缺独立采样选项",
+                    "lossless": "支持 RGB8、RGBA8 和 8/10/12 位单色、4:2:0、4:2:2、4:4:4 平面无损。"
+                                "可单独设置 Alpha 无损，尚无通用参数反射",
                 }[name]
                 evidence = ("benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md "
                             + WIDE + " " + ALPHA)
                 impl, check = "部分实现", "局部验证"
             if backend == "aom" and name == "tune":
-                note = "无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ，未开放选项"
+                note = ("主图无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ。"
+                        "Alpha 在主辅均无损时使用 SSIM，其余使用 PSNR，未开放选项")
                 evidence, impl, check = "crates/heif-avif/src/aom.c", "部分实现", "仅源码核对"
             if "0" in guards[line]:
                 impl, check, note = "未实现", "上游停用", "上游 #if 0"
             yield Row("编码器参数", backend, name, " / ".join(fields), impl, check,
-                      note, evidence, phase, loc(file, line))
+                      note, evidence, parameter_phase, loc(file, line))
         for m in re.finditer(r'strncmp\(name, "(\w+:)"', body):
             yield Row("透传参数", backend, m[1] + "*", "后端自定义参数前缀", "未实现",
                       "未验证", "未提供原生参数透传", "", phase, loc(file, body.count("\n", 0, m.start()) + 1))
@@ -220,14 +232,16 @@ def encoder_parameters(data):
 
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
-                "RGBA8 另写单色辅助图，可显式指定线程预算")
+                "RGBA8 和原生平面可写单张同编码、同尺寸、同位深的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
-                "可按 ID 解码独立图片，RGBA8 主图可带单张同编码的 8 位 alpha 辅助图")
+                "可按 ID 解码独立图片。单张同编码、同尺寸、同位深的单色 Alpha 支持原生平面读取、借用、复用和 "
+                "decode_wide_rgba 大小端输出，RGBA8 限 8 位源")
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA
     decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
                       + WIDE + " " + RGBA + " tools/compatibility/multi_image.rs")
     paths = {
-        ("HEIC", "编码", "x265"): (encoding + "。默认 Alpha 线程由 x265 调度。原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
+        ("HEIC", "编码", "x265"): (encoding + "。独立 Alpha 质量是 Rust 扩展，默认 Alpha 线程由 x265 调度。"
+                                  "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
                                   reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
         ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
                                       decode_reports + " docs/p6-native.zh-CN.md benchmarks/libheif/check_heic444.py"),

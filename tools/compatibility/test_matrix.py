@@ -89,7 +89,6 @@ class MatrixTests(unittest.TestCase):
             for name in ("chroma", "lossless"):
                 self.assertEqual(params[codec, name].implementation, "部分实现")
                 self.assertEqual(params[codec, name].verification, "局部验证")
-        self.assertEqual(params["aom", "lossless-alpha"].implementation, "未实现")
         lossless, = [r for r in self.tables["api"] if r.name == "heif_encoder_set_lossless"]
         self.assertEqual(lossless.implementation, "未实现")
         self.assertIn("encode_lossless", lossless.gap)
@@ -215,6 +214,40 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
             self.assertIn("12 位", api[name].gap)
             self.assertIn(evidence, api[name].evidence)
+
+    def test_alpha_support_stays_scoped_to_static_images_and_rust_entry_points(self):
+        entries = {r.name: r for r in self.tables["features"]}
+        self.assertEqual(len(self.tables["features"]), 139)
+        self.assertIn("不透明主图", entries["宽通道与字节序"].detail)
+        self.assertIn("decode_wide_rgba", entries["宽通道与字节序"].gap)
+        self.assertIn("with_decoded_alpha_planes", entries["原生平面只读访问"].gap)
+        self.assertIn("decode_planar_with_alpha_into", entries["图像和平面"].gap)
+        for term in ("同尺寸", "同编码", "同位深", "8/10/12 位", "114 组", "96 组", "18 组", "多辅助图"):
+            self.assertIn(term, entries["Alpha 通道"].gap)
+        params = {(r.group, r.name): r for r in self.tables["config"]}
+        for name in ("alpha-quality", "lossless-alpha"):
+            item = params["aom", name]
+            self.assertEqual((item.implementation, item.verification, item.phase), ("部分实现", "局部验证", "P7"))
+            self.assertIn("AlphaOptions.alpha", item.gap)
+            self.assertNotIn(("x265", name), params)
+        for key in (("aom", "alpha-min-q"), ("aom", "alpha-max-q"),
+                    ("heif_color_conversion_options_ext", "alpha_composition_mode"),
+                    ("heif_sequence_encoding_options", "save_alpha_channel")):
+            self.assertEqual((params[key].implementation, params[key].verification), ("未实现", "未验证"))
+        self.assertEqual(params["aom", "aom:*"].phase, "P6")
+        self.assertIn("Rust 扩展", params["x265", "quality"].gap)
+        save = params["heif_encoding_options", "save_alpha_channel"]
+        self.assertEqual((save.implementation, save.verification), ("部分实现", "局部验证"))
+        api = {r.name: r for r in self.tables["api"]}
+        for name, term in (("heif_decode_image", "decode_planar_with_alpha_into"),
+                           ("heif_context_encode_image", "encode_planar_with_alpha"),
+                           ("heif_image_handle_has_alpha_channel", "单色 Alpha")):
+            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertIn(term, api[name].gap)
+        for item in (entries["Alpha 通道"], entries["预乘 Alpha"], params["aom", "alpha-quality"],
+                     params["aom", "lossless-alpha"], save, api["heif_decode_image"], api["heif_context_encode_image"]):
+            for path in ("tools/compatibility/alpha.rs", "tools/compatibility/alpha.c", "docs/p7-alpha.zh-CN.md"):
+                self.assertIn(path, item.evidence.split())
 
     def test_pixels_and_collections_have_scoped_reference_checks(self):
         entries = {r.name: r for r in self.tables["features"]}
