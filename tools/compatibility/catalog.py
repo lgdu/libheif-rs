@@ -131,12 +131,16 @@ relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_image encoder_set_lossy_quality",
-       "encode 支持 HEIC 与 AVIF 的 RGB8 有损单图和质量参数",
+       "HEIC 和 AVIF 支持 RGB8、原生 8/10 位 4:2:0 编码与有损质量参数",
        "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs")
+relate("encoder_set_lossless", "encode_lossless 和 EncodeMode::Lossless 保留 RGB8 或原生 4:2:0 样本",
+       "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs")
+relate("image_set_nclx_color_profile", "可为编码结果写入固定 NCLX，缺通用颜色配置",
+       "crates/heif-core/src/single.rs")
 relate("context_write", "编码时返回完整 AVIF 或 HEIC，未提供通用写回调",
        "crates/heif-core/src/single.rs")
-relate("image_extend_padding_to_size", "可在 RGB8 到 I420 转换时扩展边缘，缺少通用平面接口",
-       "crates/heif-pixels/src/i420.rs")
+relate("image_extend_padding_to_size", "RGB8 与 4:2:0 编码可扩展边缘，缺少通用平面接口",
+       "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs")
 relate("image_handle_get_width image_handle_get_height",
        "HEIC 对齐裁剪后可取得显示尺寸", "crates/heif-heic/src/aperture.rs")
 

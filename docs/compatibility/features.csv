@@ -19,14 +19,20 @@
 功能,静态图,HEIC 编码,RGB8 到不透明 8 位 4:2:0 HEIC 有损单图，宽高均至少 64,已实现,已验证,x265 medium，写入参数集和显示窗口，合成图双解码器回读,crates/heif-heic/tests/encode.rs docs/heic-encode.zh-CN.md,P5,README.md#L42
 功能,静态图,HEIC 小图编码,宽或高不足 64 的不透明 8 位 4:2:0 HEIC 单图，x265 build ≥ 199,已实现,已验证,按可见短边选择 CTU，x265 3.5 和 4.1 对照一致。旧版构建仍固定为 64,crates/heif-heic/src/x265.c crates/heif-heic/tests/encode.rs benchmarks/libheif/check_small_heic.py docs/p6.zh-CN.md,P6,libheif/plugins/encoder_x265.cc#L818
 功能,静态图,AV1 配置,av1C、配置 OBU 和帧边界,部分实现,差异复现,核对位深、采样、pixi 与实帧。单色、4:2:2 和 4:4:4 的 av1C 色度位置 0–2 与原版一致，保留值 3 原版接受而 Rust 拒绝,crates/heif-avif/src/lib.rs crates/heif-avif/src/native.rs crates/heif-avif/tests/decode.rs tools/compatibility/probe.py,P6,libheif/image-items/avif.cc#L52
-功能,静态图,HEVC 配置,hvcC、NAL 长度、SPS 和可见尺寸,部分实现,局部验证,8/10 位单色、4:2:0 和 4:2:2 解码检查 hvcC、SPS、pixi、实帧位深和可见尺寸，编码限 8 位,crates/heif-heic/src/hevc.rs crates/heif-heic/src/encoder/mux.rs crates/heif-heic/tests/decode.rs,P6,libheif/image-items/hevc.cc#L54
+功能,静态图,HEVC 配置,hvcC、NAL 长度、SPS 和可见尺寸,部分实现,局部验证,单色、4:2:0、4:2:2、4:4:4 解码核对配置和可见尺寸，支持 8/10 位 4:2:0 与 8 位 GBR 编码,crates/heif-heic/src/hevc.rs crates/heif-heic/src/encoder/mux.rs crates/heif-heic/tests/decode.rs,P6,libheif/image-items/hevc.cc#L54
 功能,静态图,编码质量,有损质量、速度和调优,部分实现,局部验证,AVIF 和 HEIC 质量 0–100，AVIF 固定速度 6，HEIC 固定 medium 和 SSIM,crates/heif-avif/tests/encode.rs crates/heif-avif/src/aom.c crates/heif-heic/src/x265.c crates/heif-heic/tests/encode.rs,P6,libheif/api/libheif/heif_encoding.h#L134
-功能,静态图,无损编码,按编码器能力开启无损并保留有效像素,未实现,未验证,质量 100 仍会下采样,,P6,libheif/api/libheif/heif_encoding.h#L137
-功能,静态图,后端线程,每次操作单独指定编解码线程,部分实现,局部验证,四条路径支持 1–64，缺省策略与上游有别,crates/heif-heic/tests/decode.rs crates/heif-avif/tests/encode.rs crates/heif-heic/tests/encode.rs,P6,libheif/api/libheif/heif_decoding.h#L129
+功能,静态图,无损编码,按编码器能力开启无损并保留有效像素,部分实现,局部验证,HEIC 和 AVIF 已验证 RGB8 及 8/10 位 4:2:0。缺 Alpha、其他采样和通用后端控制,benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L137
+功能,静态图,HEIC 10 位编码,全范围 1/13/6 的 10 位 4:2:0 原生平面到不透明单图，有损或无损,已实现,已验证,低十位有效的小端输入，比较奇偶尺寸完整文件并验证低位、画质与大小,crates/heif-heic/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L355
+功能,静态图,HEIC 4:2:0 无损编码,8/10 位紧排 YUV，限定全范围 1/13/6,已实现,已验证,encode_planar 选择 Lossless，逐样本核对三个平面,crates/heif-heic/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L137
+功能,静态图,HEIC RGB8 无损编码,不透明 RGB8 到全范围 1/13/0 单图,已实现,已验证,encode_lossless 写入 4:4:4 的 G、B、R 平面，RGB8 回读无误差,crates/heif-heic/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L137
+功能,静态图,AVIF 10 位编码,全范围 1/13/6 的 10 位 4:2:0 原生平面到不透明单图，有损或无损,已实现,已验证,低十位有效的小端输入，比较奇偶尺寸完整文件并验证低位、画质与大小,crates/heif-avif/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L355
+功能,静态图,AVIF 4:2:0 无损编码,8/10 位紧排 YUV，限定全范围 1/13/6,已实现,已验证,encode_planar 选择 Lossless，逐样本核对三个平面,crates/heif-avif/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L137
+功能,静态图,AVIF RGB8 无损编码,不透明 RGB8 到全范围 1/13/0 单图,已实现,已验证,encode_lossless 写入 4:4:4 的 G、B、R 平面，RGB8 回读无误差,crates/heif-avif/tests/encode.rs benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_encoding.h#L137
+功能,静态图,后端线程,每次操作单独指定编解码线程,部分实现,局部验证,两端解码和 RGB8 有损编码公开 1–64 线程选项，新增平面和无损编码的公共接口固定单线程,crates/heif-heic/tests/decode.rs crates/heif-avif/tests/encode.rs crates/heif-heic/tests/encode.rs,P6,libheif/api/libheif/heif_decoding.h#L129
 功能,像素,交错 RGB8 输出,单张 8 位 YCbCr 4:2:0 主图转换，紧密 RGB8,已实现,已验证,标量与 AVX2，覆盖全范围和有限范围,crates/heif-pixels/src/color.rs docs/avif-decode.zh-CN.md,P2,libheif/api/libheif/heif_image.h#L60
 功能,像素,RGB8 转 I420,全范围 RGB8 到 8 位 4:2:0，矩阵 6,已实现,已验证,2×2 平均与奇数边缘，标量和 AVX2,crates/heif-pixels/src/i420.rs docs/avif-encode.zh-CN.md,P4,libheif/api/libheif/heif_color.h#L37
 功能,像素,图像和平面,分配、添加通道、步长、读写和生命周期,部分实现,局部验证,支持 Image、PlanarImage、I420 与 PlaneView 同步借用，缺通用可变通道,crates/heif-pixels/src/lib.rs crates/heif-heic/tests/decode.rs crates/heif-avif/src/lib.rs,P6,libheif/api/libheif/heif_image.h#L414
-功能,像素,平面输出,可选 YCbCr、平面 RGB 与原生色彩空间,部分实现,局部验证,两种格式均可输出 8/10 位单色、4:2:0 和 4:2:2，AVIF 另有 4:4:4，缺通用输出选择,crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L56
+功能,像素,平面输出,可选 YCbCr、平面 RGB 与原生色彩空间,部分实现,局部验证,两种格式均可输出 8/10 位单色、4:2:0、4:2:2 和 4:4:4，缺通用输出选择,crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L56
 功能,像素,原生平面只读访问,在已支持的静态解码范围内读取可见行、尺寸、采样和源色彩信息,已实现,已验证,with_decoded_planes 限同步回调，行不含填充，10 位按本机字节序；所有权与上游 C 接口不同,crates/heif-pixels/src/lib.rs crates/heif-heic/tests/decode.rs crates/heif-avif/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L256
 功能,像素,单色,单通道解码、编码和转换,部分实现,局部验证,已核对 8/10 位解码与 RGB8 转换，缺单色编码,crates/heif-heic/tests/decode.rs crates/heif-avif/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L101
 功能,像素,HEIC 单色解码,8/10 位 hvc1 不透明单图到 RGB8 和原始平面，限定 NCLX,已实现,已验证,仅访问 Y，按像素验证 SPS 显示窗口与整数裁剪起点,crates/heif-heic/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L101
@@ -38,14 +44,15 @@
 功能,像素,4:2:2 采样,读写、上下采样和奇数边界,部分实现,局部验证,已核对 8/10 位解码与最近邻上采样，缺 4:2:2 编码和下采样,crates/heif-heic/tests/decode.rs crates/heif-avif/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L58
 功能,像素,HEIC 4:2:2 解码,8/10 位 hvc1 不透明单图到 RGB8 和原始平面，限定 NCLX,已实现,已验证,支持水平偶数起点和垂直奇数起点的整数裁剪,crates/heif-heic/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L58
 功能,像素,AVIF 4:2:2 解码,8/10 位 av01 不透明单图到 RGB8 和原始平面，限定 NCLX,已实现,已验证,Professional Profile，色度宽度向上取半，高度不变，核对奇数尺寸,crates/heif-avif/tests/decode.rs benchmarks/libheif/test_p6.py docs/p6-planes.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L58
-功能,像素,其他 4:4:4 路径,HEIC 4:4:4 解码、两种格式 4:4:4 编码及 AVIF 12 位 4:4:4 解码,未实现,未验证,AVIF 8/10 位 4:4:4 解码已单列验证,,P6,libheif/api/libheif/heif_image.h#L59
-功能,像素,其他高位深路径,HEIC 和 AVIF 10 位编码及两种格式 12 位读写,未实现,未验证,分后端确认支持的输入和输出位深,,P6,libheif/api/libheif/heif_image.h#L236
+功能,像素,HEIC 4:4:4 解码,8/10 位 hvc1 不透明单图到 RGB8 和原生平面，限定 NCLX,已实现,已验证,检查全尺寸色度、奇数裁剪起点和 GBR 顺序，独立色彩平面模式不在范围内,crates/heif-heic/tests/decode.rs crates/heif-heic/tests/encode.rs docs/p6-encode.zh-CN.md,P6,libheif/api/libheif/heif_image.h#L59
+功能,像素,其他 4:4:4 路径,两种格式的通用 4:4:4 YUV 编码、10 位 4:4:4 编码及 12 位 4:4:4 解码,未实现,未验证,8/10 位 4:4:4 解码和 RGB8 无损编码已单列验证,,P6,libheif/api/libheif/heif_image.h#L59
+功能,像素,其他高位深路径,两种格式 12 位读写及 10 位单色、4:2:2 与 4:4:4 编码,未实现,未验证,10 位 4:2:0 编码已单列验证，尚缺其他采样与位深,,P6,libheif/api/libheif/heif_image.h#L236
 功能,像素,宽通道与字节序,16 位容器 RGB 与 RGBA，大端和小端,未实现,未验证,缺少宽通道布局,,P6,libheif/api/libheif/heif_image.h#L62
 功能,像素,色度转换选项,近邻、平均、双线性、SharpYUV 和强制策略,部分实现,局部验证,仅有固定近邻上采样与平均下采样,crates/heif-pixels/src/color.rs crates/heif-pixels/src/i420.rs,P6,libheif/api/libheif/heif_color.h#L51
 功能,像素,像素宽高比,pasp 查询和设置,未实现,未验证,缺少独立宽高比接口,,P6,libheif/api/libheif/heif_image.h#L332
 功能,像素,色度位置,色度采样位置属性读写,未实现,未验证,未公开位置控制,,P6,libheif/api/libheif/heif_properties.h#L436
 功能,像素,缩放,指定目标尺寸和缩放选项,未实现,未验证,无通用缩放接口,,P6,libheif/api/libheif/heif_image.h#L295
-功能,像素,区域和填充,裁剪平面、提取区域、零填充和边缘扩展,部分实现,局部验证,HEIC 编码可按平面复制边缘填充，缺通用平面编辑,crates/heif-pixels/src/i420.rs,P6,libheif/api/libheif/heif_image.h#L226
+功能,像素,区域和填充,裁剪平面、提取区域、零填充和边缘扩展,部分实现,局部验证,复制可见边缘，常规奇数尺寸的 HEIC 4:2:0 原生输入仅扩展 Y，缺通用平面编辑,crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs,P6,libheif/api/libheif/heif_image.h#L226
 功能,辅助图,Alpha 通道,关联、合成和编码透明通道及 RGBA 输出,未实现,未验证,检测到辅助图时拒绝解码,,P7,libheif/api/libheif/heif_image_handle.h#L87
 功能,辅助图,预乘 Alpha,识别、设置和转换预乘状态,未实现,未验证,无透明度语义,,P7,libheif/api/libheif/heif_image.h#L421
 功能,辅助图,深度图,枚举、解码和表示信息,未实现,未验证,缺少深度图句柄,,P7,libheif/api/libheif/heif_aux_images.h#L49
@@ -65,7 +72,7 @@
 功能,变换与派生图,实验性平铺图,上游实验 tili 接口,未实现,未验证,独立于稳定 grid 跟踪,,P8,libheif/api/libheif/heif_experimental.h#L132
 功能,变换与派生图,实验性金字塔,层级、分辨率与分组信息,未实现,未验证,缺少实验实体组,,P8,libheif/api/libheif/heif_experimental.h#L166
 功能,色彩,NCLX 读取,原色、传递函数、矩阵和范围,部分实现,局部验证,读取容器和码流字段，矩阵子集，未覆盖全部转换,crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color.rs docs/heic-decode.zh-CN.md docs/p6.zh-CN.md,P9,libheif/api/libheif/heif_color.h#L127
-功能,色彩,NCLX 写入,配置输出色彩信息与透传,部分实现,局部验证,HEIC 与 AVIF 码流固定全范围 1/13/6,crates/heif-heic/src/x265.c crates/heif-avif/src/aom.c docs/heic-encode.zh-CN.md docs/avif-encode.zh-CN.md,P9,libheif/api/libheif/heif_color.h#L268
+功能,色彩,NCLX 写入,配置输出色彩信息与透传,部分实现,局部验证,HEIC 和 AVIF 编码使用全范围 1/13/6，RGB8 无损使用 1/13/0。新接口显式写入 colr，缺通用自定义,crates/heif-heic/src/x265.c crates/heif-avif/src/aom.c docs/heic-encode.zh-CN.md docs/avif-encode.zh-CN.md crates/heif-core/src/single.rs docs/p6-encode.zh-CN.md,P9,libheif/api/libheif/heif_color.h#L268
 功能,色彩,ICC 配置,原始 profile、类型、长度和读写,未实现,未验证,无原始 ICC 接口,,P9,libheif/api/libheif/heif_color.h#L251
 功能,色彩,HDR 转 SDR,HDR 到 8 位的转换选择,未实现,未验证,HEIC、AVIF 支持 10 位输入转 RGB8，缺独立 HDR 选项与色调映射,,P9,libheif/api/libheif/heif_decoding.h#L84
 功能,色彩,内容亮度,clli 读写,未实现,未验证,缺少亮度字段,,P9,libheif/api/libheif/heif_color.h#L308

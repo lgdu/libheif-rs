@@ -328,3 +328,16 @@ fn reject_unsupported_planar_layouts_profiles_and_samples() {
         Err(Invalid("RGB8 buffer length"))
     );
 }
+
+// libheif v1.23.7 tests/encode.cc, "HEVC ispe odd size": only
+// the normal-orientation branch. fill_new_plane uses 128 for Y, U and V.
+#[test]
+fn upstream_odd_ispe_normal_orientation() {
+    let mut input = planar(121, 99, Format::I420);
+    input.bytes.fill(128);
+    let file = encode_planar(&input, EncodeMode::Lossy(80)).unwrap();
+    let item = PrimaryItem::parse(&file).unwrap();
+    assert!(item.width >= 122 && item.height >= 100);
+    let visible = decode_planar(&file).unwrap();
+    assert_eq!((visible.width, visible.height), (121, 99));
+}

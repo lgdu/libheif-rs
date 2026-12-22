@@ -77,9 +77,25 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(backend.implementation, "部分实现")
         options = {r.name: r for r in self.tables["config"] if r.group == "x265"}
         self.assertIn("medium", options["preset"].gap)
-        self.assertEqual(options["lossless"].implementation, "未实现")
+        self.assertEqual(entries["无损编码"].implementation, "部分实现")
+        for name in ("HEIC 4:4:4 解码", "HEIC 10 位编码", "AVIF 10 位编码",
+                     "HEIC RGB8 无损编码", "AVIF RGB8 无损编码",
+                     "HEIC 4:2:0 无损编码", "AVIF 4:2:0 无损编码"):
+            self.assertEqual(entries[name].implementation, "已实现")
+            self.assertEqual(entries[name].verification, "已验证")
+            self.assertIn("docs/p6-encode.zh-CN.md", entries[name].evidence)
+        params = {(r.group, r.name): r for r in self.tables["config"]}
+        for codec in ("aom", "x265"):
+            for name in ("chroma", "lossless"):
+                self.assertEqual(params[codec, name].implementation, "部分实现")
+                self.assertEqual(params[codec, name].verification, "局部验证")
+        self.assertEqual(params["aom", "lossless-alpha"].implementation, "未实现")
+        lossless, = [r for r in self.tables["api"] if r.name == "heif_encoder_set_lossless"]
+        self.assertEqual(lossless.implementation, "未实现")
+        self.assertIn("encode_lossless", lossless.gap)
         cases = {r.name: r for r in self.tables["test-cases"]}
         self.assertEqual(cases["HEVC ispe odd size"].implementation, "部分移植")
+        self.assertEqual(cases["AVIF ispe odd size"].implementation, "部分移植")
         self.assertEqual(cases["x265 rejects oversized images"].verification, "局部验证")
 
     def test_native_rows_do_not_imply_encoder_or_c_abi_support(self):

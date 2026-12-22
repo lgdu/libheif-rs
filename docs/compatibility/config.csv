@@ -70,11 +70,11 @@
 构建预设,CMakePresets.json,fuzzing,"CMAKE_BUILD_TYPE=Debug, BUILD_SHARED_LIBS=OFF, BUILD_TESTING=OFF, ENABLE_EXPERIMENTAL_FEATURES=ON, CMAKE_COMPILE_WARNING_AS_ERROR=ON, WITH_FUZZERS=ON, WITH_EXAMPLES=OFF, ENABLE_PLUGIN_LOADING=OFF, WITH_REDUCED_VISIBILITY=OFF",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L179
 编码器参数,aom,realtime,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L289
 编码器参数,aom,speed,type=integer / default_value=6 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=9 (libaom >= 3) / maximum=8 (libaom < 3),部分实现,仅源码核对,当前固定为 6,crates/heif-avif/src/aom.c,P6,libheif/plugins/encoder_aom.cc#L297
-编码器参数,aom,threads,type=integer / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=64 / default_value=hardware_concurrency，未知时 4，上限 64,部分实现,局部验证,支持 1–64 线程,crates/heif-avif/tests/encode.rs,P6,libheif/plugins/encoder_aom.cc#L315
+编码器参数,aom,threads,type=integer / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=64 / default_value=hardware_concurrency，未知时 4，上限 64,部分实现,局部验证,RGB8 有损可选 1–64 线程，其他公共编码接口固定单线程,crates/heif-avif/tests/encode.rs,P6,libheif/plugins/encoder_aom.cc#L315
 编码器参数,aom,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,部分实现,局部验证,支持 0–100 有损输入,crates/heif-avif/tests/encode.rs,P6,libheif/plugins/encoder_aom.cc#L334
-编码器参数,aom,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L347
-编码器参数,aom,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,仅源码核对,当前固定为 420,crates/heif-avif/src/aom.c,P6,libheif/plugins/encoder_aom.cc#L355
-编码器参数,aom,tune,"type=string / default_value=""auto"" / has_default=true / valid_values=""auto"", ""psnr"", ""ssim"", ""iq"", nullptr",未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L364
+编码器参数,aom,lossless,type=boolean / default_value=false / has_default=true,部分实现,局部验证,支持 RGB8 和 8/10 位 420 无损，尚无通用参数反射与其他采样输入,benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/plugins/encoder_aom.cc#L347
+编码器参数,aom,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,局部验证,RGB8 无损使用 444，其余已支持输入使用 420，缺少独立采样选项,benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/plugins/encoder_aom.cc#L355
+编码器参数,aom,tune,"type=string / default_value=""auto"" / has_default=true / valid_values=""auto"", ""psnr"", ""ssim"", ""iq"", nullptr",部分实现,仅源码核对,无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ，未开放选项,crates/heif-avif/src/aom.c,P6,libheif/plugins/encoder_aom.cc#L364
 编码器参数,aom,min-q,type=integer / default_value=0 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L373
 编码器参数,aom,max-q,type=integer / default_value=63 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L386
 编码器参数,aom,alpha-quality,type=integer / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L399
@@ -140,8 +140,8 @@
 运行时字段,heif_encoding_options,save_alpha_channel,uint8_t save_alpha_channel / 默认 true,未实现,未验证,缺少可配置字段及其默认值语义,,P7,libheif/api/libheif/heif_encoding.h#L287
 运行时字段,heif_encoding_options,macOS_compatibility_workaround,uint8_t macOS_compatibility_workaround / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_encoding.h#L292
 运行时字段,heif_encoding_options,save_two_colr_boxes_when_ICC_and_nclx_available,uint8_t save_two_colr_boxes_when_ICC_and_nclx_available / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L296
-运行时字段,heif_encoding_options,output_nclx_profile,heif_color_profile_nclx* output_nclx_profile / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L302
-运行时字段,heif_encoding_options,macOS_compatibility_workaround_no_nclx_profile,uint8_t macOS_compatibility_workaround_no_nclx_profile / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L304
+运行时字段,heif_encoding_options,output_nclx_profile,heif_color_profile_nclx* output_nclx_profile / 默认 nullptr,部分实现,局部验证,原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关,crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py,P9,libheif/api/libheif/heif_encoding.h#L302
+运行时字段,heif_encoding_options,macOS_compatibility_workaround_no_nclx_profile,uint8_t macOS_compatibility_workaround_no_nclx_profile / 默认 false,部分实现,局部验证,原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关,crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py,P9,libheif/api/libheif/heif_encoding.h#L304
 运行时字段,heif_encoding_options,image_orientation,heif_orientation image_orientation / 默认 heif_orientation_normal,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_encoding.h#L309
 运行时字段,heif_encoding_options,color_conversion_options,heif_color_conversion_options color_conversion_options,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_encoding.h#L313
 运行时字段,heif_encoding_options,prefer_uncC_short_form,uint8_t prefer_uncC_short_form / 默认 true,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_encoding.h#L318
@@ -241,10 +241,10 @@
 编码器参数,x264,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L354
 透传参数,x264,x264:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P11,libheif/plugins/encoder_x264.cc#L587
 编码器参数,x265,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,部分实现,局部验证,支持 0–100，CRF = (100 − quality) / 2，未提供参数反射,crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py docs/heic-encode.zh-CN.md,P6,libheif/plugins/encoder_x265.cc#L230
-编码器参数,x265,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_x265.cc#L243
+编码器参数,x265,lossless,type=boolean / default_value=false / has_default=true,部分实现,局部验证,支持 RGB8 和 8/10 位 420 无损，尚无通用参数反射与其他采样输入,benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/plugins/encoder_x265.cc#L243
 编码器参数,x265,preset,"type=string / default_value=""slow"" / has_default=true / valid_values=""ultrafast"", ""superfast"", ""veryfast"", ""faster"", ""fast"", ""medium"", ""slow"", ""slower"", ""veryslow"", ""placebo"", nullptr",部分实现,仅源码核对,固定为 medium，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L251
 编码器参数,x265,tune,"type=string / default_value=""ssim"" / has_default=true / valid_values=""psnr"", ""ssim"", ""grain"", ""fastdecode"", nullptr",部分实现,仅源码核对,固定为 ssim，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L260
 编码器参数,x265,tu-intra-depth,type=integer / default_value=2 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=4,部分实现,仅源码核对,固定为 2，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L269
 编码器参数,x265,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_x265.cc#L282
-编码器参数,x265,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,仅源码核对,固定为 420，未提供选择器,crates/heif-heic/src/x265.c,P6,libheif/plugins/encoder_x265.cc#L295
+编码器参数,x265,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,局部验证,RGB8 无损使用 444，其余已支持输入使用 420，缺少独立采样选项,benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md,P6,libheif/plugins/encoder_x265.cc#L295
 透传参数,x265,x265:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P6,libheif/plugins/encoder_x265.cc#L533

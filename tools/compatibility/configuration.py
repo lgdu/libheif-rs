@@ -28,6 +28,11 @@ def option_field(group, owner, name, text, origin):
         note = "两条解码路径提供 decode_with_threads，未对齐默认策略和全部后端"
         evidence = "crates/heif-avif/src/lib.rs crates/heif-heic/tests/decode.rs"
         check = "局部验证"
+    if owner == "heif_encoding_options" and name in ("output_nclx_profile",
+                                                       "macOS_compatibility_workaround_no_nclx_profile"):
+        note = "原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
+        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py"
+        check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
                check, note, evidence, phase_for(group, name), origin)
 
@@ -152,16 +157,16 @@ def encoder_parameters(data):
                 fields.append("条件 " + " && ".join(guards[line]))
             note, evidence, check = "未提供同名参数", "", "未验证"
             impl = "未实现"
-            if backend == "aom" and name in ("quality", "threads", "speed", "chroma"):
-                if name in ("speed", "chroma"):
-                    note = "当前固定为 " + {"speed": "6", "chroma": "420"}[name]
+            if backend == "aom" and name in ("quality", "threads", "speed"):
+                if name == "speed":
+                    note = "当前固定为 6"
                     evidence, check = "crates/heif-avif/src/aom.c", "仅源码核对"
                 else:
-                    note = "支持 0–100 有损输入" if name == "quality" else "支持 1–64 线程"
+                    note = "支持 0–100 有损输入" if name == "quality" else "RGB8 有损可选 1–64 线程，其他公共编码接口固定单线程"
                     evidence, check = "crates/heif-avif/tests/encode.rs", "局部验证"
                 impl = "部分实现"
             if backend == "x265":
-                fixed = {"preset": "medium", "tune": "ssim", "chroma": "420", "tu-intra-depth": "2"}
+                fixed = {"preset": "medium", "tune": "ssim", "tu-intra-depth": "2"}
                 if name in fixed:
                     note = "固定为 " + fixed[name] + "，未提供选择器"
                     evidence, impl, check = "crates/heif-heic/src/x265.c", "部分实现", "仅源码核对"
@@ -169,6 +174,16 @@ def encoder_parameters(data):
                     note = "支持 0–100，CRF = (100 − quality) / 2，未提供参数反射"
                     evidence = "crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py docs/heic-encode.zh-CN.md"
                     impl, check = "部分实现", "局部验证"
+            if backend in ("aom", "x265") and name in ("chroma", "lossless"):
+                note = {
+                    "chroma": "RGB8 无损使用 444，其余已支持输入使用 420，缺少独立采样选项",
+                    "lossless": "支持 RGB8 和 8/10 位 420 无损，尚无通用参数反射与其他采样输入",
+                }[name]
+                evidence = "benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md"
+                impl, check = "部分实现", "局部验证"
+            if backend == "aom" and name == "tune":
+                note = "无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ，未开放选项"
+                evidence, impl, check = "crates/heif-avif/src/aom.c", "部分实现", "仅源码核对"
             if "0" in guards[line]:
                 impl, check, note = "未实现", "上游停用", "上游 #if 0"
             yield Row("编码器参数", backend, name, " / ".join(fields), impl, check,
@@ -180,10 +195,10 @@ def encoder_parameters(data):
 
 def codecs(data):
     paths = {
-        ("HEIC", "编码", "x265"): ("8 位 4:2:0 有损单图，build ≥ 199 按可见尺寸选择 CTU", "p6", "P6"),
-        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0 和 4:2:2 主图，支持对齐裁剪、RGB8、连续和借用平面", "p6-planes", "P6"),
+        ("HEIC", "编码", "x265"): ("8/10 位 4:2:0 有损及无损、RGB8 无损，build ≥ 199 按可见尺寸选择 CTU", "p6-encode", "P6"),
+        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面", "p6-encode", "P6"),
         ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面", "p6-planes", "P6"),
-        ("AVIF", "编码", "libaom"): ("8 位有损单图，固定 4:2:0", "avif-encode", "P6"),
+        ("AVIF", "编码", "libaom"): ("8/10 位 4:2:0 有损及无损、RGB8 无损单图", "p6-encode", "P6"),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| Format", "|:")):

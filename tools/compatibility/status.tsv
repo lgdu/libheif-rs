@@ -1,8 +1,8 @@
 # 表	类别	模块	条目	上游位置	实现状态	验证状态	Rust 对应或差距	本仓库证据	计划
 # 从生成表复制类别、模块、条目和上游位置。仅在有独立证据时覆盖自动提取的默认状态。
-test-cases	Catch2	encode	AVIF ispe odd size	tests/encode.cc#L157	未移植	未在 Rust 运行	complete_avif_and_odd_size_round_trip 验证了奇数尺寸，仍需复用上游输入并对齐 ispe 断言	crates/heif-avif/tests/encode.rs	P6
-test-targets	CTest	libheif	encode	tests/CMakeLists.txt#L110	部分移植	局部验证	P5 覆盖 HEVC 正常方向的奇数尺寸和超限输入，其他断言待移植	crates/heif-heic/tests/encode.rs	P6
-test-cases	Catch2	encode	HEVC ispe odd size	tests/encode.cc#L145	部分移植	局部验证	121×99 写入 122×100，普通方向已验证，旋转 90° 与 180° 待补	crates/heif-heic/tests/encode.rs	P8
+test-cases	Catch2	encode	AVIF ispe odd size	tests/encode.cc#L157	部分移植	局部验证	普通方向的 121×99 平面均填 128，验证 ispe 下限和可见尺寸，旋转路径待补	crates/heif-avif/tests/encode.rs	P8
+test-targets	CTest	libheif	encode	tests/CMakeLists.txt#L110	部分移植	局部验证	HEVC 和 AVIF 普通方向的奇数尺寸及 x265 超限输入，其他断言待移植	crates/heif-heic/tests/encode.rs crates/heif-avif/tests/encode.rs	P6
+test-cases	Catch2	encode	HEVC ispe odd size	tests/encode.cc#L145	部分移植	局部验证	普通方向的 121×99 平面均填 128，验证 122×100 下限和可见尺寸，旋转 90° 与 180° 待补	crates/heif-heic/tests/encode.rs	P8
 test-cases	Catch2	encode	x265 rejects oversized images	tests/encode.cc#L170	部分移植	局部验证	16384×8705 在分配前返回 Limit，未覆盖原版单色平面及 C 错误子码	crates/heif-heic/tests/encode.rs	P6
-test-cases	Catch2	encode_hevc_bitdepth	HEVC images with 16 bits per sample are refused	tests/encode_hevc_bitdepth.cc#L148	未移植	未在 Rust 运行	编码 API 仅接受 RGB8，尚无等价的 16 位输入对象		P6
-test-cases	Catch2	hevc_brands	brands of an HEVC image follow its profile	tests/hevc_brands.cc#L327	未移植	未在 Rust 运行	已检查实际 x265 单图的 heic、mif1 和 miaf，尚未移植上游多种 profile 的替换测试	crates/heif-heic/tests/encode.rs	P6
+test-cases	Catch2	encode_hevc_bitdepth	HEVC images with 16 bits per sample are refused	tests/encode_hevc_bitdepth.cc#L148	未移植	未在 Rust 运行	支持 10 位有效样本，尚无等价的 16 位有效输入对象		P6
+test-cases	Catch2	hevc_brands	brands of an HEVC image follow its profile	tests/hevc_brands.cc#L327	未移植	未在 Rust 运行	已检查实际 x265 单图的 heic、heix、mif1 和 miaf，尚未移植上游多种 profile 的替换测试	crates/heif-heic/tests/encode.rs	P6
