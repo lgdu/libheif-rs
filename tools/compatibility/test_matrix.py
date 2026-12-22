@@ -59,7 +59,12 @@ class MatrixTests(unittest.TestCase):
         entries = {r.name: r for r in self.tables["features"]}
         self.assertEqual(entries["HEIC 编码"].verification, "已验证")
         self.assertIn("64", entries["HEIC 编码"].detail)
-        self.assertEqual(entries["HEIC 小图编码"].verification, "差异复现")
+        for name in ("HEIC 小图编码", "AVIF 10 位解码", "AVIF 4:4:4 解码"):
+            self.assertEqual(entries[name].implementation, "已实现")
+            self.assertEqual(entries[name].verification, "已验证")
+            self.assertIn("docs/p6.zh-CN.md", entries[name].evidence)
+        self.assertIn("199", entries["HEIC 小图编码"].detail)
+        self.assertEqual(entries["平面输出"].implementation, "部分实现")
         backend, = [r for r in self.tables["codecs"] if r.name == "x265"]
         self.assertEqual(backend.implementation, "部分实现")
         options = {r.name: r for r in self.tables["config"] if r.group == "x265"}

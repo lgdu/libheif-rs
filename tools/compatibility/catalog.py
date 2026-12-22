@@ -120,8 +120,13 @@ relate("item_get_transformation_properties item_get_property_transform_crop_bord
        "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height "
        "image_get_plane_readonly image_get_plane_readonly2",
-       "产品解码只返回带宽高的紧密 RGB8 数组，缺少通用通道视图", "crates/heif-pixels/src/lib.rs")
-relate("decode_image", "两种单图解码入口，固定 RGB8 输出", "crates/heif-avif/src/lib.rs")
+       "AVIF 可返回紧密 YUV 平面，两种解码都支持 RGB8，缺少通用通道视图",
+       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs")
+relate("decode_image", "AVIF 支持 RGB8 和原生平面，HEIC 固定 RGB8，缺通用选项",
+       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
+relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
+       "AVIF 可按 Format 查询采样字节数和有效位，缺通用按通道查询",
+       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs")
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_image encoder_set_lossy_quality",

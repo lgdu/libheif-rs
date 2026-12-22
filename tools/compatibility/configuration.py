@@ -180,9 +180,9 @@ def encoder_parameters(data):
 
 def codecs(data):
     paths = {
-        ("HEIC", "编码", "x265"): ("8 位 4:2:0 有损单图，固定 CTU 64", "heic-encode", "P6"),
+        ("HEIC", "编码", "x265"): ("8 位 4:2:0 有损单图，build ≥ 199 按可见尺寸选择 CTU", "p6", "P6"),
         ("HEIC", "解码", "libde265"): ("8 位主图，可用受限 clap", "heic-decode", "P6"),
-        ("AVIF", "解码", "dav1d"): ("8 位主图，固定 RGB8 输出", "avif-decode", "P6"),
+        ("AVIF", "解码", "dav1d"): ("8/10 位 4:2:0 和 8 位 4:4:4 单图，输出 RGB8 或原生平面", "p6", "P6"),
         ("AVIF", "编码", "libaom"): ("8 位有损单图，固定 4:2:0", "avif-encode", "P6"),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):

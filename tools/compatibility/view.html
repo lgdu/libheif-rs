@@ -65,7 +65,10 @@ function options(id, entries) {
 }
 options("table", [["", "全部清单"], ...Object.entries(data.names)]);
 for (const [id, index] of [["impl",4], ["check",5]]) {
-  options(id, [["", "全部"], ...[...new Set(all.map(([, r]) => r[index]))].map(x => [x,x])]);
+  const values = new Set(all.map(([, r]) => r[index]));
+  // The card for reproduced differences must also select an empty result.
+  if (id === "check") values.add("差异复现");
+  options(id, [["", "全部"], ...[...values].map(x => [x,x])]);
 }
 options("phase", [["", "全部"], ...Array.from({length:13}, (_,i) => ["P"+(i+1),"P"+(i+1)])]);
 function node(parent, tag, text, cls) {

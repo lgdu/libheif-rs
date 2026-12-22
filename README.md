@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. AVIF also supports 10-bit 4:2:0 and 8-bit 4:4:4. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -55,7 +55,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Both decoders expect a single coded primary picture without auxiliary images, grid composition, rotation or mirroring. HEIC also handles an integer clean aperture aligned to the 4:2:0 chroma grid, including odd display dimensions. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
-See the [HEIC results and supported inputs](docs/heic-decode.zh-CN.md) and [AVIF results](docs/avif-decode.zh-CN.md).
+For AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains consecutive Y, U and V planes with tightly packed rows. For 10-bit AVIF, read the low ten bits of each little-endian 16-bit word. No HDR tone mapping is applied.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = std::fs::read("photo.avif")?;
+    let image = heif_avif::decode_planar(&file)?;
+    println!("{} × {} {:?}", image.width, image.height, image.format);
+    Ok(())
+}
+```
+
+See [HEIC decoding](docs/heic-decode.zh-CN.md), [AVIF 8-bit 4:2:0](docs/avif-decode.zh-CN.md) and [the additional AVIF formats](docs/p6.zh-CN.md).
 
 ## Encode a HEIC image
 
@@ -77,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Use `encode_with_threads(rgb, width, height, quality, threads)` for 1–64 threads. Quality 0–100 is lossy. The benchmark explicitly selects `medium` in upstream libheif to match the fixed Rust preset. Upstream defaults to `slow`. Odd dimensions and small images use edge replication and a clean aperture. The encoder uses a fixed 64×64 coding tree unit (CTU) for process-wide x265 compatibility. Files with either edge below 64 pixels can differ from upstream. See [HEIC results and limits](docs/heic-encode.zh-CN.md).
+Use `encode_with_threads(rgb, width, height, quality, threads)` for 1–64 threads. Quality 0–100 is lossy. The benchmark explicitly selects `medium` in upstream libheif to match the fixed Rust preset. Upstream defaults to `slow`. Odd dimensions and small images use edge replication and a clean aperture. With x265 build 199 (3.5) or newer, the encoder matches libheif's 16, 32 or 64 pixel coding tree unit (CTU) based on the shorter visible edge. Older builds keep CTU 64 and can produce different files for small images. See [HEIC encoding](docs/heic-encode.zh-CN.md) and [small-image results](docs/p6.zh-CN.md).
 
 ## Encode an AVIF image
 
@@ -113,9 +124,9 @@ benchmarks/libheif/build.sh
 python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 ```
 
-For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
+For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. Use opaque still images within the format limits above. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
-For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, I420 and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
+For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, native planes (I420, I010 or I444) and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
 
 ```sh
 cargo build --release --locked -p heif-heic -p heif-avif --features bench --examples
@@ -124,7 +135,7 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --corpus /pa
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /path/to/avif
 ```
 
-Run the [HEIC](docs/heic-encode.zh-CN.md) and [AVIF](docs/avif-encode.zh-CN.md) encode comparisons separately. Both check complete file identity and compare decoded RGB PSNR and SSIM against the same input. FFmpeg independently decodes the extracted HEVC stream or the AVIF file. For matched HEIC settings, both dimensions must be at least 64. Local RGB input accepts JPEG, PNG and PPM files.
+Run the [HEIC](docs/heic-encode.zh-CN.md) and [AVIF](docs/avif-encode.zh-CN.md) encode comparisons separately. Both check complete file identity and compare decoded RGB PSNR and SSIM against the same input. FFmpeg independently decodes the extracted HEVC stream or the AVIF file. Use x265 build 199 or newer for paired HEIC tests with either dimension below 64. Local RGB input accepts JPEG, PNG and PPM files.
 
 ```sh
 sudo apt-get install -y python3-numpy python3-pil ffmpeg
@@ -134,6 +145,8 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --rgb-dir /p
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 1920x1080
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /path/to/rgb
 ```
+
+To repeat the [P6 comparisons](docs/p6.zh-CN.md), build both sets of workers above and run `taskset -c 1 python3 benchmarks/libheif/p6.py --output bench-results/p6`. Choose an available logical CPU and a fresh output directory. The script generates its own AVIF and HEIC inputs.
 
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
 
@@ -145,7 +158,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6](docs/p6.zh-CN.md) 新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 
