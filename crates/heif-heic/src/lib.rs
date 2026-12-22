@@ -3,8 +3,9 @@
 //! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
 //! Rust reads the container, validates HEVC framing and returns RGB8 or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
-//! feature adds lossy and lossless encoding with x265 for full-range 8- and
-//! 10-bit inputs in those layouts, plus RGB8. No libheif linkage is required.
+//! feature adds lossy and lossless encoding for full-range inputs in those
+//! layouts and bit depths, plus RGB8. The installed x265 must support the
+//! requested bit depth. No libheif linkage is required.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;

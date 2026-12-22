@@ -22,8 +22,8 @@ static unsigned iq_level(unsigned q) {
 #define CHECK(call) do { NATIVE(error = (call)); if (error) goto done; } while (0)
 #define CONTROL(id, value) CHECK(aom_codec_control(&ctx, id, value))
 
-// Matches heif_pixels::Format::chroma_id. AV1 signals monochrome with
-// profile 0 and both subsampling flags set, but only the Y plane exists.
+// Matches heif_pixels::Format::chroma_id. Monochrome signals both
+// subsampling flags, but only the Y plane exists.
 enum { MONO = 0, I420 = 1, I422 = 2, I444 = 3 };
 
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
@@ -31,7 +31,7 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
                 void (*packet)(void *, const uint8_t *, size_t),
                 void *output, Timing *timing) {
     (void)timing;
-    const int high = depth == 10;
+    const int high = depth == 10 || depth == 12;
     if (chroma > I444 || (!high && depth != 8) ||
         (identity && (chroma != I444 || high || !lossless)) ||
         (high && (uintptr_t)pixels % _Alignof(uint16_t))) return -1;
@@ -43,6 +43,11 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     aom_codec_enc_cfg_t cfg;
     aom_codec_err_t error;
     NATIVE(iface = aom_codec_av1_cx());
+    if (high) {
+        aom_codec_caps_t caps;
+        NATIVE(caps = aom_codec_get_caps(iface));
+        if (!(caps & AOM_CODEC_CAP_HIGHBITDEPTH)) return -1;
+    }
     NATIVE(error = aom_codec_enc_config_default(iface, &cfg, AOM_USAGE_ALL_INTRA));
     if (error) return -1;
     cfg.g_w = w;
@@ -52,9 +57,10 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     cfg.g_threads = threads;
     cfg.kf_mode = AOM_KF_DISABLED;
     cfg.kf_max_dist = 0;
-    cfg.g_profile = chroma == I444 ? 1 : chroma == I422 ? 2 : 0;
+    // Professional profile is required for every 12-bit input and for 4:2:2.
+    cfg.g_profile = (depth == 12 || chroma == I422) ? 2 : chroma == I444 ? 1 : 0;
     cfg.monochrome = chroma == MONO;
-    cfg.g_bit_depth = high ? AOM_BITS_10 : AOM_BITS_8;
+    cfg.g_bit_depth = (aom_bit_depth_t)depth;
     cfg.g_input_bit_depth = depth;
     cfg.g_timebase = (aom_rational_t){1,25};
     cfg.rc_end_usage = AOM_Q;

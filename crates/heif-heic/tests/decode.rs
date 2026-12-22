@@ -657,19 +657,14 @@ const PROBES_12: [Probe12; 4] = [
 
 impl Probe12 {
     fn file(&self) -> Vec<u8> {
-        // The writer supports an 8/10-bit pixi. Use its high-depth container
-        // layout, then set pixi to the actual depth of the 12-bit NALs.
-        let mut file = heif_core::SingleImage::Heic {
+        heif_core::SingleImage::Heic {
             config: hex(self.config).try_into().unwrap(),
             parameters: [&hex(self.vps), &hex(self.sps), &hex(self.pps)],
             nals: &[&hex(self.idr)],
             padded_size: (64, 64),
         }
-        .mux_planar(5, 3, 10, self.format.chroma_id())
-        .unwrap();
-        let depth = payload(&file, b"pixi") + 5;
-        file[depth..depth + self.format.plane_count()].fill(12);
-        file
+        .mux_planar(5, 3, 12, self.format.chroma_id())
+        .unwrap()
     }
 
     fn expected(&self, left: usize, top: usize, width: usize, height: usize) -> Vec<u8> {

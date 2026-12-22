@@ -52,14 +52,19 @@ pub(super) fn avif(
     // libheif keeps position 2 (colocated) for both 4:2:2 and 4:4:4
     // in av1C. Only 4:2:0 carries a position in the AV1 sequence header.
     let format = encoding.format();
-    let (profile, sampling) = match format {
-        Format::I400 | Format::I400p10 => (0, 0x1c),
-        Format::I420 | Format::I420p10 => (0, 0x0c),
-        Format::I422 | Format::I422p10 => (2, 0x0a),
-        Format::I444 | Format::I444p10 => (1, 0x02),
+    let (base_profile, sampling) = match format {
+        Format::I400 | Format::I400p10 | Format::I400p12 => (0, 0x1c),
+        Format::I420 | Format::I420p10 | Format::I420p12 => (0, 0x0c),
+        Format::I422 | Format::I422p10 | Format::I422p12 => (2, 0x0a),
+        Format::I444 | Format::I444p10 | Format::I444p12 => (1, 0x02),
+    };
+    // high_bitdepth and twelve_bit accompany the AV1 Professional profile.
+    let (profile, flags) = match format.bit_depth() {
+        8 => (base_profile, sampling),
+        10 => (base_profile, sampling | 0x40),
+        12 => (2, sampling | 0x60),
         _ => return Err(EncodeError::Packet),
     };
-    let flags = sampling | if format.bit_depth() == 10 { 0x40 } else { 0 };
     let seq_level = level(payload, profile).ok_or(EncodeError::Packet)?;
     let image = SingleImage::Avif {
         config: [0x81, (profile << 5) | seq_level, flags, 0],

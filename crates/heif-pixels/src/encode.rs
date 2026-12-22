@@ -8,7 +8,7 @@ use std::borrow::Cow;
 pub enum EncodeMode {
     /// Quality from 0 to 100 inclusive.
     Lossy(u8),
-    /// Preserve every input sample, including the low bits of 10-bit inputs.
+    /// Preserve every input sample, including the low bits of 10- and 12-bit inputs.
     Lossless,
 }
 
@@ -45,7 +45,7 @@ fn reserve(size: usize) -> Result<Vec<u8>, PixelError> {
 }
 
 /// Validate tightly packed Y/U/V and return the codec layout. Borrow when
-/// possible. The C bridges read 10-bit samples as aligned native-endian words.
+/// possible. The C bridges read 10- and 12-bit samples as aligned native-endian words.
 #[doc(hidden)]
 pub fn prepare_420(
     data: &[u8],
@@ -55,7 +55,7 @@ pub fn prepare_420(
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Cow<'_, [u8]>, PixelError> {
-    if !matches!(format, Format::I420 | Format::I420p10) {
+    if !matches!(format, Format::I420 | Format::I420p10 | Format::I420p12) {
         return Err(PixelError::Layout);
     }
     prepare_planar(data, width, height, format, padded_width, padded_height)
@@ -73,9 +73,6 @@ pub fn prepare_planar(
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Cow<'_, [u8]>, PixelError> {
-    if format.bit_depth() == 12 {
-        return Err(PixelError::Layout);
-    }
     let (w, h, stride, rows) = geometry(width, height, padded_width, padded_height)?;
     let tight = (w, h) == (stride, rows);
     let (dx, dy) = (format.chroma_divisor(), format.chroma_divisor_y());
@@ -89,7 +86,9 @@ pub fn prepare_planar(
         return Err(PixelError::Layout);
     }
     // Check the high bytes in one vectorizable pass before calling either codec.
-    if bytes == 2 && !valid_ten(data) {
+    if (format.bit_depth() == 10 && !valid_ten(data))
+        || (format.bit_depth() == 12 && !valid_twelve(data))
+    {
         return Err(PixelError::Layout);
     }
     let aligned = |p: &[u8]| p.as_ptr().align_offset(2) == 0;
@@ -154,15 +153,25 @@ fn append_plane(
 /// Accept only complete little-endian words in the range 0..=1023.
 #[doc(hidden)]
 pub fn valid_ten(data: &[u8]) -> bool {
+    valid_words::<1023>(data)
+}
+
+/// Accept only complete little-endian words in the range 0..=4095.
+#[doc(hidden)]
+pub fn valid_twelve(data: &[u8]) -> bool {
+    valid_words::<4095>(data)
+}
+
+fn valid_words<const MAX: u16>(data: &[u8]) -> bool {
     if data.len() % 2 != 0 {
         return false;
     }
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: the processor supports AVX2 and the length is even.
-        return unsafe { crate::i420::avx2::valid_ten(data) };
+        return unsafe { crate::i420::avx2::valid_words::<MAX>(data) };
     }
-    data.chunks_exact(2).all(|pair| pair[1] <= 3)
+    data.chunks_exact(2).all(|pair| pair[1] <= (MAX >> 8) as u8)
 }
 
 /// Replicate only the final column and row of Y for an even HEVC frame.
@@ -298,14 +307,44 @@ mod tests {
     }
 
     #[test]
+    fn twelve_bit_boundaries_and_odd_chroma() {
+        for n in [1, 15, 16, 17, 31, 32, 33, 255] {
+            let mut data = [0xff, 0x0f].repeat(n);
+            assert!(valid_twelve(&data));
+            assert!(!valid_twelve(&data[1..]));
+            for pos in (1..data.len()).step_by(2) {
+                data[pos] = 0x10;
+                assert!(!valid_twelve(&data));
+                data[pos] = 0x0f;
+            }
+        }
+        let src = [4095u16, 1024, 5, 2048, 6, 2050, 7];
+        let mut bytes: Vec<_> = src.into_iter().flat_map(u16::to_le_bytes).collect();
+        let packed = prepare_420(&bytes, 3, 1, Format::I420p12, 4, 2).unwrap();
+        let expected: Vec<_> = [4095u16, 1024, 5, 5, 4095, 1024, 5, 5, 2048, 6, 2050, 7]
+            .into_iter()
+            .flat_map(u16::to_ne_bytes)
+            .collect();
+        assert_eq!(packed.as_ref(), expected);
+        bytes[13] = 16;
+        assert!(matches!(
+            prepare_420(&bytes, 3, 1, Format::I420p12, 4, 2),
+            Err(PixelError::Layout)
+        ));
+    }
+
+    #[test]
     fn visible_planar_shapes_and_edge_samples() {
         for (fmt, count, uv_width) in [
             (Format::I400, 1, 0),
             (Format::I400p10, 1, 0),
+            (Format::I400p12, 1, 0),
             (Format::I422, 3, 2),
             (Format::I422p10, 3, 2),
+            (Format::I422p12, 3, 2),
             (Format::I444, 3, 3),
             (Format::I444p10, 3, 3),
+            (Format::I444p12, 3, 3),
         ] {
             let mut src = Vec::new();
             let mut expected = Vec::new();
@@ -314,11 +353,12 @@ mod tests {
                 let pitch = if width == 2 { 3 } else { 6 };
                 let value = |x: usize, y: usize| {
                     let v = 30 * plane + 5 * y + x;
-                    if fmt.bit_depth() == 8 {
-                        v as u16
-                    } else {
-                        v as u16 + 700
-                    }
+                    v as u16
+                        + match fmt.bit_depth() {
+                            10 => 700,
+                            12 => 4000,
+                            _ => 0,
+                        }
                 };
                 for y in 0..3 {
                     for x in 0..width {

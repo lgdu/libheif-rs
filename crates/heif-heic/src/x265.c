@@ -26,6 +26,18 @@ const char *heif_rs_x265_version(void) {
 }
 #endif
 
+// Resolve once per operation, before Rust expands a caller-owned frame.
+// The library owns the returned dispatch table for the selected depth.
+const x265_api *heif_rs_x265_api(unsigned depth, Timing *timing) {
+    (void)timing;
+    if (depth != 8 && depth != 10 && depth != 12) return NULL;
+    const x265_api *api;
+    NATIVE(api = x265_api_get((int)depth));
+    if (!api || api->bit_depth != (int)depth || api->sizeof_param != sizeof(x265_param) ||
+        api->sizeof_picture != sizeof(x265_picture)) return NULL;
+    return api;
+}
+
 // The encoder owns these payloads only until its next encode or close.
 // Convert Annex B to borrowed NALs, then finish the Rust mux synchronously.
 static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *output,
@@ -52,7 +64,8 @@ static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *outpu
     return 0;
 }
 
-int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_size,
+int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
+                 const uint8_t *uv, size_t uv_size,
                  const Options *options, Packet packet, void *output, Timing *timing) {
     (void)timing;
     if (!options) return -1;
@@ -61,7 +74,7 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     unsigned depth = options->depth;
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || threads < 1 || threads > 64 || options->lossless > 1 ||
-        (depth != 8 && depth != 10) || (depth == 10 && ((uintptr_t)y & 1)) ||
+        !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
         options->identity > 1 || (options->identity &&
         (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
     // libheif rounds both axes even before x265, even for monochrome and
@@ -78,7 +91,7 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     size_t chroma = csp == X265_CSP_I400 ? 0 :
                     uv_stride * (csp == X265_CSP_I420 ? height / 2 : height);
     if (y_size != luma || uv_size != 2 * chroma ||
-        (chroma && (!uv || (depth == 10 && ((uintptr_t)uv & 1))))) return -1;
+        (chroma && (!uv || (depth > 8 && ((uintptr_t)uv & 1))))) return -1;
 
     // libheif chooses CTU from the visible dimensions, before padding.
     // x265 2.5 release notes, Encoder enhancements #4, document per-instance
@@ -90,10 +103,6 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     if (shorter < 64) ctu = shorter < 32 ? "16" : "32";
 #endif
 
-    const x265_api *api;
-    NATIVE(api = x265_api_get((int)depth));
-    if (!api || api->bit_depth != (int)depth || api->sizeof_param != sizeof(x265_param) ||
-        api->sizeof_picture != sizeof(x265_picture)) return -1;
     x265_param *p;
     NATIVE(p = api->param_alloc());
     if (!p) return -1;
@@ -103,7 +112,9 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     NATIVE(error = api->param_default_preset(p, "medium", "ssim"));
     if (error) goto done;
     // Match the plugin's order: apply the profile before setting chroma.
-    NATIVE(error = api->param_apply_profile(p, depth == 10 ? "main10-intra" : "mainstillpicture"));
+    const char *profile = depth == 12 ? "main12-intra" :
+                          depth == 10 ? "main10-intra" : "mainstillpicture";
+    NATIVE(error = api->param_apply_profile(p, profile));
     if (error) goto done;
     p->totalFrames = 1;
     p->internalCsp = csp;
@@ -130,11 +141,11 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     }
     // x265 API docs ("Encoder" and "--copy-pic"): in copy mode encode
     // copies all input planes on submission. Keep the original lifetime
-    // for older ABIs and the established RGB and 4:2:0 paths.
+    // for older ABIs and the original RGB and 8/10-bit 4:2:0 paths.
     int release_input = 0;
 #if X265_BUILD >= 199
     p->bCopyPicToFrame = 1;
-    release_input = options->chroma != 1 && !options->identity;
+    release_input = (options->chroma != 1 || depth == 12) && !options->identity;
 #endif
     NATIVE(encoder = api->encoder_open(p));
     if (!encoder) goto done;

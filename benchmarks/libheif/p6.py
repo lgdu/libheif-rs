@@ -99,17 +99,18 @@ def heic(path, fmt, w, h, pattern):
 
 
 def prepare(directory, suite="first"):
-    if suite in ("fourth", "fifth-encode", "sixth-encode"):
+    if suite in ("fourth", "fifth-encode", "sixth-encode", "eighth-encode"):
         pictures, settings = ENCODE_PICTURES, ENCODE_MODES
         codecs = ("avif", "heic")
         if suite != "fourth":
             pictures = NATIVE_PICTURES
             if suite == "sixth-encode":
                 pictures, codecs = ODD_PICTURES, ("heic",)
-            settings = tuple((fmt, lossless) for fmt in NATIVE_FORMATS for lossless in (False, True))
+            inputs = TWELVE_BIT if suite == "eighth-encode" else NATIVE_FORMATS
+            settings = tuple((fmt, lossless) for fmt in inputs for lossless in (False, True))
         for w, h, pattern in pictures:
             # Rotate the HEIC order to avoid assigning all of the larger
-            # 10-bit inputs to one CPU when running with four lanes.
+            # inputs to one CPU when running with four lanes.
             for codec in codecs:
                 modes = settings if codec == "avif" else settings[::-1]
                 for fmt, lossless in modes:
@@ -119,11 +120,12 @@ def prepare(directory, suite="first"):
                         options.append("--lossless")
                     spec = {"width": w, "height": h, "input_format": fmt,
                             "lossless": lossless, "pattern": pattern}
-                    if suite == "sixth-encode":
-                        yield name, "heic-encode", options, dict(spec, path="read-only")
+                    compare_buffers = suite in ("sixth-encode", "eighth-encode")
+                    if compare_buffers:
+                        spec["path"] = "read-only"
+                    yield name, codec + "-encode", options, spec
+                    if compare_buffers and codec == "heic":
                         yield "in-place-" + name, "heic-encode", [*options, "--in-place"], dict(spec, path="in-place")
-                    else:
-                        yield name, codec + "-encode", options, spec
         return
     if suite == "first":
         formats = (("avif", "yuv420p10le", PICTURES), ("avif", "yuv444p", PICTURES))
@@ -307,18 +309,19 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
     parser.add_argument("--suite", default="first",
                         choices=("first", "second", "third", "fourth", "fifth-encode", "fifth-decode",
-                                 "sixth-encode", "sixth-decode", "seventh-decode"),
+                                 "sixth-encode", "sixth-decode", "seventh-decode", "eighth-encode"),
                         help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
                              "third tests monochrome, 422 and all 10-bit planar outputs; "
                              "fourth tests high bit depth and lossless encoding; "
                              "fifth-encode tests native monochrome, 422 and 444; "
                              "fifth-decode tests HEIC 444 in all output modes; "
                              "sixth compares odd HEIC input padding or reusable 444 decode buffers; "
-                             "seventh-decode tests 12-bit HEIC and AVIF in all four output modes")
+                             "seventh-decode tests 12-bit HEIC and AVIF in all four output modes; "
+                             "eighth-encode tests 12-bit HEIC and AVIF, including HEIC in-place")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
     parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
-                        "jobs in suites three to seven, e.g. 1,2,4. Default: sequential, inherit affinity")
+                        "jobs in suites three to eight, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -328,7 +331,7 @@ def main():
             parser.error("--cpus requires comma-separated CPU IDs")
         if (args.suite in ("first", "second") or len(set(cpus)) != len(cpus)
                 or not set(cpus) <= os.sched_getaffinity(0)):
-            parser.error("--cpus requires suite three to seven and distinct, available CPUs")
+            parser.error("--cpus requires suite three to eight and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)

@@ -2,7 +2,7 @@
 //! Decode an opaque static AVIF primary picture into RGB8 or planar YUV
 //! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
 //! each at 8, 10 or 12 bits. The optional `encode` feature adds lossy and
-//! lossless encoding of 8- or 10-bit planes or RGB8 with libaom.
+//! lossless encoding of these planes or RGB8 with libaom.
 //! Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 

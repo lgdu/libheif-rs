@@ -48,12 +48,16 @@ fn parse_request(input: &str, quality: u8) -> Result<Request, &'static str> {
     let format = match format {
         "gray" => Format::I400,
         "gray10le" => Format::I400p10,
+        "gray12le" => Format::I400p12,
         "yuv420p" => Format::I420,
         "yuv420p10le" => Format::I420p10,
+        "yuv420p12le" => Format::I420p12,
         "yuv422p" => Format::I422,
         "yuv422p10le" => Format::I422p10,
+        "yuv422p12le" => Format::I422p12,
         "yuv444p" => Format::I444,
         "yuv444p10le" => Format::I444p10,
+        "yuv444p12le" => Format::I444p12,
         _ => return Err("invalid native format"),
     };
     Ok(Request::Planar(format, mode))

@@ -17,7 +17,7 @@ PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le", (12, 0): "yuv420p12l
                  (8, 3): "gray", (10, 3): "gray10le", (12, 3): "gray12le"}
 NATIVE_LAYOUT = {fmt: info for info, fmt in PLANE_FORMATS.items()}
 # Wider decode fixtures must not silently extend Rust encoder acceptance.
-ENCODE_FORMATS = tuple(fmt for fmt, (depth, _) in NATIVE_LAYOUT.items() if depth in (8, 10))
+ENCODE_FORMATS = tuple(fmt for fmt, (depth, _) in NATIVE_LAYOUT.items() if depth in (8, 10, 12))
 
 
 def plane_sizes(size, fmt):

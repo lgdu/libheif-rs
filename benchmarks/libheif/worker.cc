@@ -115,8 +115,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     const bool mono = (fixture && task.mode.rfind("gray", 0) == 0) || fmt.substr(0, 4) == "gray";
     const bool is422 = (fixture && task.mode.rfind("422", 0) == 0) || fmt.substr(0, 6) == "yuv422";
     const bool is444 = (fixture && task.mode.rfind("444", 0) == 0) || fmt.substr(0, 6) == "yuv444";
-    // 12-bit is restricted to reference-only HEIC fixture generation.
-    const int depth = fixture && task.mode.find("12") != std::string::npos ? 12 :
+    const int depth = (fixture || native) && task.mode.find("12") != std::string::npos ? 12 :
                       (fixture || native) && task.mode.find("10") != std::string::npos ? 10 : 8;
     const bool planar = task.mode == "i420" || fixture || native, extracting = task.mode == "capture";
     if (width <= 0 || height <= 0) throw BenchError("invalid input dimensions");

@@ -47,31 +47,35 @@ const YUV: Nclx = Nclx {
 };
 
 // AV1 configuration for the small reference images (level 2.0).
-const PLANAR_CASES: [(Format, [u8; 4]); 8] = [
+const PLANAR_CASES: [(Format, [u8; 4]); 12] = [
     (Format::I400, [0x81, 0, 0x1c, 0]),
     (Format::I400p10, [0x81, 0, 0x5c, 0]),
+    (Format::I400p12, [0x81, 0x40, 0x7c, 0]),
     (Format::I420, [0x81, 0, 0x0c, 0]),
     (Format::I420p10, [0x81, 0, 0x4c, 0]),
+    (Format::I420p12, [0x81, 0x40, 0x6c, 0]),
     (Format::I422, [0x81, 0x40, 0x0a, 0]),
     (Format::I422p10, [0x81, 0x40, 0x4a, 0]),
+    (Format::I422p12, [0x81, 0x40, 0x6a, 0]),
     (Format::I444, [0x81, 0x20, 0x02, 0]),
     (Format::I444p10, [0x81, 0x20, 0x42, 0]),
+    (Format::I444p12, [0x81, 0x40, 0x62, 0]),
 ];
 
 fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
     let chroma = match format {
-        Format::I400 | Format::I400p10 => 0,
-        Format::I420 | Format::I420p10 => width.div_ceil(2) * height.div_ceil(2),
-        Format::I422 | Format::I422p10 => width.div_ceil(2) * height,
-        Format::I444 | Format::I444p10 => width * height,
-        _ => unreachable!("the encoder supports 8- and 10-bit planes"),
+        Format::I400 | Format::I400p10 | Format::I400p12 => 0,
+        Format::I420 | Format::I420p10 | Format::I420p12 => width.div_ceil(2) * height.div_ceil(2),
+        Format::I422 | Format::I422p10 | Format::I422p12 => width.div_ceil(2) * height,
+        Format::I444 | Format::I444p10 | Format::I444p12 => width * height,
     };
     let samples = width * height + 2 * chroma;
     let mut bytes = Vec::new();
     for i in 0..samples {
         // Include full-scale values and nonzero low bits in each plane.
-        let value = (1023 - (i * 73 + i / 5) % 1024) as u16;
-        if format.bit_depth() == 10 {
+        let levels = 1 << format.bit_depth().max(10);
+        let value = (levels - 1 - (i * 73 + i / 5) % levels) as u16;
+        if format.bit_depth() > 8 {
             bytes.extend_from_slice(&value.to_le_bytes());
         } else {
             bytes.push((value >> 2) as u8);
@@ -87,36 +91,19 @@ fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
 }
 
 #[test]
-fn reject_12bit_input_before_preparing_or_encoding_planes() {
-    for (format, samples) in [
-        (Format::I400p12, 15),
-        (Format::I420p12, 27),
-        (Format::I422p12, 33),
-        (Format::I444p12, 45),
-    ] {
-        let mut image = PlanarImage {
-            width: 5,
-            height: 3,
-            source_color: YUV,
-            format,
-            bytes: vec![0; samples * 2],
-        };
-        let error = EncodeError::Invalid("encoding bit depth");
-        for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
-            assert_eq!(encode_planar(&image, mode), Err(error));
-            #[cfg(feature = "bench")]
-            {
-                use heif_avif::bench;
-                let mut timer = bench::Timing::default();
-                assert_eq!(
-                    bench::encode_planar(&image.bytes, 5, 3, format, mode, 1, Some(&mut timer)),
-                    Err(error)
-                );
-                assert_eq!(timer.calls, 0);
-            }
+fn lossless_12bit_preserves_every_code_value() {
+    for (format, _) in PLANAR_CASES {
+        if format.bit_depth() != 12 {
+            continue;
         }
-        image.bytes.clear();
-        assert_eq!(encode_planar(&image, EncodeMode::Lossless), Err(error));
+        let mut image = planar(64, 64, format);
+        for (sample, value) in image.bytes.chunks_exact_mut(2).zip((0..4096u16).cycle()) {
+            sample.copy_from_slice(&value.to_le_bytes());
+        }
+        let file = encode_planar(&image, EncodeMode::Lossless).unwrap();
+        let decoded = decode_planar(&file).unwrap();
+        assert_eq!(decoded.format, format);
+        assert_eq!(decoded.bytes, image.bytes);
     }
 }
 
@@ -149,14 +136,12 @@ fn native_lossless_preserves_every_sample_and_layout() {
 
 #[cfg(feature = "bench")]
 #[test]
-fn tight_odd_10bit_planes_realign_and_validate_before_codec_calls() {
+fn tight_odd_wide_planes_realign_and_validate_before_codec_calls() {
     use heif_avif::bench;
-    for format in [
-        Format::I400p10,
-        Format::I420p10,
-        Format::I422p10,
-        Format::I444p10,
-    ] {
+    for (format, _) in PLANAR_CASES {
+        if format.bit_depth() == 8 {
+            continue;
+        }
         let source = planar(17, 13, format);
         let mut storage = vec![0; source.bytes.len() + 1];
         let start = 1 - storage.as_ptr().align_offset(2);
@@ -179,7 +164,7 @@ fn tight_odd_10bit_planes_realign_and_validate_before_codec_calls() {
         assert_eq!(file, encode_planar(&source, EncodeMode::Lossless).unwrap());
         assert_eq!(decode_planar(&file).unwrap().bytes, source.bytes);
 
-        *bytes.last_mut().unwrap() |= 0x04;
+        *bytes.last_mut().unwrap() |= 1 << (format.bit_depth() - 8);
         let mut failed = bench::Timing::default();
         assert!(matches!(
             encode(bytes, &mut failed),
@@ -190,13 +175,14 @@ fn tight_odd_10bit_planes_realign_and_validate_before_codec_calls() {
 }
 
 #[test]
-fn native_lossy_quality_reaches_the_codec_at_both_depths() {
+fn native_lossy_quality_reaches_the_codec_at_all_depths() {
     for (format, config) in PLANAR_CASES {
         let image = planar(65, 47, format);
         let low = encode_planar(&image, EncodeMode::Lossy(0)).unwrap();
+        let q80 = encode_planar(&image, EncodeMode::Lossy(80)).unwrap();
         let high = encode_planar(&image, EncodeMode::Lossy(90)).unwrap();
         assert_ne!(low, high);
-        for file in [low, high] {
+        for file in [low, q80, high] {
             let item = PrimaryItem::parse(&file).unwrap();
             assert_eq!(item.color, Some(YUV));
             assert_eq!(item.av1_config.unwrap(), &config);
@@ -212,19 +198,25 @@ fn native_lossy_quality_reaches_the_codec_at_both_depths() {
 fn reject_wrong_plane_lengths_and_nonzero_high_bits() {
     for (format, _) in PLANAR_CASES {
         let mut image = planar(5, 3, format);
-        if format.bit_depth() == 10 {
+        if format.bit_depth() > 8 {
             // Corrupt the last sample of each present plane independently.
             let plane_ends = match format {
-                Format::I400p10 => &[15][..],
-                Format::I420p10 => &[15, 21, 27],
-                Format::I422p10 => &[15, 24, 33],
-                Format::I444p10 => &[15, 30, 45],
+                Format::I400p10 | Format::I400p12 => &[15][..],
+                Format::I420p10 | Format::I420p12 => &[15, 21, 27],
+                Format::I422p10 | Format::I422p12 => &[15, 24, 33],
+                Format::I444p10 | Format::I444p12 => &[15, 30, 45],
                 _ => unreachable!(),
             };
+            let overflow = 1 << (format.bit_depth() - 8);
             for &end in plane_ends {
-                image.bytes[end * 2 - 1] |= 4;
-                assert!(encode_planar(&image, EncodeMode::Lossless).is_err());
-                image.bytes[end * 2 - 1] &= 3;
+                image.bytes[end * 2 - 1] |= overflow;
+                for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+                    assert_eq!(
+                        encode_planar(&image, mode),
+                        Err(EncodeError::Invalid("planar samples"))
+                    );
+                }
+                image.bytes[end * 2 - 1] &= !overflow;
             }
         }
         let len = image.bytes.len();

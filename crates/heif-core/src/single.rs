@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! ISO BMFF writer for a single opaque 8/10-bit primary item.
+//! ISO BMFF writer for a single opaque 8/10/12-bit primary item.
 use crate::{FileType, ItemError};
 
 struct Writer(Vec<u8>);
@@ -59,7 +59,7 @@ impl SingleImage<'_> {
         depth: u8,
         matrix: u16,
     ) -> Result<Vec<u8>, ItemError> {
-        if !matches!((depth, matrix), (8 | 10, 6) | (8, 0)) {
+        if !matches!((depth, matrix), (8 | 10 | 12, 6) | (8, 0)) {
             return Err(ItemError::Invalid("unsupported encoding profile"));
         }
         self.write(
@@ -80,7 +80,7 @@ impl SingleImage<'_> {
         depth: u8,
         chroma: u8,
     ) -> Result<Vec<u8>, ItemError> {
-        if !matches!(depth, 8 | 10) || chroma > 3 {
+        if !matches!(depth, 8 | 10 | 12) || chroma > 3 {
             return Err(ItemError::Invalid("unsupported planar encoding profile"));
         }
         self.write(width, height, depth, chroma, Some(6))
@@ -139,13 +139,14 @@ impl SingleImage<'_> {
             return Err(Limit);
         }
         let crop = (w, h) != (width, height);
-        // Match libheif's MIAF brand policy for subsampled HEVC images.
+        // The HEVC profiles listed by MIAF do not include Main 12 Intra.
         let miaf = brand == *b"avif"
-            || match chroma {
-                1 => (width | height) & 1 == 0,
-                2 => width & 1 == 0,
-                _ => true,
-            };
+            || depth <= 10
+                && match chroma {
+                    1 => (width | height) & 1 == 0,
+                    2 => width & 1 == 0,
+                    _ => true,
+                };
         let brands = [*b"mif1", brand, *b"miaf"];
         let count = if miaf { 3 } else { 2 };
         // Fixed fields excluding the brand list, configuration and optional

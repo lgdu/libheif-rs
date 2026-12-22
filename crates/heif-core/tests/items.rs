@@ -158,3 +158,23 @@ fn file_offsets_must_point_inside_media_data() {
     data[pos + 20..pos + 24].copy_from_slice(&start.to_be_bytes());
     assert_eq!(PrimaryItem::parse(&data).unwrap().data.as_ref(), b"OBUs");
 }
+
+#[test]
+fn planar_pixi_tracks_depth_and_channel_count() {
+    let item = || heif_core::SingleImage::Avif {
+        config: [0x81, 0x40, 0x6c, 0],
+        packet: &[1],
+    };
+    for chroma in 0..=3 {
+        let file = item().mux_planar(17, 19, 12, chroma).unwrap();
+        let primary = PrimaryItem::parse(&file).unwrap();
+        let channels = if chroma == 0 { 1 } else { 3 };
+        assert_eq!(primary.pixel_depths.unwrap(), &[12; 3][..channels]);
+        assert_eq!(primary.color.unwrap().matrix, 6);
+    }
+    for depth in [0, 9, 11, 13, 16] {
+        assert!(item().mux_planar(1, 1, depth, 1).is_err());
+    }
+    assert!(item().mux_planar(1, 1, 12, 4).is_err());
+    assert!(item().mux_with_color(1, 1, 12, 0).is_err());
+}

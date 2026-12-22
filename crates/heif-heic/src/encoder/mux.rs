@@ -45,7 +45,7 @@ pub(super) fn heic(
     let padded_size = (padded(width), padded(height));
     let profile = check_sps(&sps[2..], padded_size.0, padded_size.1, format).map_err(|_| Packet)?;
     // Accept the declared profile or a corresponding compatibility flag.
-    // x265 uses range extensions for Main 10 Intra and non-4:2:0 layouts.
+    // x265 uses range extensions for 10/12-bit intra and non-4:2:0 layouts.
     let compatible = |id: u8| profile[0] & 31 == id || profile[1] & (0x80 >> id) != 0;
     let valid = match format {
         Format::I420 => compatible(1) || compatible(3),

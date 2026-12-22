@@ -7,15 +7,19 @@ use heif_heic::{
 };
 use std::borrow::Cow;
 
-const PLANAR_FORMATS: [Format; 8] = [
+const PLANAR_FORMATS: [Format; 12] = [
     Format::I400,
     Format::I400p10,
+    Format::I400p12,
     Format::I420,
     Format::I420p10,
+    Format::I420p12,
     Format::I422,
     Format::I422p10,
+    Format::I422p12,
     Format::I444,
     Format::I444p10,
+    Format::I444p12,
 ];
 
 fn pixels(w: u32, h: u32) -> Vec<u8> {
@@ -33,8 +37,9 @@ fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
     };
     let samples = width * height + 2 * chroma;
     let bytes = if format.bit_depth() > 8 {
+        let mask = (1u16 << format.bit_depth()) - 1;
         (0..samples)
-            .flat_map(|i| ((i * 331 + 7) as u16 & 1023).to_le_bytes())
+            .flat_map(|i| ((i * 331 + 7) as u16 & mask).to_le_bytes())
             .collect()
     } else {
         (0..samples).map(|i| (i * 193 + 5) as u8).collect()
@@ -216,14 +221,17 @@ fn planar_lossless_preserves_all_samples_and_metadata() {
             };
             let file_type = FileType::parse(&file).unwrap();
             assert_eq!(file_type.major_brand, *brand);
-            let (chroma_id, miaf) = match format {
-                Format::I400 | Format::I400p10 => (0, true),
-                Format::I420 | Format::I420p10 => (1, (w | h) & 1 == 0),
-                Format::I422 | Format::I422p10 => (2, w & 1 == 0),
-                Format::I444 | Format::I444p10 => (3, true),
-                _ => unreachable!("12-bit inputs are decode-only"),
+            let (chroma_id, aligned) = match format {
+                Format::I400 | Format::I400p10 | Format::I400p12 => (0, true),
+                Format::I420 | Format::I420p10 | Format::I420p12 => (1, (w | h) & 1 == 0),
+                Format::I422 | Format::I422p10 | Format::I422p12 => (2, w & 1 == 0),
+                Format::I444 | Format::I444p10 | Format::I444p12 => (3, true),
             };
-            assert_eq!(file_type.compatible_brands().any(|b| b == *b"miaf"), miaf);
+            // The MIAF HEVC profiles supported by libheif stop at 10 bits.
+            assert_eq!(
+                file_type.compatible_brands().any(|b| b == *b"miaf"),
+                aligned && format.bit_depth() <= 10
+            );
             let item = PrimaryItem::parse(&file).unwrap();
             assert_eq!(item.color, Some(input.source_color));
             let padded = (w.max(64).next_multiple_of(2), h.max(64).next_multiple_of(2));
@@ -361,19 +369,22 @@ fn in_place_validation_preserves_the_visible_planes() {
 }
 
 #[test]
-fn reject_decode_only_formats_before_consuming_input() {
-    let error = EncodeError::Invalid("encoding bit depth");
+fn reject_out_of_range_twelve_bit_samples_before_consuming_input() {
+    let error = EncodeError::Invalid("planar samples");
     for format in [
         Format::I400p12,
         Format::I420p12,
         Format::I422p12,
         Format::I444p12,
     ] {
-        assert_eq!(planar_input_capacity(5, 3, format), Err(error));
-        // Every sample fits in ten bits. Supply enough capacity to expand
-        // the frame so the depth check is the only reason to reject it.
         let mut input = planar(5, 3, format);
-        input.bytes.reserve_exact(64 * 64 * 6);
+        let capacity = planar_input_capacity(5, 3, format).unwrap();
+        input.bytes.reserve_exact(capacity - input.bytes.len());
+        let last = input.bytes.len() - 2;
+        input.bytes[last..].copy_from_slice(&4095u16.to_le_bytes());
+        let file = encode_planar(&input, EncodeMode::Lossless).unwrap();
+        assert_eq!(decode_planar(&file).unwrap().bytes, input.bytes);
+        input.bytes[last..].copy_from_slice(&4096u16.to_le_bytes());
         let original = input.bytes.clone();
         let allocation = (input.bytes.as_ptr(), input.bytes.capacity());
         for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {

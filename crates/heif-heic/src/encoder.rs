@@ -15,6 +15,8 @@ mod mux;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
     Invalid(&'static str),
+    /// No compatible x265 backend is available at this bit depth.
+    UnsupportedBitDepth(u8),
     Limit,
     Codec,
     Packet,
@@ -24,6 +26,9 @@ impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(s) => write!(f, "invalid HEIC {s}"),
+            Self::UnsupportedBitDepth(depth) => {
+                write!(f, "no compatible {depth}-bit x265 encoder available")
+            }
             Self::Limit => f.write_str("HEIC resource limit exceeded"),
             Self::Codec => f.write_str("x265 failed to encode the image"),
             Self::Packet => f.write_str("invalid HEVC still-picture output"),
@@ -57,9 +62,9 @@ pub fn encode_with_threads(
 
 /// Encode full-range monochrome, 4:2:0, 4:2:2 or 4:4:4 with NCLX 1/13/6.
 /// Provide tightly packed Y, then U and V if present, with 8-bit samples
-/// or 10-bit samples in the low bits of little-endian words. Chroma sizes
+/// or 10- or 12-bit samples in the low bits of little-endian words. Chroma sizes
 /// round up on subsampled axes. For RGB identity coding see [`encode_lossless`].
-/// Twelve-bit formats are supported only for decoding.
+/// Missing x265 depth support returns [`EncodeError::UnsupportedBitDepth`].
 /// [`EncodeMode::Lossless`] preserves every source sample. Lossy quality
 /// is in 0..=100. Dimensions and padding limits are as in [`encode`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
@@ -78,7 +83,7 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
 }
 
 /// Minimum total capacity in bytes for [`encode_planar_in_place`].
-/// Only 8- and 10-bit formats are accepted.
+/// This calculation does not query local x265 support.
 /// The encoder rounds each side up to an even size of at least 64.
 /// Reserve this capacity but fill only the tightly packed visible planes.
 pub fn planar_input_capacity(
@@ -86,7 +91,6 @@ pub fn planar_input_capacity(
     height: u32,
     format: Format,
 ) -> Result<usize, EncodeError> {
-    check_planar_depth(format)?;
     let (w, h) = storage_dimensions(width, height)?;
     Ok(in_place::capacity(w, h, format))
 }
@@ -95,9 +99,9 @@ pub fn planar_input_capacity(
 /// to replicate edges without allocating a second input frame.
 ///
 /// Allocate at least [`planar_input_capacity`] bytes of capacity before
-/// filling the image. Ten-bit input must start on a two-byte boundary.
-/// Validation errors, including insufficient capacity, leave the image
-/// untouched. Once validation succeeds, this consumes the samples even if
+/// filling the image. A 10- or 12-bit buffer must start on a two-byte boundary.
+/// Validation errors, insufficient capacity and a missing x265 bit depth leave
+/// the image untouched. Once validation succeeds, this consumes the samples even if
 /// encoding fails or no padding was needed. On return, `image.bytes` is
 /// empty and retains its allocation for reuse. The metadata is unchanged.
 pub fn encode_planar_in_place(
@@ -143,7 +147,9 @@ struct Nal {
 }
 
 unsafe extern "C" {
+    fn heif_rs_x265_api(depth: u32, timing: *mut Timing) -> *const c_void;
     fn heif_rs_x265(
+        api: *const c_void,
         y: *const u8,
         y_size: usize,
         uv: *const u8,
@@ -243,13 +249,6 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
     Ok((w, h))
 }
 
-fn check_planar_depth(format: Format) -> Result<(), EncodeError> {
-    match format.bit_depth() {
-        8 | 10 => Ok(()),
-        _ => Err(EncodeError::Invalid("encoding bit depth")),
-    }
-}
-
 enum Input<'a> {
     Rgb(&'a [u8]),
     Planar(&'a [u8], Format),
@@ -341,9 +340,6 @@ fn encode_input(
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
     }
-    if let Input::Planar(_, format) | Input::InPlace(_, format) = &input {
-        check_planar_depth(*format)?;
-    }
     let quality = match mode {
         EncodeMode::Lossy(q) if q <= 100 => u32::from(q),
         EncodeMode::Lossy(_) => return Err(Invalid("quality")),
@@ -351,6 +347,17 @@ fn encode_input(
         EncodeMode::Lossless => 50,
     };
     let (w, h) = storage_dimensions(width, height)?;
+    let depth = match &input {
+        Input::Rgb(_) => 8,
+        Input::Planar(_, format) | Input::InPlace(_, format) => format.bit_depth(),
+    };
+    let timer = timing.map_or(ptr::null_mut(), ptr::from_mut);
+    // SAFETY: the optional timer remains exclusively borrowed across both
+    // calls. The bridge checks the depth and ABI of x265's dispatch table.
+    let api = unsafe { heif_rs_x265_api(depth.into(), timer) };
+    if api.is_null() {
+        return Err(UnsupportedBitDepth(depth));
+    }
     let lossless = mode == EncodeMode::Lossless;
     // An odd side grows by one above the 64-pixel storage minimum. Borrow
     // chroma if every growing axis is subsampled (or there is only luma).
@@ -400,7 +407,7 @@ fn encode_input(
         height,
         quality,
         threads,
-        depth: format.bit_depth().into(),
+        depth: depth.into(),
         chroma: format.chroma_id().into(),
         lossless: lossless.into(),
         identity: (color == Color::Identity).into(),
@@ -425,12 +432,14 @@ fn encode_input(
         packed.split_at(split)
     };
     let (y_ptr, y_size, uv_ptr, uv_size) = (y.as_ptr(), y.len(), uv.as_ptr(), uv.len());
-    // SAFETY: the adapter checks the packed layout and only reads the input.
+    // SAFETY: x265 owns the live dispatch table returned above. The adapter
+    // checks the packed layout and only reads the input.
     // No Rust slices into scratch survive the call boundary. Options, caller
     // input and state live through encoder_close. Only the synchronous callback
     // may release scratch earlier, after the adapter guarantees no further use.
     let status = unsafe {
         heif_rs_x265(
+            api,
             y_ptr,
             y_size,
             uv_ptr,
@@ -438,7 +447,7 @@ fn encode_input(
             &options,
             packet,
             ptr::from_mut(&mut state).cast(),
-            timing.map_or(ptr::null_mut(), ptr::from_mut),
+            timer,
         )
     };
     if let Input::InPlace(data, _) = input {

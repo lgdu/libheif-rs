@@ -114,14 +114,17 @@ struct Task {
         std::string_view fmt(mode);
         // Keep the original unprefixed 420 requests. Prefix all new modes
         // to distinguish measured encodes from HEIC fixture generation.
-        if (fmt.substr(0, 7) == "native-") fmt.remove_prefix(7);
-        else if (fmt.substr(0, 7) != "yuv420p") return {};
+        const bool prefixed = fmt.substr(0, 7) == "native-";
+        if (prefixed) fmt.remove_prefix(7);
         constexpr std::string_view suffix = "-lossless";
         if (fmt.size() >= suffix.size() && fmt.substr(fmt.size() - suffix.size()) == suffix) {
             fmt.remove_suffix(suffix.size());
         }
-        if (fmt == "gray" || fmt == "gray10le" || fmt == "yuv420p" || fmt == "yuv420p10le" ||
-            fmt == "yuv422p" || fmt == "yuv422p10le" || fmt == "yuv444p" || fmt == "yuv444p10le") {
+        if (!prefixed && fmt != "yuv420p" && fmt != "yuv420p10le") return {};
+        if (fmt == "gray" || fmt == "gray10le" || fmt == "gray12le" ||
+            fmt == "yuv420p" || fmt == "yuv420p10le" || fmt == "yuv420p12le" ||
+            fmt == "yuv422p" || fmt == "yuv422p10le" || fmt == "yuv422p12le" ||
+            fmt == "yuv444p" || fmt == "yuv444p10le" || fmt == "yuv444p12le") {
             return fmt;
         }
         return {};

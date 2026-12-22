@@ -43,7 +43,10 @@ pub(super) fn expand(
     let src = Layout::new(width, height, format);
     let dst = Layout::new(padded.0, padded.1, format);
     let bytes = format.bytes_per_sample();
-    if data.len() != src.len || bytes == 2 && !heif_pixels::valid_ten(data) {
+    if data.len() != src.len
+        || (format.bit_depth() == 10 && !heif_pixels::valid_ten(data))
+        || (format.bit_depth() == 12 && !heif_pixels::valid_twelve(data))
+    {
         return Err(Invalid("planar samples"));
     }
     if data.capacity() < dst.len {

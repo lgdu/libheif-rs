@@ -100,9 +100,9 @@ pub(super) unsafe fn rows(
     end
 }
 
-/// Validate the unused six bits of little-endian 10-bit words.
+/// Validate the unused bits of little-endian high-depth words.
 #[target_feature(enable = "avx2")]
-pub(crate) unsafe fn valid_ten(data: &[u8]) -> bool {
+pub(crate) unsafe fn valid_words<const MAX: u16>(data: &[u8]) -> bool {
     let mut chunks = data.chunks_exact(32);
     // SAFETY: AVX2 is enabled. All unaligned loads have 32 bytes available.
     unsafe {
@@ -110,8 +110,11 @@ pub(crate) unsafe fn valid_ten(data: &[u8]) -> bool {
         for chunk in &mut chunks {
             mask = _mm256_or_si256(mask, _mm256_loadu_si256(chunk.as_ptr().cast()));
         }
-        _mm256_testz_si256(mask, _mm256_set1_epi16(!1023)) != 0
-            && chunks.remainder().chunks_exact(2).all(|p| p[1] <= 3)
+        _mm256_testz_si256(mask, _mm256_set1_epi16(!MAX as i16)) != 0
+            && chunks
+                .remainder()
+                .chunks_exact(2)
+                .all(|p| p[1] <= (MAX >> 8) as u8)
     }
 }
 

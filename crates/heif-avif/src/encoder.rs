@@ -54,11 +54,12 @@ pub fn encode_lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, E
 }
 
 /// Encode tightly packed monochrome, 4:2:0, 4:2:2 or 4:4:4 planes at
-/// 8 or 10 bits with one libaom thread. Only Y is present for monochrome.
-/// The source must use full-range NCLX 1/13/6 and little-endian words
-/// for 10-bit samples. [`EncodeMode::Lossless`] preserves the original
-/// plane samples. For an exact RGB8 round trip use [`encode_lossless`].
-/// A 12-bit input returns [`EncodeError::Invalid`] before encoding.
+/// 8, 10 or 12 bits with one libaom thread. Only Y is present for monochrome.
+/// The source must use full-range NCLX 1/13/6. Store 10- or 12-bit samples
+/// in the low bits of little-endian words with unused bits clear. Both
+/// depths require a high-bit-depth libaom build, or [`EncodeError::Codec`]
+/// is returned. [`EncodeMode::Lossless`] preserves the original plane samples.
+/// For an exact RGB8 round trip use [`encode_lossless`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
     if image.source_color != ENCODE_COLOR {
         return Err(EncodeError::Invalid("expected full-range NCLX 1/13/6"));
@@ -238,9 +239,6 @@ fn encode_frame(
             (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
         }
         Source::Planar(data, format) => {
-            if !matches!(format.bit_depth(), 8 | 10) {
-                return Err(Invalid("encoding bit depth"));
-            }
             let yuv = prepare_planar(data, width, height, format, width, height).map_err(
                 |err| match err {
                     PixelError::Limit => Limit,
@@ -258,7 +256,7 @@ fn encode_frame(
     };
     let format = encoding.format();
     // SAFETY: the bridge checks storage dimensions and only reads the
-    // input planes (no denoising). 10-bit samples have been validated and
+    // input planes (no denoising). 10/12-bit samples have been validated and
     // converted to native words. All borrows end before the bridge returns.
     let status = unsafe {
         heif_rs_av1(

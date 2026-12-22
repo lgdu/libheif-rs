@@ -7,6 +7,7 @@ mod color;
 mod encode;
 pub use encode::{
     ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr, valid_ten,
+    valid_twelve,
 };
 mod i420;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
@@ -151,7 +152,7 @@ pub trait Planes {
 ///
 /// The first `byte_len` bytes use the same layout as [`PlanarImage`]. Rows
 /// are tightly packed, with Y first, then U and V for color pictures.
-/// Ten-bit samples occupy the low ten bits of little-endian `u16` words.
+/// 10- and 12-bit samples occupy the low bits of little-endian `u16` words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlanarInfo {
     pub width: u32,
