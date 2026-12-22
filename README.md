@@ -42,23 +42,19 @@ benchmarks/libheif/build.sh
 python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 ```
 
-For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. Each operation reports elapsed time and peak process RSS. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
+For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
-Add `--compare-codecs` to measure the RGB8 path, the same library with planar YUV 4:2:0, and a separate executable calling x265, libde265, libaom and dav1d directly. The diagnostic checks encoded payloads and decoded planes byte for byte. The direct path omits container and RGB processing. See the [method and feasibility assessment](docs/codecs.zh-CN.md).
-
-```sh
-python3 benchmarks/libheif/run.py --synthetic 1920x1080 --compare-codecs
-```
+Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
 
 ## Direction
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
 - Start with HEIC via libde265 and x265, and AVIF via dav1d and libaom. Version, configuration, output quality and CPU budget must match the reference when comparing implementations.
-- Measure **HEIC encode, HEIC decode, AVIF encode and AVIF decode separately**. Each target is at least **2.0× end-to-end speed** and **30% lower peak process RSS** in the same configuration. These are research targets.
+- Measure **HEIC encode, HEIC decode, AVIF encode and AVIF decode separately**. For each operation, aim for **at least 2.0× faster library code** and **at least 30% lower peak live heap usage by the library**, with identical backends, settings and output requirements. These are research targets.
 
 ## 中文入门
 
-Rust 核心目前可读写文件头中的格式标识。原版 libheif 的 HEIC、AVIF 编码和解码基准已可运行。按[本地测量指南](docs/benchmarks.zh-CN.md)先跑合成图，再在本地指定素材目录。查看[直调后端的实测结果和性能目标评估](docs/codecs.zh-CN.md)。真实图片和测量日志请勿提交。
+Rust 核心目前可读写文件头中的格式标识。原版 libheif 的 HEIC、AVIF 编码和解码基准已可运行。按[本地测量指南](docs/benchmarks.zh-CN.md)先跑合成图，再在本地指定素材目录。性能目标只覆盖 libheif 自身的代码和堆内存。详见[开发计划](docs/roadmap.zh-CN.md)和[核心实测](docs/core-baseline.zh-CN.md)。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

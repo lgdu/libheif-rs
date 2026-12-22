@@ -37,7 +37,7 @@ GitHub 下发任务，自托管 runner 在本机运行测量程序。图片可�
 1. 审核待测提交以及依赖和构建脚本。在没有素材访问权的环境中构建固定版本。仅接受经确认的构建产物，不直接运行外部 PR、浮动分支或来自 PR 的缓存。
 2. 使用独立的、最小权限的测试进程读取素材。可将测试进程放入无网络的隔离环境。runner 进程保留与 GitHub 通信所需的网络访问。只读挂载能保护文件免遭修改，无法阻止读取或复制。
 3. 同一测试机串行处理基准任务。保持 CPU、频率策略、内存限制和线程数一致。每轮清理临时输出，避免下个任务访问前一轮文件。
-4. 详细测量保留在本地，禁止将素材目录、转码产物、崩溃转储或完整日志纳入缓存和构建产物。仅按允许字段生成汇总报告，例如路径类别、样本数、耗时、峰值 RSS 和质量结论。不要输出文件名、EXIF、样本哈希和绝对路径。
+4. 详细测量保留在本地，禁止将素材目录、转码产物、崩溃转储或完整日志纳入缓存和构建产物。仅按允许字段生成汇总报告，例如路径类别、样本数、库自身耗时、库自身堆峰值和质量结论。不要输出文件名、EXIF、样本哈希和绝对路径。
 5. 如需让外部贡献者复现，另做一套可再分发的合成工作负载，独立报告私有数据集和公开数据集的结果。
 
 GitHub 建议避免给公共仓库连接自托管 runner。仓库级注册或组织级访问策略用来限制哪些仓库能调度机器，标签只用于匹配机器。[自托管 runner](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners) · [官方安全建议](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners) · [手动调度](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
