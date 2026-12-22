@@ -1,13 +1,39 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #![cfg(feature = "encode")]
 use heif_core::{FileType, Nclx, PrimaryItem};
-use heif_heic::{EncodeError, decode, encode, encode_with_threads};
+use heif_heic::{
+    EncodeError, EncodeMode, Format, PlanarImage, decode, decode_planar, encode, encode_lossless,
+    encode_planar, encode_with_threads,
+};
 use std::borrow::Cow;
 
 fn pixels(w: u32, h: u32) -> Vec<u8> {
     (0..3 * w * h)
         .map(|i| ((i * 23 + i / 7) % 256) as u8)
         .collect()
+}
+
+fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
+    let samples = width * height + 2 * width.div_ceil(2) * height.div_ceil(2);
+    let bytes = if format == Format::I420p10 {
+        (0..samples)
+            .flat_map(|i| ((i * 331 + 7) as u16 & 1023).to_le_bytes())
+            .collect()
+    } else {
+        (0..samples).map(|i| (i * 193 + 5) as u8).collect()
+    };
+    PlanarImage {
+        width,
+        height,
+        source_color: Nclx {
+            primaries: 1,
+            transfer: 13,
+            matrix: 6,
+            full_range: true,
+        },
+        format,
+        bytes,
+    }
 }
 
 #[test]
@@ -146,4 +172,159 @@ fn reject_invalid_inputs_before_codec() {
             Err(Invalid("thread count"))
         );
     }
+}
+
+#[test]
+fn planar_lossless_preserves_all_samples_and_metadata() {
+    // At 63 and above only Y needs padding to the next even extent.
+    for (w, h) in [
+        (1, 1),
+        (5, 3),
+        (62, 65),
+        (63, 64),
+        (64, 63),
+        (64, 64),
+        (66, 98),
+        (129, 97),
+    ] {
+        for format in [Format::I420, Format::I420p10] {
+            let input = planar(w, h, format);
+            let file = encode_planar(&input, EncodeMode::Lossless).unwrap();
+            let brand = if format == Format::I420 {
+                b"heic"
+            } else {
+                b"heix"
+            };
+            let file_type = FileType::parse(&file).unwrap();
+            assert_eq!(file_type.major_brand, *brand);
+            assert_eq!(
+                file_type.compatible_brands().any(|b| b == *b"miaf"),
+                (w | h) & 1 == 0
+            );
+            let item = PrimaryItem::parse(&file).unwrap();
+            assert_eq!(item.color, Some(input.source_color));
+            assert_eq!(item.pixel_depths.unwrap(), [format.bit_depth(); 3]);
+            let config = item.hevc_config.unwrap();
+            assert_eq!(config[16] & 3, 1);
+            assert_eq!(config[17] & 7, format.bit_depth() - 8);
+            assert_eq!(config[18] & 7, format.bit_depth() - 8);
+            let output = decode_planar(&file).unwrap();
+            assert_eq!((output.width, output.height), (w, h));
+            assert_eq!(output.source_color, input.source_color);
+            assert_eq!(output.format, format);
+            assert!(output.bytes == input.bytes, "{format:?} at {w}x{h}");
+        }
+    }
+}
+
+#[cfg(feature = "bench")]
+#[test]
+fn misaligned_ten_bit_input_matches_aligned_odd_size() {
+    let image = planar(63, 65, Format::I420p10);
+    let expected = encode_planar(&image, EncodeMode::Lossless).unwrap();
+    let mut raw = vec![0; image.bytes.len() + 1];
+    let offset = 1 - raw.as_ptr().align_offset(2);
+    let input = &mut raw[offset..offset + image.bytes.len()];
+    input.copy_from_slice(&image.bytes);
+    let actual = heif_heic::bench::encode_planar(
+        input,
+        image.width,
+        image.height,
+        image.format,
+        EncodeMode::Lossless,
+        1,
+        None,
+    )
+    .unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn planar_lossy_quality_preserves_source_format() {
+    for format in [Format::I420, Format::I420p10] {
+        let input = planar(97, 65, format);
+        let low = encode_planar(&input, EncodeMode::Lossy(0)).unwrap();
+        let high = encode_planar(&input, EncodeMode::Lossy(100)).unwrap();
+        assert_ne!(low, high);
+        for file in [low, high] {
+            let output = decode_planar(&file).unwrap();
+            assert_eq!(output.format, format);
+            assert_eq!(output.source_color, input.source_color);
+            assert_eq!((output.width, output.height), (97, 65));
+            assert_eq!(output.bytes.len(), input.bytes.len());
+        }
+    }
+}
+
+#[test]
+fn lossless_rgb_uses_identity_gbr_without_subsampling() {
+    for (w, h) in [(1, 1), (5, 3), (64, 64), (66, 98), (129, 97)] {
+        let rgb = pixels(w, h);
+        let file = encode_lossless(&rgb, w, h).unwrap();
+        let file_type = FileType::parse(&file).unwrap();
+        assert_eq!(file_type.major_brand, *b"heix");
+        assert!(file_type.compatible_brands().any(|b| b == *b"miaf"));
+        let item = PrimaryItem::parse(&file).unwrap();
+        assert_eq!(item.hevc_config.unwrap()[16] & 3, 3);
+        assert_eq!(item.pixel_depths.unwrap(), [8; 3]);
+        let planes = decode_planar(&file).unwrap();
+        assert_eq!(planes.format, Format::I444);
+        assert_eq!(item.color, Some(planes.source_color));
+        assert_eq!(planes.source_color.matrix, 0);
+        assert!(planes.source_color.full_range);
+        let count = (w * h) as usize;
+        for (plane, channel) in planes.bytes.chunks_exact(count).zip([1, 2, 0]) {
+            assert!(
+                plane
+                    .iter()
+                    .copied()
+                    .eq(rgb[channel..].iter().copied().step_by(3))
+            );
+        }
+        let output = decode(&file).unwrap();
+        assert_eq!((output.width, output.height), (w, h));
+        assert!(output.rgb == rgb, "RGB mismatch at {w}x{h}");
+    }
+}
+
+#[test]
+fn reject_unsupported_planar_layouts_profiles_and_samples() {
+    use EncodeError::Invalid;
+    use EncodeMode::{Lossless, Lossy};
+    let mut input = planar(3, 3, Format::I420p10);
+    assert_eq!(encode_planar(&input, Lossy(101)), Err(Invalid("quality")));
+    input.source_color.full_range = false;
+    assert_eq!(
+        encode_planar(&input, Lossless),
+        Err(Invalid("color profile"))
+    );
+    input.source_color.full_range = true;
+    input.source_color.matrix = 0;
+    assert_eq!(
+        encode_planar(&input, Lossless),
+        Err(Invalid("color profile"))
+    );
+    input.source_color.matrix = 6;
+    for format in [Format::I400, Format::I422, Format::I444, Format::I444p10] {
+        input.format = format;
+        assert_eq!(
+            encode_planar(&input, Lossless),
+            Err(Invalid("planar format"))
+        );
+    }
+    input.format = Format::I420p10;
+    *input.bytes.last_mut().unwrap() = 4;
+    assert_eq!(
+        encode_planar(&input, Lossless),
+        Err(Invalid("planar samples"))
+    );
+    input.bytes.pop();
+    assert_eq!(
+        encode_planar(&input, Lossless),
+        Err(Invalid("planar samples"))
+    );
+    assert_eq!(
+        encode_lossless(&[], 1, 1),
+        Err(Invalid("RGB8 buffer length"))
+    );
 }

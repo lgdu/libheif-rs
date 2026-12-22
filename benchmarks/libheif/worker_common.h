@@ -88,6 +88,11 @@ struct Task {
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid planar decode request");
             }
+        } else if (yuv_input() || lossless()) {
+            if (!encoding() || width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336) {
+                throw BenchError("invalid encode request");
+            }
         } else if (heic_fixture()) {
             if (name != "heic-encode" || fd < 0 || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
@@ -104,6 +109,13 @@ struct Task {
         }
     }
 
+    bool yuv_input() const {
+        return mode == "yuv420p" || mode == "yuv420p-lossless" ||
+               mode == "yuv420p10le" || mode == "yuv420p10le-lossless";
+    }
+    bool lossless() const {
+        return mode == "rgb-lossless" || mode == "yuv420p-lossless" || mode == "yuv420p10le-lossless";
+    }
     bool heic_fixture() const {
         return mode == "main10" || mode == "main10-limited" ||
                mode == "gray" || mode == "gray-limited" ||

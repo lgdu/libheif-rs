@@ -207,7 +207,7 @@ fn reject_inconsistent_ten_bit_signalling() {
         decode_planar(&data).unwrap_err(),
         DecodeError::Unsupported("pixel depth")
     );
-    for format in [[3, 2, 2], [1, 2, 0], [1, 0, 2], [1, 4, 4]] {
+    for format in [[3, 2, 0], [1, 2, 0], [1, 0, 2], [1, 4, 4]] {
         let mut data = original.clone();
         data[config + 16..config + 19].copy_from_slice(&format);
         assert_eq!(
@@ -393,6 +393,46 @@ const YUV422_10: &str = concat!(
     "7a85c048ee51c0aa3089301e005cc0",
 );
 
+const YUV444_8: &str = concat!(
+    "0000001c6674797068656978000000006d696631686569786d6961660000017e",
+    "6d657461000000000000002168646c7200000000000000007069637400000000",
+    "00000000000000000000000022696c6f63000000004440000100010000000001",
+    "a2000100000000000000890000002369696e6600000000000100000015696e66",
+    "65020000000001000068766331000000000e7069746d000000000001000000fe",
+    "69707270000000de6970636f00000077687663430104080000009e3800000000",
+    "1ef000fcfff8f800000f03600001001740010c01ffff0408000003009e380000",
+    "0300001eba0240610001002a4201010408000003009e3800000300001e900410",
+    "20b2dd55d35cdc04341810000003019000000300108062000100084401c17318",
+    "30089000000013636f6c726e636c780001000d00068000000014697370650000",
+    "0000000000400000004000000028636c61700000000500000001000000030000",
+    "0001ffffffc500000002ffffffc3000000020000001070697869000000000308",
+    "08080000001869706d6100000000000000010001058102030584000000916d64",
+    "6174000000852801af04f8dbeb23e86040bb9ffff79a4ebb42e7aa2eec08b506",
+    "8317806f5d7b56597685a3ca9b786814e7f20277fd37389773ffd1096f29fdc7",
+    "fff96ce01ee180c6e9f4729284c5bafe2c3b2140ea1fb1deb6039eaff8baf1d3",
+    "4664dccd0f125ddb98a1518e67643e6a32552fcacc8cfb65cc08c946648dafda",
+    "030ce9e7cf16217b203b40",
+);
+const YUV444_10: &str = concat!(
+    "0000001c6674797068656978000000006d696631686569786d6961660000017e",
+    "6d657461000000000000002168646c7200000000000000007069637400000000",
+    "00000000000000000000000022696c6f63000000004440000100010000000001",
+    "a20001000000000000006d0000002369696e6600000000000100000015696e66",
+    "65020000000001000068766331000000000e7069746d000000000001000000fe",
+    "69707270000000de6970636f00000077687663430104080000009c3800000000",
+    "1ef000fcfffafa00000f03600001001740010c01ffff0408000003009c380000",
+    "0300001eba0240610001002a4201010408000003009c3800000300001e900410",
+    "209b2dd55d35cd40404041000003001900000300010862000100084401c17318",
+    "30089000000013636f6c726e636c780001000100010000000014697370650000",
+    "0000000000400000004000000028636c61700000000500000001000000030000",
+    "0001ffffffc500000002ffffffc300000002000000107069786900000000030a",
+    "0a0a0000001869706d6100000000000000010001058102030584000000756d64",
+    "6174000000692801af04f82ec803008184e2673eb98f68369b22edd7cf74aff6",
+    "f21b7c752cba4afac5e9bbdd6982d0190c7e5ab961e577f4908de53fffab7fe4",
+    "6eeb5bf22e1b0538c0466d7168bf1929de20e8fe548a84919fc61359df0443b6",
+    "9200f4d1e4d1ce9d0b870d7460546c",
+);
+
 fn check_layout(encoded: &str, format: Format, yuv: &str, rgb: &str) {
     let data = hex(encoded);
     let planar = decode_planar(&data).unwrap();
@@ -443,11 +483,49 @@ fn horizontal_subsampling_matches_libheif() {
 }
 
 #[test]
+fn full_chroma_yuv_matches_libheif() {
+    check_layout(
+        YUV444_8,
+        Format::I444,
+        "06162a3d4d4c6274889a99acc0d3e592867c7065685c52463b3f33281c117e9dbddcfc4a698aa9c91433537292",
+        "0301263f0021800023be0121fb001d007b21427f22827d22c17f21ff7e2002fc2640fd2481fe24bfff22fefe20",
+    );
+    check_layout(
+        YUV444_10,
+        Format::I444p10,
+        concat!(
+            "4f007100a600ce00fb007c01ab01db010b023a02bc02e7021a033e0377033902",
+            "24020402f001d4018601710152013d012101df00cb00ab0096007a00f8016802",
+            "d6024503b6033401a40112028102f2026500d5004301b3012402",
+        ),
+        "0002223d00217e0120bb0021fb001f007e1b407e1e807f1bc07f1eff7f1d01ff2040ff2280ff20bdfd20ffff21",
+    );
+}
+
+#[test]
+fn reject_separately_coded_color_planes() {
+    let mut data = hex(YUV444_8);
+    let sps = data.windows(2).position(|b| b == [0x42, 1]).unwrap();
+    // SPS id 0, chroma_format_idc 3, then separate_colour_plane_flag.
+    assert_eq!(data[sps + 17], 0x90);
+    data[sps + 17] |= 2;
+    assert_eq!(
+        decode_planar(&data).unwrap_err(),
+        DecodeError::Unsupported("separate HEVC color planes")
+    );
+}
+
+#[test]
 fn crop_alignment_follows_chroma_sampling() {
-    // All three axes without subsampling allow an odd origin. For 4:2:2
-    // retain a 3x2 rectangle at (2, 1). For monochrome start at (1, 1).
+    // For 4:2:2 retain a 3x2 rectangle at (2, 1). Monochrome and 4:4:4
+    // allow an odd origin in either direction, here (1, 1).
     for (encoded, left, expected) in [
         (MONO10, 1, "ac01dc010902e80218034503"),
+        (
+            YUV444_10,
+            1,
+            "ab01db010b02e7021a033e03710152013d01cb00ab009600a40112028102d5004301b301",
+        ),
         (
             YUV422_10,
             2,
@@ -501,6 +579,8 @@ fn borrowed_rows_match_visible_packed_planes() {
         hex(MONO10),
         hex(YUV422_8),
         hex(YUV422_10),
+        hex(YUV444_8),
+        hex(YUV444_10),
     ] {
         let owned = decode_planar(&data).unwrap();
         let consumed = with_decoded_planes(&data, |view| {

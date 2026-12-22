@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Pixel operations shared by the HEIC and AVIF decoders. Codec adapters
+//! Pixel operations shared by the HEIC and AVIF adapters. Codec adapters
 //! keep ownership of their native picture while rows are being consumed.
 use heif_core::Nclx;
 
 mod color;
+mod encode;
+pub use encode::{ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, rgb_to_gbr};
 mod i420;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 
@@ -75,13 +77,22 @@ impl Format {
 // any pages still needed. Small outputs use the ordinary path throughout.
 #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
 fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
+    if bytes.len() >= 1024 * 1024 {
+        populate_pages(bytes);
+    }
+}
+
+// Encoder staging buffers tend to be smaller, and the entire image is
+// written before entering the codec. Include medium-sized buffers there.
+#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+fn populate_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
     }
     const MADV_POPULATE_WRITE: c_int = 23;
     const PAGE: usize = 4096; // Linux x86-64 base page size
-    if bytes.len() < 1024 * 1024 {
+    if bytes.len() < 128 * 1024 {
         return;
     }
     let skip = bytes.as_ptr().align_offset(PAGE);

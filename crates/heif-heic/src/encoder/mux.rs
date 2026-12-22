@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Convert one x265 output access unit into an hvc1 item.
 use super::{EncodeError, padded};
-use crate::{Format, hevc::check_sps};
+use crate::{
+    Format,
+    hevc::{check_sps, chroma_id},
+};
 use heif_core::{ItemError, SingleImage};
 
-pub(super) fn heic(nals: &[&[u8]], width: u32, height: u32) -> Result<Vec<u8>, EncodeError> {
+pub(super) fn heic(
+    nals: &[&[u8]],
+    width: u32,
+    height: u32,
+    format: Format,
+    write_color: bool,
+) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::{Limit, Packet};
     let [vps, sps, pps, sample @ ..] = nals else {
         return Err(Packet);
@@ -37,37 +46,48 @@ pub(super) fn heic(nals: &[&[u8]], width: u32, height: u32) -> Result<Vec<u8>, E
         return Err(Packet);
     }
     let padded_size = (padded(width), padded(height));
-    let profile =
-        check_sps(&sps[2..], padded_size.0, padded_size.1, Format::I420).map_err(|_| Packet)?;
-    // heic requires Main or Main Still Picture, either directly signalled
-    // or through the corresponding profile_compatibility_flag.
-    if profile[0] >> 6 != 0 || (!matches!(profile[0] & 31, 1 | 3) && profile[1] & 0x50 == 0) {
+    let profile = check_sps(&sps[2..], padded_size.0, padded_size.1, format).map_err(|_| Packet)?;
+    // Accept the declared profile or a corresponding compatibility flag.
+    // x265 uses the range extensions profile for Main 10 Intra and 4:4:4.
+    let compatible = |id: u8| profile[0] & 31 == id || profile[1] & (0x80 >> id) != 0;
+    let valid = match format {
+        Format::I420 => compatible(1) || compatible(3),
+        Format::I420p10 => compatible(2) || compatible(4),
+        Format::I444 => compatible(4),
+        _ => false,
+    };
+    if profile[0] >> 6 != 0 || !valid {
         return Err(Packet);
     }
     let mut config = [0; 23];
     config[0] = 1;
     config[1..13].copy_from_slice(&profile);
-    // No segmentation/parallelism claim, 4:2:0, 8-bit, unspecified fps,
+    // No segmentation/parallelism claim, equal channel depths, unspecified fps,
     // one temporal layer, SPS temporal nesting, four-byte lengths, 3 arrays.
     config[13..].copy_from_slice(&[
         0xf0,
         0,
         0xfc,
-        0xfd,
-        0xf8,
-        0xf8,
+        0xfc | chroma_id(format) as u8,
+        0xf8 | (format.bit_depth() - 8),
+        0xf8 | (format.bit_depth() - 8),
         0,
         0,
         0x0b | ((sps[2] & 1) << 2),
         3,
     ]);
-    SingleImage::Heic {
+    let image = SingleImage::Heic {
         config,
         parameters: [vps, sps, pps],
         nals: sample,
         padded_size,
+    };
+    if write_color {
+        let matrix = if format == Format::I444 { 0 } else { 6 };
+        image.mux_with_color(width, height, format.bit_depth(), matrix)
+    } else {
+        image.mux(width, height)
     }
-    .mux(width, height)
     .map_err(|err| match err {
         ItemError::Limit => Limit,
         _ => Packet,
@@ -98,7 +118,7 @@ mod tests {
 
     #[test]
     fn configuration_uses_unescaped_profile_and_original_parameter_sets() {
-        let file = heic(&[VPS, SPS, PPS, IDR], 128, 96).unwrap();
+        let file = heic(&[VPS, SPS, PPS, IDR], 128, 96, Format::I420, false).unwrap();
         assert_eq!(file.len(), 390);
         assert!(
             FileType::parse(&file)
@@ -133,10 +153,13 @@ mod tests {
             &[VPS, SPS, PPS, &[0x28, 1, 0]],
             &[VPS, SPS, PPS, IDR, IDR],
         ] {
-            assert_eq!(heic(units, 128, 96), Err(EncodeError::Packet));
+            assert_eq!(
+                heic(units, 128, 96, Format::I420, false),
+                Err(EncodeError::Packet)
+            );
         }
         assert_eq!(
-            heic(&[VPS, SPS, PPS, IDR], 130, 96),
+            heic(&[VPS, SPS, PPS, IDR], 130, 96, Format::I420, false),
             Err(EncodeError::Packet)
         );
     }

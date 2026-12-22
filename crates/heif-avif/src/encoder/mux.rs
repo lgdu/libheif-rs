@@ -3,10 +3,11 @@
 //! AV1CodecConfigurationRecord. The libaom packet is copied only once.
 use super::EncodeError;
 use heif_core::{ItemError, SingleImage};
+use heif_pixels::Format;
 
 // Scan sized low-overhead OBUs until the first sequence header. With
 // reduced_still_picture_header, seq_level_idx follows the first five bits.
-fn level(mut bytes: &[u8]) -> Option<u8> {
+fn level(mut bytes: &[u8], profile: u8) -> Option<u8> {
     while let Some((&header, rest)) = bytes.split_first() {
         if header & 0x83 != 2 {
             return None;
@@ -30,7 +31,7 @@ fn level(mut bytes: &[u8]) -> Option<u8> {
                 let [a, b, ..] = *obu else {
                     return None;
                 };
-                if a & 0xf8 != 0x18 {
+                if a >> 5 != profile || a & 0x18 != 0x18 {
                     return None;
                 }
                 return Some(((a & 7) << 2) | (b >> 6));
@@ -42,13 +43,31 @@ fn level(mut bytes: &[u8]) -> Option<u8> {
     None
 }
 
-pub(super) fn avif(payload: &[u8], w: u32, h: u32) -> Result<Vec<u8>, EncodeError> {
-    let seq_level = level(payload).ok_or(EncodeError::Packet)?;
-    SingleImage::Avif {
-        config: [0x81, seq_level, 0x0c, 0], // Main, 8-bit 4:2:0
+pub(super) fn avif(
+    payload: &[u8],
+    w: u32,
+    h: u32,
+    format: Format,
+    explicit_color: bool,
+) -> Result<Vec<u8>, EncodeError> {
+    // libheif marks 4:4:4 as colocated in av1C. The sequence header
+    // omits that field altogether for the identity matrix.
+    let (profile, flags, matrix) = match format {
+        Format::I420 => (0, 0x0c, 6),
+        Format::I420p10 => (0, 0x4c, 6),
+        Format::I444 => (1, 0x02, 0),
+        _ => return Err(EncodeError::Packet),
+    };
+    let seq_level = level(payload, profile).ok_or(EncodeError::Packet)?;
+    let image = SingleImage::Avif {
+        config: [0x81, (profile << 5) | seq_level, flags, 0],
         packet: payload,
+    };
+    if explicit_color {
+        image.mux_with_color(w, h, format.bit_depth(), matrix)
+    } else {
+        image.mux(w, h)
     }
-    .mux(w, h)
     .map_err(|err| match err {
         ItemError::Limit => EncodeError::Limit,
         _ => EncodeError::Packet,
@@ -60,7 +79,9 @@ mod tests {
     use super::*;
     #[test]
     fn derive_level_from_sequence_after_delimiter() {
-        assert_eq!(level(&[0x12, 0, 0x0a, 2, 0x1a, 0x40]), Some(9));
+        assert_eq!(level(&[0x12, 0, 0x0a, 2, 0x1a, 0x40], 0), Some(9));
+        assert_eq!(level(&[0x0a, 2, 0x3a, 0x40], 1), Some(9));
+        assert_eq!(level(&[0x0a, 2, 0x3a, 0x40], 0), None);
         for bytes in [
             &[0x0a, 1, 0x18][..],
             &[0x0a, 2, 0, 0],
@@ -68,7 +89,7 @@ mod tests {
             &[0x0a, 3, 0x18, 0x40],
             &[0x32, 0],
         ] {
-            assert_eq!(level(bytes), None);
+            assert_eq!(level(bytes, 0), None);
         }
     }
 }

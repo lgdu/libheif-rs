@@ -24,6 +24,11 @@ PICTURES = (
     (1921, 1081, "gradient"),
 )
 SMALL = ((1, 1), (32, 32), (49, 98), (63, 64))
+ENCODE_PICTURES = (
+    (640, 360, "gradient"), (641, 361, "gradient"),
+    (320, 240, "noise"), (1920, 1080, "gradient"),
+)
+ENCODE_MODES = (("yuv420p10le", False), ("yuv420p10le", True), ("rgb24", True), ("yuv420p", True))
 NEW_LAYOUTS = ("gray", "gray10le", "yuv422p", "yuv422p10le")
 
 
@@ -81,6 +86,20 @@ def heic(path, fmt, w, h, pattern):
 
 
 def prepare(directory, suite="first"):
+    if suite == "fourth":
+        for w, h, pattern in ENCODE_PICTURES:
+            # Rotate the HEIC order to avoid assigning all of the larger
+            # 10-bit inputs to one CPU when running with four lanes.
+            for codec in ("avif", "heic"):
+                modes = ENCODE_MODES if codec == "avif" else ENCODE_MODES[::-1]
+                for fmt, lossless in modes:
+                    name = f"{codec}-{fmt}-{'lossless' if lossless else 'q80'}-{w}x{h}-{pattern}"
+                    options = ["--synthetic", f"{w}x{h}", "--pattern", pattern, "--input-format", fmt]
+                    if lossless:
+                        options.append("--lossless")
+                    yield name, codec+"-encode", options, {"width": w, "height": h,
+                        "input_format": fmt, "lossless": lossless, "pattern": pattern}
+        return
     if suite == "first":
         formats = (("avif", "yuv420p10le", PICTURES), ("avif", "yuv444p", PICTURES))
     elif suite == "second":
@@ -130,17 +149,25 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
     affinity = [] if cpu is None else ["taskset", "-c", str(cpu)]
     subprocess.run([*affinity,
         sys.executable, run.__file__, "--compare-rust", "--case", case, *options,
-        "--threads", "1", "--quality", "80", "--warmup", "2", "--runs", str(runs),
+        "--threads", "1", *([] if "--lossless" in options else ["--quality", "80"]),
+        "--warmup", "2", "--runs", str(runs),
         "--output", path,
     ], check=True)
     report = json.loads(path.read_text(encoding="utf-8"))
     if cpu is not None and report["system"]["cpu_affinity"] != [cpu]:
         raise RuntimeError(f"unexpected CPU affinity for {name}")
     pixels = "borrowed" if "--borrowed" in options else "planar" if "--planar" in options else "RGB8"
+    if "input_format" in spec:
+        for key in ("input_format", "lossless"):
+            if report["settings"][key] != spec[key]:
+                raise RuntimeError(f"unexpected {key} for {name}")
+        if spec["input_format"] != "rgb24":
+            pixels = spec["input_format"]
     if report["settings"]["pixels"] != pixels:
         raise RuntimeError(f"unexpected output for {name}")
     sample, = report["measurements"][case]
-    if any(sample[key] != value for key, value in spec.items() if key != "sha256"):
+    if any(sample[key] != value for key, value in spec.items() if key not in
+           ("sha256", "input_format", "lossless", "pattern")):
         raise RuntimeError(f"unexpected sample properties for {name}")
     row = {"name": name, "batch": batch, "case": case}
     for key, data in (("reference", report), ("rust", report["rust"])):
@@ -149,16 +176,22 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
     stats = report["comparison"][case]
     for key in ("speedup", "peak_reduction_fraction", "time_pass", "heap_pass", "passed"):
         row[key] = stats[key]
+    if "input_format" in spec:
+        row.update(spec)
+        row.update(sample["reconstruction"])
+        for field in ("files_identical", "quality_pass", "size_pass"):
+            row[field] = stats[field]
+        row["lossless_pass"] = stats.get("lossless_pass")
     return row
 
 
 def batches(output, groups, cpus):
-    # Assign by input file, never by decoder or output type. A lane executes
-    # sequentially, including paired warmups, and both batches keep placement.
+    # Keep all decode variants of each file together. A synthetic encoding
+    # job is independent. Both batches keep the same CPU for each pair.
     lanes = [[] for _ in cpus]
     files = {}
     for group in groups:
-        path = group[2][1]
+        path = group[0] if "input_format" in group[3] else group[2][1]
         index = files.setdefault(path, len(files))
         lanes[index % len(cpus)].append(group)
 
@@ -196,13 +229,14 @@ def quantiles(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
-    parser.add_argument("--suite", choices=("first", "second", "third"), default="first",
+    parser.add_argument("--suite", choices=("first", "second", "third", "fourth"), default="first",
                         help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
-                             "third tests monochrome, 422 and all 10-bit planar outputs")
+                             "third tests monochrome, 422 and all 10-bit planar outputs; "
+                             "fourth tests high bit depth and lossless encoding")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
     parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
-                        "files in suite three, e.g. 1,2,4. Default: sequential, inherit affinity")
+                        "jobs in suites three and four, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -210,9 +244,9 @@ def main():
             cpus = [int(s) for s in args.cpus.split(",")]
         except ValueError:
             parser.error("--cpus requires comma-separated CPU IDs")
-        if (args.suite != "third" or len(set(cpus)) != len(cpus)
+        if (args.suite not in ("third", "fourth") or len(set(cpus)) != len(cpus)
                 or not set(cpus) <= os.sched_getaffinity(0)):
-            parser.error("--cpus requires --suite third and distinct, available CPUs")
+            parser.error("--cpus requires --suite third or fourth and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! ISO BMFF writer for a single opaque 8-bit primary item.
+//! ISO BMFF writer for a single opaque 8/10-bit primary item.
 use crate::{FileType, ItemError};
 
 struct Writer(Vec<u8>);
@@ -32,7 +32,7 @@ impl Writer {
 /// Borrowed, already encoded primary image. Configuration records and
 /// compressed data are supplied by the corresponding codec adapter.
 pub enum SingleImage<'a> {
-    /// Main-profile AV1 with the sequence header in the packet.
+    /// AV1 with the sequence header in the packet.
     Avif { config: [u8; 4], packet: &'a [u8] },
     /// Single-layer HEVC. VPS, SPS and PPS are stored in hvcC, all
     /// remaining NAL units in mdat. None include Annex B start codes.
@@ -47,7 +47,33 @@ pub enum SingleImage<'a> {
 impl SingleImage<'_> {
     /// Write a complete file, cropping right and bottom padding if needed.
     pub fn mux(self, width: u32, height: u32) -> Result<Vec<u8>, ItemError> {
+        self.write(width, height, 8, None)
+    }
+
+    /// Add an explicit full-range NCLX profile (BT.709 primaries, sRGB
+    /// transfer). Matrix 6 denotes 4:2:0 YUV, matrix 0 denotes 8-bit GBR.
+    pub fn mux_with_color(
+        self,
+        width: u32,
+        height: u32,
+        depth: u8,
+        matrix: u16,
+    ) -> Result<Vec<u8>, ItemError> {
+        if !matches!((depth, matrix), (8 | 10, 6) | (8, 0)) {
+            return Err(ItemError::Invalid("unsupported encoding profile"));
+        }
+        self.write(width, height, depth, Some(matrix))
+    }
+
+    fn write(
+        self,
+        width: u32,
+        height: u32,
+        depth: u8,
+        matrix: Option<u16>,
+    ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
+        let identity = matrix == Some(0);
         let (item_type, brand, (w, h), config_len, payload_len) = match self {
             Self::Avif { packet, .. } => (b"av01", *b"avif", (width, height), 4, packet.len()),
             Self::Heic {
@@ -69,7 +95,12 @@ impl SingleImage<'_> {
                         size.checked_add(4)?.checked_add(nal.len())
                     })
                     .ok_or(Limit)?;
-                (b"hvc1", *b"heic", padded_size, config_len, payload_len)
+                let brand = if depth > 8 || identity {
+                    *b"heix"
+                } else {
+                    *b"heic"
+                };
+                (b"hvc1", brand, padded_size, config_len, payload_len)
             }
         };
         if width == 0
@@ -87,12 +118,17 @@ impl SingleImage<'_> {
         }
         let crop = (w, h) != (width, height);
         // Match libheif's MIAF brand policy for subsampled HEVC images.
-        let miaf = brand == *b"avif" || (width | height) & 1 == 0;
+        let miaf = brand == *b"avif" || identity || (width | height) & 1 == 0;
         let brands = [*b"mif1", brand, *b"miaf"];
         let count = if miaf { 3 } else { 2 };
         // Fixed fields excluding the brand list, configuration and optional
-        // 40-byte clap + one extra association. All offsets fit in u32.
-        let size = 234 + count * 4 + config_len + usize::from(crop) * 41 + payload_len;
+        // 40-byte clap / 19-byte colr, each with one extra association. All offsets fit in u32.
+        let size = 234
+            + count * 4
+            + config_len
+            + usize::from(crop) * 41
+            + usize::from(matrix.is_some()) * 20
+            + payload_len;
         let mut out = Writer(Vec::new());
         out.0.try_reserve_exact(size).map_err(|_| Limit)?;
         FileType::new(brand, 0, &brands[..count])
@@ -152,6 +188,15 @@ impl SingleImage<'_> {
                 out.end(hvcc);
             }
         }
+        if let Some(matrix) = matrix {
+            let colr = out.start(b"colr");
+            out.0.extend_from_slice(b"nclx");
+            out.u16(1);
+            out.u16(13);
+            out.u16(matrix);
+            out.0.push(0x80);
+            out.end(colr);
+        }
         let ispe = out.start(b"ispe");
         out.u32(0);
         out.u32(w);
@@ -175,17 +220,23 @@ impl SingleImage<'_> {
             }
             out.end(clap);
         }
-        out.leaf(b"pixi", &[0, 0, 0, 0, 3, 8, 8, 8]);
+        out.leaf(b"pixi", &[0, 0, 0, 0, 3, depth, depth, depth]);
         out.end(ipco);
         let ipma = out.start(b"ipma");
         out.u32(0);
         out.u32(1);
         out.u16(1);
         // The codec configuration and any clean aperture are essential.
+        // Associate pixi before clap, even though clap precedes it in ipco.
+        let ispe_index = 2 + u8::from(matrix.is_some());
+        let pixi_index = ispe_index + 1 + u8::from(crop);
+        out.0.extend_from_slice(&[pixi_index, 0x81]);
+        if matrix.is_some() {
+            out.0.push(2);
+        }
+        out.0.extend_from_slice(&[ispe_index, pixi_index]);
         if crop {
-            out.0.extend_from_slice(&[4, 0x81, 2, 4, 0x83]);
-        } else {
-            out.0.extend_from_slice(&[3, 0x81, 2, 3]);
+            out.0.push(0x80 | (ispe_index + 1));
         }
         out.end(ipma);
         out.end(iprp);

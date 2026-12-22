@@ -118,8 +118,14 @@ pub(crate) fn check_sps(
     if bits.ue()? > 15 {
         return Err(Invalid("SPS id"));
     }
-    if bits.ue()? != chroma_id(format) {
+    let chroma = bits.ue()?;
+    if chroma != chroma_id(format) {
         return Err(Invalid("SPS and hvcC chroma format"));
+    }
+    // Only 4:4:4 carries separate_colour_plane_flag. Independent coded
+    // pictures for each color plane are outside our single-picture model.
+    if chroma == 3 && bits.read(1)? != 0 {
+        return Err(Unsupported("separate HEVC color planes"));
     }
     let w = bits.ue()?;
     let h = bits.ue()?;
@@ -176,6 +182,8 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         (1, 2, 2) => Format::I420p10,
         (2, 0, 0) => Format::I422,
         (2, 2, 2) => Format::I422p10,
+        (3, 0, 0) => Format::I444,
+        (3, 2, 2) => Format::I444p10,
         _ => return Err(Unsupported("hvcC pixel format")),
     };
     if item.pixel_depths.is_some_and(|d| {

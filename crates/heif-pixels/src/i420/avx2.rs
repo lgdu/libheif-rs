@@ -99,3 +99,35 @@ pub(super) unsafe fn rows(
     }
     end
 }
+
+/// Validate the unused six bits of little-endian 10-bit words.
+#[target_feature(enable = "avx2")]
+pub(crate) unsafe fn valid_ten(data: &[u8]) -> bool {
+    let mut chunks = data.chunks_exact(32);
+    // SAFETY: AVX2 is enabled. All unaligned loads have 32 bytes available.
+    unsafe {
+        let mut mask = _mm256_setzero_si256();
+        for chunk in &mut chunks {
+            mask = _mm256_or_si256(mask, _mm256_loadu_si256(chunk.as_ptr().cast()));
+        }
+        _mm256_testz_si256(mask, _mm256_set1_epi16(!1023)) != 0
+            && chunks.remainder().chunks_exact(2).all(|p| p[1] <= 3)
+    }
+}
+
+#[target_feature(enable = "avx2")]
+pub(crate) unsafe fn split(rgb: &[u8], r: &mut [u8], g: &mut [u8], b: &mut [u8]) -> usize {
+    let end = rgb.len() / 48 * 16;
+    assert!(r.len() >= end && g.len() >= end && b.len() >= end);
+    for x in (0..end).step_by(16) {
+        // SAFETY: each iteration reads exactly 16 RGB triples and writes
+        // 16 bytes to each checked, non-overlapping channel.
+        unsafe {
+            let [red, green, blue] = load(rgb.as_ptr().add(3 * x));
+            _mm_storeu_si128(r.as_mut_ptr().add(x).cast(), red);
+            _mm_storeu_si128(g.as_mut_ptr().add(x).cast(), green);
+            _mm_storeu_si128(b.as_mut_ptr().add(x).cast(), blue);
+        }
+    }
+    end
+}

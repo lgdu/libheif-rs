@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode a single opaque 8- or 10-bit HEIC picture from an in-memory file.
-//! Supported source layouts are monochrome, 4:2:0 and 4:2:2.
+//! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
 //! Rust reads the container, validates HEVC framing and returns RGB8 or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
-//! feature adds lossy RGB8 encoding with x265. No libheif linkage is required.
+//! feature adds lossy and lossless encoding with x265. No libheif linkage is required.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
@@ -12,7 +12,9 @@ mod aperture;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
-pub use encoder::{EncodeError, encode, encode_with_threads};
+pub use encoder::{EncodeError, encode, encode_lossless, encode_planar, encode_with_threads};
+#[cfg(feature = "encode")]
+pub use heif_pixels::EncodeMode;
 mod hevc;
 mod native;
 
@@ -125,7 +127,10 @@ fn with_picture<T>(
 #[doc(hidden)]
 pub mod bench {
     #[cfg(feature = "encode")]
-    pub use super::encoder::{run as encode, version as encoder_version};
+    pub use super::encoder::{
+        run as encode, run_lossless as encode_lossless, run_planar as encode_planar,
+        version as encoder_version,
+    };
     pub use super::native::{Timing, version};
     use super::{DecodeError, PlaneView};
     #[cfg(feature = "encode")]

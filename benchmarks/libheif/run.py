@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import random
+import shutil
 import statistics
 import struct
 import subprocess
@@ -45,12 +46,26 @@ NUMA_WARNINGS = {
 }
 
 
+def dimensions(value):
+    try:
+        w, h = map(int, value.lower().split("x"))
+        if min(w, h) <= 0 or w * h > 142_606_336:
+            raise ValueError
+        return w, h
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected positive WIDTHxHEIGHT up to 142606336 pixels") from None
+
+
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--synthetic", metavar="WxH", help="deterministic RGB8 test pattern")
+    source.add_argument("--synthetic", type=dimensions, metavar="WxH", help="deterministic test pattern")
     source.add_argument("--corpus", type=Path, help="local HEIC and AVIF files")
     source.add_argument("--rgb-dir", type=Path, help="local RGB JPEG, PNG or PPM files (Pillow)")
+    source.add_argument("--raw-input", type=Path, help="one packed YUV420 frame with --size and --input-format")
+    parser.add_argument("--size", type=dimensions, metavar="WxH", help="dimensions of --raw-input")
+    parser.add_argument("--input-format", choices=("rgb24", "yuv420p", "yuv420p10le"),
+                        help="paired encoder input, default rgb24, YUV is full-range NCLX 1/13/6")
     parser.add_argument("--pattern", choices=["gradient", "noise", "limited"], default="gradient",
                         help="synthetic gradient/checkerboard, seeded RGB noise or limited BT.709 gradient")
     scope = parser.add_mutually_exclusive_group()
@@ -69,10 +84,25 @@ def arguments():
     parser.add_argument("--warmup", type=int, default=2, help="discarded runs per sample (2)")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per sample (7)")
     parser.add_argument("--threads", type=int, default=1, help="codec thread setting (1)")
-    parser.add_argument("--quality", type=int, default=80, help="lossy encoder quality (80)")
+    compression = parser.add_mutually_exclusive_group()
+    compression.add_argument("--quality", type=int, help="lossy encoder quality (80)")
+    compression.add_argument("--lossless", action="store_true",
+                             help="paired encoding preserving RGB8 or native YUV samples exactly")
     parser.add_argument("--output", type=Path, help="new JSON file (default bench-results/)")
     args = parser.parse_args()
     args.core_only = not (args.compare_codecs or args.end_to_end)
+    if args.lossless or args.input_format or args.raw_input:
+        if not args.compare_rust or not args.case or any(case not in RUST_ENCODERS for case in args.case):
+            parser.error("--lossless, --input-format and --raw-input require --compare-rust and one encode --case")
+    args.input_format = args.input_format or "rgb24"
+    if bool(args.raw_input) != bool(args.size):
+        parser.error("--size and --raw-input must be used together")
+    if args.raw_input and args.input_format == "rgb24":
+        parser.error("--raw-input requires --input-format yuv420p or yuv420p10le")
+    if args.input_format != "rgb24" and not (args.raw_input or args.synthetic):
+        parser.error("native YUV input requires --raw-input or --synthetic")
+    if args.quality is None and not args.lossless:
+        args.quality = 80
     if (args.planar or args.borrowed) and (not args.compare_rust or not args.case or
                                           any(case not in RUST_DECODERS for case in args.case)):
         parser.error(f"--{pixel_mode(args)} requires --compare-rust and --case avif-decode or heic-decode")
@@ -82,16 +112,8 @@ def arguments():
         parser.error("--pattern limited is a decode fixture for --compare-rust")
     if args.runs < 1 or args.warmup < 0:
         parser.error("runs must be positive and warmup nonnegative")
-    if not 1 <= args.threads <= 64 or not 0 <= args.quality <= 100:
+    if not 1 <= args.threads <= 64 or (args.quality is not None and not 0 <= args.quality <= 100):
         parser.error("threads must be 1..64 and quality 0..100")
-    if args.synthetic is not None:
-        try:
-            w, h = map(int, args.synthetic.lower().split("x"))
-            if min(w, h) <= 0 or w * h > 142_606_336:
-                raise ValueError
-            args.synthetic = (w, h)
-        except ValueError:
-            parser.error("expected positive WIDTHxHEIGHT up to 142606336 pixels")
     if args.compare_rust:
         if args.case and any(case in RUST_ENCODERS for case in args.case):
             if len(set(args.case)) != 1:
@@ -108,6 +130,11 @@ def pixel_mode(args):
     if getattr(args, "borrowed", False):
         return "borrowed"
     return "planar" if getattr(args, "planar", False) else "RGB8"
+
+
+def encode_mode(args):
+    fmt = getattr(args, "input_format", "rgb24")
+    return ("rgb" if fmt == "rgb24" else fmt) + ("-lossless" if getattr(args, "lossless", False) else "")
 
 
 def check_diagnostics(case, warnings, stderr):
@@ -141,7 +168,11 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     request = mode
     if mode in CORE:
         request = "rgb" if pixel_mode(args) == "RGB8" else "planar"
-    command = [case, str(args.threads), str(args.quality),
+    if request == "rgb" and case in RUST_ENCODERS:
+        request = encode_mode(args)
+    # The wire protocol always carries a quality slot. Lossless workers
+    # ignore this placeholder and select the codec's lossless API.
+    command = [case, str(args.threads), str(args.quality or 0),
                *map(str, size or (0, 0)), str(fds[0] if fds else -1), request]
     worker = DIRECT if mode == "direct" else CORE.get(mode, WORKER)
     text = invoke(command, args.warnings, worker, stdin=source, pass_fds=fds)
@@ -217,6 +248,10 @@ def load_rgb(dest, path):
 def inputs(args):
     if args.synthetic:
         return [None]
+    if args.raw_input:
+        if not args.raw_input.is_file():
+            raise RuntimeError("expected one regular raw input file")
+        return [args.raw_input]
     directory = args.corpus or args.rgb_dir
     if not directory.is_dir():
         raise RuntimeError("input directory does not exist")
@@ -256,7 +291,10 @@ def rust_once(args, case, stream, size, mode, dest=None):
     planar = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
     command = [RUST_WORKERS[case], f"{mode}-{pixels}" if planar else mode, str(args.threads)]
     if case in RUST_ENCODERS:
-        command += [str(size[0]), str(size[1]), str(args.quality)]
+        command += [str(size[0]), str(size[1]), str(args.quality or 0)]
+        request = encode_mode(args)
+        if request != "rgb":
+            command.append(request)
     if dest is not None:
         command.append("emit")
     p = subprocess.run(command, stdin=stream, stdout=dest or subprocess.PIPE, stderr=subprocess.PIPE)
@@ -449,6 +487,16 @@ def benchmark_sample(args, path, sample_id, results):
                     record(native_case, compressed, size)
         elif args.rgb_dir:
             size = load_rgb(raw, path)
+        elif args.raw_input:
+            w, h = size = args.size
+            samples = w*h + 2*((w+1)//2)*((h+1)//2)
+            expected = samples * (2 if args.input_format == "yuv420p10le" else 1)
+            with path.open("rb") as source:
+                if os.fstat(source.fileno()).st_size != expected:
+                    raise RuntimeError("raw input size does not match dimensions and pixel format")
+                shutil.copyfileobj(source, raw)
+        elif args.input_format != "rgb24":
+            size = fidelity.planar_pattern(raw, args.synthetic, args.pattern, args.input_format)
         else:
             size = pattern(raw, args.synthetic, args.pattern)
 
@@ -569,6 +617,46 @@ def check_rust_workers(args, versions):
         versions["rust_" + backend] = info[0]
 
 
+def report_encoding(args, case, report):
+    settings = report["settings"]
+    rgb = args.input_format == "rgb24"
+    identity = rgb and args.lossless
+    settings.update(input_format=args.input_format, lossless=args.lossless,
+                    bit_depth=10 if args.input_format == "yuv420p10le" else 8,
+                    encode_chroma="444" if identity else "420",
+                    nclx=[1, 13, 0 if identity else 6, 1])
+    if rgb:
+        verified = ["RGB8", "I444" if identity else "I420"]
+        settings["metrics"] = "RGB8 PSNR, area-weighted RGB8 SSIM (8x8 population)"
+    else:
+        verified = [PLANE_LABELS[args.input_format]]
+        settings["pixels"] = args.input_format
+        settings["metrics"] = "YUV PSNR, sample-weighted YUV SSIM (8x8 population)"
+    if identity or not rgb:
+        # The RGB-to-I420 kernel is unused in these paths.
+        report["versions"].pop("rust_color_kernel", None)
+    if args.lossless and case == "avif-encode":
+        settings["aom_tune"] = "ssim"
+    container = case.split("-")[0].upper()
+    report["verified"] = [*verified, "NCLX", container, "FFmpeg/" + fidelity.DECODERS[case]]
+
+    # The files must match byte for byte before any trials. Check the
+    # independently measured reconstructions and lossless input equality.
+    pairs = [(a["reconstruction"], b["reconstruction"]) for a, b in zip(
+        report["measurements"][case], report["rust"]["measurements"][case], strict=True)]
+    comparison = report["comparison"][case]
+    same_quality = all(a["squared_error"] == b["squared_error"] and a["ssim"] == b["ssim"]
+                       for a, b in pairs)
+    if args.lossless:
+        exact = all(s["exact"] and s["squared_error"] == 0 and s["max_abs_error"] == 0
+                    for pair in pairs for s in pair)
+        comparison["lossless_pass"] = exact
+        same_quality = same_quality and exact
+    same_size = all(a["file_bytes"] == b["file_bytes"] for a, b in pairs)
+    comparison.update(files_identical=True, quality_pass=same_quality, size_pass=same_size,
+                      passed=comparison["passed"] and same_quality and same_size)
+
+
 def main():
     args = arguments()
     if (not sys.platform.startswith("linux") or not WORKER.is_file() or
@@ -585,7 +673,9 @@ def main():
     if args.compare_rust:
         check_rust_workers(args, versions)
     mode = "corpus" if args.corpus else "rgb-dir" if args.rgb_dir else "synthetic-v1"
-    if args.pattern == "noise":
+    if args.raw_input:
+        mode = "raw-input"
+    elif args.pattern == "noise":
         mode = "synthetic-noise-v1"
     elif args.pattern == "limited":
         mode = "synthetic-limited-bt709-v1"
@@ -636,20 +726,7 @@ def main():
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
         if lane in RUST_ENCODERS:
-            fmt = lane.split("-")[0].upper()
-            report["verified"] = ["RGB8", "I420", "NCLX", fmt, "FFmpeg/" + fidelity.DECODERS[lane]]
-            report["settings"]["metrics"] = "RGB8 PSNR, area-weighted RGB8 SSIM (8x8 population)"
-            report["settings"]["nclx"] = [1, 13, 6, 1]
-            # Both the full file and the independently computed metrics
-            # matched exactly for every input, before any performance trials.
-            pairs = [(a["reconstruction"], b["reconstruction"]) for a, b in zip(
-                results["rgb"][lane], results["rust"][lane], strict=True)]
-            comparison = report["comparison"][lane]
-            same_quality = all(a["squared_error"] == b["squared_error"] and a["ssim"] == b["ssim"]
-                               for a, b in pairs)
-            same_size = all(a["file_bytes"] == b["file_bytes"] for a, b in pairs)
-            comparison.update(files_identical=True, quality_pass=same_quality, size_pass=same_size,
-                              passed=comparison["passed"] and same_quality and same_size)
+            report_encoding(args, lane, report)
         else:
             decoded = [s for case in args.case for s in results["rgb"][case]]
             report["verified"] = ["RGB8", *plane_labels(decoded), "NCLX"]
@@ -688,12 +765,14 @@ def main():
             print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
         for case, comparison in report["comparison"].items():
             if case in RUST_ENCODERS:
-                checks = f"{case.split('-')[0].upper()} files, RGB8, I420 and NCLX"
+                checked = ", ".join(report["verified"][:-3])
+                checks = f"{case.split('-')[0].upper()} files, {checked} and NCLX"
                 for sample in results["rust"][case]:
                     s = sample["reconstruction"]
                     psnr = "inf" if s["psnr_db"] is None else f"{s['psnr_db']:.4f}"
+                    exact = f", exact {'PASS' if s['exact'] else 'MISS'}" if args.lossless else ""
                     print(f"Sample {sample['sample']} both {s['file_bytes']} B, "
-                          f"RGB PSNR {psnr} dB, SSIM {s['ssim']:.6f}")
+                          f"{settings['pixels']} PSNR {psnr} dB, SSIM {s['ssim']:.6f}{exact}")
             else:
                 checks = "RGB8, " + ", ".join(plane_labels(results["rgb"][case])) + " and NCLX"
             print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "

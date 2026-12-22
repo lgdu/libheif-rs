@@ -88,17 +88,22 @@ heif_error append(heif_context*, const void* data, size_t size, void* user) noex
     }
 }
 
-void configure(heif_encoder* encoder, Codec codec, int quality, int threads) {
-    check(heif_encoder_set_lossy_quality(encoder, quality));
-    check(heif_encoder_set_parameter_string(encoder, "chroma", "420"));
+void configure(heif_encoder* encoder, Codec codec, const Task& task) {
+    if (task.lossless()) {
+        check(heif_encoder_set_lossless(encoder, true));
+    } else {
+        check(heif_encoder_set_lossy_quality(encoder, task.quality));
+    }
+    check(heif_encoder_set_parameter_string(encoder, "chroma", task.mode == "rgb-lossless" ? "444" : "420"));
     if (codec.format == heif_compression_HEVC) {
         check(heif_encoder_set_parameter_string(encoder, "preset", preset));
         check(heif_encoder_set_parameter_string(encoder, "x265:frame-threads", "1"));
-        const auto pools = threads == 1 ? "none" : std::to_string(threads - 1);
+        const auto pools = task.threads == 1 ? "none" : std::to_string(task.threads - 1);
         check(heif_encoder_set_parameter_string(encoder, "x265:pools", pools.c_str()));
     } else {
         check(heif_encoder_set_parameter_integer(encoder, "speed", av1_speed));
-        check(heif_encoder_set_parameter_integer(encoder, "threads", threads));
+        check(heif_encoder_set_parameter_integer(encoder, "threads", task.threads));
+        if (task.lossless()) check(heif_encoder_set_parameter_string(encoder, "tune", "ssim"));
     }
 }
 
@@ -107,8 +112,9 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     const bool fixture = task.heic_fixture();
     const bool mono = fixture && task.mode.rfind("gray", 0) == 0;
     const bool is422 = fixture && task.mode.rfind("422", 0) == 0;
-    const bool ten = fixture && task.mode.find("10") != std::string::npos;
-    const bool planar = task.mode == "i420" || fixture, extracting = task.mode == "capture";
+    const bool native = task.yuv_input();
+    const bool ten = (fixture || native) && task.mode.find("10") != std::string::npos;
+    const bool planar = task.mode == "i420" || fixture || native, extracting = task.mode == "capture";
     if (width <= 0 || height <= 0) throw BenchError("invalid input dimensions");
     const auto cw = width / 2 + width % 2, ch = is422 ? height : height / 2 + height % 2;
     const size_t bytes = ten ? 2 : 1;
@@ -125,7 +131,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     heif_encoder* encoder = nullptr;
     check(heif_context_get_encoder(ctx.get(), encoder_for(codec), &encoder));
     auto enc = own(encoder, heif_encoder_release);
-    if (!extracting) configure(encoder, codec, task.quality, task.threads);
+    if (!extracting) configure(encoder, codec, task);
     if (is422) check(heif_encoder_set_parameter_string(encoder, "chroma", "422"));
 
     heif_image* image = nullptr;
@@ -143,7 +149,19 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
 #ifdef HEIF_CORE_METER
         meter::Caller caller;
 #endif
-        for (int y = 0; y < h; ++y, src += row) std::memcpy(dst + y * stride, src, row);
+        for (int y = 0; y < h; ++y, src += row) {
+            if (native && ten) {
+                // Raw files store low-aligned little-endian words. libheif
+                // expects host order. This is part of the caller's input fill.
+                for (size_t x = 0; x < row; x += 2) {
+                    const uint16_t sample = src[x] | (uint16_t(src[x+1]) << 8);
+                    if (sample > 1023) throw BenchError("invalid 10-bit input sample");
+                    std::memcpy(dst + y * stride + x, &sample, sizeof(sample));
+                }
+            } else {
+                std::memcpy(dst + y * stride, src, row);
+            }
+        }
     };
     if (planar) {
         copy(heif_channel_Y, width, height, width * bytes);
@@ -151,7 +169,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
             copy(heif_channel_Cb, cw, ch, cw * bytes);
             copy(heif_channel_Cr, cw, ch, cw * bytes);
         }
-        if (!fixture) {
+        if (!fixture && !native) {
             auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
             check(heif_image_set_nclx_color_profile(image, profile.get()));
         }
@@ -159,15 +177,17 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
         copy(plane, width, height, static_cast<size_t>(width) * 3);
     }
     heif_error status;
-    if (task.mode == "limited" || fixture) {
-        // Fixture generation only, outside the measured decode processes.
+    if (task.mode == "limited" || fixture || native || task.lossless()) {
+        // RGB lossless uses identity matrix coding (G, B, R) at 4:4:4.
+        // Native 4:2:0 uses matching input and output profiles.
         auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
         check(heif_nclx_color_profile_set_color_primaries(profile.get(), 1));
         const bool full = task.mode.find("limited") == std::string::npos;
         check(heif_nclx_color_profile_set_transfer_characteristics(profile.get(), full ? 13 : 1));
-        check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), full ? 6 : 1));
+        const int matrix = task.mode == "rgb-lossless" ? 0 : full ? 6 : 1;
+        check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), matrix));
         profile->full_range_flag = full;
-        if (fixture) check(heif_image_set_nclx_color_profile(image, profile.get()));
+        if (fixture || native) check(heif_image_set_nclx_color_profile(image, profile.get()));
         auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
         options->output_nclx_profile = profile.get();
         options->macOS_compatibility_workaround_no_nclx_profile = 0;
@@ -333,12 +353,14 @@ BenchResult run(const Task& task) {
         }
     } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
                task.mode != "verify-native" && task.mode != "planar" &&
-               !task.heic_fixture() && task.mode != "limited") {
+               !task.heic_fixture() && !task.yuv_input() && !task.lossless() && task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();
 #ifdef HEIF_CORE_METER
-    if (task.mode != "rgb" && task.mode != "planar") throw BenchError("invalid core mode");
+    if (task.mode != "rgb" && task.mode != "planar" && !task.yuv_input() && !task.lossless()) {
+        throw BenchError("invalid core mode");
+    }
     meter::start();
 #endif
     const auto result = task.encoding() ? encode(codec, task, input) : decode(codec, task, input);

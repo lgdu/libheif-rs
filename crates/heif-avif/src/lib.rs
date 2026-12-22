@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode an opaque static AVIF primary picture into RGB8 or planar YUV
 //! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
-//! each at 8 or 10 bits. The optional `encode` feature adds RGB8 encoding with
-//! libaom. Use [`with_decoded_planes`] to read native rows without copying
+//! each at 8 or 10 bits. The optional `encode` feature adds RGB8 and 8/10-bit
+//! 4:2:0 encoding with libaom. Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
@@ -12,7 +12,9 @@ use std::fmt;
 mod encoder;
 mod native;
 #[cfg(feature = "encode")]
-pub use encoder::{EncodeError, encode, encode_with_threads};
+pub use encoder::{EncodeError, encode, encode_lossless, encode_planar, encode_with_threads};
+#[cfg(feature = "encode")]
+pub use heif_pixels::EncodeMode;
 
 pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlaneView};
 
@@ -172,7 +174,10 @@ fn run_with<T>(
 #[doc(hidden)]
 pub mod bench {
     #[cfg(feature = "encode")]
-    pub use super::encoder::{run as encode, version as aom_version, version as encoder_version};
+    pub use super::encoder::{
+        run as encode, run_lossless as encode_lossless, run_planar as encode_planar,
+        version as aom_version, version as encoder_version,
+    };
     pub use super::native::{Output, Timing, version};
     use super::{DecodeError, PlaneView};
     #[cfg(feature = "encode")]

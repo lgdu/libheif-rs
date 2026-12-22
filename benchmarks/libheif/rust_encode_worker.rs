@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::bench;
+use heif_pixels::{EncodeMode, Format};
 use std::{
     env,
     io::{self, Read, Write},
@@ -7,8 +8,14 @@ use std::{
 #[path = "rust_meter.rs"]
 mod meter;
 
+enum Request {
+    Rgb(u8),
+    RgbLossless,
+    Planar(Format, EncodeMode),
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = env::args().skip(1);
+    let mut args = env::args().skip(1).peekable();
     let mode = args.next().ok_or("missing mode")?;
     if mode == "info" {
         println!(
@@ -26,14 +33,33 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let width = args.next().ok_or("missing width")?.parse()?;
     let height = args.next().ok_or("missing height")?.parse()?;
     let quality = args.next().ok_or("missing quality")?.parse()?;
-    let emit = args.next().as_deref() == Some("emit");
+    let request = match args.peek().map(String::as_str) {
+        Some("emit") | None => Request::Rgb(quality),
+        _ => match args.next().as_deref() {
+            Some("rgb-lossless") => Request::RgbLossless,
+            Some("yuv420p") => Request::Planar(Format::I420, EncodeMode::Lossy(quality)),
+            Some("yuv420p-lossless") => Request::Planar(Format::I420, EncodeMode::Lossless),
+            Some("yuv420p10le") => Request::Planar(Format::I420p10, EncodeMode::Lossy(quality)),
+            Some("yuv420p10le-lossless") => Request::Planar(Format::I420p10, EncodeMode::Lossless),
+            _ => return Err("invalid input mode".into()),
+        },
+    };
+    let emit = match args.next().as_deref() {
+        Some("emit") if args.next().is_none() => true,
+        None => false,
+        _ => return Err("invalid output mode".into()),
+    };
     let mut input = Vec::new();
     io::stdin().lock().read_to_end(&mut input)?;
     let mut stats = bench::Timing::default();
     let heap = mode == "heap";
     let timer = (!heap).then_some(&mut stats);
-    let (output, elapsed) = meter::measure(heap, || {
-        bench::encode(&input, width, height, quality, threads, timer)
+    let (output, elapsed) = meter::measure(heap, || match request {
+        Request::Rgb(q) => bench::encode(&input, width, height, q, threads, timer),
+        Request::RgbLossless => bench::encode_lossless(&input, width, height, threads, timer),
+        Request::Planar(format, mode) => {
+            bench::encode_planar(&input, width, height, format, mode, threads, timer)
+        }
     });
     let bytes = output?;
     let (peak, count) = meter::stats(heap, &bytes)?;

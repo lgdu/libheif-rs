@@ -4,7 +4,7 @@
 use crate::{MAX_PIXELS, PixelError};
 
 #[cfg(target_arch = "x86_64")]
-mod avx2;
+pub(crate) mod avx2;
 
 const KR: f32 = 0.299;
 const KB: f32 = 0.114;
@@ -123,7 +123,7 @@ fn convert(
     Ok(I420 { bytes })
 }
 
-fn extend_plane(data: &mut [u8], stride: usize, width: usize, height: usize) {
+pub(crate) fn extend_plane(data: &mut [u8], stride: usize, width: usize, height: usize) {
     let (visible, padding) = data.split_at_mut(stride * height);
     if width < stride {
         for row in visible.chunks_exact_mut(stride) {
