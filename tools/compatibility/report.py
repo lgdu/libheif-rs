@@ -26,7 +26,8 @@ def report(tables, names):
 
 - **公开接口**　上游 Linux 对照构建导出 {len(stable)} 个 `heif_*` 符号，含 465 个函数和 1 个数据符号。Rust 已验证兼容 {sum(r.verification == "已验证" for r in stable)} 个。Rust 中相似的能力单列在对应说明中。
 - **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。部分移植 {sum(r.implementation == "部分移植" for r in tests)} 条，已在 Rust 侧完整等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
-- **近期进展**　[P6 第五批](p6-native.zh-CN.md)验证 HEIC 和 AVIF 的 8/10 位单色、4:2:2 和原生 YUV 4:4:4 编码，并分别检查 HEIC 4:4:4 解码到 RGB8、连续平面和借用视图。[后续计划](roadmap.zh-CN.md#规划与验收)包括 12 位读写、宽通道和转换选项。性能证据仅限指定合成图和设置，真实素材留在本地。
+- **近期进展**　[P6 第六批](p6-buffers.zh-CN.md)验证 HEIC 原地平面编码，以及 HEIC 和 AVIF 解码到调用方复用的连续平面。这三项限于 Rust 接口，尚未覆盖通用 C 分配器和任意步长。[后续计划](roadmap.zh-CN.md#规划与验收)包括 12 位读写、宽通道和缩放。真实素材留在本地。
+- **调用方容量**　[缓冲区对照](../benchmarks/libheif/test_buffers.py)单列调用方预留的字节数 `caller_buffer_bytes`，以及分配和首次写入耗时 `buffer_setup_ns`。两者分别独立于库自身的堆峰值和耗时。功能验证与性能验收分开记录。
 
 ## 逐项清单
 
@@ -59,6 +60,7 @@ def report(tables, names):
 
 - [P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md)和 [P5](heic-encode.zh-CN.md)分别记录 AVIF、HEIC 的基础解码和编码。[P6 第一批](p6.zh-CN.md)覆盖此前三项差异。[第二批](p6-depth.zh-CN.md)单列 HEIC 10 位 4:2:0 与 AVIF 10 位 4:4:4 解码，并复测 AVIF 8 位 4:4:4 的尾延迟。
 - [第三批](p6-planes.zh-CN.md)覆盖单色、4:2:2 解码与两种原生平面接口。[第四批](p6-encode.zh-CN.md)增加 10 位 4:2:0 编码、RGB8 和原生 4:2:0 无损编码，以及 HEIC 4:4:4 解码。[第五批](p6-native.zh-CN.md)补充其余三种采样的 8/10 位原生编码和 HEIC 4:4:4 三种解码输出对照。
+- [第六批](p6-buffers.zh-CN.md)核对调用方缓冲区的容量与所有权。HEIC 的 `planar_input_capacity` 包含补边所需空间。`encode_planar_in_place` 校验失败时保留输入，通过后即消耗样本，返回时保留原分配以供复用。HEIC 和 AVIF 的 `PlanarInfo::required_bytes` 按可见尺寸计算字节数。`decode_planar_into` 在切片过短时报告所需长度并保留原内容，成功时仅写入有效区域。
 - [编码回归](../benchmarks/libheif/test_encode_formats.py)对照完整文件和原始输入。[独立解码对照](../benchmarks/libheif/test_p6.py)核对可见行、有效位与色彩信息。[AVIF 对照](../tools/compatibility/probe.py)要求单色、4:2:0、4:2:2 和 4:4:4 的 8 位及 10 位输入解出的 RGB8 均与上游 C API 逐字节相同。[平面验证](../benchmarks/libheif/test_benchmark.py)另核对原生色度、有效位与 NCLX。[HEIC 小图对照](../benchmarks/libheif/check_small_heic.py)要求文件和画质指标一致。小图适配以 x265 build ≥ 199 为范围，旧构建仍固定 CTU 64。
 
 ## 功能与证据

@@ -25,8 +25,8 @@ def option_field(group, owner, name, text, origin):
         note += "，不可按上下文配置"
         check = "仅源码核对"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
-        note = "两条解码路径提供 decode_with_threads，未对齐默认策略和全部后端"
-        evidence = "crates/heif-avif/src/lib.rs crates/heif-heic/tests/decode.rs"
+        note = "两种格式的 RGB8 解码提供 decode_with_threads。公开的平面解码和复用输出接口固定单线程，未对齐默认策略和全部后端"
+        evidence = "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-heic/tests/decode.rs"
         check = "局部验证"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
@@ -198,11 +198,12 @@ def codecs(data):
     encoding = "8/10 位单色、4:2:0、4:2:2、4:4:4 原生平面和 RGB8 有损与无损编码"
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
     paths = {
-        ("HEIC", "编码", "x265"): (encoding + "，build ≥ 199 按可见尺寸选择 CTU", reports),
-        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面。"
-                                         "部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同", reports),
-        ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面",
-                                    "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md"),
+        ("HEIC", "编码", "x265"): (encoding + "，原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
+                                  reports + " docs/p6-buffers.zh-CN.md"),
+        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面及复用输出。"
+                                         "部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同", reports + " docs/p6-buffers.zh-CN.md"),
+        ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面及复用输出",
+                                    "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md"),
         ("AVIF", "编码", "libaom"): (encoding, reports),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):

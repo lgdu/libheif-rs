@@ -117,7 +117,7 @@
 运行时字段,heif_decoding_options,ignore_sequence_editlist,int ignore_sequence_editlist / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_decoding.h#L115
 运行时字段,heif_decoding_options,output_image_nclx_profile,heif_color_profile_nclx* output_image_nclx_profile / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_decoding.h#L126
 运行时字段,heif_decoding_options,num_library_threads,int num_library_threads / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L128
-运行时字段,heif_decoding_options,num_codec_threads,int num_codec_threads / 默认 0,部分实现,局部验证,两条解码路径提供 decode_with_threads，未对齐默认策略和全部后端,crates/heif-avif/src/lib.rs crates/heif-heic/tests/decode.rs,P6,libheif/api/libheif/heif_decoding.h#L129
+运行时字段,heif_decoding_options,num_codec_threads,int num_codec_threads / 默认 0,部分实现,局部验证,两种格式的 RGB8 解码提供 decode_with_threads。公开的平面解码和复用输出接口固定单线程，未对齐默认策略和全部后端,crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-heic/tests/decode.rs,P6,libheif/api/libheif/heif_decoding.h#L129
 运行时字段,heif_decoding_options,autocorrect_broken_input,uint8_t autocorrect_broken_input / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L136
 运行时字段,heif_decoding_options,output_image_nclx_profile_passthrough,uint8_t output_image_nclx_profile_passthrough / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_decoding.h#L157
 运行时字段,heif_encoder_parameter,version,int version,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L325

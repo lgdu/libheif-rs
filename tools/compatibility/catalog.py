@@ -123,14 +123,25 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
        "image_get_plane_readonly image_get_plane_readonly2",
        "PlaneView 可限时借用可见行并查询各平面尺寸，另有紧密平面和 RGB8，缺通用通道视图",
        "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
-relate("decode_image", "AVIF 和 HEIC 的 8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图可解码到 RGB8、连续平面或只读借用，缺通用选项",
-       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs benchmarks/libheif/test_p6.py")
+relate("decode_image", "HEIC 和 AVIF 的 8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图支持 RGB8、连续和借用平面。"
+       "decode_planar_into 可复用输出切片，缺通用解码选项",
+       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md")
+relate("image_create image_add_plane image_add_plane_safe",
+       "Rust 的 PlanarImage 和 PlanarInfo 描述紧排平面，缺通用 C 分配器、逐通道分配与上下文预算",
+       "crates/heif-pixels/src/lib.rs docs/p6-buffers.zh-CN.md")
+relate("image_get_plane image_get_plane2",
+       "decode_planar_into 可写入调用方切片，未提供可变 C 通道指针或自定义步长",
+       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-buffers.zh-CN.md")
 relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
        "AVIF 和 HEIC 可按 Format 查询采样字节数和有效位，缺通用按通道查询",
        "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
-relate("context_encode_image encoder_set_lossy_quality",
+relate("context_encode_image",
+       "HEIC 和 AVIF 支持 RGB8 及 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
+       "仅 HEIC 支持 encode_planar_in_place，校验通过后消耗输入样本",
+       "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md")
+relate("encoder_set_lossy_quality",
        "HEIC 和 AVIF 支持 RGB8 及 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生平面，支持有损质量参数",
        "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs docs/p6-native.zh-CN.md")
 relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossless 保留 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生样本",
@@ -139,8 +150,9 @@ relate("image_set_nclx_color_profile", "原生平面编码写全范围 1/13/6，
        "crates/heif-core/src/single.rs")
 relate("context_write", "编码时返回完整 AVIF 或 HEIC，未提供通用写回调",
        "crates/heif-core/src/single.rs")
-relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘，缺少通用平面接口",
-       "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs")
+relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
+       "预留单色和 YUV 输入容量，缺通用可变平面接口",
+       "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs crates/heif-heic/src/encoder/in_place.rs docs/p6-buffers.zh-CN.md")
 relate("image_handle_get_width image_handle_get_height",
        "HEIC 对齐裁剪后可取得显示尺寸", "crates/heif-heic/src/aperture.rs")
 

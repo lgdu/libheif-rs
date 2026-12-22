@@ -80,14 +80,15 @@ taskset -c 1 python3 benchmarks/libheif/p6.py --suite third --output bench-resul
 
 ### 对照原生平面
 
-使用 `--compare-rust` 并指定解码 `--case`，最多选择以下一种输出。省略两个选项时仍测 RGB8。
+使用 `--compare-rust` 并指定解码 `--case`，最多选择以下一种输出。省略输出选项时仍测 RGB8。
 
 | 输出选项 | JSON 的 `settings.pixels` | Rust 解码终点 |
 | --- | --- | --- |
 | `--planar` | `planar` | `decode_planar` 返回自有、连续的有效平面，包含完整复制 |
+| `--planar-into` | `planar-into` | `decode_planar_into` 把全部可见行写入调用方预分配的连续缓冲区 |
 | `--borrowed` | `borrowed` | `with_decoded_planes` 将借用视图交给回调，读取尺寸与字节数，完成清理 |
 
-原版直接返回带行距的原生平面，保留 NCLX，测到取得通道指针和行距为止。原版无额外打包。两端在测量之外逐行核对有效字节、格式、尺寸、位深和颜色信息，另比对 RGB8。原生平面的 `scope` 在 `-core-comparison` 之前增加 `-planar` 或 `-borrowed`。借用时 `output_bytes` 是可见字节数，Rust 的 `core_peak_bytes` 可以是 0。后端仍持有原生帧，调用方若复制或处理像素还需另外计算耗时和内存。
+原版直接返回带行距的原生平面，保留 NCLX，测到取得通道指针和行距为止。原版无额外打包。两端在测量之外逐行核对有效字节、格式、尺寸、位深和颜色信息，另比对 RGB8。原生平面的 `scope` 在 `-core-comparison` 之前增加 `-planar`、`-planar-into` 或 `-borrowed`。借用时 `output_bytes` 是可见字节数，Rust 的 `core_peak_bytes` 可以是 0。后端仍持有原生帧，调用方若复制或处理像素还需另外计算耗时和内存。
 
 ```sh
 python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --planar --corpus /your/local/heic
@@ -95,6 +96,37 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --borrowed -
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --planar --corpus /your/local/avif
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --borrowed --corpus /your/local/avif
 ```
+
+### 复测第六批缓冲区复用
+
+[第六批](p6-buffers.zh-CN.md)对同一张图保留原来的接口，并单独测量复用接口。先按下节构建两个启用 `bench,encode` 的 Rust 工作程序。两套命令只使用合成数据。可选 `--cpus 1,2,3,4` 应换成本机允许的逻辑 CPU。每张图的两个接口固定在同一核，第二批交换顺序。
+
+```sh
+python3 benchmarks/libheif/p6.py --suite sixth-encode --output bench-results/p6-in-place
+python3 benchmarks/libheif/p6.py --suite sixth-decode --output bench-results/p6-planar-into
+```
+
+本地输入可把同一条命令分别带上和去掉 `--in-place`，或在 `--planar-into` 和 `--planar` 之间切换。解码的 `--case` 可改为 `avif-decode`。
+
+```sh
+python3 benchmarks/libheif/run.py --compare-rust --case heic-encode --in-place \
+  --input-format yuv444p10le --raw-input /path/to/frame.yuv --size 641x361 --quality 80
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --planar-into --corpus /your/local/heic
+```
+
+`--in-place` 限 HEIC 原生单色或 YUV 编码。读取原始文件只填充内存中的可见区域，输入文件不会写回。工作程序为库调用预留补边容量，检查返回后输入向量已清空且原分配仍可用。`--planar-into` 根据原版实际回读的可见布局设置输出长度。两者都将容量和预先分配、写满缓冲区的耗时记入 Rust 每轮的 `caller_buffer_bytes`、`buffer_setup_ns`，由 `settings.buffer_mode` 标明模式。准备发生在操作计时前，不能再从 `core_ns` 扣除。
+
+第六批 `summary.csv` 另外列出以下字段。
+
+| 字段 | 口径 |
+| --- | --- |
+| `path` | `read-only` 与 `in-place` 对照编码，`planar` 与 `planar-into` 对照解码 |
+| `caller_extra_bytes` | 原地编码只计多预留的补边空间，解码计整个调用方目标缓冲区 |
+| `peak_with_extra_bytes` | 核心堆峰值加上述额外空间。排除原生库和两端共有的输入 |
+| `buffer_setup_ms` | 新接口每轮在独立进程中分配并首次写入整个缓冲区的耗时中位数 |
+| `core_with_setup_ms` | 每轮把准备耗时与核心耗时相加，再取中位数。未包含文件 I/O 或原生编解码器 |
+
+旧接口没有额外调用方缓冲区，准备时间两列为空。正式目标仍按核心统计，附加列可用于评估只处理一张图时的成本。若必须先复制只读图像才能交给原地接口，还要另算那份副本。
 
 ### 原生单色、YUV 与 RGB8 无损编码
 

@@ -151,6 +151,35 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
             self.assertIn("4:4:4", api[name].gap)
 
+    def test_sixth_batch_buffers_are_scoped_rust_interfaces(self):
+        evidence = "docs/p6-buffers.zh-CN.md"
+        entries = {r.name: r for r in self.tables["features"]}
+        for name, test, method in (
+            ("HEIC 原地平面编码", "heic/tests/encode.rs", "encode_planar_in_place"),
+            ("HEIC 解码到复用连续平面", "heic/tests/decode.rs", "decode_planar_into"),
+            ("AVIF 解码到复用连续平面", "avif/tests/decode.rs", "decode_planar_into"),
+        ):
+            row = entries[name]
+            self.assertEqual((row.implementation, row.verification), ("已实现", "已验证"))
+            for term in ("8/10 位", "单色", "4:2:0", "4:2:2", "4:4:4"):
+                self.assertIn(term, row.detail)
+            self.assertIn(method, row.gap)
+            for path in (evidence, "benchmarks/libheif/test_buffers.py", "crates/heif-" + test):
+                self.assertIn(path, row.evidence.split())
+        self.assertNotIn("AVIF 原地平面编码", entries)
+        self.assertIn("保留容量", entries["HEIC 原地平面编码"].gap)
+        for name in ("图像和平面", "平面输出", "通用上下文", "资源限制"):
+            self.assertEqual(entries[name].implementation, "部分实现")
+            self.assertIn(evidence, entries[name].evidence)
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_image_create", "heif_image_add_plane_safe", "heif_image_get_plane2",
+                     "heif_decode_image", "heif_context_encode_image", "heif_image_extend_padding_to_size"):
+            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertIn(evidence, api[name].evidence)
+        self.assertIn("通用 C 分配器", api["heif_image_add_plane_safe"].gap)
+        self.assertIn("decode_planar_into", api["heif_decode_image"].gap)
+        self.assertIn("encode_planar_in_place", api["heif_context_encode_image"].gap)
+
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
         with tempfile.TemporaryDirectory() as tmp:
@@ -166,7 +195,9 @@ class MatrixTests(unittest.TestCase):
     def test_csv_and_searchable_report_round_trip(self):
         docs = outputs(self.tables)
         overview = docs[DEST.parent / "compatibility.zh-CN.md"]
-        for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265"):
+        for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265",
+                     "p6-buffers.zh-CN.md", "caller_buffer_bytes", "buffer_setup_ns",
+                     "planar_input_capacity", "PlanarInfo::required_bytes"):
             self.assertIn(term, overview)
         for table, rows in self.tables.items():
             values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))
