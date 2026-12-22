@@ -25,22 +25,37 @@ fn child<'a>(r: &mut Reader<'a>, kind: &[u8; 4]) -> Result<&'a [u8]> {
     r.take(size)
 }
 
-fn check_config(config: &[u8], av1: bool, chroma: u8) -> Result<()> {
+// Return chroma format id and bit depth from the codec record, independently
+// of the colour profile. Full-range 1/13/6 can describe all four layouts.
+fn config_layout(config: &[u8], av1: bool) -> Result<(u8, u8)> {
     if av1 {
-        let (profile, flags) = match chroma {
-            0 => (0, 0x1c),
-            1 => (0, 0x0c),
-            _ => (1, 0x02),
-        };
-        if !matches!(config, [0x81, level, format, 0] if level >> 5 == profile && *format == flags)
-        {
+        let [0x81, level, flags, 0] = *config else {
             return Err(Invalid("av1C format"));
+        };
+        let (chroma, base_profile) = match flags & !0x60 {
+            0x1c => (0, 0),
+            0x0c => (1, 0),
+            0x0a => (2, 2),
+            0x02 => (3, 1),
+            _ => return Err(Invalid("av1C sampling")),
+        };
+        let (depth, profile) = match flags & 0x60 {
+            0 => (8, base_profile),
+            0x40 => (10, base_profile),
+            0x60 => (12, 2),
+            _ => return Err(Invalid("av1C depth")),
+        };
+        if level >> 5 != profile {
+            return Err(Invalid("av1C profile"));
         }
+        Ok((chroma, depth))
     } else {
         let mut r = Reader(config);
         let header = r.take(23)?;
         if header[0] != 1
-            || header[16..19] != [0xfc | chroma, 0xf8, 0xf8]
+            || header[16] & 0xfc != 0xfc
+            || !matches!(header[17], 0xf8 | 0xfa | 0xfc)
+            || header[18] != header[17]
             || header[21] & 3 != 3
             || header[22] != 3
         {
@@ -54,8 +69,8 @@ fn check_config(config: &[u8], av1: bool, chroma: u8) -> Result<()> {
             }
         }
         r.end()?;
+        Ok((header[16] & 3, (header[17] & 7) + 8))
     }
-    Ok(())
 }
 
 // SingleImage pads to the right and bottom and places the clean aperture
@@ -92,6 +107,8 @@ struct Source<'a> {
     ipco: &'a [u8],
     associations: &'a [u8],
     chroma: u8,
+    depth: u8,
+    planar: bool,
     visible: (u32, u32),
     ispe: &'a [u8],
     clap: Option<&'a [u8]>,
@@ -99,7 +116,7 @@ struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    fn parse(file: &'a [u8], alpha: bool) -> Result<Self> {
+    fn parse(file: &'a [u8]) -> Result<Self> {
         if file.len() > MAX_BYTES {
             return Err(Limit);
         }
@@ -145,24 +162,19 @@ impl<'a> Source<'a> {
         }
         let mut props = Reader(ipco);
         let config = child(&mut props, if av1 { b"av1C" } else { b"hvcC" })?;
+        let (chroma, depth) = config_layout(config, av1)?;
         let has_profile = props.0.get(4..8) == Some(b"colr");
-        let chroma = if alpha {
-            0
-        } else if has_profile {
-            3
-        } else {
-            1
-        };
-        check_config(config, av1, chroma)?;
-        if alpha || has_profile {
-            // A monochrome input's temporary NCLX is not a colour profile
-            // of the resulting auxiliary. Only the colour item's is kept.
-            let matrix = if alpha { 6 } else { 0 };
-            if child(&mut props, b"colr")? != [b'n', b'c', b'l', b'x', 0, 1, 0, 13, 0, matrix, 128]
-            {
-                return Err(Unsupported("image pair colour profile"));
+        let planar = if has_profile {
+            match child(&mut props, b"colr")? {
+                b"nclx\0\x01\0\x0d\0\x06\x80" => true,
+                b"nclx\0\x01\0\x0d\0\0\x80" if (chroma, depth) == (3, 8) => false,
+                _ => return Err(Unsupported("image pair colour profile")),
             }
-        }
+        } else if (chroma, depth) == (1, 8) {
+            false // RGB8 encoded as 4:2:0 with an implicit profile
+        } else {
+            return Err(Invalid("missing image pair colour profile"));
+        };
         let ispe = child(&mut props, b"ispe")?;
         let clap = if !av1 && props.0.get(4..8) == Some(b"clap") {
             Some(child(&mut props, b"clap")?)
@@ -172,20 +184,32 @@ impl<'a> Source<'a> {
         let (w, h) = dimensions(ispe, clap)?;
         let expected_brand: &[u8] = if av1 {
             b"avif\0\0\0\0mif1avifmiaf"
-        } else if chroma != 1 {
-            b"heix\0\0\0\0mif1heixmiaf"
-        } else if (w | h) & 1 == 0 {
-            b"heic\0\0\0\0mif1heicmiaf"
         } else {
-            b"heic\0\0\0\0mif1heic"
+            let brands = if (chroma, depth) == (1, 8) {
+                b"heic\0\0\0\0mif1heicmiaf"
+            } else {
+                b"heix\0\0\0\0mif1heixmiaf"
+            };
+            // SingleImage::mux_planar omits miaf for Main 12 Intra or
+            // for a display aperture not aligned to the chroma lattice.
+            let aligned = match chroma {
+                1 => (w | h) & 1 == 0,
+                2 => w & 1 == 0,
+                _ => true,
+            };
+            if depth <= 10 && aligned {
+                brands
+            } else {
+                &brands[..16]
+            }
         };
         if ftyp != expected_brand {
             return Err(Unsupported("single image brand"));
         }
-        let depths: &[u8] = if alpha {
-            &[0, 0, 0, 0, 1, 8]
+        let depths: &[u8] = if chroma == 0 {
+            &[0, 0, 0, 0, 1, depth]
         } else {
-            &[0, 0, 0, 0, 3, 8, 8, 8]
+            &[0, 0, 0, 0, 3, depth, depth, depth]
         };
         if child(&mut props, b"pixi")? != depths {
             return Err(Invalid("image pair pixel depths"));
@@ -211,6 +235,8 @@ impl<'a> Source<'a> {
             ipco,
             associations,
             chroma,
+            depth,
+            planar,
             visible: (w, h),
             ispe,
             clap,
@@ -228,10 +254,12 @@ fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
     out[pos..pos + 4].copy_from_slice(&size.to_be_bytes());
 }
 
-/// Combine a colour image and a full-range, 8-bit monochrome opacity plane.
-/// Inputs must use the exact single-image layout of this crate's RGB8 or
-/// lossless GBR and monochrome encoders, with the same codec, dimensions
-/// and crop. The auxiliary plane's temporary 1/13/6 profile is removed.
+/// Combine a colour image with a full-range monochrome opacity plane.
+/// Inputs must use the exact single-image layout of this crate's RGB8,
+/// lossless GBR or full-range 1/13/6 planar encoders. Colour may be
+/// monochrome, 4:2:0, 4:2:2 or 4:4:4. Both files must have the same
+/// codec, bit depth (8, 10 or 12), dimensions and crop. Their compression
+/// settings may differ. Only the auxiliary plane's 1/13/6 profile is removed.
 /// This checks the container and configuration records without decoding.
 /// Set `premultiplied` only if the colour samples were already multiplied
 /// by opacity. No samples are changed. The output is limited to 256 MiB.
@@ -327,14 +355,17 @@ impl<'a> Extra<'a> {
 
 fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>> {
     let alpha = matches!(pair, Pair::Alpha(_));
-    let first = Source::parse(first_file, false)?;
-    let second = Source::parse(second_file, alpha)?;
-    if first.kind != second.kind || (!alpha && first.chroma != second.chroma) {
+    let first = Source::parse(first_file)?;
+    let second = Source::parse(second_file)?;
+    if first.kind != second.kind
+        || first.depth != second.depth
+        || (!alpha && (first.planar || second.planar || first.chroma != second.chroma))
+    {
         return Err(Invalid("image pair layout"));
     }
     let primary = match pair {
         Pair::Alpha(_) => {
-            if first.ispe != second.ispe || first.clap != second.clap {
+            if second.chroma != 0 || first.ispe != second.ispe || first.clap != second.clap {
                 return Err(Invalid("alpha pair layout"));
             }
             1

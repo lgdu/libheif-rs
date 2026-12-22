@@ -4,16 +4,24 @@ use heif_core::{
 };
 
 fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
+    picture(av1, chroma, width, height, 8, chroma == 0)
+}
+
+fn picture(av1: bool, chroma: u8, width: u32, height: u32, depth: u8, planar: bool) -> Vec<u8> {
     // Minimal configuration records and distinct opaque payloads. Muxing
     // checks container structure and does not need a decoder.
     let packet = [0x28, 1, 0x80 | chroma];
     let nals = [packet.as_slice()];
     let image = if av1 {
-        let config = match chroma {
-            0 => [0x81, 0, 0x1c, 0],
-            1 => [0x81, 0, 0x0c, 0],
-            _ => [0x81, 0x20, 0x02, 0],
+        // Recorded av1C bytes from libheif 1.23.7 at 65×67.
+        let formats = match depth {
+            8 => [0x001cu16, 0x000c, 0x400a, 0x2002],
+            10 => [0x005c, 0x004c, 0x404a, 0x2042],
+            12 => [0x407c, 0x406c, 0x406a, 0x4062],
+            _ => unreachable!(),
         };
+        let [level, flags] = formats[chroma as usize].to_be_bytes();
+        let config = [0x81, level, flags, 0];
         SingleImage::Avif {
             config,
             packet: &packet,
@@ -21,7 +29,8 @@ fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
     } else {
         let mut config = [0; 23];
         config[0] = 1;
-        config[16..19].copy_from_slice(&[0xfc | chroma, 0xf8, 0xf8]);
+        config[16] = 0xfc | chroma;
+        config[17..19].fill(0xf8 | (depth - 8));
         config[21..23].copy_from_slice(&[15, 3]);
         SingleImage::Heic {
             config,
@@ -30,10 +39,12 @@ fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
             padded_size: (width.next_multiple_of(2), height.next_multiple_of(2)),
         }
     };
-    match chroma {
-        0 => image.mux_planar(width, height, 8, 0),
-        1 => image.mux(width, height),
-        _ => image.mux_with_color(width, height, 8, 0),
+    if planar {
+        image.mux_planar(width, height, depth, chroma)
+    } else if chroma == 1 {
+        image.mux(width, height)
+    } else {
+        image.mux_with_color(width, height, 8, 0)
     }
     .unwrap()
 }
@@ -96,6 +107,81 @@ fn alpha_pair_preserves_payloads_profiles_and_shared_geometry() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn planar_alpha_preserves_depth_profile_and_primary_brand() {
+    for av1 in [false, true] {
+        for depth in [8, 10, 12] {
+            for (w, h) in [(65, 67), (66, 67), (66, 68)] {
+                let mut mask = picture(av1, 0, w, h, depth, true);
+                // Even a monochrome master and mask can have distinct packets.
+                *mask.last_mut().unwrap() ^= 1;
+                for chroma in 0..=3 {
+                    let main = picture(av1, chroma, w, h, depth, true);
+                    let file = mux_alpha(&main, &mask, true).unwrap();
+                    let index = ImageIndex::parse(&file).unwrap();
+                    let color = index.primary().unwrap();
+                    let alpha = index.resolve(2).unwrap();
+                    assert!(index.auxiliary_images(1).eq([2]));
+                    assert_eq!(color.color.unwrap().matrix, 6);
+                    assert_eq!(alpha.color, None);
+                    let channels = if chroma == 0 { 1 } else { 3 };
+                    assert_eq!(color.pixel_depths.unwrap(), &[depth; 3][..channels]);
+                    assert_eq!(alpha.pixel_depths.unwrap(), &[depth]);
+                    assert_eq!(alpha.clean_aperture, color.clean_aperture);
+                    assert_eq!(color.data, PrimaryItem::parse(&main).unwrap().data);
+                    assert_eq!(alpha.data, PrimaryItem::parse(&mask).unwrap().data);
+                    assert_eq!(
+                        FileType::parse(&file).unwrap(),
+                        FileType::parse(&main).unwrap()
+                    );
+                    // Matching config and pixi records are reused for monochrome.
+                    let added = if chroma == 0 { 1 } else { 3 };
+                    assert_eq!(property_count(&file), property_count(&main) + added);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reject_mismatched_depth_non_mono_alpha_and_inconsistent_config() {
+    for av1 in [false, true] {
+        let main = picture(av1, 1, 65, 67, 10, true);
+        let mask = picture(av1, 0, 65, 67, 10, true);
+        for depth in [8, 12] {
+            let wrong = picture(av1, 0, 65, 67, depth, true);
+            assert!(mux_alpha(&main, &wrong, false).is_err());
+        }
+        for chroma in 1..=3 {
+            let wrong = picture(av1, chroma, 65, 67, 10, true);
+            assert!(mux_alpha(&main, &wrong, false).is_err());
+        }
+        let changes = if av1 {
+            [(b"av1C", 1, 0x20), (b"av1C", 2, 0x40), (b"av1C", 2, 1)]
+        } else {
+            [(b"hvcC", 16, 0x80), (b"hvcC", 17, 2), (b"hvcC", 18, 2)]
+        };
+        for (tag, byte, bit) in changes {
+            let mut broken = mask.clone();
+            let pos = offset(&broken, tag) + byte;
+            broken[pos] ^= bit;
+            assert!(mux_alpha(&main, &broken, false).is_err());
+        }
+        let mut broken = main.clone();
+        let pos = offset(&broken, b"pixi") + 7;
+        broken[pos] = 8;
+        assert!(mux_alpha(&broken, &mask, false).is_err());
+
+        // Other pair APIs still require the two original RGB8 layouts.
+        for depth in [8, 10, 12] {
+            let large = picture(av1, 1, 128, 96, depth, true);
+            let small = picture(av1, 1, 64, 48, depth, true);
+            assert!(mux_collection(&large, &small, 1).is_err());
+            assert!(mux_thumbnail(&large, &small).is_err());
         }
     }
 }
