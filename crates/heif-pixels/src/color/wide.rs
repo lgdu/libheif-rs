@@ -9,7 +9,7 @@ use super::{coefficients, float_row, gbr_row, mono_row};
 use crate::{Format, MAX_PIXELS, Nclx, PixelError, PlaneView};
 
 /// Tightly packed interleaved channels in 16-bit words, in display order.
-/// For the supported opaque pictures RGBA adds a fully opaque alpha channel.
+/// RGBA preserves supplied coverage and uses the maximum value for opaque pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WideFormat {
     RgbLe,
@@ -35,7 +35,7 @@ impl WideFormat {
     }
 }
 
-/// RGB or opaque RGBA with the low `bit_depth` bits of each word in use.
+/// RGB or RGBA with the low `bit_depth` bits of each word in use.
 /// 8-bit inputs expand to 10 bits, 10- and 12-bit inputs retain their depth.
 #[derive(Debug)]
 pub struct WideImage {

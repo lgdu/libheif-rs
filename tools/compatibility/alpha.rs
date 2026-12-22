@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // This test links only the Rust implementation. Its reference process builds
 // against the pinned libheif headers and exchanges tight planes or whole files.
-use codec::{AlphaOptions, EncodeMode, Format, PlanarImage, WideFormat};
+use codec::{AlphaOptions, DecodeError, EncodeMode, Format, PlanarImage, PlanarInfo, WideFormat};
 use heif_core::ImageIndex;
 use std::{
     env, fs,
@@ -166,6 +166,58 @@ fn same_item(a: &[u8], b: &[u8], alpha: bool) {
     );
 }
 
+#[test]
+fn reused_alpha_outputs_are_checked_together() {
+    let (source, mask) = pattern(Format::I420, true);
+    let options = AlphaOptions {
+        threads: Some(1),
+        premultiplied: true,
+        ..AlphaOptions::new(EncodeMode::Lossless)
+    };
+    let file = codec::encode_planar_with_alpha(&source, &mask, options).unwrap();
+    let opaque = codec::encode_planar(&source, options.color).unwrap();
+    let (c, a) = (source.bytes.len(), mask.len());
+    let mut color = vec![0x55; c];
+    let mut alpha = vec![0xaa; a];
+    for (n, m, required) in [(c - 1, a, c), (c, a - 1, a), (0, 0, c)] {
+        assert_eq!(
+            codec::decode_planar_with_alpha_into(&file, &mut color[..n], &mut alpha[..m]),
+            Err(DecodeError::OutputTooSmall { required })
+        );
+    }
+    for threads in [0, 65] {
+        assert_eq!(
+            codec::decode_planar_with_alpha_into_and_threads(
+                &file, &mut color, &mut alpha, threads
+            ),
+            Err(DecodeError::Invalid("thread count"))
+        );
+    }
+    assert!(codec::decode_planar_with_alpha_into(&opaque, &mut color, &mut alpha).is_err());
+    assert!(color.iter().all(|&x| x == 0x55));
+    assert!(alpha.iter().all(|&x| x == 0xaa));
+    let (info, prem) =
+        codec::decode_planar_with_alpha_into_and_threads(&file, &mut color, &mut alpha, 2).unwrap();
+    assert!(prem);
+    assert_eq!(info.byte_len, c);
+    same_bytes(&color, &source.bytes, "reused color");
+    same_bytes(&alpha, &mask, "reused alpha");
+    #[cfg(feature = "bench")]
+    {
+        let mut timer = codec::bench::Timing::default();
+        let measured = codec::bench::decode_planar_with_alpha_into(
+            &file,
+            &mut color,
+            &mut alpha,
+            1,
+            Some(&mut timer),
+        )
+        .unwrap();
+        assert_eq!(measured, (info, prem));
+        assert!(timer.calls > 0);
+    }
+}
+
 fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
     use EncodeMode::{Lossless, Lossy};
     let prem = options.premultiplied;
@@ -206,6 +258,27 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
     assert_eq!(image.premultiplied, prem);
     same_bytes(&image.color.bytes, color, "native color");
     same_bytes(&image.alpha, alpha, "native alpha");
+    // Exercise odd addresses and preserve the guard bytes around each output.
+    let mut pixels = vec![0x55; color.len() + 2];
+    let mut coverage = vec![0xaa; alpha.len() + 2];
+    let (info, flag) =
+        codec::decode_planar_with_alpha_into(&encoded, &mut pixels[1..], &mut coverage[1..])
+            .unwrap();
+    assert_eq!(flag, prem);
+    assert_eq!(
+        info,
+        PlanarInfo {
+            width: WIDTH,
+            height: HEIGHT,
+            format,
+            source_color: source.source_color,
+            byte_len: color.len(),
+        }
+    );
+    same_bytes(&pixels[1..=color.len()], color, "reused color");
+    same_bytes(&coverage[1..=alpha.len()], alpha, "reused alpha");
+    assert_eq!((pixels[0], pixels[color.len() + 1]), (0x55, 0x55));
+    assert_eq!((coverage[0], coverage[alpha.len() + 1]), (0xaa, 0xaa));
     if options.color == Lossless {
         same_bytes(color, &source.bytes, "lossless color");
     }

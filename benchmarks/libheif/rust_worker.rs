@@ -73,6 +73,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
     let (timed, heap) = match mode.as_str() {
         _ if wide.is_some() => (mode.starts_with("time-"), mode.starts_with("heap-")),
         "time"
+        | "time-alpha-planar-into"
         | "time-alpha-planar"
         | "time-alpha-borrowed"
         | "time-rgba"
@@ -80,6 +81,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         | "time-borrowed"
         | "time-planar-into" => (true, false),
         "heap"
+        | "heap-alpha-planar-into"
         | "heap-alpha-planar"
         | "heap-alpha-borrowed"
         | "heap-rgba"
@@ -97,6 +99,11 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    let color_size = if mode.ends_with("-alpha-planar-into") {
+        Some(args.next().ok_or("missing color size")?.parse::<usize>()?)
+    } else {
+        None
+    };
     let emit = match args.next().as_deref() {
         Some("emit") if args.next().is_none() => true,
         None => false,
@@ -107,12 +114,36 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
     let mut stats = bench::Timing::default();
     let timer = timed.then_some(&mut stats);
     if let Some(size) = destination_size {
-        let (mut buffer, setup_ns) = meter::caller_buffer(size)?;
+        let color_len = color_size.unwrap_or(size);
+        let (mut buffer, setup_ns) = meter::caller_buffer(color_len)?;
+        let (mut alpha, alpha_setup) = if color_size.is_some() {
+            meter::caller_buffer(size.checked_sub(color_len).ok_or("invalid color size")?)?
+        } else {
+            (Vec::new(), 0)
+        };
+        let setup_ns = setup_ns + alpha_setup;
         let (result, elapsed) = meter::measure(heap, || {
-            bench::decode_planar_into(&input, &mut buffer, threads, timer)
+            if color_size.is_some() {
+                bench::decode_planar_with_alpha_into(
+                    &input,
+                    &mut buffer,
+                    &mut alpha,
+                    threads,
+                    timer,
+                )
+                .map(|(info, _)| info)
+            } else {
+                bench::decode_planar_into(&input, &mut buffer, threads, timer)
+            }
         });
         let frame = result?;
-        if frame.byte_len != size {
+        if frame.byte_len != color_len
+            || (color_size.is_some()
+                && alpha.len()
+                    != frame.width as usize
+                        * frame.height as usize
+                        * frame.format.bytes_per_sample())
+        {
             return Err("unexpected planar output length".into());
         }
         // The worker owns the resident destination before and after the call.
@@ -123,15 +154,16 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
                 write_header(&mut out, frame.source_color, Some(frame.format))?;
             }
             out.write_all(&buffer)?;
+            out.write_all(&alpha)?;
         } else {
-            std::hint::black_box(buffer.as_slice());
+            std::hint::black_box((buffer.as_slice(), alpha.as_slice()));
             println!(
                 "{} {} {size} {elapsed} {} {} {peak} {count} {} {setup_ns}",
                 frame.width,
                 frame.height,
                 stats.ns,
                 stats.calls,
-                buffer.capacity()
+                buffer.capacity() + alpha.capacity()
             );
         }
         return Ok(());

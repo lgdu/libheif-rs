@@ -110,9 +110,9 @@ def arguments():
         if args.threads != 1:
             parser.error("alpha uses one color thread and default alpha encoder settings")
         if args.alpha_plane:
-            if (not args.synthetic or args.rgba or args.planar or args.planar_into or args.wide_rgb
-                    or (args.borrowed and args.case[0] not in RUST_DECODERS)):
-                parser.error("--alpha-plane expects --synthetic and optionally --borrowed for decode")
+            if (not args.synthetic or args.rgba or args.planar or args.wide_rgb
+                    or ((args.borrowed or args.planar_into) and args.case[0] not in RUST_DECODERS)):
+                parser.error("--alpha-plane expects --synthetic and optionally --borrowed or --planar-into for decode")
         if args.corpus and args.case[0] in RUST_ENCODERS:
             parser.error("--rgba --corpus only supports decode, use --rgb-dir for straight RGBA input")
         if args.corpus and (args.lossless or args.quality is not None):
@@ -155,6 +155,8 @@ def arguments():
 
 def pixel_mode(args):
     if getattr(args, "alpha_plane", None):
+        if args.planar_into:
+            return "alpha-planar-into"
         return "alpha-borrowed" if args.borrowed else "alpha-planar"
     if getattr(args, "rgba", False):
         return "rgba"
@@ -354,13 +356,15 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
     pixels = pixel_mode(args)
     alternate = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
     in_place = case == "heic-encode" and mode in CORE and getattr(args, "in_place", False)
-    into = (alternate and pixels == "planar-into") or mode == "verify-planar-into"
+    into = (alternate and pixels in ("planar-into", "alpha-planar-into")) or mode == "verify-planar-into"
     request = f"{mode}-{pixels}" if alternate else f"{mode}-in-place" if in_place else mode
     command = [RUST_WORKERS[case], request, str(args.threads)]
     if into:
         if buffer_bytes is None or buffer_bytes <= 0:
             raise RuntimeError("missing reference plane size")
         command.append(str(buffer_bytes))
+        if pixels == "alpha-planar-into":
+            command.append(str(fidelity.raw_size(size, args.alpha_plane)))
     if case in RUST_ENCODERS:
         command += [str(size[0]), str(size[1]), str(args.quality or 0)]
         request = encode_mode(args)
@@ -476,7 +480,7 @@ def measure_core(args, case, stream, size, fixture):
     offset = 0
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
-        if pixels not in ("RGB8", "rgba", "alpha-planar", "alpha-borrowed"):
+        if pixels not in ("RGB8", "rgba", "alpha-planar", "alpha-borrowed", "alpha-planar-into"):
             with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as actual:
                 once(args, case, stream, size, rgb)
                 rust_once(args, case, stream, size, "verify-rgb", actual)
@@ -495,7 +499,7 @@ def measure_core(args, case, stream, size, fixture):
             once(args, case, stream, size, decoded)
             reference = decoded
         length = os.fstat(reference.fileno()).st_size - offset
-        if not encoding and pixels in ("alpha-planar", "alpha-borrowed"):
+        if not encoding and pixels.startswith("alpha-"):
             fmt = args.alpha_plane
             depth = fidelity.NATIVE_LAYOUT[fmt][0]
             if length != fidelity.raw_size(size, fmt) + size[0]*size[1]*(1 if depth == 8 else 2):
@@ -503,7 +507,7 @@ def measure_core(args, case, stream, size, fixture):
             plane_info.update(format=fmt, bit_depth=depth)
         if pixels == "rgba" and not encoding and length != 4*size[0]*size[1]:
             raise RuntimeError(f"{case}: incomplete RGBA8 output")
-        buffer_bytes = length if pixel_mode(args) == "planar-into" else None
+        buffer_bytes = length if pixels in ("planar-into", "alpha-planar-into") else None
         for mode in CORE:
             with tempfile.TemporaryFile() as output:
                 once(args, case, stream, size, output, mode)

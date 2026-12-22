@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Shared alpha resolution for the two static-image adapters.
 use super::{
-    AlphaImage, DecodeError, PlaneView, RgbaImage, WideFormat, WideImage, check_brand,
+    AlphaImage, DecodeError, PlanarInfo, PlaneView, RgbaImage, WideFormat, WideImage, check_brand,
     native::Timing, with_coded,
 };
 use heif_core::ImageIndex;
@@ -58,6 +58,56 @@ pub fn run_planar(
             alpha: mask.to_planar()?.bytes,
             premultiplied,
         })
+    })?
+}
+
+/// Decode the same bytes as [`decode_planar_with_alpha`] into reusable slices.
+/// Returns the color layout and the stored premultiplication flag. Alpha uses
+/// one full-resolution sample per pixel at the color depth. Both outputs use
+/// little-endian words for 10- and 12-bit samples.
+///
+/// Both slices stay unchanged on failure. [`DecodeError::OutputTooSmall`]
+/// reports the required bytes for the first short slice, checking color first.
+/// Extra bytes after each output remain untouched.
+pub fn decode_planar_with_alpha_into(
+    data: &[u8],
+    color: &mut [u8],
+    alpha: &mut [u8],
+) -> Result<(PlanarInfo, bool), DecodeError> {
+    decode_planar_with_alpha_into_and_threads(data, color, alpha, 1)
+}
+
+/// Like [`decode_planar_with_alpha_into`], with 1 to 64 threads per decoder.
+pub fn decode_planar_with_alpha_into_and_threads(
+    data: &[u8],
+    color: &mut [u8],
+    alpha: &mut [u8],
+    threads: u32,
+) -> Result<(PlanarInfo, bool), DecodeError> {
+    run_planar_into(data, color, alpha, threads, None)
+}
+
+pub fn run_planar_into(
+    data: &[u8],
+    color: &mut [u8],
+    alpha: &mut [u8],
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<(PlanarInfo, bool), DecodeError> {
+    run_borrowed(data, threads, timing, |view, mask, premultiplied| {
+        // The adapters validate every plane's layout before lending either
+        // view. Check both destinations before copying the first visible row.
+        for (required, available) in [
+            (view.byte_len(), color.len()),
+            (mask.byte_len(), alpha.len()),
+        ] {
+            if available < required {
+                return Err(DecodeError::OutputTooSmall { required });
+            }
+        }
+        let info = view.copy_into(color)?;
+        mask.copy_into(alpha)?;
+        Ok((info, premultiplied))
     })?
 }
 

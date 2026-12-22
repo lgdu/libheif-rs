@@ -44,9 +44,10 @@ mod native;
 mod rgba;
 pub use heif_pixels::{AlphaImage, RgbaImage};
 pub use rgba::{
-    decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_rgba,
-    decode_rgba_with_threads, decode_wide_rgba, decode_wide_rgba_with_threads,
-    with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads,
+    decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
+    decode_planar_with_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
+    decode_wide_rgba, decode_wide_rgba_with_threads, with_decoded_alpha_planes,
+    with_decoded_alpha_planes_with_threads,
 };
 
 pub use heif_pixels::{
@@ -292,7 +293,7 @@ pub mod bench {
     pub use super::native::{Timing, version};
     pub use super::rgba::{
         run as decode_rgba, run_borrowed as with_decoded_alpha_planes,
-        run_planar as decode_planar_with_alpha,
+        run_planar as decode_planar_with_alpha, run_planar_into as decode_planar_with_alpha_into,
     };
     use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]

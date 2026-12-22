@@ -8,6 +8,7 @@ import csv
 import json
 import os
 from pathlib import Path
+import statistics
 import subprocess
 import sys
 
@@ -24,20 +25,22 @@ def cases():
             ("yuv444p12le", "321x181", "gradient"),
         ):
             for lossless in (False, True):
-                yield case, fmt, size, pattern, lossless, False
+                yield case, fmt, size, pattern, lossless, "RGBA8" if fmt == "rgba" else "alpha-planar"
                 if case.endswith("-decode") and fmt != "rgba":
-                    yield case, fmt, size, pattern, lossless, True
+                    yield case, fmt, size, pattern, lossless, "alpha-borrowed"
+                    yield case, fmt, size, pattern, lossless, "alpha-planar-into"
 
 
 def measure(job, output, batch, cpu):
-    case, fmt, size, pattern, lossless, borrowed = job
-    pixels = "RGBA8" if fmt == "rgba" else "alpha-borrowed" if borrowed else "alpha-planar"
+    case, fmt, size, pattern, lossless, pixels = job
     quality = "lossless" if lossless else "q80"
     name = f"{case}-{fmt}-{size}-{quality}-{pixels}-{batch}"
     dest = output / (name + ".json")
     affinity = [] if cpu is None else ["taskset", "-c", str(cpu)]
     options = ["--rgba"] if fmt == "rgba" else ["--alpha-plane", fmt]
-    if borrowed:
+    if pixels == "alpha-planar-into":
+        options.append("--planar-into")
+    if pixels == "alpha-borrowed":
         options.append("--borrowed")
     options += ["--lossless"] if lossless else ["--quality", "80"]
     print(name, flush=True)
@@ -59,6 +62,11 @@ def measure(job, output, batch, cpu):
         row[who + "_peak_bytes"] = summary["core_peak_bytes"]
     row.update(report["comparison"][case])
     sample, = report["measurements"][case]
+    if pixels == "alpha-planar-into":
+        runs = report["rust"]["measurements"][case][0]["runs"]
+        row["caller_buffer_bytes"] = runs[0]["caller_buffer_bytes"]
+        row["setup_ms"] = statistics.median(r["buffer_setup_ns"] for r in runs) / 1e6
+        row["first_use_ms"] = statistics.median(r["core_ns"] + r["buffer_setup_ns"] for r in runs) / 1e6
     if case.endswith("-encode"):
         score = sample["reconstruction"]
         row["file_bytes"] = score["file_bytes"]
@@ -74,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new directory for JSON and CSV")
     parser.add_argument("--cpus", help="one or more available CPU numbers, separated by commas")
+    parser.add_argument("--reuse-only", action="store_true", help="measure only caller-provided alpha buffers")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -88,6 +97,8 @@ def main():
     # owned and borrowed reads of a given image. Reverse each lane on repeat.
     lanes = {cpu: [] for cpu in cpus}
     for job in cases():
+        if args.reuse_only and job[-1] != "alpha-planar-into":
+            continue
         cpu = cpus[run.CASES.index(job[0]) % len(cpus)]
         lanes[cpu].append(job)
 
