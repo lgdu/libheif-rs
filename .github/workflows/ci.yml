@@ -62,5 +62,11 @@ jobs:
         run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
       - name: Compare RGB8 output for 8, 10 and 12 bit synthetic AVIF formats
         run: python3 tools/compatibility/probe.py
+      - name: Compare scaling, chroma sampling, collections, thumbnails and RGBA8
+        run: |
+          cargo test --locked -p heif-pixels --test scale --test sampling -- --ignored
+          cargo test --release --locked -p heif-avif -p heif-heic --features encode --test multi_image -- --ignored
+      - name: Check wide RGB and RGBA with both byte orders
+        run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v
