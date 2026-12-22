@@ -5,13 +5,13 @@
 编码,AVIF,libaom,AVIF 编码,部分实现,局部验证,8 位有损单图，固定 4:2:0,docs/avif-encode.zh-CN.md,P6,README.md#L43
 编码,AVIF,rav1e,AVIF 编码,未实现,未验证,未接入此后端,,P11,README.md#L43
 编码,AVIF,svt-av1,AVIF 编码,未实现,未验证,未接入此后端,,P11,README.md#L43
-解码,AVIF,dav1d,AVIF 解码,部分实现,局部验证,4:2:0 和 4:4:4 单图均支持 8/10 位，输出 RGB8 或原生平面,docs/p6-depth.zh-CN.md,P6,README.md#L43
+解码,AVIF,dav1d,AVIF 解码,部分实现,局部验证,8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面,docs/p6-planes.zh-CN.md,P6,README.md#L43
 解码,AVIF,ffmpeg,AVIF 解码,未实现,未验证,未接入此后端,,P11,README.md#L43
 解码,AVIF,libaom,AVIF 解码,未实现,未验证,未接入此后端,,P11,README.md#L43
 编码,HEIC,kvazaar,HEIC 编码,未实现,未验证,未接入此后端,,P11,README.md#L42
 编码,HEIC,x265,HEIC 编码,部分实现,局部验证,8 位 4:2:0 有损单图，build ≥ 199 按可见尺寸选择 CTU,docs/p6.zh-CN.md,P6,README.md#L42
 解码,HEIC,ffmpeg,HEIC 解码,未实现,未验证,未接入此后端,,P11,README.md#L42
-解码,HEIC,libde265,HEIC 解码,部分实现,局部验证,8/10 位 4:2:0 主图，可用受限 clap，输出 RGB8 或原生平面,docs/p6-depth.zh-CN.md,P6,README.md#L42
+解码,HEIC,libde265,HEIC 解码,部分实现,局部验证,8/10 位单色、4:2:0 和 4:2:2 主图，支持对齐裁剪、RGB8、连续和借用平面,docs/p6-planes.zh-CN.md,P6,README.md#L42
 解码,HEIC,WebCodecs,源码补充路径,未实现,未验证,缺少对应后端,,P11,libheif/plugins/decoder_webcodecs.cc#L231
 编码,HTJ2K,OpenJPH,HTJ2K 编码,未实现,未验证,未接入此后端,,P11,README.md#L48
 解码,HTJ2K,OpenJPEG,HTJ2K 解码,未实现,未验证,未接入此后端,,P11,README.md#L48

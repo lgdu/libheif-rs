@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8- and 10-bit 4:2:0 pictures to RGB8 or native planes through `heif-pixels`. AVIF also supports 4:4:4 at both depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8- and 10-bit monochrome, 4:2:0 and 4:2:2 pictures to RGB8 or native planes through `heif-pixels`. AVIF also supports 4:4:4 at both depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -53,11 +53,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Both decoders expect a single coded primary picture without auxiliary images, grid composition, rotation or mirroring. HEIC also handles an integer clean aperture aligned to the 4:2:0 chroma grid, including odd display dimensions. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+Both decoders expect a single coded primary picture without auxiliary images, grid composition, rotation or mirroring. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome allows any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
-On Linux x86-64, both decoder crates enable `prefault` by default. For AVX2 conversion with an RGB8 output of at least 1 MiB, this requests writable pages with `madvise(MADV_POPULATE_WRITE)`. Linux before 5.14 or a returned error falls back to ordinary writes. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
+On Linux x86-64, both decoder crates enable `prefault` by default. For owned planar or AVX2 RGB8 outputs of at least 1 MiB, this requests writable pages with `madvise(MADV_POPULATE_WRITE)`. Linux before 5.14 or a returned error falls back to ordinary writes. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
-For both HEIC and AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains consecutive Y, U and V planes with tightly packed rows. For either 10-bit format, read the low ten bits of each little-endian 16-bit word. No HDR tone mapping is applied.
+For both HEIC and AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains Y, followed by U and V for color images, with tightly packed rows. For 10-bit formats, read the low ten bits of each little-endian 16-bit word. No HDR tone mapping is applied.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -68,7 +68,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-See [HEIC decoding](docs/heic-decode.zh-CN.md), [AVIF 8-bit 4:2:0](docs/avif-decode.zh-CN.md), [AVIF 10-bit 4:2:0 and 8-bit 4:4:4](docs/p6.zh-CN.md) and [10-bit HEIC 4:2:0 and AVIF 4:4:4](docs/p6-depth.zh-CN.md).
+To inspect native pixels without a full-frame copy, use `with_decoded_planes` in either decoder. Rows exclude padding. A 10-bit sample occupies the low ten bits of a native-endian 16-bit word. References cannot escape the callback. The backend retains its frame until the callback returns.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = std::fs::read("photo.heic")?;
+    let luma_bytes = heif_heic::with_decoded_planes(&file, |view| {
+        view.row(0, 0).map(|row| row.len())
+    })?;
+    println!("First luma row in bytes: {luma_bytes:?}");
+    Ok(())
+}
+```
+
+See [monochrome, 4:2:2 and native plane access](docs/p6-planes.zh-CN.md), [HEIC decoding](docs/heic-decode.zh-CN.md), [AVIF 8-bit 4:2:0](docs/avif-decode.zh-CN.md), [AVIF 10-bit 4:2:0 and 8-bit 4:4:4](docs/p6.zh-CN.md) and [10-bit HEIC 4:2:0 and AVIF 4:4:4](docs/p6-depth.zh-CN.md).
 
 ## Encode a HEIC image
 
@@ -128,7 +141,7 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. Use opaque still images within the format limits above. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
-For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, native planes (I420, I010, I444 or I410) and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
+For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, visible native planes (Y8/Y10, I420/I010, I422/I210 or I444/I410) and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
 
 ```sh
 cargo build --release --locked -p heif-heic -p heif-avif --features bench --examples
@@ -148,11 +161,14 @@ python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --synthetic 
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode --rgb-dir /path/to/rgb
 ```
 
-To repeat the [first P6 suite](docs/p6.zh-CN.md) or the [10-bit decode and latency suite](docs/p6-depth.zh-CN.md), build both sets of workers above. The second suite needs a 10-bit capable x265 build. Choose an available logical CPU and fresh output directories. Both suites generate their own inputs.
+Use `--planar` for owned output or `--borrowed` for the callback view together with `--compare-rust` and an explicit decode `--case`. Both compare to libheif's native strided planes. The callback benchmark measures access to the image without downstream processing. Its Rust heap metric excludes the native decoder's frame.
+
+To repeat [P6 suite one](docs/p6.zh-CN.md), [suite two](docs/p6-depth.zh-CN.md) or [suite three](docs/p6-planes.zh-CN.md), build both sets of workers above. The latter two need a 10-bit capable x265 build. Choose an available logical CPU and fresh output directories. All suites use generated images.
 
 ```sh
 taskset -c 1 python3 benchmarks/libheif/p6.py --output bench-results/p6
 taskset -c 1 python3 benchmarks/libheif/p6.py --suite second --tail-runs 101 --output bench-results/p6-depth
+taskset -c 1 python3 benchmarks/libheif/p6.py --suite third --output bench-results/p6-planes
 ```
 
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
@@ -165,7 +181,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

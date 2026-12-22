@@ -82,6 +82,20 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(cases["HEVC ispe odd size"].implementation, "部分移植")
         self.assertEqual(cases["x265 rejects oversized images"].verification, "局部验证")
 
+    def test_native_rows_do_not_imply_encoder_or_c_abi_support(self):
+        entries = {r.name: r for r in self.tables["features"]}
+        for name in ("单色", "4:2:2 采样"):
+            self.assertEqual(entries[name].implementation, "部分实现")
+            self.assertIn("编码", entries[name].gap)
+        for name in ("HEIC 单色解码", "AVIF 单色解码", "HEIC 4:2:2 解码",
+                     "AVIF 4:2:2 解码", "原生平面只读访问"):
+            self.assertEqual(entries[name].implementation, "已实现")
+            self.assertEqual(entries[name].verification, "已验证")
+            self.assertIn("benchmarks/libheif/test_p6.py", entries[name].evidence)
+            self.assertIn("docs/p6-planes.zh-CN.md", entries[name].evidence)
+        api = {r.name: r for r in self.tables["api"]}
+        self.assertNotEqual(api["heif_image_get_plane_readonly2"].verification, "已验证")
+
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
         with tempfile.TemporaryDirectory() as tmp:

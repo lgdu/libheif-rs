@@ -27,7 +27,7 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 ### 对比 Rust 与原版的 HEIC、AVIF 解码
 
-使用 Rust 1.85 或更新版本。升级到 P3 后，先运行一次 `benchmarks/libheif/build.sh` 更新原版校验程序，再编译 Rust 测量程序。只测试 HEIC 时，可以使用 `cargo build --release --locked -p heif-heic --features bench --example heic-worker`。
+使用 Rust 1.85 或更新版本。换用新版解码基准后，先运行一次 `benchmarks/libheif/build.sh` 更新原版校验程序，再编译 Rust 测量程序。只测试 HEIC 时，可以使用 `cargo build --release --locked -p heif-heic --features bench --example heic-worker`。
 
 ```sh
 cargo build --release --locked -p heif-heic -p heif-avif --features bench --examples
@@ -39,9 +39,9 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --case avif-
 
 为保持 P2 命令的行为，`--compare-rust` 省略 `--case` 时仍只测 AVIF 解码。显式选择 HEIC 时读取 HEIC、HEIF、HIF 后缀的文件。选两项时按格式分别统计，使用本地目录时需要两种格式。合成图可选 `--pattern noise` 或 `--pattern limited`。后者在测量前用原版将渐变图编码成有限范围 BT.709。
 
-两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。HEIC 和 AVIF 支持 I420（8 位 4:2:0）与 I010（10 位 4:2:0），AVIF 另支持 I444（8 位 4:4:4）和 I410（10 位 4:4:4）。两种 10 位平面均使用低位有效的小端 16 位字。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
+两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。HEIC 和 AVIF 支持 Y8/Y10（单色）、I420/I010（4:2:0）和 I422/I210（4:2:2），AVIF 另支持 I444/I410（4:4:4）。10 位原始行按本机序读取，连续输出和校验流中每个小端 16 位字的低 10 位有效。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
 
-对照报告使用 `schema = 2`，单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
+对照报告使用 `schema = 2`，默认 RGB8 单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
 
 ### 对比 Rust 与原版的 HEIC 编码
 
@@ -59,7 +59,7 @@ P6 起，小图可以直接使用 `--compare-rust`。请用 x265 build 199（3.5
 
 查看 `scope = heic-encode-core-comparison`、`comparison.heic-encode` 和两端的 `measurements.heic-encode`。画质、体积和性能判定字段与下文 AVIF 编码一致。Rust 峰值计入填充后的 I420 和完整 HEIC 输出。见 [P5 常规尺寸报告](heic-encode.zh-CN.md)和 [P6 小图复测](p6.zh-CN.md)。
 
-### 复测 P6 两批功能
+### 复测 P6 三批功能
 
 在上面的原版构建和依赖准备完成后，使用全新输出目录。按机器允许的逻辑 CPU 编号修改 `taskset`。需要 FFmpeg 的 libaom-av1 编码器，第二批还需要支持 10 位的 x265。
 
@@ -67,13 +67,34 @@ P6 起，小图可以直接使用 `--compare-rust`。请用 x265 build 199（3.5
 cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
 taskset -c 1 python3 benchmarks/libheif/p6.py --output bench-results/p6
 taskset -c 1 python3 benchmarks/libheif/p6.py --suite second --tail-runs 101 --output bench-results/p6-depth
+taskset -c 1 python3 benchmarks/libheif/p6.py --suite third --output bench-results/p6-planes
 ```
 
 [P6 脚本](../benchmarks/libheif/p6.py)只用合成素材，按格式和尺寸分别运行两批。生成 AVIF 时使用 FFmpeg/libaom 的 CRF 30，压缩文件通过 `--corpus` 交给解码器。JSON 里的 `quality=80` 只控制本项目的编码操作。输入清单和文件摘要保存在 `inputs.json`，逐项比值在 `summary.csv`，每项另保留原始 JSON。不要把本地真实样本混入该目录。
 
-两种解码 crate 默认开启 `prefault`。Linux x86-64 的 AVX2 转换用它为至少 1 MiB 的 RGB8 输出批量准备可写页。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
+两种解码 crate 默认开启 `prefault`。Linux x86-64 用它为至少 1 MiB 的连续平面或 AVX2 RGB8 输出批量准备可写页。借用接口不申请输出缓冲区。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
 
 [第二批](p6-depth.zh-CN.md)的 HEIC 文件由 FFmpeg 生成 10 位 4:2:0 平面再交给原版 x265 插件编码。与[第一批](p6.zh-CN.md)一样，性能测量从内存文件到 RGB8，原生位深另做正确性验证。可选的 `--tail-runs 101` 只对 1080p AVIF 8 位 4:4:4 噪声图加测，逐轮 JSON 单独保存。`latency.csv` 按耗时升序取第 ⌈p × n⌉ 个值，p 为分位数，n 为轮数。它与 `summary` 中跨图统计的百分位数有不同含义。
+
+[第三批](p6-planes.zh-CN.md)用单色与 4:2:2 的 8/10 位输入对照 RGB8，并对全部 7 种已支持的 10 位输入分别测两种原生平面接口。默认按顺序运行。可选 `--cpus 1,2,4` 将不同输入分配到指定的逻辑核并行运行。同一文件的每种输出、两端实现和两批复测固定在同一核。对比不同轮次前须核对亲和性和其他并发负载。
+
+### 对照原生平面
+
+使用 `--compare-rust` 并指定解码 `--case`，最多选择以下一种输出。省略两个选项时仍测 RGB8。
+
+| 输出选项 | JSON 的 `settings.pixels` | Rust 解码终点 |
+| --- | --- | --- |
+| `--planar` | `planar` | `decode_planar` 返回自有、连续的有效平面，包含完整复制 |
+| `--borrowed` | `borrowed` | `with_decoded_planes` 将借用视图交给回调，读取尺寸与字节数，完成清理 |
+
+原版直接返回带行距的原生平面，保留 NCLX，测到取得通道指针和行距为止。原版无额外打包。两端在测量之外逐行核对有效字节、格式、尺寸、位深和颜色信息，另比对 RGB8。原生平面的 `scope` 在 `-core-comparison` 之前增加 `-planar` 或 `-borrowed`。借用时 `output_bytes` 是可见字节数，Rust 的 `core_peak_bytes` 可以是 0。后端仍持有原生帧，调用方若复制或处理像素还需另外计算耗时和内存。
+
+```sh
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --planar --corpus /your/local/heic
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --borrowed --corpus /your/local/heic
+python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --planar --corpus /your/local/avif
+python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --borrowed --corpus /your/local/avif
+```
 
 ### 对比 Rust 与原版的 AVIF 编码
 
@@ -152,11 +173,11 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 
 [构建程序](../benchmarks/libheif/build_meter.py)从校验过的 v1.23.7 构建结果生成两个专用版本。原版库仍单独保留用于对照，四个原生编解码库保持原样。每次测量使用全新进程，初始化库、读入输入文件后才开始，内存输出就绪时结束，排除启动、文件 I/O、检查与事后销毁。
 
-**计时版本**在四个插件的原生 API 调用处读取单调时钟，嵌套调用只扣一次。计入容器解析和封装、图片分配、颜色转换、布局变换、元数据处理以及插件自己执行的复制和整理。排除 x265、libde265、libaom、dav1d 的原生函数执行时间，以及驱动程序填充输入平面和写入外部接收缓冲区的时间。只测完整 RGB8 路径。当前为串行图片处理，原生调用内部的线程随调用一起排除。线程调度波动和少量观测成本仍会影响结果。
+**计时版本**在四个插件的原生 API 调用处读取单调时钟，嵌套调用只扣一次。计入容器解析和封装、图片分配、颜色转换、布局变换、元数据处理以及插件自己执行的复制和整理。排除 x265、libde265、libaom、dav1d 的原生函数执行时间，以及驱动程序填充输入平面和写入外部接收缓冲区的时间。解码默认测 RGB8，显式选择平面时按相应接口计量。每个进程只处理一张图片，原生调用内部的线程随调用一起排除。线程调度波动和少量观测成本仍会影响结果。
 
 **堆统计版本**复用原版目标文件，仅在 libheif 重新链接时记录它直接调用的 C/C++ 堆分配与释放。按申请大小维护当前存活集合，每次分配后更新峰值。包含 libheif 创建的编码输入平面、解码输出平面、码流副本、元数据和临时缓冲。原生库自己分配的对象与工作区、调用方原始输入与文件接收缓冲区、统计表、栈、代码页、分配器额外开销均排除。经原生 API 创建的缓冲按分配方归属。该指标是库直接申请的堆峰值，无法据此推断整个进程的物理内存降幅。取两个进程的 RSS 峰值相减没有同样的含义。
 
-1. 正式测量前，计时版本、堆统计版本均与未加统计的原版逐字节核对完整编码文件或有效 RGB8 输出。任一不一致、统计为空或进程异常都会终止测试。
+1. 正式测量前，计时版本、堆统计版本均与未加统计的原版逐字节核对完整编码文件、RGB8 或原生平面的可见行。任一不一致、统计缺失或进程异常都会终止测试。借用视图的 Rust 分配次数与峰值可同时为零。
 2. 每张图分别预热 2 轮并丢弃，正式测量 7 轮，逐轮轮换两个版本的执行顺序。耗时只取计时进程，堆峰值只取分配统计进程，避免记录指针的成本拖慢计时。
 3. 对每个方向，令 T 为各图核心耗时中位值之和，M 为所有正式轮次中的最大存活堆字节数。验收要求 `T_原版 / T_Rust ≥ 2.00` 和 `1 − M_Rust / M_原版 ≥ 30%`。同一清单和配置下同时满足两个条件，按未舍入值判定，临界结果复测。
 4. Rust 测量器须遵守相同的后端、分配归属、输入输出与生命周期约定。可以借用缓冲区，不能将等价工作移到调用方、原生库或计时区外以缩小数字。正式比较时交替两端顺序，单独验证输出质量与数据集覆盖。
