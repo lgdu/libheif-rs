@@ -51,13 +51,57 @@ impl PlaneView<'_> {
     /// Render the visible picture directly into owned wide RGB(A) storage.
     /// No HDR tone mapping, display transform or separate alpha decode.
     pub fn to_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
+        self.wide_image(format, None)
+    }
+
+    /// Render wide RGBA with the coverage samples of an auxiliary frame.
+    /// For stored alpha libheif can select a different color conversion
+    /// order than for an opaque image with synthetic full coverage.
+    pub fn to_wide_rgba(
+        &self,
+        format: WideFormat,
+        alpha: &PlaneView<'_>,
+    ) -> Result<WideImage, PixelError> {
+        if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe)
+            || (self.width(), self.height(), self.format().bit_depth())
+                != (alpha.width(), alpha.height(), alpha.format().bit_depth())
+        {
+            return Err(PixelError::Layout);
+        }
+        self.wide_image(format, Some(alpha))
+    }
+
+    fn wide_image(
+        &self,
+        format: WideFormat,
+        alpha: Option<&PlaneView<'_>>,
+    ) -> Result<WideImage, PixelError> {
         let (width, height) = (self.width(), self.height());
         let len = format
             .required_bytes(width, height)
             .ok_or(PixelError::Limit)?;
         let mut bytes = crate::reserve_pixels(len)?;
         bytes.resize(len, 0);
-        let bit_depth = self.write_wide_rgb(format, &mut bytes)?;
+        let bit_depth = self.write_wide(format, &mut bytes, alpha.is_some())?;
+        if let Some(mask) = alpha {
+            let step = mask.format().bytes_per_sample();
+            for (y, row) in bytes.chunks_exact_mut(8 * width as usize).enumerate() {
+                let samples = mask.row(0, y).ok_or(PixelError::Layout)?;
+                for (pixel, word) in row.chunks_exact_mut(8).zip(samples.chunks_exact(step)) {
+                    let value = if step == 1 {
+                        expand(word[0])
+                    } else {
+                        u16::from_ne_bytes([word[0], word[1]])
+                    };
+                    let packed = if format == WideFormat::RgbaLe {
+                        value.to_le_bytes()
+                    } else {
+                        value.to_be_bytes()
+                    };
+                    pixel[6..].copy_from_slice(&packed);
+                }
+            }
+        }
         Ok(WideImage {
             width,
             height,
@@ -71,6 +115,15 @@ impl PlaneView<'_> {
     /// Write visible RGB(A) to a reusable slice, returning the effective
     /// channel depth. A short buffer and any unused tail are left untouched.
     pub fn write_wide_rgb(&self, format: WideFormat, output: &mut [u8]) -> Result<u8, PixelError> {
+        self.write_wide(format, output, false)
+    }
+
+    fn write_wide(
+        &self,
+        format: WideFormat,
+        output: &mut [u8],
+        stored_alpha: bool,
+    ) -> Result<u8, PixelError> {
         let required = format
             .required_bytes(self.width(), self.height())
             .ok_or(PixelError::Limit)?;
@@ -78,10 +131,10 @@ impl PlaneView<'_> {
             .get_mut(..required)
             .ok_or(PixelError::OutputTooSmall { required })?;
         match format {
-            WideFormat::RgbLe => render::<6, true>(self, dst, super::vectorized()),
-            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized()),
-            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized()),
-            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized()),
+            WideFormat::RgbLe => render::<6, true>(self, dst, super::vectorized(), stored_alpha),
+            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized(), stored_alpha),
+            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized(), stored_alpha),
+            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), stored_alpha),
         }?;
         Ok(self.format().bit_depth().max(10))
     }
@@ -108,6 +161,7 @@ fn render<const B: usize, const LE: bool>(
     view: &PlaneView<'_>,
     dst: &mut [u8],
     _simd: bool,
+    stored_alpha: bool,
 ) -> Result<(), PixelError> {
     let fmt = view.format();
     let profile = view.source_color();
@@ -139,9 +193,11 @@ fn render<const B: usize, const LE: bool>(
             )
         };
         // The upstream conversion graph expands 8-bit RGB after conversion
-        // for 4:2:2, 4:4:4 and RGBA. For RGB from mono or 4:2:0 it first
+        // for 4:2:2, 4:4:4 and opaque RGBA. Otherwise mono or 4:2:0 first
         // expands YUV (including the implicit neutral chroma) to 10 bits.
-        if fmt.bit_depth() == 8 && (B == 8 || matches!(fmt, Format::I422 | Format::I444)) {
+        if fmt.bit_depth() == 8
+            && ((B == 8 && !stored_alpha) || matches!(fmt, Format::I422 | Format::I444))
+        {
             let mut block = [0u8; 3 * 64];
             for (i, out) in row.chunks_mut(64 * B).enumerate() {
                 let x = i * 64;
@@ -281,10 +337,18 @@ mod tests {
                         let size = width * format.bytes_per_pixel();
                         let mut expected = vec![0; size];
                         match format {
-                            WideFormat::RgbLe => render::<6, true>(&view, &mut expected, false),
-                            WideFormat::RgbBe => render::<6, false>(&view, &mut expected, false),
-                            WideFormat::RgbaLe => render::<8, true>(&view, &mut expected, false),
-                            WideFormat::RgbaBe => render::<8, false>(&view, &mut expected, false),
+                            WideFormat::RgbLe => {
+                                render::<6, true>(&view, &mut expected, false, false)
+                            }
+                            WideFormat::RgbBe => {
+                                render::<6, false>(&view, &mut expected, false, false)
+                            }
+                            WideFormat::RgbaLe => {
+                                render::<8, true>(&view, &mut expected, false, false)
+                            }
+                            WideFormat::RgbaBe => {
+                                render::<8, false>(&view, &mut expected, false, false)
+                            }
                         }
                         .unwrap();
                         assert_eq!(image.bytes, expected, "{fmt:?} {width} {format:?}");

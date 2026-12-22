@@ -41,8 +41,18 @@ pub fn i420_kernel() -> &'static str {
 
 /// Convert a tightly packed RGB8 image to the native encoder's input layout.
 pub fn rgb_to_i420(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
+    tight::<3>(rgb, width, height)
+}
+
+/// Convert packed RGBA8 directly, leaving opacity to the auxiliary encoder.
+#[doc(hidden)]
+pub fn rgba_to_i420(rgba: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
+    tight::<4>(rgba, width, height)
+}
+
+fn tight<const BPP: usize>(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
     let even = |n: u32| n.checked_next_multiple_of(2).ok_or(PixelError::Limit);
-    convert(rgb, width, height, even(width)?, even(height)?, false)
+    convert::<BPP>(rgb, width, height, even(width)?, even(height)?, false)
 }
 
 /// Convert directly into a larger even I420 surface. Replicate the last
@@ -54,10 +64,22 @@ pub fn rgb_to_i420_padded(
     stride: u32,
     rows: u32,
 ) -> Result<I420, PixelError> {
-    convert(rgb, width, height, stride, rows, true)
+    convert::<3>(rgb, width, height, stride, rows, true)
 }
 
-fn convert(
+/// As [`rgb_to_i420_padded`], skipping the opacity byte of each RGBA8 pixel.
+#[doc(hidden)]
+pub fn rgba_to_i420_padded(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    stride: u32,
+    rows: u32,
+) -> Result<I420, PixelError> {
+    convert::<4>(rgba, width, height, stride, rows, true)
+}
+
+fn convert<const BPP: usize>(
     rgb: &[u8],
     width: u32,
     height: u32,
@@ -73,7 +95,7 @@ fn convert(
         return Err(PixelError::Layout);
     }
     let (w, h) = (width as usize, height as usize);
-    if rgb.len() != w * h * 3 {
+    if rgb.len() != w * h * BPP {
         return Err(PixelError::Layout);
     }
     let stride = stride as usize;
@@ -83,13 +105,17 @@ fn convert(
     bytes
         .try_reserve_exact(size)
         .map_err(|_| PixelError::Limit)?;
+    #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+    if BPP == 4 {
+        crate::populate_pages(&mut bytes.spare_capacity_mut()[..size]);
+    }
     bytes.resize(size, 0);
     let (y, uv) = bytes.split_at_mut(luma);
     let (u, v) = uv.split_at_mut(luma / 4);
     #[cfg(target_arch = "x86_64")]
     let simd = std::is_x86_feature_detected!("avx2");
-    for (pair, rows) in rgb.chunks(w * 6).enumerate() {
-        let (a, rest) = rows.split_at(w * 3);
+    for (pair, rows) in rgb.chunks(w * BPP * 2).enumerate() {
+        let (a, rest) = rows.split_at(w * BPP);
         let b = if rest.is_empty() { a } else { rest };
         let (top, bottom) = y[pair * stride * 2..][..stride * 2].split_at_mut(stride);
         let offset = pair * (stride / 2);
@@ -97,17 +123,17 @@ fn convert(
         let cr = &mut v[offset..offset + stride / 2];
         #[cfg(target_arch = "x86_64")]
         let start = if simd {
-            // SAFETY: runtime feature detection and two complete RGB rows.
+            // SAFETY: AVX2 was detected and both packed rows contain w pixels.
             // Each Y row has at least w bytes and each chroma row ceil(w/2).
-            unsafe { avx2::rows(a, b, top, bottom, cb, cr) }
+            unsafe { avx2::rows::<BPP>(a, b, top, bottom, cb, cr) }
         } else {
             0
         };
         #[cfg(not(target_arch = "x86_64"))]
         let start = 0;
-        scalar(
-            &a[start * 3..],
-            &b[start * 3..],
+        scalar::<BPP>(
+            &a[start * BPP..],
+            &b[start * BPP..],
             &mut top[start..],
             &mut bottom[start..],
             &mut cb[start / 2..],
@@ -142,14 +168,21 @@ fn dot(pixel: &[u8], k: [f32; 3], bias: f32) -> u8 {
     (pixel[0] as f32 * k[0] + pixel[1] as f32 * k[1] + pixel[2] as f32 * k[2] + bias + 0.5) as u8
 }
 
-fn scalar(a: &[u8], b: &[u8], top: &mut [u8], bottom: &mut [u8], cb: &mut [u8], cr: &mut [u8]) {
-    for (i, (p, q)) in a.chunks_exact(3).zip(b.chunks_exact(3)).enumerate() {
+fn scalar<const BPP: usize>(
+    a: &[u8],
+    b: &[u8],
+    top: &mut [u8],
+    bottom: &mut [u8],
+    cb: &mut [u8],
+    cr: &mut [u8],
+) {
+    for (i, (p, q)) in a.chunks_exact(BPP).zip(b.chunks_exact(BPP)).enumerate() {
         top[i] = dot(p, Y, 0.);
         bottom[i] = dot(q, Y, 0.);
     }
-    for (i, (p, q)) in a.chunks(6).zip(b.chunks(6)).enumerate() {
+    for (i, (p, q)) in a.chunks(2 * BPP).zip(b.chunks(2 * BPP)).enumerate() {
         // Replicate a missing column or row before dividing by four.
-        let step = p.len() - 3;
+        let step = p.len() - BPP;
         let avg: [u8; 3] = std::array::from_fn(|c| {
             ((p[c] as u16 + p[c + step] as u16 + q[c] as u16 + q[c + step] as u16) / 4) as u8
         });
@@ -202,6 +235,54 @@ mod tests {
     }
 
     #[test]
+    fn rgba_matches_packed_rgb_with_odd_rows_padding_and_unaligned_tails() {
+        use crate::encode::{rgb_to_gbr, rgba_to_alpha, rgba_to_gbr};
+        for w in 1u32..=67 {
+            for h in [1, 2, 5, 6] {
+                // Offset the start and vary all four channels independently.
+                let bytes: Vec<u8> = (0..=w * h * 4)
+                    .map(|i| (i * 73 + i * i / 11) as u8)
+                    .collect();
+                let rgba = &bytes[1..];
+                let rgb: Vec<_> = rgba
+                    .chunks_exact(4)
+                    .flat_map(|p| &p[..3])
+                    .copied()
+                    .collect();
+                let alpha = rgba_to_alpha(rgba, w, h).unwrap();
+                assert!(alpha.iter().eq(rgba.iter().skip(3).step_by(4)));
+                let tight = rgba_to_i420(rgba, w, h).unwrap();
+                assert_eq!(
+                    tight.as_bytes(),
+                    rgb_to_i420(&rgb, w, h).unwrap().as_bytes()
+                );
+                let padded = rgba_to_i420_padded(rgba, w, h, 70, 8).unwrap();
+                let expected = rgb_to_i420_padded(&rgb, w, h, 70, 8).unwrap();
+                assert_eq!(padded.as_bytes(), expected.as_bytes());
+                for (stride, rows) in [(w, h), (70, 8)] {
+                    let got = rgba_to_gbr(rgba, w, h, stride, rows).unwrap();
+                    let want = rgb_to_gbr(&rgb, w, h, stride, rows).unwrap();
+                    assert_eq!(got, want);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rgba_requires_exact_length_and_bounded_storage() {
+        use crate::encode::{rgba_to_alpha, rgba_to_gbr};
+        for (n, w, h) in [(3, 1, 1), (5, 1, 1), (0, 0, 1), (4, u32::MAX, 2)] {
+            let rgba = &[0; 5][..n];
+            assert!(rgba_to_alpha(rgba, w, h).is_err());
+            assert!(rgba_to_i420(rgba, w, h).is_err());
+            assert!(rgba_to_i420_padded(rgba, w, h, 2, 2).is_err());
+            assert!(rgba_to_gbr(rgba, w, h, w, h).is_err());
+        }
+        assert!(rgba_to_i420_padded(&[1; 4], 1, 1, 3, 2).is_err());
+        assert!(rgba_to_gbr(&[1; 4], 1, 1, 1, 0).is_err());
+    }
+
+    #[test]
     fn match_scalar_across_row_and_vector_boundaries() {
         let mut seed = 143u32;
         for w in 1usize..=131 {
@@ -219,7 +300,7 @@ mod tests {
             for (i, rows) in rgb.chunks(w * 6).enumerate() {
                 let (a, b) = rows.split_at(w * 3);
                 let (p, q) = y[2 * i * stride..].split_at_mut(stride);
-                scalar(
+                scalar::<3>(
                     a,
                     if b.is_empty() { a } else { b },
                     p,

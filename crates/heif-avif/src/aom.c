@@ -32,7 +32,7 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
                 void *output, Timing *timing) {
     (void)timing;
     const int high = depth == 10 || depth == 12;
-    if ((alpha && (chroma != MONO || high)) || chroma > I444 || (!high && depth != 8) ||
+    if ((alpha && chroma != MONO) || chroma > I444 || (!high && depth != 8) ||
         (identity && (chroma != I444 || high || !lossless)) ||
         (high && (uintptr_t)pixels % _Alignof(uint16_t))) return -1;
     int version;
@@ -111,7 +111,9 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     NATIVE(error = aom_codec_enc_init(&ctx, iface, &cfg, high ? AOM_CODEC_USE_HIGHBITDEPTH : 0));
     if (error) return -1;
     unsigned cq = ((100 - quality) * 63 + 50) / 100;
-    aom_tune_metric tune = alpha && !lossless ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
+    // alpha=1 selects the automatic alpha metric, alpha=2 retains
+    // explicit SSIM for the fully lossless preset. Both omit color metadata.
+    aom_tune_metric tune = alpha == 1 ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
 #ifdef AOM_HAVE_TUNE_IQ
     if (!alpha && !lossless && version >= 0x030d00) {
         tune = AOM_TUNE_IQ;

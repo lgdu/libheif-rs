@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use crate::{EncodeMode, Format, MAX_PIXELS, PlanarImage, native::Timing};
+use crate::{AlphaOptions, EncodeMode, Format, MAX_PIXELS, PlanarImage, native::Timing};
 use heif_pixels::{
     ENCODE_COLOR, PixelError, pad_luma, prepare_planar, rgb_to_gbr, rgb_to_i420_padded,
 };
@@ -286,7 +286,8 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
 
 enum Input<'a> {
     Rgb(&'a [u8]),
-    Alpha(&'a [u8]),
+    Rgba(&'a [u8]),
+    Alpha(&'a [u8], Format),
     Planar(&'a [u8], Format),
     InPlace(&'a mut Vec<u8>, Format),
 }
@@ -326,20 +327,38 @@ pub fn run_lossless(
     )
 }
 
+pub(super) fn encode_rgba_color(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    options: AlphaOptions,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_input(
+        Input::Rgba(data),
+        width,
+        height,
+        options.color,
+        options.threads.unwrap_or(1),
+        timing,
+    )
+}
+
 pub(super) fn encode_alpha(
     data: &[u8],
     width: u32,
     height: u32,
-    mode: EncodeMode,
-    threads: Option<u32>,
+    format: Format,
+    options: AlphaOptions,
+    timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_input(
-        Input::Alpha(data),
+        Input::Alpha(data, format),
         width,
         height,
-        mode,
-        threads.unwrap_or(0),
-        None,
+        options.alpha,
+        options.threads.unwrap_or(0),
+        timing,
     )
 }
 
@@ -392,7 +411,7 @@ fn encode_input(
     use EncodeError::*;
     // Zero is an internal sentinel for libheif's fresh x265 alpha encoder.
     // All public thread budgets, including explicit RGBA budgets, start at 1.
-    if threads > 64 || (threads == 0 && !matches!(input, Input::Alpha(_))) {
+    if threads > 64 || (threads == 0 && !matches!(input, Input::Alpha(..))) {
         return Err(Invalid("thread count"));
     }
     let quality = match mode {
@@ -403,8 +422,10 @@ fn encode_input(
     };
     let (w, h) = storage_dimensions(width, height)?;
     let depth = match &input {
-        Input::Rgb(_) | Input::Alpha(_) => 8,
-        Input::Planar(_, format) | Input::InPlace(_, format) => format.bit_depth(),
+        Input::Rgb(_) | Input::Rgba(_) => 8,
+        Input::Planar(_, format) | Input::InPlace(_, format) | Input::Alpha(_, format) => {
+            format.bit_depth()
+        }
     };
     let timer = timing.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: the optional timer remains exclusively borrowed across both
@@ -429,21 +450,27 @@ fn encode_input(
                         && (h == height || format.chroma_divisor_y() == 2))
         });
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
-    let alpha = matches!(input, Input::Alpha(_));
+    let alpha = matches!(input, Input::Alpha(..));
     let (format, color, pixels) = match &mut input {
-        Input::Alpha(data) => (
-            Format::I400,
-            Color::Planar,
-            prepare_planar(data, width, height, Format::I400, sw, sh),
-        ),
         Input::InPlace(data, format) => {
             in_place::expand(data, width, height, *format, (w, h))?;
             (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))
         }
-        Input::Planar(data, format) => (
+        Input::Planar(data, format) | Input::Alpha(data, format) => (
             *format,
             Color::Planar,
             prepare_planar(data, width, height, *format, sw, sh),
+        ),
+        Input::Rgba(data) if lossless => (
+            Format::I444,
+            Color::Identity,
+            heif_pixels::rgba_to_gbr(data, width, height, w, h).map(Cow::Owned),
+        ),
+        Input::Rgba(data) => (
+            Format::I420,
+            Color::Implicit,
+            heif_pixels::rgba_to_i420_padded(data, width, height, w, h)
+                .map(|picture| Cow::Owned(picture.into_bytes())),
         ),
         Input::Rgb(data) if lossless => (
             Format::I444,

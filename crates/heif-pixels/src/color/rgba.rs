@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{coefficients, float_row, full_row, gbr_row, mono_row};
-use crate::{Format, Nclx, PixelError, PlaneView, reserve_pixels};
+use super::{coefficients, float_row, full_row, gbr_row};
+use crate::{Format, Nclx, PixelError, PlaneView};
 
 /// Interleaved RGBA8. The premultiplication flag describes the stored
 /// samples. No premultiplication, unpremultiplication or blending is applied.
@@ -42,8 +42,15 @@ impl PlaneView<'_> {
         };
         let fixed = coeffs.map(|c| (c * 256.).round() as i32);
         let len = (width * height) as usize * 4;
-        let mut rgba = reserve_pixels(len)?;
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(len).map_err(|_| PixelError::Limit)?;
+        // All four channels will be written. Batch the first page touches
+        // for medium frames as well as large ones.
+        #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+        crate::populate_pages(&mut rgba.spare_capacity_mut()[..len]);
         let mut temp = [0; 3 * 64];
+        #[cfg(target_arch = "x86_64")]
+        let vector = fmt == Format::I420 && full && width >= 32 && super::vectorized();
         for iy in 0..height as usize {
             let y = self.row(0, iy).ok_or(PixelError::Layout)?;
             let cy = iy / fmt.chroma_divisor_y();
@@ -58,12 +65,40 @@ impl PlaneView<'_> {
             let mask = alpha
                 .map(|a| a.row(0, iy).ok_or(PixelError::Layout))
                 .transpose()?;
-            for (i, src) in y.chunks(64).enumerate() {
-                let x = i * 64;
+            let mut x = 0;
+            #[cfg(target_arch = "x86_64")]
+            if vector {
+                // SAFETY: AVX2 is detected above. The kernel checks input
+                // lengths and output capacity before writing complete blocks.
+                x = unsafe {
+                    super::avx2::fixed_blocks::<0, true>(&mut rgba, y, u, v, fixed, mask)
+                };
+            }
+            if x == y.len() {
+                continue;
+            }
+            let start = rgba.len();
+            rgba.resize(start + (y.len() - x) * 4, 0);
+            let out = &mut rgba[start..];
+            // Full-range identity and grayscale need only interleaving.
+            // Keep the mask branch outside the loop for autovectorization.
+            if (gbr && full) || fmt == Format::I400 {
+                let (r, b) = if gbr { (v, u) } else { (y, y) };
+                let colors = out.chunks_exact_mut(4).zip(r).zip(y).zip(b);
+                if let Some(a) = mask {
+                    for ((((px, &r), &g), &b), &a) in colors.zip(a) {
+                        px.copy_from_slice(&[r, g, b, a]);
+                    }
+                } else {
+                    for (((px, &r), &g), &b) in colors {
+                        px.copy_from_slice(&[r, g, b, 255]);
+                    }
+                }
+                continue;
+            }
+            for (src, dst) in y[x..].chunks(64).zip(out.chunks_mut(64 * 4)) {
                 let rgb = &mut temp[..src.len() * 3];
-                if fmt == Format::I400 {
-                    mono_row::<0>(rgb, src);
-                } else if gbr {
+                if gbr {
                     gbr_row::<0>(rgb, src, &u[x..], &v[x..], full);
                 } else if fmt == Format::I420 && full {
                     full_row::<0>(rgb, src, &u[x / 2..], &v[x / 2..], fixed);
@@ -72,14 +107,13 @@ impl PlaneView<'_> {
                 } else {
                     float_row::<0, false>(rgb, src, &u[x..], &v[x..], coeffs, full);
                 }
-                for (j, pixel) in rgb.chunks_exact(3).enumerate() {
-                    rgba.extend_from_slice(&[
-                        pixel[0],
-                        pixel[1],
-                        pixel[2],
-                        mask.map_or(255, |a| a[x + j]),
-                    ]);
+                let alpha = mask.map_or(&[255; 64][..], |a| &a[x..]);
+                for ((pixel, color), &a) in
+                    dst.chunks_exact_mut(4).zip(rgb.chunks_exact(3)).zip(alpha)
+                {
+                    pixel.copy_from_slice(&[color[0], color[1], color[2], a]);
                 }
+                x += src.len();
             }
         }
         Ok(RgbaImage {
@@ -91,3 +125,6 @@ impl PlaneView<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

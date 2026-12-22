@@ -52,13 +52,43 @@ pub(super) unsafe fn row<const SHIFT: i32>(
 ) {
     let bytes = if SHIFT != 0 { 2 } else { 1 };
     let width = y.len() / bytes;
+    // SAFETY: same AVX2 requirement, with the row bounds checked below.
+    let n = unsafe { fixed_blocks::<SHIFT, false>(dst, y, u, v, coeff, None) };
+    super::full_row::<SHIFT>(
+        super::scalar_buffer(dst, width - n),
+        &y[n * bytes..],
+        &u[n / 2 * bytes..],
+        &v[n / 2 * bytes..],
+        coeff,
+    );
+}
+
+// Full-range 4:2:0 shares the same arithmetic for packed RGB and RGBA.
+// Append complete 32-pixel blocks, leaving any scalar tail to the caller.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn fixed_blocks<const SHIFT: i32, const RGBA: bool>(
+    dst: &mut Vec<u8>,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+    alpha: Option<&[u8]>,
+) -> usize {
+    let bytes = if SHIFT != 0 { 2 } else { 1 };
+    let width = y.len() / bytes;
     let n = width / 32 * 32;
-    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
+    let channels = if RGBA { 4 } else { 3 };
+    let out = dst.spare_capacity_mut()[..channels * n]
+        .as_mut_ptr()
+        .cast::<u8>();
+    assert!(alpha.is_none_or(|a| a.len() >= n));
     let chroma = width.div_ceil(2) * bytes;
     assert!(u.len() >= chroma && v.len() >= chroma);
     let [r, gu, gv, b] = coeff;
     // SAFETY: the caller checks AVX2 support. Each iteration accesses 32
-    // luma samples, 16 samples of each chroma channel and 96 output bytes.
+    // luma, 16 of each chroma, optionally 32 alpha samples, and writes
+    // exactly 32 pixels to the reserved RGB or RGBA output.
     // All loads/stores are unaligned and stay inside the checked slices.
     unsafe {
         let center = _mm256_set1_epi16(128);
@@ -106,19 +136,46 @@ pub(super) unsafe fn row<const SHIFT: i32>(
                 )
             };
             let (red, green, blue) = (channel(dr), channel(dg), channel(db));
-            store_rgb::<1>(out.add(3 * x), red, green, blue);
+            if RGBA {
+                let a = alpha.map_or_else(
+                    || _mm256_set1_epi8(-1),
+                    |row| _mm256_loadu_si256(row.as_ptr().add(x).cast()),
+                );
+                store_rgba(out.add(4 * x), red, green, blue, a);
+            } else {
+                store_rgb::<1>(out.add(3 * x), red, green, blue);
+            }
         }
-        // Each store_rgb initializes 96 bytes, with no gaps or overlap.
-        // The spare slice above guarantees capacity for all n pixels.
-        dst.set_len(dst.len() + 3 * n);
+        // Every 32-pixel block initialized 32 * channels bytes.
+        dst.set_len(dst.len() + channels * n);
     }
-    super::full_row::<SHIFT>(
-        super::scalar_buffer(dst, width - n),
-        &y[n * bytes..],
-        &u[n / 2 * bytes..],
-        &v[n / 2 * bytes..],
-        coeff,
-    );
+    n
+}
+
+// Safety: AVX2 must be available and out must have 128 writable bytes.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn store_rgba(out: *mut u8, r: __m256i, g: __m256i, b: __m256i, a: __m256i) {
+    // Unpack channels within each 128-bit lane, then put the two halves
+    // of the row back into consecutive pixel order.
+    // SAFETY: the caller checked AVX2. Four unaligned 32-byte writes
+    // exactly cover the caller's 128-byte output block.
+    unsafe {
+        let lo = (_mm256_unpacklo_epi8(r, g), _mm256_unpacklo_epi8(b, a));
+        let hi = (_mm256_unpackhi_epi8(r, g), _mm256_unpackhi_epi8(b, a));
+        for (i, (rg, ba)) in [lo, hi].into_iter().enumerate() {
+            let p = _mm256_unpacklo_epi16(rg, ba);
+            let q = _mm256_unpackhi_epi16(rg, ba);
+            _mm256_storeu_si256(
+                out.add(i * 32).cast(),
+                _mm256_permute2x128_si256::<0x20>(p, q),
+            );
+            _mm256_storeu_si256(
+                out.add(64 + i * 32).cast(),
+                _mm256_permute2x128_si256::<0x31>(p, q),
+            );
+        }
+    }
 }
 
 // Safety: AVX2 must be available and out must have 96 writable bytes.

@@ -12,6 +12,31 @@ pub enum EncodeMode {
     Lossless,
 }
 
+/// Settings for a color picture and its single monochrome alpha auxiliary.
+/// Quality is independent for each picture. The caller provides samples
+/// already in the indicated premultiplication state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlphaOptions {
+    pub color: EncodeMode,
+    pub alpha: EncodeMode,
+    pub premultiplied: bool,
+    /// None follows libheif (one color thread, automatic x265 alpha pool).
+    /// Some(1..=64) bounds the two sequential passes separately.
+    pub threads: Option<u32>,
+}
+
+impl AlphaOptions {
+    /// Apply a common mode to unassociated color and alpha.
+    pub fn new(mode: EncodeMode) -> Self {
+        Self {
+            color: mode,
+            alpha: mode,
+            premultiplied: false,
+            threads: None,
+        }
+    }
+}
+
 /// Color description accepted by the native planar encoders.
 pub const ENCODE_COLOR: Nclx = Nclx {
     primaries: 1,
@@ -202,8 +227,48 @@ pub fn rgb_to_gbr(
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Vec<u8>, PixelError> {
+    packed_to_gbr::<3>(rgb, width, height, padded_width, padded_height)
+}
+
+/// Split packed RGBA8 into G, B and R planes without staging RGB triples.
+#[doc(hidden)]
+pub fn rgba_to_gbr(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    padded_width: u32,
+    padded_height: u32,
+) -> Result<Vec<u8>, PixelError> {
+    packed_to_gbr::<4>(rgba, width, height, padded_width, padded_height)
+}
+
+/// Extract full-resolution coverage without altering premultiplied samples.
+#[doc(hidden)]
+pub fn rgba_to_alpha(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, PixelError> {
+    let (w, h, _, _) = geometry(width, height, width, height)?;
+    if rgba.len() != w * h * 4 {
+        return Err(PixelError::Layout);
+    }
+    let mut alpha = reserve(w * h)?;
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 detected. The entire opacity plane fits in spare capacity.
+        unsafe { crate::i420::avx2::append_alpha(rgba, &mut alpha) };
+    }
+    let tail = &rgba[4 * alpha.len()..];
+    alpha.extend(tail.chunks_exact(4).map(|pixel| pixel[3]));
+    Ok(alpha)
+}
+
+fn packed_to_gbr<const BPP: usize>(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    padded_width: u32,
+    padded_height: u32,
+) -> Result<Vec<u8>, PixelError> {
     let (w, h, stride, rows) = geometry(width, height, padded_width, padded_height)?;
-    if rgb.len() != w * h * 3 {
+    if rgb.len() != w * h * BPP {
         return Err(PixelError::Layout);
     }
     let mut dst = reserve(stride * rows * 3)?;
@@ -212,7 +277,7 @@ pub fn rgb_to_gbr(
     let (b, r) = br.split_at_mut(stride * rows);
     #[cfg(target_arch = "x86_64")]
     let simd = std::is_x86_feature_detected!("avx2");
-    for (y, row) in rgb.chunks_exact(w * 3).enumerate() {
+    for (y, row) in rgb.chunks_exact(w * BPP).enumerate() {
         let begin = y * stride;
         let red = &mut r[begin..begin + w];
         let green = &mut g[begin..begin + w];
@@ -220,16 +285,16 @@ pub fn rgb_to_gbr(
         #[cfg(target_arch = "x86_64")]
         let start = if simd {
             // SAFETY: runtime AVX2 detection and three w-byte destinations.
-            unsafe { crate::i420::avx2::split(row, red, green, blue) }
+            unsafe { crate::i420::avx2::split::<BPP>(row, red, green, blue) }
         } else {
             0
         };
         #[cfg(not(target_arch = "x86_64"))]
         let start = 0;
         for x in start..w {
-            red[x] = row[3 * x];
-            green[x] = row[3 * x + 1];
-            blue[x] = row[3 * x + 2];
+            red[x] = row[BPP * x];
+            green[x] = row[BPP * x + 1];
+            blue[x] = row[BPP * x + 2];
         }
     }
     for plane in [g, b, r] {

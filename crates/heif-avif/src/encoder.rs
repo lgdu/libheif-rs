@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use crate::{EncodeMode, Format, MAX_PIXELS, PlanarImage, native::Timing};
+use crate::{AlphaOptions, EncodeMode, Format, MAX_PIXELS, PlanarImage, native::Timing};
 use heif_pixels::{ENCODE_COLOR, PixelError, prepare_planar, rgb_to_gbr, rgb_to_i420};
 use std::{
     borrow::Cow,
@@ -162,7 +162,8 @@ unsafe extern "C" fn packet(state: *mut c_void, data: *const u8, size: usize) {
 
 enum Source<'a> {
     Rgb(&'a [u8]),
-    Alpha(&'a [u8]),
+    Rgba(&'a [u8]),
+    Alpha(&'a [u8], Format, bool),
     Planar(&'a [u8], Format),
 }
 
@@ -201,20 +202,42 @@ pub fn run_lossless(
     )
 }
 
+pub(super) fn encode_rgba_color(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    options: AlphaOptions,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_frame(
+        Source::Rgba(data),
+        width,
+        height,
+        options.color,
+        options.threads.unwrap_or(1),
+        timing,
+    )
+}
+
 pub(super) fn encode_alpha(
     data: &[u8],
     width: u32,
     height: u32,
-    mode: EncodeMode,
-    threads: Option<u32>,
+    format: Format,
+    options: AlphaOptions,
+    timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_frame(
-        Source::Alpha(data),
+        Source::Alpha(
+            data,
+            format,
+            options.color == EncodeMode::Lossless && options.alpha == EncodeMode::Lossless,
+        ),
         width,
         height,
-        mode,
-        threads.unwrap_or(1),
-        None,
+        options.alpha,
+        options.threads.unwrap_or(1),
+        timing,
     )
 }
 
@@ -266,9 +289,23 @@ fn encode_frame(
         PixelError::Limit => Limit,
         _ => Invalid("RGB8 buffer length"),
     };
-    let alpha = matches!(source, Source::Alpha(_));
+    // Upstream uses automatic PSNR tuning for alpha except when the
+    // whole lossless image explicitly selected SSIM.
+    let alpha = match source {
+        Source::Alpha(_, _, true) => 2,
+        Source::Alpha(_, _, false) => 1,
+        _ => 0,
+    };
     let (pixels, encoding) = match source {
-        Source::Alpha(bytes) => (Cow::Borrowed(bytes), Encoding::Planar(Format::I400)),
+        Source::Rgba(rgba) if mode == EncodeMode::Lossless => {
+            let gbr =
+                heif_pixels::rgba_to_gbr(rgba, width, height, width, height).map_err(rgb_error)?;
+            (Cow::Owned(gbr), Encoding::Gbr)
+        }
+        Source::Rgba(rgba) => {
+            let yuv = heif_pixels::rgba_to_i420(rgba, width, height).map_err(rgb_error)?;
+            (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
+        }
         Source::Rgb(rgb) if mode == EncodeMode::Lossless => {
             let gbr = rgb_to_gbr(rgb, width, height, width, height).map_err(rgb_error)?;
             (Cow::Owned(gbr), Encoding::Gbr)
@@ -278,7 +315,7 @@ fn encode_frame(
             let yuv = rgb_to_i420(rgb, width, height).map_err(rgb_error)?;
             (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
         }
-        Source::Planar(data, format) => {
+        Source::Planar(data, format) | Source::Alpha(data, format, _) => {
             let yuv = prepare_planar(data, width, height, format, width, height).map_err(
                 |err| match err {
                     PixelError::Limit => Limit,
@@ -309,7 +346,7 @@ fn encode_frame(
             u32::from(format.bit_depth()),
             u32::from(format.chroma_id()),
             c_int::from(matches!(encoding, Encoding::Gbr)),
-            c_int::from(alpha),
+            alpha,
             c_int::from(mode == EncodeMode::Lossless),
             packet,
             ptr::from_mut(&mut state).cast(),

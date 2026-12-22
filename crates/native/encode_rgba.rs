@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    EncodeError, EncodeMode, MAX_PIXELS, encode_lossless_with_threads, encode_with_threads, encoder,
+    AlphaOptions, EncodeError, EncodeMode, Format, MAX_PIXELS, PlanarImage, encoder, native::Timing,
 };
 use heif_core::{ItemError, mux_alpha};
 
@@ -21,7 +21,15 @@ pub fn encode_rgba(
     mode: EncodeMode,
     premultiplied: bool,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_pair(rgba, width, height, mode, premultiplied, None)
+    encode_rgba_with_options(
+        rgba,
+        width,
+        height,
+        AlphaOptions {
+            premultiplied,
+            ..AlphaOptions::new(mode)
+        },
+    )
 }
 
 /// Like [`encode_rgba`] with a budget of 1 to 64 threads for each of the
@@ -35,53 +43,124 @@ pub fn encode_rgba_with_threads(
     premultiplied: bool,
     threads: u32,
 ) -> Result<Vec<u8>, EncodeError> {
-    if !(1..=64).contains(&threads) {
-        return Err(EncodeError::Invalid("thread count"));
-    }
-    encode_pair(rgba, width, height, mode, premultiplied, Some(threads))
+    encode_rgba_with_options(
+        rgba,
+        width,
+        height,
+        AlphaOptions {
+            premultiplied,
+            threads: Some(threads),
+            ..AlphaOptions::new(mode)
+        },
+    )
 }
 
-fn encode_pair(
+/// Encode packed RGBA8 with independent color and coverage quality.
+/// In particular, set `options.alpha` to [`EncodeMode::Lossless`] to keep
+/// exact coverage while compressing color. The premultiplication flag
+/// describes the input; it never requests a pixel conversion.
+pub fn encode_rgba_with_options(
     rgba: &[u8],
     width: u32,
     height: u32,
-    mode: EncodeMode,
-    premultiplied: bool,
-    threads: Option<u32>,
+    options: AlphaOptions,
 ) -> Result<Vec<u8>, EncodeError> {
+    run(rgba, width, height, options, None)
+}
+
+fn validate(width: u32, height: u32, options: AlphaOptions) -> Result<usize, EncodeError> {
     use EncodeError::*;
+    if options.threads.is_some_and(|n| !(1..=64).contains(&n)) {
+        return Err(Invalid("thread count"));
+    }
     if width == 0 || height == 0 {
         return Err(Invalid("dimensions"));
     }
     if width > 65535 || height > 65535 || width * height > MAX_PIXELS {
         return Err(Limit);
     }
-    if matches!(mode, EncodeMode::Lossy(101..)) {
+    if matches!(options.color, EncodeMode::Lossy(101..))
+        || matches!(options.alpha, EncodeMode::Lossy(101..))
+    {
         return Err(Invalid("quality"));
     }
-    let count = (width * height) as usize;
+    Ok((width * height) as usize)
+}
+
+/// Encode a full-range 1/13/6 planar image and one equally sized alpha
+/// plane. Use one byte per 8-bit coverage sample, or one little-endian
+/// word per 10/12-bit sample. Coverage uses the same depth as color.
+/// The samples and the original input buffers remain unchanged.
+pub fn encode_planar_with_alpha(
+    color: &PlanarImage,
+    alpha: &[u8],
+    options: AlphaOptions,
+) -> Result<Vec<u8>, EncodeError> {
+    run_planar(color, alpha, options, None)
+}
+
+pub fn run_planar(
+    color: &PlanarImage,
+    alpha: &[u8],
+    options: AlphaOptions,
+    mut timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    use EncodeError::Invalid;
+    if color.source_color != heif_pixels::ENCODE_COLOR {
+        return Err(Invalid("expected full-range NCLX 1/13/6"));
+    }
+    let (w, h) = (color.width, color.height);
+    let count = validate(w, h, options)?;
+    let format = match color.format.bit_depth() {
+        8 => Format::I400,
+        10 => Format::I400p10,
+        12 => Format::I400p12,
+        _ => return Err(Invalid("alpha depth")),
+    };
+    if alpha.len() != count * format.bytes_per_sample()
+        || (format == Format::I400p10 && !heif_pixels::valid_ten(alpha))
+        || (format == Format::I400p12 && !heif_pixels::valid_twelve(alpha))
+    {
+        return Err(Invalid("alpha samples"));
+    }
+    let encoded = encoder::run_planar(
+        &color.bytes,
+        w,
+        h,
+        color.format,
+        options.color,
+        options.threads.unwrap_or(1),
+        timing.as_deref_mut(),
+    )?;
+    let mask = encoder::encode_alpha(alpha, w, h, format, options, timing)?;
+    combine(&encoded, &mask, options.premultiplied)
+}
+
+pub fn run(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    options: AlphaOptions,
+    mut timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    use EncodeError::*;
+    let count = validate(width, height, options)?;
     if rgba.len() != count * 4 {
         return Err(Invalid("RGBA8 buffer length"));
     }
 
-    // Reuse the packed RGB allocation for the alpha plane after color coding.
-    let mut samples = Vec::new();
-    samples.try_reserve_exact(count * 3).map_err(|_| Limit)?;
-    for pixel in rgba.chunks_exact(4) {
-        samples.extend_from_slice(&pixel[..3]);
-    }
-    let color_threads = threads.unwrap_or(1);
-    let color = match mode {
-        EncodeMode::Lossy(q) => encode_with_threads(&samples, width, height, q, color_threads),
-        EncodeMode::Lossless => {
-            encode_lossless_with_threads(&samples, width, height, color_threads)
-        }
-    }?;
-    samples.clear();
-    samples.extend(rgba.chunks_exact(4).map(|p| p[3]));
-    let alpha = encoder::encode_alpha(&samples, width, height, mode, threads)?;
+    // Convert directly from RGBA, then materialize coverage only after
+    // the encoder has released the color planes.
+    let color = encoder::encode_rgba_color(rgba, width, height, options, timing.as_deref_mut())?;
+    let samples = heif_pixels::rgba_to_alpha(rgba, width, height).map_err(|_| Limit)?;
+    let alpha = encoder::encode_alpha(&samples, width, height, Format::I400, options, timing)?;
     drop(samples);
-    mux_alpha(&color, &alpha, premultiplied).map_err(|err| match err {
+    combine(&color, &alpha, options.premultiplied)
+}
+
+fn combine(color: &[u8], alpha: &[u8], premultiplied: bool) -> Result<Vec<u8>, EncodeError> {
+    use EncodeError::*;
+    mux_alpha(color, alpha, premultiplied).map_err(|err| match err {
         ItemError::Limit => Limit,
         _ => Packet,
     })
@@ -104,6 +183,74 @@ mod tests {
                 Err(EncodeError::Invalid("thread count"))
             );
         }
+    }
+
+    #[test]
+    fn malformed_mask_and_invalid_modes_are_rejected() {
+        let color = PlanarImage {
+            width: 2,
+            height: 1,
+            source_color: heif_pixels::ENCODE_COLOR,
+            format: Format::I400p10,
+            bytes: vec![0, 0, 255, 3],
+        };
+        let mut options = AlphaOptions::new(EncodeMode::Lossless);
+        for bad in [&[0, 0, 0][..], &[0, 0, 0, 4], &[0, 0, 0, 0, 0]] {
+            assert_eq!(
+                encode_planar_with_alpha(&color, bad, options),
+                Err(EncodeError::Invalid("alpha samples"))
+            );
+        }
+        options.alpha = EncodeMode::Lossy(101);
+        assert_eq!(
+            encode_planar_with_alpha(&color, &color.bytes, options),
+            Err(EncodeError::Invalid("quality"))
+        );
+        assert_eq!(
+            encode_rgba_with_options(&[0; 8], 2, 1, options),
+            Err(EncodeError::Invalid("quality"))
+        );
+        assert!(crate::decode_wide_rgba(&[], crate::WideFormat::RgbLe).is_err());
+        for n in [0, 65] {
+            assert!(crate::decode_planar_with_alpha_and_threads(&[], n).is_err());
+            assert!(
+                crate::decode_wide_rgba_with_threads(&[], crate::WideFormat::RgbaBe, n).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn independent_alpha_is_identical_in_owned_and_borrowed_output() {
+        let input: Vec<u8> = (0..65 * 67)
+            .flat_map(|i| [255, 0, 0, (i * 53) as u8])
+            .collect();
+        let mask: Vec<_> = input.chunks_exact(4).map(|p| p[3]).collect();
+        let options = AlphaOptions {
+            color: EncodeMode::Lossy(52),
+            alpha: EncodeMode::Lossless,
+            premultiplied: false,
+            threads: Some(1),
+        };
+        let file = encode_rgba_with_options(&input, 65, 67, options).unwrap();
+        let rgba = decode_rgba(&file).unwrap();
+        assert!(
+            rgba.rgba
+                .chunks_exact(4)
+                .map(|p| p[3])
+                .eq(mask.iter().copied())
+        );
+        let result = crate::decode_planar_with_alpha(&file).unwrap();
+        assert_eq!(result.alpha, mask);
+        assert!(!result.premultiplied);
+        crate::with_decoded_alpha_planes(&file, |color, alpha, prem| {
+            assert!(!prem);
+            assert_eq!(alpha.format(), Format::I400);
+            assert!(color.to_planar().unwrap().bytes == result.color.bytes);
+            for y in 0..67 {
+                assert_eq!(alpha.row(0, y).unwrap(), &mask[y * 65..(y + 1) * 65]);
+            }
+        })
+        .unwrap();
     }
 
     #[test]
@@ -130,6 +277,10 @@ mod tests {
             .flat_map(|p| p[..3].iter().copied())
             .collect();
         let opaque = encode_lossless(&rgb, 65, 67).unwrap();
+        assert!(crate::decode_planar_with_alpha(&opaque).is_err());
+        let (wide, prem) = crate::decode_wide_rgba(&opaque, crate::WideFormat::RgbaLe).unwrap();
+        assert!(!prem);
+        assert!(wide.bytes.chunks_exact(8).all(|p| p[6..] == [255, 3]));
         let image = decode_rgba(&opaque).unwrap();
         assert!(!image.premultiplied);
         assert!(

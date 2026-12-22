@@ -75,7 +75,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || (!threads && !options->alpha) || threads > 64 || options->lossless > 1 ||
         !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
-        (options->alpha && (options->chroma || depth != 8)) ||
+        (options->alpha && options->chroma) ||
         options->identity > 1 || (options->identity &&
         (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
     // libheif rounds both axes even before x265, even for monochrome and

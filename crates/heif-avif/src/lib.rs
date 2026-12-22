@@ -7,7 +7,9 @@
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 //!
 //! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
-//! With the `encode` feature, `encode_rgba` writes straight or premultiplied RGBA8.
+//! Use [`decode_planar_with_alpha`] for native alpha and [`decode_wide_rgba`]
+//! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
+//! `encode_rgba_with_options` and `encode_planar_with_alpha`.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
@@ -18,7 +20,9 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
-pub use encode_rgba::{encode_rgba, encode_rgba_with_threads};
+pub use encode_rgba::{
+    encode_planar_with_alpha, encode_rgba, encode_rgba_with_options, encode_rgba_with_threads,
+};
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;
@@ -32,10 +36,14 @@ pub use encoder::{
     EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
     encode_planar_with_threads, encode_with_threads,
 };
+pub use heif_pixels::{AlphaImage, RgbaImage};
 #[cfg(feature = "encode")]
-pub use heif_pixels::EncodeMode;
-pub use heif_pixels::RgbaImage;
-pub use rgba::{decode_rgba, decode_rgba_with_threads};
+pub use heif_pixels::{AlphaOptions, EncodeMode};
+pub use rgba::{
+    decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_rgba,
+    decode_rgba_with_threads, decode_wide_rgba, decode_wide_rgba_with_threads,
+    with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads,
+};
 
 pub use heif_pixels::{
     ChromaFilter, Format, Image, MAX_PIXELS, PixelError, PlanarImage, PlanarInfo, PlaneView,
@@ -323,11 +331,17 @@ fn with_coded<T>(
 #[doc(hidden)]
 pub mod bench {
     #[cfg(feature = "encode")]
+    pub use super::encode_rgba::{run as encode_rgba, run_planar as encode_planar_with_alpha};
+    #[cfg(feature = "encode")]
     pub use super::encoder::{
         run as encode, run_lossless as encode_lossless, run_planar as encode_planar,
         version as aom_version, version as encoder_version,
     };
     pub use super::native::{Output, Timing, version};
+    pub use super::rgba::{
+        run as decode_rgba, run_borrowed as with_decoded_alpha_planes,
+        run_planar as decode_planar_with_alpha,
+    };
     use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;

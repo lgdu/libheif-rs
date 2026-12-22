@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Shared alpha resolution for the two static-image adapters.
-use super::{DecodeError, RgbaImage, check_brand, with_coded};
+use super::{
+    AlphaImage, DecodeError, PlaneView, RgbaImage, WideFormat, WideImage, check_brand,
+    native::Timing, with_coded,
+};
 use heif_core::ImageIndex;
 
 /// Decode an 8-bit primary picture with an optional same-codec alpha image.
@@ -12,6 +15,118 @@ pub fn decode_rgba(data: &[u8]) -> Result<RgbaImage, DecodeError> {
 /// Like [`decode_rgba`], using 1 to 64 threads per decoder. The primary frame
 /// stays live while the alpha image is decoded. Only one level is followed.
 pub fn decode_rgba_with_threads(data: &[u8], threads: u32) -> Result<RgbaImage, DecodeError> {
+    run(data, threads, None)
+}
+
+pub fn run(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<RgbaImage, DecodeError> {
+    with_alpha(data, threads, timing, |view, mask, premultiplied| {
+        if view.format().bit_depth() != 8 {
+            return Err(DecodeError::Unsupported("RGBA8 source depth"));
+        }
+        view.to_rgba8(mask.as_ref(), premultiplied)
+            .map_err(DecodeError::from)
+    })
+}
+
+/// Decode an image with a same-depth, same-size monochrome alpha auxiliary.
+/// This operation requires a stored alpha plane. For an opaque image use
+/// [`super::decode_planar`]. No alpha premultiplication is performed.
+pub fn decode_planar_with_alpha(data: &[u8]) -> Result<AlphaImage, DecodeError> {
+    decode_planar_with_alpha_and_threads(data, 1)
+}
+
+/// Like [`decode_planar_with_alpha`], with a budget of 1 to 64 threads per decoder.
+pub fn decode_planar_with_alpha_and_threads(
+    data: &[u8],
+    threads: u32,
+) -> Result<AlphaImage, DecodeError> {
+    run_planar(data, threads, None)
+}
+
+pub fn run_planar(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<AlphaImage, DecodeError> {
+    run_borrowed(data, threads, timing, |view, mask, premultiplied| {
+        Ok(AlphaImage {
+            color: view.to_planar()?,
+            alpha: mask.to_planar()?.bytes,
+            premultiplied,
+        })
+    })?
+}
+
+/// Borrow the native color and coverage planes while both decoders are
+/// alive. The final argument indicates premultiplication. The views use
+/// native byte order and cannot escape the callback.
+pub fn with_decoded_alpha_planes<T>(
+    data: &[u8],
+    consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
+) -> Result<T, DecodeError> {
+    with_decoded_alpha_planes_with_threads(data, 1, consume)
+}
+
+/// Like [`with_decoded_alpha_planes`] with a budget of 1 to 64 threads per decoder.
+pub fn with_decoded_alpha_planes_with_threads<T>(
+    data: &[u8],
+    threads: u32,
+    consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
+) -> Result<T, DecodeError> {
+    run_borrowed(data, threads, None, consume)
+}
+
+pub fn run_borrowed<T>(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut Timing>,
+    consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
+) -> Result<T, DecodeError> {
+    with_alpha(data, threads, timing, |view, mask, premultiplied| {
+        let mask = mask.ok_or(DecodeError::Unsupported("missing alpha image"))?;
+        if mask.format().plane_count() != 1 {
+            return Err(DecodeError::Unsupported("non-monochrome alpha"));
+        }
+        Ok(consume(view, mask, premultiplied))
+    })
+}
+
+/// Decode to RGBA words with the stored premultiplication flag. Choose
+/// [`WideFormat::RgbaLe`] or [`WideFormat::RgbaBe`]. Opaque images get full
+/// coverage. 8-bit inputs expand to 10 bits; 10/12-bit inputs keep their depth.
+pub fn decode_wide_rgba(data: &[u8], format: WideFormat) -> Result<(WideImage, bool), DecodeError> {
+    decode_wide_rgba_with_threads(data, format, 1)
+}
+
+/// Like [`decode_wide_rgba`] with 1 to 64 threads per decoder.
+pub fn decode_wide_rgba_with_threads(
+    data: &[u8],
+    format: WideFormat,
+    threads: u32,
+) -> Result<(WideImage, bool), DecodeError> {
+    if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
+        return Err(DecodeError::Invalid("wide RGBA format"));
+    }
+    with_alpha(data, threads, None, |view, mask, premultiplied| {
+        let image = if let Some(mask) = mask {
+            view.to_wide_rgba(format, &mask)?
+        } else {
+            view.to_wide_rgb(format)?
+        };
+        Ok((image, premultiplied))
+    })
+}
+
+fn with_alpha<T>(
+    data: &[u8],
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
     use DecodeError::{Container, Invalid, Unsupported};
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
@@ -53,26 +168,30 @@ pub fn decode_rgba_with_threads(data: &[u8], threads: u32) -> Result<RgbaImage, 
     } else {
         None
     };
-    // Both frame views are callback-scoped. Neither needs a packed copy.
-    with_coded(color, threads, None, |picture| {
+    // Both frame views are callback-scoped. The color decoder still owns
+    // its timer while its callback runs; add the other decoder separately.
+    let mut aux_time = Timing::default();
+    let aux_timer = timing.is_some().then_some(&mut aux_time);
+    let result = with_coded(color, threads, timing.as_deref_mut(), |picture| {
         let view = picture.view();
-        if view.format().bit_depth() != 8 {
-            return Err(Unsupported("RGBA8 source depth"));
-        }
         if let Some(alpha) = alpha {
-            with_coded(alpha, threads, None, |mask| {
+            with_coded(alpha, threads, aux_timer, |mask| {
                 let a = mask.view();
-                if a.format().bit_depth() != 8 {
+                if a.format().bit_depth() != view.format().bit_depth() {
                     return Err(Unsupported("alpha depth"));
                 }
                 if (a.width(), a.height()) != (view.width(), view.height()) {
                     return Err(Unsupported("alpha dimensions"));
                 }
-                view.to_rgba8(Some(&a), premultiplied)
-                    .map_err(DecodeError::from)
+                consume(view, Some(a), premultiplied)
             })?
         } else {
-            view.to_rgba8(None, false).map_err(DecodeError::from)
+            consume(view, None, false)
         }
-    })?
+    })?;
+    if let Some(t) = timing {
+        t.ns += aux_time.ns;
+        t.calls += aux_time.calls;
+    }
+    result
 }

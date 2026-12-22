@@ -18,7 +18,29 @@ const fn mask(channel: usize, chunk: usize) -> [i8; 16] {
 }
 
 #[target_feature(enable = "avx2")]
-unsafe fn load(rgb: *const u8) -> [__m128i; 3] {
+unsafe fn load<const BPP: usize>(rgb: *const u8) -> [__m128i; 3] {
+    if BPP == 4 {
+        // SAFETY: the caller supplies 16 complete RGBA pixels and AVX2.
+        // Group each lane's four pixels by channel, then join its two
+        // halves so that each u64 lane holds eight consecutive samples.
+        unsafe {
+            let half = |p: *const u8| {
+                let pixels = _mm256_loadu_si256(p.cast());
+                let mask = _mm_setr_epi8(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+                let grouped = _mm256_shuffle_epi8(pixels, _mm256_broadcastsi128_si256(mask));
+                _mm256_permutevar8x32_epi32(grouped, _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7))
+            };
+            let a = half(rgb);
+            let b = half(rgb.add(32));
+            let rb = _mm256_unpacklo_epi64(a, b);
+            let ga = _mm256_unpackhi_epi64(a, b);
+            return [
+                _mm256_castsi256_si128(rb),
+                _mm256_castsi256_si128(ga),
+                _mm256_extracti128_si256::<1>(rb),
+            ];
+        }
+    }
     // SAFETY: the caller supplies 48 readable bytes, loads are unaligned.
     let [a, b, c] = unsafe { [0, 16, 32].map(|i| _mm_loadu_si128(rgb.add(i).cast())) };
     // SAFETY: AVX2 is available and each shuffle mask has 16 bytes.
@@ -63,7 +85,7 @@ unsafe fn luma(rgb: [__m128i; 3]) -> __m128i {
 }
 
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn rows(
+pub(super) unsafe fn rows<const BPP: usize>(
     a: &[u8],
     b: &[u8],
     top: &mut [u8],
@@ -71,12 +93,18 @@ pub(super) unsafe fn rows(
     cb: &mut [u8],
     cr: &mut [u8],
 ) -> usize {
-    let end = a.len() / 48 * 16;
-    assert!(b.len() >= end * 3 && top.len() >= end && bottom.len() >= end);
+    assert!(matches!(BPP, 3 | 4));
+    let end = a.len() / (16 * BPP) * 16;
+    assert!(b.len() >= end * BPP && top.len() >= end && bottom.len() >= end);
     assert!(cb.len() >= end / 2 && cr.len() >= end / 2);
     for x in (0..end).step_by(16) {
         // SAFETY: both inputs cover 16 complete RGB pixels at this offset.
-        let (p, q) = unsafe { (load(a.as_ptr().add(3 * x)), load(b.as_ptr().add(3 * x))) };
+        let (p, q) = unsafe {
+            (
+                load::<BPP>(a.as_ptr().add(BPP * x)),
+                load::<BPP>(b.as_ptr().add(BPP * x)),
+            )
+        };
         // SAFETY: AVX2 was detected by the caller, and both inputs cover
         // every lane of the current block.
         let uv = unsafe {
@@ -119,18 +147,47 @@ pub(crate) unsafe fn valid_words<const MAX: u16>(data: &[u8]) -> bool {
 }
 
 #[target_feature(enable = "avx2")]
-pub(crate) unsafe fn split(rgb: &[u8], r: &mut [u8], g: &mut [u8], b: &mut [u8]) -> usize {
-    let end = rgb.len() / 48 * 16;
+pub(crate) unsafe fn split<const BPP: usize>(
+    rgb: &[u8],
+    r: &mut [u8],
+    g: &mut [u8],
+    b: &mut [u8],
+) -> usize {
+    assert!(matches!(BPP, 3 | 4));
+    let end = rgb.len() / (16 * BPP) * 16;
     assert!(r.len() >= end && g.len() >= end && b.len() >= end);
     for x in (0..end).step_by(16) {
-        // SAFETY: each iteration reads exactly 16 RGB triples and writes
+        // SAFETY: each iteration reads exactly 16 RGB or RGBA pixels and writes
         // 16 bytes to each checked, non-overlapping channel.
         unsafe {
-            let [red, green, blue] = load(rgb.as_ptr().add(3 * x));
+            let [red, green, blue] = load::<BPP>(rgb.as_ptr().add(BPP * x));
             _mm_storeu_si128(r.as_mut_ptr().add(x).cast(), red);
             _mm_storeu_si128(g.as_mut_ptr().add(x).cast(), green);
             _mm_storeu_si128(b.as_mut_ptr().add(x).cast(), blue);
         }
     }
     end
+}
+
+/// Append the last byte of each RGBA8 pixel in blocks of 32 pixels.
+#[target_feature(enable = "avx2")]
+pub(crate) unsafe fn append_alpha(rgba: &[u8], alpha: &mut Vec<u8>) {
+    let n = rgba.len() / 128 * 32;
+    let out = alpha.spare_capacity_mut()[..n].as_mut_ptr();
+    // SAFETY: each step reads 128 RGBA bytes and writes 32 distinct samples
+    // in the checked spare capacity. All n bytes are initialized before set_len.
+    unsafe {
+        for x in (0..n).step_by(32) {
+            let src = rgba.as_ptr().add(4 * x);
+            let coverage = |i| _mm256_srli_epi32::<24>(_mm256_loadu_si256(src.add(i).cast()));
+            let lo = _mm256_packus_epi32(coverage(0), coverage(32));
+            let hi = _mm256_packus_epi32(coverage(64), coverage(96));
+            // Packing acts on 128-bit lanes independently. Interleave their
+            // four-byte groups to restore the source pixel order.
+            let bytes = _mm256_packus_epi16(lo, hi);
+            let order = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+            _mm256_storeu_si256(out.add(x).cast(), _mm256_permutevar8x32_epi32(bytes, order));
+        }
+        alpha.set_len(alpha.len() + n);
+    }
 }

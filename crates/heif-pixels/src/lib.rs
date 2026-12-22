@@ -8,8 +8,8 @@ pub use color::rgba::RgbaImage;
 pub use color::wide::{WideFormat, WideImage};
 mod encode;
 pub use encode::{
-    ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr, valid_ten,
-    valid_twelve,
+    AlphaOptions, ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr,
+    rgba_to_alpha, rgba_to_gbr, valid_ten, valid_twelve,
 };
 mod i420;
 mod region;
@@ -17,7 +17,9 @@ mod sampling;
 mod scale;
 #[cfg(target_arch = "x86_64")]
 mod stream;
-pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
+pub use i420::{
+    I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded, rgba_to_i420, rgba_to_i420_padded,
+};
 pub use sampling::ChromaFilter;
 
 /// Shared ceiling for a decoded picture before any container crop.
@@ -292,6 +294,33 @@ impl<'a> PlaneView<'a> {
         Ok(self.info)
     }
 
+    /// Copy all visible planes, retaining native depth and sampling.
+    pub fn to_planar(&self) -> Result<PlanarImage, PixelError> {
+        Ok(PlanarImage {
+            width: self.width(),
+            height: self.height(),
+            source_color: self.source_color(),
+            format: self.format(),
+            bytes: self.packed_bytes()?,
+        })
+    }
+
+    fn packed_bytes(&self) -> Result<Vec<u8>, PixelError> {
+        let mut pixels = Vec::new();
+        let len = self.byte_len();
+        pixels
+            .try_reserve_exact(len)
+            .map_err(|_| PixelError::Limit)?;
+        self.packed_chunks(|row| {
+            #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+            if pixels.is_empty() {
+                prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
+            }
+            pixels.extend_from_slice(row);
+        })?;
+        Ok(pixels)
+    }
+
     // Share row validation and byte order between owned and reused output.
     // On little-endian targets each chunk is one whole visible row.
     #[inline]
@@ -333,6 +362,16 @@ pub struct Image {
     pub height: u32,
     pub source_color: Nclx,
     pub rgb: Vec<u8>,
+}
+
+/// Native color plus a tightly packed alpha plane of the same size and depth.
+/// Coverage uses the full sample range, independent of the color profile.
+/// 10- and 12-bit samples are little-endian words just like the color planes.
+#[derive(Debug)]
+pub struct AlphaImage {
+    pub color: PlanarImage,
+    pub alpha: Vec<u8>,
+    pub premultiplied: bool,
 }
 
 /// Visible Y, then U and V if present, tightly packed in top-down rows.
@@ -439,20 +478,7 @@ pub fn render_format(
     }
     let (w, h) = (width as usize, height as usize);
     let bytes = if planar {
-        let mut pixels = Vec::new();
-        let view = PlaneView::new(planes, width, height, color, format);
-        let len = view.byte_len();
-        pixels
-            .try_reserve_exact(len)
-            .map_err(|_| PixelError::Limit)?;
-        view.packed_chunks(|row| {
-            #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
-            if pixels.is_empty() {
-                prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
-            }
-            pixels.extend_from_slice(row);
-        })?;
-        pixels
+        PlaneView::new(planes, width, height, color, format).packed_bytes()?
     } else {
         color::rgb(planes, w, h, color, format)?
     };
