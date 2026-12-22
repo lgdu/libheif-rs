@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+#pragma once
+
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+using Bytes = std::vector<uint8_t>;
+using Clock = std::chrono::steady_clock;
+struct BenchError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+constexpr auto preset = "medium";
+constexpr int av1_speed = 6;
+
+template<class T, class Release>
+auto own(T* ptr, Release release) {
+    if (!ptr) throw BenchError("allocation failed");
+    return std::unique_ptr<T, Release>(ptr, release);
+}
+
+Bytes read_input() {
+    struct stat st{};
+    if (fstat(STDIN_FILENO, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        throw BenchError("expected nonempty regular input");
+    }
+    Bytes data(static_cast<size_t>(st.st_size));
+    if (std::fread(data.data(), 1, data.size(), stdin) != data.size()) {
+        throw BenchError("failed to read full input");
+    }
+    return data;
+}
+
+// Only the untimed preparation pass exports pixels or an encoded fixture.
+void emit(int fd, const uint8_t* data, size_t size) {
+    while (size) {
+        auto n = write(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) throw BenchError("failed to write temporary fixture");
+        data += n;
+        size -= static_cast<size_t>(n);
+    }
+}
+
+struct PluginStats {
+    Clock::duration elapsed{};
+    long entry_kib = 0;
+    long exit_kib = 0;
+};
+
+struct BenchResult {
+    int width;
+    int height;
+    size_t output_bytes;
+    Clock::duration time;
+    PluginStats plugin{};
+};
+
+struct Task {
+    std::string name;
+    int threads, quality, width, height, fd;
+    std::string mode;
+
+    explicit Task(char** argv)
+        : name(argv[1]), threads(std::stoi(argv[2])), quality(std::stoi(argv[3])),
+          width(std::stoi(argv[4])), height(std::stoi(argv[5])), fd(std::stoi(argv[6])),
+          mode(argv[7] ? argv[7] : "rgb") {
+        if (threads < 1 || threads > 64 || quality < 0 || quality > 100 ||
+            (name != "heic-encode" && name != "heic-decode" &&
+             name != "avif-encode" && name != "avif-decode")) {
+            throw BenchError("invalid worker arguments");
+        }
+        if (mode != "rgb" && (width < 64 || height < 64 || width % 2 || height % 2 ||
+                             static_cast<uint64_t>(width) * height > 142606336)) {
+            throw BenchError("diagnostics require even dimensions of at least 64 and at most 142606336 pixels");
+        }
+    }
+
+    bool hevc() const { return name.compare(0, 4, "heic") == 0; }
+    bool encoding() const { return name.compare(5, 6, "encode") == 0; }
+    size_t i420_size() const { return static_cast<size_t>(width) * height * 3 / 2; }
+};
+
+int launch(int argc, char** argv, BenchResult (*operation)(const Task&), void (*info)() = nullptr) try {
+    if (info && argc == 2 && std::string(argv[1]) == "info") {
+        info();
+        return 0;
+    }
+    if (argc != 7 && argc != 8) throw BenchError("use run.py to invoke the worker");
+    // Fork from a small, single-threaded native launcher before loading any
+    // input. The Python controller's RSS and preparation jobs never count.
+    const auto pid = fork();
+    if (pid < 0) throw BenchError("fork failed");
+    if (pid == 0) {
+        const auto result = operation(Task(argv));
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(result.time).count();
+        const auto plugin_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            result.plugin.elapsed).count();
+        std::cout << result.width << ' ' << result.height << ' ' << result.output_bytes
+                  << ' ' << ns << ' ' << plugin_ns << ' ' << result.plugin.entry_kib
+                  << ' ' << result.plugin.exit_kib << std::endl;
+        return 0;
+    }
+    rusage usage{};
+    int status = 0;
+    while (wait4(pid, &status, 0, &usage) < 0) {
+        if (errno != EINTR) throw BenchError("wait4 failed");
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        if (WIFSIGNALED(status)) throw BenchError("worker signal " + std::to_string(WTERMSIG(status)));
+        return 1;
+    }
+    std::cout << usage.ru_maxrss << '\n';
+    return 0;
+} catch (const BenchError& ex) {
+    // Only our own fixed messages and error codes belong on the control channel.
+    std::cout << "error\t" << ex.what() << '\n';
+    return 1;
+} catch (const std::exception&) {
+    std::cout << "error\tworker exception\n";
+    return 1;
+}
+} // namespace

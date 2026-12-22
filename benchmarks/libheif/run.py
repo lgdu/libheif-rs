@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import platform
+import random
 import statistics
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = ROOT / "target/libheif-bench/heif-worker"
+DIRECT = WORKER.with_name("codec-worker")
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
@@ -30,6 +32,10 @@ def arguments():
     source.add_argument("--synthetic", metavar="WxH", help="deterministic RGB8 test pattern")
     source.add_argument("--corpus", type=Path, help="local HEIC and AVIF files")
     source.add_argument("--rgb-dir", type=Path, help="local RGB JPEG, PNG or PPM files (Pillow)")
+    parser.add_argument("--pattern", choices=["gradient", "noise"], default="gradient",
+                        help="synthetic gradient/checkerboard or seeded RGB noise")
+    parser.add_argument("--compare-codecs", action="store_true",
+                        help="interleave libheif RGB8, libheif I420 and direct codec trials")
     parser.add_argument("--case", choices=CASES, action="append", help="repeat, default all four")
     parser.add_argument("--warmup", type=int, default=2, help="discarded runs per sample (2)")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per sample (7)")
@@ -37,6 +43,8 @@ def arguments():
     parser.add_argument("--quality", type=int, default=80, help="lossy encoder quality (80)")
     parser.add_argument("--output", type=Path, help="new JSON file (default bench-results/)")
     args = parser.parse_args()
+    if args.pattern != "gradient" and not args.synthetic:
+        parser.error("--pattern requires --synthetic")
     if args.runs < 1 or args.warmup < 0:
         parser.error("runs must be positive and warmup nonnegative")
     if not 1 <= args.threads <= 64 or not 0 <= args.quality <= 100:
@@ -54,8 +62,8 @@ def arguments():
     return args
 
 
-def invoke(command, warnings, **kwargs):
-    process = subprocess.run([WORKER, *command], capture_output=True, text=True,
+def invoke(command, warnings, worker=WORKER, **kwargs):
+    process = subprocess.run([worker, *command], capture_output=True, text=True,
                              errors="replace", **kwargs)
     if process.returncode:
         reason = "worker failed"
@@ -73,15 +81,16 @@ def invoke(command, warnings, **kwargs):
     return process.stdout
 
 
-def once(args, case, source, size=None, dest=None):
+def once(args, case, source, size=None, dest=None, mode="rgb"):
     """The worker reads stdin before timing. Only preparation gets an output fd."""
     source.seek(0)
     fds = () if dest is None else (dest.fileno(),)
     command = [case, str(args.threads), str(args.quality),
-               *map(str, size or (0, 0)), str(fds[0] if fds else -1)]
-    text = invoke(command, args.warnings, stdin=source, pass_fds=fds)
+               *map(str, size or (0, 0)), str(fds[0] if fds else -1), mode]
+    worker = DIRECT if mode == "direct" else WORKER
+    text = invoke(command, args.warnings, worker, stdin=source, pass_fds=fds)
     try:
-        w, h, length, ns, kib = map(int, text.split())
+        w, h, length, ns, plugin_ns, entry_kib, exit_kib, kib = map(int, text.split())
     except ValueError:
         raise RuntimeError(f"{case}: invalid worker response") from None
     if min(w, h, length, ns, kib) <= 0:
@@ -90,12 +99,23 @@ def once(args, case, source, size=None, dest=None):
         raise RuntimeError(f"{case}: dimensions changed")
     if dest is not None and dest.seek(0, os.SEEK_END) != length:
         raise RuntimeError(f"{case}: incomplete preparation output")
-    return (w, h), {"elapsed_ns": ns, "peak_rss_kib": kib, "output_bytes": length}
+    trial = {"elapsed_ns": ns, "peak_rss_kib": kib, "output_bytes": length}
+    if mode in ("observed", "i420"):
+        if not 0 < plugin_ns <= ns or not 0 < entry_kib <= exit_kib <= kib:
+            raise RuntimeError(f"{case}: invalid plugin timing or RSS markers")
+        trial.update(plugin_ns=plugin_ns, outside_plugin_ns=ns - plugin_ns,
+                     pre_plugin_peak_kib=entry_kib, through_plugin_peak_kib=exit_kib)
+    return (w, h), trial
 
 
-def pattern(dest, size):
-    """RGB8 gradient and checkerboard. Work one row at a time."""
+def pattern(dest, size, kind="gradient"):
+    """Generate repeatable RGB8 inputs one row at a time."""
     w, h = size
+    if kind == "noise":
+        generator = random.Random(42)
+        for _ in range(h):
+            dest.write(generator.randbytes(w * 3))
+        return size
     red = bytes(x * 255 // max(w - 1, 1) for x in range(w))
     blue = bytes(32 + 192 * ((x // 16) % 2) for x in range(w))
     stripes = (blue, bytes(256 - v for v in blue))
@@ -149,11 +169,62 @@ def measure(args, case, source, size):
     return [once(args, case, source, size)[1] for _ in range(args.runs)]
 
 
+def require_same(a, b, description):
+    a.seek(0)
+    b.seek(0)
+    while True:
+        block = a.read(1024 * 1024)
+        if block != b.read(1024 * 1024):
+            raise RuntimeError(f"{description} mismatch, refusing to compare")
+        if not block:
+            return
+
+
+def compare(args, case, stream, size, fixture):
+    # Complete all verification in separate, untimed processes. Compare the
+    # actual payload, not just the file size, dimensions or requested quality.
+    with tempfile.TemporaryFile() as boundary, tempfile.TemporaryFile() as reference, \
+            tempfile.TemporaryFile() as actual:
+        once(args, case, stream, size, boundary, "capture")
+        if case.endswith("-encode"):
+            decode = case.replace("-encode", "-decode")
+            once(args, decode, fixture, size, reference, "capture")
+            with tempfile.TemporaryFile() as planar_file, tempfile.TemporaryFile() as payload:
+                once(args, case, boundary, size, planar_file, "i420")
+                once(args, decode, planar_file, size, payload, "capture")
+                require_same(reference, payload, f"{case} I420 bitstream")
+            planar_input = boundary
+        else:
+            once(args, case, stream, size, reference, "i420")
+            planar_input = stream
+        once(args, case, boundary, size, actual, "direct")
+        require_same(reference, actual, f"{case} direct output")
+
+        streams = {"rgb": stream, "i420": planar_input, "direct": boundary}
+        results = {mode: {"input_bytes": os.fstat(f.fileno()).st_size, "runs": []}
+                   for mode, f in streams.items()}
+        # Rotate which process runs first, and discard every warmup.
+        modes = list(streams)
+        for i in range(-args.warmup, args.runs):
+            offset = i % len(modes)
+            for mode in modes[offset:] + modes[:offset]:
+                worker_mode = "observed" if mode == "rgb" else mode
+                _, trial = once(args, case, streams[mode], size, mode=worker_mode)
+                if i >= 0:
+                    results[mode]["runs"].append(trial)
+        return results
+
+
 def benchmark_sample(args, path, sample_id, results):
-    def record(case, stream, size):
-        runs = measure(args, case, stream, size)
-        results[case].append({"sample": sample_id, "width": size[0], "height": size[1],
-                              "input_bytes": os.fstat(stream.fileno()).st_size, "runs": runs})
+    def record(case, stream, size, fixture=None):
+        if args.compare_codecs:
+            batches = compare(args, case, stream, size, fixture)
+        else:
+            batches = {"rgb": {"input_bytes": os.fstat(stream.fileno()).st_size,
+                               "runs": measure(args, case, stream, size)}}
+        for mode, batch in batches.items():
+            results[mode][case].append({"sample": sample_id, "width": size[0],
+                                        "height": size[1], **batch})
 
     # Private, short-lived file handles. No source path is passed to the worker.
     with tempfile.TemporaryFile() as raw:
@@ -169,7 +240,7 @@ def benchmark_sample(args, path, sample_id, results):
         elif args.rgb_dir:
             size = load_rgb(raw, path)
         else:
-            size = pattern(raw, args.synthetic)
+            size = pattern(raw, args.synthetic, args.pattern)
 
         for fmt in ("heic", "avif"):
             encode, decode = fmt + "-encode", fmt + "-decode"
@@ -182,25 +253,49 @@ def benchmark_sample(args, path, sample_id, results):
                 once(args, encode, raw, size, fixture)
                 once(args, decode, fixture, size)  # independent round-trip check
                 if encode in args.case:
-                    record(encode, raw, size)
+                    record(encode, raw, size, fixture)
                 if decode_fixture:
                     record(decode, fixture, size)
 
 
-def summarize(samples):
+def summarize(samples, targets=True):
     medians = [statistics.median(r["elapsed_ns"] for r in s["runs"]) for s in samples]
     ordered = sorted(medians)
     peak = max(r["peak_rss_kib"] for s in samples for r in s["runs"])
     total_ms = sum(medians) / 1e6
-    return {
+    result = {
         "samples": len(samples),
         "total_ms": total_ms,
         "p50_ms": statistics.median(ordered) / 1e6,
         "p95_ms": ordered[(95 * len(ordered) - 1) // 100] / 1e6,
         "slowest_sample": samples[medians.index(max(medians))]["sample"],
         "peak_rss_mib": peak / 1024,
-        "target_total_ms": total_ms / 2,
-        "target_peak_rss_mib": peak * 0.70 / 1024,
+    }
+    if targets:
+        result.update(target_total_ms=total_ms / 2, target_peak_rss_mib=peak * 0.70 / 1024)
+    if "plugin_ns" in samples[0]["runs"][0]:
+        for key in ("plugin", "outside_plugin"):
+            result[key + "_ms"] = sum(statistics.median(r[key + "_ns"] for r in s["runs"])
+                                       for s in samples) / 1e6
+        for key in ("pre_plugin_peak", "through_plugin_peak"):
+            result[key + "_mib"] = max(r[key + "_kib"] for s in samples for r in s["runs"]) / 1024
+    return result
+
+
+def differences(rgb, i420, direct):
+    """Differences of independent process peaks are not allocation counts."""
+    time = rgb["total_ms"]
+    rss = rgb["peak_rss_mib"]
+    return {
+        "rgb_minus_i420_ms": time - i420["total_ms"],
+        "i420_minus_direct_ms": i420["total_ms"] - direct["total_ms"],
+        "rgb_minus_direct_ms": time - direct["total_ms"],
+        "rgb_over_direct": time / direct["total_ms"],
+        "direct_time_share": direct["total_ms"] / time,
+        "rgb_minus_direct_peak_mib": rss - direct["peak_rss_mib"],
+        "peak_reduction_fraction": 1 - direct["peak_rss_mib"] / rss,
+        "time_budget_after_direct_ms": rgb["target_total_ms"] - direct["total_ms"],
+        "peak_budget_minus_direct_mib": rgb["target_peak_rss_mib"] - direct["peak_rss_mib"],
     }
 
 
@@ -225,7 +320,8 @@ def revision():
 
 def main():
     args = arguments()
-    if not sys.platform.startswith("linux") or not WORKER.is_file():
+    if (not sys.platform.startswith("linux") or not WORKER.is_file() or
+            (args.compare_codecs and not DIRECT.is_file())):
         raise RuntimeError("run benchmarks/libheif/build.sh on Linux first")
     files = inputs(args)
     now = datetime.now(timezone.utc)
@@ -235,10 +331,13 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     versions = dict(line.split("\t", 1) for line in invoke(["info"], args.warnings).splitlines())
     mode = "corpus" if args.corpus else "rgb-dir" if args.rgb_dir else "synthetic-v1"
+    if args.pattern == "noise":
+        mode = "synthetic-noise-v1"
     commit = revision()
     print(f"libheif {versions['libheif']}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
-    results = {case: [] for case in args.case}
+    modes = ("rgb", "i420", "direct") if args.compare_codecs else ("rgb",)
+    results = {name: {case: [] for case in args.case} for name in modes}
     for number, path in enumerate(files, start=1):
         if len(files) > 1 and sys.stderr.isatty():
             print(f"Sample {number}/{len(files)}", file=sys.stderr)
@@ -248,7 +347,7 @@ def main():
             raise RuntimeError(f"sample {number}: input or temporary file error ({exc.errno})") from None
         except RuntimeError as exc:
             raise RuntimeError(f"sample {number}: {exc}") from None
-    summary = {case: summarize(samples) for case, samples in results.items()}
+    summary = {case: summarize(samples) for case, samples in results["rgb"].items()}
     settings = {
         "input": mode, "warmup": args.warmup, "runs": args.runs,
         "quality": args.quality, "codec_threads": args.threads,
@@ -262,8 +361,21 @@ def main():
         "system": {"arch": platform.machine(), "kernel": platform.release(), "cpu_model": cpu_model(),
                    "cpu_affinity": sorted(os.sched_getaffinity(0))},
         "settings": settings,
-        "summary": summary, "measurements": results,
+        "summary": summary, "measurements": results["rgb"],
     }
+    if args.compare_codecs:
+        diagnostic = {}
+        for name in ("i420", "direct"):
+            stats = {k: summarize(v, targets=False) for k, v in results[name].items()}
+            diagnostic[name] = {"summary": stats, "measurements": results[name]}
+        diagnostic["verified"] = {case: "bitstream" if case.endswith("-encode") else "I420"
+                                  for case in args.case}
+        diagnostic["differences"] = {
+            case: differences(summary[case], diagnostic["i420"]["summary"][case],
+                              diagnostic["direct"]["summary"][case])
+            for case in args.case
+        }
+        report["diagnostics"] = diagnostic
     with output.open("x", encoding="utf-8") as out:
         json.dump(report, out, indent=2, allow_nan=False)
         out.write("\n")
@@ -271,6 +383,17 @@ def main():
     for case, s in summary.items():
         print(f"{case:14} {s['samples']:6d} {s['total_ms']:12.3f} {s['p50_ms']:12.3f}"
               f" {s['p95_ms']:12.3f} {s['peak_rss_mib']:12.3f}")
+    if args.compare_codecs:
+        print("All codec inputs checked. Times in ms, peak RSS in MiB.")
+        print(f"{'case':14} {'RGB ms':>10} {'I420 ms':>10} {'direct ms':>10}"
+              f" {'RGB MiB':>10} {'I420 MiB':>10} {'direct MiB':>10} {'RGB/direct':>11}")
+        for case, rgb in summary.items():
+            rows = [rgb, diagnostic["i420"]["summary"][case], diagnostic["direct"]["summary"][case]]
+            values = "".join(f" {r[key]:10.3f}" for key in ("total_ms", "peak_rss_mib") for r in rows)
+            print(f"{case:14}{values} {diagnostic['differences'][case]['rgb_over_direct']:10.2f}x")
+        print("RGB path: median time outside codec plugin calls (summed per image)")
+        for case, rgb in summary.items():
+            print(f"{case:14} {rgb['outside_plugin_ms']:10.3f} ms")
     if args.output is None:
         print(f"JSON: bench-results/{output.name}")
 

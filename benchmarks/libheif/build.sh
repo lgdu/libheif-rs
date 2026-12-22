@@ -31,7 +31,12 @@ cmake -S "libheif-$version" -B build -DCMAKE_BUILD_TYPE=Release \
 cmake --build build --parallel "${JOBS:-4}"
 cmake --install build
 "${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -Wall -Wextra -pedantic \
-    "$here/worker.cc" -Iinstall/include -Linstall/lib -Wl,-rpath,'$ORIGIN/install/lib' \
+    "$here/worker.cc" -Iinstall/include -I"libheif-$version/libheif" \
+    -Linstall/lib -Wl,-rpath,'$ORIGIN/install/lib' \
     -I"$(pkg-config --variable=includedir dav1d)" -L"$(pkg-config --variable=libdir dav1d)" \
     -lheif -ldav1d -o heif-worker
 ./heif-worker info
+read -r -a codec_flags <<< "$(pkg-config --cflags --libs x265 libde265 aom dav1d)"
+"${CXX:-c++}" -std=c++17 -O3 -DNDEBUG -Wall -Wextra -pedantic \
+    -isystem "$(pkg-config --variable=includedir x265)" "$here/codecs.cc" "${codec_flags[@]}" \
+    -o codec-worker

@@ -3,31 +3,13 @@
 #include <dav1d/dav1d.h>
 #include <libheif/heif.h>
 
-#include <cerrno>
-#include <chrono>
-#include <cstdio>
-#include <cstring>
-#include <iostream>
-#include <memory>
-#include <stdexcept>
-#include <string>
-#include <sys/resource.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <vector>
+#include <libheif/heif_items.h>
+#include "capture.h"
+#include "probe.h"
 
 namespace {
-using Bytes = std::vector<uint8_t>;
-using Clock = std::chrono::steady_clock;
-struct Error : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
 constexpr auto rgb = heif_chroma_interleaved_RGB;
 constexpr auto plane = heif_channel_interleaved;
-constexpr auto preset = "medium";
-constexpr int av1_speed = 6;
-
 struct Codec {
     heif_compression_format format;
     const char* encoder;
@@ -37,16 +19,10 @@ struct Codec {
 constexpr Codec heic{heif_compression_HEVC, "x265", "libde265"};
 constexpr Codec avif{heif_compression_AV1, "aom", "dav1d"};
 
-template<class T, class Release>
-auto own(T* ptr, Release release) {
-    if (!ptr) throw Error("libheif allocation failed");
-    return std::unique_ptr<T, Release>(ptr, release);
-}
-
 void check(heif_error error) {
     if (error.code != heif_error_Ok) {
         // The library's free-form message may contain data from the source.
-        throw Error("libheif error " + std::to_string(error.code) + "/" +
+        throw BenchError("libheif error " + std::to_string(error.code) + "/" +
                     std::to_string(error.subcode));
     }
 }
@@ -55,7 +31,7 @@ struct Library {
     Library() {
         if (std::strcmp(heif_get_version(), "1.23.7") != 0 ||
             heif_get_version_number() != LIBHEIF_NUMERIC_VERSION) {
-            throw Error("expected libheif 1.23.7 headers and runtime");
+            throw BenchError("expected libheif 1.23.7 headers and runtime");
         }
         check(heif_init(nullptr));
     }
@@ -65,7 +41,7 @@ struct Library {
 const heif_encoder_descriptor* encoder_for(Codec codec) {
     const heif_encoder_descriptor* descriptor = nullptr;
     if (heif_get_encoder_descriptors(codec.format, codec.encoder, &descriptor, 1) != 1) {
-        throw Error(std::string("missing encoder ") + codec.encoder);
+        throw BenchError(std::string("missing encoder ") + codec.encoder);
     }
     return descriptor;
 }
@@ -80,33 +56,10 @@ void info() {
         const heif_decoder_descriptor* dec = nullptr;
         if (heif_get_decoder_descriptors(codec.format, &dec, 1) != 1 ||
             std::strcmp(heif_decoder_descriptor_get_id_name(dec), codec.decoder) != 0) {
-            throw Error(std::string("expected decoder ") + codec.decoder);
+            throw BenchError(std::string("expected decoder ") + codec.decoder);
         }
         std::cout << codec.encoder << '\t' << heif_encoder_descriptor_get_name(enc) << '\n'
                   << codec.decoder << '\t' << heif_decoder_descriptor_get_name(dec) << '\n';
-    }
-}
-
-Bytes read_input() {
-    struct stat st{};
-    if (fstat(STDIN_FILENO, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
-        throw Error("expected nonempty regular input");
-    }
-    Bytes data(static_cast<size_t>(st.st_size));
-    if (std::fread(data.data(), 1, data.size(), stdin) != data.size()) {
-        throw Error("failed to read full input");
-    }
-    return data;
-}
-
-// Only the untimed preparation pass exports pixels or an encoded fixture.
-void emit(int fd, const uint8_t* data, size_t size) {
-    while (size) {
-        auto n = write(fd, data, size);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) throw Error("failed to write temporary fixture");
-        data += n;
-        size -= static_cast<size_t>(n);
     }
 }
 
@@ -121,25 +74,7 @@ heif_error append(heif_context*, const void* data, size_t size, void* user) noex
     }
 }
 
-struct Result {
-    int width;
-    int height;
-    size_t output_bytes;
-    Clock::duration time;
-};
-
-Result encode(Codec codec, int threads, int quality, int width, int height,
-              const Bytes& input, int output_fd) {
-    if (width <= 0 || height <= 0 ||
-        static_cast<uint64_t>(width) * height * 3 != input.size()) {
-        throw Error("incorrect RGB8 buffer size");
-    }
-
-    const auto start = Clock::now();
-    auto ctx = own(heif_context_alloc(), heif_context_free);
-    heif_encoder* encoder = nullptr;
-    check(heif_context_get_encoder(ctx.get(), encoder_for(codec), &encoder));
-    auto enc = own(encoder, heif_encoder_release);
+void configure(heif_encoder* encoder, Codec codec, int quality, int threads) {
     check(heif_encoder_set_lossy_quality(encoder, quality));
     check(heif_encoder_set_parameter_string(encoder, "chroma", "420"));
     if (codec.format == heif_compression_HEVC) {
@@ -151,31 +86,64 @@ Result encode(Codec codec, int threads, int quality, int width, int height,
         check(heif_encoder_set_parameter_integer(encoder, "speed", av1_speed));
         check(heif_encoder_set_parameter_integer(encoder, "threads", threads));
     }
+}
+
+BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
+    const auto width = task.width, height = task.height;
+    const bool planar = task.mode == "i420", extracting = task.mode == "capture";
+    if (width <= 0 || height <= 0 || input.size() !=
+        (planar ? task.i420_size() : static_cast<size_t>(width) * height * 3)) {
+        throw BenchError("incorrect pixel buffer size");
+    }
+    if (extracting) {
+        capture::install_encoder(codec.format);
+        codec.encoder = capture::id;
+    }
+    const auto start = Clock::now();
+    auto ctx = own(heif_context_alloc(), heif_context_free);
+    heif_encoder* encoder = nullptr;
+    check(heif_context_get_encoder(ctx.get(), encoder_for(codec), &encoder));
+    auto enc = own(encoder, heif_encoder_release);
+    if (!extracting) configure(encoder, codec, task.quality, task.threads);
 
     heif_image* image = nullptr;
-    check(heif_image_create(width, height, heif_colorspace_RGB, rgb, &image));
+    check(heif_image_create(width, height, planar ? heif_colorspace_YCbCr : heif_colorspace_RGB,
+                            planar ? heif_chroma_420 : rgb, &image));
     auto img = own(image, heif_image_release);
-    check(heif_image_add_plane_safe(image, plane, width, height, 8,
-                                    heif_context_get_security_limits(ctx.get())));
-    size_t stride = 0;
-    auto* dst = heif_image_get_plane2(image, plane, &stride);
-    const size_t row = static_cast<size_t>(width) * 3;
-    if (!dst || stride < row) throw Error("invalid input plane");
-    for (int y = 0; y < height; ++y) {
-        std::memcpy(dst + y * stride, input.data() + y * row, row);
+    auto* src = input.data();
+    auto copy = [&](heif_channel channel, int w, int h, size_t row) {
+        check(heif_image_add_plane_safe(image, channel, w, h, 8,
+                                        heif_context_get_security_limits(ctx.get())));
+        size_t stride = 0;
+        auto* dst = heif_image_get_plane2(image, channel, &stride);
+        if (!dst || stride < row) throw BenchError("invalid input plane");
+        for (int y = 0; y < h; ++y, src += row) std::memcpy(dst + y * stride, src, row);
+    };
+    if (planar) {
+        copy(heif_channel_Y, width, height, width);
+        copy(heif_channel_Cb, width / 2, height / 2, width / 2);
+        copy(heif_channel_Cr, width / 2, height / 2, width / 2);
+        auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
+        check(heif_image_set_nclx_color_profile(image, profile.get()));
+    } else {
+        copy(plane, width, height, static_cast<size_t>(width) * 3);
     }
-    check(heif_context_encode_image(ctx.get(), image, encoder, nullptr, nullptr));
+    const auto status = heif_context_encode_image(ctx.get(), image, encoder, nullptr, nullptr);
+    if (extracting) return capture::finish(task, status, start);
+    check(status);
     Bytes output;
     heif_writer writer{1, append};
     check(heif_context_write(ctx.get(), &writer, &output));
     const auto elapsed = Clock::now() - start;
 
-    if (output.empty()) throw Error("empty encoded output");
-    if (output_fd >= 0) emit(output_fd, output.data(), output.size());
-    return {width, height, output.size(), elapsed};
+    if (output.empty()) throw BenchError("empty encoded output");
+    if (task.fd >= 0) emit(task.fd, output.data(), output.size());
+    return {width, height, output.size(), elapsed, probe::stats};
 }
 
-Result decode(Codec codec, int threads, const Bytes& input, int output_fd) {
+BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
+    const bool planar = task.mode == "i420", extracting = task.mode == "capture";
+    if (extracting) capture::install_decoder();
     const auto start = Clock::now();
     auto ctx = own(heif_context_alloc(), heif_context_free);
     heif_context_set_max_decoding_threads(ctx.get(), 0);
@@ -185,17 +153,42 @@ Result decode(Codec codec, int threads, const Bytes& input, int output_fd) {
     auto handle = own(primary, heif_image_handle_release);
     if (heif_image_handle_has_alpha_channel(primary) ||
         heif_image_handle_get_luma_bits_per_pixel(primary) != 8) {
-        throw Error("this baseline requires an opaque 8-bit primary image");
+        throw BenchError("this baseline requires an opaque 8-bit primary image");
     }
 
     auto options = own(heif_decoding_options_alloc(), heif_decoding_options_free);
-    options->decoder_id = codec.decoder;
-    options->num_codec_threads = threads;
+    if (extracting && heif_item_get_item_type(ctx.get(), heif_image_handle_get_item_id(primary)) !=
+        (task.hevc() ? heif_item_type_hvc1 : heif_item_type_av01)) {
+        throw BenchError("diagnostics require a single coded primary image");
+    }
+    options->decoder_id = extracting ? capture::id : codec.decoder;
+    options->num_codec_threads = task.threads;
     options->strict_decoding = 1;
     options->ignore_transformations = 0;
     heif_image* image = nullptr;
-    check(heif_decode_image(primary, &image, heif_colorspace_RGB, rgb, options.get()));
+    const auto status = heif_decode_image(primary, &image,
+        planar ? heif_colorspace_YCbCr : heif_colorspace_RGB,
+        planar ? heif_chroma_420 : rgb, options.get());
+    if (extracting) return capture::finish(task, status, start);
+    check(status);
     auto img = own(image, heif_image_release);
+    if (planar) {
+        const auto elapsed = Clock::now() - start;
+        if (heif_image_get_chroma_format(image) != heif_chroma_420) throw BenchError("expected I420");
+        for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
+            const int scale = channel == heif_channel_Y ? 1 : 2;
+            const int w = task.width / scale, h = task.height / scale;
+            size_t stride = 0;
+            auto* pixels = heif_image_get_plane_readonly2(image, channel, &stride);
+            if (!pixels || stride < static_cast<size_t>(w) ||
+                heif_image_get_width(image, channel) != w || heif_image_get_height(image, channel) != h ||
+                heif_image_get_bits_per_pixel_range(image, channel) != 8) throw BenchError("invalid I420 layout");
+            if (task.fd >= 0) {
+                for (int y = 0; y < h; ++y) emit(task.fd, pixels + y * stride, w);
+            }
+        }
+        return {task.width, task.height, task.i420_size(), elapsed, probe::stats};
+    }
     size_t stride = 0;
     auto* pixels = heif_image_get_plane_readonly2(image, plane, &stride);
     const auto elapsed = Clock::now() - start;
@@ -206,66 +199,33 @@ Result decode(Codec codec, int threads, const Bytes& input, int output_fd) {
     if (!pixels || width <= 0 || height <= 0 || stride < row ||
         heif_image_get_chroma_format(image) != rgb ||
         heif_image_get_bits_per_pixel_range(image, plane) != 8) {
-        throw Error("invalid decoded RGB8 layout");
+        throw BenchError("invalid decoded RGB8 layout");
     }
-    if (output_fd >= 0) {
-        for (int y = 0; y < height; ++y) emit(output_fd, pixels + y * stride, row);
+    if (task.fd >= 0) {
+        for (int y = 0; y < height; ++y) emit(task.fd, pixels + y * stride, row);
     }
-    return {width, height, row * height, elapsed};
+    return {width, height, row * height, elapsed, probe::stats};
 }
 
-void run(char** argv) {
-    const std::string name = argv[1];
-    const int threads = std::stoi(argv[2]), quality = std::stoi(argv[3]);
-    const int width = std::stoi(argv[4]), height = std::stoi(argv[5]);
-    const int fd = std::stoi(argv[6]);
-    if (threads < 1 || threads > 64 || quality < 0 || quality > 100 ||
-        (name != "heic-encode" && name != "heic-decode" &&
-         name != "avif-encode" && name != "avif-decode")) {
-        throw Error("invalid worker arguments");
-    }
-    const auto codec = name.substr(0, 4) == "heic" ? heic : avif;
+BenchResult run(const Task& task) {
     Library init;
+    auto codec = task.hevc() ? heic : avif;
+    if (task.mode == "observed" || task.mode == "i420") {
+        if (task.encoding()) {
+            probe::encoder(encoder_for(codec));
+            codec.encoder = probe::id;
+        } else {
+            probe::decoder(codec.format, codec.decoder);
+            codec.decoder = probe::id;
+        }
+    } else if (task.mode != "rgb" && task.mode != "capture") {
+        throw BenchError("invalid reference mode");
+    }
     const auto input = read_input();
-    auto result = name.substr(5) == "encode"
-        ? encode(codec, threads, quality, width, height, input, fd)
-        : decode(codec, threads, input, fd);
-    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(result.time).count();
-    std::cout << result.width << ' ' << result.height << ' ' << result.output_bytes
-              << ' ' << ns << std::endl;
+    return task.encoding() ? encode(codec, task, input) : decode(codec, task, input);
 }
 } // namespace
 
-int main(int argc, char** argv) try {
-    if (argc == 2 && std::string(argv[1]) == "info") {
-        info();
-        return 0;
-    }
-    if (argc != 7) throw Error("use run.py to invoke the worker");
-    // Fork from a small, single-threaded native launcher before loading any
-    // input. The Python controller's RSS and preparation jobs never count.
-    const auto pid = fork();
-    if (pid < 0) throw Error("fork failed");
-    if (pid == 0) {
-        run(argv);
-        return 0;
-    }
-    rusage usage{};
-    int status = 0;
-    while (wait4(pid, &status, 0, &usage) < 0) {
-        if (errno != EINTR) throw Error("wait4 failed");
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        if (WIFSIGNALED(status)) throw Error("worker signal " + std::to_string(WTERMSIG(status)));
-        return 1;
-    }
-    std::cout << usage.ru_maxrss << '\n';
-    return 0;
-} catch (const Error& ex) {
-    // Only our own fixed messages and error codes belong on the control channel.
-    std::cout << "error\t" << ex.what() << '\n';
-    return 1;
-} catch (const std::exception&) {
-    std::cout << "error\tworker exception\n";
-    return 1;
+int main(int argc, char** argv) {
+    return launch(argc, argv, run, info);
 }

@@ -15,6 +15,21 @@ import run
 
 
 class Statistics(unittest.TestCase):
+    def test_differences_keep_negative_values(self):
+        rgb = dict(total_ms=10, peak_rss_mib=20, target_total_ms=5, target_peak_rss_mib=14)
+        delta = run.differences(rgb, dict(total_ms=9), dict(total_ms=11, peak_rss_mib=21))
+        self.assertEqual(delta["rgb_minus_direct_ms"], -1)
+        self.assertEqual(delta["i420_minus_direct_ms"], -2)
+        self.assertEqual(delta["time_budget_after_direct_ms"], -6)
+        self.assertEqual(delta["peak_budget_minus_direct_mib"], -7)
+
+    def test_output_equality_requires_identical_bytes(self):
+        with tempfile.TemporaryFile() as a, tempfile.TemporaryFile() as b:
+            a.write(b"same length")
+            b.write(b"xxxx length")
+            with self.assertRaisesRegex(RuntimeError, "refusing to compare"):
+                run.require_same(a, b, "test")
+
     def test_warmup_is_discarded(self):
         args = SimpleNamespace(warmup=2, runs=3)
         with patch.object(run, "once", side_effect=[(None, n) for n in range(5)]):
@@ -88,6 +103,44 @@ class Reference(unittest.TestCase):
                 if case.endswith("-decode"):
                     self.assertEqual(trial["output_bytes"], 129 * 97 * 3)
             self.assertEqual(data["summary"][case], run.summarize([sample]))
+
+    def test_codec_comparison(self):
+        data = self.cli("--synthetic", "160x96", "--pattern", "noise", "--compare-codecs",
+                        "--warmup", "1", "--runs", "2")
+        diag = data["diagnostics"]
+        self.assertEqual(data["settings"]["input"], "synthetic-noise-v1")
+        for case in run.CASES:
+            encoding = case.endswith("-encode")
+            self.assertEqual(diag["verified"][case], "bitstream" if encoding else "I420")
+            base, = data["measurements"][case]
+            planar, = diag["i420"]["measurements"][case]
+            direct, = diag["direct"]["measurements"][case]
+            for sample in (base, planar, direct):
+                self.assertEqual(len(sample["runs"]), 2)
+            for trial in base["runs"] + planar["runs"]:
+                self.assertGreater(trial["plugin_ns"], 0)
+                self.assertEqual(trial["plugin_ns"] + trial["outside_plugin_ns"], trial["elapsed_ns"])
+                self.assertLessEqual(trial["pre_plugin_peak_kib"], trial["through_plugin_peak_kib"])
+                self.assertLessEqual(trial["through_plugin_peak_kib"], trial["peak_rss_kib"])
+            if encoding:
+                self.assertEqual(planar["input_bytes"], 160 * 96 * 3 // 2)
+                self.assertEqual(planar["input_bytes"], direct["input_bytes"])
+            else:
+                self.assertEqual(base["input_bytes"], planar["input_bytes"])
+                self.assertEqual(direct["runs"][0]["output_bytes"], 160 * 96 * 3 // 2)
+            self.assertEqual(diag["differences"][case], run.differences(
+                data["summary"][case], diag["i420"]["summary"][case], diag["direct"]["summary"][case]))
+
+    def test_unsupported_direct_layout_does_not_create_report(self):
+        msg = self.cli("--synthetic", "129x97", "--compare-codecs", "--case", "heic-encode",
+                       "--warmup", "0", "--runs", "1", success=False)
+        self.assertIn("even dimensions", msg)
+        self.assertFalse(self.output.exists())
+
+    def test_multithreaded_dav1d_drain(self):
+        data = self.cli("--synthetic", "160x96", "--compare-codecs", "--threads", "2",
+                        "--case", "avif-decode", "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["diagnostics"]["verified"], {"avif-decode": "I420"})
 
     def test_original_files_for_decode_and_shared_pixels_for_encode(self):
         originals = {fmt: self.fixture(fmt) for fmt in ("heic", "avif")}
