@@ -36,6 +36,9 @@ pub struct PrimaryItem<'a> {
     pub has_orientation: bool,
     pub pixel_depths: Option<&'a [u8]>,
     pub color: Option<Nclx>,
+    /// Horizontal and vertical spacing from the associated `pasp` property.
+    /// Raw values are preserved, including zero. See [`Self::pixel_aspect_ratio_or_default`].
+    pub pixel_aspect_ratio: Option<(u32, u32)>,
     pub has_auxiliary: bool,
     pub has_transform: bool,
 }
@@ -230,6 +233,12 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
 }
 
 impl<'a> PrimaryItem<'a> {
+    /// Return the signalled pixel spacing, or square pixels when `pasp`
+    /// is absent. Check for zero before dividing either component.
+    pub fn pixel_aspect_ratio_or_default(&self) -> (u32, u32) {
+        self.pixel_aspect_ratio.unwrap_or((1, 1))
+    }
+
     /// Resolve pitm, infe, iloc, iref and associated properties without
     /// walking dependency graphs or trusting file-supplied allocation sizes.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
@@ -261,6 +270,7 @@ impl<'a> PrimaryItem<'a> {
             has_orientation: false,
             pixel_depths: None,
             color: None,
+            pixel_aspect_ratio: None,
             has_auxiliary: unique(meta, b"iref")?
                 .map(|d| auxiliary(d, id))
                 .transpose()?
@@ -364,6 +374,13 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate pixi"));
                     }
                     r.end()?;
+                }
+                b"pasp" => {
+                    let spacing = (r.uint(4)? as u32, r.uint(4)? as u32);
+                    r.end()?;
+                    if self.pixel_aspect_ratio.replace(spacing).is_some() {
+                        return Err(Error::Invalid("duplicate pasp"));
+                    }
                 }
                 b"colr" => {
                     if &r.fourcc()? != b"nclx" {

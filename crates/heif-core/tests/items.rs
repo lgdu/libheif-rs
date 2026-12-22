@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use heif_core::{Boxes, ItemError, PrimaryItem};
+use heif_core::{Boxes, ItemError, PrimaryItem, SingleImage};
 use std::borrow::Cow;
 
 fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
@@ -177,4 +177,105 @@ fn planar_pixi_tracks_depth_and_channel_count() {
     }
     assert!(item().mux_planar(1, 1, 12, 4).is_err());
     assert!(item().mux_with_color(1, 1, 12, 0).is_err());
+}
+
+fn avif() -> SingleImage<'static> {
+    SingleImage::Avif {
+        config: [0x81, 0, 0x0c, 0],
+        packet: &[1, 2, 3],
+    }
+}
+
+#[test]
+fn square_pixel_spacing_is_implicit_but_explicit_input_is_preserved() {
+    let original = avif().mux(65, 63).unwrap();
+    let item = PrimaryItem::parse(&original).unwrap();
+    assert_eq!(item.pixel_aspect_ratio, None);
+    assert_eq!(item.pixel_aspect_ratio_or_default(), (1, 1));
+    for n in [1, 2, 0, u32::MAX] {
+        let square = avif().with_pixel_aspect_ratio(n, n).mux(65, 63).unwrap();
+        assert_eq!(square, original);
+    }
+    let mut file = avif().with_pixel_aspect_ratio(2, 3).mux(65, 63).unwrap();
+    let pasp = offset(&file, b"pasp");
+    file[pasp + 4..pasp + 8].copy_from_slice(&2u32.to_be_bytes());
+    let item = PrimaryItem::parse(&file).unwrap();
+    assert_eq!(item.pixel_aspect_ratio, Some((2, 2)));
+    assert_eq!(item.pixel_aspect_ratio_or_default(), (2, 2));
+}
+
+#[test]
+fn pixel_spacing_keeps_raw_unsigned_fields_and_does_not_transform_pixels() {
+    let original = avif().mux(65, 63).unwrap();
+    for (h, v) in [(4, 3), (16, 12), (0, 2), (2, 0), (u32::MAX, 7)] {
+        let file = avif().with_pixel_aspect_ratio(h, v).mux(65, 63).unwrap();
+        let item = PrimaryItem::parse(&file).unwrap();
+        assert_eq!(item.pixel_aspect_ratio, Some((h, v)));
+        assert_eq!(item.pixel_aspect_ratio_or_default(), (h, v));
+        assert_eq!((item.width, item.height), (65, 63));
+        assert!(!item.has_transform);
+        assert_eq!(item.data.as_ref(), [1, 2, 3]);
+        let pasp = offset(&file, b"pasp");
+        assert_eq!(&file[pasp..pasp + 4], &h.to_be_bytes());
+        assert_eq!(&file[pasp + 4..pasp + 8], &v.to_be_bytes());
+        let ipma = offset(&file, b"ipma");
+        assert_eq!(&file[ipma + 10..ipma + 15], &[4, 0x81, 2, 3, 4]);
+        assert_eq!(file.len(), original.len() + 17);
+        assert_eq!(offset(&file, b"mdat"), offset(&original, b"mdat") + 17);
+    }
+}
+
+#[test]
+fn pixel_spacing_follows_pixi_and_precedes_crop_in_the_association_list() {
+    // libheif 1.23.7, 65x63 YUV420 cropped from 66x64, explicit colr.
+    let heic = || SingleImage::Heic {
+        config: [0; 23],
+        parameters: [&[0x40, 1], &[0x42, 1], &[0x44, 1]],
+        nals: &[&[0x28, 1, 0x80]],
+        padded_size: (66, 64),
+    };
+    let original = heic().mux_planar(65, 63, 8, 1).unwrap();
+    let writer = || heic().with_pixel_aspect_ratio(4, 3);
+    let file = writer().mux_planar(65, 63, 8, 1).unwrap();
+    assert_eq!(writer().mux_with_color(65, 63, 8, 6).unwrap(), file);
+    let item = PrimaryItem::parse(&file).unwrap();
+    assert_eq!(item.pixel_aspect_ratio, Some((4, 3)));
+    assert!(item.clean_aperture.is_some());
+    assert_eq!(item.data.as_ref(), [0, 0, 0, 3, 0x28, 1, 0x80]);
+    let props = [b"hvcC", b"colr", b"ispe", b"clap", b"pixi", b"pasp"];
+    assert!(props.map(|tag| offset(&file, tag)).is_sorted());
+    let ipma = offset(&file, b"ipma");
+    assert_eq!(&file[ipma + 10..ipma + 17], &[6, 0x81, 2, 3, 5, 6, 0x84]);
+    let base = offset(&file, b"iloc") + 12;
+    let mdat = offset(&file, b"mdat");
+    assert_eq!(mdat, offset(&original, b"mdat") + 17);
+    assert_eq!(&file[base..base + 4], &(mdat as u32).to_be_bytes());
+}
+
+#[test]
+fn pixel_spacing_requires_a_valid_associated_property() {
+    let mut file = avif().with_pixel_aspect_ratio(4, 3).mux(65, 63).unwrap();
+    let index = offset(&file, b"ipma") + 14;
+    file[index] = 0;
+    assert_eq!(PrimaryItem::parse(&file).unwrap().pixel_aspect_ratio, None);
+    file[index] = 0x84;
+    assert_eq!(
+        PrimaryItem::parse(&file).unwrap().pixel_aspect_ratio,
+        Some((4, 3))
+    );
+    let pixi = offset(&file, b"pixi");
+    file[pixi - 4..pixi].copy_from_slice(b"pasp");
+    assert_eq!(
+        PrimaryItem::parse(&file).unwrap_err(),
+        ItemError::Invalid("duplicate pasp")
+    );
+    for (tag, expected) in [
+        (b"av1C", ItemError::Truncated),
+        (b"colr", ItemError::Invalid("trailing fields")),
+    ] {
+        let mut file = document(&[(0, 4)], &[]);
+        let pos = offset(&file, tag);
+        file[pos - 4..pos].copy_from_slice(b"pasp");
+        assert_eq!(PrimaryItem::parse(&file).unwrap_err(), expected);
+    }
 }

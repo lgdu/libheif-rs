@@ -44,14 +44,64 @@ pub enum SingleImage<'a> {
     },
 }
 
-impl SingleImage<'_> {
+/// A single-image writer with optional container properties.
+/// Construct with [`SingleImage::with_pixel_aspect_ratio`].
+pub struct SingleImageWriter<'a> {
+    image: SingleImage<'a>,
+    pixel_aspect_ratio: Option<(u32, u32)>,
+}
+
+impl<'a> SingleImage<'a> {
+    /// Set the horizontal and vertical pixel spacing for the next mux.
+    /// Like libheif, omit `pasp` for equal spacing and otherwise preserve
+    /// both unsigned values without normalization, including zero.
+    /// This affects only the container. The encoded bitstream is unchanged.
+    pub fn with_pixel_aspect_ratio(self, horizontal: u32, vertical: u32) -> SingleImageWriter<'a> {
+        SingleImageWriter {
+            image: self,
+            pixel_aspect_ratio: (horizontal != vertical).then_some((horizontal, vertical)),
+        }
+    }
+
     /// Write a complete file, cropping right and bottom padding if needed.
     pub fn mux(self, width: u32, height: u32) -> Result<Vec<u8>, ItemError> {
-        self.write(width, height, 8, 1, None)
+        self.with_pixel_aspect_ratio(1, 1).mux(width, height)
     }
 
     /// Add an explicit full-range NCLX profile (BT.709 primaries, sRGB
     /// transfer). Matrix 6 denotes 4:2:0 YUV, matrix 0 denotes 8-bit GBR.
+    pub fn mux_with_color(
+        self,
+        width: u32,
+        height: u32,
+        depth: u8,
+        matrix: u16,
+    ) -> Result<Vec<u8>, ItemError> {
+        self.with_pixel_aspect_ratio(1, 1)
+            .mux_with_color(width, height, depth, matrix)
+    }
+
+    /// Write full-range NCLX 1/13/6. The chroma format id is 0 for
+    /// monochrome, 1 for 4:2:0, 2 for 4:2:2 or 3 for 4:4:4.
+    pub fn mux_planar(
+        self,
+        width: u32,
+        height: u32,
+        depth: u8,
+        chroma: u8,
+    ) -> Result<Vec<u8>, ItemError> {
+        self.with_pixel_aspect_ratio(1, 1)
+            .mux_planar(width, height, depth, chroma)
+    }
+}
+
+impl SingleImageWriter<'_> {
+    /// As [`SingleImage::mux`], including the configured properties.
+    pub fn mux(self, width: u32, height: u32) -> Result<Vec<u8>, ItemError> {
+        self.write(width, height, 8, 1, None)
+    }
+
+    /// As [`SingleImage::mux_with_color`], including the configured properties.
     pub fn mux_with_color(
         self,
         width: u32,
@@ -71,8 +121,7 @@ impl SingleImage<'_> {
         )
     }
 
-    /// Write full-range NCLX 1/13/6. The chroma format id is 0 for
-    /// monochrome, 1 for 4:2:0, 2 for 4:2:2 or 3 for 4:4:4.
+    /// As [`SingleImage::mux_planar`], including the configured properties.
     pub fn mux_planar(
         self,
         width: u32,
@@ -96,9 +145,12 @@ impl SingleImage<'_> {
     ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
         let mono = chroma == 0;
-        let (item_type, brand, (w, h), config_len, payload_len) = match self {
-            Self::Avif { packet, .. } => (b"av01", *b"avif", (width, height), 4, packet.len()),
-            Self::Heic {
+        let ratio = self.pixel_aspect_ratio;
+        let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
+            SingleImage::Avif { packet, .. } => {
+                (b"av01", *b"avif", (width, height), 4, packet.len())
+            }
+            SingleImage::Heic {
                 parameters,
                 nals,
                 padded_size,
@@ -150,12 +202,14 @@ impl SingleImage<'_> {
         let brands = [*b"mif1", brand, *b"miaf"];
         let count = if miaf { 3 } else { 2 };
         // Fixed fields excluding the brand list, configuration and optional
-        // 40-byte clap / 19-byte colr, each with one extra association. All offsets fit in u32.
+        // 40-byte clap, 19-byte colr and 16-byte pasp, each with one
+        // extra association. All offsets fit in u32.
         let size = 234 - 2 * usize::from(mono)
             + count * 4
             + config_len
             + usize::from(crop) * 41
             + usize::from(matrix.is_some()) * 20
+            + usize::from(ratio.is_some()) * 17
             + payload_len;
         let mut out = Writer(Vec::new());
         out.0.try_reserve_exact(size).map_err(|_| Limit)?;
@@ -199,9 +253,9 @@ impl SingleImage<'_> {
 
         let iprp = out.start(b"iprp");
         let ipco = out.start(b"ipco");
-        match self {
-            Self::Avif { config, .. } => out.leaf(b"av1C", &config),
-            Self::Heic {
+        match self.image {
+            SingleImage::Avif { config, .. } => out.leaf(b"av1C", &config),
+            SingleImage::Heic {
                 config, parameters, ..
             } => {
                 let hvcc = out.start(b"hvcC");
@@ -253,20 +307,30 @@ impl SingleImage<'_> {
         } else {
             out.leaf(b"pixi", &[0, 0, 0, 0, 3, depth, depth, depth]);
         }
+        if let Some((horizontal, vertical)) = ratio {
+            let pasp = out.start(b"pasp");
+            out.u32(horizontal);
+            out.u32(vertical);
+            out.end(pasp);
+        }
         out.end(ipco);
         let ipma = out.start(b"ipma");
         out.u32(0);
         out.u32(1);
         out.u16(1);
         // The codec configuration and any clean aperture are essential.
-        // Associate pixi before clap, even though clap precedes it in ipco.
+        // Associate pixi and pasp before clap, though clap precedes both in ipco.
         let ispe_index = 2 + u8::from(matrix.is_some());
         let pixi_index = ispe_index + 1 + u8::from(crop);
-        out.0.extend_from_slice(&[pixi_index, 0x81]);
+        let property_count = pixi_index + u8::from(ratio.is_some());
+        out.0.extend_from_slice(&[property_count, 0x81]);
         if matrix.is_some() {
             out.0.push(2);
         }
         out.0.extend_from_slice(&[ispe_index, pixi_index]);
+        if ratio.is_some() {
+            out.0.push(pixi_index + 1);
+        }
         if crop {
             out.0.push(0x80 | (ispe_index + 1));
         }
@@ -275,9 +339,9 @@ impl SingleImage<'_> {
         out.end(meta);
         let mdat = out.start(b"mdat");
         out.patch(offset, out.0.len());
-        match self {
-            Self::Avif { packet, .. } => out.0.extend_from_slice(packet),
-            Self::Heic { nals, .. } => {
+        match self.image {
+            SingleImage::Avif { packet, .. } => out.0.extend_from_slice(packet),
+            SingleImage::Heic { nals, .. } => {
                 for nal in nals {
                     out.u32(nal.len() as u32);
                     out.0.extend_from_slice(nal);

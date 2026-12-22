@@ -20,4 +20,4 @@ mod single;
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{Nclx, PrimaryItem};
-pub use single::SingleImage;
+pub use single::{SingleImage, SingleImageWriter};
