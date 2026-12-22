@@ -1,10 +1,10 @@
 # libheif-rs
 
-**Experimental Rust HEIF container parser and AVIF still-image decoder.** `heif-core` resolves the coded primary item. `heif-avif` decodes opaque 8-bit 4:2:0 AVIF into RGB8 using dav1d and Rust color conversion. HEIC decoding and both encoders are still planned.
+**Experimental Rust HEIF parser and still-image decoders.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. Encoding is still planned.
 
 [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
-This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs). Both local crates have publishing disabled during development. The reference implementation is [strukturag/libheif v1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7).
+This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs). All local crates have publishing disabled during development. The reference implementation is [strukturag/libheif v1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7).
 
 ## Try it
 
@@ -31,25 +31,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The parser expects a leading `ftyp` box, borrows the compatible brand list and accepts at most 1,024 entries. The writer outputs a single box. A brand alone cannot tell you whether a file contains a valid, decodable image.
 
-## Decode an AVIF
+## Decode a HEIC or AVIF image
 
-On Linux with a C compiler, pkg-config and dav1d development headers, the decoder links directly to dav1d. The upstream libheif build is only needed for the comparison below.
+The Linux decoders link directly to their respective native libraries. The upstream libheif build is only needed for comparison. Use Rust 1.85 or later and libde265 1.x from 1.0.7 onwards for HEIC.
 
 ```sh
-sudo apt-get install -y build-essential pkg-config libdav1d-dev
+sudo apt-get install -y build-essential pkg-config libde265-dev libdav1d-dev
 cargo test --workspace --locked
-cargo run --release --locked -p heif-avif --example decode -- /path/to/photo.avif > image.ppm
+cargo run --release --locked -p heif-heic --example decode-heic -- /path/to/photo.heic > heic.ppm
+cargo run --release --locked -p heif-avif --example decode -- /path/to/photo.avif > avif.ppm
 ```
 
 ```rust
-let file = std::fs::read("photo.avif")?;
-let item = heif_core::PrimaryItem::parse(&file)?;
-let image = heif_avif::decode(&file)?;
-assert_eq!((item.width, item.height), (image.width, image.height));
-assert_eq!(image.rgb.len(), image.width as usize * image.height as usize * 3);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = std::fs::read("photo.heic")?;
+    let image = heif_heic::decode(&file)?;
+    assert_eq!(image.rgb.len(), image.width as usize * image.height as usize * 3);
+    Ok(())
+}
 ```
 
-The first decoder accepts a single coded primary picture without auxiliary images, grid composition or geometric transforms. Full- and limited-range RGB conversion use AVX2 when available on x86-64 and scalar code elsewhere. See [supported features and paired measurements](docs/avif-decode.zh-CN.md).
+Both decoders expect a single coded primary picture without auxiliary images, grid composition, rotation or mirroring. HEIC also handles an integer clean aperture aligned to the 4:2:0 chroma grid, including odd display dimensions. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+
+See the [HEIC results and supported inputs](docs/heic-decode.zh-CN.md) and [AVIF results](docs/avif-decode.zh-CN.md).
 
 ## Benchmark upstream libheif on Linux
 
@@ -64,12 +68,13 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. The first benchmark covers opaque 8-bit primary images. By default, each operation reports libheif self time and the peak of its own live heap allocations. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
-For paired AVIF decode, build the Rust worker and run with `--compare-rust`. The controller checks RGB8, I420 planes and color descriptions before measuring both implementations on the same compressed input.
+For paired comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, I420 and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
 
 ```sh
-cargo build --release --locked -p heif-avif --features bench --example avif-worker
-python3 benchmarks/libheif/run.py --compare-rust --synthetic 1920x1080
-python3 benchmarks/libheif/run.py --compare-rust --corpus /path/to/avif
+cargo build --release --locked -p heif-heic -p heif-avif --features bench --examples
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --corpus /path/to/heic
+python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --corpus /path/to/avif
 ```
 
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
@@ -82,7 +87,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现 HEIF 主图定位、连续码流借用、分段数据拼接，以及静态 AVIF 解码。详见 [AVIF 解码实测与本地复现](docs/avif-decode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)和 [AVIF 解码](docs/avif-decode.zh-CN.md)。原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. The AVIF crate needs a C compiler, pkg-config and the dav1d development package. Use `cargo test -p heif-core --locked` for container-only work.
+Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. Install pkg-config and libde265 development files for HEIC. AVIF needs a C compiler, pkg-config and dav1d development files. Use `cargo test -p heif-core --locked` for container-only work.
 
 ```sh
 cargo fmt --all -- --check
