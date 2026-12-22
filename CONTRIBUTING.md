@@ -1,10 +1,10 @@
 # Contributing
 
-Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind.
+Use the stable Rust toolchain with rustfmt and Clippy. Keep the minimum supported Rust version in the workspace manifest in mind. The AVIF crate needs a C compiler, pkg-config and the dav1d development package. Use `cargo test -p heif-core --locked` for container-only work.
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 cargo doc --workspace --no-deps --locked
 ```

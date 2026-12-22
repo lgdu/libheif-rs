@@ -25,6 +25,20 @@ python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 
 构建脚本下载并校验[官方发布包](https://github.com/strukturag/libheif/releases/tag/v1.23.7)的 SHA-256，将 Release 库和测量程序放在 `target/libheif-bench/`。默认并行构建 4 个任务，内存受限时可用 `JOBS=2 benchmarks/libheif/build.sh`。四个适配器编入 libheif，关闭动态插件搜索。后端库来自本机，比较前请核对 `target/libheif-bench/heif-worker info`。dav1d 的实际版本见 `dav1d_runtime`。
 
+### 对比 Rust 与原版的 AVIF 解码
+
+构建原版后，使用 Rust 1.85 或更新版本编译第二个测量程序。首次使用新版校验逻辑时请重新运行 `benchmarks/libheif/build.sh`。两端检查 dav1d 运行库版本，使用相同的线程数、CPU 集合和压缩文件。
+
+```sh
+cargo build --release --locked -p heif-avif --features bench --example avif-worker
+python3 benchmarks/libheif/run.py --compare-rust --synthetic 1920x1080
+python3 benchmarks/libheif/run.py --compare-rust --corpus /your/local/avif
+```
+
+`--compare-rust` 只运行 AVIF 解码，自动忽略其他格式，支持下列三种输入方式。测试前核对两端的 RGB8、保留源颜色描述的 I420 有效字节和 NCLX。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
+
+对照报告使用 `schema = 2`、`scope = avif-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据，`comparison.avif-decode` 给出加速倍数、堆峰值降幅和各自的判定。以 `passed` 为准，不对舍入后的数字重新判定。适用范围、实现细节与实测数据见 [AVIF 解码报告](avif-decode.zh-CN.md)。
+
 ### 选择一组输入
 
 ```sh
@@ -58,7 +72,7 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 
 终端按方向显示 `core ms`、`heap MiB` 和 Rust 版的两项目标上限。JSON 默认保存在 `bench-results/libheif-<UTC>.json`，也可用 `--output` 指定一个新文件。报告只使用样本编号，仍应将尺寸、字节数和机器信息留在本地。合成测试可通过 `python3 -m unittest discover -s benchmarks/libheif -v` 复现。
 
-只用 **`schema = 2` 且 `scope = libheif-core`** 的报告制定核心预算。每个样本的 `runs` 包含成对的计时和内存结果，来自两次不同的进程执行。两次执行的输入、后端、质量参数、线程设置和输出要求完全相同。
+单独测量原版时，使用 **`schema = 2` 且 `scope = libheif-core`** 的报告制定核心预算。每个样本的 `runs` 包含成对的计时和内存结果，来自两次不同的进程执行。两次执行的输入、后端、质量参数、线程设置和输出要求完全相同。
 
 | 字段 | 含义 |
 | --- | --- |

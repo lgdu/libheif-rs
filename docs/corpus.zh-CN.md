@@ -22,6 +22,8 @@ HEIF_CORPUS=/your/local/corpus cargo test --locked --test local_corpus -- --igno
 python3 benchmarks/libheif/run.py --corpus /your/local/corpus
 ```
 
+要对比 Rust 和原版的 AVIF 解码，请先按[本地复现步骤](avif-decode.zh-CN.md)编译 Rust 测量程序，再运行 `python3 benchmarks/libheif/run.py --compare-rust --corpus /your/local/avif`。仅匹配 AVIF 文件。将含透明通道、裁剪或图块等暂未支持的图片单独存放，遇到不支持的输入会停止整批测量。
+
 构建脚本需要下载上游源码。运行测试时无需联网，也不触发 GitHub Actions。临时像素和码流用匿名临时文件传递。若素材有存储限制，请将 `TMPDIR` 设为获准的本地目录。JSON 默认写入被 Git 忽略的 `bench-results/`，包含分辨率、字节数和平台信息，请按本地测量资料保管。
 
 ## 未来接入自托管 runner 时的建议
