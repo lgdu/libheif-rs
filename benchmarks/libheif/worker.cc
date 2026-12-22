@@ -173,7 +173,8 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
 }
 
 BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
-    const bool verify = task.mode == "verify420";
+    const bool native_planes = task.mode == "verify-native";
+    const bool verify = task.mode == "verify420" || native_planes;
     const bool planar = task.mode == "i420" || verify, extracting = task.mode == "capture";
     if (extracting) capture::install_decoder();
     const auto start = Clock::now();
@@ -183,9 +184,10 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     heif_image_handle* primary = nullptr;
     check(heif_context_get_primary_image_handle(ctx.get(), &primary));
     auto handle = own(primary, heif_image_handle_release);
-    if (heif_image_handle_has_alpha_channel(primary) ||
-        heif_image_handle_get_luma_bits_per_pixel(primary) != 8) {
-        throw BenchError("this baseline requires an opaque 8-bit primary image");
+    const auto bits = heif_image_handle_get_luma_bits_per_pixel(primary);
+    const bool allow_10bit = !task.hevc() && (task.mode == "rgb" || native_planes);
+    if (heif_image_handle_has_alpha_channel(primary) || (bits != 8 && !(allow_10bit && bits == 10))) {
+        throw BenchError("unsupported primary image depth or alpha");
     }
 
     auto options = own(heif_decoding_options_alloc(), heif_decoding_options_free);
@@ -201,15 +203,22 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     // sRGB profile. Keep the timed RGB8 request exactly as before.
     if (verify) options->output_image_nclx_profile_passthrough = 1;
     heif_image* image = nullptr;
-    const auto status = heif_decode_image(primary, &image,
-        planar ? heif_colorspace_YCbCr : heif_colorspace_RGB,
-        planar ? heif_chroma_420 : rgb, options.get());
+    // Undefined requests the source layout without a forced 444 -> 420 conversion.
+    const auto colorspace = native_planes ? heif_colorspace_undefined :
+                            planar ? heif_colorspace_YCbCr : heif_colorspace_RGB;
+    const auto chroma = native_planes ? heif_chroma_undefined : planar ? heif_chroma_420 : rgb;
+    const auto status = heif_decode_image(primary, &image, colorspace, chroma, options.get());
     if (extracting) return capture::finish(task, status, start);
     check(status);
     auto img = own(image, heif_image_release);
     if (planar) {
         const auto elapsed = Clock::now() - start;
-        if (heif_image_get_chroma_format(image) != heif_chroma_420) throw BenchError("expected I420");
+        const auto layout = heif_image_get_chroma_format(image);
+        const bool full_chroma = layout == heif_chroma_444;
+        if (heif_image_get_colorspace(image) != heif_colorspace_YCbCr ||
+            (layout != heif_chroma_420 && !(native_planes && full_chroma && bits == 8))) {
+            throw BenchError("unsupported native chroma layout");
+        }
         size_t length = 0;
         if (verify) {
             heif_color_profile_nclx* nclx = nullptr;
@@ -223,18 +232,43 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
             const uint8_t full = color->full_range_flag != 0;
             emit(task.fd, &full, 1);
             length = 7;
+            if (native_planes) {
+                const uint8_t format[] = {uint8_t(bits), uint8_t(full_chroma)};
+                emit(task.fd, format, sizeof(format));
+                length += sizeof(format);
+            }
         }
+        // The wide-plane wire format is low-aligned little-endian u16 even
+        // when the library stores samples in a different host byte order.
+        Bytes little_endian(bits == 10 ? size_t(task.width) * 2 : 0);
         for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
-            const int scale = channel == heif_channel_Y ? 1 : 2;
+            const int scale = channel == heif_channel_Y || full_chroma ? 1 : 2;
             const int w = (task.width + scale - 1) / scale, h = (task.height + scale - 1) / scale;
-            length += static_cast<size_t>(w) * h;
+            const size_t row = size_t(w) * (bits == 10 ? 2 : 1);
+            length += row * h;
             size_t stride = 0;
             auto* pixels = heif_image_get_plane_readonly2(image, channel, &stride);
-            if (!pixels || stride < static_cast<size_t>(w) ||
+            if (!pixels || stride < row ||
                 heif_image_get_width(image, channel) != w || heif_image_get_height(image, channel) != h ||
-                heif_image_get_bits_per_pixel_range(image, channel) != 8) throw BenchError("invalid I420 layout");
+                heif_image_get_bits_per_pixel_range(image, channel) != bits ||
+                heif_image_get_bits_per_pixel(image, channel) != (bits == 10 ? 16 : 8)) {
+                throw BenchError("invalid planar layout");
+            }
             if (task.fd >= 0) {
-                for (int y = 0; y < h; ++y) emit(task.fd, pixels + y * stride, w);
+                for (int y = 0; y < h; ++y) {
+                    const auto* source = pixels + y * stride;
+                    if (bits == 10) {
+                        for (size_t x = 0; x < row; x += 2) {
+                            uint16_t sample;
+                            std::memcpy(&sample, source + x, sizeof(sample));
+                            if (sample > 1023) throw BenchError("invalid 10-bit sample");
+                            little_endian[x] = uint8_t(sample);
+                            little_endian[x+1] = uint8_t(sample >> 8);
+                        }
+                        source = little_endian.data();
+                    }
+                    emit(task.fd, source, row);
+                }
             }
         }
         return {task.width, task.height, length, elapsed, probe::stats};
@@ -269,6 +303,7 @@ BenchResult run(const Task& task) {
             codec.decoder = probe::id;
         }
     } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
+               task.mode != "verify-native" &&
                task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }

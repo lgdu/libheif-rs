@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use crate::{DecodeError, MAX_PIXELS};
+use crate::{Av1Config, DecodeError, MAX_PIXELS};
 use heif_core::{Nclx, PrimaryItem};
+use heif_pixels::Format;
 use std::ffi::{c_int, c_void};
 
 #[repr(C)]
@@ -16,6 +17,9 @@ struct Frame {
     stride: [isize; 2],
     width: c_int,
     height: c_int,
+    depth: c_int,
+    is_444: c_int,
+    chroma_position: c_int,
     primaries: c_int,
     transfer: c_int,
     matrix: c_int,
@@ -50,13 +54,15 @@ struct Request {
     width: u32,
     height: u32,
     color: Option<Nclx>,
+    expected: Av1Config,
     planar: bool,
     result: Result<Output, DecodeError>,
 }
 
-pub fn decode(
+pub(super) fn decode(
     packet: &[u8],
     item: &PrimaryItem<'_>,
+    expected: Av1Config,
     threads: u32,
     planar: bool,
     timing: Option<&mut Timing>,
@@ -65,6 +71,7 @@ pub fn decode(
         width: item.width,
         height: item.height,
         color: item.color,
+        expected,
         planar,
         result: Err(DecodeError::Codec),
     };
@@ -102,19 +109,22 @@ unsafe extern "C" fn visit(state: *mut c_void, frame: *const Frame) {
 
 // Only constructed for validated pictures in the callback. Rows exclude
 // padding, which may be uninitialized. Lifetimes never extend past the visit.
-pub(crate) struct Planes<'a>(&'a Frame);
+struct Planes<'a> {
+    frame: &'a Frame,
+    row_bytes: [usize; 2],
+    rows: [usize; 2],
+}
 
 impl heif_pixels::Planes for Planes<'_> {
     fn row(&self, plane: usize, row: usize) -> &[u8] {
         let chroma = usize::from(plane != 0);
-        let width = (self.0.width as usize + chroma) >> chroma;
-        let height = (self.0.height as usize + chroma) >> chroma;
-        assert!(row < height);
-        let ptr = self.0.planes[plane];
-        let offset = row * self.0.stride[chroma] as usize;
-        // SAFETY: dav1d guarantees a live 8-bit I420 image, and convert
-        // checked the strides, pointer presence and extent arithmetic.
-        unsafe { std::slice::from_raw_parts(ptr.add(offset), width) }
+        assert!(row < self.rows[chroma]);
+        let ptr = self.frame.planes[plane];
+        let offset = row * self.frame.stride[chroma] as usize;
+        // SAFETY: dav1d owns this live picture through the callback. convert
+        // checked the actual layout, pointers, byte strides and extent arithmetic.
+        // 10-bit samples are native-endian words with the low 10 bits in use.
+        unsafe { std::slice::from_raw_parts(ptr.add(offset), self.row_bytes[chroma]) }
     }
 }
 
@@ -123,11 +133,29 @@ fn convert(f: &Frame, req: &Request) -> Result<Output, DecodeError> {
     {
         return Err(DecodeError::Invalid("coded dimensions"));
     }
+    let format = match (f.depth, f.is_444) {
+        (8, 0) => Format::I420,
+        (10, 0) => Format::I420p10,
+        (8, 1) => Format::I444,
+        _ => return Err(DecodeError::Unsupported("AV1 picture layout")),
+    };
+    // AV1 only signals chroma_sample_position for subsampled 4:2:0.
+    if format != req.expected.format
+        || (format != Format::I444 && f.chroma_position != i32::from(req.expected.chroma_position))
+    {
+        return Err(DecodeError::Invalid("av1C and coded format"));
+    }
     let (w, h) = (req.width as usize, req.height as usize);
+    let bytes = format.bytes_per_sample();
+    let scale = format.chroma_divisor();
+    let row_bytes = [w * bytes, w.div_ceil(scale) * bytes];
+    let rows = [h, h.div_ceil(scale)];
     if f.planes.iter().any(|p| p.is_null())
-        || f.stride[0] < w as isize
-        || f.stride[1] < w.div_ceil(2) as isize
-        || f.stride.iter().any(|s| s.checked_mul(h as isize).is_none())
+        || (0..2).any(|i| {
+            f.stride[i] < row_bytes[i] as isize
+                || f.stride[i] % bytes as isize != 0
+                || f.stride[i].checked_mul(rows[i] as isize).is_none()
+        })
     {
         return Err(DecodeError::Invalid("plane layout"));
     }
@@ -140,9 +168,16 @@ fn convert(f: &Frame, req: &Request) -> Result<Output, DecodeError> {
             full_range: f.full_range != 0,
         },
     );
-    heif_pixels::render(&Planes(f), req.width, req.height, color, req.planar).map_err(|e| match e {
-        heif_pixels::PixelError::Limit => DecodeError::Limit,
-        heif_pixels::PixelError::UnsupportedMatrix => DecodeError::Unsupported("color matrix"),
-        heif_pixels::PixelError::Layout => DecodeError::Invalid("plane layout"),
-    })
+    let planes = Planes {
+        frame: f,
+        row_bytes,
+        rows,
+    };
+    heif_pixels::render_format(&planes, req.width, req.height, color, req.planar, format).map_err(
+        |e| match e {
+            heif_pixels::PixelError::Limit => DecodeError::Limit,
+            heif_pixels::PixelError::UnsupportedMatrix => DecodeError::Unsupported("color matrix"),
+            heif_pixels::PixelError::Layout => DecodeError::Invalid("plane layout"),
+        },
+    )
 }

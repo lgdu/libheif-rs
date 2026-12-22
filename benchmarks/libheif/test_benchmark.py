@@ -74,6 +74,27 @@ class Statistics(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "refusing to compare"):
                 run.require_same(a, b, "test")
 
+    def test_native_verification_checks_ten_bit_lsb_and_complete_chroma(self):
+        # A 3x3 4:2:0 picture has nine Y values and four each for U and V.
+        args = SimpleNamespace(pattern="gradient")
+        header = bytes([0, 1, 0, 13, 0, 6, 1, 10, 0])
+        frame = header + bytes((9 + 4 + 4)*2)
+
+        def write_reference(args, case, stream, size, dest, mode):
+            self.assertEqual(mode, "verify-native")
+            dest.write(frame)
+
+        def write_rust(args, case, stream, size, mode, dest):
+            self.assertEqual(mode, "verify-native")
+            dest.write(frame[:-2] + b"\x01\x00")
+
+        with patch.object(run, "once", write_reference), patch.object(run, "rust_once", write_rust):
+            with self.assertRaisesRegex(RuntimeError, "mismatch"):
+                run.verify_planes(args, "avif-decode", None, (3, 3))
+            frame = frame[:-2]
+            with self.assertRaisesRegex(RuntimeError, "plane size"):
+                run.verify_planes(args, "avif-decode", None, (3, 3))
+
     def test_warmup_is_discarded(self):
         args = SimpleNamespace(warmup=2, runs=3)
         with patch.object(run, "once", side_effect=[(None, n) for n in range(5)]):
@@ -179,12 +200,66 @@ class Reference(unittest.TestCase):
         self.assertEqual(data["comparison"][case], run.compare_core(data["summary"][case], rust))
         for impl in [data, data["rust"]]:
             sample, = impl["measurements"][case]
+            self.assertEqual((sample["format"], sample["bit_depth"]), ("yuv420p", 8))
             self.assertEqual(len(sample["runs"]), 2)
             for r in sample["runs"]:
                 self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
                 self.assertEqual(r["output_bytes"], 129 * 97 * 3)
                 self.assertGreater(r["native_calls"], 0)
                 self.assertNotIn("peak_rss_kib", r)
+
+    @unittest.skipUnless(run.RUST_DECODERS["avif-decode"].is_file(), "build the AVIF decoder worker")
+    def test_p6_generated_color_ranges_and_odd_edges(self):
+        import p6
+
+        expected = []
+        for fmt in ("yuv420p10le", "yuv444p"):
+            for kind, nclx in (("gradient", [1, 13, 6, 1]), ("limited", [1, 1, 1, 0])):
+                sample = self.root / f"private-{fmt}-{kind}.avif"
+                p6.avif(sample, fmt, 129, 97, kind)
+                expected.append((fmt, nclx))
+        case = "avif-decode"
+        data = self.cli("--compare-rust", "--case", case, "--corpus", self.root,
+                        "--warmup", "0", "--runs", "1")
+        samples = data["rust"]["measurements"][case]
+        self.assertEqual([(s["format"], s["nclx"]) for s in samples], expected)
+
+    @unittest.skipUnless(run.RUST_DECODERS["avif-decode"].is_file(), "build the AVIF decoder worker")
+    def test_paired_avif_native_depth_and_chroma_from_corpus(self):
+        case = "avif-decode"
+        formats = [("yuv420p10le", 10), ("yuv444p", 8)]
+        for fmt, depth in formats:
+            sample = self.root / f"private-{fmt}.avif"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                            f"testsrc2=size=128x96:rate=1,format={fmt}", "-frames:v", "1",
+                            "-pix_fmt", fmt, "-c:v", "libaom-av1", "-cpu-used", "6", "-threads", "1",
+                            "-still-picture", "1", sample], check=True)
+            # Verify that the reference plane packet holds the actual source
+            # samples, rather than a downsampled or truncated reconstruction.
+            expected = subprocess.check_output(["ffmpeg", "-v", "error", "-c:v", "libaom-av1",
+                                                "-threads", "1", "-i", sample, "-frames:v", "1",
+                                                "-pix_fmt", fmt, "-f", "rawvideo", "pipe:1"])
+            with sample.open("rb") as source, tempfile.TemporaryFile() as planes:
+                args = SimpleNamespace(warnings=set(), quality=80, threads=1)
+                run.once(args, case, source, (128, 96), planes, "verify-native")
+                planes.seek(7)
+                self.assertEqual(planes.read(2), bytes([depth, int(fmt == "yuv444p")]))
+                self.assertEqual(planes.read(), expected)
+        data = self.cli("--compare-rust", "--case", case, "--corpus", self.root,
+                        "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["verified"], ["RGB8", "I010", "I444", "NCLX"])
+        self.assertNotIn("encode_chroma", data["settings"])
+        self.assertEqual(data["settings"]["codec_threads"], 1)
+        for impl in (data, data["rust"]):
+            samples = impl["measurements"][case]
+            self.assertEqual([(s["format"], s["bit_depth"]) for s in samples], formats)
+            for sample in samples:
+                self.assertEqual(len(sample["nclx"]), 4)
+                trial, = sample["runs"]
+                self.assertGreater(trial["native_ns"], 0)
+                self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
+                self.assertEqual(trial["output_bytes"], 128*96*3)
+                self.assertGreaterEqual(trial["core_peak_bytes"], 128*96*3)
 
     @unittest.skipUnless(run.RUST_WORKERS["avif-decode"].is_file(), "build the optional Rust comparison worker")
     def test_limited_range_verification_preserves_source_profile(self):
@@ -270,7 +345,8 @@ class Reference(unittest.TestCase):
         self.assertGreater(scores["psnr_db"], 0)
         self.assertLess(scores["ssim"], 1)
         self.assertEqual(len(rust["runs"]), 2)
-        padded_i420 = ((w+1) & ~1) * ((h+1) & ~1) * 3//2
+        minimum = 64 if case == "heic-encode" else 0
+        padded_i420 = max(minimum, (w+1) & ~1) * max(minimum, (h+1) & ~1) * 3//2
         for r in rust["runs"]:
             self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
             self.assertGreater(r["native_calls"], 0)
@@ -335,19 +411,18 @@ class Reference(unittest.TestCase):
         pictures = data["samples"]
         self.assertEqual([(p["width"], p["height"]) for p in pictures],
                          [(1, 1), (32, 32), (49, 98), (63, 64)])
-        # Different builds of x265 can produce different bytes or quality.
-        # If every case matches, review and retire the documented gap.
-        self.assertTrue(any(not p["files_identical"] for p in pictures))
         for picture in pictures:
-            for key in ("reference", "rust"):
-                self.assertGreater(picture[key]["file_bytes"], 0)
-                self.assertLessEqual(picture[key]["ssim"], 1.0)
+            self.assertTrue(picture["files_identical"])
+            self.assertEqual(picture["reference"], picture["rust"])
+            self.assertGreater(picture["rust"]["file_bytes"], 0)
+            self.assertLessEqual(picture["rust"]["ssim"], 1.0)
 
     @unittest.skipUnless(run.RUST_ENCODERS["heic-encode"].is_file(), "build the HEIC encoder worker")
-    def test_heic_benchmark_rejects_undersized_images(self):
-        msg = self.cli("--synthetic", "63x64", "--compare-rust", "--case", "heic-encode", success=False)
-        self.assertIn("at least 64", msg)
-        self.assertFalse(self.output.exists())
+    def test_heic_paired_small_pictures(self):
+        for size in [(31, 32), (63, 64)]:
+            with self.subTest(size=size):
+                self.assert_paired_encoding("heic-encode", size, "noise", "x265", "hevc")
+                self.output.unlink()
 
     def test_rust_encode_rejects_unmatched_settings(self):
         for case in run.RUST_ENCODERS:

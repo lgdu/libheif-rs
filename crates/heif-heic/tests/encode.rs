@@ -18,6 +18,9 @@ fn hevc_ispe_odd_size_and_visible_aperture() {
         (121, 99),
         (1, 1),
         (31, 64),
+        (32, 32),
+        (49, 98),
+        (63, 64),
         (64, 31),
         (64, 64),
         (95, 96),
@@ -68,6 +71,42 @@ fn hevc_ispe_odd_size_and_visible_aperture() {
             }
         );
     }
+}
+
+#[test]
+fn mixed_sizes_are_stable_across_concurrent_encoders() {
+    // Each worker alternates 16, 32 and 64 pixel CTUs. The first three
+    // images share 64x64 storage, so padding cannot select the CTU.
+    let cases = [
+        (1, 1),
+        (32, 32),
+        (64, 64),
+        (64, 31),
+        (49, 98),
+        (65, 65),
+        (17, 80),
+        (63, 64),
+        (96, 64),
+    ]
+    .map(|(w, h)| {
+        let rgb = pixels(w, h);
+        let file = encode(&rgb, w, h, 80).unwrap();
+        (w, h, rgb, file)
+    });
+    let start = std::sync::Barrier::new(3);
+    std::thread::scope(|scope| {
+        for worker in 0..3 {
+            let (cases, start) = (&cases, &start);
+            scope.spawn(move || {
+                start.wait();
+                for i in 0..cases.len() {
+                    let (w, h, rgb, expected) = &cases[(worker + i) % cases.len()];
+                    let file = encode(rgb, *w, *h, 80).unwrap();
+                    assert!(file == *expected, "output changed at {w}x{h}");
+                }
+            });
+        }
+    });
 }
 
 #[test]

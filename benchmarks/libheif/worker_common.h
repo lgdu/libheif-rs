@@ -83,10 +83,10 @@ struct Task {
              name != "avif-encode" && name != "avif-decode")) {
             throw BenchError("invalid worker arguments");
         }
-        if (mode == "verify420") {
+        if (mode == "verify420" || mode == "verify-native") {
             if (encoding() || fd < 0 || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
-                throw BenchError("invalid I420 verification request");
+                throw BenchError("invalid plane verification request");
             }
         } else if (mode == "limited") {
             if (!encoding() || fd < 0 || width <= 0 || height <= 0 ||

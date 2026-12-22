@@ -50,14 +50,22 @@ int heif_rs_x265(uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned 
     (void)timing;
     if (!pixels || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || threads < 1 || threads > 64) return -1;
-    // Rust replicates the last visible row and column in each plane. Use
-    // CTU 64 even for small pictures: x265 requires a common CTU size for
-    // all encoders in one process. Never call process-wide x265_cleanup.
+    // Rust replicates the last visible row and column in each plane.
     unsigned width = w < 64 ? 64 : (w + 1u) & ~1u;
     unsigned height = h < 64 ? 64 : (h + 1u) & ~1u;
     if ((uint64_t)width * height > 142606336) return -1;
     size_t luma = (size_t)width * height;
     if (size != luma + luma / 2) return -1;
+
+    // libheif chooses CTU from the visible dimensions, before padding.
+    // x265 2.5 release notes, Encoder enhancements #4, document per-instance
+    // CU sizes despite the older warning still present in x265.h. Use this
+    // from the tested 3.5 ABI onwards. Never call process-wide x265_cleanup.
+    const char *ctu = "64";
+#if X265_BUILD >= 199
+    unsigned shorter = w < h ? w : h;
+    if (shorter < 64) ctu = shorter < 32 ? "16" : "32";
+#endif
 
     const x265_api *api;
     NATIVE(api = x265_api_get(8));
@@ -85,7 +93,7 @@ int heif_rs_x265(uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned 
     char pools[8] = "none";
     if (threads > 1) snprintf(pools, sizeof(pools), "%u", threads - 1);
     const char *settings[][2] = {
-        {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", "64"},
+        {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
         {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", "full"}, {"colorprim", "1"},
         {"transfer", "13"}, {"colormatrix", "6"}, {"tu-intra-depth", "2"},

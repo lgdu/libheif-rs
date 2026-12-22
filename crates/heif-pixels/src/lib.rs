@@ -7,11 +7,37 @@ mod color;
 mod i420;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 
-/// Shared ceiling for an 8-bit picture before any container crop.
+/// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
 
-/// A single live I420 picture. Return only visible, initialized samples
-/// for each row. Chroma rows and columns use ceiling division by two.
+/// Sampling and storage of three full-resolution or subsampled Y, U, V planes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// 8-bit 4:2:0.
+    I420,
+    /// 10-bit 4:2:0, one 16-bit word per sample.
+    I420p10,
+    /// 8-bit 4:4:4.
+    I444,
+}
+
+impl Format {
+    pub fn bit_depth(self) -> u8 {
+        if self == Self::I420p10 { 10 } else { 8 }
+    }
+
+    pub fn bytes_per_sample(self) -> usize {
+        if self == Self::I420p10 { 2 } else { 1 }
+    }
+
+    /// Round up after dividing each luma dimension by this value.
+    pub fn chroma_divisor(self) -> usize {
+        if self == Self::I444 { 1 } else { 2 }
+    }
+}
+
+/// A single live YUV picture. Return only visible, initialized rows as
+/// bytes. 10-bit samples occupy the low bits of native-endian u16 words.
 pub trait Planes {
     fn row(&self, plane: usize, row: usize) -> &[u8];
 }
@@ -33,13 +59,14 @@ pub struct Image {
     pub rgb: Vec<u8>,
 }
 
-/// The normal output is RGB8. The benchmark can additionally request the
-/// visible I420 rows for byte comparison in a separate validation process.
+/// Decoded bytes, either packed RGB8 or visible Y, U, V rows.
+/// In both cases format describes the original decoder frame.
 pub struct Output {
     pub width: u32,
     pub height: u32,
     pub bytes: Vec<u8>,
     pub color: Nclx,
+    pub format: Format,
 }
 
 impl Output {
@@ -68,6 +95,19 @@ pub fn render(
     color: Nclx,
     planar: bool,
 ) -> Result<Output, PixelError> {
+    render_format(planes, width, height, color, planar, Format::I420)
+}
+
+/// Convert a live frame or copy its visible planes in Y, U, V order.
+/// The packed planar representation uses little-endian words for 10 bits.
+pub fn render_format(
+    planes: &impl Planes,
+    width: u32,
+    height: u32,
+    color: Nclx,
+    planar: bool,
+    format: Format,
+) -> Result<Output, PixelError> {
     if width == 0 || height == 0 || width.checked_mul(height).ok_or(PixelError::Limit)? > MAX_PIXELS
     {
         return Err(PixelError::Limit);
@@ -75,28 +115,37 @@ pub fn render(
     let (w, h) = (width as usize, height as usize);
     let bytes = if planar {
         let mut pixels = Vec::new();
+        let div = format.chroma_divisor();
+        let bytes = format.bytes_per_sample();
         pixels
-            .try_reserve_exact(w * h + 2 * w.div_ceil(2) * h.div_ceil(2))
+            .try_reserve_exact(bytes * (w * h + 2 * w.div_ceil(div) * h.div_ceil(div)))
             .map_err(|_| PixelError::Limit)?;
         for i in 0..3 {
-            let scale = if i == 0 { 1 } else { 2 };
+            let scale = if i == 0 { 1 } else { div };
             for y in 0..h.div_ceil(scale) {
                 let row = planes.row(i, y);
-                if row.len() != w.div_ceil(scale) {
+                if row.len() != bytes * w.div_ceil(scale) {
                     return Err(PixelError::Layout);
                 }
-                pixels.extend_from_slice(row);
+                if cfg!(target_endian = "big") && bytes == 2 {
+                    for word in row.chunks_exact(2) {
+                        pixels.extend_from_slice(&[word[1], word[0]]);
+                    }
+                } else {
+                    pixels.extend_from_slice(row);
+                }
             }
         }
         pixels
     } else {
-        color::rgb(planes, w, h, color)?
+        color::rgb(planes, w, h, color, format)?
     };
     Ok(Output {
         width,
         height,
         bytes,
         color,
+        format,
     })
 }
 

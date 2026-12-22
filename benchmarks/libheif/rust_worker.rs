@@ -21,7 +21,10 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    if !matches!(mode.as_str(), "time" | "heap" | "verify420") {
+    if !matches!(
+        mode.as_str(),
+        "time" | "heap" | "verify420" | "verify-native"
+    ) {
         return Err("invalid worker mode".into());
     }
     let threads = args.next().ok_or("missing threads")?.parse()?;
@@ -30,10 +33,13 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
     io::stdin().lock().read_to_end(&mut input)?;
     let mut stats = bench::Timing::default();
     let timer = (mode == "time").then_some(&mut stats);
-    let planar = mode == "verify420";
+    let planar = matches!(mode.as_str(), "verify420" | "verify-native");
     let heap = mode == "heap";
     let (result, elapsed) = meter::measure(heap, || bench::decode(&input, threads, planar, timer));
     let frame = result?;
+    if mode == "verify420" && frame.format != heif_pixels::Format::I420 {
+        return Err("expected 8-bit I420".into());
+    }
     let (peak, count) = meter::stats(heap, &frame.bytes)?;
     if emit {
         let mut out = io::stdout().lock();
@@ -42,6 +48,12 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             out.write_all(&frame.color.transfer.to_be_bytes())?;
             out.write_all(&frame.color.matrix.to_be_bytes())?;
             out.write_all(&[u8::from(frame.color.full_range)])?;
+            if mode == "verify-native" {
+                out.write_all(&[
+                    frame.format.bit_depth(),
+                    u8::from(frame.format == heif_pixels::Format::I444),
+                ])?;
+            }
         }
         out.write_all(&frame.bytes)?;
     } else {

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Shared 8-bit I420 to RGB conversion for HEIC and AVIF"
+description = "Shared 8/10-bit YUV and RGB conversion for HEIC and AVIF"
 publish = false
 
 [dependencies]

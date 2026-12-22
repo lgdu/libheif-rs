@@ -17,10 +17,19 @@ const fn mask(block: usize, channel: usize) -> [i8; 32] {
 }
 
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coeff: [i32; 4]) {
-    let n = y.len() / 32 * 32;
-    assert_eq!(dst.len(), 3 * y.len());
-    assert!(u.len() >= y.len().div_ceil(2) && v.len() >= y.len().div_ceil(2));
+pub(super) unsafe fn row<const TEN: bool>(
+    dst: &mut [u8],
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+) {
+    let bytes = if TEN { 2 } else { 1 };
+    let width = y.len() / bytes;
+    let n = width / 32 * 32;
+    assert_eq!(dst.len(), 3 * width);
+    let chroma = width.div_ceil(2) * bytes;
+    assert!(u.len() >= chroma && v.len() >= chroma);
     let [r, gu, gv, b] = coeff;
     // SAFETY: the caller checks AVX2 support. Each iteration accesses 32
     // luma samples, 16 samples of each chroma channel and 96 output bytes.
@@ -30,16 +39,23 @@ pub(super) unsafe fn row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coeff: [i
         let red = _mm256_set1_epi16(r as i16);
         let blue = _mm256_set1_epi16(b as i16);
         let green = _mm256_set1_epi32((gu & 0xffff) | (gv << 16));
+        let load16 = |ptr: *const u8| {
+            if TEN {
+                _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.cast()))
+            } else {
+                _mm256_cvtepu8_epi16(_mm_loadu_si128(ptr.cast()))
+            }
+        };
         for x in (0..n).step_by(32) {
-            let y8 = _mm256_loadu_si256(y.as_ptr().add(x).cast());
-            let cb = _mm256_sub_epi16(
-                _mm256_cvtepu8_epi16(_mm_loadu_si128(u.as_ptr().add(x / 2).cast())),
-                center,
-            );
-            let cr = _mm256_sub_epi16(
-                _mm256_cvtepu8_epi16(_mm_loadu_si128(v.as_ptr().add(x / 2).cast())),
-                center,
-            );
+            let y8 = if TEN {
+                let ptr = y.as_ptr().add(x * 2);
+                let packed = _mm256_packus_epi16(load16(ptr), load16(ptr.add(32)));
+                _mm256_permute4x64_epi64::<0xd8>(packed)
+            } else {
+                _mm256_loadu_si256(y.as_ptr().add(x).cast())
+            };
+            let cb = _mm256_sub_epi16(load16(u.as_ptr().add(x / 2 * bytes)), center);
+            let cr = _mm256_sub_epi16(load16(v.as_ptr().add(x / 2 * bytes)), center);
 
             // Rounded multiply-high with seven extra input bits is exactly
             // (chroma * coefficient + 128) >> 8. Green needs a 32-bit sum.
@@ -67,7 +83,13 @@ pub(super) unsafe fn row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coeff: [i
             store_rgb(dst.as_mut_ptr().add(3 * x), red, green, blue);
         }
     }
-    super::full_row(&mut dst[3 * n..], &y[n..], &u[n / 2..], &v[n / 2..], coeff);
+    super::full_row::<TEN>(
+        &mut dst[3 * n..],
+        &y[n * bytes..],
+        &u[n / 2 * bytes..],
+        &v[n / 2 * bytes..],
+        coeff,
+    );
 }
 
 // Safety: AVX2 must be available and out must have 96 writable bytes.
@@ -93,39 +115,71 @@ unsafe fn store_rgb(out: *mut u8, red: __m256i, green: __m256i, blue: __m256i) {
 }
 
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn limited(
+pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
     dst: &mut [u8],
     y: &[u8],
     u: &[u8],
     v: &[u8],
     [r, gu, gv, b]: [f32; 4],
+    full: bool,
 ) {
-    let n = y.len() / 32 * 32;
-    assert_eq!(dst.len(), 3 * y.len());
-    assert!(u.len() >= y.len().div_ceil(2) && v.len() >= y.len().div_ceil(2));
-    // SAFETY: the caller checks AVX2. Each 32-pixel block consumes four
-    // groups of 8 luma bytes and 4 chroma pairs, writing exactly 96 bytes.
+    let bytes = if TEN { 2 } else { 1 };
+    let div = if SUB { 2 } else { 1 };
+    let width = y.len() / bytes;
+    let n = width / 32 * 32;
+    let chroma = width.div_ceil(div) * bytes;
+    assert_eq!(dst.len(), 3 * width);
+    assert!(u.len() >= chroma && v.len() >= chroma);
+    // SAFETY: the caller checks AVX2. Each group reads exactly 8 luma
+    // samples and 4 or 8 chroma samples per channel, with unaligned loads.
+    // Each output block holds all 96 bytes produced by store_rgb.
     unsafe {
-        let floats = |values| _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(values));
-        let chroma = |ptr: *const u8| {
-            let four = _mm_cvtsi32_si128(ptr.cast::<i32>().read_unaligned());
-            let samples = floats(_mm_unpacklo_epi8(four, four));
-            _mm256_mul_ps(
-                _mm256_sub_ps(samples, _mm256_set1_ps(128.0)),
-                _mm256_set1_ps(1.1429),
-            )
+        let scale = if TEN { 4.0 } else { 1.0 };
+        let load = |p: *const u8, double: bool| {
+            let values = match (TEN, double) {
+                (true, true) => {
+                    let four = _mm_loadl_epi64(p.cast());
+                    _mm256_cvtepu16_epi32(_mm_unpacklo_epi16(four, four))
+                }
+                (true, false) => _mm256_cvtepu16_epi32(_mm_loadu_si128(p.cast())),
+                (false, true) => {
+                    let four = _mm_cvtsi32_si128(p.cast::<i32>().read_unaligned());
+                    _mm256_cvtepu8_epi32(_mm_unpacklo_epi8(four, four))
+                }
+                (false, false) => _mm256_cvtepu8_epi32(_mm_loadl_epi64(p.cast())),
+            };
+            _mm256_cvtepi32_ps(values)
         };
-        // Keep the order of the reference's floating point operations,
-        // including rounding only after both green terms have been added.
-        let round = |f| _mm256_cvttps_epi32(_mm256_add_ps(f, _mm256_set1_ps(0.5)));
+        let chroma = |ptr: *const u8| {
+            let c = _mm256_sub_ps(load(ptr, SUB), _mm256_set1_ps(128.0 * scale));
+            if full {
+                c
+            } else {
+                _mm256_mul_ps(c, _mm256_set1_ps(1.1429))
+            }
+        };
+        // Match the reference's order of operations. Shift only after
+        // rounding to a 10-bit RGB integer in the limited-range path.
+        let round = |f| {
+            let rounded = _mm256_cvttps_epi32(_mm256_add_ps(f, _mm256_set1_ps(0.5)));
+            if TEN {
+                _mm256_srai_epi32::<2>(rounded)
+            } else {
+                rounded
+            }
+        };
         let eight = |i: usize| {
-            let luma = floats(_mm_loadl_epi64(y.as_ptr().add(i).cast()));
-            let l = _mm256_mul_ps(
-                _mm256_sub_ps(luma, _mm256_set1_ps(16.0)),
-                _mm256_set1_ps(1.1689),
-            );
-            let cb = chroma(u.as_ptr().add(i / 2));
-            let cr = chroma(v.as_ptr().add(i / 2));
+            let luma = load(y.as_ptr().add(i * bytes), false);
+            let l = if full {
+                luma
+            } else {
+                _mm256_mul_ps(
+                    _mm256_sub_ps(luma, _mm256_set1_ps(16.0 * scale)),
+                    _mm256_set1_ps(1.1689),
+                )
+            };
+            let cb = chroma(u.as_ptr().add(i / div * bytes));
+            let cr = chroma(v.as_ptr().add(i / div * bytes));
             let add = |base, c, d| _mm256_add_ps(base, _mm256_mul_ps(_mm256_set1_ps(c), d));
             [
                 round(add(l, r, cr)),
@@ -147,11 +201,12 @@ pub(super) unsafe fn limited(
             store_rgb(dst.as_mut_ptr().add(3 * x), pack(0), pack(1), pack(2));
         }
     }
-    super::limited_row(
+    super::float_row::<TEN, SUB>(
         &mut dst[3 * n..],
-        &y[n..],
-        &u[n / 2..],
-        &v[n / 2..],
+        &y[n * bytes..],
+        &u[n / div * bytes..],
+        &v[n / div * bytes..],
         [r, gu, gv, b],
+        full,
     );
 }

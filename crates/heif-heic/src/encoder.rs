@@ -32,6 +32,9 @@ impl std::error::Error for EncodeError {}
 /// Uses 8-bit full-range 4:2:0, the x265 medium preset and one frame thread.
 /// Quality is lossy in 0..=100. Each dimension must be in 1..=65535 and
 /// the even, at least 64×64 padded image must fit within [MAX_PIXELS].
+/// With x265 build 199 (3.5) or newer, the shorter visible side selects
+/// coding tree units of 16, 32 or 64 pixels as in libheif. Older builds
+/// keep 64 for all sizes and can produce different files for small images.
 pub fn encode(rgb: &[u8], width: u32, height: u32, quality: u8) -> Result<Vec<u8>, EncodeError> {
     encode_with_threads(rgb, width, height, quality, 1)
 }

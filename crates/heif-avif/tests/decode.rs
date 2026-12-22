@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use heif_avif::{DecodeError, decode, decode_with_threads};
+use heif_avif::{DecodeError, Format, decode, decode_planar, decode_with_threads};
 use heif_core::{Nclx, PrimaryItem};
 use std::borrow::Cow;
 
@@ -34,6 +34,7 @@ fn decode_odd_size_and_release_input() {
     let p = PrimaryItem::parse(&input).unwrap();
     assert!(matches!(p.data, Cow::Borrowed(_)));
     let first = decode(&input).unwrap();
+    let planar = decode_planar(&input).unwrap();
     let threaded = decode_with_threads(&input, 2).unwrap();
     drop(input);
     assert_eq!((first.width, first.height), (5, 3));
@@ -47,6 +48,12 @@ fn decode_odd_size_and_release_input() {
         }
     );
     assert_eq!(first.rgb, threaded.rgb);
+    assert_eq!(planar.format, Format::I420);
+    assert_eq!(planar.source_color, first.source_color);
+    assert_eq!(
+        planar.bytes,
+        hex("0417283b504f6273869b98abbdcfe477615036221174b2e3215f91")
+    );
     assert_eq!(
         first.rgb,
         hex(
@@ -84,4 +91,140 @@ fn reject_incomplete_input_and_recover_from_codec_errors() {
     data[start..].fill(0);
     assert!(matches!(decode(&data), Err(DecodeError::Codec)));
     assert!(decode(&image()).is_ok());
+}
+
+// FFmpeg 7.1.5/libaom 3.12.1, RGB24 byte i = (i * 57) % 256, 5x3.
+// -pix_fmt yuv420p10le or yuv444p -c:v libaom-av1 -cpu-used 6 -threads 1
+// -still-picture 1. Reference RGB24 from libheif 1.23.7 + dav1d 1.5.1,
+// visible raw YUV planes from FFmpeg without color conversion.
+fn i420p10() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413142",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "0001210000002c0000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0a0a0a0000000c6176314381004c0000000013636f6c726e636c780002000200",
+        "02000000001769706d61000000000000000100010401028304000000346d6461",
+        "740a05180864dc043223180000005175c04008772883018a4c87de68e0a1f6de",
+        "20fffc2d8bc1ef2d34ea8e94ec"
+    ))
+}
+
+fn i444() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413141",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "000121000000410000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0808080000000c617631438120000000000013636f6c726e636c780002000200",
+        "02000000001769706d61000000000000000100010401028304000000496d6461",
+        "740a05380864d8203238180000005175c04041ba0c90aa1d30a22edcc99e1a08",
+        "40d5b0d22f6bcd9b3a28a69b62d3c3a3097dce285867e214a5a9e2f4f4770cae",
+        "1842"
+    ))
+}
+
+#[test]
+fn decode_extended_formats_at_odd_sizes() {
+    for (data, format, yuv, rgb) in [
+        (
+            i420p10(),
+            Format::I420p10,
+            "f900d5020902ea00d0023102ed00e7020602fe00c0022c02e400a5023a02b901a202ce01a001ac014e02ba01ba01ba01ba01ba01ba01",
+            "1a4b12a5d69d6984d7153083a3d3a675a66d16470eaac4ff6883d61b4a1e9fd28a73a75f14460597c988779abb",
+        ),
+        (
+            i444(),
+            Format::I444,
+            "3eb68239b48c3bb9813fb18b39a98eae369c9926a0a529a19f26a59c2e9c676c6b66686f626f6b5e7268646e65",
+            "0e3893a2ef2c648bbe063b6399f7097692d2023c7daaf6156288c7004676a6eb066995db033c6996e20d689ecc",
+        ),
+    ] {
+        let planar = decode_planar(&data).unwrap();
+        let single = decode(&data).unwrap();
+        let threaded = decode_with_threads(&data, 2).unwrap();
+        drop(data);
+        assert_eq!((planar.width, planar.height), (5, 3));
+        assert_eq!(planar.format, format);
+        assert_eq!(planar.bytes, hex(yuv));
+        assert_eq!(
+            planar.source_color,
+            Nclx {
+                primaries: 2,
+                transfer: 2,
+                matrix: 2,
+                full_range: false,
+            }
+        );
+        assert_eq!(single.source_color, planar.source_color);
+        assert_eq!(single.rgb, hex(rgb));
+        assert_eq!(threaded.rgb, single.rgb);
+    }
+}
+
+#[test]
+fn verify_pixel_depths_and_optional_pixi() {
+    let mut data = i420p10();
+    let pixi = field(&data, b"pixi");
+    data[pixi + 6] = 8;
+    assert_eq!(
+        decode(&data).unwrap_err(),
+        DecodeError::Unsupported("pixel depth")
+    );
+    data[pixi - 4..pixi].copy_from_slice(b"free");
+    assert_eq!(decode_planar(&data).unwrap().format, Format::I420p10);
+}
+
+#[test]
+fn reject_unsupported_av1_configurations() {
+    let mut data = i444();
+    let config = field(&data, b"av1C");
+    for (profile, flags) in [
+        (0, 0),    // 4:4:4 in profile 0
+        (1, 0x0c), // 4:2:0 in profile 1
+        (1, 0x40), // 10-bit 4:4:4
+        (2, 0x08), // 4:2:2
+        (2, 0x6c), // 12-bit 4:2:0
+        (0, 0x1c), // monochrome
+    ] {
+        data[config + 1] = profile << 5;
+        data[config + 2] = flags;
+        assert_eq!(
+            decode(&data).unwrap_err(),
+            DecodeError::Unsupported("AV1 configuration")
+        );
+    }
+}
+
+#[test]
+fn verify_coded_layout_depth_and_chroma_position() {
+    // The two properties agree on 8-bit 4:2:0, but the coded frame differs.
+    for mut data in [i420p10(), i444()] {
+        let config = field(&data, b"av1C");
+        let pixi = field(&data, b"pixi");
+        data[config + 1..config + 3].copy_from_slice(&[0, 0x0c]);
+        data[pixi + 5..pixi + 8].fill(8);
+        assert_eq!(
+            decode_planar(&data).unwrap_err(),
+            DecodeError::Invalid("av1C and coded format")
+        );
+    }
+    let mut data = i420p10();
+    let config = field(&data, b"av1C");
+    data[config + 2] |= 1;
+    assert_eq!(
+        decode(&data).unwrap_err(),
+        DecodeError::Invalid("av1C and coded format")
+    );
+    data[config + 2] |= 2;
+    assert_eq!(
+        decode(&data).unwrap_err(),
+        DecodeError::Invalid("reserved chroma position")
+    );
 }

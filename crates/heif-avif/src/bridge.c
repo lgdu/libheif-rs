@@ -11,7 +11,8 @@
 typedef struct {
     const uint8_t *planes[3];
     ptrdiff_t stride[2];
-    int width, height, primaries, transfer, matrix, full_range;
+    int width, height, depth, is_444, chroma_position;
+    int primaries, transfer, matrix, full_range;
 } Frame;
 
 static void borrowed(const uint8_t *data, void *cookie) {
@@ -48,12 +49,18 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     }
     if (status < 0) goto close;
     const Dav1dSequenceHeader *seq = picture.seq_hdr;
-    if (seq && seq->still_picture && picture.p.bpc == 8 &&
-        picture.p.layout == DAV1D_PIXEL_LAYOUT_I420) {
+    // Require a real three-plane picture. Report the decoded bit depth and
+    // layout independently of the av1C and pixi metadata validated by Rust.
+    const int is_444 = picture.p.layout == DAV1D_PIXEL_LAYOUT_I444;
+    if (seq && seq->still_picture && !seq->monochrome &&
+        seq->layout == picture.p.layout && picture.p.bpc == 8 + 2 * seq->hbd &&
+        ((seq->profile == 0 && picture.p.layout == DAV1D_PIXEL_LAYOUT_I420) ||
+         (seq->profile == 1 && is_444))) {
         const Frame frame = {
             {picture.data[0], picture.data[1], picture.data[2]},
             {picture.stride[0], picture.stride[1]},
-            picture.p.w, picture.p.h, seq->pri, seq->trc, seq->mtrx, seq->color_range
+            picture.p.w, picture.p.h, picture.p.bpc, is_444, seq->chr,
+            seq->pri, seq->trc, seq->mtrx, seq->color_range
         };
         visit(state, &frame);
     } else {

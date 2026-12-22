@@ -8,6 +8,7 @@ import os
 import platform
 import random
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
+PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le", (8, 1): "yuv444p"}
+PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010", "yuv444p": "I444"}
 NUMA_WARNINGS = {
     "x265 [error]: unable to set thread affinity for NUMA node mask",
     "set_mempolicy: Operation not permitted",
@@ -252,6 +255,39 @@ def rust_once(args, case, stream, size, mode, dest=None):
     return {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
 
 
+def verify_planes(args, case, stream, size):
+    # The legacy HEIC path returns NCLX and visible 8-bit 4:2:0 rows. AVIF
+    # may carry a different layout. Never verify it through a conversion to
+    # I420, as that could conceal differences in chroma or the two low bits.
+    mode = "verify-native" if case == "avif-decode" else "verify420"
+    header_size = 9 if mode == "verify-native" else 7
+    with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
+        once(args, case, stream, size, planes, mode)
+        planes.seek(0)
+        header = planes.read(header_size)
+        if len(header) != header_size:
+            raise RuntimeError("incomplete native plane header")
+        nclx = list(struct.unpack(">HHHB", header[:7]))
+        if args.pattern == "limited" and nclx != [1, 1, 1, 0]:
+            raise RuntimeError("expected a limited-range BT.709 fixture")
+        depth, layout = header[7:] if mode == "verify-native" else (8, 0)
+        fmt = PLANE_FORMATS.get((depth, layout))
+        if not fmt or nclx[3] not in (0, 1):
+            raise RuntimeError("invalid native plane format")
+        w, h = size
+        chroma = w*h if layout == 1 else ((w+1)//2) * ((h+1)//2)
+        expected = header_size + (w*h + 2*chroma) * (2 if depth == 10 else 1)
+        if os.fstat(planes.fileno()).st_size != expected:
+            raise RuntimeError("unexpected native plane size")
+        rust_once(args, case, stream, size, mode, actual)
+        require_same(planes, actual, "Rust NCLX and " + PLANE_LABELS[fmt])
+        return {"format": fmt, "bit_depth": depth, "nclx": nclx}
+
+
+def plane_labels(samples):
+    return sorted({PLANE_LABELS[s["format"]] for s in samples})
+
+
 def measure_core(args, case, stream, size, fixture):
     # Compare full files / valid RGB bytes outside the measurement processes.
     encoding = args.compare_rust and case in RUST_ENCODERS
@@ -276,15 +312,7 @@ def measure_core(args, case, stream, size, fixture):
                         rust_scores = fidelity.check(once, args, case, stream, output, size)
                         if ref_scores != rust_scores:
                             raise RuntimeError(f"{case}: inconsistent reconstruction")
-        if args.compare_rust and not encoding:
-            with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
-                once(args, case, stream, size, planes, "verify420")
-                if args.pattern == "limited":
-                    planes.seek(0)
-                    if planes.read(7) != bytes([0, 1, 0, 1, 0, 1, 0]):
-                        raise RuntimeError("expected a limited-range BT.709 fixture")
-                rust_once(args, case, stream, size, "verify420", actual)
-                require_same(planes, actual, "Rust NCLX and I420")
+        plane_info = verify_planes(args, case, stream, size) if args.compare_rust and not encoding else {}
 
     names = ("rgb", "rust") if args.compare_rust else ("rgb",)
     runs = {key: [] for key in names}
@@ -303,7 +331,7 @@ def measure_core(args, case, stream, size, fixture):
         if index >= 0:
             for name in names:
                 runs[name].append(trials[name])
-    batches = {name: {"input_bytes": os.fstat(stream.fileno()).st_size, "runs": trials}
+    batches = {name: {"input_bytes": os.fstat(stream.fileno()).st_size, "runs": trials, **plane_info}
                for name, trials in runs.items()}
     if encoding:
         batches["rgb"]["reconstruction"] = ref_scores
@@ -375,10 +403,6 @@ def benchmark_sample(args, path, sample_id, results):
             size = load_rgb(raw, path)
         else:
             size = pattern(raw, args.synthetic, args.pattern)
-
-        if args.compare_rust and "heic-encode" in args.case and min(size) < 64:
-            raise RuntimeError("paired HEIC encoding requires both dimensions to be at least 64 "
-                               "for the Rust encoder's fixed 64x64 CTU setting")
 
         for fmt in ("heic", "avif"):
             encode, decode = fmt + "-encode", fmt + "-decode"
@@ -562,10 +586,9 @@ def main():
             rust_summary[case] = rust
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
-        report["verified"] = ["RGB8", "I420", "NCLX"]
         if lane in RUST_ENCODERS:
             fmt = lane.split("-")[0].upper()
-            report["verified"] += [fmt, "FFmpeg/" + fidelity.DECODERS[lane]]
+            report["verified"] = ["RGB8", "I420", "NCLX", fmt, "FFmpeg/" + fidelity.DECODERS[lane]]
             report["settings"]["metrics"] = "RGB8 PSNR, area-weighted RGB8 SSIM (8x8 population)"
             report["settings"]["nclx"] = [1, 13, 6, 1]
             # Both the full file and the independently computed metrics
@@ -578,6 +601,12 @@ def main():
             same_size = all(a["file_bytes"] == b["file_bytes"] for a, b in pairs)
             comparison.update(files_identical=True, quality_pass=same_quality, size_pass=same_size,
                               passed=comparison["passed"] and same_quality and same_size)
+        else:
+            decoded = [s for case in args.case for s in results["rgb"][case]]
+            report["verified"] = ["RGB8", *plane_labels(decoded), "NCLX"]
+            if args.corpus:
+                # Original compressed files are decoded without re-encoding.
+                del report["settings"]["encode_chroma"]
     if args.compare_codecs:
         diagnostic = {}
         for name in ("i420", "direct"):
@@ -609,7 +638,6 @@ def main():
             fmt = case.split("-")[0].upper()
             print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
         for case, comparison in report["comparison"].items():
-            checks = "RGB8, I420 and NCLX"
             if case in RUST_ENCODERS:
                 checks = f"{case.split('-')[0].upper()} files, RGB8, I420 and NCLX"
                 for sample in results["rust"][case]:
@@ -617,6 +645,8 @@ def main():
                     psnr = "inf" if s["psnr_db"] is None else f"{s['psnr_db']:.4f}"
                     print(f"Sample {sample['sample']} both {s['file_bytes']} B, "
                           f"RGB PSNR {psnr} dB, SSIM {s['ssim']:.6f}")
+            else:
+                checks = "RGB8, " + ", ".join(plane_labels(results["rgb"][case])) + " and NCLX"
             print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "
                   f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
                   f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "
