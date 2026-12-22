@@ -159,7 +159,8 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
 }
 
 BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
-    const bool planar = task.mode == "i420", extracting = task.mode == "capture";
+    const bool verify = task.mode == "verify420";
+    const bool planar = task.mode == "i420" || verify, extracting = task.mode == "capture";
     if (extracting) capture::install_decoder();
     const auto start = Clock::now();
     auto ctx = own(heif_context_alloc(), heif_context_free);
@@ -192,9 +193,24 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     if (planar) {
         const auto elapsed = Clock::now() - start;
         if (heif_image_get_chroma_format(image) != heif_chroma_420) throw BenchError("expected I420");
+        size_t length = 0;
+        if (verify) {
+            heif_color_profile_nclx* nclx = nullptr;
+            check(heif_image_get_nclx_color_profile(image, &nclx));
+            auto color = own(nclx, heif_nclx_color_profile_free);
+            for (int field : {int(color->color_primaries), int(color->transfer_characteristics),
+                              int(color->matrix_coefficients)}) {
+                const uint8_t bytes[] = {uint8_t(field >> 8), uint8_t(field)};
+                emit(task.fd, bytes, sizeof(bytes));
+            }
+            const uint8_t full = color->full_range_flag != 0;
+            emit(task.fd, &full, 1);
+            length = 7;
+        }
         for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
             const int scale = channel == heif_channel_Y ? 1 : 2;
-            const int w = task.width / scale, h = task.height / scale;
+            const int w = (task.width + scale - 1) / scale, h = (task.height + scale - 1) / scale;
+            length += static_cast<size_t>(w) * h;
             size_t stride = 0;
             auto* pixels = heif_image_get_plane_readonly2(image, channel, &stride);
             if (!pixels || stride < static_cast<size_t>(w) ||
@@ -204,7 +220,7 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
                 for (int y = 0; y < h; ++y) emit(task.fd, pixels + y * stride, w);
             }
         }
-        return {task.width, task.height, task.i420_size(), elapsed, probe::stats};
+        return {task.width, task.height, length, elapsed, probe::stats};
     }
     size_t stride = 0;
     auto* pixels = heif_image_get_plane_readonly2(image, plane, &stride);
@@ -235,7 +251,7 @@ BenchResult run(const Task& task) {
             probe::decoder(codec.format, codec.decoder);
             codec.decoder = probe::id;
         }
-    } else if (task.mode != "rgb" && task.mode != "capture") {
+    } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();

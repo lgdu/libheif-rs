@@ -83,7 +83,12 @@ struct Task {
              name != "avif-encode" && name != "avif-decode")) {
             throw BenchError("invalid worker arguments");
         }
-        if (mode != "rgb" && (width < 64 || height < 64 || width % 2 || height % 2 ||
+        if (mode == "verify420") {
+            if (name != "avif-decode" || fd < 0 || width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336) {
+                throw BenchError("invalid AVIF verification request");
+            }
+        } else if (mode != "rgb" && (width < 64 || height < 64 || width % 2 || height % 2 ||
                              static_cast<uint64_t>(width) * height > 142606336)) {
             throw BenchError("diagnostics require even dimensions of at least 64 and at most 142606336 pixels");
         }

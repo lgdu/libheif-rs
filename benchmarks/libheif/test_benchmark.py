@@ -15,6 +15,16 @@ import run
 
 
 class Statistics(unittest.TestCase):
+    def test_rust_acceptance_uses_unrounded_independent_budgets(self):
+        ref = {"core_total_ms": 2, "core_peak_bytes": 101, "target_core_ms": 1,
+               "target_core_peak_bytes": 70}
+        for ms, peak, time_ok, heap_ok in [(1, 70, True, True), (1.000001, 70, False, True),
+                                          (0.5, 71, True, False)]:
+            stats = run.compare_core(ref, {"core_total_ms": ms, "core_peak_bytes": peak})
+            self.assertEqual(stats["time_pass"], time_ok)
+            self.assertEqual(stats["heap_pass"], heap_ok)
+            self.assertEqual(stats["passed"], time_ok and heap_ok)
+
     def test_differences_keep_negative_values(self):
         rgb = dict(total_ms=10, peak_rss_mib=20)
         delta = run.differences(rgb, dict(total_ms=9), dict(total_ms=11, peak_rss_mib=21))
@@ -130,6 +140,47 @@ class Reference(unittest.TestCase):
         stats = data["summary"]["heic-decode"]
         self.assertGreater(stats["peak_rss_mib"], 0)
         self.assertFalse(any("target" in key for key in stats))
+
+    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    def test_paired_avif_decode(self):
+        data = self.cli("--compare-rust", "--synthetic", "129x97", "--pattern", "noise",
+                        "--threads", "2", "--warmup", "1", "--runs", "2")
+        self.assertEqual(data["scope"], "avif-core-comparison")
+        case = "avif-decode"
+        self.assertEqual(list(data["summary"]), [case])
+        self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX"])
+        self.assertEqual(data["versions"]["dav1d_runtime"], data["versions"]["rust_dav1d"])
+        rust = data["rust"]["summary"][case]
+        self.assertEqual(rust["core_peak_bytes"], 129 * 97 * 3)
+        self.assertEqual(data["comparison"][case], run.compare_core(data["summary"][case], rust))
+        for impl in [data, data["rust"]]:
+            sample, = impl["measurements"][case]
+            self.assertEqual(len(sample["runs"]), 2)
+            for r in sample["runs"]:
+                self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
+                self.assertEqual(r["output_bytes"], 129 * 97 * 3)
+                self.assertGreater(r["native_calls"], 0)
+                self.assertNotIn("peak_rss_kib", r)
+
+    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    def test_rust_corpus_uses_only_avif_and_rejects_unsupported_items(self):
+        path = self.fixture("avif")
+        self.fixture("heic")
+        opts = ["--corpus", self.root, "--compare-rust", "--warmup", "0", "--runs", "1"]
+        data = self.cli(*opts)
+        sample, = data["rust"]["measurements"]["avif-decode"]
+        self.assertEqual(sample["input_bytes"], path.stat().st_size)
+        self.output.unlink()
+        # A primary item without a compatible brand must not get a pass.
+        path.write_bytes(path.read_bytes().replace(b"avif", b"mif1", 2))
+        self.cli(*opts, success=False)
+        self.assertFalse(self.output.exists())
+
+    def test_rust_rejects_other_cases(self):
+        msg = self.cli("--synthetic", "64x64", "--compare-rust", "--case", "heic-decode",
+                       success=False)
+        self.assertIn("avif-decode", msg)
+        self.assertFalse(self.output.exists())
 
     def test_codec_comparison(self):
         data = self.cli("--synthetic", "160x96", "--pattern", "noise", "--compare-codecs",

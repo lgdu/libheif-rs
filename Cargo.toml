@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/heif-core"]
+members = ["crates/heif-core", "crates/heif-avif"]
+default-members = ["crates/heif-core"]
 resolver = "3"
 
 [workspace.package]

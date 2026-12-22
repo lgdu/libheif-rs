@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = ROOT / "target/libheif-bench/heif-worker"
 DIRECT = WORKER.with_name("codec-worker")
+RUST = ROOT / "target/release/examples/avif-worker"
 CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
@@ -37,6 +38,8 @@ def arguments():
                         help="synthetic gradient/checkerboard or seeded RGB noise")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--core-only", action="store_true", help="libheif self time and live heap (default)")
+    scope.add_argument("--compare-rust", action="store_true",
+                       help="paired libheif and Rust AVIF decode, checking I420, NCLX and RGB8")
     scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
     scope.add_argument("--compare-codecs", action="store_true",
                        help="diagnostic RGB8, I420 and direct codec trials")
@@ -62,6 +65,10 @@ def arguments():
             args.synthetic = (w, h)
         except ValueError:
             parser.error("expected positive WIDTHxHEIGHT up to 142606336 pixels")
+    if args.compare_rust:
+        if args.case and set(args.case) != {"avif-decode"}:
+            parser.error("--compare-rust supports only --case avif-decode")
+        args.case = ["avif-decode"]
     args.case = list(dict.fromkeys(args.case or CASES))
     args.warnings = set()
     return args
@@ -199,6 +206,33 @@ def require_same(a, b, description):
             return
 
 
+def rust_once(args, stream, size, mode, dest=None):
+    stream.seek(0)
+    command = [RUST, mode, str(args.threads)]
+    if dest is not None:
+        command.append("emit")
+    p = subprocess.run(command, stdin=stream, stdout=dest or subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode or p.stderr:
+        # Native diagnostics could contain input or machine details.
+        raise RuntimeError(f"Rust AVIF {mode} failed, check supported image features and worker build")
+    if dest is not None:
+        return
+    try:
+        w, h, length, ns, native, calls, peak, allocations = map(int, p.stdout.split())
+    except ValueError:
+        raise RuntimeError("invalid Rust worker response") from None
+    if (w, h) != size or length != w * h * 3 or ns <= 0:
+        raise RuntimeError("invalid Rust RGB8 output")
+    if mode == "time":
+        if not 0 < native < ns or calls <= 0 or peak or allocations:
+            raise RuntimeError("invalid Rust native timing")
+        return {"core_ns": ns - native, "operation_ns": ns, "native_ns": native,
+                "caller_ns": 0, "native_calls": calls, "output_bytes": length}
+    if peak < length or allocations <= 0 or native or calls:
+        raise RuntimeError("invalid Rust heap tracking")
+    return {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
+
+
 def measure_core(args, case, stream, size, fixture):
     # Compare full files / valid RGB bytes outside the measurement processes.
     with tempfile.TemporaryFile() as decoded:
@@ -211,19 +245,35 @@ def measure_core(args, case, stream, size, fixture):
             with tempfile.TemporaryFile() as output:
                 once(args, case, stream, size, output, mode)
                 require_same(reference, output, f"{case} {mode} output")
+            if args.compare_rust:
+                with tempfile.TemporaryFile() as output:
+                    rust_once(args, stream, size, mode, output)
+                    require_same(reference, output, f"Rust {mode} RGB8")
+        if args.compare_rust:
+            with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
+                once(args, case, stream, size, planes, "verify420")
+                rust_once(args, stream, size, "verify420", actual)
+                require_same(planes, actual, "Rust NCLX and I420")
 
-    runs = []
+    names = ("rgb", "rust") if args.compare_rust else ("rgb",)
+    runs = {key: [] for key in names}
     for index in range(-args.warmup, args.runs):
-        # No allocator tracing in the timing process. Never subtract RSS peaks.
-        trial = {}
+        # Alternate implementation order independently of instrumentation order.
+        trials = {key: {} for key in names}
         for mode in (("time", "heap") if index % 2 == 0 else ("heap", "time")):
-            _, metrics = once(args, case, stream, size, mode=mode)
-            if metrics["output_bytes"] != length:
-                raise RuntimeError(f"{case}: inconsistent output size")
-            trial.update(metrics)
+            for name in (names if index % 2 == 0 else names[::-1]):
+                if name == "rust":
+                    metrics = rust_once(args, stream, size, mode)
+                else:
+                    _, metrics = once(args, case, stream, size, mode=mode)
+                if metrics["output_bytes"] != length:
+                    raise RuntimeError(f"{case}: inconsistent output size")
+                trials[name].update(metrics)
         if index >= 0:
-            runs.append(trial)
-    return runs
+            for name in names:
+                runs[name].append(trials[name])
+    return {name: {"input_bytes": os.fstat(stream.fileno()).st_size, "runs": trials}
+            for name, trials in runs.items()}
 
 
 def compare(args, case, stream, size, fixture):
@@ -265,9 +315,10 @@ def benchmark_sample(args, path, sample_id, results):
     def record(case, stream, size, fixture=None):
         if args.compare_codecs:
             batches = compare(args, case, stream, size, fixture)
+        elif args.core_only:
+            batches = measure_core(args, case, stream, size, fixture)
         else:
-            runs = (measure_core(args, case, stream, size, fixture) if args.core_only
-                    else measure(args, case, stream, size))
+            runs = measure(args, case, stream, size)
             batches = {"rgb": {"input_bytes": os.fstat(stream.fileno()).st_size,
                                "runs": runs}}
         for mode, batch in batches.items():
@@ -334,6 +385,16 @@ def summarize(samples):
     return result
 
 
+def compare_core(reference, rust):
+    time_pass = rust["core_total_ms"] <= reference["target_core_ms"]
+    heap_pass = rust["core_peak_bytes"] <= reference["target_core_peak_bytes"]
+    return {
+        "speedup": reference["core_total_ms"] / rust["core_total_ms"],
+        "peak_reduction_fraction": 1 - rust["core_peak_bytes"] / reference["core_peak_bytes"],
+        "time_pass": time_pass, "heap_pass": heap_pass, "passed": time_pass and heap_pass,
+    }
+
+
 def differences(rgb, i420, direct):
     """Differences of independent process peaks are not allocation counts."""
     time = rgb["total_ms"]
@@ -381,14 +442,26 @@ def main():
         raise RuntimeError("output exists, choose a new --output file")
     output.parent.mkdir(parents=True, exist_ok=True)
     versions = dict(line.split("\t", 1) for line in invoke(["info"], args.warnings).splitlines())
+    if args.compare_rust:
+        if not RUST.is_file():
+            raise RuntimeError("build with cargo build --release --locked -p heif-avif "
+                               "--features bench --example avif-worker")
+        info = invoke(["info"], args.warnings, RUST).strip().split("\t")
+        if len(info) != 3 or info[0] != versions["dav1d_runtime"]:
+            raise RuntimeError("expected Rust and libheif workers with matching dav1d versions")
+        versions["rust_dav1d"], versions["rust_full_range_kernel"], versions["rustc"] = info
     mode = "corpus" if args.corpus else "rgb-dir" if args.rgb_dir else "synthetic-v1"
     if args.pattern == "noise":
         mode = "synthetic-noise-v1"
     commit = revision()
     scope = "libheif-core" if args.core_only else "codec-diagnostic" if args.compare_codecs else "end-to-end"
+    if args.compare_rust:
+        scope = "avif-core-comparison"
     print(f"libheif {versions['libheif']}   {scope}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
     modes = ("rgb", "i420", "direct") if args.compare_codecs else ("rgb",)
+    if args.compare_rust:
+        modes = ("rgb", "rust")
     results = {name: {case: [] for case in args.case} for name in modes}
     for number, path in enumerate(files, start=1):
         if len(files) > 1 and sys.stderr.isatty():
@@ -416,6 +489,14 @@ def main():
         "settings": settings,
         "summary": summary, "measurements": results["rgb"],
     }
+    if args.compare_rust:
+        case = "avif-decode"
+        rust = summarize(results["rust"][case])
+        del rust["target_core_ms"], rust["target_core_peak_bytes"]
+        comparison = compare_core(summary[case], rust)
+        report["rust"] = {"summary": {case: rust}, "measurements": results["rust"]}
+        report["comparison"] = {case: comparison}
+        report["verified"] = ["RGB8", "I420", "NCLX"]
     if args.compare_codecs:
         diagnostic = {}
         for name in ("i420", "direct"):
@@ -442,6 +523,12 @@ def main():
         for case, s in summary.items():
             print(f"{case:14} {s['samples']:6d} {s['total_ms']:12.3f} {s['p50_ms']:12.3f}"
                   f" {s['p95_ms']:12.3f} {s['peak_rss_mib']:12.3f}")
+    if args.compare_rust:
+        print(f"Rust AVIF      {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
+        print(f"RGB8, I420 and NCLX identical. Speedup {comparison['speedup']:.3f}x, "
+              f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
+              f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "
+              f"heap {'PASS' if comparison['heap_pass'] else 'MISS'}")
     if args.compare_codecs:
         print("All codec inputs checked. Times in ms, peak RSS in MiB.")
         print(f"{'case':14} {'RGB ms':>10} {'I420 ms':>10} {'direct ms':>10}"

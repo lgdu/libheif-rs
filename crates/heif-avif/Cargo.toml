@@ -1,0 +1,24 @@
+[package]
+name = "heif-avif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Single-image AVIF decoding from borrowed HEIF data and dav1d planes"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+
+[features]
+bench = []
+
+[[example]]
+name = "avif-worker"
+required-features = ["bench"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
