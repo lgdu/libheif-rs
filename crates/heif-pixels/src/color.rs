@@ -7,6 +7,7 @@ use heif_core::Nclx;
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+pub(crate) mod wide;
 
 pub(super) fn vectorized() -> bool {
     #[cfg(target_arch = "x86_64")]

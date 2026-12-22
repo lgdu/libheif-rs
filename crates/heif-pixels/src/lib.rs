@@ -4,13 +4,17 @@
 use heif_core::Nclx;
 
 mod color;
+pub use color::wide::{WideFormat, WideImage};
 mod encode;
 pub use encode::{
     ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr, valid_ten,
     valid_twelve,
 };
 mod i420;
+mod sampling;
+mod scale;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
+pub use sampling::ChromaFilter;
 
 /// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
@@ -331,6 +335,32 @@ pub struct PlanarImage {
     pub source_color: Nclx,
     pub format: Format,
     pub bytes: Vec<u8>,
+}
+
+impl PlanarImage {
+    // Public fields allow manually constructed images. Check the entire
+    // packed layout before selecting samples or allocating a destination.
+    fn validate(&self) -> Result<(), PixelError> {
+        let len = PlanarInfo::required_bytes(self.width, self.height, self.format)
+            .ok_or(PixelError::Limit)?;
+        if self.bytes.len() != len
+            || (self.format.bit_depth() == 10 && !valid_ten(&self.bytes))
+            || (self.format.bit_depth() == 12 && !valid_twelve(&self.bytes))
+        {
+            return Err(PixelError::Layout);
+        }
+        Ok(())
+    }
+}
+
+fn reserve_pixels(size: usize) -> Result<Vec<u8>, PixelError> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| PixelError::Limit)?;
+    #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+    prepare_pages(&mut bytes.spare_capacity_mut()[..size]);
+    Ok(bytes)
 }
 
 /// Decoded bytes, either packed RGB8 or visible Y, U, V rows.

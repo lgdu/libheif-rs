@@ -34,6 +34,8 @@ ENCODE_MODES = (("yuv420p10le", False), ("yuv420p10le", True), ("rgb24", True), 
 NEW_LAYOUTS = ("gray", "gray10le", "yuv422p", "yuv422p10le")
 NATIVE_FORMATS = (*NEW_LAYOUTS, "yuv444p", "yuv444p10le")
 TWELVE_BIT = ("gray12le", "yuv420p12le", "yuv422p12le", "yuv444p12le")
+TEN_BIT = ("gray10le", "yuv420p10le", "yuv422p10le", "yuv444p10le")
+WIDE_INPUTS = ((TEN_BIT, ((640, 360, "limited"),)), (TWELVE_BIT, ((641, 361, "gradient"),)))
 ODD_PICTURES = ((641, 361, "gradient"),)
 # Three common pictures from suite four isolate parity and noisy inputs.
 # Retain the full five-picture decode set including 1080p and 4K.
@@ -82,7 +84,7 @@ def heic10(path, w, h, pattern):
 
 def heic(path, fmt, w, h, pattern):
     """Generate a HEIC with the pinned reference encoder, outside timing."""
-    mode = {"yuv420p10le": "main10", "gray": "gray", "gray10le": "gray10",
+    mode = {"yuv420p": "420", "yuv420p10le": "main10", "gray": "gray", "gray10le": "gray10",
             "yuv422p": "422", "yuv422p10le": "422p10",
             "yuv444p": "444", "yuv444p10le": "444p10",
             "gray12le": "gray12", "yuv420p12le": "420p12",
@@ -134,6 +136,9 @@ def prepare(directory, suite="first"):
                    ("avif", "yuv444p", ((1920, 1080, "noise"),)))
     elif suite == "seventh-decode":
         formats = [(codec, fmt, PICTURES) for codec in ("heic", "avif") for fmt in TWELVE_BIT]
+    elif suite == "ninth-decode":
+        formats = [(codec, fmt, pictures) for codec in ("heic", "avif")
+                   for inputs, pictures in WIDE_INPUTS for fmt in inputs]
     elif suite == "sixth-decode":
         formats = [(codec, fmt, PICTURES) for codec in ("heic", "avif")
                    for fmt in ("yuv444p", "yuv444p10le")]
@@ -162,6 +167,13 @@ def prepare(directory, suite="first"):
                 "nclx": [1, 1, 1, 0] if pattern == "limited" else [1, 13, 6, 1],
                 "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
             }
+            if suite == "ninth-decode":
+                depth = run.fidelity.NATIVE_LAYOUT[fmt][0]
+                for mode in run.WIDE_RGB:
+                    options = ["--corpus", group, "--wide-rgb", mode]
+                    yield mode + "-" + name, codec + "-decode", options, dict(
+                        spec, path=mode, bit_depth=depth, output_bit_depth=max(10, depth))
+                continue
             if suite in ("sixth-decode", "seventh-decode"):
                 modes = ("planar", "planar-into")
                 if suite == "seventh-decode":
@@ -211,6 +223,10 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
             pixels = spec["input_format"]
     if "--planar-into" in options:
         pixels = "planar-into"
+    if "--wide-rgb" in options:
+        pixels = options[options.index("--wide-rgb") + 1]
+        if pixels != spec["path"] or pixels not in report["verified"]:
+            raise RuntimeError(f"unexpected wide output for {name}")
     if report["settings"]["pixels"] != pixels:
         raise RuntimeError(f"unexpected output for {name}")
     sample, = report["measurements"][case]
@@ -232,6 +248,10 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
         row["lossless_pass"] = stats.get("lossless_pass")
     if "path" in spec:
         row.update(buffer_costs(report, case, spec["path"]))
+        if spec["path"] in run.WIDE_RGB:
+            for field in ("width", "height", "format", "bit_depth", "output_bit_depth"):
+                row[field] = sample[field]
+            row["output_bytes"] = sample["runs"][0]["output_bytes"]
     return row
 
 
@@ -309,7 +329,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
     parser.add_argument("--suite", default="first",
                         choices=("first", "second", "third", "fourth", "fifth-encode", "fifth-decode",
-                                 "sixth-encode", "sixth-decode", "seventh-decode", "eighth-encode"),
+                                 "sixth-encode", "sixth-decode", "seventh-decode", "eighth-encode",
+                                 "ninth-decode"),
                         help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
                              "third tests monochrome, 422 and all 10-bit planar outputs; "
                              "fourth tests high bit depth and lossless encoding; "
@@ -317,11 +338,12 @@ def main():
                              "fifth-decode tests HEIC 444 in all output modes; "
                              "sixth compares odd HEIC input padding or reusable 444 decode buffers; "
                              "seventh-decode tests 12-bit HEIC and AVIF in all four output modes; "
-                             "eighth-encode tests 12-bit HEIC and AVIF, including HEIC in-place")
+                             "eighth-encode tests 12-bit HEIC and AVIF, including HEIC in-place; "
+                             "ninth-decode tests 10/12-bit RGB and RGBA in both byte orders")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
     parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
-                        "jobs in suites three to eight, e.g. 1,2,4. Default: sequential, inherit affinity")
+                        "jobs in suites three to nine, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -331,7 +353,7 @@ def main():
             parser.error("--cpus requires comma-separated CPU IDs")
         if (args.suite in ("first", "second") or len(set(cpus)) != len(cpus)
                 or not set(cpus) <= os.sched_getaffinity(0)):
-            parser.error("--cpus requires suite three to eight and distinct, available CPUs")
+            parser.error("--cpus requires suite three to nine and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)

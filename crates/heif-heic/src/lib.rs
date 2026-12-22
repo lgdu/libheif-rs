@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode a single opaque 8-, 10- or 12-bit HEIC picture from an in-memory file.
 //! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
-//! Rust reads the container, validates HEVC framing and returns RGB8 or
+//! Rust reads the container, validates HEVC framing and returns RGB8, wide RGB(A) or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
 //! feature adds lossy and lossless encoding for full-range inputs in those
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
@@ -15,7 +15,8 @@ mod aperture;
 mod encoder;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    EncodeError, encode, encode_lossless, encode_planar, encode_planar_in_place,
+    EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
+    encode_planar_in_place, encode_planar_in_place_with_threads, encode_planar_with_threads,
     encode_with_threads, planar_input_capacity,
 };
 #[cfg(feature = "encode")]
@@ -23,7 +24,10 @@ pub use heif_pixels::EncodeMode;
 mod hevc;
 mod native;
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlanarInfo, PlaneView};
+pub use heif_pixels::{
+    ChromaFilter, Format, Image, MAX_PIXELS, PixelError, PlanarImage, PlanarInfo, PlaneView,
+    WideFormat, WideImage,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -65,11 +69,33 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
     Ok(run(data, threads, false, None)?.into_rgb())
 }
 
+/// Decode an opaque primary picture to packed 16-bit RGB or RGBA words.
+/// 10/12-bit inputs retain their precision. 8-bit samples expand to 10 bits.
+/// Use [`with_decoded_planes`] and [`PlaneView::write_wide_rgb`] to reuse storage.
+pub fn decode_wide(data: &[u8], format: WideFormat) -> Result<WideImage, DecodeError> {
+    decode_wide_with_threads(data, format, 1)
+}
+
+/// Like [`decode_wide`], with an explicit decoder thread budget (1 to 64).
+pub fn decode_wide_with_threads(
+    data: &[u8],
+    format: WideFormat,
+    threads: u32,
+) -> Result<WideImage, DecodeError> {
+    with_decoded_planes_with_threads(data, threads, |view| view.to_wide_rgb(format))?
+        .map_err(DecodeError::from)
+}
+
 /// Decode the visible planes with one libde265 worker thread, preserving
 /// the source bit depth and chroma sampling. Monochrome returns only Y.
 /// Each 10- or 12-bit sample occupies the low bits of a little-endian u16.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
-    Ok(run(data, 1, true, None)?.into_planar())
+    decode_planar_with_threads(data, 1)
+}
+
+/// Like [`decode_planar`], with an explicit decoder thread budget (1 to 64).
+pub fn decode_planar_with_threads(data: &[u8], threads: u32) -> Result<PlanarImage, DecodeError> {
+    Ok(run(data, threads, true, None)?.into_planar())
 }
 
 /// Decode into a reusable slice with one libde265 worker thread. The output
@@ -81,7 +107,16 @@ pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
 /// A short slice is left untouched and [`DecodeError::OutputTooSmall`]
 /// reports the required size.
 pub fn decode_planar_into(data: &[u8], output: &mut [u8]) -> Result<PlanarInfo, DecodeError> {
-    run_into(data, output, 1, None)
+    decode_planar_into_with_threads(data, output, 1)
+}
+
+/// Like [`decode_planar_into`], with an explicit decoder thread budget (1 to 64).
+pub fn decode_planar_into_with_threads(
+    data: &[u8],
+    output: &mut [u8],
+    threads: u32,
+) -> Result<PlanarInfo, DecodeError> {
+    run_into(data, output, threads, None)
 }
 
 fn run_into(
@@ -113,7 +148,17 @@ pub fn with_decoded_planes<T>(
     data: &[u8],
     f: impl FnOnce(PlaneView<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_picture(data, 1, None, |picture| f(picture.view()))
+    with_decoded_planes_with_threads(data, 1, f)
+}
+
+/// Like [`with_decoded_planes`], with a decoder thread budget (1 to 64).
+/// The callback remains synchronous and runs on the calling thread.
+pub fn with_decoded_planes_with_threads<T>(
+    data: &[u8],
+    threads: u32,
+    f: impl FnOnce(PlaneView<'_>) -> T,
+) -> Result<T, DecodeError> {
+    with_picture(data, threads, None, |picture| f(picture.view()))
 }
 
 fn run(

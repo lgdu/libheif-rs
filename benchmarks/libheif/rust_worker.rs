@@ -3,7 +3,7 @@
 //! while heap tracking is active. The native codec uses its own allocator.
 use super::bench;
 use heif_core::Nclx;
-use heif_pixels::{Format, PlaneView};
+use heif_pixels::{Format, PlaneView, WideFormat};
 use std::{
     env,
     io::{self, Read, Write},
@@ -63,7 +63,15 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    let wide = match mode.split_once('-') {
+        Some(("time" | "heap", "rgb-le")) => Some(WideFormat::RgbLe),
+        Some(("time" | "heap", "rgb-be")) => Some(WideFormat::RgbBe),
+        Some(("time" | "heap", "rgba-le")) => Some(WideFormat::RgbaLe),
+        Some(("time" | "heap", "rgba-be")) => Some(WideFormat::RgbaBe),
+        _ => None,
+    };
     let (timed, heap) = match mode.as_str() {
+        _ if wide.is_some() => (mode.starts_with("time-"), mode.starts_with("heap-")),
         "time" | "time-planar" | "time-borrowed" | "time-planar-into" => (true, false),
         "heap" | "heap-planar" | "heap-borrowed" | "heap-planar-into" => (false, true),
         "verify420" | "verify-native" | "verify-rgb" | "verify-borrowed" | "verify-planar-into" => {
@@ -116,7 +124,39 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let (width, height, length, elapsed, peak, count) = if mode.ends_with("-borrowed") {
+    let (width, height, length, elapsed, peak, count) = if let Some(format) = wide {
+        let (result, elapsed) = meter::measure(heap, || {
+            bench::with_decoded_planes(&input, threads, timer, |view| {
+                (
+                    view.to_wide_rgb(format),
+                    view.source_color(),
+                    view.format().bit_depth(),
+                )
+            })
+        });
+        let (image, source_color, depth) = result?;
+        let frame = image.map_err(|_| "wide conversion failed")?;
+        let (peak, count) = meter::stats(heap, &frame.bytes)?;
+        if frame.source_color != source_color
+            || frame.bit_depth != depth.max(10)
+            || frame.format != format
+            || format.required_bytes(frame.width, frame.height) != Some(frame.bytes.len())
+        {
+            return Err("invalid wide RGB output".into());
+        }
+        if emit {
+            io::stdout().lock().write_all(&frame.bytes)?;
+            return Ok(());
+        }
+        (
+            frame.width,
+            frame.height,
+            frame.bytes.len(),
+            elapsed,
+            peak,
+            count,
+        )
+    } else if mode.ends_with("-borrowed") {
         if emit {
             bench::with_decoded_planes(&input, threads, None, |view| {
                 emit_borrowed(view, mode == "verify-borrowed")

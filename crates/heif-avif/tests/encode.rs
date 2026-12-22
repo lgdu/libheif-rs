@@ -2,7 +2,7 @@
 #![cfg(feature = "encode")]
 use heif_avif::{
     EncodeError, EncodeMode, Format, PlanarImage, decode, decode_planar, encode, encode_lossless,
-    encode_planar, encode_with_threads,
+    encode_lossless_with_threads, encode_planar, encode_planar_with_threads, encode_with_threads,
 };
 use heif_core::{FileType, Nclx, PrimaryItem};
 use std::borrow::Cow;
@@ -287,6 +287,53 @@ fn quality_and_threads_reach_the_encoder() {
     let high = encode_with_threads(&rgb, 128, 96, 100, 2).unwrap();
     assert_ne!(low, high);
     assert!(decode(&low).is_ok() && decode(&high).is_ok());
+}
+
+#[test]
+fn thread_budgets_apply_to_lossless_rgb_and_native_planes() {
+    let (w, h) = (65, 63);
+    let rgb: Vec<_> = (0..3 * w * h).map(|i| (i * 73 + i / 5) as u8).collect();
+    assert_eq!(
+        encode_lossless_with_threads(&rgb, w, h, 1),
+        encode_lossless(&rgb, w, h)
+    );
+    let file = encode_lossless_with_threads(&rgb, w, h, 2).unwrap();
+    assert_eq!(decode(&file).unwrap().rgb, rgb);
+
+    let image = planar(w, h, Format::I422p12);
+    for mode in [EncodeMode::Lossless, EncodeMode::Lossy(80)] {
+        assert_eq!(
+            encode_planar_with_threads(&image, mode, 1),
+            encode_planar(&image, mode)
+        );
+        let file = encode_planar_with_threads(&image, mode, 2).unwrap();
+        let decoded = decode_planar(&file).unwrap();
+        assert_eq!(decoded.format, image.format);
+        if mode == EncodeMode::Lossless {
+            assert_eq!(decoded.bytes, image.bytes);
+        }
+    }
+}
+
+#[test]
+fn reject_invalid_thread_counts_and_quality_for_native_encoders() {
+    let image = planar(5, 3, Format::I420p10);
+    for threads in [0, 65] {
+        let error = EncodeError::Invalid("thread count");
+        assert_eq!(
+            encode_lossless_with_threads(&[0; 45], 5, 3, threads),
+            Err(error)
+        );
+        assert_eq!(
+            encode_planar_with_threads(&image, EncodeMode::Lossless, threads),
+            Err(error)
+        );
+    }
+    // The upper thread limit is valid, so validation reaches the quality check.
+    assert_eq!(
+        encode_planar_with_threads(&image, EncodeMode::Lossy(101), 64),
+        Err(EncodeError::Invalid("quality"))
+    );
 }
 
 #[test]

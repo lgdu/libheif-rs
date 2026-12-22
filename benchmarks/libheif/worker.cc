@@ -221,6 +221,11 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     const bool verify = task.mode == "verify420" || task.mode == "verify-native";
     const bool planar = task.mode == "i420" || native_planes || verify;
     const bool extracting = task.mode == "capture";
+    const bool packed_wide = task.wide_rgb();
+    const auto packed = task.mode == "rgb-le" ? heif_chroma_interleaved_RRGGBB_LE :
+                        task.mode == "rgb-be" ? heif_chroma_interleaved_RRGGBB_BE :
+                        task.mode == "rgba-le" ? heif_chroma_interleaved_RRGGBBAA_LE :
+                        task.mode == "rgba-be" ? heif_chroma_interleaved_RRGGBBAA_BE : rgb;
     if (extracting) capture::install_decoder();
     const auto start = Clock::now();
     auto ctx = own(heif_context_alloc(), heif_context_free);
@@ -233,7 +238,7 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     // Bitstream capture is depth-independent. The I420 diagnostics still
     // require 8-bit input and reject wider pictures before conversion.
     const bool wide = bits == 10 || bits == 12;
-    const bool allow_wide = task.mode == "rgb" || native_planes || extracting;
+    const bool allow_wide = task.mode == "rgb" || native_planes || extracting || packed_wide;
     if (heif_image_handle_has_alpha_channel(primary) || (bits != 8 && !(allow_wide && wide))) {
         throw BenchError("unsupported primary image depth or alpha");
     }
@@ -253,7 +258,7 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     // Undefined requests the source layout without a forced 444 -> 420 conversion.
     const auto colorspace = native_planes ? heif_colorspace_undefined :
                             planar ? heif_colorspace_YCbCr : heif_colorspace_RGB;
-    const auto chroma = native_planes ? heif_chroma_undefined : planar ? heif_chroma_420 : rgb;
+    const auto chroma = native_planes ? heif_chroma_undefined : planar ? heif_chroma_420 : packed;
     const auto status = heif_decode_image(primary, &image, colorspace, chroma, options.get());
     if (extracting) return capture::finish(task, status, start);
     check(status);
@@ -338,11 +343,16 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
 
     const int width = heif_image_get_width(image, plane);
     const int height = heif_image_get_height(image, plane);
-    const size_t row = static_cast<size_t>(width) * 3;
+    const bool rgba = task.mode == "rgba-le" || task.mode == "rgba-be";
+    const int bytes = packed_wide ? (rgba ? 8 : 6) : 3;
+    // libheif promotes 8-bit input to 10 significant bits for wide RGB.
+    const int depth = packed_wide ? (bits == 8 ? 10 : bits) : 8;
+    const size_t row = static_cast<size_t>(width) * bytes;
     if (!pixels || width <= 0 || height <= 0 || stride < row ||
-        heif_image_get_chroma_format(image) != rgb ||
-        heif_image_get_bits_per_pixel_range(image, plane) != 8) {
-        throw BenchError("invalid decoded RGB8 layout");
+        heif_image_get_chroma_format(image) != packed ||
+        heif_image_get_bits_per_pixel(image, plane) != bytes * 8 ||
+        heif_image_get_bits_per_pixel_range(image, plane) != depth) {
+        throw BenchError("invalid decoded RGB layout");
     }
     if (task.fd >= 0) {
         for (int y = 0; y < height; ++y) emit(task.fd, pixels + y * stride, row);
@@ -362,14 +372,14 @@ BenchResult run(const Task& task) {
             codec.decoder = probe::id;
         }
     } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
-               task.mode != "verify-native" && task.mode != "planar" &&
+               task.mode != "verify-native" && task.mode != "planar" && !task.wide_rgb() &&
                !task.heic_fixture() && task.native_format().empty() &&
                task.mode != "rgb-lossless" && task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();
 #ifdef HEIF_CORE_METER
-    if (task.mode != "rgb" && task.mode != "planar" &&
+    if (task.mode != "rgb" && task.mode != "planar" && !task.wide_rgb() &&
         task.native_format().empty() && task.mode != "rgb-lossless") {
         throw BenchError("invalid core mode");
     }

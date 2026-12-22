@@ -39,12 +39,9 @@ def main(directory):
                 if check_output([reference, sample, VERSION]) != expected:
                     raise SystemExit(f"{fmt} reference changed for position {position}")
                 result = run([rust, sample], capture_output=True)
-                if position == 3:
-                    if result.returncode != 1 or b"reserved chroma position" not in result.stderr:
-                        raise SystemExit(f"{fmt} review reserved chroma position behavior")
-                elif result.returncode or result.stdout != expected:
+                if result.returncode or result.stdout != expected:
                     raise SystemExit(f"{fmt} RGB8 mismatch for position {position}")
-            print(fmt, "positions 0-2 identical, reserved 3 rejected only by Rust")
+            print(fmt, "positions 0-3 identical")
 
 
 if __name__ == "__main__":

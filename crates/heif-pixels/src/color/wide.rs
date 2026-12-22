@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Reference: libheif v1.23.7, color-conversion/{yuv2rgb,hdr_sdr,rgb2rgb}.cc.
+// Keep the source precision up to the final channel write. In particular,
+// converting via the public RGB8 result would lose low bits in every pixel.
+#[cfg(target_arch = "x86_64")]
+mod avx2;
+
+use super::{coefficients, float_row, gbr_row, mono_row};
+use crate::{Format, MAX_PIXELS, Nclx, PixelError, PlaneView};
+
+/// Tightly packed interleaved channels in 16-bit words, in display order.
+/// For the supported opaque pictures RGBA adds a fully opaque alpha channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WideFormat {
+    RgbLe,
+    RgbBe,
+    RgbaLe,
+    RgbaBe,
+}
+
+impl WideFormat {
+    pub fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::RgbLe | Self::RgbBe => 6,
+            Self::RgbaLe | Self::RgbaBe => 8,
+        }
+    }
+
+    /// Number of bytes in a packed image, excluding any row padding.
+    pub fn required_bytes(self, width: u32, height: u32) -> Option<usize> {
+        let pixels = width.checked_mul(height)?;
+        (1..=MAX_PIXELS)
+            .contains(&pixels)
+            .then(|| pixels as usize * self.bytes_per_pixel())
+    }
+}
+
+/// RGB or opaque RGBA with the low `bit_depth` bits of each word in use.
+/// 8-bit inputs expand to 10 bits, 10- and 12-bit inputs retain their depth.
+#[derive(Debug)]
+pub struct WideImage {
+    pub width: u32,
+    pub height: u32,
+    pub bit_depth: u8,
+    pub format: WideFormat,
+    pub source_color: Nclx,
+    pub bytes: Vec<u8>,
+}
+
+impl PlaneView<'_> {
+    /// Render the visible picture directly into owned wide RGB(A) storage.
+    /// No HDR tone mapping, display transform or separate alpha decode.
+    pub fn to_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
+        let (width, height) = (self.width(), self.height());
+        let len = format
+            .required_bytes(width, height)
+            .ok_or(PixelError::Limit)?;
+        let mut bytes = crate::reserve_pixels(len)?;
+        bytes.resize(len, 0);
+        let bit_depth = self.write_wide_rgb(format, &mut bytes)?;
+        Ok(WideImage {
+            width,
+            height,
+            bit_depth,
+            format,
+            source_color: self.source_color(),
+            bytes,
+        })
+    }
+
+    /// Write visible RGB(A) to a reusable slice, returning the effective
+    /// channel depth. A short buffer and any unused tail are left untouched.
+    pub fn write_wide_rgb(&self, format: WideFormat, output: &mut [u8]) -> Result<u8, PixelError> {
+        let required = format
+            .required_bytes(self.width(), self.height())
+            .ok_or(PixelError::Limit)?;
+        let dst = output
+            .get_mut(..required)
+            .ok_or(PixelError::OutputTooSmall { required })?;
+        match format {
+            WideFormat::RgbLe => render::<6, true>(self, dst, super::vectorized()),
+            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized()),
+            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized()),
+            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized()),
+        }?;
+        Ok(self.format().bit_depth().max(10))
+    }
+}
+
+#[inline]
+fn expand(x: u8) -> u16 {
+    let n = u16::from(x);
+    (n << 2) | (n >> 6)
+}
+
+#[inline]
+fn pack<const B: usize, const LE: bool>(pixel: &mut [u8], [r, g, b]: [u16; 3], alpha: u16) {
+    let word = |x: u16| if LE { x.to_le_bytes() } else { x.to_be_bytes() };
+    pixel[..2].copy_from_slice(&word(r));
+    pixel[2..4].copy_from_slice(&word(g));
+    pixel[4..6].copy_from_slice(&word(b));
+    if B == 8 {
+        pixel[6..8].copy_from_slice(&word(alpha));
+    }
+}
+
+fn render<const B: usize, const LE: bool>(
+    view: &PlaneView<'_>,
+    dst: &mut [u8],
+    _simd: bool,
+) -> Result<(), PixelError> {
+    let fmt = view.format();
+    let profile = view.source_color();
+    let mono = fmt.plane_count() == 1;
+    let gbr = fmt.chroma_id() == 3 && profile.matrix == 0;
+    let sub = fmt.chroma_divisor();
+    let full = profile.full_range;
+    let depth = fmt.bit_depth().max(10);
+    let max = (1u16 << depth) - 1;
+    let scale = (1 << (depth - 8)) as f32;
+    let coeffs = if mono {
+        coefficients(2)?
+    } else if gbr {
+        [0.; 4]
+    } else {
+        coefficients(profile.matrix)?
+    };
+    let [r, gu, gv, b] = coeffs;
+    let quantize = |value: f32| ((value + 0.5) as u16).min(max);
+    for (iy, row) in dst.chunks_exact_mut(view.width() as usize * B).enumerate() {
+        let y = view.row(0, iy).ok_or(PixelError::Layout)?;
+        let cy = iy / fmt.chroma_divisor_y();
+        let (u, v): (&[u8], &[u8]) = if mono {
+            (&[], &[])
+        } else {
+            (
+                view.row(1, cy).ok_or(PixelError::Layout)?,
+                view.row(2, cy).ok_or(PixelError::Layout)?,
+            )
+        };
+        // The upstream conversion graph expands 8-bit RGB after conversion
+        // for 4:2:2, 4:4:4 and RGBA. For RGB from mono or 4:2:0 it first
+        // expands YUV (including the implicit neutral chroma) to 10 bits.
+        if fmt.bit_depth() == 8 && (B == 8 || matches!(fmt, Format::I422 | Format::I444)) {
+            let mut block = [0u8; 3 * 64];
+            for (i, out) in row.chunks_mut(64 * B).enumerate() {
+                let x = i * 64;
+                let rgb = &mut block[..out.len() / B * 3];
+                if mono {
+                    mono_row::<0>(rgb, &y[x..]);
+                } else if gbr {
+                    gbr_row::<0>(rgb, &y[x..], &u[x..], &v[x..], full);
+                } else if sub == 2 {
+                    float_row::<0, true>(rgb, &y[x..], &u[x / 2..], &v[x / 2..], coeffs, full);
+                } else {
+                    float_row::<0, false>(rgb, &y[x..], &u[x..], &v[x..], coeffs, full);
+                }
+                for (pixel, src) in out.chunks_exact_mut(B).zip(rgb.chunks_exact(3)) {
+                    pack::<B, LE>(pixel, [expand(src[0]), expand(src[1]), expand(src[2])], max);
+                }
+            }
+            continue;
+        }
+        #[cfg(target_arch = "x86_64")]
+        let start = if _simd && fmt.bit_depth() > 8 && !gbr {
+            // SAFETY: runtime detection checked AVX2. The row lengths
+            // were validated by PlaneView, and SIMD handles whole blocks.
+            unsafe { avx2::blocks::<B, LE>(row, [y, u, v], fmt, coeffs, full) }
+        } else {
+            0
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let start = 0;
+        let read = |plane: &[u8], x: usize| {
+            if fmt.bit_depth() == 8 {
+                expand(plane[x])
+            } else {
+                u16::from_ne_bytes([plane[2 * x], plane[2 * x + 1]])
+            }
+        };
+        for (x, pixel) in row.chunks_exact_mut(B).enumerate().skip(start) {
+            let luma = read(y, x);
+            let rgb = if mono && fmt.bit_depth() > 8 {
+                [luma; 3]
+            } else if gbr {
+                let channel = |n: u16, gain: f32| {
+                    if full {
+                        n
+                    } else {
+                        quantize((n as f32 - 16. * scale) * gain)
+                    }
+                };
+                [
+                    channel(read(v, x), 1.1429),
+                    channel(luma, 1.1689),
+                    channel(read(u, x), 1.1429),
+                ]
+            } else {
+                let chroma = |plane: &[u8]| {
+                    let value = if mono {
+                        expand(128)
+                    } else {
+                        read(plane, x / sub)
+                    };
+                    let centered = value as f32 - 128. * scale;
+                    if full || mono {
+                        centered
+                    } else {
+                        centered * 1.1429
+                    }
+                };
+                let (cb, cr) = (chroma(u), chroma(v));
+                let l = if full || mono {
+                    luma as f32
+                } else {
+                    (luma as f32 - 16. * scale) * 1.1689
+                };
+                [
+                    quantize(l + r * cr),
+                    quantize(l + gu * cb + gv * cr),
+                    quantize(l + b * cb),
+                ]
+            };
+            pack::<B, LE>(pixel, rgb, max);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ENCODE_COLOR, Planes};
+
+    struct Row([Vec<u8>; 3]);
+    impl Planes for Row {
+        fn row(&self, plane: usize, _y: usize) -> &[u8] {
+            &self.0[plane]
+        }
+    }
+
+    #[test]
+    fn wide_matches_scalar_at_block_boundaries() {
+        for fmt in [
+            Format::I400p10,
+            Format::I400p12,
+            Format::I420p10,
+            Format::I420p12,
+            Format::I422p10,
+            Format::I422p12,
+            Format::I444p10,
+            Format::I444p12,
+        ] {
+            let max = (1u16 << fmt.bit_depth()) - 1;
+            for width in [1usize, 15, 16, 17, 31, 32, 33, 65, 257] {
+                let pixels = Row(std::array::from_fn(|plane| {
+                    let w = if plane == 0 {
+                        width
+                    } else if fmt.plane_count() == 1 {
+                        0
+                    } else {
+                        width.div_ceil(fmt.chroma_divisor())
+                    };
+                    (0..w)
+                        .flat_map(|x| (((x * 97 + plane * 1137) as u16) & max).to_ne_bytes())
+                        .collect()
+                }));
+                for full_range in [true, false] {
+                    let color = Nclx {
+                        full_range,
+                        ..ENCODE_COLOR
+                    };
+                    let view = PlaneView::new(&pixels, width as u32, 1, color, fmt);
+                    for format in [
+                        WideFormat::RgbLe,
+                        WideFormat::RgbBe,
+                        WideFormat::RgbaLe,
+                        WideFormat::RgbaBe,
+                    ] {
+                        let image = view.to_wide_rgb(format).unwrap();
+                        let size = width * format.bytes_per_pixel();
+                        let mut expected = vec![0; size];
+                        match format {
+                            WideFormat::RgbLe => render::<6, true>(&view, &mut expected, false),
+                            WideFormat::RgbBe => render::<6, false>(&view, &mut expected, false),
+                            WideFormat::RgbaLe => render::<8, true>(&view, &mut expected, false),
+                            WideFormat::RgbaBe => render::<8, false>(&view, &mut expected, false),
+                        }
+                        .unwrap();
+                        assert_eq!(image.bytes, expected, "{fmt:?} {width} {format:?}");
+                        let mut dst = vec![0xac; size + 2];
+                        assert!(
+                            matches!(view.write_wide_rgb(format,&mut dst[..size-1]),Err(PixelError::OutputTooSmall{required}) if required==size)
+                        );
+                        assert!(dst.iter().all(|&v| v == 0xac));
+                        assert_eq!(
+                            view.write_wide_rgb(format, &mut dst[1..]).unwrap(),
+                            fmt.bit_depth()
+                        );
+                        assert_eq!(dst[1..=size], expected);
+                        assert_eq!((dst[0], dst[size + 1]), (0xac, 0xac));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn identity_orders_channels_and_fills_alpha_at_source_depth() {
+        let planes = Row([0x123u16, 0x456, 0x789].map(|x| x.to_ne_bytes().to_vec()));
+        let view = PlaneView::new(
+            &planes,
+            1,
+            1,
+            Nclx {
+                matrix: 0,
+                ..ENCODE_COLOR
+            },
+            Format::I444p12,
+        );
+        assert_eq!(
+            view.to_wide_rgb(WideFormat::RgbaBe).unwrap().bytes,
+            [7, 0x89, 1, 0x23, 4, 0x56, 0x0f, 0xff]
+        );
+        assert_eq!(
+            view.to_wide_rgb(WideFormat::RgbLe).unwrap().bytes,
+            [0x89, 7, 0x23, 1, 0x56, 4]
+        );
+        assert!(WideFormat::RgbaLe.required_bytes(u32::MAX, 2).is_none());
+        assert!(WideFormat::RgbBe.required_bytes(1, 0).is_none());
+    }
+
+    #[test]
+    fn eight_bit_gray_uses_distinct_reference_routes() {
+        let planes = Row([vec![66], vec![], vec![]]);
+        let view = PlaneView::new(&planes, 1, 1, ENCODE_COLOR, Format::I400);
+        let rgb = view.to_wide_rgb(WideFormat::RgbBe).unwrap();
+        assert_eq!(rgb.bit_depth, 10);
+        assert_eq!(rgb.bytes, [1, 12, 1, 7, 1, 13]);
+        assert_eq!(
+            view.to_wide_rgb(WideFormat::RgbaBe).unwrap().bytes,
+            [1, 9, 1, 9, 1, 9, 3, 255]
+        );
+    }
+}

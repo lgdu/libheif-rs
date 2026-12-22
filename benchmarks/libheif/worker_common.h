@@ -84,7 +84,12 @@ struct Task {
              name != "avif-encode" && name != "avif-decode")) {
             throw BenchError("invalid worker arguments");
         }
-        if (mode == "verify420" || mode == "verify-native" || mode == "planar") {
+        if (wide_rgb()) {
+            if (encoding() || width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336) {
+                throw BenchError("invalid wide RGB decode request");
+            }
+        } else if (mode == "verify420" || mode == "verify-native" || mode == "planar") {
             if (encoding() || (mode != "planar" && fd < 0) || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid planar decode request");
@@ -110,6 +115,9 @@ struct Task {
         }
     }
 
+    bool wide_rgb() const {
+        return mode == "rgb-le" || mode == "rgb-be" || mode == "rgba-le" || mode == "rgba-be";
+    }
     std::string_view native_format() const {
         std::string_view fmt(mode);
         // Keep the original unprefixed 420 requests. Prefix all new modes
@@ -134,6 +142,7 @@ struct Task {
     }
     bool heic_fixture() const {
         return mode == "main10" || mode == "main10-limited" ||
+               mode == "420" || mode == "420-limited" ||
                mode == "gray" || mode == "gray-limited" ||
                mode == "gray10" || mode == "gray10-limited" ||
                mode == "422" || mode == "422-limited" ||

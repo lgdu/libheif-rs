@@ -3,7 +3,9 @@
 use heif_core::{FileType, Nclx, PrimaryItem};
 use heif_heic::{
     EncodeError, EncodeMode, Format, PlanarImage, decode, decode_planar, encode, encode_lossless,
-    encode_planar, encode_planar_in_place, encode_with_threads, planar_input_capacity,
+    encode_lossless_with_threads, encode_planar, encode_planar_in_place,
+    encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
+    planar_input_capacity,
 };
 use std::borrow::Cow;
 
@@ -166,6 +168,81 @@ fn quality_and_thread_budget() {
     assert!(decode(&low).is_ok() && decode(&high).is_ok());
     let threaded = encode_with_threads(&rgb, 128, 96, 80, 2).unwrap();
     assert!(decode(&threaded).is_ok());
+}
+
+#[test]
+fn thread_budgets_apply_to_lossless_rgb_and_both_planar_inputs() {
+    let (w, h) = (65, 63);
+    let rgb = pixels(w, h);
+    assert_eq!(
+        encode_lossless_with_threads(&rgb, w, h, 1),
+        encode_lossless(&rgb, w, h)
+    );
+    let file = encode_lossless_with_threads(&rgb, w, h, 2).unwrap();
+    assert_eq!(decode(&file).unwrap().rgb, rgb);
+
+    let image = planar(w, h, Format::I422p12);
+    let mut reusable = planar(w, h, image.format);
+    let capacity = planar_input_capacity(w, h, image.format).unwrap();
+    reusable
+        .bytes
+        .reserve_exact(capacity - reusable.bytes.len());
+    let allocation = (reusable.bytes.as_ptr(), reusable.bytes.capacity());
+    for mode in [EncodeMode::Lossless, EncodeMode::Lossy(80)] {
+        assert_eq!(
+            encode_planar_with_threads(&image, mode, 1),
+            encode_planar(&image, mode)
+        );
+        let file = encode_planar_with_threads(&image, mode, 2).unwrap();
+        let decoded = decode_planar(&file).unwrap();
+        assert_eq!(decoded.format, image.format);
+        if mode == EncodeMode::Lossless {
+            assert_eq!(decoded.bytes, image.bytes);
+        }
+        reusable.bytes.clone_from(&image.bytes);
+        assert_eq!(
+            encode_planar_in_place_with_threads(&mut reusable, mode, 2).unwrap(),
+            file
+        );
+        assert!(reusable.bytes.is_empty());
+        assert_eq!(
+            (reusable.bytes.as_ptr(), reusable.bytes.capacity()),
+            allocation
+        );
+    }
+}
+
+#[test]
+fn invalid_thread_counts_and_quality_leave_the_input_intact() {
+    let mut image = planar(5, 3, Format::I420p10);
+    let capacity = planar_input_capacity(5, 3, image.format).unwrap();
+    image.bytes.reserve_exact(capacity - image.bytes.len());
+    let original = image.bytes.clone();
+    for threads in [0, 65] {
+        let error = EncodeError::Invalid("thread count");
+        assert_eq!(
+            encode_lossless_with_threads(&[0; 45], 5, 3, threads),
+            Err(error)
+        );
+        assert_eq!(
+            encode_planar_with_threads(&image, EncodeMode::Lossless, threads),
+            Err(error)
+        );
+        assert_eq!(
+            encode_planar_in_place_with_threads(&mut image, EncodeMode::Lossless, threads),
+            Err(error)
+        );
+        assert_eq!(image.bytes, original);
+    }
+    // The upper thread limit is valid, so validation reaches the quality check.
+    let mode = EncodeMode::Lossy(101);
+    let error = EncodeError::Invalid("quality");
+    assert_eq!(encode_planar_with_threads(&image, mode, 64), Err(error));
+    assert_eq!(
+        encode_planar_in_place_with_threads(&mut image, mode, 64),
+        Err(error)
+    );
+    assert_eq!(image.bytes, original);
 }
 
 #[test]

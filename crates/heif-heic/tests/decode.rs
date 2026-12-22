@@ -890,3 +890,52 @@ fn borrowed_callback_runs_only_on_success_and_may_unwind() {
     assert!(unwind.is_err());
     assert_eq!(with_decoded_planes(&data, |view| view.byte_len()), Ok(66));
 }
+
+#[test]
+fn explicit_thread_budgets_preserve_native_and_wide_pixels() {
+    use heif_heic::{
+        WideFormat, decode_planar_into_with_threads, decode_planar_with_threads, decode_wide,
+        decode_wide_with_threads, with_decoded_planes_with_threads,
+    };
+    let data = PROBES_12[1].file();
+    let planar = decode_planar(&data).unwrap();
+    let mut buf = vec![42; planar.bytes.len()];
+    let format = WideFormat::RgbaBe;
+    for threads in [0, 65] {
+        let err = DecodeError::Invalid("thread count");
+        assert_eq!(decode_planar_with_threads(&data, threads).unwrap_err(), err);
+        assert_eq!(
+            decode_planar_into_with_threads(&data, &mut buf, threads).unwrap_err(),
+            err
+        );
+        assert_eq!(
+            decode_wide_with_threads(&data, format, threads).unwrap_err(),
+            err
+        );
+        assert_eq!(
+            with_decoded_planes_with_threads(&data, threads, |_| panic!("invalid budget")),
+            Err::<(), _>(err)
+        );
+        assert!(buf.iter().all(|&b| b == 42));
+    }
+    assert_eq!(
+        decode_planar_with_threads(&data, 2).unwrap().bytes,
+        planar.bytes
+    );
+    decode_planar_into_with_threads(&data, &mut buf, 2).unwrap();
+    assert_eq!(buf, planar.bytes);
+    let wide = decode_wide(&data, format).unwrap();
+    assert_eq!(wide.bit_depth, 12);
+    assert!(wide.bytes.chunks_exact(8).all(|p| p[6..] == [15, 255]));
+    assert_eq!(
+        decode_wide_with_threads(&data, format, 2).unwrap().bytes,
+        wide.bytes
+    );
+    let mut dst = vec![0; wide.bytes.len()];
+    let depth =
+        with_decoded_planes_with_threads(&data, 2, |view| view.write_wide_rgb(format, &mut dst))
+            .unwrap()
+            .unwrap();
+    assert_eq!(depth, 12);
+    assert_eq!(dst, wide.bytes);
+}

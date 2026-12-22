@@ -60,14 +60,25 @@ pub fn encode_with_threads(
     run(rgb, width, height, quality, threads, None)
 }
 
-/// Encode full-range monochrome, 4:2:0, 4:2:2 or 4:4:4 with NCLX 1/13/6.
-/// Provide tightly packed Y, then U and V if present, with 8-bit samples
-/// or 10- or 12-bit samples in the low bits of little-endian words. Chroma sizes
-/// round up on subsampled axes. For RGB identity coding see [`encode_lossless`].
+/// Encode full-range monochrome, 4:2:0, 4:2:2 or 4:4:4 with NCLX 1/13/6
+/// and a one-thread budget. Provide tightly packed Y, then U and V if
+/// present. Use bytes for 8-bit samples and the low bits of little-endian
+/// words for 10- or 12-bit samples. Chroma sizes round up on subsampled axes.
+/// For RGB identity coding see [`encode_lossless`].
 /// Missing x265 depth support returns [`EncodeError::UnsupportedBitDepth`].
 /// [`EncodeMode::Lossless`] preserves every source sample. Lossy quality
 /// is in 0..=100. Dimensions and padding limits are as in [`encode`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
+    encode_planar_with_threads(image, mode, 1)
+}
+
+/// As [`encode_planar`], with an x265 thread budget of 1 to 64.
+/// One frame thread is requested, with the remainder for the worker pool.
+pub fn encode_planar_with_threads(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
     if image.source_color != ENCODE_COLOR {
         return Err(EncodeError::Invalid("color profile"));
     }
@@ -77,7 +88,7 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
         image.height,
         image.format,
         mode,
-        1,
+        threads,
         None,
     )
 }
@@ -108,6 +119,17 @@ pub fn encode_planar_in_place(
     image: &mut PlanarImage,
     mode: EncodeMode,
 ) -> Result<Vec<u8>, EncodeError> {
+    encode_planar_in_place_with_threads(image, mode, 1)
+}
+
+/// As [`encode_planar_in_place`], with the x265 thread budget described
+/// by [`encode_planar_with_threads`]. A budget outside 1 to 64 leaves
+/// the input untouched.
+pub fn encode_planar_in_place_with_threads(
+    image: &mut PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
     if image.source_color != ENCODE_COLOR {
         return Err(EncodeError::Invalid("color profile"));
     }
@@ -117,15 +139,27 @@ pub fn encode_planar_in_place(
         image.height,
         image.format,
         mode,
-        1,
+        threads,
         None,
     )
 }
 
 /// Preserve every byte of a tightly packed RGB8 image using full-range
-/// identity-matrix 4:4:4 (G, B, R). Dimensions follow [`encode`].
+/// identity-matrix 4:4:4 (G, B, R) and a one-thread budget.
+/// Dimensions follow [`encode`].
 pub fn encode_lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, EncodeError> {
-    run_lossless(rgb, width, height, 1, None)
+    encode_lossless_with_threads(rgb, width, height, 1)
+}
+
+/// As [`encode_lossless`], with the x265 thread budget of 1 to 64
+/// described by [`encode_with_threads`].
+pub fn encode_lossless_with_threads(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    run_lossless(rgb, width, height, threads, None)
 }
 
 #[repr(C)]

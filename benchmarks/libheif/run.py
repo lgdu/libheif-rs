@@ -37,6 +37,7 @@ PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010", "yuv420p12le": "I012",
                 "yuv422p": "I422", "yuv422p10le": "I210", "yuv422p12le": "I212",
                 "gray": "Y8", "gray10le": "Y10", "gray12le": "Y12"}
 PLANE_HEADER = struct.Struct(">HHHBBB")  # NCLX, depth, layout
+WIDE_RGB = {"rgb-le": 6, "rgb-be": 6, "rgba-le": 8, "rgba-be": 8}
 NUMA_WARNINGS = {
     "x265 [error]: unable to set thread affinity for NUMA node mask",
     "set_mempolicy: Operation not permitted",
@@ -79,6 +80,8 @@ def arguments():
                         help="measure Rust borrowed plane views with --compare-rust and a decode --case")
     pixels.add_argument("--planar-into", action="store_true",
                         help="decode native planes into a caller-provided buffer with --compare-rust")
+    pixels.add_argument("--wide-rgb", choices=WIDE_RGB,
+                        help="paired decode to packed RGB or opaque RGBA in 16-bit words")
     pixels.add_argument("--in-place", action="store_true",
                         help="encode native HEIC using caller-provided padding space with --compare-rust")
     parser.add_argument("--case", choices=CASES, action="append", help="repeat, default all four")
@@ -109,7 +112,8 @@ def arguments():
         args.quality = 80
     if pixel_mode(args) != "RGB8" and (not args.compare_rust or not args.case or
                                       any(case not in RUST_DECODERS for case in args.case)):
-        parser.error(f"--{pixel_mode(args)} requires --compare-rust and --case avif-decode or heic-decode")
+        flag = "wide-rgb" if args.wide_rgb else pixel_mode(args)
+        parser.error(f"--{flag} requires --compare-rust and --case avif-decode or heic-decode")
     if args.pattern != "gradient" and not args.synthetic:
         parser.error("--pattern requires --synthetic")
     if args.pattern == "limited" and not args.compare_rust:
@@ -131,6 +135,8 @@ def arguments():
 
 
 def pixel_mode(args):
+    if getattr(args, "wide_rgb", None):
+        return args.wide_rgb
     if getattr(args, "planar_into", False):
         return "planar-into"
     if getattr(args, "borrowed", False):
@@ -176,7 +182,8 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     fds = () if dest is None else (dest.fileno(),)
     request = mode
     if mode in CORE:
-        request = "rgb" if pixel_mode(args) == "RGB8" else "planar"
+        pixels = pixel_mode(args)
+        request = pixels if pixels in WIDE_RGB else "rgb" if pixels == "RGB8" else "planar"
     if request == "rgb" and case in RUST_ENCODERS:
         request = encode_mode(args)
     # The wire protocol always carries a quality slot. Lossless workers
@@ -297,10 +304,10 @@ def require_same(a, b, description, reference_offset=0):
 def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
     stream.seek(0)
     pixels = pixel_mode(args)
-    planar = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
+    alternate = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
     in_place = case == "heic-encode" and mode in CORE and getattr(args, "in_place", False)
-    into = (planar and pixels == "planar-into") or mode == "verify-planar-into"
-    request = f"{mode}-{pixels}" if planar else f"{mode}-in-place" if in_place else mode
+    into = (alternate and pixels == "planar-into") or mode == "verify-planar-into"
+    request = f"{mode}-{pixels}" if alternate else f"{mode}-in-place" if in_place else mode
     command = [RUST_WORKERS[case], request, str(args.threads)]
     if into:
         if buffer_bytes is None or buffer_bytes <= 0:
@@ -328,8 +335,10 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
         w, h, length, ns, native, calls, peak, allocations = fields
     except ValueError:
         raise RuntimeError("invalid Rust worker response") from None
-    rgb = case in RUST_DECODERS and not planar
-    if (w, h) != size or length <= 0 or ns <= 0 or (rgb and length != w*h*3):
+    packed = None
+    if case in RUST_DECODERS:
+        packed = WIDE_RGB.get(pixels) if alternate else 3
+    if (w, h) != size or length <= 0 or ns <= 0 or (packed and length != w*h*packed):
         raise RuntimeError("invalid Rust worker output")
     buffer_stats = {}
     if in_place or into:
@@ -397,18 +406,25 @@ def measure_core(args, case, stream, size, fixture):
     # Verify all bytes outside the measurement processes. The header is
     # emitted only by verify-native and never included in output_bytes.
     encoding = args.compare_rust and case in RUST_ENCODERS
-    planar = pixel_mode(args) != "RGB8"
+    pixels = pixel_mode(args)
     plane_info = {}
     offset = 0
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
-        if planar:
+        if pixels != "RGB8":
             with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as actual:
                 once(args, case, stream, size, rgb)
                 rust_once(args, case, stream, size, "verify-rgb", actual)
                 require_same(rgb, actual, f"Rust {case} RGB8")
-            plane_info = verify_planes(args, case, stream, size, decoded)
-            offset = PLANE_HEADER.size
+            if pixels in WIDE_RGB:
+                plane_info = verify_planes(args, case, stream, size)
+                # Both workers check the actual wide output depth. Preserve
+                # the source depth separately, including 8 -> 10 promotion.
+                plane_info["output_bit_depth"] = max(10, plane_info["bit_depth"])
+                once(args, case, stream, size, decoded, pixels)
+            else:
+                plane_info = verify_planes(args, case, stream, size, decoded)
+                offset = PLANE_HEADER.size
             reference = decoded
         elif reference is None:
             once(args, case, stream, size, decoded)
@@ -430,7 +446,7 @@ def measure_core(args, case, stream, size, fixture):
                         rust_scores = fidelity.check(once, args, case, stream, output, size)
                         if ref_scores != rust_scores:
                             raise RuntimeError(f"{case}: inconsistent reconstruction")
-        if args.compare_rust and not encoding and not planar:
+        if args.compare_rust and not encoding and pixels == "RGB8":
             plane_info = verify_planes(args, case, stream, size)
 
     names = ("rgb", "rust") if args.compare_rust else ("rgb",)
@@ -765,7 +781,10 @@ def main():
             report_encoding(args, lane, report)
         else:
             decoded = [s for case in args.case for s in results["rgb"][case]]
-            report["verified"] = ["RGB8", *plane_labels(decoded), "NCLX"]
+            checks = ["RGB8", *plane_labels(decoded), "NCLX"]
+            if args.wide_rgb:
+                checks.append(args.wide_rgb)
+            report["verified"] = checks
             if args.corpus:
                 # Original compressed files are decoded without re-encoding.
                 del report["settings"]["encode_chroma"]
@@ -811,6 +830,8 @@ def main():
                           f"{settings['pixels']} PSNR {psnr} dB, SSIM {s['ssim']:.6f}{exact}")
             else:
                 checks = "RGB8, " + ", ".join(plane_labels(results["rgb"][case])) + " and NCLX"
+                if args.wide_rgb:
+                    checks = args.wide_rgb + ", " + checks
             print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "
                   f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
                   f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "

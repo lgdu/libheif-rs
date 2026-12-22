@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use std::arch::x86_64::*;
 
-// Each lane packs 16 RGB pixels into three consecutive 16-byte blocks.
+// Each lane packs 16 RGB8 pixels or 8 wide RGB pixels into three consecutive 16-byte blocks.
 // A negative shuffle index zeroes the positions filled by other channels.
-const fn mask(block: usize, channel: usize) -> [i8; 32] {
+const fn mask<const WORD: usize>(block: usize, channel: usize) -> [i8; 32] {
     let mut bytes = [-1; 32];
     let mut i = 0;
     while i < 32 {
         let pos = 16 * block + i % 16;
-        if pos % 3 == channel {
-            bytes[i] = (pos / 3) as i8;
+        if pos / WORD % 3 == channel {
+            bytes[i] = (pos / (3 * WORD) * WORD + pos % WORD) as i8;
         }
         i += 1;
     }
@@ -35,7 +35,7 @@ pub(super) unsafe fn mono<const SHIFT: i32>(dst: &mut Vec<u8>, y: &[u8]) {
             } else {
                 _mm256_loadu_si256(ptr.cast())
             };
-            store_rgb(out.add(3 * x), gray, gray, gray);
+            store_rgb::<1>(out.add(3 * x), gray, gray, gray);
         }
         dst.set_len(dst.len() + 3 * n);
     }
@@ -106,7 +106,7 @@ pub(super) unsafe fn row<const SHIFT: i32>(
                 )
             };
             let (red, green, blue) = (channel(dr), channel(dg), channel(db));
-            store_rgb(out.add(3 * x), red, green, blue);
+            store_rgb::<1>(out.add(3 * x), red, green, blue);
         }
         // Each store_rgb initializes 96 bytes, with no gaps or overlap.
         // The spare slice above guarantees capacity for all n pixels.
@@ -124,13 +124,19 @@ pub(super) unsafe fn row<const SHIFT: i32>(
 // Safety: AVX2 must be available and out must have 96 writable bytes.
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn store_rgb(out: *mut u8, red: __m256i, green: __m256i, blue: __m256i) {
+pub(super) unsafe fn store_rgb<const WORD: usize>(
+    out: *mut u8,
+    red: __m256i,
+    green: __m256i,
+    blue: __m256i,
+) {
     // SAFETY: each unaligned mask load reads 32 bytes. The three stores
     // exactly cover the output range guaranteed by the caller.
     unsafe {
         let pack = |i| {
-            let shuffle =
-                |c, j| _mm256_shuffle_epi8(c, _mm256_loadu_si256(mask(i, j).as_ptr().cast()));
+            let shuffle = |c, j| {
+                _mm256_shuffle_epi8(c, _mm256_loadu_si256(mask::<WORD>(i, j).as_ptr().cast()))
+            };
             _mm256_or_si256(
                 _mm256_or_si256(shuffle(red, 0), shuffle(green, 1)),
                 shuffle(blue, 2),
@@ -223,7 +229,7 @@ pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
                     _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7),
                 )
             };
-            store_rgb(out.add(3 * x), pack(0), pack(1), pack(2));
+            store_rgb::<1>(out.add(3 * x), pack(0), pack(1), pack(2));
         }
         // Each store_rgb initializes 96 bytes, with no gaps or overlap.
         // The spare slice above guarantees capacity for all n pixels.

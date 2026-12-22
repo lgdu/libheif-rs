@@ -654,7 +654,7 @@ fn verify_coded_layout_depth_and_chroma_position() {
 }
 
 #[test]
-fn ignore_non_reserved_chroma_positions_outside_420() {
+fn ignore_unused_chroma_positions_outside_420() {
     for mut data in [
         i400(),
         i400p10(),
@@ -670,7 +670,7 @@ fn ignore_non_reserved_chroma_positions_outside_420() {
         let expected = decode_planar(&data).unwrap();
         let rgb = decode(&data).unwrap().rgb;
         let flags = data[config + 2] & !3;
-        for position in 0..=2 {
+        for position in 0..=3 {
             data[config + 2] = flags | position;
             let planar = decode_planar(&data).unwrap();
             assert_eq!(planar.format, expected.format);
@@ -678,10 +678,6 @@ fn ignore_non_reserved_chroma_positions_outside_420() {
             assert_eq!(planar.bytes, expected.bytes);
             assert_eq!(decode(&data).unwrap().rgb, rgb);
         }
-        data[config + 2] = flags | 3;
-        let reserved = DecodeError::Invalid("reserved chroma position");
-        assert_eq!(decode_planar(&data).unwrap_err(), reserved);
-        assert_eq!(decode(&data).unwrap_err(), reserved);
     }
 }
 
@@ -876,4 +872,53 @@ fn visitor_panic_still_counts_native_cleanup() {
     }));
     assert!(result.is_err());
     assert_eq!(failed.calls, ok.calls);
+}
+
+#[test]
+fn explicit_thread_budgets_preserve_native_and_wide_pixels() {
+    use heif_avif::{
+        WideFormat, decode_planar_into_with_threads, decode_planar_with_threads, decode_wide,
+        decode_wide_with_threads, with_decoded_planes_with_threads,
+    };
+    let data = i420p12();
+    let planar = decode_planar(&data).unwrap();
+    let mut buf = vec![42; planar.bytes.len()];
+    let format = WideFormat::RgbaBe;
+    for threads in [0, 65] {
+        let err = DecodeError::Invalid("thread count");
+        assert_eq!(decode_planar_with_threads(&data, threads).unwrap_err(), err);
+        assert_eq!(
+            decode_planar_into_with_threads(&data, &mut buf, threads).unwrap_err(),
+            err
+        );
+        assert_eq!(
+            decode_wide_with_threads(&data, format, threads).unwrap_err(),
+            err
+        );
+        assert_eq!(
+            with_decoded_planes_with_threads(&data, threads, |_| panic!("invalid budget")),
+            Err::<(), _>(err)
+        );
+        assert!(buf.iter().all(|&b| b == 42));
+    }
+    assert_eq!(
+        decode_planar_with_threads(&data, 2).unwrap().bytes,
+        planar.bytes
+    );
+    decode_planar_into_with_threads(&data, &mut buf, 2).unwrap();
+    assert_eq!(buf, planar.bytes);
+    let wide = decode_wide(&data, format).unwrap();
+    assert_eq!(wide.bit_depth, 12);
+    assert!(wide.bytes.chunks_exact(8).all(|p| p[6..] == [15, 255]));
+    assert_eq!(
+        decode_wide_with_threads(&data, format, 2).unwrap().bytes,
+        wide.bytes
+    );
+    let mut dst = vec![0; wide.bytes.len()];
+    let depth =
+        with_decoded_planes_with_threads(&data, 2, |view| view.write_wide_rgb(format, &mut dst))
+            .unwrap()
+            .unwrap();
+    assert_eq!(depth, 12);
+    assert_eq!(dst, wide.bytes);
 }

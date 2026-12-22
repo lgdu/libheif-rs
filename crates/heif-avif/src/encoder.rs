@@ -50,7 +50,17 @@ pub fn encode_with_threads(
 /// Encode packed top-down RGB8 losslessly with one libaom thread. The
 /// 4:4:4 identity matrix stores G, B and R without subsampling or rounding.
 pub fn encode_lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, EncodeError> {
-    run_lossless(rgb, width, height, 1, None)
+    encode_lossless_with_threads(rgb, width, height, 1)
+}
+
+/// As [`encode_lossless`], with a libaom thread budget of 1 to 64.
+pub fn encode_lossless_with_threads(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    run_lossless(rgb, width, height, threads, None)
 }
 
 /// Encode tightly packed monochrome, 4:2:0, 4:2:2 or 4:4:4 planes at
@@ -61,6 +71,15 @@ pub fn encode_lossless(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, E
 /// is returned. [`EncodeMode::Lossless`] preserves the original plane samples.
 /// For an exact RGB8 round trip use [`encode_lossless`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
+    encode_planar_with_threads(image, mode, 1)
+}
+
+/// As [`encode_planar`], with a libaom thread budget of 1 to 64.
+pub fn encode_planar_with_threads(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
     if image.source_color != ENCODE_COLOR {
         return Err(EncodeError::Invalid("expected full-range NCLX 1/13/6"));
     }
@@ -70,7 +89,7 @@ pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, E
         image.height,
         image.format,
         mode,
-        1,
+        threads,
         None,
     )
 }
