@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import Row, anchor, compact, loc, phase_for
+from catalog import ALPHA, RGBA, WIDE, Row, anchor, compact, loc, phase_for
 
 
 def option_field(group, owner, name, text, origin):
@@ -15,8 +15,6 @@ def option_field(group, owner, name, text, origin):
         "max_children_per_box": ("子 box 固定上限 1000", item),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
-        "preferred_chroma_upsampling_algorithm": ("固定近邻", "crates/heif-pixels/src/color.rs"),
-        "preferred_chroma_downsampling_algorithm": ("固定 2×2 平均", "crates/heif-pixels/src/i420.rs"),
     }
     note, evidence = "缺少可配置字段及其默认值语义", ""
     check = "未验证"
@@ -24,14 +22,33 @@ def option_field(group, owner, name, text, origin):
         note, evidence = fixed[name]
         note += "，不可按上下文配置"
         check = "仅源码核对"
-    if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
-        note = "两种格式的 RGB8 解码提供 decode_with_threads。公开的平面解码和复用输出接口固定单线程，未对齐默认策略和全部后端"
-        evidence = "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-heic/tests/decode.rs"
+    if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
+        note = {
+            "preferred_chroma_upsampling_algorithm": "4:2:0 或 4:2:2 到 4:4:4 可选近邻或双线性。默认 RGB 解码仍用近邻",
+            "preferred_chroma_downsampling_algorithm": "4:4:4 到 4:2:0 或 4:2:2 可选平均，未接入 SharpYUV。"
+                                                       "4:2:2 奇数宽末列单独验证 Rust 边界值",
+        }[name]
+        note = "PlanarImage::resample_chroma 显式转换 8/10/12 位平面，" + note + "，无全局算法偏好设置"
+        evidence = "crates/heif-pixels/src/sampling.rs crates/heif-pixels/tests/sampling.rs"
         check = "局部验证"
+    if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
+        note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
+    if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
+        note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均有 *_with_threads 入口，"
+                "范围 1–64，默认 1。按 ID 解码固定单线程，未对齐上游 0 的自动策略")
+        evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
+                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + ALPHA)
+        check = "局部验证"
+    if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
+        note = ("encode_rgba 为 RGBA8 写入同编码的单色 alpha 辅助图，颜色和 alpha 共用有损质量或无损模式。"
+                "不保存 alpha 时须自行传入 RGB8，缺独立开关")
+        evidence, check = ALPHA, "局部验证"
+    if (owner, name) == ("heif_color_conversion_options_ext", "alpha_composition_mode"):
+        note = "decode_rgba 保留 RGBA8 和 prem 标记，不做背景合成，未提供混合模式选择器"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
-        note = "8/10 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
-        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md"
+        note = "8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
+        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md " + WIDE
         check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
                check, note, evidence, phase_for(group, name), origin)
@@ -162,25 +179,32 @@ def encoder_parameters(data):
                     note = "当前固定为 6"
                     evidence, check = "crates/heif-avif/src/aom.c", "仅源码核对"
                 else:
-                    note = "支持 0–100 有损输入" if name == "quality" else "RGB8 有损可选 1–64 线程，其他公共编码接口固定单线程"
-                    evidence, check = "crates/heif-avif/tests/encode.rs", "局部验证"
+                    note = ("支持 0–100 有损输入，RGBA8 的 alpha 与颜色共用质量值" if name == "quality" else
+                            "RGB8 和原生平面有损、无损编码均可选 1–64 线程，默认 1。encode_rgba 和 encode_with_thumbnail 固定单线程")
+                    evidence, check = "crates/heif-avif/tests/encode.rs " + ALPHA, "局部验证"
                 impl = "部分实现"
+            if backend == "aom" and name in ("lossless-alpha", "alpha-quality", "alpha-min-q", "alpha-max-q"):
+                note = "encode_rgba 的 alpha 沿用主图有损质量或无损模式，未实现独立 alpha 参数"
+                evidence, phase = ALPHA, "P7"
             if backend == "x265":
                 fixed = {"preset": "medium", "tune": "ssim", "tu-intra-depth": "2"}
                 if name in fixed:
                     note = "固定为 " + fixed[name] + "，未提供选择器"
                     evidence, impl, check = "crates/heif-heic/src/x265.c", "部分实现", "仅源码核对"
                 if name == "quality":
-                    note = "支持 0–100，CRF = (100 − quality) / 2。4:4:4 的 Q0、Q10 样本有跨解码器色度差异，未提供参数反射"
+                    note = ("支持 0–100，CRF = (100 − quality) / 2。低质量 4:4:4 在 Q0、Q10 等档位有跨解码器色度差异，"
+                            "部分 12 位样本还涉及亮度。未提供参数反射")
                     evidence = ("crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py "
-                                "docs/heic-encode.zh-CN.md docs/p6-native.zh-CN.md")
+                                "benchmarks/libheif/check_heic444.py docs/heic-encode.zh-CN.md docs/p6-native.zh-CN.md")
                     impl, check = "部分实现", "局部验证"
             if backend in ("aom", "x265") and name in ("chroma", "lossless"):
                 note = {
-                    "chroma": "8/10 位原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，无损转 4:4:4 GBR，缺少独立采样选项",
-                    "lossless": "支持 RGB8 和 8/10 位单色、4:2:0、4:2:2、4:4:4 平面无损，尚无通用参数反射",
+                    "chroma": "8/10/12 位原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，"
+                              "无损转 4:4:4 GBR，RGBA8 另写单色 alpha，缺独立采样选项",
+                    "lossless": "支持 RGB8、RGBA8 和 8/10/12 位单色、4:2:0、4:2:2、4:4:4 平面无损，尚无通用参数反射",
                 }[name]
-                evidence = "benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
+                evidence = ("benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md "
+                            + WIDE + " " + ALPHA)
                 impl, check = "部分实现", "局部验证"
             if backend == "aom" and name == "tune":
                 note = "无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ，未开放选项"
@@ -195,15 +219,18 @@ def encoder_parameters(data):
 
 
 def codecs(data):
-    encoding = "8/10 位单色、4:2:0、4:2:2、4:4:4 原生平面和 RGB8 有损与无损编码，拒绝 12 位输入"
-    decoding = "8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面及复用输出"
-    reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
-    decode_reports = "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md"
+    encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
+                "RGBA8 另写单色辅助图，固定单线程")
+    decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
+                "可按 ID 解码独立图片，RGBA8 主图可带单张同编码的 8 位 alpha 辅助图")
+    reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA
+    decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
+                      + WIDE + " " + RGBA + " tools/compatibility/multi_image.rs")
     paths = {
         ("HEIC", "编码", "x265"): (encoding + "。原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
                                   reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
-        ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同",
-                                      decode_reports + " " + reports),
+        ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
+                                      decode_reports + " docs/p6-native.zh-CN.md benchmarks/libheif/check_heic444.py"),
         ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile", decode_reports),
         ("AVIF", "编码", "libaom"): (encoding, reports + " crates/heif-avif/tests/encode.rs"),
     }

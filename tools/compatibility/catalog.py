@@ -106,10 +106,52 @@ def relate(names, note, file):
 
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
+INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
+RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs"
+ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs"
+REGION = "crates/heif-pixels/src/region.rs crates/heif-pixels/tests/region.rs"
+DECODE = "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs"
+ENCODE = "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs"
+WIDE = "docs/p6-encode12-wide.zh-CN.md"
+
 relate("context_read_from_memory_without_copy context_get_primary_image_ID context_get_primary_image_handle "
-       "image_handle_get_item_id image_handle_get_ispe_width image_handle_get_ispe_height "
-       "item_get_item_type item_get_item_data image_handle_get_nclx_color_profile",
-       "PrimaryItem 仅定位主图及关联属性，连续区间可借用", "crates/heif-core/src/item.rs")
+       "image_handle_get_item_id image_handle_is_primary_image",
+       "ImageIndex 借用输入，可按 primary_id 和 primary 查询主图，未提供 C 上下文或句柄", INDEX)
+relate("context_get_number_of_items context_get_list_of_item_IDs item_get_item_type item_is_item_hidden",
+       "ImageIndex::items 按 ID 列出图像和非图像项目，item 可查类型和隐藏标记，限 infe v2/v3", INDEX)
+relate("context_get_number_of_top_level_images context_is_top_level_image_ID context_get_list_of_top_level_image_IDs",
+       "ImageIndex::top_level_images 排除隐藏图、缩略图与辅助图，ItemInfo::is_top_level 可逐项查询", INDEX)
+relate("context_get_image_handle image_handle_get_number_of_thumbnails image_handle_get_list_of_thumbnail_IDs "
+       "image_handle_get_thumbnail",
+       "ImageIndex::thumbnails 按 thmb 列出 ID，resolve 按需解析。decode_item 和 decode_item_planar "
+       "可按 ID 解码独立不透明 HEIC 或 AVIF 图像，未实现通用图像句柄",
+       INDEX + " " + DECODE + " crates/heif-avif/tests/multi_image.rs crates/heif-heic/tests/multi_image.rs")
+relate("context_encode_thumbnail context_assign_thumbnail",
+       "encode_with_thumbnail 对 RGB8 等比缩小并向下取偶，mux_thumbnail 可关联两份同格式单图。尚无通用图像句柄",
+       "crates/native/thumbnail.rs crates/heif-core/tests/pair.rs tools/compatibility/multi_image.rs")
+relate("context_set_primary_image",
+       "ImageIndex::file_with_primary 仅在副本中改写 pitm。新主图须是可见、无保护、无出向引用和辅助图的独立 AV1 或 HEVC 图像",
+       INDEX)
+relate("context_get_item_references",
+       "ImageIndex::references 按文件顺序遍历 iref，保留重复目标，缺通用引用编辑器", INDEX)
+relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs "
+       "image_handle_get_auxiliary_image_handle image_handle_get_auxiliary_type",
+       "ImageIndex::auxiliary_images 查询 auxl，resolve 读取辅助图的 auxC，未提供按类型过滤的 C 句柄",
+       INDEX + " crates/heif-core/src/item.rs")
+relate("image_handle_has_alpha_channel image_handle_is_premultiplied_alpha image_is_premultiplied_alpha",
+       "decode_rgba 识别同编码、同尺寸的单张 8 位 alpha 辅助图，缺失时补 255。校验 prem 引用，"
+       "RgbaImage::premultiplied 保留标记，不改变预乘状态", RGBA + " " + ALPHA)
+relate("image_set_premultiplied_alpha",
+       "encode_rgba 可写入 prem 引用，调用方须提供已预乘的样本。无自动预乘或反预乘处理", ALPHA)
+relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data image_handle_get_nclx_color_profile",
+       "PrimaryItem 和 ImageIndex::resolve 可读取所选独立图像的属性和数据，连续区间可借用，缺通用项目读取",
+       "crates/heif-core/src/item.rs " + INDEX)
+relate("image_get_pixel_aspect_ratio image_handle_get_pixel_aspect_ratio",
+       "PrimaryItem 保留 pasp 原始间距，pixel_aspect_ratio_or_default 在缺失时返回 1:1，未附加到解码图像",
+       "crates/heif-core/src/item.rs crates/heif-core/tests/items.rs")
+relate("image_set_pixel_aspect_ratio image_handle_set_pixel_aspect_ratio",
+       "SingleImage::with_pixel_aspect_ratio 可在封装时写 pasp，等间距省略，缺少原位修改句柄的入口",
+       "crates/heif-core/src/single.rs crates/heif-core/tests/items.rs")
 relate("image_handle_get_luma_bits_per_pixel image_handle_get_chroma_bits_per_pixel",
        "PrimaryItem 可读 pixi，AVIF 和 HEIC 解码时另查 8/10/12 位配置与实帧，缺通用查询",
        "crates/heif-core/src/item.rs crates/heif-avif/src/native.rs crates/heif-heic/src/native.rs docs/p6-12bit.zh-CN.md")
@@ -119,39 +161,51 @@ relate("context_set_major_brand context_add_compatible_brand",
        "FileType::new 能独立写入品牌，无法更改已编码文件", "crates/heif-core/src/file_type.rs")
 relate("item_get_transformation_properties item_get_property_transform_crop_borders",
        "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
-relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height "
+relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
        "image_get_plane_readonly image_get_plane_readonly2",
        "PlaneView 可在回调内借用可见行并查询各平面尺寸，10/12 位按本机字节序读取，缺通用通道视图",
        "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-12bit.zh-CN.md")
-relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 单图支持 RGB8、连续和借用平面。"
-       "decode_planar_into 可复用输出切片，缺宽通道 RGB 和通用解码选项",
-       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs benchmarks/libheif/test_p6.py "
-       "docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md")
+relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
+       "连续或借用平面。decode_planar_into 复用输出，decode_rgba 单独支持 8 位透明主图，缺通用解码选项",
+       DECODE + " " + RGBA + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
+relate("context_set_max_decoding_threads context_get_max_decoding_threads",
+       "Rust 主图解码的 *_with_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置", DECODE)
 relate("image_create image_add_plane image_add_plane_safe",
-       "Rust 的 PlanarImage 和 PlanarInfo 描述紧排平面，缺通用 C 分配器、逐通道分配与上下文预算",
-       "crates/heif-pixels/src/lib.rs docs/p6-buffers.zh-CN.md")
+       "PlanarImage::from_planes 按字节步长导入单色或 YUV 数据，输出紧排，缺通用 C 分配器、逐通道分配与上下文预算",
+       REGION + " crates/heif-pixels/src/lib.rs docs/p6-buffers.zh-CN.md")
 relate("image_get_plane image_get_plane2",
-       "decode_planar_into 可写入调用方切片，10/12 位采用小端字，未提供可变 C 通道指针或自定义步长",
-       "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md")
+       "decode_planar_into 写入紧排切片，PlaneView::copy_to_planes 支持逐平面字节步长，"
+       "10/12 位输出采用小端字，未提供可变 C 通道指针",
+       DECODE + " " + REGION + " docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md")
 relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
-       "AVIF 和 HEIC 可按 Format 查询 8/10/12 位有效深度与每样本字节数，缺通用按通道查询",
-       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs docs/p6-12bit.zh-CN.md")
+       "Format 区分 8/10/12 位和存储字节数。WideImage 用 16 位字存放有效 10 或 12 位，缺通用按通道查询",
+       "crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color/wide.rs docs/p6-12bit.zh-CN.md " + WIDE)
+relate("image_scale_image",
+       "Image::scale 和 PlanarImage::scale 对 RGB8 和 8/10/12 位原生平面做近邻缩放，未覆盖任意通道组合",
+       "crates/heif-pixels/src/scale.rs crates/heif-pixels/tests/scale.rs crates/heif-pixels/tests/scale_reference.c")
+relate("image_crop",
+       "PlanarImage::crop 返回新图，起点不对齐时先双线性上采样到 4:4:4，未提供原位裁剪", REGION)
+relate("image_extract_area",
+       "PlanarImage::extract_area 要求起点在图内，色度起点向上取整，右下越界部分填零", REGION)
+relate("image_extend_to_size_fill_with_zero",
+       "PlanarImage::extend_with_zero 在副本的右侧和下侧补零，未提供通用图像的原位扩展", REGION)
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_image",
-       "HEIC 和 AVIF 支持 RGB8 及 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生平面，拒绝 12 位编码输入。"
-       "仅 HEIC 支持 encode_planar_in_place，校验通过后消耗输入样本",
-       "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs docs/p6-native.zh-CN.md "
-       "docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md")
+       "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
+       "encode_rgba 将 RGBA8 拆为颜色和单色 alpha 辅助图。仅 HEIC 支持 encode_planar_in_place，校验通过后消耗输入样本",
+       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
 relate("encoder_set_lossy_quality",
-       "HEIC 和 AVIF 支持 RGB8 及 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生平面，支持有损质量参数",
-       "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs docs/p6-native.zh-CN.md")
-relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossless 保留 8/10 位单色、4:2:0、4:2:2 和 4:4:4 原生样本",
-       "crates/heif-avif/src/encoder.rs crates/heif-heic/src/encoder.rs docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md")
-relate("image_set_nclx_color_profile", "8/10 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
+       "HEIC 和 AVIF 的 RGB8、RGBA8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面支持质量参数 0–100，"
+       "RGBA8 的颜色与 alpha 共用质量值",
+       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md " + WIDE)
+relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossless 保留 RGBA8 或 8/10/12 位单色、"
+       "4:2:0、4:2:2 和 4:4:4 原生样本",
+       ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE)
+relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
        "crates/heif-core/src/single.rs")
-relate("context_write", "编码时返回完整 AVIF 或 HEIC，未提供通用写回调",
-       "crates/heif-core/src/single.rs")
+relate("context_write", "编码时返回完整 AVIF 或 HEIC，可含单张 Alpha 辅助图、缩略图或另一张独立图片，未提供通用写回调",
+       "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs")
 relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
        "预留单色和 YUV 输入容量，缺通用可变平面接口",
        "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs crates/heif-heic/src/encoder/in_place.rs docs/p6-buffers.zh-CN.md")

@@ -67,9 +67,9 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(entries[name].implementation, "已实现")
             self.assertEqual(entries[name].verification, "已验证")
             self.assertIn("docs/p6-depth.zh-CN.md", entries[name].evidence)
-        for name in ("宽通道与字节序", "HDR 转 SDR"):
-            self.assertEqual(entries[name].implementation, "未实现")
-        self.assertEqual(entries["AV1 配置"].verification, "差异复现")
+        self.assertEqual(entries["HDR 转 SDR"].implementation, "未实现")
+        self.assertEqual(entries["AV1 配置"].verification, "局部验证")
+        self.assertIn("4:2:0 仍拒绝 3", entries["AV1 配置"].gap)
         self.assertIn("保留值 3", entries["AV1 配置"].gap)
         self.assertIn("199", entries["HEIC 小图编码"].detail)
         self.assertEqual(entries["平面输出"].implementation, "部分实现")
@@ -130,8 +130,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn(output, row.detail)
         self.assertIn("benchmarks/libheif/test_p6.py", row.evidence)
         self.assertIn(evidence, row.evidence)
-        self.assertEqual({r.name for r in entries.values() if r.verification == "差异复现"},
-                         {"AV1 配置"})
+        self.assertIn("check_heic444.py", entries["编码质量"].evidence)
         for quality in ("Q0", "Q10"):
             self.assertIn(quality, entries["HEIC 4:4:4 编码"].gap)
 
@@ -160,7 +159,7 @@ class MatrixTests(unittest.TestCase):
         ):
             row = entries[name]
             self.assertEqual((row.implementation, row.verification), ("已实现", "已验证"))
-            depths = "8/10 位" if method == "encode_planar_in_place" else "8/10/12 位"
+            depths = "8/10/12 位"
             for term in (depths, "单色", "4:2:0", "4:2:2", "4:4:4"):
                 self.assertIn(term, row.detail)
             self.assertIn(method, row.gap)
@@ -180,7 +179,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("decode_planar_into", api["heif_decode_image"].gap)
         self.assertIn("encode_planar_in_place", api["heif_context_encode_image"].gap)
 
-    def test_seventh_batch_12bit_is_decode_only(self):
+    def test_12bit_decode_and_encode_scope(self):
         evidence = "docs/p6-12bit.zh-CN.md"
         entries = {r.name: r for r in self.tables["features"]}
         backends = {(r.kind, r.name): r for r in self.tables["codecs"]}
@@ -197,13 +196,15 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("8/10/12 位", backends["解码", decoder].gap)
             self.assertIn(evidence, backends["解码", decoder].evidence)
             encoded = entries[f"{codec} 12 位编码"]
-            self.assertEqual((encoded.implementation, encoded.verification), ("未实现", "未验证"))
-            self.assertIn("拒绝", encoded.gap)
+            self.assertEqual((encoded.implementation, encoded.verification), ("已实现", "已验证"))
+            for term in ("单色", "4:2:0", "4:2:2", "4:4:4", "Q80", "无损", "全范围 NCLX 1/13/6"):
+                self.assertIn(term, encoded.detail)
+            self.assertIn("docs/p6-encode12-wide.zh-CN.md", encoded.evidence)
+            self.assertIn("benchmarks/libheif/test_encode_formats.py", encoded.evidence)
             self.assertIn(f"crates/heif-{codec.lower()}/tests/encode.rs", encoded.evidence)
-            self.assertIn("8/10 位", backends["编码", encoder].gap)
-            self.assertIn("拒绝 12 位", backends["编码", encoder].gap)
+            self.assertIn("8/10/12 位", backends["编码", encoder].gap)
         aggregate = entries["其他高位深路径"]
-        self.assertEqual((aggregate.implementation, aggregate.verification), ("部分实现", "局部验证"))
+        self.assertEqual((aggregate.implementation, aggregate.verification), ("已实现", "已验证"))
         self.assertIn("12 位编码", aggregate.gap)
         self.assertIn("本机字节序", entries["原生平面只读访问"].gap)
         self.assertIn("Profile 2", entries["AV1 配置"].gap)
@@ -214,6 +215,30 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
             self.assertIn("12 位", api[name].gap)
             self.assertIn(evidence, api[name].evidence)
+
+    def test_pixels_and_collections_have_scoped_reference_checks(self):
+        entries = {r.name: r for r in self.tables["features"]}
+        for name, path in (("宽通道与字节序", "benchmarks/libheif/check_wide.py"),
+                           ("像素宽高比", "crates/heif-core/tests/items.rs")):
+            self.assertEqual((entries[name].implementation, entries[name].verification),
+                             ("已实现", "已验证"))
+            self.assertIn(path, entries[name].evidence)
+        for name in ("Alpha 通道", "预乘 Alpha", "缩略图", "多图与主图选择", "通用 item"):
+            self.assertEqual((entries[name].implementation, entries[name].verification),
+                             ("部分实现", "局部验证"))
+            self.assertIn("tools/compatibility/multi_image.rs", entries[name].evidence)
+        self.assertIn("mux_collection", entries["多图与主图选择"].gap)
+        self.assertIn("encode_with_thumbnail", entries["缩略图"].gap)
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        for module, lines in (("conversion", (777, 827, 874, 942)), ("scale_plane_checks", (97,)),
+                              ("extract_area_plane_checks", (62, 92))):
+            for line in lines:
+                case = cases[f"tests/{module}.cc#L{line}"]
+                self.assertEqual((case.implementation, case.verification), ("已移植", "已验证"))
+                self.assertIn("crates/heif-pixels/tests/", case.evidence)
+        for module, line in (("scale_plane_checks", 82), ("extract_area_plane_checks", 47)):
+            case = cases[f"tests/{module}.cc#L{line}"]
+            self.assertEqual((case.implementation, case.verification), ("部分移植", "局部验证"))
 
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}

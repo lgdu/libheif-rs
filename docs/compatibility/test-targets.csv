@@ -8,7 +8,7 @@ CTest,libheif,box_equals,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移�
 CTest,libheif,clap_zero_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC 裁剪与尺寸限制 · tests/clap_zero_size.cc,,P8,tests/CMakeLists.txt#L48
 CTest,libheif,fraction,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/fraction.cc,,P6,tests/CMakeLists.txt#L49
 CTest,libheif,id_creator,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,统一 ID · tests/id_creator.cc,,P7,tests/CMakeLists.txt#L50
-CTest,libheif,conversion,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,色度转换选项 · tests/conversion.cc,,P6,tests/CMakeLists.txt#L51
+CTest,libheif,conversion,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,验证双线性插值的偶数、奇数、12 位和小尺寸样本，其余断言待核对,crates/heif-pixels/tests/sampling.rs,P6,tests/CMakeLists.txt#L51
 CTest,libheif,conversion_operator_contract,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,色度转换选项 · tests/conversion_operator_contract.cc,,P6,tests/CMakeLists.txt#L52
 CTest,libheif,plane_layout,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/plane_layout.cc,,P6,tests/CMakeLists.txt#L53
 CTest,libheif,fill_channel,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/fill_channel.cc,,P6,tests/CMakeLists.txt#L54
@@ -16,9 +16,9 @@ CTest,libheif,duplicate_alpha_channel,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBI
 CTest,libheif,idat,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,主图数据区间 · tests/idat.cc,,P7,tests/CMakeLists.txt#L56
 CTest,libheif,box_dump_limit,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,诊断输出 · tests/box_dump_limit.cc,,P12,tests/CMakeLists.txt#L57
 CTest,libheif,sdtp_sample_limit,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,轨道和时基 · tests/sdtp_sample_limit.cc,,P10,tests/CMakeLists.txt#L58
-CTest,libheif,scale_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,缩放 · tests/scale_plane_checks.cc,,P6,tests/CMakeLists.txt#L59
+CTest,libheif,scale_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,验证 4:2:0 最近邻缩放的尺寸和像素，其余断言待核对,crates/heif-pixels/tests/scale.rs,P6,tests/CMakeLists.txt#L59
 CTest,libheif,crop_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/crop_plane_checks.cc,,P6,tests/CMakeLists.txt#L60
-CTest,libheif,extract_area_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/extract_area_plane_checks.cc,,P6,tests/CMakeLists.txt#L61
+CTest,libheif,extract_area_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,验证单色区域内容和越界部分补零，其余断言待核对,crates/heif-pixels/tests/region.rs,P6,tests/CMakeLists.txt#L61
 CTest,libheif,extend_to_size_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/extend_to_size_checks.cc,,P6,tests/CMakeLists.txt#L62
 CTest,libheif,rotate_planes,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,旋转 · tests/rotate_planes.cc,,P8,tests/CMakeLists.txt#L63
 CTest,libheif,pixelimage_overlay,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,叠加图 · tests/pixelimage_overlay.cc,,P8,tests/CMakeLists.txt#L69

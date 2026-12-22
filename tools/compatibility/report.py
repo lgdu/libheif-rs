@@ -26,7 +26,7 @@ def report(tables, names):
 
 - **公开接口**　上游 Linux 对照构建导出 {len(stable)} 个 `heif_*` 符号，含 465 个函数和 1 个数据符号。Rust 已验证兼容 {sum(r.verification == "已验证" for r in stable)} 个。Rust 中相似的能力单列在对应说明中。
 - **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。部分移植 {sum(r.implementation == "部分移植" for r in tests)} 条，已在 Rust 侧完整等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
-- **近期进展**　[P6 第七批](p6-12bit.zh-CN.md)验证 HEIC 与 AVIF 的 12 位静态图解码，覆盖单色、4:2:0、4:2:2 和 4:4:4。Rust 原生平面可保留全部 12 位，交错输出仍限 RGB8。两种编码器均拒绝 12 位输入。[后续计划](roadmap.zh-CN.md#规划与验收)包括 12 位编码、宽通道 RGB 输出和缩放。真实素材留在本地。
+- **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **调用方容量**　[缓冲区对照](../benchmarks/libheif/test_buffers.py)单列调用方预留的字节数 `caller_buffer_bytes`，以及分配和首次写入耗时 `buffer_setup_ns`。两者分别独立于库自身的堆峰值和耗时。功能验证与性能验收分开记录。
 
 ## 逐项清单
@@ -49,19 +49,19 @@ def report(tables, names):
     lines.append("""
 ## 先看已知差异
 
-**HEIC 4:4:4 低质量回读限制。** [第五批](p6-native.zh-CN.md)新增的六项编码验收限定为全范围 NCLX 1/13/6、有损 Q80 和无损。另测 Q0 和 Q10 时，原版 libheif 与 Rust 输出的 HEIC 文件逐字节一致，两端通过 libde265 回读的结果也一致。但 FFmpeg 独立解码同一码流时，部分样本的色度值不同。这些样本未通过跨解码器核对。矩阵的“差异复现”只统计 Rust 与原版之间的差异。
+**HEIC 4:4:4 低质量回读限制。** [第五批](p6-native.zh-CN.md)发现 Q0 和 Q10 的部分色度值有差异。[全质量扫描](p6-pixels-p7.zh-CN.md)覆盖 Q0–100 共 1,212 项，原版和 Rust 生成的文件与 libde265 回读均一致。另用 FFmpeg 7.1.5 独立解码，226 项存在像素差异，12 位部分样本的亮度也不同。跨解码器不一致的样本不计入性能验收。矩阵的“差异复现”只统计 Rust 与原版之间可复现的功能偏差。
 """)
     for r in gaps:
         lines.append(f"- **{r.name}**　{r.gap}。{r.phase} 复测。")
     lines.append(f"""
-默认值也需单独验证。上游[解码选项]({UPSTREAM}/libheif/api/libheif/heif_decoding.cc#L78-L81)首选双线性上采样且允许其他算法，Rust 目前固定近邻。上游[资源限制]({UPSTREAM}/libheif/security_limits.cc#L28-L67)默认允许 1000 个文件品牌，Rust 上限为 1024。配置清单记录默认值、固定值和可调参数的差别。
+默认值也需单独验证。上游[解码选项]({UPSTREAM}/libheif/api/libheif/heif_decoding.cc#L78-L81)首选双线性上采样且允许其他算法，Rust 默认 RGB 解码采用近邻，显式平面重采样可选双线性。上游[资源限制]({UPSTREAM}/libheif/security_limits.cc#L28-L67)默认允许 1000 个文件品牌，Rust 上限为 1024。配置清单记录默认值、固定值和可调参数的差别。
 
 ## 对照范围
 
 - [P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md)和 [P5](heic-encode.zh-CN.md)分别记录 AVIF、HEIC 的基础解码和编码。[P6 第一批](p6.zh-CN.md)覆盖此前三项差异。[第二批](p6-depth.zh-CN.md)单列 HEIC 10 位 4:2:0 与 AVIF 10 位 4:4:4 解码，并复测 AVIF 8 位 4:4:4 的尾延迟。
 - [第三批](p6-planes.zh-CN.md)覆盖单色、4:2:2 解码与两种原生平面接口。[第四批](p6-encode.zh-CN.md)增加 10 位 4:2:0 编码、RGB8 和原生 4:2:0 无损编码，以及 HEIC 4:4:4 解码。[第五批](p6-native.zh-CN.md)补充其余三种采样的 8/10 位原生编码和 HEIC 4:4:4 三种解码输出对照。
 - [第六批](p6-buffers.zh-CN.md)核对调用方缓冲区的容量与所有权。HEIC 的 `planar_input_capacity` 包含补边所需空间。`encode_planar_in_place` 校验失败时保留输入，通过后即消耗样本，返回时保留原分配以供复用。HEIC 和 AVIF 的 `PlanarInfo::required_bytes` 按可见尺寸计算字节数。`decode_planar_into` 在切片过短时报告所需长度并保留原内容，成功时仅写入有效区域。
-- [第七批](p6-12bit.zh-CN.md)对 12 位输入分别核对全范围 NCLX 1/13/6 和有限范围 1/1/1。[独立解码对照](../benchmarks/libheif/test_p6.py)逐字节比对 RGB8 和三种原生平面输出。`decode_planar` 分配连续平面，`decode_planar_into` 复用调用方切片，两者都把样本写入小端 16 位字的低 12 位。`with_decoded_planes` 在回调内按本机字节序借用可见行。以上接口尚未覆盖通用 C 分配器和任意步长。RGB8 转换未实现 HDR 色调映射。
+- [第七批](p6-12bit.zh-CN.md)对 12 位输入分别核对全范围 NCLX 1/13/6 和有限范围 1/1/1。[独立解码对照](../benchmarks/libheif/test_p6.py)逐字节比对 RGB8 和三种原生平面输出。`decode_planar` 分配连续平面，`decode_planar_into` 复用调用方切片，两者都把样本写入小端 16 位字的低 12 位。`with_decoded_planes` 在回调内按本机字节序借用可见行。可另用 `copy_to_planes` 指定各平面步长。尚无通用 C 分配器。RGB8 转换未实现 HDR 色调映射。
 - [编码回归](../benchmarks/libheif/test_encode_formats.py)对照完整文件和原始输入。[AVIF 对照](../tools/compatibility/probe.py)要求 8/10/12 位、四种采样共 12 种格式解出的 RGB8 均与上游 C API 逐字节相同。[平面验证](../benchmarks/libheif/test_benchmark.py)另核对原生色度、有效位与 NCLX。[HEIC 小图对照](../benchmarks/libheif/check_small_heic.py)要求文件和画质指标一致。小图适配以 x265 build ≥ 199 为范围，旧构建仍固定 CTU 64。
 
 ## 功能与证据
