@@ -39,7 +39,7 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --case avif-
 
 为保持 P2 命令的行为，`--compare-rust` 省略 `--case` 时仍只测 AVIF 解码。显式选择 HEIC 时读取 HEIC、HEIF、HIF 后缀的文件。选两项时按格式分别统计，使用本地目录时需要两种格式。合成图可选 `--pattern noise` 或 `--pattern limited`。后者在测量前用原版将渐变图编码成有限范围 BT.709。
 
-两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。AVIF 支持 I420（8 位 4:2:0）、I010（10 位 4:2:0，低位有效的小端 16 位字）和 I444（8 位 4:4:4），HEIC 限 8 位 4:2:0。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
+两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。HEIC 和 AVIF 支持 I420（8 位 4:2:0）与 I010（10 位 4:2:0），AVIF 另支持 I444（8 位 4:4:4）和 I410（10 位 4:4:4）。两种 10 位平面均使用低位有效的小端 16 位字。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
 
 对照报告使用 `schema = 2`，单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
 
@@ -59,16 +59,21 @@ P6 起，小图可以直接使用 `--compare-rust`。请用 x265 build 199（3.5
 
 查看 `scope = heic-encode-core-comparison`、`comparison.heic-encode` 和两端的 `measurements.heic-encode`。画质、体积和性能判定字段与下文 AVIF 编码一致。Rust 峰值计入填充后的 I420 和完整 HEIC 输出。见 [P5 常规尺寸报告](heic-encode.zh-CN.md)和 [P6 小图复测](p6.zh-CN.md)。
 
-### 复测 P6 三组路径
+### 复测 P6 两批功能
 
-在上面的原版构建和依赖准备完成后，使用全新输出目录。按机器允许的逻辑 CPU 编号修改 `taskset`。需要 FFmpeg 的 libaom-av1 编码器。
+在上面的原版构建和依赖准备完成后，使用全新输出目录。按机器允许的逻辑 CPU 编号修改 `taskset`。需要 FFmpeg 的 libaom-av1 编码器，第二批还需要支持 10 位的 x265。
 
 ```sh
 cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
 taskset -c 1 python3 benchmarks/libheif/p6.py --output bench-results/p6
+taskset -c 1 python3 benchmarks/libheif/p6.py --suite second --tail-runs 101 --output bench-results/p6-depth
 ```
 
 [P6 脚本](../benchmarks/libheif/p6.py)只用合成素材，按格式和尺寸分别运行两批。生成 AVIF 时使用 FFmpeg/libaom 的 CRF 30，压缩文件通过 `--corpus` 交给解码器。JSON 里的 `quality=80` 只控制本项目的编码操作。输入清单和文件摘要保存在 `inputs.json`，逐项比值在 `summary.csv`，每项另保留原始 JSON。不要把本地真实样本混入该目录。
+
+两种解码 crate 默认开启 `prefault`。Linux x86-64 的 AVX2 转换用它为至少 1 MiB 的 RGB8 输出批量准备可写页。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
+
+[第二批](p6-depth.zh-CN.md)的 HEIC 文件由 FFmpeg 生成 10 位 4:2:0 平面再交给原版 x265 插件编码。与[第一批](p6.zh-CN.md)一样，性能测量从内存文件到 RGB8，原生位深另做正确性验证。可选的 `--tail-runs 101` 只对 1080p AVIF 8 位 4:4:4 噪声图加测，逐轮 JSON 单独保存。`latency.csv` 按耗时升序取第 ⌈p × n⌉ 个值，p 为分位数，n 为轮数。它与 `summary` 中跨图统计的百分位数有不同含义。
 
 ### 对比 Rust 与原版的 AVIF 编码
 
@@ -114,7 +119,7 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 
 两种目录模式均只扫描第一层普通文件，按文件名排序，后缀不区分大小写，跳过符号链接。样本编号从 1 开始。若目录有 3 张 HEIC、2 张 AVIF，两项编码各测 5 张，两项解码分别测 3 张和 2 张。用 `--corpus` 测解码时需提供对应格式的原文件。缺少样本、格式错误或处理失败时命令返回非零，不写成功报告。
 
-请将两种新增 AVIF 格式各放在独立目录，以 `--compare-rust --case avif-decode --corpus` 分开验收。其他路径沿用 8 位不透明单图，透明、动画及其他未支持格式另放。准备工作和编码结果的独立回读检查都在正式测量之外。回读校验可解码性、RGB8 布局和尺寸，完整的画质验收见第 3 节。
+请按格式、位深与采样分别建目录，用 `--compare-rust --case heic-decode --corpus` 或 `--compare-rust --case avif-decode --corpus` 分开验收。编码仍使用 RGB8，透明、动画及其他未支持格式另放。准备工作和编码结果的独立回读检查都在正式测量之外。回读校验可解码性、RGB8 布局和尺寸，完整的画质验收见第 3 节。
 
 默认每张图每项预热 2 轮、正式测 7 轮，参数为 `--warmup 2 --runs 7 --threads 1 --quality 80`。编码固定 4:2:0，x265 使用 medium、1 个帧线程，线程池为 none 或请求数减 1，libaom 使用 speed 6。解码启用严格模式和图像变换，关闭并行图块解码。`--threads` 是传给后端的线程设置，进程实际线程数可能不同。正式比较建议固定相同 CPU 集合，例如在允许使用 CPU 2 的主机上为命令加 `taskset -c 2`。如出现 NUMA 警告，先确认实际亲和性。
 

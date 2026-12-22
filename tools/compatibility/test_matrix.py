@@ -63,6 +63,14 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(entries[name].implementation, "已实现")
             self.assertEqual(entries[name].verification, "已验证")
             self.assertIn("docs/p6.zh-CN.md", entries[name].evidence)
+        for name in ("HEIC 10 位解码", "AVIF 10 位 4:4:4 解码"):
+            self.assertEqual(entries[name].implementation, "已实现")
+            self.assertEqual(entries[name].verification, "已验证")
+            self.assertIn("docs/p6-depth.zh-CN.md", entries[name].evidence)
+        for name in ("其他高位深路径", "其他 4:4:4 路径", "HDR 转 SDR"):
+            self.assertEqual(entries[name].implementation, "未实现")
+        self.assertEqual(entries["AV1 配置"].verification, "差异复现")
+        self.assertIn("保留值 3", entries["AV1 配置"].gap)
         self.assertIn("199", entries["HEIC 小图编码"].detail)
         self.assertEqual(entries["平面输出"].implementation, "部分实现")
         backend, = [r for r in self.tables["codecs"] if r.name == "x265"]

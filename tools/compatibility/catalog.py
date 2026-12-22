@@ -111,7 +111,8 @@ relate("context_read_from_memory_without_copy context_get_primary_image_ID conte
        "item_get_item_type item_get_item_data image_handle_get_nclx_color_profile",
        "PrimaryItem 仅定位主图及关联属性，连续区间可借用", "crates/heif-core/src/item.rs")
 relate("image_handle_get_luma_bits_per_pixel image_handle_get_chroma_bits_per_pixel",
-       "PrimaryItem.pixel_depths 可读 pixi，缺少其他来源和通用查询", "crates/heif-core/src/item.rs")
+       "PrimaryItem 可读 pixi，AVIF 和 HEIC 解码时另查配置与实帧，缺通用查询",
+       "crates/heif-core/src/item.rs crates/heif-avif/src/native.rs crates/heif-heic/src/native.rs")
 relate("check_filetype has_compatible_filetype", "按路径筛选品牌，缺少统一格式探测",
        "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("context_set_major_brand context_add_compatible_brand",
@@ -120,13 +121,13 @@ relate("item_get_transformation_properties item_get_property_transform_crop_bord
        "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height "
        "image_get_plane_readonly image_get_plane_readonly2",
-       "AVIF 可返回紧密 YUV 平面，两种解码都支持 RGB8，缺少通用通道视图",
-       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs")
-relate("decode_image", "AVIF 支持 RGB8 和原生平面，HEIC 固定 RGB8，缺通用选项",
+       "AVIF 和 HEIC 可返回紧密 YUV 平面或 RGB8，缺少通用通道视图",
+       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
+relate("decode_image", "AVIF 和 HEIC 支持 8/10 位单图到 RGB8 或原生平面，缺通用选项",
        "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
-       "AVIF 可按 Format 查询采样字节数和有效位，缺通用按通道查询",
-       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs")
+       "AVIF 和 HEIC 可按 Format 查询采样字节数和有效位，缺通用按通道查询",
+       "crates/heif-pixels/src/lib.rs crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_image encoder_set_lossy_quality",
