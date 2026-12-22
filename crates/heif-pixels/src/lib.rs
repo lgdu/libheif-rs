@@ -11,6 +11,7 @@ pub use encode::{
     valid_twelve,
 };
 mod i420;
+mod region;
 mod sampling;
 mod scale;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
