@@ -449,7 +449,7 @@ def main():
         info = invoke(["info"], args.warnings, RUST).strip().split("\t")
         if len(info) != 3 or info[0] != versions["dav1d_runtime"]:
             raise RuntimeError("expected Rust and libheif workers with matching dav1d versions")
-        versions["rust_dav1d"], versions["rust_full_range_kernel"], versions["rustc"] = info
+        versions["rust_dav1d"], versions["rust_color_kernel"], versions["rustc"] = info
     mode = "corpus" if args.corpus else "rgb-dir" if args.rgb_dir else "synthetic-v1"
     if args.pattern == "noise":
         mode = "synthetic-noise-v1"

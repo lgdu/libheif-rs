@@ -183,6 +183,9 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     options->num_codec_threads = task.threads;
     options->strict_decoding = 1;
     options->ignore_transformations = 0;
+    // Verify source planes before any implicit conversion to the default
+    // sRGB profile. Keep the timed RGB8 request exactly as before.
+    if (verify) options->output_image_nclx_profile_passthrough = 1;
     heif_image* image = nullptr;
     const auto status = heif_decode_image(primary, &image,
         planar ? heif_colorspace_YCbCr : heif_colorspace_RGB,

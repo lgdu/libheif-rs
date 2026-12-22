@@ -49,7 +49,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "{}\t{}\t{}",
             bench::version(),
-            bench::full_range_kernel(),
+            bench::color_kernel(),
             env!("HEIF_RUSTC")
         );
         return Ok(());

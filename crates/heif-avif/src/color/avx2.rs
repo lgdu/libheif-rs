@@ -64,20 +64,94 @@ pub(super) unsafe fn row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coeff: [i
                 )
             };
             let (red, green, blue) = (channel(dr), channel(dg), channel(db));
-            let pack = |i| {
-                let shuffle =
-                    |c, j| _mm256_shuffle_epi8(c, _mm256_loadu_si256(mask(i, j).as_ptr().cast()));
-                _mm256_or_si256(
-                    _mm256_or_si256(shuffle(red, 0), shuffle(green, 1)),
-                    shuffle(blue, 2),
-                )
-            };
-            let (a, b, c) = (pack(0), pack(1), pack(2));
-            let out = dst.as_mut_ptr().add(3 * x);
-            _mm256_storeu_si256(out.cast(), _mm256_permute2x128_si256::<0x20>(a, b));
-            _mm256_storeu_si256(out.add(32).cast(), _mm256_permute2x128_si256::<0x30>(c, a));
-            _mm256_storeu_si256(out.add(64).cast(), _mm256_permute2x128_si256::<0x31>(b, c));
+            store_rgb(dst.as_mut_ptr().add(3 * x), red, green, blue);
         }
     }
     super::full_row(&mut dst[3 * n..], &y[n..], &u[n / 2..], &v[n / 2..], coeff);
+}
+
+// Safety: AVX2 must be available and out must have 96 writable bytes.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn store_rgb(out: *mut u8, red: __m256i, green: __m256i, blue: __m256i) {
+    // SAFETY: each unaligned mask load reads 32 bytes. The three stores
+    // exactly cover the output range guaranteed by the caller.
+    unsafe {
+        let pack = |i| {
+            let shuffle =
+                |c, j| _mm256_shuffle_epi8(c, _mm256_loadu_si256(mask(i, j).as_ptr().cast()));
+            _mm256_or_si256(
+                _mm256_or_si256(shuffle(red, 0), shuffle(green, 1)),
+                shuffle(blue, 2),
+            )
+        };
+        let (a, b, c) = (pack(0), pack(1), pack(2));
+        _mm256_storeu_si256(out.cast(), _mm256_permute2x128_si256::<0x20>(a, b));
+        _mm256_storeu_si256(out.add(32).cast(), _mm256_permute2x128_si256::<0x30>(c, a));
+        _mm256_storeu_si256(out.add(64).cast(), _mm256_permute2x128_si256::<0x31>(b, c));
+    }
+}
+
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn limited(
+    dst: &mut [u8],
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    [r, gu, gv, b]: [f32; 4],
+) {
+    let n = y.len() / 32 * 32;
+    assert_eq!(dst.len(), 3 * y.len());
+    assert!(u.len() >= y.len().div_ceil(2) && v.len() >= y.len().div_ceil(2));
+    // SAFETY: the caller checks AVX2. Each 32-pixel block consumes four
+    // groups of 8 luma bytes and 4 chroma pairs, writing exactly 96 bytes.
+    unsafe {
+        let floats = |values| _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(values));
+        let chroma = |ptr: *const u8| {
+            let four = _mm_cvtsi32_si128(ptr.cast::<i32>().read_unaligned());
+            let samples = floats(_mm_unpacklo_epi8(four, four));
+            _mm256_mul_ps(
+                _mm256_sub_ps(samples, _mm256_set1_ps(128.0)),
+                _mm256_set1_ps(1.1429),
+            )
+        };
+        // Keep the order of the reference's floating point operations,
+        // including rounding only after both green terms have been added.
+        let round = |f| _mm256_cvttps_epi32(_mm256_add_ps(f, _mm256_set1_ps(0.5)));
+        let eight = |i: usize| {
+            let luma = floats(_mm_loadl_epi64(y.as_ptr().add(i).cast()));
+            let l = _mm256_mul_ps(
+                _mm256_sub_ps(luma, _mm256_set1_ps(16.0)),
+                _mm256_set1_ps(1.1689),
+            );
+            let cb = chroma(u.as_ptr().add(i / 2));
+            let cr = chroma(v.as_ptr().add(i / 2));
+            let add = |base, c, d| _mm256_add_ps(base, _mm256_mul_ps(_mm256_set1_ps(c), d));
+            [
+                round(add(l, r, cr)),
+                round(add(add(l, gu, cb), gv, cr)),
+                round(add(l, b, cb)),
+            ]
+        };
+        for x in (0..n).step_by(32) {
+            let (a, b, c, d) = (eight(x), eight(x + 8), eight(x + 16), eight(x + 24));
+            let pack = |j: usize| {
+                let low = _mm256_packs_epi32(a[j], b[j]);
+                let high = _mm256_packs_epi32(c[j], d[j]);
+                // packs interleaves the 128-bit halves. Restore pixel order.
+                _mm256_permutevar8x32_epi32(
+                    _mm256_packus_epi16(low, high),
+                    _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7),
+                )
+            };
+            store_rgb(dst.as_mut_ptr().add(3 * x), pack(0), pack(1), pack(2));
+        }
+    }
+    super::limited_row(
+        &mut dst[3 * n..],
+        &y[n..],
+        &u[n / 2..],
+        &v[n / 2..],
+        [r, gu, gv, b],
+    );
 }

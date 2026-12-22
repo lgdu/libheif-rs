@@ -163,6 +163,26 @@ class Reference(unittest.TestCase):
                 self.assertNotIn("peak_rss_kib", r)
 
     @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    def test_limited_range_verification_preserves_source_profile(self):
+        # FFmpeg 7.1.5, synthetic red, 34x4, libaom still-picture, CRF 28,
+        # TV range and BT.709 matrix. Exercises both a vector and a tail.
+        picture = bytes.fromhex(
+            "00000020667479706176696600000000617669666d6966316d6961664d413142"
+            "000000f96d657461000000000000002f68646c72000000000000000070696374"
+            "0000000000000000000000005069637475726548616e646c6572000000000e70"
+            "69746d0000000000010000001e696c6f63000000004400000100010000000100"
+            "0001210000001f0000002869696e660000000000010000001a696e6665020000"
+            "000001000061763031436f6c6f72000000006a697072700000004b6970636f00"
+            "0000146973706500000000000000220000000400000010706978690000000003"
+            "0808080000000c6176314381000c0000000013636f6c726e636c780002000200"
+            "01000000001769706d61000000000000000100010401028304000000276d6461"
+            "740a09181461db20404020803212170000004800000004571998e4a946a6f9a8")
+        (self.root / "private.avif").write_bytes(picture)
+        data = self.cli("--compare-rust", "--corpus", self.root, "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX"])
+        self.assertEqual(data["rust"]["summary"]["avif-decode"]["core_peak_bytes"], 34 * 4 * 3)
+
+    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
     def test_rust_corpus_uses_only_avif_and_rejects_unsupported_items(self):
         path = self.fixture("avif")
         self.fixture("heic")

@@ -122,7 +122,7 @@ pub mod bench {
     use super::DecodeError;
     pub use super::native::{Output, Timing, version};
 
-    pub fn full_range_kernel() -> &'static str {
+    pub fn color_kernel() -> &'static str {
         if super::color::vectorized() {
             "avx2"
         } else {

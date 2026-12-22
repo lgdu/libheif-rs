@@ -80,13 +80,19 @@ pub(super) fn rgb(
         let y = planes.row(0, row);
         let u = planes.row(1, row / 2);
         let v = planes.row(2, row / 2);
-        if profile.full_range {
-            #[cfg(target_arch = "x86_64")]
-            if avx2 {
-                // SAFETY: runtime detection above, row bounds checked in row().
-                unsafe { avx2::row(dst, y, u, v, fixed) };
-                continue;
+        #[cfg(target_arch = "x86_64")]
+        if avx2 {
+            // SAFETY: runtime detection above, both kernels check row bounds.
+            unsafe {
+                if profile.full_range {
+                    avx2::row(dst, y, u, v, fixed);
+                } else {
+                    avx2::limited(dst, y, u, v, coeffs);
+                }
             }
+            continue;
+        }
+        if profile.full_range {
             full_row(dst, y, u, v, fixed);
         } else {
             limited_row(dst, y, u, v, coeffs);
@@ -139,6 +145,13 @@ mod tests {
                     avx2::row(&mut actual, &y[..w], &u[..n], &v[..n], coeff);
                 }
                 assert_eq!(expected, actual, "width {w}, matrix {matrix}");
+                let float = coefficients(matrix).unwrap();
+                limited_row(&mut expected, &y[..w], &u[..n], &v[..n], float);
+                // SAFETY: same per-row bounds and AVX2 check as above.
+                unsafe {
+                    avx2::limited(&mut actual, &y[..w], &u[..n], &v[..n], float);
+                }
+                assert_eq!(expected, actual, "limited width {w}, matrix {matrix}");
             }
         }
     }

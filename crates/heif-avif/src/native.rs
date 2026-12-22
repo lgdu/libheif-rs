@@ -136,12 +136,17 @@ fn convert(f: &Frame, req: &Request) -> Result<Output, DecodeError> {
     {
         return Err(DecodeError::Invalid("plane layout"));
     }
-    let color = req.color.unwrap_or(Nclx {
-        primaries: f.primaries as u16,
-        transfer: f.transfer as u16,
-        matrix: f.matrix as u16,
-        full_range: f.full_range != 0,
-    });
+    // The all-unspecified, full-range tuple is libheif's undefined
+    // sentinel. In that case keep the sequence header's description.
+    let color = req
+        .color
+        .filter(|p| (p.primaries, p.transfer, p.matrix, p.full_range) != (2, 2, 2, true))
+        .unwrap_or(Nclx {
+            primaries: f.primaries as u16,
+            transfer: f.transfer as u16,
+            matrix: f.matrix as u16,
+            full_range: f.full_range != 0,
+        });
     let planes = Planes(f);
     let mut bytes = Vec::new();
     if req.planar {
