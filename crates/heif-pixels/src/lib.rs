@@ -5,7 +5,7 @@ use heif_core::Nclx;
 
 mod color;
 mod encode;
-pub use encode::{ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, rgb_to_gbr};
+pub use encode::{ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr};
 mod i420;
 pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 
@@ -34,6 +34,16 @@ pub enum Format {
 }
 
 impl Format {
+    /// Chroma format identifier shared by the encoders and the HEVC SPS.
+    pub fn chroma_id(self) -> u8 {
+        match self {
+            Self::I400 | Self::I400p10 => 0,
+            Self::I420 | Self::I420p10 => 1,
+            Self::I422 | Self::I422p10 => 2,
+            Self::I444 | Self::I444p10 => 3,
+        }
+    }
+
     pub fn bit_depth(self) -> u8 {
         match self {
             Self::I400p10 | Self::I420p10 | Self::I422p10 | Self::I444p10 => 10,

@@ -12,11 +12,11 @@ typedef struct {
     size_t size;
 } Nal;
 
-typedef void (*Packet)(void *, const Nal *, size_t);
+typedef void (*Packet)(void *, const Nal *, size_t, int release_input);
 
 typedef struct {
     uint32_t width, height, quality, threads;
-    uint32_t depth, chroma, lossless;
+    uint32_t depth, chroma, lossless, identity;
 } Options;
 
 #ifdef HEIF_BENCH
@@ -28,7 +28,8 @@ const char *heif_rs_x265_version(void) {
 
 // The encoder owns these payloads only until its next encode or close.
 // Convert Annex B to borrowed NALs, then finish the Rust mux synchronously.
-static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *output) {
+static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *output,
+                int release_input) {
     // A single still normally has VPS, SPS, PPS and one IDR slice.
     Nal units[64];
     if (!nals || count > sizeof(units) / sizeof(units[0])) return -1;
@@ -47,7 +48,7 @@ static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *outpu
         units[used++] = (Nal){data, size};
     }
     if (!used) return -1;
-    packet(output, units, used);
+    packet(output, units, used, release_input);
     return 0;
 }
 
@@ -57,20 +58,27 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     if (!options) return -1;
     unsigned w = options->width, h = options->height;
     unsigned quality = options->quality, threads = options->threads;
-    int gbr = options->chroma == 3;
     unsigned depth = options->depth;
-    if (!y || !uv || !packet || !w || !h || w > 65535 || h > 65535 ||
+    if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || threads < 1 || threads > 64 || options->lossless > 1 ||
-        (depth != 8 && depth != 10) || (depth == 10 && (((uintptr_t)y | (uintptr_t)uv) & 1)) ||
-        (gbr ? (depth != 8 || !options->lossless) : options->chroma != 1)) return -1;
-    // Rust replicates the last visible row and column in each plane.
+        (depth != 8 && depth != 10) || (depth == 10 && ((uintptr_t)y & 1)) ||
+        options->identity > 1 || (options->identity &&
+        (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
+    // libheif rounds both axes even before x265, even for monochrome and
+    // 4:4:4. Rust replicates the last visible row and column in each plane.
     unsigned width = w < 64 ? 64 : (w + 1u) & ~1u;
     unsigned height = h < 64 ? 64 : (h + 1u) & ~1u;
     if ((uint64_t)width * height > 142606336) return -1;
     size_t stride = (size_t)width * (depth > 8 ? 2 : 1);
     size_t luma = stride * height;
-    size_t chroma = gbr ? luma : luma / 4;
-    if (y_size != luma || uv_size != 2 * chroma) return -1;
+    const int spaces[] = {X265_CSP_I400, X265_CSP_I420, X265_CSP_I422, X265_CSP_I444};
+    if (options->chroma >= sizeof(spaces) / sizeof(spaces[0])) return -1;
+    int csp = spaces[options->chroma];
+    size_t uv_stride = csp == X265_CSP_I444 ? stride : stride / 2;
+    size_t chroma = csp == X265_CSP_I400 ? 0 :
+                    uv_stride * (csp == X265_CSP_I420 ? height / 2 : height);
+    if (y_size != luma || uv_size != 2 * chroma ||
+        (chroma && (!uv || (depth == 10 && ((uintptr_t)uv & 1))))) return -1;
 
     // libheif chooses CTU from the visible dimensions, before padding.
     // x265 2.5 release notes, Encoder enhancements #4, document per-instance
@@ -98,7 +106,7 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
     NATIVE(error = api->param_apply_profile(p, depth == 10 ? "main10-intra" : "mainstillpicture"));
     if (error) goto done;
     p->totalFrames = 1;
-    p->internalCsp = gbr ? X265_CSP_I444 : X265_CSP_I420;
+    p->internalCsp = csp;
     p->internalBitDepth = (int)depth;
     p->sourceWidth = (int)width;
     p->sourceHeight = (int)height;
@@ -113,26 +121,35 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
         {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
         {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", "full"}, {"colorprim", "1"},
-        {"transfer", "13"}, {"colormatrix", gbr ? "0" : "6"}, {"tu-intra-depth", "2"},
+        {"transfer", "13"}, {"colormatrix", options->identity ? "0" : "6"}, {"tu-intra-depth", "2"},
         {"frame-threads", "1"}, {"pools", pools},
     };
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
         NATIVE(error = api->param_parse(p, settings[i][0], settings[i][1]));
         if (error) goto done;
     }
+    // x265 API docs ("Encoder" and "--copy-pic"): in copy mode encode
+    // copies all input planes on submission. Keep the original lifetime
+    // for older ABIs and the established RGB and 4:2:0 paths.
+    int release_input = 0;
+#if X265_BUILD >= 199
+    p->bCopyPicToFrame = 1;
+    release_input = options->chroma != 1 && !options->identity;
+#endif
     NATIVE(encoder = api->encoder_open(p));
     if (!encoder) goto done;
     NATIVE(pic = api->picture_alloc());
     if (!pic) goto done;
     NATIVE(api->picture_init(p, pic));
     pic->bitDepth = (int)depth;
-    // x265's input fields are void*, but the encoder only reads these
-    // samples. Keep both slices borrowed through encoder_close.
+    // x265's input fields are void*, but the encoder only reads these samples.
     pic->planes[0] = (void *)y;
-    pic->planes[1] = (void *)uv;
-    pic->planes[2] = (void *)(uv + chroma);
     pic->stride[0] = (int)stride;
-    pic->stride[1] = pic->stride[2] = (int)(gbr ? stride : stride / 2);
+    if (chroma) {
+        pic->planes[1] = (void *)uv;
+        pic->planes[2] = (void *)(uv + chroma);
+        pic->stride[1] = pic->stride[2] = (int)uv_stride;
+    }
 
     // One picture in, at most one delayed picture on flush. No callback
     // runs inside a native timing interval.
@@ -143,7 +160,15 @@ int heif_rs_x265(const uint8_t *y, size_t y_size, const uint8_t *uv, size_t uv_s
         int frames;
         NATIVE(frames = api->encoder_encode(encoder, &nals, &count, flush ? NULL : pic, NULL));
         if (!frames && !count) continue;
-        if (frames != 1 || produced || emit(nals, count, packet, output)) goto done;
+        if (frames != 1 || produced) goto done;
+        if (release_input) {
+            // We now have the sole picture's NALs. Drop the last descriptor
+            // pointing to Rust storage before permitting the callback to
+            // free it. Any remaining flush uses NULL as its input.
+            NATIVE(api->picture_free(pic));
+            pic = NULL;
+        }
+        if (emit(nals, count, packet, output, release_input)) goto done;
         produced = 1;
     }
     if (produced) status = 0;

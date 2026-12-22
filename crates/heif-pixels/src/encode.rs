@@ -3,7 +3,7 @@
 use crate::{Format, MAX_PIXELS, Nclx, PixelError, i420::extend_plane};
 use std::borrow::Cow;
 
-/// Encoding policy for native 4:2:0 samples.
+/// Encoding policy for native monochrome and YUV samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodeMode {
     /// Quality from 0 to 100 inclusive.
@@ -35,13 +35,12 @@ fn geometry(
     Ok((w as usize, h as usize, stride as usize, rows as usize))
 }
 
-fn buffer(size: usize) -> Result<Vec<u8>, PixelError> {
+fn reserve(size: usize) -> Result<Vec<u8>, PixelError> {
     let mut data = Vec::new();
     data.try_reserve_exact(size)
         .map_err(|_| PixelError::Limit)?;
     #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
     crate::populate_pages(&mut data.spare_capacity_mut()[..size]);
-    data.resize(size, 0);
     Ok(data)
 }
 
@@ -56,14 +55,34 @@ pub fn prepare_420(
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Cow<'_, [u8]>, PixelError> {
+    if !matches!(format, Format::I420 | Format::I420p10) {
+        return Err(PixelError::Layout);
+    }
+    prepare_planar(data, width, height, format, padded_width, padded_height)
+}
+
+/// Check the visible, tightly packed input. Return a borrowed slice for a
+/// matching layout or replicate edges to fill the codec's storage extent.
+/// The caller supplies little-endian samples, the codec reads host order.
+#[doc(hidden)]
+pub fn prepare_planar(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    format: Format,
+    padded_width: u32,
+    padded_height: u32,
+) -> Result<Cow<'_, [u8]>, PixelError> {
     let (w, h, stride, rows) = geometry(width, height, padded_width, padded_height)?;
     let tight = (w, h) == (stride, rows);
-    if !matches!(format, Format::I420 | Format::I420p10) || (!tight && (stride | rows) & 1 != 0) {
+    let (dx, dy) = (format.chroma_divisor(), format.chroma_divisor_y());
+    if !tight && (stride % dx != 0 || rows % dy != 0) {
         return Err(PixelError::Layout);
     }
     let bytes = format.bytes_per_sample();
-    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-    if data.len() != (w * h + 2 * cw * ch) * bytes {
+    let chroma = format.plane_count() - 1;
+    let (cw, ch) = (w.div_ceil(dx), h.div_ceil(dy));
+    if data.len() != (w * h + chroma * cw * ch) * bytes {
         return Err(PixelError::Layout);
     }
     // Check the high bytes in one vectorizable pass before calling either codec.
@@ -74,40 +93,21 @@ pub fn prepare_420(
     if tight && (bytes == 1 || cfg!(target_endian = "little") && aligned(data)) {
         return Ok(Cow::Borrowed(data));
     }
-    let mut dst = buffer(if tight {
-        data.len()
-    } else {
-        stride * rows * 3 / 2 * bytes
-    })?;
+    let (uv_pitch, uv_rows) = (stride.div_ceil(dx), rows.div_ceil(dy));
+    let mut dst = reserve((stride * rows + chroma * uv_pitch * uv_rows) * bytes)?;
     if bytes == 2 && !aligned(&dst) {
         return Err(PixelError::Layout);
     }
     let mut input = data;
-    let (uv_pitch, uv_rows) = (stride.div_ceil(2), rows.div_ceil(2));
-    let mut output = dst.as_mut_slice();
-    for (width, height, pitch, lines) in [
+    let planes = [
         (w, h, stride, rows),
         (cw, ch, uv_pitch, uv_rows),
         (cw, ch, uv_pitch, uv_rows),
-    ] {
+    ];
+    for &(width, height, pitch, lines) in &planes[..format.plane_count()] {
         let (source, rest) = input.split_at(width * height * bytes);
         input = rest;
-        let (plane, rest) = output.split_at_mut(pitch * lines * bytes);
-        output = rest;
-        for (src, row) in source
-            .chunks_exact(width * bytes)
-            .zip(plane.chunks_exact_mut(pitch * bytes))
-        {
-            row[..src.len()].copy_from_slice(src);
-            for edge in row[src.len()..].chunks_exact_mut(bytes) {
-                edge.copy_from_slice(&src[src.len() - bytes..]);
-            }
-        }
-        let end = pitch * height * bytes;
-        let (visible, pad) = plane.split_at_mut(end);
-        for row in pad.chunks_exact_mut(pitch * bytes) {
-            row.copy_from_slice(&visible[end - pitch * bytes..]);
-        }
+        append_plane(&mut dst, source, width, height, pitch, lines, bytes);
     }
     if cfg!(target_endian = "big") && bytes == 2 {
         for word in dst.chunks_exact_mut(2) {
@@ -115,6 +115,37 @@ pub fn prepare_420(
         }
     }
     Ok(Cow::Owned(dst))
+}
+
+// Each byte is initialized once, including right and bottom padding.
+// Keep the common single missing column out of the multi-column loop.
+fn append_plane(
+    dst: &mut Vec<u8>,
+    src: &[u8],
+    w: usize,
+    h: usize,
+    stride: usize,
+    rows: usize,
+    b: usize,
+) {
+    if stride == w {
+        dst.extend_from_slice(src);
+    } else {
+        for row in src.chunks_exact(w * b) {
+            dst.extend_from_slice(row);
+            let edge = &row[row.len() - b..];
+            if stride == w + 1 {
+                dst.extend_from_slice(edge);
+            } else {
+                for _ in w..stride {
+                    dst.extend_from_slice(edge);
+                }
+            }
+        }
+    }
+    for _ in h..rows {
+        dst.extend_from_within(dst.len() - stride * b..);
+    }
 }
 
 fn valid_ten(data: &[u8]) -> bool {
@@ -127,7 +158,7 @@ fn valid_ten(data: &[u8]) -> bool {
 }
 
 /// Replicate only the final column and row of Y for an even HEVC frame.
-/// The chroma planes already have the correct rounded-up dimensions.
+/// Used when the chroma planes already have the rounded-up dimensions.
 #[doc(hidden)]
 pub fn pad_luma(
     data: &[u8],
@@ -139,22 +170,8 @@ pub fn pad_luma(
     let (w, h, stride, rows) = geometry(width, height, even(width)?, even(height)?)?;
     let b = format.bytes_per_sample();
     let src = data.get(..w * h * b).ok_or(PixelError::Layout)?;
-    let mut dst = Vec::new();
-    let len = stride * rows * b;
-    dst.try_reserve_exact(len).map_err(|_| PixelError::Limit)?;
-    #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
-    crate::populate_pages(&mut dst.spare_capacity_mut()[..len]);
-    if stride == w {
-        dst.extend_from_slice(src);
-    } else {
-        for row in src.chunks_exact(w * b) {
-            dst.extend_from_slice(row);
-            dst.extend_from_slice(&row[row.len() - b..]);
-        }
-    }
-    if h < rows {
-        dst.extend_from_within(dst.len() - stride * b..);
-    }
+    let mut dst = reserve(stride * rows * b)?;
+    append_plane(&mut dst, src, w, h, stride, rows, b);
     Ok(dst)
 }
 
@@ -172,7 +189,8 @@ pub fn rgb_to_gbr(
     if rgb.len() != w * h * 3 {
         return Err(PixelError::Layout);
     }
-    let mut dst = buffer(stride * rows * 3)?;
+    let mut dst = reserve(stride * rows * 3)?;
+    dst.resize(stride * rows * 3, 0);
     let (g, br) = dst.split_at_mut(stride * rows);
     let (b, r) = br.split_at_mut(stride * rows);
     #[cfg(target_arch = "x86_64")]
@@ -267,6 +285,60 @@ mod tests {
                 assert!(!valid_ten(&data));
                 data[pos] = 3;
             }
+        }
+    }
+
+    #[test]
+    fn visible_planar_shapes_and_edge_samples() {
+        for (fmt, count, uv_width) in [
+            (Format::I400, 1, 0),
+            (Format::I400p10, 1, 0),
+            (Format::I422, 3, 2),
+            (Format::I422p10, 3, 2),
+            (Format::I444, 3, 3),
+            (Format::I444p10, 3, 3),
+        ] {
+            let mut src = Vec::new();
+            let mut expected = Vec::new();
+            for plane in 0..count {
+                let width = if plane == 0 { 3 } else { uv_width };
+                let pitch = if width == 2 { 3 } else { 6 };
+                let value = |x: usize, y: usize| {
+                    let v = 30 * plane + 5 * y + x;
+                    if fmt.bit_depth() == 8 {
+                        v as u16
+                    } else {
+                        v as u16 + 700
+                    }
+                };
+                for y in 0..3 {
+                    for x in 0..width {
+                        src.extend_from_slice(&value(x, y).to_le_bytes()[..fmt.bytes_per_sample()]);
+                    }
+                }
+                for y in 0..4 {
+                    for x in 0..pitch {
+                        let v = value(x.min(width - 1), y.min(2));
+                        if fmt.bit_depth() == 8 {
+                            expected.push(v as u8);
+                        } else {
+                            expected.extend_from_slice(&v.to_ne_bytes());
+                        }
+                    }
+                }
+            }
+            let pic = prepare_planar(&src, 3, 3, fmt, 6, 4).unwrap();
+            assert_eq!(pic.as_ref(), expected, "{fmt:?}");
+            let packed = prepare_planar(&src, 3, 3, fmt, 3, 3).unwrap();
+            if cfg!(target_endian = "little") {
+                assert_eq!(packed.as_ref(), src);
+                if fmt.bit_depth() == 8 || src.as_ptr().align_offset(2) == 0 {
+                    assert!(matches!(packed, Cow::Borrowed(_)));
+                }
+            }
+            assert!(prepare_planar(&src[..src.len() - 1], 3, 3, fmt, 3, 3).is_err());
+            src.push(0);
+            assert!(prepare_planar(&src, 3, 3, fmt, 3, 3).is_err());
         }
     }
 

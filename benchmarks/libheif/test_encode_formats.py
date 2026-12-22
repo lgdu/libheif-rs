@@ -30,6 +30,26 @@ class PlanarMetrics(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fidelity.metrics(BytesIO(before), BytesIO(invalid), (3, 1), "yuv420p10le")
 
+    def test_fifth_sample_counts_and_error_domain(self):
+        for fmt, count in [("gray", 15), ("yuv422p", 33), ("yuv444p", 45)]:
+            for bits in (8, 10):
+                name = fmt if bits == 8 else fmt + "10le"
+                with self.subTest(fmt=name):
+                    src = BytesIO()
+                    fidelity.planar_pattern(src, (5, 3), "noise", name)
+                    data = src.getvalue()
+                    n = count*(1 if bits == 8 else 2)
+                    self.assertEqual(fidelity.raw_size((5, 3), name), n)
+                    self.assertEqual(len(data), n)
+                    changed = bytearray(data)
+                    changed[-1 if bits == 8 else -2] ^= 1
+                    result = fidelity.metrics(src, BytesIO(changed), (5, 3), name)
+                    self.assertEqual(result["squared_error"], 1)
+                    self.assertAlmostEqual(result["psnr_db"], 10*math.log10(count*((1 << bits)-1)**2))
+                    self.assertLess(result["ssim"], 1)
+                    with self.assertRaises(RuntimeError):
+                        fidelity.metrics(src, BytesIO(data[:-1]), (5, 3), name)
+
     def test_synthetic_low_bits_and_reproducibility(self):
         for pattern in ("noise", "gradient"):
             left, right = BytesIO(), BytesIO()
@@ -77,6 +97,37 @@ class PairedEncoding(unittest.TestCase):
                         # Tight AV1 uses no staging. Odd HEVC pads only luma.
                         scratch = 0 if case == "avif-encode" else 130*98*(2 if ten else 1)
                         self.assertEqual(trial["core_peak_bytes"], scratch+row["file_bytes"])
+
+    def test_p6_fifth_encode(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(p6, "NATIVE_PICTURES", [(65, 67, "noise")]):
+            root = Path(folder)
+            jobs = list(p6.prepare(root, "fifth-encode"))
+            self.assertEqual(len({job[0] for job in jobs}), 24)
+            for job in jobs:
+                name, case, _, spec = job
+                fmt = spec["input_format"]
+                with self.subTest(name=name):
+                    row = p6.measure(root, *job, 1, runs=1)
+                    report = json.loads((root / f"{name}-1.json").read_text())
+                    settings = report["settings"]
+                    chroma = "400" if fmt.startswith("gray") else fmt[3:6]
+                    self.assertEqual(settings["encode_chroma"], chroma)
+                    self.assertEqual(settings["bit_depth"], 10 if fmt.endswith("10le") else 8)
+                    self.assertEqual(settings["nclx"], [1, 13, 6, 1])
+                    self.assertIn(run.PLANE_LABELS[fmt], report["verified"])
+                    self.assertTrue(row["files_identical"] and row["quality_pass"] and row["size_pass"])
+                    self.assertEqual(row["pixel_format"], fmt)
+                    if spec["lossless"]:
+                        self.assertTrue(row["lossless_pass"] and row["exact"])
+                        self.assertEqual(row["max_abs_error"], 0)
+                        self.assertIsNone(row["psnr_db"])
+                        self.assertEqual(row["ssim"], 1)
+                    else:
+                        self.assertGreater(row["psnr_db"], 0)
+                    sample, = report["rust"]["measurements"][case]
+                    self.assertEqual(sample["input_bytes"], fidelity.raw_size((65, 67), fmt))
+                    if case == "avif-encode" and sys.byteorder == "little":
+                        self.assertEqual(row["rust_peak_bytes"], row["file_bytes"])
 
     def test_local_raw_and_validation(self):
         with tempfile.TemporaryDirectory() as folder:

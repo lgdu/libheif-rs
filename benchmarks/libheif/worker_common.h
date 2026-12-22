@@ -10,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -88,7 +89,7 @@ struct Task {
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid planar decode request");
             }
-        } else if (yuv_input() || lossless()) {
+        } else if (!native_format().empty() || mode == "rgb-lossless") {
             if (!encoding() || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid encode request");
@@ -109,19 +110,33 @@ struct Task {
         }
     }
 
-    bool yuv_input() const {
-        return mode == "yuv420p" || mode == "yuv420p-lossless" ||
-               mode == "yuv420p10le" || mode == "yuv420p10le-lossless";
+    std::string_view native_format() const {
+        std::string_view fmt(mode);
+        // Keep the original unprefixed 420 requests. Prefix all new modes
+        // to distinguish measured encodes from HEIC fixture generation.
+        if (fmt.substr(0, 7) == "native-") fmt.remove_prefix(7);
+        else if (fmt.substr(0, 7) != "yuv420p") return {};
+        constexpr std::string_view suffix = "-lossless";
+        if (fmt.size() >= suffix.size() && fmt.substr(fmt.size() - suffix.size()) == suffix) {
+            fmt.remove_suffix(suffix.size());
+        }
+        if (fmt == "gray" || fmt == "gray10le" || fmt == "yuv420p" || fmt == "yuv420p10le" ||
+            fmt == "yuv422p" || fmt == "yuv422p10le" || fmt == "yuv444p" || fmt == "yuv444p10le") {
+            return fmt;
+        }
+        return {};
     }
     bool lossless() const {
-        return mode == "rgb-lossless" || mode == "yuv420p-lossless" || mode == "yuv420p10le-lossless";
+        return mode.find("-lossless") != std::string::npos;
     }
     bool heic_fixture() const {
         return mode == "main10" || mode == "main10-limited" ||
                mode == "gray" || mode == "gray-limited" ||
                mode == "gray10" || mode == "gray10-limited" ||
                mode == "422" || mode == "422-limited" ||
-               mode == "422p10" || mode == "422p10-limited";
+               mode == "422p10" || mode == "422p10-limited" ||
+               mode == "444" || mode == "444-limited" ||
+               mode == "444p10" || mode == "444p10-limited";
     }
     bool hevc() const { return name.compare(0, 4, "heic") == 0; }
     bool encoding() const { return name.compare(5, 6, "encode") == 0; }

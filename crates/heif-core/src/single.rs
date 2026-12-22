@@ -47,7 +47,7 @@ pub enum SingleImage<'a> {
 impl SingleImage<'_> {
     /// Write a complete file, cropping right and bottom padding if needed.
     pub fn mux(self, width: u32, height: u32) -> Result<Vec<u8>, ItemError> {
-        self.write(width, height, 8, None)
+        self.write(width, height, 8, 1, None)
     }
 
     /// Add an explicit full-range NCLX profile (BT.709 primaries, sRGB
@@ -62,7 +62,28 @@ impl SingleImage<'_> {
         if !matches!((depth, matrix), (8 | 10, 6) | (8, 0)) {
             return Err(ItemError::Invalid("unsupported encoding profile"));
         }
-        self.write(width, height, depth, Some(matrix))
+        self.write(
+            width,
+            height,
+            depth,
+            if matrix == 0 { 3 } else { 1 },
+            Some(matrix),
+        )
+    }
+
+    /// Write full-range NCLX 1/13/6. The chroma format id is 0 for
+    /// monochrome, 1 for 4:2:0, 2 for 4:2:2 or 3 for 4:4:4.
+    pub fn mux_planar(
+        self,
+        width: u32,
+        height: u32,
+        depth: u8,
+        chroma: u8,
+    ) -> Result<Vec<u8>, ItemError> {
+        if !matches!(depth, 8 | 10) || chroma > 3 {
+            return Err(ItemError::Invalid("unsupported planar encoding profile"));
+        }
+        self.write(width, height, depth, chroma, Some(6))
     }
 
     fn write(
@@ -70,10 +91,11 @@ impl SingleImage<'_> {
         width: u32,
         height: u32,
         depth: u8,
+        chroma: u8,
         matrix: Option<u16>,
     ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
-        let identity = matrix == Some(0);
+        let mono = chroma == 0;
         let (item_type, brand, (w, h), config_len, payload_len) = match self {
             Self::Avif { packet, .. } => (b"av01", *b"avif", (width, height), 4, packet.len()),
             Self::Heic {
@@ -95,7 +117,7 @@ impl SingleImage<'_> {
                         size.checked_add(4)?.checked_add(nal.len())
                     })
                     .ok_or(Limit)?;
-                let brand = if depth > 8 || identity {
+                let brand = if depth > 8 || chroma != 1 {
                     *b"heix"
                 } else {
                     *b"heic"
@@ -118,12 +140,17 @@ impl SingleImage<'_> {
         }
         let crop = (w, h) != (width, height);
         // Match libheif's MIAF brand policy for subsampled HEVC images.
-        let miaf = brand == *b"avif" || identity || (width | height) & 1 == 0;
+        let miaf = brand == *b"avif"
+            || match chroma {
+                1 => (width | height) & 1 == 0,
+                2 => width & 1 == 0,
+                _ => true,
+            };
         let brands = [*b"mif1", brand, *b"miaf"];
         let count = if miaf { 3 } else { 2 };
         // Fixed fields excluding the brand list, configuration and optional
         // 40-byte clap / 19-byte colr, each with one extra association. All offsets fit in u32.
-        let size = 234
+        let size = 234 - 2 * usize::from(mono)
             + count * 4
             + config_len
             + usize::from(crop) * 41
@@ -220,7 +247,11 @@ impl SingleImage<'_> {
             }
             out.end(clap);
         }
-        out.leaf(b"pixi", &[0, 0, 0, 0, 3, depth, depth, depth]);
+        if mono {
+            out.leaf(b"pixi", &[0, 0, 0, 0, 1, depth]);
+        } else {
+            out.leaf(b"pixi", &[0, 0, 0, 0, 3, depth, depth, depth]);
+        }
         out.end(ipco);
         let ipma = out.start(b"ipma");
         out.u32(0);

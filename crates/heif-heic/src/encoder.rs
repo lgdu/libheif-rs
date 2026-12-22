@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use crate::{EncodeMode, Format, MAX_PIXELS, PlanarImage, hevc::chroma_id, native::Timing};
+use crate::{EncodeMode, Format, MAX_PIXELS, PlanarImage, native::Timing};
 use heif_pixels::{
-    ENCODE_COLOR, PixelError, pad_luma, prepare_420, rgb_to_gbr, rgb_to_i420_padded,
+    ENCODE_COLOR, PixelError, pad_luma, prepare_planar, rgb_to_gbr, rgb_to_i420_padded,
 };
 use std::{
     borrow::Cow,
@@ -54,8 +54,10 @@ pub fn encode_with_threads(
     run(rgb, width, height, quality, threads, None)
 }
 
-/// Encode full-range 4:2:0 Y, U, V planes with NCLX 1/13/6.
-/// Supports 8-bit samples or 10-bit samples in little-endian words.
+/// Encode full-range monochrome, 4:2:0, 4:2:2 or 4:4:4 with NCLX 1/13/6.
+/// Provide tightly packed Y, then U and V if present, with 8-bit samples
+/// or 10-bit samples in the low bits of little-endian words. Chroma sizes
+/// round up on subsampled axes. For RGB identity coding see [`encode_lossless`].
 /// [`EncodeMode::Lossless`] preserves every source sample. Lossy quality
 /// is in 0..=100. Dimensions and padding limits are as in [`encode`].
 pub fn encode_planar(image: &PlanarImage, mode: EncodeMode) -> Result<Vec<u8>, EncodeError> {
@@ -88,6 +90,7 @@ struct Options {
     depth: u32,
     chroma: u32,
     lossless: u32,
+    identity: u32,
 }
 
 #[repr(C)]
@@ -103,7 +106,7 @@ unsafe extern "C" {
         uv: *const u8,
         uv_size: usize,
         options: *const Options,
-        packet: unsafe extern "C" fn(*mut c_void, *const Nal, usize),
+        packet: unsafe extern "C" fn(*mut c_void, *const Nal, usize, c_int),
         output: *mut c_void,
         timing: *mut Timing,
     ) -> c_int;
@@ -119,15 +122,29 @@ pub fn version() -> &'static str {
         .unwrap_or("unknown")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Color {
+    // Preserve the original RGB8 lossy file layout without colr.
+    Implicit,
+    Planar,
+    Identity,
+}
+
 struct Output {
     width: u32,
     height: u32,
     format: Format,
-    write_color: bool,
+    color: Color,
+    scratch: Option<Vec<u8>>,
     result: Result<Vec<u8>, EncodeError>,
 }
 
-unsafe extern "C" fn packet(state: *mut c_void, nals: *const Nal, count: usize) {
+unsafe extern "C" fn packet(
+    state: *mut c_void,
+    nals: *const Nal,
+    count: usize,
+    release_input: c_int,
+) {
     // SAFETY: the bridge calls this synchronously with run's exclusive Output.
     let out = unsafe { &mut *state.cast::<Output>() };
     let mut units: [&[u8]; 64] = [&[]; 64];
@@ -150,12 +167,17 @@ unsafe extern "C" fn packet(state: *mut c_void, nals: *const Nal, count: usize) 
         // close. mux copies it into owned storage before returning to C.
         *dst = unsafe { std::slice::from_raw_parts(nal.data, nal.size) };
     }
+    // In copy mode the bridge can relinquish the input when the sole
+    // picture is complete. The NAL payloads belong to the encoder.
+    if release_input != 0 {
+        drop(out.scratch.take());
+    }
     out.result = mux::heic(
         &units[..count],
         out.width,
         out.height,
         out.format,
-        out.write_color,
+        out.color,
     );
 }
 
@@ -243,27 +265,35 @@ fn encode_input(
     }
     let (w, h) = (padded(width), padded(height));
     let lossless = mode == EncodeMode::Lossless;
-    // Rounding odd dimensions up to even leaves ceil-sized U and V intact.
-    // When either side is smaller than 63, x265's 64-pixel minimum also
-    // grows chroma. Realignment or endian conversion also needs a full copy.
-    let luma_only = planar.is_some()
-        && width >= 63
+    // An odd side grows by one above the 64-pixel storage minimum. Borrow
+    // chroma if every growing axis is subsampled (or there is only luma).
+    // Realignment and endian conversion already require a full copy.
+    let luma_only = width >= 63
         && height >= 63
-        && (width | height) & 1 != 0
-        && (planar == Some(Format::I420)
-            || cfg!(target_endian = "little") && data.as_ptr().align_offset(2) == 0);
+        && (w, h) != (width, height)
+        && planar.is_some_and(|format| {
+            let native = format.bytes_per_sample() == 1
+                || cfg!(target_endian = "little") && data.as_ptr().align_offset(2) == 0;
+            native
+                && (format.plane_count() == 1
+                    || (w == width || format.chroma_divisor() == 2)
+                        && (h == height || format.chroma_divisor_y() == 2))
+        });
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
-    let (format, pixels) = match planar {
-        Some(format @ (Format::I420 | Format::I420p10)) => {
-            (format, prepare_420(data, width, height, format, sw, sh))
-        }
-        Some(_) => return Err(Invalid("planar format")),
+    let (format, color, pixels) = match planar {
+        Some(format) => (
+            format,
+            Color::Planar,
+            prepare_planar(data, width, height, format, sw, sh),
+        ),
         None if lossless => (
             Format::I444,
+            Color::Identity,
             rgb_to_gbr(data, width, height, w, h).map(Cow::Owned),
         ),
         None => (
             Format::I420,
+            Color::Implicit,
             rgb_to_i420_padded(data, width, height, w, h)
                 .map(|picture| Cow::Owned(picture.into_bytes())),
         ),
@@ -274,39 +304,46 @@ fn encode_input(
         _ => Invalid("RGB8 buffer length"),
     };
     let pixels = pixels.map_err(input_error)?;
-    let (y, uv) = pixels.split_at(sw as usize * sh as usize * format.bytes_per_sample());
-    let padded_y;
-    let y = if luma_only {
-        padded_y = pad_luma(&pixels, width, height, format).map_err(input_error)?;
-        padded_y.as_slice()
-    } else {
-        y
-    };
     let options = Options {
         width,
         height,
         quality,
         threads,
         depth: format.bit_depth().into(),
-        chroma: chroma_id(format),
+        chroma: format.chroma_id().into(),
         lossless: lossless.into(),
+        identity: (color == Color::Identity).into(),
     };
     let mut state = Output {
         width,
         height,
         format,
-        // Preserve the original RGB8 lossy file layout without colr.
-        write_color: planar.is_some() || lossless,
+        color,
+        scratch: None,
         result: Err(Packet),
     };
-    // SAFETY: the C adapter checks the packed layout. x265 only reads the
-    // input. Its storage, options and callback state outlive encoder_close.
+    let split = sw as usize * sh as usize * format.bytes_per_sample();
+    let (y, uv) = if luma_only {
+        let padded = pad_luma(&pixels, width, height, format).map_err(input_error)?;
+        (state.scratch.insert(padded).as_slice(), &pixels[split..])
+    } else {
+        let packed = match pixels {
+            Cow::Borrowed(data) => data,
+            Cow::Owned(data) => state.scratch.insert(data).as_slice(),
+        };
+        packed.split_at(split)
+    };
+    let (y_ptr, y_size, uv_ptr, uv_size) = (y.as_ptr(), y.len(), uv.as_ptr(), uv.len());
+    // SAFETY: the adapter checks the packed layout and only reads the input.
+    // No Rust slices into scratch survive the call boundary. Options, caller
+    // input and state live through encoder_close. Only the synchronous callback
+    // may release scratch earlier, after the adapter guarantees no further use.
     let status = unsafe {
         heif_rs_x265(
-            y.as_ptr(),
-            y.len(),
-            uv.as_ptr(),
-            uv.len(),
+            y_ptr,
+            y_size,
+            uv_ptr,
+            uv_size,
             &options,
             packet,
             ptr::from_mut(&mut state).cast(),

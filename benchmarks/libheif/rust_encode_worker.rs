@@ -14,6 +14,34 @@ enum Request {
     Planar(Format, EncodeMode),
 }
 
+fn parse_request(input: &str, quality: u8) -> Result<Request, &'static str> {
+    if input == "rgb-lossless" {
+        return Ok(Request::RgbLossless);
+    }
+    let (name, mode) = match input.strip_suffix("-lossless") {
+        Some(name) => (name, EncodeMode::Lossless),
+        None => (input, EncodeMode::Lossy(quality)),
+    };
+    // Older callers used unprefixed names for the two original 4:2:0 formats.
+    let format = match name.strip_prefix("native-") {
+        Some(name) => name,
+        None if matches!(name, "yuv420p" | "yuv420p10le") => name,
+        None => return Err("invalid input mode"),
+    };
+    let format = match format {
+        "gray" => Format::I400,
+        "gray10le" => Format::I400p10,
+        "yuv420p" => Format::I420,
+        "yuv420p10le" => Format::I420p10,
+        "yuv422p" => Format::I422,
+        "yuv422p10le" => Format::I422p10,
+        "yuv444p" => Format::I444,
+        "yuv444p10le" => Format::I444p10,
+        _ => return Err("invalid native format"),
+    };
+    Ok(Request::Planar(format, mode))
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1).peekable();
     let mode = args.next().ok_or("missing mode")?;
@@ -35,14 +63,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let quality = args.next().ok_or("missing quality")?.parse()?;
     let request = match args.peek().map(String::as_str) {
         Some("emit") | None => Request::Rgb(quality),
-        _ => match args.next().as_deref() {
-            Some("rgb-lossless") => Request::RgbLossless,
-            Some("yuv420p") => Request::Planar(Format::I420, EncodeMode::Lossy(quality)),
-            Some("yuv420p-lossless") => Request::Planar(Format::I420, EncodeMode::Lossless),
-            Some("yuv420p10le") => Request::Planar(Format::I420p10, EncodeMode::Lossy(quality)),
-            Some("yuv420p10le-lossless") => Request::Planar(Format::I420p10, EncodeMode::Lossless),
-            _ => return Err("invalid input mode".into()),
-        },
+        _ => parse_request(&args.next().ok_or("missing input mode")?, quality)?,
     };
     let emit = match args.next().as_deref() {
         Some("emit") if args.next().is_none() => true,

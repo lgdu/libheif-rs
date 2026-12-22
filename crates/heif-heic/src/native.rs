@@ -4,7 +4,6 @@
 use crate::{
     DecodeError::{self, Codec, Invalid, Unsupported},
     aperture::Area,
-    hevc,
 };
 use heif_core::{Nclx, PrimaryItem};
 use heif_pixels::{Format, Output, PixelError, PlaneView, Planes};
@@ -178,7 +177,7 @@ impl<'a> Decoder<'a> {
         // SAFETY: finish holds a queued picture. Query only the channels
         // present in the verified format. The out-stride argument is live.
         let signal = unsafe {
-            if native(timer, || de265_get_chroma_format(pic)) != hevc::chroma_id(format) as c_int {
+            if native(timer, || de265_get_chroma_format(pic)) != c_int::from(format.chroma_id()) {
                 return Err(Invalid("decoded chroma format"));
             }
             for (i, channel) in channels[..format.plane_count()].iter_mut().enumerate() {

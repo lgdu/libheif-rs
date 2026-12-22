@@ -30,6 +30,10 @@ ENCODE_PICTURES = (
 )
 ENCODE_MODES = (("yuv420p10le", False), ("yuv420p10le", True), ("rgb24", True), ("yuv420p", True))
 NEW_LAYOUTS = ("gray", "gray10le", "yuv422p", "yuv422p10le")
+NATIVE_FORMATS = (*NEW_LAYOUTS, "yuv444p", "yuv444p10le")
+# Three common pictures from suite four isolate parity and noisy inputs.
+# Retain the full five-picture decode set including 1080p and 4K.
+NATIVE_PICTURES = ((640, 360, "gradient"), (641, 361, "gradient"), (320, 240, "noise"))
 
 
 def convert(fmt, w, h, pattern, output, stdout=None):
@@ -73,7 +77,8 @@ def heic10(path, w, h, pattern):
 def heic(path, fmt, w, h, pattern):
     """Generate a HEIC with the pinned reference encoder, outside timing."""
     mode = {"yuv420p10le": "main10", "gray": "gray", "gray10le": "gray10",
-            "yuv422p": "422", "yuv422p10le": "422p10"}[fmt]
+            "yuv422p": "422", "yuv422p10le": "422p10",
+            "yuv444p": "444", "yuv444p10le": "444p10"}[fmt]
     if pattern == "limited":
         mode += "-limited"
     if sys.byteorder == "big":
@@ -86,12 +91,16 @@ def heic(path, fmt, w, h, pattern):
 
 
 def prepare(directory, suite="first"):
-    if suite == "fourth":
-        for w, h, pattern in ENCODE_PICTURES:
+    if suite in ("fourth", "fifth-encode"):
+        pictures, settings = ENCODE_PICTURES, ENCODE_MODES
+        if suite == "fifth-encode":
+            pictures = NATIVE_PICTURES
+            settings = tuple((fmt, lossless) for fmt in NATIVE_FORMATS for lossless in (False, True))
+        for w, h, pattern in pictures:
             # Rotate the HEIC order to avoid assigning all of the larger
             # 10-bit inputs to one CPU when running with four lanes.
             for codec in ("avif", "heic"):
-                modes = ENCODE_MODES if codec == "avif" else ENCODE_MODES[::-1]
+                modes = settings if codec == "avif" else settings[::-1]
                 for fmt, lossless in modes:
                     name = f"{codec}-{fmt}-{'lossless' if lossless else 'q80'}-{w}x{h}-{pattern}"
                     options = ["--synthetic", f"{w}x{h}", "--pattern", pattern, "--input-format", fmt]
@@ -105,10 +114,14 @@ def prepare(directory, suite="first"):
     elif suite == "second":
         formats = (("heic", "yuv420p10le", PICTURES), ("avif", "yuv444p10le", PICTURES),
                    ("avif", "yuv444p", ((1920, 1080, "noise"),)))
-    else:
+    elif suite == "fifth-decode":
+        formats = [("heic", fmt, PICTURES) for fmt in ("yuv444p", "yuv444p10le")]
+    elif suite == "third":
         formats = [(codec, fmt, PICTURES) for codec in ("heic", "avif") for fmt in NEW_LAYOUTS]
         formats += [("heic", "yuv420p10le", PICTURES), ("avif", "yuv420p10le", PICTURES),
                     ("avif", "yuv444p10le", PICTURES)]
+    else:
+        raise ValueError(f"unknown suite: {suite}")
     for codec, fmt, pictures in formats:
         for w, h, pattern in pictures:
             name = f"{fmt}-{w}x{h}-{pattern}"
@@ -128,7 +141,7 @@ def prepare(directory, suite="first"):
             }
             if suite != "third" or fmt in NEW_LAYOUTS:
                 yield name, codec + "-decode", ["--corpus", group], spec
-            if suite == "third" and "10" in fmt:
+            if suite == "fifth-decode" or (suite == "third" and "10" in fmt):
                 yield "planar-" + name, codec + "-decode", ["--corpus", group, "--planar"], spec
                 yield "borrowed-" + name, codec + "-decode", ["--corpus", group, "--borrowed"], spec
     if suite != "first":
@@ -229,14 +242,17 @@ def quantiles(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
-    parser.add_argument("--suite", choices=("first", "second", "third", "fourth"), default="first",
+    parser.add_argument("--suite", default="first",
+                        choices=("first", "second", "third", "fourth", "fifth-encode", "fifth-decode"),
                         help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
                              "third tests monochrome, 422 and all 10-bit planar outputs; "
-                             "fourth tests high bit depth and lossless encoding")
+                             "fourth tests high bit depth and lossless encoding; "
+                             "fifth-encode tests native monochrome, 422 and 444; "
+                             "fifth-decode tests HEIC 444 in all output modes")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
     parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
-                        "jobs in suites three and four, e.g. 1,2,4. Default: sequential, inherit affinity")
+                        "jobs in suites three to five, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -244,9 +260,9 @@ def main():
             cpus = [int(s) for s in args.cpus.split(",")]
         except ValueError:
             parser.error("--cpus requires comma-separated CPU IDs")
-        if (args.suite not in ("third", "fourth") or len(set(cpus)) != len(cpus)
+        if (args.suite in ("first", "second") or len(set(cpus)) != len(cpus)
                 or not set(cpus) <= os.sched_getaffinity(0)):
-            parser.error("--cpus requires --suite third or fourth and distinct, available CPUs")
+            parser.error("--cpus requires suite three to five and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)

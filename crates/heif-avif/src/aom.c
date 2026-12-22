@@ -22,13 +22,18 @@ static unsigned iq_level(unsigned q) {
 #define CHECK(call) do { NATIVE(error = (call)); if (error) goto done; } while (0)
 #define CONTROL(id, value) CHECK(aom_codec_control(&ctx, id, value))
 
+// Matches heif_pixels::Format::chroma_id. AV1 signals monochrome with
+// profile 0 and both subsampling flags set, but only the Y plane exists.
+enum { MONO = 0, I420 = 1, I422 = 2, I444 = 3 };
+
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
-                unsigned threads, unsigned depth, int identity, int lossless,
+                unsigned threads, unsigned depth, unsigned chroma, int identity, int lossless,
                 void (*packet)(void *, const uint8_t *, size_t),
                 void *output, Timing *timing) {
     (void)timing;
     const int high = depth == 10;
-    if ((!high && depth != 8) || (identity && (high || !lossless)) ||
+    if (chroma > I444 || (!high && depth != 8) ||
+        (identity && (chroma != I444 || high || !lossless)) ||
         (high && (uintptr_t)pixels % _Alignof(uint16_t))) return -1;
     int version;
     NATIVE(version = aom_codec_version());
@@ -47,7 +52,8 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     cfg.g_threads = threads;
     cfg.kf_mode = AOM_KF_DISABLED;
     cfg.kf_max_dist = 0;
-    cfg.g_profile = identity ? 1 : 0;
+    cfg.g_profile = chroma == I444 ? 1 : chroma == I422 ? 2 : 0;
+    cfg.monochrome = chroma == MONO;
     cfg.g_bit_depth = high ? AOM_BITS_10 : AOM_BITS_8;
     cfg.g_input_bit_depth = depth;
     cfg.g_timebase = (aom_rational_t){1,25};
@@ -58,29 +64,34 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     // The pointers in aom_image_t are mutable, but aom_codec_encode reads
     // the samples with denoising disabled (default). All lengths are bytes.
     aom_image_t image;
-    const aom_img_fmt_t fmt = identity ? AOM_IMG_FMT_I444 :
-                              high ? AOM_IMG_FMT_I42016 : AOM_IMG_FMT_I420;
+    const aom_img_fmt_t fmt = chroma == I444 ? (high ? AOM_IMG_FMT_I44416 : AOM_IMG_FMT_I444) :
+                              chroma == I422 ? (high ? AOM_IMG_FMT_I42216 : AOM_IMG_FMT_I422) :
+                                               (high ? AOM_IMG_FMT_I42016 : AOM_IMG_FMT_I420);
+    const unsigned sx = chroma != I444, sy = chroma <= I420;
     const size_t bytes = high ? 2u : 1u;
-    const size_t uv_stride = (identity ? w : (w + 1u) / 2) * bytes;
-    const size_t uv_len = uv_stride * (identity ? h : (h + 1u) / 2);
+    const size_t uv_stride = chroma == MONO ? 0 : ((w + sx) >> sx) * bytes;
+    const size_t uv_len = uv_stride * ((h + sy) >> sy);
     const size_t y_len = w * bytes * h;
-    if (!identity && ((w | h) & 1) && size == y_len + 2 * uv_len) {
-        // aom_img_wrap would round *both* luma dimensions to even and
-        // form invalid plane pointers on a tightly packed odd-size input.
-        // Use the public descriptor directly, with independent row strides.
+    if (chroma == MONO || (((w & sx) || (h & sy)) && size == y_len + 2 * uv_len)) {
+        // aom_img_wrap always forms three plane pointers and rounds each
+        // subsampled luma dimension to even. Neither assumption is safe for
+        // tight odd-sized planes or a Y-only buffer. Use a public descriptor.
+        if (size != y_len + 2 * uv_len) return -1;
         image = (aom_image_t){
-            .fmt = fmt, .w = w, .h = h, .bit_depth = high ? 16 : 8,
+            .fmt = fmt, .monochrome = chroma == MONO,
+            .w = w, .h = h, .bit_depth = high ? 16 : 8,
             .d_w = w, .d_h = h, .r_w = w, .r_h = h,
-            .x_chroma_shift = 1, .y_chroma_shift = 1,
-            .planes = { (uint8_t *)pixels, (uint8_t *)pixels + y_len,
-                        (uint8_t *)pixels + y_len + uv_len },
+            .x_chroma_shift = sx, .y_chroma_shift = sy,
+            .planes = { (uint8_t *)pixels,
+                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len,
+                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len + uv_len },
             .stride = { (int)(w * bytes), (int)uv_stride, (int)uv_stride },
-            .sz = size, .bps = high ? 24 : 12,
+            .sz = size, .bps = (chroma == I422 ? 16 : 12) * (int)bytes,
         };
     } else {
-        // RGB conversion supplies padded I420 or three full-size GBR planes.
-        const size_t stride = identity ? uv_stride : 2 * uv_stride;
-        const size_t stored_y = identity ? uv_len : 4 * uv_len;
+        // The RGB8 lossy conversion already supplies padded I420.
+        const size_t stride = uv_stride << sx;
+        const size_t stored_y = uv_len << (sx + sy);
         if (size != stored_y + 2 * uv_len) return -1;
         aom_image_t *wrapped;
         NATIVE(wrapped = aom_img_wrap(&image, fmt, w, h, 1, (uint8_t *)pixels));
@@ -108,7 +119,7 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     CONTROL(AV1E_SET_AUTO_TILES, 0u);
 #endif
     CONTROL(AV1E_SET_COLOR_RANGE, 1);
-    CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, identity ? AOM_CSP_COLOCATED : AOM_CSP_UNKNOWN);
+    CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, chroma >= I422 ? AOM_CSP_COLOCATED : AOM_CSP_UNKNOWN);
     CONTROL(AV1E_SET_COLOR_PRIMARIES, 1);
     CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, identity ? 0 : 6);
     CONTROL(AV1E_SET_TRANSFER_CHARACTERISTICS, 13);

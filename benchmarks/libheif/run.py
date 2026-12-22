@@ -31,10 +31,7 @@ CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
-PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le",
-                 (8, 1): "yuv444p", (10, 1): "yuv444p10le",
-                 (8, 2): "yuv422p", (10, 2): "yuv422p10le",
-                 (8, 3): "gray", (10, 3): "gray10le"}
+PLANE_FORMATS = fidelity.PLANE_FORMATS
 PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010",
                 "yuv444p": "I444", "yuv444p10le": "I410",
                 "yuv422p": "I422", "yuv422p10le": "I210",
@@ -62,10 +59,10 @@ def arguments():
     source.add_argument("--synthetic", type=dimensions, metavar="WxH", help="deterministic test pattern")
     source.add_argument("--corpus", type=Path, help="local HEIC and AVIF files")
     source.add_argument("--rgb-dir", type=Path, help="local RGB JPEG, PNG or PPM files (Pillow)")
-    source.add_argument("--raw-input", type=Path, help="one packed YUV420 frame with --size and --input-format")
+    source.add_argument("--raw-input", type=Path, help="one planar frame with --size and --input-format")
     parser.add_argument("--size", type=dimensions, metavar="WxH", help="dimensions of --raw-input")
-    parser.add_argument("--input-format", choices=("rgb24", "yuv420p", "yuv420p10le"),
-                        help="paired encoder input, default rgb24, YUV is full-range NCLX 1/13/6")
+    parser.add_argument("--input-format", choices=("rgb24", *fidelity.NATIVE_LAYOUT),
+                        help="paired encoder input, default rgb24, native planes use full-range NCLX 1/13/6")
     parser.add_argument("--pattern", choices=["gradient", "noise", "limited"], default="gradient",
                         help="synthetic gradient/checkerboard, seeded RGB noise or limited BT.709 gradient")
     scope = parser.add_mutually_exclusive_group()
@@ -98,9 +95,9 @@ def arguments():
     if bool(args.raw_input) != bool(args.size):
         parser.error("--size and --raw-input must be used together")
     if args.raw_input and args.input_format == "rgb24":
-        parser.error("--raw-input requires --input-format yuv420p or yuv420p10le")
+        parser.error("--raw-input requires a monochrome or YUV --input-format")
     if args.input_format != "rgb24" and not (args.raw_input or args.synthetic):
-        parser.error("native YUV input requires --raw-input or --synthetic")
+        parser.error("native planes require --raw-input or --synthetic")
     if args.quality is None and not args.lossless:
         args.quality = 80
     if (args.planar or args.borrowed) and (not args.compare_rust or not args.case or
@@ -134,7 +131,8 @@ def pixel_mode(args):
 
 def encode_mode(args):
     fmt = getattr(args, "input_format", "rgb24")
-    return ("rgb" if fmt == "rgb24" else fmt) + ("-lossless" if getattr(args, "lossless", False) else "")
+    mode = "rgb" if fmt == "rgb24" else "native-" + fmt
+    return mode + ("-lossless" if getattr(args, "lossless", False) else "")
 
 
 def check_diagnostics(case, warnings, stderr):
@@ -344,11 +342,7 @@ def verify_planes(args, case, stream, size, reference=None):
         fmt = PLANE_FORMATS.get((depth, layout))
         if not fmt or nclx[3] not in (0, 1):
             raise RuntimeError("invalid native plane format")
-        w, h = size
-        cw = w if layout == 1 else (w+1)//2
-        ch = (h+1)//2 if layout == 0 else h
-        samples = w*h + (0 if layout == 3 else 2*cw*ch)
-        expected = PLANE_HEADER.size + samples * (2 if depth == 10 else 1)
+        expected = PLANE_HEADER.size + fidelity.raw_size(size, fmt)
         if os.fstat(planes.fileno()).st_size != expected:
             raise RuntimeError("unexpected native plane size")
         rust_mode = "verify-borrowed" if pixel_mode(args) == "borrowed" else mode
@@ -488,9 +482,8 @@ def benchmark_sample(args, path, sample_id, results):
         elif args.rgb_dir:
             size = load_rgb(raw, path)
         elif args.raw_input:
-            w, h = size = args.size
-            samples = w*h + 2*((w+1)//2)*((h+1)//2)
-            expected = samples * (2 if args.input_format == "yuv420p10le" else 1)
+            size = args.size
+            expected = fidelity.raw_size(size, args.input_format)
             with path.open("rb") as source:
                 if os.fstat(source.fileno()).st_size != expected:
                     raise RuntimeError("raw input size does not match dimensions and pixel format")
@@ -621,9 +614,9 @@ def report_encoding(args, case, report):
     settings = report["settings"]
     rgb = args.input_format == "rgb24"
     identity = rgb and args.lossless
+    depth, layout = (8, int(identity)) if rgb else fidelity.NATIVE_LAYOUT[args.input_format]
     settings.update(input_format=args.input_format, lossless=args.lossless,
-                    bit_depth=10 if args.input_format == "yuv420p10le" else 8,
-                    encode_chroma="444" if identity else "420",
+                    bit_depth=depth, encode_chroma=("420", "444", "422", "400")[layout],
                     nclx=[1, 13, 0 if identity else 6, 1])
     if rgb:
         verified = ["RGB8", "I444" if identity else "I420"]
@@ -631,7 +624,8 @@ def report_encoding(args, case, report):
     else:
         verified = [PLANE_LABELS[args.input_format]]
         settings["pixels"] = args.input_format
-        settings["metrics"] = "YUV PSNR, sample-weighted YUV SSIM (8x8 population)"
+        domain = "Y" if layout == 3 else "YUV"
+        settings["metrics"] = f"{domain} PSNR, sample-weighted {domain} SSIM (8x8 population)"
     if identity or not rgb:
         # The RGB-to-I420 kernel is unused in these paths.
         report["versions"].pop("rust_color_kernel", None)

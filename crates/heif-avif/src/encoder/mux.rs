@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Single-item AVIF, with the sequence header in mdat and a four-byte
 //! AV1CodecConfigurationRecord. The libaom packet is copied only once.
-use super::EncodeError;
+use super::{EncodeError, Encoding};
 use heif_core::{ItemError, SingleImage};
 use heif_pixels::Format;
 
@@ -47,26 +47,27 @@ pub(super) fn avif(
     payload: &[u8],
     w: u32,
     h: u32,
-    format: Format,
-    explicit_color: bool,
+    encoding: Encoding,
 ) -> Result<Vec<u8>, EncodeError> {
-    // libheif marks 4:4:4 as colocated in av1C. The sequence header
-    // omits that field altogether for the identity matrix.
-    let (profile, flags, matrix) = match format {
-        Format::I420 => (0, 0x0c, 6),
-        Format::I420p10 => (0, 0x4c, 6),
-        Format::I444 => (1, 0x02, 0),
-        _ => return Err(EncodeError::Packet),
+    // libheif keeps position 2 (colocated) for both 4:2:2 and 4:4:4
+    // in av1C. Only 4:2:0 carries a position in the AV1 sequence header.
+    let format = encoding.format();
+    let (profile, sampling) = match format {
+        Format::I400 | Format::I400p10 => (0, 0x1c),
+        Format::I420 | Format::I420p10 => (0, 0x0c),
+        Format::I422 | Format::I422p10 => (2, 0x0a),
+        Format::I444 | Format::I444p10 => (1, 0x02),
     };
+    let flags = sampling | if format.bit_depth() == 10 { 0x40 } else { 0 };
     let seq_level = level(payload, profile).ok_or(EncodeError::Packet)?;
     let image = SingleImage::Avif {
         config: [0x81, (profile << 5) | seq_level, flags, 0],
         packet: payload,
     };
-    if explicit_color {
-        image.mux_with_color(w, h, format.bit_depth(), matrix)
-    } else {
-        image.mux(w, h)
+    match encoding {
+        Encoding::RgbLossy => image.mux(w, h),
+        Encoding::Gbr => image.mux_with_color(w, h, 8, 0),
+        Encoding::Planar(format) => image.mux_planar(w, h, format.bit_depth(), format.chroma_id()),
     }
     .map_err(|err| match err {
         ItemError::Limit => EncodeError::Limit,

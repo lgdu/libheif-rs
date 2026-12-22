@@ -7,6 +7,17 @@ use heif_heic::{
 };
 use std::borrow::Cow;
 
+const PLANAR_FORMATS: [Format; 8] = [
+    Format::I400,
+    Format::I400p10,
+    Format::I420,
+    Format::I420p10,
+    Format::I422,
+    Format::I422p10,
+    Format::I444,
+    Format::I444p10,
+];
+
 fn pixels(w: u32, h: u32) -> Vec<u8> {
     (0..3 * w * h)
         .map(|i| ((i * 23 + i / 7) % 256) as u8)
@@ -14,8 +25,14 @@ fn pixels(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn planar(width: u32, height: u32, format: Format) -> PlanarImage {
-    let samples = width * height + 2 * width.div_ceil(2) * height.div_ceil(2);
-    let bytes = if format == Format::I420p10 {
+    let chroma = match format {
+        Format::I400 | Format::I400p10 => 0,
+        Format::I420 | Format::I420p10 => width.div_ceil(2) * height.div_ceil(2),
+        Format::I422 | Format::I422p10 => width.div_ceil(2) * height,
+        Format::I444 | Format::I444p10 => width * height,
+    };
+    let samples = width * height + 2 * chroma;
+    let bytes = if format.bit_depth() == 10 {
         (0..samples)
             .flat_map(|i| ((i * 331 + 7) as u16 & 1023).to_le_bytes())
             .collect()
@@ -176,7 +193,8 @@ fn reject_invalid_inputs_before_codec() {
 
 #[test]
 fn planar_lossless_preserves_all_samples_and_metadata() {
-    // At 63 and above only Y needs padding to the next even extent.
+    // Cover x265's minimum size, independent horizontal and vertical
+    // padding and the even-width, odd-height 4:2:2 MIAF case.
     for (w, h) in [
         (1, 1),
         (5, 3),
@@ -185,9 +203,10 @@ fn planar_lossless_preserves_all_samples_and_metadata() {
         (64, 63),
         (64, 64),
         (66, 98),
+        (128, 97),
         (129, 97),
     ] {
-        for format in [Format::I420, Format::I420p10] {
+        for format in PLANAR_FORMATS {
             let input = planar(w, h, format);
             let file = encode_planar(&input, EncodeMode::Lossless).unwrap();
             let brand = if format == Format::I420 {
@@ -197,15 +216,25 @@ fn planar_lossless_preserves_all_samples_and_metadata() {
             };
             let file_type = FileType::parse(&file).unwrap();
             assert_eq!(file_type.major_brand, *brand);
-            assert_eq!(
-                file_type.compatible_brands().any(|b| b == *b"miaf"),
-                (w | h) & 1 == 0
-            );
+            let (chroma_id, miaf) = match format {
+                Format::I400 | Format::I400p10 => (0, true),
+                Format::I420 | Format::I420p10 => (1, (w | h) & 1 == 0),
+                Format::I422 | Format::I422p10 => (2, w & 1 == 0),
+                Format::I444 | Format::I444p10 => (3, true),
+            };
+            assert_eq!(file_type.compatible_brands().any(|b| b == *b"miaf"), miaf);
             let item = PrimaryItem::parse(&file).unwrap();
             assert_eq!(item.color, Some(input.source_color));
-            assert_eq!(item.pixel_depths.unwrap(), [format.bit_depth(); 3]);
+            let padded = (w.max(64).next_multiple_of(2), h.max(64).next_multiple_of(2));
+            assert_eq!((item.width, item.height), padded);
+            assert_eq!(item.clean_aperture.is_some(), padded != (w, h));
+            let planes = if chroma_id == 0 { 1 } else { 3 };
+            assert_eq!(
+                item.pixel_depths.unwrap(),
+                &[format.bit_depth(); 3][..planes]
+            );
             let config = item.hevc_config.unwrap();
-            assert_eq!(config[16] & 3, 1);
+            assert_eq!(config[16] & 3, chroma_id);
             assert_eq!(config[17] & 7, format.bit_depth() - 8);
             assert_eq!(config[18] & 7, format.bit_depth() - 8);
             let output = decode_planar(&file).unwrap();
@@ -241,7 +270,7 @@ fn misaligned_ten_bit_input_matches_aligned_odd_size() {
 
 #[test]
 fn planar_lossy_quality_preserves_source_format() {
-    for format in [Format::I420, Format::I420p10] {
+    for format in PLANAR_FORMATS {
         let input = planar(97, 65, format);
         let low = encode_planar(&input, EncodeMode::Lossy(0)).unwrap();
         let high = encode_planar(&input, EncodeMode::Lossy(100)).unwrap();
@@ -288,7 +317,7 @@ fn lossless_rgb_uses_identity_gbr_without_subsampling() {
 }
 
 #[test]
-fn reject_unsupported_planar_layouts_profiles_and_samples() {
+fn reject_mismatched_planar_layouts_profiles_and_samples() {
     use EncodeError::Invalid;
     use EncodeMode::{Lossless, Lossy};
     let mut input = planar(3, 3, Format::I420p10);
@@ -305,11 +334,19 @@ fn reject_unsupported_planar_layouts_profiles_and_samples() {
         Err(Invalid("color profile"))
     );
     input.source_color.matrix = 6;
-    for format in [Format::I400, Format::I422, Format::I444, Format::I444p10] {
+    // The original 3x3 I420p10 bytes do not fit any of these layouts.
+    for format in [
+        Format::I400,
+        Format::I400p10,
+        Format::I422,
+        Format::I422p10,
+        Format::I444,
+        Format::I444p10,
+    ] {
         input.format = format;
         assert_eq!(
             encode_planar(&input, Lossless),
-            Err(Invalid("planar format"))
+            Err(Invalid("planar samples"))
         );
     }
     input.format = Format::I420p10;

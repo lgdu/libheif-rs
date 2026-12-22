@@ -10,16 +10,6 @@ use heif_core::PrimaryItem;
 const MAX_NALS: usize = 4096;
 type Result<T> = std::result::Result<T, DecodeError>;
 
-// The public libde265 chroma enum uses the HEVC chroma_format_idc values.
-pub(crate) fn chroma_id(format: Format) -> u32 {
-    match format {
-        Format::I400 | Format::I400p10 => 0,
-        Format::I420 | Format::I420p10 => 1,
-        Format::I422 | Format::I422p10 => 2,
-        Format::I444 | Format::I444p10 => 3,
-    }
-}
-
 fn take<'a>(src: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
     let (field, tail) = src
         .split_at_checked(len)
@@ -119,7 +109,7 @@ pub(crate) fn check_sps(
         return Err(Invalid("SPS id"));
     }
     let chroma = bits.ue()?;
-    if chroma != chroma_id(format) {
+    if chroma != u32::from(format.chroma_id()) {
         return Err(Invalid("SPS and hvcC chroma format"));
     }
     // Only 4:4:4 carries separate_colour_plane_flag. Independent coded

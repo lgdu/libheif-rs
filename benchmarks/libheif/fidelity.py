@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Untimed AVIF and HEIC cross-decoding and native and RGB reconstruction measurements."""
+"""Untimed cross-decoding and reconstruction scores in native YUV, luma or RGB."""
 import math
 import os
 import subprocess
@@ -7,6 +7,30 @@ import tempfile
 
 
 DECODERS = {"avif-encode": "libaom-av1", "heic-encode": "hevc"}
+
+
+# Layout identifiers match the verify-native wire header, independent of
+# HEVC's chroma_format_idc values.
+PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le",
+                 (8, 1): "yuv444p", (10, 1): "yuv444p10le",
+                 (8, 2): "yuv422p", (10, 2): "yuv422p10le",
+                 (8, 3): "gray", (10, 3): "gray10le"}
+NATIVE_LAYOUT = {fmt: info for info, fmt in PLANE_FORMATS.items()}
+
+
+def plane_sizes(size, fmt):
+    """Visible rows and samples. Only 4:2:0 subsamples chroma vertically."""
+    _, layout = NATIVE_LAYOUT[fmt]
+    if layout == 3:
+        return (size,)
+    w, h = size
+    chroma = (w if layout == 1 else (w+1)//2, (h+1)//2 if layout == 0 else h)
+    return size, chroma, chroma
+
+
+def raw_size(size, fmt):
+    depth, _ = NATIVE_LAYOUT[fmt]
+    return sum(w*h for w, h in plane_sizes(size, fmt)) * (2 if depth == 10 else 1)
 
 
 def dependencies(case):
@@ -21,17 +45,15 @@ def dependencies(case):
 
 
 def planar_pattern(dest, size, kind, fmt):
-    """Deterministic full-range 4:2:0 samples, including all ten bits."""
+    """Deterministic full-range native samples, including all ten bits."""
     import numpy as np
-    if fmt not in ("yuv420p", "yuv420p10le") or kind not in ("gradient", "noise"):
+    if fmt not in NATIVE_LAYOUT or kind not in ("gradient", "noise"):
         raise ValueError("unsupported planar pattern")
-    w, h = size
-    ten = fmt == "yuv420p10le"
+    ten = NATIVE_LAYOUT[fmt][0] == 10
     peak = 1023 if ten else 255
     dtype = "<u2" if ten else "u1"
     rng = np.random.default_rng(42)
-    for plane in range(3):
-        width, height = (w, h) if not plane else ((w+1)//2, (h+1)//2)
+    for plane, (width, height) in enumerate(plane_sizes(size, fmt)):
         x = np.arange(width, dtype=np.int64)
         for y in range(height):
             if kind == "noise":
@@ -90,9 +112,11 @@ def metrics(source, decoded, size, fmt="rgb24"):
     w, h = size
     source.seek(0)
     decoded.seek(0)
-    peak = 1023 if fmt == "yuv420p10le" else 255
-    chroma = ((w+1)//2, (h+1)//2, 1)
-    planes = [(w, h, 3)] if fmt == "rgb24" else [(w, h, 1), chroma, chroma]
+    if fmt == "rgb24":
+        peak, planes = 255, [(w, h, 3)]
+    else:
+        peak = (1 << NATIVE_LAYOUT[fmt][0]) - 1
+        planes = [(pw, ph, 1) for pw, ph in plane_sizes(size, fmt)]
     count = sum(width*height*n for width, height, n in planes)
     squared_error = max_error = 0
     scores = 0.0
@@ -158,8 +182,8 @@ def check(once, args, case, source, encoded, size):
     decode = case.replace("-encode", "-decode")
     fmt = getattr(args, "input_format", "rgb24")
     identity = fmt == "rgb24" and getattr(args, "lossless", False)
-    depth = 10 if fmt == "yuv420p10le" else 8
-    expected = bytes([0, 1, 0, 13, 0, 0 if identity else 6, 1, depth, int(identity)])
+    depth, layout = (8, int(identity)) if fmt == "rgb24" else NATIVE_LAYOUT[fmt]
+    expected = bytes([0, 1, 0, 13, 0, 0 if identity else 6, 1, depth, layout])
     with tempfile.TemporaryFile() as decoded, tempfile.TemporaryFile() as planes, \
             tempfile.TemporaryFile() as independent:
         once(args, decode, encoded, size, planes, "verify-native")

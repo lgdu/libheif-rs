@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Convert one x265 output access unit into an hvc1 item.
-use super::{EncodeError, padded};
-use crate::{
-    Format,
-    hevc::{check_sps, chroma_id},
-};
+use super::{Color, EncodeError, padded};
+use crate::{Format, hevc::check_sps};
 use heif_core::{ItemError, SingleImage};
 
 pub(super) fn heic(
@@ -12,7 +9,7 @@ pub(super) fn heic(
     width: u32,
     height: u32,
     format: Format,
-    write_color: bool,
+    color: Color,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::{Limit, Packet};
     let [vps, sps, pps, sample @ ..] = nals else {
@@ -48,13 +45,12 @@ pub(super) fn heic(
     let padded_size = (padded(width), padded(height));
     let profile = check_sps(&sps[2..], padded_size.0, padded_size.1, format).map_err(|_| Packet)?;
     // Accept the declared profile or a corresponding compatibility flag.
-    // x265 uses the range extensions profile for Main 10 Intra and 4:4:4.
+    // x265 uses range extensions for Main 10 Intra and non-4:2:0 layouts.
     let compatible = |id: u8| profile[0] & 31 == id || profile[1] & (0x80 >> id) != 0;
     let valid = match format {
         Format::I420 => compatible(1) || compatible(3),
         Format::I420p10 => compatible(2) || compatible(4),
-        Format::I444 => compatible(4),
-        _ => false,
+        _ => compatible(4),
     };
     if profile[0] >> 6 != 0 || !valid {
         return Err(Packet);
@@ -68,7 +64,7 @@ pub(super) fn heic(
         0xf0,
         0,
         0xfc,
-        0xfc | chroma_id(format) as u8,
+        0xfc | format.chroma_id(),
         0xf8 | (format.bit_depth() - 8),
         0xf8 | (format.bit_depth() - 8),
         0,
@@ -82,11 +78,10 @@ pub(super) fn heic(
         nals: sample,
         padded_size,
     };
-    if write_color {
-        let matrix = if format == Format::I444 { 0 } else { 6 };
-        image.mux_with_color(width, height, format.bit_depth(), matrix)
-    } else {
-        image.mux(width, height)
+    match color {
+        Color::Implicit => image.mux(width, height),
+        Color::Identity => image.mux_with_color(width, height, format.bit_depth(), 0),
+        Color::Planar => image.mux_planar(width, height, format.bit_depth(), format.chroma_id()),
     }
     .map_err(|err| match err {
         ItemError::Limit => Limit,
@@ -118,7 +113,14 @@ mod tests {
 
     #[test]
     fn configuration_uses_unescaped_profile_and_original_parameter_sets() {
-        let file = heic(&[VPS, SPS, PPS, IDR], 128, 96, Format::I420, false).unwrap();
+        let file = heic(
+            &[VPS, SPS, PPS, IDR],
+            128,
+            96,
+            Format::I420,
+            Color::Implicit,
+        )
+        .unwrap();
         assert_eq!(file.len(), 390);
         assert!(
             FileType::parse(&file)
@@ -154,12 +156,18 @@ mod tests {
             &[VPS, SPS, PPS, IDR, IDR],
         ] {
             assert_eq!(
-                heic(units, 128, 96, Format::I420, false),
+                heic(units, 128, 96, Format::I420, Color::Implicit),
                 Err(EncodeError::Packet)
             );
         }
         assert_eq!(
-            heic(&[VPS, SPS, PPS, IDR], 130, 96, Format::I420, false),
+            heic(
+                &[VPS, SPS, PPS, IDR],
+                130,
+                96,
+                Format::I420,
+                Color::Implicit
+            ),
             Err(EncodeError::Packet)
         );
     }

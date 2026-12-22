@@ -22,12 +22,15 @@ class NativeLayouts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for codec in ("heic", "avif"):
                 case = codec + "-decode"
-                for fmt in p6.NEW_LAYOUTS:
+                layouts = p6.NEW_LAYOUTS + (("yuv444p", "yuv444p10le") if codec == "heic" else ())
+                for fmt in layouts:
                     for pattern in ("gradient", "limited"):
                         with self.subTest(codec=codec, fmt=fmt, pattern=pattern):
                             path = Path(folder) / f"{fmt}-{pattern}.{codec}"
                             getattr(p6, codec)(path, fmt, w, h, pattern)
                             pixels = w * h if fmt.startswith("gray") else (w + 2*((w+1)//2))*h
+                            if fmt.startswith("yuv444"):
+                                pixels = 3*w*h
                             depth = 10 if "10" in fmt else 8
                             expected = pixels * (2 if depth == 10 else 1)
                             with path.open("rb") as source, tempfile.TemporaryFile() as native, \
@@ -51,6 +54,16 @@ class NativeLayouts(unittest.TestCase):
                                     run.once(args, case, source, size, rgb)
                                     run.rust_once(args, case, source, size, "verify-rgb", rust)
                                     run.require_same(rgb, rust, "RGB8")
+
+    def test_fifth_decode_inputs(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(p6, "PICTURES", [(127, 97, "gradient")]):
+            jobs = list(p6.prepare(Path(folder), "fifth-decode"))
+            self.assertEqual(len(jobs), 6)
+            self.assertEqual({spec["format"] for *_, spec in jobs}, {"yuv444p", "yuv444p10le"})
+            for fmt in ("yuv444p", "yuv444p10le"):
+                selected = [j for j in jobs if j[3]["format"] == fmt]
+                self.assertEqual(len({job[3]["sha256"] for job in selected}), 1)
+                self.assertEqual({tuple(job[2][2:]) for job in selected}, {(), ("--planar",), ("--borrowed",)})
 
     def test_paired_modes_use_the_same_file(self):
         # One case in all three modes exercises the driver without measuring
