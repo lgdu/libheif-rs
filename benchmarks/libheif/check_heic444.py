@@ -4,6 +4,8 @@
 
 The per-plane columns compare FFmpeg's HEVC decoder to libheif/libde265 on
 the same reference stream. Exit 1 for any disagreement, 2 for setup or I/O errors.
+The original 32-case diagnostic remains the default. Use --sweep to check
+all 101 quality settings at 8, 10 and 12 bits, including adjacent settings.
 """
 import argparse
 from contextlib import nullcontext
@@ -40,7 +42,7 @@ def differences(reference, independent, size, fmt):
     original = reference[len(expected):]
     if len(original) != fidelity.raw_size(size, fmt) or len(independent) != len(original):
         raise RuntimeError("wrong number of visible 4:4:4 samples")
-    dtype = "<u2" if depth == 10 else "u1"
+    dtype = "<u2" if depth > 8 else "u1"
     # Widen before subtraction to preserve negative and low-bit differences.
     delta = np.abs(np.frombuffer(original, dtype=dtype).astype(np.int32) -
                    np.frombuffer(independent, dtype=dtype).astype(np.int32))
@@ -77,7 +79,11 @@ def check(args, size):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="new CSV file (default stdout)")
-    output = parser.parse_args().output
+    parser.add_argument("--sweep", action="store_true", help="test Q0–100 at all three bit depths")
+    options = parser.parse_args()
+    output = options.output
+    formats = ("yuv444p", "yuv444p10le", "yuv444p12le") if options.sweep else ("yuv444p", "yuv444p10le")
+    qualities = range(101) if options.sweep else (0, 10, 20, 80)
     warnings = set()
     info = versions(warnings)
     failed = 0
@@ -85,8 +91,8 @@ def main():
         writer = None
         for size in ((5, 3), (129, 97)):
             for pattern in ("gradient", "noise"):
-                for fmt in ("yuv444p", "yuv444p10le"):
-                    for quality in (0, 10, 20, 80):
+                for fmt in formats:
+                    for quality in qualities:
                         args = SimpleNamespace(threads=1, quality=quality, pattern=pattern,
                                                input_format=fmt, lossless=False, warnings=warnings)
                         row = {**check(args, size), **info}

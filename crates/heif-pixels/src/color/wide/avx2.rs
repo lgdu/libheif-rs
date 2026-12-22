@@ -16,12 +16,12 @@ pub(super) unsafe fn blocks<const B: usize, const LE: bool>(
     let sub = fmt.chroma_divisor();
     assert!((B == 6 || B == 8) && dst.len() / B >= n);
     assert!(mono || (u.len() >= 2 * n / sub && v.len() >= 2 * n / sub));
-    let max = _mm256_set1_epi16((1 << fmt.bit_depth()) - 1);
     let scale = (1 << (fmt.bit_depth() - 8)) as f32;
     // SAFETY: the caller enabled AVX2. Each block reads 16 luma words and
     // either 8 or 16 words per chroma plane, entirely inside the checked
     // slices. Monochrome never accesses chroma. Stores cover 16 * B bytes.
     unsafe {
+        let max = _mm256_set1_epi16((1 << fmt.bit_depth()) - 1);
         let color = |i: usize| {
             let load = |words| _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(words));
             let l = load(_mm_loadu_si128(y.as_ptr().add(i * 2).cast()));
