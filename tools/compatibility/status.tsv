@@ -1,0 +1,3 @@
+# 表	类别	模块	条目	上游位置	实现状态	验证状态	Rust 对应或差距	本仓库证据	计划
+# 从生成表复制类别、模块、条目和上游位置。仅在有独立证据时覆盖自动提取的默认状态。
+test-cases	Catch2	encode	AVIF ispe odd size	tests/encode.cc#L157	未移植	未在 Rust 运行	complete_avif_and_odd_size_round_trip 验证了奇数尺寸，仍需复用上游输入并对齐 ispe 断言	crates/heif-avif/tests/encode.rs	P6

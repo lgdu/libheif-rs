@@ -1,0 +1,169 @@
+类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
+长选项,heif-dec,--quality,"required_argument / 0, 'q'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L191
+长选项,heif-dec,--strict,"no_argument / 0, 's'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L192
+长选项,heif-dec,--decoder,"required_argument / 0, 'd'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L193
+长选项,heif-dec,--output,"required_argument / 0, 'o'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L194
+长选项,heif-dec,--quiet,"no_argument / &option_quiet, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L195
+长选项,heif-dec,--with-aux,"no_argument / &option_aux, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L196
+长选项,heif-dec,--with-xmp,"no_argument / &option_with_xmp, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L197
+长选项,heif-dec,--with-exif,"no_argument / &option_with_exif, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L198
+长选项,heif-dec,--skip-exif-offset,"no_argument / &option_skip_exif_offset, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L199
+长选项,heif-dec,--no-colons,"no_argument / &option_no_colons, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L200
+长选项,heif-dec,--list-decoders,"no_argument / &option_list_decoders, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L201
+长选项,heif-dec,--tiles,"no_argument / &option_output_tiles, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L202
+长选项,heif-dec,--sequence,"no_argument / &option_sequence, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L203
+长选项,heif-dec,--help,"no_argument / 0, 'h'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L204
+长选项,heif-dec,--chroma-upsampling,"required_argument / 0, 'C'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L205
+长选项,heif-dec,--png-compression-level,"required_argument / 0, OPTION_PNG_COMPRESSION_LEVEL",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L206
+长选项,heif-dec,--transparency-composition-mode,"required_argument / 0, OPTION_TRANSPARENCY_COMPOSITION_MODE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L207
+长选项,heif-dec,--version,"no_argument / 0, 'v'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L208
+长选项,heif-dec,--disable-limits,"no_argument / &option_disable_limits, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L209
+长选项,heif-dec,--auto-correct,"no_argument / &option_auto_correct, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L210
+长选项,heif-dec,--ignore-editlist,"no_argument / &option_ignore_editlist, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L211
+长选项,heif-dec,--codec-threads,"required_argument / 0, OPTION_CODEC_THREADS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L212
+长选项,heif-dec,--tile-threads,"required_argument / 0, OPTION_TILE_THREADS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L213
+长选项,heif-dec,--extract-mime-item,"required_argument / 0, OPTION_EXTRACT_MIME_ITEM",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L214
+短选项,heif-dec,-C,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-S,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-d,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-o,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-q,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-s,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+短选项,heif-dec,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_dec.cc#L642
+长选项,heif-enc,--help,"no_argument / 0, 'h'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L346
+长选项,heif-enc,--version,"no_argument / 0, 'v'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L347
+长选项,heif-enc,--quality,"required_argument / 0, 'q'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L348
+长选项,heif-enc,--output,"required_argument / 0, 'o'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L349
+长选项,heif-enc,--lossless,"no_argument / 0, 'L'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L350
+长选项,heif-enc,--thumb,"required_argument / 0, 't'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L351
+长选项,heif-enc,--verbose,"no_argument / 0, OPTION_VERBOSE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L352
+长选项,heif-enc,--params,"no_argument / 0, 'P'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L353
+长选项,heif-enc,--no-alpha,"no_argument / &master_alpha, 0",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L354
+长选项,heif-enc,--no-thumb-alpha,"no_argument / &thumb_alpha, 0",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L355
+长选项,heif-enc,--list-encoders,"no_argument / &list_encoders, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L356
+长选项,heif-enc,--encoder,"required_argument / 0, 'e'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L357
+长选项,heif-enc,--bit-depth,"required_argument / 0, 'b'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L358
+长选项,heif-enc,--avif,"no_argument / 0, 'A'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L359
+长选项,heif-enc,--hevc,"no_argument / 0, OPTION_USE_HEVC_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L360
+长选项,heif-enc,--vvc,"no_argument / 0, OPTION_USE_VVC_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L361
+长选项,heif-enc,--avc,"no_argument / 0, OPTION_USE_AVC_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L362
+长选项,heif-enc,--jpeg,"no_argument / 0, OPTION_USE_JPEG_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L363
+长选项,heif-enc,--jpeg2000,"no_argument / 0, OPTION_USE_JPEG2000_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L364
+长选项,heif-enc,--htj2k,"no_argument / 0, OPTION_USE_HTJ2K_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L365
+长选项,heif-enc,--uncompressed,"no_argument / 0, 'U' / WITH_UNCOMPRESSED_CODEC",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L367
+长选项,heif-enc,--unci-compression-method,"required_argument / nullptr, OPTION_UNCI_COMPRESSION / WITH_UNCOMPRESSED_CODEC",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L368
+长选项,heif-enc,--component-content-ids,"no_argument / nullptr, OPTION_COMPONENT_CONTENT_IDS / WITH_UNCOMPRESSED_CODEC && HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L370
+长选项,heif-enc,--color-profile,"required_argument / 0, OPTION_COLOR_PROFILE_PRESET",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L373
+长选项,heif-enc,--matrix_coefficients,"required_argument / 0, OPTION_NCLX_MATRIX_COEFFICIENTS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L374
+长选项,heif-enc,--colour_primaries,"required_argument / 0, OPTION_NCLX_COLOUR_PRIMARIES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L375
+长选项,heif-enc,--transfer_characteristic,"required_argument / 0, OPTION_NCLX_TRANSFER_CHARACTERISTIC",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L376
+长选项,heif-enc,--full_range_flag,"required_argument / 0, OPTION_NCLX_FULL_RANGE_FLAG",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L377
+长选项,heif-enc,--enable-two-colr-boxes,"no_argument / &two_colr_boxes, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L378
+长选项,heif-enc,--clli,"required_argument / 0, OPTION_SET_CLLI",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L379
+长选项,heif-enc,--pasp,"required_argument / 0, OPTION_SET_PASP",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L380
+长选项,heif-enc,--premultiplied-alpha,"no_argument / &premultiplied_alpha, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L381
+长选项,heif-enc,--rotate-cw,"required_argument / 0, OPTION_DO_ROTATE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L382
+长选项,heif-enc,--flip-h,"no_argument / 0, OPTION_DO_FLIP_H",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L383
+长选项,heif-enc,--flip-v,"no_argument / 0, OPTION_DO_FLIP_V",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L384
+长选项,heif-enc,--plugin-directory,"required_argument / 0, OPTION_PLUGIN_DIRECTORY",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L385
+长选项,heif-enc,--benchmark,"no_argument / &run_benchmark, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L386
+长选项,heif-enc,--enable-metadata-compression,"required_argument / 0, OPTION_METADATA_COMPRESSION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L387
+长选项,heif-enc,--pitm-description,"required_argument / 0, OPTION_PITM_DESCRIPTION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L388
+长选项,heif-enc,--chroma-downsampling,"required_argument / 0, 'C'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L389
+长选项,heif-enc,--cut-tiles,"required_argument / nullptr, OPTION_CUT_TILES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L390
+长选项,heif-enc,--tiled-input,"no_argument / 0, 'T'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L391
+长选项,heif-enc,--tiled-image-width,"required_argument / nullptr, OPTION_TILED_IMAGE_WIDTH",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L392
+长选项,heif-enc,--tiled-image-height,"required_argument / nullptr, OPTION_TILED_IMAGE_HEIGHT",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L393
+长选项,heif-enc,--tiled-input-x-y,"no_argument / &tiled_input_x_y, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L394
+长选项,heif-enc,--tiling-method,"required_argument / nullptr, OPTION_TILING_METHOD",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L395
+长选项,heif-enc,--add-pyramid-group,"no_argument / &add_pyramid_group, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L396
+长选项,heif-enc,--sequence,"no_argument / 0, 'S'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L397
+长选项,heif-enc,--video,"no_argument / 0, 'V'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L398
+长选项,heif-enc,--timebase,"required_argument / nullptr, OPTION_SEQUENCES_TIMEBASE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L399
+长选项,heif-enc,--duration,"required_argument / nullptr, OPTION_SEQUENCES_DURATIONS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L400
+长选项,heif-enc,--fps,"required_argument / nullptr, OPTION_SEQUENCES_FPS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L401
+长选项,heif-enc,--repetitions,"required_argument / nullptr, OPTION_SEQUENCES_REPETITIONS",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L402
+长选项,heif-enc,--max-frames,"required_argument / nullptr, OPTION_SEQUENCES_MAX_FRAMES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L403
+长选项,heif-enc,--vmt-metadata,"required_argument / nullptr, OPTION_VMT_METADATA_FILE / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L405
+长选项,heif-enc,--binary-metadata-track,"no_argument / nullptr, OPTION_BINARY_METADATA_TRACK / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L406
+长选项,heif-enc,--metadata-track-uri,"required_argument / nullptr, OPTION_METADATA_TRACK_URI / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L407
+长选项,heif-enc,--add-mime-item,"required_argument / nullptr, OPTION_ADD_MIME_ITEM / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L408
+长选项,heif-enc,--mime-item-file,"required_argument / nullptr, OPTION_MIME_ITEM_FILE / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L409
+长选项,heif-enc,--mime-item-name,"required_argument / nullptr, OPTION_MIME_ITEM_NAME / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L410
+长选项,heif-enc,--turtle,"required_argument / nullptr, OPTION_TURTLE / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L411
+长选项,heif-enc,--embed-turtle,"no_argument / nullptr, OPTION_EMBED_TURTLE / HEIF_ENABLE_EXPERIMENTAL_FEATURES",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L412
+长选项,heif-enc,--gop-structure,"required_argument / nullptr, OPTION_SEQUENCES_GOP_STRUCTURE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L414
+长选项,heif-enc,--min-keyframe-distance,"required_argument / nullptr, OPTION_SEQUENCES_MIN_KEYFRAME_DISTANCE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L415
+长选项,heif-enc,--max-keyframe-distance,"required_argument / nullptr, OPTION_SEQUENCES_MAX_KEYFRAME_DISTANCE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L416
+长选项,heif-enc,--set-gimi-track-id,"required_argument / nullptr, OPTION_SEQUENCES_GIMI_TRACK_ID",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L417
+长选项,heif-enc,--sai-data-file,"required_argument / nullptr, OPTION_SEQUENCES_SAI_DATA_FILE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L418
+长选项,heif-enc,--omaf-image-projection,"required_argument / nullptr, OPTION_SET_OMAF_IMAGE_PROJECTION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L419
+长选项,heif-enc,--add-compatible-brand,"required_argument / nullptr, OPTION_ADD_COMPATIBLE_BRAND",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L420
+长选项,heif-enc,--unif,"no_argument / nullptr, OPTION_UNIF",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L421
+长选项,heif-enc,--mini,"no_argument / nullptr, OPTION_MINI",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L422
+长选项,heif-enc,--raw,"no_argument / nullptr, OPTION_RAW",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L423
+长选项,heif-enc,--raw-width,"required_argument / nullptr, OPTION_RAW_WIDTH",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L424
+长选项,heif-enc,--raw-height,"required_argument / nullptr, OPTION_RAW_HEIGHT",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L425
+长选项,heif-enc,--raw-type,"required_argument / nullptr, OPTION_RAW_TYPE",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L426
+长选项,heif-enc,--raw-endian,"required_argument / nullptr, OPTION_RAW_ENDIAN",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L427
+短选项,heif-enc,-A,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-C,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-L,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-P,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-S,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-T,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-V,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-b,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-e,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-o,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-p,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-q,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-t,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1507
+短选项,heif-enc,-U,无参数 / WITH_UNCOMPRESSED_CODEC,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_enc.cc#L1509
+长选项,heif-gen-bayer,--help,"no_argument / nullptr, 'h'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L251
+长选项,heif-gen-bayer,--bit-depth,"required_argument / nullptr, 'b'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L252
+长选项,heif-gen-bayer,--pattern,"required_argument / nullptr, 'p'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L253
+长选项,heif-gen-bayer,--sequence,"no_argument / nullptr, 'S'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L254
+长选项,heif-gen-bayer,--video,"no_argument / nullptr, 'V'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L255
+长选项,heif-gen-bayer,--fps,"required_argument / nullptr, 'f'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L256
+短选项,heif-gen-bayer,-S,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L535
+短选项,heif-gen-bayer,-V,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L535
+短选项,heif-gen-bayer,-b,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L535
+短选项,heif-gen-bayer,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L535
+短选项,heif-gen-bayer,-p,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_gen_bayer.cc#L535
+长选项,heif-info,--dump-boxes,"no_argument / 0, 'd'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L82
+长选项,heif-info,--disable-limits,"no_argument / &option_disable_limits, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L83
+长选项,heif-info,--help,"no_argument / 0, 'h'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L84
+长选项,heif-info,--version,"no_argument / 0, 'v'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L85
+短选项,heif-info,-d,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L203
+短选项,heif-info,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L203
+短选项,heif-info,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_info.cc#L203
+长选项,heif-test,--decode-img,"required_argument / 0, 'd'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L51
+长选项,heif-test,--metadata,"required_argument / 0, 'm'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L52
+长选项,heif-test,--version,"required_argument / 0, 'v'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L53
+短选项,heif-test,-d,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L93
+短选项,heif-test,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L93
+短选项,heif-test,-m,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L93
+短选项,heif-test,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_test.cc#L93
+短选项,heif-thumbnailer,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_thumbnailer.cc#L72
+短选项,heif-thumbnailer,-p,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_thumbnailer.cc#L72
+短选项,heif-thumbnailer,-s,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_thumbnailer.cc#L72
+短选项,heif-thumbnailer,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_thumbnailer.cc#L72
+长选项,heif-view,--decoder,"required_argument / 0, 'd'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L124
+长选项,heif-view,--list-decoders,"no_argument / &option_list_decoders, 1",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L125
+长选项,heif-view,--help,"no_argument / 0, 'h'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L126
+长选项,heif-view,--version,"no_argument / 0, 'v'",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L127
+长选项,heif-view,--speedup,"required_argument / 0, OPTION_SPEEDUP",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L128
+长选项,heif-view,--show-sai,"no_argument / 0, OPTION_SHOW_SAI",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L129
+长选项,heif-view,--show-frame-duration,"no_argument / 0, OPTION_SHOW_FRAME_DURATION",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L130
+长选项,heif-view,--show-track-metadata,"no_argument / 0, OPTION_SHOW_TRACK_METADATA",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L131
+长选项,heif-view,--show-metadata-text,"no_argument / 0, OPTION_SHOW_METADATA_TEXT",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L132
+长选项,heif-view,--show-metadata-hex,"no_argument / 0, OPTION_SHOW_METADATA_HEX",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L133
+长选项,heif-view,--show-all,"no_argument / 0, OPTION_SHOW_ALL",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L134
+长选项,heif-view,--ignore-editlist,"no_argument / 0, OPTION_IGNORE_EDITLIST",未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L135
+短选项,heif-view,-d,需要参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L184
+短选项,heif-view,-h,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L184
+短选项,heif-view,-v,无参数,未实现,未验证,缺少兼容命令行工具,,P13,examples/heif_view.cc#L184

@@ -2,9 +2,11 @@
 
 **Experimental Rust HEIF parser, HEIC/AVIF decoders and AVIF encoder.** `heif-core` resolves the primary item. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-bit 4:2:0 pictures into RGB8 with shared Rust conversion in `heif-pixels`. The optional `encode` feature in `heif-avif` uses libaom. HEIC encoding is planned.
 
-[中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
+[功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs). All local crates have publishing disabled during development. The reference implementation is [strukturag/libheif v1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7).
+
+The [compatibility inventory](docs/compatibility.zh-CN.md) tracks individual upstream declarations, behaviors, options, codec combinations and test cases. Each entry separates implementation from verification. The current Rust crates expose a limited subset of the upstream behavior and provide no compatible C ABI. [Generate a searchable offline view](CONTRIBUTING.md#compatibility-inventory).
 
 ## Try it
 

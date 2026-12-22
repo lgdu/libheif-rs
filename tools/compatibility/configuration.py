@@ -1,0 +1,264 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Build switches, runtime fields, encoder parameters and codec capabilities."""
+import json
+import re
+import shlex
+
+from catalog import Row, anchor, compact, loc, phase_for
+
+
+def option_field(group, owner, name, text, origin):
+    item = "crates/heif-core/src/item.rs"
+    fixed = {
+        "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
+        "max_items": ("MAX_ITEMS = 1000", item),
+        "max_children_per_box": ("子 box 固定上限 1000", item),
+        "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
+        "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
+        "preferred_chroma_upsampling_algorithm": ("固定近邻", "crates/heif-pixels/src/color.rs"),
+        "preferred_chroma_downsampling_algorithm": ("固定 2×2 平均", "crates/heif-pixels/src/i420.rs"),
+    }
+    note, evidence = "缺少可配置字段及其默认值语义", ""
+    check = "未验证"
+    if name in fixed:
+        note, evidence = fixed[name]
+        note += "，不可按上下文配置"
+        check = "仅源码核对"
+    if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
+        note = "两条解码路径提供 decode_with_threads，未对齐默认策略和全部后端"
+        evidence = "crates/heif-avif/src/lib.rs crates/heif-heic/tests/decode.rs"
+        check = "局部验证"
+    return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
+               check, note, evidence, phase_for(group, name), origin)
+
+
+def build_options(data):
+    ports = {
+        "WITH_DAV1D": ("heif-avif 解码直接依赖 dav1d", "crates/heif-avif/build.rs"),
+        "WITH_AOM_ENCODER": ("heif-avif 的 encode 特性", "crates/heif-avif/Cargo.toml"),
+        "WITH_LIBDE265": ("heif-heic 解码直接依赖 libde265", "crates/heif-heic/build.rs"),
+        "WITH_X265": ("目前只在对照程序启用 x265", "benchmarks/libheif/build.sh"),
+    }
+    for file in ["CMakeLists.txt", "libheif/CMakeLists.txt", "heifio/CMakeLists.txt"]:
+        for i, line in enumerate(data[file].splitlines(), 1):
+            m = re.match(r"\s*(option|plugin_option|set)\((.*)\)\s*$", line, re.I)
+            if not m or "optionVariableName" in line:
+                continue
+            command = m[1].lower()
+            if command == "set" and " CACHE " not in line:
+                continue
+            args = shlex.split(m[2])
+            if command == "set":
+                entries = [(args[0], args[1], args[-1])]
+            elif command == "option":
+                entries = [(args[0], args[2] if len(args) > 2 else "OFF",
+                            args[1] if len(args) > 2 else "")]
+            else:
+                entries = [("WITH_" + args[0], args[2], args[1]),
+                           ("WITH_" + args[0] + "_PLUGIN", args[3], args[1] + " as plugin")]
+            for name, default, description in entries:
+                note, evidence = ports.get(name, ("未映射到 Rust 构建或发布配置", ""))
+                partial = bool(evidence) and name != "WITH_X265"
+                phase = "P5" if name == "WITH_X265" else "P12"
+                detail = f"默认 {default or '空'} {description}".strip()
+                if name == "BUILD_FRAMEWORK":
+                    detail += " (APPLE)"
+                if name == "WITH_GEOTIFF":
+                    detail += " (TIFF_FOUND)"
+                if name.startswith("WITH_") and not name.endswith("_PLUGIN") and name not in ports:
+                    phase = "P11"
+                if name.startswith(("WITH_EXAMPLE", "WITH_FUZZ", "WITH_GDK", "FUZZING_", "BUILD_")):
+                    phase = "P13"
+                if name in ("WITH_GEOTIFF", "WITH_LIBPNG_INTERNAL", "ENABLE_COVERAGE"):
+                    phase = "P13"
+                if name == "WITH_REDUCED_VISIBILITY":
+                    phase = "P12"
+                if name == "WITH_HEADER_COMPRESSION":
+                    phase = "P9"
+                if name.startswith("WITH_LIBSHARPYUV"):
+                    phase = "P6"
+                if name == "ENABLE_PARALLEL_TILE_DECODING":
+                    phase = "P8"
+                yield Row("构建配置", file, name, detail, "部分实现" if partial else "未实现",
+                          "仅源码核对" if partial else "未验证", note, evidence, phase, loc(file, i))
+    file = "CMakePresets.json"
+    for preset in json.loads(data[file])["configurePresets"]:
+        name = preset["name"]
+        source = anchor(data, file, f'"name": "{name}"')
+        settings = ", ".join(f"{k}={v}" for k, v in preset["cacheVariables"].items())
+        yield Row("构建预设", file, name, settings, "未实现", "未验证",
+                  "缺少等价构建组合", "", "P12", source)
+    for key, file in [("LIBHEIF_PLUGIN_PATH", "plugins_unix.cc"),
+                      ("LIBHEIF_PLUGIN_PATH", "plugins_windows.cc"),
+                      ("LIBHEIF_SECURITY_LIMITS", "context.cc")]:
+        yield Row("环境变量", file, key, "getenv", "未实现", "未验证",
+                  "Rust 核心未读取此变量", "", "P12", anchor(data, "libheif/" + file, key))
+
+
+def strip_comments(body):
+    # Keep line and column locations stable for upstream links.
+    return re.sub(r'/\*.*?\*/|//[^\n]*', lambda m: re.sub(r'[^\n]', ' ', m[0]), body, flags=re.S)
+
+
+def cpp_guards(body):
+    stack = []
+    for i, line in enumerate(body.splitlines(), 1):
+        m = re.match(r"\s*#\s*(if|ifdef|ifndef|else|elif|endif)\b(.*)", line)
+        if m:
+            if m[1] == "endif":
+                stack.pop()
+            elif m[1] == "else":
+                stack[-1] = f"!({stack[-1]})"
+            elif m[1] == "elif":
+                stack[-1] = m[2].strip()
+            else:
+                stack.append(({"if": "", "ifdef": "defined", "ifndef": "!defined"}[m[1]] + " " + m[2].strip()).strip())
+        yield i, tuple(stack)
+
+
+def encoder_parameters(data):
+    """Use actual registrations, excluding comments. Retain conditional branches."""
+    for file, raw in sorted(data.items()):
+        if not re.fullmatch(r"libheif/plugins/encoder_\w+\.cc", file):
+            continue
+        backend = file.split("encoder_")[-1][:-3]
+        phase = {"aom": "P6", "x265": "P5", "mask": "P10"}.get(backend, "P11")
+        body = strip_comments(raw)
+        guards = dict(cpp_guards(body))
+        names = dict(re.findall(r'(kParam_\w+)\s*=\s*"([^"]+)"', raw))
+        names.update(heif_encoder_parameter_name_quality="quality",
+                     heif_encoder_parameter_name_lossless="lossless")
+        arrays = {}
+        for key, values in re.findall(r'(\w+)\s*\[\s*\d*\]\s*=\s*\{([^{}]+)\}', body):
+            arrays[key] = " | ".join(filter(None, [arrays.get(key), values]))
+        for m in re.finditer(r'p->name\s*=\s*(\w+|"[^"]+");', body):
+            line = body.count("\n", 0, m.start()) + 1
+            key = m[1]
+            name = key.strip('"') if key.startswith('"') else names[key]
+            block = re.split(r'd\[i\+\+\]|p->name\s*=|return ', body[m.end():], maxsplit=1)[0]
+            fields = []
+            for k, v in re.findall(r'p->(?:\w+\.)?(\w+)\s*=\s*([^;]+);', block):
+                v = compact(v).removeprefix("heif_encoder_parameter_type_")
+                if k in ("version", "num_valid_values") or v == "NULL":
+                    continue
+                if k == "valid_values":
+                    v = compact(arrays.get(v, v))
+                if (backend, name, k) == ("aom", "speed", "maximum"):
+                    v += " (libaom >= 3)" if v == "9" else " (libaom < 3)"
+                if (backend, name, k) == ("aom", "threads", "default_value"):
+                    v = "hardware_concurrency，未知时 4，上限 64"
+                fields.append(k + "=" + v)
+            if guards[line]:
+                fields.append("条件 " + " && ".join(guards[line]))
+            note, evidence, check = "未提供同名参数", "", "未验证"
+            impl = "未实现"
+            if backend == "aom" and name in ("quality", "threads", "speed", "chroma"):
+                if name in ("speed", "chroma"):
+                    note = "当前固定为 " + {"speed": "6", "chroma": "420"}[name]
+                    evidence, check = "crates/heif-avif/src/aom.c", "仅源码核对"
+                else:
+                    note = "支持 0–100 有损输入" if name == "quality" else "支持 1–64 线程"
+                    evidence, check = "crates/heif-avif/tests/encode.rs", "局部验证"
+                impl = "部分实现"
+            if "0" in guards[line]:
+                impl, check, note = "未实现", "上游停用", "上游 #if 0"
+            yield Row("编码器参数", backend, name, " / ".join(fields), impl, check,
+                      note, evidence, phase, loc(file, line))
+        for m in re.finditer(r'strncmp\(name, "(\w+:)"', body):
+            yield Row("透传参数", backend, m[1] + "*", "后端自定义参数前缀", "未实现",
+                      "未验证", "未提供原生参数透传", "", phase, loc(file, body.count("\n", 0, m.start()) + 1))
+
+
+def codecs(data):
+    paths = {
+        ("HEIC", "解码", "libde265"): ("8 位主图，可用受限 clap", "heic-decode", "P6"),
+        ("AVIF", "解码", "dav1d"): ("8 位主图，固定 RGB8 输出", "avif-decode", "P6"),
+        ("AVIF", "编码", "libaom"): ("8 位有损单图，固定 4:2:0", "avif-encode", "P6"),
+    }
+    for i, line in enumerate(data["README.md"].splitlines(), 1):
+        if not line.startswith("|") or line.startswith(("| Format", "|:")):
+            continue
+        fmt, decoders, encoders = (s.strip() for s in line.strip("|").split("|"))
+        for direction, backends in [("解码", decoders), ("编码", encoders)]:
+            for backend in backends.split(", "):
+                impl, check = "未实现", "未验证"
+                note, evidence, phase = "未接入此后端", "", "P11"
+                key = (fmt, direction, backend)
+                if key in paths:
+                    note, report, phase = paths[key]
+                    evidence = f"docs/{report}.zh-CN.md"
+                    impl, check = "部分实现", "局部验证"
+                elif key == ("HEIC", "编码", "x265"):
+                    note, phase = "仅对照组可编码，产品路径待接入", "P5"
+                yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
+                          note, evidence, phase, loc("README.md", i))
+
+
+def runtime_defaults(data):
+    """Extract upstream initializers, keeping nested and standalone defaults distinct."""
+    defaults = {}
+    for owner, source, start in [
+        ("heif_security_limits", "libheif/security_limits.cc", "global_security_limits{"),
+        ("heif_decoding_options", "heif_decoding", "options.version = 10;"),
+        ("heif_encoding_options", "heif_encoding", "options.version = 8;"),
+        ("heif_sequence_encoding_options", "heif_sequences", "options->version = 3;"),
+        ("heif_color_conversion_options_ext", "heif_color", "options.version = 1;"),
+        ("heif_unci_image_parameters", "heif_uncompressed", "params->version = 1;"),
+    ]:
+        if "/" not in source:
+            source = "libheif/api/libheif/" + source + ".cc"
+        text = data[source]
+        block = text[text.index(start):].split("\n}", 1)[0]
+        if owner == "heif_security_limits":
+            for name, value in re.findall(r"^\s*\.(\w+) = ([^,\n]+)", block, re.M):
+                defaults[owner, name] = value
+        else:
+            for line in block.splitlines():
+                assign = re.match(r"\s*((?:(?:options|params)(?:->|\.)\w+ = )+)([^;]+);", line)
+                if assign:
+                    for name in re.findall(r"(?:->|\.)(\w+)", assign[1]):
+                        defaults[owner, name] = assign[2]
+    # These fields have different values in the standalone and embedded initializers.
+    owner = "heif_color_conversion_options"
+    defaults[owner, "version"] = "1"
+    defaults[owner, "preferred_chroma_downsampling_algorithm"] = "嵌套 average，独立初始化有 SharpYUV 时选 sharp_yuv"
+    defaults[owner, "preferred_chroma_upsampling_algorithm"] = "bilinear"
+    defaults[owner, "only_use_preferred_chroma_algorithm"] = "嵌套 false，独立初始化 true"
+    return defaults
+
+
+def extra_codecs(data):
+    for fmt, direction, backend, path, symbol, phase in [
+        ("HEIC", "解码", "WebCodecs", "plugins/decoder_webcodecs", "heif_compression_HEVC", "P11"),
+        ("mask", "解码", "built-in", "image-items/mask_image", "ImageItem_mask::decode_compressed_image", "P10"),
+        ("mask", "编码", "built-in", "plugins/encoder_mask", "heif_compression_mask", "P10"),
+    ]:
+        yield Row(direction, fmt, backend, "源码补充路径", "未实现", "未验证",
+                  "缺少对应后端", "", phase, anchor(data, "libheif/" + path + ".cc", symbol))
+
+
+def cli_options(data):
+    for file, raw in sorted(data.items()):
+        if not file.startswith("examples/") or not file.endswith(".cc"):
+            continue
+        body = strip_comments(raw)
+        tool = file.split("/")[-1][:-3].replace("_", "-")
+        guards = dict(cpp_guards(body))
+        for i, line in enumerate(body.splitlines(), 1):
+            long = re.search(r'"([\w-]+)"\s*,\s*((?:no|required|optional)_argument)\s*,(.*)\}', line)
+            if long:
+                detail = long[2] + " / " + compact(long[3])
+                if guards[i]:
+                    detail += " / " + " && ".join(guards[i])
+                yield Row("长选项", tool, "--" + long[1], detail, "未实现", "未验证",
+                          "缺少兼容命令行工具", "", "P13", loc(file, i))
+        short = re.search(r'getopt(?:_long)?\(argc, argv,\s*("[^,)]*)', body)
+        if short:
+            for m in re.finditer(r'"(\w[\w:]*)"', short[1]):
+                line = body.count("\n", 0, short.start(1) + m.start()) + 1
+                for key, arg in re.findall(r'(\w)(:*)', m[1]):
+                    detail = "需要参数" if arg else "无参数"
+                    if guards[line]:
+                        detail += " / " + " && ".join(guards[line])
+                    yield Row("短选项", tool, "-" + key, detail, "未实现", "未验证",
+                              "缺少兼容命令行工具", "", "P13", loc(file, line))

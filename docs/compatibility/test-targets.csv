@@ -1,0 +1,127 @@
+类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
+CTest,heifio,exif_ifd_loop,BUILD_TESTING,未移植,未在 Rust 运行,Exif · tests/exif_ifd_loop.cc,,P9,tests/CMakeLists.txt#L230
+CTest,heifio,tiffdecode,BUILD_TESTING AND TIFF_FOUND,未移植,未在 Rust 运行,随附工具与集成 · tests/tiffdecode.cc,,P13,tests/CMakeLists.txt#L238
+CTest,heifio,pngdecode,BUILD_TESTING AND PNG_FOUND,未移植,未在 Rust 运行,随附工具与集成 · tests/pngdecode.cc,,P13,tests/CMakeLists.txt#L244
+CTest,libheif,bitstream_tests,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/bitstream_tests.cc,,P6,tests/CMakeLists.txt#L45
+CTest,libheif,nal_split,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/nal_split.cc,,P6,tests/CMakeLists.txt#L46
+CTest,libheif,box_equals,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/box_equals.cc,,P7,tests/CMakeLists.txt#L47
+CTest,libheif,clap_zero_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC 裁剪与尺寸限制 · tests/clap_zero_size.cc,,P8,tests/CMakeLists.txt#L48
+CTest,libheif,fraction,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/fraction.cc,,P6,tests/CMakeLists.txt#L49
+CTest,libheif,id_creator,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,统一 ID · tests/id_creator.cc,,P7,tests/CMakeLists.txt#L50
+CTest,libheif,conversion,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,色度转换选项 · tests/conversion.cc,,P6,tests/CMakeLists.txt#L51
+CTest,libheif,conversion_operator_contract,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,色度转换选项 · tests/conversion_operator_contract.cc,,P6,tests/CMakeLists.txt#L52
+CTest,libheif,plane_layout,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/plane_layout.cc,,P6,tests/CMakeLists.txt#L53
+CTest,libheif,fill_channel,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/fill_channel.cc,,P6,tests/CMakeLists.txt#L54
+CTest,libheif,duplicate_alpha_channel,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,Alpha 通道 · tests/duplicate_alpha_channel.cc,,P7,tests/CMakeLists.txt#L55
+CTest,libheif,idat,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,主图数据区间 · tests/idat.cc,,P7,tests/CMakeLists.txt#L56
+CTest,libheif,box_dump_limit,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,诊断输出 · tests/box_dump_limit.cc,,P12,tests/CMakeLists.txt#L57
+CTest,libheif,sdtp_sample_limit,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,轨道和时基 · tests/sdtp_sample_limit.cc,,P10,tests/CMakeLists.txt#L58
+CTest,libheif,scale_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,缩放 · tests/scale_plane_checks.cc,,P6,tests/CMakeLists.txt#L59
+CTest,libheif,crop_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/crop_plane_checks.cc,,P6,tests/CMakeLists.txt#L60
+CTest,libheif,extract_area_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/extract_area_plane_checks.cc,,P6,tests/CMakeLists.txt#L61
+CTest,libheif,extend_to_size_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/extend_to_size_checks.cc,,P6,tests/CMakeLists.txt#L62
+CTest,libheif,rotate_planes,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,旋转 · tests/rotate_planes.cc,,P8,tests/CMakeLists.txt#L63
+CTest,libheif,pixelimage_overlay,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,叠加图 · tests/pixelimage_overlay.cc,,P8,tests/CMakeLists.txt#L69
+CTest,libheif,overlay_spec_parse,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,叠加图 · tests/overlay_spec_parse.cc,,P8,tests/CMakeLists.txt#L70
+CTest,libheif,add_channel_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/add_channel_checks.cc,,P6,tests/CMakeLists.txt#L71
+CTest,libheif,jpeg2000,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,JPEG 2000 · tests/jpeg2000.cc,,P11,tests/CMakeLists.txt#L72
+CTest,libheif,jpeg_coded_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,JPEG · tests/jpeg_coded_size.cc,,P11,tests/CMakeLists.txt#L73
+CTest,libheif,avc_box,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,AVC · tests/avc_box.cc,,P11,tests/CMakeLists.txt#L74
+CTest,libheif,vvc_sps,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,VVC · tests/vvc_sps.cc,,P11,tests/CMakeLists.txt#L75
+CTest,libheif,av1_coded_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,AV1 配置 · tests/av1_coded_size.cc,,P6,tests/CMakeLists.txt#L76
+CTest,libheif,coded_picture_count,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/coded_picture_count.cc,,P6,tests/CMakeLists.txt#L77
+CTest,libheif,hevc_sps,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/hevc_sps.cc,,P6,tests/CMakeLists.txt#L78
+CTest,libheif,hevc_brands,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC 编码 · tests/hevc_brands.cc,,P5,tests/CMakeLists.txt#L79
+CTest,libheif,file_layout,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,主图索引 · tests/file_layout.cc,,P7,tests/CMakeLists.txt#L80
+CTest,libheif,image_description_metadata,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,元数据块 · tests/image_description_metadata.cc,,P9,tests/CMakeLists.txt#L81
+CTest,libheif,read_color_profile_properties,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,NCLX 读取与 ICC 配置 · tests/read_color_profile_properties.cc,,P9,tests/CMakeLists.txt#L82
+CTest,libheif,exception_guard,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,错误与警告 · tests/exception_guard.cc,,P12,tests/CMakeLists.txt#L83
+CTest,libheif,decompression_bomb,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY) AND Brotli_FOUND,未移植,未在 Rust 运行,压缩元数据 · tests/decompression_bomb.cc,,P9,tests/CMakeLists.txt#L88
+CTest,libheif,pixel_data_types,BUILD_TESTING AND ENABLE_EXPERIMENTAL_FEATURES AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,多分量图像 · tests/pixel_data_types.cc,,P11,tests/CMakeLists.txt#L95
+CTest,libheif,uncompressed_box,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_box.cc,,P11,tests/CMakeLists.txt#L99
+CTest,libheif,uncompressed_interleaved_alpha_plane_internal,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_interleaved_alpha_plane_internal.cc,,P11,tests/CMakeLists.txt#L104
+CTest,libheif,clap_decode,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 裁剪与尺寸限制 · tests/clap_decode.cc,,P8,tests/CMakeLists.txt#L109
+CTest,libheif,encode,BUILD_TESTING,未移植,未在 Rust 运行,静态图编码 · tests/encode.cc,,P5,tests/CMakeLists.txt#L110
+CTest,libheif,encode_grid,BUILD_TESTING,未移植,未在 Rust 运行,网格编码 · tests/encode_grid.cc,,P8,tests/CMakeLists.txt#L111
+CTest,libheif,encode_hevc_bitdepth,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 编码 · tests/encode_hevc_bitdepth.cc,,P5,tests/CMakeLists.txt#L112
+CTest,libheif,sequence_mixed_frame_size,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_mixed_frame_size.cc,,P10,tests/CMakeLists.txt#L113
+CTest,libheif,entity_groups,BUILD_TESTING,未移植,未在 Rust 运行,实体组 · tests/entity_groups.cc,,P7,tests/CMakeLists.txt#L114
+CTest,libheif,extended_type,BUILD_TESTING,未移植,未在 Rust 运行,box 边界与位流 · tests/extended_type.cc,,P7,tests/CMakeLists.txt#L115
+CTest,libheif,zero_length_memcpy,BUILD_TESTING,未移植,未在 Rust 运行,box 边界与位流 · tests/zero_length_memcpy.cc,,P6,tests/CMakeLists.txt#L116
+CTest,libheif,grid_tile_missing,BUILD_TESTING,未移植,未在 Rust 运行,网格解码 · tests/grid_tile_missing.cc,,P8,tests/CMakeLists.txt#L117
+CTest,libheif,iden_declared_size,BUILD_TESTING,未移植,未在 Rust 运行,身份派生图 · tests/iden_declared_size.cc,,P8,tests/CMakeLists.txt#L118
+CTest,libheif,inband_coded_size_limit,BUILD_TESTING,未移植,未在 Rust 运行,资源限制 · tests/inband_coded_size_limit.cc,,P6,tests/CMakeLists.txt#L119
+CTest,libheif,jpeg2000_openjpeg_grid_limit,BUILD_TESTING,未移植,未在 Rust 运行,JPEG 2000 · tests/jpeg2000_openjpeg_grid_limit.cc,,P11,tests/CMakeLists.txt#L120
+CTest,libheif,jpeg2000_signed_components,BUILD_TESTING,未移植,未在 Rust 运行,JPEG 2000 · tests/jpeg2000_signed_components.cc,,P11,tests/CMakeLists.txt#L121
+CTest,libheif,item_properties,BUILD_TESTING,未移植,未在 Rust 运行,属性关联 · tests/item_properties.cc,,P9,tests/CMakeLists.txt#L122
+CTest,libheif,item_writing,BUILD_TESTING,未移植,未在 Rust 运行,通用 item · tests/item_writing.cc,,P7,tests/CMakeLists.txt#L123
+CTest,libheif,overlay_amplification,BUILD_TESTING,未移植,未在 Rust 运行,叠加图 · tests/overlay_amplification.cc,,P8,tests/CMakeLists.txt#L124
+CTest,libheif,overlay_offsets,BUILD_TESTING,未移植,未在 Rust 运行,叠加图 · tests/overlay_offsets.cc,,P8,tests/CMakeLists.txt#L125
+CTest,libheif,transformation_amplification,BUILD_TESTING,未移植,未在 Rust 运行,方向写入与变换顺序 · tests/transformation_amplification.cc,,P8,tests/CMakeLists.txt#L126
+CTest,libheif,derived_images_shared_input_threads,BUILD_TESTING,未移植,未在 Rust 运行,图块并发 · tests/derived_images_shared_input_threads.cc,,P8,tests/CMakeLists.txt#L127
+CTest,libheif,error_item_decode,BUILD_TESTING,未移植,未在 Rust 运行,错误与警告 · tests/error_item_decode.cc,,P12,tests/CMakeLists.txt#L128
+CTest,libheif,alpha_cycle_deadlock,BUILD_TESTING,未移植,未在 Rust 运行,Alpha 通道 · tests/alpha_cycle_deadlock.cc,,P7,tests/CMakeLists.txt#L129
+CTest,libheif,alpha_composite_decode,BUILD_TESTING,未移植,未在 Rust 运行,Alpha 通道 · tests/alpha_composite_decode.cc,,P7,tests/CMakeLists.txt#L130
+CTest,libheif,encode_plane_layout,BUILD_TESTING,未移植,未在 Rust 运行,图像和平面 · tests/encode_plane_layout.cc,,P6,tests/CMakeLists.txt#L131
+CTest,libheif,encode_handle_queries,BUILD_TESTING,未移植,未在 Rust 运行,静态图编码 · tests/encode_handle_queries.cc,,P6,tests/CMakeLists.txt#L132
+CTest,libheif,decoded_bit_depth_mismatch,BUILD_TESTING,未移植,未在 Rust 运行,图像尺寸与位深 · tests/decoded_bit_depth_mismatch.cc,,P6,tests/CMakeLists.txt#L133
+CTest,libheif,write_to_file,BUILD_TESTING,未移植,未在 Rust 运行,文件及回调输出 · tests/write_to_file.cc,,P12,tests/CMakeLists.txt#L134
+CTest,libheif,parallel_grid_deadlock,BUILD_TESTING,未移植,未在 Rust 运行,图块并发 · tests/parallel_grid_deadlock.cc,,P8,tests/CMakeLists.txt#L135
+CTest,libheif,region,BUILD_TESTING,未移植,未在 Rust 运行,区域几何和蒙版 · tests/region.cc,,P10,tests/CMakeLists.txt#L140
+CTest,libheif,sequence_mixed_bit_depth,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_mixed_bit_depth.cc,,P10,tests/CMakeLists.txt#L141
+CTest,libheif,sequence_no_track,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_no_track.cc,,P10,tests/CMakeLists.txt#L142
+CTest,libheif,sequence_null_options,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_null_options.cc,,P10,tests/CMakeLists.txt#L143
+CTest,libheif,sequence_timing_overflow,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_timing_overflow.cc,,P10,tests/CMakeLists.txt#L144
+CTest,libheif,sequence_vfr_durations,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_vfr_durations.cc,,P10,tests/CMakeLists.txt#L145
+CTest,libheif,track_reference_duplicates,BUILD_TESTING,未移植,未在 Rust 运行,轨道引用 · tests/track_reference_duplicates.cc,,P10,tests/CMakeLists.txt#L146
+CTest,libheif,sequence_raw_sample_errors,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_raw_sample_errors.cc,,P10,tests/CMakeLists.txt#L147
+CTest,libheif,sequence_short_aux_info,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_short_aux_info.cc,,P10,tests/CMakeLists.txt#L148
+CTest,libheif,sequence_nonvisual_sample_entry,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_nonvisual_sample_entry.cc,,P10,tests/CMakeLists.txt#L149
+CTest,libheif,sequence_no_decoder_output,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_no_decoder_output.cc,,P10,tests/CMakeLists.txt#L150
+CTest,libheif,sequence_urim_missing_uri,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_urim_missing_uri.cc,,P10,tests/CMakeLists.txt#L151
+CTest,libheif,sequence_stsc_lookup,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_stsc_lookup.cc,,P10,tests/CMakeLists.txt#L152
+CTest,libheif,sequence_vvc_decoder_latency,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_vvc_decoder_latency.cc,,P10,tests/CMakeLists.txt#L153
+CTest,libheif,tai,BUILD_TESTING,未移植,未在 Rust 运行,TAI · tests/tai.cc,,P10,tests/CMakeLists.txt#L154
+CTest,libheif,text,BUILD_TESTING,未移植,未在 Rust 运行,文本 · tests/text.cc,,P10,tests/CMakeLists.txt#L155
+CTest,libheif,text_internal,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,文本 · tests/text_internal.cc,,P10,tests/CMakeLists.txt#L157
+CTest,libheif,cxx_wrapper,BUILD_TESTING,未移植,未在 Rust 运行,C++ 包装 · tests/cxx_wrapper.cc,,P12,tests/CMakeLists.txt#L159
+CTest,libheif,component_descriptions,BUILD_TESTING,未移植,未在 Rust 运行,多分量图像 · tests/component_descriptions.cc,,P11,tests/CMakeLists.txt#L160
+CTest,libheif,ffmpeg_decode_bitdepth,BUILD_TESTING,未移植,未在 Rust 运行,替代后端 · tests/ffmpeg_decode_bitdepth.cc,,P11,tests/CMakeLists.txt#L161
+CTest,libheif,encode_htj2k,BUILD_TESTING AND WITH_OPENJPH_ENCODER AND SUPPORTS_J2K_HT_ENCODING,未移植,未在 Rust 运行,HTJ2K · tests/encode_htj2k.cc,,P11,tests/CMakeLists.txt#L164
+CTest,libheif,encode_jpeg2000,BUILD_TESTING AND WITH_OpenJPEG_ENCODER AND SUPPORTS_J2K_ENCODING,未移植,未在 Rust 运行,JPEG 2000 · tests/encode_jpeg2000.cc,,P11,tests/CMakeLists.txt#L170
+CTest,libheif,mini_box,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,紧凑 mini 格式 · tests/mini_box.cc,,P7,tests/CMakeLists.txt#L176
+CTest,libheif,mini_decode,BUILD_TESTING,未移植,未在 Rust 运行,紧凑 mini 格式 · tests/mini_decode.cc,,P7,tests/CMakeLists.txt#L178
+CTest,libheif,mini_security_limits,BUILD_TESTING,未移植,未在 Rust 运行,紧凑 mini 格式 · tests/mini_security_limits.cc,,P7,tests/CMakeLists.txt#L179
+CTest,libheif,omaf_boxes,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,OMAF · tests/omaf_boxes.cc,,P10,tests/CMakeLists.txt#L182
+CTest,libheif,omaf,BUILD_TESTING,未移植,未在 Rust 运行,OMAF · tests/omaf.cc,,P10,tests/CMakeLists.txt#L184
+CTest,libheif,uncompressed_decode,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode.cc,,P11,tests/CMakeLists.txt#L187
+CTest,libheif,uncompressed_decode_mono,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_mono.cc,,P11,tests/CMakeLists.txt#L188
+CTest,libheif,uncompressed_decode_rgb,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_rgb.cc,,P11,tests/CMakeLists.txt#L189
+CTest,libheif,uncompressed_decode_rgb16,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_rgb16.cc,,P11,tests/CMakeLists.txt#L190
+CTest,libheif,uncompressed_decode_rgb565,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_rgb565.cc,,P11,tests/CMakeLists.txt#L191
+CTest,libheif,uncompressed_decode_rgb7,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_rgb7.cc,,P11,tests/CMakeLists.txt#L192
+CTest,libheif,uncompressed_decode_ycbcr,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_ycbcr.cc,,P11,tests/CMakeLists.txt#L193
+CTest,libheif,uncompressed_decode_ycbcr420,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_ycbcr420.cc,,P11,tests/CMakeLists.txt#L194
+CTest,libheif,uncompressed_decode_ycbcr422,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_ycbcr422.cc,,P11,tests/CMakeLists.txt#L195
+CTest,libheif,uncompressed_sequence_odd_chroma,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_sequence_odd_chroma.cc,,P11,tests/CMakeLists.txt#L196
+CTest,libheif,uncompressed_sequence_tiles,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_sequence_tiles.cc,,P11,tests/CMakeLists.txt#L197
+CTest,libheif,uncompressed_mixed_chroma_depth_overflow,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_mixed_chroma_depth_overflow.cc,,P11,tests/CMakeLists.txt#L198
+CTest,libheif,uncompressed_mixed_interleave_bit_depth,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_mixed_interleave_bit_depth.cc,,P11,tests/CMakeLists.txt#L199
+CTest,libheif,uncompressed_grid_wide_alpha,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_grid_wide_alpha.cc,,P11,tests/CMakeLists.txt#L200
+CTest,libheif,uncompressed_grid_tile_mismatch,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_grid_tile_mismatch.cc,,P11,tests/CMakeLists.txt#L201
+CTest,libheif,uncompressed_mixed_chroma_depth_colorconv,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_mixed_chroma_depth_colorconv.cc,,P11,tests/CMakeLists.txt#L202
+CTest,libheif,uncompressed_alpha_composite_depth_mismatch,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_alpha_composite_depth_mismatch.cc,,P11,tests/CMakeLists.txt#L203
+CTest,libheif,uncompressed_mixed_rgb_depth_to_sdr,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_mixed_rgb_depth_to_sdr.cc,,P11,tests/CMakeLists.txt#L204
+CTest,libheif,uncompressed_bayer_depth_conversion,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_bayer_depth_conversion.cc,,P11,tests/CMakeLists.txt#L205
+CTest,libheif,uncompressed_mixed_chroma_depth_encode,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_mixed_chroma_depth_encode.cc,,P11,tests/CMakeLists.txt#L206
+CTest,libheif,uncompressed_wide_component_colorconv,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_wide_component_colorconv.cc,,P11,tests/CMakeLists.txt#L207
+CTest,libheif,uncompressed_block_pixel_overpacked,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_block_pixel_overpacked.cc,,P11,tests/CMakeLists.txt#L208
+CTest,libheif,uncompressed_idat_tiled,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_idat_tiled.cc,,P11,tests/CMakeLists.txt#L209
+CTest,libheif,uncompressed_encode,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_encode.cc,,P11,tests/CMakeLists.txt#L210
+CTest,libheif,uncompressed_interleaved_alpha_plane,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_interleaved_alpha_plane.cc,,P11,tests/CMakeLists.txt#L211
+CTest,libheif,tiling_combined_images,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,独立图块 · tests/tiling_combined_images.cc,,P8,tests/CMakeLists.txt#L212
+CTest,libheif,uncompressed_encode_multicomponent,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC AND ENABLE_EXPERIMENTAL_FEATURES,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_encode_multicomponent.cc,,P11,tests/CMakeLists.txt#L215
+CTest,libheif,uncompressed_decode_generic_compression,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC AND ZLIB_FOUND,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_decode_generic_compression.cc,,P11,tests/CMakeLists.txt#L219
+CTest,libheif,uncompressed_tile_range_overflow,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC AND ZLIB_FOUND,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_tile_range_overflow.cc,,P11,tests/CMakeLists.txt#L220
+CTest,libheif,uncompressed_tile_data_fetch,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC AND ZLIB_FOUND,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_tile_data_fetch.cc,,P11,tests/CMakeLists.txt#L221
+CTest,libheif,uncompressed_generic_compression_tiles,BUILD_TESTING AND WITH_UNCOMPRESSED_CODEC AND ZLIB_FOUND,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_generic_compression_tiles.cc,,P11,tests/CMakeLists.txt#L222

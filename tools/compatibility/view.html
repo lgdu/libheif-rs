@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>libheif-rs · 功能兼容性矩阵</title>
+<style>
+:root{font:15px/1.55 system-ui,"Noto Sans SC",sans-serif;color:#192e35;background:#f3f6f5;--green:#00675b;--line:#d8e2e1}
+*{box-sizing:border-box}body{margin:0}header{background:#102f36;color:white;padding:22px 4vw}
+main{padding:20px 4vw 32px}h1{font-size:clamp(22px,3vw,31px);margin:0 0 6px;letter-spacing:-.02em}
+header p{margin:0;color:#c4dddb}header a{color:#aff3d7}a{color:#00685e;text-underline-offset:3px}
+button,input,select{font:inherit;color:inherit;background:white;padding:8px 12px;border:1px solid #b7cdca;border-radius:6px;max-width:100%}
+button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button:enabled:hover{background:#e5f4ee}
+:focus-visible{outline:3px solid #329c88;outline-offset:2px}
+.controls,.bar,#cards{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+#cards{margin:0 0 16px;align-items:stretch}
+#cards button{flex:1 1 140px;text-align:left;border-color:var(--line);padding:12px 16px}
+#cards small,label{display:block;color:#455e65;font-size:13px;font-weight:550}
+#cards strong{font-size:24px;color:#16443d;padding-right:8px}#cards button:last-child strong{color:#933b21}
+label>*{display:block;width:100%;margin-top:4px;min-height:40px;font-size:14px;font-weight:400;color:#142e35}
+.search{flex:1 1 210px}.bar{justify-content:space-between;align-items:center;padding:16px 0 10px}
+#total{font-weight:650}.pager{display:flex;align-items:center;gap:10px;font-size:13px}
+.pager button{padding:4px 9px}.box{overflow:auto;max-height:67vh;background:white;border:1px solid var(--line);border-radius:8px}
+table{width:100%;border-spacing:0;text-align:left;font-size:14px;min-width:1020px;table-layout:fixed}
+th{position:sticky;top:0;background:#e4efec;color:#35554e;z-index:1}
+th,td{padding:12px;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid #e3ebea}
+tr:hover{background:#f5faf8}td b{display:block;font-weight:620}td small{display:block;color:#5a7176;margin-top:5px}
+td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius:4px;padding:3px 7px;display:inline-block;background:#edf1f3;color:#4a5b66}
+.ok{background:#d9f4e8;color:#14644a}.part{background:#fff0cd;color:#805710}.diff{background:#ffe0d6;color:#8c3413}
+#empty{padding:24px;text-align:center}footer{color:#4c6369;font-size:13px;padding-top:14px}
+@media(max-width:600px){main{padding:14px 12px}.controls label{flex:auto}#cards button{flex-basis:40%}header{padding:16px}.box{max-height:72vh}}
+</style>
+<header>
+<h1>libheif-rs　功能兼容性矩阵</h1>
+<p><span id="version"></span>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a></p>
+</header>
+<main>
+<div id="cards"></div>
+<form class="controls" id="filters">
+<label>清单<select id="table"></select></label>
+<label class="search">关键词<input id="query" type="search" placeholder="条目、声明、文件、证据…"></label>
+<label>实现状态<select id="impl"></select></label>
+<label>验证状态<select id="check"></select></label>
+<label>阶段<select id="phase"></select></label>
+<button type="button" id="clearFilters">重置</button>
+</form>
+<div class="bar"><span id="total" aria-live="polite"></span>
+<div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
+<div class="box" tabindex="0">
+<table><colgroup><col style="width:22%"><col style="width:25%"><col style="width:10%"><col style="width:11%"><col style="width:25%"><col style="width:7%"></colgroup>
+<thead><tr><th>条目与来源</th><th>上游声明或范围</th><th>实现</th><th>验证</th><th>当前行为与证据</th><th>阶段</th></tr></thead>
+<tbody id="body"></tbody></table><div id="empty" hidden>未找到符合条件的条目。可清除筛选或选择全部清单。</div>
+</div>
+<footer>各表统计单位不同。功能只按列明的范围验收。相关 Rust 测试仅作查找线索，原版运行结果须独立记录。当前快照可离线搜索，源码与证据链接需要联网。</footer>
+</main>
+<script>
+"use strict";
+const data = /* INVENTORY */;
+const $ = id => document.getElementById(id);
+const all = Object.entries(data.rows).flatMap(([key, rows]) => rows.map(row => [key, row]));
+const perPage = 50;
+let page = 0;
+$("version").textContent = "上游 v" + data.version + "　·　" + Object.keys(data.names).length + " 张清单";
+function options(id, entries) {
+  for (const [value, label] of entries) $(id).add(new Option(label, value));
+}
+options("table", [["", "全部清单"], ...Object.entries(data.names)]);
+for (const [id, index] of [["impl",4], ["check",5]]) {
+  options(id, [["", "全部"], ...[...new Set(all.map(([, r]) => r[index]))].map(x => [x,x])]);
+}
+options("phase", [["", "全部"], ...Array.from({length:13}, (_,i) => ["P"+(i+1),"P"+(i+1)])]);
+function node(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (cls) el.className = cls;
+  parent.append(el);
+  return el;
+}
+function link(parent, text, href) {
+  const a = node(parent,"a",text);
+  a.href = href; a.target = "_blank"; a.rel = "noreferrer";
+}
+function focusGroup(table="features", impl="", check="") {
+  $("filters").reset();
+  $("table").value=table; $("impl").value=impl; $("check").value=check;
+  refresh();
+}
+for (const [label, impl, check] of [["功能条目","",""],["已实现","已实现",""],["部分实现","部分实现",""],["未实现","未实现",""],["已复现差异","","差异复现"]]) {
+  const n = data.rows.features.filter(r => (!impl || r[4] === impl) && (!check || r[5] === check)).length;
+  const card = node($("cards"),"button","");
+  node(card,"strong",n); node(card,"small",label);
+  card.onclick = () => focusGroup("features", impl, check);
+}
+function tag(parent, value) {
+  const cls = ({"已实现":"ok","已移植":"ok","已验证":"ok","部分实现":"part","局部验证":"part","差异复现":"diff"})[value] || "";
+  node(node(parent,"td",""),"span",value,"tag "+cls);
+}
+function render() {
+  const table=$("table").value, impl=$("impl").value, check=$("check").value, phase=$("phase").value;
+  const terms=$("query").value.toLowerCase().trim().split(/\s+/);
+  const hits = all.filter(([key,r]) => (!table || key===table) && (!impl || impl===r[4]) &&
+    (!check || check===r[5]) && (!phase || r[8].split(" → ").includes(phase)) &&
+    terms.every(term => (data.names[key]+" "+r.join(" ")).toLowerCase().includes(term)));
+  const pages = Math.max(1, Math.ceil(hits.length/perPage));
+  $("total").textContent=(data.names[table] || "全部清单")+"　"+hits.length+" 条";
+  $("prev").disabled=page===0; $("next").disabled=page+1>=pages;
+  $("page").textContent=(page+1)+" / "+pages;
+  $("body").replaceChildren(); $("empty").hidden=hits.length>0;
+  for (const [key,r] of hits.slice(page*perPage,(page+1)*perPage)) {
+    const tr=node($("body"),"tr","");
+    const name=node(tr,"td","");
+    node(name,"b",r[2]); node(name,"small",(table ? "" : data.names[key]+" · ")+r[0]+" · "+r[1]);
+    link(name,r[9].split("/").pop(),data.upstream+"/"+r[9]);
+    node(tr,"td",r[3]); tag(tr,r[4]); tag(tr,r[5]);
+    const note=node(tr,"td",r[6]);
+    if (r[7]) for (const path of r[7].split(" ")) link(note,path,"https://github.com/lgdu/libheif-rs/blob/main/"+path);
+    node(tr,"td",r[8]);
+  }
+  document.querySelector(".box").scrollTop=0;
+}
+function refresh() {page=0; render();}
+$("filters").oninput=refresh;
+$("filters").onsubmit=e=>e.preventDefault();
+$("clearFilters").onclick=()=>focusGroup();
+$("next").onclick=()=>{page++;render();};
+$("prev").onclick=()=>{page--;render();};
+focusGroup();
+</script>
+</html>

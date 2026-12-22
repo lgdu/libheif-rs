@@ -52,7 +52,15 @@ jobs:
             libaom-dev libdav1d-dev libde265-dev libx265-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
+      - name: Check the compatibility matrix and reference exports
+        run: |
+          python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
+          export PYTHONPATH="$PWD/target/compat-tools"
+          python3 tools/compatibility/matrix.py --check --library target/libheif-bench/install/lib/libheif.so
+          python3 -m unittest discover -s tools/compatibility -v
       - name: Build the Rust comparison workers
         run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,heif-avif/encode --examples
+      - name: Compare synthetic AVIF output and documented format gaps
+        run: python3 tools/compatibility/probe.py
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v

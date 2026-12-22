@@ -1,0 +1,32 @@
+类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
+编码,AVC,x264,AVC 编码,未实现,未验证,未接入此后端,,P11,README.md#L45
+解码,AVC,ffmpeg,AVC 解码,未实现,未验证,未接入此后端,,P11,README.md#L45
+解码,AVC,openh264,AVC 解码,未实现,未验证,未接入此后端,,P11,README.md#L45
+编码,AVIF,libaom,AVIF 编码,部分实现,局部验证,8 位有损单图，固定 4:2:0,docs/avif-encode.zh-CN.md,P6,README.md#L43
+编码,AVIF,rav1e,AVIF 编码,未实现,未验证,未接入此后端,,P11,README.md#L43
+编码,AVIF,svt-av1,AVIF 编码,未实现,未验证,未接入此后端,,P11,README.md#L43
+解码,AVIF,dav1d,AVIF 解码,部分实现,局部验证,8 位主图，固定 RGB8 输出,docs/avif-decode.zh-CN.md,P6,README.md#L43
+解码,AVIF,ffmpeg,AVIF 解码,未实现,未验证,未接入此后端,,P11,README.md#L43
+解码,AVIF,libaom,AVIF 解码,未实现,未验证,未接入此后端,,P11,README.md#L43
+编码,HEIC,kvazaar,HEIC 编码,未实现,未验证,未接入此后端,,P11,README.md#L42
+编码,HEIC,x265,HEIC 编码,未实现,未验证,仅对照组可编码，产品路径待接入,,P5,README.md#L42
+解码,HEIC,ffmpeg,HEIC 解码,未实现,未验证,未接入此后端,,P11,README.md#L42
+解码,HEIC,libde265,HEIC 解码,部分实现,局部验证,8 位主图，可用受限 clap,docs/heic-decode.zh-CN.md,P6,README.md#L42
+解码,HEIC,WebCodecs,源码补充路径,未实现,未验证,缺少对应后端,,P11,libheif/plugins/decoder_webcodecs.cc#L231
+编码,HTJ2K,OpenJPH,HTJ2K 编码,未实现,未验证,未接入此后端,,P11,README.md#L48
+解码,HTJ2K,OpenJPEG,HTJ2K 解码,未实现,未验证,未接入此后端,,P11,README.md#L48
+解码,HTJ2K,ffmpeg,HTJ2K 解码,未实现,未验证,未接入此后端,,P11,README.md#L48
+编码,JPEG,libjpeg(-turbo),JPEG 编码,未实现,未验证,未接入此后端,,P11,README.md#L46
+解码,JPEG,ffmpeg,JPEG 解码,未实现,未验证,未接入此后端,,P11,README.md#L46
+解码,JPEG,libjpeg(-turbo),JPEG 解码,未实现,未验证,未接入此后端,,P11,README.md#L46
+编码,JPEG2000,OpenJPEG,JPEG2000 编码,未实现,未验证,未接入此后端,,P11,README.md#L47
+解码,JPEG2000,OpenJPEG,JPEG2000 解码,未实现,未验证,未接入此后端,,P11,README.md#L47
+解码,JPEG2000,ffmpeg,JPEG2000 解码,未实现,未验证,未接入此后端,,P11,README.md#L47
+编码,VVC,uvg266,VVC 编码,未实现,未验证,未接入此后端,,P11,README.md#L44
+编码,VVC,vvenc,VVC 编码,未实现,未验证,未接入此后端,,P11,README.md#L44
+解码,VVC,ffmpeg,VVC 解码,未实现,未验证,未接入此后端,,P11,README.md#L44
+解码,VVC,vvdec,VVC 解码,未实现,未验证,未接入此后端,,P11,README.md#L44
+解码,mask,built-in,源码补充路径,未实现,未验证,缺少对应后端,,P10,libheif/image-items/mask_image.cc#L126
+编码,mask,built-in,源码补充路径,未实现,未验证,缺少对应后端,,P10,libheif/plugins/encoder_mask.cc#L262
+编码,uncompressed,built-in,uncompressed 编码,未实现,未验证,未接入此后端,,P11,README.md#L49
+解码,uncompressed,built-in,uncompressed 解码,未实现,未验证,未接入此后端,,P11,README.md#L49

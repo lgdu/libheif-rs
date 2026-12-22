@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Regression checks for the release-specific inventory and review rules."""
+import csv
+from dataclasses import astuple, replace
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from catalog import COLUMNS, DEST, ROOT, VERSION, source_files
+from matrix import HERE, apply_status, assemble, outputs, render_html, validate
+
+
+class MatrixTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = source_files(ROOT / f"target/libheif-bench/libheif-{VERSION}.tar.gz")
+        cls.tables = assemble(cls.data)
+        apply_status(cls.tables, HERE / "status.tsv")
+
+    def test_untrusted_archive_is_rejected_before_parsing(self):
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            source_files(HERE / "status.tsv")
+
+    def test_abi_and_adjacent_rust_paths_remain_distinct(self):
+        items = {r.name: r for r in self.tables["api"]}
+        self.assertEqual(items["heif_error_success"].kind, "C 数据")
+        self.assertEqual(items["heif_context_add_tiled_image"].kind, "实验函数")
+        self.assertEqual(items["heif_property_camera_intrinsic_matrix_alloc"].kind, "扩展声明")
+        self.assertEqual(items["heif_error_ok"].kind, "扩展声明")
+        self.assertIn("heif-heic", items["heif_decode_image"].evidence)
+        cpp = [r for r in self.tables["cpp"] if r.group == "Image" and r.name.startswith("get_plane(")]
+        self.assertEqual(len(cpp), 2)
+        self.assertEqual(sum(r.name.endswith(" const") for r in cpp), 1)
+
+    def test_configuration_conditions_and_defaults(self):
+        entries = {(r.group, r.name): r for r in self.tables["config"]}
+        self.assertIn("默认 ON", entries["CMakeLists.txt", "WITH_DAV1D_PLUGIN"].detail)
+        self.assertIn("默认 1000", entries["heif_security_limits", "max_number_of_file_brands"].detail)
+        self.assertIn("默认 0", entries["heif_decoding_options", "num_codec_threads"].detail)
+        self.assertIn("minimum=0", entries["aom", "quality"].detail)
+        self.assertIn("maximum=100", entries["aom", "quality"].detail)
+        self.assertNotIn(("rav1e", "quality"), entries)  # Registration is commented out.
+        self.assertEqual(entries["svt", "chroma"].verification, "上游停用")
+        self.assertIn("OPENJPH", entries["openjph", "tilepart_division"].detail)
+
+    def test_conditional_cases_and_parameterized_branches(self):
+        cases = self.tables["test-cases"]
+        self.assertEqual({r.name for r in cases if r.verification == "上游停用"},
+                         {"Create images", "Encode HDR"})
+        self.assertTrue(any("Brotli_FOUND" in r.detail and "NOT (WITH_REDUCED_VISIBILITY)" in r.detail
+                            for r in cases))
+        details = self.tables["test-details"]
+        self.assertEqual(sum(r.kind == "GENERATE" for r in details), 63)
+        self.assertTrue(any("from_range(GetAllColorStates(GetUnsupportedMatrices()))" in r.name
+                            for r in details))
+
+    def test_review_keys_and_evidence_are_checked(self):
+        tables = {k: list(rows) for k, rows in self.tables.items()}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "statuses.tsv"
+            path.write_text("api\tC 函数\tmissing\tstale\tunknown#L1\n")
+            with self.assertRaisesRegex(ValueError, "Unknown"):
+                apply_status(tables, path)
+        tables["features"][0] = replace(tables["features"][0], evidence="", verification="已验证",
+                                        implementation="已实现")
+        with self.assertRaisesRegex(ValueError, "Missing evidence"):
+            validate(tables, self.data)
+
+    def test_csv_and_searchable_report_round_trip(self):
+        docs = outputs(self.tables)
+        for table, rows in self.tables.items():
+            values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))
+            self.assertEqual(values[0], COLUMNS)
+            self.assertEqual(values[1:], [list(astuple(r)) for r in rows])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "matrix.html"
+            render_html(self.tables, path)
+            script = path.read_text().split("const data = ", 1)[1].split(";\n", 1)[0]
+            embedded = json.loads(script)
+            self.assertEqual(list(self.tables), list(embedded["rows"]))
+            self.assertNotIn("<", script)

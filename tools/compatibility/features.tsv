@@ -1,0 +1,112 @@
+# 模块	条目	上游范围	实现状态	验证状态	Rust 对应或差距	证据文件（空格分隔）	计划	上游文件或头文件	定位文本
+容器	品牌与版本	ftyp 主品牌、次版本、兼容列表读写	已实现	已验证	FileType 借用列表并保留未知值，上限 1024	crates/heif-core/tests/file_type.rs	P1	heif_brands	heif_read_main_brand(
+容器	格式探测	HEIF 兼容性判定、MIME 和 JPEG 识别	部分实现	仅源码核对	两种解码入口分别筛选品牌，缺通用探测	crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs	P7	heif_brands	heif_check_filetype(
+容器	box 边界	普通、64 位扩展及终止尺寸遍历	已实现	已验证	Boxes 对切片逐个读取并检查截断	crates/heif-core/tests/items.rs	P1	libheif/box.cc	Box::read
+容器	主图索引	pitm、iinf、iloc、iprp 解析与主图定位	部分实现	局部验证	PrimaryItem 支持限定版本与主图属性	crates/heif-core/tests/items.rs	P7	heif_context	heif_context_get_primary_image_ID(
+容器	主图数据区间	mdat、idat 数据区间读取和拼接	部分实现	局部验证	连续区间借用，离散区间拼接，限 32 段	crates/heif-core/tests/items.rs	P7	heif_items	heif_item_get_item_data(
+容器	属性关联	ipco、ipma、必要属性与未知属性处理	部分实现	局部验证	只解析主图依赖的属性子集	crates/heif-core/tests/items.rs	P7	heif_properties	heif_item_get_properties_of_type(
+容器	图像尺寸与位深	查询 ispe、pixi、显示宽高和首选输出	部分实现	局部验证	可读主图尺寸和位深，部分 HEIC 区分裁剪后尺寸	crates/heif-core/src/item.rs crates/heif-heic/tests/decode.rs	P6	heif_image_handle	heif_image_handle_get_ispe_width(
+容器	通用 item	枚举、隐藏标志、名称、语言、添加与更新	未实现	未验证	缺少可编辑的 item 集合		P7	heif_items	heif_context_add_item(
+容器	图像引用	iref 查询、创建和释放	部分实现	局部验证	仅识别主图相关 auxl 关系	crates/heif-core/tests/items.rs	P7	heif_items	heif_context_get_item_references(
+容器	多图与主图选择	顶层图像枚举、按 ID 取图、切换主图	未实现	未验证	目前只暴露主图		P7	heif_context	heif_context_get_number_of_top_level_images(
+容器	实体组	组类型、属性与实体 ID	未实现	未验证	缺少组查询与释放		P7	heif_entity_groups	heif_context_get_entity_groups(
+容器	统一 ID	跨图片、轨道和组分配 ID 及 unif 品牌	未实现	未验证	缺少跨对象分配器		P7	heif_encoding	heif_context_set_unif(
+容器	紧凑 mini 格式	读取、写入和标准格式回退	未实现	未验证	只处理标准 meta 容器		P7	heif_context	heif_context_set_write_mini_format(
+容器	品牌编辑	设置主品牌和增添兼容品牌	部分实现	局部验证	可独立生成 ftyp，AVIF 写入品牌固定	crates/heif-core/tests/file_type.rs crates/heif-avif/src/encoder/mux.rs	P7	heif_encoding	heif_context_set_major_brand(
+静态图	AVIF 解码	不透明 8 位 4:2:0 av01 主图到 RGB8，限定 NCLX	已实现	已验证	dav1d，合成图比较 RGB8、I420 与色彩字段	crates/heif-avif/tests/decode.rs docs/avif-decode.zh-CN.md tools/compatibility/probe.py	P2	README.md	libaom, dav1d, ffmpeg
+静态图	HEIC 解码	不透明 8 位 4:2:0 hvc1 主图到 RGB8，限定 NCLX	已实现	已验证	libde265，合成图含奇数尺寸裁剪	crates/heif-heic/tests/decode.rs docs/heic-decode.zh-CN.md	P3	README.md	libde265, ffmpeg
+静态图	AVIF 编码	RGB8 到单张全范围 8 位 4:2:0 AVIF 有损文件	已实现	已验证	libaom，质量 80 合成文件逐字节一致，其他参数需扩测	crates/heif-avif/tests/encode.rs docs/avif-encode.zh-CN.md	P4	README.md	libaom, rav1e, svt-av1
+静态图	HEIC 编码	RGB8 到单张 HEIC，含 HEVC 参数集与封装	未实现	未验证	x265 仅用于原版及直调对照	benchmarks/libheif/build.sh	P5	README.md	x265, kvazaar
+静态图	AV1 配置	av1C、配置 OBU 和帧边界	部分实现	局部验证	检查 8 位配置并拼接前缀，未对齐全部 OBU 语义	crates/heif-avif/src/lib.rs crates/heif-avif/tests/decode.rs	P6	libheif/image-items/avif.cc	av1C
+静态图	HEVC 配置	hvcC、NAL 长度、SPS 和可见尺寸	部分实现	局部验证	有限单图解码，缺写入和其余配置	crates/heif-heic/src/hevc.rs crates/heif-heic/tests/decode.rs	P5	libheif/image-items/hevc.cc	hvcC
+静态图	编码质量	有损质量、速度和调优	部分实现	局部验证	AVIF 质量 0–100，速度 6，SSIM 调优	crates/heif-avif/tests/encode.rs crates/heif-avif/src/aom.c	P6	heif_encoding	heif_encoder_set_lossy_quality(
+静态图	无损编码	按编码器能力开启无损并保留有效像素	未实现	未验证	质量 100 仍会下采样		P6	heif_encoding	heif_encoder_set_lossless(
+静态图	后端线程	每次操作单独指定编解码线程	部分实现	局部验证	三条路径支持 1–64，缺省策略与上游有别	crates/heif-heic/tests/decode.rs crates/heif-avif/tests/encode.rs	P6	heif_decoding	int num_codec_threads
+像素	交错 RGB8 输出	单张 8 位 YCbCr 4:2:0 主图转换，紧密 RGB8	已实现	已验证	标量与 AVX2，覆盖全范围和有限范围	crates/heif-pixels/src/color.rs docs/avif-decode.zh-CN.md	P2	heif_image	heif_chroma_interleaved_RGB =
+像素	RGB8 转 I420	全范围 RGB8 到 8 位 4:2:0，矩阵 6	已实现	已验证	2×2 平均与奇数边缘，标量和 AVX2	crates/heif-pixels/src/i420.rs docs/avif-encode.zh-CN.md	P4	heif_color	heif_chroma_downsampling_average
+像素	图像和平面	分配、添加通道、步长、读写和生命周期	部分实现	局部验证	Image、I420 与借用平面，缺通用可变通道	crates/heif-pixels/src/lib.rs crates/heif-heic/tests/decode.rs	P6	heif_image	heif_image_add_plane_safe(
+像素	平面输出	可选 YCbCr、平面 RGB 与原生色彩空间	部分实现	局部验证	可在对照程序取 I420，产品解码接口固定 RGB8	crates/heif-pixels/src/lib.rs docs/avif-decode.zh-CN.md	P6	heif_image	heif_chroma_planar =
+像素	单色	单通道解码、编码和转换	未实现	未验证	当前要求三通道		P6	heif_image	heif_colorspace_monochrome =
+像素	AVIF 10 位解码	10 位 4:2:0 转 RGB8	未实现	差异复现	128×96 合成图原版可读，Rust 返回 Unsupported	tools/compatibility/probe.py	P6	heif_image	heif_image_get_bits_per_pixel_range(
+像素	AVIF 4:4:4 解码	8 位 4:4:4 转 RGB8	未实现	差异复现	128×96 合成图原版可读，Rust 返回 Unsupported	tools/compatibility/probe.py	P6	heif_image	heif_chroma_444 =
+像素	4:2:2 采样	读写、上下采样和奇数边界	未实现	未验证	缺少 4:2:2 布局		P6	heif_image	heif_chroma_422 =
+像素	其他 4:4:4 路径	HEIC 解码与两种格式编码	未实现	未验证	未支持无色度下采样的输入输出		P6	heif_image	heif_chroma_444 =
+像素	其他高位深路径	HEIC 10 位、AVIF 10 位编码和两种格式的 12 位路径	未实现	未验证	分后端确认支持的输入和输出位深		P6	heif_image	heif_image_get_bits_per_pixel_range(
+像素	宽通道与字节序	16 位容器 RGB 与 RGBA，大端和小端	未实现	未验证	缺少宽通道布局		P6	heif_image	heif_chroma_interleaved_RRGGBB_BE =
+像素	色度转换选项	近邻、平均、双线性、SharpYUV 和强制策略	部分实现	局部验证	仅有固定近邻上采样与平均下采样	crates/heif-pixels/src/color.rs crates/heif-pixels/src/i420.rs	P6	heif_color	heif_color_conversion_options
+像素	像素宽高比	pasp 查询和设置	未实现	未验证	缺少独立宽高比接口		P6	heif_image	heif_image_get_pixel_aspect_ratio(
+像素	色度位置	色度采样位置属性读写	未实现	未验证	未公开位置控制		P6	heif_properties	heif_image_set_chroma_location(
+像素	缩放	指定目标尺寸和缩放选项	未实现	未验证	无通用缩放接口		P6	heif_image	heif_image_scale_image(
+像素	区域和填充	裁剪平面、提取区域、零填充和边缘扩展	未实现	未验证	HEIC 显示窗口不提供独立平面编辑		P6	heif_image	heif_image_extract_area(
+辅助图	Alpha 通道	关联、合成和编码透明通道及 RGBA 输出	未实现	未验证	检测到辅助图时拒绝解码		P7	heif_image_handle	heif_image_handle_has_alpha_channel(
+辅助图	预乘 Alpha	识别、设置和转换预乘状态	未实现	未验证	无透明度语义		P7	heif_image	heif_image_set_premultiplied_alpha(
+辅助图	深度图	枚举、解码和表示信息	未实现	未验证	缺少深度图句柄		P7	heif_aux_images	heif_image_handle_get_depth_image_handle(
+辅助图	缩略图	查询、缩放编码和绑定主图	未实现	未验证	无缩略图读写		P7	heif_aux_images	heif_context_encode_thumbnail(
+辅助图	任意辅助图	枚举、过滤、类型标识和访问	未实现	未验证	仅能探测关联存在		P7	heif_aux_images	heif_image_handle_get_auxiliary_type(
+变换与派生图	HEIC 裁剪	clap 清晰孔径和显示尺寸	部分实现	局部验证	限整数尺寸和偶数起点，允许奇数显示宽高	crates/heif-heic/src/aperture.rs crates/heif-heic/tests/decode.rs	P8	heif_properties	heif_item_get_property_transform_crop_borders(
+变换与派生图	AVIF 裁剪	读取并应用 clap	未实现	未验证	含变换即拒绝	crates/heif-avif/src/lib.rs	P8	heif_properties	heif_item_get_property_transform_crop_borders(
+变换与派生图	旋转	irot 与方向合成	未实现	未验证	只探测属性，未应用旋转		P8	heif_properties	heif_item_get_property_transform_rotation_ccw(
+变换与派生图	镜像	imir 与方向顺序	未实现	未验证	只探测属性，未应用镜像		P8	heif_properties	heif_item_get_property_transform_mirror(
+变换与派生图	方向写入	编码方向、组合变换与跳过变换	未实现	未验证	缺少变换选项		P8	heif_encoding	heif_orientation_concat(
+变换与派生图	身份派生图	iden 与 dimg 引用解析	未实现	未验证	只接受原始编码主图		P8	libheif/image-items/iden.cc	ImageItem_iden::
+变换与派生图	叠加图	iovl 布局、背景、偏移和逐层合成	未实现	未验证	缺少叠加读写		P8	heif_encoding	heif_context_add_overlay_image(
+变换与派生图	网格解码	grid 布局、边界拼接与校验	未实现	未验证	主图不能是 grid		P8	heif_tiling	heif_image_handle_get_grid_image_tile_id(
+变换与派生图	网格编码	整网格编码和逐块添加	未实现	未验证	缺少网格封装与填充		P8	heif_tiling	heif_context_encode_grid(
+变换与派生图	独立图块	查询布局、随机读图块和逐块写入	未实现	未验证	无独立图块访问		P8	heif_tiling	heif_image_handle_decode_image_tile(
+变换与派生图	图块并发	库级并行度、取消与资源预算	未实现	未验证	当前线程数只控制后端		P8	heif_decoding	heif_context_set_max_decoding_threads(
+变换与派生图	实验性平铺图	上游实验 tili 接口	未实现	未验证	独立于稳定 grid 跟踪		P8	heif_experimental	heif_context_add_tiled_image(
+变换与派生图	实验性金字塔	层级、分辨率与分组信息	未实现	未验证	缺少实验实体组		P8	heif_experimental	heif_context_add_pyramid_entity_group(
+色彩	NCLX 读取	原色、传递函数、矩阵和范围	部分实现	局部验证	读取容器和码流字段，矩阵子集，未覆盖全部转换	crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color.rs docs/heic-decode.zh-CN.md	P9	heif_color	heif_image_handle_get_nclx_color_profile(
+色彩	NCLX 写入	配置输出色彩信息与透传	部分实现	局部验证	AVIF 固定全范围 1/13/6	crates/heif-avif/src/encoder/mux.rs docs/avif-encode.zh-CN.md	P9	heif_color	heif_image_set_nclx_color_profile(
+色彩	ICC 配置	原始 profile、类型、长度和读写	未实现	未验证	无原始 ICC 接口		P9	heif_color	heif_image_get_raw_color_profile(
+色彩	HDR 转 SDR	HDR 到 8 位的转换选择	未实现	未验证	缺高位深输入与输出色彩控制		P9	heif_decoding	convert_hdr_to_8bit
+色彩	内容亮度	clli 读写	未实现	未验证	缺少亮度字段		P9	heif_color	heif_image_get_content_light_level(
+色彩	母版显示	mdcv 读取、解码与写入	未实现	未验证	缺少归一化与原始字段		P9	heif_color	heif_mastering_display_colour_volume_decode(
+色彩	环境与白点亮度	环境观看条件和标称漫反射白亮度	未实现	未验证	缺少亮度属性		P9	heif_color	heif_image_get_ambient_viewing_environment(
+元数据	元数据块	列出 ID、类型、内容类型、大小及内容	未实现	未验证	无通用元数据读取		P9	heif_metadata	heif_image_handle_get_metadata(
+元数据	Exif	读取、偏移与写回	未实现	未验证	未保留 Exif		P9	heif_metadata	heif_context_add_exif_metadata(
+元数据	XMP	读取、压缩与写入	未实现	未验证	无 XMP 路径		P9	heif_metadata	heif_context_add_XMP_metadata2(
+元数据	MIME 与 URI	自定义、预压缩和 URI 项读写	未实现	未验证	不支持任意载荷		P9	heif_items	heif_context_add_precompressed_mime_item(
+元数据	压缩	压缩方法探测与解压	未实现	未验证	没有压缩元数据接口		P9	heif_metadata	heif_metadata_compression_method_supported(
+元数据	用户描述	多语言描述、名称和标签	未实现	未验证	缺少 udes 读写		P9	heif_properties	heif_item_get_property_user_description(
+元数据	自定义属性	原始 box、UUID 和必要属性保留	未实现	未验证	无原始属性往返接口		P9	heif_properties	heif_item_add_raw_property(
+元数据	相机模型	内参、外参、旋转与坐标	未实现	未验证	缺稳定查询及实验性扩展		P9	heif_properties	heif_image_handle_get_camera_intrinsic_matrix(
+元数据	传感器	拜耳阵列、偏振、坏点和非均匀性校正数据	未实现	未验证	缺传感器属性		P9	heif_properties	heif_image_set_bayer_pattern(
+时序与注释	轨道和时基	HEIF 序列、MP4、时长、轨道枚举和重复次数	未实现	未验证	只接受静态主图		P10	heif_sequences	heif_context_has_sequence(
+时序与注释	逐帧解码	帧时长、编辑列表、透明轨及解码延迟	未实现	未验证	缺少轨道状态与取帧逻辑		P10	heif_sequences	heif_track_decode_next_image(
+时序与注释	序列编码	创建视觉轨、写帧、时长与冲刷	未实现	未验证	无时序封装		P10	heif_sequences	heif_track_encode_sequence_image(
+时序与注释	原始样本	取样、字节、时长与写入	未实现	未验证	缺少原始样本类型		P10	heif_sequences	heif_track_get_next_raw_sequence_sample(
+时序与注释	元数据轨道	URI 样本、关联与交错辅助信息	未实现	未验证	缺元数据轨		P10	heif_sequences	heif_context_add_uri_metadata_sequence_track(
+时序与注释	轨道引用	双向查询与创建	未实现	未验证	没有轨道引用图		P10	heif_sequences	heif_track_add_reference_to_track(
+时序与注释	GIMI	图像、组件、样本及轨道内容 ID	未实现	未验证	缺少 ID 往返		P10	heif_image_handle	heif_image_handle_get_gimi_content_id(
+时序与注释	TAI	时钟、时间戳包和样本时间戳	未实现	未验证	未支持时钟信息		P10	heif_tai_timestamps	heif_image_get_tai_timestamp(
+时序与注释	区域几何	点、矩形、椭圆、多边形、折线及坐标变换	未实现	未验证	缺区域对象和变换		P10	heif_regions	heif_region_get_point_transformed(
+时序与注释	蒙版	内联和引用蒙版、图像提取	未实现	未验证	缺少蒙版编解码与关联		P10	heif_regions	heif_region_get_mask_image(
+时序与注释	文本	添加文本、语言和内容查询	未实现	未验证	缺文本 item		P10	heif_text	heif_image_handle_add_text_item(
+时序与注释	OMAF	全景投影和图像属性	未实现	未验证	缺投影信息读写		P10	heif_omaf	heif_image_get_omaf_image_projection(
+其他格式	VVC	VVdeC、FFmpeg 解码与 VVenC、uvg266 编码	未实现	未验证	依赖与封装待接入		P11	README.md	vvdec, ffmpeg
+其他格式	AVC	OpenH264、FFmpeg 解码与 x264 编码	未实现	未验证	缺 AVC 配置与样本支持		P11	README.md	openh264, ffmpeg
+其他格式	JPEG	JPEG-in-HEIF 编解码	未实现	未验证	无 JPEG item 路径		P11	README.md	libjpeg(-turbo), ffmpeg
+其他格式	JPEG 2000	OpenJPEG、FFmpeg 和组件描述	未实现	未验证	无 J2K 配置或样本路径		P11	README.md	JPEG2000
+其他格式	HTJ2K	高吞吐量 JPEG 2000 解码与 OpenJPH 编码	未实现	未验证	缺 HTJ2K 支持		P11	README.md	OpenJPH
+其他格式	非压缩图像	ISO/IEC 23001-17、交错、分块、通用压缩	未实现	未验证	缺少 unci 读写		P11	heif_uncompressed	heif_context_add_empty_unci_image(
+其他格式	多分量图像	按分量读写整型、浮点、复数及自定义通道	未实现	未验证	无通用分量模型		P11	heif_components	heif_image_add_component(
+其他格式	替代后端	HEIC 和 AVIF 的其他编解码器	未实现	未验证	按编解码器表逐一接入并比对		P11	README.md	libaom, dav1d, ffmpeg
+其他格式	WebCodecs	浏览器实验解码	未实现	未验证	缺少浏览器后端		P11	CMakeLists.txt	option(WITH_WEBCODECS
+接口与运行时	初始化与版本	init、deinit、版本查询和资源释放	未实现	未验证	无上游兼容生命周期		P12	heif_library	heif_init(
+接口与运行时	通用上下文	文件、内存、所有权和重复读写	部分实现	局部验证	解码采用借用切片，返回独立像素，缺可复用上下文	crates/heif-avif/tests/decode.rs crates/heif-heic/tests/decode.rs	P12	heif_context	heif_context_read_from_memory_without_copy(
+接口与运行时	流式输入	reader 回调、范围请求与渐进读取	未实现	未验证	需要完整文件切片		P12	heif_context	heif_context_read_from_reader(
+接口与运行时	文件及回调输出	write、writer、定位与错误传播	部分实现	局部验证	ftyp 可独立写出，完整 AVIF 只返回内存文件	crates/heif-core/tests/file_type.rs crates/heif-avif/tests/encode.rs	P12	heif_context	heif_context_write(
+接口与运行时	诊断输出	box 转储和编码日志级别	未实现	未验证	仅有简单 inspect 示例		P12	heif_context	heif_context_debug_dump_boxes_to_file(
+接口与运行时	错误与警告	主码、子码、消息、警告和严格解码	部分实现	局部验证	有 Rust 枚举及错误路径测试，缺等价错误映射	crates/heif-avif/tests/decode.rs crates/heif-heic/tests/decode.rs	P12	heif_error	typedef enum heif_error_code
+接口与运行时	资源限制	全局和上下文配置、父级、单块与累计分配预算	部分实现	局部验证	目前固定品牌、item、区间和像素限制，缺完整预算	crates/heif-core/tests/items.rs crates/heif-core/tests/file_type.rs crates/heif-pixels/src/lib.rs	P12	heif_security	heif_context_set_security_limits(
+接口与运行时	进度与取消	回调、用户数据、中断	未实现	未验证	无通用回调		P12	heif_decoding	start_progress
+接口与运行时	编解码器发现	描述符、格式能力、优先级和显式选择	未实现	未验证	Rust 直接绑定各路径的后端		P12	heif_encoding	heif_get_encoder_descriptors(
+接口与运行时	参数反射	枚举、范围、类型、默认值和读写	未实现	未验证	只暴露固定参数函数		P12	heif_encoding	heif_encoder_list_parameters(
+接口与运行时	动态插件	发现、目录、加载和卸载	未实现	未验证	无插件管理器		P12	heif_library	heif_load_plugin(
+接口与运行时	插件 ABI	注册外部编解码器与版本化回调	未实现	未验证	缺少二进制桥接		P12	heif_library	heif_register_decoder_plugin(
+接口与运行时	公开 C ABI	导出符号、结构布局、调用约定和所有权	未实现	未验证	无兼容共享库		P12	README.md	The library has a C API
+接口与运行时	C++ 包装	类、异常、拷贝、回调与资源释放	未实现	未验证	缺少原版头文件消费端测试		P12	heif_cxx	class Context
+接口与运行时	Go 绑定	包接口、常量与类型	未实现	未验证	需用原绑定运行集成测试		P12	go/heif/heif.go	package heif
+接口与运行时	JavaScript 绑定	Embind、HeifImage、HeifDecoder 和导出别名	未实现	未验证	缺少 WebAssembly 构建和接口验证		P12	post.js	Module.HeifDecoder
+接口与运行时	随附工具与集成	示例、命令行、heifio 和 gdk-pixbuf	未实现	未验证	独立跟踪工具和平台集成，不计入核心 ABI		P13	README.md	## gdk-pixbuf loader

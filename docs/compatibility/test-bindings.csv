@@ -1,0 +1,10 @@
+类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
+C 编译,examples/test_c_api.c,main,用 C 编译公开头文件,未移植,未在 Rust 运行,缺少兼容头文件,,P12,examples/test_c_api.c#L33
+Go 测试,go/heif/heif_test.go,TestGetVersion,func TestGetVersion(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L38
+Go 测试,go/heif/heif_test.go,TestReadFromFile,func TestReadFromFile(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L120
+Go 测试,go/heif/heif_test.go,TestReadFromMemory,func TestReadFromMemory(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L134
+Go 测试,go/heif/heif_test.go,TestReadImage,func TestReadImage(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L153
+JS 断言,scripts/test-javascript.js,"libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1'","assert(libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1')",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L33
+JS 断言,scripts/test-javascript.js,"libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0'","assert(libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0')",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L36
+JS 断言,scripts/test-javascript.js,"image_data.length > 0, ""Should have loaded images""","assert(image_data.length > 0, ""Should have loaded images"")",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L44
+Go 测试,tests/test-race.go,main,func main() {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,tests/test-race.go#L77

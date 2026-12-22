@@ -1,0 +1,2 @@
+# libclang includes the Python bindings and shared library for Linux x86-64.
+libclang==18.1.1 --hash=sha256:c533091d8a3bbf7460a00cb6c1a71da93bffe148f172c7d03b1c31fbf8aa2a0b

@@ -1,0 +1,250 @@
+类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
+构建配置,CMakeLists.txt,BUILD_FRAMEWORK,默认 OFF Build as Apple Frameworks (APPLE),未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L32
+构建配置,CMakeLists.txt,BUILD_SHARED_LIBS,默认 ON Build shared libraries,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L75
+构建配置,CMakeLists.txt,ENABLE_PLUGIN_LOADING,默认 ON Support loading of plugins,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L92
+构建配置,CMakeLists.txt,PLUGIN_DIRECTORY,默认 ${CMAKE_INSTALL_FULL_LIBDIR}/libheif Plugin directory,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L93
+构建配置,CMakeLists.txt,PLUGIN_INSTALL_DIRECTORY,默认 空 Plugin install directory (leaving it empty will use PLUGIN_DIRECTORY),未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L94
+构建配置,CMakeLists.txt,WITH_LIBDE265,默认 ON libde265 HEVC decoder,部分实现,仅源码核对,heif-heic 解码直接依赖 libde265,crates/heif-heic/build.rs,P12,CMakeLists.txt#L136
+构建配置,CMakeLists.txt,WITH_LIBDE265_PLUGIN,默认 OFF libde265 HEVC decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L136
+构建配置,CMakeLists.txt,WITH_X265,默认 ON x265 HEVC encoder,未实现,未验证,目前只在对照程序启用 x265,benchmarks/libheif/build.sh,P5,CMakeLists.txt#L143
+构建配置,CMakeLists.txt,WITH_X265_PLUGIN,默认 OFF x265 HEVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L143
+构建配置,CMakeLists.txt,WITH_KVAZAAR,默认 OFF kvazaar HEVC encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L150
+构建配置,CMakeLists.txt,WITH_KVAZAAR_PLUGIN,默认 OFF kvazaar HEVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L150
+构建配置,CMakeLists.txt,WITH_UVG266,默认 OFF uvg266 VVC encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L167
+构建配置,CMakeLists.txt,WITH_UVG266_PLUGIN,默认 OFF uvg266 VVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L167
+构建配置,CMakeLists.txt,WITH_VVDEC,默认 OFF vvdec VVC decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L179
+构建配置,CMakeLists.txt,WITH_VVDEC_PLUGIN,默认 OFF vvdec VVC decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L179
+构建配置,CMakeLists.txt,WITH_VVENC,默认 OFF vvenc VVC encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L191
+构建配置,CMakeLists.txt,WITH_VVENC_PLUGIN,默认 OFF vvenc VVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L191
+构建配置,CMakeLists.txt,WITH_X264,默认 ON x264 AVC encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L203
+构建配置,CMakeLists.txt,WITH_X264_PLUGIN,默认 OFF x264 AVC encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L203
+构建配置,CMakeLists.txt,WITH_OpenH264_DECODER,默认 ON OpenH264 decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L210
+构建配置,CMakeLists.txt,WITH_OpenH264_DECODER_PLUGIN,默认 OFF OpenH264 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L210
+构建配置,CMakeLists.txt,WITH_DAV1D,默认 OFF Dav1d AV1 decoder,部分实现,仅源码核对,heif-avif 解码直接依赖 dav1d,crates/heif-avif/build.rs,P12,CMakeLists.txt#L229
+构建配置,CMakeLists.txt,WITH_DAV1D_PLUGIN,默认 ON Dav1d AV1 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L229
+构建配置,CMakeLists.txt,WITH_AOM_DECODER,默认 ON AOM AV1 decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L236
+构建配置,CMakeLists.txt,WITH_AOM_DECODER_PLUGIN,默认 OFF AOM AV1 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L236
+构建配置,CMakeLists.txt,WITH_AOM_ENCODER,默认 ON AOM AV1 encoder,部分实现,仅源码核对,heif-avif 的 encode 特性,crates/heif-avif/Cargo.toml,P12,CMakeLists.txt#L237
+构建配置,CMakeLists.txt,WITH_AOM_ENCODER_PLUGIN,默认 OFF AOM AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L237
+构建配置,CMakeLists.txt,WITH_SvtEnc,默认 OFF SVT AV1 encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L252
+构建配置,CMakeLists.txt,WITH_SvtEnc_PLUGIN,默认 ON SVT AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L252
+构建配置,CMakeLists.txt,WITH_RAV1E,默认 OFF Rav1e AV1 encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L259
+构建配置,CMakeLists.txt,WITH_RAV1E_PLUGIN,默认 ON Rav1e AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L259
+构建配置,CMakeLists.txt,WITH_JPEG_DECODER,默认 OFF JPEG decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L266
+构建配置,CMakeLists.txt,WITH_JPEG_DECODER_PLUGIN,默认 OFF JPEG decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L266
+构建配置,CMakeLists.txt,WITH_JPEG_ENCODER,默认 OFF JPEG encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L267
+构建配置,CMakeLists.txt,WITH_JPEG_ENCODER_PLUGIN,默认 OFF JPEG encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L267
+构建配置,CMakeLists.txt,WITH_OpenJPEG_ENCODER,默认 OFF OpenJPEG J2K encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L274
+构建配置,CMakeLists.txt,WITH_OpenJPEG_ENCODER_PLUGIN,默认 ON OpenJPEG J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L274
+构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER,默认 OFF OpenJPEG J2K decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L275
+构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER_PLUGIN,默认 ON OpenJPEG J2K decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L275
+构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER,默认 OFF FFMPEG HEVC decoder (HW accelerated),未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L292
+构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER_PLUGIN,默认 OFF FFMPEG HEVC decoder (HW accelerated) as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L292
+构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER,默认 OFF OpenJPH HT-J2K encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L319
+构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER_PLUGIN,默认 ON OpenJPH HT-J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L319
+构建配置,CMakeLists.txt,WITH_UNCOMPRESSED_CODEC,默认 OFF Support internal ISO/IEC 23001-17 uncompressed codec,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L327
+构建配置,CMakeLists.txt,WITH_WEBCODECS,默认 OFF Support HEVC decoding through browser web codecs API (experimental),未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L331
+构建配置,CMakeLists.txt,WITH_LIBSHARPYUV,默认 ON Build libsharpyuv,未实现,未验证,未映射到 Rust 构建或发布配置,,P6,CMakeLists.txt#L468
+构建配置,CMakeLists.txt,WITH_LIBSHARPYUV_INTERNAL,默认 OFF Use the libsharpyuv build in the 'third-party' directory,未实现,未验证,未映射到 Rust 构建或发布配置,,P6,CMakeLists.txt#L469
+构建配置,CMakeLists.txt,WITH_EXAMPLES,默认 ON Build examples,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L588
+构建配置,CMakeLists.txt,WITH_EXAMPLE_HEIF_THUMB,默认 ON Build heif-thumbnailer tool,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L589
+构建配置,CMakeLists.txt,WITH_EXAMPLE_HEIF_VIEW,默认 ON Build heif-view tool,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L590
+构建配置,CMakeLists.txt,WITH_GDK_PIXBUF,默认 ON Build gdk-pixbuf plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L591
+构建配置,CMakeLists.txt,BUILD_TESTING,默认 ON Build the unit tests,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L592
+构建配置,CMakeLists.txt,BUILD_DEVELOPMENT_TOOLS,"默认 OFF Build development tools (heif-gen-bayer, etc.)",未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L594
+构建配置,CMakeLists.txt,WITH_REDUCED_VISIBILITY,默认 ON Reduced symbol visibility in library,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L596
+构建配置,CMakeLists.txt,WITH_HEADER_COMPRESSION,默认 OFF,未实现,未验证,未映射到 Rust 构建或发布配置,,P9,CMakeLists.txt#L598
+构建配置,CMakeLists.txt,ENABLE_MULTITHREADING_SUPPORT,默认 ON Switch off for platforms without multithreading support,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L599
+构建配置,CMakeLists.txt,ENABLE_PARALLEL_TILE_DECODING,默认 ON Will launch multiple decoders to decode tiles in parallel (requires ENABLE_MULTITHREADING_SUPPORT),未实现,未验证,未映射到 Rust 构建或发布配置,,P8,CMakeLists.txt#L600
+构建配置,CMakeLists.txt,BUILD_DOCUMENTATION,默认 ON Build doxygen documentation,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L621
+构建配置,CMakeLists.txt,ENABLE_COVERAGE,默认 OFF,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L646
+构建配置,CMakeLists.txt,WITH_FUZZERS,默认 OFF Build the fuzzers (and no other executables),未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L674
+构建配置,CMakeLists.txt,FUZZING_C_COMPILER,默认 clang C compiler to use for fuzzing,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L675
+构建配置,CMakeLists.txt,FUZZING_CXX_COMPILER,默认 clang++ C++ compiler to use for fuzzing,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L676
+构建配置,CMakeLists.txt,FUZZING_COMPILE_OPTIONS,"默认 -fsanitize=fuzzer,address,shift,integer -fno-sanitize-recover=shift,integer Compiler options for fuzzing",未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L677
+构建配置,CMakeLists.txt,FUZZING_LINKER_OPTIONS,默认 空 Additional linking options for fuzzing,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L678
+构建预设,CMakePresets.json,develop,"CMAKE_BUILD_TYPE=Debug, BUILD_SHARED_LIBS=ON, BUILD_TESTING=ON, ENABLE_EXPERIMENTAL_FEATURES=ON, CMAKE_COMPILE_WARNING_AS_ERROR=OFF, ENABLE_PLUGIN_LOADING=OFF, WITH_AOM_DECODER=ON, WITH_AOM_DECODER_PLUGIN=OFF, WITH_AOM_ENCODER=ON, WITH_AOM_ENCODER_PLUGIN=OFF, WITH_DAV1D=ON, WITH_DAV1D_PLUGIN=OFF, WITH_LIBDE265=ON, WITH_LIBDE265_PLUGIN=OFF, WITH_RAV1E=ON, WITH_RAV1E_PLUGIN=OFF, WITH_SvtEnc=ON, WITH_SvtEnc_PLUGIN=OFF, WITH_X265=ON, WITH_X265_PLUGIN=OFF, WITH_X264=ON, WITH_X264_PLUGIN=OFF, WITH_JPEG_DECODER=ON, WITH_JPEG_DECODER_PLUGIN=OFF, WITH_JPEG_ENCODER=ON, WITH_JPEG_ENCODER_PLUGIN=OFF, WITH_UNCOMPRESSED_CODEC=ON, WITH_KVAZAAR=ON, WITH_KVAZAAR_PLUGIN=OFF, WITH_OpenJPEG_DECODER=ON, WITH_OpenJPEG_DECODER_PLUGIN=OFF, WITH_OpenJPEG_ENCODER=ON, WITH_OpenJPEG_ENCODER_PLUGIN=OFF, WITH_OPENJPH_ENCODER=ON, WITH_OPENJPH_ENCODER_PLUGIN=OFF, WITH_FFMPEG_DECODER=ON, WITH_FFMPEG_DECODER_PLUGIN=OFF, WITH_OpenH264_DECODER=ON, WITH_OpenH264_DECODER_PLUGIN=OFF, WITH_UVG266=ON, WITH_UVG266_PLUGIN=OFF, WITH_VVDEC=ON, WITH_VVDEC_PLUGIN=OFF, WITH_VVENC=ON, WITH_VVENC_PLUGIN=OFF, WITH_REDUCED_VISIBILITY=OFF, WITH_HEADER_COMPRESSION=ON, WITH_LIBSHARPYUV=ON, WITH_GEOTIFF=ON, WITH_EXAMPLES=ON, WITH_FUZZERS=OFF, BUILD_DEVELOPMENT_TOOLS=ON",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L10
+构建预设,CMakePresets.json,release,"CMAKE_BUILD_TYPE=Release, BUILD_SHARED_LIBS=ON, BUILD_TESTING=OFF, ENABLE_EXPERIMENTAL_FEATURES=OFF, CMAKE_COMPILE_WARNING_AS_ERROR=OFF, ENABLE_PLUGIN_LOADING=ON, WITH_AOM_DECODER=ON, WITH_AOM_DECODER_PLUGIN=ON, WITH_AOM_ENCODER=ON, WITH_AOM_ENCODER_PLUGIN=ON, WITH_DAV1D=ON, WITH_DAV1D_PLUGIN=ON, WITH_LIBDE265=ON, WITH_LIBDE265_PLUGIN=ON, WITH_RAV1E=ON, WITH_RAV1E_PLUGIN=ON, WITH_SvtEnc=ON, WITH_SvtEnc_PLUGIN=ON, WITH_X265=ON, WITH_X265_PLUGIN=ON, WITH_JPEG_DECODER=ON, WITH_JPEG_DECODER_PLUGIN=ON, WITH_JPEG_ENCODER=ON, WITH_JPEG_ENCODER_PLUGIN=ON, WITH_UNCOMPRESSED_CODEC=ON, WITH_KVAZAAR=ON, WITH_KVAZAAR_PLUGIN=ON, WITH_OpenJPEG_DECODER=ON, WITH_OpenJPEG_DECODER_PLUGIN=ON, WITH_OpenJPEG_ENCODER=ON, WITH_OpenJPEG_ENCODER_PLUGIN=ON, WITH_OPENJPH_ENCODER=ON, WITH_FFMPEG_DECODER=ON, WITH_FFMPEG_DECODER_PLUGIN=ON, WITH_OpenH264_DECODER=ON, WITH_OpenH264_DECODER_PLUGIN=ON, WITH_UVG266=ON, WITH_UVG266_PLUGIN=ON, WITH_VVDEC=ON, WITH_VVDEC_PLUGIN=ON, WITH_VVENC=ON, WITH_VVENC_PLUGIN=ON, WITH_REDUCED_VISIBILITY=ON, WITH_HEADER_COMPRESSION=ON, WITH_LIBSHARPYUV=ON, WITH_EXAMPLES=ON, WITH_FUZZERS=OFF",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L71
+构建预设,CMakePresets.json,release-noplugins,"CMAKE_BUILD_TYPE=Release, BUILD_SHARED_LIBS=ON, BUILD_TESTING=OFF, ENABLE_EXPERIMENTAL_FEATURES=OFF, CMAKE_COMPILE_WARNING_AS_ERROR=OFF, ENABLE_PLUGIN_LOADING=OFF, WITH_AOM_DECODER=ON, WITH_AOM_ENCODER=ON, WITH_DAV1D=OFF, WITH_LIBDE265=ON, WITH_RAV1E=OFF, WITH_SvtEnc=OFF, WITH_X265=ON, WITH_JPEG_DECODER=OFF, WITH_JPEG_ENCODER=OFF, WITH_UNCOMPRESSED_CODEC=OFF, WITH_KVAZAAR=OFF, WITH_OpenJPEG_DECODER=OFF, WITH_OpenJPEG_ENCODER=OFF, WITH_FFMPEG_DECODER=OFF, WITH_OpenH264_DECODER=OFF, WITH_UVG266=OFF, WITH_VVDEC=OFF, WITH_VVENC=OFF, WITH_REDUCED_VISIBILITY=ON, WITH_HEADER_COMPRESSION=OFF, WITH_LIBSHARPYUV=ON, WITH_EXAMPLES=ON, WITH_FUZZERS=OFF",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L127
+构建预设,CMakePresets.json,testing,"CMAKE_BUILD_TYPE=Debug, ENABLE_PLUGIN_LOADING=OFF, BUILD_TESTING=ON, ENABLE_EXPERIMENTAL_FEATURES=ON, CMAKE_COMPILE_WARNING_AS_ERROR=ON, WITH_REDUCED_VISIBILITY=OFF, WITH_UNCOMPRESSED_CODEC=ON",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L165
+构建预设,CMakePresets.json,fuzzing,"CMAKE_BUILD_TYPE=Debug, BUILD_SHARED_LIBS=OFF, BUILD_TESTING=OFF, ENABLE_EXPERIMENTAL_FEATURES=ON, CMAKE_COMPILE_WARNING_AS_ERROR=ON, WITH_FUZZERS=ON, WITH_EXAMPLES=OFF, ENABLE_PLUGIN_LOADING=OFF, WITH_REDUCED_VISIBILITY=OFF",未实现,未验证,缺少等价构建组合,,P12,CMakePresets.json#L179
+编码器参数,aom,realtime,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L289
+编码器参数,aom,speed,type=integer / default_value=6 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=9 (libaom >= 3) / maximum=8 (libaom < 3),部分实现,仅源码核对,当前固定为 6,crates/heif-avif/src/aom.c,P6,libheif/plugins/encoder_aom.cc#L297
+编码器参数,aom,threads,type=integer / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=64 / default_value=hardware_concurrency，未知时 4，上限 64,部分实现,局部验证,支持 1–64 线程,crates/heif-avif/tests/encode.rs,P6,libheif/plugins/encoder_aom.cc#L315
+编码器参数,aom,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,部分实现,局部验证,支持 0–100 有损输入,crates/heif-avif/tests/encode.rs,P6,libheif/plugins/encoder_aom.cc#L334
+编码器参数,aom,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L347
+编码器参数,aom,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",部分实现,仅源码核对,当前固定为 420,crates/heif-avif/src/aom.c,P6,libheif/plugins/encoder_aom.cc#L355
+编码器参数,aom,tune,"type=string / default_value=""auto"" / has_default=true / valid_values=""auto"", ""psnr"", ""ssim"", ""iq"", nullptr",未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L364
+编码器参数,aom,min-q,type=integer / default_value=0 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L373
+编码器参数,aom,max-q,type=integer / default_value=63 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L386
+编码器参数,aom,alpha-quality,type=integer / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L399
+编码器参数,aom,alpha-min-q,type=integer / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L411
+编码器参数,aom,alpha-max-q,type=integer / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=63,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L423
+编码器参数,aom,lossless-alpha,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L435
+编码器参数,aom,auto-tiles,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L443
+编码器参数,aom,enable-intrabc,type=boolean / default_value=true / has_default=true,未实现,未验证,未提供同名参数,,P6,libheif/plugins/encoder_aom.cc#L451
+透传参数,aom,aom:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P6,libheif/plugins/encoder_aom.cc#L746
+环境变量,context.cc,LIBHEIF_SECURITY_LIMITS,getenv,未实现,未验证,Rust 核心未读取此变量,,P12,libheif/context.cc#L148
+运行时字段,heif_color_conversion_options,version,uint8_t version / 默认 1,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L54
+运行时字段,heif_color_conversion_options,preferred_chroma_downsampling_algorithm,heif_chroma_downsampling_algorithm preferred_chroma_downsampling_algorithm / 默认 嵌套 average，独立初始化有 SharpYUV 时选 sharp_yuv,部分实现,仅源码核对,固定 2×2 平均，不可按上下文配置,crates/heif-pixels/src/i420.rs,P6,libheif/api/libheif/heif_color.h#L58
+运行时字段,heif_color_conversion_options,preferred_chroma_upsampling_algorithm,heif_chroma_upsampling_algorithm preferred_chroma_upsampling_algorithm / 默认 bilinear,部分实现,仅源码核对,固定近邻，不可按上下文配置,crates/heif-pixels/src/color.rs,P6,libheif/api/libheif/heif_color.h#L59
+运行时字段,heif_color_conversion_options,only_use_preferred_chroma_algorithm,uint8_t only_use_preferred_chroma_algorithm / 默认 嵌套 false，独立初始化 true,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_color.h#L67
+运行时字段,heif_color_conversion_options_ext,version,uint8_t version / 默认 1,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L84
+运行时字段,heif_color_conversion_options_ext,alpha_composition_mode,heif_alpha_composition_mode alpha_composition_mode / 默认 heif_alpha_composition_mode_none,未实现,未验证,缺少可配置字段及其默认值语义,,P7,libheif/api/libheif/heif_color.h#L88
+运行时字段,heif_color_conversion_options_ext,background_blue,"uint16_t background_red, background_green, background_blue / 默认 0xFFFF",未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L91
+运行时字段,heif_color_conversion_options_ext,background_green,"uint16_t background_red, background_green / 默认 0xFFFF",未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L91
+运行时字段,heif_color_conversion_options_ext,background_red,uint16_t background_red / 默认 0xFFFF,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L91
+运行时字段,heif_color_conversion_options_ext,secondary_background_blue,"uint16_t secondary_background_red, secondary_background_green, secondary_background_blue / 默认 0xCCCC",未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L92
+运行时字段,heif_color_conversion_options_ext,secondary_background_green,"uint16_t secondary_background_red, secondary_background_green / 默认 0xCCCC",未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L92
+运行时字段,heif_color_conversion_options_ext,secondary_background_red,uint16_t secondary_background_red / 默认 0xCCCC,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L92
+运行时字段,heif_color_conversion_options_ext,checkerboard_square_size,uint16_t checkerboard_square_size / 默认 16,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_color.h#L93
+运行时字段,heif_decoder_plugin_options,format,heif_compression_format format,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L72
+运行时字段,heif_decoder_plugin_options,strict_decoding,int strict_decoding,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L73
+运行时字段,heif_decoder_plugin_options,num_threads,int num_threads,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L74
+运行时字段,heif_decoder_plugin_options,limits,const heif_security_limits* limits,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L80
+运行时字段,heif_decoding_options,version,uint8_t version / 默认 10,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_decoding.h#L65
+运行时字段,heif_decoding_options,ignore_transformations,uint8_t ignore_transformations / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_decoding.h#L71
+运行时字段,heif_decoding_options,start_progress,"void (* start_progress)(heif_progress_step step, int max_progress, void* progress_user_data) / 默认 nullptr",未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L74
+运行时字段,heif_decoding_options,on_progress,"void (* on_progress)(heif_progress_step step, int progress, void* progress_user_data) / 默认 nullptr",未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L76
+运行时字段,heif_decoding_options,end_progress,"void (* end_progress)(heif_progress_step step, void* progress_user_data) / 默认 nullptr",未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L78
+运行时字段,heif_decoding_options,progress_user_data,void* progress_user_data / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L80
+运行时字段,heif_decoding_options,convert_hdr_to_8bit,uint8_t convert_hdr_to_8bit / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_decoding.h#L84
+运行时字段,heif_decoding_options,strict_decoding,uint8_t strict_decoding / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L90
+运行时字段,heif_decoding_options,decoder_id,const char* decoder_id / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L97
+运行时字段,heif_decoding_options,color_conversion_options,heif_color_conversion_options color_conversion_options,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_decoding.h#L101
+运行时字段,heif_decoding_options,cancel_decoding,int (* cancel_decoding)(void* progress_user_data) / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L105
+运行时字段,heif_decoding_options,color_conversion_options_ext,heif_color_conversion_options_ext* color_conversion_options_ext / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_decoding.h#L110
+运行时字段,heif_decoding_options,ignore_sequence_editlist,int ignore_sequence_editlist / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_decoding.h#L115
+运行时字段,heif_decoding_options,output_image_nclx_profile,heif_color_profile_nclx* output_image_nclx_profile / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_decoding.h#L126
+运行时字段,heif_decoding_options,num_library_threads,int num_library_threads / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L128
+运行时字段,heif_decoding_options,num_codec_threads,int num_codec_threads / 默认 0,部分实现,局部验证,两条解码路径提供 decode_with_threads，未对齐默认策略和全部后端,crates/heif-avif/src/lib.rs crates/heif-heic/tests/decode.rs,P6,libheif/api/libheif/heif_decoding.h#L129
+运行时字段,heif_decoding_options,autocorrect_broken_input,uint8_t autocorrect_broken_input / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L136
+运行时字段,heif_decoding_options,output_image_nclx_profile_passthrough,uint8_t output_image_nclx_profile_passthrough / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_decoding.h#L157
+运行时字段,heif_encoder_parameter,version,int version,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L325
+运行时字段,heif_encoder_parameter,name,const char* name,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L329
+运行时字段,heif_encoder_parameter,type,enum heif_encoder_parameter_type type,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L330
+运行时字段,heif_encoder_parameter,integer,union 成员 integer,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L344
+运行时字段,heif_encoder_parameter,string,union 成员 string,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L351
+运行时字段,heif_encoder_parameter,boolean,union 成员 boolean,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L356
+运行时字段,heif_encoder_parameter,has_default,int has_default,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L361
+运行时字段,heif_encoder_parameter.boolean,default_value,int default_value,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L355
+运行时字段,heif_encoder_parameter.integer,default_value,int default_value,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L336
+运行时字段,heif_encoder_parameter.integer,have_minimum_maximum,uint8_t have_minimum_maximum,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L338
+运行时字段,heif_encoder_parameter.integer,minimum,int minimum,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L339
+运行时字段,heif_encoder_parameter.integer,maximum,int maximum,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L340
+运行时字段,heif_encoder_parameter.integer,valid_values,int* valid_values,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L342
+运行时字段,heif_encoder_parameter.integer,num_valid_values,int num_valid_values,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L343
+运行时字段,heif_encoder_parameter.string,default_value,const char* default_value,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L348
+运行时字段,heif_encoder_parameter.string,valid_values,const char* const* valid_values,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_plugin.h#L350
+运行时字段,heif_encoding_options,version,uint8_t version / 默认 8,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_encoding.h#L283
+运行时字段,heif_encoding_options,save_alpha_channel,uint8_t save_alpha_channel / 默认 true,未实现,未验证,缺少可配置字段及其默认值语义,,P7,libheif/api/libheif/heif_encoding.h#L287
+运行时字段,heif_encoding_options,macOS_compatibility_workaround,uint8_t macOS_compatibility_workaround / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_encoding.h#L292
+运行时字段,heif_encoding_options,save_two_colr_boxes_when_ICC_and_nclx_available,uint8_t save_two_colr_boxes_when_ICC_and_nclx_available / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L296
+运行时字段,heif_encoding_options,output_nclx_profile,heif_color_profile_nclx* output_nclx_profile / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L302
+运行时字段,heif_encoding_options,macOS_compatibility_workaround_no_nclx_profile,uint8_t macOS_compatibility_workaround_no_nclx_profile / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P9,libheif/api/libheif/heif_encoding.h#L304
+运行时字段,heif_encoding_options,image_orientation,heif_orientation image_orientation / 默认 heif_orientation_normal,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_encoding.h#L309
+运行时字段,heif_encoding_options,color_conversion_options,heif_color_conversion_options color_conversion_options,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_encoding.h#L313
+运行时字段,heif_encoding_options,prefer_uncC_short_form,uint8_t prefer_uncC_short_form / 默认 true,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_encoding.h#L318
+运行时字段,heif_encoding_options,unci_parameters,const heif_unci_image_parameters* unci_parameters / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_encoding.h#L326
+运行时字段,heif_init_params,version,int version,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_library.h#L107
+运行时字段,heif_security_limits,version,uint8_t version / 默认 4,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L39
+运行时字段,heif_security_limits,max_image_size_pixels,uint64_t max_image_size_pixels / 默认 32768 * 32768,部分实现,仅源码核对,MAX_PIXELS = 142606336，不可按上下文配置,crates/heif-pixels/src/lib.rs,P12,libheif/api/libheif/heif_security.h#L46
+运行时字段,heif_security_limits,max_number_of_tiles,uint64_t max_number_of_tiles / 默认 4096 * 4096,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L47
+运行时字段,heif_security_limits,max_bayer_pattern_pixels,uint32_t max_bayer_pattern_pixels / 默认 16 * 16,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L49
+运行时字段,heif_security_limits,max_items,uint32_t max_items / 默认 1000,部分实现,仅源码核对,MAX_ITEMS = 1000，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L50
+运行时字段,heif_security_limits,max_color_profile_size,uint32_t max_color_profile_size / 默认 100 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L52
+运行时字段,heif_security_limits,max_memory_block_size,uint64_t max_memory_block_size / 默认 UINT64_C(4) * 1024 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L53
+运行时字段,heif_security_limits,max_components,uint32_t max_components / 默认 256,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L55
+运行时字段,heif_security_limits,max_iloc_extents_per_item,uint32_t max_iloc_extents_per_item / 默认 32,部分实现,仅源码核对,MAX_EXTENTS = 32，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L57
+运行时字段,heif_security_limits,max_size_entity_group,uint32_t max_size_entity_group / 默认 64,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L58
+运行时字段,heif_security_limits,max_children_per_box,uint32_t max_children_per_box / 默认 100,部分实现,仅源码核对,子 box 固定上限 1000，不可按上下文配置,crates/heif-core/src/item.rs,P12,libheif/api/libheif/heif_security.h#L60
+运行时字段,heif_security_limits,max_total_memory,uint64_t max_total_memory / 默认 UINT64_C(4) * 1024 * 1024 * 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L64
+运行时字段,heif_security_limits,max_sample_description_box_entries,uint32_t max_sample_description_box_entries / 默认 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L65
+运行时字段,heif_security_limits,max_sample_group_description_box_entries,uint32_t max_sample_group_description_box_entries / 默认 1024,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L66
+运行时字段,heif_security_limits,max_sequence_frames,uint32_t max_sequence_frames / 默认 18'000'000,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L70
+运行时字段,heif_security_limits,max_number_of_file_brands,uint32_t max_number_of_file_brands / 默认 1000,部分实现,仅源码核对,MAX_BRANDS = 1024，不可按上下文配置,crates/heif-core/src/file_type.rs,P12,libheif/api/libheif/heif_security.h#L71
+运行时字段,heif_security_limits,max_bad_pixels,uint32_t max_bad_pixels / 默认 1000,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L75
+运行时字段,heif_security_limits,max_iso23001_17_pixel_size_bytes,uint32_t max_iso23001_17_pixel_size_bytes / 默认 256,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L80
+运行时字段,heif_security_limits,parent,const struct heif_security_limits* parent / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_security.h#L87
+运行时字段,heif_sequence_encoding_options,version,uint8_t version / 默认 3,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L415
+运行时字段,heif_sequence_encoding_options,output_nclx_profile,const heif_color_profile_nclx* output_nclx_profile / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L421
+运行时字段,heif_sequence_encoding_options,color_conversion_options,heif_color_conversion_options color_conversion_options,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L423
+运行时字段,heif_sequence_encoding_options,gop_structure,enum heif_sequence_gop_structure gop_structure / 默认 heif_sequence_gop_structure_lowdelay,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L427
+运行时字段,heif_sequence_encoding_options,keyframe_distance_min,int keyframe_distance_min / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L428
+运行时字段,heif_sequence_encoding_options,keyframe_distance_max,int keyframe_distance_max / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L429
+运行时字段,heif_sequence_encoding_options,save_alpha_channel,int save_alpha_channel / 默认 1,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L431
+运行时字段,heif_sequence_encoding_options,content_kind,enum heif_sequence_content_kind content_kind / 默认 heif_sequence_content_kind_auto,未实现,未验证,缺少可配置字段及其默认值语义,,P10,libheif/api/libheif/heif_sequences.h#L440
+运行时字段,heif_tiled_image_parameters,version,int version,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L122
+运行时字段,heif_tiled_image_parameters,image_width,uint32_t image_width,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L126
+运行时字段,heif_tiled_image_parameters,image_height,uint32_t image_height,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L127
+运行时字段,heif_tiled_image_parameters,tile_width,uint32_t tile_width,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L129
+运行时字段,heif_tiled_image_parameters,tile_height,uint32_t tile_height,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L130
+运行时字段,heif_tiled_image_parameters,compression_format_fourcc,uint32_t compression_format_fourcc,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L132
+运行时字段,heif_tiled_image_parameters,offset_field_length,uint8_t offset_field_length,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L134
+运行时字段,heif_tiled_image_parameters,size_field_length,uint8_t size_field_length,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L135
+运行时字段,heif_tiled_image_parameters,number_of_extra_dimensions,uint8_t number_of_extra_dimensions,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L137
+运行时字段,heif_tiled_image_parameters,extra_dimensions,uint32_t extra_dimensions[8],未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L138
+运行时字段,heif_tiled_image_parameters,tiles_are_sequential,uint8_t tiles_are_sequential,未实现,未验证,缺少可配置字段及其默认值语义,,P8,libheif/api/libheif/heif_experimental.h#L141
+运行时字段,heif_unci_image_parameters,version,int version / 默认 1,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L64
+运行时字段,heif_unci_image_parameters,image_width,uint32_t image_width / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L68
+运行时字段,heif_unci_image_parameters,image_height,uint32_t image_height / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L69
+运行时字段,heif_unci_image_parameters,tile_width,uint32_t tile_width / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L71
+运行时字段,heif_unci_image_parameters,tile_height,uint32_t tile_height / 默认 0,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L72
+运行时字段,heif_unci_image_parameters,compression,heif_unci_compression compression / 默认 heif_unci_compression_off,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L74
+构建配置,heifio/CMakeLists.txt,WITH_GEOTIFF,默认 OFF Print GeoTIFF metadata when encoding tiled TIFFs (requires libgeotiff) (TIFF_FOUND),未实现,未验证,未映射到 Rust 构建或发布配置,,P13,heifio/CMakeLists.txt#L38
+构建配置,heifio/CMakeLists.txt,WITH_LIBPNG_INTERNAL,默认 OFF Use the libpng build in the 'third-party' directory,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,heifio/CMakeLists.txt#L84
+编码器参数,jpeg,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_jpeg.cc#L87
+编码器参数,kvazaar,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L130
+编码器参数,kvazaar,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L143
+构建配置,libheif/CMakeLists.txt,ENABLE_EXPERIMENTAL_FEATURES,默认 OFF Compile experimental features and install headers with unstable API,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,libheif/CMakeLists.txt#L207
+编码器参数,mask,interleave,"type=string / default_value=""planar"" / has_default=true",未实现,未验证,未提供同名参数,,P10,libheif/plugins/encoder_mask.cc#L63
+编码器参数,openjpeg,chroma,"type=string / has_default=false / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjpeg.cc#L101
+编码器参数,openjph,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L141
+编码器参数,openjph,chroma,"type=string / default_value=""444"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L149
+编码器参数,openjph,num_decompositions,type=integer / default_value=5 / have_minimum_maximum=true / minimum=NUM_DECOMPOSITIONS_MIN / maximum=NUM_DECOMPOSITIONS_MAX / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L158
+编码器参数,openjph,progression_order,"type=string / default_value=""RPCL"" / has_default=true / valid_values=""LRCP"", ""RLCP"", ""RPCL"", ""PCRL"", ""CPRL"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L171
+编码器参数,openjph,tlm_marker,type=boolean / default_value=false / has_default=true / 条件 OPENJPH_MAJOR_VERSION > 1 || OPENJPH_MINOR_VERSION > 10,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L181
+编码器参数,openjph,codestream_comment,type=string / default_value=nullptr / has_default=false / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L190
+编码器参数,openjph,tile_size,"type=string / default_value=""0,0"" / has_default=true / valid_values=nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L199
+编码器参数,openjph,tilepart_division,"type=string / default_value=""none"" / has_default=true / valid_values=""none"", ""resolution"", ""component"", ""both"", nullptr / 条件 OPENJPH_MAJOR_VERSION > 1 || OPENJPH_MINOR_VERSION > 11",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L209
+编码器参数,openjph,block_dimensions,"type=string / default_value=""64,64"" / has_default=true / valid_values=nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L219
+环境变量,plugins_unix.cc,LIBHEIF_PLUGIN_PATH,getenv,未实现,未验证,Rust 核心未读取此变量,,P12,libheif/plugins_unix.cc#L37
+环境变量,plugins_windows.cc,LIBHEIF_PLUGIN_PATH,getenv,未实现,未验证,Rust 核心未读取此变量,,P12,libheif/plugins_windows.cc#L29
+编码器参数,rav1e,speed,type=integer / default_value=8 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=10,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L135
+编码器参数,rav1e,threads,type=integer / default_value=4 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=16,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L148
+编码器参数,rav1e,tile-rows,"type=integer / default_value=4 / has_default=true / have_minimum_maximum=false / valid_values=1, 2, 4, 8, 16, 32, 64",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L161
+编码器参数,rav1e,tile-cols,"type=integer / default_value=4 / has_default=true / have_minimum_maximum=false / valid_values=1, 2, 4, 8, 16, 32, 64",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L172
+编码器参数,rav1e,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L209
+编码器参数,rav1e,min-q,type=integer / default_value=0 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=255,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_rav1e.cc#L218
+编码器参数,svt,speed,type=integer / default_value=12 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=13 / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L196
+编码器参数,svt,threads,type=integer / default_value=4 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=16 / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L209
+编码器参数,svt,tile-rows,"type=integer / default_value=4 / has_default=true / have_minimum_maximum=false / valid_values=1, 2, 4, 8, 16, 32, 64",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L222
+编码器参数,svt,tile-cols,"type=integer / default_value=4 / has_default=true / have_minimum_maximum=false / valid_values=1, 2, 4, 8, 16, 32, 64",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L233
+编码器参数,svt,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L245
+编码器参数,svt,lossless,"type=boolean / default_value=false / has_default=true / 条件 SVT_AV1_CHECK_VERSION(3, 0, 0)",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L259
+编码器参数,svt,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=kParam_chroma_valid_values / 条件 0",未实现,上游停用,上游 #if 0,,P11,libheif/plugins/encoder_svt.cc#L269
+编码器参数,svt,qp,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=63 / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L279
+编码器参数,svt,min-q,type=integer / default_value=0 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63 / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L292
+编码器参数,svt,max-q,type=integer / default_value=63 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=63 / valid_values=nullptr,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L305
+编码器参数,svt,tune,"type=string / default_value=""psnr"" / has_default=true / valid_values=""vq"", ""psnr"", ""ssim"", ""iq"", ""ms-ssim"", nullptr | ""vq"", ""psnr"", ""ssim"", nullptr / 条件 SVT_AV1_CHECK_VERSION(0, 9, 1)",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_svt.cc#L319
+编码器参数,uncompressed,interleave,"type=string / default_value=""planar"" / has_default=true",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_uncompressed.cc#L63
+编码器参数,uvg266,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_uvg266.cc#L128
+编码器参数,uvg266,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_uvg266.cc#L141
+编码器参数,vvenc,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_vvenc.cc#L111
+编码器参数,vvenc,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_vvenc.cc#L124
+编码器参数,x264,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L289
+编码器参数,x264,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L302
+编码器参数,x264,preset,"type=string / default_value=""slow"" / has_default=true / valid_values=""ultrafast"", ""superfast"", ""veryfast"", ""faster"", ""fast"", ""medium"", ""slow"", ""slower"", ""veryslow"", ""placebo"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L310
+编码器参数,x264,tune,"type=string / default_value=""ssim"" / has_default=true / valid_values=""psnr"", ""ssim"", ""grain"", ""fastdecode"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L319
+编码器参数,x264,tu-intra-depth,type=integer / default_value=2 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=4,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L328
+编码器参数,x264,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L341
+编码器参数,x264,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_x264.cc#L354
+透传参数,x264,x264:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P11,libheif/plugins/encoder_x264.cc#L587
+编码器参数,x265,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L230
+编码器参数,x265,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L243
+编码器参数,x265,preset,"type=string / default_value=""slow"" / has_default=true / valid_values=""ultrafast"", ""superfast"", ""veryfast"", ""faster"", ""fast"", ""medium"", ""slow"", ""slower"", ""veryslow"", ""placebo"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L251
+编码器参数,x265,tune,"type=string / default_value=""ssim"" / has_default=true / valid_values=""psnr"", ""ssim"", ""grain"", ""fastdecode"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L260
+编码器参数,x265,tu-intra-depth,type=integer / default_value=2 / has_default=true / have_minimum_maximum=true / minimum=1 / maximum=4,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L269
+编码器参数,x265,complexity,type=integer / default_value=50 / has_default=false / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L282
+编码器参数,x265,chroma,"type=string / default_value=""420"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P5,libheif/plugins/encoder_x265.cc#L295
+透传参数,x265,x265:*,后端自定义参数前缀,未实现,未验证,未提供原生参数透传,,P5,libheif/plugins/encoder_x265.cc#L533
