@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Borrowed ISO BMFF file type metadata for HEIF and AVIF"
+description = "Safe ISO BMFF parsing and primary image item resolution for HEIF and AVIF"
 publish = false
 
 [lints]

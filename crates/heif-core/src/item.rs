@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use crate::boxes::{Reader, Result};
+use crate::{Boxes, FileType, ItemError as Error};
+use std::borrow::Cow;
+
+const MAX_ITEMS: usize = 1000;
+const MAX_EXTENTS: usize = 32;
+const MAX_ITEM_BYTES: usize = 256 << 20;
+
+/// Colour information associated with the primary item, if supplied.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Nclx {
+    pub primaries: u16,
+    pub transfer: u16,
+    pub matrix: u16,
+    pub full_range: bool,
+}
+
+/// The coded primary item, without decoding or applying transforms.
+/// Contiguous file and idat ranges borrow the input. Disjoint ranges are
+/// assembled once, in extent order. Auxiliary and transformed images are
+/// explicitly identified so the decoder can decline unsupported layouts.
+#[derive(Debug)]
+pub struct PrimaryItem<'a> {
+    pub id: u32,
+    pub kind: [u8; 4],
+    pub width: u32,
+    pub height: u32,
+    pub data: Cow<'a, [u8]>,
+    pub av1_config: Option<&'a [u8]>,
+    pub pixel_depths: Option<&'a [u8]>,
+    pub color: Option<Nclx>,
+    pub has_auxiliary: bool,
+    pub has_transform: bool,
+}
+
+// Bound scans even for a file consisting entirely of empty boxes.
+fn children(data: &[u8]) -> impl Iterator<Item = Result<crate::BoxView<'_>>> {
+    Boxes::new(data)
+        .enumerate()
+        .map(|(i, b)| if i >= MAX_ITEMS { Err(Error::Limit) } else { b })
+}
+
+fn unique<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<Option<&'a [u8]>> {
+    let mut found = None;
+    for b in children(data) {
+        let b = b?;
+        if b.kind == *kind && found.replace(b.payload).is_some() {
+            return Err(Error::Invalid("duplicate box"));
+        }
+    }
+    Ok(found)
+}
+
+fn required<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<&'a [u8]> {
+    unique(data, kind)?.ok_or(Error::Missing("required box"))
+}
+
+fn id_size(wide: bool) -> usize {
+    if wide { 4 } else { 2 }
+}
+
+fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
+    let mut r = Reader(data);
+    let (v, _) = r.full(1, 0)?;
+    let count = r.uint(id_size(v == 1))?;
+    if count > MAX_ITEMS {
+        return Err(Error::Limit);
+    }
+    let mut kind = None;
+    let mut seen = 0;
+    for entry in children(r.0) {
+        let entry = entry?;
+        if &entry.kind != b"infe" {
+            return Err(Error::Invalid("item info"));
+        }
+        seen += 1;
+        let mut info = Reader(entry.payload);
+        let (v, flags) = info.full(3, 1)?;
+        if info.uint(id_size(v == 3))? != id {
+            continue;
+        }
+        if v < 2 || flags != 0 || info.uint(2)? != 0 {
+            return Err(Error::Unsupported(
+                "legacy, hidden or protected primary item",
+            ));
+        }
+        if kind.replace(info.fourcc()?).is_some() || !info.0.contains(&0) {
+            return Err(Error::Invalid("primary item entry"));
+        }
+    }
+    if seen != count {
+        return Err(Error::Invalid("item count"));
+    }
+    kind.ok_or(Error::Missing("primary item entry"))
+}
+
+fn auxiliary(data: &[u8], id: usize) -> Result<bool> {
+    let mut r = Reader(data);
+    let (v, _) = r.full(1, 0)?;
+    let n = id_size(v == 1);
+    let mut aux = false;
+    for reference in children(r.0) {
+        let reference = reference?;
+        let mut refs = Reader(reference.payload);
+        let from = refs.uint(n)?;
+        let count = refs.uint(2)?;
+        if count > MAX_ITEMS {
+            return Err(Error::Limit);
+        }
+        for _ in 0..count {
+            let to = refs.uint(n)?;
+            if from == to {
+                return Err(Error::Invalid("self reference"));
+            }
+            if &reference.kind == b"auxl" && to == id {
+                aux = true;
+            }
+            if from == id && matches!(&reference.kind, b"dimg" | b"prem" | b"base") {
+                return Err(Error::Unsupported("dependent primary item"));
+            }
+        }
+        refs.end()?;
+    }
+    Ok(aux)
+}
+
+fn inside_mdat(file: &[u8], start: usize, end: usize) -> Result<bool> {
+    for b in children(file) {
+        let b = b?;
+        if &b.kind == b"mdat"
+            && start >= b.payload_offset
+            && end <= b.payload_offset + b.payload.len()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u8]>> {
+    let mut r = Reader(required(meta, b"iloc")?);
+    let (v, _) = r.full(2, 0)?;
+    let a = r.uint(1)?;
+    let b = r.uint(1)?;
+    let (off, len, base, index) = (a >> 4, a & 15, b >> 4, b & 15);
+    if ![off, len, base, index]
+        .iter()
+        .all(|n| matches!(n, 0 | 4 | 8))
+        || (v == 0 && index != 0)
+    {
+        return Err(Error::Invalid("iloc field sizes"));
+    }
+    let n = id_size(v == 2);
+    let count = r.uint(n)?;
+    if count > MAX_ITEMS {
+        return Err(Error::Limit);
+    }
+    let mut result = None;
+    for _ in 0..count {
+        let item = r.uint(n)?;
+        let method = if v == 0 { 0 } else { r.uint(2)? };
+        let external = r.uint(2)?;
+        let origin = r.uint(base)?;
+        let num = r.uint(2)?;
+        if num > MAX_EXTENTS {
+            return Err(Error::Limit);
+        }
+        if item != id {
+            r.take(num * (index + off + len))?;
+            continue;
+        }
+        if result.is_some() || num == 0 {
+            return Err(Error::Invalid("primary location"));
+        }
+        if external != 0 {
+            return Err(Error::Unsupported("external data reference"));
+        }
+        let source = match method {
+            0 => file,
+            1 => required(meta, b"idat")?,
+            _ => return Err(Error::Unsupported("item construction method")),
+        };
+        let mut ranges = [(0, 0); MAX_EXTENTS];
+        let mut total: usize = 0;
+        let mut contiguous = true;
+        for i in 0..num {
+            r.take(index)?;
+            let start = origin.checked_add(r.uint(off)?).ok_or(Error::Limit)?;
+            let length = r.uint(len)?;
+            let end = if length == 0 {
+                source.len()
+            } else {
+                start.checked_add(length).ok_or(Error::Limit)?
+            };
+            if start >= end || end > source.len() {
+                return Err(Error::Truncated);
+            }
+            if method == 0 && !inside_mdat(file, start, end)? {
+                return Err(Error::Invalid("extent outside mdat"));
+            }
+            total = total.checked_add(end - start).ok_or(Error::Limit)?;
+            if total > MAX_ITEM_BYTES {
+                return Err(Error::Limit);
+            }
+            if i > 0 && start != ranges[i - 1].1 {
+                contiguous = false;
+            }
+            ranges[i] = (start, end);
+        }
+        result = Some(if contiguous {
+            Cow::Borrowed(&source[ranges[0].0..ranges[num - 1].1])
+        } else {
+            let mut data = Vec::new();
+            data.try_reserve_exact(total).map_err(|_| Error::Limit)?;
+            for &(start, end) in &ranges[..num] {
+                data.extend_from_slice(&source[start..end]);
+            }
+            Cow::Owned(data)
+        });
+    }
+    r.end()?;
+    result.ok_or(Error::Missing("primary item data"))
+}
+
+impl<'a> PrimaryItem<'a> {
+    /// Resolve pitm, infe, iloc, iref and associated properties without
+    /// walking dependency graphs or trusting file-supplied allocation sizes.
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
+        let mut m = Reader(required(file, b"meta")?);
+        m.full(0, 0)?;
+        let meta = m.0;
+        let mut handler = Reader(required(meta, b"hdlr")?);
+        handler.full(0, 0)?;
+        handler.take(4)?;
+        if &handler.fourcc()? != b"pict" {
+            return Err(Error::Unsupported("metadata handler"));
+        }
+        let mut pitm = Reader(required(meta, b"pitm")?);
+        let (v, _) = pitm.full(1, 0)?;
+        let id = pitm.uint(id_size(v == 1))?;
+        pitm.end()?;
+        if id == 0 {
+            return Err(Error::Invalid("primary id"));
+        }
+        let mut item = Self {
+            id: id as u32,
+            kind: item_type(required(meta, b"iinf")?, id)?,
+            width: 0,
+            height: 0,
+            av1_config: None,
+            pixel_depths: None,
+            color: None,
+            has_auxiliary: unique(meta, b"iref")?
+                .map(|d| auxiliary(d, id))
+                .transpose()?
+                .unwrap_or(false),
+            has_transform: false,
+            data: Cow::Borrowed(&[]),
+        };
+        item.properties(required(meta, b"iprp")?)?;
+        item.data = item_data(file, meta, id)?;
+        Ok(item)
+    }
+
+    fn properties(&mut self, iprp: &'a [u8]) -> Result<()> {
+        let props = required(iprp, b"ipco")?;
+        // Index only the associated properties, without a heap map.
+        let mut associations = [None; 100];
+        let mut count = 0;
+        for b in children(props) {
+            b?;
+            count += 1;
+            if count > associations.len() {
+                return Err(Error::Limit);
+            }
+        }
+        let mut found = false;
+        for b in children(iprp) {
+            let b = b?;
+            if &b.kind != b"ipma" {
+                continue;
+            }
+            let mut r = Reader(b.payload);
+            let (v, flags) = r.full(1, 1)?;
+            let entries = r.uint(4)?;
+            if entries > MAX_ITEMS {
+                return Err(Error::Limit);
+            }
+            let bytes = 1 + flags;
+            let essential = 1 << (bytes * 8 - 1);
+            for _ in 0..entries {
+                let id = r.uint(id_size(v == 1))? as u32;
+                let num = r.uint(1)?;
+                if id != self.id {
+                    r.take(num * bytes)?;
+                    continue;
+                }
+                if found {
+                    return Err(Error::Invalid("duplicate primary association"));
+                }
+                found = true;
+                for _ in 0..num {
+                    let field = r.uint(bytes)?;
+                    let index = field & (essential - 1);
+                    if field == 0 {
+                        continue;
+                    }
+                    if index == 0
+                        || index > count
+                        || associations[index - 1]
+                            .replace(field & essential != 0)
+                            .is_some()
+                    {
+                        return Err(Error::Invalid("property index"));
+                    }
+                }
+            }
+            r.end()?;
+        }
+        for (property, association) in Boxes::new(props).zip(associations) {
+            let Some(essential) = association else {
+                continue;
+            };
+            let p = property?;
+            let mut r = Reader(p.payload);
+            match &p.kind {
+                b"ispe" => {
+                    r.full(0, 0)?;
+                    if self.width != 0 {
+                        return Err(Error::Invalid("duplicate dimensions"));
+                    }
+                    self.width = r.uint(4)? as u32;
+                    self.height = r.uint(4)? as u32;
+                    r.end()?;
+                    if self.width == 0 || self.height == 0 {
+                        return Err(Error::Invalid("dimensions"));
+                    }
+                }
+                b"av1C" => {
+                    if self.av1_config.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("duplicate av1C"));
+                    }
+                }
+                b"pixi" => {
+                    r.full(0, 0)?;
+                    let channels = r.uint(1)?;
+                    if self.pixel_depths.replace(r.take(channels)?).is_some() {
+                        return Err(Error::Invalid("duplicate pixi"));
+                    }
+                    r.end()?;
+                }
+                b"colr" => {
+                    if &r.fourcc()? != b"nclx" {
+                        if essential {
+                            return Err(Error::Unsupported("essential color profile"));
+                        }
+                        continue;
+                    }
+                    let color = Nclx {
+                        primaries: r.uint(2)? as u16,
+                        transfer: r.uint(2)? as u16,
+                        matrix: r.uint(2)? as u16,
+                        full_range: r.uint(1)? & 128 != 0,
+                    };
+                    r.end()?;
+                    if self.color.replace(color).is_some() {
+                        return Err(Error::Invalid("duplicate nclx"));
+                    }
+                }
+                b"irot" | b"imir" | b"clap" => self.has_transform = true,
+                _ if essential => return Err(Error::Unsupported("essential property")),
+                _ => {}
+            }
+        }
+        if self.width == 0 {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        Ok(())
+    }
+}

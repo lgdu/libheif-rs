@@ -12,6 +12,10 @@
 //! # Ok::<(), heif_core::ParseError>(())
 //! ```
 
+mod boxes;
 mod file_type;
+mod item;
 
+pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
+pub use item::{Nclx, PrimaryItem};
