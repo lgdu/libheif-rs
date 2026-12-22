@@ -4,6 +4,7 @@
 use heif_core::Nclx;
 
 mod color;
+pub use color::rgba::RgbaImage;
 pub use color::wide::{WideFormat, WideImage};
 mod encode;
 pub use encode::{

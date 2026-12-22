@@ -3,6 +3,9 @@ use crate::boxes::{Reader, Result};
 use crate::{Boxes, FileType, ItemError as Error};
 use std::borrow::Cow;
 
+mod index;
+pub use index::{ImageIndex, ItemInfo, ItemReference};
+
 const MAX_ITEMS: usize = 1000;
 const MAX_EXTENTS: usize = 32;
 const MAX_ITEM_BYTES: usize = 256 << 20;
@@ -16,7 +19,8 @@ pub struct Nclx {
     pub full_range: bool,
 }
 
-/// The coded primary item, without decoding or applying transforms.
+/// The primary item or an image selected by [`ImageIndex::resolve`],
+/// without decoding or applying transforms.
 /// Contiguous file and idat ranges borrow the input. Disjoint ranges are
 /// assembled once, in extent order. Auxiliary and transformed images are
 /// explicitly identified so the decoder can decline unsupported layouts.
@@ -39,6 +43,9 @@ pub struct PrimaryItem<'a> {
     /// Horizontal and vertical spacing from the associated `pasp` property.
     /// Raw values are preserved, including zero. See [`Self::pixel_aspect_ratio_or_default`].
     pub pixel_aspect_ratio: Option<(u32, u32)>,
+    /// Type string in the auxiliary image property, without the terminator
+    /// or optional subtype bytes. Applies to this item, not its children.
+    pub auxiliary_type: Option<&'a [u8]>,
     pub has_auxiliary: bool,
     pub has_transform: bool,
 }
@@ -69,14 +76,16 @@ fn id_size(wide: bool) -> usize {
     if wide { 4 } else { 2 }
 }
 
-fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
+fn visit_items(
+    data: &[u8],
+    mut visit: impl FnMut(u8, usize, usize, Reader<'_>) -> Result<()>,
+) -> Result<()> {
     let mut r = Reader(data);
     let (v, _) = r.full(1, 0)?;
     let count = r.uint(id_size(v == 1))?;
     if count > MAX_ITEMS {
         return Err(Error::Limit);
     }
-    let mut kind = None;
     let mut seen = 0;
     for entry in children(r.0) {
         let entry = entry?;
@@ -86,8 +95,20 @@ fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
         seen += 1;
         let mut info = Reader(entry.payload);
         let (v, flags) = info.full(3, 1)?;
-        if info.uint(id_size(v == 3))? != id {
-            continue;
+        let id = info.uint(id_size(v == 3))?;
+        visit(v, flags, id, info)?;
+    }
+    if seen != count {
+        return Err(Error::Invalid("item count"));
+    }
+    Ok(())
+}
+
+fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
+    let mut kind = None;
+    visit_items(data, |v, flags, current, mut info| {
+        if current != id {
+            return Ok(());
         }
         if v < 2 || flags != 0 || info.uint(2)? != 0 {
             return Err(Error::Unsupported(
@@ -97,10 +118,8 @@ fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
         if kind.replace(info.fourcc()?).is_some() || !info.0.contains(&0) {
             return Err(Error::Invalid("primary item entry"));
         }
-    }
-    if seen != count {
-        return Err(Error::Invalid("item count"));
-    }
+        Ok(())
+    })?;
     kind.ok_or(Error::Missing("primary item entry"))
 }
 
@@ -122,10 +141,12 @@ fn auxiliary(data: &[u8], id: usize) -> Result<bool> {
             if from == to {
                 return Err(Error::Invalid("self reference"));
             }
-            if &reference.kind == b"auxl" && to == id {
+            if (&reference.kind == b"auxl" && to == id)
+                || (&reference.kind == b"prem" && from == id)
+            {
                 aux = true;
             }
-            if from == id && matches!(&reference.kind, b"dimg" | b"prem" | b"base") {
+            if from == id && matches!(&reference.kind, b"dimg" | b"base") {
                 return Err(Error::Unsupported("dependent primary item"));
             }
         }
@@ -232,6 +253,27 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
     result.ok_or(Error::Missing("primary item data"))
 }
 
+fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
+    FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
+    let mut m = Reader(required(file, b"meta")?);
+    m.full(0, 0)?;
+    let meta = m.0;
+    let mut handler = Reader(required(meta, b"hdlr")?);
+    handler.full(0, 0)?;
+    handler.take(4)?;
+    if &handler.fourcc()? != b"pict" {
+        return Err(Error::Unsupported("metadata handler"));
+    }
+    let mut pitm = Reader(required(meta, b"pitm")?);
+    let (v, _) = pitm.full(1, 0)?;
+    let id = pitm.uint(id_size(v == 1))?;
+    pitm.end()?;
+    if id == 0 {
+        return Err(Error::Invalid("primary id"));
+    }
+    Ok((meta, id))
+}
+
 impl<'a> PrimaryItem<'a> {
     /// Return the signalled pixel spacing, or square pixels when `pasp`
     /// is absent. Check for zero before dividing either component.
@@ -242,26 +284,15 @@ impl<'a> PrimaryItem<'a> {
     /// Resolve pitm, infe, iloc, iref and associated properties without
     /// walking dependency graphs or trusting file-supplied allocation sizes.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
-        FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
-        let mut m = Reader(required(file, b"meta")?);
-        m.full(0, 0)?;
-        let meta = m.0;
-        let mut handler = Reader(required(meta, b"hdlr")?);
-        handler.full(0, 0)?;
-        handler.take(4)?;
-        if &handler.fourcc()? != b"pict" {
-            return Err(Error::Unsupported("metadata handler"));
-        }
-        let mut pitm = Reader(required(meta, b"pitm")?);
-        let (v, _) = pitm.full(1, 0)?;
-        let id = pitm.uint(id_size(v == 1))?;
-        pitm.end()?;
-        if id == 0 {
-            return Err(Error::Invalid("primary id"));
-        }
+        let (meta, id) = metadata(file)?;
+        let kind = item_type(required(meta, b"iinf")?, id)?;
+        Self::resolve(file, meta, id, kind)
+    }
+
+    fn resolve(file: &'a [u8], meta: &'a [u8], id: usize, kind: [u8; 4]) -> Result<Self> {
         let mut item = Self {
             id: id as u32,
-            kind: item_type(required(meta, b"iinf")?, id)?,
+            kind,
             width: 0,
             height: 0,
             av1_config: None,
@@ -271,6 +302,7 @@ impl<'a> PrimaryItem<'a> {
             pixel_depths: None,
             color: None,
             pixel_aspect_ratio: None,
+            auxiliary_type: None,
             has_auxiliary: unique(meta, b"iref")?
                 .map(|d| auxiliary(d, id))
                 .transpose()?
@@ -374,6 +406,16 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate pixi"));
                     }
                     r.end()?;
+                }
+                b"auxC" => {
+                    r.full(0, 0)?;
+                    let end =
+                        r.0.iter()
+                            .position(|&c| c == 0)
+                            .ok_or(Error::Invalid("auxiliary type"))?;
+                    if end == 0 || self.auxiliary_type.replace(&r.0[..end]).is_some() {
+                        return Err(Error::Invalid("auxiliary type"));
+                    }
                 }
                 b"pasp" => {
                     let spacing = (r.uint(4)? as u32, r.uint(4)? as u32);

@@ -939,3 +939,22 @@ fn explicit_thread_budgets_preserve_native_and_wide_pixels() {
     assert_eq!(depth, 12);
     assert_eq!(dst, wide.bytes);
 }
+
+#[test]
+fn explicit_selection_never_falls_back_to_primary() {
+    use heif_heic::{decode_item, decode_item_planar};
+    let data = PROBES_12[0].file();
+    let id = PrimaryItem::parse(&data).unwrap().id;
+    assert_eq!(
+        decode_item(&data, id).unwrap().rgb,
+        decode(&data).unwrap().rgb
+    );
+    assert_eq!(
+        decode_item_planar(&data, id).unwrap().bytes,
+        decode_planar(&data).unwrap().bytes
+    );
+    for missing in [0, id + 1] {
+        assert!(decode_item(&data, missing).is_err());
+        assert!(decode_item_planar(&data, missing).is_err());
+    }
+}

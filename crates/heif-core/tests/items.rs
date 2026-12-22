@@ -279,3 +279,6 @@ fn pixel_spacing_requires_a_valid_associated_property() {
         assert_eq!(PrimaryItem::parse(&file).unwrap_err(), expected);
     }
 }
+
+#[path = "items/index.rs"]
+mod index;

@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Read-only index for a single file's image collection.
+use super::{
+    Error, MAX_ITEMS, PrimaryItem, Reader, Result, children, id_size, metadata, required, unique,
+    visit_items,
+};
+
+/// One item in the file's item information table (`iinf`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemInfo {
+    pub id: u32,
+    pub kind: [u8; 4],
+    pub hidden: bool,
+    pub protected: bool,
+    /// A recognised image kind, regardless of local decoder support.
+    pub is_image: bool,
+    /// This item is the source of a `thmb` reference.
+    pub is_thumbnail: bool,
+    /// This item is the source of an `auxl` reference.
+    pub is_auxiliary: bool,
+}
+
+impl ItemInfo {
+    /// A visible image that is neither a thumbnail nor an auxiliary image.
+    pub fn is_top_level(&self) -> bool {
+        self.is_image && !self.hidden && !self.is_thumbnail && !self.is_auxiliary
+    }
+}
+
+/// One directed item reference. For `thmb` and `auxl`, `from` is the child
+/// and `to` is the image to which the child is attached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemReference {
+    pub kind: [u8; 4],
+    pub from: u32,
+    pub to: u32,
+}
+
+// Store only the validated span of each iref child box. Up to 1000 groups
+// of 1000 target IDs need no per-edge allocations.
+#[derive(Debug)]
+struct Group<'a> {
+    kind: [u8; 4],
+    from: u32,
+    width: usize,
+    targets: &'a [u8],
+}
+
+impl Group<'_> {
+    fn edges(&self) -> impl Iterator<Item = ItemReference> + '_ {
+        self.targets.chunks_exact(self.width).map(|target| {
+            let mut bytes = [0; 4];
+            bytes[4 - self.width..].copy_from_slice(target);
+            ItemReference {
+                kind: self.kind,
+                from: self.from,
+                to: u32::from_be_bytes(bytes),
+            }
+        })
+    }
+}
+
+/// A bounded index of items, image roles and references in an in-memory file.
+/// Parsing does not read image extents, decode pixels or follow dependencies.
+/// Image data and properties are checked on demand by [`Self::resolve`].
+#[derive(Debug)]
+pub struct ImageIndex<'a> {
+    file: &'a [u8],
+    meta: &'a [u8],
+    primary_id: u32,
+    items: Vec<ItemInfo>,
+    groups: Vec<Group<'a>>,
+}
+
+impl<'a> ImageIndex<'a> {
+    /// Index version 2/3 item descriptions with 16- or 32-bit IDs. A visible
+    /// primary image is required. Duplicate IDs and dangling references fail.
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        let (meta, primary_id) = metadata(file)?;
+        let mut index = Self {
+            file,
+            meta,
+            primary_id: primary_id as u32,
+            items: Vec::new(),
+            groups: Vec::new(),
+        };
+        visit_items(required(meta, b"iinf")?, |v, flags, id, mut r| {
+            if v < 2 {
+                return Err(Error::Unsupported("legacy item information"));
+            }
+            if id == 0 {
+                return Err(Error::Invalid("item id"));
+            }
+            let protected = r.uint(2)? != 0;
+            let kind = r.fourcc()?;
+            let name_end =
+                r.0.iter()
+                    .position(|&b| b == 0)
+                    .ok_or(Error::Invalid("item name"))?;
+            // As in libheif's ImageItem::alloc_for_infe_box. The MIME
+            // content type follows the null-terminated item name.
+            let is_image = match &kind {
+                b"mime" => r.0[name_end + 1..].starts_with(b"image/jpeg\0"),
+                b"av01" | b"hvc1" | b"avc1" | b"vvc1" | b"jpeg" | b"j2k1" | b"lhv1" | b"unci"
+                | b"mski" | b"grid" | b"iovl" | b"iden" | b"tili" => true,
+                _ => false,
+            };
+            index.items.try_reserve(1).map_err(|_| Error::Limit)?;
+            index.items.push(ItemInfo {
+                id: id as u32,
+                kind,
+                hidden: flags != 0,
+                protected,
+                is_image,
+                is_thumbnail: false,
+                is_auxiliary: false,
+            });
+            Ok(())
+        })?;
+        index.items.sort_unstable_by_key(|item| item.id);
+        if index.items.windows(2).any(|pair| pair[0].id == pair[1].id) {
+            return Err(Error::Invalid("duplicate item id"));
+        }
+        let primary = index
+            .item(index.primary_id)
+            .ok_or(Error::Missing("primary item entry"))?;
+        if !primary.is_image || primary.hidden {
+            return Err(Error::Invalid("primary image"));
+        }
+        if let Some(iref) = unique(meta, b"iref")? {
+            index.read_references(iref)?;
+        }
+        Ok(index)
+    }
+
+    fn read_references(&mut self, data: &'a [u8]) -> Result<()> {
+        let mut r = Reader(data);
+        let (version, _) = r.full(1, 0)?;
+        let width = id_size(version == 1);
+        for child in children(r.0) {
+            let child = child?;
+            let mut r = Reader(child.payload);
+            let from = r.uint(width)? as u32;
+            let count = r.uint(2)?;
+            if count == 0 {
+                return Err(Error::Invalid("empty item reference"));
+            }
+            if count > MAX_ITEMS {
+                return Err(Error::Limit);
+            }
+            let group = Group {
+                kind: child.kind,
+                from,
+                width,
+                targets: r.take(count * width)?,
+            };
+            r.end()?;
+            let source = self
+                .position(from)
+                .ok_or(Error::Invalid("reference source"))?;
+            let thumbnail = &child.kind == b"thmb";
+            let auxiliary = &child.kind == b"auxl";
+            for edge in group.edges() {
+                if edge.from == edge.to {
+                    return Err(Error::Invalid("self reference"));
+                }
+                let target = self
+                    .item(edge.to)
+                    .ok_or(Error::Invalid("reference target"))?;
+                if (thumbnail || auxiliary) && (!self.items[source].is_image || !target.is_image) {
+                    return Err(Error::Invalid("image reference"));
+                }
+            }
+            self.items[source].is_thumbnail |= thumbnail;
+            self.items[source].is_auxiliary |= auxiliary;
+            self.groups.try_reserve(1).map_err(|_| Error::Limit)?;
+            self.groups.push(group);
+        }
+        // Resolve classification only after scanning every group, so a
+        // thumbnail chain is rejected regardless of box order.
+        for edge in self.references().filter(|e| &e.kind == b"thmb") {
+            if self.item(edge.to).is_some_and(|item| item.is_thumbnail) {
+                return Err(Error::Invalid("thumbnail of thumbnail"));
+            }
+        }
+        Ok(())
+    }
+
+    fn position(&self, id: u32) -> Option<usize> {
+        self.items.binary_search_by_key(&id, |item| item.id).ok()
+    }
+
+    /// All items, including metadata, in ascending item ID order.
+    pub fn items(&self) -> &[ItemInfo] {
+        &self.items
+    }
+
+    /// Look up an image or non-image item by ID.
+    pub fn item(&self, id: u32) -> Option<&ItemInfo> {
+        self.position(id).map(|i| &self.items[i])
+    }
+
+    /// Images in ascending ID order, including hidden and attached pictures.
+    pub fn images(&self) -> impl Iterator<Item = &ItemInfo> {
+        self.items.iter().filter(|item| item.is_image)
+    }
+
+    /// Visible standalone images, in ascending ID order.
+    pub fn top_level_images(&self) -> impl Iterator<Item = &ItemInfo> {
+        self.items.iter().filter(|item| item.is_top_level())
+    }
+
+    /// The ID selected by `pitm`.
+    pub fn primary_id(&self) -> u32 {
+        self.primary_id
+    }
+
+    /// References in file order. Repeated targets are preserved.
+    pub fn references(&self) -> impl Iterator<Item = ItemReference> + '_ {
+        self.groups.iter().flat_map(Group::edges)
+    }
+
+    /// IDs of thumbnails attached to `id`, in reference order.
+    pub fn thumbnails(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        self.references()
+            .filter(move |e| &e.kind == b"thmb" && e.to == id)
+            .map(|e| e.from)
+    }
+
+    /// IDs of auxiliary images attached to `id`, including alpha and depth.
+    pub fn auxiliary_images(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        self.references()
+            .filter(move |e| &e.kind == b"auxl" && e.to == id)
+            .map(|e| e.from)
+    }
+
+    /// Resolve the primary image with the same limits as [`PrimaryItem::parse`].
+    pub fn primary(&self) -> Result<PrimaryItem<'a>> {
+        self.resolve(self.primary_id)
+    }
+
+    /// Copy the complete file, changing only the primary item ID in `pitm`.
+    /// The input is untouched. The new primary must be a visible, unprotected,
+    /// independent AV1 or HEVC image that fits the original 16- or 32-bit field.
+    /// Outgoing references (including unknown kinds) and auxiliary images are
+    /// unsupported. Checks item locations and configuration headers without decoding
+    /// the bitstream or rewriting any other boxes. Files over 256 MiB are not
+    /// copied.
+    pub fn file_with_primary(&self, id: u32) -> Result<Vec<u8>> {
+        if self.file.len() > super::MAX_ITEM_BYTES {
+            return Err(Error::Limit);
+        }
+        let info = self.item(id).ok_or(Error::Missing("image item"))?;
+        if !info.is_top_level() || info.protected || !matches!(&info.kind, b"av01" | b"hvc1") {
+            return Err(Error::Unsupported("primary image candidate"));
+        }
+        // The meaning of an unknown outgoing reference may include a
+        // dependency. Incoming references from thumbnails are harmless.
+        if self.references().any(|edge| edge.from == id) {
+            return Err(Error::Unsupported("primary image references"));
+        }
+        // metadata() already validated this full box and its exact ID length.
+        let field = &required(self.meta, b"pitm")?[4..];
+        if field.len() == 2 && id > u16::MAX as u32 {
+            return Err(Error::Unsupported("primary id width"));
+        }
+        let image = self.resolve(id)?;
+        if image.has_auxiliary || image.auxiliary_type.is_some() {
+            return Err(Error::Unsupported("primary image with auxiliary"));
+        }
+        match (&image.kind, image.av1_config, image.hevc_config) {
+            (b"av01", Some([0x81, _, _, _, ..]), None) => {}
+            (b"hvc1", None, Some(config)) if config.len() >= 23 && config[0] == 1 => {}
+            _ => return Err(Error::Invalid("primary image configuration")),
+        }
+        // Disjoint extents may have been assembled temporarily.
+        drop(image);
+        // field is a subslice of the original file, including for extended boxes.
+        let start = field.as_ptr().addr() - self.file.as_ptr().addr();
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(self.file.len())
+            .map_err(|_| Error::Limit)?;
+        copy.extend_from_slice(self.file);
+        copy[start..start + field.len()].copy_from_slice(&id.to_be_bytes()[4 - field.len()..]);
+        Ok(copy)
+    }
+
+    /// Resolve one image by ID. Explicit selection also permits hidden images.
+    /// The result borrows the file, so it may outlive this index. Protected
+    /// items and dependent images are unsupported. No references are followed
+    /// or composited. The caller must still check the codec and transforms.
+    pub fn resolve(&self, id: u32) -> Result<PrimaryItem<'a>> {
+        let item = self.item(id).ok_or(Error::Missing("image item"))?;
+        if !item.is_image || item.protected {
+            return Err(Error::Unsupported("non-image or protected item"));
+        }
+        PrimaryItem::resolve(self.file, self.meta, id as usize, item.kind)
+    }
+}

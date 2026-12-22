@@ -12,6 +12,8 @@ use std::fmt;
 #[cfg(feature = "encode")]
 mod encoder;
 mod native;
+#[path = "../../native/rgba.rs"]
+mod rgba;
 #[cfg(feature = "encode")]
 pub use encoder::{
     EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
@@ -19,6 +21,8 @@ pub use encoder::{
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::EncodeMode;
+pub use heif_pixels::RgbaImage;
+pub use rgba::{decode_rgba, decode_rgba_with_threads};
 
 pub use heif_pixels::{
     ChromaFilter, Format, Image, MAX_PIXELS, PixelError, PlanarImage, PlanarInfo, PlaneView,
@@ -59,6 +63,18 @@ impl std::error::Error for DecodeError {}
 /// RGB8 conversion does not apply HDR tone mapping.
 pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
+}
+
+/// Decode a selected opaque, independently coded image or thumbnail to
+/// RGB8, using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// Unknown IDs never fall back to the primary image.
+pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
+    Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(false))??.into_rgb())
+}
+
+/// Decode a selected image by ID, retaining native precision and sampling.
+pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeError> {
+    Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(true))??.into_planar())
 }
 
 /// Decode with an explicit dav1d thread budget (1 to 64).
@@ -176,22 +192,57 @@ fn run_with<T>(
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
+    with_selected(data, None, threads, timing, consume)
+}
+
+fn with_selected<T>(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    consume: impl FnOnce(native::Planes<'_>) -> T,
+) -> Result<T, DecodeError> {
     use DecodeError::*;
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
     }
+    check_brand(data)?;
+    // The primary path retains the allocation-free lookup. Only explicit
+    // selection builds an index and validates the complete item list.
+    let item = match id {
+        Some(id) => heif_core::ImageIndex::parse(data).and_then(|index| index.resolve(id)),
+        None => PrimaryItem::parse(data),
+    }
+    .map_err(Container)?;
+    if item.has_auxiliary {
+        return Err(Unsupported("auxiliary image"));
+    }
+    with_coded(item, threads, timing, consume)
+}
+
+fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
+    use DecodeError::*;
     let ty = FileType::parse(data).map_err(|_| Invalid("file type"))?;
     if &ty.major_brand == b"avis"
         || (&ty.major_brand != b"avif" && !ty.compatible_brands().any(|b| &b == b"avif"))
     {
         return Err(Unsupported("brand"));
     }
-    let item = PrimaryItem::parse(data).map_err(Container)?;
+    Ok(())
+}
+
+fn with_coded<T>(
+    item: PrimaryItem<'_>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    consume: impl FnOnce(native::Planes<'_>) -> T,
+) -> Result<T, DecodeError> {
+    use DecodeError::*;
     if &item.kind != b"av01" {
         return Err(Unsupported("primary item type"));
     }
-    if item.has_transform || item.has_auxiliary {
-        return Err(Unsupported("transform or auxiliary image"));
+    if item.has_transform {
+        return Err(Unsupported("transform"));
     }
     if item.width.checked_mul(item.height).ok_or(Limit)? > MAX_PIXELS {
         return Err(Limit);
