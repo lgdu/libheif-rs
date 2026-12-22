@@ -83,15 +83,15 @@ struct Task {
              name != "avif-encode" && name != "avif-decode")) {
             throw BenchError("invalid worker arguments");
         }
-        if (mode == "verify420" || mode == "verify-native") {
-            if (encoding() || fd < 0 || width <= 0 || height <= 0 ||
+        if (mode == "verify420" || mode == "verify-native" || mode == "planar") {
+            if (encoding() || (mode != "planar" && fd < 0) || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
-                throw BenchError("invalid plane verification request");
+                throw BenchError("invalid planar decode request");
             }
-        } else if (mode == "main10" || mode == "main10-limited") {
+        } else if (heic_fixture()) {
             if (name != "heic-encode" || fd < 0 || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
-                throw BenchError("invalid Main10 fixture request");
+                throw BenchError("invalid HEIC fixture request");
             }
         } else if (mode == "limited") {
             if (!encoding() || fd < 0 || width <= 0 || height <= 0 ||
@@ -104,6 +104,13 @@ struct Task {
         }
     }
 
+    bool heic_fixture() const {
+        return mode == "main10" || mode == "main10-limited" ||
+               mode == "gray" || mode == "gray-limited" ||
+               mode == "gray10" || mode == "gray10-limited" ||
+               mode == "422" || mode == "422-limited" ||
+               mode == "422p10" || mode == "422p10-limited";
+    }
     bool hevc() const { return name.compare(0, 4, "heic") == 0; }
     bool encoding() const { return name.compare(5, 6, "encode") == 0; }
     size_t i420_size() const { return static_cast<size_t>(width) * height * 3 / 2; }

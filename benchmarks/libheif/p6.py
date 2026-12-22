@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Reproduce the paired P6 measurements with generated inputs only."""
 import argparse
+import concurrent.futures
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +24,7 @@ PICTURES = (
     (1921, 1081, "gradient"),
 )
 SMALL = ((1, 1), (32, 32), (49, 98), (63, 64))
+NEW_LAYOUTS = ("gray", "gray10le", "yuv422p", "yuv422p10le")
 
 
 def convert(fmt, w, h, pattern, output, stdout=None):
@@ -30,6 +33,13 @@ def convert(fmt, w, h, pattern, output, stdout=None):
     colors = ("tv", "bt709", "bt709", "bt709") if limited else (
         "pc", "bt601", "smpte170m", "iec61966-2-1")
     level, matrix, space, trc = colors
+    # swscale may expand grayscale to full range even for a TV-range
+    # request. Derive Y in the desired range before discarding chroma.
+    pixel_filter = {
+        "gray": "format=yuv420p,extractplanes=y",
+        "gray10le": "format=yuv420p10le,extractplanes=y",
+        "gray10be": "format=yuv420p10be,extractplanes=y",
+    }.get(fmt, f"format={fmt}")
     with tempfile.TemporaryFile() as rgb:
         run.pattern(rgb, (w, h), "noise" if pattern == "noise" else "gradient")
         rgb.seek(0)
@@ -37,7 +47,7 @@ def convert(fmt, w, h, pattern, output, stdout=None):
             "ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo",
             "-pixel_format", "rgb24", "-video_size", f"{w}x{h}", "-i", "pipe:0",
             "-frames:v", "1", "-filter_threads", "1", "-vf",
-            f"scale=in_range=pc:out_range={level}:out_color_matrix={matrix},format={fmt},"
+            f"scale=in_range=pc:out_range={level}:out_color_matrix={matrix},{pixel_filter},"
             f"setparams=range={level}:color_primaries=bt709:color_trc={trc}:colorspace={space}",
             "-color_range", level, "-colorspace", space, "-color_trc", trc,
             "-color_primaries", "bt709", *output,
@@ -52,9 +62,17 @@ def avif(path, fmt, w, h, pattern):
 
 
 def heic10(path, w, h, pattern):
-    """Generate a 10-bit HEIC with the pinned reference encoder, outside timing."""
-    fmt = "yuv420p10le" if sys.byteorder == "little" else "yuv420p10be"
-    mode = "main10-limited" if pattern == "limited" else "main10"
+    heic(path, "yuv420p10le", w, h, pattern)
+
+
+def heic(path, fmt, w, h, pattern):
+    """Generate a HEIC with the pinned reference encoder, outside timing."""
+    mode = {"yuv420p10le": "main10", "gray": "gray", "gray10le": "gray10",
+            "yuv422p": "422", "yuv422p10le": "422p10"}[fmt]
+    if pattern == "limited":
+        mode += "-limited"
+    if sys.byteorder == "big":
+        fmt = fmt.replace("10le", "10be")
     args = SimpleNamespace(threads=1, quality=80, warnings=set())
     with tempfile.TemporaryFile() as yuv:
         convert(fmt, w, h, pattern, ["-f", "rawvideo", "-threads", "1", "pipe:1"], yuv)
@@ -65,9 +83,13 @@ def heic10(path, w, h, pattern):
 def prepare(directory, suite="first"):
     if suite == "first":
         formats = (("avif", "yuv420p10le", PICTURES), ("avif", "yuv444p", PICTURES))
-    else:
+    elif suite == "second":
         formats = (("heic", "yuv420p10le", PICTURES), ("avif", "yuv444p10le", PICTURES),
                    ("avif", "yuv444p", ((1920, 1080, "noise"),)))
+    else:
+        formats = [(codec, fmt, PICTURES) for codec in ("heic", "avif") for fmt in NEW_LAYOUTS]
+        formats += [("heic", "yuv420p10le", PICTURES), ("avif", "yuv420p10le", PICTURES),
+                    ("avif", "yuv444p10le", PICTURES)]
     for codec, fmt, pictures in formats:
         for w, h, pattern in pictures:
             name = f"{fmt}-{w}x{h}-{pattern}"
@@ -77,14 +99,19 @@ def prepare(directory, suite="first"):
             group.mkdir()
             file = group / f"picture.{codec}"
             if codec == "heic":
-                heic10(file, w, h, pattern)
+                heic(file, fmt, w, h, pattern)
             else:
                 avif(file, fmt, w, h, pattern)
-            yield name, codec + "-decode", ["--corpus", group], {
+            spec = {
                 "width": w, "height": h, "format": fmt,
                 "nclx": [1, 1, 1, 0] if pattern == "limited" else [1, 13, 6, 1],
                 "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
             }
+            if suite != "third" or fmt in NEW_LAYOUTS:
+                yield name, codec + "-decode", ["--corpus", group], spec
+            if suite == "third" and "10" in fmt:
+                yield "planar-" + name, codec + "-decode", ["--corpus", group, "--planar"], spec
+                yield "borrowed-" + name, codec + "-decode", ["--corpus", group, "--borrowed"], spec
     if suite != "first":
         return
     for w, h in SMALL:
@@ -93,19 +120,25 @@ def prepare(directory, suite="first"):
         }
 
 
-def measure(output, name, case, options, spec, batch, runs=7):
+def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
     path = output / f"{name}-{batch}.json"
     if "sha256" in spec:
         source, = options[1].iterdir()
         if hashlib.sha256(source.read_bytes()).hexdigest() != spec["sha256"]:
             raise RuntimeError(f"changed input for {name}")
     print(name, "batch", batch, flush=True)
-    subprocess.run([
+    affinity = [] if cpu is None else ["taskset", "-c", str(cpu)]
+    subprocess.run([*affinity,
         sys.executable, run.__file__, "--compare-rust", "--case", case, *options,
         "--threads", "1", "--quality", "80", "--warmup", "2", "--runs", str(runs),
         "--output", path,
     ], check=True)
     report = json.loads(path.read_text(encoding="utf-8"))
+    if cpu is not None and report["system"]["cpu_affinity"] != [cpu]:
+        raise RuntimeError(f"unexpected CPU affinity for {name}")
+    pixels = "borrowed" if "--borrowed" in options else "planar" if "--planar" in options else "RGB8"
+    if report["settings"]["pixels"] != pixels:
+        raise RuntimeError(f"unexpected output for {name}")
     sample, = report["measurements"][case]
     if any(sample[key] != value for key, value in spec.items() if key != "sha256"):
         raise RuntimeError(f"unexpected sample properties for {name}")
@@ -117,6 +150,34 @@ def measure(output, name, case, options, spec, batch, runs=7):
     for key in ("speedup", "peak_reduction_fraction", "time_pass", "heap_pass", "passed"):
         row[key] = stats[key]
     return row
+
+
+def batches(output, groups, cpus):
+    # Assign by input file, never by decoder or output type. A lane executes
+    # sequentially, including paired warmups, and both batches keep placement.
+    lanes = [[] for _ in cpus]
+    files = {}
+    for group in groups:
+        path = group[2][1]
+        index = files.setdefault(path, len(files))
+        lanes[index % len(cpus)].append(group)
+
+    def lane(cpu, jobs, batch):
+        return [measure(output, *job, batch, cpu=cpu) for job in jobs]
+
+    with (output / "summary.csv").open("x", encoding="utf-8", newline="") as out, \
+            concurrent.futures.ThreadPoolExecutor(max_workers=len(cpus)) as pool:
+        writer = None
+        for batch in (1, 2):
+            futures = [pool.submit(lane, cpu, jobs, batch) for cpu, jobs in zip(cpus, lanes)]
+            results = {row["name"]: row for future in futures for row in future.result()}
+            for name, *_ in groups:
+                row = results[name]
+                if writer is None:
+                    writer = csv.DictWriter(out, fieldnames=list(row))
+                    writer.writeheader()
+                writer.writerow(row)
+            out.flush()
 
 
 def quantiles(report):
@@ -135,11 +196,23 @@ def quantiles(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new results directory")
-    parser.add_argument("--suite", choices=("first", "second"), default="first",
-                        help="second tests 10-bit HEIC 420, 10-bit AVIF 444 and 8-bit AVIF 444 noise")
+    parser.add_argument("--suite", choices=("first", "second", "third"), default="first",
+                        help="second tests 10-bit HEIC 420, AVIF 444 and 8-bit noise; "
+                             "third tests monochrome, 422 and all 10-bit planar outputs")
     parser.add_argument("--tail-runs", type=int, default=0,
                         help="additional paired runs on the second suite's 8-bit AVIF noise image")
+    parser.add_argument("--cpus", help="optional comma-separated CPU IDs for independent input "
+                        "files in suite three, e.g. 1,2,4. Default: sequential, inherit affinity")
     args = parser.parse_args()
+    cpus = [None]
+    if args.cpus is not None:
+        try:
+            cpus = [int(s) for s in args.cpus.split(",")]
+        except ValueError:
+            parser.error("--cpus requires comma-separated CPU IDs")
+        if (args.suite != "third" or len(set(cpus)) != len(cpus)
+                or not set(cpus) <= os.sched_getaffinity(0)):
+            parser.error("--cpus requires --suite third and distinct, available CPUs")
     if args.tail_runs and (args.suite != "second" or args.tail_runs < 1):
         parser.error("--tail-runs requires a positive count and --suite second")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -150,16 +223,7 @@ def main():
             "inputs": {name: spec for name, _, _, spec in groups},
         }
         (args.output / "inputs.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        with (args.output / "summary.csv").open("x", encoding="utf-8", newline="") as out:
-            writer = None
-            for batch in (1, 2):
-                for group in groups:
-                    row = measure(args.output, *group, batch)
-                    if writer is None:
-                        writer = csv.DictWriter(out, fieldnames=list(row))
-                        writer.writeheader()
-                    writer.writerow(row)
-                    out.flush()
+        batches(args.output, groups, cpus)
         if args.tail_runs:
             noise, = (group for group in groups if group[3].get("format") == "yuv444p")
             measure(args.output, *noise, "tail", runs=args.tail_runs)

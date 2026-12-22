@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use heif_avif::{DecodeError, Format, decode, decode_planar, decode_with_threads};
+use heif_avif::{
+    DecodeError, Format, PlaneView, decode, decode_planar, decode_with_threads, with_decoded_planes,
+};
 use heif_core::{Nclx, PrimaryItem};
 use std::borrow::Cow;
 
@@ -94,9 +96,42 @@ fn reject_incomplete_input_and_recover_from_codec_errors() {
 }
 
 // FFmpeg 7.1.5/libaom 3.12.1, RGB24 byte i = (i * 57) % 256, 5x3.
-// -pix_fmt yuv420p10le, yuv444p or yuv444p10le -c:v libaom-av1 -cpu-used 6 -threads 1
+// -pix_fmt gray, gray10le, yuv420p10le, yuv422p, yuv422p10le, yuv444p
+// or yuv444p10le -c:v libaom-av1 -cpu-used 6 -threads 1
 // -still-picture 1. Reference RGB24 from libheif 1.23.7 + dav1d 1.5.1,
 // visible raw YUV planes from FFmpeg without color conversion.
+fn i400() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413141",
+        "000000f76d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "00011f000000260000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006869707270000000496970636f00",
+        "000014697370650000000000000005000000030000000e706978690000000001",
+        "080000000c6176314381001c0000000013636f6c726e636c7800020002000280",
+        "0000001769706d610000000000000001000104010283040000002e6d6461740a",
+        "05180864daa0321d1800000145c476fa3c6bc254b915ac6c051512444cc55474",
+        "e9936f3c23"
+    ))
+}
+
+fn i400p10() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413141",
+        "000000f76d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "00011f000000260000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006869707270000000496970636f00",
+        "000014697370650000000000000005000000030000000e706978690000000001",
+        "0a0000000c6176314381005c0000000013636f6c726e636c7800020002000280",
+        "0000001769706d610000000000000001000104010283040000002e6d6461740a",
+        "05180864dea0321d1800000145c476fa3c6bc254b915ac6c051512444cab6342",
+        "33f6d7ff20"
+    ))
+}
+
 fn i420p10() -> Vec<u8> {
     hex(concat!(
         "00000020667479706176696600000000617669666d6966316d6961664d413142",
@@ -110,6 +145,38 @@ fn i420p10() -> Vec<u8> {
         "02000000001769706d61000000000000000100010401028304000000346d6461",
         "740a05180864dc043223180000005175c04008772883018a4c87de68e0a1f6de",
         "20fffc2d8bc1ef2d34ea8e94ec"
+    ))
+}
+
+fn i422() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413142",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "000121000000310000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0808080000000c617631438140080000000013636f6c726e636c780002000200",
+        "02000000001769706d61000000000000000100010401028304000000396d6461",
+        "740a05580864d8103228180000005175c04041fcc9ddd498180023b3b6fa0d3b",
+        "7418b112ef46e2f60c5c0e27294b5283a308"
+    ))
+}
+
+fn i422p10() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413142",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "000121000000310000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0a0a0a0000000c617631438140480000000013636f6c726e636c780002000200",
+        "02000000001769706d61000000000000000100010401028304000000396d6461",
+        "740a05580864dc083228180000005175c04041fcc9ddd498180023b3b6fa0d3b",
+        "7418b112ef46e2f60c5c0e27294b5283a308"
     ))
 }
 
@@ -151,10 +218,38 @@ fn i444p10() -> Vec<u8> {
 fn decode_extended_formats_at_odd_sizes() {
     for (data, format, yuv, rgb) in [
         (
+            i400(),
+            Format::I400,
+            "2cbe882fbb7b2ebc833cc08f38c08b",
+            "2c2c2cbebebe8888882f2f2fbbbbbb7b7b7b2e2e2ebcbcbc8383833c3c3cc0c0c08f8f8f383838c0c0c08b8b8b",
+        ),
+        (
+            i400p10(),
+            Format::I400p10,
+            "b300f7022402c100ef02ed01bb00ec020802ee00fc023c02e500fc023102",
+            "2c2c2cbdbdbd898989303030bbbbbb7b7b7b2e2e2ebbbbbb8282823b3b3bbfbfbf8f8f8f393939bfbfbf8c8c8c",
+        ),
+        (
             i420p10(),
             Format::I420p10,
             "f900d5020902ea00d0023102ed00e7020602fe00c0022c02e400a5023a02b901a202ce01a001ac014e02ba01ba01ba01ba01ba01ba01",
             "1a4b12a5d69d6984d7153083a3d3a675a66d16470eaac4ff6883d61b4a1e9fd28a73a75f14460597c988779abb",
+        ),
+        (
+            i422(),
+            Format::I422,
+            "3eb68239b48c3bb9813fb18b39a98e75a76ea4696d6f6790686b70696b70696b70",
+            "0f4e1f9cdaac6487d40e327fa6d49b6c96da0d377ba4e097629e561d4b1097d69a6ba96d0e4b0091ce807a9ab4",
+        ),
+        (
+            i422p10(),
+            Format::I422p10,
+            concat!(
+                "f900d5020902ea00d0023102ed00e7020602fe00c0022c02e400a5023a02",
+                "d1019d02b8018e02a401b401be019e013c02a301ae01be01a401ae01be01",
+                "a401ae01be01"
+            ),
+            "104d1e9cd8a96486d5103381a5d49b6c96d90d377aa5e097639e561d4c1196d4996ba96e0f4a0092cd81799bb2",
         ),
         (
             i444(),
@@ -186,7 +281,7 @@ fn decode_extended_formats_at_odd_sizes() {
                 primaries: 2,
                 transfer: 2,
                 matrix: 2,
-                full_range: false,
+                full_range: matches!(format, Format::I400 | Format::I400p10),
             }
         );
         assert_eq!(single.source_color, planar.source_color);
@@ -249,15 +344,32 @@ fn decode_identity_matrix_10bit() {
 
 #[test]
 fn verify_pixel_depths_and_optional_pixi() {
-    for (mut data, format) in [(i420p10(), Format::I420p10), (i444p10(), Format::I444p10)] {
+    for (mut data, format) in [
+        (i400p10(), Format::I400p10),
+        (i420p10(), Format::I420p10),
+        (i422p10(), Format::I422p10),
+        (i444p10(), Format::I444p10),
+    ] {
         let pixi = field(&data, b"pixi");
-        data[pixi + 6] = 8;
+        data[pixi + 4 + format.plane_count()] = 8;
         assert_eq!(
             decode(&data).unwrap_err(),
             DecodeError::Unsupported("pixel depth")
         );
         data[pixi - 4..pixi].copy_from_slice(b"free");
         assert_eq!(decode_planar(&data).unwrap().format, format);
+    }
+}
+
+#[test]
+fn require_one_pixi_channel_for_monochrome_and_three_for_color() {
+    for (mut data, profile, flags) in [(i400(), 2, 0x08), (i422(), 0, 0x1c)] {
+        let config = field(&data, b"av1C");
+        data[config + 1..config + 3].copy_from_slice(&[profile << 5, flags]);
+        assert_eq!(
+            decode_planar(&data).unwrap_err(),
+            DecodeError::Unsupported("pixel depth")
+        );
     }
 }
 
@@ -270,10 +382,14 @@ fn reject_unsupported_av1_configurations() {
         (1, 0x0c), // 4:2:0 in profile 1
         (0, 0x40), // 10-bit 4:4:4 in profile 0
         (1, 0x4c), // 10-bit 4:2:0 in profile 1
-        (2, 0x08), // 4:2:2
+        (0, 0x08), // 4:2:2 in profile 0
+        (1, 0x48), // 10-bit 4:2:2 in profile 1
+        (1, 0x1c), // monochrome in profile 1
+        (0, 0x10), // monochrome without the inferred subsampling flags
+        (2, 0x7c), // 12-bit monochrome
         (2, 0x6c), // 12-bit 4:2:0
+        (2, 0x68), // 12-bit 4:2:2
         (2, 0x60), // 12-bit 4:4:4
-        (0, 0x1c), // monochrome
     ] {
         data[config + 1] = profile << 5;
         data[config + 2] = flags;
@@ -287,8 +403,14 @@ fn reject_unsupported_av1_configurations() {
 #[test]
 fn verify_coded_layout_depth_and_chroma_position() {
     // av1C and pixi agree with each other but differ from the coded frame
-    // in either depth or sampling. Check both directions for 10-bit 4:4:4.
+    // in either depth or sampling.
     for (mut data, profile, flags, depth) in [
+        (i400(), 0, 0x5c, 10),
+        (i400p10(), 0, 0x1c, 8),
+        (i422(), 2, 0x48, 10),
+        (i422p10(), 2, 0x08, 8),
+        (i422p10(), 0, 0x4c, 10),
+        (i420p10(), 2, 0x48, 10),
         (i420p10(), 0, 0x0c, 8),
         (i444(), 0, 0x0c, 8),
         (i444p10(), 0, 0x4c, 10),
@@ -299,7 +421,8 @@ fn verify_coded_layout_depth_and_chroma_position() {
         let config = field(&data, b"av1C");
         let pixi = field(&data, b"pixi");
         data[config + 1..config + 3].copy_from_slice(&[profile << 5, flags]);
-        data[pixi + 5..pixi + 8].fill(depth);
+        let channels = usize::from(data[pixi + 4]);
+        data[pixi + 5..pixi + 5 + channels].fill(depth);
         assert_eq!(
             decode_planar(&data).unwrap_err(),
             DecodeError::Invalid("av1C and coded format")
@@ -320,8 +443,8 @@ fn verify_coded_layout_depth_and_chroma_position() {
 }
 
 #[test]
-fn verify_444_chroma_position() {
-    for mut data in [i444(), i444p10()] {
+fn ignore_non_reserved_chroma_positions_outside_420() {
+    for mut data in [i400(), i400p10(), i422(), i422p10(), i444(), i444p10()] {
         let config = field(&data, b"av1C");
         let expected = decode_planar(&data).unwrap();
         let rgb = decode(&data).unwrap().rgb;
@@ -342,14 +465,10 @@ fn verify_444_chroma_position() {
 }
 
 #[test]
-fn reject_unsupported_coded_planes_despite_valid_444_metadata() {
-    // Same 5x3 FFmpeg source, with yuv422p10le and gray10le packets.
+fn reject_inconsistent_coded_planes_despite_valid_444_metadata() {
     // The 4:4:4 metadata must never dictate how dav1d planes are read.
-    for packet in [
-        "0a05580864dc083228180000005175c04041fcc9ddd498180023b3b6fa0d3b7418b112ef46e2f60c5c0e27294b5283a308",
-        "0a05180864dea0321d1800000145c476fa3c6bc254b915ac6c051512444cab634233f6d7ff20",
-    ] {
-        let packet = hex(packet);
+    for input in [i422p10(), i400p10()] {
+        let packet = &input[field(&input, b"mdat")..];
         let mut data = i444p10();
         let extent_len = field(&data, b"iloc") + 18;
         let mdat = field(&data, b"mdat");
@@ -357,10 +476,119 @@ fn reject_unsupported_coded_planes_despite_valid_444_metadata() {
         data[extent_len..extent_len + 4].copy_from_slice(&len.to_be_bytes());
         data[mdat - 8..mdat - 4].copy_from_slice(&(len + 8).to_be_bytes());
         data.truncate(mdat);
-        data.extend_from_slice(&packet);
+        data.extend_from_slice(packet);
         assert_eq!(
             decode_planar(&data).unwrap_err(),
-            DecodeError::Unsupported("AV1 picture layout")
+            DecodeError::Invalid("av1C and coded format")
         );
     }
+}
+
+#[test]
+fn borrowed_rows_match_packed_planes_for_all_layouts() {
+    for data in [
+        i400(),
+        i400p10(),
+        image(),
+        i420p10(),
+        i422(),
+        i422p10(),
+        i444(),
+        i444p10(),
+    ] {
+        let packed = decode_planar(&data).unwrap();
+        let mut visits = 0;
+        let token = String::from("visited");
+        let result = with_decoded_planes(&data, |view: PlaneView<'_>| {
+            visits += 1;
+            assert_eq!((view.width(), view.height()), (packed.width, packed.height));
+            assert_eq!(view.format(), packed.format);
+            assert_eq!(view.source_color(), packed.source_color);
+            assert_eq!(view.byte_len(), packed.bytes.len());
+            let count = view.format().plane_count();
+            assert!(view.row(count, 0).is_none());
+            assert!(view.row(usize::MAX, usize::MAX).is_none());
+            let mut remaining = packed.bytes.as_slice();
+            for p in 0..count {
+                let (w, h) = view.dimensions(p).unwrap();
+                assert!(view.row(p, h).is_none());
+                for y in 0..h {
+                    let row = view.row(p, y).unwrap();
+                    let bytes = packed.format.bytes_per_sample();
+                    assert_eq!(row.len(), w * bytes);
+                    let (expected, rest) = remaining.split_at(row.len());
+                    remaining = rest;
+                    if bytes == 2 {
+                        for (sample, le) in row.chunks_exact(2).zip(expected.chunks_exact(2)) {
+                            assert_eq!(
+                                u16::from_ne_bytes([sample[0], sample[1]]).to_le_bytes(),
+                                le
+                            );
+                        }
+                    } else {
+                        assert_eq!(row, expected);
+                    }
+                }
+            }
+            assert!(remaining.is_empty());
+            token
+        })
+        .unwrap();
+        assert_eq!(visits, 1);
+        assert_eq!(result, "visited");
+    }
+}
+
+#[test]
+fn errors_before_and_after_decoding_skip_the_visitor() {
+    let mut wrong_size = i422p10();
+    let ispe = field(&wrong_size, b"ispe");
+    wrong_size[ispe + 7] += 1;
+    let mut broken = i400();
+    let mdat = field(&broken, b"mdat");
+    broken[mdat..].fill(0);
+    for (data, expected) in [
+        (Vec::new(), DecodeError::Invalid("file type")),
+        (broken, DecodeError::Codec),
+        (wrong_size, DecodeError::Invalid("coded dimensions")),
+    ] {
+        let mut called = false;
+        let result = with_decoded_planes(&data, |_| called = true);
+        assert!(!called);
+        assert_eq!(result.unwrap_err(), expected);
+    }
+}
+
+#[test]
+#[cfg(panic = "unwind")]
+fn visitor_panic_preserves_payload_and_decoder_recovers() {
+    let data = i422p10();
+    let result =
+        std::panic::catch_unwind(|| with_decoded_planes(&data, |_| std::panic::panic_any(42_u32)));
+    assert_eq!(result.unwrap_err().downcast_ref::<u32>(), Some(&42));
+    let first = with_decoded_planes(&data, |view| {
+        let row = view.row(0, 0).unwrap();
+        // A nested decode must not release or replace the outer picture.
+        let _ = decode(&i400()).unwrap();
+        row.to_vec()
+    })
+    .unwrap();
+    assert_eq!(first, &decode_planar(&data).unwrap().bytes[..10]);
+}
+
+#[test]
+#[cfg(all(feature = "bench", panic = "unwind"))]
+fn visitor_panic_still_counts_native_cleanup() {
+    use heif_avif::bench;
+    let data = i400p10();
+    let mut ok = bench::Timing::default();
+    let len = bench::with_decoded_planes(&data, 1, Some(&mut ok), |v| v.byte_len()).unwrap();
+    assert_eq!(len, 30);
+    assert!(ok.calls > 0);
+    let mut failed = bench::Timing::default();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bench::with_decoded_planes(&data, 1, Some(&mut failed), |_| panic!("visitor failed"))
+    }));
+    assert!(result.is_err());
+    assert_eq!(failed.calls, ok.calls);
 }

@@ -10,6 +10,16 @@ use heif_core::PrimaryItem;
 const MAX_NALS: usize = 4096;
 type Result<T> = std::result::Result<T, DecodeError>;
 
+// The public libde265 chroma enum uses the HEVC chroma_format_idc values.
+pub(crate) fn chroma_id(format: Format) -> u32 {
+    match format {
+        Format::I400 | Format::I400p10 => 0,
+        Format::I420 | Format::I420p10 => 1,
+        Format::I422 | Format::I422p10 => 2,
+        Format::I444 | Format::I444p10 => 3,
+    }
+}
+
 fn take<'a>(src: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
     let (field, tail) = src
         .split_at_checked(len)
@@ -108,8 +118,8 @@ pub(crate) fn check_sps(
     if bits.ue()? > 15 {
         return Err(Invalid("SPS id"));
     }
-    if bits.ue()? != 1 {
-        return Err(Unsupported("HEVC chroma format"));
+    if bits.ue()? != chroma_id(format) {
+        return Err(Invalid("SPS and hvcC chroma format"));
     }
     let w = bits.ue()?;
     let h = bits.ue()?;
@@ -126,12 +136,15 @@ pub(crate) fn check_sps(
     }
     let mut visible = [w, h];
     if bits.read(1)? != 0 {
-        for dim in &mut visible {
+        // Conformance offsets are in units of SubWidthC and SubHeightC,
+        // respectively. Both are one for a monochrome picture.
+        let units = [format.chroma_divisor(), format.chroma_divisor_y()];
+        for (dim, unit) in visible.iter_mut().zip(units) {
             let a = bits.ue()?;
             let b = bits.ue()?;
             let trim = a
                 .checked_add(b)
-                .and_then(|n| n.checked_mul(2))
+                .and_then(|n| n.checked_mul(unit as u32))
                 .ok_or(Limit)?;
             *dim = dim
                 .checked_sub(trim)
@@ -157,14 +170,17 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
     }
     // hvcC stores chroma_format_idc and the luma/chroma depths minus 8.
     let format = match (header[16] & 3, header[17] & 7, header[18] & 7) {
+        (0, 0, 0) => Format::I400,
+        (0, 2, 2) => Format::I400p10,
         (1, 0, 0) => Format::I420,
         (1, 2, 2) => Format::I420p10,
+        (2, 0, 0) => Format::I422,
+        (2, 2, 2) => Format::I422p10,
         _ => return Err(Unsupported("hvcC pixel format")),
     };
-    if item
-        .pixel_depths
-        .is_some_and(|d| d != [format.bit_depth(); 3])
-    {
+    if item.pixel_depths.is_some_and(|d| {
+        d.len() != format.plane_count() || d.iter().any(|&bits| bits != format.bit_depth())
+    }) {
         return Err(Unsupported("pixel depth"));
     }
     let prefix = usize::from(header[21] & 3) + 1;
@@ -231,4 +247,28 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         return Err(Invalid("missing HEVC picture"));
     }
     Ok(format)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sps_window_units_follow_subsampling_on_each_axis() {
+        // x265 4.1 SPS payloads from synthetic 66x98 stills, coded at 72x104.
+        // Luma-only trims six columns and six rows. 4:2:2 signals the same
+        // window using three horizontal and six vertical units.
+        let mono = [
+            0x01, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00, 0x9f, 0xf8, 0x00, 0x00, 0x03, 0x00, 0x00,
+            0x1e, 0xc0, 0x92, 0x06, 0x9c, 0xf3, 0xe5, 0xba, 0x92, 0x4a, 0x6b, 0x9b, 0x80, 0x86,
+            0x83, 0x02, 0x00, 0x00, 0x03, 0x00, 0x32, 0x00, 0x00, 0x03, 0x00, 0x02, 0x10,
+        ];
+        let yuv422 = [
+            0x01, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00, 0x9d, 0x38, 0x00, 0x00, 0x03, 0x00, 0x00,
+            0x1e, 0xb0, 0x24, 0x81, 0xa7, 0x24, 0xed, 0x96, 0xea, 0x49, 0x29, 0xae, 0x6e, 0x02,
+            0x1a, 0x0c, 0x08, 0x00, 0x00, 0x03, 0x00, 0xc8, 0x00, 0x00, 0x03, 0x00, 0x08, 0x40,
+        ];
+        check_sps(&mono, 66, 98, Format::I400).unwrap();
+        check_sps(&yuv422, 66, 98, Format::I422p10).unwrap();
+    }
 }

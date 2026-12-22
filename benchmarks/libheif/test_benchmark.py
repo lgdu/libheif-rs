@@ -87,6 +87,24 @@ class Statistics(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "refusing to compare"):
                 run.require_same(a, b, "test")
 
+    def test_borrowed_heap_requires_real_counters_including_intermediate_allocations(self):
+        args = SimpleNamespace(borrowed=True, threads=1, warnings=set())
+        with tempfile.TemporaryFile() as source, patch.object(run.subprocess, "run") as worker:
+            def read(counters):
+                worker.return_value = SimpleNamespace(
+                    returncode=0, stdout=f"9 7 126 1000 0 0 {counters}".encode(), stderr=b"")
+                return run.rust_once(args, "avif-decode", source, (9, 7), "heap")
+
+            self.assertEqual(read("0 0")["core_peak_bytes"], 0)
+            self.assertEqual(worker.call_args.args[0][1], "heap-borrowed")
+            self.assertEqual(read("28 1")["core_peak_bytes"], 28)
+            for counters in ("", "0", "0 1", "1 0", "-1 -1"):
+                with self.subTest(counters=counters), self.assertRaises(RuntimeError):
+                    read(counters)
+            args.borrowed, args.planar = False, True
+            with self.assertRaisesRegex(RuntimeError, "heap tracking"):
+                read("0 0")
+
     def test_native_verification_checks_ten_bit_lsb_and_complete_chroma(self):
         # A 3x3 4:2:0 picture has nine Y values and four each for U and V.
         args = SimpleNamespace(pattern="gradient")
@@ -307,6 +325,71 @@ class Reference(unittest.TestCase):
         path.write_bytes(path.read_bytes().replace(b"avif", b"mif1", 2))
         self.cli(*opts, success=False)
         self.assertFalse(self.output.exists())
+
+    def test_plane_modes_require_explicit_paired_decoders(self):
+        for options in ([], ["--case", "heic-decode"], ["--compare-rust"],
+                        ["--compare-codecs", "--case", "avif-decode"],
+                        ["--end-to-end", "--case", "avif-decode"],
+                        ["--compare-rust", "--case", "heic-encode"],
+                        ["--compare-rust", "--case", "avif-decode", "--case", "avif-encode"]):
+            for flag in ("--planar", "--borrowed"):
+                with self.subTest(options=options, flag=flag):
+                    error = self.cli("--synthetic", "128x96", flag, *options, success=False)
+                    self.assertIn(flag + " requires", error)
+                    self.assertFalse(self.output.exists())
+        error = self.cli("--synthetic", "128x96", "--compare-rust", "--case", "avif-decode",
+                         "--planar", "--borrowed", success=False)
+        self.assertIn("not allowed with argument", error)
+
+    @unittest.skipUnless(all(p.is_file() for p in run.RUST_DECODERS.values()), "build both Rust workers")
+    def test_planar_measures_visible_ten_bit_planes_and_checks_rgb(self):
+        import p6
+
+        w, h = self.size
+        p6.heic10(self.root / "private.heic", w, h, "gradient")
+        p6.avif(self.root / "private.avif", "yuv444p10le", w, h, "limited")
+        data = self.cli("--compare-rust", "--planar", "--case", "heic-decode", "--case", "avif-decode",
+                        "--corpus", self.root, "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["scope"], "decode-planar-core-comparison")
+        self.assertEqual(data["settings"]["pixels"], "planar")
+        self.assertEqual(data["verified"], ["RGB8", "I010", "I410", "NCLX"])
+        for case, fmt, nclx, size in (
+            ("heic-decode", "yuv420p10le", [1, 13, 6, 1], 2*(w*h + 2*((w+1)//2)*((h+1)//2))),
+            ("avif-decode", "yuv444p10le", [1, 1, 1, 0], 6*w*h),
+        ):
+            for impl in (data, data["rust"]):
+                sample, = impl["measurements"][case]
+                self.assertEqual((sample["format"], sample["bit_depth"], sample["nclx"]), (fmt, 10, nclx))
+                trial, = sample["runs"]
+                self.assertEqual(trial["output_bytes"], size)
+                self.assertEqual(trial["caller_ns"], 0)
+                self.assertGreater(trial["native_ns"], 0)
+                self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
+                self.assertGreaterEqual(trial["core_peak_bytes"], size)
+            self.assertEqual(data["comparison"][case],
+                             run.compare_core(data["summary"][case], data["rust"]["summary"][case]))
+
+    @unittest.skipUnless(run.RUST_WORKERS["heic-decode"].is_file(), "build the Rust HEIC worker")
+    def test_borrowed_heic_uses_native_rows_with_no_owned_output(self):
+        import p6
+
+        case = "heic-decode"
+        w, h = self.size
+        p6.heic10(self.root / "private.heic", w, h, "gradient")
+        data = self.cli("--compare-rust", "--case", case, "--borrowed", "--corpus", self.root,
+                        "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["scope"], "heic-borrowed-core-comparison")
+        self.assertEqual(data["settings"]["pixels"], "borrowed")
+        self.assertEqual(data["verified"], ["RGB8", "I010", "NCLX"])
+        length = 2*(w*h + 2*((w+1)//2)*((h+1)//2))
+        for impl in (data, data["rust"]):
+            sample, = impl["measurements"][case]
+            self.assertEqual(sample["nclx"], [1, 13, 6, 1])
+            trial, = sample["runs"]
+            self.assertEqual(trial["output_bytes"], length)
+            self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
+            self.assertGreater(trial["native_ns"], 0)
+        self.assertLess(data["rust"]["summary"][case]["core_peak_bytes"], length)
 
     @unittest.skipUnless(run.RUST_WORKERS["heic-decode"].is_file(), "build the Rust HEIC worker")
     def test_paired_heic_main10_native_samples_and_clean_aperture(self):

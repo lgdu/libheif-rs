@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,9 +31,14 @@ CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
 PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le",
-                 (8, 1): "yuv444p", (10, 1): "yuv444p10le"}
+                 (8, 1): "yuv444p", (10, 1): "yuv444p10le",
+                 (8, 2): "yuv422p", (10, 2): "yuv422p10le",
+                 (8, 3): "gray", (10, 3): "gray10le"}
 PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010",
-                "yuv444p": "I444", "yuv444p10le": "I410"}
+                "yuv444p": "I444", "yuv444p10le": "I410",
+                "yuv422p": "I422", "yuv422p10le": "I210",
+                "gray": "Y8", "gray10le": "Y10"}
+PLANE_HEADER = struct.Struct(">HHHBBB")  # NCLX, depth, layout
 NUMA_WARNINGS = {
     "x265 [error]: unable to set thread affinity for NUMA node mask",
     "set_mempolicy: Operation not permitted",
@@ -54,6 +60,11 @@ def arguments():
     scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
     scope.add_argument("--compare-codecs", action="store_true",
                        help="diagnostic RGB8, I420 and direct codec trials")
+    pixels = parser.add_mutually_exclusive_group()
+    pixels.add_argument("--planar", action="store_true",
+                        help="measure Rust owned native planes with --compare-rust and a decode --case")
+    pixels.add_argument("--borrowed", action="store_true",
+                        help="measure Rust borrowed plane views with --compare-rust and a decode --case")
     parser.add_argument("--case", choices=CASES, action="append", help="repeat, default all four")
     parser.add_argument("--warmup", type=int, default=2, help="discarded runs per sample (2)")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per sample (7)")
@@ -62,6 +73,9 @@ def arguments():
     parser.add_argument("--output", type=Path, help="new JSON file (default bench-results/)")
     args = parser.parse_args()
     args.core_only = not (args.compare_codecs or args.end_to_end)
+    if (args.planar or args.borrowed) and (not args.compare_rust or not args.case or
+                                          any(case not in RUST_DECODERS for case in args.case)):
+        parser.error(f"--{pixel_mode(args)} requires --compare-rust and --case avif-decode or heic-decode")
     if args.pattern != "gradient" and not args.synthetic:
         parser.error("--pattern requires --synthetic")
     if args.pattern == "limited" and not args.compare_rust:
@@ -88,6 +102,12 @@ def arguments():
     args.case = list(dict.fromkeys(args.case or CASES))
     args.warnings = set()
     return args
+
+
+def pixel_mode(args):
+    if getattr(args, "borrowed", False):
+        return "borrowed"
+    return "planar" if getattr(args, "planar", False) else "RGB8"
 
 
 def check_diagnostics(case, warnings, stderr):
@@ -118,8 +138,11 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     """The worker reads stdin before timing. Only preparation gets an output fd."""
     source.seek(0)
     fds = () if dest is None else (dest.fileno(),)
+    request = mode
+    if mode in CORE:
+        request = "rgb" if pixel_mode(args) == "RGB8" else "planar"
     command = [case, str(args.threads), str(args.quality),
-               *map(str, size or (0, 0)), str(fds[0] if fds else -1), "rgb" if mode in CORE else mode]
+               *map(str, size or (0, 0)), str(fds[0] if fds else -1), request]
     worker = DIRECT if mode == "direct" else CORE.get(mode, WORKER)
     text = invoke(command, args.warnings, worker, stdin=source, pass_fds=fds)
     try:
@@ -216,8 +239,8 @@ def measure(args, case, source, size):
     return [once(args, case, source, size)[1] for _ in range(args.runs)]
 
 
-def require_same(a, b, description):
-    a.seek(0)
+def require_same(a, b, description, reference_offset=0):
+    a.seek(reference_offset)
     b.seek(0)
     while True:
         block = a.read(1024 * 1024)
@@ -229,7 +252,9 @@ def require_same(a, b, description):
 
 def rust_once(args, case, stream, size, mode, dest=None):
     stream.seek(0)
-    command = [RUST_WORKERS[case], mode, str(args.threads)]
+    pixels = pixel_mode(args)
+    planar = case in RUST_DECODERS and mode in CORE and pixels != "RGB8"
+    command = [RUST_WORKERS[case], f"{mode}-{pixels}" if planar else mode, str(args.threads)]
     if case in RUST_ENCODERS:
         command += [str(size[0]), str(size[1]), str(args.quality)]
     if dest is not None:
@@ -245,42 +270,51 @@ def rust_once(args, case, stream, size, mode, dest=None):
         w, h, length, ns, native, calls, peak, allocations = map(int, p.stdout.split())
     except ValueError:
         raise RuntimeError("invalid Rust worker response") from None
-    if (w, h) != size or length <= 0 or ns <= 0 or (case in RUST_DECODERS and length != w*h*3):
+    rgb = case in RUST_DECODERS and not planar
+    if (w, h) != size or length <= 0 or ns <= 0 or (rgb and length != w*h*3):
         raise RuntimeError("invalid Rust worker output")
     if mode == "time":
         if not 0 < native < ns or calls <= 0 or peak or allocations:
             raise RuntimeError("invalid Rust native timing")
         return {"core_ns": ns - native, "operation_ns": ns, "native_ns": native,
                 "caller_ns": 0, "native_calls": calls, "output_bytes": length}
-    if peak < length or allocations <= 0 or native or calls:
+    if pixels == "borrowed":
+        # A decoder-owned frame may require no Rust allocation. The worker
+        # must still supply both counters and report consistent values.
+        valid_heap = peak >= 0 and allocations >= 0 and (peak == 0) == (allocations == 0)
+    else:
+        valid_heap = peak >= length and allocations > 0
+    if not valid_heap or native or calls:
         raise RuntimeError("invalid Rust heap tracking")
     return {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
 
 
-def verify_planes(args, case, stream, size):
+def verify_planes(args, case, stream, size, reference=None):
     # Compare native samples after any clean-aperture crop. Converting to
     # I420 first could conceal differences in chroma or the two low bits.
     mode = "verify-native"
-    header_size = 9  # NCLX, depth, layout
-    with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
+    with (nullcontext(reference) if reference is not None else tempfile.TemporaryFile()) as planes, \
+            tempfile.TemporaryFile() as actual:
         once(args, case, stream, size, planes, mode)
         planes.seek(0)
-        header = planes.read(header_size)
-        if len(header) != header_size:
+        header = planes.read(PLANE_HEADER.size)
+        if len(header) != PLANE_HEADER.size:
             raise RuntimeError("incomplete native plane header")
-        nclx = list(struct.unpack(">HHHB", header[:7]))
+        *nclx, depth, layout = PLANE_HEADER.unpack(header)
         if args.pattern == "limited" and nclx != [1, 1, 1, 0]:
             raise RuntimeError("expected a limited-range BT.709 fixture")
-        depth, layout = header[7:]
         fmt = PLANE_FORMATS.get((depth, layout))
         if not fmt or nclx[3] not in (0, 1):
             raise RuntimeError("invalid native plane format")
         w, h = size
-        chroma = w*h if layout == 1 else ((w+1)//2) * ((h+1)//2)
-        expected = header_size + (w*h + 2*chroma) * (2 if depth == 10 else 1)
+        cw = w if layout == 1 else (w+1)//2
+        ch = (h+1)//2 if layout == 0 else h
+        samples = w*h + (0 if layout == 3 else 2*cw*ch)
+        expected = PLANE_HEADER.size + samples * (2 if depth == 10 else 1)
         if os.fstat(planes.fileno()).st_size != expected:
             raise RuntimeError("unexpected native plane size")
-        rust_once(args, case, stream, size, mode, actual)
+        rust_mode = "verify-borrowed" if pixel_mode(args) == "borrowed" else mode
+        rust_once(args, case, stream, size, rust_mode, actual)
         require_same(planes, actual, "Rust NCLX and " + PLANE_LABELS[fmt])
         return {"format": fmt, "bit_depth": depth, "nclx": nclx}
 
@@ -290,22 +324,34 @@ def plane_labels(samples):
 
 
 def measure_core(args, case, stream, size, fixture):
-    # Compare full files / valid RGB bytes outside the measurement processes.
+    # Verify all bytes outside the measurement processes. The header is
+    # emitted only by verify-native and never included in output_bytes.
     encoding = args.compare_rust and case in RUST_ENCODERS
+    planar = pixel_mode(args) != "RGB8"
+    plane_info = {}
+    offset = 0
     with tempfile.TemporaryFile() as decoded:
         reference = fixture
-        if reference is None:
+        if planar:
+            with tempfile.TemporaryFile() as rgb, tempfile.TemporaryFile() as actual:
+                once(args, case, stream, size, rgb)
+                rust_once(args, case, stream, size, "verify-rgb", actual)
+                require_same(rgb, actual, f"Rust {case} RGB8")
+            plane_info = verify_planes(args, case, stream, size, decoded)
+            offset = PLANE_HEADER.size
+            reference = decoded
+        elif reference is None:
             once(args, case, stream, size, decoded)
             reference = decoded
-        length = os.fstat(reference.fileno()).st_size
+        length = os.fstat(reference.fileno()).st_size - offset
         for mode in CORE:
             with tempfile.TemporaryFile() as output:
                 once(args, case, stream, size, output, mode)
-                require_same(reference, output, f"{case} {mode} output")
+                require_same(reference, output, f"{case} {mode} output", offset)
             if args.compare_rust:
                 with tempfile.TemporaryFile() as output:
                     rust_once(args, case, stream, size, mode, output)
-                    require_same(reference, output, f"Rust {case} {mode} output")
+                    require_same(reference, output, f"Rust {case} {mode} output", offset)
                     if encoding and mode == "time":
                         # Measure both real files, even though byte identity is
                         # required for this matched, deterministic configuration.
@@ -313,7 +359,8 @@ def measure_core(args, case, stream, size, fixture):
                         rust_scores = fidelity.check(once, args, case, stream, output, size)
                         if ref_scores != rust_scores:
                             raise RuntimeError(f"{case}: inconsistent reconstruction")
-        plane_info = verify_planes(args, case, stream, size) if args.compare_rust and not encoding else {}
+        if args.compare_rust and not encoding and not planar:
+            plane_info = verify_planes(args, case, stream, size)
 
     names = ("rgb", "rust") if args.compare_rust else ("rgb",)
     runs = {key: [] for key in names}
@@ -546,7 +593,8 @@ def main():
     scope = "libheif-core" if args.core_only else "codec-diagnostic" if args.compare_codecs else "end-to-end"
     if args.compare_rust:
         lane = args.case[0] if len(args.case) == 1 else "decode"
-        scope = lane.removesuffix("-decode") + "-core-comparison"
+        suffix = "" if pixel_mode(args) == "RGB8" else "-" + pixel_mode(args)
+        scope = lane.removesuffix("-decode") + suffix + "-core-comparison"
     print(f"libheif {versions['libheif']}   {scope}   {mode}   {args.warmup} warmups + {args.runs} runs",
           flush=True)
     modes = ("rgb", "i420", "direct") if args.compare_codecs else ("rgb",)
@@ -568,7 +616,7 @@ def main():
         "quality": args.quality, "codec_threads": args.threads,
         "x265_preset": versions.pop("x265_preset"), "aom_speed": int(versions.pop("aom_speed")),
         "x265_frame_threads": 1, "x265_pools": str(args.threads - 1) if args.threads > 1 else "none",
-        "tile_threads": 0, "pixels": "RGB8", "encode_chroma": "420",
+        "tile_threads": 0, "pixels": pixel_mode(args), "encode_chroma": "420",
     }
     report = {
         "schema": 2, "scope": scope, "time_utc": now.isoformat(), "benchmark_commit": commit,

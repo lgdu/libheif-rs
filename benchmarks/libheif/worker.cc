@@ -104,13 +104,16 @@ void configure(heif_encoder* encoder, Codec codec, int quality, int threads) {
 
 BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     const auto width = task.width, height = task.height;
-    const bool ten = task.mode == "main10" || task.mode == "main10-limited";
-    const bool planar = task.mode == "i420" || ten, extracting = task.mode == "capture";
+    const bool fixture = task.heic_fixture();
+    const bool mono = fixture && task.mode.rfind("gray", 0) == 0;
+    const bool is422 = fixture && task.mode.rfind("422", 0) == 0;
+    const bool ten = fixture && task.mode.find("10") != std::string::npos;
+    const bool planar = task.mode == "i420" || fixture, extracting = task.mode == "capture";
     if (width <= 0 || height <= 0) throw BenchError("invalid input dimensions");
-    const auto cw = width / 2 + width % 2, ch = height / 2 + height % 2;
+    const auto cw = width / 2 + width % 2, ch = is422 ? height : height / 2 + height % 2;
     const size_t bytes = ten ? 2 : 1;
     const size_t pixels = static_cast<size_t>(width) * height;
-    if (input.size() != (planar ? bytes * (pixels + 2ull * cw * ch) : pixels * 3)) {
+    if (input.size() != (planar ? bytes * (pixels + (mono ? 0 : 2ull * cw * ch)) : pixels * 3)) {
         throw BenchError("incorrect pixel buffer size");
     }
     if (extracting) {
@@ -123,10 +126,12 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     check(heif_context_get_encoder(ctx.get(), encoder_for(codec), &encoder));
     auto enc = own(encoder, heif_encoder_release);
     if (!extracting) configure(encoder, codec, task.quality, task.threads);
+    if (is422) check(heif_encoder_set_parameter_string(encoder, "chroma", "422"));
 
     heif_image* image = nullptr;
-    check(heif_image_create(width, height, planar ? heif_colorspace_YCbCr : heif_colorspace_RGB,
-                            planar ? heif_chroma_420 : rgb, &image));
+    const auto space = mono ? heif_colorspace_monochrome : planar ? heif_colorspace_YCbCr : heif_colorspace_RGB;
+    const auto layout = mono ? heif_chroma_monochrome : is422 ? heif_chroma_422 : planar ? heif_chroma_420 : rgb;
+    check(heif_image_create(width, height, space, layout, &image));
     auto img = own(image, heif_image_release);
     auto* src = input.data();
     auto copy = [&](heif_channel channel, int w, int h, size_t row) {
@@ -142,9 +147,11 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     };
     if (planar) {
         copy(heif_channel_Y, width, height, width * bytes);
-        copy(heif_channel_Cb, cw, ch, cw * bytes);
-        copy(heif_channel_Cr, cw, ch, cw * bytes);
-        if (!ten) {
+        if (!mono) {
+            copy(heif_channel_Cb, cw, ch, cw * bytes);
+            copy(heif_channel_Cr, cw, ch, cw * bytes);
+        }
+        if (!fixture) {
             auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
             check(heif_image_set_nclx_color_profile(image, profile.get()));
         }
@@ -152,15 +159,15 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
         copy(plane, width, height, static_cast<size_t>(width) * 3);
     }
     heif_error status;
-    if (task.mode == "limited" || ten) {
+    if (task.mode == "limited" || fixture) {
         // Fixture generation only, outside the measured decode processes.
         auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
         check(heif_nclx_color_profile_set_color_primaries(profile.get(), 1));
-        const bool full = task.mode == "main10";
+        const bool full = task.mode.find("limited") == std::string::npos;
         check(heif_nclx_color_profile_set_transfer_characteristics(profile.get(), full ? 13 : 1));
         check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), full ? 6 : 1));
         profile->full_range_flag = full;
-        if (ten) check(heif_image_set_nclx_color_profile(image, profile.get()));
+        if (fixture) check(heif_image_set_nclx_color_profile(image, profile.get()));
         auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
         options->output_nclx_profile = profile.get();
         options->macOS_compatibility_workaround_no_nclx_profile = 0;
@@ -181,9 +188,10 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
 }
 
 BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
-    const bool native_planes = task.mode == "verify-native";
-    const bool verify = task.mode == "verify420" || native_planes;
-    const bool planar = task.mode == "i420" || verify, extracting = task.mode == "capture";
+    const bool native_planes = task.mode == "verify-native" || task.mode == "planar";
+    const bool verify = task.mode == "verify420" || task.mode == "verify-native";
+    const bool planar = task.mode == "i420" || native_planes || verify;
+    const bool extracting = task.mode == "capture";
     if (extracting) capture::install_decoder();
     const auto start = Clock::now();
     auto ctx = own(heif_context_alloc(), heif_context_free);
@@ -209,9 +217,8 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     options->num_codec_threads = task.threads;
     options->strict_decoding = 1;
     options->ignore_transformations = 0;
-    // Verify source planes before any implicit conversion to the default
-    // sRGB profile. Keep the timed RGB8 request exactly as before.
-    if (verify) options->output_image_nclx_profile_passthrough = 1;
+    // Preserve native samples and the source profile in both planar paths.
+    if (verify || native_planes) options->output_image_nclx_profile_passthrough = 1;
     heif_image* image = nullptr;
     // Undefined requests the source layout without a forced 444 -> 420 conversion.
     const auto colorspace = native_planes ? heif_colorspace_undefined :
@@ -222,11 +229,21 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     check(status);
     auto img = own(image, heif_image_release);
     if (planar) {
-        const auto elapsed = Clock::now() - start;
         const auto layout = heif_image_get_chroma_format(image);
-        const bool full_chroma = layout == heif_chroma_444;
-        if (heif_image_get_colorspace(image) != heif_colorspace_YCbCr ||
-            (layout != heif_chroma_420 && !(native_planes && full_chroma && !task.hevc()))) {
+        const bool mono = layout == heif_chroma_monochrome;
+        const int count = mono ? 1 : 3;
+        const heif_channel channels[] = {heif_channel_Y, heif_channel_Cb, heif_channel_Cr};
+        const uint8_t* data[3] = {};
+        size_t strides[3] = {};
+        for (int i = 0; i < count; ++i) {
+            data[i] = heif_image_get_plane_readonly2(image, channels[i], &strides[i]);
+        }
+        // libheif returns strided views. Stop with those views live, without
+        // charging it for a packed copy or any verification work.
+        const auto elapsed = finish(start);
+        if (heif_image_get_colorspace(image) != (mono ? heif_colorspace_monochrome : heif_colorspace_YCbCr) ||
+            (layout != heif_chroma_420 && !(native_planes &&
+             (mono || layout == heif_chroma_422 || layout == heif_chroma_444)))) {
             throw BenchError("unsupported native chroma layout");
         }
         size_t length = 0;
@@ -243,21 +260,23 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
             emit(task.fd, &full, 1);
             length = 7;
             if (native_planes) {
-                const uint8_t format[] = {uint8_t(bits), uint8_t(full_chroma)};
+                const uint8_t code = mono ? 3 : layout == heif_chroma_422 ? 2 : layout == heif_chroma_444 ? 1 : 0;
+                const uint8_t format[] = {uint8_t(bits), code};
                 emit(task.fd, format, sizeof(format));
                 length += sizeof(format);
             }
         }
         // The wide-plane wire format is low-aligned little-endian u16 even
         // when the library stores samples in a different host byte order.
-        Bytes little_endian(bits == 10 ? size_t(task.width) * 2 : 0);
-        for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
-            const int scale = channel == heif_channel_Y || full_chroma ? 1 : 2;
-            const int w = (task.width + scale - 1) / scale, h = (task.height + scale - 1) / scale;
+        Bytes little_endian(task.fd >= 0 && bits == 10 ? size_t(task.width) * 2 : 0);
+        for (int i = 0; i < count; ++i) {
+            const auto channel = channels[i];
+            const int w = i && layout != heif_chroma_444 ? (task.width + 1) / 2 : task.width;
+            const int h = i && layout == heif_chroma_420 ? (task.height + 1) / 2 : task.height;
             const size_t row = size_t(w) * (bits == 10 ? 2 : 1);
             length += row * h;
-            size_t stride = 0;
-            auto* pixels = heif_image_get_plane_readonly2(image, channel, &stride);
+            const auto stride = strides[i];
+            const auto* pixels = data[i];
             if (!pixels || stride < row ||
                 heif_image_get_width(image, channel) != w || heif_image_get_height(image, channel) != h ||
                 heif_image_get_bits_per_pixel_range(image, channel) != bits ||
@@ -313,13 +332,13 @@ BenchResult run(const Task& task) {
             codec.decoder = probe::id;
         }
     } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
-               task.mode != "verify-native" &&
-               task.mode != "main10" && task.mode != "main10-limited" && task.mode != "limited") {
+               task.mode != "verify-native" && task.mode != "planar" &&
+               !task.heic_fixture() && task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();
 #ifdef HEIF_CORE_METER
-    if (task.mode != "rgb") throw BenchError("core metrics require RGB mode");
+    if (task.mode != "rgb" && task.mode != "planar") throw BenchError("invalid core mode");
     meter::start();
 #endif
     const auto result = task.encoding() ? encode(codec, task, input) : decode(codec, task, input);

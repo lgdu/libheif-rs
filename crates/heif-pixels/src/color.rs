@@ -78,7 +78,7 @@ fn quantize<const TEN: bool>(c: f32) -> u8 {
 }
 
 // Limited-range 10-bit converts to RGB at source precision before
-// truncation. 4:4:4 also takes the floating point path, even at full range.
+// truncation. 4:2:2 and 4:4:4 do so even at full range.
 fn float_row<const TEN: bool, const SUB: bool>(
     dst: &mut [u8],
     y: &[u8],
@@ -123,32 +123,16 @@ fn gbr_row<const TEN: bool>(dst: &mut [u8], g: &[u8], b: &[u8], r: &[u8], full: 
     }
 }
 
-// Large, newly allocated RGB buffers usually fault once per page as the SIMD
-// loop advances. Linux 5.14+ can populate the same writable pages in one call.
-// This advice changes neither the mapping policy nor the initialized length.
-// On older kernels, unsupported mappings or errors, ordinary stores fault in
-// any pages still needed. Small outputs use the ordinary path throughout.
-#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
-fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
-    use std::ffi::{c_int, c_void};
-    unsafe extern "C" {
-        fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
-    }
-    const MADV_POPULATE_WRITE: c_int = 23;
-    const PAGE: usize = 4096; // Linux x86-64 base page size
-    if bytes.len() < 1024 * 1024 {
-        return;
-    }
-    let skip = bytes.as_ptr().align_offset(PAGE);
-    let Some(pages) = bytes.get_mut(skip..) else {
-        return;
-    };
-    let len = pages.len() / PAGE * PAGE;
-    // SAFETY: the page-aligned span lies wholly in the exclusive allocation.
-    // No allocator metadata or neighbouring objects share the advised pages.
-    // We still initialize every output byte before exposing it to the caller.
-    unsafe {
-        madvise(pages.as_mut_ptr().cast(), len, MADV_POPULATE_WRITE);
+// libheif's monochrome.cc copies the same luma to all three channels,
+// including for limited range. hdr_sdr.cc discards low bits first.
+fn mono_row(dst: &mut [u8], y: &[u8], ten: bool) {
+    for (x, pixel) in dst.chunks_exact_mut(3).enumerate() {
+        let value = if ten {
+            (sample::<true>(y, x) >> 2) as u8
+        } else {
+            y[x]
+        };
+        pixel.fill(value);
     }
 }
 
@@ -167,8 +151,9 @@ pub(super) fn rgb(
     profile: Nclx,
     format: Format,
 ) -> Result<Vec<u8>, PixelError> {
-    let gbr = format.chroma_divisor() == 1 && profile.matrix == 0;
-    let coeffs = if gbr {
+    let mono = format.plane_count() == 1;
+    let gbr = matches!(format, Format::I444 | Format::I444p10) && profile.matrix == 0;
+    let coeffs = if gbr || mono {
         [0.0; 4]
     } else {
         coefficients(profile.matrix)?
@@ -179,15 +164,22 @@ pub(super) fn rgb(
         .try_reserve_exact(w * h * 3)
         .map_err(|_| PixelError::Limit)?;
     let div = format.chroma_divisor();
+    let div_y = format.chroma_divisor_y();
     let bytes = format.bytes_per_sample();
     let full = profile.full_range;
     #[cfg(target_arch = "x86_64")]
     let avx2 = vectorized();
     for row in 0..h {
         let y = planes.row(0, row);
-        let u = planes.row(1, row / div);
-        let v = planes.row(2, row / div);
-        if y.len() != w * bytes || u.len() != w.div_ceil(div) * bytes || v.len() != u.len() {
+        if y.len() != w * bytes {
+            return Err(PixelError::Layout);
+        }
+        let (u, v): (&[u8], &[u8]) = if mono {
+            (&[], &[])
+        } else {
+            (planes.row(1, row / div_y), planes.row(2, row / div_y))
+        };
+        if !mono && (u.len() != w.div_ceil(div) * bytes || v.len() != u.len()) {
             return Err(PixelError::Layout);
         }
         if gbr {
@@ -204,18 +196,19 @@ pub(super) fn rgb(
             // Wait for a valid first row before touching the RGB allocation.
             #[cfg(all(feature = "prefault", target_os = "linux"))]
             if row == 0 && w >= 32 {
-                prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
+                super::prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
             }
             // SAFETY: runtime detection above, all kernels check row bounds.
             unsafe {
                 match (format, full) {
+                    (Format::I400 | Format::I400p10, _) => avx2::mono(&mut output, y, bytes == 2),
                     (Format::I420, true) => avx2::row::<false>(&mut output, y, u, v, fixed),
                     (Format::I420p10, true) => avx2::row::<true>(&mut output, y, u, v, fixed),
-                    (Format::I420, false) => {
-                        avx2::float::<false, true>(&mut output, y, u, v, coeffs, false)
+                    (Format::I420, false) | (Format::I422, _) => {
+                        avx2::float::<false, true>(&mut output, y, u, v, coeffs, full)
                     }
-                    (Format::I420p10, false) => {
-                        avx2::float::<true, true>(&mut output, y, u, v, coeffs, false)
+                    (Format::I420p10, false) | (Format::I422p10, _) => {
+                        avx2::float::<true, true>(&mut output, y, u, v, coeffs, full)
                     }
                     (Format::I444, _) => {
                         avx2::float::<false, false>(&mut output, y, u, v, coeffs, full)
@@ -229,10 +222,15 @@ pub(super) fn rgb(
         }
         let dst = scalar_buffer(&mut output, w);
         match (format, full) {
+            (Format::I400 | Format::I400p10, _) => mono_row(dst, y, bytes == 2),
             (Format::I420, true) => full_row::<false>(dst, y, u, v, fixed),
             (Format::I420p10, true) => full_row::<true>(dst, y, u, v, fixed),
-            (Format::I420, false) => float_row::<false, true>(dst, y, u, v, coeffs, false),
-            (Format::I420p10, false) => float_row::<true, true>(dst, y, u, v, coeffs, false),
+            (Format::I420, false) | (Format::I422, _) => {
+                float_row::<false, true>(dst, y, u, v, coeffs, full)
+            }
+            (Format::I420p10, false) | (Format::I422p10, _) => {
+                float_row::<true, true>(dst, y, u, v, coeffs, full)
+            }
             (Format::I444, _) => float_row::<false, false>(dst, y, u, v, coeffs, full),
             (Format::I444p10, _) => float_row::<true, false>(dst, y, u, v, coeffs, full),
         }
@@ -324,10 +322,15 @@ mod tests {
                 let n = w.div_ceil(div) * bytes;
                 let (y, u, v) = (&y[..w * bytes], &u[..n], &v[..n]);
                 let mut expected = vec![0; w * 3];
-                let mut actual = Vec::with_capacity(1 + 2 * w * 3);
+                let mut actual = Vec::with_capacity(1 + 3 * w * 3);
                 actual.push(42);
-                for full in [false, true] {
-                    if full && SUB {
+                // 4:2:2 uses floating point at both ranges, while 4:2:0
+                // has an additional full-range fixed-point path.
+                for (full, integer) in [(false, false), (true, false), (true, true)] {
+                    if integer && !SUB {
+                        continue;
+                    }
+                    if integer {
                         full_row::<TEN>(&mut expected, y, u, v, fixed);
                         // SAFETY: runtime detection above and exact row lengths.
                         unsafe {
@@ -347,7 +350,7 @@ mod tests {
                         "width {w}, matrix {matrix}, full {full}"
                     );
                 }
-                assert_eq!(actual.len(), 1 + 2 * w * 3);
+                assert_eq!(actual.len(), 1 + (2 + usize::from(SUB)) * w * 3);
             }
         }
     }
@@ -359,5 +362,41 @@ mod tests {
         compare::<true, true>();
         compare::<false, false>();
         compare::<true, false>();
+    }
+
+    #[test]
+    fn monochrome_uses_only_y_at_both_ranges() {
+        struct Luma(Vec<u8>);
+        impl Planes for Luma {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                assert_eq!((plane, row), (0, 0));
+                &self.0
+            }
+        }
+        for w in 1..=67 {
+            for format in [Format::I400, Format::I400p10] {
+                let mut y = Vec::new();
+                let mut expected = Vec::new();
+                for i in 0..w {
+                    let v = (i * 73) as u8;
+                    if format == Format::I400p10 {
+                        y.extend_from_slice(&((u16::from(v) << 2) | 3).to_ne_bytes());
+                    } else {
+                        y.push(v);
+                    }
+                    expected.extend_from_slice(&[v; 3]);
+                }
+                let planes = Luma(y);
+                for full_range in [false, true] {
+                    let nclx = Nclx {
+                        primaries: 1,
+                        transfer: 13,
+                        matrix: 0,
+                        full_range,
+                    };
+                    assert_eq!(rgb(&planes, w, 1, nclx, format).unwrap(), expected);
+                }
+            }
+        }
     }
 }

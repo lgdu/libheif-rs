@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode an opaque static AVIF primary picture into RGB8 or planar YUV
-//! with dav1d. Supported source formats are 4:2:0 and 4:4:4, each at 8 or
-//! 10 bits. The optional `encode` feature adds single-image RGB8 encoding with
-//! libaom. The APIs borrow the input and return owned output.
+//! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
+//! each at 8 or 10 bits. The optional `encode` feature adds RGB8 encoding with
+//! libaom. Use [`with_decoded_planes`] to read native rows without copying
+//! a full picture, or [`decode_planar`] to keep an owned buffer.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
@@ -13,7 +14,7 @@ mod native;
 #[cfg(feature = "encode")]
 pub use encoder::{EncodeError, encode, encode_with_threads};
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage};
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlaneView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -50,9 +51,27 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 }
 
 /// Decode with one dav1d thread, preserving the source depth and chroma
-/// sampling without color conversion or HDR tone mapping.
+/// sampling without color conversion or HDR tone mapping. Monochrome
+/// pictures return just the luma plane.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
+}
+
+/// Decode with one dav1d thread and visit the validated picture once.
+/// Rows borrow visible samples from dav1d, using native-endian `u16`
+/// words for 10-bit samples. No color conversion or row packing is done.
+/// With unwinding enabled, a panic in `f` resumes after decoder cleanup.
+///
+/// A borrowed row cannot outlive the visit.
+///
+/// ```compile_fail
+/// let row = heif_avif::with_decoded_planes(&[], |view| view.row(0, 0));
+/// ```
+pub fn with_decoded_planes<T>(
+    data: &[u8],
+    f: impl FnOnce(PlaneView<'_>) -> T,
+) -> Result<T, DecodeError> {
+    run_with(data, 1, None, |planes| f(planes.view()))
 }
 
 struct Av1Config {
@@ -66,6 +85,15 @@ fn run(
     planar: bool,
     timing: Option<&mut native::Timing>,
 ) -> Result<native::Output, DecodeError> {
+    run_with(data, threads, timing, |planes| planes.render(planar))?
+}
+
+fn run_with<T>(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    consume: impl FnOnce(native::Planes<'_>) -> T,
+) -> Result<T, DecodeError> {
     use DecodeError::*;
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
@@ -96,20 +124,23 @@ fn run(
         return Err(Unsupported("AV1 configuration"));
     }
     let format = match (header[1] >> 5, header[2] & 0x7c) {
+        (0, 0x1c) => Format::I400,
+        (0, 0x5c) => Format::I400p10,
         (0, 0x0c) => Format::I420,
         (0, 0x4c) => Format::I420p10,
+        (2, 0x08) => Format::I422,
+        (2, 0x48) => Format::I422p10,
         (1, 0) => Format::I444,
         (1, 0x40) => Format::I444p10,
         _ => return Err(Unsupported("AV1 configuration")),
     };
-    if item
-        .pixel_depths
-        .is_some_and(|d| d != [format.bit_depth(); 3])
-    {
+    if item.pixel_depths.is_some_and(|depths| {
+        depths.len() != format.plane_count() || depths.iter().any(|&d| d != format.bit_depth())
+    }) {
         return Err(Unsupported("pixel depth"));
     }
     // AV1 only signals a chroma position in the bitstream for 4:2:0.
-    // For 4:4:4, libheif accepts all non-reserved av1C positions alike.
+    // Other layouts ignore non-reserved positions in av1C.
     let chroma_position = header[2] & 3;
     if chroma_position == 3 {
         return Err(Invalid("reserved chroma position"));
@@ -133,17 +164,17 @@ fn run(
         joined.extend_from_slice(&item.data);
         &joined
     };
-    native::decode(packet, &item, expected, threads, planar, timing)
+    native::decode(packet, &item, expected, threads, timing, consume)
 }
 
 /// Instrumentation used only by the isolated benchmark worker.
 #[cfg(feature = "bench")]
 #[doc(hidden)]
 pub mod bench {
-    use super::DecodeError;
     #[cfg(feature = "encode")]
     pub use super::encoder::{run as encode, version as aom_version, version as encoder_version};
     pub use super::native::{Output, Timing, version};
+    use super::{DecodeError, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;
 
@@ -156,6 +187,15 @@ pub mod bench {
         timing: Option<&mut Timing>,
     ) -> Result<Output, DecodeError> {
         super::run(data, threads, planar, timing)
+    }
+
+    pub fn with_decoded_planes<T>(
+        data: &[u8],
+        threads: u32,
+        timing: Option<&mut Timing>,
+        f: impl FnOnce(PlaneView<'_>) -> T,
+    ) -> Result<T, DecodeError> {
+        super::run_with(data, threads, timing, |planes| f(planes.view()))
     }
 }
 

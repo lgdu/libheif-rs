@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Compare RGB8 with the upstream C API for all four supported AVIF formats."""
+"""Compare RGB8 with the upstream C API across AVIF depths and sampling layouts."""
 from pathlib import Path
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
@@ -14,7 +14,8 @@ def main(directory):
     run(["cc", "-Wall", "-Werror", Path(__file__).with_name("decode.c"),
          "-I" + str(install / "include"), "-L" + str(install / "lib"),
          "-Wl,-rpath," + str(install / "lib"), "-lheif", "-o", reference], check=True)
-    for fmt in ("yuv420p", "yuv420p10le", "yuv444p", "yuv444p10le"):
+    for fmt in ("gray", "gray10le", "yuv420p", "yuv420p10le",
+                "yuv422p", "yuv422p10le", "yuv444p", "yuv444p10le"):
         sample = directory / f"{fmt}.avif"
         run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
              f"testsrc2=size=128x96:rate=1,format={fmt}", "-frames:v", "1",
@@ -25,9 +26,9 @@ def main(directory):
         if expected != actual:
             raise SystemExit(f"{fmt} RGB8 mismatch")
         print(fmt, "RGB8 identical")
-        if fmt.startswith("yuv444"):
+        if not fmt.startswith("yuv420"):
             # Only these generated fixtures are used here. The chroma
-            # position has no matching bitstream field in AV1 4:4:4.
+            # position has no matching bitstream field outside AV1 4:2:0.
             data = bytearray(sample.read_bytes())
             flags = data.index(b"av1C") + 6
             for position in range(4):

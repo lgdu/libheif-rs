@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! A single opaque 8- or 10-bit 4:2:0 HEIC picture, decoded from an in-memory file.
+//! Decode a single opaque 8- or 10-bit HEIC picture from an in-memory file.
+//! Supported source layouts are monochrome, 4:2:0 and 4:2:2.
 //! Rust reads the container, validates HEVC framing and returns RGB8 or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
 //! feature adds lossy RGB8 encoding with x265. No libheif linkage is required.
@@ -15,7 +16,7 @@ pub use encoder::{EncodeError, encode, encode_with_threads};
 mod hevc;
 mod native;
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage};
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage, PlaneView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -50,10 +51,29 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
     Ok(run(data, threads, false, None)?.into_rgb())
 }
 
-/// Decode the visible 4:2:0 planes with one libde265 worker thread,
-/// preserving the source bit depth without color conversion.
+/// Decode the visible planes with one libde265 worker thread, preserving
+/// the source bit depth and chroma sampling. Monochrome returns only Y.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
     Ok(run(data, 1, true, None)?.into_planar())
+}
+
+/// Borrow the visible libde265 rows during a single callback, without
+/// copying the frame. Uses one worker thread. Ten-bit samples occupy the
+/// low bits of native-endian words. Use [`decode_planar`] for owned planes.
+///
+/// The decoder releases the picture when the callback returns or unwinds.
+/// Row slices cannot escape the callback.
+///
+/// ```compile_fail
+/// fn first_row(data: &[u8]) -> &[u8] {
+///     heif_heic::with_decoded_planes(data, |view| view.row(0, 0).unwrap()).unwrap()
+/// }
+/// ```
+pub fn with_decoded_planes<T>(
+    data: &[u8],
+    f: impl FnOnce(PlaneView<'_>) -> T,
+) -> Result<T, DecodeError> {
+    with_picture(data, 1, None, |picture| f(picture.view()))
 }
 
 fn run(
@@ -62,6 +82,15 @@ fn run(
     planar: bool,
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
+    with_picture(data, threads, timing, |picture| picture.render(planar))?
+}
+
+fn with_picture<T>(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
+) -> Result<T, DecodeError> {
     use DecodeError::*;
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
@@ -83,22 +112,22 @@ fn run(
     if item.width.checked_mul(item.height).ok_or(Limit)? > MAX_PIXELS {
         return Err(Limit);
     }
-    let display = aperture::Area::from_item(&item)?;
     let mut decoder = native::Decoder::new(threads, timing)?;
     // Validate every SPS, including in-band updates, before decoding can
     // allocate a picture. push_NAL only queues data in libde265.
     let format = hevc::submit(&item, |nal| decoder.push(nal))?;
-    decoder.finish(&item, display, planar, format)
+    let display = aperture::Area::from_item(&item, format)?;
+    decoder.finish(&item, display, format, consume)
 }
 
 /// Private interface for the isolated measurement process.
 #[cfg(feature = "bench")]
 #[doc(hidden)]
 pub mod bench {
-    use super::DecodeError;
     #[cfg(feature = "encode")]
     pub use super::encoder::{run as encode, version as encoder_version};
     pub use super::native::{Timing, version};
+    use super::{DecodeError, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;
     pub use heif_pixels::{Output, color_kernel};
@@ -109,5 +138,13 @@ pub mod bench {
         timing: Option<&mut Timing>,
     ) -> Result<Output, DecodeError> {
         super::run(data, threads, planar, timing)
+    }
+    pub fn with_decoded_planes<T>(
+        data: &[u8],
+        threads: u32,
+        timer: Option<&mut Timing>,
+        f: impl FnOnce(PlaneView<'_>) -> T,
+    ) -> Result<T, DecodeError> {
+        super::with_picture(data, threads, timer, |picture| f(picture.view()))
     }
 }

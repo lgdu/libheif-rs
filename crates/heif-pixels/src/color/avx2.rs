@@ -16,6 +16,32 @@ const fn mask(block: usize, channel: usize) -> [i8; 32] {
     bytes
 }
 
+// Expand 32 luma samples to 96 bytes without constructing chroma planes.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn mono(dst: &mut Vec<u8>, y: &[u8], ten: bool) {
+    let bytes = if ten { 2 } else { 1 };
+    let width = y.len() / bytes;
+    let n = width / 32 * 32;
+    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
+    // SAFETY: the caller checked AVX2. Each block reads 32 samples within
+    // y and writes exactly 96 consecutive bytes in the spare slice.
+    unsafe {
+        for x in (0..n).step_by(32) {
+            let ptr = y.as_ptr().add(x * bytes);
+            let gray = if ten {
+                let lo = _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.cast()));
+                let hi = _mm256_srli_epi16::<2>(_mm256_loadu_si256(ptr.add(32).cast()));
+                _mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(lo, hi))
+            } else {
+                _mm256_loadu_si256(ptr.cast())
+            };
+            store_rgb(out.add(3 * x), gray, gray, gray);
+        }
+        dst.set_len(dst.len() + 3 * n);
+    }
+    super::mono_row(super::scalar_buffer(dst, width - n), &y[n * bytes..], ten);
+}
+
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn row<const TEN: bool>(
     dst: &mut Vec<u8>,

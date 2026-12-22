@@ -11,13 +11,36 @@
 typedef struct {
     const uint8_t *planes[3];
     ptrdiff_t stride[2];
-    int width, height, depth, is_444, chroma_position;
+    int width, height, depth, layout, chroma_position;
     int primaries, transfer, matrix, full_range;
 } Frame;
 
 static void borrowed(const uint8_t *data, void *cookie) {
     (void)data;
     (void)cookie;
+}
+
+// Return a layout code independent of dav1d's enum values. The AV1
+// sequence flags and the decoded picture must agree before Rust sees rows.
+static int picture_layout(const Dav1dPicture *picture) {
+    const Dav1dSequenceHeader *seq = picture->seq_hdr;
+    if (!seq || !seq->still_picture || seq->layout != picture->p.layout ||
+        seq->hbd > 1 || picture->p.bpc != 8 + 2 * seq->hbd ||
+        seq->monochrome != (picture->p.layout == DAV1D_PIXEL_LAYOUT_I400)) {
+        return 0;
+    }
+    switch (picture->p.layout) {
+    case DAV1D_PIXEL_LAYOUT_I400:
+        return seq->profile == 0 && seq->ss_hor && seq->ss_ver ? 400 : 0;
+    case DAV1D_PIXEL_LAYOUT_I420:
+        return seq->profile == 0 && seq->ss_hor && seq->ss_ver ? 420 : 0;
+    case DAV1D_PIXEL_LAYOUT_I422:
+        return seq->profile == 2 && seq->ss_hor && !seq->ss_ver ? 422 : 0;
+    case DAV1D_PIXEL_LAYOUT_I444:
+        return seq->profile == 1 && !seq->ss_hor && !seq->ss_ver ? 444 : 0;
+    default:
+        return 0;
+    }
 }
 
 int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
@@ -48,19 +71,14 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
         NATIVE(status = dav1d_get_picture(ctx, &picture));
     }
     if (status < 0) goto close;
-    const Dav1dSequenceHeader *seq = picture.seq_hdr;
-    // Require a real three-plane picture. Report the decoded bit depth and
-    // layout independently of the av1C and pixi metadata validated by Rust.
-    const int is_444 = picture.p.layout == DAV1D_PIXEL_LAYOUT_I444;
-    if (seq && seq->still_picture && !seq->monochrome &&
-        seq->layout == picture.p.layout && picture.p.bpc == 8 + 2 * seq->hbd &&
-        seq->ss_hor == !is_444 && seq->ss_ver == !is_444 &&
-        ((seq->profile == 0 && picture.p.layout == DAV1D_PIXEL_LAYOUT_I420) ||
-         (seq->profile == 1 && is_444))) {
+    const int layout = picture_layout(&picture);
+    if (layout) {
+        const Dav1dSequenceHeader *seq = picture.seq_hdr;
         const Frame frame = {
-            {picture.data[0], picture.data[1], picture.data[2]},
-            {picture.stride[0], picture.stride[1]},
-            picture.p.w, picture.p.h, picture.p.bpc, is_444, seq->chr,
+            {picture.data[0], layout == 400 ? NULL : picture.data[1],
+             layout == 400 ? NULL : picture.data[2]},
+            {picture.stride[0], layout == 400 ? 0 : picture.stride[1]},
+            picture.p.w, picture.p.h, picture.p.bpc, layout, seq->chr,
             seq->pri, seq->trc, seq->mtrx, seq->color_range
         };
         visit(state, &frame);

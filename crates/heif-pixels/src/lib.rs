@@ -10,13 +10,21 @@ pub use i420::{I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded};
 /// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
 
-/// Sampling and storage of three full-resolution or subsampled Y, U, V planes.
+/// Storage of a luma plane, optionally followed by U and V planes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+    /// 8-bit monochrome.
+    I400,
+    /// 10-bit monochrome, one 16-bit word per sample.
+    I400p10,
     /// 8-bit 4:2:0.
     I420,
     /// 10-bit 4:2:0, one 16-bit word per sample.
     I420p10,
+    /// 8-bit 4:2:2.
+    I422,
+    /// 10-bit 4:2:2, one 16-bit word per sample.
+    I422p10,
     /// 8-bit 4:4:4.
     I444,
     /// 10-bit 4:4:4, one 16-bit word per sample.
@@ -26,8 +34,8 @@ pub enum Format {
 impl Format {
     pub fn bit_depth(self) -> u8 {
         match self {
-            Self::I420p10 | Self::I444p10 => 10,
-            Self::I420 | Self::I444 => 8,
+            Self::I400p10 | Self::I420p10 | Self::I422p10 | Self::I444p10 => 10,
+            Self::I400 | Self::I420 | Self::I422 | Self::I444 => 8,
         }
     }
 
@@ -35,12 +43,57 @@ impl Format {
         usize::from(self.bit_depth()).div_ceil(8)
     }
 
-    /// Round up after dividing each luma dimension by this value.
+    /// Monochrome pictures contain only Y.
+    pub fn plane_count(self) -> usize {
+        match self {
+            Self::I400 | Self::I400p10 => 1,
+            _ => 3,
+        }
+    }
+
+    /// Horizontal subsampling factor. Round up when computing chroma width.
     pub fn chroma_divisor(self) -> usize {
         match self {
-            Self::I444 | Self::I444p10 => 1,
-            Self::I420 | Self::I420p10 => 2,
+            Self::I420 | Self::I420p10 | Self::I422 | Self::I422p10 => 2,
+            _ => 1,
         }
+    }
+
+    /// Vertical subsampling factor. Round up when computing chroma height.
+    pub fn chroma_divisor_y(self) -> usize {
+        match self {
+            Self::I420 | Self::I420p10 => 2,
+            _ => 1,
+        }
+    }
+}
+
+// Large, newly allocated outputs usually fault once per page as the pixel
+// loop advances. Linux 5.14+ can populate the same writable pages in one call.
+// This advice changes neither the mapping policy nor the initialized length.
+// On older kernels, unsupported mappings or errors, ordinary stores fault in
+// any pages still needed. Small outputs use the ordinary path throughout.
+#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
+    use std::ffi::{c_int, c_void};
+    unsafe extern "C" {
+        fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
+    }
+    const MADV_POPULATE_WRITE: c_int = 23;
+    const PAGE: usize = 4096; // Linux x86-64 base page size
+    if bytes.len() < 1024 * 1024 {
+        return;
+    }
+    let skip = bytes.as_ptr().align_offset(PAGE);
+    let Some(pages) = bytes.get_mut(skip..) else {
+        return;
+    };
+    let len = pages.len() / PAGE * PAGE;
+    // SAFETY: the page-aligned span lies wholly in the exclusive allocation.
+    // No allocator metadata or neighbouring objects share the advised pages.
+    // We still initialize every output byte before exposing it to the caller.
+    unsafe {
+        madvise(pages.as_mut_ptr().cast(), len, MADV_POPULATE_WRITE);
     }
 }
 
@@ -48,6 +101,89 @@ impl Format {
 /// bytes. 10-bit samples occupy the low bits of native-endian u16 words.
 pub trait Planes {
     fn row(&self, plane: usize, row: usize) -> &[u8];
+}
+
+/// Read-only native samples, valid only inside the decoder callback.
+///
+/// Rows omit stride padding. A 10-bit sample occupies the low ten bits of
+/// a **native-endian** word. Read it with `u16::from_ne_bytes`. For owned,
+/// little-endian storage use the decoder's `decode_planar` instead.
+pub struct PlaneView<'a> {
+    planes: &'a dyn Planes,
+    width: u32,
+    height: u32,
+    color: Nclx,
+    format: Format,
+}
+
+impl<'a> PlaneView<'a> {
+    /// For codec adapters, after validating all plane extents.
+    #[doc(hidden)]
+    pub fn new(
+        planes: &'a dyn Planes,
+        width: u32,
+        height: u32,
+        color: Nclx,
+        format: Format,
+    ) -> Self {
+        assert!(width > 0 && height > 0 && width <= MAX_PIXELS / height);
+        Self {
+            planes,
+            width,
+            height,
+            color,
+            format,
+        }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn source_color(&self) -> Nclx {
+        self.color
+    }
+
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    /// The width and height of the requested plane, in samples.
+    pub fn dimensions(&self, plane: usize) -> Option<(usize, usize)> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        match plane {
+            0 => Some((w, h)),
+            i if i < self.format.plane_count() => Some((
+                w.div_ceil(self.format.chroma_divisor()),
+                h.div_ceil(self.format.chroma_divisor_y()),
+            )),
+            _ => None,
+        }
+    }
+
+    /// Number of visible bytes across all planes, excluding padding.
+    pub fn byte_len(&self) -> usize {
+        let mut pixels = self.width as usize * self.height as usize;
+        if let Some((cw, ch)) = self.dimensions(1) {
+            pixels += 2 * cw * ch;
+        }
+        pixels * self.format.bytes_per_sample()
+    }
+
+    /// Visible row of plane 0 (Y), 1 (U), or 2 (V). Invalid indices return
+    /// `None` without accessing the backend. Monochrome has only plane 0.
+    pub fn row(&self, plane: usize, row: usize) -> Option<&'a [u8]> {
+        let (width, height) = self.dimensions(plane)?;
+        if row >= height {
+            return None;
+        }
+        let bytes = self.planes.row(plane, row);
+        (bytes.len() == width * self.format.bytes_per_sample()).then_some(bytes)
+    }
 }
 
 #[derive(Debug)]
@@ -67,8 +203,8 @@ pub struct Image {
     pub rgb: Vec<u8>,
 }
 
-/// Visible Y, U and V planes in order, tightly packed in top-down rows.
-/// In 4:2:0 each chroma dimension is half the luma dimension, rounded up.
+/// Visible Y, then U and V if present, tightly packed in top-down rows.
+/// 4:2:2 halves chroma width and 4:2:0 halves both dimensions, rounding up.
 /// 10-bit samples occupy the low bits of little-endian u16 words.
 #[derive(Debug)]
 pub struct PlanarImage {
@@ -146,17 +282,22 @@ pub fn render_format(
     let (w, h) = (width as usize, height as usize);
     let bytes = if planar {
         let mut pixels = Vec::new();
-        let div = format.chroma_divisor();
+        let view = PlaneView::new(planes, width, height, color, format);
         let bytes = format.bytes_per_sample();
+        let len = view.byte_len();
         pixels
-            .try_reserve_exact(bytes * (w * h + 2 * w.div_ceil(div) * h.div_ceil(div)))
+            .try_reserve_exact(len)
             .map_err(|_| PixelError::Limit)?;
-        for i in 0..3 {
-            let scale = if i == 0 { 1 } else { div };
-            for y in 0..h.div_ceil(scale) {
+        for i in 0..format.plane_count() {
+            let (width, height) = view.dimensions(i).ok_or(PixelError::Layout)?;
+            for y in 0..height {
                 let row = planes.row(i, y);
-                if row.len() != bytes * w.div_ceil(scale) {
+                if row.len() != bytes * width {
                     return Err(PixelError::Layout);
+                }
+                #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+                if i == 0 && y == 0 {
+                    prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
                 }
                 if cfg!(target_endian = "big") && bytes == 2 {
                     for word in row.chunks_exact(2) {

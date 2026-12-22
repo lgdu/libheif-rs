@@ -2,12 +2,54 @@
 //! Isolated Linux worker. Only the synchronous decoder call can allocate
 //! while heap tracking is active. The native codec uses its own allocator.
 use super::bench;
+use heif_core::Nclx;
+use heif_pixels::{Format, PlaneView};
 use std::{
     env,
     io::{self, Read, Write},
 };
 #[path = "rust_meter.rs"]
 mod meter;
+
+fn write_header(out: &mut impl Write, color: Nclx, format: Option<Format>) -> io::Result<()> {
+    out.write_all(&color.primaries.to_be_bytes())?;
+    out.write_all(&color.transfer.to_be_bytes())?;
+    out.write_all(&color.matrix.to_be_bytes())?;
+    out.write_all(&[u8::from(color.full_range)])?;
+    if let Some(format) = format {
+        let layout = match format {
+            Format::I420 | Format::I420p10 => 0,
+            Format::I444 | Format::I444p10 => 1,
+            Format::I422 | Format::I422p10 => 2,
+            Format::I400 | Format::I400p10 => 3,
+        };
+        out.write_all(&[format.bit_depth(), layout])?;
+    }
+    Ok(())
+}
+
+// Verification runs separately. Read each row while the native frame is live.
+fn emit_borrowed(view: PlaneView<'_>, header: bool) -> io::Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let format = view.format();
+    if header {
+        write_header(&mut out, view.source_color(), Some(format))?;
+    }
+    for plane in 0..format.plane_count() {
+        let (_, height) = view.dimensions(plane).ok_or(io::ErrorKind::InvalidData)?;
+        for y in 0..height {
+            let row = view.row(plane, y).ok_or(io::ErrorKind::InvalidData)?;
+            if cfg!(target_endian = "big") && format.bytes_per_sample() == 2 {
+                for word in row.chunks_exact(2) {
+                    out.write_all(&[word[1], word[0]])?;
+                }
+            } else {
+                out.write_all(row)?;
+            }
+        }
+    }
+    out.flush()
+}
 
 fn worker() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
@@ -21,54 +63,73 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    if !matches!(
-        mode.as_str(),
-        "time" | "heap" | "verify420" | "verify-native"
-    ) {
-        return Err("invalid worker mode".into());
-    }
+    let (timed, heap) = match mode.as_str() {
+        "time" | "time-planar" | "time-borrowed" => (true, false),
+        "heap" | "heap-planar" | "heap-borrowed" => (false, true),
+        "verify420" | "verify-native" | "verify-rgb" | "verify-borrowed" => (false, false),
+        _ => return Err("invalid worker mode".into()),
+    };
     let threads = args.next().ok_or("missing threads")?.parse()?;
     let emit = args.next().as_deref() == Some("emit");
     let mut input = Vec::new();
     io::stdin().lock().read_to_end(&mut input)?;
     let mut stats = bench::Timing::default();
-    let timer = (mode == "time").then_some(&mut stats);
-    let planar = matches!(mode.as_str(), "verify420" | "verify-native");
-    let heap = mode == "heap";
-    let (result, elapsed) = meter::measure(heap, || bench::decode(&input, threads, planar, timer));
-    let frame = result?;
-    if mode == "verify420" && frame.format != heif_pixels::Format::I420 {
-        return Err("expected 8-bit I420".into());
-    }
-    let (peak, count) = meter::stats(heap, &frame.bytes)?;
-    if emit {
-        let mut out = io::stdout().lock();
-        if planar {
-            out.write_all(&frame.color.primaries.to_be_bytes())?;
-            out.write_all(&frame.color.transfer.to_be_bytes())?;
-            out.write_all(&frame.color.matrix.to_be_bytes())?;
-            out.write_all(&[u8::from(frame.color.full_range)])?;
-            if mode == "verify-native" {
-                out.write_all(&[
-                    frame.format.bit_depth(),
-                    u8::from(frame.format.chroma_divisor() == 1),
-                ])?;
-            }
+    let timer = timed.then_some(&mut stats);
+    let (width, height, length, elapsed, peak, count) = if mode.ends_with("-borrowed") {
+        if emit {
+            bench::with_decoded_planes(&input, threads, None, |view| {
+                emit_borrowed(view, mode == "verify-borrowed")
+            })??;
+            return Ok(());
         }
-        out.write_all(&frame.bytes)?;
+        let (result, elapsed) = meter::measure(heap, || {
+            bench::with_decoded_planes(&input, threads, timer, |view| {
+                let view = std::hint::black_box(view);
+                (view.width(), view.height(), view.byte_len())
+            })
+        });
+        let (width, height, length) = result?;
+        // No owned output lives past the callback. Count any intermediate
+        // allocations, including copies needed to join split extents.
+        let (peak, count) = meter::stats(heap, &Vec::new())?;
+        (width, height, length, elapsed, peak, count)
     } else {
-        println!(
-            "{} {} {} {} {} {} {} {}",
+        let planar = matches!(
+            mode.as_str(),
+            "time-planar" | "heap-planar" | "verify420" | "verify-native"
+        );
+        let (result, elapsed) =
+            meter::measure(heap, || bench::decode(&input, threads, planar, timer));
+        let frame = result?;
+        if mode == "verify420" && frame.format != Format::I420 {
+            return Err("expected 8-bit I420".into());
+        }
+        let (peak, count) = meter::stats(heap, &frame.bytes)?;
+        if emit {
+            let mut out = io::stdout().lock();
+            if matches!(mode.as_str(), "verify420" | "verify-native") {
+                write_header(
+                    &mut out,
+                    frame.color,
+                    (mode == "verify-native").then_some(frame.format),
+                )?;
+            }
+            out.write_all(&frame.bytes)?;
+            return Ok(());
+        }
+        (
             frame.width,
             frame.height,
             frame.bytes.len(),
             elapsed,
-            stats.ns,
-            stats.calls,
             peak,
-            count
-        );
-    }
+            count,
+        )
+    };
+    println!(
+        "{width} {height} {length} {elapsed} {} {} {peak} {count}",
+        stats.ns, stats.calls,
+    );
     Ok(())
 }
 

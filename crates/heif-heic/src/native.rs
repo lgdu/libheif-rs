@@ -4,9 +4,10 @@
 use crate::{
     DecodeError::{self, Codec, Invalid, Unsupported},
     aperture::Area,
+    hevc,
 };
 use heif_core::{Nclx, PrimaryItem};
-use heif_pixels::{Format, Output, PixelError, Planes};
+use heif_pixels::{Format, Output, PixelError, PlaneView, Planes};
 use std::{
     ffi::{c_int, c_void},
     ptr::{self, NonNull},
@@ -83,10 +84,23 @@ pub struct Decoder<'a> {
 }
 impl Drop for Decoder<'_> {
     fn drop(&mut self) {
-        // SAFETY: this is the unique owner. No plane outlives conversion.
+        // SAFETY: this is the unique owner. No plane outlives the callback.
         unsafe {
             native(&mut self.timer, || de265_free_decoder(self.ctx.as_ptr()));
         }
+    }
+}
+
+// The picture must stay queued through validation, rendering and any
+// user callback. Release it before freeing the context even on unwinding.
+struct Queued<'pic, 'timer>(&'pic mut Decoder<'timer>);
+
+impl Drop for Queued<'_, '_> {
+    fn drop(&mut self) {
+        let ctx = self.0.ctx.as_ptr();
+        // SAFETY: constructed once after a non-null peek. The exclusive
+        // decoder borrow prevents advancing the queue during consumption.
+        unsafe { native(&mut self.0.timer, || de265_release_next_picture(ctx)) }
     }
 }
 
@@ -121,57 +135,64 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    pub fn finish(
-        &mut self,
+    pub fn finish<T>(
+        mut self,
         item: &PrimaryItem<'_>,
         area: Area,
-        planar: bool,
         format: Format,
-    ) -> Result<Output, DecodeError> {
+        consume: impl FnOnce(&Borrowed<'_, '_>) -> T,
+    ) -> Result<T, DecodeError> {
         let ctx = self.ctx.as_ptr();
         // SAFETY: exclusively owned live context. peek keeps the first
-        // picture queued, so it cannot be recycled during conversion.
-        unsafe {
+        // picture queued, so it cannot be recycled during the borrow.
+        let pic = unsafe {
             check(native(&mut self.timer, || de265_flush_data(ctx)))?;
             loop {
                 let mut more = 0;
                 check(native(&mut self.timer, || de265_decode(ctx, &mut more)))?;
                 let pic = native(&mut self.timer, || de265_peek_next_picture(ctx));
                 if !pic.is_null() {
-                    let result = self.render(pic, item, area, planar, format);
-                    native(&mut self.timer, || de265_release_next_picture(ctx));
-                    return result;
+                    break pic;
                 }
                 if more == 0 {
                     return Err(Codec);
                 }
             }
-        }
+        };
+        let queued = Queued(&mut self);
+        // SAFETY: pic is non-null and remains queued while picture is live.
+        let picture = unsafe { queued.0.borrow_queued(pic, item, area, format) }?;
+        Ok(consume(&picture))
     }
 
-    unsafe fn render(
+    unsafe fn borrow_queued(
         &mut self,
         pic: Picture,
         item: &PrimaryItem<'_>,
         area: Area,
-        planar: bool,
         format: Format,
-    ) -> Result<Output, DecodeError> {
-        let mut channels = [ptr::null(); 3];
-        let mut strides = [0usize; 3];
+    ) -> Result<Borrowed<'_, 'a>, DecodeError> {
+        let mut channels = [Channel::default(); 3];
         let bytes_per_sample = format.bytes_per_sample();
         let timer = &mut self.timer;
-        // SAFETY: finish holds a queued picture. All channel indices are
-        // valid after checking I420, and the out-stride arguments are live.
+        // SAFETY: finish holds a queued picture. Query only the channels
+        // present in the verified format. The out-stride argument is live.
         let signal = unsafe {
-            if native(timer, || de265_get_chroma_format(pic)) != 1 {
-                return Err(Unsupported("chroma format"));
+            if native(timer, || de265_get_chroma_format(pic)) != hevc::chroma_id(format) as c_int {
+                return Err(Invalid("decoded chroma format"));
             }
-            for i in 0..3 {
+            for (i, channel) in channels[..format.plane_count()].iter_mut().enumerate() {
                 let c = i as c_int;
-                let scale = if i == 0 { 1 } else { 2 };
-                let w = item.width.div_ceil(scale) as c_int;
-                let h = item.height.div_ceil(scale) as c_int;
+                let (sx, sy) = if i == 0 {
+                    (1, 1)
+                } else {
+                    (
+                        format.chroma_divisor() as u32,
+                        format.chroma_divisor_y() as u32,
+                    )
+                };
+                let w = item.width.div_ceil(sx) as c_int;
+                let h = item.height.div_ceil(sy) as c_int;
                 if native(timer, || de265_get_bits_per_pixel(pic, c))
                     != c_int::from(format.bit_depth())
                 {
@@ -183,14 +204,24 @@ impl<'a> Decoder<'a> {
                     return Err(Invalid("decoded plane dimensions"));
                 }
                 let mut stride = 0;
-                channels[i] = native(timer, || de265_get_image_plane(pic, c, &mut stride));
-                if channels[i].is_null()
+                let base = native(timer, || de265_get_image_plane(pic, c, &mut stride));
+                if base.is_null()
                     || stride < w * bytes_per_sample as c_int
                     || (stride as isize).checked_mul(h as isize).is_none()
                 {
                     return Err(Invalid("plane layout"));
                 }
-                strides[i] = stride as usize;
+                // The aligned crop stays inside the checked plane. Strides
+                // are in bytes even for the native u16 sample format.
+                let stride = stride as usize;
+                let offset = (area.top / sy) as usize * stride
+                    + (area.left / sx) as usize * bytes_per_sample;
+                *channel = Channel {
+                    start: base.add(offset),
+                    stride,
+                    row_bytes: area.width.div_ceil(sx) as usize * bytes_per_sample,
+                    rows: area.height.div_ceil(sy) as usize,
+                };
             }
             Nclx {
                 primaries: native(timer, || de265_get_image_colour_primaries(pic)) as u16,
@@ -199,43 +230,69 @@ impl<'a> Decoder<'a> {
                 full_range: native(timer, || de265_get_image_full_range_flag(pic)) != 0,
             }
         };
-        let planes = Borrowed {
+        Ok(Borrowed {
             _decoder: self,
             channels,
-            strides,
             area,
-            bytes_per_sample,
-        };
-        let color = heif_pixels::source_color(item.color, signal);
-        heif_pixels::render_format(&planes, area.width, area.height, color, planar, format).map_err(
-            |e| match e {
-                PixelError::Limit => DecodeError::Limit,
-                PixelError::Layout => Invalid("plane layout"),
-                PixelError::UnsupportedMatrix => Unsupported("color matrix"),
-            },
-        )
+            color: heif_pixels::source_color(item.color, signal),
+            format,
+        })
     }
 }
 
-struct Borrowed<'pic, 'timer> {
+#[derive(Clone, Copy, Default)]
+struct Channel {
+    start: *const u8,
+    stride: usize,
+    row_bytes: usize,
+    rows: usize,
+}
+
+pub(super) struct Borrowed<'pic, 'timer> {
     _decoder: &'pic Decoder<'timer>,
-    channels: [*const u8; 3],
-    strides: [usize; 3],
+    channels: [Channel; 3],
     area: Area,
-    bytes_per_sample: usize,
+    color: Nclx,
+    format: Format,
+}
+
+impl Borrowed<'_, '_> {
+    pub(super) fn view(&self) -> PlaneView<'_> {
+        PlaneView::new(
+            self,
+            self.area.width,
+            self.area.height,
+            self.color,
+            self.format,
+        )
+    }
+
+    pub(super) fn render(&self, planar: bool) -> Result<Output, DecodeError> {
+        heif_pixels::render_format(
+            self,
+            self.area.width,
+            self.area.height,
+            self.color,
+            planar,
+            self.format,
+        )
+        .map_err(|e| match e {
+            PixelError::Limit => DecodeError::Limit,
+            PixelError::Layout => Invalid("plane layout"),
+            PixelError::UnsupportedMatrix => Unsupported("color matrix"),
+        })
+    }
 }
 
 impl Planes for Borrowed<'_, '_> {
     fn row(&self, plane: usize, row: usize) -> &[u8] {
-        let scale = if plane == 0 { 1 } else { 2 };
-        let width = self.area.width.div_ceil(scale) as usize * self.bytes_per_sample;
-        assert!(row < self.area.height.div_ceil(scale) as usize);
-        // libde265 reports byte strides for both 8-bit and native u16 rows.
-        let offset = (row + (self.area.top / scale) as usize) * self.strides[plane]
-            + (self.area.left / scale) as usize * self.bytes_per_sample;
-        // SAFETY: Area has an even origin and stays inside ispe. render
-        // validated every stride and dimension and borrows the decoder
-        // until the last row is consumed. Padding never enters the slice.
-        unsafe { std::slice::from_raw_parts(self.channels[plane].add(offset), width) }
+        let channel = &self.channels[plane];
+        assert!(row < channel.rows);
+        // SAFETY: borrow_queued validated the visible spans of the picture,
+        // which remains queued for the duration of this borrow. Unused
+        // monochrome channels have zero rows and cannot reach this point.
+        unsafe {
+            std::slice::from_raw_parts(channel.start.add(row * channel.stride), channel.row_bytes)
+        }
     }
 }

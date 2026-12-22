@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use crate::DecodeError::{self, Invalid, Unsupported};
+use crate::Format;
 use heif_core::PrimaryItem;
 
 #[derive(Clone, Copy, Debug)]
@@ -26,14 +27,14 @@ fn axis(frame: u32, size: (u32, u32), offset: (u32, u32)) -> Result<(u32, u32), 
     if numerator < 0 || numerator > i128::from(pad) * denominator {
         return Err(Invalid("aperture position"));
     }
-    if numerator % denominator != 0 || (numerator / denominator) % 2 != 0 {
-        return Err(Unsupported("non-aligned 4:2:0 aperture"));
+    if numerator % denominator != 0 {
+        return Err(Unsupported("fractional aperture"));
     }
     Ok(((numerator / denominator) as u32, length))
 }
 
 impl Area {
-    pub fn from_item(item: &PrimaryItem<'_>) -> Result<Self, DecodeError> {
+    pub fn from_item(item: &PrimaryItem<'_>, format: Format) -> Result<Self, DecodeError> {
         let Some(clap) = item.clean_aperture else {
             return Ok(Self {
                 left: 0,
@@ -49,6 +50,17 @@ impl Area {
         let frac = |at| (word(at), word(at + 4));
         let (left, width) = axis(item.width, frac(0), frac(16))?;
         let (top, height) = axis(item.height, frac(8), frac(24))?;
+        // A crop may end between chroma samples, but its origin must
+        // coincide with one. 4:2:2 needs only horizontal alignment.
+        if left as usize % format.chroma_divisor() != 0
+            || top as usize % format.chroma_divisor_y() != 0
+        {
+            return Err(Unsupported(if format.chroma_divisor_y() == 2 {
+                "non-aligned 4:2:0 aperture"
+            } else {
+                "non-aligned 4:2:2 aperture"
+            }));
+        }
         Ok(Self {
             left,
             top,
@@ -68,6 +80,6 @@ mod tests {
         assert!(axis(320, (312, 0), (0, 1)).is_err());
         assert!(axis(320, (312, 1), (5, 1)).is_err());
         assert!(axis(320, (319, 1), (0, 1)).is_err());
-        assert!(axis(320, (318, 1), (0, 1)).is_err());
+        assert_eq!(axis(320, (318, 1), (0, 1)), Ok((1, 318)));
     }
 }
