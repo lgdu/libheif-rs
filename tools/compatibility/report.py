@@ -26,7 +26,7 @@ def report(tables, names):
 
 - **公开接口**　上游 Linux 对照构建导出 {len(stable)} 个 `heif_*` 符号，含 465 个函数和 1 个数据符号。Rust 已验证兼容 {sum(r.verification == "已验证" for r in stable)} 个。Rust 中相似的能力单列在对应说明中。
 - **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。部分移植 {sum(r.implementation == "部分移植" for r in tests)} 条，已在 Rust 侧完整等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
-- **近期顺序**　[P6 接着扩展单色、4:2:2 和原生 4:4:4 编码](roadmap.zh-CN.md#规划与验收)。[P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md)、[P5](heic-encode.zh-CN.md)、[P6 第一批](p6.zh-CN.md)、[第二批](p6-depth.zh-CN.md)、[第三批](p6-planes.zh-CN.md)和[第四批](p6-encode.zh-CN.md)仅对指定合成图和设置给出性能证据。真实素材留在本地。
+- **近期进展**　[P6 第五批](p6-native.zh-CN.md)验证 HEIC 和 AVIF 的 8/10 位单色、4:2:2 和原生 YUV 4:4:4 编码，并分别检查 HEIC 4:4:4 解码到 RGB8、连续平面和借用视图。[后续计划](roadmap.zh-CN.md#规划与验收)包括 12 位读写、宽通道和转换选项。性能证据仅限指定合成图和设置，真实素材留在本地。
 
 ## 逐项清单
 
@@ -48,12 +48,18 @@ def report(tables, names):
     lines.append("""
 ## 先看已知差异
 
-[P6 第一批](p6.zh-CN.md)覆盖此前三项差异。[第二批](p6-depth.zh-CN.md)单列 HEIC 10 位 4:2:0 与 AVIF 10 位 4:4:4 解码，并复测 AVIF 8 位 4:4:4 的尾延迟。[第三批](p6-planes.zh-CN.md)覆盖单色、4:2:2 解码与两种原生平面接口。[第四批](p6-encode.zh-CN.md)增加 10 位 4:2:0 编码、RGB8 和原生 4:2:0 无损编码，以及 HEIC 4:4:4 解码。[编码回归](../benchmarks/libheif/test_encode_formats.py)对照完整文件和原始输入。[独立解码对照](../benchmarks/libheif/test_p6.py)核对可见行、有效位与色彩信息。[AVIF 对照](../tools/compatibility/probe.py)要求单色、4:2:0、4:2:2 和 4:4:4 的 8 位及 10 位输入解出的 RGB8 均与上游 C API 逐字节相同。[平面验证](../benchmarks/libheif/test_benchmark.py)另核对原生色度、有效位与 NCLX。[HEIC 小图对照](../benchmarks/libheif/check_small_heic.py)要求文件和画质指标一致。小图适配以 x265 build ≥ 199 为范围，旧构建仍固定 CTU 64。
+**HEIC 4:4:4 低质量回读限制。** [第五批](p6-native.zh-CN.md)新增的六项编码验收限定为全范围 NCLX 1/13/6、有损 Q80 和无损。另测 Q0 和 Q10 时，原版 libheif 与 Rust 输出的 HEIC 文件逐字节一致，两端通过 libde265 回读的结果也一致。但 FFmpeg 独立解码同一码流时，部分样本的色度值不同。这些样本未通过跨解码器核对。矩阵的“差异复现”只统计 Rust 与原版之间的差异。
 """)
     for r in gaps:
         lines.append(f"- **{r.name}**　{r.gap}。{r.phase} 复测。")
     lines.append(f"""
 默认值也需单独验证。上游[解码选项]({UPSTREAM}/libheif/api/libheif/heif_decoding.cc#L78-L81)首选双线性上采样且允许其他算法，Rust 目前固定近邻。上游[资源限制]({UPSTREAM}/libheif/security_limits.cc#L28-L67)默认允许 1000 个文件品牌，Rust 上限为 1024。配置清单记录默认值、固定值和可调参数的差别。
+
+## 对照范围
+
+- [P2](avif-decode.zh-CN.md)、[P3](heic-decode.zh-CN.md)、[P4](avif-encode.zh-CN.md)和 [P5](heic-encode.zh-CN.md)分别记录 AVIF、HEIC 的基础解码和编码。[P6 第一批](p6.zh-CN.md)覆盖此前三项差异。[第二批](p6-depth.zh-CN.md)单列 HEIC 10 位 4:2:0 与 AVIF 10 位 4:4:4 解码，并复测 AVIF 8 位 4:4:4 的尾延迟。
+- [第三批](p6-planes.zh-CN.md)覆盖单色、4:2:2 解码与两种原生平面接口。[第四批](p6-encode.zh-CN.md)增加 10 位 4:2:0 编码、RGB8 和原生 4:2:0 无损编码，以及 HEIC 4:4:4 解码。[第五批](p6-native.zh-CN.md)补充其余三种采样的 8/10 位原生编码和 HEIC 4:4:4 三种解码输出对照。
+- [编码回归](../benchmarks/libheif/test_encode_formats.py)对照完整文件和原始输入。[独立解码对照](../benchmarks/libheif/test_p6.py)核对可见行、有效位与色彩信息。[AVIF 对照](../tools/compatibility/probe.py)要求单色、4:2:0、4:2:2 和 4:4:4 的 8 位及 10 位输入解出的 RGB8 均与上游 C API 逐字节相同。[平面验证](../benchmarks/libheif/test_benchmark.py)另核对原生色度、有效位与 NCLX。[HEIC 小图对照](../benchmarks/libheif/check_small_heic.py)要求文件和画质指标一致。小图适配以 x265 build ≥ 199 为范围，旧构建仍固定 CTU 64。
 
 ## 功能与证据
 

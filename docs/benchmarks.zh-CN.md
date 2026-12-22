@@ -96,24 +96,27 @@ python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --planar --c
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --borrowed --corpus /your/local/avif
 ```
 
-### 原生 4:2:0 与 RGB8 无损编码
+### 原生单色、YUV 与 RGB8 无损编码
 
-[第四批实测](p6-encode.zh-CN.md)使用合成图。先构建原版基准和启用 `bench,encode` 的两个 Rust 编码器，安装 NumPy 和 FFmpeg。10 位需要后端支持该位深。下面的配对命令均可切换 `--case heic-encode` 和 `--case avif-encode`。
+[第四批](p6-encode.zh-CN.md)与[第五批](p6-native.zh-CN.md)使用合成图。第五批分别测量两种格式的单色、4:2:2 和 4:4:4 有损与无损编码，以及 HEIC 4:4:4 的 RGB8、连续平面和借用行解码。先构建原版基准和启用 `bench,encode` 的两个 Rust 编码器，安装 NumPy 和 FFmpeg。10 位需要后端支持该位深。下面的配对命令均可切换 `--case heic-encode` 和 `--case avif-encode`。
 
 ```sh
 cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
 python3 benchmarks/libheif/p6.py --suite fourth --output bench-results/p6-encode
+python3 benchmarks/libheif/p6.py --suite fifth-encode --output bench-results/p6-native
+python3 benchmarks/libheif/p6.py --suite fifth-decode --output bench-results/p6-heic444
 python3 benchmarks/libheif/run.py --compare-rust --case heic-encode \
   --synthetic 641x361 --input-format yuv420p10le --quality 80
 python3 benchmarks/libheif/run.py --compare-rust --case avif-encode \
-  --raw-input /path/to/frame.yuv --size 1920x1080 --input-format yuv420p10le --lossless
+  --raw-input /path/to/frame.yuv --size 1920x1080 --input-format yuv422p10le --lossless
 python3 benchmarks/libheif/run.py --compare-rust --case heic-encode \
   --rgb-dir /path/to/rgb --lossless
 ```
 
-- `--input-format yuv420p` 和 `yuv420p10le` 接受全范围 1/13/6 的单帧原始平面或合成图。文件从头到尾依次存放 Y、U、V，无行填充，色度宽高均向上取半。10 位每个样本占一个小端 16 位字，高六位为零。长度或有效位错误会中止本次测量。
+- `--input-format` 支持 `gray`、`gray10le`、`yuv420p`、`yuv420p10le`、`yuv422p`、`yuv422p10le`、`yuv444p`、`yuv444p10le`。使用全范围 1/13/6 的单帧原始平面或合成图。单色只存 Y，彩色依次存 Y、U、V，无行填充。4:2:0 色度宽高均减半并向上取整，4:2:2 只缩减宽度，4:4:4 保留原尺寸。10 位每个样本占一个小端 16 位字，高六位为零。长度或有效位错误会中止本次测量。
 - `--lossless` 和 `--quality` 互斥。无损编码对照要求回读与输入完全一致。RGB8 使用全范围 1/13/0 的 4:4:4 平面。用 `--corpus` 编码时比较的是预解码得到的 RGB8。要保留 10 位源样本，请提供原始 YUV 文件。
-- 两份文件均由原版及 FFmpeg 解码并核对可见平面。原生 YUV 直接按所有样本计算 PSNR 和 SSIM，8 位峰值 255，10 位峰值 1023，8 × 8 窗口按各自平面的有效样本数加权。报告在 `reconstruction` 中另记 `pixel_format`、`max_abs_error` 和 `exact`，无损组增加 `lossless_pass`。
+- 两份文件均由原版及 FFmpeg 解码并核对可见平面。单色只计 Y，原生 YUV 按所有样本计算 PSNR 和 SSIM，8 位峰值 255，10 位峰值 1023，8 × 8 窗口按各自平面的有效样本数加权。报告在 `reconstruction` 中另记 `pixel_format`、`max_abs_error` 和 `exact`，无损组增加 `lossless_pass`。
+- 低质量 HEIC 4:4:4 在 libde265 和 FFmpeg 之间出现过色度差异。可单独运行 `python3 benchmarks/libheif/check_heic444.py --output bench-results/heic444.csv` 生成逐平面差异表。有差异时返回 1，正式基准仍会停止且不写入该次测量报告。
 - 原版的 10 位字节序和范围检查随调用方输入填充扣除，Rust 在核心内验证。内存统计含 Rust 实际分配的补边、通道转换、对齐或字节序转换缓冲与完整输出。合成图之外的原始文件及报告仅留本地。
 
 ### 对比 Rust 与原版的 AVIF 编码
@@ -156,14 +159,14 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 | --- | --- | --- |
 | `--corpus` | 将目录中的每张主图预解码一次，取紧密排列的 RGB8 像素 | 各自的原始文件。按后缀将 HEIC、HEIF、HIF 交给 HEVC 后端，AVIF 交给 AV1 后端 |
 | `--rgb-dir` | 用 Pillow 读取 RGB 模式的 JPEG、PNG、PPM，按 EXIF 方向整理为 RGB8 | 预先用各自的编码器生成固定文件 |
-| `--synthetic WxH` | 默认生成确定性 RGB8 图案，配对编码可指定原生 4:2:0 | 同上 |
-| `--raw-input` | 明确尺寸和位深的单帧 YUV 4:2:0 | 仅用于配对编码 |
+| `--synthetic WxH` | 默认生成确定性 RGB8 图案，配对编码可指定原生单色或 YUV 布局 | 同上 |
+| `--raw-input` | 明确尺寸、位深和采样的单帧单色或 YUV 图像 | 仅用于配对编码 |
 
 两种目录模式均只扫描第一层普通文件，按文件名排序，后缀不区分大小写，跳过符号链接。样本编号从 1 开始。若目录有 3 张 HEIC、2 张 AVIF，两项编码各测 5 张，两项解码分别测 3 张和 2 张。用 `--corpus` 测解码时需提供对应格式的原文件。缺少样本、格式错误或处理失败时命令返回非零，不写成功报告。
 
 请按格式、位深与采样分别建目录，用 `--compare-rust --case heic-decode --corpus` 或 `--compare-rust --case avif-decode --corpus` 分开验收。目录输入的编码使用 RGB8，透明、动画及其他未支持格式另放。准备工作和编码结果的独立回读检查都在正式测量之外。回读校验可解码性、RGB8 布局和尺寸，完整的画质验收见第 3 节。
 
-默认每张图每项预热 2 轮、正式测 7 轮，参数为 `--warmup 2 --runs 7 --threads 1 --quality 80`。默认编码使用 4:2:0，RGB8 无损使用 4:4:4，x265 使用 medium、1 个帧线程，线程池为 none 或请求数减 1，libaom 使用 speed 6。解码启用严格模式和图像变换，关闭并行图块解码。`--threads` 是传给后端的线程设置，进程实际线程数可能不同。正式比较建议固定相同 CPU 集合，例如在允许使用 CPU 2 的主机上为命令加 `taskset -c 2`。如出现 NUMA 警告，先确认实际亲和性。
+默认每张图每项预热 2 轮、正式测 7 轮，参数为 `--warmup 2 --runs 7 --threads 1 --quality 80`。RGB8 有损编码使用 4:2:0，RGB8 无损使用 4:4:4，原生输入保持指定的采样布局，x265 使用 medium、1 个帧线程，线程池为 none 或请求数减 1，libaom 使用 speed 6。解码启用严格模式和图像变换，关闭并行图块解码。`--threads` 是传给后端的线程设置，进程实际线程数可能不同。正式比较建议固定相同 CPU 集合，例如在允许使用 CPU 2 的主机上为命令加 `taskset -c 2`。如出现 NUMA 警告，先确认实际亲和性。
 
 ### 读取结果
 

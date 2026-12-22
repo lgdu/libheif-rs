@@ -31,7 +31,7 @@ def option_field(group, owner, name, text, origin):
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = "原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
-        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py"
+        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md"
         check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
                check, note, evidence, phase_for(group, name), origin)
@@ -171,15 +171,16 @@ def encoder_parameters(data):
                     note = "固定为 " + fixed[name] + "，未提供选择器"
                     evidence, impl, check = "crates/heif-heic/src/x265.c", "部分实现", "仅源码核对"
                 if name == "quality":
-                    note = "支持 0–100，CRF = (100 − quality) / 2，未提供参数反射"
-                    evidence = "crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py docs/heic-encode.zh-CN.md"
+                    note = "支持 0–100，CRF = (100 − quality) / 2。4:4:4 的 Q0、Q10 样本有跨解码器色度差异，未提供参数反射"
+                    evidence = ("crates/heif-heic/tests/encode.rs benchmarks/libheif/test_benchmark.py "
+                                "docs/heic-encode.zh-CN.md docs/p6-native.zh-CN.md")
                     impl, check = "部分实现", "局部验证"
             if backend in ("aom", "x265") and name in ("chroma", "lossless"):
                 note = {
-                    "chroma": "RGB8 无损使用 444，其余已支持输入使用 420，缺少独立采样选项",
-                    "lossless": "支持 RGB8 和 8/10 位 420 无损，尚无通用参数反射与其他采样输入",
+                    "chroma": "原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，无损转 4:4:4 GBR，缺少独立采样选项",
+                    "lossless": "支持 RGB8 和 8/10 位单色、4:2:0、4:2:2、4:4:4 平面无损，尚无通用参数反射",
                 }[name]
-                evidence = "benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md"
+                evidence = "benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
                 impl, check = "部分实现", "局部验证"
             if backend == "aom" and name == "tune":
                 note = "无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ，未开放选项"
@@ -194,11 +195,15 @@ def encoder_parameters(data):
 
 
 def codecs(data):
+    encoding = "8/10 位单色、4:2:0、4:2:2、4:4:4 原生平面和 RGB8 有损与无损编码"
+    reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
     paths = {
-        ("HEIC", "编码", "x265"): ("8/10 位 4:2:0 有损及无损、RGB8 无损，build ≥ 199 按可见尺寸选择 CTU", "p6-encode", "P6"),
-        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面", "p6-encode", "P6"),
-        ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面", "p6-planes", "P6"),
-        ("AVIF", "编码", "libaom"): ("8/10 位 4:2:0 有损及无损、RGB8 无损单图", "p6-encode", "P6"),
+        ("HEIC", "编码", "x265"): (encoding + "，build ≥ 199 按可见尺寸选择 CTU", reports),
+        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面。"
+                                         "部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同", reports),
+        ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面",
+                                    "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md"),
+        ("AVIF", "编码", "libaom"): (encoding, reports),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| Format", "|:")):
@@ -210,9 +215,8 @@ def codecs(data):
                 note, evidence, phase = "未接入此后端", "", "P11"
                 key = (fmt, direction, backend)
                 if key in paths:
-                    note, report, phase = paths[key]
-                    evidence = f"docs/{report}.zh-CN.md"
-                    impl, check = "部分实现", "局部验证"
+                    note, evidence = paths[key]
+                    impl, check, phase = "部分实现", "局部验证", "P6"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 

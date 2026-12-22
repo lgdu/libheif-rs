@@ -4,18 +4,36 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import check_heic444
 import fidelity
 import p6
 import run
 
 
 class PlanarMetrics(unittest.TestCase):
+    def test_heic444_differential_separates_planes(self):
+        header = run.PLANE_HEADER.pack(1, 13, 6, 1, 10, 1)
+        payload = bytes(12)
+        changed = bytes(4) + (1023).to_bytes(2, "little") + bytes(4) + bytes([1, 0])
+        compare = check_heic444.differences
+        args = (header + payload, changed, (2, 1), "yuv444p10le")
+        result = compare(*args)
+        self.assertFalse(result["ffmpeg_identical"])
+        self.assertEqual([result[p + "_max_abs"] for p in "yuv"], [0, 1023, 1])
+        self.assertEqual([result[p + "_mismatch_pixels"] for p in "yuv"], [0, 1, 1])
+        self.assertTrue(compare(args[0], payload, *args[2:])["ffmpeg_identical"])
+        with self.assertRaises(RuntimeError):
+            compare(args[0], changed[:-1], *args[2:])
+        with self.assertRaises(RuntimeError):
+            compare(bytes(len(header)) + payload, *args[1:])
+
     def test_native_peak_and_chroma_weight(self):
         # One low-bit change in the last Cr sample of a 3x1 10-bit picture.
         before = bytes(14)
@@ -128,6 +146,17 @@ class PairedEncoding(unittest.TestCase):
                     self.assertEqual(sample["input_bytes"], fidelity.raw_size((65, 67), fmt))
                     if case == "avif-encode" and sys.byteorder == "little":
                         self.assertEqual(row["rust_peak_bytes"], row["file_bytes"])
+                    if case == "heic-encode":
+                        # Both axes grow. For 422 even the chroma needs an
+                        # extra row. With x265 copy mode this input can be
+                        # released before the complete file is allocated.
+                        staged = fidelity.raw_size((66, 68), fmt)
+                        peak = max(staged, row["file_bytes"])
+                        version = re.match(r"(\d+)\.(\d+)", report["versions"]["rust_x265"])
+                        if version and tuple(map(int, version.groups())) >= (3, 5):
+                            self.assertEqual(row["rust_peak_bytes"], peak)
+                        else:
+                            self.assertIn(row["rust_peak_bytes"], (peak, staged + row["file_bytes"]))
 
     def test_local_raw_and_validation(self):
         with tempfile.TemporaryDirectory() as folder:

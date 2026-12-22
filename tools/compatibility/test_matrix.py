@@ -67,8 +67,9 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(entries[name].implementation, "已实现")
             self.assertEqual(entries[name].verification, "已验证")
             self.assertIn("docs/p6-depth.zh-CN.md", entries[name].evidence)
-        for name in ("其他高位深路径", "其他 4:4:4 路径", "HDR 转 SDR"):
+        for name in ("其他高位深路径", "HDR 转 SDR"):
             self.assertEqual(entries[name].implementation, "未实现")
+        self.assertIn("12 位", entries["其他高位深路径"].detail)
         self.assertEqual(entries["AV1 配置"].verification, "差异复现")
         self.assertIn("保留值 3", entries["AV1 配置"].gap)
         self.assertIn("199", entries["HEIC 小图编码"].detail)
@@ -98,10 +99,11 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(cases["AVIF ispe odd size"].implementation, "部分移植")
         self.assertEqual(cases["x265 rejects oversized images"].verification, "局部验证")
 
-    def test_native_rows_do_not_imply_encoder_or_c_abi_support(self):
+    def test_native_rows_do_not_imply_general_conversion_or_c_abi_support(self):
         entries = {r.name: r for r in self.tables["features"]}
-        for name in ("单色", "4:2:2 采样"):
+        for name in ("单色", "4:2:2 采样", "4:4:4 采样"):
             self.assertEqual(entries[name].implementation, "部分实现")
+            self.assertEqual(entries[name].verification, "局部验证")
             self.assertIn("编码", entries[name].gap)
         for name in ("HEIC 单色解码", "AVIF 单色解码", "HEIC 4:2:2 解码",
                      "AVIF 4:2:2 解码", "原生平面只读访问"):
@@ -111,6 +113,43 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/p6-planes.zh-CN.md", entries[name].evidence)
         api = {r.name: r for r in self.tables["api"]}
         self.assertNotEqual(api["heif_image_get_plane_readonly2"].verification, "已验证")
+
+    def test_fifth_batch_native_encoding_and_heic_444_decode(self):
+        evidence = "docs/p6-native.zh-CN.md"
+        entries = {r.name: r for r in self.tables["features"]}
+        for codec in ("HEIC", "AVIF"):
+            for feature in ("单色编码", "4:2:2 编码", "4:4:4 编码"):
+                row = entries[f"{codec} {feature}"]
+                self.assertEqual((row.implementation, row.verification), ("已实现", "已验证"))
+                for term in ("8/10 位", "全范围 NCLX 1/13/6", "Q80", "无损"):
+                    self.assertIn(term, row.detail)
+                self.assertIn(evidence, row.evidence)
+                self.assertIn("benchmarks/libheif/test_encode_formats.py", row.evidence)
+                self.assertIn(f"crates/heif-{codec.lower()}/tests/encode.rs", row.evidence)
+        row = entries["HEIC 4:4:4 解码"]
+        for output in ("RGB8", "原生平面", "借用"):
+            self.assertIn(output, row.detail)
+        self.assertIn("benchmarks/libheif/test_p6.py", row.evidence)
+        self.assertIn(evidence, row.evidence)
+        self.assertEqual({r.name for r in entries.values() if r.verification == "差异复现"},
+                         {"AV1 配置"})
+        for quality in ("Q0", "Q10"):
+            self.assertIn(quality, entries["HEIC 4:4:4 编码"].gap)
+
+        params = {(r.group, r.name): r for r in self.tables["config"]}
+        backends = {(r.kind, r.name): r for r in self.tables["codecs"]}
+        self.assertEqual(backends["解码", "libaom"].implementation, "未实现")
+        self.assertIn(evidence, backends["解码", "libde265"].evidence)
+        for backend, plugin in (("libaom", "aom"), ("x265", "x265")):
+            for row in (backends["编码", backend], params[plugin, "chroma"], params[plugin, "lossless"]):
+                self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+                self.assertIn(evidence, row.evidence)
+                for layout in ("单色", "4:2:0", "4:2:2", "4:4:4"):
+                    self.assertIn(layout, row.gap)
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_context_encode_image", "heif_encoder_set_lossy_quality", "heif_encoder_set_lossless"):
+            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertIn("4:4:4", api[name].gap)
 
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
@@ -126,6 +165,9 @@ class MatrixTests(unittest.TestCase):
 
     def test_csv_and_searchable_report_round_trip(self):
         docs = outputs(self.tables)
+        overview = docs[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265"):
+            self.assertIn(term, overview)
         for table, rows in self.tables.items():
             values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))
             self.assertEqual(values[0], COLUMNS)
