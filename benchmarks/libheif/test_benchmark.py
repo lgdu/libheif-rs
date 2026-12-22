@@ -15,6 +15,19 @@ import run
 
 
 class Statistics(unittest.TestCase):
+    def test_noise_percentiles_use_raw_trials_and_nearest_rank(self):
+        import p6
+
+        def report(factor):
+            runs = [{"core_ns": i * factor * 1_000_000} for i in range(101, 0, -1)]
+            return {"measurements": {"avif-decode": [{"runs": runs}]}}
+
+        result = report(2)
+        result["rust"] = report(1)
+        reference, rust = p6.quantiles(result)
+        self.assertEqual((reference["p95_ms"], rust["p95_ms"]), (192, 96))
+        self.assertEqual((rust["p50_ms"], rust["p99_ms"], rust["p100_ms"]), (51, 100, 101))
+
     def test_hevc_capture_converts_each_length_prefix_and_rejects_truncation(self):
         from io import BytesIO
         packet = BytesIO(bytes.fromhex("00000002 4001 00000003 4201af"))
@@ -213,7 +226,7 @@ class Reference(unittest.TestCase):
         import p6
 
         expected = []
-        for fmt in ("yuv420p10le", "yuv444p"):
+        for fmt in ("yuv420p10le", "yuv444p", "yuv444p10le"):
             for kind, nclx in (("gradient", [1, 13, 6, 1]), ("limited", [1, 1, 1, 0])):
                 sample = self.root / f"private-{fmt}-{kind}.avif"
                 p6.avif(sample, fmt, 129, 97, kind)
@@ -227,7 +240,7 @@ class Reference(unittest.TestCase):
     @unittest.skipUnless(run.RUST_DECODERS["avif-decode"].is_file(), "build the AVIF decoder worker")
     def test_paired_avif_native_depth_and_chroma_from_corpus(self):
         case = "avif-decode"
-        formats = [("yuv420p10le", 10), ("yuv444p", 8)]
+        formats = [("yuv420p10le", 10), ("yuv444p", 8), ("yuv444p10le", 10)]
         for fmt, depth in formats:
             sample = self.root / f"private-{fmt}.avif"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
@@ -243,11 +256,11 @@ class Reference(unittest.TestCase):
                 args = SimpleNamespace(warnings=set(), quality=80, threads=1)
                 run.once(args, case, source, (128, 96), planes, "verify-native")
                 planes.seek(7)
-                self.assertEqual(planes.read(2), bytes([depth, int(fmt == "yuv444p")]))
+                self.assertEqual(planes.read(2), bytes([depth, int(fmt.startswith("yuv444p"))]))
                 self.assertEqual(planes.read(), expected)
         data = self.cli("--compare-rust", "--case", case, "--corpus", self.root,
                         "--warmup", "0", "--runs", "1")
-        self.assertEqual(data["verified"], ["RGB8", "I010", "I444", "NCLX"])
+        self.assertEqual(data["verified"], ["RGB8", "I010", "I410", "I444", "NCLX"])
         self.assertNotIn("encode_chroma", data["settings"])
         self.assertEqual(data["settings"]["codec_threads"], 1)
         for impl in (data, data["rust"]):
@@ -294,6 +307,45 @@ class Reference(unittest.TestCase):
         path.write_bytes(path.read_bytes().replace(b"avif", b"mif1", 2))
         self.cli(*opts, success=False)
         self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(run.RUST_WORKERS["heic-decode"].is_file(), "build the Rust HEIC worker")
+    def test_paired_heic_main10_native_samples_and_clean_aperture(self):
+        import p6
+
+        case = "heic-decode"
+        fixtures = [(129, 97, "gradient", [1, 13, 6, 1]), (128, 96, "limited", [1, 1, 1, 0])]
+        args = SimpleNamespace(warnings=set(), quality=80, threads=1)
+        for w, h, kind, _ in fixtures:
+            sample = self.root / f"private-{kind}.heic"
+            p6.heic10(sample, w, h, kind)
+            if w % 2:
+                self.assertIn(b"clap", sample.read_bytes())
+            # FFmpeg decodes the HEVC payload independently of libde265.
+            # Apply the fixture's top-left clean aperture before comparing.
+            with sample.open("rb") as source, tempfile.TemporaryFile() as planes, \
+                    tempfile.TemporaryFile() as independent:
+                run.once(args, case, source, (w, h), planes, "verify-native")
+                run.fidelity.independent_decode(run.once, args, "heic-encode", source, (w, h), independent)
+                self.assertEqual(independent.tell(), 2 * (w*h + 2*((w+1)//2)*((h+1)//2)))
+                planes.seek(7)
+                self.assertEqual(planes.read(2), bytes([10, 0]))
+                independent.seek(0)
+                self.assertEqual(planes.read(), independent.read())
+        data = self.cli("--compare-rust", "--case", case, "--corpus", self.root,
+                        "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["verified"], ["RGB8", "I010", "NCLX"])
+        for impl in (data, data["rust"]):
+            samples = impl["measurements"][case]
+            self.assertEqual(len(samples), len(fixtures))
+            for sample, (w, h, _, nclx) in zip(samples, fixtures):
+                self.assertEqual((sample["width"], sample["height"]), (w, h))
+                self.assertEqual((sample["format"], sample["bit_depth"]), ("yuv420p10le", 10))
+                self.assertEqual(sample["nclx"], nclx)
+                trial, = sample["runs"]
+                self.assertGreater(trial["native_ns"], 0)
+                self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
+                self.assertEqual(trial["output_bytes"], w*h*3)
+                self.assertGreaterEqual(trial["core_peak_bytes"], w*h*3)
 
     @unittest.skipUnless(run.RUST_WORKERS["heic-decode"].is_file(), "build the Rust HEIC worker")
     def test_rust_heic_odd_crop_and_filtered_corpus(self):

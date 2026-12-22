@@ -104,9 +104,13 @@ void configure(heif_encoder* encoder, Codec codec, int quality, int threads) {
 
 BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     const auto width = task.width, height = task.height;
-    const bool planar = task.mode == "i420", extracting = task.mode == "capture";
-    if (width <= 0 || height <= 0 || input.size() !=
-        (planar ? task.i420_size() : static_cast<size_t>(width) * height * 3)) {
+    const bool ten = task.mode == "main10" || task.mode == "main10-limited";
+    const bool planar = task.mode == "i420" || ten, extracting = task.mode == "capture";
+    if (width <= 0 || height <= 0) throw BenchError("invalid input dimensions");
+    const auto cw = width / 2 + width % 2, ch = height / 2 + height % 2;
+    const size_t bytes = ten ? 2 : 1;
+    const size_t pixels = static_cast<size_t>(width) * height;
+    if (input.size() != (planar ? bytes * (pixels + 2ull * cw * ch) : pixels * 3)) {
         throw BenchError("incorrect pixel buffer size");
     }
     if (extracting) {
@@ -126,7 +130,7 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     auto img = own(image, heif_image_release);
     auto* src = input.data();
     auto copy = [&](heif_channel channel, int w, int h, size_t row) {
-        check(heif_image_add_plane_safe(image, channel, w, h, 8,
+        check(heif_image_add_plane_safe(image, channel, w, h, ten ? 10 : 8,
                                         heif_context_get_security_limits(ctx.get())));
         size_t stride = 0;
         auto* dst = heif_image_get_plane2(image, channel, &stride);
@@ -137,22 +141,26 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
         for (int y = 0; y < h; ++y, src += row) std::memcpy(dst + y * stride, src, row);
     };
     if (planar) {
-        copy(heif_channel_Y, width, height, width);
-        copy(heif_channel_Cb, width / 2, height / 2, width / 2);
-        copy(heif_channel_Cr, width / 2, height / 2, width / 2);
-        auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
-        check(heif_image_set_nclx_color_profile(image, profile.get()));
+        copy(heif_channel_Y, width, height, width * bytes);
+        copy(heif_channel_Cb, cw, ch, cw * bytes);
+        copy(heif_channel_Cr, cw, ch, cw * bytes);
+        if (!ten) {
+            auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
+            check(heif_image_set_nclx_color_profile(image, profile.get()));
+        }
     } else {
         copy(plane, width, height, static_cast<size_t>(width) * 3);
     }
     heif_error status;
-    if (task.mode == "limited") {
+    if (task.mode == "limited" || ten) {
         // Fixture generation only, outside the measured decode processes.
         auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
         check(heif_nclx_color_profile_set_color_primaries(profile.get(), 1));
-        check(heif_nclx_color_profile_set_transfer_characteristics(profile.get(), 1));
-        check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), 1));
-        profile->full_range_flag = 0;
+        const bool full = task.mode == "main10";
+        check(heif_nclx_color_profile_set_transfer_characteristics(profile.get(), full ? 13 : 1));
+        check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), full ? 6 : 1));
+        profile->full_range_flag = full;
+        if (ten) check(heif_image_set_nclx_color_profile(image, profile.get()));
         auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
         options->output_nclx_profile = profile.get();
         options->macOS_compatibility_workaround_no_nclx_profile = 0;
@@ -185,7 +193,9 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
     check(heif_context_get_primary_image_handle(ctx.get(), &primary));
     auto handle = own(primary, heif_image_handle_release);
     const auto bits = heif_image_handle_get_luma_bits_per_pixel(primary);
-    const bool allow_10bit = !task.hevc() && (task.mode == "rgb" || native_planes);
+    // Bitstream capture is depth-independent. The I420 diagnostics still
+    // require 8-bit input and reject 10-bit pictures before conversion.
+    const bool allow_10bit = task.mode == "rgb" || native_planes || extracting;
     if (heif_image_handle_has_alpha_channel(primary) || (bits != 8 && !(allow_10bit && bits == 10))) {
         throw BenchError("unsupported primary image depth or alpha");
     }
@@ -216,7 +226,7 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
         const auto layout = heif_image_get_chroma_format(image);
         const bool full_chroma = layout == heif_chroma_444;
         if (heif_image_get_colorspace(image) != heif_colorspace_YCbCr ||
-            (layout != heif_chroma_420 && !(native_planes && full_chroma && bits == 8))) {
+            (layout != heif_chroma_420 && !(native_planes && full_chroma && !task.hevc()))) {
             throw BenchError("unsupported native chroma layout");
         }
         size_t length = 0;
@@ -304,7 +314,7 @@ BenchResult run(const Task& task) {
         }
     } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
                task.mode != "verify-native" &&
-               task.mode != "limited") {
+               task.mode != "main10" && task.mode != "main10-limited" && task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();

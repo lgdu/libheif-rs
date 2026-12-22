@@ -51,7 +51,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             if mode == "verify-native" {
                 out.write_all(&[
                     frame.format.bit_depth(),
-                    u8::from(frame.format == heif_pixels::Format::I444),
+                    u8::from(frame.format.chroma_divisor() == 1),
                 ])?;
             }
         }

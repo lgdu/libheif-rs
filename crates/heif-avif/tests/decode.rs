@@ -94,7 +94,7 @@ fn reject_incomplete_input_and_recover_from_codec_errors() {
 }
 
 // FFmpeg 7.1.5/libaom 3.12.1, RGB24 byte i = (i * 57) % 256, 5x3.
-// -pix_fmt yuv420p10le or yuv444p -c:v libaom-av1 -cpu-used 6 -threads 1
+// -pix_fmt yuv420p10le, yuv444p or yuv444p10le -c:v libaom-av1 -cpu-used 6 -threads 1
 // -still-picture 1. Reference RGB24 from libheif 1.23.7 + dav1d 1.5.1,
 // visible raw YUV planes from FFmpeg without color conversion.
 fn i420p10() -> Vec<u8> {
@@ -130,6 +130,23 @@ fn i444() -> Vec<u8> {
     ))
 }
 
+fn i444p10() -> Vec<u8> {
+    hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413141",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "000121000000400000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0a0a0a0000000c617631438120400000000013636f6c726e636c780002000200",
+        "02000000001769706d61000000000000000100010401028304000000486d6461",
+        "740a05380864dc203237180000005175804041b3eb04d0fc83cdee45ae6ac58b",
+        "f7ecd6145446e8573b56b875c701ecd4b436161d452f9ab95c7af986b69b0d97",
+        "40"
+    ))
+}
+
 #[test]
 fn decode_extended_formats_at_odd_sizes() {
     for (data, format, yuv, rgb) in [
@@ -144,6 +161,16 @@ fn decode_extended_formats_at_odd_sizes() {
             Format::I444,
             "3eb68239b48c3bb9813fb18b39a98eae369c9926a0a529a19f26a59c2e9c676c6b66686f626f6b5e7268646e65",
             "0e3893a2ef2c648bbe063b6399f7097692d2023c7daaf6156288c7004676a6eb066995db033c6996e20d689ecc",
+        ),
+        (
+            i444p10(),
+            Format::I444p10,
+            concat!(
+                "f900d5020902ea00d0023102ed00e7020602fe00c0022c02e400a5023a02",
+                "b402ea008b026302c1009c02a502d00072028b02cc0066028902af008a02",
+                "9401bf01a9018601af01b4019501ba01a5018701bf01b0018a01b001a101"
+            ),
+            "0a3a91a7e9346289cc0040639fef1e7291e0073886aaf22c608cbe07427ea1e61f6f96c3003a7593e4086d99d9",
         ),
     ] {
         let planar = decode_planar(&data).unwrap();
@@ -169,16 +196,69 @@ fn decode_extended_formats_at_odd_sizes() {
 }
 
 #[test]
-fn verify_pixel_depths_and_optional_pixi() {
-    let mut data = i420p10();
-    let pixi = field(&data, b"pixi");
-    data[pixi + 6] = 8;
+fn decode_identity_matrix_10bit() {
+    // Same 5x3 RGB source encoded as gbrp10le with -color_range pc
+    // -color_primaries bt709 -color_trc iec61966-2-1 -colorspace rgb.
+    let mut data = hex(concat!(
+        "00000020667479706176696600000000617669666d6966316d6961664d413141",
+        "000000f96d657461000000000000002f68646c72000000000000000070696374",
+        "0000000000000000000000005069637475726548616e646c6572000000000e70",
+        "69746d0000000000010000001e696c6f63000000004400000100010000000100",
+        "000121000000520000002869696e660000000000010000001a696e6665020000",
+        "000001000061763031436f6c6f72000000006a697072700000004b6970636f00",
+        "0000146973706500000000000000050000000300000010706978690000000003",
+        "0a0a0a0000000c617631438120400000000013636f6c726e636c780002000200",
+        "00800000001769706d610000000000000001000104010283040000005a6d6461",
+        "740a08380864de021a00403246180000005175c040803bc9f037d8fe2476fc1a",
+        "069e57d0ac063e793ba13c19cc6695a40aeb713e9ec0a571d68e7437255967f6",
+        "23e39e93bd62873e65cf634a48d4080c8550c0"
+    ));
+    let original = decode_planar(&data).unwrap();
+    assert_eq!(original.format, Format::I444p10);
+    assert_eq!(original.source_color.matrix, 0);
+    assert!(original.source_color.full_range);
+    // The raw planes remain G, B, R. Only RGB8 is reordered.
     assert_eq!(
-        decode(&data).unwrap_err(),
-        DecodeError::Unsupported("pixel depth")
+        original.bytes,
+        hex(concat!(
+            "eb0088033b02fe0099032f02e300b8035a02f6008a032002f200a9035302",
+            "cb016b000403e70178001003dc0170001103d2017c000503f00163003903",
+            "0700a20256011900b4024a010200d40276011000a50239010d00c3026e01"
+        ))
     );
-    data[pixi - 4..pixi].copy_from_slice(b"free");
-    assert_eq!(decode_planar(&data).unwrap().format, Format::I420p10);
+    assert_eq!(
+        decode(&data).unwrap().rgb,
+        hex(
+            "013a72a8e21a558ec1063f79ade61e528bc4003877b5ee1c5d96c4043d74a9e21f4e88c1033c7cb0ea185b94ce"
+        )
+    );
+
+    // Override the container range, preserving the same coded picture.
+    let nclx = field(&data, b"nclx");
+    data[nclx + 6] = 0;
+    let limited = decode_planar(&data).unwrap();
+    assert!(!limited.source_color.full_range);
+    assert_eq!(limited.bytes, original.bytes);
+    assert_eq!(
+        decode(&data).unwrap().rgb,
+        hex(
+            "003270aef50c4f94ca003778b3fa104c90cd002f75bcff0d589dce003572aff611478cca00347bb7ff0a569bd9"
+        )
+    );
+}
+
+#[test]
+fn verify_pixel_depths_and_optional_pixi() {
+    for (mut data, format) in [(i420p10(), Format::I420p10), (i444p10(), Format::I444p10)] {
+        let pixi = field(&data, b"pixi");
+        data[pixi + 6] = 8;
+        assert_eq!(
+            decode(&data).unwrap_err(),
+            DecodeError::Unsupported("pixel depth")
+        );
+        data[pixi - 4..pixi].copy_from_slice(b"free");
+        assert_eq!(decode_planar(&data).unwrap().format, format);
+    }
 }
 
 #[test]
@@ -188,9 +268,11 @@ fn reject_unsupported_av1_configurations() {
     for (profile, flags) in [
         (0, 0),    // 4:4:4 in profile 0
         (1, 0x0c), // 4:2:0 in profile 1
-        (1, 0x40), // 10-bit 4:4:4
+        (0, 0x40), // 10-bit 4:4:4 in profile 0
+        (1, 0x4c), // 10-bit 4:2:0 in profile 1
         (2, 0x08), // 4:2:2
         (2, 0x6c), // 12-bit 4:2:0
+        (2, 0x60), // 12-bit 4:4:4
         (0, 0x1c), // monochrome
     ] {
         data[config + 1] = profile << 5;
@@ -204,12 +286,20 @@ fn reject_unsupported_av1_configurations() {
 
 #[test]
 fn verify_coded_layout_depth_and_chroma_position() {
-    // The two properties agree on 8-bit 4:2:0, but the coded frame differs.
-    for mut data in [i420p10(), i444()] {
+    // av1C and pixi agree with each other but differ from the coded frame
+    // in either depth or sampling. Check both directions for 10-bit 4:4:4.
+    for (mut data, profile, flags, depth) in [
+        (i420p10(), 0, 0x0c, 8),
+        (i444(), 0, 0x0c, 8),
+        (i444p10(), 0, 0x4c, 10),
+        (i444p10(), 1, 0, 8),
+        (i420p10(), 1, 0x40, 10),
+        (i444(), 1, 0x40, 10),
+    ] {
         let config = field(&data, b"av1C");
         let pixi = field(&data, b"pixi");
-        data[config + 1..config + 3].copy_from_slice(&[0, 0x0c]);
-        data[pixi + 5..pixi + 8].fill(8);
+        data[config + 1..config + 3].copy_from_slice(&[profile << 5, flags]);
+        data[pixi + 5..pixi + 8].fill(depth);
         assert_eq!(
             decode_planar(&data).unwrap_err(),
             DecodeError::Invalid("av1C and coded format")
@@ -227,4 +317,44 @@ fn verify_coded_layout_depth_and_chroma_position() {
         decode(&data).unwrap_err(),
         DecodeError::Invalid("reserved chroma position")
     );
+}
+
+#[test]
+fn verify_444_chroma_position() {
+    for mut data in [i444(), i444p10()] {
+        let config = field(&data, b"av1C");
+        let expected = decode_planar(&data).unwrap();
+        let flags = data[config + 2];
+        data[config + 2] = flags | 2; // colocated
+        assert_eq!(decode_planar(&data).unwrap().bytes, expected.bytes);
+        data[config + 2] = flags | 1; // vertical
+        assert_eq!(
+            decode_planar(&data).unwrap_err(),
+            DecodeError::Invalid("4:4:4 chroma position")
+        );
+    }
+}
+
+#[test]
+fn reject_unsupported_coded_planes_despite_valid_444_metadata() {
+    // Same 5x3 FFmpeg source, with yuv422p10le and gray10le packets.
+    // The 4:4:4 metadata must never dictate how dav1d planes are read.
+    for packet in [
+        "0a05580864dc083228180000005175c04041fcc9ddd498180023b3b6fa0d3b7418b112ef46e2f60c5c0e27294b5283a308",
+        "0a05180864dea0321d1800000145c476fa3c6bc254b915ac6c051512444cab634233f6d7ff20",
+    ] {
+        let packet = hex(packet);
+        let mut data = i444p10();
+        let extent_len = field(&data, b"iloc") + 18;
+        let mdat = field(&data, b"mdat");
+        let len = packet.len() as u32;
+        data[extent_len..extent_len + 4].copy_from_slice(&len.to_be_bytes());
+        data[mdat - 8..mdat - 4].copy_from_slice(&(len + 8).to_be_bytes());
+        data.truncate(mdat);
+        data.extend_from_slice(&packet);
+        assert_eq!(
+            decode_planar(&data).unwrap_err(),
+            DecodeError::Unsupported("AV1 picture layout")
+        );
+    }
 }

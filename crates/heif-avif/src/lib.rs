@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode an opaque static AVIF primary picture into RGB8 or planar YUV
-//! with dav1d. Supported source formats are 8- and 10-bit 4:2:0 and 8-bit
-//! 4:4:4. The optional `encode` feature adds single-image RGB8 encoding with
+//! with dav1d. Supported source formats are 4:2:0 and 4:4:4, each at 8 or
+//! 10 bits. The optional `encode` feature adds single-image RGB8 encoding with
 //! libaom. The APIs borrow the input and return owned output.
 
-use heif_core::{FileType, ItemError, Nclx, PrimaryItem};
+use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
 #[cfg(feature = "encode")]
@@ -13,19 +13,7 @@ mod native;
 #[cfg(feature = "encode")]
 pub use encoder::{EncodeError, encode, encode_with_threads};
 
-pub use heif_pixels::{Format, Image, MAX_PIXELS};
-
-/// Visible Y, U and V planes in order, tightly packed in top-down rows.
-/// In 4:2:0 each chroma dimension is half the luma dimension, rounded up.
-/// 10-bit samples occupy the low bits of little-endian u16 words.
-#[derive(Debug)]
-pub struct PlanarImage {
-    pub width: u32,
-    pub height: u32,
-    pub source_color: Nclx,
-    pub format: Format,
-    pub bytes: Vec<u8>,
-}
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -64,14 +52,7 @@ pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeErr
 /// Decode with one dav1d thread, preserving the source depth and chroma
 /// sampling without color conversion or HDR tone mapping.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
-    let output = run(data, 1, true, None)?;
-    Ok(PlanarImage {
-        width: output.width,
-        height: output.height,
-        source_color: output.color,
-        format: output.format,
-        bytes: output.bytes,
-    })
+    Ok(run(data, 1, true, None)?.into_planar())
 }
 
 struct Av1Config {
@@ -118,6 +99,7 @@ fn run(
         (0, 0x0c) => Format::I420,
         (0, 0x4c) => Format::I420p10,
         (1, 0) => Format::I444,
+        (1, 0x40) => Format::I444p10,
         _ => return Err(Unsupported("AV1 configuration")),
     };
     if item
@@ -129,6 +111,11 @@ fn run(
     let chroma_position = header[2] & 3;
     if chroma_position == 3 {
         return Err(Invalid("reserved chroma position"));
+    }
+    // AV1 omits chroma_sample_position for 4:4:4. Accept the default
+    // (unknown) and the colocated value written by libheif for 4:4:4.
+    if format.chroma_divisor() == 1 && chroma_position == 1 {
+        return Err(Invalid("4:4:4 chroma position"));
     }
     let expected = Av1Config {
         format,

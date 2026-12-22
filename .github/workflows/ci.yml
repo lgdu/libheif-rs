@@ -60,7 +60,7 @@ jobs:
           python3 -m unittest discover -s tools/compatibility -v
       - name: Build the Rust comparison workers
         run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
-      - name: Compare RGB8 output for three synthetic AVIF formats
+      - name: Compare RGB8 output for four synthetic AVIF formats
         run: python3 tools/compatibility/probe.py
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v

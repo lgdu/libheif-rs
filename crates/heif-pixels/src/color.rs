@@ -68,6 +68,15 @@ fn full_row<const TEN: bool>(
     }
 }
 
+#[inline]
+fn quantize<const TEN: bool>(c: f32) -> u8 {
+    if TEN {
+        (((c + 0.5) as u16).min(1023) >> 2) as u8
+    } else {
+        (c + 0.5) as u8
+    }
+}
+
 // Limited-range 10-bit converts to RGB at source precision before
 // truncation. 4:4:4 also takes the floating point path, even at full range.
 fn float_row<const TEN: bool, const SUB: bool>(
@@ -79,13 +88,6 @@ fn float_row<const TEN: bool, const SUB: bool>(
     full: bool,
 ) {
     let scale = if TEN { 4.0 } else { 1.0 };
-    let quantize = |c: f32| {
-        if TEN {
-            (((c + 0.5) as u16).min(1023) >> 2) as u8
-        } else {
-            (c + 0.5) as u8
-        }
-    };
     for (x, pixel) in dst.chunks_exact_mut(3).enumerate() {
         let cx = if SUB { x / 2 } else { x };
         let mut l = sample::<TEN>(y, x) as f32;
@@ -96,22 +98,37 @@ fn float_row<const TEN: bool, const SUB: bool>(
             cb *= 1.1429;
             cr *= 1.1429;
         }
-        pixel[0] = quantize(l + r * cr);
-        pixel[1] = quantize(l + gu * cb + gv * cr);
-        pixel[2] = quantize(l + b * cb);
+        pixel[0] = quantize::<TEN>(l + r * cr);
+        pixel[1] = quantize::<TEN>(l + gu * cb + gv * cr);
+        pixel[2] = quantize::<TEN>(l + b * cb);
     }
 }
 
-fn gbr_row(dst: &mut [u8], g: &[u8], b: &[u8], r: &[u8], full: bool) {
+// Identity matrix uses G, B, R plane order with a different limited-range
+// scale for green. As with YCbCr, truncate only after source-depth rounding.
+fn gbr_row<const TEN: bool>(dst: &mut [u8], g: &[u8], b: &[u8], r: &[u8], full: bool) {
+    let shift = if TEN { 2 } else { 0 };
     for (x, pixel) in dst.chunks_exact_mut(3).enumerate() {
-        if full {
-            pixel.copy_from_slice(&[r[x], g[x], b[x]]);
-        } else {
-            pixel[0] = ((r[x] as f32 - 16.0) * 1.1429 + 0.5) as u8;
-            pixel[1] = ((g[x] as f32 - 16.0) * 1.1689 + 0.5) as u8;
-            pixel[2] = ((b[x] as f32 - 16.0) * 1.1429 + 0.5) as u8;
-        }
+        let channel = |plane, scale| {
+            let c = sample::<TEN>(plane, x);
+            if full {
+                (c >> shift) as u8
+            } else {
+                quantize::<TEN>((c - (16 << shift)) as f32 * scale)
+            }
+        };
+        pixel[0] = channel(r, 1.1429);
+        pixel[1] = channel(g, 1.1689);
+        pixel[2] = channel(b, 1.1429);
     }
+}
+
+// Scalar conversion needs an initialized slice. On AVX2 this is at most
+// the final 31 pixels of each YCbCr row, regardless of image size.
+fn scalar_buffer(output: &mut Vec<u8>, pixels: usize) -> &mut [u8] {
+    let start = output.len();
+    output.resize(start + 3 * pixels, 0);
+    &mut output[start..]
 }
 
 pub(super) fn rgb(
@@ -121,7 +138,7 @@ pub(super) fn rgb(
     profile: Nclx,
     format: Format,
 ) -> Result<Vec<u8>, PixelError> {
-    let gbr = format == Format::I444 && profile.matrix == 0;
+    let gbr = format.chroma_divisor() == 1 && profile.matrix == 0;
     let coeffs = if gbr {
         [0.0; 4]
     } else {
@@ -132,13 +149,12 @@ pub(super) fn rgb(
     output
         .try_reserve_exact(w * h * 3)
         .map_err(|_| PixelError::Limit)?;
-    output.resize(w * h * 3, 0);
     let div = format.chroma_divisor();
     let bytes = format.bytes_per_sample();
     let full = profile.full_range;
     #[cfg(target_arch = "x86_64")]
     let avx2 = vectorized();
-    for (row, dst) in output.chunks_exact_mut(w * 3).enumerate() {
+    for row in 0..h {
         let y = planes.row(0, row);
         let u = planes.row(1, row / div);
         let v = planes.row(2, row / div);
@@ -146,7 +162,12 @@ pub(super) fn rgb(
             return Err(PixelError::Layout);
         }
         if gbr {
-            gbr_row(dst, y, u, v, full);
+            let dst = scalar_buffer(&mut output, w);
+            if bytes == 2 {
+                gbr_row::<true>(dst, y, u, v, full);
+            } else {
+                gbr_row::<false>(dst, y, u, v, full);
+            }
             continue;
         }
         #[cfg(target_arch = "x86_64")]
@@ -154,25 +175,32 @@ pub(super) fn rgb(
             // SAFETY: runtime detection above, all kernels check row bounds.
             unsafe {
                 match (format, full) {
-                    (Format::I420, true) => avx2::row::<false>(dst, y, u, v, fixed),
-                    (Format::I420p10, true) => avx2::row::<true>(dst, y, u, v, fixed),
+                    (Format::I420, true) => avx2::row::<false>(&mut output, y, u, v, fixed),
+                    (Format::I420p10, true) => avx2::row::<true>(&mut output, y, u, v, fixed),
                     (Format::I420, false) => {
-                        avx2::float::<false, true>(dst, y, u, v, coeffs, false)
+                        avx2::float::<false, true>(&mut output, y, u, v, coeffs, false)
                     }
                     (Format::I420p10, false) => {
-                        avx2::float::<true, true>(dst, y, u, v, coeffs, false)
+                        avx2::float::<true, true>(&mut output, y, u, v, coeffs, false)
                     }
-                    (Format::I444, _) => avx2::float::<false, false>(dst, y, u, v, coeffs, full),
+                    (Format::I444, _) => {
+                        avx2::float::<false, false>(&mut output, y, u, v, coeffs, full)
+                    }
+                    (Format::I444p10, _) => {
+                        avx2::float::<true, false>(&mut output, y, u, v, coeffs, full)
+                    }
                 }
             }
             continue;
         }
+        let dst = scalar_buffer(&mut output, w);
         match (format, full) {
             (Format::I420, true) => full_row::<false>(dst, y, u, v, fixed),
             (Format::I420p10, true) => full_row::<true>(dst, y, u, v, fixed),
             (Format::I420, false) => float_row::<false, true>(dst, y, u, v, coeffs, false),
             (Format::I420p10, false) => float_row::<true, true>(dst, y, u, v, coeffs, false),
             (Format::I444, _) => float_row::<false, false>(dst, y, u, v, coeffs, full),
+            (Format::I444p10, _) => float_row::<true, false>(dst, y, u, v, coeffs, full),
         }
     }
     Ok(output)
@@ -200,7 +228,7 @@ mod tests {
     #[test]
     fn identity_matrix_uses_gbr_plane_order() {
         let mut rgb = [0; 6];
-        gbr_row(&mut rgb, &[1, 2], &[3, 4], &[5, 6], true);
+        gbr_row::<false>(&mut rgb, &[1, 2], &[3, 4], &[5, 6], true);
         assert_eq!(rgb, [5, 1, 3, 6, 2, 4]);
     }
 
@@ -230,7 +258,8 @@ mod tests {
                 let n = w.div_ceil(div) * bytes;
                 let (y, u, v) = (&y[..w * bytes], &u[..n], &v[..n]);
                 let mut expected = vec![0; w * 3];
-                let mut actual = vec![0; w * 3];
+                let mut actual = Vec::with_capacity(1 + 2 * w * 3);
+                actual.push(42);
                 for full in [false, true] {
                     if full && SUB {
                         full_row::<TEN>(&mut expected, y, u, v, fixed);
@@ -245,8 +274,14 @@ mod tests {
                             avx2::float::<TEN, SUB>(&mut actual, y, u, v, coeff, full);
                         }
                     }
-                    assert_eq!(expected, actual, "width {w}, matrix {matrix}, full {full}");
+                    assert_eq!(actual[0], 42);
+                    assert_eq!(
+                        expected,
+                        &actual[actual.len() - 3 * w..],
+                        "width {w}, matrix {matrix}, full {full}"
+                    );
                 }
+                assert_eq!(actual.len(), 1 + 2 * w * 3);
             }
         }
     }
@@ -257,5 +292,6 @@ mod tests {
         compare::<false, true>();
         compare::<true, true>();
         compare::<false, false>();
+        compare::<true, false>();
     }
 }

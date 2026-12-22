@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Convert one x265 output access unit into an hvc1 item.
 use super::{EncodeError, padded};
-use crate::hevc::check_sps;
+use crate::{Format, hevc::check_sps};
 use heif_core::{ItemError, SingleImage};
 
 pub(super) fn heic(nals: &[&[u8]], width: u32, height: u32) -> Result<Vec<u8>, EncodeError> {
@@ -37,7 +37,8 @@ pub(super) fn heic(nals: &[&[u8]], width: u32, height: u32) -> Result<Vec<u8>, E
         return Err(Packet);
     }
     let padded_size = (padded(width), padded(height));
-    let profile = check_sps(&sps[2..], padded_size.0, padded_size.1).map_err(|_| Packet)?;
+    let profile =
+        check_sps(&sps[2..], padded_size.0, padded_size.1, Format::I420).map_err(|_| Packet)?;
     // heic requires Main or Main Still Picture, either directly signalled
     // or through the corresponding profile_compatibility_flag.
     if profile[0] >> 6 != 0 || (!matches!(profile[0] & 31, 1 | 3) && profile[1] & 0x50 == 0) {
@@ -110,11 +111,12 @@ mod tests {
         // The three 00 00 03 escape sequences are absent from profile_tier_level.
         assert_eq!(&hvcc[1..13], &[3, 0x70, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 30]);
         let mut units = [VPS, SPS, PPS, IDR].into_iter();
-        crate::hevc::submit(hvcc, &parsed.data, 128, 96, |nal| {
+        let format = crate::hevc::submit(&parsed, |nal| {
             assert_eq!(Some(nal), units.next());
             Ok(())
         })
         .unwrap();
+        assert_eq!(format, Format::I420);
         assert_eq!(units.next(), None);
     }
 

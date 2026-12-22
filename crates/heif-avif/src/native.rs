@@ -137,11 +137,12 @@ fn convert(f: &Frame, req: &Request) -> Result<Output, DecodeError> {
         (8, 0) => Format::I420,
         (10, 0) => Format::I420p10,
         (8, 1) => Format::I444,
+        (10, 1) => Format::I444p10,
         _ => return Err(DecodeError::Unsupported("AV1 picture layout")),
     };
     // AV1 only signals chroma_sample_position for subsampled 4:2:0.
     if format != req.expected.format
-        || (format != Format::I444 && f.chroma_position != i32::from(req.expected.chroma_position))
+        || (f.is_444 == 0 && f.chroma_position != i32::from(req.expected.chroma_position))
     {
         return Err(DecodeError::Invalid("av1C and coded format"));
     }

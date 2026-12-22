@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! A single opaque 8-bit 4:2:0 HEIC picture, decoded from an in-memory file.
-//! Rust reads the container, validates HEVC framing and renders RGB8 from
-//! borrowed libde265 planes. The optional `encode` feature adds lossy RGB8
-//! encoding with x265. No libheif linkage is required.
+//! A single opaque 8- or 10-bit 4:2:0 HEIC picture, decoded from an in-memory file.
+//! Rust reads the container, validates HEVC framing and returns RGB8 or
+//! native-depth YUV from borrowed libde265 planes. The optional `encode`
+//! feature adds lossy RGB8 encoding with x265. No libheif linkage is required.
 
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
@@ -15,7 +15,7 @@ pub use encoder::{EncodeError, encode, encode_with_threads};
 mod hevc;
 mod native;
 
-pub use heif_pixels::{Image, MAX_PIXELS};
+pub use heif_pixels::{Format, Image, MAX_PIXELS, PlanarImage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -40,6 +40,7 @@ impl fmt::Display for DecodeError {
 impl std::error::Error for DecodeError {}
 
 /// Decode with one libde265 worker thread and nearest-neighbour chroma upsampling.
+/// RGB8 conversion does not apply HDR tone mapping.
 pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
@@ -47,6 +48,12 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
 /// Decode with an explicit libde265 worker thread count (1 to 64).
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
     Ok(run(data, threads, false, None)?.into_rgb())
+}
+
+/// Decode the visible 4:2:0 planes with one libde265 worker thread,
+/// preserving the source bit depth without color conversion.
+pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
+    Ok(run(data, 1, true, None)?.into_planar())
 }
 
 fn run(
@@ -76,18 +83,12 @@ fn run(
     if item.width.checked_mul(item.height).ok_or(Limit)? > MAX_PIXELS {
         return Err(Limit);
     }
-    if item.pixel_depths.is_some_and(|d| d != [8, 8, 8]) {
-        return Err(Unsupported("pixel depth"));
-    }
     let display = aperture::Area::from_item(&item)?;
-    let config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
     let mut decoder = native::Decoder::new(threads, timing)?;
     // Validate every SPS, including in-band updates, before decoding can
     // allocate a picture. push_NAL only queues data in libde265.
-    hevc::submit(config, &item.data, item.width, item.height, |nal| {
-        decoder.push(nal)
-    })?;
-    decoder.finish(&item, display, planar)
+    let format = hevc::submit(&item, |nal| decoder.push(nal))?;
+    decoder.finish(&item, display, planar, format)
 }
 
 /// Private interface for the isolated measurement process.

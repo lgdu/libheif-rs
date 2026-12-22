@@ -29,8 +29,10 @@ CORE = {key: WORKER.with_name(f"core-{key}-worker") for key in ("time", "heap")}
 CASES = ("heic-encode", "heic-decode", "avif-encode", "avif-decode")
 FORMATS = {".heic": "heic", ".heif": "heic", ".hif": "heic", ".avif": "avif"}
 PIXELS = {".jpg", ".jpeg", ".png", ".ppm"}
-PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le", (8, 1): "yuv444p"}
-PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010", "yuv444p": "I444"}
+PLANE_FORMATS = {(8, 0): "yuv420p", (10, 0): "yuv420p10le",
+                 (8, 1): "yuv444p", (10, 1): "yuv444p10le"}
+PLANE_LABELS = {"yuv420p": "I420", "yuv420p10le": "I010",
+                "yuv444p": "I444", "yuv444p10le": "I410"}
 NUMA_WARNINGS = {
     "x265 [error]: unable to set thread affinity for NUMA node mask",
     "set_mempolicy: Operation not permitted",
@@ -256,11 +258,10 @@ def rust_once(args, case, stream, size, mode, dest=None):
 
 
 def verify_planes(args, case, stream, size):
-    # The legacy HEIC path returns NCLX and visible 8-bit 4:2:0 rows. AVIF
-    # may carry a different layout. Never verify it through a conversion to
-    # I420, as that could conceal differences in chroma or the two low bits.
-    mode = "verify-native" if case == "avif-decode" else "verify420"
-    header_size = 9 if mode == "verify-native" else 7
+    # Compare native samples after any clean-aperture crop. Converting to
+    # I420 first could conceal differences in chroma or the two low bits.
+    mode = "verify-native"
+    header_size = 9  # NCLX, depth, layout
     with tempfile.TemporaryFile() as planes, tempfile.TemporaryFile() as actual:
         once(args, case, stream, size, planes, mode)
         planes.seek(0)
@@ -270,7 +271,7 @@ def verify_planes(args, case, stream, size):
         nclx = list(struct.unpack(">HHHB", header[:7]))
         if args.pattern == "limited" and nclx != [1, 1, 1, 0]:
             raise RuntimeError("expected a limited-range BT.709 fixture")
-        depth, layout = header[7:] if mode == "verify-native" else (8, 0)
+        depth, layout = header[7:]
         fmt = PLANE_FORMATS.get((depth, layout))
         if not fmt or nclx[3] not in (0, 1):
             raise RuntimeError("invalid native plane format")

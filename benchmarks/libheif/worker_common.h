@@ -88,6 +88,11 @@ struct Task {
                 static_cast<uint64_t>(width) * height > 142606336) {
                 throw BenchError("invalid plane verification request");
             }
+        } else if (mode == "main10" || mode == "main10-limited") {
+            if (name != "heic-encode" || fd < 0 || width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336) {
+                throw BenchError("invalid Main10 fixture request");
+            }
         } else if (mode == "limited") {
             if (!encoding() || fd < 0 || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {

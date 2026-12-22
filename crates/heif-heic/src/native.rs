@@ -6,7 +6,7 @@ use crate::{
     aperture::Area,
 };
 use heif_core::{Nclx, PrimaryItem};
-use heif_pixels::{Output, PixelError, Planes};
+use heif_pixels::{Format, Output, PixelError, Planes};
 use std::{
     ffi::{c_int, c_void},
     ptr::{self, NonNull},
@@ -126,6 +126,7 @@ impl<'a> Decoder<'a> {
         item: &PrimaryItem<'_>,
         area: Area,
         planar: bool,
+        format: Format,
     ) -> Result<Output, DecodeError> {
         let ctx = self.ctx.as_ptr();
         // SAFETY: exclusively owned live context. peek keeps the first
@@ -137,7 +138,7 @@ impl<'a> Decoder<'a> {
                 check(native(&mut self.timer, || de265_decode(ctx, &mut more)))?;
                 let pic = native(&mut self.timer, || de265_peek_next_picture(ctx));
                 if !pic.is_null() {
-                    let result = self.render(pic, item, area, planar);
+                    let result = self.render(pic, item, area, planar, format);
                     native(&mut self.timer, || de265_release_next_picture(ctx));
                     return result;
                 }
@@ -154,9 +155,11 @@ impl<'a> Decoder<'a> {
         item: &PrimaryItem<'_>,
         area: Area,
         planar: bool,
+        format: Format,
     ) -> Result<Output, DecodeError> {
         let mut channels = [ptr::null(); 3];
         let mut strides = [0usize; 3];
+        let bytes_per_sample = format.bytes_per_sample();
         let timer = &mut self.timer;
         // SAFETY: finish holds a queued picture. All channel indices are
         // valid after checking I420, and the out-stride arguments are live.
@@ -169,8 +172,10 @@ impl<'a> Decoder<'a> {
                 let scale = if i == 0 { 1 } else { 2 };
                 let w = item.width.div_ceil(scale) as c_int;
                 let h = item.height.div_ceil(scale) as c_int;
-                if native(timer, || de265_get_bits_per_pixel(pic, c)) != 8 {
-                    return Err(Unsupported("bit depth"));
+                if native(timer, || de265_get_bits_per_pixel(pic, c))
+                    != c_int::from(format.bit_depth())
+                {
+                    return Err(Invalid("decoded plane bit depth"));
                 }
                 if native(timer, || de265_get_image_width(pic, c)) != w
                     || native(timer, || de265_get_image_height(pic, c)) != h
@@ -180,7 +185,7 @@ impl<'a> Decoder<'a> {
                 let mut stride = 0;
                 channels[i] = native(timer, || de265_get_image_plane(pic, c, &mut stride));
                 if channels[i].is_null()
-                    || stride < w
+                    || stride < w * bytes_per_sample as c_int
                     || (stride as isize).checked_mul(h as isize).is_none()
                 {
                     return Err(Invalid("plane layout"));
@@ -199,13 +204,16 @@ impl<'a> Decoder<'a> {
             channels,
             strides,
             area,
+            bytes_per_sample,
         };
         let color = heif_pixels::source_color(item.color, signal);
-        heif_pixels::render(&planes, area.width, area.height, color, planar).map_err(|e| match e {
-            PixelError::Limit => DecodeError::Limit,
-            PixelError::Layout => Invalid("plane layout"),
-            PixelError::UnsupportedMatrix => Unsupported("color matrix"),
-        })
+        heif_pixels::render_format(&planes, area.width, area.height, color, planar, format).map_err(
+            |e| match e {
+                PixelError::Limit => DecodeError::Limit,
+                PixelError::Layout => Invalid("plane layout"),
+                PixelError::UnsupportedMatrix => Unsupported("color matrix"),
+            },
+        )
     }
 }
 
@@ -214,15 +222,17 @@ struct Borrowed<'pic, 'timer> {
     channels: [*const u8; 3],
     strides: [usize; 3],
     area: Area,
+    bytes_per_sample: usize,
 }
 
 impl Planes for Borrowed<'_, '_> {
     fn row(&self, plane: usize, row: usize) -> &[u8] {
         let scale = if plane == 0 { 1 } else { 2 };
-        let width = self.area.width.div_ceil(scale) as usize;
+        let width = self.area.width.div_ceil(scale) as usize * self.bytes_per_sample;
         assert!(row < self.area.height.div_ceil(scale) as usize);
+        // libde265 reports byte strides for both 8-bit and native u16 rows.
         let offset = (row + (self.area.top / scale) as usize) * self.strides[plane]
-            + (self.area.left / scale) as usize;
+            + (self.area.left / scale) as usize * self.bytes_per_sample;
         // SAFETY: Area has an even origin and stays inside ispe. render
         // validated every stride and dimension and borrows the decoder
         // until the last row is consumed. Padding never enters the slice.

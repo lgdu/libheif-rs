@@ -54,6 +54,7 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     const int is_444 = picture.p.layout == DAV1D_PIXEL_LAYOUT_I444;
     if (seq && seq->still_picture && !seq->monochrome &&
         seq->layout == picture.p.layout && picture.p.bpc == 8 + 2 * seq->hbd &&
+        seq->ss_hor == !is_444 && seq->ss_ver == !is_444 &&
         ((seq->profile == 0 && picture.p.layout == DAV1D_PIXEL_LAYOUT_I420) ||
          (seq->profile == 1 && is_444))) {
         const Frame frame = {

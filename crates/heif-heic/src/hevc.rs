@@ -3,8 +3,9 @@
 //! bytes (including emulation prevention) go straight to de265_push_NAL.
 use crate::{
     DecodeError::{self, Invalid, Limit, Unsupported},
-    MAX_PIXELS,
+    Format, MAX_PIXELS,
 };
+use heif_core::PrimaryItem;
 
 const MAX_NALS: usize = 4096;
 type Result<T> = std::result::Result<T, DecodeError>;
@@ -69,7 +70,12 @@ impl Bits<'_> {
 }
 
 // The 12 profile_tier_level bytes also populate the encoder's hvcC record.
-pub(crate) fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<[u8; 12]> {
+pub(crate) fn check_sps(
+    payload: &[u8],
+    width: u32,
+    height: u32,
+    format: Format,
+) -> Result<[u8; 12]> {
     let mut bits = Bits {
         src: payload,
         ..Bits::default()
@@ -135,26 +141,31 @@ pub(crate) fn check_sps(payload: &[u8], width: u32, height: u32) -> Result<[u8; 
     if visible != [width, height] {
         return Err(Invalid("SPS and ispe dimensions"));
     }
-    if bits.ue()? != 0 || bits.ue()? != 0 {
-        return Err(Unsupported("HEVC bit depth"));
+    let depth_minus_8 = u32::from(format.bit_depth()) - 8;
+    if bits.ue()? != depth_minus_8 || bits.ue()? != depth_minus_8 {
+        return Err(Invalid("SPS and hvcC bit depth"));
     }
     Ok(profile)
 }
 
-pub fn submit(
-    config: &[u8],
-    mut sample: &[u8],
-    width: u32,
-    height: u32,
-    mut push: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<()> {
-    let mut config = config;
+pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>) -> Result<Format> {
+    let mut config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
+    let mut sample = item.data.as_ref();
     let header = take(&mut config, 23)?;
     if header[0] != 1 {
         return Err(Unsupported("hvcC version"));
     }
-    if header[16] & 3 != 1 || header[17] & 7 != 0 || header[18] & 7 != 0 {
-        return Err(Unsupported("hvcC pixel format"));
+    // hvcC stores chroma_format_idc and the luma/chroma depths minus 8.
+    let format = match (header[16] & 3, header[17] & 7, header[18] & 7) {
+        (1, 0, 0) => Format::I420,
+        (1, 2, 2) => Format::I420p10,
+        _ => return Err(Unsupported("hvcC pixel format")),
+    };
+    if item
+        .pixel_depths
+        .is_some_and(|d| d != [format.bit_depth(); 3])
+    {
+        return Err(Unsupported("pixel depth"));
     }
     let prefix = usize::from(header[21] & 3) + 1;
     if prefix == 3 {
@@ -181,7 +192,7 @@ pub fn submit(
         match kind {
             32..=34 => {
                 if kind == 33 {
-                    check_sps(&nal[2..], width, height)?;
+                    check_sps(&nal[2..], item.width, item.height, format)?;
                 }
                 parameters |= 1 << (kind - 32);
             }
@@ -219,5 +230,5 @@ pub fn submit(
     if !picture {
         return Err(Invalid("missing HEVC picture"));
     }
-    Ok(())
+    Ok(format)
 }

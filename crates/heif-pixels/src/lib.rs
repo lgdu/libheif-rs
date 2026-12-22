@@ -19,20 +19,28 @@ pub enum Format {
     I420p10,
     /// 8-bit 4:4:4.
     I444,
+    /// 10-bit 4:4:4, one 16-bit word per sample.
+    I444p10,
 }
 
 impl Format {
     pub fn bit_depth(self) -> u8 {
-        if self == Self::I420p10 { 10 } else { 8 }
+        match self {
+            Self::I420p10 | Self::I444p10 => 10,
+            Self::I420 | Self::I444 => 8,
+        }
     }
 
     pub fn bytes_per_sample(self) -> usize {
-        if self == Self::I420p10 { 2 } else { 1 }
+        usize::from(self.bit_depth()).div_ceil(8)
     }
 
     /// Round up after dividing each luma dimension by this value.
     pub fn chroma_divisor(self) -> usize {
-        if self == Self::I444 { 1 } else { 2 }
+        match self {
+            Self::I444 | Self::I444p10 => 1,
+            Self::I420 | Self::I420p10 => 2,
+        }
     }
 }
 
@@ -59,6 +67,18 @@ pub struct Image {
     pub rgb: Vec<u8>,
 }
 
+/// Visible Y, U and V planes in order, tightly packed in top-down rows.
+/// In 4:2:0 each chroma dimension is half the luma dimension, rounded up.
+/// 10-bit samples occupy the low bits of little-endian u16 words.
+#[derive(Debug)]
+pub struct PlanarImage {
+    pub width: u32,
+    pub height: u32,
+    pub source_color: Nclx,
+    pub format: Format,
+    pub bytes: Vec<u8>,
+}
+
 /// Decoded bytes, either packed RGB8 or visible Y, U, V rows.
 /// In both cases format describes the original decoder frame.
 pub struct Output {
@@ -70,6 +90,17 @@ pub struct Output {
 }
 
 impl Output {
+    /// Call for planar output only.
+    pub fn into_planar(self) -> PlanarImage {
+        PlanarImage {
+            width: self.width,
+            height: self.height,
+            source_color: self.color,
+            format: self.format,
+            bytes: self.bytes,
+        }
+    }
+
     /// Call for RGB8 output only.
     pub fn into_rgb(self) -> Image {
         Image {

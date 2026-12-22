@@ -18,7 +18,7 @@ const fn mask(block: usize, channel: usize) -> [i8; 32] {
 
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn row<const TEN: bool>(
-    dst: &mut [u8],
+    dst: &mut Vec<u8>,
     y: &[u8],
     u: &[u8],
     v: &[u8],
@@ -27,7 +27,7 @@ pub(super) unsafe fn row<const TEN: bool>(
     let bytes = if TEN { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
-    assert_eq!(dst.len(), 3 * width);
+    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
     let chroma = width.div_ceil(2) * bytes;
     assert!(u.len() >= chroma && v.len() >= chroma);
     let [r, gu, gv, b] = coeff;
@@ -80,11 +80,14 @@ pub(super) unsafe fn row<const TEN: bool>(
                 )
             };
             let (red, green, blue) = (channel(dr), channel(dg), channel(db));
-            store_rgb(dst.as_mut_ptr().add(3 * x), red, green, blue);
+            store_rgb(out.add(3 * x), red, green, blue);
         }
+        // Each store_rgb initializes 96 bytes, with no gaps or overlap.
+        // The spare slice above guarantees capacity for all n pixels.
+        dst.set_len(dst.len() + 3 * n);
     }
     super::full_row::<TEN>(
-        &mut dst[3 * n..],
+        super::scalar_buffer(dst, width - n),
         &y[n * bytes..],
         &u[n / 2 * bytes..],
         &v[n / 2 * bytes..],
@@ -116,7 +119,7 @@ unsafe fn store_rgb(out: *mut u8, red: __m256i, green: __m256i, blue: __m256i) {
 
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
-    dst: &mut [u8],
+    dst: &mut Vec<u8>,
     y: &[u8],
     u: &[u8],
     v: &[u8],
@@ -128,7 +131,7 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
     let width = y.len() / bytes;
     let n = width / 32 * 32;
     let chroma = width.div_ceil(div) * bytes;
-    assert_eq!(dst.len(), 3 * width);
+    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
     assert!(u.len() >= chroma && v.len() >= chroma);
     // SAFETY: the caller checks AVX2. Each group reads exactly 8 luma
     // samples and 4 or 8 chroma samples per channel, with unaligned loads.
@@ -198,11 +201,14 @@ pub(super) unsafe fn float<const TEN: bool, const SUB: bool>(
                     _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7),
                 )
             };
-            store_rgb(dst.as_mut_ptr().add(3 * x), pack(0), pack(1), pack(2));
+            store_rgb(out.add(3 * x), pack(0), pack(1), pack(2));
         }
+        // Each store_rgb initializes 96 bytes, with no gaps or overlap.
+        // The spare slice above guarantees capacity for all n pixels.
+        dst.set_len(dst.len() + 3 * n);
     }
     super::float_row::<TEN, SUB>(
-        &mut dst[3 * n..],
+        super::scalar_buffer(dst, width - n),
         &y[n * bytes..],
         &u[n / div * bytes..],
         &v[n / div * bytes..],
