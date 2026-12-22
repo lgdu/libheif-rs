@@ -3,14 +3,12 @@
 //! Only the native dav1d codec is linked. The caller owns the compressed input
 //! throughout the synchronous operation. The RGB pixels outlive the decoder.
 
-use heif_core::{FileType, ItemError, Nclx, PrimaryItem};
+use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
-mod color;
 mod native;
 
-/// Size ceiling for a single decoded picture, also enforced by dav1d.
-pub const MAX_PIXELS: u32 = 142_606_336;
+pub use heif_pixels::{Image, MAX_PIXELS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -35,16 +33,6 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-/// Tightly packed, top-down RGB8. The color description identifies the
-/// source YCbCr signal. No display-profile transform is applied.
-#[derive(Debug)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    pub source_color: Nclx,
-    pub rgb: Vec<u8>,
-}
-
 /// Decode with one dav1d thread and nearest-neighbour chroma upsampling.
 pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
@@ -52,13 +40,7 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
 
 /// Decode with an explicit dav1d thread budget (1 to 64).
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
-    let output = run(data, threads, false, None)?;
-    Ok(Image {
-        width: output.width,
-        height: output.height,
-        source_color: output.color,
-        rgb: output.bytes,
-    })
+    Ok(run(data, threads, false, None)?.into_rgb())
 }
 
 fn run(
@@ -122,13 +104,7 @@ pub mod bench {
     use super::DecodeError;
     pub use super::native::{Output, Timing, version};
 
-    pub fn color_kernel() -> &'static str {
-        if super::color::vectorized() {
-            "avx2"
-        } else {
-            "scalar"
-        }
-    }
+    pub use heif_pixels::color_kernel;
 
     pub fn decode(
         data: &[u8],

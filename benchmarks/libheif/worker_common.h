@@ -84,9 +84,14 @@ struct Task {
             throw BenchError("invalid worker arguments");
         }
         if (mode == "verify420") {
-            if (name != "avif-decode" || fd < 0 || width <= 0 || height <= 0 ||
+            if (encoding() || fd < 0 || width <= 0 || height <= 0 ||
                 static_cast<uint64_t>(width) * height > 142606336) {
-                throw BenchError("invalid AVIF verification request");
+                throw BenchError("invalid I420 verification request");
+            }
+        } else if (mode == "limited") {
+            if (!encoding() || fd < 0 || width <= 0 || height <= 0 ||
+                static_cast<uint64_t>(width) * height > 142606336) {
+                throw BenchError("invalid limited-range fixture request");
             }
         } else if (mode != "rgb" && (width < 64 || height < 64 || width % 2 || height % 2 ||
                              static_cast<uint64_t>(width) * height > 142606336)) {

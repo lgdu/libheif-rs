@@ -22,10 +22,10 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal --component clippy,rustfmt
-      - name: Install dav1d development headers
+      - name: Install native decoder development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |
@@ -52,7 +52,7 @@ jobs:
             libaom-dev libdav1d-dev libde265-dev libx265-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
-      - name: Build the Rust comparison worker
-        run: cargo build --release --locked -p heif-avif --features bench --example avif-worker
+      - name: Build the Rust comparison workers
+        run: cargo build --release --locked -p heif-avif -p heif-heic --features bench --examples
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v

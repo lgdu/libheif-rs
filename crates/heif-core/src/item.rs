@@ -28,6 +28,12 @@ pub struct PrimaryItem<'a> {
     pub height: u32,
     pub data: Cow<'a, [u8]>,
     pub av1_config: Option<&'a [u8]>,
+    /// HEVC decoder configuration record associated with this item.
+    pub hevc_config: Option<&'a [u8]>,
+    /// Unmodified clean aperture property, if present.
+    pub clean_aperture: Option<&'a [u8]>,
+    /// Rotation or mirroring requires additional handling after cropping.
+    pub has_orientation: bool,
     pub pixel_depths: Option<&'a [u8]>,
     pub color: Option<Nclx>,
     pub has_auxiliary: bool,
@@ -250,6 +256,9 @@ impl<'a> PrimaryItem<'a> {
             width: 0,
             height: 0,
             av1_config: None,
+            hevc_config: None,
+            clean_aperture: None,
+            has_orientation: false,
             pixel_depths: None,
             color: None,
             has_auxiliary: unique(meta, b"iref")?
@@ -343,6 +352,11 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate av1C"));
                     }
                 }
+                b"hvcC" => {
+                    if self.hevc_config.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("duplicate hvcC"));
+                    }
+                }
                 b"pixi" => {
                     r.full(0, 0)?;
                     let channels = r.uint(1)?;
@@ -369,7 +383,16 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate nclx"));
                     }
                 }
-                b"irot" | b"imir" | b"clap" => self.has_transform = true,
+                b"clap" => {
+                    if self.clean_aperture.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("duplicate clap"));
+                    }
+                    self.has_transform = true;
+                }
+                b"irot" | b"imir" => {
+                    self.has_orientation = true;
+                    self.has_transform = true;
+                }
                 _ if essential => return Err(Error::Unsupported("essential property")),
                 _ => {}
             }

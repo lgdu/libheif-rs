@@ -141,7 +141,7 @@ class Reference(unittest.TestCase):
         self.assertGreater(stats["peak_rss_mib"], 0)
         self.assertFalse(any("target" in key for key in stats))
 
-    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    @unittest.skipUnless(run.RUST_WORKERS["avif-decode"].is_file(), "build the optional Rust comparison worker")
     def test_paired_avif_decode(self):
         data = self.cli("--compare-rust", "--synthetic", "129x97", "--pattern", "noise",
                         "--threads", "2", "--warmup", "1", "--runs", "2")
@@ -162,7 +162,7 @@ class Reference(unittest.TestCase):
                 self.assertGreater(r["native_calls"], 0)
                 self.assertNotIn("peak_rss_kib", r)
 
-    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    @unittest.skipUnless(run.RUST_WORKERS["avif-decode"].is_file(), "build the optional Rust comparison worker")
     def test_limited_range_verification_preserves_source_profile(self):
         # FFmpeg 7.1.5, synthetic red, 34x4, libaom still-picture, CRF 28,
         # TV range and BT.709 matrix. Exercises both a vector and a tail.
@@ -182,7 +182,7 @@ class Reference(unittest.TestCase):
         self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX"])
         self.assertEqual(data["rust"]["summary"]["avif-decode"]["core_peak_bytes"], 34 * 4 * 3)
 
-    @unittest.skipUnless(run.RUST.is_file(), "build the optional Rust comparison worker")
+    @unittest.skipUnless(run.RUST_WORKERS["avif-decode"].is_file(), "build the optional Rust comparison worker")
     def test_rust_corpus_uses_only_avif_and_rejects_unsupported_items(self):
         path = self.fixture("avif")
         self.fixture("heic")
@@ -196,8 +196,43 @@ class Reference(unittest.TestCase):
         self.cli(*opts, success=False)
         self.assertFalse(self.output.exists())
 
+    @unittest.skipUnless(run.RUST_WORKERS["heic-decode"].is_file(), "build the Rust HEIC worker")
+    def test_rust_heic_odd_crop_and_filtered_corpus(self):
+        path = self.fixture("heic")
+        (self.root / "private.avif").write_bytes(b"not read in the selected lane")
+        data = self.cli("--compare-rust", "--case", "heic-decode", "--corpus", self.root,
+                        "--warmup", "1", "--runs", "2")
+        case = "heic-decode"
+        self.assertEqual(data["scope"], "heic-core-comparison")
+        self.assertEqual(data["versions"]["libde265_runtime"], data["versions"]["rust_libde265"])
+        self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX"])
+        sample, = data["rust"]["measurements"][case]
+        self.assertEqual((sample["width"], sample["height"]), self.size)
+        self.assertEqual(sample["input_bytes"], path.stat().st_size)
+        self.assertEqual(len(sample["runs"]), 2)
+        for r in sample["runs"]:
+            self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
+            self.assertEqual(r["core_peak_bytes"], 129 * 97 * 3)
+            self.assertEqual(r["allocations"], 1)
+            self.assertGreater(r["native_calls"], 0)
+            self.assertNotIn("peak_rss_kib", r)
+
+    @unittest.skipUnless(all(p.is_file() for p in run.RUST_WORKERS.values()), "build both Rust workers")
+    def test_independent_rust_lanes_with_limited_range(self):
+        data = self.cli("--compare-rust", "--synthetic", "160x96", "--pattern", "limited",
+                        "--case", "heic-decode", "--case", "avif-decode", "--warmup", "0", "--runs", "1")
+        self.assertEqual(data["scope"], "decode-core-comparison")
+        self.assertEqual(data["settings"]["input"], "synthetic-limited-bt709-v1")
+        self.assertEqual(set(data["comparison"]), set(run.RUST_WORKERS))
+        for case in run.RUST_WORKERS:
+            ref = data["summary"][case]
+            rust = data["rust"]["summary"][case]
+            self.assertEqual(data["comparison"][case], run.compare_core(ref, rust))
+            self.assertNotIn("target_core_ms", rust)
+            self.assertEqual(rust["core_peak_bytes"], 160 * 96 * 3)
+
     def test_rust_rejects_other_cases(self):
-        msg = self.cli("--synthetic", "64x64", "--compare-rust", "--case", "heic-decode",
+        msg = self.cli("--synthetic", "64x64", "--compare-rust", "--case", "heic-encode",
                        success=False)
         self.assertIn("avif-decode", msg)
         self.assertFalse(self.output.exists())

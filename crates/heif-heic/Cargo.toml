@@ -1,0 +1,25 @@
+[package]
+name = "heif-heic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Single-image HEIC decoding from borrowed HEIF data and libde265 planes"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+heif-pixels = { path = "../heif-pixels" }
+
+[features]
+bench = []
+
+[[example]]
+name = "heic-worker"
+required-features = ["bench"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

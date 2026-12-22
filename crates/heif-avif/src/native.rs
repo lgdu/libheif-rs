@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use crate::{DecodeError, MAX_PIXELS, color};
+use crate::{DecodeError, MAX_PIXELS};
 use heif_core::{Nclx, PrimaryItem};
 use std::ffi::{c_int, c_void};
 
@@ -44,12 +44,7 @@ pub fn version() -> &'static str {
         .unwrap_or("unknown")
 }
 
-pub struct Output {
-    pub width: u32,
-    pub height: u32,
-    pub bytes: Vec<u8>,
-    pub color: Nclx,
-}
+pub use heif_pixels::Output;
 
 struct Request {
     width: u32,
@@ -109,8 +104,8 @@ unsafe extern "C" fn visit(state: *mut c_void, frame: *const Frame) {
 // padding, which may be uninitialized. Lifetimes never extend past the visit.
 pub(crate) struct Planes<'a>(&'a Frame);
 
-impl Planes<'_> {
-    pub fn row(&self, plane: usize, row: usize) -> &[u8] {
+impl heif_pixels::Planes for Planes<'_> {
+    fn row(&self, plane: usize, row: usize) -> &[u8] {
         let chroma = usize::from(plane != 0);
         let width = (self.0.width as usize + chroma) >> chroma;
         let height = (self.0.height as usize + chroma) >> chroma;
@@ -136,36 +131,18 @@ fn convert(f: &Frame, req: &Request) -> Result<Output, DecodeError> {
     {
         return Err(DecodeError::Invalid("plane layout"));
     }
-    // The all-unspecified, full-range tuple is libheif's undefined
-    // sentinel. In that case keep the sequence header's description.
-    let color = req
-        .color
-        .filter(|p| (p.primaries, p.transfer, p.matrix, p.full_range) != (2, 2, 2, true))
-        .unwrap_or(Nclx {
+    let color = heif_pixels::source_color(
+        req.color,
+        Nclx {
             primaries: f.primaries as u16,
             transfer: f.transfer as u16,
             matrix: f.matrix as u16,
             full_range: f.full_range != 0,
-        });
-    let planes = Planes(f);
-    let mut bytes = Vec::new();
-    if req.planar {
-        bytes
-            .try_reserve_exact(w * h + 2 * w.div_ceil(2) * h.div_ceil(2))
-            .map_err(|_| DecodeError::Limit)?;
-        for i in 0..3 {
-            let rows = if i == 0 { h } else { h.div_ceil(2) };
-            for y in 0..rows {
-                bytes.extend_from_slice(planes.row(i, y));
-            }
-        }
-    } else {
-        bytes = color::rgb(&planes, w, h, color)?;
-    }
-    Ok(Output {
-        width: req.width,
-        height: req.height,
-        bytes,
-        color,
+        },
+    );
+    heif_pixels::render(&Planes(f), req.width, req.height, color, req.planar).map_err(|e| match e {
+        heif_pixels::PixelError::Limit => DecodeError::Limit,
+        heif_pixels::PixelError::UnsupportedMatrix => DecodeError::Unsupported("color matrix"),
+        heif_pixels::PixelError::Layout => DecodeError::Invalid("plane layout"),
     })
 }

@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 heif-core = { path = "../heif-core" }
+heif-pixels = { path = "../heif-pixels" }
 
 [features]
 bench = []

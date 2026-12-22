@@ -7,8 +7,24 @@ name = "heif-avif"
 version = "0.1.0-dev"
 dependencies = [
  "heif-core",
+ "heif-pixels",
 ]
 
 [[package]]
 name = "heif-core"
 version = "0.1.0-dev"
+
+[[package]]
+name = "heif-heic"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-core",
+ "heif-pixels",
+]
+
+[[package]]
+name = "heif-pixels"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-core",
+]

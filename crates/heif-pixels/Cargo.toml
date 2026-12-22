@@ -1,0 +1,17 @@
+[package]
+name = "heif-pixels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared 8-bit I420 to RGB conversion for HEIC and AVIF"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

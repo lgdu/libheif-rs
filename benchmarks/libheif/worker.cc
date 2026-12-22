@@ -145,7 +145,21 @@ BenchResult encode(Codec codec, const Task& task, const Bytes& input) {
     } else {
         copy(plane, width, height, static_cast<size_t>(width) * 3);
     }
-    const auto status = heif_context_encode_image(ctx.get(), image, encoder, nullptr, nullptr);
+    heif_error status;
+    if (task.mode == "limited") {
+        // Fixture generation only, outside the measured decode processes.
+        auto profile = own(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
+        check(heif_nclx_color_profile_set_color_primaries(profile.get(), 1));
+        check(heif_nclx_color_profile_set_transfer_characteristics(profile.get(), 1));
+        check(heif_nclx_color_profile_set_matrix_coefficients(profile.get(), 1));
+        profile->full_range_flag = 0;
+        auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
+        options->output_nclx_profile = profile.get();
+        options->macOS_compatibility_workaround_no_nclx_profile = 0;
+        status = heif_context_encode_image(ctx.get(), image, encoder, options.get(), nullptr);
+    } else {
+        status = heif_context_encode_image(ctx.get(), image, encoder, nullptr, nullptr);
+    }
     if (extracting) return capture::finish(task, status, start);
     check(status);
     Bytes output;
@@ -254,7 +268,8 @@ BenchResult run(const Task& task) {
             probe::decoder(codec.format, codec.decoder);
             codec.decoder = probe::id;
         }
-    } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420") {
+    } else if (task.mode != "rgb" && task.mode != "capture" && task.mode != "verify420" &&
+               task.mode != "limited") {
         throw BenchError("invalid reference mode");
     }
     const auto input = read_input();

@@ -2,13 +2,12 @@
 // Match the nearest-neighbour RGB24 arithmetic of libheif v1.23.7,
 // color-conversion/yuv2rgb.cc and nclx.cc (Copyright (c) 2020, 2023
 // Dirk Farin, LGPL-3.0-or-later). Share offsets across each chroma pair.
-use crate::{DecodeError, native::Planes};
+use crate::{PixelError, Planes};
 use heif_core::Nclx;
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 
-#[cfg(any(target_arch = "x86_64", feature = "bench"))]
 pub(super) fn vectorized() -> bool {
     #[cfg(target_arch = "x86_64")]
     return is_x86_feature_detected!("avx2");
@@ -16,7 +15,7 @@ pub(super) fn vectorized() -> bool {
     false
 }
 
-fn coefficients(matrix: u16) -> Result<[f32; 4], DecodeError> {
+fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
     let (kr, kb): (f32, f32) = match matrix {
         1 => (0.2126, 0.0722),
         2 => return Ok([1.402, -0.344136, -0.714136, 1.772]),
@@ -24,7 +23,7 @@ fn coefficients(matrix: u16) -> Result<[f32; 4], DecodeError> {
         5 | 6 => (0.299, 0.114),
         7 => (0.212, 0.087),
         9 => (0.2627, 0.0593),
-        _ => return Err(DecodeError::Unsupported("color matrix")),
+        _ => return Err(PixelError::UnsupportedMatrix),
     };
     Ok([
         2.0 * (1.0 - kr),
@@ -62,17 +61,17 @@ fn limited_row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], [r, gu, gv, b]: [f3
 }
 
 pub(super) fn rgb(
-    planes: &Planes<'_>,
+    planes: &impl Planes,
     w: usize,
     h: usize,
     profile: Nclx,
-) -> Result<Vec<u8>, DecodeError> {
+) -> Result<Vec<u8>, PixelError> {
     let coeffs = coefficients(profile.matrix)?;
     let fixed = coeffs.map(|c| (c * 256.0).round() as i32);
     let mut output = Vec::new();
     output
         .try_reserve_exact(w * h * 3)
-        .map_err(|_| DecodeError::Limit)?;
+        .map_err(|_| PixelError::Limit)?;
     output.resize(w * h * 3, 0);
     #[cfg(target_arch = "x86_64")]
     let avx2 = vectorized();
@@ -80,6 +79,9 @@ pub(super) fn rgb(
         let y = planes.row(0, row);
         let u = planes.row(1, row / 2);
         let v = planes.row(2, row / 2);
+        if y.len() != w || u.len() != w.div_ceil(2) || v.len() != u.len() {
+            return Err(PixelError::Layout);
+        }
         #[cfg(target_arch = "x86_64")]
         if avx2 {
             // SAFETY: runtime detection above, both kernels check row bounds.

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! A single opaque 8-bit 4:2:0 HEIC picture, decoded from an in-memory file.
+//! Rust reads the container, validates HEVC framing and renders RGB8 from
+//! borrowed libde265 planes. No libheif linkage is required.
+
+use heif_core::{FileType, ItemError, PrimaryItem};
+use std::fmt;
+
+mod aperture;
+mod hevc;
+mod native;
+
+pub use heif_pixels::{Image, MAX_PIXELS};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecodeError {
+    Container(ItemError),
+    Unsupported(&'static str),
+    Invalid(&'static str),
+    Limit,
+    Codec,
+}
+
+impl fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Container(e) => e.fmt(f),
+            Self::Unsupported(s) => write!(f, "unsupported HEIC {s}"),
+            Self::Invalid(s) => write!(f, "invalid HEIC {s}"),
+            Self::Limit => write!(f, "HEIC resource limit exceeded"),
+            Self::Codec => write!(f, "libde265 failed to decode the primary image"),
+        }
+    }
+}
+impl std::error::Error for DecodeError {}
+
+/// Decode with one libde265 worker thread and nearest-neighbour chroma upsampling.
+pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
+    decode_with_threads(data, 1)
+}
+
+/// Decode with an explicit libde265 worker thread count (1 to 64).
+pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
+    Ok(run(data, threads, false, None)?.into_rgb())
+}
+
+fn run(
+    data: &[u8],
+    threads: u32,
+    planar: bool,
+    timing: Option<&mut native::Timing>,
+) -> Result<heif_pixels::Output, DecodeError> {
+    use DecodeError::*;
+    if !(1..=64).contains(&threads) {
+        return Err(Invalid("thread count"));
+    }
+    let file = FileType::parse(data).map_err(|_| Invalid("file type"))?;
+    if !std::iter::once(file.major_brand)
+        .chain(file.compatible_brands())
+        .any(|b| matches!(&b, b"heic" | b"heix" | b"mif1"))
+    {
+        return Err(Unsupported("brand"));
+    }
+    let item = PrimaryItem::parse(data).map_err(Container)?;
+    if &item.kind != b"hvc1" {
+        return Err(Unsupported("primary item type"));
+    }
+    if item.has_orientation || item.has_auxiliary {
+        return Err(Unsupported("orientation or auxiliary image"));
+    }
+    if item.width.checked_mul(item.height).ok_or(Limit)? > MAX_PIXELS {
+        return Err(Limit);
+    }
+    if item.pixel_depths.is_some_and(|d| d != [8, 8, 8]) {
+        return Err(Unsupported("pixel depth"));
+    }
+    let display = aperture::Area::from_item(&item)?;
+    let config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
+    let mut decoder = native::Decoder::new(threads, timing)?;
+    // Validate every SPS, including in-band updates, before decoding can
+    // allocate a picture. push_NAL only queues data in libde265.
+    hevc::submit(config, &item.data, item.width, item.height, |nal| {
+        decoder.push(nal)
+    })?;
+    decoder.finish(&item, display, planar)
+}
+
+/// Private interface for the isolated measurement process.
+#[cfg(feature = "bench")]
+#[doc(hidden)]
+pub mod bench {
+    use super::DecodeError;
+    pub use super::native::{Timing, version};
+    pub use heif_pixels::{Output, color_kernel};
+    pub fn decode(
+        data: &[u8],
+        threads: u32,
+        planar: bool,
+        timing: Option<&mut Timing>,
+    ) -> Result<Output, DecodeError> {
+        super::run(data, threads, planar, timing)
+    }
+}
