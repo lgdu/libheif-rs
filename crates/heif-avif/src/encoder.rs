@@ -105,6 +105,7 @@ unsafe extern "C" {
         depth: u32,
         chroma: u32,
         identity: c_int,
+        alpha: c_int,
         lossless: c_int,
         packet: unsafe extern "C" fn(*mut c_void, *const u8, usize),
         state: *mut c_void,
@@ -161,6 +162,7 @@ unsafe extern "C" fn packet(state: *mut c_void, data: *const u8, size: usize) {
 
 enum Source<'a> {
     Rgb(&'a [u8]),
+    Alpha(&'a [u8]),
     Planar(&'a [u8], Format),
 }
 
@@ -197,6 +199,15 @@ pub fn run_lossless(
         threads,
         timing,
     )
+}
+
+pub(super) fn encode_alpha(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_frame(Source::Alpha(data), width, height, mode, 1, None)
 }
 
 pub fn run_planar(
@@ -247,7 +258,9 @@ fn encode_frame(
         PixelError::Limit => Limit,
         _ => Invalid("RGB8 buffer length"),
     };
+    let alpha = matches!(source, Source::Alpha(_));
     let (pixels, encoding) = match source {
+        Source::Alpha(bytes) => (Cow::Borrowed(bytes), Encoding::Planar(Format::I400)),
         Source::Rgb(rgb) if mode == EncodeMode::Lossless => {
             let gbr = rgb_to_gbr(rgb, width, height, width, height).map_err(rgb_error)?;
             (Cow::Owned(gbr), Encoding::Gbr)
@@ -288,6 +301,7 @@ fn encode_frame(
             u32::from(format.bit_depth()),
             u32::from(format.chroma_id()),
             c_int::from(matches!(encoding, Encoding::Gbr)),
+            c_int::from(alpha),
             c_int::from(mode == EncodeMode::Lossless),
             packet,
             ptr::from_mut(&mut state).cast(),

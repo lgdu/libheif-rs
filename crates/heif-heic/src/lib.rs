@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Decode a single opaque 8-, 10- or 12-bit HEIC picture from an in-memory file.
+//! Decode a static 8-, 10- or 12-bit HEIC picture from an in-memory file.
 //! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
 //! Rust reads the container, validates HEVC framing and returns RGB8, wide RGB(A) or
 //! native-depth YUV from borrowed libde265 planes. The optional `encode`
@@ -7,12 +7,20 @@
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
 //! requested bit depth. No libheif linkage is required.
 
+//! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
+//! With the `encode` feature, `encode_rgba` writes straight or premultiplied RGBA8.
+
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
 mod aperture;
 #[cfg(feature = "encode")]
+#[path = "../../native/encode_rgba.rs"]
+mod encode_rgba;
+#[cfg(feature = "encode")]
 mod encoder;
+#[cfg(feature = "encode")]
+pub use encode_rgba::encode_rgba;
 #[cfg(feature = "encode")]
 pub use encoder::{
     EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,

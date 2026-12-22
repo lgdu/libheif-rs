@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Decode an opaque static AVIF primary picture into RGB8, wide RGB(A) or planar YUV
+//! Decode a static AVIF primary picture into RGB8, wide RGB(A) or planar YUV
 //! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
 //! each at 8, 10 or 12 bits. The optional `encode` feature adds lossy and
 //! lossless encoding of these planes or RGB8 with libaom.
 //! Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 
+//! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
+//! With the `encode` feature, `encode_rgba` writes straight or premultiplied RGBA8.
+
 use heif_core::{FileType, ItemError, PrimaryItem};
 use std::fmt;
 
 #[cfg(feature = "encode")]
+#[path = "../../native/encode_rgba.rs"]
+mod encode_rgba;
+#[cfg(feature = "encode")]
 mod encoder;
+#[cfg(feature = "encode")]
+pub use encode_rgba::encode_rgba;
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;

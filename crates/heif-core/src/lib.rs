@@ -15,9 +15,11 @@
 mod boxes;
 mod file_type;
 mod item;
+mod pair;
 mod single;
 
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{ImageIndex, ItemInfo, ItemReference, Nclx, PrimaryItem};
+pub use pair::mux_alpha;
 pub use single::{SingleImage, SingleImageWriter};

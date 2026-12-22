@@ -27,12 +27,12 @@ static unsigned iq_level(unsigned q) {
 enum { MONO = 0, I420 = 1, I422 = 2, I444 = 3 };
 
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
-                unsigned threads, unsigned depth, unsigned chroma, int identity, int lossless,
+                unsigned threads, unsigned depth, unsigned chroma, int identity, int alpha, int lossless,
                 void (*packet)(void *, const uint8_t *, size_t),
                 void *output, Timing *timing) {
     (void)timing;
     const int high = depth == 10 || depth == 12;
-    if (chroma > I444 || (!high && depth != 8) ||
+    if ((alpha && (chroma != MONO || high)) || chroma > I444 || (!high && depth != 8) ||
         (identity && (chroma != I444 || high || !lossless)) ||
         (high && (uintptr_t)pixels % _Alignof(uint16_t))) return -1;
     int version;
@@ -111,9 +111,9 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     NATIVE(error = aom_codec_enc_init(&ctx, iface, &cfg, high ? AOM_CODEC_USE_HIGHBITDEPTH : 0));
     if (error) return -1;
     unsigned cq = ((100 - quality) * 63 + 50) / 100;
-    aom_tune_metric tune = AOM_TUNE_SSIM;
+    aom_tune_metric tune = alpha && !lossless ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
 #ifdef AOM_HAVE_TUNE_IQ
-    if (!lossless && version >= 0x030d00) {
+    if (!alpha && !lossless && version >= 0x030d00) {
         tune = AOM_TUNE_IQ;
         cq = iq_level(quality);
     }
@@ -126,9 +126,11 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
 #endif
     CONTROL(AV1E_SET_COLOR_RANGE, 1);
     CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, chroma >= I422 ? AOM_CSP_COLOCATED : AOM_CSP_UNKNOWN);
-    CONTROL(AV1E_SET_COLOR_PRIMARIES, 1);
-    CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, identity ? 0 : 6);
-    CONTROL(AV1E_SET_TRANSFER_CHARACTERISTICS, 13);
+    if (!alpha) {
+        CONTROL(AV1E_SET_COLOR_PRIMARIES, 1);
+        CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, identity ? 0 : 6);
+        CONTROL(AV1E_SET_TRANSFER_CHARACTERISTICS, 13);
+    }
     CONTROL(AOME_SET_TUNING, tune);
     if (lossless) CONTROL(AV1E_SET_LOSSLESS, 1u);
 #ifdef AOM_CTRL_AV1E_SET_SKIP_POSTPROC_FILTERING

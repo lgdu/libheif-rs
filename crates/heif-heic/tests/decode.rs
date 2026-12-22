@@ -944,6 +944,7 @@ fn explicit_thread_budgets_preserve_native_and_wide_pixels() {
 fn explicit_selection_never_falls_back_to_primary() {
     use heif_heic::{decode_item, decode_item_planar};
     let data = PROBES_12[0].file();
+    assert!(heif_heic::decode_rgba(&data).is_err());
     let id = PrimaryItem::parse(&data).unwrap().id;
     assert_eq!(
         decode_item(&data, id).unwrap().rgb,

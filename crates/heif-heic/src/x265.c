@@ -16,7 +16,7 @@ typedef void (*Packet)(void *, const Nal *, size_t, int release_input);
 
 typedef struct {
     uint32_t width, height, quality, threads;
-    uint32_t depth, chroma, lossless, identity;
+    uint32_t depth, chroma, lossless, identity, alpha;
 } Options;
 
 #ifdef HEIF_BENCH
@@ -75,6 +75,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || threads < 1 || threads > 64 || options->lossless > 1 ||
         !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
+        (options->alpha && (options->chroma || depth != 8)) ||
         options->identity > 1 || (options->identity &&
         (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
     // libheif rounds both axes even before x265, even for monochrome and
@@ -131,11 +132,14 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     const char *settings[][2] = {
         {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
-        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", "full"}, {"colorprim", "1"},
-        {"transfer", "13"}, {"colormatrix", options->identity ? "0" : "6"}, {"tu-intra-depth", "2"},
+        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", "full"},
+        {"colorprim", options->alpha ? NULL : "1"},
+        {"transfer", options->alpha ? NULL : "13"},
+        {"colormatrix", options->alpha ? NULL : options->identity ? "0" : "6"}, {"tu-intra-depth", "2"},
         {"frame-threads", "1"}, {"pools", pools},
     };
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
+        if (!settings[i][1]) continue;
         NATIVE(error = api->param_parse(p, settings[i][0], settings[i][1]));
         if (error) goto done;
     }

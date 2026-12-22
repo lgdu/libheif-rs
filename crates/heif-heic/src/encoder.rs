@@ -172,6 +172,7 @@ struct Options {
     chroma: u32,
     lossless: u32,
     identity: u32,
+    alpha: u32,
 }
 
 #[repr(C)]
@@ -285,6 +286,7 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
 
 enum Input<'a> {
     Rgb(&'a [u8]),
+    Alpha(&'a [u8]),
     Planar(&'a [u8], Format),
     InPlace(&'a mut Vec<u8>, Format),
 }
@@ -322,6 +324,15 @@ pub fn run_lossless(
         threads,
         timing,
     )
+}
+
+pub(super) fn encode_alpha(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_input(Input::Alpha(data), width, height, mode, 1, None)
 }
 
 pub fn run_planar(
@@ -382,7 +393,7 @@ fn encode_input(
     };
     let (w, h) = storage_dimensions(width, height)?;
     let depth = match &input {
-        Input::Rgb(_) => 8,
+        Input::Rgb(_) | Input::Alpha(_) => 8,
         Input::Planar(_, format) | Input::InPlace(_, format) => format.bit_depth(),
     };
     let timer = timing.map_or(ptr::null_mut(), ptr::from_mut);
@@ -408,7 +419,13 @@ fn encode_input(
                         && (h == height || format.chroma_divisor_y() == 2))
         });
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
+    let alpha = matches!(input, Input::Alpha(_));
     let (format, color, pixels) = match &mut input {
+        Input::Alpha(data) => (
+            Format::I400,
+            Color::Planar,
+            prepare_planar(data, width, height, Format::I400, sw, sh),
+        ),
         Input::InPlace(data, format) => {
             in_place::expand(data, width, height, *format, (w, h))?;
             (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))
@@ -445,6 +462,7 @@ fn encode_input(
         chroma: format.chroma_id().into(),
         lossless: lossless.into(),
         identity: (color == Color::Identity).into(),
+        alpha: alpha.into(),
     };
     let mut state = Output {
         width,
