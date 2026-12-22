@@ -67,9 +67,8 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(entries[name].implementation, "已实现")
             self.assertEqual(entries[name].verification, "已验证")
             self.assertIn("docs/p6-depth.zh-CN.md", entries[name].evidence)
-        for name in ("其他高位深路径", "HDR 转 SDR"):
+        for name in ("宽通道与字节序", "HDR 转 SDR"):
             self.assertEqual(entries[name].implementation, "未实现")
-        self.assertIn("12 位", entries["其他高位深路径"].detail)
         self.assertEqual(entries["AV1 配置"].verification, "差异复现")
         self.assertIn("保留值 3", entries["AV1 配置"].gap)
         self.assertIn("199", entries["HEIC 小图编码"].detail)
@@ -161,7 +160,8 @@ class MatrixTests(unittest.TestCase):
         ):
             row = entries[name]
             self.assertEqual((row.implementation, row.verification), ("已实现", "已验证"))
-            for term in ("8/10 位", "单色", "4:2:0", "4:2:2", "4:4:4"):
+            depths = "8/10 位" if method == "encode_planar_in_place" else "8/10/12 位"
+            for term in (depths, "单色", "4:2:0", "4:2:2", "4:4:4"):
                 self.assertIn(term, row.detail)
             self.assertIn(method, row.gap)
             for path in (evidence, "benchmarks/libheif/test_buffers.py", "crates/heif-" + test):
@@ -180,6 +180,41 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("decode_planar_into", api["heif_decode_image"].gap)
         self.assertIn("encode_planar_in_place", api["heif_context_encode_image"].gap)
 
+    def test_seventh_batch_12bit_is_decode_only(self):
+        evidence = "docs/p6-12bit.zh-CN.md"
+        entries = {r.name: r for r in self.tables["features"]}
+        backends = {(r.kind, r.name): r for r in self.tables["codecs"]}
+        for codec, decoder, encoder in (("HEIC", "libde265", "x265"), ("AVIF", "dav1d", "libaom")):
+            decoded = entries[f"{codec} 12 位解码"]
+            self.assertEqual((decoded.implementation, decoded.verification), ("已实现", "已验证"))
+            for term in ("单色", "4:2:0", "4:2:2", "4:4:4", "全范围 1/13/6", "有限范围 1/1/1"):
+                self.assertIn(term, decoded.detail)
+            for output in ("RGB8", "独立连续平面", "复用输出", "借用行", "全部 12 位"):
+                self.assertIn(output, decoded.gap)
+            for path in (evidence, "benchmarks/libheif/test_p6.py", f"crates/heif-{codec.lower()}/tests/decode.rs"):
+                self.assertIn(path, decoded.evidence.split())
+            self.assertIn(evidence, entries[f"{codec} 解码到复用连续平面"].evidence)
+            self.assertIn("8/10/12 位", backends["解码", decoder].gap)
+            self.assertIn(evidence, backends["解码", decoder].evidence)
+            encoded = entries[f"{codec} 12 位编码"]
+            self.assertEqual((encoded.implementation, encoded.verification), ("未实现", "未验证"))
+            self.assertIn("拒绝", encoded.gap)
+            self.assertIn(f"crates/heif-{codec.lower()}/tests/encode.rs", encoded.evidence)
+            self.assertIn("8/10 位", backends["编码", encoder].gap)
+            self.assertIn("拒绝 12 位", backends["编码", encoder].gap)
+        aggregate = entries["其他高位深路径"]
+        self.assertEqual((aggregate.implementation, aggregate.verification), ("部分实现", "局部验证"))
+        self.assertIn("12 位编码", aggregate.gap)
+        self.assertIn("本机字节序", entries["原生平面只读访问"].gap)
+        self.assertIn("Profile 2", entries["AV1 配置"].gap)
+        self.assertIn("tools/compatibility/probe.py", entries["AVIF 12 位解码"].evidence)
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_decode_image", "heif_image_get_bits_per_pixel_range", "heif_image_get_plane_readonly2",
+                     "heif_image_get_plane2", "heif_context_encode_image"):
+            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertIn("12 位", api[name].gap)
+            self.assertIn(evidence, api[name].evidence)
+
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
         with tempfile.TemporaryDirectory() as tmp:
@@ -197,7 +232,8 @@ class MatrixTests(unittest.TestCase):
         overview = docs[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265",
                      "p6-buffers.zh-CN.md", "caller_buffer_bytes", "buffer_setup_ns",
-                     "planar_input_capacity", "PlanarInfo::required_bytes"):
+                     "planar_input_capacity", "PlanarInfo::required_bytes",
+                     "p6-12bit.zh-CN.md", "with_decoded_planes", "低 12 位", "12 位编码"):
             self.assertIn(term, overview)
         for table, rows in self.tables.items():
             values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))

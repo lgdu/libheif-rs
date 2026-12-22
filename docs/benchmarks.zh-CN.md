@@ -39,7 +39,7 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --case avif-
 
 为保持 P2 命令的行为，`--compare-rust` 省略 `--case` 时仍只测 AVIF 解码。显式选择 HEIC 时读取 HEIC、HEIF、HIF 后缀的文件。选两项时按格式分别统计，使用本地目录时需要两种格式。合成图可选 `--pattern noise` 或 `--pattern limited`。后者在测量前用原版将渐变图编码成有限范围 BT.709。
 
-两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。HEIC 和 AVIF 支持 Y8/Y10（单色）、I420/I010（4:2:0）、I422/I210（4:2:2）和 I444/I410（4:4:4）。10 位原始行按本机序读取，连续输出和校验流中每个小端 16 位字的低 10 位有效。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
+两端核对原生解码库的实际版本，使用相同的线程数、CPU 集合和压缩文件。测试前逐字节核对 RGB8、原生平面有效字节和 NCLX。HEIC 和 AVIF 支持 Y8/Y10/Y12（单色）、I420/I010/I012（4:2:0）、I422/I210/I212（4:2:2）和 I444/I410/I412（4:4:4）。10 位及 12 位借用行按本机序读取，连续输出和校验流中每个小端 16 位字的低 10 位或低 12 位有效。逐图 `format`、`bit_depth` 和 `nclx` 字段记录实际格式。对照过程不将 4:4:4 降采样，也不截断 10 位或 12 位平面。计时和堆统计各用独立进程，逐轮切换原版和 Rust 的执行顺序。遇到不支持的图片、输出不同或版本不符，停止并返回错误。性能未达标时保留测量报告。
 
 对照报告使用 `schema = 2`，默认 RGB8 单项的 `scope` 分别为 `heic-core-comparison` 或 `avif-core-comparison`，两项同时运行时为 `decode-core-comparison`。顶层 `measurements` 和 `summary` 是同期原版基线，`rust` 下的同名字段是 Rust 数据。查看 `comparison.heic-decode` 或 `comparison.avif-decode` 的 `speedup`、`peak_reduction_fraction`、`time_pass`、`heap_pass` 和 `passed`。以未舍入值判定。详见 [HEIC 解码报告](heic-decode.zh-CN.md)和 [AVIF 解码报告](avif-decode.zh-CN.md)。
 
@@ -96,6 +96,20 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --borrowed -
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --planar --corpus /your/local/avif
 python3 benchmarks/libheif/run.py --compare-rust --case avif-decode --borrowed --corpus /your/local/avif
 ```
+
+### 复测第七批 12 位解码
+
+[第七批](p6-12bit.zh-CN.md)对四种采样分别生成 1080p 渐变、噪声、有限范围输入、4K 渐变和 1921×1081 渐变。准备支持 12 位的 x265、libde265、dav1d 和带 libaom-av1 的 FFmpeg。更新原版工作程序和 Rust 工作程序后，使用一个新建输出目录。下面的 `--cpus` 仅分配不同文件，可根据机器调整或省略。
+
+```sh
+benchmarks/libheif/build.sh
+cargo build --release --locked -p heif-heic -p heif-avif --features bench,encode --examples
+python3 benchmarks/libheif/p6.py --suite seventh-decode --cpus 1,2,3,4 --output bench-results/p6-12bit
+```
+
+每张图分别测试 RGB8、独立平面、复用平面和借用行。第二批在同一核上反序测试各接口。结果共 40 个独立文件、320 项配对，`inputs.json` 保存文件摘要，`summary.csv` 的 `path` 区分接口。复用平面的准备成本与第六批同口径。判定时只统计库自身的耗时与堆峰值。
+
+本地已有 12 位图时，按格式分目录，用上面的 `--corpus` 命令即可。省略平面选项测 RGB8，使用 `--planar-into` 测复用。原生布局和深度来自回读结果，无需指定 `--input-format`。原版工作程序只在生成 HEIC 解码样本时开放 12 位输入，Rust 编码器仍限 8 位和 10 位。
 
 ### 复测第六批缓冲区复用
 

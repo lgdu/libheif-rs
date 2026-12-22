@@ -30,7 +30,7 @@ def option_field(group, owner, name, text, origin):
         check = "局部验证"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
-        note = "原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
+        note = "8/10 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
         evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md"
         check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
@@ -177,7 +177,7 @@ def encoder_parameters(data):
                     impl, check = "部分实现", "局部验证"
             if backend in ("aom", "x265") and name in ("chroma", "lossless"):
                 note = {
-                    "chroma": "原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，无损转 4:4:4 GBR，缺少独立采样选项",
+                    "chroma": "8/10 位原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，无损转 4:4:4 GBR，缺少独立采样选项",
                     "lossless": "支持 RGB8 和 8/10 位单色、4:2:0、4:2:2、4:4:4 平面无损，尚无通用参数反射",
                 }[name]
                 evidence = "benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
@@ -195,16 +195,17 @@ def encoder_parameters(data):
 
 
 def codecs(data):
-    encoding = "8/10 位单色、4:2:0、4:2:2、4:4:4 原生平面和 RGB8 有损与无损编码"
+    encoding = "8/10 位单色、4:2:0、4:2:2、4:4:4 原生平面和 RGB8 有损与无损编码，拒绝 12 位输入"
+    decoding = "8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面及复用输出"
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md"
+    decode_reports = "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md"
     paths = {
-        ("HEIC", "编码", "x265"): (encoding + "，原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
-                                  reports + " docs/p6-buffers.zh-CN.md"),
-        ("HEIC", "解码", "libde265"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 主图，支持对齐裁剪、RGB8、连续和借用平面及复用输出。"
-                                         "部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同", reports + " docs/p6-buffers.zh-CN.md"),
-        ("AVIF", "解码", "dav1d"): ("8/10 位单色、4:2:0、4:2:2 和 4:4:4 单图，支持 RGB8、连续和借用平面及复用输出",
-                                    "docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md"),
-        ("AVIF", "编码", "libaom"): (encoding, reports),
+        ("HEIC", "编码", "x265"): (encoding + "。原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
+                                  reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
+        ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度结果不同",
+                                      decode_reports + " " + reports),
+        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile", decode_reports),
+        ("AVIF", "编码", "libaom"): (encoding, reports + " crates/heif-avif/tests/encode.rs"),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| Format", "|:")):
