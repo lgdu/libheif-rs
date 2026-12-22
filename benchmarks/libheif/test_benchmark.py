@@ -248,7 +248,9 @@ class Reference(unittest.TestCase):
 
     @unittest.skipUnless(run.RUST_WORKERS["avif-encode"].is_file(), "build the AVIF encoder worker")
     def test_avif_encode_full_file_fidelity_and_counters(self):
-        data = self.cli("--compare-rust", "--case", "avif-encode", "--synthetic", "129x97",
+        # Exceed FFmpeg's pipe read-ahead buffer so this also exercises
+        # seeking back to the first AVIF item during independent decode.
+        data = self.cli("--compare-rust", "--case", "avif-encode", "--synthetic", "385x257",
                         "--pattern", "noise", "--warmup", "0", "--runs", "2", "--quality", "65")
         case = "avif-encode"
         self.assertEqual(data["scope"], "avif-encode-core-comparison")
@@ -267,7 +269,7 @@ class Reference(unittest.TestCase):
             self.assertEqual(r["caller_ns"], 0)
             self.assertEqual(r["allocations"], 2)
             self.assertEqual(r["output_bytes"], scores["file_bytes"])
-            self.assertEqual(r["core_peak_bytes"], 130*98*3//2 + scores["file_bytes"])
+            self.assertEqual(r["core_peak_bytes"], 386*258*3//2 + scores["file_bytes"])
         check = data["comparison"][case]
         self.assertTrue(check["files_identical"] and check["quality_pass"] and check["size_pass"])
         self.assertEqual(check["passed"], check["time_pass"] and check["heap_pass"])

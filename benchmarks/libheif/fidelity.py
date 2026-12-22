@@ -70,8 +70,11 @@ def check(once, args, source, encoded, size):
         once(args, "avif-decode", encoded, size, decoded)
         once(args, "avif-decode", encoded, size, planes, "verify420")
         encoded.seek(0)
+        # The AVIF demuxer may seek back to mdat after probing. Open the
+        # anonymous regular file as seekable even when larger than its
+        # read-ahead buffer. No user paths are passed to FFmpeg.
         command = ["ffmpeg", "-nostdin", "-v", "error", "-c:v", "libaom-av1",
-                   "-threads", "1", "-i", "pipe:0", "-frames:v", "1", "-threads", "1",
+                   "-threads", "1", "-i", "/proc/self/fd/0", "-frames:v", "1", "-threads", "1",
                    "-f", "rawvideo", "pipe:1"]
         result = subprocess.run(command, stdin=encoded, stdout=independent, stderr=subprocess.PIPE)
         if result.returncode:
