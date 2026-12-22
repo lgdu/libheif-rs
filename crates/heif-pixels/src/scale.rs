@@ -55,6 +55,30 @@ fn append_plane<const B: usize>(
 }
 
 impl Image {
+    /// Return a nearest-neighbour RGB8 thumbnail inside a square bound,
+    /// or `None` if the image already fits. Following libheif, each scaled
+    /// dimension rounds down to an even number. A zero dimension is invalid.
+    pub fn thumbnail(&self, max_edge: u32) -> Result<Option<Self>, PixelError> {
+        let (w, h) = (self.width, self.height);
+        let pixels = w
+            .checked_mul(h)
+            .filter(|&n| (1..=MAX_PIXELS).contains(&n))
+            .ok_or(PixelError::Limit)?;
+        if self.rgb.len() != pixels as usize * 3 {
+            return Err(PixelError::Layout);
+        }
+        let longest = w.max(h);
+        if longest <= max_edge {
+            return Ok(None);
+        }
+        let even = |n: u32| (u64::from(n) * u64::from(max_edge) / u64::from(longest)) as u32 & !1;
+        let (width, height) = (even(w), even(h));
+        if width == 0 || height == 0 {
+            return Err(PixelError::Layout);
+        }
+        self.scale(width, height).map(Some)
+    }
+
     /// Scale packed RGB8 by nearest neighbour into a new owned image.
     /// Coordinates start at the top-left pixel and round down. The source
     /// color description is preserved. Both sizes must be nonempty and

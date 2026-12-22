@@ -32,7 +32,7 @@ static heif_error append(heif_context* ctx, const void* data, size_t size, void*
   return (heif_error){heif_error_Ok, heif_suberror_Unspecified, NULL};
 }
 
-enum fixture { COLLECTION, SWITCHED, STRAIGHT, PREMULTIPLIED };
+enum fixture { COLLECTION, SWITCHED, PAIR, THUMB, STRAIGHT, PREMULTIPLIED };
 enum { RGBA_WIDTH = 129, RGBA_HEIGHT = 97 };
 static uint8_t source_rgba[RGBA_WIDTH * RGBA_HEIGHT * 4];
 
@@ -87,18 +87,22 @@ static void encode(int hevc, enum fixture kind, int lossless) {
     check(heif_encoder_set_parameter_integer(encoder, "speed", 6));
     if (lossless) check(heif_encoder_set_parameter_string(encoder, "tune", "ssim"));
   }
-  if (kind == COLLECTION) {
+  if (kind == COLLECTION || kind == PAIR || kind == THUMB) {
     heif_image* first = pattern(ctx, 192, 144, 0, kind);
     heif_image* second = pattern(ctx, 129, 97, 1, kind);
     heif_image_handle *a = NULL, *b = NULL, *thumb = NULL;
     check(heif_context_encode_image(ctx, first, encoder, NULL, &a));
     // Insert a thumbnail between the two images to exercise noncontiguous IDs.
-    check(heif_context_encode_thumbnail(ctx, first, a, encoder, NULL, 96, &thumb));
-    require(thumb != NULL, "missing thumbnail");
-    check(heif_context_encode_image(ctx, second, encoder, NULL, &b));
-    check(heif_context_set_primary_image(ctx, b));
-    heif_image_handle_release(thumb);
-    heif_image_handle_release(b);
+    if (kind != PAIR) {
+      check(heif_context_encode_thumbnail(ctx, first, a, encoder, NULL, 97, &thumb));
+      require(thumb != NULL, "missing thumbnail");
+      heif_image_handle_release(thumb);
+    }
+    if (kind != THUMB) {
+      check(heif_context_encode_image(ctx, second, encoder, NULL, &b));
+      check(heif_context_set_primary_image(ctx, b));
+      heif_image_handle_release(b);
+    }
     heif_image_handle_release(a);
     heif_image_release(second);
     heif_image_release(first);
@@ -172,22 +176,24 @@ static void pixels(heif_image_handle* handle, heif_item_id id) {
   heif_image_release(image);
 }
 
-static void collection(heif_context* ctx, int switched) {
+static void collection(heif_context* ctx, enum fixture kind) {
+  int total = kind == THUMB ? 1 : 2;
+  int first = kind == SWITCHED || kind == THUMB;
   heif_item_id primary, ids[2];
   check(heif_context_get_primary_image_ID(ctx, &primary));
-  require(heif_context_get_number_of_top_level_images(ctx) == 2 &&
-          heif_context_get_list_of_top_level_image_IDs(ctx, ids, 2) == 2 &&
-          ids[switched ? 0 : 1] == primary, "unexpected top-level IDs or primary");
+  require(heif_context_get_number_of_top_level_images(ctx) == total &&
+          heif_context_get_list_of_top_level_image_IDs(ctx, ids, 2) == total &&
+          ids[first ? 0 : 1] == primary, "unexpected top-level IDs or primary");
   // Big-endian u32 fields, length-prefixed container, then each top-level
   // image (id, w, h, tight RGB8, I420) followed by its thumbnail count and images.
   number(primary);
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < total; ++i) {
     heif_image_handle* handle = NULL;
     check(heif_context_get_image_handle(ctx, ids[i], &handle));
     require(!!heif_image_handle_is_primary_image(handle) == (ids[i] == primary), "primary flag");
     pixels(handle, ids[i]);
     int count = heif_image_handle_get_number_of_thumbnails(handle);
-    require(count == (i == 0), "unexpected thumbnail count");
+    require(count == (kind != PAIR && i == 0), "unexpected thumbnail count");
     number(count);
     if (count) {
       heif_item_id id;
@@ -227,6 +233,10 @@ int main(int argc, char** argv) {
   enum fixture kind;
   int read_back = 0, lossless = 0;
   if (!strcmp(argv[2], "collection")) kind = COLLECTION;
+  else if (!strcmp(argv[2], "pair")) kind = PAIR;
+  else if (!strcmp(argv[2], "thumb")) kind = THUMB;
+  else if (!strcmp(argv[2], "read-pair")) { kind = PAIR; read_back = 1; }
+  else if (!strcmp(argv[2], "read-thumb")) { kind = THUMB; read_back = 1; }
   else if (!strcmp(argv[2], "switched")) kind = SWITCHED;
   else if (!strcmp(argv[2], "straight")) kind = STRAIGHT;
   else if (!strcmp(argv[2], "premultiplied")) kind = PREMULTIPLIED;
@@ -247,7 +257,7 @@ int main(int argc, char** argv) {
   check(heif_context_read_from_memory_without_copy(ctx, container, length, NULL));
   number((uint32_t)length);
   write_bytes(container, length);
-  if (kind == COLLECTION || kind == SWITCHED) collection(ctx, kind == SWITCHED);
+  if (kind != STRAIGHT && kind != PREMULTIPLIED) collection(ctx, kind);
   else {
     rgba(ctx, kind == PREMULTIPLIED);
     if (!read_back) write_bytes(source_rgba, sizeof(source_rgba));

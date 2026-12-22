@@ -262,3 +262,89 @@ fn rgba_encoding_matches_libheif() {
         }
     }
 }
+
+#[cfg(feature = "encode")]
+fn pattern(w: u32, h: u32, seed: u32) -> codec::Image {
+    let mut rgb = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            rgb.extend_from_slice(&[
+                (x + 91 * seed) as u8,
+                (2 * y + 31 * seed) as u8,
+                ((x / 8 + y / 8 + seed) % 2 * 255) as u8,
+            ]);
+        }
+    }
+    codec::Image {
+        width: w,
+        height: h,
+        rgb,
+        source_color: heif_pixels::ENCODE_COLOR,
+    }
+}
+
+#[cfg(feature = "encode")]
+#[test]
+fn lossless_thumbnail_and_pair_preserve_source_pixels() {
+    use codec::{EncodeMode::Lossless, encode_with_thumbnail};
+    let image = pattern(131, 99, 0);
+    let single = encode_with_thumbnail(&image, Lossless, 131).unwrap();
+    assert!(
+        ImageIndex::parse(&single)
+            .unwrap()
+            .thumbnails(1)
+            .next()
+            .is_none()
+    );
+    let thumb = encode_with_thumbnail(&image, Lossless, 71).unwrap();
+    assert_eq!(codec::decode(&thumb).unwrap().rgb, image.rgb);
+    assert_eq!(
+        codec::decode_item(&thumb, 2).unwrap().rgb,
+        image.thumbnail(71).unwrap().unwrap().rgb
+    );
+    let second = pattern(67, 49, 1);
+    let other = codec::encode_lossless(&second.rgb, 67, 49).unwrap();
+    let pair = heif_core::mux_collection(&single, &other, 2).unwrap();
+    assert_eq!(codec::decode(&pair).unwrap().rgb, second.rgb);
+    assert_eq!(codec::decode_item(&pair, 1).unwrap().rgb, image.rgb);
+}
+
+#[cfg(feature = "encode")]
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn write_collection_and_thumbnail_match_libheif() {
+    let reference = Reference::build("pair");
+    let first = pattern(192, 144, 0);
+    let second = pattern(129, 97, 1);
+    let single =
+        |image: &codec::Image| codec::encode(&image.rgb, image.width, image.height, 80).unwrap();
+    let pair = heif_core::mux_collection(&single(&first), &single(&second), 2).unwrap();
+    let thumb = codec::encode_with_thumbnail(&first, codec::EncodeMode::Lossy(80), 97).unwrap();
+    for (name, file) in [("pair", pair), ("thumb", thumb)] {
+        let original = reference.run(name, &[]);
+        let actual = reference.run(&format!("read-{name}"), &file);
+        let mut original = original.as_slice();
+        let mut actual = actual.as_slice();
+        let expected_len = number(&mut original) as usize;
+        let expected = take(&mut original, expected_len);
+        assert_eq!(number(&mut actual) as usize, file.len());
+        assert!(take(&mut actual, file.len()) == file);
+        assert!(
+            original == actual,
+            "{name} pixel, ID or thumbnail difference"
+        );
+        let index = ImageIndex::parse(&file).unwrap();
+        let primary = number(&mut actual);
+        assert_eq!(index.primary_id(), primary);
+        for id in index.top_level_images().map(|i| i.id) {
+            compare(&mut actual, &file, id, id == primary);
+            assert_eq!(index.thumbnails(id).count(), number(&mut actual) as usize);
+            for child in index.thumbnails(id) {
+                compare(&mut actual, &file, child, false);
+            }
+        }
+        assert!(actual.is_empty());
+        assert_eq!(file.len(), expected_len);
+        assert!(file == expected, "{CONTAINER} {name} files differ");
+    }
+}

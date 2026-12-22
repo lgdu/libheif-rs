@@ -2,6 +2,7 @@
 //! Pair two canonical single-image files without re-encoding their payloads.
 use crate::ItemError::{Invalid, Limit, Unsupported};
 use crate::boxes::{Reader, Result};
+use crate::{BoxView, Boxes};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";
@@ -90,8 +91,8 @@ struct Source<'a> {
     kind: [u8; 4],
     ipco: &'a [u8],
     associations: &'a [u8],
-    config: &'a [u8],
-    ispe_index: u8,
+    chroma: u8,
+    visible: (u32, u32),
     ispe: &'a [u8],
     clap: Option<&'a [u8]>,
     packet: &'a [u8],
@@ -140,7 +141,7 @@ impl<'a> Source<'a> {
 
         let av1 = &kind == b"av01";
         if !av1 && &kind != b"hvc1" {
-            return Err(Unsupported("alpha codec"));
+            return Err(Unsupported("image pair codec"));
         }
         let mut props = Reader(ipco);
         let config = child(&mut props, if av1 { b"av1C" } else { b"hvcC" })?;
@@ -159,7 +160,7 @@ impl<'a> Source<'a> {
             let matrix = if alpha { 6 } else { 0 };
             if child(&mut props, b"colr")? != [b'n', b'c', b'l', b'x', 0, 1, 0, 13, 0, matrix, 128]
             {
-                return Err(Unsupported("alpha pair colour profile"));
+                return Err(Unsupported("image pair colour profile"));
             }
         }
         let ispe = child(&mut props, b"ispe")?;
@@ -187,7 +188,7 @@ impl<'a> Source<'a> {
             &[0, 0, 0, 0, 3, 8, 8, 8]
         };
         if child(&mut props, b"pixi")? != depths {
-            return Err(Invalid("alpha pair pixel depths"));
+            return Err(Invalid("image pair pixel depths"));
         }
         props.end()?;
 
@@ -209,8 +210,8 @@ impl<'a> Source<'a> {
             kind,
             ipco,
             associations,
-            config,
-            ispe_index,
+            chroma,
+            visible: (w, h),
             ispe,
             clap,
             packet,
@@ -231,47 +232,170 @@ fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
 /// Inputs must use the exact single-image layout of this crate's RGB8 or
 /// lossless GBR and monochrome encoders, with the same codec, dimensions
 /// and crop. The auxiliary plane's temporary 1/13/6 profile is removed.
-/// This checks the container and configuration records, not coded pixels.
+/// This checks the container and configuration records without decoding.
 /// Set `premultiplied` only if the colour samples were already multiplied
 /// by opacity. No samples are changed. The output is limited to 256 MiB.
 pub fn mux_alpha(color_file: &[u8], alpha_file: &[u8], premultiplied: bool) -> Result<Vec<u8>> {
-    let color = Source::parse(color_file, false)?;
-    let alpha = Source::parse(alpha_file, true)?;
-    if color.kind != alpha.kind || color.ispe != alpha.ispe || color.clap != alpha.clap {
-        return Err(Invalid("alpha pair layout"));
+    mux_pair(color_file, alpha_file, Pair::Alpha(premultiplied))
+}
+
+/// Combine two independently encoded RGB8 images. The first file becomes
+/// item 1, the second item 2. Select one of these IDs as the primary image.
+/// Both files must use this crate's single-image layout, the same codec,
+/// and the same sampling (lossy 4:2:0 or lossless GBR). Encoded dimensions,
+/// apertures and payloads are preserved. Output is limited to 256 MiB.
+pub fn mux_collection(first_file: &[u8], second_file: &[u8], primary_id: u32) -> Result<Vec<u8>> {
+    if !matches!(primary_id, 1 | 2) {
+        return Err(Invalid("primary image id"));
     }
-    let av1 = &color.kind == b"av01";
-    let urn = if av1 { AV1_ALPHA } else { HEVC_ALPHA };
-    let crop = u8::from(color.clap.is_some());
-    // Added iloc record, infe, configuration header, pixi, auxC header,
-    // ipma record and iref, with one extra association for a shared clap.
-    let added = 18
+    mux_pair(first_file, second_file, Pair::Collection(primary_id as u8))
+}
+
+/// Attach an already encoded thumbnail (item 2) to a primary image (item 1).
+/// Both visible dimensions must be strictly smaller. The caller supplies the
+/// thumbnail pixels. Input layouts and limits are as for [`mux_collection`].
+pub fn mux_thumbnail(color_file: &[u8], thumb_file: &[u8]) -> Result<Vec<u8>> {
+    mux_pair(color_file, thumb_file, Pair::Thumbnail)
+}
+
+#[derive(Clone, Copy)]
+enum Pair {
+    Alpha(bool),
+    Collection(u8),
+    Thumbnail,
+}
+
+// The first property table is retained verbatim. Each canonical input has
+// at most five properties (config, optional colr, ispe, optional clap, pixi).
+// New properties are appended in box order. Associations have their own
+// order and carry essential flags, so remap those indices separately.
+struct Extra<'a> {
+    properties: [Option<BoxView<'a>>; 5],
+    associations: [u8; 6],
+}
+
+impl<'a> Extra<'a> {
+    fn merge(first: &Source<'_>, second: &Source<'a>, alpha: bool) -> Result<Self> {
+        let mut properties = [None; 5];
+        let mut indices = [0u8; 6];
+        let mut last = first.associations[0];
+        for (pos, prop) in Boxes::new(second.ipco).enumerate() {
+            let prop = prop?;
+            if alpha && &prop.kind == b"colr" {
+                continue;
+            }
+            let mut shared = None;
+            for (index, other) in Boxes::new(first.ipco).enumerate() {
+                let other = other?;
+                if prop.kind == other.kind && prop.payload == other.payload {
+                    shared = Some(index as u8 + 1);
+                    break;
+                }
+            }
+            indices[pos + 1] = shared.unwrap_or_else(|| {
+                properties[pos] = Some(prop);
+                last += 1;
+                last
+            });
+        }
+        let mut associations = [0u8; 6];
+        let mut n = 0;
+        for &entry in &second.associations[1..] {
+            let old = entry & 0x7f;
+            if alpha && old == 2 {
+                continue; // temporary monochrome colr
+            }
+            n += 1;
+            associations[n] = (entry & 0x80) | indices[old as usize];
+            if alpha && old == second.associations[0] {
+                // Essential auxC follows pixi in association order, before clap.
+                n += 1;
+                associations[n] = 0x80 | (last + 1);
+            }
+        }
+        associations[0] = n as u8;
+        Ok(Self {
+            properties,
+            associations,
+        })
+    }
+
+    fn associations(&self) -> &[u8] {
+        &self.associations[..=self.associations[0] as usize]
+    }
+}
+
+fn mux_pair(first_file: &[u8], second_file: &[u8], pair: Pair) -> Result<Vec<u8>> {
+    let alpha = matches!(pair, Pair::Alpha(_));
+    let first = Source::parse(first_file, false)?;
+    let second = Source::parse(second_file, alpha)?;
+    if first.kind != second.kind || (!alpha && first.chroma != second.chroma) {
+        return Err(Invalid("image pair layout"));
+    }
+    let primary = match pair {
+        Pair::Alpha(_) => {
+            if first.ispe != second.ispe || first.clap != second.clap {
+                return Err(Invalid("alpha pair layout"));
+            }
+            1
+        }
+        Pair::Thumbnail => {
+            if second.visible.0 >= first.visible.0 || second.visible.1 >= first.visible.1 {
+                return Err(Invalid("thumbnail dimensions"));
+            }
+            1
+        }
+        Pair::Collection(id) => id,
+    };
+    // libheif derives compatible brands from the selected primary. In
+    // particular, odd 4:2:0 HEIC dimensions affect the miaf brand.
+    let ftyp = if primary == 1 {
+        first.ftyp
+    } else {
+        second.ftyp
+    };
+    let extra = Extra::merge(&first, &second, alpha)?;
+    let urn = if &first.kind == b"av01" {
+        AV1_ALPHA
+    } else {
+        HEVC_ALPHA
+    };
+    let reference_size = match pair {
+        Pair::Collection(_) => 0,
+        Pair::Thumbnail => 26,
+        Pair::Alpha(premultiplied) => 26 + 14 * usize::from(premultiplied),
+    };
+    let properties_size: usize = extra
+        .properties
+        .iter()
+        .flatten()
+        .map(|p| 8 + p.payload.len())
+        .sum();
+    // New iloc record, infe, properties, ipma record, references and data.
+    let size = first_file.len() - first.ftyp.len()
+        + ftyp.len()
+        + 18
         + 21
-        + 8
-        + 14
-        + 12
-        + 7
-        + 26
-        + usize::from(crop)
-        + 14 * usize::from(premultiplied)
-        + urn.len()
-        + alpha.config.len()
-        + alpha.packet.len();
-    let size = color_file.len() + added;
+        + properties_size
+        + if alpha { 12 + urn.len() } else { 0 }
+        + 2
+        + extra.associations().len()
+        + reference_size
+        + second.packet.len();
     if size > MAX_BYTES {
         return Err(Limit);
     }
-    let start = size - color.packet.len() - alpha.packet.len();
+    let start = size - first.packet.len() - second.packet.len();
     let mut out = Vec::new();
     out.try_reserve_exact(size).map_err(|_| Limit)?;
-    atom(&mut out, b"ftyp", |out| out.extend_from_slice(color.ftyp));
+    atom(&mut out, b"ftyp", |out| out.extend_from_slice(ftyp));
     atom(&mut out, b"meta", |out| {
         out.extend_from_slice(&[0; 4]);
         atom(out, b"hdlr", |out| out.extend_from_slice(HANDLER));
         atom(out, b"iloc", |out| {
             out.extend_from_slice(&[0, 0, 0, 0, 0x44, 0x40, 0, 2]);
             let mut offset = start;
-            for (id, packet) in [(1, color.packet), (2, alpha.packet)] {
+            for (id, packet) in [(1, first.packet), (2, second.packet)] {
                 out.extend_from_slice(&[0, id, 0, 0]);
                 out.extend_from_slice(&(offset as u32).to_be_bytes());
                 out.extend_from_slice(&[0, 1, 0, 0, 0, 0]);
@@ -284,59 +408,53 @@ pub fn mux_alpha(color_file: &[u8], alpha_file: &[u8], premultiplied: bool) -> R
             for id in [1, 2] {
                 atom(out, b"infe", |out| {
                     out.extend_from_slice(&[2, 0, 0, 0, 0, id, 0, 0]);
-                    out.extend_from_slice(&color.kind);
+                    out.extend_from_slice(&first.kind);
                     out.push(0);
                 });
             }
         });
-        atom(out, b"pitm", |out| out.extend_from_slice(PRIMARY));
+        atom(out, b"pitm", |out| {
+            out.extend_from_slice(&[0, 0, 0, 0, 0, primary])
+        });
         atom(out, b"iprp", |out| {
             atom(out, b"ipco", |out| {
-                out.extend_from_slice(color.ipco);
-                atom(out, if av1 { b"av1C" } else { b"hvcC" }, |out| {
-                    out.extend_from_slice(alpha.config)
-                });
-                atom(out, b"pixi", |out| {
-                    out.extend_from_slice(&[0, 0, 0, 0, 1, 8])
-                });
-                atom(out, b"auxC", |out| {
-                    out.extend_from_slice(&[0; 4]);
-                    out.extend_from_slice(urn);
-                });
+                out.extend_from_slice(first.ipco);
+                for property in extra.properties.iter().flatten() {
+                    atom(out, &property.kind, |out| {
+                        out.extend_from_slice(property.payload)
+                    });
+                }
+                if alpha {
+                    atom(out, b"auxC", |out| {
+                        out.extend_from_slice(&[0; 4]);
+                        out.extend_from_slice(urn);
+                    });
+                }
             });
             atom(out, b"ipma", |out| {
                 out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 2, 0, 1]);
-                out.extend_from_slice(color.associations);
-                let config = color.associations[0] + 1;
-                out.extend_from_slice(&[
-                    0,
-                    2,
-                    4 + crop,
-                    0x80 | config,
-                    color.ispe_index,
-                    config + 1,
-                    0x80 | (config + 2),
-                ]);
-                if crop != 0 {
-                    out.push(0x80 | (color.ispe_index + 1));
+                out.extend_from_slice(first.associations);
+                out.extend_from_slice(&[0, 2]);
+                out.extend_from_slice(extra.associations());
+            });
+        });
+        if reference_size != 0 {
+            atom(out, b"iref", |out| {
+                out.extend_from_slice(&[0; 4]);
+                atom(out, if alpha { b"auxl" } else { b"thmb" }, |out| {
+                    out.extend_from_slice(&[0, 2, 0, 1, 0, 1])
+                });
+                if matches!(pair, Pair::Alpha(true)) {
+                    atom(out, b"prem", |out| {
+                        out.extend_from_slice(&[0, 1, 0, 1, 0, 2])
+                    });
                 }
             });
-        });
-        atom(out, b"iref", |out| {
-            out.extend_from_slice(&[0; 4]);
-            atom(out, b"auxl", |out| {
-                out.extend_from_slice(&[0, 2, 0, 1, 0, 1])
-            });
-            if premultiplied {
-                atom(out, b"prem", |out| {
-                    out.extend_from_slice(&[0, 1, 0, 1, 0, 2])
-                });
-            }
-        });
+        }
     });
     atom(&mut out, b"mdat", |out| {
-        out.extend_from_slice(color.packet);
-        out.extend_from_slice(alpha.packet);
+        out.extend_from_slice(first.packet);
+        out.extend_from_slice(second.packet);
     });
     debug_assert_eq!(out.len(), size);
     Ok(out)

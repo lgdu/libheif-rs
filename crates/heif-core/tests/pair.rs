@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use heif_core::{Boxes, FileType, ImageIndex, PrimaryItem, SingleImage, mux_alpha};
+use heif_core::{
+    Boxes, FileType, ImageIndex, PrimaryItem, SingleImage, mux_alpha, mux_collection, mux_thumbnail,
+};
 
 fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
     // Minimal configuration records and distinct opaque payloads. Muxing
@@ -188,4 +190,115 @@ fn reject_mismatched_or_noncanonical_single_images() {
     .unwrap();
     let alpha = single(true, 0, 129, 97);
     assert!(mux_alpha(&spaced, &alpha, false).is_err());
+}
+
+fn property_count(file: &[u8]) -> usize {
+    let start = offset(file, b"ipco");
+    let size = u32::from_be_bytes(file[start - 8..start - 4].try_into().unwrap()) as usize;
+    Boxes::new(&file[start..start + size - 8])
+        .map(Result::unwrap)
+        .count()
+}
+
+fn compare_item(index: &ImageIndex<'_>, id: u32, single: &[u8]) {
+    let got = index.resolve(id).unwrap();
+    let expected = PrimaryItem::parse(single).unwrap();
+    assert_eq!((got.width, got.height), (expected.width, expected.height));
+    assert_eq!(got.clean_aperture, expected.clean_aperture);
+    assert_eq!(got.color, expected.color);
+    assert_eq!(got.pixel_depths, expected.pixel_depths);
+    assert_eq!(got.av1_config, expected.av1_config);
+    assert_eq!(got.hevc_config, expected.hevc_config);
+    assert_eq!(got.data, expected.data);
+    assert!(!got.has_auxiliary);
+}
+
+#[test]
+fn collection_keeps_both_images_and_uses_selected_primary_brands() {
+    for av1 in [false, true] {
+        for chroma in [1, 3] {
+            let first = single(av1, chroma, 192, 144);
+            let mut second = single(av1, chroma, 129, 97);
+            *second.last_mut().unwrap() ^= 1;
+            for primary in [1, 2] {
+                let pair = mux_collection(&first, &second, primary).unwrap();
+                let index = ImageIndex::parse(&pair).unwrap();
+                assert_eq!(index.primary_id(), primary);
+                assert!(index.top_level_images().map(|item| item.id).eq([1, 2]));
+                assert_eq!(index.references().count(), 0);
+                assert!(!pair.windows(4).any(|w| w == b"iref"));
+                let chosen = if primary == 1 { &first } else { &second };
+                assert_eq!(
+                    FileType::parse(&pair).unwrap(),
+                    FileType::parse(chosen).unwrap()
+                );
+                assert_eq!(
+                    PrimaryItem::parse(&pair).unwrap().data,
+                    PrimaryItem::parse(chosen).unwrap().data
+                );
+                compare_item(&index, 1, &first);
+                compare_item(&index, 2, &second);
+                // Equal records are shared. Here only ispe and (HEVC) clap are new.
+                assert_eq!(
+                    property_count(&pair),
+                    property_count(&first) + 1 + usize::from(!av1)
+                );
+            }
+            let same = mux_collection(&second, &second, 2).unwrap();
+            assert_eq!(property_count(&same), property_count(&second));
+        }
+    }
+}
+
+#[test]
+fn thumbnail_reuses_properties_and_points_from_child_to_master() {
+    for av1 in [false, true] {
+        let first = single(av1, 1, 192, 144);
+        let mut second = single(av1, 1, 96, 72);
+        if !av1 {
+            // Two distinct hvcC records, as for the libheif 1.23.7 fixture.
+            let parameter = offset(&second, b"hvcC") + 23 + 5 + 2;
+            second[parameter] ^= 1;
+        }
+        let file = mux_thumbnail(&first, &second).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        assert_eq!(index.primary_id(), 1);
+        assert!(index.top_level_images().map(|i| i.id).eq([1]));
+        assert!(index.thumbnails(1).eq([2]));
+        assert_eq!(index.references().count(), 1);
+        compare_item(&index, 1, &first);
+        compare_item(&index, 2, &second);
+        let expected = if av1 { [0x81, 4, 3] } else { [0x84, 5, 3] };
+        let end = offset(&file, b"iref") - 8;
+        assert_eq!(&file[end - 3..end], expected);
+    }
+    let master = single(false, 3, 130, 98);
+    let thumb = single(false, 3, 129, 97);
+    // Both ispe boxes say 130x98. Only the thumbnail specifies a crop.
+    let file = mux_thumbnail(&master, &thumb).unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    compare_item(&index, 1, &master);
+    compare_item(&index, 2, &thumb);
+    assert_eq!(property_count(&file), property_count(&master) + 1);
+}
+
+#[test]
+fn reject_unsupported_layouts_and_invalid_primary_or_thumbnail() {
+    let master = single(true, 1, 64, 64);
+    let thumb = single(true, 1, 32, 32);
+    for id in [0, 3, u32::MAX] {
+        assert!(mux_collection(&master, &thumb, id).is_err());
+    }
+    for incompatible in [
+        single(false, 1, 32, 32),
+        single(true, 3, 32, 32),
+        single(true, 0, 32, 32),
+        mux_thumbnail(&thumb, &single(true, 1, 16, 16)).unwrap(),
+    ] {
+        assert!(mux_collection(&master, &incompatible, 1).is_err());
+        assert!(mux_thumbnail(&master, &incompatible).is_err());
+    }
+    for (w, h) in [(64, 64), (64, 32), (32, 64), (31, 65)] {
+        assert!(mux_thumbnail(&master, &single(true, 1, w, h)).is_err());
+    }
 }

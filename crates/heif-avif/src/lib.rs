@@ -19,6 +19,11 @@ mod encode_rgba;
 mod encoder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::encode_rgba;
+#[cfg(feature = "encode")]
+#[path = "../../native/thumbnail.rs"]
+mod thumbnail;
+#[cfg(feature = "encode")]
+pub use thumbnail::encode_with_thumbnail;
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;

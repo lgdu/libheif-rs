@@ -249,3 +249,19 @@ fn compare_libheif_scale_image() {
     fs::remove_file(&exe).unwrap();
     fs::remove_dir(scratch).unwrap();
 }
+
+#[test]
+fn thumbnail_bound_and_even_rounding() {
+    for (w, h, tw, th) in [(192, 144, 96, 72), (144, 192, 72, 96), (99, 99, 96, 96)] {
+        let src = rgb(w, h);
+        assert!(src.thumbnail(w.max(h)).unwrap().is_none());
+        let thumb = src.thumbnail(97).unwrap().unwrap();
+        assert_eq!((thumb.width, thumb.height), (tw, th));
+        assert_eq!(thumb.rgb, src.scale(tw, th).unwrap().rgb);
+        assert!(src.thumbnail(1).is_err());
+    }
+    assert!(rgb(1, 500).thumbnail(32).is_err());
+    let mut broken = rgb(2, 2);
+    broken.rgb.pop();
+    assert!(broken.thumbnail(40).is_err());
+}

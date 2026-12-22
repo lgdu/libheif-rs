@@ -22,6 +22,9 @@ mod encoder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::encode_rgba;
 #[cfg(feature = "encode")]
+#[path = "../../native/thumbnail.rs"]
+mod thumbnail;
+#[cfg(feature = "encode")]
 pub use encoder::{
     EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
     encode_planar_in_place, encode_planar_in_place_with_threads, encode_planar_with_threads,
@@ -29,6 +32,8 @@ pub use encoder::{
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::EncodeMode;
+#[cfg(feature = "encode")]
+pub use thumbnail::encode_with_thumbnail;
 mod hevc;
 mod native;
 #[path = "../../native/rgba.rs"]
