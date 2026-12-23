@@ -16,6 +16,7 @@ pub(super) fn convert(
     image: &HdrImage,
     source: HdrPrimaries,
     transfer: HdrTransfer,
+    associate: Option<super::IsoAlphaInput<'_>>,
     padded_width: u32,
     padded_height: u32,
 ) -> Result<Vec<u8>, EncodeError> {
@@ -49,6 +50,11 @@ pub(super) fn convert(
         rgb.clear();
         rgb.extend_from_slice(&image.rgb16_le[6 * top * width..6 * (top + 2).min(height) * width]);
         render(&mut rgb);
+        // Associate the PQ/HLG codes, before chroma averaging. The decoder
+        // divides by the same coverage before applying its inverse transfer.
+        if let Some(mask) = associate {
+            mask.associate::<true>(top * width, &mut rgb);
+        }
         for left in (0..width).step_by(2) {
             let (mut sum_cb, mut sum_cr) = (0, 0);
             for row in [top, top + 1] {

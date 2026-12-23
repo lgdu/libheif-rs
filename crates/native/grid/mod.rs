@@ -196,10 +196,10 @@ pub(super) fn check_neutral(
 pub(super) enum Target<'a> {
     Rgb,
     Gain(Luma),
-    #[cfg(heif_av1)]
     Alpha,
     RgbGain,
     Wide(crate::WideFormat),
+    WideAlpha(crate::WideFormat),
     Hdr(&'a dyn Compose),
 }
 
@@ -263,7 +263,7 @@ impl Canvas<'_> {
             }
             let color = heif_pixels::source_color(self.color, picture.view().source_color());
             let wide = match self.target {
-                Target::Wide(f) => Some(f),
+                Target::Wide(f) | Target::WideAlpha(f) => Some(f),
                 Target::Hdr(_) if format.bit_depth() == 10 => Some(crate::WideFormat::RgbLe),
                 _ => None,
             };
@@ -311,14 +311,14 @@ impl Canvas<'_> {
                     width: w,
                     format,
                 };
-                let planar_output = match self.target {
-                    #[cfg(heif_av1)]
-                    Target::Alpha => true,
-                    _ => matches!(self.target, Target::Gain(_)),
-                };
+                let planar_output = matches!(self.target, Target::Alpha | Target::Gain(_));
                 let rgb = if let Some(layout) = wide {
                     let view = crate::PlaneView::new(&strip, w as u32, sh as u32, color, format);
-                    let image = view.to_wide_rgb(layout)?;
+                    let image = if matches!(self.target, Target::WideAlpha(_)) {
+                        view.to_wide_rgba_color(layout)?
+                    } else {
+                        view.to_wide_rgb(layout)?
+                    };
                     Output {
                         width: image.width,
                         height: image.height,
@@ -356,7 +356,7 @@ impl Canvas<'_> {
                         self.layout
                             .blit::<3>(&mut out, self.stride, left, first, &rgb)
                     }
-                    Target::Wide(f) => {
+                    Target::Wide(f) | Target::WideAlpha(f) => {
                         if f.bytes_per_pixel() == 6 {
                             self.layout
                                 .blit::<6>(&mut out, self.stride, left, first, &rgb)
@@ -365,17 +365,11 @@ impl Canvas<'_> {
                                 .blit::<8>(&mut out, self.stride, left, first, &rgb)
                         }
                     }
-                    #[cfg(heif_av1)]
                     Target::Alpha if format.bit_depth() > 8 => {
                         self.layout
                             .blit::<2>(&mut out, self.stride, left, first, &rgb)
                     }
-                    #[cfg(heif_av1)]
-                    Target::Alpha => {
-                        self.layout
-                            .blit::<1>(&mut out, self.stride, left, first, &rgb)
-                    }
-                    Target::Gain(_) => {
+                    Target::Alpha | Target::Gain(_) => {
                         self.layout
                             .blit::<1>(&mut out, self.stride, left, first, &rgb)
                     }
@@ -623,14 +617,13 @@ pub(super) fn render(
     let (width, height) = layout.axes(grid.width as usize, grid.height as usize);
     let (_, band_height) = layout.axes(first.width as usize, first.height as usize);
     let bpp = match target {
-        #[cfg(heif_av1)]
         Target::Alpha => format.bytes_per_sample(),
         Target::RgbGain if format.bit_depth() != 8 => return Err(Unsupported("gain map depth")),
         Target::Rgb | Target::RgbGain => 3,
         Target::Gain(_) if format == Format::I400 => 1,
         Target::Gain(Luma::Samsung | Luma::Vivid(_)) if format == Format::I420 => 1,
         Target::Gain(_) => return Err(Unsupported("gain map must be monochrome 8-bit")),
-        Target::Wide(f) => f.bytes_per_pixel(),
+        Target::Wide(f) | Target::WideAlpha(f) => f.bytes_per_pixel(),
         Target::Hdr(hdr) if format.bit_depth() != hdr.base_depth() => {
             return Err(Unsupported("HDR base depth"));
         }

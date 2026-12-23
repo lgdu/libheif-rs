@@ -17,3 +17,11 @@ install -m700 "$work/cargo/release/decode-rust" "$work/bin/"
     -I"$ref/include" "$src/decode.cc" -L"$ref/lib" -Wl,-rpath-link,"$LD_LIBRARY_PATH" \
     -lheif -o "$work/bin/decode-original"
 python3 "$src/alpha-hdr.py" --work "$work" --output "$work/alpha-hdr.csv"
+cargo build --manifest-path benchmarks/alpha/Cargo.toml --locked --offline \
+    --bin gain-alpha --target-dir "$work"
+"${CXX:-c++}" -std=c++17 -O2 -ffp-contract=off -pthread -Wall -Wextra \
+    -I"$ref/include" benchmarks/heic-iso/reference.cc -L"$ref/lib" -Wl,-rpath-link,"$LD_LIBRARY_PATH" \
+    -lheif -o "$work/bin/decode-heic"
+python3 benchmarks/alpha/gain.py --work "$work" --output "$work/gain-alpha.csv"
+cmp "$work/gain-alpha.csv" docs/gain-alpha.csv
+python3 benchmarks/alpha/apple.py --prefix "$ref" --output "$work/gain-alpha-apple.csv"

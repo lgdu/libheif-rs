@@ -31,7 +31,10 @@
 use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
 
+#[path = "../../native/alpha_grid.rs"]
 mod alpha_grid;
+#[path = "alpha_grid.rs"]
+mod avif_alpha;
 mod gain_scale;
 
 #[cfg(feature = "encode")]
@@ -63,20 +66,6 @@ pub use hdr::{
     decode_iso_hdr_rgba_with_threads, decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
 
-impl HdrRgbaImage {
-    /// Consume the straight linear image and return little-endian RGBA16
-    /// premultiplied in place. Keep the original dimensions and headroom
-    /// alongside these bytes. Alpha itself is independent of HDR headroom.
-    pub fn into_premultiplied_rgba16_le(mut self) -> Result<Vec<u8>, PixelError> {
-        if WideFormat::RgbaLe.required_bytes(self.width, self.height) != Some(self.rgba16_le.len())
-        {
-            return Err(PixelError::Layout);
-        }
-        AlphaMode::Straight.convert_rgba16_le(&mut self.rgba16_le, AlphaMode::Premultiplied)?;
-        Ok(self.rgba16_le)
-    }
-}
-
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
@@ -85,10 +74,11 @@ mod stages;
 mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
-    encode_with_threads,
+    DerivedIsoGainMap, EncodeError, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput,
+    derive_iso_gain_map, encode, encode_hdr_with_threads, encode_iso_gain_map,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_with_threads, encode_with_threads,
 };
 pub use heif_pixels::{AlphaImage, AlphaMode, AlphaPrecision, RgbaImage};
 #[cfg(feature = "encode")]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Resolve associated colour before applying the transfer and gain.
 use super::{Base, Compose, Invalid, IsoHdrOptions, Result, index, render_iso};
-use crate::alpha_grid;
+use crate::{AlphaMode, PixelError, WideFormat, alpha_grid};
+use heif_core::{Grid, ImageIndex};
 use heif_pixels::{Output, unpremultiply_sample};
 
 /// Linear RGB16 plus straight alpha, packed as little-endian RGBA words.
@@ -13,6 +14,38 @@ pub struct HdrRgbaImage {
     pub height: u32,
     pub headroom: f32,
     pub rgba16_le: Vec<u8>,
+}
+
+impl HdrRgbaImage {
+    /// Consume the straight linear image and return little-endian RGBA16
+    /// premultiplied in place. Keep the original dimensions and headroom
+    /// alongside these bytes. Alpha itself is independent of HDR headroom.
+    pub fn into_premultiplied_rgba16_le(mut self) -> std::result::Result<Vec<u8>, PixelError> {
+        if WideFormat::RgbaLe.required_bytes(self.width, self.height) != Some(self.rgba16_le.len())
+        {
+            return Err(PixelError::Layout);
+        }
+        AlphaMode::Straight.convert_rgba16_le(&mut self.rgba16_le, AlphaMode::Premultiplied)?;
+        Ok(self.rgba16_le)
+    }
+}
+
+/// Apply the Apple Y8 gain map to an 8-bit sRGB HEVC grid, preserving
+/// straight coverage at its original depth until the final RGBA16 write.
+/// Premultiplied colours are unassociated before linearisation.
+#[cfg(not(heif_av1))]
+pub fn decode_hdr_rgba(data: &[u8]) -> Result<HdrRgbaImage> {
+    decode_hdr_rgba_with_threads(data, 1)
+}
+
+/// Like [`decode_hdr_rgba`], using 1–64 workers per grid.
+#[cfg(not(heif_av1))]
+pub fn decode_hdr_rgba_with_threads(data: &[u8], threads: u32) -> Result<HdrRgbaImage> {
+    let index = index(data, threads)?;
+    let grid = index.grid().map_err(super::Container)?;
+    render(&index, grid, threads, |base| {
+        super::render_apple(&index, base)
+    })
 }
 
 /// Render a version-zero ISO gain map at the alternate headroom with alpha.
@@ -42,14 +75,25 @@ pub fn decode_iso_hdr_rgba_with_options(
     options: IsoHdrOptions,
 ) -> Result<HdrRgbaImage> {
     let index = index(data, options.threads)?;
-    let mut grid = crate::iso_base(&index)?;
-    let alpha = alpha_grid::coverage(&index, &mut grid, options.threads, None)?;
-    let premultiplied = alpha_grid::premultiplied(&index);
-    let mut base = Base::new(grid, options.threads);
+    let grid = crate::iso_base(&index)?;
+    render(&index, grid, options.threads, |base| {
+        render_iso(&index, base, options)
+    })
+}
+
+fn render(
+    index: &ImageIndex<'_>,
+    mut grid: Grid<'_>,
+    threads: u32,
+    compose: impl FnOnce(Base<'_>) -> Result<super::HdrImage>,
+) -> Result<HdrRgbaImage> {
+    let alpha = alpha_grid::coverage(index, &mut grid, threads, None)?;
+    let premultiplied = alpha_grid::premultiplied(index);
+    let mut base = Base::new(grid, threads);
     if premultiplied {
         base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
     }
-    let rgb = render_iso(&index, base, options)?;
+    let rgb = compose(base)?;
     #[cfg(all(heif_av1, feature = "bench"))]
     let _write = crate::stages::compose();
     // Expand backwards so the RGB16 and RGBA16 frames share storage.

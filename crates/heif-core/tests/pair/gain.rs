@@ -2,7 +2,8 @@
 use super::{picture, single};
 use heif_core::{
     FileType, ImageIndex, IsoGainMapMetadata, ItemError, Nclx, PrimaryImage, PrimaryItem,
-    SingleImage, mux_iso_gain_map, mux_iso_gain_map_grid,
+    SingleImage, mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
+    mux_iso_gain_map_with_alpha,
 };
 
 const HDR: Nclx = Nclx {
@@ -559,6 +560,166 @@ fn avif_hdr10_requires_matching_config_and_transfer() {
             }
             .mux_hdr10(96, 64, transfer)
             .is_err()
+        );
+    }
+}
+
+#[test]
+fn tmap_alpha_is_hidden_and_independent_of_gain_depth_and_padding() {
+    for av1 in [false, true] {
+        let urn: &[u8] = if av1 {
+            b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"
+        } else {
+            b"urn:mpeg:hevc:2015:auxid:1"
+        };
+        for (w, h) in [(128, 64), (127, 63)] {
+            let base = single(av1, 1, w, h);
+            let gain = single(av1, 0, w, h);
+            let tile = single(av1, 1, 64, 64);
+            let padded = !av1 && w == 127;
+            for depth in [8, 10, 12] {
+                let mut alpha = picture(av1, 0, w, h, depth, true);
+                *alpha.last_mut().unwrap() = 0x55;
+                let source = PrimaryItem::parse(&alpha).unwrap();
+                for prem in [true, false] {
+                    let files = [
+                        mux_iso_gain_map_with_alpha(&base, &gain, &alpha, prem, &ONE, HDR).unwrap(),
+                        mux_iso_gain_map_grid_with_alpha(
+                            &[&tile, &tile],
+                            (w, h),
+                            &gain,
+                            &alpha,
+                            prem,
+                            &ONE,
+                            HDR,
+                        )
+                        .unwrap(),
+                    ];
+                    for (n, file) in (1..).zip(files) {
+                        let index = ImageIndex::parse(&file).unwrap();
+                        assert!(index.top_level_images().map(|i| i.id).eq([1]));
+                        let primary = index.iso_primary_grid().unwrap();
+                        assert!(primary.has_alpha);
+                        assert_eq!(
+                            (primary.width, primary.height, primary.tiles.len()),
+                            (w, h, n)
+                        );
+                        let id = index.alpha_image_id(1).unwrap().unwrap();
+                        assert!(index.auxiliary_images(1).eq([id]));
+                        assert_eq!(index.auxiliary_type(id).unwrap(), urn);
+                        let info = index.item(id).unwrap();
+                        assert!(info.hidden && info.is_auxiliary);
+                        assert_eq!(info.kind == *b"grid", padded);
+                        let mask = if av1 {
+                            index.avif_alpha_grid()
+                        } else {
+                            index.heic_alpha_grid()
+                        }
+                        .unwrap()
+                        .unwrap();
+                        assert_eq!((mask.width, mask.height, mask.tiles.len()), (w, h, 1));
+                        assert_eq!(mask.color, None);
+                        assert_eq!(mask.pixel_depths, Some([depth].as_slice()));
+                        let coded = &mask.tiles[0];
+                        assert_eq!(coded.color, None);
+                        assert_eq!(coded.data, source.data);
+                        assert_eq!(coded.hevc_config, source.hevc_config);
+                        assert_eq!(coded.av1_config, source.av1_config);
+                        assert!(index.item(coded.id).unwrap().hidden);
+                        assert_eq!(coded.auxiliary_type, (!padded).then_some(urn));
+                        assert!(!coded.has_transform);
+                        assert!(
+                            index
+                                .references()
+                                .filter(|r| &r.kind == b"prem")
+                                .map(|r| (r.from, r.to))
+                                .eq(prem.then_some((1, id)))
+                        );
+                        let map = index.iso_gain_map().unwrap().unwrap();
+                        assert_eq!((map.metadata, map.alternate_color), (ONE, Some(HDR)));
+                        assert!(index.item(map.id).unwrap().hidden);
+                        assert_ne!(id, map.id);
+                        assert!(
+                            index
+                                .references()
+                                .filter(|r| r.from == map.tmap_id)
+                                .map(|r| r.to)
+                                .eq([1, map.id])
+                        );
+                        if av1 {
+                            let offset = super::offset(&file, b"altr");
+                            assert_eq!(
+                                &file[offset..offset + 20],
+                                [0, index.items().len() as u32 + 1, 2, map.tmap_id, 1]
+                                    .map(u32::to_be_bytes)
+                                    .concat()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tmap_rejects_mixed_codecs_wrong_alpha_size_and_nested_inputs() {
+    for av1 in [true, false] {
+        let base = single(av1, 1, 128, 128);
+        let gain = single(av1, 0, 64, 64);
+        let alpha = picture(av1, 0, 128, 128, 12, true);
+        let mux = |a: &[u8]| mux_iso_gain_map_with_alpha(&base, &gain, a, true, &ONE, HDR);
+        for bad in [
+            single(!av1, 0, 128, 128),
+            single(av1, 1, 128, 128),
+            single(av1, 0, 127, 128),
+            single(av1, 0, 128, 127),
+            heif_core::mux_alpha(&base, &alpha, true).unwrap(),
+            mux(&alpha).unwrap(),
+        ] {
+            assert!(mux(&bad).is_err());
+        }
+        for n in 0..alpha.len() {
+            assert!(mux(&alpha[..n]).is_err());
+        }
+        let tile = single(av1, 1, 64, 64);
+        assert!(
+            mux_iso_gain_map_grid_with_alpha(
+                &[tile.as_slice(); 4],
+                (128, 128),
+                &gain,
+                &gain,
+                false,
+                &ONE,
+                HDR
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn alpha_counts_towards_the_tmap_item_limit() {
+    // 249 by 4 tiles, base grid, gain, tmap and one direct alpha.
+    let tile = single(false, 1, 64, 64);
+    let tiles = vec![tile.as_slice(); 996];
+    let size = (15936, 256);
+    let gain = single(false, 0, 3984, 64);
+    let mask = picture(false, 0, size.0, size.1, 10, true);
+    let file =
+        mux_iso_gain_map_grid_with_alpha(&tiles, size, &gain, &mask, true, &ONE, HDR).unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.items().len(), 1000);
+    assert_eq!(index.alpha_image_id(1).unwrap(), Some(1000));
+
+    // Clipping the padded gain adds a separate descriptor. An odd canvas
+    // also needs a descriptor for alpha.
+    for (size, (gw, gh)) in [((15932, 252), (3983, 63)), ((15935, 255), (15935, 255))] {
+        let gain = single(false, 0, gw, gh);
+        let alpha = single(false, 0, size.0, size.1);
+        assert_eq!(
+            mux_iso_gain_map_grid_with_alpha(&tiles, size, &gain, &alpha, true, &ONE, HDR),
+            Err(ItemError::Limit)
         );
     }
 }

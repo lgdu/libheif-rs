@@ -68,7 +68,7 @@ jobs:
         run: |
           cargo test --locked -p heif-pixels --test scale --test sampling -- --ignored
           cargo test --release --locked -p heif-avif -p heif-heic --features encode --test multi_image --test alpha -- --ignored
-      - name: Compare mixed-depth alpha, premultiplication and AVIF HDR with libheif
+      - name: Compare mixed-depth alpha, premultiplication and HEIC/AVIF HDR with libheif
         run: benchmarks/alpha/check.sh
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv

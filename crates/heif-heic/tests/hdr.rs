@@ -9,6 +9,9 @@ use heif_heic::{
     encode_planar,
 };
 
+#[path = "hdr/alpha.rs"]
+mod alpha;
+
 const XMP: &[u8] = br##"<x:xmpmeta xmlns:x="adobe:ns:meta/">
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description xmlns:HDRGainMap="http://ns.apple.com/HDRGainMap/1.0/">
@@ -89,6 +92,17 @@ fn assemble_profile(
     iso: Option<(&[u8], IsoLayout)>,
     icc: Option<&[u8]>,
 ) -> Vec<u8> {
+    assemble_with_alpha(base, maps, mirror, iso, icc, None)
+}
+
+fn assemble_with_alpha(
+    base: &[Vec<u8>; 2],
+    maps: &[Vec<u8>],
+    mirror: bool,
+    iso: Option<(&[u8], IsoLayout)>,
+    icc: Option<&[u8]>,
+    alpha: Option<(&[u8], bool)>,
+) -> Vec<u8> {
     let (samsung, height, scale) = match iso {
         Some((_, IsoLayout::Samsung { base_height })) => (true, base_height, 1),
         Some((_, IsoLayout::Full)) => (false, 160, 2),
@@ -97,7 +111,7 @@ fn assemble_profile(
     let grid = maps.len() == 2 || samsung;
     let fractional = matches!(iso, Some((_, IsoLayout::Fractional { .. })));
     let rotate_base = grid && !samsung;
-    let count = if grid { 5 + maps.len() as u8 } else { 5 };
+    let count = if grid { 5 + maps.len() as u8 } else { 5 } + u8::from(alpha.is_some());
     let (gw, gh) = if samsung {
         (40, 56)
     } else {
@@ -150,6 +164,30 @@ fn assemble_profile(
         ipco.extend(atom(b"pixi", &[&[0; 4], &[3, 8, 8, 8]]));
         config += 2;
     }
+    let mut alpha_size = 1;
+    let mut alpha_properties = Vec::new();
+    if let Some((file, _)) = alpha {
+        ipco.extend(atom(b"auxC", &[&[0; 4], b"urn:mpeg:hevc:2015:auxid:1\0"]));
+        config += 1;
+        alpha_properties.push(config);
+        let mask = PrimaryItem::parse(file).unwrap();
+        if (mask.width, mask.height) != (224, u32::from(height)) {
+            // Crop this independently padded mask before rotation.
+            let fields = [224u32, 1, u32::from(height), 1, 0, 1, 0, 1];
+            ipco.extend(ispe(
+                mask.width.try_into().unwrap(),
+                mask.height.try_into().unwrap(),
+            ));
+            ipco.extend(atom(b"clap", &[&fields.map(u32::to_be_bytes).concat()]));
+            alpha_size = config + 1;
+            config += 2;
+            alpha_properties.push(0x80 | config);
+        }
+        if rotate_base {
+            // Counterclockwise, opposite to the primary.
+            alpha_properties.push(0x8a);
+        }
+    }
     let mut iinf = vec![0, 0, 0, 0, 0, count];
     let mut ipma = vec![0, 0, 0, 0, 0, 0, 0, count - u8::from(iso.is_none())];
     let mut iloc = vec![1, 0, 0, 0, 0x44, 0, 0, count];
@@ -191,6 +229,9 @@ fn assemble_profile(
             props.push(0x89);
         }
         coded(&maps[0], 4, 3, &props);
+    }
+    if let Some((file, _)) = alpha {
+        coded(file, count, alpha_size, &alpha_properties);
     }
     let mut primary = vec![1, 6];
     if samsung {
@@ -238,6 +279,12 @@ fn assemble_profile(
         add(5, b"mime\0application/rdf+xml\0", XMP, &[]);
         refs.extend(atom(b"auxl", &[&[0, 4, 0, 1, 0, 1]]));
         refs.extend(atom(b"cdsc", &[&[0, 5, 0, 1, 0, 4]]));
+    }
+    if let Some((_, associated)) = alpha {
+        refs.extend(atom(b"auxl", &[&[0, count, 0, 1, 0, 1]]));
+        if associated {
+            refs.extend(atom(b"prem", &[&[0, 1, 0, 1, 0, count]]));
+        }
     }
     let meta = atom(
         b"meta",

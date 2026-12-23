@@ -2,7 +2,7 @@
 //! ISO 21496-1 gain-map input, generation and compression.
 use super::{EncodeError, EncodeMode, Format, Input, encode_input, storage_dimensions};
 use crate::HdrImage;
-use crate::{HdrPrimaries, HdrTransfer};
+use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
 use heif_core::{IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,6 +33,52 @@ pub struct IsoGainInput<'a> {
     pub height: u32,
     pub samples: &'a [u8],
     pub metadata: IsoGainMapMetadata,
+}
+
+/// Full-resolution, display-oriented coverage for an ISO gain-map base.
+/// The input base is always straight. `mode` selects how it is stored.
+/// Coverage is encoded losslessly, independently of the two colour settings.
+#[derive(Clone, Copy, Debug)]
+pub struct IsoAlphaInput<'a> {
+    /// Exactly one full-range sample per base pixel, in raster order.
+    /// Use bytes at 8 bits and little-endian words at 10 or 12 bits.
+    pub samples: &'a [u8],
+    /// The original coverage precision, independent of the colour depth.
+    pub bit_depth: u8,
+    /// [`AlphaMode::Premultiplied`] multiplies the encoded base RGB by
+    /// coverage before chroma subsampling and writes a reverse `prem` link.
+    pub mode: AlphaMode,
+}
+
+impl IsoAlphaInput<'_> {
+    // Validation covers the whole plane before any worker is started.
+    // Call only for associated output and on tightly packed RGB8/RGB10.
+    pub(super) fn associate<const WORD: bool>(self, first: usize, rgb: &mut [u8]) {
+        let max = (1u32 << self.bit_depth) - 1;
+        let bpp = if WORD { 6 } else { 3 };
+        for (offset, pixel) in rgb.chunks_exact_mut(bpp).enumerate() {
+            let i = first + offset;
+            let a = if self.bit_depth == 8 {
+                u32::from(self.samples[i])
+            } else {
+                u32::from(u16::from_le_bytes([
+                    self.samples[i * 2],
+                    self.samples[i * 2 + 1],
+                ]))
+            };
+            let scale = |code: u16| ((u32::from(code) * a + max / 2) / max) as u16;
+            if WORD {
+                for word in pixel.chunks_exact_mut(2) {
+                    let code = u16::from_le_bytes([word[0], word[1]]);
+                    word.copy_from_slice(&scale(code).to_le_bytes());
+                }
+            } else {
+                for code in pixel {
+                    *code = scale(u16::from(*code)) as u8;
+                }
+            }
+        }
+    }
 }
 
 /// Independent settings for the base and gain. The alternate colour
@@ -96,7 +142,8 @@ fn compress_sdr(
     h: u32,
     opts: IsoEncodeOptions,
     tile_workers: u32,
-    wrapped_gain: bool,
+    extra_items: u32,
+    associate: Option<IsoAlphaInput<'_>>,
 ) -> Result<Vec<Vec<u8>>, EncodeError> {
     if rgb.len() != 3 * w as usize * h as usize {
         return Err(Invalid("RGB8 buffer length"));
@@ -104,14 +151,14 @@ fn compress_sdr(
     let encode = |data: &[u8], tw, th, threads| {
         encode_input(Input::Rgb(data), tw, th, opts.base, threads, None)
     };
-    let Some((tw, th)) = opts.tile_size else {
-        return Ok(vec![encode(rgb, w, h, opts.threads)?]);
-    };
-    if tw < 64 || th < 64 || tw % 2 != 0 || th % 2 != 0 || w % tw != 0 || h % th != 0 {
+    let (tw, th) = opts.tile_size.unwrap_or((w, h));
+    if opts.tile_size.is_some()
+        && (tw < 64 || th < 64 || tw % 2 != 0 || th % 2 != 0 || w % tw != 0 || h % th != 0)
+    {
         return Err(Invalid("ISO base tile size"));
     }
     let (cols, rows) = (w / tw, h / th);
-    if cols > 256 || rows > 256 || cols * rows > 997 - u32::from(wrapped_gain) {
+    if cols > 256 || rows > 256 || cols * rows > 997 - extra_items {
         return Err(Limit);
     }
     let count = (cols * rows) as usize;
@@ -121,12 +168,12 @@ fn compress_sdr(
     let row = 3 * tw as usize;
     let tile_bytes = row * th as usize;
     let encode_tile = |id: usize, buf: &mut Vec<u8>| {
-        if cols == 1 {
+        if cols == 1 && associate.is_none() {
             return encode(&rgb[id * tile_bytes..(id + 1) * tile_bytes], tw, th, budget);
         }
         let first = (id / cols as usize) * stride * th as usize;
         let x = (id % cols as usize) * row;
-        if matches!(opts.base, EncodeMode::Lossy(_)) {
+        if associate.is_none() && matches!(opts.base, EncodeMode::Lossy(_)) {
             // Convert directly from the interleaved source. The final
             // row need not be followed by any padding.
             let start = first + x;
@@ -140,12 +187,19 @@ fn compress_sdr(
                 None,
             );
         }
-        // Only lossless GBR conversion needs a tightly packed RGB tile.
-        // Reuse one staging area per active encoder.
+        // Share one staging area per worker between gathering the tile
+        // and premultiplication. Coverage stays in full canvas coordinates.
         buf.clear();
         buf.try_reserve_exact(tile_bytes).map_err(|_| Limit)?;
-        for line in rgb[first..].chunks_exact(stride).take(th as usize) {
+        for (y, line) in rgb[first..]
+            .chunks_exact(stride)
+            .take(th as usize)
+            .enumerate()
+        {
             buf.extend_from_slice(&line[x..x + row]);
+            if let Some(mask) = associate {
+                mask.associate::<false>((first + x + y * stride) / 3, &mut buf[y * row..]);
+            }
         }
         encode(buf, tw, th, budget)
     };
@@ -228,6 +282,43 @@ pub fn encode_iso_gain_map_with_tile_workers(
     options: IsoEncodeOptions,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
+    encode_map(base, gain, None, options, tile_workers)
+}
+
+/// Encode a straight base and a separate lossless alpha plane with an ISO
+/// 21496-1 gain map. Set [`IsoAlphaInput::mode`] to [`AlphaMode::Premultiplied`]
+/// to associate the base in sRGB, PQ or HLG signal space. Supply the gain
+/// texture for the unassociated renditions. Gain samples and metadata are
+/// never multiplied by alpha. Use [`crate::decode_iso_hdr_rgba`] to render.
+pub fn encode_iso_gain_map_with_alpha(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: IsoAlphaInput<'_>,
+    options: IsoEncodeOptions,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_iso_gain_map_with_alpha_and_tile_workers(base, gain, alpha, options, 1)
+}
+
+/// Like [`encode_iso_gain_map_with_alpha`] with the SDR tile worker limits
+/// of [`encode_iso_gain_map_with_tile_workers`]. Alpha is a single image
+/// spanning the entire visible base, including when the base is tiled.
+pub fn encode_iso_gain_map_with_alpha_and_tile_workers(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: IsoAlphaInput<'_>,
+    options: IsoEncodeOptions,
+    tile_workers: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_map(base, gain, Some(alpha), options, tile_workers)
+}
+
+fn encode_map(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    tile_workers: u32,
+) -> Result<Vec<u8>, EncodeError> {
     let m = gain.metadata;
     m.to_tmap().map_err(container_error)?;
     if !(1..=64).contains(&options.threads)
@@ -263,27 +354,37 @@ pub fn encode_iso_gain_map_with_tile_workers(
     {
         return Err(Invalid("gain range or alternate primaries"));
     }
-    storage_dimensions(w, h)?;
+    let stored = storage_dimensions(w, h)?;
     check_scale((w, h), &gain)?;
+    let mask = alpha
+        .map(|a| {
+            crate::encode_rgba::alpha_format(a.samples, (w * h) as usize, a.bit_depth)
+                .map(|format| (a, format))
+        })
+        .transpose()?;
+    let associate = alpha.filter(|a| a.mode == AlphaMode::Premultiplied);
+    let gain_size = (gain.width, gain.height);
+    let extra_items = u32::from(storage_dimensions(gain.width, gain.height)? != gain_size)
+        + if alpha.is_some() {
+            1 + u32::from(stored != (w, h))
+        } else {
+            0
+        };
     let tiles = match base {
-        IsoBase::Sdr { rgb, .. } => compress_sdr(
-            rgb,
-            w,
-            h,
-            options,
-            tile_workers,
-            storage_dimensions(gain.width, gain.height)? != (gain.width, gain.height),
-        )?,
+        IsoBase::Sdr { rgb, .. } => {
+            compress_sdr(rgb, w, h, options, tile_workers, extra_items, associate)?
+        }
         IsoBase::Hdr {
             image,
             source,
             transfer,
-        } => vec![super::encode_hdr_with_threads(
-            image,
-            source,
-            transfer,
+        } => vec![encode_input(
+            Input::Hdr(image, source, transfer, associate),
+            w,
+            h,
             options.base,
             options.threads,
+            None,
         )?],
     };
     let input = if m.channels == 1 {
@@ -299,13 +400,46 @@ pub fn encode_iso_gain_map_with_tile_workers(
         options.threads,
         None,
     )?;
-    #[cfg(heif_av1)]
+    let alternate = options.alternate;
+    if let Some((alpha, format)) = mask {
+        let prem = associate.is_some();
+        let coverage = super::encode_alpha(
+            alpha.samples,
+            w,
+            h,
+            format,
+            AlphaOptions {
+                color: options.base,
+                alpha: EncodeMode::Lossless,
+                premultiplied: prem,
+                threads: Some(options.threads),
+            },
+            None,
+        )?;
+        if options.tile_size.is_none() {
+            return heif_core::mux_iso_gain_map_with_alpha(
+                &tiles[0], &packed, &coverage, prem, &m, alternate,
+            )
+            .map_err(container_error);
+        }
+        let views = tiles.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        return heif_core::mux_iso_gain_map_grid_with_alpha(
+            &views,
+            (w, h),
+            &packed,
+            &coverage,
+            prem,
+            &m,
+            alternate,
+        )
+        .map_err(container_error);
+    }
     if options.tile_size.is_none() {
-        return heif_core::mux_iso_gain_map(&tiles[0], &packed, &m, options.alternate)
+        return heif_core::mux_iso_gain_map(&tiles[0], &packed, &m, alternate)
             .map_err(container_error);
     }
     let views = tiles.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    mux_iso_gain_map_grid(&views, (w, h), &packed, &m, options.alternate).map_err(container_error)
+    mux_iso_gain_map_grid(&views, (w, h), &packed, &m, alternate).map_err(container_error)
 }
 
 /// A generated map ready for compression and use with its sRGB base.
@@ -448,3 +582,7 @@ pub fn derive_iso_gain_map(
         metadata,
     })
 }
+
+#[cfg(test)]
+#[path = "gain_encode/tests.rs"]
+mod tests;

@@ -430,13 +430,15 @@ class MatrixTests(unittest.TestCase):
             row = api[name]
             self.assertEqual((row.implementation, row.verification, row.evidence), ("未实现", "未验证", ""))
 
-    def test_grid_decode_is_scoped_to_heic_primary_rgb8_and_gain_maps(self):
+    def test_grid_decode_covers_heic_colour_alpha_and_gain_maps(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("网格解码", "旋转", "镜像", "图块并发"):
             with self.subTest(feature=name):
                 row = features[name]
                 self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", "P8"))
-                self.assertIn("无 Alpha HEIC Grid 主图", row.gap)
+                self.assertIn("HEIC Grid 主图", row.gap)
+                self.assertIn("Alpha", row.gap)
+                self.assertIn("crates/heif-heic/tests/hdr/alpha.rs", row.evidence.split())
                 self.assertIn("RGB8", row.gap)
                 self.assertIn("crates/heif-heic/tests/grid.rs", row.evidence.split())
         self.assertIn("dimg", features["网格解码"].gap)
@@ -570,6 +572,65 @@ class MatrixTests(unittest.TestCase):
         for term in ("decode_iso_hdr_rgba_with_options", "直通 Alpha", "1/8", "预乘 HDR",
                      "decode_iso_hdr_rgba_libavif", "YUV 缩放", "SDR 白截幅"):
             self.assertIn(term, hdr)
+
+    def test_transparent_gain_files_and_renders(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("预乘 Alpha", "Alpha 通道", "AVIF ISO 增益图封装", "AVIF ISO HDR 合成", "网格编码", "网格解码"):
+            self.assertIn("docs/gain-alpha.csv", features[name].evidence.split())
+        self.assertIn("decode_hdr_rgba_with_threads", features["HEIC Apple 增益图解码"].gap)
+        self.assertIn("heic_alpha_grid", features["网格解码"].gap)
+        self.assertIn("encode_iso_gain_map_with_alpha_and_tile_workers", features["网格编码"].gap)
+        self.assertIn("同位深", features["AVIF ISO 增益图封装"].gap)
+        codecs = {(r.kind, r.name): r for r in self.tables["codecs"]}
+        for key in (("解码", "libde265"), ("解码", "dav1d"), ("编码", "x265"), ("编码", "libaom")):
+            self.assertIn("docs/gain-alpha.csv", codecs[key].evidence.split())
+        with (ROOT / "docs/gain-alpha.csv").open(newline="") as f:
+            renders = list(csv.DictReader(f))
+        expected = set(product(("heic", "avif"), ("sdr", "pq", "hlg"), ("8", "10", "12"),
+                               ("straight", "prem"), ("1", "3"), ("1", "4"), ("straight", "prem")))
+        # The two thread budgets must also produce identical pixel hashes.
+        digests = {}
+        for r in renders:
+            key = tuple(r[k] for k in ("codec", "transfer", "alpha_bits", "input", "gain_channels", "threads", "output"))
+            self.assertIn(key, expected)
+            expected.remove(key)
+            self.assertEqual(r["color_bits"], "8" if r["transfer"] == "sdr" else "10")
+            self.assertEqual((r["gain_width"], r["gain_height"]),
+                             ("64", "32") if r["gain_channels"] == "1" else ("54", "27"))
+            self.assertEqual(r["base_tiles"], "2" if r["transfer"] == "sdr" and r["gain_channels"] == "3" else "1")
+            self.assertEqual(int(r["pixels"]), 128 * 64)
+            for field in ("native_alpha", "flag", "metadata", "base", "gain", "rgba16"):
+                self.assertEqual(r[field + "_equal"], "True")
+            self.assertRegex(r["rgba16_sha256"], "^[0-9a-f]{64}$")
+            self.assertEqual(digests.setdefault(key[:5] + key[6:], r["rgba16_sha256"]), r["rgba16_sha256"])
+        self.assertFalse(expected)
+
+    def test_transparent_gain_interoperability(self):
+        with (ROOT / "docs/gain-alpha-apple.csv").open(newline="") as f:
+            apple = list(csv.DictReader(f))
+        self.assertCountEqual(((r["gain_layout"], r["alpha_bits"], r["prem"]) for r in apple),
+                              product(("coded", "grid"), ("8", "12"), ("0", "1")))
+        for r in apple:
+            for key in ("native_alpha", "gain_y8", "compat_rgba8", "compat_rgba10_le", "hdr_1_vs_4", "hdr_alpha16"):
+                self.assertEqual(r[key], "exact")
+            self.assertIn(int(r["hdr_rgb16_max_abs"]), (0, 1))
+
+        with (ROOT / "docs/gain-alpha-libavif.csv").open(newline="") as f:
+            avif = list(csv.DictReader(f))
+        self.assertCountEqual(((r["transfer"], r["alpha_bits"], r["input"], r["gain_channels"]) for r in avif),
+                              product(("sdr", "pq", "hlg"), ("8", "10", "12"), ("straight", "prem"), ("1", "3")))
+        for r in avif:
+            for key in ("alpha_present", "flag_equal", "gain_present"):
+                self.assertEqual(r[key], "True")
+            self.assertEqual(r["color_bits"], "8" if r["transfer"] == "sdr" else "10")
+            if r["alpha_bits"] == r["color_bits"]:
+                self.assertEqual(r["decode"], "AVIF_RESULT_OK")
+                self.assertGreater(int(r["flipped_partial_rgb_pixels"]), 0)
+                for key in ("native_alpha_equal", "gain_equal", "rgba16_replay_equal"):
+                    self.assertEqual(r[key], "True")
+            else:
+                self.assertEqual(r["decode"], "AVIF_RESULT_DECODE_ALPHA_FAILED")
+                self.assertFalse(r["rgba16_replay_equal"])
 
     def test_iso_gain_encoding_and_grid_writes_remain_scoped(self):
         features = {r.name: r for r in self.tables["features"]}

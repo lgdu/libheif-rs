@@ -121,6 +121,27 @@ pub fn run_planar(
     planar(color, alpha, color.format.bit_depth(), options, timing)
 }
 
+pub(super) fn alpha_format(
+    alpha: &[u8],
+    count: usize,
+    alpha_bit_depth: u8,
+) -> Result<Format, EncodeError> {
+    use EncodeError::Invalid;
+    let format = match alpha_bit_depth {
+        8 => Format::I400,
+        10 => Format::I400p10,
+        12 => Format::I400p12,
+        _ => return Err(Invalid("alpha depth")),
+    };
+    if alpha.len() != count * format.bytes_per_sample()
+        || (format == Format::I400p10 && !heif_pixels::valid_ten(alpha))
+        || (format == Format::I400p12 && !heif_pixels::valid_twelve(alpha))
+    {
+        return Err(Invalid("alpha samples"));
+    }
+    Ok(format)
+}
+
 fn planar(
     color: &PlanarImage,
     alpha: &[u8],
@@ -134,18 +155,7 @@ fn planar(
     }
     let (w, h) = (color.width, color.height);
     let count = validate(w, h, options)?;
-    let format = match alpha_bit_depth {
-        8 => Format::I400,
-        10 => Format::I400p10,
-        12 => Format::I400p12,
-        _ => return Err(Invalid("alpha depth")),
-    };
-    if alpha.len() != count * format.bytes_per_sample()
-        || (format == Format::I400p10 && !heif_pixels::valid_ten(alpha))
-        || (format == Format::I400p12 && !heif_pixels::valid_twelve(alpha))
-    {
-        return Err(Invalid("alpha samples"));
-    }
+    let format = alpha_format(alpha, count, alpha_bit_depth)?;
     let encoded = encoder::run_planar(
         &color.bytes,
         w,

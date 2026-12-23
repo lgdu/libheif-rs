@@ -12,8 +12,9 @@ mod gain;
 use Source as Input;
 use encode_frame as encode_input;
 pub use gain::{
-    DerivedIsoGainMap, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode_iso_gain_map, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
 };
 fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
     if w == 0 || h == 0 {
@@ -39,7 +40,7 @@ pub fn encode_hdr_with_threads(
     threads: u32,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_input(
-        Input::Hdr(input, source, transfer),
+        Input::Hdr(input, source, transfer, None),
         input.width,
         input.height,
         mode,
@@ -203,7 +204,12 @@ unsafe extern "C" fn packet(state: *mut c_void, data: *const u8, size: usize) {
 }
 
 enum Source<'a> {
-    Hdr(&'a crate::HdrImage, crate::HdrPrimaries, crate::HdrTransfer),
+    Hdr(
+        &'a crate::HdrImage,
+        crate::HdrPrimaries,
+        crate::HdrTransfer,
+        Option<IsoAlphaInput<'a>>,
+    ),
     RgbStrided(&'a [u8], usize),
     Rgb(&'a [u8]),
     Rgba(&'a [u8]),
@@ -349,11 +355,12 @@ fn encode_frame(
             let gbr = rgb_to_gbr(rgb, width, height, width, height).map_err(rgb_error)?;
             (Cow::Owned(gbr), Encoding::Gbr)
         }
-        Source::Hdr(image, source, transfer) => {
+        Source::Hdr(image, source, transfer, coverage) => {
             let pixels = hdr::convert(
                 image,
                 source,
                 transfer,
+                coverage,
                 width.next_multiple_of(2),
                 height.next_multiple_of(2),
             )?;

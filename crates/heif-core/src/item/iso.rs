@@ -185,20 +185,48 @@ impl<'a> ImageIndex<'a> {
     /// Resolve an AV1 primary's alpha plane as a single-level grid or as
     /// one coded tile. Does not follow other auxiliary or nested references.
     pub fn avif_alpha_grid(&self) -> Result<Option<Grid<'a>>> {
+        self.alpha_grid(*b"av01")
+    }
+
+    /// Resolve the HEVC primary's alpha coverage at its own bit depth.
+    /// The mask can be one coded image, an independent single-level grid
+    /// or one matching mask per colour tile. No nested grids are followed.
+    pub fn heic_alpha_grid(&self) -> Result<Option<Grid<'a>>> {
+        self.alpha_grid(*b"hvc1")
+    }
+
+    fn alpha_grid(&self, codec: [u8; 4]) -> Result<Option<Grid<'a>>> {
         let primary = self.primary_id();
-        let Some(id) = self.alpha_image_id(primary)? else {
-            if self.item(primary).is_some_and(|v| &v.kind == b"grid") && self.grid()?.has_alpha {
-                return self.grid_plane(primary, true).map(Some);
+        let base = self.item(primary).ok_or(Error::Missing("primary item"))?;
+        let tiled = &base.kind == b"grid";
+        let codec_matches = if tiled {
+            self.references()
+                .filter(|r| &r.kind == b"dimg" && r.from == primary)
+                .all(|r| self.item(r.to).is_some_and(|tile| tile.kind == codec))
+        } else {
+            base.kind == codec
+        };
+        if !base.is_top_level() || base.protected || !codec_matches {
+            return Err(Error::Unsupported("alpha primary codec or role"));
+        }
+        let grid = if let Some(id) = self.alpha_image_id(primary)? {
+            let info = self.item(id).ok_or(Error::Missing("alpha image"))?;
+            if info.protected || info.is_thumbnail {
+                return Err(Error::Unsupported("alpha image role"));
             }
+            if info.kind == codec {
+                self.coded_grid(id, info.kind, false, false)?
+            } else if &info.kind == b"grid" {
+                self.iso_grid(id)?
+            } else {
+                return Err(Error::Unsupported("alpha image codec"));
+            }
+        } else if tiled && self.grid()?.has_alpha {
+            self.grid_plane(primary, true)?
+        } else {
             return Ok(None);
         };
-        let info = self.item(id).ok_or(Error::Missing("alpha image"))?;
-        let grid = match &info.kind {
-            b"av01" => self.coded_grid(id, info.kind, false, false)?,
-            b"grid" => self.iso_grid(id)?,
-            _ => return Err(Error::Unsupported("alpha image codec")),
-        };
-        if grid.has_auxiliary || grid.tiles.iter().any(|tile| &tile.kind != b"av01") {
+        if grid.has_auxiliary || grid.tiles.iter().any(|tile| tile.kind != codec) {
             return Err(Error::Unsupported("dependent or mixed-codec alpha grid"));
         }
         Ok(Some(grid))

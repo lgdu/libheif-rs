@@ -30,6 +30,7 @@ def report(tables, names):
 - **[P7 第四批](p7-relationships.zh-CN.md)**　同编码混排的 72 个合成文件与原版逐字节一致，交叉回读 240 个图像项。限定布局的集合可重新打开、追加或替换图片，改绑缩略图、Alpha 和深度图。支持多辅助图过滤及按 ID 读取。深度图只验证原生样本，缺深度表示信息。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **透明图复测**　[高位深独立输出优化](owned-alpha.zh-CN.md)后，按[工作峰值口径](working-memory.zh-CN.md)重新运行[全套 136 项对照](alpha-full.zh-CN.md)。48 项编码文件和重建指标相同，88 项解码有效像素相同。内存 136/136 项达标，耗时 132/136 项达标，缺口均在 HEIC 10 位复用平面解码。该轮性能测试限非预乘、同位深的静态图。
 - **[异位深 Alpha 和预乘转换](alpha-depth.zh-CN.md)**　HEIC、AVIF 的 144 组无损文件含 96 组异位深。默认 `AlphaPrecision::Preserve` 的宽字输出保留全部透明度层次，48 份较原版增加。固定 RGBA8 直接舍入。显式选择 `AlphaPrecision::Libheif` 可逐字节复现原版。每种策略各验证 336 组交错输出和 336 组预乘互转。AVIF 的 72 组 HDR 输出与原版读出的原生平面及独立合成结果一致。仍缺纯色和棋盘格背景合成。
+- **[HEIC 和 AVIF 透明 HDR](gain-alpha.zh-CN.md)**　ISO 21496-1 的 [72 份编码文件](gain-alpha.csv)覆盖直通与预乘、sRGB、PQ、HLG 及 8/10/12 位 Alpha。原版 v{VERSION} 回读组件后按独立公式合成。两种线程预算和两种输出共 288 组 RGBA16 逐字节一致。[8 份 Apple HEIC](gain-alpha-apple.csv) 的 Alpha16 完全一致，RGB16 与双精度参考相差至多 1。均为合成图。另用 [libavif](gain-alpha-libavif.csv) 回读时，12 份同位深可解码，24 份异位深被拒绝。
 - **HEIC 网格主图**　[容器测试](../crates/heif-core/tests/items/grid.rs)验证单层 Grid 的描述符、隐藏图块、重复引用与属性顺序。[解码测试](../crates/heif-heic/tests/grid.rs)核对无 Alpha 主图的 RGB8 边缘拼接、旋转、镜像、并行结果和坏块报错。宽通道由 `decode_wide_with_threads` 输出，10 位 RGB 值保存在 16 位字的低 10 位。HEIC 和 AVIF 的网格写入限带 ISO 增益图的文件。通用网格编码与按坐标独立解码图块仍待实现。
 - **[Apple HDR 增益图](heic-hdr.zh-CN.md)**　`decode_gain_map` 按独立或分块增益图自身的方向输出 Y8。原版对照使用通用辅助图与元数据 API。v{VERSION} 没有专用的 Apple HDR 合成接口，合成对照由独立参考程序完成。Rust 扩展 `decode_hdr` 与 `decode_hdr_with_threads` 从无 Alpha 的 8 位 HEIC Grid 主图和半宽半高的增益图重建线性 HDR。主图须采用 sRGB 传递函数（包括 Display P3）。输出为小端交错 RGB16，线性值为 `样本值 × HDRGainMapHeadroom / 65535`。Apple 路径仍按关联的 XMP 读取亮度余量。
 - **增益图验证**　[容器测试](../crates/heif-core/tests/items/gain.rs)核对角色、关联的 XMP、版本及亮度余量边界。[合成测试](../crates/heif-heic/tests/hdr.rs)覆盖独立增益图旋转后镜像、主辅网格朝向不同和跨图块插值。Y8 逐样本核对，串并行 RGB16 逐字节核对，另以双精度公式检查每通道误差不超过 1 个码值。
@@ -50,7 +51,7 @@ def report(tables, names):
 
 [接口、互操作性与解码实测](avif-gain.zh-CN.md)覆盖独立 av01、单层 Grid、Y8 和 RGB8 增益图。`heif_avif` 的 `encode_iso_gain_map` 对 SDR 支持直接或分块编码，对 10 位 PQ 与 HLG 支持反向单图。`ImageIndex::iso_primary_grid` 和 `iso_gain_map` 分开解析两个输入。`decode_iso_hdr_with_options` 合成线性 RGB16，`decode_iso_hdr_rgba_with_options` 将预乘或直通底图输出为线性直通 RGBA16。RGB8 增益图的宽高可分别为底图对应边长的 1/8 至 2 倍。支持 10 位 sRGB 底图。`decode_iso_gain_map_rgb10_with_threads` 保留独立 RGB10 增益图的原始精度，合成限等大图。
 
-[交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。当前验证不覆盖通用分块、预乘透明 HDR 编码、自动择图和 C ABI。
+[交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。[直通与预乘透明 HDR 编码](gain-alpha.zh-CN.md)另有 36 份 AVIF 原版回读。通用分块、自动择图和 C ABI 仍未覆盖。
 
 [官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。29 份可读 RGBA 均为同位深，默认与兼容两种输出均匹配原版。另将其中 [19 份 RGBA8 转成 RGBA10](avif-alpha-precision.csv)，兼容模式全部一致，默认模式 RGB 一致，8 份共 11,386 个 Alpha 样本因舍入相差 1。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
 
@@ -67,7 +68,8 @@ def report(tables, names):
 | `ImageIndex::iso_gain_map`、`IsoGainMapMetadata::parse_tmap` | 按 `dimg` 目标顺序定位主图和增益图。独立保留备用图的 NCLX 和 ICC。解析 `tmap` v0 的一组或三组参数，检查版本、截断、分母、增益范围和歧义引用。 | [解析](../crates/heif-core/src/item/iso.rs) · [容器测试](../crates/heif-core/tests/items/iso.rs) |
 | `decode_iso_gain_map`、`decode_iso_gain_map_with_threads` | 独立 `hvc1` 或单层 HEVC Grid 的单色 Y8，按增益图自身的旋转和镜像输出。带三星 HDR 辅助类型且只有一组参数的 8 位 4:2:0 网格取 Y 平面。目标亮度余量上限为 7 档。 | [解码](../crates/native/hdr/mod.rs) · [像素测试](../crates/heif-heic/tests/hdr.rs) |
 | `decode_iso_gain_map_rgb`、`decode_iso_gain_map_rgb_with_threads` | 三组参数，8 位独立 `hvc1` 或单层 HEVC Grid。按增益图自身方向输出紧排 RGB8 的 `RgbGainMap`。彩色图保留各通道，单色图把 Y 复制到三个通道。 | [解码](../crates/native/hdr/rgb.rs) · [方向与像素测试](../crates/heif-heic/tests/hdr.rs) |
-| `decode_iso_hdr`、`decode_iso_hdr_with_threads` | 无 Alpha 的 HEVC Grid 主图，8 位 sRGB、受支持的矩阵 ICC 或反向映射时的 8/10 位 PQ 和 10 位 BT.2020 HLG。一组参数用 Y8，三组参数用 RGB8。两图分别变换后支持等大、半宽半高、四分之一宽高。三组参数另支持严格同比的 1 至 4 倍缩放。只有标量路径允许四分之一高度向上对齐至偶数，且要求 gamma 为 1。另有下表所列华为标量缩放。 | [标量合成](../crates/native/hdr/mod.rs) · [逐通道合成](../crates/native/hdr/rgb.rs) |
+| `decode_iso_hdr`、`decode_iso_hdr_with_threads` | 无 Alpha 的独立 hvc1 或单层 HEVC Grid 主图，8 位 sRGB、受支持的矩阵 ICC 或反向映射时的 8/10 位 PQ 和 10 位 BT.2020 HLG。一组参数用 Y8，三组参数用 RGB8。两图分别变换后支持等大、半宽半高、四分之一宽高。三组参数另支持严格同比的 1 至 4 倍缩放。只有标量路径允许四分之一高度向上对齐至偶数，且要求 gamma 为 1。另有下表所列华为标量缩放。 | [标量合成](../crates/native/hdr/mod.rs) · [逐通道合成](../crates/native/hdr/rgb.rs) |
+| `decode_iso_hdr_rgba`、`decode_iso_hdr_rgba_with_options` | 保留独立位深的 Alpha，按原生码值反预乘，再线性化并施加增益，输出直通 RGBA16。Apple 路径另用 `decode_hdr_rgba`，限网格主图。 | [HEIC 透明 HDR](gain-alpha.zh-CN.md) · [Apple 原版对照](gain-alpha-apple.csv) |
 | `decode_iso_hdr_with_options`、`IsoHdrOptions` | 在同一范围内指定图块线程预算、显示亮度余量和输出原色。可在量化和裁剪前转换到 sRGB、Display P3 或 BT.2020 原色。显式指定输出原色时 `HdrPrimaries::from_grid` 按 NCLX 或限定的矩阵型 ICC 识别主图，拒绝未知或冲突的原色。 | [显示选项与原色](../crates/native/hdr/display.rs) · [像素与异常配置测试](../crates/heif-heic/tests/hdr/display.rs) |
 
 `use_base_colour_space = 1` 时在底图原色应用增益。正向合成要求主图亮度余量 0 档、文件目标亮度余量 `0 < H ≤ 7` 档和 `[-32, 32]` 范围内的对数增益。增益样本先双线性插值，再应用对应通道的 gamma、增益范围与两项偏移。默认保留主图原色并使用完整的 H 档。指定显示余量后取两者较小值 D，按 `D/H` 缩放对数增益，0 档直接使用线性化的 SDR 底图。输出为小端交错线性 RGB16，线性值为 `样本值 × HdrImage.headroom / 65535`，其中 `headroom` 为倍率 `2^D`。任意 ICC 输出配置和无增益图的通用色调映射仍未实现。
@@ -77,9 +79,11 @@ def report(tables, names):
 | Rust 接口 | 支持范围 | 限制 |
 |---|---|---|
 | `derive_iso_gain_map` | 从同尺寸、同原色、已对齐的 sRGB RGB8 和线性 RGB16 生成正向 Y8 或 RGB8 增益图。按块均值计算对数增益 | 各轴按 1、2 或 4 整除。没有自动配准、色调映射或反向参数估计 |
-| `encode_iso_gain_map` | 接受预先计算的单通道或三通道增益图。8 位 SDR 底图用于正向合成，10 位 BT.2020 PQ、HLG 底图用于反向合成。`IsoEncodeOptions` 分开选择主图和增益图的有损质量或无损模式 | 仅 HEIC。多块编码限无 Alpha 的 SDR 主图，图块宽高为至少 64 的偶数且须整除主图。默认按顺序编码各块和增益图。HDR 底图无损模式保留量化后的 4:2:0 样本 |
+| `encode_iso_gain_map` | 接受预先计算的单通道或三通道增益图。8 位 SDR 底图用于正向合成，10 位 BT.2020 PQ、HLG 底图用于反向合成。`IsoEncodeOptions` 分开选择主图和增益图的有损质量或无损模式 | 多块编码限 SDR 主图，图块宽高为至少 64 的偶数且须整除主图。默认按顺序编码各块和增益图。HDR 底图无损模式保留量化后的 4:2:0 样本 |
+| `encode_iso_gain_map_with_alpha`、`encode_iso_gain_map_with_alpha_and_tile_workers` | HEIC 和 AVIF 均接收直通底图。按 `IsoAlphaInput.mode` 在编码域预乘并设置关联。独立 Alpha 无损写入，增益样本保持不变 | 8/10/12 位全尺寸单色 Alpha。面向 libavif 解码时使用与底图相同的位深。[逐配置对照](gain-alpha.csv) |
 | `encode_iso_gain_map_with_tile_workers` | 在总线程预算内同时处理 1 至 4 个 SDR 图块，按行优先顺序写入。多列有损图块从原始 RGB 跨行读取，增益图独立处理 | 不能超过总线程数。HDR 底图仅支持 1 路。每块可用的编码器线程数量会影响码流，详见[双平台核验](heic-gain-fast.zh-CN.md) |
 | `IsoGainMapMetadata::to_tmap` | 将一组或三组参数写为 v0 有理数字段，检查有限值、符号、精度及增益范围 | 无 Apple XMP、厂商扩展或任意元数据写入 |
+| `mux_iso_gain_map_with_alpha`、`mux_iso_gain_map_grid_with_alpha` | 直接复用已编码的底图、增益图和单色 Alpha。按标记写入 `prem`，不改动码值 | 一张 Alpha 须覆盖整幅可见画布，调用方保证码值和标记一致 |
 | `mux_iso_gain_map`、`mux_iso_gain_map_grid` | 封装符合约束的 HEVC 单图或按行排列的已编码图块。写入可见 Grid 主图、隐藏增益图、独立备用 NCLX 及按底图和增益图排序的 `dimg` | 一次提交所有输入。最多 1000 项、100 个去重属性和 256 MiB。没有通用逐块编辑接口 |
 
 [交叉回读与实测](heic-gain-encode.zh-CN.md)使用 [C++ 对照](../benchmarks/heic-gain/reference.cc)调用 libheif v{VERSION} 的网格、编码、通用项目、属性与引用 API。对照程序自行生成 `tmap` 参数，原版可分别解码底图和增益图，HDR 合成由独立参考程序完成。双向解码要分别核对参数、主图、增益图与最终像素。计时输入为预计算的增益图，生成增益图不计入文件编码。对照文件的增益图可见，Rust 文件将它隐藏。原版可按 ID 单独读取隐藏增益图。上游通用网格测试和 C ABI 仍单列。

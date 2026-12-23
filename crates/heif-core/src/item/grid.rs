@@ -177,7 +177,7 @@ impl<'a> ImageIndex<'a> {
         self.grid_plane(id, false)
     }
 
-    // Some AVIF writers attach an alpha item to each colour tile instead
+    // Some writers attach an alpha item to each colour tile instead
     // of declaring a separate grid. Use the same ordered dimg positions,
     // extent budget and canvas descriptor for both planes. All tiles must
     // agree on whether colour is premultiplied.
@@ -233,10 +233,9 @@ impl<'a> ImageIndex<'a> {
             };
             if id != self.primary_id()
                 || has_alpha
-                || &tiles[pos].kind != b"av01"
                 || self
                     .item(mask)
-                    .is_none_or(|v| v.protected || &v.kind != b"av01" || v.is_thumbnail)
+                    .is_none_or(|v| v.protected || v.kind != tiles[pos].kind || v.is_thumbnail)
             {
                 return Err(Error::Unsupported("dependent grid tile"));
             }

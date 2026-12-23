@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Both decoders support opaque, single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Nested grids, grid apertures and per-tile transforms remain unsupported.
+Both decoders support single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Nested grids, grid apertures and per-tile transforms remain unsupported.
 
 ### Apple HEIC gain maps and HDR
 
@@ -84,7 +84,7 @@ fn read_iso(file: &[u8]) -> Result<heif_heic::HdrImage, heif_heic::DecodeError> 
 ```
 
 These entry points require HEIF `tmap` v0. They never substitute Apple XMP.
-The compositor takes an opaque HEVC grid. It accepts 8-bit sRGB bases and
+The RGB compositor takes an opaque HEVC image or single-level grid. It accepts 8-bit sRGB bases and
 [8/10-bit PQ or 10-bit BT.2020 HLG bases for reverse mapping](docs/heic-iso10.zh-CN.md). It reads one or three gain parameter sets.
 With three sets, use
 `decode_iso_gain_map_rgb` to obtain the oriented RGB8 map. Composition uses
@@ -97,6 +97,11 @@ has the same linear RGB16 layout as the Apple decoder. See the
 [RGB support and limits](docs/heic-iso-rgb.zh-CN.md),
 [RGB gain-map performance](docs/heic-rgb-fast.zh-CN.md) and the
 [local benchmark](benchmarks/heic-iso/README.md).
+
+For a base with alpha, call `heif_heic::decode_iso_hdr_rgba_with_options(&file, options)`
+or, for Apple gain maps on HEVC grids, `heif_heic::decode_hdr_rgba(&file)`.
+Both return straight linear RGBA16 with the same alpha semantics as AVIF below.
+See [transparent HEIC and AVIF validation](docs/gain-alpha.zh-CN.md).
 
 ### ISO 21496-1 gain maps in AVIF
 
@@ -159,6 +164,18 @@ as the primary image and hides the gain. HEIC hides the tone-map item.
 AVIF places it first in an `altr` group, followed by the base. The encoder
 accepts 8-bit gain samples only. It does not copy EXIF, XMP, ICC profiles
 or thumbnails from another file.
+
+To add coverage, pass a **straight** base and an `IsoAlphaInput` to
+`encode_iso_gain_map_with_alpha(base, gain, alpha, options)`. The mask
+covers the visible canvas and is stored losslessly. Use one byte per sample
+at 8 bits or little-endian words at 10 or 12 bits. For libavif interoperability
+match the mask depth to the base (8 for sRGB, 10 for PQ or HLG).
+`AlphaMode::Premultiplied` multiplies sRGB, PQ or HLG codes before chroma
+subsampling and records the association. It leaves the gain texture unchanged.
+For parallel SDR tiles use `encode_iso_gain_map_with_alpha_and_tile_workers`.
+The compressed-input functions `heif_core::mux_iso_gain_map_with_alpha`
+and `mux_iso_gain_map_grid_with_alpha` require pixels that already match
+the supplied flag. See the [example and reference comparisons](docs/gain-alpha.zh-CN.md).
 
 For compressed HEVC or AV1 inputs, `heif_core::mux_iso_gain_map` and
 `mux_iso_gain_map_grid` reuse the coded samples without decoding them.
@@ -607,6 +624,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 ## 中文入门
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
+
+[透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
 
 [AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

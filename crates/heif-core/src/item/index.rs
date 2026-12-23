@@ -374,7 +374,15 @@ impl<'a> ImageIndex<'a> {
         let mut prem = None;
         // Index by validated table position, never by a file-supplied ID.
         let mut linked = [false; MAX_ITEMS];
+        // Reuse of the same coded tile for both colour and coverage is
+        // supported only for AVIF. Record HEVC colour tile IDs separately.
+        let mut hevc_color = [false; MAX_ITEMS];
         for edge in self.references() {
+            if &edge.kind == b"dimg" && edge.from == id {
+                if let Some(pos) = self.position(edge.to) {
+                    hevc_color[pos] = &self.items[pos].kind == b"hvc1";
+                }
+            }
             if &edge.kind == b"prem" && edge.from == id && prem.replace(edge.to).is_some() {
                 return Err(Error::Invalid("duplicate prem reference"));
             }
@@ -408,7 +416,7 @@ impl<'a> ImageIndex<'a> {
         if prem.is_some() && prem != ids.alpha {
             return Err(Error::Invalid("premultiplied alpha reference"));
         }
-        // A gain map or an AV1 alpha image can itself be a grid.
+        // A gain map or an alpha image can itself be a grid.
         // Only classify its direct coded tiles. Never follow their extents
         // or recursively resolve dependencies when decoding the master.
         for edge in self.references() {
@@ -422,8 +430,9 @@ impl<'a> ImageIndex<'a> {
             };
             if &edge.kind == b"dimg"
                 && &self.items[pos].kind == b"grid"
-                && self.item(edge.to).is_some_and(|tile| {
-                    (Some(dependent) != ids.alpha || &tile.kind == b"av01")
+                && self.position(edge.to).is_some_and(|i| {
+                    let tile = &self.items[i];
+                    (Some(dependent) != ids.alpha || !hevc_color[i])
                         && !tile.protected
                         && !tile.is_auxiliary
                         && tile.id != id

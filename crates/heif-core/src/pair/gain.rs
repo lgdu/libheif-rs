@@ -2,7 +2,8 @@
 //! Assemble a HEIF ISO 21496-1 tone-mapped alternative. Never transform
 //! or reinterpret the compressed HEVC or AV1 samples.
 use super::{
-    HANDLER, Invalid, Limit, MAX_BYTES, PLANAR, Result, Source, Unsupported, atom, dimensions,
+    AV1_ALPHA, HANDLER, HEVC_ALPHA, Invalid, Limit, MAX_BYTES, PLANAR, Result, Source, Unsupported,
+    atom, dimensions,
 };
 use crate::{
     IsoGainMapMetadata, Nclx,
@@ -139,7 +140,7 @@ pub fn mux_iso_gain_map(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
-    mux(&[base], None, gain, metadata, alternate)
+    mux(&[base], None, gain, None, metadata, alternate)
 }
 
 /// Encode the item relationships for an ISO 21496-1 variant of a primary
@@ -164,13 +165,59 @@ pub fn mux_iso_gain_map_grid(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
-    mux(base_tiles, Some(size), gain, metadata, alternate)
+    mux(base_tiles, Some(size), gain, None, metadata, alternate)
+}
+
+/// Like [mux_iso_gain_map] with an independently coded alpha image. Alpha
+/// must be a canonical full-range monochrome file of the same codec and
+/// visible size as the base. Its depth (8, 10 or 12) is independent.
+/// Set `premultiplied` only for base samples already associated with alpha.
+/// The gain texture is unchanged and has no alpha of its own.
+pub fn mux_iso_gain_map_with_alpha(
+    base: &[u8],
+    gain: &[u8],
+    alpha: &[u8],
+    premultiplied: bool,
+    metadata: &IsoGainMapMetadata,
+    alternate: Nclx,
+) -> Result<Vec<u8>> {
+    mux(
+        &[base],
+        None,
+        gain,
+        Some((alpha, premultiplied)),
+        metadata,
+        alternate,
+    )
+}
+
+/// Like [mux_iso_gain_map_grid] with one alpha image covering the entire
+/// visible canvas. The requirements of [mux_iso_gain_map_with_alpha] apply.
+/// Right and bottom padding in HEIC alpha is clipped by a one-tile grid.
+pub fn mux_iso_gain_map_grid_with_alpha(
+    base_tiles: &[&[u8]],
+    size: Size,
+    gain: &[u8],
+    alpha: &[u8],
+    premultiplied: bool,
+    metadata: &IsoGainMapMetadata,
+    alternate: Nclx,
+) -> Result<Vec<u8>> {
+    mux(
+        base_tiles,
+        Some(size),
+        gain,
+        Some((alpha, premultiplied)),
+        metadata,
+        alternate,
+    )
 }
 
 fn mux(
     base_tiles: &[&[u8]],
     grid: Option<Size>,
     gain: &[u8],
+    alpha: Option<(&[u8], bool)>,
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
@@ -221,7 +268,20 @@ fn mux(
     {
         return Err(Unsupported("tmap image format"));
     }
-    let count = base_tiles.len() + 3 + usize::from(wrapped) - usize::from(direct);
+    let alpha = if let Some((file, premultiplied)) = alpha {
+        let mask = Source::parse(file)?;
+        if mask.kind != first.kind || mask.layout.chroma != 0 || mask.layout.visible != size {
+            return Err(Invalid("tone map alpha layout"));
+        }
+        check_size(dimensions(mask.fields.ispe, None)?)?;
+        Some((mask, premultiplied))
+    } else {
+        None
+    };
+    let alpha_count = alpha
+        .as_ref()
+        .map_or(0, |(mask, _)| 1 + usize::from(mask.fields.clap.is_some()));
+    let count = base_tiles.len() + 3 + usize::from(wrapped) - usize::from(direct) + alpha_count;
     if count > MAX_ITEMS {
         return Err(Limit);
     }
@@ -339,8 +399,53 @@ fn mux(
             props: [prop(b"ispe", &gain_canvas)?, gain_colour, gain_depth, 0],
         });
     }
-    let main = first.layout.chroma == 1 && first.layout.depth == 8 && gain.layout.chroma == 1;
-    write(&items, &properties, gid, wrapped, main)
+    // The alpha is attached to the primary, after all the tmap inputs so
+    // the base and gain item IDs and the ordered dimg pair remain stable.
+    let alpha_grid = descriptor(size, 1, 1);
+    let alpha_link = if let Some((mask, premultiplied)) = alpha {
+        let aux = 0x80 | prop(b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
+        let depth = prop(b"pixi", mask.fields.pixi)?;
+        let padded = mask.fields.clap.is_some();
+        // Drop the temporary colour profile. Attach essential auxC to
+        // the displayed alpha image, never to its padded source tile.
+        items.push(Item {
+            kind: codec,
+            packet: mask.packet,
+            props: [
+                prop(b"ispe", mask.fields.ispe)?,
+                depth,
+                0x80 | prop(config, mask.fields.config)?,
+                if padded { 0 } else { aux },
+            ],
+        });
+        if padded {
+            items.push(Item {
+                kind: b"grid",
+                packet: &alpha_grid,
+                props: [base_size, depth, aux, 0],
+            });
+        }
+        Some(AlphaLink {
+            id: items.len() as u16,
+            padded,
+            premultiplied,
+        })
+    } else {
+        None
+    };
+    debug_assert_eq!(items.len(), count);
+    // Monochrome HEVC alpha can require range extensions.
+    let main = first.layout.chroma == 1
+        && first.layout.depth == 8
+        && gain.layout.chroma == 1
+        && alpha_link.is_none();
+    write(&items, &properties, gid, wrapped, main, alpha_link)
+}
+
+struct AlphaLink {
+    id: u16,
+    padded: bool,
+    premultiplied: bool,
 }
 
 struct Item<'a> {
@@ -348,12 +453,24 @@ struct Item<'a> {
     packet: &'a [u8],
     props: [u8; 4],
 }
+
+impl Item<'_> {
+    fn associations(&self) -> &[u8] {
+        if self.props[3] == 0 {
+            &self.props[..3]
+        } else {
+            &self.props
+        }
+    }
+}
+
 fn write(
     items: &[Item<'_>],
     properties: &[(&[u8; 4], &[u8])],
     gid: u16,
     wrapped: bool,
     main: bool,
+    alpha: Option<AlphaLink>,
 ) -> Result<Vec<u8>> {
     let count = items.len() as u16;
     let av1 = items[usize::from(gid - 1)].kind == b"av01";
@@ -366,17 +483,25 @@ fn write(
             .filter(|&v| v <= MAX_BYTES)
             .ok_or(Limit)?;
     }
-    // One allocation for the header and the compressed packets. Only grid
-    // descriptors and tmap have three property associations instead of four.
+    // One allocation for the header and the compressed packets.
     let n = items.len();
     let iloc = 16 + 14 * n;
     let iinf = 14 + 21 * n;
-    let iref =
-        12 + usize::from(grid) * (12 + 2 * usize::from(gid - 2)) + 14 * usize::from(wrapped) + 16;
+    let alpha_refs = alpha.as_ref().map_or(0, |a| {
+        1 + usize::from(a.premultiplied) + usize::from(a.padded)
+    });
+    let iref = 12
+        + usize::from(grid) * (12 + 2 * usize::from(gid - 2))
+        + 14 * (usize::from(wrapped) + alpha_refs)
+        + 16;
     let ipco = properties
         .iter()
         .try_fold(8usize, |sum, p| sum.checked_add(8 + p.1.len()).ok_or(Limit))?;
-    let ipma = 16 + 7 * n - 1 - usize::from(grid) - usize::from(wrapped);
+    let ipma = 16
+        + items
+            .iter()
+            .map(|i| 3 + i.associations().len())
+            .sum::<usize>();
     let grpl = 36 * usize::from(av1);
     let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma + grpl;
     let length = (28 + meta + 8)
@@ -447,6 +572,22 @@ fn write(
                 out.extend(1u16.to_be_bytes());
                 out.extend((if wrapped { gid + 2 } else { gid }).to_be_bytes());
             });
+            if let Some(a) = alpha {
+                let mut link = |ty, from: u16, to: u16| {
+                    atom(out, ty, |out| {
+                        out.extend(from.to_be_bytes());
+                        out.extend(1u16.to_be_bytes());
+                        out.extend(to.to_be_bytes());
+                    });
+                };
+                if a.padded {
+                    link(b"dimg", a.id, a.id - 1);
+                }
+                link(b"auxl", a.id, 1);
+                if a.premultiplied {
+                    link(b"prem", 1, a.id);
+                }
+            }
         });
         atom(out, b"iprp", |out| {
             atom(out, b"ipco", |out| {
@@ -459,9 +600,9 @@ fn write(
                 out.extend(u32::from(count).to_be_bytes());
                 for (id, item) in (1u16..).zip(items) {
                     out.extend(id.to_be_bytes());
-                    let n = if item.props[3] == 0 { 3 } else { 4 };
-                    out.push(n as u8);
-                    out.extend(&item.props[..n]);
+                    let indices = item.associations();
+                    out.push(indices.len() as u8);
+                    out.extend(indices);
                 }
             });
         });

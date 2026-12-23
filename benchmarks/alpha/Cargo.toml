@@ -8,6 +8,7 @@ rust-version = "1.85"
 publish = false
 
 [dependencies]
+heif-core = { path = "../../crates/heif-core" }
 heif-avif = { path = "../../crates/heif-avif", features = ["encode"] }
 heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }
 heif-pixels = { path = "../../crates/heif-pixels" }
@@ -15,3 +16,7 @@ heif-pixels = { path = "../../crates/heif-pixels" }
 [[bin]]
 name = "alpha-check"
 path = "check.rs"
+
+[[bin]]
+name = "gain-alpha"
+path = "gain.rs"

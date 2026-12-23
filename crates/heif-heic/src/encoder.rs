@@ -12,8 +12,9 @@ use std::{
 #[path = "../../native/gain_encode.rs"]
 mod gain;
 pub use gain::{
-    DerivedIsoGainMap, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode_iso_gain_map, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
 };
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
@@ -86,7 +87,7 @@ pub fn encode_hdr_with_threads(
     threads: u32,
 ) -> Result<Vec<u8>, EncodeError> {
     encode_input(
-        Input::Hdr(input, source, transfer),
+        Input::Hdr(input, source, transfer, None),
         input.width,
         input.height,
         mode,
@@ -324,7 +325,12 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
 enum Input<'a> {
     Rgb(&'a [u8]),
     RgbStrided(&'a [u8], usize),
-    Hdr(&'a crate::HdrImage, crate::HdrPrimaries, crate::HdrTransfer),
+    Hdr(
+        &'a crate::HdrImage,
+        crate::HdrPrimaries,
+        crate::HdrTransfer,
+        Option<IsoAlphaInput<'a>>,
+    ),
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format),
     Planar(&'a [u8], Format),
@@ -492,12 +498,12 @@ fn encode_input(
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
     let alpha = matches!(input, Input::Alpha(..));
     let (format, color, pixels) = match &mut input {
-        Input::Hdr(image, source, transfer) => {
+        Input::Hdr(image, source, transfer, coverage) => {
             let signal = match transfer {
                 crate::HdrTransfer::Pq => 16,
                 crate::HdrTransfer::Hlg => 18,
             };
-            let frame = hdr::convert(image, *source, *transfer, w, h)?;
+            let frame = hdr::convert(image, *source, *transfer, *coverage, w, h)?;
             (Format::I420p10, Color::Hdr(signal), Ok(Cow::Owned(frame)))
         }
         Input::InPlace(data, format) => {

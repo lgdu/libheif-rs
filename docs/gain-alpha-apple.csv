@@ -1,0 +1,9 @@
+gain_layout,width,height,alpha_bits,prem,native_alpha,gain_y8,compat_rgba8,compat_rgba10_le,hdr_1_vs_4,hdr_alpha16,hdr_rgb16_max_abs
+coded,224,160,8,0,exact,exact,exact,exact,exact,exact,1
+coded,224,160,8,1,exact,exact,exact,exact,exact,exact,1
+coded,224,160,12,0,exact,exact,exact,exact,exact,exact,1
+coded,224,160,12,1,exact,exact,exact,exact,exact,exact,1
+grid,160,224,8,0,exact,exact,exact,exact,exact,exact,1
+grid,160,224,8,1,exact,exact,exact,exact,exact,exact,1
+grid,160,224,12,0,exact,exact,exact,exact,exact,exact,1
+grid,160,224,12,1,exact,exact,exact,exact,exact,exact,1

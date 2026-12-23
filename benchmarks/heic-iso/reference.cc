@@ -1283,9 +1283,7 @@ void emit(const void* data, size_t bytes) {
     if (std::fwrite(data, 1, bytes, stdout) != bytes) throw Error("output failed");
 }
 
-#ifdef AVIF_GAIN_REFERENCE
 #include "../avif-gain/alpha-hdr.inc"
-#endif
 
 void run(int workers, std::string_view mode, bool oppo, bool huawei, bool display, int signal) {
     auto input = input_file();
@@ -1305,6 +1303,7 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
     auto context = own(heif_context_alloc(), heif_context_free);
     if (workers == 1) heif_context_set_max_decoding_threads(context.get(), 0);
     if (workers == 2) heif_context_set_max_decoding_threads(context.get(), 2);
+    if (workers == 4 && mode == "verify-alpha") heif_context_set_max_decoding_threads(context.get(), 4);
     check(heif_context_read_from_memory_without_copy(context.get(), input.data(),
                                                      input_length, nullptr));
     heif_image_handle* raw = nullptr;
@@ -1312,10 +1311,10 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
     auto base = own(raw, heif_image_handle_release);
     const int depth = heif_image_handle_get_luma_bits_per_pixel(raw);
 #ifdef AVIF_GAIN_REFERENCE
-    if (mode != "native-alpha" && heif_image_handle_is_premultiplied_alpha(raw))
+    if (mode != "native-alpha" && mode != "verify-alpha" && heif_image_handle_is_premultiplied_alpha(raw))
         throw Error("expected straight colour");
 #else
-    if (heif_image_handle_has_alpha_channel(raw))
+    if (mode != "verify-alpha" && heif_image_handle_has_alpha_channel(raw))
         throw Error("expected opaque source");
 #endif
     if (depth != 8 && (oppo || huawei || depth != 10))
@@ -1401,12 +1400,10 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
         }
         return;
     }
-#ifdef AVIF_GAIN_REFERENCE
-    if (mode == "native-alpha") {
-        check_alpha_hdr(raw, decode_map(), m, workers);
+    if (mode == "native-alpha" || mode == "verify-alpha") {
+        check_alpha_hdr(raw, decode_map(), m, workers, mode == "verify-alpha");
         return;
     }
-#endif
     const bool rgba = mode == "rgba" || mode == "rgba-time";
     auto rgb = decode(raw, nullptr, Luma420::Standard, rgba);
     auto map = decode_map();
@@ -1440,6 +1437,8 @@ int main(int argc, char** argv) try {
 #else
     constexpr bool rgba = false;
 #endif
+    const bool verify = mode == "display-verify-alpha";
+    display |= verify;
     if (display) mode.remove_prefix(8);
     const int signal = mode == "pq-hdr" || mode == "pq-time" ? 16 :
                        mode == "hlg-hdr" || mode == "hlg-time" ? 18 : 0;
@@ -1449,9 +1448,23 @@ int main(int argc, char** argv) try {
     if (oppo) mode.remove_prefix(5);
     if (huawei) mode.remove_prefix(7);
     if ((n != "1" && n != "2" && n != "4") ||
-        (!rgba && mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb" && mode != "meta"))
+        (!verify && !rgba && mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb" && mode != "meta"))
         throw Error("invalid argument");
+    if (verify && (std::strcmp(heif_get_version(), "1.23.7") || heif_get_version_number() != LIBHEIF_NUMERIC_VERSION))
+        throw Error("expected libheif 1.23.7");
     check(heif_init(nullptr));
+#ifndef AVIF_GAIN_REFERENCE
+    if (verify) {
+        const heif_decoder_descriptor* codecs[16];
+        const int count = heif_get_decoder_descriptors(heif_compression_HEVC, codecs, 16);
+        bool found = false;
+        for (int i = 0; i < count; ++i) {
+            const char* id = heif_decoder_descriptor_get_id_name(codecs[i]);
+            if (id && !std::strcmp(id, "libde265")) found = true;
+        }
+        if (!found) throw Error("missing libde265 decoder");
+    }
+#endif
     run(n.front() - '0', mode, oppo, huawei, display || signal, signal);
     heif_deinit();
     if (std::fflush(stdout)) throw Error("flush failed");

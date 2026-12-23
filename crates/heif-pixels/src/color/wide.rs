@@ -71,6 +71,16 @@ impl PlaneView<'_> {
         self.wide_image(format, RenderMode::Avif)
     }
 
+    /// Use the conversion order for stored alpha even when the coverage
+    /// will be attached after assembling the independently tiled RGBA grid.
+    #[doc(hidden)]
+    pub fn to_wide_rgba_color(&self, format: WideFormat) -> Result<WideImage, PixelError> {
+        if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
+            return Err(PixelError::Layout);
+        }
+        self.wide_image(format, RenderMode::StoredAlpha)
+    }
+
     /// Render wide RGBA with [`AlphaPrecision::Preserve`].
     /// For stored alpha libheif can select a different color conversion
     /// order than for an opaque image with synthetic full coverage.
@@ -89,12 +99,10 @@ impl PlaneView<'_> {
         alpha: &PlaneView<'_>,
         precision: AlphaPrecision,
     ) -> Result<WideImage, PixelError> {
-        if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe)
-            || (self.width(), self.height()) != (alpha.width(), alpha.height())
-        {
+        if (self.width(), self.height()) != (alpha.width(), alpha.height()) {
             return Err(PixelError::Layout);
         }
-        let mut image = self.wide_image(format, RenderMode::StoredAlpha)?;
+        let mut image = self.to_wide_rgba_color(format)?;
         let step = alpha.format().bytes_per_sample();
         for (y, row) in image
             .bytes
@@ -168,7 +176,7 @@ impl PlaneView<'_> {
 }
 
 impl AlphaPrecision {
-    /// Shared by native rows and assembled AVIF grids. The input RGB words
+    /// Shared by native rows and assembled grids. The input RGB words
     /// already use the renderer's depth. Rescale them only when a 12-bit
     /// mask requires wider output, while writing alpha in the same pass.
     #[doc(hidden)]

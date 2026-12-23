@@ -20,10 +20,16 @@
 //! Use [`RgbaImage::convert_alpha`] or [`WideImage::convert_alpha`] to switch
 //! between straight and premultiplied codes after decoding. Native planes
 //! retain the original values and each plane's own precision.
+//!
+//! For linear HDR with alpha, use [`decode_iso_hdr_rgba_with_options`]
+//! for ISO 21496-1 or [`decode_hdr_rgba`] for an Apple gain map. Both
+//! unassociate encoded RGB before applying transfer and gain.
 
 use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
 
+#[path = "../../native/alpha_grid.rs"]
+mod alpha_grid;
 mod aperture;
 #[cfg(feature = "encode")]
 #[path = "../../native/encode_rgba.rs"]
@@ -40,11 +46,12 @@ pub use encode_rgba::{
 mod thumbnail;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
-    encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
-    planar_input_capacity,
+    DerivedIsoGainMap, EncodeError, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput,
+    derive_iso_gain_map, encode, encode_hdr_with_threads, encode_iso_gain_map,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
+    encode_planar_with_threads, encode_with_threads, planar_input_capacity,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
@@ -65,10 +72,12 @@ pub use hdr::oppo::{
     decode_oppo_hdr_with_threads,
 };
 pub use hdr::{
-    GainMap, HdrImage, HdrPrimaries, HdrTransfer, IccLut, IsoHdrOptions, RgbGainMap, base_transfer,
-    decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_with_threads,
-    decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
-    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions, RgbGainMap,
+    base_transfer, decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba,
+    decode_hdr_rgba_with_threads, decode_hdr_with_threads, decode_icc_bt2020_with_threads,
+    decode_iso_gain_map, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
+    decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_rgba,
+    decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
     decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
 mod hevc;
@@ -375,7 +384,29 @@ fn with_tile<T>(
 }
 
 fn iso_base<'a>(index: &ImageIndex<'a>) -> Result<heif_core::Grid<'a>, DecodeError> {
-    index.grid().map_err(DecodeError::Container)
+    let mut base = index.iso_primary_grid().map_err(DecodeError::Container)?;
+    apply_coded_aperture(index, &mut base)?;
+    Ok(base)
+}
+
+// A single coded input is presented as a synthetic one-tile grid. Move
+// its crop back onto the decoder view so width and height describe the
+// visible canvas before rotation. Real grid apertures remain unsupported.
+fn apply_coded_aperture(
+    index: &ImageIndex<'_>,
+    grid: &mut heif_core::Grid<'_>,
+) -> Result<(), DecodeError> {
+    if grid.clean_aperture.is_some() && grid.tiles.len() == 1 && grid.tiles[0].id == grid.id {
+        // Reject clap after orientation. The HEVC plane view crops first.
+        index
+            .coded_orientation(grid.id)
+            .map_err(DecodeError::Container)?;
+        let tile = &mut grid.tiles[0];
+        tile.clean_aperture = grid.clean_aperture.take();
+        let visible = aperture::Area::from_item(tile, tile_format(tile)?)?;
+        (grid.width, grid.height) = (visible.width, visible.height);
+    }
+    Ok(())
 }
 
 fn prepare_coded<'a>(

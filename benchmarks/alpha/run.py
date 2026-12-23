@@ -177,7 +177,7 @@ def main():
     env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, [
         str(prefix/'lib'), env.get('LD_LIBRARY_PATH')]))
     subprocess.run(['cargo', 'build', '--manifest-path', HERE/'Cargo.toml', '--target-dir', TARGET,
-                    '--offline', '--locked'], check=True, env=env)
+                    '--offline', '--locked', '--bin', 'alpha-check'], check=True, env=env)
     rust = TARGET/'debug/alpha-check'
     original = TARGET/'reference'
     subprocess.run([env.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',

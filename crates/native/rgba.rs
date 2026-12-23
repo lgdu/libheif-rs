@@ -119,9 +119,7 @@ fn packed_rgba(
     timing: Option<&mut Timing>,
 ) -> Result<RgbaImage, DecodeError> {
     let index = alpha_index(data, threads)?;
-    #[cfg(heif_av1)]
     let mut timing = timing;
-    #[cfg(heif_av1)]
     if let Some(result) =
         crate::alpha_grid::rgba8(&index, id, threads, precision, timing.as_deref_mut())?
     {
@@ -447,7 +445,6 @@ fn wide_rgba(
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
     let index = alpha_index(data, threads)?;
-    #[cfg(heif_av1)]
     if let Some(result) = crate::alpha_grid::wide(&index, id, threads, format, precision)? {
         return Ok(result);
     }

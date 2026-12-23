@@ -30,7 +30,6 @@ pub mod oppo;
 mod output;
 mod scalar;
 pub use output::HdrTransfer;
-#[cfg(heif_av1)]
 mod alpha;
 #[cfg(heif_av1)]
 mod libavif;
@@ -40,11 +39,12 @@ mod precise;
 mod rgb;
 #[cfg(heif_av1)]
 mod rgb10;
-#[cfg(heif_av1)]
 pub use alpha::{
     HdrRgbaImage, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options,
     decode_iso_hdr_rgba_with_threads,
 };
+#[cfg(not(heif_av1))]
+pub use alpha::{decode_hdr_rgba, decode_hdr_rgba_with_threads};
 pub use rgb::{RgbGainMap, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads};
 #[cfg(heif_av1)]
 pub use rgb10::{Rgb10GainMap, decode_iso_gain_map_rgb10_with_threads};
@@ -202,12 +202,18 @@ pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
 #[cfg(not(heif_av1))]
 pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
     let index = index(data, threads)?;
-    let map = gain(&index, threads)?;
+    let base = Base::new(index.grid().map_err(Container)?, threads);
+    render_apple(&index, base)
+}
+
+#[cfg(not(heif_av1))]
+fn render_apple(index: &ImageIndex<'_>, base: Base<'_>) -> Result<HdrImage> {
+    let map = gain(index, base.threads)?;
     let headroom = map
         .headroom
         .ok_or(Unsupported("missing Apple HDR headroom"))?;
     let compositor = Compositor::new(&map, headroom);
-    Base::new(index.grid().map_err(Container)?, threads).srgb(headroom, &compositor)
+    base.srgb(headroom, &compositor)
 }
 
 /// Decode the Y8 input selected by the primary image's ISO
@@ -298,7 +304,7 @@ fn iso_gain(
 }
 
 /// Reconstruct linear RGB16 at the full alternate headroom of a version-0
-/// ISO 21496-1 tone map. Supports 8-bit sRGB grids and coded AVIF bases,
+/// ISO 21496-1 tone map. Supports 8-bit sRGB grids and coded bases,
 /// reverse mapping from 8/10-bit PQ and 10-bit BT.2020 HLG. PQ and HLG
 /// use 203 cd/m² reference white. HLG uses a 1000 cd/m² reference display.
 /// AVIF also supports 10-bit sRGB-transfer bases and full-resolution
@@ -416,7 +422,6 @@ fn compose_mono(
 struct Base<'a> {
     grid: heif_core::Grid<'a>,
     threads: u32,
-    #[cfg(heif_av1)]
     premultiplied: Option<&'a heif_pixels::Output>,
 }
 
@@ -425,7 +430,6 @@ impl<'a> Base<'a> {
         Self {
             grid,
             threads,
-            #[cfg(heif_av1)]
             premultiplied: None,
         }
     }
@@ -441,9 +445,7 @@ impl<'a> Base<'a> {
     }
 
     fn render(self, headroom: f32, compositor: &dyn Compose) -> Result<HdrImage> {
-        #[cfg(heif_av1)]
         let adapter;
-        #[cfg(heif_av1)]
         let compositor = if let Some(alpha) = self.premultiplied {
             adapter = alpha::Unassociate { alpha, compositor };
             &adapter as &dyn Compose

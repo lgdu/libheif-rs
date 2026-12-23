@@ -28,6 +28,7 @@ pub use item::{
 };
 pub use pair::{
     ImageCollection, mux_alpha, mux_collection, mux_images, mux_iso_gain_map,
-    mux_iso_gain_map_grid, mux_thumbnail,
+    mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_with_alpha,
+    mux_thumbnail,
 };
 pub use single::{SingleImage, SingleImageWriter};

@@ -93,6 +93,7 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
     locate(B, &[(len, 1), (len + 3, 1)]);
     locate(ROOT, &[(0, len)]);
     locate(A, &[(len + 1, 2)]);
+    locate(AUX, &[(len + 4, 2)]);
     let meta = atom(
         b"meta",
         &[
@@ -106,7 +107,7 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
             ),
             &atom(
                 b"iloc",
-                &[&[2, 0, 0, 0, 0x44, 0], &3u32.to_be_bytes(), &locations],
+                &[&[2, 0, 0, 0, 0x44, 0], &4u32.to_be_bytes(), &locations],
             ),
             &atom(
                 b"iprp",
@@ -118,7 +119,7 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
                     ),
                 ],
             ),
-            &atom(b"idat", &[descriptor, b"BAAB"]),
+            &atom(b"idat", &[descriptor, b"BAABCC"]),
         ],
     );
     [atom(b"ftyp", &[b"heic\0\0\0\0mif1heic"]), meta].concat()
@@ -198,6 +199,52 @@ fn classifies_alpha_and_declines_dependent_tiles() {
         [aux.clone(), aux].concat(),
     ] {
         assert!(Grid::parse(&fixture(SMALL, &TILES, &extra)).is_err());
+    }
+}
+
+#[test]
+fn hevc_per_tile_masks_require_a_single_codec_and_uniform_association() {
+    let mut refs = link(b"auxl", AUX, &[A, B]);
+    for associated in [false, true] {
+        if associated {
+            refs.extend(link(b"prem", A, &[AUX]));
+            let mixed = fixture(SMALL, &TILES, &refs);
+            assert_eq!(
+                Grid::parse(&mixed).unwrap_err(),
+                ItemError::Unsupported("mixed grid alpha association")
+            );
+            refs.extend(link(b"prem", B, &[AUX]));
+        }
+        let file = fixture(SMALL, &TILES, &refs);
+        let index = ImageIndex::parse(&file).unwrap();
+        let color = index.grid().unwrap();
+        assert!(color.has_alpha);
+        let coverage = index.heic_alpha_grid().unwrap().unwrap();
+        assert!(!coverage.has_alpha && !coverage.has_auxiliary);
+        assert_eq!(coverage.orientation, color.orientation);
+        assert_eq!(coverage.tiles.len(), TILES.len());
+        assert!(
+            coverage
+                .tiles
+                .iter()
+                .all(|t| t.id == AUX && t.data.as_ref() == b"CC")
+        );
+        assert!(index.avif_alpha_grid().is_err());
+
+        // The second coded entry in iinf is AUX.
+        let mut mixed = file;
+        let pos = mixed
+            .windows(4)
+            .enumerate()
+            .filter(|(_, v)| *v == b"hvc1")
+            .nth(1)
+            .unwrap()
+            .0;
+        mixed[pos..pos + 4].copy_from_slice(b"av01");
+        assert_eq!(
+            Grid::parse(&mixed).unwrap_err(),
+            ItemError::Unsupported("dependent grid tile")
+        );
     }
 }
 
