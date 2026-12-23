@@ -60,7 +60,25 @@ impl Transform {
         top: usize,
         src: &Output,
     ) {
-        let (w, h) = (src.width as usize, src.height as usize);
+        self.blit_pixels::<N>(
+            band,
+            stride,
+            left,
+            top,
+            (src.width as usize, src.height as usize),
+            &src.bytes,
+        );
+    }
+
+    pub(super) fn blit_pixels<const N: usize>(
+        self,
+        band: &mut [u8],
+        stride: usize,
+        left: usize,
+        top: usize,
+        (w, h): (usize, usize),
+        bytes: &[u8],
+    ) {
         let (x, y) = if self.transpose {
             (left + top, 0)
         } else {
@@ -77,7 +95,6 @@ impl Transform {
         } else {
             y
         };
-        let bytes = &src.bytes;
         for row in 0..height {
             let dy = if self.flip_y { height - row - 1 } else { row };
             let start = (y + dy) * stride + x * N;
@@ -179,6 +196,8 @@ pub(super) fn check_neutral(
 pub(super) enum Target<'a> {
     Rgb,
     Gain(Luma),
+    #[cfg(heif_av1)]
+    Alpha,
     RgbGain,
     Wide(crate::WideFormat),
     Hdr(&'a dyn Compose),
@@ -291,6 +310,11 @@ impl Canvas<'_> {
                     width: w,
                     format,
                 };
+                let planar_output = match self.target {
+                    #[cfg(heif_av1)]
+                    Target::Alpha => true,
+                    _ => matches!(self.target, Target::Gain(_)),
+                };
                 let rgb = if let Some(layout) = wide {
                     let view = crate::PlaneView::new(&strip, w as u32, sh as u32, color, format);
                     let image = view.to_wide_rgb(layout)?;
@@ -310,12 +334,15 @@ impl Canvas<'_> {
                         w as u32,
                         sh as u32,
                         color,
-                        matches!(self.target, Target::Gain(_)),
-                        // A scalar gain map may be coded
-                        // as 4:2:0. Copy plane 0 verbatim, with no YUV
-                        // conversion and no packed chroma bytes in the strip.
-                        if matches!(self.target, Target::Gain(_)) {
-                            Format::I400
+                        planar_output,
+                        // Scalar gain and coverage read plane zero, even
+                        // for a tile shared with the colour grid.
+                        if planar_output {
+                            match format.bit_depth() {
+                                10 => Format::I400p10,
+                                12 => Format::I400p12,
+                                _ => Format::I400,
+                            }
                         } else {
                             format
                         },
@@ -336,6 +363,16 @@ impl Canvas<'_> {
                             self.layout
                                 .blit::<8>(&mut out, self.stride, left, first, &rgb)
                         }
+                    }
+                    #[cfg(heif_av1)]
+                    Target::Alpha if format.bit_depth() > 8 => {
+                        self.layout
+                            .blit::<2>(&mut out, self.stride, left, first, &rgb)
+                    }
+                    #[cfg(heif_av1)]
+                    Target::Alpha => {
+                        self.layout
+                            .blit::<1>(&mut out, self.stride, left, first, &rgb)
                     }
                     Target::Gain(_) => {
                         self.layout
@@ -573,6 +610,8 @@ pub(super) fn render(
     let (width, height) = layout.axes(grid.width as usize, grid.height as usize);
     let (_, band_height) = layout.axes(first.width as usize, first.height as usize);
     let bpp = match target {
+        #[cfg(heif_av1)]
+        Target::Alpha => format.bytes_per_sample(),
         Target::RgbGain if format.bit_depth() != 8 => return Err(Unsupported("gain map depth")),
         Target::Rgb | Target::RgbGain => 3,
         Target::Gain(_) if format == Format::I400 => 1,

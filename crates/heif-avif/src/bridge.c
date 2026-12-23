@@ -11,7 +11,7 @@
 typedef struct {
     const uint8_t *planes[3];
     ptrdiff_t stride[2];
-    int width, height, depth, layout, chroma_position;
+    int width, height, depth, profile, spatial_id, layout, chroma_position;
     int primaries, transfer, matrix, full_range;
 } Frame;
 
@@ -20,11 +20,37 @@ static void borrowed(const uint8_t *data, void *cookie) {
     (void)cookie;
 }
 
+// Check the configuration OBU in isolation, without relying on dav1d's
+// preference for the last sequence header in a complete packet.
+int heif_rs_still_422p12(const uint8_t *bytes, size_t size, unsigned width, unsigned height) {
+    Dav1dSequenceHeader seq;
+    return !dav1d_parse_sequence_header(&seq, bytes, size) &&
+           seq.still_picture && seq.reduced_still_picture_header &&
+           seq.profile == 2 && seq.hbd == 2 && !seq.monochrome &&
+           seq.layout == DAV1D_PIXEL_LAYOUT_I422 && seq.ss_hor && !seq.ss_ver &&
+           (unsigned)seq.max_width == width && (unsigned)seq.max_height == height;
+}
+
+// Full sequence headers may leave still_picture unset. A progressive
+// image can use inter prediction from a lower spatial layer in the same
+// temporal unit. Never accept a partial packet ending at a lower layer.
+static int image_frame(const Dav1dPicture *picture) {
+    const Dav1dFrameHeader *hdr = picture->frame_hdr;
+    if (!hdr || !hdr->show_frame || hdr->show_existing_frame ||
+        hdr->temporal_id != 0 || (unsigned)hdr->spatial_id >= 4) return 0;
+    const unsigned idc = picture->seq_hdr->operating_points[0].idc;
+    if (!idc) return hdr->frame_type == DAV1D_FRAME_TYPE_KEY && hdr->spatial_id == 0;
+    // One temporal layer, contiguous spatial layers through spatial_id.
+    if ((idc & 255) != 1 || (idc >> 8) != (2u << hdr->spatial_id) - 1) return 0;
+    return hdr->frame_type == DAV1D_FRAME_TYPE_KEY ||
+           (hdr->frame_type == DAV1D_FRAME_TYPE_INTER && hdr->spatial_id > 0);
+}
+
 // Return a layout code independent of dav1d's enum values. The AV1
 // sequence flags and the decoded picture must agree before Rust sees rows.
 static int picture_layout(const Dav1dPicture *picture) {
     const Dav1dSequenceHeader *seq = picture->seq_hdr;
-    if (!seq || !seq->still_picture || seq->layout != picture->p.layout ||
+    if (!seq || !image_frame(picture) || seq->layout != picture->p.layout ||
         seq->hbd > 2 || picture->p.bpc != 8 + 2 * seq->hbd ||
         seq->monochrome != (picture->p.layout == DAV1D_PIXEL_LAYOUT_I400)) {
         return 0;
@@ -34,7 +60,8 @@ static int picture_layout(const Dav1dPicture *picture) {
     const int twelve_bit = seq->hbd == 2;
     switch (picture->p.layout) {
     case DAV1D_PIXEL_LAYOUT_I400:
-        return seq->profile == (twelve_bit ? 2 : 0) && seq->ss_hor && seq->ss_ver ? 400 : 0;
+        return (seq->profile == 2 || (!twelve_bit && seq->profile == 0)) &&
+               seq->ss_hor && seq->ss_ver ? 400 : 0;
     case DAV1D_PIXEL_LAYOUT_I420:
         return seq->profile == (twelve_bit ? 2 : 0) && seq->ss_hor && seq->ss_ver ? 420 : 0;
     case DAV1D_PIXEL_LAYOUT_I422:
@@ -121,6 +148,20 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     }
     if (status < 0) goto close;
     const int layout = picture_layout(&picture);
+    // Even a packet starting with a still sequence could include a second
+    // displayable frame. Drain before handing any pixels to the visitor.
+    if (layout) {
+        Dav1dPicture extra = {0};
+        int next;
+        NATIVE(next = dav1d_get_picture(ctx, &extra));
+        if (next != DAV1D_ERR(EAGAIN)) {
+            if (!next) {
+                NATIVE(dav1d_picture_unref(&extra));
+            }
+            status = next < 0 ? -1 : 1;
+            goto release;
+        }
+    }
     if (target && (target->used != 1 || picture.allocator_data != target ||
                    picture.stride[0] != target->stride[0] ||
                    picture.stride[1] != target->stride[1] ||
@@ -135,13 +176,15 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
             {picture.data[0], layout == 400 ? NULL : picture.data[1],
              layout == 400 ? NULL : picture.data[2]},
             {picture.stride[0], layout == 400 ? 0 : picture.stride[1]},
-            picture.p.w, picture.p.h, picture.p.bpc, layout, seq->chr,
+            picture.p.w, picture.p.h, picture.p.bpc, seq->profile,
+            picture.frame_hdr->spatial_id, layout, seq->chr,
             seq->pri, seq->trc, seq->mtrx, seq->color_range
         };
         visit(state, &frame);
     } else {
         status = 1;
     }
+release:
     NATIVE(dav1d_picture_unref(&picture));
 close:
     NATIVE(dav1d_close(&ctx));

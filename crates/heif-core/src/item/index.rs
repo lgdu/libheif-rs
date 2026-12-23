@@ -196,6 +196,11 @@ impl<'a> ImageIndex<'a> {
                 .ok_or(Error::Invalid("reference source"))?;
             let thumbnail = &child.kind == b"thmb";
             let auxiliary = &child.kind == b"auxl";
+            // Preserve an auxiliary linked to the colour image even if
+            // the writer also lists an Exif item in the same auxl group.
+            let shared = auxiliary
+                && &self.items[source].kind == b"av01"
+                && group.edges().any(|e| e.to == self.primary_id);
             for edge in group.edges() {
                 if edge.from == edge.to {
                     return Err(Error::Invalid("self reference"));
@@ -205,7 +210,9 @@ impl<'a> ImageIndex<'a> {
                     .ok_or(Error::Invalid("reference target"))?;
                 // A tone-mapped rendition can share auxiliary images with
                 // its base image. Do not expose tmap as a decodable master.
-                let valid_target = target.is_image || (auxiliary && &target.kind == b"tmap");
+                let valid_target = target.is_image
+                    || (auxiliary && &target.kind == b"tmap")
+                    || (shared && &target.kind == b"Exif");
                 if (thumbnail || auxiliary) && (!self.items[source].is_image || !valid_target) {
                     if auxiliary
                         && edge.to == self.primary_id
@@ -332,9 +339,13 @@ impl<'a> ImageIndex<'a> {
         // Colour and orientation belong to the auxiliary, not the master.
         // Validate its ICC property without applying it to the primary.
         let mut extra = super::grid::GridProperties::default();
-        PrimaryItem::from_properties(self.meta, id, item.kind, Some(&mut extra))?
-            .auxiliary_type
-            .ok_or(Error::Missing("auxiliary type"))
+        let props = PrimaryItem::read_properties(self.meta, id, item.kind, Some(&mut extra))?;
+        if props.width == 0
+            && !(&item.kind == b"av01" && props.auxiliary_type.is_some_and(is_alpha_type))
+        {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        props.auxiliary_type.ok_or(Error::Missing("auxiliary type"))
     }
 
     /// The alpha child of `id`, if present. Typed lookups validate all direct
@@ -397,7 +408,7 @@ impl<'a> ImageIndex<'a> {
         if prem.is_some() && prem != ids.alpha {
             return Err(Error::Invalid("premultiplied alpha reference"));
         }
-        // A non-alpha auxiliary (e.g. a gain map) can itself be a grid.
+        // A gain map or an AV1 alpha image can itself be a grid.
         // Only classify its direct coded tiles. Never follow their extents
         // or recursively resolve dependencies when decoding the master.
         for edge in self.references() {
@@ -411,9 +422,9 @@ impl<'a> ImageIndex<'a> {
             };
             if &edge.kind == b"dimg"
                 && &self.items[pos].kind == b"grid"
-                && Some(dependent) != ids.alpha
                 && self.item(edge.to).is_some_and(|tile| {
-                    !tile.protected
+                    (Some(dependent) != ids.alpha || &tile.kind == b"av01")
+                        && !tile.protected
                         && !tile.is_auxiliary
                         && tile.id != id
                         && matches!(&tile.kind, b"hvc1" | b"av01")
@@ -483,7 +494,40 @@ impl<'a> ImageIndex<'a> {
     /// or composited. The caller must still check the codec and transforms.
     pub fn resolve(&self, id: u32) -> Result<PrimaryItem<'a>> {
         let item = self.image(id)?;
-        PrimaryItem::resolve(self.file, self.meta, id as usize, item.kind)
+        match PrimaryItem::resolve(self.file, self.meta, id as usize, item.kind) {
+            Err(Error::Missing("primary dimensions"))
+                if item.is_auxiliary && &item.kind == b"av01" =>
+            {
+                self.legacy_av1_alpha(id)
+            }
+            result => result,
+        }
+    }
+
+    // Older AVIF writers omitted ispe on the single attached alpha.
+    // Only inherit a direct coded master's dimensions. The AV1 decoder
+    // must still validate the decoded monochrome picture against them.
+    fn legacy_av1_alpha(&self, id: u32) -> Result<PrimaryItem<'a>> {
+        let master = self.image(self.primary_id)?;
+        let mut links = self
+            .references()
+            .filter(|r| r.from == id && &r.kind == b"auxl");
+        if &master.kind != b"av01"
+            || links.next().is_none_or(|r| r.to != master.id)
+            || links.next().is_some()
+            || self.alpha_image_id(master.id)? != Some(id)
+        {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        let base = PrimaryItem::from_properties(self.meta, master.id, master.kind, None)?;
+        let mut item = PrimaryItem::read_properties(self.meta, id, *b"av01", None)?;
+        if !matches!(item.av1_config, Some([0x81, _, layout, _, ..]) if layout & 0x10 != 0) {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        item.width = base.width;
+        item.height = base.height;
+        item.data = super::item_data(self.file, self.meta, id as usize, super::MAX_ITEM_BYTES)?;
+        Ok(item)
     }
 
     fn image(&self, id: u32) -> Result<&ItemInfo> {

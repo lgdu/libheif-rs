@@ -68,6 +68,9 @@ pub struct PrimaryItem<'a> {
     pub height: u32,
     pub data: Cow<'a, [u8]>,
     pub av1_config: Option<&'a [u8]>,
+    /// Explicit AV1 spatial layer from `lsel`. Absent or 0xffff selects
+    /// the highest available layer of the default operating point.
+    pub av1_spatial_layer: Option<u8>,
     /// HEVC decoder configuration record associated with this item.
     pub hevc_config: Option<&'a [u8]>,
     /// Unmodified clean aperture property, if present.
@@ -159,11 +162,47 @@ fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
     kind.ok_or(Error::Missing("primary item entry"))
 }
 
-fn auxiliary(data: &[u8], id: usize) -> Result<bool> {
+// A pymd grouping can use base to associate lower-resolution AV1
+// pictures with the full-resolution member. These are independently
+// coded images. Never follow the link as an additional bitstream.
+fn pyramid_layer(meta: &[u8], id: usize, base: usize) -> Result<bool> {
+    let Some(groups) = unique(meta, b"grpl")? else {
+        return Ok(false);
+    };
+    let Some(payload) = unique(groups, b"pymd")? else {
+        return Ok(false);
+    };
+    let mut r = Reader(payload);
+    r.full(0, 0)?;
+    let _group_id = r.uint(4)?;
+    let count = r.uint(4)?;
+    if !(2..=MAX_ITEMS).contains(&count) {
+        return Err(Error::Invalid("pyramid layer count"));
+    }
+    let mut ids = Vec::new();
+    ids.try_reserve_exact(count).map_err(|_| Error::Limit)?;
+    for _ in 0..count {
+        ids.push(r.uint(4)?);
+    }
+    if ids.last() != Some(&base) || !ids.contains(&id) {
+        return Ok(false);
+    }
+    ids.sort_unstable();
+    if ids[0] == 0 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(Error::Invalid("pyramid layer ID"));
+    }
+    // tile dimensions and six bytes per layer
+    r.take(4 + 6 * count)?;
+    r.end()?;
+    Ok(&item_type(required(meta, b"iinf")?, base)? == b"av01")
+}
+
+fn auxiliary(data: &[u8], id: usize, meta: &[u8], kind: [u8; 4]) -> Result<bool> {
     let mut r = Reader(data);
     let (v, _) = r.full(1, 0)?;
     let n = id_size(v == 1);
     let mut aux = false;
+    let mut pyramid = false;
     for reference in children(r.0) {
         let reference = reference?;
         let mut refs = Reader(reference.payload);
@@ -183,7 +222,15 @@ fn auxiliary(data: &[u8], id: usize) -> Result<bool> {
                 aux = true;
             }
             if from == id && matches!(&reference.kind, b"dimg" | b"base") {
-                return Err(Error::Unsupported("dependent primary item"));
+                if &reference.kind != b"base"
+                    || &kind != b"av01"
+                    || count != 1
+                    || pyramid
+                    || !pyramid_layer(meta, id, to)?
+                {
+                    return Err(Error::Unsupported("dependent primary item"));
+                }
+                pyramid = true;
             }
         }
         refs.end()?;
@@ -390,7 +437,7 @@ impl<'a> PrimaryItem<'a> {
 
     fn resolve(file: &'a [u8], meta: &'a [u8], id: usize, kind: [u8; 4]) -> Result<Self> {
         let has_auxiliary = unique(meta, b"iref")?
-            .map(|d| auxiliary(d, id))
+            .map(|d| auxiliary(d, id, meta, kind))
             .transpose()?
             .unwrap_or(false);
         let mut item = Self::from_properties(meta, id as u32, kind, None)?;
@@ -405,18 +452,32 @@ impl<'a> PrimaryItem<'a> {
         meta: &'a [u8],
         id: u32,
         kind: [u8; 4],
-        mut extra: Option<&mut grid::GridProperties<'a>>,
+        extra: Option<&mut grid::GridProperties<'a>>,
     ) -> Result<Self> {
-        let mut item = Self::empty(id, kind);
-        visit_associations(required(meta, b"iprp")?, |current, associations| {
-            if current == id {
-                item.properties(associations, extra.as_deref_mut())?;
-            }
-            Ok(())
-        })?;
+        let item = Self::read_properties(meta, id, kind, extra)?;
         if item.width == 0 {
             return Err(Error::Missing("primary dimensions"));
         }
+        Ok(item)
+    }
+
+    fn read_properties(
+        meta: &'a [u8],
+        id: u32,
+        kind: [u8; 4],
+        mut extra: Option<&mut grid::GridProperties<'a>>,
+    ) -> Result<Self> {
+        let mut item = Self::empty(id, kind);
+        let mut seen = false;
+        visit_associations(required(meta, b"iprp")?, |current, associations| {
+            if current == id {
+                if std::mem::replace(&mut seen, true) {
+                    return Err(Error::Invalid("duplicate primary association"));
+                }
+                item.parse_properties(associations, extra.as_deref_mut())?;
+            }
+            Ok(())
+        })?;
         Ok(item)
     }
 
@@ -427,6 +488,7 @@ impl<'a> PrimaryItem<'a> {
             width: 0,
             height: 0,
             av1_config: None,
+            av1_spatial_layer: None,
             hevc_config: None,
             clean_aperture: None,
             has_orientation: false,
@@ -522,12 +584,28 @@ impl<'a> PrimaryItem<'a> {
     fn properties(
         &mut self,
         associations: &Associations<'a, '_>,
+        grid: Option<&mut grid::GridProperties<'a>>,
+    ) -> Result<()> {
+        self.parse_properties(associations, grid)?;
+        if self.width == 0 {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        Ok(())
+    }
+
+    // Only auxiliary classification may inspect an item without ispe.
+    // All normal item, grid and tone-map resolution requires dimensions.
+    fn parse_properties(
+        &mut self,
+        associations: &Associations<'a, '_>,
         mut grid: Option<&mut grid::GridProperties<'a>>,
     ) -> Result<()> {
         if self.width != 0 {
             return Err(Error::Invalid("duplicate primary association"));
         }
         let mut hdr = HdrMetadata::default();
+        let (mut layer_selector, mut operating_point) = (false, false);
+        let mut extended_pixi = None;
         associations.for_each(|p, essential| {
             if let Some(props) = grid.as_deref_mut() {
                 if props.read(p)? {
@@ -553,18 +631,48 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate av1C"));
                     }
                 }
+                // The AV1 OBU extension has a two-bit spatial_id. Leave
+                // layer selection to the decoder, including checking that
+                // any explicit request matches the returned picture.
+                b"lsel" if &self.kind == b"av01" => {
+                    if std::mem::replace(&mut layer_selector, true) {
+                        return Err(Error::Invalid("duplicate lsel"));
+                    }
+                    let layer = r.uint(2)?;
+                    r.end()?;
+                    self.av1_spatial_layer = match layer {
+                        0xffff => None,
+                        0..=3 => Some(layer as u8),
+                        _ => return Err(Error::Unsupported("AV1 spatial layer")),
+                    };
+                }
+                b"a1op" if &self.kind == b"av01" => {
+                    if std::mem::replace(&mut operating_point, true) {
+                        return Err(Error::Invalid("duplicate a1op"));
+                    }
+                    let op = r.uint(1)?;
+                    r.end()?;
+                    if op != 0 {
+                        return Err(Error::Unsupported("AV1 operating point"));
+                    }
+                }
                 b"hvcC" => {
                     if self.hevc_config.replace(p.payload).is_some() {
                         return Err(Error::Invalid("duplicate hvcC"));
                     }
                 }
                 b"pixi" => {
-                    r.full(0, 0)?;
+                    let (_, flags) = r.full(0, usize::from(&self.kind == b"av01"))?;
                     let channels = r.uint(1)?;
                     if self.pixel_depths.replace(r.take(channels)?).is_some() {
                         return Err(Error::Invalid("duplicate pixi"));
                     }
-                    r.end()?;
+                    if flags == 1 {
+                        // av1C can occur after pixi in the association list.
+                        extended_pixi = Some((r, channels));
+                    } else {
+                        r.end()?;
+                    }
                 }
                 b"auxC" => {
                     r.full(0, 0)?;
@@ -619,9 +727,58 @@ impl<'a> PrimaryItem<'a> {
             }
             Ok(())
         })?;
-        if self.width == 0 {
-            return Err(Error::Missing("primary dimensions"));
+        if let Some((r, channels)) = extended_pixi {
+            self.check_av1_channels(r, channels)?;
         }
         Ok(())
+    }
+
+    // Extended pixi (ISO/IEC 23008-12:2024/CDAM 2:2025, 6.5.6.3).
+    // AV1 supports one or three unsigned integer colour channels. The
+    // codec adapter also checks their depths against the actual picture.
+    fn check_av1_channels(&self, mut r: Reader<'_>, channels: usize) -> Result<()> {
+        let Some([0x81, profile, layout, _, ..]) = self.av1_config else {
+            return Err(Error::Invalid("av1C for extended pixi"));
+        };
+        let expected_channels = if layout & 0x10 != 0 { 1 } else { 3 };
+        if channels != expected_channels {
+            return Err(Error::Invalid("pixi channel count"));
+        }
+        for i in 0..channels {
+            let flags = r.uint(1)?;
+            if flags & !3 != 0 {
+                return Err(Error::Unsupported("pixi channel format"));
+            }
+            if flags & 2 != 0 {
+                let sampling = r.uint(1)?;
+                let location = sampling & 15;
+                let expected = if i == 0 {
+                    0 // Luma is always full resolution.
+                } else if profile >> 5 == 2 && layout & 0x20 == 0 {
+                    1 // AV1 Professional colour below 12 bits is 4:2:2.
+                } else {
+                    match layout & 12 {
+                        0 => 0,  // 4:4:4
+                        8 => 1,  // 4:2:2
+                        12 => 2, // 4:2:0
+                        _ => return Err(Error::Invalid("av1C sampling")),
+                    }
+                };
+                if sampling >> 4 != expected || location > 4 {
+                    return Err(Error::Invalid("pixi sampling"));
+                }
+                // In 4:2:0 the AV1 chroma position can be unspecified,
+                // vertical (location 0), or co-located (location 2).
+                if expected == 2 && !matches!((layout & 3, location), (0, _) | (1, 0) | (2, 2)) {
+                    return Err(Error::Invalid("pixi chroma position"));
+                }
+            }
+            if flags & 1 != 0 {
+                let end = r.0.iter().position(|&b| b == 0).ok_or(Error::Truncated)?;
+                std::str::from_utf8(r.take(end + 1)?)
+                    .map_err(|_| Error::Invalid("pixi channel label"))?;
+            }
+        }
+        r.end()
     }
 }

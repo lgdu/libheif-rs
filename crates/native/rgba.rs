@@ -64,7 +64,7 @@ pub fn decode_rgba(data: &[u8]) -> Result<RgbaImage, DecodeError> {
 /// Like [`decode_rgba`] for the image selected by ID. Only its alpha child
 /// contributes coverage, even when depth or other auxiliaries are present.
 pub fn decode_item_rgba(data: &[u8], id: u32) -> Result<RgbaImage, DecodeError> {
-    with_alpha(data, Some(id), 1, None, rgba8)
+    packed_rgba(data, Some(id), 1, None)
 }
 
 /// Like [`decode_rgba`], using 1 to 64 threads per decoder. The primary frame
@@ -78,7 +78,23 @@ pub fn run(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<RgbaImage, DecodeError> {
-    with_alpha(data, None, threads, timing, rgba8)
+    packed_rgba(data, None, threads, timing)
+}
+
+fn packed_rgba(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<RgbaImage, DecodeError> {
+    let index = alpha_index(data, threads)?;
+    #[cfg(heif_av1)]
+    let mut timing = timing;
+    #[cfg(heif_av1)]
+    if let Some(result) = crate::alpha_grid::rgba8(&index, id, threads, timing.as_deref_mut())? {
+        return Ok(result);
+    }
+    with_alpha(index, id, threads, timing, true, rgba8)
 }
 
 fn rgba8(
@@ -145,7 +161,7 @@ fn owned_alpha(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<AlphaImage, DecodeError> {
-    let (color, mask, premultiplied) = alpha_items(data, id, threads)?;
+    let (color, mask, premultiplied) = alpha_items(&alpha_index(data, threads)?, id)?;
     let Some(mask) = mask else {
         // Preserve the primary picture's errors even if coverage is missing.
         with_coded(color, threads, timing, |_| ())?;
@@ -255,13 +271,20 @@ fn with_native_alpha<T>(
     timing: Option<&mut Timing>,
     consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
 ) -> Result<T, DecodeError> {
-    with_alpha(data, id, threads, timing, |view, mask, premultiplied| {
-        let mask = mask.ok_or(DecodeError::Unsupported("missing alpha image"))?;
-        if mask.format().plane_count() != 1 {
-            return Err(DecodeError::Unsupported("non-monochrome alpha"));
-        }
-        Ok(consume(view, mask, premultiplied))
-    })
+    with_alpha(
+        alpha_index(data, threads)?,
+        id,
+        threads,
+        timing,
+        false,
+        |view, mask, premultiplied| {
+            let mask = mask.ok_or(DecodeError::Unsupported("missing alpha image"))?;
+            if mask.format().plane_count() != 1 {
+                return Err(DecodeError::Unsupported("non-monochrome alpha"));
+            }
+            Ok(consume(view, mask, premultiplied))
+        },
+    )
 }
 
 /// Decode to RGBA words with the stored premultiplication flag. Choose
@@ -298,27 +321,41 @@ fn wide_rgba(
     if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
-    with_alpha(data, id, threads, None, |view, mask, premultiplied| {
-        let image = if let Some(mask) = mask {
-            view.to_wide_rgba(format, &mask)?
-        } else {
-            view.to_wide_rgb(format)?
-        };
-        Ok((image, premultiplied))
-    })
+    let index = alpha_index(data, threads)?;
+    #[cfg(heif_av1)]
+    if let Some(result) = crate::alpha_grid::wide(&index, id, threads, format)? {
+        return Ok(result);
+    }
+    with_alpha(
+        index,
+        id,
+        threads,
+        None,
+        true,
+        |view, mask, premultiplied| {
+            let image = if let Some(mask) = mask {
+                view.to_wide_rgba(format, &mask)?
+            } else {
+                view.to_wide_rgb(format)?
+            };
+            Ok((image, premultiplied))
+        },
+    )
 }
 
-fn alpha_items(
-    data: &[u8],
-    id: Option<u32>,
-    threads: u32,
-) -> Result<(PrimaryItem<'_>, Option<PrimaryItem<'_>>, bool), DecodeError> {
-    use DecodeError::{Container, Invalid, Unsupported};
+fn alpha_index(data: &[u8], threads: u32) -> Result<ImageIndex<'_>, DecodeError> {
     if !(1..=64).contains(&threads) {
-        return Err(Invalid("thread count"));
+        return Err(DecodeError::Invalid("thread count"));
     }
     check_brand(data)?;
-    let index = ImageIndex::parse(data).map_err(Container)?;
+    ImageIndex::parse(data).map_err(DecodeError::Container)
+}
+
+fn alpha_items<'a>(
+    index: &ImageIndex<'a>,
+    id: Option<u32>,
+) -> Result<(PrimaryItem<'a>, Option<PrimaryItem<'a>>, bool), DecodeError> {
+    use DecodeError::{Container, Unsupported};
     let id = id.unwrap_or_else(|| index.primary_id());
     let color = index.resolve(id).map_err(Container)?;
     // Typed lookup checks every linked role and validates the reverse prem
@@ -336,21 +373,32 @@ fn alpha_items(
     } else {
         None
     };
-    // Items borrow the file directly. Release the item and reference
-    // tables before allocating decoder surfaces or owned output.
-    drop(index);
     Ok((color, alpha, premultiplied))
 }
 
 fn with_alpha<T>(
-    data: &[u8],
+    index: ImageIndex<'_>,
     id: Option<u32>,
     threads: u32,
     mut timing: Option<&mut Timing>,
+    _packed: bool,
     consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
     use DecodeError::Unsupported;
-    let (color, alpha, premultiplied) = alpha_items(data, id, threads)?;
+    let (color, alpha, premultiplied) = alpha_items(&index, id)?;
+    #[cfg(heif_av1)]
+    if _packed && (color.has_transform || alpha.as_ref().is_some_and(|a| a.has_transform)) {
+        return super::transform::with_alpha(
+            &index,
+            color,
+            alpha,
+            premultiplied,
+            threads,
+            timing,
+            consume,
+        );
+    }
+    drop(index);
     // Both frame views are callback-scoped. The color decoder still owns
     // its timer while its callback runs; add the other decoder separately.
     let mut aux_time = Timing::default();

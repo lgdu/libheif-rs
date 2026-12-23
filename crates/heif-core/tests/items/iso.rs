@@ -54,7 +54,7 @@ fn one_or_three_parameter_sets_with_independent_signed_fields() {
 #[test]
 fn versions_reserved_flags_and_exact_rational_range() {
     let b = payload(false);
-    for (index, bit) in [(0, 1), (2, 1), (4, 1), (5, 8), (5, 0x20), (5, 1)] {
+    for (index, bit) in [(0, 1), (2, 1), (5, 8), (5, 0x20), (5, 1)] {
         let mut invalid = b.clone();
         invalid[index] |= bit;
         assert!(Metadata::parse_tmap(&invalid).is_err());
@@ -552,4 +552,23 @@ fn static_display_properties_are_distinct_even_with_an_invalid_curve() {
     );
     assert_eq!(gain, heif_core::HdrMetadata::default());
     assert_eq!(ImageIndex::parse(&b).unwrap_err(), ItemError::Truncated);
+}
+
+#[test]
+fn newer_writers_may_append_after_the_complete_supported_metadata() {
+    for three in [false, true] {
+        let mut v = payload(three);
+        let expected = Metadata::parse_tmap(&v).unwrap();
+        v[4] = 99;
+        for n in 0..v.len() {
+            assert!(Metadata::parse_tmap(&v[..n]).is_err());
+        }
+        v.extend_from_slice(&42u32.to_be_bytes());
+        assert_eq!(Metadata::parse_tmap(&v).unwrap(), expected);
+        v[2] = 1;
+        assert!(Metadata::parse_tmap(&v).is_err());
+        v[2] = 0;
+        v.resize(65537, 0);
+        assert!(Metadata::parse_tmap(&v).is_err());
+    }
 }

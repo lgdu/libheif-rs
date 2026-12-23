@@ -315,9 +315,15 @@ impl<'a, const N: usize> Applied<'a, N> {
             && (N != 3
                 || w > width * super::MAX_RGB_GAIN_RATIO
                 || h > height * super::MAX_RGB_GAIN_RATIO
-                || 4 * w < width
-                || 4 * h < height
-                || w as u64 * height as u64 != h as u64 * width as u64)
+                // AVIF maps may have a different aspect ratio and grid.
+                // Bound each axis separately. Row and column projections
+                // already use independent, clamped pixel-centre coordinates.
+                || if cfg!(heif_av1) {
+                    8 * w < width || 8 * h < height
+                } else {
+                    4 * w < width || 4 * h < height
+                        || w as u64 * height as u64 != h as u64 * width as u64
+                })
         {
             return Err(Unsupported("RGB gain map scale"));
         }

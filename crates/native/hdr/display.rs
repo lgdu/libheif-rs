@@ -103,6 +103,16 @@ impl HdrPrimaries {
     /// ICC profile takes precedence over unspecified NCLX primaries. Any
     /// explicit conflict is rejected. Does not validate the coded payload.
     pub fn from_grid(grid: &Grid<'_>) -> Result<Self> {
+        // libavif resolves unspecified CICP primaries to BT.709. Use that
+        // fallback for AV1 PQ only, never in place of an embedded ICC.
+        #[cfg(heif_av1)]
+        if grid.icc_profile.is_none()
+            && grid
+                .color
+                .is_some_and(|c| c.primaries == 2 && c.transfer == 16)
+        {
+            return Ok(Self::Srgb);
+        }
         Self::signals(grid.color, grid.icc_profile)
     }
 

@@ -49,11 +49,25 @@ pub struct WideImage {
     pub bytes: Vec<u8>,
 }
 
+#[derive(Clone, Copy)]
+enum RenderMode {
+    Opaque,
+    StoredAlpha,
+    Avif,
+}
+
 impl PlaneView<'_> {
     /// Render the visible picture directly into owned wide RGB(A) storage.
     /// No HDR tone mapping, display transform or separate alpha decode.
     pub fn to_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
-        self.wide_image(format, None)
+        self.wide_image(format, None, RenderMode::Opaque)
+    }
+
+    /// AVIF adapter compatibility with the NCLX conversion in libheif 1.23.7.
+    /// Like upstream, this approximates BT.2020 constant luminance as NCL.
+    #[doc(hidden)]
+    pub fn to_avif_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
+        self.wide_image(format, None, RenderMode::Avif)
     }
 
     /// Render wide RGBA with the coverage samples of an auxiliary frame.
@@ -70,13 +84,14 @@ impl PlaneView<'_> {
         {
             return Err(PixelError::Layout);
         }
-        self.wide_image(format, Some(alpha))
+        self.wide_image(format, Some(alpha), RenderMode::StoredAlpha)
     }
 
     fn wide_image(
         &self,
         format: WideFormat,
         alpha: Option<&PlaneView<'_>>,
+        mode: RenderMode,
     ) -> Result<WideImage, PixelError> {
         let (width, height) = (self.width(), self.height());
         let len = format
@@ -84,7 +99,7 @@ impl PlaneView<'_> {
             .ok_or(PixelError::Limit)?;
         let mut bytes = crate::reserve_pixels(len)?;
         bytes.resize(len, 0);
-        let bit_depth = self.write_wide(format, &mut bytes, alpha.is_some())?;
+        let bit_depth = self.write_wide(format, &mut bytes, mode)?;
         if let Some(mask) = alpha {
             let step = mask.format().bytes_per_sample();
             for (y, row) in bytes.chunks_exact_mut(8 * width as usize).enumerate() {
@@ -117,14 +132,14 @@ impl PlaneView<'_> {
     /// Write visible RGB(A) to a reusable slice, returning the effective
     /// channel depth. A short buffer and any unused tail are left untouched.
     pub fn write_wide_rgb(&self, format: WideFormat, output: &mut [u8]) -> Result<u8, PixelError> {
-        self.write_wide(format, output, false)
+        self.write_wide(format, output, RenderMode::Opaque)
     }
 
     fn write_wide(
         &self,
         format: WideFormat,
         output: &mut [u8],
-        stored_alpha: bool,
+        mode: RenderMode,
     ) -> Result<u8, PixelError> {
         let required = format
             .required_bytes(self.width(), self.height())
@@ -138,11 +153,11 @@ impl PlaneView<'_> {
                 let simd = std::arch::is_aarch64_feature_detected!("neon");
                 #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
                 let simd = super::vectorized();
-                render::<6, true>(self, dst, simd, stored_alpha)
+                render::<6, true>(self, dst, simd, mode)
             }
-            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized(), stored_alpha),
-            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized(), stored_alpha),
-            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), stored_alpha),
+            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized(), mode),
+            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized(), mode),
+            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), mode),
         }?;
         Ok(self.format().bit_depth().max(10))
     }
@@ -169,7 +184,7 @@ fn render<const B: usize, const LE: bool>(
     view: &PlaneView<'_>,
     dst: &mut [u8],
     _simd: bool,
-    stored_alpha: bool,
+    mode: RenderMode,
 ) -> Result<(), PixelError> {
     let fmt = view.format();
     let profile = view.source_color();
@@ -185,7 +200,15 @@ fn render<const B: usize, const LE: bool>(
     } else if gbr {
         [0.; 4]
     } else {
-        coefficients(profile.matrix)?
+        match (mode, profile.matrix, profile.primaries) {
+            // See get_Kr_Kb() in libheif 1.23.7 nclx.cc. Matrix 10 shares
+            // matrix 9's coefficients there. Keep the source profile intact.
+            (RenderMode::Avif, 10, 9) => coefficients(9)?,
+            // Matrix 12 derives Kr and Kb from the signaled chromaticities.
+            // Precompute the H.273 Display P3/D65 case at f32 precision.
+            (RenderMode::Avif, 12, 12) => super::from_luma(0.228_974_63, 0.079_286_896),
+            _ => coefficients(profile.matrix)?,
+        }
     };
     let [r, gu, gv, b] = coeffs;
     let quantize = |value: f32| ((value + 0.5) as u16).min(max);
@@ -221,7 +244,8 @@ fn render<const B: usize, const LE: bool>(
         // for 4:2:2, 4:4:4 and opaque RGBA. Otherwise mono or 4:2:0 first
         // expands YUV (including the implicit neutral chroma) to 10 bits.
         if fmt.bit_depth() == 8
-            && ((B == 8 && !stored_alpha) || matches!(fmt, Format::I422 | Format::I444))
+            && ((B == 8 && !matches!(mode, RenderMode::StoredAlpha))
+                || matches!(fmt, Format::I422 | Format::I444))
         {
             let mut block = [0u8; 3 * 64];
             for (i, out) in row.chunks_mut(64 * B).enumerate() {
@@ -340,6 +364,29 @@ mod tests {
     }
 
     #[test]
+    fn avif_matrix_compatibility_preserves_signaled_profile() {
+        let row = Row([512u16, 400, 600].map(|n| n.to_ne_bytes().to_vec()));
+        for (primaries, matrix, expected) in
+            [(9, 10, [642u16, 480, 301]), (12, 12, [648, 491, 306])]
+        {
+            let color = Nclx {
+                primaries,
+                transfer: 16,
+                matrix,
+                full_range: true,
+            };
+            let view = PlaneView::new(&row, 1, 1, color, Format::I444p10);
+            let image = view.to_avif_wide_rgb(WideFormat::RgbLe).unwrap();
+            assert_eq!(image.source_color, color);
+            assert_eq!(image.bytes, expected.map(u16::to_le_bytes).concat());
+            assert!(matches!(
+                view.to_wide_rgb(WideFormat::RgbLe),
+                Err(PixelError::UnsupportedMatrix)
+            ));
+        }
+    }
+
+    #[test]
     fn wide_full_range_444_matches_native_green_rounding() {
         // The fused green value is 356.5, the unfused value is 356.49997.
         let color = Nclx {
@@ -389,7 +436,7 @@ mod tests {
             }));
             let view = PlaneView::new(&pixels, width as u32, 1, color, Format::I420p10);
             let mut expected = vec![0; width * 6];
-            render::<6, true>(&view, &mut expected, false, false).unwrap();
+            render::<6, true>(&view, &mut expected, false, RenderMode::Opaque).unwrap();
             let mut dst = vec![0xac; width * 6 + 2];
             view.write_wide_rgb(WideFormat::RgbLe, &mut dst[1..])
                 .unwrap();
@@ -441,16 +488,16 @@ mod tests {
                         let mut expected = vec![0; size];
                         match format {
                             WideFormat::RgbLe => {
-                                render::<6, true>(&view, &mut expected, false, false)
+                                render::<6, true>(&view, &mut expected, false, RenderMode::Opaque)
                             }
                             WideFormat::RgbBe => {
-                                render::<6, false>(&view, &mut expected, false, false)
+                                render::<6, false>(&view, &mut expected, false, RenderMode::Opaque)
                             }
                             WideFormat::RgbaLe => {
-                                render::<8, true>(&view, &mut expected, false, false)
+                                render::<8, true>(&view, &mut expected, false, RenderMode::Opaque)
                             }
                             WideFormat::RgbaBe => {
-                                render::<8, false>(&view, &mut expected, false, false)
+                                render::<8, false>(&view, &mut expected, false, RenderMode::Opaque)
                             }
                         }
                         .unwrap();

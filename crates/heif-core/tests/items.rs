@@ -297,3 +297,43 @@ mod embedded;
 
 #[path = "items/hdr.rs"]
 mod hdr;
+
+#[test]
+fn av1_pyramid_reference_requires_a_matching_group_and_coded_base() {
+    let id = 70_001u32.to_be_bytes();
+    let base = 3u32.to_be_bytes();
+    let reference = atom(b"base", &[&id, &[0, 1], &base]);
+    let iref = atom(b"iref", &[&[1, 0, 0, 0], &reference]);
+    let file = |members: &[u8], coded: bool| {
+        let pymd = atom(
+            b"pymd",
+            &[
+                &[0; 4],
+                &1u32.to_be_bytes(),
+                &2u32.to_be_bytes(),
+                members,
+                &[0, 64, 0, 64],
+                &[0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0],
+            ],
+        );
+        let mut data = document(&[(0, 4)], &[iref.clone(), atom(b"grpl", &[&pymd])].concat());
+        if coded {
+            let pos = offset(&data, b"mime") - 4;
+            data[pos..pos + 4].copy_from_slice(b"av01");
+        }
+        data
+    };
+    let group = [id, base].concat();
+    assert_eq!(
+        PrimaryItem::parse(&file(&group, true))
+            .unwrap()
+            .data
+            .as_ref(),
+        b"abcd"
+    );
+    assert!(PrimaryItem::parse(&document(&[(0, 4)], &iref)).is_err());
+    assert!(PrimaryItem::parse(&file(&group, false)).is_err());
+    assert!(PrimaryItem::parse(&file(&[base, id].concat(), true)).is_err());
+    assert!(PrimaryItem::parse(&file(&[base, base].concat(), true)).is_err());
+    assert!(PrimaryItem::parse(&file(&group[..7], true)).is_err());
+}

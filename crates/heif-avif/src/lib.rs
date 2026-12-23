@@ -9,6 +9,7 @@
 //! Use [`decode`] or [`decode_wide`] for opaque single-level grids.
 //! For ISO 21496-1 gain maps, [`decode_iso_hdr_with_options`] renders
 //! a linear RGB16 image with configurable primaries and display headroom.
+//! Use [`decode_iso_hdr_rgba_with_options`] to retain straight alpha.
 //! Read the gain samples separately with [`decode_iso_gain_map`],
 //! [`decode_iso_gain_map_rgb`] or [`decode_iso_gain_map_rgb10_with_threads`].
 //! The `encode` feature adds `encode_iso_gain_map` and `derive_iso_gain_map`.
@@ -22,6 +23,8 @@
 
 use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
+
+mod alpha_grid;
 
 #[cfg(feature = "encode")]
 #[path = "../../native/encode_rgba.rs"]
@@ -43,15 +46,17 @@ pub use grid::grid_format;
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
-    GainMap, HdrImage, HdrPrimaries, HdrTransfer, IccLut, IsoHdrOptions, Rgb10GainMap, RgbGainMap,
-    base_transfer, decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
-    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_rgb10_with_threads,
-    decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_with_options,
-    decode_iso_hdr_with_threads,
+    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions,
+    Rgb10GainMap, RgbGainMap, base_transfer, decode_icc_bt2020_with_threads, decode_iso_gain_map,
+    decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
+    decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
+    decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
+mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
@@ -166,8 +171,21 @@ pub fn decode_wide_with_threads(
             } else {
                 item
             };
-            with_coded(item, threads, None, |pic| pic.view().to_wide_rgb(format))?
-                .map_err(DecodeError::from)
+            if item.has_transform {
+                let out = transform::render(data, item, threads, None, Some(format))?;
+                return Ok(WideImage {
+                    width: out.width,
+                    height: out.height,
+                    bit_depth: out.format.bit_depth().max(10),
+                    source_color: out.color,
+                    format,
+                    bytes: out.bytes,
+                });
+            }
+            with_coded(item, threads, None, |pic| {
+                pic.view().to_avif_wide_rgb(format)
+            })?
+            .map_err(DecodeError::from)
         }
     }
 }
@@ -247,6 +265,8 @@ pub fn with_decoded_planes_with_threads<T>(
 
 #[derive(Clone, Copy)]
 struct Av1Config {
+    profile: u8,
+    spatial_layer: Option<u8>,
     format: Format,
     chroma_position: u8,
 }
@@ -290,6 +310,9 @@ fn rgb(
             PrimaryImage::Coded(item) => item,
         }
     };
+    if item.has_transform {
+        return transform::render(data, item, threads, timing, None);
+    }
     with_coded(item, threads, timing, |picture| picture.render(false))?
 }
 
@@ -321,8 +344,10 @@ fn with_selected<T>(
 fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
     use DecodeError::*;
     let ty = FileType::parse(data).map_err(|_| Invalid("file type"))?;
-    if &ty.major_brand == b"avis"
-        || (&ty.major_brand != b"avif" && !ty.compatible_brands().any(|b| &b == b"avif"))
+    // A sequence file can also carry a standalone AV1 primary in meta.
+    // Resolve that item through pitm as usual, never seek into a track.
+    if !matches!(&ty.major_brand, b"avif" | b"avis")
+        && !ty.compatible_brands().any(|b| &b == b"avif")
     {
         return Err(Unsupported("brand"));
     }
@@ -372,7 +397,7 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
         return Err(Limit);
     }
     let config = item.av1_config.ok_or(Invalid("missing av1C"))?;
-    let (header, _) = config
+    let (header, obus) = config
         .split_first_chunk::<4>()
         .ok_or(Invalid("short av1C"))?;
     // av1C carries the profile followed by high_bitdepth, twelve_bit,
@@ -381,18 +406,32 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
     if header[0] != 0x81 {
         return Err(Unsupported("AV1 configuration"));
     }
-    let format = match (header[1] >> 5, header[2] & 0x7c) {
-        (0, 0x1c) => Format::I400,
-        (0, 0x5c) => Format::I400p10,
+    let profile = header[1] >> 5;
+    let format = match (profile, header[2] & 0x7c) {
+        (0 | 2, 0x1c) => Format::I400,
+        (0 | 2, 0x5c) => Format::I400p10,
         (2, 0x7c) => Format::I400p12,
         (0, 0x0c) => Format::I420,
         (0, 0x4c) => Format::I420p10,
         (2, 0x6c) => Format::I420p12,
-        (2, 0x08) => Format::I422,
-        (2, 0x48) => Format::I422p10,
+        // Colour in Professional profile below 12 bits implies 4:2:2.
+        // Older writers omitted the horizontal flag. Require the actual
+        // profile and sampling to agree in checked_planes in either case.
+        (2, 0x08 | 0x00) => Format::I422,
+        (2, 0x48 | 0x40) => Format::I422p10,
         (2, 0x68) => Format::I422p12,
         (1, 0) => Format::I444,
         (1, 0x40) => Format::I444p10,
+        // At 12 bits the omitted horizontal flag is ambiguous. Only
+        // recover 4:2:2 when both av1C and the coded item carry the same
+        // independent 4:2:2 sequence header. checked_planes must agree.
+        (2, 0x60)
+            if header[2] == 0x60
+                && header[3] == 0
+                && native::repeated_422p12_sequence(item, obus) =>
+        {
+            Format::I422p12
+        }
         (2, 0x60) => Format::I444p12,
         _ => return Err(Unsupported("AV1 configuration")),
     };
@@ -408,6 +447,8 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
         return Err(Invalid("reserved chroma position"));
     }
     Ok(Av1Config {
+        profile,
+        spatial_layer: item.av1_spatial_layer,
         format,
         chroma_position,
     })

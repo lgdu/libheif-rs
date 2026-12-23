@@ -8,6 +8,9 @@ use super::{
 // One version byte, two version words, flags, two headrooms and at
 // most three sets of five fractions. Version zero has no trailing data.
 pub(super) const MAX_TMAP_BYTES: usize = 6 + (2 + 3 * 5) * 8;
+// Unknown writer versions can append fields after the complete v0 prefix.
+// Cap even fragmented payloads before allocating storage for the extents.
+const MAX_EXTENSIBLE_TMAP_BYTES: usize = 64 * 1024;
 
 /// ISO 21496-1 metadata. Headroom and gain limits are log2 values.
 /// For a single parameter set each array repeats the same value for R, G and B.
@@ -26,22 +29,39 @@ pub struct IsoGainMapMetadata {
 }
 
 pub(super) fn tmap_flags(r: &mut Reader<'_>) -> Result<usize> {
-    if r.uint(1)? != 0 || r.uint(2)? != 0 || r.uint(2)? != 0 {
+    let (flags, writer) = tmap_header(r)?;
+    if writer != 0 {
         return Err(Error::Unsupported("tmap version"));
-    }
-    let flags = r.uint(1)?;
-    if flags & 0x3f != 0 {
-        return Err(Error::Invalid("tmap reserved bits"));
     }
     Ok(flags)
 }
 
+fn tmap_header(r: &mut Reader<'_>) -> Result<(usize, usize)> {
+    if r.uint(1)? != 0 || r.uint(2)? != 0 {
+        return Err(Error::Unsupported("tmap version"));
+    }
+    let writer = r.uint(2)?;
+    let flags = r.uint(1)?;
+    if flags & 0x3f != 0 {
+        return Err(Error::Invalid("tmap reserved bits"));
+    }
+    Ok((flags, writer))
+}
+
 impl IsoGainMapMetadata {
     /// Read a complete version-zero HEIF `tmap` item payload (including
-    /// the leading item version). Reject draft flag layouts and extensions.
+    /// the leading item version). The minimum reader version must be zero.
+    /// Newer writers can append extension fields after all required fractions.
+    /// Parsing retains the known fields only, not the extension bytes.
     pub fn parse_tmap(payload: &[u8]) -> Result<Self> {
+        if payload.len() > MAX_EXTENSIBLE_TMAP_BYTES {
+            return Err(Error::Limit);
+        }
         let mut r = Reader(payload);
-        let flags = tmap_flags(&mut r)?;
+        let (flags, writer) = tmap_header(&mut r)?;
+        if writer == 0 && payload.len() > MAX_TMAP_BYTES {
+            return Err(Error::Limit);
+        }
         // Every numerator has its own unsigned denominator. Read the
         // signed fields as two's complement, retaining exact integer
         // pairs for the min/max comparison (even near the i32 limits).
@@ -83,7 +103,9 @@ impl IsoGainMapMetadata {
             result.base_offset[c] = value(fraction(true)?);
             result.alternate_offset[c] = value(fraction(true)?);
         }
-        r.end()?;
+        if writer == 0 {
+            r.end()?;
+        }
         if result.channels == 1 {
             for values in [
                 &mut result.gain_map_min,
@@ -157,7 +179,39 @@ impl<'a> ImageIndex<'a> {
             }
         }
         let has_alpha = has_auxiliary && self.alpha_image_id(id)?.is_some();
-        let (mut item, props) = self.iso_coded(id, base.kind)?;
+        self.coded_grid(id, base.kind, has_auxiliary, has_alpha)
+    }
+
+    /// Resolve an AV1 primary's alpha plane as a single-level grid or as
+    /// one coded tile. Does not follow other auxiliary or nested references.
+    pub fn avif_alpha_grid(&self) -> Result<Option<Grid<'a>>> {
+        let primary = self.primary_id();
+        let Some(id) = self.alpha_image_id(primary)? else {
+            if self.item(primary).is_some_and(|v| &v.kind == b"grid") && self.grid()?.has_alpha {
+                return self.grid_plane(primary, true).map(Some);
+            }
+            return Ok(None);
+        };
+        let info = self.item(id).ok_or(Error::Missing("alpha image"))?;
+        let grid = match &info.kind {
+            b"av01" => self.coded_grid(id, info.kind, false, false)?,
+            b"grid" => self.iso_grid(id)?,
+            _ => return Err(Error::Unsupported("alpha image codec")),
+        };
+        if grid.has_auxiliary || grid.tiles.iter().any(|tile| &tile.kind != b"av01") {
+            return Err(Error::Unsupported("dependent or mixed-codec alpha grid"));
+        }
+        Ok(Some(grid))
+    }
+
+    fn coded_grid(
+        &self,
+        id: u32,
+        kind: [u8; 4],
+        has_auxiliary: bool,
+        has_alpha: bool,
+    ) -> Result<Grid<'a>> {
+        let (mut item, props) = self.iso_coded(id, kind)?;
         item.has_transform = false;
         item.has_orientation = false;
         Ok(Grid {
@@ -233,7 +287,12 @@ impl<'a> ImageIndex<'a> {
                 return Err(Error::Unsupported("dependent tmap input"));
             }
         }
-        let data = item_data(self.file, self.meta, tmap_id as usize, MAX_TMAP_BYTES)?;
+        let data = item_data(
+            self.file,
+            self.meta,
+            tmap_id as usize,
+            MAX_EXTENSIBLE_TMAP_BYTES,
+        )?;
         let metadata = IsoGainMapMetadata::parse_tmap(&data)?;
         // Support only a tmap with no additional geometric transform.
         // Base and gain inputs each carry their own orientation.

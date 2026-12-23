@@ -30,10 +30,17 @@ pub mod oppo;
 mod output;
 mod scalar;
 pub use output::HdrTransfer;
+#[cfg(heif_av1)]
+mod alpha;
 mod precise;
 mod rgb;
 #[cfg(heif_av1)]
 mod rgb10;
+#[cfg(heif_av1)]
+pub use alpha::{
+    HdrRgbaImage, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options,
+    decode_iso_hdr_rgba_with_threads,
+};
 pub use rgb::{RgbGainMap, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads};
 #[cfg(heif_av1)]
 pub use rgb10::{Rgb10GainMap, decode_iso_gain_map_rgb10_with_threads};
@@ -297,9 +304,9 @@ fn iso_gain(
 /// use 203 cd/m² reference white. HLG uses a 1000 cd/m² reference display.
 /// AVIF also supports 10-bit sRGB-transfer bases and full-resolution
 /// 10-bit coded colour gain maps with three parameter sets.
-/// Three-parameter 8-bit maps can have fractional
-/// gain-to-base scales from 1:4 up to 1:1 (2:1 for AVIF). One parameter
-/// set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
+/// Three-parameter 8-bit HEIC maps support proportional scaling from 1:4
+/// through 1:1. AVIF accepts independent horizontal and vertical scales
+/// from 1:8 through 2:1. One parameter set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
 /// This explicit entry point never substitutes an Apple HDR map.
 pub fn decode_iso_hdr(data: &[u8]) -> Result<HdrImage> {
@@ -327,9 +334,18 @@ pub fn decode_iso_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage
 pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Result<HdrImage> {
     let threads = options.threads;
     let index = index(data, threads)?;
-    let item = iso_item(&index)?;
-    let mut m = item.metadata;
     let grid = crate::iso_base(&index)?;
+    render_iso(&index, grid, options)
+}
+
+fn render_iso(
+    index: &ImageIndex<'_>,
+    grid: heif_core::Grid<'_>,
+    options: IsoHdrOptions,
+) -> Result<HdrImage> {
+    let threads = options.threads;
+    let item = iso_item(index)?;
+    let mut m = item.metadata;
     if grid.icc_profile.is_some()
         && grid
             .color
@@ -352,7 +368,7 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
         return if m.channels == 3 {
             plan.rgb(grid, rgb::decode(item, threads)?, threads)
         } else {
-            plan.mono(grid, iso_gain(&index, item, threads)?.0, threads)
+            plan.mono(grid, iso_gain(index, item, threads)?.0, threads)
         };
     }
     if m.channels == 3 {
@@ -373,7 +389,7 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
         let map = rgb::decode(item, threads)?;
         return rgb::compose(grid, map, &m, threads, display);
     }
-    let (map, luma) = iso_gain(&index, item, threads)?;
+    let (map, luma) = iso_gain(index, item, threads)?;
     let layout = Transform::new(&grid.orientation);
     let size = layout.axes(grid.width as usize, grid.height as usize);
     let scaled = matches!(luma, Luma::Vivid(VividLayout::MetadataOnly));

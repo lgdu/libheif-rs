@@ -20,6 +20,8 @@ struct Frame {
     width: c_int,
     height: c_int,
     depth: c_int,
+    profile: c_int,
+    spatial_id: c_int,
     layout: c_int,
     chroma_position: c_int,
     primaries: c_int,
@@ -29,6 +31,7 @@ struct Frame {
 }
 
 unsafe extern "C" {
+    fn heif_rs_still_422p12(bytes: *const u8, size: usize, width: u32, height: u32) -> c_int;
     fn heif_rs_frame(
         bytes: *const u8,
         size: usize,
@@ -41,6 +44,19 @@ unsafe extern "C" {
     ) -> c_int;
     #[cfg(feature = "bench")]
     fn dav1d_version() -> *const std::ffi::c_char;
+}
+
+pub(super) fn repeated_422p12_sequence(item: &PrimaryItem<'_>, obus: &[u8]) -> bool {
+    // Exactly one unextended sequence header OBU with a short length.
+    let [0x0a, n @ 1..=127, payload @ ..] = obus else {
+        return false;
+    };
+    if usize::from(*n) != payload.len() || !item.data.starts_with(obus) {
+        return false;
+    }
+    // SAFETY: dav1d reads only this borrowed slice for the duration of
+    // the call and stores the sequence header on the C stack.
+    unsafe { heif_rs_still_422p12(obus.as_ptr(), obus.len(), item.width, item.height) != 0 }
 }
 
 #[cfg(feature = "bench")]
@@ -203,8 +219,16 @@ fn checked_planes<'a, F, T>(f: &'a Frame, req: &Request<F, T>) -> Result<Planes<
         (12, 444) => Format::I444p12,
         _ => return Err(DecodeError::Unsupported("AV1 picture layout")),
     };
+    if req
+        .expected
+        .spatial_layer
+        .is_some_and(|layer| f.spatial_id != i32::from(layer))
+    {
+        return Err(DecodeError::Unsupported("AV1 spatial layer"));
+    }
     // AV1 only signals chroma_sample_position for subsampled 4:2:0.
-    if format != req.expected.format
+    if f.profile != i32::from(req.expected.profile)
+        || format != req.expected.format
         || (f.layout == 420 && f.chroma_position != i32::from(req.expected.chroma_position))
     {
         return Err(DecodeError::Invalid("av1C and coded format"));
