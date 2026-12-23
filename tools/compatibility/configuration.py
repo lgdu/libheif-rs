@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import ALPHA, RGBA, WIDE, Row, anchor, compact, loc, phase_for
+from catalog import ALPHA, MULTI_REFERENCE, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for
 
 
 def option_field(group, owner, name, text, origin):
@@ -21,10 +21,11 @@ def option_field(group, owner, name, text, origin):
         note += "，不可按上下文配置"
         check = "仅源码核对"
     if owner == "heif_security_limits" and name in ("max_items", "max_children_per_box"):
-        note = ("MAX_ITEMS = 1000。集合写入与读取共用上限" if name == "max_items" else
-                "ipco 限 100 个属性，iinf 限 1000 个图像项。其他子 box 扫描仍按 1000 限制")
+        note = ("MAX_ITEMS = 1000。集合读写和追加共用图像项上限，含缩略图和辅助图" if name == "max_items" else
+                "ipco 限 100 个属性，iinf 限 1000 个图像项。ImageCollection 限 1000 条单目标引用，"
+                "其他子 box 扫描仍按 1000 限制")
         note += "，不可按上下文配置"
-        evidence = item + " crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs"
+        evidence = item + " crates/heif-core/tests/pair/collection.rs " + RELATIONSHIPS
         check = "局部验证"
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
@@ -39,20 +40,24 @@ def option_field(group, owner, name, text, origin):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
-                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。按 ID 解码固定单线程，未对齐上游 0 的自动策略")
+                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。按 ID 解码（含 Alpha 和 decode_depth）"
+                "固定单线程，未对齐上游 0 的自动策略")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + RGBA)
+                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + MULTI_REFERENCE)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"
-                "单张同编码、同尺寸、同位深的单色 Alpha。丢弃 Alpha 须改用不透明编码入口，缺通用开关")
-        evidence, check = ALPHA, "局部验证"
+                "单张同编码、同尺寸、同位深的单色 Alpha。ImageCollection::set_alpha 可另绑定已编码的单色图，"
+                "detach 只解除关联，保留该图片。丢弃 Alpha 须改用不透明编码入口，缺通用开关")
+        evidence, check = ALPHA + " " + RELATIONSHIPS, "局部验证"
     if (owner, name) == ("heif_color_conversion_options_ext", "alpha_composition_mode"):
         note = "decode_rgba、decode_wide_rgba 和原生平面保留 Alpha 和 prem 标记，不做背景合成，未提供混合模式选择器"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
-        note = "8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，未提供任意配置或开关"
-        evidence = "crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md " + WIDE
+        note = ("8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，有损仅在码流标记色彩。"
+                "同编码集合可混排这些配置，未提供任意配置或开关")
+        evidence = ("crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md "
+                    "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-relationships.zh-CN.md " + WIDE)
         check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
                check, note, evidence, phase_for(group, name), origin)
@@ -238,11 +243,11 @@ def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
                 "RGBA8 和原生平面可写单张同编码、同尺寸、同位深的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
-                "可按 ID 解码独立图片。单张同编码、同尺寸、同位深的单色 Alpha 支持原生平面读取、借用、复用和 "
-                "decode_wide_rgba 大小端输出，RGBA8 限 8 位源")
+                "单张同编码、同尺寸、同位深的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。"
+                "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源")
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA
     decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
-                      + WIDE + " " + RGBA + " tools/compatibility/multi_image.rs")
+                      + WIDE + " " + RGBA + " " + MULTI_REFERENCE)
     paths = {
         ("HEIC", "编码", "x265"): (encoding + "。独立 Alpha 质量是 Rust 扩展，默认 Alpha 线程由 x265 调度。"
                                   "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",

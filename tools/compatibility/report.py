@@ -26,7 +26,8 @@ def report(tables, names):
 
 - **公开接口**　上游 Linux 对照构建导出 {len(stable)} 个 `heif_*` 符号，含 465 个函数和 1 个数据符号。Rust 已验证兼容 {sum(r.verification == "已验证" for r in stable)} 个。Rust 中相似的能力单列在对应说明中。
 - **上游测试**　{len(tests)} 条 Catch2 声明中，{disabled} 条被 `#if 0` 停用，另外 {len(tests)-disabled} 条受构建和运行条件约束。部分移植 {sum(r.implementation == "部分移植" for r in tests)} 条，已在 Rust 侧完整等价验证 {sum(r.verification == "已验证" for r in tests)} 条。有相关本地测试线索的 {sum(bool(r.evidence) for r in tests)} 条仍按实际移植状态统计。
-- **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。[P7 第二批](p7-alpha.zh-CN.md)覆盖 8/10/12 位 Alpha、独立质量、宽 RGBA 与双缓冲复用，另列独立输出未达标项。[P7 第三批](p7-collections.zh-CN.md)支持按输入顺序封装多张独立图片并选择主图。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
+- **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。[P7 第二批](p7-alpha.zh-CN.md)覆盖 8/10/12 位 Alpha、独立质量、宽 RGBA 与双缓冲复用，另列独立输出未达标项。[P7 第三批](p7-collections.zh-CN.md)支持按输入顺序封装多张独立图片并选择主图。
+- **[P7 第四批](p7-relationships.zh-CN.md)**　同编码混排的 72 个合成文件与原版逐字节一致，交叉回读 240 个图像项。限定布局的集合可重新打开、追加或替换图片，改绑缩略图、Alpha 和深度图。支持多辅助图过滤及按 ID 读取。深度图只验证原生样本，缺深度表示信息。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **调用方容量**　[缓冲区对照](../benchmarks/libheif/test_buffers.py)单列调用方预留的字节数 `caller_buffer_bytes`，以及分配和首次写入耗时 `buffer_setup_ns`。两者分别独立于库自身的堆峰值和耗时。功能验证与性能验收分开记录。
 
 ## 逐项清单

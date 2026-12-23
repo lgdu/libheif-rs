@@ -282,6 +282,67 @@ class MatrixTests(unittest.TestCase):
             case = cases[f"tests/{module}.cc#L{line}"]
             self.assertEqual((case.implementation, case.verification), ("部分移植", "局部验证"))
 
+    def test_relationships_and_mixed_layouts_have_bounded_rust_evidence(self):
+        features = {row.name: row for row in self.tables["features"]}
+        report = "docs/p7-relationships.zh-CN.md"
+        for name, terms in {
+            "多图与主图选择": ("同编码", "混排", "72 个文件", "240 个图像项", "pitm", "ftyp"),
+            "图像引用": ("from_file", "改绑", "解绑", "thmb", "auxl", "prem", "多目标"),
+            "通用 item": ("append", "replace", "保留 ID"),
+            "缩略图": ("set_thumbnail", "多张缩略图", "宽高"),
+            "任意辅助图": ("auxiliary_type", "alpha_image_id", "depth_image_id", "other_auxiliary_images"),
+            "深度图": ("depth_image_id", "decode_depth", "set_depth", "缺深度表示信息"),
+            "Alpha 通道": ("decode_item_rgba", "decode_item_planar_with_alpha", "decode_item_wide_rgba"),
+            "自定义属性": ("非必要扩展", "UUID", "拒绝未知必要属性", "缺通用原始属性读写接口"),
+        }.items():
+            with self.subTest(feature=name):
+                row = features[name]
+                self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+                self.assertIn(report, row.evidence.split())
+                for term in terms:
+                    self.assertIn(term, row.gap)
+        for name in ("图像引用", "自定义属性"):
+            self.assertIn("crates/heif-core/tests/pair/relationships.rs", features[name].evidence.split())
+            self.assertIn("crates/heif-core/src/pair/collection/import.rs", features[name].evidence.split())
+        for name in ("深度图", "任意辅助图", "缩略图", "Alpha 通道"):
+            for ext in ("rs", "c"):
+                self.assertIn("tools/compatibility/multi_image." + ext, features[name].evidence.split())
+        params = {(r.group, r.name): r for r in self.tables["config"]}
+        self.assertIn("1000 条单目标引用", params["heif_security_limits", "max_children_per_box"].gap)
+        self.assertIn("固定单线程", params["heif_decoding_options", "num_codec_threads"].gap)
+        self.assertIn("混排", params["heif_encoding_options", "output_nclx_profile"].gap)
+        for codec in ("libde265", "dav1d"):
+            row, = [r for r in self.tables["codecs"] if r.kind == "解码" and r.name == codec]
+            self.assertIn("decode_depth", row.gap)
+            self.assertIn(report, row.evidence.split())
+
+    def test_relationship_analogues_do_not_claim_c_or_depth_metadata_support(self):
+        api = {r.name: r for r in self.tables["api"]}
+        for name, term in {
+            "context_add_item": "append",
+            "context_add_item_reference": "set_depth",
+            "context_add_item_references": "多目标",
+            "context_assign_thumbnail": "set_thumbnail",
+            "context_set_primary_image": "ftyp",
+            "context_get_image_handle": "decode_item_wide_rgba",
+            "context_write": "ImageCollection::write",
+            "image_handle_has_depth_image": "depth_image_id",
+            "image_handle_get_number_of_depth_images": "至多一张",
+            "image_handle_get_list_of_depth_image_IDs": "depth_image_id",
+            "image_handle_get_depth_image_handle": "decode_depth",
+            "image_handle_get_list_of_auxiliary_image_IDs": "other_auxiliary_images",
+            "image_handle_get_auxiliary_type": "auxiliary_type",
+            "item_add_raw_property": "未公开通用原始属性读写接口",
+        }.items():
+            with self.subTest(symbol=name):
+                row = api["heif_" + name]
+                self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+                self.assertIn(term, row.gap)
+                self.assertIn("docs/p7-relationships.zh-CN.md", row.evidence.split())
+        for name in ("heif_image_handle_get_depth_image_representation_info", "heif_depth_representation_info_free"):
+            row = api[name]
+            self.assertEqual((row.implementation, row.verification, row.evidence), ("未实现", "未验证", ""))
+
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}
         with tempfile.TemporaryDirectory() as tmp:
@@ -300,7 +361,8 @@ class MatrixTests(unittest.TestCase):
         for term in ("p6-native.zh-CN.md", "Q0", "Q10", "FFmpeg", "libde265",
                      "p6-buffers.zh-CN.md", "caller_buffer_bytes", "buffer_setup_ns",
                      "planar_input_capacity", "PlanarInfo::required_bytes",
-                     "p6-12bit.zh-CN.md", "with_decoded_planes", "低 12 位", "12 位编码"):
+                     "p6-12bit.zh-CN.md", "with_decoded_planes", "低 12 位", "12 位编码",
+                     "[P7 第四批](p7-relationships.zh-CN.md)", "多辅助图过滤"):
             self.assertIn(term, overview)
         for table, rows in self.tables.items():
             values = list(csv.reader(docs[DEST / f"{table}.csv"].splitlines()))

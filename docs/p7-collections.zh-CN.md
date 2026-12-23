@@ -20,11 +20,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## 支持范围
 
-- RGB8 可以统一使用有损 4:2:0 或无损 GBR。原生平面可以统一使用 8、10 或 12 位单色、4:2:0、4:2:2 或 4:4:4，要求全范围 NCLX 1/13/6。各图的可见尺寸、裁剪窗口和实际数据可以不同。
-- 同一集合要求编码格式、采样、位深和颜色布局一致。每个输入均须符合本库单图封装结构。单图经校验后逐字节复制，双图 RGB8 继续支持 `mux_collection`。未知属性、已有集合、带 Alpha 或缩略图的文件会被拒绝，以免丢失语义。
+- RGB8 可以使用有损 4:2:0 或无损 GBR。原生平面可以使用 8、10 或 12 位单色、4:2:0、4:2:2 或 4:4:4，要求全范围 NCLX 1/13/6。各图的可见尺寸、裁剪窗口和实际数据可以不同。
+- 本批对照使用相同布局。[第四批](p7-relationships.zh-CN.md)已允许同编码内不同采样、位深和颜色配置混排。每个输入均须符合本库单图封装结构。单图经校验后逐字节复制，双图 RGB8 继续支持 `mux_collection`。未知属性、已有集合、带 Alpha 或缩略图的文件会被拒绝，以免丢失语义。
 - 最多 1,000 张图片，去重后最多 100 个属性，完整输出不超过 256 MiB。前两项分别对应原版的 [max_items 与 max_children_per_box](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/security_limits.cc#L38-L47)。[原版 iinf 使用图像项上限](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/box.cc#L1111-L1118)，ipco 使用子框上限。文件大小是本库的独立限制。
 - [写入器](../crates/heif-core/src/pair/collection.rs)按属性类型和完整内容去重，按照首次出现的顺序写入属性表，分别重映射各图关联和必需标志。分配输出前检查文件头和所有数据段的总大小。压缩像素不做内容去重。
-- 现有集合更换主图可用 `ImageIndex::file_with_primary`。该入口只在副本中改写 `pitm`，不会重新推导文件品牌。需要按目标主图确定品牌时，用原始单图调用 `mux_images`。
+- 现有集合更换主图可用 `ImageIndex::file_with_primary`。该入口只在副本中改写 `pitm`，不会重新推导文件品牌。需要按目标主图确定品牌时，用原始单图调用 `mux_images`，或对规范集合使用 `ImageCollection::from_file`、`set_primary` 和 `write`。
 
 ## libheif 1.23.7 对照
 
@@ -44,4 +44,4 @@ cargo test --locked -p heif-core --test pair
 cargo test --locked --release -p heif-avif -p heif-heic --features encode --test multi_image --test alpha -- --include-ignored
 ```
 
-多图封装的功能对照独立于[透明图性能验收](p7-alpha.zh-CN.md)。本批尚未测量集合改写的时间或峰值。后续需要覆盖混合布局、带关联图片的集合、通用引用编辑和未知属性保留。
+多图封装的功能对照独立于[透明图性能验收](p7-alpha.zh-CN.md)。本批尚未测量集合改写的时间或峰值。[第四批](p7-relationships.zh-CN.md)覆盖混合布局、关联图片、受限编辑和非必需属性保留，另测索引查询的时间与堆峰值。

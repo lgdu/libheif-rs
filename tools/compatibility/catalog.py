@@ -108,8 +108,12 @@ relate("read_main_brand read_minor_version_brand has_compatible_brand list_compa
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
+MULTI_REFERENCE = "tools/compatibility/multi_image.rs tools/compatibility/multi_image.c docs/p7-relationships.zh-CN.md"
 COLLECTION = ("crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs "
-              "tools/compatibility/multi_image.rs tools/compatibility/multi_image.c docs/p7-collections.zh-CN.md")
+              "docs/p7-collections.zh-CN.md tools/compatibility/alpha.rs tools/compatibility/alpha.c")
+RELATIONSHIPS = ("crates/heif-core/src/pair/collection.rs crates/heif-core/src/pair/collection/import.rs "
+                 "crates/heif-core/tests/pair/relationships.rs " + MULTI_REFERENCE)
+AUXILIARIES = INDEX + " crates/heif-core/src/item.rs crates/native/rgba.rs " + MULTI_REFERENCE
 RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs crates/heif-pixels/src/color/wide.rs " + ALPHA_REFERENCE
 ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs crates/heif-pixels/src/encode.rs " + ALPHA_REFERENCE
 REGION = "crates/heif-pixels/src/region.rs crates/heif-pixels/tests/region.rs"
@@ -122,33 +126,58 @@ relate("context_read_from_memory_without_copy context_get_primary_image_ID conte
        "ImageIndex 借用输入，可按 primary_id 和 primary 查询主图，未提供 C 上下文或句柄", INDEX)
 relate("context_get_number_of_items context_get_list_of_item_IDs item_get_item_type item_is_item_hidden",
        "ImageIndex::items 按 ID 列出图像和非图像项目，item 可查类型和隐藏标记，限 infe v2/v3", INDEX)
+relate("context_add_item",
+       "ImageCollection::append 追加同编码标准单图，replace 替换图片及其属性并保留 ID 和有效引用。"
+       "缺非图像项目和任意类型的添加接口", RELATIONSHIPS)
+relate("item_add_raw_property item_get_property_raw_size item_get_property_raw_data item_get_property_uuid_type",
+       "ImageCollection::from_file 在限定布局下保留 pixi 后的非必要扩展和 UUID。"
+       "拒绝未知必要属性，未公开通用原始属性读写接口",
+       "crates/heif-core/src/pair/collection/import.rs crates/heif-core/tests/pair/relationships.rs "
+       "docs/p7-relationships.zh-CN.md")
 relate("context_get_number_of_top_level_images context_is_top_level_image_ID context_get_list_of_top_level_image_IDs",
        "ImageIndex::top_level_images 排除隐藏图、缩略图与辅助图，ItemInfo::is_top_level 可逐项查询。"
-       "mux_images 按输入顺序分配 ID，最多 1000 个独立图像", INDEX + " " + COLLECTION)
-relate("context_get_image_handle image_handle_get_number_of_thumbnails image_handle_get_list_of_thumbnail_IDs "
-       "image_handle_get_thumbnail",
-       "ImageIndex::thumbnails 按 thmb 列出 ID，resolve 按需解析。decode_item 和 decode_item_planar "
-       "可按 ID 解码独立不透明 HEIC 或 AVIF 图像，未实现通用图像句柄",
-       INDEX + " " + DECODE + " crates/heif-avif/tests/multi_image.rs crates/heif-heic/tests/multi_image.rs")
-relate("context_encode_thumbnail context_assign_thumbnail",
+       "mux_images 按输入顺序分配 ID，最多 1000 张同编码图片，可混排采样、位深和色彩配置",
+       INDEX + " " + COLLECTION + " " + MULTI_REFERENCE)
+relate("context_get_image_handle",
+       "ImageIndex::resolve 按 ID 取图。decode_item 和 decode_item_planar 读取不透明图像，"
+       "decode_item_rgba、decode_item_planar_with_alpha 和 decode_item_wide_rgba 可读取带 Alpha 的图像。"
+       "缺通用图像句柄", DECODE + " " + AUXILIARIES)
+relate("image_handle_get_number_of_thumbnails image_handle_get_list_of_thumbnail_IDs image_handle_get_thumbnail",
+       "ImageIndex::thumbnails 按 thmb 引用顺序列出缩略图 ID，decode_item 和 decode_item_planar 可按 ID 解码",
+       INDEX + " " + DECODE + " " + MULTI_REFERENCE)
+relate("context_encode_thumbnail",
        "encode_with_thumbnail 对 RGB8 等比缩小并向下取偶，mux_thumbnail 可关联两份同格式单图。尚无通用图像句柄",
-       "crates/native/thumbnail.rs crates/heif-core/tests/pair.rs tools/compatibility/multi_image.rs")
+       "crates/native/thumbnail.rs crates/heif-core/tests/pair.rs " + MULTI_REFERENCE)
+relate("context_assign_thumbnail",
+       "ImageCollection::set_thumbnail 可给同一顶层图绑定多张缩略图，支持改绑和 detach。宽高均须小于父图",
+       RELATIONSHIPS)
 relate("context_set_primary_image",
-       "ImageIndex::file_with_primary 仅在副本中改写 pitm。新主图须是可见、无保护、无出向引用和辅助图的独立 AV1 或 HEVC 图像。"
-       "mux_images 可在组装时指定主图并沿用其品牌",
-       INDEX + " " + COLLECTION)
+       "ImageIndex::file_with_primary 仅改写副本的 pitm，要求可见、无保护、无出向引用和辅助图的独立图像。"
+       "ImageCollection::set_primary 可选择带辅助图的顶层图，写出时按新主图设置 pitm 和 ftyp",
+       INDEX + " " + RELATIONSHIPS)
 relate("context_get_item_references",
-       "ImageIndex::references 按文件顺序遍历 iref，保留重复目标，缺通用引用编辑器", INDEX)
-relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs "
-       "image_handle_get_auxiliary_image_handle image_handle_get_auxiliary_type",
-       "ImageIndex::auxiliary_images 查询 auxl，resolve 读取辅助图的 auxC，未提供按类型过滤的 C 句柄",
-       INDEX + " crates/heif-core/src/item.rs")
+       "ImageIndex::references 按文件顺序遍历 iref，保留重复目标，未实现 C 引用数组", INDEX)
+relate("context_add_item_reference context_add_item_references",
+       "ImageCollection::from_file 可重新打开限定布局的集合。set_thumbnail、set_alpha、set_depth 和 detach "
+       "编辑 thmb、auxl 及反向 prem，写入限每条引用一个目标，缺任意类型和多目标写入", RELATIONSHIPS)
+relate("image_handle_has_depth_image image_handle_get_number_of_depth_images image_handle_get_list_of_depth_image_IDs "
+       "image_handle_get_depth_image_handle",
+       "ImageIndex::depth_image_id 识别 HEVC 和 MPEG-B 深度类型，每张父图至多一张。"
+       "decode_depth 按父图 ID 解码原生深度平面，尺寸和位深可不同，缺深度表示信息和 C 句柄", AUXILIARIES)
+relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs",
+       "ImageIndex::auxiliary_images 枚举全部 auxl。可按 alpha_image_id 或 depth_image_id 排除一种，"
+       "other_auxiliary_images 同时排除两者。缺通用 C 过滤参数", AUXILIARIES)
+relate("image_handle_get_auxiliary_image_handle image_handle_get_auxiliary_type",
+       "ImageIndex::auxiliary_type 借用 auxC 类型，不含终止符和子类型。decode_item_planar 可按辅助图 ID "
+       "解码受支持的图片，缺通用句柄和子类型解释", AUXILIARIES)
 relate("image_handle_has_alpha_channel image_handle_is_premultiplied_alpha image_is_premultiplied_alpha",
-       "decode_planar_with_alpha 要求单张与主图同编码、同尺寸、同位深的 8/10/12 位单色 Alpha。"
-       "decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值。校验 prem 引用并保留标记，不改变预乘状态", RGBA)
+       "ImageIndex::alpha_image_id 从多辅助图中识别 Alpha 并核对反向 prem。decode_planar_with_alpha 要求"
+       "同编码、同尺寸、同位深的 8/10/12 位单色 Alpha。decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值",
+       RGBA + " " + INDEX + " " + MULTI_REFERENCE)
 relate("image_set_premultiplied_alpha",
-       "encode_rgba_with_options 和 encode_planar_with_alpha 按 AlphaOptions.premultiplied 写入 prem 引用。"
-       "调用方须提供对应样本，无自动预乘或反预乘处理", ALPHA)
+       "encode_rgba_with_options 和 encode_planar_with_alpha 按 AlphaOptions.premultiplied 写入 prem。"
+       "ImageCollection::set_alpha 可修改此标记。调用方须提供对应样本，无自动预乘或反预乘处理",
+       ALPHA + " " + RELATIONSHIPS)
 relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data image_handle_get_nclx_color_profile",
        "PrimaryItem 和 ImageIndex::resolve 可读取所选独立图像的属性和数据，连续区间可借用，缺通用项目读取",
        "crates/heif-core/src/item.rs " + INDEX)
@@ -164,7 +193,8 @@ relate("image_handle_get_luma_bits_per_pixel image_handle_get_chroma_bits_per_pi
 relate("check_filetype has_compatible_filetype", "按路径筛选品牌，缺少统一格式探测",
        "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("context_set_major_brand context_add_compatible_brand",
-       "FileType::new 能独立写入品牌，无法更改已编码文件", "crates/heif-core/src/file_type.rs")
+       "FileType::new 能独立生成品牌。ImageCollection 切换主图后写出对应品牌，不能任意指定品牌",
+       "crates/heif-core/src/file_type.rs " + RELATIONSHIPS)
 relate("item_get_transformation_properties item_get_property_transform_crop_borders",
        "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
@@ -174,8 +204,10 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
        "crates/heif-pixels/src/lib.rs " + DECODE + " docs/p6-12bit.zh-CN.md " + RGBA)
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
        "连续或借用平面。decode_planar_into 复用输出。单张同位深单色 Alpha 支持 decode_planar_with_alpha、"
-       "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位，缺通用解码选项",
-       DECODE + " " + RGBA + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
+       "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
+       "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图，缺通用解码选项",
+       DECODE + " " + RGBA + " " + MULTI_REFERENCE + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
+       "docs/p6-12bit.zh-CN.md " + WIDE)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
        "Rust 主图解码的 *_with_threads 或 *_and_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置",
        DECODE + " " + RGBA)
@@ -215,8 +247,9 @@ relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossle
        ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE)
 relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
        "crates/heif-core/src/single.rs")
-relate("context_write", "编码时返回完整 AVIF 或 HEIC，可含单张 Alpha 辅助图或缩略图。mux_images 可封装同布局的独立单图，未提供通用写回调",
-       "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + COLLECTION)
+relate("context_write",
+       "mux_images 封装同编码混排单图，ImageCollection::write 可写出带缩略图、Alpha 和深度图的 AVIF 或 HEIC "
+       "内存文件，未提供通用写回调", "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + RELATIONSHIPS)
 relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
        "预留单色和 YUV 输入容量，缺通用可变平面接口",
        "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs crates/heif-heic/src/encoder/in_place.rs docs/p6-buffers.zh-CN.md")

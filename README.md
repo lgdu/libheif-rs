@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images, thumbnails and auxiliary references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images and edits mixed-layout collections, thumbnails, alpha and depth references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The default `decode` entry point expects an independently coded primary picture without auxiliary images, grid composition, rotation or mirroring. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+The default `decode` entry point expects an independently coded primary picture without stored alpha, grid composition, rotation or mirroring. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
 On Linux x86-64, both decoder crates enable `prefault` by default. For owned planar or AVX2 RGB8 outputs of at least 1 MiB, this requests writable pages with `madvise(MADV_POPULATE_WRITE)`. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
@@ -91,9 +91,9 @@ For both codecs, `decode_wide(&file, WideFormat::RgbLe)` returns packed 16-bit w
 
 `PlaneView::copy_to_planes` and `PlanarImage::from_planes` accept a separate byte stride per plane. `Image::scale` and `PlanarImage::scale` use nearest-neighbour sampling. The planar type also provides `crop`, `extract_area`, `extend_with_zero` and `resample_chroma`. Choose `ChromaFilter::Bilinear` or `Nearest` for 4:2:0 or 4:2:2 to 4:4:4, and `Average` for the reverse operation. The format must retain the same bit depth.
 
-### Collections, thumbnails and alpha
+### Collections, thumbnails, alpha and depth
 
-`heif_core::ImageIndex::parse(&file)` lists top-level IDs, thumbnails, auxiliary images and references. Use `file_with_primary(id)` to select an eligible independent picture in a new copy. The codec adapters read individual opaque items by ID.
+`heif_core::ImageIndex::parse(&file)` lists top-level IDs, thumbnails, auxiliary images and references. Use `file_with_primary(id)` to select an eligible independent picture in a new copy. Use `alpha_image_id(id)`, `depth_image_id(id)` and `other_auxiliary_images(id)` to distinguish auxiliary types. The codec adapters support `decode_item`, `decode_item_planar`, `decode_item_rgba`, `decode_item_wide_rgba` and `decode_item_planar_with_alpha` by ID.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -109,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Use `heif_core::mux_images` to combine 1–1000 canonical independent images from these encoders without recompression. IDs start at 1 in input order. Choose a primary image by ID. All files must share codec, color layout, sampling and depth. This supports RGB8 or 8/10/12-bit native inputs. The resulting collection is limited to 100 distinct properties and 256 MiB. See [supported layouts and reference checks](docs/p7-collections.zh-CN.md).
+Use `heif_core::mux_images` to combine 1–1000 canonical independent images from these encoders without recompression. IDs start at 1 in input order. Choose a primary image by ID. The codec must be the same throughout the collection. You can mix RGB8 and 8/10/12-bit native images with different sampling and color layouts. The resulting collection is limited to 100 distinct properties and 256 MiB. See [supported layouts and reference checks](docs/p7-collections.zh-CN.md).
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -122,6 +122,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+For editable collections, start with `heif_core::ImageCollection::new(&files, primary_id)` or reopen a canonical collection with `ImageCollection::from_file(&file)`. Use `append` or `replace` for single images. Use `set_primary`, `set_thumbnail`, `set_alpha`, `set_depth` or `detach` to edit relationships. Call `write()` to rebuild the container with the selected primary's brands and unchanged compressed packets. The editor accepts a limited layout and rejects unsupported metadata and references.
+
+A top-level picture can have multiple thumbnails, one matching alpha plane and a monochrome depth image of a different size or depth. `decode_depth(&file, master_id)` reads the associated depth image in its native format. Physical distance conversion and depth metadata are out of scope. See the [editing example, limits and reference checks](docs/p7-relationships.zh-CN.md).
 
 With `encode` enabled, `encode_with_thumbnail(&image, mode, max_edge)` includes a smaller RGB8 image when needed. `heif_core::mux_collection(&first, &second, 2)` joins two canonical, same-codec RGB8 files from these encoders with matching layouts, selecting the second as primary. `mux_thumbnail` accepts a smaller second image.
 
@@ -312,6 +316,8 @@ Suite seven covers 12-bit HEIC and AVIF decoding. It measures RGB8, allocated pl
 
 Suite eight compares 12-bit native encoding at Q80 and lossless, including the HEIC in-place path. Suite nine compares wide RGB and opaque RGBA outputs in both byte orders. Both suites need 12-bit capable backends.
 
+For in-memory collection indexing, run `python3 benchmarks/libheif/index.py --output target/index-results` after building the reference and release examples. Optionally pin one logical CPU with `--cpu`. This checks the primary ID, top-level IDs and per-image relationship counts before reporting the latency and peak live heap of the queries. The timing excludes image encoding and decoding.
+
 For transparent pictures, use `--compare-rust` with one `--case` and either `--rgba` or `--alpha-plane yuv420p10le`. The [P7 suite](benchmarks/libheif/p7.py) measures both codecs and reports owned, reusable and borrowed native outputs separately.
 
 Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for a [direct codec comparison](docs/codecs.zh-CN.md). Neither diagnostic sets performance targets.
@@ -324,7 +330,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。[P7 第三批](docs/p7-collections.zh-CN.md)支持把多张同布局的标准独立单图合并为集合并指定主图。
+Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。[P7 第三批](docs/p7-collections.zh-CN.md)支持把多张同布局的标准独立单图合并为集合并指定主图。[P7 第四批](docs/p7-relationships.zh-CN.md)支持混合采样和位深，追加、替换图片，编辑多缩略图、Alpha 和深度图关系，按 ID 解码并过滤辅助图。集合索引 16 项全部达到双目标。透明图 118/136 项达标，高位深独立输出解码仍有差距。
 
 原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。性能目标只覆盖库自身的代码和堆内存。真实图片和测量日志请勿提交。
 
