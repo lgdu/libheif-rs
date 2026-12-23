@@ -391,9 +391,33 @@ to choose its own 8-, 10- or 12-bit precision. The owned result reports
 `alpha_bit_depth`. Borrowed views also report independent depths.
 `decode_planar_with_native_alpha_into` returns two native layouts and a flag.
 The existing single-layout reuse API adjusts coverage to the color depth.
-Packed RGBA follows libheif's conversion order. With 8-bit color and a 10-
-or 12-bit mask, wide RGBA has only 256 distinct alpha values. Use the native
-planes for full precision.
+
+#### Choosing RGBA precision
+
+HEIC and AVIF default to `AlphaPrecision::Preserve`. In wide RGBA all channels
+use the greatest of 10, the color depth and the stored alpha depth. Read
+`image.bit_depth` after decoding. An 8-bit picture with 12-bit coverage now
+returns RGBA12 in the same eight bytes per pixel. The renderer rescales its
+RGB10 values in place to the 12-bit range. Alpha is mapped directly from its
+source range with rounding to nearest. This can also change an expanded
+8-bit mask by one code. Fixed RGBA8 rounds to 8 bits and requires 8-bit color.
+
+Use `AlphaPrecision::Libheif` for the previous byte layout and values,
+including the reduction to 256 coverage levels with an 8-bit base.
+
+```rust
+use heif_avif::{AlphaPrecision, WideFormat, decode_wide_rgba, decode_wide_rgba_with_precision};
+
+let (image, stored) = decode_wide_rgba(&file, WideFormat::RgbaLe)?;
+let (reference, flag) = decode_wide_rgba_with_precision(
+    &file, WideFormat::RgbaLe, AlphaPrecision::Libheif,
+)?;
+assert_eq!(stored, flag);
+```
+
+The same policy applies to `decode_rgba_with_precision`, the `decode_item_*`
+variants and the `*_with_threads_and_precision` variants. It does not change
+planar output, HDR rendering or the stored premultiplication flag.
 
 `RgbaImage::convert_alpha(AlphaMode::Straight)` converts premultiplied RGB8
 in place and updates its flag. For wide RGBA, call
@@ -582,7 +606,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 ## 中文入门
 
-[异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明原生位深保留、宽字输出的精度限制和预乘 HDR 的参考验证。
+[异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
 
 [AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

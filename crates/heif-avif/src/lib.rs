@@ -18,7 +18,10 @@
 //! auxiliary images alone do not affect coverage. Use [`decode_depth`] for
 //! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
 //! Use [`decode_planar_with_alpha`] for native alpha and [`decode_wide_rgba`]
-//! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
+//! for 16-bit RGBA words preserving all alpha levels. Pass [`AlphaPrecision::Libheif`]
+//! to [`decode_wide_rgba_with_precision`] or [`decode_rgba_with_precision`]
+//! to reproduce libheif 1.23.7 quantization.
+//! The `encode` feature adds `encode_rgba`,
 //! `encode_rgba_with_options`, `encode_planar_with_alpha` and
 //! `encode_planar_with_alpha_depth` for independent 8/10/12-bit coverage.
 //! Use [`RgbaImage::convert_alpha`] or [`WideImage::convert_alpha`] to switch
@@ -87,15 +90,18 @@ pub use encoder::{
     encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
     encode_with_threads,
 };
-pub use heif_pixels::{AlphaImage, AlphaMode, RgbaImage};
+pub use heif_pixels::{AlphaImage, AlphaMode, AlphaPrecision, RgbaImage};
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 pub use rgba::{
-    decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_wide_rgba,
-    decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
+    decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_rgba_with_precision,
+    decode_item_wide_rgba, decode_item_wide_rgba_with_precision, decode_planar_with_alpha,
+    decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
-    decode_planar_with_native_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
-    decode_wide_rgba, decode_wide_rgba_with_threads, with_decoded_alpha_planes,
+    decode_planar_with_native_alpha_into_and_threads, decode_rgba, decode_rgba_with_precision,
+    decode_rgba_with_threads, decode_rgba_with_threads_and_precision, decode_wide_rgba,
+    decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
+    decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
     with_decoded_alpha_planes_with_threads,
 };
 

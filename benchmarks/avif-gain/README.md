@@ -90,10 +90,21 @@ The second command also uses the pinned libavif source. As above, pass
 
 ```bash
 python3 benchmarks/avif-gain/official.py --work "$GAIN_WORK" --check \
-  --data "$GAIN_WORK/official" --output "$GAIN_WORK/replay.csv"
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/replay.csv" \
+  --wide-alpha-output "$GAIN_WORK/avif-alpha-precision.csv"
 python3 benchmarks/avif-gain/alpha-libavif.py --work "$GAIN_WORK" \
   --data "$GAIN_WORK/official" --output "$GAIN_WORK/alpha-libavif.csv"
 ```
+
+The sweep runs the default and `AlphaPrecision::Libheif` decoders on each
+RGBA primary. The three extra columns record coded alpha depth, compatibility
+layout and its comparison with libheif. All 29 readable RGBA primaries have
+matching color and alpha depths. The optional `--wide-alpha-output` also
+compares both RGBA10 policies on the 19 RGBA8 inputs. It checks all RGB words
+against libheif and independently checks the rounded and bit-replicated alpha
+words. With `--check` it also compares the counts with the
+[pinned RGBA10 results](../../docs/avif-alpha-precision.csv).
+Run [the synthetic suite](../alpha/check.sh) for mixed depths and both byte orders.
 
 The four fixtures are part of the 251 paths. For these inputs
 `decode-rust` emits straight RGB for the `rgb` and `display-hdr` operations

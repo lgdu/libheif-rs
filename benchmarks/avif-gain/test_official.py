@@ -9,6 +9,8 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 from urllib.parse import urlparse
 
+import numpy as np
+
 import official
 import public
 
@@ -91,6 +93,69 @@ class PublicSamples(unittest.TestCase):
             if entry['case'].startswith('L'):
                 name = entry['url'].split('/' + source['rev'] + '/')[1]
                 self.assertEqual(entry['sha256'], source['samples'][name])
+
+    def test_both_rgba_policies_are_compared_against_libheif(self):
+        with official.REFERENCE.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        depths = Counter()
+        for row in rows:
+            if row['mode']=='primary' and row['original'].endswith('/4'):
+                self.assertEqual(row['compat_result'], 'same')
+                self.assertEqual(row['compat_rust'], row['original'])
+                depths[row['original'].split('/')[1], row['alpha_bits']] += 1
+            else:
+                for name in ('alpha_bits','compat_result','compat_rust'):
+                    self.assertEqual(row[name], '')
+        self.assertEqual(depths, {('8','8'):19, ('10','10'):9, ('12','12'):1})
+        i = next(i for i, row in enumerate(rows) if row['alpha_bits'])
+        for field in ('compat_result','compat_rust','alpha_bits'):
+            changed = rows.copy()
+            changed[i] = dict(rows[i], **{field: ''})
+            with self.assertRaises(ValueError):
+                official.check_regression(changed, rows)
+
+    def test_compat_worker_must_report_coded_depth(self):
+        for header in (b'1 1 8 4', b'1 1 8 4 9', b'1 1 8 4 12'):
+            response = CompletedProcess([], 0, header+b'\n'+bytes(4), b'')
+            with patch('official.subprocess.run', return_value=response) as cmd:
+                if header.endswith(b' 12'):
+                    result = official.read('mock', official.MANIFEST, 'primary', compat=True)
+                    self.assertEqual((result[0], result[3]), ('1x1/8/4','12'))
+                    self.assertEqual(cmd.call_args.args[0], ['mock','--libheif'])
+                else:
+                    with self.assertRaises(ValueError):
+                        official.read('mock', official.MANIFEST, 'primary', compat=True)
+
+    def test_wide_alpha_report(self):
+        with official.REFERENCE.open(newline='') as f:
+            cases = {(r['repository'],r['path']) for r in csv.DictReader(f)
+                     if r['alpha_bits']=='8' and r['original'].endswith('/8/4')}
+        with official.WIDE_REFERENCE.open(newline='') as f:
+            wide = list(csv.DictReader(f))
+        self.assertEqual(len(wide), 19)
+        self.assertEqual({(r['repository'],r['path']) for r in wide}, cases)
+        self.assertEqual(sum(int(r['pixels']) for r in wide), 9260592)
+        self.assertEqual(sum(int(r['alpha_diff_pixels']) for r in wide), 11386)
+        self.assertEqual(sum(int(r['alpha_diff_pixels'])>0 for r in wide), 8)
+        for row in wide:
+            for key in ('compat_equal','rgb_equal','formula_equal'):
+                self.assertEqual(row[key], 'True')
+            self.assertEqual(int(row['alpha_max_delta']), int(row['alpha_diff_pixels'])>0)
+
+    def test_wide_alpha_rounding_does_not_mask_pixel_changes(self):
+        src = np.zeros((1,256,4),dtype=np.uint8)
+        src[0,:,3] = np.arange(256)
+        original = src.astype(np.uint16)
+        original *= 4
+        original += src >> 6
+        default = np.rint(src.astype(np.float64)*1023/255).astype(np.uint16)
+        self.assertEqual(official.compare_wide_alpha(src, original, default, original),
+                         (int(np.count_nonzero(original != default)), 1))
+        for picture, channel in [(0,3),(1,3),(2,0),(2,3),(3,3)]:
+            images = [src.copy(), original.copy(), default.copy(), original.copy()]
+            images[picture][0,0,channel] += 1
+            with self.assertRaises(ValueError):
+                official.compare_wide_alpha(*images)
 
     def test_worker_problems_are_not_format_rejections(self):
         for code, error in [(-11, b''), (101, b'panic'), (127, b'loader failure'),

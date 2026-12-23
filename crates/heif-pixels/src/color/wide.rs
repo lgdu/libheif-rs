@@ -7,8 +7,8 @@ mod avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 mod neon;
 
-use super::{coefficients, float_row, gbr_row, mono_row};
-use crate::{Format, MAX_PIXELS, Nclx, PixelError, PlaneView};
+use super::{coefficients, float_row, gbr_row, mono_row, rgba::normalize};
+use crate::{AlphaPrecision, Format, MAX_PIXELS, Nclx, PixelError, PlaneView};
 
 /// Tightly packed interleaved channels in 16-bit words, in display order.
 /// RGBA preserves supplied coverage and uses the maximum value for opaque pictures.
@@ -38,7 +38,8 @@ impl WideFormat {
 }
 
 /// RGB or RGBA with the low `bit_depth` bits of each word in use.
-/// 8-bit inputs expand to 10 bits, 10- and 12-bit inputs retain their depth.
+/// The depth is at least 10. With [`AlphaPrecision::Preserve`] it also
+/// accommodates the original alpha depth. All channels use the same range.
 #[derive(Debug)]
 pub struct WideImage {
     pub width: u32,
@@ -60,17 +61,17 @@ impl PlaneView<'_> {
     /// Render the visible picture directly into owned wide RGB(A) storage.
     /// No HDR tone mapping, display transform or separate alpha decode.
     pub fn to_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
-        self.wide_image(format, None, RenderMode::Opaque)
+        self.wide_image(format, RenderMode::Opaque)
     }
 
     /// AVIF adapter compatibility with the NCLX conversion in libheif 1.23.7.
     /// Like upstream, this approximates BT.2020 constant luminance as NCL.
     #[doc(hidden)]
     pub fn to_avif_wide_rgb(&self, format: WideFormat) -> Result<WideImage, PixelError> {
-        self.wide_image(format, None, RenderMode::Avif)
+        self.wide_image(format, RenderMode::Avif)
     }
 
-    /// Render wide RGBA with the coverage samples of an auxiliary frame.
+    /// Render wide RGBA with [`AlphaPrecision::Preserve`].
     /// For stored alpha libheif can select a different color conversion
     /// order than for an opaque image with synthetic full coverage.
     pub fn to_wide_rgba(
@@ -78,20 +79,43 @@ impl PlaneView<'_> {
         format: WideFormat,
         alpha: &PlaneView<'_>,
     ) -> Result<WideImage, PixelError> {
+        self.to_wide_rgba_with_precision(format, alpha, AlphaPrecision::default())
+    }
+
+    /// Like [`Self::to_wide_rgba`] with an explicit alpha precision policy.
+    pub fn to_wide_rgba_with_precision(
+        &self,
+        format: WideFormat,
+        alpha: &PlaneView<'_>,
+        precision: AlphaPrecision,
+    ) -> Result<WideImage, PixelError> {
         if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe)
             || (self.width(), self.height()) != (alpha.width(), alpha.height())
         {
             return Err(PixelError::Layout);
         }
-        self.wide_image(format, Some(alpha), RenderMode::StoredAlpha)
+        let mut image = self.wide_image(format, RenderMode::StoredAlpha)?;
+        let step = alpha.format().bytes_per_sample();
+        for (y, row) in image
+            .bytes
+            .chunks_exact_mut(8 * image.width as usize)
+            .enumerate()
+        {
+            let samples = alpha.row(0, y).ok_or(PixelError::Layout)?;
+            let coverage = samples.chunks_exact(step).map(|word| {
+                if step == 1 {
+                    u16::from(word[0])
+                } else {
+                    u16::from_ne_bytes([word[0], word[1]])
+                }
+            });
+            image.bit_depth =
+                precision.pack_wide_alpha(self.format(), alpha.format(), format, row, coverage)?;
+        }
+        Ok(image)
     }
 
-    fn wide_image(
-        &self,
-        format: WideFormat,
-        alpha: Option<&PlaneView<'_>>,
-        mode: RenderMode,
-    ) -> Result<WideImage, PixelError> {
+    fn wide_image(&self, format: WideFormat, mode: RenderMode) -> Result<WideImage, PixelError> {
         let (width, height) = (self.width(), self.height());
         let len = format
             .required_bytes(width, height)
@@ -99,26 +123,6 @@ impl PlaneView<'_> {
         let mut bytes = crate::reserve_pixels(len)?;
         bytes.resize(len, 0);
         let bit_depth = self.write_wide(format, &mut bytes, mode)?;
-        if let Some(mask) = alpha {
-            let step = mask.format().bytes_per_sample();
-            for (y, row) in bytes.chunks_exact_mut(8 * width as usize).enumerate() {
-                let samples = mask.row(0, y).ok_or(PixelError::Layout)?;
-                for (pixel, word) in row.chunks_exact_mut(8).zip(samples.chunks_exact(step)) {
-                    let sample = if step == 1 {
-                        u16::from(word[0])
-                    } else {
-                        u16::from_ne_bytes([word[0], word[1]])
-                    };
-                    let value = mask.format().wide_alpha(sample, self.format());
-                    let packed = if format == WideFormat::RgbaLe {
-                        value.to_le_bytes()
-                    } else {
-                        value.to_be_bytes()
-                    };
-                    pixel[6..].copy_from_slice(&packed);
-                }
-            }
-        }
         Ok(WideImage {
             width,
             height,
@@ -160,6 +164,55 @@ impl PlaneView<'_> {
             WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), mode),
         }?;
         Ok(self.format().bit_depth().max(10))
+    }
+}
+
+impl AlphaPrecision {
+    /// Shared by native rows and assembled AVIF grids. The input RGB words
+    /// already use the renderer's depth. Rescale them only when a 12-bit
+    /// mask requires wider output, while writing alpha in the same pass.
+    #[doc(hidden)]
+    pub fn pack_wide_alpha(
+        self,
+        color: Format,
+        mask: Format,
+        format: WideFormat,
+        output: &mut [u8],
+        samples: impl ExactSizeIterator<Item = u16>,
+    ) -> Result<u8, PixelError> {
+        let le = match format {
+            WideFormat::RgbaLe => true,
+            WideFormat::RgbaBe => false,
+            _ => return Err(PixelError::Layout),
+        };
+        if samples.len().checked_mul(8) != Some(output.len()) {
+            return Err(PixelError::Layout);
+        }
+        let rgb_depth = color.bit_depth().max(10);
+        let depth = match self {
+            Self::Preserve => rgb_depth.max(mask.bit_depth()),
+            Self::Libheif => rgb_depth,
+        };
+        let word = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        for (pixel, sample) in output.chunks_exact_mut(8).zip(samples) {
+            if depth != rgb_depth {
+                for channel in pixel[..6].chunks_exact_mut(2) {
+                    let bytes = [channel[0], channel[1]];
+                    let value = if le {
+                        u16::from_le_bytes(bytes)
+                    } else {
+                        u16::from_be_bytes(bytes)
+                    };
+                    channel.copy_from_slice(&word(normalize(value, 10, 12)));
+                }
+            }
+            let a = match self {
+                Self::Preserve => normalize(sample, mask.bit_depth(), depth),
+                Self::Libheif => mask.wide_alpha(sample, color),
+            };
+            pixel[6..].copy_from_slice(&word(a));
+        }
+        Ok(depth)
     }
 }
 

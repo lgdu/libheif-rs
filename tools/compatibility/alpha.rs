@@ -341,7 +341,9 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
         .into_iter()
         .zip(wide.chunks_exact(wide_len))
     {
-        let (output, flag) = codec::decode_wide_rgba(&encoded, order).unwrap();
+        let (output, flag) =
+            codec::decode_wide_rgba_with_precision(&encoded, order, codec::AlphaPrecision::Libheif)
+                .unwrap();
         assert_eq!((output.width, output.height, flag), (WIDTH, HEIGHT, prem));
         assert_eq!(output.bit_depth, format.bit_depth().max(10));
         assert_eq!(output.source_color, source.source_color);

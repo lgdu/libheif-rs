@@ -45,16 +45,19 @@ void require_dav1d() {
     throw Error("missing dav1d decoder");
 }
 
-void decode(const std::vector<uint8_t>& data) {
+void decode(const std::vector<uint8_t>& data, bool wide_rgba) {
     auto context = own(heif_context_alloc(), heif_context_free);
     heif_context_set_max_decoding_threads(context.get(), 0);
     check(heif_context_read_from_memory_without_copy(context.get(), data.data(), data.size(), nullptr));
     heif_image_handle* primary = nullptr;
     check(heif_context_get_primary_image_handle(context.get(), &primary));
     auto handle = own(primary, heif_image_handle_release);
-    const int depth = heif_image_handle_get_luma_bits_per_pixel(primary);
-    if (depth != 8 && depth != 10 && depth != 12) throw Error("unsupported bit depth");
+    const int source_depth = heif_image_handle_get_luma_bits_per_pixel(primary);
+    if (source_depth != 8 && source_depth != 10 && source_depth != 12)
+        throw Error("unsupported bit depth");
     const bool alpha = heif_image_handle_has_alpha_channel(primary);
+    if (wide_rgba && (source_depth != 8 || !alpha)) throw Error("expected 8-bit RGBA input");
+    const int depth = wide_rgba ? 10 : source_depth;
     const int channels = alpha ? 4 : 3;
     const auto chroma = depth == 8
         ? (alpha ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB)
@@ -90,7 +93,9 @@ void decode(const std::vector<uint8_t>& data) {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char** argv) try {
+    const bool wide_rgba = argc == 2 && !std::strcmp(argv[1], "--wide-rgba");
+    if (argc != 1 && !wide_rgba) throw Error("expected --wide-rgba or no argument");
     struct stat st{};
     if (fstat(STDIN_FILENO, &st) || !S_ISREG(st.st_mode) ||
         st.st_size <= 0 || st.st_size > 256 * 1024 * 1024)
@@ -100,7 +105,7 @@ int main() try {
         throw Error("incomplete input");
     Library library;
     require_dav1d();
-    decode(data);
+    decode(data, wide_rgba);
     return 0;
 } catch (const std::exception& error) {
     std::fprintf(stderr, "%.180s\n", error.what());

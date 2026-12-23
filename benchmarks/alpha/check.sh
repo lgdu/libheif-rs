@@ -9,6 +9,7 @@ src=benchmarks/avif-gain
 mkdir -p "$work/bin"
 export LD_LIBRARY_PATH="$ref/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 python3 benchmarks/alpha/run.py --prefix "$ref" --output "$work/alpha-depth.csv"
+cmp "$work/alpha-depth.csv" docs/alpha-depth.csv
 cargo build --manifest-path "$src/Cargo.toml" --locked --offline --features encode \
     --bin decode-rust --bin alpha-hdr-fixtures --release --target-dir "$work/cargo"
 install -m700 "$work/cargo/release/decode-rust" "$work/bin/"

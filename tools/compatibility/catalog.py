@@ -151,7 +151,8 @@ COLLECTION = ("crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pa
 RELATIONSHIPS = ("crates/heif-core/src/pair/collection.rs crates/heif-core/src/pair/collection/import.rs "
                  "crates/heif-core/tests/pair/relationships.rs " + MULTI_REFERENCE)
 AUXILIARIES = INDEX + " crates/heif-core/src/item.rs crates/native/rgba.rs " + MULTI_REFERENCE
-RGBA = "crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs crates/heif-pixels/src/color/wide.rs " + ALPHA_REFERENCE
+RGBA = ("crates/native/rgba.rs crates/heif-pixels/src/color/rgba.rs crates/heif-pixels/src/color/rgba/tests.rs "
+        "crates/heif-pixels/src/color/wide.rs " + ALPHA_REFERENCE)
 ALPHA = "crates/native/encode_rgba.rs crates/heif-core/src/pair.rs crates/heif-pixels/src/encode.rs " + ALPHA_REFERENCE
 REGION = "crates/heif-pixels/src/region.rs crates/heif-pixels/tests/region.rs"
 DECODE = "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs"
@@ -274,13 +275,14 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
        "crates/heif-pixels/src/lib.rs " + DECODE + " docs/p6-12bit.zh-CN.md " + RGBA)
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
        "连续或借用平面。decode_planar_into 复用输出。单张异位深单色 Alpha 支持 decode_planar_with_alpha、decode_planar_with_native_alpha_into、"
-       "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
+       "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位底图。"
+       "交错 RGBA 默认 AlphaPrecision::Preserve。decode_rgba_with_precision 和 decode_wide_rgba_with_precision 可选 AlphaPrecision::Libheif 复现原版量化。"
        "独立 AVIF 交错输出支持裁剪与方向，AVIF 网格可独立解析 Alpha，decode_iso_hdr_rgba_with_options 解码直通与预乘 HDR 为线性 RGBA16。decode_iso_hdr_rgba_libavif 可按 libavif 的 YUV 缩放和 SDR 白截幅约定合成限定的 PQ 文件。支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图和 AVIF Grid 主图的 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
        "HEIC 的 Apple 增益图 Y8。两种格式的 ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
        "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
        "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
        "均为 Rust 扩展，缺通用解码选项",
-       DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
+       DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/avif-gain/official.py docs/avif-alpha-precision.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
        "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
        "无 Alpha HEIC Grid 主图和 AVIF 网格的 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"
@@ -297,8 +299,8 @@ relate("image_get_plane image_get_plane2",
        "10/12 位输出采用小端字，未提供可变 C 通道指针",
        DECODE + " " + REGION + " docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + RGBA)
 relate("image_get_bits_per_pixel image_get_bits_per_pixel_range",
-       "Format 区分 8/10/12 位和存储字节数。WideImage 用 16 位字存放有效 10 或 12 位，缺通用按通道查询",
-       "crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color/wide.rs docs/p6-12bit.zh-CN.md " + WIDE)
+       "Format 区分 8/10/12 位和存储字节数。WideImage.bit_depth 表示 16 位字中的有效位数。默认宽字 RGBA 取 10、底图和 Alpha 位深的最大值，兼容模式取 10 和底图位深的最大值。缺通用按通道查询",
+       "crates/heif-pixels/src/lib.rs crates/heif-pixels/src/color/wide.rs docs/p6-12bit.zh-CN.md docs/alpha-depth.zh-CN.md " + WIDE)
 relate("image_scale_image",
        "Image::scale 和 PlanarImage::scale 对 RGB8 和 8/10/12 位原生平面做近邻缩放，未覆盖任意通道组合",
        "crates/heif-pixels/src/scale.rs crates/heif-pixels/tests/scale.rs crates/heif-pixels/tests/scale_reference.c")

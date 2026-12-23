@@ -288,10 +288,17 @@ class MatrixTests(unittest.TestCase):
                 color, alpha = int(row["color_bits"]), int(row["alpha_bits"])
                 pending.remove((row["codec"], row["sampling"], color, alpha, row["premultiplied"]))
                 self.assertEqual(int(row["alpha_codes"]), 1 << alpha)
+                self.assertEqual(int(row["wide_bits"]), max(color, 10))
+                self.assertEqual(int(row["preserve_wide_bits"]), max(color, alpha, 10))
+                self.assertEqual(int(row["libheif_wide_alpha_codes"]), 1 << min(color, alpha))
+                self.assertEqual(int(row["preserve_wide_alpha_codes"]), 1 << alpha)
                 self.assertEqual(int(row["conversions_checked"]), 3 if color == 8 else 2)
+                self.assertEqual(row["preserve_conversions_checked"], row["conversions_checked"])
                 self.assertEqual(row["rgba8_equal"], "True" if color == 8 else "")
+                self.assertEqual(row["preserve_rgba8_equal"], row["rgba8_equal"])
                 for column in ("native_equal", "normalized_equal", "flag_equal", "setter_flag_only",
-                               "rgba_le_equal", "rgba_be_equal", "formula_equal"):
+                               "rgba_le_equal", "rgba_be_equal", "formula_equal",
+                               "preserve_le_equal", "preserve_be_equal", "preserve_formula_equal"):
                     self.assertEqual(row[column], "True")
         self.assertFalse(pending)
         modes = ("straight", "prem")
@@ -307,6 +314,27 @@ class MatrixTests(unittest.TestCase):
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
                 self.assertEqual(hashes.setdefault(key, digest), digest)
         self.assertFalse(pending)
+
+    def test_interleaved_precision_policies_are_distinct_from_alpha_composition(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("宽通道与字节序", "Alpha 通道"):
+            row = features[name]
+            for policy in ("AlphaPrecision::Preserve", "AlphaPrecision::Libheif"):
+                self.assertIn(policy, row.gap)
+            for file in ("docs/alpha-depth.csv", "docs/avif-alpha-precision.csv",
+                         "crates/heif-pixels/src/color/rgba/tests.rs", "benchmarks/avif-gain/official.py"):
+                self.assertIn(file, row.evidence.split())
+        with (ROOT/"docs/alpha-depth.csv").open() as source:
+            cases = list(csv.DictReader(source))
+        self.assertEqual(sum(r["wide_bits"] != r["preserve_wide_bits"] for r in cases), 32)
+        self.assertEqual(sum(r["libheif_wide_alpha_codes"] != r["preserve_wide_alpha_codes"]
+                             for r in cases), 48)
+        self.assertEqual(sum(int(r["wide_alpha_max_delta"]) == 1 for r in cases), 64)
+        for row in cases:
+            if row["color_bits"] == "8":
+                self.assertEqual(int(row["rgba8_alpha_max_delta"]), int(row["alpha_bits"] != "8"))
+            else:
+                self.assertEqual((row["rgba8_alpha_max_delta"], row["rgba8_alpha_diff_pixels"]), ("", ""))
 
     def test_pixels_and_collections_have_scoped_reference_checks(self):
         entries = {r.name: r for r in self.tables["features"]}

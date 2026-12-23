@@ -2,7 +2,8 @@
 //! Build one lossless fixture. Dump every layout for run.py to compare with
 //! the independent C API decode and the association formula.
 use heif_pixels::{
-    AlphaMode, AlphaOptions, ENCODE_COLOR, EncodeMode, Format, PlanarImage, WideFormat,
+    AlphaMode, AlphaOptions, AlphaPrecision, ENCODE_COLOR, EncodeMode, Format, PlanarImage,
+    WideFormat,
 };
 use std::{env, fs};
 
@@ -70,20 +71,43 @@ fn main() {
             assert_eq!((ci.format, flag), (format, prem));
             assert!(color == source.bytes);
             fs::write("normalized.rust", coverage).unwrap();
-            for (name, layout) in [("le", WideFormat::RgbaLe), ("be", WideFormat::RgbaBe)] {
-                let (mut wide, flag) = $codec::decode_wide_rgba(&data, layout).unwrap();
-                assert_eq!((wide.bit_depth, flag), (depth.max(10), prem));
-                fs::write(format!("{name}.rust"), &wide.bytes).unwrap();
-                wide.convert_alpha(mode, target).unwrap();
-                fs::write(format!("{name}.converted"), &wide.bytes).unwrap();
-            }
-            if depth == 8 {
-                let mut image = $codec::decode_rgba(&data).unwrap();
-                assert_eq!(image.premultiplied, prem);
-                fs::write("rgba.rust", &image.rgba).unwrap();
-                image.convert_alpha(target).unwrap();
-                assert_eq!(image.premultiplied, !prem);
-                fs::write("rgba.converted", &image.rgba).unwrap();
+            for (policy, precision, bits) in [
+                ("libheif", AlphaPrecision::Libheif, depth.max(10)),
+                (
+                    "preserve",
+                    AlphaPrecision::Preserve,
+                    depth.max(10).max(alpha),
+                ),
+            ] {
+                for (name, layout) in [("le", WideFormat::RgbaLe), ("be", WideFormat::RgbaBe)] {
+                    let (mut wide, flag) =
+                        $codec::decode_wide_rgba_with_precision(&data, layout, precision).unwrap();
+                    assert_eq!((wide.bit_depth, wide.format, flag), (bits, layout, prem));
+                    if precision == AlphaPrecision::Preserve {
+                        let (default, flag) = $codec::decode_wide_rgba(&data, layout).unwrap();
+                        assert_eq!(
+                            (default.bit_depth, default.format, flag),
+                            (bits, layout, prem)
+                        );
+                        assert!(default.bytes == wide.bytes);
+                    }
+                    fs::write(format!("{name}.{policy}"), &wide.bytes).unwrap();
+                    wide.convert_alpha(mode, target).unwrap();
+                    fs::write(format!("{name}.{policy}.converted"), &wide.bytes).unwrap();
+                }
+                if depth == 8 {
+                    let mut image = $codec::decode_rgba_with_precision(&data, precision).unwrap();
+                    assert_eq!(image.premultiplied, prem);
+                    if precision == AlphaPrecision::Preserve {
+                        let default = $codec::decode_rgba(&data).unwrap();
+                        assert_eq!(default.premultiplied, prem);
+                        assert!(default.rgba == image.rgba);
+                    }
+                    fs::write(format!("rgba.{policy}"), &image.rgba).unwrap();
+                    image.convert_alpha(target).unwrap();
+                    assert_eq!(image.premultiplied, !prem);
+                    fs::write(format!("rgba.{policy}.converted"), &image.rgba).unwrap();
+                }
             }
         }};
     }

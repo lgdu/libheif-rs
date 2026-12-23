@@ -8,7 +8,7 @@ use crate::{
     native::Timing,
 };
 use heif_core::{Grid, ImageIndex};
-use heif_pixels::Output;
+use heif_pixels::{AlphaPrecision, Output};
 
 type Result<T> = std::result::Result<T, DecodeError>;
 
@@ -116,6 +116,7 @@ pub(super) fn rgba8(
     index: &ImageIndex<'_>,
     id: Option<u32>,
     threads: u32,
+    precision: AlphaPrecision,
     mut timing: Option<&mut Timing>,
 ) -> Result<Option<RgbaImage>> {
     if !tiled_primary(index, id)? {
@@ -135,7 +136,7 @@ pub(super) fn rgba8(
             Some(a) if a.format.bit_depth() == 8 => a.bytes[i],
             Some(a) => {
                 let value = u16::from_le_bytes([a.bytes[i * 2], a.bytes[i * 2 + 1]]);
-                a.format.rescale_alpha(value, rgb.format) as u8
+                precision.alpha8(value, a.format)
             }
         });
     }
@@ -153,6 +154,7 @@ pub(super) fn wide(
     id: Option<u32>,
     threads: u32,
     format: WideFormat,
+    precision: AlphaPrecision,
 ) -> Result<Option<(WideImage, bool)>> {
     if !tiled_primary(index, id)? {
         return Ok(None);
@@ -160,32 +162,24 @@ pub(super) fn wide(
     let mut grid = index.iso_primary_grid().map_err(Container)?;
     let mask = coverage(index, &mut grid, threads, None)?;
     let mut out = grid::render(grid, threads, None, Target::Wide(format))?;
-    if let Some(mask) = mask {
+    let bit_depth = if let Some(mask) = mask {
         let step = mask.format.bytes_per_sample();
-        for (pixel, a) in out
-            .bytes
-            .chunks_exact_mut(8)
-            .zip(mask.bytes.chunks_exact(step))
-        {
-            let sample = if step == 1 {
+        let samples = mask.bytes.chunks_exact(step).map(|a| {
+            if step == 1 {
                 u16::from(a[0])
             } else {
                 u16::from_le_bytes([a[0], a[1]])
-            };
-            let value = mask.format.wide_alpha(sample, out.format);
-            let word = if format == WideFormat::RgbaLe {
-                value.to_le_bytes()
-            } else {
-                value.to_be_bytes()
-            };
-            pixel[6..].copy_from_slice(&word);
-        }
-    }
+            }
+        });
+        precision.pack_wide_alpha(out.format, mask.format, format, &mut out.bytes, samples)?
+    } else {
+        out.format.bit_depth().max(10)
+    };
     Ok(Some((
         WideImage {
             width: out.width,
             height: out.height,
-            bit_depth: out.format.bit_depth().max(10),
+            bit_depth,
             bytes: out.bytes,
             source_color: out.color,
             format,

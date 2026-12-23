@@ -14,6 +14,68 @@ mod alpha;
 use alpha::{Item, assemble, atom, document, fixtures, fixtures_with_transfer, mask};
 
 #[test]
+fn premultiplied_grid_preserves_all_twelve_alpha_bits_in_wide_rgba() {
+    use heif_avif::{
+        AlphaPrecision::{Libheif, Preserve},
+        WideFormat::{RgbaBe, RgbaLe},
+        decode_item_rgba, decode_item_wide_rgba, decode_rgba_with_threads_and_precision,
+        decode_wide_rgba_with_threads_and_precision,
+    };
+
+    // The two mask tiles form a horizontal ramp spanning all 4096 codes twice.
+    // The base is constant 8-bit grey. Changing precision must not unpremultiply it.
+    let [_, _, prem] = fixtures(false, 12);
+    let image = decode_item_rgba(&prem, 1).unwrap();
+    let rounded = decode_rgba_with_threads_and_precision(&prem, 4, Preserve).unwrap();
+    let truncated = decode_rgba_with_threads_and_precision(&prem, 4, Libheif).unwrap();
+    assert!(image.premultiplied && rounded.premultiplied && truncated.premultiplied);
+    assert_eq!(image.rgba.len(), 128 * 64 * 4);
+    assert_eq!(image.rgba, rounded.rgba);
+    for (i, pixel) in image.rgba.chunks_exact(4).enumerate() {
+        let a = i % 4096;
+        assert_eq!(pixel[..3], [144; 3]);
+        assert_eq!(pixel[3], ((a * 255 + 2047) / 4095) as u8);
+        assert_eq!(
+            truncated.rgba[i * 4..i * 4 + 4],
+            [144, 144, 144, (a >> 4) as u8]
+        );
+    }
+
+    for layout in [RgbaLe, RgbaBe] {
+        let (wide, flag) = decode_item_wide_rgba(&prem, 1, layout).unwrap();
+        let (parallel, parallel_flag) =
+            decode_wide_rgba_with_threads_and_precision(&prem, layout, 4, Preserve).unwrap();
+        let (compat, compat_flag) =
+            decode_wide_rgba_with_threads_and_precision(&prem, layout, 4, Libheif).unwrap();
+        assert!(flag && parallel_flag && compat_flag);
+        assert_eq!(
+            (wide.bit_depth, parallel.bit_depth, compat.bit_depth),
+            (12, 12, 10)
+        );
+        assert_eq!(wide.bytes.len(), 128 * 64 * 8);
+        assert_eq!(wide.bytes, parallel.bytes);
+        let pack = if layout == RgbaLe {
+            u16::to_le_bytes
+        } else {
+            u16::to_be_bytes
+        };
+        let grey10 = 144 * 4 + 144 / 64;
+        let grey12 = (grey10 * 4095 + 511) / 1023;
+        for (i, pixel) in wide.bytes.chunks_exact(8).enumerate() {
+            let legacy = &compat.bytes[i * 8..i * 8 + 8];
+            for offset in [0, 2, 4] {
+                assert_eq!(pixel[offset..offset + 2], pack(grey12 as u16));
+                assert_eq!(legacy[offset..offset + 2], pack(grey10 as u16));
+            }
+            let a = (i % 4096) as u16;
+            assert_eq!(pixel[6..], pack(a));
+            let a8 = a >> 4;
+            assert_eq!(legacy[6..], pack(a8 * 4 + a8 / 64));
+        }
+    }
+}
+
+#[test]
 fn straight_alpha_is_independent_of_gain_and_thread_budget() {
     for pq in [false, true] {
         let [plain, straight, _] = fixtures(pq, if pq { 10 } else { 8 });
@@ -77,20 +139,30 @@ fn light(code: f64, transfer: Option<HdrTransfer>) -> f64 {
 
 #[test]
 fn associated_rgb_is_undone_before_transfer_and_fractional_gain() {
-    use heif_avif::{WideFormat::RgbaLe, decode_rgba, decode_wide_rgba};
+    use heif_avif::{
+        AlphaPrecision::Libheif, WideFormat::RgbaLe, decode_rgba_with_precision, decode_wide_rgba,
+        decode_wide_rgba_with_precision,
+    };
     for transfer in [None, Some(HdrTransfer::Pq), Some(HdrTransfer::Hlg)] {
         for depth in [8, 10, 12] {
             let [_, straight, prem] = fixtures_with_transfer(transfer, depth);
-            let (wide, associated) = decode_wide_rgba(&prem, RgbaLe).unwrap();
-            assert!(associated);
+            // Keep the colour code at 10 bits for the independent HDR formula.
+            let (wide, associated) =
+                decode_wide_rgba_with_precision(&prem, RgbaLe, Libheif).unwrap();
+            let (native, native_associated) = decode_wide_rgba(&prem, RgbaLe).unwrap();
+            assert!(associated && native_associated);
+            assert_eq!(native.bit_depth, depth.max(10));
             assert!(decode_iso_hdr(&prem).is_err());
-            let rgb8 = transfer.is_none().then(|| decode_rgba(&prem).unwrap());
+            let rgb8 = transfer
+                .is_none()
+                .then(|| decode_rgba_with_precision(&prem, Libheif).unwrap());
             let direct = decode_iso_hdr_rgba(&straight).unwrap();
             let serial = decode_iso_hdr_rgba(&prem).unwrap();
             let parallel = decode_iso_hdr_rgba_with_threads(&prem, 4).unwrap();
             assert_eq!(serial.rgba16_le, parallel.rgba16_le);
             let cm = if transfer.is_none() { 255. } else { 1023. };
             let am = (1usize << depth) - 1;
+            let wm = (1usize << native.bit_depth) - 1;
             let sign = if transfer.is_none() { 1. } else { -1. };
             assert_ne!(&direct.rgba16_le[..6], &[0; 6]);
             for (i, rgba) in serial.rgba16_le.chunks_exact(8).enumerate() {
@@ -98,8 +170,9 @@ fn associated_rgb_is_undone_before_transfer_and_fractional_gain() {
                 let a16 = ((a * 65535 + am / 2) / am) as u16;
                 assert_eq!(rgba[6..], a16.to_le_bytes());
                 assert_eq!(direct.rgba16_le[8 * i + 6..8 * i + 8], a16.to_le_bytes());
-                // Packed, non-HDR output instead matches the mask to the
-                // base depth first, following the libheif conversion chain.
+                let coverage = ((a * wm + am / 2) / am) as u16;
+                assert_eq!(native.bytes[8 * i + 6..8 * i + 8], coverage.to_le_bytes());
+                // Compatibility mode matches the mask to the base depth first.
                 let w = &wide.bytes[i * 8..i * 8 + 8];
                 let a8 = a >> (depth - 8);
                 let a10 = if transfer.is_none() || depth == 8 {
@@ -350,6 +423,7 @@ fn libavif_profile_preserves_straight_coverage_and_clips_at_sdr_white() {
 
 #[test]
 fn mirrored_grid_unassociates_in_display_coordinates_even_across_blocks() {
+    use heif_avif::{WideFormat::RgbaLe, decode_wide_rgba_with_threads};
     // The 320-pixel tile crosses a working block boundary. Only the base
     // is mirrored. Its alpha and scalar gain are each one coded image.
     let color = |x: usize| [32 + (x % 64) as u8, 77, 102];
@@ -431,6 +505,9 @@ fn mirrored_grid_unassociates_in_display_coordinates_even_across_blocks() {
     ]
     .concat();
     let data = assemble(&items, &ipco, &refs);
+    let (wide, prem) = decode_wide_rgba_with_threads(&data, RgbaLe, 1).unwrap();
+    assert!(prem);
+    assert_eq!(wide.bit_depth, 12);
     let image = decode_iso_hdr_rgba_with_threads(&data, 4).unwrap();
     assert_eq!(
         image.rgba16_le,
@@ -438,11 +515,18 @@ fn mirrored_grid_unassociates_in_display_coordinates_even_across_blocks() {
     );
     for (i, pixel) in image.rgba16_le.chunks_exact(8).enumerate() {
         let a = i % 4096;
+        let expected = color(319 - i % 320);
+        let packed = &wide.bytes[i * 8..i * 8 + 8];
+        assert_eq!(packed[6..], (a as u16).to_le_bytes());
+        for (c, word) in expected.into_iter().zip(packed.chunks_exact(2)) {
+            let rgb10 = usize::from(c) * 4 + usize::from(c) / 64;
+            let rgb12 = (rgb10 * 4095 + 511) / 1023;
+            assert_eq!(word, (rgb12 as u16).to_le_bytes());
+        }
         if a == 0 {
             assert_eq!(pixel, &[0; 8]);
             continue;
         }
-        let expected = color(319 - i % 320);
         for (c, word) in expected.into_iter().zip(pixel.chunks_exact(2)) {
             let code = (f64::from(c) * 4095. / a as f64).round().min(255.);
             let linear = light(code / 255., None);
@@ -489,6 +573,9 @@ fn mirrored_grid_unassociates_in_display_coordinates_even_across_blocks() {
     ]
     .concat();
     let data = assemble(&paired, &ipco, &refs);
+    let (packed, prem) = decode_wide_rgba_with_threads(&data, RgbaLe, 4).unwrap();
+    assert!(prem);
+    assert_eq!(packed.bytes, wide.bytes);
     for threads in [1, 4] {
         let tiled = decode_iso_hdr_rgba_with_threads(&data, threads).unwrap();
         assert_eq!(tiled.headroom, image.headroom);

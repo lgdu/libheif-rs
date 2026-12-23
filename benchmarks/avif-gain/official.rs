@@ -1,28 +1,41 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Emit the primary image at its native bit depth, without HDR composition.
+//! Emit the primary image without HDR composition. On alpha inputs
+//! --libheif selects the compatibility policy and reports the coded mask depth.
+//! --wide-rgba requests RGBA10 from a picture with 8-bit colour and alpha.
 mod av1;
 
-use heif_avif::WideFormat;
+use heif_avif::{AlphaPrecision, WideFormat};
 use heif_core::ImageIndex;
 use std::io::{self, Read, Write};
 
 type Error = Box<dyn std::error::Error>;
 
-fn layout(data: &[u8]) -> Result<(u8, bool), Error> {
+fn layout(data: &[u8]) -> Result<(u8, Option<u8>), Error> {
     let index = ImageIndex::parse(data)?;
     let id = index.primary_id();
     let item = index.item(id).ok_or("missing primary")?;
-    match &item.kind {
+    let alpha_id = index.alpha_image_id(id)?;
+    let (depth, alpha) = match &item.kind {
         b"grid" => {
             let grid = index.grid()?;
-            Ok((heif_avif::grid_format(&grid)?.bit_depth(), grid.has_alpha))
+            (heif_avif::grid_format(&grid)?.bit_depth(), grid.has_alpha)
         }
-        b"av01" => Ok((
-            av1::depth(index.primary()?.av1_config)?,
-            index.alpha_image_id(id)?.is_some(),
-        )),
-        _ => Err("unsupported primary item type".into()),
+        b"av01" => (av1::depth(index.primary()?.av1_config)?, alpha_id.is_some()),
+        _ => return Err("unsupported primary item type".into()),
+    };
+    if !alpha {
+        return Ok((depth, None));
     }
+    // Direct AV1 alpha can inherit its dimensions from the primary when
+    // older writers omitted ispe. Use the same resolver as the decoder.
+    if let Some(child) = alpha_id.filter(|&i| index.item(i).is_some_and(|v| &v.kind == b"av01")) {
+        return Ok((depth, Some(av1::depth(index.resolve(child)?.av1_config)?)));
+    }
+    // Read av1C, not the packed output depth. The decoder checks uniformity
+    // across all tiles, including shared colour/alpha sources.
+    let grid = index.avif_alpha_grid()?.ok_or("missing alpha grid")?;
+    let tile = grid.tiles.first().ok_or("missing alpha tile")?;
+    Ok((depth, Some(av1::depth(tile.av1_config)?)))
 }
 
 fn run() -> Result<(), Error> {
@@ -32,36 +45,68 @@ fn run() -> Result<(), Error> {
     if data.is_empty() || data.len() as u64 > LIMIT {
         return Err("expected nonempty AVIF up to 256 MiB".into());
     }
+    let (mut compat, mut wide) = (false, false);
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--libheif" if !compat => compat = true,
+            "--wide-rgba" if !wide => wide = true,
+            _ => return Err("expected [--libheif] [--wide-rgba]".into()),
+        }
+    }
     let (depth, alpha) = layout(&data)?;
-    let (width, height, pixels) = match (depth, alpha) {
+    if wide && (depth, alpha) != (8, Some(8)) {
+        return Err("expected 8-bit RGBA input".into());
+    }
+    let depth = if wide { 10 } else { depth };
+    let (width, height, output_depth, pixels) = match (depth, alpha.is_some()) {
         (8, false) => {
             let image = heif_avif::decode(&data)?;
-            (image.width, image.height, image.rgb)
+            (image.width, image.height, depth, image.rgb)
         }
         (8, true) => {
-            let image = heif_avif::decode_rgba(&data)?;
-            (image.width, image.height, image.rgba)
+            let image = if compat {
+                heif_avif::decode_rgba_with_precision(&data, AlphaPrecision::Libheif)?
+            } else {
+                heif_avif::decode_rgba(&data)?
+            };
+            (image.width, image.height, depth, image.rgba)
         }
         (10 | 12, _) => {
-            let image = if alpha {
-                heif_avif::decode_wide_rgba(&data, WideFormat::RgbaLe)?.0
-            } else {
+            let image = if alpha.is_none() {
                 heif_avif::decode_wide(&data, WideFormat::RgbLe)?
+            } else if compat {
+                heif_avif::decode_wide_rgba_with_precision(
+                    &data,
+                    WideFormat::RgbaLe,
+                    AlphaPrecision::Libheif,
+                )?
+                .0
+            } else {
+                heif_avif::decode_wide_rgba(&data, WideFormat::RgbaLe)?.0
             };
-            if image.bit_depth != depth {
+            let expected = if compat {
+                depth
+            } else {
+                depth.max(alpha.unwrap_or(0))
+            };
+            if image.bit_depth != expected {
                 return Err("decoded depth mismatch".into());
             }
-            (image.width, image.height, image.bytes)
+            (image.width, image.height, image.bit_depth, image.bytes)
         }
         _ => return Err("unsupported bit depth".into()),
     };
-    let channels = if alpha { 4 } else { 3 };
-    let sample_size = if depth == 8 { 1 } else { 2 };
+    let channels = if alpha.is_some() { 4 } else { 3 };
+    let sample_size = if output_depth == 8 { 1 } else { 2 };
     if pixels.len() != width as usize * height as usize * channels * sample_size {
         return Err("decoded length mismatch".into());
     }
     let mut out = io::stdout().lock();
-    writeln!(out, "{width} {height} {depth} {channels}")?;
+    write!(out, "{width} {height} {output_depth} {channels}")?;
+    if compat {
+        write!(out, " {}", alpha.ok_or("expected alpha")?)?;
+    }
+    writeln!(out)?;
     out.write_all(&pixels)?;
     out.flush()?;
     Ok(())

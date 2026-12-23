@@ -6,7 +6,7 @@ use heif_core::Nclx;
 mod alpha;
 pub use alpha::{AlphaMode, unpremultiply_sample};
 mod color;
-pub use color::rgba::RgbaImage;
+pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
 mod encode;
 pub use encode::{

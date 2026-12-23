@@ -29,7 +29,7 @@ def report(tables, names):
 - **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。[P7 第二批](p7-alpha.zh-CN.md)覆盖 8/10/12 位 Alpha、独立质量、宽 RGBA 与双缓冲复用。[P7 第三批](p7-collections.zh-CN.md)支持按输入顺序封装多张独立图片并选择主图。
 - **[P7 第四批](p7-relationships.zh-CN.md)**　同编码混排的 72 个合成文件与原版逐字节一致，交叉回读 240 个图像项。限定布局的集合可重新打开、追加或替换图片，改绑缩略图、Alpha 和深度图。支持多辅助图过滤及按 ID 读取。深度图只验证原生样本，缺深度表示信息。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **透明图复测**　[高位深独立输出优化](owned-alpha.zh-CN.md)后，按[工作峰值口径](working-memory.zh-CN.md)重新运行[全套 136 项对照](alpha-full.zh-CN.md)。48 项编码文件和重建指标相同，88 项解码有效像素相同。内存 136/136 项达标，耗时 132/136 项达标，缺口均在 HEIC 10 位复用平面解码。该轮性能测试限非预乘、同位深的静态图。
-- **[异位深 Alpha 和预乘转换](alpha-depth.zh-CN.md)**　HEIC、AVIF 的 144 组无损文件与原版解码一致，其中 96 组为异位深。336 组显式互转通过独立整数公式验证。AVIF 的 72 组 HDR 输出与原版读出的原生平面及独立合成结果一致。仍缺纯色和棋盘格背景合成。
+- **[异位深 Alpha 和预乘转换](alpha-depth.zh-CN.md)**　HEIC、AVIF 的 144 组无损文件含 96 组异位深。默认 `AlphaPrecision::Preserve` 的宽字输出保留全部透明度层次，48 份较原版增加。固定 RGBA8 直接舍入。显式选择 `AlphaPrecision::Libheif` 可逐字节复现原版。每种策略各验证 336 组交错输出和 336 组预乘互转。AVIF 的 72 组 HDR 输出与原版读出的原生平面及独立合成结果一致。仍缺纯色和棋盘格背景合成。
 - **HEIC 网格主图**　[容器测试](../crates/heif-core/tests/items/grid.rs)验证单层 Grid 的描述符、隐藏图块、重复引用与属性顺序。[解码测试](../crates/heif-heic/tests/grid.rs)核对无 Alpha 主图的 RGB8 边缘拼接、旋转、镜像、并行结果和坏块报错。宽通道由 `decode_wide_with_threads` 输出，10 位 RGB 值保存在 16 位字的低 10 位。HEIC 和 AVIF 的网格写入限带 ISO 增益图的文件。通用网格编码与按坐标独立解码图块仍待实现。
 - **[Apple HDR 增益图](heic-hdr.zh-CN.md)**　`decode_gain_map` 按独立或分块增益图自身的方向输出 Y8。原版对照使用通用辅助图与元数据 API。v{VERSION} 没有专用的 Apple HDR 合成接口，合成对照由独立参考程序完成。Rust 扩展 `decode_hdr` 与 `decode_hdr_with_threads` 从无 Alpha 的 8 位 HEIC Grid 主图和半宽半高的增益图重建线性 HDR。主图须采用 sRGB 传递函数（包括 Display P3）。输出为小端交错 RGB16，线性值为 `样本值 × HDRGainMapHeadroom / 65535`。Apple 路径仍按关联的 XMP 读取亮度余量。
 - **增益图验证**　[容器测试](../crates/heif-core/tests/items/gain.rs)核对角色、关联的 XMP、版本及亮度余量边界。[合成测试](../crates/heif-heic/tests/hdr.rs)覆盖独立增益图旋转后镜像、主辅网格朝向不同和跨图块插值。Y8 逐样本核对，串并行 RGB16 逐字节核对，另以双精度公式检查每通道误差不超过 1 个码值。
@@ -52,7 +52,7 @@ def report(tables, names):
 
 [交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。当前验证不覆盖通用分块、预乘透明 HDR 编码、自动择图和 C ABI。
 
-[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
+[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。29 份可读 RGBA 均为同位深，默认与兼容两种输出均匹配原版。另将其中 [19 份 RGBA8 转成 RGBA10](avif-alpha-precision.csv)，兼容模式全部一致，默认模式 RGB 一致，8 份共 11,386 个 Alpha 样本因舍入相差 1。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
 
 [官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，这 8 份均可用 Rust 显式合成。[新增 4 份透明 PQ 用例](avif-alpha.zh-CN.md)在 1 和 4 线程下均与独立公式及原始 Alpha 一致。原有接口保留显示余量。`decode_iso_hdr_rgba_libavif` 先缩放 YUV，并在 SDR 白处截幅。4 份透明 PQ 文件在两个平台的单核和并行模式下共 16 组。[同平台 libavif 对照](avif-hdr-compat.csv)的 RGB16 最大误差为 0，Alpha16 与源覆盖率的整数换算一致。本轮在 x86-64 另直接读取 libavif 输出的第四通道，详见[舍入验证](alpha-depth.zh-CN.md#可选的-libavif-模式)。
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Shared auxiliary image resolution for the two static-image adapters.
 use super::{
-    AlphaImage, DecodeError, PlanarImage, PlanarInfo, PlaneView, RgbaImage, WideFormat, WideImage,
-    check_brand, native::Timing, with_coded,
+    AlphaImage, AlphaPrecision, DecodeError, PlanarImage, PlanarInfo, PlaneView, RgbaImage,
+    WideFormat, WideImage, check_brand, native::Timing, with_coded,
 };
 use heif_core::{ImageIndex, PrimaryItem};
 
@@ -56,58 +56,91 @@ pub fn decode_depth(data: &[u8], master_id: u32) -> Result<PlanarImage, DecodeEr
 }
 
 /// Decode an 8-bit primary picture with an optional same-codec alpha image.
-/// Higher-depth alpha is reduced to its most significant eight bits.
+/// Higher-depth alpha is rounded directly to eight bits. To keep all
+/// original coverage levels, use [`decode_wide_rgba`].
 /// Missing alpha yields 255. Premultiplied samples are returned as stored.
 pub fn decode_rgba(data: &[u8]) -> Result<RgbaImage, DecodeError> {
-    decode_rgba_with_threads(data, 1)
+    decode_rgba_with_precision(data, AlphaPrecision::default())
+}
+
+/// Like [`decode_rgba`] with explicit alpha quantization. Choose
+/// [`AlphaPrecision::Libheif`] to truncate instead of rounding.
+pub fn decode_rgba_with_precision(
+    data: &[u8],
+    precision: AlphaPrecision,
+) -> Result<RgbaImage, DecodeError> {
+    decode_rgba_with_threads_and_precision(data, 1, precision)
 }
 
 /// Like [`decode_rgba`] for the image selected by ID. Only its alpha child
 /// contributes coverage, even when depth or other auxiliaries are present.
 pub fn decode_item_rgba(data: &[u8], id: u32) -> Result<RgbaImage, DecodeError> {
-    packed_rgba(data, Some(id), 1, None)
+    decode_item_rgba_with_precision(data, id, AlphaPrecision::default())
+}
+
+/// Like [`decode_item_rgba`] with explicit alpha quantization.
+pub fn decode_item_rgba_with_precision(
+    data: &[u8],
+    id: u32,
+    precision: AlphaPrecision,
+) -> Result<RgbaImage, DecodeError> {
+    packed_rgba(data, Some(id), 1, precision, None)
 }
 
 /// Like [`decode_rgba`], using 1 to 64 threads per decoder. The primary frame
 /// stays live while the alpha image is decoded. Only one level is followed.
 pub fn decode_rgba_with_threads(data: &[u8], threads: u32) -> Result<RgbaImage, DecodeError> {
-    run(data, threads, None)
+    decode_rgba_with_threads_and_precision(data, threads, AlphaPrecision::default())
 }
 
+/// Like [`decode_rgba_with_precision`] with 1 to 64 threads per decoder.
+pub fn decode_rgba_with_threads_and_precision(
+    data: &[u8],
+    threads: u32,
+    precision: AlphaPrecision,
+) -> Result<RgbaImage, DecodeError> {
+    packed_rgba(data, None, threads, precision, None)
+}
+
+#[cfg(feature = "bench")]
 pub fn run(
     data: &[u8],
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<RgbaImage, DecodeError> {
-    packed_rgba(data, None, threads, timing)
+    packed_rgba(data, None, threads, AlphaPrecision::default(), timing)
 }
 
 fn packed_rgba(
     data: &[u8],
     id: Option<u32>,
     threads: u32,
+    precision: AlphaPrecision,
     timing: Option<&mut Timing>,
 ) -> Result<RgbaImage, DecodeError> {
     let index = alpha_index(data, threads)?;
     #[cfg(heif_av1)]
     let mut timing = timing;
     #[cfg(heif_av1)]
-    if let Some(result) = crate::alpha_grid::rgba8(&index, id, threads, timing.as_deref_mut())? {
+    if let Some(result) =
+        crate::alpha_grid::rgba8(&index, id, threads, precision, timing.as_deref_mut())?
+    {
         return Ok(result);
     }
-    with_alpha(index, id, threads, timing, true, rgba8)
-}
-
-fn rgba8(
-    view: PlaneView<'_>,
-    mask: Option<PlaneView<'_>>,
-    premultiplied: bool,
-) -> Result<RgbaImage, DecodeError> {
-    if view.format().bit_depth() != 8 {
-        return Err(DecodeError::Unsupported("RGBA8 source depth"));
-    }
-    view.to_rgba8(mask.as_ref(), premultiplied)
-        .map_err(DecodeError::from)
+    with_alpha(
+        index,
+        id,
+        threads,
+        timing,
+        true,
+        |view, mask, premultiplied| {
+            if view.format().bit_depth() != 8 {
+                return Err(DecodeError::Unsupported("RGBA8 source depth"));
+            }
+            view.to_rgba8_with_precision(mask.as_ref(), premultiplied, precision)
+                .map_err(DecodeError::from)
+        },
+    )
 }
 
 /// Decode an image with a same-size monochrome alpha auxiliary. The color
@@ -347,10 +380,22 @@ fn with_native_alpha<T>(
 
 /// Decode to RGBA words with the stored premultiplication flag. Choose
 /// [`WideFormat::RgbaLe`] or [`WideFormat::RgbaBe`]. Opaque images get full
-/// coverage. Alpha follows the color depth before packing. 8-bit inputs
-/// expand to 10 bits and 10/12-bit inputs keep their depth.
+/// coverage. The default [`AlphaPrecision::Preserve`] uses the greatest of
+/// 10, the colour depth and the original alpha depth. Read [`WideImage::bit_depth`]
+/// for the effective depth shared by all four channels.
 pub fn decode_wide_rgba(data: &[u8], format: WideFormat) -> Result<(WideImage, bool), DecodeError> {
-    decode_wide_rgba_with_threads(data, format, 1)
+    decode_wide_rgba_with_precision(data, format, AlphaPrecision::default())
+}
+
+/// Like [`decode_wide_rgba`] with an explicit policy. Choose
+/// [`AlphaPrecision::Libheif`] for the original colour-based depth and
+/// coverage conversion. Neither mode changes the premultiplication flag.
+pub fn decode_wide_rgba_with_precision(
+    data: &[u8],
+    format: WideFormat,
+    precision: AlphaPrecision,
+) -> Result<(WideImage, bool), DecodeError> {
+    decode_wide_rgba_with_threads_and_precision(data, format, 1, precision)
 }
 
 /// Like [`decode_wide_rgba`] for the image selected by ID.
@@ -359,7 +404,17 @@ pub fn decode_item_wide_rgba(
     id: u32,
     format: WideFormat,
 ) -> Result<(WideImage, bool), DecodeError> {
-    wide_rgba(data, Some(id), format, 1)
+    decode_item_wide_rgba_with_precision(data, id, format, AlphaPrecision::default())
+}
+
+/// Like [`decode_item_wide_rgba`] with an explicit precision policy.
+pub fn decode_item_wide_rgba_with_precision(
+    data: &[u8],
+    id: u32,
+    format: WideFormat,
+    precision: AlphaPrecision,
+) -> Result<(WideImage, bool), DecodeError> {
+    wide_rgba(data, Some(id), format, 1, precision)
 }
 
 /// Like [`decode_wide_rgba`] with 1 to 64 threads per decoder.
@@ -368,7 +423,17 @@ pub fn decode_wide_rgba_with_threads(
     format: WideFormat,
     threads: u32,
 ) -> Result<(WideImage, bool), DecodeError> {
-    wide_rgba(data, None, format, threads)
+    decode_wide_rgba_with_threads_and_precision(data, format, threads, AlphaPrecision::default())
+}
+
+/// Like [`decode_wide_rgba_with_precision`] with 1 to 64 threads per decoder.
+pub fn decode_wide_rgba_with_threads_and_precision(
+    data: &[u8],
+    format: WideFormat,
+    threads: u32,
+    precision: AlphaPrecision,
+) -> Result<(WideImage, bool), DecodeError> {
+    wide_rgba(data, None, format, threads, precision)
 }
 
 fn wide_rgba(
@@ -376,13 +441,14 @@ fn wide_rgba(
     id: Option<u32>,
     format: WideFormat,
     threads: u32,
+    precision: AlphaPrecision,
 ) -> Result<(WideImage, bool), DecodeError> {
     if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
     let index = alpha_index(data, threads)?;
     #[cfg(heif_av1)]
-    if let Some(result) = crate::alpha_grid::wide(&index, id, threads, format)? {
+    if let Some(result) = crate::alpha_grid::wide(&index, id, threads, format, precision)? {
         return Ok(result);
     }
     with_alpha(
@@ -393,7 +459,7 @@ fn wide_rgba(
         true,
         |view, mask, premultiplied| {
             let image = if let Some(mask) = mask {
-                view.to_wide_rgba(format, &mask)?
+                view.to_wide_rgba_with_precision(format, &mask, precision)?
             } else {
                 view.to_wide_rgb(format)?
             };

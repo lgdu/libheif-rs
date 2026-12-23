@@ -3,9 +3,10 @@
 """Compare lossless mixed-depth alpha fixtures against libheif 1.23.7.
 
 Build the reference first with benchmarks/libheif/build.sh. All media is
-synthetic and temporary. The C API's premultiplied-alpha setter marks data
-without changing it. Test arithmetic separately using independent integer
-formulas on the packed libheif output, including the alpha-zero endpoint.
+synthetic and temporary. Check Libheif byte-for-byte against the C API. For
+Preserve, combine the native alpha ramp and libheif RGB at the new precision.
+The C API's premultiplied-alpha setter marks data without changing it. Test
+arithmetic separately on each policy's output, including alpha zero.
 """
 
 import argparse
@@ -16,6 +17,7 @@ from pathlib import Path
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -23,6 +25,13 @@ TARGET = ROOT / 'target' / 'alpha-oracle'
 DEPTHS = (8, 10, 12)
 SAMPLING = {'400': None, '420': (2, 2), '422': (2, 1), '444': (1, 1)}
 N = 64 * 64
+
+
+class AlphaComparison(NamedTuple):
+    libheif_codes: int
+    preserve_codes: int
+    diff_pixels: int
+    max_delta: int
 
 
 def pack(values, bits, order='<'):
@@ -59,11 +68,17 @@ def rescale(value, src, dst):
     return int((f'{value:0{src}b}' * 2)[:dst], 2)
 
 
-def convert(packed, bits, order, prem, expected_alpha):
+def nearest(values, src, dst):
+    """Map full ranges with exact integer rounding, without intermediate depths."""
+    if src == dst:
+        return list(values)
+    top, scale = (1 << src) - 1, (1 << dst) - 1
+    return [(v * scale + top // 2) // top for v in values]
+
+
+def convert(words, bits, order, prem):
     maximum = (1 << bits) - 1
-    words = list(packed) if bits == 8 else list(struct.unpack(f'{order}{4*N}H', packed))
-    if len(words) != 4*N or words[3::4] != expected_alpha or max(words) > maximum:
-        raise ValueError('incorrect alpha scaling or out-of-range packed sample')
+    words = list(words)
     for i in range(0, len(words), 4):
         a = words[i+3]
         for j in range(i, i+3):
@@ -83,6 +98,37 @@ def equal(name, actual, expected):
         raise ValueError(f'{name} mismatch at byte {first}, lengths {len(actual)}/{len(expected)}')
 
 
+def check_layout(folder, name, order, bits, alpha, prem, opacity, matched):
+    wide = name != 'rgba'
+    src = max(bits, 10) if wide else 8
+    dst = max(src, alpha) if wide else 8
+    ref = (folder/f'{name}.ref').read_bytes()
+    equal(name+' libheif', (folder/f'{name}.libheif').read_bytes(), ref)
+    words = list(ref) if src == 8 else list(struct.unpack(f'{order}{4*N}H', ref))
+    actual = words[3::4]
+    if (len(words) != 4*N or max(words) >= 1 << src
+            or actual != [rescale(a, bits, src) for a in matched]):
+        raise ValueError('incorrect libheif alpha scaling or out-of-range packed sample')
+    equal(name+' libheif association', (folder/f'{name}.libheif.converted').read_bytes(),
+          convert(words, src, order, prem))
+
+    # Place the two policies on one scale before counting changed pixels.
+    # Only RGB from the packed reference contributes to the new expected
+    # image. Alpha comes directly from the lossless native plane.
+    expected = nearest(words, src, dst)
+    direct = nearest(opacity, alpha, dst)
+    deltas = [abs(a - b) for a, b in zip(expected[3::4], direct)]
+    expected[3::4] = direct
+    equal(name+' preserve', (folder/f'{name}.preserve').read_bytes(), pack(expected, dst, order))
+    equal(name+' preserve association', (folder/f'{name}.preserve.converted').read_bytes(),
+          convert(expected, dst, order, prem))
+    comparison = AlphaComparison(len(set(actual)), len(set(direct)),
+                                 sum(d != 0 for d in deltas), max(deltas))
+    if wide and comparison.preserve_codes != 1 << alpha:
+        raise ValueError('wide output lost native alpha levels')
+    return comparison
+
+
 def check(rust, original, env, folder, codec, layout, bits, alpha, prem):
     color, mask, opacity = fixture(layout, bits, alpha, prem)
     (folder/'color.in').write_bytes(color)
@@ -96,20 +142,25 @@ def check(rust, original, env, folder, codec, layout, bits, alpha, prem):
     equal('native YUV and alpha', (folder/'native.ref').read_bytes(), color + mask)
     matched = [rescale(a, alpha, bits) for a in opacity]
     equal('same-depth alpha buffer', (folder/'normalized.rust').read_bytes(), pack(matched, bits))
-    modes = [('le', max(bits, 10), '<'), ('be', max(bits, 10), '>')]
-    if bits == 8:
-        modes.append(('rgba', 8, '<'))
-    for name, output_depth, order in modes:
-        ref = (folder/f'{name}.ref').read_bytes()
-        equal(name, (folder/f'{name}.rust').read_bytes(), ref)
-        coverage = [rescale(a, bits, output_depth) for a in matched]
-        converted = convert(ref, output_depth, order, prem, coverage)
-        equal(name+' association', (folder/f'{name}.converted').read_bytes(), converted)
+    layout_args = bits, alpha, prem, opacity, matched
+    wide = check_layout(folder, 'le', '<', *layout_args)
+    if check_layout(folder, 'be', '>', *layout_args) != wide:
+        raise ValueError('alpha precision differs by byte order')
+    rgba = check_layout(folder, 'rgba', '<', *layout_args) if bits == 8 else None
+    count = 3 if rgba else 2
+    # The original columns still describe the Libheif policy. Wide coverage
+    # statistics count each pixel once, independent of storage byte order.
     return dict(codec=codec, sampling=layout, color_bits=bits, alpha_bits=alpha,
                 premultiplied=prem, pixels=N, alpha_codes=1 << alpha, wide_bits=max(bits, 10),
                 native_equal=True, normalized_equal=True, flag_equal=True, setter_flag_only=True,
-                rgba_le_equal=True, rgba_be_equal=True, rgba8_equal=True if bits == 8 else '',
-                conversions_checked=len(modes), formula_equal=True)
+                rgba_le_equal=True, rgba_be_equal=True, rgba8_equal=True if rgba else '',
+                conversions_checked=count, formula_equal=True,
+                preserve_wide_bits=max(bits, alpha, 10), preserve_le_equal=True, preserve_be_equal=True,
+                preserve_rgba8_equal=True if rgba else '', preserve_conversions_checked=count,
+                preserve_formula_equal=True, libheif_wide_alpha_codes=wide.libheif_codes,
+                preserve_wide_alpha_codes=wide.preserve_codes, wide_alpha_diff_pixels=wide.diff_pixels,
+                wide_alpha_max_delta=wide.max_delta, rgba8_alpha_diff_pixels=rgba.diff_pixels if rgba else '',
+                rgba8_alpha_max_delta=rgba.max_delta if rgba else '')
 
 
 def main():
@@ -144,8 +195,9 @@ def main():
         writer = csv.DictWriter(out, fieldnames=list(rows[0]), lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
-    print(f"{len(rows)} files matched libheif, {sum(r['conversions_checked'] for r in rows)} "
-          "association conversions matched independent arithmetic")
+    print(f"{len(rows)} files matched libheif and preserve expectations, "
+          f"{sum(r['conversions_checked'] for r in rows)} association conversions per policy "
+          "matched independent arithmetic")
 
 
 if __name__ == '__main__':

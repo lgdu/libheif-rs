@@ -91,9 +91,11 @@ fn color_and_alpha_have_distinct_orientations() {
 }
 
 #[test]
-fn rotated_twelve_bit_alpha_follows_eight_bit_color_before_wide_packing() {
+fn rotated_twelve_bit_alpha_keeps_its_precision_unless_matching_libheif() {
     use heif_avif::{
-        AlphaOptions, Format, PlanarImage, decode_wide_rgba, encode_planar_with_alpha_depth,
+        AlphaOptions, AlphaPrecision::Libheif, Format, PlanarImage, WideFormat::RgbaBe,
+        decode_item_rgba_with_precision, decode_item_wide_rgba_with_precision, decode_wide_rgba,
+        encode_planar_with_alpha_depth,
     };
 
     let color = PlanarImage {
@@ -117,18 +119,31 @@ fn rotated_twelve_bit_alpha_follows_eight_bit_color_before_wide_packing() {
     property(&mut data, id, b"irot", &[1]);
     property(&mut data, alpha, b"irot", &[3]);
     let image = decode_rgba(&data).unwrap();
-    let (wide, prem) = decode_wide_rgba(&data, WideFormat::RgbaBe).unwrap();
+    let (wide, prem) = decode_wide_rgba(&data, RgbaBe).unwrap();
+    let compat = decode_item_rgba_with_precision(&data, id, Libheif).unwrap();
+    let (compat_wide, compat_prem) =
+        decode_item_wide_rgba_with_precision(&data, id, RgbaBe, Libheif).unwrap();
     assert_eq!((image.width, image.height), (6, 8));
     assert_eq!(
         (wide.width, wide.height, wide.bit_depth, prem),
-        (6, 8, 10, false)
+        (6, 8, 12, false)
     );
+    assert_eq!((compat_wide.bit_depth, compat_prem), (10, false));
     for i in 0..48 {
         let (x, y) = (i % 6, i / 6);
-        let alpha = (((5 - x) * 8 + y) * 87 / 16) as u16;
-        assert_eq!(image.rgba[i * 4 + 3], alpha as u8);
-        let expanded = alpha * 4 + alpha / 64;
-        assert_eq!(wide.bytes[i * 8 + 6..i * 8 + 8], expanded.to_be_bytes());
+        let alpha = ((5 - x) * 8 + y) * 87;
+        assert_eq!(image.rgba[i * 4 + 3], ((alpha * 255 + 2047) / 4095) as u8);
+        assert_eq!(
+            wide.bytes[i * 8 + 6..i * 8 + 8],
+            (alpha as u16).to_be_bytes()
+        );
+        let truncated = (alpha / 16) as u16;
+        assert_eq!(compat.rgba[i * 4 + 3], truncated as u8);
+        let expanded = truncated * 4 + truncated / 64;
+        assert_eq!(
+            compat_wide.bytes[i * 8 + 6..i * 8 + 8],
+            expanded.to_be_bytes()
+        );
     }
 }
 

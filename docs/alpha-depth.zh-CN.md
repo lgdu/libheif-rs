@@ -1,34 +1,72 @@
-# 异位深 Alpha、预乘转换与 AVIF HDR
+# 交错 RGBA 的 Alpha 精度、预乘转换与 AVIF HDR
 
-**需要保留精度时使用原生平面。** 颜色和 Alpha 可以独立为 8、10 或 12 位。交错 RGBA 沿用 libheif 1.23.7 的位深转换顺序。AVIF HDR 直接使用原始覆盖率。
+**默认的宽字 RGBA 保留每一级原始透明度。** HEIC 和 AVIF 可分别为颜色与 Alpha 选择 8、10 或 12 位。要复现 libheif 1.23.7 的交错输出，请显式选择 `AlphaPrecision::Libheif`。原生平面和 AVIF HDR 不受这个选项影响。
+
+## 如何选择
+
+| 接口 | 默认 `AlphaPrecision::Preserve` | `AlphaPrecision::Libheif` |
+| --- | --- | --- |
+| 宽字 RGBA，小端或大端 | 取 10、底图位深和 Alpha 位深三者的最大值，保留所有原始 Alpha 层次 | 先将 Alpha 对齐到底图位深，再取底图位深和 10 的较大值 |
+| 固定 RGBA8，限 8 位底图 | 从原始 Alpha 满量程直接舍入到 8 位 | 取高 8 位，截去低位 |
+| 无 Alpha | 补满量程，沿用原颜色输出位深 | 与默认相同 |
+
+```rust
+use heif_avif::{
+    AlphaPrecision, WideFormat, decode_rgba_with_precision,
+    decode_wide_rgba, decode_wide_rgba_with_precision,
+};
+
+let (image, prem) = decode_wide_rgba(&file, WideFormat::RgbaLe)?;
+let max_code = (1u16 << image.bit_depth) - 1;
+let (reference, flag) = decode_wide_rgba_with_precision(
+    &file, WideFormat::RgbaLe, AlphaPrecision::Libheif,
+)?;
+assert_eq!(prem, flag);
+// 8 位底图也可以选择固定的 RGBA8 输出。
+let rgba8 = decode_rgba_with_precision(&file, AlphaPrecision::Libheif)?;
+```
+
+两个编解码器使用相同的接口。按 ID 读取可选 `decode_item_rgba_with_precision` 和 `decode_item_wide_rgba_with_precision`。指定线程数时使用 `decode_rgba_with_threads_and_precision` 或 `decode_wide_rgba_with_threads_and_precision`，最后一个参数传精度策略。独立图、AVIF 分块和旋转后的 Alpha 共用同一套换算规则。
+
+**迁移提示**　默认输出的四个通道共用 `WideImage::bit_depth`。当 8 或 10 位底图带有 12 位 Alpha 时，宽字的有效范围从 0–1023 变为 0–4095。每像素仍占 8 字节。写入 Alpha 时在原缓冲区内把 RGB10 码值按满量程重标到 12 位。此举保留原 RGB 的精度，颜色细节仍取决于输入和原转换器。
+
+默认换算为 `round(原始码值 × 输出最大值 / 原始最大值)`。源、目标位深相同原样保留，升位后按相反比例舍入可恢复每个原始码值。即使是 8 位颜色配 8 位 Alpha，转 RGBA10 时也可能因舍入与原版的高位复制相差 1。预乘标记保持不变。
+
+## 原版与默认输出的实测差异
 
 | 对照范围 | 结果 | 参考来源 |
 | --- | ---: | --- |
-| [HEIC、AVIF 单图](alpha-depth.csv) | 144/144 | libheif 原生平面、标记、大小端宽字和 8 位底图的 RGBA8 |
-| 其中异位深 | 96/96 | 两种格式各 6 种异位深配对，覆盖单色、4:2:0、4:2:2、4:4:4 和两种关联状态 |
-| 显式预乘与反预乘 | 336/336 | 对原版的 288 个宽字和 48 个 RGBA8 结果单独计算期望值 |
+| [HEIC、AVIF 单图](alpha-depth.csv) | 144/144，含 96 份异位深 | 原版的原生平面、位深和预乘标记 |
+| 兼容模式交错输出 | 336/336 | 与 libheif 直接逐字节比较，含 288 组大小端宽字和 48 组 RGBA8 |
+| 默认模式交错输出 | 336/336 | 原始 Alpha 和原版 RGB 经独立公式换算，同时校验默认与显式 Preserve 一致 |
+| 显式预乘与反预乘 | 每种策略 336/336 | 各自的期望像素加独立整数公式 |
 | [AVIF ISO 增益图合成](alpha-hdr.csv) | 72/72 | libheif 解码及独立线性合成，18 份合成文件各测 1、4 线程和两种输出 |
 | [官方 AVIF 回归](avif-official.csv) | 247 份主图一致，另 4 份双方拒绝 | 两个官方仓库的 251 条路径，对应 242 个不同摘要 |
+| [官方 RGBA8 补测 RGBA10](avif-alpha-precision.csv) | 两种策略各 19/19 | RGB 和兼容模式逐字节相同，默认 Alpha 与直接舍入一致 |
 
-以上为 Linux x86-64 功能测试。单图对照由 Rust 写入无损文件，Rust 与 libheif 分别解码。原版使用 C libde265 1.1.3 和 dav1d 1.5.1。每份单图为 64×64，遍历对应 Alpha 的全部码值。336 组转换中有 224 组来自异位深输入。每个输入转换一次，转换方向取决于原来的标记。未对新功能计时，历史性能数据仍适用其原始测试范围。
+官方主图中可读的 29 份 RGBA 都是同位深，按原位深输出时两种策略都与原版相同。额外的 RGBA10 检验中，8 份图共 11,386 个 Alpha 样本相差 1，详见[官方样本回归](avif-alpha.zh-CN.md#两种交错输出精度)。
 
-## 8 位底图为何会损失高位深 Alpha
+在 Linux x86-64 上由 Rust 写入无损文件，Rust 与 libheif 1.23.7 分别解码。原版使用 C libde265 1.1.3 和 dav1d 1.5.1。每份单图为 64×64，遍历对应 Alpha 的全部码值，覆盖单色、4:2:0、4:2:2、4:4:4 和两种关联状态。每种策略的 336 组转换中有 224 组来自异位深输入。未对新功能计时。
+
+| 底图 + Alpha | 兼容输出 | 默认输出 | 兼容透明度级数 | 默认透明度级数 | 最大差值（默认输出码值） |
+| --- | --- | --- | ---: | ---: | ---: |
+| 8 + 10 | RGBA10 | RGBA10 | 256 | 1,024 | 3 |
+| 8 + 12 | RGBA10 | RGBA12 | 256 | 4,096 | 15 |
+| 10 + 12 | RGBA10 | RGBA12 | 1,024 | 4,096 | 3 |
+
+上表每行 16 份。144 份中有 48 份新增可分辨的透明度层次，另有 64 份只因舍入最多相差 1，32 份两种策略完全相同。固定 RGBA8 有 32/48 份因舍入发生变化，最大差值为 1。宽字差异统计只计一次字节序，将兼容结果按满量程舍入到默认位深再取绝对差。CSV 中原有列对应兼容模式，`preserve_*` 列对应默认模式。
+
+## 原版的 8 位底图为何会损失高位深 Alpha
 
 libheif 1.23.7 的[升位算子](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/color-conversion/hdr_sdr.cc#L46-L57)要求所有平面都为 8 位。[宽字交错算子](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/color-conversion/rgb2rgb.cc#L172-L184)又要求颜色与透明度同深度。因此[调整 Alpha 的算子](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/color-conversion/alpha.cc#L441-L485)先将 Alpha 对齐到当前颜色深度。降位右移截断，升位复制高位。
 
 对 8 位底图配 10 位 Alpha，先算 `a8 = a10 >> 2`，再算 `out10 = (a8 << 2) | (a8 >> 6)`。输入 512 到 515 都输出 514，1 到 3 都变为 0。输出有 10 个有效位，但只有 256 个不同覆盖率。此路径便于复用同位深转换，无法恢复舍弃的低位，这会减少透明渐变的层次，也会放大低透明度边缘反预乘时的误差。
 
-| Alpha 源位深 | 可能输入值 | 底图为 8 位时的 RGBA10 输出级数 | 与直接按满量程舍入到 10 位相比的最大差值 |
-| ---: | ---: | ---: | ---: |
-| 10 | 1,024 | 256 | 3 |
-| 12 | 4,096 | 256 | 4 |
-
-## 接口选择
+## 原生平面
 
 - `encode_planar_with_alpha_depth(&color, &alpha, alpha_bit_depth, options)` 独立指定单色 Alpha 位深。同尺寸、同编码、裁切相同的图片也可用 `mux_alpha` 或 `ImageCollection::set_alpha` 关联。旧编码接口仍按主图位深读取缓冲区。
 - `decode_planar_with_alpha` 的 `alpha_bit_depth` 描述原始 Alpha。8 位使用字节，10 和 12 位使用小端字。代码若通过结构体字面量构造 `AlphaImage`，需要补这个字段。借用接口 `with_decoded_alpha_planes` 的两个视图分别报告位深。
 - `decode_planar_with_native_alpha_into` 和带线程预算的版本返回两份布局及预乘标记，保留两者精度。原有 `decode_planar_with_alpha_into` 只有一份布局，将 Alpha 对齐到底图精度。容量不足时两个切片都不写。
-- `decode_rgba` 要求底图为 8 位。`decode_wide_rgba` 返回 10 或 12 位的大小端 RGBA 及关联标记。普通读取和写入均保留传入的关联方式。
 
 ## 何时执行预乘
 
@@ -67,6 +105,6 @@ wide.convert_alpha(stored.into(), AlphaMode::Premultiplied)?;
 ```bash
 python3 benchmarks/alpha/run.py --output target/alpha-depth.csv
 python3 benchmarks/avif-gain/alpha-hdr.py --work "$GAIN_WORK" --output target/alpha-hdr.csv
-python3 benchmarks/avif-gain/official.py --work "$GAIN_WORK" --data "$GAIN_WORK/official" --output target/official.csv --check
+python3 benchmarks/avif-gain/official.py --work "$GAIN_WORK" --data "$GAIN_WORK/official" --output target/official.csv --wide-alpha-output target/avif-alpha-precision.csv --check
 python3 benchmarks/avif-gain/alpha-libavif.py --work "$GAIN_WORK" --data "$GAIN_WORK/official" --output target/alpha-libavif.csv
 ```

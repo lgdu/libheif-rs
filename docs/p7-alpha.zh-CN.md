@@ -14,9 +14,9 @@
 | 保留原生采样和位深 | `encode_planar_with_alpha`、`decode_planar_with_alpha` | 编码要求全范围 NCLX 1/13/6。原生解码要求实际存在单色 Alpha |
 | 连续处理多张图 | `decode_planar_with_alpha_into` | 调用方分别提供颜色和 Alpha 两个可写切片。任一不足时两个切片均不写入。返回颜色布局和预乘标记 |
 | 只在回调内用原生行 | `with_decoded_alpha_planes` | 视图不含行尾填充，高位深按本机字节序读取。回调结束时释放两个原生帧 |
-| 交错宽通道 RGBA | `decode_wide_rgba` | 选择 `WideFormat::RgbaLe` 或 `RgbaBe`。8 位源扩到 10 位，10/12 位保留有效位。没有 Alpha 时填满 Alpha |
+| 交错宽通道 RGBA | `decode_wide_rgba` | 选择 `WideFormat::RgbaLe` 或 `RgbaBe`。默认保留原始透明度层次。没有 Alpha 时填满 Alpha |
 
-颜色平面可以是单色、4:2:0、4:2:2 或 4:4:4。单张透明辅助图与主图同编码、同可见尺寸、同位深，始终全分辨率。连续原生输出中，8 位每样本 1 字节，10/12 位有效值存放在小端 16 位字的低位。复用时用 `PlanarInfo::required_bytes` 计算颜色长度，Alpha 另需宽 × 高 × 每样本字节数。预乘标记描述已有样本，读写时不主动预乘或反预乘。[P7 第四批](p7-relationships.zh-CN.md)支持 Alpha 与其他辅助图共存，尚未提供背景合成、异位深 Alpha 或任意 Alpha 参数反射。
+本轮历史基准使用同位深、同编码、同可见尺寸的全分辨率 Alpha。颜色平面可以是单色、4:2:0、4:2:2 或 4:4:4。连续原生输出中，8 位每样本 1 字节，10/12 位有效值存放在小端 16 位字的低位。复用时用 `PlanarInfo::required_bytes` 计算颜色长度，Alpha 另需宽 × 高 × 每样本字节数。预乘标记描述已有样本，读写时不主动预乘或反预乘。[P7 第四批](p7-relationships.zh-CN.md)支持 Alpha 与其他辅助图共存。后续已支持[异位深 Alpha 和精度选择](alpha-depth.zh-CN.md)。复现下方宽字逐字节对照时使用 `AlphaPrecision::Libheif`。背景合成和任意 Alpha 参数反射尚未提供。
 
 ## 画质和文件大小
 

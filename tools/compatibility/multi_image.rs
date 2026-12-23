@@ -744,7 +744,13 @@ mod linked {
             assert!(codec::decode_rgba(file).unwrap().rgba == pixels);
         }
         for format in [WideFormat::RgbaLe, WideFormat::RgbaBe] {
-            let (wide, flag) = codec::decode_item_wide_rgba(file, id, format).unwrap();
+            let (wide, flag) = codec::decode_item_wide_rgba_with_precision(
+                file,
+                id,
+                format,
+                codec::AlphaPrecision::Libheif,
+            )
+            .unwrap();
             assert_eq!(flag, premultiplied);
             assert_eq!((wide.width, wide.height, wide.bit_depth), (W, H, 10));
             assert_eq!(wide.format, format);

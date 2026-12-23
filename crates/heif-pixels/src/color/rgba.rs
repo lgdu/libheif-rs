@@ -2,6 +2,43 @@
 use super::{coefficients, float_row, full_row, gbr_row};
 use crate::{Format, Nclx, PixelError, PlaneView};
 
+/// How to pack stored coverage into interleaved RGBA. This does not change
+/// the association of RGB with alpha, the native planes or HDR rendering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlphaPrecision {
+    /// Use the original alpha codes, scaling once to the output range with
+    /// rounding to nearest. Wide RGBA uses the greatest of 10, the colour
+    /// depth and the alpha depth. Fixed RGBA8 always uses eight bits.
+    #[default]
+    Preserve,
+    /// Match libheif 1.23.7. Truncate or repeat high bits to the colour depth
+    /// first. For wide output from 8-bit colour, expand all channels to 10
+    /// bits. This can discard low bits even when the result has room for them.
+    Libheif,
+}
+
+impl AlphaPrecision {
+    /// Convert coverage directly to the range of a fixed RGBA8 output.
+    #[doc(hidden)]
+    #[inline]
+    pub fn alpha8(self, sample: u16, source: Format) -> u8 {
+        match self {
+            Self::Preserve => normalize(sample, source.bit_depth(), 8) as u8,
+            Self::Libheif => source.rescale_alpha(sample, Format::I400) as u8,
+        }
+    }
+}
+
+// Only 8/10/12-bit input and output are supported. Use u32 for the product.
+#[inline]
+pub(super) fn normalize(value: u16, from: u8, to: u8) -> u16 {
+    if from == to {
+        return value;
+    }
+    let max = (1u32 << from) - 1;
+    ((u32::from(value) * ((1u32 << to) - 1) + max / 2) / max) as u16
+}
+
 /// Interleaved RGBA8. The premultiplication flag describes the stored
 /// samples. No premultiplication, unpremultiplication or blending is applied.
 #[derive(Debug)]
@@ -39,6 +76,17 @@ impl PlaneView<'_> {
         &self,
         alpha: Option<&PlaneView<'_>>,
         premultiplied: bool,
+    ) -> Result<RgbaImage, PixelError> {
+        self.to_rgba8_with_precision(alpha, premultiplied, AlphaPrecision::default())
+    }
+
+    /// As `to_rgba8` with explicit coverage quantization.
+    #[doc(hidden)]
+    pub fn to_rgba8_with_precision(
+        &self,
+        alpha: Option<&PlaneView<'_>>,
+        premultiplied: bool,
+        precision: AlphaPrecision,
     ) -> Result<RgbaImage, PixelError> {
         let (width, height) = (self.width(), self.height());
         let fmt = self.format();
@@ -93,7 +141,7 @@ impl PlaneView<'_> {
                     reduced.clear();
                     reduced.extend(samples.chunks_exact(2).map(|word| {
                         let sample = u16::from_ne_bytes([word[0], word[1]]);
-                        a.format().rescale_alpha(sample, fmt) as u8
+                        precision.alpha8(sample, a.format())
                     }));
                     Some(&reduced[..])
                 }

@@ -102,9 +102,50 @@ fn high_depth_coverage_is_reduced_before_interleaving() {
             vec![],
         ]);
         let alpha = PlaneView::new(&mask, width as u32, 3, ENCODE_COLOR, fmt);
+        let original = view
+            .to_rgba8_with_precision(Some(&alpha), false, AlphaPrecision::Libheif)
+            .unwrap();
         let image = view.to_rgba8(Some(&alpha), false).unwrap();
-        for (i, rgba) in image.rgba.chunks_exact(4).enumerate() {
+        let max = f64::from((1u16 << fmt.bit_depth()) - 1);
+        for (i, rgba) in original.rgba.chunks_exact(4).enumerate() {
             assert_eq!(rgba, &[123, 123, 123, i as u8]);
+            let rounded = (((i << shift) | 3) as f64 * 255. / max).round() as u8;
+            assert_eq!(&image.rgba[i * 4..i * 4 + 4], &[123, 123, 123, rounded]);
+        }
+    }
+}
+
+#[test]
+fn default_wide_coverage_round_trips_every_original_code() {
+    use crate::WideFormat;
+    use Format::{I400, I400p10, I400p12};
+    assert_eq!(AlphaPrecision::default(), AlphaPrecision::Preserve);
+    for mask in [I400, I400p10, I400p12] {
+        let max = (1u16 << mask.bit_depth()) - 1;
+        for color in [I400, I400p10, I400p12] {
+            let depth = mask.bit_depth().max(color.bit_depth()).max(10);
+            let output_max = f64::from((1u16 << depth) - 1);
+            for format in [WideFormat::RgbaLe, WideFormat::RgbaBe] {
+                let mut bytes = vec![0; 8 * (usize::from(max) + 1)];
+                let actual = AlphaPrecision::default()
+                    .pack_wide_alpha(color, mask, format, &mut bytes, 0..=max)
+                    .unwrap();
+                assert_eq!(actual, depth);
+                for (sample, pixel) in (0..=max).zip(bytes.chunks_exact(8)) {
+                    let word = [pixel[6], pixel[7]];
+                    let a = if format == WideFormat::RgbaLe {
+                        u16::from_le_bytes(word)
+                    } else {
+                        u16::from_be_bytes(word)
+                    };
+                    let expected = f64::from(sample) * output_max / f64::from(max);
+                    assert_eq!(a, expected.round() as u16);
+                    assert_eq!(
+                        (f64::from(a) * f64::from(max) / output_max).round() as u16,
+                        sample
+                    );
+                }
+            }
         }
     }
 }
