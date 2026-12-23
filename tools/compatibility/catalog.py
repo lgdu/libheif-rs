@@ -108,37 +108,38 @@ relate("read_main_brand read_minor_version_brand has_compatible_brand list_compa
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 GRID_INDEX = "crates/heif-core/src/item/grid.rs crates/heif-core/tests/items/grid.rs"
-GRID = GRID_INDEX + " crates/heif-heic/src/grid.rs crates/heif-heic/tests/grid.rs"
+AVIF_GAIN = "crates/heif-avif/src/lib.rs crates/heif-avif/tests/gain.rs benchmarks/avif-gain/run.py benchmarks/avif-gain/seine.py docs/avif-gain.zh-CN.md"
+GRID = AVIF_GAIN + " " + GRID_INDEX + " crates/native/grid/mod.rs crates/heif-heic/tests/grid.rs"
 GAIN_INDEX = "crates/heif-core/src/item/gain.rs crates/heif-core/tests/items/gain.rs"
-ISO_INDEX = "crates/heif-core/src/item/iso.rs crates/heif-core/tests/items/iso.rs"
-ISO_MUX = "crates/heif-core/src/pair/gain.rs crates/heif-core/tests/pair/gain.rs docs/heic-gain-encode.zh-CN.md"
-ISO_FILE = ISO_MUX + " crates/heif-heic/src/encoder/gain.rs crates/heif-heic/tests/encode_gain.rs"
+ISO_INDEX = AVIF_GAIN + " crates/heif-core/src/item/iso.rs crates/heif-core/tests/items/iso.rs"
+ISO_MUX = AVIF_GAIN + " crates/heif-core/src/pair/gain.rs crates/heif-core/tests/pair/gain.rs docs/heic-gain-encode.zh-CN.md"
+ISO_FILE = ISO_MUX + " crates/native/gain_encode.rs crates/heif-heic/tests/encode_gain.rs"
 ISO_INTEROP = ISO_FILE + " benchmarks/heic-gain/reference.cc benchmarks/heic-gain/run.py"
-APPLE_HDR = GAIN_INDEX + " crates/heif-heic/src/hdr.rs crates/heif-heic/tests/hdr.rs"
+APPLE_HDR = GAIN_INDEX + " crates/native/hdr/mod.rs crates/heif-heic/tests/hdr.rs"
 HUAWEI_HDR = ("crates/heif-core/src/item/diagnostics.rs crates/heif-core/src/item/index/huawei.rs "
-              "crates/heif-heic/src/hdr/huawei.rs crates/heif-heic/tests/huawei.rs")
-HDR = APPLE_HDR + " " + HUAWEI_HDR + " " + ISO_INDEX + " crates/heif-heic/src/hdr/rgb.rs benchmarks/heic-iso/check-reference.py"
-HDR_DISPLAY = "crates/heif-heic/src/hdr/display.rs crates/heif-heic/src/hdr/precise.rs crates/heif-heic/tests/hdr/display.rs"
-HDR_FAST = ("crates/heif-heic/src/hdr/avx2.rs crates/heif-heic/src/hdr/fractional.rs "
-            "crates/heif-heic/src/hdr/avx2/tests.rs docs/heic-bt2020.zh-CN.md "
-            "crates/heif-heic/src/hdr/neon.rs crates/heif-heic/src/hdr/neon/fractional.rs "
-            "crates/heif-heic/src/hdr/neon/tests.rs crates/heif-heic/src/hdr/rgb/vector.rs "
-            "crates/heif-heic/src/hdr/rgb/vector/avx2.rs crates/heif-heic/src/hdr/rgb/vector/neon.rs "
-            "crates/heif-heic/src/hdr/rgb/vector/tests.rs crates/heif-heic/src/hdr/rgb/rows.rs "
-            "crates/heif-heic/src/grid/rotate.rs crates/heif-pixels/src/color/neon.rs "
+              "crates/native/hdr/huawei.rs crates/heif-heic/tests/huawei.rs")
+HDR = APPLE_HDR + " " + HUAWEI_HDR + " " + ISO_INDEX + " crates/native/hdr/rgb.rs benchmarks/heic-iso/check-reference.py"
+HDR_DISPLAY = "crates/native/hdr/display.rs crates/native/hdr/precise.rs crates/heif-heic/tests/hdr/display.rs"
+HDR_FAST = ("crates/native/hdr/avx2.rs crates/native/hdr/fractional.rs "
+            "crates/native/hdr/avx2/tests.rs docs/heic-bt2020.zh-CN.md "
+            "crates/native/hdr/neon.rs crates/native/hdr/neon/fractional.rs "
+            "crates/native/hdr/neon/tests.rs crates/native/hdr/rgb/vector.rs "
+            "crates/native/hdr/rgb/vector/avx2.rs crates/native/hdr/rgb/vector/neon.rs "
+            "crates/native/hdr/rgb/vector/tests.rs crates/native/hdr/rgb/rows.rs "
+            "crates/native/grid/rotate.rs crates/heif-pixels/src/color/neon.rs "
             "benchmarks/heic-iso/native.py benchmarks/heic-iso/test_native.py "
-            "docs/heic-neon.zh-CN.md crates/heif-heic/src/hdr/applied.rs "
-            "crates/heif-heic/src/hdr/applied/avx2.rs crates/heif-heic/src/hdr/applied/neon.rs "
+            "docs/heic-neon.zh-CN.md crates/native/hdr/applied.rs "
+            "crates/native/hdr/applied/avx2.rs crates/native/hdr/applied/neon.rs "
             "benchmarks/heic-iso/variants.py benchmarks/heic-iso/test_variants.py docs/heic-iso-advanced.zh-CN.md "
             "benchmarks/heic-iso/fixtures/hdr10.py benchmarks/heic-iso/fixtures/seine.py docs/heic-iso10.zh-CN.md")
-ICC_INPUT = "crates/heif-heic/src/hdr/icc.rs crates/heif-heic/src/hdr/icc/lut.rs crates/heif-heic/src/hdr/icc/render.rs crates/heif-heic/tests/hdr/display.rs benchmarks/heic-iso/fixtures/icc.py docs/heic-icc.zh-CN.md"
-HDR_SIGNAL = "crates/heif-heic/src/hdr/output.rs crates/heif-heic/src/hdr/output/avx2.rs crates/heif-heic/src/hdr/output/neon.rs crates/heif-heic/tests/transfer.rs benchmarks/heic-iso/check-reference.py docs/heic-icc.zh-CN.md"
-HDR_FILE = "crates/heif-heic/src/encoder.rs crates/heif-heic/src/encoder/hdr.rs crates/heif-heic/src/encoder/mux.rs crates/heif-heic/src/x265.c crates/heif-core/src/single.rs crates/heif-heic/tests/encode_hdr.rs docs/heic-icc.zh-CN.md"
+ICC_INPUT = "crates/native/hdr/icc.rs crates/native/hdr/icc/lut.rs crates/native/hdr/icc/render.rs crates/heif-heic/tests/hdr/display.rs benchmarks/heic-iso/fixtures/icc.py docs/heic-icc.zh-CN.md"
+HDR_SIGNAL = "crates/native/hdr/output.rs crates/native/hdr/output/avx2.rs crates/native/hdr/output/neon.rs crates/heif-heic/tests/transfer.rs benchmarks/heic-iso/check-reference.py docs/heic-icc.zh-CN.md"
+HDR_FILE = "crates/heif-heic/src/encoder.rs crates/native/hdr_encode.rs crates/heif-heic/src/encoder/mux.rs crates/heif-heic/src/x265.c crates/heif-core/src/single.rs crates/heif-heic/tests/encode_hdr.rs docs/heic-icc.zh-CN.md"
 HDR_METADATA = ("crates/heif-core/src/item/hdr.rs crates/heif-core/tests/items/hdr.rs "
                 "benchmarks/heic-iso/metadata/read.rs benchmarks/heic-iso/metadata/reference.cc "
                 "benchmarks/heic-iso/metadata/check.py")
 OPPO_HDR = ("crates/heif-core/src/item/embedded.rs crates/heif-core/tests/items/embedded.rs "
-            "crates/heif-heic/src/hdr/oppo.rs benchmarks/heic-iso/reference.cc")
+            "crates/native/hdr/oppo.rs benchmarks/heic-iso/reference.cc")
 ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
 ALPHA_BENCH = "benchmarks/libheif/p7.py docs/alpha-full.zh-CN.md"
 OWNED_ALPHA = "tools/compatibility/owned_alpha.rs docs/owned-alpha.zh-CN.md"
@@ -258,10 +259,10 @@ relate("context_set_major_brand context_add_compatible_brand",
 relate("item_get_property_transform_crop_borders",
        "PrimaryItem 识别变换，独立 HEIC 支持受限 clap，网格主图尚不支持 clap", "crates/heif-heic/src/aperture.rs " + GRID)
 relate("item_get_transformation_properties item_get_property_transform_rotation_ccw item_get_property_transform_mirror",
-       "Grid::orientation 按关联顺序记录 irot 和 imir。HEIC Grid 主图与独立或分块的 Apple 和 ISO 21496-1 增益图"
+       "Grid::orientation 按关联顺序记录 irot 和 imir。HEIC 与 AVIF Grid 主图、Apple 增益图和 ISO 21496-1 增益图"
        "各自应用方向变换。缺通用变换属性查询", GRID + " " + HDR)
 relate("image_handle_get_image_tiling image_handle_get_grid_image_tile_id",
-       "ImageIndex::grid 读取未变换的主图行列数、画布尺寸和按 dimg 排列的图块 ID。"
+       "ImageIndex::grid 读取未变换的主图行列数、画布尺寸和按 dimg 排列的图块 ID。iso_primary_grid 将独立 av01 底图作为单块画布读取。"
        "apple_gain_map 和 iso_gain_map 可读取网格增益图的布局。缺显示坐标查询",
        GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX)
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
@@ -272,15 +273,15 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
        "连续或借用平面。decode_planar_into 复用输出。单张同位深单色 Alpha 支持 decode_planar_with_alpha、"
        "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
-       "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
-       "Apple 增益图 Y8。ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
+       "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图和 AVIF Grid 主图的 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
+       "HEIC 的 Apple 增益图 Y8。两种格式的 ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
        "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
        "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
        "均为 Rust 扩展，缺通用解码选项",
        DECODE + " " + RGBA + " " + MULTI_REFERENCE + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
        "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
-       "无 Alpha HEIC Grid 主图 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"
+       "无 Alpha HEIC Grid 主图和 AVIF 网格的 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"
        "HDR 合成用 decode_hdr_with_threads、decode_iso_hdr_with_threads、decode_huawei_hdr_with_threads 或可选的 decode_oppo_hdr_with_threads。"
        "decode_iso_hdr_with_options 使用 IsoHdrOptions.threads。独立编码图片的线程参数控制后端。"
        "缺上下文级查询与设置",
@@ -308,13 +309,13 @@ relate("image_extend_to_size_fill_with_zero",
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_grid context_add_grid_image context_add_image_tile",
-       "encode_iso_gain_map 支持 HEIC SDR 主图自动分块。mux_iso_gain_map_grid 一次接收按行排列的已编码图块，"
+       "encode_iso_gain_map 支持 HEIC 和 AVIF SDR 主图自动分块。mux_iso_gain_map_grid 一次接收按行排列的已编码图块，"
        "限 ISO 增益图文件。缺通用网格对象和逐块追加接口", ISO_INTEROP)
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
        "encode_rgba_with_options 和 encode_planar_with_alpha 分别为 RGBA8 和全范围 1/13/6 原生平面写入同编码、"
-       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本。encode_hdr_with_threads 可将线性 RGB16 编为有限范围 BT.2020 PQ 或 HLG 10 位 4:2:0 HEIC 单图。"
-       "encode_iso_gain_map 可写带正向或反向增益图的 HEIC，derive_iso_gain_map 可生成正向增益图",
+       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本。encode_hdr_with_threads 可将线性 RGB16 编为有限范围 BT.2020 PQ 或 HLG 10 位 4:2:0 HEIC 或 AVIF 单图。"
+       "encode_iso_gain_map 可写带正向或反向增益图的 HEIC 或 AVIF，derive_iso_gain_map 可生成正向增益图",
        ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE
        + " " + ALPHA_BENCH + " " + HDR_FILE + " " + HDR_SIGNAL + " " + ISO_INTEROP)
 relate("encoder_set_lossy_quality",
@@ -330,7 +331,7 @@ relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范�
        "crates/heif-core/src/single.rs " + ISO_FILE)
 relate("context_write",
        "mux_images 封装同编码混排单图，ImageCollection::write 可写出带缩略图、Alpha 和深度图的 AVIF 或 HEIC "
-       "内存文件。mux_iso_gain_map 与 mux_iso_gain_map_grid 生成带 tmap 的 HEIC，未提供通用写回调",
+       "内存文件。mux_iso_gain_map 与 mux_iso_gain_map_grid 生成带 tmap 的 HEIC 或 AVIF，未提供通用写回调",
        "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + RELATIONSHIPS + " " + ISO_MUX)
 relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
        "预留单色和 YUV 输入容量，缺通用可变平面接口",

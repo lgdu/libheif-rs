@@ -16,7 +16,7 @@ pub enum HdrPrimaries {
 /// Options for [`crate::decode_iso_hdr_with_options`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IsoHdrOptions {
-    /// HEVC grid worker budget in 1..=64.
+    /// grid worker budget in 1..=64.
     pub threads: u32,
     /// Nonnegative log2 display white / SDR white. None uses the full
     /// alternate rendition. Excess capacity does not amplify the picture.
@@ -44,6 +44,7 @@ pub(super) struct Display {
 }
 
 impl Display {
+    #[cfg(not(heif_av1))]
     pub(super) fn native(stops: f64) -> Self {
         Self {
             stops,
@@ -100,7 +101,7 @@ impl Display {
 impl HdrPrimaries {
     /// Identify D65 primaries for explicit HDR output conversion. A supported
     /// ICC profile takes precedence over unspecified NCLX primaries. Any
-    /// explicit conflict is rejected. Does not validate the HEVC payload.
+    /// explicit conflict is rejected. Does not validate the coded payload.
     pub fn from_grid(grid: &Grid<'_>) -> Result<Self> {
         Self::signals(grid.color, grid.icc_profile)
     }
@@ -171,7 +172,23 @@ fn icc_primaries(profile: &[u8]) -> Option<HdrPrimaries> {
     }
     let close =
         |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).all(|(x, y)| (x - y).abs() < 0.0006);
-    if !close(xyz[3]?, [0.9642, 1., 0.8249]) {
+    let d50 = [0.9642, 1., 0.8249];
+    let pcs_white = close(xyz[3]?, d50);
+    // Legacy ICC v2 sRGB display profiles can record the native D65
+    // white in wtpt, while their matrix already maps to the D50 PCS.
+    // Require the matching PCS illuminant and all three D50 colourants.
+    let legacy_srgb = !pcs_white
+        && profile[8] == 2
+        && close(xyz[3]?, [0.95046, 1., 1.08906])
+        && close(
+            std::array::from_fn(|i| super::icc::fixed(&profile[68 + 4 * i..])),
+            d50,
+        )
+        && !profile[132..]
+            .chunks_exact(12)
+            .take(count)
+            .any(|rec| &rec[..4] == b"chad");
+    if !pcs_white && !legacy_srgb {
         return None;
     }
     let source = [xyz[0]?, xyz[1]?, xyz[2]?];
@@ -202,7 +219,7 @@ fn icc_primaries(profile: &[u8]) -> Option<HdrPrimaries> {
             ],
         ),
     ] {
-        if source.into_iter().zip(primary).all(|(a, b)| close(a, b)) {
+        if (pcs_white || id == Srgb) && source.into_iter().zip(primary).all(|(a, b)| close(a, b)) {
             return Some(id);
         }
     }

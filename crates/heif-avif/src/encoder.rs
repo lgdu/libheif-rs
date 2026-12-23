@@ -7,7 +7,46 @@ use std::{
     fmt, ptr,
 };
 
+#[path = "../../native/gain_encode.rs"]
+mod gain;
+use Source as Input;
+use encode_frame as encode_input;
+pub use gain::{
+    DerivedIsoGainMap, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+};
+fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
+    if w == 0 || h == 0 {
+        return Err(EncodeError::Invalid("dimensions"));
+    }
+    if w > 65535 || h > 65535 || w * h > MAX_PIXELS {
+        return Err(EncodeError::Limit);
+    }
+    Ok((w, h))
+}
+
+#[path = "../../native/hdr_encode.rs"]
+mod hdr;
 mod mux;
+
+/// Encode linear RGB16 as a limited-range BT.2020 AVIF (10-bit 4:2:0).
+/// Lossless mode preserves the quantized YUV samples.
+pub fn encode_hdr_with_threads(
+    input: &crate::HdrImage,
+    source: crate::HdrPrimaries,
+    transfer: crate::HdrTransfer,
+    mode: EncodeMode,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_input(
+        Input::Hdr(input, source, transfer),
+        input.width,
+        input.height,
+        mode,
+        threads,
+        None,
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
@@ -104,6 +143,7 @@ unsafe extern "C" {
         threads: u32,
         depth: u32,
         chroma: u32,
+        hdr_transfer: u32,
         identity: c_int,
         alpha: c_int,
         lossless: c_int,
@@ -126,6 +166,7 @@ pub fn version() -> &'static str {
 // Native 4:4:4 is YUV. Only lossless RGB uses the identity matrix.
 #[derive(Clone, Copy)]
 enum Encoding {
+    Hdr(u16),
     RgbLossy,
     Gbr,
     Planar(Format),
@@ -135,6 +176,7 @@ impl Encoding {
     fn format(self) -> Format {
         match self {
             Self::RgbLossy => Format::I420,
+            Self::Hdr(_) => Format::I420p10,
             Self::Gbr => Format::I444,
             Self::Planar(format) => format,
         }
@@ -161,6 +203,8 @@ unsafe extern "C" fn packet(state: *mut c_void, data: *const u8, size: usize) {
 }
 
 enum Source<'a> {
+    Hdr(&'a crate::HdrImage, crate::HdrPrimaries, crate::HdrTransfer),
+    RgbStrided(&'a [u8], usize),
     Rgb(&'a [u8]),
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format, bool),
@@ -279,12 +323,7 @@ fn encode_frame(
         // bridge also locks both quantizers to zero and enables lossless.
         EncodeMode::Lossless => 50,
     };
-    if width == 0 || height == 0 {
-        return Err(Invalid("dimensions"));
-    }
-    if width > 65535 || height > 65535 || width * height > MAX_PIXELS {
-        return Err(Limit);
-    }
+    storage_dimensions(width, height)?;
     let rgb_error = |err| match err {
         PixelError::Limit => Limit,
         _ => Invalid("RGB8 buffer length"),
@@ -309,6 +348,25 @@ fn encode_frame(
         Source::Rgb(rgb) if mode == EncodeMode::Lossless => {
             let gbr = rgb_to_gbr(rgb, width, height, width, height).map_err(rgb_error)?;
             (Cow::Owned(gbr), Encoding::Gbr)
+        }
+        Source::Hdr(image, source, transfer) => {
+            let pixels = hdr::convert(
+                image,
+                source,
+                transfer,
+                width.next_multiple_of(2),
+                height.next_multiple_of(2),
+            )?;
+            let code = match transfer {
+                crate::HdrTransfer::Pq => 16,
+                crate::HdrTransfer::Hlg => 18,
+            };
+            (Cow::Owned(pixels), Encoding::Hdr(code))
+        }
+        Source::RgbStrided(data, stride) => {
+            let yuv =
+                heif_pixels::rgb_to_i420_strided(data, width, height, stride).map_err(rgb_error)?;
+            (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
         }
         Source::Rgb(rgb) => {
             // Preserve the original RGB8 path and its in-band-only NCLX.
@@ -345,6 +403,11 @@ fn encode_frame(
             threads,
             u32::from(format.bit_depth()),
             u32::from(format.chroma_id()),
+            if let Encoding::Hdr(code) = encoding {
+                u32::from(code)
+            } else {
+                0
+            },
             c_int::from(matches!(encoding, Encoding::Gbr)),
             alpha,
             c_int::from(mode == EncodeMode::Lossless),

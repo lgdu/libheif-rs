@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "avif-gain"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[features]
+encode = ["heif-avif/encode"]
+
+[dependencies]
+heif-core = { path = "../../crates/heif-core" }
+heif-avif = { path = "../../crates/heif-avif" }
+
+[[bin]]
+name = "encode-rust"
+path = "encode.rs"
+required-features = ["encode"]
+
+[[bin]]
+name = "decode-rust"
+path = "decode.rs"
+
+[[bin]]
+name = "official-rust"
+path = "official.rs"

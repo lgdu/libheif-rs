@@ -95,6 +95,9 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     int status;
     NATIVE(dav1d_default_settings(&settings));
     settings.n_threads = threads;
+    // Each context receives just one still picture. Keep within-frame
+    // parallelism without allocating extra frame-thread buffers.
+    settings.max_frame_delay = 1;
     settings.all_layers = 0;
     settings.frame_size_limit = limit;
     if (target) {

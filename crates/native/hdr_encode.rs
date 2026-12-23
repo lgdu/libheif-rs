@@ -27,8 +27,8 @@ pub(super) fn convert(
         })?;
     let (width, height) = (image.width as usize, image.height as usize);
     let (w, h) = (padded_width as usize, padded_height as usize);
-    // storage_dimensions already checked both axes, the even padded
-    // dimensions and MAX_PIXELS. x265 reads native-endian, aligned words.
+    // The adapter already checked both axes, the even padded
+    // dimensions and MAX_PIXELS. Both codecs read native-endian, aligned words.
     let len = 3 * w * h;
     let mut frame = heif_pixels::reserve_pixels(len).map_err(|_| EncodeError::Limit)?;
     if frame.as_ptr().align_offset(2) != 0 {

@@ -151,6 +151,12 @@ impl Plan {
             (None, 18, 10) if reverse && source == HdrPrimaries::Bt2020 => {
                 shared((0..levels).map(|i| hlg_scene(i as f64 / 1023.)).collect())
             }
+            #[cfg(heif_av1)]
+            (None, 13, 10) => shared(
+                (0..levels)
+                    .map(|i| super::linear_srgb(i as f64 / 1023.))
+                    .collect(),
+            ),
             (None, 13, 8) => shared((0..levels).map(linear).collect()),
             (Some(p), 2 | 13, 8) if srgb_curves(p) => shared((0..levels).map(linear).collect()),
             _ => return Err(Unsupported("HDR base transfer function")),
@@ -184,6 +190,22 @@ impl Plan {
             threads,
             (map.width as usize, map.height as usize),
             map.rgb,
+            false,
+        )
+    }
+    #[cfg(heif_av1)]
+    pub(super) fn rgb10(
+        self,
+        grid: Grid<'_>,
+        map: super::Rgb10GainMap,
+        threads: u32,
+    ) -> Result<HdrImage> {
+        self.render::<3>(
+            grid,
+            threads,
+            (map.width as usize, map.height as usize),
+            map.rgb10_le,
+            true,
         )
     }
     pub(super) fn mono(self, grid: Grid<'_>, map: GainMap, threads: u32) -> Result<HdrImage> {
@@ -192,6 +214,7 @@ impl Plan {
             threads,
             (map.width as usize, map.height as usize),
             map.samples,
+            false,
         )
     }
     fn render<const N: usize>(
@@ -200,9 +223,10 @@ impl Plan {
         threads: u32,
         map: Size,
         mut data: Vec<u8>,
+        wide: bool,
     ) -> Result<HdrImage> {
         let headroom = self.headroom as f32;
-        let compositor = Applied::<N>::new(self, map, &mut data)?;
+        let compositor = Applied::<N>::new(self, map, &mut data, wide)?;
         let out = grid::render(grid, threads, None, Target::Hdr(&compositor))?;
         Ok(HdrImage {
             width: out.width,
@@ -265,6 +289,7 @@ struct Applied<'a, const N: usize> {
     rows: Rows<'a>,
     columns: Vec<Column>,
     width: usize,
+    wide: bool,
     scale: usize,
     divisor_x: usize,
     divisor_y: usize,
@@ -277,16 +302,19 @@ struct Applied<'a, const N: usize> {
 }
 
 impl<'a, const N: usize> Applied<'a, N> {
-    fn new(plan: Plan, (w, h): Size, data: &'a mut [u8]) -> Result<Self> {
+    fn new(plan: Plan, (w, h): Size, data: &'a mut [u8], wide: bool) -> Result<Self> {
         let (width, height) = plan.size;
         let scale = [1, 2, 4]
             .into_iter()
             .find(|s| (s * w, s * h) == plan.size)
             .unwrap_or(0);
+        if wide && (N != 3 || scale != 1) {
+            return Err(Unsupported("RGB10 gain map scale"));
+        }
         if scale == 0
             && (N != 3
-                || w > width
-                || h > height
+                || w > width * super::MAX_RGB_GAIN_RATIO
+                || h > height * super::MAX_RGB_GAIN_RATIO
                 || 4 * w < width
                 || 4 * h < height
                 || w as u64 * height as u64 != h as u64 * width as u64)
@@ -304,10 +332,11 @@ impl<'a, const N: usize> Applied<'a, N> {
                 2 * (height / divisor_y) as u64,
                 16320,
             ),
+            1 if wide => (2, 2, 1023),
             1 => (2, 2, 255),
             s => (2 * s as u64, 2 * s as u64, 255 * 4 * s * s),
         };
-        let rows = Rows::scaled(data, N * w, h, plan.size, scale);
+        let rows = Rows::scaled(data, N * w * if wide { 2 } else { 1 }, h, plan.size, scale);
         // Cap scratch storage for exceptionally wide images.
         let columns = if width <= 65536 {
             (0..width)
@@ -340,6 +369,7 @@ impl<'a, const N: usize> Applied<'a, N> {
             },
             columns,
             width: w,
+            wide,
             scale,
             dx,
             dy,
@@ -400,7 +430,11 @@ impl<'a, const N: usize> Applied<'a, N> {
                     let mix = |row: &[u8]| {
                         (self.dx - col.frac) * u64::from(row[l]) + col.frac * u64::from(row[r])
                     };
-                    let sum = if self.scale == 1 {
+                    let sum = if self.wide {
+                        // Full-size RGB10 gain stores one little-endian
+                        // word per channel. No RGB8 intermediate or scaling.
+                        u64::from(u16::from_le_bytes([a[2 * l], a[2 * l + 1]]))
+                    } else if self.scale == 1 {
                         u64::from(a[l])
                     } else {
                         (self.dy - dy) * mix(a) + dy * mix(b)
@@ -454,6 +488,9 @@ impl<const N: usize> Applied<'_, N> {
         assert_eq!(src.len(), n * step);
         let mut end = 0;
         if N == 3
+            // The vector shuffles assume that successive base pixels
+            // advance by at most one gain texel. Downsample in scalar code.
+            && self.width <= self.plan.size.0
             && !flip
             && n >= 8
             && self.plan.weight != 0.

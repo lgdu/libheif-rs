@@ -197,6 +197,15 @@ fn render<const B: usize, const LE: bool>(
         && fmt == Format::I420p10
         && !full
         && profile.matrix == 9;
+    // The generic upstream converter also contracts Y + C * coefficient
+    // for full-range BT.601 RGB10 on AArch64. This path is used for both
+    // AVIF images in an ISO pair. The 4:2:0 NEON kernel cannot read 4:4:4.
+    let arm_full_444 = cfg!(all(target_arch = "aarch64", target_endian = "little"))
+        && LE
+        && B == 6
+        && fmt == Format::I444p10
+        && full
+        && profile.matrix == 6;
     for (iy, row) in dst.chunks_exact_mut(view.width() as usize * B).enumerate() {
         let y = view.row(0, iy).ok_or(PixelError::Layout)?;
         let cy = iy / fmt.chroma_divisor_y();
@@ -298,7 +307,7 @@ fn render<const B: usize, const LE: bool>(
                 } else {
                     (luma as f32 - 16. * scale) * 1.1689
                 };
-                if arm_rgb10 {
+                if arm_rgb10 || arm_full_444 {
                     [
                         quantize(r.mul_add(cr, l)),
                         quantize(gv.mul_add(cr, gu.mul_add(cb, l))),
@@ -327,6 +336,28 @@ mod tests {
     impl Planes for Row {
         fn row(&self, plane: usize, _y: usize) -> &[u8] {
             &self.0[plane]
+        }
+    }
+
+    #[test]
+    fn wide_full_range_444_matches_native_green_rounding() {
+        // The fused green value is 356.5, the unfused value is 356.49997.
+        let color = Nclx {
+            primaries: 12,
+            transfer: 13,
+            matrix: 6,
+            full_range: true,
+        };
+        let row = Row([256u16, 359, 445].map(|n| n.to_ne_bytes().repeat(17)));
+        let view = PlaneView::new(&row, 17, 1, color, Format::I444p10);
+        let decoded = view.to_wide_rgb(WideFormat::RgbLe).unwrap();
+        let green = if cfg!(all(target_arch = "aarch64", target_endian = "little")) {
+            357
+        } else {
+            356
+        };
+        for pixel in decoded.bytes.chunks_exact(6) {
+            assert_eq!(u16::from_le_bytes([pixel[2], pixel[3]]), green);
         }
     }
 

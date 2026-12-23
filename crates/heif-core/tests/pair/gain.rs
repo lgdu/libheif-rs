@@ -318,3 +318,247 @@ fn preserve_millionths_and_dyadic_gain_extrema() {
         assert_eq!(parsed.to_tmap().unwrap(), tmap);
     }
 }
+
+#[test]
+fn avif_single_preserves_coded_inputs_and_orders_renditions() {
+    for (base_chroma, gain_chroma, metadata) in [(1, 0, ONE), (3, 3, THREE)] {
+        let base = single(true, base_chroma, 99, 67);
+        let gain = single(true, gain_chroma, 99, 67);
+        let file = mux_iso_gain_map(&base, &gain, &metadata, HDR).unwrap();
+        let brands = FileType::parse(&file).unwrap();
+        assert_eq!(brands.major_brand, *b"avif");
+        for brand in [*b"mif1", *b"avif", *b"tmap"] {
+            assert!(brands.compatible_brands().any(|b| b == brand));
+        }
+        let index = ImageIndex::parse(&file).unwrap();
+        assert!(index.top_level_images().map(|i| i.id).eq([1]));
+        assert!(index.item(2).unwrap().hidden);
+        assert!(!index.item(3).unwrap().hidden);
+        assert!(
+            index
+                .references()
+                .map(|e| (e.kind, e.from, e.to))
+                .eq([(*b"dimg", 3, 1), (*b"dimg", 3, 2)])
+        );
+        // Group 4 lists the alternative before its primary fallback.
+        let altr = super::offset(&file, b"altr");
+        assert_eq!(
+            &file[altr..altr + 20],
+            [0u32, 4, 2, 3, 1].map(u32::to_be_bytes).concat()
+        );
+        let primary = index.primary().unwrap();
+        assert_eq!(primary.kind, *b"av01");
+        let grid = index.iso_primary_grid().unwrap();
+        assert_eq!(
+            (grid.width, grid.height, grid.columns, grid.rows),
+            (99, 67, 1, 1)
+        );
+        assert_eq!(grid.tiles[0].id, primary.id);
+        assert_eq!(grid.color, primary.color);
+        let map = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!(map.metadata, metadata);
+        assert_eq!(map.alternate_color, Some(HDR));
+        let PrimaryImage::Coded(plane) = map.image else {
+            panic!("expected av01");
+        };
+        for (coded, original) in [(&grid.tiles[0], &base), (&plane, &gain)] {
+            let input = PrimaryItem::parse(original).unwrap();
+            assert_eq!(coded.kind, *b"av01");
+            assert_eq!(coded.color, Some(input.color.unwrap_or(SDR)));
+            assert_eq!(coded.pixel_depths, input.pixel_depths);
+            assert_eq!(coded.av1_config, input.av1_config);
+            assert_eq!(coded.hevc_config, None);
+            assert_eq!(coded.data, input.data);
+            assert!(matches!(coded.data, std::borrow::Cow::Borrowed(_)));
+        }
+    }
+}
+
+#[test]
+fn avif_explicit_grids_keep_row_order_and_clip_edges() {
+    let tiles: Vec<_> = (0..4)
+        .map(|i| {
+            let mut tile = single(true, 1, 96, 96);
+            *tile.last_mut().unwrap() = i;
+            tile
+        })
+        .collect();
+    let views: Vec<_> = tiles.iter().map(Vec::as_slice).collect();
+    for (count, size, edge) in [(1, 96, 1), (4, 150, 2)] {
+        let gain = single(true, 3, 64, 64);
+        let b = mux_iso_gain_map_grid(&views[..count], (size, size), &gain, &THREE, HDR).unwrap();
+        let index = ImageIndex::parse(&b).unwrap();
+        assert_eq!(index.item(1).unwrap().kind, *b"grid");
+        let grid = index.iso_primary_grid().unwrap();
+        assert_eq!(
+            (grid.width, grid.height, grid.columns, grid.rows),
+            (size, size, edge, edge)
+        );
+        assert_eq!(grid.tiles.len(), count);
+        for (i, tile) in grid.tiles.iter().enumerate() {
+            assert_eq!(tile.data.last(), Some(&(i as u8)));
+            assert_eq!(
+                tile.av1_config,
+                PrimaryItem::parse(&tiles[i]).unwrap().av1_config
+            );
+            assert!(index.item(tile.id).unwrap().hidden);
+        }
+        let map = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!((map.id, map.tmap_id), (count as u32 + 2, count as u32 + 3));
+        assert_eq!(map.metadata, THREE);
+    }
+}
+
+#[test]
+fn avif_rejects_mixed_or_invalid_tone_map_inputs() {
+    let base = single(true, 1, 64, 64);
+    let gain = single(true, 0, 64, 64);
+    let mut level = base.clone();
+    level[super::offset(&base, b"av1C") + 1] ^= 1;
+    for other in [
+        level,
+        single(false, 1, 64, 64),
+        single(true, 3, 64, 64),
+        single(true, 1, 63, 64),
+        picture(true, 1, 64, 64, 10, true),
+    ] {
+        assert!(
+            mux_iso_gain_map_grid(&[&base, &base, &base, &other], (128, 128), &gain, &ONE, HDR)
+                .is_err()
+        );
+    }
+    for n in [32, 65] {
+        let tile = single(true, 1, n, n);
+        let map = single(true, 0, n, n);
+        assert!(
+            mux_iso_gain_map_grid(&[tile.as_slice(); 4], (2 * n, 2 * n), &map, &ONE, HDR).is_err()
+        );
+    }
+    for other in [
+        single(false, 0, 64, 64),
+        single(true, 1, 64, 64),
+        picture(true, 0, 64, 64, 10, true),
+    ] {
+        assert!(mux_iso_gain_map(&base, &other, &ONE, HDR).is_err());
+    }
+    let file = mux_iso_gain_map_grid(&[base.as_slice(); 4], (128, 128), &gain, &ONE, HDR).unwrap();
+    let mut mixed = file.clone();
+    let av01 = super::offset(&file, b"av01");
+    mixed[av01 - 4..av01].copy_from_slice(b"hvc1");
+    let index = ImageIndex::parse(&mixed).unwrap();
+    assert!(index.iso_primary_grid().is_err());
+    assert!(index.iso_gain_map().is_err());
+    let mut invalid = file.clone();
+    invalid[super::offset(&file, b"av1C")] = 0;
+    assert!(
+        ImageIndex::parse(&invalid)
+            .unwrap()
+            .iso_primary_grid()
+            .is_err()
+    );
+    for delay in [1, 0x10, 0x1f, 0x20] {
+        let mut modified = file.clone();
+        modified[super::offset(&file, b"av1C") + 3] = delay;
+        let index = ImageIndex::parse(&modified).unwrap();
+        assert_eq!(
+            index.iso_primary_grid().is_ok(),
+            matches!(delay, 0x10 | 0x1f)
+        );
+    }
+    let mut missing = file.clone();
+    let last = file.windows(4).rposition(|w| w == b"av1C").unwrap();
+    missing[last..last + 4].copy_from_slice(b"hvcC");
+    assert!(ImageIndex::parse(&missing).unwrap().iso_gain_map().is_err());
+}
+
+#[test]
+fn single_as_grid_keeps_auxiliary_roles_and_moves_crop_to_canvas() {
+    for av1 in [true, false] {
+        let base = single(av1, 1, 65, 67);
+        let alpha = single(av1, 0, 65, 67);
+        let file = heif_core::mux_alpha(&base, &alpha, true).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        let grid = index.iso_primary_grid().unwrap();
+        assert!(grid.has_auxiliary && grid.has_alpha);
+        assert_eq!(grid.clean_aperture, index.primary().unwrap().clean_aperture);
+        assert_eq!(grid.clean_aperture.is_some(), !av1);
+        let tile = &grid.tiles[0];
+        assert!(!tile.has_auxiliary && !tile.has_transform);
+        assert_eq!(tile.clean_aperture, None);
+    }
+}
+
+#[test]
+fn avif_reverse_hdr_preserves_main10_cicp_for_direct_and_tiled_bases() {
+    for transfer in [16, 18] {
+        let base = SingleImage::Avif {
+            config: [0x81, 2, 0x4c, 0],
+            packet: b"av1 main10",
+        }
+        .mux_hdr10(96, 64, transfer)
+        .unwrap();
+        let original = PrimaryItem::parse(&base).unwrap();
+        let cicp = Some(Nclx { transfer, ..HDR });
+        assert_eq!(original.color, cicp);
+        assert_eq!(original.pixel_depths, Some([10; 3].as_slice()));
+        assert!(heif_core::mux_collection(&base, &base, 1).is_err());
+        for (chroma, params) in [(0, ONE), (3, THREE)] {
+            let gain = single(true, chroma, 48, 32);
+            let reverse = IsoGainMapMetadata {
+                base_hdr_headroom: 2.,
+                alternate_hdr_headroom: 0.,
+                ..params
+            };
+            let direct = mux_iso_gain_map(&base, &gain, &reverse, SDR).unwrap();
+            let tiled =
+                mux_iso_gain_map_grid(&[base.as_slice(); 4], (192, 128), &gain, &reverse, SDR)
+                    .unwrap();
+            for (file, count) in [(direct, 1), (tiled, 4)] {
+                let index = ImageIndex::parse(&file).unwrap();
+                let grid = index.iso_primary_grid().unwrap();
+                assert_eq!(grid.color, cicp);
+                assert_eq!(grid.pixel_depths, original.pixel_depths);
+                assert_eq!(grid.tiles.len(), count);
+                for tile in grid.tiles {
+                    assert_eq!(tile.color, cicp);
+                    assert_eq!(tile.pixel_depths, original.pixel_depths);
+                    assert_eq!(tile.av1_config, original.av1_config);
+                    assert_eq!(tile.data, original.data);
+                }
+                let map = index.iso_gain_map().unwrap().unwrap();
+                assert_eq!(map.metadata, reverse);
+                assert_eq!(map.alternate_color, Some(SDR));
+            }
+            assert!(mux_iso_gain_map(&base, &gain, &params, HDR).is_err());
+            let planar = picture(true, 1, 96, 64, 10, true);
+            assert!(mux_iso_gain_map(&planar, &gain, &reverse, SDR).is_err());
+            let sdr = single(true, 1, 96, 64);
+            assert!(mux_iso_gain_map(&sdr, &gain, &reverse, SDR).is_err());
+            let mut full = base.clone();
+            full[super::offset(&base, b"colr") + 10] = 0x80;
+            assert!(mux_iso_gain_map(&full, &gain, &reverse, SDR).is_err());
+        }
+    }
+}
+
+#[test]
+fn avif_hdr10_requires_matching_config_and_transfer() {
+    for (config, transfer) in [
+        ([0x81, 0, 0x4c, 0], 13),
+        ([0x81, 0, 0x0c, 0], 16),
+        ([0x81, 0x20, 0x42, 0], 16),
+        ([0x81, 0, 0x5c, 0], 18),
+        ([0x81, 0x40, 0x6c, 0], 18),
+        ([0x81, 0x20, 0x4c, 0], 18),
+        ([0x01, 0, 0x4c, 0], 16),
+    ] {
+        assert!(
+            SingleImage::Avif {
+                config,
+                packet: b"av1"
+            }
+            .mux_hdr10(96, 64, transfer)
+            .is_err()
+        );
+    }
+}

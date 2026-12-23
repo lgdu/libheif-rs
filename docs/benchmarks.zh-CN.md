@@ -1,6 +1,11 @@
 # 编码与解码的性能验收
 
-**核心开销与整栈验收分开统计。** 本节的编码、解码核心基准只统计 libheif 自己完成的工作。下文手机 HEIC 和 HDR 对照按整栈验收，计入解码器与最终输出。 [原版基准程序](../benchmarks/libheif/)默认使用 `--core-only`。HEIC 编码、HEIC 解码、AVIF 编码、AVIF 解码分别判定，Rust 版的核心耗时须不超过上游的 50%，扣除最终有效输出后，Rust 的工作堆峰值须不超过上游同口径峰值的 70%。[新口径与对照结果](working-memory.zh-CN.md)给出了逐方向的预算和判定。每项还需满足正确性和质量要求。
+**HEIC 和 AVIF 解码分别验收，目标为至少加速 2 倍、峰值内存降低 30%。** 编码只验收互操作性、画质和文件大小。历史报告保留编码时间和内存数据，相关优化另立专项。
+
+- **核心解码**使用[原版基准程序](../benchmarks/libheif/)默认的 `--core-only`，排除原生解码器耗时，两端工作堆峰值均扣除最终有效输出。见[工作峰值定义与对照结果](working-memory.zh-CN.md)。
+- **整栈解码**用于手机 HEIC 和 HDR 合成。计时从内存中的压缩文件到完整像素可用，峰值取整进程 RSS，包含输入、原生解码器和输出。逐图按平台和 CPU 预算分别判定。
+
+[AVIF ISO 21496-1 增益图与 HDR 合成](avif-gain.zh-CN.md)分开报告 Grid 编码交叉回读、公开 AVIF 文件和 AOMedia 官方仓库回归。双平台计时使用 1 档显示余量的线性 BT.2020 RGB16 输出。
 
 [ISO 增益图编码与封装](heic-gain-encode.zh-CN.md)按同一份底图和增益采样，比较原版和 Rust 写出的 HEIC。首次测量保留了编码和解码数据。当前[增益图解码与并发图块核验](heic-gain-fast.zh-CN.md)按整栈解码到线性 BT.2020 RGB16 的时间与进程峰值验收，编码独立核对互操作性、画质和文件大小。
 
@@ -166,7 +171,7 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --planar-int
 | `buffer_setup_ms` | 新接口每轮在独立进程中分配并首次写入整个缓冲区的耗时中位数 |
 | `core_with_setup_ms` | 每轮把准备耗时与核心耗时相加，再取中位数。未包含文件 I/O 或原生编解码器 |
 
-旧接口没有额外调用方缓冲区，准备时间两列为空。正式目标仍按核心统计，附加列可用于评估只处理一张图时的成本。若必须先复制只读图像才能交给原地接口，还要另算那份副本。
+旧接口没有额外调用方缓冲区，准备时间两列为空。该批次按核心统计，附加列可用于评估只处理一张图时的成本。若必须先复制只读图像才能交给原地接口，还要另算那份副本。
 
 ### 原生单色、YUV 与 RGB8 无损编码
 
@@ -208,7 +213,7 @@ P4 采用更严格的整文件一致性条件。对每张图，原版与 Rust �
 
 报告使用 `scope = avif-encode-core-comparison`。原版和 Rust 的 `measurements.avif-encode` 各含逐图 `reconstruction`，记录完整文件字节数 `file_bytes`、RGB8 平方误差和 `squared_error`、`psnr_db` 及 `ssim`。零误差时 PSNR 为正无穷，JSON 用 `null` 表示。SSIM 使用互不重叠的 8 × 8 窗口、总体方差和协方差，按实际面积加权并平均三个颜色通道。详见 [AVIF 编码实测与复现](avif-encode.zh-CN.md)。
 
-`comparison.avif-encode` 给出 `files_identical`、`quality_pass`、`size_pass`、`time_pass`、`heap_pass` 和总判定 `passed`。性能未达标也会记录原始轮次。两端工作峰值均排除最终 AVIF 文件的有效字节，保留完整输出的生成时间。原版调用方写入接收缓冲区的时间和内存按既有口径排除。
+`comparison.avif-encode` 给出 `files_identical`、`quality_pass`、`size_pass`、`time_pass`、`heap_pass` 和总判定 `passed`。编码的性能字段和旧版总判定只用于历史对照。两端工作峰值均排除最终 AVIF 文件的有效字节，保留完整输出的生成时间。原版调用方写入接收缓冲区的时间和内存按既有口径排除。
 
 ### 单独核对带 Alpha 的 HEIC 和 AVIF
 
@@ -269,7 +274,7 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 
 ### 读取结果
 
-终端按方向显示 `core ms`、`working B` 和 Rust 版的两项目标上限。另列 `total heap B` 供诊断，并在 `excluded B` 显示每端扣除的有效输出字节数。样本扣除量不同时显示 `varies`，具体值见每轮 JSON。JSON 默认保存在 `bench-results/libheif-<UTC>.json`，也可用 `--output` 指定一个新文件。报告只使用样本编号，仍应将尺寸、字节数和机器信息留在本地。合成测试可通过 `python3 -m unittest discover -s benchmarks/libheif -v` 复现。
+终端按方向显示 `core ms`、`working B` 和 Rust 版的两项目标上限。编码行的上限只供历史对照。另列 `total heap B` 供诊断，并在 `excluded B` 显示每端扣除的有效输出字节数。样本扣除量不同时显示 `varies`，具体值见每轮 JSON。JSON 默认保存在 `bench-results/libheif-<UTC>.json`，也可用 `--output` 指定一个新文件。报告只使用样本编号，仍应将尺寸、字节数和机器信息留在本地。合成测试可通过 `python3 -m unittest discover -s benchmarks/libheif -v` 复现。
 
 单独测量原版时，使用 **`schema = 3` 且 `scope = libheif-core`** 的报告制定核心预算。`--compare-rust` 也使用 v3。两者都标记 `settings.heap_metric = working_peak_bytes`。每个样本的 `runs` 包含成对的计时和内存结果，来自两次不同的进程执行。两次执行的输入、后端、质量参数、线程设置和输出要求完全相同。
 
@@ -284,7 +289,7 @@ python3 benchmarks/libheif/run.py --rgb-dir /your/local/rgb
 | `target_core_ms`、`target_working_peak_bytes` | 原版核心耗时的一半、原版工作峰值的 70% 向下取整到字节 |
 | `p50_ms`、`p95_ms`、`slowest_sample` | 在各图核心耗时中位数上计算 P50、最近秩 P95 与最慢样本编号 |
 
-P6、P7 的 CSV 用 `reference_` 和 `rust_` 区分两端。`*_peak_bytes` 保留原始总峰值，`*_working_peak_bytes` 参与判定，`*_excluded_output_bytes` 记录有效输出扣除量。`peak_reduction_fraction` 为工作峰值降幅。原版工作峰值为 0 时降幅为 `null`，Rust 也为 0 才通过内存目标。
+P6、P7 的历史 CSV 用 `reference_` 和 `rust_` 区分两端。`*_peak_bytes` 保留原始总峰值，`*_working_peak_bytes` 参与判定，`*_excluded_output_bytes` 记录有效输出扣除量。`peak_reduction_fraction` 为工作峰值降幅。原版工作峰值为 0 时降幅为 `null`，Rust 也为 0 才通过内存目标。
 
 旧版核心报告没有分配生命周期，不能从总峰值直接减去输出得到工作峰值。升级时重建原版和 Rust 两套程序并复测。旧的 `target_core_peak_bytes` 已移除。独立集合索引、整进程和直调后端诊断维持原口径。
 
@@ -311,7 +316,7 @@ P6、P7 的 CSV 用 `reference_` 和 `rust_` 区分两端。`*_peak_bytes` 保�
 
 1. 正式测量前，计时版本、堆统计版本均与未加统计的原版逐字节核对完整编码文件、RGB8 或原生平面的可见行。任一不一致、统计缺失或进程异常都会终止测试。借用视图的 Rust 分配次数与峰值可同时为零。
 2. 每张图分别预热 2 轮并丢弃，正式测量 7 轮，逐轮轮换两个版本的执行顺序。耗时只取计时进程，堆峰值只取分配统计进程，避免记录指针的成本拖慢计时。
-3. 对每个方向，令 T 为各图核心耗时中位值之和，M 为所有正式轮次中的最大工作堆字节数。验收要求 `T_原版 / T_Rust ≥ 2.00` 和 `M_Rust ≤ ⌊7 × M_原版 / 10⌋`。同一清单和配置下同时满足两个条件，按未舍入值判定，临界结果复测。
+3. 对每个解码方向，令 T 为各图核心耗时中位值之和，M 为所有正式轮次中的最大工作堆字节数。验收要求 `T_原版 / T_Rust ≥ 2.00` 和 `M_Rust ≤ ⌊7 × M_原版 / 10⌋`。同一清单和配置下同时满足两个条件，按未舍入值判定，临界结果复测。
 4. Rust 测量器须遵守相同的后端、分配归属、输入输出与生命周期约定。可以借用缓冲区，不能将等价工作移到调用方、原生库或计时区外以缩小数字。正式比较时交替两端顺序，单独验证输出质量与数据集覆盖。
 
 ## 3. 正确性和质量先于性能

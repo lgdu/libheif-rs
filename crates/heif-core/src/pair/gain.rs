@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Assemble a HEIF ISO 21496-1 tone-mapped alternative. Never transform
-//! or reinterpret the compressed HEVC samples.
+//! or reinterpret the compressed HEVC or AV1 samples.
 use super::{
     HANDLER, Invalid, Limit, MAX_BYTES, PLANAR, Result, Source, Unsupported, atom, dimensions,
 };
@@ -128,8 +128,9 @@ fn check_size((w, h): Size) -> Result<()> {
     Ok(())
 }
 
-/// Combine two of this crate's opaque, single-image HEIC files without
-/// re-encoding. The visible base is wrapped in a one-tile grid. A cropped
+/// Combine two single-image AVIF or HEIC files from this crate without
+/// re-encoding. AVIF uses the original coded item as the visible base.
+/// HEIC wraps the visible base in a one-tile grid. A cropped
 /// gain input is also wrapped so the descriptor removes its right/bottom
 /// padding before interpolation. See [mux_iso_gain_map_grid] for limits.
 pub fn mux_iso_gain_map(
@@ -138,18 +139,19 @@ pub fn mux_iso_gain_map(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
-    let size = Source::parse_for(base, true)?.layout.visible;
-    mux_iso_gain_map_grid(&[base], size, gain, metadata, alternate)
+    mux(&[base], None, gain, metadata, alternate)
 }
 
 /// Encode the item relationships for an ISO 21496-1 variant of a primary
-/// grid of equally sized HEVC tiles in row-major order. Supply the visible
+/// grid of equally sized AV1 or HEVC tiles in row-major order. Supply the visible
 /// canvas size, including any partial last row or column. Tiles must cover
 /// their visible rectangle. Canonical upper-left apertures become grid
 /// clipping. No additional transforms are applied.
 ///
-/// All inputs must be canonical single images. Use an 8-bit SDR base or a
-/// 10-bit PQ/HLG base for reverse mapping. Gains are 8-bit monochrome for
+/// All inputs must be canonical single images of the same codec. Use an
+/// 8-bit SDR base or a 10-bit PQ/HLG base for reverse mapping.
+/// Multi-tile AVIF requires tiles of at least 64×64 pixels aligned to
+/// chroma subsampling. Gains are 8-bit monochrome for
 /// one parameter set or 8-bit colour for three sets. The alternate NCLX
 /// describes the rendered variant, not the data texture. The primary
 /// remains visible to readers without tone-map support. The writer checks
@@ -162,10 +164,26 @@ pub fn mux_iso_gain_map_grid(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
-    check_size(size)?;
+    mux(base_tiles, Some(size), gain, metadata, alternate)
+}
+
+fn mux(
+    base_tiles: &[&[u8]],
+    grid: Option<Size>,
+    gain: &[u8],
+    metadata: &IsoGainMapMetadata,
+    alternate: Nclx,
+) -> Result<Vec<u8>> {
     if base_tiles.is_empty() || base_tiles.len() > MAX_ITEMS - 3 {
         return Err(Limit);
     }
+    let first = Source::parse_for(base_tiles[0], true)?;
+    let size = grid.unwrap_or(first.layout.visible);
+    check_size(size)?;
+    let av1 = &first.kind == b"av01";
+    let direct = av1 && grid.is_none();
+    let codec = if av1 { b"av01" } else { b"hvc1" };
+    let config = if av1 { b"av1C" } else { b"hvcC" };
     let tmap = metadata.to_tmap()?;
     let (b, a) = (metadata.base_hdr_headroom, metadata.alternate_hdr_headroom);
     if a == b
@@ -192,11 +210,9 @@ pub fn mux_iso_gain_map_grid(
     }
     alt[10] = u8::from(alternate.full_range) << 7;
 
-    let first = Source::parse_for(base_tiles[0], true)?;
     let gain = Source::parse(gain)?;
     let wrapped = gain.fields.clap.is_some();
-    if first.kind != *b"hvc1"
-        || gain.kind != *b"hvc1"
+    if gain.kind != first.kind
         || first.layout.chroma == 0
         || first.layout.depth != if b > a { 10 } else { 8 }
         || first.layout.depth == 10 && first.layout.planar
@@ -205,7 +221,7 @@ pub fn mux_iso_gain_map_grid(
     {
         return Err(Unsupported("tmap image format"));
     }
-    let count = base_tiles.len() + 3 + usize::from(wrapped);
+    let count = base_tiles.len() + 3 + usize::from(wrapped) - usize::from(direct);
     if count > MAX_ITEMS {
         return Err(Limit);
     }
@@ -217,9 +233,18 @@ pub fn mux_iso_gain_map_grid(
     if cols > 256 || rows > 256 || (cols * rows) as usize != base_tiles.len() {
         return Err(Invalid("tmap grid coverage"));
     }
+    if av1
+        && base_tiles.len() > 1
+        && (tw.min(th) < 64
+            || first.layout.chroma != 3 && tw % 2 != 0
+            || first.layout.chroma == 1 && th % 2 != 0)
+    {
+        return Err(Invalid("AVIF grid tile dimensions"));
+    }
     let (gw, gh) = gain.layout.visible;
+    let max_gain_ratio = if av1 { 2 } else { 1 };
     if w * gh != h * gw
-        || w < gw
+        || gw > w * max_gain_ratio
         || w > gw * 4
         || metadata.channels == 1 && ![1, 2, 4].into_iter().any(|s| w == s * gw)
     {
@@ -245,11 +270,13 @@ pub fn mux_iso_gain_map_grid(
     let base_colour = prop(b"colr", first.fields.colr.unwrap_or(PLANAR))?;
     let base_depth = prop(b"pixi", first.fields.pixi)?;
     let tile_size = prop(b"ispe", first.fields.ispe)?;
-    items.push(Item {
-        kind: b"grid",
-        packet: &base_grid,
-        props: [base_size, base_colour, base_depth, 0],
-    });
+    if !direct {
+        items.push(Item {
+            kind: b"grid",
+            packet: &base_grid,
+            props: [base_size, base_colour, base_depth, 0],
+        });
+    }
     for (pos, file) in base_tiles.iter().enumerate() {
         let parsed;
         let tile = if pos == 0 {
@@ -262,6 +289,7 @@ pub fn mux_iso_gain_map_grid(
         let y = pos as u32 / cols * th;
         if tile.kind != first.kind
             || tile.layout.chroma != first.layout.chroma
+            || av1 && tile.fields.config != first.fields.config
             || tile.fields.ispe != first.fields.ispe
             || tile.fields.pixi != first.fields.pixi
             || tile.fields.colr != first.fields.colr
@@ -271,13 +299,13 @@ pub fn mux_iso_gain_map_grid(
             return Err(Invalid("inconsistent tone map tiles"));
         }
         items.push(Item {
-            kind: b"hvc1",
+            kind: codec,
             packet: tile.packet,
             props: [
                 tile_size,
                 base_colour,
                 base_depth,
-                0x80 | prop(b"hvcC", tile.fields.config)?,
+                0x80 | prop(config, tile.fields.config)?,
             ],
         });
     }
@@ -285,13 +313,13 @@ pub fn mux_iso_gain_map_grid(
     let gain_colour = prop(b"colr", gain.fields.colr.unwrap_or(PLANAR))?;
     let gain_depth = prop(b"pixi", gain.fields.pixi)?;
     items.push(Item {
-        kind: b"hvc1",
+        kind: codec,
         packet: gain.packet,
         props: [
             prop(b"ispe", gain.fields.ispe)?,
             gain_colour,
             gain_depth,
-            0x80 | prop(b"hvcC", gain.fields.config)?,
+            0x80 | prop(config, gain.fields.config)?,
         ],
     });
     let depths = if alternate.transfer == 13 {
@@ -328,6 +356,8 @@ fn write(
     main: bool,
 ) -> Result<Vec<u8>> {
     let count = items.len() as u16;
+    let av1 = items[usize::from(gid - 1)].kind == b"av01";
+    let grid = items[0].kind == b"grid";
     let mut out = Vec::new();
     let mut total = 0usize;
     for item in items {
@@ -341,12 +371,14 @@ fn write(
     let n = items.len();
     let iloc = 16 + 14 * n;
     let iinf = 14 + 21 * n;
-    let iref = 12 + (12 + 2 * usize::from(gid - 2)) + 14 * usize::from(wrapped) + 16;
+    let iref =
+        12 + usize::from(grid) * (12 + 2 * usize::from(gid - 2)) + 14 * usize::from(wrapped) + 16;
     let ipco = properties
         .iter()
         .try_fold(8usize, |sum, p| sum.checked_add(8 + p.1.len()).ok_or(Limit))?;
-    let ipma = 16 + 7 * n - 2 - usize::from(wrapped);
-    let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma;
+    let ipma = 16 + 7 * n - 1 - usize::from(grid) - usize::from(wrapped);
+    let grpl = 36 * usize::from(av1);
+    let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma + grpl;
     let length = (28 + meta + 8)
         .checked_add(total)
         .filter(|&n| n <= MAX_BYTES)
@@ -354,7 +386,9 @@ fn write(
     out.try_reserve_exact(length).map_err(|_| Limit)?;
     let mut start = 0;
     atom(&mut out, b"ftyp", |out| {
-        out.extend(if main {
+        out.extend(if av1 {
+            b"avif\0\0\0\0mif1aviftmap"
+        } else if main {
             b"heic\0\0\0\0mif1heictmap"
         } else {
             b"heix\0\0\0\0mif1heixtmap"
@@ -380,7 +414,8 @@ fn write(
             out.extend(count.to_be_bytes());
             for (id, item) in (1u16..).zip(items) {
                 atom(out, b"infe", |out| {
-                    out.extend([2, 0, 0, u8::from(id != 1)]);
+                    let hidden = id != 1 && !(av1 && item.kind == b"tmap");
+                    out.extend([2, 0, 0, u8::from(hidden)]);
                     out.extend(id.to_be_bytes());
                     out.extend([0, 0]);
                     out.extend(item.kind);
@@ -390,13 +425,15 @@ fn write(
         });
         atom(out, b"iref", |out| {
             out.extend([0; 4]);
-            atom(out, b"dimg", |out| {
-                out.extend(1u16.to_be_bytes());
-                out.extend((gid - 2).to_be_bytes());
-                for id in 2..gid {
-                    out.extend(id.to_be_bytes());
-                }
-            });
+            if grid {
+                atom(out, b"dimg", |out| {
+                    out.extend(1u16.to_be_bytes());
+                    out.extend((gid - 2).to_be_bytes());
+                    for id in 2..gid {
+                        out.extend(id.to_be_bytes());
+                    }
+                });
+            }
             if wrapped {
                 atom(out, b"dimg", |out| {
                     out.extend((gid + 2).to_be_bytes());
@@ -428,6 +465,17 @@ fn write(
                 }
             });
         });
+        if av1 {
+            // AVIF readers can select the tone-mapped rendition first
+            // and fall back to the independent primary.
+            atom(out, b"grpl", |out| {
+                atom(out, b"altr", |out| {
+                    for v in [0, u32::from(count) + 1, 2, u32::from(gid) + 1, 1] {
+                        out.extend(v.to_be_bytes());
+                    }
+                });
+            });
+        }
     });
     let mut pos = out.len() + 8;
     debug_assert_eq!(pos + total, length);

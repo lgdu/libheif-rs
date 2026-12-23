@@ -2,7 +2,7 @@
 //! Apply a display profile to the primary grid in display order.
 use super::{IccLut, Profile, Result, Unsupported, tables};
 use crate::{
-    DecodeError::{Container, Invalid},
+    DecodeError::Invalid,
     HdrImage, HdrPrimaries,
     grid::{self, Target, Transform},
     hdr::{Compose, base_transfer, display::Matrix, index},
@@ -75,14 +75,14 @@ struct Renderer {
     depth: u8,
 }
 
-/// Decode the primary 8- or 10-bit HEVC grid into linear BT.2020 RGB16.
+/// Decode the primary 8- or 10-bit grid or coded AVIF into linear BT.2020 RGB16.
 /// The primary's embedded RGB display profile must be a supported
 /// matrix/TRC profile or an explicit perceptual [IccLut]. The NCLX
 /// range and YCbCr matrix are still used for codec sample conversion.
 /// Clips to [0, 1] at output. Does not apply auxiliary gain or tone maps.
 pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
     let image = index(data, threads)?;
-    let mut grid = image.grid().map_err(Container)?;
+    let mut grid = crate::iso_base(&image)?;
     let depth = crate::grid_format(&grid)?.bit_depth();
     if !matches!(depth, 8 | 10) {
         return Err(Unsupported("ICC grid depth"));

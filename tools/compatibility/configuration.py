@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import (HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
@@ -44,7 +44,7 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
-        note = "无 Alpha HEIC Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，未提供跳过变换的选项"
+        note = "无 Alpha HEIC Grid 主图、AVIF Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，未提供跳过变换的选项"
     if (owner, name) == ("heif_decoding_options", "convert_hdr_to_8bit"):
         note = "缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16"
     if (owner, name) == ("heif_decoding_options", "num_library_threads"):
@@ -55,9 +55,9 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
                 "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。按 ID 解码（含 Alpha 和 decode_depth）"
-                "固定单线程，未对齐上游 0 的自动策略。无 Alpha HEIC Grid 主图 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
+                "固定单线程，未对齐上游 0 的自动策略。无 Alpha HEIC Grid 主图和 AVIF 网格的 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
                 "HDR 合成以线程数限制并发图块，"
-                "每块单独请求一个解码线程。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
+                "每块单独请求一个解码线程。AVIF 独立 RGB10 增益图由 decode_iso_gain_map_rgb10_with_threads 把预算交给 dav1d，单张图片使用 max_frame_delay=1 保留帧内并行。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
                     "crates/heif-heic/tests/decode.rs " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR)
         check = "局部验证"
@@ -71,7 +71,7 @@ def option_field(group, owner, name, text, origin):
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = ("8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，有损仅在码流标记色彩。"
-                "同编码集合可混排这些配置。HEIC encode_hdr_with_threads 另写有限范围 9/16/9 或 9/18/9。"
+                "同编码集合可混排这些配置。HEIC 和 AVIF 的 encode_hdr_with_threads 另写有限范围 9/16/9 或 9/18/9。"
                 "IsoEncodeOptions.alternate 指定 tmap 备用 NCLX。未提供任意配置或开关")
         evidence = ("crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md "
                     "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-relationships.zh-CN.md " + WIDE + " " + HDR_FILE + " " + ISO_FILE)
@@ -127,7 +127,7 @@ def build_options(data):
                     phase = "P6"
                 if name == "ENABLE_PARALLEL_TILE_DECODING":
                     phase = "P8"
-                    note = "Rust 的 HEIC Grid 主图与分块增益图可在运行时按图块并行，缺控制此能力的构建开关"
+                    note = "Rust 的 HEIC 与 AVIF Grid 主图与分块增益图可在运行时按图块并行，缺控制此能力的构建开关"
                 yield Row("构建配置", file, name, detail, "部分实现" if partial else "未实现",
                           "仅源码核对" if partial else "未验证", note, evidence, phase, loc(file, i))
     file = "CMakePresets.json"
@@ -244,8 +244,8 @@ def encoder_parameters(data):
                 evidence = ("benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md "
                             + WIDE + " " + ALPHA)
                 impl, check = "部分实现", "局部验证"
-            if backend == "x265" and name in ("quality", "lossless"):
-                note += "。IsoEncodeOptions.base 与 gain 分别选择 HEIC 主图和增益图的有损质量或无损模式"
+            if backend in ("x265", "aom") and name in ("quality", "lossless"):
+                note += "。IsoEncodeOptions.base 与 gain 分别选择主图和增益图的有损质量或无损模式"
                 evidence += " " + ISO_FILE
             if backend == "aom" and name == "tune":
                 note = ("主图无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ。"
@@ -280,10 +280,13 @@ def codecs(data):
                                       "启用 oppo 后，OPPO 主图仍用 HEVC，私有 JPEG 增益图另用 libturbojpeg。"
                                       "部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
                                       decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
-                                      "benchmarks/libheif/check_heic444.py crates/heif-heic/src/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
-        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile",
-                                 decode_reports + " crates/heif-avif/tests/alpha.rs"),
-        ("AVIF", "编码", "libaom"): (encoding, reports + " crates/heif-avif/tests/encode.rs"),
+                                      "benchmarks/libheif/check_heic444.py crates/native/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
+        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile。无 Alpha AVIF Grid 支持 RGB8、宽通道与并行图块。"
+                                 "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16",
+                                 decode_reports + " crates/heif-avif/tests/alpha.rs crates/native/hdr/rgb10.rs benchmarks/avif-gain/public.py " + AVIF_GAIN),
+        ("AVIF", "编码", "libaom"): (encoding + "。encode_iso_gain_map 支持 ISO 21496-1 的单图或分块 SDR 底图及 10 位 PQ、HLG 反向单图。"
+                                 "主图与增益图可独立设置质量或无损模式",
+                                 reports + " crates/heif-avif/tests/encode.rs crates/heif-avif/src/aom.c " + AVIF_GAIN),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| Format", "|:")):

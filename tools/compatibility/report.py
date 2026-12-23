@@ -29,7 +29,7 @@ def report(tables, names):
 - **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。[P7 第二批](p7-alpha.zh-CN.md)覆盖 8/10/12 位 Alpha、独立质量、宽 RGBA 与双缓冲复用。[P7 第三批](p7-collections.zh-CN.md)支持按输入顺序封装多张独立图片并选择主图。
 - **[P7 第四批](p7-relationships.zh-CN.md)**　同编码混排的 72 个合成文件与原版逐字节一致，交叉回读 240 个图像项。限定布局的集合可重新打开、追加或替换图片，改绑缩略图、Alpha 和深度图。支持多辅助图过滤及按 ID 读取。深度图只验证原生样本，缺深度表示信息。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **透明图复测**　[高位深独立输出优化](owned-alpha.zh-CN.md)后，按[工作峰值口径](working-memory.zh-CN.md)重新运行[全套 136 项对照](alpha-full.zh-CN.md)。48 项编码文件和重建指标相同，88 项解码有效像素相同。内存 136/136 项达标，耗时 132/136 项达标，缺口均在 HEIC 10 位复用平面解码。全量性能测试限非预乘、同位深的静态图，异位深 Alpha、预乘转换和背景合成仍待实现。
-- **HEIC 网格主图**　[容器测试](../crates/heif-core/tests/items/grid.rs)验证单层 Grid 的描述符、隐藏图块、重复引用与属性顺序。[解码测试](../crates/heif-heic/tests/grid.rs)核对无 Alpha 主图的 RGB8 边缘拼接、旋转、镜像、并行结果和坏块报错。宽通道由 `decode_wide_with_threads` 输出，10 位 RGB 值保存在 16 位字的低 10 位。HEIC 仅对带 ISO 增益图的文件提供网格写入。AVIF 网格、通用网格编码与按坐标独立解码图块仍待实现。
+- **HEIC 网格主图**　[容器测试](../crates/heif-core/tests/items/grid.rs)验证单层 Grid 的描述符、隐藏图块、重复引用与属性顺序。[解码测试](../crates/heif-heic/tests/grid.rs)核对无 Alpha 主图的 RGB8 边缘拼接、旋转、镜像、并行结果和坏块报错。宽通道由 `decode_wide_with_threads` 输出，10 位 RGB 值保存在 16 位字的低 10 位。HEIC 和 AVIF 的网格写入限带 ISO 增益图的文件。通用网格编码与按坐标独立解码图块仍待实现。
 - **[Apple HDR 增益图](heic-hdr.zh-CN.md)**　`decode_gain_map` 按独立或分块增益图自身的方向输出 Y8。原版对照使用通用辅助图与元数据 API。v{VERSION} 没有专用的 Apple HDR 合成接口，合成对照由独立参考程序完成。Rust 扩展 `decode_hdr` 与 `decode_hdr_with_threads` 从无 Alpha 的 8 位 HEIC Grid 主图和半宽半高的增益图重建线性 HDR。主图须采用 sRGB 传递函数（包括 Display P3）。输出为小端交错 RGB16，线性值为 `样本值 × HDRGainMapHeadroom / 65535`。Apple 路径仍按关联的 XMP 读取亮度余量。
 - **增益图验证**　[容器测试](../crates/heif-core/tests/items/gain.rs)核对角色、关联的 XMP、版本及亮度余量边界。[合成测试](../crates/heif-heic/tests/hdr.rs)覆盖独立增益图旋转后镜像、主辅网格朝向不同和跨图块插值。Y8 逐样本核对，串并行 RGB16 逐字节核对，另以双精度公式检查每通道误差不超过 1 个码值。
 - **调用方容量**　[缓冲区对照](../benchmarks/libheif/test_buffers.py)单列调用方预留的字节数 `caller_buffer_bytes`，以及分配和首次写入耗时 `buffer_setup_ns`。两者分别独立于库自身的堆峰值和耗时。功能验证与性能验收分开记录。
@@ -45,6 +45,16 @@ def report(tables, names):
 
 [元数据对照](heic-display.zh-CN.md)还用 6 个合成容器及 21 个样本核对主图的两项属性是否存在及其原始值。21 个样本的主图均无 `mdcv`。用 [inspect-iso --properties](../crates/heif-core/examples/inspect-iso.rs) 查询独立项目。异常文件的静态属性不用于推算缺失的增益曲线。
 
+## AVIF ISO 21496-1 增益图
+
+[接口、互操作性与解码实测](avif-gain.zh-CN.md)覆盖独立 av01、单层 Grid、Y8 和 RGB8 增益图。`heif_avif` 的 `encode_iso_gain_map` 对 SDR 支持直接或分块编码，对 10 位 PQ 与 HLG 支持反向单图。`ImageIndex::iso_primary_grid` 和 `iso_gain_map` 分开解析两个输入。`decode_iso_hdr_with_options` 合成线性 RGB16，RGB8 增益图的边长可为底图的 1/4 至 2 倍，宽高比须一致。支持 10 位 sRGB 底图。`decode_iso_gain_map_rgb10_with_threads` 保留独立 RGB10 增益图的原始精度，合成限等大图。
+
+[交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。当前验证不覆盖通用分块、透明 HDR、自动择图和 C ABI。
+
+[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，176 份像素一致、71 份仅原版可读、4 份双方均拒绝。另对 15 份含 tmap 的文件逐项检查增益图和显示结果，7 份显式合成一致。样本含负例与重复内容，不能据此计算规范符合率。
+
+[官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，其中 4 份 Rust 仍不支持，涉及辅助图、网格和扩展版本。显式读取与自动择图分列。
+
 ## HEIC ISO 21496-1 增益图
 
 以下 [Rust 扩展](heic-iso.zh-CN.md)单独验收，不计入上游功能和 C API 数量。双格式文件可分别调用 ISO 与 Apple 接口。ISO 路径从 `tmap` 读取合成参数，缺少该项时不回退到 Apple XMP。
@@ -52,10 +62,10 @@ def report(tables, names):
 | 接口 | 已实现和验证的范围 | 证据 |
 | --- | --- | --- |
 | `ImageIndex::iso_gain_map`、`IsoGainMapMetadata::parse_tmap` | 按 `dimg` 目标顺序定位主图和增益图。独立保留备用图的 NCLX 和 ICC。解析 `tmap` v0 的一组或三组参数，检查版本、截断、分母、增益范围和歧义引用。 | [解析](../crates/heif-core/src/item/iso.rs) · [容器测试](../crates/heif-core/tests/items/iso.rs) |
-| `decode_iso_gain_map`、`decode_iso_gain_map_with_threads` | 独立 `hvc1` 或单层 HEVC Grid 的单色 Y8，按增益图自身的旋转和镜像输出。带三星 HDR 辅助类型且只有一组参数的 8 位 4:2:0 网格取 Y 平面。目标亮度余量上限为 7 档。 | [解码](../crates/heif-heic/src/hdr.rs) · [像素测试](../crates/heif-heic/tests/hdr.rs) |
-| `decode_iso_gain_map_rgb`、`decode_iso_gain_map_rgb_with_threads` | 三组参数，8 位独立 `hvc1` 或单层 HEVC Grid。按增益图自身方向输出紧排 RGB8 的 `RgbGainMap`。彩色图保留各通道，单色图把 Y 复制到三个通道。 | [解码](../crates/heif-heic/src/hdr/rgb.rs) · [方向与像素测试](../crates/heif-heic/tests/hdr.rs) |
-| `decode_iso_hdr`、`decode_iso_hdr_with_threads` | 无 Alpha 的 HEVC Grid 主图，8 位 sRGB、受支持的矩阵 ICC 或反向映射时的 8/10 位 PQ 和 10 位 BT.2020 HLG。一组参数用 Y8，三组参数用 RGB8。两图分别变换后支持等大、半宽半高、四分之一宽高。三组参数另支持严格同比的 1 至 4 倍缩放。只有标量路径允许四分之一高度向上对齐至偶数，且要求 gamma 为 1。另有下表所列华为标量缩放。 | [标量合成](../crates/heif-heic/src/hdr.rs) · [逐通道合成](../crates/heif-heic/src/hdr/rgb.rs) |
-| `decode_iso_hdr_with_options`、`IsoHdrOptions` | 在同一范围内指定图块线程预算、显示亮度余量和输出原色。可在量化和裁剪前转换到 sRGB、Display P3 或 BT.2020 原色。显式指定输出原色时 `HdrPrimaries::from_grid` 按 NCLX 或限定的矩阵型 ICC 识别主图，拒绝未知或冲突的原色。 | [显示选项与原色](../crates/heif-heic/src/hdr/display.rs) · [像素与异常配置测试](../crates/heif-heic/tests/hdr/display.rs) |
+| `decode_iso_gain_map`、`decode_iso_gain_map_with_threads` | 独立 `hvc1` 或单层 HEVC Grid 的单色 Y8，按增益图自身的旋转和镜像输出。带三星 HDR 辅助类型且只有一组参数的 8 位 4:2:0 网格取 Y 平面。目标亮度余量上限为 7 档。 | [解码](../crates/native/hdr/mod.rs) · [像素测试](../crates/heif-heic/tests/hdr.rs) |
+| `decode_iso_gain_map_rgb`、`decode_iso_gain_map_rgb_with_threads` | 三组参数，8 位独立 `hvc1` 或单层 HEVC Grid。按增益图自身方向输出紧排 RGB8 的 `RgbGainMap`。彩色图保留各通道，单色图把 Y 复制到三个通道。 | [解码](../crates/native/hdr/rgb.rs) · [方向与像素测试](../crates/heif-heic/tests/hdr.rs) |
+| `decode_iso_hdr`、`decode_iso_hdr_with_threads` | 无 Alpha 的 HEVC Grid 主图，8 位 sRGB、受支持的矩阵 ICC 或反向映射时的 8/10 位 PQ 和 10 位 BT.2020 HLG。一组参数用 Y8，三组参数用 RGB8。两图分别变换后支持等大、半宽半高、四分之一宽高。三组参数另支持严格同比的 1 至 4 倍缩放。只有标量路径允许四分之一高度向上对齐至偶数，且要求 gamma 为 1。另有下表所列华为标量缩放。 | [标量合成](../crates/native/hdr/mod.rs) · [逐通道合成](../crates/native/hdr/rgb.rs) |
+| `decode_iso_hdr_with_options`、`IsoHdrOptions` | 在同一范围内指定图块线程预算、显示亮度余量和输出原色。可在量化和裁剪前转换到 sRGB、Display P3 或 BT.2020 原色。显式指定输出原色时 `HdrPrimaries::from_grid` 按 NCLX 或限定的矩阵型 ICC 识别主图，拒绝未知或冲突的原色。 | [显示选项与原色](../crates/native/hdr/display.rs) · [像素与异常配置测试](../crates/heif-heic/tests/hdr/display.rs) |
 
 `use_base_colour_space = 1` 时在底图原色应用增益。正向合成要求主图亮度余量 0 档、文件目标亮度余量 `0 < H ≤ 7` 档和 `[-32, 32]` 范围内的对数增益。增益样本先双线性插值，再应用对应通道的 gamma、增益范围与两项偏移。默认保留主图原色并使用完整的 H 档。指定显示余量后取两者较小值 D，按 `D/H` 缩放对数增益，0 档直接使用线性化的 SDR 底图。输出为小端交错线性 RGB16，线性值为 `样本值 × HdrImage.headroom / 65535`，其中 `headroom` 为倍率 `2^D`。任意 ICC 输出配置和无增益图的通用色调映射仍未实现。
 
@@ -105,9 +115,9 @@ def report(tables, names):
 | 接口 | 支持范围及限制 | 证据 |
 | --- | --- | --- |
 | `OppoGainMap::parse`、`ImageIndex::oppo_gain_map` | 两种 `jxrs` v1 布局，`mdat` 后直接接 `private.emptyspace` 或先有 QTI 调试块。只配对索引中的 `local.uhdr.gainmap.data` 与 80 字节 `local.uhdr.gainmap.info`。25 张 OPPO 样本中 19 张有本地记录，6 张缺失。可用 `source_metadata` 单独查看可选 `src.image` 的 ISO APP2，合成不借用其参数或像素。 | [索引与校验](../crates/heif-core/src/item/embedded.rs) · [容器测试](../crates/heif-core/tests/items/embedded.rs) |
-| `decode_oppo_gain_map`、`decode_oppo_hdr` 及其 `_with_threads` 版本 | 需显式启用 `heif-heic` 的 `oppo` 特性并链接 libturbojpeg。限定无变换、各图块 ICC 一致的 HEVC Grid 主图和半宽半高的 8 位 4:4:4 JPEG。增益图输出 RGB8，按厂商参数逐通道合成线性 RGB16。单个 JPEG 使用一个解码器，1–64 线程预算用于主图图块。此路径不依赖 HEIF ISO `tmap`。 | [解码](../crates/heif-heic/src/hdr/oppo.rs) · [多图块与合成测试](../crates/heif-heic/tests/oppo.rs) · [三通道复测](heic-rgb-fast.zh-CN.md) · [独立对照](../benchmarks/heic-iso/reference.cc) |
-| `ImageIndex::vivid_layout`、`decode_iso_gain_map`、`decode_iso_hdr` | Mate 80 Pro 两张核对 Vivid 重复曲线，Pura 70 Pro+ 八张核对无扩展记录，含五张非整数缩放。仅取符合限定色度范围的 8 位 4:2:0 标量增益图，使用有效的单组 ISO 参数。 | [记录检查](../crates/heif-core/src/item/diagnostics.rs) · [合成](../crates/heif-heic/src/hdr.rs) · [实拍](heic-huawei.zh-CN.md) |
-| `HuaweiGainMap::parse`、`decode_huawei_gain_map`、`decode_huawei_sdr_with_threads`、`decode_huawei_hdr`、`decode_huawei_hdr_with_threads` | 限定异常 Mate 70 Pro 布局可提取 Y8 与 SDR。合成必须显式传入 `HuaweiGainCurve`，未恢复原厂曲线。严格 ISO 路径仍拒绝零分母。 | [结构](../crates/heif-core/src/item/index/huawei.rs) · [恢复接口](../crates/heif-heic/src/hdr/huawei.rs) · [回归测试](../crates/heif-heic/tests/huawei.rs) |
+| `decode_oppo_gain_map`、`decode_oppo_hdr` 及其 `_with_threads` 版本 | 需显式启用 `heif-heic` 的 `oppo` 特性并链接 libturbojpeg。限定无变换、各图块 ICC 一致的 HEVC Grid 主图和半宽半高的 8 位 4:4:4 JPEG。增益图输出 RGB8，按厂商参数逐通道合成线性 RGB16。单个 JPEG 使用一个解码器，1–64 线程预算用于主图图块。此路径不依赖 HEIF ISO `tmap`。 | [解码](../crates/native/hdr/oppo.rs) · [多图块与合成测试](../crates/heif-heic/tests/oppo.rs) · [三通道复测](heic-rgb-fast.zh-CN.md) · [独立对照](../benchmarks/heic-iso/reference.cc) |
+| `ImageIndex::vivid_layout`、`decode_iso_gain_map`、`decode_iso_hdr` | Mate 80 Pro 两张核对 Vivid 重复曲线，Pura 70 Pro+ 八张核对无扩展记录，含五张非整数缩放。仅取符合限定色度范围的 8 位 4:2:0 标量增益图，使用有效的单组 ISO 参数。 | [记录检查](../crates/heif-core/src/item/diagnostics.rs) · [合成](../crates/native/hdr/mod.rs) · [实拍](heic-huawei.zh-CN.md) |
+| `HuaweiGainMap::parse`、`decode_huawei_gain_map`、`decode_huawei_sdr_with_threads`、`decode_huawei_hdr`、`decode_huawei_hdr_with_threads` | 限定异常 Mate 70 Pro 布局可提取 Y8 与 SDR。合成必须显式传入 `HuaweiGainCurve`，未恢复原厂曲线。严格 ISO 路径仍拒绝零分母。 | [结构](../crates/heif-core/src/item/index/huawei.rs) · [恢复接口](../crates/native/hdr/huawei.rs) · [回归测试](../crates/heif-heic/tests/huawei.rs) |
 | `IsoGainMapDiagnostics::inspect`、`IsoGainMapDiagnostics::inspect_with_hdr_metadata`、`VividGainMapDiagnostics` | 可读主图、tmap、增益图的静态属性。华为 Mate 70 Pro 样本的只读诊断记录 `mdat` 后尾部、非图像 MIME 辅助引用、5 个零分母和严格解析错误。另报告 HDR Vivid ITU-T T.35 增强块的声明长度、可用长度和分量数。保留严格解码校验，不推测系数、不修复文件、不合成 HDR。 | [诊断](../crates/heif-core/src/item/diagnostics.rs) · [异常测试](../crates/heif-core/tests/items/iso.rs) |
 
 ## 逐项清单

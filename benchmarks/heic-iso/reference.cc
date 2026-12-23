@@ -394,6 +394,7 @@ struct Plane {
     const uint8_t* bytes;
     int w, h, components;
     size_t stride;
+    int depth = 8;
     const uint8_t* row(int y) const { return bytes + stride * y; }
 };
 
@@ -463,13 +464,24 @@ Plane decode(heif_image_handle* handle, heif_context* map_context = nullptr,
             }
         }
     }
-    return {std::move(image), pixels, w, h, map ? 1 : 3, stride};
+    return {std::move(image), pixels, w, h, map ? 1 : 3, stride, depth};
 }
 
 // The number of parameter sets is independent of the number of coded
 // planes. A monochrome input shares its unmodified sample across R,G,B.
 Plane gain_plane(heif_image_handle* image, heif_context* ctx, const Tmap& m) {
-    if (heif_image_handle_get_luma_bits_per_pixel(image) != 8)
+    const int depth = heif_image_handle_get_luma_bits_per_pixel(image);
+#ifdef AVIF_GAIN_REFERENCE
+    if (depth == 10 && m.depth == 10 && m.sets == 3 && m.base_stops == 0 &&
+        heif_item_get_item_type(ctx, m.gain) == heif_item_type_av01) {
+        heif_colorspace space{};
+        heif_chroma chroma{};
+        check(heif_image_handle_get_preferred_decoding_colorspace(image, &space, &chroma));
+        if (chroma == heif_chroma_monochrome) throw Error("expected RGB gain samples");
+        return decode(image);
+    }
+#endif
+    if (depth != 8)
         throw Error("expected an 8-bit gain image");
     if (m.sets == 1) return decode(image, ctx, m.luma);
     heif_colorspace space{};
@@ -626,9 +638,11 @@ int icc_primaries(const std::vector<uint8_t>& data, std::vector<uint16_t>& curve
     double xyz[12]{};
     unsigned seen = 0;
     int curves = 0;
+    bool chad = false;
     for (size_t i = 0; i < n; ++i) {
         auto entry = p + 132 + 12*i;
         std::string_view name(reinterpret_cast<const char*>(entry), 4);
+        if (name == "chad") chad = true;
         if (name.substr(0, 3) == "A2B" || name.substr(0, 3) == "D2B")
             throw Error("unsupported ICC transform");
         auto it = std::find(std::begin(tags), std::end(tags), name);
@@ -646,7 +660,7 @@ int icc_primaries(const std::vector<uint8_t>& data, std::vector<uint16_t>& curve
                 xyz[3*k+c] = int32_t(big32(value + 8 + 4*c)) / 65536.0;
         } else if (!std::memcmp(value, "curv", 4)) {
             const size_t count = big32(value + 8);
-            if (big32(value + 4) || (count != 1 && count != 257) || len != 12 + 2*count)
+            if (big32(value + 4) || (count != 1 && count != 257 && count != 1024) || len != 12 + 2*count)
                 throw Error("unsupported ICC curveType");
             std::vector<uint16_t> knots(count);
             for (size_t j = 0; j < count; ++j)
@@ -679,6 +693,15 @@ int icc_primaries(const std::vector<uint8_t>& data, std::vector<uint16_t>& curve
     if (seen == 127 && std::equal(xyz + 9, xyz + 12, d50, close)) {
         for (int i = 0; i < 3; ++i)
             if (std::equal(xyz, xyz + 9, reference[i], close)) return codes[i];
+    }
+    constexpr double d65[]{0.95046, 1., 1.08906};
+    if (seen == 127 && p[8] == 2 && !chad &&
+        std::equal(xyz + 9, xyz + 12, d65, close) &&
+        std::equal(xyz, xyz + 9, reference[0], close)) {
+        for (int i = 0; i < 3; ++i)
+            if (!close(int32_t(big32(p + 68 + i * 4)) / 65536., d50[i]))
+                throw Error("unexpected PCS illuminant");
+        return 1;
     }
     throw Error("unknown ICC primaries");
 }
@@ -1036,7 +1059,7 @@ double icc_linear(double x, const std::vector<uint16_t>& curve) {
 
 // Use double precision across both matrices and the signed gain. For
 // fractional scaling retain exact bilinear weights through both axes.
-template<int Depth>
+template<int Depth, int GainDepth = 8>
 std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                                           const Tmap& m, int workers, bool display, int scale) {
     const double low = std::min(m.base_stops, m.alt_stops);
@@ -1059,7 +1082,7 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
     const int divx = scale == 1 ? 2 * rgb.w : scale ? map.w : 1;
     const int divy = scale == 1 ? 2 * rgb.h : scale ? map.h : 1;
     const uint64_t dx = 2u * rgb.w / divx, dy = 2u * rgb.h / divy;
-    const size_t last = 255 * (scale ? dx * dy : 64);
+    const size_t last = ((1u << GainDepth) - 1) * (scale ? dx * dy : 64);
     auto factor = [weight](const Gain& g, double x) {
         const double t = g.gamma == 1 ? x : std::pow(x, 1.0 / g.gamma);
         return std::exp2((g.minimum + (g.maximum - g.minimum) * t) * weight);
@@ -1104,6 +1127,15 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                 }
                 value = convert(value, before);
                 if (weight) for (int c = 0; c < 3; ++c) {
+                    if constexpr (GainDepth == 10) {
+                        // Equal-sized RGB10 maps have one code per component,
+                        // so each factor uses exactly code / 1023, with no resampling.
+                        const int pos = 2 * (3*x + c);
+                        const int code = top[pos] | ((top[pos+1] & 3) << 8);
+                        const auto& g = m.gain_params[c];
+                        value[c] = (value[c] + g.base_offset) * factors[c][code] - g.alt_offset;
+                        continue;
+                    }
                     const int k = m.sets == 1 ? 0 : c;
                     const int component = map.components == 1 ? 0 : c;
                     const int a = map.components * u.a + component;
@@ -1139,9 +1171,23 @@ std::unique_ptr<uint16_t[]> composite(const Plane& rgb, const Plane& map,
     int scale = 0;
     for (int ratio : {1, 2, 4})
         if (rgb.w == ratio * map.w && rgb.h == ratio * map.h) scale = ratio;
+#ifdef AVIF_GAIN_REFERENCE
+    if (map.depth == 10) {
+        if (scale != 1 || metadata.depth != 10 || metadata.sets != 3 || map.components != 3)
+            throw Error("expected equal-sized 10-bit base and RGB gain");
+        return render_linear<10, 10>(rgb, map, metadata, workers, display, 1);
+    }
+#endif
     if (!metadata.use_base || metadata.base_stops != 0 || metadata.transfer != 13 ||
         metadata.depth == 10 || (!scale && metadata.sets == 3)) {
-        if (!scale && (metadata.sets != 3 || rgb.w < map.w || rgb.h < map.h ||
+        // Fractional projection also handles AVIF gain textures sampled
+        // more densely than the base. Keep the HEIC input contract.
+#ifdef AVIF_GAIN_REFERENCE
+        constexpr int max_ratio = 2;
+#else
+        constexpr int max_ratio = 1;
+#endif
+        if (!scale && (metadata.sets != 3 || max_ratio * rgb.w < map.w || max_ratio * rgb.h < map.h ||
                        rgb.w > 4 * map.w || rgb.h > 4 * map.h ||
                        int64_t(rgb.w) * map.h != int64_t(rgb.h) * map.w))
             throw Error("unsupported gain map ratio");
@@ -1289,6 +1335,9 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
 #endif
         if (!aux) throw Error("missing gain handle");
         auto plane = gain_plane(aux.get(), context.get(), m);
+        if (plane.depth == 10 && (plane.w != heif_image_handle_get_width(raw) ||
+                                  plane.h != heif_image_handle_get_height(raw)))
+            throw Error("expected full-size 10-bit RGB gain map");
         if (huawei && (2 * plane.w != heif_image_handle_get_width(raw) ||
                        2 * plane.h != heif_image_handle_get_height(raw)))
             throw Error("expected half-resolution Huawei gain map");
@@ -1298,7 +1347,14 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
         auto map = decode_map();
         std::fprintf(stderr, "%d %d %.9g\n", map.w, map.h, double(float(std::exp2(m.alt_stops))));
         if (map.components == m.sets) {
-            for (int y = 0; y < map.h; ++y) emit(map.row(y), size_t(map.w) * m.sets);
+            const size_t bytes = size_t(map.w) * m.sets * (map.depth == 10 ? 2 : 1);
+            for (int y = 0; y < map.h; ++y) {
+                const auto row = map.row(y);
+                if (map.depth == 10)
+                    for (size_t i = 1; i < bytes; i += 2)
+                        if (row[i] > 3) throw Error("gain code exceeds 10 bits");
+                emit(row, bytes);
+            }
         } else {
             std::vector<uint8_t> row(size_t(map.w) * 3);
             for (int y = 0; y < map.h; ++y) {

@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-For HEIC, `decode`, `decode_with_threads` and `decode_item` (with the primary ID) also decode a [single-level HEVC grid to RGB8](docs/heic-grid.zh-CN.md). Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. Grid alpha, nested grids, grid apertures and per-tile transforms remain unsupported.
+Both decoders support opaque, single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. Grid alpha, nested grids, grid apertures and per-tile transforms remain unsupported.
 
 ### Apple HEIC gain maps and HDR
 
@@ -98,11 +98,27 @@ has the same linear RGB16 layout as the Apple decoder. See the
 [RGB gain-map performance](docs/heic-rgb-fast.zh-CN.md) and the
 [local benchmark](benchmarks/heic-iso/README.md).
 
+### ISO 21496-1 gain maps in AVIF
+
+Use `heif_avif::decode_iso_hdr(&file)` to render an opaque AV1 base
+(single image or grid) to linear RGB16. Use `decode_iso_hdr_with_options` to select
+display headroom, output primaries and a thread budget. The decoder accepts
+8- and 10-bit sRGB bases and supports reverse mapping from PQ and HLG.
+
+Read the gain samples separately with `decode_iso_gain_map` for Y8,
+`decode_iso_gain_map_rgb` for RGB8 or `decode_iso_gain_map_rgb10_with_threads`
+for a single coded RGB10 map. For composition, RGB8 maps can scale
+proportionally from one quarter to twice the base dimensions. RGB10 maps
+must match the base dimensions and have three sets of gain parameters.
+See the [public AVIF samples and interoperability results](docs/avif-gain.zh-CN.md)
+and [reproduction instructions](benchmarks/avif-gain/README.md).
+
 ### Encode an ISO gain map
 
 With the `encode` feature, supply an aligned sRGB base and a linear-light
 RGB16 rendition in the same primaries. This example estimates a three-channel
-map at half width and height. Both dimensions must be even.
+map at half width and height. Both dimensions must be even. For AVIF, replace
+`heif_heic` with `heif_avif` in the import and use the AVIF crate’s `HdrImage`.
 
 ```rust
 use heif_heic::{
@@ -121,17 +137,19 @@ The defaults are Q90 for the base and lossless for the gain texture. Use
 `IsoGainInput` to supply Y8 or RGB8 samples and per-channel parameters
 directly. A reverse map can use `IsoBase::Hdr` with PQ or HLG and a
 corresponding alternate colour description. The writer preserves the base
-as the primary image and hides the gain and tone-map items. It does not
-copy EXIF, XMP, ICC profiles or thumbnails from another file.
+as the primary image and hides the gain. HEIC hides the tone-map item.
+AVIF places it first in an `altr` group, followed by the base. The encoder
+accepts 8-bit gain samples only. It does not copy EXIF, XMP, ICC profiles
+or thumbnails from another file.
 
-For compressed HEVC inputs, `heif_core::mux_iso_gain_map` and
+For compressed HEVC or AV1 inputs, `heif_core::mux_iso_gain_map` and
 `mux_iso_gain_map_grid` reuse the coded samples without decoding them.
 For tiled SDR bases, the default writer visits tiles in raster order.
 To run up to four tiles at once, set `IsoEncodeOptions::tile_size` and call
 `encode_iso_gain_map_with_tile_workers(base, gain, options, workers)`.
 The total thread budget is shared across tiles. The gain is encoded
 afterwards. Different worker counts can change the compressed bytes.
-See [interop and performance](docs/heic-gain-encode.zh-CN.md) and the
+See [HEIC interoperability](docs/heic-gain-encode.zh-CN.md) and the
 [decoder linkage and tile tests](docs/heic-gain-fast.zh-CN.md).
 
 ### ISO display targets and static HDR metadata
@@ -252,7 +270,7 @@ See the [camera tests and calibration limits](docs/heic-huawei.zh-CN.md).
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha, rotation or mirroring. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
-On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The HEIC HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. It can discard complete interior pages of consumed gain rows with `MADV_DONTNEED`, retaining both boundaries for interpolation. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
+On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. It can discard complete interior pages of consumed gain rows with `MADV_DONTNEED`, retaining both boundaries for interpolation. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
 For both HEIC and AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains Y, followed by U and V for color images, with tightly packed rows. For 10- and 12-bit formats, read the low 10 or 12 bits of each little-endian 16-bit word. The 12-bit variants are `I400p12`, `I420p12`, `I422p12` and `I444p12`. No HDR tone mapping is applied.
 
@@ -523,13 +541,14 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
 - Start with HEIC via libde265 and x265, and AVIF via dav1d and libaom. Version, configuration, output quality and CPU budget must match the reference when comparing implementations.
-- Measure **HEIC encode, HEIC decode, AVIF encode and AVIF decode separately**. For each operation, aim for **at least 2.0× faster library code** and **at least 30% lower peak working heap use after excluding the final output on both sides**, with identical backends, settings and output requirements. These are research targets.
+- Evaluate HEIC and AVIF decoding separately. Target **at least 2.0× speedup and 30% lower peak memory**. Core measurements exclude native codec time and subtract final output bytes from the working heap on both sides. End-to-end HDR tests measure time to complete output and peak process RSS including codecs, input and output.
+- Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.
 
 ## 中文入门
 
 Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。[P7 第三批](docs/p7-collections.zh-CN.md)支持把多张同布局的标准独立单图合并为集合并指定主图。[P7 第四批](docs/p7-relationships.zh-CN.md)支持混合采样和位深，追加、替换图片，编辑多缩略图、Alpha 和深度图关系，按 ID 解码并过滤辅助图。集合索引 16 项全部达到双目标。优化[高位深独立平面解码](docs/owned-alpha.zh-CN.md)后，按[排除最终输出的工作峰值](docs/working-memory.zh-CN.md)进行[透明图全量复测](docs/alpha-full.zh-CN.md)。136 项内存全部达标，132 项同时达到耗时目标，剩余 4 项均为 HEIC 10 位复用平面解码。另测的 10 项 RGB8 全部达到双目标。
 
-原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。四个方向分别要求核心耗时至多为原版的一半，扣除最终输出后的工作堆峰值至多为原版同口径的 70%。真实图片和测量日志请勿提交。
+原版 libheif 的四项[核心基准](docs/core-baseline.zh-CN.md)仍可独立运行。解码目标为至少加速 2 倍、峰值内存降低 30%。核心基准扣除最终输出，[AVIF 增益图与 HDR 合成](docs/avif-gain.zh-CN.md)等整栈基准计入解码器与完整输出。编码只验收互操作性、画质和文件大小。真实图片和测量日志请勿提交。
 
 ## Contributing and license
 

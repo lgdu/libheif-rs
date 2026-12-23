@@ -13,7 +13,7 @@
 //! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
 //! `encode_rgba_with_options` and `encode_planar_with_alpha`.
 
-use heif_core::{FileType, ItemError, PrimaryItem};
+use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
 
 #[cfg(feature = "encode")]
@@ -30,13 +30,27 @@ pub use encode_rgba::{
 mod thumbnail;
 #[cfg(feature = "encode")]
 pub use thumbnail::encode_with_thumbnail;
+#[path = "../../native/grid/mod.rs"]
+mod grid;
+pub use grid::grid_format;
+#[path = "../../native/hdr/mod.rs"]
+mod hdr;
+pub use hdr::{
+    GainMap, HdrImage, HdrPrimaries, HdrTransfer, IccLut, IsoHdrOptions, Rgb10GainMap, RgbGainMap,
+    base_transfer, decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
+    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_rgb10_with_threads,
+    decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_with_options,
+    decode_iso_hdr_with_threads,
+};
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
-    encode_planar_with_threads, encode_with_threads,
+    DerivedIsoGainMap, EncodeError, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
+    encode_with_threads,
 };
 pub use heif_pixels::{AlphaImage, RgbaImage};
 #[cfg(feature = "encode")]
@@ -94,7 +108,7 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
 /// RGB8, using one worker. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
-    Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(false))??.into_rgb())
+    Ok(rgb(data, Some(id), 1, None)?.into_rgb())
 }
 
 /// Decode a selected image by ID, retaining native precision and sampling.
@@ -120,8 +134,35 @@ pub fn decode_wide_with_threads(
     format: WideFormat,
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
-    with_decoded_planes_with_threads(data, threads, |view| view.to_wide_rgb(format))?
-        .map_err(DecodeError::from)
+    if !(1..=64).contains(&threads) {
+        return Err(DecodeError::Invalid("thread count"));
+    }
+    check_brand(data)?;
+    match PrimaryImage::parse(data).map_err(DecodeError::Container)? {
+        PrimaryImage::Grid(g) => {
+            let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
+            Ok(WideImage {
+                width: out.width,
+                height: out.height,
+                bit_depth: out.format.bit_depth().max(10),
+                source_color: out.color,
+                format,
+                bytes: out.bytes,
+            })
+        }
+        PrimaryImage::Coded(item) => {
+            let item = if item.has_auxiliary {
+                rgba::check_opaque(
+                    &ImageIndex::parse(data).map_err(DecodeError::Container)?,
+                    item,
+                )?
+            } else {
+                item
+            };
+            with_coded(item, threads, None, |pic| pic.view().to_wide_rgb(format))?
+                .map_err(DecodeError::from)
+        }
+    }
 }
 
 /// Decode with one dav1d thread, preserving the source depth and chroma
@@ -209,7 +250,40 @@ fn run(
     planar: bool,
     timing: Option<&mut native::Timing>,
 ) -> Result<native::Output, DecodeError> {
-    run_with(data, threads, timing, |planes| planes.render(planar))?
+    if planar {
+        run_with(data, threads, timing, |planes| planes.render(true))?
+    } else {
+        rgb(data, None, threads, timing)
+    }
+}
+
+fn rgb(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+) -> Result<heif_pixels::Output, DecodeError> {
+    use DecodeError::{Container, Invalid};
+    if !(1..=64).contains(&threads) {
+        return Err(Invalid("thread count"));
+    }
+    check_brand(data)?;
+    let item = if let Some(id) = id {
+        let index = ImageIndex::parse(data).map_err(Container)?;
+        if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
+            return grid::decode(index.grid().map_err(Container)?, threads, timing);
+        }
+        rgba::check_opaque(&index, index.resolve(id).map_err(Container)?)?
+    } else {
+        match PrimaryImage::parse(data).map_err(Container)? {
+            PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
+            PrimaryImage::Coded(item) if item.has_auxiliary => {
+                rgba::check_opaque(&ImageIndex::parse(data).map_err(Container)?, item)?
+            }
+            PrimaryImage::Coded(item) => item,
+        }
+    };
+    with_coded(item, threads, timing, |picture| picture.render(false))?
 }
 
 fn run_with<T>(
@@ -254,15 +328,32 @@ fn with_coded<T>(
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_packet(item, |packet, item, expected| {
+    with_packet(&item, |packet, item, expected| {
         native::decode(packet, item, expected, threads, timing, None, consume)
     })
 }
 
-fn with_packet<T>(
-    item: PrimaryItem<'_>,
-    decode: impl FnOnce(&[u8], &PrimaryItem<'_>, Av1Config) -> Result<T, DecodeError>,
+fn iso_base<'a>(index: &ImageIndex<'a>) -> Result<heif_core::Grid<'a>, DecodeError> {
+    index.iso_primary_grid().map_err(DecodeError::Container)
+}
+
+fn tile_format(item: &PrimaryItem<'_>) -> Result<Format, DecodeError> {
+    config(item).map(|c| c.format)
+}
+
+fn with_tile<T>(
+    item: &PrimaryItem<'_>,
+    timing: Option<&mut native::Timing>,
+    consume: impl FnOnce(&native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
+    with_packet(item, |packet, item, expected| {
+        native::decode(packet, item, expected, 1, timing, None, |picture| {
+            consume(&picture)
+        })
+    })
+}
+
+fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
     use DecodeError::*;
     if &item.kind != b"av01" {
         return Err(Unsupported("primary item type"));
@@ -274,7 +365,7 @@ fn with_packet<T>(
         return Err(Limit);
     }
     let config = item.av1_config.ok_or(Invalid("missing av1C"))?;
-    let (header, obus) = config
+    let (header, _) = config
         .split_first_chunk::<4>()
         .ok_or(Invalid("short av1C"))?;
     // av1C carries the profile followed by high_bitdepth, twelve_bit,
@@ -309,10 +400,19 @@ fn with_packet<T>(
     if format.chroma_id() == 1 && chroma_position == 3 {
         return Err(Invalid("reserved chroma position"));
     }
-    let expected = Av1Config {
+    Ok(Av1Config {
         format,
         chroma_position,
-    };
+    })
+}
+
+fn with_packet<T>(
+    item: &PrimaryItem<'_>,
+    decode: impl FnOnce(&[u8], &PrimaryItem<'_>, Av1Config) -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
+    use DecodeError::*;
+    let expected = config(item)?;
+    let obus = &item.av1_config.ok_or(Invalid("missing av1C"))?[4..];
     // An optional av1C prefix is part of the coded input. Keep the common
     // case borrowed and include any necessary join in the measured heap.
     let mut joined = Vec::new();
@@ -328,7 +428,7 @@ fn with_packet<T>(
         joined.extend_from_slice(&item.data);
         &joined
     };
-    decode(packet, &item, expected)
+    decode(packet, item, expected)
 }
 
 fn owned_frames(
@@ -337,7 +437,7 @@ fn owned_frames(
     threads: u32,
     mut timing: Option<&mut native::Timing>,
 ) -> Result<(PlanarImage, PlanarImage), DecodeError> {
-    let (color, spare) = with_packet(color, |packet, item, expected| {
+    let (color, spare) = with_packet(&color, |packet, item, expected| {
         native::owned::color(packet, item, expected, threads, timing.as_deref_mut())
     })?;
     let alpha = with_coded(alpha, threads, timing, |picture| {

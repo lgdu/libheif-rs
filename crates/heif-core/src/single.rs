@@ -103,16 +103,17 @@ impl<'a> SingleImage<'a> {
             .mux_planar(width, height, depth, chroma)
     }
 
-    /// Wrap a 10-bit 4:2:0 HEVC picture in a limited-range BT.2020
-    /// container with PQ (16) or HLG (18). The caller must set the same
-    /// colour description in the bitstream's video usability information.
+    /// Wrap a 10-bit 4:2:0 AV1 or HEVC picture in a limited-range BT.2020
+    /// container with PQ (16) or HLG (18). The caller must set matching
+    /// colour information in the AV1 sequence header or HEVC VUI.
     pub fn mux_hdr10(self, width: u32, height: u32, transfer: u16) -> Result<Vec<u8>, ItemError> {
-        let Self::Heic { config, .. } = &self else {
-            return Err(ItemError::Invalid("expected HEVC"));
+        let valid = match &self {
+            Self::Avif { config, .. } => crate::pair::config_layout(config, true)? == (1, 10),
+            Self::Heic { config, .. } => {
+                (config[16] & 3, config[17] & 7, config[18] & 7) == (1, 2, 2)
+            }
         };
-        if !matches!(transfer, 16 | 18)
-            || (config[16] & 3, config[17] & 7, config[18] & 7) != (1, 2, 2)
-        {
+        if !matches!(transfer, 16 | 18) || !valid {
             return Err(ItemError::Invalid("unsupported HDR encoding profile"));
         }
         let profile = Nclx {

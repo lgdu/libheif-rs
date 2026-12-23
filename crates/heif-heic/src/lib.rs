@@ -42,8 +42,10 @@ pub use encoder::{
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 #[cfg(feature = "encode")]
 pub use thumbnail::encode_with_thumbnail;
+#[path = "../../native/grid/mod.rs"]
 mod grid;
 pub use grid::grid_format;
+#[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::huawei::{
     HuaweiGainCurve, decode_huawei_gain_map, decode_huawei_hdr, decode_huawei_hdr_with_threads,
@@ -341,6 +343,26 @@ fn with_coded<T>(
 ) -> Result<T, DecodeError> {
     let (decoder, display, format) = prepare_coded(&item, threads, timing)?;
     decoder.finish(&item, display, format, consume)
+}
+
+fn tile_format(item: &PrimaryItem<'_>) -> Result<Format, DecodeError> {
+    if &item.kind != b"hvc1" {
+        return Err(DecodeError::Unsupported("grid tile codec"));
+    }
+    hevc::submit(item, |_| Ok(()))
+}
+
+fn with_tile<T>(
+    item: &PrimaryItem<'_>,
+    timer: Option<&mut native::Timing>,
+    consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
+) -> Result<T, DecodeError> {
+    let (decoder, area, format) = prepare_coded(item, 1, timer)?;
+    decoder.finish(item, area, format, consume)
+}
+
+fn iso_base<'a>(index: &ImageIndex<'a>) -> Result<heif_core::Grid<'a>, DecodeError> {
+    index.grid().map_err(DecodeError::Container)
 }
 
 fn prepare_coded<'a>(

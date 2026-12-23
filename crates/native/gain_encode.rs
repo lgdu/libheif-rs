@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! ISO 21496-1 gain-map input, generation and HEVC compression.
+//! ISO 21496-1 gain-map input, generation and compression.
 use super::{EncodeError, EncodeMode, Format, Input, encode_input, storage_dimensions};
-use crate::{HdrImage, HdrPrimaries, HdrTransfer};
+use crate::HdrImage;
+use crate::{HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
 use heif_core::{IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,7 +35,7 @@ pub struct IsoGainInput<'a> {
     pub metadata: IsoGainMapMetadata,
 }
 
-/// Independent HEVC settings for the base and gain. The alternate colour
+/// Independent settings for the base and gain. The alternate colour
 /// description belongs to the tone-mapped image, never the gain texture.
 #[derive(Clone, Copy, Debug)]
 pub struct IsoEncodeOptions {
@@ -43,7 +44,7 @@ pub struct IsoEncodeOptions {
     pub threads: u32,
     /// Exact tile dimensions for an SDR grid. Both sides must be even,
     /// at least 64, and divide the respective side of the base. A value
-    /// of None writes one tile, including for an HDR base.
+    /// of None writes one coded AVIF image or a one-tile HEIC grid.
     pub tile_size: Option<(u32, u32)>,
     pub alternate: Nclx,
 }
@@ -79,7 +80,9 @@ fn check_scale((w, h): (u32, u32), gain: &IsoGainInput<'_>) -> Result<(), Encode
     let scale = if gain.metadata.channels == 1 {
         [1, 2, 4].iter().any(|k| (k * x, k * y) == (w, h))
     } else {
-        x <= w && w <= 4 * x && u64::from(w) * u64::from(y) == u64::from(h) * u64::from(x)
+        x <= w * crate::hdr::MAX_RGB_GAIN_RATIO as u32
+            && w <= 4 * x
+            && u64::from(w) * u64::from(y) == u64::from(h) * u64::from(x)
     };
     if !scale || count != gain.samples.len() as u64 {
         return Err(Invalid("gain raster"));
@@ -193,8 +196,8 @@ fn compress_sdr(
     })
 }
 
-/// Encode a primary HEVC grid, one gain image and a version-zero tmap
-/// whose ordered inputs are the grid and the gain. Supply the actual
+/// Encode a primary rendition, one gain image and a version-zero tmap
+/// whose ordered inputs are the primary and the gain. Supply the actual
 /// gain texture, or compute one with [derive_iso_gain_map]. No XMP
 /// fallback is generated. RGB8 lossy compression uses 4:2:0. Lossless
 /// RGB8 uses identity GBR. For HDR, lossless refers to quantized 4:2:0.
@@ -212,13 +215,13 @@ pub fn encode_iso_gain_map(
 
 /// Like [encode_iso_gain_map], with explicit SDR tile concurrency.
 /// Choose 1 through 4 workers including the caller, up to
-/// [IsoEncodeOptions::threads]. The cap bounds simultaneous x265 frame
+/// [IsoEncodeOptions::threads]. The cap bounds simultaneous codec frame
 /// allocations. HDR bases require 1 tile worker.
 ///
 /// Each active encoder receives the total thread budget divided by the
 /// number of active tile workers, rounded down. A single primary and
 /// the gain image each receive the entire budget in separate phases.
-/// Changing the number of x265 workers can change the bitstream.
+/// Changing the number of codec workers can change the bitstream.
 pub fn encode_iso_gain_map_with_tile_workers(
     base: IsoBase<'_>,
     gain: IsoGainInput<'_>,
@@ -230,7 +233,6 @@ pub fn encode_iso_gain_map_with_tile_workers(
     if !(1..=64).contains(&options.threads)
         || !(1..=4).contains(&tile_workers)
         || tile_workers > options.threads
-        || (matches!(base, IsoBase::Hdr { .. }) && tile_workers != 1)
         || [options.base, options.gain]
             .iter()
             .any(|v| matches!(v, EncodeMode::Lossy(q) if *q > 100))
@@ -244,7 +246,9 @@ pub fn encode_iso_gain_map_with_tile_workers(
             (width, height)
         }
         IsoBase::Hdr { image, .. }
-            if m.base_hdr_headroom > m.alternate_hdr_headroom && options.tile_size.is_none() =>
+            if m.base_hdr_headroom > m.alternate_hdr_headroom
+                && options.tile_size.is_none()
+                && tile_workers == 1 =>
         {
             (image.width, image.height)
         }
@@ -295,6 +299,11 @@ pub fn encode_iso_gain_map_with_tile_workers(
         options.threads,
         None,
     )?;
+    #[cfg(heif_av1)]
+    if options.tile_size.is_none() {
+        return heif_core::mux_iso_gain_map(&tiles[0], &packed, &m, options.alternate)
+            .map_err(container_error);
+    }
     let views = tiles.iter().map(Vec::as_slice).collect::<Vec<_>>();
     mux_iso_gain_map_grid(&views, (w, h), &packed, &m, options.alternate).map_err(container_error)
 }
@@ -327,7 +336,7 @@ impl DerivedIsoGainMap {
 /// A scale of 1, 2 or 4 must divide both dimensions. Each channel uses
 /// its own observed gain range, including zero, and unit gamma.
 ///
-/// The result describes this SDR input before HEVC compression. Lossy
+/// The result describes this SDR input before compression. Lossy
 /// compression, chroma subsampling, gain quantization and resizing can
 /// change the reconstructed HDR rendition.
 pub fn derive_iso_gain_map(

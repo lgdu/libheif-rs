@@ -90,6 +90,11 @@ fn dimg(from: u8, to: &[u8]) -> Vec<u8> {
 // No Apple auxC, auxl or XMP. The tmap points at the visible base and a
 // hidden gain input. Its two extents surround the coded data in idat.
 fn file(tiled: bool, fields: &[u8], edges: &[u8]) -> Vec<u8> {
+    file_with_codec(tiled, fields, edges, false)
+}
+
+fn file_with_codec(tiled: bool, fields: &[u8], edges: &[u8], av1: bool) -> Vec<u8> {
+    let codec = if av1 { b"av01" } else { b"hvc1" };
     let info = |id: u8, kind: &[u8; 4]| {
         atom(
             b"infe",
@@ -104,11 +109,11 @@ fn file(tiled: bool, fields: &[u8], edges: &[u8]) -> Vec<u8> {
         b"iinf",
         &[
             &[0, 0, 0, 0, 0, 6],
-            &info(1, b"hvc1"),
-            &info(2, if tiled { b"grid" } else { b"hvc1" }),
+            &info(1, codec),
+            &info(2, if tiled { b"grid" } else { codec }),
             &info(3, b"tmap"),
-            &info(4, b"hvc1"),
-            &info(5, b"hvc1"),
+            &info(4, codec),
+            &info(5, codec),
             &info(6, b"tmap"),
         ],
     );
@@ -123,25 +128,32 @@ fn file(tiled: bool, fields: &[u8], edges: &[u8]) -> Vec<u8> {
             &ispe(2, 2),
             &atom(b"irot", &[&[3]]),
             &atom(b"irot", &[&[0]]),
-            &atom(b"hvcC", &[&[1; 23]]),
+            &if av1 {
+                atom(b"av1C", &[&[0x81, 0x20, 0, 0]])
+            } else {
+                atom(b"hvcC", &[&[1; 23]])
+            },
+            &atom(b"colr", &[b"profbase-icc"]),
+            &atom(b"imir", &[&[0]]),
         ],
     );
     let ipma = atom(
         b"ipma",
         &[
             &[0, 0, 0, 0, 0, 0, 0, 5],
-            &[0, 1, 3, 1, 0x85, 7],
+            &[0, 1, 5, 1, 0x85, 7, 0x88, 0x89],
             &[0, 2, 3, 2, 0x85, if tiled { 0 } else { 7 }],
             &[0, 3, 2, 3, 0x86],
             &[0, 4, 2, 4, 7, 0, 5, 2, 4, 7],
         ],
     );
-    let mut locations = vec![1, 0, 0, 0, 0x44, 0, 0, 4];
+    let mut locations = vec![1, 0, 0, 0, 0x44, 0, 0, 5];
     let split = 7;
     let mut idat = fields[..split].to_vec();
     idat.extend([0, 0, 0, 1, 0, 4, 0, 2, b'A', b'B']);
     idat.extend(&fields[split..]);
     for (id, extents) in [
+        (1, vec![(split + 8, 2)]),
         (2, vec![(split, 8)]),
         (3, vec![(0, split), (split + 10, fields.len() - split)]),
         (4, vec![(split + 8, 1)]),
@@ -166,7 +178,49 @@ fn file(tiled: bool, fields: &[u8], edges: &[u8]) -> Vec<u8> {
             &atom(b"idat", &[&idat]),
         ],
     );
-    [atom(b"ftyp", &[b"heic\0\0\0\0mif1heic"]), meta].concat()
+    let brand = if av1 {
+        b"avif\0\0\0\0mif1avif"
+    } else {
+        b"heic\0\0\0\0mif1heic"
+    };
+    [atom(b"ftyp", &[brand]), meta].concat()
+}
+
+#[test]
+fn avif_direct_base_moves_its_ordered_transforms_and_icc_to_the_canvas() {
+    for tiled in [false, true] {
+        let file = file_with_codec(tiled, &payload(true), &dimg(3, &[1, 2]), true);
+        let index = ImageIndex::parse(&file).unwrap();
+        let base = index.iso_primary_grid().unwrap();
+        assert_eq!(
+            (base.columns, base.rows, base.width, base.height),
+            (1, 1, 8, 4)
+        );
+        assert_eq!(base.icc_profile, Some(b"base-icc".as_slice()));
+        assert_eq!(
+            base.orientation,
+            [Orientation::Rotate(3), Orientation::Mirror(0)]
+        );
+        let item = &base.tiles[0];
+        assert_eq!(item.data.as_ref(), b"AB");
+        assert!(!item.has_orientation && !item.has_transform);
+        assert_eq!(item.av1_config, Some([0x81, 0x20, 0, 0].as_slice()));
+        let gain = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!(gain.orientation, [Orientation::Rotate(3)]);
+        match gain.image {
+            PrimaryImage::Coded(item) => {
+                assert!(!tiled);
+                assert!(item.has_orientation && item.has_transform);
+                assert_eq!(item.kind, *b"av01");
+            }
+            PrimaryImage::Grid(grid) => {
+                assert!(tiled);
+                assert_eq!(grid.orientation, gain.orientation);
+                assert_eq!(grid.tiles[0].data.as_ref(), b"B");
+                assert_eq!(grid.tiles[1].data.as_ref(), b"A");
+            }
+        }
+    }
 }
 
 #[test]

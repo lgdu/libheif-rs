@@ -14,6 +14,11 @@ fn codec_dir(codec: &str, name: &str) -> String {
 }
 
 pub fn init() {
+    // Shared Rust sources are compiled against one codec adapter at a time.
+    println!("cargo:rustc-check-cfg=cfg(heif_av1)");
+    if env::var("CARGO_PKG_NAME").as_deref() == Ok("heif-avif") {
+        println!("cargo:rustc-cfg=heif_av1");
+    }
     let compiler = Command::new(env::var_os("RUSTC").unwrap())
         .arg("--version")
         .output()

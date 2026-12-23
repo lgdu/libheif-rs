@@ -31,7 +31,7 @@ fn child<'a>(r: &mut Reader<'a>, kind: &[u8; 4]) -> Result<&'a [u8]> {
 
 // Return chroma format id and bit depth from the codec record, independently
 // of the colour profile. Full-range 1/13/6 can describe all four layouts.
-fn config_layout(config: &[u8], av1: bool) -> Result<(u8, u8)> {
+pub(super) fn config_layout(config: &[u8], av1: bool) -> Result<(u8, u8)> {
     if av1 {
         let [0x81, level, flags, 0] = *config else {
             return Err(Invalid("av1C format"));
@@ -133,7 +133,7 @@ impl Fields<'_> {
         let planar = match self.colr {
             Some(PLANAR) => true,
             Some(b"nclx\0\x09\0\x10\0\x09\0" | b"nclx\0\x09\0\x12\0\x09\0")
-                if allow_hdr10 && !av1 && (chroma, depth) == (1, 10) =>
+                if allow_hdr10 && (chroma, depth) == (1, 10) =>
             {
                 false
             }

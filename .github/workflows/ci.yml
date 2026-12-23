@@ -74,3 +74,5 @@ jobs:
         run: /usr/bin/python3 -m unittest discover -s benchmarks/heic-iso -v
       - name: Check gain-map benchmark math on synthetic samples
         run: /usr/bin/python3 -m unittest discover -s benchmarks/heic-gain -v
+      - name: Check AVIF sample manifests, comparison logic and HDR reconstruction
+        run: /usr/bin/python3 -m unittest discover -s benchmarks/avif-gain -v

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO 21496-1 gain-map metadata in a HEIF tone-mapped image item.
 use super::{
-    Error, ImageIndex, MAX_ITEM_BYTES, Orientation, PrimaryImage, PrimaryItem, Reader, Result,
-    grid::GridProperties, item_data, required, visit_associations,
+    Error, Grid, ImageIndex, MAX_ITEM_BYTES, Orientation, PrimaryImage, PrimaryItem, Reader,
+    Result, grid::GridProperties, item_data, required, visit_associations,
 };
 
 // One version byte, two version words, flags, two headrooms and at
@@ -100,7 +100,7 @@ impl IsoGainMapMetadata {
     }
 }
 
-/// A HEVC gain-map input to a tone-mapped variant of the primary image.
+/// An AV1 or HEVC gain-map input to a tone-mapped variant of the primary image.
 #[derive(Debug)]
 pub struct IsoGainMap<'a> {
     pub id: u32,
@@ -115,7 +115,99 @@ pub struct IsoGainMap<'a> {
     pub orientation: Vec<Orientation>,
 }
 
+// The decoder also checks the sequence header against av1C. Here enforce
+// container consistency without examining or copying the coded OBUs.
+fn av1_header<'a>(item: &PrimaryItem<'a>) -> Result<&'a [u8]> {
+    let header = item
+        .av1_config
+        .and_then(|c| c.get(..4))
+        .ok_or(Error::Missing("tmap av1C"))?;
+    // AV1CodecConfigurationRecord reserves the high three bits and the
+    // low nibble when initial_presentation_delay_present is clear.
+    if header[0] != 0x81 || !matches!(header[3], 0 | 0x10..=0x1f) || item.hevc_config.is_some() {
+        return Err(Error::Invalid("tmap AV1 configuration"));
+    }
+    Ok(header)
+}
+
 impl<'a> ImageIndex<'a> {
+    /// Resolve a coded AV1/HEVC base or a grid for ISO gain-map decoding.
+    /// A single coded image is presented as a 1×1 grid with the same item
+    /// ID. Apply the canvas crop, orientation, ICC and auxiliary images only
+    /// once, after decoding the tiles. This does not require a tone map.
+    /// Call [Self::iso_gain_map] separately to select the gain rendition.
+    pub fn iso_primary_grid(&self) -> Result<Grid<'a>> {
+        let id = self.primary_id();
+        let base = self.item(id).ok_or(Error::Missing("tmap base"))?;
+        if !base.is_top_level() || base.protected {
+            return Err(Error::Unsupported("tmap image role"));
+        }
+        if &base.kind == b"grid" {
+            return self.iso_grid(id);
+        }
+        let mut has_auxiliary = false;
+        for edge in self.references() {
+            match &edge.kind {
+                b"base" | b"dimg" if edge.from == id => {
+                    return Err(Error::Unsupported("dependent tmap input"));
+                }
+                b"prem" if edge.from == id => has_auxiliary = true,
+                b"auxl" if edge.to == id => has_auxiliary = true,
+                _ => {}
+            }
+        }
+        let has_alpha = has_auxiliary && self.alpha_image_id(id)?.is_some();
+        let (mut item, props) = self.iso_coded(id, base.kind)?;
+        item.has_transform = false;
+        item.has_orientation = false;
+        Ok(Grid {
+            id,
+            width: item.width,
+            height: item.height,
+            rows: 1,
+            columns: 1,
+            color: item.color,
+            icc_profile: props.icc_profile,
+            orientation: props.orientation,
+            clean_aperture: item.clean_aperture.take(),
+            pixel_depths: item.pixel_depths,
+            has_auxiliary,
+            has_alpha,
+            tiles: vec![item],
+        })
+    }
+
+    fn iso_coded(&self, id: u32, kind: [u8; 4]) -> Result<(PrimaryItem<'a>, GridProperties<'a>)> {
+        if !matches!(&kind, b"hvc1" | b"av01") {
+            return Err(Error::Unsupported("tmap input codec"));
+        }
+        let mut props = GridProperties::default();
+        let mut item = PrimaryItem::from_properties(self.meta, id, kind, Some(&mut props))?;
+        if &kind == b"av01" {
+            av1_header(&item)?;
+        }
+        item.data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
+        Ok((item, props))
+    }
+
+    fn iso_grid(&self, id: u32) -> Result<Grid<'a>> {
+        let grid = self.resolve_grid(id)?;
+        let first = &grid.tiles[0];
+        if &first.kind == b"av01" {
+            let header = av1_header(first)?;
+            for tile in &grid.tiles {
+                if tile.has_transform
+                    || av1_header(tile)? != header
+                    || tile.color != first.color
+                    || tile.pixel_depths != first.pixel_depths
+                {
+                    return Err(Error::Invalid("inconsistent AVIF tone map tiles"));
+                }
+            }
+        }
+        Ok(grid)
+    }
+
     /// Resolve the unique `tmap` whose first `dimg` input is the primary.
     /// The second input is the gain map, even in the absence of `auxC`
     /// or XMP. This is explicit selection, not automatic rendition preference.
@@ -181,24 +273,25 @@ impl<'a> ImageIndex<'a> {
                 return Err(Error::Invalid("tmap dimensions"));
             }
         }
-        let (image, orientation) = match &info.kind {
-            b"grid" => {
-                let grid = self.resolve_grid(id)?;
-                if &grid.tiles[0].kind != b"hvc1" {
-                    return Err(Error::Unsupported("tmap tile codec"));
-                }
-                let orientation = grid.orientation.clone();
-                (PrimaryImage::Grid(grid), orientation)
-            }
-            b"hvc1" => {
-                let mut extra = GridProperties::default();
-                let mut item =
-                    PrimaryItem::from_properties(self.meta, id, info.kind, Some(&mut extra))?;
-                item.data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
-                (PrimaryImage::Coded(item), extra.orientation)
-            }
-            _ => return Err(Error::Unsupported("tmap gain map codec")),
+        let (image, orientation, codec) = if &info.kind == b"grid" {
+            let grid = self.iso_grid(id)?;
+            let codec = grid.tiles[0].kind;
+            let orientation = grid.orientation.clone();
+            (PrimaryImage::Grid(grid), orientation, codec)
+        } else {
+            let (item, props) = self.iso_coded(id, info.kind)?;
+            (PrimaryImage::Coded(item), props.orientation, info.kind)
         };
+        if &base.kind == b"grid" {
+            let mut tiles = self
+                .references()
+                .filter(|r| &r.kind == b"dimg" && r.from == base.id);
+            if !tiles.all(|r| self.item(r.to).is_some_and(|tile| tile.kind == codec)) {
+                return Err(Error::Unsupported("mixed tmap codecs"));
+            }
+        } else if base.kind != codec {
+            return Err(Error::Unsupported("mixed tmap codecs"));
+        }
         Ok(Some(IsoGainMap {
             id,
             tmap_id,

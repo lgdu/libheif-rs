@@ -237,7 +237,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_alpha_support_stays_scoped_to_static_images_and_rust_entry_points(self):
         entries = {r.name: r for r in self.tables["features"]}
-        self.assertEqual(len(self.tables["features"]), 140)
+        self.assertEqual(len(self.tables["features"]), 143)
         self.assertIn("不透明主图", entries["宽通道与字节序"].detail)
         self.assertIn("decode_wide_rgba", entries["宽通道与字节序"].gap)
         self.assertIn("with_decoded_alpha_planes", entries["原生平面只读访问"].gap)
@@ -386,7 +386,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(params[key].implementation, "未实现")
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
         self.assertIn("HEIC Grid", codecs["libde265"].gap)
-        self.assertNotIn("Grid", codecs["dav1d"].gap)
+        self.assertIn("Grid", codecs["dav1d"].gap)
         api = {r.name: r for r in self.tables["api"]}
         for name in ("image_handle_get_grid_image_tile_id", "image_handle_get_image_tiling",
                      "item_get_property_transform_rotation_ccw", "item_get_property_transform_mirror",
@@ -453,7 +453,7 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse(any("decode_iso_" in name for name in api))
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
         self.assertIn("ISO 21496-1", codecs["libde265"].gap)
-        self.assertNotIn("ISO 21496-1", codecs["dav1d"].gap)
+        self.assertIn("ISO 21496-1", codecs["dav1d"].gap)
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertIn("decode_iso_hdr", options["convert_hdr_to_8bit"].gap)
         self.assertIn("decode_iso_hdr_with_threads", options["num_library_threads"].gap)
@@ -462,6 +462,27 @@ class MatrixTests(unittest.TestCase):
         for term in ("heic-iso.zh-CN.md", "不计入上游功能和 C API 数量", "三组参数用 RGB8",
                      "use_base_colour_space = 1", "0 < H ≤ 7", "[-32, 32]"):
             self.assertIn(term, overview)
+
+    def test_avif_iso_uses_av1_and_preserves_api_boundaries(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for key, term in (("增益图封装", "altr"), ("增益图解码", "iso_primary_grid"),
+                          ("HDR 合成", "decode_iso_hdr_with_options")):
+            row = features["AVIF ISO " + key]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn(term, row.gap)
+            for path in ("crates/heif-avif/tests/gain.rs", "benchmarks/avif-gain/run.py",
+                         "benchmarks/avif-gain/seine.py", "docs/avif-gain.zh-CN.md",
+                         "benchmarks/avif-gain/check-libavif.py", "docs/avif-libavif.csv"):
+                self.assertIn(path, row.evidence.split())
+        for key, term in (("增益图解码", "decode_iso_gain_map_rgb10_with_threads"),
+                          ("HDR 合成", "RGB10 仅支持独立等大增益图")):
+            row = features["AVIF ISO " + key]
+            self.assertIn(term, row.gap)
+            for path in ("crates/native/hdr/rgb10.rs", "benchmarks/avif-gain/public.py",
+                         "benchmarks/avif-gain/official.py", "docs/avif-official.csv"):
+                self.assertIn(path, row.evidence.split())
+        self.assertNotIn("缺 AVIF", features["网格解码"].gap)
+        self.assertNotIn("缺 AVIF", features["网格编码"].gap)
 
     def test_iso_gain_encoding_and_grid_writes_remain_scoped(self):
         features = {r.name: r for r in self.tables["features"]}
@@ -486,11 +507,11 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse(any("encode_iso_" in name for name in api))
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "编码"}
         self.assertIn("encode_iso_gain_map", codecs["x265"].gap)
-        self.assertNotIn("encode_iso_gain_map", codecs["libaom"].gap)
+        self.assertIn("encode_iso_gain_map", codecs["libaom"].gap)
         config = {(r.group, r.name): r for r in self.tables["config"]}
         for field in ("quality", "lossless"):
             self.assertIn("IsoEncodeOptions", config["x265", field].gap)
-            self.assertNotIn("IsoEncodeOptions", config["aom", field].gap)
+            self.assertIn("IsoEncodeOptions", config["aom", field].gap)
         cases = {r.origin: r for r in self.tables["test-cases"]}
         self.assertEqual(cases["tests/encode_grid.cc#L249"].implementation, "未移植")
         overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
@@ -550,8 +571,8 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("AVX2", grid.gap)
         self.assertIn("标量路径", grid.gap)
         self.assertIn("解码面面积", features["图块并发"].gap)
-        for path in ("crates/heif-heic/src/hdr/avx2.rs", "crates/heif-heic/src/hdr/fractional.rs",
-                     "crates/heif-heic/src/hdr/avx2/tests.rs", "docs/heic-bt2020.zh-CN.md"):
+        for path in ("crates/native/hdr/avx2.rs", "crates/native/hdr/fractional.rs",
+                     "crates/native/hdr/avx2/tests.rs", "docs/heic-bt2020.zh-CN.md"):
             self.assertIn(path, grid.evidence.split())
         overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
         self.assertIn("heic-bt2020.zh-CN.md", overview)
@@ -564,7 +585,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("系统页大小", features["图块并发"].gap)
         for file in ("hdr/neon.rs", "hdr/neon/fractional.rs", "hdr/neon/tests.rs",
                      "hdr/rgb/vector/avx2.rs", "hdr/rgb/vector/neon.rs", "hdr/rgb/vector/tests.rs"):
-            self.assertIn("crates/heif-heic/src/" + file, grid.evidence.split())
+            self.assertIn("crates/native/" + file, grid.evidence.split())
         self.assertIn("benchmarks/heic-iso/native.py", grid.evidence.split())
         text = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("heic-neon.zh-CN.md", "QEMU 只作功能验证", "OpenHarmony", "Sony"):
@@ -573,8 +594,8 @@ class MatrixTests(unittest.TestCase):
     def test_iso_reverse_and_alternate_are_scoped_to_controlled_heic(self):
         grid = next(r for r in self.tables["features"] if r.name == "网格解码")
         self.assertIn("四个派生用例", grid.gap)
-        for path in ("crates/heif-heic/src/hdr/applied.rs", "crates/heif-heic/src/hdr/applied/avx2.rs",
-                     "crates/heif-heic/src/hdr/applied/neon.rs", "benchmarks/heic-iso/variants.py",
+        for path in ("crates/native/hdr/applied.rs", "crates/native/hdr/applied/avx2.rs",
+                     "crates/native/hdr/applied/neon.rs", "benchmarks/heic-iso/variants.py",
                      "benchmarks/heic-iso/test_variants.py", "docs/heic-iso-advanced.zh-CN.md"):
             self.assertIn(path, grid.evidence.split())
         api = {r.name: r for r in self.tables["api"]}
@@ -621,7 +642,7 @@ class MatrixTests(unittest.TestCase):
         for term in ("decode_iso_gain_map_rgb", "三组参数", "OppoGainMap::parse", "jxrs",
                      "decode_oppo_gain_map", "decode_oppo_hdr", "local.uhdr.gainmap.data"):
             self.assertIn(term, grid.gap)
-        for path in ("crates/heif-heic/src/hdr/rgb.rs", "crates/heif-heic/src/hdr/oppo.rs",
+        for path in ("crates/native/hdr/rgb.rs", "crates/native/hdr/oppo.rs",
                      "crates/heif-core/tests/items/embedded.rs", "benchmarks/heic-iso/check-reference.py"):
             self.assertIn(path, grid.evidence.split())
         for name in ("旋转", "镜像"):

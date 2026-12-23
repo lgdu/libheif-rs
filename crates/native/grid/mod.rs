@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Decode independent HEVC tiles straight into the final RGB canvas.
+//! Decode independent tiles straight into the final RGB canvas.
 //! Only the current decoder picture and a short RGB strip are live per worker.
 use crate::{
     DecodeError::{self, Invalid, Limit, Unsupported},
     Format, MAX_PIXELS,
     hdr::Compose,
-    hevc, native, prepare_coded,
+    native, tile_format, with_tile,
 };
 use heif_core::{Grid, Nclx, Orientation, PrimaryItem};
 use heif_pixels::{Output, Planes};
@@ -224,7 +224,6 @@ impl Canvas<'_> {
         row: usize,
         timer: Option<&mut native::Timing>,
     ) -> Result<Nclx> {
-        let (decoder, area, format) = prepare_coded(item, 1, timer)?;
         let x = column * item.width as usize;
         let y = row * item.height as usize;
         let w = (item.width as usize).min(self.width - x);
@@ -234,7 +233,8 @@ impl Canvas<'_> {
         } else {
             (x, row)
         };
-        decoder.finish(item, area, format, |picture| {
+        with_tile(item, timer, |picture| {
+            let format = picture.view().format();
             if let Target::Gain(Luma::Vivid(layout)) = self.target {
                 if format == Format::I420 {
                     let tolerance = u8::from(layout == heif_core::VividLayout::MatchingCurve);
@@ -520,16 +520,12 @@ pub(super) fn decode(
     render(grid, threads, timing, Target::Rgb)
 }
 
-/// Inspect the HEVC headers of an opaque grid's tiles. Returns the
+/// Inspect the codec headers of an opaque grid's tiles. Returns the
 /// common native sample format, rejecting mixed depths and sampling.
 pub fn grid_format(grid: &Grid<'_>) -> Result<Format> {
-    let first = grid.tiles.first().ok_or(Invalid("empty grid"))?;
-    if &first.kind != b"hvc1" {
-        return Err(Unsupported("grid tile codec"));
-    }
     let mut expected = None;
     for tile in &grid.tiles {
-        let format = hevc::submit(tile, |_| Ok(()))?;
+        let format = tile_format(tile)?;
         if *expected.get_or_insert(format) != format {
             return Err(Unsupported("mixed grid formats"));
         }
@@ -567,8 +563,8 @@ pub(super) fn render(
     // The parser already checked dimg count, uniform tile geometry and
     // coverage. Validate the codec headers before allocating a large canvas.
     let format = grid_format(&grid)?;
-    if first.width as usize % format.chroma_divisor() != 0
-        || first.height as usize % format.chroma_divisor_y() != 0
+    if (grid.columns > 1 && first.width as usize % format.chroma_divisor() != 0)
+        || (grid.rows > 1 && first.height as usize % format.chroma_divisor_y() != 0)
     {
         return Err(Unsupported("unaligned grid tiles"));
     }

@@ -9,11 +9,13 @@ use std::{
     fmt, ptr,
 };
 
+#[path = "../../native/gain_encode.rs"]
 mod gain;
 pub use gain::{
     DerivedIsoGainMap, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
     encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
 };
+#[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod in_place;
 mod mux;

@@ -13,7 +13,7 @@ fn word(b: &[u8]) -> usize {
 fn short(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
-fn fixed(b: &[u8]) -> f64 {
+pub(super) fn fixed(b: &[u8]) -> f64 {
     f64::from(i32::from_be_bytes(b[..4].try_into().unwrap())) / 65536.
 }
 
@@ -96,7 +96,7 @@ pub(super) fn srgb_curves(profile: &[u8]) -> bool {
 
 /// Identify the base transfer used for ISO rendering. Returns 2 for
 /// custom ICC curves or unspecified signalling. This label does not
-/// validate the profile, the YCbCr matrix or the HEVC payload.
+/// validate the profile, the YCbCr matrix or the coded payload.
 pub fn base_transfer(grid: &heif_core::Grid<'_>) -> u16 {
     match grid.icc_profile {
         Some(p) if srgb_curves(p) => 13,

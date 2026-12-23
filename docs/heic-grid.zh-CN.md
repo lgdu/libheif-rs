@@ -28,9 +28,9 @@ assert_eq!(image.rgb.len(), image.width as usize * image.height as usize * 3);
 普通解码直接调用 `decode` 或 `decode_with_threads`。只有在需要检查布局和引用时才需先调用 `Grid::parse`。已持有索引时可用 `ImageIndex::grid`。按主图 ID 调用 `decode_item` 也可返回 RGB8。
 
 - [容器解析](../crates/heif-core/src/item/grid.rs)读取 16/32 位尺寸的描述符，从 `dimg` 按引用顺序解析图块。核对尺寸、覆盖、隐藏块、关联属性与数据区间，限制 1000 个位置、合计 256 MiB 的图块数据。支持重复引用与分段存储。
-- [解码与拼接](../crates/heif-heic/src/grid.rs)先检查 HEVC 头部和采样一致性。每个工作线程借用当前解码帧，分段转换可见行，直接写入完成裁边和方向变换的 RGB8 缓冲区。省去整张 YUV 中间图和独立旋转副本。并发数同时受线程预算、图块数与 16 × 2²⁰ 个在途图块像素预算限制，至少容纳一个图块。每块请求一个解码线程。最大照片为 3×3 布局，4 CPU 配置下最多同时解码 3 块。
+- [解码与拼接](../crates/native/grid/mod.rs)先检查 HEVC 头部和采样一致性。每个工作线程借用当前解码帧，分段转换可见行，直接写入完成裁边和方向变换的 RGB8 缓冲区。省去整张 YUV 中间图和独立旋转副本。并发数同时受线程预算、图块数与 16 × 2²⁰ 个在途图块像素预算限制，至少容纳一个图块。每块请求一个解码线程。最大照片为 3×3 布局，4 CPU 配置下最多同时解码 3 块。
 - 首轮单核有 14/18 张同时达标。4 张需要旋转的照片加速比为 1.85× 至 1.94×。分开测量转换和输出写入后，把旋转中常用的 16、32 行转置改为固定长度，保留裁边尾段。四张图的逐图加速比几何平均从 1.90× 变为 2.27×。两批各自重测上游，机器负载和调度波动也影响差异。
-- 目前限单层、无 Alpha、统一布局和色彩信号的 HEIC Grid 主图 RGB8。支持边缘裁剪及按属性关联顺序应用主图旋转、镜像。遇到嵌套 Grid、图块自身变换或 Grid 清晰孔径会拒绝。未提供 Grid 编码、AVIF Grid 解码、Grid 原生平面、宽通道或 Alpha 合成。ICC 原始数据可读，未执行 ICC 色彩管理。
+- 本批测试限单层、无 Alpha、统一布局和色彩信号的 HEIC Grid 主图 RGB8。支持边缘裁剪及按属性关联顺序应用主图旋转、镜像。遇到嵌套 Grid、图块自身变换或 Grid 清晰孔径会拒绝。本批未覆盖 Grid 编码、AVIF Grid 解码、Grid 原生平面、宽通道或 Alpha 合成。仅读取 ICC 原始数据。后续已接入 [HEIC 增益图 Grid 编码](heic-gain-encode.zh-CN.md)、[宽通道输出](heic-iso10.zh-CN.md)、[部分 ICC 色彩管理](heic-icc.zh-CN.md)及 [AVIF Grid 与增益图](avif-gain.zh-CN.md)。
 - [容器测试](../crates/heif-core/tests/items/grid.rs)和[解码测试](../crates/heif-heic/tests/grid.rs)覆盖引用顺序、边缘、变换组合、10 位 4:2:0 和 4:2:2、并发、混合采样及损坏输入。后者需开启 `encode` 以在内存生成测试图片。
 
 ## 测量边界

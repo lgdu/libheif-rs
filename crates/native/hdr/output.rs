@@ -8,7 +8,7 @@ mod avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 mod neon;
 
-/// Output transfer characteristic for 10-bit BT.2020 RGB and HEIC.
+/// Output transfer characteristic for 10-bit BT.2020 RGB, HEIC and AVIF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HdrTransfer {
     /// SMPTE ST 2084. Reference white is 203 cd/m².

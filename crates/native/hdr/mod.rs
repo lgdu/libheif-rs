@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Apple and ISO 21496-1 gain maps share oriented HEVC decode and
+//! Apple and ISO 21496-1 gain maps share oriented tile decode and
 //! interpolation. Their metadata sources and gain equations are distinct.
 use crate::{
     DecodeError::{self, Container, Invalid, Unsupported},
@@ -9,6 +9,8 @@ use crate::{
 };
 use heif_core::{ImageIndex, IsoGainMapMetadata, Orientation, PrimaryImage, VividLayout};
 
+// An AVIF gain image can be larger than the base rendition.
+pub(crate) const MAX_RGB_GAIN_RATIO: usize = if cfg!(heif_av1) { 2 } else { 1 };
 mod applied;
 #[cfg(target_arch = "x86_64")]
 mod avx2;
@@ -18,16 +20,23 @@ use display::Display;
 pub use display::{HdrPrimaries, IsoHdrOptions};
 use icc::srgb_curves;
 pub use icc::{IccLut, base_transfer, decode_icc_bt2020_with_threads};
+#[cfg(not(heif_av1))]
 pub mod huawei;
 #[cfg(target_arch = "aarch64")]
 mod neon;
+#[cfg(not(heif_av1))]
 #[cfg(feature = "oppo")]
 pub mod oppo;
 mod output;
+mod scalar;
 pub use output::HdrTransfer;
 mod precise;
 mod rgb;
+#[cfg(heif_av1)]
+mod rgb10;
 pub use rgb::{RgbGainMap, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads};
+#[cfg(heif_av1)]
+pub use rgb10::{Rgb10GainMap, decode_iso_gain_map_rgb10_with_threads};
 
 type Result<T> = std::result::Result<T, DecodeError>;
 
@@ -54,12 +63,14 @@ pub struct HdrImage {
 }
 
 /// Decode only the Apple HDR auxiliary associated with the primary image.
+#[cfg(not(heif_av1))]
 pub fn decode_gain_map(data: &[u8]) -> Result<GainMap> {
     decode_gain_map_with_threads(data, 1)
 }
 
 /// Like [`decode_gain_map`] with a 1–64 worker budget for grid tiles.
 /// A single coded map uses one codec context.
+#[cfg(not(heif_av1))]
 pub fn decode_gain_map_with_threads(data: &[u8], threads: u32) -> Result<GainMap> {
     gain(&index(data, threads)?, threads)
 }
@@ -72,6 +83,7 @@ fn index(data: &[u8], threads: u32) -> Result<ImageIndex<'_>> {
     ImageIndex::parse(data).map_err(Container)
 }
 
+#[cfg(not(heif_av1))]
 fn gain(index: &ImageIndex<'_>, threads: u32) -> Result<GainMap> {
     let map = index
         .apple_gain_map()
@@ -120,6 +132,7 @@ fn gain_pixels<const N: usize>(
             grid::render(grid, threads, None, target)
         }
         PrimaryImage::Coded(mut item) => {
+            #[cfg(not(heif_av1))]
             if N == 1
                 && matches!(luma, Luma::Vivid(VividLayout::MetadataOnly))
                 && !item.has_orientation
@@ -139,6 +152,7 @@ fn gain_pixels<const N: usize>(
             // handles the stored sequence immediately after planar decode.
             let layout = Transform::new(orientation);
             item.has_orientation = false;
+            item.has_transform = false;
             let mut plane = with_coded(item, 1, None, |picture| {
                 if picture.view().format().bit_depth() != 8 {
                     return Err(Unsupported("gain map depth"));
@@ -166,6 +180,7 @@ fn gain_pixels<const N: usize>(
 /// Supports an opaque HEVC grid with 8-bit sRGB transfer (including
 /// Display P3) and a half-width, half-height Apple Y8 auxiliary with
 /// explicit XMP headroom. ISO-only maps are not interpreted as Apple maps.
+#[cfg(not(heif_av1))]
 pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
     decode_hdr_with_threads(data, 1)
 }
@@ -173,6 +188,7 @@ pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
 /// Like [`decode_hdr`] with a 1–64 thread budget. The two grids are
 /// decoded in sequence. SDR strips are composed into the final buffer,
 /// so a second full-size RGB image is not retained.
+#[cfg(not(heif_av1))]
 pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
     let index = index(data, threads)?;
     let map = gain(&index, threads)?;
@@ -228,7 +244,8 @@ fn iso_gain(
     // Some Samsung encoders store a scalar gain in the Y plane of
     // an I420 grid. A single metadata set alone does not imply that
     // chroma can be ignored on an arbitrary colour gain map.
-    let samsung_luma = m.channels == 1
+    let samsung_luma = !cfg!(heif_av1)
+        && m.channels == 1
         && index
             .auxiliary_images(index.primary_id())
             .any(|id| id == item.id)
@@ -239,7 +256,8 @@ fn iso_gain(
     };
     let luma = if samsung_luma {
         Luma::Samsung
-    } else if m.channels == 1
+    } else if !cfg!(heif_av1)
+        && m.channels == 1
         && color.is_some_and(|c| {
             c.full_range && c.primaries == 2 && c.transfer == 2 && matches!(c.matrix, 5 | 6)
         })
@@ -274,11 +292,13 @@ fn iso_gain(
 }
 
 /// Reconstruct linear RGB16 at the full alternate headroom of a version-0
-/// ISO 21496-1 tone map. Supports 8-bit HEVC grids with sRGB transfer,
+/// ISO 21496-1 tone map. Supports 8-bit sRGB grids and coded AVIF bases,
 /// reverse mapping from 8/10-bit PQ and 10-bit BT.2020 HLG. PQ and HLG
 /// use 203 cd/m² reference white. HLG uses a 1000 cd/m² reference display.
-/// Three-parameter maps can have fractional
-/// proportional scales between 1:1 and 1:4. One parameter
+/// AVIF also supports 10-bit sRGB-transfer bases and full-resolution
+/// 10-bit coded colour gain maps with three parameter sets.
+/// Three-parameter 8-bit maps can have fractional
+/// gain-to-base scales from 1:4 up to 1:1 (2:1 for AVIF). One parameter
 /// set uses Y8. Three sets use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
 /// This explicit entry point never substitutes an Apple HDR map.
@@ -309,7 +329,7 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
     let index = index(data, threads)?;
     let item = iso_item(&index)?;
     let mut m = item.metadata;
-    let grid = index.grid().map_err(Container)?;
+    let grid = crate::iso_base(&index)?;
     if grid.icc_profile.is_some()
         && grid
             .color
@@ -317,8 +337,14 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
     {
         return Err(Invalid("conflicting ICC and NCLX transfer"));
     }
+    #[cfg(heif_av1)]
+    if rgb10::matches(&item) {
+        let plan = applied::Plan::new(&grid, &item, options)?;
+        return plan.rgb10(grid, rgb10::decode(item, threads)?, threads);
+    }
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
+        || (cfg!(heif_av1) && crate::grid_format(&grid)?.bit_depth() == 10)
         || (grid.icc_profile.is_some()
             && (base_transfer(&grid) != 13 || crate::grid_format(&grid)?.bit_depth() != 8))
     {
@@ -433,7 +459,10 @@ pub(super) struct Compositor<'a> {
     matrix: Option<display::Matrix>,
 }
 fn linear(i: usize) -> f64 {
-    let x = i as f64 / 255.;
+    linear_srgb(i as f64 / 255.)
+}
+
+fn linear_srgb(x: f64) -> f64 {
     if x <= 0.04045 {
         x / 12.92
     } else {
@@ -441,6 +470,7 @@ fn linear(i: usize) -> f64 {
     }
 }
 impl<'a> Compositor<'a> {
+    #[cfg(any(test, not(heif_av1)))]
     fn new(map: &'a GainMap, headroom: f32) -> Self {
         assert!((1.0..=128.0).contains(&headroom));
         let h = f64::from(headroom);
@@ -471,7 +501,7 @@ impl<'a> Compositor<'a> {
     fn linear_table(offset: f64) -> [f32; 256] {
         std::array::from_fn(|i| (linear(i) + offset) as f32)
     }
-    #[cfg(test)]
+    #[cfg(all(test, not(heif_av1)))]
     fn iso(
         map: &'a GainMap,
         m: &IsoGainMapMetadata,
