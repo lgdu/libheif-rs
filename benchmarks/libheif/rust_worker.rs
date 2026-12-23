@@ -147,7 +147,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             return Err("unexpected planar output length".into());
         }
         // The worker owns the resident destination before and after the call.
-        let (peak, count) = meter::stats(heap, &Vec::new())?;
+        let usage = meter::stats(heap, &[])?;
         if emit {
             let mut out = io::stdout().lock();
             if mode == "verify-planar-into" {
@@ -158,7 +158,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             std::hint::black_box((buffer.as_slice(), alpha.as_slice()));
             println!(
-                "{} {} {size} {elapsed} {} {} {peak} {count} {} {setup_ns}",
+                "{} {} {size} {elapsed} {} {} {usage} {} {setup_ns}",
                 frame.width,
                 frame.height,
                 stats.ns,
@@ -168,22 +168,21 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let (width, height, length, elapsed, peak, count) = if mode.ends_with("-alpha-planar") {
+    let (width, height, length, elapsed, usage) = if mode.ends_with("-alpha-planar") {
         let (result, elapsed) = meter::measure(heap, || {
             bench::decode_planar_with_alpha(&input, threads, timer)
         });
         let image = result?;
         let color = image.color;
         let length = color.bytes.len() + image.alpha.len();
-        let (peak, count) =
-            meter::stats_for_capacity(heap, color.bytes.capacity() + image.alpha.capacity())?;
+        let usage = meter::stats(heap, &[&color.bytes, &image.alpha])?;
         if emit {
             let mut out = io::stdout().lock();
             out.write_all(&color.bytes)?;
             out.write_all(&image.alpha)?;
             return Ok(());
         }
-        (color.width, color.height, length, elapsed, peak, count)
+        (color.width, color.height, length, elapsed, usage)
     } else if mode.ends_with("-alpha-borrowed") {
         if emit {
             bench::with_decoded_alpha_planes(&input, threads, None, |color, alpha, _| {
@@ -199,24 +198,17 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             })
         });
         let (w, h, len) = result?;
-        let (peak, count) = meter::stats_for_capacity(heap, 0)?;
-        (w, h, len, elapsed, peak, count)
+        let usage = meter::stats(heap, &[])?;
+        (w, h, len, elapsed, usage)
     } else if mode.ends_with("-rgba") {
         let (result, elapsed) = meter::measure(heap, || bench::decode_rgba(&input, threads, timer));
         let frame = result?;
-        let (peak, count) = meter::stats(heap, &frame.rgba)?;
+        let usage = meter::stats(heap, &[&frame.rgba])?;
         if emit {
             io::stdout().lock().write_all(&frame.rgba)?;
             return Ok(());
         }
-        (
-            frame.width,
-            frame.height,
-            frame.rgba.len(),
-            elapsed,
-            peak,
-            count,
-        )
+        (frame.width, frame.height, frame.rgba.len(), elapsed, usage)
     } else if let Some(format) = wide {
         let (result, elapsed) = meter::measure(heap, || {
             bench::with_decoded_planes(&input, threads, timer, |view| {
@@ -229,7 +221,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         });
         let (image, source_color, depth) = result?;
         let frame = image.map_err(|_| "wide conversion failed")?;
-        let (peak, count) = meter::stats(heap, &frame.bytes)?;
+        let usage = meter::stats(heap, &[&frame.bytes])?;
         if frame.source_color != source_color
             || frame.bit_depth != depth.max(10)
             || frame.format != format
@@ -241,14 +233,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             io::stdout().lock().write_all(&frame.bytes)?;
             return Ok(());
         }
-        (
-            frame.width,
-            frame.height,
-            frame.bytes.len(),
-            elapsed,
-            peak,
-            count,
-        )
+        (frame.width, frame.height, frame.bytes.len(), elapsed, usage)
     } else if mode.ends_with("-borrowed") {
         if emit {
             bench::with_decoded_planes(&input, threads, None, |view| {
@@ -265,8 +250,8 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         let (width, height, length) = result?;
         // No owned output lives past the callback. Count any intermediate
         // allocations, including copies needed to join split extents.
-        let (peak, count) = meter::stats(heap, &Vec::new())?;
-        (width, height, length, elapsed, peak, count)
+        let usage = meter::stats(heap, &[])?;
+        (width, height, length, elapsed, usage)
     } else {
         let planar = matches!(
             mode.as_str(),
@@ -278,7 +263,7 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
         if mode == "verify420" && frame.format != Format::I420 {
             return Err("expected 8-bit I420".into());
         }
-        let (peak, count) = meter::stats(heap, &frame.bytes)?;
+        let usage = meter::stats(heap, &[&frame.bytes])?;
         if emit {
             let mut out = io::stdout().lock();
             if matches!(mode.as_str(), "verify420" | "verify-native") {
@@ -291,17 +276,10 @@ fn worker() -> Result<(), Box<dyn std::error::Error>> {
             out.write_all(&frame.bytes)?;
             return Ok(());
         }
-        (
-            frame.width,
-            frame.height,
-            frame.bytes.len(),
-            elapsed,
-            peak,
-            count,
-        )
+        (frame.width, frame.height, frame.bytes.len(), elapsed, usage)
     };
     println!(
-        "{width} {height} {length} {elapsed} {} {} {peak} {count}",
+        "{width} {height} {length} {elapsed} {} {} {usage}",
         stats.ns, stats.calls,
     );
     Ok(())

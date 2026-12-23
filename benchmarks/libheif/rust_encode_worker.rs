@@ -185,7 +185,7 @@ pub fn run(extension: Option<InPlace>) -> Result<(), Box<dyn std::error::Error>>
         },
     });
     let bytes = output?;
-    let (peak, count) = meter::stats(heap, &bytes)?;
+    let usage = meter::stats(heap, &[&bytes])?;
     if let Some((capacity, _, ptr)) = setup {
         if !input.is_empty() || input.capacity() != capacity || input.as_ptr() != ptr {
             return Err("input allocation was not retained".into());
@@ -195,7 +195,7 @@ pub fn run(extension: Option<InPlace>) -> Result<(), Box<dyn std::error::Error>>
         io::stdout().lock().write_all(&bytes)?;
     } else {
         print!(
-            "{width} {height} {} {elapsed} {} {} {peak} {count}",
+            "{width} {height} {} {elapsed} {} {} {usage}",
             bytes.len(),
             stats.ns,
             stats.calls

@@ -111,10 +111,12 @@ class PairedEncoding(unittest.TestCase):
                     trial, = sample["runs"]
                     self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
                     self.assertEqual(trial["output_bytes"], row["file_bytes"])
+                    self.assertEqual(trial["excluded_output_bytes"], row["file_bytes"])
                     if not rgb and sys.byteorder == "little":
                         # Tight AV1 uses no staging. Odd HEVC pads only luma.
                         scratch = 0 if case == "avif-encode" else 130*98*(2 if ten else 1)
                         self.assertEqual(trial["core_peak_bytes"], scratch+row["file_bytes"])
+                        self.assertEqual(trial["working_peak_bytes"], scratch)
 
     def test_p6_fifth_encode(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(p6, "NATIVE_PICTURES", [(65, 67, "noise")]):

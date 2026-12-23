@@ -46,18 +46,21 @@ class BufferProtocol(unittest.TestCase):
                 worker.return_value = SimpleNamespace(returncode=0, stdout=response.encode(), stderr=b"")
                 return run.rust_once(args, "avif-decode", source, (9, 7), mode, buffer_bytes=size)
 
-            timing = trial("time", "9 7 126 1000 300 2 0 0 126 2000")
+            timing = trial("time", "9 7 126 1000 300 2 0 0 0 0 126 2000")
             self.assertEqual(worker.call_args.args[0][1:], ["time-planar-into", "1", "126"])
             self.assertEqual(timing["core_ns"], 700)
             self.assertEqual(timing["caller_buffer_bytes"], 126)
-            heap = trial("heap", "9 7 126 1000 0 0 0 0 126 1100")
+            heap = trial("heap", "9 7 126 1000 0 0 0 0 0 0 126 1100")
             self.assertEqual(worker.call_args.args[0][1:], ["heap-planar-into", "1", "126"])
             self.assertEqual((heap["core_peak_bytes"], heap["allocations"]), (0, 0))
             for merged in (timing | heap, heap | timing):
                 self.assertEqual(merged["buffer_setup_ns"], 2000)
-            self.assertEqual(trial("heap", "9 7 126 1000 0 0 28 1 126 0")["core_peak_bytes"], 28)
-            for response in ("9 7 126 1000 0 0 0 0", "9 7 126 1000 0 0 0 0 125 1",
-                             "9 7 125 1000 0 0 0 0 126 1", "9 7 126 1000 0 0 0 0 126 -1"):
+            scratch = trial("heap", "9 7 126 1000 0 0 28 1 28 0 126 0")
+            self.assertEqual((scratch["core_peak_bytes"], scratch["working_peak_bytes"]), (28, 28))
+            self.assertEqual(scratch["excluded_output_bytes"], 0)
+            for response in ("9 7 126 1000 0 0 0 0", "9 7 126 1000 0 0 0 0 126 1",
+                             "9 7 126 1000 0 0 0 0 0 0 125 1", "9 7 125 1000 0 0 0 0 0 0 126 1",
+                             "9 7 126 1000 0 0 0 0 0 0 126 -1", "9 7 126 1000 0 0 126 1 0 126 126 1"):
                 with self.subTest(response=response), self.assertRaises(RuntimeError):
                     trial("heap", response)
             with self.assertRaisesRegex(RuntimeError, "reference plane size"):
@@ -69,7 +72,7 @@ class BufferProtocol(unittest.TestCase):
         # 5x65 pads to 64x66. 10-bit 4:2:2 uses four bytes per luma position.
         capacity = 64*66*4
         with tempfile.TemporaryFile() as source, patch.object(run.subprocess, "run") as worker:
-            for mode, counters in (("time", "300 1 0 0"), ("heap", "0 0 290 1")):
+            for mode, counters in (("time", "300 1 0 0 0 0"), ("heap", "0 0 290 1 0 290")):
                 for n in (capacity, capacity-1):
                     response = f"5 65 290 900 {counters} {n} 23".encode()
                     worker.return_value = SimpleNamespace(returncode=0, stdout=response, stderr=b"")
@@ -107,6 +110,12 @@ class PairedBuffers(unittest.TestCase):
             self.assertEqual(trial["caller_buffer_bytes"], capacity)
             self.assertGreaterEqual(trial["buffer_setup_ns"], 0)
             self.assertEqual(trial["output_bytes"], baseline["output_bytes"])
+            self.assertEqual(baseline["excluded_output_bytes"], baseline["output_bytes"])
+            # In-place encoding still returns an owned file. Decode-into returns caller storage.
+            excluded = trial["output_bytes"] if case.endswith("-encode") else 0
+            self.assertEqual(trial["excluded_output_bytes"], excluded)
+            if not excluded:
+                self.assertEqual(trial["working_peak_bytes"], trial["core_peak_bytes"])
             self.assertEqual(trial["caller_ns"], 0)
             self.assertGreater(trial["native_ns"], 0)
             self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])

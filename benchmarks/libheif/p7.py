@@ -64,6 +64,9 @@ def measure(job, output, batch, cpu):
         summary = impl["summary"][case]
         row[who + "_ms"] = summary["core_total_ms"]
         row[who + "_peak_bytes"] = summary["core_peak_bytes"]
+        row[who + "_working_peak_bytes"] = summary["working_peak_bytes"]
+        row[who + "_excluded_output_bytes"] = impl["measurements"][case][0]["runs"][0]["excluded_output_bytes"]
+    row["target_working_peak_bytes"] = report["summary"][case]["target_working_peak_bytes"]
     row.update(report["comparison"][case])
     sample, = report["measurements"][case]
     if pixels == "alpha-planar-into":

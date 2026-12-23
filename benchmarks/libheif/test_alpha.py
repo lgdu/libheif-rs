@@ -34,6 +34,39 @@ class AlphaProtocol(unittest.TestCase):
                     self.assertEqual({j[-1] for j in jobs if j[:-1] == (case, fmt, size, pattern, lossless)},
                                      {"alpha-planar", "alpha-planar-into", "alpha-borrowed"})
 
+    def test_csv_row_separates_working_heap_from_output_and_reuse_capacity(self):
+        case = "avif-decode"
+        fmt, pixels = "yuv420p10le", "alpha-planar-into"
+        job = (case, fmt, "640x360", "gradient", False, pixels)
+        size = 640 * 360 * 5
+        baseline = {"core_total_ms": 2, "core_peak_bytes": size + 100, "working_peak_bytes": 200,
+                    "target_core_ms": 1, "target_working_peak_bytes": 140}
+        rust = {"core_total_ms": 1, "core_peak_bytes": 160, "working_peak_bytes": 160}
+        reuse = {"caller_buffer_bytes": size, "buffer_setup_ns": 100, "core_ns": 1_000_000,
+                 "excluded_output_bytes": 0}
+        report = {
+            "schema": 3, "benchmark_commit": "test", "warnings": [],
+            "settings": dict(pixels=pixels, format=fmt, lossless=False, alpha="straight"),
+            "summary": {case: baseline},
+            "measurements": {case: [{"runs": [{"excluded_output_bytes": size}]}]},
+            "rust": {"summary": {case: rust}, "measurements": {case: [{"runs": [reuse]}]}},
+            "comparison": {case: run.compare_core(baseline, rust)},
+        }
+
+        def write_report(command, check):
+            self.assertTrue(check)
+            command[command.index("--output") + 1].write_text(json.dumps(report))
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()), \
+                patch.object(p7.subprocess, "run", side_effect=write_report):
+            row = p7.measure(job, Path(folder), 1, None)
+        self.assertEqual((row["reference_peak_bytes"], row["rust_peak_bytes"]), (size + 100, 160))
+        self.assertEqual((row["reference_working_peak_bytes"], row["rust_working_peak_bytes"]), (200, 160))
+        self.assertEqual((row["reference_excluded_output_bytes"], row["rust_excluded_output_bytes"]), (size, 0))
+        self.assertEqual((row["target_working_peak_bytes"], row["caller_buffer_bytes"]), (140, size))
+        self.assertAlmostEqual(row["peak_reduction_fraction"], 0.2)
+        self.assertFalse(row["heap_pass"])
+
     def test_reject_incompatible_options(self):
         synthetic = ["--synthetic", "65x67"]
         decode = ["--compare-rust", "--case", "avif-decode"]
@@ -108,6 +141,7 @@ class AlphaComparison(unittest.TestCase):
             with patch.object(sys, "argv", argv), redirect_stdout(StringIO()):
                 run.main()
             report = json.loads(output.read_text())
+        self.assertEqual(report["schema"], 3)
         samples = []
         for impl in (report, report["rust"]):
             sample, = impl["measurements"][case]
@@ -117,6 +151,11 @@ class AlphaComparison(unittest.TestCase):
             self.assertGreater(trial["native_calls"], 1)
             self.assertGreater(trial["native_ns"], 0)
             self.assertEqual(impl["summary"][case]["core_peak_bytes"], trial["core_peak_bytes"])
+            self.assertEqual(impl["summary"][case]["working_peak_bytes"], trial["working_peak_bytes"])
+            owned = impl is report or not ({"--planar-into", "--borrowed"} & set(options))
+            self.assertEqual(trial["excluded_output_bytes"], trial["output_bytes"] if owned else 0)
+            if not owned:
+                self.assertEqual(trial["working_peak_bytes"], trial["core_peak_bytes"])
             self.assertEqual(impl["summary"][case]["core_total_ms"], trial["core_ns"] / 1e6)
             samples.append(sample)
         ref, rust = samples
@@ -174,6 +213,8 @@ class AlphaComparison(unittest.TestCase):
                         self.assertLess(trial["core_peak_bytes"], count)
                     else:
                         self.assertGreaterEqual(trial["core_peak_bytes"], count)
+                        # Both the full-resolution alpha and the colour output are excluded.
+                        self.assertLess(trial["working_peak_bytes"], 65*67)
 
     def test_rgba_corpus_decodes_without_reporting_fixture_settings_or_paths(self):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as source:

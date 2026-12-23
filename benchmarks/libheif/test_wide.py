@@ -72,4 +72,5 @@ class WideDecoding(unittest.TestCase):
                     trial, = rust["runs"]
                     self.assertEqual(trial["core_ns"] + trial["native_ns"], trial["operation_ns"])
                     self.assertEqual(trial["output_bytes"], expected)
+                    self.assertEqual(trial["excluded_output_bytes"], expected)
                     self.assertGreaterEqual(trial["core_peak_bytes"], expected)

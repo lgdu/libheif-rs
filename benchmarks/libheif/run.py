@@ -204,6 +204,18 @@ def invoke(command, warnings, worker=WORKER, **kwargs):
     return process.stdout
 
 
+def heap_metrics(length, peak, allocations, working, excluded, *, owns_output):
+    """Check a worker's two independent high-water marks and output attribution."""
+    # The pre-output peak can be larger than the remainder at the full peak.
+    # Caller-provided and borrowed views have no output allocation in this heap.
+    if (excluded != (length if owns_output else 0)
+            or not 0 <= working <= peak <= working + excluded
+            or peak < excluded or allocations < 0 or (peak == 0) != (allocations == 0)):
+        raise RuntimeError("invalid heap tracking or output accounting")
+    return {"core_peak_bytes": peak, "working_peak_bytes": working,
+            "excluded_output_bytes": excluded, "allocations": allocations, "output_bytes": length}
+
+
 def once(args, case, source, size=None, dest=None, mode="rgb"):
     """The worker reads stdin before timing. Only preparation gets an output fd."""
     source.seek(0)
@@ -225,8 +237,8 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     try:
         fields = list(map(int, text.split()))
         if mode in CORE:
-            native, caller, peak, allocations, calls = fields[:5]
-            fields = fields[5:]
+            native, caller, peak, allocations, calls, working, excluded = fields[:7]
+            fields = fields[7:]
         w, h, length, ns, plugin_ns, entry_kib, exit_kib, kib = fields
     except ValueError:
         raise RuntimeError(f"{case}: invalid worker response") from None
@@ -237,15 +249,16 @@ def once(args, case, source, size=None, dest=None, mode="rgb"):
     if dest is not None and dest.seek(0, os.SEEK_END) != length:
         raise RuntimeError(f"{case}: incomplete preparation output")
     if mode == "time":
-        if calls < 1 or native <= 0 or caller < 0 or native + caller >= ns or allocations:
+        if (calls < 1 or native <= 0 or caller < 0 or native + caller >= ns
+                or peak or allocations or working or excluded):
             raise RuntimeError(f"{case}: invalid native timing")
         return (w, h), {"core_ns": ns - native - caller, "operation_ns": ns,
                         "native_ns": native, "caller_ns": caller, "native_calls": calls,
                         "output_bytes": length}
     if mode == "heap":
-        if peak <= 0 or allocations <= 0 or calls:
+        if native or caller < 0 or calls:
             raise RuntimeError(f"{case}: invalid heap tracking")
-        return (w, h), {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
+        return (w, h), heap_metrics(length, peak, allocations, working, excluded, owns_output=True)
     trial = {"elapsed_ns": ns, "peak_rss_kib": kib, "output_bytes": length}
     if mode in ("observed", "i420"):
         if not 0 < plugin_ns <= ns or not 0 < entry_kib <= exit_kib <= kib:
@@ -382,9 +395,9 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
     try:
         fields = list(map(int, p.stdout.split()))
         if in_place or into:
-            capacity, setup_ns = fields[8:]
-            fields = fields[:8]
-        w, h, length, ns, native, calls, peak, allocations = fields
+            capacity, setup_ns = fields[10:]
+            fields = fields[:10]
+        w, h, length, ns, native, calls, peak, allocations, working, excluded = fields
     except ValueError:
         raise RuntimeError("invalid Rust worker response") from None
     packed = None
@@ -405,19 +418,14 @@ def rust_once(args, case, stream, size, mode, dest=None, buffer_bytes=None):
         if mode == "time":
             buffer_stats = {"caller_buffer_bytes": capacity, "buffer_setup_ns": setup_ns}
     if mode == "time":
-        if not 0 < native < ns or calls <= 0 or peak or allocations:
+        if not 0 < native < ns or calls <= 0 or peak or allocations or working or excluded:
             raise RuntimeError("invalid Rust native timing")
         return {"core_ns": ns - native, "operation_ns": ns, "native_ns": native,
                 "caller_ns": 0, "native_calls": calls, "output_bytes": length, **buffer_stats}
-    if pixels in ("borrowed", "alpha-borrowed") or into:
-        # A borrowed or caller-owned frame may require no Rust allocation. The worker
-        # must still supply both counters and report consistent values.
-        valid_heap = peak >= 0 and allocations >= 0 and (peak == 0) == (allocations == 0)
-    else:
-        valid_heap = peak >= length and allocations > 0
-    if not valid_heap or native or calls:
+    if native or calls:
         raise RuntimeError("invalid Rust heap tracking")
-    return {"core_peak_bytes": peak, "allocations": allocations, "output_bytes": length}
+    owned = not into and pixels not in ("borrowed", "alpha-borrowed")
+    return heap_metrics(length, peak, allocations, working, excluded, owns_output=owned)
 
 
 def verify_planes(args, case, stream, size, reference=None):
@@ -663,8 +671,10 @@ def summarize(samples):
     }
     if core:
         peak = max(r["core_peak_bytes"] for s in samples for r in s["runs"])
+        working = max(r["working_peak_bytes"] for s in samples for r in s["runs"])
         result.update(core_total_ms=total_ms, core_peak_bytes=peak, core_peak_mib=peak / 2**20,
-                      target_core_ms=total_ms / 2, target_core_peak_bytes=peak * 7 // 10)
+                      working_peak_bytes=working, working_peak_mib=working / 2**20,
+                      target_core_ms=total_ms / 2, target_working_peak_bytes=working * 7 // 10)
         return result
     peak = max(r["peak_rss_kib"] for s in samples for r in s["runs"])
     result.update(total_ms=total_ms, peak_rss_mib=peak / 1024)
@@ -679,10 +689,11 @@ def summarize(samples):
 
 def compare_core(reference, rust):
     time_pass = rust["core_total_ms"] <= reference["target_core_ms"]
-    heap_pass = rust["core_peak_bytes"] <= reference["target_core_peak_bytes"]
+    base, current = reference["working_peak_bytes"], rust["working_peak_bytes"]
+    heap_pass = current <= reference["target_working_peak_bytes"]
     return {
         "speedup": reference["core_total_ms"] / rust["core_total_ms"],
-        "peak_reduction_fraction": 1 - rust["core_peak_bytes"] / reference["core_peak_bytes"],
+        "peak_reduction_fraction": 1 - current / base if base else None,
         "time_pass": time_pass, "heap_pass": heap_pass, "passed": time_pass and heap_pass,
     }
 
@@ -859,8 +870,11 @@ def main():
     }
     if args.in_place or args.planar_into:
         settings["buffer_mode"] = "in-place" if args.in_place else "planar-into"
+    if args.core_only:
+        settings["heap_metric"] = "working_peak_bytes"
     report = {
-        "schema": 2, "scope": scope, "time_utc": now.isoformat(), "benchmark_commit": commit,
+        "schema": 3 if args.core_only else 2, "scope": scope,
+        "time_utc": now.isoformat(), "benchmark_commit": commit,
         "versions": versions,
         "warnings": sorted(args.warnings),
         "system": {"arch": platform.machine(), "kernel": platform.release(), "cpu_model": cpu_model(),
@@ -872,7 +886,7 @@ def main():
         rust_summary = {}
         for case in args.case:
             rust = summarize(results["rust"][case])
-            del rust["target_core_ms"], rust["target_core_peak_bytes"]
+            del rust["target_core_ms"], rust["target_working_peak_bytes"]
             rust_summary[case] = rust
         report["rust"] = {"summary": rust_summary, "measurements": results["rust"]}
         report["comparison"] = {case: compare_core(summary[case], rust_summary[case]) for case in args.case}
@@ -923,10 +937,12 @@ def main():
         json.dump(report, out, indent=2, allow_nan=False)
         out.write("\n")
     if args.core_only:
-        print(f"{'case':14} {'images':>6} {'core ms':>12} {'heap MiB':>12} {'goal ms':>12} {'goal MiB':>12}")
+        print("Memory target excludes the final output payload. Total heap includes it where owned.")
+        print(f"{'case':14} {'images':>6} {'core ms':>12} {'working B':>13} {'goal ms':>12}"
+              f" {'goal B':>13} {'total heap B':>13}")
         for case, s in summary.items():
-            print(f"{case:14} {s['samples']:6d} {s['core_total_ms']:12.3f} {s['core_peak_mib']:12.3f}"
-                  f" {s['target_core_ms']:12.3f} {s['target_core_peak_bytes'] / 2**20:12.3f}")
+            print(f"{case:14} {s['samples']:6d} {s['core_total_ms']:12.3f} {s['working_peak_bytes']:13d}"
+                  f" {s['target_core_ms']:12.3f} {s['target_working_peak_bytes']:13d} {s['core_peak_bytes']:13d}")
     else:
         print(f"{'case':14} {'images':>6} {'total ms':>12} {'p50 ms':>12} {'p95 ms':>12} {'peak MiB':>12}")
         for case, s in summary.items():
@@ -935,7 +951,8 @@ def main():
     if args.compare_rust:
         for case, rust in report["rust"]["summary"].items():
             fmt = case.split("-")[0].upper()
-            print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f} {rust['core_peak_mib']:12.3f}")
+            print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f}"
+                  f" {rust['working_peak_bytes']:13d} {'':26} {rust['core_peak_bytes']:13d}")
         for case, comparison in report["comparison"].items():
             if case in RUST_ENCODERS:
                 checked = ", ".join(report["verified"][:-3])
@@ -950,8 +967,10 @@ def main():
                           f"{settings['pixels']} PSNR {psnr} dB, SSIM {s['ssim']:.6f}{exact}")
             else:
                 checks = ", ".join(report["verified"])
+            reduction = comparison["peak_reduction_fraction"]
+            percent = f"{reduction:.4%}" if reduction is not None else "n/a (zero baseline)"
             print(f"{case} {checks} identical. Speedup {comparison['speedup']:.3f}x, "
-                  f"peak reduction {comparison['peak_reduction_fraction']:.2%}. "
+                  f"working peak reduction {percent}. "
                   f"Time {'PASS' if comparison['time_pass'] else 'MISS'}, "
                   f"heap {'PASS' if comparison['heap_pass'] else 'MISS'}")
     if args.compare_codecs:

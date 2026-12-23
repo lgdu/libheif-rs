@@ -113,7 +113,9 @@ class NativeLayouts(unittest.TestCase):
                 self.assertEqual({c.args[4]["lossless"] for c in call.call_args_list
                                   if c.kwargs["cpu"] == cpu}, {jobs[2*i][3]["lossless"]})
 
+        # This diagnostic includes the final file and the extra input capacity.
         trials = [{"caller_buffer_bytes": 1050, "core_ns": t, "core_peak_bytes": 100,
+                   "working_peak_bytes": 10, "output_bytes": 90, "excluded_output_bytes": 90,
                    "buffer_setup_ns": s} for t, s in [(10, 500), (400, 20), (40, 30)]]
         sample = {"input_bytes": 1000, "runs": trials}
         report = {"settings": {"buffer_mode": "in-place"},
@@ -159,7 +161,17 @@ class NativeLayouts(unittest.TestCase):
                 pixels = raw["settings"]["pixels"]
                 self.assertEqual(raw["system"]["cpu_affinity"], [cpu])
                 self.assertEqual(raw["verified"], ["RGB8", "Y10", "NCLX"])
-                trial, = raw["rust"]["measurements"]["avif-decode"][0]["runs"]
+                case = "avif-decode"
+                for label, impl in (("reference", raw), ("rust", raw["rust"])):
+                    summary = impl["summary"][case]
+                    trial, = impl["measurements"][case][0]["runs"]
+                    self.assertEqual(int(row[label + "_peak_bytes"]), summary["core_peak_bytes"])
+                    self.assertEqual(int(row[label + "_working_peak_bytes"]), summary["working_peak_bytes"])
+                    self.assertEqual(int(row[label + "_excluded_output_bytes"]), trial["excluded_output_bytes"])
+                self.assertEqual(int(row["target_working_peak_bytes"]), raw["summary"][case]["target_working_peak_bytes"])
+                trial, = raw["rust"]["measurements"][case][0]["runs"]
+                self.assertEqual(trial["working_peak_bytes"], 0)
+                self.assertEqual(trial["excluded_output_bytes"], 0 if pixels == "borrowed" else trial["output_bytes"])
                 self.assertEqual(trial["output_bytes"], 65*67*(3 if pixels == "RGB8" else 2))
                 if pixels == "borrowed":
                     self.assertEqual((trial["core_peak_bytes"], trial["allocations"]), (0, 0))

@@ -53,14 +53,26 @@ class Statistics(unittest.TestCase):
                 self.assertAlmostEqual(score["ssim"], 0.0001 / 1.0001)
 
     def test_rust_acceptance_uses_unrounded_independent_budgets(self):
-        ref = {"core_total_ms": 2, "core_peak_bytes": 101, "target_core_ms": 1,
-               "target_core_peak_bytes": 70}
+        ref = {"core_total_ms": 2, "core_peak_bytes": 1001, "target_core_ms": 1,
+               "working_peak_bytes": 101, "target_working_peak_bytes": 70}
         for ms, peak, time_ok, heap_ok in [(1, 70, True, True), (1.000001, 70, False, True),
                                           (0.5, 71, True, False)]:
-            stats = run.compare_core(ref, {"core_total_ms": ms, "core_peak_bytes": peak})
+            stats = run.compare_core(ref, {"core_total_ms": ms, "core_peak_bytes": 1001,
+                                           "working_peak_bytes": peak})
+            self.assertAlmostEqual(stats["peak_reduction_fraction"], 1 - peak / 101)
             self.assertEqual(stats["time_pass"], time_ok)
             self.assertEqual(stats["heap_pass"], heap_ok)
             self.assertEqual(stats["passed"], time_ok and heap_ok)
+
+    def test_zero_working_budget_has_no_relative_reduction(self):
+        ref = dict(core_total_ms=2, target_core_ms=1, core_peak_bytes=1024,
+                   working_peak_bytes=0, target_working_peak_bytes=0)
+        for peak in (0, 1):
+            rust = dict(core_total_ms=1, core_peak_bytes=1024, working_peak_bytes=peak)
+            result = run.compare_core(ref, rust)
+            self.assertIsNone(result["peak_reduction_fraction"])
+            self.assertEqual(result["heap_pass"], peak == 0)
+            self.assertEqual(result["passed"], peak == 0)
 
     def test_differences_keep_negative_values(self):
         rgb = dict(total_ms=10, peak_rss_mib=20)
@@ -70,13 +82,24 @@ class Statistics(unittest.TestCase):
         self.assertFalse(any("budget" in key for key in delta))
 
     def test_core_budgets_use_per_image_medians_and_peak_live_bytes(self):
-        def sample(n, times, peaks):
-            return {"sample": n, "runs": [{"core_ns": ms * 1_000_000, "core_peak_bytes": heap}
-                                          for ms, heap in zip(times, peaks)]}
+        def sample(n, times, output, peaks):
+            return {"sample": n, "runs": [
+                {"core_ns": ms * 1_000_000, "core_peak_bytes": total, "working_peak_bytes": working,
+                 "output_bytes": output, "excluded_output_bytes": output}
+                for ms, (total, working) in zip(times, peaks, strict=True)
+            ]}
 
-        s = run.summarize([sample(1, [3, 1, 99], [17, 19, 101]), sample(2, [6, 4, 5], [3, 4, 5])])
+        # The largest total peak and working peak occur in different samples.
+        # Neither maximum is tied to the median trial or the final output size.
+        s = run.summarize([
+            sample(1, [3, 1, 99], 1000, [(1017, 20), (1019, 19), (1020, 30)]),
+            sample(2, [6, 4, 5], 100, [(140, 101), (150, 50), (160, 65)]),
+        ])
         self.assertEqual((s["core_total_ms"], s["target_core_ms"]), (8, 4))
-        self.assertEqual((s["core_peak_bytes"], s["target_core_peak_bytes"]), (101, 70))
+        self.assertEqual((s["core_peak_bytes"], s["core_peak_mib"]), (1020, 1020 / 2**20))
+        self.assertEqual((s["working_peak_bytes"], s["working_peak_mib"]), (101, 101 / 2**20))
+        self.assertEqual(s["target_working_peak_bytes"], 70)
+        self.assertNotIn("target_core_peak_bytes", s)
         self.assertNotIn("peak_rss_mib", s)
         self.assertEqual(s["slowest_sample"], 2)
 
@@ -95,15 +118,17 @@ class Statistics(unittest.TestCase):
                     returncode=0, stdout=f"9 7 126 1000 0 0 {counters}".encode(), stderr=b"")
                 return run.rust_once(args, "avif-decode", source, (9, 7), "heap")
 
-            self.assertEqual(read("0 0")["core_peak_bytes"], 0)
+            self.assertEqual(read("0 0 0 0")["working_peak_bytes"], 0)
             self.assertEqual(worker.call_args.args[0][1], "heap-borrowed")
-            self.assertEqual(read("28 1")["core_peak_bytes"], 28)
-            for counters in ("", "0", "0 1", "1 0", "-1 -1"):
+            heap = read("28 1 28 0")
+            self.assertEqual((heap["core_peak_bytes"], heap["working_peak_bytes"]), (28, 28))
+            self.assertEqual(heap["excluded_output_bytes"], 0)
+            for counters in ("", "0", "28 1", "0 1 0 0", "1 0 1 0", "-1 -1 -1 0", "28 1 27 0", "126 1 0 126"):
                 with self.subTest(counters=counters), self.assertRaises(RuntimeError):
                     read(counters)
             args.borrowed, args.planar = False, True
             with self.assertRaisesRegex(RuntimeError, "heap tracking"):
-                read("0 0")
+                read("0 0 0 0")
 
     def test_native_verification_checks_ten_bit_lsb_and_complete_chroma(self):
         # A 3x3 4:2:0 picture has nine Y values and four each for U and V.
@@ -185,7 +210,8 @@ class Reference(unittest.TestCase):
     def test_four_cases(self):
         data = self.cli("--synthetic", "129x97", "--warmup", "1", "--runs", "2")
         self.assertEqual(data["scope"], "libheif-core")
-        self.assertEqual(data["schema"], 2)
+        self.assertEqual(data["schema"], 3)
+        self.assertEqual(data["settings"]["heap_metric"], "working_peak_bytes")
         self.assertEqual(data["versions"]["libheif"], "1.23.7")
         for codec in ("x265", "libde265", "aom", "dav1d", "dav1d_runtime"):
             self.assertTrue(data["versions"][codec])
@@ -202,6 +228,9 @@ class Reference(unittest.TestCase):
                                  trial["operation_ns"])
                 self.assertNotIn("peak_rss_kib", trial)
                 self.assertGreaterEqual(trial["core_peak_bytes"], 129 * 97 * 3)
+                self.assertEqual(trial["excluded_output_bytes"], trial["output_bytes"])
+                self.assertLessEqual(trial["working_peak_bytes"], trial["core_peak_bytes"])
+                self.assertGreaterEqual(trial["working_peak_bytes"], trial["core_peak_bytes"] - trial["output_bytes"])
                 if case.endswith("-decode"):
                     self.assertEqual(trial["output_bytes"], 129 * 97 * 3)
                     self.assertEqual(trial["caller_ns"], 0)
@@ -213,6 +242,8 @@ class Reference(unittest.TestCase):
         data = self.cli("--synthetic", "129x97", "--end-to-end", "--case", "heic-decode",
                         "--warmup", "0", "--runs", "1")
         self.assertEqual(data["scope"], "end-to-end")
+        self.assertEqual(data["schema"], 2)
+        self.assertNotIn("heap_metric", data["settings"])
         stats = data["summary"]["heic-decode"]
         self.assertGreater(stats["peak_rss_mib"], 0)
         self.assertFalse(any("target" in key for key in stats))
@@ -222,12 +253,15 @@ class Reference(unittest.TestCase):
         data = self.cli("--compare-rust", "--synthetic", "129x97", "--pattern", "noise",
                         "--threads", "2", "--warmup", "1", "--runs", "2")
         self.assertEqual(data["scope"], "avif-core-comparison")
+        self.assertEqual(data["schema"], 3)
         case = "avif-decode"
         self.assertEqual(list(data["summary"]), [case])
         self.assertEqual(data["verified"], ["RGB8", "I420", "NCLX"])
         self.assertEqual(data["versions"]["dav1d_runtime"], data["versions"]["rust_dav1d"])
         rust = data["rust"]["summary"][case]
         self.assertEqual(rust["core_peak_bytes"], 129 * 97 * 3)
+        self.assertEqual(rust["working_peak_bytes"], 0)
+        self.assertNotIn("target_working_peak_bytes", rust)
         self.assertEqual(data["comparison"][case], run.compare_core(data["summary"][case], rust))
         for impl in [data, data["rust"]]:
             sample, = impl["measurements"][case]
@@ -236,6 +270,7 @@ class Reference(unittest.TestCase):
             for r in sample["runs"]:
                 self.assertEqual(r["core_ns"] + r["native_ns"], r["operation_ns"])
                 self.assertEqual(r["output_bytes"], 129 * 97 * 3)
+                self.assertEqual(r["excluded_output_bytes"], r["output_bytes"])
                 self.assertGreater(r["native_calls"], 0)
                 self.assertNotIn("peak_rss_kib", r)
 
@@ -489,6 +524,8 @@ class Reference(unittest.TestCase):
             self.assertEqual(r["output_bytes"], scores["file_bytes"])
             self.assertEqual(r["allocations"], 2)
             self.assertEqual(r["core_peak_bytes"], padded_i420 + scores["file_bytes"])
+            self.assertEqual(r["working_peak_bytes"], padded_i420)
+            self.assertEqual(r["excluded_output_bytes"], scores["file_bytes"])
         check = data["comparison"][case]
         self.assertTrue(check["files_identical"] and check["quality_pass"] and check["size_pass"])
         self.assertEqual(check["passed"], check["time_pass"] and check["heap_pass"])
@@ -572,6 +609,7 @@ class Reference(unittest.TestCase):
     def test_codec_comparison(self):
         data = self.cli("--synthetic", "160x96", "--pattern", "noise", "--compare-codecs",
                         "--warmup", "1", "--runs", "2")
+        self.assertEqual(data["schema"], 2)
         diag = data["diagnostics"]
         self.assertEqual(data["scope"], "codec-diagnostic")
         self.assertNotIn("target_", json.dumps(data))

@@ -236,7 +236,11 @@ def measure(output, name, case, options, spec, batch, runs=7, cpu=None):
     row = {"name": name, "batch": batch, "case": case}
     for key, data in (("reference", report), ("rust", report["rust"])):
         row[key + "_ms"] = data["summary"][case]["core_total_ms"]
-        row[key + "_peak_bytes"] = data["summary"][case]["core_peak_bytes"]
+        summary = data["summary"][case]
+        row[key + "_peak_bytes"] = summary["core_peak_bytes"]
+        row[key + "_working_peak_bytes"] = summary["working_peak_bytes"]
+        row[key + "_excluded_output_bytes"] = data["measurements"][case][0]["runs"][0]["excluded_output_bytes"]
+    row["target_working_peak_bytes"] = report["summary"][case]["target_working_peak_bytes"]
     stats = report["comparison"][case]
     for key in ("speedup", "peak_reduction_fraction", "time_pass", "heap_pass", "passed"):
         row[key] = stats[key]

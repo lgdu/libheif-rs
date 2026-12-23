@@ -79,6 +79,11 @@ heif_error append(heif_context*, const void* data, size_t size, void* user) noex
     meter::Caller caller;
 #endif
     try {
+#ifdef HEIF_CORE_METER
+        // heif_context_write passes the file returned by swriter.get_data()
+        // by value. Leave swriter's internal buffer and capacity in the peak.
+        if (size) meter::mark_output(data, size);
+#endif
         auto& output = *static_cast<Bytes*>(user);
         auto* bytes = static_cast<const uint8_t*>(data);
         if (size) output.insert(output.end(), bytes, bytes + size);
@@ -331,6 +336,9 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
                 heif_image_get_bits_per_pixel(image, channel) != (wide ? 16 : 8)) {
                 throw BenchError("invalid planar layout");
             }
+#ifdef HEIF_CORE_METER
+            meter::mark_output(pixels, row, h, stride);
+#endif
             if (task.fd >= 0) {
                 for (int y = 0; y < h; ++y) {
                     const auto* source = pixels + y * stride;
@@ -367,6 +375,9 @@ BenchResult decode(Codec codec, const Task& task, const Bytes& input) {
         heif_image_get_bits_per_pixel_range(image, plane) != depth) {
         throw BenchError("invalid decoded RGB layout");
     }
+#ifdef HEIF_CORE_METER
+    meter::mark_output(pixels, row, height, stride);
+#endif
     if (task.fd >= 0) {
         for (int y = 0; y < height; ++y) emit(task.fd, pixels + y * stride, row);
     }
@@ -396,14 +407,19 @@ BenchResult run(const Task& task) {
         task.native_format().empty() && task.mode != "rgb-lossless") {
         throw BenchError("invalid core mode");
     }
-    meter::start();
+    meter::start_output();
 #endif
     const auto result = task.encoding() ? encode(codec, task, input) : decode(codec, task, input);
 #ifdef HEIF_CORE_METER
     const auto stats = meter::stats();
-    if (stats.invalid) throw BenchError("invalid core measurement");
+    const auto output = meter::output_stats();
+    if (stats.invalid || (!stats.allocations && !stats.calls) ||
+        (stats.allocations && output.excluded_output_bytes != result.output_bytes)) {
+        throw BenchError("invalid core measurement");
+    }
     std::cout << stats.native_ns << ' ' << stats.caller_ns << ' '
-              << stats.peak_bytes << ' ' << stats.allocations << ' ' << stats.calls << ' ';
+              << stats.peak_bytes << ' ' << stats.allocations << ' ' << stats.calls << ' '
+              << output.working_peak_bytes << ' ' << output.excluded_output_bytes << ' ';
 #endif
     return result;
 }
