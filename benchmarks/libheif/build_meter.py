@@ -108,6 +108,9 @@ def build():
                         *shlex.split(subprocess.check_output(
                             ["pkg-config", "--cflags", "--libs", "dav1d"], text=True)),
                         "-o", f"core-{mode}-worker"], check=True)
+        subprocess.run([CXX, *RELEASE, "-Wall", "-Wextra", HERE / "index.cc",
+                        "-Iinstall/include", "-L.", f"-lheif-{mode}", "-lheif-meter",
+                        "-Wl,-rpath,$ORIGIN", "-o", f"index-{mode}-worker"], check=True)
 
 
 if __name__ == "__main__":

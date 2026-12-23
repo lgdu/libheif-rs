@@ -26,6 +26,10 @@ name = "heic-encode-worker"
 required-features = ["bench", "encode"]
 
 [[example]]
+name = "heic-index-worker"
+required-features = ["bench", "encode"]
+
+[[example]]
 name = "heic-worker"
 required-features = ["bench"]
 

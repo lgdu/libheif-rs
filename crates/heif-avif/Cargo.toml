@@ -26,6 +26,10 @@ name = "avif-encode-worker"
 required-features = ["bench", "encode"]
 
 [[example]]
+name = "avif-index-worker"
+required-features = ["bench", "encode"]
+
+[[example]]
 name = "avif-worker"
 required-features = ["bench"]
 
