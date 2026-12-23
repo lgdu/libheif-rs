@@ -278,3 +278,111 @@ fn tile_masks_can_be_shared_but_must_cover_every_tile_once() {
     assert_eq!(expected.rgba, explicit.rgba);
     assert_eq!(expected.rgba[7], 1);
 }
+
+#[test]
+fn libavif_profile_preserves_straight_coverage_and_clips_at_sdr_white() {
+    use heif_avif::decode_iso_hdr_rgba_libavif as render;
+    let source_color = Nclx {
+        primaries: 1,
+        transfer: 13,
+        matrix: 6,
+        full_range: true,
+    };
+    let mut bytes: Vec<_> = (0..128 * 64)
+        .flat_map(|i| if i % 2 == 0 { 0u16 } else { 1023u16 }.to_le_bytes())
+        .collect();
+    bytes.extend(512u16.to_le_bytes().repeat(128 * 64 * 2));
+    let base = encode_planar(
+        &PlanarImage {
+            width: 128,
+            height: 64,
+            format: Format::I444p10,
+            source_color,
+            bytes,
+        },
+        Lossless,
+    )
+    .unwrap();
+    let gain = encode_planar(
+        &PlanarImage {
+            width: 64,
+            height: 64,
+            format: Format::I420,
+            source_color,
+            bytes: vec![128; 64 * 64 * 3 / 2],
+        },
+        Lossless,
+    )
+    .unwrap();
+    let files = [base, gain, mask(false, true), mask(true, true)];
+    let [base, gain, left, right] = files.each_ref().map(|v| PrimaryItem::parse(v).unwrap());
+    let tmap = IsoGainMapMetadata {
+        channels: 3,
+        use_base_colour_space: true,
+        base_hdr_headroom: 1.,
+        alternate_hdr_headroom: 0.,
+        gain_map_min: [0.; 3],
+        gain_map_max: [0.; 3],
+        gamma: [1.; 3],
+        base_offset: [0.125; 3],
+        alternate_offset: [0.; 3],
+    }
+    .to_tmap()
+    .unwrap();
+    let ispe = |w| atom(b"ispe", &[&[0; 4], &[0, 0, 0, w, 0, 0, 0, 64]]);
+    let config = |i: &PrimaryItem<'_>| atom(b"av1C", &[i.av1_config.unwrap()]);
+    let ipco = atom(
+        b"ipco",
+        &[
+            &ispe(128),
+            &ispe(64),
+            &config(&base),
+            &config(&gain),
+            &config(&left),
+            &atom(b"colr", &[b"nclx\0\x02\0\x10\0\x02\x80"]),
+            &atom(b"colr", &[b"nclx\0\x02\0\x02\0\x02\x80"]),
+            &atom(b"pixi", &[&[0; 4], &[3, 10, 10, 10]]),
+            &atom(b"pixi", &[&[0; 4], &[3, 8, 8, 8]]),
+            &atom(b"pixi", &[&[0; 4], &[1, 10]]),
+            &atom(
+                b"auxC",
+                &[b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0"],
+            ),
+            &atom(b"colr", &[b"profabc"]),
+        ],
+    );
+    let mut items: [Item; 6] = [
+        (b"av01", &base.data, &[1, 0x83, 6, 8]),
+        (b"av01", &gain.data, &[2, 0x84, 7, 9]),
+        (b"tmap", &tmap, &[1, 7, 9]),
+        (b"grid", &[0, 0, 0, 1, 0, 128, 0, 64], &[1, 10, 0x8b]),
+        (b"av01", &left.data, &[2, 0x85, 10]),
+        (b"av01", &right.data, &[2, 0x85, 10]),
+    ];
+    let data = document(&items, &ipco, false);
+    let image = render(&data, 1, 0.99999999).unwrap();
+    assert_eq!((image.width, image.height, image.headroom), (128, 64, 1.));
+    assert_eq!(image.rgba16_le, render(&data, 4, 1.).unwrap().rgba16_le);
+    let alt = render(&data, 2, 0.).unwrap();
+    for (i, (rgba, alternate)) in image
+        .rgba16_le
+        .chunks_exact(8)
+        .zip(alt.rgba16_le.chunks_exact(8))
+        .enumerate()
+    {
+        assert_eq!(&rgba[..6], &[if i % 2 == 0 { 0 } else { 255 }; 6]);
+        if i % 2 == 0 {
+            assert_eq!(&alternate[..6], &8192u16.to_le_bytes().repeat(3));
+        }
+        let a = (((i % 1024) * 65535 + 511) / 1023) as u16;
+        assert_eq!(&rgba[6..], &a.to_le_bytes());
+        assert_eq!(&rgba[6..], &alternate[6..]);
+    }
+    assert!(render(&data, 0, 1.).is_err());
+    assert!(render(&document(&items, &ipco, true), 1, 1.).is_err());
+    items[2].2 = &[1, 7, 9, 12];
+    assert!(matches!(
+        render(&document(&items, &ipco, false), 1, 1.),
+        Err(DecodeError::Unsupported("libavif PQ gain map layout"))
+    ));
+}

@@ -6,13 +6,24 @@
 
 use crate::{DecodeError, grid_format, with_coded, with_tile};
 use heif_core::{Nclx, PrimaryImage};
-use heif_pixels::{Format, PlanarImage, PlanarInfo, PlaneView, reserve_pixels, source_color};
+use heif_pixels::{Format, PlanarImage, PlanarInfo, PlaneView, reserve_pixels};
 
 // Limit the 16.16 coordinate domain before a map canvas can be allocated.
 const MAX_SOURCE_DIMENSION: u32 = 16384;
 
 // The map contains gain codes. Use the YUV range and matrix to unpack them
 // without applying an ICC transform or a display transfer function.
+// Unlike the default libheif conversion, the libavif gain image
+// retains its container nclx, including the unspecified 2/2/2 values.
+fn signal(color: Option<Nclx>) -> Nclx {
+    color.unwrap_or(Nclx {
+        primaries: 2,
+        transfer: 2,
+        matrix: 2,
+        full_range: true,
+    })
+}
+
 fn check_format(format: Format, color: Nclx) -> Result<(), DecodeError> {
     if format != Format::I420 || !color.full_range || !matches!(color.matrix, 2 | 5 | 6) {
         return Err(DecodeError::Unsupported("gain map scaling format"));
@@ -34,10 +45,13 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
             if item.has_auxiliary || item.has_transform {
                 return Err(Unsupported("gain map layout"));
             }
+            let color = signal(item.color);
             return with_coded(item, threads, None, |picture| {
                 let view = picture.view();
-                check_format(view.format(), view.source_color())?;
-                Ok(view.to_planar()?)
+                check_format(view.format(), color)?;
+                let mut image = view.to_planar()?;
+                image.source_color = color;
+                Ok(image)
             })?;
         }
         PrimaryImage::Grid(grid) => grid,
@@ -64,7 +78,9 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
     bytes.resize(len, 0);
     let canvas = (grid.width as usize, grid.height as usize);
     let cols = grid.columns as usize;
-    let mut color = None;
+    let color = signal(grid.color);
+    check_format(Format::I420, color)?;
+    let mut tile_color = None;
     for (i, tile) in grid.tiles.iter().enumerate() {
         let origin = (
             i % cols * tile.width as usize,
@@ -72,9 +88,8 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
         );
         with_tile(tile, 1, None, |picture| {
             let view = picture.view();
-            let value = source_color(grid.color, view.source_color());
-            check_format(view.format(), value)?;
-            if *color.get_or_insert(value) != value {
+            let value = view.source_color();
+            if *tile_color.get_or_insert(value) != value {
                 return Err(Unsupported("mixed gain map grid color signals"));
             }
             copy_tile(&view, &mut bytes, canvas, origin)
@@ -83,7 +98,7 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
     Ok(PlanarImage {
         width: grid.width,
         height: grid.height,
-        source_color: color.ok_or(Invalid("empty grid"))?,
+        source_color: color,
         format: Format::I420,
         bytes,
     })
@@ -296,6 +311,19 @@ mod tests {
                 222, 159, 61, 99, // Cr
             ],
         }
+    }
+
+    #[test]
+    fn container_gain_colour_has_its_own_defaults() {
+        let mut colour = signal(None);
+        assert!(colour.full_range);
+        assert_eq!(
+            (colour.primaries, colour.transfer, colour.matrix),
+            (2, 2, 2)
+        );
+        colour.full_range = false;
+        assert_eq!(signal(Some(colour)), colour);
+        assert!(check_format(Format::I420, signal(Some(colour))).is_err());
     }
 
     #[test]

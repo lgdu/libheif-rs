@@ -29,7 +29,7 @@ pub(super) struct Plan {
     after: Transform3,
 }
 
-pub(super) fn budget(m: &IsoGainMapMetadata, requested: Option<f64>) -> Result<(f64, f64)> {
+fn budget(m: &IsoGainMapMetadata, requested: Option<f64>) -> Result<(f64, f64)> {
     let (b, a) = (m.base_hdr_headroom, m.alternate_hdr_headroom);
     let d = requested.unwrap_or(a);
     if !d.is_finite() || d < 0. {

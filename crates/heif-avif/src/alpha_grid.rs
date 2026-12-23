@@ -20,6 +20,25 @@ pub(super) fn coverage(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<Option<Output>> {
+    coverage_impl::<false>(index, color, threads, timing)
+}
+
+/// libavif takes the alpha range from the coded plane. Colour properties
+/// associated with the alpha auxiliary cannot override this signal.
+pub(super) fn coded_coverage(
+    index: &ImageIndex<'_>,
+    color: &mut Grid<'_>,
+    threads: u32,
+) -> Result<Option<Output>> {
+    coverage_impl::<true>(index, color, threads, None)
+}
+
+fn coverage_impl<const CODED_RANGE: bool>(
+    index: &ImageIndex<'_>,
+    color: &mut Grid<'_>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<Option<Output>> {
     if !color.has_alpha {
         return Ok(None);
     }
@@ -58,6 +77,12 @@ pub(super) fn coverage(
         || (!shared && fmt.plane_count() != 1)
     {
         return Err(Unsupported("alpha dimensions, sampling or depth"));
+    }
+    if CODED_RANGE {
+        alpha.color = None;
+        for tile in &mut alpha.tiles {
+            tile.color = None;
+        }
     }
     let out = grid::render(alpha, threads, timing, Target::Alpha)?;
     color.has_alpha = false;

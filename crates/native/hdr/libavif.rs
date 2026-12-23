@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Compatibility with libavif's integer linear-light gain map output.
 //! Preserve each intermediate quantization, including the RGB10 base.
-use super::{
-    DecodeError, HdrRgbaImage, IsoGainMapMetadata, Result, Unsupported, applied, index, iso_item,
-};
+use super::{DecodeError, HdrRgbaImage, IsoGainMapMetadata, Result, Unsupported, index, iso_item};
 use crate::{Format, alpha_grid, gain_scale, grid_format, iso_base, with_tile};
 use heif_pixels::{Output, PlaneView, reserve_pixels};
 
@@ -18,7 +16,9 @@ use heif_pixels::{Output, PlaneView, reserve_pixels};
 /// gain texture (matrix 2, 5 or 6, up to 16384 per axis) applied in
 /// base primaries. Scale factors on each axis
 /// must be between 1/2 and 8. The gain texture is scaled in YUV before
-/// conversion to RGB8. No input ICC profile, crop or orientation on the base.
+/// conversion to RGB8. Neither rendition may have an ICC profile. The
+/// base cannot have a crop or orientation. Both headrooms are limited
+/// to 7 stops. A legacy limited-range alpha plane is expanded first.
 pub fn decode_iso_hdr_rgba_libavif(
     data: &[u8],
     threads: u32,
@@ -30,6 +30,7 @@ pub fn decode_iso_hdr_rgba_libavif(
     if !item.orientation.is_empty()
         || !item.metadata.use_base_colour_space
         || base.icc_profile.is_some()
+        || item.alternate_icc_profile.is_some()
         || !base.orientation.is_empty()
         || base.clean_aperture.is_some()
         || grid_format(&base)? != Format::I444p10
@@ -43,7 +44,7 @@ pub fn decode_iso_hdr_rgba_libavif(
         .filter(|&n| n != 0 && n <= heif_pixels::MAX_PIXELS)
         .ok_or(DecodeError::Limit)? as usize;
     let tables = Tables::new(&item.metadata, display_headroom_stops)?;
-    let alpha = alpha_grid::coverage(&index, &mut base, threads, None)?;
+    let alpha = alpha_grid::coded_coverage(&index, &mut base, threads)?;
     let gain = gain_scale::scale(&gain_scale::decode(item.image, threads)?, width, height)?;
     let mut rgba16_le = reserve_pixels(8 * size)?;
     rgba16_le.resize(8 * size, 0);
@@ -63,7 +64,7 @@ pub fn decode_iso_hdr_rgba_libavif(
             for (col, tile) in base.tiles[row * cols..(row + 1) * cols].iter().enumerate() {
                 with_tile(tile, codec_threads, None, |pic| {
                     let view = pic.view();
-                    let nclx = heif_pixels::source_color(base.color, view.source_color());
+                    let nclx = base.color.unwrap_or_else(|| view.source_color());
                     if !nclx.full_range
                         || nclx.transfer != 16
                         || !matches!(nclx.primaries, 1 | 2)
@@ -132,6 +133,16 @@ const TO_2020: [[f64; 3]; 3] = [
     [0.0163914413972081, 0.08801326116899824, 0.8955952974337941],
 ];
 
+fn alpha16(code: u16, full_range: bool) -> u16 {
+    let mut v = u32::from(code);
+    if !full_range {
+        // Reproduce avifLimitedToFullY at native precision, including
+        // the intermediate rounding before expanding to 16 bits.
+        v = ((v.clamp(64, 940) - 64) * 1023 + 438) / 876;
+    }
+    ((v * 65535 + 511) / 1023) as u16
+}
+
 struct Tables {
     light: [f32; 1024],
     factor: [[f32; 256]; 3],
@@ -141,7 +152,24 @@ struct Tables {
 
 impl Tables {
     fn new(m: &IsoGainMapMetadata, stops: f64) -> Result<Self> {
-        let (_, weight) = applied::budget(m, Some(stops))?;
+        if stops < 0. || !(stops as f32).is_finite() {
+            return Err(DecodeError::Invalid("display headroom"));
+        }
+        if m.base_hdr_headroom.max(m.alternate_hdr_headroom) > 7.
+            || m.gain_map_min.iter().any(|&x| x < -32.)
+            || m.gain_map_max.iter().any(|&x| x > 32.)
+        {
+            return Err(Unsupported("ISO tone map parameters"));
+        }
+        // Match libavif's float comparison before deciding whether
+        // offsets apply. In particular, identical headrooms mean no gain.
+        let b = m.base_hdr_headroom as f32;
+        let a = m.alternate_hdr_headroom as f32;
+        let weight = if a == b {
+            0.
+        } else {
+            ((stops as f32 - b) / (a - b)).clamp(0., 1.).copysign(a - b)
+        };
         let light = std::array::from_fn(|i| {
             let p = (i as f32 / 1023.).powf(1. / 78.84375);
             let t = (p - 0.8359375).max(0.) / (2413. / 128. - 18.6875 * p);
@@ -151,7 +179,7 @@ impl Tables {
             std::array::from_fn(|i| {
                 let u = (i as f32 / 255.).powf(1. / m.gamma[c] as f32);
                 let log = (1. - u) * m.gain_map_min[c] as f32 + u * m.gain_map_max[c] as f32;
-                (log * weight as f32).exp2()
+                (log * weight).exp2()
             })
         });
         let offsets = |v: [f64; 3]| {
@@ -208,7 +236,7 @@ impl Tables {
             let a = alpha.map_or(u16::MAX, |a| {
                 let j = 2 * (start + i);
                 let code = u16::from_le_bytes([a.bytes[j], a.bytes[j + 1]]);
-                ((u32::from(code) * 65535 + 511) / 1023) as u16
+                alpha16(code, a.color.full_range)
             });
             dst[6..].copy_from_slice(&a.to_le_bytes());
         }
@@ -246,6 +274,30 @@ mod tests {
         assert_eq!(base.base, [0.; 3]);
         assert_eq!(base.alt, [0.; 3]);
         assert_eq!(base.factor[2][255], 1.);
+    }
+
+    #[test]
+    fn headroom_comparison_uses_native_float_precision() {
+        let mut m = reverse();
+        m.base_hdr_headroom = 1.;
+        assert_eq!(Tables::new(&m, 0.99999999).unwrap().base, [0.; 3]);
+        m.alternate_hdr_headroom = 1.;
+        assert_eq!(Tables::new(&m, 0.).unwrap().alt, [0.; 3]);
+        m.alternate_hdr_headroom = 3.;
+        assert_eq!(Tables::new(&m, 3.).unwrap().factor[1][255], 8.);
+    }
+
+    #[test]
+    fn old_alpha_range_is_expanded_at_ten_bits_first() {
+        assert_eq!(alpha16(0, false), 0);
+        assert_eq!(alpha16(64, false), 0);
+        assert_eq!(alpha16(502, false), alpha16(512, true));
+        assert_eq!(alpha16(940, false), u16::MAX);
+        assert_eq!(alpha16(1023, false), u16::MAX);
+        for v in 0..=1023 {
+            let full = (((i32::from(v) - 64) * 1023 + 438) / 876).clamp(0, 1023);
+            assert_eq!(alpha16(v, false), alpha16(full as u16, true));
+        }
     }
 
     #[test]
