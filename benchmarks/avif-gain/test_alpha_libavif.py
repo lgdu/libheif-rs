@@ -3,6 +3,7 @@
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -10,6 +11,21 @@ oracle = runpy.run_path(str(Path(__file__).with_name('alpha-libavif.py')))
 
 
 class AlphaReference(unittest.TestCase):
+    def test_native_rgba16_coverage_comes_from_the_tone_mapped_output(self):
+        # At code 820 the reference passes through a float and rounds to
+        # 52531. Reconstructing the alpha plane as an integer yields 52530.
+        header = b'1 1 1 1 3 0 ' + b'0 0 1 0 0 '*3 + b'1 2 16 10\n'
+        base = np.array([1, 2, 3, 820], dtype=np.uint16)
+        hdr = np.array([4, 5, 6, 52531], dtype=np.uint16)
+        data = header + base.tobytes() + bytes(range(6)) + hdr.tobytes() + bytes([7, 8, 9])
+        with patch('subprocess.check_output', return_value=data):
+            _, rgb, gain, nearest, result, scaled = oracle['native']('reader', 'file')
+        np.testing.assert_array_equal(rgb[0, 0], base)
+        np.testing.assert_array_equal(gain[0, 0], [0, 1, 2])
+        np.testing.assert_array_equal(nearest[0, 0], [3, 4, 5])
+        np.testing.assert_array_equal(result[0, 0], hdr)
+        np.testing.assert_array_equal(scaled[0, 0], [7, 8, 9])
+
     def test_reverse_gain_at_pixel_centres_and_two_output_scales(self):
         # A 2x1 gain over a 4x3 black base has different scales on each
         # axis. A nonzero offset exposes the gain and inverse gamma.

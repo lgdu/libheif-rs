@@ -112,8 +112,7 @@ pub fn decode_huawei_hdr_with_threads(
     let map = decode(m.image, headroom)?;
     let size = (m.base.width as usize, m.base.height as usize);
     super::compose_mono(
-        m.base,
-        threads,
+        super::Base::new(m.base, threads),
         &map,
         &params,
         size,

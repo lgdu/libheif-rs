@@ -11,7 +11,10 @@ The gain8 and nearest8 columns compare native and nearest chroma sampling.
 raw16 compares the two APIs directly. sdr_white16 brings the Rust output
 to libavif's clipping range. libavif_replay16 replays the libavif inputs after
 YUV scaling. formula16 independently reconstructs the Rust RGB gain input.
-compat16 compares the optional YUV-first renderer to libavif directly.
+compat16 and compat_alpha16 compare the optional YUV-first renderer to
+native RGBA16 directly. alpha16 compares default coverage to integer-normalized
+10-bit input. The reader also tests all 10-bit premultiplied grey/alpha pairs,
+zero-alpha pixels with and without gain offsets, and alpha rounding.
 """
 import argparse
 import json
@@ -44,6 +47,7 @@ def build(tmp, archive, rev):
                     HERE/'alpha-libavif.c', tmp/'build/libavif.a',
                     *shlex.split(shared['pkg']('--libs')), '-lm', '-pthread', '-o', reader],
                    check=True)
+    subprocess.run([reader, '--check-prem'], check=True, timeout=60)
     return source, reader
 
 
@@ -55,14 +59,14 @@ def native(reader, path):
     check(len(params) == 21 and params[:2] == [3, 0] and params[-4:] == [1, 2, 16, 10],
           'unexpected reference metadata')
     n, m = w*h, gw*gh
-    check(len(data) == 17*n + 6*m and min(w, h, gw, gh) > 0, 'native layout')
+    check(len(data) == 19*n + 6*m and min(w, h, gw, gh) > 0, 'native layout')
     base = np.frombuffer(data, np.uint16, 4*n).reshape(h, w, 4)
     gain = np.frombuffer(data, np.uint8, 3*m, 8*n).reshape(gh, gw, 3)
     nearest = np.frombuffer(data, np.uint8, 3*m, 8*n + 3*m).reshape(gh, gw, 3)
-    rgb16 = np.frombuffer(data, np.uint16, 3*n, 8*n + 6*m).reshape(h, w, 3)
-    scaled = np.frombuffer(data, np.uint8, 3*n, 14*n + 6*m).reshape(h, w, 3)
+    rgba16 = np.frombuffer(data, np.uint16, 4*n, 8*n + 6*m).reshape(h, w, 4)
+    scaled = np.frombuffer(data, np.uint8, 3*n, 16*n + 6*m).reshape(h, w, 3)
     check(base.max() <= 1023, 'invalid 10-bit input')
-    return params, base, gain, nearest, rgb16, scaled
+    return params, base, gain, nearest, rgba16, scaled
 
 
 def reconstruct(base, gain, params, full_scale=2):
@@ -103,7 +107,8 @@ def exercise(reader, folder, worker, threads, files):
         rel = 'tests/data/'+name+'.avif'
         path = folder/rel
         check(digest(path) == files[rel], 'sample checksum for '+name)
-        params, rgba10, gain, nearest, native_hdr, scaled = native(reader, path)
+        params, rgba10, gain, nearest, native_rgba, scaled = native(reader, path)
+        native_hdr = native_rgba[..., :3]
         # Replaying the native conversion on the already scaled gain
         # isolates YUV interpolation from PQ decoding and composition.
         replay = reconstruct(rgba10[..., :3], scaled, params, full_scale=1)
@@ -136,7 +141,7 @@ def exercise(reader, folder, worker, threads, files):
             row = dict(case=path.name, threads=count, width=w, height=h, gain_width=gw, gain_height=gh)
             compat = np.frombuffer(values['libavif-rgba'], '<u2').reshape(h, w, 4)
             compare(row, 'compat16', native_hdr, compat[..., :3])
-            compare(row, 'compat_alpha16', alpha, compat[..., 3])
+            compare(row, 'compat_alpha16', native_rgba[..., 3], compat[..., 3])
             compare(row, 'alpha16', alpha, rgba[..., 3])
             compare(row, 'base10', rgba10[..., :3], rgb)
             compare(row, 'gain8', gain, samples)

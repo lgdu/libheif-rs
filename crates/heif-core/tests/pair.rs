@@ -155,13 +155,20 @@ fn planar_alpha_preserves_depth_profile_and_primary_brand() {
 }
 
 #[test]
-fn reject_mismatched_depth_non_mono_alpha_and_inconsistent_config() {
+fn allow_independent_alpha_depth_but_reject_non_mono_and_inconsistent_config() {
     for av1 in [false, true] {
         let main = picture(av1, 1, 65, 67, 10, true);
         let mask = picture(av1, 0, 65, 67, 10, true);
         for depth in [8, 12] {
-            let wrong = picture(av1, 0, 65, 67, depth, true);
-            assert!(mux_alpha(&main, &wrong, false).is_err());
+            let separate = picture(av1, 0, 65, 67, depth, true);
+            let file = mux_alpha(&main, &separate, false).unwrap();
+            let index = ImageIndex::parse(&file).unwrap();
+            assert_eq!(index.primary().unwrap().pixel_depths.unwrap(), &[10; 3]);
+            assert_eq!(index.resolve(2).unwrap().pixel_depths.unwrap(), &[depth]);
+            assert_eq!(
+                index.resolve(2).unwrap().data,
+                PrimaryItem::parse(&separate).unwrap().data
+            );
         }
         for chroma in 1..=3 {
             let wrong = picture(av1, chroma, 65, 67, 10, true);

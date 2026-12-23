@@ -99,9 +99,32 @@ pub fn encode_planar_with_alpha(
     run_planar(color, alpha, options, None)
 }
 
+/// Like [`encode_planar_with_alpha`] with an independent alpha depth of
+/// 8, 10 or 12 bits. Store 8-bit samples as bytes and higher precisions as
+/// little-endian words. This preserves the supplied alpha precision and
+/// records the association flag without changing the colour samples.
+pub fn encode_planar_with_alpha_depth(
+    color: &PlanarImage,
+    alpha: &[u8],
+    alpha_bit_depth: u8,
+    options: AlphaOptions,
+) -> Result<Vec<u8>, EncodeError> {
+    planar(color, alpha, alpha_bit_depth, options, None)
+}
+
 pub fn run_planar(
     color: &PlanarImage,
     alpha: &[u8],
+    options: AlphaOptions,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    planar(color, alpha, color.format.bit_depth(), options, timing)
+}
+
+fn planar(
+    color: &PlanarImage,
+    alpha: &[u8],
+    alpha_bit_depth: u8,
     options: AlphaOptions,
     mut timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
@@ -111,7 +134,7 @@ pub fn run_planar(
     }
     let (w, h) = (color.width, color.height);
     let count = validate(w, h, options)?;
-    let format = match color.format.bit_depth() {
+    let format = match alpha_bit_depth {
         8 => Format::I400,
         10 => Format::I400p10,
         12 => Format::I400p12,
@@ -198,6 +221,18 @@ mod tests {
         for bad in [&[0, 0, 0][..], &[0, 0, 0, 4], &[0, 0, 0, 0, 0]] {
             assert_eq!(
                 encode_planar_with_alpha(&color, bad, options),
+                Err(EncodeError::Invalid("alpha samples"))
+            );
+        }
+        for depth in [0, 7, 9, 11, 16, u8::MAX] {
+            assert_eq!(
+                encode_planar_with_alpha_depth(&color, &[0, 0], depth, options),
+                Err(EncodeError::Invalid("alpha depth"))
+            );
+        }
+        for (depth, bytes) in [(8, &[0, 0, 0, 0][..]), (12, &[0, 0]), (12, &[0, 16, 0, 0])] {
+            assert_eq!(
+                encode_planar_with_alpha_depth(&color, bytes, depth, options),
                 Err(EncodeError::Invalid("alpha samples"))
             );
         }

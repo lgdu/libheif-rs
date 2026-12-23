@@ -153,10 +153,9 @@ pub fn decode_oppo_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImag
     grid.icc_profile = Some(record.icc_profile);
     let map = decode(&record)?;
     rgb::compose(
-        grid,
+        super::Base::new(grid, threads),
         map,
         &record.metadata,
-        threads,
         super::Display::native(record.metadata.alternate_hdr_headroom),
     )
 }

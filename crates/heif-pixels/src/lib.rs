@@ -3,6 +3,8 @@
 //! keep ownership of their native picture while rows are being consumed.
 use heif_core::Nclx;
 
+mod alpha;
+pub use alpha::{AlphaMode, unpremultiply_sample};
 mod color;
 pub use color::rgba::RgbaImage;
 pub use color::wide::{WideFormat, WideImage};
@@ -378,13 +380,16 @@ pub struct Image {
     pub rgb: Vec<u8>,
 }
 
-/// Native color plus a tightly packed alpha plane of the same size and depth.
+/// Native color plus a tightly packed alpha plane of the same dimensions.
 /// Coverage uses the full sample range, independent of the color profile.
 /// 10- and 12-bit samples are little-endian words just like the color planes.
 #[derive(Debug)]
 pub struct AlphaImage {
     pub color: PlanarImage,
     pub alpha: Vec<u8>,
+    /// Native bit depth of the alpha auxiliary (8, 10 or 12). It may
+    /// differ from `color.format.bit_depth()`.
+    pub alpha_bit_depth: u8,
     pub premultiplied: bool,
 }
 

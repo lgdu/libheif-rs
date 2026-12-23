@@ -384,8 +384,8 @@ fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
 /// Inputs must use the exact single-image layout of this crate's RGB8,
 /// lossless GBR or full-range 1/13/6 planar encoders. Colour may be
 /// monochrome, 4:2:0, 4:2:2 or 4:4:4. Both files must have the same
-/// codec, bit depth (8, 10 or 12), dimensions and crop. Their compression
-/// settings may differ. Only the auxiliary plane's 1/13/6 profile is removed.
+/// codec, dimensions and crop. Bit depths (8, 10 or 12) and compression
+/// settings are independent. Only the auxiliary plane's 1/13/6 profile is removed.
 /// This checks the container and configuration records without decoding.
 /// Set `premultiplied` only if the colour samples were already multiplied
 /// by opacity. No samples are changed. The output is limited to 256 MiB.
@@ -514,9 +514,9 @@ impl<const N: usize> Image<'_, N> {
 fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec<u8>> {
     let alpha = matches!(pair, Relation::Alpha(_));
     if first.kind != second.kind
-        || first.layout.depth != second.layout.depth
         || (!alpha
-            && (first.layout.planar
+            && (first.layout.depth != second.layout.depth
+                || first.layout.planar
                 || second.layout.planar
                 || first.layout.chroma != second.layout.chroma))
     {

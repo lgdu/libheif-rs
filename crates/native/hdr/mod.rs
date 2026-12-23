@@ -207,12 +207,7 @@ pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
         .headroom
         .ok_or(Unsupported("missing Apple HDR headroom"))?;
     let compositor = Compositor::new(&map, headroom);
-    render_hdr(
-        index.grid().map_err(Container)?,
-        threads,
-        headroom,
-        &compositor,
-    )
+    Base::new(index.grid().map_err(Container)?, threads).srgb(headroom, &compositor)
 }
 
 /// Decode the Y8 input selected by the primary image's ISO
@@ -339,40 +334,37 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
     let threads = options.threads;
     let index = index(data, threads)?;
     let grid = crate::iso_base(&index)?;
-    render_iso(&index, grid, options)
+    render_iso(&index, Base::new(grid, threads), options)
 }
 
-fn render_iso(
-    index: &ImageIndex<'_>,
-    grid: heif_core::Grid<'_>,
-    options: IsoHdrOptions,
-) -> Result<HdrImage> {
-    let threads = options.threads;
+fn render_iso(index: &ImageIndex<'_>, base: Base<'_>, options: IsoHdrOptions) -> Result<HdrImage> {
+    let grid = &base.grid;
+    let threads = base.threads;
     let item = iso_item(index)?;
     let mut m = item.metadata;
     if grid.icc_profile.is_some()
         && grid
             .color
-            .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(&grid))
+            .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(grid))
     {
         return Err(Invalid("conflicting ICC and NCLX transfer"));
     }
     #[cfg(heif_av1)]
     if rgb10::matches(&item) {
-        let plan = applied::Plan::new(&grid, &item, options)?;
-        return plan.rgb10(grid, rgb10::decode(item, threads)?, threads);
+        let plan = applied::Plan::new(grid, &item, options)?;
+        return plan.rgb10(base, rgb10::decode(item, threads)?);
     }
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
-        || (cfg!(heif_av1) && crate::grid_format(&grid)?.bit_depth() == 10)
+        || (cfg!(heif_av1) && crate::grid_format(grid)?.bit_depth() == 10)
         || (grid.icc_profile.is_some()
-            && (base_transfer(&grid) != 13 || crate::grid_format(&grid)?.bit_depth() != 8))
+            && (base_transfer(grid) != 13 || crate::grid_format(grid)?.bit_depth() != 8))
     {
-        let plan = applied::Plan::new(&grid, &item, options)?;
+        let plan = applied::Plan::new(grid, &item, options)?;
         return if m.channels == 3 {
-            plan.rgb(grid, rgb::decode(item, threads)?, threads)
+            plan.rgb(base, rgb::decode(item, threads)?)
         } else {
-            plan.mono(grid, iso_gain(index, item, threads)?.0, threads)
+            plan.mono(base, iso_gain(index, item, threads)?.0)
         };
     }
     if m.channels == 3 {
@@ -384,25 +376,24 @@ fn render_iso(
         };
         let (w, h) = Transform::new(&item.orientation).axes(w as usize, h as usize);
         if ![1, 2, 4].into_iter().any(|s| (w * s, h * s) == size) {
-            let plan = applied::Plan::new(&grid, &item, options)?;
-            return plan.rgb(grid, rgb::decode(item, threads)?, threads);
+            let plan = applied::Plan::new(grid, &item, options)?;
+            return plan.rgb(base, rgb::decode(item, threads)?);
         }
     }
-    let display = Display::prepare(&grid, &mut m, options)?;
+    let display = Display::prepare(grid, &mut m, options)?;
     if m.channels == 3 {
         let map = rgb::decode(item, threads)?;
-        return rgb::compose(grid, map, &m, threads, display);
+        return rgb::compose(base, map, &m, display);
     }
     let (map, luma) = iso_gain(index, item, threads)?;
     let layout = Transform::new(&grid.orientation);
     let size = layout.axes(grid.width as usize, grid.height as usize);
     let scaled = matches!(luma, Luma::Vivid(VividLayout::MetadataOnly));
-    compose_mono(grid, threads, &map, &m, size, scaled, display)
+    compose_mono(base, &map, &m, size, scaled, display)
 }
 
 fn compose_mono(
-    grid: heif_core::Grid<'_>,
-    threads: u32,
+    base: Base<'_>,
     map: &GainMap,
     m: &IsoGainMapMetadata,
     size: (usize, usize),
@@ -413,31 +404,60 @@ fn compose_mono(
         Compositor::iso_shape(map, m, size, scaled)?;
         let compositor =
             precise::Precise::new(&map.samples, (map.width, map.height), size, m, display);
-        return render_hdr(grid, threads, display.stops.exp2() as f32, &compositor);
+        return base.srgb(display.stops.exp2() as f32, &compositor);
     }
     let compositor = Compositor::iso_display(map, m, size, scaled, display)?;
-    render_hdr(grid, threads, display.stops.exp2() as f32, &compositor)
+    base.srgb(display.stops.exp2() as f32, &compositor)
 }
 
-fn render_hdr(
-    grid: heif_core::Grid<'_>,
+// All gain paths consume the same display-oriented RGB strips. For an
+// associated base, undo premultiplication before looking up its transfer
+// function, whether composition uses the sRGB tables or the general plan.
+struct Base<'a> {
+    grid: heif_core::Grid<'a>,
     threads: u32,
-    headroom: f32,
-    compositor: &dyn Compose,
-) -> Result<HdrImage> {
-    if !match grid.icc_profile {
-        Some(icc) => srgb_curves(icc),
-        None => grid.color.is_some_and(|c| c.transfer == 13),
-    } {
-        return Err(Unsupported("HDR base transfer function"));
+    #[cfg(heif_av1)]
+    premultiplied: Option<&'a heif_pixels::Output>,
+}
+
+impl<'a> Base<'a> {
+    fn new(grid: heif_core::Grid<'a>, threads: u32) -> Self {
+        Self {
+            grid,
+            threads,
+            #[cfg(heif_av1)]
+            premultiplied: None,
+        }
     }
-    let out = grid::render(grid, threads, None, Target::Hdr(compositor))?;
-    Ok(HdrImage {
-        width: out.width,
-        height: out.height,
-        headroom,
-        rgb16_le: out.bytes,
-    })
+
+    fn srgb(self, headroom: f32, compositor: &dyn Compose) -> Result<HdrImage> {
+        if !match self.grid.icc_profile {
+            Some(icc) => srgb_curves(icc),
+            None => self.grid.color.is_some_and(|c| c.transfer == 13),
+        } {
+            return Err(Unsupported("HDR base transfer function"));
+        }
+        self.render(headroom, compositor)
+    }
+
+    fn render(self, headroom: f32, compositor: &dyn Compose) -> Result<HdrImage> {
+        #[cfg(heif_av1)]
+        let adapter;
+        #[cfg(heif_av1)]
+        let compositor = if let Some(alpha) = self.premultiplied {
+            adapter = alpha::Unassociate { alpha, compositor };
+            &adapter as &dyn Compose
+        } else {
+            compositor
+        };
+        let out = grid::render(self.grid, self.threads, None, Target::Hdr(compositor))?;
+        Ok(HdrImage {
+            width: out.width,
+            height: out.height,
+            headroom,
+            rgb16_le: out.bytes,
+        })
+    }
 }
 
 /// A compositor consumes RGB8 or little-endian RGB10 strips in display coordinates. The grid

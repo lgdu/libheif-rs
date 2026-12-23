@@ -147,6 +147,29 @@ including output writes, and remaining work. Each summary row is the median
 wall-time trial with all of its component spans. CPU time is a separate
 process-wide diagnostic. The acceptance worker is built without `stage`.
 
+## Associated alpha and mixed depths
+
+After `build.sh`, run the synthetic oracle on the same Linux x86-64 setup.
+
+```bash
+python3 benchmarks/avif-gain/alpha-hdr.py --work "$GAIN_WORK" --output "$GAIN_WORK/alpha-hdr.csv"
+```
+
+It uses 18 files with two-tile coverage at 8, 10 and 12 bits, with an SDR,
+PQ or HLG base. Check both association flags, straight and associated
+linear output and one and four workers. libheif reads RGB and separately
+decodes the native alpha plane with NCLX passthrough. The C++ reference
+unassociates before transfer and gain. Python checks the alpha ramp and
+the output multiplication. No timings are collected. To test the HEIC
+and AVIF color and alpha planes, use the full libheif build from
+`benchmarks/libheif/build.sh` and run
+`python3 benchmarks/alpha/run.py --output target/alpha-depth.csv`.
+
+The optional `alpha-libavif.py` check uses native RGBA16 output for all
+four straight PQ fixtures. A separate in-memory check covers 1024×1024
+premultiplied luma and coverage pairs and two base offsets. This distinguishes
+the native float rounding from the default integer coverage conversion.
+
 ## View the published results offline
 
 ```bash

@@ -2,6 +2,7 @@
 """Regression checks for the release-specific inventory and review rules."""
 import csv
 from dataclasses import astuple, replace
+from itertools import product
 import json
 from pathlib import Path
 import tempfile
@@ -268,6 +269,44 @@ class MatrixTests(unittest.TestCase):
                      params["aom", "lossless-alpha"], save, api["heif_decode_image"], api["heif_context_encode_image"]):
             for path in ("tools/compatibility/alpha.rs", "tools/compatibility/alpha.c", "docs/p7-alpha.zh-CN.md"):
                 self.assertIn(path, item.evidence.split())
+
+    def test_alpha_depth_evidence_and_grid_association(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("Alpha 通道", "预乘 Alpha", "AVIF ISO HDR 合成", "网格解码"):
+            for path in ("docs/alpha-depth.csv", "docs/alpha-hdr.csv", "docs/alpha-depth.zh-CN.md",
+                         "benchmarks/alpha/run.py", "benchmarks/avif-gain/alpha-hdr.py"):
+                self.assertIn(path, features[name].evidence.split())
+        self.assertIn("encode_planar_with_alpha_depth", features["Alpha 通道"].gap)
+        self.assertIn("convert_alpha", features["预乘 Alpha"].gap)
+        self.assertIn("逐块 prem", features["网格解码"].gap)
+        self.assertIn("decode_planar_with_native_alpha_into", features["平面输出"].gap)
+        self.assertNotIn("缺预乘 HDR", features["AVIF ISO HDR 合成"].gap)
+        bits = (8, 10, 12)
+        pending = set(product(("avif", "heic"), ("400", "420", "422", "444"), bits, bits, ("True", "False")))
+        with (ROOT/"docs/alpha-depth.csv").open() as source:
+            for row in csv.DictReader(source):
+                color, alpha = int(row["color_bits"]), int(row["alpha_bits"])
+                pending.remove((row["codec"], row["sampling"], color, alpha, row["premultiplied"]))
+                self.assertEqual(int(row["alpha_codes"]), 1 << alpha)
+                self.assertEqual(int(row["conversions_checked"]), 3 if color == 8 else 2)
+                self.assertEqual(row["rgba8_equal"], "True" if color == 8 else "")
+                for column in ("native_equal", "normalized_equal", "flag_equal", "setter_flag_only",
+                               "rgba_le_equal", "rgba_be_equal", "formula_equal"):
+                    self.assertEqual(row[column], "True")
+        self.assertFalse(pending)
+        modes = ("straight", "prem")
+        pending = set(product(("sdr", "pq", "hlg"), bits, modes, modes, ("1", "4")))
+        hashes = {}
+        with (ROOT/"docs/alpha-hdr.csv").open() as source:
+            for row in csv.DictReader(source):
+                key = row["transfer"], int(row["alpha_bits"]), row["input"], row["output"]
+                pending.remove((*key, row["threads"]))
+                self.assertEqual(int(row["color_bits"]), 8 if key[0] == "sdr" else 10)
+                self.assertEqual(row["equal"], "True")
+                digest = row["rgba16_sha256"]
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                self.assertEqual(hashes.setdefault(key, digest), digest)
+        self.assertFalse(pending)
 
     def test_pixels_and_collections_have_scoped_reference_checks(self):
         entries = {r.name: r for r in self.tables["features"]}

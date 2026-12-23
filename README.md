@@ -111,11 +111,14 @@ for a single coded RGB10 map. For composition, RGB8 maps can scale
 independently on each axis from one eighth to twice the base dimensions. RGB10 maps
 must match the base dimensions and have three sets of gain parameters.
 
-For straight alpha, use `heif_avif::decode_iso_hdr_rgba_with_options(&file, options)`.
+For straight or premultiplied input, use `heif_avif::decode_iso_hdr_rgba_with_options(&file, options)`.
 The returned `HdrRgbaImage::rgba16_le` contains four little-endian words per pixel.
 RGB uses the same linear headroom as the opaque API. Alpha spans 0 to 65535
 independently of headroom. Opaque inputs get full coverage. Premultiplied
-HDR inputs are rejected. See the [official sample regression](docs/avif-alpha.zh-CN.md)
+bases are unassociated at the original alpha depth before linearisation and
+gain. The default path returns straight samples and clears RGB at zero coverage
+for associated inputs. Call `image.into_premultiplied_rgba16_le()` to consume
+the result and obtain associated linear RGBA16. See the [official sample regression](docs/avif-alpha.zh-CN.md)
 for the four PQ fixtures, reference comparisons and limitations.
 
 For the libavif integer linear output convention, use
@@ -382,7 +385,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `decode_planar_with_alpha_into(&file, &mut color, &mut alpha)` reuses two caller-owned slices. It checks both sizes before writing and returns the color layout and premultiplication flag.
 - `with_decoded_alpha_planes(&file, |color, alpha, premultiplied| ...)` lends native rows for the callback only.
 
-All three require a stored monochrome alpha picture of matching codec, size and depth. See the [alpha interoperability and benchmark report](docs/p7-alpha.zh-CN.md) for the cost of each output choice.
+The alpha plane must match the codec and dimensions. Use
+`encode_planar_with_alpha_depth(&color, &alpha, alpha_bit_depth, options)`
+to choose its own 8-, 10- or 12-bit precision. The owned result reports
+`alpha_bit_depth`. Borrowed views also report independent depths.
+`decode_planar_with_native_alpha_into` returns two native layouts and a flag.
+The existing single-layout reuse API adjusts coverage to the color depth.
+Packed RGBA follows libheif's conversion order. With 8-bit color and a 10-
+or 12-bit mask, wide RGBA has only 256 distinct alpha values. Use the native
+planes for full precision.
+
+`RgbaImage::convert_alpha(AlphaMode::Straight)` converts premultiplied RGB8
+in place and updates its flag. For wide RGBA, call
+`image.convert_alpha(stored.into(), AlphaMode::Premultiplied)` with
+the flag returned by the decoder. Conversion rounds to nearest, saturates
+unassociated samples and clears RGB at zero coverage. Changing the
+container flag alone leaves the samples untouched.
+
+See the [mixed-depth and HDR results](docs/alpha-depth.zh-CN.md)
+and the [same-depth performance report](docs/p7-alpha.zh-CN.md).
 
 ## Encode a HEIC image
 
@@ -560,6 +581,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 - Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.
 
 ## 中文入门
+
+[异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明原生位深保留、宽字输出的精度限制和预乘 HDR 的参考验证。
 
 [AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

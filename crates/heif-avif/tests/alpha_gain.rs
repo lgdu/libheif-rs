@@ -4,174 +4,19 @@
 #![cfg(feature = "encode")]
 
 use heif_avif::{
-    DecodeError, EncodeMode::Lossless, Format, HdrImage, HdrPrimaries, HdrTransfer, PlanarImage,
-    decode_iso_hdr, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_threads, encode_hdr_with_threads,
-    encode_lossless, encode_planar,
+    DecodeError, EncodeMode::Lossless, Format, HdrTransfer, PlanarImage, decode_iso_hdr,
+    decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_threads, encode_lossless, encode_planar,
 };
 use heif_core::{IsoGainMapMetadata, Nclx, PrimaryItem};
 
-fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
-    let payload = parts.concat();
-    let size = (payload.len() + 8) as u32;
-    [&size.to_be_bytes()[..], kind, &payload].concat()
-}
-
-// Item 1 is the primary. Item 3 applies item 2 to it. If present, alpha
-// grid 4 takes its left and right tiles from items 5 and 6, respectively.
-type Item<'a> = (&'a [u8; 4], &'a [u8], &'a [u8]);
-
-fn document(items: &[Item<'_>], ipco: &[u8], prem: bool) -> Vec<u8> {
-    let mut refs = atom(b"dimg", &[&[0, 3, 0, 2, 0, 1, 0, 2]]);
-    if items.len() == 6 {
-        refs.extend(atom(b"dimg", &[&[0, 4, 0, 2, 0, 5, 0, 6]]));
-        refs.extend(atom(b"auxl", &[&[0, 4, 0, 1, 0, 1]]));
-        if prem {
-            refs.extend(atom(b"prem", &[&[0, 1, 0, 1, 0, 4]]));
-        }
-    }
-    assemble(items, ipco, &refs)
-}
-
-fn assemble(items: &[Item<'_>], ipco: &[u8], refs: &[u8]) -> Vec<u8> {
-    let count = items.len() as u8;
-    let mut iinf = vec![0, 0, 0, 0, 0, count];
-    let mut iloc = vec![1, 0, 0, 0, 0x44, 0, 0, count];
-    let mut ipma = vec![0, 0, 0, 0, 0, 0, 0, count];
-    let mut idat = Vec::new();
-    for (id, &(kind, data, props)) in (1u8..).zip(items) {
-        let hidden = !matches!(id, 1 | 3);
-        iinf.extend(atom(
-            b"infe",
-            &[&[2, 0, 0, hidden as u8, 0, id, 0, 0], kind, &[0]],
-        ));
-        iloc.extend([0, id, 0, 1, 0, 0, 0, 1]);
-        iloc.extend((idat.len() as u32).to_be_bytes());
-        iloc.extend((data.len() as u32).to_be_bytes());
-        idat.extend_from_slice(data);
-        ipma.extend([0, id, props.len() as u8]);
-        ipma.extend_from_slice(props);
-    }
-    let meta = atom(
-        b"meta",
-        &[
-            &[0; 4],
-            &atom(b"hdlr", &[&[0; 8], b"pict", &[0; 13]]),
-            &atom(b"pitm", &[&[0, 0, 0, 0, 0, 1]]),
-            &atom(b"iinf", &[&iinf]),
-            &atom(b"iloc", &[&iloc]),
-            &atom(b"iref", &[&[0; 4], refs]),
-            &atom(b"iprp", &[ipco, &atom(b"ipma", &[&ipma])]),
-            &atom(b"idat", &[&idat]),
-        ],
-    );
-    [atom(b"ftyp", &[b"avif\0\0\0\0mif1aviftmap"]), meta].concat()
-}
-
-fn mask(right: bool, pq: bool) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for y in 0..64u16 {
-        for x in 0..64u16 {
-            let code = y * 128 + u16::from(right) * 64 + x;
-            if pq {
-                bytes.extend((code % 1024).to_le_bytes());
-            } else {
-                bytes.push(code as u8);
-            }
-        }
-    }
-    let image = PlanarImage {
-        width: 64,
-        height: 64,
-        bytes,
-        format: if pq { Format::I400p10 } else { Format::I400 },
-        source_color: Nclx {
-            primaries: 1,
-            transfer: 13,
-            matrix: 6,
-            full_range: true,
-        },
-    };
-    encode_planar(&image, Lossless).unwrap()
-}
-
-// The public encoder requires matching aspect ratios and opaque inputs.
-// Reuse its lossless AV1 packets and assemble the extra associations here.
-fn fixtures(pq: bool) -> [Vec<u8>; 3] {
-    let depth = if pq { 10 } else { 8 };
-    let base = if pq {
-        let image = HdrImage {
-            width: 128,
-            height: 64,
-            headroom: 4.,
-            rgb16_le: 8192u16.to_le_bytes().repeat(128 * 64 * 3),
-        };
-        encode_hdr_with_threads(&image, HdrPrimaries::Bt2020, HdrTransfer::Pq, Lossless, 1).unwrap()
-    } else {
-        encode_lossless(&[144; 128 * 64 * 3], 128, 64).unwrap()
-    };
-    let samples: Vec<_> = (0..54 * 28)
-        .flat_map(|i| [(i % 54 * 4) as u8, (i / 54 * 8) as u8, 128])
-        .collect();
-    let gain = encode_lossless(&samples, 54, 28).unwrap();
-    let files = [base, gain, mask(false, pq), mask(true, pq)];
-    let [base, gain, left, right] = files.each_ref().map(|v| PrimaryItem::parse(v).unwrap());
-    assert_eq!(left.av1_config, right.av1_config);
-    let tmap = IsoGainMapMetadata {
-        channels: 3,
-        use_base_colour_space: true,
-        base_hdr_headroom: if pq { 2. } else { 0. },
-        alternate_hdr_headroom: if pq { 0. } else { 2. },
-        gain_map_min: [0.; 3],
-        gain_map_max: [1.; 3],
-        gamma: [1.; 3],
-        base_offset: [0.; 3],
-        alternate_offset: [0.; 3],
-    }
-    .to_tmap()
-    .unwrap();
-    let ispe = |w, h| atom(b"ispe", &[&[0; 4], &[0, 0, 0, w, 0, 0, 0, h]]);
-    let config = |item: &PrimaryItem<'_>| atom(b"av1C", &[item.av1_config.unwrap()]);
-    let rgb = b"nclx\0\x01\0\x0d\0\0\x80";
-    let bt2020 = b"nclx\0\x09\0\x10\0\x09\0";
-    let ipco = atom(
-        b"ipco",
-        &[
-            &ispe(128, 64),
-            &ispe(54, 28),
-            &ispe(64, 64),
-            &config(&base),
-            &config(&gain),
-            &config(&left),
-            &atom(b"colr", &[if pq { bt2020 } else { rgb }]),
-            &atom(b"colr", &[rgb]),
-            &atom(b"pixi", &[&[0; 4], &[3, depth, depth, depth]]),
-            &atom(b"pixi", &[&[0; 4], &[3, 8, 8, 8]]),
-            &atom(b"pixi", &[&[0; 4], &[1, depth]]),
-            &atom(
-                b"auxC",
-                &[b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0"],
-            ),
-        ],
-    );
-    let items: [Item; 6] = [
-        (b"av01", &base.data, &[1, 0x84, 7, 9]),
-        (b"av01", &gain.data, &[2, 0x85, 8, 10]),
-        (b"tmap", &tmap, &[1, 8, 10]),
-        (b"grid", &[0, 0, 0, 1, 0, 128, 0, 64], &[1, 11, 0x8c]),
-        (b"av01", &left.data, &[3, 0x86, 11]),
-        (b"av01", &right.data, &[3, 0x86, 11]),
-    ];
-    [
-        document(&items[..3], &ipco, false),
-        document(&items, &ipco, false),
-        document(&items, &ipco, true),
-    ]
-}
+#[path = "common/alpha.rs"]
+mod alpha;
+use alpha::{Item, assemble, atom, document, fixtures, fixtures_with_transfer, mask};
 
 #[test]
 fn straight_alpha_is_independent_of_gain_and_thread_budget() {
     for pq in [false, true] {
-        let [plain, straight, prem] = fixtures(pq);
+        let [plain, straight, _] = fixtures(pq, if pq { 10 } else { 8 });
         let rgb = decode_iso_hdr(&plain).unwrap();
         let opaque = decode_iso_hdr_rgba(&plain).unwrap();
         let serial = decode_iso_hdr_rgba(&straight).unwrap();
@@ -206,17 +51,99 @@ fn straight_alpha_is_independent_of_gain_and_thread_budget() {
             assert_eq!(&solid[..6], expected);
             assert_eq!(&solid[6..], &[255; 2]);
         }
-        assert_eq!(
-            decode_iso_hdr_rgba(&prem).unwrap_err(),
-            DecodeError::Unsupported("premultiplied ISO HDR base")
-        );
+    }
+}
+
+// Each base is constant grey, so the HLG display OOTF reduces to a
+// single power of the recovered scene value.
+fn light(code: f64, transfer: Option<HdrTransfer>) -> f64 {
+    match transfer {
+        None => ((code + 0.055) / 1.055).powf(2.4),
+        Some(HdrTransfer::Pq) => {
+            let p = code.powf(1. / 78.84375);
+            let v = (p - 0.8359375).max(0.) / (18.8515625 - 18.6875 * p);
+            v.powf(16384. / 2610.) * 10000. / 203.
+        }
+        Some(HdrTransfer::Hlg) => {
+            let scene = if code <= 0.5 {
+                code.powi(2) / 3.
+            } else {
+                (((code - 0.55991073) / 0.17883277).exp() + 0.28466892) / 12.
+            };
+            scene.powf(1.2) * 1000. / 203.
+        }
+    }
+}
+
+#[test]
+fn associated_rgb_is_undone_before_transfer_and_fractional_gain() {
+    use heif_avif::{WideFormat::RgbaLe, decode_rgba, decode_wide_rgba};
+    for transfer in [None, Some(HdrTransfer::Pq), Some(HdrTransfer::Hlg)] {
+        for depth in [8, 10, 12] {
+            let [_, straight, prem] = fixtures_with_transfer(transfer, depth);
+            let (wide, associated) = decode_wide_rgba(&prem, RgbaLe).unwrap();
+            assert!(associated);
+            assert!(decode_iso_hdr(&prem).is_err());
+            let rgb8 = transfer.is_none().then(|| decode_rgba(&prem).unwrap());
+            let direct = decode_iso_hdr_rgba(&straight).unwrap();
+            let serial = decode_iso_hdr_rgba(&prem).unwrap();
+            let parallel = decode_iso_hdr_rgba_with_threads(&prem, 4).unwrap();
+            assert_eq!(serial.rgba16_le, parallel.rgba16_le);
+            let cm = if transfer.is_none() { 255. } else { 1023. };
+            let am = (1usize << depth) - 1;
+            let sign = if transfer.is_none() { 1. } else { -1. };
+            assert_ne!(&direct.rgba16_le[..6], &[0; 6]);
+            for (i, rgba) in serial.rgba16_le.chunks_exact(8).enumerate() {
+                let a = i & am;
+                let a16 = ((a * 65535 + am / 2) / am) as u16;
+                assert_eq!(rgba[6..], a16.to_le_bytes());
+                assert_eq!(direct.rgba16_le[8 * i + 6..8 * i + 8], a16.to_le_bytes());
+                // Packed, non-HDR output instead matches the mask to the
+                // base depth first, following the libheif conversion chain.
+                let w = &wide.bytes[i * 8..i * 8 + 8];
+                let a8 = a >> (depth - 8);
+                let a10 = if transfer.is_none() || depth == 8 {
+                    (a8 << 2) | (a8 >> 6)
+                } else {
+                    a >> (depth - 10)
+                };
+                assert_eq!(w[6..], (a10 as u16).to_le_bytes());
+                let coded = if let Some(image) = &rgb8 {
+                    assert!(image.premultiplied);
+                    assert_eq!(image.rgba[i * 4 + 3], a8 as u8);
+                    f64::from(image.rgba[i * 4])
+                } else {
+                    assert_eq!(w[..2], w[2..4]);
+                    assert_eq!(w[..2], w[4..6]);
+                    f64::from(u16::from_le_bytes([w[0], w[1]]))
+                };
+                if a == 0 {
+                    assert_eq!(rgba, &[0; 8]);
+                    continue;
+                }
+                let straight_code = (coded * am as f64 / a as f64).round().min(cm);
+                let linear = light(straight_code / cm, transfer);
+                let x = ((i % 128) as f64 + 0.5) * 54. / 128. - 0.5;
+                let y = ((i / 128) as f64 + 0.5) * 28. / 64. - 0.5;
+                let gains = [4. * x.clamp(0., 53.), 8. * y.clamp(0., 27.), 128.];
+                for (v, gain) in rgba.chunks_exact(2).zip(gains) {
+                    let hdr = linear * (sign * gain / 255.).exp2() / f64::from(serial.headroom);
+                    let code = (hdr * 65535.).round() as u16;
+                    assert_eq!(
+                        u16::from_le_bytes([v[0], v[1]]),
+                        code,
+                        "{transfer:?} {depth} at {i}"
+                    );
+                }
+            }
+        }
     }
 }
 
 #[test]
 fn tile_masks_can_be_shared_but_must_cover_every_tile_once() {
     let rgb = encode_lossless(&[42; 64 * 64 * 3], 64, 64).unwrap();
-    let mask = mask(false, false);
+    let mask = mask(false, 8);
     let a = PrimaryItem::parse(&mask).unwrap();
     let c = PrimaryItem::parse(&rgb).unwrap();
     let ipco = atom(
@@ -257,6 +184,30 @@ fn tile_masks_can_be_shared_but_must_cover_every_tile_once() {
     assert!(heif_avif::decode(&data).is_err());
     for refs in [&first[..], &[&both[..], &first].concat()] {
         assert!(heif_avif::decode_rgba(&make(refs)).is_err());
+    }
+
+    // A single canvas has only one association flag. Every colour tile
+    // must signal the same mode, with its own reverse link to its mask.
+    let left = atom(b"prem", &[&[0, 2, 0, 1, 0, 4]]);
+    let right = atom(b"prem", &[&[0, 3, 0, 1, 0, 4]]);
+    let wrong = atom(b"prem", &[&[0, 3, 0, 1, 0, 2]]);
+    let prem = make(&[&left[..], &both, &right].concat());
+    let associated = heif_avif::decode_rgba(&prem).unwrap();
+    assert!(!image.premultiplied);
+    assert!(associated.premultiplied);
+    assert_eq!(associated.rgba, image.rgba);
+    let wide = |data| heif_avif::decode_wide_rgba(data, heif_avif::WideFormat::RgbaLe).unwrap();
+    let (output, flag) = wide(&prem);
+    assert!(flag);
+    assert_eq!(output.bytes, wide(&data).0.bytes);
+    for refs in [
+        [&both[..], &left].concat(),
+        [&both[..], &right].concat(),
+        [&left[..], &both, &wrong].concat(),
+        [&both[..], &left, &right, &left].concat(),
+        [&left[..], &right].concat(),
+    ] {
+        assert!(heif_avif::decode_rgba(&make(&refs)).is_err());
     }
 
     // Legacy alpha without ispe is accepted only for an unambiguous
@@ -314,7 +265,7 @@ fn libavif_profile_preserves_straight_coverage_and_clips_at_sdr_white() {
         Lossless,
     )
     .unwrap();
-    let files = [base, gain, mask(false, true), mask(true, true)];
+    let files = [base, gain, mask(false, 10), mask(true, 10)];
     let [base, gain, left, right] = files.each_ref().map(|v| PrimaryItem::parse(v).unwrap());
     let tmap = IsoGainMapMetadata {
         channels: 3,
@@ -374,15 +325,173 @@ fn libavif_profile_preserves_straight_coverage_and_clips_at_sdr_white() {
         if i % 2 == 0 {
             assert_eq!(&alternate[..6], &8192u16.to_le_bytes().repeat(3));
         }
-        let a = (((i % 1024) * 65535 + 511) / 1023) as u16;
+        let a = if i % 1024 == 820 {
+            52531 // Native libavif uses a floating-point intermediate.
+        } else {
+            (((i % 1024) * 65535 + 511) / 1023) as u16
+        };
         assert_eq!(&rgba[6..], &a.to_le_bytes());
         assert_eq!(&rgba[6..], &alternate[6..]);
     }
     assert!(render(&data, 0, 1.).is_err());
-    assert!(render(&document(&items, &ipco, true), 1, 1.).is_err());
+    let prem = document(&items, &ipco, true);
+    let prem_alt = render(&prem, 1, 0.).unwrap();
+    assert_eq!(prem_alt.rgba16_le, render(&prem, 4, 0.).unwrap().rgba16_le);
+    // libavif applies the offset even after clearing the colour at zero
+    // coverage. Only the default renderer guarantees black in this case.
+    assert_eq!(&prem_alt.rgba16_le[..6], &8192u16.to_le_bytes().repeat(3));
+    assert_eq!(prem_alt.rgba16_le, alt.rgba16_le);
     items[2].2 = &[1, 7, 9, 12];
     assert!(matches!(
         render(&document(&items, &ipco, false), 1, 1.),
         Err(DecodeError::Unsupported("libavif PQ gain map layout"))
     ));
+}
+
+#[test]
+fn mirrored_grid_unassociates_in_display_coordinates_even_across_blocks() {
+    // The 320-pixel tile crosses a working block boundary. Only the base
+    // is mirrored. Its alpha and scalar gain are each one coded image.
+    let color = |x: usize| [32 + (x % 64) as u8, 77, 102];
+    let tile =
+        encode_lossless(&(0..320 * 64).flat_map(color).collect::<Vec<_>>(), 320, 64).unwrap();
+    let plane = |width, height, format, bytes| {
+        encode_planar(
+            &PlanarImage {
+                width,
+                height,
+                format,
+                bytes,
+                source_color: Nclx {
+                    primaries: 1,
+                    transfer: 13,
+                    matrix: 6,
+                    full_range: true,
+                },
+            },
+            Lossless,
+        )
+        .unwrap()
+    };
+    let gain = plane(320, 32, Format::I400, vec![0; 320 * 32]);
+    let alpha = plane(
+        640,
+        64,
+        Format::I400p12,
+        (0..640 * 64)
+            .flat_map(|i| ((i % 4096) as u16).to_le_bytes())
+            .collect(),
+    );
+    let files = [tile, gain, alpha];
+    let [tile, gain, alpha] = files.each_ref().map(|v| PrimaryItem::parse(v).unwrap());
+    let tmap = IsoGainMapMetadata {
+        channels: 1,
+        use_base_colour_space: true,
+        base_hdr_headroom: 0.,
+        alternate_hdr_headroom: 1.,
+        gain_map_min: [0.; 3],
+        gain_map_max: [1.; 3],
+        gamma: [1.; 3],
+        base_offset: [0.125; 3],
+        alternate_offset: [0.; 3],
+    }
+    .to_tmap()
+    .unwrap();
+    let ispe = |w: u32, h: u32| atom(b"ispe", &[&[0; 4], &w.to_be_bytes(), &h.to_be_bytes()]);
+    let config = |i: &PrimaryItem<'_>| atom(b"av1C", &[i.av1_config.unwrap()]);
+    let ipco = atom(
+        b"ipco",
+        &[
+            &ispe(640, 64),
+            &ispe(320, 64),
+            &ispe(320, 32),
+            &config(&tile),
+            &config(&gain),
+            &config(&alpha),
+            &atom(b"colr", &[b"nclx\0\x01\0\x0d\0\0\x80"]),
+            &atom(
+                b"auxC",
+                &[b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0"],
+            ),
+            &atom(b"imir", &[&[1]]),
+        ],
+    );
+    let items: [Item; 5] = [
+        (b"grid", &[0, 0, 0, 1, 2, 128, 0, 64], &[1, 7, 0x89]),
+        (b"av01", &gain.data, &[3, 0x85]),
+        (b"tmap", &tmap, &[1, 7]),
+        (b"av01", &alpha.data, &[1, 0x86, 0x88]),
+        (b"av01", &tile.data, &[2, 0x84, 7]),
+    ];
+    let refs = [
+        atom(b"dimg", &[&[0, 1, 0, 2, 0, 5, 0, 5]]),
+        atom(b"dimg", &[&[0, 3, 0, 2, 0, 1, 0, 2]]),
+        atom(b"auxl", &[&[0, 4, 0, 1, 0, 1]]),
+        atom(b"prem", &[&[0, 1, 0, 1, 0, 4]]),
+    ]
+    .concat();
+    let data = assemble(&items, &ipco, &refs);
+    let image = decode_iso_hdr_rgba_with_threads(&data, 4).unwrap();
+    assert_eq!(
+        image.rgba16_le,
+        decode_iso_hdr_rgba(&data).unwrap().rgba16_le
+    );
+    for (i, pixel) in image.rgba16_le.chunks_exact(8).enumerate() {
+        let a = i % 4096;
+        if a == 0 {
+            assert_eq!(pixel, &[0; 8]);
+            continue;
+        }
+        let expected = color(319 - i % 320);
+        for (c, word) in expected.into_iter().zip(pixel.chunks_exact(2)) {
+            let code = (f64::from(c) * 4095. / a as f64).round().min(255.);
+            let linear = light(code / 255., None);
+            let expected = ((linear + 0.125) * 65535. / 2.).round() as u16;
+            assert!(u16::from_le_bytes([word[0], word[1]]).abs_diff(expected) <= 1);
+        }
+    }
+
+    // Equivalent per-tile prem references. The masks now follow the
+    // colour grid's mirror, unlike the separate canvas above.
+    let masks = [0usize, 320].map(|start| {
+        plane(
+            320,
+            64,
+            Format::I400p12,
+            (0..320 * 64)
+                .flat_map(|i| {
+                    let x = start + i % 320;
+                    let y = i / 320;
+                    (((640 * y + 639 - x) % 4096) as u16).to_le_bytes()
+                })
+                .collect(),
+        )
+    });
+    let [left, right] = masks.each_ref().map(|v| PrimaryItem::parse(v).unwrap());
+    assert_eq!(alpha.av1_config, left.av1_config);
+    assert_eq!(alpha.av1_config, right.av1_config);
+    let paired: [Item; 7] = [
+        items[0],
+        items[1],
+        items[2],
+        (b"av01", &left.data, &[2, 0x86, 0x88]),
+        items[4],
+        (b"av01", &right.data, &[2, 0x86, 0x88]),
+        items[4],
+    ];
+    let refs = [
+        atom(b"dimg", &[&[0, 1, 0, 2, 0, 5, 0, 7]]),
+        atom(b"dimg", &[&[0, 3, 0, 2, 0, 1, 0, 2]]),
+        atom(b"auxl", &[&[0, 4, 0, 1, 0, 5]]),
+        atom(b"prem", &[&[0, 5, 0, 1, 0, 4]]),
+        atom(b"auxl", &[&[0, 6, 0, 1, 0, 7]]),
+        atom(b"prem", &[&[0, 7, 0, 1, 0, 6]]),
+    ]
+    .concat();
+    let data = assemble(&paired, &ipco, &refs);
+    for threads in [1, 4] {
+        let tiled = decode_iso_hdr_rgba_with_threads(&data, threads).unwrap();
+        assert_eq!(tiled.headroom, image.headroom);
+        assert_eq!(tiled.rgba16_le, image.rgba16_le);
+    }
 }

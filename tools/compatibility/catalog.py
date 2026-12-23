@@ -140,7 +140,9 @@ HDR_METADATA = ("crates/heif-core/src/item/hdr.rs crates/heif-core/tests/items/h
                 "benchmarks/heic-iso/metadata/check.py")
 OPPO_HDR = ("crates/heif-core/src/item/embedded.rs crates/heif-core/tests/items/embedded.rs "
             "crates/native/hdr/oppo.rs benchmarks/heic-iso/reference.cc")
-ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
+ALPHA_REFERENCE = ("tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md "
+                   "crates/heif-pixels/src/alpha.rs benchmarks/alpha/run.py benchmarks/alpha/check.rs "
+                   "benchmarks/alpha/reference.cc docs/alpha-depth.csv docs/alpha-depth.zh-CN.md")
 ALPHA_BENCH = "benchmarks/libheif/p7.py docs/alpha-full.zh-CN.md"
 OWNED_ALPHA = "tools/compatibility/owned_alpha.rs docs/owned-alpha.zh-CN.md"
 MULTI_REFERENCE = "tools/compatibility/multi_image.rs tools/compatibility/multi_image.c docs/p7-relationships.zh-CN.md"
@@ -216,11 +218,11 @@ relate("image_handle_get_metadata image_handle_get_metadata_content_type",
        GAIN_INDEX)
 relate("image_handle_has_alpha_channel image_handle_is_premultiplied_alpha image_is_premultiplied_alpha",
        "ImageIndex::alpha_image_id 从多辅助图中识别 Alpha 并核对反向 prem。decode_planar_with_alpha 要求"
-       "同编码、同尺寸、同位深的 8/10/12 位单色 Alpha。decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值",
+       "同编码、同尺寸、位深独立的 8/10/12 位单色 Alpha。decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值",
        RGBA + " " + INDEX + " " + MULTI_REFERENCE)
 relate("image_set_premultiplied_alpha",
        "encode_rgba_with_options 和 encode_planar_with_alpha 按 AlphaOptions.premultiplied 写入 prem。"
-       "ImageCollection::set_alpha 可修改此标记。调用方须提供对应样本，无自动预乘或反预乘处理",
+       "ImageCollection::set_alpha 可修改此标记。标记不更改像素。RgbaImage::convert_alpha 和 WideImage::convert_alpha 可显式转换样本",
        ALPHA + " " + RELATIONSHIPS)
 relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data",
        "PrimaryItem 和 ImageIndex::resolve 可读取独立图像的属性和数据。Grid 可查画布 ispe、NCLX 和图块，"
@@ -271,14 +273,14 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
        "10/12 位按本机字节序读取，缺通用通道视图",
        "crates/heif-pixels/src/lib.rs " + DECODE + " docs/p6-12bit.zh-CN.md " + RGBA)
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
-       "连续或借用平面。decode_planar_into 复用输出。单张同位深单色 Alpha 支持 decode_planar_with_alpha、"
+       "连续或借用平面。decode_planar_into 复用输出。单张异位深单色 Alpha 支持 decode_planar_with_alpha、decode_planar_with_native_alpha_into、"
        "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
-       "独立 AVIF 交错输出支持裁剪与方向，AVIF 网格可独立解析 Alpha，decode_iso_hdr_rgba_with_options 另支持线性 RGBA16。decode_iso_hdr_rgba_libavif 可按 libavif 的 YUV 缩放和 SDR 白截幅约定合成限定的 PQ 文件。支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图和 AVIF Grid 主图的 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
+       "独立 AVIF 交错输出支持裁剪与方向，AVIF 网格可独立解析 Alpha，decode_iso_hdr_rgba_with_options 解码直通与预乘 HDR 为线性 RGBA16。decode_iso_hdr_rgba_libavif 可按 libavif 的 YUV 缩放和 SDR 白截幅约定合成限定的 PQ 文件。支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图和 AVIF Grid 主图的 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
        "HEIC 的 Apple 增益图 Y8。两种格式的 ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
        "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
        "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
        "均为 Rust 扩展，缺通用解码选项",
-       DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
+       DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
        "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
        "无 Alpha HEIC Grid 主图和 AVIF 网格的 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"
@@ -314,7 +316,7 @@ relate("context_encode_grid context_add_grid_image context_add_image_tile",
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
        "encode_rgba_with_options 和 encode_planar_with_alpha 分别为 RGBA8 和全范围 1/13/6 原生平面写入同编码、"
-       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本。encode_hdr_with_threads 可将线性 RGB16 编为有限范围 BT.2020 PQ 或 HLG 10 位 4:2:0 HEIC 或 AVIF 单图。"
+       "同尺寸单色 Alpha。encode_planar_with_alpha_depth 另支持异位深。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本。encode_hdr_with_threads 可将线性 RGB16 编为有限范围 BT.2020 PQ 或 HLG 10 位 4:2:0 HEIC 或 AVIF 单图。"
        "encode_iso_gain_map 可写带正向或反向增益图的 HEIC 或 AVIF，derive_iso_gain_map 可生成正向增益图",
        ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE
        + " " + ALPHA_BENCH + " " + HDR_FILE + " " + HDR_SIGNAL + " " + ISO_INTEROP)

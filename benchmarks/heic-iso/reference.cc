@@ -1283,6 +1283,10 @@ void emit(const void* data, size_t bytes) {
     if (std::fwrite(data, 1, bytes, stdout) != bytes) throw Error("output failed");
 }
 
+#ifdef AVIF_GAIN_REFERENCE
+#include "../avif-gain/alpha-hdr.inc"
+#endif
+
 void run(int workers, std::string_view mode, bool oppo, bool huawei, bool display, int signal) {
     auto input = input_file();
     const auto start = Clock::now();
@@ -1308,7 +1312,7 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
     auto base = own(raw, heif_image_handle_release);
     const int depth = heif_image_handle_get_luma_bits_per_pixel(raw);
 #ifdef AVIF_GAIN_REFERENCE
-    if (heif_image_handle_is_premultiplied_alpha(raw))
+    if (mode != "native-alpha" && heif_image_handle_is_premultiplied_alpha(raw))
         throw Error("expected straight colour");
 #else
     if (heif_image_handle_has_alpha_channel(raw))
@@ -1397,6 +1401,12 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
         }
         return;
     }
+#ifdef AVIF_GAIN_REFERENCE
+    if (mode == "native-alpha") {
+        check_alpha_hdr(raw, decode_map(), m, workers);
+        return;
+    }
+#endif
     const bool rgba = mode == "rgba" || mode == "rgba-time";
     auto rgb = decode(raw, nullptr, Luma420::Standard, rgba);
     auto map = decode_map();
@@ -1424,7 +1434,8 @@ int main(int argc, char** argv) try {
     std::string_view n(argv[1]), mode(argv[2]);
     bool display = mode == "display-hdr" || mode == "display-time";
 #ifdef AVIF_GAIN_REFERENCE
-    const bool rgba = mode == "display-rgba" || mode == "display-rgba-time";
+    const bool rgba = mode == "display-rgba" || mode == "display-rgba-time" ||
+                      mode == "display-native-alpha";
     display |= rgba;
 #else
     constexpr bool rgba = false;

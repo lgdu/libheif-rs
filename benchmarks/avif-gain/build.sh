@@ -16,7 +16,7 @@ test "$(pkg-config --modversion dav1d)" = 1.5.1
 # the decode process. Both use the same heif-avif and dav1d sources.
 flags=(--locked --offline --release --manifest-path "$src/Cargo.toml" --target-dir "$b/cargo")
 cargo build "${flags[@]}" --bin decode-rust
-cargo build "${flags[@]}" --bin encode-rust --features encode
+cargo build "${flags[@]}" --bin encode-rust --bin alpha-hdr-fixtures --features encode
 install -m700 "$b/cargo/release/"{decode-rust,encode-rust} "$b/bin/"
 cc -std=c11 -O2 -Wall -Wextra benchmarks/heic-iso/src/rss.c -o "$b/bin/rss"
 for step in encode decode; do

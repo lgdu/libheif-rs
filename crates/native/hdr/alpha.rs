@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Render colour independently of straight alpha, retaining full coverage.
-use super::{IsoHdrOptions, Result, Unsupported, index, render_iso};
+//! Resolve associated colour before applying the transfer and gain.
+use super::{Base, Compose, Invalid, IsoHdrOptions, Result, index, render_iso};
 use crate::alpha_grid;
+use heif_pixels::{Output, unpremultiply_sample};
 
 /// Linear RGB16 plus straight alpha, packed as little-endian RGBA words.
 /// RGB uses the [`super::HdrImage`] headroom convention. Coverage uses
@@ -31,19 +32,24 @@ pub fn decode_iso_hdr_rgba_with_threads(data: &[u8], threads: u32) -> Result<Hdr
 }
 
 /// Apply the gain only to RGB. An absent alpha image produces full coverage.
-/// Premultiplied input is rejected because the transfer and the gain must
-/// operate on straight samples. No background is composited.
+/// An 8-, 10- or 12-bit alpha plane retains its own precision irrespective
+/// of the base depth. For a `prem` base, divide encoded RGB by coverage,
+/// rounding to the nearest base code before linearisation and gain. With
+/// zero coverage, associated pixels return black even with a gain offset.
+/// Straight input preserves colour at zero coverage. No background is mixed.
 pub fn decode_iso_hdr_rgba_with_options(
     data: &[u8],
     options: IsoHdrOptions,
 ) -> Result<HdrRgbaImage> {
     let index = index(data, options.threads)?;
     let mut grid = crate::iso_base(&index)?;
-    if alpha_grid::premultiplied(&index) {
-        return Err(Unsupported("premultiplied ISO HDR base"));
-    }
     let alpha = alpha_grid::coverage(&index, &mut grid, options.threads, None)?;
-    let rgb = render_iso(&index, grid, options)?;
+    let premultiplied = alpha_grid::premultiplied(&index);
+    let mut base = Base::new(grid, options.threads);
+    if premultiplied {
+        base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
+    }
+    let rgb = render_iso(&index, base, options)?;
     #[cfg(all(heif_av1, feature = "bench"))]
     let _write = crate::stages::compose();
     // Expand backwards so the RGB16 and RGBA16 frames share storage.
@@ -54,16 +60,14 @@ pub fn decode_iso_hdr_rgba_with_options(
         .map_err(|_| crate::DecodeError::Limit)?;
     rgba16_le.resize(8 * count, 0);
     for i in (0..count).rev() {
-        rgba16_le.copy_within(6 * i..6 * i + 6, 8 * i);
-        let a = match &alpha {
-            None => u16::MAX,
-            Some(a) if a.format.bit_depth() == 8 => u16::from(a.bytes[i]) * 257,
-            Some(a) => {
-                let max = (1u32 << a.format.bit_depth()) - 1;
-                let value = u16::from_le_bytes([a.bytes[2 * i], a.bytes[2 * i + 1]]);
-                ((u32::from(value) * 65535 + max / 2) / max) as u16
-            }
-        };
+        let a = alpha.as_ref().map_or(u16::MAX, |plane| {
+            expand(sample(plane, i), plane.format.bit_depth())
+        });
+        if premultiplied && a == 0 {
+            rgba16_le[8 * i..8 * i + 6].fill(0);
+        } else {
+            rgba16_le.copy_within(6 * i..6 * i + 6, 8 * i);
+        }
         rgba16_le[8 * i + 6..8 * i + 8].copy_from_slice(&a.to_le_bytes());
     }
     Ok(HdrRgbaImage {
@@ -72,4 +76,80 @@ pub fn decode_iso_hdr_rgba_with_options(
         headroom: rgb.headroom,
         rgba16_le,
     })
+}
+
+#[inline]
+pub(super) fn sample(plane: &Output, i: usize) -> u16 {
+    if plane.format.bit_depth() == 8 {
+        u16::from(plane.bytes[i])
+    } else {
+        u16::from_le_bytes([plane.bytes[2 * i], plane.bytes[2 * i + 1]])
+    }
+}
+
+// Expand coverage directly, without a precision-losing trip through
+// the colour depth. Unlike colour, it is independent of display headroom.
+#[inline]
+pub(super) fn expand(code: u16, depth: u8) -> u16 {
+    if depth == 8 {
+        return code * 257;
+    }
+    let max = (1u32 << depth) - 1;
+    ((u32::from(code) * 65535 + max / 2) / max) as u16
+}
+
+/// Adapt just the incoming strips. The ordinary compositor still handles
+/// the EOTF, gain sampling, primary conversion and output quantisation.
+pub(super) struct Unassociate<'a> {
+    pub(super) alpha: &'a Output,
+    pub(super) compositor: &'a dyn Compose,
+}
+
+impl Compose for Unassociate<'_> {
+    fn base_depth(&self) -> u8 {
+        self.compositor.base_depth()
+    }
+
+    fn progressive(&self) -> bool {
+        self.compositor.progressive()
+    }
+
+    fn size(&self) -> (usize, usize) {
+        self.compositor.size()
+    }
+
+    fn row(&self, x: usize, y: usize, src: &[u8], dst: &mut [u8], flip: bool) {
+        // Alpha was already oriented onto the display canvas. Reverse
+        // only the colour source when a tile still needs horizontal flip.
+        const BLOCK: usize = 256;
+        let mut buffer = [0; BLOCK * 6];
+        let alpha_max = (1u16 << self.alpha.format.bit_depth()) - 1;
+        let start = y * self.alpha.width as usize + x;
+        let step = if self.base_depth() == 8 { 3 } else { 6 };
+        for (block, out) in dst.chunks_mut(BLOCK * 6).enumerate() {
+            let offset = block * BLOCK;
+            let rgb = &mut buffer[..out.len() / 6 * step];
+            for (i, pixel) in rgb.chunks_exact_mut(step).enumerate() {
+                let a = sample(self.alpha, start + offset + i);
+                let pos = if flip {
+                    src.len() - (offset + i + 1) * step
+                } else {
+                    (offset + i) * step
+                };
+                let raw = &src[pos..pos + step];
+                if step == 3 {
+                    for (v, &c) in pixel.iter_mut().zip(raw) {
+                        *v = unpremultiply_sample(c.into(), a, 255, alpha_max) as u8;
+                    }
+                } else {
+                    for (pair, b) in pixel.chunks_exact_mut(2).zip(raw.chunks_exact(2)) {
+                        let c = u16::from_le_bytes([b[0], b[1]]);
+                        let value = unpremultiply_sample(c, a, 1023, alpha_max);
+                        pair.copy_from_slice(&value.to_le_bytes());
+                    }
+                }
+            }
+            self.compositor.row(x + offset, y, rgb, out, false);
+        }
+    }
 }

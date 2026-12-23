@@ -93,11 +93,11 @@ fn reject_invalid_edits_atomically_and_recompute_brands_after_replacement() {
     assert!(graph.set_depth(5, 2).is_err());
     assert!(graph.set_depth(6, 1).is_err());
     assert!(graph.set_alpha(6, 1, false).is_err());
-    assert!(graph.set_alpha(4, 2, false).is_err());
+    assert!(graph.set_alpha(4, 5, false).is_err());
     assert!(graph.set_alpha(7, 2, false).is_err());
     assert!(graph.replace(1, &small).is_err());
     assert!(graph.replace(2, &small).is_err());
-    assert!(graph.replace(3, &deep).is_err());
+    assert!(graph.replace(3, &cropped).is_err());
     assert!(graph.replace(4, &big).is_err());
     assert!(graph.replace(5, &foreign).is_err());
     assert_eq!(graph.write().unwrap(), before);
@@ -310,5 +310,30 @@ fn normalize_pitm_only_heic_switches_but_reject_unrelated_brands() {
         let at = offset(&invalid, b"ftyp");
         invalid[at..at + 20].copy_from_slice(b"heix\0\0\0\0mif1heixmiaf");
         assert!(ImageCollection::from_file(&invalid).is_err());
+    }
+}
+
+#[test]
+fn attaching_and_replacing_mixed_depth_alpha_preserves_both_configs() {
+    for av1 in [true, false] {
+        let base = picture(av1, 3, 128, 96, 8, true);
+        let mask = picture(av1, 0, 128, 96, 10, true);
+        let other = picture(av1, 0, 128, 96, 12, true);
+        let mut edit = ImageCollection::new(&[&base, &mask], 1).unwrap();
+        edit.set_alpha(2, 1, true).unwrap();
+        for (depth, source) in [(10, &mask), (12, &other)] {
+            if depth == 12 {
+                edit.replace(2, source).unwrap();
+            }
+            let file = edit.write().unwrap();
+            let index = ImageIndex::parse(&file).unwrap();
+            assert_eq!(index.alpha_image_id(1).unwrap(), Some(2));
+            assert_eq!(index.primary().unwrap().pixel_depths.unwrap(), &[8; 3]);
+            assert_eq!(index.resolve(2).unwrap().pixel_depths.unwrap(), &[depth]);
+            assert_eq!(
+                index.resolve(2).unwrap().data,
+                heif_core::PrimaryItem::parse(source).unwrap().data
+            );
+        }
     }
 }

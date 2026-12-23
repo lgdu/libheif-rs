@@ -32,3 +32,8 @@ path = "official.rs"
 name = "stage-rust"
 path = "stage.rs"
 required-features = ["stage"]
+
+[[bin]]
+name = "alpha-hdr-fixtures"
+path = "alpha-hdr.rs"
+required-features = ["encode"]

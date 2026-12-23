@@ -13,6 +13,24 @@ pub struct RgbaImage {
     pub rgba: Vec<u8>,
 }
 
+impl Format {
+    /// Match libheif's Op_adjust_alpha_bit_depth. Alpha is a full-range
+    /// unsigned code. Drop low bits to reduce precision or repeat high bits
+    /// to increase it. Supported depths are close enough to need one repeat.
+    #[doc(hidden)]
+    #[inline]
+    pub fn rescale_alpha(self, value: u16, target: Format) -> u16 {
+        let from = self.bit_depth();
+        let to = target.bit_depth();
+        if to <= from {
+            value >> (from - to)
+        } else {
+            let extra = to - from;
+            (value << extra) | (value >> (from - extra))
+        }
+    }
+}
+
 impl PlaneView<'_> {
     /// Render RGB8 and attach the Y channel of an optional alpha picture.
     /// Alpha is a coverage value, so its NCLX range must not rescale it.
@@ -26,9 +44,7 @@ impl PlaneView<'_> {
         let fmt = self.format();
         if fmt.bit_depth() != 8
             || (alpha.is_none() && premultiplied)
-            || alpha.is_some_and(|a| {
-                a.format().bit_depth() != 8 || (a.width(), a.height()) != (width, height)
-            })
+            || alpha.is_some_and(|a| (a.width(), a.height()) != (width, height))
         {
             return Err(PixelError::Layout);
         }
@@ -49,6 +65,13 @@ impl PlaneView<'_> {
         #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
         crate::populate_pages(&mut rgba.spare_capacity_mut()[..len]);
         let mut temp = [0; 3 * 64];
+        // Reuse a single row when coverage has more bits than color. The
+        // RGB and SIMD interleavers always see one byte per alpha sample.
+        let mut reduced = if alpha.is_some_and(|a| a.format().bit_depth() > 8) {
+            crate::reserve_pixels(width as usize)?
+        } else {
+            Vec::new()
+        };
         #[cfg(target_arch = "x86_64")]
         let vector = fmt == Format::I420 && full && width >= 32 && super::vectorized();
         for iy in 0..height as usize {
@@ -62,9 +85,21 @@ impl PlaneView<'_> {
                     self.row(2, cy).ok_or(PixelError::Layout)?,
                 )
             };
-            let mask = alpha
-                .map(|a| a.row(0, iy).ok_or(PixelError::Layout))
-                .transpose()?;
+            let mask = if let Some(a) = alpha {
+                let samples = a.row(0, iy).ok_or(PixelError::Layout)?;
+                if a.format().bit_depth() == 8 {
+                    Some(samples)
+                } else {
+                    reduced.clear();
+                    reduced.extend(samples.chunks_exact(2).map(|word| {
+                        let sample = u16::from_ne_bytes([word[0], word[1]]);
+                        a.format().rescale_alpha(sample, fmt) as u8
+                    }));
+                    Some(&reduced[..])
+                }
+            } else {
+                None
+            };
             let mut x = 0;
             #[cfg(target_arch = "x86_64")]
             if vector {

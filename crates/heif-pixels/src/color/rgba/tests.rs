@@ -61,3 +61,50 @@ fn rejects_short_alpha_rows_before_vector_reads() {
         Err(PixelError::Layout)
     ));
 }
+
+#[test]
+fn mixed_coverage_repeats_high_bits_and_truncates_low_bits() {
+    use Format::{I400, I400p10, I400p12};
+    for value in 0..=4095 {
+        let byte = value & 255;
+        let ten = value & 1023;
+        assert_eq!(I400.rescale_alpha(byte, I400p10), byte * 4 + byte / 64);
+        assert_eq!(I400.rescale_alpha(byte, I400p12), byte * 16 + byte / 16);
+        assert_eq!(I400p10.rescale_alpha(ten, I400), ten / 4);
+        assert_eq!(I400p10.rescale_alpha(ten, I400p12), ten * 4 + ten / 256);
+        assert_eq!(I400p12.rescale_alpha(value, I400), value / 16);
+        assert_eq!(I400p12.rescale_alpha(value, I400p10), value / 4);
+        // Moving 12-bit alpha to an 8-bit base first loses four low bits.
+        assert_eq!(
+            I400p12.wide_alpha(value, I400),
+            value / 16 * 4 + value / 1024
+        );
+    }
+}
+
+#[test]
+fn high_depth_coverage_is_reduced_before_interleaving() {
+    // 4:2:0 widths exercise both whole AVX2 blocks and the scalar tail.
+    let width = 67usize;
+    let rows = Rows([
+        vec![123; width * 3],
+        vec![128; width.div_ceil(2) * 3],
+        vec![128; width.div_ceil(2) * 3],
+    ]);
+    let view = PlaneView::new(&rows, width as u32, 3, ENCODE_COLOR, Format::I420);
+    for fmt in [Format::I400p10, Format::I400p12] {
+        let shift = fmt.bit_depth() - 8;
+        let mask = Rows([
+            (0..width * 3)
+                .flat_map(|i| (((i as u16) << shift) | 3).to_ne_bytes())
+                .collect(),
+            vec![],
+            vec![],
+        ]);
+        let alpha = PlaneView::new(&mask, width as u32, 3, ENCODE_COLOR, fmt);
+        let image = view.to_rgba8(Some(&alpha), false).unwrap();
+        for (i, rgba) in image.rgba.chunks_exact(4).enumerate() {
+            assert_eq!(rgba, &[123, 123, 123, i as u8]);
+        }
+    }
+}

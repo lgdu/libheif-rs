@@ -79,8 +79,7 @@ impl PlaneView<'_> {
         alpha: &PlaneView<'_>,
     ) -> Result<WideImage, PixelError> {
         if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe)
-            || (self.width(), self.height(), self.format().bit_depth())
-                != (alpha.width(), alpha.height(), alpha.format().bit_depth())
+            || (self.width(), self.height()) != (alpha.width(), alpha.height())
         {
             return Err(PixelError::Layout);
         }
@@ -105,11 +104,12 @@ impl PlaneView<'_> {
             for (y, row) in bytes.chunks_exact_mut(8 * width as usize).enumerate() {
                 let samples = mask.row(0, y).ok_or(PixelError::Layout)?;
                 for (pixel, word) in row.chunks_exact_mut(8).zip(samples.chunks_exact(step)) {
-                    let value = if step == 1 {
-                        expand(word[0])
+                    let sample = if step == 1 {
+                        u16::from(word[0])
                     } else {
                         u16::from_ne_bytes([word[0], word[1]])
                     };
+                    let value = mask.format().wide_alpha(sample, self.format());
                     let packed = if format == WideFormat::RgbaLe {
                         value.to_le_bytes()
                     } else {
@@ -160,6 +160,21 @@ impl PlaneView<'_> {
             WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), mode),
         }?;
         Ok(self.format().bit_depth().max(10))
+    }
+}
+
+impl Format {
+    /// Stored coverage first follows color precision. Conversion of an
+    /// 8-bit picture to wide RGBA then expands all four channels to 10 bits.
+    #[doc(hidden)]
+    #[inline]
+    pub fn wide_alpha(self, sample: u16, color: Format) -> u16 {
+        let matched = self.rescale_alpha(sample, color);
+        if color.bit_depth() == 8 {
+            expand(matched as u8)
+        } else {
+            matched
+        }
     }
 }
 

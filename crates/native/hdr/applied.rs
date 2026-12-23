@@ -3,8 +3,8 @@
 //! headroom and gain in alternate primaries. Only the gain raster and
 //! final RGB16 image are frame sized.
 use super::{
-    Compose, GainMap, HdrImage, HdrPrimaries, Invalid, IsoGainMapMetadata, IsoHdrOptions, Result,
-    RgbGainMap, Target, Transform, Unsupported, display::Matrix, grid, linear, rgb::rows::Rows,
+    Base, Compose, GainMap, HdrImage, HdrPrimaries, Invalid, IsoGainMapMetadata, IsoHdrOptions,
+    Result, RgbGainMap, Transform, Unsupported, display::Matrix, linear, rgb::rows::Rows,
     srgb_curves,
 };
 use heif_core::{Grid, IsoGainMap};
@@ -184,34 +184,26 @@ impl Plan {
         })
     }
 
-    pub(super) fn rgb(self, grid: Grid<'_>, map: RgbGainMap, threads: u32) -> Result<HdrImage> {
+    pub(super) fn rgb(self, base: Base<'_>, map: RgbGainMap) -> Result<HdrImage> {
         self.render::<3>(
-            grid,
-            threads,
+            base,
             (map.width as usize, map.height as usize),
             map.rgb,
             false,
         )
     }
     #[cfg(heif_av1)]
-    pub(super) fn rgb10(
-        self,
-        grid: Grid<'_>,
-        map: super::Rgb10GainMap,
-        threads: u32,
-    ) -> Result<HdrImage> {
+    pub(super) fn rgb10(self, base: Base<'_>, map: super::Rgb10GainMap) -> Result<HdrImage> {
         self.render::<3>(
-            grid,
-            threads,
+            base,
             (map.width as usize, map.height as usize),
             map.rgb10_le,
             true,
         )
     }
-    pub(super) fn mono(self, grid: Grid<'_>, map: GainMap, threads: u32) -> Result<HdrImage> {
+    pub(super) fn mono(self, base: Base<'_>, map: GainMap) -> Result<HdrImage> {
         self.render::<1>(
-            grid,
-            threads,
+            base,
             (map.width as usize, map.height as usize),
             map.samples,
             false,
@@ -219,21 +211,14 @@ impl Plan {
     }
     fn render<const N: usize>(
         self,
-        grid: Grid<'_>,
-        threads: u32,
+        base: Base<'_>,
         map: Size,
         mut data: Vec<u8>,
         wide: bool,
     ) -> Result<HdrImage> {
         let headroom = self.headroom as f32;
         let compositor = Applied::<N>::new(self, map, &mut data, wide)?;
-        let out = grid::render(grid, threads, None, Target::Hdr(&compositor))?;
-        Ok(HdrImage {
-            width: out.width,
-            height: out.height,
-            headroom,
-            rgb16_le: out.bytes,
-        })
+        base.render(headroom, &compositor)
     }
 }
 

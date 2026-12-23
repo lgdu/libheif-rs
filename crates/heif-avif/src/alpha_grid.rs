@@ -72,11 +72,8 @@ fn coverage_impl<const CODED_RANGE: bool>(
         return Err(Invalid("shared alpha pixel depth"));
     }
     let fmt = grid_format(&alpha)?;
-    if size(&alpha) != size(color)
-        || fmt.bit_depth() != depth
-        || (!shared && fmt.plane_count() != 1)
-    {
-        return Err(Unsupported("alpha dimensions, sampling or depth"));
+    if size(&alpha) != size(color) || (!shared && fmt.plane_count() != 1) {
+        return Err(Unsupported("alpha dimensions or sampling"));
     }
     if CODED_RANGE {
         alpha.color = None;
@@ -102,9 +99,17 @@ fn tiled_primary(index: &ImageIndex<'_>, id: Option<u32>) -> Result<bool> {
 }
 
 pub(super) fn premultiplied(index: &ImageIndex<'_>) -> bool {
+    // All callers resolved the primary first. For per-tile masks, grid_plane
+    // validates every reverse link and requires a uniform association, so
+    // checking the first colour tile suffices, even for reused tile IDs.
+    let primary = index.primary_id();
+    let first = index
+        .references()
+        .find(|r| r.from == primary && &r.kind == b"dimg")
+        .map(|r| r.to);
     index
         .references()
-        .any(|r| r.from == index.primary_id() && &r.kind == b"prem")
+        .any(|r| &r.kind == b"prem" && (r.from == primary || Some(r.from) == first))
 }
 
 pub(super) fn rgba8(
@@ -125,7 +130,14 @@ pub(super) fn rgba8(
     let mut rgba = heif_pixels::reserve_pixels(rgb.bytes.len() / 3 * 4)?;
     for (i, p) in rgb.bytes.chunks_exact(3).enumerate() {
         rgba.extend_from_slice(p);
-        rgba.push(mask.as_ref().map_or(255, |a| a.bytes[i]));
+        rgba.push(match &mask {
+            None => 255,
+            Some(a) if a.format.bit_depth() == 8 => a.bytes[i],
+            Some(a) => {
+                let value = u16::from_le_bytes([a.bytes[i * 2], a.bytes[i * 2 + 1]]);
+                a.format.rescale_alpha(value, rgb.format) as u8
+            }
+        });
     }
     Ok(Some(RgbaImage {
         width: rgb.width,
@@ -155,12 +167,12 @@ pub(super) fn wide(
             .chunks_exact_mut(8)
             .zip(mask.bytes.chunks_exact(step))
         {
-            let value = if step == 1 {
-                let v = u16::from(a[0]);
-                (v << 2) | (v >> 6)
+            let sample = if step == 1 {
+                u16::from(a[0])
             } else {
                 u16::from_le_bytes([a[0], a[1]])
             };
+            let value = mask.format.wide_alpha(sample, out.format);
             let word = if format == WideFormat::RgbaLe {
                 value.to_le_bytes()
             } else {

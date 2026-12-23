@@ -141,7 +141,8 @@ fn main() -> Result<(), Error> {
                 _ => return Err("unsupported gain channel count".into()),
             }
         }
-        "display-hdr" | "display-time" | "display-rgba" | "display-rgba-time" => {
+        "display-hdr" | "display-time" | "display-rgba" | "display-rgba-time"
+        | "display-rgba-prem" => {
             let options = IsoHdrOptions {
                 threads,
                 display_headroom_stops: Some(1.),
@@ -160,6 +161,11 @@ fn main() -> Result<(), Error> {
                         image.height,
                         image.rgba16_le.len()
                     );
+                } else if args[2] == "display-rgba-prem" {
+                    let bytes = image
+                        .into_premultiplied_rgba16_le()
+                        .map_err(|_| "invalid RGBA16")?;
+                    io::stdout().lock().write_all(&bytes)?;
                 } else if args[2] == "display-rgba" {
                     io::stdout().lock().write_all(&image.rgba16_le)?;
                 } else {

@@ -225,7 +225,8 @@ impl<'a> ImageCollection<'a> {
         self.assign(child_id, master_id, Role::Thumbnail)
     }
 
-    /// Attach one monochrome opacity plane with matching depth and geometry.
+    /// Attach one monochrome opacity plane with matching geometry.
+    /// Its sample depth is independent of the master.
     /// Set `premultiplied` only for already premultiplied colour samples.
     pub fn set_alpha(&mut self, child_id: u32, master_id: u32, premultiplied: bool) -> Result<()> {
         self.assign(child_id, master_id, |id| Role::Alpha(id, premultiplied))
@@ -284,7 +285,6 @@ impl<'a> ImageCollection<'a> {
             }
             Role::Alpha(..)
                 if image.layout.chroma != 0
-                    || image.layout.depth != master.layout.depth
                     || image.fields.ispe != master.fields.ispe
                     || image.fields.clap != master.fields.clap =>
             {

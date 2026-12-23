@@ -290,9 +290,6 @@ pub(super) fn with_alpha<T>(
         return consume(base, None, false);
     };
     let mut mask = decode(index, mask, threads, timing)?;
-    if mask.format.bit_depth() != base.format().bit_depth() {
-        return Err(Unsupported("alpha depth"));
-    }
     // libheif scales the transformed alpha to the transformed colour
     // dimensions, including when only the colour item is rotated.
     if (mask.width, mask.height) != (base.width(), base.height()) {

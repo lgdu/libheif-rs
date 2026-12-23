@@ -179,7 +179,8 @@ impl<'a> ImageIndex<'a> {
 
     // Some AVIF writers attach an alpha item to each colour tile instead
     // of declaring a separate grid. Use the same ordered dimg positions,
-    // extent budget and canvas descriptor for both planes.
+    // extent budget and canvas descriptor for both planes. All tiles must
+    // agree on whether colour is premultiplied.
     pub(super) fn grid_plane(&self, id: u32, tile_alpha: bool) -> Result<Grid<'a>> {
         let mut tiles = Vec::new();
         let mut primary = PrimaryItem::empty(id, *b"grid");
@@ -225,12 +226,16 @@ impl<'a> ImageIndex<'a> {
             let Some(pos) = positions(&order, target).next() else {
                 continue;
             };
-            if &edge.kind != b"auxl"
-                || id != self.primary_id()
+            let (mask, prem) = match &edge.kind {
+                b"auxl" => (edge.from, false),
+                b"prem" => (edge.to, true),
+                _ => return Err(Error::Unsupported("dependent grid tile")),
+            };
+            if id != self.primary_id()
                 || has_alpha
                 || &tiles[pos].kind != b"av01"
                 || self
-                    .item(edge.from)
+                    .item(mask)
                     .is_none_or(|v| v.protected || &v.kind != b"av01" || v.is_thumbnail)
             {
                 return Err(Error::Unsupported("dependent grid tile"));
@@ -239,10 +244,12 @@ impl<'a> ImageIndex<'a> {
                 masks
                     .try_reserve_exact(tiles.len())
                     .map_err(|_| Error::Limit)?;
-                masks.resize(tiles.len(), None);
+                masks.resize(tiles.len(), (None, None));
             }
             for i in positions(&order, target) {
-                if masks[i].replace(edge.from).is_some() {
+                let (auxiliary, associated) = &mut masks[i];
+                let slot = if prem { associated } else { auxiliary };
+                if slot.replace(mask).is_some() {
                     return Err(Error::Invalid("multiple tile auxiliaries"));
                 }
             }
@@ -251,8 +258,15 @@ impl<'a> ImageIndex<'a> {
             let mut ids = Vec::new();
             ids.try_reserve_exact(masks.len())
                 .map_err(|_| Error::Limit)?;
-            for (tile, mask) in tiles.iter_mut().zip(masks) {
+            let associated = masks[0].1.is_some();
+            for (tile, (mask, prem)) in tiles.iter_mut().zip(masks) {
                 let mask = mask.ok_or(Error::Unsupported("partial tile alpha"))?;
+                if prem.is_some_and(|id| id != mask) {
+                    return Err(Error::Invalid("premultiplied tile alpha reference"));
+                }
+                if prem.is_some() != associated {
+                    return Err(Error::Unsupported("mixed grid alpha association"));
+                }
                 if positions(&order, mask).next().is_some() {
                     return Err(Error::Invalid("alpha used as colour tile"));
                 }

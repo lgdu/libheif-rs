@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Compatibility with libavif's integer linear-light gain map output.
 //! Preserve each intermediate quantization, including the RGB10 base.
-use super::{DecodeError, HdrRgbaImage, IsoGainMapMetadata, Result, Unsupported, index, iso_item};
+use super::{
+    DecodeError, HdrRgbaImage, IsoGainMapMetadata, Result, Unsupported, alpha, index, iso_item,
+};
 use crate::{Format, alpha_grid, gain_scale, grid_format, iso_base, with_tile};
-use heif_pixels::{Output, PlaneView, reserve_pixels};
+use heif_pixels::{Output, PlaneView, reserve_pixels, unpremultiply_sample};
 
 /// Render a PQ AVIF like libavif's integer linear BT.2020 output, using
 /// 1..=64 workers and a nonnegative display headroom in stops. The display
@@ -19,6 +21,10 @@ use heif_pixels::{Output, PlaneView, reserve_pixels};
 /// conversion to RGB8. Neither rendition may have an ICC profile. The
 /// base cannot have a crop or orientation. Both headrooms are limited
 /// to 7 stops. A legacy limited-range alpha plane is expanded first.
+/// A `prem` base is unassociated at RGB10 before PQ linearisation using
+/// native alpha precision. Like libavif, zero associated coverage clears
+/// the base colour before gain offsets. A nonzero offset can thus leave
+/// hidden RGB in the returned straight pixels. Alpha uses float rounding.
 pub fn decode_iso_hdr_rgba_libavif(
     data: &[u8],
     threads: u32,
@@ -34,7 +40,6 @@ pub fn decode_iso_hdr_rgba_libavif(
         || !base.orientation.is_empty()
         || base.clean_aperture.is_some()
         || grid_format(&base)? != Format::I444p10
-        || alpha_grid::premultiplied(&index)
     {
         return Err(Unsupported("libavif PQ gain map layout"));
     }
@@ -45,6 +50,10 @@ pub fn decode_iso_hdr_rgba_libavif(
         .ok_or(DecodeError::Limit)? as usize;
     let tables = Tables::new(&item.metadata, display_headroom_stops)?;
     let alpha = alpha_grid::coded_coverage(&index, &mut base, threads)?;
+    let premultiplied = alpha_grid::premultiplied(&index);
+    if premultiplied && alpha.is_none() {
+        return Err(DecodeError::Invalid("missing prem alpha"));
+    }
     let gain = gain_scale::scale(&gain_scale::decode(item.image, threads)?, width, height)?;
     let mut rgba16_le = reserve_pixels(8 * size)?;
     rgba16_le.resize(8 * size, 0);
@@ -82,7 +91,14 @@ pub fn decode_iso_hdr_rgba_libavif(
                             plane(&view, 1, y)?,
                             plane(&view, 2, y)?,
                         ];
-                        tables.row(src, &gain[3 * i..3 * (i + w)], alpha.as_ref(), i, out);
+                        tables.row(
+                            src,
+                            &gain[3 * i..3 * (i + w)],
+                            alpha.as_ref(),
+                            premultiplied,
+                            i,
+                            out,
+                        );
                     }
                     Ok(())
                 })??;
@@ -133,14 +149,16 @@ const TO_2020: [[f64; 3]; 3] = [
     [0.0163914413972081, 0.08801326116899824, 0.8955952974337941],
 ];
 
-fn alpha16(code: u16, full_range: bool) -> u16 {
-    let mut v = u32::from(code);
-    if !full_range {
-        // Reproduce avifLimitedToFullY at native precision, including
-        // the intermediate rounding before expanding to 16 bits.
-        v = ((v.clamp(64, 940) - 64) * 1023 + 438) / 876;
+// Reproduce avifLimitedToFullY at native precision before expanding
+// coverage or unassociating colour.
+fn full_alpha(code: u16, depth: u8, full_range: bool) -> u16 {
+    if full_range {
+        return code;
     }
-    ((v * 65535 + 511) / 1023) as u16
+    let min = 16u32 << (depth - 8);
+    let max = 235u32 << (depth - 8);
+    let v = u32::from(code).clamp(min, max) - min;
+    ((v * ((1 << depth) - 1) + (max - min) / 2) / (max - min)) as u16
 }
 
 struct Tables {
@@ -202,6 +220,7 @@ impl Tables {
         src: [&[u8]; 3],
         gain: &[u8],
         alpha: Option<&Output>,
+        premultiplied: bool,
         start: usize,
         out: &mut [u8],
     ) {
@@ -213,6 +232,11 @@ impl Tables {
             .zip(gain.chunks_exact(3))
             .enumerate()
         {
+            let (a, depth) = alpha.map_or((1023, 10), |plane| {
+                let depth = plane.format.bit_depth();
+                let code = alpha::sample(plane, start + i);
+                (full_alpha(code, depth, plane.color.full_range), depth)
+            });
             let sample = |p: &[u8]| u16::from_ne_bytes([p[2 * i], p[2 * i + 1]]) as f32;
             let y = sample(src[0]) / 1023.;
             let u = (sample(src[1]) - 512.) / 1023.;
@@ -224,21 +248,26 @@ impl Tables {
             ];
             let mut linear = [0.; 3];
             for c in 0..3 {
-                let k = (rgb[c].clamp(0., 1.) * 1023. + 0.5) as usize;
+                let k = (rgb[c].clamp(0., 1.) * 1023. + 0.5) as u16;
+                let k = if premultiplied {
+                    unpremultiply_sample(k, a, 1023, (1 << depth) - 1)
+                } else {
+                    k
+                };
                 linear[c] = f64::from(
-                    (self.light[k] + self.base[c]) * self.factor[c][g[c] as usize] - self.alt[c],
+                    (self.light[k as usize] + self.base[c]) * self.factor[c][g[c] as usize]
+                        - self.alt[c],
                 );
             }
             for (pair, [r, g, b]) in dst.chunks_exact_mut(2).zip(TO_2020) {
                 let x = (r * linear[0] + g * linear[1] + b * linear[2]) as f32;
                 pair.copy_from_slice(&((x * 65535. + 0.5) as u16).to_le_bytes());
             }
-            let a = alpha.map_or(u16::MAX, |a| {
-                let j = 2 * (start + i);
-                let code = u16::from_le_bytes([a.bytes[j], a.bytes[j + 1]]);
-                alpha16(code, a.color.full_range)
-            });
-            dst[6..].copy_from_slice(&a.to_le_bytes());
+            // Native libavif stores coverage in float between RGBA10 and
+            // RGBA16. For example, code 820 rounds up to 52531 here.
+            let coverage = f32::from(a) / f32::from((1u16 << depth) - 1);
+            let a16 = (coverage * 65535. + 0.5) as u16;
+            dst[6..].copy_from_slice(&a16.to_le_bytes());
         }
     }
 }
@@ -288,7 +317,15 @@ mod tests {
     }
 
     #[test]
-    fn old_alpha_range_is_expanded_at_ten_bits_first() {
+    fn old_alpha_range_is_expanded_at_native_depth_first() {
+        for depth in [8, 10, 12] {
+            let shift = depth - 8;
+            let max = (1 << depth) - 1;
+            assert_eq!(full_alpha(16 << shift, depth, false), 0);
+            assert_eq!(full_alpha(235 << shift, depth, false), max);
+            assert_eq!(full_alpha(max, depth, true), max);
+        }
+        let alpha16 = |code, full| alpha::expand(full_alpha(code, 10, full), 10);
         assert_eq!(alpha16(0, false), 0);
         assert_eq!(alpha16(64, false), 0);
         assert_eq!(alpha16(502, false), alpha16(512, true));
@@ -301,12 +338,60 @@ mod tests {
     }
 
     #[test]
+    fn pq_unassociation_uses_the_mask_precision_before_table_lookup() {
+        let tables = Tables::new(&reverse(), 3.).unwrap();
+        let y = 117u16.to_ne_bytes();
+        let uv = 512u16.to_ne_bytes();
+        for (format, code) in [
+            (Format::I400, 129u16),
+            (Format::I400p10, 501),
+            (Format::I400p12, 1893),
+        ] {
+            let depth = format.bit_depth();
+            for full_range in [true, false] {
+                let alpha = Output {
+                    width: 1,
+                    height: 1,
+                    bytes: code.to_le_bytes()[..format.bytes_per_sample()].to_vec(),
+                    color: heif_core::Nclx {
+                        primaries: 2,
+                        transfer: 2,
+                        matrix: 2,
+                        full_range,
+                    },
+                    format,
+                };
+                let mut actual = [0; 8];
+                tables.row([&y, &uv, &uv], &[0; 3], Some(&alpha), true, 0, &mut actual);
+                let max = f64::from((1u16 << depth) - 1);
+                let a = if full_range {
+                    f64::from(code)
+                } else {
+                    ((f64::from(code) / f64::from(1u16 << (depth - 8)) - 16.) * max / 219.).round()
+                };
+                let straight = ((117. * max / a).round() as u16).to_ne_bytes();
+                let mut expected = [0; 8];
+                tables.row(
+                    [&straight, &uv, &uv],
+                    &[0; 3],
+                    None,
+                    false,
+                    0,
+                    &mut expected,
+                );
+                expected[6..].copy_from_slice(&((65535. * a / max).round() as u16).to_le_bytes());
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
     fn pq_black_and_peak_clip_at_sdr_white_with_opaque_alpha() {
         let t = Tables::new(&reverse(), 3.).unwrap();
         let luma = [0u16, 1023].map(u16::to_ne_bytes).concat();
         let uv = 512u16.to_ne_bytes().repeat(2);
         let mut out = [0; 16];
-        t.row([&luma, &uv, &uv], &[255; 6], None, 0, &mut out);
+        t.row([&luma, &uv, &uv], &[255; 6], None, false, 0, &mut out);
         assert_eq!(&out[..6], &[0; 6]);
         assert_eq!(&out[6..], &[255; 10]);
     }

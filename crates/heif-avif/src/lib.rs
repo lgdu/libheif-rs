@@ -19,7 +19,11 @@
 //! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
 //! Use [`decode_planar_with_alpha`] for native alpha and [`decode_wide_rgba`]
 //! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
-//! `encode_rgba_with_options` and `encode_planar_with_alpha`.
+//! `encode_rgba_with_options`, `encode_planar_with_alpha` and
+//! `encode_planar_with_alpha_depth` for independent 8/10/12-bit coverage.
+//! Use [`RgbaImage::convert_alpha`] or [`WideImage::convert_alpha`] to switch
+//! between straight and premultiplied codes after decoding. Native planes
+//! retain the original values and each plane's own precision.
 
 use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
@@ -34,7 +38,8 @@ mod encode_rgba;
 mod encoder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::{
-    encode_planar_with_alpha, encode_rgba, encode_rgba_with_options, encode_rgba_with_threads,
+    encode_planar_with_alpha, encode_planar_with_alpha_depth, encode_rgba,
+    encode_rgba_with_options, encode_rgba_with_threads,
 };
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
@@ -54,6 +59,21 @@ pub use hdr::{
     decode_iso_hdr_rgba, decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_with_options,
     decode_iso_hdr_rgba_with_threads, decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
+
+impl HdrRgbaImage {
+    /// Consume the straight linear image and return little-endian RGBA16
+    /// premultiplied in place. Keep the original dimensions and headroom
+    /// alongside these bytes. Alpha itself is independent of HDR headroom.
+    pub fn into_premultiplied_rgba16_le(mut self) -> Result<Vec<u8>, PixelError> {
+        if WideFormat::RgbaLe.required_bytes(self.width, self.height) != Some(self.rgba16_le.len())
+        {
+            return Err(PixelError::Layout);
+        }
+        AlphaMode::Straight.convert_rgba16_le(&mut self.rgba16_le, AlphaMode::Premultiplied)?;
+        Ok(self.rgba16_le)
+    }
+}
+
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
@@ -67,13 +87,14 @@ pub use encoder::{
     encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
     encode_with_threads,
 };
-pub use heif_pixels::{AlphaImage, RgbaImage};
+pub use heif_pixels::{AlphaImage, AlphaMode, RgbaImage};
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 pub use rgba::{
     decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_wide_rgba,
     decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
-    decode_planar_with_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
+    decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
+    decode_planar_with_native_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
     decode_wide_rgba, decode_wide_rgba_with_threads, with_decoded_alpha_planes,
     with_decoded_alpha_planes_with_threads,
 };

@@ -2,8 +2,8 @@
 //! Full-colour gain maps. The map is a data texture. Its decoded RGB
 //! samples are interpolated in the encoded domain, with no display TRC.
 use super::{
-    Compose, Compositor, IsoGainMapMetadata, Result, Transform, Unsupported, gain_pixels, index,
-    iso_item, render_hdr,
+    Base, Compose, Compositor, IsoGainMapMetadata, Result, Transform, Unsupported, gain_pixels,
+    index, iso_item,
 };
 use crate::HdrImage;
 mod pairs;
@@ -52,12 +52,12 @@ pub(super) fn decode(item: heif_core::IsoGainMap<'_>, threads: u32) -> Result<Rg
 }
 
 pub(super) fn compose(
-    grid: heif_core::Grid<'_>,
+    base: Base<'_>,
     mut map: RgbGainMap,
     m: &IsoGainMapMetadata,
-    threads: u32,
     display: super::Display,
 ) -> Result<HdrImage> {
+    let grid = &base.grid;
     let layout = Transform::new(&grid.orientation);
     let size = layout.axes(grid.width as usize, grid.height as usize);
     let headroom = display.stops.exp2() as f32;
@@ -65,10 +65,10 @@ pub(super) fn compose(
         Colour::validate(&map, m, size)?;
         let compositor =
             super::precise::Precise::new(&map.rgb, (map.width, map.height), size, m, display);
-        return render_hdr(grid, threads, headroom, &compositor);
+        return base.srgb(headroom, &compositor);
     }
     let compositor = Colour::new(&mut map, m, size, display)?;
-    render_hdr(grid, threads, headroom, &compositor)
+    base.srgb(headroom, &compositor)
 }
 
 struct Curve {

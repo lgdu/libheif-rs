@@ -56,6 +56,7 @@ pub fn decode_depth(data: &[u8], master_id: u32) -> Result<PlanarImage, DecodeEr
 }
 
 /// Decode an 8-bit primary picture with an optional same-codec alpha image.
+/// Higher-depth alpha is reduced to its most significant eight bits.
 /// Missing alpha yields 255. Premultiplied samples are returned as stored.
 pub fn decode_rgba(data: &[u8]) -> Result<RgbaImage, DecodeError> {
     decode_rgba_with_threads(data, 1)
@@ -109,7 +110,9 @@ fn rgba8(
         .map_err(DecodeError::from)
 }
 
-/// Decode an image with a same-depth, same-size monochrome alpha auxiliary.
+/// Decode an image with a same-size monochrome alpha auxiliary. The color
+/// and coverage planes each retain their native depth. Use
+/// [`AlphaImage::alpha_bit_depth`] to interpret the coverage bytes.
 /// This operation requires a stored alpha plane. For an opaque image use
 /// [`super::decode_planar`]. No alpha premultiplication is performed.
 pub fn decode_planar_with_alpha(data: &[u8]) -> Result<AlphaImage, DecodeError> {
@@ -170,9 +173,6 @@ fn owned_alpha(
     // An owned output needs only one live decoder at a time. Finishing
     // color first also allows the allocator to reuse its decoder workspace.
     let (color, alpha) = super::owned_frames(color, mask, threads, timing)?;
-    if alpha.format.bit_depth() != color.format.bit_depth() {
-        return Err(DecodeError::Unsupported("alpha depth"));
-    }
     if (alpha.width, alpha.height) != (color.width, color.height) {
         return Err(DecodeError::Unsupported("alpha dimensions"));
     }
@@ -182,14 +182,17 @@ fn owned_alpha(
     Ok(AlphaImage {
         color,
         alpha: alpha.bytes,
+        alpha_bit_depth: alpha.format.bit_depth(),
         premultiplied,
     })
 }
 
-/// Decode the same bytes as [`decode_planar_with_alpha`] into reusable slices.
+/// Decode color and coverage into reusable slices at the color bit depth.
 /// Returns the color layout and the stored premultiplication flag. Alpha uses
-/// one full-resolution sample per pixel at the color depth. Both outputs use
-/// little-endian words for 10- and 12-bit samples.
+/// one full-resolution sample per pixel. Extra low bits are discarded and
+/// missing low bits are filled by repeating the most significant bits.
+/// Both outputs use little-endian words for 10- and 12-bit samples.
+/// To preserve a different alpha depth, use [`decode_planar_with_native_alpha_into`].
 ///
 /// Both slices stay unchanged on failure. [`DecodeError::OutputTooSmall`]
 /// reports the required bytes for the first short slice, checking color first.
@@ -220,25 +223,80 @@ pub fn run_planar_into(
     timing: Option<&mut Timing>,
 ) -> Result<(PlanarInfo, bool), DecodeError> {
     run_borrowed(data, threads, timing, |view, mask, premultiplied| {
-        // The adapters validate every plane's layout before lending either
-        // view. Check both destinations before copying the first visible row.
-        for (required, available) in [
-            (view.byte_len(), color.len()),
-            (mask.byte_len(), alpha.len()),
-        ] {
-            if available < required {
-                return Err(DecodeError::OutputTooSmall { required });
+        let format = view.format();
+        let sample_bytes = format.bytes_per_sample();
+        let alpha_len = (view.width() * view.height()) as usize * sample_bytes;
+        check_capacity(view.byte_len(), alpha_len, color, alpha)?;
+        let info = view.copy_into(color)?;
+        if mask.format().bit_depth() == format.bit_depth() {
+            mask.copy_into(alpha)?;
+        } else {
+            let stride = view.width() as usize * sample_bytes;
+            for (y, dst) in alpha[..alpha_len].chunks_exact_mut(stride).enumerate() {
+                let row = mask.row(0, y).ok_or(DecodeError::Invalid("alpha row"))?;
+                let src = row.chunks_exact(mask.format().bytes_per_sample());
+                for (target, source) in dst.chunks_exact_mut(sample_bytes).zip(src) {
+                    let sample = match source {
+                        [v] => u16::from(*v),
+                        _ => u16::from_ne_bytes([source[0], source[1]]),
+                    };
+                    let code = mask.format().rescale_alpha(sample, format);
+                    target.copy_from_slice(&code.to_le_bytes()[..sample_bytes]);
+                }
             }
         }
-        let info = view.copy_into(color)?;
-        mask.copy_into(alpha)?;
         Ok((info, premultiplied))
     })?
 }
 
+/// Write the exact pixels of [`decode_planar_with_alpha`] into reusable slices.
+/// Returns separate native color and alpha layouts and the stored
+/// premultiplication flag. High-depth samples use little-endian words.
+/// Both slices stay unchanged on failure and unused tails remain untouched.
+pub fn decode_planar_with_native_alpha_into(
+    data: &[u8],
+    color: &mut [u8],
+    alpha: &mut [u8],
+) -> Result<(PlanarInfo, PlanarInfo, bool), DecodeError> {
+    decode_planar_with_native_alpha_into_and_threads(data, color, alpha, 1)
+}
+
+/// Like [`decode_planar_with_native_alpha_into`], using 1 to 64 threads per decoder.
+pub fn decode_planar_with_native_alpha_into_and_threads(
+    data: &[u8],
+    color: &mut [u8],
+    alpha: &mut [u8],
+    threads: u32,
+) -> Result<(PlanarInfo, PlanarInfo, bool), DecodeError> {
+    with_decoded_alpha_planes_with_threads(data, threads, |view, mask, premultiplied| {
+        check_capacity(view.byte_len(), mask.byte_len(), color, alpha)?;
+        Ok((
+            view.copy_into(color)?,
+            mask.copy_into(alpha)?,
+            premultiplied,
+        ))
+    })?
+}
+
+// Adapters validate both layouts before lending either view. Check both
+// destinations before copying any row, reporting the color requirement first.
+fn check_capacity(
+    color_len: usize,
+    alpha_len: usize,
+    color: &[u8],
+    alpha: &[u8],
+) -> Result<(), DecodeError> {
+    for (required, available) in [(color_len, color.len()), (alpha_len, alpha.len())] {
+        if available < required {
+            return Err(DecodeError::OutputTooSmall { required });
+        }
+    }
+    Ok(())
+}
+
 /// Borrow the native color and coverage planes while both decoders are
 /// alive. The final argument indicates premultiplication. The views use
-/// native byte order and cannot escape the callback.
+/// native byte order, may have different depths and cannot escape the callback.
 pub fn with_decoded_alpha_planes<T>(
     data: &[u8],
     consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
@@ -289,7 +347,8 @@ fn with_native_alpha<T>(
 
 /// Decode to RGBA words with the stored premultiplication flag. Choose
 /// [`WideFormat::RgbaLe`] or [`WideFormat::RgbaBe`]. Opaque images get full
-/// coverage. 8-bit inputs expand to 10 bits; 10/12-bit inputs keep their depth.
+/// coverage. Alpha follows the color depth before packing. 8-bit inputs
+/// expand to 10 bits and 10/12-bit inputs keep their depth.
 pub fn decode_wide_rgba(data: &[u8], format: WideFormat) -> Result<(WideImage, bool), DecodeError> {
     decode_wide_rgba_with_threads(data, format, 1)
 }
@@ -408,9 +467,6 @@ fn with_alpha<T>(
         if let Some(alpha) = alpha {
             with_coded(alpha, threads, aux_timer, |mask| {
                 let a = mask.view();
-                if a.format().bit_depth() != view.format().bit_depth() {
-                    return Err(Unsupported("alpha depth"));
-                }
                 if (a.width(), a.height()) != (view.width(), view.height()) {
                     return Err(Unsupported("alpha dimensions"));
                 }
@@ -442,6 +498,91 @@ mod tests {
             .unwrap();
         let offset = ty.as_ptr().addr() - data.as_ptr().addr();
         data[offset + ty.len() - 1] = b'x';
+    }
+
+    #[test]
+    fn mixed_alpha_preserves_native_planes_and_respects_output_capacity() {
+        use crate::{AlphaOptions, encode_planar_with_alpha_depth};
+        use Format::{I400, I400p10, I400p12, I420, I420p10, I420p12};
+        for (format, mask) in [
+            (I420, I400p10),
+            (I420, I400p12),
+            (I420p10, I400),
+            (I420p10, I400p12),
+            (I420p12, I400),
+            (I420p12, I400p10),
+        ] {
+            // Include an aligned high-depth color picture whose decoder
+            // scratch allocation cannot be reused for an 8-bit alpha plane.
+            let (width, height) = if (format, mask) == (I420p10, I400) {
+                (512, 256)
+            } else {
+                (64, 64)
+            };
+            let source = PlanarImage {
+                width,
+                height,
+                source_color: heif_pixels::ENCODE_COLOR,
+                format,
+                bytes: vec![0; PlanarInfo::required_bytes(width, height, format).unwrap()],
+            };
+            let depth = mask.bit_depth();
+            let max = (1u16 << depth) - 1;
+            let samples = (0..width * height).map(|i| i as u16 & max);
+            let pack = |v: u16, f: Format| v.to_le_bytes().into_iter().take(f.bytes_per_sample());
+            let native: Vec<_> = samples.clone().flat_map(|v| pack(v, mask)).collect();
+            let options = AlphaOptions {
+                threads: Some(1),
+                premultiplied: depth > format.bit_depth(),
+                ..AlphaOptions::new(EncodeMode::Lossless)
+            };
+            let data = encode_planar_with_alpha_depth(&source, &native, depth, options).unwrap();
+            let decoded = decode_planar_with_alpha(&data).unwrap();
+            assert_eq!(decoded.alpha_bit_depth, depth);
+            assert_eq!(decoded.alpha, native);
+            assert_eq!(decoded.color.bytes, source.bytes);
+            assert_eq!(decoded.premultiplied, options.premultiplied);
+
+            let mut color = vec![0xa5; source.bytes.len() + 1];
+            let mut alpha = vec![0xa5; native.len() + 1];
+            let short = &mut alpha[..native.len() - 1];
+            assert_eq!(
+                decode_planar_with_native_alpha_into(&data, &mut color, short).unwrap_err(),
+                DecodeError::OutputTooSmall {
+                    required: native.len()
+                }
+            );
+            assert!(color.iter().chain(&alpha).all(|&v| v == 0xa5));
+            let (c, a, prem) =
+                decode_planar_with_native_alpha_into_and_threads(&data, &mut color, &mut alpha, 2)
+                    .unwrap();
+            assert_eq!(
+                (c.format, a.format, prem),
+                (format, mask, options.premultiplied)
+            );
+            assert_eq!(color[..c.byte_len], source.bytes);
+            assert_eq!(alpha[..a.byte_len], native);
+            assert_eq!((color[c.byte_len], alpha[a.byte_len]), (0xa5, 0xa5));
+
+            let matched: Vec<_> = samples
+                .flat_map(|v| pack(mask.rescale_alpha(v, format), format))
+                .collect();
+            let mut alpha = vec![0x37; matched.len() + 1];
+            color.fill(0x37);
+            assert_eq!(
+                decode_planar_with_alpha_into(&data, &mut color, &mut alpha[..matched.len() - 1])
+                    .unwrap_err(),
+                DecodeError::OutputTooSmall {
+                    required: matched.len()
+                }
+            );
+            assert!(color.iter().chain(&alpha).all(|&v| v == 0x37));
+            let (info, prem) =
+                decode_planar_with_alpha_into(&data, &mut color, &mut alpha).unwrap();
+            assert_eq!((info, prem), (c, options.premultiplied));
+            assert_eq!(alpha[..matched.len()], matched);
+            assert_eq!((color[c.byte_len], alpha[matched.len()]), (0x37, 0x37));
+        }
     }
 
     #[test]

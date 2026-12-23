@@ -12,7 +12,11 @@
 //! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
 //! Use [`decode_planar_with_alpha`] for native alpha and [`decode_wide_rgba`]
 //! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
-//! `encode_rgba_with_options` and `encode_planar_with_alpha`.
+//! `encode_rgba_with_options`, `encode_planar_with_alpha` and
+//! `encode_planar_with_alpha_depth` for independent 8/10/12-bit coverage.
+//! Use [`RgbaImage::convert_alpha`] or [`WideImage::convert_alpha`] to switch
+//! between straight and premultiplied codes after decoding. Native planes
+//! retain the original values and each plane's own precision.
 
 use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
@@ -25,7 +29,8 @@ mod encode_rgba;
 mod encoder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::{
-    encode_planar_with_alpha, encode_rgba, encode_rgba_with_options, encode_rgba_with_threads,
+    encode_planar_with_alpha, encode_planar_with_alpha_depth, encode_rgba,
+    encode_rgba_with_options, encode_rgba_with_threads,
 };
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
@@ -67,11 +72,12 @@ mod hevc;
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
-pub use heif_pixels::{AlphaImage, RgbaImage};
+pub use heif_pixels::{AlphaImage, AlphaMode, RgbaImage};
 pub use rgba::{
     decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_wide_rgba,
     decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
-    decode_planar_with_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
+    decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
+    decode_planar_with_native_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
     decode_wide_rgba, decode_wide_rgba_with_threads, with_decoded_alpha_planes,
     with_decoded_alpha_planes_with_threads,
 };

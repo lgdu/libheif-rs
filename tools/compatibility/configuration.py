@@ -63,11 +63,11 @@ def option_field(group, owner, name, text, origin):
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"
-                "单张同编码、同尺寸、同位深的单色 Alpha。ImageCollection::set_alpha 可另绑定已编码的单色图，"
+                "单张同编码、同尺寸、位深独立的单色 Alpha。ImageCollection::set_alpha 可另绑定已编码的单色图，"
                 "detach 只解除关联，保留该图片。丢弃 Alpha 须改用不透明编码入口，缺通用开关")
         evidence, check = ALPHA + " " + RELATIONSHIPS, "局部验证"
     if (owner, name) == ("heif_color_conversion_options_ext", "alpha_composition_mode"):
-        note = "decode_rgba、decode_wide_rgba 和原生平面保留 Alpha 和 prem 标记，不做背景合成，未提供混合模式选择器"
+        note = "decode_rgba、decode_wide_rgba 和原生平面保留 Alpha 和 prem 标记，convert_alpha 可显式转换关联方式，缺纯色、棋盘格背景合成选择器"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = ("8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，有损仅在码流标记色彩。"
@@ -237,7 +237,7 @@ def encoder_parameters(data):
             if backend in ("aom", "x265") and name in ("chroma", "lossless"):
                 note = {
                     "chroma": "8/10/12 位原生输入保留单色、4:2:0、4:2:2 或 4:4:4。RGB8 有损转 4:2:0，"
-                              "无损转 4:4:4 GBR。RGBA8 和原生平面可另写同位深单色 Alpha，缺独立采样选项",
+                              "无损转 4:4:4 GBR。RGBA8 和原生平面可另写单色 Alpha，encode_planar_with_alpha_depth 可独立指定位深，缺独立采样选项",
                     "lossless": "支持 RGB8、RGBA8 和 8/10/12 位单色、4:2:0、4:2:2、4:4:4 平面无损。"
                                 "可单独设置 Alpha 无损，尚无通用参数反射",
                 }[name]
@@ -262,9 +262,9 @@ def encoder_parameters(data):
 
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
-                "RGBA8 和原生平面可写单张同编码、同尺寸、同位深的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式")
+                "RGBA8 和原生平面可写单张同编码、同尺寸、位深独立的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
-                "单张同编码、同尺寸、同位深的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。"
+                "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源")
     reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA + " " + ALPHA_BENCH
     decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
@@ -282,8 +282,8 @@ def codecs(data):
                                       decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
                                       "benchmarks/libheif/check_heic444.py crates/native/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
         ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile。独立 AVIF 支持裁剪、旋转和镜像。AVIF Grid 支持 RGB8、宽通道、独立 Alpha 和并行图块。"
-                                 "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16，decode_iso_hdr_rgba_with_options 保留直通 Alpha。decode_iso_hdr_rgba_libavif 支持特定 PQ 4:4:4 底图与 I420 增益图的整型线性合成",
-                                 decode_reports + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv crates/heif-avif/tests/alpha.rs crates/native/hdr/rgb10.rs benchmarks/avif-gain/public.py " + AVIF_GAIN),
+                                 "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16，decode_iso_hdr_rgba_with_options 支持直通与预乘输入，保留独立位深的 Alpha。decode_iso_hdr_rgba_libavif 支持特定 PQ 4:4:4 底图与 I420 增益图的整型线性合成",
+                                 decode_reports + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv crates/heif-avif/tests/alpha.rs crates/native/hdr/rgb10.rs benchmarks/avif-gain/public.py " + AVIF_GAIN),
         ("AVIF", "编码", "libaom"): (encoding + "。encode_iso_gain_map 支持 ISO 21496-1 的单图或分块 SDR 底图及 10 位 PQ、HLG 反向单图。"
                                  "主图与增益图可独立设置质量或无损模式",
                                  reports + " crates/heif-avif/tests/encode.rs crates/heif-avif/src/aom.c " + AVIF_GAIN),
