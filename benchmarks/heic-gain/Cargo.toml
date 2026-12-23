@@ -1,0 +1,21 @@
+[workspace]
+[package]
+name = "heic-gain"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+oppo = ["heif-heic/oppo"]
+
+[dependencies]
+heif-core = { path = "../../crates/heif-core" }
+heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }
+
+[[bin]]
+name = "encode-rust"
+path = "encode.rs"
+
+[[bin]]
+name = "decode-rust"
+path = "../heic-iso/src/decode.rs"

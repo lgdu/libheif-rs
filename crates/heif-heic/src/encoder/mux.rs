@@ -82,6 +82,7 @@ pub(super) fn heic(
         Color::Implicit => image.mux(width, height),
         Color::Identity => image.mux_with_color(width, height, format.bit_depth(), 0),
         Color::Planar => image.mux_planar(width, height, format.bit_depth(), format.chroma_id()),
+        Color::Hdr(transfer) => image.mux_hdr10(width, height, transfer),
     }
     .map_err(|err| match err {
         ItemError::Limit => Limit,

@@ -44,6 +44,27 @@ pub fn rgb_to_i420(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelErr
     tight::<3>(rgb, width, height)
 }
 
+/// Convert an even-sized RGB8 tile starting at the first byte of `rgb`.
+/// `source_stride` is the distance in bytes between successive row starts.
+/// The last row needs only the visible pixels. Ignore any trailing bytes.
+#[doc(hidden)]
+pub fn rgb_to_i420_strided(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    source_stride: usize,
+) -> Result<I420, PixelError> {
+    convert::<3>(
+        rgb,
+        width,
+        height,
+        width,
+        height,
+        false,
+        Some(source_stride),
+    )
+}
+
 /// Convert packed RGBA8 directly, leaving opacity to the auxiliary encoder.
 #[doc(hidden)]
 pub fn rgba_to_i420(rgba: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
@@ -52,7 +73,7 @@ pub fn rgba_to_i420(rgba: &[u8], width: u32, height: u32) -> Result<I420, PixelE
 
 fn tight<const BPP: usize>(rgb: &[u8], width: u32, height: u32) -> Result<I420, PixelError> {
     let even = |n: u32| n.checked_next_multiple_of(2).ok_or(PixelError::Limit);
-    convert::<BPP>(rgb, width, height, even(width)?, even(height)?, false)
+    convert::<BPP>(rgb, width, height, even(width)?, even(height)?, false, None)
 }
 
 /// Convert directly into a larger even I420 surface. Replicate the last
@@ -64,7 +85,7 @@ pub fn rgb_to_i420_padded(
     stride: u32,
     rows: u32,
 ) -> Result<I420, PixelError> {
-    convert::<3>(rgb, width, height, stride, rows, true)
+    convert::<3>(rgb, width, height, stride, rows, true, None)
 }
 
 /// As [`rgb_to_i420_padded`], skipping the opacity byte of each RGBA8 pixel.
@@ -76,7 +97,7 @@ pub fn rgba_to_i420_padded(
     stride: u32,
     rows: u32,
 ) -> Result<I420, PixelError> {
-    convert::<4>(rgba, width, height, stride, rows, true)
+    convert::<4>(rgba, width, height, stride, rows, true, None)
 }
 
 fn convert<const BPP: usize>(
@@ -86,6 +107,7 @@ fn convert<const BPP: usize>(
     stride: u32,
     rows: u32,
     extend: bool,
+    source_stride: Option<usize>,
 ) -> Result<I420, PixelError> {
     if width == 0 || height == 0 || stride.checked_mul(rows).ok_or(PixelError::Limit)? > MAX_PIXELS
     {
@@ -95,7 +117,16 @@ fn convert<const BPP: usize>(
         return Err(PixelError::Layout);
     }
     let (w, h) = (width as usize, height as usize);
-    if rgb.len() != w * h * BPP {
+    let row_bytes = w * BPP;
+    let pitch = source_stride.unwrap_or(row_bytes);
+    let required = (h - 1)
+        .checked_mul(pitch)
+        .and_then(|n| n.checked_add(row_bytes))
+        .ok_or(PixelError::Limit)?;
+    if pitch < row_bytes
+        || rgb.len() < required
+        || (source_stride.is_none() && rgb.len() != required)
+    {
         return Err(PixelError::Layout);
     }
     let stride = stride as usize;
@@ -114,9 +145,10 @@ fn convert<const BPP: usize>(
     let (u, v) = uv.split_at_mut(luma / 4);
     #[cfg(target_arch = "x86_64")]
     let simd = std::is_x86_feature_detected!("avx2");
-    for (pair, rows) in rgb.chunks(w * BPP * 2).enumerate() {
-        let (a, rest) = rows.split_at(w * BPP);
-        let b = if rest.is_empty() { a } else { rest };
+    let row = |i: usize| &rgb[i * pitch..][..row_bytes];
+    for pair in 0..h.div_ceil(2) {
+        let a = row(pair * 2);
+        let b = row((pair * 2 + 1).min(h - 1));
         let (top, bottom) = y[pair * stride * 2..][..stride * 2].split_at_mut(stride);
         let offset = pair * (stride / 2);
         let cb = &mut u[offset..offset + stride / 2];
@@ -204,6 +236,47 @@ mod tests {
         assert!(rgb_to_i420(&rgb, 3, 2).is_err());
         assert!(rgb_to_i420(&[], 0, 1).is_err());
         assert!(rgb_to_i420(&[], u32::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn strided_rgb_tiles_match_packed_pixels() {
+        for w in [2, 14, 16, 18, 64, 66, 130] {
+            let h = 6;
+            let row = w * 3;
+            for pitch in [row, row + 5, row * 2] {
+                let len = (h - 1) * pitch + row;
+                let data: Vec<u8> = (0..len + 19).map(|i| (i * 73 + i / 13) as u8).collect();
+                let tile = &data[7..];
+                let packed: Vec<_> = tile[..len]
+                    .chunks(pitch)
+                    .flat_map(|line| &line[..row])
+                    .copied()
+                    .collect();
+                let expected = rgb_to_i420(&packed, w as u32, h as u32).unwrap();
+                let convert = |src: &[u8]| rgb_to_i420_strided(src, w as u32, h as u32, pitch);
+                for src in [&tile[..len], tile] {
+                    assert_eq!(convert(src).unwrap().as_bytes(), expected.as_bytes());
+                }
+                assert!(convert(&tile[..len - 1]).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn strided_rgb_rejects_bad_dimensions_and_pitch() {
+        for (w, h, pitch) in [
+            (0, 2, 6),
+            (2, 0, 6),
+            (1, 2, 6),
+            (2, 1, 6),
+            (2, 2, 5),
+            (2, 2, usize::MAX),
+            (2, 4, usize::MAX / 2),
+        ] {
+            assert!(rgb_to_i420_strided(&[0; 24], w, h, pitch).is_err());
+        }
+        assert!(rgb_to_i420(&[0; 13], 2, 2).is_err());
+        assert!(rgb_to_i420_padded(&[0; 13], 2, 2, 4, 4).is_err());
     }
 
     #[test]

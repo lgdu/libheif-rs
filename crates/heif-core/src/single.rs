@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO BMFF writer for a single opaque 8/10/12-bit primary item.
-use crate::{FileType, ItemError};
+use crate::{FileType, ItemError, Nclx};
+
+fn full_range(matrix: u16) -> Nclx {
+    Nclx {
+        primaries: 1,
+        transfer: 13,
+        matrix,
+        full_range: true,
+    }
+}
 
 struct Writer(Vec<u8>);
 impl Writer {
@@ -93,6 +102,28 @@ impl<'a> SingleImage<'a> {
         self.with_pixel_aspect_ratio(1, 1)
             .mux_planar(width, height, depth, chroma)
     }
+
+    /// Wrap a 10-bit 4:2:0 HEVC picture in a limited-range BT.2020
+    /// container with PQ (16) or HLG (18). The caller must set the same
+    /// colour description in the bitstream's video usability information.
+    pub fn mux_hdr10(self, width: u32, height: u32, transfer: u16) -> Result<Vec<u8>, ItemError> {
+        let Self::Heic { config, .. } = &self else {
+            return Err(ItemError::Invalid("expected HEVC"));
+        };
+        if !matches!(transfer, 16 | 18)
+            || (config[16] & 3, config[17] & 7, config[18] & 7) != (1, 2, 2)
+        {
+            return Err(ItemError::Invalid("unsupported HDR encoding profile"));
+        }
+        let profile = Nclx {
+            primaries: 9,
+            transfer,
+            matrix: 9,
+            full_range: false,
+        };
+        self.with_pixel_aspect_ratio(1, 1)
+            .write(width, height, 10, 1, Some(profile))
+    }
 }
 
 impl SingleImageWriter<'_> {
@@ -117,7 +148,7 @@ impl SingleImageWriter<'_> {
             height,
             depth,
             if matrix == 0 { 3 } else { 1 },
-            Some(matrix),
+            Some(full_range(matrix)),
         )
     }
 
@@ -132,7 +163,7 @@ impl SingleImageWriter<'_> {
         if !matches!(depth, 8 | 10 | 12) || chroma > 3 {
             return Err(ItemError::Invalid("unsupported planar encoding profile"));
         }
-        self.write(width, height, depth, chroma, Some(6))
+        self.write(width, height, depth, chroma, Some(full_range(6)))
     }
 
     fn write(
@@ -141,7 +172,7 @@ impl SingleImageWriter<'_> {
         height: u32,
         depth: u8,
         chroma: u8,
-        matrix: Option<u16>,
+        color: Option<Nclx>,
     ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
         let mono = chroma == 0;
@@ -208,7 +239,7 @@ impl SingleImageWriter<'_> {
             + count * 4
             + config_len
             + usize::from(crop) * 41
-            + usize::from(matrix.is_some()) * 20
+            + usize::from(color.is_some()) * 20
             + usize::from(ratio.is_some()) * 17
             + payload_len;
         let mut out = Writer(Vec::new());
@@ -270,13 +301,13 @@ impl SingleImageWriter<'_> {
                 out.end(hvcc);
             }
         }
-        if let Some(matrix) = matrix {
+        if let Some(profile) = color {
             let colr = out.start(b"colr");
             out.0.extend_from_slice(b"nclx");
-            out.u16(1);
-            out.u16(13);
-            out.u16(matrix);
-            out.0.push(0x80);
+            out.u16(profile.primaries);
+            out.u16(profile.transfer);
+            out.u16(profile.matrix);
+            out.0.push(u8::from(profile.full_range) << 7);
             out.end(colr);
         }
         let ispe = out.start(b"ispe");
@@ -320,11 +351,11 @@ impl SingleImageWriter<'_> {
         out.u16(1);
         // The codec configuration and any clean aperture are essential.
         // Associate pixi and pasp before clap, though clap precedes both in ipco.
-        let ispe_index = 2 + u8::from(matrix.is_some());
+        let ispe_index = 2 + u8::from(color.is_some());
         let pixi_index = ispe_index + 1 + u8::from(crop);
         let property_count = pixi_index + u8::from(ratio.is_some());
         out.0.extend_from_slice(&[property_count, 0x81]);
-        if matrix.is_some() {
+        if color.is_some() {
             out.0.push(2);
         }
         out.0.extend_from_slice(&[ispe_index, pixi_index]);

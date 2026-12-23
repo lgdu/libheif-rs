@@ -16,6 +16,7 @@ default = ["prefault"]
 prefault = ["heif-pixels/prefault"]
 bench = []
 encode = []
+oppo = []
 
 [[example]]
 name = "encode-heic"

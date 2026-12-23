@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name = "heic-gain-reverse"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+heif-core = { path = "../../../crates/heif-core" }
+heif-heic = { path = "../../../crates/heif-heic", features = ["encode"] }
+
+[[bin]]
+name = "make-reverse"
+path = "main.rs"

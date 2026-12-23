@@ -9,6 +9,12 @@ use std::{
     fmt, ptr,
 };
 
+mod gain;
+pub use gain::{
+    DerivedIsoGainMap, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+};
+mod hdr;
 mod in_place;
 mod mux;
 
@@ -58,6 +64,33 @@ pub fn encode_with_threads(
     threads: u32,
 ) -> Result<Vec<u8>, EncodeError> {
     run(rgb, width, height, quality, threads, None)
+}
+
+/// Encode display-oriented linear RGB16 as one 10-bit BT.2020 HEIC image
+/// with PQ or HLG transfer and a thread budget of 1 to 64. The source
+/// primaries describe the supplied RGB values. Both the HEVC stream and
+/// the container signal limited-range BT.2020 non-constant-luminance YCbCr.
+///
+/// Conversion follows [`crate::HdrImage::to_bt2020_10bit`]. Chroma is
+/// averaged over centred 2×2 blocks before quantization. [`EncodeMode::Lossless`]
+/// preserves the resulting 4:2:0 samples. RGB conversion, quantization and
+/// chroma subsampling can still change the source pixels. The file contains
+/// a single HDR rendition, without an SDR alternate or gain map.
+pub fn encode_hdr_with_threads(
+    input: &crate::HdrImage,
+    source: crate::HdrPrimaries,
+    transfer: crate::HdrTransfer,
+    mode: EncodeMode,
+    threads: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_input(
+        Input::Hdr(input, source, transfer),
+        input.width,
+        input.height,
+        mode,
+        threads,
+        None,
+    )
 }
 
 /// Encode full-range monochrome, 4:2:0, 4:2:2 or 4:4:4 with NCLX 1/13/6
@@ -173,6 +206,7 @@ struct Options {
     lossless: u32,
     identity: u32,
     alpha: u32,
+    hdr_transfer: u32,
 }
 
 #[repr(C)]
@@ -212,6 +246,7 @@ enum Color {
     Implicit,
     Planar,
     Identity,
+    Hdr(u16),
 }
 
 struct Output {
@@ -286,6 +321,8 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
 
 enum Input<'a> {
     Rgb(&'a [u8]),
+    RgbStrided(&'a [u8], usize),
+    Hdr(&'a crate::HdrImage, crate::HdrPrimaries, crate::HdrTransfer),
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format),
     Planar(&'a [u8], Format),
@@ -422,7 +459,8 @@ fn encode_input(
     };
     let (w, h) = storage_dimensions(width, height)?;
     let depth = match &input {
-        Input::Rgb(_) | Input::Rgba(_) => 8,
+        Input::Rgb(_) | Input::RgbStrided(..) | Input::Rgba(_) => 8,
+        Input::Hdr(..) => 10,
         Input::Planar(_, format) | Input::InPlace(_, format) | Input::Alpha(_, format) => {
             format.bit_depth()
         }
@@ -452,6 +490,14 @@ fn encode_input(
     let (sw, sh) = if luma_only { (width, height) } else { (w, h) };
     let alpha = matches!(input, Input::Alpha(..));
     let (format, color, pixels) = match &mut input {
+        Input::Hdr(image, source, transfer) => {
+            let signal = match transfer {
+                crate::HdrTransfer::Pq => 16,
+                crate::HdrTransfer::Hlg => 18,
+            };
+            let frame = hdr::convert(image, *source, *transfer, w, h)?;
+            (Format::I420p10, Color::Hdr(signal), Ok(Cow::Owned(frame)))
+        }
         Input::InPlace(data, format) => {
             in_place::expand(data, width, height, *format, (w, h))?;
             (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))
@@ -472,6 +518,18 @@ fn encode_input(
             heif_pixels::rgba_to_i420_padded(data, width, height, w, h)
                 .map(|picture| Cow::Owned(picture.into_bytes())),
         ),
+        Input::RgbStrided(data, stride) => {
+            // Only full even SDR tiles can avoid both padding and a staging copy.
+            if lossless || (width, height) != (w, h) {
+                return Err(Invalid("strided tile layout"));
+            }
+            (
+                Format::I420,
+                Color::Implicit,
+                heif_pixels::rgb_to_i420_strided(data, w, h, *stride)
+                    .map(|picture| Cow::Owned(picture.into_bytes())),
+            )
+        }
         Input::Rgb(data) if lossless => (
             Format::I444,
             Color::Identity,
@@ -500,6 +558,10 @@ fn encode_input(
         lossless: lossless.into(),
         identity: (color == Color::Identity).into(),
         alpha: alpha.into(),
+        hdr_transfer: match color {
+            Color::Hdr(transfer) => u32::from(transfer),
+            _ => 0,
+        },
     };
     let mut state = Output {
         width,

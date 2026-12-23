@@ -4,8 +4,8 @@ import json
 import re
 import shlex
 
-from catalog import (ALPHA, ALPHA_BENCH, MULTI_REFERENCE, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE,
-                     Row, anchor, compact, loc, phase_for)
+from catalog import (HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+                     OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
 def option_field(group, owner, name, text, origin):
@@ -28,6 +28,10 @@ def option_field(group, owner, name, text, origin):
         note += "，不可按上下文配置"
         evidence = item + " crates/heif-core/tests/pair/collection.rs " + RELATIONSHIPS
         check = "局部验证"
+    if (owner, name) == ("heif_security_limits", "max_number_of_tiles"):
+        note = ("单层 Grid 主图或增益图的 dimg 图块位置限 1000 个，重复图块逐次计数。"
+                "ISO 网格写入另限制总项数为 1000，含图块、主图、增益图和 tmap。缺可独立配置的上游图块数限制")
+        evidence, check = item + " " + GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX + " " + ISO_MUX, "局部验证"
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
             "preferred_chroma_upsampling_algorithm": "4:2:0 或 4:2:2 到 4:4:4 可选近邻或双线性。默认 RGB 解码仍用近邻",
@@ -39,12 +43,23 @@ def option_field(group, owner, name, text, origin):
         check = "局部验证"
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
+    if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
+        note = "无 Alpha HEIC Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，未提供跳过变换的选项"
+    if (owner, name) == ("heif_decoding_options", "convert_hdr_to_8bit"):
+        note = "缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16"
+    if (owner, name) == ("heif_decoding_options", "num_library_threads"):
+        note = ("上游该字段当前忽略。Rust 的 decode_with_threads、decode_wide_with_threads、decode_hdr_with_threads、"
+                "decode_iso_gain_map_rgb_with_threads、decode_iso_hdr_with_threads、decode_huawei_hdr_with_threads 和可选的 "
+                "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 通过 IsoHdrOptions.threads 设置预算，"
+                "没有等价的选项字段")
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
                 "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。按 ID 解码（含 Alpha 和 decode_depth）"
-                "固定单线程，未对齐上游 0 的自动策略")
+                "固定单线程，未对齐上游 0 的自动策略。无 Alpha HEIC Grid 主图 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
+                "HDR 合成以线程数限制并发图块，"
+                "每块单独请求一个解码线程。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + MULTI_REFERENCE)
+                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"
@@ -56,9 +71,10 @@ def option_field(group, owner, name, text, origin):
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = ("8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，有损仅在码流标记色彩。"
-                "同编码集合可混排这些配置，未提供任意配置或开关")
+                "同编码集合可混排这些配置。HEIC encode_hdr_with_threads 另写有限范围 9/16/9 或 9/18/9。"
+                "IsoEncodeOptions.alternate 指定 tmap 备用 NCLX。未提供任意配置或开关")
         evidence = ("crates/heif-core/src/single.rs benchmarks/libheif/test_encode_formats.py docs/p6-native.zh-CN.md "
-                    "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-relationships.zh-CN.md " + WIDE)
+                    "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-relationships.zh-CN.md " + WIDE + " " + HDR_FILE + " " + ISO_FILE)
         check = "局部验证"
     return Row("运行时字段", owner, name, text, "部分实现" if evidence else "未实现",
                check, note, evidence, phase_for(group, name), origin)
@@ -111,6 +127,7 @@ def build_options(data):
                     phase = "P6"
                 if name == "ENABLE_PARALLEL_TILE_DECODING":
                     phase = "P8"
+                    note = "Rust 的 HEIC Grid 主图与分块增益图可在运行时按图块并行，缺控制此能力的构建开关"
                 yield Row("构建配置", file, name, detail, "部分实现" if partial else "未实现",
                           "仅源码核对" if partial else "未验证", note, evidence, phase, loc(file, i))
     file = "CMakePresets.json"
@@ -227,6 +244,9 @@ def encoder_parameters(data):
                 evidence = ("benchmarks/libheif/test_encode_formats.py docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md "
                             + WIDE + " " + ALPHA)
                 impl, check = "部分实现", "局部验证"
+            if backend == "x265" and name in ("quality", "lossless"):
+                note += "。IsoEncodeOptions.base 与 gain 分别选择 HEIC 主图和增益图的有损质量或无损模式"
+                evidence += " " + ISO_FILE
             if backend == "aom" and name == "tune":
                 note = ("主图无损固定 SSIM，有损按 libaom 版本选择 SSIM 或 IQ。"
                         "Alpha 在主辅均无损时使用 SSIM，其余使用 PSNR，未开放选项")
@@ -251,11 +271,16 @@ def codecs(data):
                       + WIDE + " " + RGBA + " " + MULTI_REFERENCE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)
     paths = {
         ("HEIC", "编码", "x265"): (encoding + "。独立 Alpha 质量是 Rust 扩展，默认 Alpha 线程由 x265 调度。"
-                                  "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
-                                  reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
-        ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
+                                  "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU。支持 BT.2020 PQ、HLG 10 位 4:2:0 单图编码。"
+                                  "encode_iso_gain_map 支持 ISO 21496-1 的 SDR 正向和 HDR 反向底图，增益图为 Y8 或 RGB8",
+                                  reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs " + HDR_FILE + " " + HDR_SIGNAL + " " + ISO_INTEROP),
+        ("HEIC", "解码", "libde265"): (decoding + "，独立图支持对齐裁剪。另支持无 Alpha HEIC Grid 主图 RGB8、宽通道 RGB(A)、"
+                                      "图块并发和主图方向变换。可解码独立或分块的 Apple 增益图和 ISO 21496-1 "
+                                      "Y8、RGB8 增益图。decode_hdr 与 decode_iso_hdr 合成为 Rust 扩展。decode_iso_hdr_with_options 可指定亮度余量和 D65 输出原色。三组参数另支持同比非整数缩放，8/10 位 PQ 和 10 位 BT.2020 HLG 可反向映射，支持在备用原色应用增益。ISO 合成支持矩阵 ICC 的逐通道曲线，Grid 主图可单独使用 A2B0。"
+                                      "启用 oppo 后，OPPO 主图仍用 HEVC，私有 JPEG 增益图另用 libturbojpeg。"
+                                      "部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
                                       decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
-                                      "benchmarks/libheif/check_heic444.py"),
+                                      "benchmarks/libheif/check_heic444.py crates/heif-heic/src/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
         ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile",
                                  decode_reports + " crates/heif-avif/tests/alpha.rs"),
         ("AVIF", "编码", "libaom"): (encoding, reports + " crates/heif-avif/tests/encode.rs"),

@@ -107,6 +107,38 @@ def relate(names, note, file):
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
+GRID_INDEX = "crates/heif-core/src/item/grid.rs crates/heif-core/tests/items/grid.rs"
+GRID = GRID_INDEX + " crates/heif-heic/src/grid.rs crates/heif-heic/tests/grid.rs"
+GAIN_INDEX = "crates/heif-core/src/item/gain.rs crates/heif-core/tests/items/gain.rs"
+ISO_INDEX = "crates/heif-core/src/item/iso.rs crates/heif-core/tests/items/iso.rs"
+ISO_MUX = "crates/heif-core/src/pair/gain.rs crates/heif-core/tests/pair/gain.rs docs/heic-gain-encode.zh-CN.md"
+ISO_FILE = ISO_MUX + " crates/heif-heic/src/encoder/gain.rs crates/heif-heic/tests/encode_gain.rs"
+ISO_INTEROP = ISO_FILE + " benchmarks/heic-gain/reference.cc benchmarks/heic-gain/run.py"
+APPLE_HDR = GAIN_INDEX + " crates/heif-heic/src/hdr.rs crates/heif-heic/tests/hdr.rs"
+HUAWEI_HDR = ("crates/heif-core/src/item/diagnostics.rs crates/heif-core/src/item/index/huawei.rs "
+              "crates/heif-heic/src/hdr/huawei.rs crates/heif-heic/tests/huawei.rs")
+HDR = APPLE_HDR + " " + HUAWEI_HDR + " " + ISO_INDEX + " crates/heif-heic/src/hdr/rgb.rs benchmarks/heic-iso/check-reference.py"
+HDR_DISPLAY = "crates/heif-heic/src/hdr/display.rs crates/heif-heic/src/hdr/precise.rs crates/heif-heic/tests/hdr/display.rs"
+HDR_FAST = ("crates/heif-heic/src/hdr/avx2.rs crates/heif-heic/src/hdr/fractional.rs "
+            "crates/heif-heic/src/hdr/avx2/tests.rs docs/heic-bt2020.zh-CN.md "
+            "crates/heif-heic/src/hdr/neon.rs crates/heif-heic/src/hdr/neon/fractional.rs "
+            "crates/heif-heic/src/hdr/neon/tests.rs crates/heif-heic/src/hdr/rgb/vector.rs "
+            "crates/heif-heic/src/hdr/rgb/vector/avx2.rs crates/heif-heic/src/hdr/rgb/vector/neon.rs "
+            "crates/heif-heic/src/hdr/rgb/vector/tests.rs crates/heif-heic/src/hdr/rgb/rows.rs "
+            "crates/heif-heic/src/grid/rotate.rs crates/heif-pixels/src/color/neon.rs "
+            "benchmarks/heic-iso/native.py benchmarks/heic-iso/test_native.py "
+            "docs/heic-neon.zh-CN.md crates/heif-heic/src/hdr/applied.rs "
+            "crates/heif-heic/src/hdr/applied/avx2.rs crates/heif-heic/src/hdr/applied/neon.rs "
+            "benchmarks/heic-iso/variants.py benchmarks/heic-iso/test_variants.py docs/heic-iso-advanced.zh-CN.md "
+            "benchmarks/heic-iso/fixtures/hdr10.py benchmarks/heic-iso/fixtures/seine.py docs/heic-iso10.zh-CN.md")
+ICC_INPUT = "crates/heif-heic/src/hdr/icc.rs crates/heif-heic/src/hdr/icc/lut.rs crates/heif-heic/src/hdr/icc/render.rs crates/heif-heic/tests/hdr/display.rs benchmarks/heic-iso/fixtures/icc.py docs/heic-icc.zh-CN.md"
+HDR_SIGNAL = "crates/heif-heic/src/hdr/output.rs crates/heif-heic/src/hdr/output/avx2.rs crates/heif-heic/src/hdr/output/neon.rs crates/heif-heic/tests/transfer.rs benchmarks/heic-iso/check-reference.py docs/heic-icc.zh-CN.md"
+HDR_FILE = "crates/heif-heic/src/encoder.rs crates/heif-heic/src/encoder/hdr.rs crates/heif-heic/src/encoder/mux.rs crates/heif-heic/src/x265.c crates/heif-core/src/single.rs crates/heif-heic/tests/encode_hdr.rs docs/heic-icc.zh-CN.md"
+HDR_METADATA = ("crates/heif-core/src/item/hdr.rs crates/heif-core/tests/items/hdr.rs "
+                "benchmarks/heic-iso/metadata/read.rs benchmarks/heic-iso/metadata/reference.cc "
+                "benchmarks/heic-iso/metadata/check.py")
+OPPO_HDR = ("crates/heif-core/src/item/embedded.rs crates/heif-core/tests/items/embedded.rs "
+            "crates/heif-heic/src/hdr/oppo.rs benchmarks/heic-iso/reference.cc")
 ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
 ALPHA_BENCH = "benchmarks/libheif/p7.py docs/alpha-full.zh-CN.md"
 OWNED_ALPHA = "tools/compatibility/owned_alpha.rs docs/owned-alpha.zh-CN.md"
@@ -125,12 +157,13 @@ WIDE = "docs/p6-encode12-wide.zh-CN.md"
 
 relate("context_read_from_memory_without_copy context_get_primary_image_ID context_get_primary_image_handle "
        "image_handle_get_item_id image_handle_is_primary_image",
-       "ImageIndex 借用输入，可按 primary_id 和 primary 查询主图，未提供 C 上下文或句柄", INDEX)
+       "ImageIndex 借用输入，primary_id 返回主图 ID，primary 解析独立编码项，grid 解析单层网格。"
+       "PrimaryImage::parse 可区分两类主图，未提供 C 上下文或句柄", INDEX + " " + GRID_INDEX)
 relate("context_get_number_of_items context_get_list_of_item_IDs item_get_item_type item_is_item_hidden",
        "ImageIndex::items 按 ID 列出图像和非图像项目，item 可查类型和隐藏标记，限 infe v2/v3", INDEX)
 relate("context_add_item",
        "ImageCollection::append 追加同编码标准单图，replace 替换图片及其属性并保留 ID 和有效引用。"
-       "缺非图像项目和任意类型的添加接口", RELATIONSHIPS)
+       "mux_iso_gain_map 可写专用 tmap，缺任意类型的添加接口", RELATIONSHIPS + " " + ISO_MUX)
 relate("item_add_raw_property item_get_property_raw_size item_get_property_raw_data item_get_property_uuid_type",
        "ImageCollection::from_file 在限定布局下保留 pixi 后的非必要扩展和 UUID。"
        "拒绝未知必要属性，未公开通用原始属性读写接口",
@@ -158,10 +191,14 @@ relate("context_set_primary_image",
        "ImageCollection::set_primary 可选择带辅助图的顶层图，写出时按新主图设置 pitm 和 ftyp",
        INDEX + " " + RELATIONSHIPS)
 relate("context_get_item_references",
-       "ImageIndex::references 按文件顺序遍历 iref，保留重复目标，未实现 C 引用数组", INDEX)
+       "ImageIndex::references 按文件顺序遍历 iref，保留重复目标。iso_gain_map 按 dimg 目标顺序解析 "
+       "ISO 21496-1 的 tmap 输入。IsoGainMapDiagnostics::inspect 只读诊断非图像 MIME 辅助引用、零分母和 "
+       "HDR Vivid 块边界。vivid_layout 核对关联和重复曲线，HuaweiGainMap::parse 隔离异常配置。未实现 C 引用数组",
+       INDEX + " " + ISO_INDEX + " " + HUAWEI_HDR)
 relate("context_add_item_reference context_add_item_references",
        "ImageCollection::from_file 可重新打开限定布局的集合。set_thumbnail、set_alpha、set_depth 和 detach "
-       "编辑 thmb、auxl 及反向 prem，写入限每条引用一个目标，缺任意类型和多目标写入", RELATIONSHIPS)
+       "编辑 thmb、auxl 及反向 prem，集合每条引用限一个目标。mux_iso_gain_map_grid 另写 Grid 的图块列表和 "
+       "tmap 的双目标 dimg，缺通用多目标编辑", RELATIONSHIPS + " " + ISO_MUX)
 relate("image_handle_has_depth_image image_handle_get_number_of_depth_images image_handle_get_list_of_depth_image_IDs "
        "image_handle_get_depth_image_handle",
        "ImageIndex::depth_image_id 识别 HEVC 和 MPEG-B 深度类型，每张父图至多一张。"
@@ -171,7 +208,11 @@ relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_aux
        "other_auxiliary_images 同时排除两者。缺通用 C 过滤参数", AUXILIARIES)
 relate("image_handle_get_auxiliary_image_handle image_handle_get_auxiliary_type",
        "ImageIndex::auxiliary_type 借用 auxC 类型，不含终止符和子类型。decode_item_planar 可按辅助图 ID "
-       "解码受支持的图片，缺通用句柄和子类型解释", AUXILIARIES)
+       "解码受支持的图片。apple_gain_map 按类型定位 Apple 增益图，decode_gain_map 返回显示方向的 Y8。"
+       "缺通用句柄和子类型解释", AUXILIARIES + " " + APPLE_HDR)
+relate("image_handle_get_metadata image_handle_get_metadata_content_type",
+       "ImageIndex::apple_gain_map 读取关联的未压缩 XMP 中的 HDRGainMapHeadroom，缺通用内容类型查询和元数据导出",
+       GAIN_INDEX)
 relate("image_handle_has_alpha_channel image_handle_is_premultiplied_alpha image_is_premultiplied_alpha",
        "ImageIndex::alpha_image_id 从多辅助图中识别 Alpha 并核对反向 prem。decode_planar_with_alpha 要求"
        "同编码、同尺寸、同位深的 8/10/12 位单色 Alpha。decode_rgba 和 decode_wide_rgba 在缺失时补全不透明值",
@@ -180,9 +221,26 @@ relate("image_set_premultiplied_alpha",
        "encode_rgba_with_options 和 encode_planar_with_alpha 按 AlphaOptions.premultiplied 写入 prem。"
        "ImageCollection::set_alpha 可修改此标记。调用方须提供对应样本，无自动预乘或反预乘处理",
        ALPHA + " " + RELATIONSHIPS)
-relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data image_handle_get_nclx_color_profile",
-       "PrimaryItem 和 ImageIndex::resolve 可读取所选独立图像的属性和数据，连续区间可借用，缺通用项目读取",
-       "crates/heif-core/src/item.rs " + INDEX)
+relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data",
+       "PrimaryItem 和 ImageIndex::resolve 可读取独立图像的属性和数据。Grid 可查画布 ispe、NCLX 和图块，"
+       "连续区间可借用，缺通用项目读取", "crates/heif-core/src/item.rs " + INDEX + " " + GRID_INDEX)
+relate("image_handle_get_nclx_color_profile",
+       "PrimaryItem 和 Grid 可读取 NCLX。HdrPrimaries::from_grid 识别原色 1、12 和 9，"
+       "HdrPrimaries::from_tmap 单独读取备用原色。若指定的原色与 ICC 冲突则报错。缺通用图像句柄接口",
+       "crates/heif-core/src/item.rs " + GRID_INDEX + " " + HDR_DISPLAY + " crates/heif-core/src/item/iso.rs")
+relate("image_handle_get_raw_color_profile_size image_handle_get_raw_color_profile",
+       "Grid::icc_profile 可借用网格主图或网格增益图的 ICC 字节，可取其长度。"
+       "IsoGainMap::alternate_icc_profile 保留 tmap 配置。HdrPrimaries::from_grid 识别三种矩阵原色和逐通道曲线。decode_icc_bt2020_with_threads 可另用 A2B0 表渲染主图。缺通用图像句柄的 ICC 接口",
+       GRID_INDEX + " " + GAIN_INDEX + " " + HDR_DISPLAY + " crates/heif-core/src/item/iso.rs " + ICC_INPUT)
+relate("image_handle_has_content_light_level image_handle_get_content_light_level",
+       "ImageIndex::hdr_metadata 按项目 ID 读取直接关联的 clli。ContentLightLevel 区分缺失与全零字段，"
+       "未附加到解码图像", HDR_METADATA)
+relate("image_handle_has_mastering_display_colour_volume image_handle_get_mastering_display_colour_volume",
+       "ImageIndex::hdr_metadata 按项目 ID 读取直接关联的 mdcv，保留原色次序及原始整数，"
+       "未附加到解码图像", HDR_METADATA)
+relate("mastering_display_colour_volume_decode",
+       "MasteringDisplayColourVolume::decode 逐字段换算色度坐标与亮度，超出范围的值归零。"
+       "65,536 组输入与上游对照一致，未提供 C ABI", HDR_METADATA)
 relate("image_get_pixel_aspect_ratio image_handle_get_pixel_aspect_ratio",
        "PrimaryItem 保留 pasp 原始间距，pixel_aspect_ratio_or_default 在缺失时返回 1:1，未附加到解码图像",
        "crates/heif-core/src/item.rs crates/heif-core/tests/items.rs")
@@ -195,10 +253,17 @@ relate("image_handle_get_luma_bits_per_pixel image_handle_get_chroma_bits_per_pi
 relate("check_filetype has_compatible_filetype", "按路径筛选品牌，缺少统一格式探测",
        "crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs")
 relate("context_set_major_brand context_add_compatible_brand",
-       "FileType::new 能独立生成品牌。ImageCollection 切换主图后写出对应品牌，不能任意指定品牌",
-       "crates/heif-core/src/file_type.rs " + RELATIONSHIPS)
-relate("item_get_transformation_properties item_get_property_transform_crop_borders",
-       "PrimaryItem 识别变换，HEIC 支持受限 clap", "crates/heif-heic/src/aperture.rs")
+       "FileType::new 能独立生成品牌。ImageCollection 切换主图后写出对应品牌，ISO 增益图另写 tmap 兼容品牌，不能任意指定品牌",
+       "crates/heif-core/src/file_type.rs " + RELATIONSHIPS + " " + ISO_MUX)
+relate("item_get_property_transform_crop_borders",
+       "PrimaryItem 识别变换，独立 HEIC 支持受限 clap，网格主图尚不支持 clap", "crates/heif-heic/src/aperture.rs " + GRID)
+relate("item_get_transformation_properties item_get_property_transform_rotation_ccw item_get_property_transform_mirror",
+       "Grid::orientation 按关联顺序记录 irot 和 imir。HEIC Grid 主图与独立或分块的 Apple 和 ISO 21496-1 增益图"
+       "各自应用方向变换。缺通用变换属性查询", GRID + " " + HDR)
+relate("image_handle_get_image_tiling image_handle_get_grid_image_tile_id",
+       "ImageIndex::grid 读取未变换的主图行列数、画布尺寸和按 dimg 排列的图块 ID。"
+       "apple_gain_map 和 iso_gain_map 可读取网格增益图的布局。缺显示坐标查询",
+       GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX)
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
        "image_get_plane_readonly image_get_plane_readonly2",
        "PlaneView 可在回调内借用可见行并查询各平面尺寸，with_decoded_alpha_planes 同时借用颜色和单色 Alpha。"
@@ -207,12 +272,19 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
        "连续或借用平面。decode_planar_into 复用输出。单张同位深单色 Alpha 支持 decode_planar_with_alpha、"
        "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
-       "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图，缺通用解码选项",
+       "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图。另支持无 Alpha HEIC Grid 主图 RGB8、decode_wide_with_threads 宽通道 RGB(A)、"
+       "Apple 增益图 Y8。ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
+       "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
+       "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
+       "均为 Rust 扩展，缺通用解码选项",
        DECODE + " " + RGBA + " " + MULTI_REFERENCE + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
-       "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)
+       "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
-       "Rust 主图解码的 *_with_threads 或 *_and_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置",
-       DECODE + " " + RGBA)
+       "无 Alpha HEIC Grid 主图 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"
+       "HDR 合成用 decode_hdr_with_threads、decode_iso_hdr_with_threads、decode_huawei_hdr_with_threads 或可选的 decode_oppo_hdr_with_threads。"
+       "decode_iso_hdr_with_options 使用 IsoHdrOptions.threads。独立编码图片的线程参数控制后端。"
+       "缺上下文级查询与设置",
+       DECODE + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST)
 relate("image_create image_add_plane image_add_plane_safe",
        "PlanarImage::from_planes 按字节步长导入单色或 YUV 数据，输出紧排，缺通用 C 分配器、逐通道分配与上下文预算",
        REGION + " crates/heif-pixels/src/lib.rs docs/p6-buffers.zh-CN.md")
@@ -235,24 +307,31 @@ relate("image_extend_to_size_fill_with_zero",
        "PlanarImage::extend_with_zero 在副本的右侧和下侧补零，未提供通用图像的原位扩展", REGION)
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
+relate("context_encode_grid context_add_grid_image context_add_image_tile",
+       "encode_iso_gain_map 支持 HEIC SDR 主图自动分块。mux_iso_gain_map_grid 一次接收按行排列的已编码图块，"
+       "限 ISO 增益图文件。缺通用网格对象和逐块追加接口", ISO_INTEROP)
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
        "encode_rgba_with_options 和 encode_planar_with_alpha 分别为 RGBA8 和全范围 1/13/6 原生平面写入同编码、"
-       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本",
+       "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本。encode_hdr_with_threads 可将线性 RGB16 编为有限范围 BT.2020 PQ 或 HLG 10 位 4:2:0 HEIC 单图。"
+       "encode_iso_gain_map 可写带正向或反向增益图的 HEIC，derive_iso_gain_map 可生成正向增益图",
        ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE
-       + " " + ALPHA_BENCH)
+       + " " + ALPHA_BENCH + " " + HDR_FILE + " " + HDR_SIGNAL + " " + ISO_INTEROP)
 relate("encoder_set_lossy_quality",
        "HEIC 和 AVIF 的 RGB8、RGBA8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面支持质量参数 0–100，"
-       "AlphaOptions 可分别设置颜色与 Alpha 质量，HEIC 的独立质量是 Rust 扩展",
-       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md " + WIDE)
+       "AlphaOptions 可分别设置颜色与 Alpha 质量，HEIC 的独立质量是 Rust 扩展。IsoEncodeOptions 分开指定主图和增益图质量",
+       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md " + WIDE + " " + ISO_FILE)
 relate("encoder_set_lossless", "encode_lossless 保留 RGB8，EncodeMode::Lossless 保留 RGBA8 或 8/10/12 位单色、"
-       "4:2:0、4:2:2 和 4:4:4 原生样本。AlphaOptions 可分别选择颜色与 Alpha 的无损模式",
-       ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE)
-relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0，缺通用颜色配置",
-       "crates/heif-core/src/single.rs")
+       "4:2:0、4:2:2 和 4:4:4 原生样本。AlphaOptions 可分别选择颜色与 Alpha 的无损模式。"
+       "IsoEncodeOptions 允许主图或增益图独立无损编码，HDR 主图保留转换后的 YUV",
+       ENCODE + " " + ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ISO_FILE)
+relate("image_set_nclx_color_profile", "8/10/12 位原生平面编码写全范围 1/13/6，RGB8 无损写 1/13/0。"
+       "IsoEncodeOptions.alternate 指定 tmap 备用 NCLX，缺通用颜色配置",
+       "crates/heif-core/src/single.rs " + ISO_FILE)
 relate("context_write",
        "mux_images 封装同编码混排单图，ImageCollection::write 可写出带缩略图、Alpha 和深度图的 AVIF 或 HEIC "
-       "内存文件，未提供通用写回调", "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + RELATIONSHIPS)
+       "内存文件。mux_iso_gain_map 与 mux_iso_gain_map_grid 生成带 tmap 的 HEIC，未提供通用写回调",
+       "crates/heif-core/src/single.rs crates/heif-core/src/pair.rs " + RELATIONSHIPS + " " + ISO_MUX)
 relate("image_extend_padding_to_size", "HEIC 编码可扩展 RGB8、单色与 YUV 平面边缘。原地编码可按 planar_input_capacity "
        "预留单色和 YUV 输入容量，缺通用可变平面接口",
        "crates/heif-pixels/src/i420.rs crates/heif-pixels/src/encode.rs crates/heif-heic/src/encoder/in_place.rs docs/p6-buffers.zh-CN.md")

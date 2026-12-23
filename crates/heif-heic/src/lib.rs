@@ -14,7 +14,7 @@
 //! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
 //! `encode_rgba_with_options` and `encode_planar_with_alpha`.
 
-use heif_core::{FileType, ItemError, PrimaryItem};
+use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
 
 mod aperture;
@@ -32,14 +32,35 @@ pub use encode_rgba::{
 mod thumbnail;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    EncodeError, encode, encode_lossless, encode_lossless_with_threads, encode_planar,
-    encode_planar_in_place, encode_planar_in_place_with_threads, encode_planar_with_threads,
-    encode_with_threads, planar_input_capacity,
+    DerivedIsoGainMap, EncodeError, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
+    encode, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_tile_workers,
+    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
+    encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
+    planar_input_capacity,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 #[cfg(feature = "encode")]
 pub use thumbnail::encode_with_thumbnail;
+mod grid;
+pub use grid::grid_format;
+mod hdr;
+pub use hdr::huawei::{
+    HuaweiGainCurve, decode_huawei_gain_map, decode_huawei_hdr, decode_huawei_hdr_with_threads,
+    decode_huawei_sdr_with_threads,
+};
+#[cfg(feature = "oppo")]
+pub use hdr::oppo::{
+    decode_oppo_gain_map, decode_oppo_gain_map_with_threads, decode_oppo_hdr,
+    decode_oppo_hdr_with_threads,
+};
+pub use hdr::{
+    GainMap, HdrImage, HdrPrimaries, HdrTransfer, IccLut, IsoHdrOptions, RgbGainMap, base_transfer,
+    decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_with_threads,
+    decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
+    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
+};
 mod hevc;
 mod native;
 #[path = "../../native/rgba.rs"]
@@ -93,11 +114,11 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
 
-/// Decode a selected opaque, independently coded image or thumbnail to
+/// Decode an opaque primary grid, independently coded image or thumbnail to
 /// RGB8, using one worker. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
-    Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(false))??.into_rgb())
+    Ok(rgb(data, Some(id), 1, None)?.into_rgb())
 }
 
 /// Decode a selected image by ID, retaining native precision and sampling.
@@ -105,14 +126,18 @@ pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeErr
     Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(true))??.into_planar())
 }
 
-/// Decode with an explicit libde265 worker thread count (1 to 64).
+/// Decode with an explicit thread budget (1 to 64). For an opaque primary
+/// grid the budget controls concurrent tiles, with one codec worker per tile.
+/// RGB8 supports one level of uniform HEVC tiles, edge clipping, rotation and
+/// mirroring. Transforms on individual tiles and grid apertures are unsupported.
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
     Ok(run(data, threads, false, None)?.into_rgb())
 }
 
 /// Decode an opaque primary picture to packed 16-bit RGB or RGBA words.
 /// 10/12-bit inputs retain their precision. 8-bit samples expand to 10 bits.
-/// Use [`with_decoded_planes`] and [`PlaneView::write_wide_rgb`] to reuse storage.
+/// Supports an opaque primary grid, including rotation and mirroring.
+/// For coded images [`with_decoded_planes`] and [`PlaneView::write_wide_rgb`] can reuse storage.
 pub fn decode_wide(data: &[u8], format: WideFormat) -> Result<WideImage, DecodeError> {
     decode_wide_with_threads(data, format, 1)
 }
@@ -123,8 +148,35 @@ pub fn decode_wide_with_threads(
     format: WideFormat,
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
-    with_decoded_planes_with_threads(data, threads, |view| view.to_wide_rgb(format))?
-        .map_err(DecodeError::from)
+    if !(1..=64).contains(&threads) {
+        return Err(DecodeError::Invalid("thread count"));
+    }
+    check_brand(data)?;
+    match PrimaryImage::parse(data).map_err(DecodeError::Container)? {
+        PrimaryImage::Grid(g) => {
+            let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
+            Ok(WideImage {
+                width: out.width,
+                height: out.height,
+                bit_depth: out.format.bit_depth().max(10),
+                source_color: out.color,
+                format,
+                bytes: out.bytes,
+            })
+        }
+        PrimaryImage::Coded(item) => {
+            let item = if item.has_auxiliary {
+                rgba::check_opaque(
+                    &ImageIndex::parse(data).map_err(DecodeError::Container)?,
+                    item,
+                )?
+            } else {
+                item
+            };
+            with_coded(item, threads, None, |pic| pic.view().to_wide_rgb(format))?
+                .map_err(DecodeError::from)
+        }
+    }
 }
 
 /// Decode the visible planes with one libde265 worker thread, preserving
@@ -208,7 +260,40 @@ fn run(
     planar: bool,
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
-    with_picture(data, threads, timing, |picture| picture.render(planar))?
+    if planar {
+        with_picture(data, threads, timing, |picture| picture.render(true))?
+    } else {
+        rgb(data, None, threads, timing)
+    }
+}
+
+fn rgb(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+) -> Result<heif_pixels::Output, DecodeError> {
+    use DecodeError::{Container, Invalid};
+    if !(1..=64).contains(&threads) {
+        return Err(Invalid("thread count"));
+    }
+    check_brand(data)?;
+    let item = if let Some(id) = id {
+        let index = ImageIndex::parse(data).map_err(Container)?;
+        if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
+            return grid::decode(index.grid().map_err(Container)?, threads, timing);
+        }
+        rgba::check_opaque(&index, index.resolve(id).map_err(Container)?)?
+    } else {
+        match PrimaryImage::parse(data).map_err(Container)? {
+            PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
+            PrimaryImage::Coded(item) if item.has_auxiliary => {
+                rgba::check_opaque(&ImageIndex::parse(data).map_err(Container)?, item)?
+            }
+            PrimaryImage::Coded(item) => item,
+        }
+    };
+    with_coded(item, threads, timing, |picture| picture.render(false))?
 }
 
 fn with_picture<T>(

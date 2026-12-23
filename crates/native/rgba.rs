@@ -10,7 +10,7 @@ use heif_core::{ImageIndex, PrimaryItem};
 // selection or an attached auxiliary needs an index. Never discard alpha
 // through an entry point that cannot return the coverage plane.
 pub(super) fn opaque_item(data: &[u8], id: Option<u32>) -> Result<PrimaryItem<'_>, DecodeError> {
-    use DecodeError::{Container, Unsupported};
+    use DecodeError::Container;
     let (index, item) = match id {
         Some(id) => {
             let index = ImageIndex::parse(data).map_err(Container)?;
@@ -25,6 +25,14 @@ pub(super) fn opaque_item(data: &[u8], id: Option<u32>) -> Result<PrimaryItem<'_
             (ImageIndex::parse(data).map_err(Container)?, item)
         }
     };
+    check_opaque(&index, item)
+}
+
+pub(super) fn check_opaque<'a>(
+    index: &ImageIndex<'a>,
+    item: PrimaryItem<'a>,
+) -> Result<PrimaryItem<'a>, DecodeError> {
+    use DecodeError::{Container, Unsupported};
     if item.has_auxiliary && index.alpha_image_id(item.id).map_err(Container)?.is_some() {
         return Err(Unsupported("auxiliary alpha image"));
     }

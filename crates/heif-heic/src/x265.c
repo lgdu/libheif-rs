@@ -7,6 +7,21 @@
 #include <x265.h>
 #include "timing.h"
 
+// x265 resolves depth libraries and initializes shared primitives during
+// setup. Serialize those calls across bridge clients, including tile workers.
+// Picture processing and callbacks remain independent for each encoder.
+#ifdef _WIN32
+#include <windows.h>
+static SRWLOCK setup = SRWLOCK_INIT;
+static void lock_setup(void) { AcquireSRWLockExclusive(&setup); }
+static void unlock_setup(void) { ReleaseSRWLockExclusive(&setup); }
+#else
+#include <pthread.h>
+static pthread_mutex_t setup = PTHREAD_MUTEX_INITIALIZER;
+static void lock_setup(void) { pthread_mutex_lock(&setup); }
+static void unlock_setup(void) { pthread_mutex_unlock(&setup); }
+#endif
+
 typedef struct {
     const uint8_t *data;
     size_t size;
@@ -16,12 +31,14 @@ typedef void (*Packet)(void *, const Nal *, size_t, int release_input);
 
 typedef struct {
     uint32_t width, height, quality, threads;
-    uint32_t depth, chroma, lossless, identity, alpha;
+    uint32_t depth, chroma, lossless, identity, alpha, hdr_transfer;
 } Options;
 
 #ifdef HEIF_BENCH
 const char *heif_rs_x265_version(void) {
+    lock_setup();
     const x265_api *api = x265_api_get(8);
+    unlock_setup();
     return api && api->version_str ? api->version_str : "unknown";
 }
 #endif
@@ -32,7 +49,9 @@ const x265_api *heif_rs_x265_api(unsigned depth, Timing *timing) {
     (void)timing;
     if (depth != 8 && depth != 10 && depth != 12) return NULL;
     const x265_api *api;
+    lock_setup();
     NATIVE(api = x265_api_get((int)depth));
+    unlock_setup();
     if (!api || api->bit_depth != (int)depth || api->sizeof_param != sizeof(x265_param) ||
         api->sizeof_picture != sizeof(x265_picture)) return NULL;
     return api;
@@ -72,10 +91,12 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     unsigned w = options->width, h = options->height;
     unsigned quality = options->quality, threads = options->threads;
     unsigned depth = options->depth;
+    unsigned hdr = options->hdr_transfer;
     if (!y || !packet || !w || !h || w > 65535 || h > 65535 ||
         quality > 100 || (!threads && !options->alpha) || threads > 64 || options->lossless > 1 ||
         !api || api->bit_depth != (int)depth || (depth > 8 && ((uintptr_t)y & 1)) ||
         (options->alpha && options->chroma) ||
+        (hdr && ((hdr != 16 && hdr != 18) || options->chroma != 1 || depth != 10)) ||
         options->identity > 1 || (options->identity &&
         (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
     // libheif rounds both axes even before x265, even for monochrome and
@@ -110,13 +131,14 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     x265_encoder *encoder = NULL;
     x265_picture *pic = NULL;
     int status = -1, error;
+    lock_setup();
     NATIVE(error = api->param_default_preset(p, "medium", "ssim"));
-    if (error) goto done;
+    if (error) goto setup_finished;
     // Match the plugin's order: apply the profile before setting chroma.
     const char *profile = depth == 12 ? "main12-intra" :
                           depth == 10 ? "main10-intra" : "mainstillpicture";
     NATIVE(error = api->param_apply_profile(p, profile));
-    if (error) goto done;
+    if (error) goto setup_finished;
     p->totalFrames = 1;
     p->internalCsp = csp;
     p->internalBitDepth = (int)depth;
@@ -132,10 +154,12 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     const char *settings[][2] = {
         {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
-        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", "full"},
-        {"colorprim", options->alpha ? NULL : "1"},
-        {"transfer", options->alpha ? NULL : "13"},
-        {"colormatrix", options->alpha ? NULL : options->identity ? "0" : "6"}, {"tu-intra-depth", "2"},
+        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", hdr ? "limited" : "full"},
+        {"colorprim", options->alpha ? NULL : hdr ? "9" : "1"},
+        {"transfer", options->alpha ? NULL : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
+        {"colormatrix", options->alpha ? NULL : hdr ? "9" : options->identity ? "0" : "6"},
+        {"chromaloc", hdr ? "1" : NULL}, // centred 2x2 box filter
+        {"tu-intra-depth", "2"},
         // libheif creates a new alpha encoder. Its copy_parameters_from
         // does not copy private x265:* settings. Preserve the native defaults
         // unless an explicit per-pass budget was requested.
@@ -144,7 +168,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
         if (!settings[i][1]) continue;
         NATIVE(error = api->param_parse(p, settings[i][0], settings[i][1]));
-        if (error) goto done;
+        if (error) goto setup_finished;
     }
     // x265 API docs ("Encoder" and "--copy-pic"): in copy mode encode
     // copies all input planes on submission. Keep the original lifetime
@@ -155,6 +179,8 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     release_input = (options->chroma != 1 || depth == 12) && !options->identity;
 #endif
     NATIVE(encoder = api->encoder_open(p));
+setup_finished:
+    unlock_setup();
     if (!encoder) goto done;
     NATIVE(pic = api->picture_alloc());
     if (!pic) goto done;

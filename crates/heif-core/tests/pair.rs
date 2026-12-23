@@ -5,6 +5,8 @@ use heif_core::{
 
 #[path = "pair/collection.rs"]
 mod collection;
+#[path = "pair/gain.rs"]
+mod gain;
 #[path = "pair/relationships.rs"]
 mod relationships;
 

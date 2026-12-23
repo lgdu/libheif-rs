@@ -18,7 +18,8 @@ mod scale;
 #[cfg(target_arch = "x86_64")]
 mod stream;
 pub use i420::{
-    I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded, rgba_to_i420, rgba_to_i420_padded,
+    I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded, rgb_to_i420_strided, rgba_to_i420,
+    rgba_to_i420_padded,
 };
 pub use sampling::ChromaFilter;
 
@@ -415,7 +416,10 @@ impl PlanarImage {
     }
 }
 
-fn reserve_pixels(size: usize) -> Result<Vec<u8>, PixelError> {
+/// Reserve a fallible output buffer for a codec adapter, using the same
+/// optional page preparation as the ordinary packed pixel paths.
+#[doc(hidden)]
+pub fn reserve_pixels(size: usize) -> Result<Vec<u8>, PixelError> {
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(size)
@@ -505,6 +509,10 @@ pub fn render_format(
 }
 
 pub fn color_kernel() -> &'static str {
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return "neon";
+    }
     if color::vectorized() {
         "avx2"
     } else {

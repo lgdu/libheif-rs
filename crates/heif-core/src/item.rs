@@ -3,8 +3,23 @@ use crate::boxes::{Reader, Result};
 use crate::{Boxes, FileType, ItemError as Error};
 use std::borrow::Cow;
 
+mod diagnostics;
+mod embedded;
+mod gain;
+mod grid;
+mod hdr;
 mod index;
-pub use index::{ImageIndex, ItemInfo, ItemReference};
+mod iso;
+pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
+pub use embedded::OppoGainMap;
+pub use gain::AppleGainMap;
+pub use grid::{Grid, Orientation, PrimaryImage};
+pub use hdr::{
+    ContentLightLevel, DecodedMasteringDisplayColourVolume, HdrMetadata,
+    MasteringDisplayColourVolume,
+};
+pub use index::{HuaweiGainMap, ImageIndex, ItemInfo, ItemReference};
+pub use iso::{IsoGainMap, IsoGainMapMetadata};
 
 pub(crate) const MAX_ITEMS: usize = 1000;
 // The default libheif limit for ipco is max_children_per_box, while
@@ -189,7 +204,40 @@ fn inside_mdat(file: &[u8], start: usize, end: usize) -> Result<bool> {
     Ok(false)
 }
 
-fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u8]>> {
+fn item_data<'a>(
+    file: &'a [u8],
+    meta: &'a [u8],
+    id: usize,
+    mut budget: usize,
+) -> Result<Cow<'a, [u8]>> {
+    let mut result = None;
+    visit_locations(meta, |item, location| {
+        if item == id {
+            if result.is_some() {
+                return Err(Error::Invalid("primary location"));
+            }
+            result = Some(location.load(file, meta, &mut budget)?);
+        }
+        Ok(())
+    })?;
+    result.ok_or(Error::Missing("primary item data"))
+}
+
+struct Location<'a> {
+    method: usize,
+    external: usize,
+    origin: usize,
+    num: usize,
+    index: usize,
+    off: usize,
+    len: usize,
+    extents: &'a [u8],
+}
+
+fn visit_locations(
+    meta: &[u8],
+    mut visit: impl FnMut(usize, Location<'_>) -> Result<()>,
+) -> Result<()> {
     let mut r = Reader(required(meta, b"iloc")?);
     let (v, _) = r.full(2, 0)?;
     let a = r.uint(1)?;
@@ -207,7 +255,6 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
     if count > MAX_ITEMS {
         return Err(Error::Limit);
     }
-    let mut result = None;
     for _ in 0..count {
         let item = r.uint(n)?;
         let method = if v == 0 { 0 } else { r.uint(2)? };
@@ -217,11 +264,43 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
         if num > MAX_EXTENTS {
             return Err(Error::Limit);
         }
-        if item != id {
-            r.take(num * (index + off + len))?;
-            continue;
-        }
-        if result.is_some() || num == 0 {
+        let extents = r.take(num * (index + off + len))?;
+        visit(
+            item,
+            Location {
+                method,
+                external,
+                origin,
+                num,
+                index,
+                off,
+                len,
+                extents,
+            },
+        )?;
+    }
+    r.end()
+}
+
+impl Location<'_> {
+    fn load<'a>(
+        &self,
+        file: &'a [u8],
+        meta: &'a [u8],
+        budget: &mut usize,
+    ) -> Result<Cow<'a, [u8]>> {
+        let Self {
+            method,
+            external,
+            origin,
+            num,
+            index,
+            off,
+            len,
+            extents,
+        } = *self;
+        let mut r = Reader(extents);
+        if num == 0 {
             return Err(Error::Invalid("primary location"));
         }
         if external != 0 {
@@ -251,7 +330,7 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
                 return Err(Error::Invalid("extent outside mdat"));
             }
             total = total.checked_add(end - start).ok_or(Error::Limit)?;
-            if total > MAX_ITEM_BYTES {
+            if total > *budget {
                 return Err(Error::Limit);
             }
             if i > 0 && start != ranges[i - 1].1 {
@@ -259,7 +338,8 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
             }
             ranges[i] = (start, end);
         }
-        result = Some(if contiguous {
+        *budget -= total;
+        Ok(if contiguous {
             Cow::Borrowed(&source[ranges[0].0..ranges[num - 1].1])
         } else {
             let mut data = Vec::new();
@@ -268,10 +348,8 @@ fn item_data<'a>(file: &'a [u8], meta: &'a [u8], id: usize) -> Result<Cow<'a, [u
                 data.extend_from_slice(&source[start..end]);
             }
             Cow::Owned(data)
-        });
+        })
     }
-    r.end()?;
-    result.ok_or(Error::Missing("primary item data"))
 }
 
 fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
@@ -315,16 +393,35 @@ impl<'a> PrimaryItem<'a> {
             .map(|d| auxiliary(d, id))
             .transpose()?
             .unwrap_or(false);
-        let mut item = Self::from_properties(meta, id as u32, kind)?;
+        let mut item = Self::from_properties(meta, id as u32, kind, None)?;
         item.has_auxiliary = has_auxiliary;
-        item.data = item_data(file, meta, id)?;
+        item.data = item_data(file, meta, id, MAX_ITEM_BYTES)?;
         Ok(item)
     }
 
     // An index can classify an attached image without walking the references
     // again or materialising its (possibly disjoint) coded extents.
-    fn from_properties(meta: &'a [u8], id: u32, kind: [u8; 4]) -> Result<Self> {
-        let mut item = Self {
+    fn from_properties(
+        meta: &'a [u8],
+        id: u32,
+        kind: [u8; 4],
+        mut extra: Option<&mut grid::GridProperties<'a>>,
+    ) -> Result<Self> {
+        let mut item = Self::empty(id, kind);
+        visit_associations(required(meta, b"iprp")?, |current, associations| {
+            if current == id {
+                item.properties(associations, extra.as_deref_mut())?;
+            }
+            Ok(())
+        })?;
+        if item.width == 0 {
+            return Err(Error::Missing("primary dimensions"));
+        }
+        Ok(item)
+    }
+
+    fn empty(id: u32, kind: [u8; 4]) -> Self {
+        Self {
             id,
             kind,
             width: 0,
@@ -340,72 +437,103 @@ impl<'a> PrimaryItem<'a> {
             has_auxiliary: false,
             has_transform: false,
             data: Cow::Borrowed(&[]),
-        };
-        item.properties(required(meta, b"iprp")?)?;
-        Ok(item)
+        }
     }
+}
 
-    fn properties(&mut self, iprp: &'a [u8]) -> Result<()> {
-        let props = required(iprp, b"ipco")?;
-        // Index only the associated properties, without a heap map.
-        let mut associations = [None; MAX_PROPERTIES];
-        let mut count = 0;
-        for b in children(props) {
-            b?;
-            count += 1;
-            if count > associations.len() {
-                return Err(Error::Limit);
-            }
+struct Associations<'a, 'b> {
+    props: &'b [Option<crate::BoxView<'a>>],
+    fields: &'a [u8],
+    bytes: usize,
+}
+
+fn visit_associations<'a>(
+    iprp: &'a [u8],
+    mut visit: impl FnMut(u32, &Associations<'a, '_>) -> Result<()>,
+) -> Result<()> {
+    let mut props = [None; MAX_PROPERTIES];
+    for (i, prop) in children(required(iprp, b"ipco")?).enumerate() {
+        *props.get_mut(i).ok_or(Error::Limit)? = Some(prop?);
+    }
+    // A valid item has at most one association entry across all ipma
+    // boxes. Bound the whole table, including when classifying auxiliaries.
+    let mut remaining = MAX_ITEMS;
+    for b in children(iprp) {
+        let b = b?;
+        if &b.kind != b"ipma" {
+            continue;
         }
-        let mut found = false;
-        // A valid item has at most one association entry across all ipma
-        // boxes. Bound the whole table, including when classifying auxiliaries.
-        let mut remaining = MAX_ITEMS;
-        for b in children(iprp) {
-            let b = b?;
-            if &b.kind != b"ipma" {
+        let mut r = Reader(b.payload);
+        let (v, flags) = r.full(1, 1)?;
+        let entries = r.uint(4)?;
+        remaining = remaining.checked_sub(entries).ok_or(Error::Limit)?;
+        let bytes = 1 + flags;
+        for _ in 0..entries {
+            let id = r.uint(id_size(v == 1))? as u32;
+            let num = r.uint(1)?;
+            visit(
+                id,
+                &Associations {
+                    props: &props,
+                    fields: r.take(num * bytes)?,
+                    bytes,
+                },
+            )?;
+        }
+        r.end()?;
+    }
+    Ok(())
+}
+
+impl<'a> Associations<'a, '_> {
+    // Check indexes and duplicates for every accessor, including lookups
+    // that only need a subset of properties and never read image data.
+    fn for_each(
+        &self,
+        mut visit: impl FnMut(crate::BoxView<'a>, bool) -> Result<()>,
+    ) -> Result<()> {
+        let mut seen = [false; MAX_PROPERTIES];
+        let mut fields = Reader(self.fields);
+        let mask = 1 << (self.bytes * 8 - 1);
+        while !fields.0.is_empty() {
+            let field = fields.uint(self.bytes)?;
+            if field == 0 {
                 continue;
             }
-            let mut r = Reader(b.payload);
-            let (v, flags) = r.full(1, 1)?;
-            let entries = r.uint(4)?;
-            remaining = remaining.checked_sub(entries).ok_or(Error::Limit)?;
-            let bytes = 1 + flags;
-            let essential = 1 << (bytes * 8 - 1);
-            for _ in 0..entries {
-                let id = r.uint(id_size(v == 1))? as u32;
-                let num = r.uint(1)?;
-                if id != self.id {
-                    r.take(num * bytes)?;
-                    continue;
-                }
-                if found {
-                    return Err(Error::Invalid("duplicate primary association"));
-                }
-                found = true;
-                for _ in 0..num {
-                    let field = r.uint(bytes)?;
-                    let index = field & (essential - 1);
-                    if field == 0 {
-                        continue;
-                    }
-                    if index == 0
-                        || index > count
-                        || associations[index - 1]
-                            .replace(field & essential != 0)
-                            .is_some()
-                    {
-                        return Err(Error::Invalid("property index"));
-                    }
+            let essential = field & mask != 0;
+            let index = (field & (mask - 1))
+                .checked_sub(1)
+                .ok_or(Error::Invalid("property index"))?;
+            let p = self
+                .props
+                .get(index)
+                .and_then(|v| *v)
+                .ok_or(Error::Invalid("property index"))?;
+            if std::mem::replace(&mut seen[index], true) {
+                return Err(Error::Invalid("property index"));
+            }
+            visit(p, essential)?;
+        }
+        Ok(())
+    }
+}
+
+impl<'a> PrimaryItem<'a> {
+    fn properties(
+        &mut self,
+        associations: &Associations<'a, '_>,
+        mut grid: Option<&mut grid::GridProperties<'a>>,
+    ) -> Result<()> {
+        if self.width != 0 {
+            return Err(Error::Invalid("duplicate primary association"));
+        }
+        let mut hdr = HdrMetadata::default();
+        associations.for_each(|p, essential| {
+            if let Some(props) = grid.as_deref_mut() {
+                if props.read(p)? {
+                    return Ok(());
                 }
             }
-            r.end()?;
-        }
-        for (property, association) in Boxes::new(props).zip(associations) {
-            let Some(essential) = association else {
-                continue;
-            };
-            let p = property?;
             let mut r = Reader(p.payload);
             match &p.kind {
                 b"ispe" => {
@@ -460,7 +588,7 @@ impl<'a> PrimaryItem<'a> {
                         if essential {
                             return Err(Error::Unsupported("essential color profile"));
                         }
-                        continue;
+                        return Ok(());
                     }
                     let color = Nclx {
                         primaries: r.uint(2)? as u16,
@@ -473,6 +601,9 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("duplicate nclx"));
                     }
                 }
+                // Static display metadata may accompany either rendition.
+                // Its luminance values never replace ISO gain-map fractions.
+                b"clli" | b"mdcv" => hdr.read(p)?,
                 b"clap" => {
                     if self.clean_aperture.replace(p.payload).is_some() {
                         return Err(Error::Invalid("duplicate clap"));
@@ -486,7 +617,8 @@ impl<'a> PrimaryItem<'a> {
                 _ if essential => return Err(Error::Unsupported("essential property")),
                 _ => {}
             }
-        }
+            Ok(())
+        })?;
         if self.width == 0 {
             return Err(Error::Missing("primary dimensions"));
         }

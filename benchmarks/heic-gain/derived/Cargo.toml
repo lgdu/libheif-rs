@@ -1,0 +1,15 @@
+[workspace]
+[package]
+name = "iso-derived-quality"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+heif-core = { path = "../../../crates/heif-core" }
+heif-heic = { path = "../../../crates/heif-heic", features = ["encode"] }
+
+[[bin]]
+name = "derive"
+path = "derive.rs"

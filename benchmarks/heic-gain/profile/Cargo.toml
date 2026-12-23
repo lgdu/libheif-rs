@@ -1,0 +1,15 @@
+[workspace]
+[package]
+name = "heic-gain-profile"
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+heif-core = { path = "../../../crates/heif-core" }
+heif-heic = { path = "../../../crates/heif-heic", features = ["encode", "bench"] }
+
+[[bin]]
+name = "profile"
+path = "profile.rs"

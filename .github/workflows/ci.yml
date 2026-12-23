@@ -25,7 +25,7 @@ jobs:
       - name: Install native codec development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libdav1d-dev libde265-dev libaom-dev libx265-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libturbojpeg0-dev libdav1d-dev libde265-dev libaom-dev libx265-dev
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |
@@ -70,3 +70,7 @@ jobs:
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images
         run: /usr/bin/python3 -m unittest discover -s benchmarks/libheif -v
+      - name: Check ISO gain-map controls and independent HDR calculations
+        run: /usr/bin/python3 -m unittest discover -s benchmarks/heic-iso -v
+      - name: Check gain-map benchmark math on synthetic samples
+        run: /usr/bin/python3 -m unittest discover -s benchmarks/heic-gain -v

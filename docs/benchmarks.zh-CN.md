@@ -1,6 +1,32 @@
 # 编码与解码的性能验收
 
-**只验收 libheif 自己完成的工作。** [原版基准程序](../benchmarks/libheif/)默认使用 `--core-only`。HEIC 编码、HEIC 解码、AVIF 编码、AVIF 解码分别判定，Rust 版的核心耗时须不超过上游的 50%，扣除最终有效输出后，Rust 的工作堆峰值须不超过上游同口径峰值的 70%。[新口径与对照结果](working-memory.zh-CN.md)给出了逐方向的预算和判定。每项还需满足正确性和质量要求。
+**核心开销与整栈验收分开统计。** 本节的编码、解码核心基准只统计 libheif 自己完成的工作。下文手机 HEIC 和 HDR 对照按整栈验收，计入解码器与最终输出。 [原版基准程序](../benchmarks/libheif/)默认使用 `--core-only`。HEIC 编码、HEIC 解码、AVIF 编码、AVIF 解码分别判定，Rust 版的核心耗时须不超过上游的 50%，扣除最终有效输出后，Rust 的工作堆峰值须不超过上游同口径峰值的 70%。[新口径与对照结果](working-memory.zh-CN.md)给出了逐方向的预算和判定。每项还需满足正确性和质量要求。
+
+[ISO 增益图编码与封装](heic-gain-encode.zh-CN.md)按同一份底图和增益采样，比较原版和 Rust 写出的 HEIC。首次测量保留了编码和解码数据。当前[增益图解码与并发图块核验](heic-gain-fast.zh-CN.md)按整栈解码到线性 BT.2020 RGB16 的时间与进程峰值验收，编码独立核对互操作性、画质和文件大小。
+
+[ICC 与 BT.2100 输出](heic-icc.zh-CN.md)比较整栈到线性 RGB16 或 PQ、HLG RGB10 的耗时与峰值 RSS。文件压缩和封装另做互操作检查。
+
+[10 位 PQ 与 HLG 反向合成](heic-iso10.zh-CN.md)将实际编码的 10 位对照与 7 张手机实拍回归分组，另列 8 张无增益图的 10 位实拍解码检查。
+
+[ISO 三通道非整数缩放、反向映射与备用原色](heic-iso-advanced.zh-CN.md)单独验收四个派生用例，和手机实拍回归使用相同的 1 档线性 BT.2020 RGB16 输出以及包含输出的整进程峰值 RSS。
+
+[ARM64 NEON 与三通道跨色域合成](heic-neon.zh-CN.md)按架构分组，分别验收三组参数对照和单组参数实拍。逐图比较完整输出可用前的解码、合成耗时和整进程峰值 RSS。
+
+[BT.2020 合成优化](heic-bt2020.zh-CN.md)复测同一批 19 张手机图。以 1 档显示余量输出线性 RGB16，分别报告原版对照、前后两版 Rust 耗时变化和合成条带微基准。
+
+[ISO 显示输出与静态 HDR 属性](heic-display.zh-CN.md)对照 19 张手机样本和两张三通道对照图。默认保留底图原色和完整备用亮度余量。1 档线性 BT.2020 另行计分。两种模式均计整体耗时和完整进程峰值。
+
+[华为实拍和三组参数对照](heic-huawei.zh-CN.md)沿用 HEIC 整体口径，计入原生解码、HDR 合成和完整输出。华为有效单组参数、外部曲线实验和标准三组参数对照分别验收。
+
+[三通道合成优化复测](heic-rgb-fast.zh-CN.md)对上轮未达标的 5 张 OPPO 单独统计，另列全组 19 张 OPPO 和单张 ISO 三通道测试图。两次实验使用相同的对照程序，每次均重新测量对照和候选实现。各轮判定均依据当轮数据。
+
+[三通道与国产手机 HDR 验收](heic-iso-rgb.zh-CN.md)沿用整条解码与合成路径的计时和峰值 RSS 口径。标准 ISO 三通道测试图、OPPO 私有 JPEG 增益图实拍和 ISO 单组参数实拍各自计分。OPPO 两端使用同一份 TurboJPEG。无效参数和缺少对应增益图的原图只列筛查结果。
+
+[ISO 21496-1 实拍验收](heic-iso.zh-CN.md)用 iPhone 与 Galaxy HEIC 比较完整解码和 HDR 合成。计时从内存中的 HEIC 到线性 RGB16 可用，峰值 RSS 保留输入、解码器、中间缓冲和全部输出。先核对 `tmap` 引用与参数，再逐字节比对 Y8、RGB8 和 RGB16。单核和四核逐图验收。见[ISO 本地复测工具](../benchmarks/heic-iso/README.md)。
+
+[Apple HDR 合成验收](heic-hdr.zh-CN.md)单独测量 HEIC 到线性 RGB16 的完整路径。对照为原版 libheif 与 libde265 解码主图、增益图，加上应用层 C++ 合成。Rust 组合直接在输出条带中应用增益。两个实现均计入 XMP 读取、插值、合成和完整输出内存。详见[本地复测工具](../benchmarks/heic-hdr/README.md)。
+
+[iPhone 实拍 RGB8 主图验收](iphone-heic.zh-CN.md)、[HEIC Grid 实拍验收](heic-grid.zh-CN.md)与[接入 Grid 前的后端对照](heic-stack.zh-CN.md)单独统计整体解码。时间覆盖容器、HEVC 解码、拼接与颜色转换，完整进程峰值 RSS 包含输入、后端与输出像素。并行图块的原生调用可能重叠，无法直接用总耗时减去各线程原生调用之和。多图块并行仅报告整体结果。
 
 下表列出完整操作的输入与输出边界。所有后端都照常执行，计时会逐次扣除原生 API 调用和调用方的工作。
 
@@ -72,7 +98,7 @@ taskset -c 1 python3 benchmarks/libheif/p6.py --suite third --output bench-resul
 
 [P6 脚本](../benchmarks/libheif/p6.py)只用合成素材，按格式和尺寸分别运行两批。下述压缩文件准备流程适用于第一至三批的解码实验。生成 AVIF 时使用 FFmpeg/libaom 的 CRF 30，压缩文件通过 `--corpus` 交给解码器。JSON 里的 `quality=80` 只控制本项目的编码操作。输入清单和文件摘要保存在 `inputs.json`，逐项比值在 `summary.csv`，每项另保留原始 JSON。不要把本地真实样本混入该目录。
 
-两种解码 crate 默认开启 `prefault`。Linux x86-64 在复制到新分配的输出缓冲区时批量准备可写页。10/12 位连续平面的门槛是每个缓冲区 64 KiB，8 位连续平面和 AVX2 RGB8 输出的门槛是 1 MiB。借用接口不申请输出缓冲区。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
+两种解码 crate 默认开启 `prefault`。Linux x86-64 在复制到新分配的输出缓冲区时批量准备可写页。10/12 位连续平面的门槛是每个缓冲区 64 KiB，8 位连续平面和 AVX2 RGB8 输出的门槛是 1 MiB。借用接口不申请输出缓冲区。HEIC HDR 的 RGB16 画布达到 16 MiB 时使用单独的零初始化分配，通常在缓冲区内的完整页面上请求 `MADV_HUGEPAGE`。三通道增益合成中，工作线程预算覆盖全部输出行带时跳过大页提示。所有相关输出像素写完后，用 `MADV_DONTNEED` 释放增益图中已消费的完整内部页，保留相邻行带双线性插值仍会读取的首尾行。系统可以忽略这一建议。工作线程在合成过程中写满输出，分配、页面首次写入与系统调用的耗时全部保留。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
 
 [第二批](p6-depth.zh-CN.md)的 HEIC 文件由 FFmpeg 生成 10 位 4:2:0 平面再交给原版 x265 插件编码。与[第一批](p6.zh-CN.md)一样，性能测量从内存文件到 RGB8，原生位深另做正确性验证。可选的 `--tail-runs 101` 只对 1080p AVIF 8 位 4:4:4 噪声图加测，逐轮 JSON 单独保存。`latency.csv` 按耗时升序取第 ⌈p × n⌉ 个值，p 为分位数，n 为轮数。它与 `summary` 中跨图统计的百分位数有不同含义。
 

@@ -4,6 +4,8 @@
 // converting via the public RGB8 result would lose low bits in every pixel.
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+mod neon;
 
 use super::{coefficients, float_row, gbr_row, mono_row};
 use crate::{Format, MAX_PIXELS, Nclx, PixelError, PlaneView};
@@ -131,7 +133,13 @@ impl PlaneView<'_> {
             .get_mut(..required)
             .ok_or(PixelError::OutputTooSmall { required })?;
         match format {
-            WideFormat::RgbLe => render::<6, true>(self, dst, super::vectorized(), stored_alpha),
+            WideFormat::RgbLe => {
+                #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+                let simd = std::arch::is_aarch64_feature_detected!("neon");
+                #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+                let simd = super::vectorized();
+                render::<6, true>(self, dst, simd, stored_alpha)
+            }
             WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized(), stored_alpha),
             WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized(), stored_alpha),
             WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), stored_alpha),
@@ -181,6 +189,14 @@ fn render<const B: usize, const LE: bool>(
     };
     let [r, gu, gv, b] = coeffs;
     let quantize = |value: f32| ((value + 0.5) as u16).min(max);
+    // GCC on AArch64 contracts the four chroma products in libheif's
+    // direct 4:2:0 RGB10 converter. Match this for scalar tails too.
+    let arm_rgb10 = cfg!(all(target_arch = "aarch64", target_endian = "little"))
+        && LE
+        && B == 6
+        && fmt == Format::I420p10
+        && !full
+        && profile.matrix == 9;
     for (iy, row) in dst.chunks_exact_mut(view.width() as usize * B).enumerate() {
         let y = view.row(0, iy).ok_or(PixelError::Layout)?;
         let cy = iy / fmt.chroma_divisor_y();
@@ -225,7 +241,18 @@ fn render<const B: usize, const LE: bool>(
         } else {
             0
         };
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        let start = if _simd && arm_rgb10 {
+            // SAFETY: write_wide checked NEON for RGB LE. The kernel
+            // validates the complete blocks and returns the scalar tail.
+            unsafe { neon::limited_420(row, y, u, v, coeffs) }
+        } else {
+            0
+        };
+        #[cfg(not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        )))]
         let start = 0;
         let read = |plane: &[u8], x: usize| {
             if fmt.bit_depth() == 8 {
@@ -271,11 +298,19 @@ fn render<const B: usize, const LE: bool>(
                 } else {
                     (luma as f32 - 16. * scale) * 1.1689
                 };
-                [
-                    quantize(l + r * cr),
-                    quantize(l + gu * cb + gv * cr),
-                    quantize(l + b * cb),
-                ]
+                if arm_rgb10 {
+                    [
+                        quantize(r.mul_add(cr, l)),
+                        quantize(gv.mul_add(cr, gu.mul_add(cb, l))),
+                        quantize(b.mul_add(cb, l)),
+                    ]
+                } else {
+                    [
+                        quantize(l + r * cr),
+                        quantize(l + gu * cb + gv * cr),
+                        quantize(l + b * cb),
+                    ]
+                }
             };
             pack::<B, LE>(pixel, rgb, max);
         }
@@ -292,6 +327,43 @@ mod tests {
     impl Planes for Row {
         fn row(&self, plane: usize, _y: usize) -> &[u8] {
             &self.0[plane]
+        }
+    }
+
+    #[test]
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    fn neon_limited_bt2020_rgb10_matches_scalar_with_unaligned_tail() {
+        let color = Nclx {
+            primaries: 9,
+            transfer: 16,
+            matrix: 9,
+            full_range: false,
+        };
+        // Fusing the first green product rounds this value to 240,
+        // whereas separate multiplication and addition produce 239.
+        let boundary =
+            Row([(248u16, 9), (462, 5), (489, 5)].map(|(n, w)| n.to_le_bytes().repeat(w)));
+        let view = PlaneView::new(&boundary, 9, 1, color, Format::I420p10);
+        let decoded = view.to_wide_rgb(WideFormat::RgbLe).unwrap();
+        assert_eq!(decoded.bytes, [176, 0, 240, 0, 108, 0].repeat(9));
+        for width in (1usize..=33).chain([960, 1921, 65535]) {
+            let pixels = Row(std::array::from_fn(|plane| {
+                let w = if plane == 0 { width } else { width.div_ceil(2) };
+                (0..w)
+                    .flat_map(|x| {
+                        let v = (x * (129 + plane * 38) + plane * 281 + x / 401) & 1023;
+                        (v as u16).to_ne_bytes()
+                    })
+                    .collect()
+            }));
+            let view = PlaneView::new(&pixels, width as u32, 1, color, Format::I420p10);
+            let mut expected = vec![0; width * 6];
+            render::<6, true>(&view, &mut expected, false, false).unwrap();
+            let mut dst = vec![0xac; width * 6 + 2];
+            view.write_wide_rgb(WideFormat::RgbLe, &mut dst[1..])
+                .unwrap();
+            assert_eq!(dst[1..=width * 6], expected, "width {width}");
+            assert_eq!((dst[0], dst[width * 6 + 1]), (0xac, 0xac));
         }
     }
 

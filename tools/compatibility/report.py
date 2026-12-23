@@ -29,7 +29,86 @@ def report(tables, names):
 - **近期进展**　[P6 第八、九批](p6-encode12-wide.zh-CN.md)验证 12 位原生编码、宽通道 RGB 和不透明 RGBA 解码。[像素操作与 P7](p6-pixels-p7.zh-CN.md)覆盖重采样、缩放、步长、多图、缩略图与带独立透明度的 RGBA8。[P7 第二批](p7-alpha.zh-CN.md)覆盖 8/10/12 位 Alpha、独立质量、宽 RGBA 与双缓冲复用。[P7 第三批](p7-collections.zh-CN.md)支持按输入顺序封装多张独立图片并选择主图。
 - **[P7 第四批](p7-relationships.zh-CN.md)**　同编码混排的 72 个合成文件与原版逐字节一致，交叉回读 240 个图像项。限定布局的集合可重新打开、追加或替换图片，改绑缩略图、Alpha 和深度图。支持多辅助图过滤及按 ID 读取。深度图只验证原生样本，缺深度表示信息。真实素材测试仍留在本地。[后续计划](roadmap.zh-CN.md#规划与验收)分列功能与性能缺口。
 - **透明图复测**　[高位深独立输出优化](owned-alpha.zh-CN.md)后，按[工作峰值口径](working-memory.zh-CN.md)重新运行[全套 136 项对照](alpha-full.zh-CN.md)。48 项编码文件和重建指标相同，88 项解码有效像素相同。内存 136/136 项达标，耗时 132/136 项达标，缺口均在 HEIC 10 位复用平面解码。全量性能测试限非预乘、同位深的静态图，异位深 Alpha、预乘转换和背景合成仍待实现。
+- **HEIC 网格主图**　[容器测试](../crates/heif-core/tests/items/grid.rs)验证单层 Grid 的描述符、隐藏图块、重复引用与属性顺序。[解码测试](../crates/heif-heic/tests/grid.rs)核对无 Alpha 主图的 RGB8 边缘拼接、旋转、镜像、并行结果和坏块报错。宽通道由 `decode_wide_with_threads` 输出，10 位 RGB 值保存在 16 位字的低 10 位。HEIC 仅对带 ISO 增益图的文件提供网格写入。AVIF 网格、通用网格编码与按坐标独立解码图块仍待实现。
+- **[Apple HDR 增益图](heic-hdr.zh-CN.md)**　`decode_gain_map` 按独立或分块增益图自身的方向输出 Y8。原版对照使用通用辅助图与元数据 API。v{VERSION} 没有专用的 Apple HDR 合成接口，合成对照由独立参考程序完成。Rust 扩展 `decode_hdr` 与 `decode_hdr_with_threads` 从无 Alpha 的 8 位 HEIC Grid 主图和半宽半高的增益图重建线性 HDR。主图须采用 sRGB 传递函数（包括 Display P3）。输出为小端交错 RGB16，线性值为 `样本值 × HDRGainMapHeadroom / 65535`。Apple 路径仍按关联的 XMP 读取亮度余量。
+- **增益图验证**　[容器测试](../crates/heif-core/tests/items/gain.rs)核对角色、关联的 XMP、版本及亮度余量边界。[合成测试](../crates/heif-heic/tests/hdr.rs)覆盖独立增益图旋转后镜像、主辅网格朝向不同和跨图块插值。Y8 逐样本核对，串并行 RGB16 逐字节核对，另以双精度公式检查每通道误差不超过 1 个码值。
 - **调用方容量**　[缓冲区对照](../benchmarks/libheif/test_buffers.py)单列调用方预留的字节数 `caller_buffer_bytes`，以及分配和首次写入耗时 `buffer_setup_ns`。两者分别独立于库自身的堆峰值和耗时。功能验证与性能验收分开记录。
+
+## P9 静态 HDR 元数据
+
+[`ImageIndex::hdr_metadata(id)`](../crates/heif-core/src/item/hdr.rs) 读取未受保护的图像或 `tmap` 直接关联的属性。主图与 `tmap` 分开查询，不合并图块、增益图或码流的字段。两项均为部分实现，尚缺写入和解码图像上的访问接口。
+
+| 属性 | 读取与解码 | 验证范围 |
+| --- | --- | --- |
+| `clli` | `ContentLightLevel` 保留 MaxCLL 和 MaxFALL 的原值。缺失与全零可区分。 | [容器测试](../crates/heif-core/tests/items/hdr.rs)覆盖宽 ID、必需属性、重复关联和错误长度。 |
+| `mdcv` | `MasteringDisplayColourVolume::decode` 保留原色次序，将色度换算为 xy、亮度换算为 cd/m²。超范围字段单独归零。 | [上游 C API 对照](../benchmarks/heic-iso/metadata/check.py)的 65,536 组换算结果逐字节一致。 |
+
+[元数据对照](heic-display.zh-CN.md)还用 6 个合成容器及 21 个样本核对主图的两项属性是否存在及其原始值。21 个样本的主图均无 `mdcv`。用 [inspect-iso --properties](../crates/heif-core/examples/inspect-iso.rs) 查询独立项目。异常文件的静态属性不用于推算缺失的增益曲线。
+
+## HEIC ISO 21496-1 增益图
+
+以下 [Rust 扩展](heic-iso.zh-CN.md)单独验收，不计入上游功能和 C API 数量。双格式文件可分别调用 ISO 与 Apple 接口。ISO 路径从 `tmap` 读取合成参数，缺少该项时不回退到 Apple XMP。
+
+| 接口 | 已实现和验证的范围 | 证据 |
+| --- | --- | --- |
+| `ImageIndex::iso_gain_map`、`IsoGainMapMetadata::parse_tmap` | 按 `dimg` 目标顺序定位主图和增益图。独立保留备用图的 NCLX 和 ICC。解析 `tmap` v0 的一组或三组参数，检查版本、截断、分母、增益范围和歧义引用。 | [解析](../crates/heif-core/src/item/iso.rs) · [容器测试](../crates/heif-core/tests/items/iso.rs) |
+| `decode_iso_gain_map`、`decode_iso_gain_map_with_threads` | 独立 `hvc1` 或单层 HEVC Grid 的单色 Y8，按增益图自身的旋转和镜像输出。带三星 HDR 辅助类型且只有一组参数的 8 位 4:2:0 网格取 Y 平面。目标亮度余量上限为 7 档。 | [解码](../crates/heif-heic/src/hdr.rs) · [像素测试](../crates/heif-heic/tests/hdr.rs) |
+| `decode_iso_gain_map_rgb`、`decode_iso_gain_map_rgb_with_threads` | 三组参数，8 位独立 `hvc1` 或单层 HEVC Grid。按增益图自身方向输出紧排 RGB8 的 `RgbGainMap`。彩色图保留各通道，单色图把 Y 复制到三个通道。 | [解码](../crates/heif-heic/src/hdr/rgb.rs) · [方向与像素测试](../crates/heif-heic/tests/hdr.rs) |
+| `decode_iso_hdr`、`decode_iso_hdr_with_threads` | 无 Alpha 的 HEVC Grid 主图，8 位 sRGB、受支持的矩阵 ICC 或反向映射时的 8/10 位 PQ 和 10 位 BT.2020 HLG。一组参数用 Y8，三组参数用 RGB8。两图分别变换后支持等大、半宽半高、四分之一宽高。三组参数另支持严格同比的 1 至 4 倍缩放。只有标量路径允许四分之一高度向上对齐至偶数，且要求 gamma 为 1。另有下表所列华为标量缩放。 | [标量合成](../crates/heif-heic/src/hdr.rs) · [逐通道合成](../crates/heif-heic/src/hdr/rgb.rs) |
+| `decode_iso_hdr_with_options`、`IsoHdrOptions` | 在同一范围内指定图块线程预算、显示亮度余量和输出原色。可在量化和裁剪前转换到 sRGB、Display P3 或 BT.2020 原色。显式指定输出原色时 `HdrPrimaries::from_grid` 按 NCLX 或限定的矩阵型 ICC 识别主图，拒绝未知或冲突的原色。 | [显示选项与原色](../crates/heif-heic/src/hdr/display.rs) · [像素与异常配置测试](../crates/heif-heic/tests/hdr/display.rs) |
+
+`use_base_colour_space = 1` 时在底图原色应用增益。正向合成要求主图亮度余量 0 档、文件目标亮度余量 `0 < H ≤ 7` 档和 `[-32, 32]` 范围内的对数增益。增益样本先双线性插值，再应用对应通道的 gamma、增益范围与两项偏移。默认保留主图原色并使用完整的 H 档。指定显示余量后取两者较小值 D，按 `D/H` 缩放对数增益，0 档直接使用线性化的 SDR 底图。输出为小端交错线性 RGB16，线性值为 `样本值 × HdrImage.headroom / 65535`，其中 `headroom` 为倍率 `2^D`。任意 ICC 输出配置和无增益图的通用色调映射仍未实现。
+
+### ISO 增益图生成、编码与封装
+
+| Rust 接口 | 支持范围 | 限制 |
+|---|---|---|
+| `derive_iso_gain_map` | 从同尺寸、同原色、已对齐的 sRGB RGB8 和线性 RGB16 生成正向 Y8 或 RGB8 增益图。按块均值计算对数增益 | 各轴按 1、2 或 4 整除。没有自动配准、色调映射或反向参数估计 |
+| `encode_iso_gain_map` | 接受预先计算的单通道或三通道增益图。8 位 SDR 底图用于正向合成，10 位 BT.2020 PQ、HLG 底图用于反向合成。`IsoEncodeOptions` 分开选择主图和增益图的有损质量或无损模式 | 仅 HEIC。多块编码限无 Alpha 的 SDR 主图，图块宽高为至少 64 的偶数且须整除主图。默认按顺序编码各块和增益图。HDR 底图无损模式保留量化后的 4:2:0 样本 |
+| `encode_iso_gain_map_with_tile_workers` | 在总线程预算内同时处理 1 至 4 个 SDR 图块，按行优先顺序写入。多列有损图块从原始 RGB 跨行读取，增益图独立处理 | 不能超过总线程数。HDR 底图仅支持 1 路。每块可用的编码器线程数量会影响码流，详见[双平台核验](heic-gain-fast.zh-CN.md) |
+| `IsoGainMapMetadata::to_tmap` | 将一组或三组参数写为 v0 有理数字段，检查有限值、符号、精度及增益范围 | 无 Apple XMP、厂商扩展或任意元数据写入 |
+| `mux_iso_gain_map`、`mux_iso_gain_map_grid` | 封装符合约束的 HEVC 单图或按行排列的已编码图块。写入可见 Grid 主图、隐藏增益图、独立备用 NCLX 及按底图和增益图排序的 `dimg` | 一次提交所有输入。最多 1000 项、100 个去重属性和 256 MiB。没有通用逐块编辑接口 |
+
+[交叉回读与实测](heic-gain-encode.zh-CN.md)使用 [C++ 对照](../benchmarks/heic-gain/reference.cc)调用 libheif v{VERSION} 的网格、编码、通用项目、属性与引用 API。对照程序自行生成 `tmap` 参数，原版可分别解码底图和增益图，HDR 合成由独立参考程序完成。双向解码要分别核对参数、主图、增益图与最终像素。计时输入为预计算的增益图，生成增益图不计入文件编码。对照文件的增益图可见，Rust 文件将它隐藏。原版可按 ID 单独读取隐藏增益图。上游通用网格测试和 C ABI 仍单列。
+
+同参数双向读取覆盖 ARM64 和 x86-64 的 48 份 HEIC，全部通过。x86-64 两种编码输出逐像素一致。ARM64 同一文件的两端解码一致，两个编码文件之间有微小像素差异，HDR PSNR 差的绝对值小于 0.009 dB。另有两份[配对重建](../benchmarks/heic-gain/derived/README.md)和八份 10 位反向映射的双端读回，未验证手机系统相册的自动 HDR 选择。
+
+[封装与异常输入测试](../crates/heif-core/tests/pair/gain.rs) · [编码与回读测试](../crates/heif-heic/tests/encode_gain.rs)
+
+### ICC 输入与 BT.2100 输出
+
+| Rust 入口 | 已覆盖的功能 | 边界 |
+|---|---|---|
+| `decode_icc_bt2020_with_threads` | 将主图 RGB 显示配置转换到线性 BT.2020。支持 D50 矩阵加三路曲线及 A2B0 三维表 | 限 8/10 位 HEVC Grid。mft1 支持 Lab、XYZ，mft2 支持 XYZ。三维表仅渲染底图。独立主图路径兼容经验证的 FPXR 尾标 |
+| `decode_iso_hdr_with_options` | 已知矩阵原色支持 curv 恒等、伽马、采样曲线及 para 0–4。按通道线性化后应用增益 | 自定义曲线要求 NCLX 传递函数未指定。增益数据不应用底图 ICC |
+| `HdrImage::into_bt2020_10bit_with_threads` | 复用原缓冲区输出 PQ 或 HLG 的 10 位 BT.2020 RGB | 调用者指定线性图原色。高光按输出范围裁剪 |
+| `encode_hdr_with_threads` | 通过 x265 写入有限范围 10 位 4:2:0，容器和 VUI 同步标记 9/16/9 或 9/18/9 | 限 HEIC 不透明单图。无损模式保留量化和降采样后的 YUV。此入口不生成增益图、clli 或 mdcv |
+
+[ICC 与 PQ、HLG 验证](heic-icc.zh-CN.md)分列文件回读、像素对照和整栈计时。上游停用的 `Encode HDR` 保留原状态，Rust 文件测试另行记录。
+
+[显示输出验证](heic-display.zh-CN.md)分别测量默认输出和 `--display-bt2020` 指定的线性 BT.2020 输出，后者上限为 1 档。10 张华为与 9 张 iPhone 均为单组参数。三组参数的 OpenHarmony 测试图与 Sony 相机导出图单列，尚无已确认的三组参数手机原生实拍样本。另查 OPPO Find X9 Ultra 实拍文件，三组本地参数来自 jxrs，主图未关联 HEIF tmap。
+
+[BT.2020 专项复测](heic-bt2020.zh-CN.md)覆盖上述 19 张手机图。x86_64 支持 AVX2 时，符合条件的单组参数路径批量处理插值、矩阵和 RGB16 写入，保留标量回退。图块线程数为预算上限。短 HDR 网格按图块解码面的面积限制同时工作的解码器，最多额外增加每三波中的一波。实现和验证状态仍按功能边界统计。
+
+[ARM64 与三通道复测](heic-neon.zh-CN.md)单列 OpenHarmony 的 sRGB 半尺寸增益图和 Sony 相机导出的 Display P3 等大增益图。AVX2 和小端 ARM64 NEON 支持三组参数下等大、半尺寸、四分之一尺寸的矩阵路径，后者尺寸用合成测试验证。单组参数的半尺寸、非整数缩放也支持 NEON。逐通道按对应曲线恢复，矩阵变换后再裁剪量化。该轮只覆盖匹配的布局和曲线。原生 ARM64 单核、双核均为 21/21 双达标。x86-64 单核 20/21、四核 21/21，P09 单核复测另列。三通道对照在四种组合下均达标。QEMU 只作功能验证。
+
+[三通道扩展验证](heic-iso-advanced.zh-CN.md)单列 24/11 缩放、PQ HDR 底图反向映射、备用原色增益及组合路径。四个对照由同一测试图派生。反向要求 `0 ≤ A < B ≤ 7`，先将显示请求 D 限制在 A 与 B 之间，增益权重为 `(D−B)/|A−B|`。A 为备用亮度余量，B 为底图亮度余量。底图端点直接使用线性化底图。PQ 取 203 cd/m² 为线性 1。`use_base_colour_space = 0` 时由 `HdrPrimaries::from_tmap` 识别备用原色，先转换到该色域，应用增益后再转换至输出色域。来源不明确时拒绝合成。该轮双平台逐图验收中，四个派生用例双达标 15/16，两张三通道旧对照 8/8，19 张手机实拍回归 76/76。
+
+[10 位 PQ 与 HLG 验证](heic-iso10.zh-CN.md)使用四个实际编码的 Main 10 对照，按 RGB10 条带反向合成到线性 RGB16。HLG 在 BT.2020 中先逆 OETF，再按场景亮度计算 OOTF，参考显示器为 1000 cd/m²，系统伽马 1.2，参考白 203 cd/m²。另用两份保留 10 位 YUV 4:4:4 的 PQ 转码对照检查数值。7 张手机实拍用于 8 位 SDR 正向回归，8 张无增益图的手机实拍只验 RGB10 解码。小端 ARM64 按同机上游执行融合乘加。两份 HLG 与 x86-64 各相差一个像素，同架构底图和最终输出均与基线逐字节一致。尚无确认的手机原生 10 位反向样本。双平台逐图验收中，10 位反向合成双达标 16/16，8 位 iPhone 实拍回归 28/28，原有三通道对照 8/8。
+
+[标量验证](heic-iso.zh-CN.md)覆盖 23 张实拍原图和合成样本，包括三星 4:2:0 网格的高度对齐。[三通道验证与厂商样本](heic-iso-rgb.zh-CN.md)单列 ISO 三组参数和 OPPO 私有格式。三通道[合成用例](../crates/heif-heic/tests/hdr.rs)覆盖 4:4:4 独立图、4:2:0 网格、旋转和镜像。核对 1 线程与 4 线程的增益样本和 RGB16，另以[双精度公式](../benchmarks/heic-iso/check-reference.py)检查每通道误差不超过 1 个码值。
+
+## 厂商 HDR 扩展与诊断
+
+以下 Rust 接口不增加上游功能、编解码器或公开 C API 的计数。OPPO 使用私有尾部索引，单独验收。[华为实拍与三组参数对照](heic-huawei.zh-CN.md)将有效 ISO 参数、外部曲线实验和非手机对照分开验收。
+
+| 接口 | 支持范围及限制 | 证据 |
+| --- | --- | --- |
+| `OppoGainMap::parse`、`ImageIndex::oppo_gain_map` | 两种 `jxrs` v1 布局，`mdat` 后直接接 `private.emptyspace` 或先有 QTI 调试块。只配对索引中的 `local.uhdr.gainmap.data` 与 80 字节 `local.uhdr.gainmap.info`。25 张 OPPO 样本中 19 张有本地记录，6 张缺失。可用 `source_metadata` 单独查看可选 `src.image` 的 ISO APP2，合成不借用其参数或像素。 | [索引与校验](../crates/heif-core/src/item/embedded.rs) · [容器测试](../crates/heif-core/tests/items/embedded.rs) |
+| `decode_oppo_gain_map`、`decode_oppo_hdr` 及其 `_with_threads` 版本 | 需显式启用 `heif-heic` 的 `oppo` 特性并链接 libturbojpeg。限定无变换、各图块 ICC 一致的 HEVC Grid 主图和半宽半高的 8 位 4:4:4 JPEG。增益图输出 RGB8，按厂商参数逐通道合成线性 RGB16。单个 JPEG 使用一个解码器，1–64 线程预算用于主图图块。此路径不依赖 HEIF ISO `tmap`。 | [解码](../crates/heif-heic/src/hdr/oppo.rs) · [多图块与合成测试](../crates/heif-heic/tests/oppo.rs) · [三通道复测](heic-rgb-fast.zh-CN.md) · [独立对照](../benchmarks/heic-iso/reference.cc) |
+| `ImageIndex::vivid_layout`、`decode_iso_gain_map`、`decode_iso_hdr` | Mate 80 Pro 两张核对 Vivid 重复曲线，Pura 70 Pro+ 八张核对无扩展记录，含五张非整数缩放。仅取符合限定色度范围的 8 位 4:2:0 标量增益图，使用有效的单组 ISO 参数。 | [记录检查](../crates/heif-core/src/item/diagnostics.rs) · [合成](../crates/heif-heic/src/hdr.rs) · [实拍](heic-huawei.zh-CN.md) |
+| `HuaweiGainMap::parse`、`decode_huawei_gain_map`、`decode_huawei_sdr_with_threads`、`decode_huawei_hdr`、`decode_huawei_hdr_with_threads` | 限定异常 Mate 70 Pro 布局可提取 Y8 与 SDR。合成必须显式传入 `HuaweiGainCurve`，未恢复原厂曲线。严格 ISO 路径仍拒绝零分母。 | [结构](../crates/heif-core/src/item/index/huawei.rs) · [恢复接口](../crates/heif-heic/src/hdr/huawei.rs) · [回归测试](../crates/heif-heic/tests/huawei.rs) |
+| `IsoGainMapDiagnostics::inspect`、`IsoGainMapDiagnostics::inspect_with_hdr_metadata`、`VividGainMapDiagnostics` | 可读主图、tmap、增益图的静态属性。华为 Mate 70 Pro 样本的只读诊断记录 `mdat` 后尾部、非图像 MIME 辅助引用、5 个零分母和严格解析错误。另报告 HDR Vivid ITU-T T.35 增强块的声明长度、可用长度和分量数。保留严格解码校验，不推测系数、不修复文件、不合成 HDR。 | [诊断](../crates/heif-core/src/item/diagnostics.rs) · [异常测试](../crates/heif-core/tests/items/iso.rs) |
 
 ## 逐项清单
 

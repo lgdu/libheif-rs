@@ -282,3 +282,18 @@ fn pixel_spacing_requires_a_valid_associated_property() {
 
 #[path = "items/index.rs"]
 mod index;
+
+#[path = "items/grid.rs"]
+mod grid;
+
+#[path = "items/gain.rs"]
+mod gain;
+
+#[path = "items/iso.rs"]
+mod iso;
+
+#[path = "items/embedded.rs"]
+mod embedded;
+
+#[path = "items/hdr.rs"]
+mod hdr;

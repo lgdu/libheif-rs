@@ -103,7 +103,7 @@ Catch2,encode,x265 rejects oversized images,静态图编码 / BUILD_TESTING [hei
 Catch2,encode,kvazaar encodes monochrome images,静态图编码 / BUILD_TESTING [heif_encoder] / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/encode.cc#L211
 Catch2,encode,thumbnail of an image fitting the bounding box returns a null handle,静态图编码 / BUILD_TESTING [heif_encoder],未移植,未在 Rust 运行,待映射原始断言,,P7,tests/encode.cc#L259
 Catch2,encode_grid,heif_context_encode_grid roundtrip - uncompressed,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L237
-Catch2,encode_grid,heif_context_encode_grid roundtrip - HEVC,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L249
+Catch2,encode_grid,heif_context_encode_grid roundtrip - HEVC,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,另测带 ISO 增益图的 HEIC 多块网格及交叉回读。上游通用网格右侧和底部图块采样点与容差断言未移植,crates/heif-heic/tests/encode_gain.rs benchmarks/heic-gain/reference.cc docs/heic-gain-encode.zh-CN.md,P8,tests/encode_grid.cc#L249
 Catch2,encode_grid,heif_context_encode_grid roundtrip - AV1,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L260
 Catch2,encode_grid,heif_context_encode_grid roundtrip - uncompressed YCbCr 4:2:0 planar,网格编码 / BUILD_TESTING [heif_context_encode_grid],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L324
 Catch2,encode_grid,grid encoding tile-by-tile - uncompressed YCbCr 4:2:0 (extract_area edge padding),网格编码 / BUILD_TESTING [heif_context_encode_grid][heif_context_add_image_tile],未移植,未在 Rust 运行,待映射原始断言,,P8,tests/encode_grid.cc#L380
@@ -154,7 +154,7 @@ Catch2,file_layout,moov box with size 0 yields a readable sequence track,主图�
 Catch2,fill_channel,fill_channel for all plane widths,图像和平面 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/fill_channel.cc#L36
 Catch2,fraction,Fraction::from_unsigned,box 边界与位流 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/fraction.cc#L35
 Catch2,fraction,Fraction::from_signed,box 边界与位流 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/fraction.cc#L49
-Catch2,grid_tile_missing,grid: missing tile reference returns error instead of crashing,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L398
+Catch2,grid_tile_missing,grid: missing tile reference returns error instead of crashing,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,Grid::parse 在解析时拒绝 dimg 引用缺失的图块，尚缺上游读取成功后调用独立图块解码接口的断言,crates/heif-core/tests/items/grid.rs,P8,tests/grid_tile_missing.cc#L398
 Catch2,grid_tile_missing,grid: out-of-range tile coordinate returns error instead of OOB,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L433
 Catch2,grid_tile_missing,grid: rotated grid rejects tile coord beyond displayed bounds,网格解码 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L471
 Catch2,grid_tile_missing,grid: real error is reported when all tiles fail to decode,网格解码 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/grid_tile_missing.cc#L527
@@ -293,7 +293,7 @@ Catch2,parallel_grid_deadlock,parallel grid: mutual alpha between grid tiles doe
 Catch2,parallel_grid_deadlock,parallel grid: mutual dimg between sub-grids does not deadlock,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L322
 Catch2,parallel_grid_deadlock,parallel grid: an alpha reference cycle through indirection is rejected,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L345
 Catch2,parallel_grid_deadlock,parallel grid: an alpha that references a grid referencing back is rejected,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L367
-Catch2,parallel_grid_deadlock,parallel grid: a normal two-tile grid still decodes,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L385
+Catch2,parallel_grid_deadlock,parallel grid: a normal two-tile grid still decodes,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,合成 HEIC 网格核对四块串并行 RGB8 解码。上游两块 mski 和超时断言尚未移植,crates/heif-heic/tests/grid.rs,P8,tests/parallel_grid_deadlock.cc#L385
 Catch2,parallel_grid_deadlock,parallel grid: a skipped tile does not decode item 0,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L404
 Catch2,parallel_grid_deadlock,parallel grid: an explicitly referenced item 0 is decoded,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L443
 Catch2,parallel_grid_deadlock,parallel grid: a cyclic primary does not make valid sibling items undecodable,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L481
@@ -337,7 +337,7 @@ Catch2,region,create inline mask region from image,区域几何和蒙版 / BUILD
 Catch2,region,inline mask region from oversized image is cropped,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L720
 Catch2,region,inline mask region data length must match region geometry,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L803
 Catch2,region,polygon and polyline point arguments are validated,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L979
-Catch2,rotate_planes,rotate_ccw moves every sample where the rotation puts it,旋转 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/rotate_planes.cc#L101
+Catch2,rotate_planes,rotate_ccw moves every sample where the rotation puts it,旋转 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEIC Grid 主图逐像素核对 RGB8 的三种旋转，另验证 Apple Y8 与 ISO 21496-1 Y8、RGB8 增益图的独立方向变换。上游多尺寸 8/16 位平面断言尚未移植,crates/heif-heic/tests/grid.rs crates/heif-heic/tests/hdr.rs,P8,tests/rotate_planes.cc#L101
 Catch2,scale_plane_checks,scale_nearest_neighbor rejects a duplicate color channel,缩放 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/scale_plane_checks.cc#L51
 Catch2,scale_plane_checks,scale_nearest_neighbor rejects an Alpha plane whose size differs from the color planes,缩放 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/scale_plane_checks.cc#L69
 Catch2,scale_plane_checks,scale_nearest_neighbor rejects a single color channel whose size doesn't match the image,缩放 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,不一致的平面尺寸返回 PixelError::Layout，未核对上游错误子码,crates/heif-pixels/tests/scale.rs,P6,tests/scale_plane_checks.cc#L82

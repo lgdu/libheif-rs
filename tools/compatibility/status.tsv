@@ -18,3 +18,7 @@ test-cases	Catch2	scale_plane_checks	scale_nearest_neighbor scales a well-formed
 test-targets	CTest	libheif	conversion	tests/CMakeLists.txt#L51	部分移植	局部验证	验证双线性插值的偶数、奇数、12 位和小尺寸样本，其余断言待核对	crates/heif-pixels/tests/sampling.rs	P6
 test-targets	CTest	libheif	scale_plane_checks	tests/CMakeLists.txt#L59	部分移植	局部验证	验证 4:2:0 最近邻缩放的尺寸和像素，其余断言待核对	crates/heif-pixels/tests/scale.rs	P6
 test-targets	CTest	libheif	extract_area_plane_checks	tests/CMakeLists.txt#L61	部分移植	局部验证	验证单色区域内容和越界部分补零，其余断言待核对	crates/heif-pixels/tests/region.rs	P6
+test-cases	Catch2	grid_tile_missing	grid: missing tile reference returns error instead of crashing	tests/grid_tile_missing.cc#L398	未移植	未在 Rust 运行	Grid::parse 在解析时拒绝 dimg 引用缺失的图块，尚缺上游读取成功后调用独立图块解码接口的断言	crates/heif-core/tests/items/grid.rs	P8
+test-cases	Catch2	parallel_grid_deadlock	parallel grid: a normal two-tile grid still decodes	tests/parallel_grid_deadlock.cc#L385	未移植	未在 Rust 运行	合成 HEIC 网格核对四块串并行 RGB8 解码。上游两块 mski 和超时断言尚未移植	crates/heif-heic/tests/grid.rs	P8
+test-cases	Catch2	rotate_planes	rotate_ccw moves every sample where the rotation puts it	tests/rotate_planes.cc#L101	未移植	未在 Rust 运行	HEIC Grid 主图逐像素核对 RGB8 的三种旋转，另验证 Apple Y8 与 ISO 21496-1 Y8、RGB8 增益图的独立方向变换。上游多尺寸 8/16 位平面断言尚未移植	crates/heif-heic/tests/grid.rs crates/heif-heic/tests/hdr.rs	P8
+test-cases	Catch2	encode_grid	heif_context_encode_grid roundtrip - HEVC	tests/encode_grid.cc#L249	未移植	未在 Rust 运行	另测带 ISO 增益图的 HEIC 多块网格及交叉回读。上游通用网格右侧和底部图块采样点与容差断言未移植	crates/heif-heic/tests/encode_gain.rs benchmarks/heic-gain/reference.cc docs/heic-gain-encode.zh-CN.md	P8

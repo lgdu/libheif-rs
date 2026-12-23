@@ -53,9 +53,206 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The default `decode` entry point expects an independently coded primary picture without stored alpha, grid composition, rotation or mirroring. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+For HEIC, `decode`, `decode_with_threads` and `decode_item` (with the primary ID) also decode a [single-level HEVC grid to RGB8](docs/heic-grid.zh-CN.md). Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. Grid alpha, nested grids, grid apertures and per-tile transforms remain unsupported.
 
-On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
+### Apple HEIC gain maps and HDR
+
+For an 8-bit HEVC grid with sRGB transfer (including Apple Display P3), a half-size monochrome gain map and explicit Apple XMP headroom, use the [HDR decoder](docs/heic-hdr.zh-CN.md). The result preserves the original primaries. Each channel is a little-endian 16-bit unsigned sample. Multiply its value by `headroom / 65535` to recover the linear intensity relative to SDR white.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = std::fs::read("photo.heic")?;
+    let hdr = heif_heic::decode_hdr_with_threads(&file, 4)?;
+    assert_eq!(hdr.rgb16_le.len(), 6 * hdr.width as usize * hdr.height as usize);
+    Ok(())
+}
+```
+
+Use `heif_heic::decode_gain_map(&file)` to read the oriented Y8 map alone, or `heif_core::ImageIndex::parse(&file)?.apple_gain_map()?` to inspect it without decoding pixels. The map can be a grid or an independent HEVC image with its own rotation and mirroring. Apple XMP version 0.2.0.0 is supported for this path. ISO-only gain maps, general ICC conversion and display tone mapping are outside this subset.
+
+### ISO 21496-1 gain maps in HEIC
+
+For an explicit ISO rendition, inspect the primary image's ordered `tmap` inputs with
+`heif_core::ImageIndex::parse(&file)?.iso_gain_map()?`. Use
+`heif_heic::decode_iso_gain_map(&file)` for the oriented Y8 plane. To reconstruct
+linear light at the file's full alternate headroom, call
+
+```rust
+fn read_iso(file: &[u8]) -> Result<heif_heic::HdrImage, heif_heic::DecodeError> {
+    heif_heic::decode_iso_hdr_with_threads(file, 4)
+}
+```
+
+These entry points require HEIF `tmap` v0. They never substitute Apple XMP.
+The compositor takes an opaque HEVC grid. It accepts 8-bit sRGB bases and
+[8/10-bit PQ or 10-bit BT.2020 HLG bases for reverse mapping](docs/heic-iso10.zh-CN.md). It reads one or three gain parameter sets.
+With three sets, use
+`decode_iso_gain_map_rgb` to obtain the oriented RGB8 map. Composition uses
+separate R, G and B curves, including when the input is monochrome. The gain
+map may be full, half or quarter size along each axis. Three sets also
+support proportional scales between 1× and 4× after orientation. A labelled Samsung
+4:2:0 gain grid with one parameter set contributes its Y plane. The result
+has the same linear RGB16 layout as the Apple decoder. See the
+[scalar camera tests](docs/heic-iso.zh-CN.md),
+[RGB support and limits](docs/heic-iso-rgb.zh-CN.md),
+[RGB gain-map performance](docs/heic-rgb-fast.zh-CN.md) and the
+[local benchmark](benchmarks/heic-iso/README.md).
+
+### Encode an ISO gain map
+
+With the `encode` feature, supply an aligned sRGB base and a linear-light
+RGB16 rendition in the same primaries. This example estimates a three-channel
+map at half width and height. Both dimensions must be even.
+
+```rust
+use heif_heic::{
+    EncodeError, HdrImage, IsoBase, IsoEncodeOptions, derive_iso_gain_map, encode_iso_gain_map,
+};
+
+fn gain_still(sdr: &[u8], hdr: &HdrImage) -> Result<Vec<u8>, EncodeError> {
+    let map = derive_iso_gain_map(sdr, hdr, 3, 2)?;
+    let base = IsoBase::Sdr { width: hdr.width, height: hdr.height, rgb: sdr };
+    let options = IsoEncodeOptions { threads: 4, ..Default::default() };
+    encode_iso_gain_map(base, map.as_input(), options)
+}
+```
+
+The defaults are Q90 for the base and lossless for the gain texture. Use
+`IsoGainInput` to supply Y8 or RGB8 samples and per-channel parameters
+directly. A reverse map can use `IsoBase::Hdr` with PQ or HLG and a
+corresponding alternate colour description. The writer preserves the base
+as the primary image and hides the gain and tone-map items. It does not
+copy EXIF, XMP, ICC profiles or thumbnails from another file.
+
+For compressed HEVC inputs, `heif_core::mux_iso_gain_map` and
+`mux_iso_gain_map_grid` reuse the coded samples without decoding them.
+For tiled SDR bases, the default writer visits tiles in raster order.
+To run up to four tiles at once, set `IsoEncodeOptions::tile_size` and call
+`encode_iso_gain_map_with_tile_workers(base, gain, options, workers)`.
+The total thread budget is shared across tiles. The gain is encoded
+afterwards. Different worker counts can change the compressed bytes.
+See [interop and performance](docs/heic-gain-encode.zh-CN.md) and the
+[decoder linkage and tile tests](docs/heic-gain-fast.zh-CN.md).
+
+### ISO display targets and static HDR metadata
+
+For a linear BT.2020 image on a display with twice the SDR white level, use
+one stop of headroom. The result reports its actual headroom as a ratio.
+
+```rust
+use heif_heic::{HdrImage, HdrPrimaries, IsoHdrOptions, decode_iso_hdr_with_options};
+
+fn render(file: &[u8]) -> Result<HdrImage, heif_heic::DecodeError> {
+    decode_iso_hdr_with_options(file, IsoHdrOptions {
+        threads: 4,
+        display_headroom_stops: Some(1.0),
+        output_primaries: Some(HdrPrimaries::Bt2020),
+    })
+}
+```
+
+The default keeps the original primaries and full alternate headroom.
+A display request is clamped between the two headrooms. At the base
+endpoint, both offsets are bypassed. A decreasing headroom applies a
+negative gain weight. PQ and HLG use 203 cd/m² diffuse white. HLG uses
+a 1000 cd/m² reference display with system gamma 1.2. The decoder retains
+all 10 bits in each RGB strip. When
+`use_base_colour_space` is false, gain applies in the primaries signalled
+by the tone-mapped item, before conversion to the output. For explicit conversion,
+the source must have known sRGB, Display P3 or BT.2020 primaries in NCLX
+or a supported display matrix ICC profile. Red, green and blue curves
+may differ. The ISO renderer accepts sampled, gamma, identity and ICC
+parametric curves. Conversion precedes clipping.
+
+For the primary grid alone, `decode_icc_bt2020_with_threads(file, 4)`
+also accepts perceptual A2B0 LUTs. It returns linear BT.2020 at unit
+headroom. The LUT path supports mft1 with XYZ or Lab PCS and mft2 with
+XYZ PCS. Auxiliary gain and arbitrary output profiles are outside this path.
+
+### Export PQ and HLG
+
+To export the result of `render` above, supply its output primaries.
+The optional `encode` feature requires a 10-bit-capable x265 build.
+
+```rust
+use heif_heic::{EncodeMode, HdrImage, HdrPrimaries, HdrTransfer, encode_hdr_with_threads};
+
+fn pq_still(image: &HdrImage) -> Result<Vec<u8>, heif_heic::EncodeError> {
+    encode_hdr_with_threads(image, HdrPrimaries::Bt2020, HdrTransfer::Pq,
+                            EncodeMode::Lossy(90), 4)
+}
+```
+
+Use `HdrTransfer::Hlg` for HLG. This writes one opaque 10-bit HEIC using x265 `main10-intra` (HEVC Range Extensions), with
+limited-range BT.2020 4:2:0 and matching NCLX and HEVC VUI. Lossless
+encoding preserves the quantized YCbCr planes. RGB quantization and
+chroma downsampling can change pixels. There is no gain map in the file.
+For full-range RGB10 alone, `image.into_bt2020_10bit_with_threads(
+HdrPrimaries::Bt2020, HdrTransfer::Hlg, 4)` reuses the RGB16 allocation.
+See [validation and benchmarks](docs/heic-icc.zh-CN.md).
+
+For static light levels and mastering data, call
+`index.hdr_metadata(index.primary_id())?` on a `heif_core::ImageIndex`.
+Query the tone-map item separately by its own ID. The optional `mdcv`
+record exposes `decode()` for xy coordinates and luminances in cd/m².
+Use `cargo run -p heif-core --example inspect-iso -- --properties <file>`
+to list all three records, including on the supported malformed Huawei
+layout. A failed strict parse still returns a nonzero status.
+On x86-64 with AVX2 and little-endian ARM64 with NEON, the compositor
+batches interpolation, primary conversion and RGB16 writes for eligible
+single-channel maps and for three-channel maps at full, half and quarter
+resolution. Selected fractional and reverse paths use double-precision SIMD.
+See the [fractional and reverse tests](docs/heic-iso-advanced.zh-CN.md).
+See the [native measurements and sample coverage](docs/heic-neon.zh-CN.md). Short HDR grids may use fewer
+concurrent decoders than the requested thread limit to reduce peak memory.
+See the [display tests and limitations](docs/heic-display.zh-CN.md) and
+[BT.2020 performance results](docs/heic-bt2020.zh-CN.md).
+
+### OPPO local HDR and HEIF metadata diagnostics
+
+Enable the optional `oppo` feature of `heif-heic` for the tested OPPO HEIC
+variants. Install libturbojpeg 2.0 or later (`libturbojpeg0-dev` on Debian)
+when building this feature or running all-feature tests.
+
+```rust
+fn read_oppo(file: &[u8]) -> Result<heif_heic::HdrImage, heif_heic::DecodeError> {
+    heif_heic::decode_oppo_hdr_with_threads(file, 4)
+}
+```
+
+`decode_oppo_gain_map` returns the RGB8 map. The decoder uses a matched
+pair of local JPEG data and gain parameters indexed by the v1 `jxrs`
+directory. A retained source JPEG can have a different crop or orientation.
+Use `heif_core::OppoGainMap::parse(file)?` to inspect a local record and
+call `source_metadata()` on the returned map to inspect the optional ISO APP2 data. This vendor interpretation has no display fidelity claim.
+
+For metadata-only screening, run
+`cargo run -p heif-core --example inspect-iso -- /path/to/photo.heic`.
+`heif_core::IsoGainMapDiagnostics::inspect` can report invalid denominators
+and inconsistent HDR Vivid lengths even when strict decoding fails. The
+diagnostics API returns observations only. It cannot supply a decoded gain
+map or infer missing coefficients.
+
+### Huawei HEIC gain maps
+
+For the tested Mate 80 Pro and Pura 70 Pro+ profiles, use
+`decode_iso_gain_map` and `decode_iso_hdr_with_threads`. The decoder checks
+the linked HDR Vivid record and the chroma of the decoded map. The latter
+profile also permits proportional, non-integer scaling within 2× to 4×.
+
+For the specific damaged Mate 70 Pro profile, `heif_core::HuaweiGainMap::parse`
+checks the two inconsistent records and the auxiliary graph. The strict ISO
+decoder still rejects the file. Use `heif_heic::decode_huawei_gain_map` for
+its Y8 samples or `decode_huawei_sdr_with_threads` for the SDR base.
+`decode_huawei_hdr_with_threads(file, curve, workers)` requires a caller-supplied
+`HuaweiGainCurve`. The file contains no usable copy of the original curve.
+See the [camera tests and calibration limits](docs/heic-huawei.zh-CN.md).
+
+### Independently coded base images
+
+For independently coded images, the default `decode` entry point expects a primary picture without stored alpha, rotation or mirroring. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+
+On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The HEIC HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. It can discard complete interior pages of consumed gain rows with `MADV_DONTNEED`, retaining both boundaries for interpolation. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
 For both HEIC and AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains Y, followed by U and V for color images, with tightly packed rows. For 10- and 12-bit formats, read the low 10 or 12 bits of each little-endian 16-bit word. The 12-bit variants are `I400p12`, `I420p12`, `I422p12` and `I444p12`. No HDR tone mapping is applied.
 

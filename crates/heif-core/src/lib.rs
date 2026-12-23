@@ -20,6 +20,14 @@ mod single;
 
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
-pub use item::{ImageIndex, ItemInfo, ItemReference, Nclx, PrimaryItem};
-pub use pair::{ImageCollection, mux_alpha, mux_collection, mux_images, mux_thumbnail};
+pub use item::{
+    AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, Grid, HdrMetadata,
+    HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics, IsoGainMapMetadata, ItemInfo,
+    ItemReference, MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, PrimaryImage,
+    PrimaryItem, VividGainMapDiagnostics, VividLayout,
+};
+pub use pair::{
+    ImageCollection, mux_alpha, mux_collection, mux_images, mux_iso_gain_map,
+    mux_iso_gain_map_grid, mux_thumbnail,
+};
 pub use single::{SingleImage, SingleImageWriter};

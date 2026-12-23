@@ -237,7 +237,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_alpha_support_stays_scoped_to_static_images_and_rust_entry_points(self):
         entries = {r.name: r for r in self.tables["features"]}
-        self.assertEqual(len(self.tables["features"]), 139)
+        self.assertEqual(len(self.tables["features"]), 140)
         self.assertIn("不透明主图", entries["宽通道与字节序"].detail)
         self.assertIn("decode_wide_rgba", entries["宽通道与字节序"].gap)
         self.assertIn("with_decoded_alpha_planes", entries["原生平面只读访问"].gap)
@@ -362,6 +362,293 @@ class MatrixTests(unittest.TestCase):
         for name in ("heif_image_handle_get_depth_image_representation_info", "heif_depth_representation_info_free"):
             row = api[name]
             self.assertEqual((row.implementation, row.verification, row.evidence), ("未实现", "未验证", ""))
+
+    def test_grid_decode_is_scoped_to_heic_primary_rgb8_and_gain_maps(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("网格解码", "旋转", "镜像", "图块并发"):
+            with self.subTest(feature=name):
+                row = features[name]
+                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", "P8"))
+                self.assertIn("无 Alpha HEIC Grid 主图", row.gap)
+                self.assertIn("RGB8", row.gap)
+                self.assertIn("crates/heif-heic/tests/grid.rs", row.evidence.split())
+        self.assertIn("dimg", features["网格解码"].gap)
+        self.assertIn("crates/heif-core/tests/items/grid.rs", features["网格解码"].evidence.split())
+        self.assertIn("icc_profile", features["ICC 配置"].gap)
+        for name in ("独立图块", "身份派生图", "方向写入", "实验性平铺图"):
+            self.assertEqual(features[name].implementation, "未实现")
+        params = {(r.group, r.name): r for r in self.tables["config"]}
+        self.assertIn("1000", params["heif_security_limits", "max_number_of_tiles"].gap)
+        self.assertIn("并发图块", params["heif_decoding_options", "num_codec_threads"].gap)
+        for key in (("CMakeLists.txt", "ENABLE_PARALLEL_TILE_DECODING"),
+                    ("heif_decoding_options", "ignore_transformations"),
+                    ("heif_decoding_options", "num_library_threads")):
+            self.assertEqual(params[key].implementation, "未实现")
+        codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
+        self.assertIn("HEIC Grid", codecs["libde265"].gap)
+        self.assertNotIn("Grid", codecs["dav1d"].gap)
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("image_handle_get_grid_image_tile_id", "image_handle_get_image_tiling",
+                     "item_get_property_transform_rotation_ccw", "item_get_property_transform_mirror",
+                     "context_set_max_decoding_threads", "image_handle_decode_image_tile", "context_encode_grid"):
+            row = api["heif_" + name]
+            self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+        for case in self.tables["test-cases"]:
+            if case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
+                self.assertEqual(case.implementation, "未移植")
+
+    def test_apple_gain_map_decode_is_distinct_from_generic_hdr_and_c_abi(self):
+        features = {r.name: r for r in self.tables["features"]}
+        gain = features["HEIC Apple 增益图解码"]
+        self.assertEqual((gain.implementation, gain.verification), ("已实现", "已验证"))
+        self.assertIn("heif_aux_images.h", gain.origin)
+        for term in ("decode_gain_map", "Y8", "半宽半高", "RGB16", "Rust 扩展", "ISO 21496-1"):
+            self.assertIn(term, gain.gap)
+        for evidence in ("crates/heif-core/tests/items/gain.rs", "crates/heif-heic/tests/hdr.rs"):
+            self.assertIn(evidence, gain.evidence.split())
+        for name in ("任意辅助图", "旋转", "镜像", "网格解码", "XMP"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("Apple", row.gap)
+        self.assertIn("HDRGainMapHeadroom", features["XMP"].gap)
+        for name in ("HDR 转 SDR", "元数据块", "压缩", "方向写入"):
+            self.assertEqual(features[name].implementation, "未实现")
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        for name in ("convert_hdr_to_8bit", "ignore_transformations"):
+            self.assertEqual(options[name].implementation, "未实现")
+        api = {r.name: r for r in self.tables["api"]}
+        for name, term in (("image_handle_get_auxiliary_image_handle", "decode_gain_map"),
+                           ("image_handle_get_metadata", "HDRGainMapHeadroom"),
+                           ("decode_image", "Rust 扩展")):
+            row = api["heif_" + name]
+            self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+            self.assertIn(term, row.gap)
+        codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
+        self.assertIn("Apple 增益图", codecs["libde265"].gap)
+        self.assertNotIn("Apple 增益图", codecs["dav1d"].gap)
+
+    def test_iso_gain_maps_are_scoped_rust_extensions(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("图像引用", "旋转", "镜像", "网格解码", "图块并发"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("ISO 21496-1", row.gap)
+        refs = features["图像引用"]
+        for term in ("iso_gain_map", "parse_tmap", "tmap", "dimg"):
+            self.assertIn(term, refs.gap)
+        self.assertIn("crates/heif-core/tests/items/iso.rs", refs.evidence.split())
+        grid = features["网格解码"]
+        for term in ("decode_iso_gain_map", "Y8", "decode_iso_hdr", "等大", "半宽半高", "四分之一宽高", "三星 HDR", "4:2:0", "Y 平面", "RGB16"):
+            self.assertIn(term, grid.gap)
+        self.assertIn("crates/heif-heic/tests/hdr.rs", grid.evidence.split())
+        for fn in ("decode_iso_gain_map", "decode_iso_hdr"):
+            self.assertIn(fn + "_with_threads", features["图块并发"].gap)
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_context_get_item_references", "heif_decode_image"):
+            row = api[name]
+            self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+            self.assertIn("ISO 21496-1", row.gap)
+        for name in ("heif_image_handle_get_auxiliary_image_handle", "heif_image_handle_get_metadata"):
+            self.assertNotIn("iso_gain_map", api[name].gap)
+        self.assertFalse(any("decode_iso_" in name for name in api))
+        codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
+        self.assertIn("ISO 21496-1", codecs["libde265"].gap)
+        self.assertNotIn("ISO 21496-1", codecs["dav1d"].gap)
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        self.assertIn("decode_iso_hdr", options["convert_hdr_to_8bit"].gap)
+        self.assertIn("decode_iso_hdr_with_threads", options["num_library_threads"].gap)
+        self.assertEqual(options["num_library_threads"].implementation, "未实现")
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("heic-iso.zh-CN.md", "不计入上游功能和 C API 数量", "三组参数用 RGB8",
+                     "use_base_colour_space = 1", "0 < H ≤ 7", "[-32, 32]"):
+            self.assertIn(term, overview)
+
+    def test_iso_gain_encoding_and_grid_writes_remain_scoped(self):
+        features = {r.name: r for r in self.tables["features"]}
+        grid = features["网格编码"]
+        self.assertEqual((grid.implementation, grid.verification, grid.phase),
+                         ("部分实现", "局部验证", "P8"))
+        for term in ("HEIC", "ISO 21496-1", "encode_iso_gain_map", "derive_iso_gain_map",
+                     "mux_iso_gain_map_grid", "逐块追加", "AVIF"):
+            self.assertIn(term, grid.gap)
+        for path in ("crates/heif-core/tests/pair/gain.rs", "crates/heif-heic/tests/encode_gain.rs",
+                     "benchmarks/heic-gain/reference.cc", "benchmarks/heic-gain/run.py",
+                     "docs/heic-gain-encode.zh-CN.md"):
+            self.assertIn(path, grid.evidence.split())
+        self.assertIn("IsoGainMapMetadata::to_tmap", features["图像引用"].gap)
+        self.assertIn("IsoEncodeOptions.alternate", features["NCLX 写入"].gap)
+        self.assertEqual(features["独立图块"].implementation, "未实现")
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("encode_grid", "add_grid_image", "add_image_tile", "add_item_references"):
+            item = api["heif_context_" + name]
+            self.assertEqual((item.implementation, item.verification), ("未实现", "未验证"))
+            self.assertIn("mux_iso_gain_map_grid", item.gap)
+        self.assertFalse(any("encode_iso_" in name for name in api))
+        codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "编码"}
+        self.assertIn("encode_iso_gain_map", codecs["x265"].gap)
+        self.assertNotIn("encode_iso_gain_map", codecs["libaom"].gap)
+        config = {(r.group, r.name): r for r in self.tables["config"]}
+        for field in ("quality", "lossless"):
+            self.assertIn("IsoEncodeOptions", config["x265", field].gap)
+            self.assertNotIn("IsoEncodeOptions", config["aom", field].gap)
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        self.assertEqual(cases["tests/encode_grid.cc#L249"].implementation, "未移植")
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("derive_iso_gain_map", "encode_iso_gain_map", "encode_iso_gain_map_with_tile_workers",
+                     "mux_iso_gain_map_grid",
+                     "IsoGainMapMetadata::to_tmap", "heic-gain-encode.zh-CN.md", "隐藏增益图"):
+            self.assertIn(term, overview)
+        self.assertNotIn("增益图编码、任意 ICC 输出配置", overview)
+
+    def test_static_hdr_queries_are_item_scoped_without_c_abi_or_writes(self):
+        features = {r.name: r for r in self.tables["features"]}
+        api = {r.name: r for r in self.tables["api"]}
+        for name, box, field in (("内容亮度", "clli", "content_light_level"),
+                                 ("母版显示", "mdcv", "mastering_display_colour_volume")):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", "P9"))
+            for term in ("ImageIndex::hdr_metadata", box, "写入"):
+                self.assertIn(term, row.gap)
+            for path in ("crates/heif-core/src/item/hdr.rs", "crates/heif-core/tests/items/hdr.rs",
+                         "benchmarks/heic-iso/metadata/check.py", "benchmarks/heic-iso/metadata/reference.cc"):
+                self.assertIn(path, row.evidence.split())
+            for prefix in ("image", "image_handle"):
+                for operation in ("get", "has", "set"):
+                    item = api[f"heif_{prefix}_{operation}_{field}"]
+                    self.assertEqual((item.implementation, item.verification), ("未实现", "未验证"))
+                    self.assertEqual("ImageIndex::hdr_metadata" in item.gap,
+                                     prefix == "image_handle" and operation != "set")
+        decode = api["heif_mastering_display_colour_volume_decode"]
+        self.assertIn("MasteringDisplayColourVolume::decode", decode.gap)
+        self.assertEqual((decode.implementation, decode.verification), ("未实现", "未验证"))
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("65,536", "6 个合成容器", "主图与 `tmap` 分开查询"):
+            self.assertIn(term, overview)
+
+    def test_display_headroom_and_primaries_do_not_imply_tone_mapping(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name, term in (("网格解码", "decode_iso_hdr_with_options"), ("图块并发", "IsoHdrOptions.threads"),
+                           ("NCLX 读取", "HdrPrimaries::from_grid"), ("ICC 配置", "D50")):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn(term, row.gap)
+            self.assertIn("crates/heif-heic/tests/hdr/display.rs", row.evidence.split())
+        self.assertEqual(features["HDR 转 SDR"].implementation, "未实现")
+        api = {r.name: r for r in self.tables["api"]}
+        self.assertIn("decode_iso_hdr_with_options", api["heif_decode_image"].gap)
+        self.assertIn("IsoHdrOptions.threads", api["heif_context_set_max_decoding_threads"].gap)
+        for profile in ("nclx", "raw"):
+            self.assertIn("HdrPrimaries::from_grid", api[f"heif_image_handle_get_{profile}_color_profile"].gap)
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("heic-display.zh-CN.md", "--display-bt2020", "0 档直接使用", "线性 BT.2020",
+                     "10 张华为与 9 张 iPhone", "三组参数手机原生实拍"):
+            self.assertIn(term, overview)
+
+    def test_bt2020_simd_retains_scalar_and_budget_evidence(self):
+        features = {r.name: r for r in self.tables["features"]}
+        grid = features["网格解码"]
+        self.assertIn("AVX2", grid.gap)
+        self.assertIn("标量路径", grid.gap)
+        self.assertIn("解码面面积", features["图块并发"].gap)
+        for path in ("crates/heif-heic/src/hdr/avx2.rs", "crates/heif-heic/src/hdr/fractional.rs",
+                     "crates/heif-heic/src/hdr/avx2/tests.rs", "docs/heic-bt2020.zh-CN.md"):
+            self.assertIn(path, grid.evidence.split())
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        self.assertIn("heic-bt2020.zh-CN.md", overview)
+
+    def test_neon_and_three_channel_gamut_scope(self):
+        features = {r.name: r for r in self.tables["features"]}
+        grid = features["网格解码"]
+        for term in ("ARM64 NEON", "AVX2", "逐通道", "三组参数的非整数缩放", "PQ HDR 底图反向映射", "HdrPrimaries::from_tmap", "双精度回退"):
+            self.assertIn(term, grid.gap)
+        self.assertIn("系统页大小", features["图块并发"].gap)
+        for file in ("hdr/neon.rs", "hdr/neon/fractional.rs", "hdr/neon/tests.rs",
+                     "hdr/rgb/vector/avx2.rs", "hdr/rgb/vector/neon.rs", "hdr/rgb/vector/tests.rs"):
+            self.assertIn("crates/heif-heic/src/" + file, grid.evidence.split())
+        self.assertIn("benchmarks/heic-iso/native.py", grid.evidence.split())
+        text = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("heic-neon.zh-CN.md", "QEMU 只作功能验证", "OpenHarmony", "Sony"):
+            self.assertIn(term, text)
+
+    def test_iso_reverse_and_alternate_are_scoped_to_controlled_heic(self):
+        grid = next(r for r in self.tables["features"] if r.name == "网格解码")
+        self.assertIn("四个派生用例", grid.gap)
+        for path in ("crates/heif-heic/src/hdr/applied.rs", "crates/heif-heic/src/hdr/applied/avx2.rs",
+                     "crates/heif-heic/src/hdr/applied/neon.rs", "benchmarks/heic-iso/variants.py",
+                     "benchmarks/heic-iso/test_variants.py", "docs/heic-iso-advanced.zh-CN.md"):
+            self.assertIn(path, grid.evidence.split())
+        api = {r.name: r for r in self.tables["api"]}
+        self.assertIn("反向映射", api["heif_decode_image"].gap)
+        self.assertIn("HdrPrimaries::from_tmap", api["heif_image_handle_get_nclx_color_profile"].gap)
+        self.assertIn("alternate_icc_profile", api["heif_image_handle_get_raw_color_profile"].gap)
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("heic-iso-advanced.zh-CN.md", "24/11", "203 cd/m²", "use_base_colour_space = 0"):
+            self.assertIn(term, overview)
+
+    def test_iso_main10_keeps_phone_and_synthetic_coverage_separate(self):
+        grid = next(r for r in self.tables["features"] if r.name == "网格解码")
+        for term in ("10 位 BT.2020 HLG", "203 cd/m²", "只验证 RGB10 解码", "10 位 HDR 反向实拍"):
+            self.assertIn(term, grid.gap)
+        for path in ("benchmarks/heic-iso/fixtures/hdr10.py", "benchmarks/heic-iso/fixtures/seine.py",
+                     "docs/heic-iso10.zh-CN.md"):
+            self.assertIn(path, grid.evidence.split())
+        api = {r.name: r for r in self.tables["api"]}
+        for term in ("10 位 BT.2020 HLG", "decode_wide_with_threads"):
+            self.assertIn(term, api["heif_decode_image"].gap)
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("1000 cd/m²", "RGB10 条带", "尚无确认的手机原生 10 位反向样本"):
+            self.assertIn(term, overview)
+
+    def test_icc_inputs_and_hdr_file_encoding_are_distinct(self):
+        features = {r.name: r for r in self.tables["features"]}
+        api = {r.name: r for r in self.tables["api"]}
+        for name, term in (("ICC 配置", "IccLut"), ("NCLX 写入", "9/18/9"),
+                           ("网格解码", "into_bt2020_10bit_with_threads")):
+            self.assertIn(term, features[name].gap)
+            self.assertIn("docs/heic-icc.zh-CN.md", features[name].evidence)
+            self.assertEqual(features[name].verification, "局部验证")
+        self.assertIn("FPXR", features["ICC 配置"].gap)
+        self.assertIn("A2B0", api["heif_image_handle_get_raw_color_profile"].gap)
+        self.assertIn("encode_hdr_with_threads", api["heif_context_encode_image"].gap)
+        self.assertIn("crates/heif-heic/tests/encode_hdr.rs", api["heif_context_encode_image"].evidence)
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("mft1", "mft2", "HEIC 不透明单图", "heic-icc.zh-CN.md"):
+            self.assertIn(term, overview)
+
+    def test_rgb_and_vendor_hdr_remain_scoped_to_heic_rust_extensions(self):
+        features = {r.name: r for r in self.tables["features"]}
+        grid = features["网格解码"]
+        for term in ("decode_iso_gain_map_rgb", "三组参数", "OppoGainMap::parse", "jxrs",
+                     "decode_oppo_gain_map", "decode_oppo_hdr", "local.uhdr.gainmap.data"):
+            self.assertIn(term, grid.gap)
+        for path in ("crates/heif-heic/src/hdr/rgb.rs", "crates/heif-heic/src/hdr/oppo.rs",
+                     "crates/heif-core/tests/items/embedded.rs", "benchmarks/heic-iso/check-reference.py"):
+            self.assertIn(path, grid.evidence.split())
+        for name in ("旋转", "镜像"):
+            self.assertIn("RGB8 增益图", features[name].gap)
+        for term in ("IsoGainMapDiagnostics::inspect", "VividGainMapDiagnostics", "零分母", "ImageIndex::vivid_layout", "HuaweiGainMap::parse"):
+            self.assertIn(term, features["图像引用"].gap)
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        for term in ("非整数缩放", "decode_huawei_hdr", "HuaweiGainCurve", "未恢复原厂曲线"):
+            self.assertIn(term, grid.gap)
+        self.assertIn("crates/heif-heic/tests/huawei.rs", grid.evidence.split())
+        for name in ("decode_iso_gain_map_rgb_with_threads", "decode_oppo_hdr_with_threads",
+                     "decode_huawei_hdr_with_threads"):
+            self.assertIn(name, features["图块并发"].gap)
+            self.assertIn(name, options["num_library_threads"].gap)
+        api = {r.name: r for r in self.tables["api"]}
+        self.assertFalse(any("oppo" in name or "vivid" in name or "huawei" in name for name in api))
+        self.assertIn("decode_oppo_hdr", api["heif_decode_image"].gap)
+        self.assertIn("IsoGainMapDiagnostics", api["heif_context_get_item_references"].gap)
+        codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
+        self.assertIn("libturbojpeg", codecs["libde265"].gap)
+        self.assertNotIn("OPPO", codecs["dav1d"].gap)
+        overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
+        for term in ("heic-iso-rgb.zh-CN.md", "decode_iso_gain_map_rgb", "19 张有本地记录", "6 张缺失",
+                     "显式启用", "5 个零分母", "不合成 HDR", "heic-huawei.zh-CN.md",
+                     "decode_huawei_sdr_with_threads", "未恢复原厂曲线"):
+            self.assertIn(term, overview)
+        self.assertNotIn("但不支持 HDR 合成", overview)
 
     def test_review_keys_and_evidence_are_checked(self):
         tables = {k: list(rows) for k, rows in self.tables.items()}

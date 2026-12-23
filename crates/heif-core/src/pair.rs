@@ -5,7 +5,9 @@ use crate::boxes::{Reader, Result};
 use crate::{BoxView, Boxes};
 
 mod collection;
+mod gain;
 pub use collection::{ImageCollection, mux_images};
+pub use gain::{mux_iso_gain_map, mux_iso_gain_map_grid};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";
@@ -123,9 +125,18 @@ struct Layout {
 
 impl Fields<'_> {
     fn layout(&self, av1: bool) -> Result<Layout> {
+        self.layout_for(av1, false)
+    }
+
+    fn layout_for(&self, av1: bool, allow_hdr10: bool) -> Result<Layout> {
         let (chroma, depth) = config_layout(self.config, av1)?;
         let planar = match self.colr {
             Some(PLANAR) => true,
+            Some(b"nclx\0\x09\0\x10\0\x09\0" | b"nclx\0\x09\0\x12\0\x09\0")
+                if allow_hdr10 && !av1 && (chroma, depth) == (1, 10) =>
+            {
+                false
+            }
             Some(b"nclx\0\x01\0\x0d\0\0\x80") if (chroma, depth) == (3, 8) => false,
             Some(_) => return Err(Unsupported("image pair colour profile")),
             None if (chroma, depth) == (1, 8) => false,
@@ -295,6 +306,10 @@ impl<'a> Tables<'a> {
 
 impl<'a> Source<'a> {
     fn parse(file: &'a [u8]) -> Result<Self> {
+        Self::parse_for(file, false)
+    }
+
+    fn parse_for(file: &'a [u8], allow_hdr10: bool) -> Result<Self> {
         let mut tables = Tables::parse(file)?;
         if tables.count != 1 || !tables.refs.is_empty() {
             return Err(Unsupported("single image layout"));
@@ -326,7 +341,7 @@ impl<'a> Source<'a> {
             clap,
             pixi,
         };
-        let layout = fields.layout(av1)?;
+        let layout = fields.layout_for(av1, allow_hdr10)?;
         if ftyp != layout.ftyp {
             return Err(Unsupported("single image brand"));
         }

@@ -592,6 +592,21 @@ fn upstream_odd_ispe_normal_orientation() {
 #[test]
 #[ignore = "requires a single-depth 8-bit x265 with no Main10 or Main12 libraries"]
 fn eight_bit_only_backend() {
+    use heif_heic::{HdrImage, HdrPrimaries, HdrTransfer, encode_hdr_with_threads};
+
+    // An 8-bit fallback would silently invalidate the advertised HDR profile.
+    let hdr = HdrImage {
+        width: 9,
+        height: 7,
+        headroom: 2.0,
+        rgb16_le: vec![0x80; 9 * 7 * 6],
+    };
+    for transfer in [HdrTransfer::Pq, HdrTransfer::Hlg] {
+        for mode in [EncodeMode::Lossy(90), EncodeMode::Lossless] {
+            let result = encode_hdr_with_threads(&hdr, HdrPrimaries::Bt2020, transfer, mode, 1);
+            assert_eq!(result.unwrap_err(), EncodeError::UnsupportedBitDepth(10));
+        }
+    }
     for format in PLANAR_FORMATS {
         let reference = planar(129, 97, format);
         for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {

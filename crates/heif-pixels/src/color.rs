@@ -7,6 +7,8 @@ use heif_core::Nclx;
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+mod neon;
 pub(crate) mod rgba;
 pub(crate) mod wide;
 
@@ -181,6 +183,8 @@ fn rgb_at_depth<const SHIFT: i32>(
     let full = profile.full_range;
     #[cfg(target_arch = "x86_64")]
     let avx2 = vectorized();
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    let neon = SHIFT == 0 && !mono && std::arch::is_aarch64_feature_detected!("neon");
     for row in 0..h {
         let y = planes.row(0, row);
         if y.len() != w * bytes {
@@ -215,6 +219,21 @@ fn rgb_at_depth<const SHIFT: i32>(
                     avx2::float::<SHIFT, true>(&mut output, y, u, v, coeffs, full);
                 } else {
                     avx2::float::<SHIFT, false>(&mut output, y, u, v, coeffs, full);
+                }
+            }
+            continue;
+        }
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        if neon {
+            // SAFETY: NEON detected above. Each kernel checks the lengths
+            // before accessing complete blocks and handles tails in scalar.
+            unsafe {
+                if div_y == 2 && full {
+                    neon::row(&mut output, y, u, v, fixed);
+                } else if div == 2 {
+                    neon::float::<true>(&mut output, y, u, v, coeffs, full);
+                } else {
+                    neon::float::<false>(&mut output, y, u, v, coeffs, full);
                 }
             }
             continue;

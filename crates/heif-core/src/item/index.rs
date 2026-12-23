@@ -5,6 +5,9 @@ use super::{
     metadata, required, unique, visit_items,
 };
 
+mod huawei;
+pub use huawei::HuaweiGainMap;
+
 /// One item in the file's item information table (`iinf`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItemInfo {
@@ -72,8 +75,8 @@ impl Group<'_> {
 /// Image data and properties are checked on demand by [`Self::resolve`].
 #[derive(Debug)]
 pub struct ImageIndex<'a> {
-    file: &'a [u8],
-    meta: &'a [u8],
+    pub(super) file: &'a [u8],
+    pub(super) meta: &'a [u8],
     primary_id: u32,
     items: Vec<ItemInfo>,
     groups: Vec<Group<'a>>,
@@ -84,6 +87,28 @@ impl<'a> ImageIndex<'a> {
     /// primary image is required. Duplicate IDs and dangling references fail.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let (meta, primary_id) = metadata(file)?;
+        Self::from_meta(file, meta, primary_id)
+    }
+
+    pub(super) fn from_meta(file: &'a [u8], meta: &'a [u8], primary_id: usize) -> Result<Self> {
+        Self::read_meta(file, meta, primary_id, None)
+    }
+
+    // A provisional index is private. The Huawei path must validate and
+    // isolate all vendor auxiliaries before resolving either image.
+    pub(super) fn diagnostic_index(file: &'a [u8]) -> Result<(Self, usize)> {
+        let (meta, primary) = metadata(file)?;
+        let mut count = 0;
+        let index = Self::read_meta(file, meta, primary, Some(&mut count))?;
+        Ok((index, count))
+    }
+
+    fn read_meta(
+        file: &'a [u8],
+        meta: &'a [u8],
+        primary_id: usize,
+        mime_count: Option<&mut usize>,
+    ) -> Result<Self> {
         let mut index = Self {
             file,
             meta,
@@ -135,12 +160,16 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Invalid("primary image"));
         }
         if let Some(iref) = unique(meta, b"iref")? {
-            index.read_references(iref)?;
+            index.read_references(iref, mime_count)?;
         }
         Ok(index)
     }
 
-    fn read_references(&mut self, data: &'a [u8]) -> Result<()> {
+    fn read_references(
+        &mut self,
+        data: &'a [u8],
+        mut mime_count: Option<&mut usize>,
+    ) -> Result<()> {
         let mut r = Reader(data);
         let (version, _) = r.full(1, 0)?;
         let width = id_size(version == 1);
@@ -174,7 +203,19 @@ impl<'a> ImageIndex<'a> {
                 let target = self
                     .item(edge.to)
                     .ok_or(Error::Invalid("reference target"))?;
-                if (thumbnail || auxiliary) && (!self.items[source].is_image || !target.is_image) {
+                // A tone-mapped rendition can share auxiliary images with
+                // its base image. Do not expose tmap as a decodable master.
+                let valid_target = target.is_image || (auxiliary && &target.kind == b"tmap");
+                if (thumbnail || auxiliary) && (!self.items[source].is_image || !valid_target) {
+                    if auxiliary
+                        && edge.to == self.primary_id
+                        && &self.items[source].kind == b"mime"
+                    {
+                        if let Some(count) = mime_count.as_deref_mut() {
+                            *count += 1;
+                            continue;
+                        }
+                    }
                     return Err(Error::Invalid("image reference"));
                 }
             }
@@ -227,6 +268,46 @@ impl<'a> ImageIndex<'a> {
         self.groups.iter().flat_map(Group::edges)
     }
 
+    // Preserve reference group boundaries. Two one-target dimg boxes
+    // must not be interpreted as one ordered pair. Check only the tone
+    // map of the requested base, independent of other image collections.
+    pub(super) fn tmap_pair(&self) -> Result<Option<(u32, u32)>> {
+        let mut pair = None;
+        for group in &self.groups {
+            if &group.kind != b"dimg" {
+                continue;
+            }
+            let source = self.item(group.from).ok_or(Error::Missing("dimg source"))?;
+            if &source.kind != b"tmap" || !group.edges().any(|edge| edge.to == self.primary_id) {
+                continue;
+            }
+            if source.protected {
+                return Err(Error::Unsupported("protected tmap"));
+            }
+            let mut targets = group.edges();
+            let base = targets.next().ok_or(Error::Missing("tmap base"))?.to;
+            let gain = targets.next().ok_or(Error::Missing("tmap gain map"))?.to;
+            if base != self.primary_id || gain == base || targets.next().is_some() {
+                return Err(Error::Invalid("tmap inputs"));
+            }
+            if pair.replace((source.id, gain)).is_some() {
+                return Err(Error::Invalid("multiple tone maps"));
+            }
+        }
+        if let Some((id, _)) = pair {
+            if self
+                .groups
+                .iter()
+                .filter(|e| e.from == id && &e.kind == b"dimg")
+                .count()
+                != 1
+            {
+                return Err(Error::Invalid("duplicate tmap references"));
+            }
+        }
+        Ok(pair)
+    }
+
     /// IDs of thumbnails attached to `id`, in reference order.
     pub fn thumbnails(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
         self.references()
@@ -248,7 +329,10 @@ impl<'a> ImageIndex<'a> {
         if !item.is_auxiliary {
             return Err(Error::Invalid("not an auxiliary image"));
         }
-        PrimaryItem::from_properties(self.meta, id, item.kind)?
+        // Colour and orientation belong to the auxiliary, not the master.
+        // Validate its ICC property without applying it to the primary.
+        let mut extra = super::grid::GridProperties::default();
+        PrimaryItem::from_properties(self.meta, id, item.kind, Some(&mut extra))?
             .auxiliary_type
             .ok_or(Error::Missing("auxiliary type"))
     }
@@ -313,17 +397,31 @@ impl<'a> ImageIndex<'a> {
         if prem.is_some() && prem != ids.alpha {
             return Err(Error::Invalid("premultiplied alpha reference"));
         }
-        // A child may serve several masters, but cannot itself depend on
-        // another image here. Check both directions regardless of box order.
+        // A non-alpha auxiliary (e.g. a gain map) can itself be a grid.
+        // Only classify its direct coded tiles. Never follow their extents
+        // or recursively resolve dependencies when decoding the master.
         for edge in self.references() {
             let dependent = match &edge.kind {
                 b"auxl" => edge.to,
                 b"prem" | b"dimg" | b"base" => edge.from,
                 _ => continue,
             };
-            if self.position(dependent).is_some_and(|i| linked[i]) {
-                return Err(Error::Unsupported("dependent auxiliary image"));
+            let Some(pos) = self.position(dependent).filter(|&i| linked[i]) else {
+                continue;
+            };
+            if &edge.kind == b"dimg"
+                && &self.items[pos].kind == b"grid"
+                && Some(dependent) != ids.alpha
+                && self.item(edge.to).is_some_and(|tile| {
+                    !tile.protected
+                        && !tile.is_auxiliary
+                        && tile.id != id
+                        && matches!(&tile.kind, b"hvc1" | b"av01")
+                })
+            {
+                continue;
             }
+            return Err(Error::Unsupported("dependent auxiliary image"));
         }
         Ok(ids)
     }

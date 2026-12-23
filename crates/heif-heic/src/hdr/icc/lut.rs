@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! ICC RGB input shapers, three-dimensional CLUT and PCS output shapers.
+use super::{Profile, fixed, short, word};
+use crate::DecodeError;
+
+/// An owned perceptual A2B0 transform for an RGB display profile.
+/// Supports XYZ and Lab PCS for lut8Type (`mft1`) and XYZ for lut16Type
+/// (`mft2`). There is no fallback to a matrix or another rendering intent.
+#[derive(Debug)]
+pub struct IccLut {
+    // Keep tables packed at their original precision, including large
+    // cubes. Offsets below count samples, not bytes.
+    samples: Vec<u8>,
+    bytes: usize,
+    lab: bool,
+    side: usize,
+    input_len: usize,
+    output_len: usize,
+    output_start: usize,
+}
+
+impl IccLut {
+    /// Validate the tag directory and the entire A2B0 layout before
+    /// copying any samples. The returned transform owns only its tables.
+    pub fn from_profile(data: &[u8]) -> Result<Self, DecodeError> {
+        use DecodeError::{Invalid, Limit, Unsupported};
+        let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
+        if &data[12..16] != b"mntr" {
+            return Err(Unsupported("ICC display profile"));
+        }
+        let tag = *profile
+            .tags
+            .get(b"A2B0")
+            .ok_or(Unsupported("missing ICC A2B0"))?;
+        let (bytes, start, input_len, output_len) = match &tag[..4] {
+            b"mft1" if tag.len() >= 48 => (1, 48, 256, 256),
+            b"mft2" if tag.len() >= 52 => (
+                2,
+                52,
+                usize::from(short(&tag[48..])),
+                usize::from(short(&tag[50..])),
+            ),
+            b"mft1" | b"mft2" => return Err(Invalid("truncated ICC LUT")),
+            _ => return Err(Unsupported("ICC A2B0 type")),
+        };
+        let lab = match &data[20..24] {
+            b"XYZ " => false,
+            b"Lab " if bytes == 1 => true,
+            _ => return Err(Unsupported("ICC LUT PCS")),
+        };
+        let side = usize::from(tag[10]);
+        if word(&tag[4..]) != 0
+            || tag[11] != 0
+            || tag[8..10] != [3, 3]
+            || side < 2
+            || !(2..=4096).contains(&input_len)
+            || !(2..=4096).contains(&output_len)
+        {
+            return Err(Invalid("ICC LUT dimensions or reserved fields"));
+        }
+        // The lut8/lut16 matrix is defined only for an XYZ input. For
+        // device RGB it must be the identity, exactly representable in 16.16.
+        for i in 0..9 {
+            let expected = if i % 4 == 0 { 1. } else { 0. };
+            if fixed(&tag[12 + 4 * i..]) != expected {
+                return Err(Unsupported("ICC LUT input matrix"));
+            }
+        }
+        // side fits u8 and each shaper is bounded above by 4096 entries.
+        // All products fit a 32-bit usize, even for the largest mft2 cube.
+        let output_start = 3 * (input_len + side.pow(3));
+        let len = bytes * (output_start + 3 * output_len);
+        if tag.len() != start + len {
+            return Err(Invalid("ICC LUT table length"));
+        }
+        let mut samples = Vec::new();
+        samples.try_reserve_exact(len).map_err(|_| Limit)?;
+        samples.extend_from_slice(&tag[start..]);
+        Ok(Self {
+            samples,
+            bytes,
+            lab,
+            side,
+            input_len,
+            output_len,
+            output_start,
+        })
+    }
+
+    #[inline]
+    fn sample(&self, i: usize) -> f64 {
+        if self.bytes == 1 {
+            f64::from(self.samples[i])
+        } else {
+            f64::from(short(&self.samples[2 * i..]))
+        }
+    }
+
+    #[inline]
+    fn shaper(&self, start: usize, len: usize, x: f64) -> f64 {
+        let pos = x.clamp(0., 1.) * (len - 1) as f64;
+        let i = (pos as usize).min(len - 2);
+        let y = self.sample(start + i);
+        y + (self.sample(start + i + 1) - y) * (pos - i as f64)
+    }
+
+    fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
+        let max = if self.bytes == 1 { 255. } else { 65535. };
+        // ICC stores blue fastest, then green, then red. Each vertex has
+        // three adjacent output components. Keep the upper endpoint in
+        // the last cell, with fractional coordinate one.
+        let stride = [3 * self.side * self.side, 3 * self.side, 3];
+        let mut corner = 3 * self.input_len;
+        let fraction: [f64; 3] = std::array::from_fn(|c| {
+            let v = self.shaper(
+                c * self.input_len,
+                self.input_len,
+                f64::from(rgb[c]) / 65535.,
+            );
+            let p = (v / max) * (self.side - 1) as f64;
+            let i = (p as usize).min(self.side - 2);
+            corner += i * stride[c];
+            p - i as f64
+        });
+        // Descending fractional order selects one of the six tetrahedra
+        // sharing the cube's lower-to-upper diagonal.
+        let mut order = [0, 1, 2];
+        order.sort_unstable_by(|&a, &b| fraction[b].total_cmp(&fraction[a]));
+        let [a, b, c] = order;
+        let v1 = corner + stride[a];
+        let v2 = v1 + stride[b];
+        let v3 = v2 + stride[c];
+        let pcs: [f64; 3] = std::array::from_fn(|j| {
+            let mixed = self.sample(corner + j) * (1. - fraction[a])
+                + self.sample(v1 + j) * (fraction[a] - fraction[b])
+                + self.sample(v2 + j) * (fraction[b] - fraction[c])
+                + self.sample(v3 + j) * fraction[c];
+            self.shaper(
+                self.output_start + j * self.output_len,
+                self.output_len,
+                mixed / max,
+            )
+        });
+        if !self.lab {
+            let scale = if self.bytes == 1 { 257. } else { 1. };
+            return pcs.map(|v| v * scale / 32768.);
+        }
+        // ICC 8-bit Lab: L* spans 0..100, a* and b* span -128..127.
+        let [l, a, b] = pcs;
+        let y = (l * (100. / 255.) + 16.) / 116.;
+        let inverse = |t: f64| {
+            if t > 6. / 29. {
+                t * t * t
+            } else {
+                (116. * t - 16.) * (27. / 24389.)
+            }
+        };
+        [
+            0.9642 * inverse(y + (a - 128.) / 500.),
+            inverse(y),
+            0.8249 * inverse(y - (b - 128.) / 200.),
+        ]
+    }
+
+    /// Transform full-range encoded RGB words to relative linear BT.2020.
+    /// For implementation-defined XYZ8 encoding, follow Little CMS by
+    /// expanding bytes to 16-bit values (×257) before decoding unsigned
+    /// 1.15 XYZ. Adapt D50 to D65 and retain out-of-gamut components.
+    pub fn linear_bt2020(&self, rgb: [u16; 3]) -> [f64; 3] {
+        let [x, y, z] = self.xyz(rgb);
+        // inverse(BT.2020 RGB -> XYZ) × Bradford(D50 -> D65), using
+        // ICC D50 XYZ (0.9642, 1, 0.8249) and D65 xy (0.3127, 0.3290).
+        [
+            [1.647232432571893, -0.393612487905996, -0.235966812437656],
+            [-0.682617327253648, 1.647612370157605, 0.012810348866968],
+            [0.029681482923754, -0.062949259747089, 1.253885772714275],
+        ]
+        .map(|[r, g, b]| r * x + g * y + b * z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(wide: bool, products: bool) -> Vec<u8> {
+        let mut tag = vec![0; 48];
+        tag[..4].copy_from_slice(if wide { b"mft2" } else { b"mft1" });
+        tag[8..11].copy_from_slice(&[3, 3, 2]);
+        for i in [12, 28, 44] {
+            tag[i + 1] = 1;
+        }
+        let (input, output) = if wide {
+            tag.extend([0, 2, 0, 4]);
+            (2, 4)
+        } else {
+            (256, 256)
+        };
+        let mut push = |v: u16| {
+            if wide {
+                tag.extend(v.to_be_bytes());
+            } else {
+                tag.push((v / 257) as u8);
+            }
+        };
+        for _ in 0..3 {
+            for i in 0..input {
+                push(i * (65535 / (input - 1)));
+            }
+        }
+        for r in [0, 1] {
+            for g in [0, 1] {
+                for b in [0, 1] {
+                    let values = if products {
+                        [r * g, g * b, r * b]
+                    } else {
+                        [r, g, b]
+                    };
+                    for value in values {
+                        push(65535 * value);
+                    }
+                }
+            }
+        }
+        for _ in 0..3 {
+            for i in 0..output {
+                push(i * (65535 / (output - 1)));
+            }
+        }
+        let mut p = vec![0; 144];
+        p[8] = 2;
+        p[12..24].copy_from_slice(b"mntrRGB XYZ ");
+        p[36..40].copy_from_slice(b"acsp");
+        p[68..80].copy_from_slice(&[0, 0, 0xf6, 0xd6, 0, 1, 0, 0, 0, 0, 0xd3, 0x2d]);
+        p[131] = 1;
+        p[132..136].copy_from_slice(b"A2B0");
+        p[139] = 144;
+        p[140..144].copy_from_slice(&(tag.len() as u32).to_be_bytes());
+        p.extend(tag);
+        let size = p.len() as u32;
+        p[..4].copy_from_slice(&size.to_be_bytes());
+        p
+    }
+
+    #[test]
+    fn both_pcs_precisions_and_bradford_white() {
+        let maximum = 65535. / 32768.;
+        for wide in [false, true] {
+            let lut = IccLut::from_profile(&profile(wide, false)).unwrap();
+            assert_eq!(lut.xyz([0; 3]), [0.; 3]);
+            assert_eq!(lut.xyz([65535; 3]), [maximum; 3]);
+            let xyz = lut.xyz([65535, 0, 0]);
+            assert_eq!(xyz, [maximum, 0., 0.]);
+            let [r, g, _] = lut.linear_bt2020([65535, 0, 0]);
+            assert!(r > 1. && g < 0.);
+        }
+        let lut = IccLut::from_profile(&profile(true, false)).unwrap();
+        for v in lut.linear_bt2020([31595, 32768, 27030]) {
+            assert!((v - 1.).abs() < 0.00003);
+        }
+    }
+
+    #[test]
+    fn lab8_neutral_axis_and_chromatic_sample() {
+        let mut data = profile(false, false);
+        data[20..24].copy_from_slice(b"Lab ");
+        let lut = IccLut::from_profile(&data).unwrap();
+        for (l, expected) in [(0, 0.), (10, 1000. / 255. * 27. / 24389.), (255, 1.)] {
+            for v in lut.linear_bt2020([l * 257, 128 * 257, 128 * 257]) {
+                assert!((v - expected).abs() < 1e-12);
+            }
+        }
+        let [x, y, z] = lut.xyz([65535, 178 * 257, 168 * 257]);
+        assert!((x - 0.9642 * 1.331).abs() < 1e-12);
+        assert!((y - 1.).abs() < 1e-12);
+        assert!((z - 0.8249 * 0.512).abs() < 1e-12);
+        let mut wide = profile(true, false);
+        wide[20..24].copy_from_slice(b"Lab ");
+        assert!(IccLut::from_profile(&wide).is_err());
+    }
+
+    #[test]
+    fn tetrahedra_and_shared_faces() {
+        // A product at the binary vertices interpolates to the minimum of
+        // the two coordinates, distinct from a trilinear interpolation.
+        let lut = IccLut::from_profile(&profile(true, true)).unwrap();
+        for r in [0, 8192, 32768, 49152, 65535] {
+            for g in [0, 8192, 32768, 49152, 65535] {
+                for b in [0, 8192, 32768, 49152, 65535] {
+                    let got = lut.xyz([r, g, b]);
+                    let expected = [r.min(g), g.min(b), r.min(b)];
+                    for (v, n) in got.into_iter().zip(expected) {
+                        assert!((v - f64::from(n) / 32768.).abs() < 1e-12);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn independent_input_and_output_curves() {
+        let mut data = profile(true, false);
+        // Red input [0,32768]. The first internal green output knot is 0.
+        let input = 144 + 52;
+        data[input + 2..input + 4].copy_from_slice(&32768u16.to_be_bytes());
+        let green = input + 3 * 2 * 2 + 8 * 3 * 2 + 4 * 2;
+        data[green + 2..green + 4].fill(0);
+        let lut = IccLut::from_profile(&data).unwrap();
+        let [r, g, b] = lut.xyz([65535, 21845, 21845]);
+        assert!((r - 1.).abs() < 1e-12 && g.abs() < 1e-12 && (b - 21845. / 32768.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rejects_invalid_directory_dimensions_and_unsupported_tags() {
+        let valid = profile(true, false);
+        for (at, value) in [
+            (12, b'x'),
+            (16, b'x'),
+            (20, b'x'),
+            (132, b'x'),
+            (139, 140),
+            (144, b'x'),
+            (148, 1),
+            (152, 4),
+            (153, 4),
+            (154, 1),
+            (154, 255),
+            (155, 1),
+            (157, 0),
+            (192, 17),
+            (193, 1),
+            (195, 3),
+        ] {
+            let mut data = valid.clone();
+            data[at] = value;
+            assert!(IccLut::from_profile(&data).is_err(), "byte {at}");
+        }
+        for n in 0..valid.len() {
+            let mut data = valid[..n].to_vec();
+            if n >= 144 {
+                data[..4].copy_from_slice(&(n as u32).to_be_bytes());
+                data[140..144].copy_from_slice(&((n - 144) as u32).to_be_bytes());
+            }
+            assert!(IccLut::from_profile(&data).is_err(), "length {n}");
+        }
+    }
+}

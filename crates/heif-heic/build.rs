@@ -5,6 +5,9 @@ mod native;
 fn main() {
     native::init();
     native::link("libde265 >= 1.0.7", "de265");
+    if std::env::var_os("CARGO_FEATURE_OPPO").is_some() {
+        native::link("libturbojpeg >= 2.0", "turbojpeg");
+    }
     if std::env::var_os("CARGO_FEATURE_ENCODE").is_some() {
         native::build("x265", "x265");
     }

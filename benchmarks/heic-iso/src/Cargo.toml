@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name = "heic-iso"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[features]
+oppo = ["heif-heic/oppo"]
+[dependencies]
+heif-core = { path = "../../../crates/heif-core" }
+heif-heic = { path = "../../../crates/heif-heic" }
+[[bin]]
+name = "rust"
+path = "decode.rs"
