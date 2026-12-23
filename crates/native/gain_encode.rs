@@ -5,7 +5,6 @@ use crate::HdrImage;
 use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
 use heif_core::{IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Base rendition in display order, without alpha.
 #[derive(Clone, Copy, Debug)]
@@ -161,13 +160,10 @@ fn compress_sdr(
     if cols > 256 || rows > 256 || cols * rows > 997 - extra_items {
         return Err(Limit);
     }
-    let count = (cols * rows) as usize;
-    let workers = tile_workers.min(cols * rows);
-    let budget = opts.threads / workers;
     let stride = 3 * w as usize;
     let row = 3 * tw as usize;
     let tile_bytes = row * th as usize;
-    let encode_tile = |id: usize, buf: &mut Vec<u8>| {
+    let encode_tile = |id: usize, buf: &mut Vec<u8>, budget: u32| {
         if cols == 1 && associate.is_none() {
             return encode(&rgb[id * tile_bytes..(id + 1) * tile_bytes], tw, th, budget);
         }
@@ -203,51 +199,7 @@ fn compress_sdr(
         }
         encode(buf, tw, th, budget)
     };
-    if workers == 1 {
-        let mut buf = Vec::new();
-        return (0..count).map(|id| encode_tile(id, &mut buf)).collect();
-    }
-
-    // Tiles can have very different coding costs. Dispatch dynamically
-    // but keep the output dimg references in their original raster order.
-    let next = AtomicUsize::new(0);
-    let run = || {
-        let mut buf = Vec::new();
-        let mut done = Vec::new();
-        loop {
-            let id = next.fetch_add(1, Ordering::Relaxed);
-            if id >= count {
-                return Ok::<_, EncodeError>(done);
-            }
-            let data = encode_tile(id, &mut buf).inspect_err(|_| {
-                next.store(count, Ordering::Relaxed);
-            })?;
-            done.push((id, data));
-        }
-    };
-    std::thread::scope(|scope| {
-        let mut jobs = Vec::with_capacity(workers as usize - 1);
-        for _ in 1..workers {
-            jobs.push(
-                std::thread::Builder::new()
-                    .spawn_scoped(scope, run)
-                    .map_err(|_| {
-                        next.store(count, Ordering::Relaxed);
-                        Limit
-                    })?,
-            );
-        }
-        let mut tiles = vec![Vec::new(); count];
-        for (id, data) in run()? {
-            tiles[id] = data;
-        }
-        for job in jobs {
-            for (id, data) in job.join().map_err(|_| EncodeError::Codec)?? {
-                tiles[id] = data;
-            }
-        }
-        Ok(tiles)
-    })
+    super::grid::schedule(cols * rows, opts.threads, tile_workers, encode_tile)
 }
 
 /// Encode a primary rendition, one gain image and a version-zero tmap

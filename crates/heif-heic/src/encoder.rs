@@ -16,6 +16,9 @@ pub use gain::{
     encode_iso_gain_map, encode_iso_gain_map_with_alpha,
     encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
 };
+#[path = "../../native/grid_encode.rs"]
+pub(crate) mod grid;
+pub use grid::{GridEncodeOptions, encode_grid, encode_grid_rgba};
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod in_place;

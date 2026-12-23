@@ -4,7 +4,7 @@
 use heif_core::Nclx;
 
 mod alpha;
-pub use alpha::{AlphaMode, unpremultiply_sample};
+pub use alpha::{AlphaMode, Background, CompositeImage, CompositeMode, unpremultiply_sample};
 mod color;
 pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
@@ -20,8 +20,8 @@ mod scale;
 #[cfg(target_arch = "x86_64")]
 mod stream;
 pub use i420::{
-    I420, i420_kernel, rgb_to_i420, rgb_to_i420_padded, rgb_to_i420_strided, rgba_to_i420,
-    rgba_to_i420_padded,
+    I420, i420_kernel, packed_to_i444, rgb_to_i420, rgb_to_i420_padded, rgb_to_i420_strided,
+    rgba_to_i420, rgba_to_i420_padded,
 };
 pub use sampling::ChromaFilter;
 
@@ -369,6 +369,21 @@ pub enum PixelError {
     Layout,
     OutputTooSmall { required: usize },
 }
+
+impl std::fmt::Display for PixelError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Limit => f.write_str("pixel buffer exceeds the supported limits"),
+            Self::UnsupportedMatrix => f.write_str("unsupported color matrix"),
+            Self::Layout => f.write_str("invalid pixel layout"),
+            Self::OutputTooSmall { required } => {
+                write!(f, "output buffer needs at least {required} bytes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PixelError {}
 
 /// Tightly packed, top-down RGB8. The color description identifies the
 /// source YCbCr signal. No display-profile transform is applied.

@@ -1,0 +1,12 @@
+codec,writer,mode,alpha,quality,orientation,transform,depth,columns,rows,tile_width,tile_height,width,height,left_offset,top_offset,tiles,layout_and_ids_equal,tile_pixels_equal,stitched_equals_full_ref,compat_full_equal,path
+avif,official,av1-avif,rgb,,,1,8,2,2,1024,768,2048,1536,0,0,4,True,True,True,True,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_a1lx.avif
+avif,official,av1-avif,rgb,,,1,8,2,2,1024,768,2048,1536,0,0,4,True,True,True,True,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_lsel.avif
+avif,official,av1-avif,rgb,,,1,8,5,4,1280,720,6400,2880,0,0,20,True,True,True,True,testFiles/Microsoft/Summer_in_Tomsk_720p_5x4_grid.avif
+avif,official,libavif,straight,,,1,10,4,3,128,200,512,600,0,0,12,True,True,True,,tests/data/color_grid_alpha_grid_gainmap_nogrid.avif
+avif,official,libavif,straight,,,1,8,2,2,64,64,80,80,0,0,4,True,True,True,,tests/data/color_grid_alpha_grid_shared_tiles.avif
+avif,official,libavif,straight,,,1,8,1,2,80,64,80,80,0,0,2,True,True,True,,tests/data/color_grid_alpha_item_shared_in_auxl.avif
+avif,official,libavif,straight,,,1,8,1,2,80,64,80,80,0,0,2,True,True,True,,tests/data/color_grid_alpha_nogrid.avif
+avif,official,libavif,straight,,,1,10,4,3,128,200,512,600,0,0,12,True,True,True,,tests/data/color_grid_gainmap_different_grid.avif
+avif,official,libavif,rgb,,,1,8,1,5,1024,154,1024,770,0,0,5,True,True,True,True,tests/data/sofa_grid1x5_420.avif
+avif,official,libavif,rgb,,,1,8,1,5,1024,154,1024,770,0,0,5,True,True,True,True,tests/data/sofa_grid1x5_420_dimg_repeat.avif
+avif,official,libavif,rgb,,,1,8,1,5,1024,154,1024,770,0,0,5,True,True,True,True,tests/data/sofa_grid1x5_420_reversed_dimg_order.avif

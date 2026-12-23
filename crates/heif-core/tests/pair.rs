@@ -7,6 +7,8 @@ use heif_core::{
 mod collection;
 #[path = "pair/gain.rs"]
 mod gain;
+#[path = "pair/grid.rs"]
+mod grid;
 #[path = "pair/relationships.rs"]
 mod relationships;
 

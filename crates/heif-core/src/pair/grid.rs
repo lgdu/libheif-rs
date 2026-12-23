@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Shared single-level grid metadata for stills and ISO gain maps.
+use super::collection::Properties;
+use super::{
+    AV1_ALPHA, HANDLER, HEVC_ALPHA, Invalid, Limit, MAX_BYTES, PLANAR, Result, Source, atom,
+    dimensions,
+};
+use crate::item::MAX_ITEMS;
+
+pub(super) type Size = (u32, u32);
+
+pub(super) fn ispe(size: Size) -> [u8; 12] {
+    let mut bytes = [0; 12];
+    bytes[4..8].copy_from_slice(&size.0.to_be_bytes());
+    bytes[8..12].copy_from_slice(&size.1.to_be_bytes());
+    bytes
+}
+
+pub(super) fn descriptor(size: Size, columns: u32, rows: u32) -> [u8; 8] {
+    let mut bytes = [0, 0, (rows - 1) as u8, (columns - 1) as u8, 0, 0, 0, 0];
+    bytes[4..6].copy_from_slice(&(size.0 as u16).to_be_bytes());
+    bytes[6..].copy_from_slice(&(size.1 as u16).to_be_bytes());
+    bytes
+}
+
+pub(super) fn check_size((w, h): Size) -> Result<()> {
+    if w == 0 || h == 0 {
+        return Err(Invalid("empty image"));
+    }
+    if w.max(h) > u16::MAX as u32 || w * h > 142_606_336 {
+        return Err(Limit);
+    }
+    Ok(())
+}
+
+/// Wrap canonical single-image files in a row-major HEIC or AVIF grid.
+/// The first file determines the codec and coded tile dimensions. Tiles
+/// must share coded size, sampling, depth and colour description. An
+/// upper-left clean aperture can be removed if the resulting grid crops
+/// away all padding. The coded samples are not inspected or transcoded.
+///
+/// AVIF grid tiles are at least 64×64. Both coded tiles and the visible
+/// canvas must have even dimensions along subsampled axes.
+/// Each canvas axis fits 16 bits. At most 256 rows and 256 columns,
+/// 1000 items including grids, 100 properties and 256 MiB per file.
+pub fn mux_grid(tiles: &[&[u8]], size: Size) -> Result<Vec<u8>> {
+    mux(tiles, size, None)
+}
+
+/// Like [mux_grid], with a matching grid of full-range monochrome masks.
+/// The independent coverage depth can be 8, 10 or 12 bits. For libavif
+/// interoperability use the colour depth. Set `premultiplied` only for
+/// already associated colour samples.
+pub fn mux_grid_with_alpha(
+    tiles: &[&[u8]],
+    size: Size,
+    alpha_tiles: &[&[u8]],
+    premultiplied: bool,
+) -> Result<Vec<u8>> {
+    mux(tiles, size, Some((alpha_tiles, premultiplied)))
+}
+
+fn mux(tiles: &[&[u8]], size: Size, alpha: Option<(&[&[u8]], bool)>) -> Result<Vec<u8>> {
+    if tiles.is_empty() {
+        return Err(Invalid("empty grid"));
+    }
+    let planes = if alpha.is_some() { 2 } else { 1 };
+    if tiles.len() >= MAX_ITEMS / planes {
+        return Err(Limit);
+    }
+    let color = Tiles::new(tiles, Source::parse_for(tiles[0], true)?, size)?;
+    let av1 = &color.first.kind == b"av01";
+    // MIAF §7.3.11.4.2 also constrains the displayed dimensions. A
+    // compressed-input muxer cannot resample as the pixel encoder can.
+    let chroma = color.first.layout.chroma;
+    if av1 && (!aligned(chroma, size) || !color.valid_avif_tile()) {
+        return Err(Invalid("AVIF grid chroma alignment"));
+    }
+    let main = color.first.layout.chroma == 1 && color.first.layout.depth == 8 && alpha.is_none();
+    let canvas = ispe(size);
+    let descriptor = color.descriptor();
+    let mut properties = Properties::default();
+    let mut items = Vec::with_capacity((1 + tiles.len()) * planes);
+    let mut refs = References::default();
+    let base_size = properties.field(*b"ispe", &canvas)?;
+    let profile = properties.field(*b"colr", color.first.fields.colr.unwrap_or(PLANAR))?;
+    let depth = properties.field(*b"pixi", color.first.fields.pixi)?;
+    items.push(Item {
+        kind: b"grid",
+        packet: &descriptor,
+        props: [base_size, profile, depth, 0],
+    });
+    color.append(&mut items, &mut properties, Some(profile), depth)?;
+    let end = items.len() as u16 + 1;
+    refs.derived(1, 2..end);
+    if let Some((masks, premultiplied)) = alpha {
+        if masks.len() != tiles.len() {
+            return Err(Invalid("grid alpha tile count"));
+        }
+        let mask = Tiles::new(masks, Source::parse(masks[0])?, size)?;
+        if mask.first.kind != color.first.kind
+            || mask.first.layout.chroma != 0
+            || mask.tile != color.tile
+        {
+            return Err(Invalid("grid alpha layout"));
+        }
+        let depth = properties.field(*b"pixi", mask.first.fields.pixi)?;
+        let aux = 0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
+        items.push(Item {
+            kind: b"grid",
+            packet: &descriptor,
+            props: [base_size, depth, aux, 0],
+        });
+        mask.append(&mut items, &mut properties, None, depth)?;
+        refs.derived(end, end + 1..items.len() as u16 + 1);
+        refs.alpha(end, premultiplied);
+    }
+    write(&items, properties, refs, av1, main, None)
+}
+
+fn aligned(chroma: u8, (w, h): Size) -> bool {
+    match chroma {
+        1 => (w | h) & 1 == 0,
+        2 => w & 1 == 0,
+        _ => true,
+    }
+}
+
+pub(super) struct Tiles<'a> {
+    pub(super) first: Source<'a>,
+    files: &'a [&'a [u8]],
+    size: Size,
+    tile: Size,
+    cols: u32,
+    rows: u32,
+}
+
+impl<'a> Tiles<'a> {
+    pub(super) fn new(files: &'a [&'a [u8]], first: Source<'a>, size: Size) -> Result<Self> {
+        check_size(size)?;
+        let (tw, th) = dimensions(first.fields.ispe, None)?;
+        check_size((tw, th))?;
+        let (w, h) = size;
+        let (cols, rows) = (w.div_ceil(tw), h.div_ceil(th));
+        if cols > 256 || rows > 256 || (cols * rows) as usize != files.len() {
+            return Err(Invalid("grid coverage"));
+        }
+        Ok(Self {
+            first,
+            files,
+            size,
+            tile: (tw, th),
+            cols,
+            rows,
+        })
+    }
+
+    pub(super) fn valid_avif_tile(&self) -> bool {
+        self.tile.0.min(self.tile.1) >= 64 && aligned(self.first.layout.chroma, self.tile)
+    }
+
+    pub(super) fn descriptor(&self) -> [u8; 8] {
+        descriptor(self.size, self.cols, self.rows)
+    }
+
+    pub(super) fn append(
+        &self,
+        items: &mut Vec<Item<'a>>,
+        properties: &mut Properties<'a>,
+        color: Option<u8>,
+        depth: u8,
+    ) -> Result<()> {
+        let first = &self.first;
+        let (w, h) = self.size;
+        let (tw, th) = self.tile;
+        let av1 = &first.kind == b"av01";
+        let codec = if av1 { b"av01" } else { b"hvc1" };
+        let config = if av1 { b"av1C" } else { b"hvcC" };
+        let tile_size = properties.field(*b"ispe", first.fields.ispe)?;
+        for (pos, file) in self.files.iter().enumerate() {
+            let parsed;
+            let tile = if pos == 0 {
+                first
+            } else {
+                parsed = Source::parse_for(file, true)?;
+                &parsed
+            };
+            let x = pos as u32 % self.cols * tw;
+            let y = pos as u32 / self.cols * th;
+            if tile.kind != first.kind
+                || tile.layout.chroma != first.layout.chroma
+                || av1 && tile.fields.config != first.fields.config
+                || tile.fields.ispe != first.fields.ispe
+                || tile.fields.pixi != first.fields.pixi
+                || tile.fields.colr != first.fields.colr
+                || tile.layout.visible.0 < tw.min(w - x)
+                || tile.layout.visible.1 < th.min(h - y)
+            {
+                return Err(Invalid("inconsistent grid tiles"));
+            }
+
+            let codec_prop = 0x80 | properties.field(*config, tile.fields.config)?;
+            items.push(Item {
+                kind: codec,
+                packet: tile.packet,
+                props: if let Some(profile) = color {
+                    [tile_size, profile, depth, codec_prop]
+                } else {
+                    [tile_size, depth, codec_prop, 0]
+                },
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct References(Vec<u8>);
+impl References {
+    pub(super) fn derived(&mut self, from: u16, targets: impl ExactSizeIterator<Item = u16>) {
+        atom(&mut self.0, b"dimg", |out| {
+            out.extend(from.to_be_bytes());
+            out.extend((targets.len() as u16).to_be_bytes());
+            for id in targets {
+                out.extend(id.to_be_bytes());
+            }
+        });
+    }
+
+    pub(super) fn alpha(&mut self, id: u16, premultiplied: bool) {
+        let mut link = |ty, from: u16, to: u16| {
+            atom(&mut self.0, ty, |out| {
+                out.extend(from.to_be_bytes());
+                out.extend(1u16.to_be_bytes());
+                out.extend(to.to_be_bytes());
+            });
+        };
+        link(b"auxl", id, 1);
+        if premultiplied {
+            link(b"prem", 1, id);
+        }
+    }
+}
+
+pub(super) struct Item<'a> {
+    pub(super) kind: &'static [u8; 4],
+    pub(super) packet: &'a [u8],
+    pub(super) props: [u8; 4],
+}
+
+impl Item<'_> {
+    fn associations(&self) -> &[u8] {
+        if self.props[3] == 0 {
+            &self.props[..3]
+        } else {
+            &self.props
+        }
+    }
+}
+
+pub(super) fn write(
+    items: &[Item<'_>],
+    properties: Properties<'_>,
+    refs: References,
+    av1: bool,
+    main: bool,
+    tmap: Option<u16>,
+) -> Result<Vec<u8>> {
+    let count = items.len() as u16;
+    let properties = properties.ordered();
+    let ftyp: &[u8] = if av1 {
+        b"avif\0\0\0\0mif1aviftmap"
+    } else if main {
+        b"heic\0\0\0\0mif1heictmap"
+    } else {
+        b"heix\0\0\0\0mif1heixtmap"
+    };
+    let ftyp = if tmap.is_some() { ftyp } else { &ftyp[..16] };
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for item in items {
+        total = total
+            .checked_add(item.packet.len())
+            .filter(|&v| v <= MAX_BYTES)
+            .ok_or(Limit)?;
+    }
+    // One allocation for the header and the compressed packets.
+    let n = items.len();
+    let iloc = 16 + 14 * n;
+    let iinf = 14 + 21 * n;
+    let iref = 12 + refs.0.len();
+    let ipco = properties.iter().try_fold(8usize, |sum, p| {
+        sum.checked_add(8 + p.payload.len()).ok_or(Limit)
+    })?;
+    let ipma = 16
+        + items
+            .iter()
+            .map(|i| 3 + i.associations().len())
+            .sum::<usize>();
+    let grpl = 36 * usize::from(av1 && tmap.is_some());
+    let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma + grpl;
+    let length = (8 + ftyp.len() + meta + 8)
+        .checked_add(total)
+        .filter(|&n| n <= MAX_BYTES)
+        .ok_or(Limit)?;
+    out.try_reserve_exact(length).map_err(|_| Limit)?;
+    let mut start = 0;
+    atom(&mut out, b"ftyp", |out| out.extend(ftyp));
+    atom(&mut out, b"meta", |out| {
+        out.extend([0; 4]);
+        atom(out, b"hdlr", |out| out.extend(HANDLER));
+        atom(out, b"pitm", |out| out.extend([0, 0, 0, 0, 0, 1]));
+        atom(out, b"iloc", |out| {
+            out.extend([0, 0, 0, 0, 0x44, 0]);
+            out.extend(count.to_be_bytes());
+            start = out.len();
+            for (id, item) in (1u16..).zip(items) {
+                out.extend(id.to_be_bytes());
+                out.extend([0, 0, 0, 1]);
+                out.extend([0; 4]);
+                out.extend((item.packet.len() as u32).to_be_bytes());
+            }
+        });
+        atom(out, b"iinf", |out| {
+            out.extend([0; 4]);
+            out.extend(count.to_be_bytes());
+            for (id, item) in (1u16..).zip(items) {
+                atom(out, b"infe", |out| {
+                    let hidden = id != 1 && !(av1 && item.kind == b"tmap");
+                    out.extend([2, 0, 0, u8::from(hidden)]);
+                    out.extend(id.to_be_bytes());
+                    out.extend([0, 0]);
+                    out.extend(item.kind);
+                    out.push(0);
+                });
+            }
+        });
+        atom(out, b"iref", |out| {
+            out.extend([0; 4]);
+            out.extend(refs.0);
+        });
+        atom(out, b"iprp", |out| {
+            atom(out, b"ipco", |out| {
+                for property in properties {
+                    atom(out, &property.kind, |out| out.extend(property.payload));
+                }
+            });
+            atom(out, b"ipma", |out| {
+                out.extend([0; 4]);
+                out.extend(u32::from(count).to_be_bytes());
+                for (id, item) in (1u16..).zip(items) {
+                    out.extend(id.to_be_bytes());
+                    let indices = item.associations();
+                    out.push(indices.len() as u8);
+                    out.extend(indices);
+                }
+            });
+        });
+        if let Some(id) = tmap.filter(|_| av1) {
+            // AVIF readers can select the tone-mapped rendition first
+            // and fall back to the independent primary.
+            atom(out, b"grpl", |out| {
+                atom(out, b"altr", |out| {
+                    for v in [0, u32::from(count) + 1, 2, u32::from(id), 1] {
+                        out.extend(v.to_be_bytes());
+                    }
+                });
+            });
+        }
+    });
+    let mut pos = out.len() + 8;
+    debug_assert_eq!(pos + total, length);
+    atom(&mut out, b"mdat", |out| {
+        for item in items {
+            out[start + 6..start + 10].copy_from_slice(&(pos as u32).to_be_bytes());
+            start += 14;
+            out.extend_from_slice(item.packet);
+            pos += item.packet.len();
+        }
+    });
+    Ok(out)
+}

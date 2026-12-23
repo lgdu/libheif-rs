@@ -43,10 +43,15 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
+#[path = "../../native/grid_builder.rs"]
+mod grid_builder;
+#[cfg(feature = "encode")]
 pub use encode_rgba::{
     encode_planar_with_alpha, encode_planar_with_alpha_depth, encode_rgba,
     encode_rgba_with_options, encode_rgba_with_threads,
 };
+#[cfg(feature = "encode")]
+pub use grid_builder::GridEncoder;
 #[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;
@@ -54,7 +59,7 @@ mod thumbnail;
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
-pub use grid::grid_format;
+pub use grid::{GridDecoder, GridTiling, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
@@ -74,13 +79,16 @@ mod stages;
 mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput,
-    derive_iso_gain_map, encode, encode_hdr_with_threads, encode_iso_gain_map,
-    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
-    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
-    encode_planar, encode_planar_with_threads, encode_with_threads,
+    DerivedIsoGainMap, EncodeError, GridEncodeOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions,
+    IsoGainInput, derive_iso_gain_map, encode, encode_grid, encode_grid_rgba,
+    encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
+    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
+    encode_with_threads,
 };
-pub use heif_pixels::{AlphaImage, AlphaMode, AlphaPrecision, RgbaImage};
+pub use heif_pixels::{
+    AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,
+};
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 pub use rgba::{
@@ -369,6 +377,24 @@ fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
     if !matches!(&ty.major_brand, b"avif" | b"avis")
         && !ty.compatible_brands().any(|b| &b == b"avif")
     {
+        // libheif 1.23.7's batch grid writer can leave the generic MIAF
+        // brands on a grid of AV1 items. Keep this exception scoped to
+        // those grids. A generic HEIF brand alone cannot select a codec.
+        if &ty.major_brand == b"mif1" && ty.compatible_brands().any(|b| &b == b"miaf") {
+            let index = ImageIndex::parse(data).map_err(Container)?;
+            let id = index.primary_id();
+            if index.item(id).is_some_and(|item| &item.kind == b"grid") {
+                let mut tiles = index
+                    .references()
+                    .filter(|r| r.from == id && &r.kind == b"dimg")
+                    .peekable();
+                if tiles.peek().is_some()
+                    && tiles.all(|r| index.item(r.to).is_some_and(|tile| &tile.kind == b"av01"))
+                {
+                    return Ok(());
+                }
+            }
+        }
         return Err(Unsupported("brand"));
     }
     Ok(())

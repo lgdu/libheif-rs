@@ -20,3 +20,7 @@ path = "check.rs"
 [[bin]]
 name = "gain-alpha"
 path = "gain.rs"
+
+[[bin]]
+name = "alpha-background"
+path = "background.rs"

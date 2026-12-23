@@ -54,7 +54,7 @@ fn encode(srgb: &[u8], coverage: &[u8], hdr: &HdrImage) -> Result<Vec<u8>, Encod
 4. [libavif 1.4.2-dev](../benchmarks/alpha/gain-libavif.py) 的 `avifDecoderParse` 能识别 36 份 AVIF。24 份异位深在 `avifDecoderNextImage` 返回 `AVIF_RESULT_DECODE_ALPHA_FAILED`。12 份同位深可还原所有 Alpha 和增益样本，原生合成与手工反预乘再调用其增益函数一致。仅翻转 `prem` 标记会改变半透明像素的 RGB。两条路径共享 libavif 的增益算法，不能据此推断与 Rust 输出完全相同。例如 10 位 Alpha 的 820 在 libavif 转为 52531，默认整数换算为 52530。非零增益偏移也会让 libavif 在零覆盖处保留非黑颜色。
 5. [官方 AVIF 样本](avif-alpha.zh-CN.md)中 av1-avif 有 170/172 份主图一致，libavif 有 77/79 份一致，各有 2 份双方拒绝。29 份带 Alpha 的主图按原位深全部一致。另按任务分别检查 15 份增益图候选，11 份增益和显示均一致，4 份双方拒绝。4 份透明 PQ 的单线程与四线程对照及 [19 份 RGBA8 转宽字](avif-alpha-precision.csv)也保持原结果。
 
-本轮新增透明 HEIC 均为合成夹具，尚缺原生实拍的透明增益图。尚未支持网格自身的 `clap`、子图块变换，以及 `tmap` 显式声明尺寸且主图自身带 `clap` 的组合。编码限 ISO 21496-1 v0 和 8 位增益纹理，未实现 Apple 私有 XMP 写入、任意背景合成或嵌套网格。本轮为功能验证，未测性能。
+本轮新增透明 HEIC 均为合成夹具，尚缺原生实拍的透明增益图。尚未支持网格自身的 `clap`、子图块变换，以及 `tmap` 显式声明尺寸且主图自身带 `clap` 的组合。编码限 ISO 21496-1 v0 和 8 位增益纹理，未实现 Apple 私有 XMP 写入、线性 HDR 背景合成或嵌套网格。普通 RGBA 的[背景合成](background.zh-CN.md)另有验证。本轮为功能验证，未测性能。
 
 ## 复跑
 

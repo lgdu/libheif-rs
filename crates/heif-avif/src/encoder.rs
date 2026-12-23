@@ -26,6 +26,9 @@ fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
     Ok((w, h))
 }
 
+#[path = "../../native/grid_encode.rs"]
+pub(crate) mod grid;
+pub use grid::{GridEncodeOptions, encode_grid, encode_grid_rgba};
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod mux;

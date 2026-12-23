@@ -2,6 +2,9 @@
 //! Explicit sample conversion, separate from the container's prem flag.
 use crate::{MAX_PIXELS, PixelError, RgbaImage, WideFormat, WideImage};
 
+mod background;
+pub use background::{Background, CompositeImage, CompositeMode};
+
 /// How RGB values relate to the stored coverage.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AlphaMode {
@@ -73,16 +76,16 @@ impl RgbaImage {
     }
 }
 
+fn read_word(b: &[u8], le: bool) -> u16 {
+    if le {
+        u16::from_le_bytes([b[0], b[1]])
+    } else {
+        u16::from_be_bytes([b[0], b[1]])
+    }
+}
+
 impl WideImage {
-    /// Convert wide RGBA codes in place at their effective depth. Pass the
-    /// association flag returned by the decoder as `AlphaMode::from(flag)`
-    /// and keep the new mode alongside the image. RGB-only buffers, wrong
-    /// lengths and out-of-range samples fail before any writes.
-    pub fn convert_alpha(
-        &mut self,
-        source: AlphaMode,
-        target: AlphaMode,
-    ) -> Result<(), PixelError> {
+    fn checked_rgba(&self) -> Result<(bool, u16), PixelError> {
         let le = match self.format {
             WideFormat::RgbaLe => true,
             WideFormat::RgbaBe => false,
@@ -93,21 +96,27 @@ impl WideImage {
             return Err(PixelError::Layout);
         }
         let max = (1u16 << self.bit_depth) - 1;
-        let read = |b: &[u8]| {
-            if le {
-                u16::from_le_bytes([b[0], b[1]])
-            } else {
-                u16::from_be_bytes([b[0], b[1]])
-            }
-        };
-        if self.bytes.chunks_exact(2).any(|b| read(b) > max) {
+        if self.bytes.chunks_exact(2).any(|b| read_word(b, le) > max) {
             return Err(PixelError::Layout);
         }
+        Ok((le, max))
+    }
+
+    /// Convert wide RGBA codes in place at their effective depth. Pass the
+    /// association flag returned by the decoder as `AlphaMode::from(flag)`
+    /// and keep the new mode alongside the image. RGB-only buffers, wrong
+    /// lengths and out-of-range samples fail before any writes.
+    pub fn convert_alpha(
+        &mut self,
+        source: AlphaMode,
+        target: AlphaMode,
+    ) -> Result<(), PixelError> {
+        let (le, max) = self.checked_rgba()?;
         if source != target {
             for p in self.bytes.chunks_exact_mut(8) {
-                let a = read(&p[6..]);
+                let a = read_word(&p[6..], le);
                 for word in p[..6].chunks_exact_mut(2) {
-                    let c = convert(read(word), a, max, target);
+                    let c = convert(read_word(word, le), a, max, target);
                     let out = if le { c.to_le_bytes() } else { c.to_be_bytes() };
                     word.copy_from_slice(&out);
                 }

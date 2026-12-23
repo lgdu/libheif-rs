@@ -6,11 +6,13 @@ use crate::{BoxView, Boxes};
 
 mod collection;
 mod gain;
+mod grid;
 pub use collection::{ImageCollection, mux_images};
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
     mux_iso_gain_map_with_alpha,
 };
+pub use grid::{mux_grid, mux_grid_with_alpha};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";

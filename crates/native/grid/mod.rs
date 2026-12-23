@@ -14,6 +14,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+mod access;
+pub(crate) mod chroma;
+pub use access::{GridDecoder, GridTiling};
 mod rotate;
 use rotate::Rotated420;
 
@@ -575,16 +578,30 @@ pub fn grid_format(grid: &Grid<'_>) -> Result<Format> {
         }
     }
     let format = expected.ok_or(Invalid("empty grid"))?;
+    check_depths(grid, format)?;
+    Ok(format)
+}
+
+fn check_depths(grid: &Grid<'_>, format: Format) -> Result<()> {
     if grid.pixel_depths.is_some_and(|depths| {
         depths.len() != format.plane_count() || depths.iter().any(|&d| d != format.bit_depth())
     }) {
         return Err(Invalid("grid pixel depth"));
     }
-    Ok(format)
+    Ok(())
 }
 
 pub(super) fn render(
     grid: Grid<'_>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    target: Target<'_>,
+) -> Result<Output> {
+    render_grid(&grid, threads, timing, target)
+}
+
+fn render_grid(
+    grid: &Grid<'_>,
     threads: u32,
     timing: Option<&mut native::Timing>,
     target: Target<'_>,
@@ -606,7 +623,7 @@ pub(super) fn render(
     }
     // The parser already checked dimg count, uniform tile geometry and
     // coverage. Validate the codec headers before allocating a large canvas.
-    let format = grid_format(&grid)?;
+    let format = grid_format(grid)?;
     if (grid.columns > 1 && first.width as usize % format.chroma_divisor() != 0)
         || (grid.rows > 1 && first.height as usize % format.chroma_divisor_y() != 0)
     {

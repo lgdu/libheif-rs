@@ -252,7 +252,6 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("AlphaOptions.alpha", item.gap)
             self.assertNotIn(("x265", name), params)
         for key in (("aom", "alpha-min-q"), ("aom", "alpha-max-q"),
-                    ("heif_color_conversion_options_ext", "alpha_composition_mode"),
                     ("heif_sequence_encoding_options", "save_alpha_channel")):
             self.assertEqual((params[key].implementation, params[key].verification), ("未实现", "未验证"))
         self.assertEqual(params["aom", "aom:*"].phase, "P6")
@@ -444,13 +443,12 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("dimg", features["网格解码"].gap)
         self.assertIn("crates/heif-core/tests/items/grid.rs", features["网格解码"].evidence.split())
         self.assertIn("icc_profile", features["ICC 配置"].gap)
-        for name in ("独立图块", "身份派生图", "方向写入", "实验性平铺图"):
+        for name in ("身份派生图", "方向写入", "实验性平铺图"):
             self.assertEqual(features[name].implementation, "未实现")
         params = {(r.group, r.name): r for r in self.tables["config"]}
         self.assertIn("1000", params["heif_security_limits", "max_number_of_tiles"].gap)
         self.assertIn("并发图块", params["heif_decoding_options", "num_codec_threads"].gap)
         for key in (("CMakeLists.txt", "ENABLE_PARALLEL_TILE_DECODING"),
-                    ("heif_decoding_options", "ignore_transformations"),
                     ("heif_decoding_options", "num_library_threads")):
             self.assertEqual(params[key].implementation, "未实现")
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
@@ -463,8 +461,73 @@ class MatrixTests(unittest.TestCase):
             row = api["heif_" + name]
             self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
         for case in self.tables["test-cases"]:
-            if case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
+            if case.origin in ("tests/grid_tile_missing.cc#L433", "tests/grid_tile_missing.cc#L471"):
+                self.assertEqual(case.implementation, "部分移植")
+            elif case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
                 self.assertEqual(case.implementation, "未移植")
+
+    def test_random_grid_queries_and_writes(self):
+        features = {r.name: r for r in self.tables["features"]}
+        tiles = features["独立图块"]
+        for term in ("GridDecoder", "GridEncoder::add_tile", "tile_id", "decode_visible_tile"):
+            self.assertIn(term, tiles.gap)
+        api = {r.name: r for r in self.tables["api"]}
+        for name, term in (("image_handle_decode_image_tile", "decode_tile"),
+                           ("image_handle_get_image_tiling", "GridDecoder"),
+                           ("context_encode_grid", "encode_grid_rgba"),
+                           ("context_add_image_tile", "GridEncoder::add_tile")):
+            self.assertIn(term, api["heif_" + name].gap)
+        for filename in ("grid-interop.csv", "grid-official.csv", "grid-libavif.csv"):
+            self.assertIn("docs/" + filename, tiles.evidence.split())
+        with (ROOT / "docs/grid-interop.csv").open(newline="") as f:
+            data = list(csv.DictReader(f))
+        with (ROOT / "docs/grid-official.csv").open(newline="") as f:
+            public = list(csv.DictReader(f))
+        for rows, total, count in ((data, 104, 624), (public, 11, 75)):
+            self.assertEqual(len(rows), total)
+            self.assertEqual(sum(int(r["tiles"]) for r in rows), count)
+            for row in rows:
+                self.assertEqual(row["layout_and_ids_equal"], "True")
+                self.assertEqual(row["tile_pixels_equal"], "True")
+                self.assertEqual(int(row["tiles"]), int(row["rows"]) * int(row["columns"]))
+                difference = (row["mode"] == "odd" and int(row["orientation"]) > 1 and row["transform"] == "1")
+                self.assertEqual(row["stitched_equals_full_ref"], str(not difference))
+                if row["alpha"] == "rgb" and row["depth"] == "8":
+                    self.assertEqual(row["compat_full_equal"], "True")
+        self.assertCountEqual(((r["codec"], r["mode"], r["alpha"], r["quality"])
+                               for r in data if r["writer"] == "rust"),
+                              product(("heic", "avif"), ("serial", "parallel", "incremental"),
+                                      ("rgb", "straight", "prem"), ("q80", "lossless")))
+        self.assertCountEqual(((r["codec"], r["mode"], r["orientation"], r["transform"])
+                               for r in data if r["writer"] == "libheif" and r["mode"] != "batch"),
+                              product(("heic", "avif"), ("odd", "even"), "12345678", ("0", "1")))
+        with (ROOT / "docs/grid-libavif.csv").open(newline="") as f:
+            avif = list(csv.DictReader(f))
+        self.assertEqual(len(avif), 18)
+        for r in avif:
+            self.assertEqual((r["chroma"], r["flags_equal"], r["rgb_max_abs"]), ("444", "True", "0"))
+            if r["alpha"] != "rgb":
+                self.assertEqual(r["alpha_equal"], "True")
+
+    def test_background_composition_distinguishes_public_decode_and_rgb(self):
+        config = {r.name: r for r in self.tables["config"] if r.group == "heif_color_conversion_options_ext"}
+        for field in ("alpha_composition_mode", "checkerboard_square_size", "background_red", "background_green",
+                      "background_blue", "secondary_background_red", "secondary_background_green", "secondary_background_blue"):
+            row = config[field]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/alpha-background.csv", row.evidence.split())
+        with (ROOT / "docs/alpha-background.csv").open(newline="") as f:
+            data = list(csv.DictReader(f))
+        self.assertCountEqual(((r["codec"], r["sampling"], r["bits"], r["premultiplied"], r["background"])
+                               for r in data),
+                              product(("heic", "avif"), ("400", "420", "422", "444"), ("8", "10", "12"),
+                                      ("True", "False"), ("default", "solid", "checker", "zero")))
+        for r in data:
+            for key in ("rgba_equal", "source_over_equal", "rgb_operator_equal", "pipeline_equal"):
+                self.assertEqual(r[key], "True")
+            self.assertEqual(r["public_decode_equal"], str(r["sampling"] == "400"))
+            bypass = r["sampling"] in ("422", "444") and r["bits"] == "8"
+            self.assertEqual(r["public_same_as_none"], str(bypass))
 
     def test_apple_gain_map_decode_is_distinct_from_generic_hdr_and_c_abi(self):
         features = {r.name: r for r in self.tables["features"]}
@@ -483,8 +546,8 @@ class MatrixTests(unittest.TestCase):
         for name in ("HDR 转 SDR", "元数据块", "压缩", "方向写入"):
             self.assertEqual(features[name].implementation, "未实现")
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
-        for name in ("convert_hdr_to_8bit", "ignore_transformations"):
-            self.assertEqual(options[name].implementation, "未实现")
+        self.assertEqual(options["convert_hdr_to_8bit"].implementation, "未实现")
+        self.assertEqual(options["ignore_transformations"].implementation, "部分实现")
         api = {r.name: r for r in self.tables["api"]}
         for name, term in (("image_handle_get_auxiliary_image_handle", "decode_gain_map"),
                            ("image_handle_get_metadata", "HDRGainMapHeadroom"),
@@ -646,7 +709,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn(path, grid.evidence.split())
         self.assertIn("IsoGainMapMetadata::to_tmap", features["图像引用"].gap)
         self.assertIn("IsoEncodeOptions.alternate", features["NCLX 写入"].gap)
-        self.assertEqual(features["独立图块"].implementation, "未实现")
+        self.assertEqual(features["独立图块"].implementation, "部分实现")
         api = {r.name: r for r in self.tables["api"]}
         for name in ("encode_grid", "add_grid_image", "add_image_tile", "add_item_references"):
             item = api["heif_context_" + name]
@@ -661,7 +724,9 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("IsoEncodeOptions", config["x265", field].gap)
             self.assertIn("IsoEncodeOptions", config["aom", field].gap)
         cases = {r.origin: r for r in self.tables["test-cases"]}
-        self.assertEqual(cases["tests/encode_grid.cc#L249"].implementation, "未移植")
+        for line in (249, 260):
+            self.assertEqual(cases[f"tests/encode_grid.cc#L{line}"].implementation, "部分移植")
+        self.assertEqual(cases["tests/encode_grid.cc#L237"].implementation, "未移植")
         overview = outputs(self.tables)[DEST.parent / "compatibility.zh-CN.md"]
         for term in ("derive_iso_gain_map", "encode_iso_gain_map", "encode_iso_gain_map_with_tile_workers",
                      "mux_iso_gain_map_grid",

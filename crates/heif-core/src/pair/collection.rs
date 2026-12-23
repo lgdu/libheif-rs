@@ -338,7 +338,7 @@ impl<'a> ImageCollection<'a> {
 // A hash lookup avoids repeatedly comparing long HEVC parameter sets.
 // Keep a separate list in first-seen order for deterministic ipco output.
 #[derive(Default)]
-struct Properties<'a> {
+pub(super) struct Properties<'a> {
     ordered: Vec<BoxView<'a>>,
     indices: HashMap<([u8; 4], &'a [u8]), u8>,
 }
@@ -360,7 +360,11 @@ impl<'a> Properties<'a> {
         Ok(id)
     }
 
-    fn field(&mut self, kind: [u8; 4], payload: &'a [u8]) -> Result<u8> {
+    pub(super) fn ordered(&self) -> &[BoxView<'a>] {
+        &self.ordered
+    }
+
+    pub(super) fn field(&mut self, kind: [u8; 4], payload: &'a [u8]) -> Result<u8> {
         self.intern(BoxView {
             kind,
             payload,

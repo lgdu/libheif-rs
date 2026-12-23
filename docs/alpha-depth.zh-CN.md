@@ -90,7 +90,7 @@ wide.convert_alpha(stored.into(), AlphaMode::Premultiplied)?;
 
 18 份文件包含 8 位 sRGB、10 位 PQ、10 位 HLG 三种底图，分别与 8、10、12 位 Alpha 和两种关联状态组合。每对文件复用相同编码样本，低覆盖率的预乘输入刻意包含颜色超过覆盖率的边界。底图为 128×64，Alpha 分两块，三通道增益图为 54×28。目标为一档余量、BT.2020 原色。原版开启 NCLX 透传读取原生透明度，防止读取时提前降位。由[独立 C++ 程序](../benchmarks/avif-gain/alpha-hdr.inc)恢复直通编码并执行[合成公式](../benchmarks/heic-iso/reference.cc)，再由 Python 核验覆盖率和线性预乘。原版没有完整的同等 HDR 合成入口。
 
-另用 Rust 测试验证镜像网格、跨块写入、非零增益偏移、共享蒙版和逐块关联。逐块 `prem` 必须全部一致且指向对应 Alpha。拒绝缺失、错指、重复或混合标记。[HEIC 透明 HDR 和两种格式的预乘增益图编码](gain-alpha.zh-CN.md)另有对照。通用 YUV 平面预乘和背景混合尚未覆盖。
+另用 Rust 测试验证镜像网格、跨块写入、非零增益偏移、共享蒙版和逐块关联。逐块 `prem` 必须全部一致且指向对应 Alpha。拒绝缺失、错指、重复或混合标记。[HEIC 透明 HDR 和两种格式的预乘增益图编码](gain-alpha.zh-CN.md)另有对照。[纯色与棋盘格合成](background.zh-CN.md)已验证。通用 YUV 平面预乘转换尚未覆盖。
 
 ## 可选的 libavif 模式
 

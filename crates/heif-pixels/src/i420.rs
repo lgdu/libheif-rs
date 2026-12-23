@@ -9,9 +9,9 @@ pub(crate) mod avx2;
 const KR: f32 = 0.299;
 const KB: f32 = 0.114;
 const KG: f32 = 1.0 - KR - KB;
-const Y: [f32; 3] = [KR, KG, KB];
-const U: [f32; 3] = [-KR / (1.0 - KB) / 2.0, -KG / (1.0 - KB) / 2.0, 0.5];
-const V: [f32; 3] = [0.5, -KG / (1.0 - KR) / 2.0, -KB / (1.0 - KR) / 2.0];
+pub(super) const Y: [f32; 3] = [KR, KG, KB];
+pub(super) const U: [f32; 3] = [-KR / (1.0 - KB) / 2.0, -KG / (1.0 - KB) / 2.0, 0.5];
+pub(super) const V: [f32; 3] = [0.5, -KG / (1.0 - KR) / 2.0, -KB / (1.0 - KR) / 2.0];
 
 /// I420 with even luma stride and storage height.
 /// U and V each have half the storage width and half the storage height.
@@ -200,6 +200,35 @@ fn dot(pixel: &[u8], k: [f32; 3], bias: f32) -> u8 {
     (pixel[0] as f32 * k[0] + pixel[1] as f32 * k[1] + pixel[2] as f32 * k[2] + bias + 0.5) as u8
 }
 
+/// Full-range 4:4:4 for AVIF grids whose visible canvas cannot use
+/// subsampling. The fourth input byte, if any, is independent coverage.
+#[doc(hidden)]
+pub fn packed_to_i444(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    rgba: bool,
+) -> Result<Vec<u8>, PixelError> {
+    let count = width
+        .checked_mul(height)
+        .filter(|&n| n > 0 && n <= MAX_PIXELS)
+        .ok_or(PixelError::Limit)? as usize;
+    let step = if rgba { 4 } else { 3 };
+    if pixels.len() != count * step {
+        return Err(PixelError::Layout);
+    }
+    let mut bytes = crate::reserve_pixels(count * 3)?;
+    bytes.resize(count * 3, 0);
+    let (luma, uv) = bytes.split_at_mut(count);
+    let (cb, cr) = uv.split_at_mut(count);
+    for (i, pixel) in pixels.chunks_exact(step).enumerate() {
+        luma[i] = dot(pixel, Y, 0.);
+        cb[i] = dot(pixel, U, 128.);
+        cr[i] = dot(pixel, V, 128.);
+    }
+    Ok(bytes)
+}
+
 fn scalar<const BPP: usize>(
     a: &[u8],
     b: &[u8],
@@ -226,6 +255,17 @@ fn scalar<const BPP: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i444_primary_colors_and_coverage() {
+        let src = [255, 0, 0, 0, 255, 0, 0, 0, 255];
+        let bytes = packed_to_i444(&src, 3, 1, false).unwrap();
+        assert_eq!(bytes, [76, 150, 29, 85, 44, 255, 255, 21, 107]);
+        let rgba = [255, 0, 0, 0, 0, 255, 0, 127, 0, 0, 255, 255];
+        assert_eq!(bytes, packed_to_i444(&rgba, 3, 1, true).unwrap());
+        assert!(packed_to_i444(&rgba, 3, 1, false).is_err());
+        assert!(packed_to_i444(&src, u32::MAX, u32::MAX, true).is_err());
+    }
 
     #[test]
     fn primary_colors_and_edge_replication() {

@@ -55,6 +55,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Both decoders support single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Nested grids, grid apertures and per-tile transforms remain unsupported.
 
+For [random access and Grid encoding](docs/grid.zh-CN.md), create
+`GridDecoder::new(&file, true)` once and use `tile_id`, `decode_tile` or
+`decode_visible_tile_rgba` with zero-based display indices. Pass `false`
+for stored coordinates. Use `tiling().visible_rect(x, y)` to position the
+visible pixels. When an alpha mask uses a different layout, the independent
+unit can be the whole canvas. The optional `decode_rgb_like_libheif()`
+matches whole-image chroma resampling on opaque 8-bit grids.
+
+With the `encode` feature, use `encode_grid` and `encode_grid_rgba` for a
+whole canvas or `GridEncoder::add_tile` to submit tiles in any order.
+`heif_core::mux_grid` and `mux_grid_with_alpha` reuse compressed samples.
+Odd-sized lossy AVIF grids use 4:4:4 to avoid invalid subsampled geometry.
+
+For [background compositing](docs/background.zh-CN.md), call
+`image.composite(Background::CHECKERBOARD)` on an RGBA8 result or
+`image.composite_at(bg, (left, top))` on a displayed tile. This honours
+the premultiplication flag. `AlphaImage::composite_libheif` separately
+reproduces libheif 1.23.7's full-range 1/13/6 same-depth decode behaviour,
+including its 8-bit 4:2:2 and 4:4:4 paths that ignore the background.
+
 ### Apple HEIC gain maps and HDR
 
 For an 8-bit HEVC grid with sRGB transfer (including Apple Display P3), a half-size monochrome gain map and explicit Apple XMP headroom, use the [HDR decoder](docs/heic-hdr.zh-CN.md). The result preserves the original primaries. Each channel is a little-endian 16-bit unsigned sample. Multiply its value by `headroom / 65535` to recover the linear intensity relative to SDR white.
@@ -624,6 +644,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 ## 中文入门
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
+
+[通用网格与随机访问](docs/grid.zh-CN.md)记录 HEIC、AVIF 双向回读与 11 份官方网格的逐块结果。[纯色与棋盘格合成](docs/background.zh-CN.md)对照原版 RGB 运算和公开解码路径。
 
 [透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
 

@@ -58,6 +58,16 @@ pub struct Grid<'a> {
 }
 
 impl<'a> Grid<'a> {
+    /// Look up a tile in the stored row-major order before rotation and
+    /// mirroring. Repeated references retain their individual positions.
+    pub fn tile(&self, column: u32, row: u32) -> Option<&PrimaryItem<'a>> {
+        if column >= self.columns || row >= self.rows {
+            return None;
+        }
+        let index = row.checked_mul(self.columns)?.checked_add(column)?;
+        self.tiles.get(index as usize)
+    }
+
     /// Parse a grid primary. No nested grids or dependent tiles are followed.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         ImageIndex::parse(file)?.grid()

@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "grid-check"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+heif-core = { path = "../../crates/heif-core" }
+heif-avif = { path = "../../crates/heif-avif", features = ["encode"] }
+heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }
+
+[[bin]]
+name = "grid-check"
+path = "worker.rs"

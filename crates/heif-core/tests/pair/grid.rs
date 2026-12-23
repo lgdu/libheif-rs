@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::{picture, single};
+use heif_core::{FileType, ImageIndex, ItemError, PrimaryItem, mux_grid, mux_grid_with_alpha};
+
+#[test]
+fn opaque_grids_preserve_packet_order_and_format() {
+    for av1 in [false, true] {
+        for chroma in 0..=3 {
+            for depth in [8, 10, 12] {
+                let mut tiles = vec![picture(av1, chroma, 96, 64, depth, true); 6];
+                for (i, tile) in tiles.iter_mut().enumerate() {
+                    *tile.last_mut().unwrap() = i as u8;
+                }
+                let views: Vec<_> = tiles.iter().map(Vec::as_slice).collect();
+                let size = if av1 && matches!(chroma, 1 | 2) {
+                    (210, 78)
+                } else {
+                    (211, 79)
+                };
+                let file = mux_grid(&views, size).unwrap();
+                let brands = FileType::parse(&file).unwrap();
+                assert!(brands.compatible_brands().all(|b| b != *b"tmap"));
+                let index = ImageIndex::parse(&file).unwrap();
+                assert!(index.top_level_images().map(|i| i.id).eq([1]));
+                assert!(index.items()[1..].iter().all(|i| i.hidden));
+                assert!(index.iso_gain_map().unwrap().is_none());
+                let grid = index.grid().unwrap();
+                assert_eq!(
+                    (grid.width, grid.height, grid.columns, grid.rows),
+                    (size.0, size.1, 3, 2)
+                );
+                assert!(!grid.has_alpha);
+                assert_eq!(grid.tiles.len(), views.len());
+                for (tile, view) in grid.tiles.iter().zip(views) {
+                    let src = PrimaryItem::parse(view).unwrap();
+                    assert_eq!(tile.kind, src.kind);
+                    assert_eq!(tile.data, src.data);
+                    assert_eq!(tile.color, src.color);
+                    assert_eq!(tile.hevc_config, src.hevc_config);
+                    assert_eq!(tile.av1_config, src.av1_config);
+                    assert_eq!(tile.pixel_depths, src.pixel_depths);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn alpha_grids_use_one_reverse_association_and_independent_depth() {
+    for av1 in [false, true] {
+        for prem in [false, true] {
+            for depth in [8, 10, 12] {
+                let tile = single(av1, 3, 64, 96);
+                let mask = picture(av1, 0, 64, 96, depth, true);
+                let file = mux_grid_with_alpha(
+                    &[tile.as_slice(); 4],
+                    (125, 127),
+                    &[mask.as_slice(); 4],
+                    prem,
+                )
+                .unwrap();
+                let index = ImageIndex::parse(&file).unwrap();
+                assert_eq!(index.items().len(), 10);
+                assert!(index.items()[1..].iter().all(|i| i.hidden));
+                assert_eq!(index.alpha_image_id(1).unwrap(), Some(6));
+                assert!(index.grid().unwrap().has_alpha);
+                let alpha = if av1 {
+                    index.avif_alpha_grid()
+                } else {
+                    index.heic_alpha_grid()
+                }
+                .unwrap()
+                .unwrap();
+                assert_eq!(
+                    (alpha.width, alpha.height, alpha.columns, alpha.rows),
+                    (125, 127, 2, 2)
+                );
+                assert_eq!(alpha.pixel_depths, Some(&[depth][..]));
+                assert!(alpha.tiles.iter().map(|i| i.id).eq([7, 8, 9, 10]));
+                assert!(
+                    index
+                        .references()
+                        .filter(|r| &r.kind == b"auxl")
+                        .map(|r| (r.from, r.to))
+                        .eq([(6, 1)])
+                );
+                assert!(
+                    index
+                        .references()
+                        .filter(|r| &r.kind == b"prem")
+                        .map(|r| (r.from, r.to))
+                        .eq(prem.then_some((1, 6)))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn clean_apertures_can_only_be_removed_where_cropped_by_canvas() {
+    let plain = single(false, 1, 66, 64);
+    let padded = single(false, 1, 65, 63);
+    let file = mux_grid(&[&plain, &padded], (131, 63)).unwrap();
+    let grid = ImageIndex::parse(&file).unwrap().grid().unwrap();
+    assert!(
+        grid.tiles
+            .iter()
+            .all(|t| t.clean_aperture.is_none() && (t.width, t.height) == (66, 64))
+    );
+    assert!(mux_grid(&[&padded, &plain], (131, 63)).is_err());
+    assert!(mux_grid(&[&plain, &padded], (132, 63)).is_err());
+    assert!(mux_grid(&[&plain, &padded], (131, 64)).is_err());
+}
+
+#[test]
+fn reject_inconsistent_sampling_coverage_and_dependent_tiles() {
+    for av1 in [false, true] {
+        let tile = single(av1, 1, 64, 64);
+        let mask = single(av1, 0, 64, 64);
+        let nested = mux_grid(&[&tile], (64, 64)).unwrap();
+        let size = (128, 64);
+        assert!(mux_grid(&[], size).is_err());
+        assert!(mux_grid(&[&tile], size).is_err());
+        assert!(mux_grid(&[tile.as_slice(); 3], size).is_err());
+        assert!(mux_grid(&[&tile], (64, 0)).is_err());
+        assert!(mux_grid(&[&tile], (u32::MAX, 1)).is_err());
+        for bad in [
+            single(!av1, 1, 64, 64),
+            single(av1, 3, 64, 64),
+            single(av1, 1, 66, 64),
+            picture(av1, 1, 64, 64, 10, true),
+            picture(av1, 1, 64, 64, 8, true),
+            nested,
+        ] {
+            assert!(mux_grid(&[&tile, &bad], size).is_err());
+        }
+        assert!(mux_grid_with_alpha(&[tile.as_slice(); 2], size, &[], false).is_err());
+        for bad in [
+            single(!av1, 0, 64, 64),
+            tile.clone(),
+            single(av1, 0, 66, 64),
+            picture(av1, 0, 64, 64, 12, true),
+        ] {
+            assert!(
+                mux_grid_with_alpha(&[tile.as_slice(); 2], size, &[&mask, &bad], true).is_err()
+            );
+        }
+    }
+    let small = single(true, 1, 48, 64);
+    assert!(mux_grid(&[small.as_slice(); 2], (96, 64)).is_err());
+}
+
+#[test]
+fn counts_grid_items_and_limits_each_axis() {
+    let tile = single(false, 1, 64, 64);
+    let mask = single(false, 0, 64, 64);
+    let file = mux_grid(&[tile.as_slice(); 999], (111 * 64, 9 * 64)).unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.items().len(), 1000);
+    assert_eq!(index.grid().unwrap().tiles.len(), 999);
+    assert_eq!(
+        mux_grid(&[tile.as_slice(); 1000], (250 * 64, 4 * 64)),
+        Err(ItemError::Limit)
+    );
+    assert_eq!(
+        mux_grid_with_alpha(
+            &[tile.as_slice(); 500],
+            (250 * 64, 2 * 64),
+            &[mask.as_slice(); 500],
+            false
+        ),
+        Err(ItemError::Limit)
+    );
+    for size in [(64 * 257, 64), (64, 64 * 257)] {
+        assert!(mux_grid(&[tile.as_slice(); 257], size).is_err());
+    }
+}
+
+#[test]
+fn avif_canvas_matches_chroma_axes_even_at_partial_edges() {
+    let i420 = single(true, 1, 64, 64);
+    let i422 = picture(true, 2, 64, 64, 8, true);
+    let i444 = single(true, 3, 64, 64);
+    for size in [(127, 64), (128, 63)] {
+        assert!(mux_grid(&[&i420, &i420], size).is_err());
+        assert_eq!(mux_grid(&[&i422, &i422], size).is_ok(), size.0 == 128);
+        assert!(mux_grid(&[&i444, &i444], size).is_ok());
+    }
+    let small = single(true, 3, 32, 64);
+    assert!(mux_grid(&[&small], (32, 64)).is_err());
+}

@@ -19,7 +19,7 @@ pub(super) fn vectorized() -> bool {
     false
 }
 
-fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
+pub(super) fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
     let (kr, kb): (f32, f32) = match matrix {
         1 => (0.2126, 0.0722),
         2 => return Ok([1.402, -0.344136, -0.714136, 1.772]),

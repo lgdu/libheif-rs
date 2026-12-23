@@ -42,13 +42,13 @@ CTest,libheif,uncompressed_box,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND
 CTest,libheif,uncompressed_interleaved_alpha_plane_internal,BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY AND WITH_UNCOMPRESSED_CODEC,未移植,未在 Rust 运行,非压缩图像 · tests/uncompressed_interleaved_alpha_plane_internal.cc,,P11,tests/CMakeLists.txt#L104
 CTest,libheif,clap_decode,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 裁剪与尺寸限制 · tests/clap_decode.cc,,P8,tests/CMakeLists.txt#L109
 CTest,libheif,encode,BUILD_TESTING,部分移植,局部验证,HEVC 和 AVIF 普通方向的奇数尺寸及 x265 超限输入，其他断言待移植,crates/heif-heic/tests/encode.rs crates/heif-avif/tests/encode.rs,P6,tests/CMakeLists.txt#L110
-CTest,libheif,encode_grid,BUILD_TESTING,未移植,未在 Rust 运行,网格编码 · tests/encode_grid.cc,,P8,tests/CMakeLists.txt#L111
+CTest,libheif,encode_grid,BUILD_TESTING,部分移植,局部验证,RGB8 有损网格两种格式覆盖右侧、底部和角落，缺未压缩后端,crates/heif-core/src/pair/grid.rs crates/heif-core/tests/pair/grid.rs crates/native/grid_encode.rs crates/native/grid_encode/tests.rs crates/native/grid_builder.rs crates/heif-pixels/src/i420.rs benchmarks/grid/libavif.py benchmarks/grid/libavif.c docs/grid-libavif.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md,P8,tests/CMakeLists.txt#L111
 CTest,libheif,encode_hevc_bitdepth,BUILD_TESTING,未移植,未在 Rust 运行,HEIC 编码 · tests/encode_hevc_bitdepth.cc,,P6,tests/CMakeLists.txt#L112
 CTest,libheif,sequence_mixed_frame_size,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_mixed_frame_size.cc,,P10,tests/CMakeLists.txt#L113
 CTest,libheif,entity_groups,BUILD_TESTING,未移植,未在 Rust 运行,实体组 · tests/entity_groups.cc,,P7,tests/CMakeLists.txt#L114
 CTest,libheif,extended_type,BUILD_TESTING,未移植,未在 Rust 运行,box 边界与位流 · tests/extended_type.cc,,P7,tests/CMakeLists.txt#L115
 CTest,libheif,zero_length_memcpy,BUILD_TESTING,未移植,未在 Rust 运行,box 边界与位流 · tests/zero_length_memcpy.cc,,P6,tests/CMakeLists.txt#L116
-CTest,libheif,grid_tile_missing,BUILD_TESTING,未移植,未在 Rust 运行,网格解码 · tests/grid_tile_missing.cc,,P8,tests/CMakeLists.txt#L117
+CTest,libheif,grid_tile_missing,BUILD_TESTING,部分移植,局部验证,非方形网格的越界查询核对旋转前后坐标。错误码和不可用插件未逐项移植,crates/native/grid/access.rs crates/native/grid/chroma.rs crates/native/grid/access/tests.rs docs/grid-official.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md,P8,tests/CMakeLists.txt#L117
 CTest,libheif,iden_declared_size,BUILD_TESTING,未移植,未在 Rust 运行,身份派生图 · tests/iden_declared_size.cc,,P8,tests/CMakeLists.txt#L118
 CTest,libheif,inband_coded_size_limit,BUILD_TESTING,未移植,未在 Rust 运行,资源限制 · tests/inband_coded_size_limit.cc,,P6,tests/CMakeLists.txt#L119
 CTest,libheif,jpeg2000_openjpeg_grid_limit,BUILD_TESTING,未移植,未在 Rust 运行,JPEG 2000 · tests/jpeg2000_openjpeg_grid_limit.cc,,P11,tests/CMakeLists.txt#L120

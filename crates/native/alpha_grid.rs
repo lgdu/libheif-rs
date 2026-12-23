@@ -43,6 +43,28 @@ fn coverage_impl<const CODED_RANGE: bool>(
     if !color.has_alpha {
         return Ok(None);
     }
+    let (mut alpha, shared) = resolve(index, color, true)?;
+    if !shared && grid_format(&alpha)?.plane_count() != 1 {
+        return Err(Unsupported("alpha dimensions or sampling"));
+    }
+    if CODED_RANGE {
+        alpha.color = None;
+        for tile in &mut alpha.tiles {
+            tile.color = None;
+        }
+    }
+    let out = grid::render(alpha, threads, timing, Target::Alpha)?;
+    color.has_alpha = false;
+    Ok(Some(out))
+}
+
+/// Resolve geometry without decoding any coded samples. AVIF permits
+/// coverage to come from the Y plane of a matching set of colour tiles.
+pub(super) fn resolve<'a>(
+    index: &ImageIndex<'a>,
+    color: &Grid<'a>,
+    transform: bool,
+) -> Result<(Grid<'a>, bool)> {
     #[cfg(heif_av1)]
     let mask = index.avif_alpha_grid();
     #[cfg(not(heif_av1))]
@@ -50,8 +72,13 @@ fn coverage_impl<const CODED_RANGE: bool>(
     let mut alpha = mask
         .map_err(Container)?
         .ok_or(Invalid("missing alpha grid"))?;
-    #[cfg(not(heif_av1))]
-    crate::apply_coded_aperture(index, &mut alpha)?;
+    if transform {
+        #[cfg(not(heif_av1))]
+        crate::apply_coded_aperture(index, &mut alpha)?;
+    } else {
+        alpha.orientation.clear();
+        alpha.clean_aperture = None;
+    }
     let size = |grid: &Grid<'_>| {
         Transform::new(&grid.orientation).axes(grid.width as usize, grid.height as usize)
     };
@@ -65,19 +92,10 @@ fn coverage_impl<const CODED_RANGE: bool>(
     let shared = crate::avif_alpha::shared_tiles(color, &mut alpha)?;
     #[cfg(not(heif_av1))]
     let shared = false;
-    let fmt = grid_format(&alpha)?;
-    if size(&alpha) != size(color) || (!shared && fmt.plane_count() != 1) {
+    if size(&alpha) != size(color) {
         return Err(Unsupported("alpha dimensions or sampling"));
     }
-    if CODED_RANGE {
-        alpha.color = None;
-        for tile in &mut alpha.tiles {
-            tile.color = None;
-        }
-    }
-    let out = grid::render(alpha, threads, timing, Target::Alpha)?;
-    color.has_alpha = false;
-    Ok(Some(out))
+    Ok((alpha, shared))
 }
 
 fn tiled_primary(index: &ImageIndex<'_>, id: Option<u32>) -> Result<bool> {
@@ -122,6 +140,15 @@ pub(super) fn rgba8(
     }
     let mask = coverage(index, &mut grid, threads, timing.as_deref_mut())?;
     let rgb = grid::render(grid, threads, timing, Target::Rgb)?;
+    pack_rgba8(rgb, mask, precision, premultiplied(index)).map(Some)
+}
+
+pub(super) fn pack_rgba8(
+    rgb: Output,
+    mask: Option<Output>,
+    precision: AlphaPrecision,
+    premultiplied: bool,
+) -> Result<RgbaImage> {
     let mut rgba = heif_pixels::reserve_pixels(rgb.bytes.len() / 3 * 4)?;
     for (i, p) in rgb.bytes.chunks_exact(3).enumerate() {
         rgba.extend_from_slice(p);
@@ -134,13 +161,13 @@ pub(super) fn rgba8(
             }
         });
     }
-    Ok(Some(RgbaImage {
+    Ok(RgbaImage {
         width: rgb.width,
         height: rgb.height,
         source_color: rgb.color,
-        premultiplied: premultiplied(index),
+        premultiplied,
         rgba,
-    }))
+    })
 }
 
 pub(super) fn wide(
@@ -160,7 +187,19 @@ pub(super) fn wide(
     } else {
         Target::Wide(format)
     };
-    let mut out = grid::render(grid, threads, None, target)?;
+    let out = grid::render(grid, threads, None, target)?;
+    Ok(Some((
+        pack_wide(out, mask, format, precision)?,
+        premultiplied(index),
+    )))
+}
+
+pub(super) fn pack_wide(
+    mut out: Output,
+    mask: Option<Output>,
+    format: WideFormat,
+    precision: AlphaPrecision,
+) -> Result<WideImage> {
     let bit_depth = if let Some(mask) = mask {
         let step = mask.format.bytes_per_sample();
         let samples = mask.bytes.chunks_exact(step).map(|a| {
@@ -174,15 +213,12 @@ pub(super) fn wide(
     } else {
         out.format.bit_depth().max(10)
     };
-    Ok(Some((
-        WideImage {
-            width: out.width,
-            height: out.height,
-            bit_depth,
-            bytes: out.bytes,
-            source_color: out.color,
-            format,
-        },
-        premultiplied(index),
-    )))
+    Ok(WideImage {
+        width: out.width,
+        height: out.height,
+        bit_depth,
+        bytes: out.bytes,
+        source_color: out.color,
+        format,
+    })
 }

@@ -70,6 +70,12 @@ jobs:
           cargo test --release --locked -p heif-avif -p heif-heic --features encode --test multi_image --test alpha -- --ignored
       - name: Compare mixed-depth alpha, premultiplication and HEIC/AVIF HDR with libheif
         run: benchmarks/alpha/check.sh
+      - name: Check Grid read/write, random tile access and background compositing
+        run: |
+          bash benchmarks/grid/build.sh
+          python3 benchmarks/grid/check.py --output target/alpha-oracle/grid-interop.csv
+          cmp target/alpha-oracle/grid-interop.csv docs/grid-interop.csv
+          python3 benchmarks/alpha/background.py --output target/alpha-oracle/alpha-background.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images
