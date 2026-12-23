@@ -340,13 +340,22 @@ Tmap tone_map(heif_context* ctx, bool huawei) {
     check(heif_item_get_item_data(ctx, result.id, nullptr, &bytes, &size));
     auto release = [ctx](uint8_t* p) { heif_release_item_data(ctx, &p); };
     auto metadata = own(bytes, release);
-    // Item, minimum and writer versions zero. Reserved flag bits clear.
+    // AVIF permits a newer writer with a complete reader-v0 prefix.
+#ifdef AVIF_GAIN_REFERENCE
+    constexpr uint8_t versions[3]{};
+#else
     constexpr uint8_t versions[5]{};
+#endif
     if (size < 6 || std::memcmp(bytes, versions, sizeof(versions)) || (bytes[5] & 0x3f))
         throw Error("unsupported tmap payload");
     result.sets = bytes[5] & 0x80 ? 3 : 1;
     result.use_base = bytes[5] & 0x40;
-    if (size != 6 + 8 * (2 + 5 * size_t(result.sets)))
+    const size_t prefix = 6 + 8 * (2 + 5 * size_t(result.sets));
+#ifdef AVIF_GAIN_REFERENCE
+    if (size < prefix || size > 65536 || (size != prefix && !bytes[3] && !bytes[4]))
+#else
+    if (size != prefix)
+#endif
         throw Error("invalid tmap length");
     auto fraction = [&](size_t k, bool is_signed) {
         auto p = bytes + 6 + 8 * k;
@@ -728,6 +737,9 @@ void source_profile(heif_image_handle* handle, Tmap& m) {
                      !(raw->transfer_characteristics == 18 && m.source == 9)))
             throw Error("expected sRGB, PQ or BT.2100 HLG transfer");
         m.transfer = raw->transfer_characteristics;
+#ifdef AVIF_GAIN_REFERENCE
+        if (m.source == 2 && m.transfer == 16) m.source = 1;
+#endif
     }
 }
 
@@ -1183,13 +1195,14 @@ std::unique_ptr<uint16_t[]> composite(const Plane& rgb, const Plane& map,
         // Fractional projection also handles AVIF gain textures sampled
         // more densely than the base. Keep the HEIC input contract.
 #ifdef AVIF_GAIN_REFERENCE
-        constexpr int max_ratio = 2;
+        if (!scale && (metadata.sets != 3 || 2 * rgb.w < map.w || 2 * rgb.h < map.h ||
+                       rgb.w > 8 * map.w || rgb.h > 8 * map.h))
 #else
         constexpr int max_ratio = 1;
-#endif
         if (!scale && (metadata.sets != 3 || max_ratio * rgb.w < map.w || max_ratio * rgb.h < map.h ||
                        rgb.w > 4 * map.w || rgb.h > 4 * map.h ||
                        int64_t(rgb.w) * map.h != int64_t(rgb.h) * map.w))
+#endif
             throw Error("unsupported gain map ratio");
         return metadata.depth == 10 ? render_linear<10>(rgb, map, metadata, workers, display, scale)
                                     : render_linear<8>(rgb, map, metadata, workers, display, scale);
@@ -1281,9 +1294,15 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
     check(heif_context_get_primary_image_handle(context.get(), &raw));
     auto base = own(raw, heif_image_handle_release);
     const int depth = heif_image_handle_get_luma_bits_per_pixel(raw);
-    if (heif_image_handle_has_alpha_channel(raw) ||
-        (depth != 8 && (oppo || huawei || depth != 10)))
-        throw Error("expected opaque 8- or 10-bit source");
+#ifdef AVIF_GAIN_REFERENCE
+    if (heif_image_handle_is_premultiplied_alpha(raw))
+        throw Error("expected straight colour");
+#else
+    if (heif_image_handle_has_alpha_channel(raw))
+        throw Error("expected opaque source");
+#endif
+    if (depth != 8 && (oppo || huawei || depth != 10))
+        throw Error("expected 8- or 10-bit source");
     if (mode == "rgb") {
         if (huawei) tone_map(context.get(), true);
         auto rgb = decode(raw);

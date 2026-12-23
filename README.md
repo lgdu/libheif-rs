@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Both decoders support opaque, single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. Grid alpha, nested grids, grid apertures and per-tile transforms remain unsupported.
+Both decoders support opaque, single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Nested grids, grid apertures and per-tile transforms remain unsupported.
 
 ### Apple HEIC gain maps and HDR
 
@@ -108,8 +108,16 @@ display headroom, output primaries and a thread budget. The decoder accepts
 Read the gain samples separately with `decode_iso_gain_map` for Y8,
 `decode_iso_gain_map_rgb` for RGB8 or `decode_iso_gain_map_rgb10_with_threads`
 for a single coded RGB10 map. For composition, RGB8 maps can scale
-proportionally from one quarter to twice the base dimensions. RGB10 maps
+independently on each axis from one eighth to twice the base dimensions. RGB10 maps
 must match the base dimensions and have three sets of gain parameters.
+
+For straight alpha, use `heif_avif::decode_iso_hdr_rgba_with_options(&file, options)`.
+The returned `HdrRgbaImage::rgba16_le` contains four little-endian words per pixel.
+RGB uses the same linear headroom as the opaque API. Alpha spans 0 to 65535
+independently of headroom. Opaque inputs get full coverage. Premultiplied
+HDR inputs are rejected. See the [official sample regression](docs/avif-alpha.zh-CN.md)
+for the four PQ fixtures, reference comparisons and limitations.
+
 See the [public AVIF samples and interoperability results](docs/avif-gain.zh-CN.md)
 and [reproduction instructions](benchmarks/avif-gain/README.md).
 
@@ -268,7 +276,7 @@ See the [camera tests and calibration limits](docs/heic-huawei.zh-CN.md).
 
 ### Independently coded base images
 
-For independently coded images, the default `decode` entry point expects a primary picture without stored alpha, rotation or mirroring. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC requires an unrotated, unmirrored image. Packed AVIF output supports an integer clean aperture followed by rotation and mirroring in association order. Each alpha item has its own transforms. An `avis` file can supply an independent primary through `pitm`. Track playback and arbitrary operating points are unsupported. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. HEIC also handles an integer clean aperture aligned to the source chroma grid, including odd display dimensions. For 4:2:2 only the horizontal origin must be even. For 4:2:0 both coordinates must be even. Monochrome and 4:4:4 allow any integer origin. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
 On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. It can discard complete interior pages of consumed gain rows with `MADV_DONTNEED`, retaining both boundaries for interpolation. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 

@@ -3,6 +3,7 @@
 """Replay every .avif from the two frozen AOMedia repositories, including negative tests."""
 import argparse
 import collections
+import csv
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ from urllib.parse import quote
 from run import DEFAULT, check, digest, write
 
 MANIFEST = Path(__file__).with_name('official.json')
+REFERENCE = MANIFEST.resolve().parents[2]/'docs/avif-official.csv'
 
 
 def samples(data, download):
@@ -73,14 +75,36 @@ def classify(a, d):
     return 'same' if a[1]==d[1] else 'different-pixels'
 
 
+def check_regression(rows, expected):
+    """Keep the expected layout and rejection class stable across the full sweep."""
+    def index(data):
+        result = {}
+        for row in data:
+            key = row['repository'], row['path'], row['mode']
+            check(key not in result, f'duplicate check for {key}')
+            result[key] = row['result'], row['original'], row['rust']
+        return result
+
+    actual, baseline = index(rows), index(expected)
+    check(actual.keys() == baseline.keys(), 'official test inventory changed')
+    changes = [key for key in actual if actual[key] != baseline[key]]
+    check(not changes, f'{len(changes)} result or layout changes, first cases {changes[:5]}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--work',type=Path,default=DEFAULT)
     parser.add_argument('--download',action='store_true')
+    parser.add_argument('--check',action='store_true',
+                        help='fail on changes from docs/avif-official.csv')
     args = parser.parse_args()
     os.umask(0o077)
+    if args.check:
+        check(args.output.resolve() != REFERENCE.resolve(), 'choose a separate output file')
+        with REFERENCE.open(newline='') as f:
+            expected = list(csv.DictReader(f))
     rows = []
     for repo, name, path in samples(args.data,args.download):
         # Only a candidate filter. Both implementations resolve the actual graph.
@@ -97,6 +121,8 @@ def main():
     for key, count in sorted(collections.Counter((x['repository'],x['mode'],x['result'])
                                                   for x in rows).items()):
         print(*key,count)
+    if args.check:
+        check_regression(rows, expected)
 
 
 if __name__=='__main__':

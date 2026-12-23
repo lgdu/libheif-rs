@@ -78,3 +78,35 @@ python3 benchmarks/avif-gain/check-libavif.py --work "$GAIN_WORK" \
 ```
 
 The test asks libavif to discover gain maps, checks the synthetic metadata and requests linear BT.2020 RGB16 at one stop. It records successful rendering, fallback to the base, rejected metadata and the unsupported ICC rendering path. Pixel equality is checked separately against the libheif and C++ reference. For public measurements, `public.py --diagnose` reports differing channel counts and maximum code errors in `differences.csv`. It skips timing on mismatches and exits unsuccessfully after the sweep.
+
+## Straight-alpha PQ fixtures
+
+After building both sets of workers, replay the pinned reports with a separate
+output path. The first command checks every path, operation, result class and
+layout against [the previous sweep](../../docs/avif-official.csv). It verifies
+pixel equality between the two current readers on each successful input.
+The second command also uses the pinned libavif source. As above, pass
+`--archive PATH` to use a cached source archive.
+
+```bash
+python3 benchmarks/avif-gain/official.py --work "$GAIN_WORK" --check \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/replay.csv"
+python3 benchmarks/avif-gain/alpha-libavif.py --work "$GAIN_WORK" \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/alpha-libavif.csv"
+```
+
+The four fixtures are part of the 251 paths. For these inputs
+`decode-rust` emits straight RGB for the `rgb` and `display-hdr` operations
+and preserves coverage in `display-rgba`. The original worker uses libheif to
+decode both inputs and a separate C++ implementation to composite RGB.
+The alpha check requires identical outputs at one and four threads, exact
+10-bit to 16-bit coverage conversion and agreement with an independent
+NumPy calculation within one RGB16 code. It includes colours under fully
+transparent pixels.
+
+[The diagnostic columns](../../docs/avif-alpha.csv) compare native libavif
+and Rust separately. `raw16` retains each API's own scale. `sdr_white16`
+aligns clipping and SDR white. `libavif_replay16` applies the independent
+formula to the scaled libavif inputs. `formula16` uses the Rust RGB inputs.
+See [the sample analysis](../../docs/avif-alpha.zh-CN.md) for the different
+orders of gain resampling and colour conversion.

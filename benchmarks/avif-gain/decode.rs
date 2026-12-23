@@ -53,10 +53,19 @@ fn metadata(input: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
+fn write_rgb(mut rgba: Vec<u8>, step: usize) -> io::Result<()> {
+    let pixels = rgba.len() / (4 * step);
+    for i in 0..pixels {
+        let start = i * 4 * step;
+        rgba.copy_within(start..start + 3 * step, i * 3 * step);
+    }
+    io::stdout().lock().write_all(&rgba[..pixels * 3 * step])
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<_> = env::args().collect();
     if args.len() != 3 {
-        return Err("expected 1|2|4 meta|rgb|map|display-hdr|display-time".into());
+        return Err("expected 1|2|4 meta|rgb|map|display-hdr|display-rgba|display-time".into());
     }
     let threads = args[1].parse()?;
     if !matches!(threads, 1 | 2 | 4) {
@@ -68,7 +77,23 @@ fn main() -> Result<(), Error> {
         "meta" => metadata(&input)?,
         "rgb" => {
             let grid = ImageIndex::parse(&input)?.iso_primary_grid()?;
-            if heif_avif::grid_format(&grid)?.bit_depth() == 10 {
+            let depth = heif_avif::grid_format(&grid)?.bit_depth();
+            if grid.has_alpha {
+                if depth == 10 {
+                    let image = heif_avif::decode_wide_rgba_with_threads(
+                        &input,
+                        heif_avif::WideFormat::RgbaLe,
+                        threads,
+                    )?
+                    .0;
+                    write_rgb(image.bytes, 2)?;
+                } else {
+                    write_rgb(
+                        heif_avif::decode_rgba_with_threads(&input, threads)?.rgba,
+                        1,
+                    )?;
+                }
+            } else if depth == 10 {
                 let image = heif_avif::decode_wide_with_threads(
                     &input,
                     heif_avif::WideFormat::RgbLe,
@@ -112,15 +137,25 @@ fn main() -> Result<(), Error> {
                 _ => return Err("unsupported gain channel count".into()),
             }
         }
-        "display-hdr" | "display-time" => {
-            let image = heif_avif::decode_iso_hdr_with_options(
-                &input,
-                IsoHdrOptions {
-                    threads,
-                    display_headroom_stops: Some(1.),
-                    output_primaries: Some(HdrPrimaries::Bt2020),
-                },
-            )?;
+        "display-hdr" | "display-time" | "display-rgba" => {
+            let options = IsoHdrOptions {
+                threads,
+                display_headroom_stops: Some(1.),
+                output_primaries: Some(HdrPrimaries::Bt2020),
+            };
+            if args[2] == "display-rgba"
+                || (args[2] == "display-hdr"
+                    && ImageIndex::parse(&input)?.iso_primary_grid()?.has_alpha)
+            {
+                let image = heif_avif::decode_iso_hdr_rgba_with_options(&input, options)?;
+                if args[2] == "display-rgba" {
+                    io::stdout().lock().write_all(&image.rgba16_le)?;
+                } else {
+                    write_rgb(image.rgba16_le, 2)?;
+                }
+                return Ok(());
+            }
+            let image = heif_avif::decode_iso_hdr_with_options(&input, options)?;
             let ns = start.elapsed().as_nanos();
             if args[2] == "display-hdr" {
                 io::stdout().lock().write_all(&image.rgb16_le)?;

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Offline checks for the frozen public sample sets and result classes."""
+from collections import Counter
 import csv
 import json
 from pathlib import Path
@@ -39,6 +40,42 @@ class PublicSamples(unittest.TestCase):
         self.assertEqual(len(cases('map')), 15)
         self.assertTrue(cases('map') <= set(paths))
         self.assertEqual(len(rows), 281)
+
+    def test_official_outcomes_and_previous_gaps(self):
+        docs = official.REFERENCE.parent
+        def read(name):
+            with (docs/name).open(newline='') as f:
+                return list(csv.DictReader(f))
+        rows = read('avif-official.csv')
+        results = {(r['repository'],r['path'],r['mode']):r for r in rows}
+        for mode, matched in [('primary', 247), ('map', 11), ('display-hdr', 11)]:
+            cases = [r for r in rows if r['mode'] == mode]
+            self.assertEqual(Counter(r['result'] for r in cases),
+                             {'same':matched, 'rejected-both':4})
+            for r in cases:
+                self.assertEqual(r['original'], r['rust'])
+                self.assertEqual(r['rust'] == 'rejected', r['result'] == 'rejected-both')
+        gaps = read('avif-triage.csv')
+        self.assertEqual(len({(r['repository'],r['path']) for r in gaps}), 71)
+        self.assertEqual(len(gaps), 71)
+        for case in gaps:
+            row = results[case['repository'],case['path'],'primary']
+            self.assertTrue(case['previous_error'] and case['resolution'])
+            self.assertEqual((row['result'],row['rust']), ('same',case['layout']))
+        alpha = read('avif-alpha.csv')
+        self.assertEqual(len(alpha), 8)
+        self.assertEqual(Counter(r['threads'] for r in alpha), {'1':4,'4':4})
+        self.assertEqual(len({r['case'] for r in alpha}), 4)
+        self.assertEqual(len({(r['case'],r['threads']) for r in alpha}), 8)
+        for r in alpha:
+            for mode in ['primary','map','display-hdr']:
+                self.assertEqual(results['libavif','tests/data/'+r['case'],mode]['result'], 'same')
+            self.assertEqual(int(r['alpha16_diff']), 0)
+            self.assertLessEqual(int(r['formula16_max']), 1)
+        official.check_regression(rows[::-1], rows)
+        for broken in [rows[:-1], rows+[rows[0]], [dict(rows[0],rust='0x0/8/3')]+rows[1:]]:
+            with self.assertRaises(ValueError):
+                official.check_regression(broken, rows)
 
     def test_timing_subset_and_seine_inputs(self):
         samples = json.loads(public.MANIFEST.read_text())

@@ -484,6 +484,22 @@ class MatrixTests(unittest.TestCase):
         self.assertNotIn("缺 AVIF", features["网格解码"].gap)
         self.assertNotIn("缺 AVIF", features["网格编码"].gap)
 
+    def test_avif_straight_alpha_is_an_explicit_display_path(self):
+        features = {row.name:row for row in self.tables["features"]}
+        for name in ("AVIF 裁剪", "实验性金字塔", "AV1 配置", "AVIF ISO HDR 合成"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/avif-triage.csv", row.evidence.split())
+        self.assertEqual(features["逐帧解码"].implementation, "未实现")
+        for name in ("AVIF ISO HDR 合成", "Alpha 通道", "网格解码"):
+            evidence = features[name].evidence.split()
+            for path in ("crates/heif-avif/tests/alpha_gain.rs", "crates/native/hdr/alpha.rs",
+                         "benchmarks/avif-gain/alpha-libavif.py", "docs/avif-alpha.csv"):
+                self.assertIn(path, evidence)
+        hdr = features["AVIF ISO HDR 合成"].gap
+        for term in ("decode_iso_hdr_rgba_with_options", "直通 Alpha", "1/8", "预乘 HDR"):
+            self.assertIn(term, hdr)
+
     def test_iso_gain_encoding_and_grid_writes_remain_scoped(self):
         features = {r.name: r for r in self.tables["features"]}
         grid = features["网格编码"]

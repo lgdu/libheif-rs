@@ -44,13 +44,13 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
-        note = "无 Alpha HEIC Grid 主图、AVIF Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，未提供跳过变换的选项"
+        note = "无 Alpha HEIC Grid 主图、AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，未提供跳过变换的选项"
     if (owner, name) == ("heif_decoding_options", "convert_hdr_to_8bit"):
         note = "缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16"
     if (owner, name) == ("heif_decoding_options", "num_library_threads"):
         note = ("上游该字段当前忽略。Rust 的 decode_with_threads、decode_wide_with_threads、decode_hdr_with_threads、"
                 "decode_iso_gain_map_rgb_with_threads、decode_iso_hdr_with_threads、decode_huawei_hdr_with_threads 和可选的 "
-                "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 通过 IsoHdrOptions.threads 设置预算，"
+                "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 与 AVIF 的 decode_iso_hdr_rgba_with_options 通过 IsoHdrOptions.threads 设置预算，"
                 "没有等价的选项字段")
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
@@ -281,9 +281,9 @@ def codecs(data):
                                       "部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
                                       decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
                                       "benchmarks/libheif/check_heic444.py crates/native/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
-        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile。无 Alpha AVIF Grid 支持 RGB8、宽通道与并行图块。"
-                                 "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16",
-                                 decode_reports + " crates/heif-avif/tests/alpha.rs crates/native/hdr/rgb10.rs benchmarks/avif-gain/public.py " + AVIF_GAIN),
+        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile。独立 AVIF 支持裁剪、旋转和镜像。AVIF Grid 支持 RGB8、宽通道、独立 Alpha 和并行图块。"
+                                 "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16，decode_iso_hdr_rgba_with_options 保留直通 Alpha",
+                                 decode_reports + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv crates/heif-avif/tests/alpha.rs crates/native/hdr/rgb10.rs benchmarks/avif-gain/public.py " + AVIF_GAIN),
         ("AVIF", "编码", "libaom"): (encoding + "。encode_iso_gain_map 支持 ISO 21496-1 的单图或分块 SDR 底图及 10 位 PQ、HLG 反向单图。"
                                  "主图与增益图可独立设置质量或无损模式",
                                  reports + " crates/heif-avif/tests/encode.rs crates/heif-avif/src/aom.c " + AVIF_GAIN),

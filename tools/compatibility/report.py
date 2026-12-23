@@ -47,13 +47,13 @@ def report(tables, names):
 
 ## AVIF ISO 21496-1 增益图
 
-[接口、互操作性与解码实测](avif-gain.zh-CN.md)覆盖独立 av01、单层 Grid、Y8 和 RGB8 增益图。`heif_avif` 的 `encode_iso_gain_map` 对 SDR 支持直接或分块编码，对 10 位 PQ 与 HLG 支持反向单图。`ImageIndex::iso_primary_grid` 和 `iso_gain_map` 分开解析两个输入。`decode_iso_hdr_with_options` 合成线性 RGB16，RGB8 增益图的边长可为底图的 1/4 至 2 倍，宽高比须一致。支持 10 位 sRGB 底图。`decode_iso_gain_map_rgb10_with_threads` 保留独立 RGB10 增益图的原始精度，合成限等大图。
+[接口、互操作性与解码实测](avif-gain.zh-CN.md)覆盖独立 av01、单层 Grid、Y8 和 RGB8 增益图。`heif_avif` 的 `encode_iso_gain_map` 对 SDR 支持直接或分块编码，对 10 位 PQ 与 HLG 支持反向单图。`ImageIndex::iso_primary_grid` 和 `iso_gain_map` 分开解析两个输入。`decode_iso_hdr_with_options` 合成线性 RGB16，`decode_iso_hdr_rgba_with_options` 保留直通 Alpha。RGB8 增益图的宽高可分别为底图对应边长的 1/8 至 2 倍。支持 10 位 sRGB 底图。`decode_iso_gain_map_rgb10_with_threads` 保留独立 RGB10 增益图的原始精度，合成限等大图。
 
-[交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。当前验证不覆盖通用分块、透明 HDR、自动择图和 C ABI。
+[交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。当前验证不覆盖通用分块、预乘透明 HDR、自动择图和 C ABI。
 
-[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，176 份像素一致、71 份仅原版可读、4 份双方均拒绝。另对 15 份含 tmap 的文件逐项检查增益图和显示结果，7 份显式合成一致。样本含负例与重复内容，不能据此计算规范符合率。
+[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
 
-[官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，其中 4 份 Rust 仍不支持，涉及辅助图、网格和扩展版本。显式读取与自动择图分列。
+[官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，这 8 份均可用 Rust 显式合成。[新增 4 份透明 PQ 用例](avif-alpha.zh-CN.md)在 1 和 4 线程下均与独立公式及原始 Alpha 一致。原生 libavif 的缩放和截幅有差异，[逐通道误差](avif-alpha.csv)单列。
 
 [双平台解码基准](avif-gain.zh-CN.md#解码计时方法)按压缩输入至线性 RGB16 完成的总耗时和进程峰值 RSS 验收。18 份公开原文件在各自平台上与参考输出一致，其中 10 份进入计时，另测 3 份 Grid。52 项中，内存降低至少 30% 的有 48 项，耗时加速至少 2 倍的有 0 项。x86-64 的 L4 和 K 各有单核与并行两项未达到内存目标。编码只比较互操作、画质和文件大小。
 

@@ -12,13 +12,17 @@ fn layout(data: &[u8]) -> Result<(u8, bool), Error> {
     let index = ImageIndex::parse(data)?;
     let id = index.primary_id();
     let item = index.item(id).ok_or("missing primary")?;
-    let alpha = index.alpha_image_id(id)?.is_some();
-    let depth = match &item.kind {
-        b"grid" => heif_avif::grid_format(&index.grid()?)?.bit_depth(),
-        b"av01" => av1::depth(index.primary()?.av1_config)?,
-        _ => return Err("unsupported primary item type".into()),
-    };
-    Ok((depth, alpha))
+    match &item.kind {
+        b"grid" => {
+            let grid = index.grid()?;
+            Ok((heif_avif::grid_format(&grid)?.bit_depth(), grid.has_alpha))
+        }
+        b"av01" => Ok((
+            av1::depth(index.primary()?.av1_config)?,
+            index.alpha_image_id(id)?.is_some(),
+        )),
+        _ => Err("unsupported primary item type".into()),
+    }
 }
 
 fn run() -> Result<(), Error> {

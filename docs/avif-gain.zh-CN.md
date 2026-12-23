@@ -1,6 +1,8 @@
 # AVIF 的 ISO 21496-1 增益图与 HDR 合成
 
-**最终双平台共 52 项，耗时通过 0 项，峰值内存通过 48 项，两项同时通过 0 项。** 每项是一份输入在一个平台和一种 CPU 预算下的结果。公开原文件和重新编码的 Grid 分组统计。
+[本轮官方样本回归](avif-alpha.zh-CN.md)覆盖 251 条路径和 4 份透明 HDR 样本。以下耗时与内存沿用上一轮数据。
+
+**此前双平台共 52 项，耗时通过 0 项，峰值内存通过 48 项，两项同时通过 0 项。** 每项是一份输入在一个平台和一种 CPU 预算下的结果。公开原文件和重新编码的 Grid 分组统计。
 
 | 输入 | 平台 | 项数 | 加速比 | 峰值降幅 | 耗时达标 | 内存达标 | 同时达标 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -18,8 +20,9 @@
 
 - `heif_avif` 启用 `encode` 后，用 `encode_iso_gain_map` 写入已有的 Y8 或 RGB8 增益图。SDR 底图支持独立 av01 或单层 Grid。网格块的边长为偶数、至少 64 像素并且整除底图边长。10 位 BT.2020 PQ、HLG 反向映射使用单图。底图和增益图可分别设置质量或选择无损编码。PQ 与 HLG 的无损编码保留量化后的 10 位 4:2:0 样本，不能无损还原输入的 RGB16。`derive_iso_gain_map` 可从已经对齐的 SDR 和线性 HDR 图估算正向增益。
 - `ImageIndex::iso_gain_map` 按 `tmap` 的两个有序 `dimg` 引用定位图像。`decode_iso_gain_map`、`decode_iso_gain_map_rgb` 和 `decode_iso_gain_map_rgb10_with_threads` 分别读取 Y8、RGB8 和独立的 RGB10 纹理。RGB10 以小端 16 位字保存，不先降为 8 位。增益图与底图各自应用方向变换。
-- `decode_iso_hdr_with_options` 支持选择显示亮度余量、输出原色及线程预算，输出线性 RGB16。已覆盖 8 位和 10 位 SDR、PQ 和 HLG 反向映射、限定的 ICC v2 sRGB 配置及非底图色域。Y8 支持等大、半宽半高和四分之一宽高。RGB8 增益图可在底图的 1/4 至 2 倍边长间同比缩放，RGB10 限等大的独立图像。
-- 当前仍缺透明 HDR 合成、通用自动择图、嵌套派生图、RGB10 增益图写入和缩放、扩展版本的完整处理，以及原生手机拍摄 AVIF 验收。参见[兼容性矩阵](compatibility.zh-CN.md)和[后续计划](roadmap.zh-CN.md)。
+- `decode_iso_hdr_with_options` 支持选择显示亮度余量、输出原色及线程预算，输出线性 RGB16。已覆盖 8 位和 10 位 SDR、PQ 和 HLG 反向映射、限定的 ICC v2 sRGB 配置及非底图色域。Y8 支持等大、半宽半高和四分之一宽高。RGB8 增益图宽高可分别为底图对应边长的 1/8 至 2 倍，RGB10 限等大的独立图像。
+- `decode_iso_hdr_rgba_with_options` 保留直通 Alpha，输出线性 RGBA16。主图、透明图与增益图可分别分块。
+- 当前仍缺预乘透明 HDR 合成、通用自动择图、嵌套派生图、RGB10 增益图写入和缩放、扩展版本的完整处理，以及原生手机拍摄 AVIF 验收。参见[兼容性矩阵](compatibility.zh-CN.md)和[后续计划](roadmap.zh-CN.md)。
 
 ## AOMedia 官方仓库的全量样本
 
@@ -27,11 +30,11 @@
 
 | 官方来源 | 路径 | 主图一致 | 仅原版可读 | 双方拒绝 | 含 tmap |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [av1-avif](https://github.com/AOMediaCodec/av1-avif/tree/bf4c18d1f3971069b75e87d6ee469790589f4f09) | 172 | 127 | 43 | 2 | 0 |
-| [libavif](https://github.com/AOMediaCodec/libavif/tree/5fe987bb5a79625e084b92675b7f4193a3ad815e) | 79 | 49 | 28 | 2 | 15 |
-| 合计 | 251 | 176 | 71 | 4 | 15 |
+| [av1-avif](https://github.com/AOMediaCodec/av1-avif/tree/bf4c18d1f3971069b75e87d6ee469790589f4f09) | 172 | 170 | 0 | 2 | 0 |
+| [libavif](https://github.com/AOMediaCodec/libavif/tree/5fe987bb5a79625e084b92675b7f4193a3ad815e) | 79 | 77 | 0 | 2 | 15 |
+| 合计 | 251 | 247 | 0 | 4 | 15 |
 
-251 条路径对应 242 份不同内容，含重复文件、动画、多层图和刻意构造的错误。共同解码成功的 176 份没有像素差异。71 份仅原版可读，按 Rust 首个报错归类，主要是 16 份变换、12 份 AV1 图像布局、12 份 AV1 配置、10 份必要属性和 10 份品牌。另有 11 份其他限制。双方拒绝只表示两套测试入口均未输出图像。这些数字不能直接换算成规范符合率。
+251 条路径对应 242 份不同内容，含重复文件、动画、多层图和刻意构造的错误。共同解码成功的 247 份没有像素差异，涵盖[此前仅原版可读的 71 份](avif-triage.csv)。双方拒绝只表示两套测试入口均未输出图像。这些数字不能直接换算成规范符合率。
 
 ### 15 份候选的显式渲染与自动识别
 
@@ -42,12 +45,12 @@
 | Seine SDR、SDR 大增益图、HDR、HDR 半尺寸增益图 | 4 | 增益图和 HDR 均逐字节一致 | 合成成功 |
 | Seine SDR 带 ICC | 1 | 增益图和 HDR 均逐字节一致 | 读取增益图，原生合成接口不支持该 ICC |
 | wrongaltr、notmapbrand | 2 | 显式合成一致 | 只选底图 |
-| 三份 color 系列，含透明辅助图及不同网格 | 3 | Rust 读出独立增益图，参考入口限定无透明度，双方未完成 HDR | 合成成功 |
-| unsupported_gainmap_writer_version_with_extra_bytes | 1 | 均未合成，Rust 拒绝扩展数据 | 合成成功 |
+| 三份 color 系列，含透明辅助图及不同网格 | 3 | 增益图和 HDR RGB 一致，另验 Alpha16 | 合成成功 |
+| unsupported_gainmap_writer_version_with_extra_bytes | 1 | 按最低读取版本解析，增益图和 HDR RGB 一致 | 合成成功 |
 | unsupported_gainmap_version、unsupported_gainmap_minimum_version | 2 | 均未合成 | 只选底图 |
 | gammazero、supported_gainmap_writer_version_with_extra_bytes | 2 | 均未合成 | 拒绝 tmap |
 
-两套显式入口有 7 份合成结果一致，另外 8 份均未输出 HDR。官方 libavif 能合成的 8 份中，有 4 份 Rust 尚未通过。上述 5 份正常的 Seine 向量也进入下方的公开计时组，统计时单列重叠。
+两套显式入口有 11 份合成结果一致，另外 4 份均未输出 HDR。官方 libavif 能自动合成的 8 份现在均可用 Rust 显式合成。两者缩放顺序与亮度标度不同，详见[逐通道比较](avif-alpha.zh-CN.md)。上述 5 份正常的 Seine 向量也进入下方的公开计时组，统计时单列重叠。
 
 ## 编码互操作、画质与大小
 

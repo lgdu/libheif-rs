@@ -1,0 +1,72 @@
+repository,path,previous_error,resolution,layout,result
+av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/free_property.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,2048x1536/8/3,same
+av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/unknown_nonessential_property.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_a1lx.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_a1op.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_a1op_lsel.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_a1lx.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_lsel.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_lsel.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,2048x1536/8/3,same
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_singlelayer.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,2048x1536/8/3,same
+av1-avif,testFiles/Link-U/fox.profile2.10bpc.yuv422.monochrome.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1204x800/10/3,same
+av1-avif,testFiles/Link-U/fox.profile2.10bpc.yuv422.monochrome.odd-height.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1204x799/10/3,same
+av1-avif,testFiles/Link-U/fox.profile2.10bpc.yuv422.monochrome.odd-width.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1203x800/10/3,same
+av1-avif,testFiles/Link-U/fox.profile2.10bpc.yuv422.monochrome.odd-width.odd-height.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1203x799/10/3,same
+av1-avif,testFiles/Link-U/fox.profile2.8bpc.yuv422.monochrome.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1204x800/8/3,same
+av1-avif,testFiles/Link-U/fox.profile2.8bpc.yuv422.monochrome.odd-height.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1204x799/8/3,same
+av1-avif,testFiles/Link-U/fox.profile2.8bpc.yuv422.monochrome.odd-width.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1203x800/8/3,same
+av1-avif,testFiles/Link-U/fox.profile2.8bpc.yuv422.monochrome.odd-width.odd-height.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,1203x799/8/3,same
+av1-avif,testFiles/Link-U/hato.profile2.10bpc.yuv422.monochrome.no-cdef.no-restoration.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,3082x2048/10/3,same
+av1-avif,testFiles/Link-U/hato.profile2.8bpc.yuv422.monochrome.no-cdef.avif,unsupported AVIF AV1 configuration,支持 Profile 2 单色,3082x2048/8/3,same
+av1-avif,testFiles/Link-U/kimono.crop.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,385x330/8/3,same
+av1-avif,testFiles/Link-U/kimono.mirror-horizontal.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,722x1024/8/3,same
+av1-avif,testFiles/Link-U/kimono.mirror-vertical.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,722x1024/8/3,same
+av1-avif,testFiles/Link-U/kimono.mirror-vertical.rotate270.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,722x1024/8/3,same
+av1-avif,testFiles/Link-U/kimono.mirror-vertical.rotate270.crop.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,385x330/8/3,same
+av1-avif,testFiles/Link-U/kimono.rotate270.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,722x1024/8/3,same
+av1-avif,testFiles/Link-U/kimono.rotate90.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,722x1024/8/3,same
+av1-avif,testFiles/Microsoft/Chimera_10bit_cropped_to_1920x1008.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,1920x1008/10/3,same
+av1-avif,testFiles/Microsoft/Chimera_10bit_cropped_to_1920x1008_with_HDR_metadata.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像，按上游近似处理 matrix 10,1920x1008/10/3,same
+av1-avif,testFiles/Microsoft/Chimera_8bit_cropped_480x256.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,480x256/8/3,same
+av1-avif,testFiles/Microsoft/Irvine_CA.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,480x640/8/3,same
+av1-avif,testFiles/Microsoft/Mexico.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,1920x1080/8/3,same
+av1-avif,testFiles/Microsoft/Mexico_YUV444.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,960x540/8/3,same
+av1-avif,testFiles/Microsoft/Ronda_rotate90.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,1080x1920/8/3,same
+av1-avif,testFiles/Microsoft/Summer_Nature_4k.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,3840x2160/8/3,same
+av1-avif,testFiles/Microsoft/Summer_in_Tomsk_720p_5x4_grid.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,6400x2880/8/3,same
+av1-avif,testFiles/Microsoft/bbb_4k.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,3840x2160/8/3,same
+av1-avif,testFiles/Microsoft/kids_720p.avif,unsupported AVIF AV1 picture layout,核验单个显示帧，允许完整序列头,1280x720/8/3,same
+av1-avif,testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,480x270/10/3,same
+av1-avif,testFiles/Netflix/avis/alpha_video.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,640x480/8/4,same
+av1-avif,testFiles/Xiph/abandoned_filmgrain.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,1404x936/8/3,same
+av1-avif,testFiles/Xiph/fruits_2layer_thumbsize.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,1296x864/8/3,same
+av1-avif,testFiles/Xiph/tiger_3layer_1res.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,1216x832/8/3,same
+av1-avif,testFiles/Xiph/tiger_3layer_3res.avif,unsupported essential property,验证 AV1 操作点或空间层选择，核对实际输出层,1216x832/8/3,same
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/alpha_video.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,640x480/8/4,same
+libavif,android_jni/avifandroidjni/src/androidTest/assets/avif/blue-and-magenta-crop.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,180x100/8/4,same
+libavif,android_jni/avifandroidjni/src/androidTest/assets/avif/fox.profile2.10bpc.yuv422.avif,unsupported AVIF AV1 configuration,按 Profile 2 识别低于 12 位的隐式 4:2:2,1204x800/10/3,same
+libavif,android_jni/avifandroidjni/src/androidTest/assets/avif/fox.profile2.12bpc.yuv422.avif,invalid AVIF av1C and coded format,用一致的配置和图像序列头复核 12 位 4:2:2，再验证实际解码格式,1204x800/12/3,same
+libavif,android_jni/avifandroidjni/src/androidTest/assets/avif/fox.profile2.8bpc.yuv422.avif,unsupported AVIF AV1 configuration,按 Profile 2 识别低于 12 位的隐式 4:2:2,1204x800/8/3,same
+libavif,tests/data/abc_color_irot_alpha_NOirot.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,256x512/8/4,same
+libavif,tests/data/abc_color_irot_alpha_irot.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,256x512/8/4,same
+libavif,tests/data/alpha_noispe.avif,missing primary dimensions,仅为唯一关联的单色 Alpha 继承主图尺寸，核验实帧,80x80/8/4,same
+libavif,tests/data/animated_alpha_sample_without_shown_frame.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,64x64/8/4,same
+libavif,tests/data/circle_auxl_two_targets.avif,invalid image reference,保留同时指向主图与 Exif 的 auxl,100x60/8/4,same
+libavif,tests/data/clap_irot_imir_non_essential.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,10x8/10/4,same
+libavif,tests/data/clop_irot_imor.avif,unsupported AVIF transform,按关联顺序处理独立主图与 Alpha 的裁剪、旋转或镜像,34x12/10/4,same
+libavif,tests/data/color_grid_alpha_grid_gainmap_nogrid.avif,unsupported dependent auxiliary image,独立解析透明网格与增益图布局,512x600/10/4,same
+libavif,tests/data/color_grid_alpha_grid_shared_tiles.avif,unsupported dependent auxiliary image,同一组图块的 Y 平面提供透明度,80x80/8/4,same
+libavif,tests/data/color_grid_alpha_item_shared_in_auxl.avif,unsupported dependent grid tile,各图块分别解析 Alpha，允许共用同一单色辅助图,80x80/8/4,same
+libavif,tests/data/color_grid_alpha_nogrid.avif,unsupported dependent grid tile,各图块分别解析 Alpha，允许共用同一单色辅助图,80x80/8/4,same
+libavif,tests/data/color_grid_gainmap_different_grid.avif,unsupported dependent auxiliary image,独立解析透明网格与增益图布局,512x600/10/4,same
+libavif,tests/data/colors-animated-12bpc-keyframes-0-2-3.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,64x64/12/4,same
+libavif,tests/data/colors-animated-8bpc-alpha-exif-xmp.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,150x150/8/4,same
+libavif,tests/data/colors-animated-8bpc-audio.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,150x150/8/3,same
+libavif,tests/data/colors-animated-8bpc-depth-exif-xmp.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,150x150/8/3,same
+libavif,tests/data/colors-animated-8bpc.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,150x150/8/3,same
+libavif,tests/data/draw_points_idat_progressive.avif,unsupported AVIF AV1 picture layout,验证渐进图的默认操作点和最高空间层,33x11/8/4,same
+libavif,tests/data/draw_points_idat_progressive_metasize0.avif,unsupported AVIF AV1 picture layout,验证渐进图的默认操作点和最高空间层,33x11/8/4,same
+libavif,tests/data/extended_pixi.avif,unsupported box version or flags,读取扩展 pixi 并核验采样位置,4x4/8/3,same
+libavif,tests/data/io/cosmos1650_yuv444_10bpc_p3pq.avif,unsupported AVIF color matrix,按 Display P3/D65 原色计算 matrix 12,1024x428/10/3,same
+libavif,tests/data/poc_b_506387278.avif,unsupported AVIF brand,读取 avis 的独立 pitm 主图，未播放轨道,128x64/8/3,same
+libavif,tests/data/pyramid_pymd.avif,unsupported dependent primary item,验证 pymd 金字塔成员与 base 关系后读取独立主图,128x128/8/3,same
