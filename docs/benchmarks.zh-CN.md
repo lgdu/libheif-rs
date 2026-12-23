@@ -72,7 +72,7 @@ taskset -c 1 python3 benchmarks/libheif/p6.py --suite third --output bench-resul
 
 [P6 脚本](../benchmarks/libheif/p6.py)只用合成素材，按格式和尺寸分别运行两批。下述压缩文件准备流程适用于第一至三批的解码实验。生成 AVIF 时使用 FFmpeg/libaom 的 CRF 30，压缩文件通过 `--corpus` 交给解码器。JSON 里的 `quality=80` 只控制本项目的编码操作。输入清单和文件摘要保存在 `inputs.json`，逐项比值在 `summary.csv`，每项另保留原始 JSON。不要把本地真实样本混入该目录。
 
-两种解码 crate 默认开启 `prefault`。Linux x86-64 用它为至少 1 MiB 的连续平面或 AVX2 RGB8 输出批量准备可写页。借用接口不申请输出缓冲区。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
+两种解码 crate 默认开启 `prefault`。Linux x86-64 在复制到新分配的输出缓冲区时批量准备可写页。10/12 位连续平面的门槛是每个缓冲区 64 KiB，8 位连续平面和 AVX2 RGB8 输出的门槛是 1 MiB。借用接口不申请输出缓冲区。系统调用耗时计入库自身。受限环境若禁止 `madvise`，构建时加 `--no-default-features`，并保留显式的 `--features bench,encode`。需要比较特性开关时，请用不同的输出目录，并自行记录构建参数。
 
 [第二批](p6-depth.zh-CN.md)的 HEIC 文件由 FFmpeg 生成 10 位 4:2:0 平面再交给原版 x265 插件编码。与[第一批](p6.zh-CN.md)一样，性能测量从内存文件到 RGB8，原生位深另做正确性验证。可选的 `--tail-runs 101` 只对 1080p AVIF 8 位 4:4:4 噪声图加测，逐轮 JSON 单独保存。`latency.csv` 按耗时升序取第 ⌈p × n⌉ 个值，p 为分位数，n 为轮数。它与 `summary` 中跨图统计的百分位数有不同含义。
 
