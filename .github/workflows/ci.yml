@@ -33,6 +33,8 @@ jobs:
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --all-features --locked
+      - name: Test native AVIF depth selection for the comparison workers
+        run: cargo test --manifest-path benchmarks/avif-gain/Cargo.toml --target-dir target/avif-workers --locked --all-features
       - name: Check documentation and examples
         run: |
           cargo doc --no-deps --workspace --all-features --locked

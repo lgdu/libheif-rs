@@ -206,10 +206,10 @@ pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
 
 /// Decode the Y8 input selected by the primary image's ISO
 /// 21496-1 `tmap`. Reads neither Apple auxiliary labels nor Apple XMP.
-/// For a Samsung HDR auxiliary grid with one parameter set, 8-bit
-/// 4:2:0 is accepted and only the Y plane contributes. The matching
-/// HDR Vivid profiles use full-range matrix 5 (matching extension) or
-/// 6 (metadata only) and check every visible chroma sample.
+/// HEIC additionally supports Samsung HDR auxiliary grids with one
+/// parameter set, reading only the Y plane of 8-bit 4:2:0. HEIC HDR Vivid
+/// profiles use full-range matrix 5 (matching extension) or 6 (metadata
+/// only) and check every visible chroma sample.
 /// For the original parameters use [`ImageIndex::iso_gain_map`].
 pub fn decode_iso_gain_map(data: &[u8]) -> Result<GainMap> {
     decode_iso_gain_map_with_threads(data, 1)
@@ -299,7 +299,7 @@ fn iso_gain(
 /// 10-bit coded colour gain maps with three parameter sets.
 /// Three-parameter 8-bit maps can have fractional
 /// gain-to-base scales from 1:4 up to 1:1 (2:1 for AVIF). One parameter
-/// set uses Y8. Three sets use RGB8, repeating Y for a monochrome map.
+/// set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
 /// This explicit entry point never substitutes an Apple HDR map.
 pub fn decode_iso_hdr(data: &[u8]) -> Result<HdrImage> {

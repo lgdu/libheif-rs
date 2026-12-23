@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Emit the primary image at its native bit depth, without HDR composition.
+mod av1;
+
 use heif_avif::WideFormat;
 use heif_core::ImageIndex;
 use std::io::{self, Read, Write};
@@ -13,17 +15,7 @@ fn layout(data: &[u8]) -> Result<(u8, bool), Error> {
     let alpha = index.alpha_image_id(id)?.is_some();
     let depth = match &item.kind {
         b"grid" => heif_avif::grid_format(&index.grid()?)?.bit_depth(),
-        b"av01" => {
-            // pixi may be absent. The decoder validates the full AV1 config
-            // and decoded sample format after we select the output API.
-            let config = index.primary()?.av1_config.ok_or("missing av1C")?;
-            match config.get(2).ok_or("short av1C")? & 0x60 {
-                0 => 8,
-                0x40 => 10,
-                0x60 => 12,
-                _ => return Err("invalid AV1 bit depth".into()),
-            }
-        }
+        b"av01" => av1::depth(index.primary()?.av1_config)?,
         _ => return Err("unsupported primary item type".into()),
     };
     Ok((depth, alpha))

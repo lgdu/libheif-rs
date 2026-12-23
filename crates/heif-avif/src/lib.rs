@@ -6,6 +6,13 @@
 //! Use [`with_decoded_planes`] to read rows without copying
 //! a full picture, or [`decode_planar`] to keep an owned buffer.
 //!
+//! Use [`decode`] or [`decode_wide`] for opaque single-level grids.
+//! For ISO 21496-1 gain maps, [`decode_iso_hdr_with_options`] renders
+//! a linear RGB16 image with configurable primaries and display headroom.
+//! Read the gain samples separately with [`decode_iso_gain_map`],
+//! [`decode_iso_gain_map_rgb`] or [`decode_iso_gain_map_rgb10_with_threads`].
+//! The `encode` feature adds `encode_iso_gain_map` and `derive_iso_gain_map`.
+//!
 //! RGB and plain planar entry points reject stored alpha. Depth and other
 //! auxiliary images alone do not affect coverage. Use [`decode_depth`] for
 //! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
@@ -104,8 +111,8 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
 
-/// Decode a selected opaque, independently coded image or thumbnail to
-/// RGB8, using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// Decode an opaque primary grid, independent image or thumbnail to RGB8
+/// using one worker. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
     Ok(rgb(data, Some(id), 1, None)?.into_rgb())

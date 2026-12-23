@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Cross-read AVIF grids and compose their ISO gains for a one-stop BT.2020 display.
+mod av1;
+
 use heif_avif::{HdrPrimaries, IsoHdrOptions};
 use heif_core::ImageIndex;
 use std::{
@@ -84,9 +86,7 @@ fn main() -> Result<(), Error> {
                 .ok_or("missing tmap")?;
             let depth = match &item.image {
                 heif_core::PrimaryImage::Grid(g) => heif_avif::grid_format(g)?.bit_depth(),
-                heif_core::PrimaryImage::Coded(i) => {
-                    i.pixel_depths.and_then(|v| v.first()).copied().unwrap_or(8)
-                }
+                heif_core::PrimaryImage::Coded(i) => av1::depth(i.av1_config)?,
             };
             match item.metadata.channels {
                 1 => {
