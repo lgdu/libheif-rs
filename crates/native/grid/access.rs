@@ -36,24 +36,46 @@ pub struct GridTiling {
 
 impl GridTiling {
     fn from_grid(grid: &Grid<'_>, t: Transform) -> Result<Self> {
-        let (tw, th) = grid.tile_dimensions().map_err(Container)?;
+        Self::from_parts(
+            (grid.width, grid.height),
+            (grid.columns, grid.rows),
+            grid.tile_dimensions().map_err(Container)?,
+            &grid.orientation,
+            grid.clean_aperture,
+            grid.crop_index,
+            t,
+        )
+    }
+
+    pub(super) fn from_parts(
+        (width, height): (u32, u32),
+        (columns, rows): (u32, u32),
+        (tw, th): (u32, u32),
+        orientation: &[heif_core::Orientation],
+        clean_aperture: Option<&[u8]>,
+        crop_index: usize,
+        t: Transform,
+    ) -> Result<Self> {
+        if tw == 0 || th == 0 {
+            return Err(Invalid("empty tile"));
+        }
         if tw.checked_mul(th).ok_or(Limit)? > MAX_PIXELS {
             return Err(Limit);
         }
         let axes = |x, y| if t.transpose { (y, x) } else { (x, y) };
-        let (columns, rows) = axes(grid.columns, grid.rows);
+        let (columns, rows) = axes(columns, rows);
         let (tile_width, tile_height) = axes(tw, th);
-        let (image_width, image_height) = axes(grid.width, grid.height);
+        let (image_width, image_height) = axes(width, height);
 
         // Track true padding and libheif 1.23.7's public tiling fields in
         // parallel. The latter use remainders and inclusive crop endpoints,
         // while pixel placement requires distances to the four outer edges.
-        let mut offsets = [0, 0, grid.width % tw, grid.height % th];
+        let mut offsets = [0, 0, width % tw, height % th];
         let mut margins = [0, 0, (tw - offsets[2]) % tw, (th - offsets[3]) % th];
-        let (mut w, mut h) = (grid.width, grid.height);
+        let (mut w, mut h) = (width, height);
         let mut visible = (w, h);
-        for pos in 0..=grid.orientation.len() {
-            if let Some(clap) = grid.clean_aperture.filter(|_| pos == grid.crop_index) {
+        for pos in 0..=orientation.len() {
+            if let Some(clap) = clean_aperture.filter(|_| pos == crop_index) {
                 let (x, y, cw, ch) = heif_core::grid_crop(w, h, clap).map_err(Container)?;
                 visible = (cw, ch);
                 for (slot, extra) in offsets.iter_mut().zip([x, y, x + cw - 1, y + ch - 1]) {
@@ -63,7 +85,7 @@ impl GridTiling {
                     *slot = slot.checked_add(extra).ok_or(Limit)?;
                 }
             }
-            let Some(op) = grid.orientation.get(pos) else {
+            let Some(op) = orientation.get(pos) else {
                 break;
             };
             use heif_core::Orientation::{Mirror, Rotate};
@@ -96,6 +118,39 @@ impl GridTiling {
     /// `image_width` and `image_height` exclude the effect of a parent clap.
     pub fn visible_size(self) -> (u32, u32) {
         (self.visible.2, self.visible.3)
+    }
+
+    pub(super) fn stored_index(self, x: u32, y: u32, t: Transform) -> Result<usize> {
+        if !self.contains(x, y) {
+            return Err(Invalid("grid tile index"));
+        }
+        let x = if t.flip_x { self.columns - 1 - x } else { x };
+        let y = if t.flip_y { self.rows - 1 - y } else { y };
+        let (column, row) = if t.transpose { (y, x) } else { (x, y) };
+        let columns = if t.transpose { self.rows } else { self.columns };
+        Ok((row * columns + column) as usize)
+    }
+
+    pub(super) fn clip_planar(
+        self,
+        image: crate::PlanarImage,
+        x: u32,
+        y: u32,
+    ) -> Result<crate::PlanarImage> {
+        let (x, y, w, h) = self
+            .visible_crop(x, y)
+            .ok_or(Invalid("tile outside aperture"))?;
+        if (image.width, image.height) != (self.tile_width, self.tile_height) {
+            return Err(Invalid("tile dimensions"));
+        }
+        if (image.width, image.height) == (w, h) {
+            return Ok(image);
+        }
+        let clipped = image.crop(x, image.width - x - w, y, image.height - y - h)?;
+        if clipped.format != image.format && !clipped.source_color.full_range {
+            return super::chroma::full_range(clipped);
+        }
+        Ok(clipped)
     }
 
     fn contains(self, x: u32, y: u32) -> bool {
@@ -167,25 +222,7 @@ impl<'a> Plane<'a> {
     }
 
     fn index(&self, x: u32, y: u32) -> Result<usize> {
-        if !self.tiling.contains(x, y) {
-            return Err(Invalid("grid tile index"));
-        }
-        let x = if self.transform.flip_x {
-            self.tiling.columns - 1 - x
-        } else {
-            x
-        };
-        let y = if self.transform.flip_y {
-            self.tiling.rows - 1 - y
-        } else {
-            y
-        };
-        let (column, row) = if self.transform.transpose {
-            (y, x)
-        } else {
-            (x, y)
-        };
-        Ok((row * self.grid.columns + column) as usize)
+        self.tiling.stored_index(x, y, self.transform)
     }
 
     fn item(&self, x: u32, y: u32) -> Result<&PrimaryItem<'_>> {
@@ -205,21 +242,7 @@ impl<'a> Plane<'a> {
         if !at.clip {
             return Ok(image);
         }
-        let (x, y, w, h) = self
-            .tiling
-            .visible_crop(at.x, at.y)
-            .ok_or(Invalid("tile outside aperture"))?;
-        if (image.width, image.height) != (self.tiling.tile_width, self.tiling.tile_height) {
-            return Err(Invalid("tile dimensions"));
-        }
-        if (image.width, image.height) == (w, h) {
-            return Ok(image);
-        }
-        let clipped = image.crop(x, image.width - x - w, y, image.height - y - h)?;
-        if clipped.format != image.format && !clipped.source_color.full_range {
-            return super::chroma::full_range(clipped);
-        }
-        Ok(clipped)
+        self.tiling.clip_planar(image, at.x, at.y)
     }
 
     fn render(&self, at: Request, target: Target<'_>) -> Result<Output> {

@@ -7,6 +7,11 @@
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
 //! requested bit depth. No libheif linkage is required.
 //!
+//! [`decode`], [`decode_planar`] and [`decode_wide`] accept opaque nested
+//! grids and identity images. [`DerivedDecoder`] provides random access
+//! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
+//! writes these graphs from compressed single-image files.
+//!
 //! [`GridDecoder`] supports native tiles, ordered clean apertures and child
 //! transforms. The `encode` feature adds `encode_grid_planar` and
 //! `encode_grid_planar_with_alpha`. Planar output preserves sample depth,
@@ -30,7 +35,7 @@
 //! for ISO 21496-1 or [`decode_hdr_rgba`] for an Apple gain map. Both
 //! unassociate encoded RGB before applying transfer and gain.
 
-use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
+use heif_core::{FileType, ImageIndex, ItemError, PrimaryItem};
 use std::fmt;
 
 #[path = "../../native/alpha_grid.rs"]
@@ -72,7 +77,7 @@ pub use heif_pixels::{AlphaOptions, EncodeMode};
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
-pub use grid::{GridDecoder, GridTiling, grid_format};
+pub use grid::{DerivedDecoder, GridDecoder, GridTiling, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::huawei::{
@@ -152,8 +157,8 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
 
-/// Decode an opaque primary grid, independently coded image or thumbnail to
-/// RGB8, using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// Decode an opaque grid, identity image, independent image or thumbnail
+/// to RGB8 using one worker. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
     Ok(rgb(data, Some(id), 1, None)?.into_rgb())
@@ -186,12 +191,9 @@ pub fn decode_wide_with_threads(
     format: WideFormat,
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
-    if !(1..=64).contains(&threads) {
-        return Err(DecodeError::Invalid("thread count"));
-    }
-    check_brand(data)?;
-    match PrimaryImage::parse(data).map_err(DecodeError::Container)? {
-        PrimaryImage::Grid(g) => {
+    match rgba::opaque_image(data, None, threads)? {
+        rgba::OpaqueImage::Derived(d) => d.decode_wide_with_threads(format, threads),
+        rgba::OpaqueImage::Grid(g) => {
             let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
             Ok(WideImage {
                 width: out.width,
@@ -202,15 +204,7 @@ pub fn decode_wide_with_threads(
                 bytes: out.bytes,
             })
         }
-        PrimaryImage::Coded(item) => {
-            let item = if item.has_auxiliary {
-                rgba::check_opaque(
-                    &ImageIndex::parse(data).map_err(DecodeError::Container)?,
-                    item,
-                )?
-            } else {
-                item
-            };
+        rgba::OpaqueImage::Coded(item) => {
             with_coded(item, threads, None, |pic| pic.view().to_wide_rgb(format))?
                 .map_err(DecodeError::from)
         }
@@ -311,8 +305,9 @@ fn rgb(
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
     let item = match rgba::opaque_image(data, id, threads)? {
-        PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
-        PrimaryImage::Coded(item) => item,
+        rgba::OpaqueImage::Derived(d) => return d.rgb(threads, timing),
+        rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
+        rgba::OpaqueImage::Coded(item) => item,
     };
     with_coded(item, threads, timing, |picture| picture.render(false))?
 }

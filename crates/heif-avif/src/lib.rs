@@ -6,13 +6,17 @@
 //! Use [`with_decoded_planes`] to borrow rows from a coded picture or
 //! an assembled grid, or [`decode_planar`] to keep an owned buffer.
 //!
-//! Use [`decode`] or [`decode_wide`] for opaque single-level grids.
 //! For ISO 21496-1 gain maps, [`decode_iso_hdr_with_options`] renders
 //! a linear RGB16 image with configurable primaries and display headroom.
 //! Use [`decode_iso_hdr_rgba_with_options`] to retain straight alpha.
 //! Read the gain samples separately with [`decode_iso_gain_map`],
 //! [`decode_iso_gain_map_rgb`] or [`decode_iso_gain_map_rgb10_with_threads`].
 //! The `encode` feature adds `encode_iso_gain_map` and `derive_iso_gain_map`.
+//!
+//! [`decode`], [`decode_planar`] and [`decode_wide`] accept opaque nested
+//! grids and identity images. [`DerivedDecoder`] provides random access
+//! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
+//! writes these graphs from compressed single-image files.
 //!
 //! [`GridDecoder`] supports native tiles, ordered clean apertures and child
 //! transforms. The `encode` feature adds `encode_grid_planar` and
@@ -33,7 +37,7 @@
 //! between straight and premultiplied codes after decoding. Native planes
 //! retain the original values and each plane's own precision.
 
-use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
+use heif_core::{FileType, ImageIndex, ItemError, PrimaryItem};
 use std::fmt;
 
 #[path = "../../native/alpha_grid.rs"]
@@ -66,7 +70,7 @@ mod thumbnail;
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
-pub use grid::{GridDecoder, GridTiling, grid_format};
+pub use grid::{DerivedDecoder, GridDecoder, GridTiling, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
@@ -151,8 +155,8 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
 
-/// Decode an opaque primary grid, independent image or thumbnail to RGB8
-/// using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// Decode an opaque grid, identity image, independent image or thumbnail
+/// to RGB8 using one worker. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
     Ok(rgb(data, Some(id), 1, None)?.into_rgb())
@@ -181,12 +185,9 @@ pub fn decode_wide_with_threads(
     format: WideFormat,
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
-    if !(1..=64).contains(&threads) {
-        return Err(DecodeError::Invalid("thread count"));
-    }
-    check_brand(data)?;
-    match PrimaryImage::parse(data).map_err(DecodeError::Container)? {
-        PrimaryImage::Grid(g) => {
+    match rgba::opaque_image(data, None, threads)? {
+        rgba::OpaqueImage::Derived(d) => d.decode_wide_with_threads(format, threads),
+        rgba::OpaqueImage::Grid(g) => {
             let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
             Ok(WideImage {
                 width: out.width,
@@ -197,15 +198,7 @@ pub fn decode_wide_with_threads(
                 bytes: out.bytes,
             })
         }
-        PrimaryImage::Coded(item) => {
-            let item = if item.has_auxiliary {
-                rgba::check_opaque(
-                    &ImageIndex::parse(data).map_err(DecodeError::Container)?,
-                    item,
-                )?
-            } else {
-                item
-            };
+        rgba::OpaqueImage::Coded(item) => {
             if item.has_transform {
                 let out = transform::render(data, item, threads, None, Some(format))?;
                 return Ok(WideImage {
@@ -325,8 +318,9 @@ fn rgb(
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
     let item = match rgba::opaque_image(data, id, threads)? {
-        PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
-        PrimaryImage::Coded(item) => item,
+        rgba::OpaqueImage::Derived(d) => return d.rgb(threads, timing),
+        rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
+        rgba::OpaqueImage::Coded(item) => item,
     };
     if item.has_transform {
         return transform::render(data, item, threads, timing, None);

@@ -55,6 +55,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Both decoders support single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Grid and child apertures, rotations and mirrors are applied in property order. Nested grids remain unsupported.
 
+For [nested grids and identity images](docs/grid-derived.zh-CN.md), both codecs
+support opaque graphs through the regular `decode`, `decode_planar` and
+`decode_wide` functions. Use `DerivedDecoder::new(&file, true)` to follow a
+grid's direct child ID and read a tile of that child without decoding other
+branches. `heif_core::mux_derived` writes a graph from compressed single-image
+inputs, preserving shared references and each item's ordered transforms.
+Auxiliary images and overlays in these graphs remain unsupported.
+
 For [random access and Grid encoding](docs/grid.zh-CN.md), create
 `GridDecoder::new(&file, true)` once and use `tile_id`, `decode_tile` or
 `decode_visible_tile_rgba` with zero-based display indices. Pass `false`
@@ -663,6 +671,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 ## 中文入门
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
+
+[多层网格与身份派生图](docs/grid-derived.zh-CN.md)给出 HEIC 和 AVIF 按层读取、封装与变换的示例，以及 [84 组原版对照结果](docs/grid-derived.csv)。
 
 [通用网格与随机访问](docs/grid.zh-CN.md)记录 HEIC、AVIF 双向回读与 11 份官方网格的逐块结果。[纯色与棋盘格合成](docs/background.zh-CN.md)对照原版 RGB 运算和公开解码路径。
 

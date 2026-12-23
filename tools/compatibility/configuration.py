@@ -30,7 +30,7 @@ def option_field(group, owner, name, text, origin):
         check = "局部验证"
     if (owner, name) == ("heif_security_limits", "max_number_of_tiles"):
         note = ("单层 Grid 主图或增益图的 dimg 图块位置限 1000 个，重复图块逐次计数。"
-                "普通网格写入最多 999 个不透明图块或 499 对透明图块。ISO 网格写入另限制总项数为 1000，含图块、主图、增益图和 tmap。缺可独立配置的上游图块数限制")
+                "普通网格写入最多 999 个不透明图块或 499 对透明图块。ISO 网格写入另限制总项数为 1000，含图块、主图、增益图和 tmap。嵌套 Grid 和 iden 展开后最多访问 1000 项，含主图和中间层。缺可独立配置的上游图块数限制")
         evidence, check = item + " " + GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX + " " + ISO_MUX + " " + TILE_WRITE, "局部验证"
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
@@ -44,7 +44,7 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
-        note = "HEIC Grid 主图、AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，GridDecoder::new(data, false) 按存储坐标读取单层主图网格，缺适用于全部解码入口的统一开关"
+        note = "HEIC Grid 主图、AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，GridDecoder::new(data, false) 按存储坐标读取单层主图网格，DerivedDecoder::new(data, false) 跳过所有层变换并检查原始尺寸能否拼接。缺适用于全部解码入口的统一开关"
         evidence, check = TILE_READ, "局部验证"
     if (owner, name) == ("heif_decoding_options", "convert_hdr_to_8bit"):
         note = "缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16。透明 HDR 另有 decode_hdr_rgba 和 decode_iso_hdr_rgba 输出线性 RGBA16"
@@ -278,7 +278,7 @@ def codecs(data):
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。默认 AlphaPrecision::Preserve 保留宽字透明度层次，AlphaPrecision::Libheif 复现原版量化。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源。"
-                "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
+                "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。DerivedDecoder 支持多层不透明 Grid 和 iden。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
     reports = TILE_WRITE + " " + GAIN_ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA + " " + ALPHA_BENCH
     decode_reports = (TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
                       + WIDE + " " + RGBA + " " + MULTI_REFERENCE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)

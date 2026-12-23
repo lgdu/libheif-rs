@@ -286,6 +286,9 @@ mod index;
 #[path = "items/grid.rs"]
 mod grid;
 
+#[path = "items/derived.rs"]
+mod derived;
+
 #[path = "items/gain.rs"]
 mod gain;
 

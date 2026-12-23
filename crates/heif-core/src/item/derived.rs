@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Bounded resolution of nested grids and identity images.
+use super::{
+    Error, ImageIndex, MAX_DERIVED_DEPTH, MAX_DERIVED_PIXELS, MAX_DERIVED_TRANSFORMS,
+    MAX_DERIVED_WORK, MAX_ITEM_BYTES, MAX_ITEMS, Orientation, PrimaryItem, Result, grid, required,
+    visit_associations, visit_locations,
+};
+
+/// One image in a resolved graph. Apply each input's own transforms before
+/// placing it, then apply this node's transforms to the resulting canvas.
+#[derive(Debug)]
+pub struct DerivedNode<'a> {
+    /// Stored dimensions and properties. An identity can have no item data.
+    pub item: PrimaryItem<'a>,
+    pub icc_profile: Option<&'a [u8]>,
+    pub orientation: Vec<Orientation>,
+    /// Number of orientation operations before the clean aperture.
+    pub crop_index: usize,
+    /// Ordered `dimg` targets. Repeated IDs represent distinct positions.
+    pub inputs: Vec<u32>,
+    /// One column and one row for identity and coded images.
+    pub columns: u32,
+    pub rows: u32,
+    /// Width and height after this node's own crop and orientation.
+    pub display_size: (u32, u32),
+}
+
+/// A visible `grid` or `iden` image with homogeneous HEVC or AV1 leaves.
+/// Each reachable item is stored once, even when multiple tiles use it.
+/// All inputs must be opaque and independent of auxiliary images.
+/// Bitstream validation and sampling checks are left to the decoder.
+#[derive(Debug)]
+pub struct DerivedImage<'a> {
+    nodes: Vec<DerivedNode<'a>>,
+    by_id: Vec<(u32, usize)>,
+}
+
+impl<'a> DerivedImage<'a> {
+    /// Resolve the primary derived image. Use [`super::PrimaryImage`] for
+    /// independently coded primary images.
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        let index = ImageIndex::parse(file)?;
+        index.derived_image(index.primary_id())
+    }
+
+    /// The selected visible image.
+    pub fn root(&self) -> &DerivedNode<'a> {
+        self.nodes.last().expect("validated derived image")
+    }
+
+    /// Find a reachable image by item ID.
+    pub fn node(&self, id: u32) -> Option<&DerivedNode<'a>> {
+        self.position(id).map(|i| &self.nodes[i])
+    }
+
+    fn position(&self, id: u32) -> Option<usize> {
+        let i = self.by_id.binary_search_by_key(&id, |entry| entry.0).ok()?;
+        Some(self.by_id[i].1)
+    }
+
+    /// Unique images in postorder, with all inputs preceding their users.
+    pub fn nodes(&self) -> &[DerivedNode<'a>] {
+        &self.nodes
+    }
+}
+
+impl<'a> ImageIndex<'a> {
+    /// Resolve a visible derived image without decoding its bitstreams.
+    /// Each path may contain up to 32 derived images and 32 transformations.
+    /// Reused inputs count on every visit towards the limits of 1000 images,
+    /// 256 MiB of item data and 570,425,344 pixels before cropping. Each
+    /// individual image is limited to 142,606,336 pixels.
+    pub fn derived_image(&self, id: u32) -> Result<DerivedImage<'a>> {
+        let root = self.item(id).ok_or(Error::Missing("derived image"))?;
+        if !root.is_top_level() || !matches!(&root.kind, b"grid" | b"iden") {
+            return Err(Error::Unsupported("derived image root"));
+        }
+        let mut graph = DerivedImage {
+            nodes: Vec::new(),
+            by_id: Vec::new(),
+        };
+        let mut path = Vec::new();
+        path.try_reserve_exact(MAX_DERIVED_DEPTH)
+            .map_err(|_| Error::Limit)?;
+        let mut remaining = MAX_ITEMS;
+        self.visit_derived(id, &mut graph, &mut path, &mut remaining)?;
+
+        graph
+            .by_id
+            .try_reserve_exact(graph.nodes.len())
+            .map_err(|_| Error::Limit)?;
+        graph
+            .by_id
+            .extend(graph.nodes.iter().enumerate().map(|(i, n)| (n.item.id, i)));
+        graph.by_id.sort_unstable();
+
+        // Only consider auxiliaries attached to the selected graph.
+        for edge in self.references() {
+            if matches!(&edge.kind, b"auxl" | b"prem") && graph.node(edge.to).is_some() {
+                return Err(Error::Unsupported("derived image auxiliary"));
+            }
+        }
+        visit_associations(required(self.meta, b"iprp")?, |id, associations| {
+            if let Some(i) = graph.position(id) {
+                let node = &mut graph.nodes[i];
+                let mut props = grid::GridProperties::default();
+                node.item.properties(associations, Some(&mut props))?;
+                node.icc_profile = props.icc_profile;
+                node.orientation = props.orientation;
+                node.crop_index = props.crop_index;
+                let item = &node.item;
+                if item.auxiliary_type.is_some() {
+                    return Err(Error::Unsupported("auxiliary as derived input"));
+                }
+                if u64::from(item.width) * u64::from(item.height) > MAX_DERIVED_PIXELS {
+                    return Err(Error::Limit);
+                }
+                node.display_size = grid::presented(
+                    (item.width, item.height),
+                    &node.orientation,
+                    node.crop_index,
+                    item.clean_aperture,
+                )?;
+            }
+            Ok(())
+        })?;
+        let mut bytes = MAX_ITEM_BYTES;
+        let mut located = [false; MAX_ITEMS];
+        visit_locations(self.meta, |id, location| {
+            if let Some(i) = graph.position(id as u32) {
+                if std::mem::replace(&mut located[i], true) {
+                    return Err(Error::Invalid("duplicate derived item location"));
+                }
+                let node = &mut graph.nodes[i];
+                // Identity images need no data. Also accept an explicit
+                // local location with zero extents for such an item.
+                if &node.item.kind == b"iden"
+                    && location.num == 0
+                    && location.external == 0
+                    && location.method <= 1
+                {
+                    return Ok(());
+                }
+                node.item.data = location.load(self.file, self.meta, &mut bytes)?;
+            }
+            Ok(())
+        })?;
+        graph.validate()?;
+        Ok(graph)
+    }
+
+    fn visit_derived(
+        &self,
+        id: u32,
+        graph: &mut DerivedImage<'a>,
+        path: &mut Vec<u32>,
+        remaining: &mut usize,
+    ) -> Result<()> {
+        *remaining = remaining.checked_sub(1).ok_or(Error::Limit)?;
+        if graph.nodes.iter().any(|n| n.item.id == id) {
+            return Ok(());
+        }
+        if path.contains(&id) {
+            return Err(Error::Invalid("derived image cycle"));
+        }
+        let info = self.item(id).ok_or(Error::Missing("derived image input"))?;
+        if info.protected || info.is_thumbnail || info.is_auxiliary {
+            return Err(Error::Unsupported("derived image role"));
+        }
+        let mut inputs = Vec::new();
+        let mut targets = self.derived_inputs(id)?;
+        match &info.kind {
+            b"grid" | b"iden" => {
+                if path.len() == MAX_DERIVED_DEPTH {
+                    return Err(Error::Limit);
+                }
+                path.push(id);
+                for target in targets {
+                    self.visit_derived(target, graph, path, remaining)?;
+                    inputs.try_reserve(1).map_err(|_| Error::Limit)?;
+                    inputs.push(target);
+                }
+                path.pop();
+                if inputs.is_empty() || (&info.kind == b"iden" && inputs.len() != 1) {
+                    return Err(Error::Invalid("derived input count"));
+                }
+            }
+            b"av01" | b"hvc1" => {
+                if targets.next().is_some() {
+                    return Err(Error::Unsupported("dependent coded input"));
+                }
+                // In postorder the first item is always a coded leaf.
+                if graph
+                    .nodes
+                    .first()
+                    .is_some_and(|n| n.item.kind != info.kind)
+                {
+                    return Err(Error::Unsupported("mixed derived image codecs"));
+                }
+            }
+            _ => return Err(Error::Unsupported("derived image type")),
+        }
+        graph.nodes.try_reserve(1).map_err(|_| Error::Limit)?;
+        graph.nodes.push(DerivedNode {
+            item: PrimaryItem::empty(id, info.kind),
+            icc_profile: None,
+            orientation: Vec::new(),
+            crop_index: 0,
+            inputs,
+            columns: 1,
+            rows: 1,
+            display_size: (0, 0),
+        });
+        Ok(())
+    }
+}
+
+// Costs of one full decode of a subtree. Charge the whole subtree every
+// time it is referenced, including when reached via a deeper path.
+#[derive(Default)]
+struct Work {
+    depth: usize,
+    transforms: usize,
+    visits: usize,
+    bytes: u64,
+    pixels: u64,
+}
+
+impl DerivedImage<'_> {
+    fn validate(&mut self) -> Result<()> {
+        let mut costs: Vec<Work> = Vec::new();
+        costs
+            .try_reserve_exact(self.nodes.len())
+            .map_err(|_| Error::Limit)?;
+        for i in 0..self.nodes.len() {
+            let node = &self.nodes[i];
+            let item = &node.item;
+            if item.width == 0 {
+                return Err(Error::Missing("derived image dimensions"));
+            }
+            if &item.kind != b"iden" && item.data.is_empty() {
+                return Err(Error::Missing("derived item data"));
+            }
+            let mut cost = Work {
+                visits: 1,
+                bytes: item.data.len() as u64,
+                pixels: u64::from(item.width) * u64::from(item.height),
+                ..Work::default()
+            };
+            let mut common = None;
+            for id in &node.inputs {
+                let pos = self
+                    .position(*id)
+                    .ok_or(Error::Missing("derived image input"))?;
+                let size = self.nodes[pos].display_size;
+                if common
+                    .replace(size)
+                    .is_some_and(|previous| previous != size)
+                {
+                    return Err(Error::Invalid("inconsistent derived tile dimensions"));
+                }
+                let input = &costs[pos];
+                cost.depth = cost.depth.max(1 + input.depth);
+                cost.transforms = cost.transforms.max(input.transforms);
+                cost.visits += input.visits;
+                cost.bytes += input.bytes;
+                cost.pixels += input.pixels;
+            }
+            cost.transforms += node.orientation.len() + usize::from(item.clean_aperture.is_some());
+            if cost.depth > MAX_DERIVED_DEPTH
+                || cost.transforms > MAX_DERIVED_TRANSFORMS
+                || cost.visits > MAX_ITEMS
+                || cost.bytes > MAX_ITEM_BYTES as u64
+                || cost.pixels > MAX_DERIVED_WORK
+            {
+                return Err(Error::Limit);
+            }
+            costs.push(cost);
+            if let Some((w, h)) = common {
+                if &item.kind == b"iden" {
+                    if (item.width, item.height) != (w, h) {
+                        return Err(Error::Invalid("identity dimensions"));
+                    }
+                } else {
+                    let (rows, columns) = grid::dimensions(item)?;
+                    if node.inputs.len() != (rows * columns) as usize
+                        || item.width.div_ceil(w) != columns
+                        || item.height.div_ceil(h) != rows
+                    {
+                        return Err(Error::Invalid("derived grid coverage"));
+                    }
+                    self.nodes[i].rows = rows;
+                    self.nodes[i].columns = columns;
+                }
+            }
+        }
+        Ok(())
+    }
+}

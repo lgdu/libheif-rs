@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Public API probe for both directions of Grid interoperability.
 #include <libheif/heif.h>
+#include <libheif/heif_items.h>
 
 #include <array>
 #include <cstdint>
@@ -8,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -125,11 +127,8 @@ static void dump_planes(heif_image* img, const std::string& name, int depth, int
     }
 }
 
-static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only, bool writer) {
-    check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
-    heif_image_handle* raw = nullptr;
-    check(heif_context_get_primary_image_handle(ctx, &raw));
-    auto grid = own(raw, heif_image_handle_release);
+static void read_planes(heif_image_handle* raw, bool heic, int depth, int alpha, bool canvas_only,
+                        bool writer, bool is_grid, const std::string& prefix) {
     auto options = own(heif_decoding_options_alloc(), heif_decoding_options_free);
     options->num_codec_threads = 1;
     options->strict_decoding = 1;
@@ -147,10 +146,10 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
     {
         auto canvas = own(img, heif_image_release);
         require(bool(heif_image_is_premultiplied_alpha(img)) == prem, "alpha association");
-        dump_planes(img, "planes.ref", depth, alpha);
+        dump_planes(img, prefix + "planes.ref", depth, alpha);
     }
     if (canvas_only) return;
-    std::ifstream margins("crops");
+    std::ifstream margins(prefix + "crops");
     std::ofstream changes;
     if (writer && alpha) {
         changes.exceptions(std::ios::failbit | std::ios::badbit);
@@ -165,11 +164,13 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
     for (uint32_t y = 0; y < t.num_rows; ++y) {
         for (uint32_t x = 0; x < t.num_columns; ++x) {
             heif_item_id id;
-            check(heif_image_handle_get_grid_image_tile_id(raw, true, x, y, &id));
-            std::cout << id << ' ';
+            auto lookup = heif_image_handle_get_grid_image_tile_id(raw, true, x, y, &id);
+            if (is_grid) check(lookup);
+            else require(lookup.code == heif_error_Usage_error, "tile ID for non-grid");
+            std::cout << (is_grid ? id : 0) << ' ';
             check(heif_image_handle_decode_image_tile(raw, &img, cs, chroma, options.get(), x, y));
             auto tile = own(img, heif_image_release);
-            auto name = std::to_string(x) + "-" + std::to_string(y);
+            auto name = prefix + std::to_string(x) + "-" + std::to_string(y);
             dump_planes(img, name + ".ref", depth, alpha);
             // The public tile API omits the parent aperture. Reproduce
             // local clipping separately with the public cropping API.
@@ -201,7 +202,7 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
             }
         }
     }
-    if (alpha) return;
+    if (alpha || !prefix.empty()) return;
     options->output_image_nclx_profile_passthrough = false;
     const auto rgb = depth == 8 ? heif_chroma_interleaved_RGB : heif_chroma_interleaved_RRGGBB_LE;
     check(heif_decode_image(raw, &img, heif_colorspace_RGB, rgb, options.get()));
@@ -210,6 +211,48 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
         check(heif_decode_image(raw, &img, heif_colorspace_RGB, heif_chroma_interleaved_RGB, options.get()));
         dump(img, "rgb8.ref", 3, w, h, 8);
     }
+}
+
+static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only, bool writer) {
+    check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
+    heif_image_handle* raw = nullptr;
+    check(heif_context_get_primary_image_handle(ctx, &raw));
+    auto grid = own(raw, heif_image_handle_release);
+    read_planes(raw, heic, depth, alpha, canvas_only, writer, true, "");
+}
+
+// Validate the original graph specification, including repeated inputs, before
+// comparing each item's own frame and random-access tiles by ID.
+static void read_derived(heif_context* ctx, bool heic, int depth) {
+    check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
+    heif_item_id primary;
+    check(heif_context_get_primary_image_ID(ctx, &primary));
+    require(primary == 1 && heif_context_get_number_of_top_level_images(ctx) == 1, "derived primary");
+    const int count = heif_context_get_number_of_items(ctx);
+    std::ifstream graph("graph");
+    std::string line;
+    for (int i = 1; i <= count; ++i) {
+        require(bool(std::getline(graph, line)), "missing node");
+        std::istringstream node(line);
+        std::string type;
+        require(bool(node >> type) && type.size() == 4, "node type");
+        require(heif_item_get_item_type(ctx, i) == heif_fourcc(type[0], type[1], type[2], type[3]), "item type");
+        require(bool(heif_item_is_item_hidden(ctx, i)) == (i != 1), "hidden flag");
+        uint32_t kind = 0;
+        heif_item_id* inputs = nullptr;
+        const auto n = heif_context_get_item_references(ctx, i, 0, &kind, &inputs);
+        require(!n || kind == heif_fourcc('d','i','m','g'), "dimg type");
+        heif_item_id expected;
+        for (size_t j = 0; j < n; ++j)
+            require(bool(node >> expected) && expected == inputs[j], "dimg order");
+        heif_release_item_references(ctx, &inputs);
+        require(!(node >> expected) && !heif_context_get_item_references(ctx, i, 1, nullptr, nullptr), "dimg count");
+        heif_image_handle* raw = nullptr;
+        check(heif_context_get_image_handle(ctx, i, &raw));
+        auto item = own(raw, heif_image_handle_release);
+        read_planes(raw, heic, depth, 0, false, false, type == "grid", i == 1 ? "" : std::to_string(i) + "-");
+    }
+    require(!std::getline(graph, line), "missing item");
 }
 
 static void read_grid(heif_context* ctx, bool heic, int transform, int depth) {
@@ -267,6 +310,7 @@ int main(int argc, char** argv) try {
         heif_context_set_max_decoding_threads(ctx.get(), 0);
         const bool heic = std::string(argv[2]) == "heic";
         if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
+        else if (std::string(argv[1]) == "derived") read_derived(ctx.get(), heic, std::stoi(argv[4]));
         else if (std::string(argv[1]) == "native" || std::string(argv[1]) == "canvas" || std::string(argv[1]) == "writer")
             read_native(ctx.get(), heic, std::stoi(argv[4]), std::stoi(argv[3]),
                         std::string(argv[1]) == "canvas", std::string(argv[1]) == "writer");

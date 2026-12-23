@@ -127,6 +127,24 @@ def variants(base, chroma):
         yield 'odd-mirror', properties(base, grid=(aperture, MIRROR))
 
 
+def compare_files(folder, cols, rows, depth, rgb, prefix=''):
+    files = ['planes']
+    if rgb:
+        files.append('rgb')
+        if depth > 8:
+            files.append('rgb8')
+    for x, y in product(range(cols), range(rows)):
+        files.extend([f'{x}-{y}', f'{x}-{y}-visible'])
+    for name in files:
+        name = prefix + name
+        a = (folder/(name+'.rust')).read_bytes()
+        b = (folder/(name+'.ref')).read_bytes()
+        require(len(a) == len(b) > 0, name+' length')
+        if a != b:
+            pos = next(i for i in range(len(a)) if a[i] != b[i])
+            raise ValueError(f'{name} differs at byte {pos}, Rust {a[pos]}, libheif {b[pos]}')
+
+
 def compare(folder, codec, chroma, bits, transfer, variant, raw=None, alpha=0, prem=0, *, writer=False):
     rust = run(folder, [RUST, 'read', codec])
     ref = run(folder, [ORIGINAL, 'writer' if writer else 'native', codec, str(alpha), str(bits)])
@@ -136,16 +154,7 @@ def compare(folder, codec, chroma, bits, transfer, variant, raw=None, alpha=0, p
     require(rust == ref, f'plane dimensions, layout, depth or tile IDs: {rust} vs {ref}')
     width, height, sampling, depth, cols, rows, tw, th, iw, ih, left, top = map(int, ref[:12])
     require(len(ref) == 12 + cols*rows*9 and depth == bits, 'incomplete plane descriptors')
-    files = ['planes'] if alpha else ['planes', 'rgb'] + (['rgb8'] if depth > 8 else [])
-    for x, y in product(range(cols), range(rows)):
-        files.extend([f'{x}-{y}', f'{x}-{y}-visible'])
-    for name in files:
-        a = (folder/(name+'.rust')).read_bytes()
-        b = (folder/(name+'.ref')).read_bytes()
-        require(len(a) == len(b) > 0, name+' length')
-        if a != b:
-            pos = next(i for i in range(len(a)) if a[i] != b[i])
-            raise ValueError(f'{name} differs at byte {pos}, Rust {a[pos]}, libheif {b[pos]}')
+    compare_files(folder, cols, rows, depth, not alpha)
     if raw is not None:
         require(sampling == chroma and (folder/'planes.ref').read_bytes() == raw, 'source round trip')
     row = dict(codec=codec, variant=variant, source=SAMPLING[chroma], bits=bits, transfer=transfer,

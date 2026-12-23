@@ -275,6 +275,21 @@ impl<'a> ImageIndex<'a> {
         self.groups.iter().flat_map(Group::edges)
     }
 
+    // Look at group headers only. A file may contain many unrelated targets,
+    // and a second dimg box must not silently extend a grid or identity.
+    pub(super) fn derived_inputs(&self, id: u32) -> Result<impl Iterator<Item = u32> + '_> {
+        let mut inputs = None;
+        for group in self.groups.iter().filter(|g| g.from == id) {
+            match &group.kind {
+                b"base" | b"prem" => return Err(Error::Unsupported("dependent derived image")),
+                b"dimg" if inputs.is_some() => return Err(Error::Invalid("duplicate dimg")),
+                b"dimg" => inputs = Some(group),
+                _ => {}
+            }
+        }
+        Ok(inputs.into_iter().flat_map(Group::edges).map(|e| e.to))
+    }
+
     // Preserve reference group boundaries. Two one-target dimg boxes
     // must not be interpreted as one ordered pair. Check only the tone
     // map of the requested base, independent of other image collections.

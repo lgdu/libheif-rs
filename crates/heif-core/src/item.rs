@@ -3,6 +3,7 @@ use crate::boxes::{Reader, Result};
 use crate::{Boxes, FileType, ItemError as Error};
 use std::borrow::Cow;
 
+mod derived;
 mod diagnostics;
 mod embedded;
 mod gain;
@@ -10,6 +11,7 @@ mod grid;
 mod hdr;
 mod index;
 mod iso;
+pub use derived::{DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;
 pub use gain::AppleGainMap;
@@ -27,6 +29,10 @@ pub(crate) const MAX_ITEMS: usize = 1000;
 pub(crate) const MAX_PROPERTIES: usize = 100;
 const MAX_EXTENTS: usize = 32;
 const MAX_ITEM_BYTES: usize = 256 << 20;
+pub(crate) const MAX_DERIVED_DEPTH: usize = 32;
+pub(crate) const MAX_DERIVED_TRANSFORMS: usize = 32;
+pub(crate) const MAX_DERIVED_PIXELS: u64 = 142_606_336;
+pub(crate) const MAX_DERIVED_WORK: u64 = 4 * MAX_DERIVED_PIXELS;
 
 // libheif 1.23.7, HeifContext::interpret_heif_file. The type excludes the
 // terminating NUL and any subsequent subtype data.

@@ -10,6 +10,7 @@ mod aperture;
 pub use aperture::grid_crop;
 
 /// An independently coded image or a one-level grid of coded tiles.
+/// For nested grids and identity images use [`crate::DerivedImage`].
 #[derive(Debug)]
 pub enum PrimaryImage<'a> {
     Coded(PrimaryItem<'a>),
@@ -251,7 +252,7 @@ impl<'a> GridProperties<'a> {
     }
 }
 
-fn dimensions(item: &PrimaryItem<'_>) -> Result<(u32, u32)> {
+pub(super) fn dimensions(item: &PrimaryItem<'_>) -> Result<(u32, u32)> {
     let mut r = Reader(item.data.as_ref());
     let version = r.uint(1)?;
     let flags = r.uint(1)?;

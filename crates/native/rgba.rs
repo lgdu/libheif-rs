@@ -6,37 +6,62 @@ use super::{
 };
 use heif_core::{ImageIndex, PrimaryItem};
 
-// Keep the ordinary opaque primary path allocation-free. Only explicit
-// selection or an attached auxiliary needs an index. Never discard alpha
-// through an entry point that cannot return the coverage plane.
+pub(crate) enum OpaqueImage<'a> {
+    Coded(PrimaryItem<'a>),
+    Grid(heif_core::Grid<'a>),
+    Derived(crate::DerivedDecoder<'a>),
+}
+
+// Independent opaque primaries need no index. Preserve the fast path while
+// rejecting stored alpha at entry points that cannot return coverage.
 pub(super) fn opaque_image(
     data: &[u8],
     id: Option<u32>,
     threads: u32,
-) -> Result<heif_core::PrimaryImage<'_>, DecodeError> {
+) -> Result<OpaqueImage<'_>, DecodeError> {
     use DecodeError::{Container, Invalid};
     use heif_core::PrimaryImage;
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
     }
     check_brand(data)?;
-    let (index, item) = match id {
-        Some(id) => {
-            let index = ImageIndex::parse(data).map_err(Container)?;
-            if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
-                return Ok(PrimaryImage::Grid(index.grid().map_err(Container)?));
+    // Single-level grids and coded images retain their original fast path.
+    // Resolve an extended graph only for a derived root.
+    let (index, id) = if let Some(id) = id {
+        (ImageIndex::parse(data).map_err(Container)?, id)
+    } else {
+        let original = PrimaryImage::parse(data);
+        match original {
+            Ok(PrimaryImage::Grid(g)) => return Ok(OpaqueImage::Grid(g)),
+            Ok(PrimaryImage::Coded(item)) if &item.kind != b"iden" => {
+                return Ok(OpaqueImage::Coded(if item.has_auxiliary {
+                    check_opaque(&ImageIndex::parse(data).map_err(Container)?, item)?
+                } else {
+                    item
+                }));
             }
-            let item = index.resolve(id).map_err(Container)?;
-            (index, item)
+            result => {
+                let index = ImageIndex::parse(data).map_err(Container)?;
+                if let Some(d) = crate::DerivedDecoder::selected(&index, index.primary_id())? {
+                    return Ok(OpaqueImage::Derived(d));
+                }
+                return Err(result
+                    .err()
+                    .map(Container)
+                    .unwrap_or(Invalid("derived image")));
+            }
         }
-        None => match PrimaryImage::parse(data).map_err(Container)? {
-            PrimaryImage::Coded(item) if item.has_auxiliary => {
-                (ImageIndex::parse(data).map_err(Container)?, item)
-            }
-            image => return Ok(image),
-        },
     };
-    Ok(PrimaryImage::Coded(check_opaque(&index, item)?))
+    if let Some(d) = crate::DerivedDecoder::selected(&index, id)? {
+        return Ok(OpaqueImage::Derived(d));
+    }
+    if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
+        return Ok(OpaqueImage::Grid(index.grid().map_err(Container)?));
+    }
+    Ok(OpaqueImage::Coded(check_opaque(
+        &index,
+        index.resolve(id).map_err(Container)?,
+    )?))
 }
 
 pub(super) fn check_opaque<'a>(
@@ -131,6 +156,15 @@ fn packed_rgba(
 ) -> Result<RgbaImage, DecodeError> {
     let index = alpha_index(data, threads)?;
     let mut timing = timing;
+    if let Some(d) = crate::DerivedDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
+        let native = crate::grid::chroma::Native::new(d.run(threads, timing)?);
+        if native.view().format().bit_depth() != 8 {
+            return Err(DecodeError::Unsupported("RGBA8 source depth"));
+        }
+        return Ok(native
+            .view()
+            .to_rgba8_with_precision(None, false, precision)?);
+    }
     if let Some(result) =
         crate::alpha_grid::rgba8(&index, id, threads, precision, timing.as_deref_mut())?
     {
@@ -483,6 +517,9 @@ fn wide_rgba(
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
     let index = alpha_index(data, threads)?;
+    if let Some(d) = crate::DerivedDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
+        return Ok((d.decode_wide_with_threads(format, threads)?, false));
+    }
     if let Some(result) = crate::alpha_grid::wide(&index, id, threads, format, precision)? {
         return Ok(result);
     }

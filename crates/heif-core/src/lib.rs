@@ -21,14 +21,14 @@ mod single;
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{
-    AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, Grid, HdrMetadata,
-    HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics, IsoGainMapMetadata, ItemInfo,
-    ItemReference, MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, PrimaryImage,
-    PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
+    AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedImage,
+    DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics,
+    IsoGainMapMetadata, ItemInfo, ItemReference, MasteringDisplayColourVolume, Nclx, OppoGainMap,
+    Orientation, PrimaryImage, PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
-    GridTransform, GridView, ImageCollection, mux_alpha, mux_collection, mux_grid,
-    mux_grid_with_alpha, mux_grid_with_transforms, mux_images, mux_iso_gain_map,
+    DerivedItem, GridTransform, GridView, ImageCollection, mux_alpha, mux_collection, mux_derived,
+    mux_grid, mux_grid_with_alpha, mux_grid_with_transforms, mux_images, mux_iso_gain_map,
     mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
     mux_iso_gain_map_with_alpha, mux_thumbnail,
 };

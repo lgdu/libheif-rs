@@ -15,6 +15,8 @@ use std::sync::{
 };
 
 mod access;
+mod derived;
+pub use derived::DerivedDecoder;
 pub(crate) mod chroma;
 pub(crate) mod planar;
 pub use access::{GridDecoder, GridTiling};

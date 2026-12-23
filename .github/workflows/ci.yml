@@ -85,6 +85,10 @@ jobs:
           cmp target/alpha-oracle/grid-writer.csv docs/grid-writer.csv
           python3 benchmarks/grid/hdr.py --output target/alpha-oracle/grid-hdr.csv
           cmp target/alpha-oracle/grid-hdr.csv docs/grid-hdr.csv
+      - name: Compare identity images, nested grids and hidden inputs with libheif
+        run: |
+          python3 benchmarks/grid/derived.py --output target/alpha-oracle/grid-derived.csv
+          cmp target/alpha-oracle/grid-derived.csv docs/grid-derived.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images

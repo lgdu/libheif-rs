@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Shared single-level grid metadata for stills and ISO gain maps.
+//! Shared derived image metadata for stills and ISO gain maps.
 use super::collection::Properties;
 use super::{
     AV1_ALPHA, HANDLER, HEVC_ALPHA, Invalid, Limit, MAX_BYTES, PLANAR, Result, Source, atom,
     dimensions,
 };
-use crate::item::MAX_ITEMS;
+use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
+mod derived;
 mod transform;
+pub use derived::{DerivedItem, mux_derived};
 pub use transform::GridTransform;
 pub(super) use transform::Transforms;
 
@@ -30,7 +32,7 @@ pub(super) fn check_size((w, h): Size) -> Result<()> {
     if w == 0 || h == 0 {
         return Err(Invalid("empty image"));
     }
-    if w.max(h) > u16::MAX as u32 || w * h > 142_606_336 {
+    if w.max(h) > u16::MAX as u32 || u64::from(w) * u64::from(h) > MAX_DERIVED_PIXELS {
         return Err(Limit);
     }
     Ok(())
@@ -345,7 +347,11 @@ pub(super) fn write(
     }
     // One allocation for the header and the compressed packets.
     let n = items.len();
-    let iloc = 16 + 14 * n;
+    // An identity image has no item data. Omit its location entirely:
+    // a zero extent length would instead refer to the end of the file.
+    let located = || (1u16..).zip(items).filter(|(_, item)| item.kind != b"iden");
+    let locations = located().count();
+    let iloc = 16 + 14 * locations;
     let iinf = 14 + 21 * n;
     let iref = 12 + refs.0.len();
     let ipco = properties.iter().try_fold(8usize, |sum, p| {
@@ -371,9 +377,9 @@ pub(super) fn write(
         atom(out, b"pitm", |out| out.extend([0, 0, 0, 0, 0, 1]));
         atom(out, b"iloc", |out| {
             out.extend([0, 0, 0, 0, 0x44, 0]);
-            out.extend(count.to_be_bytes());
+            out.extend((locations as u16).to_be_bytes());
             start = out.len();
-            for (id, item) in (1u16..).zip(items) {
+            for (id, item) in located() {
                 out.extend(id.to_be_bytes());
                 out.extend([0, 0, 0, 1]);
                 out.extend([0; 4]);
@@ -429,7 +435,7 @@ pub(super) fn write(
     let mut pos = out.len() + 8;
     debug_assert_eq!(pos + total, length);
     atom(&mut out, b"mdat", |out| {
-        for item in items {
+        for (_, item) in located() {
             out[start + 6..start + 10].copy_from_slice(&(pos as u32).to_be_bytes());
             start += 14;
             out.extend_from_slice(item.packet);

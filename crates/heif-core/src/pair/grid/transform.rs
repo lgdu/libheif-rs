@@ -63,7 +63,7 @@ impl GridTransform {
 // Keep the geometry independent of the property IDs. Once validated, the
 // same property IDs can be associated with the matching coverage items.
 #[derive(Default)]
-struct Chain {
+pub(super) struct Chain {
     order: [Option<[u8; 4]>; 3],
     aperture: [u8; 32],
     rotation: [u8; 1],
@@ -87,7 +87,11 @@ fn aperture((w, h): Size, left: u32, top: u32, width: u32, height: u32) -> Resul
 }
 
 impl Chain {
-    fn new(ops: &[GridTransform], mut size: Size, mut chroma: u8) -> Result<(Self, Size, u8)> {
+    pub(super) fn new(
+        ops: &[GridTransform],
+        mut size: Size,
+        mut chroma: u8,
+    ) -> Result<(Self, Size, u8)> {
         if ops.len() > 3 {
             return Err(Invalid("too many grid transforms"));
         }
@@ -142,7 +146,7 @@ impl Chain {
         Ok((chain, size, chroma))
     }
 
-    fn ids<'a>(&'a self, properties: &mut Properties<'a>) -> Result<[u8; 3]> {
+    pub(super) fn ids<'a>(&'a self, properties: &mut Properties<'a>) -> Result<[u8; 3]> {
         let mut ids = [0; 3];
         for (id, kind) in ids.iter_mut().zip(self.order.into_iter().flatten()) {
             let payload: &[u8] = match &kind {

@@ -7,8 +7,8 @@ use super::{
     chroma::{self, Native},
     grid_format, with_tile,
 };
+use crate::rgba::OpaqueImage;
 use crate::{PlanarImage, PlanarInfo, PlaneView, native::Timing, rgba, with_coded};
-use heif_core::PrimaryImage;
 use heif_pixels::reserve_pixels;
 use std::sync::{
     Mutex,
@@ -21,21 +21,20 @@ pub(crate) fn owned(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<Output> {
-    match rgba::opaque_image(data, id, threads)? {
-        PrimaryImage::Coded(item) => {
-            with_coded(item, threads, timing, |picture| picture.render(true))?
+    let image = match rgba::opaque_image(data, id, threads)? {
+        OpaqueImage::Coded(item) => {
+            return with_coded(item, threads, timing, |picture| picture.render(true))?;
         }
-        PrimaryImage::Grid(grid) => {
-            let image = assemble(&grid, threads, timing)?;
-            Ok(Output {
-                width: image.width,
-                height: image.height,
-                format: image.format,
-                color: image.source_color,
-                bytes: image.bytes,
-            })
-        }
-    }
+        OpaqueImage::Grid(grid) => assemble(&grid, threads, timing)?,
+        OpaqueImage::Derived(d) => d.run(threads, timing)?,
+    };
+    Ok(Output {
+        width: image.width,
+        height: image.height,
+        format: image.format,
+        color: image.source_color,
+        bytes: image.bytes,
+    })
 }
 
 pub(crate) fn visit<T>(
@@ -44,16 +43,17 @@ pub(crate) fn visit<T>(
     timing: Option<&mut Timing>,
     f: impl FnOnce(PlaneView<'_>) -> T,
 ) -> Result<T> {
-    match rgba::opaque_image(data, None, threads)? {
-        PrimaryImage::Coded(item) => with_coded(item, threads, timing, |picture| f(picture.view())),
-        PrimaryImage::Grid(grid) => {
-            let canvas = Native::new(assemble(&grid, threads, timing)?);
-            Ok(f(canvas.view()))
+    let image = match rgba::opaque_image(data, None, threads)? {
+        OpaqueImage::Coded(item) => {
+            return with_coded(item, threads, timing, |picture| f(picture.view()));
         }
-    }
+        OpaqueImage::Grid(grid) => assemble(&grid, threads, timing)?,
+        OpaqueImage::Derived(d) => d.run(threads, timing)?,
+    };
+    Ok(f(Native::new(image).view()))
 }
 
-fn transform(
+pub(super) fn transform(
     mut image: PlanarImage,
     ops: &[Orientation],
     crop: Option<&[u8]>,
@@ -142,7 +142,7 @@ fn paste(canvas: &mut PlanarImage, tile: &PlanarImage, left: usize, top: usize) 
 pub(crate) fn assemble(
     grid: &Grid<'_>,
     threads: u32,
-    mut timing: Option<&mut Timing>,
+    timing: Option<&mut Timing>,
 ) -> Result<PlanarImage> {
     if grid.has_alpha {
         return Err(Unsupported("auxiliary alpha image"));
@@ -152,17 +152,54 @@ pub(crate) fn assemble(
     let raw = grid_format(grid)?;
     PlanarInfo::required_bytes(width, height, raw).ok_or(Limit)?;
     let (tw, th) = grid.tile_dimensions().map_err(Container)?;
-    let mut first = child(grid, 0, timing.as_deref_mut())?;
+    let largest = grid
+        .tiles
+        .iter()
+        .map(|t| u64::from(t.width) * u64::from(t.height))
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let first = assemble_tiles(
+        (width, height),
+        (grid.columns, grid.rows),
+        (tw, th),
+        largest,
+        threads,
+        timing,
+        |i, t| child(grid, i, t),
+    )?;
+    transform(
+        first,
+        &grid.orientation,
+        grid.clean_aperture,
+        grid.crop_index,
+        grid.color,
+    )
+}
+
+// Both one-level and recursive grids retain only one decoded child per
+// worker. A child decoder receives its own timing sink on the serial path.
+pub(super) fn assemble_tiles(
+    (width, height): (u32, u32),
+    (columns, rows): (u32, u32),
+    (tw, th): (u32, u32),
+    largest: u64,
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+    decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
+) -> Result<PlanarImage> {
+    let count = (columns * rows) as usize;
+    let mut first = decode(0, timing.as_deref_mut())?;
     if (first.width, first.height) != (tw, th) {
         return Err(Invalid("transformed tile dimensions"));
     }
     let format = first.format;
-    if (grid.columns > 1 && tw as usize % format.chroma_divisor() != 0)
-        || (grid.rows > 1 && th as usize % format.chroma_divisor_y() != 0)
+    if (columns > 1 && tw as usize % format.chroma_divisor() != 0)
+        || (rows > 1 && th as usize % format.chroma_divisor_y() != 0)
     {
         return Err(Unsupported("unaligned grid tiles"));
     }
-    if grid.tiles.len() > 1 || (width, height) != (tw, th) {
+    if count > 1 || (width, height) != (tw, th) {
         let len = PlanarInfo::required_bytes(width, height, format).ok_or(Limit)?;
         let mut bytes = reserve_pixels(len)?;
         bytes.resize(len, 0);
@@ -177,14 +214,14 @@ pub(crate) fn assemble(
         drop(first);
         let canvas = Mutex::new(canvas);
         let next = AtomicUsize::new(1);
-        let cols = grid.columns as usize;
+        let cols = columns as usize;
         let worker = |mut timer: Option<&mut Timing>| -> Result<()> {
             loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= grid.tiles.len() {
+                if i >= count {
                     return Ok(());
                 }
-                let tile = child(grid, i, timer.as_deref_mut())?;
+                let tile = decode(i, timer.as_deref_mut())?;
                 if (tile.width, tile.height) != (tw, th) {
                     return Err(Invalid("transformed tile dimensions"));
                 }
@@ -197,15 +234,8 @@ pub(crate) fn assemble(
                 )?;
             }
         };
-        let largest = grid
-            .tiles
-            .iter()
-            .map(|t| u64::from(t.width) * u64::from(t.height))
-            .max()
-            .unwrap_or(1)
-            .max(1);
         let workers = (threads as usize)
-            .min(grid.tiles.len() - 1)
+            .min(count - 1)
             .min(((16 << 20) / largest).max(1) as usize);
         if workers <= 1 || timing.is_some() {
             worker(timing)?;
@@ -228,13 +258,7 @@ pub(crate) fn assemble(
         }
         first = canvas.into_inner().map_err(|_| Invalid("grid worker"))?;
     }
-    transform(
-        first,
-        &grid.orientation,
-        grid.clean_aperture,
-        grid.crop_index,
-        grid.color,
-    )
+    Ok(first)
 }
 
 pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {

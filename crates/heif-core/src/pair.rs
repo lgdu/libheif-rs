@@ -12,7 +12,10 @@ pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,
 };
-pub use grid::{GridTransform, GridView, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms};
+pub use grid::{
+    DerivedItem, GridTransform, GridView, mux_derived, mux_grid, mux_grid_with_alpha,
+    mux_grid_with_transforms,
+};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";

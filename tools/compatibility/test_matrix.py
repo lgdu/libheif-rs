@@ -443,8 +443,8 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("dimg", features["网格解码"].gap)
         self.assertIn("crates/heif-core/tests/items/grid.rs", features["网格解码"].evidence.split())
         self.assertIn("icc_profile", features["ICC 配置"].gap)
-        for name in ("身份派生图", "实验性平铺图"):
-            self.assertEqual(features[name].implementation, "未实现")
+        self.assertEqual(features["实验性平铺图"].implementation, "未实现")
+        self.assertEqual(features["叠加图"].implementation, "未实现")
         params = {(r.group, r.name): r for r in self.tables["config"]}
         self.assertIn("1000", params["heif_security_limits", "max_number_of_tiles"].gap)
         self.assertIn("并发图块", params["heif_decoding_options", "num_codec_threads"].gap)
@@ -551,6 +551,35 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(row["planes_equal"], "True")
             self.assertEqual(row["threads_1_4_equal"], "True")
             self.assertEqual(row["alpha_equal"], "True" if row["alpha_bits"] else "")
+
+    def test_derived_grid_and_identity(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("身份派生图", "网格解码", "网格编码", "独立图块"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/grid-derived.csv", row.evidence.split())
+        for term in ("DerivedDecoder", "mux_derived", "不透明"):
+            self.assertIn(term, features["身份派生图"].gap)
+        api = {r.name: r for r in self.tables["api"]}
+        for key, term in (("image_handle_decode_image_tile", "decode_item_tile_planar"),
+                          ("image_handle_get_grid_image_tile_id", "item_tile_id"),
+                          ("context_encode_grid", "mux_derived"), ("decode_image", "DerivedDecoder")):
+            self.assertIn(term, api["heif_" + key].gap)
+        with (ROOT / "docs/grid-derived.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        variants = ("iden", "iden-chain", "iden-grid", "grid-mixed", "grid-repeated",
+                    "grid-grid", "grid-iden-grid")
+        profiles = (("400", "8"), ("420", "8"), ("420", "10"),
+                    ("422", "12"), ("444", "10"), ("444", "12"))
+        self.assertCountEqual(((r["codec"], r["variant"], (r["source"], r["bits"])) for r in rows),
+                              product(("heic", "avif"), variants, profiles))
+        self.assertEqual(sum(int(r["items"]) for r in rows), 348)
+        self.assertEqual(sum(int(r["tiles"]) for r in rows), 492)
+        for row in rows:
+            for check in ("graph", "layout_and_ids", "planes", "full_tiles",
+                          "clipped_tiles", "parallel", "rgb8"):
+                self.assertEqual(row[check + "_equal"], "True")
+            self.assertEqual(row["wide_equal"], "" if row["bits"] == "8" else "True")
 
     def test_random_grid_queries_and_writes(self):
         features = {r.name: r for r in self.tables["features"]}
