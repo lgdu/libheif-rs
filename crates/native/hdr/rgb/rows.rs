@@ -7,6 +7,7 @@ const MIN_ROWS: usize = 64;
 
 pub(in crate::hdr) struct Rows<'a> {
     bands: Vec<Band<'a>>,
+    shared: &'a [u8],
     stride: usize,
     band_height: usize,
     height: usize,
@@ -46,6 +47,20 @@ impl<'a> Rows<'a> {
         (output_width, output_height): (usize, usize),
         scale: usize,
     ) -> Self {
+        // Small fractional AVIF textures fit in one release band. Holding
+        // that band's mutex while blending serializes all base tiles, and
+        // discarding the whole texture on the last span saves no peak RSS.
+        if cfg!(heif_av1) && scale == 0 && rgb.len() <= 256 * 1024 {
+            return Self {
+                bands: Vec::new(),
+                shared: rgb,
+                stride,
+                band_height: height,
+                height,
+                scale,
+                output_height,
+            };
+        }
         // Partition spans by the nearest gain row. A span can then touch
         // only the neighbouring band's first or last row. Invert the same
         // centre mapping to count the exact number of pixels per band.
@@ -81,12 +96,17 @@ impl<'a> Rows<'a> {
             .collect();
         Self {
             bands,
+            shared: &[],
             stride,
             band_height,
             height,
             scale,
             output_height,
         }
+    }
+
+    pub(in crate::hdr) fn progressive(&self) -> bool {
+        self.shared.is_empty()
     }
 
     pub(in crate::hdr) fn with_pair(
@@ -107,6 +127,10 @@ impl<'a> Rows<'a> {
             let q = (2 * y + 1).saturating_sub(s).min((self.height - 1) * d);
             (y / s, q / d, q % d)
         };
+        if !self.progressive() {
+            let row = |i: usize| &self.shared[i * self.stride..(i + 1) * self.stride];
+            return blend(row(top), row((top + 1).min(self.height - 1)), dy);
+        }
         let k = nearest / rows;
         let band = &self.bands[k];
         let mut body = band.body.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,4 +212,26 @@ fn full_size_bands_release_only_after_the_last_span() {
     for band in &rows.bands {
         assert_eq!(band.body.lock().unwrap().remaining, 0);
     }
+}
+
+#[cfg(all(test, heif_av1))]
+#[test]
+fn small_fractional_maps_allow_concurrent_readers_at_both_edges() {
+    let mut data = [1, 2, 3, 4, 5, 6];
+    let rows = Rows::scaled(&mut data, 2, 3, (4, 5), 0);
+    assert!(!rows.progressive());
+    // Both tile jobs may use the same pair at once. This also exercises
+    // centre projection and the replicated final row.
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                for (y, top, bottom, dy) in [(0, 1, 3, 0), (1, 1, 3, 4), (3, 3, 5, 6), (4, 5, 5, 0)]
+                {
+                    rows.with_pair(y, 2, |a, b, t| {
+                        assert_eq!((a[0], b[0], t), (top, bottom, dy))
+                    });
+                }
+            });
+        }
+    });
 }

@@ -247,10 +247,13 @@ fn convert(value: [f64; 3], matrix: &Transform3) -> [f64; 3] {
 
 fn factor(p: &Plan, c: usize, x: f64) -> f64 {
     let m = &p.metadata;
-    let f = if m.gamma[c] == 1. {
-        x
-    } else {
-        x.powf(m.gamma[c].recip())
+    // Small integer inverse gammas are common on multichannel AVIF
+    // textures. Evaluate them without a transcendental call per tap.
+    let f = match m.gamma[c].recip() {
+        1. => x,
+        2. if cfg!(heif_av1) => x * x,
+        3. if cfg!(heif_av1) => x * x * x,
+        gamma => x.powf(gamma),
     };
     ((m.gain_map_min[c] + (m.gain_map_max[c] - m.gain_map_min[c]) * f) * p.weight).exp2()
 }
@@ -509,7 +512,7 @@ impl<const N: usize> Compose for Applied<'_, N> {
         self.plan.depth
     }
     fn progressive(&self) -> bool {
-        true
+        self.rows.progressive()
     }
     fn row(&self, x: usize, y: usize, src: &[u8], dst: &mut [u8], flip: bool) {
         self.rows.with_pair(y, dst.len() / 6, |a, b, dy| {
@@ -624,6 +627,23 @@ mod tests {
             hlg: false,
             before: matrix,
             after: matrix,
+        }
+    }
+
+    #[cfg(heif_av1)]
+    #[test]
+    fn small_integer_inverse_gamma_matches_reference() {
+        let mut plan = test_plan((32, 32), 10);
+        plan.metadata.gamma = [1., 0.5, 1. / 3.];
+        let m = &plan.metadata;
+        for i in 0..=4080 {
+            let x = i as f64 / 4080.;
+            for c in 0..3 {
+                let log = m.gain_map_min[c]
+                    + (m.gain_map_max[c] - m.gain_map_min[c]) * x.powf(1. / m.gamma[c]);
+                let expected = (log * plan.weight).exp2();
+                assert!((factor(&plan, c, x) / expected - 1.).abs() < 2e-15);
+            }
         }
     }
 
