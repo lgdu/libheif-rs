@@ -350,26 +350,30 @@ mod tests {
             source_color: heif_pixels::ENCODE_COLOR,
             bytes: (0..3 * 64 * 64).map(|i| (i * 47) as u8).collect(),
         };
-        let color = encode_planar(&source, EncodeMode::Lossless).unwrap();
+        let color = encode_lossless(&[23; 96 * 80 * 3], 96, 80).unwrap();
+        let multichannel = encode_planar(&source, EncodeMode::Lossless).unwrap();
         let mono = PlanarImage {
             format: Format::I400,
             bytes: vec![127; 64 * 64],
             ..source
         };
         let mask = encode_planar(&mono, EncodeMode::Lossless).unwrap();
-        let mut images = ImageCollection::new(&[&color, &mask], 1).unwrap();
+        let mut images = ImageCollection::new(&[&color, &mask, &multichannel], 1).unwrap();
         images.set_depth(2, 1).unwrap();
         let mut data = images.write().unwrap();
-        // The writer only emits monochrome depth. Reuse item 1's extent,
-        // codec configuration and pixi, keeping item 2's depth auxC.
+        // The writer only emits monochrome depth. Reuse item 3's extent,
+        // configuration and pixi, keeping item 2's depth auxC and geometry.
+        // Item 1 has different dimensions and pixels from the depth map.
         let offset = |tag: &[u8]| data.windows(4).position(|p| p == tag).unwrap() + 4;
         let iloc = offset(b"iloc") + 8;
         let first = offset(b"ipma") + 8 + 3;
         let second = first + data[first - 1] as usize + 3;
-        data[second] = data[first];
-        data[second + 2] = data[first + 3];
-        data.copy_within(iloc + 4..iloc + 18, iloc + 18 + 4);
+        let third = second + data[second - 1] as usize + 3;
+        data[second] = data[third];
+        data[second + 2] = data[third + 3];
+        data.copy_within(iloc + 36 + 4..iloc + 54, iloc + 18 + 4);
         let depth = decode_depth(&data, 1).unwrap();
+        assert_eq!((depth.width, depth.height), (64, 64));
         assert_eq!(depth.format, Format::I444);
         assert_eq!(depth.bytes, source.bytes);
     }

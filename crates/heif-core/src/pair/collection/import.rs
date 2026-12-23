@@ -77,12 +77,12 @@ fn extension(property: BoxView<'_>, has_pasp: &mut bool) -> Result<()> {
             Err(Unsupported("unexpected layout property"))
         }
         b"pasp" => {
-            let mut r = Reader(property.payload);
-            if *has_pasp || r.uint(4)? == 0 || r.uint(4)? == 0 {
+            // SingleImage preserves both unsigned spacings, including zero.
+            if *has_pasp || property.payload.len() != 8 {
                 return Err(Invalid("pixel aspect ratio"));
             }
             *has_pasp = true;
-            r.end()
+            Ok(())
         }
         b"uuid" if property.payload.len() < 16 => Err(Invalid("uuid property")),
         _ => Ok(()),
@@ -194,7 +194,9 @@ impl<'a> ImageCollection<'a> {
     /// following pixi are retained, with a 256 MiB cumulative payload limit
     /// across associations. Other item types, transforms, unknown essential
     /// properties and unsupported references are rejected. Rewriting normalizes
-    /// property indices and reference order.
+    /// property indices and reference order. A brand left behind by
+    /// [`crate::ImageIndex::file_with_primary`] must match a top-level image.
+    /// Writing selects the brands of the current primary.
     pub fn from_file(file: &'a [u8]) -> Result<Self> {
         let mut tables = Tables::parse(file)?;
         let links = Links::read(tables.refs, tables.count)?;
@@ -214,8 +216,13 @@ impl<'a> ImageCollection<'a> {
         }
         let primary = tables.primary;
         let kind = kind.ok_or(Invalid("empty collection"))?;
-        if entries[primary as usize - 1].layout.ftyp != tables.ftyp {
-            return Err(Unsupported("primary image brand"));
+        // A pitm-only switch keeps the previous primary's brands. Require
+        // an exact match to a possible previous primary, never an auxiliary.
+        if !entries
+            .iter()
+            .any(|entry| entry.role == Role::Independent && entry.layout.ftyp == tables.ftyp)
+        {
+            return Err(Unsupported("collection brand"));
         }
         tables.end()?;
         let mut collection = Self {

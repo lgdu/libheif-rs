@@ -258,3 +258,57 @@ fn retain_uuid_user_type_and_payload_after_primary_switch() {
         bytes
     );
 }
+
+#[test]
+fn retain_raw_pixel_spacing_including_zero() {
+    for (h, v) in [(0, 2), (2, 0), (u32::MAX, 7)] {
+        let file = SingleImage::Avif {
+            config: [0x81, 0, 0x0c, 0],
+            packet: &[1, 2, 3],
+        }
+        .with_pixel_aspect_ratio(h, v)
+        .mux(64, 64)
+        .unwrap();
+        let graph = ImageCollection::from_file(&file).unwrap();
+        assert_eq!(graph.write().unwrap(), file);
+    }
+}
+
+#[test]
+fn normalize_pitm_only_heic_switches_but_reject_unrelated_brands() {
+    let first = single(false, 1, 128, 96);
+    for second in [
+        single(false, 1, 63, 63),
+        picture(false, 3, 64, 64, 12, true),
+        single(false, 3, 64, 64),
+    ] {
+        let files = [first.as_slice(), second.as_slice()];
+        let original = mux_images(&files, 1).unwrap();
+        let switched = ImageIndex::parse(&original)
+            .unwrap()
+            .file_with_primary(2)
+            .unwrap();
+        assert_eq!(
+            FileType::parse(&switched).unwrap(),
+            FileType::parse(&first).unwrap()
+        );
+        let normalized = ImageCollection::from_file(&switched)
+            .unwrap()
+            .write()
+            .unwrap();
+        assert_eq!(normalized, mux_images(&files, 2).unwrap());
+        assert_ne!(
+            FileType::parse(&normalized).unwrap(),
+            FileType::parse(&first).unwrap()
+        );
+        // A brand matching only a thumbnail is not a previous top-level brand.
+        let mut edit = ImageCollection::new(&files, 1).unwrap();
+        edit.set_thumbnail(2, 1).unwrap();
+        let mut invalid = edit.write().unwrap();
+        // Preserve the size of ftyp by replacing its contents with a full
+        // heix / miaf claim that only the last thumbnail can make.
+        let at = offset(&invalid, b"ftyp");
+        invalid[at..at + 20].copy_from_slice(b"heix\0\0\0\0mif1heixmiaf");
+        assert!(ImageCollection::from_file(&invalid).is_err());
+    }
+}

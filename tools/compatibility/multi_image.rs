@@ -152,6 +152,18 @@ fn static_image_ids_primary_and_thumbnail_match_libheif() {
     expected[pitm + 8..pitm + 10].copy_from_slice(&u16::try_from(top[0]).unwrap().to_be_bytes());
     assert!(switched == expected, "only the primary ID should change");
     assert_eq!(ImageIndex::parse(&switched).unwrap().primary_id(), top[0]);
+    // Rebuilding the canonical collection normalizes ftyp to the selected
+    // primary while keeping the pixels and thumbnail relationships intact.
+    let normalized = heif_core::ImageCollection::from_file(&switched)
+        .unwrap()
+        .write()
+        .unwrap();
+    let check = reference.run("switched", &normalized);
+    let mut cursor = check.as_slice();
+    let size = number(&mut cursor) as usize;
+    assert!(take(&mut cursor, size) == normalized);
+    assert_eq!(number(&mut cursor), top[0]);
+    assert!(cursor == records);
     let reopened = reference.run("switched", &switched);
     let input = &mut reopened.as_slice();
     assert_eq!(number(input) as usize, switched.len());
