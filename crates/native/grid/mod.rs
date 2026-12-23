@@ -225,6 +225,7 @@ fn stripe_workers(jobs: usize, limit: usize, tile_pixels: usize) -> usize {
 }
 
 struct Canvas<'a> {
+    codec_threads: u32,
     striped: bool,
     target: Target<'a>,
     layout: Transform,
@@ -252,7 +253,7 @@ impl Canvas<'_> {
         } else {
             (x, row)
         };
-        with_tile(item, timer, |picture| {
+        with_tile(item, self.codec_threads, timer, |picture| {
             let format = picture.view().format();
             if let Target::Gain(Luma::Vivid(layout)) = self.target {
                 if format == Format::I420 {
@@ -379,6 +380,8 @@ impl Canvas<'_> {
                             .blit::<1>(&mut out, self.stride, left, first, &rgb)
                     }
                     Target::Hdr(hdr) => {
+                        #[cfg(all(heif_av1, feature = "bench"))]
+                        let _compose = crate::stages::compose();
                         // Compose in display coordinates, using the entire
                         // oriented gain map even across tile boundaries.
                         let (mut x, mut y) = if self.layout.transpose {
@@ -534,8 +537,18 @@ fn canvas_bytes(_target: Target<'_>, len: usize, _huge: bool) -> Result<Vec<u8>>
         target_os = "linux",
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
-    if matches!(_target, Target::Hdr(_)) && len >= 16 * 1024 * 1024 {
-        return large_hdr_canvas(len, _huge);
+    if matches!(_target, Target::Hdr(_)) {
+        // Progressive AVIF composition can release gain rows as the
+        // destination is first written, even on sub-16 MiB frames.
+        if len >= 16 * 1024 * 1024 {
+            return large_hdr_canvas(len, _huge);
+        }
+        if cfg!(heif_av1)
+            && len >= 256 * 1024
+            && matches!(_target, Target::Hdr(h) if h.progressive())
+        {
+            return large_hdr_canvas(len, false);
+        }
     }
     let mut bytes = heif_pixels::reserve_pixels(len)?;
     bytes.resize(len, 0);
@@ -669,6 +682,16 @@ pub(super) fn render(
         rest = next;
     }
     let canvas = Canvas {
+        // Only a single large coded AVIF has no inter-tile parallelism.
+        codec_threads: if cfg!(heif_av1)
+            && matches!(target, Target::Hdr(_))
+            && grid.tiles.len() == 1
+            && tile_pixels >= 1024 * 1024
+        {
+            threads
+        } else {
+            1
+        },
         striped,
         target,
         layout,
@@ -679,7 +702,7 @@ pub(super) fn render(
         height: grid.height as usize,
     };
     // Keep at most 16 megapixels of tile surfaces in flight, with a minimum
-    // of one tile. Each job uses a fresh single-worker codec context.
+    // of one tile. Each grid job uses its own codec context.
     let count = (threads as usize)
         .min(grid.tiles.len())
         .min(((16 << 20) / tile_pixels).max(1) as usize);

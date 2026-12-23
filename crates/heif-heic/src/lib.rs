@@ -354,10 +354,11 @@ fn tile_format(item: &PrimaryItem<'_>) -> Result<Format, DecodeError> {
 
 fn with_tile<T>(
     item: &PrimaryItem<'_>,
+    threads: u32,
     timer: Option<&mut native::Timing>,
     consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
 ) -> Result<T, DecodeError> {
-    let (decoder, area, format) = prepare_coded(item, 1, timer)?;
+    let (decoder, area, format) = prepare_coded(item, threads, timer)?;
     decoder.finish(item, area, format, consume)
 }
 

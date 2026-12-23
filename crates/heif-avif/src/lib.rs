@@ -25,6 +25,7 @@ use heif_core::{FileType, ImageIndex, ItemError, PrimaryImage, PrimaryItem};
 use std::fmt;
 
 mod alpha_grid;
+mod gain_scale;
 
 #[cfg(feature = "encode")]
 #[path = "../../native/encode_rgba.rs"]
@@ -50,12 +51,14 @@ pub use hdr::{
     Rgb10GainMap, RgbGainMap, base_transfer, decode_icc_bt2020_with_threads, decode_iso_gain_map,
     decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
     decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
-    decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
-    decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
+    decode_iso_hdr_rgba, decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_with_options,
+    decode_iso_hdr_rgba_with_threads, decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
+#[cfg(feature = "bench")]
+mod stages;
 mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{
@@ -375,11 +378,12 @@ fn tile_format(item: &PrimaryItem<'_>) -> Result<Format, DecodeError> {
 
 fn with_tile<T>(
     item: &PrimaryItem<'_>,
+    threads: u32,
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(&native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
     with_packet(item, |packet, item, expected| {
-        native::decode(packet, item, expected, 1, timing, None, |picture| {
+        native::decode(packet, item, expected, threads, timing, None, |picture| {
             consume(&picture)
         })
     })
@@ -522,6 +526,7 @@ pub mod bench {
         run as decode_rgba, run_borrowed as with_decoded_alpha_planes,
         run_planar as decode_planar_with_alpha, run_planar_into as decode_planar_with_alpha_into,
     };
+    pub use super::stages::{Stages, profile_hdr};
     use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;

@@ -19,7 +19,7 @@ def pkg(flag):
     return subprocess.check_output(['pkg-config', flag, 'dav1d'], text=True).strip()
 
 
-def build(tmp, archive, rev):
+def build(tmp, archive, rev, *, strict_fp=False):
     if archive is None:
         archive = tmp/'libavif.tar.gz'
         subprocess.run(['curl', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
@@ -31,7 +31,9 @@ def build(tmp, archive, rev):
     src, obj, reader = tmp/'source', tmp/'build', tmp/'read-libavif'
     src.mkdir()
     subprocess.run(['tar', 'xzf', archive, '--strip-components=1', '-C', src], check=True)
-    subprocess.run(['cmake', '-S', src, '-B', obj, '-DCMAKE_BUILD_TYPE=Release',
+    # Reproduce separate multiply/add rounding on platforms with FMA.
+    fp = ['-DCMAKE_C_FLAGS=-ffp-contract=off'] if strict_fp else []
+    subprocess.run(['cmake', '-S', src, '-B', obj, '-DCMAKE_BUILD_TYPE=Release', *fp,
                     '-DBUILD_SHARED_LIBS=OFF', '-DAVIF_LIBYUV=OFF', '-DAVIF_CODEC_AOM=OFF',
                     '-DAVIF_CODEC_DAV1D=SYSTEM', '-DAVIF_BUILD_APPS=OFF', '-DAVIF_BUILD_TESTS=OFF',
                     '-DDAV1D_LIBRARY='+pkg('--variable=libdir')+'/libdav1d.so',

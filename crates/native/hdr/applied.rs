@@ -29,7 +29,7 @@ pub(super) struct Plan {
     after: Transform3,
 }
 
-fn budget(m: &IsoGainMapMetadata, requested: Option<f64>) -> Result<(f64, f64)> {
+pub(super) fn budget(m: &IsoGainMapMetadata, requested: Option<f64>) -> Result<(f64, f64)> {
     let (b, a) = (m.base_hdr_headroom, m.alternate_hdr_headroom);
     let d = requested.unwrap_or(a);
     if !d.is_finite() || d < 0. {
@@ -295,6 +295,7 @@ struct Applied<'a, const N: usize> {
     divisor_y: usize,
     #[cfg(target_arch = "x86_64")]
     blocks: Vec<avx2::Block>,
+    fractional: bool,
     dx: u64,
     dy: u64,
     lut: [Vec<f64>; N],
@@ -342,9 +343,27 @@ impl<'a, const N: usize> Applied<'a, N> {
             1 => (2, 2, 255),
             s => (2 * s as u64, 2 * s as u64, 255 * 4 * s * s),
         };
+        // If the reduced denominator divides 64, every unit-gamma
+        // lookup already lands on an exact table entry. A compact table
+        // indexed by the integer numerator is also exact for nonlinear
+        // channels, which would otherwise evaluate powf per pixel.
+        // When every channel requires direct evaluation, no interpolated
+        // unit-gamma result needs preserving. Cap both cases at 16322 entries.
+        let compact = cfg!(heif_av1)
+            && scale == 0
+            && dx * dy <= 64
+            && (64 % (dx * dy) == 0
+                || super::precise::needed(&plan.metadata)
+                || plan.metadata.gamma.iter().all(|g| *g != 1.));
+        let fractional = scale == 0 && !compact;
+        let last = if compact {
+            (255 * dx * dy) as usize
+        } else {
+            last
+        };
         let rows = Rows::scaled(data, N * w * if wide { 2 } else { 1 }, h, plan.size, scale);
         // Cap scratch storage for exceptionally wide images.
-        let columns = if width <= 65536 {
+        let columns = if width <= 65536 && scale != 1 {
             (0..width)
                 .map(|x| column::<N>(x, w, width, divisor_x))
                 .collect()
@@ -353,7 +372,7 @@ impl<'a, const N: usize> Applied<'a, N> {
         };
         let quant = 65535. / plan.headroom;
         let lut = std::array::from_fn(|c| {
-            if scale == 0
+            if fractional
                 && (plan.metadata.gamma[c] != 1. || super::precise::needed(&plan.metadata))
             {
                 return Vec::new();
@@ -377,6 +396,7 @@ impl<'a, const N: usize> Applied<'a, N> {
             width: w,
             wide,
             scale,
+            fractional,
             dx,
             dy,
             lut,
@@ -413,6 +433,9 @@ impl<'a, const N: usize> Applied<'a, N> {
         let p = &self.plan;
         let m = &p.metadata;
         let dy = dy as u64;
+        // Repeated numerators are common on smooth enlarged maps. Reuse
+        // only bit-identical factors, with a bounded cache per channel.
+        let mut recent = [[(u64::MAX, 0.); 128]; N];
         for (j, out) in dst.chunks_exact_mut(6).enumerate() {
             let i = if flip {
                 src.len() - p.step() * (j + 1)
@@ -426,10 +449,19 @@ impl<'a, const N: usize> Applied<'a, N> {
             }
             let mut v = convert(base, &p.before);
             if p.weight != 0. {
-                let col =
-                    self.columns.get(x + j).copied().unwrap_or_else(|| {
-                        column::<N>(x + j, self.width, p.size.0, self.divisor_x)
-                    });
+                let col = if self.scale == 1 {
+                    let left = N * (x + j);
+                    Column {
+                        left,
+                        right: left,
+                        frac: 0,
+                    }
+                } else {
+                    self.columns
+                        .get(x + j)
+                        .copied()
+                        .unwrap_or_else(|| column::<N>(x + j, self.width, p.size.0, self.divisor_x))
+                };
                 let gains: [f64; N] = std::array::from_fn(|c| {
                     let l = col.left + c;
                     let r = col.right + c;
@@ -445,7 +477,18 @@ impl<'a, const N: usize> Applied<'a, N> {
                     } else {
                         (self.dy - dy) * mix(a) + dy * mix(b)
                     };
-                    self.gain::<FRACTIONAL>(c, sum)
+                    if cfg!(heif_av1) && FRACTIONAL && self.lut[c].is_empty() {
+                        // High bits of the multiplicative hash spread out
+                        // even numerators. A collision simply replaces a slot.
+                        let index = sum.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 57;
+                        let entry = &mut recent[c][index as usize];
+                        if entry.0 != sum {
+                            *entry = (sum, self.gain::<true>(c, sum));
+                        }
+                        entry.1
+                    } else {
+                        self.gain::<FRACTIONAL>(c, sum)
+                    }
                 });
                 for c in 0..3 {
                     v[c] = (v[c] + m.base_offset[c]) * gains[if N == 1 { 0 } else { c }]
@@ -471,7 +514,7 @@ impl<const N: usize> Compose for Applied<'_, N> {
     fn row(&self, x: usize, y: usize, src: &[u8], dst: &mut [u8], flip: bool) {
         self.rows.with_pair(y, dst.len() / 6, |a, b, dy| {
             let pair = (a, b, dy / self.divisor_y);
-            if self.scale == 0 {
+            if self.fractional {
                 self.span::<true>(x, src, dst, flip, pair)
             } else {
                 self.span::<false>(x, src, dst, flip, pair)
@@ -493,25 +536,40 @@ impl<const N: usize> Applied<'_, N> {
         let step = self.plan.step();
         assert_eq!(src.len(), n * step);
         let mut end = 0;
+        let direct = cfg!(heif_av1) && self.scale == 1 && x + n <= self.width;
+        // The bilinear shuffles can advance by at most one gain texel.
+        let filtered = self.width <= self.plan.size.0
+            && matches!(self.scale, 0 | 2)
+            && self.columns.len() >= x + n
+            && self.dx * self.dy * 255 <= i32::MAX as u64;
         if N == 3
-            // The vector shuffles assume that successive base pixels
-            // advance by at most one gain texel. Downsample in scalar code.
-            && self.width <= self.plan.size.0
             && !flip
             && n >= 8
             && self.plan.weight != 0.
-            && matches!(self.scale, 0 | 2)
-            && self.columns.len() >= x + n
+            && (direct || filtered)
             && self.lut.iter().all(|v| !v.is_empty())
-            && self.dx * self.dy * 255 <= i32::MAX as u64
         {
             assert_eq!(dst.len(), n * 6);
-            assert_eq!(pair.0.len(), self.width * N);
+            assert_eq!(pair.0.len(), self.width * N * if self.wide { 2 } else { 1 });
             assert_eq!(pair.1.len(), pair.0.len());
             assert!((pair.2 as u64) < self.dy);
+            let limit = if direct {
+                if self.wide { 1024 } else { 256 }
+            } else if FRAC {
+                16322
+            } else {
+                (255 * self.dx * self.dy + 1) as usize
+            };
+            assert!(self.lut.iter().all(|v| v.len() >= limit));
             #[cfg(target_arch = "x86_64")]
-            if x % 8 == 0 && x / 8 < self.blocks.len() && is_x86_feature_detected!("avx2") {
-                end = 8 * (n / 8).min(self.blocks.len() - x / 8);
+            if (direct || (x % 8 == 0 && x / 8 < self.blocks.len()))
+                && is_x86_feature_detected!("avx2")
+            {
+                end = if direct {
+                    n & !7
+                } else {
+                    8 * (n / 8).min(self.blocks.len() - x / 8)
+                };
                 // SAFETY: complete 8-pixel blocks. The precomputed shuffles
                 // stay within each row. Both input and output are bounded above.
                 unsafe {
@@ -537,6 +595,84 @@ impl<const N: usize> Applied<'_, N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(heif_av1)]
+    fn test_plan(size: Size, depth: u8) -> Plan {
+        let metadata = IsoGainMapMetadata {
+            base_hdr_headroom: 1.,
+            alternate_hdr_headroom: 0.,
+            use_base_colour_space: false,
+            channels: 3,
+            gain_map_min: [-1., 0., -0.25],
+            gain_map_max: [3., 2., 4.5],
+            gamma: [1., 0.5, 1.5],
+            base_offset: [0., 0.01, 0.02],
+            alternate_offset: [0., 0.02, 0.04],
+        };
+        let matrix = Some([[1.1, -0.1, 0.], [0.25, 0.5, 0.25], [-0.15, 0., 1.15]]);
+        Plan {
+            size,
+            metadata,
+            headroom: 1.,
+            weight: -1.,
+            base: std::array::from_fn(|_| {
+                (0..1 << depth)
+                    .map(|i| (i as f64 / ((1 << depth) - 1) as f64).powi(2))
+                    .collect()
+            }),
+            depth,
+            hlg: false,
+            before: matrix,
+            after: matrix,
+        }
+    }
+
+    #[cfg(heif_av1)]
+    #[test]
+    fn exact_gain_tables_match_scalar_and_vector_spans() {
+        let samples = |n: usize, wide: bool| {
+            let mut out = Vec::new();
+            for i in 0..3 * n {
+                if wide {
+                    out.extend_from_slice(&((i * 97 % 1024) as u16).to_le_bytes());
+                } else {
+                    out.push((i * 97) as u8);
+                }
+            }
+            out
+        };
+        for (width, height) in [(40, 4), (80, 8), (30, 3), (60, 6)] {
+            for (depth, wide) in [(8, false), (10, false), (8, true), (10, true)] {
+                if wide && width != 40 {
+                    continue;
+                }
+                let plan = test_plan((40, 4), depth);
+                let mut data = samples(width * height, wide);
+                let applied = Applied::<3>::new(plan, (width, height), &mut data, wide).unwrap();
+                assert!(!applied.fractional);
+                for c in 0..3 {
+                    let max = applied.lut[c].len() - 2;
+                    for sum in 0..=max {
+                        assert_eq!(
+                            applied.gain::<false>(c, sum as u64),
+                            factor(&applied.plan, c, sum as f64 / max as f64)
+                        );
+                    }
+                }
+                for (x, n) in [(0, 40), (3, 37), (8, 27)] {
+                    let src = samples(n, depth == 10);
+                    let mut expected = vec![0; n * 6];
+                    let mut actual = expected.clone();
+                    applied.rows.with_pair(2, 0, |a, b, dy| {
+                        let pair = (a, b, dy / applied.divisor_y);
+                        applied.blend::<false>(x, &src, &mut expected, false, pair);
+                        applied.span::<false>(x, &src, &mut actual, false, pair);
+                    });
+                    assert_eq!(expected, actual);
+                }
+            }
+        }
+    }
 
     #[test]
     fn hlg_reference_white_and_fifth_root() {

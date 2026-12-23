@@ -74,6 +74,10 @@ fn main() -> Result<(), Error> {
     let input = fs::read("/dev/stdin")?;
     let start = Instant::now();
     match args[2].as_str() {
+        "libavif-rgba" => {
+            let image = heif_avif::decode_iso_hdr_rgba_libavif(&input, threads, 1.)?;
+            io::stdout().lock().write_all(&image.rgba16_le)?;
+        }
         "meta" => metadata(&input)?,
         "rgb" => {
             let grid = ImageIndex::parse(&input)?.iso_primary_grid()?;
@@ -137,18 +141,26 @@ fn main() -> Result<(), Error> {
                 _ => return Err("unsupported gain channel count".into()),
             }
         }
-        "display-hdr" | "display-time" | "display-rgba" => {
+        "display-hdr" | "display-time" | "display-rgba" | "display-rgba-time" => {
             let options = IsoHdrOptions {
                 threads,
                 display_headroom_stops: Some(1.),
                 output_primaries: Some(HdrPrimaries::Bt2020),
             };
-            if args[2] == "display-rgba"
+            if args[2].starts_with("display-rgba")
                 || (args[2] == "display-hdr"
                     && ImageIndex::parse(&input)?.iso_primary_grid()?.has_alpha)
             {
                 let image = heif_avif::decode_iso_hdr_rgba_with_options(&input, options)?;
-                if args[2] == "display-rgba" {
+                let ns = start.elapsed().as_nanos();
+                if args[2] == "display-rgba-time" {
+                    println!(
+                        "{} {} {} {ns}",
+                        image.width,
+                        image.height,
+                        image.rgba16_le.len()
+                    );
+                } else if args[2] == "display-rgba" {
                     io::stdout().lock().write_all(&image.rgba16_le)?;
                 } else {
                     write_rgb(image.rgba16_le, 2)?;

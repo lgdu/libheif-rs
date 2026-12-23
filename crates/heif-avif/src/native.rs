@@ -98,6 +98,12 @@ where
         consume: Some(consume),
         result: Ok(Err(DecodeError::Codec)),
     };
+    #[cfg(feature = "bench")]
+    let mut stage = Timing::default();
+    #[cfg(feature = "bench")]
+    let profiling = timing.is_none() && crate::stages::active();
+    #[cfg(feature = "bench")]
+    let timing = timing.or(profiling.then_some(&mut stage));
     let meter = timing.map_or(std::ptr::null_mut(), std::ptr::from_mut);
     // SAFETY: the packet, state and optional timing object are live until
     // heif_rs_frame returns. It calls visit synchronously on this thread
@@ -116,6 +122,10 @@ where
             target.map_or(std::ptr::null_mut(), std::ptr::from_mut),
         )
     };
+    #[cfg(feature = "bench")]
+    if profiling {
+        crate::stages::codec(stage);
+    }
     // A callback panic must wait until dav1d_picture_unref and dav1d_close
     // have run and there are no C frames left to unwind through.
     match state.result {
@@ -137,7 +147,11 @@ where
     if let Some(consume) = req.consume.take() {
         // No callback state is reused after a panic. Catch both validation
         // and user code, then propagate the original payload in decode.
-        req.result = panic::catch_unwind(AssertUnwindSafe(|| checked_planes(f, req).map(consume)));
+        req.result = panic::catch_unwind(AssertUnwindSafe(|| {
+            #[cfg(feature = "bench")]
+            let _pixels = crate::stages::pixels();
+            checked_planes(f, req).map(consume)
+        }));
     }
 }
 

@@ -44,9 +44,17 @@ pub fn decode_iso_hdr_rgba_with_options(
     }
     let alpha = alpha_grid::coverage(&index, &mut grid, options.threads, None)?;
     let rgb = render_iso(&index, grid, options)?;
-    let mut rgba16_le = heif_pixels::reserve_pixels(rgb.rgb16_le.len() / 6 * 8)?;
-    for (i, p) in rgb.rgb16_le.chunks_exact(6).enumerate() {
-        rgba16_le.extend_from_slice(p);
+    #[cfg(all(heif_av1, feature = "bench"))]
+    let _write = crate::stages::compose();
+    // Expand backwards so the RGB16 and RGBA16 frames share storage.
+    let mut rgba16_le = rgb.rgb16_le;
+    let count = rgba16_le.len() / 6;
+    rgba16_le
+        .try_reserve_exact(2 * count)
+        .map_err(|_| crate::DecodeError::Limit)?;
+    rgba16_le.resize(8 * count, 0);
+    for i in (0..count).rev() {
+        rgba16_le.copy_within(6 * i..6 * i + 6, 8 * i);
         let a = match &alpha {
             None => u16::MAX,
             Some(a) if a.format.bit_depth() == 8 => u16::from(a.bytes[i]) * 257,
@@ -56,7 +64,7 @@ pub fn decode_iso_hdr_rgba_with_options(
                 ((u32::from(value) * 65535 + max / 2) / max) as u16
             }
         };
-        rgba16_le.extend_from_slice(&a.to_le_bytes());
+        rgba16_le[8 * i + 6..8 * i + 8].copy_from_slice(&a.to_le_bytes());
     }
     Ok(HdrRgbaImage {
         width: rgb.width,

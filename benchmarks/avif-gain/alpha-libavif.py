@@ -11,6 +11,7 @@ The gain8 and nearest8 columns compare native and nearest chroma sampling.
 raw16 compares the two APIs directly. sdr_white16 brings the Rust output
 to libavif's clipping range. libavif_replay16 replays the libavif inputs after
 YUV scaling. formula16 independently reconstructs the Rust RGB gain input.
+compat16 compares the optional YUV-first renderer to libavif directly.
 """
 import argparse
 import json
@@ -37,7 +38,7 @@ CASES = (
 def build(tmp, archive, rev):
     # Reuse the pinned build, including archive verification and dav1d checks.
     shared = runpy.run_path(str(HERE/'check-libavif.py'))
-    source, _ = shared['build'](tmp, archive, rev)
+    source, _ = shared['build'](tmp, archive, rev, strict_fp=True)
     reader = tmp/'alpha-libavif'
     subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-I', source/'include',
                     HERE/'alpha-libavif.c', tmp/'build/libavif.a',
@@ -113,7 +114,7 @@ def exercise(reader, folder, worker, threads, files):
         previous = None
         for count in threads:
             values = {}
-            for mode in ('meta', 'rgb', 'map', 'display-hdr', 'display-rgba'):
+            for mode in ('meta', 'rgb', 'map', 'display-hdr', 'display-rgba', 'libavif-rgba'):
                 with path.open('rb') as src:
                     result = subprocess.run([worker, str(count), mode], stdin=src,
                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
@@ -133,6 +134,9 @@ def exercise(reader, folder, worker, threads, files):
             rgba = np.frombuffer(values['display-rgba'], '<u2').reshape(h, w, 4)
             check(rgb.max() <= 1023 and np.array_equal(hdr, rgba[..., :3]), 'RGB output mismatch')
             row = dict(case=path.name, threads=count, width=w, height=h, gain_width=gw, gain_height=gh)
+            compat = np.frombuffer(values['libavif-rgba'], '<u2').reshape(h, w, 4)
+            compare(row, 'compat16', native_hdr, compat[..., :3])
+            compare(row, 'compat_alpha16', alpha, compat[..., 3])
             compare(row, 'alpha16', alpha, rgba[..., 3])
             compare(row, 'base10', rgba10[..., :3], rgb)
             compare(row, 'gain8', gain, samples)
@@ -144,6 +148,8 @@ def exercise(reader, folder, worker, threads, files):
             compare(row, 'sdr_white16', native_hdr, np.minimum(hdr.astype(np.int32)*2, 65535))
             compare(row, 'libavif_replay16', native_hdr, replay)
             compare(row, 'formula16', reconstruct(rgb, samples, params), hdr)
+            check(row['compat_alpha16_diff'] == 0, 'libavif profile alpha mismatch')
+            check(row['compat16_max'] <= 1, 'libavif profile RGB16 mismatch')
             check(row['alpha16_diff'] == 0, 'alpha differs from native 10-bit samples')
             check(row['formula16_max'] <= 1, 'independent RGB16 reconstruction mismatch')
             rows.append(row)

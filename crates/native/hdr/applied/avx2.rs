@@ -46,9 +46,7 @@ impl<const N: usize> Applied<'_, N> {
         unsafe {
             let p = &self.plan;
             let m = &p.metadata;
-            let limit = if FRAC { 16322 } else { 4081 };
             assert_eq!(N, 3);
-            assert!(self.lut.iter().all(|v| v.len() >= limit));
             assert!(
                 p.base
                     .iter()
@@ -63,26 +61,35 @@ impl<const N: usize> Applied<'_, N> {
                     _mm256_add_pd(_mm256_add_pd(mul(v[0], r), mul(v[1], g)), mul(v[2], b))
                 }),
             };
-            for (i, out) in dst.chunks_exact_mut(48).enumerate() {
-                let block = &self.blocks[x / 8 + i];
-                let offsets = _mm_loadu_si128(block.taps.as_ptr().cast());
-                let wx = _mm_loadu_si128(block.weights.as_ptr().cast());
-                let rgb = if p.depth == 10 {
-                    crate::hdr::avx2::unpack16(&src[48 * i..])
+            // Each call reads exactly eight triplets, with the 10-bit
+            // mask bounding indices for both transfer and gain tables.
+            let codes = |row: &[u8], at: usize, wide: bool| {
+                if wide {
+                    crate::hdr::avx2::unpack16(&row[6 * at..])
                         .map(|words| _mm256_and_si256(words, _mm256_set1_epi32(1023)))
                 } else {
-                    unpack(src.as_ptr().add(24 * i), false)
+                    unpack(row.as_ptr().add(3 * at), false)
+                }
+            };
+            for (i, out) in dst.chunks_exact_mut(48).enumerate() {
+                let rgb = codes(src, 8 * i, p.depth == 10);
+                let indices = if self.scale == 1 {
+                    codes(a, x + 8 * i, self.wide)
+                } else {
+                    let block = &self.blocks[x / 8 + i];
+                    let offsets = _mm_loadu_si128(block.taps.as_ptr().cast());
+                    let wx = _mm_loadu_si128(block.weights.as_ptr().cast());
+                    [0, 1, 2].map(|c| {
+                        let row = |s: &[u8]| {
+                            let bytes = _mm_loadu_si128(s.as_ptr().add(block.at + c).cast());
+                            _mm_maddubs_epi16(_mm_shuffle_epi8(bytes, offsets), wx)
+                        };
+                        let (u, v) = (row(a), row(b));
+                        let pairs =
+                            _mm256_set_m128i(_mm_unpackhi_epi16(u, v), _mm_unpacklo_epi16(u, v));
+                        _mm256_madd_epi16(pairs, wy)
+                    })
                 };
-                let indices = [0, 1, 2].map(|c| {
-                    let row = |s: &[u8]| {
-                        let bytes = _mm_loadu_si128(s.as_ptr().add(block.at + c).cast());
-                        _mm_maddubs_epi16(_mm_shuffle_epi8(bytes, offsets), wx)
-                    };
-                    let (u, v) = (row(a), row(b));
-                    let pairs =
-                        _mm256_set_m128i(_mm_unpackhi_epi16(u, v), _mm_unpacklo_epi16(u, v));
-                    _mm256_madd_epi16(pairs, wy)
-                });
                 let four = |high: bool| {
                     let half = |v| {
                         if high {

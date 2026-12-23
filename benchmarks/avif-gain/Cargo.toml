@@ -9,6 +9,7 @@ publish = false
 
 [features]
 encode = ["heif-avif/encode"]
+stage = ["heif-avif/bench"]
 
 [dependencies]
 heif-core = { path = "../../crates/heif-core" }
@@ -26,3 +27,8 @@ path = "decode.rs"
 [[bin]]
 name = "official-rust"
 path = "official.rs"
+
+[[bin]]
+name = "stage-rust"
+path = "stage.rs"
+required-features = ["stage"]

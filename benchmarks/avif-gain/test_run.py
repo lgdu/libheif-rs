@@ -8,10 +8,34 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from inspect_gain import boxes
+from stages import trial, summarize
+from transparent import verify
 from run import Bench, aggregate, arrays, metric, target
 
 
 class Measurements(unittest.TestCase):
+    def test_transparent_checks_coverage_and_output_stride(self):
+        image = bytes(8) + bytes(6) + b'\xff\xff'
+        bench = Bench.__new__(Bench)
+        bench.arch, bench.threads, bench.rounds = 'aarch64', 2, 1
+        bench.trials, bench.out = [], Path('.')
+        bench.call = Mock(side_effect=[(image, 0), (image[:-1]+b'\x00', 0)])
+        with self.assertRaises(ValueError):
+            verify(bench, 'A', Path('alpha.avif'), 2, 1)
+        bench.call = Mock(return_value=(b'2 1 16 100', 42))
+        with patch('run.write'), patch('builtins.print'):
+            bench.timed('A', Path('alpha.avif'), 2, 1, q='', alpha=True)
+        self.assertTrue(all(c.args[-1] == 'display-rgba-time' for c in bench.call.call_args_list))
+        self.assertEqual(len(bench.trials), 2)
+
+    def test_stages_exclude_double_counting_and_keep_the_median_trial(self):
+        rows = [trial(f'8 2 {total} 90 {codec} {pixel} 10 10', 8)
+                for total, codec, pixel in [(120, 60, 40), (100, 70, 10), (150, 100, 30)]]
+        self.assertAlmostEqual(summarize(rows)['dav1d_pct'], 50.)
+        self.assertAlmostEqual(summarize(rows[:2])['dav1d_pct'], 6500 / 110)
+        with self.assertRaises(ValueError):
+            trial('8 2 100 90 70 10 20 1', 8)
+
     def test_medians_and_separate_process_peaks(self):
         rows = []
         # Extreme times should not affect the medians. The engine peaks

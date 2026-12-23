@@ -248,12 +248,14 @@ class Bench:
                              transfer=transfer, bytes=len(data), cross_read=True))
         write(self.out/'direct.csv',rows)
 
-    def timed(self, case, src, w, h, q=90):
+    def timed(self, case, src, w, h, q=90, *, alpha=False):
+        mode = 'display-rgba-time' if alpha else 'display-time'
+        expected = w*h*(8 if alpha else 6)
         for r in range(-1,self.rounds+1):
             for key in ('AD' if r%2 else 'DA'):
-                result,peak = self.call(key,'decode',src,'display-time')
+                result,peak = self.call(key,'decode',src,mode)
                 width,height,size,ns = map(int,result.split())
-                check((width,height,size)==(w,h,w*h*6), 'incorrect decode dimensions')
+                check((width,height,size)==(w,h,expected), 'incorrect decode dimensions')
                 check(ns>0 and peak>0, 'invalid measurement')
                 if r>0:
                     self.trials.append(dict(arch=self.arch,threads=self.threads,case=case,

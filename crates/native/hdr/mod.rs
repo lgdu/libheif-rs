@@ -32,6 +32,10 @@ mod scalar;
 pub use output::HdrTransfer;
 #[cfg(heif_av1)]
 mod alpha;
+#[cfg(heif_av1)]
+mod libavif;
+#[cfg(heif_av1)]
+pub use libavif::decode_iso_hdr_rgba_libavif;
 mod precise;
 mod rgb;
 #[cfg(heif_av1)]

@@ -421,13 +421,15 @@ bool samsung_grid(heif_context* ctx, heif_image_handle* handle) {
 }
 
 Plane decode(heif_image_handle* handle, heif_context* map_context = nullptr,
-             Luma420 luma = Luma420::Standard) {
+             Luma420 luma = Luma420::Standard, bool rgba = false) {
     const bool map = map_context != nullptr;
     const int depth = heif_image_handle_get_luma_bits_per_pixel(handle);
     if (depth != 8 && (map || depth != 10)) throw Error("unexpected image depth");
-    const auto packed = depth == 10 ? heif_chroma_interleaved_RRGGBB_LE
+    if (rgba && (map || depth != 10)) throw Error("expected 10-bit RGBA");
+    const auto packed = rgba ? heif_chroma_interleaved_RRGGBBAA_LE :
+                        depth == 10 ? heif_chroma_interleaved_RRGGBB_LE
                                     : heif_chroma_interleaved_RGB;
-    const int bytes = map ? 1 : depth == 10 ? 6 : 3;
+    const int bytes = map ? 1 : rgba ? 8 : depth == 10 ? 6 : 3;
     auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
     opts->decoder_id = "libde265";
     opts->num_codec_threads = 1;
@@ -473,7 +475,7 @@ Plane decode(heif_image_handle* handle, heif_context* map_context = nullptr,
             }
         }
     }
-    return {std::move(image), pixels, w, h, map ? 1 : 3, stride, depth};
+    return {std::move(image), pixels, w, h, map ? 1 : rgba ? 4 : 3, stride, depth};
 }
 
 // The number of parameter sets is independent of the number of coded
@@ -1071,7 +1073,7 @@ double icc_linear(double x, const std::vector<uint16_t>& curve) {
 
 // Use double precision across both matrices and the signed gain. For
 // fractional scaling retain exact bilinear weights through both axes.
-template<int Depth, int GainDepth = 8>
+template<int Depth, int GainDepth = 8, int Components = 3>
 std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                                           const Tmap& m, int workers, bool display, int scale) {
     const double low = std::min(m.base_stops, m.alt_stops);
@@ -1117,13 +1119,13 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
         columns.reserve(rgb.w);
         for (int x = 0; x < rgb.w; ++x) columns.emplace_back(x, rgb.w, map.w, divx);
     }
-    auto result = std::unique_ptr<uint16_t[]>(new uint16_t[size_t(rgb.w) * rgb.h * 3]);
+    auto result = std::unique_ptr<uint16_t[]>(new uint16_t[size_t(rgb.w) * rgb.h * Components]);
     run_workers(workers, [&](int job) {
         for (int y = rgb.h * job / workers; y < rgb.h * (job + 1) / workers; ++y) {
             const Projection v(y, rgb.h, map.h, divy);
             const auto top = map.row(v.a), bottom = map.row(v.b);
             const auto src = rgb.row(y);
-            auto dst = result.get() + size_t(y) * rgb.w * 3;
+            auto dst = result.get() + size_t(y) * rgb.w * Components;
             for (int x = 0; x < rgb.w; ++x) {
                 const auto u = columns.empty() ? Projection(x, rgb.w, map.w, divx) : columns[x];
                 auto sample = [&](int i) {
@@ -1131,7 +1133,7 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                     // RRGGBB_LE stores a 10-bit code in each LE word.
                     return linear[src[2*i] | ((src[2*i+1] & 3) << 8)];
                 };
-                Linear value{sample(3*x), sample(3*x+1), sample(3*x+2)};
+                Linear value{sample(Components*x), sample(Components*x+1), sample(Components*x+2)};
                 if (m.transfer == 18) {
                     const double luminance = 0.2627*value[0] + 0.6780*value[1] + 0.0593*value[2];
                     const double ootf = (1000. / 203.) * std::pow(luminance, 0.2);
@@ -1171,7 +1173,11 @@ std::unique_ptr<uint16_t[]> render_linear(const Plane& rgb, const Plane& map,
                 }
                 value = convert(value, after);
                 for (int c = 0; c < 3; ++c)
-                    dst[3*x+c] = uint16_t(std::clamp(value[c] * quant + 0.5, 0., 65535.));
+                    dst[Components*x+c] = uint16_t(std::clamp(value[c] * quant + 0.5, 0., 65535.));
+                if constexpr (Components == 4) {
+                    const auto a = src[8*x+6] | (src[8*x+7] << 8);
+                    dst[4*x+3] = uint16_t((a * 65535u + 511u) / 1023u);
+                }
             }
         }
     });
@@ -1184,6 +1190,13 @@ std::unique_ptr<uint16_t[]> composite(const Plane& rgb, const Plane& map,
     for (int ratio : {1, 2, 4})
         if (rgb.w == ratio * map.w && rgb.h == ratio * map.h) scale = ratio;
 #ifdef AVIF_GAIN_REFERENCE
+    if (rgb.components == 4) {
+        if (!display || map.depth != 8 || metadata.depth != 10 || metadata.sets != 3 ||
+            map.components != 3 || 2 * rgb.w < map.w || 2 * rgb.h < map.h ||
+            rgb.w > 8 * map.w || rgb.h > 8 * map.h)
+            throw Error("expected PQ RGBA with RGB8 gain");
+        return render_linear<10, 8, 4>(rgb, map, metadata, workers, true, scale);
+    }
     if (map.depth == 10) {
         if (scale != 1 || metadata.depth != 10 || metadata.sets != 3 || map.components != 3)
             throw Error("expected equal-sized 10-bit base and RGB gain");
@@ -1384,7 +1397,8 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
         }
         return;
     }
-    auto rgb = decode(raw);
+    const bool rgba = mode == "rgba" || mode == "rgba-time";
+    auto rgb = decode(raw, nullptr, Luma420::Standard, rgba);
     auto map = decode_map();
     auto hdr = composite(rgb, map, m, workers, display);
     if (signal) {
@@ -1393,8 +1407,8 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
         encode_signal(hdr.get(), size_t(rgb.w) * rgb.h, headroom, signal, workers);
     }
     const auto stop = Clock::now();
-    auto bytes = size_t(rgb.w) * rgb.h * 6;
-    if (mode == "hdr") {
+    auto bytes = size_t(rgb.w) * rgb.h * (rgba ? 8 : 6);
+    if (mode == "hdr" || mode == "rgba") {
         emit(hdr.get(), bytes);
     } else {
         auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
@@ -1409,6 +1423,12 @@ int main(int argc, char** argv) try {
     if (argc != 3) throw Error("expected 1|2|4 [oppo-|huawei-]time|rgb|map|hdr|meta or [display-|pq-|hlg-]time|hdr");
     std::string_view n(argv[1]), mode(argv[2]);
     bool display = mode == "display-hdr" || mode == "display-time";
+#ifdef AVIF_GAIN_REFERENCE
+    const bool rgba = mode == "display-rgba" || mode == "display-rgba-time";
+    display |= rgba;
+#else
+    constexpr bool rgba = false;
+#endif
     if (display) mode.remove_prefix(8);
     const int signal = mode == "pq-hdr" || mode == "pq-time" ? 16 :
                        mode == "hlg-hdr" || mode == "hlg-time" ? 18 : 0;
@@ -1418,7 +1438,7 @@ int main(int argc, char** argv) try {
     if (oppo) mode.remove_prefix(5);
     if (huawei) mode.remove_prefix(7);
     if ((n != "1" && n != "2" && n != "4") ||
-        (mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb" && mode != "meta"))
+        (!rgba && mode != "time" && mode != "hdr" && mode != "map" && mode != "rgb" && mode != "meta"))
         throw Error("invalid argument");
     check(heif_init(nullptr));
     run(n.front() - '0', mode, oppo, huawei, display || signal, signal);

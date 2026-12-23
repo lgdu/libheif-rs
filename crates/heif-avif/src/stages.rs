@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Single-thread HDR diagnostic. Component spans are wall nanoseconds.
+//! The caller requests just one worker, so grid jobs run on this thread
+//! and dav1d receives one thread. No clocks or counters in production.
+use std::{cell::Cell, time::Instant};
+
+use crate::{DecodeError, HdrPrimaries, IsoHdrOptions, native::Timing};
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Stages {
+    pub wall_ns: u64,
+    /// Whole-process CPU consumed during this call, zero if unavailable.
+    /// This assumes an isolated worker and is not a component of wall_ns.
+    pub cpu_ns: u64,
+    pub dav1d_ns: u64,
+    /// Frame validation, colour/plane conversion and grid copies.
+    pub pixels_ns: u64,
+    /// HDR row processing including output stores, plus RGBA packing.
+    pub compose_ns: u64,
+    pub pictures: u64,
+}
+
+unsafe extern "C" {
+    fn heif_rs_process_ns() -> u64;
+}
+
+fn process_ns() -> u64 {
+    // SAFETY: no arguments, retained state or pointers cross the FFI boundary.
+    unsafe { heif_rs_process_ns() }
+}
+
+thread_local! {
+    static CURRENT: Cell<Option<Stages>> = const { Cell::new(None) };
+}
+
+pub(crate) fn active() -> bool {
+    CURRENT.get().is_some()
+}
+
+pub(crate) fn codec(t: Timing) {
+    if let Some(mut s) = CURRENT.get() {
+        s.dav1d_ns += t.ns;
+        s.pictures += 1;
+        CURRENT.set(Some(s));
+    }
+}
+
+/// A frame callback includes the HDR row loop. Remove those nested
+/// spans from the callback total. Standalone packing runs outside it.
+pub(crate) struct Span {
+    start: Instant,
+    prior_compose: Option<u64>,
+}
+
+pub(crate) fn pixels() -> Option<Span> {
+    CURRENT.get().map(|s| Span {
+        start: Instant::now(),
+        prior_compose: Some(s.compose_ns),
+    })
+}
+
+pub(crate) fn compose() -> Option<Span> {
+    CURRENT.get().map(|_| Span {
+        start: Instant::now(),
+        prior_compose: None,
+    })
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        let elapsed = self.start.elapsed().as_nanos() as u64;
+        if let Some(mut s) = CURRENT.get() {
+            if let Some(prior) = self.prior_compose {
+                s.pixels_ns += elapsed - (s.compose_ns - prior);
+            } else {
+                s.compose_ns += elapsed;
+            }
+            CURRENT.set(Some(s));
+        }
+    }
+}
+
+struct Reset;
+impl Drop for Reset {
+    fn drop(&mut self) {
+        CURRENT.set(None);
+    }
+}
+
+/// Use the ordinary one-stop BT.2020 decode call and retain the result so
+/// it can be compared with an uninstrumented worker outside the stopwatch.
+pub fn profile_hdr(input: &[u8], alpha: bool) -> Result<(Vec<u8>, Stages), DecodeError> {
+    if active() {
+        return Err(DecodeError::Invalid("nested HDR profile"));
+    }
+    let options = IsoHdrOptions {
+        threads: 1,
+        display_headroom_stops: Some(1.),
+        output_primaries: Some(HdrPrimaries::Bt2020),
+    };
+    CURRENT.set(Some(Stages::default()));
+    let _reset = Reset;
+    let cpu = process_ns();
+    let start = Instant::now();
+    let image = if alpha {
+        crate::decode_iso_hdr_rgba_with_options(input, options)?.rgba16_le
+    } else {
+        crate::decode_iso_hdr_with_options(input, options)?.rgb16_le
+    };
+    let wall = start.elapsed().as_nanos() as u64;
+    let mut counters = CURRENT.get().expect("profile is still active");
+    counters.wall_ns = wall;
+    if cpu > 0 {
+        counters.cpu_ns = process_ns().saturating_sub(cpu);
+    }
+    Ok((image, counters))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_measurements_are_thread_local_and_leave_no_active_counters() {
+        CURRENT.set(Some(Stages::default()));
+        let _reset = Reset;
+        assert!(matches!(
+            profile_hdr(&[], false),
+            Err(DecodeError::Invalid("nested HDR profile"))
+        ));
+        std::thread::spawn(|| {
+            assert!(!active());
+            assert!(profile_hdr(&[], true).is_err());
+            assert!(!active());
+        })
+        .join()
+        .unwrap();
+        assert!(active());
+    }
+}

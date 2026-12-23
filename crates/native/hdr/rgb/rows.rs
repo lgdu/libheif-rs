@@ -55,15 +55,23 @@ impl<'a> Rows<'a> {
                 .div_ceil(2 * height as u64) as usize
         };
         // Bound bookkeeping even on tall, narrow gain images.
-        let band_height = MIN_ROWS.max((256 * 1024) / stride);
+        // A 1:1 map never borrows from the next band. Keep whole rows
+        // together so every completed band can release all its pages.
+        let direct = cfg!(heif_av1) && scale == 1;
+        let band_height = if direct {
+            16.max((64 * 1024) / stride)
+        } else {
+            MIN_ROWS.max((256 * 1024) / stride)
+        };
         let bands = rgb
             .chunks_mut(band_height.saturating_mul(stride))
             .enumerate()
             .map(|(i, part)| {
                 let start = i * band_height;
                 let remaining = (edge(start + part.len() / stride) - edge(start)) * output_width;
-                let (first, rest) = part.split_at_mut(stride);
-                let (rows, last) = rest.split_at_mut(rest.len().saturating_sub(stride));
+                let border = if direct { 0 } else { stride };
+                let (first, rest) = part.split_at_mut(border);
+                let (rows, last) = rest.split_at_mut(rest.len().saturating_sub(border));
                 Band {
                     first,
                     last,
@@ -114,7 +122,13 @@ impl<'a> Rows<'a> {
                 &body.rows[start..start + self.stride]
             }
         };
-        blend(row(top), row((top + 1).min(self.height - 1)), dy);
+        if band.first.is_empty() {
+            let start = (y % rows) * self.stride;
+            let a = &body.rows[start..start + self.stride];
+            blend(a, a, 0);
+        } else {
+            blend(row(top), row((top + 1).min(self.height - 1)), dy);
+        }
         body.remaining -= count;
         if body.remaining == 0 {
             discard(body.rows);
@@ -139,11 +153,39 @@ fn discard(_bytes: &mut [u8]) {
         if let Some(pages) = crate::grid::complete_pages(_bytes) {
             // SAFETY: these complete pages are exclusively borrowed
             // initialized u8 storage, never used for another pixel.
-            // Only the band interior is covered. Adjacent rows, live
+            // Only the private body is covered. Adjacent rows, live
             // allocation metadata and all other bands are excluded.
             unsafe {
                 madvise(pages.as_mut_ptr().cast(), pages.len(), MADV_DONTNEED);
             }
         }
+    }
+}
+
+#[cfg(all(test, heif_av1))]
+#[test]
+fn full_size_bands_release_only_after_the_last_span() {
+    let (width, height) = (1024, 33);
+    let stride = 6 * width;
+    let mut data = vec![0; stride * height];
+    for (i, row) in data.chunks_exact_mut(stride).enumerate() {
+        row.fill((i + 1) as u8);
+    }
+    let rows = Rows::scaled(&mut data, stride, height, (width, height), 1);
+    // The final band contains only one row. Finish it first and visit
+    // all other rows twice, as when a grid splits each row across tiles.
+    assert!(rows.bands.len() > 1);
+    for count in [17, width - 17] {
+        for y in (0..height).rev() {
+            rows.with_pair(y, count, |a, b, dy| {
+                assert_eq!(dy, 0);
+                assert_eq!(a.len(), stride);
+                assert!(a.iter().all(|&v| v == (y + 1) as u8));
+                assert_eq!(a, b);
+            });
+        }
+    }
+    for band in &rows.bands {
+        assert_eq!(band.body.lock().unwrap().remaining, 0);
     }
 }

@@ -197,3 +197,16 @@ close:
 #endif
     return status;
 }
+
+#ifdef HEIF_BENCH
+// CPU consumption of the isolated worker. Native Timing spans above
+// use CLOCK_MONOTONIC instead, for a wall-time breakdown.
+uint64_t heif_rs_process_ns(void) {
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+    struct timespec ts;
+    if (!clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts))
+        return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+#endif
+    return 0;
+}
+#endif

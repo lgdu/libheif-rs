@@ -8,7 +8,7 @@ use std::arch::aarch64::*;
 #[inline]
 #[target_feature(enable = "neon")]
 unsafe fn gains<const FRAC: bool>(lut: &[f64], sum: uint32x2_t, den: f64) -> float64x2_t {
-    // SAFETY: the integral table has indices 0..=4080. In the fractional
+    // SAFETY: span checks the exact index range. In the fractional
     // case the clamped weighted sum gives positions 0..=16320 and each
     // LUT duplicates its last element for the second lane of the load.
     unsafe {
@@ -50,7 +50,6 @@ impl<const N: usize> Applied<'_, N> {
         let den = (self.dx * self.dy) as f64;
         let wy = dy as u16;
         let step = p.step();
-        let cols = &self.columns[x..x + dst.len() / 6];
         // SAFETY: use only full four-pixel blocks. Both row loads start
         // at most row.len()-16. Adjacent projected positions advance at
         // most one texel; four consecutive pixels need at most 5*3 bytes.
@@ -74,44 +73,10 @@ impl<const N: usize> Applied<'_, N> {
                     .iter()
                     .all(|t| t.len() == if wide { 1024 } else { 256 })
             );
-            for (block, ((pixels, out), group)) in src
-                .chunks_exact(4 * step)
-                .zip(dst.chunks_exact_mut(24))
-                .zip(cols.chunks_exact(4))
-                .enumerate()
-            {
-                let tap = group[0].left;
-                let interior = fixed && (x != 0 || block != 0) && tap <= a.len() - 16;
-                let (start, indices, wx) = if interior {
-                    (tap, half_taps, half_weights)
-                } else {
-                    let start = group[0].left.min(a.len() - 16);
-                    let taps = std::array::from_fn::<_, 8, _>(|i| {
-                        let c = group[i % 4];
-                        let offset = if i < 4 { c.left } else { c.right };
-                        (offset - start) as u8
-                    });
-                    let weights = std::array::from_fn::<_, 8, _>(|i| {
-                        let right = group[i % 4].frac;
-                        (if i < 4 { self.dx - right } else { right }) as u8
-                    });
-                    (start, vld1_u8(taps.as_ptr()), vld1_u8(weights.as_ptr()))
-                };
-                let top = vld1q_u8(a.as_ptr().add(start));
-                let bottom = vld1q_u8(b.as_ptr().add(start));
-                let sums = [0, 1, 2].map(|c| {
-                    let index = vadd_u8(indices, vdup_n_u8(c));
-                    let row = |v| {
-                        let pair = vmull_u8(vqtbl1_u8(v, index), wx);
-                        vadd_u16(vget_low_u16(pair), vget_high_u16(pair))
-                    };
-                    // Horizontal sums are at most 255², vertical at most 255³.
-                    let t = vmull_n_u16(row(top), self.dy as u16 - wy);
-                    vmlal_n_u16(t, row(bottom), wy)
-                });
-                // Triplet loads consume exactly four pixels. Mask to
-                // ten bits before addressing the 1024-entry transfer table.
-                let codes = if wide {
+            // Triplet loads consume exactly four pixels. Mask to
+            // ten bits before addressing the 1024-entry transfer table.
+            let codes = |pixels: &[u8], wide: bool| {
+                if wide {
                     let uint16x4x3_t(r, g, b) = vld3_u16(pixels.as_ptr().cast());
                     [r, g, b].map(|v| vand_u16(v, vdup_n_u16(1023)))
                 } else {
@@ -126,7 +91,50 @@ impl<const N: usize> Applied<'_, N> {
                             .as_ptr(),
                         )
                     })
+                }
+            };
+            for (block, (pixels, out)) in src
+                .chunks_exact(4 * step)
+                .zip(dst.chunks_exact_mut(24))
+                .enumerate()
+            {
+                let sums = if self.scale == 1 {
+                    let at = (x + block * 4) * if self.wide { 6 } else { 3 };
+                    codes(&a[at..], self.wide).map(|s| vmovl_u16(s))
+                } else {
+                    let start = x + 4 * block;
+                    let group = &self.columns[start..start + 4];
+                    let tap = group[0].left;
+                    let interior = fixed && (x != 0 || block != 0) && tap <= a.len() - 16;
+                    let (start, indices, wx) = if interior {
+                        (tap, half_taps, half_weights)
+                    } else {
+                        let start = group[0].left.min(a.len() - 16);
+                        let taps = std::array::from_fn::<_, 8, _>(|i| {
+                            let c = group[i % 4];
+                            let offset = if i < 4 { c.left } else { c.right };
+                            (offset - start) as u8
+                        });
+                        let weights = std::array::from_fn::<_, 8, _>(|i| {
+                            let right = group[i % 4].frac;
+                            (if i < 4 { self.dx - right } else { right }) as u8
+                        });
+                        (start, vld1_u8(taps.as_ptr()), vld1_u8(weights.as_ptr()))
+                    };
+                    let top = vld1q_u8(a.as_ptr().add(start));
+                    let bottom = vld1q_u8(b.as_ptr().add(start));
+                    [0, 1, 2].map(|c| {
+                        let index = vadd_u8(indices, vdup_n_u8(c));
+                        let row = |v| {
+                            let pair = vmull_u8(vqtbl1_u8(v, index), wx);
+                            vadd_u16(vget_low_u16(pair), vget_high_u16(pair))
+                        };
+                        // Horizontal sums are at most 255², vertical at most 255³.
+                        let t = vmull_n_u16(row(top), self.dy as u16 - wy);
+                        vmlal_n_u16(t, row(bottom), wy)
+                    })
                 };
+                let codes = codes(pixels, wide);
                 let pair = |high: bool, sums: [uint32x2_t; 3]| {
                     let mut base = [0, 1, 2].map(|c| {
                         let v = codes[c];
