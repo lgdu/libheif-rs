@@ -35,6 +35,8 @@ struct Allocator {
 }
 
 unsafe extern "C" {
+    fn de265_init() -> c_int;
+    fn de265_free() -> c_int;
     fn de265_get_version_number() -> u32;
     fn de265_set_image_allocation_functions(ctx: Context, api: *mut Allocator, user: *mut c_void);
     fn de265_get_default_image_allocation_functions() -> *const Allocator;
@@ -264,7 +266,35 @@ unsafe fn compact(mut bytes: Vec<u8>, planes: [Rows; 3]) -> Vec<u8> {
     bytes
 }
 
-pub(crate) fn decode(
+// Each decoder takes its own reference to libde265's global lookup tables.
+// Keep one extra reference across the gap between the two decoder lifetimes,
+// avoiding a second initialization without keeping either decoder alive.
+struct Library<'a>(Option<&'a mut Timing>);
+
+impl Drop for Library<'_> {
+    fn drop(&mut self) {
+        // SAFETY: constructed only after a successful explicit de265_init.
+        // Both decoder contexts are dropped before releasing this reference.
+        native(&mut self.0, || unsafe { de265_free() });
+    }
+}
+
+pub(crate) fn decode_pair(
+    color: PrimaryItem<'_>,
+    alpha: PrimaryItem<'_>,
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+) -> Result<(PlanarImage, PlanarImage), DecodeError> {
+    // SAFETY: libde265 permits nested initialization and pairs each
+    // successful call with one free, including on early return or panic.
+    super::check(native(&mut timing, || unsafe { de265_init() }))?;
+    let mut library = Library(timing);
+    let color = decode(color, threads, library.0.as_deref_mut())?;
+    let alpha = decode(alpha, threads, library.0.as_deref_mut())?;
+    Ok((color, alpha))
+}
+
+fn decode(
     item: PrimaryItem<'_>,
     threads: u32,
     mut timing: Option<&mut Timing>,

@@ -281,16 +281,7 @@ fn prepare_coded<'a>(
     Ok((decoder, display, format))
 }
 
-fn owned_frames(
-    color: PrimaryItem<'_>,
-    alpha: PrimaryItem<'_>,
-    threads: u32,
-    mut timing: Option<&mut native::Timing>,
-) -> Result<(PlanarImage, PlanarImage), DecodeError> {
-    let color = native::owned::decode(color, threads, timing.as_deref_mut())?;
-    let alpha = native::owned::decode(alpha, threads, timing)?;
-    Ok((color, alpha))
-}
+use native::owned::decode_pair as owned_frames;
 
 /// Private interface for the isolated measurement process.
 #[cfg(feature = "bench")]
