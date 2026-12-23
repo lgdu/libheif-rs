@@ -67,7 +67,7 @@ def arguments():
     parser.add_argument("--pattern", choices=["gradient", "noise", "limited"], default="gradient",
                         help="synthetic gradient/checkerboard, seeded RGB noise or limited BT.709 gradient")
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--core-only", action="store_true", help="libheif self time and live heap (default)")
+    scope.add_argument("--core-only", action="store_true", help="libheif self time and peak working heap excluding final output (default)")
     scope.add_argument("--compare-rust", action="store_true",
                        help="paired HEIC/AVIF decode or encode (default avif-decode)")
     scope.add_argument("--end-to-end", action="store_true", help="diagnostic wall time and process RSS")
@@ -657,6 +657,12 @@ def benchmark_sample(args, path, sample_id, results):
                     record(decode, fixture, size)
 
 
+def excluded_bytes_label(samples):
+    """Only display one deduction when all outputs agree on its size."""
+    values = {trial["excluded_output_bytes"] for sample in samples for trial in sample["runs"]}
+    return str(values.pop()) if len(values) == 1 else "varies"
+
+
 def summarize(samples):
     core = "core_ns" in samples[0]["runs"][0]
     key = "core_ns" if core else "elapsed_ns"
@@ -937,12 +943,13 @@ def main():
         json.dump(report, out, indent=2, allow_nan=False)
         out.write("\n")
     if args.core_only:
-        print("Memory target excludes the final output payload. Total heap includes it where owned.")
+        print("Both sides exclude final output payloads from working heap. Total heap includes owned outputs.")
         print(f"{'case':14} {'images':>6} {'core ms':>12} {'working B':>13} {'goal ms':>12}"
-              f" {'goal B':>13} {'total heap B':>13}")
+              f" {'goal B':>13} {'total heap B':>13} {'excluded B':>13}")
         for case, s in summary.items():
             print(f"{case:14} {s['samples']:6d} {s['core_total_ms']:12.3f} {s['working_peak_bytes']:13d}"
-                  f" {s['target_core_ms']:12.3f} {s['target_working_peak_bytes']:13d} {s['core_peak_bytes']:13d}")
+                  f" {s['target_core_ms']:12.3f} {s['target_working_peak_bytes']:13d} {s['core_peak_bytes']:13d}"
+                  f" {excluded_bytes_label(report['measurements'][case]):>13}")
     else:
         print(f"{'case':14} {'images':>6} {'total ms':>12} {'p50 ms':>12} {'p95 ms':>12} {'peak MiB':>12}")
         for case, s in summary.items():
@@ -952,7 +959,8 @@ def main():
         for case, rust in report["rust"]["summary"].items():
             fmt = case.split("-")[0].upper()
             print(f"Rust {fmt:9} {rust['samples']:6d} {rust['core_total_ms']:12.3f}"
-                  f" {rust['working_peak_bytes']:13d} {'':26} {rust['core_peak_bytes']:13d}")
+                  f" {rust['working_peak_bytes']:13d} {'':26} {rust['core_peak_bytes']:13d}"
+                  f" {excluded_bytes_label(report['rust']['measurements'][case]):>13}")
         for case, comparison in report["comparison"].items():
             if case in RUST_ENCODERS:
                 checked = ", ".join(report["verified"][:-3])

@@ -31,6 +31,8 @@ required-features = ["bench", "encode"]
 
 [[example]]
 name = "avif-worker"
+# Run the common Rust heap meter tests once during workspace tests.
+test = true
 required-features = ["bench"]
 
 [lints.rust]

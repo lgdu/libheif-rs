@@ -19,6 +19,14 @@ class WorkingHeapProtocol(unittest.TestCase):
         with patch.object(run, "invoke", return_value=f"{counters} 9 7 189 1000 0 0 0 128"):
             return run.once(args, "avif-decode", BytesIO(), (9, 7), mode=mode)[1]
 
+    def test_exclusions_in_the_cli(self):
+        def sample(n):
+            return {"runs": [{"excluded_output_bytes": n}] * 2}
+
+        self.assertEqual(run.excluded_bytes_label([sample(0)]), "0")
+        self.assertEqual(run.excluded_bytes_label([sample(189)] * 2), "189")
+        self.assertEqual(run.excluded_bytes_label([sample(189), sample(192)]), "varies")
+
     def test_working_peak_can_precede_output_allocation(self):
         # 120 temporary bytes, then just 30 remain live when output is allocated.
         for rust in (False, True):
