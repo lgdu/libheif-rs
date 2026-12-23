@@ -15,3 +15,7 @@ heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }
 [[bin]]
 name = "grid-check"
 path = "worker.rs"
+
+[[bin]]
+name = "grid-native"
+path = "native.rs"

@@ -9,23 +9,34 @@ use heif_core::{ImageIndex, PrimaryItem};
 // Keep the ordinary opaque primary path allocation-free. Only explicit
 // selection or an attached auxiliary needs an index. Never discard alpha
 // through an entry point that cannot return the coverage plane.
-pub(super) fn opaque_item(data: &[u8], id: Option<u32>) -> Result<PrimaryItem<'_>, DecodeError> {
-    use DecodeError::Container;
+pub(super) fn opaque_image(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+) -> Result<heif_core::PrimaryImage<'_>, DecodeError> {
+    use DecodeError::{Container, Invalid};
+    use heif_core::PrimaryImage;
+    if !(1..=64).contains(&threads) {
+        return Err(Invalid("thread count"));
+    }
+    check_brand(data)?;
     let (index, item) = match id {
         Some(id) => {
             let index = ImageIndex::parse(data).map_err(Container)?;
+            if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
+                return Ok(PrimaryImage::Grid(index.grid().map_err(Container)?));
+            }
             let item = index.resolve(id).map_err(Container)?;
             (index, item)
         }
-        None => {
-            let item = PrimaryItem::parse(data).map_err(Container)?;
-            if !item.has_auxiliary {
-                return Ok(item);
+        None => match PrimaryImage::parse(data).map_err(Container)? {
+            PrimaryImage::Coded(item) if item.has_auxiliary => {
+                (ImageIndex::parse(data).map_err(Container)?, item)
             }
-            (ImageIndex::parse(data).map_err(Container)?, item)
-        }
+            image => return Ok(image),
+        },
     };
-    check_opaque(&index, item)
+    Ok(PrimaryImage::Coded(check_opaque(&index, item)?))
 }
 
 pub(super) fn check_opaque<'a>(
@@ -193,9 +204,15 @@ fn owned_alpha(
     data: &[u8],
     id: Option<u32>,
     threads: u32,
-    timing: Option<&mut Timing>,
+    mut timing: Option<&mut Timing>,
 ) -> Result<AlphaImage, DecodeError> {
-    let (color, mask, premultiplied) = alpha_items(&alpha_index(data, threads)?, id)?;
+    let index = alpha_index(data, threads)?;
+    if let Some((color, mask, prem)) =
+        crate::alpha_grid::planar(&index, id, threads, timing.as_deref_mut())?
+    {
+        return crate::alpha_grid::pack_planar(color, mask, prem);
+    }
+    let (color, mask, premultiplied) = alpha_items(&index, id)?;
     let Some(mask) = mask else {
         // Preserve the primary picture's errors even if coverage is missing.
         with_coded(color, threads, timing, |_| ())?;
@@ -357,11 +374,32 @@ fn with_native_alpha<T>(
     data: &[u8],
     id: Option<u32>,
     threads: u32,
-    timing: Option<&mut Timing>,
+    mut timing: Option<&mut Timing>,
     consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
 ) -> Result<T, DecodeError> {
+    let index = alpha_index(data, threads)?;
+    if let Some((color, mask, prem)) =
+        crate::alpha_grid::planar(&index, id, threads, timing.as_deref_mut())?
+    {
+        use crate::{Format, grid::chroma::Native};
+        let format = match mask.format.bit_depth() {
+            8 => Format::I400,
+            10 => Format::I400p10,
+            12 => Format::I400p12,
+            _ => return Err(DecodeError::Invalid("grid alpha depth")),
+        };
+        let mask = Native::new(PlanarImage {
+            width: mask.width,
+            height: mask.height,
+            source_color: mask.color,
+            bytes: mask.bytes,
+            format,
+        });
+        let color = Native::new(color);
+        return Ok(consume(color.view(), mask.view(), prem));
+    }
     with_alpha(
-        alpha_index(data, threads)?,
+        index,
         id,
         threads,
         timing,

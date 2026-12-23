@@ -2,7 +2,7 @@
 //! Random access to a primary grid. Retain item metadata across requests.
 use super::{
     Band, Canvas, Invalid, Limit, MAX_PIXELS, Result, Target, Transform, Unsupported, canvas_bytes,
-    check_depths, grid_format, render_grid, tile_format,
+    check_depths, grid_format, planar, render_grid, tile_format,
 };
 use crate::{
     AlphaPrecision, DecodeError::Container, Image, RgbaImage, WideFormat, WideImage, alpha_grid,
@@ -23,28 +23,61 @@ pub struct GridTiling {
     pub tile_height: u32,
     pub image_width: u32,
     pub image_height: u32,
-    /// libheif 1.23.7 reports the visible width of a partial first column,
-    /// or zero when the column is complete. The actual left crop is the
-    /// complement of a nonzero value within the tile.
+    /// libheif 1.23.7 reports the visible remainder of a partial first
+    /// column, plus any aperture offsets. Use [Self::visible_crop] for
+    /// pixel coordinates, including when a crop hides complete tiles.
     pub left_offset: u32,
     /// As for [`Self::left_offset`], along the vertical axis.
     pub top_offset: u32,
+    // Visible window in the padded, display-oriented tile lattice. Kept
+    // separate from libheif's reported offsets, which can exceed one tile.
+    visible: (u32, u32, u32, u32),
 }
 
 impl GridTiling {
     fn from_grid(grid: &Grid<'_>, t: Transform) -> Result<Self> {
-        let first = grid.tiles.first().ok_or(Invalid("empty grid"))?;
-        let check = |w: u32, h: u32| {
-            if t.transpose { (h, w) } else { (w, h) }
-        };
-        let (columns, rows) = check(grid.columns, grid.rows);
-        let (tile_width, tile_height) = check(first.width, first.height);
-        let (image_width, image_height) = check(grid.width, grid.height);
-        if tile_width == 0
-            || tile_height == 0
-            || tile_width.checked_mul(tile_height).ok_or(Limit)? > MAX_PIXELS
-        {
+        let (tw, th) = grid.tile_dimensions().map_err(Container)?;
+        if tw.checked_mul(th).ok_or(Limit)? > MAX_PIXELS {
             return Err(Limit);
+        }
+        let axes = |x, y| if t.transpose { (y, x) } else { (x, y) };
+        let (columns, rows) = axes(grid.columns, grid.rows);
+        let (tile_width, tile_height) = axes(tw, th);
+        let (image_width, image_height) = axes(grid.width, grid.height);
+
+        // Track true padding and libheif 1.23.7's public tiling fields in
+        // parallel. The latter use remainders and inclusive crop endpoints,
+        // while pixel placement requires distances to the four outer edges.
+        let mut offsets = [0, 0, grid.width % tw, grid.height % th];
+        let mut margins = [0, 0, (tw - offsets[2]) % tw, (th - offsets[3]) % th];
+        let (mut w, mut h) = (grid.width, grid.height);
+        let mut visible = (w, h);
+        for pos in 0..=grid.orientation.len() {
+            if let Some(clap) = grid.clean_aperture.filter(|_| pos == grid.crop_index) {
+                let (x, y, cw, ch) = heif_core::grid_crop(w, h, clap).map_err(Container)?;
+                visible = (cw, ch);
+                for (slot, extra) in offsets.iter_mut().zip([x, y, x + cw - 1, y + ch - 1]) {
+                    *slot = slot.checked_add(extra).ok_or(Limit)?;
+                }
+                for (slot, extra) in margins.iter_mut().zip([x, y, w - x - cw, h - y - ch]) {
+                    *slot = slot.checked_add(extra).ok_or(Limit)?;
+                }
+            }
+            let Some(op) = grid.orientation.get(pos) else {
+                break;
+            };
+            use heif_core::Orientation::{Mirror, Rotate};
+            if matches!(op, Rotate(1 | 3)) {
+                (w, h) = (h, w);
+                visible = (visible.1, visible.0);
+            }
+            for sides in [&mut margins, &mut offsets] {
+                match *op {
+                    Rotate(turn) => sides.rotate_left(usize::from(turn) % 4),
+                    Mirror(0) => sides.swap(1, 3),
+                    Mirror(_) => sides.swap(0, 2),
+                }
+            }
         }
         Ok(Self {
             columns,
@@ -53,61 +86,67 @@ impl GridTiling {
             tile_height,
             image_width,
             image_height,
-            left_offset: if t.flip_x {
-                image_width % tile_width
-            } else {
-                0
-            },
-            top_offset: if t.flip_y {
-                image_height % tile_height
-            } else {
-                0
-            },
+            left_offset: offsets[0],
+            top_offset: offsets[1],
+            visible: (margins[0], margins[1], visible.0, visible.1),
         })
+    }
+
+    /// Size after all parent transforms. As in libheif's tiling query,
+    /// `image_width` and `image_height` exclude the effect of a parent clap.
+    pub fn visible_size(self) -> (u32, u32) {
+        (self.visible.2, self.visible.3)
     }
 
     fn contains(self, x: u32, y: u32) -> bool {
         x < self.columns && y < self.rows
     }
 
-    /// (x, y, width, height) of the visible tile in the image. Adjacent
-    /// rectangles meet without gaps, even for rotated partial edge tiles.
-    pub fn visible_rect(self, x: u32, y: u32) -> Option<(u32, u32, u32, u32)> {
+    fn intersect(self, x: u32, y: u32, local: bool) -> Option<(u32, u32, u32, u32)> {
         if !self.contains(x, y) {
             return None;
         }
-        let axis = |i: u32, span: u32, first: u32, size: u32| {
-            let first = if first == 0 { span } else { first };
-            if first > span || first == 0 {
-                return None;
-            }
-            if i == 0 {
-                return Some((0, first.min(size)));
-            }
-            let start = (i - 1).checked_mul(span)?.checked_add(first)?;
-            (start < size).then(|| (start, span.min(size - start)))
+        let axis = |index: u32, span: u32, origin: u32, size: u32| {
+            let start = index.checked_mul(span)?;
+            let lo = start.max(origin);
+            let hi = start.checked_add(span)?.min(origin.checked_add(size)?);
+            (lo < hi).then(|| (lo - if local { start } else { origin }, hi - lo))
         };
-        let (x, w) = axis(x, self.tile_width, self.left_offset, self.image_width)?;
-        let (y, h) = axis(y, self.tile_height, self.top_offset, self.image_height)?;
-        Some((x, y, w, h))
+        let (l, t, w, h) = self.visible;
+        let (x, width) = axis(x, self.tile_width, l, w)?;
+        let (y, height) = axis(y, self.tile_height, t, h)?;
+        Some((x, y, width, height))
     }
 
-    /// (x, y, width, height) to keep **inside** the returned full tile.
-    /// The visible decode methods apply this crop during conversion.
-    pub fn visible_crop(self, x: u32, y: u32) -> Option<(u32, u32, u32, u32)> {
-        let (_, _, w, h) = self.visible_rect(x, y)?;
-        let left = if x == 0 && self.left_offset != 0 {
-            self.tile_width - w
-        } else {
-            0
-        };
-        let top = if y == 0 && self.top_offset != 0 {
-            self.tile_height - h
-        } else {
-            0
-        };
-        Some((left, top, w, h))
+    /// (x, y, width, height) in the visible canvas. Returns None for
+    /// out-of-range indices or a tile fully outside the clean aperture.
+    pub fn visible_rect(self, x: u32, y: u32) -> Option<(u32, u32, u32, u32)> {
+        self.intersect(x, y, false)
     }
+
+    /// (x, y, width, height) inside the full tile, or None when invisible.
+    pub fn visible_crop(self, x: u32, y: u32) -> Option<(u32, u32, u32, u32)> {
+        self.intersect(x, y, true)
+    }
+}
+
+// Crop after converting a full tile so an odd clip origin cannot change
+// the colour of the retained pixels. Row destinations never follow sources.
+fn crop_packed(mut output: Output, (x, y, w, h): (u32, u32, u32, u32)) -> Result<Output> {
+    let (width, height) = (output.width, output.height);
+    if x + w > width || y + h > height || width == 0 || height == 0 {
+        return Err(Invalid("tile crop"));
+    }
+    let bpp = output.bytes.len() / (width as usize * height as usize);
+    let pitch = w as usize * bpp;
+    for row in 0..h as usize {
+        let start = ((row + y as usize) * width as usize + x as usize) * bpp;
+        output.bytes.copy_within(start..start + pitch, row * pitch);
+    }
+    output.width = w;
+    output.height = h;
+    output.bytes.truncate(h as usize * pitch);
+    Ok(output)
 }
 
 struct Plane<'a> {
@@ -118,9 +157,6 @@ struct Plane<'a> {
 
 impl<'a> Plane<'a> {
     fn new(grid: Grid<'a>) -> Result<Self> {
-        if grid.clean_aperture.is_some() || grid.tiles.iter().any(|t| t.has_transform) {
-            return Err(Unsupported("grid aperture or transformed tile"));
-        }
         let transform = Transform::new(&grid.orientation);
         let tiling = GridTiling::from_grid(&grid, transform)?;
         Ok(Self {
@@ -130,7 +166,7 @@ impl<'a> Plane<'a> {
         })
     }
 
-    fn item(&self, x: u32, y: u32) -> Result<&PrimaryItem<'a>> {
+    fn index(&self, x: u32, y: u32) -> Result<usize> {
         if !self.tiling.contains(x, y) {
             return Err(Invalid("grid tile index"));
         }
@@ -149,9 +185,41 @@ impl<'a> Plane<'a> {
         } else {
             (x, y)
         };
+        Ok((row * self.grid.columns + column) as usize)
+    }
+
+    fn item(&self, x: u32, y: u32) -> Result<&PrimaryItem<'_>> {
         self.grid
-            .tile(column, row)
+            .tiles
+            .get(self.index(x, y)?)
             .ok_or(Invalid("grid tile index"))
+    }
+
+    fn planar(&self, at: Request) -> Result<crate::PlanarImage> {
+        if at.whole {
+            return planar::assemble(&self.grid, 1, None);
+        }
+        let i = self.index(at.x, at.y)?;
+        check_depths(&self.grid, tile_format(&self.grid.tiles[i])?)?;
+        let image = planar::tile(&self.grid, i)?;
+        if !at.clip {
+            return Ok(image);
+        }
+        let (x, y, w, h) = self
+            .tiling
+            .visible_crop(at.x, at.y)
+            .ok_or(Invalid("tile outside aperture"))?;
+        if (image.width, image.height) != (self.tiling.tile_width, self.tiling.tile_height) {
+            return Err(Invalid("tile dimensions"));
+        }
+        if (image.width, image.height) == (w, h) {
+            return Ok(image);
+        }
+        let clipped = image.crop(x, image.width - x - w, y, image.height - y - h)?;
+        if clipped.format != image.format && !clipped.source_color.full_range {
+            return super::chroma::full_range(clipped);
+        }
+        Ok(clipped)
     }
 
     fn render(&self, at: Request, target: Target<'_>) -> Result<Output> {
@@ -159,9 +227,28 @@ impl<'a> Plane<'a> {
             return render_grid(&self.grid, 1, None, target);
         }
         let item = self.item(at.x, at.y)?;
-        // In particular, HEVC validation walks the coded NAL units. Only
-        // inspect the requested tile, so a bad neighbour remains isolated.
+        // Inspect only the selected tile, isolating bad neighbouring packets.
         let format = tile_format(item)?;
+        if item.has_transform
+            || self.grid.clean_aperture.is_some()
+            || super::chroma::needs_full_chroma(
+                item.width,
+                item.height,
+                format,
+                &self.grid.orientation,
+            )
+        {
+            let full = self.planar(Request { clip: false, ..at })?;
+            let output = planar::render(full, target)?;
+            if !at.clip {
+                return Ok(output);
+            }
+            let crop = self
+                .tiling
+                .visible_crop(at.x, at.y)
+                .ok_or(Invalid("tile outside aperture"))?;
+            return crop_packed(output, crop);
+        }
         check_depths(&self.grid, format)?;
         let bpp = match target {
             Target::Rgb => 3,
@@ -244,8 +331,7 @@ impl<'a> GridDecoder<'a> {
             return Err(Unsupported("grid tile codec"));
         }
         if !process_transformations {
-            grid.orientation.clear();
-            grid.clean_aperture = None;
+            grid.ignore_transformations().map_err(Container)?;
         }
         let mut shared_alpha = false;
         let alpha = if grid.has_alpha {
@@ -287,11 +373,13 @@ impl<'a> GridDecoder<'a> {
             GridTiling {
                 rows: 1,
                 columns: 1,
-                tile_width: t.image_width,
-                tile_height: t.image_height,
+                tile_width: t.visible.2,
+                tile_height: t.visible.3,
+                image_width: t.visible.2,
+                image_height: t.visible.3,
+                visible: (0, 0, t.visible.2, t.visible.3),
                 top_offset: 0,
                 left_offset: 0,
-                ..t
             }
         } else {
             t
@@ -322,6 +410,9 @@ impl<'a> GridDecoder<'a> {
         if !self.tiling().contains(x, y) {
             return Err(Invalid("grid tile index"));
         }
+        if clip && self.tiling().visible_rect(x, y).is_none() {
+            return Err(Invalid("tile outside aperture"));
+        }
         Ok(Request {
             x,
             y,
@@ -347,17 +438,82 @@ impl<'a> GridDecoder<'a> {
             .transpose()
     }
 
-    /// Decode the entire opaque 8-bit grid in libheif 1.23.7's conversion
-    /// order. For certain transforms of subsampled images, including a
-    /// mirror on an odd 4:2:0 canvas, libheif bilinearly upsamples chroma
-    /// across tile boundaries before transforming the assembled image.
-    /// This can require extra full-size buffers and differ from stitching
-    /// independent tiles, even when every full tile matches libheif.
+    /// Apply the parent's transformations after assembling the native
+    /// samples. This lets a bilinear chroma filter span tile boundaries.
+    /// RGB8 conversion follows libheif even for 10/12-bit inputs.
     pub fn decode_rgb_like_libheif(&self) -> Result<Image> {
+        let grid = &self.color.grid;
+        // Keep the direct strip renderer for grids where conversion and
+        // orientation commute. Avoid allocating a second camera-sized image.
+        if grid.clean_aperture.is_none()
+            && !self.has_alpha()
+            && !grid.tiles.iter().any(|t| t.has_transform)
+        {
+            let format = grid_format(grid)?;
+            if !super::chroma::needs_full_chroma(grid.width, grid.height, format, &grid.orientation)
+            {
+                return Ok(render_grid(grid, 1, None, Target::Rgb)?.into_rgb());
+            }
+        }
+        let image = self.decode_planar()?;
+        Ok(planar::render(image, Target::Rgb)?.into_rgb())
+    }
+
+    /// Whole-image conversion with cross-tile interpolation, retaining
+    /// 10/12-bit precision. The input must be opaque.
+    pub fn decode_wide_like_libheif(&self, format: WideFormat) -> Result<WideImage> {
+        let image = self.decode_planar()?;
+        alpha_grid::pack_wide(
+            planar::render(image, Target::Wide(format))?,
+            None,
+            format,
+            AlphaPrecision::Libheif,
+        )
+    }
+
+    /// Whole opaque image. A crop or orientation that changes the chroma
+    /// phase can promote subsampled planes to 4:4:4, preserving bit depth.
+    pub fn decode_planar(&self) -> Result<crate::PlanarImage> {
         if self.has_alpha() {
             return Err(Unsupported("auxiliary alpha image"));
         }
-        super::chroma::display(&self.color.grid)
+        planar::assemble(&self.color.grid, 1, None)
+    }
+
+    /// Return one opaque tile with all its native samples, including padding.
+    pub fn decode_tile_planar(&self, x: u32, y: u32) -> Result<crate::PlanarImage> {
+        if self.has_alpha() {
+            return Err(Unsupported("auxiliary alpha image"));
+        }
+        self.color.planar(self.request(x, y, false)?)
+    }
+
+    /// Return the visible part of one opaque tile. Interpolation is local
+    /// to this tile. Use [Self::decode_planar] for cross-tile filtering.
+    pub fn decode_visible_tile_planar(&self, x: u32, y: u32) -> Result<crate::PlanarImage> {
+        if self.has_alpha() {
+            return Err(Unsupported("auxiliary alpha image"));
+        }
+        self.color.planar(self.request(x, y, true)?)
+    }
+
+    /// Return native colour and coverage for one full transparent tile.
+    pub fn decode_tile_planar_with_alpha(&self, x: u32, y: u32) -> Result<crate::AlphaImage> {
+        self.planar_alpha(self.request(x, y, false)?)
+    }
+
+    /// Return the visible part of one transparent tile at both original depths.
+    pub fn decode_visible_tile_planar_with_alpha(
+        &self,
+        x: u32,
+        y: u32,
+    ) -> Result<crate::AlphaImage> {
+        self.planar_alpha(self.request(x, y, true)?)
+    }
+
+    fn planar_alpha(&self, at: Request) -> Result<crate::AlphaImage> {
+        let mask = self.mask(at)?.ok_or(Unsupported("missing alpha image"))?;
+        alpha_grid::pack_planar(self.color.planar(at)?, mask, self.premultiplied)
     }
 
     /// Decode an opaque tile to RGB8, retaining any edge padding.

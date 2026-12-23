@@ -466,6 +466,54 @@ class MatrixTests(unittest.TestCase):
             elif case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
                 self.assertEqual(case.implementation, "未移植")
 
+    def test_grid_native_planes_and_transforms(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for feature, term in (("HEIC 裁剪", "grid_crop"), ("AVIF 裁剪", "grid_crop"),
+                              ("独立图块", "decode_tile_planar"), ("网格编码", "encode_grid_planar"),
+                              ("网格解码", "decode_wide_like_libheif")):
+            row = features[feature]
+            self.assertIn(term, row.gap)
+            self.assertIn("docs/grid-native.csv", row.evidence.split())
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        for line in (47, 58, 70):
+            row = cases[f"tests/clap_zero_size.cc#L{line}"]
+            self.assertEqual((row.implementation, row.verification), ("已移植", "已验证"))
+            self.assertIn("crates/heif-core/tests/items/grid.rs", row.evidence.split())
+
+        def read(name):
+            with (ROOT / "docs" / name).open(newline="") as f:
+                return list(csv.DictReader(f))
+
+        opaque = read("grid-native.csv")
+        alpha = read("grid-native-alpha.csv")
+        for data, count, tiles in ((opaque, 300, 1232), (alpha, 12, 48)):
+            self.assertEqual(len(data), count)
+            self.assertEqual(sum(int(r["tiles"]) for r in data), tiles)
+            for row in data:
+                for field in ("layout_and_ids_equal", "planes_equal", "full_tiles_equal", "clipped_tiles_equal"):
+                    self.assertEqual(row[field], "True", row)
+                self.assertEqual(int(row["tiles"]), int(row["columns"]) * int(row["rows"]))
+        self.assertEqual(len({(r["codec"], r["variant"], r["source"], r["bits"], r["transfer"])
+                              for r in opaque}), 300)
+        self.assertEqual(sum(r["wide_equal"] == "True" for r in opaque), 204)
+        self.assertEqual(sum(r["bits"] != "8" and r["source"] != r["output"] for r in opaque), 76)
+        for row in opaque:
+            self.assertEqual(row["rgb8_equal"], "True")
+            self.assertEqual(row["wide_equal"], "" if row["bits"] == "8" else "True")
+            self.assertEqual(row["source_equal"], "True" if row["variant"] in ("plain", "incremental") else "")
+        self.assertEqual(sum(r["bits"] != r["alpha_bits"] for r in alpha), 8)
+        self.assertEqual(sum(r["premultiplied"] == "True" for r in alpha), 6)
+        self.assertTrue(all(r["source_equal"] == r["association_equal"] == "True" for r in alpha))
+        public = read("grid-native-official.csv")
+        self.assertCountEqual([(r["repository"], r["path"]) for r in public],
+                              [(r["mode"], r["path"]) for r in read("grid-official.csv")])
+        self.assertEqual(sum(bool(r["alpha_bits"]) for r in public), 5)
+        for row in public:
+            self.assertEqual(row["planes_equal"], "True")
+            self.assertEqual(row["threads_1_4_equal"], "True")
+            self.assertEqual(row["alpha_equal"], "True" if row["alpha_bits"] else "")
+
     def test_random_grid_queries_and_writes(self):
         features = {r.name: r for r in self.tables["features"]}
         tiles = features["独立图块"]

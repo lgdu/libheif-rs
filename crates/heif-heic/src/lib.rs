@@ -7,6 +7,11 @@
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
 //! requested bit depth. No libheif linkage is required.
 //!
+//! [`GridDecoder`] supports native tiles, ordered clean apertures and child
+//! transforms. The `encode` feature adds `encode_grid_planar` and
+//! `encode_grid_planar_with_alpha`. Planar output preserves sample depth,
+//! with 4:4:4 promotion where a transform cannot preserve chroma phase.
+//!
 //! RGB and plain planar entry points reject stored alpha. Depth and other
 //! auxiliary images alone do not affect coverage. Use [`decode_depth`] for
 //! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
@@ -52,12 +57,12 @@ mod thumbnail;
 #[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, GridEncodeOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions,
-    IsoGainInput, derive_iso_gain_map, encode, encode_grid, encode_grid_rgba,
-    encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
-    encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
-    planar_input_capacity,
+    IsoGainInput, derive_iso_gain_map, encode, encode_grid, encode_grid_planar,
+    encode_grid_planar_with_alpha, encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
+    encode_planar_with_threads, encode_with_threads, planar_input_capacity,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
@@ -154,13 +159,13 @@ pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
 
 /// Decode a selected image by ID, retaining native precision and sampling.
 pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeError> {
-    Ok(with_selected(data, Some(id), 1, None, |picture| picture.render(true))??.into_planar())
+    Ok(grid::planar::owned(data, Some(id), 1, None)?.into_planar())
 }
 
 /// Decode with an explicit thread budget (1 to 64). For an opaque primary
 /// grid the budget controls concurrent tiles, with one codec worker per tile.
 /// RGB8 supports one level of uniform HEVC tiles, edge clipping, rotation and
-/// mirroring. Transforms on individual tiles and grid apertures are unsupported.
+/// mirroring, clean apertures and individual tile transforms.
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
     Ok(run(data, threads, false, None)?.into_rgb())
 }
@@ -224,7 +229,7 @@ pub fn decode_planar_with_threads(data: &[u8], threads: u32) -> Result<PlanarIma
 
 /// Decode into a reusable slice with one libde265 worker thread. The output
 /// matches [`decode_planar`] byte for byte, including little-endian 10- and
-/// 12-bit samples. Visible rows are copied directly from the decoder picture.
+/// 12-bit samples. Coded pictures copy directly from the decoder. A grid first assembles its native planes.
 ///
 /// Only the first [`PlanarInfo::byte_len`] bytes are written. Use
 /// [`PlanarInfo::required_bytes`] for known visible dimensions and format.
@@ -249,10 +254,8 @@ fn run_into(
     threads: u32,
     timing: Option<&mut native::Timing>,
 ) -> Result<PlanarInfo, DecodeError> {
-    with_picture(data, threads, timing, |picture| {
-        picture.view().copy_into(output)
-    })?
-    .map_err(DecodeError::from)
+    grid::planar::visit(data, threads, timing, |view| view.copy_into(output))?
+        .map_err(DecodeError::from)
 }
 
 /// Borrow the visible libde265 rows during a single callback, without
@@ -277,12 +280,13 @@ pub fn with_decoded_planes<T>(
 
 /// Like [`with_decoded_planes`], with a decoder thread budget (1 to 64).
 /// The callback remains synchronous and runs on the calling thread.
+/// For a Grid the rows borrow an assembled, transformed planar canvas.
 pub fn with_decoded_planes_with_threads<T>(
     data: &[u8],
     threads: u32,
     f: impl FnOnce(PlaneView<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_picture(data, threads, None, |picture| f(picture.view()))
+    grid::planar::visit(data, threads, None, f)
 }
 
 fn run(
@@ -292,7 +296,7 @@ fn run(
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
     if planar {
-        with_picture(data, threads, timing, |picture| picture.render(true))?
+        grid::planar::owned(data, None, threads, timing)
     } else {
         rgb(data, None, threads, timing)
     }
@@ -304,52 +308,11 @@ fn rgb(
     threads: u32,
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
-    use DecodeError::{Container, Invalid};
-    if !(1..=64).contains(&threads) {
-        return Err(Invalid("thread count"));
-    }
-    check_brand(data)?;
-    let item = if let Some(id) = id {
-        let index = ImageIndex::parse(data).map_err(Container)?;
-        if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
-            return grid::decode(index.grid().map_err(Container)?, threads, timing);
-        }
-        rgba::check_opaque(&index, index.resolve(id).map_err(Container)?)?
-    } else {
-        match PrimaryImage::parse(data).map_err(Container)? {
-            PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
-            PrimaryImage::Coded(item) if item.has_auxiliary => {
-                rgba::check_opaque(&ImageIndex::parse(data).map_err(Container)?, item)?
-            }
-            PrimaryImage::Coded(item) => item,
-        }
+    let item = match rgba::opaque_image(data, id, threads)? {
+        PrimaryImage::Grid(grid) => return grid::decode(grid, threads, timing),
+        PrimaryImage::Coded(item) => item,
     };
     with_coded(item, threads, timing, |picture| picture.render(false))?
-}
-
-fn with_picture<T>(
-    data: &[u8],
-    threads: u32,
-    timing: Option<&mut native::Timing>,
-    consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
-) -> Result<T, DecodeError> {
-    with_selected(data, None, threads, timing, consume)
-}
-
-fn with_selected<T>(
-    data: &[u8],
-    id: Option<u32>,
-    threads: u32,
-    timing: Option<&mut native::Timing>,
-    consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
-) -> Result<T, DecodeError> {
-    use DecodeError::*;
-    if !(1..=64).contains(&threads) {
-        return Err(Invalid("thread count"));
-    }
-    check_brand(data)?;
-    let item = rgba::opaque_item(data, id)?;
-    with_coded(item, threads, timing, consume)
 }
 
 fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
@@ -399,7 +362,7 @@ fn iso_base<'a>(index: &ImageIndex<'a>) -> Result<heif_core::Grid<'a>, DecodeErr
 
 // A single coded input is presented as a synthetic one-tile grid. Move
 // its crop back onto the decoder view so width and height describe the
-// visible canvas before rotation. Real grid apertures remain unsupported.
+// visible canvas before rotation. Real grid apertures are applied after assembly.
 fn apply_coded_aperture(
     index: &ImageIndex<'_>,
     grid: &mut heif_core::Grid<'_>,
@@ -486,6 +449,6 @@ pub mod bench {
         timer: Option<&mut Timing>,
         f: impl FnOnce(PlaneView<'_>) -> T,
     ) -> Result<T, DecodeError> {
-        super::with_picture(data, threads, timer, |picture| f(picture.view()))
+        super::grid::planar::visit(data, threads, timer, f)
     }
 }

@@ -251,6 +251,8 @@ impl<'a> ImageIndex<'a> {
             color: item.color,
             icc_profile: props.icc_profile,
             orientation: props.orientation,
+            crop_index: props.crop_index,
+            tile_transforms: Vec::new(),
             clean_aperture: item.clean_aperture.take(),
             pixel_depths: item.pixel_depths,
             has_auxiliary,
@@ -278,8 +280,10 @@ impl<'a> ImageIndex<'a> {
         if &first.kind == b"av01" {
             let header = av1_header(first)?;
             for tile in &grid.tiles {
-                if tile.has_transform
-                    || av1_header(tile)? != header
+                // Geometry (including the child's own transform) has been
+                // checked by resolve_grid. The packed and planar alpha
+                // paths consume this same layout as the ISO base path.
+                if av1_header(tile)? != header
                     || tile.color != first.color
                     || tile.pixel_depths != first.pixel_depths
                 {

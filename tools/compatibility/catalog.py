@@ -107,8 +107,10 @@ def relate(names, note, file):
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
-TILE_READ = "crates/native/grid/access.rs crates/native/grid/chroma.rs crates/native/grid/access/tests.rs docs/grid-official.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
-TILE_WRITE = "crates/heif-core/src/pair/grid.rs crates/heif-core/tests/pair/grid.rs crates/native/grid_encode.rs crates/native/grid_encode/tests.rs crates/native/grid_builder.rs crates/heif-pixels/src/i420.rs benchmarks/grid/libavif.py benchmarks/grid/libavif.c docs/grid-libavif.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
+GRID_NATIVE = "docs/grid-native.zh-CN.md docs/grid-native.csv docs/grid-native-alpha.csv docs/grid-native-official.csv benchmarks/grid/official.py benchmarks/grid/native.py benchmarks/grid/native.rs benchmarks/grid/reference.cc"
+GRID_GEOMETRY = "crates/heif-core/src/item/grid.rs crates/heif-core/src/item/grid/aperture.rs crates/heif-core/tests/items/grid.rs"
+TILE_READ = GRID_NATIVE + " " + GRID_GEOMETRY + " crates/native/grid/planar.rs benchmarks/grid/photos.py crates/native/grid/access.rs crates/native/grid/chroma.rs crates/native/grid/access/tests.rs docs/grid-official.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
+TILE_WRITE = GRID_NATIVE + " crates/native/grid_encode/planar.rs crates/heif-core/src/pair/grid.rs crates/heif-core/tests/pair/grid.rs crates/native/grid_encode.rs crates/native/grid_encode/tests.rs crates/native/grid_builder.rs crates/heif-pixels/src/i420.rs benchmarks/grid/libavif.py benchmarks/grid/libavif.c docs/grid-libavif.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
 BACKGROUND = "crates/heif-pixels/src/alpha/background.rs crates/heif-pixels/src/alpha/background/native.rs benchmarks/alpha/background.py benchmarks/alpha/background.cc benchmarks/alpha/background.rs docs/alpha-background.csv docs/background.zh-CN.md"
 GRID_INDEX = "crates/heif-core/src/item/grid.rs crates/heif-core/tests/items/grid.rs"
 AVIF_GAIN = "crates/heif-avif/src/lib.rs crates/heif-avif/tests/gain.rs benchmarks/avif-gain/run.py benchmarks/avif-gain/seine.py docs/avif-gain.zh-CN.md"
@@ -267,18 +269,18 @@ relate("context_set_major_brand context_add_compatible_brand",
        "FileType::new 能独立生成品牌。ImageCollection 切换主图后写出对应品牌，ISO 增益图另写 tmap 兼容品牌，不能任意指定品牌",
        "crates/heif-core/src/file_type.rs " + RELATIONSHIPS + " " + ISO_MUX)
 relate("item_get_property_transform_crop_borders",
-       "PrimaryItem 识别变换，独立 HEIC 支持受限 clap。独立 AVIF 支持整数窗口，须先裁剪再旋转或镜像。网格主图尚不支持 clap", "crates/heif-heic/src/aperture.rs crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs " + GRID)
+       "PrimaryItem 识别变换，独立 HEIC 支持受限 clap。独立 AVIF 支持整数窗口，须先裁剪再旋转或镜像。两种格式的网格与子图块按属性顺序执行 clap，grid_crop 返回与画布相交的整数矩形", "crates/heif-heic/src/aperture.rs crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs " + GRID + " " + TILE_READ)
 relate("item_get_transformation_properties item_get_property_transform_rotation_ccw item_get_property_transform_mirror",
-       "Grid::orientation 按关联顺序记录 irot 和 imir。HEIC 与 AVIF Grid 主图、Apple 增益图和 ISO 21496-1 增益图"
-       "各自应用方向变换。独立 AVIF 主图与 Alpha 可由 coded_orientation 分别取得变换顺序。缺通用变换属性查询", "crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs " + GRID + " " + HDR)
+       "Grid::orientation 和 Grid::tile_orientation 分别记录主图和子图块的 irot、imir。crop_index 标记裁剪的执行顺序。HEIC 与 AVIF Grid 主图、Apple 增益图和 ISO 21496-1 增益图"
+       "各自应用方向变换。独立 AVIF 主图与 Alpha 可由 coded_orientation 分别取得变换顺序。缺通用变换属性查询", "crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs " + GRID + " " + TILE_READ + " " + HDR)
 relate("image_handle_get_image_tiling image_handle_get_grid_image_tile_id",
        "ImageIndex::grid 读取未变换的主图行列数、画布尺寸和按 dimg 排列的图块 ID。iso_primary_grid 将独立 av01 底图作为单块画布读取。"
        "apple_gain_map 和 iso_gain_map 可读取网格增益图的布局。GridDecoder::tiling 与 tile_id 支持显示及编码坐标，"
-       "GridTiling::visible_rect 和 visible_crop 另给出可见区域。异布局 Alpha 的独立可解码单位为整图",
+       "GridTiling::visible_size 另给出主图裁剪后的尺寸。visible_rect 和 visible_crop 分别给出画布和图块坐标。异布局 Alpha 的独立可解码单位为整图",
        GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX + " " + TILE_READ)
 relate("image_handle_decode_image_tile",
        "GridDecoder::decode_tile 返回独立图块，decode_visible_tile 另裁去边缘填充。有 Alpha 时使用 decode_tile_rgba 或 decode_tile_wide。"
-       "限 HEIC、AVIF 单层主图。暂不支持任意图像项、网格 clap 和子块变换", TILE_READ)
+       "decode_tile_planar 和 decode_visible_tile_planar 保留原生位深，另有带 Alpha 的入口。对子图块应用自身变换，主图 clap 只裁剪可见部分。限 HEIC、AVIF 单层主图，缺任意图像项", TILE_READ)
 relate("image_get_colorspace image_get_chroma_format image_get_width image_get_height image_has_channel "
        "image_get_plane_readonly image_get_plane_readonly2",
        "PlaneView 可在回调内借用可见行并查询各平面尺寸，with_decoded_alpha_planes 同时借用颜色和单色 Alpha。"
@@ -292,7 +294,7 @@ relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 
        "HEIC 的 Apple 增益图 Y8。两种格式的 ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
        "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
        "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr、decode_hdr_rgba 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
-       "均为 Rust 扩展。GridDecoder::decode_rgb_like_libheif 可选原版整图转换。AlphaImage::composite_libheif 另支持限定源的背景合成。缺通用解码选项",
+       "均为 Rust 扩展。网格的 decode_planar、decode_planar_with_alpha 与借用和复用接口支持有序变换。GridDecoder::decode_rgb_like_libheif 和 decode_wide_like_libheif 支持 8/10/12 位整图跨块插值。AlphaImage::composite_libheif 另支持限定源的背景合成。缺通用解码选项",
        TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " " + DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/avif-gain/official.py docs/avif-alpha-precision.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
        "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
@@ -325,7 +327,7 @@ relate("image_get_primary_width image_get_primary_height image_get_nclx_color_pr
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
 relate("context_encode_grid context_add_grid_image context_add_image_tile",
        "encode_iso_gain_map 与 encode_iso_gain_map_with_alpha 支持 HEIC 和 AVIF SDR 主图分块。mux_iso_gain_map_grid 及 mux_iso_gain_map_grid_with_alpha 一次接收按行排列的已编码图块，"
-       "普通网格用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 按坐标提交。mux_grid 和 mux_grid_with_alpha 复用编码样本。"
+       "普通网格用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 按坐标提交。encode_grid_planar 与 encode_grid_planar_with_alpha 写入原生 YUV。GridEncoder::add_planar_tile 逐块写入不透明平面。mux_grid 和 mux_grid_with_alpha 复用编码样本。"
        "限单层主图，未提供 C 上下文中的增量修改", ISO_INTEROP + " " + GAIN_ALPHA + " " + TILE_WRITE)
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"

@@ -1,0 +1,12 @@
+repository,path,width,height,tiles,sampling,bits,alpha_bits,premultiplied,color_bytes,alpha_bytes,planes_equal,alpha_equal,threads_1_4_equal
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_a1lx.avif,2048,1536,4,420,8,,,4718592,0,True,,True
+av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_grid_lsel.avif,2048,1536,4,420,8,,,4718592,0,True,,True
+av1-avif,testFiles/Microsoft/Summer_in_Tomsk_720p_5x4_grid.avif,6400,2880,20,420,8,,,27648000,0,True,,True
+libavif,tests/data/color_grid_alpha_grid_gainmap_nogrid.avif,512,600,12,444,10,10,False,1843200,614400,True,True,True
+libavif,tests/data/color_grid_alpha_grid_shared_tiles.avif,80,80,4,444,8,8,False,19200,6400,True,True,True
+libavif,tests/data/color_grid_alpha_item_shared_in_auxl.avif,80,80,2,444,8,8,False,19200,6400,True,True,True
+libavif,tests/data/color_grid_alpha_nogrid.avif,80,80,2,444,8,8,False,19200,6400,True,True,True
+libavif,tests/data/color_grid_gainmap_different_grid.avif,512,600,12,444,10,10,False,1843200,614400,True,True,True
+libavif,tests/data/sofa_grid1x5_420.avif,1024,770,5,420,8,,,1182720,0,True,,True
+libavif,tests/data/sofa_grid1x5_420_dimg_repeat.avif,1024,770,5,420,8,,,1182720,0,True,,True
+libavif,tests/data/sofa_grid1x5_420_reversed_dimg_order.avif,1024,770,5,420,8,,,1182720,0,True,,True

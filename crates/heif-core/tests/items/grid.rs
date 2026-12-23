@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{atom, document, offset};
-use heif_core::{Grid, ImageIndex, ItemError, Orientation, PrimaryImage, PrimaryItem};
+use heif_core::{Grid, ImageIndex, ItemError, Orientation, PrimaryImage, PrimaryItem, grid_crop};
 use std::borrow::Cow;
 
 const ROOT: u32 = 70_001;
@@ -31,6 +31,20 @@ fn fixture(descriptor: &[u8], targets: &[u32], extra: &[u8]) -> Vec<u8> {
 }
 
 fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: &[u8]) -> Vec<u8> {
+    fixture_with_properties(descriptor, targets, extra, map_type, &[])
+}
+
+fn aperture(fields: [i32; 8]) -> Vec<u8> {
+    fields.into_iter().flat_map(i32::to_be_bytes).collect()
+}
+
+fn fixture_with_properties(
+    descriptor: &[u8],
+    targets: &[u32],
+    extra: &[u8],
+    map_type: &[u8],
+    overrides: &[(u32, &[u16])],
+) -> Vec<u8> {
     let ispe = |w: u32, h: u32| atom(b"ispe", &[&[0; 4], &w.to_be_bytes(), &h.to_be_bytes()]);
     let properties = atom(
         b"ipco",
@@ -45,6 +59,11 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
             &atom(b"auxC", &[&[0; 4], ALPHA_TYPE, &[0]]),
             &atom(b"auxC", &[&[0; 4], map_type, &[0]]),
             &atom(b"colr", &[b"rICCgain"]),
+            &ispe(2, 4),
+            &atom(b"clap", &[&aperture([4, 1, 2, 1, 0, 1, 0, 1])]),
+            &atom(b"clap", &[&aperture([2, 1, 5, 1, -1, 2, 0, 1])]),
+            &atom(b"clap", &[&aperture([5, 1, 2, 1, 0, 1, 0, 1])]),
+            &ispe(6, 4),
         ],
     );
     let mut info = Vec::new();
@@ -73,6 +92,10 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
             TMAP | META => continue,
             _ => &[2, 0x8003, 0x8006],
         };
+        let props = overrides
+            .iter()
+            .find(|(item, _)| *item == id)
+            .map_or(props, |v| v.1);
         associations.extend(id.to_be_bytes());
         associations.push(props.len() as u8);
         for prop in props {
@@ -123,6 +146,131 @@ fn fixture_with_map(descriptor: &[u8], targets: &[u32], extra: &[u8], map_type: 
         ],
     );
     [atom(b"ftyp", &[b"heic\0\0\0\0mif1heic"]), meta].concat()
+}
+
+#[test]
+fn grid_and_children_apply_crop_at_their_own_association_position() {
+    // A rotates a 2x4 source and B crops a 6x4 source. Both present 4x2.
+    let file = fixture_with_properties(
+        SMALL,
+        &TILES,
+        &[],
+        GAIN_TYPE,
+        &[
+            (ROOT, &[1, 4, 13, 5]),
+            (A, &[11, 3, 4, 12, 5]),
+            (B, &[15, 3, 12, 5]),
+        ],
+    );
+    let mut grid = Grid::parse(&file).unwrap();
+    assert_eq!(grid.display_dimensions(), Ok((2, 5)));
+    assert_eq!(grid.tile_dimensions(), Ok((4, 2)));
+    assert_eq!(grid.crop_index, 1);
+    for (i, tile) in grid.tiles.iter().enumerate() {
+        assert_eq!(grid.tile_crop_index(i), usize::from(tile.id == A));
+        if tile.id == A {
+            assert_eq!(
+                grid.tile_orientation(i),
+                [Orientation::Rotate(3), Orientation::Mirror(1)]
+            );
+        } else {
+            assert_eq!(grid.tile_orientation(i), [Orientation::Mirror(1)]);
+        }
+        let raw = tile.coded_view();
+        assert!(!raw.has_transform && !raw.has_orientation && raw.clean_aperture.is_none());
+        assert_eq!(raw.hevc_config, tile.hevc_config);
+        assert_eq!(raw.data.as_ptr(), tile.data.as_ptr());
+        assert!(matches!(raw.data, Cow::Borrowed(_)));
+    }
+    assert!(grid.ignore_transformations().is_err());
+    assert_eq!(grid.display_dimensions(), Ok((2, 5)));
+    assert_eq!(grid.tile_dimensions(), Ok((4, 2)));
+
+    let file = fixture_with_properties(
+        SMALL,
+        &TILES,
+        &[],
+        GAIN_TYPE,
+        &[(ROOT, &[1, 14, 4, 5]), (B, &[2, 3, 12, 5])],
+    );
+    let mut grid = Grid::parse(&file).unwrap();
+    assert_eq!(grid.crop_index, 0);
+    assert_eq!(grid.display_dimensions(), Ok((2, 5)));
+    grid.ignore_transformations().unwrap();
+    assert_eq!(grid.display_dimensions(), Ok((7, 3)));
+    assert!(grid.tile_orientation(0).is_empty());
+    assert!(
+        grid.tiles
+            .iter()
+            .all(|tile| !tile.has_transform && tile.clean_aperture.is_none())
+    );
+}
+
+#[test]
+fn refuses_mismatched_transformed_tiles_and_duplicate_operations() {
+    for (id, props) in [
+        (A, [2, 3, 4, 5]), // Only A transposes to 2x4.
+        (A, [2, 3, 5, 5]),
+        (B, [2, 3, 12, 12]),
+        (ROOT, [1, 5, 4, 4]),
+    ] {
+        let file = fixture_with_properties(SMALL, &TILES, &[], GAIN_TYPE, &[(id, &props)]);
+        assert!(Grid::parse(&file).is_err());
+    }
+}
+
+// The following three tests exercise the cases from libheif 1.23.7's
+// tests/clap_zero_size.cc with a 100x200 aperture at (-25, -25).
+#[test]
+fn clap_crop_for_a_valid_image_size() {
+    let clap = aperture([100, 1, 200, 1, -50, 2, -50, 2]);
+    assert_eq!(grid_crop(150, 250, &clap), Ok((0, 0, 100, 200)));
+}
+
+#[test]
+fn clap_crop_with_zero_image_size() {
+    let clap = aperture([100, 1, 200, 1, -50, 2, -50, 2]);
+    for (w, h) in [(0, 250), (150, 0), (0, 0)] {
+        assert_eq!(
+            grid_crop(w, h, &clap),
+            Err(ItemError::Invalid("clap dimensions"))
+        );
+    }
+}
+
+#[test]
+fn clap_crop_with_oversized_image_size() {
+    let clap = aperture([100, 1, 200, 1, -50, 2, -50, 2]);
+    let max = 1 << 31;
+    for side in [u32::MAX, max + 1] {
+        for (w, h) in [(side, 250), (150, side)] {
+            assert_eq!(
+                grid_crop(w, h, &clap),
+                Err(ItemError::Invalid("clap dimensions"))
+            );
+        }
+    }
+    let (x, y, w, h) = grid_crop(max, max, &clap).unwrap();
+    assert!(x.abs_diff(max / 2 - 75) <= 1 && y.abs_diff(max / 2 - 125) <= 1);
+    assert_eq!((w, h), (100, 200));
+}
+
+#[test]
+fn fractional_apertures_round_origins_before_clipping() {
+    let centered = aperture([5, 1, 5, 1, 0, 1, 0, 1]);
+    assert_eq!(grid_crop(8, 8, &centered), Ok((1, 2, 5, 5)));
+    let fractional = aperture([11, 2, 11, 2, -1, 4, 1, 4]);
+    assert_eq!(grid_crop(8, 8, &fractional), Ok((1, 2, 6, 6)));
+    let clipped = aperture([6, 1, 6, 1, -2, 1, 2, 1]);
+    assert_eq!(grid_crop(8, 8, &clipped), Ok((0, 3, 5, 5)));
+    for axis in [1, 3, 5, 7] {
+        let mut invalid = centered.clone();
+        invalid[4 * axis + 3] = 0;
+        assert!(grid_crop(8, 8, &invalid).is_err());
+    }
+    assert!(grid_crop(8, 8, &centered[..31]).is_err());
+    assert!(grid_crop(8, 8, &aperture([5, 1, 5, 1, 10, 1, 0, 1])).is_err());
+    assert!(grid_crop(8, 8, &aperture([1, 3, 5, 1, 0, 1, 0, 1])).is_err());
 }
 
 #[test]

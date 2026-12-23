@@ -5,7 +5,7 @@ use crate::{
     DecodeError::{self, Invalid, Limit, Unsupported},
     Format, MAX_PIXELS,
     hdr::Compose,
-    native, tile_format, with_tile,
+    native, with_tile,
 };
 use heif_core::{Grid, Nclx, Orientation, PrimaryItem};
 use heif_pixels::{Output, Planes};
@@ -16,6 +16,7 @@ use std::sync::{
 
 mod access;
 pub(crate) mod chroma;
+pub(crate) mod planar;
 pub use access::{GridDecoder, GridTiling};
 mod rotate;
 use rotate::Rotated420;
@@ -567,6 +568,14 @@ pub(super) fn decode(
     render(grid, threads, timing, Target::Rgb)
 }
 
+fn tile_format(item: &PrimaryItem<'_>) -> Result<Format> {
+    if item.has_transform {
+        crate::tile_format(&item.coded_view())
+    } else {
+        crate::tile_format(item)
+    }
+}
+
 /// Inspect the codec headers of an opaque grid's tiles. Returns the
 /// common native sample format, rejecting mixed depths and sampling.
 pub fn grid_format(grid: &Grid<'_>) -> Result<Format> {
@@ -610,7 +619,10 @@ fn render_grid(
         return Err(Unsupported("auxiliary alpha image"));
     }
     if grid.clean_aperture.is_some() || grid.tiles.iter().any(|t| t.has_transform) {
-        return Err(Unsupported("grid aperture or transformed tile"));
+        if matches!(target, Target::Hdr(_) | Target::Gain(_) | Target::RgbGain) {
+            return Err(Unsupported("grid transforms in HDR composition"));
+        }
+        return planar::render(planar::assemble(grid, threads, timing)?, target);
     }
     let pixels = grid.width.checked_mul(grid.height).ok_or(Limit)?;
     if pixels == 0 || pixels > MAX_PIXELS {

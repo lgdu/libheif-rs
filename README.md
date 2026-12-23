@@ -53,20 +53,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Both decoders support single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Nested grids, grid apertures and per-tile transforms remain unsupported.
+Both decoders support single-level grids in [HEIC](docs/heic-grid.zh-CN.md) and [AVIF](docs/avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Grid and child apertures, rotations and mirrors are applied in property order. Nested grids remain unsupported.
 
 For [random access and Grid encoding](docs/grid.zh-CN.md), create
 `GridDecoder::new(&file, true)` once and use `tile_id`, `decode_tile` or
 `decode_visible_tile_rgba` with zero-based display indices. Pass `false`
 for stored coordinates. Use `tiling().visible_rect(x, y)` to position the
 visible pixels. When an alpha mask uses a different layout, the independent
-unit can be the whole canvas. The optional `decode_rgb_like_libheif()`
-matches whole-image chroma resampling on opaque 8-bit grids.
+unit can be the whole canvas. Use `tiling().visible_size()` for the final canvas.
+The optional `decode_rgb_like_libheif()` and `decode_wide_like_libheif()`
+match whole-image chroma resampling on opaque 8/10/12-bit grids.
+
+For [native Grid planes](docs/grid-native.zh-CN.md), call `decode_planar`,
+`decode_planar_with_alpha`, or the corresponding borrowed and buffer APIs.
+`GridDecoder::decode_tile_planar` reads one tile, and
+`decode_visible_tile_planar` applies the visible crop. Both also have
+`_with_alpha` variants. A change in chroma phase can require 4:4:4 output.
+With `encode`, use `encode_grid_planar` or `encode_grid_planar_with_alpha`
+for a complete image. `GridEncoder::new_planar` and `add_planar_tile`
+accept individual opaque tiles in any order.
 
 With the `encode` feature, use `encode_grid` and `encode_grid_rgba` for a
 whole canvas or `GridEncoder::add_tile` to submit tiles in any order.
 `heif_core::mux_grid` and `mux_grid_with_alpha` reuse compressed samples.
-Odd-sized lossy AVIF grids use 4:4:4 to avoid invalid subsampled geometry.
+Odd-sized lossy RGB and RGBA AVIF grids use 4:4:4 to avoid invalid subsampled geometry.
 
 For [background compositing](docs/background.zh-CN.md), call
 `image.composite(Background::CHECKERBOARD)` on an RGBA8 result or

@@ -18,7 +18,10 @@ pub use gain::{
 };
 #[path = "../../native/grid_encode.rs"]
 pub(crate) mod grid;
-pub use grid::{GridEncodeOptions, encode_grid, encode_grid_rgba};
+pub use grid::{
+    GridEncodeOptions, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
+    encode_grid_rgba,
+};
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod in_place;
@@ -337,6 +340,7 @@ enum Input<'a> {
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format),
     Planar(&'a [u8], Format),
+    HdrPlanar(&'a [u8], u16),
     InPlace(&'a mut Vec<u8>, Format),
 }
 
@@ -471,7 +475,7 @@ fn encode_input(
     let (w, h) = storage_dimensions(width, height)?;
     let depth = match &input {
         Input::Rgb(_) | Input::RgbStrided(..) | Input::Rgba(_) => 8,
-        Input::Hdr(..) => 10,
+        Input::Hdr(..) | Input::HdrPlanar(..) => 10,
         Input::Planar(_, format) | Input::InPlace(_, format) | Input::Alpha(_, format) => {
             format.bit_depth()
         }
@@ -509,6 +513,11 @@ fn encode_input(
             let frame = hdr::convert(image, *source, *transfer, *coverage, w, h)?;
             (Format::I420p10, Color::Hdr(signal), Ok(Cow::Owned(frame)))
         }
+        Input::HdrPlanar(data, transfer) => (
+            Format::I420p10,
+            Color::Hdr(*transfer),
+            prepare_planar(data, width, height, Format::I420p10, w, h),
+        ),
         Input::InPlace(data, format) => {
             in_place::expand(data, width, height, *format, (w, h))?;
             (*format, Color::Planar, Ok(Cow::Borrowed(data.as_slice())))

@@ -24,7 +24,7 @@ pub use item::{
     AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, Grid, HdrMetadata,
     HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics, IsoGainMapMetadata, ItemInfo,
     ItemReference, MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, PrimaryImage,
-    PrimaryItem, VividGainMapDiagnostics, VividLayout,
+    PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
     ImageCollection, mux_alpha, mux_collection, mux_grid, mux_grid_with_alpha, mux_images,

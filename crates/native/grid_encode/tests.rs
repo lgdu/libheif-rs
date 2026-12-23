@@ -202,3 +202,231 @@ fn validates_raster_and_limits_before_starting_any_worker() {
     assert_eq!(layout(64 * 250, 80 * 2, opts, true), Err(Limit));
     assert_eq!(layout(64 * 111, 80 * 9, opts, false), Ok((111, 9)));
 }
+
+fn plane_fixture(w: u32, h: u32, format: Format) -> crate::PlanarImage {
+    let unit = format.bytes_per_sample();
+    let samples = crate::PlanarInfo::required_bytes(w, h, format).unwrap() / unit;
+    let mask = (1 << format.bit_depth()) - 1;
+    let bytes = (0..samples)
+        .flat_map(|i| {
+            ((i * 103 + 37) as u16 & mask)
+                .to_le_bytes()
+                .into_iter()
+                .take(unit)
+        })
+        .collect();
+    crate::PlanarImage {
+        width: w,
+        height: h,
+        source_color: heif_pixels::ENCODE_COLOR,
+        bytes,
+        format,
+    }
+}
+
+fn hdr_color(transfer: u16) -> heif_core::Nclx {
+    heif_core::Nclx {
+        primaries: 9,
+        transfer,
+        matrix: 9,
+        full_range: false,
+    }
+}
+
+#[test]
+fn planar_tiles_preserve_native_samples_and_repeat_each_plane_edge() {
+    use Format::*;
+    for format in [
+        I400, I400p10, I400p12, I420, I420p10, I420p12, I422, I422p10, I422p12, I444, I444p10,
+        I444p12,
+    ] {
+        let w = if cfg!(heif_av1) && format.chroma_divisor() == 2 {
+            68
+        } else {
+            67
+        };
+        let h = if cfg!(heif_av1) && format.chroma_divisor_y() == 2 {
+            84
+        } else {
+            83
+        };
+        let image = plane_fixture(w, h, format);
+        let opts = GridEncodeOptions {
+            threads: 4,
+            tile_workers: 4,
+            ..options()
+        };
+        let file = encode_grid_planar(&image, opts).unwrap();
+        let grid = Grid::parse(&file).unwrap();
+        assert_eq!(grid.color, Some(image.source_color));
+        assert_eq!(crate::grid_format(&grid).unwrap(), format);
+        assert_eq!(
+            (grid.width, grid.height, grid.columns, grid.rows),
+            (w, h, 2, 2)
+        );
+
+        let decoded = crate::decode_planar_with_threads(&file, 4).unwrap();
+        assert!(decoded.bytes == image.bytes);
+        assert_eq!(
+            (decoded.width, decoded.height, decoded.format),
+            (w, h, format)
+        );
+        // Check every coded sample, including padding hidden by the canvas.
+        let unit = format.bytes_per_sample();
+        for (i, tile) in grid.tiles.iter().enumerate() {
+            crate::with_tile(tile, 1, None, |picture| {
+                let view = picture.view();
+                assert_eq!(view.format(), format);
+                let mut offset = 0;
+                for plane in 0..format.plane_count() {
+                    let (tw, th) = view.dimensions(plane).unwrap();
+                    let width = (w as usize).div_ceil(64 / tw);
+                    let height = (h as usize).div_ceil(80 / th);
+                    for y in 0..th {
+                        let row = view.row(plane, y).unwrap();
+                        let sy = ((i / 2) * th + y).min(height - 1);
+                        for x in 0..tw {
+                            let sx = ((i % 2) * tw + x).min(width - 1);
+                            let at = offset + (sy * width + sx) * unit;
+                            if unit == 1 {
+                                assert_eq!(row[x], image.bytes[at]);
+                            } else {
+                                let value = u16::from_ne_bytes([row[2 * x], row[2 * x + 1]]);
+                                assert_eq!(value.to_le_bytes(), image.bytes[at..at + 2]);
+                            }
+                        }
+                    }
+                    offset += width * height * unit;
+                }
+                assert_eq!(offset, image.bytes.len());
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn incremental_planar_locks_profile_and_retries_visible_edges() {
+    use crate::GridEncoder;
+    let format = Format::I420p10;
+    let mut rgb = GridEncoder::new(76, 80, options()).unwrap();
+    let mut tile = plane_fixture(64, 80, format);
+    assert!(rgb.add_planar_tile(0, 0, &tile).is_err());
+    for transfer in [16, 18] {
+        let mut writer = GridEncoder::new_planar(76, 80, format, options()).unwrap();
+        let mut edge = plane_fixture(12, 80, format);
+        assert!(writer.add_tile(0, 0, &[0; 64 * 80 * 3]).is_err());
+        assert!(writer.add_planar_tile(0, 0, &edge).is_err());
+        assert!(writer.add_planar_tile(2, 0, &edge).is_err());
+        edge.bytes[1] |= 0x80;
+        assert!(writer.add_planar_tile(1, 0, &edge).is_err());
+        assert_eq!(writer.remaining(), 2);
+        edge.bytes[1] &= 0x03;
+        edge.source_color = hdr_color(transfer);
+        writer.add_planar_tile(1, 0, &edge).unwrap();
+        assert!(writer.add_planar_tile(1, 0, &edge).is_err());
+        assert!(writer.add_planar_tile(0, 0, &tile).is_err());
+        assert_eq!(writer.remaining(), 1);
+        assert!(writer.finish().is_err());
+        tile.source_color = edge.source_color;
+        writer.add_planar_tile(0, 0, &tile).unwrap();
+        let file = writer.finish().unwrap();
+        let grid = Grid::parse(&file).unwrap();
+        assert_eq!(grid.color, Some(edge.source_color));
+        for tile in grid.tiles {
+            assert_eq!(tile.color, Some(edge.source_color));
+            crate::with_tile(&tile, 1, None, |picture| {
+                assert_eq!(picture.view().source_color(), edge.source_color);
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn planar_grid_rejects_invalid_samples_profile_and_avif_subsampling() {
+    let mut image = plane_fixture(67, 81, Format::I422p12);
+    if cfg!(heif_av1) {
+        assert!(encode_grid_planar(&image, options()).is_err());
+        assert!(crate::GridEncoder::new_planar(66, 81, Format::I420, options()).is_err());
+    }
+    image = plane_fixture(68, 81, Format::I422p12);
+    image.source_color = hdr_color(16);
+    assert!(encode_grid_planar(&image, options()).is_err());
+    image.source_color = heif_pixels::ENCODE_COLOR;
+    *image.bytes.last_mut().unwrap() = 16;
+    assert!(encode_grid_planar(&image, options()).is_err());
+    image.bytes.pop();
+    assert!(encode_grid_planar(&image, options()).is_err());
+}
+
+#[test]
+fn planar_grid_keeps_native_alpha_depth_and_association() {
+    use crate::{AlphaImage, decode_planar_with_alpha_and_threads};
+    let (w, h) = (70, 84);
+    for (color, alpha, premultiplied) in [
+        (Format::I422p12, Format::I400, true),
+        (Format::I444, Format::I400p10, false),
+        (Format::I420p10, Format::I400p12, false),
+    ] {
+        let mut image = AlphaImage {
+            color: plane_fixture(w, h, color),
+            alpha: plane_fixture(w, h, alpha).bytes,
+            alpha_bit_depth: alpha.bit_depth(),
+            premultiplied,
+        };
+        if color == Format::I420p10 {
+            image.color.source_color = hdr_color(16);
+        }
+        let opts = GridEncodeOptions {
+            threads: 2,
+            tile_workers: 2,
+            ..options()
+        };
+        let file = encode_grid_planar_with_alpha(&image, opts).unwrap();
+        let got = decode_planar_with_alpha_and_threads(&file, 2).unwrap();
+        assert_eq!(got.color.format, color);
+        assert_eq!(got.color.source_color, image.color.source_color);
+        assert_eq!((got.color.width, got.color.height), (w, h));
+        assert_eq!(got.premultiplied, premultiplied);
+        assert_eq!(got.alpha_bit_depth, alpha.bit_depth());
+        assert!(image.color.bytes == got.color.bytes);
+        assert!(image.alpha == got.alpha);
+        let decoder = crate::GridDecoder::new(&file, true).unwrap();
+        let raw = decoder.decode_tile_planar_with_alpha(1, 1).unwrap();
+        let edge = decoder.decode_visible_tile_planar_with_alpha(1, 1).unwrap();
+        assert_eq!((edge.color.width, edge.color.height), (6, 4));
+        assert_eq!((raw.color.width, raw.color.height), opts.tile_size);
+        for tile in [&edge, &raw] {
+            assert_eq!(tile.premultiplied, premultiplied);
+            assert_eq!(tile.alpha_bit_depth, image.alpha_bit_depth);
+            let unit = alpha.bytes_per_sample();
+            for (i, sample) in tile.alpha.chunks_exact(unit).enumerate() {
+                let pitch = tile.color.width as usize;
+                let x = 64 + (i % pitch).min(5);
+                let y = 80 + (i / pitch).min(3);
+                let at = (y * w as usize + x) * unit;
+                assert_eq!(sample, &image.alpha[at..at + unit]);
+            }
+        }
+        image.alpha.pop();
+        assert!(encode_grid_planar_with_alpha(&image, opts).is_err());
+    }
+}
+
+#[test]
+fn lossy_native_grid_does_not_fall_back_to_8bit_420() {
+    let opts = GridEncodeOptions {
+        color: EncodeMode::Lossy(76),
+        ..options()
+    };
+    for format in [Format::I400p10, Format::I422p12, Format::I444p10] {
+        let image = plane_fixture(94, 81, format);
+        let bytes = encode_grid_planar(&image, opts).unwrap();
+        let decoded = crate::decode_planar(&bytes).unwrap();
+        assert_eq!(decoded.format, format);
+        assert_eq!((decoded.width, decoded.height), (94, 81));
+        assert_eq!(decoded.source_color, image.source_color);
+        assert_eq!(decoded.bytes.len(), image.bytes.len());
+    }
+}

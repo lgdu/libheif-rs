@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Shared planar orientation and libheif chroma conversion order.
-use super::{
-    Format, Invalid, Limit, Result, Target, Transform, Unsupported, compatible, grid_format,
-    render_grid, with_tile,
-};
-use crate::{ChromaFilter, Image, PlanarImage, PlanarInfo, PlaneView, WideFormat};
-use heif_core::{Grid, Orientation};
+use super::{Format, Result, Transform, Unsupported};
+use crate::{ChromaFilter, PlanarImage, PlaneView, WideFormat};
+use heif_core::Orientation;
 use heif_pixels::{Planes, reserve_pixels};
 
 // Match libheif 1.23.7's pixelimage.cc. Reversing an odd-sized
 // subsampled axis can move a chroma sample off its grid. Quarter-turns
 // on 4:2:2 would need vertical-only subsampling.
-fn needs_full_chroma(width: u32, height: u32, format: Format, ops: &[Orientation]) -> bool {
+pub(super) fn needs_full_chroma(
+    width: u32,
+    height: u32,
+    format: Format,
+    ops: &[Orientation],
+) -> bool {
     let (mut x, mut y) = (width % 2 == 1, height % 2 == 1);
     for &op in ops {
         use Orientation::{Mirror, Rotate};
@@ -36,7 +38,7 @@ fn needs_full_chroma(width: u32, height: u32, format: Format, ops: &[Orientation
 
 // All input here comes from the validated decoder plane view or a checked
 // heif-pixels operation. Row i starts at offset + i * pitch within bytes.
-fn geometry(img: &PlanarImage, plane: usize) -> (usize, usize, usize) {
+pub(super) fn geometry(img: &PlanarImage, plane: usize) -> (usize, usize, usize) {
     let (w, h) = (img.width as usize, img.height as usize);
     if plane == 0 {
         return (0, w, h);
@@ -174,79 +176,4 @@ impl Planes for Native {
         let start = offset + row * pitch;
         &self.0.bytes[start..start + pitch]
     }
-}
-
-// For compatibility, assemble subsampled planes at the actual canvas size.
-// Interpolating independently inside each tile would clamp on both sides
-// of every seam. All rows here are 8-bit and all tile origins chroma-aligned.
-pub(super) fn display(grid: &Grid<'_>) -> Result<Image> {
-    let (width, height) = (grid.width, grid.height);
-    let format = grid_format(grid)?;
-    if format.bit_depth() != 8 {
-        return Err(Unsupported("grid compatibility source depth"));
-    }
-    if !needs_full_chroma(width, height, format, &grid.orientation) {
-        return Ok(render_grid(grid, 1, None, Target::Rgb)?.into_rgb());
-    }
-    let (dx, dy) = (format.chroma_divisor(), format.chroma_divisor_y());
-    let tile = &grid.tiles[0];
-    if (grid.columns > 1 && tile.width as usize % dx != 0)
-        || (grid.rows > 1 && tile.height as usize % dy != 0)
-    {
-        return Err(Unsupported("unaligned grid tiles"));
-    }
-    let len = PlanarInfo::required_bytes(width, height, format).ok_or(Limit)?;
-    let mut bytes = reserve_pixels(len)?;
-    bytes.resize(len, 0);
-    let mut color = None;
-    let cols = grid.columns as usize;
-    for (i, item) in grid.tiles.iter().enumerate() {
-        let left = (i % cols) * item.width as usize;
-        let top = (i / cols) * item.height as usize;
-        with_tile(item, 1, None, |picture| -> Result<()> {
-            let view = picture.view();
-            compatible(&mut color, view.source_color())?;
-            let mut start = 0;
-            for plane in 0..3 {
-                let (sx, sy) = if plane == 0 { (1, 1) } else { (dx, dy) };
-                let pitch = (width as usize).div_ceil(sx);
-                let rows = (height as usize).div_ceil(sy);
-                let (x, y) = (left / sx, top / sy);
-                let (w, h) = view.dimensions(plane).ok_or(Invalid("grid plane"))?;
-                let used = w.min(pitch - x);
-                for r in 0..h.min(rows - y) {
-                    let src = view.row(plane, r).ok_or(Invalid("grid row"))?;
-                    let dst = start + (y + r) * pitch + x;
-                    bytes[dst..dst + used].copy_from_slice(&src[..used]);
-                }
-                start += pitch * rows;
-            }
-            Ok(())
-        })??;
-    }
-    let mut image = orient(
-        PlanarImage {
-            width,
-            height,
-            format,
-            bytes,
-            source_color: color.ok_or(Invalid("empty grid"))?,
-        },
-        &grid.orientation,
-    )?;
-    if !image.source_color.full_range {
-        image = full_range(image)?;
-    }
-    image.source_color = heif_pixels::source_color(grid.color, image.source_color);
-    let native = Native::new(image);
-    let view = native.view();
-    Ok(heif_pixels::render_format(
-        &native,
-        view.width(),
-        view.height(),
-        view.source_color(),
-        false,
-        view.format(),
-    )?
-    .into_rgb())
 }

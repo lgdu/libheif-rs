@@ -270,11 +270,11 @@ def encoder_parameters(data):
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
                 "RGBA8 和原生平面可写单张同编码、同尺寸、位深独立的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式。"
-                "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入")
+                "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入。原生平面用 encode_grid_planar 或 encode_grid_planar_with_alpha 整图写入，GridEncoder::add_planar_tile 接受不透明图块")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。默认 AlphaPrecision::Preserve 保留宽字透明度层次，AlphaPrecision::Libheif 复现原版量化。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源。"
-                "GridDecoder 支持随机访问及可见区域裁剪。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
+                "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
     reports = TILE_WRITE + " " + GAIN_ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA + " " + ALPHA_BENCH
     decode_reports = (TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
                       + WIDE + " " + RGBA + " " + MULTI_REFERENCE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)

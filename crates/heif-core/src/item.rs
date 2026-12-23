@@ -13,7 +13,7 @@ mod iso;
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;
 pub use gain::AppleGainMap;
-pub use grid::{Grid, Orientation, PrimaryImage};
+pub use grid::{Grid, Orientation, PrimaryImage, grid_crop};
 pub use hdr::{
     ContentLightLevel, DecodedMasteringDisplayColourVolume, HdrMetadata,
     MasteringDisplayColourVolume,
@@ -75,7 +75,7 @@ pub struct PrimaryItem<'a> {
     pub hevc_config: Option<&'a [u8]>,
     /// Unmodified clean aperture property, if present.
     pub clean_aperture: Option<&'a [u8]>,
-    /// Rotation or mirroring requires additional handling after cropping.
+    /// Rotation or mirroring requires additional handling in association order.
     pub has_orientation: bool,
     pub pixel_depths: Option<&'a [u8]>,
     pub color: Option<Nclx>,
@@ -421,6 +421,30 @@ fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
 }
 
 impl<'a> PrimaryItem<'a> {
+    /// Borrow the coded image without applying its display transforms.
+    /// A grid decoder uses this to process the aperture, rotation and
+    /// mirroring in association order after decoding the stored planes.
+    pub fn coded_view(&self) -> PrimaryItem<'_> {
+        PrimaryItem {
+            id: self.id,
+            kind: self.kind,
+            width: self.width,
+            height: self.height,
+            data: Cow::Borrowed(self.data.as_ref()),
+            av1_config: self.av1_config,
+            av1_spatial_layer: self.av1_spatial_layer,
+            hevc_config: self.hevc_config,
+            clean_aperture: None,
+            has_orientation: false,
+            pixel_depths: self.pixel_depths,
+            color: self.color,
+            pixel_aspect_ratio: self.pixel_aspect_ratio,
+            auxiliary_type: self.auxiliary_type,
+            has_auxiliary: self.has_auxiliary,
+            has_transform: false,
+        }
+    }
+
     /// Return the signalled pixel spacing, or square pixels when `pasp`
     /// is absent. Check for zero before dividing either component.
     pub fn pixel_aspect_ratio_or_default(&self) -> (u32, u32) {

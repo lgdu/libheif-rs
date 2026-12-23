@@ -1,0 +1,13 @@
+codec,variant,source,bits,transfer,output,width,height,columns,rows,tile_width,tile_height,grid_width,grid_height,left_offset,top_offset,tiles,layout_and_ids_equal,planes_equal,full_tiles_equal,clipped_tiles_equal,alpha_bits,premultiplied,association_equal,source_equal
+heic,alpha,400,8,13,400,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,10,False,True,True
+heic,alpha,420,10,16,420,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,12,False,True,True
+heic,alpha,422,12,13,422,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True
+heic,alpha,444,8,13,444,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True
+heic,alpha,444,12,13,444,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,12,False,True,True
+heic,alpha,420,10,18,420,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True
+avif,alpha,400,8,13,400,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,10,False,True,True
+avif,alpha,420,10,16,420,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,12,False,True,True
+avif,alpha,422,12,13,422,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True
+avif,alpha,444,8,13,444,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True
+avif,alpha,444,12,13,444,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,12,False,True,True
+avif,alpha,420,10,18,420,190,120,2,2,96,64,190,120,0,0,4,True,True,True,True,8,True,True,True

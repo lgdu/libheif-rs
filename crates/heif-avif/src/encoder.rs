@@ -28,7 +28,10 @@ fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
 
 #[path = "../../native/grid_encode.rs"]
 pub(crate) mod grid;
-pub use grid::{GridEncodeOptions, encode_grid, encode_grid_rgba};
+pub use grid::{
+    GridEncodeOptions, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
+    encode_grid_rgba,
+};
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod mux;
@@ -218,6 +221,7 @@ enum Source<'a> {
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format, bool),
     Planar(&'a [u8], Format),
+    HdrPlanar(&'a [u8], u16),
 }
 
 pub fn run(
@@ -382,6 +386,15 @@ fn encode_frame(
             // Preserve the original RGB8 path and its in-band-only NCLX.
             let yuv = rgb_to_i420(rgb, width, height).map_err(rgb_error)?;
             (Cow::Owned(yuv.into_bytes()), Encoding::RgbLossy)
+        }
+        Source::HdrPlanar(data, transfer) => {
+            let yuv = prepare_planar(data, width, height, Format::I420p10, width, height).map_err(
+                |err| match err {
+                    PixelError::Limit => Limit,
+                    _ => Invalid("planar samples"),
+                },
+            )?;
+            (yuv, Encoding::Hdr(transfer))
         }
         Source::Planar(data, format) | Source::Alpha(data, format, _) => {
             let yuv = prepare_planar(data, width, height, format, width, height).map_err(

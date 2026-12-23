@@ -3,7 +3,7 @@
 use crate::{
     DecodeError::{self, Container, Invalid, Unsupported},
     RgbaImage, WideFormat, WideImage,
-    grid::{self, Target, Transform},
+    grid::{self, Target},
     grid_format,
     native::Timing,
 };
@@ -76,12 +76,8 @@ pub(super) fn resolve<'a>(
         #[cfg(not(heif_av1))]
         crate::apply_coded_aperture(index, &mut alpha)?;
     } else {
-        alpha.orientation.clear();
-        alpha.clean_aperture = None;
+        alpha.ignore_transformations().map_err(Container)?;
     }
-    let size = |grid: &Grid<'_>| {
-        Transform::new(&grid.orientation).axes(grid.width as usize, grid.height as usize)
-    };
     if alpha.id == color.id
         && (alpha.tiles[0].width, alpha.tiles[0].height)
             != (color.tiles[0].width, color.tiles[0].height)
@@ -92,7 +88,9 @@ pub(super) fn resolve<'a>(
     let shared = crate::avif_alpha::shared_tiles(color, &mut alpha)?;
     #[cfg(not(heif_av1))]
     let shared = false;
-    if size(&alpha) != size(color) {
+    if alpha.display_dimensions().map_err(Container)?
+        != color.display_dimensions().map_err(Container)?
+    {
         return Err(Unsupported("alpha dimensions or sampling"));
     }
     Ok((alpha, shared))
@@ -122,6 +120,40 @@ pub(super) fn premultiplied(index: &ImageIndex<'_>) -> bool {
     index
         .references()
         .any(|r| &r.kind == b"prem" && (r.from == primary || Some(r.from) == first))
+}
+
+// Apply the same independent grid/coverage layout resolution as RGBA but
+// retain the native sampling of the colour planes and original alpha depth.
+pub(super) fn planar(
+    index: &ImageIndex<'_>,
+    id: Option<u32>,
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+) -> Result<Option<(crate::PlanarImage, Output, bool)>> {
+    if !tiled_primary(index, id)? {
+        return Ok(None);
+    }
+    let mut grid = crate::iso_base(index)?;
+    let mask = coverage(index, &mut grid, threads, timing.as_deref_mut())?
+        .ok_or(Unsupported("missing alpha image"))?;
+    let image = grid::planar::assemble(&grid, threads, timing)?;
+    Ok(Some((image, mask, premultiplied(index))))
+}
+
+pub(super) fn pack_planar(
+    color: crate::PlanarImage,
+    mask: Output,
+    premultiplied: bool,
+) -> Result<crate::AlphaImage> {
+    if (color.width, color.height) != (mask.width, mask.height) {
+        return Err(Unsupported("alpha dimensions"));
+    }
+    Ok(crate::AlphaImage {
+        color,
+        alpha: mask.bytes,
+        alpha_bit_depth: mask.format.bit_depth(),
+        premultiplied,
+    })
 }
 
 pub(super) fn rgba8(

@@ -90,6 +90,92 @@ static void dump(heif_image* img, const std::string& name, int channels, uint32_
         out.write(reinterpret_cast<const char*>(pixels + y * stride), w * channels);
 }
 
+// Preserve source sampling and bit depth, including libheif's promotion
+// to 4:4:4 where a transformation cannot preserve the chroma lattice.
+static void dump_planes(heif_image* img, const std::string& name, int depth, int alpha) {
+    bool mono = heif_image_get_colorspace(img) == heif_colorspace_monochrome;
+    require(mono || heif_image_get_colorspace(img) == heif_colorspace_YCbCr, "expected native YCbCr");
+    std::cout << heif_image_get_width(img, heif_channel_Y) << ' '
+              << heif_image_get_height(img, heif_channel_Y) << ' '
+              << (mono ? 0 : int(heif_image_get_chroma_format(img))) << ' ' << depth << '\n';
+    std::ofstream out(name, std::ios::binary);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    for (auto ch : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha}) {
+        if (mono && (ch == heif_channel_Cb || ch == heif_channel_Cr)) continue;
+        int bits = ch == heif_channel_Alpha ? alpha : depth;
+        if (!bits) continue;
+        size_t stride = 0;
+        const uint8_t* pixels = heif_image_get_plane_readonly2(img, ch, &stride);
+        int w = heif_image_get_width(img, ch);
+        int h = heif_image_get_height(img, ch);
+        require(pixels && w > 0 && h > 0 && heif_image_get_bits_per_pixel_range(img, ch) == bits, "native plane");
+        size_t pitch = size_t(w) * (bits == 8 ? 1 : 2);
+        require(stride >= pitch, "native stride");
+        for (int y = 0; y < h; ++y)
+            out.write(reinterpret_cast<const char*>(pixels + y * stride), pitch);
+    }
+}
+
+static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only) {
+    check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
+    heif_image_handle* raw = nullptr;
+    check(heif_context_get_primary_image_handle(ctx, &raw));
+    auto grid = own(raw, heif_image_handle_release);
+    auto options = own(heif_decoding_options_alloc(), heif_decoding_options_free);
+    options->num_codec_threads = 1;
+    options->strict_decoding = 1;
+    options->decoder_id = heic ? "libde265" : "dav1d";
+    options->output_image_nclx_profile_passthrough = true;
+    require(bool(heif_image_handle_has_alpha_channel(raw)) == bool(alpha), "alpha channel");
+    const bool prem = heif_image_handle_is_premultiplied_alpha(raw);
+    if (alpha) std::cout << alpha << ' ' << prem << '\n';
+    heif_image* img = nullptr;
+    const auto cs = heif_colorspace_undefined;
+    const auto chroma = heif_chroma_undefined;
+    check(heif_decode_image(raw, &img, cs, chroma, options.get()));
+    const int w = heif_image_get_width(img, heif_channel_Y);
+    const int h = heif_image_get_height(img, heif_channel_Y);
+    {
+        auto canvas = own(img, heif_image_release);
+        require(bool(heif_image_is_premultiplied_alpha(img)) == prem, "alpha association");
+        dump_planes(img, "planes.ref", depth, alpha);
+    }
+    if (canvas_only) return;
+    std::ifstream margins("crops");
+
+    heif_image_tiling t{};
+    check(heif_image_handle_get_image_tiling(raw, true, &t));
+    std::cout << t.num_columns << ' ' << t.num_rows << ' ' << t.tile_width << ' ' << t.tile_height
+              << ' ' << t.image_width << ' ' << t.image_height << ' ' << t.left_offset << ' '
+              << t.top_offset << '\n';
+    for (uint32_t y = 0; y < t.num_rows; ++y) {
+        for (uint32_t x = 0; x < t.num_columns; ++x) {
+            heif_item_id id;
+            check(heif_image_handle_get_grid_image_tile_id(raw, true, x, y, &id));
+            std::cout << id << ' ';
+            check(heif_image_handle_decode_image_tile(raw, &img, cs, chroma, options.get(), x, y));
+            auto tile = own(img, heif_image_release);
+            auto name = std::to_string(x) + "-" + std::to_string(y);
+            dump_planes(img, name + ".ref", depth, alpha);
+            // The public tile API omits the parent aperture. Reproduce
+            // local clipping separately with the public cropping API.
+            int l, r, top, b;
+            require(bool(margins >> l >> r >> top >> b), "tile crop");
+            check(heif_image_crop(img, l, r, top, b));
+            dump_planes(img, name + "-visible.ref", depth, alpha);
+        }
+    }
+    if (alpha) return;
+    options->output_image_nclx_profile_passthrough = false;
+    const auto rgb = depth == 8 ? heif_chroma_interleaved_RGB : heif_chroma_interleaved_RRGGBB_LE;
+    check(heif_decode_image(raw, &img, heif_colorspace_RGB, rgb, options.get()));
+    dump(img, "rgb.ref", depth == 8 ? 3 : 6, w, h, depth);
+    if (depth > 8) {
+        check(heif_decode_image(raw, &img, heif_colorspace_RGB, heif_chroma_interleaved_RGB, options.get()));
+        dump(img, "rgb8.ref", 3, w, h, 8);
+    }
+}
+
 static void read_grid(heif_context* ctx, bool heic, int transform, int depth) {
     check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
     heif_image_handle* raw = nullptr;
@@ -139,6 +225,8 @@ int main(int argc, char** argv) try {
         heif_context_set_max_decoding_threads(ctx.get(), 0);
         const bool heic = std::string(argv[2]) == "heic";
         if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
+        else if (std::string(argv[1]) == "native" || std::string(argv[1]) == "canvas")
+            read_native(ctx.get(), heic, std::stoi(argv[4]), std::stoi(argv[3]), std::string(argv[1]) == "canvas");
         else read_grid(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));
     }
     heif_deinit();

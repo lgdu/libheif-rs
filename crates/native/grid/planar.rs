@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Native planes are assembled before parent transforms. In particular a
+//! chroma filter must see samples on *both* sides of internal tile edges.
+use super::{
+    DecodeError::Container,
+    Grid, Invalid, Limit, Nclx, Orientation, Output, Result, Target, Unsupported,
+    chroma::{self, Native},
+    grid_format, with_tile,
+};
+use crate::{PlanarImage, PlanarInfo, PlaneView, native::Timing, rgba, with_coded};
+use heif_core::PrimaryImage;
+use heif_pixels::reserve_pixels;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+
+pub(crate) fn owned(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<Output> {
+    match rgba::opaque_image(data, id, threads)? {
+        PrimaryImage::Coded(item) => {
+            with_coded(item, threads, timing, |picture| picture.render(true))?
+        }
+        PrimaryImage::Grid(grid) => {
+            let image = assemble(&grid, threads, timing)?;
+            Ok(Output {
+                width: image.width,
+                height: image.height,
+                format: image.format,
+                color: image.source_color,
+                bytes: image.bytes,
+            })
+        }
+    }
+}
+
+pub(crate) fn visit<T>(
+    data: &[u8],
+    threads: u32,
+    timing: Option<&mut Timing>,
+    f: impl FnOnce(PlaneView<'_>) -> T,
+) -> Result<T> {
+    match rgba::opaque_image(data, None, threads)? {
+        PrimaryImage::Coded(item) => with_coded(item, threads, timing, |picture| f(picture.view())),
+        PrimaryImage::Grid(grid) => {
+            let canvas = Native::new(assemble(&grid, threads, timing)?);
+            Ok(f(canvas.view()))
+        }
+    }
+}
+
+fn transform(
+    mut image: PlanarImage,
+    ops: &[Orientation],
+    crop: Option<&[u8]>,
+    index: usize,
+    profile: Option<Nclx>,
+) -> Result<PlanarImage> {
+    let source = image.format.chroma_id();
+    let mut rest = ops;
+    if let Some(clap) = crop {
+        let (before, after) = ops
+            .split_at_checked(index)
+            .ok_or(Invalid("grid transformation order"))?;
+        image = chroma::orient(image, before)?;
+        let (x, y, w, h) =
+            heif_core::grid_crop(image.width, image.height, clap).map_err(Container)?;
+        if (w, h) != (image.width, image.height) {
+            image = image.crop(x, image.width - x - w, y, image.height - y - h)?;
+        }
+        rest = after;
+    }
+    image = chroma::orient(image, rest)?;
+    if source != 3 && image.format.chroma_id() == 3 && !image.source_color.full_range {
+        image = chroma::full_range(image)?;
+    }
+    image.source_color = heif_pixels::source_color(profile, image.source_color);
+    Ok(image)
+}
+
+// Child transforms belong to the coded image, including its own clean
+// aperture. Do not apply the parent's crop while decoding a full tile.
+pub(super) fn child(grid: &Grid<'_>, i: usize, timing: Option<&mut Timing>) -> Result<PlanarImage> {
+    let item = grid.tiles.get(i).ok_or(Invalid("grid tile index"))?;
+    if !item.has_transform {
+        return Ok(with_tile(item, 1, timing, |pic| pic.view().to_planar())??);
+    }
+    let mut coded = item.coded_view();
+    coded.color = None;
+    let image = with_tile(&coded, 1, timing, |pic| pic.view().to_planar())??;
+    transform(
+        image,
+        grid.tile_orientation(i),
+        item.clean_aperture,
+        grid.tile_crop_index(i),
+        item.color,
+    )
+}
+
+pub(super) fn tile(grid: &Grid<'_>, i: usize) -> Result<PlanarImage> {
+    let image = child(grid, i, None)?;
+    transform(image, &grid.orientation, None, 0, grid.color)
+}
+
+// Source and destination are tightly packed and little endian, including
+// on hosts whose codec planes use native big-endian words.
+fn paste(canvas: &mut PlanarImage, tile: &PlanarImage, left: usize, top: usize) -> Result<()> {
+    let fmt = canvas.format;
+    if fmt != tile.format {
+        return Err(Unsupported("mixed grid formats after tile transform"));
+    }
+    if canvas.source_color != tile.source_color {
+        return Err(Unsupported("mixed grid color signals"));
+    }
+    let unit = fmt.bytes_per_sample();
+    for p in 0..fmt.plane_count() {
+        let (dx, dy) = if p == 0 {
+            (1, 1)
+        } else {
+            (fmt.chroma_divisor(), fmt.chroma_divisor_y())
+        };
+        let (x, y) = (left / dx, top / dy);
+        let (base, pitch, rows) = chroma::geometry(canvas, p);
+        let (start, w, h) = chroma::geometry(tile, p);
+        if x >= pitch || y >= rows {
+            return Err(Invalid("grid tile origin"));
+        }
+        let len = w.min(pitch - x) * unit;
+        for row in 0..h.min(rows - y) {
+            let src = start + row * w * unit;
+            let dst = base + ((y + row) * pitch + x) * unit;
+            canvas.bytes[dst..dst + len].copy_from_slice(&tile.bytes[src..src + len]);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn assemble(
+    grid: &Grid<'_>,
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+) -> Result<PlanarImage> {
+    if grid.has_alpha {
+        return Err(Unsupported("auxiliary alpha image"));
+    }
+    let (width, height) = (grid.width, grid.height);
+    // Bound the pre-crop allocation independently of the displayed size.
+    let raw = grid_format(grid)?;
+    PlanarInfo::required_bytes(width, height, raw).ok_or(Limit)?;
+    let (tw, th) = grid.tile_dimensions().map_err(Container)?;
+    let mut first = child(grid, 0, timing.as_deref_mut())?;
+    if (first.width, first.height) != (tw, th) {
+        return Err(Invalid("transformed tile dimensions"));
+    }
+    let format = first.format;
+    if (grid.columns > 1 && tw as usize % format.chroma_divisor() != 0)
+        || (grid.rows > 1 && th as usize % format.chroma_divisor_y() != 0)
+    {
+        return Err(Unsupported("unaligned grid tiles"));
+    }
+    if grid.tiles.len() > 1 || (width, height) != (tw, th) {
+        let len = PlanarInfo::required_bytes(width, height, format).ok_or(Limit)?;
+        let mut bytes = reserve_pixels(len)?;
+        bytes.resize(len, 0);
+        let mut canvas = PlanarImage {
+            width,
+            height,
+            format,
+            source_color: first.source_color,
+            bytes,
+        };
+        paste(&mut canvas, &first, 0, 0)?;
+        drop(first);
+        let canvas = Mutex::new(canvas);
+        let next = AtomicUsize::new(1);
+        let cols = grid.columns as usize;
+        let worker = |mut timer: Option<&mut Timing>| -> Result<()> {
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= grid.tiles.len() {
+                    return Ok(());
+                }
+                let tile = child(grid, i, timer.as_deref_mut())?;
+                if (tile.width, tile.height) != (tw, th) {
+                    return Err(Invalid("transformed tile dimensions"));
+                }
+                let mut image = canvas.lock().map_err(|_| Invalid("grid worker"))?;
+                paste(
+                    &mut image,
+                    &tile,
+                    i % cols * tw as usize,
+                    i / cols * th as usize,
+                )?;
+            }
+        };
+        let largest = grid
+            .tiles
+            .iter()
+            .map(|t| u64::from(t.width) * u64::from(t.height))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let workers = (threads as usize)
+            .min(grid.tiles.len() - 1)
+            .min(((16 << 20) / largest).max(1) as usize);
+        if workers <= 1 || timing.is_some() {
+            worker(timing)?;
+        } else {
+            std::thread::scope(|scope| -> Result<()> {
+                let mut handles = Vec::new();
+                for _ in 1..workers {
+                    handles.push(
+                        std::thread::Builder::new()
+                            .spawn_scoped(scope, || worker(None))
+                            .map_err(|_| Limit)?,
+                    );
+                }
+                worker(None)?;
+                for h in handles {
+                    h.join().map_err(|_| Invalid("grid worker"))??;
+                }
+                Ok(())
+            })?;
+        }
+        first = canvas.into_inner().map_err(|_| Invalid("grid worker"))?;
+    }
+    transform(
+        first,
+        &grid.orientation,
+        grid.clean_aperture,
+        grid.crop_index,
+        grid.color,
+    )
+}
+
+pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {
+    let (width, height, format, color) =
+        (image.width, image.height, image.format, image.source_color);
+    if matches!(target, Target::Alpha) {
+        image
+            .bytes
+            .truncate(width as usize * height as usize * format.bytes_per_sample());
+        return Ok(Output {
+            width,
+            height,
+            color,
+            format,
+            bytes: image.bytes,
+        });
+    }
+    let native = Native::new(image);
+    let view = native.view();
+    let bytes = match target {
+        Target::Rgb => {
+            return Ok(heif_pixels::render_format(
+                &native, width, height, color, false, format,
+            )?);
+        }
+        Target::Wide(f) if cfg!(heif_av1) => view.to_avif_wide_rgb(f)?.bytes,
+        Target::Wide(f) => view.to_wide_rgb(f)?.bytes,
+        Target::WideAlpha(f) => view.to_wide_rgba_color(f)?.bytes,
+        _ => return Err(Unsupported("grid transforms in HDR composition")),
+    };
+    Ok(Output {
+        width,
+        height,
+        color,
+        format,
+        bytes,
+    })
+}

@@ -6,17 +6,22 @@ use super::{
 use EncodeError::{Invalid, Limit};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "grid_encode/planar.rs"]
+pub(crate) mod planar;
+pub use planar::{encode_grid_planar, encode_grid_planar_with_alpha};
+
 /// Settings for encoding a single-level, row-major image grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridEncodeOptions {
     /// Encoded tile dimensions. Each axis must be even and at least 64.
     /// The right and bottom tiles are clipped at the visible canvas.
     pub tile_size: (u32, u32),
-    /// Lossless encodes as identity GBR. Lossy encodes as YUV 4:2:0,
+    /// Planar input keeps the original sampling and bit depth.
+    /// For packed input, lossless encodes as identity GBR and lossy as YUV 4:2:0,
     /// except for AVIF grids with an odd canvas axis, which use 4:4:4
     /// throughout to comply with MIAF chroma alignment.
     pub color: EncodeMode,
-    /// Monochrome coverage. Only used by [encode_grid_rgba].
+    /// Monochrome coverage. Used only by inputs with alpha.
     pub alpha: EncodeMode,
     /// Total codec thread budget, from 1 to 64.
     pub threads: u32,
@@ -172,12 +177,27 @@ pub(crate) fn pad_tile(
     alpha: bool,
 ) -> Result<(), EncodeError> {
     let step = if alpha { 4 } else { 3 };
+    buf.clear();
+    buf.try_reserve_exact(w as usize * h as usize * step)
+        .map_err(|_| Limit)?;
+    append_rect(buf, pixels, (width, height), (x, y), (w, h), step);
+    Ok(())
+}
+
+// Append one packed tile or a single native plane to the reserved buffer.
+// One step spans a whole pixel for RGB(A) and a sample for a planar input.
+fn append_rect(
+    buf: &mut Vec<u8>,
+    pixels: &[u8],
+    (width, height): (u32, u32),
+    (x, y): (u32, u32),
+    (w, h): (u32, u32),
+    step: usize,
+) {
     let stride = width as usize * step;
     let row = w as usize * step;
     let used = (width - x).min(w) as usize * step;
     let lines = (height - y).min(h) as usize;
-    buf.clear();
-    buf.try_reserve_exact(row * h as usize).map_err(|_| Limit)?;
     for i in 0..lines {
         let start = (y as usize + i) * stride + x as usize * step;
         let src = &pixels[start..start + used];
@@ -187,9 +207,8 @@ pub(crate) fn pad_tile(
         }
     }
     for _ in lines..h as usize {
-        buf.extend_from_within((lines - 1) * row..lines * row);
+        buf.extend_from_within(buf.len() - row..);
     }
-    Ok(())
 }
 
 pub(crate) fn encode_one(

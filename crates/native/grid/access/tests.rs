@@ -296,3 +296,118 @@ fn generic_miaf_brand_is_scoped_to_av1_grids() {
     file[20..24].copy_from_slice(b"mif1");
     assert!(GridDecoder::new(&file, false).is_err());
 }
+
+#[test]
+fn parent_clap_can_hide_whole_tiles_without_losing_their_ids() {
+    let file = encode_grid(&pixels(false), W, H, lossless()).unwrap();
+    // Keep x=70..120, y=12..77, then rotate 90 degrees counterclockwise.
+    let clap: Vec<u8> = [50_i32, 1, 65, 1, 31, 2, -4, 2]
+        .into_iter()
+        .flat_map(i32::to_be_bytes)
+        .collect();
+    let mut d = GridDecoder::new(&file, true).unwrap();
+    let mut grid = d.color.grid;
+    grid.clean_aperture = Some(&clap);
+    grid.orientation.push(Rotate(1));
+    d.color = Plane::new(grid).unwrap();
+    let t = d.tiling();
+    assert_eq!((t.image_width, t.image_height), (H, W));
+    assert_eq!(t.visible_size(), (65, 50));
+    assert_eq!(t.visible_rect(0, 0), None);
+    assert_eq!(t.visible_crop(1, 1), None);
+    assert_eq!(t.visible_rect(0, 1), Some((0, 0, 65, 50)));
+    assert_eq!(t.visible_crop(0, 1), Some((12, 8, 65, 50)));
+    assert!(d.tile_id(0, 0).is_ok());
+    assert!(d.decode_tile_planar(0, 0).is_ok());
+    assert!(d.decode_visible_tile_planar(0, 0).is_err());
+    assert!(d.decode_visible_tile(0, 0).is_err());
+    let tile = d.decode_visible_tile(0, 1).unwrap();
+    assert!(tile.rgb == d.decode_rgb_like_libheif().unwrap().rgb);
+    let source = pixels(false);
+    for (i, pixel) in tile.rgb.chunks_exact(3).enumerate() {
+        let j = 3 * ((12 + i % 65) * W as usize + 119 - i / 65);
+        assert_eq!(pixel, &source[j..j + 3]);
+    }
+}
+
+#[test]
+fn high_depth_chroma_filter_uses_samples_on_both_sides_of_a_seam() {
+    use crate::{Format, encode_grid_planar};
+    for format in [Format::I420p10, Format::I420p12] {
+        let hi = 1u16 << (format.bit_depth() - 1);
+        let mut bytes = hi.to_le_bytes().repeat(160 * 94);
+        for i in 0..80 * 47 {
+            bytes.extend_from_slice(&(if i % 80 < 64 { 0 } else { hi }).to_le_bytes());
+        }
+        bytes.extend(hi.to_le_bytes().repeat(80 * 47));
+        let src = PlanarImage {
+            width: 160,
+            height: 94,
+            source_color: heif_pixels::ENCODE_COLOR,
+            format,
+            bytes,
+        };
+        let file = encode_grid_planar(&src, lossless()).unwrap();
+        let mut d = GridDecoder::new(&file, true).unwrap();
+        let mut grid = d.color.grid;
+        (grid.width, grid.height) = (W, H);
+        grid.orientation.push(Mirror(1));
+        d.color = Plane::new(grid).unwrap();
+        let result = d.decode_planar().unwrap();
+        assert_eq!(result.format.chroma_id(), 3);
+        assert_eq!(result.format.bit_depth(), format.bit_depth());
+        let sample = |x: usize| {
+            let offset = 2 * (W as usize * H as usize + x);
+            u16::from_le_bytes(result.bytes[offset..offset + 2].try_into().unwrap())
+        };
+        assert_eq!(
+            [sample(29), sample(30), sample(31), sample(32)],
+            [hi, hi * 3 / 4, hi / 4, 0]
+        );
+        let le = d.decode_wide_like_libheif(WideFormat::RgbLe).unwrap();
+        let be = d.decode_wide_like_libheif(WideFormat::RgbBe).unwrap();
+        assert_eq!(le.bit_depth, format.bit_depth());
+        assert!(
+            le.bytes
+                .chunks_exact(2)
+                .zip(be.bytes.chunks_exact(2))
+                .all(|(l, b)| l == [b[1], b[0]])
+        );
+    }
+}
+
+#[test]
+fn grid_native_views_and_reused_buffers_keep_depth_and_tail() {
+    let data = encode_grid_rgba(&pixels(true), W, H, false, lossless()).unwrap();
+    let id = Grid::parse(&data).unwrap().id;
+    let image = crate::decode_item_planar_with_alpha(&data, id).unwrap();
+    let mut color = vec![71; image.color.bytes.len() + 12];
+    let mut alpha = vec![71; image.alpha.len() + 12];
+    assert!(
+        crate::decode_planar_with_native_alpha_into(&data, &mut color, &mut alpha[..7]).is_err()
+    );
+    assert!(color.iter().chain(&alpha).all(|v| *v == 71));
+    let (c, a, prem) =
+        crate::decode_planar_with_native_alpha_into_and_threads(&data, &mut color, &mut alpha, 3)
+            .unwrap();
+    assert!(!prem);
+    assert!(color[..c.byte_len] == image.color.bytes);
+    assert!(alpha[..a.byte_len] == image.alpha);
+    assert_eq!(color[c.byte_len..], [71; 12]);
+    assert_eq!(alpha[a.byte_len..], [71; 12]);
+    assert!(crate::decode_planar(&data).is_err());
+    let data = encode_grid(&pixels(false), W, H, lossless()).unwrap();
+    let id = Grid::parse(&data).unwrap().id;
+    let image = crate::decode_item_planar(&data, id).unwrap();
+    let view =
+        crate::with_decoded_planes_with_threads(&data, 3, |v| v.to_planar().unwrap()).unwrap();
+    assert!(view.bytes == image.bytes);
+    let mut out = vec![17; image.bytes.len() + 1];
+    assert!(
+        matches!(crate::decode_planar_into(&data,&mut out[..9]),Err(crate::DecodeError::OutputTooSmall{required}) if required==image.bytes.len())
+    );
+    assert!(out.iter().all(|x| *x == 17));
+    let info = crate::decode_planar_into_with_threads(&data, &mut out, 4).unwrap();
+    assert!(out[..info.byte_len] == image.bytes);
+    assert_eq!(out[info.byte_len], 17);
+}

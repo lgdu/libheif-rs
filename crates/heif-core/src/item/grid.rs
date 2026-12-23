@@ -6,6 +6,9 @@ use super::{
 };
 use crate::BoxView;
 
+mod aperture;
+pub use aperture::grid_crop;
+
 /// An independently coded image or a one-level grid of coded tiles.
 #[derive(Debug)]
 pub enum PrimaryImage<'a> {
@@ -52,12 +55,90 @@ pub struct Grid<'a> {
     pub icc_profile: Option<&'a [u8]>,
     pub orientation: Vec<Orientation>,
     pub clean_aperture: Option<&'a [u8]>,
+    /// Number of orientation operations preceding `clap`, or zero without it.
+    pub crop_index: usize,
+    // Empty for grids with no child transforms. Entries follow dimg order.
+    pub(super) tile_transforms: Vec<TileTransform>,
     pub pixel_depths: Option<&'a [u8]>,
     pub has_auxiliary: bool,
     pub has_alpha: bool,
 }
 
 impl<'a> Grid<'a> {
+    /// Orientation operations of a child in stored row-major order, before
+    /// the grid's own orientation. An out-of-range index yields no operations.
+    pub fn tile_orientation(&self, index: usize) -> &[Orientation] {
+        self.tile_transforms
+            .get(index)
+            .map_or(&[], |t| &t.orientation)
+    }
+
+    /// Number of child orientation operations before its aperture. Zero if
+    /// the child has no aperture or the index is out of range.
+    pub fn tile_crop_index(&self, index: usize) -> usize {
+        self.tile_transforms.get(index).map_or(0, |t| t.crop_index)
+    }
+
+    /// Visible canvas dimensions after the grid's crop, rotations and mirrors.
+    pub fn display_dimensions(&self) -> Result<(u32, u32)> {
+        presented(
+            (self.width, self.height),
+            &self.orientation,
+            self.crop_index,
+            self.clean_aperture,
+        )
+    }
+
+    /// Common size of a decoded tile after its own transforms and before
+    /// clipping to the canvas. Grid transforms are applied to the canvas.
+    pub fn tile_dimensions(&self) -> Result<(u32, u32)> {
+        self.validate_tiles(false)
+    }
+
+    /// Switch to coded coordinates on the parent and every child. This can
+    /// fail when the coded tiles would no longer cover the grid uniformly.
+    /// On error the original display transforms are retained.
+    pub fn ignore_transformations(&mut self) -> Result<()> {
+        self.validate_tiles(true)?;
+        self.orientation.clear();
+        self.crop_index = 0;
+        self.clean_aperture = None;
+        self.tile_transforms.clear();
+        for tile in &mut self.tiles {
+            tile.has_orientation = false;
+            tile.has_transform = false;
+            tile.clean_aperture = None;
+        }
+        Ok(())
+    }
+
+    fn validate_tiles(&self, stored: bool) -> Result<(u32, u32)> {
+        let first = self.tiles.first().ok_or(Error::Missing("grid tile"))?;
+        let mut common = None;
+        for (index, tile) in self.tiles.iter().enumerate() {
+            let mut size = (tile.width, tile.height);
+            if size.0 == 0 || size.1 == 0 {
+                return Err(Error::Missing("tile dimensions"));
+            }
+            if !stored && (tile.has_transform || tile.clean_aperture.is_some()) {
+                size = presented(
+                    size,
+                    self.tile_orientation(index),
+                    self.tile_crop_index(index),
+                    tile.clean_aperture,
+                )?;
+            }
+            if tile.kind != first.kind || common.replace(size).is_some_and(|prev| prev != size) {
+                return Err(Error::Invalid("inconsistent grid tiles"));
+            }
+        }
+        let (width, height) = common.ok_or(Error::Missing("tile dimensions"))?;
+        if self.width.div_ceil(width) != self.columns || self.height.div_ceil(height) != self.rows {
+            return Err(Error::Invalid("grid tile coverage"));
+        }
+        Ok((width, height))
+    }
+
     /// Look up a tile in the stored row-major order before rotation and
     /// mirroring. Repeated references retain their individual positions.
     pub fn tile(&self, column: u32, row: u32) -> Option<&PrimaryItem<'a>> {
@@ -74,10 +155,41 @@ impl<'a> Grid<'a> {
     }
 }
 
+fn presented(
+    size: (u32, u32),
+    ops: &[Orientation],
+    index: usize,
+    aperture: Option<&[u8]>,
+) -> Result<(u32, u32)> {
+    let rotate = |(w, h), op: &Orientation| {
+        if matches!(op, Orientation::Rotate(1 | 3)) {
+            (h, w)
+        } else {
+            (w, h)
+        }
+    };
+    let Some(clap) = aperture else {
+        return Ok(ops.iter().fold(size, rotate));
+    };
+    let (before, after) = ops
+        .split_at_checked(index)
+        .ok_or(Error::Invalid("grid transform order"))?;
+    let (w, h) = before.iter().fold(size, rotate);
+    let (_, _, width, height) = grid_crop(w, h, clap)?;
+    Ok(after.iter().fold((width, height), rotate))
+}
+
+#[derive(Debug, Default)]
+pub(super) struct TileTransform {
+    orientation: Vec<Orientation>,
+    crop_index: usize,
+}
+
 #[derive(Default)]
 pub(super) struct GridProperties<'a> {
     pub(super) icc_profile: Option<&'a [u8]>,
     pub(super) orientation: Vec<Orientation>,
+    pub(super) crop_index: usize,
 }
 
 impl<'a> GridProperties<'a> {
@@ -94,8 +206,19 @@ impl<'a> GridProperties<'a> {
                     b"imir" if value <= 1 => Orientation::Mirror(value),
                     _ => return Err(Error::Invalid("orientation")),
                 };
+                if self
+                    .orientation
+                    .iter()
+                    .any(|op| std::mem::discriminant(op) == std::mem::discriminant(&transform))
+                {
+                    return Err(Error::Invalid("duplicate orientation property"));
+                }
                 self.orientation.try_reserve(1).map_err(|_| Error::Limit)?;
                 self.orientation.push(transform);
+                Ok(false)
+            }
+            b"clap" => {
+                self.crop_index = self.orientation.len();
                 Ok(false)
             }
             b"colr" if p.payload.starts_with(b"prof") || p.payload.starts_with(b"rICC") => {
@@ -329,12 +452,26 @@ impl<'a> ImageIndex<'a> {
             Ok(())
         })?;
         let mut properties = GridProperties::default();
+        let mut tile_transforms = Vec::new();
         visit_associations(required(self.meta, b"iprp")?, |current, assoc| {
             if current == id {
                 primary.properties(assoc, Some(&mut properties))?;
             }
             for i in positions(&order, current) {
-                tiles[i].properties(assoc, Some(&mut GridProperties::default()))?;
+                let mut child = GridProperties::default();
+                tiles[i].properties(assoc, Some(&mut child))?;
+                if !child.orientation.is_empty() {
+                    if tile_transforms.is_empty() {
+                        tile_transforms
+                            .try_reserve_exact(tiles.len())
+                            .map_err(|_| Error::Limit)?;
+                        tile_transforms.resize_with(tiles.len(), TileTransform::default);
+                    }
+                    tile_transforms[i] = TileTransform {
+                        orientation: child.orientation,
+                        crop_index: child.crop_index,
+                    };
+                }
             }
             Ok(())
         })?;
@@ -345,24 +482,10 @@ impl<'a> ImageIndex<'a> {
         if tiles.len() != (rows * columns) as usize {
             return Err(Error::Invalid("grid tile count"));
         }
-        let first = &tiles[0]; // Both dimensions are stored minus one.
-        if first.width == 0 || first.height == 0 {
-            return Err(Error::Missing("tile dimensions"));
+        if tiles.iter().any(|tile| tile.data.is_empty()) {
+            return Err(Error::Missing("tile data"));
         }
-        if primary.width.div_ceil(first.width) != columns
-            || primary.height.div_ceil(first.height) != rows
-        {
-            return Err(Error::Invalid("grid tile coverage"));
-        }
-        for tile in &tiles {
-            if tile.data.is_empty() {
-                return Err(Error::Missing("tile data"));
-            }
-            if tile.width != first.width || tile.height != first.height || tile.kind != first.kind {
-                return Err(Error::Invalid("inconsistent grid tiles"));
-            }
-        }
-        Ok(Grid {
+        let grid = Grid {
             id,
             width: primary.width,
             height: primary.height,
@@ -377,6 +500,8 @@ impl<'a> ImageIndex<'a> {
             },
             orientation: properties.orientation,
             clean_aperture: primary.clean_aperture,
+            crop_index: properties.crop_index,
+            tile_transforms,
             pixel_depths: if tile_alpha {
                 None
             } else {
@@ -384,6 +509,9 @@ impl<'a> ImageIndex<'a> {
             },
             has_auxiliary,
             has_alpha,
-        })
+        };
+        grid.tile_dimensions()?;
+        grid.display_dimensions()?;
+        Ok(grid)
     }
 }

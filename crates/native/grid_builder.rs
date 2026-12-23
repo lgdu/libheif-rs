@@ -1,25 +1,42 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Incremental packed-pixel input for a single Grid primary.
+//! Incremental pixel input for a single Grid primary.
 use crate::{
     EncodeError::{self, Invalid, Limit},
-    GridEncodeOptions,
-    encoder::grid::{EncodedTile, assemble, encode_one, layout, pad_tile},
+    Format, GridEncodeOptions, PlanarImage,
+    encoder::grid::{EncodedTile, assemble, encode_one, layout, pad_tile, planar},
 };
+use heif_core::Nclx;
 
-/// Compress one RGB8 or RGBA8 tile at a time, in any order.
+#[derive(Clone, Copy)]
+enum GridInput {
+    Rgb,
+    Rgba(bool),
+    Planar(Format, Option<Nclx>),
+}
+
+impl GridInput {
+    fn association(self) -> Option<bool> {
+        match self {
+            Self::Rgba(premultiplied) => Some(premultiplied),
+            _ => None,
+        }
+    }
+}
+
+/// Compress one RGB8, RGBA8 or planar tile at a time, in any order.
 ///
 /// Tile coordinates are zero-based, with the origin at the top left. The
 /// encoder retains the compressed tiles until [Self::finish], without
 /// retaining the source pixels or requiring a full uncompressed canvas.
-/// Each [Self::add_tile] uses the entire thread budget. `tile_workers`
-/// controls parallel submission only in [crate::encode_grid] and
-/// [crate::encode_grid_rgba].
+/// Each [Self::add_tile] or [Self::add_planar_tile] uses the entire thread
+/// budget. `tile_workers` controls parallel submission only in the
+/// whole-image functions such as [crate::encode_grid_planar].
 pub struct GridEncoder {
     size: (u32, u32),
     columns: u32,
     rows: u32,
     options: GridEncodeOptions,
-    premultiplied: Option<bool>,
+    input: GridInput,
     tiles: Vec<EncodedTile>,
     remaining: usize,
     bytes: usize,
@@ -28,7 +45,7 @@ pub struct GridEncoder {
 impl GridEncoder {
     /// Start an RGB8 grid for the given visible canvas.
     pub fn new(width: u32, height: u32, options: GridEncodeOptions) -> Result<Self, EncodeError> {
-        Self::create(width, height, None, options)
+        Self::create(width, height, GridInput::Rgb, options)
     }
 
     /// Start an RGBA8 grid. The flag describes the supplied colour
@@ -40,23 +57,36 @@ impl GridEncoder {
         premultiplied: bool,
         options: GridEncodeOptions,
     ) -> Result<Self, EncodeError> {
-        Self::create(width, height, Some(premultiplied), options)
+        Self::create(width, height, GridInput::Rgba(premultiplied), options)
+    }
+
+    /// Start a monochrome or YUV grid with the sampling and bit depth
+    /// of `format`. The first successful [Self::add_planar_tile] sets the
+    /// colour profile. See [crate::encode_grid_planar] for restrictions.
+    pub fn new_planar(
+        width: u32,
+        height: u32,
+        format: Format,
+        options: GridEncodeOptions,
+    ) -> Result<Self, EncodeError> {
+        planar::check_canvas((width, height), format)?;
+        Self::create(width, height, GridInput::Planar(format, None), options)
     }
 
     fn create(
         width: u32,
         height: u32,
-        premultiplied: Option<bool>,
+        input: GridInput,
         options: GridEncodeOptions,
     ) -> Result<Self, EncodeError> {
-        let (columns, rows) = layout(width, height, options, premultiplied.is_some())?;
+        let (columns, rows) = layout(width, height, options, input.association().is_some())?;
         let count = (columns * rows) as usize;
         Ok(Self {
             size: (width, height),
             columns,
             rows,
             options,
-            premultiplied,
+            input,
             // No valid single-image file is empty. Empty colour marks a free slot.
             tiles: vec![EncodedTile::default(); count],
             remaining: count,
@@ -91,18 +121,54 @@ impl GridEncoder {
         ))
     }
 
+    fn slot(&self, x: u32, y: u32) -> Result<(usize, (u32, u32)), EncodeError> {
+        let visible = self.tile_dimensions(x, y)?;
+        let id = (y * self.columns + x) as usize;
+        if !self.tiles[id].0.is_empty() {
+            return Err(Invalid("duplicate grid tile"));
+        }
+        Ok((id, visible))
+    }
+
+    /// Supply one tile of a [Self::new_planar] grid. Pass either the
+    /// complete tile or its [Self::tile_dimensions] visible extent.
+    /// Every tile must use the same format and colour profile. A failed
+    /// submission may be retried without changing any other slot.
+    pub fn add_planar_tile(
+        &mut self,
+        x: u32,
+        y: u32,
+        image: &PlanarImage,
+    ) -> Result<(), EncodeError> {
+        let GridInput::Planar(format, color) = self.input else {
+            return Err(Invalid("expected packed grid tile"));
+        };
+        let (id, visible) = self.slot(x, y)?;
+        let size = (image.width, image.height);
+        if (size != self.options.tile_size && size != visible)
+            || image.format != format
+            || color.is_some_and(|c| c != image.source_color)
+        {
+            return Err(Invalid("inconsistent planar grid tile"));
+        }
+        planar::check_pixels(image)?;
+        let encoded = planar::encode_tile(image, (0, 0), &mut Vec::new(), self.options)?;
+        self.store(id, (encoded, None))?;
+        self.input = GridInput::Planar(format, Some(image.source_color));
+        Ok(())
+    }
+
     /// Supply tightly packed pixels for one previously empty slot.
     ///
     /// Edge tiles can use [Self::tile_dimensions] or the full encoded
     /// dimensions. In the former case the last visible row and column
     /// are repeated. An invalid or failed submission leaves all slots intact.
     pub fn add_tile(&mut self, x: u32, y: u32, pixels: &[u8]) -> Result<(), EncodeError> {
-        let visible = self.tile_dimensions(x, y)?;
-        let id = (y * self.columns + x) as usize;
-        if !self.tiles[id].0.is_empty() {
-            return Err(Invalid("duplicate grid tile"));
+        if matches!(self.input, GridInput::Planar(..)) {
+            return Err(Invalid("expected planar grid tile"));
         }
-        let alpha = self.premultiplied.is_some();
+        let (id, visible) = self.slot(x, y)?;
+        let alpha = self.input.association().is_some();
         let len = |(w, h): (u32, u32)| w as usize * h as usize * if alpha { 4 } else { 3 };
         let tile = self.options.tile_size;
         let mut scratch = Vec::new();
@@ -115,6 +181,10 @@ impl GridEncoder {
             return Err(Invalid("grid tile buffer length"));
         };
         let encoded = encode_one(src, self.options, alpha, self.size)?;
+        self.store(id, encoded)
+    }
+
+    fn store(&mut self, id: usize, encoded: EncodedTile) -> Result<(), EncodeError> {
         // Bound retained single-image files, including headers. The muxer
         // separately checks the final container against the same byte limit.
         let bytes = self
@@ -135,7 +205,7 @@ impl GridEncoder {
         if self.remaining != 0 {
             return Err(Invalid("incomplete grid"));
         }
-        assemble(&self.tiles, self.size, self.premultiplied)
+        assemble(&self.tiles, self.size, self.input.association())
     }
 }
 
