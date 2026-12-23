@@ -4,7 +4,8 @@ import json
 import re
 import shlex
 
-from catalog import ALPHA, MULTI_REFERENCE, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for
+from catalog import (ALPHA, ALPHA_BENCH, MULTI_REFERENCE, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE,
+                     Row, anchor, compact, loc, phase_for)
 
 
 def option_field(group, owner, name, text, origin):
@@ -245,16 +246,18 @@ def codecs(data):
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、同位深的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源")
-    reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA
+    reports = "docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA + " " + ALPHA_BENCH
     decode_reports = ("docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
-                      + WIDE + " " + RGBA + " " + MULTI_REFERENCE)
+                      + WIDE + " " + RGBA + " " + MULTI_REFERENCE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)
     paths = {
         ("HEIC", "编码", "x265"): (encoding + "。独立 Alpha 质量是 Rust 扩展，默认 Alpha 线程由 x265 调度。"
                                   "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU",
                                   reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs"),
         ("HEIC", "解码", "libde265"): (decoding + "，支持对齐裁剪。部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
-                                      decode_reports + " docs/p6-native.zh-CN.md benchmarks/libheif/check_heic444.py"),
-        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile", decode_reports),
+                                      decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
+                                      "benchmarks/libheif/check_heic444.py"),
+        ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile",
+                                 decode_reports + " crates/heif-avif/tests/alpha.rs"),
         ("AVIF", "编码", "libaom"): (encoding, reports + " crates/heif-avif/tests/encode.rs"),
     }
     for i, line in enumerate(data["README.md"].splitlines(), 1):

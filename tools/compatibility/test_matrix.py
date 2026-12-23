@@ -215,6 +215,26 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("12 位", api[name].gap)
             self.assertIn(evidence, api[name].evidence)
 
+    def test_alpha_benchmarks_cover_only_the_measured_rust_paths(self):
+        report = "docs/alpha-full.zh-CN.md"
+        owned_test = "tools/compatibility/owned_alpha.rs"
+        rows = [r for r in self.tables["codecs"] if report in r.evidence.split()]
+        self.assertEqual({(r.kind, r.name) for r in rows},
+                         {("编码", "x265"), ("编码", "libaom"), ("解码", "libde265"), ("解码", "dav1d")})
+        for row in rows:
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertEqual(owned_test in row.evidence.split(), row.kind == "解码")
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("编码质量", "无损编码", "图像和平面", "平面输出", "原生平面只读访问", "Alpha 通道"):
+            self.assertIn(report, features[name].evidence.split())
+        self.assertIn(owned_test, features["平面输出"].evidence.split())
+        self.assertNotIn(report, features["预乘 Alpha"].evidence.split())
+        self.assertEqual(features["Alpha 通道"].verification, "局部验证")
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_decode_image", "heif_context_encode_image"):
+            self.assertIn(report, api[name].evidence.split())
+            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+
     def test_alpha_support_stays_scoped_to_static_images_and_rust_entry_points(self):
         entries = {r.name: r for r in self.tables["features"]}
         self.assertEqual(len(self.tables["features"]), 139)

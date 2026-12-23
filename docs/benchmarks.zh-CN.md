@@ -197,7 +197,7 @@ python3 benchmarks/libheif/run.py --compare-rust --case heic-decode --alpha-plan
 
 `--alpha-plane` 使用合成的原生颜色和同位深单色透明平面。解码默认返回两份独立输出。指定 `--planar-into` 时另记两份常驻缓冲总量 `caller_buffer_bytes` 和分配、写入时间之和 `buffer_setup_ns`。选择 `--borrowed` 只在回调内访问两张图，计时外逐字节校验全部可见行。
 
-[P7 脚本](../benchmarks/libheif/p7.py)默认用两轮反序运行 112 项常规对照。`--hd` 独立运行 24 项 1080p 对照，限定 Q80 渐变图。两种模式均可用 `--reuse-only` 筛选复用平面，或用 `--owned-alpha-only` 筛选[高位深独立平面解码](owned-alpha.zh-CN.md)（常规 16 项，1080p 4 项）。两个筛选参数互斥。自定义分配回调耗时计入核心，原生解码器直接写入输出时的耗时归入原生调用。输出目录内有逐项 JSON 和 `summary.csv`，需要选择不存在的新目录。
+[P7 脚本](../benchmarks/libheif/p7.py)默认用两轮反序运行 112 项常规对照。`--hd` 独立运行 24 项 1080p 对照，限定 Q80 渐变图。[全量复测](alpha-full.zh-CN.md)合计 68 个配置，每个配置两批都通过才算达标。两种模式均可用 `--reuse-only` 筛选复用平面，或用 `--owned-alpha-only` 筛选[高位深独立平面解码](owned-alpha.zh-CN.md)（常规 16 项，1080p 4 项）。两个筛选参数互斥。自定义分配回调耗时计入核心，原生解码器直接写入输出时的耗时归入原生调用。输出目录内有逐项 JSON 和 `summary.csv`，需要选择不存在的新目录。
 
 ```sh
 python3 benchmarks/libheif/p7.py --output target/alpha-standard

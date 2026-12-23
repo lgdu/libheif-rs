@@ -108,6 +108,8 @@ relate("read_main_brand read_minor_version_brand has_compatible_brand list_compa
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 ALPHA_REFERENCE = "tools/compatibility/alpha.rs tools/compatibility/alpha.c docs/p7-alpha.zh-CN.md"
+ALPHA_BENCH = "benchmarks/libheif/p7.py docs/alpha-full.zh-CN.md"
+OWNED_ALPHA = "tools/compatibility/owned_alpha.rs docs/owned-alpha.zh-CN.md"
 MULTI_REFERENCE = "tools/compatibility/multi_image.rs tools/compatibility/multi_image.c docs/p7-relationships.zh-CN.md"
 COLLECTION = ("crates/heif-core/src/pair/collection.rs crates/heif-core/tests/pair/collection.rs "
               "docs/p7-collections.zh-CN.md tools/compatibility/alpha.rs tools/compatibility/alpha.c")
@@ -207,7 +209,7 @@ relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 
        "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位。"
        "支持按 ID 解码 RGBA、带 Alpha 原生平面及独立深度图，缺通用解码选项",
        DECODE + " " + RGBA + " " + MULTI_REFERENCE + " benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
-       "docs/p6-12bit.zh-CN.md " + WIDE)
+       "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
        "Rust 主图解码的 *_with_threads 或 *_and_threads 指定 1–64 个编解码器线程，未提供上下文级分块线程设置",
        DECODE + " " + RGBA)
@@ -237,7 +239,8 @@ relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"
        "encode_rgba_with_options 和 encode_planar_with_alpha 分别为 RGBA8 和全范围 1/13/6 原生平面写入同编码、"
        "同尺寸、同位深单色 Alpha。仅 HEIC 不透明平面支持 encode_planar_in_place，校验通过后消耗输入样本",
-       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE)
+       ENCODE + " " + ALPHA + " docs/p6-native.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md " + WIDE
+       + " " + ALPHA_BENCH)
 relate("encoder_set_lossy_quality",
        "HEIC 和 AVIF 的 RGB8、RGBA8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面支持质量参数 0–100，"
        "AlphaOptions 可分别设置颜色与 Alpha 质量，HEIC 的独立质量是 Rust 扩展",
