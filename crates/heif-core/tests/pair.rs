@@ -5,6 +5,8 @@ use heif_core::{
 
 #[path = "pair/collection.rs"]
 mod collection;
+#[path = "pair/relationships.rs"]
+mod relationships;
 
 fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
     picture(av1, chroma, width, height, 8, chroma == 0)

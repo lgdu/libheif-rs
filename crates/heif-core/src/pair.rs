@@ -5,13 +5,12 @@ use crate::boxes::{Reader, Result};
 use crate::{BoxView, Boxes};
 
 mod collection;
-pub use collection::mux_images;
+pub use collection::{ImageCollection, mux_images};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";
-const PRIMARY: &[u8] = b"\0\0\0\0\0\x01";
-const AV1_ALPHA: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0";
-const HEVC_ALPHA: &[u8] = b"urn:mpeg:hevc:2015:auxid:1\0";
+const AV1_ALPHA: &[u8] = b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0";
+const HEVC_ALPHA: &[u8] = b"\0\0\0\0urn:mpeg:hevc:2015:auxid:1\0";
 
 // Accept only the layout emitted by SingleImage. In particular, skipping an
 // unrecognised box or silently dropping a property could change the result.
@@ -104,88 +103,36 @@ fn dimensions(ispe: &[u8], clap: Option<&[u8]>) -> Result<(u32, u32)> {
     Ok((width, height))
 }
 
-struct Source<'a> {
-    ftyp: &'a [u8],
-    kind: [u8; 4],
-    ipco: &'a [u8],
-    associations: &'a [u8],
+const PLANAR: &[u8] = b"nclx\0\x01\0\x0d\0\x06\x80";
+
+struct Fields<'a> {
+    config: &'a [u8],
+    colr: Option<&'a [u8]>,
+    ispe: &'a [u8],
+    clap: Option<&'a [u8]>,
+    pixi: &'a [u8],
+}
+
+struct Layout {
+    ftyp: &'static [u8],
     chroma: u8,
     depth: u8,
     planar: bool,
     visible: (u32, u32),
-    ispe: &'a [u8],
-    clap: Option<&'a [u8]>,
-    packet: &'a [u8],
 }
 
-impl<'a> Source<'a> {
-    fn parse(file: &'a [u8]) -> Result<Self> {
-        if file.len() > MAX_BYTES {
-            return Err(Limit);
-        }
-        let mut root = Reader(file);
-        let ftyp = child(&mut root, b"ftyp")?;
-        let mut meta = Reader(child(&mut root, b"meta")?);
-        let packet = child(&mut root, b"mdat")?;
-        root.end()?;
-        if packet.is_empty() {
-            return Err(Invalid("empty image packet"));
-        }
-        expect(&mut meta, &[0; 4])?;
-        if child(&mut meta, b"hdlr")? != HANDLER {
-            return Err(Unsupported("image handler"));
-        }
-        let mut loc = Reader(child(&mut meta, b"iloc")?);
-        expect(&mut loc, &[0, 0, 0, 0, 0x44, 0x40, 0, 1, 0, 1, 0, 0])?;
-        expect(
-            &mut loc,
-            &((file.len() - packet.len()) as u32).to_be_bytes(),
-        )?;
-        expect(&mut loc, &[0, 1, 0, 0, 0, 0])?;
-        expect(&mut loc, &(packet.len() as u32).to_be_bytes())?;
-        loc.end()?;
-        let mut info = Reader(child(&mut meta, b"iinf")?);
-        expect(&mut info, &[0, 0, 0, 0, 0, 1])?;
-        let mut entry = Reader(child(&mut info, b"infe")?);
-        info.end()?;
-        expect(&mut entry, &[2, 0, 0, 0, 0, 1, 0, 0])?;
-        let kind = entry.fourcc()?;
-        if entry.0 != [0] || child(&mut meta, b"pitm")? != PRIMARY {
-            return Err(Unsupported("single image entry"));
-        }
-        let mut iprp = Reader(child(&mut meta, b"iprp")?);
-        meta.end()?;
-        let ipco = child(&mut iprp, b"ipco")?;
-        let mut ipma = Reader(child(&mut iprp, b"ipma")?);
-        iprp.end()?;
-
-        let av1 = &kind == b"av01";
-        if !av1 && &kind != b"hvc1" {
-            return Err(Unsupported("image pair codec"));
-        }
-        let mut props = Reader(ipco);
-        let config = child(&mut props, if av1 { b"av1C" } else { b"hvcC" })?;
-        let (chroma, depth) = config_layout(config, av1)?;
-        let has_profile = props.0.get(4..8) == Some(b"colr");
-        let planar = if has_profile {
-            match child(&mut props, b"colr")? {
-                b"nclx\0\x01\0\x0d\0\x06\x80" => true,
-                b"nclx\0\x01\0\x0d\0\0\x80" if (chroma, depth) == (3, 8) => false,
-                _ => return Err(Unsupported("image pair colour profile")),
-            }
-        } else if (chroma, depth) == (1, 8) {
-            false // RGB8 encoded as 4:2:0 with an implicit profile
-        } else {
-            return Err(Invalid("missing image pair colour profile"));
+impl Fields<'_> {
+    fn layout(&self, av1: bool) -> Result<Layout> {
+        let (chroma, depth) = config_layout(self.config, av1)?;
+        let planar = match self.colr {
+            Some(PLANAR) => true,
+            Some(b"nclx\0\x01\0\x0d\0\0\x80") if (chroma, depth) == (3, 8) => false,
+            Some(_) => return Err(Unsupported("image pair colour profile")),
+            None if (chroma, depth) == (1, 8) => false,
+            None => return Err(Invalid("missing image pair colour profile")),
         };
-        let ispe = child(&mut props, b"ispe")?;
-        let clap = if !av1 && props.0.get(4..8) == Some(b"clap") {
-            Some(child(&mut props, b"clap")?)
-        } else {
-            None
-        };
-        let (w, h) = dimensions(ispe, clap)?;
-        let expected_brand: &[u8] = if av1 {
+        let (w, h) = dimensions(self.ispe, self.clap)?;
+        let ftyp: &[u8] = if av1 {
             b"avif\0\0\0\0mif1avifmiaf"
         } else {
             let brands = if (chroma, depth) == (1, 8) {
@@ -206,21 +153,187 @@ impl<'a> Source<'a> {
                 &brands[..16]
             }
         };
-        if ftyp != expected_brand {
-            return Err(Unsupported("single image brand"));
-        }
         let depths: &[u8] = if chroma == 0 {
             &[0, 0, 0, 0, 1, depth]
         } else {
             &[0, 0, 0, 0, 3, depth, depth, depth]
         };
-        if child(&mut props, b"pixi")? != depths {
+        if self.pixi != depths {
             return Err(Invalid("image pair pixel depths"));
         }
+
+        Ok(Layout {
+            ftyp,
+            chroma,
+            depth,
+            planar,
+            visible: (w, h),
+        })
+    }
+}
+
+struct Source<'a> {
+    kind: [u8; 4],
+    ipco: &'a [u8],
+    associations: &'a [u8],
+    fields: Fields<'a>,
+    layout: Layout,
+    packet: &'a [u8],
+}
+
+// Read the canonical container in lockstep. This ensures that the editor
+// never loses an item, a data extent or an unrecognized metadata box.
+struct Tables<'a> {
+    ftyp: &'a [u8],
+    count: usize,
+    primary: u16,
+    ipco: &'a [u8],
+    refs: &'a [u8],
+    loc: Reader<'a>,
+    info: Reader<'a>,
+    ipma: Reader<'a>,
+    mdat: Reader<'a>,
+    size: usize,
+}
+
+impl<'a> Tables<'a> {
+    fn parse(file: &'a [u8]) -> Result<Self> {
+        if file.len() > MAX_BYTES {
+            return Err(Limit);
+        }
+        let mut root = Reader(file);
+        let ftyp = child(&mut root, b"ftyp")?;
+        let mut meta = Reader(child(&mut root, b"meta")?);
+        let mdat = Reader(child(&mut root, b"mdat")?);
+        root.end()?;
+        expect(&mut meta, &[0; 4])?;
+        if child(&mut meta, b"hdlr")? != HANDLER {
+            return Err(Unsupported("image handler"));
+        }
+        let mut loc = Reader(child(&mut meta, b"iloc")?);
+        expect(&mut loc, &[0, 0, 0, 0, 0x44, 0x40])?;
+        let count = loc.uint(2)?;
+        if count > crate::item::MAX_ITEMS {
+            return Err(Limit);
+        }
+        let mut info = Reader(child(&mut meta, b"iinf")?);
+        expect(&mut info, &[0; 4])?;
+        expect(&mut info, &(count as u16).to_be_bytes())?;
+        let mut pitm = Reader(child(&mut meta, b"pitm")?);
+        expect(&mut pitm, &[0; 4])?;
+        let primary = pitm.uint(2)? as u16;
+        pitm.end()?;
+        if primary == 0 || primary as usize > count {
+            return Err(Invalid("primary image id"));
+        }
+        let mut iprp = Reader(child(&mut meta, b"iprp")?);
+        let ipco = child(&mut iprp, b"ipco")?;
+        let mut ipma = Reader(child(&mut iprp, b"ipma")?);
+        iprp.end()?;
+        expect(&mut ipma, &[0; 4])?;
+        expect(&mut ipma, &(count as u32).to_be_bytes())?;
+        let refs = if meta.0.is_empty() {
+            &[][..]
+        } else {
+            let mut refs = Reader(child(&mut meta, b"iref")?);
+            expect(&mut refs, &[0; 4])?;
+            if refs.0.is_empty() {
+                return Err(Invalid("empty reference table"));
+            }
+            refs.0
+        };
+        meta.end()?;
+        Ok(Self {
+            ftyp,
+            count,
+            primary,
+            ipco,
+            refs,
+            loc,
+            info,
+            ipma,
+            mdat,
+            size: file.len(),
+        })
+    }
+
+    fn take_item(&mut self, id: u16) -> Result<([u8; 4], &'a [u8], &'a [u8])> {
+        let id = id.to_be_bytes();
+        expect(&mut self.loc, &id)?;
+        expect(&mut self.loc, &[0, 0])?;
+        expect(
+            &mut self.loc,
+            &((self.size - self.mdat.0.len()) as u32).to_be_bytes(),
+        )?;
+        expect(&mut self.loc, &[0, 1, 0, 0, 0, 0])?;
+        let packet = self.mdat.take(self.loc.uint(4)?)?;
+        if packet.is_empty() {
+            return Err(Invalid("empty image packet"));
+        }
+        let mut entry = Reader(child(&mut self.info, b"infe")?);
+        expect(&mut entry, &[2, 0, 0, 0])?;
+        expect(&mut entry, &id)?;
+        expect(&mut entry, &[0, 0])?;
+        let kind = entry.fourcc()?;
+        if entry.0 != [0] || !matches!(&kind, b"av01" | b"hvc1") {
+            return Err(Unsupported("image entry"));
+        }
+        expect(&mut self.ipma, &id)?;
+        let fields = self.ipma.0;
+        let n = self.ipma.uint(1)?;
+        self.ipma.take(n)?;
+        Ok((kind, packet, &fields[..=n]))
+    }
+
+    fn end(self) -> Result<()> {
+        self.loc.end()?;
+        self.info.end()?;
+        self.ipma.end()?;
+        self.mdat.end()
+    }
+}
+
+impl<'a> Source<'a> {
+    fn parse(file: &'a [u8]) -> Result<Self> {
+        let mut tables = Tables::parse(file)?;
+        if tables.count != 1 || !tables.refs.is_empty() {
+            return Err(Unsupported("single image layout"));
+        }
+        let (kind, packet, associations) = tables.take_item(1)?;
+        let ipco = tables.ipco;
+        let ftyp = tables.ftyp;
+        tables.end()?;
+        let av1 = &kind == b"av01";
+        let mut props = Reader(ipco);
+        let config = child(&mut props, if av1 { b"av1C" } else { b"hvcC" })?;
+
+        let colr = if props.0.get(4..8) == Some(b"colr") {
+            Some(child(&mut props, b"colr")?)
+        } else {
+            None
+        };
+        let ispe = child(&mut props, b"ispe")?;
+        let clap = if !av1 && props.0.get(4..8) == Some(b"clap") {
+            Some(child(&mut props, b"clap")?)
+        } else {
+            None
+        };
+        let pixi = child(&mut props, b"pixi")?;
+        let fields = Fields {
+            config,
+            colr,
+            ispe,
+            clap,
+            pixi,
+        };
+        let layout = fields.layout(av1)?;
+        if ftyp != layout.ftyp {
+            return Err(Unsupported("single image brand"));
+        }
+        let has_profile = colr.is_some();
         props.end()?;
 
-        expect(&mut ipma, &[0, 0, 0, 0, 0, 0, 0, 1, 0, 1])?;
-        let associations = ipma.0;
+        let mut ipma = Reader(associations);
         let ispe_index = 2 + u8::from(has_profile);
         let count = ispe_index + 1 + u8::from(clap.is_some());
         expect(&mut ipma, &[count, 0x81])?;
@@ -233,16 +346,11 @@ impl<'a> Source<'a> {
         }
         ipma.end()?;
         Ok(Self {
-            ftyp,
             kind,
             ipco,
             associations,
-            chroma,
-            depth,
-            planar,
-            visible: (w, h),
-            ispe,
-            clap,
+            fields,
+            layout,
             packet,
         })
     }
@@ -366,9 +474,9 @@ impl<'a> Extra<'a> {
 
 // A validated input has at most five associations. The alpha path replaces
 // the temporary colr with auxC, so the same storage works for every output.
-struct Image<'a> {
+struct Image<'a, const N: usize = 6> {
     packet: &'a [u8],
-    associations: [u8; 6],
+    associations: [u8; N],
 }
 
 impl<'a> Image<'a> {
@@ -380,7 +488,9 @@ impl<'a> Image<'a> {
             associations,
         }
     }
+}
 
+impl<const N: usize> Image<'_, N> {
     fn associations(&self) -> &[u8] {
         &self.associations[..=self.associations[0] as usize]
     }
@@ -389,20 +499,28 @@ impl<'a> Image<'a> {
 fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec<u8>> {
     let alpha = matches!(pair, Relation::Alpha(_));
     if first.kind != second.kind
-        || first.depth != second.depth
-        || (!alpha && (first.planar || second.planar || first.chroma != second.chroma))
+        || first.layout.depth != second.layout.depth
+        || (!alpha
+            && (first.layout.planar
+                || second.layout.planar
+                || first.layout.chroma != second.layout.chroma))
     {
         return Err(Invalid("image pair layout"));
     }
     let primary = match pair {
         Relation::Alpha(_) => {
-            if second.chroma != 0 || first.ispe != second.ispe || first.clap != second.clap {
+            if second.layout.chroma != 0
+                || first.fields.ispe != second.fields.ispe
+                || first.fields.clap != second.fields.clap
+            {
                 return Err(Invalid("alpha pair layout"));
             }
             1
         }
         Relation::Thumbnail => {
-            if second.visible.0 >= first.visible.0 || second.visible.1 >= first.visible.1 {
+            if second.layout.visible.0 >= first.layout.visible.0
+                || second.layout.visible.1 >= first.layout.visible.1
+            {
                 return Err(Invalid("thumbnail dimensions"));
             }
             1
@@ -412,12 +530,12 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     // libheif derives compatible brands from the selected primary. In
     // particular, odd 4:2:0 HEIC dimensions affect the miaf brand.
     let ftyp = if primary == 1 {
-        first.ftyp
+        first.layout.ftyp
     } else {
-        second.ftyp
+        second.layout.ftyp
     };
     let extra = Extra::merge(&first, &second, alpha)?;
-    let urn = if &first.kind == b"av01" {
+    let aux = if &first.kind == b"av01" {
         AV1_ALPHA
     } else {
         HEVC_ALPHA
@@ -429,7 +547,7 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
             .flatten()
             .map(|p| 8 + p.payload.len())
             .sum::<usize>()
-        + if alpha { 12 + urn.len() } else { 0 };
+        + if alpha { 8 + aux.len() } else { 0 };
     let images = [
         Image::new(&first),
         Image {
@@ -437,36 +555,52 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
             associations: extra.associations,
         },
     ];
-    write_images(ftyp, &first.kind, pair, &images, properties_size, |out| {
-        out.extend_from_slice(first.ipco);
-        for property in extra.properties.iter().flatten() {
-            atom(out, &property.kind, |out| {
-                out.extend_from_slice(property.payload)
-            });
-        }
-        if alpha {
-            atom(out, b"auxC", |out| {
-                out.extend_from_slice(&[0; 4]);
-                out.extend_from_slice(urn);
-            });
-        }
-    })
+    let refs: &[Reference] = match pair {
+        Relation::Collection(_) => &[],
+        Relation::Thumbnail => &[(*b"thmb", 2, 1)],
+        Relation::Alpha(false) => &[(*b"auxl", 2, 1)],
+        Relation::Alpha(true) => &[(*b"auxl", 2, 1), (*b"prem", 1, 2)],
+    };
+    write_images(
+        ftyp,
+        &first.kind,
+        primary,
+        refs,
+        &images,
+        properties_size,
+        |out| {
+            out.extend_from_slice(first.ipco);
+            for property in extra.properties.iter().flatten() {
+                atom(out, &property.kind, |out| {
+                    out.extend_from_slice(property.payload)
+                });
+            }
+            if alpha {
+                atom(out, b"auxC", |out| {
+                    out.extend_from_slice(aux);
+                });
+            }
+        },
+    )
 }
 
 // The pair fast path and the general collection share the container writer.
 // All sizes, item IDs and absolute offsets are known before allocating mdat.
-fn write_images(
+type Reference = ([u8; 4], u16, u16);
+
+fn write_images<const N: usize>(
     ftyp: &[u8],
     kind: &[u8; 4],
-    relation: Relation,
-    images: &[Image<'_>],
+    primary: u16,
+    refs: &[Reference],
+    images: &[Image<'_, N>],
     properties_size: usize,
     write_properties: impl FnOnce(&mut Vec<u8>),
 ) -> Result<Vec<u8>> {
-    let (primary, reference_size) = match relation {
-        Relation::Collection(id) => (id, 0),
-        Relation::Thumbnail => (1, 26),
-        Relation::Alpha(premultiplied) => (1, 26 + 14 * usize::from(premultiplied)),
+    let reference_size = if refs.is_empty() {
+        0
+    } else {
+        12 + 14 * refs.len()
     };
     let count = u16::try_from(images.len()).map_err(|_| Limit)?;
     // At most 100 properties (each hvcC has three u16-length parameter
@@ -539,13 +673,11 @@ fn write_images(
         if reference_size != 0 {
             atom(out, b"iref", |out| {
                 out.extend_from_slice(&[0; 4]);
-                let alpha = matches!(relation, Relation::Alpha(_));
-                atom(out, if alpha { b"auxl" } else { b"thmb" }, |out| {
-                    out.extend_from_slice(&[0, 2, 0, 1, 0, 1])
-                });
-                if matches!(relation, Relation::Alpha(true)) {
-                    atom(out, b"prem", |out| {
-                        out.extend_from_slice(&[0, 1, 0, 1, 0, 2])
+                for (kind, from, to) in refs {
+                    atom(out, kind, |out| {
+                        out.extend_from_slice(&from.to_be_bytes());
+                        out.extend_from_slice(&1u16.to_be_bytes());
+                        out.extend_from_slice(&to.to_be_bytes());
                     });
                 }
             });

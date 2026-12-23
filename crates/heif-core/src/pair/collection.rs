@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod import;
+
 use std::collections::HashMap;
 
 use super::{
-    BoxView, Boxes, Image, Invalid, Limit, Relation, Result, Source, atom, mux_pair, write_images,
+    AV1_ALPHA, BoxView, Fields, HEVC_ALPHA, Image, Invalid, Layout, Limit, Reference, Relation,
+    Result, Source, atom, mux_pair, write_images,
 };
 use crate::item::{MAX_ITEMS, MAX_PROPERTIES};
 
@@ -17,69 +20,319 @@ const _: () = assert!(MAX_ITEMS <= u16::MAX as usize && MAX_PROPERTIES <= 127);
 /// the file brands. Use this crate's canonical single-image files, either
 /// RGB8 as in [`super::mux_collection`] or full-range 1/13/6 planar images with
 /// monochrome, 4:2:0, 4:2:2 or 4:4:4 sampling at 8, 10 or 12 bits.
-/// Every input must have the same codec, sampling, bit depth and colour
-/// profile. Dimensions, clean apertures and compressed data may differ.
+/// Inputs must have the same codec. Sampling, bit depth, colour profile,
+/// dimensions, clean apertures and compressed data may differ.
 /// A single input is validated and returned byte-for-byte.
 ///
 /// The output must fit in 256 MiB and contain at most 100 distinct image
 /// properties, shared across all items by type and complete payload.
 pub fn mux_images(files: &[&[u8]], primary_id: u32) -> Result<Vec<u8>> {
-    if files.len() > MAX_ITEMS {
-        return Err(Limit);
-    }
-    if primary_id == 0 || primary_id > files.len() as u32 {
-        return Err(Invalid("primary image id"));
-    }
+    check_inputs(files, primary_id)?;
     let first = Source::parse(files[0])?;
-    if files.len() == 2 && !first.planar {
-        return mux_pair(
-            first,
-            Source::parse(files[1])?,
-            Relation::Collection(primary_id as u16),
-        );
-    }
     if files.len() == 1 {
         let mut out = Vec::new();
         out.try_reserve_exact(files[0].len()).map_err(|_| Limit)?;
         out.extend_from_slice(files[0]);
         return Ok(out);
     }
-
-    let mut ftyp = first.ftyp;
-    let mut properties = Properties::default();
+    // Preserve the stack-only metadata path for a homogeneous RGB8 pair.
+    // For larger collections keep only the remapped associations and packet
+    // slices. A one-shot mux doesn't need an editable copy of each layout.
+    let second = Source::parse(files[1])?;
+    if files.len() == 2
+        && !first.layout.planar
+        && !second.layout.planar
+        && first.layout.chroma == second.layout.chroma
+    {
+        return mux_pair(first, second, Relation::Collection(primary_id as u16));
+    }
+    let kind = first.kind;
+    let mut ftyp = first.layout.ftyp;
+    let mut props = Properties::default();
     let mut images = Vec::new();
     images.try_reserve_exact(files.len()).map_err(|_| Limit)?;
-    images.push(properties.add(&first)?);
-    for (id, file) in (2..).zip(&files[1..]) {
-        let source = Source::parse(file)?;
-        // Source::parse accepts only 1/13/6 for planar inputs. For RGB8
-        // the sampling distinguishes implicit 4:2:0 from 1/13/0 GBR.
-        if source.kind != first.kind
-            || source.chroma != first.chroma
-            || source.depth != first.depth
-            || source.planar != first.planar
-        {
-            return Err(Invalid("image collection layout"));
+    let sources = [Ok(first), Ok(second)]
+        .into_iter()
+        .chain(files[2..].iter().map(|file| Source::parse(file)));
+    for (id, source) in (1..).zip(sources) {
+        let source = source?;
+        if source.kind != kind {
+            return Err(Invalid("image collection codec"));
         }
         if id == primary_id {
-            ftyp = source.ftyp;
+            ftyp = source.layout.ftyp;
         }
-        images.push(properties.add(&source)?);
+        images.push(props.add::<6>(&source.into(), kind == *b"av01")?);
+    }
+    props.finish(ftyp, &kind, primary_id as u16, &[], &images)
+}
+
+fn check_inputs(files: &[&[u8]], primary_id: u32) -> Result<()> {
+    if files.len() > MAX_ITEMS {
+        return Err(Limit);
+    }
+    if primary_id == 0 || primary_id > files.len() as u32 {
+        return Err(Invalid("primary image id"));
+    }
+    Ok(())
+}
+
+const AV1_DEPTH: &[u8] = b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:depth\0";
+const HEVC_DEPTH: &[u8] = b"\0\0\0\0urn:mpeg:hevc:2015:auxid:2\0";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Independent,
+    Thumbnail(u16),
+    Alpha(u16, bool),
+    Depth(u16),
+}
+
+impl Role {
+    fn master(self) -> Option<u16> {
+        match self {
+            Self::Independent => None,
+            Self::Thumbnail(id) | Self::Alpha(id, _) | Self::Depth(id) => Some(id),
+        }
     }
 
-    let size = properties.ordered.iter().map(|p| 8 + p.payload.len()).sum();
-    write_images(
-        ftyp,
-        &first.kind,
-        Relation::Collection(primary_id as u16),
-        &images,
-        size,
-        |out| {
-            for p in properties.ordered {
-                atom(out, &p.kind, |out| out.extend_from_slice(p.payload));
+    fn auxiliary(self, av1: bool) -> Option<&'static [u8]> {
+        match self {
+            Self::Alpha(..) => Some(if av1 { AV1_ALPHA } else { HEVC_ALPHA }),
+            Self::Depth(_) => Some(if av1 { AV1_DEPTH } else { HEVC_DEPTH }),
+            _ => None,
+        }
+    }
+}
+
+struct Entry<'a> {
+    packet: &'a [u8],
+    fields: Fields<'a>,
+    layout: Layout,
+    role: Role,
+    extras: Vec<BoxView<'a>>,
+}
+
+impl<'a> From<Source<'a>> for Entry<'a> {
+    fn from(source: Source<'a>) -> Self {
+        Self {
+            packet: source.packet,
+            fields: source.fields,
+            layout: source.layout,
+            role: Role::Independent,
+            extras: Vec::new(),
+        }
+    }
+}
+
+/// An editable, single-codec collection of borrowed compressed images.
+///
+/// IDs are stable, starting at 1. Each secondary image has one top-level
+/// master and one role. Assigning a role replaces its previous assignment.
+/// An invalid edit leaves the previous state unchanged. The editor does
+/// not decode, resample or premultiply the input pixels.
+pub struct ImageCollection<'a> {
+    kind: [u8; 4],
+    primary: u16,
+    entries: Vec<Entry<'a>>,
+}
+
+impl<'a> ImageCollection<'a> {
+    /// Start from canonical independent images accepted by [`mux_images`].
+    /// Limits on the combined property table and file size apply at write time.
+    pub fn new(files: &[&'a [u8]], primary_id: u32) -> Result<Self> {
+        check_inputs(files, primary_id)?;
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(files.len()).map_err(|_| Limit)?;
+        let first = Source::parse(files[0])?;
+        let kind = first.kind;
+        entries.push(first.into());
+        let mut collection = Self {
+            entries,
+            kind,
+            primary: primary_id as u16,
+        };
+        for file in &files[1..] {
+            collection.append(file)?;
+        }
+        Ok(collection)
+    }
+
+    fn independent(&self, file: &'a [u8]) -> Result<Entry<'a>> {
+        let source = Source::parse(file)?;
+        if source.kind != self.kind {
+            return Err(Invalid("image collection codec"));
+        }
+        Ok(source.into())
+    }
+
+    /// Append a canonical independent image and return its new top-level ID.
+    pub fn append(&mut self, file: &'a [u8]) -> Result<u32> {
+        if self.entries.len() == MAX_ITEMS {
+            return Err(Limit);
+        }
+        let entry = self.independent(file)?;
+        self.entries.try_reserve(1).map_err(|_| Limit)?;
+        self.entries.push(entry);
+        Ok(self.entries.len() as u32)
+    }
+
+    /// Replace an image and all of its properties with a canonical single
+    /// image. Its ID, primary status and links are retained. Reject changes
+    /// that would invalidate any of the image's roles or attached children.
+    pub fn replace(&mut self, id: u32, file: &'a [u8]) -> Result<()> {
+        let i = self.index(id)?;
+        let mut entry = self.independent(file)?;
+        entry.role = self.entries[i].role;
+        if let Some(master) = entry.role.master() {
+            Self::check_layout(entry.role, &entry, &self.entries[master as usize - 1])?;
+        }
+        for child in &self.entries {
+            if child.role.master() == Some(id as u16) {
+                Self::check_layout(child.role, child, &entry)?;
             }
-        },
-    )
+        }
+        self.entries[i] = entry;
+        Ok(())
+    }
+
+    fn index(&self, id: u32) -> Result<usize> {
+        if id == 0 || id > self.entries.len() as u32 {
+            return Err(Invalid("collection image id"));
+        }
+        Ok(id as usize - 1)
+    }
+
+    /// Choose a top-level image. The writer updates both pitm and ftyp.
+    pub fn set_primary(&mut self, id: u32) -> Result<()> {
+        if self.entries[self.index(id)?].role != Role::Independent {
+            return Err(Invalid("secondary primary image"));
+        }
+        self.primary = id as u16;
+        Ok(())
+    }
+
+    /// Make a secondary image independent again. A detached mask regains
+    /// the full-range 1/13/6 colour profile of a standalone monochrome input.
+    pub fn detach(&mut self, child_id: u32) -> Result<()> {
+        let child = self.index(child_id)?;
+        self.entries[child].role = Role::Independent;
+        Ok(())
+    }
+
+    /// Both visible dimensions of the thumbnail must be strictly smaller.
+    pub fn set_thumbnail(&mut self, child_id: u32, master_id: u32) -> Result<()> {
+        self.assign(child_id, master_id, Role::Thumbnail)
+    }
+
+    /// Attach one monochrome opacity plane with matching depth and geometry.
+    /// Set `premultiplied` only for already premultiplied colour samples.
+    pub fn set_alpha(&mut self, child_id: u32, master_id: u32, premultiplied: bool) -> Result<()> {
+        self.assign(child_id, master_id, |id| Role::Alpha(id, premultiplied))
+    }
+
+    /// Attach one monochrome depth plane. Its size and bit depth can differ
+    /// from the master. No depth calibration metadata is generated.
+    pub fn set_depth(&mut self, child_id: u32, master_id: u32) -> Result<()> {
+        self.assign(child_id, master_id, Role::Depth)
+    }
+
+    fn assign(
+        &mut self,
+        child_id: u32,
+        master_id: u32,
+        role: impl FnOnce(u16) -> Role,
+    ) -> Result<()> {
+        let child = self.index(child_id)?;
+        let master = &self.entries[self.index(master_id)?];
+        let image = &self.entries[child];
+        if child_id == master_id
+            || child_id == self.primary as u32
+            || master.role != Role::Independent
+        {
+            return Err(Invalid("image relationship"));
+        }
+        let role = role(master_id as u16);
+        for (i, other) in self.entries.iter().enumerate() {
+            if i == child {
+                continue;
+            }
+            if other.role.master() == Some(child_id as u16) {
+                return Err(Invalid("nested image relationship"));
+            }
+            if other.role.master() == Some(master_id as u16)
+                && matches!(
+                    (role, other.role),
+                    (Role::Alpha(..), Role::Alpha(..)) | (Role::Depth(_), Role::Depth(_))
+                )
+            {
+                return Err(Invalid("duplicate auxiliary role"));
+            }
+        }
+        Self::check_layout(role, image, master)?;
+        self.entries[child].role = role;
+        Ok(())
+    }
+
+    fn check_layout(role: Role, image: &Entry<'_>, master: &Entry<'_>) -> Result<()> {
+        match role {
+            Role::Thumbnail(_)
+                if image.layout.visible.0 >= master.layout.visible.0
+                    || image.layout.visible.1 >= master.layout.visible.1 =>
+            {
+                return Err(Invalid("thumbnail dimensions"));
+            }
+            Role::Alpha(..)
+                if image.layout.chroma != 0
+                    || image.layout.depth != master.layout.depth
+                    || image.fields.ispe != master.fields.ispe
+                    || image.fields.clap != master.fields.clap =>
+            {
+                return Err(Invalid("alpha pair layout"));
+            }
+            Role::Depth(_) if image.layout.chroma != 0 => {
+                return Err(Invalid("depth plane layout"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Serialize a snapshot, preserving ID and packet order. References are
+    /// emitted in child ID order, with prem immediately after its auxl.
+    /// At most 1000 reference records, 100 distinct properties and 256 MiB.
+    pub fn write(&self) -> Result<Vec<u8>> {
+        if self.entries.iter().all(|i| i.extras.is_empty()) {
+            self.serialize::<6>()
+        } else {
+            self.serialize::<{ MAX_PROPERTIES + 1 }>()
+        }
+    }
+
+    fn serialize<const N: usize>(&self) -> Result<Vec<u8>> {
+        let ftyp = self.entries[self.primary as usize - 1].layout.ftyp;
+        let mut properties = Properties::default();
+        let mut images = Vec::new();
+        let mut refs = Vec::new();
+        images
+            .try_reserve_exact(self.entries.len())
+            .map_err(|_| Limit)?;
+        for (id, image) in (1u16..).zip(&self.entries) {
+            if let Some(master) = image.role.master() {
+                let thumb = matches!(image.role, Role::Thumbnail(_));
+                refs.try_reserve(2).map_err(|_| Limit)?;
+                refs.push((if thumb { *b"thmb" } else { *b"auxl" }, id, master));
+                if matches!(image.role, Role::Alpha(_, true)) {
+                    refs.push((*b"prem", master, id));
+                }
+                if refs.len() > MAX_ITEMS {
+                    return Err(Limit);
+                }
+            }
+            images.push(properties.add::<N>(image, self.kind == *b"av01")?);
+        }
+        properties.finish(ftyp, &self.kind, self.primary, &refs, &images)
+    }
 }
 
 // A hash lookup avoids repeatedly comparing long HEVC parameter sets.
@@ -107,17 +360,61 @@ impl<'a> Properties<'a> {
         Ok(id)
     }
 
-    fn add(&mut self, source: &Source<'a>) -> Result<Image<'a>> {
-        // Source::parse checked the five-property bound and every local
-        // association. A clap is stored before pixi but associated last.
-        let mut indices = [0; 6];
-        for (i, property) in Boxes::new(source.ipco).enumerate() {
-            indices[i + 1] = self.intern(property?)?;
+    fn field(&mut self, kind: [u8; 4], payload: &'a [u8]) -> Result<u8> {
+        self.intern(BoxView {
+            kind,
+            payload,
+            payload_offset: 0,
+        })
+    }
+
+    fn finish<const N: usize>(
+        self,
+        ftyp: &[u8],
+        kind: &[u8; 4],
+        primary: u16,
+        refs: &[Reference],
+        images: &[Image<'_, N>],
+    ) -> Result<Vec<u8>> {
+        let size = self.ordered.iter().map(|p| 8 + p.payload.len()).sum();
+        write_images(ftyp, kind, primary, refs, images, size, |out| {
+            for p in self.ordered {
+                atom(out, &p.kind, |out| out.extend_from_slice(p.payload));
+            }
+        })
+    }
+
+    fn add<const N: usize>(&mut self, entry: &Entry<'a>, av1: bool) -> Result<Image<'a, N>> {
+        let fields = &entry.fields;
+        let aux = entry.role.auxiliary(av1);
+        let mut associations = [0; N];
+        let mut n = 0;
+        let mut push = |value| -> Result<()> {
+            n += 1;
+            *associations.get_mut(n).ok_or(Limit)? = value;
+            Ok(())
+        };
+        push(0x80 | self.field(if av1 { *b"av1C" } else { *b"hvcC" }, fields.config)?)?;
+        if let Some(colr) = fields.colr.filter(|_| aux.is_none()) {
+            push(self.field(*b"colr", colr)?)?;
         }
-        let mut image = Image::new(source);
-        for field in &mut image.associations[1..source.associations.len()] {
-            *field = (*field & 0x80) | indices[usize::from(*field & 0x7f)];
+        push(self.field(*b"ispe", fields.ispe)?)?;
+        // The clean aperture precedes pixi in ipco but is associated last.
+        let clap = fields.clap.map(|v| self.field(*b"clap", v)).transpose()?;
+        push(self.field(*b"pixi", fields.pixi)?)?;
+        for &prop in &entry.extras {
+            push(self.intern(prop)?)?;
         }
-        Ok(image)
+        if let Some(aux) = aux {
+            push(0x80 | self.field(*b"auxC", aux)?)?;
+        }
+        if let Some(clap) = clap {
+            push(0x80 | clap)?;
+        }
+        associations[0] = n as u8;
+        Ok(Image {
+            packet: entry.packet,
+            associations,
+        })
     }
 }

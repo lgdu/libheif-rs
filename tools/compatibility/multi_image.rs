@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Shared by both codec integration tests. Only this separate C process links
 // libheif. The Rust decoder receives the exact bytes that libheif reopened.
+#[cfg(feature = "encode")]
+use heif_core::ImageCollection;
 use heif_core::ImageIndex;
 use std::{
     env, fs,
@@ -286,6 +288,7 @@ fn check_rgba_size(width: u32, height: u32) {
             }
             assert_eq!(encoded.len(), original.file.len());
             assert!(encoded == original.file, "RGBA files differ");
+            reopen(original.file);
         }
     }
 }
@@ -352,23 +355,40 @@ fn write_collection_and_thumbnail_match_libheif() {
 }
 
 #[cfg(feature = "encode")]
+fn reopen(file: &[u8]) -> ImageCollection<'_> {
+    let graph = ImageCollection::from_file(file).unwrap();
+    assert!(
+        graph.write().unwrap() == file,
+        "collection changed on rewrite"
+    );
+    graph
+}
+
+#[cfg(feature = "encode")]
+fn encoded_patterns(format: codec::Format, count: usize) -> Vec<Vec<u8>> {
+    let sizes = [(192, 144), (129, 97), (64, 64), (82, 74), (129, 97)];
+    sizes[..count]
+        .iter()
+        .enumerate()
+        .map(|(seed, &(w, h))| {
+            let image = pattern(w, h, seed as u32);
+            if format == codec::Format::I444 {
+                codec::encode_lossless(&image.rgb, w, h).unwrap()
+            } else {
+                codec::encode(&image.rgb, w, h, 80).unwrap()
+            }
+        })
+        .collect()
+}
+
+#[cfg(feature = "encode")]
 #[test]
 #[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
 fn write_multiple_images_matches_libheif() {
     use codec::Format::{I420, I444};
     let reference = Reference::build("images");
-    let sizes = [(192, 144), (129, 97), (64, 64), (82, 74), (129, 97)];
     for (format, suffix) in [(I420, ""), (I444, "-lossless")] {
-        let mut singles = Vec::new();
-        for (seed, (w, h)) in sizes.into_iter().enumerate() {
-            let image = pattern(w, h, seed as u32);
-            let single = if format == I444 {
-                codec::encode_lossless(&image.rgb, w, h)
-            } else {
-                codec::encode(&image.rgb, w, h, 80)
-            };
-            singles.push(single.unwrap());
-        }
+        let singles = encoded_patterns(format, 5);
         let files: Vec<_> = singles.iter().map(Vec::as_slice).collect();
         for (name, count, primary) in [("three", 3, 2), ("five", 5, 4)] {
             let file = heif_core::mux_images(&files[..count], primary).unwrap();
@@ -381,6 +401,46 @@ fn write_multiple_images_matches_libheif() {
                 primary,
             );
         }
+    }
+}
+
+#[cfg(feature = "encode")]
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn assign_detach_and_rebind_thumbnails_match_libheif() {
+    use codec::Format::{I420, I444};
+    let reference = Reference::build("thumbnails");
+    for (format, suffix) in [(I420, ""), (I444, "-lossless")] {
+        let singles = encoded_patterns(format, 4);
+        let files: Vec<_> = singles.iter().map(Vec::as_slice).collect();
+        let mut graph = ImageCollection::new(&files, 2).unwrap();
+        graph.set_thumbnail(3, 2).unwrap();
+        graph.set_thumbnail(4, 2).unwrap();
+        let pair = graph.write().unwrap();
+        check_collection(
+            &reference,
+            &format!("two-thumbs{suffix}"),
+            &pair,
+            format,
+            2,
+            2,
+        );
+
+        // ID 3 becomes visible again; ID 4 is moved to the new primary.
+        let mut graph = reopen(&pair);
+        graph.detach(3).unwrap();
+        graph.set_thumbnail(4, 1).unwrap();
+        graph.set_primary(1).unwrap();
+        let rebound = graph.write().unwrap();
+        check_collection(
+            &reference,
+            &format!("rebound{suffix}"),
+            &rebound,
+            format,
+            3,
+            1,
+        );
+        reopen(&rebound);
     }
 }
 
@@ -444,5 +504,258 @@ fn check_collection(
     if file != expected {
         let byte = file.iter().zip(expected).position(|(a, b)| a != b).unwrap();
         panic!("{CONTAINER} {name} files differ at byte {byte}");
+    }
+}
+
+#[cfg(feature = "encode")]
+mod linked {
+    use super::*;
+    use codec::{EncodeMode::Lossless, Format, PlanarImage, WideFormat};
+
+    const W: u32 = 129;
+    const H: u32 = 97;
+    const THUMB: u32 = 3;
+    // Depth deliberately precedes alpha. Taking the first auxiliary as the
+    // opacity channel would select both the wrong size and the wrong depth.
+    const LAYER: u32 = 4;
+    const ALPHA: u32 = 5;
+
+    #[derive(Clone, Copy)]
+    enum Layer {
+        Depth(u32),
+        Custom(u32),
+    }
+    use Layer::{Custom, Depth};
+
+    impl Layer {
+        fn urn(self) -> &'static [u8] {
+            match (CONTAINER, self) {
+                ("avif", Depth(_)) => b"urn:mpeg:mpegB:cicp:systems:auxiliary:depth",
+                ("heic", Depth(_)) => b"urn:mpeg:hevc:2015:auxid:2",
+                ("avif", Custom(_)) => b"urn:example:custom:channel:auxiliary:sample",
+                ("heic", Custom(_)) => b"urn:example:custom:channel",
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    fn opacity(i: u32) -> u8 {
+        (i * 37) as u8
+    }
+
+    fn plane(id: u32) -> PlanarImage {
+        let (width, height, format, bytes) = match id {
+            ALPHA => (W, H, Format::I400, (0..W * H).map(opacity).collect()),
+            LAYER => (
+                65,
+                67,
+                Format::I400p10,
+                (0..65 * 67)
+                    .flat_map(|i| (((i * 41) & 1023) as u16).to_le_bytes())
+                    .collect(),
+            ),
+            _ => unreachable!(),
+        };
+        PlanarImage {
+            width,
+            height,
+            format,
+            source_color: heif_pixels::ENCODE_COLOR,
+            bytes,
+        }
+    }
+
+    fn color(id: u32) -> codec::Image {
+        let mut image = pattern(W, H, id);
+        if id == 2 {
+            for (pixel, alpha) in image.rgb.chunks_exact_mut(3).zip((0..W * H).map(opacity)) {
+                for c in pixel {
+                    *c = ((u16::from(*c) * u16::from(alpha) + 127) / 255) as u8;
+                }
+            }
+        }
+        image
+    }
+
+    #[test]
+    #[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+    fn alpha_depth_and_thumbnail_links_match_libheif() {
+        let reference = Reference::build("auxiliaries");
+        let singles = [
+            codec::encode_lossless(&color(1).rgb, W, H).unwrap(),
+            codec::encode_lossless(&color(2).rgb, W, H).unwrap(),
+            codec::encode_lossless(&pattern(64, 64, THUMB).rgb, 64, 64).unwrap(),
+            codec::encode_planar(&plane(LAYER), Lossless).unwrap(),
+            codec::encode_planar(&plane(ALPHA), Lossless).unwrap(),
+        ];
+        let files = singles.each_ref().map(Vec::as_slice);
+        let mut graph = ImageCollection::new(&files, 1).unwrap();
+        graph.set_thumbnail(THUMB, 2).unwrap();
+        graph.set_alpha(ALPHA, 2, true).unwrap();
+        graph.set_depth(LAYER, 2).unwrap();
+        let original = graph.write().unwrap();
+        check_links(&reference, &original, 2, Depth(2));
+
+        // A same-length URN replacement leaves all box sizes and offsets
+        // intact. Exercise read-only handling of a custom auxiliary type.
+        let mut custom = original.clone();
+        let urn = Depth(2).urn();
+        let pos = custom.windows(urn.len()).position(|s| s == urn).unwrap();
+        custom[pos..pos + urn.len()].copy_from_slice(Custom(2).urn());
+        check_links(&reference, &custom, 2, Custom(2));
+        assert!(ImageCollection::from_file(&custom).is_err());
+
+        // Reattach opacity as straight alpha on the primary. Depth alone
+        // must not make the second image transparent or premultiplied.
+        let mut graph = reopen(&original);
+        graph.detach(ALPHA).unwrap();
+        graph.set_alpha(ALPHA, 1, false).unwrap();
+        let split = graph.write().unwrap();
+        check_links(&reference, &split, 1, Depth(2));
+        let mut graph = reopen(&split);
+        graph.set_depth(LAYER, 1).unwrap();
+        let joined = graph.write().unwrap();
+        check_links(&reference, &joined, 1, Depth(1));
+        let mut graph = reopen(&joined);
+        for child in [THUMB, LAYER, ALPHA] {
+            graph.detach(child).unwrap();
+        }
+        assert!(graph.write().unwrap() == heif_core::mux_images(&files, 1).unwrap());
+    }
+
+    fn check_links(reference: &Reference, file: &[u8], alpha_for: u32, layer: Layer) {
+        let data = reference.run("read-auxiliaries", file);
+        let input = &mut data.as_slice();
+        assert_eq!(number(input) as usize, file.len());
+        assert!(take(input, file.len()) == file);
+        let index = ImageIndex::parse(file).unwrap();
+        assert_eq!(number(input), 1);
+        assert_eq!(index.primary_id(), 1);
+        assert!(index.images().map(|i| i.id).eq(1..=5));
+        assert!(index.top_level_images().map(|i| i.id).eq([1, 2]));
+        for id in [1, 2] {
+            let alpha = (id == alpha_for).then_some(ALPHA);
+            let depth = matches!(layer, Depth(master) if master == id).then_some(LAYER);
+            let custom = matches!(layer, Custom(master) if master == id).then_some(LAYER);
+            assert_eq!(number(input), id);
+            assert_eq!(index.alpha_image_id(id).unwrap(), alpha);
+            assert_eq!(index.depth_image_id(id).unwrap(), depth);
+            assert_eq!(number(input), u32::from(alpha.is_some()));
+            check_rgba(input, file, id, alpha.is_some());
+
+            let thumb = (id == 2).then_some(THUMB);
+            assert!(index.thumbnails(id).eq(thumb));
+            assert_eq!(number(input), u32::from(thumb.is_some()));
+            if let Some(thumb) = thumb {
+                compare(input, file, thumb, false, Format::I444);
+            }
+            assert_eq!(number(input), depth.unwrap_or(0));
+            let decoded = codec::decode_depth(file, id);
+            if let Some(child) = depth {
+                let image = decoded.unwrap();
+                let source = plane(child);
+                assert_eq!((image.width, image.height), (source.width, source.height));
+                assert_eq!(image.format, source.format);
+                assert!(image.bytes == source.bytes);
+            } else {
+                assert!(decoded.is_err());
+            }
+
+            // No filter, omit alpha, omit depth, omit both.
+            let all: Vec<_> = index.auxiliary_images(id).collect();
+            let others = index.other_auxiliary_images(id).unwrap();
+            assert!(
+                all.iter()
+                    .copied()
+                    .eq(depth.or(custom).into_iter().chain(alpha))
+            );
+            assert!(others.iter().copied().eq(custom));
+            assert_eq!(number(input) as usize, all.len());
+            for &child in &all {
+                assert_eq!(number(input), child);
+                let expected: &[u8] = match (CONTAINER, child) {
+                    ("avif", ALPHA) => b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
+                    ("heic", ALPHA) => b"urn:mpeg:hevc:2015:auxid:1",
+                    (_, LAYER) => layer.urn(),
+                    _ => unreachable!(),
+                };
+                assert_eq!(index.auxiliary_type(child).unwrap(), expected);
+                check_auxiliary(input, file, child, expected);
+            }
+            for omit in [alpha, depth] {
+                let ids: Vec<_> = all.iter().copied().filter(|&v| Some(v) != omit).collect();
+                assert_eq!(number(input) as usize, ids.len());
+                for child in ids {
+                    assert_eq!(number(input), child);
+                }
+            }
+            assert_eq!(number(input) as usize, others.len());
+            for child in others {
+                assert_eq!(number(input), child);
+            }
+        }
+        assert!(input.is_empty());
+    }
+
+    fn check_auxiliary(input: &mut &[u8], file: &[u8], id: u32, urn: &[u8]) {
+        assert_eq!(number(input) as usize, urn.len());
+        assert_eq!(take(input, urn.len()), urn);
+        let source = plane(id);
+        assert_eq!(
+            (number(input), number(input)),
+            (source.width, source.height)
+        );
+        assert_eq!(number(input), u32::from(source.format.bit_depth()));
+        let samples = take(input, source.bytes.len());
+        assert!(
+            samples == source.bytes,
+            "{CONTAINER} auxiliary {id} changed"
+        );
+        let image = codec::decode_item_planar(file, id).unwrap();
+        assert_eq!((image.width, image.height), (source.width, source.height));
+        assert_eq!(image.format, source.format);
+        assert!(image.bytes == samples, "{CONTAINER} auxiliary {id} differs");
+    }
+
+    fn check_rgba(input: &mut &[u8], file: &[u8], id: u32, has_alpha: bool) {
+        let premultiplied = has_alpha && id == 2;
+        let image = codec::decode_item_rgba(file, id).unwrap();
+        assert_eq!((image.width, image.height), (W, H));
+        assert_eq!(image.premultiplied, premultiplied);
+        assert_eq!(
+            (number(input), number(input), number(input)),
+            (W, H, u32::from(premultiplied))
+        );
+        let pixels = take(input, (W * H * 4) as usize);
+        assert!(image.rgba == pixels, "{CONTAINER} master {id} RGBA differs");
+        if id == 1 {
+            assert!(codec::decode_rgba(file).unwrap().rgba == pixels);
+        }
+        for format in [WideFormat::RgbaLe, WideFormat::RgbaBe] {
+            let (wide, flag) = codec::decode_item_wide_rgba(file, id, format).unwrap();
+            assert_eq!(flag, premultiplied);
+            assert_eq!((wide.width, wide.height, wide.bit_depth), (W, H, 10));
+            assert_eq!(wide.format, format);
+            assert!(
+                wide.bytes == take(input, (W * H * 8) as usize),
+                "{CONTAINER} master {id} {format:?} differs"
+            );
+        }
+        for (i, (rgba, rgb)) in pixels
+            .chunks_exact(4)
+            .zip(color(id).rgb.chunks_exact(3))
+            .enumerate()
+        {
+            assert_eq!(&rgba[..3], rgb);
+            assert_eq!(rgba[3], if has_alpha { opacity(i as u32) } else { 255 });
+        }
+        let native = codec::decode_item_planar_with_alpha(file, id);
+        if has_alpha {
+            let native = native.unwrap();
+            assert_eq!(native.premultiplied, premultiplied);
+            assert!(native.alpha == plane(ALPHA).bytes);
+        } else {
+            assert!(native.is_err());
+        }
     }
 }

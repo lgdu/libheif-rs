@@ -3,7 +3,7 @@
 // against the pinned libheif headers and exchanges tight planes or whole files.
 use Format::*;
 use codec::{AlphaOptions, DecodeError, EncodeMode, Format, PlanarImage, PlanarInfo, WideFormat};
-use heif_core::ImageIndex;
+use heif_core::{FileType, ImageIndex, PrimaryItem};
 use std::{
     env, fs,
     io::Write,
@@ -16,6 +16,41 @@ const HEIGHT: u32 = 67;
 const FORMATS: [Format; 12] = [
     I400, I420, I422, I444, I400p10, I420p10, I422p10, I444p10, I400p12, I420p12, I422p12, I444p12,
 ];
+
+#[derive(Clone, Copy, Debug)]
+enum Sample {
+    Planar(Format),
+    Rgb8(Format), // Native layout after conversion to YUV420 or GBR.
+}
+
+impl Sample {
+    fn format(self) -> Format {
+        match self {
+            Self::Planar(fmt) | Self::Rgb8(fmt) => fmt,
+        }
+    }
+
+    fn encode(self, mode: EncodeMode, offset: u32) -> (Vec<u8>, Vec<u8>) {
+        match self {
+            Self::Planar(format) => {
+                let image = pattern(format, false, offset).0;
+                let file = codec::encode_planar(&image, mode).unwrap();
+                (image.bytes, file)
+            }
+            Self::Rgb8(_) => {
+                let rgb = (0..WIDTH * HEIGHT * 3)
+                    .map(|i| (i * 23 + i / 7 + offset) as u8)
+                    .collect::<Vec<_>>();
+                let file = match mode {
+                    EncodeMode::Lossy(q) => codec::encode(&rgb, WIDTH, HEIGHT, q),
+                    EncodeMode::Lossless => codec::encode_lossless(&rgb, WIDTH, HEIGHT),
+                }
+                .unwrap();
+                (rgb, file)
+            }
+        }
+    }
+}
 
 struct Reference(PathBuf);
 
@@ -49,16 +84,25 @@ impl Reference {
         Self(program)
     }
 
-    fn run(&self, fmt: Format, fixture: &str, mode: &str, input: &[u8]) -> Vec<u8> {
-        let layout = ["400", "420", "422", "444"][usize::from(fmt.chroma_id())];
-        let mut child = Command::new(&self.0)
-            .args([
-                CONTAINER,
-                layout,
-                &fmt.bit_depth().to_string(),
-                fixture,
-                mode,
-            ])
+    fn run(
+        &self,
+        samples: &[Sample],
+        primary: u32,
+        fixture: &str,
+        mode: &str,
+        input: &[u8],
+    ) -> Vec<u8> {
+        let mut cmd = Command::new(&self.0);
+        cmd.args([CONTAINER, fixture, mode, &primary.to_string()]);
+        for sample in samples {
+            let format = sample.format();
+            cmd.arg(["400", "420", "422", "444"][usize::from(format.chroma_id())]);
+            match sample {
+                Sample::Planar(_) => cmd.arg(format.bit_depth().to_string()),
+                Sample::Rgb8(_) => cmd.arg("rgb"),
+            };
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -68,7 +112,7 @@ impl Reference {
         let output = child.wait_with_output().unwrap();
         assert!(
             output.status.success(),
-            "{CONTAINER} {fmt:?} {fixture} {mode}: {}",
+            "{CONTAINER} {samples:?} primary={primary} {fixture} {mode}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         output.stdout
@@ -230,7 +274,8 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
     let (source, mask) = pattern(format, prem, 0);
     let input = [source.bytes.as_slice(), mask.as_slice()].concat();
     let encoded = codec::encode_planar_with_alpha(&source, &mask, options).unwrap();
-    let encode = |mode| reference.run(format, fixture, mode, &input);
+    let samples = [Sample::Planar(format)];
+    let encode = |mode| reference.run(&samples, 1, fixture, mode, &input);
     let common_mode = |mode| match mode {
         Lossy(80) => "q80",
         Lossy(42) => "q42",
@@ -253,7 +298,7 @@ fn compare(reference: &Reference, format: Format, options: AlphaOptions) {
             same_item(&encoded, &encode(common_mode(a)), true);
         }
     }
-    let expected = reference.run(format, fixture, "decode", &encoded);
+    let expected = reference.run(&samples, 1, fixture, "decode", &encoded);
     let (color, rest) = expected.split_at(source.bytes.len());
     let (alpha, wide) = rest.split_at(mask.len());
     let image = codec::decode_planar_with_alpha(&encoded).unwrap();
@@ -344,45 +389,130 @@ fn planar_alpha_matches_libheif() {
     }
 }
 
+fn compare_collection(
+    reference: &Reference,
+    samples: &[Sample],
+    mode: EncodeMode,
+    primaries: &[u32],
+) {
+    let quality = match mode {
+        EncodeMode::Lossy(80) => "q80",
+        EncodeMode::Lossless => "lossless",
+        _ => unreachable!(),
+    };
+    // Distinct pixels expose swapped IDs or repeated extents even when
+    // every image has the same property associations.
+    let (sources, singles): (Vec<_>, Vec<_>) = samples
+        .iter()
+        .enumerate()
+        .map(|(i, sample)| sample.encode(mode, [0, 71, 137, 229][i]))
+        .unzip();
+    let files = singles.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let input = sources.concat();
+    for &primary in primaries {
+        eprintln!("{CONTAINER} {samples:?} {mode:?} collection primary={primary}");
+        let run = |command, bytes| reference.run(samples, primary, "collection", command, bytes);
+        let original = run(quality, &input);
+        let file = heif_core::mux_images(&files, primary).unwrap();
+        assert_eq!(
+            FileType::parse(&original).unwrap(),
+            FileType::parse(files[primary as usize - 1]).unwrap()
+        );
+        same_bytes(&file, &original, "collection");
+
+        let index = ImageIndex::parse(&original).unwrap();
+        assert_eq!(index.primary_id(), primary);
+        assert!(
+            index
+                .top_level_images()
+                .map(|item| item.id)
+                .eq(1..=samples.len() as u32)
+        );
+        assert_eq!(index.references().count(), 0);
+        let expected = run("decode", &file);
+        let mut remaining = expected.as_slice();
+        for (id, (&sample, source)) in (1..).zip(samples.iter().zip(&sources)) {
+            let format = sample.format();
+            let size = PlanarInfo::required_bytes(WIDTH, HEIGHT, format).unwrap();
+            let (pixels, rest) = remaining.split_at(size);
+            remaining = rest;
+            let image = codec::decode_item_planar(&original, id).unwrap();
+            assert_eq!((image.width, image.height), (WIDTH, HEIGHT));
+            assert_eq!(image.format, format);
+            let mut color = heif_pixels::ENCODE_COLOR;
+            if matches!(sample, Sample::Rgb8(I444)) {
+                color.matrix = 0;
+            }
+            assert_eq!(image.source_color, color);
+            // The RGB8 lossy image omits colr, even beside a planar image
+            // with identical decoded NCLX. No item may inherit its neighbour's profile.
+            let item = index.resolve(id).unwrap();
+            let single = PrimaryItem::parse(files[id as usize - 1]).unwrap();
+            assert_eq!(
+                item.color,
+                (!matches!(sample, Sample::Rgb8(I420))).then_some(color)
+            );
+            assert_eq!(item.av1_config, single.av1_config);
+            assert_eq!(item.hevc_config, single.hevc_config);
+            same_bytes(&item.data, &single.data, "collection coded payload");
+            same_bytes(&image.bytes, pixels, "collection native planes");
+            if id == primary {
+                let selected = codec::decode_planar(&original).unwrap();
+                assert_eq!(selected.format, format);
+                same_bytes(&selected.bytes, pixels, "collection primary planes");
+            }
+            if mode == EncodeMode::Lossless {
+                match sample {
+                    Sample::Planar(_) => same_bytes(pixels, source, "lossless collection"),
+                    Sample::Rgb8(_) => {
+                        let rgb = codec::decode_item(&original, id).unwrap();
+                        same_bytes(&rgb.rgb, source, "lossless RGB8");
+                    }
+                }
+            }
+        }
+        assert!(remaining.is_empty());
+    }
+}
+
 #[test]
 #[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
 fn planar_collection_matches_libheif() {
-    use EncodeMode::{Lossless, Lossy};
     let reference = Reference::build("collection");
     for format in FORMATS {
-        // Distinct planes expose a swapped item, repeated extent or incorrect ID
-        // even when all three images share the same property associations.
-        let sources = [0, 71, 137].map(|offset| pattern(format, false, offset).0);
-        let input = sources
-            .each_ref()
-            .map(|image| image.bytes.as_slice())
-            .concat();
-        for (mode, quality) in [(Lossy(80), "q80"), (Lossless, "lossless")] {
-            eprintln!("{CONTAINER} {format:?} {mode:?} collection");
-            let singles = sources
-                .each_ref()
-                .map(|image| codec::encode_planar(image, mode).unwrap());
-            let file = heif_core::mux_images(&singles.each_ref().map(Vec::as_slice), 2).unwrap();
-            let original = reference.run(format, "collection", quality, &input);
-            same_bytes(&file, &original, "collection");
+        for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+            compare_collection(&reference, &[Sample::Planar(format); 3], mode, &[2]);
+        }
+    }
+}
 
-            let index = ImageIndex::parse(&original).unwrap();
-            assert_eq!(index.primary_id(), 2);
-            assert!(index.top_level_images().map(|item| item.id).eq(1..=3));
-            assert_eq!(index.references().count(), 0);
-            let expected = reference.run(format, "collection", "decode", &file);
-            assert_eq!(expected.len(), input.len());
-            for (id, pixels) in (1..=3).zip(expected.chunks_exact(sources[0].bytes.len())) {
-                let source = &sources[id as usize - 1];
-                let image = codec::decode_item_planar(&original, id).unwrap();
-                assert_eq!((image.width, image.height), (WIDTH, HEIGHT));
-                assert_eq!(image.format, format);
-                assert_eq!(image.source_color, source.source_color);
-                same_bytes(&image.bytes, pixels, "collection native planes");
-                if mode == Lossless {
-                    same_bytes(pixels, &source.bytes, "lossless collection");
-                }
-            }
+#[test]
+#[ignore = "requires benchmarks/libheif/build.sh and a C compiler"]
+fn mixed_collection_matches_libheif() {
+    use Sample::{Planar, Rgb8};
+    let reference = Reference::build("mixed");
+    for mode in [EncodeMode::Lossy(80), EncodeMode::Lossless] {
+        // Every native format serves as primary and shares its collection
+        // with three other sampling layouts spanning all three bit depths.
+        for group in [
+            [I400p10, I420, I422p12, I444p10],
+            [I400p12, I420p10, I422, I444p12],
+            [I400, I420p12, I422p10, I444],
+        ] {
+            compare_collection(&reference, &group.map(Planar), mode, &[1, 2, 3, 4]);
+        }
+        // Distinguish profiles even with matching depth, sampling and size.
+        let fmt = if mode == EncodeMode::Lossless {
+            I444
+        } else {
+            I420
+        };
+        for pair in [
+            [Planar(I420), Planar(I444p12)],
+            [Rgb8(fmt), Planar(fmt)],
+            [Planar(fmt), Rgb8(fmt)],
+        ] {
+            compare_collection(&reference, &pair, mode, &[1, 2]);
         }
     }
 }

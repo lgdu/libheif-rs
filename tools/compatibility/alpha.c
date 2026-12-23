@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Native planes plus full-resolution alpha, little-endian samples on the wire.
+// Native planes with optional alpha or interleaved RGB8, little-endian samples.
 // Rust and libheif each encode and decode the same data in separate processes.
 #include <libheif/heif.h>
 #include <stdio.h>
@@ -16,6 +16,16 @@ static const heif_channel channels[] = {
   heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha
 };
 enum fixture { STRAIGHT, PREMULTIPLIED, COLLECTION };
+enum { MAX_IMAGES = 4 };
+struct item {
+  heif_chroma layout;
+  int depth, rgb;
+};
+struct request {
+  enum fixture kind;
+  int count, primary;
+  struct item items[MAX_IMAGES];
+};
 static uint8_t container[1 << 20];
 static size_t length;
 
@@ -90,16 +100,13 @@ static void planes(heif_context* ctx, heif_image* image, heif_chroma layout, int
   }
 }
 
-static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, enum fixture kind,
-                   const char* mode) {
+static void encode(heif_context* ctx, int hevc, const struct request* req, const char* mode) {
   heif_encoder* enc = NULL;
   check(heif_context_get_encoder_for_format(ctx,
         hevc ? heif_compression_HEVC : heif_compression_AV1, &enc));
   const int lossless = !strcmp(mode, "lossless");
   if (lossless) check(heif_encoder_set_lossless(enc, 1));
   else check(heif_encoder_set_lossy_quality(enc, !strcmp(mode, "q42") ? 42 : 80));
-  check(heif_encoder_set_parameter_string(enc, "chroma",
-        layout == heif_chroma_444 ? "444" : layout == heif_chroma_422 ? "422" : "420"));
   if (hevc) {
     check(heif_encoder_set_parameter_string(enc, "preset", "medium"));
     check(heif_encoder_set_parameter_string(enc, "x265:pools", "none"));
@@ -116,19 +123,36 @@ static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, e
   require(options && profile, "missing encoding options");
   check(heif_nclx_color_profile_set_color_primaries(profile, 1));
   check(heif_nclx_color_profile_set_transfer_characteristics(profile, 13));
-  check(heif_nclx_color_profile_set_matrix_coefficients(profile, 6));
   profile->full_range_flag = 1;
   options->output_nclx_profile = profile;
   options->macOS_compatibility_workaround_no_nclx_profile = 0;
-  for (int i = 0; i < (kind == COLLECTION ? 3 : 1); ++i) {
+  for (int i = 0; i < req->count; ++i) {
+    const struct item item = req->items[i];
+    const heif_chroma layout = item.layout;
+    check(heif_encoder_set_parameter_string(enc, "chroma",
+          layout == heif_chroma_444 ? "444" : layout == heif_chroma_422 ? "422" : "420"));
+    check(heif_nclx_color_profile_set_matrix_coefficients(profile, item.rgb && lossless ? 0 : 6));
     heif_image* image = NULL;
-    check(heif_image_create(WIDTH, HEIGHT, space(layout), layout, &image));
-    planes(ctx, image, layout, depth, 1, kind != COLLECTION);
-    heif_image_set_premultiplied_alpha(image, kind == PREMULTIPLIED);
-    check(heif_image_set_nclx_color_profile(image, profile));
+    if (item.rgb) {
+      check(heif_image_create(WIDTH, HEIGHT, heif_colorspace_RGB, heif_chroma_interleaved_RGB, &image));
+      check(heif_image_add_plane_safe(image, heif_channel_interleaved, WIDTH, HEIGHT, 8,
+                                     heif_context_get_security_limits(ctx)));
+      size_t stride;
+      uint8_t* data = heif_image_get_plane2(image, heif_channel_interleaved, &stride);
+      require(data && stride >= WIDTH * 3, "bad RGB8 input plane");
+      for (int y = 0; y < HEIGHT; ++y) {
+        require(fread(data + y * stride, 3, WIDTH, stdin) == WIDTH, "short RGB8 input");
+      }
+    } else {
+      check(heif_image_create(WIDTH, HEIGHT, space(layout), layout, &image));
+      planes(ctx, image, layout, item.depth, 1, req->kind != COLLECTION);
+      heif_image_set_premultiplied_alpha(image, req->kind == PREMULTIPLIED);
+      check(heif_image_set_nclx_color_profile(image, profile));
+    }
     heif_image_handle* handle = NULL;
-    check(heif_context_encode_image(ctx, image, enc, options, &handle));
-    if (i == 1) check(heif_context_set_primary_image(ctx, handle));
+    // RGB8 Q80 keeps colour signalling in the bitstream only.
+    check(heif_context_encode_image(ctx, image, enc, item.rgb && !lossless ? NULL : options, &handle));
+    if (i && i + 1 == req->primary) check(heif_context_set_primary_image(ctx, handle));
     heif_image_handle_release(handle);
     heif_image_release(image);
   }
@@ -142,7 +166,9 @@ static void encode(heif_context* ctx, int hevc, heif_chroma layout, int depth, e
 }
 
 static void decode_item(heif_context* ctx, heif_image_handle* handle, heif_decoding_options* options,
-                        heif_chroma layout, int depth, enum fixture kind) {
+                        struct item item, enum fixture kind) {
+  const heif_chroma layout = item.layout;
+  const int depth = item.depth;
   require(!!heif_image_handle_has_alpha_channel(handle) == (kind != COLLECTION) &&
           !!heif_image_handle_is_premultiplied_alpha(handle) == (kind == PREMULTIPLIED),
           "bad alpha flags");
@@ -153,7 +179,8 @@ static void decode_item(heif_context* ctx, heif_image_handle* handle, heif_decod
   heif_color_profile_nclx* profile = NULL;
   check(heif_image_get_nclx_color_profile(image, &profile));
   require(profile->color_primaries == 1 && profile->transfer_characteristics == 13 &&
-          profile->matrix_coefficients == 6 && profile->full_range_flag, "unexpected NCLX");
+          profile->matrix_coefficients == (item.rgb && layout == heif_chroma_444 ? 0 : 6) &&
+          profile->full_range_flag, "unexpected NCLX");
   heif_nclx_color_profile_free(profile);
   planes(ctx, image, layout, depth, 0, kind != COLLECTION);
   heif_image_release(image);
@@ -179,7 +206,7 @@ static void decode_item(heif_context* ctx, heif_image_handle* handle, heif_decod
   }
 }
 
-static void decode(heif_context* ctx, heif_chroma layout, int depth, enum fixture kind) {
+static void decode(heif_context* ctx, const struct request* req) {
   length = fread(container, 1, sizeof(container), stdin);
   require(length && feof(stdin) && !ferror(stdin), "bad encoded input");
   check(heif_context_read_from_memory_without_copy(ctx, container, length, NULL));
@@ -188,50 +215,60 @@ static void decode(heif_context* ctx, heif_chroma layout, int depth, enum fixtur
   options->num_codec_threads = 1;
   options->strict_decoding = 1;
   options->output_image_nclx_profile_passthrough = 1;
-  heif_item_id ids[3], primary;
-  if (kind == COLLECTION) {
-    check(heif_context_get_primary_image_ID(ctx, &primary));
-    require(primary == 2 && heif_context_get_number_of_top_level_images(ctx) == 3 &&
-            heif_context_get_list_of_top_level_image_IDs(ctx, ids, 3) == 3 &&
-            ids[0] == 1 && ids[1] == 2 && ids[2] == 3, "unexpected collection IDs");
-  }
-  for (int i = 0; i < (kind == COLLECTION ? 3 : 1); ++i) {
+  heif_item_id ids[MAX_IMAGES], primary;
+  check(heif_context_get_primary_image_ID(ctx, &primary));
+  require(primary == (heif_item_id)req->primary &&
+          heif_context_get_number_of_top_level_images(ctx) == req->count &&
+          heif_context_get_list_of_top_level_image_IDs(ctx, ids, req->count) == req->count,
+          "unexpected top-level image count or primary");
+  for (int i = 0; i < req->count; ++i) {
     heif_image_handle* handle = NULL;
-    if (kind == COLLECTION) check(heif_context_get_image_handle(ctx, ids[i], &handle));
+    if (req->kind == COLLECTION) check(heif_context_get_image_handle(ctx, ids[i], &handle));
     else check(heif_context_get_primary_image_handle(ctx, &handle));
-    decode_item(ctx, handle, options, layout, depth, kind);
+    require(ids[i] == (heif_item_id)(i + 1) && heif_image_handle_get_item_id(handle) == ids[i] &&
+            !!heif_image_handle_is_primary_image(handle) == (ids[i] == primary), "unexpected item ID");
+    decode_item(ctx, handle, options, req->items[i], req->kind);
     heif_image_handle_release(handle);
   }
   heif_decoding_options_free(options);
 }
 
 int main(int argc, char** argv) {
-  if (argc != 6 || (strcmp(argv[1], "heic") && strcmp(argv[1], "avif")) ||
+  // Container, fixture, mode, primary ID, then one (layout, depth or rgb) per image.
+  if (argc < 7 || argc > 5 + MAX_IMAGES * 2 || (argc - 5) % 2 ||
+      (strcmp(argv[1], "heic") && strcmp(argv[1], "avif")) ||
       strcmp(heif_get_version(), "1.23.7")) return 2;
-  heif_chroma layout;
-  if (!strcmp(argv[2], "400")) layout = heif_chroma_planar;
-  else if (!strcmp(argv[2], "420")) layout = heif_chroma_420;
-  else if (!strcmp(argv[2], "422")) layout = heif_chroma_422;
-  else if (!strcmp(argv[2], "444")) layout = heif_chroma_444;
+  struct request req = {.count = (argc - 5) / 2, .primary = argv[4][0] - '0'};
+  if (req.primary < 1 || req.primary > req.count || argv[4][1]) return 2;
+  if (!strcmp(argv[2], "straight")) req.kind = STRAIGHT;
+  else if (!strcmp(argv[2], "prem")) req.kind = PREMULTIPLIED;
+  else if (!strcmp(argv[2], "collection")) req.kind = COLLECTION;
   else return 2;
-  const int depth = !strcmp(argv[3], "8") ? 8 : !strcmp(argv[3], "10") ? 10 :
-                    !strcmp(argv[3], "12") ? 12 : 0;
-  if (!depth) return 2;
-  enum fixture kind;
-  if (!strcmp(argv[4], "straight")) kind = STRAIGHT;
-  else if (!strcmp(argv[4], "prem")) kind = PREMULTIPLIED;
-  else if (!strcmp(argv[4], "collection")) kind = COLLECTION;
-  else return 2;
+  if (req.kind != COLLECTION && req.count != 1) return 2;
+  for (int i = 0; i < req.count; ++i) {
+    const char* layout = argv[5 + i * 2];
+    const char* depth = argv[6 + i * 2];
+    struct item* item = &req.items[i];
+    if (!strcmp(layout, "400")) item->layout = heif_chroma_planar;
+    else if (!strcmp(layout, "420")) item->layout = heif_chroma_420;
+    else if (!strcmp(layout, "422")) item->layout = heif_chroma_422;
+    else if (!strcmp(layout, "444")) item->layout = heif_chroma_444;
+    else return 2;
+    item->rgb = !strcmp(depth, "rgb") && req.kind == COLLECTION;
+    item->depth = item->rgb || !strcmp(depth, "8") ? 8 :
+                  !strcmp(depth, "10") ? 10 : !strcmp(depth, "12") ? 12 : 0;
+    if (!item->depth) return 2;
+  }
   const int hevc = !strcmp(argv[1], "heic");
-  const char* mode = argv[5];
+  const char* mode = argv[3];
   check(heif_init(NULL));
   heif_context* ctx = heif_context_alloc();
   require(ctx != NULL, "missing context");
   if (!strcmp(mode, "lossless") || !strcmp(mode, "q80") || !strcmp(mode, "q42") ||
       (!hevc && (!strcmp(mode, "alpha-lossless") || !strcmp(mode, "alpha42")))) {
-    encode(ctx, hevc, layout, depth, kind, mode);
+    encode(ctx, hevc, &req, mode);
   } else if (!strcmp(mode, "decode")) {
-    decode(ctx, layout, depth, kind);
+    decode(ctx, &req);
   } else return 2;
   heif_context_free(ctx);
   heif_deinit();

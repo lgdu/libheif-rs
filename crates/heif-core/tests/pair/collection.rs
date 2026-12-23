@@ -84,7 +84,7 @@ fn planar_images_keep_their_native_layout_and_primary_brands() {
 }
 
 #[test]
-fn reject_mixed_planar_depth_sampling_codec_and_rgb_profiles() {
+fn mix_planar_depth_sampling_and_rgb_profiles() {
     for av1 in [false, true] {
         let native = |chroma, depth| picture(av1, chroma, 64, 64, depth, true);
         for (a, b) in [
@@ -92,14 +92,23 @@ fn reject_mixed_planar_depth_sampling_codec_and_rgb_profiles() {
             (native(0, 10), native(0, 12)),
             (native(1, 12), native(2, 12)),
             (native(3, 10), native(0, 10)),
-            (native(2, 10), picture(!av1, 2, 64, 64, 10, true)),
             (native(1, 8), single(av1, 1, 64, 64)),
             (native(3, 8), single(av1, 3, 64, 64)),
         ] {
-            assert!(mux_images(&[&a, &b], 1).is_err());
-            assert!(mux_images(&[&b, &a], 2).is_err());
-            assert!(mux_images(&[&a, &a, &b], 3).is_err());
-            assert!(mux_images(&[&b, &a, &b], 1).is_err());
+            for files in [[&a, &a, &b], [&b, &a, &b]] {
+                let files = files.map(Vec::as_slice);
+                for (inputs, id) in [(&files[..2], 1), (&files[..2], 2), (&files[..], 3)] {
+                    let file = mux_images(inputs, id).unwrap();
+                    let index = ImageIndex::parse(&file).unwrap();
+                    assert_eq!(
+                        FileType::parse(&file).unwrap(),
+                        FileType::parse(inputs[id as usize - 1]).unwrap()
+                    );
+                    for (i, original) in inputs.iter().enumerate() {
+                        compare_item(&index, i as u32 + 1, original);
+                    }
+                }
+            }
         }
     }
 }
@@ -154,7 +163,7 @@ fn output_limit_includes_the_collection_headers() {
 }
 
 #[test]
-fn reject_invalid_primary_mixed_layouts_and_noncanonical_properties() {
+fn reject_invalid_primary_mixed_codecs_and_noncanonical_properties() {
     let base = single(true, 1, 64, 64);
     assert!(mux_images(&[], 1).is_err());
     for id in [0, 4, u32::MAX] {
@@ -174,9 +183,7 @@ fn reject_invalid_primary_mixed_layouts_and_noncanonical_properties() {
     assert!(mux_images(&[&unknown], 1).is_err());
     for other in [
         single(false, 1, 64, 64),
-        single(true, 3, 64, 64),
-        picture(true, 1, 64, 64, 8, true),
-        picture(true, 1, 64, 64, 10, true),
+        picture(false, 1, 64, 64, 10, true),
         mux_alpha(&base, &single(true, 0, 64, 64), false).unwrap(),
         unknown,
         spaced,
