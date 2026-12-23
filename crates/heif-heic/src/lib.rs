@@ -7,7 +7,9 @@
 //! layouts and bit depths, plus RGB8. The installed x265 must support the
 //! requested bit depth. No libheif linkage is required.
 //!
-//! Use [`decode_rgba`] for an optional 8-bit auxiliary alpha image.
+//! RGB and plain planar entry points reject stored alpha. Depth and other
+//! auxiliary images alone do not affect coverage. Use [`decode_depth`] for
+//! native depth samples and [`decode_rgba`] for optional 8-bit alpha.
 //! Use [`decode_planar_with_alpha`] for native alpha and [`decode_wide_rgba`]
 //! for 16-bit RGBA words. The `encode` feature adds `encode_rgba`,
 //! `encode_rgba_with_options` and `encode_planar_with_alpha`.
@@ -44,6 +46,7 @@ mod native;
 mod rgba;
 pub use heif_pixels::{AlphaImage, RgbaImage};
 pub use rgba::{
+    decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_wide_rgba,
     decode_planar_with_alpha, decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
     decode_planar_with_alpha_into_and_threads, decode_rgba, decode_rgba_with_threads,
     decode_wide_rgba, decode_wide_rgba_with_threads, with_decoded_alpha_planes,
@@ -229,16 +232,7 @@ fn with_selected<T>(
         return Err(Invalid("thread count"));
     }
     check_brand(data)?;
-    // The primary path retains the allocation-free lookup. Only explicit
-    // selection builds an index and validates the complete item list.
-    let item = match id {
-        Some(id) => heif_core::ImageIndex::parse(data).and_then(|index| index.resolve(id)),
-        None => PrimaryItem::parse(data),
-    }
-    .map_err(Container)?;
-    if item.has_auxiliary {
-        return Err(Unsupported("auxiliary image"));
-    }
+    let item = rgba::opaque_item(data, id)?;
     with_coded(item, threads, timing, consume)
 }
 

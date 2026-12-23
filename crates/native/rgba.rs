@@ -1,15 +1,62 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Shared alpha resolution for the two static-image adapters.
+//! Shared auxiliary image resolution for the two static-image adapters.
 use super::{
-    AlphaImage, DecodeError, PlanarInfo, PlaneView, RgbaImage, WideFormat, WideImage, check_brand,
-    native::Timing, with_coded,
+    AlphaImage, DecodeError, PlanarImage, PlanarInfo, PlaneView, RgbaImage, WideFormat, WideImage,
+    check_brand, native::Timing, with_coded,
 };
-use heif_core::ImageIndex;
+use heif_core::{ImageIndex, PrimaryItem};
+
+// Keep the ordinary opaque primary path allocation-free. Only explicit
+// selection or an attached auxiliary needs an index. Never discard alpha
+// through an entry point that cannot return the coverage plane.
+pub(super) fn opaque_item(data: &[u8], id: Option<u32>) -> Result<PrimaryItem<'_>, DecodeError> {
+    use DecodeError::{Container, Unsupported};
+    let (index, item) = match id {
+        Some(id) => {
+            let index = ImageIndex::parse(data).map_err(Container)?;
+            let item = index.resolve(id).map_err(Container)?;
+            (index, item)
+        }
+        None => {
+            let item = PrimaryItem::parse(data).map_err(Container)?;
+            if !item.has_auxiliary {
+                return Ok(item);
+            }
+            (ImageIndex::parse(data).map_err(Container)?, item)
+        }
+    };
+    if item.has_auxiliary && index.alpha_image_id(item.id).map_err(Container)?.is_some() {
+        return Err(Unsupported("auxiliary alpha image"));
+    }
+    Ok(item)
+}
+
+/// Decode the depth image attached to `master_id` at its own dimensions and
+/// native sample depth. Only the depth image is decoded. All stored planes are
+/// returned, including chroma if present. No scaling, depth representation
+/// metadata interpretation or conversion to metres is performed.
+pub fn decode_depth(data: &[u8], master_id: u32) -> Result<PlanarImage, DecodeError> {
+    check_brand(data)?;
+    let index = ImageIndex::parse(data).map_err(DecodeError::Container)?;
+    let depth_id = index
+        .depth_image_id(master_id)
+        .map_err(DecodeError::Container)?
+        .ok_or(DecodeError::Unsupported("missing depth image"))?;
+    let item = index.resolve(depth_id).map_err(DecodeError::Container)?;
+    drop(index);
+    Ok(with_coded(item, 1, None, |picture| picture.render(true))??.into_planar())
+}
 
 /// Decode an 8-bit primary picture with an optional same-codec alpha image.
 /// Missing alpha yields 255. Premultiplied samples are returned as stored.
 pub fn decode_rgba(data: &[u8]) -> Result<RgbaImage, DecodeError> {
     decode_rgba_with_threads(data, 1)
+}
+
+/// Like [`decode_rgba`] for the image selected by ID. Only its alpha child
+/// contributes coverage, even when depth or other auxiliaries are present.
+pub fn decode_item_rgba(data: &[u8], id: u32) -> Result<RgbaImage, DecodeError> {
+    with_alpha(data, Some(id), 1, None, rgba8)
 }
 
 /// Like [`decode_rgba`], using 1 to 64 threads per decoder. The primary frame
@@ -23,13 +70,19 @@ pub fn run(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<RgbaImage, DecodeError> {
-    with_alpha(data, threads, timing, |view, mask, premultiplied| {
-        if view.format().bit_depth() != 8 {
-            return Err(DecodeError::Unsupported("RGBA8 source depth"));
-        }
-        view.to_rgba8(mask.as_ref(), premultiplied)
-            .map_err(DecodeError::from)
-    })
+    with_alpha(data, None, threads, timing, rgba8)
+}
+
+fn rgba8(
+    view: PlaneView<'_>,
+    mask: Option<PlaneView<'_>>,
+    premultiplied: bool,
+) -> Result<RgbaImage, DecodeError> {
+    if view.format().bit_depth() != 8 {
+        return Err(DecodeError::Unsupported("RGBA8 source depth"));
+    }
+    view.to_rgba8(mask.as_ref(), premultiplied)
+        .map_err(DecodeError::from)
 }
 
 /// Decode an image with a same-depth, same-size monochrome alpha auxiliary.
@@ -37,6 +90,11 @@ pub fn run(
 /// [`super::decode_planar`]. No alpha premultiplication is performed.
 pub fn decode_planar_with_alpha(data: &[u8]) -> Result<AlphaImage, DecodeError> {
     decode_planar_with_alpha_and_threads(data, 1)
+}
+
+/// Like [`decode_planar_with_alpha`] for the image selected by ID.
+pub fn decode_item_planar_with_alpha(data: &[u8], id: u32) -> Result<AlphaImage, DecodeError> {
+    with_native_alpha(data, Some(id), 1, None, owned_alpha)?
 }
 
 /// Like [`decode_planar_with_alpha`], with a budget of 1 to 64 threads per decoder.
@@ -52,13 +110,19 @@ pub fn run_planar(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<AlphaImage, DecodeError> {
-    run_borrowed(data, threads, timing, |view, mask, premultiplied| {
-        Ok(AlphaImage {
-            color: view.to_planar()?,
-            alpha: mask.to_planar()?.bytes,
-            premultiplied,
-        })
-    })?
+    with_native_alpha(data, None, threads, timing, owned_alpha)?
+}
+
+fn owned_alpha(
+    view: PlaneView<'_>,
+    mask: PlaneView<'_>,
+    premultiplied: bool,
+) -> Result<AlphaImage, DecodeError> {
+    Ok(AlphaImage {
+        color: view.to_planar()?,
+        alpha: mask.to_planar()?.bytes,
+        premultiplied,
+    })
 }
 
 /// Decode the same bytes as [`decode_planar_with_alpha`] into reusable slices.
@@ -136,7 +200,17 @@ pub fn run_borrowed<T>(
     timing: Option<&mut Timing>,
     consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
 ) -> Result<T, DecodeError> {
-    with_alpha(data, threads, timing, |view, mask, premultiplied| {
+    with_native_alpha(data, None, threads, timing, consume)
+}
+
+fn with_native_alpha<T>(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+    consume: impl FnOnce(PlaneView<'_>, PlaneView<'_>, bool) -> T,
+) -> Result<T, DecodeError> {
+    with_alpha(data, id, threads, timing, |view, mask, premultiplied| {
         let mask = mask.ok_or(DecodeError::Unsupported("missing alpha image"))?;
         if mask.format().plane_count() != 1 {
             return Err(DecodeError::Unsupported("non-monochrome alpha"));
@@ -152,16 +226,34 @@ pub fn decode_wide_rgba(data: &[u8], format: WideFormat) -> Result<(WideImage, b
     decode_wide_rgba_with_threads(data, format, 1)
 }
 
+/// Like [`decode_wide_rgba`] for the image selected by ID.
+pub fn decode_item_wide_rgba(
+    data: &[u8],
+    id: u32,
+    format: WideFormat,
+) -> Result<(WideImage, bool), DecodeError> {
+    wide_rgba(data, Some(id), format, 1)
+}
+
 /// Like [`decode_wide_rgba`] with 1 to 64 threads per decoder.
 pub fn decode_wide_rgba_with_threads(
     data: &[u8],
     format: WideFormat,
     threads: u32,
 ) -> Result<(WideImage, bool), DecodeError> {
+    wide_rgba(data, None, format, threads)
+}
+
+fn wide_rgba(
+    data: &[u8],
+    id: Option<u32>,
+    format: WideFormat,
+    threads: u32,
+) -> Result<(WideImage, bool), DecodeError> {
     if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
-    with_alpha(data, threads, None, |view, mask, premultiplied| {
+    with_alpha(data, id, threads, None, |view, mask, premultiplied| {
         let image = if let Some(mask) = mask {
             view.to_wide_rgba(format, &mask)?
         } else {
@@ -173,6 +265,7 @@ pub fn decode_wide_rgba_with_threads(
 
 fn with_alpha<T>(
     data: &[u8],
+    id: Option<u32>,
     threads: u32,
     mut timing: Option<&mut Timing>,
     consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
@@ -183,41 +276,26 @@ fn with_alpha<T>(
     }
     check_brand(data)?;
     let index = ImageIndex::parse(data).map_err(Container)?;
-    let color = index.primary().map_err(Container)?;
-    let mut refs = index.auxiliary_images(color.id);
-    let alpha_id = refs.next();
-    if refs.next().is_some() {
-        return Err(Unsupported("multiple auxiliary images"));
-    }
-    let mut prem = index
+    let id = id.unwrap_or_else(|| index.primary_id());
+    let color = index.resolve(id).map_err(Container)?;
+    // Typed lookup checks every linked role and validates the reverse prem
+    // link before reading any auxiliary bitstream.
+    let alpha_id = index.alpha_image_id(id).map_err(Container)?;
+    let premultiplied = index
         .references()
-        .filter(|r| r.from == color.id && &r.kind == b"prem");
-    let premultiplied = if let Some(r) = prem.next() {
-        if Some(r.to) != alpha_id || prem.next().is_some() {
-            return Err(Invalid("premultiplied alpha reference"));
-        }
-        true
-    } else {
-        false
-    };
+        .any(|r| r.from == id && &r.kind == b"prem");
     let alpha = if let Some(id) = alpha_id {
         let item = index.resolve(id).map_err(Container)?;
         if item.has_auxiliary || item.kind != color.kind {
             return Err(Unsupported("dependent or mixed-codec alpha image"));
         }
-        match item.auxiliary_type {
-            Some(
-                b"urn:mpeg:hevc:2015:auxid:1"
-                | b"urn:mpeg:avc:2015:auxid:1"
-                | b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
-            ) => {}
-            Some(_) => return Err(Unsupported("auxiliary type")),
-            None => return Err(Invalid("missing auxiliary type")),
-        }
         Some(item)
     } else {
         None
     };
+    // Items borrow the file directly. Release the item and reference
+    // tables before allocating decoder surfaces or owned output.
+    drop(index);
     // Both frame views are callback-scoped. The color decoder still owns
     // its timer while its callback runs; add the other decoder separately.
     let mut aux_time = Timing::default();
@@ -244,4 +322,136 @@ fn with_alpha<T>(
         t.calls += aux_time.calls;
     }
     result
+}
+
+#[cfg(all(test, feature = "encode"))]
+mod tests {
+    use super::*;
+    use crate::{EncodeMode, Format, encode_lossless, encode_planar};
+    use heif_core::ImageCollection;
+
+    // Turn a known role into a custom type without changing box sizes or
+    // touching compressed bytes.
+    fn change_type(data: &mut [u8], child: u32) {
+        let ty = ImageIndex::parse(data)
+            .unwrap()
+            .auxiliary_type(child)
+            .unwrap();
+        let offset = ty.as_ptr().addr() - data.as_ptr().addr();
+        data[offset + ty.len() - 1] = b'x';
+    }
+
+    #[test]
+    fn depth_preserves_non_monochrome_samples() {
+        let source = PlanarImage {
+            width: 64,
+            height: 64,
+            format: Format::I444,
+            source_color: heif_pixels::ENCODE_COLOR,
+            bytes: (0..3 * 64 * 64).map(|i| (i * 47) as u8).collect(),
+        };
+        let color = encode_planar(&source, EncodeMode::Lossless).unwrap();
+        let mono = PlanarImage {
+            format: Format::I400,
+            bytes: vec![127; 64 * 64],
+            ..source
+        };
+        let mask = encode_planar(&mono, EncodeMode::Lossless).unwrap();
+        let mut images = ImageCollection::new(&[&color, &mask], 1).unwrap();
+        images.set_depth(2, 1).unwrap();
+        let mut data = images.write().unwrap();
+        // The writer only emits monochrome depth. Reuse item 1's extent,
+        // codec configuration and pixi, keeping item 2's depth auxC.
+        let offset = |tag: &[u8]| data.windows(4).position(|p| p == tag).unwrap() + 4;
+        let iloc = offset(b"iloc") + 8;
+        let first = offset(b"ipma") + 8 + 3;
+        let second = first + data[first - 1] as usize + 3;
+        data[second] = data[first];
+        data[second + 2] = data[first + 3];
+        data.copy_within(iloc + 4..iloc + 18, iloc + 18 + 4);
+        let depth = decode_depth(&data, 1).unwrap();
+        assert_eq!(depth.format, Format::I444);
+        assert_eq!(depth.bytes, source.bytes);
+    }
+
+    #[test]
+    fn coverage_uses_only_the_alpha_child() {
+        let color = encode_lossless(&[0; 64 * 64 * 3], 64, 64).unwrap();
+        let samples = PlanarImage {
+            width: 64,
+            height: 64,
+            format: Format::I400,
+            source_color: heif_pixels::ENCODE_COLOR,
+            bytes: (0..64 * 64).map(|i| i as u8).collect(),
+        };
+        let mask = encode_planar(&samples, EncodeMode::Lossless).unwrap();
+        let mut images = ImageCollection::new(&[&color, &mask, &mask], 1).unwrap();
+        images.set_depth(2, 1).unwrap();
+        let mut data = images.write().unwrap();
+        assert_eq!(decode_depth(&data, 1).unwrap().bytes, samples.bytes);
+        for custom in [false, true] {
+            if custom {
+                change_type(&mut data, 2);
+                assert!(decode_depth(&data, 1).is_err());
+            }
+            assert!(crate::decode(&data).unwrap().rgb.iter().all(|&v| v == 0));
+            assert!(crate::decode_item_planar(&data, 1).is_ok());
+            assert!(crate::with_decoded_planes(&data, |_| ()).is_ok());
+            assert!(decode_planar_with_alpha(&data).is_err());
+            let rgba = decode_rgba(&data).unwrap();
+            assert!(!rgba.premultiplied);
+            assert!(rgba.rgba.chunks_exact(4).all(|p| p[3] == 255));
+            let (wide, prem) = decode_wide_rgba(&data, WideFormat::RgbaLe).unwrap();
+            assert!(!prem);
+            assert!(wide.bytes.chunks_exact(8).all(|p| p[6..] == [255, 3]));
+        }
+
+        images.set_alpha(3, 1, true).unwrap();
+        let mut data = images.write().unwrap();
+        for custom in [false, true] {
+            if custom {
+                change_type(&mut data, 2);
+            }
+            assert!(crate::decode(&data).is_err());
+            assert!(crate::decode_item(&data, 1).is_err());
+            assert!(crate::decode_item_planar(&data, 1).is_err());
+            assert!(crate::decode_wide(&data, WideFormat::RgbaLe).is_err());
+            assert!(crate::with_decoded_planes(&data, |_| ()).is_err());
+            let rgba = decode_item_rgba(&data, 1).unwrap();
+            assert!(rgba.premultiplied);
+            assert!(
+                rgba.rgba
+                    .chunks_exact(4)
+                    .map(|p| p[3])
+                    .eq(samples.bytes.iter().copied())
+            );
+            let native = decode_item_planar_with_alpha(&data, 1).unwrap();
+            assert!(native.premultiplied);
+            assert_eq!(native.alpha, samples.bytes);
+            let mut rgb = vec![0; native.color.bytes.len()];
+            let mut alpha = vec![0; samples.bytes.len()];
+            assert!(
+                decode_planar_with_alpha_into(&data, &mut rgb, &mut alpha)
+                    .unwrap()
+                    .1
+            );
+            assert_eq!(alpha, samples.bytes);
+            assert_eq!(rgb, native.color.bytes);
+            assert!(
+                with_decoded_alpha_planes(&data, |_, mask, prem| {
+                    prem && mask.to_planar().unwrap().bytes == samples.bytes
+                })
+                .unwrap()
+            );
+        }
+
+        // The reverse prem link now points to a non-alpha child. Returning
+        // an opaque image would silently misinterpret premultiplied samples.
+        change_type(&mut data, 3);
+        assert!(crate::decode(&data).is_err());
+        assert!(decode_rgba(&data).is_err());
+        assert!(decode_item_wide_rgba(&data, 1, WideFormat::RgbaLe).is_err());
+        assert!(decode_planar_with_alpha(&data).is_err());
+        assert!(decode_item_rgba(&data, 99).is_err());
+    }
 }

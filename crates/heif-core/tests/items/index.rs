@@ -15,6 +15,10 @@ fn reference(kind: &[u8; 4], from: u16, targets: &[u16]) -> Vec<u8> {
 // The item descriptions are intentionally out of order. HEVC ID 7 is the
 // primary. ID 4 is hidden, ID 5 is metadata and ID 6 is protected.
 fn collection(groups: &[Vec<u8>]) -> Vec<u8> {
+    collection_with_aux(groups, &[])
+}
+
+fn collection_with_aux(groups: &[Vec<u8>], types: &[(u8, &[u8])]) -> Vec<u8> {
     let mut info = Vec::new();
     for id in [2u8, 7, 1, 3, 4, 5, 6] {
         let kind = match id {
@@ -27,12 +31,21 @@ fn collection(groups: &[Vec<u8>]) -> Vec<u8> {
     }
     let mut locations = Vec::new();
     let mut associations = Vec::new();
+    let mut auxiliary = Vec::new();
     for id in 1u8..=7 {
         locations.extend([0, id, 0, 1, 0, 0, 0, 1]);
         locations.extend(u32::from(id - 1).to_be_bytes());
         locations.extend(1u32.to_be_bytes());
         let config = if id == 7 { 3 } else { 2 };
+        let count = associations.len() + 2;
         associations.extend([0, id, 2, 1, 0x80 | config]);
+        for &(child, ty) in types {
+            if child == id {
+                associations[count] += 1;
+                associations.push(0x80 | (4 + auxiliary.len() as u8));
+                auxiliary.push(atom(b"auxC", &[&[0; 4], ty, &[0]]));
+            }
+        }
     }
     let properties = atom(
         b"ipco",
@@ -43,6 +56,7 @@ fn collection(groups: &[Vec<u8>]) -> Vec<u8> {
             ),
             &atom(b"av1C", &[b"\x81\0\x0c\0"]),
             &atom(b"hvcC", &[&[1; 23]]),
+            &auxiliary.concat(),
         ],
     );
     let ipma = atom(b"ipma", &[&[0; 4], &7u32.to_be_bytes(), &associations]);
@@ -60,6 +74,131 @@ fn collection(groups: &[Vec<u8>]) -> Vec<u8> {
         ],
     );
     [atom(b"ftyp", &[b"mif1\0\0\0\0avifheic"]), meta].concat()
+}
+
+const ALPHA: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha";
+const DEPTH: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:depth";
+
+#[test]
+fn typed_auxiliaries_follow_links_and_skip_coded_extents() {
+    for alpha in [
+        ALPHA,
+        b"urn:mpeg:avc:2015:auxid:1",
+        b"urn:mpeg:hevc:2015:auxid:1",
+    ] {
+        for depth in [DEPTH, b"urn:mpeg:hevc:2015:auxid:2"] {
+            let mut file = collection_with_aux(
+                &[
+                    reference(b"prem", 7, &[4]),
+                    reference(b"auxl", 3, &[7]),
+                    reference(b"auxl", 1, &[7]),
+                    reference(b"auxl", 4, &[7]),
+                    reference(b"auxl", 2, &[7]),
+                ],
+                &[
+                    (4, alpha),
+                    (2, b"urn:mpeg:avc:2015:auxid:2"),
+                    (1, depth),
+                    (3, b"custom\0subtype"),
+                ],
+            );
+            // A broken depth extent cannot force a pixel read when querying
+            // the links, even for depth itself.
+            let pos = offset(&file, b"iloc") + 16;
+            file[pos..pos + 4].copy_from_slice(&99u32.to_be_bytes());
+            let index = ImageIndex::parse(&file).unwrap();
+            assert_eq!(index.resolve(1).unwrap_err(), ItemError::Truncated);
+            assert!(index.auxiliary_images(7).eq([3, 1, 4, 2]));
+            assert_eq!(index.alpha_image_id(7).unwrap(), Some(4));
+            assert_eq!(index.depth_image_id(7).unwrap(), Some(1));
+            assert_eq!(index.other_auxiliary_images(7).unwrap(), [3, 2]);
+            assert_eq!(index.auxiliary_type(3).unwrap(), b"custom");
+            assert_eq!(index.auxiliary_type(4).unwrap(), alpha);
+            assert_eq!(index.auxiliary_type(1).unwrap(), depth);
+            assert!(index.auxiliary_type(7).is_err());
+            for id in [0, 5, 6, 8] {
+                assert!(index.alpha_image_id(id).is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn one_child_can_be_shared_by_multiple_masters() {
+    let file = collection_with_aux(
+        &[reference(b"auxl", 3, &[7, 1]), reference(b"auxl", 4, &[1])],
+        &[(3, DEPTH), (4, ALPHA)],
+    );
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.depth_image_id(7).unwrap(), Some(3));
+    assert_eq!(index.depth_image_id(1).unwrap(), Some(3));
+    assert_eq!(index.depth_image_id(2).unwrap(), None);
+    assert_eq!(index.alpha_image_id(7).unwrap(), None);
+    assert_eq!(index.alpha_image_id(1).unwrap(), Some(4));
+    assert!(index.other_auxiliary_images(7).unwrap().is_empty());
+}
+
+#[test]
+fn association_limit_applies_across_boxes() {
+    let mut file = collection_with_aux(&[reference(b"auxl", 3, &[7])], &[(3, ALPHA)]);
+    // There are already seven entries. A second table must not bypass
+    // the 1000-item limit, even if none of its IDs are being queried.
+    let extra: Vec<_> = (8u16..=1001)
+        .flat_map(|id| [id.to_be_bytes()[0], id.to_be_bytes()[1], 0])
+        .collect();
+    let table = atom(b"ipma", &[&[0; 4], &994u32.to_be_bytes(), &extra]);
+    for kind in [b"meta", b"iprp"] {
+        let start = offset(&file, kind) - 8;
+        let size = &mut file[start..start + 4];
+        let extended = u32::from_be_bytes(size.try_into().unwrap()) + table.len() as u32;
+        size.copy_from_slice(&extended.to_be_bytes());
+    }
+    let pos = offset(&file, b"ipma") - 8;
+    file.splice(pos..pos, table);
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.alpha_image_id(7), Err(ItemError::Limit));
+}
+
+#[test]
+fn typed_queries_reject_incomplete_or_ambiguous_links() {
+    let alpha = reference(b"auxl", 3, &[7]);
+    let depth = reference(b"auxl", 4, &[7]);
+    let prem = reference(b"prem", 7, &[3]);
+    let roles = [(3, ALPHA), (4, DEPTH)];
+    for groups in [
+        vec![reference(b"auxl", 1, &[7])], // no auxC
+        vec![reference(b"auxl", 6, &[7])], // protected
+        vec![reference(b"auxl", 3, &[7, 7])],
+        vec![alpha.clone(), alpha.clone()],
+        vec![prem.clone()],
+        vec![alpha.clone(), depth.clone(), reference(b"prem", 7, &[4])],
+        vec![alpha.clone(), prem.clone(), prem],
+        vec![alpha.clone(), reference(b"prem", 3, &[7])],
+        vec![alpha.clone(), reference(b"auxl", 4, &[3])],
+        vec![reference(b"auxl", 4, &[3]), alpha.clone()],
+        vec![alpha.clone(), reference(b"auxl", 7, &[3])],
+        vec![alpha.clone(), reference(b"dimg", 3, &[4])],
+    ] {
+        let file = collection_with_aux(&groups, &roles);
+        let index = ImageIndex::parse(&file).unwrap();
+        assert!(index.alpha_image_id(7).is_err());
+        assert!(index.depth_image_id(7).is_err());
+        assert!(index.other_auxiliary_images(7).is_err());
+    }
+    for role in [ALPHA, DEPTH] {
+        let file = collection_with_aux(&[alpha.clone(), depth.clone()], &[(3, role), (4, role)]);
+        let index = ImageIndex::parse(&file).unwrap();
+        assert!(index.alpha_image_id(7).is_err());
+        assert!(index.depth_image_id(7).is_err());
+    }
+    for types in [vec![(3, ALPHA), (3, DEPTH)], vec![(3, b"")]] {
+        let file = collection_with_aux(std::slice::from_ref(&alpha), &types);
+        assert!(ImageIndex::parse(&file).unwrap().alpha_image_id(7).is_err());
+    }
+    let mut file = collection_with_aux(&[alpha], &[(3, ALPHA)]);
+    let end = offset(&file, b"auxC") + 4 + ALPHA.len();
+    file[end] = b'x';
+    assert!(ImageIndex::parse(&file).unwrap().auxiliary_type(3).is_err());
 }
 
 #[test]

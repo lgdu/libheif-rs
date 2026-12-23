@@ -13,6 +13,24 @@ pub(crate) const MAX_PROPERTIES: usize = 100;
 const MAX_EXTENTS: usize = 32;
 const MAX_ITEM_BYTES: usize = 256 << 20;
 
+// libheif 1.23.7, HeifContext::interpret_heif_file. The type excludes the
+// terminating NUL and any subsequent subtype data.
+pub(crate) fn is_alpha_type(value: &[u8]) -> bool {
+    matches!(
+        value,
+        b"urn:mpeg:avc:2015:auxid:1"
+            | b"urn:mpeg:hevc:2015:auxid:1"
+            | b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"
+    )
+}
+
+pub(crate) fn is_depth_type(value: &[u8]) -> bool {
+    matches!(
+        value,
+        b"urn:mpeg:hevc:2015:auxid:2" | b"urn:mpeg:mpegB:cicp:systems:auxiliary:depth"
+    )
+}
+
 /// Colour information associated with the primary item, if supplied.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Nclx {
@@ -293,8 +311,21 @@ impl<'a> PrimaryItem<'a> {
     }
 
     fn resolve(file: &'a [u8], meta: &'a [u8], id: usize, kind: [u8; 4]) -> Result<Self> {
+        let has_auxiliary = unique(meta, b"iref")?
+            .map(|d| auxiliary(d, id))
+            .transpose()?
+            .unwrap_or(false);
+        let mut item = Self::from_properties(meta, id as u32, kind)?;
+        item.has_auxiliary = has_auxiliary;
+        item.data = item_data(file, meta, id)?;
+        Ok(item)
+    }
+
+    // An index can classify an attached image without walking the references
+    // again or materialising its (possibly disjoint) coded extents.
+    fn from_properties(meta: &'a [u8], id: u32, kind: [u8; 4]) -> Result<Self> {
         let mut item = Self {
-            id: id as u32,
+            id,
             kind,
             width: 0,
             height: 0,
@@ -306,15 +337,11 @@ impl<'a> PrimaryItem<'a> {
             color: None,
             pixel_aspect_ratio: None,
             auxiliary_type: None,
-            has_auxiliary: unique(meta, b"iref")?
-                .map(|d| auxiliary(d, id))
-                .transpose()?
-                .unwrap_or(false),
+            has_auxiliary: false,
             has_transform: false,
             data: Cow::Borrowed(&[]),
         };
         item.properties(required(meta, b"iprp")?)?;
-        item.data = item_data(file, meta, id)?;
         Ok(item)
     }
 
@@ -331,6 +358,9 @@ impl<'a> PrimaryItem<'a> {
             }
         }
         let mut found = false;
+        // A valid item has at most one association entry across all ipma
+        // boxes. Bound the whole table, including when classifying auxiliaries.
+        let mut remaining = MAX_ITEMS;
         for b in children(iprp) {
             let b = b?;
             if &b.kind != b"ipma" {
@@ -339,9 +369,7 @@ impl<'a> PrimaryItem<'a> {
             let mut r = Reader(b.payload);
             let (v, flags) = r.full(1, 1)?;
             let entries = r.uint(4)?;
-            if entries > MAX_ITEMS {
-                return Err(Error::Limit);
-            }
+            remaining = remaining.checked_sub(entries).ok_or(Error::Limit)?;
             let bytes = 1 + flags;
             let essential = 1 << (bytes * 8 - 1);
             for _ in 0..entries {

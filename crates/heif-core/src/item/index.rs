@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Read-only index for a single file's image collection.
 use super::{
-    Error, MAX_ITEMS, PrimaryItem, Reader, Result, children, id_size, metadata, required, unique,
-    visit_items,
+    Error, MAX_ITEMS, PrimaryItem, Reader, Result, children, id_size, is_alpha_type, is_depth_type,
+    metadata, required, unique, visit_items,
 };
 
 /// One item in the file's item information table (`iinf`).
@@ -44,6 +44,13 @@ struct Group<'a> {
     from: u32,
     width: usize,
     targets: &'a [u8],
+}
+
+#[derive(Default)]
+struct AuxiliaryIds {
+    alpha: Option<u32>,
+    depth: Option<u32>,
+    others: Vec<u32>,
 }
 
 impl Group<'_> {
@@ -234,6 +241,93 @@ impl<'a> ImageIndex<'a> {
             .map(|e| e.from)
     }
 
+    /// Return the type of an auxiliary child, excluding the NUL terminator
+    /// and any subtype data. This reads properties without loading pixels.
+    pub fn auxiliary_type(&self, id: u32) -> Result<&'a [u8]> {
+        let item = self.image(id)?;
+        if !item.is_auxiliary {
+            return Err(Error::Invalid("not an auxiliary image"));
+        }
+        PrimaryItem::from_properties(self.meta, id, item.kind)?
+            .auxiliary_type
+            .ok_or(Error::Missing("auxiliary type"))
+    }
+
+    /// The alpha child of `id`, if present. Typed lookups validate all direct
+    /// auxiliary links and the optional reverse `prem` link. Repeated links,
+    /// ambiguous alpha or depth, and nested auxiliaries are rejected.
+    pub fn alpha_image_id(&self, id: u32) -> Result<Option<u32>> {
+        Ok(self.auxiliary_ids(id, false)?.alpha)
+    }
+
+    /// The depth child of `id`, with the same checks as [`Self::alpha_image_id`].
+    /// No depth representation metadata or pixel data is decoded.
+    pub fn depth_image_id(&self, id: u32) -> Result<Option<u32>> {
+        Ok(self.auxiliary_ids(id, false)?.depth)
+    }
+
+    /// All children except alpha and depth in reference order, with the same
+    /// checks as [`Self::alpha_image_id`]. Use [`Self::auxiliary_type`] on the
+    /// child IDs to distinguish application-specific types.
+    pub fn other_auxiliary_images(&self, id: u32) -> Result<Vec<u32>> {
+        Ok(self.auxiliary_ids(id, true)?.others)
+    }
+
+    fn auxiliary_ids(&self, id: u32, collect_others: bool) -> Result<AuxiliaryIds> {
+        let master = self.image(id)?;
+        let mut ids = AuxiliaryIds::default();
+        let mut prem = None;
+        // Index by validated table position, never by a file-supplied ID.
+        let mut linked = [false; MAX_ITEMS];
+        for edge in self.references() {
+            if &edge.kind == b"prem" && edge.from == id && prem.replace(edge.to).is_some() {
+                return Err(Error::Invalid("duplicate prem reference"));
+            }
+            if &edge.kind != b"auxl" || edge.to != id {
+                continue;
+            }
+            if master.is_auxiliary {
+                return Err(Error::Unsupported("nested auxiliary image"));
+            }
+            let child = edge.from;
+            let pos = self
+                .position(child)
+                .ok_or(Error::Invalid("reference source"))?;
+            if std::mem::replace(&mut linked[pos], true) {
+                return Err(Error::Invalid("duplicate auxiliary reference"));
+            }
+            let ty = self.auxiliary_type(child)?;
+            if is_alpha_type(ty) {
+                if ids.alpha.replace(child).is_some() {
+                    return Err(Error::Invalid("multiple alpha images"));
+                }
+            } else if is_depth_type(ty) {
+                if ids.depth.replace(child).is_some() {
+                    return Err(Error::Invalid("multiple depth images"));
+                }
+            } else if collect_others {
+                ids.others.try_reserve(1).map_err(|_| Error::Limit)?;
+                ids.others.push(child);
+            }
+        }
+        if prem.is_some() && prem != ids.alpha {
+            return Err(Error::Invalid("premultiplied alpha reference"));
+        }
+        // A child may serve several masters, but cannot itself depend on
+        // another image here. Check both directions regardless of box order.
+        for edge in self.references() {
+            let dependent = match &edge.kind {
+                b"auxl" => edge.to,
+                b"prem" | b"dimg" | b"base" => edge.from,
+                _ => continue,
+            };
+            if self.position(dependent).is_some_and(|i| linked[i]) {
+                return Err(Error::Unsupported("dependent auxiliary image"));
+            }
+        }
+        Ok(ids)
+    }
+
     /// Resolve the primary image with the same limits as [`PrimaryItem::parse`].
     pub fn primary(&self) -> Result<PrimaryItem<'a>> {
         self.resolve(self.primary_id)
@@ -290,10 +384,15 @@ impl<'a> ImageIndex<'a> {
     /// items and dependent images are unsupported. No references are followed
     /// or composited. The caller must still check the codec and transforms.
     pub fn resolve(&self, id: u32) -> Result<PrimaryItem<'a>> {
+        let item = self.image(id)?;
+        PrimaryItem::resolve(self.file, self.meta, id as usize, item.kind)
+    }
+
+    fn image(&self, id: u32) -> Result<&ItemInfo> {
         let item = self.item(id).ok_or(Error::Missing("image item"))?;
         if !item.is_image || item.protected {
             return Err(Error::Unsupported("non-image or protected item"));
         }
-        PrimaryItem::resolve(self.file, self.meta, id as usize, item.kind)
+        Ok(item)
     }
 }
