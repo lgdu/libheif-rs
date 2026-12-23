@@ -71,7 +71,16 @@ For [native Grid planes](docs/grid-native.zh-CN.md), call `decode_planar`,
 `_with_alpha` variants. A change in chroma phase can require 4:4:4 output.
 With `encode`, use `encode_grid_planar` or `encode_grid_planar_with_alpha`
 for a complete image. `GridEncoder::new_planar` and `add_planar_tile`
-accept individual opaque tiles in any order.
+accept individual opaque tiles in any order. For independently encoded 8/10/12-bit
+alpha, use `new_planar_with_alpha` and `add_planar_tile_with_alpha`.
+
+[Ordered Grid transforms](docs/grid-custom.zh-CN.md) can be written with
+`GridEncoder::finish_with_transforms` on both the canvas and individual tiles.
+A single set of compressed tiles can produce several views. Use
+`GridTransform::from_exif_orientation` for canonical rotation and mirror order.
+For a pre-encoded ISO gain map, `heif_core::mux_iso_gain_map_grid_with_transforms`
+checks the gain scale and optional full-image alpha against the displayed base.
+HDR composition of a cropped or transformed grid can require a planar canvas.
 
 With the `encode` feature, use `encode_grid` and `encode_grid_rgba` for a
 whole canvas or `GridEncoder::add_tile` to submit tiles in any order.

@@ -33,14 +33,14 @@ fn repack(file: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 | 原生图块 | `decode_tile_planar` 返回完整块，`decode_visible_tile_planar` 只返回可见部分。两者均有 `_with_alpha` 版本 |
 | 原版整图 RGB | `GridDecoder::decode_rgb_like_libheif()` 返回 RGB8，`decode_wide_like_libheif(WideFormat::RgbLe)` 保留 10 或 12 位。两者均要求不透明输入 |
 | 从整图写入 | `encode_grid_planar(&PlanarImage, options)` 或 `encode_grid_planar_with_alpha(&AlphaImage, options)` |
-| 从独立块写入 | `GridEncoder::new_planar(width, height, format, options)`、`add_planar_tile(x, y, &tile)`、`finish()`。不透明图块可乱序提交，第一块确定色彩描述 |
+| 从独立块写入 | `GridEncoder::new_planar(width, height, format, options)`、`add_planar_tile(x, y, &tile)`、`finish()`。透明图使用 `new_planar_with_alpha` 和 `add_planar_tile_with_alpha`。允许乱序提交，第一块确定色彩描述 |
 
 ### 输入与输出限制
 
 - 支持 8、10、12 位单色、4:2:0、4:2:2 和 4:4:4。拥有所有权的平面按 Y、Cb、Cr 顺序紧排，单色只存 Y。10/12 位存储在小端 16 位字的低位。借用视图使用本机字节序。Alpha 独立使用 8/10/12 位，预乘标记描述输入已有的关联方式。
 - 编码支持全范围 NCLX 1/13/6，另支持有限范围 10 位 4:2:0 BT.2020 PQ 和 HLG（9/16/9、9/18/9）。各平面独立复制最右列及最底行补边。默认颜色 Q90、Alpha 无损。无损请显式选择 `EncodeMode::Lossless`。
 - 图块两轴均为至少 64 的偶数。原生 AVIF 4:2:0 要求画布宽高为偶数，4:2:2 要求宽度为偶数。需要奇数宽度时可使用 4:4:4 或单色。网格容量限制同[普通网格](grid.zh-CN.md)。
-- 当前支持单层主图。所有子图块在自身变换后须具备相同尺寸和可拼接的采样布局。暂不支持混合采样、嵌套网格、透明原生平面的逐块写入，或编码时指定任意 `clap`、`irot`、`imir` 属性。专用增益图 HDR 合成路径尚未接入网格裁剪和子块变换。PQ、HLG 的原生样本核对不代表已做色调映射。
+- 当前支持单层主图。所有子图块在自身变换后须具备相同尺寸和可拼接的采样布局。支持[透明原生图块乱序写入、有序变换属性与 ISO 增益图合成](grid-custom.zh-CN.md)。暂不支持混合采样或嵌套网格。PQ、HLG 的原生样本核对不代表已做色调映射。
 
 ## 裁剪、方向与插值
 

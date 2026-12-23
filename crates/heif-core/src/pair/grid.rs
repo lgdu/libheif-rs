@@ -6,6 +6,9 @@ use super::{
     dimensions,
 };
 use crate::item::MAX_ITEMS;
+mod transform;
+pub use transform::GridTransform;
+pub(super) use transform::Transforms;
 
 pub(super) type Size = (u32, u32);
 
@@ -33,6 +36,30 @@ pub(super) fn check_size((w, h): Size) -> Result<()> {
     Ok(())
 }
 
+/// A single-level grid's clipping bounds and ordered display operations.
+/// The same view can be applied to coded tiles with or without a gain map.
+#[derive(Clone, Copy, Debug)]
+pub struct GridView<'a> {
+    /// Canvas dimensions before the canvas operations.
+    pub size: (u32, u32),
+    /// Operations on the assembled canvas.
+    pub canvas: &'a [GridTransform],
+    /// Empty, or one sequence per tile in row-major order. These operations
+    /// apply to the entire padded source tile before placement on the grid.
+    pub tiles: &'a [&'a [GridTransform]],
+}
+
+impl GridView<'_> {
+    /// A grid with no transformative properties.
+    pub fn new(size: (u32, u32)) -> Self {
+        Self {
+            size,
+            canvas: &[],
+            tiles: &[],
+        }
+    }
+}
+
 /// Wrap canonical single-image files in a row-major HEIC or AVIF grid.
 /// The first file determines the codec and coded tile dimensions. Tiles
 /// must share coded size, sampling, depth and colour description. An
@@ -44,7 +71,7 @@ pub(super) fn check_size((w, h): Size) -> Result<()> {
 /// Each canvas axis fits 16 bits. At most 256 rows and 256 columns,
 /// 1000 items including grids, 100 properties and 256 MiB per file.
 pub fn mux_grid(tiles: &[&[u8]], size: Size) -> Result<Vec<u8>> {
-    mux(tiles, size, None)
+    mux_grid_with_transforms(tiles, GridView::new(size), None)
 }
 
 /// Like [mux_grid], with a matching grid of full-range monochrome masks.
@@ -57,10 +84,33 @@ pub fn mux_grid_with_alpha(
     alpha_tiles: &[&[u8]],
     premultiplied: bool,
 ) -> Result<Vec<u8>> {
-    mux(tiles, size, Some((alpha_tiles, premultiplied)))
+    mux_grid_with_transforms(
+        tiles,
+        GridView::new(size),
+        Some((alpha_tiles, premultiplied)),
+    )
 }
 
-fn mux(tiles: &[&[u8]], size: Size, alpha: Option<(&[&[u8]], bool)>) -> Result<Vec<u8>> {
+/// Like [mux_grid] or [mux_grid_with_alpha], with ordered transformations
+/// on the canvas and optionally each tile. Pass an empty child list or
+/// one slice per tile in stored row-major order. A matching alpha grid
+/// always receives the same properties. No pixels are re-encoded.
+///
+/// Tile operations act on complete coded tiles before grid clipping.
+/// Transformed tiles must retain a common sampling and dimensions that
+/// cover the original grid with the same number of rows and columns.
+/// Supply uncropped source files when specifying tile transformations.
+/// Canvas operations are applied to the assembled `size` in slice order.
+pub fn mux_grid_with_transforms(
+    tiles: &[&[u8]],
+    view: GridView<'_>,
+    alpha: Option<(&[&[u8]], bool)>,
+) -> Result<Vec<u8>> {
+    let GridView {
+        size,
+        canvas: canvas_ops,
+        tiles: tile_ops,
+    } = view;
     if tiles.is_empty() {
         return Err(Invalid("empty grid"));
     }
@@ -76,6 +126,7 @@ fn mux(tiles: &[&[u8]], size: Size, alpha: Option<(&[&[u8]], bool)>) -> Result<V
     if av1 && (!aligned(chroma, size) || !color.valid_avif_tile()) {
         return Err(Invalid("AVIF grid chroma alignment"));
     }
+    let transforms = Transforms::new(&color, canvas_ops, tile_ops)?;
     let main = color.first.layout.chroma == 1 && color.first.layout.depth == 8 && alpha.is_none();
     let canvas = ispe(size);
     let descriptor = color.descriptor();
@@ -86,11 +137,13 @@ fn mux(tiles: &[&[u8]], size: Size, alpha: Option<(&[&[u8]], bool)>) -> Result<V
     let profile = properties.field(*b"colr", color.first.fields.colr.unwrap_or(PLANAR))?;
     let depth = properties.field(*b"pixi", color.first.fields.pixi)?;
     items.push(Item {
+        transforms: [0; 3],
         kind: b"grid",
         packet: &descriptor,
         props: [base_size, profile, depth, 0],
     });
-    color.append(&mut items, &mut properties, Some(profile), depth)?;
+    color.append(&mut items, &mut properties, Some(profile), depth, tile_ops)?;
+    transforms.attach(&mut items, &mut properties)?;
     let end = items.len() as u16 + 1;
     refs.derived(1, 2..end);
     if let Some((masks, premultiplied)) = alpha {
@@ -107,11 +160,13 @@ fn mux(tiles: &[&[u8]], size: Size, alpha: Option<(&[&[u8]], bool)>) -> Result<V
         let depth = properties.field(*b"pixi", mask.first.fields.pixi)?;
         let aux = 0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
         items.push(Item {
+            transforms: [0; 3],
             kind: b"grid",
             packet: &descriptor,
             props: [base_size, depth, aux, 0],
         });
-        mask.append(&mut items, &mut properties, None, depth)?;
+        mask.append(&mut items, &mut properties, None, depth, tile_ops)?;
+        transforms.attach(&mut items[usize::from(end - 1)..], &mut properties)?;
         refs.derived(end, end + 1..items.len() as u16 + 1);
         refs.alpha(end, premultiplied);
     }
@@ -169,6 +224,7 @@ impl<'a> Tiles<'a> {
         properties: &mut Properties<'a>,
         color: Option<u8>,
         depth: u8,
+        transforms: &[&[GridTransform]],
     ) -> Result<()> {
         let first = &self.first;
         let (w, h) = self.size;
@@ -188,6 +244,8 @@ impl<'a> Tiles<'a> {
             let x = pos as u32 % self.cols * tw;
             let y = pos as u32 / self.cols * th;
             if tile.kind != first.kind
+                || transforms.get(pos).is_some_and(|ops| !ops.is_empty())
+                    && tile.layout.visible != self.tile
                 || tile.layout.chroma != first.layout.chroma
                 || av1 && tile.fields.config != first.fields.config
                 || tile.fields.ispe != first.fields.ispe
@@ -201,6 +259,7 @@ impl<'a> Tiles<'a> {
 
             let codec_prop = 0x80 | properties.field(*config, tile.fields.config)?;
             items.push(Item {
+                transforms: [0; 3],
                 kind: codec,
                 packet: tile.packet,
                 props: if let Some(profile) = color {
@@ -246,15 +305,15 @@ pub(super) struct Item<'a> {
     pub(super) kind: &'static [u8; 4],
     pub(super) packet: &'a [u8],
     pub(super) props: [u8; 4],
+    pub(super) transforms: [u8; 3],
 }
 
 impl Item<'_> {
-    fn associations(&self) -> &[u8] {
-        if self.props[3] == 0 {
-            &self.props[..3]
-        } else {
-            &self.props
-        }
+    fn associations(&self) -> impl Iterator<Item = u8> {
+        self.props
+            .into_iter()
+            .chain(self.transforms)
+            .filter(|&v| v != 0)
     }
 }
 
@@ -295,7 +354,7 @@ pub(super) fn write(
     let ipma = 16
         + items
             .iter()
-            .map(|i| 3 + i.associations().len())
+            .map(|i| 3 + i.associations().count())
             .sum::<usize>();
     let grpl = 36 * usize::from(av1 && tmap.is_some());
     let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma + grpl;
@@ -350,9 +409,8 @@ pub(super) fn write(
                 out.extend(u32::from(count).to_be_bytes());
                 for (id, item) in (1u16..).zip(items) {
                     out.extend(id.to_be_bytes());
-                    let indices = item.associations();
-                    out.push(indices.len() as u8);
-                    out.extend(indices);
+                    out.push(item.associations().count() as u8);
+                    out.extend(item.associations());
                 }
             });
         });

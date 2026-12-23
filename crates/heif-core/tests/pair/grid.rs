@@ -189,3 +189,126 @@ fn avif_canvas_matches_chroma_axes_even_at_partial_edges() {
     let small = single(true, 3, 32, 64);
     assert!(mux_grid(&[&small], (32, 64)).is_err());
 }
+
+#[test]
+fn ordered_views_reject_invalid_apertures_and_mixed_sampling() {
+    use heif_core::{
+        GridTransform::{CleanAperture, Crop, Mirror, Rotate},
+        GridView, mux_grid_with_transforms,
+    };
+    for av1 in [false, true] {
+        let tile = picture(av1, 1, 96, 96, 10, true);
+        let write = |canvas: &[_], tiles: &[&[_]]| {
+            mux_grid_with_transforms(
+                &[&tile, &tile],
+                GridView {
+                    size: (160, 80),
+                    canvas,
+                    tiles,
+                },
+                None,
+            )
+        };
+        let crop = |left, width| Crop {
+            left,
+            top: 0,
+            width,
+            height: 80,
+        };
+        let a = crop(0, 80);
+        let b = crop(1, 80);
+        for ops in [
+            &[Rotate(4)][..],
+            &[Mirror(2)],
+            &[Rotate(1), Rotate(3)],
+            &[Mirror(0), Mirror(1)],
+            &[a, b],
+            &[CleanAperture([0; 32])],
+            &[crop(0, 0)],
+            &[crop(u32::MAX, 1)],
+            &[crop(0, u32::MAX)],
+            &[Rotate(1), crop(0, 81)],
+        ] {
+            assert!(write(ops, &[]).is_err(), "{ops:?}");
+        }
+        assert!(write(&[], &[&[a]]).is_err());
+        assert!(write(&[], &[&[a], &[]]).is_err());
+        assert!(write(&[], &[&[a], &[b]]).is_err()); // 420 and 444
+        assert!(write(&[], &[&[crop(0, 72)][..]; 2]).is_err()); // no longer covers canvas
+        let file = write(
+            &[Rotate(1), crop(1, 76), Mirror(0)],
+            &[&[b], &[b, Mirror(1)]],
+        )
+        .unwrap();
+        let grid = heif_core::Grid::parse(&file).unwrap();
+        assert_eq!(grid.display_dimensions().unwrap(), (76, 80));
+        assert_eq!(grid.tile_dimensions().unwrap(), (80, 80));
+        assert_eq!(grid.crop_index, 1);
+        assert_eq!(grid.tile_crop_index(1), 0);
+        assert_eq!(grid.tiles[0].data, PrimaryItem::parse(&tile).unwrap().data);
+        assert_eq!(
+            write(&[], &[&[], &[]]).unwrap(),
+            mux_grid(&[&tile, &tile], (160, 80)).unwrap()
+        );
+    }
+}
+
+#[test]
+fn transformed_positions_require_uncropped_packets_and_original_grid_coverage() {
+    use heif_core::{
+        GridTransform::{Mirror, Rotate},
+        GridView, mux_grid_with_transforms,
+    };
+    let tile = single(false, 1, 96, 64);
+    let mut view = GridView {
+        size: (190, 64),
+        canvas: &[],
+        tiles: &[&[Rotate(1)][..]; 2],
+    };
+    assert!(mux_grid_with_transforms(&[&tile, &tile], view, None).is_err());
+    let padded = single(false, 1, 95, 63);
+    view.size = (191, 63);
+    view.tiles = &[&[], &[Mirror(1)]];
+    assert!(mux_grid_with_transforms(&[&tile, &padded], view, None).is_err());
+    view.tiles = &[&[Mirror(1)], &[]];
+    assert!(mux_grid_with_transforms(&[&tile, &padded], view, None).is_ok());
+}
+
+#[test]
+fn repeated_transform_properties_are_interned_across_both_planes() {
+    use heif_core::{
+        GridTransform::{Crop, Mirror, Rotate},
+        GridView, mux_grid_with_transforms,
+    };
+    let tile = single(true, 3, 96, 96);
+    let mask = picture(true, 0, 96, 96, 12, true);
+    let ops = [
+        Mirror(0),
+        Crop {
+            left: 2,
+            top: 4,
+            width: 94,
+            height: 92,
+        },
+        Rotate(2),
+    ];
+    let view = GridView {
+        size: (94 * 12, 92 * 10),
+        canvas: &[],
+        tiles: &[ops.as_slice(); 120],
+    };
+    let file = mux_grid_with_transforms(
+        &[tile.as_slice(); 120],
+        view,
+        Some((&[mask.as_slice(); 120], true)),
+    )
+    .unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    let color = index.grid().unwrap();
+    let alpha = index.avif_alpha_grid().unwrap().unwrap();
+    for grid in [color, alpha] {
+        assert_eq!(grid.tiles.len(), 120);
+        assert_eq!(grid.tile_dimensions().unwrap(), (94, 92));
+        assert_eq!(grid.tile_crop_index(119), 1);
+    }
+}

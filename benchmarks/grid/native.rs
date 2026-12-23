@@ -4,6 +4,8 @@ use heif_avif::{Format, PlanarImage};
 use heif_core::Nclx;
 use std::{env, fs};
 
+mod writer;
+
 fn input(args: &[String]) -> PlanarImage {
     use Format::*;
     let formats = [
@@ -48,6 +50,64 @@ macro_rules! check_grid {
     ($codec:ident, $args:ident) => {{
         use $codec as codec;
         let args = &$args;
+        if args[1] == "writer" {
+            let options = codec::GridEncodeOptions {
+                tile_size: (96, 96),
+                color: codec::EncodeMode::Lossless,
+                ..Default::default()
+            };
+            let color = input(args);
+            let (w, h, format) = (color.width, color.height, color.format);
+            let bits = args[8].parse().unwrap();
+            let premultiplied = args[9] == "1";
+            let mask = (bits != 0).then(|| PlanarImage {
+                width: w,
+                height: h,
+                format: match bits {
+                    8 => Format::I400,
+                    10 => Format::I400p10,
+                    12 => Format::I400p12,
+                    _ => panic!("alpha depth"),
+                },
+                source_color: color.source_color,
+                bytes: fs::read("mask").unwrap(),
+            });
+            let mut encoder = if mask.is_some() {
+                codec::GridEncoder::new_planar_with_alpha(
+                    w,
+                    h,
+                    format,
+                    bits,
+                    premultiplied,
+                    options,
+                )
+            } else {
+                codec::GridEncoder::new_planar(w, h, format, options)
+            }
+            .unwrap();
+            for (x, y) in [(1, 1), (1, 0), (0, 1), (0, 0)] {
+                let (tw, th) = encoder.tile_dimensions(x, y).unwrap();
+                let tile =
+                    |image: &PlanarImage| image.extract_area(x * 96, y * 96, tw, th).unwrap();
+                let color = tile(&color);
+                if let Some(mask) = &mask {
+                    let image = codec::AlphaImage {
+                        color,
+                        alpha: tile(mask).bytes,
+                        alpha_bit_depth: bits,
+                        premultiplied,
+                    };
+                    encoder.add_planar_tile_with_alpha(x, y, &image).unwrap();
+                } else {
+                    encoder.add_planar_tile(x, y, &color).unwrap();
+                }
+            }
+            fs::write("incremental.heif", encoder.finish().unwrap()).unwrap();
+            writer::variants(|canvas, tiles| {
+                encoder.finish_with_transforms(canvas, tiles).unwrap()
+            });
+            return;
+        }
         if args[1] == "write" {
             let options = codec::GridEncodeOptions {
                 tile_size: (96, 64),
@@ -218,6 +278,30 @@ macro_rules! check_grid {
 
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args[1] == "concat" {
+        for a in 0..=9 {
+            for b in 0..=9 {
+                println!("{}", heif_core::GridTransform::concat_orientation(a, b));
+            }
+        }
+        return;
+    }
+    if args[1] == "orientation" {
+        use heif_core::{Grid, GridTransform, Orientation};
+        let data = fs::read("grid.heif").unwrap();
+        let grid = Grid::parse(&data).unwrap();
+        let actual: Vec<_> = grid
+            .orientation
+            .iter()
+            .map(|op| match *op {
+                Orientation::Rotate(n) => GridTransform::Rotate(n),
+                Orientation::Mirror(n) => GridTransform::Mirror(n),
+            })
+            .collect();
+        let expected = GridTransform::from_exif_orientation(args[3].parse().unwrap()).unwrap();
+        assert_eq!(actual, expected);
+        return;
+    }
     match args[2].as_str() {
         "avif" => check_grid!(heif_avif, args),
         "heic" => check_grid!(heif_heic, args),

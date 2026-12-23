@@ -255,15 +255,33 @@ pub(crate) fn assemble(
     size: (u32, u32),
     premultiplied: Option<bool>,
 ) -> Result<Vec<u8>, EncodeError> {
+    assemble_with_transforms(tiles, size, premultiplied, &[], &[])
+}
+
+pub(crate) fn assemble_with_transforms(
+    tiles: &[EncodedTile],
+    size: (u32, u32),
+    premultiplied: Option<bool>,
+    canvas: &[heif_core::GridTransform],
+    children: &[&[heif_core::GridTransform]],
+) -> Result<Vec<u8>, EncodeError> {
     let color: Vec<_> = tiles.iter().map(|t| t.0.as_slice()).collect();
-    if let Some(prem) = premultiplied {
-        let masks: Vec<_> = tiles.iter().filter_map(|t| t.1.as_deref()).collect();
-        heif_core::mux_grid_with_alpha(&color, size, &masks, prem)
-    } else {
-        heif_core::mux_grid(&color, size)
-    }
+    let masks: Vec<_> = tiles.iter().filter_map(|t| t.1.as_deref()).collect();
+    let alpha = premultiplied.map(|prem| (masks.as_slice(), prem));
+    heif_core::mux_grid_with_transforms(
+        &color,
+        heif_core::GridView {
+            size,
+            canvas,
+            tiles: children,
+        },
+        alpha,
+    )
     .map_err(|error| match error {
         heif_core::ItemError::Limit => Limit,
+        heif_core::ItemError::Invalid(what) if !canvas.is_empty() || !children.is_empty() => {
+            Invalid(what)
+        }
         _ => EncodeError::Packet,
     })
 }

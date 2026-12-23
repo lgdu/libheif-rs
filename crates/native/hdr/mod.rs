@@ -33,6 +33,8 @@ pub use output::HdrTransfer;
 mod alpha;
 #[cfg(heif_av1)]
 mod libavif;
+#[cfg(all(test, feature = "encode"))]
+mod transformed;
 #[cfg(heif_av1)]
 pub use libavif::decode_iso_hdr_rgba_libavif;
 mod precise;
@@ -198,7 +200,8 @@ pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
 
 /// Like [`decode_hdr`] with a 1–64 thread budget. The two grids are
 /// decoded in sequence. SDR strips are composed into the final buffer,
-/// so a second full-size RGB image is not retained.
+/// so a second full-size RGB image is not retained. Cropping, child transforms
+/// and orientation requiring chroma upsampling use a planar canvas.
 #[cfg(not(heif_av1))]
 pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
     let index = index(data, threads)?;
@@ -313,6 +316,10 @@ fn iso_gain(
 /// through 1:1. AVIF accepts independent horizontal and vertical scales
 /// from 1:8 through 2:1. One parameter set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
+/// Grid apertures and child transforms are resolved before sampling the
+/// gain in display coordinates. These layouts and orientations requiring
+/// chroma upsampling use a planar canvas. Scalar gain grids with an aperture
+/// or child transform must be 8-bit monochrome.
 /// This explicit entry point never substitutes an Apple HDR map.
 pub fn decode_iso_hdr(data: &[u8]) -> Result<HdrImage> {
     decode_iso_hdr_with_threads(data, 1)
@@ -340,13 +347,24 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
     let threads = options.threads;
     let index = index(data, threads)?;
     let grid = crate::iso_base(&index)?;
-    render_iso(&index, Base::new(grid, threads), options)
+    render_iso(&index, Base::new(grid, threads), iso_item(&index)?, options)
 }
 
-fn render_iso(index: &ImageIndex<'_>, base: Base<'_>, options: IsoHdrOptions) -> Result<HdrImage> {
+// An ISO rendition is sampled in its own display space. A clean aperture
+// can precede or follow a quarter turn, both on the base and on the map.
+fn display_size(grid: &heif_core::Grid<'_>) -> Result<(usize, usize)> {
+    let (width, height) = grid.display_dimensions().map_err(Container)?;
+    Ok((width as usize, height as usize))
+}
+
+fn render_iso(
+    index: &ImageIndex<'_>,
+    base: Base<'_>,
+    item: heif_core::IsoGainMap<'_>,
+    options: IsoHdrOptions,
+) -> Result<HdrImage> {
     let grid = &base.grid;
     let threads = base.threads;
-    let item = iso_item(index)?;
     let mut m = item.metadata;
     if grid.icc_profile.is_some()
         && grid
@@ -374,13 +392,13 @@ fn render_iso(index: &ImageIndex<'_>, base: Base<'_>, options: IsoHdrOptions) ->
         };
     }
     if m.channels == 3 {
-        let size =
-            Transform::new(&grid.orientation).axes(grid.width as usize, grid.height as usize);
+        let size = display_size(grid)?;
         let (w, h) = match &item.image {
-            PrimaryImage::Grid(g) => (g.width, g.height),
-            PrimaryImage::Coded(i) => (i.width, i.height),
+            PrimaryImage::Grid(g) => display_size(g)?,
+            PrimaryImage::Coded(i) => {
+                Transform::new(&item.orientation).axes(i.width as usize, i.height as usize)
+            }
         };
-        let (w, h) = Transform::new(&item.orientation).axes(w as usize, h as usize);
         if ![1, 2, 4].into_iter().any(|s| (w * s, h * s) == size) {
             let plan = applied::Plan::new(grid, &item, options)?;
             return plan.rgb(base, rgb::decode(item, threads)?);
@@ -392,8 +410,7 @@ fn render_iso(index: &ImageIndex<'_>, base: Base<'_>, options: IsoHdrOptions) ->
         return rgb::compose(base, map, &m, display);
     }
     let (map, luma) = iso_gain(index, item, threads)?;
-    let layout = Transform::new(&grid.orientation);
-    let size = layout.axes(grid.width as usize, grid.height as usize);
+    let size = display_size(grid)?;
     let scaled = matches!(luma, Luma::Vivid(VividLayout::MetadataOnly));
     compose_mono(base, &map, &m, size, scaled, display)
 }

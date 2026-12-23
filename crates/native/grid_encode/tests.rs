@@ -409,8 +409,127 @@ fn planar_grid_keeps_native_alpha_depth_and_association() {
                 assert_eq!(sample, &image.alpha[at..at + unit]);
             }
         }
+        // Rebuild in reverse order using both pre-padded and visible-only
+        // edge tiles. Keep the same per-codec thread budget as the writer.
+        let mut writer = crate::GridEncoder::new_planar_with_alpha(
+            w,
+            h,
+            color,
+            alpha.bit_depth(),
+            premultiplied,
+            options(),
+        )
+        .unwrap();
+        for (x, y) in [(1, 1), (0, 1), (1, 0), (0, 0)] {
+            let tile = if (x, y) == (0, 1) {
+                decoder.decode_tile_planar_with_alpha(x, y).unwrap()
+            } else {
+                decoder.decode_visible_tile_planar_with_alpha(x, y).unwrap()
+            };
+            writer.add_planar_tile_with_alpha(x, y, &tile).unwrap();
+        }
+        assert_eq!(writer.remaining(), 0);
+        assert!(writer.finish().unwrap() == file);
         image.alpha.pop();
         assert!(encode_grid_planar_with_alpha(&image, opts).is_err());
+    }
+}
+
+#[test]
+fn incremental_planar_alpha_rejects_invalid_pairs_without_consuming_a_slot() {
+    use crate::{AlphaImage, GridEncoder};
+    let format = Format::I420p10;
+    let create = GridEncoder::new_planar_with_alpha;
+    for depth in [0, 7, 9, 11, 16] {
+        assert!(create(64, 80, format, depth, false, options()).is_err());
+    }
+    let bad_quality = GridEncodeOptions {
+        alpha: EncodeMode::Lossy(101),
+        ..options()
+    };
+    assert!(create(64, 80, format, 10, false, bad_quality).is_err());
+    assert!(matches!(
+        create(64 * 250, 160, format, 10, false, options()),
+        Err(Limit)
+    ));
+    if cfg!(heif_av1) {
+        assert!(create(65, 80, format, 10, false, options()).is_err());
+    }
+
+    let mut writer = create(128, 80, format, 12, true, options()).unwrap();
+    let mut tile = AlphaImage {
+        color: plane_fixture(64, 80, format),
+        alpha: plane_fixture(64, 80, Format::I400p12).bytes,
+        alpha_bit_depth: 12,
+        premultiplied: true,
+    };
+    let mut opaque = GridEncoder::new_planar(128, 80, format, options()).unwrap();
+    assert!(opaque.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    assert!(writer.add_planar_tile(0, 0, &tile.color).is_err());
+    assert!(writer.add_tile(0, 0, &[0; 64 * 80 * 4]).is_err());
+    assert!(writer.add_planar_tile_with_alpha(0, 1, &tile).is_err());
+    tile.premultiplied = false;
+    assert!(writer.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    tile.premultiplied = true;
+    tile.alpha_bit_depth = 10;
+    tile.alpha.fill(0);
+    assert!(writer.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    tile.alpha_bit_depth = 12;
+    tile.alpha.pop();
+    assert!(writer.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    tile.alpha.push(16);
+    assert!(writer.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    assert_eq!(writer.remaining(), 2);
+
+    // No failed attempt may lock in the original profile.
+    *tile.alpha.last_mut().unwrap() = 15;
+    tile.color.source_color = hdr_color(18);
+    writer.add_planar_tile_with_alpha(1, 0, &tile).unwrap();
+    assert!(writer.add_planar_tile_with_alpha(1, 0, &tile).is_err());
+    tile.color.source_color = hdr_color(16);
+    assert!(writer.add_planar_tile_with_alpha(0, 0, &tile).is_err());
+    assert_eq!(writer.remaining(), 1);
+    assert!(writer.finish().is_err());
+    tile.color.source_color = hdr_color(18);
+    writer.add_planar_tile_with_alpha(0, 0, &tile).unwrap();
+    let image = crate::decode_planar_with_alpha(&writer.finish().unwrap()).unwrap();
+    assert!(image.premultiplied);
+    assert_eq!(image.alpha_bit_depth, 12);
+    assert_eq!(image.color.source_color, tile.color.source_color);
+    assert_eq!(image.alpha.last(), Some(&15));
+}
+
+#[test]
+fn incremental_planar_alpha_honours_independent_quality_on_an_odd_edge() {
+    let image = crate::AlphaImage {
+        color: plane_fixture(37, 49, Format::I444p12),
+        alpha: plane_fixture(37, 49, Format::I400p10).bytes,
+        alpha_bit_depth: 10,
+        premultiplied: false,
+    };
+    for (color, alpha) in [
+        (EncodeMode::Lossless, EncodeMode::Lossy(55)),
+        (EncodeMode::Lossy(74), EncodeMode::Lossless),
+    ] {
+        let opts = GridEncodeOptions {
+            color,
+            alpha,
+            ..options()
+        };
+        let mut writer =
+            crate::GridEncoder::new_planar_with_alpha(37, 49, image.color.format, 10, false, opts)
+                .unwrap();
+        writer.add_planar_tile_with_alpha(0, 0, &image).unwrap();
+        let file = writer.finish().unwrap();
+        assert!(file == encode_grid_planar_with_alpha(&image, opts).unwrap());
+        let decoded = crate::decode_planar_with_alpha(&file).unwrap();
+        assert_eq!(decoded.color.format, image.color.format);
+        assert_eq!(decoded.alpha_bit_depth, 10);
+        assert_eq!(
+            decoded.color.bytes == image.color.bytes,
+            color == EncodeMode::Lossless
+        );
+        assert_eq!(decoded.alpha == image.alpha, alpha == EncodeMode::Lossless);
     }
 }
 

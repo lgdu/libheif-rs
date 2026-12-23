@@ -58,6 +58,8 @@ pub use encode_rgba::{
 #[cfg(feature = "encode")]
 pub use grid_builder::GridEncoder;
 #[cfg(feature = "encode")]
+pub use heif_core::GridTransform;
+#[cfg(feature = "encode")]
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;
 #[cfg(feature = "encode")]

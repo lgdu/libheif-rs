@@ -5,7 +5,9 @@ use super::{
     AV1_ALPHA, HEVC_ALPHA, Invalid, Limit, PLANAR, Result, Source, Unsupported,
     collection::Properties,
     dimensions,
-    grid::{Item, References, Size, Tiles, check_size, descriptor, ispe, write},
+    grid::{
+        GridView, Item, References, Size, Tiles, Transforms, check_size, descriptor, ispe, write,
+    },
 };
 use crate::{IsoGainMapMetadata, Nclx, item::MAX_ITEMS};
 
@@ -139,7 +141,14 @@ pub fn mux_iso_gain_map_grid(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
-    mux(base_tiles, Some(size), gain, None, metadata, alternate)
+    mux(
+        base_tiles,
+        Some(GridView::new(size)),
+        gain,
+        None,
+        metadata,
+        alternate,
+    )
 }
 
 /// Like [mux_iso_gain_map] with an independently coded alpha image. Alpha
@@ -179,7 +188,7 @@ pub fn mux_iso_gain_map_grid_with_alpha(
 ) -> Result<Vec<u8>> {
     mux(
         base_tiles,
-        Some(size),
+        Some(GridView::new(size)),
         gain,
         Some((alpha, premultiplied)),
         metadata,
@@ -187,9 +196,26 @@ pub fn mux_iso_gain_map_grid_with_alpha(
     )
 }
 
+/// Like [mux_iso_gain_map_grid], with ordered base tile and canvas transforms.
+/// The gain texture is sampled relative to the **displayed** base. Optional
+/// alpha is a separate full-canvas monochrome image in those final coordinates.
+/// Its flag states whether the stored colour samples are already associated.
+/// Neither gain nor alpha inherits the base properties a second time.
+/// The writer copies all coded packets without transcoding.
+pub fn mux_iso_gain_map_grid_with_transforms(
+    base_tiles: &[&[u8]],
+    view: GridView<'_>,
+    gain: &[u8],
+    alpha: Option<(&[u8], bool)>,
+    metadata: &IsoGainMapMetadata,
+    alternate: Nclx,
+) -> Result<Vec<u8>> {
+    mux(base_tiles, Some(view), gain, alpha, metadata, alternate)
+}
+
 fn mux(
     base_tiles: &[&[u8]],
-    grid: Option<Size>,
+    grid: Option<GridView<'_>>,
     gain: &[u8],
     alpha: Option<(&[u8], bool)>,
     metadata: &IsoGainMapMetadata,
@@ -199,7 +225,8 @@ fn mux(
         return Err(Limit);
     }
     let first = Source::parse_for(base_tiles[0], true)?;
-    let size = grid.unwrap_or(first.layout.visible);
+    let view = grid.unwrap_or_else(|| GridView::new(first.layout.visible));
+    let size = view.size;
     check_size(size)?;
     let av1 = &first.kind == b"av01";
     let direct = av1 && grid.is_none();
@@ -242,9 +269,16 @@ fn mux(
     {
         return Err(Unsupported("tmap image format"));
     }
+    let tiles = Tiles::new(base_tiles, first, size)?;
+    if av1 && base_tiles.len() > 1 && !tiles.valid_avif_tile() {
+        return Err(Invalid("AVIF grid tile dimensions"));
+    }
+    let first = &tiles.first;
+    let transforms = Transforms::new(&tiles, view.canvas, view.tiles)?;
+    let display = transforms.display;
     let alpha = if let Some((file, premultiplied)) = alpha {
         let mask = Source::parse(file)?;
-        if mask.kind != first.kind || mask.layout.chroma != 0 || mask.layout.visible != size {
+        if mask.kind != first.kind || mask.layout.chroma != 0 || mask.layout.visible != display {
             return Err(Invalid("tone map alpha layout"));
         }
         check_size(dimensions(mask.fields.ispe, None)?)?;
@@ -259,13 +293,8 @@ fn mux(
     if count > MAX_ITEMS {
         return Err(Limit);
     }
-    let tiles = Tiles::new(base_tiles, first, size)?;
-    if av1 && base_tiles.len() > 1 && !tiles.valid_avif_tile() {
-        return Err(Invalid("AVIF grid tile dimensions"));
-    }
-    let first = &tiles.first;
     check_size(dimensions(gain.fields.ispe, None)?)?;
-    let (w, h) = size;
+    let (w, h) = display;
     let (gw, gh) = gain.layout.visible;
     let max_gain_ratio = if av1 { 2 } else { 1 };
     if w * gh != h * gw
@@ -279,6 +308,7 @@ fn mux(
     let gain_grid = descriptor((gw, gh), 1, 1);
     let canvas = ispe(size);
     let gain_canvas = ispe((gw, gh));
+    let rendered = ispe(display);
     let mut properties = Properties::default();
     let mut items = Vec::with_capacity(count);
     let base_size = properties.field(*b"ispe", &canvas[..])?;
@@ -286,16 +316,28 @@ fn mux(
     let base_depth = properties.field(*b"pixi", first.fields.pixi)?;
     if !direct {
         items.push(Item {
+            transforms: [0; 3],
             kind: b"grid",
             packet: &base_grid,
             props: [base_size, base_colour, base_depth, 0],
         });
     }
-    tiles.append(&mut items, &mut properties, Some(base_colour), base_depth)?;
+    tiles.append(
+        &mut items,
+        &mut properties,
+        Some(base_colour),
+        base_depth,
+        view.tiles,
+    )?;
+    if !direct {
+        transforms.attach(&mut items, &mut properties)?;
+    }
+    let display_size = properties.field(*b"ispe", &rendered)?;
     let gid = items.len() as u16 + 1;
     let gain_colour = properties.field(*b"colr", gain.fields.colr.unwrap_or(PLANAR))?;
     let gain_depth = properties.field(*b"pixi", gain.fields.pixi)?;
     items.push(Item {
+        transforms: [0; 3],
         kind: codec,
         packet: gain.packet,
         props: [
@@ -311,10 +353,11 @@ fn mux(
         &[0, 0, 0, 0, 3, 10, 10, 10]
     };
     items.push(Item {
+        transforms: [0; 3],
         kind: b"tmap",
         packet: &tmap,
         props: [
-            base_size,
+            display_size,
             properties.field(*b"colr", &alt)?,
             properties.field(*b"pixi", depths)?,
             0,
@@ -322,6 +365,7 @@ fn mux(
     });
     if wrapped {
         items.push(Item {
+            transforms: [0; 3],
             kind: b"grid",
             packet: &gain_grid,
             props: [
@@ -334,7 +378,7 @@ fn mux(
     }
     // The alpha is attached to the primary, after all the tmap inputs so
     // the base and gain item IDs and the ordered dimg pair remain stable.
-    let alpha_grid = descriptor(size, 1, 1);
+    let alpha_grid = descriptor(display, 1, 1);
     let alpha_link = if let Some((mask, premultiplied)) = alpha {
         let aux = 0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
         let depth = properties.field(*b"pixi", mask.fields.pixi)?;
@@ -342,6 +386,7 @@ fn mux(
         // Drop the temporary colour profile. Attach essential auxC to
         // the displayed alpha image, never to its padded source tile.
         items.push(Item {
+            transforms: [0; 3],
             kind: codec,
             packet: mask.packet,
             props: [
@@ -353,9 +398,10 @@ fn mux(
         });
         if padded {
             items.push(Item {
+                transforms: [0; 3],
                 kind: b"grid",
                 packet: &alpha_grid,
-                props: [base_size, depth, aux, 0],
+                props: [display_size, depth, aux, 0],
             });
         }
         Some(AlphaLink {

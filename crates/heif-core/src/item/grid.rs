@@ -39,6 +39,24 @@ pub enum Orientation {
     Mirror(u8),
 }
 
+impl Orientation {
+    /// Whether libheif needs 4:4:4 before this operation on a given raster.
+    /// Chroma IDs are 0 (monochrome), 1 (4:2:0), 2 (4:2:2) and 3 (4:4:4).
+    pub fn needs_full_chroma(self, width: u32, height: u32, chroma: u8) -> bool {
+        use Orientation::{Mirror, Rotate};
+        let (x, y) = (width % 2 == 1, height % 2 == 1);
+        match (chroma, self) {
+            (1, Rotate(1)) => x,
+            (1, Rotate(3)) => y,
+            (1, Rotate(2) | Mirror(_)) => x || y,
+            (2, Rotate(1 | 3)) => true,
+            (2, Rotate(2)) => y,
+            (2, Mirror(1)) => x,
+            _ => false,
+        }
+    }
+}
+
 /// Image grid with coded tiles in row-major `dimg` order. Dimensions
 /// describe the assembled canvas before clean aperture and orientation.
 /// Properties of the grid and its tiles are retained separately.
@@ -155,7 +173,7 @@ impl<'a> Grid<'a> {
     }
 }
 
-fn presented(
+pub(super) fn presented(
     size: (u32, u32),
     ops: &[Orientation],
     index: usize,

@@ -81,6 +81,10 @@ jobs:
           python3 benchmarks/grid/native.py --output target/alpha-oracle/grid-native.csv --alpha-output target/alpha-oracle/grid-native-alpha.csv
           cmp target/alpha-oracle/grid-native.csv docs/grid-native.csv
           cmp target/alpha-oracle/grid-native-alpha.csv docs/grid-native-alpha.csv
+          python3 benchmarks/grid/writer.py --output target/alpha-oracle/grid-writer.csv
+          cmp target/alpha-oracle/grid-writer.csv docs/grid-writer.csv
+          python3 benchmarks/grid/hdr.py --output target/alpha-oracle/grid-hdr.csv
+          cmp target/alpha-oracle/grid-hdr.csv docs/grid-hdr.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images

@@ -4,7 +4,7 @@ use super::{IccLut, Profile, Result, Unsupported, tables};
 use crate::{
     DecodeError::Invalid,
     HdrImage, HdrPrimaries,
-    grid::{self, Target, Transform},
+    grid::{self, Target},
     hdr::{Compose, base_transfer, display::Matrix, index},
 };
 
@@ -117,7 +117,7 @@ pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrIm
             Matrix::between(source, HdrPrimaries::Bt2020),
         )
     };
-    let size = Transform::new(&grid.orientation).axes(grid.width as usize, grid.height as usize);
+    let size = crate::hdr::display_size(&grid)?;
     let renderer = Renderer { input, size, depth };
     let out = grid::render(grid, threads, None, Target::Hdr(&renderer))?;
     Ok(HdrImage {

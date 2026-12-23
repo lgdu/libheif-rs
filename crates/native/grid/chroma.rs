@@ -14,22 +14,12 @@ pub(super) fn needs_full_chroma(
     format: Format,
     ops: &[Orientation],
 ) -> bool {
-    let (mut x, mut y) = (width % 2 == 1, height % 2 == 1);
+    let (mut x, mut y) = (width, height);
     for &op in ops {
-        use Orientation::{Mirror, Rotate};
-        let full = match (format.chroma_id(), op) {
-            (1, Rotate(1)) => x,
-            (1, Rotate(3)) => y,
-            (1, Rotate(2) | Mirror(_)) => x || y,
-            (2, Rotate(1 | 3)) => true,
-            (2, Rotate(2)) => y,
-            (2, Mirror(1)) => x,
-            _ => false,
-        };
-        if full {
+        if op.needs_full_chroma(x, y, format.chroma_id()) {
             return true;
         }
-        if matches!(op, Rotate(1 | 3)) {
+        if matches!(op, Orientation::Rotate(1 | 3)) {
             std::mem::swap(&mut x, &mut y);
         }
     }

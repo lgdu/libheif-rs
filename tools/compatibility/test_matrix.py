@@ -443,7 +443,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("dimg", features["网格解码"].gap)
         self.assertIn("crates/heif-core/tests/items/grid.rs", features["网格解码"].evidence.split())
         self.assertIn("icc_profile", features["ICC 配置"].gap)
-        for name in ("身份派生图", "方向写入", "实验性平铺图"):
+        for name in ("身份派生图", "实验性平铺图"):
             self.assertEqual(features[name].implementation, "未实现")
         params = {(r.group, r.name): r for r in self.tables["config"]}
         self.assertIn("1000", params["heif_security_limits", "max_number_of_tiles"].gap)
@@ -465,6 +465,44 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(case.implementation, "部分移植")
             elif case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
                 self.assertEqual(case.implementation, "未移植")
+
+    def test_transformed_grid_writer_and_hdr(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name, term in (("方向写入", "finish_with_transforms"),
+                           ("独立图块", "add_planar_tile_with_alpha"),
+                           ("网格编码", "mux_iso_gain_map_grid_with_transforms")):
+            item = features[name]
+            self.assertIn(term, item.gap)
+            self.assertEqual((item.implementation, item.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/grid-writer.csv", item.evidence.split())
+        self.assertIn("docs/grid-hdr.csv", features["网格解码"].evidence.split())
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_encoding_options"}
+        self.assertIn("from_exif_orientation", options["image_orientation"].gap)
+        api = {r.name: r for r in self.tables["api"]}
+        self.assertIn("concat_orientation", api["heif_orientation_concat"].gap)
+        with (ROOT / "docs/grid-writer.csv").open(newline="") as f:
+            data = list(csv.DictReader(f))
+        self.assertEqual(len(data), 144)
+        self.assertEqual(sum(int(r["tiles"]) for r in data), 576)
+        self.assertEqual(sum(r["mdat_equal"] == "True" for r in data), 120)
+        self.assertEqual(sum(r["source_alpha_equal"] == "True" for r in data), 72)
+        self.assertEqual(sum(int(r["joint_alpha_depth_changes"]) for r in data), 8)
+        self.assertEqual(sum(int(r["joint_alpha_samples"]) for r in data), 60264)
+        for r in data:
+            for key in ("layout_and_ids_equal", "planes_equal", "full_tiles_equal", "native_clipped_tiles_equal"):
+                self.assertEqual(r[key], "True")
+            if r["joint_clipped_tiles_equal"] == "False":
+                self.assertEqual((r["variant"], r["joint_changed_depth"]), ("rotate-clap", "10"))
+        with (ROOT / "docs/grid-hdr.csv").open(newline="") as f:
+            hdr = list(csv.DictReader(f))
+        keys = ("codec", "transfer", "gain_channels", "crop_left", "alpha_bits", "threads")
+        self.assertEqual(len(hdr), 96)
+        self.assertEqual({tuple(r[k] for k in keys) for r in hdr},
+                         set(product(("heic", "avif"), ("sdr", "pq", "hlg"), ("1", "3"),
+                                     ("10", "11"), ("", "12"), ("1", "4"))))
+        for r in hdr:
+            self.assertEqual((r["width"], r["height"], r["equal"]), ("144", "128", "True"))
+            self.assertEqual(r["output"], "RGBA16" if r["alpha_bits"] else "RGB16")
 
     def test_grid_native_planes_and_transforms(self):
         features = {r.name: r for r in self.tables["features"]}
@@ -591,7 +629,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
             self.assertIn("Apple", row.gap)
         self.assertIn("HDRGainMapHeadroom", features["XMP"].gap)
-        for name in ("HDR 转 SDR", "元数据块", "压缩", "方向写入"):
+        for name in ("HDR 转 SDR", "元数据块", "压缩"):
             self.assertEqual(features[name].implementation, "未实现")
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertEqual(options["convert_hdr_to_8bit"].implementation, "未实现")

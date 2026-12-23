@@ -619,9 +619,6 @@ fn render_grid(
         return Err(Unsupported("auxiliary alpha image"));
     }
     if grid.clean_aperture.is_some() || grid.tiles.iter().any(|t| t.has_transform) {
-        if matches!(target, Target::Hdr(_) | Target::Gain(_) | Target::RgbGain) {
-            return Err(Unsupported("grid transforms in HDR composition"));
-        }
         return planar::render(planar::assemble(grid, threads, timing)?, target);
     }
     let pixels = grid.width.checked_mul(grid.height).ok_or(Limit)?;
@@ -636,6 +633,14 @@ fn render_grid(
     // The parser already checked dimg count, uniform tile geometry and
     // coverage. Validate the codec headers before allocating a large canvas.
     let format = grid_format(grid)?;
+    // An odd subsampled axis can change chroma phase under orientation.
+    // Compose against the same whole-frame chroma as the RGB reference,
+    // including samples on opposite sides of an internal tile edge.
+    if matches!(target, Target::Hdr(_) | Target::RgbGain)
+        && chroma::needs_full_chroma(grid.width, grid.height, format, &grid.orientation)
+    {
+        return planar::render(planar::assemble(grid, threads, timing)?, target);
+    }
     if (grid.columns > 1 && first.width as usize % format.chroma_divisor() != 0)
         || (grid.rows > 1 && first.height as usize % format.chroma_divisor_y() != 0)
     {

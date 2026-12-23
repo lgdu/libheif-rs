@@ -54,9 +54,9 @@ fn write_grid() -> Result<Vec<u8>, EncodeError> {
 - **仅封装**　`heif_core::mux_grid` 与 `mux_grid_with_alpha` 接收按行排列、尺寸和格式一致的规范单图文件，复用压缩数据。透明网格需要同布局的全范围单色蒙版。可独立选择 8/10/12 位覆盖率。若目标解码器是 libavif，建议底图与蒙版同位深。
 - **采样**　像素编码的图块宽高均为不小于 64 的偶数。HEIC 有损及偶数画布的 AVIF 有损默认使用 4:2:0。AVIF 画布任一轴为奇数时，有损网格用全范围 4:4:4 以满足 MIAF 子采样尺寸限制。无损颜色用 GBR。仅封装入口遇到不满足约束的 AVIF 压缩图块会报错。
 
-`encode_grid_planar` 和 `encode_grid_planar_with_alpha` 支持单色和三种 YUV 采样。不透明图可逐块使用 `GridEncoder::add_planar_tile`。原生 AVIF 子采样输入需自行满足画布对齐要求。
+`encode_grid_planar` 和 `encode_grid_planar_with_alpha` 支持单色和三种 YUV 采样。原生图块按是否携带 Alpha 选用 `GridEncoder::add_planar_tile` 或 `add_planar_tile_with_alpha`。原生 AVIF 子采样输入需自行满足画布对齐要求。
 
-普通网格编码最多 256 行、256 列、999 块不透明图或每个平面 499 块透明图。封装仍受 1000 个图像项、100 个不同属性及 256 MiB 文件限制。目前仅支持单层主图。目前可解码网格自身的 `clap` 和图块内的变换。未实现任意变换属性写入、嵌套网格和原文件就地编辑。
+普通网格编码最多 256 行、256 列、999 块不透明图或每个平面 499 块透明图。封装仍受 1000 个图像项、100 个不同属性及 256 MiB 文件限制。用 [`finish_with_transforms`](grid-custom.zh-CN.md) 按顺序写入主图或子块的裁剪、旋转和镜像。仍限单层主图，未实现嵌套网格和原文件就地编辑。
 
 ## 双向核对
 

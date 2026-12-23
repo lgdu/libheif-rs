@@ -77,7 +77,7 @@ pub fn decode_iso_hdr_rgba_with_options(
     let index = index(data, options.threads)?;
     let grid = crate::iso_base(&index)?;
     render(&index, grid, options.threads, |base| {
-        render_iso(&index, base, options)
+        render_iso(&index, base, super::iso_item(&index)?, options)
     })
 }
 

@@ -723,3 +723,57 @@ fn alpha_counts_towards_the_tmap_item_limit() {
         );
     }
 }
+
+#[test]
+fn transformed_iso_view_checks_gain_scale_and_alpha_against_final_dimensions() {
+    use heif_core::{
+        GridTransform::{Crop, Rotate},
+        GridView, mux_iso_gain_map_grid_with_transforms,
+    };
+    for av1 in [false, true] {
+        let tile = single(av1, 3, 96, 96);
+        let view = GridView {
+            size: (160, 96),
+            canvas: &[
+                Rotate(1),
+                Crop {
+                    left: 6,
+                    top: 10,
+                    width: 80,
+                    height: 120,
+                },
+            ],
+            tiles: &[&[Rotate(1)], &[Rotate(3)]],
+        };
+        let map = single(av1, 0, 40, 60);
+        let mask = picture(av1, 0, 80, 120, 12, true);
+        let write = |gain: &[u8], alpha: &[u8]| {
+            mux_iso_gain_map_grid_with_transforms(
+                &[&tile, &tile],
+                view,
+                gain,
+                Some((alpha, false)),
+                &ONE,
+                HDR,
+            )
+        };
+        assert!(write(&map, &single(av1, 0, 160, 96)).is_err());
+        assert!(write(&single(av1, 0, 80, 48), &mask).is_err());
+        let file = write(&map, &mask).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        let grid = index.iso_primary_grid().unwrap();
+        assert_eq!((grid.width, grid.height), (160, 96));
+        assert_eq!(grid.display_dimensions().unwrap(), (80, 120));
+        let variant = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!(variant.metadata, ONE);
+        assert_eq!(variant.alternate_color, Some(HDR));
+        let alpha = if av1 {
+            index.avif_alpha_grid()
+        } else {
+            index.heic_alpha_grid()
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(alpha.display_dimensions().unwrap(), (80, 120));
+    }
+}

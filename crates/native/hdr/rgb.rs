@@ -2,8 +2,8 @@
 //! Full-colour gain maps. The map is a data texture. Its decoded RGB
 //! samples are interpolated in the encoded domain, with no display TRC.
 use super::{
-    Base, Compose, Compositor, IsoGainMapMetadata, Result, Transform, Unsupported, gain_pixels,
-    index, iso_item,
+    Base, Compose, Compositor, IsoGainMapMetadata, Result, Unsupported, gain_pixels, index,
+    iso_item,
 };
 use crate::HdrImage;
 mod pairs;
@@ -57,9 +57,7 @@ pub(super) fn compose(
     m: &IsoGainMapMetadata,
     display: super::Display,
 ) -> Result<HdrImage> {
-    let grid = &base.grid;
-    let layout = Transform::new(&grid.orientation);
-    let size = layout.axes(grid.width as usize, grid.height as usize);
+    let size = super::display_size(&base.grid)?;
     let headroom = display.stops.exp2() as f32;
     if super::precise::needed(m) {
         Colour::validate(&map, m, size)?;

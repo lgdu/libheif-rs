@@ -27,8 +27,9 @@ pub use item::{
     PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
-    ImageCollection, mux_alpha, mux_collection, mux_grid, mux_grid_with_alpha, mux_images,
-    mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
+    GridTransform, GridView, ImageCollection, mux_alpha, mux_collection, mux_grid,
+    mux_grid_with_alpha, mux_grid_with_transforms, mux_images, mux_iso_gain_map,
+    mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
     mux_iso_gain_map_with_alpha, mux_thumbnail,
 };
 pub use single::{SingleImage, SingleImageWriter};

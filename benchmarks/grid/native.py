@@ -19,6 +19,8 @@ RUST = WORK/'debug/grid-native'
 SAMPLING = ('400', '420', '422', '444')
 DEPTHS = (8, 10, 12)
 WIDTH, HEIGHT = 190, 120
+ALPHA_PROFILES = [(0, 8, 13, 10, 0), (1, 10, 16, 12, 0), (2, 12, 13, 8, 1),
+                  (3, 8, 13, 8, 1), (3, 12, 13, 12, 0), (1, 10, 18, 8, 1)]
 ROTATE = (b'irot', b'\x01')
 MIRROR = (b'imir', b'\x01')
 
@@ -125,9 +127,9 @@ def variants(base, chroma):
         yield 'odd-mirror', properties(base, grid=(aperture, MIRROR))
 
 
-def compare(folder, codec, chroma, bits, transfer, variant, raw=None, alpha=0, prem=0):
+def compare(folder, codec, chroma, bits, transfer, variant, raw=None, alpha=0, prem=0, *, writer=False):
     rust = run(folder, [RUST, 'read', codec])
-    ref = run(folder, [ORIGINAL, 'native', codec, str(alpha), str(bits)])
+    ref = run(folder, [ORIGINAL, 'writer' if writer else 'native', codec, str(alpha), str(bits)])
     if alpha:
         require(list(map(int, ref[:2])) == [alpha, prem] and ref[:2] == rust[:2], 'alpha flags')
         ref, rust = ref[2:], rust[2:]
@@ -192,20 +194,23 @@ def suite():
                 yield compare(folder, codec, 1, 8, '', f'libheif-{i}')
 
 
+def coverage(alpha, width, height, x_step=19):
+    mask = bytearray()
+    for y, x in product(range(height), range(width)):
+        value = (x*x_step + y*113 + (x ^ y)*17) % (1 << alpha)
+        mask.extend(value.to_bytes(1 if alpha == 8 else 2, 'little'))
+    return mask
+
+
 def alpha_suite():
     # The prem flag describes the supplied samples. Native I/O must not
     # alter either colour or independent coverage to set this association.
-    profiles = [(0, 8, 13, 10, 0), (1, 10, 16, 12, 0), (2, 12, 13, 8, 1),
-                (3, 8, 13, 8, 1), (3, 12, 13, 12, 0), (1, 10, 18, 8, 1)]
     for codec in ('heic', 'avif'):
-        for chroma, bits, transfer, alpha, prem in profiles:
+        for chroma, bits, transfer, alpha, prem in ALPHA_PROFILES:
             with TemporaryDirectory() as tmp:
                 folder = Path(tmp)
                 raw = source(chroma, bits, transfer)
-                mask = bytearray()
-                for y, x in product(range(HEIGHT), range(WIDTH)):
-                    value = (x*19 + y*113 + (x ^ y)*17) % (1 << alpha)
-                    mask.extend(value.to_bytes(1 if alpha == 8 else 2, 'little'))
+                mask = coverage(alpha, WIDTH, HEIGHT)
                 (folder/'source').write_bytes(raw)
                 (folder/'mask').write_bytes(mask)
                 args = chroma, bits, transfer, WIDTH, HEIGHT, alpha, prem

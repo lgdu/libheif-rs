@@ -90,9 +90,22 @@ static void dump(heif_image* img, const std::string& name, int channels, uint32_
         out.write(reinterpret_cast<const char*>(pixels + y * stride), w * channels);
 }
 
+static void dump_channel(std::ofstream& out, heif_image* img, heif_channel ch, int bits) {
+    size_t stride = 0;
+    const uint8_t* pixels = heif_image_get_plane_readonly2(img, ch, &stride);
+    int w = heif_image_get_width(img, ch);
+    int h = heif_image_get_height(img, ch);
+    require(pixels && w > 0 && h > 0 && heif_image_get_bits_per_pixel_range(img, ch) == bits, "native plane");
+    size_t pitch = size_t(w) * (bits == 8 ? 1 : 2);
+    require(stride >= pitch, "native stride");
+    for (int y = 0; y < h; ++y)
+        out.write(reinterpret_cast<const char*>(pixels + y * stride), pitch);
+}
+
 // Preserve source sampling and bit depth, including libheif's promotion
 // to 4:4:4 where a transformation cannot preserve the chroma lattice.
-static void dump_planes(heif_image* img, const std::string& name, int depth, int alpha) {
+static void dump_planes(heif_image* img, const std::string& name, int depth, int alpha,
+                        heif_image* separate_mask = nullptr) {
     bool mono = heif_image_get_colorspace(img) == heif_colorspace_monochrome;
     require(mono || heif_image_get_colorspace(img) == heif_colorspace_YCbCr, "expected native YCbCr");
     std::cout << heif_image_get_width(img, heif_channel_Y) << ' '
@@ -104,19 +117,15 @@ static void dump_planes(heif_image* img, const std::string& name, int depth, int
         if (mono && (ch == heif_channel_Cb || ch == heif_channel_Cr)) continue;
         int bits = ch == heif_channel_Alpha ? alpha : depth;
         if (!bits) continue;
-        size_t stride = 0;
-        const uint8_t* pixels = heif_image_get_plane_readonly2(img, ch, &stride);
-        int w = heif_image_get_width(img, ch);
-        int h = heif_image_get_height(img, ch);
-        require(pixels && w > 0 && h > 0 && heif_image_get_bits_per_pixel_range(img, ch) == bits, "native plane");
-        size_t pitch = size_t(w) * (bits == 8 ? 1 : 2);
-        require(stride >= pitch, "native stride");
-        for (int y = 0; y < h; ++y)
-            out.write(reinterpret_cast<const char*>(pixels + y * stride), pitch);
+        if (ch == heif_channel_Alpha && separate_mask) {
+            dump_channel(out, separate_mask, heif_channel_Y, bits);
+        } else {
+            dump_channel(out, img, ch, bits);
+        }
     }
 }
 
-static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only) {
+static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only, bool writer) {
     check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
     heif_image_handle* raw = nullptr;
     check(heif_context_get_primary_image_handle(ctx, &raw));
@@ -142,6 +151,11 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
     }
     if (canvas_only) return;
     std::ifstream margins("crops");
+    std::ofstream changes;
+    if (writer && alpha) {
+        changes.exceptions(std::ios::failbit | std::ios::badbit);
+        changes.open("alpha-depth-changes");
+    }
 
     heif_image_tiling t{};
     check(heif_image_handle_get_image_tiling(raw, true, &t));
@@ -162,7 +176,29 @@ static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool
             int l, r, top, b;
             require(bool(margins >> l >> r >> top >> b), "tile crop");
             check(heif_image_crop(img, l, r, top, b));
-            dump_planes(img, name + "-visible.ref", depth, alpha);
+            int bits = alpha ? heif_image_get_bits_per_pixel_range(img, heif_channel_Alpha) : 0;
+            if (writer && alpha && bits != alpha) {
+                // In v1.23.7 a joint crop requiring chroma upsampling can also
+                // change Alpha precision. Keep the actual result for writer.py
+                // and obtain a native-depth comparison via the auxiliary handle.
+                require(bits == depth, "joint crop Alpha depth");
+                changes << x << ' ' << y << ' ' << bits << '\n';
+                std::ofstream joint(name + ".joint", std::ios::binary);
+                joint.exceptions(std::ios::failbit | std::ios::badbit);
+                dump_channel(joint, img, heif_channel_Alpha, bits);
+                heif_item_id id;
+                require(heif_image_handle_get_list_of_auxiliary_image_IDs(raw, 0, &id, 1) == 1, "aux ID");
+                heif_image_handle* aux = nullptr;
+                check(heif_image_handle_get_auxiliary_image_handle(raw, id, &aux));
+                auto handle = own(aux, heif_image_handle_release);
+                heif_image* mask = nullptr;
+                check(heif_image_handle_decode_image_tile(aux, &mask, cs, chroma, options.get(), x, y));
+                auto channel = own(mask, heif_image_release);
+                check(heif_image_crop(mask, l, r, top, b));
+                dump_planes(img, name + "-visible.ref", depth, alpha, mask);
+            } else {
+                dump_planes(img, name + "-visible.ref", depth, alpha);
+            }
         }
     }
     if (alpha) return;
@@ -219,14 +255,21 @@ int main(int argc, char** argv) try {
     require(argc == 5, "expected read/write, codec and transform");
     require(!std::strcmp(heif_get_version(), "1.23.7") && heif_get_version_number() == LIBHEIF_NUMERIC_VERSION,
             "expected libheif 1.23.7");
+    if (std::string(argv[1]) == "concat") {
+        for (int a = 0; a <= 9; ++a)
+            for (int b = 0; b <= 9; ++b)
+                std::cout << int(heif_orientation_concat(heif_orientation(a), heif_orientation(b))) << '\n';
+        return 0;
+    }
     check(heif_init(nullptr));
     {
         auto ctx = own(heif_context_alloc(), heif_context_free);
         heif_context_set_max_decoding_threads(ctx.get(), 0);
         const bool heic = std::string(argv[2]) == "heic";
         if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
-        else if (std::string(argv[1]) == "native" || std::string(argv[1]) == "canvas")
-            read_native(ctx.get(), heic, std::stoi(argv[4]), std::stoi(argv[3]), std::string(argv[1]) == "canvas");
+        else if (std::string(argv[1]) == "native" || std::string(argv[1]) == "canvas" || std::string(argv[1]) == "writer")
+            read_native(ctx.get(), heic, std::stoi(argv[4]), std::stoi(argv[3]),
+                        std::string(argv[1]) == "canvas", std::string(argv[1]) == "writer");
         else read_grid(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));
     }
     heif_deinit();

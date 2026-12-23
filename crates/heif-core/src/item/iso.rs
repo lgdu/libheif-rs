@@ -351,15 +351,12 @@ impl<'a> ImageIndex<'a> {
         if variant.width != 0 {
             // A derived image consumes its input after the input's own
             // geometric operations, including quarter turns.
-            if primary.clean_aperture.is_some() {
-                return Err(Error::Unsupported("tmap base crop"));
-            }
-            let mut size = (primary.width, primary.height);
-            for op in base_props.orientation {
-                if matches!(op, Orientation::Rotate(1 | 3)) {
-                    size = (size.1, size.0);
-                }
-            }
+            let size = super::grid::presented(
+                (primary.width, primary.height),
+                &base_props.orientation,
+                base_props.crop_index,
+                primary.clean_aperture,
+            )?;
             if size != (variant.width, variant.height) {
                 return Err(Error::Invalid("tmap dimensions"));
             }

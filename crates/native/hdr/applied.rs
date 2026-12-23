@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Linear-light ISO composition for fractional colour maps, decreasing
-//! headroom and gain in alternate primaries. Only the gain raster and
-//! final RGB16 image are frame sized.
+//! headroom and gain in alternate primaries. Grids with child transforms
+//! or an aperture also need an intermediate planar canvas.
 use super::{
     Base, Compose, GainMap, HdrImage, HdrPrimaries, Invalid, IsoGainMapMetadata, IsoHdrOptions,
-    Result, RgbGainMap, Transform, Unsupported, display::Matrix, linear, rgb::rows::Rows,
-    srgb_curves,
+    Result, RgbGainMap, Unsupported, display::Matrix, linear, rgb::rows::Rows, srgb_curves,
 };
 use heif_core::{Grid, IsoGainMap};
 
@@ -125,8 +124,7 @@ impl Plan {
     ) -> Result<Self> {
         let metadata = item.metadata;
         let (headroom, weight) = budget(&metadata, options.display_headroom_stops)?;
-        let size =
-            Transform::new(&grid.orientation).axes(grid.width as usize, grid.height as usize);
+        let size = super::display_size(grid)?;
         if size
             .0
             .checked_mul(size.1)

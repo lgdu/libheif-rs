@@ -240,7 +240,12 @@ pub(crate) fn assemble(
 pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {
     let (width, height, format, color) =
         (image.width, image.height, image.format, image.source_color);
-    if matches!(target, Target::Alpha) {
+    // Vendor-specific luma interpretations need the source chroma
+    // checked before any upsampling, so reject transformed YUV gain maps.
+    if matches!(target, Target::Gain(_)) && format != crate::Format::I400 {
+        return Err(Unsupported("transformed gain map must be monochrome 8-bit"));
+    }
+    if matches!(target, Target::Alpha | Target::Gain(_)) {
         image
             .bytes
             .truncate(width as usize * height as usize * format.bytes_per_sample());
@@ -255,7 +260,8 @@ pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Outpu
     let native = Native::new(image);
     let view = native.view();
     let bytes = match target {
-        Target::Rgb => {
+        Target::RgbGain if format.bit_depth() != 8 => return Err(Unsupported("gain map depth")),
+        Target::Rgb | Target::RgbGain => {
             return Ok(heif_pixels::render_format(
                 &native, width, height, color, false, format,
             )?);
@@ -263,7 +269,8 @@ pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Outpu
         Target::Wide(f) if cfg!(heif_av1) => view.to_avif_wide_rgb(f)?.bytes,
         Target::Wide(f) => view.to_wide_rgb(f)?.bytes,
         Target::WideAlpha(f) => view.to_wide_rgba_color(f)?.bytes,
-        _ => return Err(Unsupported("grid transforms in HDR composition")),
+        Target::Hdr(hdr) => hdr_rows(&native, hdr)?,
+        Target::Alpha | Target::Gain(_) => unreachable!(),
     };
     Ok(Output {
         width,
@@ -272,4 +279,46 @@ pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Outpu
         format,
         bytes,
     })
+}
+
+// Child operations and parent crop have already produced a display-space
+// canvas. Feed bounded, chroma-aligned strips to the regular compositor so
+// the gain map and premultiplied alpha use the same final coordinates.
+fn hdr_rows(native: &Native, hdr: &dyn super::Compose) -> Result<Vec<u8>> {
+    let view = native.view();
+    let (width, height) = (view.width(), view.height());
+    let (w, h) = (width as usize, height as usize);
+    let format = view.format();
+    let color = view.source_color();
+    if format.bit_depth() != hdr.base_depth() || !matches!(format.bit_depth(), 8 | 10) {
+        return Err(Unsupported("HDR base depth"));
+    }
+    hdr.check_dimensions(w, h)?;
+    let target = Target::Hdr(hdr);
+    let mut bytes = super::canvas_bytes(target, w * h * 6, !hdr.progressive())?;
+    let stride = w * 3 * format.bytes_per_sample();
+    let rows = ((64 * 1024) / stride).clamp(2, 32) & !1;
+    for first in (0..h).step_by(rows) {
+        let n = (h - first).min(rows);
+        let strip = super::Strip {
+            picture: native,
+            first,
+            width: w,
+            format,
+        };
+        let rgb = if format.bit_depth() == 10 {
+            PlaneView::new(&strip, width, n as u32, color, format)
+                .to_wide_rgb(crate::WideFormat::RgbLe)?
+                .bytes
+        } else {
+            heif_pixels::render_format(&strip, width, n as u32, color, false, format)?.bytes
+        };
+        #[cfg(all(heif_av1, feature = "bench"))]
+        let _compose = crate::stages::compose();
+        for (j, src) in rgb.chunks_exact(stride).enumerate() {
+            let y = first + j;
+            hdr.row(0, y, src, &mut bytes[6 * w * y..6 * w * (y + 1)], false);
+        }
+    }
+    Ok(bytes)
 }

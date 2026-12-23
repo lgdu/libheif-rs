@@ -411,3 +411,60 @@ fn grid_native_views_and_reused_buffers_keep_depth_and_tail() {
     assert!(out[..info.byte_len] == image.bytes);
     assert_eq!(out[info.byte_len], 17);
 }
+
+#[test]
+fn matched_child_apertures_leave_alpha_tiles_independently_seekable() {
+    use crate::{
+        GridEncoder,
+        GridTransform::{Crop, Mirror, Rotate},
+    };
+    let mut grid = GridEncoder::new_rgba(
+        142,
+        150,
+        false,
+        GridEncodeOptions {
+            tile_size: (96, 96),
+            ..lossless()
+        },
+    )
+    .unwrap();
+    let operations = [
+        Crop {
+            left: 3,
+            top: 4,
+            width: 80,
+            height: 80,
+        },
+        Rotate(1),
+        Mirror(0),
+    ];
+    for id in (0..4u8).rev() {
+        grid.add_tile(
+            u32::from(id % 2),
+            u32::from(id / 2),
+            &[11, 22, 33, 7 + id].repeat(96 * 96),
+        )
+        .unwrap();
+    }
+    let plain = grid.finish().unwrap();
+    assert!(grid.finish_with_transforms(&[Rotate(7)], &[]).is_err());
+    assert!(
+        grid.finish_with_transforms(&[], &[operations.as_slice(); 3])
+            .is_err()
+    );
+    let file = grid
+        .finish_with_transforms(&[], &[operations.as_slice(); 4])
+        .unwrap();
+    assert_eq!(plain, grid.finish().unwrap());
+    let d = GridDecoder::new(&file, true).unwrap();
+    let t = d.tiling();
+    assert_eq!(
+        (t.columns, t.rows, t.tile_width, t.tile_height),
+        (2, 2, 80, 80)
+    );
+    let tile = d.decode_visible_tile_planar_with_alpha(1, 1).unwrap();
+    assert_eq!((tile.color.width, tile.color.height), (62, 70));
+    assert_eq!(tile.alpha, vec![10; 62 * 70]);
+    let raw = GridDecoder::new(&file, false).unwrap();
+    assert_eq!(raw.tiling().tile_width, 96);
+}

@@ -19,3 +19,7 @@ path = "worker.rs"
 [[bin]]
 name = "grid-native"
 path = "native.rs"
+
+[[bin]]
+name = "grid-hdr"
+path = "hdr.rs"

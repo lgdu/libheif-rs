@@ -39,6 +39,8 @@ pub fn decode_iso_hdr_rgba_libavif(
         || item.alternate_icc_profile.is_some()
         || !base.orientation.is_empty()
         || base.clean_aperture.is_some()
+        || base.tiles.iter().any(|t| t.has_transform)
+        || matches!(&item.image, heif_core::PrimaryImage::Grid(g) if g.tiles.iter().any(|t| t.has_transform))
         || grid_format(&base)? != Format::I444p10
     {
         return Err(Unsupported("libavif PQ gain map layout"));

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Grid input in native, tightly packed monochrome or YUV planes.
-use super::{GridEncodeOptions, append_rect, assemble, encode_input, layout, schedule};
+use super::{
+    EncodedTile, GridEncodeOptions, append_rect, assemble, encode_input, layout, schedule,
+};
 use crate::{
     AlphaImage, AlphaOptions,
     EncodeError::{self, Invalid, Limit},
@@ -34,7 +36,8 @@ pub fn encode_grid_planar(
 /// The alpha depth can independently be 8, 10 or 12 bits and uses the
 /// same tight little-endian packing. The premultiplication flag describes
 /// the supplied samples. Encoding does not change their association.
-/// [GridEncodeOptions::alpha] defaults to lossless.
+/// [GridEncodeOptions::alpha] defaults to lossless. Use
+/// [crate::GridEncoder::new_planar_with_alpha] to supply the tiles individually.
 pub fn encode_grid_planar_with_alpha(
     image: &AlphaImage,
     options: GridEncodeOptions,
@@ -54,13 +57,7 @@ fn encode(
     let size = (image.width, image.height);
     let (cols, rows) = layout(image.width, image.height, options, alpha.is_some())?;
     check_canvas(size, image.format)?;
-    check_pixels(image)?;
-    let mask = if let Some((data, depth, prem)) = alpha {
-        let format = alpha_format(data, (image.width * image.height) as usize, depth)?;
-        Some((data, format, prem))
-    } else {
-        None
-    };
+    let mask = check_pixels(image, alpha)?;
     let (w, h) = options.tile_size;
     let tiles = schedule(
         cols * rows,
@@ -68,24 +65,16 @@ fn encode(
         options.tile_workers,
         |id, buf, threads| {
             let origin = (id as u32 % cols * w, id as u32 / cols * h);
-            let color = encode_tile(image, origin, buf, GridEncodeOptions { threads, ..options })?;
-            let Some((data, format, premultiplied)) = mask else {
-                return Ok((color, None));
-            };
-            let opts = AlphaOptions {
-                color: options.color,
-                alpha: options.alpha,
-                threads: Some(threads),
-                premultiplied,
-            };
-            // The colour codec has released its borrow. Reuse the same
-            // scratch space for the independently sampled alpha plane.
-            let samples = tile_bytes(data, size, format, origin, options.tile_size, buf)?;
-            let alpha = encode_alpha(samples, w, h, format, opts, None)?;
-            Ok((color, Some(alpha)))
+            encode_tile(
+                image,
+                mask,
+                origin,
+                buf,
+                GridEncodeOptions { threads, ..options },
+            )
         },
     )?;
-    assemble(&tiles, size, mask.map(|(_, _, prem)| prem))
+    assemble(&tiles, size, mask.map(|a| a.premultiplied))
 }
 
 pub(crate) fn check_canvas((w, h): (u32, u32), format: Format) -> Result<(), EncodeError> {
@@ -98,7 +87,17 @@ pub(crate) fn check_canvas((w, h): (u32, u32), format: Format) -> Result<(), Enc
     Ok(())
 }
 
-pub(crate) fn check_pixels(image: &PlanarImage) -> Result<(), EncodeError> {
+#[derive(Clone, Copy)]
+pub(crate) struct Mask<'a> {
+    samples: &'a [u8],
+    format: Format,
+    premultiplied: bool,
+}
+
+pub(crate) fn check_pixels<'a>(
+    image: &PlanarImage,
+    alpha: Option<(&'a [u8], u8, bool)>,
+) -> Result<Option<Mask<'a>>, EncodeError> {
     let format = image.format;
     let profile = image.source_color;
     if profile != ENCODE_COLOR
@@ -122,21 +121,31 @@ pub(crate) fn check_pixels(image: &PlanarImage) -> Result<(), EncodeError> {
     {
         return Err(Invalid("planar samples"));
     }
-    Ok(())
+    let Some((samples, depth, premultiplied)) = alpha else {
+        return Ok(None);
+    };
+    let format = alpha_format(samples, (image.width * image.height) as usize, depth)?;
+    Ok(Some(Mask {
+        samples,
+        format,
+        premultiplied,
+    }))
 }
 
 // Both entry points have checked the buffer, geometry and colour profile.
 // Even tile dimensions keep every origin aligned to the chroma lattice.
 pub(crate) fn encode_tile(
     image: &PlanarImage,
+    mask: Option<Mask<'_>>,
     origin: (u32, u32),
     buf: &mut Vec<u8>,
     options: GridEncodeOptions,
-) -> Result<Vec<u8>, EncodeError> {
+) -> Result<EncodedTile, EncodeError> {
     let (w, h) = options.tile_size;
+    let size = (image.width, image.height);
     let data = tile_bytes(
         &image.bytes,
-        (image.width, image.height),
+        size,
         image.format,
         origin,
         options.tile_size,
@@ -147,7 +156,28 @@ pub(crate) fn encode_tile(
     } else {
         Input::HdrPlanar(data, image.source_color.transfer)
     };
-    encode_input(input, w, h, options.color, options.threads, None)
+    let color = encode_input(input, w, h, options.color, options.threads, None)?;
+    let Some(mask) = mask else {
+        return Ok((color, None));
+    };
+    let opts = AlphaOptions {
+        color: options.color,
+        alpha: options.alpha,
+        threads: Some(options.threads),
+        premultiplied: mask.premultiplied,
+    };
+    // The colour codec has released its borrow. Reuse the same
+    // scratch space for the independently sampled alpha plane.
+    let samples = tile_bytes(
+        mask.samples,
+        size,
+        mask.format,
+        origin,
+        options.tile_size,
+        buf,
+    )?;
+    let alpha = encode_alpha(samples, w, h, mask.format, opts, None)?;
+    Ok((color, Some(alpha)))
 }
 
 fn tile_bytes<'a>(

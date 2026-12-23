@@ -107,7 +107,7 @@ def relate(names, note, file):
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
-GRID_NATIVE = "docs/grid-native.zh-CN.md docs/grid-native.csv docs/grid-native-alpha.csv docs/grid-native-official.csv benchmarks/grid/official.py benchmarks/grid/native.py benchmarks/grid/native.rs benchmarks/grid/reference.cc"
+GRID_NATIVE = "docs/grid-custom.zh-CN.md docs/grid-writer.csv docs/grid-hdr.csv benchmarks/grid/writer.py benchmarks/grid/writer.rs benchmarks/grid/hdr.py benchmarks/grid/hdr.rs crates/heif-core/src/pair/grid/transform.rs docs/grid-native.zh-CN.md docs/grid-native.csv docs/grid-native-alpha.csv docs/grid-native-official.csv benchmarks/grid/official.py benchmarks/grid/native.py benchmarks/grid/native.rs benchmarks/grid/reference.cc"
 GRID_GEOMETRY = "crates/heif-core/src/item/grid.rs crates/heif-core/src/item/grid/aperture.rs crates/heif-core/tests/items/grid.rs"
 TILE_READ = GRID_NATIVE + " " + GRID_GEOMETRY + " crates/native/grid/planar.rs benchmarks/grid/photos.py crates/native/grid/access.rs crates/native/grid/chroma.rs crates/native/grid/access/tests.rs docs/grid-official.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
 TILE_WRITE = GRID_NATIVE + " crates/native/grid_encode/planar.rs crates/heif-core/src/pair/grid.rs crates/heif-core/tests/pair/grid.rs crates/native/grid_encode.rs crates/native/grid_encode/tests.rs crates/native/grid_builder.rs crates/heif-pixels/src/i420.rs benchmarks/grid/libavif.py benchmarks/grid/libavif.c docs/grid-libavif.csv benchmarks/grid/worker.rs benchmarks/grid/reference.cc benchmarks/grid/check.py docs/grid-interop.csv docs/grid.zh-CN.md"
@@ -325,9 +325,11 @@ relate("image_extend_to_size_fill_with_zero",
        "PlanarImage::extend_with_zero 在副本的右侧和下侧补零，未提供通用图像的原位扩展", REGION)
 relate("image_get_primary_width image_get_primary_height image_get_nclx_color_profile",
        "Image 返回宽、高和源 NCLX，缺少通用图像对象", "crates/heif-pixels/src/lib.rs")
+relate("orientation_concat",
+       "GridTransform::concat_orientation 按顺序组合 Exif 方向，验证 64 个有效组合及 36 个越界组合。from_exif_orientation 转为有序 irot 和 imir。仅 Rust 接口", TILE_WRITE)
 relate("context_encode_grid context_add_grid_image context_add_image_tile",
        "encode_iso_gain_map 与 encode_iso_gain_map_with_alpha 支持 HEIC 和 AVIF SDR 主图分块。mux_iso_gain_map_grid 及 mux_iso_gain_map_grid_with_alpha 一次接收按行排列的已编码图块，"
-       "普通网格用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 按坐标提交。encode_grid_planar 与 encode_grid_planar_with_alpha 写入原生 YUV。GridEncoder::add_planar_tile 逐块写入不透明平面。mux_grid 和 mux_grid_with_alpha 复用编码样本。"
+       "普通网格用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 按坐标提交。encode_grid_planar 与 encode_grid_planar_with_alpha 写入原生 YUV。GridEncoder::add_planar_tile 与 add_planar_tile_with_alpha 逐块写入原生平面。finish_with_transforms 写入有序裁剪和方向。mux_grid_with_transforms 与 mux_iso_gain_map_grid_with_transforms 可复用编码包。"
        "限单层主图，未提供 C 上下文中的增量修改", ISO_INTEROP + " " + GAIN_ALPHA + " " + TILE_WRITE)
 relate("context_encode_image",
        "HEIC 和 AVIF 支持 RGB8 及 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 原生平面。"

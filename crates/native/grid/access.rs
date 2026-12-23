@@ -344,10 +344,12 @@ impl<'a> GridDecoder<'a> {
         };
         let color = Plane::new(grid)?;
         let whole = alpha.as_ref().is_some_and(|mask| {
-            // A cropped coded mask has no coverage outside its clean
-            // aperture, even if its coded size matches the padded tile.
+            // Only a standalone coded mask can have its aperture moved
+            // onto the decoder view. Matching grid children are already
+            // measured after their own crops and remain seekable.
             mask.tiling != color.tiling
-                || mask.grid.tiles[0].clean_aperture.is_some()
+                || (mask.grid.tiles[0].id == mask.grid.id
+                    && mask.grid.tiles[0].clean_aperture.is_some())
                 || (mask.grid.columns, mask.grid.rows) != (color.grid.columns, color.grid.rows)
         });
         let decoder = Self {

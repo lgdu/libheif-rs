@@ -75,6 +75,10 @@ def option_field(group, owner, name, text, origin):
                 "边长 0 全用第一色。RgbaImage 和 WideImage 的 composite_at 支持图块坐标，默认 SourceOver，"
                 "CompositeMode::Libheif 匹配 RGB 运算。AlphaImage::composite_libheif 限全范围 1/13/6 同位深，缺全局配置")
         evidence, check = BACKGROUND, "局部验证"
+    if (owner, name) == ("heif_encoding_options", "image_orientation"):
+        note = ("GridEncoder::finish 默认不附加方向。GridTransform::from_exif_orientation 支持 Exif 1–8，"
+                "使用 finish_with_transforms 写入网格和子图块。独立图像编码尚无统一字段")
+        evidence, check = TILE_WRITE, "局部验证"
     if owner == "heif_encoding_options" and name in ("output_nclx_profile",
                                                        "macOS_compatibility_workaround_no_nclx_profile"):
         note = ("8/10/12 位原生平面写全范围 1/13/6，RGB8 无损写 1/13/0，有损仅在码流标记色彩。"
@@ -270,7 +274,7 @@ def encoder_parameters(data):
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
                 "RGBA8 和原生平面可写单张同编码、同尺寸、位深独立的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式。"
-                "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入。原生平面用 encode_grid_planar 或 encode_grid_planar_with_alpha 整图写入，GridEncoder::add_planar_tile 接受不透明图块")
+                "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入。原生平面用 encode_grid_planar 或 encode_grid_planar_with_alpha 整图写入，GridEncoder::add_planar_tile 和 add_planar_tile_with_alpha 可乱序写入原生图块")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。默认 AlphaPrecision::Preserve 保留宽字透明度层次，AlphaPrecision::Libheif 复现原版量化。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源。"
