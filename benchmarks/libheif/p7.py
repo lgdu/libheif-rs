@@ -90,7 +90,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="new directory for JSON and CSV")
     parser.add_argument("--cpus", help="one or more available CPU numbers, separated by commas")
     parser.add_argument("--hd", action="store_true", help="separate 1080p Q80 gradient suite")
-    parser.add_argument("--reuse-only", action="store_true", help="measure only caller-provided alpha buffers")
+    subset = parser.add_mutually_exclusive_group()
+    subset.add_argument("--reuse-only", action="store_true", help="measure only caller-provided alpha buffers")
+    subset.add_argument("--owned-alpha-only", action="store_true",
+                        help="measure only high-bit-depth decoding to owned color and alpha planes")
     args = parser.parse_args()
     cpus = [None]
     if args.cpus is not None:
@@ -106,6 +109,10 @@ def main():
     lanes = {cpu: [] for cpu in cpus}
     for job in cases(args.hd):
         if args.reuse_only and job[-1] != "alpha-planar-into":
+            continue
+        # The encoder also uses the alpha-planar label.
+        if args.owned_alpha_only and (job[0] not in run.RUST_DECODERS or job[-1] != "alpha-planar"
+                                      or run.fidelity.NATIVE_LAYOUT[job[1]][0] <= 8):
             continue
         cpu = cpus[run.CASES.index(job[0]) % len(cpus)]
         lanes[cpu].append(job)

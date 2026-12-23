@@ -254,6 +254,15 @@ fn with_coded<T>(
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(&native::Borrowed<'_, '_>) -> T,
 ) -> Result<T, DecodeError> {
+    let (decoder, display, format) = prepare_coded(&item, threads, timing)?;
+    decoder.finish(&item, display, format, consume)
+}
+
+fn prepare_coded<'a>(
+    item: &PrimaryItem<'_>,
+    threads: u32,
+    timing: Option<&'a mut native::Timing>,
+) -> Result<(native::Decoder<'a>, aperture::Area, Format), DecodeError> {
     use DecodeError::*;
     if &item.kind != b"hvc1" {
         return Err(Unsupported("primary item type"));
@@ -267,9 +276,20 @@ fn with_coded<T>(
     let mut decoder = native::Decoder::new(threads, timing)?;
     // Validate every SPS, including in-band updates, before decoding can
     // allocate a picture. push_NAL only queues data in libde265.
-    let format = hevc::submit(&item, |nal| decoder.push(nal))?;
-    let display = aperture::Area::from_item(&item, format)?;
-    decoder.finish(&item, display, format, consume)
+    let format = hevc::submit(item, |nal| decoder.push(nal))?;
+    let display = aperture::Area::from_item(item, format)?;
+    Ok((decoder, display, format))
+}
+
+fn owned_frames(
+    color: PrimaryItem<'_>,
+    alpha: PrimaryItem<'_>,
+    threads: u32,
+    mut timing: Option<&mut native::Timing>,
+) -> Result<(PlanarImage, PlanarImage), DecodeError> {
+    let color = native::owned::decode(color, threads, timing.as_deref_mut())?;
+    let alpha = native::owned::decode(alpha, threads, timing)?;
+    Ok((color, alpha))
 }
 
 /// Private interface for the isolated measurement process.

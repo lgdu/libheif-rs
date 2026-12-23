@@ -94,7 +94,7 @@ pub fn decode_planar_with_alpha(data: &[u8]) -> Result<AlphaImage, DecodeError> 
 
 /// Like [`decode_planar_with_alpha`] for the image selected by ID.
 pub fn decode_item_planar_with_alpha(data: &[u8], id: u32) -> Result<AlphaImage, DecodeError> {
-    with_native_alpha(data, Some(id), 1, None, owned_alpha)?
+    owned_alpha(data, Some(id), 1, None)
 }
 
 /// Like [`decode_planar_with_alpha`], with a budget of 1 to 64 threads per decoder.
@@ -110,17 +110,54 @@ pub fn run_planar(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<AlphaImage, DecodeError> {
-    with_native_alpha(data, None, threads, timing, owned_alpha)?
+    owned_alpha(data, None, threads, timing)
+}
+
+// Match Vec<u8>'s global allocator and request zeroed storage in a
+// single fallible operation. In particular, error concealment cannot
+// expose stale samples if the decoder leaves a region untouched.
+pub(super) fn zeroed_storage(len: usize) -> Option<Vec<u8>> {
+    use std::alloc::{Layout, alloc_zeroed};
+    if len == 0 {
+        return None;
+    }
+    let layout = Layout::array::<u8>(len).ok()?;
+    // SAFETY: a nonempty array with the exact byte layout used by Vec.
+    let ptr = unsafe { alloc_zeroed(layout) };
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: this fresh allocation has len initialized bytes and one owner.
+    Some(unsafe { Vec::from_raw_parts(ptr, len, len) })
 }
 
 fn owned_alpha(
-    view: PlaneView<'_>,
-    mask: PlaneView<'_>,
-    premultiplied: bool,
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    timing: Option<&mut Timing>,
 ) -> Result<AlphaImage, DecodeError> {
+    let (color, mask, premultiplied) = alpha_items(data, id, threads)?;
+    let Some(mask) = mask else {
+        // Preserve the primary picture's errors even if coverage is missing.
+        with_coded(color, threads, timing, |_| ())?;
+        return Err(DecodeError::Unsupported("missing alpha image"));
+    };
+    // An owned output needs only one live decoder at a time. Finishing
+    // color first also allows the allocator to reuse its decoder workspace.
+    let (color, alpha) = super::owned_frames(color, mask, threads, timing)?;
+    if alpha.format.bit_depth() != color.format.bit_depth() {
+        return Err(DecodeError::Unsupported("alpha depth"));
+    }
+    if (alpha.width, alpha.height) != (color.width, color.height) {
+        return Err(DecodeError::Unsupported("alpha dimensions"));
+    }
+    if alpha.format.plane_count() != 1 {
+        return Err(DecodeError::Unsupported("non-monochrome alpha"));
+    }
     Ok(AlphaImage {
-        color: view.to_planar()?,
-        alpha: mask.to_planar()?.bytes,
+        color,
+        alpha: alpha.bytes,
         premultiplied,
     })
 }
@@ -263,13 +300,11 @@ fn wide_rgba(
     })
 }
 
-fn with_alpha<T>(
+fn alpha_items(
     data: &[u8],
     id: Option<u32>,
     threads: u32,
-    mut timing: Option<&mut Timing>,
-    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
-) -> Result<T, DecodeError> {
+) -> Result<(PrimaryItem<'_>, Option<PrimaryItem<'_>>, bool), DecodeError> {
     use DecodeError::{Container, Invalid, Unsupported};
     if !(1..=64).contains(&threads) {
         return Err(Invalid("thread count"));
@@ -296,6 +331,18 @@ fn with_alpha<T>(
     // Items borrow the file directly. Release the item and reference
     // tables before allocating decoder surfaces or owned output.
     drop(index);
+    Ok((color, alpha, premultiplied))
+}
+
+fn with_alpha<T>(
+    data: &[u8],
+    id: Option<u32>,
+    threads: u32,
+    mut timing: Option<&mut Timing>,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
+    use DecodeError::Unsupported;
+    let (color, alpha, premultiplied) = alpha_items(data, id, threads)?;
     // Both frame views are callback-scoped. The color decoder still owns
     // its timer while its callback runs; add the other decoder separately.
     let mut aux_time = Timing::default();

@@ -202,6 +202,17 @@ unsafe impl GlobalAlloc for Meter {
         ptr
     }
 
+    // Keep the production zeroed allocation path. The trait default would
+    // turn a lazy calloc into an eager write of every output page.
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller supplies the layout required by GlobalAlloc.
+        let ptr = unsafe { System.alloc_zeroed(layout) };
+        if !ptr.is_null() && ACTIVE.load(Acquire) {
+            with_ledger(|ledger| ledger.add(ptr.addr(), layout.size()));
+        }
+        ptr
+    }
+
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         if ACTIVE.load(Acquire) {
             with_ledger(|ledger| ledger.remove(ptr.addr(), layout.size()));

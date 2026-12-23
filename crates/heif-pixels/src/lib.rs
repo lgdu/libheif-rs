@@ -130,15 +130,19 @@ fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
 // written before entering the codec. Include medium-sized buffers there.
 #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
 fn populate_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
+    if bytes.len() >= 128 * 1024 {
+        populate_writable_pages(bytes);
+    }
+}
+
+#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+fn populate_writable_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
     }
     const MADV_POPULATE_WRITE: c_int = 23;
     const PAGE: usize = 4096; // Linux x86-64 base page size
-    if bytes.len() < 128 * 1024 {
-        return;
-    }
     let skip = bytes.as_ptr().align_offset(PAGE);
     let Some(pages) = bytes.get_mut(skip..) else {
         return;
@@ -311,11 +315,20 @@ impl<'a> PlaneView<'a> {
         pixels
             .try_reserve_exact(len)
             .map_err(|_| PixelError::Limit)?;
-        self.packed_chunks(|row| {
-            #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
-            if pixels.is_empty() {
-                prepare_pages(&mut pixels.spare_capacity_mut()[..len]);
+        #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+        {
+            // High-depth color and alpha use separate allocations. Even
+            // medium planes benefit from batching the first writable faults.
+            let threshold = if self.format().bytes_per_sample() == 2 {
+                64 << 10
+            } else {
+                1 << 20
+            };
+            if len >= threshold {
+                populate_writable_pages(&mut pixels.spare_capacity_mut()[..len]);
             }
+        }
+        self.packed_chunks(|row| {
             pixels.extend_from_slice(row);
         })?;
         Ok(pixels)

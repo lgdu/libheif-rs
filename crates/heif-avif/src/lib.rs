@@ -197,6 +197,7 @@ pub fn with_decoded_planes_with_threads<T>(
     run_with(data, threads, None, |planes| f(planes.view()))
 }
 
+#[derive(Clone, Copy)]
 struct Av1Config {
     format: Format,
     chroma_position: u8,
@@ -252,6 +253,15 @@ fn with_coded<T>(
     threads: u32,
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(native::Planes<'_>) -> T,
+) -> Result<T, DecodeError> {
+    with_packet(item, |packet, item, expected| {
+        native::decode(packet, item, expected, threads, timing, None, consume)
+    })
+}
+
+fn with_packet<T>(
+    item: PrimaryItem<'_>,
+    decode: impl FnOnce(&[u8], &PrimaryItem<'_>, Av1Config) -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
     use DecodeError::*;
     if &item.kind != b"av01" {
@@ -318,7 +328,34 @@ fn with_coded<T>(
         joined.extend_from_slice(&item.data);
         &joined
     };
-    native::decode(packet, &item, expected, threads, timing, consume)
+    decode(packet, &item, expected)
+}
+
+fn owned_frames(
+    color: PrimaryItem<'_>,
+    alpha: PrimaryItem<'_>,
+    threads: u32,
+    mut timing: Option<&mut native::Timing>,
+) -> Result<(PlanarImage, PlanarImage), DecodeError> {
+    let (color, spare) = with_packet(color, |packet, item, expected| {
+        native::owned::color(packet, item, expected, threads, timing.as_deref_mut())
+    })?;
+    let alpha = with_coded(alpha, threads, timing, |picture| {
+        let view = picture.view();
+        if let Some(mut bytes) = spare.filter(|b| view.byte_len() == b.len()) {
+            let info = view.copy_into(&mut bytes)?;
+            Ok(PlanarImage {
+                width: info.width,
+                height: info.height,
+                format: info.format,
+                source_color: info.source_color,
+                bytes,
+            })
+        } else {
+            view.to_planar()
+        }
+    })??;
+    Ok((color, alpha))
 }
 
 /// Instrumentation used only by the isolated benchmark worker.

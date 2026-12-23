@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+pub(super) mod owned;
 use crate::{Av1Config, DecodeError, MAX_PIXELS};
 use heif_core::{Nclx, PrimaryItem};
 use heif_pixels::{Format, PixelError, PlaneView};
@@ -36,6 +37,7 @@ unsafe extern "C" {
         visit: unsafe extern "C" fn(*mut c_void, *const Frame),
         state: *mut c_void,
         timing: *mut Timing,
+        target: *mut owned::Target,
     ) -> c_int;
     #[cfg(feature = "bench")]
     fn dav1d_version() -> *const std::ffi::c_char;
@@ -66,6 +68,7 @@ pub(super) fn decode<F, T>(
     expected: Av1Config,
     threads: u32,
     timing: Option<&mut Timing>,
+    target: Option<&mut owned::Target>,
     consume: F,
 ) -> Result<T, DecodeError>
 where
@@ -83,6 +86,8 @@ where
     // SAFETY: the packet, state and optional timing object are live until
     // heif_rs_frame returns. It calls visit synchronously on this thread
     // and closes dav1d (including all worker threads) before returning.
+    // Only owned::color constructs a target. Its three disjoint writable
+    // regions stay alive and unmoved until the synchronous call finishes.
     let status = unsafe {
         heif_rs_frame(
             packet.as_ptr(),
@@ -92,6 +97,7 @@ where
             visit::<F, T>,
             std::ptr::from_mut(&mut state).cast(),
             meter,
+            target.map_or(std::ptr::null_mut(), std::ptr::from_mut),
         )
     };
     // A callback panic must wait until dav1d_picture_unref and dav1d_close

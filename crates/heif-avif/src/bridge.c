@@ -46,8 +46,47 @@ static int picture_layout(const Dav1dPicture *picture) {
     }
 }
 
+// Optional backing for one 4:2:0 still. Rust owns and sizes all three
+// regions before entering dav1d. Only the codec writes to them until close.
+typedef struct {
+    uint8_t *planes[3];
+    ptrdiff_t stride[2];
+    int width, height, depth, used;
+    uint64_t callback_ns;
+    int timed;
+} Target;
+
+static int supply(Dav1dPicture *pic, void *cookie) {
+    Target *t = cookie;
+#ifdef HEIF_BENCH
+    const uint64_t start = t->timed ? now() : 0;
+#endif
+    int result = DAV1D_ERR(ENOMEM);
+    if (!t->used && pic->p.layout == DAV1D_PIXEL_LAYOUT_I420 &&
+        pic->p.w == t->width && pic->p.h == t->height && pic->p.bpc == t->depth) {
+        for (int c = 0; c < 3; ++c) pic->data[c] = t->planes[c];
+        pic->stride[0] = t->stride[0];
+        pic->stride[1] = t->stride[1];
+        pic->allocator_data = t;
+        t->used = 1;
+        result = 0;
+    } else {
+        // A second surface (e.g. film grain) must not alias the first.
+        t->used = -1;
+    }
+#ifdef HEIF_BENCH
+    if (t->timed) t->callback_ns += now() - start;
+#endif
+    return result;
+}
+
+static void retained(Dav1dPicture *picture, void *cookie) {
+    (void)picture;
+    (void)cookie;
+}
+
 int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
-                  void (*visit)(void *, const Frame *), void *state, Timing *timing) {
+                  void (*visit)(void *, const Frame *), void *state, Timing *timing, Target *target) {
     (void)timing;
     Dav1dSettings settings;
     Dav1dContext *ctx = NULL;
@@ -58,6 +97,10 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     settings.n_threads = threads;
     settings.all_layers = 0;
     settings.frame_size_limit = limit;
+    if (target) {
+        _Static_assert(DAV1D_PICTURE_ALIGNMENT == 64, "Unexpected dav1d picture alignment");
+        settings.allocator = (Dav1dPicAllocator){target, supply, retained};
+    }
     NATIVE(status = dav1d_open(&ctx, &settings));
     if (status < 0) return -1;
     NATIVE(status = dav1d_data_wrap(&packet, bytes, size, borrowed, NULL));
@@ -75,7 +118,15 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     }
     if (status < 0) goto close;
     const int layout = picture_layout(&picture);
-    if (layout) {
+    if (target && (target->used != 1 || picture.allocator_data != target ||
+                   picture.stride[0] != target->stride[0] ||
+                   picture.stride[1] != target->stride[1] ||
+                   picture.data[0] != target->planes[0] ||
+                   picture.data[1] != target->planes[1] ||
+                   picture.data[2] != target->planes[2])) {
+        target->used = -1;
+        status = -1;
+    } else if (layout) {
         const Dav1dSequenceHeader *seq = picture.seq_hdr;
         const Frame frame = {
             {picture.data[0], layout == 400 ? NULL : picture.data[1],
@@ -91,5 +142,12 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     NATIVE(dav1d_picture_unref(&picture));
 close:
     NATIVE(dav1d_close(&ctx));
+#ifdef HEIF_BENCH
+    // Leave allocation callback work in library self time.
+    if (timing && target) {
+        if (target->callback_ns > timing->ns) return -1;
+        timing->ns -= target->callback_ns;
+    }
+#endif
     return status;
 }
