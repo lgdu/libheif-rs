@@ -99,7 +99,7 @@ The four fixtures are part of the 251 paths. For these inputs
 `decode-rust` emits straight RGB for the `rgb` and `display-hdr` operations
 and preserves coverage in `display-rgba`. The original worker uses libheif to
 decode both inputs and a separate C++ implementation to composite RGB.
-The alpha check requires identical outputs at one and four threads, exact
+The alpha check requires identical outputs at both thread budgets, exact
 10-bit to 16-bit coverage conversion and agreement with an independent
 NumPy calculation within one RGB16 code. It includes colours under fully
 transparent pixels.
@@ -110,3 +110,51 @@ aligns clipping and SDR white. `libavif_replay16` applies the independent
 formula to the scaled libavif inputs. `formula16` uses the Rust RGB inputs.
 See [the sample analysis](../../docs/avif-alpha.zh-CN.md) for the different
 orders of gain resampling and colour conversion.
+
+## Native libavif profile and transparent benchmarks
+
+The `libavif-rgba` worker calls `decode_iso_hdr_rgba_libavif`. It reproduces
+libavif's YUV-first scaling and integer clipping at SDR white. The reader in
+`alpha-libavif.py` builds the pinned source with its bundled scaler and
+`-ffp-contract=off`. It requires zero coverage error and at most one RGB16
+code of absolute error in `compat_alpha16` and `compat16`, respectively.
+Compare within an architecture because the scaler uses different horizontal
+interpolation precision on x86 and ARM. Use `--threads 1 --threads 2` for the
+two-core ARM64 run. The default is one and four threads.
+
+The timed path uses the **default** one-stop extended BT.2020 renderer.
+The original worker asks libheif for RGBA10 in one decode and writes straight
+RGBA16 in the independent compositing loop. The Rust worker returns the same
+packed format through `decode_iso_hdr_rgba_with_options`. Both include
+alpha decoding and packing. All channels must match byte for byte before
+measuring. A1 through A4 follow the order in [the fixture table](../../docs/avif-alpha.zh-CN.md).
+Add `--download` to fetch only the four files and verify their digests.
+
+```bash
+python3 benchmarks/avif-gain/transparent.py --work "$GAIN_WORK" \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/transparent"
+cargo build --locked --release --manifest-path benchmarks/avif-gain/Cargo.toml \
+  --features stage --bin stage-rust --target-dir "$GAIN_WORK/cargo"
+python3 benchmarks/avif-gain/stages.py --work "$GAIN_WORK" --rounds 5 \
+  --data "$GAIN_WORK/public" --official "$GAIN_WORK/official" \
+  --output "$GAIN_WORK/stages"
+```
+
+The last command needs the ten timed files from `public.py`. It profiles
+one CPU separately and checks the output against the ordinary worker.
+It records dav1d calls, frame validation and pixel conversion, HDR composition
+including output writes, and remaining work. Each summary row is the median
+wall-time trial with all of its component spans. CPU time is a separate
+process-wide diagnostic. The acceptance worker is built without `stage`.
+
+## View the published results offline
+
+```bash
+python3 benchmarks/avif-gain/view_hdr.py --output target/avif-hdr.html
+```
+
+This loads the two committed summaries from `docs` and checks the dimensions,
+verdicts and timing spans. The generated file is self-contained. Filter by
+platform, thread budget or sample group to inspect all 68 measurements and
+28 single-thread diagnostics. The comparison with half of the reference
+time is a diagnostic estimate and does not affect the verdicts.

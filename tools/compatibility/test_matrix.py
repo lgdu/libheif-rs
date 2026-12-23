@@ -497,7 +497,11 @@ class MatrixTests(unittest.TestCase):
                          "benchmarks/avif-gain/alpha-libavif.py", "docs/avif-alpha.csv"):
                 self.assertIn(path, evidence)
         hdr = features["AVIF ISO HDR 合成"].gap
-        for term in ("decode_iso_hdr_rgba_with_options", "直通 Alpha", "1/8", "预乘 HDR"):
+        for path in ("crates/native/hdr/libavif.rs", "crates/heif-avif/src/gain_scale.rs",
+                     "docs/avif-hdr-compat.csv", "docs/avif-hdr.csv", "docs/avif-hdr-stages.csv"):
+            self.assertIn(path, features["AVIF ISO HDR 合成"].evidence.split())
+        for term in ("decode_iso_hdr_rgba_with_options", "直通 Alpha", "1/8", "预乘 HDR",
+                     "decode_iso_hdr_rgba_libavif", "YUV 缩放", "SDR 白截幅"):
             self.assertIn(term, hdr)
 
     def test_iso_gain_encoding_and_grid_writes_remain_scoped(self):

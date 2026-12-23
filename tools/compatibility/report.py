@@ -53,9 +53,9 @@ def report(tables, names):
 
 [官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
 
-[官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，这 8 份均可用 Rust 显式合成。[新增 4 份透明 PQ 用例](avif-alpha.zh-CN.md)在 1 和 4 线程下均与独立公式及原始 Alpha 一致。原生 libavif 的缩放和截幅有差异，[逐通道误差](avif-alpha.csv)单列。
+[官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，这 8 份均可用 Rust 显式合成。[新增 4 份透明 PQ 用例](avif-alpha.zh-CN.md)在 1 和 4 线程下均与独立公式及原始 Alpha 一致。原有接口保留显示余量。`decode_iso_hdr_rgba_libavif` 先缩放 YUV，并在 SDR 白处截幅。4 份透明 PQ 文件在两个平台的单核和并行模式下共 16 组。[同平台 libavif 对照](avif-hdr-compat.csv)的 RGB16 最大误差为 0，Alpha16 全部一致。
 
-[双平台解码基准](avif-gain.zh-CN.md#解码计时方法)按压缩输入至线性 RGB16 完成的总耗时和进程峰值 RSS 验收。18 份公开原文件在各自平台上与参考输出一致，其中 10 份进入计时，另测 3 份 Grid。52 项中，内存降低至少 30% 的有 48 项，耗时加速至少 2 倍的有 0 项。x86-64 的 L4 和 K 各有单核与并行两项未达到内存目标。编码只比较互操作、画质和文件大小。
+[双平台解码基准](avif-hdr.zh-CN.md)统计压缩输入到完整 RGB16 或 RGBA16 的总耗时和进程峰值 RSS。保留原 52 项，加入 16 项透明图。68 项中，耗时至少加速 2 倍的有 6 项，峰值 RSS 降低至少 30% 的有 66 项，同时达标 6 项。编码只比较互操作、画质和文件大小。
 
 ## HEIC ISO 21496-1 增益图
 
