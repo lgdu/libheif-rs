@@ -13,8 +13,8 @@ pub use gain::{
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,
 };
 pub use grid::{
-    DerivedItem, GridTransform, GridView, mux_derived, mux_grid, mux_grid_with_alpha,
-    mux_grid_with_transforms,
+    DerivedItem, GridTransform, GridView, OverlayInput, mux_derived, mux_grid, mux_grid_with_alpha,
+    mux_grid_with_transforms, mux_overlay,
 };
 
 const MAX_BYTES: usize = 256 << 20;

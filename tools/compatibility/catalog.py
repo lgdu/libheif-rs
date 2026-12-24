@@ -107,6 +107,7 @@ def relate(names, note, file):
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
+OVERLAY = "docs/overlay.zh-CN.md docs/overlay.csv crates/heif-core/src/item/overlay.rs crates/heif-core/src/pair/grid/overlay.rs crates/heif-core/tests/items/overlay.rs crates/heif-core/tests/pair/overlay.rs crates/heif-pixels/src/overlay.rs crates/heif-pixels/src/overlay/tests.rs crates/native/grid/overlay.rs crates/native/grid/overlay/tests.rs benchmarks/grid/overlay.py benchmarks/grid/overlay.rs benchmarks/grid/reference.cc"
 DERIVED = "docs/grid-derived.zh-CN.md docs/grid-derived.csv crates/heif-core/src/item/derived.rs crates/heif-core/src/pair/grid/derived.rs crates/heif-core/tests/items/derived.rs crates/heif-core/tests/pair/derived.rs crates/native/grid/derived.rs crates/native/grid/derived/tests.rs benchmarks/grid/derived.py benchmarks/grid/derived.rs benchmarks/grid/planes.rs benchmarks/grid/reference.cc"
 GRID_NATIVE = DERIVED + " docs/grid-custom.zh-CN.md docs/grid-writer.csv docs/grid-hdr.csv benchmarks/grid/writer.py benchmarks/grid/writer.rs benchmarks/grid/hdr.py benchmarks/grid/hdr.rs crates/heif-core/src/pair/grid/transform.rs docs/grid-native.zh-CN.md docs/grid-native.csv docs/grid-native-alpha.csv docs/grid-native-official.csv benchmarks/grid/official.py benchmarks/grid/native.py benchmarks/grid/native.rs benchmarks/grid/reference.cc"
 GRID_GEOMETRY = "crates/heif-core/src/item/grid.rs crates/heif-core/src/item/grid/aperture.rs crates/heif-core/tests/items/grid.rs"
@@ -287,6 +288,8 @@ relate("image_get_colorspace image_get_chroma_format image_get_width image_get_h
        "PlaneView 可在回调内借用可见行并查询各平面尺寸，with_decoded_alpha_planes 同时借用颜色和单色 Alpha。"
        "10/12 位按本机字节序读取，缺通用通道视图",
        "crates/heif-pixels/src/lib.rs " + DECODE + " docs/p6-12bit.zh-CN.md " + RGBA)
+relate("context_add_overlay_image",
+       "mux_overlay 按 OverlayLayer 顺序放置已编码 HEIC 或 AVIF 与可选独立 Alpha，支持重复 ID、带符号偏移、RGBA16 背景与有序画布变换。限 1–5 次放置，缺 C 上下文内的增量创建", OVERLAY)
 relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 4:4:4 支持 RGB8、宽通道 RGB(A)、"
        "连续或借用平面。decode_planar_into 复用输出。单张异位深单色 Alpha 支持 decode_planar_with_alpha、decode_planar_with_native_alpha_into、"
        "decode_planar_with_alpha_into 和 decode_wide_rgba，decode_rgba 限 8 位底图。"
@@ -295,8 +298,8 @@ relate("decode_image", "HEIC 和 AVIF 的 8/10/12 位单色、4:2:0、4:2:2 和 
        "HEIC 的 Apple 增益图 Y8。两种格式的 ISO 21496-1 的 decode_iso_gain_map、decode_iso_gain_map_rgb、decode_iso_hdr、"
        "可指定显示亮度余量和输出原色的 decode_iso_hdr_with_options 支持三通道同比非整数缩放、8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射和备用原色增益。另支持 ICC 主图转换和 PQ、HLG RGB10 输出。"
        "华为异常样本的 decode_huawei_gain_map、需外部曲线的 decode_huawei_hdr、Apple 的 decode_hdr、decode_hdr_rgba 和可选的 OPPO 私有接口 decode_oppo_gain_map、decode_oppo_hdr "
-       "均为 Rust 扩展。DerivedDecoder 支持不透明多层网格与 iden 的逐层变换，整图解码入口自动识别。网格的 decode_planar、decode_planar_with_alpha 与借用和复用接口支持有序变换。GridDecoder::decode_rgb_like_libheif 和 decode_wide_like_libheif 支持 8/10/12 位整图跨块插值。AlphaImage::composite_libheif 另支持限定源的背景合成。缺通用解码选项",
-       TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " " + DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/avif-gain/official.py docs/avif-alpha-precision.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
+       "均为 Rust 扩展。OverlayDecoder 支持单层 iovl，默认输出不透明 RGB，平面为 G、B、R。compose 按 SourceOver 保留背景透明度。DerivedDecoder 支持不透明多层网格与 iden 的逐层变换，整图解码入口自动识别。网格的 decode_planar、decode_planar_with_alpha 与借用和复用接口支持有序变换。GridDecoder::decode_rgb_like_libheif 和 decode_wide_like_libheif 支持 8/10/12 位整图跨块插值。AlphaImage::composite_libheif 另支持限定源的背景合成。缺通用解码选项",
+       OVERLAY + " " + TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " " + DECODE + " " + RGBA + " " + MULTI_REFERENCE + " crates/heif-avif/src/alpha_grid.rs crates/heif-avif/tests/alpha_gain.rs crates/native/hdr/alpha.rs benchmarks/avif-gain/alpha-hdr.py docs/alpha-hdr.csv docs/avif-alpha.csv benchmarks/avif-gain/alpha-libavif.py crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs benchmarks/avif-gain/transparent.py benchmarks/avif-gain/stages.py docs/avif-hdr.zh-CN.md docs/avif-hdr.csv docs/avif-hdr-stages.csv docs/avif-hdr-compat.csv crates/heif-avif/src/transform.rs crates/heif-avif/tests/transform.rs docs/avif-official.csv benchmarks/avif-gain/official.py docs/avif-alpha-precision.csv benchmarks/libheif/test_p6.py docs/p6-buffers.zh-CN.md "
        "docs/p6-12bit.zh-CN.md " + WIDE + " " + OWNED_ALPHA + " " + ALPHA_BENCH + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + HDR_DISPLAY + " " + HDR_FAST + " " + ICC_INPUT + " " + HDR_SIGNAL)
 relate("context_set_max_decoding_threads context_get_max_decoding_threads",
        "HEIC Grid 主图和 AVIF 网格的 RGB8 用 decode_with_threads，宽通道用 decode_wide_with_threads，逐次设置 1–64 个线程的图块并发预算，"

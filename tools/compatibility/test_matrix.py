@@ -444,7 +444,6 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("crates/heif-core/tests/items/grid.rs", features["网格解码"].evidence.split())
         self.assertIn("icc_profile", features["ICC 配置"].gap)
         self.assertEqual(features["实验性平铺图"].implementation, "未实现")
-        self.assertEqual(features["叠加图"].implementation, "未实现")
         params = {(r.group, r.name): r for r in self.tables["config"]}
         self.assertIn("1000", params["heif_security_limits", "max_number_of_tiles"].gap)
         self.assertIn("并发图块", params["heif_decoding_options", "num_codec_threads"].gap)
@@ -551,6 +550,37 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(row["planes_equal"], "True")
             self.assertEqual(row["threads_1_4_equal"], "True")
             self.assertEqual(row["alpha_equal"], "True" if row["alpha_bits"] else "")
+
+    def test_overlay_cross_read(self):
+        feature = next(r for r in self.tables["features"] if r.name == "叠加图")
+        self.assertEqual((feature.implementation, feature.verification, feature.phase),
+                         ("部分实现", "局部验证", "P8"))
+        api = {r.name: r for r in self.tables["api"]}
+        for row, term in ((feature, "SourceOver"), (api["heif_decode_image"], "OverlayDecoder"),
+                          (api["heif_context_add_overlay_image"], "mux_overlay")):
+            self.assertIn(term, row.gap)
+            self.assertIn("docs/overlay.csv", row.evidence.split())
+        with (ROOT / "docs/overlay.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 144)
+        self.assertEqual(sum(int(r["layers"]) for r in rows), 384)
+        self.assertEqual(sum(r["variant"] == "child-grid" for r in rows), 6)
+        self.assertEqual(sum(r["bits"] != "8" for r in rows), 104)
+        mixed = [r for r in rows if r["bits"] != r["second_bits"]]
+        self.assertEqual(len(mixed), 24)
+        self.assertEqual(sum(bool(r["alpha_bits"]) for r in mixed), 16)
+        self.assertEqual(sum(bool(r["alpha_bits"]) and r["alpha_bits"] != r["second_bits"]
+                             for r in rows), 28)
+        for codec in ("heic", "avif"):
+            subset = [r for r in rows if r["codec"] == codec]
+            for writer, count in (("rust", 60), ("libheif", 12)):
+                self.assertEqual(sum(r["writer"] == writer for r in subset), count)
+            self.assertEqual({r["alpha"] for r in subset}, {"opaque", "straight", "premultiplied"})
+            self.assertEqual({r["offset_bits"] for r in subset}, {"16", "32"})
+        for r in rows:
+            for field in ("descriptor_equal", "graph_equal", "rgb8_equal", "threads_1_4_equal"):
+                self.assertEqual(r[field], "True")
+            self.assertEqual(r["wide_equal"], "True" if r["bits"] != "8" else "")
 
     def test_derived_grid_and_identity(self):
         features = {r.name: r for r in self.tables["features"]}

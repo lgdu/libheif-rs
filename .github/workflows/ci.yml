@@ -89,6 +89,10 @@ jobs:
         run: |
           python3 benchmarks/grid/derived.py --output target/alpha-oracle/grid-derived.csv
           cmp target/alpha-oracle/grid-derived.csv docs/grid-derived.csv
+      - name: Cross-read HEIC and AVIF overlays with libheif
+        run: |
+          python3 benchmarks/grid/overlay.py --output target/alpha-oracle/overlay.csv
+          cmp target/alpha-oracle/overlay.csv docs/overlay.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images

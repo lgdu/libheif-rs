@@ -268,8 +268,8 @@ Catch2,omaf,Encode OMAF HEIC via heif_image,OMAF / BUILD_TESTING,未移植,未�
 Catch2,omaf,Encode OMAF HEIC Cubemap via heif_image,OMAF / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/omaf.cc#L158
 Catch2,omaf_boxes,prfr,OMAF / BUILD_TESTING AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/omaf_boxes.cc#L35
 Catch2,overlay_amplification,"overlay amplification: deeply nested overlays are rejected, not decoded",叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L324
-Catch2,overlay_amplification,overlay amplification: overlay with too many input images is rejected,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L338
-Catch2,overlay_amplification,overlay amplification: a shallow legitimate overlay still decodes,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L362
+Catch2,overlay_amplification,overlay amplification: overlay with too many input images is rejected,叠加图 / BUILD_TESTING,部分移植,局部验证,5 次放置可读，第 6 次拒绝。仅复测结构检查,crates/heif-core/tests/items/overlay.rs,P8,tests/overlay_amplification.cc#L338
+Catch2,overlay_amplification,overlay amplification: a shallow legitimate overlay still decodes,叠加图 / BUILD_TESTING,部分移植,局部验证,使用 HEVC 和 AV1 验证单层叠加图，未实现嵌套叠加,crates/native/grid/overlay/tests.rs,P8,tests/overlay_amplification.cc#L362
 Catch2,overlay_amplification,overlay amplification: large image decoded again for each small grid tile is rejected,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L380
 Catch2,overlay_amplification,overlay amplification: small image decoded again for each grid tile still decodes,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L397
 Catch2,overlay_amplification,overlay amplification: large image cropped to a single grid tile still decodes,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L408
@@ -277,18 +277,18 @@ Catch2,overlay_amplification,overlay amplification: grid that repeats one tile s
 Catch2,overlay_amplification,overlay amplification: single tile cropped from a large image is rejected,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L439
 Catch2,overlay_amplification,overlay amplification: single tile cropped from a small image still decodes,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L451
 Catch2,overlay_amplification,overlay amplification: single tile of a large grid still decodes,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_amplification.cc#L462
-Catch2,overlay_offsets,overlay offsets: negative offset of at least half the image size,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L431
-Catch2,overlay_offsets,overlay offsets: small negative offset,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L438
-Catch2,overlay_offsets,overlay offsets: positive offset partially outside the canvas,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L444
-Catch2,overlay_offsets,overlay offsets: input image completely outside the canvas,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L449
-Catch2,overlay_offsets,overlay offsets: canvas smaller than the input image,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L456
-Catch2,overlay_offsets,overlay offsets: the same input image placed twice (C021 structure),叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L462
-Catch2,overlay_offsets,overlay offsets: overlay written through the API may reference one image twice,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L471
+Catch2,overlay_offsets,overlay offsets: negative offset of at least half the image size,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L431
+Catch2,overlay_offsets,overlay offsets: small negative offset,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L438
+Catch2,overlay_offsets,overlay offsets: positive offset partially outside the canvas,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L444
+Catch2,overlay_offsets,overlay offsets: input image completely outside the canvas,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L449
+Catch2,overlay_offsets,overlay offsets: canvas smaller than the input image,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L456
+Catch2,overlay_offsets,overlay offsets: the same input image placed twice (C021 structure),叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L462
+Catch2,overlay_offsets,overlay offsets: overlay written through the API may reference one image twice,叠加图 / BUILD_TESTING,部分移植,局部验证,复现上游放置坐标、裁边和覆盖顺序。改用 HEVC 与 AV1 独立编码图,crates/native/grid/overlay/tests.rs,P8,tests/overlay_offsets.cc#L471
 Catch2,overlay_offsets,overlay offsets: input image with 16 bits per sample,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L624
-Catch2,overlay_offsets,overlay offsets: input images with different bit depths,叠加图 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_offsets.cc#L682
-Catch2,overlay_spec_parse,overlay spec: every 16-bit offset value,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_spec_parse.cc#L136
-Catch2,overlay_spec_parse,overlay spec: 32-bit offsets over the edges and a spread sample of the range,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_spec_parse.cc#L148
-Catch2,overlay_spec_parse,overlay spec: write() and parse() round trip with automatic field size,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/overlay_spec_parse.cc#L170
+Catch2,overlay_offsets,overlay offsets: input images with different bit depths,叠加图 / BUILD_TESTING,部分移植,局部验证,以 8、10、12 位颜色组合复测，首个输入决定画布位深,docs/overlay.csv benchmarks/grid/overlay.py benchmarks/grid/reference.cc,P8,tests/overlay_offsets.cc#L682
+Catch2,overlay_spec_parse,overlay spec: every 16-bit offset value,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,65536 组 16 位偏移与互补纵坐标,crates/heif-core/src/item/overlay.rs,P8,tests/overlay_spec_parse.cc#L136
+Catch2,overlay_spec_parse,overlay spec: 32-bit offsets over the edges and a spread sample of the range,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,32 位边界与分布共 65551 组偏移,crates/heif-core/src/item/overlay.rs,P8,tests/overlay_spec_parse.cc#L148
+Catch2,overlay_spec_parse,overlay spec: write() and parse() round trip with automatic field size,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,按尺寸与偏移选 16 或 32 位并回读，超大正方形超过像素预算,crates/heif-core/tests/pair/overlay.rs,P8,tests/overlay_spec_parse.cc#L170
 Catch2,parallel_grid_deadlock,parallel grid: mutual alpha between grid tiles does not deadlock,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L299
 Catch2,parallel_grid_deadlock,parallel grid: mutual dimg between sub-grids does not deadlock,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L322
 Catch2,parallel_grid_deadlock,parallel grid: an alpha reference cycle through indirection is rejected,图块并发 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P8,tests/parallel_grid_deadlock.cc#L345
@@ -308,11 +308,11 @@ Catch2,pixel_data_types,image datatype through public API,多分量图像 / BUIL
 Catch2,pixel_data_types,interleaved RGB component descriptions,多分量图像 / BUILD_TESTING AND ENABLE_EXPERIMENTAL_FEATURES AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/pixel_data_types.cc#L191
 Catch2,pixel_data_types,interleaved RGBA component descriptions,多分量图像 / BUILD_TESTING AND ENABLE_EXPERIMENTAL_FEATURES AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/pixel_data_types.cc#L230
 Catch2,pixel_data_types,Bayer pattern shares component id for same cmpd,多分量图像 / BUILD_TESTING AND ENABLE_EXPERIMENTAL_FEATURES AND NOT WITH_REDUCED_VISIBILITY,未移植,未在 Rust 运行,待映射原始断言,,P11,tests/pixel_data_types.cc#L256
-Catch2,pixelimage_overlay,overlay without alpha at offsets partially outside the canvas,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L207
-Catch2,pixelimage_overlay,overlay with alpha at offsets partially outside the canvas,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L213
-Catch2,pixelimage_overlay,overlay completely outside the canvas leaves it unchanged,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L219
-Catch2,pixelimage_overlay,overlay refuses an image whose planes do not have the size of the image,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L273
-Catch2,pixelimage_overlay,overlay of images with more than 8 bits per sample,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L484
+Catch2,pixelimage_overlay,overlay without alpha at offsets partially outside the canvas,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,8×8 画布和 5×4 输入，按目标像素反推源坐标，核对全部偏移与透明度,crates/heif-pixels/src/overlay/tests.rs,P8,tests/pixelimage_overlay.cc#L207
+Catch2,pixelimage_overlay,overlay with alpha at offsets partially outside the canvas,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,8×8 画布和 5×4 输入，按目标像素反推源坐标，核对全部偏移与透明度,crates/heif-pixels/src/overlay/tests.rs,P8,tests/pixelimage_overlay.cc#L213
+Catch2,pixelimage_overlay,overlay completely outside the canvas leaves it unchanged,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,8×8 画布和 5×4 输入，按目标像素反推源坐标，核对全部偏移与透明度,crates/heif-pixels/src/overlay/tests.rs,P8,tests/pixelimage_overlay.cc#L219
+Catch2,pixelimage_overlay,overlay refuses an image whose planes do not have the size of the image,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,检查不匹配的蒙版尺寸与非法平面布局，Rust 原生平面没有独立通道尺寸,crates/heif-pixels/src/overlay/tests.rs,P8,tests/pixelimage_overlay.cc#L273
+Catch2,pixelimage_overlay,overlay of images with more than 8 bits per sample,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,另测 10 和 12 位混合及画布外的像素，未覆盖 16 位,crates/heif-pixels/src/overlay/tests.rs,P8,tests/pixelimage_overlay.cc#L484
 Catch2,pixelimage_overlay,overlay limits alpha samples to the range of their bit depth,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L507
 Catch2,pixelimage_overlay,overlay refuses sample formats that it cannot compose,叠加图 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P8,tests/pixelimage_overlay.cc#L534
 Catch2,plane_layout,check_plane_layout accepts the canonical layouts,图像和平面 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/plane_layout.cc#L82

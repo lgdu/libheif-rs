@@ -61,7 +61,13 @@ support opaque graphs through the regular `decode`, `decode_planar` and
 grid's direct child ID and read a tile of that child without decoding other
 branches. `heif_core::mux_derived` writes a graph from compressed single-image
 inputs, preserving shared references and each item's ordered transforms.
-Auxiliary images and overlays in these graphs remain unsupported.
+Grid and identity nodes cannot contain overlays or auxiliary images.
+
+For [HEIC and AVIF overlays](docs/overlay.zh-CN.md), use `heif_core::mux_overlay`
+to place compressed images with signed offsets. Ordinary decoding returns
+opaque RGB as in libheif. Use `OverlayDecoder::compose` to keep transparency
+and respect premultiplied inputs. An overlay can also read opaque grid or
+identity inputs. See the [144 cross-read results](docs/overlay.csv).
 
 For [random access and Grid encoding](docs/grid.zh-CN.md), create
 `GridDecoder::new(&file, true)` once and use `tile_id`, `decode_tile` or
@@ -671,6 +677,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 ## 中文入门
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
+
+[HEIC 与 AVIF 叠加图](docs/overlay.zh-CN.md)支持带符号偏移、重复放置、图层裁边和透明合成。`mux_overlay` 可以直接封装已有压缩数据。默认输出与原版一致的实色画布，`OverlayDecoder::compose` 保留透明度。参见 [144 份双向对照结果](docs/overlay.csv)。
 
 [多层网格与身份派生图](docs/grid-derived.zh-CN.md)给出 HEIC 和 AVIF 按层读取、封装与变换的示例，以及 [84 组原版对照结果](docs/grid-derived.csv)。
 

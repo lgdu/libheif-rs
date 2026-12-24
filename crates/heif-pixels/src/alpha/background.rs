@@ -72,7 +72,7 @@ impl Background {
     }
 }
 
-/// Arithmetic used to flatten RGBA into opaque RGB. Both choices work on
+/// Arithmetic for RGBA flattening and image overlays. Both choices work on
 /// stored codes without a transfer-function or colour-space conversion.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CompositeMode {
@@ -85,6 +85,10 @@ pub enum CompositeMode {
     /// by shifting by the bit depth. A fully opaque 255 thus becomes 254.
     /// A codec's colour conversions before or after this step can change
     /// the final values.
+    ///
+    /// Image overlays (`iovl`) use a different libheif operation. They
+    /// ignore background alpha, multiply even associated colours, and
+    /// divide by the maximum sample value (255 at 8 bits).
     Libheif,
 }
 

@@ -27,6 +27,7 @@ pub(crate) fn owned(
         }
         OpaqueImage::Grid(grid) => assemble(&grid, threads, timing)?,
         OpaqueImage::Derived(d) => d.run(threads, timing)?,
+        OpaqueImage::Overlay(d) => d.run(threads, timing)?,
     };
     Ok(Output {
         width: image.width,
@@ -49,8 +50,24 @@ pub(crate) fn visit<T>(
         }
         OpaqueImage::Grid(grid) => assemble(&grid, threads, timing)?,
         OpaqueImage::Derived(d) => d.run(threads, timing)?,
+        OpaqueImage::Overlay(d) => d.run(threads, timing)?,
     };
     Ok(f(Native::new(image).view()))
+}
+
+pub(super) fn coded(
+    n: &heif_core::DerivedNode<'_>,
+    process: bool,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<PlanarImage> {
+    let mut coded = n.item.coded_view();
+    if process && n.item.has_transform {
+        coded.color = None;
+    }
+    Ok(with_tile(&coded, threads, timing, |pic| {
+        pic.view().to_planar()
+    })??)
 }
 
 pub(super) fn transform(

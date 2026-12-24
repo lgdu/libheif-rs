@@ -12,6 +12,11 @@
 //! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
 //! writes these graphs from compressed single-image files.
 //!
+//! For overlays (`iovl`), [`decode_planar`] returns opaque planar RGB
+//! (G, B, R order, matrix 0). [`OverlayDecoder::compose`] preserves canvas
+//! opacity and respects premultiplied inputs. [`heif_core::mux_overlay`]
+//! places existing coded pictures without re-encoding them.
+//!
 //! [`GridDecoder`] supports native tiles, ordered clean apertures and child
 //! transforms. The `encode` feature adds `encode_grid_planar` and
 //! `encode_grid_planar_with_alpha`. Planar output preserves sample depth,
@@ -77,7 +82,7 @@ pub use heif_pixels::{AlphaOptions, EncodeMode};
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
-pub use grid::{DerivedDecoder, GridDecoder, GridTiling, grid_format};
+pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::huawei::{
@@ -192,6 +197,7 @@ pub fn decode_wide_with_threads(
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
     match rgba::opaque_image(data, None, threads)? {
+        rgba::OpaqueImage::Overlay(d) => d.decode_wide_with_threads(format, threads),
         rgba::OpaqueImage::Derived(d) => d.decode_wide_with_threads(format, threads),
         rgba::OpaqueImage::Grid(g) => {
             let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
@@ -305,6 +311,7 @@ fn rgb(
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
     let item = match rgba::opaque_image(data, id, threads)? {
+        rgba::OpaqueImage::Overlay(d) => return d.rgb(threads, timing),
         rgba::OpaqueImage::Derived(d) => return d.rgb(threads, timing),
         rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
         rgba::OpaqueImage::Coded(item) => item,

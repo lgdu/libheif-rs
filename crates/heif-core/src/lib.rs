@@ -23,13 +23,14 @@ pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{
     AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedImage,
     DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics,
-    IsoGainMapMetadata, ItemInfo, ItemReference, MasteringDisplayColourVolume, Nclx, OppoGainMap,
-    Orientation, PrimaryImage, PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
+    IsoGainMapMetadata, ItemInfo, ItemReference, MAX_OVERLAY_LAYERS, MasteringDisplayColourVolume,
+    Nclx, OppoGainMap, Orientation, OverlayImage, OverlayLayer, PrimaryImage, PrimaryItem,
+    VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
-    DerivedItem, GridTransform, GridView, ImageCollection, mux_alpha, mux_collection, mux_derived,
-    mux_grid, mux_grid_with_alpha, mux_grid_with_transforms, mux_images, mux_iso_gain_map,
-    mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
-    mux_iso_gain_map_with_alpha, mux_thumbnail,
+    DerivedItem, GridTransform, GridView, ImageCollection, OverlayInput, mux_alpha, mux_collection,
+    mux_derived, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms, mux_images,
+    mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
+    mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha, mux_overlay, mux_thumbnail,
 };
 pub use single::{SingleImage, SingleImageWriter};

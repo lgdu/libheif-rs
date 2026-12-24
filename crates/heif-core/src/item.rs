@@ -11,6 +11,7 @@ mod grid;
 mod hdr;
 mod index;
 mod iso;
+mod overlay;
 pub use derived::{DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;
@@ -22,6 +23,7 @@ pub use hdr::{
 };
 pub use index::{HuaweiGainMap, ImageIndex, ItemInfo, ItemReference};
 pub use iso::{IsoGainMap, IsoGainMapMetadata};
+pub use overlay::{MAX_OVERLAY_LAYERS, OverlayImage, OverlayLayer};
 
 pub(crate) const MAX_ITEMS: usize = 1000;
 // The default libheif limit for ipco is max_children_per_box, while

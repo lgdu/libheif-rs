@@ -7,8 +7,10 @@ use super::{
 };
 use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
 mod derived;
+mod overlay;
 mod transform;
 pub use derived::{DerivedItem, mux_derived};
+pub use overlay::{OverlayInput, mux_overlay};
 pub use transform::GridTransform;
 pub(super) use transform::Transforms;
 
@@ -289,6 +291,10 @@ impl References {
     }
 
     pub(super) fn alpha(&mut self, id: u16, premultiplied: bool) {
+        self.alpha_for(1, id, premultiplied);
+    }
+
+    fn alpha_for(&mut self, color: u16, id: u16, premultiplied: bool) {
         let mut link = |ty, from: u16, to: u16| {
             atom(&mut self.0, ty, |out| {
                 out.extend(from.to_be_bytes());
@@ -296,9 +302,9 @@ impl References {
                 out.extend(to.to_be_bytes());
             });
         };
-        link(b"auxl", id, 1);
+        link(b"auxl", id, color);
         if premultiplied {
-            link(b"prem", 1, id);
+            link(b"prem", color, id);
         }
     }
 }

@@ -11,6 +11,8 @@ mod derived;
 mod gain;
 #[path = "pair/grid.rs"]
 mod grid;
+#[path = "pair/overlay.rs"]
+mod overlay;
 #[path = "pair/relationships.rs"]
 mod relationships;
 

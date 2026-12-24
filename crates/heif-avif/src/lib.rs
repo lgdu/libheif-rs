@@ -18,6 +18,11 @@
 //! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
 //! writes these graphs from compressed single-image files.
 //!
+//! For overlays (`iovl`), [`decode_planar`] returns opaque planar RGB
+//! (G, B, R order, matrix 0). [`OverlayDecoder::compose`] preserves canvas
+//! opacity and respects premultiplied inputs. [`heif_core::mux_overlay`]
+//! places existing coded pictures without re-encoding them.
+//!
 //! [`GridDecoder`] supports native tiles, ordered clean apertures and child
 //! transforms. The `encode` feature adds `encode_grid_planar` and
 //! `encode_grid_planar_with_alpha`. Planar output preserves sample depth,
@@ -70,7 +75,7 @@ mod thumbnail;
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
-pub use grid::{DerivedDecoder, GridDecoder, GridTiling, grid_format};
+pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
@@ -186,6 +191,7 @@ pub fn decode_wide_with_threads(
     threads: u32,
 ) -> Result<WideImage, DecodeError> {
     match rgba::opaque_image(data, None, threads)? {
+        rgba::OpaqueImage::Overlay(d) => d.decode_wide_with_threads(format, threads),
         rgba::OpaqueImage::Derived(d) => d.decode_wide_with_threads(format, threads),
         rgba::OpaqueImage::Grid(g) => {
             let out = grid::render(g, threads, None, grid::Target::Wide(format))?;
@@ -318,6 +324,7 @@ fn rgb(
     timing: Option<&mut native::Timing>,
 ) -> Result<heif_pixels::Output, DecodeError> {
     let item = match rgba::opaque_image(data, id, threads)? {
+        rgba::OpaqueImage::Overlay(d) => return d.rgb(threads, timing),
         rgba::OpaqueImage::Derived(d) => return d.rgb(threads, timing),
         rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
         rgba::OpaqueImage::Coded(item) => item,
@@ -336,12 +343,23 @@ fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
     if !matches!(&ty.major_brand, b"avif" | b"avis")
         && !ty.compatible_brands().any(|b| &b == b"avif")
     {
-        // libheif 1.23.7's batch grid writer can leave the generic MIAF
-        // brands on a grid of AV1 items. Keep this exception scoped to
-        // those grids. A generic HEIF brand alone cannot select a codec.
+        // libheif 1.23.7 can leave generic MIAF brands on grids and
+        // overlays. Accept these only after verifying their AV1 inputs.
         if &ty.major_brand == b"mif1" && ty.compatible_brands().any(|b| &b == b"miaf") {
             let index = ImageIndex::parse(data).map_err(Container)?;
             let id = index.primary_id();
+            if index.item(id).is_some_and(|item| &item.kind == b"iovl") {
+                // Avoid joining fragmented payloads twice just to classify
+                // a file whose only coded images are AV1. In collections
+                // with other codecs, check the primary graph specifically.
+                let av1_only = index.images().any(|i| &i.kind == b"av01")
+                    && index
+                        .images()
+                        .all(|i| matches!(&i.kind, b"av01" | b"grid" | b"iden" | b"iovl"));
+                if av1_only || &index.overlay_image(id).map_err(Container)?.codec() == b"av01" {
+                    return Ok(());
+                }
+            }
             if index.item(id).is_some_and(|item| &item.kind == b"grid") {
                 let mut tiles = index
                     .references()

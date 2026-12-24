@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import (TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
@@ -44,8 +44,8 @@ def option_field(group, owner, name, text, origin):
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
         note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
     if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
-        note = "HEIC Grid 主图、AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，GridDecoder::new(data, false) 按存储坐标读取单层主图网格，DerivedDecoder::new(data, false) 跳过所有层变换并检查原始尺寸能否拼接。缺适用于全部解码入口的统一开关"
-        evidence, check = TILE_READ, "局部验证"
+        note = "HEIC Grid 主图、AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，GridDecoder::new(data, false) 按存储坐标读取单层主图网格，DerivedDecoder::new(data, false) 跳过所有层变换并检查原始尺寸能否拼接。OverlayDecoder::new(data, false) 跳过输入及画布变换。缺适用于全部解码入口的统一开关"
+        evidence, check = TILE_READ + " " + OVERLAY, "局部验证"
     if (owner, name) == ("heif_decoding_options", "convert_hdr_to_8bit"):
         note = "缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16。透明 HDR 另有 decode_hdr_rgba 和 decode_iso_hdr_rgba 输出线性 RGBA16"
     if (owner, name) == ("heif_decoding_options", "num_library_threads"):
@@ -55,12 +55,12 @@ def option_field(group, owner, name, text, origin):
                 "没有等价的选项字段")
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
-                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"
+                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"
                 "固定单线程，未对齐上游 0 的自动策略。HEIC Grid 主图和 AVIF 网格的 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
                 "HDR 合成以线程数限制并发图块，"
                 "每块单独请求一个解码线程。AVIF 独立 RGB10 增益图由 decode_iso_gain_map_rgb10_with_threads 把预算交给 dav1d，单张图片使用 max_frame_delay=1 保留帧内并行。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR)
+                    "crates/heif-heic/tests/decode.rs " + OVERLAY + " " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"

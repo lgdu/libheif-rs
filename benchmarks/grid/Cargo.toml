@@ -27,3 +27,7 @@ path = "hdr.rs"
 [[bin]]
 name = "grid-derived"
 path = "derived.rs"
+
+[[bin]]
+name = "grid-overlay"
+path = "overlay.rs"

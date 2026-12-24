@@ -75,7 +75,7 @@ fn aperture((w, h): Size, left: u32, top: u32, width: u32, height: u32) -> Resul
     {
         return Err(Invalid("grid crop rectangle"));
     }
-    // ispe axes fit 16 bits. Express half-pixel centre offsets exactly.
+    // Axes are bounded by the pixel limit. Express half-pixel centre offsets exactly.
     let dx = (2 * left + width) as i32 - w as i32;
     let dy = (2 * top + height) as i32 - h as i32;
     let mut out = [0; 32];

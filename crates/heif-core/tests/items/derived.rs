@@ -2,9 +2,9 @@
 use super::{atom, offset};
 use heif_core::{DerivedImage, Grid, ImageIndex, ItemError, Orientation};
 
-type Entry<'a> = (&'a [u8; 4], (u16, u16), &'a [u8], Vec<u16>);
+pub(super) type Entry<'a> = (&'a [u8; 4], (u16, u16), &'a [u8], Vec<u16>);
 
-fn link(kind: &[u8; 4], id: u16, inputs: &[u16]) -> Vec<u8> {
+pub(super) fn link(kind: &[u8; 4], id: u16, inputs: &[u16]) -> Vec<u8> {
     let mut references = id.to_be_bytes().to_vec();
     references.extend((inputs.len() as u16).to_be_bytes());
     for target in inputs {
@@ -15,7 +15,7 @@ fn link(kind: &[u8; 4], id: u16, inputs: &[u16]) -> Vec<u8> {
 
 // Single row grids, identity images without locations, and one shared idat.
 // Item 1 is primary and item 2 is a second top-level image.
-fn file(entries: &[Entry<'_>], extra: &[u8], packet: &[u8]) -> Vec<u8> {
+pub(super) fn file(entries: &[Entry<'_>], extra: &[u8], packet: &[u8]) -> Vec<u8> {
     let mut info = Vec::new();
     let mut refs = Vec::new();
     let mut props = Vec::new();
@@ -31,6 +31,10 @@ fn file(entries: &[Entry<'_>], extra: &[u8], packet: &[u8]) -> Vec<u8> {
     props.extend(atom(b"imir", &[&[1]]));
     props.extend(atom(b"colr", &[b"profexample"]));
     props.extend(atom(b"colr", &[b"nclx\0\x01\0\x0d\0\x06\x80"]));
+    props.extend(atom(
+        b"auxC",
+        &[&[0; 4], b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0"],
+    ));
     for (i, &(kind, (w, h), ops, ref inputs)) in entries.iter().enumerate() {
         let id = i as u16 + 1;
         info.extend(atom(
@@ -55,7 +59,7 @@ fn file(entries: &[Entry<'_>], extra: &[u8], packet: &[u8]) -> Vec<u8> {
             ],
         ));
         associations.extend(id.to_be_bytes());
-        associations.extend([ops.len() as u8 + 1, id as u8 + 5]);
+        associations.extend([ops.len() as u8 + 1, id as u8 + 6]);
         associations.extend(ops);
         if kind == b"iden" {
             continue;

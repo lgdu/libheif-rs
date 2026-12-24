@@ -10,6 +10,7 @@ pub(crate) enum OpaqueImage<'a> {
     Coded(PrimaryItem<'a>),
     Grid(heif_core::Grid<'a>),
     Derived(crate::DerivedDecoder<'a>),
+    Overlay(Box<crate::OverlayDecoder<'a>>),
 }
 
 // Independent opaque primaries need no index. Preserve the fast path while
@@ -27,33 +28,31 @@ pub(super) fn opaque_image(
     check_brand(data)?;
     // Single-level grids and coded images retain their original fast path.
     // Resolve an extended graph only for a derived root.
-    let (index, id) = if let Some(id) = id {
-        (ImageIndex::parse(data).map_err(Container)?, id)
-    } else {
-        let original = PrimaryImage::parse(data);
-        match original {
+    let mut fallback = None;
+    if id.is_none() {
+        match PrimaryImage::parse(data) {
             Ok(PrimaryImage::Grid(g)) => return Ok(OpaqueImage::Grid(g)),
-            Ok(PrimaryImage::Coded(item)) if &item.kind != b"iden" => {
+            Ok(PrimaryImage::Coded(item)) if !matches!(&item.kind, b"iden" | b"iovl") => {
                 return Ok(OpaqueImage::Coded(if item.has_auxiliary {
                     check_opaque(&ImageIndex::parse(data).map_err(Container)?, item)?
                 } else {
                     item
                 }));
             }
-            result => {
-                let index = ImageIndex::parse(data).map_err(Container)?;
-                if let Some(d) = crate::DerivedDecoder::selected(&index, index.primary_id())? {
-                    return Ok(OpaqueImage::Derived(d));
-                }
-                return Err(result
-                    .err()
-                    .map(Container)
-                    .unwrap_or(Invalid("derived image")));
-            }
+            Ok(_) => (),
+            Err(error) => fallback = Some(error),
         }
-    };
+    }
+    let index = ImageIndex::parse(data).map_err(Container)?;
+    let id = id.unwrap_or(index.primary_id());
+    if let Some(d) = crate::OverlayDecoder::selected(&index, id)? {
+        return Ok(OpaqueImage::Overlay(Box::new(d)));
+    }
     if let Some(d) = crate::DerivedDecoder::selected(&index, id)? {
         return Ok(OpaqueImage::Derived(d));
+    }
+    if let Some(error) = fallback {
+        return Err(Container(error));
     }
     if id == index.primary_id() && index.item(id).is_some_and(|i| &i.kind == b"grid") {
         return Ok(OpaqueImage::Grid(index.grid().map_err(Container)?));
@@ -156,6 +155,9 @@ fn packed_rgba(
 ) -> Result<RgbaImage, DecodeError> {
     let index = alpha_index(data, threads)?;
     let mut timing = timing;
+    if let Some(d) = crate::OverlayDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
+        return d.rgba(crate::CompositeMode::Libheif, threads, timing);
+    }
     if let Some(d) = crate::DerivedDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
         let native = crate::grid::chroma::Native::new(d.run(threads, timing)?);
         if native.view().format().bit_depth() != 8 {
@@ -517,6 +519,9 @@ fn wide_rgba(
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
     let index = alpha_index(data, threads)?;
+    if let Some(d) = crate::OverlayDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
+        return Ok((d.decode_wide_with_threads(format, threads)?, false));
+    }
     if let Some(d) = crate::DerivedDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
         return Ok((d.decode_wide_with_threads(format, threads)?, false));
     }

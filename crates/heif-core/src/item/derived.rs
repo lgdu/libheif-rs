@@ -75,6 +75,16 @@ impl<'a> ImageIndex<'a> {
         if !root.is_top_level() || !matches!(&root.kind, b"grid" | b"iden") {
             return Err(Error::Unsupported("derived image root"));
         }
+        Ok(self.derived_subtree(id, MAX_ITEM_BYTES)?.0)
+    }
+
+    // An overlay may use a hidden grid or identity as a direct input.
+    // Its parent still needs the full expanded cost, including shared inputs.
+    pub(super) fn derived_subtree(
+        &self,
+        id: u32,
+        mut bytes: usize,
+    ) -> Result<(DerivedImage<'a>, Work)> {
         let mut graph = DerivedImage {
             nodes: Vec::new(),
             by_id: Vec::new(),
@@ -124,7 +134,6 @@ impl<'a> ImageIndex<'a> {
             }
             Ok(())
         })?;
-        let mut bytes = MAX_ITEM_BYTES;
         let mut located = [false; MAX_ITEMS];
         visit_locations(self.meta, |id, location| {
             if let Some(i) = graph.position(id as u32) {
@@ -145,8 +154,8 @@ impl<'a> ImageIndex<'a> {
             }
             Ok(())
         })?;
-        graph.validate()?;
-        Ok(graph)
+        let work = graph.validate()?;
+        Ok((graph, work))
     }
 
     fn visit_derived(
@@ -217,8 +226,8 @@ impl<'a> ImageIndex<'a> {
 
 // Costs of one full decode of a subtree. Charge the whole subtree every
 // time it is referenced, including when reached via a deeper path.
-#[derive(Default)]
-struct Work {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Work {
     depth: usize,
     transforms: usize,
     visits: usize,
@@ -226,8 +235,49 @@ struct Work {
     pixels: u64,
 }
 
+impl Work {
+    pub(super) fn new(node: &DerivedNode<'_>) -> Self {
+        let item = &node.item;
+        Self {
+            depth: 0,
+            transforms: 0,
+            visits: 1,
+            bytes: item.data.len() as u64,
+            pixels: u64::from(item.width) * u64::from(item.height),
+        }
+    }
+
+    pub(super) fn remaining_bytes(self) -> usize {
+        MAX_ITEM_BYTES - self.bytes as usize
+    }
+
+    pub(super) fn include(&mut self, child: Self) -> Result<()> {
+        self.depth = self.depth.max(1 + child.depth);
+        self.transforms = self.transforms.max(child.transforms);
+        self.visits += child.visits;
+        self.bytes += child.bytes;
+        self.pixels += child.pixels;
+        if self.depth > MAX_DERIVED_DEPTH
+            || self.visits > MAX_ITEMS
+            || self.bytes > MAX_ITEM_BYTES as u64
+            || self.pixels > MAX_DERIVED_WORK
+        {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply(&mut self, node: &DerivedNode<'_>) -> Result<()> {
+        self.transforms += node.orientation.len() + usize::from(node.item.clean_aperture.is_some());
+        if self.transforms > MAX_DERIVED_TRANSFORMS {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+}
+
 impl DerivedImage<'_> {
-    fn validate(&mut self) -> Result<()> {
+    fn validate(&mut self) -> Result<Work> {
         let mut costs: Vec<Work> = Vec::new();
         costs
             .try_reserve_exact(self.nodes.len())
@@ -241,12 +291,7 @@ impl DerivedImage<'_> {
             if &item.kind != b"iden" && item.data.is_empty() {
                 return Err(Error::Missing("derived item data"));
             }
-            let mut cost = Work {
-                visits: 1,
-                bytes: item.data.len() as u64,
-                pixels: u64::from(item.width) * u64::from(item.height),
-                ..Work::default()
-            };
+            let mut cost = Work::new(node);
             let mut common = None;
             for id in &node.inputs {
                 let pos = self
@@ -259,22 +304,9 @@ impl DerivedImage<'_> {
                 {
                     return Err(Error::Invalid("inconsistent derived tile dimensions"));
                 }
-                let input = &costs[pos];
-                cost.depth = cost.depth.max(1 + input.depth);
-                cost.transforms = cost.transforms.max(input.transforms);
-                cost.visits += input.visits;
-                cost.bytes += input.bytes;
-                cost.pixels += input.pixels;
+                cost.include(costs[pos])?;
             }
-            cost.transforms += node.orientation.len() + usize::from(item.clean_aperture.is_some());
-            if cost.depth > MAX_DERIVED_DEPTH
-                || cost.transforms > MAX_DERIVED_TRANSFORMS
-                || cost.visits > MAX_ITEMS
-                || cost.bytes > MAX_ITEM_BYTES as u64
-                || cost.pixels > MAX_DERIVED_WORK
-            {
-                return Err(Error::Limit);
-            }
+            cost.apply(node)?;
             costs.push(cost);
             if let Some((w, h)) = common {
                 if &item.kind == b"iden" {
@@ -294,6 +326,6 @@ impl DerivedImage<'_> {
                 }
             }
         }
-        Ok(())
+        costs.pop().ok_or(Error::Missing("derived root"))
     }
 }

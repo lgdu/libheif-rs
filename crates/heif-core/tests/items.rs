@@ -289,6 +289,9 @@ mod grid;
 #[path = "items/derived.rs"]
 mod derived;
 
+#[path = "items/overlay.rs"]
+mod overlay;
+
 #[path = "items/gain.rs"]
 mod gain;
 

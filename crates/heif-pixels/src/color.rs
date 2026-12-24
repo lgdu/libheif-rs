@@ -32,7 +32,7 @@ pub(super) fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
     Ok(from_luma(kr, kb))
 }
 
-fn from_luma(kr: f32, kb: f32) -> [f32; 4] {
+pub(super) fn from_luma(kr: f32, kb: f32) -> [f32; 4] {
     [
         2.0 * (1.0 - kr),
         2.0 * kb * (1.0 - kb) / (kb + kr - 1.0),

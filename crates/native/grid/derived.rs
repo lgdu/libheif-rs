@@ -2,7 +2,6 @@
 //! Resolve the graph once. Decode only the subtree needed for each request.
 use super::{
     DecodeError::Container, GridTiling, Invalid, Result, Target, Transform, Unsupported, planar,
-    with_tile,
 };
 use crate::{Image, PlanarImage, WideFormat, WideImage, check_brand, native::Timing};
 use heif_core::{DerivedImage, DerivedNode, ImageIndex};
@@ -68,7 +67,7 @@ impl<'a> DerivedDecoder<'a> {
         Self::from_graph(index.derived_image(id).map_err(Container)?, true).map(Some)
     }
 
-    fn from_graph(graph: DerivedImage<'a>, process: bool) -> Result<Self> {
+    pub(super) fn from_graph(graph: DerivedImage<'a>, process: bool) -> Result<Self> {
         let mut layouts = BTreeMap::<u32, Layout>::new();
         // Children precede parents. Only item metadata is inspected here,
         // so a broken packet in an unused branch cannot spoil a tile read.
@@ -212,13 +211,7 @@ impl<'a> DerivedDecoder<'a> {
             b"grid" | b"iden" => {
                 self.render(n.inputs[selected.unwrap_or(0)], None, threads, timing)?
             }
-            _ => {
-                let mut coded = item.coded_view();
-                if self.process && item.has_transform {
-                    coded.color = None;
-                }
-                with_tile(&coded, threads, timing, |pic| pic.view().to_planar())??
-            }
+            _ => planar::coded(n, self.process, threads, timing)?,
         };
         if item.pixel_depths.is_some_and(|d| {
             d.len() != image.format.plane_count()

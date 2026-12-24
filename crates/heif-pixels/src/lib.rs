@@ -14,6 +14,8 @@ pub use encode::{
     rgba_to_alpha, rgba_to_gbr, valid_ten, valid_twelve,
 };
 mod i420;
+mod overlay;
+pub use overlay::OverlayCanvas;
 mod region;
 mod sampling;
 mod scale;
