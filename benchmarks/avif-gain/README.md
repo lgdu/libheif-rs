@@ -104,20 +104,29 @@ python3 benchmarks/avif-gain/sequence.py --work "$GAIN_WORK" \
 ```
 
 The [track inventory](../../docs/avif-tracks.csv) covers all eleven `avis`
-paths. The [frame report](../../docs/avif-sequence.csv) lists one row per
-sample of two distinct complete timelines. The workers require exactly 95
-Chimera frames and five colors frames followed by end of sequence. Check
-integer PTS, duration, raw sample bytes and native YUV420 rows without
-padding. Rust runs with one and four threads. libavif supplies explicit
-PTS and duration. Accumulate libheif's track durations to recover PTS.
+paths. The [frame report](../../docs/avif-sequence.csv) uses one row per
+path and frame in the first pass, including both copies of Chimera and
+alpha_video. Ten inputs produce 313 frames in full. The negative control
+produces a matching first frame, then all three readers fail on a hidden-only
+alpha sample. The Rust iterator must stop after this error.
 
+Compare the original color sample bytes, lengths and durations with libheif
+even for the split-tile stream. Check integer PTS and durations, every visible
+YUV row and the end of the stream at one and four Rust threads. libavif
+reports PTS directly. Accumulate libheif durations in media ticks. Compare
+native alpha and depth with libheif, and full-range alpha with libavif.
+The latter exposes only the color picture for the depth file.
 The Android Chimera file lacks `pitm`. Verify the libheif open failure,
 compare its pictures directly with libavif and require the full sample
 stream to match the Netflix file used for the three-way comparison.
-A separate libheif-generated 64×64 AV1 clip checks variable frame durations
-of 100, 250 and 400 ticks. The replay also checks seven multi-track
-rejections and the stop after one valid frame in a split-picture file.
-The primary-image totals are independent of these track results.
+
+Replay each of the three complete infinite loops twice with libheif and
+Rust and compare each pass to libavif's single pass. Generate two 64×64
+variable-rate AV1 sequences with libheif using 100, 250 and 400 ticks per
+frame. The second has a finite three-play edit. Request up to four plays
+and verify the natural stop after nine frames. These synthetic clips,
+extra passes and the independent primary-image replay are excluded from
+the 314 output rows.
 
 ## Independent libavif readback
 

@@ -70,11 +70,11 @@ fn planar(data: &[u8], args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-fn sequence(data: &[u8], mode: &str) -> Result<(), Error> {
+fn sequence(data: &[u8], mode: &str, passes: u32) -> Result<(), Error> {
     let mut out = io::stdout().lock();
     let packets = mode == "packets";
     let threads = if packets { 1 } else { mode.parse()? };
-    let mut decoder = heif_avif::SequenceDecoder::with_threads(data, threads)?;
+    let mut decoder = heif_avif::SequenceDecoder::with_playback(data, threads, passes)?;
     let track = decoder.track();
     writeln!(
         out,
@@ -107,24 +107,77 @@ fn sequence(data: &[u8], mode: &str) -> Result<(), Error> {
             out.write_all(sample.bytes)?;
         }
     } else {
+        let plays = match track.plays {
+            heif_core::SequencePlays::Infinite => 0,
+            heif_core::SequencePlays::Finite(n) => n,
+        };
+        writeln!(
+            out,
+            "{} {} {} {} {}",
+            plays,
+            track.alpha_track().map_or(0, |t| t.id),
+            track.depth_track().map_or(0, |t| t.id),
+            track.audio_track_ids().len(),
+            track.track_duration
+        )?;
         let count = track.samples().len();
-        for i in 0..count {
-            let frame = decoder.next().ok_or("premature end")??;
-            if frame.index != i {
-                return Err("frame order".into());
+        let loops = if plays == 0 {
+            passes
+        } else {
+            u64::from(passes).min(plays) as u32
+        };
+        for pass in 0..loops {
+            for i in 0..count {
+                let mut frame = match decoder.next().ok_or("premature end")? {
+                    Ok(frame) => frame,
+                    Err(e) => {
+                        if decoder.next().is_some() {
+                            return Err("decoder continued after error".into());
+                        }
+                        return Err(e.into());
+                    }
+                };
+                if (frame.play_index, frame.index) != (pass, i) {
+                    return Err("frame order".into());
+                }
+                let image = &frame.image;
+                writeln!(
+                    out,
+                    "{} {} {} {} {} {} {} {} {}",
+                    frame.pts,
+                    frame.duration,
+                    image.width,
+                    image.height,
+                    image.format.bit_depth(),
+                    image.format.chroma_id(),
+                    frame.alpha.as_ref().map_or(0, |p| p.format.bit_depth()),
+                    frame.depth.as_ref().map_or(0, |p| p.format.bit_depth()),
+                    u8::from(
+                        frame
+                            .alpha
+                            .as_ref()
+                            .is_some_and(|p| p.source_color.full_range)
+                    )
+                )?;
+                out.write_all(&image.bytes)?;
+                for plane in [&frame.alpha, &frame.depth].into_iter().flatten() {
+                    if plane.format.plane_count() != 1
+                        || plane.width != image.width
+                        || plane.height != image.height
+                    {
+                        return Err("unexpected auxiliary format".into());
+                    }
+                    out.write_all(&plane.bytes)?;
+                }
+                if frame
+                    .alpha
+                    .as_ref()
+                    .is_some_and(|a| !a.source_color.full_range)
+                {
+                    frame.expand_alpha_to_full_range()?;
+                    out.write_all(&frame.alpha.as_ref().unwrap().bytes)?;
+                }
             }
-            let image = frame.image;
-            writeln!(
-                out,
-                "{} {} {} {} {} {}",
-                frame.pts,
-                frame.duration,
-                image.width,
-                image.height,
-                image.format.bit_depth(),
-                image.format.chroma_id()
-            )?;
-            out.write_all(&image.bytes)?;
         }
         if decoder.next().is_some() || decoder.next().is_some() {
             return Err("unexpected frame after end".into());
@@ -146,10 +199,11 @@ fn run() -> Result<(), Error> {
     if args.peek().is_some_and(|arg| arg == "--sequence") {
         args.next();
         let mode = args.next().ok_or("missing sequence mode")?;
-        if args.next().is_some() {
-            return Err("extra argument".into());
+        let passes = args.next().map(|arg| arg.parse()).transpose()?.unwrap_or(1);
+        if !(1..=4).contains(&passes) || args.next().is_some() {
+            return Err("invalid sequence arguments".into());
         }
-        return sequence(&data, &mode);
+        return sequence(&data, &mode, passes);
     }
     if args.peek().is_some_and(|arg| arg == "--yuv") {
         return planar(&data, &args.skip(1).collect::<Vec<_>>());

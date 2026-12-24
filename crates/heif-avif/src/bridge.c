@@ -265,6 +265,7 @@ int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t pref
     Dav1dPicture picture = {0}, extra = {0};
     int status = dav1d_get_picture(ctx, &picture);
     if (status == DAV1D_ERR(EAGAIN)) status = dav1d_get_picture(ctx, &picture);
+    if (status == DAV1D_ERR(EAGAIN)) return 5;
     if (status < 0) return -1;
     const int layout = picture_layout(&picture);
     // Inter and show_existing_frame pictures are valid here. Reject

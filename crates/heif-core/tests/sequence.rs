@@ -122,3 +122,75 @@ fn config_cannot_supply_a_display_picture() {
         assert!(AvifTrack::parse(&fixture::file([b"a"; 3], &config, false, true)).is_err());
     }
 }
+
+#[test]
+fn auxiliary_tracks_bind_by_id_with_rationally_equal_timelines() {
+    use heif_core::AvifTrackKind;
+    let base = fixture::file([b"a"; 3], CONFIG, false, false);
+    let alpha = fixture::aux(base, 8, "alpha", [b"b"; 3]);
+    let mut file = fixture::aux(alpha, 4, "depth", [b"c"; 3]);
+    // Same PTS and durations, but the first auxiliary uses twice the timescale.
+    for (name, field, n) in [
+        (b"mdhd", 3, 22),
+        (b"mdhd", 4, 22),
+        (b"stts", 3, 6),
+        (b"stts", 5, 10),
+    ] {
+        change(&mut file, name, field, n);
+    }
+    let main = AvifTrack::parse(&file).unwrap();
+    assert_eq!(main.kind, AvifTrackKind::Picture);
+    assert_eq!(main.id, 2);
+    let a = main.alpha_track().unwrap();
+    let z = main.depth_track().unwrap();
+    assert_eq!((a.id, a.kind), (8, AvifTrackKind::Alpha { master: 2 }));
+    assert_eq!((z.id, z.kind), (4, AvifTrackKind::Depth { master: 2 }));
+    assert_eq!((a.samples()[1].pts, z.samples()[1].pts), (3, 6));
+    assert_eq!(a.samples()[0].bytes, b"b");
+    assert_eq!(z.samples()[0].bytes, b"c");
+    assert!(main.audio_track_ids().is_empty());
+    change(&mut file, b"stts", 3, 7);
+    change(&mut file, b"stts", 5, 8);
+    assert!(matches!(
+        AvifTrack::parse(&file),
+        Err(ItemError::Invalid("auxiliary reference or timing"))
+    ));
+}
+
+#[test]
+fn ambiguous_and_dangling_auxiliaries_never_become_opaque() {
+    let base = fixture::file([b"a"; 3], CONFIG, false, false);
+    let mut file = fixture::aux(base.clone(), 3, "alpha", [b"b"; 3]);
+    for extra in [
+        fixture::aux(file.clone(), 4, "alpha", [b"c"; 3]),
+        fixture::aux(base.clone(), 2, "depth", [b"c"; 3]),
+        fixture::aux(base, 4, "unknown", [b"c"; 3]),
+    ] {
+        assert!(AvifTrack::parse(&extra).is_err());
+    }
+    for id in [0, 3, 55] {
+        change(&mut file, b"auxl", 0, id);
+        assert!(AvifTrack::parse(&file).is_err());
+    }
+}
+
+#[test]
+fn repeat_edits_are_bounded_and_do_not_expand_the_index() {
+    use heif_core::SequencePlays;
+    let mut file = fixture::file([b"a"; 3], CONFIG, false, false);
+    for (length, expected) in [
+        (3000, SequencePlays::Finite(3)),
+        (u32::MAX, SequencePlays::Infinite),
+    ] {
+        fixture::repeat(&mut file, length);
+        let t = AvifTrack::parse(&file).unwrap();
+        assert_eq!(t.plays, expected);
+        assert_eq!(t.samples().len(), 3);
+        assert_eq!(t.duration, 11);
+    }
+    fixture::repeat(&mut file, 2500);
+    assert!(AvifTrack::parse(&file).is_err());
+    fixture::repeat(&mut file, u32::MAX);
+    change(&mut file, b"elst", 2, 0);
+    assert!(AvifTrack::parse(&file).is_err());
+}

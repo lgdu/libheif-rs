@@ -84,3 +84,96 @@ fn thread_budget_and_track_format_are_checked() {
     ));
     assert!(decoder.next().is_none());
 }
+
+// The same synthetic 16×16 monochrome picture used by av1_items.rs.
+const MONO: &[u8] = &[
+    0x12, 0, 0x0a, 5, 0x18, 0x0c, 0xff, 0xdb, 0x54, 0x32, 7, 0x18, 0, 0, 1, 0x40, 4, 0x0c,
+];
+
+#[test]
+fn loops_restart_all_contexts_and_stop_at_the_requested_bound() {
+    let file = fixture::file([A, B, C], CONFIG, false, false);
+    let file = fixture::aux(file, 8, "depth", [MONO; 3]);
+    let mut file = fixture::aux(file, 7, "alpha", [MONO; 3]);
+    assert!(SequenceDecoder::with_playback(&file, 1, 0).is_err());
+    for (length, limit, passes) in [
+        (1000, 2, 1),
+        (3000, 4, 3),
+        (u32::MAX, 1, 1),
+        (u32::MAX, 2, 2),
+    ] {
+        fixture::repeat(&mut file, length);
+        let mut decoder = SequenceDecoder::with_playback(&file, 4, limit).unwrap();
+        for pass in 0..passes {
+            for (index, pts) in [0, 3, 6].into_iter().enumerate() {
+                let f = decoder.next().unwrap().unwrap();
+                assert_eq!(
+                    (f.play_index, f.index, f.pts),
+                    (pass, index, 11 * u64::from(pass) + pts)
+                );
+                assert_eq!(f.image.bytes[0], [60, 100, 155][index]);
+                let a = f.alpha.unwrap();
+                assert_eq!(a.format, Format::I400);
+                assert_eq!(a.bytes, f.depth.unwrap().bytes);
+            }
+        }
+        assert!(decoder.next().is_none());
+    }
+    assert_eq!(SequenceDecoder::new(&file).unwrap().count(), 3);
+}
+
+#[test]
+fn missing_coverage_never_reuses_the_previous_picture_or_restarts() {
+    let mut file = fixture::aux(
+        fixture::file([A, B, C], CONFIG, false, false),
+        7,
+        "alpha",
+        [MONO, &[18, 0], MONO],
+    );
+    fixture::repeat(&mut file, u32::MAX);
+    let mut decoder = SequenceDecoder::with_playback(&file, 1, 2).unwrap();
+    assert!(decoder.next().unwrap().unwrap().alpha.is_some());
+    assert!(matches!(
+        decoder.next(),
+        Some(Err(DecodeError::Invalid("missing alpha picture")))
+    ));
+    assert!(decoder.next().is_none() && decoder.next().is_none());
+}
+
+#[test]
+fn expanding_alpha_is_opt_in_and_idempotent() {
+    let file = fixture::aux(
+        fixture::file([A, B, C], CONFIG, false, false),
+        7,
+        "alpha",
+        [MONO; 3],
+    );
+    let mut frame = SequenceDecoder::new(&file)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    for format in [Format::I400, Format::I400p10, Format::I400p12] {
+        let a = frame.alpha.as_mut().unwrap();
+        a.source_color.full_range = false;
+        a.format = format;
+        let bits = format.bit_depth();
+        let pack = |codes: [u16; 4]| -> Vec<u8> {
+            if bits == 8 {
+                codes.map(|n| n as u8).repeat(64)
+            } else {
+                codes
+                    .iter()
+                    .flat_map(|n| n.to_le_bytes())
+                    .collect::<Vec<_>>()
+                    .repeat(64)
+            }
+        };
+        let max = (1 << bits) - 1;
+        a.bytes = pack([0, 16 << (bits - 8), 235 << (bits - 8), max]);
+        for _ in 0..2 {
+            frame.expand_alpha_to_full_range().unwrap();
+            assert_eq!(frame.alpha.as_ref().unwrap().bytes, pack([0, 0, max, max]));
+        }
+    }
+}

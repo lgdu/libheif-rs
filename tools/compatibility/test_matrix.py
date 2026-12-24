@@ -890,19 +890,27 @@ class MatrixTests(unittest.TestCase):
 
     def test_avif_sequence_evidence_and_boundaries(self):
         features = {r.name: r for r in self.tables["features"]}
-        for name in ("轨道和时基", "原始样本", "逐帧解码"):
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
             for path in ("docs/avif-sequence.csv", "docs/avif-tracks.csv",
                          "benchmarks/avif-gain/sequence.py", "crates/heif-core/tests/sequence.rs"):
                 self.assertIn(path, row.evidence.split())
-        for text in ("95 帧", "Android", "libavif", "缺透明轨"):
+        for text in ("95 帧", "Android", "libavif", "107 帧 Alpha", "5 帧深度", "三方报错"):
             self.assertIn(text, features["逐帧解码"].gap)
-        for name in ("序列编码", "轨道引用", "元数据轨道"):
+        self.assertIn("tref/auxl", features["轨道引用"].gap)
+        self.assertIn("315 个颜色样本", features["原始样本"].gap)
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        edits = options["ignore_sequence_editlist"]
+        self.assertEqual((edits.implementation, edits.verification), ("部分实现", "局部验证"))
+        self.assertIn("with_playback", edits.gap)
+        for name in ("序列编码", "元数据轨道"):
             self.assertEqual(features[name].implementation, "未实现")
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_track_decode_next_image", "heif_image_get_duration",
-                     "heif_track_get_timescale", "heif_raw_sequence_sample_get_data"):
+                     "heif_track_get_timescale", "heif_raw_sequence_sample_get_data",
+                     "heif_track_get_number_of_repetitions", "heif_track_has_alpha_channel",
+                     "heif_track_get_auxiliary_info_type", "heif_track_get_references_from_track"):
             self.assertEqual(api[name].implementation, "未实现")
             self.assertIn("docs/avif-sequence.csv", api[name].evidence.split())
         cases = {r.origin:r for r in self.tables["test-cases"]}

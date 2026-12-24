@@ -40,6 +40,8 @@ mod libavif;
 mod transformed;
 #[cfg(heif_av1)]
 pub use libavif::decode_iso_hdr_rgba_libavif;
+#[cfg(heif_av1)]
+pub(crate) use libavif::full_alpha;
 mod precise;
 mod rgb;
 #[cfg(heif_av1)]

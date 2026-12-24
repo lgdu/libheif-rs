@@ -11,7 +11,7 @@ from catalog import (AVIF_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, 
 def option_field(group, owner, name, text, origin):
     item = "crates/heif-core/src/item.rs"
     fixed = {
-        "max_sequence_frames": ("AvifTrack 限 1,000,000 个样本，每个样本对应一帧", "crates/heif-core/src/sequence.rs"),
+        "max_sequence_frames": ("AvifTrack 每条视觉轨限 1,000,000 个物理样本，循环不复制索引", "crates/heif-core/src/sequence.rs"),
         "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
@@ -55,7 +55,8 @@ def option_field(group, owner, name, text, origin):
                 "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 与两种格式的 decode_iso_hdr_rgba_with_options 通过 IsoHdrOptions.threads 设置预算，"
                 "没有等价的选项字段")
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
-        note = "AvifTrack 仅接受无编辑或单条全长等速编辑，未提供忽略编辑列表的开关"
+        note = "SequenceDecoder::new 和 with_threads 仅读一次物理媒体，with_playback 按全长等速编辑循环并限制轮数。解析时仍拒绝复杂编辑"
+        evidence, check = AVIF_SEQUENCE, "局部验证"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
                 "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。SequenceDecoder::with_threads 复用 dav1d 上下文，限定帧内并行。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"

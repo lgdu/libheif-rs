@@ -4,11 +4,16 @@ use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
+mod packets;
+mod tracks;
+pub use tracks::{AvifTrackKind, SequencePlays};
+
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;
 
-/// One compressed temporal unit, in presentation order. Times are integer
-/// media ticks. The sync flag is the container's declaration, not a seek API.
+/// One unmodified container sample in presentation order. Times are integer
+/// media ticks. The sync flag is the container's declaration. A tiled frame
+/// can span two samples. See [AvifTrack::decoder_input] for AV1 packetization.
 #[derive(Clone, Copy, Debug)]
 pub struct AvifSample<'a> {
     pub bytes: &'a [u8],
@@ -17,27 +22,39 @@ pub struct AvifSample<'a> {
     pub is_sync: bool,
 }
 
-/// One enabled, self-contained AV1 picture track. The movie and track use
+/// One enabled, self-contained AV1 visual track. The movie and track use
 /// distinct clocks. Use `timescale` for sample PTS and duration.
 #[derive(Debug)]
 pub struct AvifTrack<'a> {
     pub id: u32,
+    pub kind: AvifTrackKind,
+    /// Number of full passes, including the initial one.
+    pub plays: SequencePlays,
+    /// Presentation length in movie ticks, including repetitions.
+    /// Indefinite lengths use u64::MAX.
+    pub track_duration: u64,
     pub width: u32,
     pub height: u32,
     pub movie_timescale: u32,
+    /// Movie ticks, with u64::MAX for the indefinite-duration sentinel.
     pub movie_duration: u64,
+    /// Media ticks per second.
     pub timescale: u32,
+    /// One complete pass, in media ticks, independent of repeated edits.
     pub duration: u64,
     pub av1_config: &'a [u8],
     pub color: Option<Nclx>,
     samples: Vec<AvifSample<'a>>,
+    alpha: Option<Box<Self>>,
+    depth: Option<Box<Self>>,
+    audio_ids: Vec<u32>,
 }
 
 impl<'a> AvifTrack<'a> {
-    /// Parse the `avis` track without selecting a primary item. Only a
-    /// single `pict` track with one `av01` description, square pixels and
-    /// no timeline or display transformation is supported. All sample
-    /// ranges are checked before the index is returned.
+    /// Select the unique enabled `pict` track independently of the still
+    /// primary. Bind synchronized alpha and depth tracks by `auxl` and
+    /// `auxi`. Audio is identified but not read. Each visual track needs a
+    /// single `av01` description and a whole, unit-rate media timeline.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {
@@ -63,50 +80,22 @@ impl<'a> AvifTrack<'a> {
             }
         }
         let moov = movie.ok_or(Error::Missing("moov"))?;
-        let (movie_timescale, movie_duration) = clock(required(moov, b"mvhd")?, true)?;
-        let trak = required(moov, b"trak")?;
-        let (id, length, width, height) = track_header(required(trak, b"tkhd")?)?;
-        if length != movie_duration {
-            return Err(Error::Unsupported("track and movie duration"));
-        }
-        if let Some(edts) = optional(trak, b"edts")? {
-            identity_edit(required(edts, b"elst")?, length)?;
-        }
-        let mdia = required(trak, b"mdia")?;
-        let (timescale, duration) = clock(required(mdia, b"mdhd")?, false)?;
-        // Rounding to the movie clock can move the end by less than a tick.
-        if (u128::from(duration) * u128::from(movie_timescale))
-            .abs_diff(u128::from(length) * u128::from(timescale))
-            >= u128::from(timescale)
-        {
-            return Err(Error::Invalid("track duration"));
-        }
-        let mut handler = full(required(mdia, b"hdlr")?)?;
-        handler.take(4)?;
-        if &handler.fourcc()? != b"pict" {
-            return Err(Error::Unsupported("sequence handler"));
-        }
-        handler.take(12)?;
-        let minf = required(mdia, b"minf")?;
-        let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
-        if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
-            return Err(Error::Unsupported("external media"));
-        }
-        let table = required(minf, b"stbl")?;
-        let (av1_config, color) = description(required(table, b"stsd")?, width, height)?;
-        let samples = index(file, &media, table, duration)?;
-        Ok(Self {
-            id,
-            width,
-            height,
-            movie_timescale,
-            movie_duration,
-            timescale,
-            duration,
-            av1_config,
-            color,
-            samples,
-        })
+        tracks::select(file, moov, &media)
+    }
+
+    /// The monochrome coverage track, if present.
+    pub fn alpha_track(&self) -> Option<&Self> {
+        self.alpha.as_deref()
+    }
+
+    /// The independent depth track. Its samples are not opacity values.
+    pub fn depth_track(&self) -> Option<&Self> {
+        self.depth.as_deref()
+    }
+
+    /// Coexisting audio tracks. No audio payloads are resolved.
+    pub fn audio_track_ids(&self) -> &[u32] {
+        &self.audio_ids
     }
 
     /// Borrow the validated index. Compressed sample data stays in the file.
@@ -129,16 +118,11 @@ fn optional<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<Option<&'a [u8]>> {
     for entry in Boxes::new(data) {
         let b = entry?;
         match &b.kind {
-            b"mvex" | b"tref" | b"ctts" | b"cslg" | b"stz2" | b"sinf" | b"senc" | b"clap"
-            | b"irot" | b"imir" | b"auxi" => {
+            b"mvex" | b"ctts" | b"cslg" | b"stz2" | b"sinf" | b"senc" | b"clap" | b"irot"
+            | b"imir" => {
                 return Err(Error::Unsupported("sequence transformation or dependency"));
             }
-            k if k == kind => {
-                if k == b"trak" && found.is_some() {
-                    return Err(Error::Unsupported("multiple sequence tracks"));
-                }
-                set(&mut found, b.payload)?;
-            }
+            k if k == kind => set(&mut found, b.payload)?,
             _ => {}
         }
     }
@@ -186,7 +170,7 @@ fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
     let (version, _) = r.full(1, 0)?;
     r.take(if version == 1 { 16 } else { 8 })?;
     let scale = r.uint(4)? as u32;
-    let duration = ticks(&mut r, version)?;
+    let duration = tracks::length(&mut r, version)?;
     if scale == 0 || duration == 0 {
         return Err(Error::Invalid("sequence clock"));
     }
@@ -204,41 +188,13 @@ fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
     Ok((scale, duration))
 }
 
-fn track_header(data: &[u8]) -> Result<(u32, u64, u32, u32)> {
-    let mut r = Reader(data);
-    let (version, flags) = r.full(1, 7)?;
-    r.take(if version == 1 { 16 } else { 8 })?;
-    let id = r.uint(4)? as u32;
-    if id == 0 || flags & 1 == 0 {
-        return Err(Error::Unsupported("missing or disabled track"));
-    }
-    r.take(4)?;
-    let duration = ticks(&mut r, version)?;
-    r.take(16)?;
-    identity(&mut r)?;
-    let w = r.uint(4)? as u32;
-    let h = r.uint(4)? as u32;
-    r.end()?;
-    if w == 0 || h == 0 || (w | h) & 65535 != 0 {
-        return Err(Error::Unsupported("track dimensions"));
-    }
-    Ok((id, duration, w >> 16, h >> 16))
+struct Description<'a> {
+    config: &'a [u8],
+    color: Option<Nclx>,
+    aux_type: Option<&'a [u8]>,
 }
 
-fn identity_edit(data: &[u8], length: u64) -> Result<()> {
-    let mut r = Reader(data);
-    let (v, _) = r.full(1, 0)?;
-    if r.uint(4)? != 1
-        || ticks(&mut r, v)? != length
-        || ticks(&mut r, v)? != 0
-        || r.uint(4)? != 65536
-    {
-        return Err(Error::Unsupported("edit list"));
-    }
-    r.end()
-}
-
-fn description(data: &[u8], width: u32, height: u32) -> Result<(&[u8], Option<Nclx>)> {
+fn description(data: &[u8], width: u32, height: u32) -> Result<Description<'_>> {
     let mut r = full(data)?;
     if r.uint(4)? != 1 {
         return Err(Error::Unsupported("multiple sample descriptions"));
@@ -286,7 +242,15 @@ fn description(data: &[u8], width: u32, height: u32) -> Result<(&[u8], Option<Nc
     } else {
         None
     };
-    Ok((config, color))
+    let aux_type = optional(entry.0, b"auxi")?
+        .map(full)
+        .transpose()?
+        .map(|r| r.0);
+    Ok(Description {
+        config,
+        color,
+        aux_type,
+    })
 }
 
 // Config OBUs precede the first sample. Never let an embedded picture in
@@ -295,30 +259,11 @@ fn config_obus(bytes: &[u8]) -> Result<()> {
     let mut r = Reader(bytes);
     let mut sequence = false;
     while !r.0.is_empty() {
-        let header = r.uint(1)?;
-        if header & 0x83 != 2 {
-            return Err(Error::Invalid("config OBU header"));
-        }
-        match header >> 3 {
+        match packets::obu(&mut r)?.0 {
             1 if !sequence => sequence = true,
             5 | 15 => {} // Metadata and padding
             _ => return Err(Error::Unsupported("track config OBU")),
         }
-        if header & 4 != 0 && r.uint(1)? & 7 != 0 {
-            return Err(Error::Invalid("config OBU extension"));
-        }
-        let mut len = 0u64;
-        for shift in (0..56).step_by(7) {
-            let byte = r.uint(1)? as u64;
-            len |= (byte & 127) << shift;
-            if byte < 128 {
-                break;
-            }
-            if shift == 49 {
-                return Err(Error::Invalid("config OBU size"));
-            }
-        }
-        r.take(usize::try_from(len).map_err(|_| Error::Limit)?)?;
     }
     Ok(())
 }

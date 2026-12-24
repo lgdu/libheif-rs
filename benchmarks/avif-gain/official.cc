@@ -48,37 +48,47 @@ void require_dav1d() {
     throw Error("missing dav1d decoder");
 }
 
-// A separately selected AV1 item may contain layers absent from the
-// primary. Compare its native planes without changing the primary replay.
-void write_yuv420(const heif_image* image, int depth) {
+void plane(const heif_image* im, heif_channel ch, int w, int h, int bits) {
+    size_t stride = 0;
+    const auto* bytes = heif_image_get_plane_readonly2(im, ch, &stride);
+    const size_t length = size_t(w) * (bits == 8 ? 1 : 2);
+    if (!bytes || stride < length || heif_image_get_width(im, ch) != w ||
+        heif_image_get_height(im, ch) != h || (bits != 8 && bits != 10 && bits != 12) ||
+        heif_image_get_bits_per_pixel_range(im, ch) != bits) throw Error("unexpected plane");
+    for (int y = 0; y < h; ++y)
+        if (std::fwrite(bytes + y*stride, 1, length, stdout) != length)
+            throw Error("output failed");
+}
+
+// Keep the original --item-yuv protocol. Track frames add alpha and depth
+// bit counts and append their visible monochrome rows in that order.
+void write_yuv(const heif_image* image, int bits, bool track = false, const heif_image* depth = nullptr) {
     const int w = heif_image_get_width(image, heif_channel_Y);
     const int h = heif_image_get_height(image, heif_channel_Y);
-    if (w <= 0 || h <= 0 || uint64_t(w)*h > 142606336 ||
-        heif_image_get_chroma_format(image) != heif_chroma_420)
+    const auto layout = heif_image_get_chroma_format(image);
+    const int chroma = layout == heif_chroma_420 ? 1 : layout == heif_chroma_422 ? 2 :
+                       layout == heif_chroma_444 ? 3 : 0;
+    if (w <= 0 || h <= 0 || uint64_t(w)*h > 142606336 || !chroma || (!track && chroma != 1))
         throw Error("unexpected planar layout");
-    if (std::printf("%d %d %d 1\n", w, h, depth) < 0) throw Error("output failed");
-    for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
-        const int cols = channel == heif_channel_Y ? w : (w + 1) / 2;
-        const int rows = channel == heif_channel_Y ? h : (h + 1) / 2;
-        const size_t length = size_t(cols) * (depth == 8 ? 1 : 2);
-        size_t stride = 0;
-        const auto* bytes = heif_image_get_plane_readonly2(image, channel, &stride);
-        if (!bytes || stride < length || heif_image_get_width(image, channel) != cols ||
-            heif_image_get_height(image, channel) != rows ||
-            heif_image_get_bits_per_pixel_range(image, channel) != depth)
-            throw Error("unexpected plane");
-        for (int y = 0; y < rows; ++y)
-            if (std::fwrite(bytes + y*stride, 1, length, stdout) != length)
-                throw Error("output failed");
-    }
+    const int alpha_bits = heif_image_has_channel(image, heif_channel_Alpha)
+        ? heif_image_get_bits_per_pixel_range(image, heif_channel_Alpha) : 0;
+    const int depth_bits = depth ? heif_image_get_bits_per_pixel_range(depth, heif_channel_Y) : 0;
+    if (std::printf("%d %d %d %d", w, h, bits, chroma) < 0 ||
+        (track && std::printf(" %d %d", alpha_bits, depth_bits) < 0) ||
+        std::putchar('\n') == EOF) throw Error("output failed");
+    plane(image, heif_channel_Y, w, h, bits);
+    for (auto ch : {heif_channel_Cb, heif_channel_Cr})
+        plane(image, ch, chroma == 3 ? w : (w+1)/2, chroma == 1 ? (h+1)/2 : h, bits);
+    if (track && alpha_bits) plane(image, heif_channel_Alpha, w, h, alpha_bits);
+    if (depth) plane(depth, heif_channel_Y, w, h, depth_bits);
     if (std::fflush(stdout)) throw Error("output failed");
 }
 
 // Native AV1 branch of upstream sequence_vfr_durations.cc. Constant
 // durations would hide an off-by-one in sample-to-picture association.
-void write_vfr() {
+void write_vfr(uint32_t plays) {
     auto ctx = own(heif_context_alloc(), heif_context_free);
-    heif_context_set_number_of_sequence_repetitions(ctx.get(), 1);
+    heif_context_set_number_of_sequence_repetitions(ctx.get(), plays);
     heif_encoder* e = nullptr;
     check(heif_context_get_encoder_for_format(ctx.get(), heif_compression_AV1, &e));
     auto encoder = own(e, heif_encoder_release);
@@ -112,17 +122,33 @@ void write_vfr() {
     if (std::fflush(stdout)) throw Error("output failed");
 }
 
-void sequence(const std::vector<uint8_t>& data, bool packets) {
+void sequence(const std::vector<uint8_t>& data, bool packets, int cap) {
     auto ctx = own(heif_context_alloc(), heif_context_free);
     check(heif_context_read_from_memory_without_copy(ctx.get(), data.data(), data.size(), nullptr));
-    if (!heif_context_has_sequence(ctx.get()) || heif_context_number_of_sequence_tracks(ctx.get()) != 1)
-        throw Error("expected one sequence track");
-    uint32_t id = 0;
-    heif_context_get_track_ids(ctx.get(), &id);
+    const int count = heif_context_number_of_sequence_tracks(ctx.get());
+    if (!heif_context_has_sequence(ctx.get()) || count < 1 || count > 32)
+        throw Error("unexpected visual track count");
+    uint32_t ids[32], id = 0, alpha_id = 0, depth_id = 0;
+    heif_context_get_track_ids(ctx.get(), ids);
+    for (int i = 0; i < count; ++i) {
+        auto track = own(heif_context_get_track(ctx.get(), ids[i]), heif_track_release);
+        const auto handler = heif_track_get_track_handler_type(track.get());
+        if (handler == heif_track_type_image_sequence && !id) id = ids[i];
+        else if (handler == heif_track_type_auxiliary) {
+            auto urn = own(heif_track_get_auxiliary_info_type_urn(track.get()), heif_string_release);
+            if (!std::strcmp(urn.get(), "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha")) alpha_id = ids[i];
+            else if (!std::strcmp(urn.get(), "urn:mpeg:mpegB:cicp:systems:auxiliary:depth")) depth_id = ids[i];
+            else throw Error("unexpected auxiliary type");
+        } else throw Error("unexpected visual track");
+    }
+    if (!id) throw Error("no picture track");
     auto t = own(heif_context_get_track(ctx.get(), id), heif_track_release);
-    if (heif_track_get_id(t.get()) != id || heif_track_has_alpha_channel(t.get()) ||
-        heif_track_get_track_handler_type(t.get()) != heif_track_type_image_sequence)
-        throw Error("expected an opaque pict track");
+    if (heif_track_get_id(t.get()) != id || bool(heif_track_has_alpha_channel(t.get())) != bool(alpha_id))
+        throw Error("track mismatch");
+    std::unique_ptr<heif_track, decltype(&heif_track_release)> aux(
+        depth_id ? heif_context_get_track(ctx.get(), depth_id) : nullptr, heif_track_release);
+    if (depth_id && (!aux || heif_track_get_timescale(aux.get()) != heif_track_get_timescale(t.get())))
+        throw Error("depth clock mismatch");
     uint16_t w, h;
     check(heif_track_get_image_resolution(t.get(), &w, &h));
     if (std::printf("%u %u %u %u %" PRIu64 " %u\n", id, unsigned(w), unsigned(h),
@@ -131,6 +157,7 @@ void sequence(const std::vector<uint8_t>& data, bool packets) {
         throw Error("output failed");
     if (packets) {
         for (int i = 0; i <= 100; ++i) {
+            if (cap && i == cap) return;
             heif_raw_sequence_sample* raw = nullptr;
             auto result = heif_track_get_next_raw_sequence_sample(t.get(), &raw);
             if (result.code == heif_error_End_of_sequence) return;
@@ -145,26 +172,40 @@ void sequence(const std::vector<uint8_t>& data, bool packets) {
         }
         throw Error("too many samples");
     }
+    if (std::printf("%u %u %u\n", heif_track_get_number_of_repetitions(t.get()), alpha_id, depth_id) < 0)
+        throw Error("output failed");
     auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
+    opts->ignore_sequence_editlist = cap == 0;
     opts->decoder_id = "dav1d";
     opts->num_codec_threads = 1;
     opts->strict_decoding = 1;
     opts->output_image_nclx_profile_passthrough = 1;
     // libheif supplies duration in track ticks. Reconstruct PTS on this
-    // uninterrupted timeline and require the actual End_of_sequence code.
+    // media timeline. Cap explicitly repeated runs to avoid unbounded output.
     uint64_t pts = 0;
     for (int i = 0; i <= 100; ++i) {
+        if (cap && i == cap) return;
         heif_image* decoded = nullptr;
         auto result = heif_track_decode_next_image(t.get(), &decoded, heif_colorspace_undefined,
                                                    heif_chroma_undefined, opts.get());
+        using Image = std::unique_ptr<heif_image, decltype(&heif_image_release)>;
+        Image image(decoded, heif_image_release), depth_plane(nullptr, heif_image_release);
+        if (aux) {
+            heif_image* depth_image = nullptr;
+            auto depth_result = heif_track_decode_next_image(aux.get(), &depth_image, heif_colorspace_undefined,
+                                                            heif_chroma_undefined, opts.get());
+            depth_plane.reset(depth_image);
+            if (depth_result.code != result.code) throw Error("depth decode mismatch");
+        }
         if (result.code == heif_error_End_of_sequence) return;
         check(result);
-        auto image = own(decoded, heif_image_release);
+        if (!image) throw Error("missing color picture");
         const auto duration = heif_image_get_duration(decoded);
         const int depth = heif_image_get_bits_per_pixel_range(decoded, heif_channel_Y);
-        if (!duration || (depth != 8 && depth != 10)) throw Error("unexpected frame");
+        if (!duration || (aux && (!depth_plane || heif_image_get_duration(depth_plane.get()) != duration)))
+            throw Error("unexpected frame duration");
         if (std::printf("%" PRIu64 " %u ", pts, duration) < 0) throw Error("output failed");
-        write_yuv420(decoded, depth);
+        write_yuv(decoded, depth, true, depth_plane.get());
         pts += duration;
     }
     throw Error("too many frames");
@@ -201,7 +242,7 @@ void decode(const std::vector<uint8_t>& data, bool wide_rgba, heif_item_id id) {
         opts->output_image_nclx_profile_passthrough = 1;
         check(heif_decode_image(primary, &decoded, heif_colorspace_undefined, heif_chroma_undefined, opts.get()));
         auto planes = own(decoded, heif_image_release);
-        return write_yuv420(planes.get(), depth);
+        return write_yuv(planes.get(), depth);
     }
     check(heif_decode_image(primary, &decoded, heif_colorspace_RGB, chroma, opts.get()));
     auto image = own(decoded, heif_image_release);
@@ -228,13 +269,19 @@ void decode(const std::vector<uint8_t>& data, bool wide_rgba, heif_item_id id) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc == 2 && !std::strcmp(argv[1], "--vfr")) {
+    if (argc == 2 && (!std::strcmp(argv[1], "--vfr") || !std::strcmp(argv[1], "--vfr-loop"))) {
         Library library;
-        write_vfr();
+        write_vfr(!std::strcmp(argv[1], "--vfr") ? 1 : 3);
         return 0;
     }
-    const bool packets = argc == 2 && !std::strcmp(argv[1], "--packets");
-    const bool track = packets || (argc == 2 && !std::strcmp(argv[1], "--sequence"));
+    const bool packets = (argc == 2 || argc == 3) && !std::strcmp(argv[1], "--packets");
+    const bool track = packets || ((argc == 2 || argc == 3) && !std::strcmp(argv[1], "--sequence"));
+    int cap = 0;
+    if (track && argc == 3) {
+        const char* end = argv[2] + std::strlen(argv[2]);
+        auto parsed = std::from_chars(argv[2], end, cap);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || cap < 1 || cap > 100) throw Error("bad cap");
+    }
     const bool wide_rgba = argc == 2 && !std::strcmp(argv[1], "--wide-rgba");
     heif_item_id id = 0;
     if (argc == 3 && !std::strcmp(argv[1], "--item-yuv")) {
@@ -251,7 +298,7 @@ int main(int argc, char** argv) try {
         throw Error("incomplete input");
     Library library;
     require_dav1d();
-    if (track) sequence(data, packets);
+    if (track) sequence(data, packets, cap);
     else decode(data, wide_rgba, id);
     return 0;
 } catch (const std::exception& error) {

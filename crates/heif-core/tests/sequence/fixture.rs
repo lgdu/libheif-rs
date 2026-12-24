@@ -75,3 +75,63 @@ pub fn file(samples: [&[u8]; 3], config: &[u8], wide: bool, fixed: bool) -> Vec<
     file.extend(atom(b"moov", &movie));
     file
 }
+
+fn field(file: &[u8], name: &[u8; 4]) -> usize {
+    file.windows(4).position(|v| v == name).unwrap() + 4
+}
+
+pub fn repeat(file: &mut [u8], length: u32) {
+    for (name, offset, value) in [
+        (b"mvhd", 16, length),
+        (b"tkhd", 20, length),
+        (b"elst", 0, 1),
+    ] {
+        let locations: Vec<_> = file
+            .windows(4)
+            .enumerate()
+            .filter(|(_, s)| *s == name)
+            .map(|(i, _)| i + 4 + offset)
+            .collect();
+        for pos in locations {
+            file[pos..pos + 4].copy_from_slice(&value.to_be_bytes());
+        }
+    }
+}
+
+// Build a separate image stream and place the auxiliary before its
+// master. This exercises binding by ID even when file order is reversed.
+pub fn aux(mut base: Vec<u8>, id: u32, kind: &str, packets: [&[u8]; 3]) -> Vec<u8> {
+    let moov = field(&base, b"moov") - 8;
+    let mut movie = base.split_off(moov);
+    let aux = file(packets, &[0x81, 0, 0x1c, 0], false, false);
+    let media = &aux[20..field(&aux, b"moov") - 8];
+    let mut track = aux[field(&aux, b"trak") - 8..].to_vec();
+    let handler = field(&track, b"hdlr") + 8;
+    track[handler..handler + 4].copy_from_slice(b"auxv");
+    let tkhd = field(&track, b"tkhd") + 12;
+    track[tkhd..tkhd + 4].copy_from_slice(&id.to_be_bytes());
+    let offsets = field(&track, b"stco") + 8;
+    for pos in [offsets, offsets + 4] {
+        let old = u32::from_be_bytes(track[pos..pos + 4].try_into().unwrap());
+        track[pos..pos + 4].copy_from_slice(&(old + moov as u32 - 20).to_be_bytes());
+    }
+    base.extend(media);
+    let urn = format!("urn:mpeg:mpegB:cicp:systems:auxiliary:{kind}\0");
+    let auxi = atom(b"auxi", &[&[0; 4][..], urn.as_bytes()].concat());
+    let insert = field(&track, b"colr") + 11;
+    for name in [b"av01", b"stsd", b"stbl", b"minf", b"mdia"] {
+        let pos = field(&track, name) - 8;
+        let size = u32::from_be_bytes(track[pos..pos + 4].try_into().unwrap());
+        track[pos..pos + 4].copy_from_slice(&(size + auxi.len() as u32).to_be_bytes());
+    }
+    track.splice(insert..insert, auxi);
+    track.extend(atom(b"tref", &atom(b"auxl", &words(&[2]))));
+    let size = track.len() as u32;
+    track[..4].copy_from_slice(&size.to_be_bytes());
+    let insert = field(&movie, b"trak") - 8;
+    movie.splice(insert..insert, track);
+    let size = movie.len() as u32;
+    movie[..4].copy_from_slice(&size.to_be_bytes());
+    base.extend(movie);
+    base
+}

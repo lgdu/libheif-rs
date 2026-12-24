@@ -8,19 +8,25 @@
 #include <string.h>
 
 static int emit(const avifImage *im, int frames) {
-    if (!im || im->yuvFormat != AVIF_PIXEL_FORMAT_YUV420 || im->alphaPlane ||
-        (im->depth != 8 && im->depth != 10) || !im->width || !im->height ||
-        (uint64_t)im->width * im->height > 142606336)
+    if (!im || (im->depth != 8 && im->depth != 10 && im->depth != 12) ||
+        !im->width || !im->height || (uint64_t)im->width * im->height > 142606336)
         return 0;
-    if (printf("%u %u %u 1", im->width, im->height, im->depth) < 0 ||
-        (frames && printf(" %d", frames) < 0) || putchar('\n') == EOF) return 0;
-    for (int c = 0; c < 3; ++c) {
-        size_t row = avifImagePlaneWidth(im, c) * (im->depth == 8 ? 1u : 2u);
-        uint32_t height = avifImagePlaneHeight(im, c);
-        const uint8_t *plane = im->yuvPlanes[c];
-        if (!plane || !row || !height || im->yuvRowBytes[c] < row) return 0;
+    const int chroma = im->yuvFormat == AVIF_PIXEL_FORMAT_YUV420 ? 1 :
+                       im->yuvFormat == AVIF_PIXEL_FORMAT_YUV422 ? 2 :
+                       im->yuvFormat == AVIF_PIXEL_FORMAT_YUV444 ? 3 : 0;
+    if (!chroma || (frames && (chroma != 1 || im->alphaPlane))) return 0;
+    if (printf("%u %u %u %d", im->width, im->height, im->depth, chroma) < 0) return 0;
+    if (frames) {
+        if (printf(" %d\n", frames) < 0) return 0;
+    } else if (printf(" %u 0\n", im->alphaPlane ? im->depth : 0) < 0) return 0;
+    for (int c = 0; c < (im->alphaPlane ? 4 : 3); ++c) {
+        const size_t row = avifImagePlaneWidth(im, c) * (im->depth == 8 ? 1u : 2u);
+        const uint32_t height = avifImagePlaneHeight(im, c);
+        const uint8_t *plane = avifImagePlane(im, c);
+        const uint32_t stride = avifImagePlaneRowBytes(im, c);
+        if (!plane || !row || !height || stride < row) return 0;
         for (uint32_t y = 0; y < height; ++y) {
-            if (fwrite(plane + (size_t)y * im->yuvRowBytes[c], 1, row, stdout) != row) return 0;
+            if (fwrite(plane + (size_t)y * stride, 1, row, stdout) != row) return 0;
         }
     }
     return fflush(stdout) == 0;
@@ -44,8 +50,8 @@ int main(int argc, char **argv) {
     if (result == AVIF_RESULT_OK) {
         const int count = dec->imageCount;
         if (count < 1 || count > 100) goto finish;
-        if (all && printf("%d %" PRIu64 " %" PRIu64 "\n", count, dec->timescale,
-                          dec->durationInTimescales) < 0) goto finish;
+        if (all && printf("%d %" PRIu64 " %" PRIu64 " %d\n", count, dec->timescale,
+                          dec->durationInTimescales, dec->repetitionCount) < 0) goto finish;
         for (int i = 0; i < count; ++i) {
             result = avifDecoderNextImage(dec);
             if (result != AVIF_RESULT_OK) break;
@@ -62,6 +68,7 @@ int main(int argc, char **argv) {
     if (result == AVIF_RESULT_OK) status = 0;
     else {
         fprintf(stderr, "%s: %s\n", avifResultToString(result), dec->diag.error);
+        if (all && result == AVIF_RESULT_DECODE_ALPHA_FAILED) status = 3;
         if (result == AVIF_RESULT_BMFF_PARSE_FAILED || result == AVIF_RESULT_MISSING_IMAGE_ITEM)
             status = 1;
     }

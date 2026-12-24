@@ -153,7 +153,7 @@ const TO_2020: [[f64; 3]; 3] = [
 
 // Reproduce avifLimitedToFullY at native precision before expanding
 // coverage or unassociating colour.
-fn full_alpha(code: u16, depth: u8, full_range: bool) -> u16 {
+pub(crate) fn full_alpha(code: u16, depth: u8, full_range: bool) -> u16 {
     if full_range {
         return code;
     }

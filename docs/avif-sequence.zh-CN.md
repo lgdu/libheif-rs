@@ -1,5 +1,7 @@
 # P10 · AVIF 动画轨道和逐帧解码
 
+**11 条官方 AVIF 动画路径中，10 条完整解码，1 条负例在第二帧按预期报错。** 10 条正例共 313 帧，加上负例的首帧，[逐帧记录](avif-sequence.csv)共 314 行。逐条路径计数，含重复内容。额外的循环轮次和合成文件单独验证，不计入帧数。
+
 **Chimera 的 95 帧全部通过。** 以 Netflix 版为三方对照，Rust 分别用 1 和 4 个 dav1d 线程读取 480×270、10 位、4:2:0 的原生平面。每帧的显示时长和可见 Y、Cb、Cr 字节均与 libheif 1.23.7、libavif 1.4.2 一致。三方共用 dav1d 1.5.1，验证范围是容器、时序、解码器状态及像素交付。本轮在 Linux x86-64 验证正确性，未测性能。
 
 ## 时基与样本
@@ -18,37 +20,54 @@
 
 - [Netflix 版](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif)含 `pitm`。原版同时使用 `heif_track_decode_next_image` 和独立打开的 `heif_track_get_next_raw_sequence_sample`，分别验证逐帧像素和各样本的压缩字节、长度与时长。
 - [Android 版](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif)缺少 `pitm`。原版 libheif 在打开文件时返回 `No 'pitm' box`。Rust 的显式动画入口与 libavif 的 `AVIF_DECODER_SOURCE_TRACKS` 在原文件上直验 95 帧。另核对两份 Chimera 的 `av1C`、时基、同步标记、每个样本的时间与压缩数据均相同。与原版的关联依据是 Netflix 版，两个文件都未修改。
-- 官方 `colors-animated-8bpc.avif` 另测 150×150、8 位、5 帧，三方时长和像素相同。两个独立时间线的 [100 行记录](avif-sequence.csv)均含原始样本和像素摘要。帧序号从 0 开始。
-- 另按[上游变帧率测试](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L197-L216)用 libheif 和 libaom 生成 64×64 的三帧灰阶 AVIF。时基 90,000，三方的起点均为 0、100、350，时长均为 100、250、400。此项验证了帧与时长的对应关系，尚缺转换为 RGB 后的时长断言。合成文件不计入官方样本。
+- 另按[上游变帧率测试](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L197-L216)用 libheif 和 libaom 生成 64×64 的三帧灰阶 AVIF。时基 90,000，三方的起点均为 0、100、350，时长均为 100、250、400。第二个文件声明播放 3 遍，libavif 返回额外重复 2 次。Rust 最多请求 4 遍，libheif 最多请求 10 帧，均在第 9 帧之后结束，累计 2,250 刻度。尚缺转换为 RGB 后的时长断言。
+
+## 多轨与循环对照
+
+[轨道清单](avif-tracks.csv)以仓库和路径区分同名文件。时长和像素按每个文件的物理帧序号从 0 核对。除 Android Chimera 外，所有文件都直接交给两套参考库。共核对 315 个颜色样本的原始字节及媒体时长，包含负例第二个样本。只有可完整交付的帧才进入像素表。
+
+| 官方文件 | 路径数 | 首轮交付帧数 | 核对重点 |
+| --- | ---: | ---: | --- |
+| Chimera | 2 | 190 | 10 位 4:2:0、跨帧预测、展示已有帧 |
+| alpha_video | 2 | 96 | 640×480，8 位，颜色与有限范围 Alpha 同步 |
+| colors-animated-8bpc | 1 | 5 | 单轨，无辅助平面 |
+| colors-animated-8bpc-audio | 1 | 5 | 电影长度 102/600 秒，画面只占 100/600 秒。音轨不延长画面 |
+| colors-animated-8bpc-alpha-exif-xmp | 1 | 5 | 8 位 Alpha，连续两轮 |
+| colors-animated-12bpc-keyframes-0-2-3 | 1 | 5 | 12 位 4:2:2 和 12 位 Alpha，声明的同步帧为 0、2、3，连续两轮 |
+| colors-animated-8bpc-depth-exif-xmp | 1 | 5 | 深度独立于 Alpha，连续两轮 |
+| poc_b_506387278 | 1 | 2 | 第二帧的帧头和图块分布在相邻的样本中 |
+| animated_alpha_sample_without_shown_frame | 1 | 1 | 负例的第二个 Alpha 样本没有可显示帧 |
+
+**Alpha 与深度。** 107 帧含 Alpha，默认保留编码范围，逐字节匹配 libheif。97 帧标记为有限范围，10 帧为全范围。按原位深扩展后，91 帧的值发生变化，全部 107 帧均与 libavif 的 Alpha 一致。5 帧深度单独与 libheif 比较。libavif 在该文件上只提供颜色帧。负例遵照[上游测试](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/tests/gtest/avifanimationtest.cc#L104-L133)，Rust 在第二帧返回 `missing alpha picture`，迭代随后结束。不会沿用上一帧的透明度或代填不透明值。
+
+**相邻样本图块。** `samples()` 保留容器的原始范围和时间。`decoder_input(i)` 只有在前一个样本包含两组带图块的帧头、后一个样本仅含续接图块和可选填充时，才把第二组帧头和图块作为后一个输入包的前缀。仍检查解码结果的时间标记和出帧数。没有对任意分包或延迟输出放宽校验。
+
+**时钟与循环。** 按 `tref/auxl` 和 `auxi` 关联辅助轨，要求尺寸、样本数、每帧实际时长和播放轮数一致。允许媒体时基不同，以整数交叉相乘校验。`SequencePlays::Finite(n)` 的次数包含首轮，`Infinite` 表示无限循环。3 条可完整解码的无限循环文件各验证 2 遍。Rust 与 libheif 连续解码，libavif 读取单轮，逐轮比对，并检查 Rust 和 libheif 的连续时间线。
 
 ## 使用方式
 
 ```rust
 fn read_frames(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
-    let decoder = heif_avif::SequenceDecoder::with_threads(bytes, 4)?;
+    let decoder = heif_avif::SequenceDecoder::with_playback(bytes, 4, 2)?;
     let timescale = decoder.track().timescale;
     for frame in decoder {
-        let frame = frame?;
-        println!("{}  {}+{} / {}  {} bytes",
-                 frame.index, frame.pts, frame.duration, timescale, frame.image.bytes.len());
+        let mut frame = frame?;
+        println!("{} / {} at {}/{} s", frame.play_index, frame.index, frame.pts, timescale);
+        // 仅在需要全范围覆盖值时调用，重复调用不会二次扩展。
+        frame.expand_alpha_to_full_range()?;
     }
     Ok(())
 }
 ```
 
-只需要时间线或压缩数据时可用 `heif_core::AvifTrack::parse(bytes)?.samples()`。索引借用输入文件。`SequenceDecoder::new` 默认单线程，`with_threads` 接受 1 至 64。解码器在所有帧间复用一个 dav1d 上下文和预测参考帧，支持帧间预测及展示已有帧。它逐次交付独立的 `PlanarImage`，调用方可保留或立即释放。读完后持续返回 `None`，解码失败只报告一次错误并停止。
+`heif_core::AvifTrack::parse(bytes)` 显式选取唯一的 `pict` 轨。`alpha_track()`、`depth_track()` 返回关联的单色轨，`audio_track_ids()` 只报告共存音轨的 ID。每条视觉轨有独立的 AV1 参考帧。`SequenceFrame` 拥有 `image` 和可选的 `alpha`、`depth` 平面，调用方可保留或释放。
 
-解析器要求单条启用的本地 `pict` 轨、一个 `av01` 描述、方形像素和恒等显示矩阵。支持版本 0/1 的电影、轨道和媒体头，无编辑或单条全长等速编辑，`stts` 时长游程、`stsc` 分块、定长或逐项 `stsz`、`stco` 或 `co64` 以及可选 `stss`。发布索引前检查样本总数、累计时长、顺序、各块边界及 `mdat` 归属。最多 1,000,000 个样本、1,024 个 `mdat`，单个解码包含配置前缀不超过 256 MiB，画面还受库的像素上限约束。
+`new` 和 `with_threads` 默认只读一轮。`with_playback(bytes, threads, max_plays)` 允许 1 至 64 个颜色解码线程，辅助轨逐个单线程解码。调用方必须给出正数轮次上限，有限轮次不会突破文件声明。每轮重置参考帧和 `index`，`pts` 按媒体刻度连续递增，`play_index` 从 0 开始。错误只报告一次。
+
+解析限定非分片、自包含的 `av01` 视觉轨、方形像素和恒等显示矩阵。支持版本 0/1 的电影、轨道和媒体头，无编辑或单条全长等速编辑，`stts` 时长游程、`stsc` 分块、定长或逐项 `stsz`、`stco` 或 `co64` 以及可选 `stss`。检查样本总数、累计时长、顺序、各块边界及 `mdat` 归属。最多 32 条轨道、每条视觉轨 1,000,000 个样本、1,024 个 `mdat`，单个解码包含前缀不超过 256 MiB，画面还受库的像素上限约束。
 
 ## 回归和剩余范围
 
 [固定清单](../benchmarks/avif-gain/official.json)的 251 条路径对应 242 份内容。[主图回归](avif-official.csv)维持 247 份像素一致、1 份仅 Rust 成功、3 份双方拒读。另有 15 条增益图候选，11 条增益平面及合成均相同，4 条双方拒读。[独立图像项](avif-selection.csv)和显式轨道均单独验收。Android 版的动画可读，默认主图入口依旧拒绝缺失的 `pitm`。
 
-[11 条 avis 路径](avif-tracks.csv)中 3 条完整读完。其余 8 条的限制如下。
-
-| 数量 | 状态与后续工作 |
-| ---: | --- |
-| 7 | 多轨文件，6 条含 `auxv`，1 条含音轨。当前拒绝自动选轨，未运行多轨参考解码，参考帧数留空。后续按引用选择颜色轨、匹配 Alpha 和深度的时序，并验证重复编辑及音轨共存 |
-| 1 | `poc_b_506387278.avif` 的第二个画面跨样本，帧头和末尾图块分离。两套参考库输出两帧。Rust 首帧匹配，第二个画面仍带首个输入包的标记，显式报错并结束。后续需验证跨包出帧、解码延迟和时间分配 |
-
-还未支持分片、重排与非平凡编辑、随机跳转、序列编码、HEIC 轨道或兼容 C ABI。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。
+尚未支持通用延迟出帧、多段或部分编辑、随机跳转、预乘轨、音频解码、序列编码、HEIC 轨道或兼容 C ABI。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。
