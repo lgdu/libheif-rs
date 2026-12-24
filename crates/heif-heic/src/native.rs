@@ -113,9 +113,11 @@ impl<'a> Decoder<'a> {
         unsafe {
             let ctx = NonNull::new(native(&mut timer, || de265_new_decoder())).ok_or(Codec)?;
             let mut this = Self { ctx, timer };
-            check(native(&mut this.timer, || {
-                de265_start_worker_threads(ctx.as_ptr(), threads as c_int)
-            }))?;
+            if threads > 0 {
+                check(native(&mut this.timer, || {
+                    de265_start_worker_threads(ctx.as_ptr(), threads as c_int)
+                }))?;
+            }
             Ok(this)
         }
     }

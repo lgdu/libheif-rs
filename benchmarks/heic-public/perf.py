@@ -100,6 +100,53 @@ def measure(worker, path, threads, width, height):
     return ns, int(peak[1])
 
 
+def profile_serial(pair, env, sdk, samples, report):
+    """Separate, paired diagnostic. Only serial calls have additive wall times."""
+    cpu = report['cpus'][0]
+    os.sched_setaffinity(0, [cpu])
+    tools = dict(zip(('before', 'after'), pair))
+    hashes = {key: digest(exe) for key, exe in tools.items()}
+    expected = SDK_SHA256[report['arch']]
+    library = sdk/'libde265.so.0'
+    for exe in tools.values():
+        listing = subprocess.check_output(['ldd', exe], env=env, text=True)
+        link = re.search(r'^\s*libde265\.so\.0 => (.*?) \(', listing, re.M)
+        require(link and library.samefile(link[1]) and digest(library) == expected,
+                'unexpected profiling SDK')
+    rows = []
+    serial = [r for r in report['rows'] if r['cpus'] == 1]
+    for (label, path), row in zip(samples, serial, strict=True):
+        require(label == row['label'], 'profile input order')
+        data = path.read_bytes()
+        width, height = row['width'], row['height']
+        size = width*height*3
+        trials = {key: [] for key in tools}
+        for exe in tools.values():
+            with TemporaryFile() as out:
+                subprocess.run([exe, 'time', '1', 'emit'], input=data, stdout=out,
+                               env=env, check=True, timeout=120)
+                require(out.tell() == size, 'profile output length')
+                out.seek(0)
+                h = sha256()
+                while block := out.read(1 << 20):
+                    h.update(block)
+                require(h.hexdigest() == row['rgb_sha256'], 'profile output differs')
+        for i in range(report['warmups'] + report['runs']):
+            for key in (reversed(tools) if i % 2 else tools):
+                output = subprocess.check_output([tools[key], 'time', '1'], input=data,
+                                                 env=env, timeout=120)
+                w, h, length, total, codec, calls, *heap = map(int, output.split())
+                require((w, h, length) == (width, height, size) and 0 < codec < total
+                        and calls > 0 and heap == [0]*4, 'invalid serial stage data')
+                if i >= report['warmups']:
+                    trials[key].append([total, codec])
+        rows.append(dict(label=label, total_codec_ns=trials))
+        print(label, 'serial profile verified', flush=True)
+    require(digest(library) == expected and hashes == {k:digest(p) for k, p in tools.items()},
+            'changed profiler or decoder')
+    return dict(cpu=cpu, decoder=expected, workers=hashes, rows=rows)
+
+
 def inputs(args):
     rows = {Path(r['path']).name:r for r in manifest() if r['source'] in ('heic-rs', 'heic.fyi')}
     paths = prepare([rows[file] for _, file in FIXTURES], args.data, args.download)
@@ -121,6 +168,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True, help='new, local JSON report')
     parser.add_argument('--cpus', help='two or four logical CPU IDs, first also used for serial')
     parser.add_argument('--verify-only', action='store_true')
+    parser.add_argument('--profile-pair', type=Path, nargs=2, metavar=('BEFORE', 'AFTER'),
+                        help='profile two heic-worker binaries on the first CPU after scoring')
     args = parser.parse_args()
     os.umask(0o077)
     available = sorted(os.sched_getaffinity(0))
@@ -143,7 +192,8 @@ def main():
                   date=dt.datetime.now(dt.timezone.utc).date().isoformat(),
                   cpu=model[1] if model else 'unknown',
                   runs=0 if args.verify_only else 12, warmups=0 if args.verify_only else 2, rows=rows)
-    for label, path in inputs(args):
+    samples = list(inputs(args))
+    for label, path in samples:
         before = digest(path)
         output = subprocess.check_output([BIN/'rust', path, '1', 'info'], env=tools['rust'][1])
         w, h, bits, alpha, _, grid = map(int, output.split())
@@ -169,6 +219,8 @@ def main():
                              rgb_sha256=rgb, trials_ns_kib=trials))
             print(label, w, h, n, 'CPUs, verified', flush=True)
     require(workers(args.native, args.sdk, args.heif)[1] == links, 'worker changed')
+    if args.profile_pair:
+        report['profile'] = profile_serial(args.profile_pair, tools['rust'][1], args.sdk, samples, report)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open('x', encoding='utf-8') as out:
         json.dump(report, out, indent=2)

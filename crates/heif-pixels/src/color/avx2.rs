@@ -76,12 +76,33 @@ pub(super) unsafe fn fixed_blocks<const SHIFT: i32, const RGBA: bool>(
     alpha: Option<&[u8]>,
 ) -> usize {
     let bytes = if SHIFT != 0 { 2 } else { 1 };
+    let channels = if RGBA { 4 } else { 3 };
+    let len = y.len() / bytes / 32 * 32 * channels;
+    let out = dst.spare_capacity_mut()[..len].as_mut_ptr().cast::<u8>();
+    // SAFETY: the checked spare slice fits all complete blocks. The kernel
+    // initializes them before we expose the additional bytes through Vec.
+    unsafe {
+        write_blocks::<SHIFT, RGBA>(out, y, u, v, coeff, alpha);
+        dst.set_len(dst.len() + len);
+    }
+    len / channels
+}
+
+// Safety: AVX2 must be available and out must have 3 (4 for RGBA)
+// writable bytes per luma sample in complete 32-pixel blocks.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn write_blocks<const SHIFT: i32, const RGBA: bool>(
+    out: *mut u8,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+    alpha: Option<&[u8]>,
+) {
+    let bytes = if SHIFT != 0 { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
-    let channels = if RGBA { 4 } else { 3 };
-    let out = dst.spare_capacity_mut()[..channels * n]
-        .as_mut_ptr()
-        .cast::<u8>();
     assert!(alpha.is_none_or(|a| a.len() >= n));
     let chroma = width.div_ceil(2) * bytes;
     assert!(u.len() >= chroma && v.len() >= chroma);
@@ -146,10 +167,18 @@ pub(super) unsafe fn fixed_blocks<const SHIFT: i32, const RGBA: bool>(
                 store_rgb::<1>(out.add(3 * x), red, green, blue);
             }
         }
-        // Every 32-pixel block initialized 32 * channels bytes.
-        dst.set_len(dst.len() + channels * n);
     }
-    n
+}
+
+// Write a full-range I420 row into an already initialized canvas.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn tile_row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coeff: [i32; 4]) {
+    assert_eq!(dst.len() / 3, y.len());
+    let n = y.len() / 32 * 32;
+    // SAFETY: the caller checked AVX2. The full row fits the destination,
+    // and write_blocks checks the chroma extents before its first load.
+    unsafe { write_blocks::<0, false>(dst.as_mut_ptr(), y, u, v, coeff, None) };
+    super::full_row::<0>(&mut dst[3 * n..], &y[n..], &u[n / 2..], &v[n / 2..], coeff);
 }
 
 // Safety: AVX2 must be available and out must have 128 writable bytes.
@@ -178,6 +207,27 @@ unsafe fn store_rgba(out: *mut u8, r: __m256i, g: __m256i, b: __m256i, a: __m256
     }
 }
 
+// Keep the shuffles in an AVX2 function. In rustc 1.85 a closure here can
+// lose the target feature and call through a stack slot for each intrinsic.
+// The block and channel are constants so all nine masks live in rodata.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn interleave<const WORD: usize, const BLOCK: usize>(
+    r: __m256i,
+    g: __m256i,
+    b: __m256i,
+) -> __m256i {
+    // SAFETY: caller enabled AVX2. Each unaligned load reads exactly
+    // the 32 bytes of a mask. The three channels occupy disjoint bytes.
+    unsafe {
+        let rm = _mm256_loadu_si256(const { mask::<WORD>(BLOCK, 0) }.as_ptr().cast());
+        let gm = _mm256_loadu_si256(const { mask::<WORD>(BLOCK, 1) }.as_ptr().cast());
+        let bm = _mm256_loadu_si256(const { mask::<WORD>(BLOCK, 2) }.as_ptr().cast());
+        let rg = _mm256_or_si256(_mm256_shuffle_epi8(r, rm), _mm256_shuffle_epi8(g, gm));
+        _mm256_or_si256(rg, _mm256_shuffle_epi8(b, bm))
+    }
+}
+
 // Safety: AVX2 must be available and out must have 96 writable bytes.
 #[inline]
 #[target_feature(enable = "avx2")]
@@ -187,19 +237,12 @@ pub(super) unsafe fn store_rgb<const WORD: usize>(
     green: __m256i,
     blue: __m256i,
 ) {
-    // SAFETY: each unaligned mask load reads 32 bytes. The three stores
+    // SAFETY: interleave has the same AVX2 precondition. The stores
     // exactly cover the output range guaranteed by the caller.
     unsafe {
-        let pack = |i| {
-            let shuffle = |c, j| {
-                _mm256_shuffle_epi8(c, _mm256_loadu_si256(mask::<WORD>(i, j).as_ptr().cast()))
-            };
-            _mm256_or_si256(
-                _mm256_or_si256(shuffle(red, 0), shuffle(green, 1)),
-                shuffle(blue, 2),
-            )
-        };
-        let (a, b, c) = (pack(0), pack(1), pack(2));
+        let a = interleave::<WORD, 0>(red, green, blue);
+        let b = interleave::<WORD, 1>(red, green, blue);
+        let c = interleave::<WORD, 2>(red, green, blue);
         _mm256_storeu_si256(out.cast(), _mm256_permute2x128_si256::<0x20>(a, b));
         _mm256_storeu_si256(out.add(32).cast(), _mm256_permute2x128_si256::<0x30>(c, a));
         _mm256_storeu_si256(out.add(64).cast(), _mm256_permute2x128_si256::<0x31>(b, c));

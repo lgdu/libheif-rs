@@ -270,6 +270,28 @@ impl Canvas<'_> {
                 }
             }
             let color = heif_pixels::source_color(self.color, picture.view().source_color());
+            // For an unrotated HEIC tile write RGB directly from the live
+            // planes. If a neighbour owns this band, convert outside the
+            // lock in the usual strips instead of waiting for the full tile.
+            #[cfg(all(not(heif_av1), target_arch = "x86_64"))]
+            if matches!(self.target, Target::Rgb)
+                && !self.layout.transpose
+                && !self.layout.flip_x
+                && !self.layout.flip_y
+            {
+                if let Ok(mut out) = self.bands[band].bytes.try_lock() {
+                    let tile = Strip {
+                        picture,
+                        first: 0,
+                        width: w,
+                        format,
+                    };
+                    let view = crate::PlaneView::new(&tile, w as u32, h as u32, color, format);
+                    if view.try_write_rgb8_tile(&mut out[left * 3..], self.stride)? {
+                        return Ok(color);
+                    }
+                }
+            }
             let wide = match self.target {
                 Target::Wide(f) | Target::WideAlpha(f) => Some(f),
                 Target::Hdr(_) if format.bit_depth() == 10 => Some(crate::WideFormat::RgbLe),
@@ -490,7 +512,7 @@ pub(super) fn complete_pages(bytes: &mut [u8]) -> Option<&mut [u8]> {
     (len > 0).then(|| &mut aligned[..len])
 }
 
-// A large RGB16 image is written in its entirety, often by multiple
+// A large RGB image is written in its entirety, often by multiple
 // workers. Allocate it zeroed so the system allocator can use demand-zero
 // pages without a serial pass over hundreds of MiB. The hint is optional:
 // normal writable pages work unchanged if THP is disabled or unavailable.
@@ -499,7 +521,7 @@ pub(super) fn complete_pages(bytes: &mut [u8]) -> Option<&mut [u8]> {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn large_hdr_canvas(len: usize, huge: bool) -> Result<Vec<u8>> {
+fn zeroed_canvas(len: usize, huge: bool) -> Result<Vec<u8>> {
     use std::alloc::{Layout, alloc_zeroed};
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
@@ -534,6 +556,17 @@ fn large_hdr_canvas(len: usize, huge: bool) -> Result<Vec<u8>> {
 }
 
 fn canvas_bytes(_target: Target<'_>, len: usize, _huge: bool) -> Result<Vec<u8>> {
+    // Avoid faulting in and then clearing the entire HEIC canvas on the
+    // caller thread. The tile writers can populate demand-zero pages.
+    #[cfg(all(
+        not(heif_av1),
+        feature = "prefault",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    if matches!(_target, Target::Rgb) && len >= 1024 * 1024 {
+        return zeroed_canvas(len, _huge && len >= 16 * 1024 * 1024);
+    }
     #[cfg(all(
         feature = "prefault",
         target_os = "linux",
@@ -543,13 +576,13 @@ fn canvas_bytes(_target: Target<'_>, len: usize, _huge: bool) -> Result<Vec<u8>>
         // Progressive AVIF composition can release gain rows as the
         // destination is first written, even on sub-16 MiB frames.
         if len >= 16 * 1024 * 1024 {
-            return large_hdr_canvas(len, _huge);
+            return zeroed_canvas(len, _huge);
         }
         if cfg!(heif_av1)
             && len >= 256 * 1024
             && matches!(_target, Target::Hdr(h) if h.progressive())
         {
-            return large_hdr_canvas(len, false);
+            return zeroed_canvas(len, false);
         }
     }
     let mut bytes = heif_pixels::reserve_pixels(len)?;
@@ -689,8 +722,8 @@ fn render_grid(
     // output before the other columns have released any gain samples.
     let huge = !progressive || height.div_ceil(band_height) > threads as usize;
     let mut bytes = canvas_bytes(target, pixels as usize * bpp, huge)?;
-    // Split into disjoint output bands. Only copying into the same band
-    // requires serialization. Decode and colour conversion never hold a lock.
+    // Split into disjoint output bands. Only writes into the same band
+    // require serialization. Codec decoding never holds a band lock.
     let mut bands = Vec::new();
     let mut rest = bytes.as_mut_slice();
     while !rest.is_empty() {

@@ -145,6 +145,38 @@ fn scalar_buffer(output: &mut Vec<u8>, pixels: usize) -> &mut [u8] {
     &mut output[start..]
 }
 
+#[cfg(target_arch = "x86_64")]
+impl crate::PlaneView<'_> {
+    /// Write the visible part of one full-range I420 tile into an RGB8 band.
+    /// A false result leaves the band untouched for the generic renderer.
+    #[doc(hidden)]
+    pub fn try_write_rgb8_tile(&self, dst: &mut [u8], stride: usize) -> Result<bool, PixelError> {
+        let profile = self.source_color();
+        if self.format() != Format::I420 || !profile.full_range || !vectorized() {
+            return Ok(false);
+        }
+        let line = self.width() as usize * 3;
+        let height = self.height() as usize;
+        let required = (height - 1)
+            .checked_mul(stride)
+            .and_then(|n| n.checked_add(line))
+            .ok_or(PixelError::Limit)?;
+        if stride < line || dst.len() < required {
+            return Err(PixelError::Layout);
+        }
+        let fixed = coefficients(profile.matrix)?.map(|c| (c * 256.0).round() as i32);
+        for (row, out) in dst[..required].chunks_mut(stride).enumerate() {
+            let y = self.row(0, row).ok_or(PixelError::Layout)?;
+            let u = self.row(1, row / 2).ok_or(PixelError::Layout)?;
+            let v = self.row(2, row / 2).ok_or(PixelError::Layout)?;
+            // SAFETY: vectorized checked AVX2. PlaneView validates visible
+            // row widths and the destination excludes the stride padding.
+            unsafe { avx2::tile_row(&mut out[..line], y, u, v, fixed) };
+        }
+        Ok(true)
+    }
+}
+
 pub(super) fn rgb(
     planes: &impl Planes,
     w: usize,
@@ -259,6 +291,73 @@ fn rgb_at_depth<const SHIFT: i32>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn rgb8_tile_matches_packed_output_and_preserves_other_columns() {
+        struct Tile([Vec<u8>; 3], usize);
+        impl Planes for Tile {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                let w = if plane == 0 {
+                    self.1
+                } else {
+                    self.1.div_ceil(2)
+                };
+                &self.0[plane][row * w..(row + 1) * w]
+            }
+        }
+        let color = Nclx {
+            primaries: 1,
+            transfer: 13,
+            matrix: 6,
+            full_range: true,
+        };
+        for w in [1usize, 31, 32, 33, 63, 64, 65, 592, 896] {
+            let h = 5;
+            let planes = Tile(
+                std::array::from_fn(|c| (0..w * h).map(|i| (i * 43 + 73 * c) as u8).collect()),
+                w,
+            );
+            let view =
+                |signal| crate::PlaneView::new(&planes, w as u32, h as u32, signal, Format::I420);
+            let stride = w * 3 + 13;
+            let mut canvas = vec![0xa5; h * stride];
+            let offset = 7;
+            let end = canvas.len() - 6;
+            let dst = &mut canvas[offset..end];
+            assert!(
+                !view(Nclx {
+                    full_range: false,
+                    ..color
+                })
+                .try_write_rgb8_tile(dst, stride)
+                .unwrap()
+            );
+            if !vectorized() {
+                assert!(!view(color).try_write_rgb8_tile(dst, stride).unwrap());
+                assert!(dst.iter().all(|&b| b == 0xa5));
+                continue;
+            }
+            assert!(view(color).try_write_rgb8_tile(dst, w * 3 - 1).is_err());
+            assert!(view(color).try_write_rgb8_tile(dst, usize::MAX).is_err());
+            assert!(
+                view(color)
+                    .try_write_rgb8_tile(&mut dst[1..], stride)
+                    .is_err()
+            );
+            assert!(dst.iter().all(|&b| b == 0xa5));
+            assert!(view(color).try_write_rgb8_tile(dst, stride).unwrap());
+            let expected = rgb(&planes, w, h, color, Format::I420).unwrap();
+            for (actual, row) in canvas
+                .chunks_exact(stride)
+                .zip(expected.chunks_exact(w * 3))
+            {
+                assert_eq!(&actual[..offset], &[0xa5; 7]);
+                assert_eq!(&actual[offset..stride - 6], row);
+                assert_eq!(&actual[stride - 6..], &[0xa5; 6]);
+            }
+        }
+    }
 
     #[test]
     fn large_rgb_buffer_includes_every_row_and_tail() {

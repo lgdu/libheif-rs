@@ -168,14 +168,14 @@ impl fmt::Display for DecodeError {
 }
 impl std::error::Error for DecodeError {}
 
-/// Decode with one libde265 worker thread and nearest-neighbour chroma upsampling.
+/// Decode on one thread with nearest-neighbour chroma upsampling.
 /// RGB8 conversion does not apply HDR tone mapping.
 pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
     decode_with_threads(data, 1)
 }
 
 /// Decode an opaque grid, identity image, independent image or thumbnail
-/// to RGB8 using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// to RGB8 on one thread. Get its ID from [`heif_core::ImageIndex`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
     Ok(rgb(data, Some(id), 1, None)?.into_rgb())
@@ -187,7 +187,8 @@ pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeErr
 }
 
 /// Decode with an explicit thread budget (1 to 64). For an opaque primary
-/// grid the budget controls concurrent tiles, with one codec worker per tile.
+/// grid the budget controls concurrent tiles, with one decoding thread per tile.
+/// On x86-64 a single-threaded still or tile runs on its calling thread.
 /// RGB8 supports one level of uniform HEVC tiles, edge clipping, rotation and
 /// mirroring, clean apertures and individual tile transforms.
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
@@ -240,7 +241,7 @@ pub fn decode_wide_with_threads(
     }
 }
 
-/// Decode the visible planes with one libde265 worker thread, preserving
+/// Decode the visible planes on one thread, preserving
 /// the source bit depth and chroma sampling. Monochrome returns only Y.
 /// Each 10- or 12-bit sample occupies the low bits of a little-endian u16.
 pub fn decode_planar(data: &[u8]) -> Result<PlanarImage, DecodeError> {
@@ -252,7 +253,7 @@ pub fn decode_planar_with_threads(data: &[u8], threads: u32) -> Result<PlanarIma
     Ok(run(data, threads, true, None)?.into_planar())
 }
 
-/// Decode into a reusable slice with one libde265 worker thread. The output
+/// Decode into a reusable slice on one thread. The output
 /// matches [`decode_planar`] byte for byte, including little-endian 10- and
 /// 12-bit samples. Coded pictures copy directly from the decoder. A grid first assembles its native planes.
 ///
@@ -284,7 +285,7 @@ fn run_into(
 }
 
 /// Borrow the visible libde265 rows during a single callback, without
-/// copying the frame. Uses one worker thread. Each 10- or 12-bit sample
+/// copying the frame. Uses one decoding thread. Each 10- or 12-bit sample
 /// occupies the low bits of a native-endian u16. Use [`decode_planar`] for
 /// owned planes.
 ///
@@ -425,6 +426,10 @@ fn prepare_coded<'a>(
     if item.width.checked_mul(item.height).ok_or(Limit)? > MAX_PIXELS {
         return Err(Limit);
     }
+    // A fresh libde265 context decodes synchronously by default. A pool
+    // with only one worker adds a thread creation and join to every tile.
+    #[cfg(target_arch = "x86_64")]
+    let threads = if threads == 1 { 0 } else { threads };
     let mut decoder = native::Decoder::new(threads, timing)?;
     // Validate every SPS, including in-band updates, before decoding can
     // allocate a picture. push_NAL only queues data in libde265.
