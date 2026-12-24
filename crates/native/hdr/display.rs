@@ -121,7 +121,7 @@ impl HdrPrimaries {
 
     /// Resolve the alternate primaries from the tone-mapped rendition.
     /// The data texture's own colour description is never a fallback.
-    pub fn from_tmap(item: &heif_core::IsoGainMap<'_>) -> Result<Self> {
+    pub fn from_tmap(item: &heif_core::IsoGainMap<'_, impl Sized>) -> Result<Self> {
         Self::signals(item.alternate_color, item.alternate_icc_profile)
     }
 

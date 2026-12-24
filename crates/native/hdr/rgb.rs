@@ -2,8 +2,8 @@
 //! Full-colour gain maps. The map is a data texture. Its decoded RGB
 //! samples are interpolated in the encoded domain, with no display TRC.
 use super::{
-    Base, Compose, Compositor, IsoGainMapMetadata, Result, Unsupported, gain_pixels, index,
-    iso_item,
+    Base, Compose, Compositor, IsoGainMapMetadata, Rendition, Result, Unsupported, gain_pixels,
+    index,
 };
 use crate::HdrImage;
 mod pairs;
@@ -35,14 +35,20 @@ pub fn decode_iso_gain_map_rgb(data: &[u8]) -> Result<RgbGainMap> {
 
 /// As [`decode_iso_gain_map_rgb`] with a grid worker budget of 1–64.
 pub fn decode_iso_gain_map_rgb_with_threads(data: &[u8], threads: u32) -> Result<RgbGainMap> {
-    decode(iso_item(&index(data, threads)?)?, threads)
+    Rendition::resolve(&index(data, threads)?)?.rgb(threads)
 }
 
 pub(super) fn decode(item: heif_core::IsoGainMap<'_>, threads: u32) -> Result<RgbGainMap> {
     if item.metadata.channels != 3 {
         return Err(Unsupported("expected three ISO gain parameter sets"));
     }
-    let pixels = gain_pixels::<3>(item.image, &item.orientation, threads, super::Luma::Mono)?;
+    let pixels = gain_pixels::<3>(
+        item.image,
+        &item.orientation,
+        item.crop_index,
+        threads,
+        super::Luma::Mono,
+    )?;
     Ok(RgbGainMap {
         width: pixels.width,
         height: pixels.height,

@@ -514,11 +514,12 @@ int main(int argc, char** argv) try {
     check(heif_init(nullptr));
     {
         auto ctx = own(heif_context_alloc(), heif_context_free);
-        heif_context_set_max_decoding_threads(ctx.get(), 0);
+        const bool parallel_orientation = std::string(argv[1]) == "orientation4";
+        heif_context_set_max_decoding_threads(ctx.get(), parallel_orientation ? 4 : 0);
         const bool heic = std::string(argv[2]) == "heic";
         if (oriented_write)
             write_orientation(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]), std::stoi(argv[5]));
-        else if (std::string(argv[1]) == "orientation")
+        else if (std::string(argv[1]) == "orientation" || parallel_orientation)
             read_orientation(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));
         else if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
         else if (std::string(argv[1]) == "overlay-write") write_overlay(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));

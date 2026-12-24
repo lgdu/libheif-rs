@@ -39,3 +39,11 @@ path = "orientation.rs"
 [[bin]]
 name = "grid-nested-aux"
 path = "nested_aux.rs"
+
+[[bin]]
+name = "gain-crop"
+path = "gain_crop.rs"
+
+[[bin]]
+name = "grid-gamut"
+path = "gamut.rs"

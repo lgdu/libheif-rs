@@ -48,13 +48,13 @@ fn main() {
 
 - `alpha` 接受 `Some((&mask, premultiplied))`。遮罩为 8、10 或 12 位单色图，要求与最终显示尺寸一致。整图解码用 `decode_planar_with_alpha`、`decode_rgba` 或 `decode_wide_rgba`。
 - `gain` 接受 `Some((&gain_file, &metadata, alternate_nclx))`。增益图按自身尺寸解码，底图和增益图的顺序由 `tmap` 的两个输入确定。根据是否有 Alpha 选 `decode_iso_hdr` 或 `decode_iso_hdr_rgba`，也可用对应的 `_with_options` 入口。
-- 读结构用 `ImageIndex::derived_primary_with_alpha` 和 `iso_gain_map`。本批支持在根项关联独立辅助图。子项和 `DerivedDecoder` 的逐项读取仍限不透明输入。暂不支持独立增益图的裁剪或将多层派生图本身作为遮罩或增益图，也未提供一次接收多层原始像素的编码接口。
+- 读结构用 `ImageIndex::derived_primary_with_alpha` 和 `iso_gain_map`。本批支持在根项关联独立辅助图。子项和 `DerivedDecoder` 的逐项读取仍限不透明输入。后续的[多层辅助图接口](auxiliary-graphs.zh-CN.md)支持独立增益图裁剪、嵌套遮罩和增益图。暂未提供一次接收多层原始像素的编码接口。
 
 [96 份文件](nested-aux.csv)中，Grid 引用 Grid、iden 引用 Grid 各 48 份。8 位 SDR、10 位 PQ 和 10 位 HLG 各 32 份。直通与预乘的 12 位 Alpha 各 36 份。Y8 增益图为 72×64，RGB8 为 63×56，分别放大 2 倍和 16/7 倍至 144×128。72 份含增益图的样本用原版解码各分量，由独立的 C++ 标量计算合成参考值。1 和 4 线程下的 144 组线性 RGB16 或 RGBA16 均逐字节一致。此项不代表原版能自动完成整张图的 HDR 合成。
 
 ## 嵌套叠加图与品牌
 
-`mux_overlay_graph` 按从 1 开始的编号连接 `OverlayItem::Canvas` 和 `OverlayItem::Coded`。第一项为输出画布。使用 `OverlayImage::nested` 查看子画布。含根项最多 3 层，每个画布限 1–5 次放置，重复引用按展开次数计入预算。子画布先合成和变换，再放入父画布。默认输出与原版一样不透明，`OverlayDecoder::compose` 可保留覆盖度。可读取不透明 Grid 或 iden 输入，其直接封装和跨色域合成仍待补齐。
+`mux_overlay_graph` 按从 1 开始的编号连接 `OverlayItem::Canvas` 和 `OverlayItem::Coded`。第一项为输出画布。使用 `OverlayImage::nested` 查看子画布。含根项最多 3 层，每个画布限 1–5 次放置，重复引用按展开次数计入预算。子画布先合成和变换，再放入父画布。默认输出与原版一样不透明，`OverlayDecoder::compose` 可保留覆盖度。不透明 Grid 或 iden 输入另支持[直接封装和跨色域合成](auxiliary-graphs.zh-CN.md)。
 
 [嵌套对照](overlay-nested.csv)覆盖 2、3 层各 60 份，展开为 1,560 次放置，含 80 份高位深和 12 份 Grid 输入。libheif 1.23.7 给这批多层文件附加了 `miaf`，其派生项依赖顺序不符合 ISO/IEC 23000-22 第 7.3.11 节。双方均拒绝原始的 48 份文件。测试仅在副本的 `ftyp` 中把该品牌替换成 `avif` 或 `heix`，不改引用、属性和像素负载。副本的结构与像素均可对齐。库不会自动改写输入或关闭品牌校验。
 

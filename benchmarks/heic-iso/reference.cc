@@ -1285,7 +1285,7 @@ void emit(const void* data, size_t bytes) {
 
 #include "../avif-gain/alpha-hdr.inc"
 
-void run(int workers, std::string_view mode, bool oppo, bool huawei, bool display, int signal) {
+void run(int workers, std::string_view mode, bool oppo, bool huawei, bool display, int signal, bool grid_check) {
     auto input = input_file();
     const auto start = Clock::now();
     if (huawei) adapt_huawei(input);
@@ -1303,7 +1303,7 @@ void run(int workers, std::string_view mode, bool oppo, bool huawei, bool displa
     auto context = own(heif_context_alloc(), heif_context_free);
     if (workers == 1) heif_context_set_max_decoding_threads(context.get(), 0);
     if (workers == 2) heif_context_set_max_decoding_threads(context.get(), 2);
-    if (workers == 4 && mode == "verify-alpha") heif_context_set_max_decoding_threads(context.get(), 4);
+    if (workers == 4 && (mode == "verify-alpha" || grid_check)) heif_context_set_max_decoding_threads(context.get(), 4);
     check(heif_context_read_from_memory_without_copy(context.get(), input.data(),
                                                      input_length, nullptr));
     heif_image_handle* raw = nullptr;
@@ -1429,6 +1429,10 @@ int main(int argc, char** argv) try {
     if (*reinterpret_cast<const uint8_t*>(&test) != 1) throw Error("little endian required");
     if (argc != 3) throw Error("expected 1|2|4 [oppo-|huawei-]time|rgb|map|hdr|meta or [display-|pq-|hlg-]time|hdr");
     std::string_view n(argv[1]), mode(argv[2]);
+    // Grid correctness checks request an explicit worker count, including
+    // opaque map and display reads. Keep timing modes on their existing path.
+    const bool grid_check = mode == "grid-map" || mode == "grid-display-hdr";
+    if (grid_check) mode.remove_prefix(5);
     bool display = mode == "display-hdr" || mode == "display-time";
 #ifdef AVIF_GAIN_REFERENCE
     const bool rgba = mode == "display-rgba" || mode == "display-rgba-time" ||
@@ -1465,7 +1469,7 @@ int main(int argc, char** argv) try {
         if (!found) throw Error("missing libde265 decoder");
     }
 #endif
-    run(n.front() - '0', mode, oppo, huawei, display || signal, signal);
+    run(n.front() - '0', mode, oppo, huawei, display || signal, signal, grid_check);
     heif_deinit();
     if (std::fflush(stdout)) throw Error("flush failed");
     return 0;

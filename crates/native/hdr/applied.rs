@@ -119,7 +119,7 @@ impl Plan {
 
     pub(super) fn new(
         raster: &Base<'_>,
-        item: &IsoGainMap<'_>,
+        item: &IsoGainMap<'_, impl Sized>,
         options: IsoHdrOptions,
     ) -> Result<Self> {
         let metadata = item.metadata;

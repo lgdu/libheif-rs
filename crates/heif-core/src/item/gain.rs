@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Resolve an Apple gain-map auxiliary without decoding the base image.
 use super::{
-    Error, ImageIndex, MAX_ITEM_BYTES, MAX_ITEMS, Orientation, PrimaryImage, PrimaryItem, Result,
-    grid::GridProperties, item_data, required, visit_items,
+    DerivedImage, Error, ImageIndex, MAX_ITEM_BYTES, MAX_ITEMS, Orientation, PrimaryImage,
+    PrimaryItem, Result, grid::GridProperties, item_data, required, visit_items,
 };
 
-const APPLE_GAIN: &[u8] = b"urn:com:apple:photo:2020:aux:hdrgainmap";
+pub(super) const APPLE_GAIN: &[u8] = b"urn:com:apple:photo:2020:aux:hdrgainmap";
 // Camera packets are typically less than 1 KiB. Bound disjoint extent
 // assembly and text parsing independently of the coded image budget.
 const MAX_XMP: usize = 64 * 1024;
@@ -18,16 +18,24 @@ pub struct AppleGainMap<'a> {
     pub image: PrimaryImage<'a>,
     /// In association order. For a grid this repeats the grid's orientation.
     pub orientation: Vec<Orientation>,
+    /// Number of rotations and mirrors before the clean aperture, or zero
+    /// when the auxiliary has no aperture.
+    pub crop_index: usize,
     /// Linear HDR headroom from this auxiliary's XMP packet, when present.
     pub headroom: Option<f32>,
 }
 
+/// An identity or nested grid carrying an Apple HEVC gain map.
+#[derive(Debug)]
+pub struct DerivedAppleGainMap<'a> {
+    /// The root holds the auxiliary's own transforms and displayed size.
+    pub image: DerivedImage<'a>,
+    /// Linear HDR headroom from XMP attached to the root, when present.
+    pub headroom: Option<f32>,
+}
+
 impl<'a> ImageIndex<'a> {
-    /// Resolve the unique Apple HDR gain map attached to the primary image.
-    /// Neither an unrelated XMP packet nor a bare ISO tmap item is an Apple map.
-    /// Accepts uncompressed Apple camera XMP up to 64 KiB, with a finite
-    /// headroom of 1–128. Unsupported layouts and ambiguous maps are errors.
-    pub fn apple_gain_map(&self) -> Result<Option<AppleGainMap<'a>>> {
+    fn apple_gain_id(&self) -> Result<Option<u32>> {
         let base = self.primary_id();
         if !self.item(base).is_some_and(|item| item.is_top_level()) {
             return Err(Error::Unsupported("gain map primary"));
@@ -43,15 +51,47 @@ impl<'a> ImageIndex<'a> {
         if info.protected || info.is_thumbnail {
             return Err(Error::Unsupported("gain map role"));
         }
+        Ok(Some(id))
+    }
+
+    /// Resolve an Apple gain auxiliary whose root is an identity or a grid
+    /// with derived inputs. The primary, optional alpha, and gain share
+    /// resource limits and must have disjoint input graphs.
+    pub fn derived_apple_gain_map(&self) -> Result<Option<DerivedAppleGainMap<'a>>> {
+        let Some(id) = self.apple_gain_id()? else {
+            return Ok(None);
+        };
+        if !self.is_nested_derived(id) {
+            return Ok(None);
+        }
         let headroom = self.gain_headroom(id)?;
-        let (image, orientation) = match &info.kind {
+        let image = self.derived_gain_graph(id, None)?;
+        if &image.nodes()[0].item.kind != b"hvc1" {
+            return Err(Error::Unsupported("gain map tile codec"));
+        }
+        Ok(Some(DerivedAppleGainMap { image, headroom }))
+    }
+
+    /// Resolve the unique Apple HDR gain map attached to the primary image.
+    /// Neither an unrelated XMP packet nor a bare ISO tmap item is an Apple map.
+    /// Accepts uncompressed Apple camera XMP up to 64 KiB, with a finite
+    /// headroom of 1–128. Unsupported layouts and ambiguous maps are errors.
+    /// Use [Self::derived_apple_gain_map] for identities and nested grids.
+    pub fn apple_gain_map(&self) -> Result<Option<AppleGainMap<'a>>> {
+        let Some(id) = self.apple_gain_id()? else {
+            return Ok(None);
+        };
+        let info = self.item(id).ok_or(Error::Missing("gain map"))?;
+        let headroom = self.gain_headroom(id)?;
+        let (image, orientation, crop_index) = match &info.kind {
             b"grid" => {
                 let grid = self.resolve_grid(id)?;
                 if &grid.tiles[0].kind != b"hvc1" {
                     return Err(Error::Unsupported("gain map tile codec"));
                 }
                 let orientation = grid.orientation.clone();
-                (PrimaryImage::Grid(grid), orientation)
+                let crop_index = grid.crop_index;
+                (PrimaryImage::Grid(grid), orientation, crop_index)
             }
             b"hvc1" => {
                 // The typed auxiliary lookup has already rejected nested
@@ -60,7 +100,11 @@ impl<'a> ImageIndex<'a> {
                 let mut item =
                     PrimaryItem::from_properties(self.meta, id, info.kind, Some(&mut extra))?;
                 item.data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
-                (PrimaryImage::Coded(item), extra.orientation)
+                (
+                    PrimaryImage::Coded(item),
+                    extra.orientation,
+                    extra.crop_index,
+                )
             }
             _ => return Err(Error::Unsupported("gain map codec")),
         };
@@ -68,6 +112,7 @@ impl<'a> ImageIndex<'a> {
             id,
             image,
             orientation,
+            crop_index,
             headroom,
         }))
     }

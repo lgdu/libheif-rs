@@ -12,11 +12,14 @@ use heif_core::{ImageIndex, OverlayImage, OverlayLayer};
 use heif_pixels::{Output, OverlayCanvas};
 use std::collections::BTreeMap;
 
+mod linear;
+
 /// Decode an HEIF image overlay (`iovl`). The regular RGB and planar
 /// operations match libheif 1.23.7, which creates an opaque RGB canvas
 /// and blends every input as straight alpha. For a transparent canvas
 /// and association-aware blending, use [Self::compose] or pass
-/// [CompositeMode::SourceOver] to [Self::decode_rgba].
+/// [CompositeMode::SourceOver] to [Self::decode_rgba]. Use
+/// [Self::compose_linear] for inputs in different colour spaces.
 pub struct OverlayDecoder<'a> {
     image: OverlayImage<'a>,
     derived: BTreeMap<u32, DerivedDecoder<'a>>,
@@ -275,3 +278,6 @@ impl<'a> OverlayDecoder<'a> {
 
 #[cfg(all(test, feature = "encode"))]
 mod tests;
+
+#[cfg(all(test, feature = "encode"))]
+mod linear_tests;

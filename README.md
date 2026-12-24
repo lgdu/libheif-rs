@@ -63,7 +63,10 @@ branches. `heif_core::mux_derived` writes a graph from compressed single-image
 inputs, preserving shared references and each item's ordered transforms.
 Use [`mux_derived_with_auxiliaries`](docs/direction-derived.zh-CN.md) for an
 independent alpha image or ISO gain map attached to the root. Read these with
-the full-image alpha or ISO HDR functions. Intermediate nodes must be opaque.
+the full-image alpha or ISO HDR functions. For separate nested grids or
+identity chains in the base, alpha and gain map, use
+[`mux_derived_with_graphs`](docs/auxiliary-graphs.zh-CN.md).
+Intermediate nodes must be opaque.
 To write an Exif orientation on a single HEIC or AVIF image, enable `encode`
 and use `encode_with_orientation`. Use `heif_core::mux_image_with_transforms`
 to preserve compressed samples while adding ordered transforms.
@@ -71,8 +74,12 @@ to preserve compressed samples while adding ordered transforms.
 For [HEIC and AVIF overlays](docs/overlay.zh-CN.md), use `heif_core::mux_overlay`
 to place compressed images with signed offsets. Ordinary decoding returns
 opaque RGB as in libheif. Use `OverlayDecoder::compose` to keep transparency
-and respect premultiplied inputs. An overlay can also read opaque grid or
-identity inputs. Use `mux_overlay_graph` for up to three overlay levels.
+and respect premultiplied inputs. Use `mux_overlay_graph` for up to three
+overlay levels. Pass opaque grids or identity chains as
+[`OverlayItem::Derived`](docs/auxiliary-graphs.zh-CN.md) to reuse their
+compressed tiles. To mix sRGB, Display P3 and BT.2020 layers in linear
+light, call `OverlayDecoder::compose_linear` with the target primaries,
+headroom and thread count. It returns straight RGBA16.
 See the [144 single-level comparisons](docs/overlay.csv) and
 [120 nested comparisons](docs/overlay-nested.csv). The latter include 48
 libheif outputs rejected by both readers until the test removes an
@@ -686,6 +693,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 ## 中文入门
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
+
+[多层辅助图和跨色域合成](docs/auxiliary-graphs.zh-CN.md)给出 Grid 和 iden 直接封装到叠加图的示例，说明独立 Alpha 和增益图的多层结构、有序裁剪及线性 RGBA16 输出。
 
 [方向与多层派生图](docs/direction-derived.zh-CN.md)包含独立 HEIC 和 AVIF 的 Exif 方向写入、按顺序裁剪、嵌套主图上的独立 Alpha 与 ISO 增益图，以及二至三层叠加图。
 

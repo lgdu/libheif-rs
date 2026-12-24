@@ -89,6 +89,29 @@ impl<'a> Layer<'a> {
         })
     }
 
+    // The compatibility converter treats the second and third GBR
+    // channels as chroma when expanding limited-range codes. For colour
+    // management, all three channels and monochrome use the luma range.
+    fn normalized_rgb(&self, x: usize, y: usize) -> [f64; 3] {
+        let src = self.image;
+        let depth = src.format.bit_depth();
+        let mono = src.format.plane_count() == 1;
+        if !src.source_color.full_range && (mono || src.source_color.matrix == 0) {
+            let i = y * src.width as usize + x;
+            let n = src.width as usize * src.height as usize;
+            let raw = if mono {
+                [get(src, i); 3]
+            } else {
+                [get(src, i + n * 2), get(src, i), get(src, i + n)]
+            };
+            let scale = f64::from(1u16 << (depth - 8));
+            return raw.map(|c| ((f64::from(c) / scale - 16.) / 219.).clamp(0., 1.));
+        }
+        let [g, b, r] = self.gbr(x, y);
+        let max = f64::from((1u16 << depth) - 1);
+        [r, g, b].map(|c| f64::from(c) / max)
+    }
+
     // Convert only pixels that intersect the canvas. Keep full-precision
     // RGB through the blend, including when the final request is RGB8.
     fn gbr(&self, x: usize, y: usize) -> [u16; 3] {
@@ -132,6 +155,16 @@ impl<'a> Layer<'a> {
     }
 }
 
+fn validate_mask(src: &PlanarImage, mask: Option<&PlanarImage>) -> Result<()> {
+    if let Some(m) = mask {
+        m.validate()?;
+        if m.format.plane_count() != 1 || (m.width, m.height) != (src.width, src.height) {
+            return Err(PixelError::Layout);
+        }
+    }
+    Ok(())
+}
+
 /// Work surface used by the HEIC and AVIF adapters. The colour channels
 /// use the identity matrix (planar G, B, R). Only SourceOver keeps alpha.
 #[doc(hidden)]
@@ -165,6 +198,42 @@ impl OverlayCanvas {
         Ok(Self { color, alpha })
     }
 
+    /// Visit normalized source RGB codes, clipped to the
+    /// destination. Return coverage separately at its original depth.
+    /// This is the input to the adapters' linear-light compositor.
+    pub fn visit_rgb(
+        size: (u32, u32),
+        src: &PlanarImage,
+        mask: Option<&PlanarImage>,
+        offset: (i32, i32),
+        mut visit: impl FnMut(u32, u32, [f64; 3], f64),
+    ) -> Result<()> {
+        if src.source_color.matrix == 0 && matches!(src.format.chroma_id(), 1 | 2) {
+            return Err(PixelError::Layout);
+        }
+        let layer = Layer::new(src)?;
+        validate_mask(src, mask)?;
+        let Some((sx, dx, w)) = overlap(offset.0, src.width, size.0) else {
+            return Ok(());
+        };
+        let Some((sy, dy, h)) = overlap(offset.1, src.height, size.1) else {
+            return Ok(());
+        };
+        let amax = mask.map_or(1., |m| f64::from((1u16 << m.format.bit_depth()) - 1));
+        for y in 0..h {
+            for x in 0..w {
+                let a = mask.map_or(1., |m| {
+                    f64::from(get(m, (sy + y) * m.width as usize + sx + x)) / amax
+                });
+                if a > 0. {
+                    let rgb = layer.normalized_rgb(sx + x, sy + y);
+                    visit((dx + x) as u32, (dy + y) as u32, rgb, a);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn place(
         &mut self,
         src: &PlanarImage,
@@ -178,12 +247,7 @@ impl OverlayCanvas {
         if src.format.bit_depth() > depth || (premultiplied && mask.is_none()) {
             return Err(PixelError::Layout);
         }
-        if let Some(m) = mask {
-            m.validate()?;
-            if m.format.plane_count() != 1 || (m.width, m.height) != (src.width, src.height) {
-                return Err(PixelError::Layout);
-            }
-        }
+        validate_mask(src, mask)?;
         let Some((sx, dx, w)) = overlap(offset.0, src.width, dst.width) else {
             return Ok(());
         };

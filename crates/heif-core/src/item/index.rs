@@ -397,7 +397,12 @@ impl<'a> ImageIndex<'a> {
         let mut ids = AuxiliaryIds::default();
         let mut prem = None;
         // Index by validated table position, never by a file-supplied ID.
-        let mut linked = [false; MAX_ITEMS];
+        #[derive(Clone, Copy)]
+        enum Child {
+            Flat,
+            Layered,
+        }
+        let mut linked = [None; MAX_ITEMS];
         // Reuse of the same coded tile for both colour and coverage is
         // supported only for AVIF. Record HEVC colour tile IDs separately.
         let mut hevc_color = [false; MAX_ITEMS];
@@ -420,10 +425,17 @@ impl<'a> ImageIndex<'a> {
             let pos = self
                 .position(child)
                 .ok_or(Error::Invalid("reference source"))?;
-            if std::mem::replace(&mut linked[pos], true) {
+            if linked[pos].is_some() {
                 return Err(Error::Invalid("duplicate auxiliary reference"));
             }
             let ty = self.auxiliary_type(child)?;
+            // Identity and nested-grid inputs are supported only by these
+            // two roles. Their readers validate each complete graph later.
+            linked[pos] = Some(if is_alpha_type(ty) || ty == super::gain::APPLE_GAIN {
+                Child::Layered
+            } else {
+                Child::Flat
+            });
             if is_alpha_type(ty) {
                 if ids.alpha.replace(child).is_some() {
                     return Err(Error::Invalid("multiple alpha images"));
@@ -441,7 +453,7 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Invalid("premultiplied alpha reference"));
         }
         // A gain map or an alpha image can itself be a grid.
-        // Only classify its direct coded tiles. Never follow their extents
+        // Only classify its direct inputs. Never follow their extents
         // or recursively resolve dependencies when decoding the master.
         for edge in self.references() {
             let dependent = match &edge.kind {
@@ -449,18 +461,20 @@ impl<'a> ImageIndex<'a> {
                 b"prem" | b"dimg" | b"base" => edge.from,
                 _ => continue,
             };
-            let Some(pos) = self.position(dependent).filter(|&i| linked[i]) else {
+            let Some(pos) = self.position(dependent).filter(|&i| linked[i].is_some()) else {
                 continue;
             };
+            let layered = matches!(linked[pos], Some(Child::Layered));
             if &edge.kind == b"dimg"
-                && &self.items[pos].kind == b"grid"
+                && (&self.items[pos].kind == b"grid" || layered && &self.items[pos].kind == b"iden")
                 && self.position(edge.to).is_some_and(|i| {
                     let tile = &self.items[i];
                     (Some(dependent) != ids.alpha || !hevc_color[i])
                         && !tile.protected
                         && !tile.is_auxiliary
                         && tile.id != id
-                        && matches!(&tile.kind, b"hvc1" | b"av01")
+                        && (matches!(&tile.kind, b"hvc1" | b"av01")
+                            || layered && matches!(&tile.kind, b"grid" | b"iden"))
                 })
             {
                 continue;

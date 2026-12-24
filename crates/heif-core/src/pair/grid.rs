@@ -9,7 +9,9 @@ use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
 mod derived;
 mod overlay;
 mod transform;
-pub use derived::{DerivedItem, mux_derived, mux_derived_with_auxiliaries};
+pub use derived::{
+    DerivedItem, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs,
+};
 pub use overlay::{OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph};
 pub use transform::GridTransform;
 pub(super) use transform::{Chain, Transforms};

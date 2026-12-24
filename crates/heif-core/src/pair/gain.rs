@@ -290,9 +290,7 @@ pub(super) struct Auxiliaries<'a> {
 
 struct Gain<'a> {
     source: Source<'a>,
-    tmap: Vec<u8>,
-    alt: [u8; 11],
-    sdr: bool,
+    tone: ToneMap,
     canvas: [u8; 12],
     grid: [u8; 8],
 }
@@ -302,6 +300,35 @@ impl<'a> Gain<'a> {
         first: &Source<'_>,
         display: Size,
         gain: &'a [u8],
+        metadata: &IsoGainMapMetadata,
+        alternate: Nclx,
+    ) -> Result<Self> {
+        let source = Source::parse(gain)?;
+        let size = source.layout.visible;
+        let tone = ToneMap::new(first, display, &source, size, metadata, alternate)?;
+        Ok(Self {
+            source,
+            tone,
+            canvas: ispe(size),
+            grid: descriptor(size, 1, 1),
+        })
+    }
+}
+
+// Validation depends on the displayed texture size and its coded format,
+// independently of the derivation that produced the texture.
+pub(super) struct ToneMap {
+    pub(super) tmap: Vec<u8>,
+    alt: [u8; 11],
+    sdr: bool,
+}
+
+impl ToneMap {
+    pub(super) fn new(
+        first: &Source<'_>,
+        display: Size,
+        gain: &Source<'_>,
+        gain_display: Size,
         metadata: &IsoGainMapMetadata,
         alternate: Nclx,
     ) -> Result<Self> {
@@ -332,7 +359,6 @@ impl<'a> Gain<'a> {
         }
         alt[10] = u8::from(alternate.full_range) << 7;
 
-        let gain = Source::parse(gain)?;
         if gain.kind != first.kind
             || first.layout.chroma == 0
             || first.layout.depth != if b > a { 10 } else { 8 }
@@ -344,7 +370,7 @@ impl<'a> Gain<'a> {
         }
         check_size(dimensions(gain.fields.ispe, None)?)?;
         let (w, h) = display;
-        let (gw, gh) = gain.layout.visible;
+        let (gw, gh) = gain_display;
         let max_gain_ratio = if av1 { 2 } else { 1 };
         if w * gh != h * gw
             || gw > w * max_gain_ratio
@@ -354,12 +380,32 @@ impl<'a> Gain<'a> {
             return Err(Unsupported("tone map scale"));
         }
         Ok(Self {
-            source: gain,
             tmap,
             alt,
             sdr: alternate.transfer == 13,
-            canvas: ispe((gw, gh)),
-            grid: descriptor((gw, gh), 1, 1),
+        })
+    }
+
+    pub(super) fn item<'a>(
+        &'a self,
+        display_size: u8,
+        properties: &mut Properties<'a>,
+    ) -> Result<Item<'a>> {
+        let depths = if self.sdr {
+            &[0, 0, 0, 0, 3, 8, 8, 8]
+        } else {
+            &[0, 0, 0, 0, 3, 10, 10, 10]
+        };
+        Ok(Item {
+            transforms: [0; 3],
+            kind: b"tmap",
+            packet: &self.tmap,
+            props: [
+                display_size,
+                properties.field(*b"colr", &self.alt)?,
+                properties.field(*b"pixi", depths)?,
+                0,
+            ],
         })
     }
 }
@@ -417,7 +463,7 @@ impl<'a> Auxiliaries<'a> {
     // and any one-tile canvas that clips its padding.
     pub(super) fn charge(&self, mut add: impl FnMut(Size, usize) -> Result<()>) -> Result<()> {
         if let Some(map) = &self.gain {
-            add(dimensions(&self.rendered, None)?, map.tmap.len())?;
+            add(dimensions(&self.rendered, None)?, map.tone.tmap.len())?;
         }
         for source in self
             .alpha
@@ -463,22 +509,7 @@ impl<'a> Auxiliaries<'a> {
                     0x80 | properties.field(*config, gain.fields.config)?,
                 ],
             });
-            let depths = if map.sdr {
-                &[0, 0, 0, 0, 3, 8, 8, 8]
-            } else {
-                &[0, 0, 0, 0, 3, 10, 10, 10]
-            };
-            items.push(Item {
-                transforms: [0; 3],
-                kind: b"tmap",
-                packet: &map.tmap,
-                props: [
-                    display_size,
-                    properties.field(*b"colr", &map.alt)?,
-                    properties.field(*b"pixi", depths)?,
-                    0,
-                ],
-            });
+            items.push(map.tone.item(display_size, properties)?);
             if wrapped {
                 items.push(Item {
                     transforms: [0; 3],

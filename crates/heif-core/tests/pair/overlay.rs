@@ -343,3 +343,223 @@ fn graph_rejects_cycles_depth_overflow_unused_and_incompatible_inputs() {
         Err(ItemError::Limit)
     );
 }
+
+#[test]
+fn shared_opaque_graphs_remap_local_ids_and_keep_source_profiles() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        OverlayItem::{Canvas, Coded as Direct, Derived},
+        mux_overlay_graph,
+    };
+    for av1 in [false, true] {
+        let srgb = picture(av1, 1, 64, 64, 10, true);
+        let mut p3 = srgb.clone();
+        let primary = super::offset(&p3, b"nclx") + 1;
+        p3[primary] = 12;
+        let mask = single(av1, 0, 64, 64);
+        let file = mux_overlay_graph(&[
+            Canvas {
+                size: (90, 72),
+                background: BG,
+                layers: &[layer(3, -7, 0), layer(2, 3, 4), layer(5, 22, 30)],
+                transforms: &[],
+            },
+            Canvas {
+                size: (96, 86),
+                background: BG,
+                layers: &[layer(4, 1, 2), layer(3, 30, 11), layer(4, 37, 50)],
+                transforms: &[GridTransform::Mirror(0)],
+            },
+            Derived(&[
+                Grid {
+                    size: (126, 96),
+                    inputs: &[2, 3, 2, 3],
+                    transforms: &[GridTransform::Rotate(1)],
+                },
+                Identity {
+                    input: 3,
+                    transforms: &[GridTransform::Rotate(2)],
+                },
+                Coded(&srgb),
+            ]),
+            Derived(&[
+                Identity {
+                    input: 2,
+                    transforms: &[GridTransform::Mirror(1)],
+                },
+                Coded(&p3),
+            ]),
+            Direct(OverlayInput {
+                color: &p3,
+                alpha: Some(&mask),
+                premultiplied: true,
+            }),
+        ])
+        .unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        assert_eq!(index.items().len(), 9);
+        assert!(
+            index
+                .items()
+                .iter()
+                .all(|item| item.hidden == (item.id != 1))
+        );
+        let root = index.overlay_image(1).unwrap();
+        let child = root.nested(2).unwrap();
+        for canvas in [&root, child] {
+            let graph = canvas.derived(3).unwrap();
+            assert_eq!(graph.root().inputs, [6, 7, 6, 7]);
+            assert_eq!(graph.root().display_size, (96, 126));
+            assert_eq!(graph.node(6).unwrap().inputs, [7]);
+            assert_eq!(
+                graph.node(7).unwrap().item.data,
+                PrimaryItem::parse(&srgb).unwrap().data
+            );
+            assert_eq!(graph.node(7).unwrap().item.color.unwrap().primaries, 1);
+            assert_eq!(canvas.item.pixel_depths.unwrap(), [10; 3]);
+        }
+        assert_eq!(child.derived(4).unwrap().root().inputs, [8]);
+        for node in [child.node(4), child.node(8), root.node(5)] {
+            assert_eq!(node.unwrap().item.color.unwrap().primaries, 12);
+        }
+        assert_eq!(root.alpha_id(5), Some(9));
+        assert!(root.premultiplied(5));
+        assert_eq!(
+            root.node(9).unwrap().item.data,
+            PrimaryItem::parse(&mask).unwrap().data
+        );
+    }
+}
+
+#[test]
+fn derived_layers_validate_local_topology_codec_depth_and_colour() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        OverlayItem::{Canvas, Coded as Direct, Derived},
+        mux_overlay_graph,
+    };
+    let low = picture(true, 1, 64, 64, 8, true);
+    let mut p3 = low.clone();
+    let primary = super::offset(&p3, b"nclx") + 1;
+    p3[primary] = 12;
+    let other = single(false, 1, 64, 64);
+    let high = picture(true, 1, 64, 64, 10, true);
+    let encode = |graph: &[heif_core::DerivedItem<'_>]| {
+        mux_overlay_graph(&[
+            Canvas {
+                size: (64, 64),
+                background: BG,
+                layers: &[layer(2, 0, 0), layer(3, 45, 0)],
+                transforms: &[],
+            },
+            Direct(input(&low)),
+            Derived(graph),
+        ])
+    };
+    let id = Identity {
+        input: 2,
+        transforms: &[],
+    };
+    assert!(encode(&[id, Coded(&p3)]).is_ok());
+    assert!(encode(&[]).is_err());
+    assert!(encode(&[Coded(&low)]).is_err());
+    assert!(encode(&[id, Coded(&low), Coded(&low)]).is_err());
+    assert!(encode(&[id, Coded(&other)]).is_err());
+    assert!(encode(&[id, Coded(&high)]).is_err());
+    assert!(encode(&[id, id, Coded(&low)]).is_err());
+    let grid = Grid {
+        size: (128, 64),
+        inputs: &[2, 3],
+        transforms: &[],
+    };
+    assert!(encode(&[grid, Coded(&low), Coded(&p3)]).is_err());
+}
+
+#[test]
+fn derived_layers_charge_their_full_paths_on_every_placement() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        GridTransform::{Mirror, Rotate},
+        OverlayItem::{Canvas, Derived},
+        mux_overlay_graph,
+    };
+    let tile = single(true, 1, 64, 64);
+    let clipped = layer(2, i32::MAX, 0);
+    let encode = |graph: &[heif_core::DerivedItem<'_>], n, ops: &[GridTransform]| {
+        mux_overlay_graph(&[
+            Canvas {
+                size: (8, 8),
+                background: BG,
+                layers: &vec![clipped; n],
+                transforms: ops,
+            },
+            Derived(graph),
+        ])
+    };
+    // One canvas and three placements of 333 visits reach exactly 1000.
+    let at_limit = [
+        Grid {
+            size: (83 * 64, 4 * 64),
+            inputs: &[2; 332],
+            transforms: &[],
+        },
+        Coded(&tile),
+    ];
+    OverlayImage::parse(&encode(&at_limit, 3, &[]).unwrap()).unwrap();
+    assert_eq!(encode(&at_limit, 4, &[]), Err(ItemError::Limit));
+    let mut chain: Vec<_> = (2..=32)
+        .map(|input| Identity {
+            input,
+            transforms: &[Rotate(2)],
+        })
+        .collect();
+    chain.push(Coded(&tile));
+    OverlayImage::parse(&encode(&chain, 1, &[Mirror(1)]).unwrap()).unwrap();
+    assert_eq!(
+        encode(&chain, 1, &[Rotate(2), Mirror(0)]),
+        Err(ItemError::Limit)
+    );
+    // Visit the graph at depth one before placing it on a longer path.
+    let result = mux_overlay_graph(&[
+        Canvas {
+            size: (8, 8),
+            background: BG,
+            layers: &[clipped, layer(3, 0, 0)],
+            transforms: &[],
+        },
+        Derived(&chain),
+        Canvas {
+            size: (8, 8),
+            background: BG,
+            layers: &[clipped],
+            transforms: &[],
+        },
+    ]);
+    assert_eq!(result, Err(ItemError::Limit));
+    let big = single(true, 1, 11900, 11900);
+    let huge = [
+        Identity {
+            input: 2,
+            transforms: &[],
+        },
+        Coded(&big),
+    ];
+    assert!(encode(&huge, 2, &[]).is_ok());
+    assert_eq!(encode(&huge, 3, &[]), Err(ItemError::Limit));
+    let packet = heif_core::SingleImage::Avif {
+        config: [0x81, 0, 0x0c, 0],
+        packet: &vec![0; 1 << 20],
+    }
+    .mux(64, 64)
+    .unwrap();
+    let repeated = [
+        Grid {
+            size: (16 * 64, 8 * 64),
+            inputs: &[2; 128],
+            transforms: &[],
+        },
+        Coded(&packet),
+    ];
+    assert!(encode(&repeated, 1, &[]).is_ok());
+    assert_eq!(encode(&repeated, 2, &[]), Err(ItemError::Limit));
+}

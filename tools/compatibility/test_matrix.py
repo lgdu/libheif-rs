@@ -613,6 +613,51 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(bool(row["miaf_replaced_with"]), original)
             self.assertEqual(row["wide_equal"], "True" if row["bits"] != "8" else "")
 
+    def test_overlay_inputs_auxiliary_graphs_and_crop(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name, term, table in (
+            ("叠加图", "OverlayItem::Derived", "overlay-derived"),
+            ("叠加图", "compose_linear", "overlay-gamut"),
+            ("身份派生图", "mux_derived_with_graphs", "aux-graphs"),
+            ("HEIC 裁剪", "crop_index", "gain-crop"),
+            ("AVIF 裁剪", "crop_index", "gain-crop"),
+            ("HEIC Apple 增益图解码", "derived_apple_gain_map", "gain-crop"),
+        ):
+            self.assertIn(term, features[name].gap)
+            self.assertIn(f"docs/{table}.csv", features[name].evidence.split())
+
+        def read(table, count, checks):
+            with (ROOT / "docs" / f"{table}.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), count)
+            self.assertEqual({r["codec"] for r in rows}, {"heic", "avif"})
+            for r in rows:
+                for key in (*checks, "threads_1_4_equal"):
+                    self.assertEqual(r[key], "True", (table, key, r))
+                for key, value in r.items():
+                    if key.endswith("_equal") and value:
+                        self.assertEqual(value, "True", (table, key, r))
+            return rows
+
+        placements = read("overlay-derived", 72, (
+            "descriptor_equal", "layer_ids_equal", "packets_preserved", "rgb8_equal",
+        ))
+        self.assertEqual(sum(int(r["placements"]) for r in placements), 180)
+        self.assertEqual(sum(r["wide_equal"] == "True" for r in placements), 48)
+        graphs = read("aux-graphs", 192, ("planes_equal", "packed_equal"))
+        self.assertEqual(sum(r["nested_auxiliaries"] == "both" for r in graphs), 48)
+        self.assertEqual(sum(r["source_alpha_equal"] == "True" for r in graphs), 168)
+        self.assertEqual(sum(r["hdr_equal"] == r["gain_equal"] == "True" for r in graphs), 168)
+        crops = read("gain-crop", 94, ("gain_equal", "hdr_equal"))
+        self.assertEqual(sum(r["metadata"] == "ISO" for r in crops), 78)
+        self.assertEqual(sum(r["graph"] != "coded" for r in crops), 12)
+        mixed = read("overlay-gamut", 216, ("rgb8_equal",))
+        for target in ("1", "9", "12"):
+            self.assertEqual(sum(r["target_primaries"] == target for r in mixed), 72)
+        for r in mixed:
+            for key in ("max_rgb16_error", "max_alpha16_error"):
+                self.assertIn(int(r[key]), (0, 1))
+
     def test_overlay_cross_read(self):
         feature = next(r for r in self.tables["features"] if r.name == "叠加图")
         self.assertEqual((feature.implementation, feature.verification, feature.phase),

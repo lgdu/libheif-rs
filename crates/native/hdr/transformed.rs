@@ -82,6 +82,56 @@ fn hdr(tile: Option<u32>) -> HdrImage {
 }
 
 #[test]
+fn independent_gain_crop_between_rotation_and_mirror() {
+    let ops = [
+        Rotate(1),
+        Crop {
+            left: 3,
+            top: 5,
+            width: 48,
+            height: 63,
+        },
+        Mirror(1),
+    ];
+    for channels in [1, 3] {
+        let samples: Vec<u8> = (0..80 * 64 * channels)
+            .map(|i| (i * 31 + i / 71) as u8)
+            .collect();
+        let raw = if channels == 1 {
+            encode_planar(
+                &PlanarImage {
+                    width: 80,
+                    height: 64,
+                    format: Format::I400,
+                    source_color: heif_pixels::ENCODE_COLOR,
+                    bytes: samples.clone(),
+                },
+                Lossless,
+            )
+        } else {
+            encode_lossless(&samples, 80, 64)
+        }
+        .unwrap();
+        let file = heif_core::mux_image_with_transforms(&raw, None, false, &ops).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        let (orientation, crop) = index.coded_transforms(index.primary_id()).unwrap();
+        assert_eq!(crop, 1);
+        let input = PrimaryImage::parse(&file).unwrap();
+        let output = if channels == 1 {
+            gain_pixels::<1>(input, &orientation, crop, 1, Luma::Mono)
+        } else {
+            gain_pixels::<3>(input, &orientation, crop, 1, Luma::Mono)
+        }
+        .unwrap();
+        assert_eq!((output.width, output.height), (48, 63));
+        for (i, pixel) in output.bytes.chunks_exact(channels).enumerate() {
+            let src = ((50 - i % 48) * 80 + 74 - i / 48) * channels;
+            assert_eq!(pixel, &samples[src..src + channels]);
+        }
+    }
+}
+
+#[test]
 fn iso_base_and_gain_have_independent_display_spaces() {
     for transfer in [None, Some(HdrTransfer::Pq), Some(HdrTransfer::Hlg)] {
         let source = HdrPrimaries::Bt2020;
@@ -162,7 +212,7 @@ fn iso_base_and_gain_have_independent_display_spaces() {
                 let actual = render_iso(
                     &index,
                     base,
-                    item,
+                    super::Rendition::Direct(item),
                     IsoHdrOptions {
                         threads,
                         ..Default::default()
@@ -232,6 +282,7 @@ fn chroma_phase_when_only_rotating_the_canvas() {
             let gain = gain_pixels::<3>(
                 PrimaryImage::Grid(Grid::parse(&file).unwrap()),
                 &[],
+                0,
                 threads,
                 Luma::Mono,
             )

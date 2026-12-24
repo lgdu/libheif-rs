@@ -43,12 +43,23 @@ pub(super) fn decode(
         })??);
     }
     let (ops, crop) = index.coded_transforms(item.id).map_err(Container)?;
+    decode_ordered(item, &ops, crop, threads, timing)
+}
+
+/// Apply a previously resolved sequence, including an intermediate crop.
+pub(super) fn decode_ordered(
+    item: PrimaryItem<'_>,
+    ops: &[heif_core::Orientation],
+    crop: usize,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<PlanarImage> {
     let mut coded = item.coded_view();
     // Match the grid path: process the decoder's signal before applying
     // a container colour override to the transformed image.
     coded.color = None;
     let image = with_coded(coded, threads, timing, |pic| pic.view().to_planar())??;
-    planar::transform(image, &ops, item.clean_aperture, crop, item.color)
+    planar::transform(image, ops, item.clean_aperture, crop, item.color)
 }
 
 pub(super) fn standalone(

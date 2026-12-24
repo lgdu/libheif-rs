@@ -14,8 +14,8 @@ pub use gain::{
 };
 pub use grid::{
     DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
-    mux_derived_with_auxiliaries, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms,
-    mux_overlay, mux_overlay_graph,
+    mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
+    mux_grid_with_transforms, mux_overlay, mux_overlay_graph,
 };
 
 const MAX_BYTES: usize = 256 << 20;
@@ -132,21 +132,50 @@ struct Layout {
     visible: (u32, u32),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profiles {
+    Standard,
+    Hdr10,
+    Overlay,
+}
+
 impl Fields<'_> {
     fn layout(&self, av1: bool) -> Result<Layout> {
-        self.layout_for(av1, false)
+        self.layout_for(av1, Profiles::Standard)
     }
 
-    fn layout_for(&self, av1: bool, allow_hdr10: bool) -> Result<Layout> {
+    fn layout_for(&self, av1: bool, profiles: Profiles) -> Result<Layout> {
         let (chroma, depth) = config_layout(self.config, av1)?;
         let planar = match self.colr {
             Some(PLANAR) => true,
             Some(b"nclx\0\x09\0\x10\0\x09\0" | b"nclx\0\x09\0\x12\0\x09\0")
-                if allow_hdr10 && (chroma, depth) == (1, 10) =>
+                if profiles != Profiles::Standard && (chroma, depth) == (1, 10) =>
             {
                 false
             }
             Some(b"nclx\0\x01\0\x0d\0\0\x80") if (chroma, depth) == (3, 8) => false,
+            // Overlay layers carry their own NCLX. Keep the restricted
+            // collection, grid and gain-map writers on their existing lists.
+            Some(
+                [
+                    b'n',
+                    b'c',
+                    b'l',
+                    b'x',
+                    0,
+                    primary @ (1 | 9 | 12),
+                    0,
+                    trc @ (1 | 8 | 13 | 14 | 15 | 16 | 18),
+                    0,
+                    matrix @ (0 | 1 | 5 | 6 | 9),
+                    0 | 128,
+                ],
+            ) if profiles == Profiles::Overlay
+                && (*matrix != 0 || chroma == 3)
+                && (*trc != 18 || *primary == 9) =>
+            {
+                false
+            }
             Some(_) => return Err(Unsupported("image pair colour profile")),
             None if (chroma, depth) == (1, 8) => false,
             None => return Err(Invalid("missing image pair colour profile")),
@@ -319,6 +348,21 @@ impl<'a> Source<'a> {
     }
 
     fn parse_for(file: &'a [u8], allow_hdr10: bool) -> Result<Self> {
+        Self::parse_profiles(
+            file,
+            if allow_hdr10 {
+                Profiles::Hdr10
+            } else {
+                Profiles::Standard
+            },
+        )
+    }
+
+    fn parse_overlay(file: &'a [u8]) -> Result<Self> {
+        Self::parse_profiles(file, Profiles::Overlay)
+    }
+
+    fn parse_profiles(file: &'a [u8], profiles: Profiles) -> Result<Self> {
         let mut tables = Tables::parse(file)?;
         if tables.count != 1 || !tables.refs.is_empty() {
             return Err(Unsupported("single image layout"));
@@ -350,7 +394,7 @@ impl<'a> Source<'a> {
             clap,
             pixi,
         };
-        let layout = fields.layout_for(av1, allow_hdr10)?;
+        let layout = fields.layout_for(av1, profiles)?;
         if ftyp != layout.ftyp {
             return Err(Unsupported("single image brand"));
         }

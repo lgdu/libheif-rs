@@ -21,17 +21,18 @@ mod single;
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{
-    AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedImage,
-    DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap, IsoGainMapDiagnostics,
-    IsoGainMapMetadata, ItemInfo, ItemReference, MAX_OVERLAY_LAYERS, MasteringDisplayColourVolume,
-    Nclx, OppoGainMap, Orientation, OverlayImage, OverlayLayer, PrimaryImage, PrimaryItem,
-    VividGainMapDiagnostics, VividLayout, grid_crop,
+    AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedAppleGainMap,
+    DerivedImage, DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap,
+    IsoGainMapDiagnostics, IsoGainMapMetadata, ItemInfo, ItemReference, MAX_OVERLAY_LAYERS,
+    MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, OverlayImage, OverlayLayer,
+    PrimaryImage, PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
     DerivedItem, GridTransform, GridView, ImageCollection, OverlayInput, OverlayItem, mux_alpha,
-    mux_collection, mux_derived, mux_derived_with_auxiliaries, mux_grid, mux_grid_with_alpha,
-    mux_grid_with_transforms, mux_image_with_transforms, mux_images, mux_iso_gain_map,
-    mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
-    mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
+    mux_collection, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid,
+    mux_grid_with_alpha, mux_grid_with_transforms, mux_image_with_transforms, mux_images,
+    mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
+    mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha, mux_overlay,
+    mux_overlay_graph, mux_thumbnail,
 };
 pub use single::{SingleImage, SingleImageWriter};

@@ -64,6 +64,24 @@ impl<'a> DerivedImage<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Role {
+    Image,
+    Primary {
+        mask: Option<u32>,
+        apple: Option<u32>,
+    },
+    Alpha,
+    AppleGain,
+}
+
+struct Graphs<'a> {
+    base: DerivedImage<'a>,
+    alpha: Option<DerivedImage<'a>>,
+    premultiplied: bool,
+    work: Work,
+}
+
 impl<'a> ImageIndex<'a> {
     /// Whether the selected item is an identity or a grid containing
     /// derived inputs. The graph is validated separately at resolution.
@@ -115,6 +133,96 @@ impl<'a> ImageIndex<'a> {
         Ok(())
     }
 
+    /// Whether the primary's independent alpha is an identity or a
+    /// nested grid. Use [Self::derived_primary_graphs] for validation.
+    pub fn has_derived_alpha(&self) -> bool {
+        self.references().any(|edge| {
+            edge.to == self.primary_id()
+                && &edge.kind == b"auxl"
+                && self.is_nested_derived(edge.from)
+                && self
+                    .auxiliary_type(edge.from)
+                    .is_ok_and(super::is_alpha_type)
+        })
+    }
+
+    /// Resolve the primary and its independent alpha as separate graphs.
+    /// A coded root is represented by a single leaf. Coverage is joined
+    /// after both graphs have reached their final display dimensions.
+    /// The last value reports the validated premultiplication reference.
+    pub fn derived_primary_graphs(
+        &self,
+    ) -> Result<(DerivedImage<'a>, Option<DerivedImage<'a>>, bool)> {
+        let graphs = self.primary_graphs(None)?;
+        Ok((graphs.base, graphs.alpha, graphs.premultiplied))
+    }
+
+    fn primary_graphs(&self, apple: Option<u32>) -> Result<Graphs<'a>> {
+        let id = self.primary_id();
+        let root = self.item(id).ok_or(Error::Missing("derived image root"))?;
+        if !root.is_top_level() {
+            return Err(Error::Unsupported("derived image root"));
+        }
+        let mask = self.alpha_image_id(id)?;
+        let role = Role::Primary { mask, apple };
+        let (base, mut work) = self.derived_graph(id, MAX_ITEM_BYTES, role)?;
+        let alpha = if let Some(mask) = mask {
+            let (graph, cost) = self.derived_graph(mask, work.remaining_bytes(), Role::Alpha)?;
+            if base.root().display_size != graph.root().display_size {
+                return Err(Error::Invalid("derived alpha dimensions"));
+            }
+            base.check_independent(&graph)?;
+            work.combine(cost)?;
+            Some(graph)
+        } else {
+            None
+        };
+        let premultiplied = self
+            .references()
+            .any(|r| r.from == id && &r.kind == b"prem");
+        Ok(Graphs {
+            base,
+            alpha,
+            premultiplied,
+            work,
+        })
+    }
+
+    // ISO links the texture to the tmap. Apple links the gain directly
+    // to the primary as an auxiliary, with no additional rendition item.
+    pub(super) fn derived_gain_graph(
+        &self,
+        id: u32,
+        tmap_bytes: Option<usize>,
+    ) -> Result<DerivedImage<'a>> {
+        let Graphs {
+            base,
+            alpha,
+            mut work,
+            ..
+        } = self.primary_graphs(tmap_bytes.is_none().then_some(id))?;
+        let role = if let Some(bytes) = tmap_bytes {
+            let (w, h) = base.root().display_size;
+            work.combine(Work {
+                depth: 0,
+                transforms: 0,
+                visits: 1,
+                bytes: bytes as u64,
+                pixels: u64::from(w) * u64::from(h),
+            })?;
+            Role::Image
+        } else {
+            Role::AppleGain
+        };
+        let (gain, cost) = self.derived_graph(id, work.remaining_bytes(), role)?;
+        base.check_independent(&gain)?;
+        if let Some(mask) = alpha {
+            mask.check_independent(&gain)?;
+        }
+        work.combine(cost)?;
+        Ok(gain)
+    }
+
     /// Resolve a primary grid or identity plus its optional independent
     /// monochrome alpha. The mask may be coded or a single-level grid.
     /// Both renditions apply their own transforms before joining. The
@@ -128,7 +236,14 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Unsupported("derived image root"));
         }
         let alpha_id = self.alpha_image_id(id)?;
-        let (color, mut work) = self.derived_graph(id, MAX_ITEM_BYTES, alpha_id)?;
+        let (color, mut work) = self.derived_graph(
+            id,
+            MAX_ITEM_BYTES,
+            Role::Primary {
+                mask: alpha_id,
+                apple: None,
+            },
+        )?;
         let Some(mask_id) = alpha_id else {
             return Ok((color, None, false));
         };
@@ -180,14 +295,14 @@ impl<'a> ImageIndex<'a> {
         id: u32,
         bytes: usize,
     ) -> Result<(DerivedImage<'a>, Work)> {
-        self.derived_graph(id, bytes, None)
+        self.derived_graph(id, bytes, Role::Image)
     }
 
     fn derived_graph(
         &self,
         id: u32,
         mut bytes: usize,
-        alpha: Option<u32>,
+        role: Role,
     ) -> Result<(DerivedImage<'a>, Work)> {
         let mut graph = DerivedImage {
             nodes: Vec::new(),
@@ -197,7 +312,7 @@ impl<'a> ImageIndex<'a> {
         path.try_reserve_exact(MAX_DERIVED_DEPTH)
             .map_err(|_| Error::Limit)?;
         let mut remaining = MAX_ITEMS;
-        self.visit_derived(id, &mut graph, &mut path, &mut remaining, alpha.is_some())?;
+        self.visit_derived(id, &mut graph, &mut path, &mut remaining, role)?;
 
         graph
             .by_id
@@ -210,13 +325,23 @@ impl<'a> ImageIndex<'a> {
 
         // Only consider auxiliaries attached to the selected graph.
         for edge in self.references() {
-            if &edge.kind == b"auxl" && edge.to == id && alpha == Some(edge.from) {
+            if edge.to == id
+                && match role {
+                    Role::Image | Role::AppleGain => false,
+                    Role::Primary { mask, apple } => {
+                        &edge.kind == b"auxl"
+                            && (Some(edge.from) == mask || Some(edge.from) == apple)
+                    }
+                    Role::Alpha => &edge.kind == b"prem" && edge.from == self.primary_id(),
+                }
+            {
                 continue;
             }
             if matches!(&edge.kind, b"auxl" | b"prem") && graph.node(edge.to).is_some() {
                 return Err(Error::Unsupported("derived image auxiliary"));
             }
         }
+        let root = id;
         visit_associations(required(self.meta, b"iprp")?, |id, associations| {
             if let Some(i) = graph.position(id) {
                 let node = &mut graph.nodes[i];
@@ -226,7 +351,9 @@ impl<'a> ImageIndex<'a> {
                 node.orientation = props.orientation;
                 node.crop_index = props.crop_index;
                 let item = &node.item;
-                if item.auxiliary_type.is_some() {
+                if item.auxiliary_type.is_some()
+                    && !(matches!(role, Role::Alpha | Role::AppleGain) && root == id)
+                {
                     return Err(Error::Unsupported("auxiliary as derived input"));
                 }
                 if u64::from(item.width) * u64::from(item.height) > MAX_DERIVED_PIXELS {
@@ -271,7 +398,7 @@ impl<'a> ImageIndex<'a> {
         graph: &mut DerivedImage<'a>,
         path: &mut Vec<u32>,
         remaining: &mut usize,
-        allow_prem: bool,
+        role: Role,
     ) -> Result<()> {
         *remaining = remaining.checked_sub(1).ok_or(Error::Limit)?;
         if graph.nodes.iter().any(|n| n.item.id == id) {
@@ -281,11 +408,15 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Invalid("derived image cycle"));
         }
         let info = self.item(id).ok_or(Error::Missing("derived image input"))?;
-        if info.protected || info.is_thumbnail || info.is_auxiliary {
+        if info.protected
+            || info.is_thumbnail
+            || info.is_auxiliary != matches!(role, Role::Alpha | Role::AppleGain)
+        {
             return Err(Error::Unsupported("derived image role"));
         }
         let mut inputs = Vec::new();
-        let mut targets = self.derived_inputs_for(id, allow_prem)?;
+        let mut targets =
+            self.derived_inputs_for(id, matches!(role, Role::Primary { mask: Some(_), .. }))?;
         match &info.kind {
             b"grid" | b"iden" => {
                 if path.len() == MAX_DERIVED_DEPTH {
@@ -293,7 +424,7 @@ impl<'a> ImageIndex<'a> {
                 }
                 path.push(id);
                 for target in targets {
-                    self.visit_derived(target, graph, path, remaining, false)?;
+                    self.visit_derived(target, graph, path, remaining, Role::Image)?;
                     inputs.try_reserve(1).map_err(|_| Error::Limit)?;
                     inputs.push(target);
                 }
@@ -363,7 +494,15 @@ impl Work {
     }
 
     pub(super) fn include(&mut self, child: Self) -> Result<()> {
-        self.depth = self.depth.max(1 + child.depth);
+        self.combine(Self {
+            depth: child.depth + 1,
+            ..child
+        })
+    }
+
+    // Independent renditions share a work budget, not a parent edge.
+    fn combine(&mut self, child: Self) -> Result<()> {
+        self.depth = self.depth.max(child.depth);
         self.transforms = self.transforms.max(child.transforms);
         self.visits += child.visits;
         self.bytes += child.bytes;
@@ -388,6 +527,20 @@ impl Work {
 }
 
 impl DerivedImage<'_> {
+    fn check_independent(&self, other: &Self) -> Result<()> {
+        if self.nodes[0].item.kind != other.nodes[0].item.kind {
+            return Err(Error::Unsupported("mixed derived image codecs"));
+        }
+        if other
+            .nodes
+            .iter()
+            .any(|node| self.node(node.item.id).is_some())
+        {
+            return Err(Error::Unsupported("shared auxiliary graph item"));
+        }
+        Ok(())
+    }
+
     fn validate(&mut self) -> Result<Work> {
         let mut costs: Vec<Work> = Vec::new();
         costs

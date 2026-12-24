@@ -4,7 +4,7 @@
 use crate::{
     DecodeError::{self, Container, Invalid, Unsupported},
     Format, check_brand,
-    grid::{self, Luma, Target, Transform},
+    grid::{self, Luma, Target},
     with_coded,
 };
 use heif_core::{ImageIndex, IsoGainMapMetadata, Orientation, PrimaryImage, VividLayout};
@@ -15,7 +15,10 @@ mod applied;
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 mod display;
+mod texture;
+use texture::Rendition;
 mod icc;
+pub(crate) mod overlay;
 use display::Display;
 pub use display::{HdrPrimaries, IsoHdrOptions};
 use icc::srgb_curves;
@@ -53,7 +56,7 @@ pub use rgb10::{Rgb10GainMap, decode_iso_gain_map_rgb10_with_threads};
 
 type Result<T> = std::result::Result<T, DecodeError>;
 
-/// Native Y8 samples after applying the auxiliary's own orientation.
+/// Native Y8 samples after applying the auxiliary's own aperture and orientation.
 /// `headroom` is a linear luminance ratio, not a number of stops.
 #[derive(Debug)]
 pub struct GainMap {
@@ -98,6 +101,21 @@ fn index(data: &[u8], threads: u32) -> Result<ImageIndex<'_>> {
 
 #[cfg(not(heif_av1))]
 fn gain(index: &ImageIndex<'_>, threads: u32) -> Result<GainMap> {
+    if index
+        .auxiliary_images(index.primary_id())
+        .any(|id| index.is_nested_derived(id))
+    {
+        if let Some(map) = index.derived_apple_gain_map().map_err(Container)? {
+            let image = crate::DerivedDecoder::from_graph(map.image, true)?.run(threads, None)?;
+            let out = grid::planar::render(image, Target::Gain(Luma::Mono))?;
+            return Ok(GainMap {
+                width: out.width,
+                height: out.height,
+                headroom: map.headroom,
+                samples: out.bytes,
+            });
+        }
+    }
     let map = index
         .apple_gain_map()
         .map_err(Container)?
@@ -105,6 +123,7 @@ fn gain(index: &ImageIndex<'_>, threads: u32) -> Result<GainMap> {
     render_gain(
         map.image,
         &map.orientation,
+        map.crop_index,
         map.headroom,
         threads,
         Luma::Mono,
@@ -114,11 +133,12 @@ fn gain(index: &ImageIndex<'_>, threads: u32) -> Result<GainMap> {
 fn render_gain(
     image: PrimaryImage<'_>,
     orientation: &[Orientation],
+    crop_index: usize,
     headroom: Option<f32>,
     threads: u32,
     luma: Luma,
 ) -> Result<GainMap> {
-    let image = gain_pixels::<1>(image, orientation, threads, luma)?;
+    let image = gain_pixels::<1>(image, orientation, crop_index, threads, luma)?;
     Ok(GainMap {
         width: image.width,
         height: image.height,
@@ -132,19 +152,18 @@ fn render_gain(
 fn gain_pixels<const N: usize>(
     image: PrimaryImage<'_>,
     orientation: &[Orientation],
+    crop_index: usize,
     threads: u32,
     luma: Luma,
 ) -> Result<heif_pixels::Output> {
+    let target = if N == 1 {
+        Target::Gain(luma)
+    } else {
+        Target::RgbGain
+    };
     match image {
-        PrimaryImage::Grid(grid) => {
-            let target = if N == 1 {
-                Target::Gain(luma)
-            } else {
-                Target::RgbGain
-            };
-            grid::render(grid, threads, None, target)
-        }
-        PrimaryImage::Coded(mut item) => {
+        PrimaryImage::Grid(grid) => grid::render(grid, threads, None, target),
+        PrimaryImage::Coded(item) => {
             #[cfg(not(heif_av1))]
             if N == 1
                 && matches!(luma, Luma::Vivid(VividLayout::MetadataOnly))
@@ -155,18 +174,17 @@ fn gain_pixels<const N: usize>(
             {
                 return huawei::luma_image(item);
             }
-            if item.clean_aperture.is_some()
-                || item.has_auxiliary
-                || item.pixel_depths.is_some_and(|d| N == 1 && d != [8])
-            {
+            if item.has_auxiliary || item.pixel_depths.is_some_and(|d| N == 1 && d != [8]) {
                 return Err(Unsupported("gain map layout"));
             }
-            // The adapter normally rejects orientation. This entry point
-            // handles the stored sequence immediately after planar decode.
-            let layout = Transform::new(orientation);
-            item.has_orientation = false;
-            item.has_transform = false;
-            let mut plane = with_coded(item, 1, None, |picture| {
+            // A crop or a quarter turn may change chroma phase. Operate on
+            // native planes before converting a three-channel map to RGB.
+            if item.has_transform {
+                let image =
+                    crate::transform::decode_ordered(item, orientation, crop_index, 1, None)?;
+                return grid::planar::render(image, target);
+            }
+            with_coded(item, 1, None, |picture| {
                 if picture.view().format().bit_depth() != 8 {
                     return Err(Unsupported("gain map depth"));
                 }
@@ -174,17 +192,7 @@ fn gain_pixels<const N: usize>(
                     return Err(Unsupported("gain map must be monochrome 8-bit"));
                 }
                 picture.render(N == 1)
-            })??;
-            if !orientation.is_empty() {
-                let (width, height) = layout.axes(plane.width as usize, plane.height as usize);
-                let mut dst = heif_pixels::reserve_pixels(plane.bytes.len())?;
-                dst.resize(plane.bytes.len(), 0);
-                layout.blit::<N>(&mut dst, width * N, 0, 0, &plane);
-                plane.width = width as u32;
-                plane.height = height as u32;
-                plane.bytes = dst;
-            }
-            Ok(plane)
+            })?
         }
     }
 }
@@ -234,7 +242,9 @@ pub fn decode_iso_gain_map(data: &[u8]) -> Result<GainMap> {
 /// The returned headroom is the alternate rendition's linear ratio.
 pub fn decode_iso_gain_map_with_threads(data: &[u8], threads: u32) -> Result<GainMap> {
     let index = index(data, threads)?;
-    iso_gain(&index, iso_item(&index)?, threads).map(|(map, _)| map)
+    Rendition::resolve(&index)?
+        .mono(&index, threads)
+        .map(|(map, _)| map)
 }
 
 fn iso_item<'a>(index: &ImageIndex<'a>) -> Result<heif_core::IsoGainMap<'a>> {
@@ -301,7 +311,14 @@ fn iso_gain(
         Luma::Mono
     };
     Ok((
-        render_gain(item.image, &item.orientation, Some(headroom), threads, luma)?,
+        render_gain(
+            item.image,
+            &item.orientation,
+            item.crop_index,
+            Some(headroom),
+            threads,
+            luma,
+        )?,
         luma,
     ))
 }
@@ -316,7 +333,7 @@ fn iso_gain(
 /// through 1:1. AVIF accepts independent horizontal and vertical scales
 /// from 1:8 through 2:1. One parameter set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
-/// Grid apertures and child transforms are resolved before sampling the
+/// Coded and grid apertures and child transforms are resolved before sampling the
 /// gain in display coordinates. These layouts and orientations requiring
 /// chroma upsampling use a planar canvas. Scalar gain grids with an aperture
 /// or child transform must be 8-bit monochrome.
@@ -351,7 +368,7 @@ pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Resul
         return render_iso(&index, base, item, options);
     }
     let base = Base::new(crate::iso_base(&index)?, threads);
-    render_iso(&index, base, iso_item(&index)?, options)
+    render_iso(&index, base, Rendition::resolve(&index)?, options)
 }
 
 // The recursive path eagerly assembles both rasters. Select a usable
@@ -360,12 +377,12 @@ fn nested_iso<'a>(
     index: &ImageIndex<'a>,
     threads: u32,
     allow_alpha: bool,
-) -> Result<Option<(crate::alpha_grid::Nested<'a>, heif_core::IsoGainMap<'a>)>> {
+) -> Result<Option<(crate::alpha_grid::Nested<'a>, Rendition<'a>)>> {
     let id = index.primary_id();
-    if !index.is_nested_derived(id) {
+    if !index.is_nested_derived(id) && !index.has_derived_alpha() {
         return Ok(None);
     }
-    let item = iso_item(index)?;
+    let item = Rendition::resolve(index)?;
     if !allow_alpha && index.alpha_image_id(id).map_err(Container)?.is_some() {
         return Err(Unsupported("auxiliary alpha image"));
     }
@@ -382,11 +399,11 @@ fn display_size(grid: &heif_core::Grid<'_>) -> Result<(usize, usize)> {
 fn render_iso(
     index: &ImageIndex<'_>,
     base: Base<'_>,
-    item: heif_core::IsoGainMap<'_>,
+    item: Rendition<'_>,
     options: IsoHdrOptions,
 ) -> Result<HdrImage> {
     let threads = base.threads;
-    let mut m = item.metadata;
+    let mut m = item.metadata();
     if base.icc_profile.is_some()
         && base
             .color
@@ -395,41 +412,40 @@ fn render_iso(
         return Err(Invalid("conflicting ICC and NCLX transfer"));
     }
     #[cfg(heif_av1)]
-    if rgb10::matches(&item) {
-        let plan = applied::Plan::new(&base, &item, options)?;
-        return plan.rgb10(base, rgb10::decode(item, threads)?);
-    }
+    let item = match item {
+        Rendition::Direct(map) if rgb10::matches(&map) => {
+            let plan = applied::Plan::new(&base, &map, options)?;
+            return plan.rgb10(base, rgb10::decode(map, threads)?);
+        }
+        other => other,
+    };
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
         || (cfg!(heif_av1) && base.depth()? == 10)
         || (base.icc_profile.is_some() && (base.transfer() != 13 || base.depth()? != 8))
     {
-        let plan = applied::Plan::new(&base, &item, options)?;
+        let plan = item.plan(&base, options)?;
         return if m.channels == 3 {
-            plan.rgb(base, rgb::decode(item, threads)?)
+            plan.rgb(base, item.rgb(threads)?)
         } else {
-            plan.mono(base, iso_gain(index, item, threads)?.0)
+            plan.mono(base, item.mono(index, threads)?.0)
         };
     }
     if m.channels == 3 {
         let size = base.size()?;
-        let (w, h) = match &item.image {
-            PrimaryImage::Grid(g) => display_size(g)?,
-            PrimaryImage::Coded(i) => {
-                Transform::new(&item.orientation).axes(i.width as usize, i.height as usize)
-            }
-        };
+        let (w, h) = item.size()?;
+        let (w, h) = (w as usize, h as usize);
         if ![1, 2, 4].into_iter().any(|s| (w * s, h * s) == size) {
-            let plan = applied::Plan::new(&base, &item, options)?;
-            return plan.rgb(base, rgb::decode(item, threads)?);
+            let plan = item.plan(&base, options)?;
+            return plan.rgb(base, item.rgb(threads)?);
         }
     }
     let display = Display::prepare(&base, &mut m, options)?;
     if m.channels == 3 {
-        let map = rgb::decode(item, threads)?;
+        let map = item.rgb(threads)?;
         return rgb::compose(base, map, &m, display);
     }
-    let (map, luma) = iso_gain(index, item, threads)?;
+    let (map, luma) = item.mono(index, threads)?;
     let size = base.size()?;
     let scaled = matches!(luma, Luma::Vivid(VividLayout::MetadataOnly));
     compose_mono(base, &map, &m, size, scaled, display)

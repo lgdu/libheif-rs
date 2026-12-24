@@ -21,6 +21,12 @@ fn edge(kind: &[u8; 4], from: u16, to: u16) -> Vec<u8> {
 // Independent auxiliary or two hidden tiles. The base item has no location
 // and the unrelated XMP item points outside idat. Neither should be read.
 fn file(grid: bool, xmp: &str, extra: &[u8]) -> Vec<u8> {
+    fixture(grid, xmp, extra, false)
+}
+
+// The nested variant gives the primary a location for joint work accounting.
+// Item 4 becomes an identity, borrowing the coded tile at item 7 via dimg.
+fn fixture(grid: bool, xmp: &str, extra: &[u8], nested: bool) -> Vec<u8> {
     let info = |id: u8, kind: &[u8; 4]| {
         let mime: &[u8] = if kind == b"mime" {
             b"application/rdf+xml\0"
@@ -39,7 +45,7 @@ fn file(grid: bool, xmp: &str, extra: &[u8]) -> Vec<u8> {
             &info(1, b"hvc1"),
             &info(2, if grid { b"grid" } else { b"hvc1" }),
             &info(3, b"hvc1"),
-            &info(4, b"hvc1"),
+            &info(4, if nested { b"iden" } else { b"hvc1" }),
             &info(5, b"mime"),
             &info(6, b"mime"),
             &info(7, b"hvc1"),
@@ -83,16 +89,21 @@ fn file(grid: bool, xmp: &str, extra: &[u8]) -> Vec<u8> {
             &[0, 0, 0, 0, 0, 0, 0, 5],
             &[0, 1, 3, 1, 3, 7],
             &[0, 2, 5, 1, if grid { 0 } else { 3 }, 4, 0x85, 0x86],
-            &[0, 3, 2, 2, 3, 0, 4, 2, 2, 3, 0, 7, 3, 1, 3, 4],
+            &[0, 3, 2, 2, 3],
+            if nested {
+                &[0, 4, 1, 2, 0, 7, 2, 2, 3]
+            } else {
+                &[0, 4, 2, 2, 3, 0, 7, 3, 1, 3, 4]
+            },
         ],
     );
     let mut locations = vec![1, 0, 0, 0, 0x44, 0, 0, 5];
     for (id, pos, len) in [
         (2, 0u32, 8u32),
         (3, 8, 1),
-        (4, 9, 1),
+        (if nested { 7 } else { 4 }, 9, 1),
         (5, 10, xmp.len() as u32),
-        (6, u32::MAX, 1),
+        if nested { (1, 0, 1) } else { (6, u32::MAX, 1) },
     ] {
         locations.extend([0, id, 0, 1, 0, 0, 0, 1]);
         locations.extend(pos.to_be_bytes());
@@ -112,6 +123,41 @@ fn file(grid: bool, xmp: &str, extra: &[u8]) -> Vec<u8> {
         ],
     );
     [atom(b"ftyp", &[b"heic\0\0\0\0mif1heic"]), meta].concat()
+}
+
+#[test]
+fn apple_grid_with_identity_resolves_only_its_own_auxiliary_graph() {
+    let make = |target| fixture(true, &packet("3.25"), &edge(b"dimg", 4, target), true);
+    let mut data = make(7);
+    let index = ImageIndex::parse(&data).unwrap();
+    let map = index.derived_apple_gain_map().unwrap().unwrap();
+    assert_eq!(map.headroom, Some(3.25));
+    assert_eq!(map.image.root().item.id, 2);
+    assert_eq!(map.image.root().display_size, (2, 5));
+    assert_eq!(map.image.node(4).unwrap().inputs, [7]);
+    assert_eq!(map.image.node(7).unwrap().item.data.as_ref(), b"B");
+    assert!(map.image.node(1).is_none());
+    assert!(index.derived_iso_gain_map().unwrap().is_none());
+    // An unrelated auxiliary type must not inherit Apple graph support.
+    let ty = index.auxiliary_type(2).unwrap();
+    let pos = ty.as_ptr().addr() - data.as_ptr().addr() + ty.len() - 1;
+    data[pos] = b'x';
+    assert!(
+        ImageIndex::parse(&data)
+            .unwrap()
+            .other_auxiliary_images(1)
+            .is_err()
+    );
+    // Neither a cycle back to the gain root nor a link to the master is a tile.
+    for target in [2, 1] {
+        let bad = make(target);
+        assert!(
+            ImageIndex::parse(&bad)
+                .unwrap()
+                .derived_apple_gain_map()
+                .is_err()
+        );
+    }
 }
 
 #[test]

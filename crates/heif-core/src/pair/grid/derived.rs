@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Derived graphs preserve source apertures and use the display rectangle
 //! of each input, including at intermediate levels.
-use super::super::{PLANAR, gain::Auxiliaries};
+use super::super::{
+    PLANAR,
+    gain::{Auxiliaries, ToneMap},
+};
 use super::transform::Chain;
 use super::{
     GridTransform, Invalid, Item, Limit, MAX_BYTES, MAX_ITEMS, Properties, References, Result,
@@ -49,17 +52,84 @@ struct Plan<'a> {
     payload: Payload<'a>,
 }
 
-struct Builder<'a> {
+pub(super) struct Builder<'a> {
     items: &'a [DerivedItem<'a>],
-    first: Source<'a>,
+    pub(super) first: Source<'a>,
     plans: Vec<Option<Plan<'a>>>,
     path: Vec<u32>,
-    visits: usize,
-    bytes: usize,
-    pixels: u64,
+    pub(super) visits: usize,
+    pub(super) bytes: usize,
+    pub(super) pixels: u64,
+    pub(super) depth: usize,
+    pub(super) transforms: usize,
+    pub(super) display: Size,
+    role: Role,
 }
 
-impl Builder<'_> {
+#[derive(Clone, Copy)]
+enum Role {
+    Image,
+    Overlay,
+    ToneMapInput,
+    Alpha,
+}
+
+impl Role {
+    fn parse(self, file: &[u8]) -> Result<Source<'_>> {
+        match self {
+            Self::Overlay => Source::parse_overlay(file),
+            Self::Alpha => Source::parse(file),
+            _ => Source::parse_for(file, true),
+        }
+    }
+}
+
+impl<'a> Builder<'a> {
+    pub(super) fn new(items: &'a [DerivedItem<'a>]) -> Result<Self> {
+        if matches!(items.first(), None | Some(DerivedItem::Coded(_))) {
+            return Err(Invalid("expected a derived primary"));
+        }
+        Self::graph(items, Role::Image)
+    }
+
+    pub(super) fn overlay(items: &'a [DerivedItem<'a>]) -> Result<Self> {
+        if matches!(items.first(), None | Some(DerivedItem::Coded(_))) {
+            return Err(Invalid("expected a derived overlay input"));
+        }
+        Self::graph(items, Role::Overlay)
+    }
+
+    fn graph(items: &'a [DerivedItem<'a>], role: Role) -> Result<Self> {
+        if items.len() > MAX_ITEMS {
+            return Err(Limit);
+        }
+        let first = items
+            .iter()
+            .find_map(|item| match item {
+                DerivedItem::Coded(file) => Some(role.parse(file)),
+                _ => None,
+            })
+            .ok_or(Invalid("missing coded source"))??;
+        let mut builder = Self {
+            items,
+            first,
+            plans: (0..items.len()).map(|_| None).collect(),
+            path: Vec::new(),
+            visits: 0,
+            bytes: 0,
+            pixels: 0,
+            depth: 0,
+            transforms: 0,
+            display: (0, 0),
+            role,
+        };
+        builder.display = builder.visit(1, 0)?.0;
+        if builder.plans.iter().any(Option::is_none) {
+            return Err(Invalid("unreachable derived image item"));
+        }
+        Ok(builder)
+    }
+
     // Walk shared subtrees for every use so the budgets account for actual
     // decode work. Only the final plans and packets are stored once per ID.
     fn visit(&mut self, id: u32, ops: usize) -> Result<(Size, u8)> {
@@ -70,6 +140,7 @@ impl Builder<'_> {
             return Err(Limit);
         }
         self.visits += 1;
+        self.depth = self.depth.max(self.path.len());
         if id == 0 || id as usize > self.items.len() || self.path.contains(&id) {
             return Err(Invalid("derived image reference"));
         }
@@ -78,7 +149,7 @@ impl Builder<'_> {
         let clap;
         let (size, chroma, transforms, payload) = match self.items[index] {
             DerivedItem::Coded(file) => {
-                let source = Source::parse_for(file, true)?;
+                let source = self.role.parse(file)?;
                 let first = &self.first;
                 if source.kind != first.kind
                     || source.layout.chroma != first.layout.chroma
@@ -131,6 +202,7 @@ impl Builder<'_> {
         if ops + transforms.len() > MAX_DERIVED_TRANSFORMS {
             return Err(Limit);
         }
+        self.transforms = self.transforms.max(ops + transforms.len());
         let (chain, display, sampling) = Chain::new(transforms, size, chroma)?;
         let bytes = match &payload {
             Payload::Identity(_) => 0,
@@ -183,6 +255,77 @@ impl Builder<'_> {
         }
         Ok((chroma, descriptor(size, cols, rows)))
     }
+    // A subgraph has local one-based IDs. Compound writers can reserve
+    // the root ID separately from its consecutive hidden descendants.
+    pub(super) fn emit<'b>(
+        &'b self,
+        root: u16,
+        children: u16,
+        properties: &mut Properties<'b>,
+        refs: &mut References,
+        mut push: impl FnMut(Item<'b>),
+    ) -> Result<()> {
+        let first = &self.first;
+        let av1 = first.kind == *b"av01";
+        let map = |id: u32| {
+            if id == 1 {
+                root
+            } else {
+                children + (id - 2) as u16
+            }
+        };
+        let colr = match self.role {
+            Role::Image | Role::Overlay => first.fields.colr,
+            Role::ToneMapInput => Some(first.fields.colr.unwrap_or(PLANAR)),
+            Role::Alpha => None,
+        };
+        let profile = match colr {
+            Some(colr) => properties.field(*b"colr", colr)?,
+            None => 0,
+        };
+        let depth = properties.field(*b"pixi", first.fields.pixi)?;
+        for (local, plan) in (1u32..).zip(&self.plans) {
+            let id = map(local);
+            let plan = plan
+                .as_ref()
+                .ok_or(Invalid("unreachable derived image item"))?;
+            let size = properties.field(*b"ispe", &plan.size)?;
+            let mut props = [size, profile, depth, 0];
+            if local == 1 && matches!(self.role, Role::Alpha) {
+                props[1] = 0x80
+                    | properties.field(
+                        *b"auxC",
+                        if av1 {
+                            super::AV1_ALPHA
+                        } else {
+                            super::HEVC_ALPHA
+                        },
+                    )?;
+            }
+            let (kind, packet): (_, &[u8]) = match &plan.payload {
+                Payload::Identity(input) => {
+                    refs.derived(id, std::iter::once(map(*input)));
+                    (b"iden", &[])
+                }
+                Payload::Grid { descriptor, inputs } => {
+                    refs.derived(id, inputs.iter().copied().map(map));
+                    (b"grid", descriptor)
+                }
+                Payload::Coded { packet, config } => {
+                    props[3] =
+                        0x80 | properties.field(if av1 { *b"av1C" } else { *b"hvcC" }, config)?;
+                    (if av1 { b"av01" } else { b"hvc1" }, packet)
+                }
+            };
+            push(Item {
+                kind,
+                packet,
+                props,
+                transforms: plan.chain.ids(properties)?,
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Write an opaque HEIC or AVIF graph without transcoding. The first item
@@ -216,74 +359,121 @@ pub fn mux_derived_with_auxiliaries(
     alpha: Option<(&[u8], bool)>,
     gain: Option<(&[u8], &IsoGainMapMetadata, Nclx)>,
 ) -> Result<Vec<u8>> {
-    if items.len() > MAX_ITEMS {
-        return Err(Limit);
+    let mut builder = Builder::new(items)?;
+    let display = builder.display;
+    if gain.is_some() {
+        builder.role = Role::ToneMapInput;
     }
-    if matches!(items.first(), None | Some(DerivedItem::Coded(_))) {
-        return Err(Invalid("expected a derived primary"));
-    }
-    let first = items
-        .iter()
-        .find_map(|item| match item {
-            DerivedItem::Coded(file) => Some(Source::parse_for(file, true)),
-            _ => None,
-        })
-        .ok_or(Invalid("missing coded source"))??;
-    let mut builder = Builder {
-        items,
-        first,
-        plans: (0..items.len()).map(|_| None).collect(),
-        path: Vec::new(),
-        visits: 0,
-        bytes: 0,
-        pixels: 0,
-    };
-    let (display, _) = builder.visit(1, 0)?;
     let extra = Auxiliaries::new(&builder.first, display, alpha, gain)?;
     if builder.visits + extra.count() > MAX_ITEMS {
         return Err(Limit);
     }
     extra.charge(|size, bytes| builder.charge(size, bytes))?;
-    let first = builder.first;
-    let av1 = first.kind == *b"av01";
+    let av1 = builder.first.kind == *b"av01";
     let mut output = Vec::with_capacity(items.len() + extra.count());
     let mut properties = Properties::default();
-    // ISO gain maps require an explicit base profile. Otherwise leave
-    // the colour description in the bitstream if there was no override.
-    let profile = match first.fields.colr.or(gain.is_some().then_some(PLANAR)) {
-        Some(colr) => properties.field(*b"colr", colr)?,
-        None => 0,
-    };
-    let depth = properties.field(*b"pixi", first.fields.pixi)?;
     let mut refs = References::default();
-    for (id, plan) in (1u16..).zip(&builder.plans) {
-        let plan = plan
-            .as_ref()
-            .ok_or(Invalid("unreachable derived image item"))?;
-        let size = properties.field(*b"ispe", &plan.size)?;
-        let mut props = [size, profile, depth, 0];
-        let (kind, packet): (_, &[u8]) = match &plan.payload {
-            Payload::Identity(input) => {
-                refs.derived(id, std::iter::once(*input as u16));
-                (b"iden", &[])
-            }
-            Payload::Grid { descriptor, inputs } => {
-                refs.derived(id, inputs.iter().map(|&v| v as u16));
-                (b"grid", descriptor)
-            }
-            Payload::Coded { packet, config } => {
-                props[3] =
-                    0x80 | properties.field(if av1 { *b"av1C" } else { *b"hvcC" }, config)?;
-                (if av1 { b"av01" } else { b"hvc1" }, packet)
-            }
-        };
-        output.push(Item {
-            kind,
-            packet,
-            props,
-            transforms: plan.chain.ids(&mut properties)?,
-        });
-    }
+    builder.emit(1, 2, &mut properties, &mut refs, |item| output.push(item))?;
     let tmap = extra.append(&mut output, &mut properties, &mut refs)?;
     write(&output, properties, refs, av1, extra.main, tmap)
+}
+
+/// Assemble a primary, optional independent alpha and optional ISO 21496-1
+/// gain texture from separate graphs. Each slice uses its own one-based
+/// IDs, with item 1 as its root. A single coded item is also a valid graph.
+/// The file stores the primary graph first, then the gain graph and tone
+/// map, then the alpha graph. Each graph's internal item order is preserved.
+///
+/// Each input reaches its own final display rectangle before joining.
+/// Alpha is monochrome at 8, 10 or 12 bits, with the displayed dimensions
+/// of the primary. Set its flag only for already premultiplied colour.
+/// Gain format and scaling requirements follow [crate::mux_iso_gain_map_grid].
+/// All graphs share the expanded work and file limits of [mux_derived].
+pub fn mux_derived_with_graphs(
+    items: &[DerivedItem<'_>],
+    alpha: Option<(&[DerivedItem<'_>], bool)>,
+    gain: Option<(&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx)>,
+) -> Result<Vec<u8>> {
+    let role = if gain.is_some() {
+        Role::ToneMapInput
+    } else {
+        Role::Image
+    };
+    let mut base = Builder::graph(items, role)?;
+    let av1 = base.first.kind == *b"av01";
+    let map = if let Some((items, metadata, alt)) = gain {
+        let texture = Builder::graph(items, Role::ToneMapInput)?;
+        let tone = ToneMap::new(
+            &base.first,
+            base.display,
+            &texture.first,
+            texture.display,
+            metadata,
+            alt,
+        )?;
+        base.charge(base.display, tone.tmap.len())?;
+        base.visits += 1;
+        Some((texture, tone))
+    } else {
+        None
+    };
+    let coverage = if let Some((items, prem)) = alpha {
+        let mask = Builder::graph(items, Role::Alpha)?;
+        if mask.first.kind != base.first.kind
+            || mask.first.layout.chroma != 0
+            || mask.display != base.display
+        {
+            return Err(Invalid("derived alpha layout"));
+        }
+        Some((mask, prem))
+    } else {
+        None
+    };
+    let mut count = base.items.len() + usize::from(map.is_some());
+    for graph in map
+        .iter()
+        .map(|(g, _)| g)
+        .chain(coverage.iter().map(|(g, _)| g))
+    {
+        count += graph.items.len();
+        base.visits += graph.visits;
+        base.bytes += graph.bytes;
+        base.pixels += graph.pixels;
+    }
+    if base.visits > MAX_ITEMS || base.pixels > MAX_DERIVED_WORK || base.bytes > MAX_BYTES {
+        return Err(Limit);
+    }
+    let main = base.first.layout.chroma == 1
+        && base.first.layout.depth == 8
+        && map
+            .as_ref()
+            .is_none_or(|(graph, _)| graph.first.layout.chroma == 1)
+        && coverage.is_none();
+    let rendered = ispe(base.display);
+    let mut properties = Properties::default();
+    let mut refs = References::default();
+    let mut output = Vec::with_capacity(count);
+    base.emit(1, 2, &mut properties, &mut refs, |item| output.push(item))?;
+    let tmap = if let Some((texture, tone)) = &map {
+        let gain_id = output.len() as u16 + 1;
+        texture.emit(gain_id, gain_id + 1, &mut properties, &mut refs, |item| {
+            output.push(item)
+        })?;
+        let display_id = properties.field(*b"ispe", &rendered)?;
+        output.push(tone.item(display_id, &mut properties)?);
+        let tmap_id = output.len() as u16;
+        refs.derived(tmap_id, [1, gain_id].into_iter());
+        Some(tmap_id)
+    } else {
+        None
+    };
+    if let Some((mask, prem)) = &coverage {
+        let mask_id = output.len() as u16 + 1;
+        mask.emit(mask_id, mask_id + 1, &mut properties, &mut refs, |item| {
+            output.push(item)
+        })?;
+        refs.alpha(mask_id, *prem);
+    }
+    debug_assert_eq!(output.len(), count);
+    write(&output, properties, refs, av1, main, tmap)
 }

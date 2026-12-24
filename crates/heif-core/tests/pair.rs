@@ -9,6 +9,8 @@ mod collection;
 mod derived;
 #[path = "pair/gain.rs"]
 mod gain;
+#[path = "pair/graphs.rs"]
+mod graphs;
 #[path = "pair/grid.rs"]
 mod grid;
 #[path = "pair/overlay.rs"]

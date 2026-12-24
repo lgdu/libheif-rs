@@ -7,6 +7,8 @@ use heif_core::{
 };
 use std::{env, fs};
 
+mod overlay_derived;
+
 enum Pattern {
     Color(u32),
     Alpha,
@@ -292,10 +294,14 @@ macro_rules! probe {
     ($codec:ident,$args:ident) => {{
         use $codec as codec;
         let bits = $args[4].parse().unwrap();
-        if $args[1] == "write" {
-            fixtures($args[3].parse().unwrap(), bits, |image| {
-                codec::encode_planar(&image, codec::EncodeMode::Lossless).unwrap()
-            });
+        if matches!($args[1].as_str(), "write" | "write-derived") {
+            let chroma = $args[3].parse().unwrap();
+            let encode = |image| codec::encode_planar(&image, codec::EncodeMode::Lossless).unwrap();
+            if $args[1] == "write" {
+                fixtures(chroma, bits, encode);
+            } else {
+                overlay_derived::fixtures(chroma, bits, encode);
+            }
             return;
         }
         let file = fs::read("overlay.heif").unwrap();

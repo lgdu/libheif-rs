@@ -100,6 +100,18 @@ jobs:
           python3 benchmarks/grid/overlay.py --output target/alpha-oracle/overlay.csv --nested-output target/alpha-oracle/overlay-nested.csv
           cmp target/alpha-oracle/overlay-nested.csv docs/overlay-nested.csv
           cmp target/alpha-oracle/overlay.csv docs/overlay.csv
+      - name: Verify auxiliary graphs, gain crops and mixed-gamut overlays
+        env:
+          OPENBLAS_NUM_THREADS: 1
+        run: |
+          python3 benchmarks/grid/nested_aux.py --graphs-output target/alpha-oracle/aux-graphs.csv
+          cmp target/alpha-oracle/aux-graphs.csv docs/aux-graphs.csv
+          python3 benchmarks/grid/gain_crop.py --output target/alpha-oracle/gain-crop.csv
+          cmp target/alpha-oracle/gain-crop.csv docs/gain-crop.csv
+          python3 benchmarks/grid/overlay_derived.py --output target/alpha-oracle/overlay-derived.csv
+          cmp target/alpha-oracle/overlay-derived.csv docs/overlay-derived.csv
+          /usr/bin/python3 benchmarks/grid/gamut.py --output target/alpha-oracle/overlay-gamut.csv
+          cmp target/alpha-oracle/overlay-gamut.csv docs/overlay-gamut.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv
       - name: Test all four operations on synthetic images

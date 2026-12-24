@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Full-resolution AVIF gain textures. Preserve every code through the
-//! RGB conversion and orientation, up to the log-gain lookup.
-use super::{Invalid, Result, Transform, Unsupported, index, iso_item};
-use crate::{WideFormat, with_coded};
+//! ordered transforms and RGB conversion, up to the log-gain lookup.
+use super::{Invalid, Result, Unsupported, index, iso_item};
+use crate::{PlaneView, WideFormat, grid::chroma::Native, with_coded};
 use heif_core::{IsoGainMap, PrimaryImage};
 
 /// Display-oriented RGB gain samples packed in little-endian words.
@@ -35,42 +35,33 @@ pub(super) fn decode(map: IsoGainMap<'_>, threads: u32) -> Result<Rgb10GainMap> 
     if !matches(&map) {
         return Err(Unsupported("expected coded RGB10 gain map"));
     }
-    let PrimaryImage::Coded(mut item) = map.image else {
+    let PrimaryImage::Coded(item) = map.image else {
         return Err(Unsupported("RGB10 gain map grid"));
     };
-    if item.clean_aperture.is_some() || item.has_auxiliary {
+    if item.has_auxiliary {
         return Err(Unsupported("gain map layout"));
     }
-    item.has_orientation = false;
-    item.has_transform = false;
-    let plane = with_coded(item, threads, None, |pic| {
-        let view = pic.view();
+    let render = |view: PlaneView<'_>| {
         if view.format().bit_depth() != 10 {
             return Err(Invalid("RGB10 gain map depth"));
         }
-        let wide = view.to_wide_rgb(WideFormat::RgbLe)?;
-        Ok(heif_pixels::Output {
+        let wide = view.to_avif_wide_rgb(WideFormat::RgbLe)?;
+        Ok(Rgb10GainMap {
             width: wide.width,
             height: wide.height,
-            bytes: wide.bytes,
-            color: wide.source_color,
-            format: view.format(),
+            rgb10_le: wide.bytes,
+            headroom: map.metadata.alternate_hdr_headroom.exp2() as f32,
         })
-    })??;
-    let layout = Transform::new(&map.orientation);
-    let (width, height) = layout.axes(plane.width as usize, plane.height as usize);
-    let rgb10_le = if map.orientation.is_empty() {
-        plane.bytes
-    } else {
-        let mut dst = heif_pixels::reserve_pixels(plane.bytes.len())?;
-        dst.resize(plane.bytes.len(), 0);
-        layout.blit::<6>(&mut dst, width * 6, 0, 0, &plane);
-        dst
     };
-    Ok(Rgb10GainMap {
-        width: width as u32,
-        height: height as u32,
-        rgb10_le,
-        headroom: map.metadata.alternate_hdr_headroom.exp2() as f32,
-    })
+    if item.has_transform {
+        let image = crate::transform::decode_ordered(
+            item,
+            &map.orientation,
+            map.crop_index,
+            threads,
+            None,
+        )?;
+        return render(Native::new(image).view());
+    }
+    with_coded(item, threads, None, |pic| render(pic.view()))?
 }

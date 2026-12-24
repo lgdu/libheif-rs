@@ -280,22 +280,20 @@ impl<'a> Nested<'a> {
         mut timing: Option<&mut Timing>,
     ) -> Result<Option<Self>> {
         if id.is_some_and(|id| id != index.primary_id())
-            || !index.is_nested_derived(index.primary_id())
+            || !(index.is_nested_derived(index.primary_id()) || index.has_derived_alpha())
         {
             return Ok(None);
         }
-        let (graph, mask, premultiplied) = index.derived_primary_with_alpha().map_err(Container)?;
+        let (graph, mask, premultiplied) = index.derived_primary_graphs().map_err(Container)?;
         let icc_profile = graph.root().icc_profile;
         let decoder = crate::DerivedDecoder::from_graph(graph, true)?;
         let alpha = if let Some(mask) = mask {
-            if grid_format(&mask)?.plane_count() != 1 {
+            let image = crate::DerivedDecoder::from_graph(mask, true)?
+                .run(threads, timing.as_deref_mut())?;
+            if image.format.plane_count() != 1 {
                 return Err(Unsupported("non-monochrome alpha"));
             }
-            Some(grid::planar::assemble(
-                &mask,
-                threads,
-                timing.as_deref_mut(),
-            )?)
+            Some(image)
         } else {
             None
         };

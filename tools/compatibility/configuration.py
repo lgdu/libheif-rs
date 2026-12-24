@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import (DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
@@ -30,7 +30,7 @@ def option_field(group, owner, name, text, origin):
         check = "局部验证"
     if (owner, name) == ("heif_security_limits", "max_number_of_tiles"):
         note = ("单层 Grid 主图或增益图的 dimg 图块位置限 1000 个，重复图块逐次计数。"
-                "普通网格写入最多 999 个不透明图块或 499 对透明图块。ISO 网格写入另限制总项数为 1000，含图块、主图、增益图和 tmap。嵌套 Grid 和 iden 展开后最多访问 1000 项，含主图和中间层。缺可独立配置的上游图块数限制")
+                "普通网格写入最多 999 个不透明图块或 499 对透明图块。ISO 网格写入另限制总项数为 1000，含图块、主图、增益图和 tmap。嵌套 Grid 和 iden 展开后最多访问 1000 项，含主图、中间层及关联辅助图。缺可独立配置的上游图块数限制")
         evidence, check = item + " " + GRID_INDEX + " " + GAIN_INDEX + " " + ISO_INDEX + " " + ISO_MUX + " " + TILE_WRITE, "局部验证"
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
@@ -274,15 +274,16 @@ def encoder_parameters(data):
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
                 "RGBA8 和原生平面可写单张同编码、同尺寸、位深独立的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式。"
-                "独立图可用 encode_with_orientation 或 encode_with_transforms 写入方向或裁剪。mux_derived_with_auxiliaries 可挂接独立辅助层。mux_overlay_graph 可写入至多 3 层叠加图。"
+                "独立图可用 encode_with_orientation 或 encode_with_transforms 写入方向或裁剪。mux_derived_with_auxiliaries 可挂接独立辅助层。mux_derived_with_graphs 支持多层 Alpha 和 ISO 增益图。mux_overlay_graph 可写入至多 3 层叠加图和 Grid 或 iden 输入。"
                 "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入。原生平面用 encode_grid_planar 或 encode_grid_planar_with_alpha 整图写入，GridEncoder::add_planar_tile 和 add_planar_tile_with_alpha 可乱序写入原生图块")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。默认 AlphaPrecision::Preserve 保留宽字透明度层次，AlphaPrecision::Libheif 复现原版量化。"
                 "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源。"
-                "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。DerivedDecoder 支持多层不透明 Grid 和 iden。整图入口另支持根项独立 Alpha 和 ISO 增益图。OverlayDecoder 支持至多 3 层叠加图。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
+                "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。DerivedDecoder 支持多层不透明 Grid 和 iden。整图入口另支持根项独立 Alpha 和 ISO 增益图。OverlayDecoder 支持至多 3 层叠加图，compose_linear 执行跨色域合成。独立增益图按顺序裁剪。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
     derived = DIRECTION + " " + DERIVED_AUX + " " + NESTED_OVERLAY
+    derived += " " + OVERLAY_DERIVED + " " + OVERLAY_GAMUT + " " + AUX_GRAPHS
     reports = derived + " " + TILE_WRITE + " " + GAIN_ALPHA + " docs/p6-encode.zh-CN.md docs/p6-native.zh-CN.md " + WIDE + " " + ALPHA + " " + ALPHA_BENCH
-    decode_reports = (derived + " " + TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
+    decode_reports = (GAIN_CROP + " " + derived + " " + TILE_READ + " " + BACKGROUND + " " + GAIN_ALPHA + " docs/p6-depth.zh-CN.md docs/p6-planes.zh-CN.md docs/p6-buffers.zh-CN.md docs/p6-12bit.zh-CN.md "
                       + WIDE + " " + RGBA + " " + MULTI_REFERENCE + " " + OWNED_ALPHA + " " + ALPHA_BENCH)
     paths = {
         ("HEIC", "编码", "x265"): (encoding + "。独立 Alpha 质量是 Rust 扩展，默认 Alpha 线程由 x265 调度。"

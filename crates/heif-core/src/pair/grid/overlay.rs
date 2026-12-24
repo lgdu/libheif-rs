@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Ordered `iovl` canvases with a shared table of coded sources.
+//! Ordered `iovl` canvases with shared coded and derived inputs.
+use super::derived::{Builder as DerivedBuilder, DerivedItem};
 use super::transform::Chain;
 use super::{
     AV1_ALPHA, GridTransform, HEVC_ALPHA, Invalid, Item, Limit, MAX_BYTES, Properties, References,
     Result, Size, Source, dimensions, ispe, write,
 };
 use crate::item::{
-    MAX_DERIVED_PIXELS, MAX_DERIVED_WORK, MAX_ITEMS, MAX_OVERLAY_LAYERS, OverlayImage, OverlayLayer,
+    MAX_DERIVED_DEPTH, MAX_DERIVED_PIXELS, MAX_DERIVED_TRANSFORMS, MAX_DERIVED_WORK, MAX_ITEMS,
+    MAX_OVERLAY_LAYERS, OverlayImage, OverlayLayer,
 };
 
 /// A canonical [`crate::SingleImage`] file and optional independent opacity
@@ -89,8 +91,9 @@ fn coded<'a>(image: &Source<'a>, properties: &mut Properties<'a>, mask: bool) ->
 /// back to front with signed offsets, including partially or wholly
 /// off-canvas positions. The first *placed* source sets the RGB depth.
 /// Other colours may use lower depths and different sampling. All inputs
-/// must use one codec. Matching colours and transfer functions are the
-/// caller's responsibility. No colour conversion occurs during muxing.
+/// must use one codec. Source NCLX profiles are preserved without colour
+/// conversion. Use matching primaries and transfer functions for readers
+/// that composite directly on the stored colour values.
 ///
 /// As in libheif 1.23.7 at default limits, a single overlay has at most
 /// five layers. The pixel and byte limits of [super::mux_derived] count
@@ -121,6 +124,10 @@ pub fn mux_overlay(
 pub enum OverlayItem<'a> {
     /// Independent compressed image with optional monochrome alpha.
     Coded(OverlayInput<'a>),
+    /// Opaque grid or identity graph as in [super::mux_derived]. Each
+    /// graph has its own local, one-based IDs. Place its root repeatedly
+    /// using this entry's overlay ID, including from different canvases.
+    Derived(&'a [DerivedItem<'a>]),
     /// Place inputs in order, then transform the completed canvas.
     Canvas {
         /// Width and height before the canvas operations.
@@ -134,6 +141,7 @@ pub enum OverlayItem<'a> {
 }
 
 enum Plan<'a> {
+    Derived(Box<DerivedBuilder<'a>>),
     Coded {
         color: Source<'a>,
         mask: Option<Box<Source<'a>>>,
@@ -154,31 +162,59 @@ struct Builder<'a> {
     path: Vec<u32>,
     kind: Option<[u8; 4]>,
     main: bool,
+    visits: usize,
     pixels: u64,
     bytes: usize,
 }
 
 impl Builder<'_> {
-    fn charge(&mut self, size: Size, bytes: usize) -> Result<()> {
-        self.pixels += pixels(size)?;
+    fn charge(&mut self, visits: usize, pixels: u64, bytes: usize) -> Result<()> {
+        self.visits += visits;
+        self.pixels += pixels;
         self.bytes = self.bytes.checked_add(bytes).ok_or(Limit)?;
-        if self.pixels > MAX_DERIVED_WORK || self.bytes > MAX_BYTES {
+        if self.visits > MAX_ITEMS || self.pixels > MAX_DERIVED_WORK || self.bytes > MAX_BYTES {
             return Err(Limit);
         }
         Ok(())
     }
 
-    // As in mux_derived, count placements along every path, but emit each
-    // unique item only once. The 3-level, 5-input limits allow at most 156
-    // visits plus 125 masks, well within the 1000-visit graph budget.
-    fn visit(&mut self, id: u32) -> Result<u8> {
+    fn codec(&mut self, image: &Source<'_>) -> Result<()> {
+        if self
+            .kind
+            .replace(image.kind)
+            .is_some_and(|kind| kind != image.kind)
+        {
+            return Err(Invalid("mixed overlay codecs"));
+        }
+        self.main &= (image.layout.chroma, image.layout.depth) == (1, 8);
+        Ok(())
+    }
+
+    // Charge every placement, even if it reuses an already planned graph.
+    // Canvas operations count on the same path as their input transforms.
+    fn visit(&mut self, id: u32, ops: usize) -> Result<u8> {
         if id == 0 || id as usize > self.items.len() || self.path.contains(&id) {
             return Err(Invalid("overlay source ID"));
         }
         let pos = id as usize - 1;
         let (plan, depth) = match self.items[pos] {
+            OverlayItem::Derived(items) => {
+                let graph = match self.plans[pos].take() {
+                    Some(Plan::Derived(graph)) => graph,
+                    _ => Box::new(DerivedBuilder::overlay(items)?),
+                };
+                if graph.depth + self.path.len() > MAX_DERIVED_DEPTH
+                    || graph.transforms + ops > MAX_DERIVED_TRANSFORMS
+                {
+                    return Err(Limit);
+                }
+                self.codec(&graph.first)?;
+                self.charge(graph.visits, graph.pixels, graph.bytes)?;
+                let depth = graph.first.layout.depth;
+                (Plan::Derived(graph), depth)
+            }
             OverlayItem::Coded(source) => {
-                let color = Source::parse_for(source.color, true)?;
+                let color = Source::parse_overlay(source.color)?;
                 let mask = source.alpha.map(Source::parse).transpose()?;
                 if let Some(mask) = &mask {
                     if mask.layout.chroma != 0 || mask.layout.visible != color.layout.visible {
@@ -188,15 +224,9 @@ impl Builder<'_> {
                     return Err(Invalid("premultiplication without alpha"));
                 }
                 for image in std::iter::once(&color).chain(&mask) {
-                    if self
-                        .kind
-                        .replace(image.kind)
-                        .is_some_and(|kind| kind != image.kind)
-                    {
-                        return Err(Invalid("mixed overlay codecs"));
-                    }
-                    self.main &= (image.layout.chroma, image.layout.depth) == (1, 8);
-                    self.charge(dimensions(image.fields.ispe, None)?, image.packet.len())?;
+                    self.codec(image)?;
+                    let size = dimensions(image.fields.ispe, None)?;
+                    self.charge(1, pixels(size)?, image.packet.len())?;
                 }
                 let depth = color.layout.depth;
                 (
@@ -220,12 +250,13 @@ impl Builder<'_> {
                 }
                 let (first, rest) = layers.split_first().ok_or(Invalid("empty overlay"))?;
                 let packet = descriptor(size, background, layers);
-                self.charge(size, packet.len())?;
+                self.charge(1, pixels(size)?, packet.len())?;
                 let (chain, _, _) = Chain::new(transforms, size, 3)?;
                 self.path.push(id);
-                let depth = self.visit(first.id)?;
+                let ops = ops + transforms.len();
+                let depth = self.visit(first.id, ops)?;
                 for layer in rest {
-                    if self.visit(layer.id)? > depth {
+                    if self.visit(layer.id, ops)? > depth {
                         return Err(Invalid("overlay source exceeds canvas depth"));
                     }
                 }
@@ -249,12 +280,16 @@ impl Builder<'_> {
 
 /// Write a graph of HEIC or AVIF overlays from canonical single-image files.
 /// The first item must be a canvas. Every input must be reachable from it.
-/// All other items are hidden. Item IDs follow the input order, followed by
-/// masks in source order. A shared child is written only once.
+/// All other items are hidden. Item IDs follow the input order. A derived
+/// root keeps its overlay ID. Descendants follow the input table in graph
+/// order, then masks in source order. A shared child is written only once.
 ///
 /// Up to three canvases may occur on each path, with at most five placements
 /// per canvas. Each canvas derives its own bit depth from its first input.
-/// The remaining requirements and expanded budgets are as in [mux_overlay].
+/// Opaque derived inputs follow the topology and geometry constraints
+/// of [super::mux_derived]. Their coded leaves must agree on the colour
+/// description within each graph. The 32-level and 32-transform limits
+/// include the enclosing canvases. Other requirements are as in [mux_overlay].
 pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
     if items.len() > MAX_ITEMS {
         return Err(Limit);
@@ -268,16 +303,30 @@ pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
         path: Vec::with_capacity(OverlayImage::MAX_NESTING),
         kind: None,
         main: true,
+        visits: 0,
         pixels: 0,
         bytes: 0,
     };
-    builder.visit(1)?;
+    builder.visit(1, 0)?;
     let mut props = Properties::default();
     let mut output = Vec::with_capacity(items.len());
+    let mut children = Vec::new();
     let mut refs = References::default();
     for (id, plan) in (1u16..).zip(&builder.plans) {
         let item = match plan.as_ref().ok_or(Invalid("unused overlay source"))? {
             Plan::Coded { color, .. } => coded(color, &mut props, false)?,
+            Plan::Derived(graph) => {
+                let first_child = (items.len() + children.len() + 1) as u16;
+                let mut root = None;
+                graph.emit(id, first_child, &mut props, &mut refs, |item| {
+                    if root.is_none() {
+                        root = Some(item);
+                    } else {
+                        children.push(item);
+                    }
+                })?;
+                root.ok_or(Invalid("empty derived overlay input"))?
+            }
             Plan::Canvas {
                 size,
                 rgb,
@@ -301,6 +350,7 @@ pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
         };
         output.push(item);
     }
+    output.append(&mut children);
     for (id, plan) in (1u16..).zip(&builder.plans) {
         if let Some(Plan::Coded {
             mask: Some(mask),

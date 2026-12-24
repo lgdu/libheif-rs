@@ -6,7 +6,7 @@ use heif_core::{
     mux_iso_gain_map_with_alpha,
 };
 
-const HDR: Nclx = Nclx {
+pub(super) const HDR: Nclx = Nclx {
     primaries: 9,
     transfer: 16,
     matrix: 9,
@@ -18,7 +18,7 @@ const SDR: Nclx = Nclx {
     matrix: 6,
     full_range: true,
 };
-const ONE: IsoGainMapMetadata = IsoGainMapMetadata {
+pub(super) const ONE: IsoGainMapMetadata = IsoGainMapMetadata {
     base_hdr_headroom: 0.,
     alternate_hdr_headroom: 2.5,
     use_base_colour_space: true,
@@ -29,7 +29,7 @@ const ONE: IsoGainMapMetadata = IsoGainMapMetadata {
     base_offset: [1e-6; 3],
     alternate_offset: [-1. / 64.; 3],
 };
-const THREE: IsoGainMapMetadata = IsoGainMapMetadata {
+pub(super) const THREE: IsoGainMapMetadata = IsoGainMapMetadata {
     channels: 3,
     use_base_colour_space: false,
     gain_map_min: [-1., -0.5, 0.],

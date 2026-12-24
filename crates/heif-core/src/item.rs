@@ -15,7 +15,7 @@ mod overlay;
 pub use derived::{DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;
-pub use gain::AppleGainMap;
+pub use gain::{AppleGainMap, DerivedAppleGainMap};
 pub use grid::{Grid, Orientation, PrimaryImage, grid_crop};
 pub use hdr::{
     ContentLightLevel, DecodedMasteringDisplayColourVolume, HdrMetadata,

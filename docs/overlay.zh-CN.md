@@ -69,4 +69,4 @@ cargo test --workspace --all-features overlay
 
 ## 范围
 
-一个画布限同一编解码器的 1–5 次放置，包括重复引用。单幅上限 142606336 像素，按引用展开后的累计上限 570425344 像素，重复放置重复计费。解码可读带独立 Alpha 的编码图，也可读[不透明 Grid 和 iden](grid-derived.zh-CN.md)。[多层接口 mux_overlay_graph](direction-derived.zh-CN.md) 可写入至多 3 层叠加图，叶子限规范的独立编码图。[120 份嵌套对照](overlay-nested.csv)中，72 份 Rust 输出直接通过，48 份原版输出需在测试副本中替换不适用的 `miaf` 品牌才能继续验证。暂不接受带辅助图的 Grid 或 iden 输入、在 Grid 内放置叠加图或任意文件的原位修改。
+一个画布限同一编解码器的 1–5 次放置，包括重复引用。单幅上限 142606336 像素，按引用展开后的累计上限 570425344 像素，重复放置重复计费。解码可读带独立 Alpha 的编码图，也可读[不透明 Grid 和 iden](grid-derived.zh-CN.md)。[多层接口 mux_overlay_graph](direction-derived.zh-CN.md) 可写入至多 3 层叠加图，可放置规范的独立编码图，或通过 [OverlayItem::Derived](auxiliary-graphs.zh-CN.md) 放置不透明 Grid 和 iden。需要混合不同原色时可选用 `compose_linear`。[120 份嵌套对照](overlay-nested.csv)中，72 份 Rust 输出直接通过，48 份原版输出需在测试副本中替换不适用的 `miaf` 品牌才能继续验证。暂不接受带辅助图的 Grid 或 iden 输入、在 Grid 内放置叠加图或任意文件的原位修改。

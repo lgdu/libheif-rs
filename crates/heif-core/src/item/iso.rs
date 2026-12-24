@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO 21496-1 gain-map metadata in a HEIF tone-mapped image item.
 use super::{
-    Error, Grid, ImageIndex, MAX_ITEM_BYTES, Orientation, PrimaryImage, PrimaryItem, Reader,
-    Result, grid::GridProperties, item_data, required, visit_associations,
+    DerivedImage, Error, Grid, ImageIndex, MAX_ITEM_BYTES, Orientation, PrimaryImage, PrimaryItem,
+    Reader, Result, grid::GridProperties, item_data, required, visit_associations,
 };
 
 // One version byte, two version words, flags, two headrooms and at
@@ -124,7 +124,7 @@ impl IsoGainMapMetadata {
 
 /// An AV1 or HEVC gain-map input to a tone-mapped variant of the primary image.
 #[derive(Debug)]
-pub struct IsoGainMap<'a> {
+pub struct IsoGainMap<'a, I = PrimaryImage<'a>> {
     pub id: u32,
     pub tmap_id: u32,
     pub metadata: IsoGainMapMetadata,
@@ -132,9 +132,40 @@ pub struct IsoGainMap<'a> {
     /// These are independent of the gain image's encoding.
     pub alternate_color: Option<super::Nclx>,
     pub alternate_icc_profile: Option<&'a [u8]>,
-    pub image: PrimaryImage<'a>,
+    pub image: I,
     /// Applied in association order. For grids this repeats the grid orientation.
     pub orientation: Vec<Orientation>,
+    /// Count of orientation operations before the root clean aperture.
+    pub crop_index: usize,
+}
+
+impl IsoGainMap<'_> {
+    /// Gain dimensions after applying each crop, rotation and mirror.
+    pub fn display_dimensions(&self) -> Result<(u32, u32)> {
+        match &self.image {
+            PrimaryImage::Grid(grid) => grid.display_dimensions(),
+            PrimaryImage::Coded(item) => super::grid::presented(
+                (item.width, item.height),
+                &self.orientation,
+                self.crop_index,
+                item.clean_aperture,
+            ),
+        }
+    }
+}
+
+impl IsoGainMap<'_, DerivedImage<'_>> {
+    /// The displayed size of the gain graph's root.
+    pub fn display_dimensions(&self) -> Result<(u32, u32)> {
+        Ok(self.image.root().display_size)
+    }
+}
+
+struct Texture<I> {
+    image: I,
+    orientation: Vec<Orientation>,
+    crop_index: usize,
+    codec: [u8; 4],
 }
 
 // The decoder also checks the sequence header against av1C. Here enforce
@@ -306,6 +337,58 @@ impl<'a> ImageIndex<'a> {
     /// The second input is the gain map, even in the absence of `auxC`
     /// or XMP. This is explicit selection, not automatic rendition preference.
     pub fn iso_gain_map(&self) -> Result<Option<IsoGainMap<'a>>> {
+        self.iso_map(|id, kind, _| {
+            if &kind == b"grid" {
+                let grid = self.iso_grid(id)?;
+                Ok(Texture {
+                    codec: grid.tiles[0].kind,
+                    orientation: grid.orientation.clone(),
+                    crop_index: grid.crop_index,
+                    image: PrimaryImage::Grid(grid),
+                })
+            } else {
+                let (item, props) = self.iso_coded(id, kind)?;
+                Ok(Texture {
+                    codec: kind,
+                    orientation: props.orientation,
+                    crop_index: props.crop_index,
+                    image: PrimaryImage::Coded(item),
+                })
+            }
+        })
+    }
+
+    /// Whether the primary's gain texture is an identity or a nested grid.
+    /// This is a routing hint. Resolve the graph to validate all references.
+    pub fn has_derived_gain(&self) -> bool {
+        matches!(self.tmap_pair(), Ok(Some((_, id))) if self.is_nested_derived(id))
+    }
+
+    /// Resolve a gain image that is an identity or a nested grid. For
+    /// ordinary coded or single-level gain images use [Self::iso_gain_map].
+    /// The base, its alpha and the gain have a joint resource budget.
+    pub fn derived_iso_gain_map(&self) -> Result<Option<IsoGainMap<'a, DerivedImage<'a>>>> {
+        let Some((_, id)) = self.tmap_pair()? else {
+            return Ok(None);
+        };
+        if !self.is_nested_derived(id) {
+            return Ok(None);
+        }
+        self.iso_map(|id, _, bytes| {
+            let image = self.derived_gain_graph(id, Some(bytes))?;
+            Ok(Texture {
+                codec: image.nodes()[0].item.kind,
+                orientation: image.root().orientation.clone(),
+                crop_index: image.root().crop_index,
+                image,
+            })
+        })
+    }
+
+    fn iso_map<I>(
+        &self,
+        load: impl FnOnce(u32, [u8; 4], usize) -> Result<Texture<I>>,
+    ) -> Result<Option<IsoGainMap<'a, I>>> {
         let Some((tmap_id, id)) = self.tmap_pair()? else {
             return Ok(None);
         };
@@ -320,7 +403,7 @@ impl<'a> ImageIndex<'a> {
             let bad = match &edge.kind {
                 b"auxl" => edge.to == id,
                 b"base" | b"prem" => edge.from == id || edge.from == tmap_id,
-                b"dimg" => edge.from == id && &info.kind != b"grid",
+                b"dimg" => edge.from == id && !matches!(&info.kind, b"grid" | b"iden"),
                 _ => false,
             };
             if bad {
@@ -369,15 +452,12 @@ impl<'a> ImageIndex<'a> {
                 return Err(Error::Invalid("tmap dimensions"));
             }
         }
-        let (image, orientation, codec) = if &info.kind == b"grid" {
-            let grid = self.iso_grid(id)?;
-            let codec = grid.tiles[0].kind;
-            let orientation = grid.orientation.clone();
-            (PrimaryImage::Grid(grid), orientation, codec)
-        } else {
-            let (item, props) = self.iso_coded(id, info.kind)?;
-            (PrimaryImage::Coded(item), props.orientation, info.kind)
-        };
+        let Texture {
+            image,
+            orientation,
+            crop_index,
+            codec,
+        } = load(id, info.kind, data.len())?;
         if self.is_nested_derived(base.id) {
             let mut remaining = super::MAX_ITEMS;
             self.check_derived_codec(base.id, codec, 0, &mut remaining)?;
@@ -399,6 +479,7 @@ impl<'a> ImageIndex<'a> {
             alternate_icc_profile: extra.icc_profile,
             image,
             orientation,
+            crop_index,
         }))
     }
 }
