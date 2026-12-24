@@ -4,6 +4,7 @@ use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
+mod composition;
 mod edits;
 mod hevc;
 mod packets;
@@ -15,12 +16,17 @@ pub use tracks::{SequencePlays, SequenceTrackKind};
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;
 
-/// One unmodified container sample in presentation order. Times are integer
+/// One unmodified container sample in decode order. Times are integer
 /// media ticks. The sync flag is the container's declaration. A tiled frame
 /// can span two samples. See [AvifTrack::decoder_input] for AV1 packetization.
 #[derive(Clone, Copy, Debug)]
 pub struct SequenceSample<'a> {
     pub bytes: &'a [u8],
+    /// Decode timestamp and sample delta from stts, before edits.
+    pub dts: u64,
+    pub decode_duration: u32,
+    /// Display time relative to the first visible composition time. For
+    /// decode-only preroll both this field and duration are zero.
     pub pts: u64,
     pub duration: u32,
     pub is_sync: bool,
@@ -58,6 +64,7 @@ pub struct VisualTrack<'a, Entry> {
     entry: Entry,
     pub color: Option<Nclx>,
     presentation: edits::Presentation,
+    composition: composition::Composition,
     samples: Vec<SequenceSample<'a>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
@@ -158,24 +165,41 @@ impl<'a, E> VisualTrack<'a, E> {
         if pts >= self.duration {
             return None;
         }
-        self.samples
-            .partition_point(|s| s.pts <= pts)
-            .checked_sub(1)
+        let rank = self.composition.partition(&self.samples, |s| s.pts <= pts);
+        Some(self.composition.physical(rank.checked_sub(1)?))
     }
 
-    /// Last declared sync sample at or before `index` shared by the picture
-    /// and all its auxiliary tracks. Audio is independent. A declaration
-    /// does not guarantee a decodable restart point.
+    /// Original media composition time (DTS + ctts), before normalization
+    /// and edits. A decode-only sample has no composition time.
+    pub fn composition_time(&self, index: usize) -> Option<i64> {
+        let s = self.samples.get(index)?;
+        (s.duration != 0).then(|| self.composition.origin + s.pts as i64)
+    }
+
+    /// Map a physical sample to its position in decoder output order,
+    /// including any decode-only prefix. Independent of the edit list.
+    pub fn output_index(&self, sample: usize) -> Option<usize> {
+        self.samples.get(sample)?;
+        Some(self.composition.rank(sample))
+    }
+
+    /// Inverse of [Self::output_index]. Each track can have its own permutation.
+    pub fn sample_in_output_order(&self, index: usize) -> Option<usize> {
+        self.samples.get(index)?;
+        Some(self.composition.physical(index))
+    }
+
+    /// Last common declared sync point in output order, up to and including
+    /// physical sample `index`. Both argument and result address this track's
+    /// physical samples. A declaration alone does not guarantee a safe restart.
     pub fn nearest_sync_sample(&self, index: usize) -> Option<usize> {
-        let candidates = self.samples.get(..=index)?;
-        (0..candidates.len()).rev().find(|&i| {
-            candidates[i].is_sync
-                && self
-                    .alpha_track()
-                    .is_none_or(|track| track.samples[i].is_sync)
-                && self
-                    .depth_track()
-                    .is_none_or(|track| track.samples[i].is_sync)
+        let rank = self.output_index(index)?;
+        (0..=rank).rev().find_map(|i| {
+            [Some(self), self.alpha_track(), self.depth_track()]
+                .into_iter()
+                .flatten()
+                .all(|t| t.samples[t.composition.physical(i)].is_sync)
+                .then(|| self.composition.physical(i))
         })
     }
 
@@ -195,12 +219,26 @@ fn set<'a>(slot: &mut Option<&'a [u8]>, data: &'a [u8]) -> Result<()> {
 // Fixed-depth lookups. Unknown informational boxes are skipped, but do
 // not silently ignore anything that changes sample selection or display.
 fn optional<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<Option<&'a [u8]>> {
+    lookup(data, kind, false)
+}
+
+fn table_optional<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<Option<&'a [u8]>> {
+    lookup(data, kind, true)
+}
+
+fn table_required<'a>(data: &'a [u8], kind: &[u8; 4]) -> Result<&'a [u8]> {
+    table_optional(data, kind)?.ok_or(Error::Missing("sample table box"))
+}
+
+fn lookup<'a>(data: &'a [u8], kind: &[u8; 4], table: bool) -> Result<Option<&'a [u8]>> {
     let mut found = None;
     for entry in Boxes::new(data) {
         let b = entry?;
         match &b.kind {
-            b"mvex" | b"ctts" | b"cslg" | b"stz2" | b"sinf" | b"senc" | b"clap" | b"irot"
-            | b"imir" => {
+            b"ctts" | b"cslg" if !table => {
+                return Err(Error::Unsupported("misplaced composition box"));
+            }
+            b"mvex" | b"stz2" | b"sinf" | b"senc" | b"clap" | b"irot" | b"imir" => {
                 return Err(Error::Unsupported("sequence transformation or dependency"));
             }
             k if k == kind => set(&mut found, b.payload)?,
@@ -362,9 +400,8 @@ fn index<'a>(
     file: &'a [u8],
     media: &[Range<usize>],
     table: &[u8],
-    duration: u64,
 ) -> Result<Vec<SequenceSample<'a>>> {
-    let mut sizes = full(required(table, b"stsz")?)?;
+    let mut sizes = full(table_required(table, b"stsz")?)?;
     let fixed = sizes.uint(4)?;
     let count = sizes.uint(4)?;
     if count > MAX_SAMPLES || count > file.len() {
@@ -373,18 +410,21 @@ fn index<'a>(
     if count == 0 || sizes.0.len() != if fixed == 0 { count * 4 } else { 0 } {
         return Err(Error::Invalid("sample sizes"));
     }
-    let (offsets, size) = match (optional(table, b"stco")?, optional(table, b"co64")?) {
+    let (offsets, size) = match (
+        table_optional(table, b"stco")?,
+        table_optional(table, b"co64")?,
+    ) {
         (Some(data), None) => (data, 4),
         (None, Some(data)) => (data, 8),
         _ => return Err(Error::Invalid("chunk offset table")),
     };
     let mut offsets = entries(offsets, size)?;
     let chunks = offsets.0.len() / size;
-    let mut runs = entries(required(table, b"stsc")?, 12)?;
+    let mut runs = entries(table_required(table, b"stsc")?, 12)?;
     if chunks == 0 || chunks > count || runs.uint(4)? != 1 {
         return Err(Error::Invalid("first chunk"));
     }
-    let sync = optional(table, b"stss")?;
+    let sync = table_optional(table, b"stss")?;
     let mut samples = Vec::new();
     samples.try_reserve_exact(count).map_err(|_| Error::Limit)?;
     let mut first = 1;
@@ -425,6 +465,8 @@ fn index<'a>(
                 }
                 samples.push(SequenceSample {
                     bytes: &file[start..start + len],
+                    dts: 0,
+                    decode_duration: 0,
                     pts: 0,
                     duration: 0,
                     is_sync: sync.is_none(),
@@ -454,9 +496,9 @@ fn index<'a>(
             return Err(Error::Unsupported("non-sync start"));
         }
     }
-    let mut times = entries(required(table, b"stts")?, 8)?;
+    let mut times = entries(table_required(table, b"stts")?, 8)?;
     let mut remaining = &mut samples[..];
-    let mut pts = 0u64;
+    let mut dts = 0u64;
     while !times.0.is_empty() {
         let n = times.uint(4)?;
         let delta = times.uint(4)? as u32;
@@ -465,13 +507,15 @@ fn index<'a>(
         }
         let (run, rest) = remaining.split_at_mut(n);
         for sample in run {
-            sample.pts = pts;
+            sample.dts = dts;
+            sample.decode_duration = delta;
+            sample.pts = dts;
             sample.duration = delta;
-            pts += u64::from(delta); // At most MAX_SAMPLES × u32::MAX.
+            dts += u64::from(delta); // At most MAX_SAMPLES × u32::MAX.
         }
         remaining = rest;
     }
-    if !remaining.is_empty() || pts != duration {
+    if !remaining.is_empty() {
         return Err(Error::Invalid("media duration or sample count"));
     }
     Ok(samples)

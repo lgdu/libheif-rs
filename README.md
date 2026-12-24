@@ -484,9 +484,14 @@ Use `decoder.into_cursor()` with `seek_frame` or `seek_timestamp` as for AVIF.
 HEIC checks the restart sample on every synchronized track and falls back
 to an earlier sample when a sync flag is insufficient. An aligned `thmb`
 track is indexed separately. The decoder requires one non-fragmented
-`hvc1` main picture track in display order. Composition offsets and sequence
-encoding remain unsupported. See [the 24-frame comparison](docs/heic-sequence.zh-CN.md)
-and [eight public seek tests](docs/heic-seek.zh-CN.md).
+`hvc1` main picture track. `samples()` keeps decode order and exposes `dts`
+and `decode_duration`. `composition_time` applies `ctts` before edits.
+The iterator returns frames in display order, including reordered B pictures.
+See [the 24-frame comparison](docs/heic-sequence.zh-CN.md),
+[eight public seek tests](docs/heic-seek.zh-CN.md) and
+[the reorder and drain checks](docs/heic-reorder.zh-CN.md) for open GOPs,
+clipped edits, independent track order and differences from libheif.
+Sequence encoding remains unsupported.
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
@@ -863,6 +868,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 动画逐帧对照](docs/heic-sequence.zh-CN.md)单独验证公开样本的 24 帧。Rust、libheif 和 FFmpeg 的压缩样本、帧时长和原生 YUV 均一致。[HEIC 随机跳转](docs/heic-seek.zh-CN.md)覆盖 8 份公开动画的 550 个位置，另用 3 份自制流核对颜色、Alpha、深度的共同起点与异常回退。
+
+[HEIC 显示顺序与 B 帧](docs/heic-reorder.zh-CN.md)覆盖 2 份公开动画和 8 组合成流。118 个显示位置共 708 次跳转，均从目标帧核对到片尾。原版能交付的 108 个对应画面像素一致，另 10 个位置通过无损源平面和 FFmpeg 验证。
 
 [AVIF 动画逐帧对照](docs/avif-sequence.zh-CN.md)覆盖 11 条动画路径的 314 帧，含 Alpha、深度、循环和跨样本图块。[随机跳转对照](docs/avif-seek.csv)另验帧号、时间戳、跨轨同步和异常回退。[编辑列表](docs/avif-edits.csv)覆盖裁剪、重排、空白和重复选段。[延迟回放](docs/avif-delay.csv)核对帧并行和末帧排空。[AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

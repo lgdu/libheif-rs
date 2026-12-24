@@ -43,7 +43,8 @@ impl<'a> SequenceCursor<'a> {
         self.decoder.track()
     }
 
-    /// Physical sample at which all synchronized decoders last restarted.
+    /// Picture track physical sample of the last common restart. Other tracks
+    /// can place the same presentation instant at a different physical index.
     /// A failed decode clears it. Invalid positions leave it unchanged.
     pub fn last_seek_start(&self) -> Option<usize> {
         self.start
@@ -88,7 +89,7 @@ impl<'a> SequenceCursor<'a> {
         decoder.reset_streams();
         // Skip inter pictures mislabeled as sync without opening a codec.
         // Bound expensive decode retries, always leaving a final attempt at 0.
-        let mut limit = timing.sample_index;
+        let mut limit = decoder.track.output_index(timing.sample_index).unwrap();
         for attempt in 0..=3 {
             let start = if attempt < 3 {
                 restart_point(&decoder.track, limit)?
@@ -97,7 +98,7 @@ impl<'a> SequenceCursor<'a> {
             };
             match decoder.advance(index, timing, start) {
                 Ok(frame) => {
-                    self.start = Some(start);
+                    self.start = decoder.track.sample_in_output_order(start);
                     return Ok(frame);
                 }
                 Err(error) => {
@@ -119,8 +120,12 @@ impl<'a> SequenceCursor<'a> {
 }
 
 fn restart_point(track: &HeicTrack<'_>, mut limit: usize) -> Result<usize, DecodeError> {
-    while let Some(index) = track.nearest_sync_sample(limit) {
-        if index == 0 {
+    // Search backwards in output order: a CRA precedes its RASL pictures
+    // in the file, but cannot supply those pictures after a random restart.
+    while let Some(index) = track.nearest_sync_sample(track.sample_in_output_order(limit).unwrap())
+    {
+        let rank = track.output_index(index).unwrap();
+        if rank == 0 {
             break;
         }
         let mut valid = true;
@@ -128,7 +133,8 @@ fn restart_point(track: &HeicTrack<'_>, mut limit: usize) -> Result<usize, Decod
             .into_iter()
             .flatten()
         {
-            match hevc::can_start(t, index) {
+            let physical = t.sample_in_output_order(rank).unwrap();
+            match hevc::can_start(t, physical) {
                 Ok(true) => {}
                 Err(DecodeError::Limit) => return Err(DecodeError::Limit),
                 _ => {
@@ -138,9 +144,9 @@ fn restart_point(track: &HeicTrack<'_>, mut limit: usize) -> Result<usize, Decod
             }
         }
         if valid {
-            return Ok(index);
+            return Ok(rank);
         }
-        limit = index - 1;
+        limit = rank - 1;
     }
     Ok(0)
 }

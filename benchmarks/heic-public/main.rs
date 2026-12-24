@@ -129,7 +129,7 @@ fn run() -> Result<ExitCode> {
     };
     let Some(
         mode @ ("info" | "time-rgb8" | "rgb8" | "rgba8" | "wide" | "wide-alpha" | "packets"
-        | "sequence" | "seek"),
+        | "sequence" | "seek" | "reorder"),
     ) = mode.to_str()
     else {
         return Err("unknown output mode".into());
@@ -145,10 +145,10 @@ fn run() -> Result<ExitCode> {
         println!("{} {} {} {ns}", image.width, image.height, image.rgb.len());
         return Ok(ExitCode::SUCCESS);
     }
-    if matches!(mode, "packets" | "sequence" | "seek") {
-        if mode == "seek" {
+    if matches!(mode, "packets" | "sequence" | "seek" | "reorder") {
+        if matches!(mode, "seek" | "reorder") {
             let mut out = io::stdout().lock();
-            seek::run(&data, threads, &mut out)?;
+            seek::run(&data, threads, &mut out, mode == "reorder")?;
             out.flush()?;
         } else {
             sequence::run(&data, threads, mode)?;

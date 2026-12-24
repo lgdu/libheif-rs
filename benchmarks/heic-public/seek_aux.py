@@ -36,11 +36,22 @@ def encode(root, track, gop):
             frames.append(struct.pack('<H', 120+60*i)*256+struct.pack('<H', 512)*128)
         else:
             frames.append(bytes([20+12*i if track == 2 else 230-10*i])*256)
-    raw = b''.join(frames)
-    mp4 = root/f'{track}.mp4'
     # Exercise a CRA color restart together with two auxiliary IDRs at 6.
     params = (f'lossless=1:bframes=0:open-gop={int(track == 1)}:keyint={gop}:min-keyint={gop}:scenecut=0:'
               'repeat-headers=0:info=0:pools=none:frame-threads=1:log-level=error')
+    config, units, packets = encode_stream(root, track, fmt, frames, params)
+    require(len(packets) == N and [i for i, p in enumerate(packets) if 'K' in p['flags']]
+            == list(range(0, N, gop)), 'unexpected x265 keyframes')
+    require(all(len(p) >= 7 and int.from_bytes(p[:4], 'big') == len(p)-4 for p in units),
+            'expected one length-prefixed NAL per frame')
+    require(all((p[4] >> 1 == 21 if track == 1 and i else p[4] >> 1 in (19, 20))
+                for i, p in enumerate(units) if i % gop == 0), 'unexpected CRA/IDR layout')
+    return config, units, frames
+
+
+def encode_stream(root, track, fmt, frames, params):
+    raw = b''.join(frames)
+    mp4 = root/f'{track}.mp4'
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', fmt,
                     '-s', '16x16', '-r', '12', '-i', '-', '-frames:v', str(N), '-c:v', 'libx265',
                     '-threads', '1', '-x265-params', params, '-tag:v', 'hvc1', mp4],
@@ -48,23 +59,17 @@ def encode(root, track, gop):
     data = mp4.read_bytes()
     packets = json.loads(subprocess.check_output(
         ['ffprobe', '-v', 'error', '-of', 'json', '-show_packets', mp4], timeout=60))['packets']
-    require(len(packets) == N and [i for i, p in enumerate(packets) if 'K' in p['flags']]
-            == list(range(0, N, gop)), 'unexpected x265 keyframes')
     units = [data[int(q['pos']):int(q['pos'])+int(q['size'])] for q in packets]
     # Only use the configuration and unchanged packets from this local encode.
-    require(all(len(p) >= 7 and int.from_bytes(p[:4], 'big') == len(p)-4 for p in units),
-            'expected one length-prefixed NAL per frame')
-    require(all((p[4] >> 1 == 21 if track == 1 and i else p[4] >> 1 in (19, 20))
-                for i, p in enumerate(units) if i % gop == 0), 'unexpected CRA/IDR layout')
     start = data.index(b'hvcC', data.index(b'stsd'))-4
     config = data[start:start+int.from_bytes(data[start:start+4], 'big')]
-    return config, units, frames
+    return config, units, packets
 
 
-def visual(track, encoded, offset, sync):
+def visual(track, encoded, offset, sync, *, timing=b'', edits=b'', length=1000):
     scale = [1200, 2400, 600][track-1]
     config, packets, _ = encoded
-    tkhd = box(b'tkhd', words(3, 0, 0, track, 0, 1000, 0, 0, 0, 0, *MATRIX, 16 << 16, 16 << 16))
+    tkhd = box(b'tkhd', words(3, 0, 0, track, 0, length, 0, 0, 0, 0, *MATRIX, 16 << 16, 16 << 16))
     mdhd = box(b'mdhd', words(0, 0, 0, scale, scale, 0))
     handler = b'pict' if track == 1 else b'auxv'
     hdlr = box(b'hdlr', words(0, 0)+handler+bytes(13))
@@ -79,14 +84,14 @@ def visual(track, encoded, offset, sync):
         desc.extend(box(b'auxi', words(0)+f'urn:mpeg:hevc:2015:auxid:{track-1}\0'.encode()))
         ref = box(b'tref', box(b'auxl', words(1)))
     stbl = (box(b'stsd', words(0, 1)+box(b'hvc1', desc))
-            + box(b'stts', words(0, 1, N, scale//N))
+            + box(b'stts', words(0, 1, N, scale//N)) + timing
             + box(b'stsc', words(0, 1, 1, N, 1))
             + box(b'stss', words(0, len(sync), *(v+1 for v in sync)))
             + box(b'stsz', words(0, 0, N, *map(len, packets)))
             + box(b'stco', words(0, 1, offset)))
     dinf = box(b'dinf', box(b'dref', words(0, 1)+box(b'url ', words(1))))
     minf = box(b'minf', box(b'vmhd', words(1, 0, 0))+dinf+box(b'stbl', stbl))
-    return box(b'trak', tkhd+ref+box(b'mdia', mdhd+hdlr+minf))
+    return box(b'trak', tkhd+edits+ref+box(b'mdia', mdhd+hdlr+minf))
 
 
 def fixture(root, streams, case):

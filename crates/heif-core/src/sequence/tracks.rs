@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
     Boxes, Error, Range, Reader, Result, SampleEntry, VisualTrack, clock, description, full,
-    identity, index, only, optional, required, ticks,
+    identity, index, only, optional, required, table_required, ticks,
 };
 
 /// Track role after resolving the sample entry and track references.
@@ -105,7 +105,9 @@ fn aligned_timing<E>(a: &VisualTrack<'_, E>, b: &VisualTrack<'_, E>) -> bool {
         && a.presentation
             .aligned(a.timescale, &b.presentation, b.timescale)
         && a.samples.len() == b.samples.len()
-        && a.samples.iter().zip(&b.samples).all(|(x, y)| {
+        && (0..a.samples.len()).all(|i| {
+            let x = &a.samples[a.composition.physical(i)];
+            let y = &b.samples[b.composition.physical(i)];
             u64::from(x.duration) * u64::from(b.timescale)
                 == u64::from(y.duration) * u64::from(a.timescale)
         })
@@ -171,7 +173,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("external media"));
         }
         let table = required(minf, b"stbl")?;
-        let mut desc = description::<E>(required(table, b"stsd")?, width, height)?;
+        let mut desc = description::<E>(table_required(table, b"stsd")?, width, height)?;
         let mut refs = optional(trak, b"tref")?;
         // A burst can carry another pict track referencing the main one via
         // thmb. Keep its index separate from synchronized decode dependencies.
@@ -194,10 +196,18 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         if kind != SequenceTrackKind::Picture && !desc.entry.monochrome() {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let samples = index(file, media, table, duration)?;
+        let mut samples = index(file, media, table)?;
+        let composition = super::composition::parse(table, E::KIND, &mut samples, duration)?;
         desc.entry.index_dependencies(table, samples.len());
-        let (plays, presentation) =
-            super::edits::playback(trak, length, movie_timescale, timescale, duration, &samples)?;
+        let (plays, presentation) = super::edits::playback(
+            trak,
+            length,
+            movie_timescale,
+            timescale,
+            duration,
+            &samples,
+            &composition,
+        )?;
         *slot = Some(VisualTrack {
             id,
             kind,
@@ -213,6 +223,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             color: desc.color,
             samples,
             presentation,
+            composition,
             alpha: None,
             depth: None,
             thumbnail: None,

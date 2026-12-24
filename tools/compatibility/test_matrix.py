@@ -946,16 +946,25 @@ class MatrixTests(unittest.TestCase):
             for path in ("docs/heic-sequence.csv", "docs/heic-sequence.zh-CN.md",
                          "docs/heic-seek.zh-CN.md", "docs/heic-seek.csv", "docs/heic-seek-aux.csv",
                          "benchmarks/heic-public/seek.py", "benchmarks/heic-public/seek_aux.py",
+                         "docs/heic-reorder.zh-CN.md", "docs/heic-reorder.csv",
+                         "benchmarks/heic-public/reorder.py", "benchmarks/heic-public/test_reorder.py",
+                         "crates/heif-core/src/sequence/composition.rs",
+                         "crates/heif-heic/tests/sequence/reorder.rs",
                          "crates/heif-heic/src/sequence/seek.rs", "crates/heif-heic/src/hevc/restart.rs",
                          "crates/heif-core/src/sequence/hevc.rs", "crates/heif-heic/tests/sequence.rs",
                          "benchmarks/heic-public/sequence.py", "benchmarks/heic-public/reference.cc"):
                 self.assertIn(path, row.evidence.split())
         self.assertIn("HeicTrack::samples", features["原始样本"].gap)
-        self.assertIn("ctts", features["轨道和时基"].gap)
+        for text in ("ctts v0/v1", "cslg", "DTS", "原始 CTS"):
+            self.assertIn(text, features["轨道和时基"].gap)
+        for text in ("composition_time", "decode_duration", "122 个主轨物理样本"):
+            self.assertIn(text, features["原始样本"].gap)
+        self.assertIn("17 帧公开 Alpha", features["轨道引用"].gap)
         self.assertIn("thumbnail_track", features["轨道引用"].gap)
         self.assertIn("36 个自制三轨位置", features["轨道引用"].gap)
         for text in ("heif_heic::SequenceDecoder", "24 帧", "FFmpeg", "heif_heic::SequenceCursor",
-                     "550 个位置", "last_seek_start", "298 个位置", "14 个位置", "ctts"):
+                     "550 个位置", "last_seek_start", "298 个位置", "14 个位置", "ctts",
+                     "118 个位置", "708 次跳转", "RASL", "RADL", "10 个位置原版缺帧"):
             self.assertIn(text, features["逐帧解码"].gap)
         self.assertNotIn("docs/heic-sequence.csv", features["序列编码"].evidence.split())
         api = {r.name: r for r in self.tables["api"]}
@@ -964,6 +973,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(api[name].implementation, "未实现")
             self.assertIn("docs/heic-sequence.csv", api[name].evidence.split())
             self.assertIn("docs/heic-seek.csv", api[name].evidence.split())
+            self.assertIn("docs/heic-reorder.csv", api[name].evidence.split())
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertIn("docs/heic-sequence.csv", options["num_codec_threads"].evidence.split())
         self.assertIn("HEIC 逐帧解码始终应用编辑", options["ignore_sequence_editlist"].gap)

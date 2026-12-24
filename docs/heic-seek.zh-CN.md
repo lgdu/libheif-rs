@@ -20,7 +20,7 @@ fn seek(data: &[u8], number: u64) -> Result<(), heif_heic::DecodeError> {
 
 - `into_cursor()` 保留当前进度。`seek_frame` 使用从零开始的跨轮显示帧号。`seek_timestamp` 使用颜色轨的整数媒体刻度，区间含起点、不含终点。`with_playback` 设置播放轮数上限。显示编号 `index` 在每轮内计数，`sample_index` 对应剪辑前的物理样本。
 - 成功后 `next()` 读取下一显示帧。空白段、越界帧号和越界时间戳会返回错误并保留位置。解码失败后可重新显式跳转。到达末尾也可以往回跳。
-- `nearest_sync_sample` 查询颜色、Alpha、深度共同声明的同步点。`last_seek_start` 返回实际起播的物理样本号。`thumbnail_track` 可以取得一条通过 `tref/thmb` 关联且时间对齐的缩略图轨，它不参与主轨起点选择。
+- `nearest_sync_sample` 按显示顺序查找颜色、Alpha、深度共同声明的同步点。输入与返回值均为颜色轨的物理样本号。`last_seek_start` 返回实际起播的颜色样本号。`thumbnail_track` 可以取得一条通过 `tref/thmb` 关联且时间对齐的缩略图轨，它不参与主轨起点选择。
 
 ## 公开输入与验收
 
@@ -41,7 +41,7 @@ fn seek(data: &[u8], number: u64) -> Result<(), heif_heic::DecodeError> {
 
 ## 如何选择起点
 
-1. 把目标显示位置还原到物理样本。向前查找所有解码轨共同声明的最近同步点，在每条轨验证访问单元的边界和 NAL 类型。支持 BLA、IDR、CRA 类型。当前只覆盖解码顺序等于显示顺序的流，未单独验证 BLA。
+1. 把目标显示位置还原到物理样本。向前查找所有解码轨共同声明的最近同步点，在每条轨验证访问单元的边界和 NAL 类型。支持 BLA、IDR、CRA 类型。本组测试的解码顺序与显示顺序相同，未单独验证 BLA。带前导图像的重启见 [P10.7](heic-reorder.zh-CN.md)。
 2. 部分 Nokia 动画的中途起点为 `TRAIL_R`。仅接受基础时间层的单个可显示 I 切片，且 `sgpd` 与 `sbgp` 中的 `refs` 必须完整覆盖所有样本。要求每组起点无引用、ID 等于从 1 开始的样本号，组内后续帧只引用该起点。复杂或残缺的分组不用于此优化。这项检查依赖文件声明的引用关系，未实现任意 HEVC 参考图集分析。
 3. 有一条轨不能独立重启就继续向前查。重建解码器并重送参数集，预读时跳过输出复制。非零起点的实际解码重试最多三次，最后从零开始。资源超限立即返回错误。非法样本索引和越界数据仍会被拒绝。
 4. C001、C032 没有 `stss`，容器默认所有样本同步。首帧后缺少上述独立起播依据，14 个位置保守回到 0。记录中的 `declared`、`start` 和 `fallback` 分别表示最近声明、实际起点和两者是否不同。这类回退不能据此判定文件损坏。
@@ -56,7 +56,7 @@ fn seek(data: &[u8], number: u64) -> Result<(), heif_heic::DecodeError> {
 | 误报 9 为共同同步点，颜色和深度实为预测帧 | 6 | 6 |
 | 深度轨漏标 6 | 0 | 0 |
 
-正常流另做 36 次 FFmpeg 单轨定位并核对后继。异常标记流以 FFmpeg 顺序输出为准。[Rust 测试](../crates/heif-heic/tests/sequence/seek.rs)还覆盖单条辅助轨误报、循环上限、剪辑跨段、空白、错时缩略图、损坏样本与出错后重新定位。仍需公开的 Alpha 和深度多轨动画，带 `ctts` 的 B 帧重排列入 P10.7。
+正常流另做 36 次 FFmpeg 单轨定位并核对后继。异常标记流以 FFmpeg 顺序输出为准。[Rust 测试](../crates/heif-heic/tests/sequence/seek.rs)还覆盖单条辅助轨误报、循环上限、剪辑跨段、空白、错时缩略图、损坏样本与出错后重新定位。[后续对照](heic-reorder.zh-CN.md)补充了公开的 Alpha 双轨动画和带 `ctts` 的 B 帧。深度仍使用自制流。
 
 ## 复跑
 

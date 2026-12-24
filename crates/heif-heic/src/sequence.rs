@@ -138,18 +138,18 @@ impl<'a> SequenceDecoder<'a> {
         timing: SequenceFrameTiming,
         start: usize,
     ) -> Result<SequenceFrame, DecodeError> {
-        let image = self.color.decode(&self.track, timing, start)?;
+        let image = self.color.decode(&self.track, index, start)?;
         let alpha = self
             .alpha
             .as_mut()
             .zip(self.track.alpha_track())
-            .map(|(stream, t)| stream.decode(t, timing, start))
+            .map(|(stream, t)| stream.decode(t, index, start))
             .transpose()?;
         let depth = self
             .depth
             .as_mut()
             .zip(self.track.depth_track())
-            .map(|(stream, t)| stream.decode(t, timing, start))
+            .map(|(stream, t)| stream.decode(t, index, start))
             .transpose()?;
         Ok(SequenceFrame {
             index,
@@ -204,35 +204,100 @@ impl Stream {
     fn decode(
         &mut self,
         track: &HeicTrack<'_>,
-        timing: SequenceFrameTiming,
+        index: usize,
         start: usize,
     ) -> Result<PlanarImage, DecodeError> {
-        let SequenceFrameTiming {
-            sample_index,
-            sample_end,
-            ..
-        } = timing;
+        let timing = track
+            .frame_timing(index)
+            .ok_or(DecodeError::Invalid("auxiliary frame"))?;
+        let rank = track.output_index(timing.sample_index).unwrap();
+        let end = timing.sample_end;
         if self.decoder.is_none() {
             let mut decoder = native::Decoder::new(self.threads, None)?;
             for nal in track.config_nals() {
                 decoder.push(nal)?;
             }
             self.decoder = Some(decoder);
-            self.next_input = start;
-            // Sequential edits reconstruct from sample zero. A seek has
-            // already verified a common restart for all visual dependencies.
-            for i in start..sample_index {
-                self.read(track, i, sample_end, |_| Ok(()))?;
+            self.next_input = track.sample_in_output_order(start).unwrap();
+            if self.next_input != start {
+                self.restart_with_leading(track, start, end)?;
+            }
+            for i in start..rank {
+                self.read(track, i, end, |_| Ok(()))?;
             }
         }
-        let frame = self.read(track, sample_index, sample_end, |pic| {
-            Ok(pic.render(true)?.into_planar())
-        })?;
-        if sample_index + 1 == sample_end {
+        let frame = self.read(track, rank, end, |pic| Ok(pic.render(true)?.into_planar()))?;
+        if track.frame_ends_edit(index) {
+            // References past a clipped B picture are part of the submitted
+            // prefix. Drain and verify their tags without rendering them.
+            let mut remaining = end - (rank + 1);
+            for i in rank + 1..track.samples().len() {
+                if remaining == 0 {
+                    break;
+                }
+                if track.sample_in_output_order(i).unwrap() < end {
+                    self.read(track, i, end, |_| Ok(()))?;
+                    remaining -= 1;
+                }
+            }
             let mut finished = self.decoder.take().expect("active HEVC decoder");
+            if self.next_input != end || remaining != 0 {
+                return Err(DecodeError::Invalid("incomplete HEVC edit"));
+            }
             finished.check_end()?;
         }
         Ok(frame)
+    }
+
+    // Leading pictures follow an IRAP in decode order but precede it
+    // in output order. At a fresh restart RASL pictures need references
+    // we do not have. RADL pictures are decodable and may be references
+    // themselves. Feed them and verify their output without rendering it.
+    fn restart_with_leading(
+        &mut self,
+        track: &HeicTrack<'_>,
+        start: usize,
+        end: usize,
+    ) -> Result<(), DecodeError> {
+        let first = self.next_input;
+        if first > start || start - first > 32 {
+            return Err(DecodeError::Invalid("HEVC restart ordering"));
+        }
+        let decoder = self.decoder.as_mut().expect("active HEVC decoder");
+        let prefix = track.nal_length_size;
+        let irap = hevc::submit_sample(track.samples()[first].bytes, prefix, false, |nal| {
+            decoder.push_at(nal, first as i64 + 1)
+        })?;
+        let mut discard = 0u32;
+        for n in first + 1..=start {
+            let rank = track.output_index(n).unwrap();
+            if !(first..start).contains(&rank) {
+                return Err(DecodeError::Invalid("non-contiguous HEVC leading pictures"));
+            }
+            let bytes = track.samples()[n].bytes;
+            let kind = hevc::submit_sample(bytes, prefix, false, |_| Ok(()))?;
+            match (irap, kind) {
+                (16 | 21, 8 | 9) => {} // RASL
+                (16 | 17 | 19 | 21, 6 | 7) => {
+                    // RADL
+                    hevc::submit_sample(bytes, prefix, false, |nal| {
+                        decoder.push_at(nal, n as i64 + 1)
+                    })?;
+                    discard |= 1 << (rank - first);
+                }
+                _ => return Err(DecodeError::Invalid("unexpected HEVC leading picture")),
+            }
+        }
+        self.next_input = start + 1;
+        if self.next_input == end {
+            decoder.flush()?;
+        }
+        for i in first..start {
+            if discard & (1 << (i - first)) != 0 {
+                self.read(track, i, end, |_| Ok(()))?;
+            }
+        }
+        Ok(())
     }
 
     fn read<T>(
@@ -242,11 +307,12 @@ impl Stream {
         end: usize,
         consume: fn(&native::Borrowed<'_, '_>) -> Result<T, DecodeError>,
     ) -> Result<T, DecodeError> {
+        let physical = track.sample_in_output_order(index).unwrap();
         let decoder = self.decoder.as_mut().expect("active HEVC decoder");
         // Pull before submitting more data. libde265 may delay output until
         // a subsequent sample, including the final flush. Never cross a cut.
         loop {
-            if let Some(output) = decoder.receive(track, index, self.format, consume)? {
+            if let Some(output) = decoder.receive(track, physical, self.format, consume)? {
                 return Ok(output);
             }
             if self.next_input == end {
@@ -258,12 +324,10 @@ impl Stream {
                 return Err(DecodeError::Limit);
             }
             let n = self.next_input;
-            hevc::submit_sample(
-                track.samples()[n].bytes,
-                track.nal_length_size,
-                n == 0,
-                |nal| decoder.push_at(nal, n as i64 + 1),
-            )?;
+            let bytes = track.samples()[n].bytes;
+            hevc::submit_sample(bytes, track.nal_length_size, n == 0, |nal| {
+                decoder.push_at(nal, n as i64 + 1)
+            })?;
             self.next_input += 1;
             if self.next_input == end {
                 decoder.flush()?;

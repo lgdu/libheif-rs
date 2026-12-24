@@ -1,7 +1,8 @@
 # HEIC to RGB8 on ARM64 and x86-64
 
 This is the end-to-end decode comparison in the [project README](../../README.md#heic-decode-performance).
-The [public compatibility suite](../../docs/heic-public.zh-CN.md), [animation checks](../../docs/heic-seek.zh-CN.md)
+The [public compatibility suite](../../docs/heic-public.zh-CN.md), [animation seeks](../../docs/heic-seek.zh-CN.md),
+[B-picture and edit checks](../../docs/heic-reorder.zh-CN.md)
 and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate questions.
 
 ## What changed between the three builds?

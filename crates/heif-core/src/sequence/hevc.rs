@@ -22,7 +22,7 @@ pub struct HevcEntry<'a> {
 impl<'a> HeicTrack<'a> {
     /// Select the unique enabled `pict` track independently of the still
     /// primary. Require a sequence brand and self-contained HEVC samples.
-    /// As with AVIF, separate composition offsets are not yet supported.
+    /// Composition offsets are applied before edits. Samples remain in decode order.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         let sequence = |b: [u8; 4]| matches!(&b, b"msf1" | b"hevc" | b"hevx");

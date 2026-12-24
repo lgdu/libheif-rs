@@ -301,7 +301,7 @@ pub(super) fn submit_sample(
     prefix: usize,
     first: bool,
     mut push: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<()> {
+) -> Result<u8> {
     let mut picture = None;
     let mut count = 0;
     while !bytes.is_empty() {
@@ -328,8 +328,7 @@ pub(super) fn submit_sample(
         }
         push(nal)?;
     }
-    picture.ok_or(Invalid("missing HEVC picture"))?;
-    Ok(())
+    picture.ok_or(Invalid("missing HEVC picture"))
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+use super::composition::Composition;
 use super::{
     Error, MAX_SAMPLES, Reader, Result, SequencePlays, SequenceSample, VisualTrack, optional,
     required, ticks,
@@ -23,7 +24,7 @@ struct Run {
     start: u64,
     end: u64,
     first: usize,
-    sample_end: usize,
+    output_end: usize,
     first_frame: usize,
 }
 
@@ -38,6 +39,7 @@ impl Presentation {
     fn append(
         &mut self,
         samples: &[SequenceSample<'_>],
+        composition: &Composition,
         start: Option<u64>,
         len: u64,
     ) -> Result<()> {
@@ -47,11 +49,11 @@ impl Presentation {
             return Ok(());
         };
         let end = start.checked_add(len).ok_or(Error::Limit)?;
-        let first = samples.partition_point(|s| s.pts + u64::from(s.duration) <= start);
-        let sample_end = samples.partition_point(|s| s.pts < end);
+        let first = composition.partition(samples, |s| s.pts + u64::from(s.duration) <= start);
+        let output_end = composition.partition(samples, |s| s.pts < end);
         let first_frame = self.frames;
         self.frames = first_frame
-            .checked_add(sample_end - first)
+            .checked_add(output_end - first)
             .filter(|&n| n <= MAX_SAMPLES)
             .ok_or(Error::Limit)?;
         self.runs.push(Run {
@@ -59,7 +61,7 @@ impl Presentation {
             start,
             end,
             first,
-            sample_end,
+            output_end,
             first_frame,
         });
         Ok(())
@@ -90,6 +92,18 @@ impl<E> VisualTrack<'_, E> {
         self.presentation.frames
     }
 
+    /// Whether the decoder must drain and reset after this display frame.
+    /// This cannot be inferred from the physical sample number with B pictures.
+    pub fn frame_ends_edit(&self, index: usize) -> bool {
+        index < self.frame_count()
+            && (index + 1 == self.frame_count()
+                || self
+                    .presentation
+                    .runs
+                    .binary_search_by_key(&(index + 1), |r| r.first_frame)
+                    .is_ok())
+    }
+
     /// Project a pass-local display index onto the original media samples.
     /// A cut through a sample clips its timing without changing its pixels.
     pub fn frame_timing(&self, index: usize) -> Option<SequenceFrameTiming> {
@@ -98,13 +112,14 @@ impl<E> VisualTrack<'_, E> {
         }
         let runs = &self.presentation.runs;
         let run = &runs[runs.partition_point(|r| r.first_frame <= index) - 1];
-        let sample_index = run.first + (index - run.first_frame);
+        let rank = run.first + (index - run.first_frame);
+        let sample_index = self.composition.physical(rank);
         let s = self.samples[sample_index];
         let start = s.pts.max(run.start);
         let end = (s.pts + u64::from(s.duration)).min(run.end);
         Some(SequenceFrameTiming {
             sample_index,
-            sample_end: run.sample_end,
+            sample_end: self.composition.input_end(run.output_end - 1),
             pts: run.pts + (start - run.start),
             duration: (end - start) as u32, // bounded by the original sample
         })
@@ -120,7 +135,7 @@ impl<E> VisualTrack<'_, E> {
             return None;
         }
         let sample = self.sample_at_pts(run.start + offset)?;
-        Some(run.first_frame + (sample - run.first))
+        Some(run.first_frame + (self.composition.rank(sample) - run.first))
     }
 }
 
@@ -131,6 +146,7 @@ pub(super) fn playback(
     scale: u32,
     duration: u64,
     samples: &[SequenceSample<'_>],
+    composition: &Composition,
 ) -> Result<(SequencePlays, Presentation)> {
     let movie = u128::from(movie_scale);
     let media = u128::from(scale);
@@ -140,10 +156,13 @@ pub(super) fn playback(
     };
     let mut timeline = Presentation::default();
     let Some(edts) = optional(trak, b"edts")? else {
+        if composition.preroll != 0 {
+            return Err(Error::Invalid("non-output samples without edit"));
+        }
         if length == u64::MAX || !whole(length) {
             return Err(Error::Invalid("track duration"));
         }
-        timeline.append(samples, Some(0), duration)?;
+        timeline.append(samples, composition, Some(0), duration)?;
         return Ok((SequencePlays::Finite(1), timeline));
     };
     let mut r = Reader(required(edts, b"elst")?);
@@ -172,18 +191,34 @@ pub(super) fn playback(
         }
         total = total.checked_add(segment).ok_or(Error::Limit)?;
         let scaled = u128::from(segment) * media;
-        let len = if count == 1 && time == 0 && whole(segment) {
+        let len = if count == 1 && time >= 0 && time == composition.origin && whole(segment) {
             duration
         } else if scaled % movie == 0 {
             u64::try_from(scaled / movie).map_err(|_| Error::Limit)?
         } else {
             return Err(Error::Unsupported("fractional media tick in edit"));
         };
-        let start = u64::try_from(time).ok(); // -1 is an empty edit
-        if start.is_some_and(|s| s >= duration || len > duration - s) {
-            return Err(Error::Invalid("edit outside media"));
+        if time == -1 {
+            timeline.append(samples, composition, None, len)?;
+            continue;
         }
-        timeline.append(samples, start, len)?;
+        let start = time
+            .checked_sub(composition.origin)
+            .and_then(|t| u64::try_from(t).ok())
+            .filter(|&s| s < duration)
+            .ok_or(Error::Invalid("edit outside media"))?;
+        if len > duration - start {
+            // Nokia C041 describes a single full presentation with a
+            // decode-only prefix and a longer movie clock. Preserve its
+            // trailing gap without extending or repeating the final frame.
+            if composition.preroll == 0 || count != 1 || start != 0 || repeat != 0 {
+                return Err(Error::Invalid("edit outside media"));
+            }
+            timeline.append(samples, composition, Some(start), duration)?;
+            timeline.append(samples, composition, None, len - duration)?;
+        } else {
+            timeline.append(samples, composition, Some(start), len)?;
+        }
     }
     if timeline.frames == 0 {
         return Err(Error::Invalid("no visible edits"));
