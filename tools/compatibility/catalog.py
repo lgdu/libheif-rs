@@ -108,13 +108,13 @@ relate("read_main_brand read_minor_version_brand has_compatible_brand list_compa
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 AVIF_TRACK = "docs/avif-edits.csv docs/avif-delay.csv benchmarks/avif-gain/playback.py crates/heif-core/src/sequence/edits.rs docs/avif-seek.csv benchmarks/avif-gain/seek.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/test_sequence.py docs/avif-sequence.zh-CN.md docs/avif-tracks.csv docs/avif-sequence.csv crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/src/sequence/packets.rs crates/heif-core/tests/sequence.rs benchmarks/avif-gain/sequence.py benchmarks/avif-gain/official.cc benchmarks/avif-gain/official.rs"
 AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/native/sequence/seek.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/bridge.c crates/heif-avif/tests/sequence.rs benchmarks/avif-gain/selection-libavif.c"
-HEIC_TRACK = "docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
-HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
+HEIC_TRACK = "docs/heic-seek.zh-CN.md docs/heic-seek.csv docs/heic-seek-aux.csv benchmarks/heic-public/seek-samples.csv benchmarks/heic-public/seek.py benchmarks/heic-public/seek.rs benchmarks/heic-public/seek_aux.py benchmarks/heic-public/test_seek.py crates/heif-core/src/sequence/hevc/groups.rs crates/heif-heic/tests/sequence/seek.rs docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
+HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
 VISUAL_TRACK = AVIF_TRACK + " " + HEIC_TRACK
 VISUAL_SEQUENCE = AVIF_SEQUENCE + " " + HEIC_SEQUENCE
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
-       "AvifTrack::parse 和 HeicTrack::parse 选取唯一的 pict 轨，识别 Alpha 和深度轨，记录音轨 ID，每条视觉轨限定单一 av01 或 hvc1 描述，缺通用轨道枚举及按 ID 选择", VISUAL_TRACK)
+       "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，每条视觉轨限定单一 av01 或 hvc1 描述，缺通用轨道枚举及按 ID 选择", VISUAL_TRACK)
 relate("context_get_sequence_timescale context_get_sequence_duration track_get_timescale",
        "AvifTrack 和 HeicTrack 分开保留电影、轨道和单次媒体时长。sample_at_pts 查原始样本，presentation_duration 和 frame_at_pts 按媒体刻度提供剪辑后单轮时长和定位。音轨可长于画面", VISUAL_TRACK)
 relate("track_get_number_of_repetitions",
@@ -122,9 +122,9 @@ relate("track_get_number_of_repetitions",
 relate("track_get_auxiliary_info_type track_get_auxiliary_info_type_urn track_has_alpha_channel",
        "SequenceTrackKind 识别 auxi 的 Alpha 和深度 URN，alpha_track 和 depth_track 返回关联轨，未暴露任意 URN", VISUAL_TRACK)
 relate("track_get_number_of_track_reference_of_type track_get_references_from_track track_find_referring_tracks",
-       "SequenceTrackKind 记录 auxl 指向的主轨 ID，可从主轨取得对应辅助轨，nearest_sync_sample 查找共同同步点。缺通用引用枚举", VISUAL_TRACK)
+       "SequenceTrackKind 记录 auxl 指向的主轨 ID，可从主轨取得对应辅助轨，nearest_sync_sample 查找共同同步点。HEIC 的 thumbnail_track 单独索引一条 thmb 轨。缺通用引用枚举", VISUAL_TRACK)
 relate("track_decode_next_image image_get_duration",
-       "两种 SequenceDecoder 同步解码颜色、Alpha 和深度。HEIC 保留参考帧并逐段排空。24 帧时长和 YUV 与 libheif、FFmpeg 一致。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和媒体刻度时长。AVIF 的 SequenceOptions 允许按原始媒体播放、帧并行和段末排空。SequenceCursor 仅对 AVIF 按显示帧号和时间戳跳转", VISUAL_SEQUENCE)
+       "两种 SequenceDecoder 同步解码颜色、Alpha 和深度。HEIC 保留参考帧并逐段排空。24 帧时长和 YUV 与 libheif、FFmpeg 一致。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和媒体刻度时长。AVIF 的 SequenceOptions 允许按原始媒体播放、帧并行和段末排空。两种 SequenceCursor 均按显示帧号和时间戳跳转。HEIC 的 550 个公开位置和 36 个自制三轨位置核对目标与后继帧。尚缺 ctts 重排", VISUAL_SEQUENCE)
 relate("track_get_next_raw_sequence_sample raw_sequence_sample_get_data raw_sequence_sample_get_data_size "
        "raw_sequence_sample_get_duration",
        "HeicTrack::samples 和 AvifTrack::samples 返回 SequenceSample 切片。各视觉轨的压缩字节借用输入，另有时长、PTS 与同步标记。AVIF 的 decoder_input 单独拼接相邻样本的续接图块，sync_decoder_input 拒绝从续接图块独立起播", VISUAL_TRACK)

@@ -1,6 +1,6 @@
 # 公开 HEIC 样本回归
 
-从 6 个公开来源固定了 [106 份文件](../benchmarks/heic-public/samples.csv)。其中 101 份是可以读取静态 HEVC 主图的文件，其余 5 份用于检查序列、损坏输入和格式识别。样本按文件内容去重，后缀包括 `.heif`、`.hif` 和实际装有 HEVC 的 `.jpg`。与 iPhone 实拍和官方 AVIF 两组回归分别统计。
+从 6 个公开来源固定了 [106 份文件](../benchmarks/heic-public/samples.csv)。其中 101 份是可以读取静态 HEVC 主图的文件，其余 5 份用于检查序列、损坏输入和格式识别。样本按文件内容去重，后缀包括 `.heif`、`.hif` 和实际装有 HEVC 的 `.jpg`。与 iPhone 实拍和官方 AVIF 两组回归分别统计。[动画随机跳转](heic-seek.zh-CN.md)复用其中一份序列，并单独加入 Nokia 的 7 份公开文件。
 
 在 Linux x86-64，Rust 和 libheif 1.23.7 共用 libde265 1.1.3。每种输出分别以 1 和 4 线程预算运行。101 份静图的显示尺寸、底图位深、Alpha 标记、顶层图像数和主图是否为 Grid 均一致。**101 份静图按源位深和转换位深各输出一次，共 202 项与原版逐字节一致。** [逐项结果](heic-public.csv)另外列出 5 份控制输入。
 

@@ -7,6 +7,9 @@ use crate::{
 };
 use heif_core::PrimaryItem;
 
+mod restart;
+pub(super) use restart::can_start;
+
 const MAX_NALS: usize = 4096;
 type Result<T> = std::result::Result<T, DecodeError>;
 

@@ -114,7 +114,7 @@ pub use hdr::{
 mod hevc;
 mod native;
 mod sequence;
-pub use sequence::{SequenceDecoder, SequenceFrame};
+pub use sequence::{SequenceCursor, SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[path = "../../native/transform.rs"]

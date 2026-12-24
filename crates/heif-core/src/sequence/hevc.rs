@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod groups;
+
 use super::{
     Error, FileType, MAX_PACKET, Reader, Result, SampleEntry, VisualTrack, optional, parse_movie,
     required,
@@ -13,6 +15,7 @@ pub struct HevcEntry<'a> {
     pub hevc_config: &'a [u8],
     /// Bytes in each big-endian NAL length in a media sample (1, 2 or 4).
     pub nal_length_size: usize,
+    independent: Vec<bool>,
     nals: Vec<&'a [u8]>,
 }
 
@@ -27,6 +30,19 @@ impl<'a> HeicTrack<'a> {
             return Err(Error::Unsupported("HEIC sequence brand"));
         }
         parse_movie(file)
+    }
+
+    /// An aligned `pict` thumbnail track linked via `tref/thmb`, if present.
+    /// Its sync flags never restrict playback of the full-size picture.
+    pub fn thumbnail_track(&self) -> Option<&Self> {
+        self.thumbnail.as_deref()
+    }
+
+    /// Whether the optional `refs` sample grouping describes the start of a
+    /// self-contained group. This is only a container hint. Check sync flags
+    /// and HEVC slices before restarting the codec.
+    pub fn independent_group_start(&self, index: usize) -> bool {
+        self.independent.get(index).copied().unwrap_or(false)
     }
 
     /// Parameter sets and optional SEI, in record order, without length prefixes.
@@ -84,7 +100,13 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
             hevc_config: config,
             nal_length_size,
             nals,
+            independent: Vec::new(),
         })
+    }
+
+    fn index_dependencies(&mut self, table: &[u8], count: usize) {
+        // Optional hints never relax the checks on ordinary sequential input.
+        self.independent = groups::starts(table, count).unwrap_or_default();
     }
 
     fn monochrome(&self) -> bool {

@@ -64,11 +64,10 @@ fn header(data: &[u8]) -> Result<Header> {
 
 fn role(
     codec: [u8; 4],
-    trak: &[u8],
+    refs: Option<&[u8]>,
     handler: [u8; 4],
     aux_type: Option<&[u8]>,
 ) -> Result<SequenceTrackKind> {
-    let refs = optional(trak, b"tref")?;
     if &handler == b"pict" && refs.is_none() && aux_type.is_none() {
         return Ok(SequenceTrackKind::Picture);
     }
@@ -100,10 +99,8 @@ fn role(
 
 // Starting at zero, equal rational sample deltas imply equal PTS. Use
 // u64 products of u32 fields even when the clocks are different.
-fn aligned<E>(a: &VisualTrack<'_, E>, b: &VisualTrack<'_, E>) -> bool {
-    a.width == b.width
-        && a.height == b.height
-        && a.plays == b.plays
+fn aligned_timing<E>(a: &VisualTrack<'_, E>, b: &VisualTrack<'_, E>) -> bool {
+    a.plays == b.plays
         && a.track_duration == b.track_duration
         && a.presentation
             .aligned(a.timescale, &b.presentation, b.timescale)
@@ -123,6 +120,8 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
     let mut ids = Vec::new();
     let mut audio_ids = Vec::new();
     let (mut color, mut alpha, mut depth) = (None, None, None);
+    let mut thumbnail = None;
+    let mut thumbnail_of = None;
     let mut longest = 0;
     for entry in Boxes::new(moov) {
         let b = entry?;
@@ -172,9 +171,19 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("external media"));
         }
         let table = required(minf, b"stbl")?;
-        let desc = description::<E>(required(table, b"stsd")?, width, height)?;
-        let kind = role(E::KIND, trak, handler_type, desc.aux_type)?;
+        let mut desc = description::<E>(required(table, b"stsd")?, width, height)?;
+        let mut refs = optional(trak, b"tref")?;
+        // A burst can carry another pict track referencing the main one via
+        // thmb. Keep its index separate from synchronized decode dependencies.
+        let is_thumbnail = &E::KIND == b"hvc1" && &handler_type == b"pict" && refs.is_some();
+        if is_thumbnail {
+            let mut target = Reader(only(refs.take().unwrap(), b"thmb")?);
+            thumbnail_of = Some(target.uint(4)? as u32);
+            target.end()?;
+        }
+        let kind = role(E::KIND, refs, handler_type, desc.aux_type)?;
         let slot = match kind {
+            SequenceTrackKind::Picture if is_thumbnail => &mut thumbnail,
             SequenceTrackKind::Picture => &mut color,
             SequenceTrackKind::Alpha { .. } => &mut alpha,
             SequenceTrackKind::Depth { .. } => &mut depth,
@@ -186,6 +195,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let samples = index(file, media, table, duration)?;
+        desc.entry.index_dependencies(table, samples.len());
         let (plays, presentation) =
             super::edits::playback(trak, length, movie_timescale, timescale, duration, &samples)?;
         *slot = Some(VisualTrack {
@@ -205,6 +215,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             presentation,
             alpha: None,
             depth: None,
+            thumbnail: None,
             audio_ids: Vec::new(),
         });
     }
@@ -217,9 +228,22 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             SequenceTrackKind::Alpha { master } | SequenceTrackKind::Depth { master } => master,
             SequenceTrackKind::Picture => unreachable!(),
         };
-        if master != picture.id || !aligned(&picture, aux) {
+        if master != picture.id
+            || (picture.width, picture.height) != (aux.width, aux.height)
+            || !aligned_timing(&picture, aux)
+        {
             return Err(Error::Invalid("auxiliary reference or timing"));
         }
+    }
+    if let Some(t) = thumbnail {
+        if thumbnail_of != Some(picture.id)
+            || t.width > picture.width
+            || t.height > picture.height
+            || !aligned_timing(&picture, &t)
+        {
+            return Err(Error::Invalid("thumbnail reference or timing"));
+        }
+        picture.thumbnail = Some(Box::new(t));
     }
     picture.alpha = alpha.map(Box::new);
     picture.depth = depth.map(Box::new);

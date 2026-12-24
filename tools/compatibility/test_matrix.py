@@ -944,12 +944,18 @@ class MatrixTests(unittest.TestCase):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
             for path in ("docs/heic-sequence.csv", "docs/heic-sequence.zh-CN.md",
+                         "docs/heic-seek.zh-CN.md", "docs/heic-seek.csv", "docs/heic-seek-aux.csv",
+                         "benchmarks/heic-public/seek.py", "benchmarks/heic-public/seek_aux.py",
+                         "crates/heif-heic/src/sequence/seek.rs", "crates/heif-heic/src/hevc/restart.rs",
                          "crates/heif-core/src/sequence/hevc.rs", "crates/heif-heic/tests/sequence.rs",
                          "benchmarks/heic-public/sequence.py", "benchmarks/heic-public/reference.cc"):
                 self.assertIn(path, row.evidence.split())
         self.assertIn("HeicTrack::samples", features["原始样本"].gap)
         self.assertIn("ctts", features["轨道和时基"].gap)
-        for text in ("heif_heic::SequenceDecoder", "24 帧", "FFmpeg", "HEIC 尚缺随机跳转"):
+        self.assertIn("thumbnail_track", features["轨道引用"].gap)
+        self.assertIn("36 个自制三轨位置", features["轨道引用"].gap)
+        for text in ("heif_heic::SequenceDecoder", "24 帧", "FFmpeg", "heif_heic::SequenceCursor",
+                     "550 个位置", "last_seek_start", "298 个位置", "14 个位置", "ctts"):
             self.assertIn(text, features["逐帧解码"].gap)
         self.assertNotIn("docs/heic-sequence.csv", features["序列编码"].evidence.split())
         api = {r.name: r for r in self.tables["api"]}
@@ -957,6 +963,7 @@ class MatrixTests(unittest.TestCase):
                      "heif_image_get_duration", "heif_track_get_next_raw_sequence_sample"):
             self.assertEqual(api[name].implementation, "未实现")
             self.assertIn("docs/heic-sequence.csv", api[name].evidence.split())
+            self.assertIn("docs/heic-seek.csv", api[name].evidence.split())
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertIn("docs/heic-sequence.csv", options["num_codec_threads"].evidence.split())
         self.assertIn("HEIC 逐帧解码始终应用编辑", options["ignore_sequence_editlist"].gap)

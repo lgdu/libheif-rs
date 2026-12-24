@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Native 8-bit 4:2:0 worker for the public single-track HEIC sequence.
+//! Native 8-bit 4:2:0 worker for public HEIC picture tracks.
 use super::{Result, Write, io};
 use heif_core::HeicTrack;
 use heif_heic::{Format, SequenceDecoder};
 
-fn header(out: &mut impl Write, t: &HeicTrack<'_>) -> Result<()> {
-    if t.alpha_track().is_some()
-        || t.depth_track().is_some()
+pub(super) fn header(out: &mut impl Write, t: &HeicTrack<'_>, with_aux: bool) -> Result<()> {
+    if t.alpha_track().is_some() != with_aux
+        || t.depth_track().is_some() != with_aux
         || !t.audio_track_ids().is_empty()
         || t.frame_count() != t.samples().len()
         || t.duration != t.presentation_duration()
@@ -25,7 +25,7 @@ pub fn run(data: &[u8], threads: u32, mode: &str) -> Result<()> {
     let mut out = io::stdout().lock();
     if mode == "packets" {
         let track = HeicTrack::parse(data)?;
-        header(&mut out, &track)?;
+        header(&mut out, &track, false)?;
         for s in track.samples() {
             writeln!(
                 out,
@@ -39,7 +39,7 @@ pub fn run(data: &[u8], threads: u32, mode: &str) -> Result<()> {
         }
     } else {
         let frames = SequenceDecoder::with_threads(data, threads)?;
-        header(&mut out, frames.track())?;
+        header(&mut out, frames.track(), false)?;
         for (i, result) in frames.enumerate() {
             let f = result?;
             if (f.index, f.sample_index, f.play_index) != (i, i, 0)

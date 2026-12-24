@@ -61,6 +61,7 @@ pub struct VisualTrack<'a, Entry> {
     samples: Vec<SequenceSample<'a>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
+    thumbnail: Option<Box<Self>>,
     audio_ids: Vec<u32>,
 }
 
@@ -77,6 +78,7 @@ trait SampleEntry<'a>: Sized {
     const KIND: [u8; 4];
     fn parse_entry(boxes: &'a [u8]) -> Result<Self>;
     fn monochrome(&self) -> bool;
+    fn index_dependencies(&mut self, _table: &[u8], _count: usize) {}
 }
 
 impl<'a> SampleEntry<'a> for Av1Entry<'a> {

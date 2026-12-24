@@ -264,3 +264,6 @@ fn never_exposes_a_stale_picture_after_a_bad_access_unit() {
     assert_eq!(frames.len(), 2);
     assert_eq!(frames[1].image.bytes[0], 103);
 }
+
+#[path = "sequence/seek.rs"]
+mod seek;

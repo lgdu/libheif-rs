@@ -3,6 +3,9 @@ use crate::{DecodeError, Format, MAX_PIXELS, PlanarImage, hevc, native};
 use heif_core::{HeicTrack, SequenceFrameTiming, SequencePlays};
 use std::iter::FusedIterator;
 
+mod seek;
+pub use seek::SequenceCursor;
+
 /// One displayed HEIC frame. All planes are owned and retain their coded
 /// bit depth. Timestamps and durations use the picture track's media clock.
 #[derive(Debug)]
@@ -109,23 +112,44 @@ impl<'a> SequenceDecoder<'a> {
         self.track.presentation_duration()
     }
 
-    fn decode(&mut self, index: usize) -> Result<SequenceFrame, DecodeError> {
-        let timing = self
-            .track
-            .frame_timing(index)
-            .ok_or(DecodeError::Invalid("frame index"))?;
-        let image = self.color.decode(&self.track, timing)?;
+    // Commit the next position only after all required tracks delivered.
+    // A failed decode leaves the iterator at EOF until another explicit seek.
+    fn advance(
+        &mut self,
+        index: usize,
+        timing: SequenceFrameTiming,
+        start: usize,
+    ) -> Result<SequenceFrame, DecodeError> {
+        let count = self.frame_count();
+        self.next = count;
+        let frame = self.decode(index, timing, start)?;
+        if index + 1 == count && self.play + 1 < self.passes {
+            self.play += 1;
+            self.next = 0;
+        } else {
+            self.next = index + 1;
+        }
+        Ok(frame)
+    }
+
+    fn decode(
+        &mut self,
+        index: usize,
+        timing: SequenceFrameTiming,
+        start: usize,
+    ) -> Result<SequenceFrame, DecodeError> {
+        let image = self.color.decode(&self.track, timing, start)?;
         let alpha = self
             .alpha
             .as_mut()
             .zip(self.track.alpha_track())
-            .map(|(stream, t)| stream.decode(t, timing))
+            .map(|(stream, t)| stream.decode(t, timing, start))
             .transpose()?;
         let depth = self
             .depth
             .as_mut()
             .zip(self.track.depth_track())
-            .map(|(stream, t)| stream.decode(t, timing))
+            .map(|(stream, t)| stream.decode(t, timing, start))
             .transpose()?;
         Ok(SequenceFrame {
             index,
@@ -144,23 +168,9 @@ impl Iterator for SequenceDecoder<'_> {
     type Item = Result<SequenceFrame, DecodeError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let count = self.frame_count();
         let index = self.next;
-        if index >= count {
-            return None;
-        }
-        // A failed picture may have advanced only some of the queues.
-        self.next = count;
-        let frame = self.decode(index);
-        if frame.is_ok() {
-            if index + 1 == count && self.play + 1 < self.passes {
-                self.play += 1;
-                self.next = 0;
-            } else {
-                self.next = index + 1;
-            }
-        }
-        Some(frame)
+        let timing = self.track.frame_timing(index)?;
+        Some(self.advance(index, timing, 0))
     }
 }
 
@@ -195,6 +205,7 @@ impl Stream {
         &mut self,
         track: &HeicTrack<'_>,
         timing: SequenceFrameTiming,
+        start: usize,
     ) -> Result<PlanarImage, DecodeError> {
         let SequenceFrameTiming {
             sample_index,
@@ -207,10 +218,10 @@ impl Stream {
                 decoder.push(nal)?;
             }
             self.decoder = Some(decoder);
-            self.next_input = 0;
-            // Reconstruct references from the initial access point if an
-            // edit starts on an inter picture. Skip all preroll pixel copies.
-            for i in 0..sample_index {
+            self.next_input = start;
+            // Sequential edits reconstruct from sample zero. A seek has
+            // already verified a common restart for all visual dependencies.
+            for i in start..sample_index {
                 self.read(track, i, sample_end, |_| Ok(()))?;
             }
         }
