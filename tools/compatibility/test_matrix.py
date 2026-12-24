@@ -1030,6 +1030,34 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((r["yuv"], r["timing"], r["cover"]), ("exact",) * 3)
             self.assertEqual(int(r["reordered_samples"]) > 0, r["codec"] == "heic")
 
+    def test_heic_closed_gop_sizes_and_lossless_high_depth_alpha(self):
+        feature = next(r for r in self.tables["features"] if r.name == "HEIC B 帧写入")
+        self.assertIn("docs/sequence-gops.csv", feature.evidence.split())
+        with (ROOT / "docs/sequence-gops.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 48)
+        self.assertEqual({(int(r["max_b"]), int(r["depth"]), int(r["alpha"])) for r in rows},
+                         {(b, d, a) for b in range(1, 17) for d, a in ((8, 0), (10, 1), (12, 1))})
+        for row in rows:
+            b = int(row["max_b"])
+            interval = b + 2
+            self.assertEqual((row["codec"], row["writer"], row["clock"], row["quality"]),
+                             ("heic", "rust", "vfr", "lossless"))
+            self.assertEqual(int(row["interval"]), interval)
+            self.assertEqual(int(row["frames"]), 2 * interval + 3)
+            self.assertEqual(int(row["b_pictures"]), 2 * b + 1)
+            for key in ("reference", "rust", "ffmpeg", "cover"):
+                self.assertEqual(row[key], "exact")
+            offsets = list(map(int, row["ctts_v1"].split()))
+            self.assertEqual(len(offsets), int(row["frames"]))
+            for start in (0, interval):
+                self.assertEqual(offsets[start], 0)
+                self.assertGreater(offsets[start + 1], 0)
+                self.assertTrue(all(x < 0 for x in offsets[start + 2:start + interval]))
+            self.assertEqual(offsets[-3], 0)
+            self.assertGreater(offsets[-2], 0)
+            self.assertLess(offsets[-1], 0)
+
     def test_heic_sequence_evidence_and_limits(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):

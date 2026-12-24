@@ -49,7 +49,8 @@ Rust 写出的 48 份动画均可由 libheif 1.23.7 完整读取。原版写出�
 本轮在 Linux x86-64 上使用 x265 4.1、libaom 3.12.1、libde265 1.1.3 和 dav1d 1.5.1。原版使用公开的序列与主图 API。通过 `heif_sequence_gop_structure_unrestricted` 和 x265 插件参数指定 B 帧数，关闭自适应 B 帧、开放 GOP、场景切换与 B 金字塔。未修改上游源码。
 
 - 分层 B 帧能触发 [P10.7 记录的排空差异](heic-reorder.zh-CN.md)。本轮采用非分层 B 帧。测试的主轨由 FFprobe 确认含有实际 B 帧。
-- x265 4.1 的 8 位无损 B 帧在宽度刚好等于一个编码树单元时出现过边缘像素差异。Rust 对这种情况减半单元宽度。16 像素为最小单元，改为关闭整像素运动搜索。原版互读程序对 64 像素宽的 8 位无损 B 帧主轨同样设为 32。小图回归覆盖 16×16、16×32、32×32、64×64 和尾段不足一组的输入。
+- x265 4.1 编码无损 B 帧时，宽度刚好等于一个编码树单元的图像可能出现右边缘像素差异。8 位画面和 10 位 Alpha 均复现过。后一例在连续 B 帧上限为 9、关键帧间隔为 11 时，第二组从帧号 15 开始出现差异。直接以 libde265 解码裸码流也能复现。Rust 对所有位深的这类单列画面减半单元宽度。16 像素为最小单元，改为关闭整像素运动搜索。原版互读程序对 64 像素宽的 8 位无损 B 帧主轨同样设为 32。小图回归覆盖 16×16、16×32、32×32、64×64 和尾段不足一组的输入。
+- [连续 B 帧上限的补充验证](sequence-gops.csv)单独统计 48 份 Rust 无损输出。连续 B 帧上限从 1 逐一取到 16，关键帧间隔取上限加 2。每份含两个完整的闭合 GOP 和三帧尾段。8 位画面不带 Alpha，10 位和 12 位画面带同位深动态 Alpha，全部有独立封面。两端分别以 1、4 线程对照输入，Rust 另核对三个同步帧和 4,608 次跳转。FFmpeg 核对 1,152 帧的 PTS 与像素，主轨共 864 幅 B 图像。
 - [公开动画](sequence-public-cover.csv)另用 Rust 添加合成的 128×64 独立封面并无损重编码。`image-sequence.heics` 24 帧中有 22 个非零偏移。Chimera 的 95 帧与 `alpha_video.avif` 的 48 帧保持低延迟。两个读取端分别以 1、4 线程核对 167 帧原始记录及 3 张封面，Rust 另验 668 次跳转。
 - 额外将 Rust 的 HEVC 解码后端切换到 [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)，原版仍用 libde265 1.1.3。72 份 HEIC 合成文件复现 66 份完整一致和 6 份重复 CTS。公开动画 24 帧与封面再次通过。另用仅支持 8 位的 x265 4.0 验证序列写入和边界测试。
 - [106 份公开 HEIC](heic-public.zh-CN.md)与 [251 条官方 AVIF 路径](avif-sequence.zh-CN.md)分别按已有规则回归。12 份结果表与 P10.8 一致，包括既有负例和已知差异。未将静图清单计入动画编码样本数。
@@ -60,6 +61,7 @@ Rust 写出的 48 份动画均可由 libheif 1.23.7 完整读取。原版写出�
 bash benchmarks/libheif/build.sh
 bash benchmarks/sequence/build.sh
 python3 benchmarks/sequence/composition.py --check
+python3 benchmarks/sequence/composition.py --sweep --check
 python3 benchmarks/sequence/public.py --with-cover --check \
   --heic-data target/heic-public/data --avif-data target/avif-iso/official
 cargo test --locked -p heif-core --test sequence_writer

@@ -74,9 +74,9 @@ def timings(file, alpha, samples=len(DURATIONS)):
         yield steps, offsets
 
 
-def unpack(raw, depth, alpha):
+def unpack(raw, depth, alpha, samples):
     size = (6144 + 4096 * alpha) * (1 if depth == 8 else 2)
-    require(len(raw) == (size + 4) * len(DURATIONS), 'decoded length')
+    require(len(raw) == (size + 4) * samples, 'decoded length')
     times, pictures = [], []
     for pos in range(0, len(raw), size + 4):
         times.append(struct.unpack_from('<I', raw, pos)[0])
@@ -110,8 +110,14 @@ def ffmpeg(file, alpha, depth, pts, pictures, offsets):
     return counts[0]
 
 
-def check(work, file, writer, depth, alpha, codec, interval, b, clock, quality, plays, has_cover):
-    duration = DURATIONS if clock == 'vfr' else (40,) * len(DURATIONS)
+def check(work, file, writer, depth, alpha, codec, interval, b, clock, quality, plays, has_cover,
+          *, sweep=False):
+    if sweep:
+        # Two complete GOPs, then one short group to drain. At interval=b+2
+        # each full group has just enough space for two references.
+        duration = tuple(DURATIONS[i % len(DURATIONS)] for i in range(2 * interval + 3))
+    else:
+        duration = DURATIONS if clock == 'vfr' else (40,) * len(DURATIONS)
     pts = list(accumulate(duration, initial=0))[:-1]
     source = frames(depth, alpha, duration)
     poster_depth = {8: 10, 10: 12, 12: 8}[depth] if has_cover else 0
@@ -122,7 +128,7 @@ def check(work, file, writer, depth, alpha, codec, interval, b, clock, quality, 
         for name in ('rust', 'reference'):
             result = run(work / name, 'cover', codec, file, poster_depth)
             require(result.stdout == poster, f'{name} primary pixels')
-    tables = list(timings(file, alpha))
+    tables = list(timings(file, alpha, len(pts)))
     steps, offsets = tables[0]
     for dt, ctts in tables:
         require(bool(ctts) == bool(b), 'unexpected ctts presence')
@@ -156,14 +162,18 @@ def check(work, file, writer, depth, alpha, codec, interval, b, clock, quality, 
                     b'duplicate or out-of-range composition time' in r.stderr,
                     'expected rejection of duplicate CTS')
             continue
-        out = run(work / name, 'read', *args, threads).stdout
+        result = run(work / name, 'read', *args, threads)
+        if name == 'rust' and writer == 'rust':
+            sync = json.loads(result.stderr.decode().splitlines()[-1])
+            require(sync == list(range(0, len(pts), interval)), 'sync samples')
+        out = result.stdout
         require(out.startswith(header), 'dimensions, timescales or loop count')
         raw = out[len(header):]
-        dt, pics = unpack(raw, depth, alpha)
+        dt, pics = unpack(raw, depth, alpha, len(pts))
         require(dt == (steps if conflict else duration), f'{name} durations')
         require(expected is None or raw == expected, 'readers disagree')
         if quality == -1:
-            require(pics == unpack(source, depth, alpha)[1], 'lossless source mismatch')
+            require(pics == unpack(source, depth, alpha, len(pts))[1], 'lossless source mismatch')
         expected = raw
     if plays > 1:
         for name in ('rust', 'reference'):
@@ -171,8 +181,10 @@ def check(work, file, writer, depth, alpha, codec, interval, b, clock, quality, 
             require(out == header + expected * plays, 'loop differs')
     count = 0
     if b and not conflict:
-        count = ffmpeg(file, alpha, depth, pts, unpack(expected, depth, alpha)[1],
+        count = ffmpeg(file, alpha, depth, pts, unpack(expected, depth, alpha, len(pts))[1],
                        [table[1] for table in tables])
+        if sweep:
+            require(count == 2 * b + 1, 'B picture count across two GOPs and the short tail')
     return [codec, writer, depth, alpha, 'lossless' if quality == -1 else quality,
             interval, b, clock, plays, poster_depth or '', 'exact' if has_cover else 'n/a',
             len(pts), ' '.join(map(str, steps)), ' '.join(map(str, offsets)),
@@ -186,18 +198,26 @@ def main():
     ap.add_argument('--work', type=Path, default=ROOT / 'target/sequence-interop')
     ap.add_argument('--output', type=Path)
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--sweep', action='store_true',
+                    help='test every HEVC B-frame limit across keyframes instead of the main suite')
     args = ap.parse_args()
     require(sys.byteorder == 'little', 'little-endian reference worker required')
     report = io.StringIO()
     writer = csv.writer(report, lineterminator='\n')
     writer.writerow(HEADER)
-    cases = list(product((8, 10, 12), (0, 1), scenarios(), ('rust', 'reference')))
+    if args.sweep:
+        baseline = BASELINE.with_name('sequence-gops.csv')
+        cases = [(d, a, ('heic', b + 2, b, 'vfr', -1, 1, True), 'rust')
+                 for b in range(1, 17) for d, a in ((8, 0), (10, 1), (12, 1))]
+    else:
+        baseline = BASELINE
+        cases = list(product((8, 10, 12), (0, 1), scenarios(), ('rust', 'reference')))
     failures = 0
     with TemporaryDirectory(dir=args.work) as tmp:
         for i, (depth, alpha, profile, name) in enumerate(cases):
             try:
                 file = Path(tmp) / f'{i}.{profile[0]}'
-                writer.writerow(check(args.work, file, name, depth, alpha, *profile))
+                writer.writerow(check(args.work, file, name, depth, alpha, *profile, sweep=args.sweep))
             except (ValueError, subprocess.TimeoutExpired) as e:
                 failures += 1
                 print(name, depth, alpha, profile, str(e)[-450:], file=sys.stderr, flush=True)
@@ -206,8 +226,8 @@ def main():
     require(not failures, f'{failures} unexpected differences')
     data = report.getvalue().encode()
     if args.check:
-        require(data == BASELINE.read_bytes(), 'composition report changed')
-    (args.output or args.work / BASELINE.name).write_bytes(data)
+        require(data == baseline.read_bytes(), f'{baseline.name} changed')
+    (args.output or args.work / baseline.name).write_bytes(data)
 
 
 if __name__ == '__main__':

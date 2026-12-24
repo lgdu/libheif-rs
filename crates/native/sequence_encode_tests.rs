@@ -371,6 +371,52 @@ fn hevc_b_pictures_roundtrip_variable_time_alpha_restarts_and_short_tail() {
 
 #[cfg(not(heif_av1))]
 #[test]
+fn high_depth_lossless_b_frames_preserve_alpha_after_a_keyframe() {
+    // The right edge of the second GOP exercises full-pel motion search
+    // on a single CTU column. An incorrect bitstream can still have valid PTS.
+    let options = SequenceEncodingOptions {
+        keyframe_interval: 11,
+        ..lossless()
+    };
+    for (color, mono) in [
+        (Format::I420p10, Format::I400p10),
+        (Format::I420p12, Format::I400p12),
+    ] {
+        let mut encoder = SequenceEncoder::with_b_frames(options, 9).unwrap();
+        let alpha = |i: usize| {
+            let mut mask = plane(64, 64, mono, 0);
+            for (pos, value) in mask.bytes.chunks_exact_mut(2).enumerate() {
+                let j = 6144 + pos;
+                let sample =
+                    (j * 7 + (j / 64) * 19 + i * (3 + j % 9)) & ((1 << mono.bit_depth()) - 1);
+                value.copy_from_slice(&(sample as u16).to_le_bytes());
+            }
+            mask
+        };
+        let frame = plane(64, 64, color, 7);
+        let mut submit = |i| encoder.push_frame(&frame, Some(&alpha(i)), 40);
+        match submit(0) {
+            Err(EncodeError::UnsupportedBitDepth(_)) => continue,
+            result => result.unwrap(),
+        }
+        for i in 1..25 {
+            submit(i).unwrap();
+        }
+        let file = encoder.finish().unwrap();
+        let mut decoder = SequenceDecoder::new(&file).unwrap();
+        for i in 0..25 {
+            let decoded = decoder.next().unwrap().unwrap();
+            assert!(
+                decoded.alpha.unwrap().bytes == alpha(i).bytes,
+                "{mono:?} frame {i}"
+            );
+        }
+        assert!(decoder.next().is_none());
+    }
+}
+
+#[cfg(not(heif_av1))]
+#[test]
 fn lossless_b_frames_preserve_edges_and_drain_the_final_mini_gop() {
     // Single CTU column at x265's default size, including the minimum.
     for (w, h, b) in [
