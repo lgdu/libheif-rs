@@ -372,7 +372,7 @@ See the [camera tests and calibration limits](docs/heic-huawei.zh-CN.md).
 
 ### Independently coded base images
 
-For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. An `avis` file can supply an independent primary through `pitm`. Track playback and arbitrary operating points are unsupported. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with an optional alpha image. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. An `avis` file can supply an independent primary through `pitm`. Track playback and arbitrary operating points are unsupported. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
 On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. For progressive AVIF composition on Linux x86-64 and ARM64, zeroed canvases start at 256 KiB with the same feature enabled. Complete pages of consumed gain rows can be discarded with `MADV_DONTNEED`. Resampling retains boundary rows for interpolation. Small fractional AVIF gain maps are shared read-only across tiles. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
@@ -486,7 +486,9 @@ use the greatest of 10, the color depth and the stored alpha depth. Read
 returns RGBA12 in the same eight bytes per pixel. The renderer rescales its
 RGB10 values in place to the 12-bit range. Alpha is mapped directly from its
 source range with rounding to nearest. This can also change an expanded
-8-bit mask by one code. Fixed RGBA8 rounds to 8 bits and requires 8-bit color.
+8-bit mask by one code. Fixed RGBA8 rounds alpha to 8 bits by default.
+It accepts 8-bit color in both codecs and 10/12-bit HEIC color when
+an alpha image is present. To match libheif, use the explicit policy below.
 
 Use `AlphaPrecision::Libheif` for the previous byte layout and values,
 including the reduction to 256 coverage levels with an 8-bit base.
@@ -631,7 +633,9 @@ reference above, then run the following from the repository root. The
 first run verifies each download against a pinned SHA-256. Omit
 `--download` to run offline or use `--source libheif` to test only the
 five inputs already included in the release. `--check` detects changes
-to the baseline, which includes known rejections and rounding differences.
+to all 202 still-image outputs and five format and error controls.
+All 101 stills match libheif at source depth and after depth conversion
+with `AlphaPrecision::Libheif`.
 
 ```sh
 bash benchmarks/heic-public/build.sh
@@ -718,7 +722,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
 
-[公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图分别核对 8 位和宽通道输出，另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
+[公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

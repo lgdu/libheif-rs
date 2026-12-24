@@ -164,6 +164,61 @@ fn a_bad_bitstream_is_local_to_its_tile_for_both_planes() {
     }
 }
 
+#[cfg(not(heif_av1))]
+#[test]
+fn transparent_high_depth_rgba8_agrees_across_item_grid_and_clipped_tile() {
+    use crate::{decode_item_rgba_with_precision, decode_rgba_with_threads_and_precision};
+    use heif_core::ImageCollection;
+
+    for (color, mask) in [
+        (Format::I420p10, Format::I400p12),
+        (Format::I444p12, Format::I400p10),
+    ] {
+        let encode = |format: Format| {
+            let size = crate::PlanarInfo::required_bytes(64, 64, format).unwrap();
+            let max = (1 << format.bit_depth()) - 1;
+            let frame = PlanarImage {
+                width: 64,
+                height: 64,
+                format,
+                source_color: heif_pixels::ENCODE_COLOR,
+                bytes: (0..size / 2)
+                    .flat_map(|i| (i as u16 & max).to_le_bytes())
+                    .collect(),
+            };
+            encode_planar(&frame, EncodeMode::Lossless).unwrap()
+        };
+        let base = encode(color);
+        let alpha = encode(mask);
+        let rgb = decode(&base).unwrap().rgb;
+        let mut images = ImageCollection::new(&[&base, &alpha], 1).unwrap();
+        images.set_alpha(2, 1, true).unwrap();
+        let single = images.write().unwrap();
+        let grid = mux_grid_with_alpha(&[&base, &base], (89, 53), &[&alpha, &alpha], true).unwrap();
+        let decoder = GridDecoder::new(&grid, true).unwrap();
+        for precision in [AlphaPrecision::Preserve, AlphaPrecision::Libheif] {
+            let item = decode_item_rgba_with_precision(&single, 1, precision).unwrap();
+            let all = decode_rgba_with_threads_and_precision(&grid, 2, precision).unwrap();
+            let tile = decoder
+                .decode_visible_tile_rgba_with_precision(1, 0, precision)
+                .unwrap();
+            assert!(item.premultiplied && all.premultiplied && tile.premultiplied);
+            check_crop(&item.rgba, 64, (0, 0, 25, 53), &tile.rgba, 4);
+            check_crop(&all.rgba, 89, (64, 0, 25, 53), &tile.rgba, 4);
+            let max = (1 << mask.bit_depth()) - 1;
+            for (i, pixel) in item.rgba.chunks_exact(4).enumerate() {
+                let sample = i & max;
+                let expected = match precision {
+                    AlphaPrecision::Preserve => (sample * 255 + max / 2) / max,
+                    AlphaPrecision::Libheif => sample >> (mask.bit_depth() - 8),
+                };
+                assert_eq!(&pixel[..3], &rgb[3 * i..3 * i + 3]);
+                assert_eq!(pixel[3], expected as u8);
+            }
+        }
+    }
+}
+
 #[test]
 fn wide_transparent_tiles_keep_mask_precision_and_word_order() {
     let rgb = encode_lossless(&[17, 63, 142].repeat(64 * 64), 64, 64).unwrap();

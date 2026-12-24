@@ -175,9 +175,7 @@ pub(super) fn rgba8(
         return Ok(None);
     }
     let mut grid = crate::iso_base(index)?;
-    if grid_format(&grid)?.bit_depth() != 8 {
-        return Err(Unsupported("RGBA8 source depth"));
-    }
+    crate::rgba::check_rgba8_depth(grid_format(&grid)?.bit_depth(), grid.has_alpha)?;
     let mask = coverage(index, &mut grid, threads, timing.as_deref_mut())?;
     let rgb = grid::render(grid, threads, timing, Target::Rgb)?;
     pack_rgba8(rgb, mask, precision, premultiplied(index)).map(Some)

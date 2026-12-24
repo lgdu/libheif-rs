@@ -56,6 +56,17 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(any("from_range(GetAllColorStates(GetUnsupportedMatrices()))" in r.name
                             for r in details))
 
+    def test_public_heic_evidence(self):
+        entries = {r.name: r for r in self.tables["features"]}
+        for name in ("HEIC 解码", "HEVC 配置", "Alpha 通道"):
+            for path in ("docs/heic-public.csv", "benchmarks/heic-public/test_replay.py"):
+                self.assertIn(path, entries[name].evidence.split())
+        self.assertIn("202 项", entries["HEIC 解码"].gap)
+        self.assertIn("pixi", entries["HEVC 配置"].gap)
+        decoders = {r.name: r for r in self.tables["codecs"] if r.kind == "解码"}
+        self.assertIn("docs/heic-public.csv", decoders["libde265"].evidence.split())
+        self.assertNotIn("docs/heic-public.csv", decoders["dav1d"].evidence.split())
+
     def test_heic_scope_is_independent_from_abi_and_full_port(self):
         entries = {r.name: r for r in self.tables["features"]}
         self.assertEqual(entries["HEIC 编码"].verification, "已验证")

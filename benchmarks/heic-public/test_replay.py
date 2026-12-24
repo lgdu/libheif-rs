@@ -26,12 +26,19 @@ class PublicSamples(unittest.TestCase):
             key = s['source'], s['path'], s['category']
             expected.extend([key] * (2 if s['category'] == 'still' else 1))
         self.assertEqual(expected, [(r['source'], r['path'], r['category']) for r in results])
+        self.assertEqual(sum(s['category'] == 'still' for s in samples), 101)
+        controls = {'damaged': 'rejected-both', 'jpeg': 'rejected-both',
+                    'avif': 'reference-only', 'sequence': 'same'}
         modes = {}
         for r in results:
             key = r['source'], r['path']
             modes.setdefault(key, []).append(r['mode'])
             if r['category'] == 'still':
-                self.assertEqual(r['info'], 'same')
+                self.assertEqual((r['info'], r['result']), ('same', 'same'), key)
+                bits = max(10, int(r['bits'])) if r['mode'].startswith('wide') else 8
+                self.assertEqual(r['output_bits'], str(bits), key)
+            else:
+                self.assertEqual(r['result'], controls[r['category']], key)
             if r['result'] == 'same':
                 self.assertEqual((r['changed'], r['max_error'], r['threads_1_4_equal']),
                                  ('0', '0', 'True'))

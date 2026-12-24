@@ -174,7 +174,7 @@ def main():
               and r['mode'].startswith('wide') == (r['bits'] > 8)]
     print(f"Source depth: {sum(r['result'] == 'same' for r in native)}/{len(native)} exact")
     if args.check:
-        print('All rows match the recorded baseline, including known gaps.')
+        print('All rows match the recorded baseline.')
     for category, count in Counter((r['category'], r['mode'], r['result']) for r in results).items():
         print(*category, count)
 

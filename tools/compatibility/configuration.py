@@ -278,7 +278,7 @@ def codecs(data):
                 "普通 RGB8 和 RGBA8 网格可用 encode_grid、encode_grid_rgba 或 GridEncoder::add_tile 写入。原生平面用 encode_grid_planar 或 encode_grid_planar_with_alpha 整图写入，GridEncoder::add_planar_tile 和 add_planar_tile_with_alpha 可乱序写入原生图块")
     decoding = ("8/10/12 位单色、4:2:0、4:2:2 和 4:4:4，支持 RGB8、宽通道 RGB(A)、连续和借用平面及复用输出。"
                 "单张同编码、同尺寸、位深独立的单色 Alpha 支持原生平面读取、借用、复用和 decode_wide_rgba 大小端输出。默认 AlphaPrecision::Preserve 保留宽字透明度层次，AlphaPrecision::Libheif 复现原版量化。"
-                "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 限 8 位源。"
+                "多辅助图中可按 ID 解码带 Alpha 的图片或用 decode_depth 单独读取深度图。RGBA8 支持 8 位底图。"
                 "GridDecoder 支持原生平面、随机访问、主图及子图块的有序裁剪与方向变换。DerivedDecoder 支持多层不透明 Grid 和 iden。整图入口另支持根项独立 Alpha 和 ISO 增益图。OverlayDecoder 支持至多 3 层叠加图，compose_linear 执行跨色域合成。独立增益图按顺序裁剪。decode_wide_like_libheif 复现高位深跨块插值。AlphaImage::composite_libheif 另支持有限的原版背景合成路径")
     derived = DIRECTION + " " + DERIVED_AUX + " " + NESTED_OVERLAY
     derived += " " + OVERLAY_DERIVED + " " + OVERLAY_GAMUT + " " + AUX_GRAPHS
@@ -290,12 +290,12 @@ def codecs(data):
                                   "不透明原生平面可原地补边。build ≥ 199 按可见尺寸选择 CTU。支持 BT.2020 PQ、HLG 10 位 4:2:0 单图编码。"
                                   "encode_iso_gain_map 支持 ISO 21496-1 的 SDR 正向和 HDR 反向底图，增益图为 Y8 或 RGB8。encode_iso_gain_map_with_alpha 另支持独立位深的无损 Alpha 和预乘",
                                   reports + " docs/p6-buffers.zh-CN.md crates/heif-heic/tests/encode.rs " + HDR_FILE + " " + HDR_SIGNAL + " " + ISO_INTEROP),
-        ("HEIC", "解码", "libde265"): (decoding + "，独立图支持有序裁剪、旋转和镜像。另支持 HEIC Grid 主图 RGB8、宽通道 RGB(A)、"
+        ("HEIC", "解码", "libde265"): (decoding + "。带 Alpha 的 10/12 位 HEIC 可直接输出 RGBA8。独立图支持有序裁剪、旋转和镜像。另支持 HEIC Grid 主图 RGB8、宽通道 RGB(A)、"
                                       "图块并发和主图方向变换。可解码独立或分块的 Apple 增益图和 ISO 21496-1 "
                                       "Y8、RGB8 增益图。decode_hdr 与 decode_iso_hdr 合成为 Rust 扩展。decode_hdr_rgba 与 decode_iso_hdr_rgba_with_options 可将直通或预乘输入合成为线性 RGBA16。decode_iso_hdr_with_options 可指定亮度余量和 D65 输出原色。三组参数另支持同比非整数缩放，8/10 位 PQ 和 10 位 BT.2020 HLG 可反向映射，支持在备用原色应用增益。ISO 合成支持矩阵 ICC 的逐通道曲线，Grid 主图可单独使用 A2B0。"
                                       "启用 oppo 后，OPPO 主图仍用 HEVC，私有 JPEG 增益图另用 libturbojpeg。"
                                       "部分低质量 4:4:4 样本与 FFmpeg 的色度或亮度结果不同",
-                                      decode_reports + " crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
+                                      decode_reports + " docs/heic-public.zh-CN.md docs/heic-public.csv crates/heif-heic/tests/alpha.rs docs/p6-native.zh-CN.md "
                                       "benchmarks/libheif/check_heic444.py crates/native/hdr/applied.rs docs/heic-iso-advanced.zh-CN.md docs/heic-iso10.zh-CN.md " + GRID + " " + HDR + " " + OPPO_HDR + " " + ICC_INPUT),
         ("AVIF", "解码", "dav1d"): (decoding + "，12 位要求 AV1 Professional Profile。独立 AVIF 支持裁剪、旋转和镜像。AVIF Grid 支持 RGB8、宽通道、独立 Alpha 和并行图块。"
                                  "ISO 21496-1 支持 av01 或单层 Grid、Y8 与 RGB8、10 位 sRGB 底图和等大独立 RGB10 增益图、PQ 和 HLG 反向合成，decode_iso_hdr_with_options 输出线性 RGB16，decode_iso_hdr_rgba_with_options 支持直通与预乘输入，保留独立位深的 Alpha。decode_iso_hdr_rgba_libavif 支持特定 PQ 4:4:4 底图与 I420 增益图的整型线性合成",

@@ -7,7 +7,7 @@
 | 接口 | 默认 `AlphaPrecision::Preserve` | `AlphaPrecision::Libheif` |
 | --- | --- | --- |
 | 宽字 RGBA，小端或大端 | 取 10、底图位深和 Alpha 位深三者的最大值，保留所有原始 Alpha 层次 | 先将 Alpha 对齐到底图位深，再取底图位深和 10 的较大值 |
-| 固定 RGBA8，限 8 位底图 | 从原始 Alpha 满量程直接舍入到 8 位 | 取高 8 位，截去低位 |
+| 固定 RGBA8 | 从原始 Alpha 满量程直接舍入到 8 位 | 取高 8 位，截去低位 |
 | 无 Alpha | 补满量程，沿用原颜色输出位深 | 与默认相同 |
 
 ```rust
@@ -25,6 +25,8 @@ assert_eq!(prem, flag);
 // 8 位底图也可以选择固定的 RGBA8 输出。
 let rgba8 = decode_rgba_with_precision(&file, AlphaPrecision::Libheif)?;
 ```
+
+固定 RGBA8 接受 HEIC 和 AVIF 的 8 位底图，也接受带 Alpha 的 10/12 位 HEIC 底图，见[公开 HEIC 对照](heic-public.zh-CN.md)。高位深 AVIF 和不透明高位深 HEIC 可用宽字 RGBA。
 
 两个编解码器使用相同的接口。按 ID 读取可选 `decode_item_rgba_with_precision` 和 `decode_item_wide_rgba_with_precision`。指定线程数时使用 `decode_rgba_with_threads_and_precision` 或 `decode_wide_rgba_with_threads_and_precision`，最后一个参数传精度策略。独立图、AVIF 分块和旋转后的 Alpha 共用同一套换算规则。
 

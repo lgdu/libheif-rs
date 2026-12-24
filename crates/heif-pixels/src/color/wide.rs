@@ -271,12 +271,22 @@ fn render<const B: usize, const LE: bool>(
     let depth = fmt.bit_depth().max(10);
     let max = (1u16 << depth) - 1;
     let scale = (1 << (depth - 8)) as f32;
+    // The upstream conversion graph expands 8-bit RGB after conversion
+    // for 4:2:2, 4:4:4 and opaque RGBA. Otherwise mono or 4:2:0 first
+    // expands YUV (including the implicit neutral chroma) to 10 bits.
+    let expand_rgb = fmt.bit_depth() == 8
+        && ((B == 8 && !matches!(mode, RenderMode::StoredAlpha))
+            || matches!(fmt, Format::I422 | Format::I444));
     let coeffs = if mono {
         coefficients(2)?
     } else if gbr {
         [0.; 4]
     } else {
         match (mode, profile.matrix, profile.primaries) {
+            // The intermediate YUV image inherits the pipeline's resolved
+            // BT.601 matrix. Direct conversions read the original profile
+            // and use the slightly rounded fallback coefficients instead.
+            (_, 2, _) if fmt == Format::I420 && !expand_rgb => coefficients(6)?,
             // See get_Kr_Kb() in libheif 1.23.7 nclx.cc. Matrix 10 shares
             // matrix 9's coefficients there. Keep the source profile intact.
             (RenderMode::Avif, 10, 9) => coefficients(9)?,
@@ -316,13 +326,7 @@ fn render<const B: usize, const LE: bool>(
                 view.row(2, cy).ok_or(PixelError::Layout)?,
             )
         };
-        // The upstream conversion graph expands 8-bit RGB after conversion
-        // for 4:2:2, 4:4:4 and opaque RGBA. Otherwise mono or 4:2:0 first
-        // expands YUV (including the implicit neutral chroma) to 10 bits.
-        if fmt.bit_depth() == 8
-            && ((B == 8 && !matches!(mode, RenderMode::StoredAlpha))
-                || matches!(fmt, Format::I422 | Format::I444))
-        {
+        if expand_rgb {
             let mut block = [0u8; 3 * 64];
             for (i, out) in row.chunks_mut(64 * B).enumerate() {
                 let x = i * 64;
@@ -436,6 +440,40 @@ mod tests {
     impl Planes for Row {
         fn row(&self, plane: usize, _y: usize) -> &[u8] {
             &self.0[plane]
+        }
+    }
+
+    #[test]
+    fn unspecified_matrix_resolves_after_yuv_expansion_only() {
+        let color = Nclx {
+            primaries: 2,
+            transfer: 2,
+            matrix: 2,
+            full_range: false,
+        };
+        // Both sides of a green rounding boundary in libheif's example.heic.
+        for (yuv, rgb, direct_green) in [
+            ([37, 140, 125], [81u16, 87, 199], 88),
+            ([157, 46, 160], [870, 685, 0], 684),
+        ] {
+            let row = Row(yuv.map(|v| vec![v]));
+            let view = PlaneView::new(&row, 1, 1, color, Format::I420);
+            let image = view.to_wide_rgb(WideFormat::RgbLe).unwrap();
+            assert_eq!(image.source_color, color);
+            assert_eq!(image.bytes, rgb.map(u16::to_le_bytes).concat());
+            let rgba = view.to_wide_rgba_color(WideFormat::RgbaBe).unwrap();
+            assert_eq!(rgba.bytes[..6], rgb.map(u16::to_be_bytes).concat());
+
+            // Native 10-bit input skips the intermediate conversion. Include
+            // a scalar tail after a complete SIMD block.
+            let [y, u, v] = yuv;
+            let row =
+                Row([(y, 17), (u, 9), (v, 9)].map(|(v, n)| expand(v).to_ne_bytes().repeat(n)));
+            let view = PlaneView::new(&row, 17, 1, color, Format::I420p10);
+            let direct = view.to_wide_rgb(WideFormat::RgbLe).unwrap();
+            for pixel in direct.bytes.chunks_exact(6) {
+                assert_eq!(u16::from_le_bytes([pixel[2], pixel[3]]), direct_green);
+            }
         }
     }
 

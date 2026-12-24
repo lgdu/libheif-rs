@@ -558,7 +558,8 @@ impl<'a> GridDecoder<'a> {
         Ok(self.color.render(at, Target::Rgb)?.into_rgb())
     }
 
-    /// Decode an 8-bit base to RGBA8, retaining edge padding and association.
+    /// Decode a tile to RGBA8, retaining edge padding and association.
+    /// The source depth and alpha rules are the same as for [`crate::decode_rgba`].
     pub fn decode_tile_rgba(&self, x: u32, y: u32) -> Result<RgbaImage> {
         self.decode_tile_rgba_with_precision(x, y, AlphaPrecision::default())
     }
@@ -589,9 +590,10 @@ impl<'a> GridDecoder<'a> {
     }
 
     fn rgba(&self, at: Request, precision: AlphaPrecision) -> Result<RgbaImage> {
-        if tile_format(self.color.item(at.x, at.y)?)?.bit_depth() != 8 {
-            return Err(Unsupported("RGBA8 source depth"));
-        }
+        crate::rgba::check_rgba8_depth(
+            tile_format(self.color.item(at.x, at.y)?)?.bit_depth(),
+            self.has_alpha(),
+        )?;
         let rgb = self.color.render(at, Target::Rgb)?;
         alpha_grid::pack_rgba8(rgb, self.mask(at)?, precision, self.premultiplied)
     }

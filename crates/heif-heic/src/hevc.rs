@@ -69,6 +69,28 @@ impl Bits<'_> {
     }
 }
 
+// libheif 1.23.7, tighten_image_size_limit_for_ispe: a hardware encoder
+// can pad a tiny image far beyond one CTU along one axis. Limit the area
+// of the entire coded frame, before submitting it to the decoder. The
+// conformance window must still produce exactly the declared ispe below.
+fn check_coded_size((w, h): (u32, u32), ispe: (u32, u32)) -> Result<()> {
+    const MAX_CTU: u32 = 64;
+    const MIN_CODED_BUDGET: u32 = 256 * 256;
+
+    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
+        return Err(Invalid("coded dimensions"));
+    }
+    let budget = ispe
+        .0
+        .saturating_add(MAX_CTU)
+        .saturating_mul(ispe.1.saturating_add(MAX_CTU))
+        .clamp(MIN_CODED_BUDGET, MAX_PIXELS);
+    if w.checked_mul(h).ok_or(Limit)? > budget {
+        return Err(Limit);
+    }
+    Ok(())
+}
+
 // The 12 profile_tier_level bytes also populate the encoder's hvcC record.
 pub(crate) fn check_sps(
     payload: &[u8],
@@ -119,17 +141,7 @@ pub(crate) fn check_sps(
     }
     let w = bits.ue()?;
     let h = bits.ue()?;
-    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
-        return Err(Invalid("coded dimensions"));
-    }
-    // An encoder may pad to a coding tree unit. Bound even the
-    // pre-crop surface before it reaches a native frame allocator.
-    if w.checked_mul(h).ok_or(Limit)? > MAX_PIXELS
-        || w > width.saturating_add(64)
-        || h > height.saturating_add(64)
-    {
-        return Err(Limit);
-    }
+    check_coded_size((w, h), (width, height))?;
     let mut visible = [w, h];
     if bits.read(1)? != 0 {
         // Conformance offsets are in units of SubWidthC and SubHeightC,
@@ -180,8 +192,14 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         (3, 4, 4) => Format::I444p12,
         _ => return Err(Unsupported("hvcC pixel format")),
     };
-    if item.pixel_depths.is_some_and(|d| {
-        d.len() != format.plane_count() || d.iter().any(|&bits| bits != format.bit_depth())
+    // Some older HEIC writers use one 8-bit pixi entry even for 4:2:0,
+    // sometimes sharing it with a monochrome alpha item. Use hvcC for
+    // the plane layout. Every SPS must independently confirm that layout
+    // and both depths before we submit the picture.
+    if item.pixel_depths.is_some_and(|depths| {
+        let compact = format == Format::I420 && depths.len() == 1;
+        (!compact && depths.len() != format.plane_count())
+            || depths.iter().any(|&bits| bits != format.bit_depth())
     }) {
         return Err(Unsupported("pixel depth"));
     }
@@ -254,6 +272,25 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conformance_padding_uses_a_bounded_area_before_cropping() {
+        for side in [2, 16, 64] {
+            check_coded_size((160, 64), (side, side)).unwrap();
+        }
+        // The small-image allowance is a floor on the budget, not a
+        // waiver of the coded frame limit.
+        check_coded_size((256, 256), (2, 2)).unwrap();
+        assert_eq!(check_coded_size((258, 256), (2, 2)), Err(Limit));
+        check_coded_size((576, 320), (512, 256)).unwrap();
+        assert_eq!(check_coded_size((576, 322), (512, 256)), Err(Limit));
+        assert_eq!(check_coded_size((16384, 16384), (16384, 16384)), Err(Limit));
+        assert_eq!(check_coded_size((65536, 65536), (65536, 65536)), Err(Limit));
+        assert_eq!(
+            check_coded_size((161, 64), (2, 2)),
+            Err(Invalid("coded dimensions"))
+        );
+    }
 
     #[test]
     fn sps_window_units_follow_subsampling_on_each_axis() {

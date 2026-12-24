@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{coefficients, float_row, full_row, gbr_row};
+use super::{coefficients, float_row, full_row, gbr_row, mono_row};
 use crate::{Format, Nclx, PixelError, PlaneView};
 
 /// How to pack stored coverage into interleaved RGBA. This does not change
@@ -88,18 +88,37 @@ impl PlaneView<'_> {
         premultiplied: bool,
         precision: AlphaPrecision,
     ) -> Result<RgbaImage, PixelError> {
+        match self.format().bit_depth() {
+            8 => self.rgba8_at_depth::<0>(alpha, premultiplied, precision),
+            10 => self.rgba8_at_depth::<2>(alpha, premultiplied, precision),
+            12 => self.rgba8_at_depth::<4>(alpha, premultiplied, precision),
+            _ => Err(PixelError::Layout),
+        }
+    }
+
+    // Like RGB24, reduce colour samples inside the row kernels. Do not
+    // allocate intermediate RGB or reduced YUV frames to interleave alpha.
+    fn rgba8_at_depth<const SHIFT: i32>(
+        &self,
+        alpha: Option<&PlaneView<'_>>,
+        premultiplied: bool,
+        precision: AlphaPrecision,
+    ) -> Result<RgbaImage, PixelError> {
         let (width, height) = (self.width(), self.height());
         let fmt = self.format();
-        if fmt.bit_depth() != 8
-            || (alpha.is_none() && premultiplied)
+        if (alpha.is_none() && premultiplied)
             || alpha.is_some_and(|a| (a.width(), a.height()) != (width, height))
         {
             return Err(PixelError::Layout);
         }
         let source_color = self.source_color();
         let full = source_color.full_range;
-        let gbr = fmt == Format::I444 && source_color.matrix == 0;
-        let coeffs = if fmt == Format::I400 || gbr {
+        let bytes = fmt.bytes_per_sample();
+        let div = fmt.chroma_divisor();
+        let mono = fmt.plane_count() == 1;
+        let gbr = fmt.chroma_id() == 3 && source_color.matrix == 0;
+        let fixed_420 = fmt.chroma_divisor_y() == 2 && full;
+        let coeffs = if mono || gbr {
             [0.; 4]
         } else {
             coefficients(source_color.matrix)?
@@ -113,7 +132,7 @@ impl PlaneView<'_> {
         #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
         crate::populate_pages(&mut rgba.spare_capacity_mut()[..len]);
         let mut temp = [0; 3 * 64];
-        // Reuse a single row when coverage has more bits than color. The
+        // Reuse a single row when coverage has more than eight bits. The
         // RGB and SIMD interleavers always see one byte per alpha sample.
         let mut reduced = if alpha.is_some_and(|a| a.format().bit_depth() > 8) {
             crate::reserve_pixels(width as usize)?
@@ -121,11 +140,11 @@ impl PlaneView<'_> {
             Vec::new()
         };
         #[cfg(target_arch = "x86_64")]
-        let vector = fmt == Format::I420 && full && width >= 32 && super::vectorized();
+        let vector = fixed_420 && width >= 32 && super::vectorized();
         for iy in 0..height as usize {
             let y = self.row(0, iy).ok_or(PixelError::Layout)?;
             let cy = iy / fmt.chroma_divisor_y();
-            let (u, v): (&[u8], &[u8]) = if fmt == Format::I400 {
+            let (u, v): (&[u8], &[u8]) = if mono {
                 (&[], &[])
             } else {
                 (
@@ -154,18 +173,18 @@ impl PlaneView<'_> {
                 // SAFETY: AVX2 is detected above. The kernel checks input
                 // lengths and output capacity before writing complete blocks.
                 x = unsafe {
-                    super::avx2::fixed_blocks::<0, true>(&mut rgba, y, u, v, fixed, mask)
+                    super::avx2::fixed_blocks::<SHIFT, true>(&mut rgba, y, u, v, fixed, mask)
                 };
             }
-            if x == y.len() {
+            if x == width as usize {
                 continue;
             }
             let start = rgba.len();
-            rgba.resize(start + (y.len() - x) * 4, 0);
+            rgba.resize(start + (width as usize - x) * 4, 0);
             let out = &mut rgba[start..];
             // Full-range identity and grayscale need only interleaving.
             // Keep the mask branch outside the loop for autovectorization.
-            if (gbr && full) || fmt == Format::I400 {
+            if SHIFT == 0 && ((gbr && full) || mono) {
                 let (r, b) = if gbr { (v, u) } else { (y, y) };
                 let colors = out.chunks_exact_mut(4).zip(r).zip(y).zip(b);
                 if let Some(a) = mask {
@@ -179,16 +198,23 @@ impl PlaneView<'_> {
                 }
                 continue;
             }
-            for (src, dst) in y[x..].chunks(64).zip(out.chunks_mut(64 * 4)) {
-                let rgb = &mut temp[..src.len() * 3];
-                if gbr {
-                    gbr_row::<0>(rgb, src, &u[x..], &v[x..], full);
-                } else if fmt == Format::I420 && full {
-                    full_row::<0>(rgb, src, &u[x / 2..], &v[x / 2..], fixed);
-                } else if fmt.chroma_divisor() == 2 {
-                    float_row::<0, true>(rgb, src, &u[x / 2..], &v[x / 2..], coeffs, full);
+            for (src, dst) in y[x * bytes..]
+                .chunks(64 * bytes)
+                .zip(out.chunks_mut(64 * 4))
+            {
+                let count = dst.len() / 4;
+                let rgb = &mut temp[..count * 3];
+                let cx = x / div * bytes;
+                if mono {
+                    mono_row::<SHIFT>(rgb, src);
+                } else if gbr {
+                    gbr_row::<SHIFT>(rgb, src, &u[cx..], &v[cx..], full);
+                } else if fixed_420 {
+                    full_row::<SHIFT>(rgb, src, &u[cx..], &v[cx..], fixed);
+                } else if div == 2 {
+                    float_row::<SHIFT, true>(rgb, src, &u[cx..], &v[cx..], coeffs, full);
                 } else {
-                    float_row::<0, false>(rgb, src, &u[x..], &v[x..], coeffs, full);
+                    float_row::<SHIFT, false>(rgb, src, &u[cx..], &v[cx..], coeffs, full);
                 }
                 let alpha = mask.map_or(&[255; 64][..], |a| &a[x..]);
                 for ((pixel, color), &a) in
@@ -196,7 +222,7 @@ impl PlaneView<'_> {
                 {
                     pixel.copy_from_slice(&[color[0], color[1], color[2], a]);
                 }
-                x += src.len();
+                x += count;
             }
         }
         Ok(RgbaImage {

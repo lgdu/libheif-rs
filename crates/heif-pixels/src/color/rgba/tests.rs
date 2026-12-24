@@ -25,9 +25,28 @@ fn rgba_interleaves_rows_and_scalar_tails_without_changing_rgb_or_alpha() {
             (Format::I422, 6),
             (Format::I444, 6),
             (Format::I444, 0),
+            (Format::I400p10, 2),
+            (Format::I420p10, 1),
+            (Format::I422p10, 6),
+            (Format::I444p10, 6),
+            (Format::I444p10, 0),
+            (Format::I400p12, 2),
+            (Format::I420p12, 6),
+            (Format::I422p12, 6),
+            (Format::I444p12, 6),
+            (Format::I444p12, 0),
         ] {
             let cw = w.div_ceil(fmt.chroma_divisor());
-            let rows = Rows([samples(w, 11), samples(cw, 71), samples(cw, 113)]);
+            let plane = |width: usize, factor| {
+                if fmt.bit_depth() == 8 {
+                    return samples(width, factor);
+                }
+                let max = (1 << fmt.bit_depth()) - 1;
+                (0..width * 3)
+                    .flat_map(|i| ((factor * i + 7) as u16 & max).to_ne_bytes())
+                    .collect()
+            };
+            let rows = Rows([plane(w, 11), plane(cw, 71), plane(cw, 113)]);
             for full_range in [false, true] {
                 let color = Nclx {
                     matrix,

@@ -1,14 +1,14 @@
 source,path,category,width,height,bits,alpha,images,grid,info,mode,output_bits,result,changed,max_error,rust_error,threads_1_4_equal
 libheif,examples/example.heic,still,1280,854,8,0,2,0,same,rgb8,8,same,0,0,,True
-libheif,examples/example.heic,still,1280,854,8,0,2,0,same,wide,10,different,17,1,,True
+libheif,examples/example.heic,still,1280,854,8,0,2,0,same,wide,10,same,0,0,,True
 libheif,tests/data/clap_cropped.heic,still,64,64,8,0,1,0,same,rgb8,8,same,0,0,,True
 libheif,tests/data/clap_cropped.heic,still,64,64,8,0,1,0,same,wide,10,same,0,0,,True
-libheif,tests/data/conformance_window_padding.heic,still,1,1,8,0,1,0,same,rgb8,8,reference-only,,,HEIC resource limit exceeded,
-libheif,tests/data/conformance_window_padding.heic,still,1,1,8,0,1,0,same,wide,10,reference-only,,,HEIC resource limit exceeded,
-libheif,tests/data/rainbow-451x461.heic,still,451,461,8,0,1,0,same,rgb8,8,reference-only,,,unsupported HEIC pixel depth,
-libheif,tests/data/rainbow-451x461.heic,still,451,461,8,0,1,0,same,wide,10,reference-only,,,unsupported HEIC pixel depth,
-libheif,tests/data/with-alpha-512x512.heic,still,512,512,8,1,1,0,same,rgba8,8,reference-only,,,unsupported HEIC pixel depth,
-libheif,tests/data/with-alpha-512x512.heic,still,512,512,8,1,1,0,same,wide-alpha,10,reference-only,,,unsupported HEIC pixel depth,
+libheif,tests/data/conformance_window_padding.heic,still,1,1,8,0,1,0,same,rgb8,8,same,0,0,,True
+libheif,tests/data/conformance_window_padding.heic,still,1,1,8,0,1,0,same,wide,10,same,0,0,,True
+libheif,tests/data/rainbow-451x461.heic,still,451,461,8,0,1,0,same,rgb8,8,same,0,0,,True
+libheif,tests/data/rainbow-451x461.heic,still,451,461,8,0,1,0,same,wide,10,same,0,0,,True
+libheif,tests/data/with-alpha-512x512.heic,still,512,512,8,1,1,0,same,rgba8,8,same,0,0,,True
+libheif,tests/data/with-alpha-512x512.heic,still,512,512,8,1,1,0,same,wide-alpha,10,same,0,0,,True
 heic.fyi,alpha-transparency.heic,still,1200,1200,8,1,1,0,same,rgba8,8,same,0,0,,True
 heic.fyi,alpha-transparency.heic,still,1200,1200,8,1,1,0,same,wide-alpha,10,same,0,0,,True
 heic.fyi,av1-image.avif,avif,1600,1200,8,0,1,0,same,rgb8,8,reference-only,,,unsupported HEIC primary item type,
@@ -64,18 +64,18 @@ heic.fyi,thumbnail-embedded.heic,still,1600,1200,8,0,1,0,same,rgb8,8,same,0,0,,T
 heic.fyi,thumbnail-embedded.heic,still,1600,1200,8,0,1,0,same,wide,10,same,0,0,,True
 heic-rs,tests/fixtures/checker-1024.heic,still,1024,1024,8,0,1,1,same,rgb8,8,same,0,0,,True
 heic-rs,tests/fixtures/checker-1024.heic,still,1024,1024,8,0,1,1,same,wide,10,same,0,0,,True
-heic-rs,tests/fixtures/checker-64.heic,still,64,64,8,0,1,0,same,rgb8,8,reference-only,,,HEIC resource limit exceeded,
-heic-rs,tests/fixtures/checker-64.heic,still,64,64,8,0,1,0,same,wide,10,reference-only,,,HEIC resource limit exceeded,
+heic-rs,tests/fixtures/checker-64.heic,still,64,64,8,0,1,0,same,rgb8,8,same,0,0,,True
+heic-rs,tests/fixtures/checker-64.heic,still,64,64,8,0,1,0,same,wide,10,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444-alpha.heic,still,33,21,8,1,1,0,same,rgba8,8,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444-alpha.heic,still,33,21,8,1,1,0,same,wide-alpha,10,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444-odd.heic,still,17,13,8,0,1,0,same,rgb8,8,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444-odd.heic,still,17,13,8,0,1,0,same,wide,10,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444.heic,still,64,48,8,0,1,0,same,rgb8,8,same,0,0,,True
 heic-rs,tests/fixtures/encode/x265-lossless-444.heic,still,64,48,8,0,1,0,same,wide,10,same,0,0,,True
-heic-rs,tests/fixtures/flat-64.heic,still,64,64,8,0,1,0,same,rgb8,8,reference-only,,,HEIC resource limit exceeded,
-heic-rs,tests/fixtures/flat-64.heic,still,64,64,8,0,1,0,same,wide,10,reference-only,,,HEIC resource limit exceeded,
-heic-rs,tests/fixtures/flat-white-16.heic,still,16,16,8,0,1,0,same,rgb8,8,reference-only,,,HEIC resource limit exceeded,
-heic-rs,tests/fixtures/flat-white-16.heic,still,16,16,8,0,1,0,same,wide,10,reference-only,,,HEIC resource limit exceeded,
+heic-rs,tests/fixtures/flat-64.heic,still,64,64,8,0,1,0,same,rgb8,8,same,0,0,,True
+heic-rs,tests/fixtures/flat-64.heic,still,64,64,8,0,1,0,same,wide,10,same,0,0,,True
+heic-rs,tests/fixtures/flat-white-16.heic,still,16,16,8,0,1,0,same,rgb8,8,same,0,0,,True
+heic-rs,tests/fixtures/flat-white-16.heic,still,16,16,8,0,1,0,same,wide,10,same,0,0,,True
 heic-rs,tests/fixtures/full-range-no-colr.heic,still,128,128,10,0,1,1,same,rgb8,8,same,0,0,,True
 heic-rs,tests/fixtures/full-range-no-colr.heic,still,128,128,10,0,1,1,same,wide,10,same,0,0,,True
 heic-rs,tests/fixtures/gradient-512.heic,still,512,512,8,0,1,0,same,rgb8,8,same,0,0,,True
@@ -108,13 +108,13 @@ pillow-heif,tests/images/heif/L_8__128x128.heif,still,128,128,8,0,1,0,same,rgb8,
 pillow-heif,tests/images/heif/L_8__128x128.heif,still,128,128,8,0,1,0,same,wide,10,same,0,0,,True
 pillow-heif,tests/images/heif/L_8__29x100.heif,still,29,100,8,0,1,0,same,rgb8,8,same,0,0,,True
 pillow-heif,tests/images/heif/L_8__29x100.heif,still,29,100,8,0,1,0,same,wide,10,same,0,0,,True
-pillow-heif,tests/images/heif/RGBA_10__128x128.heif,still,128,128,10,1,1,0,same,rgba8,8,reference-only,,,unsupported HEIC RGBA8 source depth,
+pillow-heif,tests/images/heif/RGBA_10__128x128.heif,still,128,128,10,1,1,0,same,rgba8,8,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_10__128x128.heif,still,128,128,10,1,1,0,same,wide-alpha,10,same,0,0,,True
-pillow-heif,tests/images/heif/RGBA_10__29x100.heif,still,29,100,10,1,1,1,same,rgba8,8,reference-only,,,unsupported HEIC RGBA8 source depth,
+pillow-heif,tests/images/heif/RGBA_10__29x100.heif,still,29,100,10,1,1,1,same,rgba8,8,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_10__29x100.heif,still,29,100,10,1,1,1,same,wide-alpha,10,same,0,0,,True
-pillow-heif,tests/images/heif/RGBA_12__128x128.heif,still,128,128,12,1,1,0,same,rgba8,8,reference-only,,,unsupported HEIC RGBA8 source depth,
+pillow-heif,tests/images/heif/RGBA_12__128x128.heif,still,128,128,12,1,1,0,same,rgba8,8,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_12__128x128.heif,still,128,128,12,1,1,0,same,wide-alpha,12,same,0,0,,True
-pillow-heif,tests/images/heif/RGBA_12__29x100.heif,still,29,100,12,1,1,1,same,rgba8,8,reference-only,,,unsupported HEIC RGBA8 source depth,
+pillow-heif,tests/images/heif/RGBA_12__29x100.heif,still,29,100,12,1,1,1,same,rgba8,8,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_12__29x100.heif,still,29,100,12,1,1,1,same,wide-alpha,12,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_8__128x128.heif,still,128,128,8,1,1,0,same,rgba8,8,same,0,0,,True
 pillow-heif,tests/images/heif/RGBA_8__128x128.heif,still,128,128,8,1,1,0,same,wide-alpha,10,same,0,0,,True
@@ -134,8 +134,8 @@ pillow-heif,tests/images/heif/RGB_8__29x100.heif,still,29,100,8,0,1,1,same,rgb8,
 pillow-heif,tests/images/heif/RGB_8__29x100.heif,still,29,100,8,0,1,1,same,wide,10,same,0,0,,True
 pillow-heif,tests/images/heif_other/RGB_8_chroma444.heif,still,29,100,8,0,1,0,same,rgb8,8,same,0,0,,True
 pillow-heif,tests/images/heif_other/RGB_8_chroma444.heif,still,29,100,8,0,1,0,same,wide,10,same,0,0,,True
-pillow-heif,tests/images/heif_other/stereo_pair.heic,still,64,64,8,0,2,0,same,rgb8,8,reference-only,,,HEIC resource limit exceeded,
-pillow-heif,tests/images/heif_other/stereo_pair.heic,still,64,64,8,0,2,0,same,wide,10,reference-only,,,HEIC resource limit exceeded,
+pillow-heif,tests/images/heif_other/stereo_pair.heic,still,64,64,8,0,2,0,same,rgb8,8,same,0,0,,True
+pillow-heif,tests/images/heif_other/stereo_pair.heic,still,64,64,8,0,2,0,same,wide,10,same,0,0,,True
 pillow-heif,tests/images/heif_special/aspect_mismatch_thumbnail.heic,still,128,128,8,0,1,0,same,rgb8,8,same,0,0,,True
 pillow-heif,tests/images/heif_special/aspect_mismatch_thumbnail.heic,still,128,128,8,0,1,0,same,wide,10,same,0,0,,True
 pillow-heif,tests/images/heif_special/crop_mismatch_thumbnail.heic,still,64,64,8,0,1,0,same,rgb8,8,same,0,0,,True
@@ -160,7 +160,7 @@ h265,heic/testdata/lossless.heic,still,320,240,8,0,1,0,same,rgb8,8,same,0,0,,Tru
 h265,heic/testdata/lossless.heic,still,320,240,8,0,1,0,same,wide,10,same,0,0,,True
 h265,heic/testdata/thumb.heic,still,320,240,8,0,1,0,same,rgb8,8,same,0,0,,True
 h265,heic/testdata/thumb.heic,still,320,240,8,0,1,0,same,wide,10,same,0,0,,True
-imazen,testdata/features/alpha.heic,still,48,48,10,1,1,0,same,rgba8,8,reference-only,,,unsupported HEIC RGBA8 source depth,
+imazen,testdata/features/alpha.heic,still,48,48,10,1,1,0,same,rgba8,8,same,0,0,,True
 imazen,testdata/features/alpha.heic,still,48,48,10,1,1,0,same,wide-alpha,10,same,0,0,,True
 imazen,testdata/features/bt2020pq.heic,still,48,48,10,0,1,0,same,rgb8,8,same,0,0,,True
 imazen,testdata/features/bt2020pq.heic,still,48,48,10,0,1,0,same,wide,10,same,0,0,,True

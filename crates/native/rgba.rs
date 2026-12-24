@@ -91,6 +91,10 @@ pub fn decode_depth(data: &[u8], master_id: u32) -> Result<PlanarImage, DecodeEr
 }
 
 /// Decode an 8-bit primary picture with an optional same-codec alpha image.
+#[cfg_attr(
+    not(heif_av1),
+    doc = "Transparent 10/12-bit HEIC also supports direct RGBA8 conversion."
+)]
 /// Higher-depth alpha is rounded directly to eight bits. To keep all
 /// original coverage levels, use [`decode_wide_rgba`].
 /// Missing alpha yields 255. Premultiplied samples are returned as stored.
@@ -146,6 +150,13 @@ pub fn run(
     packed_rgba(data, None, threads, AlphaPrecision::default(), timing)
 }
 
+pub(super) fn check_rgba8_depth(depth: u8, has_alpha: bool) -> Result<(), DecodeError> {
+    if depth != 8 && (cfg!(heif_av1) || !has_alpha) {
+        return Err(DecodeError::Unsupported("RGBA8 source depth"));
+    }
+    Ok(())
+}
+
 fn packed_rgba(
     data: &[u8],
     id: Option<u32>,
@@ -162,17 +173,13 @@ fn packed_rgba(
         crate::alpha_grid::Nested::decode(&index, id, threads, timing.as_deref_mut())?
     {
         return nested.views(|view, mask, prem| {
-            if view.format().bit_depth() != 8 {
-                return Err(DecodeError::Unsupported("RGBA8 source depth"));
-            }
+            check_rgba8_depth(view.format().bit_depth(), mask.is_some())?;
             Ok(view.to_rgba8_with_precision(mask.as_ref(), prem, precision)?)
         });
     }
     if let Some(d) = crate::DerivedDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
         let native = crate::grid::chroma::Native::new(d.run(threads, timing)?);
-        if native.view().format().bit_depth() != 8 {
-            return Err(DecodeError::Unsupported("RGBA8 source depth"));
-        }
+        check_rgba8_depth(native.view().format().bit_depth(), false)?;
         return Ok(native
             .view()
             .to_rgba8_with_precision(None, false, precision)?);
@@ -183,9 +190,7 @@ fn packed_rgba(
         return Ok(result);
     }
     with_alpha(index, id, threads, timing, |view, mask, premultiplied| {
-        if view.format().bit_depth() != 8 {
-            return Err(DecodeError::Unsupported("RGBA8 source depth"));
-        }
+        check_rgba8_depth(view.format().bit_depth(), mask.is_some())?;
         view.to_rgba8_with_precision(mask.as_ref(), premultiplied, precision)
             .map_err(DecodeError::from)
     })

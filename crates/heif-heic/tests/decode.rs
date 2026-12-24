@@ -73,6 +73,53 @@ fn replace_sample(data: &mut Vec<u8>, sample: &[u8]) {
 }
 
 #[test]
+fn compact_pixi_preserves_the_verified_420_layout() {
+    // Replace the fixture's three depths, shrinking pixi and its parents.
+    // iloc stores the absolute offset of the only coded sample.
+    fn compact(mut data: Vec<u8>, depths: &[u8]) -> Vec<u8> {
+        let count = payload(&data, b"pixi") + 4;
+        assert_eq!(data[count], 3);
+        data[count] = depths.len() as u8;
+        data.splice(count + 1..count + 4, depths.iter().copied());
+        for kind in [b"pixi", b"ipco", b"iprp", b"meta"] {
+            let offset = payload(&data, kind) - 8;
+            let size = &mut data[offset..offset + 4];
+            let old = u32::from_be_bytes(size[..].try_into().unwrap());
+            size.copy_from_slice(&(old - 3 + depths.len() as u32).to_be_bytes());
+        }
+        let iloc = payload(&data, b"iloc") + 12;
+        let start = payload(&data, b"mdat") as u32;
+        data[iloc..iloc + 4].copy_from_slice(&start.to_be_bytes());
+        data
+    }
+
+    let mut data = compact(fixture(), &[8]);
+    let image = decode_planar(&data).unwrap();
+    assert_eq!(image.format, Format::I420);
+    assert_eq!(image.bytes, decode_planar(&fixture()).unwrap().bytes);
+    assert_eq!(decode(&data).unwrap().rgb, decode(&fixture()).unwrap().rgb);
+
+    for bad in [
+        compact(fixture(), &[]),
+        compact(fixture(), &[10]),
+        compact(fixture(), &[8, 8]),
+        compact(fixture10(), &[10]),
+    ] {
+        assert_eq!(
+            decode(&bad).unwrap_err(),
+            DecodeError::Unsupported("pixel depth")
+        );
+    }
+    // A single pixi channel does not override an SPS/hvcC disagreement.
+    let config = payload(&data, b"hvcC");
+    data[config + 16] &= !3;
+    assert_eq!(
+        decode(&data).unwrap_err(),
+        DecodeError::Invalid("SPS and hvcC chroma format")
+    );
+}
+
+#[test]
 fn odd_crop_and_borrowed_plane_lifetime() {
     let data = fixture();
     let item = PrimaryItem::parse(&data).unwrap();
