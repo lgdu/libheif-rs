@@ -594,3 +594,148 @@ fn gop_options_reject_inconsistent_modes_and_preserve_the_low_delay_default() {
         assert!(!encoded.windows(4).any(|s| s == b"ctts"));
     }
 }
+
+#[test]
+fn independent_depth_prem_and_grid_cover_survive_seeks_and_layout_retries() {
+    let opts = SequenceEncodingOptions {
+        keyframe_interval: 8,
+        plays: SequencePlays::Finite(2),
+        ..lossless()
+    };
+    #[cfg(heif_av1)]
+    let mut e = SequenceEncoder::new(opts).unwrap();
+    #[cfg(not(heif_av1))]
+    let mut e = SequenceEncoder::with_gop(
+        opts,
+        HevcGopOptions {
+            b_frames: 3,
+            open_gop: true,
+            b_pyramid: true,
+            ctts_version: CttsVersion::V0,
+        },
+    )
+    .unwrap();
+    let poster = crate::AlphaImage {
+        color: plane(128, 64, Format::I420, 7),
+        alpha: plane(128, 64, Format::I400p10, 11).bytes,
+        alpha_bit_depth: 10,
+        premultiplied: false,
+    };
+    let file = crate::encode_grid_planar_with_alpha(
+        &poster,
+        crate::GridEncodeOptions {
+            color: EncodeMode::Lossless,
+            tile_size: (64, 64),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(e.set_encoded_cover(&file[..file.len() - 1]).is_err());
+    e.set_encoded_cover(&file).unwrap();
+    e.set_premultiplied(true).unwrap();
+    let color = |i| plane(64, 64, Format::I420, i);
+    let alpha = |i| plane(64, 64, Format::I400p10, i + 20);
+    let depth = |i| plane(64, 64, Format::I400p12, i + 37);
+    assert!(
+        e.push_frame_with_depth(&color(0), None, Some(&depth(0)), 1)
+            .is_err()
+    );
+    assert!(
+        e.push_frame_with_depth(&color(0), Some(&alpha(0)), Some(&color(0)), 1)
+            .is_err()
+    );
+    for i in 0..11 {
+        if i == 1 {
+            assert!(e.set_premultiplied(false).is_err());
+            assert!(e.push_frame(&color(i), Some(&alpha(i)), 2).is_err());
+            let mut bad = depth(i);
+            bad.bytes.truncate(1);
+            assert!(
+                e.push_frame_with_depth(&color(i), Some(&alpha(i)), Some(&bad), 2)
+                    .is_err()
+            );
+        }
+        e.push_frame_with_depth(
+            &color(i),
+            Some(&alpha(i)),
+            Some(&depth(i)),
+            u32::from(i) + 12,
+        )
+        .unwrap();
+    }
+    let bytes = e.finish().unwrap();
+    let cover = crate::decode_planar_with_alpha(&bytes).unwrap();
+    assert!(!cover.premultiplied);
+    assert!(cover.color.bytes == poster.color.bytes && cover.alpha == poster.alpha);
+    let d = SequenceDecoder::with_playback(&bytes, 1, 2).unwrap();
+    assert!(d.track().is_premultiplied());
+    let mut c = d.into_cursor();
+    for i in (0..22).rev() {
+        let f = c.seek_frame(i).unwrap();
+        let rank = (i % 11) as u8;
+        assert!(f.premultiplied);
+        assert!(f.image.bytes == color(rank).bytes);
+        assert!(f.alpha.unwrap().bytes == alpha(rank).bytes);
+        assert!(f.depth.unwrap().bytes == depth(rank).bytes);
+        assert_eq!(f.duration, 12 + u32::from(rank));
+    }
+}
+
+#[test]
+fn premultiplied_cover_is_independent_of_a_depth_only_animation() {
+    let mut e = SequenceEncoder::new(lossless()).unwrap();
+    let poster = crate::AlphaImage {
+        color: plane(64, 64, Format::I420, 1),
+        alpha: plane(64, 64, Format::I400, 4).bytes,
+        alpha_bit_depth: 8,
+        premultiplied: true,
+    };
+    e.set_cover_with_alpha(&poster, EncodeMode::Lossless)
+        .unwrap();
+    let z = plane(64, 64, Format::I400p10, 2);
+    let color = plane(64, 64, Format::I420, 3);
+    e.push_frame_with_depth(&color, None, Some(&z), 11).unwrap();
+    let file = e.finish().unwrap();
+    let still = crate::decode_planar_with_alpha(&file).unwrap();
+    assert!(still.premultiplied && still.alpha == poster.alpha);
+    let mut d = SequenceDecoder::new(&file).unwrap();
+    let f = d.next().unwrap().unwrap();
+    assert!(f.alpha.is_none() && !f.premultiplied && f.depth.unwrap().bytes == z.bytes);
+    assert!(d.next().is_none());
+}
+
+#[cfg(not(heif_av1))]
+#[test]
+fn lossless_low_delay_single_ctu_preserves_premultiplied_luma() {
+    let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
+        keyframe_interval: 4,
+        ..lossless()
+    })
+    .unwrap();
+    encoder.set_premultiplied(true).unwrap();
+    let mut expected = Vec::new();
+    for (i, dt) in [40, 40, 17, 83, 31, 31, 31, 20, 41].into_iter().enumerate() {
+        let mut color = plane(64, 64, Format::I420p10, 0);
+        let mut alpha = plane(64, 64, Format::I400p10, 0);
+        for (j, sample) in color.bytes.chunks_exact_mut(2).enumerate() {
+            let a = (j * 17 + i * 59) & 1023;
+            let y = if j < 4096 {
+                alpha.bytes[2 * j..2 * j + 2].copy_from_slice(&(a as u16).to_le_bytes());
+                (((j * 7 + i * 37 + j / 64) & 1023) * a + 511) / 1023
+            } else {
+                512
+            };
+            sample.copy_from_slice(&(y as u16).to_le_bytes());
+        }
+        encoder.push_frame(&color, Some(&alpha), dt).unwrap();
+        expected.push((color, alpha));
+    }
+    let file = encoder.finish().unwrap();
+    let mut decoder = SequenceDecoder::new(&file).unwrap();
+    for (color, alpha) in expected {
+        let f = decoder.next().unwrap().unwrap();
+        assert!(f.image.bytes == color.bytes);
+        assert!(f.alpha.unwrap().bytes == alpha.bytes);
+    }
+    assert!(decoder.next().is_none());
+}

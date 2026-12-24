@@ -20,6 +20,8 @@ pub struct SequenceFrame {
     pub pts: u64,
     pub duration: u32,
     pub image: PlanarImage,
+    /// True when the stored image is already associated with this frame’s Alpha.
+    pub premultiplied: bool,
     /// Native monochrome codes. The bitstream's range is preserved.
     pub alpha: Option<PlanarImage>,
     /// Synchronized native depth samples, independent of alpha.
@@ -275,6 +277,7 @@ impl<'a> SequenceDecoder<'a> {
             .map(|(ctx, track)| ctx.decode(track, sample_index, sample_end))
             .transpose()?;
         Ok(SequenceFrame {
+            premultiplied: self.track.is_premultiplied(),
             play_index: self.play_index,
             index,
             sample_index,

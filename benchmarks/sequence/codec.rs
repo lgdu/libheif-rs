@@ -65,6 +65,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         _ => panic!("unsupported depth"),
     };
     let (color, mono) = formats(&args[4]);
+    if args[1].starts_with("aux-") {return auxiliary(args,color,mono);}
     if args[1] == "cover" {
         let image = codec::decode_planar(&std::fs::read(path)?)?;
         assert_eq!((image.width, image.height, image.format), (128, 64, color));

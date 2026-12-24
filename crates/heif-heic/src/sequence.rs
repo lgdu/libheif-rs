@@ -19,6 +19,8 @@ pub struct SequenceFrame {
     pub pts: u64,
     pub duration: u32,
     pub image: PlanarImage,
+    /// True when the stored image is already associated with this frame’s Alpha.
+    pub premultiplied: bool,
     /// Native monochrome opacity. No range expansion is applied.
     pub alpha: Option<PlanarImage>,
     /// Synchronized depth samples, independent of opacity.
@@ -152,6 +154,7 @@ impl<'a> SequenceDecoder<'a> {
             .map(|(stream, t)| stream.decode(t, index, start))
             .transpose()?;
         Ok(SequenceFrame {
+            premultiplied: self.track.is_premultiplied(),
             index,
             play_index: self.play,
             sample_index: timing.sample_index,

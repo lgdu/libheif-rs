@@ -713,10 +713,41 @@ For HEIC, change the import to `heif_heic`. With this clock the two frames
 last 40 and 80 ms and the full animation plays twice. Pass `Some(&mask)`
 on every frame for straight, monochrome alpha. Its bit depth may differ
 from the picture's. Dimensions and each track's format must stay fixed.
-Use `keyframe_interval: 1` for independent frames. Both codecs accept an
-optional opaque primary still via `set_cover` before the first frame.
-Its dimensions, bit depth and quality can differ from the movie. Read the
-still with `decode_planar` and the animation with `SequenceDecoder`.
+Use `keyframe_interval: 1` for independent frames. Add a still before
+the first frame via `set_cover`, `set_cover_with_alpha` or `set_encoded_cover`.
+The last method accepts a same-codec still from this library, including
+a Grid, identity or overlay graph. Its size, depth and alpha association
+are independent of the movie. Read the still with the usual image APIs.
+
+For already premultiplied frames, call `set_premultiplied(true)` before
+the first frame. Pass a matching monochrome mask on every frame. The
+encoder preserves the supplied samples. `push_frame_with_depth` adds
+an optional lossless monochrome plane of the same size, even without
+alpha. Color, alpha and depth may each have a different bit depth.
+
+```rust
+use heif_avif::{AlphaImage, EncodeError, PlanarImage, EncodeMode, SequenceEncoder};
+
+fn animation(
+    poster: &AlphaImage,
+    frames: &[(PlanarImage, PlanarImage, PlanarImage, u32)],
+) -> Result<Vec<u8>, EncodeError> {
+    let mut encoder = SequenceEncoder::new(Default::default())?;
+    encoder.set_cover_with_alpha(poster, EncodeMode::Lossless)?;
+    encoder.set_premultiplied(true)?;
+    for (color, alpha, depth, ticks) in frames {
+        encoder.push_frame_with_depth(color, Some(alpha), Some(depth), *ticks)?;
+    }
+    encoder.finish()
+}
+```
+
+Read `SequenceFrame.premultiplied` and `SequenceFrame.depth` on playback.
+In [160 two-way tests](docs/sequence-auxiliary.zh-CN.md) both readers
+returned the same cover pixels, frame samples and durations. libheif
+1.23.7 exposes `prem` as a track reference but leaves the decoded frame
+flag unset. Its public API can read depth tracks but cannot create them
+directly. Eight upstream HEIC encodes changed some 10-bit alpha samples.
 
 For HEIC with B pictures, keep calling `push_frame` in display order.
 The encoder writes the actual decode order and signed `ctts` offsets.
@@ -954,6 +985,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[HEIC 和 AVIF 动画封面与辅助轨](docs/sequence-auxiliary.zh-CN.md)支持透明及派生图封面、预乘标记和独立深度轨。160 份直接互读文件的封面、1,440 帧像素和时长两端一致。原版读取预乘动画需查询 `prem` 轨道引用，直接写深度轨受公开 API 限制。
 
 [HEIC 开放 GOP、分层 B 帧与 `ctts` v0](docs/sequence-open-gop.zh-CN.md)覆盖 80 份文件。Rust 和 FFmpeg 的 1,416 帧完整一致。原版读完 40 份非分层文件，读取 40 份分层文件时共缺 60 帧。面向 libheif 1.23.7 播放时建议关闭 B 金字塔，循环动画保留默认的 `ctts` v1。
 

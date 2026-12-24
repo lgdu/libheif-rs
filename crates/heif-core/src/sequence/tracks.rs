@@ -124,6 +124,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
     let (mut color, mut alpha, mut depth) = (None, None, None);
     let mut thumbnail = None;
     let mut thumbnail_of = None;
+    let mut prem = None;
     let mut longest = 0;
     for entry in Boxes::new(moov) {
         let b = entry?;
@@ -175,6 +176,15 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         let table = required(minf, b"stbl")?;
         let mut desc = description::<E>(table_required(table, b"stsd")?, width, height)?;
         let mut refs = optional(trak, b"tref")?;
+        // prem runs from picture to Alpha, opposite to the auxl link.
+        if let (b"pict", Some(data)) = (&handler_type, refs) {
+            if optional(data, b"prem")?.is_some() {
+                let mut target = Reader(only(data, b"prem")?);
+                prem = Some(target.uint(4)? as u32);
+                target.end()?;
+                refs = None;
+            }
+        }
         // A burst can carry another pict track referencing the main one via
         // thmb. Keep its index separate from synchronized decode dependencies.
         let is_thumbnail = &E::KIND == b"hvc1" && &handler_type == b"pict" && refs.is_some();
@@ -226,6 +236,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             composition,
             alpha: None,
             depth: None,
+            premultiplied: false,
             thumbnail: None,
             audio_ids: Vec::new(),
         });
@@ -255,6 +266,12 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Invalid("thumbnail reference or timing"));
         }
         picture.thumbnail = Some(Box::new(t));
+    }
+    if let Some(id) = prem {
+        if alpha.as_ref().map(|t| t.id) != Some(id) {
+            return Err(Error::Invalid("prem reference must target the Alpha track"));
+        }
+        picture.premultiplied = true;
     }
     picture.alpha = alpha.map(Box::new);
     picture.depth = depth.map(Box::new);

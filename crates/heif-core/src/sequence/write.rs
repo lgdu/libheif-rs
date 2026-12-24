@@ -34,7 +34,7 @@ impl SequenceConfig<'_> {
         }
     }
 
-    fn check(self, alpha: bool) -> Result<usize> {
+    fn check(self, auxiliary: bool) -> Result<usize> {
         let (kind, bytes) = match self {
             Self::Avif(data) => (b"av1C", data),
             Self::Heic(data) => (b"hvcC", data),
@@ -52,8 +52,8 @@ impl SequenceConfig<'_> {
             Self::Avif(_) => Av1Entry::parse_entry(&config.0)?.monochrome(),
             Self::Heic(_) => HevcEntry::parse_entry(&config.0)?.monochrome(),
         };
-        if alpha && !mono {
-            return Err(Error::Invalid("non-monochrome Alpha"));
+        if auxiliary && !mono {
+            return Err(Error::Invalid("non-monochrome auxiliary"));
         }
         Ok(bytes.len())
     }
@@ -83,6 +83,8 @@ pub struct SequenceWriter {
     durations: Vec<u32>,
     picture: Vec<Chunk>,
     alpha: Vec<Chunk>,
+    depth: Vec<Chunk>,
+    premultiplied: bool,
 }
 
 impl SequenceWriter {
@@ -115,6 +117,8 @@ impl SequenceWriter {
             durations: Vec::new(),
             picture: Vec::new(),
             alpha: Vec::new(),
+            depth: Vec::new(),
+            premultiplied: false,
         })
     }
 
@@ -124,17 +128,25 @@ impl SequenceWriter {
         self.ctts = version;
     }
 
-    /// Add an independent primary still before the first sample on either
-    /// track. Accepts a single opaque file from [crate::SingleImage] with
+    /// Add an independent primary still before the first sample on any
+    /// track. Accepts this crate’s coded, transparent or derived stills with
     /// the same codec. Its dimensions and bit depth can differ from the movie.
     pub fn set_cover(&mut self, file: &[u8]) -> Result<()> {
-        if self.cover_av1.is_some() || !self.picture.is_empty() || !self.alpha.is_empty() {
+        self.set_prepared_cover(crate::SequenceCover::parse(file)?)
+    }
+
+    /// Attach a previously checked still without another data copy.
+    pub fn set_prepared_cover(&mut self, cover: crate::SequenceCover) -> Result<()> {
+        if self.cover_av1.is_some()
+            || !self.picture.is_empty()
+            || !self.alpha.is_empty()
+            || !self.depth.is_empty()
+        {
             return Err(Error::Invalid("cover must precede samples"));
         }
-        let (out, mdat, av1) = crate::pair::sequence_cover(file)?;
-        self.out = Writer(out);
-        self.mdat = mdat;
-        self.cover_av1 = Some(av1);
+        self.out = Writer(cover.bytes);
+        self.mdat = cover.mdat;
+        self.cover_av1 = Some(cover.av1);
         Ok(())
     }
 
@@ -186,14 +198,43 @@ impl SequenceWriter {
         append(&mut self.out, &mut self.alpha, bytes, sync, display)
     }
 
+    /// Associate the picture with its Alpha track using a `prem` reference.
+    /// Samples must already be premultiplied. No arithmetic is performed.
+    pub fn set_premultiplied(&mut self, value: bool) {
+        self.premultiplied = value;
+    }
+
+    /// Append an aligned monochrome depth sample in display order.
+    pub fn push_depth(&mut self, bytes: &[u8], sync: bool) -> Result<()> {
+        self.push_depth_at(bytes, sync, self.depth.len())
+    }
+
+    /// Append depth in decode order, using the picture's display time grid.
+    pub fn push_depth_at(&mut self, bytes: &[u8], sync: bool, display: usize) -> Result<()> {
+        append(&mut self.out, &mut self.depth, bytes, sync, display)
+    }
+
     /// Finalize a single mdat and its movie index. The output is bounded by
     /// 32-bit chunk offsets. Long clocks use version 1 duration fields.
     pub fn finish(
-        mut self,
+        self,
         picture: SequenceConfig<'_>,
         alpha: Option<SequenceConfig<'_>>,
     ) -> Result<Vec<u8>> {
+        self.finish_with_depth(picture, alpha, None)
+    }
+
+    /// Finish a movie with optional independent monochrome Alpha and depth tracks.
+    pub fn finish_with_depth(
+        mut self,
+        picture: SequenceConfig<'_>,
+        alpha: Option<SequenceConfig<'_>>,
+        depth: Option<SequenceConfig<'_>>,
+    ) -> Result<Vec<u8>> {
         if self.picture.is_empty()
+            || self.premultiplied && alpha.is_none()
+            || depth.is_some() != !self.depth.is_empty()
+            || (depth.is_some() && self.picture.len() != self.depth.len())
             || self.picture.len() != self.durations.len()
             || alpha.is_some() != !self.alpha.is_empty()
             || (alpha.is_some() && self.picture.len() != self.alpha.len())
@@ -207,7 +248,7 @@ impl SequenceWriter {
             return Err(Error::Invalid("cover codec"));
         }
         let mut config_bytes = picture.check(false)?;
-        if let Some(a) = alpha {
+        for a in [alpha, depth].into_iter().flatten() {
             if std::mem::discriminant(&a) != std::mem::discriminant(&picture) {
                 return Err(Error::Unsupported("mixed sequence codecs"));
             }
@@ -228,7 +269,8 @@ impl SequenceWriter {
         out.end(self.mdat);
 
         // stts, stsz, stco and stss, plus at most one ctts run per reordered sample.
-        let bound = 4096 + config_bytes + 28 * (self.picture.len() + self.alpha.len());
+        let bound =
+            4096 + config_bytes + 28 * (self.picture.len() + self.alpha.len() + self.depth.len());
         out.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
         let movie = out.start(b"moov");
         let mvhd = out.start(b"mvhd");
@@ -237,7 +279,15 @@ impl SequenceWriter {
         matrix(out);
         words(
             out,
-            &[0, 0, 0, 0, 0, 0, if alpha.is_some() { 3 } else { 2 }],
+            &[
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2 + u32::from(alpha.is_some()) + u32::from(depth.is_some()),
+            ],
         );
         out.end(mvhd);
         let info = Movie {
@@ -250,9 +300,24 @@ impl SequenceWriter {
             color: self.color,
             durations: &self.durations,
         };
-        info.track(out, 1, picture, &self.picture)?;
+        info.track(
+            out,
+            1,
+            picture,
+            &self.picture,
+            Role::Picture(self.premultiplied),
+        )?;
         if let Some(config) = alpha {
-            info.track(out, 2, config, &self.alpha)?;
+            info.track(out, 2, config, &self.alpha, Role::Alpha)?;
+        }
+        if let Some(config) = depth {
+            info.track(
+                out,
+                2 + u32::from(alpha.is_some()),
+                config,
+                &self.depth,
+                Role::Depth,
+            )?;
         }
         out.end(movie);
         if out.0.len() > u32::MAX as usize {
@@ -334,6 +399,13 @@ struct Movie<'a> {
     durations: &'a [u32],
 }
 
+#[derive(Clone, Copy)]
+enum Role {
+    Picture(bool),
+    Alpha,
+    Depth,
+}
+
 impl Movie<'_> {
     fn track(
         &self,
@@ -341,8 +413,8 @@ impl Movie<'_> {
         id: u32,
         config: SequenceConfig<'_>,
         chunks: &[Chunk],
+        role: Role,
     ) -> Result<()> {
-        let alpha = id == 2;
         let (start, offsets) = composition_offsets(self.durations, chunks, config, self.ctts)?;
         let trak = out.start(b"trak");
         let tkhd = out.start(b"tkhd");
@@ -367,9 +439,12 @@ impl Movie<'_> {
             out.end(elst);
             out.end(edts);
         }
-        if alpha {
+        if !matches!(role, Role::Picture(false)) {
             let tref = out.start(b"tref");
-            out.leaf(b"auxl", &1u32.to_be_bytes());
+            match role {
+                Role::Picture(_) => out.leaf(b"prem", &2u32.to_be_bytes()),
+                _ => out.leaf(b"auxl", &1u32.to_be_bytes()),
+            }
             out.end(tref);
         }
         let mdia = out.start(b"mdia");
@@ -380,7 +455,11 @@ impl Movie<'_> {
         let hdlr = out.start(b"hdlr");
         words(out, &[0, 0]);
         out.0
-            .extend_from_slice(if alpha { b"auxv" } else { b"pict" });
+            .extend_from_slice(if matches!(role, Role::Picture(_)) {
+                b"pict"
+            } else {
+                b"auxv"
+            });
         out.0.extend_from_slice(&[0; 13]);
         out.end(hdlr);
         let minf = out.start(b"minf");
@@ -394,7 +473,7 @@ impl Movie<'_> {
         out.end(dref);
         out.end(dinf);
         let stbl = out.start(b"stbl");
-        self.description(out, config, alpha);
+        self.description(out, config, role);
         timing_runs(out, b"stts", 0, self.durations);
         if !offsets.is_empty() {
             timing_runs(
@@ -411,7 +490,7 @@ impl Movie<'_> {
         Ok(())
     }
 
-    fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, alpha: bool) {
+    fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {
         let stsd = out.start(b"stsd");
         words(out, &[0, 1]);
         let (kind, record, bytes) = match config {
@@ -428,7 +507,12 @@ impl Movie<'_> {
         out.u16(24);
         out.u16(u16::MAX);
         out.leaf(record, bytes);
-        if alpha {
+        if matches!(role, Role::Depth) {
+            out.leaf(
+                b"auxi",
+                b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:depth\0",
+            );
+        } else if matches!(role, Role::Alpha) {
             out.leaf(
                 b"auxi",
                 b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0",

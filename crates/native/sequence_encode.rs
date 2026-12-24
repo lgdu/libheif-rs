@@ -3,7 +3,9 @@
 //! owns all timing, layout checks, sample descriptions and BMFF output.
 use super::{EncodeError, mux};
 use crate::{EncodeMode, Format, PlanarImage};
-use heif_core::{CttsVersion, ItemError, Nclx, SequenceConfig, SequencePlays, SequenceWriter};
+use heif_core::{
+    CttsVersion, ItemError, Nclx, SequenceConfig, SequenceCover, SequencePlays, SequenceWriter,
+};
 use heif_pixels::{PixelError, prepare_planar};
 use std::{
     borrow::Cow,
@@ -53,7 +55,7 @@ pub struct HevcGopOptions {
     pub ctts_version: CttsVersion,
 }
 
-/// Encode one non-fragmented image sequence with optional straight Alpha.
+/// Encode one non-fragmented image sequence with optional Alpha and depth.
 /// The first frame fixes dimensions, per-track format and color signaling.
 /// Subsequent calls need only keep their input alive during `push_frame`.
 /// A native coding error terminates this encoder. Layout errors can be fixed
@@ -64,7 +66,8 @@ pub struct HevcGopOptions {
 pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
     gop: HevcGopOptions,
-    cover: Option<Vec<u8>>,
+    cover: Option<SequenceCover>,
+    premultiplied: bool,
     state: Option<State>,
     failed: bool,
 }
@@ -73,6 +76,7 @@ struct State {
     writer: SequenceWriter,
     picture: Track,
     alpha: Option<Track>,
+    depth: Option<Track>,
     durations: Vec<u32>,
 }
 
@@ -99,6 +103,7 @@ impl SequenceEncoder {
             options,
             gop: HevcGopOptions::default(),
             cover: None,
+            premultiplied: false,
             state: None,
             failed: false,
         })
@@ -155,11 +160,57 @@ impl SequenceEncoder {
         if self.state.is_some() || self.cover.is_some() {
             return Err(EncodeError::Invalid("cover must precede frames"));
         }
-        self.cover = Some(super::encode_planar_with_threads(
+        self.set_encoded_cover(&super::encode_planar_with_threads(
             image,
             mode,
             self.options.threads,
-        )?);
+        )?)
+    }
+
+    /// Encode an independent transparent still. Its Alpha association is
+    /// independent of the movie. Input pixels are stored as supplied.
+    pub fn set_cover_with_alpha(
+        &mut self,
+        image: &crate::AlphaImage,
+        mode: EncodeMode,
+    ) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.cover.is_some() {
+            return Err(EncodeError::Invalid("cover must precede frames"));
+        }
+        self.set_encoded_cover(&crate::encode_planar_with_alpha_depth(
+            &image.color,
+            &image.alpha,
+            image.alpha_bit_depth,
+            crate::AlphaOptions {
+                color: mode,
+                alpha: self.options.alpha,
+                premultiplied: image.premultiplied,
+                threads: Some(self.options.threads),
+            },
+        )?)
+    }
+
+    /// Attach a same-codec still from this crate, including grid, identity
+    /// and overlay graphs. This preserves the compressed data and item links.
+    pub fn set_encoded_cover(&mut self, file: &[u8]) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.cover.is_some() {
+            return Err(EncodeError::Invalid("cover must precede frames"));
+        }
+        let cover = SequenceCover::parse(file).map_err(container)?;
+        if cover.is_avif() != cfg!(heif_av1) {
+            return Err(EncodeError::Invalid("cover codec"));
+        }
+        self.cover = Some(cover);
+        Ok(())
+    }
+
+    /// Signal already premultiplied color. Requires Alpha on every frame.
+    /// Call before encoding the first frame. Does not alter sample values.
+    pub fn set_premultiplied(&mut self, value: bool) -> Result<(), EncodeError> {
+        if self.state.is_some() {
+            return Err(EncodeError::Invalid("association must precede frames"));
+        }
+        self.premultiplied = value;
         Ok(())
     }
 
@@ -172,29 +223,53 @@ impl SequenceEncoder {
         alpha: Option<&PlanarImage>,
         duration: u32,
     ) -> Result<(), EncodeError> {
+        self.push_frame_with_depth(image, alpha, None, duration)
+    }
+
+    /// Supply an independent, lossless I400 depth plane at the image size.
+    /// Its bit depth may differ from color and Alpha. Each plane's layout
+    /// and presence remain fixed for the entire sequence.
+    pub fn push_frame_with_depth(
+        &mut self,
+        image: &PlanarImage,
+        alpha: Option<&PlanarImage>,
+        depth: Option<&PlanarImage>,
+        duration: u32,
+    ) -> Result<(), EncodeError> {
         use EncodeError::Invalid;
         if self.failed {
             return Err(EncodeError::Codec);
+        }
+        if self.premultiplied && alpha.is_none() {
+            return Err(Invalid("premultiplied sequence needs Alpha"));
         }
         if duration == 0 {
             return Err(Invalid("frame duration"));
         }
         let layout = Layout::new(image, false)?;
         let coverage = alpha.map(|a| Layout::new(a, true)).transpose()?;
+        let depth_layout = depth.map(|a| Layout::new(a, true)).transpose()?;
+        if depth_layout.is_some_and(|a| (a.width, a.height) != (layout.width, layout.height)) {
+            return Err(Invalid("depth dimensions"));
+        }
         if coverage.is_some_and(|a| (a.width, a.height) != (layout.width, layout.height)) {
             return Err(Invalid("Alpha dimensions"));
         }
         if let Some(s) = &self.state {
-            if s.picture.layout != layout || s.alpha.as_ref().map(|a| a.layout) != coverage {
+            if s.picture.layout != layout
+                || s.alpha.as_ref().map(|a| a.layout) != coverage
+                || s.depth.as_ref().map(|a| a.layout) != depth_layout
+            {
                 return Err(Invalid("sequence layout change"));
             }
             if s.durations.len() >= 1_000_000 {
                 return Err(EncodeError::Limit);
             }
         }
-        // Validate both buffers before either encoder can advance.
+        // Validate all buffers before any encoder can advance.
         let pixels = prepare(image)?;
         let mask = alpha.map(prepare).transpose()?;
+        let distances = depth.map(prepare).transpose()?;
         if self.state.is_none() {
             let mut writer = SequenceWriter::new(
                 layout.width as u16,
@@ -205,18 +280,21 @@ impl SequenceEncoder {
             )
             .map_err(container)?;
             writer.set_ctts_version(self.gop.ctts_version);
-            if let Some(cover) = &self.cover {
-                writer.set_cover(cover).map_err(container)?;
+            writer.set_premultiplied(self.premultiplied);
+            let track = |layout, role| Track::new(layout, self.options, role, duration, self.gop);
+            let picture = track(layout, Role::Picture)?;
+            let alpha = coverage.map(|a| track(a, Role::Alpha)).transpose()?;
+            let depth = depth_layout.map(|a| track(a, Role::Depth)).transpose()?;
+            if let Some(cover) = self.cover.take() {
+                writer.set_prepared_cover(cover).map_err(container)?;
             }
             self.state = Some(State {
                 writer,
-                picture: Track::new(layout, self.options, false, duration, self.gop)?,
-                alpha: coverage
-                    .map(|a| Track::new(a, self.options, true, duration, self.gop))
-                    .transpose()?,
+                picture,
+                alpha,
+                depth,
                 durations: Vec::new(),
             });
-            self.cover = None;
         }
         let state = self.state.as_mut().unwrap();
         state
@@ -229,6 +307,9 @@ impl SequenceEncoder {
             .picture
             .send(Some(&pixels), &state.durations, &mut state.writer)?;
         if let (Some(track), Some(bytes)) = (&mut state.alpha, mask) {
+            track.send(Some(&bytes), &state.durations, &mut state.writer)?;
+        }
+        if let (Some(track), Some(bytes)) = (&mut state.depth, distances) {
             track.send(Some(&bytes), &state.durations, &mut state.writer)?;
         }
         self.failed = false;
@@ -246,11 +327,15 @@ impl SequenceEncoder {
         if let Some(a) = &mut state.alpha {
             a.drain(&state.durations, &mut state.writer)?;
         }
+        if let Some(d) = &mut state.depth {
+            d.drain(&state.durations, &mut state.writer)?;
+        }
         state
             .writer
-            .finish(
+            .finish_with_depth(
                 state.picture.config(),
                 state.alpha.as_ref().map(Track::config),
+                state.depth.as_ref().map(Track::config),
             )
             .map_err(container)
     }
@@ -411,10 +496,17 @@ impl Encoder {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Role {
+    Picture,
+    Alpha,
+    Depth,
+}
+
 struct Track {
     encoder: Encoder,
     layout: Layout,
-    alpha: bool,
+    role: Role,
     reorder: bool,
     config: Vec<u8>,
     received: usize,
@@ -424,11 +516,15 @@ impl Track {
     fn new(
         layout: Layout,
         o: SequenceEncodingOptions,
-        alpha: bool,
+        role: Role,
         first_duration: u32,
         gop: HevcGopOptions,
     ) -> Result<Self, EncodeError> {
-        let mode = if alpha { o.alpha } else { o.color };
+        let mode = match role {
+            Role::Picture => o.color,
+            Role::Alpha => o.alpha,
+            Role::Depth => EncodeMode::Lossless,
+        };
         let color = layout.color;
         let depth = layout.format.bit_depth();
         let c = Config {
@@ -478,7 +574,7 @@ impl Track {
         Ok(Self {
             encoder,
             layout,
-            alpha,
+            role,
             reorder: gop.b_frames != 0,
             config,
             received: 0,
@@ -521,10 +617,10 @@ impl Track {
         if self.received == 0 {
             self.config = mux::sequence_config(bytes, self.layout.format)?;
         }
-        if self.alpha {
-            writer.push_alpha_at(bytes, packet.sync != 0, display)
-        } else {
-            writer.push_sample_at(bytes, duration, packet.sync != 0, display)
+        match self.role {
+            Role::Picture => writer.push_sample_at(bytes, duration, packet.sync != 0, display),
+            Role::Alpha => writer.push_alpha_at(bytes, packet.sync != 0, display),
+            Role::Depth => writer.push_depth_at(bytes, packet.sync != 0, display),
         }
         .map_err(container)?;
         self.received += 1;

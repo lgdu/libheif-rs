@@ -652,23 +652,114 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     )
 }
 
-/// Rebuild the still prefix with sequence brands and recompute its absolute
-/// iloc offset. The sequence writer extends this same mdat with its samples.
-pub(crate) fn sequence_cover(file: &[u8]) -> Result<(Vec<u8>, usize, bool)> {
-    let source = Source::parse_for(file, true)?;
-    let mut brands = *b"    \0\0\0\0msf1isom    mif1    ";
-    brands[24..].copy_from_slice(&source.layout.ftyp[..4]);
-    let bytes = write_images(
-        &brands,
-        &source.kind,
-        1,
-        &[],
-        &[Image::new(&source)],
-        source.ipco.len(),
-        |out| out.extend_from_slice(source.ipco),
-    )?;
-    let mdat = bytes.len() - source.packet.len() - 8;
-    Ok((bytes, mdat, source.kind == *b"av01"))
+/// A validated still prefix with item offsets relocated for the movie brands.
+/// The movie writer appends its track samples to the same media box.
+pub struct SequenceCover {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) mdat: usize,
+    pub(crate) av1: bool,
+}
+
+impl SequenceCover {
+    /// Accept a single visible primary from this crate's still encoders. Keep
+    /// item IDs, properties, transforms, Alpha and derived inputs intact.
+    /// The compressed streams themselves are not decoded.
+    pub fn parse(file: &[u8]) -> Result<Self> {
+        if file.len() > MAX_BYTES {
+            return Err(Limit);
+        }
+        let mut src = Reader(file);
+        let brands = child(&mut src, b"ftyp")?;
+        let major = brands.get(..4).ok_or(Invalid("still brand"))?;
+        let av1 = match major {
+            b"avif" => true,
+            b"heic" | b"heix" => false,
+            _ => return Err(Unsupported("cover codec")),
+        };
+        let meta = child(&mut src, b"meta")?;
+        let media = child(&mut src, b"mdat")?;
+        src.end()?;
+        let index = crate::ImageIndex::parse(file)?;
+        let id = index.primary_id();
+        let codec = if av1 { b"av01" } else { b"hvc1" };
+        if index.top_level_images().count() != 1
+            || index.items().iter().any(|i| {
+                i.protected || (&i.kind != codec && !matches!(&i.kind, b"grid" | b"iden" | b"iovl"))
+            })
+        {
+            return Err(Unsupported("cover item layout"));
+        }
+        if index.item(id).is_some_and(|i| &i.kind == b"iovl") {
+            index.overlay_image(id)?;
+        } else {
+            index.derived_primary_graphs()?;
+        }
+
+        // Canonical item writers use one local extent per data-bearing
+        // item, with either a base offset or an absolute extent offset.
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(36 + 8 + meta.len() + 8 + media.len())
+            .map_err(|_| Limit)?;
+        atom(&mut bytes, b"ftyp", |out| {
+            out.extend_from_slice(b"    \0\0\0\0msf1isom    mif1");
+            out.extend_from_slice(major);
+        });
+        let payload = bytes.len() + 8;
+        atom(&mut bytes, b"meta", |out| out.extend_from_slice(meta));
+        let mdat = bytes.len();
+        let mut iloc = None;
+        for b in Boxes::new(meta.get(4..).ok_or(Invalid("cover meta"))?) {
+            let b = b?;
+            if &b.kind == b"iloc" && iloc.replace(b).is_some() {
+                return Err(Invalid("duplicate cover locations"));
+            }
+        }
+        let b = iloc.ok_or(Invalid("missing cover locations"))?;
+        let begin = payload + 4 + b.payload_offset;
+        let mut r = Reader(b.payload);
+        expect(&mut r, &[0; 4])?;
+        let base = match r.uint(2)? {
+            0x4440 => true,
+            0x4400 => false,
+            _ => return Err(Unsupported("cover offsets")),
+        };
+        let count = r.uint(2)?;
+        let old_start = file.len() - media.len();
+        let mut offset = old_start;
+        for _ in 0..count {
+            r.take(2)?;
+            expect(&mut r, &[0, 0])?;
+            if !base {
+                expect(&mut r, &[0, 1])?;
+            }
+            let pos = begin + b.payload.len() - r.0.len();
+            if r.uint(4)? != offset {
+                return Err(Invalid("cover media offset"));
+            }
+            bytes[pos..pos + 4]
+                .copy_from_slice(&((mdat + 8 + (offset - old_start)) as u32).to_be_bytes());
+            if base {
+                expect(&mut r, &[0, 1, 0, 0, 0, 0])?;
+            }
+            let len = r.uint(4)?;
+            if len == 0 || len > file.len() - offset {
+                return Err(Invalid("cover extent"));
+            }
+            offset += len;
+        }
+        r.end()?;
+        if offset != file.len() {
+            return Err(Invalid("unreferenced cover data"));
+        }
+        atom(&mut bytes, b"mdat", |out| out.extend_from_slice(media));
+        Ok(Self { bytes, mdat, av1 })
+    }
+
+    /// True for AVIF, false for HEIC.
+    pub fn is_avif(&self) -> bool {
+        self.av1
+    }
 }
 
 // The pair fast path and the general collection share the container writer.

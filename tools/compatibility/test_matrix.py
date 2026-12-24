@@ -988,6 +988,8 @@ class MatrixTests(unittest.TestCase):
         for name in ("HEIC B 帧写入", "动画独立封面", "序列编码", "原始样本", "轨道和时基"):
             row = features[name]
             expected = ("已实现", "差异复现") if name == "HEIC B 帧写入" else ("部分实现", "局部验证")
+            if name == "动画独立封面":
+                expected = ("已实现", "已验证")
             self.assertEqual((row.implementation, row.verification), expected)
             for path in ("docs/sequence-composition.csv", "docs/sequence-public-cover.csv",
                          "benchmarks/sequence/composition.py", "crates/heif-core/src/pair.rs"):
@@ -1069,6 +1071,36 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(bool(missing), r["b_pyramid"] == "1")
             if not missing:
                 self.assertEqual((r["alpha_mismatches"], r["duration_mismatches"]), ("0", "0"))
+
+    def test_sequence_covers_depth_and_premultiplication(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("动画独立封面", "序列编码", "轨道引用", "原始样本", "逐帧解码"):
+            self.assertIn("docs/sequence-auxiliary.csv", features[name].evidence.split())
+        with (ROOT / "docs/sequence-auxiliary.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(r["codec"], r["writer"], r["bits"], r["cover"], r["alpha"], r["depth"])
+                for r in rows}
+        self.assertEqual((len(keys), len(rows)), (166, 166))
+        direct = [r for r in rows if r["writer"] != "reference-retag"]
+        self.assertEqual(len(direct), 160)
+        self.assertEqual(sum(int(r["frames"]) for r in direct), 1440)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in direct), 5760)
+        self.assertEqual(sum(int(r["depth"]) for r in direct), 74)
+        self.assertEqual(sum(r["alpha"] == "premultiplied" for r in direct), 100)
+        self.assertEqual(sum(r["changed_source_bytes"] != "0" for r in direct), 8)
+        for r in rows:
+            self.assertEqual((r["cover_pixels"], r["movie_pixels_and_timing"]), ("exact", "exact"))
+            self.assertEqual((r["frames"], r["duration_ms"], r["rust_seeks"]), ("9", "334", "36"))
+            prem = r["alpha"] == "premultiplied"
+            self.assertEqual(r["prem_reference"], "exact" if prem else "")
+            self.assertEqual((r["rust_frame_prem"], r["libheif_frame_prem"]), (str(int(prem)), "0"))
+            self.assertEqual(r["depth_pixels"], "exact" if r["depth"] == "1" else "")
+            if r["writer"] == "rust":
+                self.assertEqual(r["changed_source_bytes"], "0")
+            if r["writer"] == "reference":
+                self.assertEqual(r["depth"], "0")
+            if r["writer"] == "reference-retag":
+                self.assertEqual((r["depth"], r["alpha"]), ("1", "absent"))
 
     def test_heic_open_gop_pyramid_limits_and_alpha(self):
         with (ROOT / "docs/sequence-pyramid-limits.csv").open() as f:

@@ -327,10 +327,10 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     uint32_t side = s->width < s->height ? s->width : s->height;
     p->maxCUSize = side < 32 ? 16 : side < 64 ? 32 : 64;
 #endif
-    // x265 4.1 can change right-edge samples in lossless B pictures
+    // x265 4.1 can change edge samples in lossless P and B pictures
     // exactly one CTU wide, including high-depth Alpha after an IDR.
     // Use two columns or, at the minimum CTU size, disable full-pel search.
-    if (s->b_frames && s->lossless && s->width == p->maxCUSize) {
+    if (s->keyint > 1 && s->lossless && s->width == p->maxCUSize) {
         if (p->maxCUSize > 16) p->maxCUSize /= 2;
         else p->searchRange = 0;
     }

@@ -58,7 +58,7 @@ def option_field(group, owner, name, text, origin):
         fields = {
             "gop_structure": "keyframe_interval 为 1 时逐帧独立，默认低延迟。HEIC 的 with_b_frames 默认闭合 GOP。SequenceEncoder::with_gop 可选开放 GOP、B 金字塔与 ctts v0/v1，最多连续 16 个 B 帧。AV1 缺任意重排",
             "keyframe_distance_max": "keyframe_interval 支持 1 至 1,000,000，默认 30。上游 0 表示未指定。同步表以真实编码器输出为准",
-            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略则只写主轨，序列中途不可更换布局",
+            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略后仍可有独立深度轨。set_premultiplied 要求每帧有 Alpha。序列中途不可更换布局",
             "output_nclx_profile": "SequenceEncoder 透传首帧 PlanarImage.source_color 到码流和 colr，后续帧保持一致。缺独立指定并转换到输出配置",
             "content_kind": "固定写 pict 图像序列和可选 auxv 透明轨，尚不能切换到视频轨或自动选择内容类型",
         }
@@ -330,7 +330,7 @@ def codecs(data):
                 if key in paths:
                     note, evidence = paths[key]
                     if direction == "编码":
-                        note += "。SequenceEncoder 支持全帧内与低延迟编码、独立 Alpha、静态封面和末帧排空"
+                        note += "。SequenceEncoder 支持全帧内与低延迟编码、独立 Alpha 与深度、透明或派生图封面和末帧排空"
                         if backend == "x265":
                             note += "。with_gop 选择 CRA 或 IDR、平坦或分层 B 帧、ctts v0 或 v1。原版 libde265 插件会漏交部分分层画面"
                     else:

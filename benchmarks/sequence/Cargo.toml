@@ -8,6 +8,7 @@ rust-version = "1.85"
 publish = false
 
 [dependencies]
+heif-core = { path = "../../crates/heif-core" }
 heif-pixels = { path = "../../crates/heif-pixels" }
 heif-avif = { path = "../../crates/heif-avif", features = ["encode"] }
 heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }

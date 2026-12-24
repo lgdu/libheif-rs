@@ -2,6 +2,8 @@
 // Both directions use only the public libheif sequence API.
 #include <libheif/heif.h>
 #include <libheif/heif_sequences.h>
+#include <libheif/heif_tiling.h>
+#include <vector>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -56,7 +58,7 @@ static auto get_encoder(heif_context* ctx, bool av1, int quality) {
 }
 
 static void encode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha,
-                   int interval, int plays, int quality, int b, int cover, bool open, bool pyramid) {
+                   int interval, int plays, int quality, int b, int cover, bool open, bool pyramid, bool prem = false, bool small_ctu = false) {
     if (cover) {
         auto still = get_encoder(ctx, av1, -1);
         heif_image* img = nullptr;
@@ -72,6 +74,7 @@ static void encode(heif_context* ctx, bool av1, const char* path, int depth, boo
     heif_context_set_number_of_sequence_repetitions(ctx, plays);
     auto encoder = get_encoder(ctx, av1, quality);
     auto* enc = encoder.get();
+    if (small_ctu) check(heif_encoder_set_parameter_string(enc, "x265:ctu", "32"));
     auto opts = own(heif_sequence_encoding_options_alloc(), heif_sequence_encoding_options_release);
     opts->gop_structure = interval == 1 ? heif_sequence_gop_structure_intra_only
                                         : heif_sequence_gop_structure_lowdelay;
@@ -102,7 +105,16 @@ static void encode(heif_context* ctx, bool av1, const char* path, int depth, boo
         auto frame = own(img, heif_image_release);
         planes(img, depth, alpha, true, size, size);
         heif_image_set_duration(img, dt);
+        if (prem) heif_image_set_premultiplied_alpha(img, 1);
         check(heif_track_encode_sequence_image(t, img, enc, opts.get()));
+    }
+    if (prem) {
+        if (heif_context_number_of_sequence_tracks(ctx) != 2)
+            throw std::runtime_error("missing automatic alpha track");
+        uint32_t ids[2];
+        heif_context_get_track_ids(ctx, ids);
+        auto a = own(heif_context_get_track(ctx, ids[ids[0] == heif_track_get_id(t)]), heif_track_release);
+        heif_track_add_reference_to_track(t, heif_fourcc('p','r','e','m'), a.get());
     }
     check(heif_track_encode_end_of_sequence(t, enc));
     check(heif_context_write_to_file(ctx, path));
@@ -159,6 +171,8 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
     throw std::runtime_error("extra frames");
 }
 
+#include "auxiliary.inc"
+
 int main(int argc, char** argv) try {
     if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
         throw std::runtime_error("expected read/write arguments");
@@ -170,7 +184,9 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if (argc == 5 && std::string(argv[1]) == "cover")
+        if (argc == 9 && (std::string(argv[1]) == "aux-read" || std::string(argv[1]) == "aux-write" || std::string(argv[1]) == "aux-ctu"))
+            auxiliary(ctx.get(), av1, argv, depth, std::stoi(argv[5]), std::stoi(argv[6]));
+        else if (argc == 5 && std::string(argv[1]) == "cover")
             read_cover(ctx.get(), av1, argv[3], depth);
         else if ((argc == 9 || argc == 11 || argc == 13) && std::string(argv[1]) == "write")
             encode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), std::stoi(argv[7]),

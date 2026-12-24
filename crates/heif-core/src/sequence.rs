@@ -70,6 +70,7 @@ pub struct VisualTrack<'a, Entry> {
     samples: Vec<SequenceSample<'a>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
+    premultiplied: bool,
     thumbnail: Option<Box<Self>>,
     audio_ids: Vec<u32>,
 }
@@ -149,6 +150,12 @@ impl<'a, E> VisualTrack<'a, E> {
     /// The monochrome coverage track, if present.
     pub fn alpha_track(&self) -> Option<&Self> {
         self.alpha.as_deref()
+    }
+
+    /// True for color samples associated with their Alpha by a validated `prem` reference.
+    /// Decoders return the stored samples without unpremultiplication.
+    pub fn is_premultiplied(&self) -> bool {
+        self.premultiplied
     }
 
     /// The independent depth track. Its samples are not opacity values.

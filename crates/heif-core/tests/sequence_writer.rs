@@ -286,3 +286,68 @@ fn standalone_cover_is_a_separate_item_and_never_counts_as_a_sample() {
     w.push_alpha(b"mask", true).unwrap();
     assert!(w.set_cover(&cover).is_err());
 }
+
+#[test]
+fn auxiliary_track_references_preserve_roles_and_reject_wrong_targets() {
+    let mut w = writer(SequencePlays::Finite(1));
+    w.set_premultiplied(true);
+    w.push_depth(b"distance", true).unwrap();
+    w.push_alpha(b"mask", true).unwrap();
+    w.push_sample(b"picture", 20, true).unwrap();
+    let file = w.finish_with_depth(AV1, Some(MONO), Some(MONO)).unwrap();
+    let track = AvifTrack::parse(&file).unwrap();
+    assert!(track.is_premultiplied());
+    assert_eq!(track.alpha_track().unwrap().samples()[0].bytes, b"mask");
+    assert_eq!(track.depth_track().unwrap().samples()[0].bytes, b"distance");
+    let pos = file.windows(4).position(|x| x == b"prem").unwrap() + 4;
+    for id in [0u32, 1, 3, 8] {
+        let mut bad = file.clone();
+        bad[pos..pos + 4].copy_from_slice(&id.to_be_bytes());
+        assert!(AvifTrack::parse(&bad).is_err());
+    }
+    let mut w = writer(SequencePlays::Finite(1));
+    w.push_depth(b"z", true).unwrap();
+    w.push_sample(b"p", 1, true).unwrap();
+    let file = w.finish_with_depth(AV1, None, Some(MONO)).unwrap();
+    let t = AvifTrack::parse(&file).unwrap();
+    assert_eq!(t.depth_track().unwrap().id, 2);
+    assert!(t.alpha_track().is_none() && !t.is_premultiplied());
+}
+
+#[test]
+fn missing_mismatched_or_untyped_auxiliary_tracks_fail() {
+    for (prem, n, cfg) in [
+        (true, 1, Some(MONO)),
+        (false, 2, Some(MONO)),
+        (false, 0, Some(MONO)),
+        (false, 1, None),
+        (false, 1, Some(AV1)),
+    ] {
+        let mut w = writer(SequencePlays::Finite(1));
+        w.set_premultiplied(prem);
+        w.push_sample(b"p", 1, true).unwrap();
+        for _ in 0..n {
+            w.push_depth(b"z", true).unwrap();
+        }
+        assert!(w.finish_with_depth(AV1, None, cfg).is_err());
+    }
+}
+
+#[test]
+fn cover_locations_are_local_and_cannot_extend_into_movie_packets() {
+    let cover = heif_core::SingleImage::Avif {
+        config: [0x81, 0, 12, 0],
+        packet: b"still",
+    }
+    .mux(16, 16)
+    .unwrap();
+    let pos = cover.windows(4).position(|x| x == b"iloc").unwrap();
+    for field in [pos + 16, pos + 26] {
+        let mut invalid = cover.clone();
+        invalid[field..field + 4].fill(0);
+        assert!(heif_core::SequenceCover::parse(&invalid).is_err());
+    }
+    let mut w = writer(SequencePlays::Finite(1));
+    w.push_depth(b"z", true).unwrap();
+    assert!(w.set_cover(&cover).is_err());
+}

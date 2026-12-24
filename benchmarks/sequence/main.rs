@@ -2,6 +2,7 @@
 mod avif {
     use heif_avif as codec;
     include!("codec.rs");
+    include!("auxiliary.rs");
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
@@ -15,6 +16,7 @@ mod avif {
 mod heic {
     use heif_heic as codec;
     include!("codec.rs");
+    include!("auxiliary.rs");
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
@@ -48,7 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if !matches!(
         (args.get(1).map(String::as_str), args.len()),
-        (Some("write"), 9 | 11 | 14)
+        (Some("aux-write" | "aux-read"), 9)
+            | (Some("write"), 9 | 11 | 14)
             | (Some("read"), 7 | 8)
             | (Some("transcode"), 5 | 6 | 9)
             | (Some("cover"), 5)

@@ -42,7 +42,7 @@ Rust 写出的 48 份动画均可由 libheif 1.23.7 完整读取。原版写出�
 - HEIC 的 `SequenceEncoder::with_b_frames(options, count)` 选择闭合 GOP。`count` 为 0 时维持低延迟，1 至 16 表示连续 B 帧上限，关键帧间隔至少为 `count + 2`。编码器按尾段实际长度收尾。`SequenceEncoder::new` 的默认行为保持不变。AVIF 继续使用全帧内或低延迟模式。
 - 两种格式用 `set_cover(&image, mode)` 在第一帧之前设置一次不透明封面，使用现有静态平面编码接口的颜色规则和独立的质量参数。使用 `decode_planar` 读取主图，使用 `SequenceDecoder` 读取动画。底层 `SequenceWriter::set_cover` 接受项目单图写入器生成的同编码独立文件。写入器重建 `ftyp`、`meta` 和 `iloc`，静态主图由 `pitm` 指定，压缩数据与动画共享 `mdat`，各自取独立区间。
 - 直接封装 HEVC 时，可按解码顺序调用 `push_sample_at` 和 `push_alpha_at`，分别指定从零开始的显示编号。画面时长跟随显示编号。每条轨的编号必须完整且唯一。拒绝混合编码、超出有符号 32 位范围的偏移和 HEVC 保留的 `−2³¹` 非输出标记。
-- [P10.10](sequence-open-gop.zh-CN.md) 已补齐开放 GOP、分层 B 帧和 `ctts` v0 写入。仍缺 AV1 独立重排表、透明或派生图封面、预乘和深度轨、任意编辑列表、音频及元数据轨。兼容 C ABI 另行跟踪。未设置编码耗时和内存门槛。
+- [P10.10](sequence-open-gop.zh-CN.md) 已补齐开放 GOP、分层 B 帧和 `ctts` v0 写入。[P10.11](sequence-auxiliary.zh-CN.md) 已支持透明和派生图封面、预乘 Alpha 与深度轨。仍缺 AV1 独立重排表、任意编辑列表、音频及元数据轨。兼容 C ABI 另行跟踪。未设置编码耗时和内存门槛。
 
 ## 编码器设置与复跑
 
