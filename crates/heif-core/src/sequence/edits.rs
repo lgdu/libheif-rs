@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    AvifSample, AvifTrack, Error, MAX_SAMPLES, Reader, Result, SequencePlays, optional, required,
-    ticks,
+    Error, MAX_SAMPLES, Reader, Result, SequencePlays, SequenceSample, VisualTrack, optional,
+    required, ticks,
 };
 
 /// One displayed frame in a single presentation, in picture media ticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AvifFrameTiming {
-    /// Index in [AvifTrack::samples]. Edits may select a sample more than once.
+pub struct SequenceFrameTiming {
+    /// Index in [VisualTrack::samples]. Edits may select a sample more than once.
     pub sample_index: usize,
     /// Exclusive sample limit for decoder read-ahead in this edit.
     pub sample_end: usize,
@@ -35,7 +35,12 @@ pub(super) struct Presentation {
 }
 
 impl Presentation {
-    fn append(&mut self, samples: &[AvifSample<'_>], start: Option<u64>, len: u64) -> Result<()> {
+    fn append(
+        &mut self,
+        samples: &[SequenceSample<'_>],
+        start: Option<u64>,
+        len: u64,
+    ) -> Result<()> {
         let pts = self.duration;
         self.duration = pts.checked_add(len).ok_or(Error::Limit)?;
         let Some(start) = start else {
@@ -74,7 +79,7 @@ impl Presentation {
     }
 }
 
-impl AvifTrack<'_> {
+impl<E> VisualTrack<'_, E> {
     /// Duration of one edited pass, including gaps, in media ticks.
     pub fn presentation_duration(&self) -> u64 {
         self.presentation.duration
@@ -87,7 +92,7 @@ impl AvifTrack<'_> {
 
     /// Project a pass-local display index onto the original media samples.
     /// A cut through a sample clips its timing without changing its pixels.
-    pub fn frame_timing(&self, index: usize) -> Option<AvifFrameTiming> {
+    pub fn frame_timing(&self, index: usize) -> Option<SequenceFrameTiming> {
         if index >= self.frame_count() {
             return None;
         }
@@ -97,7 +102,7 @@ impl AvifTrack<'_> {
         let s = self.samples[sample_index];
         let start = s.pts.max(run.start);
         let end = (s.pts + u64::from(s.duration)).min(run.end);
-        Some(AvifFrameTiming {
+        Some(SequenceFrameTiming {
             sample_index,
             sample_end: run.sample_end,
             pts: run.pts + (start - run.start),
@@ -125,7 +130,7 @@ pub(super) fn playback(
     movie_scale: u32,
     scale: u32,
     duration: u64,
-    samples: &[AvifSample<'_>],
+    samples: &[SequenceSample<'_>],
 ) -> Result<(SequencePlays, Presentation)> {
     let movie = u128::from(movie_scale);
     let media = u128::from(scale);

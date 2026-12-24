@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Non-fragmented AVIF media timeline, independent of the still-image meta box.
+//! Non-fragmented AVIF and HEIC timelines, independent of the still-image meta box.
 use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
 mod edits;
+mod hevc;
 mod packets;
 mod tracks;
-pub use edits::AvifFrameTiming;
-pub use tracks::{AvifTrackKind, SequencePlays};
+pub use edits::SequenceFrameTiming;
+pub use hevc::{HeicTrack, HevcEntry};
+pub use tracks::{SequencePlays, SequenceTrackKind};
 
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;
@@ -17,19 +19,28 @@ const MAX_PACKET: usize = 256 << 20;
 /// media ticks. The sync flag is the container's declaration. A tiled frame
 /// can span two samples. See [AvifTrack::decoder_input] for AV1 packetization.
 #[derive(Clone, Copy, Debug)]
-pub struct AvifSample<'a> {
+pub struct SequenceSample<'a> {
     pub bytes: &'a [u8],
     pub pts: u64,
     pub duration: u32,
     pub is_sync: bool,
 }
 
-/// One enabled, self-contained AV1 visual track. The movie and track use
-/// distinct clocks. Use `timescale` for sample PTS and duration.
+/// Validated AV1 sample description of an AVIF animation.
 #[derive(Debug)]
-pub struct AvifTrack<'a> {
+pub struct Av1Entry<'a> {
+    pub av1_config: &'a [u8],
+}
+
+/// One enabled, self-contained AV1 visual track.
+pub type AvifTrack<'a> = VisualTrack<'a, Av1Entry<'a>>;
+
+/// A visual timeline with a single codec-specific sample description.
+/// Movie and track clocks are distinct. Use `timescale` for media timestamps.
+#[derive(Debug)]
+pub struct VisualTrack<'a, Entry> {
     pub id: u32,
-    pub kind: AvifTrackKind,
+    pub kind: SequenceTrackKind,
     /// Number of full passes, including the initial one.
     pub plays: SequencePlays,
     /// Presentation length in movie ticks, including repetitions.
@@ -44,13 +55,45 @@ pub struct AvifTrack<'a> {
     pub timescale: u32,
     /// Physical media duration before any edits, in media ticks.
     pub duration: u64,
-    pub av1_config: &'a [u8],
+    entry: Entry,
     pub color: Option<Nclx>,
     presentation: edits::Presentation,
-    samples: Vec<AvifSample<'a>>,
+    samples: Vec<SequenceSample<'a>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
     audio_ids: Vec<u32>,
+}
+
+// Preserve direct read access to track.av1_config and expose only
+// configuration fields that actually belong to this track's codec.
+impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
+    type Target = Entry;
+    fn deref(&self) -> &Entry {
+        &self.entry
+    }
+}
+
+trait SampleEntry<'a>: Sized {
+    const KIND: [u8; 4];
+    fn parse_entry(boxes: &'a [u8]) -> Result<Self>;
+    fn monochrome(&self) -> bool;
+}
+
+impl<'a> SampleEntry<'a> for Av1Entry<'a> {
+    const KIND: [u8; 4] = *b"av01";
+
+    fn parse_entry(boxes: &'a [u8]) -> Result<Self> {
+        let config = required(boxes, b"av1C")?;
+        if config.len() < 4 || config[0] != 0x81 || config.len() > MAX_PACKET {
+            return Err(Error::Invalid("track av1C"));
+        }
+        config_obus(&config[4..])?;
+        Ok(Self { av1_config: config })
+    }
+
+    fn monochrome(&self) -> bool {
+        self.av1_config[2] & 0x10 != 0
+    }
 }
 
 impl<'a> AvifTrack<'a> {
@@ -63,29 +106,35 @@ impl<'a> AvifTrack<'a> {
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {
             return Err(Error::Unsupported("AVIF sequence brand"));
         }
-        let mut media = Vec::new();
-        let mut movie = None;
-        for (i, entry) in Boxes::new(file).enumerate() {
-            let b = entry?;
-            match &b.kind {
-                b"moov" => set(&mut movie, b.payload)?,
-                b"mdat" => {
-                    if media.len() == 1024 {
-                        return Err(Error::Limit);
-                    }
-                    media.push(b.payload_offset..b.payload_offset + b.payload.len());
-                }
-                b"moof" => return Err(Error::Unsupported("fragmented sequence")),
-                b"ftyp" if i != 0 => {
-                    return Err(Error::Invalid("duplicate ftyp"));
-                }
-                _ => {}
-            }
-        }
-        let moov = movie.ok_or(Error::Missing("moov"))?;
-        tracks::select(file, moov, &media)
+        parse_movie(file)
     }
+}
 
+fn parse_movie<'a, E: SampleEntry<'a>>(file: &'a [u8]) -> Result<VisualTrack<'a, E>> {
+    let mut media = Vec::new();
+    let mut movie = None;
+    for (i, entry) in Boxes::new(file).enumerate() {
+        let b = entry?;
+        match &b.kind {
+            b"moov" => set(&mut movie, b.payload)?,
+            b"mdat" => {
+                if media.len() == 1024 {
+                    return Err(Error::Limit);
+                }
+                media.push(b.payload_offset..b.payload_offset + b.payload.len());
+            }
+            b"moof" => return Err(Error::Unsupported("fragmented sequence")),
+            b"ftyp" if i != 0 => {
+                return Err(Error::Invalid("duplicate ftyp"));
+            }
+            _ => {}
+        }
+    }
+    let moov = movie.ok_or(Error::Missing("moov"))?;
+    tracks::select(file, moov, &media)
+}
+
+impl<'a, E> VisualTrack<'a, E> {
     /// The monochrome coverage track, if present.
     pub fn alpha_track(&self) -> Option<&Self> {
         self.alpha.as_deref()
@@ -129,7 +178,7 @@ impl<'a> AvifTrack<'a> {
     }
 
     /// Borrow the validated index. Compressed sample data stays in the file.
-    pub fn samples(&self) -> &[AvifSample<'a>] {
+    pub fn samples(&self) -> &[SequenceSample<'a>] {
         &self.samples
     }
 }
@@ -218,18 +267,22 @@ fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
     Ok((scale, duration))
 }
 
-struct Description<'a> {
-    config: &'a [u8],
+struct Description<'a, E> {
+    entry: E,
     color: Option<Nclx>,
     aux_type: Option<&'a [u8]>,
 }
 
-fn description(data: &[u8], width: u32, height: u32) -> Result<Description<'_>> {
+fn description<'a, E: SampleEntry<'a>>(
+    data: &'a [u8],
+    width: u32,
+    height: u32,
+) -> Result<Description<'a, E>> {
     let mut r = full(data)?;
     if r.uint(4)? != 1 {
         return Err(Error::Unsupported("multiple sample descriptions"));
     }
-    let mut entry = Reader(only(r.0, b"av01")?);
+    let mut entry = Reader(only(r.0, &E::KIND)?);
     entry.take(6)?;
     if entry.uint(2)? != 1 {
         return Err(Error::Invalid("data reference index"));
@@ -243,11 +296,7 @@ fn description(data: &[u8], width: u32, height: u32) -> Result<Description<'_>> 
         return Err(Error::Unsupported("frames per visual sample"));
     }
     entry.take(36)?;
-    let config = required(entry.0, b"av1C")?;
-    if config.len() < 4 || config[0] != 0x81 || config.len() > MAX_PACKET {
-        return Err(Error::Invalid("track av1C"));
-    }
-    config_obus(&config[4..])?;
+    let description = E::parse_entry(entry.0)?;
     if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);
         let x = r.uint(4)?;
@@ -277,7 +326,7 @@ fn description(data: &[u8], width: u32, height: u32) -> Result<Description<'_>> 
         .transpose()?
         .map(|r| r.0);
     Ok(Description {
-        config,
+        entry: description,
         color,
         aux_type,
     })
@@ -312,7 +361,7 @@ fn index<'a>(
     media: &[Range<usize>],
     table: &[u8],
     duration: u64,
-) -> Result<Vec<AvifSample<'a>>> {
+) -> Result<Vec<SequenceSample<'a>>> {
     let mut sizes = full(required(table, b"stsz")?)?;
     let fixed = sizes.uint(4)?;
     let count = sizes.uint(4)?;
@@ -372,7 +421,7 @@ fn index<'a>(
                 if len == 0 || len > mdat.end - start {
                     return Err(Error::Invalid("sample extent"));
                 }
-                samples.push(AvifSample {
+                samples.push(SequenceSample {
                     bytes: &file[start..start + len],
                     pts: 0,
                     duration: 0,

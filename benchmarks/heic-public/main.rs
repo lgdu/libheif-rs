@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Decode one primary image. Exit 1 for a rejected image, 2 for worker failure.
+//! Decode the primary image or read the animation. Exit 1 for a rejected image, 2 for worker failure.
+mod sequence;
 use heif_core::{ImageIndex, Orientation, OverlayImage, PrimaryItem, grid_crop};
 use heif_heic::{AlphaPrecision::Libheif, WideFormat};
 use std::{
@@ -124,13 +125,19 @@ fn run() -> Result<ExitCode> {
         Some("4") => 4,
         _ => return Err("expected 1 or 4 threads".into()),
     };
-    let Some(mode @ ("info" | "rgb8" | "rgba8" | "wide" | "wide-alpha")) = mode.to_str() else {
+    let Some(mode @ ("info" | "rgb8" | "rgba8" | "wide" | "wide-alpha" | "packets" | "sequence")) =
+        mode.to_str()
+    else {
         return Err("unknown output mode".into());
     };
     if !fs::metadata(file)?.is_file() {
         return Err("expected a regular file".into());
     }
     let data = fs::read(file)?;
+    if matches!(mode, "packets" | "sequence") {
+        sequence::run(&data, threads, mode)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let response = if mode == "info" {
         info(&data).map(|bytes| (None, bytes))
     } else {

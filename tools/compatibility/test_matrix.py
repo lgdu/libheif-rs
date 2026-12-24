@@ -938,6 +938,29 @@ class MatrixTests(unittest.TestCase):
         vfr = cases["tests/sequence_vfr_durations.cc#L197"]
         self.assertEqual((vfr.implementation, vfr.verification), ("部分移植", "局部验证"))
 
+    def test_heic_sequence_evidence_and_limits(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            for path in ("docs/heic-sequence.csv", "docs/heic-sequence.zh-CN.md",
+                         "crates/heif-core/src/sequence/hevc.rs", "crates/heif-heic/tests/sequence.rs",
+                         "benchmarks/heic-public/sequence.py", "benchmarks/heic-public/reference.cc"):
+                self.assertIn(path, row.evidence.split())
+        self.assertIn("HeicTrack::samples", features["原始样本"].gap)
+        self.assertIn("ctts", features["轨道和时基"].gap)
+        for text in ("heif_heic::SequenceDecoder", "24 帧", "FFmpeg", "HEIC 尚缺随机跳转"):
+            self.assertIn(text, features["逐帧解码"].gap)
+        self.assertNotIn("docs/heic-sequence.csv", features["序列编码"].evidence.split())
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_track_decode_next_image", "heif_track_get_timescale",
+                     "heif_image_get_duration", "heif_track_get_next_raw_sequence_sample"):
+            self.assertEqual(api[name].implementation, "未实现")
+            self.assertIn("docs/heic-sequence.csv", api[name].evidence.split())
+        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        self.assertIn("docs/heic-sequence.csv", options["num_codec_threads"].evidence.split())
+        self.assertIn("HEIC 逐帧解码始终应用编辑", options["ignore_sequence_editlist"].gap)
+
     def test_avif_straight_alpha_is_an_explicit_display_path(self):
         features = {row.name:row for row in self.tables["features"]}
         for name in ("AVIF 裁剪", "实验性金字塔", "AV1 配置", "AVIF ISO HDR 合成"):

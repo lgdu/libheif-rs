@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Decode the same primary using only the libheif 1.23.7 public API.
+// Read a primary or an animation using only the libheif 1.23.7 public API.
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
+#include <libheif/heif_sequences.h>
 
 #include <csignal>
 #include <cstring>
@@ -39,9 +40,80 @@ static void require_decoder(heif_compression_format format, const char* name) {
     throw std::runtime_error(std::string(name) + " unavailable");
 }
 
+// Use separate contexts for the compressed and decoded cursors. This
+// fixture is a single uncut 8-bit track with no separate composition times.
+static void sequence(heif_context* ctx, int threads, bool packets) {
+    if (!heif_context_has_sequence(ctx) || heif_context_number_of_sequence_tracks(ctx) != 1)
+        throw std::runtime_error("expected a single track");
+    uint32_t id = 0;
+    heif_context_get_track_ids(ctx, &id);
+    auto t = own(heif_context_get_track(ctx, id), heif_track_release);
+    if (heif_track_get_id(t.get()) != id || heif_track_has_alpha_channel(t.get()) ||
+        heif_track_get_track_handler_type(t.get()) != heif_track_type_image_sequence ||
+        heif_track_get_sample_entry_type_of_first_cluster(t.get()) != heif_fourcc('h','v','c','1'))
+        throw std::runtime_error("expected an hvc1 picture track");
+    uint16_t w, h;
+    check(heif_track_get_image_resolution(t.get(), &w, &h));
+    std::cout << id << ' ' << w << ' ' << h << ' ' << heif_context_get_sequence_timescale(ctx)
+              << ' ' << heif_context_get_sequence_duration(ctx) << ' '
+              << heif_track_get_timescale(t.get()) << '\n';
+    require_decoder(heif_compression_HEVC, "libde265");
+    auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
+    opts->decoder_id = "libde265";
+    opts->strict_decoding = 1;
+    opts->ignore_sequence_editlist = 1;
+    opts->num_codec_threads = threads;
+    opts->output_image_nclx_profile_passthrough = 1;
+    // The public API supplies durations in media ticks. Accumulate PTS
+    // independently and compare to the timestamps returned by ffprobe.
+    uint64_t pts = 0;
+    for (int i = 0; i <= 24; ++i) {
+        if (packets) {
+            heif_raw_sequence_sample* raw = nullptr;
+            auto result = heif_track_get_next_raw_sequence_sample(t.get(), &raw);
+            if (result.code == heif_error_End_of_sequence) return;
+            check(result);
+            auto sample = own(raw, heif_raw_sequence_sample_release);
+            size_t size = 0;
+            const auto* bytes = heif_raw_sequence_sample_get_data(raw, &size);
+            if (!bytes || !size || size != heif_raw_sequence_sample_get_data_size(raw))
+                throw std::runtime_error("unexpected raw sample");
+            std::cout << heif_raw_sequence_sample_get_duration(raw) << ' ' << size << '\n';
+            std::cout.write(reinterpret_cast<const char*>(bytes), size);
+            continue;
+        }
+        heif_image* img = nullptr;
+        auto result = heif_track_decode_next_image(t.get(), &img, heif_colorspace_undefined,
+                                                   heif_chroma_undefined, opts.get());
+        if (result.code == heif_error_End_of_sequence) return;
+        check(result);
+        auto frame = own(img, heif_image_release);
+        if (heif_image_get_colorspace(img) != heif_colorspace_YCbCr ||
+            heif_image_get_chroma_format(img) != heif_chroma_420)
+            throw std::runtime_error("unexpected native format");
+        const auto dt = heif_image_get_duration(img);
+        std::cout << pts << ' ' << dt << ' ' << w << ' ' << h << " 8 420\n";
+        pts += dt;
+        for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr}) {
+            const int width = channel == heif_channel_Y ? w : (w+1)/2;
+            const int height = channel == heif_channel_Y ? h : (h+1)/2;
+            size_t stride = 0;
+            const auto* src = heif_image_get_plane_readonly2(img, channel, &stride);
+            if (!src || stride < size_t(width) || heif_image_get_width(img, channel) != width ||
+                heif_image_get_height(img, channel) != height ||
+                heif_image_get_bits_per_pixel_range(img, channel) != 8)
+                throw std::runtime_error("unexpected HEVC plane");
+            for (int y = 0; y < height; ++y)
+                std::cout.write(reinterpret_cast<const char*>(src + y * stride), width);
+        }
+    }
+    throw std::runtime_error("extra HEVC frames");
+}
+
 static void run(const char* file, int threads, std::string_view mode) {
     heif_chroma chroma;
-    if (mode == "info") chroma = heif_chroma_undefined;
+    const bool animation = mode == "sequence" || mode == "packets";
+    if (animation || mode == "info") chroma = heif_chroma_undefined;
     else if (mode == "rgb8") chroma = heif_chroma_interleaved_RGB;
     else if (mode == "rgba8") chroma = heif_chroma_interleaved_RGBA;
     else if (mode == "wide") chroma = heif_chroma_interleaved_RRGGBB_LE;
@@ -52,6 +124,7 @@ static void run(const char* file, int threads, std::string_view mode) {
     auto ctx = own(heif_context_alloc(), heif_context_free);
     heif_context_set_max_decoding_threads(ctx.get(), threads == 1 ? 0 : threads);
     check(heif_context_read_from_file(ctx.get(), file, nullptr));
+    if (animation) return sequence(ctx.get(), threads, mode == "packets");
     heif_image_handle* handle = nullptr;
     check(heif_context_get_primary_image_handle(ctx.get(), &handle));
     auto primary = own(handle, heif_image_handle_release);

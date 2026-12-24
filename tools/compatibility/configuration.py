@@ -4,14 +4,14 @@ import json
 import re
 import shlex
 
-from catalog import (AVIF_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (AVIF_SEQUENCE, VISUAL_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
 def option_field(group, owner, name, text, origin):
     item = "crates/heif-core/src/item.rs"
     fixed = {
-        "max_sequence_frames": ("AvifTrack 每条视觉轨的物理样本和剪辑后每轮显示帧分别限 1,000,000，循环不复制索引。max_plays 限轮数", "crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/edits.rs crates/heif-avif/src/native/sequence.rs"),
+        "max_sequence_frames": ("AvifTrack 和 HeicTrack 每条视觉轨的物理样本和剪辑后每轮显示帧分别限 1,000,000，循环不复制索引。max_plays 限轮数", "crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/edits.rs crates/heif-avif/src/native/sequence.rs crates/heif-heic/src/sequence.rs"),
         "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
@@ -55,16 +55,16 @@ def option_field(group, owner, name, text, origin):
                 "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 与两种格式的 decode_iso_hdr_rgba_with_options 通过 IsoHdrOptions.threads 设置预算，"
                 "没有等价的选项字段")
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
-        note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。限已通过结构和编辑校验的 AVIF，缺其他编码轨道"
+        note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
         evidence, check = AVIF_SEQUENCE, "局部验证"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
-                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。SequenceDecoder::with_threads 默认帧内并行，with_options 的 frame_delay 可启用颜色帧并行，最大 16 且不超过线程数。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"
+                "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。HEIC 的 SequenceDecoder::with_threads 指定颜色轨预算，辅助轨各 1 线程。AVIF 默认帧内并行，with_options 的 frame_delay 可启用颜色帧并行，最大 16 且不超过线程数。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"
                 "固定单线程，未对齐上游 0 的自动策略。HEIC Grid 主图和 AVIF 网格的 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
                 "HDR 合成以线程数限制并发图块，"
                 "每块单独请求一个解码线程。AVIF 独立 RGB10 增益图由 decode_iso_gain_map_rgb10_with_threads 把预算交给 dav1d，单张图片使用 max_frame_delay=1 保留帧内并行。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + OVERLAY + " " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + AVIF_SEQUENCE)
+                    "crates/heif-heic/tests/decode.rs " + OVERLAY + " " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + VISUAL_SEQUENCE)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"

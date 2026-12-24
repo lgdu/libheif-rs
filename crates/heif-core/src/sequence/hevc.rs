@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::{
+    Error, FileType, MAX_PACKET, Reader, Result, SampleEntry, VisualTrack, optional, parse_movie,
+    required,
+};
+
+/// One enabled HEVC image sequence with a single `hvc1` description.
+pub type HeicTrack<'a> = VisualTrack<'a, HevcEntry<'a>>;
+
+/// An HEVC decoder configuration record. All returned data borrows the file.
+#[derive(Debug)]
+pub struct HevcEntry<'a> {
+    pub hevc_config: &'a [u8],
+    /// Bytes in each big-endian NAL length in a media sample (1, 2 or 4).
+    pub nal_length_size: usize,
+    nals: Vec<&'a [u8]>,
+}
+
+impl<'a> HeicTrack<'a> {
+    /// Select the unique enabled `pict` track independently of the still
+    /// primary. Require a sequence brand and self-contained HEVC samples.
+    /// As with AVIF, separate composition offsets are not yet supported.
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
+        let sequence = |b: [u8; 4]| matches!(&b, b"msf1" | b"hevc" | b"hevx");
+        if !sequence(ftyp.major_brand) && !ftyp.compatible_brands().any(sequence) {
+            return Err(Error::Unsupported("HEIC sequence brand"));
+        }
+        parse_movie(file)
+    }
+
+    /// Parameter sets and optional SEI, in record order, without length prefixes.
+    pub fn config_nals(&self) -> &[&'a [u8]] {
+        &self.nals
+    }
+}
+
+impl<'a> SampleEntry<'a> for HevcEntry<'a> {
+    const KIND: [u8; 4] = *b"hvc1";
+
+    fn parse_entry(boxes: &'a [u8]) -> Result<Self> {
+        if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
+            return Err(Error::Unsupported("interlaced HEVC track"));
+        }
+        let config = required(boxes, b"hvcC")?;
+        if config.len() > MAX_PACKET {
+            return Err(Error::Limit);
+        }
+        let mut r = Reader(config);
+        let header = r.take(23)?;
+        let nal_length_size = usize::from(header[21] & 3) + 1;
+        if header[0] != 1 || nal_length_size == 3 {
+            return Err(Error::Invalid("track hvcC"));
+        }
+        let mut parameters = 0;
+        let mut nals = Vec::new();
+        for _ in 0..header[22] {
+            let kind = r.uint(1)? & 63;
+            if !matches!(kind, 32..=34 | 39 | 40) {
+                return Err(Error::Unsupported("track hvcC NAL type"));
+            }
+            let count = r.uint(2)?;
+            if count + nals.len() > 4096 {
+                return Err(Error::Limit);
+            }
+            for _ in 0..count {
+                let len = r.uint(2)?;
+                let nal = r.take(len)?;
+                // Check forbidden_zero_bit, type, single layer and temporal_id_plus1.
+                if nal.len() < 3 || nal[0] != (kind as u8) << 1 || !(1..=7).contains(&nal[1]) {
+                    return Err(Error::Invalid("track hvcC NAL header"));
+                }
+                if kind <= 34 {
+                    parameters |= 1 << (kind - 32);
+                }
+                nals.push(nal);
+            }
+        }
+        r.end()?;
+        if parameters != 7 {
+            return Err(Error::Invalid("missing track VPS, SPS or PPS"));
+        }
+        Ok(Self {
+            hevc_config: config,
+            nal_length_size,
+            nals,
+        })
+    }
+
+    fn monochrome(&self) -> bool {
+        self.hevc_config[16] & 3 == 0
+    }
+}

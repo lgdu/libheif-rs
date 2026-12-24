@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Static HEIC decoding with libde265 and optional encoding with x265"
+description = "HEIC still and sequence decoding with libde265 and optional encoding with x265"
 publish = false
 
 [dependencies]

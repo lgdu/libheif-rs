@@ -1,6 +1,6 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images and AVIF animation tracks, and edits mixed-layout collections, thumbnails, alpha and depth references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images and HEIC/AVIF animation tracks, and edits mixed-layout collections, thumbnails, alpha and depth references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
@@ -384,7 +384,7 @@ Without it, `heif_core::PrimaryItem::avis_still(data)?` can identify a single
 standalone AV1 item. Pass its ID to `heif_avif::decode_item_planar` or
 `heif_avif::decode_item`. See [the four official cases](docs/avif-alpha.zh-CN.md#原先双方拒读的四份主图).
 
-To read an animation explicitly, use `heif_core::AvifTrack::parse(data)` for the
+To read an AVIF animation explicitly, use `heif_core::AvifTrack::parse(data)` for the
 borrowed sample index or iterate `heif_avif::SequenceDecoder::new(data)?`.
 Each frame owns its native-depth color image and optional monochrome `alpha`
 and `depth` planes. Alpha retains its coded range. Call
@@ -410,6 +410,18 @@ across all configured passes. Timestamp intervals include the first media tick
 and exclude the end. `cursor.last_seek_start()` reports the actual pass-local
 start shared by color, alpha and depth after any fallback.
 See [the eleven official inputs and remaining limits](docs/avif-sequence.zh-CN.md).
+
+For HEIC animations, `heif_core::HeicTrack::parse(data)?` indexes the
+compressed samples independently of the still cover. Use
+`heif_heic::SequenceDecoder::new(data)?` for one pass or
+`heif_heic::SequenceDecoder::with_playback(data, threads, max_plays)?`
+for bounded playback. Each frame owns its native color and optional
+monochrome alpha and depth planes. Divide `frame.pts` and `frame.duration`
+by `decoder.track().timescale` to convert media ticks to seconds.
+The decoder keeps HEVC references across pictures and drains each edit.
+It currently requires one non-fragmented `hvc1` picture track in display
+order. Composition offsets, HEIC random seeks and sequence encoding
+remain unsupported. See [the 24-frame comparison](docs/heic-sequence.zh-CN.md).
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
@@ -762,6 +774,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
 
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
+
+[HEIC 动画逐帧对照](docs/heic-sequence.zh-CN.md)单独验证公开样本的 24 帧。Rust、libheif 和 FFmpeg 的压缩样本、帧时长和原生 YUV 均一致。
 
 [AVIF 动画逐帧对照](docs/avif-sequence.zh-CN.md)覆盖 11 条动画路径的 314 帧，含 Alpha、深度、循环和跨样本图块。[随机跳转对照](docs/avif-seek.csv)另验帧号、时间戳、跨轨同步和异常回退。[编辑列表](docs/avif-edits.csv)覆盖裁剪、重排、空白和重复选段。[延迟回放](docs/avif-delay.csv)核对帧并行和末帧排空。[AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

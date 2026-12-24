@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Small, self-contained avis file with three samples in two disjoint
+// Small, self-contained avis or msf1 file with three samples in two disjoint
 // chunks, different media/movie clocks and unequal frame durations.
 fn atom(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     let size = (payload.len() as u32 + 8).to_be_bytes();
@@ -11,7 +11,22 @@ fn words(values: &[u32]) -> Vec<u8> {
 }
 
 pub fn file(samples: [&[u8]; 3], config: &[u8], wide: bool, fixed: bool) -> Vec<u8> {
-    let mut file = atom(b"ftyp", b"avis\0\0\0\0avis");
+    visual(samples, config, wide, fixed, b"av01")
+}
+
+pub fn visual(
+    samples: [&[u8]; 3],
+    config: &[u8],
+    wide: bool,
+    fixed: bool,
+    codec: &[u8; 4],
+) -> Vec<u8> {
+    let (brand, config_box) = match codec {
+        b"av01" => (b"avis\0\0\0\0avis", b"av1C"),
+        b"hvc1" => (b"msf1\0\0\0\0hevc", b"hvcC"),
+        _ => unreachable!(),
+    };
+    let mut file = atom(b"ftyp", brand);
     let start = file.len() as u32 + 8;
     file.extend(atom(b"mdat", &[samples[0], samples[1]].concat()));
     file.extend(atom(b"free", &[0; 4]));
@@ -33,10 +48,10 @@ pub fn file(samples: [&[u8]; 3], config: &[u8], wide: bool, fixed: bool) -> Vec<
     entry[41] = 1;
     entry[75] = 24;
     entry[76..].fill(255);
-    entry.extend(atom(b"av1C", config));
+    entry.extend(atom(config_box, config));
     entry.extend(atom(b"colr", b"nclx\0\x01\0\x0d\0\x06\x80"));
     let mut stsd = words(&[0, 1]);
-    stsd.extend(atom(b"av01", &entry));
+    stsd.extend(atom(codec, &entry));
     let mut table = atom(b"stsd", &stsd);
     table.extend(atom(b"stts", &words(&[0, 2, 2, 3, 1, 5])));
     table.extend(atom(b"stsc", &words(&[0, 2, 1, 2, 1, 2, 1, 1])));
@@ -100,12 +115,21 @@ pub fn repeat(file: &mut [u8], length: u32) {
 
 // Build a separate image stream and place the auxiliary before its
 // master. This exercises binding by ID even when file order is reversed.
-pub fn aux(mut base: Vec<u8>, id: u32, kind: &str, packets: [&[u8]; 3]) -> Vec<u8> {
+pub fn aux(base: Vec<u8>, id: u32, kind: &str, packets: [&[u8]; 3]) -> Vec<u8> {
+    let aux = file(packets, &[0x81, 0, 0x1c, 0], false, false);
+    attach(
+        base,
+        id,
+        &format!("urn:mpeg:mpegB:cicp:systems:auxiliary:{kind}"),
+        &aux,
+    )
+}
+
+pub fn attach(mut base: Vec<u8>, id: u32, urn: &str, aux: &[u8]) -> Vec<u8> {
     let moov = field(&base, b"moov") - 8;
     let mut movie = base.split_off(moov);
-    let aux = file(packets, &[0x81, 0, 0x1c, 0], false, false);
-    let media = &aux[20..field(&aux, b"moov") - 8];
-    let mut track = aux[field(&aux, b"trak") - 8..].to_vec();
+    let media = &aux[20..field(aux, b"moov") - 8];
+    let mut track = aux[field(aux, b"trak") - 8..].to_vec();
     let handler = field(&track, b"hdlr") + 8;
     track[handler..handler + 4].copy_from_slice(b"auxv");
     let tkhd = field(&track, b"tkhd") + 12;
@@ -116,11 +140,12 @@ pub fn aux(mut base: Vec<u8>, id: u32, kind: &str, packets: [&[u8]; 3]) -> Vec<u
         track[pos..pos + 4].copy_from_slice(&(old + moov as u32 - 20).to_be_bytes());
     }
     base.extend(media);
-    let urn = format!("urn:mpeg:mpegB:cicp:systems:auxiliary:{kind}\0");
+    let urn = format!("{urn}\0");
     let auxi = atom(b"auxi", &[&[0; 4][..], urn.as_bytes()].concat());
     let insert = field(&track, b"colr") + 11;
-    for name in [b"av01", b"stsd", b"stbl", b"minf", b"mdia"] {
-        let pos = field(&track, name) - 8;
+    let entry = field(&track, b"stsd") + 8;
+    let ancestors = [b"stsd", b"stbl", b"minf", b"mdia"].map(|name| field(&track, name) - 8);
+    for pos in std::iter::once(entry).chain(ancestors) {
         let size = u32::from_be_bytes(track[pos..pos + 4].try_into().unwrap());
         track[pos..pos + 4].copy_from_slice(&(size + auxi.len() as u32).to_be_bytes());
     }

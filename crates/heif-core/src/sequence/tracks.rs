@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    AvifTrack, Boxes, Error, Range, Reader, Result, clock, description, full, identity, index,
-    only, optional, required, ticks,
+    Boxes, Error, Range, Reader, Result, SampleEntry, VisualTrack, clock, description, full,
+    identity, index, only, optional, required, ticks,
 };
 
 /// Track role after resolving the sample entry and track references.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AvifTrackKind {
+pub enum SequenceTrackKind {
     Picture,
     Alpha { master: u32 },
     Depth { master: u32 },
@@ -62,10 +62,15 @@ fn header(data: &[u8]) -> Result<Header> {
     })
 }
 
-fn role(trak: &[u8], handler: [u8; 4], aux_type: Option<&[u8]>) -> Result<AvifTrackKind> {
+fn role(
+    codec: [u8; 4],
+    trak: &[u8],
+    handler: [u8; 4],
+    aux_type: Option<&[u8]>,
+) -> Result<SequenceTrackKind> {
     let refs = optional(trak, b"tref")?;
     if &handler == b"pict" && refs.is_none() && aux_type.is_none() {
-        return Ok(AvifTrackKind::Picture);
+        return Ok(SequenceTrackKind::Picture);
     }
     if &handler != b"auxv" {
         return Err(Error::Unsupported("picture track reference"));
@@ -78,10 +83,16 @@ fn role(trak: &[u8], handler: [u8; 4], aux_type: Option<&[u8]>) -> Result<AvifTr
     target.end()?;
     match aux_type {
         Some(b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0") => {
-            Ok(AvifTrackKind::Alpha { master })
+            Ok(SequenceTrackKind::Alpha { master })
         }
         Some(b"urn:mpeg:mpegB:cicp:systems:auxiliary:depth\0") => {
-            Ok(AvifTrackKind::Depth { master })
+            Ok(SequenceTrackKind::Depth { master })
+        }
+        Some(b"urn:mpeg:hevc:2015:auxid:1\0") if &codec == b"hvc1" => {
+            Ok(SequenceTrackKind::Alpha { master })
+        }
+        Some(b"urn:mpeg:hevc:2015:auxid:2\0") if &codec == b"hvc1" => {
+            Ok(SequenceTrackKind::Depth { master })
         }
         _ => Err(Error::Unsupported("auxiliary track type")),
     }
@@ -89,7 +100,7 @@ fn role(trak: &[u8], handler: [u8; 4], aux_type: Option<&[u8]>) -> Result<AvifTr
 
 // Starting at zero, equal rational sample deltas imply equal PTS. Use
 // u64 products of u32 fields even when the clocks are different.
-fn aligned(a: &AvifTrack<'_>, b: &AvifTrack<'_>) -> bool {
+fn aligned<E>(a: &VisualTrack<'_, E>, b: &VisualTrack<'_, E>) -> bool {
     a.width == b.width
         && a.height == b.height
         && a.plays == b.plays
@@ -103,11 +114,11 @@ fn aligned(a: &AvifTrack<'_>, b: &AvifTrack<'_>) -> bool {
         })
 }
 
-pub(super) fn select<'a>(
+pub(super) fn select<'a, E: SampleEntry<'a>>(
     file: &'a [u8],
     moov: &'a [u8],
     media: &[Range<usize>],
-) -> Result<AvifTrack<'a>> {
+) -> Result<VisualTrack<'a, E>> {
     let (movie_timescale, movie_duration) = clock(required(moov, b"mvhd")?, true)?;
     let mut ids = Vec::new();
     let mut audio_ids = Vec::new();
@@ -161,23 +172,23 @@ pub(super) fn select<'a>(
             return Err(Error::Unsupported("external media"));
         }
         let table = required(minf, b"stbl")?;
-        let desc = description(required(table, b"stsd")?, width, height)?;
-        let kind = role(trak, handler_type, desc.aux_type)?;
+        let desc = description::<E>(required(table, b"stsd")?, width, height)?;
+        let kind = role(E::KIND, trak, handler_type, desc.aux_type)?;
         let slot = match kind {
-            AvifTrackKind::Picture => &mut color,
-            AvifTrackKind::Alpha { .. } => &mut alpha,
-            AvifTrackKind::Depth { .. } => &mut depth,
+            SequenceTrackKind::Picture => &mut color,
+            SequenceTrackKind::Alpha { .. } => &mut alpha,
+            SequenceTrackKind::Depth { .. } => &mut depth,
         };
         if slot.is_some() {
             return Err(Error::Unsupported("ambiguous sequence track"));
         }
-        if kind != AvifTrackKind::Picture && desc.config[2] & 0x10 == 0 {
+        if kind != SequenceTrackKind::Picture && !desc.entry.monochrome() {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let samples = index(file, media, table, duration)?;
         let (plays, presentation) =
             super::edits::playback(trak, length, movie_timescale, timescale, duration, &samples)?;
-        *slot = Some(AvifTrack {
+        *slot = Some(VisualTrack {
             id,
             kind,
             plays,
@@ -188,7 +199,7 @@ pub(super) fn select<'a>(
             movie_duration,
             timescale,
             duration,
-            av1_config: desc.config,
+            entry: desc.entry,
             color: desc.color,
             samples,
             presentation,
@@ -203,8 +214,8 @@ pub(super) fn select<'a>(
     }
     for aux in [&alpha, &depth].into_iter().flatten() {
         let master = match aux.kind {
-            AvifTrackKind::Alpha { master } | AvifTrackKind::Depth { master } => master,
-            AvifTrackKind::Picture => unreachable!(),
+            SequenceTrackKind::Alpha { master } | SequenceTrackKind::Depth { master } => master,
+            SequenceTrackKind::Picture => unreachable!(),
         };
         if master != picture.id || !aligned(&picture, aux) {
             return Err(Error::Invalid("auxiliary reference or timing"));

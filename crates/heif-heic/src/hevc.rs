@@ -169,10 +169,7 @@ pub(crate) fn check_sps(
     Ok(profile)
 }
 
-pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>) -> Result<Format> {
-    let mut config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
-    let mut sample = item.data.as_ref();
-    let header = take(&mut config, 23)?;
+fn pixel_format(header: &[u8]) -> Result<Format> {
     if header[0] != 1 {
         return Err(Unsupported("hvcC version"));
     }
@@ -192,6 +189,25 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         (3, 4, 4) => Format::I444p12,
         _ => return Err(Unsupported("hvcC pixel format")),
     };
+    Ok(format)
+}
+
+fn nal_type(nal: &[u8]) -> Result<u8> {
+    if nal.len() < 3 || nal[0] & 0x80 != 0 || nal[1] & 7 == 0 {
+        return Err(Invalid("NAL header"));
+    }
+    if nal[0] & 1 != 0 || nal[1] & 0xf8 != 0 {
+        return Err(Unsupported("multilayer HEVC"));
+    }
+    let kind = (nal[0] >> 1) & 63;
+    Ok(kind)
+}
+
+pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>) -> Result<Format> {
+    let mut config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
+    let mut sample = item.data.as_ref();
+    let header = take(&mut config, 23)?;
+    let format = pixel_format(header)?;
     // Some older HEIC writers use one 8-bit pixi entry even for 4:2:0,
     // sometimes sharing it with a monochrome alpha item. Use hvcC for
     // the plane layout. Every SPS must independently confirm that layout
@@ -215,13 +231,7 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         if count > MAX_NALS || nal.len() > i32::MAX as usize {
             return Err(Limit);
         }
-        if nal.len() < 3 || nal[0] & 0x80 != 0 || nal[1] & 7 == 0 {
-            return Err(Invalid("NAL header"));
-        }
-        if nal[0] & 1 != 0 || nal[1] & 0xf8 != 0 {
-            return Err(Unsupported("multilayer HEVC"));
-        }
-        let kind = (nal[0] >> 1) & 63;
+        let kind = nal_type(nal)?;
         if expected.is_some_and(|tag| tag != kind) {
             return Err(Invalid("hvcC NAL type"));
         }
@@ -267,6 +277,56 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         return Err(Invalid("missing HEVC picture"));
     }
     Ok(format)
+}
+
+// hvc1 stores all parameter sets in the sample description. Validate
+// every SPS against the track before queuing any configuration data.
+pub(super) fn track_format(track: &heif_core::HeicTrack<'_>) -> Result<Format> {
+    let format = pixel_format(track.hevc_config)?;
+    for nal in track.config_nals() {
+        if nal[0] >> 1 == 33 {
+            check_sps(&nal[2..], track.width, track.height, format)?;
+        }
+    }
+    Ok(format)
+}
+
+/// One access unit per sample. Inter pictures are allowed only after the
+/// start of a sequence. Keep the still-item independent-picture rule above.
+pub(super) fn submit_sample(
+    mut bytes: &[u8],
+    prefix: usize,
+    first: bool,
+    mut push: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let mut picture = None;
+    let mut count = 0;
+    while !bytes.is_empty() {
+        count += 1;
+        if count > MAX_NALS {
+            return Err(Limit);
+        }
+        let len = length(&mut bytes, prefix)?;
+        let nal = take(&mut bytes, len)?;
+        let kind = nal_type(nal)?;
+        match kind {
+            0..=9 | 16..=21 => {
+                if first && kind < 16 {
+                    return Err(Invalid("dependent first HEVC sample"));
+                }
+                let first_slice = nal[2] & 0x80 != 0;
+                if first_slice != picture.is_none() || picture.is_some_and(|k| k != kind) {
+                    return Err(Invalid("HEVC sample picture boundary"));
+                }
+                picture = Some(kind);
+            }
+            35..=40 => {} // AUD, end, filler and SEI
+            _ => return Err(Unsupported("hvc1 sample NAL type")),
+        }
+        push(nal)?;
+    }
+    picture.ok_or(Invalid("missing HEVC picture"))?;
+    Ok(())
 }
 
 #[cfg(test)]

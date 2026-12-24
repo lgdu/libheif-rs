@@ -36,5 +36,12 @@ pub use pair::{
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha, mux_overlay,
     mux_overlay_graph, mux_thumbnail,
 };
-pub use sequence::{AvifFrameTiming, AvifSample, AvifTrack, AvifTrackKind, SequencePlays};
+pub use sequence::{
+    Av1Entry, AvifTrack, HeicTrack, HevcEntry, SequenceFrameTiming, SequencePlays, SequenceSample,
+    SequenceTrackKind, VisualTrack,
+};
+pub use sequence::{
+    SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,
+    SequenceTrackKind as AvifTrackKind,
+};
 pub use single::{SingleImage, SingleImageWriter};

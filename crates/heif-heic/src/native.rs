@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(super) mod owned;
+mod sequence;
 
 type Context = *mut c_void;
 type Picture = *const c_void;
@@ -120,6 +121,10 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn push(&mut self, nal: &[u8]) -> Result<(), DecodeError> {
+        self.push_at(nal, 0)
+    }
+
+    pub fn push_at(&mut self, nal: &[u8], pts: i64) -> Result<(), DecodeError> {
         let len = c_int::try_from(nal.len()).map_err(|_| DecodeError::Limit)?;
         // SAFETY: push_NAL copies the supplied bytes before returning. The
         // native decoder holds no pointer into this slice after the call.
@@ -129,7 +134,7 @@ impl<'a> Decoder<'a> {
                     self.ctx.as_ptr(),
                     nal.as_ptr().cast(),
                     len,
-                    0,
+                    pts,
                     ptr::null_mut(),
                 )
             }))
@@ -162,21 +167,26 @@ impl<'a> Decoder<'a> {
         };
         let queued = Queued(&mut self);
         // SAFETY: pic is non-null and remains queued while picture is live.
-        let picture = unsafe { queued.0.borrow_queued(pic, item, area, format) }?;
+        let picture = unsafe {
+            queued
+                .0
+                .borrow_queued(pic, (item.width, item.height), item.color, area, format)
+        }?;
         Ok(consume(&picture))
     }
 
     unsafe fn borrow_queued(
         &mut self,
         pic: Picture,
-        item: &PrimaryItem<'_>,
+        size: (u32, u32),
+        color: Option<Nclx>,
         area: Area,
         format: Format,
     ) -> Result<Borrowed<'_, 'a>, DecodeError> {
         let mut channels = [Channel::EMPTY; 3];
         let bytes_per_sample = format.bytes_per_sample();
         let timer = &mut self.timer;
-        // SAFETY: finish holds a queued picture. Query only the channels
+        // SAFETY: the caller holds a queued picture. Query only the channels
         // present in the verified format. The out-stride argument is live.
         let signal = unsafe {
             if native(timer, || de265_get_chroma_format(pic)) != c_int::from(format.chroma_id()) {
@@ -192,8 +202,8 @@ impl<'a> Decoder<'a> {
                         format.chroma_divisor_y() as u32,
                     )
                 };
-                let w = item.width.div_ceil(sx) as c_int;
-                let h = item.height.div_ceil(sy) as c_int;
+                let w = size.0.div_ceil(sx) as c_int;
+                let h = size.1.div_ceil(sy) as c_int;
                 if native(timer, || de265_get_bits_per_pixel(pic, c))
                     != c_int::from(format.bit_depth())
                 {
@@ -235,7 +245,7 @@ impl<'a> Decoder<'a> {
             _decoder: self,
             channels,
             area,
-            color: heif_pixels::source_color(item.color, signal),
+            color: heif_pixels::source_color(color, signal),
             format,
         })
     }

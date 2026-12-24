@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+//! Use [`SequenceDecoder`] for native-depth HEIC animation frames.
 //! Decode a static 8-, 10- or 12-bit HEIC picture from an in-memory file.
 //! Supported source layouts are monochrome, 4:2:0, 4:2:2 and 4:4:4.
 //! Rust reads the container, validates HEVC framing and returns RGB8, wide RGB(A) or
@@ -112,6 +113,8 @@ pub use hdr::{
 };
 mod hevc;
 mod native;
+mod sequence;
+pub use sequence::{SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[path = "../../native/transform.rs"]
@@ -159,7 +162,7 @@ impl fmt::Display for DecodeError {
                 write!(f, "HEIC planar output requires {required} bytes")
             }
             Self::Limit => write!(f, "HEIC resource limit exceeded"),
-            Self::Codec => write!(f, "libde265 failed to decode the primary image"),
+            Self::Codec => write!(f, "libde265 failed to decode an image"),
         }
     }
 }
