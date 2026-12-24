@@ -4,6 +4,8 @@
 
 **Chimera 的 95 帧全部通过。** 以 Netflix 版为三方对照，Rust 分别用 1 和 4 个 dav1d 线程读取 480×270、10 位、4:2:0 的原生平面。每帧的显示时长和可见 Y、Cb、Cr 字节均与 libheif 1.23.7、libavif 1.4.2 一致。三方共用 dav1d 1.5.1，验证范围是容器、时序、解码器状态及像素交付。本轮在 Linux x86-64 验证正确性，未测性能。
 
+[随机跳转](#随机跳转)同时验证 11 条路径的帧号定位、时间戳定位和后继帧。跨样本文件的第 2 帧在 libavif 直接定位时失败，Rust 从前一个同步点解码后与顺序结果一致。
+
 ## 时基与样本
 
 | 量 | 结果 |
@@ -66,8 +68,42 @@ fn read_frames(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
 
 解析限定非分片、自包含的 `av01` 视觉轨、方形像素和恒等显示矩阵。支持版本 0/1 的电影、轨道和媒体头，无编辑或单条全长等速编辑，`stts` 时长游程、`stsc` 分块、定长或逐项 `stsz`、`stco` 或 `co64` 以及可选 `stss`。检查样本总数、累计时长、顺序、各块边界及 `mdat` 归属。最多 32 条轨道、每条视觉轨 1,000,000 个样本、1,024 个 `mdat`，单个解码包含前缀不超过 256 MiB，画面还受库的像素上限约束。
 
+## 随机跳转
+
+`SequenceDecoder::into_cursor()` 复用已有索引、播放位置及解码上下文。`SequenceCursor` 的两个跳转接口直接交付目标帧，下一次 `next()` 读取它的后继帧。即使读到末尾或遇到解码错误，也可以重新发起显式跳转。越界请求不会改变当前位置。
+
+```rust
+fn read_at(bytes: &[u8], number: u64) -> Result<(), heif_avif::DecodeError> {
+    let mut cursor = heif_avif::SequenceDecoder::with_playback(bytes, 4, 2)?.into_cursor();
+    let frame = cursor.seek_frame(number)?;
+    let last_tick = frame.pts + u64::from(frame.duration) - 1;
+    let at_end = cursor.seek_timestamp(last_tick)?;
+    assert_eq!((frame.play_index, frame.index), (at_end.play_index, at_end.index));
+    let start = cursor.last_seek_start();
+    let next = cursor.next().transpose()?;
+    println!("start={start:?}, next={:?}", next.map(|f| f.pts));
+    Ok(())
+}
+```
+
+- **帧号和时间单位**　帧号从 0 开始，跨轮累计。时间戳是画面媒体刻度，单位为 `1 / track.timescale` 秒，按 `[pts, pts + duration)` 定位。恰好落在下一帧或下一轮起点时，返回下一帧或下一轮首帧。整段播放结束处越界。单轮可用 `AvifTrack::sample_at_pts` 二分查找。多轮定位按单轮时长计算，不展开索引。
+- **共同同步点**　`nearest_sync_sample` 从目标向前查找颜色、Alpha、深度都声明为同步的样本。轨道在解析时已逐帧校验实际时长。音轨不参与。12 位文件中颜色同步点为 0、2、3，Alpha 还有 4。定位索引 4 时两轨一起从 3 起播。`last_seek_start()` 记录实际采用的轮内索引。
+- **起播与回退**　每次尝试都清空各轨参考帧，重送各自的 `av1C` 配置。非零起点须能独立解出关键帧。若样本承接前一包的图块或解码失败，则整组回退到更早的共同同步点。最多尝试 3 个非零起点，随后从 0 开始。资源上限错误直接返回。中间帧仍校验尺寸、格式、时间标记和输出数，跳过向调用方复制像素。若从头也失败，交付错误并停止，直到下一次显式跳转。只有首帧可独立起播的序列，跳到末帧仍需解码完整一轮。
+
+### 逐项对照
+
+[跳转明细](avif-seek.csv)按仓库、路径、播放轮次和帧索引记录。每个线程设置逆序访问 330 个位置，包括 315 个首轮目标和 3 条循环正例的 15 个第二轮目标。每次按帧号定位，再检查该帧首刻度和最后一个有效刻度。只有一个刻度的帧只查一次时间戳。1、4 线程各执行 330 次帧号跳转和 636 次时间戳跳转，合计 1,932 次范围内的跳转。越界请求单独验证。1,928 次输出完整帧，4 次命中同一缺 Alpha 的负例，全部符合预期。每次还检查后继帧、轮次切换、末尾或错误状态。
+
+| 首轮物理位置 | 数量 | Rust 跳转与顺序解码 | libavif 独立定位 |
+| --- | ---: | --- | --- |
+| 常规目标 | 313 | 时基、帧号、PTS、时长及原生平面一致 | 可见 YUV 和全范围 Alpha 一致 |
+| 跨样本文件索引 1 | 1 | 声明同步点为 1，回退到 0 后逐字节一致 | `AVIF_RESULT_DECODE_COLOR_FAILED`，顺序解码成功 |
+| 隐藏 Alpha 文件索引 1 | 1 | 同样返回缺少可显示 Alpha 的错误 | `AVIF_RESULT_DECODE_ALPHA_FAILED` |
+
+每个物理样本用新的 libavif 解码器调用 `avifDecoderNthImageTiming` 和 `avifDecoderNthImage`。时间戳检查基于其整数时间区间。第二轮复用同一物理样本的 libavif 结果。Rust 的原始 Alpha 和深度与顺序解码逐字节核对，原生顺序结果已与 libheif 核对。libavif 比较全范围 Alpha，不提供该深度轨。另用原版生成的一轮和三轮变帧率文件验证定位，未计入上表。
+
 ## 回归和剩余范围
 
 [固定清单](../benchmarks/avif-gain/official.json)的 251 条路径对应 242 份内容。[主图回归](avif-official.csv)维持 247 份像素一致、1 份仅 Rust 成功、3 份双方拒读。另有 15 条增益图候选，11 条增益平面及合成均相同，4 条双方拒读。[独立图像项](avif-selection.csv)和显式轨道均单独验收。Android 版的动画可读，默认主图入口依旧拒绝缺失的 `pitm`。
 
-尚未支持通用延迟出帧、多段或部分编辑、随机跳转、预乘轨、音频解码、序列编码、HEIC 轨道或兼容 C ABI。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。
+尚未支持通用延迟出帧、多段或部分编辑、预乘轨、音频解码、序列编码、HEIC 轨道或兼容 C ABI。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。

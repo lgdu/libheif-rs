@@ -96,7 +96,7 @@ pub use hdr::{
 };
 
 mod native;
-pub use native::sequence::{SequenceDecoder, SequenceFrame};
+pub use native::sequence::{SequenceCursor, SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[cfg(feature = "bench")]

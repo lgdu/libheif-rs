@@ -893,11 +893,18 @@ class MatrixTests(unittest.TestCase):
         for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
-            for path in ("docs/avif-sequence.csv", "docs/avif-tracks.csv",
+            for path in ("docs/avif-sequence.csv", "docs/avif-tracks.csv", "docs/avif-seek.csv",
+                         "benchmarks/avif-gain/seek.rs", "benchmarks/avif-gain/seek.py",
                          "benchmarks/avif-gain/sequence.py", "crates/heif-core/tests/sequence.rs"):
                 self.assertIn(path, row.evidence.split())
         for text in ("95 帧", "Android", "libavif", "107 帧 Alpha", "5 帧深度", "三方报错"):
             self.assertIn(text, features["逐帧解码"].gap)
+        for text in ("SequenceCursor", "seek_frame", "seek_timestamp", "330 个位置", "回退"):
+            self.assertIn(text, features["逐帧解码"].gap)
+        self.assertIn("crates/heif-avif/src/native/sequence/seek.rs", features["逐帧解码"].evidence.split())
+        self.assertIn("sample_at_pts", features["轨道和时基"].gap)
+        self.assertIn("sync_decoder_input", features["原始样本"].gap)
+        self.assertIn("nearest_sync_sample", features["轨道引用"].gap)
         self.assertIn("tref/auxl", features["轨道引用"].gap)
         self.assertIn("315 个颜色样本", features["原始样本"].gap)
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}

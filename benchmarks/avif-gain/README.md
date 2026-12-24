@@ -128,6 +128,24 @@ and verify the natural stop after nine frames. These synthetic clips,
 extra passes and the independent primary-image replay are excluded from
 the 314 output rows.
 
+The same command generates the [seek report](../../docs/avif-seek.csv).
+It includes every first-pass sample (315) plus the second pass of the
+three complete looping sequences (15). For each target in reverse order,
+compare frame-number and timestamp seeks at one and four threads. Include
+both the first and last valid tick when distinct. Verify the target bytes
+against sequential decoding and the next read against the successor, even
+across loop boundaries. Repeat the timing checks on both synthetic clips.
+
+A fresh libavif decoder calls `avifDecoderNthImageTiming` and
+`avifDecoderNthImage` for each physical sample. Repeat rows reuse these
+results. Check color and full-range alpha against sequential playback.
+The depth plane is checked against Rust sequential playback and libheif.
+The last frame of the 12-bit clip has color sync index 3 and alpha sync
+index 4. Both tracks restart at 3. On the split-tile input libavif reports
+a color error at index 1 when seeking directly. Rust restarts at 0 and
+matches the sequential pixels. All paths reject the missing alpha output.
+The `restart` column is blank only for this failed target.
+
 ## Independent libavif readback
 
 Use CMake 3.22+, tar and the same dav1d development files to build the official libavif reader from the revision in `official.json`. The check downloads and verifies the source archive, including the upstream test vectors. Pass `--archive PATH` to reuse a verified local copy.

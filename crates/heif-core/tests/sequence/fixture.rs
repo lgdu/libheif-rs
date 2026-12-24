@@ -135,3 +135,15 @@ pub fn aux(mut base: Vec<u8>, id: u32, kind: &str, packets: [&[u8]; 3]) -> Vec<u
     base.extend(movie);
     base
 }
+
+// Absence of stss declares every sample sync, including inter frames.
+pub fn all_sync(file: &mut [u8], track_order: usize) {
+    let pos = file
+        .windows(4)
+        .enumerate()
+        .filter(|(_, name)| *name == b"stss")
+        .nth(track_order)
+        .unwrap()
+        .0;
+    file[pos..pos + 4].copy_from_slice(b"free");
+}

@@ -65,6 +65,27 @@ fn boundary(left: &[u8], right: &[u8]) -> Result<usize> {
 }
 
 impl<'a> AvifTrack<'a> {
+    /// AV1 input for a new decoder at a declared sync sample. Supply the
+    /// sample description's config OBUs again. A tile continuation depends
+    /// on an earlier sample, so the caller must restart further back.
+    pub fn sync_decoder_input(&self, index: usize) -> Result<(&'a [u8], &'a [u8])> {
+        let (prefix, payload) = self.decoder_input(index)?;
+        if index == 0 {
+            return Ok((prefix, payload));
+        }
+        if !self.samples[index].is_sync || !prefix.is_empty() {
+            return Err(Error::Unsupported("dependent sync sample"));
+        }
+        let config = self
+            .av1_config
+            .get(4..)
+            .ok_or(Error::Invalid("track av1C"))?;
+        if config.len() > MAX_PACKET - payload.len() {
+            return Err(Error::Limit);
+        }
+        Ok((config, payload))
+    }
+
     /// Borrow the two slices to send to AV1 as one temporal unit. The first
     /// slice holds configuration OBUs or a tiled frame's preceding fragment.
     /// Use [Self::samples] instead to read the unmodified container extents.

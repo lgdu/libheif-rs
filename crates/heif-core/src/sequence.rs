@@ -98,6 +98,33 @@ impl<'a> AvifTrack<'a> {
         &self.audio_ids
     }
 
+    /// Zero-based sample containing a media tick in one pass. Intervals
+    /// include their start and exclude their end, including the final end.
+    pub fn sample_at_pts(&self, pts: u64) -> Option<usize> {
+        if pts >= self.duration {
+            return None;
+        }
+        self.samples
+            .partition_point(|s| s.pts <= pts)
+            .checked_sub(1)
+    }
+
+    /// Last declared sync sample at or before `index` shared by the picture
+    /// and all its auxiliary tracks. Audio is independent. A declaration
+    /// does not guarantee a decodable restart point.
+    pub fn nearest_sync_sample(&self, index: usize) -> Option<usize> {
+        let candidates = self.samples.get(..=index)?;
+        (0..candidates.len()).rev().find(|&i| {
+            candidates[i].is_sync
+                && self
+                    .alpha_track()
+                    .is_none_or(|track| track.samples[i].is_sync)
+                && self
+                    .depth_track()
+                    .is_none_or(|track| track.samples[i].is_sync)
+        })
+    }
+
     /// Borrow the validated index. Compressed sample data stays in the file.
     pub fn samples(&self) -> &[AvifSample<'a>] {
         &self.samples

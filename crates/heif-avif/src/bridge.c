@@ -247,7 +247,7 @@ void heif_rs_sequence_close(Dav1dContext *ctx) {
 }
 
 int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t prefix_size,
-                           const uint8_t *bytes, size_t size, int64_t index,
+                           const uint8_t *bytes, size_t size, int64_t index, int restart,
                            void (*visit)(void *, const Frame *), void *state) {
     // dav1d can retain compressed input after this call. Give it an owned
     // packet, including any config OBUs only on the first temporal unit.
@@ -280,6 +280,10 @@ int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t pref
         status = 4;
     } else if (!layout || picture.frame_hdr->spatial_id != 0) {
         status = 1;
+    } else if (restart && (picture.frame_hdr->frame_type != DAV1D_FRAME_TYPE_KEY ||
+                           picture.frame_hdr->show_existing_frame)) {
+        // A nonzero stss entry alone is insufficient to start fresh.
+        status = 6;
     } else {
         visit_picture(&picture, layout, visit, state);
     }

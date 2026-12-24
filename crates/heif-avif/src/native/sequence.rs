@@ -5,6 +5,9 @@ use heif_core::{AvifTrack, AvifTrackKind, SequencePlays};
 use std::ffi::{c_int, c_void};
 use std::ptr::NonNull;
 
+mod seek;
+pub use seek::SequenceCursor;
+
 unsafe extern "C" {
     fn heif_rs_sequence_open(threads: c_int, limit: u32) -> *mut c_void;
     fn heif_rs_sequence_close(ctx: *mut c_void);
@@ -16,6 +19,7 @@ unsafe extern "C" {
         bytes: *const u8,
         size: usize,
         index: i64,
+        restart: c_int,
         visit: unsafe extern "C" fn(*mut c_void, *const Frame),
         state: *mut c_void,
     ) -> c_int;
@@ -71,6 +75,7 @@ impl SequenceFrame {
 }
 
 /// Sequential playback of an AV1 picture track with optional alpha and depth.
+/// Use [Self::into_cursor] for random access and resuming after a seek.
 ///
 /// The decoder borrows the file and retains AV1 references between calls.
 /// The default is one pass, even for a looping file. An error ends the
@@ -157,6 +162,13 @@ impl<'a> SequenceDecoder<'a> {
         &self.track
     }
 
+    fn rewind(&mut self) {
+        self.color.rewind();
+        for decoder in [&mut self.alpha, &mut self.depth].into_iter().flatten() {
+            decoder.rewind();
+        }
+    }
+
     fn decode(&mut self, index: usize) -> Result<SequenceFrame, DecodeError> {
         let sample = self.track.samples()[index];
         let image = self.color.decode(&self.track, index)?;
@@ -187,6 +199,7 @@ impl<'a> SequenceDecoder<'a> {
 struct Decoder {
     expected: Av1Config,
     ctx: NonNull<c_void>,
+    fresh: bool,
 }
 
 impl Decoder {
@@ -201,17 +214,40 @@ impl Decoder {
         // exclusive ownership of one dav1d context to this decoder.
         let ctx = NonNull::new(unsafe { heif_rs_sequence_open(threads as c_int, limit) })
             .ok_or(DecodeError::Codec)?;
-        Ok(Self { expected, ctx })
+        Ok(Self {
+            expected,
+            ctx,
+            fresh: true,
+        })
     }
 
     fn rewind(&mut self) {
         // SAFETY: an exclusive live context, outside a picture callback.
         unsafe { dav1d_flush(self.ctx.as_ptr()) }
+        self.fresh = true;
     }
 
     fn decode(&mut self, track: &AvifTrack<'_>, index: usize) -> Result<PlanarImage, DecodeError> {
-        let (prefix, bytes) = track.decoder_input(index).map_err(DecodeError::Container)?;
-        let mut state: Request<CopyFrame, Result<PlanarImage, DecodeError>> = Request {
+        self.read(track, index, |planes| {
+            Ok(planes.render(true)?.into_planar())
+        })?
+    }
+
+    fn read<T>(
+        &mut self,
+        track: &AvifTrack<'_>,
+        index: usize,
+        consume: fn(Planes<'_>) -> T,
+    ) -> Result<T, DecodeError> {
+        let restart = self.fresh && index != 0;
+        let (prefix, bytes) = if restart {
+            track.sync_decoder_input(index)
+        } else {
+            track.decoder_input(index)
+        }
+        .map_err(DecodeError::Container)?;
+        self.fresh = false;
+        let mut state: Request<_, T> = Request {
             width: track.width,
             height: track.height,
             color: if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
@@ -220,7 +256,7 @@ impl Decoder {
                 track.color
             },
             expected: self.expected,
-            consume: Some(copy_frame as CopyFrame),
+            consume: Some(consume),
             result: Ok(Err(DecodeError::Codec)),
         };
         // SAFETY: the context is exclusively borrowed. The bridge copies
@@ -234,10 +270,14 @@ impl Decoder {
                 bytes.as_ptr(),
                 bytes.len(),
                 index as i64,
-                visit::<CopyFrame, _>,
+                c_int::from(restart),
+                visit::<fn(Planes<'_>) -> T, T>,
                 std::ptr::from_mut(&mut state).cast(),
             )
         };
+        if status == 6 {
+            return Err(DecodeError::Unsupported("non-key sync sample"));
+        }
         if status == 5 {
             return Err(DecodeError::Invalid(match track.kind {
                 AvifTrackKind::Picture => "missing color picture",
@@ -251,14 +291,8 @@ impl Decoder {
         if status == 3 {
             return Err(DecodeError::Unsupported("multiple pictures in one sample"));
         }
-        finish(state.result, status)?
+        finish(state.result, status)
     }
-}
-
-type CopyFrame = fn(Planes<'_>) -> Result<PlanarImage, DecodeError>;
-
-fn copy_frame(planes: Planes<'_>) -> Result<PlanarImage, DecodeError> {
-    Ok(planes.render(true)?.into_planar())
 }
 
 impl Iterator for SequenceDecoder<'_> {
@@ -275,10 +309,7 @@ impl Iterator for SequenceDecoder<'_> {
         let frame = self.decode(index);
         if frame.is_ok() {
             if index + 1 == len && self.play_index + 1 < self.passes {
-                self.color.rewind();
-                for decoder in [&mut self.alpha, &mut self.depth].into_iter().flatten() {
-                    decoder.rewind();
-                }
+                self.rewind();
                 self.play_index += 1;
                 self.next_index = 0;
             } else {

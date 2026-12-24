@@ -177,3 +177,109 @@ fn expanding_alpha_is_opt_in_and_idempotent() {
         }
     }
 }
+
+#[test]
+fn seek_by_time_and_number_across_passes_resumes_after_target() {
+    let mut file = fixture::file([A, B, C], CONFIG, true, false);
+    fixture::repeat(&mut file, 3000);
+    let mut decoder = SequenceDecoder::with_playback(&file, 4, 4).unwrap();
+    assert_eq!(decoder.next().unwrap().unwrap().pts, 0);
+    let mut cursor = decoder.into_cursor();
+    assert_eq!(cursor.next().unwrap().unwrap().pts, 3);
+    assert_eq!(cursor.last_seek_start(), None);
+    for n in [8u64, 0, 4, 2, 6, 3, 1, 7, 5] {
+        let pass = n / 3;
+        let index = (n % 3) as usize;
+        let pts = pass * 11 + [0, 3, 6][index];
+        let duration = [3, 3, 5][index];
+        let by_frame = cursor.seek_frame(n).unwrap();
+        assert_eq!((by_frame.play_index, by_frame.index), (pass as u32, index));
+        assert_eq!((by_frame.pts, by_frame.duration), (pts, duration));
+        assert_eq!(by_frame.image.bytes[0], [60, 100, 155][index]);
+        for tick in [pts, pts + u64::from(duration) - 1] {
+            let by_time = cursor.seek_timestamp(tick).unwrap();
+            assert_eq!(by_time.image.bytes, by_frame.image.bytes);
+            assert_eq!(by_time.pts, pts);
+            assert_eq!(cursor.last_seek_start(), Some(0));
+        }
+        assert!(cursor.seek_timestamp(33).is_err());
+        assert!(cursor.seek_frame(9).is_err());
+        assert!(cursor.seek_frame(u64::MAX).is_err());
+        assert!(cursor.seek_timestamp(u64::MAX).is_err());
+        let next = cursor.next().transpose().unwrap();
+        assert_eq!(
+            next.map(|f| f.pts),
+            (n != 8).then_some(pts + u64::from(duration))
+        );
+    }
+}
+
+#[test]
+fn every_track_restarts_at_the_same_verified_sample() {
+    let mut file = fixture::file([A, A, B], CONFIG, false, false);
+    fixture::all_sync(&mut file, 0);
+    let mut file = fixture::aux(file, 7, "alpha", [MONO; 3]);
+    fixture::all_sync(&mut file, 0);
+    let mut file = fixture::aux(file, 8, "depth", [MONO; 3]);
+    let mut cursor = SequenceDecoder::new(&file).unwrap().into_cursor();
+    assert_eq!(cursor.seek_frame(2).unwrap().image.bytes[0], 100);
+    // Depth only declares sample zero. Color and alpha claim all three.
+    assert_eq!(cursor.last_seek_start(), Some(0));
+    fixture::all_sync(&mut file, 0);
+    let mut cursor = SequenceDecoder::new(&file).unwrap().into_cursor();
+    assert_eq!(cursor.track().nearest_sync_sample(2), Some(2));
+    for tick in [6, 3, 10] {
+        let f = cursor.seek_timestamp(tick).unwrap();
+        assert_eq!(f.image.bytes[0], if tick == 3 { 60 } else { 100 });
+        assert_eq!(f.alpha.unwrap().bytes, f.depth.unwrap().bytes);
+        // B needs A. Use the previous valid keyframe, not the first frame.
+        assert_eq!(cursor.last_seek_start(), Some(1));
+    }
+}
+
+#[test]
+fn config_is_sent_on_nonzero_restarts_and_long_loops_do_not_expand() {
+    let config = [CONFIG, &A[2..14]].concat();
+    let mut file = fixture::file([&A[14..]; 3], &config, false, true);
+    fixture::repeat(&mut file, u32::MAX);
+    let mut cursor = SequenceDecoder::with_playback(&file, 1, u32::MAX)
+        .unwrap()
+        .into_cursor();
+    let count = u64::from(u32::MAX);
+    let frame = cursor.seek_frame(3 * count - 1).unwrap();
+    assert_eq!(
+        (frame.play_index, frame.index, frame.pts),
+        (u32::MAX - 1, 2, 11 * count - 5)
+    );
+    assert_eq!(cursor.last_seek_start(), Some(2));
+    assert!(cursor.next().is_none());
+    assert_eq!(
+        cursor.seek_timestamp(11 * count - 1).unwrap().pts,
+        frame.pts
+    );
+    assert!(cursor.seek_timestamp(11 * count).is_err());
+    assert_eq!(cursor.seek_timestamp(0).unwrap().play_index, 0);
+}
+
+#[test]
+fn seek_cannot_skip_a_missing_preroll_picture_or_return_stale_alpha() {
+    let file = fixture::aux(
+        fixture::file([A, B, C], CONFIG, false, false),
+        7,
+        "alpha",
+        [MONO, &[18, 0], MONO],
+    );
+    let mut cursor = SequenceDecoder::new(&file).unwrap().into_cursor();
+    for index in [1, 2] {
+        assert!(cursor.seek_frame(0).unwrap().alpha.is_some());
+        assert!(matches!(
+            cursor.seek_frame(index),
+            Err(DecodeError::Invalid("missing alpha picture"))
+        ));
+        assert_eq!(cursor.last_seek_start(), None);
+        assert!(cursor.next().is_none());
+    }
+    assert_eq!(cursor.seek_timestamp(1).unwrap().pts, 0);
+    assert!(cursor.next().unwrap().is_err());
+    assert!(cursor.next().is_none());
+}

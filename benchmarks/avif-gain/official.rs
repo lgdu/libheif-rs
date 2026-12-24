@@ -3,6 +3,7 @@
 //! --libheif selects the compatibility policy and reports the coded mask depth.
 //! --wide-rgba requests RGBA10 from a picture with 8-bit colour and alpha.
 mod av1;
+mod seek;
 
 use heif_avif::{AlphaPrecision, WideFormat};
 use heif_core::ImageIndex;
@@ -196,6 +197,15 @@ fn run() -> Result<(), Error> {
     }
     let (mut compat, mut wide) = (false, false);
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--seek") {
+        args.next();
+        let threads = args.next().ok_or("missing thread count")?.parse()?;
+        let passes = args.next().ok_or("missing pass count")?.parse()?;
+        if args.next().is_some() {
+            return Err("invalid seek arguments".into());
+        }
+        return seek::run(&data, threads, passes);
+    }
     if args.peek().is_some_and(|arg| arg == "--sequence") {
         args.next();
         let mode = args.next().ok_or("missing sequence mode")?;

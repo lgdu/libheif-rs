@@ -84,3 +84,59 @@ class Sequences(unittest.TestCase):
         self.assertEqual(len(list(seq.packets(raw, reference, clip))), 1)
         with self.assertRaises(ValueError):
             list(seq.packets(raw, reference[:-1]+b'z', clip))
+
+    def test_seeks_cover_every_sample_and_loop_boundary(self):
+        groups = defaultdict(list)
+        with seq.SEEKS.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 330)
+        self.assertEqual(sum(int(r['timestamp_checks']) for r in rows), 636)
+        self.assertEqual(Counter(r['libavif_nth'] for r in rows if r['play'] == '0'),
+                         {'same': 313, 'decode-color-failed': 1, 'missing-alpha': 1})
+        self.assertEqual(Counter(r['rust'] for r in rows),
+                         {'same': 328, 'fallback': 1, 'missing-alpha': 1})
+        for r in rows:
+            groups[r['repository'], r['path']].append(r)
+        self.assertEqual(groups.keys(), seq.CLIPS.keys())
+        for case, clip in seq.CLIPS.items():
+            group = groups[case]
+            passes = 2 if clip.repeat and not clip.hidden_alpha else 1
+            self.assertEqual(len(group), passes * clip.count)
+            pts = 0
+            for n, r in enumerate(group):
+                play, i = divmod(n, clip.count)
+                delta = clip.durations[i]
+                self.assertEqual(tuple(int(r[k]) for k in ('number','play','index','pts','duration',
+                                                           'timescale','timestamp_checks')),
+                                 (n, play, i, pts, delta, clip.scale, 1 + (delta != 1)))
+                pts += delta
+                common = max(s for s in clip.sync if s <= i)
+                self.assertEqual(int(r['common_sync']), common)
+                self.assertEqual(int(r['color_sync']), common)
+                self.assertEqual(r['alpha_sync'], str(4 if i == 4 and clip == seq.TWELVE else common)
+                                 if clip.alpha else '')
+                self.assertEqual(r['depth_sync'], '0' if clip.depth_map else '')
+                result = r['rust'], r['libavif_nth'], r['restart']
+                if case == seq.SPLIT and i == 1:
+                    self.assertEqual(result, ('fallback', 'decode-color-failed', '0'))
+                elif clip.hidden_alpha and i == 1:
+                    self.assertEqual(result, ('missing-alpha', 'missing-alpha', ''))
+                else:
+                    self.assertEqual(result, ('same', 'same', str(common)))
+
+    def test_seeking_rejects_shifted_timestamps_sync_errors_and_corrupt_planes(self):
+        clip = seq.Clip('tiny', 1, 2, 2, 8, 30, 2, 30, (2,))
+        frame = seq.Frame(bytes(6), b'', b'', b'', False)
+        nth = b'0 0 30 0 2 0\n2 2 8 1 0 0\n' + frame.yuv
+        rust = b'0 0 2 0 -1 -1 0 0 2\n2 2 8 1 0 0 0\n' + frame.yuv
+        statuses = seq.seek.nth(nth, clip, [frame])
+        self.assertEqual(statuses, ['same'])
+        output = seq.seek.verify(rust, clip, [frame], 1, statuses)
+        self.assertEqual(output[0]['timestamp_checks'], 2)
+        for bad in [nth[:-1], nth+b'a', nth.replace(b'30 0', b'30 1'), nth.replace(b'2 0\n', b'2 1\n')]:
+            with self.assertRaises(ValueError):
+                seq.seek.nth(bad, clip, [frame])
+        for bad in [rust[:-1]+b'x', rust+b'x', rust.replace(b'0 0 2\n', b'0 1 2\n'),
+                    rust.replace(b'0 0 2\n', b'0 0 1\n'), rust.replace(b'2 2 8', b'2 4 8')]:
+            with self.assertRaises(ValueError):
+                seq.seek.verify(bad, clip, [frame], 1, statuses)

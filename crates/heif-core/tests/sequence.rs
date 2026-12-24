@@ -194,3 +194,44 @@ fn repeat_edits_are_bounded_and_do_not_expand_the_index() {
     change(&mut file, b"elst", 2, 0);
     assert!(AvifTrack::parse(&file).is_err());
 }
+
+#[test]
+fn time_lookup_uses_half_open_media_intervals_and_common_sync_points() {
+    let mut base = fixture::file([b"a"; 3], CONFIG, false, false);
+    fixture::all_sync(&mut base, 0);
+    let file = fixture::aux(base, 3, "alpha", [b"b"; 3]);
+    let mut file = fixture::aux(file, 4, "depth", [b"c"; 3]);
+    let track = AvifTrack::parse(&file).unwrap();
+    for (pts, index) in [(0, 0), (2, 0), (3, 1), (5, 1), (6, 2), (10, 2)] {
+        assert_eq!(track.sample_at_pts(pts), Some(index));
+    }
+    for pts in [11, u64::MAX] {
+        assert_eq!(track.sample_at_pts(pts), None);
+    }
+    assert!(track.samples()[2].is_sync);
+    assert_eq!(track.nearest_sync_sample(2), Some(0));
+    assert_eq!(track.nearest_sync_sample(3), None);
+    assert_eq!(track.nearest_sync_sample(usize::MAX), None);
+    fixture::all_sync(&mut file, 1);
+    let track = AvifTrack::parse(&file).unwrap();
+    assert_eq!(track.alpha_track().unwrap().nearest_sync_sample(2), Some(2));
+    assert_eq!(track.nearest_sync_sample(2), Some(0));
+    fixture::all_sync(&mut file, 0);
+    assert_eq!(
+        AvifTrack::parse(&file).unwrap().nearest_sync_sample(2),
+        Some(2)
+    );
+}
+
+#[test]
+fn a_sync_flag_does_not_make_a_continuation_standalone() {
+    let left = [26, 1, 0, 34, 1, 1, 26, 1, 0, 34, 1, 2];
+    let right = [34, 1, 3, 122, 1, 0];
+    let mut file = fixture::file([&left, &right, b"x"], CONFIG, false, false);
+    fixture::all_sync(&mut file, 0);
+    let track = AvifTrack::parse(&file).unwrap();
+    assert_eq!(track.nearest_sync_sample(1), Some(1));
+    assert_eq!(track.decoder_input(1).unwrap(), (&left[6..], &right[..]));
+    assert!(track.sync_decoder_input(1).is_err());
+    assert!(track.sync_decoder_input(usize::MAX).is_err());
+}

@@ -13,10 +13,13 @@ from tempfile import TemporaryDirectory
 
 import official
 import selection
+import seek
+from seek import header
 from run import DEFAULT, check, write
 
 FRAMES = official.REFERENCE.with_name('avif-sequence.csv')
 TRACKS = FRAMES.with_name('avif-tracks.csv')
+SEEKS = FRAMES.with_name('avif-seek.csv')
 NETFLIX = ('av1-avif', 'testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif')
 ANDROID = selection.CHIMERA
 COLORS = ('libavif', 'tests/data/colors-animated-8bpc.avif')
@@ -84,12 +87,6 @@ CLIPS = {
     ('libavif', 'tests/data/colors-animated-8bpc-depth-exif-xmp.avif'): DEPTH,
     ('libavif', 'tests/data/colors-animated-8bpc-audio.avif'): AUDIO,
 }
-
-
-def header(stream):
-    line = stream.readline(128)
-    check(line.endswith(b'\n'), 'missing frame header')
-    return tuple(map(int, line.split()))
 
 
 @dataclass(frozen=True)
@@ -190,7 +187,7 @@ def exercise(data, work, reader):
              if has_avis(path)}
     check(files.keys() == CLIPS.keys(), 'unexpected avis paths')
     rust, original = (work/'bin'/('official-'+name) for name in ('rust', 'original'))
-    rows, tracks = [], []
+    rows, tracks, seeks = [], [], []
 
     def read(path, program, *args, error=None):
         p = official.invoke([program, *map(str, args)], path)
@@ -237,7 +234,7 @@ def exercise(data, work, reader):
                 if first is None:
                     first = actual
                 check(actual == first*passes, f'{clip.name}: thread or loop mismatch')
-        return first, loops
+        return first, loops, seek.compare(path, clip, first, loops, rust, reader)
 
     for case, clip in CLIPS.items():
         path = files[case]
@@ -250,7 +247,9 @@ def exercise(data, work, reader):
         cap = [clip.count] if clip.repeat else []
         original_raw = read(heif_path, original, '--packets', *cap)
         samples = list(packets(raw, original_raw, clip))
-        output, loops = compare(path, clip, heif_path)
+        output, loops, checks = compare(path, clip, heif_path)
+        seeks.extend(dict(repository=case[0], path=case[1], **r) for r in checks)
+        print(f'{case[0]} {clip.name}: {len(checks)} seek targets checked', flush=True)
         for row, frame in zip(samples[:len(output)], output, strict=True):
             rows.append(dict(repository=case[0], path=case[1], **row,
                              width=clip.width, height=clip.height, bits=clip.depth,
@@ -275,14 +274,14 @@ def exercise(data, work, reader):
             with test_file.open('wb') as dst:
                 subprocess.run([original, '--'+clip.name], stdout=dst, timeout=90, check=True)
             compare(test_file, clip, test_file)
-    return rows, sorted(tracks, key=lambda t: (t['repository'], t['path']))
+    return rows, sorted(tracks, key=lambda t: (t['repository'], t['path'])), seeks
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, default=DEFAULT)
     parser.add_argument('--data', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True, help='directory for both CSV files')
+    parser.add_argument('--output', type=Path, required=True, help='output directory for the three CSV files')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
@@ -290,15 +289,15 @@ def main():
     manifest = json.loads(official.MANIFEST.read_text())
     with TemporaryDirectory() as tmp:
         reader = selection.build(Path(tmp), args.archive, manifest['libavif']['rev'])
-        frames_out, tracks_out = exercise(args.data, args.work, reader)
+        frames_out, tracks_out, seeks_out = exercise(args.data, args.work, reader)
     args.output.mkdir(parents=True, exist_ok=True)
-    for ref, result in [(FRAMES, frames_out), (TRACKS, tracks_out)]:
+    for ref, result in [(FRAMES, frames_out), (TRACKS, tracks_out), (SEEKS, seeks_out)]:
         output = args.output/ref.name
         check(output.resolve() != ref.resolve(), 'choose a separate output directory')
         write(output, result)
         if args.check:
             check(output.read_bytes() == ref.read_bytes(), ref.name + ' changed')
-    print(f'{len(tracks_out)} avis paths, {len(frames_out)} frames checked, including the valid first frame of the negative case. Loop and VFR checks passed.')
+    print(f'{len(tracks_out)} avis paths, {len(frames_out)} frames checked, including the valid first frame of the negative case. {len(seeks_out)} seek targets, loop and VFR checks passed.')
 
 
 if __name__ == '__main__':

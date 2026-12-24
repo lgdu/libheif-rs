@@ -32,8 +32,49 @@ static int emit(const avifImage *im, int frames) {
     return fflush(stdout) == 0;
 }
 
+// A fresh decoder per target ensures NthImage cannot satisfy the request
+// from a cached picture or by simply advancing the preceding call.
+static int nth(const char *path) {
+    int count = 1;
+    for (int i = 0; i < count; ++i) {
+        avifDecoder *dec = avifDecoderCreate();
+        if (!dec) return 2;
+        dec->codecChoice = AVIF_CODEC_CHOICE_DAV1D;
+        dec->maxThreads = 1;
+        avifImageTiming timing;
+        int ok = avifDecoderSetSource(dec, AVIF_DECODER_SOURCE_TRACKS) == AVIF_RESULT_OK &&
+                 avifDecoderSetIOFile(dec, path) == AVIF_RESULT_OK &&
+                 avifDecoderParse(dec) == AVIF_RESULT_OK &&
+                 dec->imageCount > 0 && dec->imageCount <= 100 &&
+                 (!i || count == dec->imageCount) &&
+                 avifDecoderNthImageTiming(dec, i, &timing) == AVIF_RESULT_OK;
+        if (ok) {
+            count = dec->imageCount;
+            const uint32_t nearest = avifDecoderNearestKeyframe(dec, i);
+            const avifResult result = avifDecoderNthImage(dec, i);
+            const int status = result == AVIF_RESULT_OK ? 0 :
+                               result == AVIF_RESULT_DECODE_COLOR_FAILED ? 1 :
+                               result == AVIF_RESULT_DECODE_ALPHA_FAILED ? 2 : -1;
+            ok = status >= 0 &&
+                 printf("%d %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %d\n",
+                        i, nearest, timing.timescale, timing.ptsInTimescales,
+                        timing.durationInTimescales, status) > 0;
+            if (ok && !status) {
+                ok = dec->imageIndex == i && dec->imageTiming.timescale == timing.timescale &&
+                     dec->imageTiming.ptsInTimescales == timing.ptsInTimescales &&
+                     dec->imageTiming.durationInTimescales == timing.durationInTimescales &&
+                     emit(dec->image, 0);
+            }
+        }
+        avifDecoderDestroy(dec);
+        if (!ok) return 2;
+    }
+    return fflush(stdout) == 0 ? 0 : 2;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
+    if (!strcmp(argv[1], "nth")) return nth(argv[2]);
     const int all = !strcmp(argv[1], "sequence");
     avifDecoderSource source;
     if (!strcmp(argv[1], "primary")) source = AVIF_DECODER_SOURCE_PRIMARY_ITEM;
