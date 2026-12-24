@@ -63,7 +63,7 @@ impl GridTransform {
 // Keep the geometry independent of the property IDs. Once validated, the
 // same property IDs can be associated with the matching coverage items.
 #[derive(Default)]
-pub(super) struct Chain {
+pub(in crate::pair) struct Chain {
     order: [Option<[u8; 4]>; 3],
     aperture: [u8; 32],
     rotation: [u8; 1],
@@ -146,7 +146,45 @@ impl Chain {
         Ok((chain, size, chroma))
     }
 
-    pub(super) fn ids<'a>(&'a self, properties: &mut Properties<'a>) -> Result<[u8; 3]> {
+    // The operations supplied by the caller refer to the visible picture.
+    // HEVC may have already used the sole permitted clap to hide padding.
+    // If a new aperture is requested, express its effective pixel rectangle
+    // in the padded raster at the same position in the operation sequence.
+    pub(in crate::pair) fn single(
+        ops: &[GridTransform],
+        visible: Size,
+        coded: Size,
+        chroma: u8,
+    ) -> Result<Self> {
+        let (mut chain, _, _) = Self::new(ops, visible, chroma)?;
+        if visible != coded {
+            let (mut w, mut h) = visible;
+            // Keep the four margins in clockwise order from the left edge.
+            let mut margins = [0, 0, coded.0 - w, coded.1 - h];
+            for &op in ops {
+                match op {
+                    GridTransform::Rotate(n) => {
+                        margins.rotate_left(usize::from(n));
+                        if n % 2 != 0 {
+                            std::mem::swap(&mut w, &mut h);
+                        }
+                    }
+                    GridTransform::Mirror(0) => margins.swap(1, 3),
+                    GridTransform::Mirror(_) => margins.swap(0, 2),
+                    GridTransform::Crop { .. } | GridTransform::CleanAperture(_) => {
+                        let (x, y, cw, ch) = grid_crop(w, h, &chain.aperture)?;
+                        let [left, top, right, bottom] = margins;
+                        let size = (w + left + right, h + top + bottom);
+                        chain.aperture = aperture(size, x + left, y + top, cw, ch)?;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(chain)
+    }
+
+    pub(in crate::pair) fn ids<'a>(&'a self, properties: &mut Properties<'a>) -> Result<[u8; 3]> {
         let mut ids = [0; 3];
         for (id, kind) in ids.iter_mut().zip(self.order.into_iter().flatten()) {
             let payload: &[u8] = match &kind {

@@ -283,12 +283,25 @@ impl<'a> ImageIndex<'a> {
     /// clean aperture is present it must precede these operations. Apply
     /// the item's own transforms independently from those of its parent.
     pub fn coded_orientation(&self, id: u32) -> Result<Vec<Orientation>> {
+        let (ops, crop_index) = self.coded_transforms(id)?;
+        if crop_index != 0 {
+            return Err(Error::Unsupported("crop after orientation"));
+        }
+        Ok(ops)
+    }
+
+    /// Rotations and mirrors in association order, plus the number of
+    /// operations before the clean aperture. When there is no aperture
+    /// this index is zero. Use [PrimaryItem::clean_aperture] for the
+    /// aperture payload and [super::grid_crop] for its pixel rectangle.
+    pub fn coded_transforms(&self, id: u32) -> Result<(Vec<Orientation>, usize)> {
         let item = self.item(id).ok_or(Error::Missing("coded image"))?;
         if item.protected || !matches!(&item.kind, b"hvc1" | b"av01") {
             return Err(Error::Unsupported("coded orientation"));
         }
         let mut seen = false;
         let mut props = GridProperties::default();
+        let mut has_crop = false;
         visit_associations(required(self.meta, b"iprp")?, |target, associations| {
             if id != target {
                 return Ok(());
@@ -298,18 +311,18 @@ impl<'a> ImageIndex<'a> {
             }
             associations.for_each(|p, _| {
                 match &p.kind {
-                    b"irot" | b"imir" => {
-                        props.read(p)?;
+                    b"clap" if std::mem::replace(&mut has_crop, true) => {
+                        return Err(Error::Invalid("duplicate clap"));
                     }
-                    b"clap" if !props.orientation.is_empty() => {
-                        return Err(Error::Unsupported("crop after orientation"));
+                    b"irot" | b"imir" | b"clap" => {
+                        props.read(p)?;
                     }
                     _ => {}
                 }
                 Ok(())
             })
         })?;
-        Ok(props.orientation)
+        Ok((props.orientation, props.crop_index))
     }
 
     /// Resolve the primary grid and all of its image locations in one pass

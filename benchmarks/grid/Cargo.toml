@@ -31,3 +31,11 @@ path = "derived.rs"
 [[bin]]
 name = "grid-overlay"
 path = "overlay.rs"
+
+[[bin]]
+name = "image-orientation"
+path = "orientation.rs"
+
+[[bin]]
+name = "grid-nested-aux"
+path = "nested_aux.rs"

@@ -2,7 +2,7 @@
 use super::{
     AlphaOptions, EncodeError, EncodeMode, Format, MAX_PIXELS, PlanarImage, encoder, native::Timing,
 };
-use heif_core::{ItemError, mux_alpha};
+use heif_core::{GridTransform, ItemError, mux_alpha, mux_image_with_transforms};
 
 /// Encode packed RGBA8 as a color picture plus an 8-bit monochrome auxiliary
 /// picture. The same quality or lossless setting applies to both. A lossy
@@ -109,7 +109,7 @@ pub fn encode_planar_with_alpha_depth(
     alpha_bit_depth: u8,
     options: AlphaOptions,
 ) -> Result<Vec<u8>, EncodeError> {
-    planar(color, alpha, alpha_bit_depth, options, None)
+    planar(color, alpha, alpha_bit_depth, options, &[], None)
 }
 
 pub fn run_planar(
@@ -118,7 +118,7 @@ pub fn run_planar(
     options: AlphaOptions,
     timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
-    planar(color, alpha, color.format.bit_depth(), options, timing)
+    planar(color, alpha, color.format.bit_depth(), options, &[], timing)
 }
 
 pub(super) fn alpha_format(
@@ -147,6 +147,7 @@ fn planar(
     alpha: &[u8],
     alpha_bit_depth: u8,
     options: AlphaOptions,
+    transforms: &[GridTransform],
     mut timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::Invalid;
@@ -166,7 +167,7 @@ fn planar(
         timing.as_deref_mut(),
     )?;
     let mask = encoder::encode_alpha(alpha, w, h, format, options, timing)?;
-    combine(&encoded, &mask, options.premultiplied)
+    combine(&encoded, &mask, options.premultiplied, transforms)
 }
 
 pub fn run(
@@ -174,6 +175,17 @@ pub fn run(
     width: u32,
     height: u32,
     options: AlphaOptions,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    rgba_impl(rgba, width, height, options, &[], timing)
+}
+
+fn rgba_impl(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    options: AlphaOptions,
+    transforms: &[GridTransform],
     mut timing: Option<&mut Timing>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::*;
@@ -188,15 +200,103 @@ pub fn run(
     let samples = heif_pixels::rgba_to_alpha(rgba, width, height).map_err(|_| Limit)?;
     let alpha = encoder::encode_alpha(&samples, width, height, Format::I400, options, timing)?;
     drop(samples);
-    combine(&color, &alpha, options.premultiplied)
+    combine(&color, &alpha, options.premultiplied, transforms)
 }
 
-fn combine(color: &[u8], alpha: &[u8], premultiplied: bool) -> Result<Vec<u8>, EncodeError> {
+fn combine(
+    color: &[u8],
+    alpha: &[u8],
+    premultiplied: bool,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>, EncodeError> {
+    if !transforms.is_empty() {
+        return mux_image_with_transforms(color, Some(alpha), premultiplied, transforms)
+            .map_err(transform_error);
+    }
     use EncodeError::*;
     mux_alpha(color, alpha, premultiplied).map_err(|err| match err {
         ItemError::Limit => Limit,
         _ => Packet,
     })
+}
+
+fn transform_error(err: ItemError) -> EncodeError {
+    match err {
+        ItemError::Limit => EncodeError::Limit,
+        ItemError::Invalid(msg) | ItemError::Unsupported(msg) => EncodeError::Invalid(msg),
+        _ => EncodeError::Packet,
+    }
+}
+
+fn attach(file: Vec<u8>, transforms: &[GridTransform]) -> Result<Vec<u8>, EncodeError> {
+    if transforms.is_empty() {
+        return Ok(file);
+    }
+    mux_image_with_transforms(&file, None, false, transforms).map_err(transform_error)
+}
+
+/// Encode RGB8 with an Exif orientation value (1–8). This writes HEIF
+/// transformation properties, leaving the input samples in storage order.
+/// No Exif metadata item is generated.
+pub fn encode_with_orientation(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    orientation: u8,
+) -> Result<Vec<u8>, EncodeError> {
+    let ops = GridTransform::from_exif_orientation(orientation).map_err(transform_error)?;
+    encode_with_transforms(rgb, width, height, mode, ops)
+}
+
+/// Encode RGB8 and attach an ordered aperture, rotation and/or mirror.
+/// A crop is relative to the displayed rectangle after preceding operations.
+pub fn encode_with_transforms(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>, EncodeError> {
+    let file = match mode {
+        EncodeMode::Lossy(q) => encoder::encode(rgb, width, height, q)?,
+        EncodeMode::Lossless => encoder::encode_lossless(rgb, width, height)?,
+    };
+    attach(file, transforms)
+}
+
+/// Like [crate::encode_planar], with ordered HEIF transformations.
+/// Use [GridTransform::from_exif_orientation] for Exif values 1–8.
+pub fn encode_planar_with_transforms(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>, EncodeError> {
+    attach(encoder::encode_planar(image, mode)?, transforms)
+}
+
+/// Encode RGBA8 with the same ordered operations on colour and alpha.
+/// As with [encode_rgba_with_options], the association flag describes the input.
+pub fn encode_rgba_with_transforms(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    options: AlphaOptions,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>, EncodeError> {
+    rgba_impl(rgba, width, height, options, transforms, None)
+}
+
+/// Like [encode_planar_with_alpha_depth], with ordered transformations
+/// shared by both items. The mask retains its own sample depth.
+pub fn encode_planar_with_alpha_and_transforms(
+    color: &PlanarImage,
+    alpha: &[u8],
+    alpha_bit_depth: u8,
+    options: AlphaOptions,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>, EncodeError> {
+    planar(color, alpha, alpha_bit_depth, options, transforms, None)
 }
 
 #[cfg(test)]

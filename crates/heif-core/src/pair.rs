@@ -7,14 +7,15 @@ use crate::{BoxView, Boxes};
 mod collection;
 mod gain;
 mod grid;
-pub use collection::{ImageCollection, mux_images};
+pub use collection::{ImageCollection, mux_image_with_transforms, mux_images};
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,
 };
 pub use grid::{
-    DerivedItem, GridTransform, GridView, OverlayInput, mux_derived, mux_grid, mux_grid_with_alpha,
-    mux_grid_with_transforms, mux_overlay,
+    DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
+    mux_derived_with_auxiliaries, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms,
+    mux_overlay, mux_overlay_graph,
 };
 
 const MAX_BYTES: usize = 256 << 20;

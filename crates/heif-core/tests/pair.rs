@@ -15,6 +15,8 @@ mod grid;
 mod overlay;
 #[path = "pair/relationships.rs"]
 mod relationships;
+#[path = "pair/transforms.rs"]
+mod transforms;
 
 fn single(av1: bool, chroma: u8, width: u32, height: u32) -> Vec<u8> {
     picture(av1, chroma, width, height, 8, chroma == 0)

@@ -50,24 +50,13 @@ impl<'a> DerivedDecoder<'a> {
 
     // Leave the established single-level grid and alpha paths untouched.
     pub(crate) fn selected(index: &ImageIndex<'a>, id: u32) -> Result<Option<Self>> {
-        let nested = match index.item(id).map(|i| i.kind).as_ref() {
-            Some(b"iden") => true,
-            Some(b"grid") => index.references().any(|r| {
-                r.from == id
-                    && &r.kind == b"dimg"
-                    && index
-                        .item(r.to)
-                        .is_some_and(|i| matches!(&i.kind, b"grid" | b"iden"))
-            }),
-            _ => false,
-        };
-        if !nested {
+        if !index.is_nested_derived(id) {
             return Ok(None);
         }
         Self::from_graph(index.derived_image(id).map_err(Container)?, true).map(Some)
     }
 
-    pub(super) fn from_graph(graph: DerivedImage<'a>, process: bool) -> Result<Self> {
+    pub(crate) fn from_graph(graph: DerivedImage<'a>, process: bool) -> Result<Self> {
         let mut layouts = BTreeMap::<u32, Layout>::new();
         // Children precede parents. Only item metadata is inspected here,
         // so a broken packet in an unused branch cannot spoil a tile read.

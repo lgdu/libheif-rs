@@ -230,45 +230,6 @@ fn mux(
     check_size(size)?;
     let av1 = &first.kind == b"av01";
     let direct = av1 && grid.is_none();
-    let codec = if av1 { b"av01" } else { b"hvc1" };
-    let config = if av1 { b"av1C" } else { b"hvcC" };
-    let tmap = metadata.to_tmap()?;
-    let (b, a) = (metadata.base_hdr_headroom, metadata.alternate_hdr_headroom);
-    if a == b
-        || b > 0. && b < a
-        || a.max(b) > 7.
-        || metadata.gain_map_min.iter().any(|&v| v < -32.)
-        || metadata.gain_map_max.iter().any(|&v| v > 32.)
-    {
-        return Err(Unsupported("tone map headroom or gain range"));
-    }
-    if !matches!(alternate.primaries, 1 | 9 | 12)
-        || !matches!(alternate.transfer, 13 | 16 | 18)
-        || !matches!(alternate.matrix, 0 | 1 | 5 | 6 | 9)
-    {
-        return Err(Unsupported("alternate NCLX"));
-    }
-    let mut alt = *b"nclx\0\0\0\0\0\0\0";
-    for (field, v) in alt[4..10].chunks_exact_mut(2).zip([
-        alternate.primaries,
-        alternate.transfer,
-        alternate.matrix,
-    ]) {
-        field.copy_from_slice(&v.to_be_bytes());
-    }
-    alt[10] = u8::from(alternate.full_range) << 7;
-
-    let gain = Source::parse(gain)?;
-    let wrapped = gain.fields.clap.is_some();
-    if gain.kind != first.kind
-        || first.layout.chroma == 0
-        || first.layout.depth != if b > a { 10 } else { 8 }
-        || first.layout.depth == 10 && first.layout.planar
-        || gain.layout.depth != 8
-        || (gain.layout.chroma == 0) != (metadata.channels == 1)
-    {
-        return Err(Unsupported("tmap image format"));
-    }
     let tiles = Tiles::new(base_tiles, first, size)?;
     if av1 && base_tiles.len() > 1 && !tiles.valid_avif_tile() {
         return Err(Invalid("AVIF grid tile dimensions"));
@@ -276,39 +237,14 @@ fn mux(
     let first = &tiles.first;
     let transforms = Transforms::new(&tiles, view.canvas, view.tiles)?;
     let display = transforms.display;
-    let alpha = if let Some((file, premultiplied)) = alpha {
-        let mask = Source::parse(file)?;
-        if mask.kind != first.kind || mask.layout.chroma != 0 || mask.layout.visible != display {
-            return Err(Invalid("tone map alpha layout"));
-        }
-        check_size(dimensions(mask.fields.ispe, None)?)?;
-        Some((mask, premultiplied))
-    } else {
-        None
-    };
-    let alpha_count = alpha
-        .as_ref()
-        .map_or(0, |(mask, _)| 1 + usize::from(mask.fields.clap.is_some()));
-    let count = base_tiles.len() + 3 + usize::from(wrapped) - usize::from(direct) + alpha_count;
+
+    let extra = Auxiliaries::new(first, display, alpha, Some((gain, metadata, alternate)))?;
+    let count = base_tiles.len() + usize::from(!direct) + extra.count();
     if count > MAX_ITEMS {
         return Err(Limit);
     }
-    check_size(dimensions(gain.fields.ispe, None)?)?;
-    let (w, h) = display;
-    let (gw, gh) = gain.layout.visible;
-    let max_gain_ratio = if av1 { 2 } else { 1 };
-    if w * gh != h * gw
-        || gw > w * max_gain_ratio
-        || w > gw * 4
-        || metadata.channels == 1 && ![1, 2, 4].into_iter().any(|s| w == s * gw)
-    {
-        return Err(Unsupported("tone map scale"));
-    }
     let base_grid = tiles.descriptor();
-    let gain_grid = descriptor((gw, gh), 1, 1);
     let canvas = ispe(size);
-    let gain_canvas = ispe((gw, gh));
-    let rendered = ispe(display);
     let mut properties = Properties::default();
     let mut items = Vec::with_capacity(count);
     let base_size = properties.field(*b"ispe", &canvas[..])?;
@@ -332,114 +268,273 @@ fn mux(
     if !direct {
         transforms.attach(&mut items, &mut properties)?;
     }
-    let display_size = properties.field(*b"ispe", &rendered)?;
-    let gid = items.len() as u16 + 1;
-    let gain_colour = properties.field(*b"colr", gain.fields.colr.unwrap_or(PLANAR))?;
-    let gain_depth = properties.field(*b"pixi", gain.fields.pixi)?;
-    items.push(Item {
-        transforms: [0; 3],
-        kind: codec,
-        packet: gain.packet,
-        props: [
-            properties.field(*b"ispe", gain.fields.ispe)?,
-            gain_colour,
-            gain_depth,
-            0x80 | properties.field(*config, gain.fields.config)?,
-        ],
-    });
-    let depths = if alternate.transfer == 13 {
-        &[0, 0, 0, 0, 3, 8, 8, 8]
-    } else {
-        &[0, 0, 0, 0, 3, 10, 10, 10]
-    };
-    items.push(Item {
-        transforms: [0; 3],
-        kind: b"tmap",
-        packet: &tmap,
-        props: [
-            display_size,
-            properties.field(*b"colr", &alt)?,
-            properties.field(*b"pixi", depths)?,
-            0,
-        ],
-    });
-    if wrapped {
-        items.push(Item {
-            transforms: [0; 3],
-            kind: b"grid",
-            packet: &gain_grid,
-            props: [
-                properties.field(*b"ispe", &gain_canvas)?,
-                gain_colour,
-                gain_depth,
-                0,
-            ],
-        });
-    }
-    // The alpha is attached to the primary, after all the tmap inputs so
-    // the base and gain item IDs and the ordered dimg pair remain stable.
-    let alpha_grid = descriptor(display, 1, 1);
-    let alpha_link = if let Some((mask, premultiplied)) = alpha {
-        let aux = 0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
-        let depth = properties.field(*b"pixi", mask.fields.pixi)?;
-        let padded = mask.fields.clap.is_some();
-        // Drop the temporary colour profile. Attach essential auxC to
-        // the displayed alpha image, never to its padded source tile.
-        items.push(Item {
-            transforms: [0; 3],
-            kind: codec,
-            packet: mask.packet,
-            props: [
-                properties.field(*b"ispe", mask.fields.ispe)?,
-                depth,
-                0x80 | properties.field(*config, mask.fields.config)?,
-                if padded { 0 } else { aux },
-            ],
-        });
-        if padded {
-            items.push(Item {
-                transforms: [0; 3],
-                kind: b"grid",
-                packet: &alpha_grid,
-                props: [display_size, depth, aux, 0],
-            });
-        }
-        Some(AlphaLink {
-            id: items.len() as u16,
-            padded,
-            premultiplied,
-        })
-    } else {
-        None
-    };
-    debug_assert_eq!(items.len(), count);
-    // Monochrome HEVC alpha can require range extensions.
-    let main = first.layout.chroma == 1
-        && first.layout.depth == 8
-        && gain.layout.chroma == 1
-        && alpha_link.is_none();
     let mut refs = References::default();
     if !direct {
-        refs.derived(1, 2..gid);
+        refs.derived(1, 2..items.len() as u16 + 1);
     }
-    if wrapped {
-        refs.derived(gid + 2, [gid].into_iter());
-    }
-    refs.derived(
-        gid + 1,
-        [1, if wrapped { gid + 2 } else { gid }].into_iter(),
-    );
-    if let Some(alpha) = alpha_link {
-        if alpha.padded {
-            refs.derived(alpha.id, [alpha.id - 1].into_iter());
-        }
-        refs.alpha(alpha.id, alpha.premultiplied);
-    }
-    write(&items, properties, refs, av1, main, Some(gid + 1))
+    let tmap = extra.append(&mut items, &mut properties, &mut refs)?;
+    debug_assert_eq!(items.len(), count);
+    write(&items, properties, refs, av1, extra.main, tmap)
 }
 
-struct AlphaLink {
-    id: u16,
-    padded: bool,
-    premultiplied: bool,
+// Plain grids and nested derived images share the same auxiliary layout.
+// All auxiliary coordinates are relative to the displayed primary.
+pub(super) struct Auxiliaries<'a> {
+    alpha: Option<(Source<'a>, bool)>,
+    gain: Option<Gain<'a>>,
+    rendered: [u8; 12],
+    alpha_grid: [u8; 8],
+    av1: bool,
+    pub(super) main: bool,
+}
+
+struct Gain<'a> {
+    source: Source<'a>,
+    tmap: Vec<u8>,
+    alt: [u8; 11],
+    sdr: bool,
+    canvas: [u8; 12],
+    grid: [u8; 8],
+}
+
+impl<'a> Gain<'a> {
+    fn new(
+        first: &Source<'_>,
+        display: Size,
+        gain: &'a [u8],
+        metadata: &IsoGainMapMetadata,
+        alternate: Nclx,
+    ) -> Result<Self> {
+        let av1 = &first.kind == b"av01";
+        let tmap = metadata.to_tmap()?;
+        let (b, a) = (metadata.base_hdr_headroom, metadata.alternate_hdr_headroom);
+        if a == b
+            || b > 0. && b < a
+            || a.max(b) > 7.
+            || metadata.gain_map_min.iter().any(|&v| v < -32.)
+            || metadata.gain_map_max.iter().any(|&v| v > 32.)
+        {
+            return Err(Unsupported("tone map headroom or gain range"));
+        }
+        if !matches!(alternate.primaries, 1 | 9 | 12)
+            || !matches!(alternate.transfer, 13 | 16 | 18)
+            || !matches!(alternate.matrix, 0 | 1 | 5 | 6 | 9)
+        {
+            return Err(Unsupported("alternate NCLX"));
+        }
+        let mut alt = *b"nclx\0\0\0\0\0\0\0";
+        for (field, v) in alt[4..10].chunks_exact_mut(2).zip([
+            alternate.primaries,
+            alternate.transfer,
+            alternate.matrix,
+        ]) {
+            field.copy_from_slice(&v.to_be_bytes());
+        }
+        alt[10] = u8::from(alternate.full_range) << 7;
+
+        let gain = Source::parse(gain)?;
+        if gain.kind != first.kind
+            || first.layout.chroma == 0
+            || first.layout.depth != if b > a { 10 } else { 8 }
+            || first.layout.depth == 10 && first.layout.planar
+            || gain.layout.depth != 8
+            || (gain.layout.chroma == 0) != (metadata.channels == 1)
+        {
+            return Err(Unsupported("tmap image format"));
+        }
+        check_size(dimensions(gain.fields.ispe, None)?)?;
+        let (w, h) = display;
+        let (gw, gh) = gain.layout.visible;
+        let max_gain_ratio = if av1 { 2 } else { 1 };
+        if w * gh != h * gw
+            || gw > w * max_gain_ratio
+            || w > gw * 4
+            || metadata.channels == 1 && ![1, 2, 4].into_iter().any(|s| w == s * gw)
+        {
+            return Err(Unsupported("tone map scale"));
+        }
+        Ok(Self {
+            source: gain,
+            tmap,
+            alt,
+            sdr: alternate.transfer == 13,
+            canvas: ispe((gw, gh)),
+            grid: descriptor((gw, gh), 1, 1),
+        })
+    }
+}
+
+impl<'a> Auxiliaries<'a> {
+    pub(super) fn new(
+        first: &Source<'_>,
+        display: Size,
+        alpha: Option<(&'a [u8], bool)>,
+        gain: Option<(&'a [u8], &IsoGainMapMetadata, Nclx)>,
+    ) -> Result<Self> {
+        let gain = gain
+            .map(|(file, metadata, alt)| Gain::new(first, display, file, metadata, alt))
+            .transpose()?;
+        let alpha = if let Some((file, premultiplied)) = alpha {
+            let mask = Source::parse(file)?;
+            if mask.kind != first.kind || mask.layout.chroma != 0 || mask.layout.visible != display
+            {
+                return Err(Invalid("tone map alpha layout"));
+            }
+            check_size(dimensions(mask.fields.ispe, None)?)?;
+            Some((mask, premultiplied))
+        } else {
+            None
+        };
+        // Monochrome HEVC alpha can require range extensions.
+        let main = first.layout.chroma == 1
+            && first.layout.depth == 8
+            && gain
+                .as_ref()
+                .is_none_or(|map| map.source.layout.chroma == 1)
+            && alpha.is_none();
+        Ok(Self {
+            alpha,
+            gain,
+            rendered: ispe(display),
+            alpha_grid: descriptor(display, 1, 1),
+            av1: &first.kind == b"av01",
+            main,
+        })
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.gain
+            .as_ref()
+            .map_or(0, |map| 2 + usize::from(map.source.fields.clap.is_some()))
+            + self
+                .alpha
+                .as_ref()
+                .map_or(0, |(mask, _)| 1 + usize::from(mask.fields.clap.is_some()))
+    }
+
+    // Charge the supplementary items once against a derived graph's
+    // existing expanded budget. Account for the physical coded image
+    // and any one-tile canvas that clips its padding.
+    pub(super) fn charge(&self, mut add: impl FnMut(Size, usize) -> Result<()>) -> Result<()> {
+        if let Some(map) = &self.gain {
+            add(dimensions(&self.rendered, None)?, map.tmap.len())?;
+        }
+        for source in self
+            .alpha
+            .iter()
+            .map(|(source, _)| source)
+            .chain(self.gain.iter().map(|map| &map.source))
+        {
+            add(dimensions(source.fields.ispe, None)?, source.packet.len())?;
+            if source.fields.clap.is_some() {
+                add(source.layout.visible, self.alpha_grid.len())?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn append<'b>(
+        &'b self,
+        items: &mut Vec<Item<'b>>,
+        properties: &mut Properties<'b>,
+        refs: &mut References,
+    ) -> Result<Option<u16>> {
+        if self.alpha.is_none() && self.gain.is_none() {
+            return Ok(None);
+        }
+        let av1 = self.av1;
+        let codec = if av1 { b"av01" } else { b"hvc1" };
+        let config = if av1 { b"av1C" } else { b"hvcC" };
+        let display_size = properties.field(*b"ispe", &self.rendered)?;
+        let tmap = if let Some(map) = &self.gain {
+            let gain = &map.source;
+            let wrapped = gain.fields.clap.is_some();
+            let gid = items.len() as u16 + 1;
+            let gain_colour = properties.field(*b"colr", gain.fields.colr.unwrap_or(PLANAR))?;
+            let gain_depth = properties.field(*b"pixi", gain.fields.pixi)?;
+            items.push(Item {
+                transforms: [0; 3],
+                kind: codec,
+                packet: gain.packet,
+                props: [
+                    properties.field(*b"ispe", gain.fields.ispe)?,
+                    gain_colour,
+                    gain_depth,
+                    0x80 | properties.field(*config, gain.fields.config)?,
+                ],
+            });
+            let depths = if map.sdr {
+                &[0, 0, 0, 0, 3, 8, 8, 8]
+            } else {
+                &[0, 0, 0, 0, 3, 10, 10, 10]
+            };
+            items.push(Item {
+                transforms: [0; 3],
+                kind: b"tmap",
+                packet: &map.tmap,
+                props: [
+                    display_size,
+                    properties.field(*b"colr", &map.alt)?,
+                    properties.field(*b"pixi", depths)?,
+                    0,
+                ],
+            });
+            if wrapped {
+                items.push(Item {
+                    transforms: [0; 3],
+                    kind: b"grid",
+                    packet: &map.grid,
+                    props: [
+                        properties.field(*b"ispe", &map.canvas)?,
+                        gain_colour,
+                        gain_depth,
+                        0,
+                    ],
+                });
+                refs.derived(gid + 2, [gid].into_iter());
+            }
+            refs.derived(
+                gid + 1,
+                [1, if wrapped { gid + 2 } else { gid }].into_iter(),
+            );
+            Some(gid + 1)
+        } else {
+            None
+        };
+        // The alpha is attached to the primary, after all the tmap inputs so
+        // the base and gain item IDs and the ordered dimg pair remain stable.
+        if let Some((mask, premultiplied)) = &self.alpha {
+            let aux =
+                0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
+            let depth = properties.field(*b"pixi", mask.fields.pixi)?;
+            let padded = mask.fields.clap.is_some();
+            // Drop the temporary colour profile. Attach essential auxC to
+            // the displayed alpha image, never to its padded source tile.
+            items.push(Item {
+                transforms: [0; 3],
+                kind: codec,
+                packet: mask.packet,
+                props: [
+                    properties.field(*b"ispe", mask.fields.ispe)?,
+                    depth,
+                    0x80 | properties.field(*config, mask.fields.config)?,
+                    if padded { 0 } else { aux },
+                ],
+            });
+            if padded {
+                items.push(Item {
+                    transforms: [0; 3],
+                    kind: b"grid",
+                    packet: &self.alpha_grid,
+                    props: [display_size, depth, aux, 0],
+                });
+            }
+            let id = items.len() as u16;
+            if padded {
+                refs.derived(id, [id - 1].into_iter());
+            }
+            refs.alpha(id, *premultiplied);
+        }
+        Ok(tmap)
+    }
 }

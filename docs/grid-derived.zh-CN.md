@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## 范围和资源限制
 
-目前接受无辅助图的 HEVC 或 AV1 图。写入要求所有输入来自相同编码格式、采样、位深和色彩描述的规范单图文件。每个 Grid 的输入在各自变换后必须等大且采样一致。可用 `encode_planar` 或 `encode_lossless` 先编码各个独立输入。封装不会重新压缩，也不宣称多层文件符合 MIAF。暂不支持多层 Alpha、HDR 增益图、在 Grid 或 iden 内放置叠加图及任意现有文件的原位修改。[叠加图解码](overlay.zh-CN.md)可以读取不透明 Grid 和 iden 输入。
+`DerivedDecoder` 按 ID 读取不透明 HEVC 或 AV1 图。[整图入口及 mux_derived_with_auxiliaries](direction-derived.zh-CN.md) 另支持在根项关联独立 Alpha 和 ISO 增益图。写入要求所有输入来自相同编码格式、采样、位深和色彩描述的规范单图文件。每个 Grid 的输入在各自变换后必须等大且采样一致。可用 `encode_planar` 或 `encode_lossless` 先编码各个独立输入。封装不会重新压缩，也不宣称多层文件符合 MIAF。暂不支持把多层派生图作为 Alpha 或 HDR 增益图、在 Grid 或 iden 内放置叠加图及任意现有文件的原位修改。[叠加图解码](overlay.zh-CN.md)可以读取不透明 Grid 和 iden 输入。
 
 每条路径最多 32 层派生项和 32 次变换。展开重复引用后最多访问 1,000 个图像项，累计数据最多 256 MiB。裁剪前单项不超过 142,606,336 像素，展开后合计不超过 570,425,344 像素。实际内存取决于采样、位深、编解码器和并发数。1–64 线程是预算，首块确定格式后根据子树路径像素数限制并发，多块并行时下层串行处理。
 

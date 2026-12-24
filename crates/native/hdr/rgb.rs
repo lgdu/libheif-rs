@@ -57,7 +57,7 @@ pub(super) fn compose(
     m: &IsoGainMapMetadata,
     display: super::Display,
 ) -> Result<HdrImage> {
-    let size = super::display_size(&base.grid)?;
+    let size = base.size()?;
     let headroom = display.stops.exp2() as f32;
     if super::precise::needed(m) {
         Colour::validate(&map, m, size)?;

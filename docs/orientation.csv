@@ -1,0 +1,385 @@
+codec,writer,variant,source,bits,alpha,alpha_bits,coded_width,coded_height,transforms,width,height,output,properties_equal,planes_equal,alpha_equal,packed_equal,rgb8_equal,threads_1_4_equal,packets_equal,source_y_equal,source_alpha_equal
+heic,rust,1,400,8,opaque,,96,64,"c0,0,95,63",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,2,400,8,opaque,,96,64,"c0,0,95,63 m1",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,3,400,8,opaque,,96,64,"c0,0,95,63 r180",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,4,400,8,opaque,,96,64,"c0,0,95,63 m0",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,5,400,8,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,6,400,8,opaque,,96,64,"c0,0,95,63 r270",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,7,400,8,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,8,400,8,opaque,,96,64,"c0,0,95,63 r90",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,crop-first,400,8,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,400,8,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,1,420,8,opaque,,96,64,"c0,0,95,63",95,63,420,True,True,,True,True,True,True,True,
+heic,rust,2,420,8,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,3,420,8,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,4,420,8,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,5,420,8,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,6,420,8,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,7,420,8,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,8,420,8,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,crop-first,420,8,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,420,8,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,1,422,8,straight,12,96,64,"c0,0,95,63",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,2,422,8,straight,12,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,422,8,straight,12,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,422,8,straight,12,96,64,"c0,0,95,63 m0",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,5,422,8,straight,12,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,422,8,straight,12,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,422,8,straight,12,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,422,8,straight,12,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,422,8,straight,12,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,422,8,straight,12,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,1,444,8,premultiplied,8,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,2,444,8,premultiplied,8,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,444,8,premultiplied,8,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,444,8,premultiplied,8,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,5,444,8,premultiplied,8,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,444,8,premultiplied,8,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,444,8,premultiplied,8,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,444,8,premultiplied,8,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,444,8,premultiplied,8,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,444,8,premultiplied,8,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,libheif,1,444,8,opaque,,96,64,"c0,0,95,63",95,63,444,True,True,,True,True,True,,,
+heic,libheif,1,444,8,straight,8,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,1,444,8,premultiplied,8,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,8,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,,,
+heic,libheif,2,444,8,straight,8,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,8,premultiplied,8,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,8,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,,,
+heic,libheif,3,444,8,straight,8,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,8,premultiplied,8,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,8,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,,,
+heic,libheif,4,444,8,straight,8,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,8,premultiplied,8,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,5,444,8,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,,,
+heic,libheif,5,444,8,straight,8,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,5,444,8,premultiplied,8,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,8,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,,,
+heic,libheif,6,444,8,straight,8,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,8,premultiplied,8,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,8,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,,,
+heic,libheif,7,444,8,straight,8,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,8,premultiplied,8,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,8,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,,,
+heic,libheif,8,444,8,straight,8,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,8,premultiplied,8,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+heic,rust,1,400,10,opaque,,96,64,"c0,0,95,63",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,2,400,10,opaque,,96,64,"c0,0,95,63 m1",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,3,400,10,opaque,,96,64,"c0,0,95,63 r180",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,4,400,10,opaque,,96,64,"c0,0,95,63 m0",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,5,400,10,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,6,400,10,opaque,,96,64,"c0,0,95,63 r270",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,7,400,10,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,8,400,10,opaque,,96,64,"c0,0,95,63 r90",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,crop-first,400,10,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,400,10,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,1,420,10,opaque,,96,64,"c0,0,95,63",95,63,420,True,True,,True,True,True,True,True,
+heic,rust,2,420,10,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,3,420,10,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,4,420,10,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,5,420,10,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,6,420,10,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,7,420,10,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,8,420,10,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,crop-first,420,10,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,420,10,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,1,422,10,straight,8,96,64,"c0,0,95,63",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,2,422,10,straight,8,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,422,10,straight,8,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,422,10,straight,8,96,64,"c0,0,95,63 m0",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,5,422,10,straight,8,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,422,10,straight,8,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,422,10,straight,8,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,422,10,straight,8,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,422,10,straight,8,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,422,10,straight,8,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,1,444,10,premultiplied,10,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,2,444,10,premultiplied,10,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,444,10,premultiplied,10,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,444,10,premultiplied,10,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,5,444,10,premultiplied,10,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,444,10,premultiplied,10,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,444,10,premultiplied,10,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,444,10,premultiplied,10,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,444,10,premultiplied,10,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,444,10,premultiplied,10,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,libheif,1,444,10,opaque,,96,64,"c0,0,95,63",95,63,444,True,True,,True,True,True,,,
+heic,libheif,1,444,10,straight,10,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,1,444,10,premultiplied,10,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,10,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,,,
+heic,libheif,2,444,10,straight,10,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,10,premultiplied,10,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,10,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,,,
+heic,libheif,3,444,10,straight,10,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,10,premultiplied,10,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,10,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,,,
+heic,libheif,4,444,10,straight,10,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,10,premultiplied,10,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,5,444,10,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,,,
+heic,libheif,5,444,10,straight,10,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,5,444,10,premultiplied,10,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,10,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,,,
+heic,libheif,6,444,10,straight,10,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,10,premultiplied,10,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,10,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,,,
+heic,libheif,7,444,10,straight,10,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,10,premultiplied,10,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,10,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,,,
+heic,libheif,8,444,10,straight,10,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,10,premultiplied,10,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+heic,rust,1,400,12,opaque,,96,64,"c0,0,95,63",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,2,400,12,opaque,,96,64,"c0,0,95,63 m1",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,3,400,12,opaque,,96,64,"c0,0,95,63 r180",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,4,400,12,opaque,,96,64,"c0,0,95,63 m0",95,63,400,True,True,,True,True,True,True,True,
+heic,rust,5,400,12,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,6,400,12,opaque,,96,64,"c0,0,95,63 r270",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,7,400,12,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,8,400,12,opaque,,96,64,"c0,0,95,63 r90",63,95,400,True,True,,True,True,True,True,True,
+heic,rust,crop-first,400,12,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,400,12,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+heic,rust,1,420,12,opaque,,96,64,"c0,0,95,63",95,63,420,True,True,,True,True,True,True,True,
+heic,rust,2,420,12,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,3,420,12,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,4,420,12,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,True,True,
+heic,rust,5,420,12,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,6,420,12,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,7,420,12,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,8,420,12,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,True,True,
+heic,rust,crop-first,420,12,opaque,,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,rotate-first,420,12,opaque,,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+heic,rust,1,422,12,straight,8,96,64,"c0,0,95,63",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,2,422,12,straight,8,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,422,12,straight,8,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,422,12,straight,8,96,64,"c0,0,95,63 m0",95,63,422,True,True,True,True,,True,True,True,True
+heic,rust,5,422,12,straight,8,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,422,12,straight,8,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,422,12,straight,8,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,422,12,straight,8,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,422,12,straight,8,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,422,12,straight,8,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,1,444,12,premultiplied,12,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,2,444,12,premultiplied,12,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,3,444,12,premultiplied,12,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,4,444,12,premultiplied,12,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,True,True,True
+heic,rust,5,444,12,premultiplied,12,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,6,444,12,premultiplied,12,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,7,444,12,premultiplied,12,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,8,444,12,premultiplied,12,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,True,True,True
+heic,rust,crop-first,444,12,premultiplied,12,96,64,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+heic,rust,rotate-first,444,12,premultiplied,12,96,64,"r90 c3,6,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+heic,libheif,1,444,12,opaque,,96,64,"c0,0,95,63",95,63,444,True,True,,True,True,True,,,
+heic,libheif,1,444,12,straight,12,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,1,444,12,premultiplied,12,96,64,"c0,0,95,63",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,12,opaque,,96,64,"c0,0,95,63 m1",95,63,444,True,True,,True,True,True,,,
+heic,libheif,2,444,12,straight,12,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,2,444,12,premultiplied,12,96,64,"c0,0,95,63 m1",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,12,opaque,,96,64,"c0,0,95,63 r180",95,63,444,True,True,,True,True,True,,,
+heic,libheif,3,444,12,straight,12,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,3,444,12,premultiplied,12,96,64,"c0,0,95,63 r180",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,12,opaque,,96,64,"c0,0,95,63 m0",95,63,444,True,True,,True,True,True,,,
+heic,libheif,4,444,12,straight,12,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,4,444,12,premultiplied,12,96,64,"c0,0,95,63 m0",95,63,444,True,True,True,True,,True,,,
+heic,libheif,5,444,12,opaque,,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,,True,True,True,,,
+heic,libheif,5,444,12,straight,12,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,5,444,12,premultiplied,12,96,64,"c0,0,95,63 r270 m1",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,12,opaque,,96,64,"c0,0,95,63 r270",63,95,444,True,True,,True,True,True,,,
+heic,libheif,6,444,12,straight,12,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,6,444,12,premultiplied,12,96,64,"c0,0,95,63 r270",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,12,opaque,,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,,True,True,True,,,
+heic,libheif,7,444,12,straight,12,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,7,444,12,premultiplied,12,96,64,"c0,0,95,63 r270 m0",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,12,opaque,,96,64,"c0,0,95,63 r90",63,95,444,True,True,,True,True,True,,,
+heic,libheif,8,444,12,straight,12,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+heic,libheif,8,444,12,premultiplied,12,96,64,"c0,0,95,63 r90",63,95,444,True,True,True,True,,True,,,
+avif,rust,1,400,8,opaque,,95,63,,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,2,400,8,opaque,,95,63,m1,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,3,400,8,opaque,,95,63,r180,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,4,400,8,opaque,,95,63,m0,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,5,400,8,opaque,,95,63,r270 m1,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,6,400,8,opaque,,95,63,r270,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,7,400,8,opaque,,95,63,r270 m0,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,8,400,8,opaque,,95,63,r90,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,crop-first,400,8,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,400,8,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,1,420,8,opaque,,95,63,,95,63,420,True,True,,True,True,True,True,True,
+avif,rust,2,420,8,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,3,420,8,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,4,420,8,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,5,420,8,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,6,420,8,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,7,420,8,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,8,420,8,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,crop-first,420,8,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,420,8,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,1,422,8,straight,12,95,63,,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,2,422,8,straight,12,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,422,8,straight,12,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,422,8,straight,12,95,63,m0,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,5,422,8,straight,12,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,422,8,straight,12,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,422,8,straight,12,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,422,8,straight,12,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,422,8,straight,12,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,422,8,straight,12,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,1,444,8,premultiplied,8,95,63,,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,2,444,8,premultiplied,8,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,444,8,premultiplied,8,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,444,8,premultiplied,8,95,63,m0,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,5,444,8,premultiplied,8,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,444,8,premultiplied,8,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,444,8,premultiplied,8,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,444,8,premultiplied,8,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,444,8,premultiplied,8,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,444,8,premultiplied,8,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,libheif,1,444,8,opaque,,95,63,,95,63,444,True,True,,True,True,True,,,
+avif,libheif,1,444,8,straight,8,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,1,444,8,premultiplied,8,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,8,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,,,
+avif,libheif,2,444,8,straight,8,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,8,premultiplied,8,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,8,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,,,
+avif,libheif,3,444,8,straight,8,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,8,premultiplied,8,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,8,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,,,
+avif,libheif,4,444,8,straight,8,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,8,premultiplied,8,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,5,444,8,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,,,
+avif,libheif,5,444,8,straight,8,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,5,444,8,premultiplied,8,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,8,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,,,
+avif,libheif,6,444,8,straight,8,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,8,premultiplied,8,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,8,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,,,
+avif,libheif,7,444,8,straight,8,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,8,premultiplied,8,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,8,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,,,
+avif,libheif,8,444,8,straight,8,95,63,r90,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,8,premultiplied,8,95,63,r90,63,95,444,True,True,True,True,,True,,,
+avif,rust,1,400,10,opaque,,95,63,,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,2,400,10,opaque,,95,63,m1,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,3,400,10,opaque,,95,63,r180,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,4,400,10,opaque,,95,63,m0,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,5,400,10,opaque,,95,63,r270 m1,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,6,400,10,opaque,,95,63,r270,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,7,400,10,opaque,,95,63,r270 m0,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,8,400,10,opaque,,95,63,r90,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,crop-first,400,10,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,400,10,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,1,420,10,opaque,,95,63,,95,63,420,True,True,,True,True,True,True,True,
+avif,rust,2,420,10,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,3,420,10,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,4,420,10,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,5,420,10,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,6,420,10,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,7,420,10,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,8,420,10,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,crop-first,420,10,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,420,10,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,1,422,10,straight,8,95,63,,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,2,422,10,straight,8,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,422,10,straight,8,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,422,10,straight,8,95,63,m0,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,5,422,10,straight,8,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,422,10,straight,8,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,422,10,straight,8,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,422,10,straight,8,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,422,10,straight,8,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,422,10,straight,8,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,1,444,10,premultiplied,10,95,63,,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,2,444,10,premultiplied,10,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,444,10,premultiplied,10,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,444,10,premultiplied,10,95,63,m0,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,5,444,10,premultiplied,10,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,444,10,premultiplied,10,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,444,10,premultiplied,10,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,444,10,premultiplied,10,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,444,10,premultiplied,10,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,444,10,premultiplied,10,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,libheif,1,444,10,opaque,,95,63,,95,63,444,True,True,,True,True,True,,,
+avif,libheif,1,444,10,straight,10,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,1,444,10,premultiplied,10,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,10,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,,,
+avif,libheif,2,444,10,straight,10,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,10,premultiplied,10,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,10,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,,,
+avif,libheif,3,444,10,straight,10,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,10,premultiplied,10,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,10,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,,,
+avif,libheif,4,444,10,straight,10,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,10,premultiplied,10,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,5,444,10,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,,,
+avif,libheif,5,444,10,straight,10,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,5,444,10,premultiplied,10,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,10,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,,,
+avif,libheif,6,444,10,straight,10,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,10,premultiplied,10,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,10,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,,,
+avif,libheif,7,444,10,straight,10,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,10,premultiplied,10,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,10,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,,,
+avif,libheif,8,444,10,straight,10,95,63,r90,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,10,premultiplied,10,95,63,r90,63,95,444,True,True,True,True,,True,,,
+avif,rust,1,400,12,opaque,,95,63,,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,2,400,12,opaque,,95,63,m1,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,3,400,12,opaque,,95,63,r180,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,4,400,12,opaque,,95,63,m0,95,63,400,True,True,,True,True,True,True,True,
+avif,rust,5,400,12,opaque,,95,63,r270 m1,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,6,400,12,opaque,,95,63,r270,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,7,400,12,opaque,,95,63,r270 m0,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,8,400,12,opaque,,95,63,r90,63,95,400,True,True,,True,True,True,True,True,
+avif,rust,crop-first,400,12,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,400,12,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,400,True,True,,True,True,True,True,True,
+avif,rust,1,420,12,opaque,,95,63,,95,63,420,True,True,,True,True,True,True,True,
+avif,rust,2,420,12,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,3,420,12,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,4,420,12,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,True,True,
+avif,rust,5,420,12,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,6,420,12,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,7,420,12,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,8,420,12,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,True,True,
+avif,rust,crop-first,420,12,opaque,,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,rotate-first,420,12,opaque,,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,,True,True,True,True,True,
+avif,rust,1,422,12,straight,8,95,63,,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,2,422,12,straight,8,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,422,12,straight,8,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,422,12,straight,8,95,63,m0,95,63,422,True,True,True,True,,True,True,True,True
+avif,rust,5,422,12,straight,8,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,422,12,straight,8,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,422,12,straight,8,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,422,12,straight,8,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,422,12,straight,8,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,422,12,straight,8,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,1,444,12,premultiplied,12,95,63,,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,2,444,12,premultiplied,12,95,63,m1,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,3,444,12,premultiplied,12,95,63,r180,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,4,444,12,premultiplied,12,95,63,m0,95,63,444,True,True,True,True,,True,True,True,True
+avif,rust,5,444,12,premultiplied,12,95,63,r270 m1,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,6,444,12,premultiplied,12,95,63,r270,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,7,444,12,premultiplied,12,95,63,r270 m0,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,8,444,12,premultiplied,12,95,63,r90,63,95,444,True,True,True,True,,True,True,True,True
+avif,rust,crop-first,444,12,premultiplied,12,95,63,"c3,5,87,53 r90 m0",53,87,444,True,True,True,True,,True,True,True,True
+avif,rust,rotate-first,444,12,premultiplied,12,95,63,"r90 c3,5,53,87 m1",53,87,444,True,True,True,True,,True,True,True,True
+avif,libheif,1,444,12,opaque,,95,63,,95,63,444,True,True,,True,True,True,,,
+avif,libheif,1,444,12,straight,12,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,1,444,12,premultiplied,12,95,63,,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,12,opaque,,95,63,m1,95,63,444,True,True,,True,True,True,,,
+avif,libheif,2,444,12,straight,12,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,2,444,12,premultiplied,12,95,63,m1,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,12,opaque,,95,63,r180,95,63,444,True,True,,True,True,True,,,
+avif,libheif,3,444,12,straight,12,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,3,444,12,premultiplied,12,95,63,r180,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,12,opaque,,95,63,m0,95,63,444,True,True,,True,True,True,,,
+avif,libheif,4,444,12,straight,12,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,4,444,12,premultiplied,12,95,63,m0,95,63,444,True,True,True,True,,True,,,
+avif,libheif,5,444,12,opaque,,95,63,r270 m1,63,95,444,True,True,,True,True,True,,,
+avif,libheif,5,444,12,straight,12,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,5,444,12,premultiplied,12,95,63,r270 m1,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,12,opaque,,95,63,r270,63,95,444,True,True,,True,True,True,,,
+avif,libheif,6,444,12,straight,12,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,6,444,12,premultiplied,12,95,63,r270,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,12,opaque,,95,63,r270 m0,63,95,444,True,True,,True,True,True,,,
+avif,libheif,7,444,12,straight,12,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,7,444,12,premultiplied,12,95,63,r270 m0,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,12,opaque,,95,63,r90,63,95,444,True,True,,True,True,True,,,
+avif,libheif,8,444,12,straight,12,95,63,r90,63,95,444,True,True,True,True,,True,,,
+avif,libheif,8,444,12,premultiplied,12,95,63,r90,63,95,444,True,True,True,True,,True,,,

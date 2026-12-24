@@ -209,27 +209,35 @@ impl<'a> ImageIndex<'a> {
         if !base.is_top_level() || base.protected || !codec_matches {
             return Err(Error::Unsupported("alpha primary codec or role"));
         }
-        let grid = if let Some(id) = self.alpha_image_id(primary)? {
-            let info = self.item(id).ok_or(Error::Missing("alpha image"))?;
-            if info.protected || info.is_thumbnail {
-                return Err(Error::Unsupported("alpha image role"));
+        if let Some(id) = self.alpha_image_id(primary)? {
+            return self.alpha_grid_for(id, codec).map(Some);
+        }
+        if tiled && self.grid()?.has_alpha {
+            let grid = self.grid_plane(primary, true)?;
+            if grid.has_auxiliary || grid.tiles.iter().any(|tile| tile.kind != codec) {
+                return Err(Error::Unsupported("dependent or mixed-codec alpha grid"));
             }
-            if info.kind == codec {
-                self.coded_grid(id, info.kind, false, false)?
-            } else if &info.kind == b"grid" {
-                self.iso_grid(id)?
-            } else {
-                return Err(Error::Unsupported("alpha image codec"));
-            }
-        } else if tiled && self.grid()?.has_alpha {
-            self.grid_plane(primary, true)?
+            return Ok(Some(grid));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn alpha_grid_for(&self, id: u32, codec: [u8; 4]) -> Result<Grid<'a>> {
+        let info = self.item(id).ok_or(Error::Missing("alpha image"))?;
+        if info.protected || info.is_thumbnail {
+            return Err(Error::Unsupported("alpha image role"));
+        }
+        let grid = if info.kind == codec {
+            self.coded_grid(id, info.kind, false, false)?
+        } else if &info.kind == b"grid" {
+            self.iso_grid(id)?
         } else {
-            return Ok(None);
+            return Err(Error::Unsupported("alpha image codec"));
         };
         if grid.has_auxiliary || grid.tiles.iter().any(|tile| tile.kind != codec) {
             return Err(Error::Unsupported("dependent or mixed-codec alpha grid"));
         }
-        Ok(Some(grid))
+        Ok(grid)
     }
 
     fn coded_grid(
@@ -370,7 +378,10 @@ impl<'a> ImageIndex<'a> {
             let (item, props) = self.iso_coded(id, info.kind)?;
             (PrimaryImage::Coded(item), props.orientation, info.kind)
         };
-        if &base.kind == b"grid" {
+        if self.is_nested_derived(base.id) {
+            let mut remaining = super::MAX_ITEMS;
+            self.check_derived_codec(base.id, codec, 0, &mut remaining)?;
+        } else if &base.kind == b"grid" {
             let mut tiles = self
                 .references()
                 .filter(|r| &r.kind == b"dimg" && r.from == base.id);

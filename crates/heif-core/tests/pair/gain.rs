@@ -777,3 +777,232 @@ fn transformed_iso_view_checks_gain_scale_and_alpha_against_final_dimensions() {
         assert_eq!(alpha.display_dimensions().unwrap(), (80, 120));
     }
 }
+
+#[test]
+fn nested_gain_and_alpha_follow_the_root_display_in_both_graph_orders() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        GridTransform::{Crop, Rotate},
+        mux_derived_with_auxiliaries,
+    };
+    let ops = [
+        Crop {
+            left: 1,
+            top: 2,
+            width: 185,
+            height: 61,
+        },
+        Rotate(3),
+    ];
+    for av1 in [false, true] {
+        let tile = single(av1, 3, 96, 64);
+        let alpha = picture(av1, 0, 61, 185, 12, true);
+        for graph in [
+            [
+                Identity {
+                    input: 2,
+                    transforms: &ops,
+                },
+                Grid {
+                    size: (192, 64),
+                    inputs: &[3, 3],
+                    transforms: &[],
+                },
+                Coded(&tile),
+            ],
+            [
+                Grid {
+                    size: (192, 64),
+                    inputs: &[2, 2],
+                    transforms: &ops,
+                },
+                Identity {
+                    input: 3,
+                    transforms: &[],
+                },
+                Coded(&tile),
+            ],
+        ] {
+            for (chroma, metadata) in [(0, &ONE), (3, &THREE)] {
+                let gain = single(av1, chroma, 61, 185);
+                for mask in [
+                    None,
+                    Some((alpha.as_slice(), false)),
+                    Some((alpha.as_slice(), true)),
+                ] {
+                    let file =
+                        mux_derived_with_auxiliaries(&graph, mask, Some((&gain, metadata, HDR)))
+                            .unwrap();
+                    let index = ImageIndex::parse(&file).unwrap();
+                    assert_eq!(index.primary_id(), 1);
+                    assert_eq!(
+                        index.resolve(3).unwrap().data,
+                        PrimaryItem::parse(&tile).unwrap().data
+                    );
+                    assert_eq!(
+                        index.resolve(4).unwrap().data,
+                        PrimaryItem::parse(&gain).unwrap().data
+                    );
+                    assert_eq!(index.item(5).unwrap().kind, *b"tmap");
+                    assert_eq!(index.item(5).unwrap().hidden, !av1);
+                    let gain_id = if av1 { 4 } else { 6 };
+                    let (base, coverage, associated) = index.derived_primary_with_alpha().unwrap();
+                    assert_eq!(base.root().display_size, (61, 185));
+                    assert_eq!(base.nodes().len(), 3);
+                    assert_eq!(coverage.is_some(), mask.is_some());
+                    assert_eq!(associated, mask.is_some_and(|(_, prem)| prem));
+                    if let Some(plane) = coverage {
+                        assert_eq!(plane.display_dimensions().unwrap(), (61, 185));
+                        assert_eq!(plane.tiles.len(), 1);
+                        assert_eq!(plane.tiles[0].pixel_depths, Some([12].as_slice()));
+                        assert_eq!(
+                            plane.tiles[0].data,
+                            PrimaryItem::parse(&alpha).unwrap().data
+                        );
+                    }
+                    let map = index.iso_gain_map().unwrap().unwrap();
+                    assert_eq!((map.tmap_id, map.id), (5, gain_id));
+                    assert_eq!(map.metadata, *metadata);
+                    assert_eq!(map.alternate_color, Some(HDR));
+                    let texture = match map.image {
+                        PrimaryImage::Coded(item) => {
+                            assert!(av1);
+                            item
+                        }
+                        PrimaryImage::Grid(mut grid) => {
+                            assert!(!av1);
+                            assert_eq!(grid.display_dimensions().unwrap(), (61, 185));
+                            assert_eq!(grid.tiles.len(), 1);
+                            grid.tiles.pop().unwrap()
+                        }
+                    };
+                    assert_eq!(texture.data, PrimaryItem::parse(&gain).unwrap().data);
+                    assert!(
+                        index
+                            .references()
+                            .filter(|r| r.from == 5 && r.kind == *b"dimg")
+                            .map(|r| r.to)
+                            .eq([1, gain_id])
+                    );
+                    if !av1 {
+                        assert!(
+                            index
+                                .references()
+                                .any(|r| r.from == 6 && r.to == 4 && r.kind == *b"dimg")
+                        );
+                    }
+                    let alpha_id = if av1 { 6 } else { 8 };
+                    assert_eq!(index.alpha_image_id(1).unwrap(), mask.map(|_| alpha_id));
+                    if let Some((_, prem)) = mask {
+                        let coded = if av1 { 6 } else { 7 };
+                        assert_eq!(
+                            index.resolve(coded).unwrap().data,
+                            PrimaryItem::parse(&alpha).unwrap().data
+                        );
+                        assert_eq!(
+                            index
+                                .references()
+                                .any(|r| r.from == 1 && r.to == alpha_id && r.kind == *b"prem"),
+                            prem
+                        );
+                    }
+                }
+                let wrong = single(av1, chroma, 185, 61);
+                assert!(
+                    mux_derived_with_auxiliaries(&graph, None, Some((&wrong, metadata, HDR)))
+                        .is_err()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nested_reverse_mapping_requires_a_signalled_hdr_base() {
+    use heif_core::{
+        DerivedItem::{Coded, Identity},
+        mux_derived_with_auxiliaries,
+    };
+    let metadata = IsoGainMapMetadata {
+        base_hdr_headroom: 2.,
+        alternate_hdr_headroom: 0.,
+        ..THREE
+    };
+    let gain = single(false, 3, 64, 64);
+    let mux = |base: &[u8]| {
+        mux_derived_with_auxiliaries(
+            &[
+                Identity {
+                    input: 2,
+                    transforms: &[],
+                },
+                Coded(base),
+            ],
+            None,
+            Some((&gain, &metadata, SDR)),
+        )
+    };
+    for transfer in [16, 18] {
+        let file = mux(&hdr10(transfer)).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        assert_eq!(
+            index.resolve(2).unwrap().color,
+            Some(Nclx { transfer, ..HDR })
+        );
+        let map = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!(map.metadata, metadata);
+        assert_eq!(map.alternate_color, Some(SDR));
+        assert_eq!((map.id, map.tmap_id), (3, 4));
+    }
+    assert!(mux(&picture(false, 1, 128, 128, 10, true)).is_err());
+}
+
+#[test]
+fn nested_gain_validates_the_base_leaf_and_ordered_tone_map_inputs() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        mux_derived_with_auxiliaries,
+    };
+    let base = single(true, 1, 96, 64);
+    let gain = single(true, 0, 48, 32);
+    let mask = single(true, 0, 96, 64);
+    let file = mux_derived_with_auxiliaries(
+        &[
+            Grid {
+                size: (96, 64),
+                inputs: &[2],
+                transforms: &[],
+            },
+            Identity {
+                input: 3,
+                transforms: &[],
+            },
+            Coded(&base),
+        ],
+        Some((&mask, true)),
+        Some((&gain, &ONE, HDR)),
+    )
+    .unwrap();
+    let parse = |data: &[u8]| {
+        ImageIndex::parse(data)?
+            .iso_gain_map()
+            .map(|item| item.map(|g| g.id))
+    };
+    assert_eq!(parse(&file).unwrap(), Some(4));
+    let replace = |pattern: &[u8], bytes: &[u8]| {
+        let mut bad = file.clone();
+        let start = file
+            .windows(pattern.len())
+            .position(|p| p == pattern)
+            .unwrap();
+        bad[start..start + bytes.len()].copy_from_slice(bytes);
+        assert!(parse(&bad).is_err());
+    };
+    // The visible grid has no codec property. Its coded grandchild still
+    // needs to match the gain map, and a cyclic base must fail as well.
+    replace(b"\0\x03\0\0av01", b"\0\x03\0\0hvc1");
+    replace(b"dimg\0\x02\0\x01\0\x03", b"dimg\0\x02\0\x01\0\x01");
+    let dimg = b"dimg\0\x05\0\x02\0\x01\0\x04";
+    replace(dimg, b"dimg\0\x05\0\x02\0\x04\0\x01");
+    replace(dimg, b"dimg\0\x05\0\x02\0\x01\0\x01");
+}

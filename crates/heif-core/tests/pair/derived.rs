@@ -206,3 +206,124 @@ fn writer_accounts_for_expanded_work_and_longest_paths() {
         Err(ItemError::Limit)
     );
 }
+
+#[test]
+fn independent_alpha_uses_root_display_coordinates_and_preserves_item_ids() {
+    use heif_core::mux_derived_with_auxiliaries;
+    for av1 in [false, true] {
+        let tile = picture(av1, 1, 96, 64, 10, true);
+        let input = [
+            Identity {
+                input: 2,
+                transforms: &[Rotate(1)],
+            },
+            grid((192, 64), &[3, 3]),
+            Coded(&tile),
+        ];
+        assert_eq!(
+            mux_derived_with_auxiliaries(&input, None, None).unwrap(),
+            mux_derived(&input).unwrap()
+        );
+        for bits in [8, 10, 12] {
+            let mask = picture(av1, 0, 64, 192, bits, true);
+            for prem in [false, true] {
+                let file = mux_derived_with_auxiliaries(&input, Some((&mask, prem)), None).unwrap();
+                let index = ImageIndex::parse(&file).unwrap();
+                assert!(index.top_level_images().map(|i| i.id).eq([1]));
+                assert_eq!(index.alpha_image_id(1).unwrap(), Some(4));
+                let (base, alpha, associated) = index.derived_primary_with_alpha().unwrap();
+                assert_eq!(base.root().display_size, (64, 192));
+                let mask_grid = alpha.unwrap();
+                assert_eq!(mask_grid.display_dimensions().unwrap(), (64, 192));
+                assert_eq!(mask_grid.tiles[0].id, 4);
+                assert_eq!(associated, prem);
+                assert!(
+                    index
+                        .references()
+                        .filter(|r| r.kind == *b"dimg")
+                        .map(|r| (r.from, r.to))
+                        .eq([(1, 2), (2, 3), (2, 3)])
+                );
+                assert_eq!(
+                    index
+                        .references()
+                        .any(|r| r.kind == *b"prem" && r.from == 1 && r.to == 4),
+                    prem
+                );
+                let item = index.resolve(4).unwrap();
+                assert_eq!((item.width, item.height), (64, 192));
+                assert_eq!(item.color, None);
+                assert!(!item.has_transform);
+                assert_eq!(item.pixel_depths, Some([bits].as_slice()));
+                assert_eq!(item.data, PrimaryItem::parse(&mask).unwrap().data);
+                assert!(index.iso_gain_map().unwrap().is_none());
+            }
+        }
+        for invalid in [
+            picture(!av1, 0, 64, 192, 8, true),
+            picture(av1, 0, 192, 64, 8, true),
+            picture(av1, 1, 64, 192, 8, true),
+        ] {
+            assert!(mux_derived_with_auxiliaries(&input, Some((&invalid, false)), None).is_err());
+        }
+    }
+}
+
+#[test]
+fn derived_alpha_counts_against_expanded_visits_and_pixels() {
+    use heif_core::mux_derived_with_auxiliaries;
+    let tile = single(true, 1, 64, 64);
+    let image = [grid((27 * 64, 37 * 64), &[2; 999]), Coded(&tile)];
+    let mask = single(true, 0, 27 * 64, 37 * 64);
+    assert_eq!(
+        mux_derived_with_auxiliaries(&image, Some((&mask, false)), None),
+        Err(ItemError::Limit)
+    );
+    let large = single(false, 3, 12000, 11000);
+    let chain = [identity(2), identity(3), identity(4), Coded(&large)];
+    let large_mask = single(false, 0, 12000, 11000);
+    assert!(mux_derived(&chain).is_ok());
+    assert_eq!(
+        mux_derived_with_auxiliaries(&chain, Some((&large_mask, false)), None),
+        Err(ItemError::Limit)
+    );
+}
+
+#[test]
+fn independent_alpha_rejects_misdirected_edges_and_inconsistent_geometry() {
+    let tile = single(true, 1, 96, 64);
+    let mask = single(true, 0, 64, 96);
+    let file = heif_core::mux_derived_with_auxiliaries(
+        &[
+            Identity {
+                input: 2,
+                transforms: &[Rotate(1)],
+            },
+            Coded(&tile),
+        ],
+        Some((&mask, true)),
+        None,
+    )
+    .unwrap();
+    let resolve = |bytes: &[u8]| {
+        ImageIndex::parse(bytes)?
+            .derived_primary_with_alpha()
+            .map(|_| ())
+    };
+    resolve(&file).unwrap();
+    let rejected = |pos: usize, bytes: &[u8]| {
+        let mut bad = file.clone();
+        bad[pos..pos + bytes.len()].copy_from_slice(bytes);
+        assert!(resolve(&bad).is_err(), "unexpected acceptance at {pos}");
+    };
+    // Only the primary (1) and its independent mask (3) may be linked.
+    for (kind, shift) in [(b"prem", 0), (b"prem", 4), (b"auxl", 4)] {
+        rejected(super::offset(&file, kind) + shift, &2u16.to_be_bytes());
+    }
+    // The mask has its own spatial extent after the primary's quarter-turn.
+    let last = |kind: &[u8; 4]| file.windows(4).rposition(|x| x == kind).unwrap();
+    let width = last(b"ispe") + 8;
+    assert_eq!(file[width..width + 4], 64u32.to_be_bytes());
+    rejected(width, &63u32.to_be_bytes());
+    rejected(last(b"av01"), b"hvc1");
+}

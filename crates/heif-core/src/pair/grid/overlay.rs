@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! A single `iovl` canvas with a shared table of coded sources.
+//! Ordered `iovl` canvases with a shared table of coded sources.
 use super::transform::Chain;
 use super::{
     AV1_ALPHA, GridTransform, HEVC_ALPHA, Invalid, Item, Limit, MAX_BYTES, Properties, References,
     Result, Size, Source, dimensions, ispe, write,
 };
-use crate::item::{MAX_DERIVED_PIXELS, MAX_DERIVED_WORK, MAX_OVERLAY_LAYERS, OverlayLayer};
+use crate::item::{
+    MAX_DERIVED_PIXELS, MAX_DERIVED_WORK, MAX_ITEMS, MAX_OVERLAY_LAYERS, OverlayImage, OverlayLayer,
+};
 
 /// A canonical [`crate::SingleImage`] file and optional independent opacity
 /// file. Both must have the same codec and displayed size. The monochrome
@@ -100,85 +102,222 @@ pub fn mux_overlay(
     layers: &[OverlayLayer],
     transforms: &[GridTransform],
 ) -> Result<Vec<u8>> {
-    if layers.len() > MAX_OVERLAY_LAYERS || sources.len() > MAX_OVERLAY_LAYERS {
+    if sources.len() > MAX_OVERLAY_LAYERS {
         return Err(Limit);
     }
-    let mut work = pixels(size)?;
-    let mut uses = [0usize; MAX_OVERLAY_LAYERS];
-    for layer in layers {
-        if layer.id < 2 || layer.id as usize - 2 >= sources.len() {
-            return Err(Invalid("overlay source ID"));
+    let mut items = Vec::with_capacity(1 + sources.len());
+    items.push(OverlayItem::Canvas {
+        size,
+        background,
+        layers,
+        transforms,
+    });
+    items.extend(sources.iter().copied().map(OverlayItem::Coded));
+    mux_overlay_graph(&items)
+}
+
+/// One entry of [mux_overlay_graph]. File IDs start at 1 in slice order.
+#[derive(Clone, Copy, Debug)]
+pub enum OverlayItem<'a> {
+    /// Independent compressed image with optional monochrome alpha.
+    Coded(OverlayInput<'a>),
+    /// Place inputs in order, then transform the completed canvas.
+    Canvas {
+        /// Width and height before the canvas operations.
+        size: (u32, u32),
+        /// Full-range 16-bit RGBA.
+        background: [u16; 4],
+        /// Direct child IDs with signed positions. Reuse is allowed.
+        layers: &'a [OverlayLayer],
+        transforms: &'a [GridTransform],
+    },
+}
+
+enum Plan<'a> {
+    Coded {
+        color: Source<'a>,
+        mask: Option<Box<Source<'a>>>,
+        premultiplied: bool,
+    },
+    Canvas {
+        size: [u8; 12],
+        rgb: [u8; 8],
+        packet: Vec<u8>,
+        layers: &'a [OverlayLayer],
+        chain: Chain,
+    },
+}
+
+struct Builder<'a> {
+    items: &'a [OverlayItem<'a>],
+    plans: Vec<Option<Plan<'a>>>,
+    path: Vec<u32>,
+    kind: Option<[u8; 4]>,
+    main: bool,
+    pixels: u64,
+    bytes: usize,
+}
+
+impl Builder<'_> {
+    fn charge(&mut self, size: Size, bytes: usize) -> Result<()> {
+        self.pixels += pixels(size)?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or(Limit)?;
+        if self.pixels > MAX_DERIVED_WORK || self.bytes > MAX_BYTES {
+            return Err(Limit);
         }
-        uses[layer.id as usize - 2] += 1;
-    }
-    let first = layers.first().ok_or(Invalid("empty overlay"))?;
-    if uses[..sources.len()].contains(&0) {
-        return Err(Invalid("unused overlay source"));
-    }
-    let mut planes = Vec::with_capacity(sources.len());
-    for source in sources {
-        let color = Source::parse_for(source.color, true)?;
-        let alpha = source.alpha.map(Source::parse).transpose()?;
-        if let Some(mask) = &alpha {
-            if mask.layout.chroma != 0 || mask.layout.visible != color.layout.visible {
-                return Err(Invalid("overlay alpha layout"));
-            }
-        } else if source.premultiplied {
-            return Err(Invalid("premultiplication without alpha"));
-        }
-        planes.push((color, alpha));
-    }
-    let base = &planes[first.id as usize - 2].0;
-    let depth = base.layout.depth;
-    let av1 = base.kind == *b"av01";
-    let descriptor = descriptor(size, background, layers);
-    let mut bytes = descriptor.len();
-    let mut main = true;
-    for ((color, mask), n) in planes.iter().zip(uses) {
-        if color.layout.depth > depth {
-            return Err(Invalid("overlay source exceeds canvas depth"));
-        }
-        for image in std::iter::once(color).chain(mask) {
-            if image.kind != base.kind {
-                return Err(Invalid("mixed overlay codecs"));
-            }
-            main &= (image.layout.chroma, image.layout.depth) == (1, 8);
-            work += pixels(dimensions(image.fields.ispe, None)?)? * n as u64;
-            bytes = bytes
-                .checked_add(image.packet.len().checked_mul(n).ok_or(Limit)?)
-                .ok_or(Limit)?;
-            if work > MAX_DERIVED_WORK || bytes > MAX_BYTES {
-                return Err(Limit);
-            }
-        }
+        Ok(())
     }
 
-    let (chain, _, _) = Chain::new(transforms, size, 3)?;
-    let canvas = ispe(size);
-    let rgb = [0, 0, 0, 0, 3, depth, depth, depth];
-    let mut props = Properties::default();
-    let mut items = Vec::with_capacity(1 + 2 * planes.len());
-    let mut refs = References::default();
-    items.push(Item {
-        kind: b"iovl",
-        packet: &descriptor,
-        props: [
-            props.field(*b"ispe", &canvas)?,
-            0x80 | props.field(*b"pixi", &rgb)?,
-            0,
-            0,
-        ],
-        transforms: chain.ids(&mut props)?,
-    });
-    refs.derived(1, layers.iter().map(|layer| layer.id as u16));
-    for (color, _) in &planes {
-        items.push(coded(color, &mut props, false)?);
+    // As in mux_derived, count placements along every path, but emit each
+    // unique item only once. The 3-level, 5-input limits allow at most 156
+    // visits plus 125 masks, well within the 1000-visit graph budget.
+    fn visit(&mut self, id: u32) -> Result<u8> {
+        if id == 0 || id as usize > self.items.len() || self.path.contains(&id) {
+            return Err(Invalid("overlay source ID"));
+        }
+        let pos = id as usize - 1;
+        let (plan, depth) = match self.items[pos] {
+            OverlayItem::Coded(source) => {
+                let color = Source::parse_for(source.color, true)?;
+                let mask = source.alpha.map(Source::parse).transpose()?;
+                if let Some(mask) = &mask {
+                    if mask.layout.chroma != 0 || mask.layout.visible != color.layout.visible {
+                        return Err(Invalid("overlay alpha layout"));
+                    }
+                } else if source.premultiplied {
+                    return Err(Invalid("premultiplication without alpha"));
+                }
+                for image in std::iter::once(&color).chain(&mask) {
+                    if self
+                        .kind
+                        .replace(image.kind)
+                        .is_some_and(|kind| kind != image.kind)
+                    {
+                        return Err(Invalid("mixed overlay codecs"));
+                    }
+                    self.main &= (image.layout.chroma, image.layout.depth) == (1, 8);
+                    self.charge(dimensions(image.fields.ispe, None)?, image.packet.len())?;
+                }
+                let depth = color.layout.depth;
+                (
+                    Plan::Coded {
+                        color,
+                        mask: mask.map(Box::new),
+                        premultiplied: source.premultiplied,
+                    },
+                    depth,
+                )
+            }
+            OverlayItem::Canvas {
+                size,
+                background,
+                layers,
+                transforms,
+            } => {
+                if self.path.len() == OverlayImage::MAX_NESTING || layers.len() > MAX_OVERLAY_LAYERS
+                {
+                    return Err(Limit);
+                }
+                let (first, rest) = layers.split_first().ok_or(Invalid("empty overlay"))?;
+                let packet = descriptor(size, background, layers);
+                self.charge(size, packet.len())?;
+                let (chain, _, _) = Chain::new(transforms, size, 3)?;
+                self.path.push(id);
+                let depth = self.visit(first.id)?;
+                for layer in rest {
+                    if self.visit(layer.id)? > depth {
+                        return Err(Invalid("overlay source exceeds canvas depth"));
+                    }
+                }
+                self.path.pop();
+                (
+                    Plan::Canvas {
+                        size: ispe(size),
+                        rgb: [0, 0, 0, 0, 3, depth, depth, depth],
+                        packet,
+                        layers,
+                        chain,
+                    },
+                    depth,
+                )
+            }
+        };
+        self.plans[pos] = Some(plan);
+        Ok(depth)
     }
-    for (i, (_, mask)) in planes.iter().enumerate() {
-        if let Some(mask) = mask {
-            items.push(coded(mask, &mut props, true)?);
-            refs.alpha_for(i as u16 + 2, items.len() as u16, sources[i].premultiplied);
+}
+
+/// Write a graph of HEIC or AVIF overlays from canonical single-image files.
+/// The first item must be a canvas. Every input must be reachable from it.
+/// All other items are hidden. Item IDs follow the input order, followed by
+/// masks in source order. A shared child is written only once.
+///
+/// Up to three canvases may occur on each path, with at most five placements
+/// per canvas. Each canvas derives its own bit depth from its first input.
+/// The remaining requirements and expanded budgets are as in [mux_overlay].
+pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
+    if items.len() > MAX_ITEMS {
+        return Err(Limit);
+    }
+    if !matches!(items.first(), Some(OverlayItem::Canvas { .. })) {
+        return Err(Invalid("expected an overlay primary"));
+    }
+    let mut builder = Builder {
+        items,
+        plans: (0..items.len()).map(|_| None).collect(),
+        path: Vec::with_capacity(OverlayImage::MAX_NESTING),
+        kind: None,
+        main: true,
+        pixels: 0,
+        bytes: 0,
+    };
+    builder.visit(1)?;
+    let mut props = Properties::default();
+    let mut output = Vec::with_capacity(items.len());
+    let mut refs = References::default();
+    for (id, plan) in (1u16..).zip(&builder.plans) {
+        let item = match plan.as_ref().ok_or(Invalid("unused overlay source"))? {
+            Plan::Coded { color, .. } => coded(color, &mut props, false)?,
+            Plan::Canvas {
+                size,
+                rgb,
+                packet,
+                layers,
+                chain,
+            } => {
+                refs.derived(id, layers.iter().map(|layer| layer.id as u16));
+                Item {
+                    kind: b"iovl",
+                    packet,
+                    props: [
+                        props.field(*b"ispe", size)?,
+                        0x80 | props.field(*b"pixi", rgb)?,
+                        0,
+                        0,
+                    ],
+                    transforms: chain.ids(&mut props)?,
+                }
+            }
+        };
+        output.push(item);
+    }
+    for (id, plan) in (1u16..).zip(&builder.plans) {
+        if let Some(Plan::Coded {
+            mask: Some(mask),
+            premultiplied,
+            ..
+        }) = plan
+        {
+            output.push(coded(mask, &mut props, true)?);
+            refs.alpha_for(id, output.len() as u16, *premultiplied);
         }
     }
-    write(&items, props, refs, av1, main, None)
+    write(
+        &output,
+        props,
+        refs,
+        builder.kind == Some(*b"av01"),
+        builder.main,
+        None,
+    )
 }

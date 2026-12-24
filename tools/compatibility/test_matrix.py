@@ -462,7 +462,7 @@ class MatrixTests(unittest.TestCase):
         for case in self.tables["test-cases"]:
             if case.origin in ("tests/grid_tile_missing.cc#L433", "tests/grid_tile_missing.cc#L471"):
                 self.assertEqual(case.implementation, "部分移植")
-            elif case.group in ("grid_tile_missing", "parallel_grid_deadlock", "rotate_planes"):
+            elif case.group in ("grid_tile_missing", "parallel_grid_deadlock"):
                 self.assertEqual(case.implementation, "未移植")
 
     def test_transformed_grid_writer_and_hdr(self):
@@ -550,6 +550,68 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(row["planes_equal"], "True")
             self.assertEqual(row["threads_1_4_equal"], "True")
             self.assertEqual(row["alpha_equal"], "True" if row["alpha_bits"] else "")
+
+    def test_coded_transforms_and_nested_images(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name, term, filename in (
+            ("方向写入", "encode_with_orientation", "orientation"),
+            ("HEIC 裁剪", "coded_transforms", "orientation"),
+            ("AVIF 裁剪", "coded_transforms", "orientation"),
+            ("身份派生图", "mux_derived_with_auxiliaries", "nested-aux"),
+            ("叠加图", "mux_overlay_graph", "overlay-nested"),
+        ):
+            self.assertIn(term, features[name].gap)
+            self.assertIn(f"docs/{filename}.csv", features[name].evidence.split())
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        for origin in ("tests/clap_zero_size.cc#L91", "tests/rotate_planes.cc#L101"):
+            self.assertEqual(cases[origin].implementation, "已移植")
+            self.assertEqual(cases[origin].verification, "已验证")
+
+        def read(filename, count, checks):
+            with (ROOT / "docs" / filename).open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), count)
+            for codec in ("heic", "avif"):
+                self.assertEqual(sum(r["codec"] == codec for r in rows), count // 2)
+            for row in rows:
+                for key in (*checks, "threads_1_4_equal"):
+                    self.assertEqual(row[key], "True", (filename, key, row))
+            return rows
+
+        coded = read("orientation.csv", 384, ("properties_equal", "planes_equal", "packed_equal"))
+        for variant in range(1, 9):
+            self.assertEqual(sum(r["variant"] == str(variant) for r in coded), 42)
+        for variant in ("rotate-first", "crop-first"):
+            self.assertEqual(sum(r["variant"] == variant for r in coded), 24)
+        self.assertEqual(sum(r["writer"] == "rust" for r in coded), 240)
+        for row in coded:
+            rust = row["writer"] == "rust"
+            alpha = bool(row["alpha_bits"])
+            for key, applicable in (("alpha_equal", alpha), ("rgb8_equal", not alpha),
+                                    ("packets_equal", rust), ("source_y_equal", rust),
+                                    ("source_alpha_equal", rust and alpha)):
+                self.assertEqual(row[key], "True" if applicable else "", (key, row))
+
+        aux = read("nested-aux.csv", 96, ("planes_equal", "packed_equal"))
+        for transfer in ("sdr", "pq", "hlg"):
+            self.assertEqual(sum(r["transfer"] == transfer for r in aux), 32)
+        for channels in ("1", "3"):
+            self.assertEqual(sum(r["gain_channels"] == channels for r in aux), 36)
+        self.assertEqual(sum(r["alpha_bits"] == "12" for r in aux), 72)
+        for row in aux:
+            self.assertEqual(row["source_alpha_equal"], "True" if row["alpha_bits"] else "")
+            for key in ("gain_equal", "hdr_equal"):
+                self.assertEqual(row[key], "True" if row["gain_channels"] else "")
+
+        graphs = read("overlay-nested.csv", 120, ("descriptor_equal", "graph_equal", "rgb8_equal"))
+        self.assertEqual(sum(int(r["placements"]) for r in graphs), 1560)
+        self.assertEqual(sum(r["writer"] == "rust" for r in graphs), 72)
+        self.assertEqual(sum(r["levels"] == "3" for r in graphs), 60)
+        for row in graphs:
+            original = row["writer"] == "libheif"
+            self.assertEqual(row["unmodified"], "both-reject-miaf-order" if original else "both-decode")
+            self.assertEqual(bool(row["miaf_replaced_with"]), original)
+            self.assertEqual(row["wide_equal"], "True" if row["bits"] != "8" else "")
 
     def test_overlay_cross_read(self):
         feature = next(r for r in self.tables["features"] if r.name == "叠加图")

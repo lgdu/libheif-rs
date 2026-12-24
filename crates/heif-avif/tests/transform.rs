@@ -148,11 +148,18 @@ fn rotated_twelve_bit_alpha_keeps_its_precision_unless_matching_libheif() {
 }
 
 #[test]
-fn malformed_or_unrepresentable_properties_are_rejected() {
+fn malformed_properties_are_rejected_and_fractional_crops_match_grid_rounding() {
     let source = encode_lossless(&[33; 8 * 6 * 3], 8, 6).unwrap();
     for values in [
         [5, 0, 3, 1, -1, 2, 1, 2],
         [5, 1, 3, 1, -1, 2, 1, 0],
+        [5, 1, 3, 1, -50, 2, 1, 2],
+    ] {
+        let mut data = source.clone();
+        property(&mut data, 1, b"clap", &aperture(values));
+        assert!(decode(&data).is_err());
+    }
+    for values in [
         [5, 1, 3, 1, -5, 2, 1, 2],
         [5, 1, 3, 1, 0, 1, 1, 2],
         [5, 2, 3, 1, -1, 2, 1, 2],
@@ -160,7 +167,9 @@ fn malformed_or_unrepresentable_properties_are_rejected() {
     ] {
         let mut data = source.clone();
         property(&mut data, 1, b"clap", &aperture(values));
-        assert!(decode(&data).is_err());
+        let (_, _, w, h) = heif_core::grid_crop(8, 6, &aperture(values)).unwrap();
+        let image = decode(&data).unwrap();
+        assert_eq!((image.width, image.height), (w, h));
     }
     for (kind, value) in [(b"irot", 4), (b"imir", 2)] {
         let mut data = source.clone();
@@ -170,5 +179,9 @@ fn malformed_or_unrepresentable_properties_are_rejected() {
     let mut data = source;
     property(&mut data, 1, b"irot", &[2]);
     property(&mut data, 1, b"clap", &aperture([5, 1, 3, 1, -1, 2, 1, 2]));
-    assert!(decode(&data).is_err());
+    let image = decode(&data).unwrap();
+    assert_eq!((image.width, image.height), (5, 3));
+    let index = ImageIndex::parse(&data).unwrap();
+    assert_eq!(index.coded_transforms(1).unwrap().1, 1);
+    assert!(index.coded_orientation(1).is_err());
 }

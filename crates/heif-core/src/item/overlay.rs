@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Resolve image-overlay inputs, without decoding or allocating an RGB canvas.
 use super::{
-    DerivedImage, DerivedNode, Error, ImageIndex, MAX_DERIVED_PIXELS, Orientation, PrimaryItem,
-    Reader, Result, derived::Work, grid, is_alpha_type, item_data,
+    DerivedImage, DerivedNode, Error, ImageIndex, MAX_DERIVED_PIXELS, MAX_ITEM_BYTES, Orientation,
+    PrimaryItem, Reader, Result, derived::Work, grid, is_alpha_type, item_data,
 };
 
 /// Maximum number of image placements in one overlay, including repeats.
@@ -21,9 +21,10 @@ pub struct OverlayLayer {
     pub y: i32,
 }
 
-/// A visible HEIF `iovl` item. Images are placed in reference order.
+/// An HEIF `iovl` item. Images are placed in reference order.
 /// Direct coded inputs may have their own alpha auxiliary. Grid and
-/// identity inputs must be opaque. Nested overlays are unsupported.
+/// identity inputs must be opaque. An overlay path may contain up to
+/// three canvases, including the root.
 #[derive(Debug)]
 pub struct OverlayImage<'a> {
     /// Stored canvas dimensions, properties and raw overlay descriptor.
@@ -45,6 +46,7 @@ struct Inputs<'a> {
     coded: Vec<DerivedNode<'a>>,
     alpha: Vec<Alpha>,
     derived: Vec<(DerivedImage<'a>, Work)>,
+    nested: Vec<(OverlayImage<'a>, Work)>,
 }
 
 #[derive(Debug)]
@@ -55,6 +57,10 @@ struct Alpha {
 }
 
 impl<'a> OverlayImage<'a> {
+    /// Maximum canvases on one path, including the root. Matches the
+    /// libheif 1.23.7 default independently of the per-canvas layer cap.
+    pub const MAX_NESTING: usize = 3;
+
     /// Parse a primary overlay. Does not validate the compressed bitstreams.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let index = ImageIndex::parse(file)?;
@@ -66,7 +72,8 @@ impl<'a> OverlayImage<'a> {
         self.codec
     }
 
-    /// Find a layer, its mask, or an input in a still-attached derived graph.
+    /// Find a coded layer, its mask, or a node in a still-attached grid
+    /// or identity graph. Use [Self::nested] to enter a child canvas.
     pub fn node(&self, id: u32) -> Option<&DerivedNode<'a>> {
         self.inputs
             .coded
@@ -95,6 +102,26 @@ impl<'a> OverlayImage<'a> {
             .alpha
             .iter()
             .any(|a| a.color == id && a.premultiplied)
+    }
+
+    /// A direct child canvas, including a hidden one. Repeated placements
+    /// of the same item on this canvas share one parsed child.
+    pub fn nested(&self, id: u32) -> Option<&OverlayImage<'a>> {
+        self.inputs
+            .nested
+            .iter()
+            .find(|(image, _)| image.item.id == id)
+            .map(|(image, _)| image)
+    }
+
+    /// Move a child canvas into a decoder, removing it from [Self::nested].
+    pub fn take_nested(&mut self, id: u32) -> Option<OverlayImage<'a>> {
+        let pos = self
+            .inputs
+            .nested
+            .iter()
+            .position(|(image, _)| image.item.id == id)?;
+        Some(self.inputs.nested.swap_remove(pos).0)
     }
 
     /// An opaque grid or identity input selected by direct layer ID.
@@ -168,37 +195,75 @@ fn descriptor(
 impl<'a> ImageIndex<'a> {
     /// Select a visible overlay. Repeated placements count separately
     /// against the same expanded work limits as [Self::derived_image].
+    /// A file declaring MIAF compatibility cannot use an overlay as
+    /// a direct input of another overlay (ISO/IEC 23000-22, 7.3.11).
     pub fn overlay_image(&self, id: u32) -> Result<OverlayImage<'a>> {
         let info = self.item(id).ok_or(Error::Missing("overlay item"))?;
-        if &info.kind != b"iovl"
-            || !info.is_top_level()
-            || self.auxiliary_images(id).next().is_some()
-        {
+        if &info.kind != b"iovl" || !info.is_top_level() {
             return Err(Error::Unsupported("overlay root"));
         }
-        let canvas = self.overlay_node(id, false, MAX_DESCRIPTOR)?;
+        let mut path = Vec::new();
+        path.try_reserve_exact(OverlayImage::MAX_NESTING)
+            .map_err(|_| Error::Limit)?;
+        Ok(self.overlay_subtree(id, MAX_ITEM_BYTES, &mut path)?.0)
+    }
+
+    fn overlay_subtree(
+        &self,
+        id: u32,
+        available: usize,
+        path: &mut Vec<u32>,
+    ) -> Result<(OverlayImage<'a>, Work)> {
+        if path.contains(&id) {
+            return Err(Error::Invalid("overlay cycle"));
+        }
+        if path.len() == OverlayImage::MAX_NESTING {
+            return Err(Error::Limit);
+        }
+        // Like libheif 1.23.7, apply the MIAF dependency order only
+        // when miaf is in the file's compatible brand list.
+        if !path.is_empty()
+            && crate::FileType::parse(self.file)
+                .map_err(|_| Error::Invalid("file type"))?
+                .compatible_brands()
+                .any(|brand| &brand == b"miaf")
+        {
+            return Err(Error::Invalid("MIAF overlay inside overlay"));
+        }
+        if self.auxiliary_images(id).next().is_some() {
+            return Err(Error::Unsupported("overlay auxiliary"));
+        }
+        path.push(id);
+        let canvas = self.overlay_node(id, false, MAX_DESCRIPTOR.min(available))?;
         let (background, layers) = descriptor(&canvas.item, self.derived_inputs(id)?)?;
-        let mut work = Work::new(&canvas);
+        let mut work = CanvasWork {
+            cost: Work::new(&canvas),
+            remaining: available - canvas.item.data.len(),
+        };
         let mut inputs = Inputs::default();
         let mut codec = None;
         for layer in &layers {
-            let kind = inputs.include(self, layer.id, &mut work)?;
+            let kind = inputs.include(self, layer.id, &mut work, path)?;
             if codec.replace(kind).is_some_and(|prev| prev != kind) {
                 return Err(Error::Unsupported("mixed overlay codecs"));
             }
         }
-        work.apply(&canvas)?;
-        Ok(OverlayImage {
-            item: canvas.item,
-            icc_profile: canvas.icc_profile,
-            background,
-            layers,
-            orientation: canvas.orientation,
-            crop_index: canvas.crop_index,
-            display_size: canvas.display_size,
-            codec: codec.ok_or(Error::Missing("overlay input"))?,
-            inputs,
-        })
+        work.cost.apply(&canvas)?;
+        path.pop();
+        Ok((
+            OverlayImage {
+                item: canvas.item,
+                icc_profile: canvas.icc_profile,
+                background,
+                layers,
+                orientation: canvas.orientation,
+                crop_index: canvas.crop_index,
+                display_size: canvas.display_size,
+                codec: codec.ok_or(Error::Missing("overlay input"))?,
+                inputs,
+            },
+            work.cost,
+        ))
     }
 
     fn overlay_node(&self, id: u32, alpha: bool, budget: usize) -> Result<DerivedNode<'a>> {
@@ -236,10 +301,47 @@ impl<'a> ImageIndex<'a> {
     }
 }
 
+// A subtree reports only its own expanded cost to its parent. Pass the
+// parent's remaining byte allowance down before loading fragmented extents
+// so that siblings and ancestors cannot temporarily exceed the file budget.
+struct CanvasWork {
+    cost: Work,
+    remaining: usize,
+}
+
+impl CanvasWork {
+    fn include(&mut self, child: Work) -> Result<()> {
+        self.cost.include(child)?;
+        let bytes = MAX_ITEM_BYTES - child.remaining_bytes();
+        self.remaining = self.remaining.checked_sub(bytes).ok_or(Error::Limit)?;
+        Ok(())
+    }
+}
+
 impl<'a> Inputs<'a> {
-    fn include(&mut self, index: &ImageIndex<'a>, id: u32, work: &mut Work) -> Result<[u8; 4]> {
+    fn include(
+        &mut self,
+        index: &ImageIndex<'a>,
+        id: u32,
+        work: &mut CanvasWork,
+        path: &mut Vec<u32>,
+    ) -> Result<[u8; 4]> {
         let info = index.item(id).ok_or(Error::Missing("overlay input"))?;
         match &info.kind {
+            b"iovl" => {
+                let (image, cost) = match self.nested.iter().find(|(image, _)| image.item.id == id)
+                {
+                    Some(entry) => entry,
+                    None => {
+                        self.nested.try_reserve(1).map_err(|_| Error::Limit)?;
+                        self.nested
+                            .push(index.overlay_subtree(id, work.remaining, path)?);
+                        self.nested.last().unwrap()
+                    }
+                };
+                work.include(*cost)?;
+                Ok(image.codec())
+            }
             b"grid" | b"iden" => {
                 let (graph, cost) = match self.derived.iter().find(|(g, _)| g.root().item.id == id)
                 {
@@ -247,7 +349,7 @@ impl<'a> Inputs<'a> {
                     None => {
                         self.derived.try_reserve(1).map_err(|_| Error::Limit)?;
                         self.derived
-                            .push(index.derived_subtree(id, work.remaining_bytes())?);
+                            .push(index.derived_subtree(id, work.remaining)?);
                         self.derived.last().unwrap()
                     }
                 };
@@ -302,12 +404,12 @@ impl<'a> Inputs<'a> {
         index: &ImageIndex<'a>,
         id: u32,
         alpha: bool,
-        work: &mut Work,
+        work: &mut CanvasWork,
     ) -> Result<(u32, u32)> {
         let node = match self.coded.iter().find(|n| n.item.id == id) {
             Some(node) => node,
             None => {
-                let mut node = index.overlay_node(id, alpha, work.remaining_bytes())?;
+                let mut node = index.overlay_node(id, alpha, work.remaining)?;
                 node.item.has_auxiliary = self.alpha.iter().any(|a| a.color == id);
                 self.coded.try_reserve(1).map_err(|_| Error::Limit)?;
                 self.coded.push(node);

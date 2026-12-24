@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Generate iovl fixtures from canonical single images and read both writers' outputs.
 use heif_avif::{Format, PlanarImage, PlanarInfo};
-use heif_core::{GridTransform, Nclx, OverlayImage, OverlayInput, OverlayLayer, mux_overlay};
+use heif_core::{
+    GridTransform, Nclx, OverlayImage, OverlayInput, OverlayItem, OverlayLayer, mux_overlay,
+    mux_overlay_graph,
+};
 use std::{env, fs};
 
 enum Pattern {
@@ -149,6 +152,12 @@ fn fixtures(chroma: usize, bits: u8, encode: impl Fn(PlanarImage) -> Vec<u8>) {
             Mirror(1),
         ],
     );
+    for (mode, top) in [b, straight, prem].into_iter().enumerate() {
+        for levels in [2, 3] {
+            let file = nested(levels, a, top);
+            fs::write(format!("nested-{levels}-{mode}.heif"), file).unwrap();
+        }
+    }
     if bits > 8 {
         let low = encode(picture(chroma, 8, Pattern::Color(713)));
         // libheif equalizes every plane to 8 bits before widening this
@@ -179,6 +188,57 @@ fn fixtures(chroma: usize, bits: u8, encode: impl Fn(PlanarImage) -> Vec<u8>) {
     }
 }
 
+// Both outer levels reuse one child twice. The leaf canvas crops and
+// rotates before placement, rather than transforming the final output.
+fn nested(levels: u32, bottom: OverlayInput<'_>, top: OverlayInput<'_>) -> Vec<u8> {
+    use GridTransform::{Crop, Mirror, Rotate};
+    use OverlayItem::{Canvas, Coded};
+    let background = [0x12ff, 0x8071, 0xf83a, 0x8000];
+    let layer = |id, x, y| OverlayLayer { id, x, y };
+    let outer = [layer(2, -9, 15), layer(2, 97, 1)];
+    let middle = [layer(levels, -3, 7), layer(levels, 77, -5)];
+    let inner = [
+        layer(levels + 1, -29, 8),
+        layer(levels + 2, 23, -7),
+        layer(levels + 2, 68, 39),
+    ];
+    let mut graph = Vec::new();
+    if levels == 3 {
+        graph.push(Canvas {
+            size: (171, 127),
+            background,
+            layers: &outer,
+            transforms: &[],
+        });
+    }
+    graph.extend([
+        Canvas {
+            size: (153, 113),
+            background,
+            layers: &middle,
+            transforms: &[],
+        },
+        Canvas {
+            size: (141, 103),
+            background,
+            layers: &inner,
+            transforms: &[
+                Rotate(1),
+                Crop {
+                    left: 4,
+                    top: 5,
+                    width: 93,
+                    height: 129,
+                },
+                Mirror(1),
+            ],
+        },
+        Coded(bottom),
+        Coded(top),
+    ]);
+    mux_overlay_graph(&graph).unwrap()
+}
+
 fn layout(file: &[u8]) {
     let overlay = OverlayImage::parse(file).unwrap();
     let (w, h) = overlay.display_size;
@@ -200,6 +260,32 @@ fn layout(file: &[u8]) {
         descriptor.push_str(&format!(" {} {}", l.x, l.y));
     }
     fs::write("descriptor.rust", descriptor).unwrap();
+    let mut canvas = &overlay;
+    let mut tree = String::new();
+    while let Some(child) = canvas.nested(canvas.layers[0].id) {
+        assert!(canvas.layers.iter().all(|l| l.id == child.item.id));
+        let (w, h) = child.display_size;
+        tree.push_str(&format!(
+            " {} {w} {h} {}",
+            child.item.id,
+            child.layers.len()
+        ));
+        for l in &child.layers {
+            tree.push_str(&format!(
+                " {} {} {} {} {} {}",
+                l.id,
+                l.x,
+                l.y,
+                u8::from(child.alpha_id(l.id).is_some()),
+                u8::from(child.premultiplied(l.id)),
+                u8::from(child.derived(l.id).is_some())
+            ));
+        }
+        canvas = child;
+    }
+    if !tree.is_empty() {
+        fs::write("nested.rust", tree).unwrap();
+    }
 }
 
 macro_rules! probe {
@@ -212,8 +298,17 @@ macro_rules! probe {
             });
             return;
         }
-        assert_eq!($args[1], "read");
         let file = fs::read("overlay.heif").unwrap();
+        if $args[1] == "reject-miaf" {
+            assert!(matches!(
+                codec::decode(&file),
+                Err(codec::DecodeError::Container(
+                    heif_core::ItemError::Invalid("MIAF overlay inside overlay")
+                ))
+            ));
+            return;
+        }
+        assert_eq!($args[1], "read");
         layout(&file);
         let decoder = codec::OverlayDecoder::new(&file, true).unwrap();
         let rgb = decoder.decode_rgb().unwrap();

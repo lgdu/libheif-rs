@@ -53,7 +53,7 @@ impl Display {
     }
 
     pub(super) fn prepare(
-        grid: &Grid<'_>,
+        base: &super::Base<'_>,
         m: &mut IsoGainMapMetadata,
         options: IsoHdrOptions,
     ) -> Result<Self> {
@@ -92,7 +92,10 @@ impl Display {
         }
         let matrix = match options.output_primaries {
             None => None,
-            Some(target) => Matrix::between(HdrPrimaries::from_grid(grid)?, target),
+            Some(target) => Matrix::between(
+                HdrPrimaries::for_base(base.color, base.icc_profile)?,
+                target,
+            ),
         };
         Ok(Self { stops, matrix })
     }
@@ -103,17 +106,17 @@ impl HdrPrimaries {
     /// ICC profile takes precedence over unspecified NCLX primaries. Any
     /// explicit conflict is rejected. Does not validate the coded payload.
     pub fn from_grid(grid: &Grid<'_>) -> Result<Self> {
+        Self::for_base(grid.color, grid.icc_profile)
+    }
+
+    pub(super) fn for_base(color: Option<heif_core::Nclx>, icc: Option<&[u8]>) -> Result<Self> {
         // libavif resolves unspecified CICP primaries to BT.709. Use that
         // fallback for AV1 PQ only, never in place of an embedded ICC.
         #[cfg(heif_av1)]
-        if grid.icc_profile.is_none()
-            && grid
-                .color
-                .is_some_and(|c| c.primaries == 2 && c.transfer == 16)
-        {
+        if icc.is_none() && color.is_some_and(|c| c.primaries == 2 && c.transfer == 16) {
             return Ok(Self::Srgb);
         }
-        Self::signals(grid.color, grid.icc_profile)
+        Self::signals(color, icc)
     }
 
     /// Resolve the alternate primaries from the tone-mapped rendition.

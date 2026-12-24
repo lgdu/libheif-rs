@@ -12,6 +12,11 @@
 //! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
 //! writes these graphs from compressed single-image files.
 //!
+//! Independent pictures apply their aperture, rotation and mirror in
+//! property order, including planar output and an independently transformed
+//! alpha mask. The `encode` feature adds `encode_with_orientation` for Exif
+//! values 1–8 and `encode_with_transforms` for ordered properties.
+//!
 //! For overlays (`iovl`), [`decode_planar`] returns opaque planar RGB
 //! (G, B, R order, matrix 0). [`OverlayDecoder::compose`] preserves canvas
 //! opacity and respects premultiplied inputs. [`heif_core::mux_overlay`]
@@ -56,8 +61,10 @@ mod encoder;
 mod grid_builder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::{
-    encode_planar_with_alpha, encode_planar_with_alpha_depth, encode_rgba,
-    encode_rgba_with_options, encode_rgba_with_threads,
+    encode_planar_with_alpha, encode_planar_with_alpha_and_transforms,
+    encode_planar_with_alpha_depth, encode_planar_with_transforms, encode_rgba,
+    encode_rgba_with_options, encode_rgba_with_threads, encode_rgba_with_transforms,
+    encode_with_orientation, encode_with_transforms,
 };
 #[cfg(feature = "encode")]
 pub use grid_builder::GridEncoder;
@@ -107,6 +114,8 @@ mod hevc;
 mod native;
 #[path = "../../native/rgba.rs"]
 mod rgba;
+#[path = "../../native/transform.rs"]
+mod transform;
 pub use heif_pixels::{
     AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,
 };
@@ -211,6 +220,17 @@ pub fn decode_wide_with_threads(
             })
         }
         rgba::OpaqueImage::Coded(item) => {
+            if transform::required(&item) {
+                let out = transform::render(data, item, threads, None, Some(format))?;
+                return Ok(WideImage {
+                    width: out.width,
+                    height: out.height,
+                    bit_depth: out.format.bit_depth().max(10),
+                    source_color: out.color,
+                    format,
+                    bytes: out.bytes,
+                });
+            }
             with_coded(item, threads, None, |pic| pic.view().to_wide_rgb(format))?
                 .map_err(DecodeError::from)
         }
@@ -316,6 +336,9 @@ fn rgb(
         rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
         rgba::OpaqueImage::Coded(item) => item,
     };
+    if transform::required(&item) {
+        return transform::render(data, item, threads, timing, None);
+    }
     with_coded(item, threads, timing, |picture| picture.render(false))?
 }
 
@@ -360,26 +383,26 @@ fn with_tile<T>(
 
 fn iso_base<'a>(index: &ImageIndex<'a>) -> Result<heif_core::Grid<'a>, DecodeError> {
     let mut base = index.iso_primary_grid().map_err(DecodeError::Container)?;
-    apply_coded_aperture(index, &mut base)?;
+    apply_coded_aperture(&mut base)?;
     Ok(base)
 }
 
-// A single coded input is presented as a synthetic one-tile grid. Move
-// its crop back onto the decoder view so width and height describe the
-// visible canvas before rotation. Real grid apertures are applied after assembly.
-fn apply_coded_aperture(
-    index: &ImageIndex<'_>,
-    grid: &mut heif_core::Grid<'_>,
-) -> Result<(), DecodeError> {
-    if grid.clean_aperture.is_some() && grid.tiles.len() == 1 && grid.tiles[0].id == grid.id {
-        // Reject clap after orientation. The HEVC plane view crops first.
-        index
-            .coded_orientation(grid.id)
-            .map_err(DecodeError::Container)?;
+// A coded image is presented as a one-tile grid for HDR and auxiliary
+// decoding. Only move an aligned, leading crop onto the decoder view.
+// The planar path keeps all other crops in the canvas operation sequence.
+fn apply_coded_aperture(grid: &mut heif_core::Grid<'_>) -> Result<(), DecodeError> {
+    if grid.crop_index == 0
+        && grid.clean_aperture.is_some()
+        && grid.tiles.len() == 1
+        && grid.tiles[0].id == grid.id
+    {
         let tile = &mut grid.tiles[0];
         tile.clean_aperture = grid.clean_aperture.take();
-        let visible = aperture::Area::from_item(tile, tile_format(tile)?)?;
-        (grid.width, grid.height) = (visible.width, visible.height);
+        match aperture::Area::from_item(tile, tile_format(tile)?) {
+            Ok(area) => (grid.width, grid.height) = (area.width, area.height),
+            Err(DecodeError::Unsupported(_)) => grid.clean_aperture = tile.clean_aperture.take(),
+            Err(error) => return Err(error),
+        }
     }
     Ok(())
 }

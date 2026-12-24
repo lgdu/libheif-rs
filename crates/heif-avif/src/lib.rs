@@ -18,6 +18,11 @@
 //! to their inputs, including hidden sub-grids. [`heif_core::mux_derived`]
 //! writes these graphs from compressed single-image files.
 //!
+//! Independent pictures apply their aperture, rotation and mirror in
+//! property order, including planar output and an independently transformed
+//! alpha mask. The `encode` feature adds `encode_with_orientation` for Exif
+//! values 1–8 and `encode_with_transforms` for ordered properties.
+//!
 //! For overlays (`iovl`), [`decode_planar`] returns opaque planar RGB
 //! (G, B, R order, matrix 0). [`OverlayDecoder::compose`] preserves canvas
 //! opacity and respects premultiplied inputs. [`heif_core::mux_overlay`]
@@ -61,8 +66,10 @@ mod encoder;
 mod grid_builder;
 #[cfg(feature = "encode")]
 pub use encode_rgba::{
-    encode_planar_with_alpha, encode_planar_with_alpha_depth, encode_rgba,
-    encode_rgba_with_options, encode_rgba_with_threads,
+    encode_planar_with_alpha, encode_planar_with_alpha_and_transforms,
+    encode_planar_with_alpha_depth, encode_planar_with_transforms, encode_rgba,
+    encode_rgba_with_options, encode_rgba_with_threads, encode_rgba_with_transforms,
+    encode_with_orientation, encode_with_transforms,
 };
 #[cfg(feature = "encode")]
 pub use grid_builder::GridEncoder;
@@ -92,6 +99,7 @@ mod native;
 mod rgba;
 #[cfg(feature = "bench")]
 mod stages;
+#[path = "../../native/transform.rs"]
 mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{

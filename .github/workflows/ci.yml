@@ -89,9 +89,16 @@ jobs:
         run: |
           python3 benchmarks/grid/derived.py --output target/alpha-oracle/grid-derived.csv
           cmp target/alpha-oracle/grid-derived.csv docs/grid-derived.csv
+      - name: Check ordered transforms, nested alpha and ISO HDR against libheif
+        run: |
+          python3 benchmarks/grid/orientation.py --output target/alpha-oracle/orientation.csv
+          cmp target/alpha-oracle/orientation.csv docs/orientation.csv
+          python3 benchmarks/grid/nested_aux.py --output target/alpha-oracle/nested-aux.csv
+          cmp target/alpha-oracle/nested-aux.csv docs/nested-aux.csv
       - name: Cross-read HEIC and AVIF overlays with libheif
         run: |
-          python3 benchmarks/grid/overlay.py --output target/alpha-oracle/overlay.csv
+          python3 benchmarks/grid/overlay.py --output target/alpha-oracle/overlay.csv --nested-output target/alpha-oracle/overlay-nested.csv
+          cmp target/alpha-oracle/overlay-nested.csv docs/overlay-nested.csv
           cmp target/alpha-oracle/overlay.csv docs/overlay.csv
       - name: Check wide RGB and RGBA with both byte orders
         run: /usr/bin/python3 benchmarks/libheif/check_wide.py --output target/wide.csv

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod import;
+mod transforms;
+pub use transforms::mux_image_with_transforms;
 
 use std::collections::HashMap;
 

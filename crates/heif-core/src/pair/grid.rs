@@ -9,10 +9,10 @@ use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
 mod derived;
 mod overlay;
 mod transform;
-pub use derived::{DerivedItem, mux_derived};
-pub use overlay::{OverlayInput, mux_overlay};
+pub use derived::{DerivedItem, mux_derived, mux_derived_with_auxiliaries};
+pub use overlay::{OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph};
 pub use transform::GridTransform;
-pub(super) use transform::Transforms;
+pub(super) use transform::{Chain, Transforms};
 
 pub(super) type Size = (u32, u32);
 

@@ -278,9 +278,18 @@ impl<'a> ImageIndex<'a> {
     // Look at group headers only. A file may contain many unrelated targets,
     // and a second dimg box must not silently extend a grid or identity.
     pub(super) fn derived_inputs(&self, id: u32) -> Result<impl Iterator<Item = u32> + '_> {
+        self.derived_inputs_for(id, false)
+    }
+
+    pub(super) fn derived_inputs_for(
+        &self,
+        id: u32,
+        allow_prem: bool,
+    ) -> Result<impl Iterator<Item = u32> + '_> {
         let mut inputs = None;
         for group in self.groups.iter().filter(|g| g.from == id) {
             match &group.kind {
+                b"prem" if allow_prem => {}
                 b"base" | b"prem" => return Err(Error::Unsupported("dependent derived image")),
                 b"dimg" if inputs.is_some() => return Err(Error::Invalid("duplicate dimg")),
                 b"dimg" => inputs = Some(group),

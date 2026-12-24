@@ -218,3 +218,128 @@ fn repeated_and_invisible_layers_still_count_towards_pixel_limits() {
     assert_eq!(encode((16, 16), &[outside; 3]), Err(ItemError::Limit));
     assert_eq!(encode((2048, 2048), &[outside; 2]), Err(ItemError::Limit));
 }
+
+#[test]
+fn nested_graph_can_place_the_same_child_and_leaf_at_multiple_levels() {
+    use heif_core::{
+        OverlayItem::{Canvas, Coded},
+        mux_overlay_graph,
+    };
+    for av1 in [true, false] {
+        let base = picture(av1, 1, 64, 64, 10, true);
+        let small = single(av1, 3, 64, 64);
+        let mask = picture(av1, 0, 64, 64, 12, true);
+        let file = mux_overlay_graph(&[
+            Canvas {
+                size: (128, 90),
+                background: BG,
+                layers: &[
+                    layer(3, 0, 0),
+                    layer(2, -7, 3),
+                    layer(2, 41, 12),
+                    layer(4, 10, -25),
+                ],
+                transforms: &[GridTransform::Mirror(0)],
+            },
+            Canvas {
+                size: (90, 68),
+                background: [0; 4],
+                layers: &[layer(4, i32::MIN, i32::MAX), layer(4, -8, 5)],
+                transforms: &[GridTransform::Rotate(1)],
+            },
+            Coded(input(&base)),
+            Coded(OverlayInput {
+                color: &small,
+                alpha: Some(&mask),
+                premultiplied: true,
+            }),
+        ])
+        .unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        assert_eq!(index.items().len(), 5);
+        let graph = index.overlay_image(1).unwrap();
+        let child = graph.nested(2).unwrap();
+        assert_eq!(graph.item.pixel_depths.unwrap(), [10; 3]);
+        assert_eq!(child.item.pixel_depths.unwrap(), [8; 3]);
+        assert_eq!(graph.item.data[1], 0);
+        assert_eq!(child.item.data[1], 1);
+        assert_eq!(child.display_size, (68, 90));
+        for image in [&graph, child] {
+            assert_eq!(image.alpha_id(4), Some(5));
+            assert!(image.premultiplied(4));
+            assert_eq!(
+                image.node(5).unwrap().item.data,
+                PrimaryItem::parse(&mask).unwrap().data
+            );
+        }
+        let packets = [&base, &small, &mask]
+            .into_iter()
+            .map(|i| PrimaryItem::parse(i).unwrap().data.len())
+            .sum::<usize>();
+        assert_eq!(
+            Boxes::new(&file).last().unwrap().unwrap().payload.len(),
+            graph.item.data.len() + child.item.data.len() + packets
+        );
+    }
+}
+
+#[test]
+fn graph_rejects_cycles_depth_overflow_unused_and_incompatible_inputs() {
+    use heif_core::{
+        OverlayItem,
+        OverlayItem::{Canvas, Coded},
+        mux_overlay_graph,
+    };
+    fn canvas(layers: &[OverlayLayer]) -> OverlayItem<'_> {
+        Canvas {
+            size: (8, 8),
+            background: BG,
+            layers,
+            transforms: &[],
+        }
+    }
+    let low = single(true, 3, 64, 64);
+    let high = picture(true, 3, 64, 64, 12, true);
+    let src = Coded(input(&low));
+    let one = [layer(1, 0, 0)];
+    let two = [layer(2, 0, 0)];
+    let three = [layer(3, 0, 0)];
+    let four = [layer(4, 0, 0)];
+    let five = [layer(5, 0, 0)];
+    assert!(mux_overlay_graph(&[]).is_err());
+    assert!(mux_overlay_graph(&[src]).is_err());
+    assert!(mux_overlay_graph(&[canvas(&one)]).is_err());
+    assert!(mux_overlay_graph(&[canvas(&two), canvas(&one)]).is_err());
+    assert!(mux_overlay_graph(&[canvas(&two), src, src]).is_err());
+    assert!(mux_overlay_graph(&[canvas(&two), canvas(&three), src]).is_ok());
+    assert_eq!(
+        mux_overlay_graph(&[
+            canvas(&two),
+            canvas(&three),
+            canvas(&four),
+            canvas(&five),
+            src
+        ]),
+        Err(ItemError::Limit)
+    );
+    assert!(
+        mux_overlay_graph(&[
+            canvas(&[two[0], three[0]]),
+            src,
+            canvas(&four),
+            Coded(input(&high))
+        ])
+        .is_err()
+    );
+    // The 8x8 visible area leaves almost all of the colour clipped.
+    // Each of the six uses is still charged against the pre-crop budget.
+    let huge = single(true, 1, 11900, 11900);
+    assert_eq!(
+        mux_overlay_graph(&[
+            canvas(&[two[0]; 2]),
+            canvas(&[three[0]; 3]),
+            Coded(input(&huge))
+        ]),
+        Err(ItemError::Limit)
+    );
+}

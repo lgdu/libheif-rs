@@ -74,7 +74,7 @@ pub(super) fn resolve<'a>(
         .ok_or(Invalid("missing alpha grid"))?;
     if transform {
         #[cfg(not(heif_av1))]
-        crate::apply_coded_aperture(index, &mut alpha)?;
+        crate::apply_coded_aperture(&mut alpha)?;
     } else {
         alpha.ignore_transformations().map_err(Container)?;
     }
@@ -130,6 +130,14 @@ pub(super) fn planar(
     threads: u32,
     mut timing: Option<&mut Timing>,
 ) -> Result<Option<(crate::PlanarImage, Output, bool)>> {
+    if let Some(nested) = Nested::decode(index, id, threads, timing.as_deref_mut())? {
+        let (color, mask, prem) = nested.coverage();
+        return Ok(Some((
+            color,
+            mask.ok_or(Unsupported("missing alpha image"))?,
+            prem,
+        )));
+    }
     if !tiled_primary(index, id)? {
         return Ok(None);
     }
@@ -253,4 +261,81 @@ pub(super) fn pack_wide(
         source_color: out.color,
         format,
     })
+}
+
+/// An independent mask is applied only after all nested inputs have been
+/// combined and oriented. This avoids attaching root coverage to each tile.
+pub(super) struct Nested<'a> {
+    pub color: crate::PlanarImage,
+    pub alpha: Option<crate::PlanarImage>,
+    pub premultiplied: bool,
+    pub icc_profile: Option<&'a [u8]>,
+}
+
+impl<'a> Nested<'a> {
+    pub(super) fn decode(
+        index: &ImageIndex<'a>,
+        id: Option<u32>,
+        threads: u32,
+        mut timing: Option<&mut Timing>,
+    ) -> Result<Option<Self>> {
+        if id.is_some_and(|id| id != index.primary_id())
+            || !index.is_nested_derived(index.primary_id())
+        {
+            return Ok(None);
+        }
+        let (graph, mask, premultiplied) = index.derived_primary_with_alpha().map_err(Container)?;
+        let icc_profile = graph.root().icc_profile;
+        let decoder = crate::DerivedDecoder::from_graph(graph, true)?;
+        let alpha = if let Some(mask) = mask {
+            if grid_format(&mask)?.plane_count() != 1 {
+                return Err(Unsupported("non-monochrome alpha"));
+            }
+            Some(grid::planar::assemble(
+                &mask,
+                threads,
+                timing.as_deref_mut(),
+            )?)
+        } else {
+            None
+        };
+        let color = decoder.run(threads, timing)?;
+        if alpha
+            .as_ref()
+            .is_some_and(|a| (a.width, a.height) != (color.width, color.height))
+        {
+            return Err(Invalid("derived alpha dimensions"));
+        }
+        Ok(Some(Self {
+            color,
+            alpha,
+            premultiplied,
+            icc_profile,
+        }))
+    }
+
+    pub(super) fn views<T>(
+        self,
+        consume: impl FnOnce(crate::PlaneView<'_>, Option<crate::PlaneView<'_>>, bool) -> Result<T>,
+    ) -> Result<T> {
+        use crate::grid::chroma::Native;
+        let color = Native::new(self.color);
+        let mask = self.alpha.map(Native::new);
+        consume(
+            color.view(),
+            mask.as_ref().map(Native::view),
+            self.premultiplied,
+        )
+    }
+
+    pub(super) fn coverage(self) -> (crate::PlanarImage, Option<Output>, bool) {
+        let alpha = self.alpha.map(|a| Output {
+            width: a.width,
+            height: a.height,
+            format: a.format,
+            color: a.source_color,
+            bytes: a.bytes,
+        });
+        (self.color, alpha, self.premultiplied)
+    }
 }

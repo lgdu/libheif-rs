@@ -75,6 +75,16 @@ pub fn decode_iso_hdr_rgba_with_options(
     options: IsoHdrOptions,
 ) -> Result<HdrRgbaImage> {
     let index = index(data, options.threads)?;
+    if let Some((nested, item)) = super::nested_iso(&index, options.threads, true)? {
+        let icc = nested.icc_profile;
+        let (image, alpha, prem) = nested.coverage();
+        let mut base = Base::planar(image, icc, options.threads);
+        if prem {
+            base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
+        }
+        let rgb = render_iso(&index, base, item, options)?;
+        return pack(rgb, alpha, prem);
+    }
     let grid = crate::iso_base(&index)?;
     render(&index, grid, options.threads, |base| {
         render_iso(&index, base, super::iso_item(&index)?, options)
@@ -94,6 +104,10 @@ fn render(
         base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
     }
     let rgb = compose(base)?;
+    pack(rgb, alpha, premultiplied)
+}
+
+fn pack(rgb: super::HdrImage, alpha: Option<Output>, premultiplied: bool) -> Result<HdrRgbaImage> {
     #[cfg(all(heif_av1, feature = "bench"))]
     let _write = crate::stages::compose();
     // Expand backwards so the RGB16 and RGBA16 frames share storage.

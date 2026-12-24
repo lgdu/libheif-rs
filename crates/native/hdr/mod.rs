@@ -346,8 +346,30 @@ pub fn decode_iso_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage
 pub fn decode_iso_hdr_with_options(data: &[u8], options: IsoHdrOptions) -> Result<HdrImage> {
     let threads = options.threads;
     let index = index(data, threads)?;
-    let grid = crate::iso_base(&index)?;
-    render_iso(&index, Base::new(grid, threads), iso_item(&index)?, options)
+    if let Some((image, item)) = nested_iso(&index, threads, false)? {
+        let base = Base::planar(image.color, image.icc_profile, threads);
+        return render_iso(&index, base, item, options);
+    }
+    let base = Base::new(crate::iso_base(&index)?, threads);
+    render_iso(&index, base, iso_item(&index)?, options)
+}
+
+// The recursive path eagerly assembles both rasters. Select a usable
+// tone map first, leaving the single-level error order unchanged.
+fn nested_iso<'a>(
+    index: &ImageIndex<'a>,
+    threads: u32,
+    allow_alpha: bool,
+) -> Result<Option<(crate::alpha_grid::Nested<'a>, heif_core::IsoGainMap<'a>)>> {
+    let id = index.primary_id();
+    if !index.is_nested_derived(id) {
+        return Ok(None);
+    }
+    let item = iso_item(index)?;
+    if !allow_alpha && index.alpha_image_id(id).map_err(Container)?.is_some() {
+        return Err(Unsupported("auxiliary alpha image"));
+    }
+    Ok(crate::alpha_grid::Nested::decode(index, None, threads, None)?.map(|image| (image, item)))
 }
 
 // An ISO rendition is sampled in its own display space. A clean aperture
@@ -363,28 +385,26 @@ fn render_iso(
     item: heif_core::IsoGainMap<'_>,
     options: IsoHdrOptions,
 ) -> Result<HdrImage> {
-    let grid = &base.grid;
     let threads = base.threads;
     let mut m = item.metadata;
-    if grid.icc_profile.is_some()
-        && grid
+    if base.icc_profile.is_some()
+        && base
             .color
-            .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(grid))
+            .is_some_and(|c| c.transfer != 2 && c.transfer != base.transfer())
     {
         return Err(Invalid("conflicting ICC and NCLX transfer"));
     }
     #[cfg(heif_av1)]
     if rgb10::matches(&item) {
-        let plan = applied::Plan::new(grid, &item, options)?;
+        let plan = applied::Plan::new(&base, &item, options)?;
         return plan.rgb10(base, rgb10::decode(item, threads)?);
     }
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
-        || (cfg!(heif_av1) && crate::grid_format(grid)?.bit_depth() == 10)
-        || (grid.icc_profile.is_some()
-            && (base_transfer(grid) != 13 || crate::grid_format(grid)?.bit_depth() != 8))
+        || (cfg!(heif_av1) && base.depth()? == 10)
+        || (base.icc_profile.is_some() && (base.transfer() != 13 || base.depth()? != 8))
     {
-        let plan = applied::Plan::new(grid, &item, options)?;
+        let plan = applied::Plan::new(&base, &item, options)?;
         return if m.channels == 3 {
             plan.rgb(base, rgb::decode(item, threads)?)
         } else {
@@ -392,7 +412,7 @@ fn render_iso(
         };
     }
     if m.channels == 3 {
-        let size = display_size(grid)?;
+        let size = base.size()?;
         let (w, h) = match &item.image {
             PrimaryImage::Grid(g) => display_size(g)?,
             PrimaryImage::Coded(i) => {
@@ -400,17 +420,17 @@ fn render_iso(
             }
         };
         if ![1, 2, 4].into_iter().any(|s| (w * s, h * s) == size) {
-            let plan = applied::Plan::new(grid, &item, options)?;
+            let plan = applied::Plan::new(&base, &item, options)?;
             return plan.rgb(base, rgb::decode(item, threads)?);
         }
     }
-    let display = Display::prepare(grid, &mut m, options)?;
+    let display = Display::prepare(&base, &mut m, options)?;
     if m.channels == 3 {
         let map = rgb::decode(item, threads)?;
         return rgb::compose(base, map, &m, display);
     }
     let (map, luma) = iso_gain(index, item, threads)?;
-    let size = display_size(grid)?;
+    let size = base.size()?;
     let scaled = matches!(luma, Luma::Vivid(VividLayout::MetadataOnly));
     compose_mono(base, &map, &m, size, scaled, display)
 }
@@ -436,8 +456,16 @@ fn compose_mono(
 // All gain paths consume the same display-oriented RGB strips. For an
 // associated base, undo premultiplication before looking up its transfer
 // function, whether composition uses the sRGB tables or the general plan.
+enum Raster<'a> {
+    Grid(heif_core::Grid<'a>),
+    // The full derived graph has already been oriented and cropped.
+    Planar(crate::PlanarImage),
+}
+
 struct Base<'a> {
-    grid: heif_core::Grid<'a>,
+    raster: Raster<'a>,
+    color: Option<heif_core::Nclx>,
+    icc_profile: Option<&'a [u8]>,
     threads: u32,
     premultiplied: Option<&'a heif_pixels::Output>,
 }
@@ -445,16 +473,46 @@ struct Base<'a> {
 impl<'a> Base<'a> {
     fn new(grid: heif_core::Grid<'a>, threads: u32) -> Self {
         Self {
-            grid,
+            color: grid.color,
+            icc_profile: grid.icc_profile,
+            raster: Raster::Grid(grid),
             threads,
             premultiplied: None,
         }
     }
 
+    fn planar(image: crate::PlanarImage, icc_profile: Option<&'a [u8]>, threads: u32) -> Self {
+        Self {
+            color: Some(image.source_color),
+            icc_profile,
+            raster: Raster::Planar(image),
+            threads,
+            premultiplied: None,
+        }
+    }
+
+    fn size(&self) -> Result<(usize, usize)> {
+        match &self.raster {
+            Raster::Grid(grid) => display_size(grid),
+            Raster::Planar(image) => Ok((image.width as usize, image.height as usize)),
+        }
+    }
+
+    fn depth(&self) -> Result<u8> {
+        match &self.raster {
+            Raster::Grid(grid) => Ok(crate::grid_format(grid)?.bit_depth()),
+            Raster::Planar(image) => Ok(image.format.bit_depth()),
+        }
+    }
+
+    fn transfer(&self) -> u16 {
+        icc::transfer(self.color, self.icc_profile)
+    }
+
     fn srgb(self, headroom: f32, compositor: &dyn Compose) -> Result<HdrImage> {
-        if !match self.grid.icc_profile {
+        if !match self.icc_profile {
             Some(icc) => srgb_curves(icc),
-            None => self.grid.color.is_some_and(|c| c.transfer == 13),
+            None => self.color.is_some_and(|c| c.transfer == 13),
         } {
             return Err(Unsupported("HDR base transfer function"));
         }
@@ -469,7 +527,11 @@ impl<'a> Base<'a> {
         } else {
             compositor
         };
-        let out = grid::render(self.grid, self.threads, None, Target::Hdr(compositor))?;
+        let target = Target::Hdr(compositor);
+        let out = match self.raster {
+            Raster::Grid(grid) => grid::render(grid, self.threads, None, target)?,
+            Raster::Planar(image) => grid::planar::render(image, target)?,
+        };
         Ok(HdrImage {
             width: out.width,
             height: out.height,
@@ -863,6 +925,50 @@ impl<'a> Compositor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_tmap_precedes_nested_color_and_alpha_decode() {
+        use heif_core::{DerivedItem, SingleImage, mux_derived_with_auxiliaries};
+
+        // Both packets are invalid. Neither decoder should see them.
+        let single = |chroma| {
+            let packet = &[0x28, 1, 0x80 | chroma];
+            #[cfg(heif_av1)]
+            let image = SingleImage::Avif {
+                config: [0x81, 0, if chroma == 0 { 0x1c } else { 0x0c }, 0],
+                packet,
+            };
+            #[cfg(not(heif_av1))]
+            let image = SingleImage::Heic {
+                config: {
+                    let mut config = [0; 23];
+                    config[0] = 1;
+                    config[16..19].copy_from_slice(&[0xfc | chroma, 0xf8, 0xf8]);
+                    config[21..23].copy_from_slice(&[15, 3]);
+                    config
+                },
+                parameters: [&[0x40, 1, 2], &[0x42, 1, 3], &[0x44, 1, 4]],
+                nals: &[packet],
+                padded_size: (64, 64),
+            };
+            image.mux_planar(64, 64, 8, chroma).unwrap()
+        };
+        let color = single(1);
+        let alpha = single(0);
+        let items = [
+            DerivedItem::Identity {
+                input: 2,
+                transforms: &[],
+            },
+            DerivedItem::Coded(&color),
+        ];
+        for mask in [None, Some((alpha.as_slice(), true))] {
+            let file = mux_derived_with_auxiliaries(&items, mask, None).unwrap();
+            let missing = Unsupported("missing ISO tmap");
+            assert_eq!(decode_iso_hdr(&file).unwrap_err(), missing);
+            assert_eq!(decode_iso_hdr_rgba(&file).unwrap_err(), missing);
+        }
+    }
 
     #[test]
     fn curves_must_cover_all_three_channels() {

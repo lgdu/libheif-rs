@@ -6,7 +6,7 @@ use super::{
     Base, Compose, GainMap, HdrImage, HdrPrimaries, Invalid, IsoGainMapMetadata, IsoHdrOptions,
     Result, RgbGainMap, Unsupported, display::Matrix, linear, rgb::rows::Rows, srgb_curves,
 };
-use heif_core::{Grid, IsoGainMap};
+use heif_core::IsoGainMap;
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
@@ -118,13 +118,13 @@ impl Plan {
     }
 
     pub(super) fn new(
-        grid: &Grid<'_>,
+        raster: &Base<'_>,
         item: &IsoGainMap<'_>,
         options: IsoHdrOptions,
     ) -> Result<Self> {
         let metadata = item.metadata;
         let (headroom, weight) = budget(&metadata, options.display_headroom_stops)?;
-        let size = super::display_size(grid)?;
+        let size = raster.size()?;
         if size
             .0
             .checked_mul(size.1)
@@ -132,13 +132,13 @@ impl Plan {
         {
             return Err(crate::DecodeError::Limit);
         }
-        let transfer = grid.color.map_or(2, |c| c.transfer);
-        let depth = crate::grid_format(grid)?.bit_depth();
-        let source = HdrPrimaries::from_grid(grid)?;
+        let transfer = raster.color.map_or(2, |c| c.transfer);
+        let depth = raster.depth()?;
+        let source = HdrPrimaries::for_base(raster.color, raster.icc_profile)?;
         let reverse = metadata.base_hdr_headroom > metadata.alternate_hdr_headroom;
         let levels = 1usize << depth;
         let shared = |v: Vec<f64>| [v.clone(), v.clone(), v];
-        let base = match (grid.icc_profile, transfer, depth) {
+        let base = match (raster.icc_profile, transfer, depth) {
             (Some(p), 2 | 13, 10) => super::icc::tables(p, depth)?,
             (Some(p), 2, 8) if !srgb_curves(p) => super::icc::tables(p, depth)?,
             (None, 16, 8 | 10) if reverse => shared(

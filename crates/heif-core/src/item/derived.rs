@@ -65,6 +65,101 @@ impl<'a> DerivedImage<'a> {
 }
 
 impl<'a> ImageIndex<'a> {
+    /// Whether the selected item is an identity or a grid containing
+    /// derived inputs. The graph is validated separately at resolution.
+    pub fn is_nested_derived(&self, id: u32) -> bool {
+        match self.item(id).map(|i| i.kind).as_ref() {
+            Some(b"iden") => true,
+            Some(b"grid") => self.references().any(|r| {
+                r.from == id
+                    && &r.kind == b"dimg"
+                    && self
+                        .item(r.to)
+                        .is_some_and(|i| matches!(&i.kind, b"grid" | b"iden"))
+            }),
+            _ => false,
+        }
+    }
+
+    // Compare a tone-map input with its base without loading the base
+    // bitstreams. Count each path independently, as for graph resolution.
+    pub(super) fn check_derived_codec(
+        &self,
+        id: u32,
+        codec: [u8; 4],
+        depth: usize,
+        left: &mut usize,
+    ) -> Result<()> {
+        *left = left.checked_sub(1).ok_or(Error::Limit)?;
+        let info = self.item(id).ok_or(Error::Missing("derived image input"))?;
+        if info.protected || info.is_thumbnail || info.is_auxiliary {
+            return Err(Error::Unsupported("derived image role"));
+        }
+        if info.kind == codec {
+            return Ok(());
+        }
+        if !matches!(&info.kind, b"grid" | b"iden") {
+            return Err(Error::Unsupported("mixed tmap codecs"));
+        }
+        if depth >= MAX_DERIVED_DEPTH {
+            return Err(Error::Limit);
+        }
+        let mut n = 0;
+        for input in self.derived_inputs_for(id, depth == 0)? {
+            self.check_derived_codec(input, codec, depth + 1, left)?;
+            n += 1;
+        }
+        if n == 0 || (&info.kind == b"iden" && n != 1) {
+            return Err(Error::Invalid("derived input count"));
+        }
+        Ok(())
+    }
+
+    /// Resolve a primary grid or identity plus its optional independent
+    /// monochrome alpha. The mask may be coded or a single-level grid.
+    /// Both renditions apply their own transforms before joining. The
+    /// boolean reports a validated premultiplication reference.
+    pub fn derived_primary_with_alpha(
+        &self,
+    ) -> Result<(DerivedImage<'a>, Option<super::Grid<'a>>, bool)> {
+        let id = self.primary_id();
+        let root = self.item(id).ok_or(Error::Missing("derived image root"))?;
+        if !root.is_top_level() || !matches!(&root.kind, b"grid" | b"iden") {
+            return Err(Error::Unsupported("derived image root"));
+        }
+        let alpha_id = self.alpha_image_id(id)?;
+        let (color, mut work) = self.derived_graph(id, MAX_ITEM_BYTES, alpha_id)?;
+        let Some(mask_id) = alpha_id else {
+            return Ok((color, None, false));
+        };
+        let codec = color.nodes[0].item.kind;
+        let alpha = self.alpha_grid_for(mask_id, codec)?;
+        if alpha.display_dimensions()? != color.root().display_size {
+            return Err(Error::Invalid("derived alpha dimensions"));
+        }
+        // Coverage must be independent. Include repeated mask tiles and
+        // their original, uncropped extents in the colour graph budget.
+        if alpha.tiles.len() != 1 || alpha.tiles[0].id != mask_id {
+            work.include(Work {
+                visits: 1,
+                pixels: u64::from(alpha.width) * u64::from(alpha.height),
+                depth: 0,
+                transforms: 0,
+                bytes: 0,
+            })?;
+        }
+        for tile in &alpha.tiles {
+            if color.node(tile.id).is_some() {
+                return Err(Error::Unsupported("shared derived alpha tile"));
+            }
+            work.include(Work::coded(tile))?;
+        }
+        let prem = self
+            .references()
+            .any(|r| r.from == id && &r.kind == b"prem");
+        Ok((color, Some(alpha), prem))
+    }
+
     /// Resolve a visible derived image without decoding its bitstreams.
     /// Each path may contain up to 32 derived images and 32 transformations.
     /// Reused inputs count on every visit towards the limits of 1000 images,
@@ -83,7 +178,16 @@ impl<'a> ImageIndex<'a> {
     pub(super) fn derived_subtree(
         &self,
         id: u32,
+        bytes: usize,
+    ) -> Result<(DerivedImage<'a>, Work)> {
+        self.derived_graph(id, bytes, None)
+    }
+
+    fn derived_graph(
+        &self,
+        id: u32,
         mut bytes: usize,
+        alpha: Option<u32>,
     ) -> Result<(DerivedImage<'a>, Work)> {
         let mut graph = DerivedImage {
             nodes: Vec::new(),
@@ -93,7 +197,7 @@ impl<'a> ImageIndex<'a> {
         path.try_reserve_exact(MAX_DERIVED_DEPTH)
             .map_err(|_| Error::Limit)?;
         let mut remaining = MAX_ITEMS;
-        self.visit_derived(id, &mut graph, &mut path, &mut remaining)?;
+        self.visit_derived(id, &mut graph, &mut path, &mut remaining, alpha.is_some())?;
 
         graph
             .by_id
@@ -106,6 +210,9 @@ impl<'a> ImageIndex<'a> {
 
         // Only consider auxiliaries attached to the selected graph.
         for edge in self.references() {
+            if &edge.kind == b"auxl" && edge.to == id && alpha == Some(edge.from) {
+                continue;
+            }
             if matches!(&edge.kind, b"auxl" | b"prem") && graph.node(edge.to).is_some() {
                 return Err(Error::Unsupported("derived image auxiliary"));
             }
@@ -164,6 +271,7 @@ impl<'a> ImageIndex<'a> {
         graph: &mut DerivedImage<'a>,
         path: &mut Vec<u32>,
         remaining: &mut usize,
+        allow_prem: bool,
     ) -> Result<()> {
         *remaining = remaining.checked_sub(1).ok_or(Error::Limit)?;
         if graph.nodes.iter().any(|n| n.item.id == id) {
@@ -177,7 +285,7 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Unsupported("derived image role"));
         }
         let mut inputs = Vec::new();
-        let mut targets = self.derived_inputs(id)?;
+        let mut targets = self.derived_inputs_for(id, allow_prem)?;
         match &info.kind {
             b"grid" | b"iden" => {
                 if path.len() == MAX_DERIVED_DEPTH {
@@ -185,7 +293,7 @@ impl<'a> ImageIndex<'a> {
                 }
                 path.push(id);
                 for target in targets {
-                    self.visit_derived(target, graph, path, remaining)?;
+                    self.visit_derived(target, graph, path, remaining, false)?;
                     inputs.try_reserve(1).map_err(|_| Error::Limit)?;
                     inputs.push(target);
                 }
@@ -237,7 +345,10 @@ pub(super) struct Work {
 
 impl Work {
     pub(super) fn new(node: &DerivedNode<'_>) -> Self {
-        let item = &node.item;
+        Self::coded(&node.item)
+    }
+
+    fn coded(item: &PrimaryItem<'_>) -> Self {
         Self {
             depth: 0,
             transforms: 0,

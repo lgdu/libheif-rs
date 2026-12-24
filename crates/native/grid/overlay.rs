@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Ordered image overlays. Keep only the canvas and the current input live.
+//! Ordered image overlays. Retain only the active path of up to three canvases.
 use super::{
     DecodeError::Container, DerivedDecoder, Invalid, Result, Target, Unsupported, chroma::Native,
     planar,
@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 pub struct OverlayDecoder<'a> {
     image: OverlayImage<'a>,
     derived: BTreeMap<u32, DerivedDecoder<'a>>,
+    nested: BTreeMap<u32, Self>,
     process: bool,
 }
 
@@ -57,15 +58,19 @@ impl<'a> OverlayDecoder<'a> {
             return Err(Unsupported("overlay codec"));
         }
         let mut derived = BTreeMap::new();
+        let mut nested = BTreeMap::new();
         for i in 0..image.layers.len() {
             let id = image.layers[i].id;
-            if let Some(graph) = image.take_derived(id) {
+            if let Some(child) = image.take_nested(id) {
+                nested.insert(id, Self::from_image(child, process)?);
+            } else if let Some(graph) = image.take_derived(id) {
                 derived.insert(id, DerivedDecoder::from_graph(graph, process)?);
             }
         }
         Ok(Self {
             image,
             derived,
+            nested,
             process,
         })
     }
@@ -142,11 +147,19 @@ impl<'a> OverlayDecoder<'a> {
         for layer in &meta.layers {
             // The first input determines the depth even when it is off
             // canvas. Decode in order and propagate invalid off-screen inputs.
-            let src = self.input(layer.id, threads, timing.as_deref_mut())?;
-            let mask = meta
-                .alpha_id(layer.id)
-                .map(|id| self.input(id, threads, timing.as_deref_mut()))
-                .transpose()?;
+            // A child canvas applies its own transforms before placement.
+            // It returns opaque RGB in compatibility mode, or straight
+            // colour and an independent coverage plane in SourceOver.
+            let (src, mask) = if let Some(child) = self.nested.get(&layer.id) {
+                child.render(mode, threads, timing.as_deref_mut())?
+            } else {
+                let src = self.input(layer.id, threads, timing.as_deref_mut())?;
+                let mask = meta
+                    .alpha_id(layer.id)
+                    .map(|id| self.input(id, threads, timing.as_deref_mut()))
+                    .transpose()?;
+                (src, mask)
+            };
             if canvas.is_none() {
                 let size = (meta.item.width, meta.item.height);
                 let profile = meta.item.color.unwrap_or(src.source_color);

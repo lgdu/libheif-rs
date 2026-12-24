@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Derived graphs preserve source apertures and use the display rectangle
 //! of each input, including at intermediate levels.
+use super::super::{PLANAR, gain::Auxiliaries};
 use super::transform::Chain;
 use super::{
     GridTransform, Invalid, Item, Limit, MAX_BYTES, MAX_ITEMS, Properties, References, Result,
     Size, Source, aligned, check_size, descriptor, dimensions, ispe, write,
 };
 use crate::item::{MAX_DERIVED_DEPTH, MAX_DERIVED_TRANSFORMS, MAX_DERIVED_WORK};
+use crate::{IsoGainMapMetadata, Nclx};
 
 /// One entry of a [mux_derived] graph. IDs are one-based indices in the
 /// supplied slice. Both forward references and repeated inputs are allowed.
@@ -195,6 +197,25 @@ impl Builder<'_> {
 /// of expanded data. The output also inherits the size, property and file
 /// limits of [super::mux_grid].
 pub fn mux_derived(items: &[DerivedItem<'_>]) -> Result<Vec<u8>> {
+    mux_derived_with_auxiliaries(items, None, None)
+}
+
+/// Like [mux_derived], with optional full-image alpha and an ISO 21496-1
+/// tone-mapped rendition. Both inputs are independent canonical single
+/// images of the base codec. The graph's item IDs stay unchanged.
+///
+/// The alpha image is monochrome at 8, 10 or 12 bits, at the final display
+/// size. Set its flag only when the base samples are already premultiplied.
+/// The gain tuple supplies the texture, its metadata and the alternate
+/// colour description, as in [crate::mux_iso_gain_map_grid]. Both textures
+/// are in display coordinates, after all base crops and orientations.
+/// HEVC padding is clipped by wrapping each affected input in a one-tile
+/// grid. All extra items count towards the same expanded resource limits.
+pub fn mux_derived_with_auxiliaries(
+    items: &[DerivedItem<'_>],
+    alpha: Option<(&[u8], bool)>,
+    gain: Option<(&[u8], &IsoGainMapMetadata, Nclx)>,
+) -> Result<Vec<u8>> {
     if items.len() > MAX_ITEMS {
         return Err(Limit);
     }
@@ -217,15 +238,19 @@ pub fn mux_derived(items: &[DerivedItem<'_>]) -> Result<Vec<u8>> {
         bytes: 0,
         pixels: 0,
     };
-    builder.visit(1, 0)?;
+    let (display, _) = builder.visit(1, 0)?;
+    let extra = Auxiliaries::new(&builder.first, display, alpha, gain)?;
+    if builder.visits + extra.count() > MAX_ITEMS {
+        return Err(Limit);
+    }
+    extra.charge(|size, bytes| builder.charge(size, bytes))?;
     let first = builder.first;
     let av1 = first.kind == *b"av01";
-    let main = first.layout.chroma == 1 && first.layout.depth == 8;
-    let mut output = Vec::with_capacity(items.len());
+    let mut output = Vec::with_capacity(items.len() + extra.count());
     let mut properties = Properties::default();
-    // Leave the colour description in the bitstream when no container
-    // override was supplied. Item::associations omits zero property IDs.
-    let profile = match first.fields.colr {
+    // ISO gain maps require an explicit base profile. Otherwise leave
+    // the colour description in the bitstream if there was no override.
+    let profile = match first.fields.colr.or(gain.is_some().then_some(PLANAR)) {
         Some(colr) => properties.field(*b"colr", colr)?,
         None => 0,
     };
@@ -259,5 +284,6 @@ pub fn mux_derived(items: &[DerivedItem<'_>]) -> Result<Vec<u8>> {
             transforms: plan.chain.ids(&mut properties)?,
         });
     }
-    write(&output, properties, refs, av1, main, None)
+    let tmap = extra.append(&mut output, &mut properties, &mut refs)?;
+    write(&output, properties, refs, av1, extra.main, tmap)
 }

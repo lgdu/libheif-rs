@@ -198,3 +198,114 @@ fn repeated_inputs_consume_the_full_work_budget() {
         ItemError::Limit
     );
 }
+
+#[test]
+fn nested_visibility_and_path_limits() {
+    // Keep only the parent visible. The leaf's alpha belongs to the nested
+    // placement, and both placements of item 3 share its parsed subtree.
+    let entries: [Entry<'_>; 5] = [
+        (b"iovl", (9, 4), &[], vec![3, 3]),
+        (b"av01", (4, 2), &[], vec![]),
+        (b"iovl", (9, 4), &[1, 2], vec![4, 4]),
+        (b"iovl", (9, 4), &[3], vec![2, 2]),
+        (b"av01", (4, 2), &[6], vec![]),
+    ];
+    let links = [link(b"auxl", 5, &[2]), link(b"prem", 2, &[5])].concat();
+    let spec = descriptor(false, &[(-1, 2), (2, 0)]);
+    let data = file(&entries, &links, &spec);
+    let index = ImageIndex::parse(&data).unwrap();
+    assert!(index.overlay_image(3).is_err());
+    let mut root = index.overlay_image(1).unwrap();
+    let child = root.nested(3).unwrap();
+    assert_eq!(child.display_size, (2, 5));
+    assert_eq!(child.nested(4).unwrap().alpha_id(2), Some(5));
+    assert!(child.nested(4).unwrap().premultiplied(2));
+    assert!(root.nested(4).is_none());
+    assert_eq!(root.take_nested(3).unwrap().layers.len(), 2);
+    assert!(root.nested(3).is_none());
+    assert!(root.take_nested(3).is_none());
+
+    let mut branded = data.clone();
+    branded[16..20].copy_from_slice(b"miaf");
+    assert_eq!(
+        OverlayImage::parse(&branded).unwrap_err(),
+        ItemError::Invalid("MIAF overlay inside overlay")
+    );
+    let mut single = file(
+        &[
+            (b"iovl", (9, 4), &[], vec![2, 2]),
+            (b"av01", (4, 2), &[], vec![]),
+        ],
+        &[],
+        &spec,
+    );
+    single[16..20].copy_from_slice(b"miaf");
+    assert!(OverlayImage::parse(&single).is_ok());
+
+    for invalid in [
+        link(b"auxl", 5, &[3]),
+        link(b"thmb", 4, &[2]),
+        link(b"prem", 4, &[5]),
+    ] {
+        let data = file(&entries, &invalid, &spec);
+        assert!(OverlayImage::parse(&data).is_err());
+    }
+
+    // Depth is path-local. A short path to item 4 does not authorize
+    // that same item to be reached via four canvases on another path.
+    let mut dag: [Entry<'_>; 5] = [
+        (b"iovl", (9, 4), &[], vec![4, 2]),
+        (b"iovl", (9, 4), &[], vec![3, 3]),
+        (b"iovl", (9, 4), &[], vec![5, 5]),
+        (b"iovl", (9, 4), &[], vec![5, 5]),
+        (b"hvc1", (4, 2), &[], vec![]),
+    ];
+    assert!(OverlayImage::parse(&file(&dag, &[], &spec)).is_ok());
+    dag[2].3[0] = 4;
+    assert_eq!(
+        OverlayImage::parse(&file(&dag, &[], &spec)).unwrap_err(),
+        ItemError::Limit
+    );
+    dag[2].3[0] = 2;
+    assert!(OverlayImage::parse(&file(&dag, &[], &spec)).is_err());
+    dag[2].3[0] = 5;
+    dag[0].3[0] = 1;
+    assert!(OverlayImage::parse(&file(&dag, &[], &spec)).is_err());
+}
+
+#[test]
+fn nested_overlays_charge_every_reuse_before_cropping() {
+    // Shape from libheif 1.23.7 tests/overlay_amplification.cc, with an
+    // AV1 leaf. Bound depth before descending to the repeated subtree.
+    let build = |depth: u16, copies: usize, side| {
+        let mut entries: Vec<Entry<'_>> = (1..=depth)
+            .map(|id| (b"iovl", (9, 4), &[][..], vec![id + 1; copies]))
+            .collect();
+        entries.push((b"av01", (side, side), &[], vec![]));
+        file(&entries, &[], &descriptor(false, &vec![(0, 0); copies]))
+    };
+    let parse = |data: &[u8]| OverlayImage::parse(data).map(|_| ());
+    assert_eq!(parse(&build(2, 1, 8)), Ok(()));
+    assert_eq!(parse(&build(3, 5, 8)), Ok(()));
+    assert_eq!(parse(&build(4, 1, 8)), Err(ItemError::Limit));
+    assert_eq!(parse(&build(30, 2, 8)), Err(ItemError::Limit));
+    assert_eq!(parse(&build(3, 5, 2200)), Err(ItemError::Limit));
+
+    // 125 uses of the last payload. Patch its size and the containing
+    // boxes to check the exact 256 MiB boundary without a huge fixture.
+    let mut data = build(3, 5, 8);
+    let descriptor_len = descriptor(false, &[(0, 0); 5]).len();
+    let last_len = offset(&data, b"iloc") + 8 + 3 * 16 + 12;
+    let meta = offset(&data, b"meta") - 8;
+    let idat = offset(&data, b"idat") - 8;
+    let max = ((256 << 20) - 31 * descriptor_len) / 125;
+    for (length, expected) in [(max, Ok(())), (max + 1, Err(ItemError::Limit))] {
+        data.resize(idat + 8 + 3 * descriptor_len + length, 0);
+        for pos in [meta, idat] {
+            let size = (data.len() - pos) as u32;
+            data[pos..pos + 4].copy_from_slice(&size.to_be_bytes());
+        }
+        data[last_len..last_len + 4].copy_from_slice(&(length as u32).to_be_bytes());
+        assert_eq!(parse(&data), expected);
+    }
+}

@@ -191,10 +191,12 @@ fn ten_bit_crop_offsets_are_samples_not_bytes() {
     assert_eq!(image.bytes, hex("fe024b03970383001d018a012002"));
     assert_eq!(decode(&data).unwrap().rgb, hex("95f515a8ff28f0f380"));
     data[clap + 16..clap + 20].copy_from_slice(&(-59i32).to_be_bytes());
-    assert_eq!(
-        decode_planar(&data).unwrap_err(),
-        DecodeError::Unsupported("non-aligned 4:2:0 aperture")
-    );
+    let odd = decode_planar(&data).unwrap();
+    assert_eq!((odd.width, odd.height, odd.format), (3, 1, Format::I444p10));
+    // The odd origin moves one sample to the left. Overlapping Y codes
+    // are unchanged even though both chroma planes are now full size.
+    assert_eq!(odd.bytes.len(), 18);
+    assert_eq!(&odd.bytes[2..6], &image.bytes[..4]);
 }
 
 #[test]
@@ -550,11 +552,13 @@ fn crop_alignment_follows_chroma_sampling() {
     let mut data = hex(YUV422_8);
     let clap = payload(&data, b"clap");
     data[clap + 16..clap + 20].copy_from_slice(&(-57i32).to_be_bytes());
-    let error = DecodeError::Unsupported("non-aligned 4:2:2 aperture");
-    assert_eq!(decode_planar(&data).unwrap_err(), error);
+    let odd = decode_planar(&data).unwrap();
+    assert_eq!((odd.width, odd.height, odd.format), (5, 3, Format::I444));
     let mut output = [42; 64];
-    assert_eq!(decode_planar_into(&data, &mut output), Err(error));
-    assert_eq!(output, [42; 64]);
+    let info = decode_planar_into(&data, &mut output).unwrap();
+    assert_eq!(info.byte_len, 45);
+    assert_eq!(&output[..45], &odd.bytes);
+    assert_eq!(output[45..], [42; 19]);
 }
 
 #[test]
@@ -731,10 +735,13 @@ fn twelve_bit_crops_use_whole_samples_on_each_plane() {
         assert_eq!(output, expected);
         if left == 2 {
             file[clap + 16..clap + 20].copy_from_slice(&(-59i32).to_be_bytes());
-            assert!(matches!(
+            assert_eq!(
                 decode_planar_into(&file, &mut output),
-                Err(DecodeError::Unsupported(_))
-            ));
+                Err(DecodeError::OutputTooSmall { required: 18 })
+            );
+            let promoted = decode_planar(&file).unwrap();
+            assert_eq!(promoted.format, Format::I444p12);
+            assert_eq!(&promoted.bytes[2..6], &expected[..4]);
             assert_eq!(output, expected);
         }
     }

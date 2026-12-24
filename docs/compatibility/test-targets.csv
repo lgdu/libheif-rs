@@ -5,7 +5,7 @@ CTest,heifio,pngdecode,BUILD_TESTING AND PNG_FOUND,未移植,未在 Rust 运行,
 CTest,libheif,bitstream_tests,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/bitstream_tests.cc,,P6,tests/CMakeLists.txt#L45
 CTest,libheif,nal_split,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,HEVC 配置 · tests/nal_split.cc,,P6,tests/CMakeLists.txt#L46
 CTest,libheif,box_equals,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/box_equals.cc,,P7,tests/CMakeLists.txt#L47
-CTest,libheif,clap_zero_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,grid_crop 核对正常、零尺寸及过大画布的裁剪边界。未移植原版设置接口及超大 ispe 文件的公开图块查询,crates/heif-core/src/item/grid/aperture.rs crates/heif-core/tests/items/grid.rs,P8,tests/CMakeLists.txt#L48
+CTest,libheif,clap_zero_size,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,核对正常、零尺寸及过大画布，拒绝超出画布的裁剪尺寸。缺原版逐块 API 的文件用例,crates/heif-core/tests/items/grid.rs crates/heif-core/tests/pair/transforms.rs,P8,tests/CMakeLists.txt#L48
 CTest,libheif,fraction,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,box 边界与位流 · tests/fraction.cc,,P6,tests/CMakeLists.txt#L49
 CTest,libheif,id_creator,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,统一 ID · tests/id_creator.cc,,P7,tests/CMakeLists.txt#L50
 CTest,libheif,conversion,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,验证双线性插值的偶数、奇数、12 位和小尺寸样本，其余断言待核对,crates/heif-pixels/tests/sampling.rs,P6,tests/CMakeLists.txt#L51
@@ -20,7 +20,7 @@ CTest,libheif,scale_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY)
 CTest,libheif,crop_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/crop_plane_checks.cc,,P6,tests/CMakeLists.txt#L60
 CTest,libheif,extract_area_plane_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,验证单色区域内容和越界部分补零，其余断言待核对,crates/heif-pixels/tests/region.rs,P6,tests/CMakeLists.txt#L61
 CTest,libheif,extend_to_size_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,区域和填充 · tests/extend_to_size_checks.cc,,P6,tests/CMakeLists.txt#L62
-CTest,libheif,rotate_planes,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,旋转 · tests/rotate_planes.cc,,P8,tests/CMakeLists.txt#L63
+CTest,libheif,rotate_planes,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,移植全部平面旋转像素断言，未移植 C++ 测试目标和内部指针接口,crates/native/transform.rs,P8,tests/CMakeLists.txt#L63
 CTest,libheif,pixelimage_overlay,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,核对部分相交、完全在画布外、透明混合和不同位深，未覆盖上游全部样本格式,crates/heif-pixels/src/overlay/tests.rs,P8,tests/CMakeLists.txt#L69
 CTest,libheif,overlay_spec_parse,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),部分移植,局部验证,逐一解析 16 位偏移、32 位边界和分布样本，另测自动字段宽度。超大画布仍受像素预算限制,crates/heif-core/src/item/overlay.rs crates/heif-core/tests/pair/overlay.rs,P8,tests/CMakeLists.txt#L70
 CTest,libheif,add_channel_checks,BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,图像和平面 · tests/add_channel_checks.cc,,P6,tests/CMakeLists.txt#L71
@@ -55,7 +55,7 @@ CTest,libheif,jpeg2000_openjpeg_grid_limit,BUILD_TESTING,未移植,未在 Rust �
 CTest,libheif,jpeg2000_signed_components,BUILD_TESTING,未移植,未在 Rust 运行,JPEG 2000 · tests/jpeg2000_signed_components.cc,,P11,tests/CMakeLists.txt#L121
 CTest,libheif,item_properties,BUILD_TESTING,未移植,未在 Rust 运行,属性关联 · tests/item_properties.cc,,P9,tests/CMakeLists.txt#L122
 CTest,libheif,item_writing,BUILD_TESTING,未移植,未在 Rust 运行,通用 item · tests/item_writing.cc,,P7,tests/CMakeLists.txt#L123
-CTest,libheif,overlay_amplification,BUILD_TESTING,部分移植,局部验证,限制放置数并累计重复引用的工作量，暂不支持多层叠加,crates/heif-core/tests/items/overlay.rs crates/native/grid/overlay/tests.rs,P8,tests/CMakeLists.txt#L124
+CTest,libheif,overlay_amplification,BUILD_TESTING,部分移植,局部验证,核对 2–3 层、越界深度、单画布放置上限与重复引用工作量。缺 mski 和部分逐块预算用例,crates/heif-core/tests/items/overlay.rs crates/native/grid/overlay/tests.rs,P8,tests/CMakeLists.txt#L124
 CTest,libheif,overlay_offsets,BUILD_TESTING,部分移植,局部验证,使用 HEVC 与 AV1 复测偏移、画布外和重复位置，对照混合位深。未覆盖 16 位输入,crates/native/grid/overlay/tests.rs docs/overlay.csv benchmarks/grid/overlay.py benchmarks/grid/reference.cc,P8,tests/CMakeLists.txt#L125
 CTest,libheif,transformation_amplification,BUILD_TESTING,未移植,未在 Rust 运行,方向写入与变换顺序 · tests/transformation_amplification.cc,,P8,tests/CMakeLists.txt#L126
 CTest,libheif,derived_images_shared_input_threads,BUILD_TESTING,未移植,未在 Rust 运行,图块并发 · tests/derived_images_shared_input_threads.cc,,P8,tests/CMakeLists.txt#L127

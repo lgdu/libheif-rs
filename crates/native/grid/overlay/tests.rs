@@ -220,3 +220,113 @@ fn wide_alpha_byte_order_and_opaque_defaults() {
         );
     }
 }
+
+// As in libheif's overlay_amplification.cc, a shallow canvas containing
+// another canvas decodes normally. Use a genuine HEVC or AV1 colour leaf.
+#[test]
+fn shallow_overlay_with_one_input_per_canvas() {
+    use heif_core::{
+        OverlayItem::{Canvas, Coded},
+        mux_overlay_graph,
+    };
+    let tile = mono(8, 8, 8, |_| 127);
+    let data = mux_overlay_graph(&[
+        Canvas {
+            size: (8, 8),
+            background: [0; 4],
+            layers: &[OverlayLayer { id: 2, x: 0, y: 0 }],
+            transforms: &[],
+        },
+        Canvas {
+            size: (8, 8),
+            background: [0; 4],
+            layers: &[OverlayLayer { id: 3, x: 0, y: 0 }],
+            transforms: &[],
+        },
+        Coded(OverlayInput {
+            color: &tile,
+            alpha: None,
+            premultiplied: false,
+        }),
+    ])
+    .unwrap();
+    assert_eq!(crate::decode(&data).unwrap().rgb, [127; 8 * 8 * 3]);
+}
+
+#[test]
+fn nested_coverage_is_straight_and_transformed_before_reuse() {
+    use heif_core::{
+        OverlayItem::{Canvas, Coded},
+        mux_overlay_graph,
+    };
+    for depth in [8, 10, 12] {
+        let max = (1u16 << depth) - 1;
+        let a = max.div_ceil(2);
+        let sample = mono(64, 64, depth, |_| a);
+        let data = mux_overlay_graph(&[
+            Canvas {
+                size: (132, 70),
+                background: [0, 65535, 0, 0],
+                layers: &[OverlayLayer { id: 2, x: 1, y: 1 }],
+                transforms: &[],
+            },
+            Canvas {
+                size: (130, 68),
+                background: [0, 0, 65535, 0],
+                layers: &[
+                    OverlayLayer { id: 3, x: 0, y: 0 },
+                    OverlayLayer { id: 3, x: 65, y: 0 },
+                ],
+                transforms: &[],
+            },
+            Canvas {
+                size: (66, 64),
+                background: [65535, 0, 0, 0],
+                layers: &[OverlayLayer { id: 4, x: 1, y: 0 }],
+                transforms: &[Rotate(1)],
+            },
+            Coded(OverlayInput {
+                color: &sample,
+                alpha: Some(&sample),
+                premultiplied: true,
+            }),
+        ])
+        .unwrap();
+        let d = OverlayDecoder::new(&data, true).unwrap();
+        assert!(OverlayDecoder::for_item(&data, 2, true).is_err());
+        let pixel = |image: &WideImage, x: usize, y: usize| -> [u16; 4] {
+            let first = (y * 132 + x) * 8;
+            std::array::from_fn(|i| {
+                let pos = first + i * 2;
+                u16::from_le_bytes([image.bytes[pos], image.bytes[pos + 1]])
+                    >> (image.bit_depth - depth)
+            })
+        };
+        let straight = d
+            .decode_wide_rgba(WideFormat::RgbaLe, CompositeMode::SourceOver)
+            .unwrap();
+        let opaque = d.decode_wide_with_threads(WideFormat::RgbaLe, 4).unwrap();
+        assert_eq!(
+            crate::decode_wide(&data, WideFormat::RgbaLe).unwrap().bytes,
+            opaque.bytes
+        );
+        let low = (u32::from(a).pow(2) / u32::from(max)) as u16;
+        for x in [1, 66] {
+            assert_eq!(pixel(&straight, x, 1), [0, max, 0, 0]);
+            assert_eq!(pixel(&straight, x, 2), [max, max, max, a]);
+            assert_eq!(pixel(&opaque, x, 1), [max, 0, 0, max]);
+            assert_eq!(pixel(&opaque, x, 2), [max - a + low, low, low, max]);
+        }
+        assert_eq!(pixel(&opaque, 65, 2), [0, 0, max, max]);
+        let raw = OverlayDecoder::new(&data, false)
+            .unwrap()
+            .decode_wide(WideFormat::RgbaLe)
+            .unwrap();
+        assert_eq!(pixel(&raw, 1, 2), [max, 0, 0, max]);
+        assert_eq!(pixel(&raw, 2, 1), [max - a + low, low, low, max]);
+        let composed = d.compose(1).unwrap();
+        let multi = d.compose(4).unwrap();
+        assert_eq!(composed.alpha, multi.alpha);
+        assert_eq!(composed.color.bytes, multi.color.bytes);
+    }
+}

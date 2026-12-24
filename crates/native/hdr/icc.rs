@@ -98,10 +98,14 @@ pub(super) fn srgb_curves(profile: &[u8]) -> bool {
 /// custom ICC curves or unspecified signalling. This label does not
 /// validate the profile, the YCbCr matrix or the coded payload.
 pub fn base_transfer(grid: &heif_core::Grid<'_>) -> u16 {
-    match grid.icc_profile {
+    transfer(grid.color, grid.icc_profile)
+}
+
+pub(super) fn transfer(color: Option<heif_core::Nclx>, icc: Option<&[u8]>) -> u16 {
+    match icc {
         Some(p) if srgb_curves(p) => 13,
         Some(_) => 2,
-        None => grid.color.map_or(2, |c| c.transfer),
+        None => color.map_or(2, |c| c.transfer),
     }
 }
 

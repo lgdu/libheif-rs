@@ -22,6 +22,9 @@ pub(crate) fn owned(
     timing: Option<&mut Timing>,
 ) -> Result<Output> {
     let image = match rgba::opaque_image(data, id, threads)? {
+        OpaqueImage::Coded(item) if crate::transform::required(&item) => {
+            crate::transform::standalone(data, item, threads, timing)?
+        }
         OpaqueImage::Coded(item) => {
             return with_coded(item, threads, timing, |picture| picture.render(true))?;
         }
@@ -45,6 +48,9 @@ pub(crate) fn visit<T>(
     f: impl FnOnce(PlaneView<'_>) -> T,
 ) -> Result<T> {
     let image = match rgba::opaque_image(data, None, threads)? {
+        OpaqueImage::Coded(item) if crate::transform::required(&item) => {
+            crate::transform::standalone(data, item, threads, timing)?
+        }
         OpaqueImage::Coded(item) => {
             return with_coded(item, threads, timing, |picture| f(picture.view()));
         }
@@ -70,7 +76,7 @@ pub(super) fn coded(
     })??)
 }
 
-pub(super) fn transform(
+pub(crate) fn transform(
     mut image: PlanarImage,
     ops: &[Orientation],
     crop: Option<&[u8]>,
@@ -278,7 +284,7 @@ pub(super) fn assemble_tiles(
     Ok(first)
 }
 
-pub(super) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {
+pub(crate) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {
     let (width, height, format, color) =
         (image.width, image.height, image.format, image.source_color);
     // Vendor-specific luma interpretations need the source chroma

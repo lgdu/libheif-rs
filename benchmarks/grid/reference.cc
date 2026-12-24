@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Public API probe for both directions of Grid interoperability.
+// Public API probe for coded and derived images in both directions.
 #include <libheif/heif.h>
 #include <libheif/heif_items.h>
+#include <libheif/heif_properties.h>
 
 #include <array>
 #include <cstdint>
@@ -98,38 +99,61 @@ static void dump(heif_image* img, const std::string& name, int channels, uint32_
         out.write(reinterpret_cast<const char*>(pixels + y * stride), w * channels);
 }
 
+static auto sample_444(int w, int h, int bits, int association, bool second) {
+    heif_image* raw = nullptr;
+    check(heif_image_create(w, h, heif_colorspace_YCbCr, heif_chroma_444, &raw));
+    auto img = own(raw, heif_image_release);
+    const bool alpha = association != 0;
+    for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha}) {
+        if (channel == heif_channel_Alpha && !alpha) continue;
+        check(heif_image_add_plane(raw, channel, w, h, bits));
+        size_t stride = 0;
+        auto* plane = heif_image_get_plane2(raw, channel, &stride);
+        require(plane && stride >= size_t(w) * (bits > 8 ? 2 : 1), "4:4:4 input plane");
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int mask = (1 << bits) - 1;
+                uint16_t value = (17*x + 31*y + int(channel)*131 + int(second)*113) & mask;
+                const int coverage = (13*x + 61*y) & mask;
+                if (channel == heif_channel_Alpha) value = coverage;
+                else if (association == 2) {
+                    value = channel == heif_channel_Y ? coverage * 3 / 5 : (mask + 1) / 2;
+                }
+                if (bits > 8) std::memcpy(plane + stride*y + 2*x, &value, sizeof(value));
+                else plane[stride*y + x] = uint8_t(value);
+            }
+        }
+    }
+    if (alpha) heif_image_set_premultiplied_alpha(raw, association == 2);
+    return img;
+}
+
+static void write_orientation(heif_context* ctx, bool heic, int exif, int bits, int association) {
+    auto encoder = fixture_encoder(ctx, heic);
+    check(heif_encoder_set_parameter_string(encoder.get(), "chroma", "444"));
+    auto img = sample_444(95, 63, bits, association, false);
+    auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
+    options->image_orientation = static_cast<heif_orientation>(exif);
+    heif_image_handle* handle = nullptr;
+    check(heif_context_encode_image(ctx, img.get(), encoder.get(), options.get(), &handle));
+    auto output = own(handle, heif_image_handle_release);
+    check(heif_context_write_to_file(ctx, "image.heif"));
+}
+
 // Exercise the original writer independently of the Rust-generated layouts.
 // In the resulting files the primary iovl is last and its data is in idat.
 static void write_overlay(heif_context* ctx, bool heic, int variant, int bits) {
+    // Four leaf layouts for each of the three permitted nesting depths.
+    require(variant >= 0 && variant < 12, "overlay variant");
+    const int parents = variant / 4;
+    variant %= 4;
     constexpr int w = 96, h = 64;
     auto encoder = fixture_encoder(ctx, heic);
     check(heif_encoder_set_parameter_string(encoder.get(), "chroma", "444"));
     auto source = [&](bool second) {
-        heif_image* raw = nullptr;
-        check(heif_image_create(w, h, heif_colorspace_YCbCr, heif_chroma_444, &raw));
-        auto img = own(raw, heif_image_release);
-        const bool alpha = second && (variant == 1 || variant == 2);
-        for (auto channel : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha}) {
-            if (channel == heif_channel_Alpha && !alpha) continue;
-            check(heif_image_add_plane(raw, channel, w, h, bits));
-            size_t stride = 0;
-            auto* plane = heif_image_get_plane2(raw, channel, &stride);
-            require(plane && stride >= w * (bits > 8 ? 2 : 1), "overlay input plane");
-            for (int y = 0; y < h; ++y) {
-                for (int x = 0; x < w; ++x) {
-                    int mask = (1 << bits) - 1;
-                    uint16_t value = (17*x + 31*y + int(channel)*131 + int(second)*113) & mask;
-                    const int coverage = (13*x + 61*y) & mask;
-                    if (channel == heif_channel_Alpha) value = coverage;
-                    else if (alpha && variant == 2) {
-                        value = channel == heif_channel_Y ? coverage * 3 / 5 : (mask + 1) / 2;
-                    }
-                    if (bits > 8) std::memcpy(plane + stride*y + 2*x, &value, sizeof(value));
-                    else plane[stride*y + x] = uint8_t(value);
-                }
-            }
-        }
-        if (alpha) heif_image_set_premultiplied_alpha(raw, variant == 2);
+        int association = second && variant != 3 ? variant : 0;
+        auto img = sample_444(w, h, bits, association, second);
+        auto* raw = img.get();
         auto options = own(heif_encoding_options_alloc(), heif_encoding_options_free);
         if (!second) options->image_orientation = heif_orientation_rotate_90_cw;
         heif_image_handle* handle = nullptr;
@@ -152,6 +176,14 @@ static void write_overlay(heif_context* ctx, bool heic, int variant, int bits) {
     heif_image_handle* raw = nullptr;
     check(heif_context_add_overlay_image(ctx, 141, 103, 3, ids, offsets, bg, &raw));
     auto output = own(raw, heif_image_handle_release);
+    for (int i = 0; i < parents; ++i) {
+        const auto child = heif_image_handle_get_item_id(output.get());
+        const heif_item_id layers[] = {child, child};
+        int32_t positions[] = {-3, 7, 77, -5, -9, 15, 97, 1};
+        check(heif_context_add_overlay_image(ctx, 153 + 18*i, 113 + 14*i, 2, layers,
+                                             positions + 4*i, bg, &raw));
+        output.reset(raw);
+    }
     check(heif_context_set_primary_image(ctx, raw));
     check(heif_context_write_to_file(ctx, "overlay.heif"));
 }
@@ -321,6 +353,72 @@ static void read_planes(heif_image_handle* raw, bool heic, int depth, int alpha,
     }
 }
 
+// Use the public transformation API in association order. The aperture
+// borders are relative to the dimensions at this step, not the original ispe.
+static void describe_orientation(heif_context* ctx, heif_image_handle* handle) {
+    auto id = heif_image_handle_get_item_id(handle);
+    int w = heif_image_handle_get_ispe_width(handle);
+    int h = heif_image_handle_get_ispe_height(handle);
+    heif_property_id props[3];
+    int count = heif_item_get_transformation_properties(ctx, id, nullptr, 0);
+    require(count >= 0 && count <= 3 &&
+        heif_item_get_transformation_properties(ctx, id, props, 3) == count, "property count");
+    std::cout << w << ' ' << h << ' ' << count;
+    for (int i = 0; i < count; ++i) {
+        auto prop = props[i];
+        auto type = heif_item_get_property_type(ctx, id, prop);
+        if (type == heif_item_property_type_transform_rotation) {
+            int degrees = heif_item_get_property_transform_rotation_ccw(ctx, id, prop);
+            std::cout << " r" << degrees;
+            if (degrees % 180 != 0) std::swap(w, h);
+        } else if (type == heif_item_property_type_transform_mirror) {
+            std::cout << " m" << int(heif_item_get_property_transform_mirror(ctx, id, prop));
+        } else {
+            require(type == heif_item_property_type_transform_crop, "transform type");
+            int l = 0, t = 0, r = 0, b = 0;
+            heif_item_get_property_transform_crop_borders(ctx, id, prop, w, h, &l, &t, &r, &b);
+            w -= l + r;
+            h -= t + b;
+            std::cout << " c" << l << ',' << t << ',' << w << ',' << h;
+        }
+    }
+    std::cout << '\n';
+    require(heif_image_handle_get_width(handle) == w && heif_image_handle_get_height(handle) == h,
+            "oriented handle dimensions");
+}
+
+static void read_orientation(heif_context* ctx, bool heic, int alpha, int depth) {
+    check(heif_context_read_from_file(ctx, "image.heif", nullptr));
+    heif_image_handle* raw = nullptr;
+    check(heif_context_get_primary_image_handle(ctx, &raw));
+    auto primary = own(raw, heif_image_handle_release);
+    describe_orientation(ctx, raw);
+    if (alpha) {
+        heif_item_id id;
+        require(heif_image_handle_get_list_of_auxiliary_image_IDs(raw, 0, &id, 1) == 1, "alpha ID");
+        heif_image_handle* aux = nullptr;
+        check(heif_image_handle_get_auxiliary_image_handle(raw, id, &aux));
+        auto handle = own(aux, heif_image_handle_release);
+        describe_orientation(ctx, aux);
+    }
+    read_planes(raw, heic, depth, alpha, true, false, false, "");
+    auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
+    opts->num_codec_threads = 1;
+    opts->strict_decoding = 1;
+    opts->decoder_id = heic ? "libde265" : "dav1d";
+    const int w = heif_image_handle_get_width(raw), h = heif_image_handle_get_height(raw);
+    heif_image* img = nullptr;
+    const auto packed = depth == 8
+        ? (alpha ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB)
+        : (alpha ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RRGGBB_LE);
+    check(heif_decode_image(raw, &img, heif_colorspace_RGB, packed, opts.get()));
+    dump(img, "rgb.ref", (alpha ? 4 : 3) * (depth == 8 ? 1 : 2), w, h, depth);
+    if (!alpha && depth > 8) {
+        check(heif_decode_image(raw, &img, heif_colorspace_RGB, heif_chroma_interleaved_RGB, opts.get()));
+        dump(img, "rgb8.ref", 3, w, h, 8);
+    }
+}
+
 static void read_native(heif_context* ctx, bool heic, int depth, int alpha, bool canvas_only, bool writer) {
     check(heif_context_read_from_file(ctx, "grid.heif", nullptr));
     heif_image_handle* raw = nullptr;
@@ -403,7 +501,8 @@ static void read_grid(heif_context* ctx, bool heic, int transform, int depth) {
 }
 
 int main(int argc, char** argv) try {
-    require(argc == 5, "expected read/write, codec and transform");
+    const bool oriented_write = argc > 1 && std::string(argv[1]) == "orientation-write";
+    require(argc == (oriented_write ? 6 : 5), "expected read/write, codec and transform");
     require(!std::strcmp(heif_get_version(), "1.23.7") && heif_get_version_number() == LIBHEIF_NUMERIC_VERSION,
             "expected libheif 1.23.7");
     if (std::string(argv[1]) == "concat") {
@@ -417,7 +516,11 @@ int main(int argc, char** argv) try {
         auto ctx = own(heif_context_alloc(), heif_context_free);
         heif_context_set_max_decoding_threads(ctx.get(), 0);
         const bool heic = std::string(argv[2]) == "heic";
-        if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
+        if (oriented_write)
+            write_orientation(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]), std::stoi(argv[5]));
+        else if (std::string(argv[1]) == "orientation")
+            read_orientation(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));
+        else if (std::string(argv[1]) == "write") write_grid(ctx.get(), heic, std::stoi(argv[3]), std::string(argv[4]) == "even");
         else if (std::string(argv[1]) == "overlay-write") write_overlay(ctx.get(), heic, std::stoi(argv[3]), std::stoi(argv[4]));
         else if (std::string(argv[1]) == "overlay") read_overlay(ctx.get(), heic, std::stoi(argv[4]));
         else if (std::string(argv[1]) == "derived") read_derived(ctx.get(), heic, std::stoi(argv[4]));
