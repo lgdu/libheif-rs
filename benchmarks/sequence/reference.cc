@@ -37,10 +37,7 @@ static void planes(heif_image* image, int depth, bool alpha, bool writing, int w
     }
 }
 
-static void encode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha,
-                   int interval, int plays, int quality) {
-    heif_context_set_sequence_timescale(ctx, scale);
-    heif_context_set_number_of_sequence_repetitions(ctx, plays);
+static auto get_encoder(heif_context* ctx, bool av1, int quality) {
     heif_encoder* enc = nullptr;
     const heif_encoder_descriptor* desc[16];
     int n = heif_get_encoder_descriptors(av1 ? heif_compression_AV1 : heif_compression_HEVC,
@@ -55,9 +52,40 @@ static void encode(heif_context* ctx, bool av1, const char* path, int depth, boo
     if (quality < 0) check(heif_encoder_set_lossless(enc, 1));
     else check(heif_encoder_set_lossy_quality(enc, quality));
     check(heif_encoder_set_parameter_string(enc, "chroma", "420"));
+    return encoder;
+}
+
+static void encode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha,
+                   int interval, int plays, int quality, int b, int cover) {
+    if (cover) {
+        auto still = get_encoder(ctx, av1, -1);
+        heif_image* img = nullptr;
+        check(heif_image_create(128, 64, heif_colorspace_YCbCr, heif_chroma_420, &img));
+        auto frame = own(img, heif_image_release);
+        planes(img, cover, false, true, 128, 64);
+        heif_image_handle* handle = nullptr;
+        check(heif_context_encode_image(ctx, img, still.get(), nullptr, &handle));
+        auto primary = own(handle, heif_image_handle_release);
+        check(heif_context_set_primary_image(ctx, handle));
+    }
+    heif_context_set_sequence_timescale(ctx, scale);
+    heif_context_set_number_of_sequence_repetitions(ctx, plays);
+    auto encoder = get_encoder(ctx, av1, quality);
+    auto* enc = encoder.get();
     auto opts = own(heif_sequence_encoding_options_alloc(), heif_sequence_encoding_options_release);
     opts->gop_structure = interval == 1 ? heif_sequence_gop_structure_intra_only
                                         : heif_sequence_gop_structure_lowdelay;
+    if (b) {
+        if (av1) throw std::runtime_error("HEVC required");
+        opts->gop_structure = heif_sequence_gop_structure_unrestricted;
+        check(heif_encoder_set_parameter_string(enc, "x265:bframes", std::to_string(b).c_str()));
+        check(heif_encoder_set_parameter_string(enc, "x265:b-adapt", "0"));
+        check(heif_encoder_set_parameter_string(enc, "x265:b-pyramid", "0"));
+        if (depth == 8 && quality < 0)
+            check(heif_encoder_set_parameter_string(enc, "x265:ctu", "32"));
+        check(heif_encoder_set_parameter_string(enc, "x265:open-gop", "0"));
+        check(heif_encoder_set_parameter_string(enc, "x265:scenecut", "0"));
+    }
     opts->keyframe_distance_max = interval;
     opts->save_alpha_channel = alpha;
     auto config = own(heif_track_options_alloc(), heif_track_options_release);
@@ -78,6 +106,23 @@ static void encode(heif_context* ctx, bool av1, const char* path, int depth, boo
     }
     check(heif_track_encode_end_of_sequence(t, enc));
     check(heif_context_write_to_file(ctx, path));
+}
+
+static void read_cover(heif_context* ctx, bool av1, const char* path, int depth) {
+    check(heif_context_read_from_file(ctx, path, nullptr));
+    if (!heif_context_has_sequence(ctx) || heif_context_get_number_of_top_level_images(ctx) != 1)
+        throw std::runtime_error("expected one primary still and a sequence");
+    heif_image_handle* handle = nullptr;
+    check(heif_context_get_primary_image_handle(ctx, &handle));
+    auto primary = own(handle, heif_image_handle_release);
+    auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
+    opts->strict_decoding = 1;
+    opts->decoder_id = av1 ? "dav1d" : "libde265";
+    opts->output_image_nclx_profile_passthrough = 1;
+    heif_image* img = nullptr;
+    check(heif_decode_image(handle, &img, heif_colorspace_undefined, heif_chroma_undefined, opts.get()));
+    auto frame = own(img, heif_image_release);
+    planes(img, depth, false, false, 128, 64);
 }
 
 static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay) {
@@ -115,7 +160,8 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 7 && argc != 8 && argc != 9) throw std::runtime_error("expected read/write arguments");
+    if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11)
+        throw std::runtime_error("expected read/write arguments");
     check(heif_init(nullptr));
     std::cin.exceptions(std::ios::badbit | std::ios::failbit);
     std::cout.exceptions(std::ios::badbit | std::ios::failbit);
@@ -123,9 +169,12 @@ int main(int argc, char** argv) try {
         auto ctx = own(heif_context_alloc(), heif_context_free);
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
-        bool alpha = std::stoi(argv[5]);
-        if (argc == 9 && std::string(argv[1]) == "write")
-            encode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), std::stoi(argv[7]), std::stoi(argv[8]));
+        bool alpha = argc > 5 && std::stoi(argv[5]);
+        if (argc == 5 && std::string(argv[1]) == "cover")
+            read_cover(ctx.get(), av1, argv[3], depth);
+        else if ((argc == 9 || argc == 11) && std::string(argv[1]) == "write")
+            encode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), std::stoi(argv[7]),
+                   std::stoi(argv[8]), argc == 11 ? std::stoi(argv[9]) : 0, argc == 11 ? std::stoi(argv[10]) : 0);
         else if ((argc == 7 || argc == 8) && std::string(argv[1]) == "read")
             decode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), argc == 8 ? std::stoi(argv[7]) : 0);
         else throw std::runtime_error("unknown action");

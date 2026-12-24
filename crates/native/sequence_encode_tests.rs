@@ -293,3 +293,120 @@ fn mixed_frame_dimensions_are_recoverable() {
     let decoder = SequenceDecoder::new(&data).unwrap();
     assert_eq!((decoder.frame_count(), decoder.track().duration), (2, 13));
 }
+
+#[test]
+fn independent_cover_survives_layout_retries_and_is_not_a_video_frame() {
+    let mut encoder = SequenceEncoder::new(lossless()).unwrap();
+    let poster = plane(62, 46, Format::I420, 43);
+    let frame = plane(64, 64, Format::I420, 3);
+    let alpha = plane(64, 64, Format::I400, 9);
+    let mut bad = plane(62, 46, Format::I420, 43);
+    bad.bytes.pop();
+    assert!(encoder.set_cover(&bad, EncodeMode::Lossless).is_err());
+    encoder.set_cover(&poster, EncodeMode::Lossless).unwrap();
+    assert!(encoder.set_cover(&frame, EncodeMode::Lossless).is_err());
+    assert!(encoder.push_frame(&frame, Some(&poster), 5).is_err());
+    encoder.push_frame(&frame, Some(&alpha), 7).unwrap();
+    assert!(encoder.set_cover(&poster, EncodeMode::Lossless).is_err());
+    let file = encoder.finish().unwrap();
+    let still = crate::decode_planar(&file).unwrap();
+    assert_eq!((still.width, still.height), (62, 46));
+    assert!(still.bytes == poster.bytes);
+    let mut decoder = SequenceDecoder::new(&file).unwrap();
+    let first = decoder.next().unwrap().unwrap();
+    assert_eq!((first.pts, first.duration), (0, 7));
+    assert!(first.image.bytes == frame.bytes);
+    assert!(first.alpha.unwrap().bytes == alpha.bytes);
+    assert!(decoder.next().is_none());
+}
+
+#[cfg(not(heif_av1))]
+#[test]
+fn hevc_b_pictures_roundtrip_variable_time_alpha_restarts_and_short_tail() {
+    let options = SequenceEncodingOptions {
+        keyframe_interval: 6,
+        plays: SequencePlays::Finite(2),
+        ..lossless()
+    };
+    assert!(SequenceEncoder::with_b_frames(options, 5).is_err());
+    assert!(SequenceEncoder::with_b_frames(lossless(), 17).is_err());
+    let mut e = SequenceEncoder::with_b_frames(options, 2).unwrap();
+    let poster = plane(96, 80, Format::I420, 73);
+    e.set_cover(&poster, EncodeMode::Lossless).unwrap();
+    let dt = [40, 40, 17, 83, 31, 31, 31, 20, 41, 11, 73];
+    let color = |i| plane(64, 64, Format::I420, i);
+    let alpha = |i| plane(64, 64, Format::I400, 33 - i);
+    for (i, &duration) in dt.iter().enumerate() {
+        e.push_frame(&color(i as u8), Some(&alpha(i as u8)), duration)
+            .unwrap();
+    }
+    let bytes = e.finish().unwrap();
+    assert!(crate::decode_planar(&bytes).unwrap().bytes == poster.bytes);
+    let mut decoder = SequenceDecoder::with_playback(&bytes, 1, 2).unwrap();
+    let track = decoder.track();
+    for t in [track, track.alpha_track().unwrap()] {
+        assert!(t.samples().iter().any(|s| s.pts < s.dts));
+        assert!(t.samples().iter().any(|s| s.pts > s.dts));
+        assert!(t.samples()[t.sample_in_output_order(6).unwrap()].is_sync);
+    }
+    let mut pts = 0;
+    for i in 0..2 * dt.len() {
+        let f = decoder.next().unwrap().unwrap();
+        let n = i % dt.len();
+        assert_eq!((f.index, f.pts, f.duration), (n, pts, dt[n]));
+        assert!(f.image.bytes == color(n as u8).bytes);
+        assert!(f.alpha.unwrap().bytes == alpha(n as u8).bytes);
+        pts += u64::from(dt[n]);
+    }
+    assert!(decoder.next().is_none());
+    let mut cursor = decoder.into_cursor();
+    for i in (0..dt.len()).rev() {
+        let f = cursor.seek_frame(i as u64).unwrap();
+        let at_end = cursor.seek_timestamp(f.pts + u64::from(dt[i]) - 1).unwrap();
+        assert_eq!(at_end.index, i);
+        assert!(f.image.bytes == color(i as u8).bytes);
+        assert!(at_end.alpha.unwrap().bytes == alpha(i as u8).bytes);
+    }
+}
+
+#[cfg(not(heif_av1))]
+#[test]
+fn lossless_b_frames_preserve_edges_and_drain_the_final_mini_gop() {
+    // Single CTU column at x265's default size, including the minimum.
+    for (w, h, b) in [
+        (16, 16, 3),
+        (16, 32, 4),
+        (32, 32, 3),
+        (64, 64, 3),
+        (64, 64, 16),
+    ] {
+        let mut e = SequenceEncoder::with_b_frames(lossless(), b).unwrap();
+        let source = |i: usize| {
+            let mut f = plane(w, h, Format::I420, 0);
+            for (j, v) in f.bytes.iter_mut().enumerate() {
+                *v = (j * 7 + (j / w as usize) * 19 + i * (3 + j % 9)) as u8;
+            }
+            f
+        };
+        for i in 0..19 {
+            e.push_frame(&source(i), None, 40).unwrap();
+        }
+        let data = e.finish().unwrap();
+        let mut decoder = SequenceDecoder::new(&data).unwrap();
+        assert!(decoder.track().samples().iter().any(|s| s.pts != s.dts));
+        for i in 0..19 {
+            let f = decoder.next().unwrap().unwrap();
+            assert!(f.image.bytes == source(i).bytes, "{w}x{h} B={b} frame {i}");
+        }
+        assert!(decoder.next().is_none());
+    }
+    for count in [0, 1, 2] {
+        let mut e = SequenceEncoder::with_b_frames(lossless(), count).unwrap();
+        e.push_frame(&plane(64, 64, Format::I420, 8), None, 15)
+            .unwrap();
+        let data = e.finish().unwrap();
+        let d = SequenceDecoder::new(&data).unwrap();
+        assert_eq!(d.frame_count(), 1);
+        assert!(!data.windows(4).any(|x| x == b"ctts"));
+    }
+}

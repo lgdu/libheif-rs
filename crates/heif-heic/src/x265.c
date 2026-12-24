@@ -241,7 +241,7 @@ typedef struct {
     const x265_api *api;
     x265_param *params;
     x265_encoder *encoder;
-    uint32_t keyint;
+    uint32_t keyint, b_frames;
 } HevcSequence;
 
 void heif_rs_x265_sequence_close(HevcSequence *seq) {
@@ -267,13 +267,15 @@ static int sequence_packet(const x265_nal *nals, uint32_t n, SequencePacket *out
 }
 
 HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket *headers) {
-    if (!valid_sequence(s)) return NULL;
+    if (!valid_sequence(s) || s->b_frames > 16 ||
+        (s->b_frames && s->b_frames + 2 > s->keyint)) return NULL;
     const x265_api *api = heif_rs_x265_api(s->depth, NULL);
     if (!api) return NULL;
     HevcSequence *seq = calloc(1, sizeof(*seq));
     if (!seq) return NULL;
     seq->api = api;
     seq->keyint = s->keyint;
+    seq->b_frames = s->b_frames;
     x265_param *p = seq->params = api->param_alloc();
     lock_setup();
     if (!p || api->param_default_preset(p, "medium", NULL)) goto done;
@@ -297,8 +299,12 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     p->bAnnexB = 0;
     p->bRepeatHeaders = 0;
     p->bOpenGOP = 0;
-    p->bframes = 0;
-    p->lookaheadDepth = s->keyint == 1 ? 0 : 3;
+    p->bframes = (int)s->b_frames;
+    p->bFrameAdaptive = 0;
+    // Flat mini-GOPs keep max_num_reorder_pics at one. The libheif
+    // 1.23.7 libde265 plugin can lose frames when draining a B pyramid.
+    p->bBPyramid = 0;
+    p->lookaheadDepth = s->keyint == 1 ? 0 : p->bframes + 3;
     p->scenecutThreshold = 0;
     // keyint=1 makes x265 switch to its intra-only profile and repeat
     // parameter sets in samples. For hvc1, force every input to IDR below
@@ -319,6 +325,13 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     uint32_t side = s->width < s->height ? s->width : s->height;
     p->maxCUSize = side < 32 ? 16 : side < 64 ? 32 : 64;
 #endif
+    // x265 4.1 can change edge samples in lossless 8-bit B pictures
+    // exactly one CTU wide. Use two columns where possible. At the
+    // minimum CTU size, disable the full-pel search instead.
+    if (s->b_frames && s->lossless && s->depth == 8 && s->width == p->maxCUSize) {
+        if (p->maxCUSize > 16) p->maxCUSize /= 2;
+        else p->searchRange = 0;
+    }
     char pools[8] = "none";
     if (s->threads > 1) snprintf(pools, sizeof(pools), "%u", s->threads - 1);
     if (api->param_parse(p, "pools", pools)) goto done;
@@ -350,7 +363,10 @@ int heif_rs_x265_sequence_push(HevcSequence *seq, const uint8_t *data, size_t si
         if (size != y + 2*uv || (bytes == 2 && ((uintptr_t)data & 1))) return -1;
         api->picture_init(p, &in);
         in.pts = index;
-        in.sliceType = index % seq->keyint ? X265_TYPE_P : X265_TYPE_IDR;
+        // Let x265 close a short final mini-GOP with a reference picture.
+        // Hard-coded B requests cannot predict the last input at push time.
+        in.sliceType = index % seq->keyint == 0 ? X265_TYPE_IDR :
+                       seq->b_frames ? X265_TYPE_AUTO : X265_TYPE_P;
         in.bitDepth = p->internalBitDepth;
         in.planes[0] = (void *)data;
         in.stride[0] = (int)stride;

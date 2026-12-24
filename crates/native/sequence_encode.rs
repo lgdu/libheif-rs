@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Low-delay AV1/HEVC tracks. Native contexts own prediction state, Rust
+//! AV1/HEVC tracks. Native contexts own prediction state, Rust
 //! owns all timing, layout checks, sample descriptions and BMFF output.
 use super::{EncodeError, mux};
 use crate::{EncodeMode, Format, PlanarImage};
@@ -46,9 +46,11 @@ impl Default for SequenceEncodingOptions {
 /// and resubmitted. Call `finish` even for single-frame sequences.
 ///
 /// HEVC requires sides of at least 16 and complete chroma groups. AV1 also
-/// accepts odd dimensions. Output contains tracks only, without a still item.
+/// accepts odd dimensions. Use [Self::set_cover] for a separate primary item.
 pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
+    b_frames: u8,
+    cover: Option<Vec<u8>>,
     state: Option<State>,
     failed: bool,
 }
@@ -81,9 +83,39 @@ impl SequenceEncoder {
         }
         Ok(Self {
             options,
+            b_frames: 0,
+            cover: None,
             state: None,
             failed: false,
         })
+    }
+
+    /// Enable up to 16 consecutive B pictures in closed HEVC GOPs. The
+    /// interval must fit both surrounding references. Zero selects the
+    /// default low-delay mode. Input remains in presentation order.
+    #[cfg(not(heif_av1))]
+    pub fn with_b_frames(options: SequenceEncodingOptions, count: u8) -> Result<Self, EncodeError> {
+        let mut encoder = Self::new(options)?;
+        if count > 16 || (count != 0 && u32::from(count) + 2 > options.keyframe_interval) {
+            return Err(EncodeError::Invalid("B-frame count or keyframe interval"));
+        }
+        encoder.b_frames = count;
+        Ok(encoder)
+    }
+
+    /// Encode a separate opaque primary image before the first animation frame.
+    /// The still uses the planar encoder's color and size rules, its own
+    /// quality and dimensions, and no duration or sample number.
+    pub fn set_cover(&mut self, image: &PlanarImage, mode: EncodeMode) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.cover.is_some() {
+            return Err(EncodeError::Invalid("cover must precede frames"));
+        }
+        self.cover = Some(super::encode_planar_with_threads(
+            image,
+            mode,
+            self.options.threads,
+        )?);
+        Ok(())
     }
 
     /// Submit tightly packed native planes in display order. Duration must
@@ -119,21 +151,26 @@ impl SequenceEncoder {
         let pixels = prepare(image)?;
         let mask = alpha.map(prepare).transpose()?;
         if self.state.is_none() {
+            let mut writer = SequenceWriter::new(
+                layout.width as u16,
+                layout.height as u16,
+                self.options.timescale,
+                self.options.plays,
+                layout.color,
+            )
+            .map_err(container)?;
+            if let Some(cover) = &self.cover {
+                writer.set_cover(cover).map_err(container)?;
+            }
             self.state = Some(State {
-                writer: SequenceWriter::new(
-                    layout.width as u16,
-                    layout.height as u16,
-                    self.options.timescale,
-                    self.options.plays,
-                    layout.color,
-                )
-                .map_err(container)?,
-                picture: Track::new(layout, self.options, false, duration)?,
+                writer,
+                picture: Track::new(layout, self.options, false, duration, self.b_frames)?,
                 alpha: coverage
-                    .map(|a| Track::new(a, self.options, true, duration))
+                    .map(|a| Track::new(a, self.options, true, duration, self.b_frames))
                     .transpose()?,
                 durations: Vec::new(),
             });
+            self.cover = None;
         }
         let state = self.state.as_mut().unwrap();
         state
@@ -271,6 +308,7 @@ struct Config {
     full_range: u32,
     timescale: u32,
     first_duration: u32,
+    b_frames: u32,
 }
 
 #[repr(C)]
@@ -329,6 +367,7 @@ struct Track {
     encoder: Encoder,
     layout: Layout,
     alpha: bool,
+    reorder: bool,
     config: Vec<u8>,
     received: usize,
 }
@@ -339,6 +378,7 @@ impl Track {
         o: SequenceEncodingOptions,
         alpha: bool,
         first_duration: u32,
+        b_frames: u8,
     ) -> Result<Self, EncodeError> {
         let mode = if alpha { o.alpha } else { o.color };
         let color = layout.color;
@@ -361,6 +401,7 @@ impl Track {
             full_range: color.full_range.into(),
             timescale: o.timescale,
             first_duration,
+            b_frames: b_frames.into(),
         };
         let mut headers = Packet::EMPTY;
         // SAFETY: the bridge copies the validated configuration and initializes
@@ -388,6 +429,7 @@ impl Track {
             encoder,
             layout,
             alpha,
+            reorder: b_frames != 0,
             config,
             received: 0,
         })
@@ -417,10 +459,11 @@ impl Track {
             1 => (),
             _ => return Err(EncodeError::Codec),
         }
-        if packet.index != self.received as i64 {
+        let display = usize::try_from(packet.index).map_err(|_| EncodeError::Packet)?;
+        if !self.reorder && display != self.received {
             return Err(EncodeError::Packet);
         }
-        let duration = *durations.get(self.received).ok_or(EncodeError::Packet)?;
+        let duration = *durations.get(display).ok_or(EncodeError::Packet)?;
         // SAFETY: this is the initialized output of the immediately preceding
         // push. The writer copies it before we call into the codec again.
         let bytes = unsafe { self.encoder.bytes(&packet)? };
@@ -429,9 +472,9 @@ impl Track {
             self.config = mux::sequence_config(bytes, self.layout.format)?;
         }
         if self.alpha {
-            writer.push_alpha(bytes, packet.sync != 0)
+            writer.push_alpha_at(bytes, packet.sync != 0, display)
         } else {
-            writer.push_sample(bytes, duration, packet.sync != 0)
+            writer.push_sample_at(bytes, duration, packet.sync != 0, display)
         }
         .map_err(container)?;
         self.received += 1;

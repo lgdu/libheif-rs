@@ -249,7 +249,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_alpha_support_distinguishes_still_and_sequence_options(self):
         entries = {r.name: r for r in self.tables["features"]}
-        self.assertEqual(len(self.tables["features"]), 143)
+        self.assertEqual(len(self.tables["features"]), 145)
         self.assertIn("不透明主图", entries["宽通道与字节序"].detail)
         self.assertIn("decode_wide_rgba", entries["宽通道与字节序"].gap)
         self.assertIn("with_decoded_alpha_planes", entries["原生平面只读访问"].gap)
@@ -982,6 +982,53 @@ class MatrixTests(unittest.TestCase):
         for r in corpus:
             self.assertEqual((r["yuv"], r["timing"], r["threads"]), ("exact", "exact", "1 4"))
             self.assertEqual(int(r["rust_seeks"]), 4 * int(r["frames"]))
+
+    def test_sequence_composition_and_independent_primary(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("HEIC B 帧写入", "动画独立封面", "序列编码", "原始样本", "轨道和时基"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            for path in ("docs/sequence-composition.csv", "docs/sequence-public-cover.csv",
+                         "benchmarks/sequence/composition.py", "crates/heif-core/src/pair.rs"):
+                self.assertIn(path, row.evidence.split())
+        gop = next(r for r in self.tables["config"] if r.name == "gop_structure")
+        self.assertIn("with_b_frames", gop.gap)
+        with (ROOT / "docs/sequence-composition.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 96)
+        variants = {("heic", "0", "1"), ("heic", "0", "3"), ("avif", "0", "1"),
+                    ("avif", "0", "3"), ("heic", "1", "6"), ("heic", "2", "12"),
+                    ("heic", "3", "12")}
+        self.assertEqual({(r["codec"], r["max_b"], r["interval"]) for r in rows}, variants)
+        self.assertEqual(sum(r["cover"] == "exact" for r in rows), 84)
+        self.assertEqual(sum(r["ffmpeg"] == "exact" for r in rows), 42)
+        self.assertEqual(sum(int(r["b_pictures"] or 0) for r in rows), 198)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in rows), 3240)
+        for r in rows:
+            if r["cover_bits"]:
+                self.assertNotEqual(r["cover_bits"], r["depth"])
+                self.assertEqual(r["cover"], "exact")
+            if r["max_b"] != "0":
+                offsets = list(map(int, r["ctts_v1"].split()))
+                self.assertLess(min(offsets), 0)
+                self.assertGreater(max(offsets), 0)
+                times, dts = [], 0
+                for duration, offset in zip(map(int, r["stts"].split()), offsets, strict=True):
+                    times.append(dts + offset)
+                    dts += duration
+                if r["clock"] == "vfr" and r["writer"] == "reference":
+                    self.assertEqual(times.count(122), 2)
+                    self.assertEqual((r["rust"], r["reference"]), ("duplicate-cts", "wrong-duration"))
+                    continue
+                self.assertEqual(len(set(times)), 9)
+                self.assertEqual(r["ffmpeg"], "exact")
+            self.assertEqual((r["rust"], r["reference"]), ("exact", "exact"))
+        with (ROOT / "docs/sequence-public-cover.csv").open() as f:
+            public = list(csv.DictReader(f))
+        self.assertEqual([int(r["frames"]) for r in public], [24, 95, 48])
+        for r in public:
+            self.assertEqual((r["yuv"], r["timing"], r["cover"]), ("exact",) * 3)
+            self.assertEqual(int(r["reordered_samples"]) > 0, r["codec"] == "heic")
 
     def test_heic_sequence_evidence_and_limits(self):
         features = {r.name: r for r in self.tables["features"]}

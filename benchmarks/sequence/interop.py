@@ -25,13 +25,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def frames(depth, alpha):
+def frames(depth, alpha, durations=DURATIONS):
     """Generate changing Y, Cb, Cr and coverage with nonzero low bits."""
     size = 6144 + 4096 * alpha
     code = 'B' if depth == 8 else 'H'
     mask = (1 << depth) - 1
     buf = bytearray()
-    for i, dt in enumerate(DURATIONS):
+    for i, dt in enumerate(durations):
         samples = [(j * 7 + (j // 64) * 19 + i * (3 + j % 9)) & mask for j in range(size)]
         buf.extend(struct.pack(f'<I{size}{code}', dt, *samples))
     return bytes(buf)

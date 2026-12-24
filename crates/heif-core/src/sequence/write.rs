@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Non-fragmented image sequences in display order. Each access unit is
+//! Non-fragmented image sequences in decode order. Each access unit is
 //! a chunk so a delayed encoder can drain independently of its companion.
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
@@ -52,16 +52,18 @@ impl SequenceConfig<'_> {
 struct Chunk {
     start: u32,
     len: u32,
+    display: u32,
     sync: bool,
 }
 
 /// Write a picture track and optional synchronized straight Alpha without
-/// retaining uncompressed frames. Supply complete access units in presentation
-/// order per track. The caller is responsible for bitstream validity and
-/// accurate random access flags. No B-frame reordering or still item is added.
+/// retaining uncompressed frames. Supply complete access units in decode order
+/// per track. For reordered HEVC use [Self::push_sample_at] and [Self::push_alpha_at].
+/// The caller is responsible for bitstream validity and random access flags.
 pub struct SequenceWriter {
     out: Writer,
     mdat: usize,
+    cover_av1: Option<bool>,
     width: u16,
     height: u16,
     scale: u32,
@@ -92,6 +94,7 @@ impl SequenceWriter {
         Ok(Self {
             out,
             mdat,
+            cover_av1: None,
             width,
             height,
             scale: timescale,
@@ -103,21 +106,66 @@ impl SequenceWriter {
         })
     }
 
-    /// Append one picture. Durations are positive integer media ticks.
+    /// Add an independent primary still before the first sample on either
+    /// track. Accepts a single opaque file from [crate::SingleImage] with
+    /// the same codec. Its dimensions and bit depth can differ from the movie.
+    pub fn set_cover(&mut self, file: &[u8]) -> Result<()> {
+        if self.cover_av1.is_some() || !self.picture.is_empty() || !self.alpha.is_empty() {
+            return Err(Error::Invalid("cover must precede samples"));
+        }
+        let (out, mdat, av1) = crate::pair::sequence_cover(file)?;
+        self.out = Writer(out);
+        self.mdat = mdat;
+        self.cover_av1 = Some(av1);
+        Ok(())
+    }
+
+    /// Append one picture without reordering. Durations are positive media ticks.
     pub fn push_sample(&mut self, bytes: &[u8], duration: u32, sync: bool) -> Result<()> {
+        self.push_sample_at(bytes, duration, sync, self.picture.len())
+    }
+
+    /// Append the next coded picture, specifying its zero-based display index
+    /// and its own display duration. Reordering requires HEVC. Indices on
+    /// each track must form a permutation of 0..frame_count.
+    pub fn push_sample_at(
+        &mut self,
+        bytes: &[u8],
+        duration: u32,
+        sync: bool,
+        display: usize,
+    ) -> Result<()> {
         if duration == 0 {
             return Err(Error::Invalid("zero sample duration"));
         }
-        self.durations.try_reserve(1).map_err(|_| Error::Limit)?;
-        append(&mut self.out, &mut self.picture, bytes, sync)?;
-        self.durations.push(duration);
+        if display >= MAX_SAMPLES {
+            return Err(Error::Limit);
+        }
+        if self.durations.get(display).is_some_and(|&v| v != 0) {
+            return Err(Error::Invalid("duplicate display index"));
+        }
+        let needed = (display + 1).saturating_sub(self.durations.len());
+        self.durations
+            .try_reserve(needed)
+            .map_err(|_| Error::Limit)?;
+        append(&mut self.out, &mut self.picture, bytes, sync, display)?;
+        if needed != 0 {
+            self.durations.resize(display + 1, 0);
+        }
+        self.durations[display] = duration;
         Ok(())
     }
 
     /// Append coverage for the next picture in order. It inherits the picture's
     /// timing. Either track may arrive first, but their counts must agree.
     pub fn push_alpha(&mut self, bytes: &[u8], sync: bool) -> Result<()> {
-        append(&mut self.out, &mut self.alpha, bytes, sync)
+        self.push_alpha_at(bytes, sync, self.alpha.len())
+    }
+
+    /// Append the next coded Alpha sample. Its display index selects the
+    /// corresponding picture's display interval, independent of decode order.
+    pub fn push_alpha_at(&mut self, bytes: &[u8], sync: bool, display: usize) -> Result<()> {
+        append(&mut self.out, &mut self.alpha, bytes, sync, display)
     }
 
     /// Finalize a single mdat and its movie index. The output is bounded by
@@ -128,10 +176,17 @@ impl SequenceWriter {
         alpha: Option<SequenceConfig<'_>>,
     ) -> Result<Vec<u8>> {
         if self.picture.is_empty()
+            || self.picture.len() != self.durations.len()
             || alpha.is_some() != !self.alpha.is_empty()
             || (alpha.is_some() && self.picture.len() != self.alpha.len())
         {
             return Err(Error::Invalid("sequence track counts"));
+        }
+        if self
+            .cover_av1
+            .is_some_and(|av1| av1 != matches!(picture, SequenceConfig::Avif(_)))
+        {
+            return Err(Error::Invalid("cover codec"));
         }
         let mut config_bytes = picture.check(false)?;
         if let Some(a) = alpha {
@@ -154,8 +209,8 @@ impl SequenceWriter {
         out.0[24..28].copy_from_slice(brand);
         out.end(self.mdat);
 
-        // At most 20 bytes per sample per track (stts, stsz, stco, stss).
-        let bound = 4096 + config_bytes + 20 * (self.picture.len() + self.alpha.len());
+        // stts, stsz, stco and stss, plus at most one ctts run per reordered sample.
+        let bound = 4096 + config_bytes + 28 * (self.picture.len() + self.alpha.len());
         out.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
         let movie = out.start(b"moov");
         let mvhd = out.start(b"mvhd");
@@ -176,9 +231,9 @@ impl SequenceWriter {
             color: self.color,
             durations: &self.durations,
         };
-        info.track(out, 1, picture, &self.picture);
+        info.track(out, 1, picture, &self.picture)?;
         if let Some(config) = alpha {
-            info.track(out, 2, config, &self.alpha);
+            info.track(out, 2, config, &self.alpha)?;
         }
         out.end(movie);
         if out.0.len() > u32::MAX as usize {
@@ -188,11 +243,18 @@ impl SequenceWriter {
     }
 }
 
-fn append(out: &mut Writer, chunks: &mut Vec<Chunk>, bytes: &[u8], sync: bool) -> Result<()> {
+fn append(
+    out: &mut Writer,
+    chunks: &mut Vec<Chunk>,
+    bytes: &[u8],
+    sync: bool,
+    display: usize,
+) -> Result<()> {
     if bytes.is_empty() || (chunks.is_empty() && !sync) {
         return Err(Error::Invalid("sequence sample"));
     }
     if chunks.len() >= MAX_SAMPLES
+        || display >= MAX_SAMPLES
         || bytes.len() > MAX_PACKET
         || bytes.len() > u32::MAX as usize - out.0.len()
     {
@@ -203,6 +265,7 @@ fn append(out: &mut Writer, chunks: &mut Vec<Chunk>, bytes: &[u8], sync: bool) -
     chunks.push(Chunk {
         start: out.0.len() as u32,
         len: bytes.len() as u32,
+        display: display as u32,
         sync,
     });
     out.0.extend_from_slice(bytes);
@@ -252,7 +315,13 @@ struct Movie<'a> {
 }
 
 impl Movie<'_> {
-    fn track(&self, out: &mut Writer, id: u32, config: SequenceConfig<'_>, chunks: &[Chunk]) {
+    fn track(
+        &self,
+        out: &mut Writer,
+        id: u32,
+        config: SequenceConfig<'_>,
+        chunks: &[Chunk],
+    ) -> Result<()> {
         let alpha = id == 2;
         let trak = out.start(b"trak");
         let tkhd = out.start(b"tkhd");
@@ -303,10 +372,11 @@ impl Movie<'_> {
         out.end(dinf);
         let stbl = out.start(b"stbl");
         self.description(out, config, alpha);
-        sample_tables(out, self.durations, chunks);
+        sample_tables(out, self.durations, chunks, config)?;
         for pos in [stbl, minf, mdia, trak] {
             out.end(pos);
         }
+        Ok(())
     }
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, alpha: bool) {
@@ -345,17 +415,66 @@ impl Movie<'_> {
     }
 }
 
-fn sample_tables(out: &mut Writer, durations: &[u32], chunks: &[Chunk]) {
-    let n = chunks.len() as u32;
-    let stts = out.start(b"stts");
-    words(out, &[0, 0]);
+fn timing_runs(out: &mut Writer, kind: &[u8; 4], version: u32, values: &[u32]) {
+    let start = out.start(kind);
+    words(out, &[version << 24, 0]);
     let mut runs = 0;
-    for run in durations.chunk_by(|a, b| a == b) {
+    for run in values.chunk_by(|a, b| a == b) {
         words(out, &[run.len() as u32, run[0]]);
         runs += 1;
     }
-    out.patch(stts + 12, runs);
-    out.end(stts);
+    out.patch(start + 12, runs);
+    out.end(start);
+}
+
+fn sample_tables(
+    out: &mut Writer,
+    durations: &[u32],
+    chunks: &[Chunk],
+    config: SequenceConfig<'_>,
+) -> Result<()> {
+    let n = chunks.len() as u32;
+    // Decode slots follow the original time grid, not the order in which a
+    // particular encoder emitted the pictures. This keeps both tracks on one
+    // clock even when one encoder reorders more than the other.
+    timing_runs(out, b"stts", 0, durations);
+    if chunks
+        .iter()
+        .enumerate()
+        .any(|(i, c)| i != c.display as usize)
+    {
+        if !matches!(config, SequenceConfig::Heic(_)) {
+            return Err(Error::Unsupported("non-HEVC composition timing"));
+        }
+        let mut times = Vec::new();
+        let mut offsets = Vec::new();
+        times
+            .try_reserve_exact(chunks.len())
+            .map_err(|_| Error::Limit)?;
+        offsets
+            .try_reserve_exact(chunks.len())
+            .map_err(|_| Error::Limit)?;
+        let mut pts = 0i64;
+        for &duration in durations {
+            times.push(Some(pts));
+            pts += i64::from(duration);
+        }
+        let mut dts = 0i64;
+        for (chunk, &duration) in chunks.iter().zip(durations) {
+            let pts = times
+                .get_mut(chunk.display as usize)
+                .and_then(Option::take)
+                .ok_or(Error::Invalid("display index permutation"))?;
+            // Signed ctts v1 reserves INT_MIN for non-output HEVC pictures.
+            let offset = i32::try_from(pts - dts).map_err(|_| Error::Limit)?;
+            if offset == i32::MIN {
+                return Err(Error::Limit);
+            }
+            offsets.push(offset as u32);
+            dts += i64::from(duration);
+        }
+        timing_runs(out, b"ctts", 1, &offsets);
+    }
     let stsc = out.start(b"stsc");
     words(out, &[0, 1, 1, 1, 1]);
     out.end(stsc);
@@ -382,4 +501,5 @@ fn sample_tables(out: &mut Writer, durations: &[u32], chunks: &[Chunk]) {
         }
         out.end(stss);
     }
+    Ok(())
 }

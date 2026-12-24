@@ -7,7 +7,7 @@ typedef struct {
     uint32_t width, height, depth, chroma;
     uint32_t lossless, quality, threads, keyint;
     uint32_t primaries, transfer, matrix, full_range;
-    uint32_t timescale, first_duration;
+    uint32_t timescale, first_duration, b_frames;
 } SequenceConfig;
 
 // The encoder owns the bytes until its next call. A frame index travels

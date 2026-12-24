@@ -96,3 +96,121 @@ fn incomplete_or_inconsistent_tracks_cannot_be_published() {
     w.push_sample(b"second", 2, false).unwrap();
     assert!(w.finish(AV1, Some(MONO)).is_err());
 }
+
+// Minimal VPS/SPS/PPS records for the container tests, not decodable pictures.
+fn hevc_record(mono: bool) -> Vec<u8> {
+    let mut config = vec![0; 23];
+    config[0] = 1;
+    config[1] = 1;
+    config[16] = u8::from(!mono);
+    config[21] = 3;
+    config[22] = 3;
+    for kind in 32..=34 {
+        config.extend_from_slice(&[kind | 0x80, 0, 1, 0, 3, kind << 1, 1, 128]);
+    }
+    config
+}
+
+#[test]
+fn variable_durations_follow_display_indices_across_two_permutations() {
+    let mut w = writer(SequencePlays::Finite(2));
+    let durations = [40, 17, 83, 31, 70];
+    for (picture, alpha) in [0, 3, 1, 2, 4].into_iter().zip([0, 2, 1, 4, 3]) {
+        w.push_sample_at(&[picture as u8], durations[picture], picture == 0, picture)
+            .unwrap();
+        w.push_alpha_at(&[alpha as u8], alpha == 0, alpha).unwrap();
+    }
+    let bytes = w
+        .finish(
+            SequenceConfig::Heic(&hevc_record(false)),
+            Some(SequenceConfig::Heic(&hevc_record(true))),
+        )
+        .unwrap();
+    assert_eq!(bytes.windows(5).filter(|v| *v == b"ctts\x01").count(), 2);
+    let t = heif_core::HeicTrack::parse(&bytes).unwrap();
+    assert_eq!((t.duration, t.movie_duration), (241, 482));
+    for track in [&t, t.alpha_track().unwrap()] {
+        let mut pts = 0;
+        for (rank, d) in durations.into_iter().enumerate() {
+            let i = track.sample_in_output_order(rank).unwrap();
+            let s = &track.samples()[i];
+            assert_eq!(s.bytes, &[rank as u8]);
+            assert_eq!(
+                (s.pts, s.duration, s.decode_duration),
+                (pts, d, durations[i])
+            );
+            assert_eq!(track.composition_time(i), Some(pts as i64));
+            pts += u64::from(d);
+        }
+    }
+    assert_eq!(t.composition_time(1), Some(140));
+    assert_eq!(t.alpha_track().unwrap().composition_time(1), Some(57));
+}
+
+#[test]
+fn reordered_tracks_require_a_bijection_and_representable_offsets() {
+    let new = || writer(SequencePlays::Finite(1));
+    let hvcc = hevc_record(false);
+    let h = SequenceConfig::Heic(&hvcc);
+    let mut w = new();
+    w.push_sample_at(b"0", 7, true, 0).unwrap();
+    assert!(w.push_sample_at(b"again", 8, false, 0).is_err());
+    assert!(w.push_sample_at(b"huge", 1, false, usize::MAX).is_err());
+    w.push_sample_at(b"2", 9, false, 2).unwrap();
+    assert!(w.finish(h, None).is_err());
+    let mut w = new();
+    for i in [0, 2, 1] {
+        w.push_sample_at(b"x", 3, i == 0, i).unwrap();
+    }
+    assert!(w.finish(AV1, None).is_err());
+    for indices in [[0, 1, 1], [0, 1, 3]] {
+        let mut w = new();
+        for i in indices {
+            w.push_sample(b"p", 1, true).unwrap();
+            w.push_alpha_at(b"a", true, i).unwrap();
+        }
+        assert!(
+            w.finish(h, Some(SequenceConfig::Heic(&hevc_record(true))))
+                .is_err()
+        );
+    }
+    for durations in [[1, u32::MAX, 1, 1], [1, 1, i32::MAX as u32, 1]] {
+        let mut w = new();
+        for i in [0, 2, 3, 1] {
+            w.push_sample_at(b"x", durations[i], i == 0, i).unwrap();
+        }
+        assert_eq!(w.finish(h, None), Err(ItemError::Limit));
+    }
+}
+
+#[test]
+fn standalone_cover_is_a_separate_item_and_never_counts_as_a_sample() {
+    let cover = heif_core::SingleImage::Avif {
+        config: [0x81, 0, 12, 0],
+        packet: b"still",
+    }
+    .mux(16, 16)
+    .unwrap();
+    let mut w = writer(SequencePlays::Finite(1));
+    assert!(w.set_cover(&cover[..cover.len() - 1]).is_err());
+    w.set_cover(&cover).unwrap();
+    assert!(w.set_cover(&cover).is_err());
+    w.push_sample(b"movie", 7, true).unwrap();
+    let file = w.finish(AV1, None).unwrap();
+    let item = heif_core::PrimaryItem::parse(&file).unwrap();
+    assert_eq!(item.data.as_ref(), b"still");
+    let track = AvifTrack::parse(&file).unwrap();
+    assert_eq!(track.samples().len(), 1);
+    assert_eq!(track.duration, 7);
+    assert_eq!(track.samples()[0].bytes, b"movie");
+    let mut w = writer(SequencePlays::Infinite);
+    w.set_cover(&cover).unwrap();
+    w.push_sample(b"movie", 1, true).unwrap();
+    assert!(
+        w.finish(SequenceConfig::Heic(&hevc_record(false)), None)
+            .is_err()
+    );
+    let mut w = writer(SequencePlays::Infinite);
+    w.push_alpha(b"mask", true).unwrap();
+    assert!(w.set_cover(&cover).is_err());
+}

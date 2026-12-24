@@ -50,7 +50,7 @@ fn read_animation(data: &[u8]) -> Result<(), heif_heic::DecodeError> {
 
 仅支持非分片、自包含、逐行扫描、单一 `hvc1` 描述的图像轨。`hvcC` 必须提供 VPS、SPS、PPS。保留 AVIF 共用的时钟、样本大小与偏移、辅助引用和等速编辑检查。每个样本包含一幅图像，首个样本需为随机访问画面。[P10.7](heic-reorder.zh-CN.md) 已支持 `ctts` v0/v1 和 B 帧重排。拒绝 `hev1` 带内参数集、跨描述切换、加密或外部媒体。
 
-[P10.6 随机跳转](heic-seek.zh-CN.md)已支持按帧号或时间戳定位、跨轨同步点检查、异常回退和单条对齐的缩略图轨索引。[P10.8 序列写入](sequence-encode.zh-CN.md)已验证这 24 帧的无损重编码。仍缺预乘轨和兼容 C ABI。主图入口与动画入口独立，主图解码结果不替代动画帧。
+[P10.6 随机跳转](heic-seek.zh-CN.md)已支持按帧号或时间戳定位、跨轨同步点检查、异常回退和单条对齐的缩略图轨索引。[P10.8 序列写入](sequence-encode.zh-CN.md)已验证这 24 帧的无损重编码。[P10.9](sequence-composition.zh-CN.md)另用 B 帧重编码，添加独立静态封面并交叉读取。仍缺预乘轨和兼容 C ABI。主图入口与动画入口独立，主图解码结果不替代动画帧。
 
 ## 复跑
 

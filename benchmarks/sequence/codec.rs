@@ -13,18 +13,43 @@ fn pixels(f: &SequenceFrame) -> Vec<u8> {
     bytes
 }
 
+fn add_cover(
+    encoder: &mut SequenceEncoder,
+    format: Format,
+    mut input: impl Read,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut bytes = vec![0; codec::PlanarInfo::required_bytes(128, 64, format).unwrap()];
+    input.read_exact(&mut bytes)?;
+    let image = PlanarImage {
+        width: 128,
+        height: 64,
+        source_color: heif_pixels::ENCODE_COLOR,
+        format,
+        bytes,
+    };
+    encoder.set_cover(&image, EncodeMode::Lossless)?;
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let path = &args[3];
     if args[1] == "transcode" {
         let data = std::fs::read(path)?;
         let decoder = SequenceDecoder::new(&data)?;
-        let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
-            keyframe_interval: 12,
-            timescale: decoder.track().timescale,
-            plays: decoder.track().plays,
-            color: EncodeMode::Lossless,
-            ..Default::default()
-        })?;
+        let b = args.get(5).map(|x| x.parse()).transpose()?.unwrap_or(0);
+        let mut encoder = open(
+            SequenceEncodingOptions {
+                keyframe_interval: 12,
+                timescale: decoder.track().timescale,
+                plays: decoder.track().plays,
+                color: EncodeMode::Lossless,
+                ..Default::default()
+            },
+            b,
+        )?;
+        if args.len() == 6 {
+            add_cover(&mut encoder, Format::I420, std::io::stdin().lock())?;
+        }
         for frame in decoder {
             let frame = frame?;
             encoder.push_frame(&frame.image, frame.alpha.as_ref(), frame.duration)?;
@@ -32,12 +57,19 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(&args[4], encoder.finish()?)?;
         return Ok(());
     }
-    let (color, mono) = match args[4].as_str() {
+    let formats = |depth: &str| match depth {
         "8" => (Format::I420, Format::I400),
         "10" => (Format::I420p10, Format::I400p10),
         "12" => (Format::I420p12, Format::I400p12),
-        _ => return Err("unsupported depth".into()),
+        _ => panic!("unsupported depth"),
     };
+    let (color, mono) = formats(&args[4]);
+    if args[1] == "cover" {
+        let image = codec::decode_planar(&std::fs::read(path)?)?;
+        assert_eq!((image.width, image.height, image.format), (128, 64, color));
+        std::io::stdout().write_all(&image.bytes)?;
+        return Ok(());
+    }
     let alpha = (args[5] == "1").then_some(mono);
     if args[1] == "write" {
         let options = SequenceEncodingOptions {
@@ -52,10 +84,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             },
             ..Default::default()
         };
-        let mut encoder = SequenceEncoder::new(options)?;
+        let b = args.get(9).map(|x| x.parse()).transpose()?.unwrap_or(0);
+        let mut encoder = open(options, b)?;
         let mut raw = Vec::new();
         std::io::stdin().read_to_end(&mut raw)?;
         let mut raw = raw.as_slice();
+        if let Some(depth) = args.get(10).filter(|d| *d != "0") {
+            add_cover(&mut encoder, formats(depth).0, &mut raw)?;
+        }
         while !raw.is_empty() {
             let mut dt = [0; 4];
             raw.read_exact(&mut dt)?;

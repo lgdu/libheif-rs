@@ -1,0 +1,97 @@
+codec,writer,depth,alpha,quality,interval,max_b,clock,plays,cover_bits,cover,frames,stts,ctts_v1,b_pictures,ffmpeg,reference,rust,rust_seeks,replayed_frames
+heic,rust,8,0,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,8,0,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,8,0,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,8,0,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,8,0,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,8,0,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,8,0,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,8,0,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,8,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,8,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,8,0,lossless,12,2,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,8,0,lossless,12,2,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,8,0,lossless,12,3,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,8,0,lossless,12,3,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,8,0,lossless,12,2,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,8,0,lossless,12,2,vfr,1,10,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0
+heic,rust,8,1,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,8,1,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,8,1,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,8,1,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,8,1,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,8,1,lossless,1,0,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,8,1,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,8,1,75,3,0,vfr,2,10,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,8,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,8,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,8,1,lossless,12,2,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,8,1,lossless,12,2,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,8,1,lossless,12,3,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,8,1,lossless,12,3,cfr,1,10,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,8,1,lossless,12,2,vfr,1,10,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,8,1,lossless,12,2,vfr,1,10,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0
+heic,rust,10,0,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,10,0,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,10,0,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,10,0,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,10,0,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,10,0,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,10,0,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,10,0,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,10,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,10,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,10,0,lossless,12,2,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,10,0,lossless,12,2,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,10,0,lossless,12,3,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,10,0,lossless,12,3,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,10,0,lossless,12,2,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,10,0,lossless,12,2,vfr,1,12,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0
+heic,rust,10,1,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,10,1,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,10,1,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,10,1,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,10,1,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,10,1,lossless,1,0,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,10,1,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,10,1,75,3,0,vfr,2,12,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,10,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,10,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,10,1,lossless,12,2,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,10,1,lossless,12,2,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,10,1,lossless,12,3,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,10,1,lossless,12,3,cfr,1,12,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,10,1,lossless,12,2,vfr,1,12,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,10,1,lossless,12,2,vfr,1,12,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0
+heic,rust,12,0,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,12,0,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,12,0,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,12,0,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,12,0,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,12,0,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,12,0,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,12,0,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,12,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,12,0,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,12,0,lossless,12,2,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,12,0,lossless,12,2,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,12,0,lossless,12,3,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,12,0,lossless,12,3,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,12,0,lossless,12,2,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,12,0,lossless,12,2,vfr,1,8,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0
+heic,rust,12,1,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,reference,12,1,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+heic,rust,12,1,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,reference,12,1,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,rust,12,1,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,reference,12,1,lossless,1,0,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,0
+avif,rust,12,1,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+avif,reference,12,1,75,3,0,vfr,2,8,exact,9,40 40 17 83 31 31 31 20 41,,0,n/a,exact,exact,36,18
+heic,rust,12,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,reference,12,1,lossless,6,1,cfr,1,,n/a,9,40 40 40 40 40 40 40 40 40,0 40 -40 40 -40 0 0 40 -40,3,exact,exact,exact,36,0
+heic,rust,12,1,lossless,12,2,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,reference,12,1,lossless,12,2,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 80 -40 -40 80 -40 -40 40 -40,5,exact,exact,exact,36,0
+heic,rust,12,1,lossless,12,3,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,reference,12,1,lossless,12,3,cfr,1,8,exact,9,40 40 40 40 40 40 40 40 40,0 120 -40 -40 -40 120 -40 -40 -40,6,exact,exact,exact,36,0
+heic,rust,12,1,lossless,12,2,vfr,1,8,exact,9,40 40 17 83 31 31 31 20 41,0 57 -40 -17 62 -31 -31 20 -20,5,exact,exact,exact,36,0
+heic,reference,12,1,lossless,12,2,vfr,1,8,exact,9,40 83 40 17 31 31 31 41 20,0 82 -41 -41 82 -41 -41 41 -41,,n/a,wrong-duration,duplicate-cts,0,0

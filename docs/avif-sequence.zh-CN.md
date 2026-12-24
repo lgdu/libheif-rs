@@ -149,4 +149,4 @@ fn read_at(bytes: &[u8], number: u64) -> Result<(), heif_avif::DecodeError> {
 
 [固定清单](../benchmarks/avif-gain/official.json)的 251 条路径对应 242 份内容。[主图回归](avif-official.csv)维持 247 份像素一致、1 份仅 Rust 成功、3 份双方拒读。另有 15 条增益图候选，11 条增益平面及合成均相同，4 条双方拒读。[独立图像项](avif-selection.csv)和显式轨道均单独验收。Android 版的动画可读，默认主图入口依旧拒绝缺失的 `pitm`。
 
-尚未支持变速、非整数媒体刻度的裁剪、跨解码器切换、预乘轨、音频解码或兼容 C ABI。[P10.8 序列编码](sequence-encode.zh-CN.md)另验 Chimera 和 alpha_video 的无损重编码。[HEIC 动画](heic-sequence.zh-CN.md)另有逐帧解码和三方对照。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。
+尚未支持变速、非整数媒体刻度的裁剪、跨解码器切换、预乘轨、音频解码或兼容 C ABI。[P10.8 序列编码](sequence-encode.zh-CN.md)另验 Chimera 和 alpha_video 的无损重编码。[P10.9](sequence-composition.zh-CN.md)验证两段动画独立添加静态封面。[HEIC 动画](heic-sequence.zh-CN.md)另有逐帧解码和三方对照。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。

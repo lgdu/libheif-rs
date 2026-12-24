@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from interop import ROOT, require, run
+from composition import cover, timings
 
 BASELINE = ROOT / 'docs/sequence-reencode.csv'
 
@@ -56,22 +57,42 @@ def main():
     ap.add_argument('--heic-data', type=Path, default=ROOT / 'target/heic-public/data')
     ap.add_argument('--avif-data', type=Path, required=True)
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--with-cover', action='store_true',
+                    help='add a synthetic primary still and enable HEVC B pictures')
     args = ap.parse_args()
     require(sys.byteorder == 'little', 'reference plane worker requires a little-endian host')
     report = io.StringIO()
     out = csv.writer(report, lineterminator='\n')
-    out.writerow(('source', 'codec', 'width', 'height', 'bits', 'frames', 'duration', 'timescale',
-                  'yuv', 'alpha', 'timing', 'threads', 'rust_seeks'))
+    baseline = BASELINE.with_name('sequence-public-cover.csv') if args.with_cover else BASELINE
+    header = ['source', 'codec', 'width', 'height', 'bits', 'frames', 'duration', 'timescale',
+              'yuv', 'alpha', 'timing', 'threads', 'rust_seeks']
+    if args.with_cover:
+        header.extend(['cover', 'max_b', 'reordered_samples'])
+    out.writerow(header)
     with TemporaryDirectory(dir=args.work) as tmp:
         for codec, source, rows in cases(args):
             target = Path(tmp) / source.name
-            run(args.work / 'rust', 'transcode', codec, source, target)
-            out.writerow(compare(args.work, codec, target, rows))
+            extra = []
+            if args.with_cover:
+                b = 3 if codec == 'heic' else 0
+                poster = cover(8)
+                run(args.work / 'rust', 'transcode', codec, source, target, b, data=poster)
+                for name in ('rust', 'reference'):
+                    r = run(args.work / name, 'cover', codec, target, 8)
+                    require(r.stdout == poster, f'{name} primary pixels')
+                tables = list(timings(target, bool(rows[0].get('alpha_sha256')), len(rows)))
+                for dt, offsets in tables:
+                    require(dt == tuple(int(r['duration']) for r in rows), 'public stts')
+                    require(bool(offsets) == bool(b), 'public ctts')
+                extra = ['exact', b, sum(v != 0 for v in tables[0][1])]
+            else:
+                run(args.work / 'rust', 'transcode', codec, source, target)
+            out.writerow(compare(args.work, codec, target, rows) + extra)
             print(source.name, len(rows), 'frames exact with both readers', flush=True)
     data = report.getvalue().encode()
     if args.check:
-        require(data == BASELINE.read_bytes(), 'unexpected public re-encode report')
-    (args.work / BASELINE.name).write_bytes(data)
+        require(data == baseline.read_bytes(), 'unexpected public re-encode report')
+    (args.work / baseline.name).write_bytes(data)
 
 
 if __name__ == '__main__':

@@ -652,6 +652,25 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     )
 }
 
+/// Rebuild the still prefix with sequence brands and recompute its absolute
+/// iloc offset. The sequence writer extends this same mdat with its samples.
+pub(crate) fn sequence_cover(file: &[u8]) -> Result<(Vec<u8>, usize, bool)> {
+    let source = Source::parse_for(file, true)?;
+    let mut brands = *b"    \0\0\0\0msf1isom    mif1    ";
+    brands[24..].copy_from_slice(&source.layout.ftyp[..4]);
+    let bytes = write_images(
+        &brands,
+        &source.kind,
+        1,
+        &[],
+        &[Image::new(&source)],
+        source.ipco.len(),
+        |out| out.extend_from_slice(source.ipco),
+    )?;
+    let mdat = bytes.len() - source.packet.len() - 8;
+    Ok((bytes, mdat, source.kind == *b"av01"))
+}
+
 // The pair fast path and the general collection share the container writer.
 // All sizes, item IDs and absolute offsets are known before allocating mdat.
 type Reference = ([u8; 4], u16, u16);

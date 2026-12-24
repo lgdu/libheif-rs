@@ -713,12 +713,40 @@ For HEIC, change the import to `heif_heic`. With this clock the two frames
 last 40 and 80 ms and the full animation plays twice. Pass `Some(&mask)`
 on every frame for straight, monochrome alpha. Its bit depth may differ
 from the picture's. Dimensions and each track's format must stay fixed.
-Use `keyframe_interval: 1` for independent frames. The output is a sequence
-without a still cover. Use `SequenceDecoder` to read it.
+Use `keyframe_interval: 1` for independent frames. Both codecs accept an
+optional opaque primary still via `set_cover` before the first frame.
+Its dimensions, bit depth and quality can differ from the movie. Read the
+still with `decode_planar` and the animation with `SequenceDecoder`.
+
+For HEIC with B pictures, keep calling `push_frame` in display order.
+The encoder writes the actual decode order and signed `ctts` offsets.
+
+```rust
+use heif_heic::{EncodeError, EncodeMode, PlanarImage, SequenceEncoder, SequenceEncodingOptions};
+
+fn heic_with_cover(
+    cover: &PlanarImage,
+    frames: &[(PlanarImage, u32)],
+) -> Result<Vec<u8>, EncodeError> {
+    let mut encoder = SequenceEncoder::with_b_frames(SequenceEncodingOptions::default(), 2)?;
+    encoder.set_cover(cover, EncodeMode::Lossless)?;
+    for (image, millis) in frames {
+        encoder.push_frame(image, None, *millis)?;
+    }
+    encoder.finish()
+}
+```
+
+HEIC supports up to 16 consecutive B pictures in closed GOPs.
+The keyframe interval must leave room for both reference pictures.
+The default constructor keeps low-delay encoding.
 
 [Two-way libheif checks](docs/sequence-encode.zh-CN.md) cover 96 files,
 including variable durations and loops. [Public re-encodes](docs/sequence-reencode.csv)
-also reproduce 167 source frames losslessly.
+also reproduce 167 source frames losslessly. In a [separate test of B pictures
+and covers](docs/sequence-composition.zh-CN.md), libheif read all 48 Rust files.
+Six of the 48 files written by libheif 1.23.7 had duplicate composition
+timestamps. Rust rejected those tracks and still read their primary images.
 
 ## Encode monochrome, planar YUV or lossless RGB8
 
@@ -900,7 +928,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
-[HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)通过 `SequenceEncoder` 写入变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。与原版双向互读 96 份文件共 864 帧。另将 3 段公开动画的 167 帧无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+[HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
 
 [HEIC 动画逐帧对照](docs/heic-sequence.zh-CN.md)单独验证公开样本的 24 帧。Rust、libheif 和 FFmpeg 的压缩样本、帧时长和原生 YUV 均一致。[HEIC 随机跳转](docs/heic-seek.zh-CN.md)覆盖 8 份公开动画的 550 个位置，另用 3 份自制流核对颜色、Alpha、深度的共同起点与异常回退。
 
