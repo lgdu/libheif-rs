@@ -17,8 +17,8 @@ Linux machines. The baseline is **[libheif 1.23.7](https://github.com/strukturag
 <!-- heic-highlight:start -->
 **Six tiled images, two CPUs** · libheif-rs + [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)
 
-- **ARM64** · 3.39× as fast, 34.4% lower peak RSS
-- **x86-64** · 1.42× as fast, 32.4% lower peak RSS
+- **ARM64** · 3.48× as fast, 35.4% lower peak RSS
+- **x86-64** · 3.45× as fast, 32.5% lower peak RSS
 <!-- heic-highlight:end -->
 
 The chart shows the two iPhone photos in that group. The middle bar keeps
@@ -37,12 +37,15 @@ Above 1× is faster. Below 1× is slower. Negative percentages mean less memory.
 <!-- heic-rgb8:start -->
 | Linux host | CPUs | Inputs | libheif-rs + libde265 | libheif-rs + libde265-rs |
 |---|---:|---|---:|---:|
-| ARM64 | 1 | 2 single images | 1.15× · −15.9% | **1.91× · −38.0%** |
-| ARM64 | 1 | 6 grids | 1.17× · −29.5% | **3.15× · −35.3%** |
-| ARM64 | 2 | 6 grids | 1.35× · −26.4% | **3.39× · −34.4%** |
-| x86-64 | 1 | 2 single images | 0.84× · −10.2% | **1.13× · −26.9%** |
-| x86-64 | 1 | 6 grids | 0.78× · −27.9% | **1.18× · −32.9%** |
-| x86-64 | 2 | 6 grids | 0.97× · −25.4% | **1.42× · −32.4%** |
+| ARM64 | 1 | 2 single images | 1.57× · −20.4% | **2.90× · −41.1%** |
+| ARM64 | 1 | 6 grids | 1.21× · −30.6% | **3.26× · −35.8%** |
+| ARM64 | 2 | 6 grids | 1.43× · −29.8% | **3.48× · −35.4%** |
+| x86-64 | 1 | 2 single images | 1.90× · −16.9% | **2.64× · −32.4%** |
+| x86-64 | 1 | 6 grids | 1.39× · −29.3% | **3.01× · −33.8%** |
+| x86-64 | 2 | 6 grids | 1.71× · −27.7% | **3.45× · −32.5%** |
+
+With libde265-rs, we met both targets (at least 2× speedup and 30% lower peak RSS)
+in **14 of 14 cases** on ARM64 and **14 of 14 cases** on x86-64. Each file counts once per CPU budget.
 <!-- heic-rgb8:end -->
 
 We tested six tiled images on one and two logical CPUs and two untiled images on one
@@ -50,7 +53,7 @@ CPU. All three builds produced identical RGB8 pixels. Each group shows geometric
 of per-file ratios, using median time and the highest whole-process RSS from 12 runs.
 RSS includes the input, decoder and output. These numbers cover the SDR primary image only.
 
-[Per-file results and reproduction steps](benchmarks/heic-public/README.md) · [Measured values](benchmarks/heic-public/rgb8.csv) · [106-file correctness suite](docs/heic-public.zh-CN.md)
+[Per-file results and reproduction steps](benchmarks/heic-public/README.md) · [x86-64 time breakdown](benchmarks/heic-public/README.md#where-does-the-time-go-on-x86-64) · [Measured values](benchmarks/heic-public/rgb8.csv) · [106-file correctness suite](docs/heic-public.zh-CN.md)
 
 ## Project status
 
@@ -487,7 +490,11 @@ and [eight public seek tests](docs/heic-seek.zh-CN.md).
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
-On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. For progressive AVIF composition on Linux x86-64 and ARM64, zeroed canvases start at 256 KiB with the same feature enabled. Complete pages of consumed gain rows can be discarded with `MADV_DONTNEED`. Resampling retains boundary rows for interpolation. Small fractional AVIF gain maps are shared read-only across tiles. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
+On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes.
+
+On Linux x86-64 with `prefault`, the HEIC decoder can reuse the RGB8 buffer for pairs of YUV rows until the decoder releases the original planes. This applies to independent full-range I420 images with even dimensions, at least four rows and an RGB output from 256 KiB to less than 1 MiB on AVX2. HEIC RGB8 grids of at least 1 MiB use zeroed memory so the tile workers can populate pages as they write. For grids of 16 MiB or larger the decoder also hints `MADV_HUGEPAGE` on whole pages.
+
+The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. For progressive AVIF composition on Linux x86-64 and ARM64, zeroed canvases start at 256 KiB with the same feature enabled. Complete pages of consumed gain rows can be discarded with `MADV_DONTNEED`. Resampling retains boundary rows for interpolation. Small fractional AVIF gain maps are shared read-only across tiles. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 
 For both HEIC and AVIF, `decode` and `decode_with_threads` produce RGB8. Use `decode_planar` to keep the original depth and sampling. Its buffer contains Y, followed by U and V for color images, with tightly packed rows. For 10- and 12-bit formats, read the low 10 or 12 bits of each little-endian 16-bit word. The 12-bit variants are `I400p12`, `I420p12`, `I422p12` and `I444p12`. No HDR tone mapping is applied.
 
@@ -829,11 +836,15 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 <!-- heic-zh:start -->
 **6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2
 
-- **ARM64** 速度为基线的 3.39 倍，峰值 RSS 下降 34.4%。
-- **x86-64** 速度为基线的 1.42 倍，峰值 RSS 下降 32.4%。
+- **ARM64** 速度为基线的 3.48 倍，峰值 RSS 下降 35.4%。
+- **x86-64** 速度为基线的 3.45 倍，峰值 RSS 下降 32.5%。
 <!-- heic-zh:end -->
 
-[HEIC 解码实测](#heic-decode-performance)以 libheif 1.23.7 + libde265 1.1.3 为基线，分别比较保留原版解码器和换用 libde265-rs 的效果。计时从内存中的完整文件开始，到 RGB8 主图可用为止。峰值 RSS 包含输入、解码器与完整输出。各组汇总取逐图比值的几何平均。[逐图数据和复跑方法](benchmarks/heic-public/README.md)
+[HEIC 解码实测](#heic-decode-performance)以 libheif 1.23.7 + libde265 1.1.3 为基线，分别比较保留原版解码器和换用 libde265-rs 的效果。计时从内存中的完整文件开始，到 RGB8 主图可用为止。峰值 RSS 包含输入、解码器与完整输出。各组汇总取逐图比值的几何平均。
+
+使用 libde265-rs 后，两台机器各 14 项均达到至少 2× 加速、峰值 RSS 至少下降 30% 的目标。保留原版 libde265 时，没有一项同时达标。x86-64 的 6 张网格图在固定解码器的单核对照中，HEVC 调用外的耗时下降了 93.7%。
+
+[x86-64 瓶颈分析与逐图耗时分解](docs/heic-rgb8-x86.zh-CN.md) · [双平台达标情况和复跑方法](benchmarks/heic-public/README.md)
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
 

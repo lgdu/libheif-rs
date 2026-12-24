@@ -9,8 +9,8 @@ and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate que
 | Name in the tables | Container, scheduling and pixels | HEVC decoder |
 |---|---|---|
 | Baseline | [libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) | [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3) |
-| Same codec | [libheif-rs 424883f](https://github.com/lgdu/libheif-rs/tree/424883f2aa7150b26820de4e06a39c3e94e1fc12) | libde265 1.1.3 |
-| Rust codec | libheif-rs 424883f | [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) |
+| Same codec | [libheif-rs 1e2ddeb](https://github.com/lgdu/libheif-rs/tree/1e2ddeb67ab1e6cba21118758a2050f8caa21a93) | libde265 1.1.3 |
+| Rust codec | libheif-rs 1e2ddeb | [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) |
 
 Both Rust columns use the same executable. The driver checks which shared objects
 the dynamic loader resolves before and after the run. The middle comparison isolates
@@ -74,7 +74,9 @@ contiguous RGB. No gain map, HDR composition, thumbnail or animation is requeste
 - Before timing, the [driver](perf.py) compares the decoded dimensions and every visible
   RGB byte for all three builds. It also compares each grid across CPU budgets.
 - One logical CPU disables tile parallelism. Two logical CPUs allow two tiles at a
-  time with one codec thread per tile. Both implementations use the same CPU affinity.
+  time with one decoding thread per tile. All three builds use the same CPU affinity.
+  On both hosts libheif-rs runs each single-threaded still or tile on the caller,
+  avoiding a separate one-worker pool per picture. The upstream settings are unchanged.
   Only grids run at both budgets.
 - Each file, build and budget gets two warmups, then 12 measured decodes in fresh
   processes. The six possible execution orders of the three builds each run twice.
@@ -100,25 +102,18 @@ Single-CPU and two-CPU rows overlap because both include the six grids.
 | Host | CPUs | Build | Files | ≥2× speedup | ≥30% less RSS | Both |
 |---|---:|---|---:|---:|---:|---:|
 | ARM64 | 1 | Same codec | 8 | 0 | 4 | 0 |
-| ARM64 | 1 | Rust codec | 8 | 7 | 8 | 7 |
-| ARM64 | 2 | Same codec | 6 | 0 | 3 | 0 |
+| ARM64 | 1 | Rust codec | 8 | 8 | 8 | 8 |
+| ARM64 | 2 | Same codec | 6 | 0 | 4 | 0 |
 | ARM64 | 2 | Rust codec | 6 | 6 | 6 | 6 |
-| x86-64 | 1 | Same codec | 8 | 0 | 3 | 0 |
-| x86-64 | 1 | Rust codec | 8 | 0 | 6 | 0 |
-| x86-64 | 2 | Same codec | 6 | 0 | 2 | 0 |
-| x86-64 | 2 | Rust codec | 6 | 0 | 5 | 0 |
+| x86-64 | 1 | Same codec | 8 | 1 | 4 | 0 |
+| x86-64 | 1 | Rust codec | 8 | 8 | 8 | 8 |
+| x86-64 | 2 | Same codec | 6 | 1 | 3 | 0 |
+| x86-64 | 2 | Rust codec | 6 | 6 | 6 | 6 |
 <!-- heic-targets:end -->
 
-On ARM64, libheif-rs with the Rust decoder met both targets on every grid
-at both CPU budgets. The only miss was `flat-64` on one CPU. Its time fell
-from 0.505 ms to 0.327 ms, a 1.55× speedup.
-
-On x86-64 the Rust decoder improved time on every two-CPU grid, with
-`grid-48mp` the fastest relative to the baseline at 1.70×. On one CPU,
-`gradient-512`, `checker-1024` and `photo-2048` took longer than the baseline.
-The two-CPU iPhone results also show why the decoder choice matters. Keeping
-libde265 saved memory but took longer on both photos, while switching both
-libraries reduced time and memory on each. No x86-64 file reached 2×.
+The Rust codec combination met both thresholds in all 28 cases. With upstream
+libde265, no case met both. The smallest memory margin was on x86-64 with
+two CPUs for `checker-1024`, where the Rust combination saved 30.5%.
 
 The [earlier iPhone measurements](../../docs/iphone-heic.zh-CN.md) used a
 different machine, sample set, Rust toolchain and parallel CPU budget.
@@ -131,55 +126,97 @@ The three builds produced identical visible pixels in all 28 comparisons.
 The RGB8 digests also matched between machines for all 14 file and CPU pairs.
 [Download the summary CSV](rgb8.csv) for unrounded nanosecond medians and KiB peaks.
 
+Separately, we replayed the [106-file correctness suite](../../docs/heic-public.zh-CN.md)
+locally with both HEVC decoders. Each run reproduced all 207 recorded outcomes,
+including the rejection controls. All 101 still-image comparisons at source bit
+depth were pixel-exact. These inputs do not all have timing measurements.
+
 <!-- heic-rgb8:start -->
 ### ARM64 on 1 CPU
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| flat-64 | 0.505 / 5.73 | 0.419 / 4.84 | 1.21× | −15.5% | 0.327 / 3.41 | 1.55× | −40.5% |
-| gradient-512 | 7.637 / 7.07 | 7.004 / 5.91 | 1.09× | −16.4% | 3.256 / 4.57 | 2.35× | −35.3% |
-| checker-1024 | 13.964 / 11.11 | 9.708 / 8.59 | 1.44× | −22.7% | 4.617 / 6.70 | 3.02× | −39.7% |
-| photo-2048 | 80.548 / 19.93 | 68.063 / 14.85 | 1.18× | −25.5% | 33.035 / 12.76 | 2.44× | −36.0% |
-| grid-12mp | 325.371 / 59.68 | 275.640 / 41.31 | 1.18× | −30.8% | 95.992 / 39.39 | 3.39× | −34.0% |
-| grid-48mp | 2262.043 / 227.23 | 2059.634 / 151.04 | 1.10× | −33.5% | 727.129 / 149.18 | 3.11× | −34.3% |
-| iPhone 24 MP | 1176.587 / 117.09 | 1098.439 / 79.61 | 1.07× | −32.0% | 347.485 / 77.09 | 3.39× | −34.2% |
-| iPhone 48 MP | 2524.271 / 226.13 | 2343.848 / 153.54 | 1.08× | −32.1% | 685.980 / 150.01 | 3.68× | −33.7% |
+| flat-64 | 0.496 / 5.73 | 0.254 / 4.54 | 1.95× | −20.9% | 0.169 / 3.29 | 2.93× | −42.7% |
+| gradient-512 | 7.667 / 7.07 | 6.102 / 5.66 | 1.26× | −20.0% | 2.678 / 4.29 | 2.86× | −39.4% |
+| checker-1024 | 14.121 / 11.10 | 9.260 / 8.27 | 1.52× | −25.5% | 4.454 / 6.55 | 3.17× | −41.0% |
+| photo-2048 | 79.918 / 19.93 | 64.769 / 14.36 | 1.23× | −27.9% | 31.662 / 12.62 | 2.52× | −36.7% |
+| grid-12mp | 319.754 / 59.68 | 259.422 / 40.98 | 1.23× | −31.3% | 89.507 / 39.25 | 3.57× | −34.2% |
+| grid-48mp | 2248.253 / 227.23 | 1990.917 / 150.75 | 1.13× | −33.7% | 696.247 / 149.04 | 3.23× | −34.4% |
+| iPhone 24 MP | 1171.373 / 117.09 | 1056.811 / 79.06 | 1.11× | −32.5% | 338.337 / 76.82 | 3.46× | −34.4% |
+| iPhone 48 MP | 2509.809 / 226.13 | 2269.280 / 152.60 | 1.11× | −32.5% | 670.773 / 149.87 | 3.74× | −33.7% |
 
 ### ARM64 on 2 CPUs
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| checker-1024 | 11.830 / 11.42 | 7.054 / 10.00 | 1.68× | −12.5% | 3.537 / 7.31 | 3.35× | −36.0% |
-| photo-2048 | 56.661 / 20.24 | 38.312 / 16.28 | 1.48× | −19.6% | 19.531 / 13.38 | 2.90× | −33.9% |
-| grid-12mp | 205.878 / 60.35 | 146.227 / 42.67 | 1.41× | −29.3% | 57.917 / 40.08 | 3.55× | −33.6% |
-| grid-48mp | 1325.303 / 229.56 | 1076.205 / 152.45 | 1.23× | −33.6% | 402.116 / 149.81 | 3.30× | −34.7% |
-| iPhone 24 MP | 679.815 / 119.93 | 572.240 / 82.61 | 1.19× | −31.1% | 193.164 / 78.11 | 3.52× | −34.9% |
-| iPhone 48 MP | 1430.953 / 226.89 | 1227.256 / 158.03 | 1.17× | −30.3% | 376.640 / 151.73 | 3.80× | −33.1% |
+| checker-1024 | 11.456 / 11.42 | 5.806 / 8.97 | 1.97× | −21.5% | 3.410 / 7.16 | 3.36× | −37.3% |
+| photo-2048 | 52.922 / 21.21 | 34.706 / 15.27 | 1.52× | −28.0% | 18.648 / 13.22 | 2.84× | −37.7% |
+| grid-12mp | 209.104 / 60.64 | 138.100 / 41.86 | 1.51× | −31.0% | 54.014 / 39.89 | 3.87× | −34.2% |
+| grid-48mp | 1327.382 / 228.79 | 1041.491 / 151.80 | 1.27× | −33.6% | 386.292 / 149.66 | 3.44× | −34.6% |
+| iPhone 24 MP | 685.229 / 120.07 | 555.560 / 81.04 | 1.23× | −32.5% | 188.025 / 77.96 | 3.64× | −35.1% |
+| iPhone 48 MP | 1431.702 / 227.88 | 1180.807 / 155.95 | 1.21× | −31.6% | 372.066 / 151.57 | 3.85× | −33.5% |
 
 ### x86-64 on 1 CPU
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| flat-64 | 0.438 / 7.16 | 0.408 / 6.37 | 1.07× | −11.1% | 0.292 / 5.08 | 1.50× | −29.1% |
-| gradient-512 | 3.051 / 8.33 | 4.663 / 7.55 | 0.65× | −9.3% | 3.601 / 6.27 | 0.85× | −24.7% |
-| checker-1024 | 8.304 / 12.38 | 12.469 / 10.20 | 0.67× | −17.7% | 10.186 / 8.45 | 0.82× | −31.8% |
-| photo-2048 | 35.778 / 21.31 | 48.174 / 16.52 | 0.74× | −22.5% | 36.582 / 14.53 | 0.98× | −31.8% |
-| grid-12mp | 184.825 / 61.18 | 235.196 / 43.02 | 0.79× | −29.7% | 144.602 / 41.15 | 1.28× | −32.7% |
-| grid-48mp | 1338.924 / 228.72 | 1539.970 / 152.72 | 0.87× | −33.2% | 853.633 / 150.88 | 1.57× | −34.0% |
-| iPhone 24 MP | 484.657 / 118.49 | 607.318 / 81.27 | 0.80× | −31.4% | 375.899 / 78.89 | 1.29× | −33.4% |
-| iPhone 48 MP | 986.781 / 227.52 | 1203.221 / 155.19 | 0.82× | −31.8% | 743.790 / 151.70 | 1.33× | −33.3% |
+| flat-64 | 0.442 / 7.22 | 0.186 / 6.17 | 2.37× | −14.5% | 0.152 / 4.79 | 2.92× | −33.7% |
+| gradient-512 | 3.107 / 8.32 | 2.043 / 6.73 | 1.52× | −19.2% | 1.305 / 5.73 | 2.38× | −31.1% |
+| checker-1024 | 8.890 / 12.37 | 4.811 / 9.77 | 1.85× | −21.0% | 2.674 / 8.10 | 3.32× | −34.5% |
+| photo-2048 | 36.171 / 21.24 | 25.034 / 15.83 | 1.44× | −25.5% | 14.338 / 14.14 | 2.52× | −33.4% |
+| grid-12mp | 185.153 / 61.17 | 130.999 / 42.36 | 1.41× | −30.7% | 46.561 / 40.85 | 3.98× | −33.2% |
+| grid-48mp | 1341.925 / 228.71 | 1121.302 / 152.24 | 1.20× | −33.4% | 454.978 / 150.55 | 2.95× | −34.2% |
+| iPhone 24 MP | 489.858 / 118.55 | 392.912 / 80.55 | 1.25× | −32.1% | 180.877 / 78.41 | 2.71× | −33.9% |
+| iPhone 48 MP | 996.314 / 227.52 | 766.445 / 154.02 | 1.30× | −32.3% | 357.765 / 151.34 | 2.78× | −33.5% |
 
 ### x86-64 on 2 CPUs
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| checker-1024 | 6.875 / 12.66 | 7.312 / 11.32 | 0.94× | −10.5% | 5.994 / 8.88 | 1.15× | −29.8% |
-| photo-2048 | 26.159 / 21.61 | 25.899 / 17.85 | 1.01× | −17.4% | 20.490 / 14.96 | 1.28× | −30.8% |
-| grid-12mp | 123.638 / 61.85 | 123.404 / 44.17 | 1.00× | −28.6% | 79.466 / 41.73 | 1.56× | −32.5% |
-| grid-48mp | 776.158 / 229.43 | 797.485 / 154.04 | 0.97× | −32.9% | 456.179 / 151.40 | 1.70× | −34.0% |
-| iPhone 24 MP | 298.723 / 121.09 | 320.743 / 84.07 | 0.93× | −30.6% | 204.866 / 79.69 | 1.46× | −34.2% |
-| iPhone 48 MP | 589.640 / 228.24 | 627.402 / 160.26 | 0.94× | −29.8% | 401.137 / 153.31 | 1.47× | −32.8% |
+| checker-1024 | 6.850 / 12.60 | 3.232 / 10.56 | 2.12× | −16.2% | 2.272 / 8.76 | 3.01× | −30.5% |
+| photo-2048 | 25.814 / 21.48 | 13.276 / 16.60 | 1.94× | −22.7% | 8.428 / 14.89 | 3.06× | −30.7% |
+| grid-12mp | 123.838 / 61.61 | 64.635 / 43.43 | 1.92× | −29.5% | 24.204 / 41.60 | 5.12× | −32.5% |
+| grid-48mp | 775.580 / 229.23 | 556.455 / 153.27 | 1.39× | −33.1% | 230.684 / 151.37 | 3.36× | −34.0% |
+| iPhone 24 MP | 302.444 / 121.02 | 198.316 / 82.17 | 1.53× | −32.1% | 93.122 / 79.73 | 3.25× | −34.1% |
+| iPhone 48 MP | 595.617 / 228.40 | 395.052 / 157.25 | 1.51× | −31.2% | 181.622 / 153.11 | 3.28× | −33.0% |
 <!-- heic-rgb8:end -->
+
+## Where does the time go on x86-64?
+
+The largest improvement came from work outside the HEVC decoder. On the
+48 MP iPhone photo, this part fell from **401.656 to 15.215 ms** on one CPU.
+HEVC calls took 345.836 ms before and 341.970 ms after the change. They now
+account for **95.8%** of decoding time in the instrumented build.
+
+Across the six grids the [previous comparison](https://github.com/lgdu/libheif-rs/blob/a528d2e1f7fbf8efe593b2f622cd6a4638d036ae/benchmarks/heic-public/rgb8.csv)
+showed 1.18× on one CPU and 1.42× on two CPUs with libde265-rs. The new
+figures are **3.01× and 3.45×**. Keeping upstream libde265 also improved
+both ratios, from 0.78× to 1.39× and from 0.97× to 1.71×. Each figure
+uses the upstream baseline from its own run.
+
+The [paired profile](rgb8-x86.csv) compares [424883f](https://github.com/lgdu/libheif-rs/tree/424883f2aa7150b26820de4e06a39c3e94e1fc12)
+and [1e2ddeb](https://github.com/lgdu/libheif-rs/tree/1e2ddeb67ab1e6cba21118758a2050f8caa21a93)
+using the same v0.1.2 SDK. The newer build keeps the RGB shuffles inside an AVX2
+function, writes eligible full-range I420 tiles directly into their RGB8 canvas,
+and lets the tile threads populate large output buffers as they go.
+It also validates explicit zero rotations without copying the image. For
+medium-sized even-dimension full-range I420 stills on Linux x86-64, the
+first half of the output allocation holds pairs of YUV rows. The decoder
+releases its planes before libheif-rs expands those pairs into RGB8.
+
+We measured the two versions separately from scoring. For each input we verified
+the RGB digest of each instrumented build, warmed up twice, then alternated the
+order of the two builds over 12 rounds on the same logical CPU. These additional
+192 decodes are excluded from the time and RSS tables above.
+
+`codec` sums the [timed HEVC calls](../../crates/heif-heic/src/native.rs) including
+setup, submission, decode, picture access and release. `other` subtracts that sum
+from the elapsed time **within each run**. It includes parsing, validation, pixel
+conversion, output writes and timer overhead. CSV values are independent medians
+in nanoseconds, so components may not add up exactly. Calls overlap on parallel
+tiles. We only use this subtraction on one CPU.
+
+[逐图瓶颈分析和 2× 预算](../../docs/heic-rgb8-x86.zh-CN.md)
 
 ## Reproduce the comparison
 
@@ -217,3 +254,34 @@ python3 benchmarks/heic-public/perf_report.py --write
 python3 benchmarks/heic-public/perf_report.py --check
 python3 -m unittest discover -s benchmarks/heic-public -v
 ```
+
+### Repeat the optional x86-64 profile
+
+After building the reference stack above, use a full Git checkout containing the
+previous revision. The following Bash commands reuse the downloaded inputs and
+the same Rust toolchain. Append the same `--extra` paths to the `perf.py` command
+to include your local images.
+
+```sh
+export RUSTUP_TOOLCHAIN=1.85.0
+stack="$PWD/target/heic-public/stack"
+export PATH="$stack/pkgconf/bin:$PATH"
+export PKG_CONFIG_PATH="$stack/native/lib/pkgconfig"
+export LIBRARY_PATH="$stack/native/lib"
+profile=$(mktemp -d "$PWD/target/rgb8-profile.XXXXXXXX")
+mkdir "$profile/previous"
+git archive 424883f2aa7150b26820de4e06a39c3e94e1fc12 | tar -x -C "$profile/previous"
+for version in before after; do
+  tree="$PWD"
+  if [ "$version" = before ]; then tree="$profile/previous"; fi
+  cargo build --manifest-path "$tree/Cargo.toml" --locked --offline --release \
+    -p heif-heic --features bench --example heic-worker --target-dir "$profile/$version"
+done
+python3 benchmarks/heic-public/perf.py --output "$profile/run.json" --profile-pair \
+  "$profile/before/release/examples/heic-worker" "$profile/after/release/examples/heic-worker"
+python3 benchmarks/heic-public/perf_report.py --profile "$profile/run.json"
+```
+
+When refreshing the published comparison, apply the same two reviewed labels
+to the profile and save it as `benchmarks/heic-public/rgb8-x86.csv` before
+running `--write`. The renderer also checks the Chinese diagnostic table.

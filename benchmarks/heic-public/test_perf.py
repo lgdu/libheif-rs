@@ -5,7 +5,7 @@ import unittest
 from xml.etree import ElementTree
 
 from perf import ORDER, SDK_SHA256, SDK_VERSION
-from perf_report import FIELDS, STACKS, highlights, ratios, reduce_run, rendered, targets
+from perf_report import FIELDS, STACKS, highlights, ratios, reduce_profile, reduce_run, rendered, targets
 
 
 class Performance(unittest.TestCase):
@@ -41,6 +41,27 @@ class Performance(unittest.TestCase):
         en, zh = highlights(rows)
         self.assertIn('25.0% longer to decode, 30.0% lower peak RSS', en)
         self.assertIn('耗时增加 25.0%，峰值 RSS 下降 30.0%', zh)
+
+    def test_profile_subtracts_inside_each_serial_trial(self):
+        trials = [(10, 9), (50, 1), (60, 50)]*4
+        pair = dict(label='sample', total_codec_ns=dict(before=trials, after=trials))
+        digest = SDK_SHA256['x86_64']
+        report = dict(arch='x86_64', cpus=[0, 2], sdk=SDK_VERSION, runs=12, warmups=2,
+                      rows=[dict(label='sample', cpus=1), dict(label='sample', cpus=2)],
+                      links={'rust': {'decoder': digest}}, profile=dict(cpu=0, decoder=digest, rows=[pair]))
+        row, = reduce_profile(report)
+        self.assertEqual(row[2:], [50, 9, 10]*2)
+        with self.assertRaisesRegex(ValueError, 'profile environment'):
+            list(reduce_profile(dict(report, arch='aarch64')))
+        with self.assertRaisesRegex(ValueError, 'profile environment'):
+            list(reduce_profile(dict(report, cpus=[2, 0])))
+        with self.assertRaisesRegex(ValueError, 'profile environment'):
+            list(reduce_profile(dict(report, profile=dict(report['profile'], decoder=SDK_SHA256['aarch64']))))
+        with self.assertRaisesRegex(ValueError, 'different profile input'):
+            list(reduce_profile(dict(report, rows=[dict(label='other', cpus=1)])))
+        trials[-1] = (10, 11)
+        with self.assertRaisesRegex(ValueError, 'invalid profile trial'):
+            list(reduce_profile(report))
 
     def test_targets_require_both_on_the_same_file_before_rounding(self):
         rows = [dict(arch='aarch64', cpus='1', upstream_median_ns=10000, upstream_peak_kib=10000,
