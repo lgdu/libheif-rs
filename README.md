@@ -1,12 +1,70 @@
 # libheif-rs
 
-**Experimental Rust HEIF parser and HEIC/AVIF encoders and decoders.** `heif-core` indexes static images and HEIC/AVIF animation tracks, and edits mixed-layout collections, thumbnails, alpha and depth references. `heif-heic` uses libde265 and `heif-avif` uses dav1d. Both decode opaque 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 pictures to RGB8, wide RGB(A) or native planes through `heif-pixels`. Both also support a matching alpha image at these depths. The optional `encode` feature enables x265 in `heif-heic` and libaom in `heif-avif`.
+[![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
+[Quick start](#try-it) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
+
+**A Rust implementation of HEIF for HEIC and AVIF.** Read and write still images,
+decode animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
+the container, tile scheduling and pixel transforms. Codec libraries handle the bitstreams.
+
+Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility matrix](docs/compatibility.zh-CN.md)
+
+## HEIC decode performance
+
+We timed HEIC files from memory to a complete RGB8 primary image on two self-hosted
+Linux machines. The baseline is **[libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) + [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3)**.
+
+<!-- heic-highlight:start -->
+**Six tiled images, two CPUs** · libheif-rs + [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)
+
+- **ARM64** · 3.39× as fast, 34.4% lower peak RSS
+- **x86-64** · 1.42× as fast, 32.4% lower peak RSS
+<!-- heic-highlight:end -->
+
+The chart shows the two iPhone photos in that group. The middle bar keeps
+libde265 to isolate the effect of switching to libheif-rs.
+
+<picture>
+  <source media="(max-width: 660px) and (prefers-color-scheme: dark)" srcset="benchmarks/heic-public/rgb8-mobile-dark.svg">
+  <source media="(max-width: 660px)" srcset="benchmarks/heic-public/rgb8-mobile.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/heic-public/rgb8-dark.svg">
+  <img src="benchmarks/heic-public/rgb8.svg" width="100%" alt="Median time and peak RSS for all three builds on 24 MP and 48 MP iPhone photos with two CPUs. See the linked per-file results for values.">
+</picture>
+
+Each cell shows **speedup · change in peak RSS** against the same host's baseline.
+Above 1× is faster. Below 1× is slower. Negative percentages mean less memory.
+
+<!-- heic-rgb8:start -->
+| Linux host | CPUs | Inputs | libheif-rs + libde265 | libheif-rs + libde265-rs |
+|---|---:|---|---:|---:|
+| ARM64 | 1 | 2 single images | 1.15× · −15.9% | **1.91× · −38.0%** |
+| ARM64 | 1 | 6 grids | 1.17× · −29.5% | **3.15× · −35.3%** |
+| ARM64 | 2 | 6 grids | 1.35× · −26.4% | **3.39× · −34.4%** |
+| x86-64 | 1 | 2 single images | 0.84× · −10.2% | **1.13× · −26.9%** |
+| x86-64 | 1 | 6 grids | 0.78× · −27.9% | **1.18× · −32.9%** |
+| x86-64 | 2 | 6 grids | 0.97× · −25.4% | **1.42× · −32.4%** |
+<!-- heic-rgb8:end -->
+
+We tested six tiled images on one and two logical CPUs and two untiled images on one
+CPU. All three builds produced identical RGB8 pixels. Each group shows geometric means
+of per-file ratios, using median time and the highest whole-process RSS from 12 runs.
+RSS includes the input, decoder and output. These numbers cover the SDR primary image only.
+
+[Per-file results and reproduction steps](benchmarks/heic-public/README.md) · [Measured values](benchmarks/heic-public/rgb8.csv) · [106-file correctness suite](docs/heic-public.zh-CN.md)
+
+## Project status
+
+- `heif-core` indexes still images and animation tracks and edits mixed-layout collections, thumbnails, alpha and depth references.
+- `heif-heic` uses the libde265 ABI and `heif-avif` uses dav1d. Through `heif-pixels`, both decode 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 images to RGB8, wide RGB(A) or native planes, including images with alpha.
+- The optional `encode` feature enables x265 for HEIC and libaom for AVIF.
+
+This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
+The crates are unpublished and implement a subset of the upstream behavior. A compatible
+C ABI is still planned. The [compatibility inventory](docs/compatibility.zh-CN.md) tracks
+implementation and verification separately for each upstream declaration, behavior,
+option, codec combination and test case. [Generate a searchable offline view](CONTRIBUTING.md#compatibility-inventory).
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
-
-This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs). All local crates have publishing disabled during development. The reference implementation is [strukturag/libheif v1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7).
-
-The [compatibility inventory](docs/compatibility.zh-CN.md) tracks individual upstream declarations, behaviors, options, codec combinations and test cases. Each entry separates implementation from verification. The current Rust crates expose a limited subset of the upstream behavior and provide no compatible C ABI. [Generate a searchable offline view](CONTRIBUTING.md#compatibility-inventory).
 
 ## Try it
 
@@ -674,6 +732,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Benchmark upstream libheif on Linux
 
+For the [HEIC performance comparison above](#heic-decode-performance), use the
+[dedicated RGB8 benchmark](benchmarks/heic-public/README.md#reproduce-the-comparison).
+It pins both HEVC decoders and measures total time and process RSS. The commands
+below also cover AVIF, encoding and the separate core-only measurements.
+
 From the repository root on Ubuntu 24.04, build the pinned release and run a quick check with a generated RGB image.
 
 ```sh
@@ -758,10 +821,19 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
 - Start with HEIC via libde265 and x265, and AVIF via dav1d and libaom. Version, configuration, output quality and CPU budget must match the reference when comparing implementations.
-- Evaluate HEIC and AVIF decoding separately. Target **at least 2.0× speedup and 30% lower peak memory**. Core measurements exclude native codec time and subtract final output bytes from the working heap on both sides. End-to-end HDR tests measure time to complete output and peak process RSS including codecs, input and output.
+- Evaluate HEIC and AVIF decoding separately. Target **at least 2.0× speedup and 30% lower peak memory**. Core measurements exclude native codec time and subtract final output bytes from the working heap on both sides. End-to-end HEIC RGB8 and HDR tests measure time to complete output and peak process RSS including codecs, input and output.
 - Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.
 
 ## 中文入门
+
+<!-- heic-zh:start -->
+**6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2
+
+- **ARM64** 速度为基线的 3.39 倍，峰值 RSS 下降 34.4%。
+- **x86-64** 速度为基线的 1.42 倍，峰值 RSS 下降 32.4%。
+<!-- heic-zh:end -->
+
+[HEIC 解码实测](#heic-decode-performance)以 libheif 1.23.7 + libde265 1.1.3 为基线，分别比较保留原版解码器和换用 libde265-rs 的效果。计时从内存中的完整文件开始，到 RGB8 主图可用为止。峰值 RSS 包含输入、解码器与完整输出。各组汇总取逐图比值的几何平均。[逐图数据和复跑方法](benchmarks/heic-public/README.md)
 
 [异位深 Alpha 和预乘转换](docs/alpha-depth.zh-CN.md)说明交错输出的默认保真策略、原版兼容模式和预乘 HDR 的参考验证。
 
