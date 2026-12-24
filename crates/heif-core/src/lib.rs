@@ -16,6 +16,7 @@ mod boxes;
 mod file_type;
 mod item;
 mod pair;
+mod sequence;
 mod single;
 
 pub use boxes::{BoxView, Boxes, ItemError};
@@ -35,4 +36,5 @@ pub use pair::{
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha, mux_overlay,
     mux_overlay_graph, mux_thumbnail,
 };
+pub use sequence::{AvifSample, AvifTrack};
 pub use single::{SingleImage, SingleImageWriter};

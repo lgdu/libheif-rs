@@ -1,0 +1,12 @@
+repository,path,result,rust_frames,libheif_frames,libavif_frames
+av1-avif,testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif,same,95,95,95
+av1-avif,testFiles/Netflix/avis/alpha_video.avif,multiple-tracks,0,,
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif,same,95,no-pitm,95
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/alpha_video.avif,multiple-tracks,0,,
+libavif,tests/data/animated_alpha_sample_without_shown_frame.avif,multiple-tracks,0,,
+libavif,tests/data/colors-animated-12bpc-keyframes-0-2-3.avif,multiple-tracks,0,,
+libavif,tests/data/colors-animated-8bpc-alpha-exif-xmp.avif,multiple-tracks,0,,
+libavif,tests/data/colors-animated-8bpc-audio.avif,multiple-tracks,0,,
+libavif,tests/data/colors-animated-8bpc-depth-exif-xmp.avif,multiple-tracks,0,,
+libavif,tests/data/colors-animated-8bpc.avif,same,5,5,5
+libavif,tests/data/poc_b_506387278.avif,split-picture,1,2,2

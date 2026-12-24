@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Static AVIF decoding with dav1d and optional encoding with libaom"
+description = "AVIF picture and sequence decoding with dav1d and optional encoding with libaom"
 publish = false
 
 [dependencies]

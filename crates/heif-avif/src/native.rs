@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 pub(super) mod owned;
+pub(super) mod sequence;
 use crate::{Av1Config, DecodeError, MAX_PIXELS};
 use heif_core::{Nclx, PrimaryItem};
 use heif_pixels::{Format, PixelError, PlaneView};
@@ -139,9 +140,16 @@ where
     if profiling {
         crate::stages::codec(stage);
     }
-    // A callback panic must wait until dav1d_picture_unref and dav1d_close
-    // have run and there are no C frames left to unwind through.
-    match state.result {
+    finish(state.result, status)
+}
+
+// Resume a callback panic only after releasing the picture and returning
+// from C. The decoder context is closed by the caller or its Drop guard.
+fn finish<T>(
+    result: std::thread::Result<Result<T, DecodeError>>,
+    status: c_int,
+) -> Result<T, DecodeError> {
+    match result {
         Err(payload) => panic::resume_unwind(payload),
         Ok(_) if status == 2 => Err(DecodeError::Unsupported("AV1 operating point")),
         Ok(_) if status > 0 => Err(DecodeError::Unsupported("AV1 picture layout")),
@@ -154,7 +162,7 @@ unsafe extern "C" fn visit<F, T>(state: *mut c_void, frame: *const Frame)
 where
     F: FnOnce(Planes<'_>) -> T,
 {
-    // SAFETY: this is the one synchronous callback from heif_rs_frame.
+    // SAFETY: this is the one synchronous callback from the still or sequence bridge.
     // The frame stays live throughout the call. T is independent of
     // the lifetime of the picture, so it cannot borrow the native rows.
     let (req, f) = unsafe { (&mut *state.cast::<Request<F, T>>(), &*frame) };

@@ -91,6 +91,34 @@ only the first frame for comparison with the independent AV1 item. A mixed
 monochrome and color grid must fail while a valid shared-tile control must
 decode identically. Explicit selections never count as primary successes.
 
+## AVIF sequence replay
+
+After the official corpus download, rebuild the workers and run the track
+check with the same reference installation. Pass `--archive PATH` to reuse
+the pinned libavif source archive offline.
+
+```bash
+bash benchmarks/avif-gain/build-official.sh
+python3 benchmarks/avif-gain/sequence.py --work "$GAIN_WORK" \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/tracks" --check
+```
+
+The [track inventory](../../docs/avif-tracks.csv) covers all eleven `avis`
+paths. The [frame report](../../docs/avif-sequence.csv) lists one row per
+sample of two distinct complete timelines. The workers require exactly 95
+Chimera frames and five colors frames followed by end of sequence. Check
+integer PTS, duration, raw sample bytes and native YUV420 rows without
+padding. Rust runs with one and four threads. libavif supplies explicit
+PTS and duration. Accumulate libheif's track durations to recover PTS.
+
+The Android Chimera file lacks `pitm`. Verify the libheif open failure,
+compare its pictures directly with libavif and require the full sample
+stream to match the Netflix file used for the three-way comparison.
+A separate libheif-generated 64×64 AV1 clip checks variable frame durations
+of 100, 250 and 400 ticks. The replay also checks seven multi-track
+rejections and the stop after one valid frame in a split-picture file.
+The primary-image totals are independent of these track results.
+
 ## Independent libavif readback
 
 Use CMake 3.22+, tar and the same dav1d development files to build the official libavif reader from the revision in `official.json`. The check downloads and verifies the source archive, including the upstream test vectors. Pass `--archive PATH` to reuse a verified local copy.

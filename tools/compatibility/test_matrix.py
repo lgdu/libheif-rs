@@ -879,15 +879,35 @@ class MatrixTests(unittest.TestCase):
         self.assertNotIn("缺 AVIF", features["网格解码"].gap)
         self.assertNotIn("缺 AVIF", features["网格编码"].gap)
 
-    def test_avif_selection_does_not_claim_track_support(self):
+    def test_avif_item_selection_is_independent_of_track_decoding(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("AVIF 解码", "AV1 配置", "网格解码"):
             for path in ("docs/avif-selection.csv", "benchmarks/avif-gain/selection.py"):
                 self.assertIn(path, features[name].evidence.split())
         self.assertIn("avis_still", features["AVIF 解码"].gap)
         self.assertIn("decode_item_planar_at_operating_point", features["AV1 配置"].gap)
-        self.assertEqual(features["逐帧解码"].implementation, "未实现")
-        self.assertIn("libavif", features["逐帧解码"].gap)
+        self.assertNotIn("docs/avif-selection.csv", features["逐帧解码"].evidence.split())
+
+    def test_avif_sequence_evidence_and_boundaries(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码"):
+            row = features[name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            for path in ("docs/avif-sequence.csv", "docs/avif-tracks.csv",
+                         "benchmarks/avif-gain/sequence.py", "crates/heif-core/tests/sequence.rs"):
+                self.assertIn(path, row.evidence.split())
+        for text in ("95 帧", "Android", "libavif", "缺透明轨"):
+            self.assertIn(text, features["逐帧解码"].gap)
+        for name in ("序列编码", "轨道引用", "元数据轨道"):
+            self.assertEqual(features[name].implementation, "未实现")
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_track_decode_next_image", "heif_image_get_duration",
+                     "heif_track_get_timescale", "heif_raw_sequence_sample_get_data"):
+            self.assertEqual(api[name].implementation, "未实现")
+            self.assertIn("docs/avif-sequence.csv", api[name].evidence.split())
+        cases = {r.origin:r for r in self.tables["test-cases"]}
+        vfr = cases["tests/sequence_vfr_durations.cc#L197"]
+        self.assertEqual((vfr.implementation, vfr.verification), ("部分移植", "局部验证"))
 
     def test_avif_straight_alpha_is_an_explicit_display_path(self):
         features = {row.name:row for row in self.tables["features"]}
@@ -895,7 +915,7 @@ class MatrixTests(unittest.TestCase):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
             self.assertIn("docs/avif-triage.csv", row.evidence.split())
-        self.assertEqual(features["逐帧解码"].implementation, "未实现")
+        self.assertNotIn("crates/heif-avif/tests/alpha_gain.rs", features["逐帧解码"].evidence.split())
         for name in ("AVIF ISO HDR 合成", "Alpha 通道", "网格解码"):
             evidence = features[name].evidence.split()
             for path in ("crates/heif-avif/tests/alpha_gain.rs", "crates/native/hdr/alpha.rs",

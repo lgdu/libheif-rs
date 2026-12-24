@@ -79,7 +79,7 @@ assert_eq!(image.headroom, 1.0);
 | AV1 图像布局 | 12 | 检查单展示帧，允许未置静态标志的完整序列头及受限渐进图，拒绝多个展示帧 |
 | AV1 配置 | 12 | 支持 Profile 2 单色和低于 12 位的隐式 4:2:2，实帧必须符合配置 |
 | 必要属性 | 10 | 按操作点读取单时间层的最高空间层，拒绝未输出的指定层 |
-| avis 品牌 | 10 | 解析独立主图，尚无轨道播放 |
+| avis 品牌 | 10 | 解析独立主图。[动画入口](avif-sequence.zh-CN.md)另行验证 |
 | 网格及透明图引用 | 5 | 允许独立 Alpha 网格、与颜色共用同组图块的 Y 平面、每块单独关联或共用透明图。部分覆盖和不一致的图块仍拒绝 |
 | 其余单例 | 6 | 12 位 4:2:2 配置冲突、缺 Alpha 尺寸、多目标 auxl、扩展 pixi、Display P3 的 matrix 12、pymd 金字塔主图 |
 
@@ -93,7 +93,7 @@ assert_eq!(image.headroom, 1.0);
 | --- | --- | --- |
 | [Xiph · quebec_3layer_op2.avif](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Xiph/quebec_3layer_op2.avif) | 有效的分层静图。文件声明 `a1op=2`、`lsel=65535`、`ispe=360×182`。原版检查 1436×730 时触发 151,280 像素限制。Rust 按操作点 2 输出 360×182 | 默认入口和显式点 2 的 8 位 YUV 与 libavif 主图一致。请求点 0 会与文件声明冲突 |
 | [Apple · truncated_elementary_stream.avif](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif.txt) | 上游列为不合规。主项 1 只包含完整底层，缺少默认操作点 0 要求的第二层。原版触发尺寸限制。Rust 拒绝将底层冒充完整主图 | 项 1 显式点 1 的 1024×768 与 libavif 一致。另选完整项 2 的 2048×1536 与原版 libheif 一致 |
-| [Android · Chimera-AV1-10bit-480x270.avif](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/android_jni/avifandroidjni/src/androidTest/java/org/aomedia/avif/android/AvifDecoderTest.java#L116-L120) | 可播放的 `avis` 序列，缺少指定静态主图的 `pitm`。两端默认主图入口拒绝，libavif 强制选择主图也拒绝 | Rust 按 ID 1 解码独立的 `av01` 项，480×270 的 10 位 YUV 与该文件的轨道首帧一致。95 帧全部由 libavif 核验，Rust 未读取轨道 |
+| [Android · Chimera-AV1-10bit-480x270.avif](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/android_jni/avifandroidjni/src/androidTest/java/org/aomedia/avif/android/AvifDecoderTest.java#L116-L120) | 可播放的 `avis` 序列，缺少指定静态主图的 `pitm`。两端默认主图入口拒绝，libavif 强制选择主图也拒绝 | Rust 按 ID 1 解码独立的 `av01` 项，480×270 的 10 位 YUV 与该文件的轨道首帧一致。另由 [SequenceDecoder](avif-sequence.zh-CN.md) 直接播放 95 帧，与 libavif 的时长和像素全部一致 |
 | [libavif · color_grid_alpha_grid_tile_shared_in_dimg.avif](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/tests/gtest/avifdimgtest.cc#L33-L49) | 人工修改的反例。彩色网格的最后一格从 4:4:4 图块 5 改指单色图块 10，与其余三格采样冲突 | Rust、libheif 和 libavif 均拒绝。合法共享的 `color_grid_alpha_grid_shared_tiles.avif` 在两端逐字节一致 |
 
 ### 解码边界

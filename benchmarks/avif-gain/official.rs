@@ -70,6 +70,70 @@ fn planar(data: &[u8], args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+fn sequence(data: &[u8], mode: &str) -> Result<(), Error> {
+    let mut out = io::stdout().lock();
+    let packets = mode == "packets";
+    let threads = if packets { 1 } else { mode.parse()? };
+    let mut decoder = heif_avif::SequenceDecoder::with_threads(data, threads)?;
+    let track = decoder.track();
+    writeln!(
+        out,
+        "{} {} {} {} {} {}",
+        track.id,
+        track.width,
+        track.height,
+        track.movie_timescale,
+        track.movie_duration,
+        track.timescale
+    )?;
+    if packets {
+        writeln!(
+            out,
+            "{} {} {}",
+            track.samples().len(),
+            track.duration,
+            track.av1_config.len()
+        )?;
+        out.write_all(track.av1_config)?;
+        for sample in track.samples() {
+            writeln!(
+                out,
+                "{} {} {} {}",
+                sample.pts,
+                sample.duration,
+                u8::from(sample.is_sync),
+                sample.bytes.len()
+            )?;
+            out.write_all(sample.bytes)?;
+        }
+    } else {
+        let count = track.samples().len();
+        for i in 0..count {
+            let frame = decoder.next().ok_or("premature end")??;
+            if frame.index != i {
+                return Err("frame order".into());
+            }
+            let image = frame.image;
+            writeln!(
+                out,
+                "{} {} {} {} {} {}",
+                frame.pts,
+                frame.duration,
+                image.width,
+                image.height,
+                image.format.bit_depth(),
+                image.format.chroma_id()
+            )?;
+            out.write_all(&image.bytes)?;
+        }
+        if decoder.next().is_some() || decoder.next().is_some() {
+            return Err("unexpected frame after end".into());
+        }
+    }
+    out.flush()?;
+    Ok(())
+}
+
 fn run() -> Result<(), Error> {
     const LIMIT: u64 = 256 * 1024 * 1024;
     let mut data = Vec::new();
@@ -79,6 +143,14 @@ fn run() -> Result<(), Error> {
     }
     let (mut compat, mut wide) = (false, false);
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--sequence") {
+        args.next();
+        let mode = args.next().ok_or("missing sequence mode")?;
+        if args.next().is_some() {
+            return Err("extra argument".into());
+        }
+        return sequence(&data, &mode);
+    }
     if args.peek().is_some_and(|arg| arg == "--yuv") {
         return planar(&data, &args.skip(1).collect::<Vec<_>>());
     }

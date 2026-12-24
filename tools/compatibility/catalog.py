@@ -106,6 +106,18 @@ def relate(names, note, file):
 
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
+AVIF_TRACK = "docs/avif-sequence.zh-CN.md docs/avif-tracks.csv docs/avif-sequence.csv crates/heif-core/src/sequence.rs crates/heif-core/tests/sequence.rs benchmarks/avif-gain/sequence.py benchmarks/avif-gain/official.cc benchmarks/avif-gain/official.rs"
+AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/bridge.c crates/heif-avif/tests/sequence.rs benchmarks/avif-gain/selection-libavif.c"
+relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
+       "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
+       "AvifTrack::parse 显式选择唯一的 pict 轨，读取 ID 和尺寸，限定单一 av01 描述，缺通用轨道枚举及按 ID 选择", AVIF_TRACK)
+relate("context_get_sequence_timescale context_get_sequence_duration track_get_timescale",
+       "AvifTrack 分开保留电影和媒体时基、时长。样本按媒体刻度计时，缺循环播放时间线", AVIF_TRACK)
+relate("track_decode_next_image image_get_duration",
+       "SequenceDecoder 迭代单条不透明 AV1 轨。SequenceFrame 提供原位深平面、整数 PTS 和媒体刻度时长", AVIF_SEQUENCE)
+relate("track_get_next_raw_sequence_sample raw_sequence_sample_get_data raw_sequence_sample_get_data_size "
+       "raw_sequence_sample_get_duration",
+       "AvifTrack::samples 返回 AvifSample 切片。压缩字节借用输入，另有时长、PTS 与同步标记。仅单轨 AV1", AVIF_TRACK)
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 DIRECTION = "docs/direction-derived.zh-CN.md docs/orientation.csv crates/native/transform.rs crates/native/encode_rgba.rs crates/heif-core/src/pair/collection/transforms.rs crates/heif-core/tests/pair/transforms.rs benchmarks/grid/orientation.py benchmarks/grid/orientation.rs"
 DERIVED_AUX = "docs/direction-derived.zh-CN.md docs/nested-aux.csv crates/heif-core/src/item/derived.rs crates/heif-core/src/pair/grid/derived.rs crates/native/alpha_grid.rs crates/native/hdr/mod.rs benchmarks/grid/nested_aux.py benchmarks/grid/nested_aux.rs"

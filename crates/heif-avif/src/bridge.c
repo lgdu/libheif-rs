@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include "timing.h"
 
 typedef struct {
@@ -49,9 +50,9 @@ static int image_frame(const Dav1dPicture *picture, uint8_t op) {
 
 // Return a layout code independent of dav1d's enum values. The AV1
 // sequence flags and the decoded picture must agree before Rust sees rows.
-static int picture_layout(const Dav1dPicture *picture, uint8_t op) {
+static int picture_layout(const Dav1dPicture *picture) {
     const Dav1dSequenceHeader *seq = picture->seq_hdr;
-    if (!seq || !image_frame(picture, op) || seq->layout != picture->p.layout ||
+    if (!seq || !picture->frame_hdr || seq->layout != picture->p.layout ||
         seq->hbd > 2 || picture->p.bpc != 8 + 2 * seq->hbd ||
         seq->monochrome != (picture->p.layout == DAV1D_PIXEL_LAYOUT_I400)) {
         return 0;
@@ -113,6 +114,20 @@ static void retained(Dav1dPicture *picture, void *cookie) {
     (void)cookie;
 }
 
+static void visit_picture(const Dav1dPicture *picture, int layout,
+                          void (*visit)(void *, const Frame *), void *state) {
+    const Dav1dSequenceHeader *seq = picture->seq_hdr;
+    const Frame frame = {
+        {picture->data[0], layout == 400 ? NULL : picture->data[1],
+         layout == 400 ? NULL : picture->data[2]},
+        {picture->stride[0], layout == 400 ? 0 : picture->stride[1]},
+        picture->p.w, picture->p.h, picture->p.bpc, seq->profile,
+        picture->frame_hdr->spatial_id, layout, seq->chr,
+        seq->pri, seq->trc, seq->mtrx, seq->color_range
+    };
+    visit(state, &frame);
+}
+
 int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
                   uint8_t op, void (*visit)(void *, const Frame *), void *state,
                   Timing *timing, Target *target) {
@@ -158,7 +173,8 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
         NATIVE(status = dav1d_get_picture(ctx, &picture));
     }
     if (status < 0) goto close;
-    const int layout = picture_layout(&picture, op);
+    int layout = picture_layout(&picture);
+    if (layout && !image_frame(&picture, op)) layout = 0;
     // Even a packet starting with a still sequence could include a second
     // displayable frame. Drain before handing any pixels to the visitor.
     if (layout) {
@@ -182,16 +198,7 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
         target->used = -1;
         status = -1;
     } else if (layout) {
-        const Dav1dSequenceHeader *seq = picture.seq_hdr;
-        const Frame frame = {
-            {picture.data[0], layout == 400 ? NULL : picture.data[1],
-             layout == 400 ? NULL : picture.data[2]},
-            {picture.stride[0], layout == 400 ? 0 : picture.stride[1]},
-            picture.p.w, picture.p.h, picture.p.bpc, seq->profile,
-            picture.frame_hdr->spatial_id, layout, seq->chr,
-            seq->pri, seq->trc, seq->mtrx, seq->color_range
-        };
-        visit(state, &frame);
+        visit_picture(&picture, layout, visit, state);
     } else {
         status = 1;
     }
@@ -221,3 +228,60 @@ uint64_t heif_rs_process_ns(void) {
     return 0;
 }
 #endif
+
+// One context for the whole track. Limit parallelism to work within the
+// current frame so the displayed picture belongs to the submitted sample.
+Dav1dContext *heif_rs_sequence_open(int threads, unsigned limit) {
+    Dav1dSettings settings;
+    dav1d_default_settings(&settings);
+    settings.n_threads = threads;
+    settings.max_frame_delay = 1;
+    settings.all_layers = 0;
+    settings.frame_size_limit = limit;
+    Dav1dContext *ctx = NULL;
+    return dav1d_open(&ctx, &settings) < 0 ? NULL : ctx;
+}
+
+void heif_rs_sequence_close(Dav1dContext *ctx) {
+    dav1d_close(&ctx);
+}
+
+int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t prefix_size,
+                           const uint8_t *bytes, size_t size, int64_t index,
+                           void (*visit)(void *, const Frame *), void *state) {
+    // dav1d can retain compressed input after this call. Give it an owned
+    // packet, including any config OBUs only on the first temporal unit.
+    Dav1dData packet = {0};
+    if (!size || size > SIZE_MAX - prefix_size) return -1;
+    uint8_t *dst = dav1d_data_create(&packet, prefix_size + size);
+    if (!dst) return -1;
+    if (prefix_size) memcpy(dst, prefix, prefix_size);
+    memcpy(dst + prefix_size, bytes, size);
+    packet.m.timestamp = index;
+    if (dav1d_send_data(ctx, &packet) < 0) {
+        dav1d_data_unref(&packet);
+        return -1;
+    }
+    Dav1dPicture picture = {0}, extra = {0};
+    int status = dav1d_get_picture(ctx, &picture);
+    if (status == DAV1D_ERR(EAGAIN)) status = dav1d_get_picture(ctx, &picture);
+    if (status < 0) return -1;
+    const int layout = picture_layout(&picture);
+    // Inter and show_existing_frame pictures are valid here. Reject
+    // missing or extra outputs instead of shifting timestamps by a frame.
+    int next = dav1d_get_picture(ctx, &extra);
+    if (!next) {
+        dav1d_picture_unref(&extra);
+        status = 3;
+    } else if (next != DAV1D_ERR(EAGAIN)) {
+        status = -1;
+    } else if (picture.m.timestamp != index) {
+        status = 4;
+    } else if (!layout || picture.frame_hdr->spatial_id != 0) {
+        status = 1;
+    } else {
+        visit_picture(&picture, layout, visit, state);
+    }
+    dav1d_picture_unref(&picture);
+    return status;
+}

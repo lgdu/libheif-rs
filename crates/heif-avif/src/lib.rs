@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+//! Decode an AVIF animation track to native planes with [`SequenceDecoder`].
 //! Decode a static AVIF primary picture into RGB8, wide RGB(A) or planar YUV
 //! with dav1d. Supported source formats are monochrome, 4:2:0, 4:2:2 and 4:4:4,
 //! each at 8, 10 or 12 bits. The optional `encode` feature adds lossy and
@@ -95,6 +96,7 @@ pub use hdr::{
 };
 
 mod native;
+pub use native::sequence::{SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[cfg(feature = "bench")]
@@ -155,7 +157,7 @@ impl fmt::Display for DecodeError {
                 write!(f, "AVIF planar output requires {required} bytes")
             }
             Self::Limit => write!(f, "AVIF resource limit exceeded"),
-            Self::Codec => write!(f, "dav1d failed to decode the primary image"),
+            Self::Codec => write!(f, "dav1d failed to decode the image"),
         }
     }
 }
@@ -458,6 +460,18 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
         return Err(Limit);
     }
     let config = item.av1_config.ok_or(Invalid("missing av1C"))?;
+    let expected = av1_config(config, Some(item))?;
+    let format = expected.format;
+    if item.pixel_depths.is_some_and(|depths| {
+        depths.len() != format.plane_count() || depths.iter().any(|&d| d != format.bit_depth())
+    }) {
+        return Err(Unsupported("pixel depth"));
+    }
+    Ok(expected)
+}
+
+fn av1_config(config: &[u8], still: Option<&PrimaryItem<'_>>) -> Result<Av1Config, DecodeError> {
+    use DecodeError::*;
     let (header, obus) = config
         .split_first_chunk::<4>()
         .ok_or(Invalid("short av1C"))?;
@@ -489,18 +503,13 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
         (2, 0x60)
             if header[2] == 0x60
                 && header[3] == 0
-                && native::repeated_422p12_sequence(item, obus) =>
+                && still.is_some_and(|item| native::repeated_422p12_sequence(item, obus)) =>
         {
             Format::I422p12
         }
         (2, 0x60) => Format::I444p12,
         _ => return Err(Unsupported("AV1 configuration")),
     };
-    if item.pixel_depths.is_some_and(|depths| {
-        depths.len() != format.plane_count() || depths.iter().any(|&d| d != format.bit_depth())
-    }) {
-        return Err(Unsupported("pixel depth"));
-    }
     // AV1 only signals a chroma position in the bitstream for 4:2:0.
     // Match libheif for other layouts, where these bits have no effect.
     let chroma_position = header[2] & 3;
@@ -509,7 +518,7 @@ fn config(item: &PrimaryItem<'_>) -> Result<Av1Config, DecodeError> {
     }
     Ok(Av1Config {
         profile,
-        spatial_layer: item.av1_spatial_layer,
+        spatial_layer: still.and_then(|item| item.av1_spatial_layer),
         format,
         chroma_position,
     })
