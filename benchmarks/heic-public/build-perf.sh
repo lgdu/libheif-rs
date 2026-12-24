@@ -33,11 +33,21 @@ if ! command -v pkg-config >/dev/null; then
 fi
 fetch libde265 1.1.3 554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905
 fetch libheif 1.23.7 f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475
-rev=89767a9ef380b480f34fd1abb15bbbe7db4f7ecd
-git init -q libde265-rs
-git -C libde265-rs fetch --no-tags --depth=1 https://github.com/lgdu/libde265-rs.git "$rev"
-git -C libde265-rs -c core.autocrlf=false checkout -q --detach "$rev"
-[[ $(git -C libde265-rs rev-parse HEAD) == "$rev" ]]
+
+# Use the published SDK bit for bit. Its C API reports the upstream ABI version.
+arch=$(uname -m)
+case "$arch" in
+  aarch64) sdk_sha=69666f6a7d2c6d02f7402ff9358735930c6e44edf814d47d02d12f0d1ca59007 ;;
+  x86_64)  sdk_sha=dcfaee946db0e0bc428300e990da009edb6b81cccef76c3a73b21a01ccfd5233 ;;
+  *) echo "Unsupported SDK architecture: $arch" >&2; exit 2 ;;
+esac
+sdk="libde265-rs-0.1.2-linux-$arch-gnu-sdk.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+  "https://github.com/lgdu/libde265-rs/releases/download/v0.1.2/$sdk" -o "$sdk"
+printf '%s  %s\n' "$sdk_sha" "$sdk" | sha256sum -c -
+mkdir -p sdk/de265
+tar -xzf "$sdk" -C sdk/de265 --strip-components=1
+(cd sdk/de265 && grep '  lib/libde265\.so\.0$' BUILD.txt | sha256sum -c -)
 
 common=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib
         -DCMAKE_INSTALL_INCLUDEDIR=include -DCMAKE_INSTALL_PREFIX="$base/native")
@@ -56,5 +66,4 @@ cmake -S libheif-1.23.7 -B heif-build "${common[@]}" \
 cmake --build heif-build --parallel "$jobs"
 cmake --install heif-build
 pkg-config --exact-version=1.23.7 libheif
-CARGO_TARGET_DIR="$base/sdk" sh libde265-rs/tools/build-c-api.sh
 HEIF_PREFIX="$base/native" bash "$root/benchmarks/heic-public/build.sh"

@@ -26,6 +26,12 @@ FIXTURES = (
 BIN = WORK/'bin'
 STACK = WORK/'stack'
 ORDER = tuple(permutations(('upstream', 'same_codec', 'rust')))
+SDK_VERSION = 'v0.1.2'
+# Shared library hashes from the published SDKs' BUILD.txt, distinct from the archives.
+SDK_SHA256 = {
+    'aarch64': '42a3499591b8698805958efbe084467537a9ad8f2f9e03f549c49a950b5c9eee',
+    'x86_64': '6e63bf556307c253e0e820db52fd73b119fe51f3348a40a6ac2da23151517483',
+}
 
 
 def digest(path):
@@ -55,6 +61,8 @@ def workers(native, sdk, heif):
             require('libheif.so' not in listing, 'unexpected libheif dependency')
         result[key] = (BIN/exe, env)
     require(links['rust']['decoder'] != links['same_codec']['decoder'], 'identical decoder builds')
+    require(links['rust']['decoder'] == SDK_SHA256.get(platform.machine()),
+            f'expected the official libde265-rs {SDK_VERSION} SDK for this architecture')
     return result, links
 
 
@@ -104,7 +112,8 @@ def inputs(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native', type=Path, default=STACK/'native/lib', help='libde265 1.1.3 library directory')
-    parser.add_argument('--sdk', type=Path, default=STACK/'sdk/de265/lib', help='libde265-rs SDK library directory')
+    parser.add_argument('--sdk', type=Path, default=STACK/'sdk/de265/lib',
+                        help=f'libde265-rs {SDK_VERSION} SDK library directory')
     parser.add_argument('--heif', type=Path, default=STACK/'native/lib', help='libheif 1.23.7 library directory')
     parser.add_argument('--data', type=Path, default=WORK/'data')
     parser.add_argument('--download', action='store_true', help='fetch missing pinned public inputs')
@@ -130,7 +139,7 @@ def main():
     rows = []
     model = re.search(r'^(?:model name|CPU part)\s*:\s*(.+)$',
                       Path('/proc/cpuinfo').read_text(), re.M)
-    report = dict(arch=platform.machine(), cpus=cpus, kernel=platform.release(), links=links,
+    report = dict(arch=platform.machine(), cpus=cpus, kernel=platform.release(), links=links, sdk=SDK_VERSION,
                   date=dt.datetime.now(dt.timezone.utc).date().isoformat(),
                   cpu=model[1] if model else 'unknown',
                   runs=0 if args.verify_only else 12, warmups=0 if args.verify_only else 2, rows=rows)
