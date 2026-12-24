@@ -456,3 +456,141 @@ fn lossless_b_frames_preserve_edges_and_drain_the_final_mini_gop() {
         assert!(!data.windows(4).any(|x| x == b"ctts"));
     }
 }
+
+#[cfg(not(heif_av1))]
+#[test]
+fn open_gop_restarts_skip_rasl_and_keep_reference_b_pictures() {
+    let options = SequenceEncodingOptions {
+        keyframe_interval: 8,
+        plays: SequencePlays::Finite(2),
+        ..lossless()
+    };
+    let dt = [
+        40, 40, 17, 83, 31, 31, 31, 20, 41, 40, 40, 17, 83, 31, 31, 31, 20, 15, 19,
+    ];
+    let color = |i| plane(64, 64, Format::I420, i);
+    let mask = |i| plane(64, 64, Format::I400, 127 - i);
+    for ctts_version in [CttsVersion::V0, CttsVersion::V1] {
+        let mut e = SequenceEncoder::with_gop(
+            options,
+            HevcGopOptions {
+                b_frames: 3,
+                open_gop: true,
+                b_pyramid: true,
+                ctts_version,
+            },
+        )
+        .unwrap();
+        for (i, &duration) in dt.iter().enumerate() {
+            e.push_frame(&color(i as u8), Some(&mask(i as u8)), duration)
+                .unwrap();
+        }
+        let file = e.finish().unwrap();
+        let mut decoder = SequenceDecoder::with_playback(&file, 1, 2).unwrap();
+        let track = decoder.track();
+        let restart = [0, 8, 16].map(|rank| track.sample_in_output_order(rank).unwrap());
+        assert!(restart[1] < 8 && restart[2] < 16);
+        for t in [track, track.alpha_track().unwrap()] {
+            let samples = t.samples();
+            let first = t.composition_time(0).unwrap();
+            assert_eq!(first > 0, ctts_version == CttsVersion::V0);
+            assert_eq!(samples.iter().filter(|s| s.is_sync).count(), 3);
+            for &index in &restart[1..] {
+                assert!(samples[index].is_sync);
+                assert_eq!(samples[index].bytes[4] >> 1, 21); // CRA
+                let leading = &samples[index + 1..=t.output_index(index).unwrap()];
+                assert!(leading.iter().any(|s| s.bytes[4] >> 1 == 9)); // reference RASL
+                assert!(leading.iter().any(|s| s.bytes[4] >> 1 == 8)); // non-reference RASL
+            }
+        }
+        let mut pts = 0;
+        for i in 0..2 * dt.len() {
+            let rank = i % dt.len();
+            let f = decoder.next().unwrap().unwrap();
+            assert_eq!((f.index, f.pts, f.duration), (rank, pts, dt[rank]));
+            assert!(f.image.bytes == color(rank as u8).bytes);
+            assert!(f.alpha.unwrap().bytes == mask(rank as u8).bytes);
+            pts += u64::from(dt[rank]);
+        }
+        assert!(decoder.next().is_none());
+        let mut cursor = decoder.into_cursor();
+        for i in (0..2 * dt.len()).rev() {
+            let rank = i % dt.len();
+            let f = cursor.seek_frame(i as u64).unwrap();
+            assert_eq!(cursor.last_seek_start(), Some(restart[rank / 8]));
+            let last = cursor
+                .seek_timestamp(f.pts + u64::from(dt[rank]) - 1)
+                .unwrap();
+            assert_eq!(last.index, rank);
+            assert!(last.image.bytes == color(rank as u8).bytes);
+            assert!(last.alpha.unwrap().bytes == mask(rank as u8).bytes);
+            if i + 1 < 2 * dt.len() {
+                let next = cursor.next().unwrap().unwrap();
+                assert!(next.image.bytes == color(((i + 1) % dt.len()) as u8).bytes);
+            }
+        }
+    }
+}
+
+#[cfg(not(heif_av1))]
+#[test]
+fn gop_options_reject_inconsistent_modes_and_preserve_the_low_delay_default() {
+    for b_frames in [0, 1] {
+        let gop = HevcGopOptions {
+            b_frames,
+            b_pyramid: true,
+            ..Default::default()
+        };
+        assert!(SequenceEncoder::with_gop(lossless(), gop).is_err());
+    }
+    let gop = HevcGopOptions {
+        open_gop: true,
+        ..Default::default()
+    };
+    assert!(
+        SequenceEncoder::with_gop(
+            SequenceEncodingOptions {
+                keyframe_interval: 1,
+                ..lossless()
+            },
+            gop
+        )
+        .is_err()
+    );
+    let encode = |mut e: SequenceEncoder| {
+        for i in 0..8 {
+            e.push_frame(&plane(64, 64, Format::I420, i), None, 10)
+                .unwrap();
+        }
+        e.finish().unwrap()
+    };
+    let opts = SequenceEncodingOptions {
+        keyframe_interval: 4,
+        ..lossless()
+    };
+    // Compare the actual random access points and decoded planes. Concurrent
+    // x265 instances need not produce byte-identical compressed payloads.
+    for (encoder, open) in [
+        (SequenceEncoder::new(opts).unwrap(), false),
+        (
+            SequenceEncoder::with_gop(opts, Default::default()).unwrap(),
+            false,
+        ),
+        (SequenceEncoder::with_gop(opts, gop).unwrap(), true),
+    ] {
+        let encoded = encode(encoder);
+        let mut decoder = SequenceDecoder::new(&encoded).unwrap();
+        let nal = (decoder.track().samples()[4].bytes[4] >> 1) & 0x3f;
+        if open {
+            assert_eq!(nal, 21); // CRA
+        } else {
+            assert!(matches!(nal, 19 | 20)); // IDR
+        }
+        for i in 0..8 {
+            let frame = decoder.next().unwrap().unwrap();
+            assert!(frame.image.bytes == plane(64, 64, Format::I420, i).bytes);
+        }
+        assert!(decoder.next().is_none());
+        assert!(!encoded.windows(4).any(|s| s == b"ctts"));
+    }
+}

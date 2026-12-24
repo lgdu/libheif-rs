@@ -46,8 +46,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 ..Default::default()
             },
             b,
+            args.get(6..).unwrap_or_default(),
         )?;
-        if args.len() == 6 {
+        if args.len() >= 6 {
             add_cover(&mut encoder, Format::I420, std::io::stdin().lock())?;
         }
         for frame in decoder {
@@ -85,7 +86,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         };
         let b = args.get(9).map(|x| x.parse()).transpose()?.unwrap_or(0);
-        let mut encoder = open(options, b)?;
+        let mut encoder = open(options, b, args.get(11..).unwrap_or_default())?;
         let mut raw = Vec::new();
         std::io::stdin().read_to_end(&mut raw)?;
         let mut raw = raw.as_slice();

@@ -737,9 +737,34 @@ fn heic_with_cover(
 }
 ```
 
-HEIC supports up to 16 consecutive B pictures in closed GOPs.
-The keyframe interval must leave room for both reference pictures.
-The default constructor keeps low-delay encoding.
+The default constructor keeps low-delay encoding. `with_b_frames` uses
+closed GOPs and flat B pictures. To choose the GOP structure and composition
+timing independently, use `with_gop`.
+
+```rust
+use heif_heic::{CttsVersion, EncodeError, HevcGopOptions, SequenceEncoder};
+
+fn open_gop_encoder() -> Result<SequenceEncoder, EncodeError> {
+    SequenceEncoder::with_gop(Default::default(), HevcGopOptions {
+        b_frames: 3,
+        open_gop: true,
+        b_pyramid: true,
+        ctts_version: CttsVersion::V0,
+    })
+}
+```
+
+Allow up to 16 consecutive B pictures and reserve two reference slots in
+the keyframe interval. The x265 B pyramid needs at least two B slots.
+Open GOPs start with an IDR and use CRA pictures at later boundaries.
+Unsigned `ctts` v0 uses an edit to keep the first presentation at zero.
+
+**For playback with libheif 1.23.7 and libde265 1.1.3**, keep
+`b_pyramid: false` and use the default signed `ctts` v1 for loops.
+In the [open GOP tests](docs/sequence-open-gop.zh-CN.md), Rust and FFmpeg
+reproduced all 1,416 frames in 80 files. The upstream reader completed all
+40 flat files and dropped 60 frames across the 40 B-pyramid files.
+It also played the two v0 loop controls only once.
 
 [Two-way libheif checks](docs/sequence-encode.zh-CN.md) cover 96 files,
 including variable durations and loops. [Public re-encodes](docs/sequence-reencode.csv)
@@ -929,6 +954,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[HEIC 开放 GOP、分层 B 帧与 `ctts` v0](docs/sequence-open-gop.zh-CN.md)覆盖 80 份文件。Rust 和 FFmpeg 的 1,416 帧完整一致。原版读完 40 份非分层文件，读取 40 份分层文件时共缺 60 帧。面向 libheif 1.23.7 播放时建议关闭 B 金字塔，循环动画保留默认的 `ctts` v1。
 
 [HEIC 动画逐帧对照](docs/heic-sequence.zh-CN.md)单独验证公开样本的 24 帧。Rust、libheif 和 FFmpeg 的压缩样本、帧时长和原生 YUV 均一致。[HEIC 随机跳转](docs/heic-seek.zh-CN.md)覆盖 8 份公开动画的 550 个位置，另用 3 份自制流核对颜色、Alpha、深度的共同起点与异常回退。
 

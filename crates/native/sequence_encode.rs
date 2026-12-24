@@ -3,7 +3,7 @@
 //! owns all timing, layout checks, sample descriptions and BMFF output.
 use super::{EncodeError, mux};
 use crate::{EncodeMode, Format, PlanarImage};
-use heif_core::{ItemError, Nclx, SequenceConfig, SequencePlays, SequenceWriter};
+use heif_core::{CttsVersion, ItemError, Nclx, SequenceConfig, SequencePlays, SequenceWriter};
 use heif_pixels::{PixelError, prepare_planar};
 use std::{
     borrow::Cow,
@@ -39,6 +39,20 @@ impl Default for SequenceEncodingOptions {
     }
 }
 
+/// HEVC prediction and timing options. Defaults to closed low-delay GOPs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HevcGopOptions {
+    /// Maximum consecutive B pictures, 0..=16. Reserve two reference slots
+    /// in the keyframe interval when enabling B pictures.
+    pub b_frames: u8,
+    /// Allow CRA pictures and leading RASL pictures after the first IDR.
+    pub open_gop: bool,
+    /// Let x265 use a middle B picture as a reference. Requires at least two B slots.
+    pub b_pyramid: bool,
+    /// Signed offsets by default. V0 shifts each reordered track and adds an edit.
+    pub ctts_version: CttsVersion,
+}
+
 /// Encode one non-fragmented image sequence with optional straight Alpha.
 /// The first frame fixes dimensions, per-track format and color signaling.
 /// Subsequent calls need only keep their input alive during `push_frame`.
@@ -49,7 +63,7 @@ impl Default for SequenceEncodingOptions {
 /// accepts odd dimensions. Use [Self::set_cover] for a separate primary item.
 pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
-    b_frames: u8,
+    gop: HevcGopOptions,
     cover: Option<Vec<u8>>,
     state: Option<State>,
     failed: bool,
@@ -83,7 +97,7 @@ impl SequenceEncoder {
         }
         Ok(Self {
             options,
-            b_frames: 0,
+            gop: HevcGopOptions::default(),
             cover: None,
             state: None,
             failed: false,
@@ -95,11 +109,42 @@ impl SequenceEncoder {
     /// default low-delay mode. Input remains in presentation order.
     #[cfg(not(heif_av1))]
     pub fn with_b_frames(options: SequenceEncodingOptions, count: u8) -> Result<Self, EncodeError> {
+        Self::with_gop(
+            options,
+            HevcGopOptions {
+                b_frames: count,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Encode in display order with optional open GOPs, hierarchical B pictures
+    /// and unsigned composition timing. The first picture is always an IDR.
+    ///
+    /// For libheif 1.23.7 playback, use flat B pictures and V1 for loops.
+    /// Its libde265 plugin can drop queued pictures with a B pyramid, and
+    /// the reader plays nonzero-start edits only once.
+    #[cfg(not(heif_av1))]
+    pub fn with_gop(
+        options: SequenceEncodingOptions,
+        gop: HevcGopOptions,
+    ) -> Result<Self, EncodeError> {
         let mut encoder = Self::new(options)?;
+        let count = gop.b_frames;
         if count > 16 || (count != 0 && u32::from(count) + 2 > options.keyframe_interval) {
             return Err(EncodeError::Invalid("B-frame count or keyframe interval"));
         }
-        encoder.b_frames = count;
+        if gop.b_pyramid && count < 2 {
+            return Err(EncodeError::Invalid(
+                "B pyramid needs at least two B frames",
+            ));
+        }
+        if gop.open_gop && options.keyframe_interval == 1 {
+            return Err(EncodeError::Invalid(
+                "open GOP needs an inter-frame interval",
+            ));
+        }
+        encoder.gop = gop;
         Ok(encoder)
     }
 
@@ -159,14 +204,15 @@ impl SequenceEncoder {
                 layout.color,
             )
             .map_err(container)?;
+            writer.set_ctts_version(self.gop.ctts_version);
             if let Some(cover) = &self.cover {
                 writer.set_cover(cover).map_err(container)?;
             }
             self.state = Some(State {
                 writer,
-                picture: Track::new(layout, self.options, false, duration, self.b_frames)?,
+                picture: Track::new(layout, self.options, false, duration, self.gop)?,
                 alpha: coverage
-                    .map(|a| Track::new(a, self.options, true, duration, self.b_frames))
+                    .map(|a| Track::new(a, self.options, true, duration, self.gop))
                     .transpose()?,
                 durations: Vec::new(),
             });
@@ -309,6 +355,8 @@ struct Config {
     timescale: u32,
     first_duration: u32,
     b_frames: u32,
+    open_gop: u32,
+    b_pyramid: u32,
 }
 
 #[repr(C)]
@@ -378,7 +426,7 @@ impl Track {
         o: SequenceEncodingOptions,
         alpha: bool,
         first_duration: u32,
-        b_frames: u8,
+        gop: HevcGopOptions,
     ) -> Result<Self, EncodeError> {
         let mode = if alpha { o.alpha } else { o.color };
         let color = layout.color;
@@ -401,7 +449,9 @@ impl Track {
             full_range: color.full_range.into(),
             timescale: o.timescale,
             first_duration,
-            b_frames: b_frames.into(),
+            b_frames: gop.b_frames.into(),
+            open_gop: gop.open_gop.into(),
+            b_pyramid: gop.b_pyramid.into(),
         };
         let mut headers = Packet::EMPTY;
         // SAFETY: the bridge copies the validated configuration and initializes
@@ -429,7 +479,7 @@ impl Track {
             encoder,
             layout,
             alpha,
-            reorder: b_frames != 0,
+            reorder: gop.b_frames != 0,
             config,
             received: 0,
         })

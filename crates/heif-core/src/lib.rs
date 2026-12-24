@@ -38,8 +38,8 @@ pub use pair::{
     mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    Av1Entry, AvifTrack, HeicTrack, HevcEntry, SequenceConfig, SequenceFrameTiming, SequencePlays,
-    SequenceSample, SequenceTrackKind, SequenceWriter, VisualTrack,
+    Av1Entry, AvifTrack, CttsVersion, HeicTrack, HevcEntry, SequenceConfig, SequenceFrameTiming,
+    SequencePlays, SequenceSample, SequenceTrackKind, SequenceWriter, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

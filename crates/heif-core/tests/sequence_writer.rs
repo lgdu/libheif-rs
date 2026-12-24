@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use heif_core::{AvifTrack, ItemError, Nclx, SequenceConfig, SequencePlays, SequenceWriter};
+use heif_core::{
+    AvifTrack, CttsVersion, HeicTrack, ItemError, Nclx, SequenceConfig, SequencePlays,
+    SequenceWriter,
+};
 
 const COLOR: Nclx = Nclx {
     primaries: 1,
@@ -145,6 +148,75 @@ fn variable_durations_follow_display_indices_across_two_permutations() {
     }
     assert_eq!(t.composition_time(1), Some(140));
     assert_eq!(t.alpha_track().unwrap().composition_time(1), Some(57));
+}
+
+#[test]
+fn unsigned_offsets_compensate_each_track_without_changing_playback() {
+    for plays in [
+        SequencePlays::Finite(1),
+        SequencePlays::Finite(2),
+        SequencePlays::Infinite,
+    ] {
+        let mut w = writer(plays);
+        w.set_ctts_version(CttsVersion::V0);
+        let dt = [40, 17, 83, 31, 70];
+        for (i, a) in [0, 3, 1, 2, 4].into_iter().zip([0, 2, 1, 4, 3]) {
+            w.push_sample_at(&[i as u8], dt[i], i == 0, i).unwrap();
+            w.push_alpha_at(&[a as u8], a == 0, a).unwrap();
+        }
+        let bytes = w
+            .finish(
+                SequenceConfig::Heic(&hevc_record(false)),
+                Some(SequenceConfig::Heic(&hevc_record(true))),
+            )
+            .unwrap();
+        assert_eq!(bytes.windows(5).filter(|v| *v == b"ctts\0").count(), 2);
+        let track = HeicTrack::parse(&bytes).unwrap();
+        for (t, shift) in [(&track, 83), (track.alpha_track().unwrap(), 31)] {
+            assert_eq!(t.plays, plays);
+            assert_eq!(t.presentation_duration(), 241);
+            let mut pts = 0;
+            for (rank, duration) in dt.into_iter().enumerate() {
+                let timing = t.frame_timing(rank).unwrap();
+                let i = timing.sample_index;
+                assert_eq!((timing.pts, timing.duration), (pts, duration));
+                assert_eq!(t.samples()[i].bytes, &[rank as u8]);
+                assert_eq!(t.composition_time(i), Some(pts as i64 + shift));
+                pts += u64::from(duration);
+            }
+        }
+    }
+}
+
+#[test]
+fn unsigned_timing_uses_wide_media_start_and_checks_the_shifted_range() {
+    // Offsets [0, d, d, -2d] require a shift of 2d, even for a short last slot.
+    for d in [1 << 30, u32::MAX / 3, u32::MAX / 3 + 1] {
+        let mut w = writer(SequencePlays::Finite(1));
+        w.set_ctts_version(CttsVersion::V0);
+        for i in [0, 2, 3, 1] {
+            w.push_sample_at(b"x", [1, d, d, 10][i], i == 0, i).unwrap();
+        }
+        let result = w.finish(SequenceConfig::Heic(&hevc_record(false)), None);
+        if d > u32::MAX / 3 {
+            assert_eq!(result, Err(ItemError::Limit));
+            continue;
+        }
+        let bytes = result.unwrap();
+        assert!(bytes.windows(5).any(|s| s == b"elst\x01"));
+        let t = HeicTrack::parse(&bytes).unwrap();
+        assert_eq!(t.composition_time(0), Some(i64::from(d) * 2));
+        assert_eq!(t.composition_time(1), Some(i64::from(d) * 3 + 1));
+        assert_eq!(t.frame_timing(1).unwrap().pts, 1);
+        assert_eq!(t.frame_timing(3).unwrap().duration, 10);
+    }
+    let mut w = writer(SequencePlays::Finite(1));
+    w.set_ctts_version(CttsVersion::V0);
+    w.push_sample(b"first", 30, true).unwrap();
+    let bytes = w
+        .finish(SequenceConfig::Heic(&hevc_record(false)), None)
+        .unwrap();
+    assert!(!bytes.windows(4).any(|s| s == b"ctts" || s == b"elst"));
 }
 
 #[test]

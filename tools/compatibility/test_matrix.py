@@ -987,7 +987,8 @@ class MatrixTests(unittest.TestCase):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("HEIC B 帧写入", "动画独立封面", "序列编码", "原始样本", "轨道和时基"):
             row = features[name]
-            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            expected = ("已实现", "差异复现") if name == "HEIC B 帧写入" else ("部分实现", "局部验证")
+            self.assertEqual((row.implementation, row.verification), expected)
             for path in ("docs/sequence-composition.csv", "docs/sequence-public-cover.csv",
                          "benchmarks/sequence/composition.py", "crates/heif-core/src/pair.rs"):
                 self.assertIn(path, row.evidence.split())
@@ -1029,6 +1030,61 @@ class MatrixTests(unittest.TestCase):
         for r in public:
             self.assertEqual((r["yuv"], r["timing"], r["cover"]), ("exact",) * 3)
             self.assertEqual(int(r["reordered_samples"]) > 0, r["codec"] == "heic")
+
+    def test_open_gop_and_unsigned_offsets(self):
+        for feature in self.tables["features"]:
+            if feature.name in ("HEIC B 帧写入", "轨道和时基", "原始样本", "轨道引用", "逐帧解码", "序列编码"):
+                for path in ("docs/sequence-open-gop.csv", "benchmarks/sequence/open_gop.py",
+                             "benchmarks/sequence/build_diagnostic.py"):
+                    self.assertIn(path, feature.evidence.split())
+        gop = next(r for r in self.tables["config"] if r.name == "gop_structure")
+        self.assertIn("with_gop", gop.gap)
+        with (ROOT / "docs/sequence-open-gop.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(r["source"], r["writer"], r["depth"], r["alpha"], r["open_gop"],
+                 r["b_pyramid"], r["ctts"]) for r in rows}
+        self.assertEqual((len(rows), len(keys)), (80, 80))
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 1416)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in rows), 5664)
+        self.assertEqual(sum(int(r["libheif_frames"]) for r in rows), 1356)
+        self.assertEqual(sum(int(r["duration_mismatches"]) for r in rows), 72)
+        self.assertEqual(sum(int(r["alpha_mismatches"]) for r in rows), 24)
+        self.assertEqual(sum(r["ctts"] == "0" for r in rows), 28)
+        self.assertEqual(sum(r["writer"] == "reference" for r in rows), 24)
+        for r in rows:
+            public = r["source"] == "image-sequence.heics"
+            self.assertEqual(int(r["frames"]), 24 if public else 17)
+            self.assertEqual((r["rust"], r["ffmpeg"], r["cover"]), ("exact",) * 3)
+            self.assertEqual(int(r["shift"]) > 0, r["ctts"] == "0")
+            if r["alpha"] == "1":
+                self.assertEqual(int(r["alpha_shift"]) > 0, r["ctts"] == "0")
+            self.assertEqual(int(r["cra"]) > 0, r["open_gop"] == "1")
+            self.assertEqual(int(r["rasl"]) > 0, r["open_gop"] == "1")
+            self.assertEqual(int(r["reference_b"]) > 0, r["b_pyramid"] == "1")
+            self.assertLess(int(r["reference_b"]), int(r["b_pictures"]))
+            self.assertEqual(r["libheif_repetitions"], r["ctts"])
+            missing = r["missing_indices"].split()
+            self.assertEqual(int(r["libheif_frames"]) + len(missing), int(r["frames"]))
+            self.assertEqual(r["libheif"], "short" if missing else "exact")
+            self.assertEqual(bool(missing), r["b_pyramid"] == "1")
+            if not missing:
+                self.assertEqual((r["alpha_mismatches"], r["duration_mismatches"]), ("0", "0"))
+
+    def test_heic_open_gop_pyramid_limits_and_alpha(self):
+        with (ROOT / "docs/sequence-pyramid-limits.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 45)
+        self.assertEqual({(int(r["depth"]), int(r["max_b"])) for r in rows},
+                         {(d, b) for d in (8, 10, 12) for b in range(2, 17)})
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 1035)
+        for r in rows:
+            count = int(r["max_b"])
+            self.assertEqual(int(r["interval"]), 2 * (count + 1))
+            self.assertEqual(int(r["frames"]), int(r["interval"]) + 3)
+            self.assertEqual((r["alpha"], r["cra"], int(r["rasl"])), ("1", "1", count))
+            self.assertGreater(int(r["reference_b"]), 0)
+            self.assertGreater(min(int(r["shift"]), int(r["alpha_shift"])), 0)
+            self.assertEqual((r["rust"], r["ffmpeg"]), ("exact", "exact"))
 
     def test_heic_closed_gop_sizes_and_lossless_high_depth_alpha(self):
         feature = next(r for r in self.tables["features"] if r.name == "HEIC B 帧写入")

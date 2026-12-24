@@ -28,7 +28,7 @@ mod in_place;
 mod mux;
 #[path = "../../native/sequence_encode.rs"]
 mod sequence_encode;
-pub use sequence_encode::{SequenceEncoder, SequenceEncodingOptions};
+pub use sequence_encode::{HevcGopOptions, SequenceEncoder, SequenceEncodingOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {

@@ -5,8 +5,10 @@ mod avif {
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
+        mode: &[String],
     ) -> Result<SequenceEncoder, codec::EncodeError> {
         assert_eq!(b, 0);
+        assert!(mode.is_empty());
         SequenceEncoder::new(options)
     }
 }
@@ -16,8 +18,29 @@ mod heic {
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
+        mode: &[String],
     ) -> Result<SequenceEncoder, codec::EncodeError> {
-        SequenceEncoder::with_b_frames(options, b)
+        if mode.is_empty() {
+            return SequenceEncoder::with_b_frames(options, b);
+        }
+        let flag = |i: usize| match mode[i].as_str() {
+            "1" => true,
+            "0" => false,
+            _ => panic!("expected 0 or 1"),
+        };
+        SequenceEncoder::with_gop(
+            options,
+            codec::HevcGopOptions {
+                b_frames: b,
+                open_gop: flag(0),
+                b_pyramid: flag(1),
+                ctts_version: if flag(2) {
+                    codec::CttsVersion::V1
+                } else {
+                    codec::CttsVersion::V0
+                },
+            },
+        )
     }
 }
 
@@ -25,9 +48,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if !matches!(
         (args.get(1).map(String::as_str), args.len()),
-        (Some("write"), 9 | 11)
+        (Some("write"), 9 | 11 | 14)
             | (Some("read"), 7 | 8)
-            | (Some("transcode"), 5 | 6)
+            | (Some("transcode"), 5 | 6 | 9)
             | (Some("cover"), 5)
     ) {
         return Err("expected read, write or transcode arguments from the interop driver".into());

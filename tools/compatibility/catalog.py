@@ -112,18 +112,18 @@ HEIC_TRACK = "docs/heic-reorder.zh-CN.md docs/heic-reorder.csv benchmarks/heic-p
 HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
 VISUAL_TRACK = AVIF_TRACK + " " + HEIC_TRACK
 VISUAL_SEQUENCE = AVIF_SEQUENCE + " " + HEIC_SEQUENCE
-SEQUENCE_COMPOSITION = "docs/sequence-composition.zh-CN.md docs/sequence-composition.csv docs/sequence-public-cover.csv benchmarks/sequence/composition.py crates/heif-core/src/pair.rs"
+SEQUENCE_COMPOSITION = "docs/sequence-open-gop.zh-CN.md docs/sequence-open-gop.csv benchmarks/sequence/open_gop.py benchmarks/sequence/build_diagnostic.py docs/sequence-composition.zh-CN.md docs/sequence-composition.csv docs/sequence-public-cover.csv benchmarks/sequence/composition.py crates/heif-core/src/pair.rs"
 SEQUENCE_ENCODE = SEQUENCE_COMPOSITION + " docs/sequence-encode.zh-CN.md docs/sequence-encode.csv docs/sequence-reencode.csv crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode.rs crates/native/sequence_encode_tests.rs crates/native/sequence.h crates/heif-avif/src/aom.c crates/heif-avif/src/encoder/mux.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/bridge.c crates/heif-heic/src/x265.c crates/heif-heic/src/encoder/mux.rs benchmarks/sequence/build.sh benchmarks/sequence/interop.py benchmarks/sequence/public.py benchmarks/sequence/reference.cc benchmarks/sequence/codec.rs"
 relate("context_set_sequence_timescale track_options_set_timescale context_set_number_of_sequence_repetitions",
        "SequenceEncodingOptions.timescale 为电影及所有轨道指定统一时基，plays 表示完整播放次数或无限循环", SEQUENCE_ENCODE)
 relate("sequence_encoding_options_alloc sequence_encoding_options_copy sequence_encoding_options_release",
        "SequenceEncodingOptions 支持 Default 和 Copy，生命周期由 Rust 管理，选项范围及默认值与上游有差异", SEQUENCE_ENCODE)
 relate("context_add_visual_sequence_track track_encode_sequence_image image_set_duration",
-       "两种 SequenceEncoder::push_frame 接收固定布局的原生平面、可选单色 Alpha 和正整数帧时长。首帧创建 pict 及可选 auxv。HEIC 可用 with_b_frames 指定连续 B 帧上限", SEQUENCE_ENCODE)
+       "两种 SequenceEncoder::push_frame 接收固定布局的原生平面、可选单色 Alpha 和正整数帧时长。首帧创建 pict 及可选 auxv。HEIC 可用 with_b_frames 指定连续 B 帧上限，with_gop 控制开放 GOP、参考 B 帧和偏移版本", SEQUENCE_ENCODE)
 relate("track_encode_end_of_sequence",
-       "SequenceEncoder::finish 排空 x265 或 libaom，核对每轨输出帧数和显示编号。HEIC 存在重排时按轨写有符号 ctts v1", SEQUENCE_ENCODE)
+       "SequenceEncoder::finish 排空 x265 或 libaom，核对每轨输出帧数和显示编号。HEIC 存在重排时按轨写有符号 ctts v1 或无符号 ctts v0 及补偿每轨起点的 elst", SEQUENCE_ENCODE)
 relate("raw_sequence_sample_set_data raw_sequence_sample_set_duration track_add_raw_sequence_sample",
-       "SequenceWriter::push_sample 和 push_alpha 写无重排样本。push_sample_at 与 push_alpha_at 接受解码顺序的 HEVC，按显示编号绑定时长。没有元数据样本对象", SEQUENCE_ENCODE)
+       "SequenceWriter::push_sample 和 push_alpha 写无重排样本。push_sample_at 与 push_alpha_at 接受解码顺序的 HEVC，按显示编号绑定时长。set_ctts_version 选择重排偏移格式。没有元数据样本对象", SEQUENCE_ENCODE)
 relate("track_add_reference_to_track",
        "SequenceWriter::finish 自动生成 Alpha 指向主轨的 auxl 引用，尚不能指定任意引用", SEQUENCE_ENCODE)
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "

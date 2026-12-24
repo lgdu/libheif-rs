@@ -6,6 +6,16 @@ use super::{
 };
 use crate::writer::Writer;
 
+/// Composition offset format for reordered HEVC tracks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CttsVersion {
+    /// Unsigned offsets with a compensating media start in the edit list.
+    V0,
+    /// Signed offsets relative to the original decode clock.
+    #[default]
+    V1,
+}
+
 /// Decoder configuration record, excluding its enclosing box header.
 #[derive(Clone, Copy)]
 pub enum SequenceConfig<'a> {
@@ -68,6 +78,7 @@ pub struct SequenceWriter {
     height: u16,
     scale: u32,
     plays: SequencePlays,
+    ctts: CttsVersion,
     color: Nclx,
     durations: Vec<u32>,
     picture: Vec<Chunk>,
@@ -99,11 +110,18 @@ impl SequenceWriter {
             height,
             scale: timescale,
             plays,
+            ctts: CttsVersion::default(),
             color,
             durations: Vec::new(),
             picture: Vec::new(),
             alpha: Vec::new(),
         })
+    }
+
+    /// Select the offset format for both tracks. Applied at finish. A track
+    /// without reordered samples omits `ctts` in either mode.
+    pub fn set_ctts_version(&mut self, version: CttsVersion) {
+        self.ctts = version;
     }
 
     /// Add an independent primary still before the first sample on either
@@ -228,6 +246,7 @@ impl SequenceWriter {
             scale: self.scale,
             media,
             length,
+            ctts: self.ctts,
             color: self.color,
             durations: &self.durations,
         };
@@ -310,6 +329,7 @@ struct Movie<'a> {
     scale: u32,
     media: u64,
     length: u64,
+    ctts: CttsVersion,
     color: Nclx,
     durations: &'a [u32],
 }
@@ -323,6 +343,7 @@ impl Movie<'_> {
         chunks: &[Chunk],
     ) -> Result<()> {
         let alpha = id == 2;
+        let (start, offsets) = composition_offsets(self.durations, chunks, config, self.ctts)?;
         let trak = out.start(b"trak");
         let tkhd = out.start(b"tkhd");
         clock(out, Some(id), self.scale, self.length);
@@ -333,13 +354,15 @@ impl Movie<'_> {
             &[u32::from(self.width) << 16, u32::from(self.height) << 16],
         );
         out.end(tkhd);
-        if self.length != self.media {
+        let repeat = self.length != self.media;
+        if repeat || start != 0 {
             let edts = out.start(b"edts");
             let elst = out.start(b"elst");
-            let wide = self.media >= u64::from(u32::MAX);
-            words(out, &[(u32::from(wide) << 24) | 1, 1]);
+            // Segment duration is unsigned, media_time is signed.
+            let wide = self.media >= u64::from(u32::MAX) || start > i32::MAX as u64;
+            words(out, &[(u32::from(wide) << 24) | u32::from(repeat), 1]);
             ticks(out, self.media, wide);
-            ticks(out, 0, wide);
+            ticks(out, start, wide);
             out.u32(65536);
             out.end(elst);
             out.end(edts);
@@ -372,7 +395,16 @@ impl Movie<'_> {
         out.end(dinf);
         let stbl = out.start(b"stbl");
         self.description(out, config, alpha);
-        sample_tables(out, self.durations, chunks, config)?;
+        timing_runs(out, b"stts", 0, self.durations);
+        if !offsets.is_empty() {
+            timing_runs(
+                out,
+                b"ctts",
+                u32::from(self.ctts == CttsVersion::V1),
+                &offsets,
+            );
+        }
+        sample_tables(out, chunks);
         for pos in [stbl, minf, mdia, trak] {
             out.end(pos);
         }
@@ -427,54 +459,73 @@ fn timing_runs(out: &mut Writer, kind: &[u8; 4], version: u32, values: &[u32]) {
     out.end(start);
 }
 
-fn sample_tables(
-    out: &mut Writer,
+// Decode slots use the input time grid on each track. The encoder can
+// return different permutations for colour and coverage, so derive the
+// minimum unsigned shift independently and undo it with that track's elst.
+fn composition_offsets(
     durations: &[u32],
     chunks: &[Chunk],
     config: SequenceConfig<'_>,
-) -> Result<()> {
-    let n = chunks.len() as u32;
-    // Decode slots follow the original time grid, not the order in which a
-    // particular encoder emitted the pictures. This keeps both tracks on one
-    // clock even when one encoder reorders more than the other.
-    timing_runs(out, b"stts", 0, durations);
+    version: CttsVersion,
+) -> Result<(u64, Vec<u32>)> {
     if chunks
         .iter()
         .enumerate()
-        .any(|(i, c)| i != c.display as usize)
+        .all(|(i, c)| i == c.display as usize)
     {
-        if !matches!(config, SequenceConfig::Heic(_)) {
-            return Err(Error::Unsupported("non-HEVC composition timing"));
-        }
-        let mut times = Vec::new();
-        let mut offsets = Vec::new();
-        times
-            .try_reserve_exact(chunks.len())
-            .map_err(|_| Error::Limit)?;
-        offsets
-            .try_reserve_exact(chunks.len())
-            .map_err(|_| Error::Limit)?;
-        let mut pts = 0i64;
-        for &duration in durations {
-            times.push(Some(pts));
-            pts += i64::from(duration);
-        }
-        let mut dts = 0i64;
-        for (chunk, &duration) in chunks.iter().zip(durations) {
-            let pts = times
-                .get_mut(chunk.display as usize)
-                .and_then(Option::take)
-                .ok_or(Error::Invalid("display index permutation"))?;
-            // Signed ctts v1 reserves INT_MIN for non-output HEVC pictures.
-            let offset = i32::try_from(pts - dts).map_err(|_| Error::Limit)?;
-            if offset == i32::MIN {
-                return Err(Error::Limit);
-            }
-            offsets.push(offset as u32);
-            dts += i64::from(duration);
-        }
-        timing_runs(out, b"ctts", 1, &offsets);
+        return Ok((0, Vec::new()));
     }
+    if !matches!(config, SequenceConfig::Heic(_)) {
+        return Err(Error::Unsupported("non-HEVC composition timing"));
+    }
+    let mut times = Vec::new();
+    let mut offsets = Vec::new();
+    times
+        .try_reserve_exact(chunks.len())
+        .map_err(|_| Error::Limit)?;
+    offsets
+        .try_reserve_exact(chunks.len())
+        .map_err(|_| Error::Limit)?;
+    // MAX_SAMPLES * u32::MAX fits in i64. Use -1 to mark consumed indices.
+    let mut end = 0i64;
+    for &duration in durations {
+        times.push(end);
+        end += i64::from(duration);
+    }
+    let invalid = Error::Invalid("display index permutation");
+    let mut shift = 0;
+    if version == CttsVersion::V0 {
+        for (chunk, &dts) in chunks.iter().zip(&times) {
+            let pts = times.get(chunk.display as usize).ok_or(invalid)?;
+            shift = shift.max(dts - pts);
+        }
+    }
+    let mut dts = 0i64;
+    for (chunk, &duration) in chunks.iter().zip(durations) {
+        let slot = times.get_mut(chunk.display as usize).ok_or(invalid)?;
+        let pts = std::mem::replace(slot, -1);
+        if pts < 0 {
+            return Err(invalid);
+        }
+        let delta = pts - dts + shift;
+        offsets.push(match version {
+            CttsVersion::V0 => u32::try_from(delta).map_err(|_| Error::Limit)?,
+            CttsVersion::V1 => {
+                // HEVC reserves INT_MIN for non-output pictures only in v1.
+                let offset = i32::try_from(delta).map_err(|_| Error::Limit)?;
+                if offset == i32::MIN {
+                    return Err(Error::Limit);
+                }
+                offset as u32
+            }
+        });
+        dts += i64::from(duration);
+    }
+    Ok((shift as u64, offsets))
+}
+
+fn sample_tables(out: &mut Writer, chunks: &[Chunk]) {
+    let n = chunks.len() as u32;
     let stsc = out.start(b"stsc");
     words(out, &[0, 1, 1, 1, 1]);
     out.end(stsc);
@@ -501,5 +552,4 @@ fn sample_tables(
         }
         out.end(stss);
     }
-    Ok(())
 }

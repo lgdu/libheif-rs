@@ -13,7 +13,7 @@ mod write;
 pub use edits::SequenceFrameTiming;
 pub use hevc::{HeicTrack, HevcEntry};
 pub use tracks::{SequencePlays, SequenceTrackKind};
-pub use write::{SequenceConfig, SequenceWriter};
+pub use write::{CttsVersion, SequenceConfig, SequenceWriter};
 
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;

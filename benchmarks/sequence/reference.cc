@@ -56,7 +56,7 @@ static auto get_encoder(heif_context* ctx, bool av1, int quality) {
 }
 
 static void encode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha,
-                   int interval, int plays, int quality, int b, int cover) {
+                   int interval, int plays, int quality, int b, int cover, bool open, bool pyramid) {
     if (cover) {
         auto still = get_encoder(ctx, av1, -1);
         heif_image* img = nullptr;
@@ -80,10 +80,10 @@ static void encode(heif_context* ctx, bool av1, const char* path, int depth, boo
         opts->gop_structure = heif_sequence_gop_structure_unrestricted;
         check(heif_encoder_set_parameter_string(enc, "x265:bframes", std::to_string(b).c_str()));
         check(heif_encoder_set_parameter_string(enc, "x265:b-adapt", "0"));
-        check(heif_encoder_set_parameter_string(enc, "x265:b-pyramid", "0"));
+        check(heif_encoder_set_parameter_string(enc, "x265:b-pyramid", pyramid ? "1" : "0"));
         if (depth == 8 && quality < 0)
             check(heif_encoder_set_parameter_string(enc, "x265:ctu", "32"));
-        check(heif_encoder_set_parameter_string(enc, "x265:open-gop", "0"));
+        check(heif_encoder_set_parameter_string(enc, "x265:open-gop", open ? "1" : "0"));
         check(heif_encoder_set_parameter_string(enc, "x265:scenecut", "0"));
     }
     opts->keyframe_distance_max = interval;
@@ -160,7 +160,7 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11)
+    if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
         throw std::runtime_error("expected read/write arguments");
     check(heif_init(nullptr));
     std::cin.exceptions(std::ios::badbit | std::ios::failbit);
@@ -172,9 +172,10 @@ int main(int argc, char** argv) try {
         bool alpha = argc > 5 && std::stoi(argv[5]);
         if (argc == 5 && std::string(argv[1]) == "cover")
             read_cover(ctx.get(), av1, argv[3], depth);
-        else if ((argc == 9 || argc == 11) && std::string(argv[1]) == "write")
+        else if ((argc == 9 || argc == 11 || argc == 13) && std::string(argv[1]) == "write")
             encode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), std::stoi(argv[7]),
-                   std::stoi(argv[8]), argc == 11 ? std::stoi(argv[9]) : 0, argc == 11 ? std::stoi(argv[10]) : 0);
+                   std::stoi(argv[8]), argc >= 11 ? std::stoi(argv[9]) : 0, argc >= 11 ? std::stoi(argv[10]) : 0,
+                   argc == 13 && std::stoi(argv[11]), argc == 13 && std::stoi(argv[12]));
         else if ((argc == 7 || argc == 8) && std::string(argv[1]) == "read")
             decode(ctx.get(), av1, argv[3], depth, alpha, std::stoi(argv[6]), argc == 8 ? std::stoi(argv[7]) : 0);
         else throw std::runtime_error("unknown action");

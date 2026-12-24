@@ -241,7 +241,7 @@ typedef struct {
     const x265_api *api;
     x265_param *params;
     x265_encoder *encoder;
-    uint32_t keyint, b_frames;
+    uint32_t keyint, b_frames, open_gop;
 } HevcSequence;
 
 void heif_rs_x265_sequence_close(HevcSequence *seq) {
@@ -261,13 +261,15 @@ static int sequence_packet(const x265_nal *nals, uint32_t n, SequencePacket *out
         if (nals[i].sizeBytes < 7 || nals[i].sizeBytes > (256u << 20) - out->size) return -1;
         out->size += nals[i].sizeBytes;
         if (nals[i].type == NAL_UNIT_CODED_SLICE_IDR_W_RADL ||
-            nals[i].type == NAL_UNIT_CODED_SLICE_IDR_N_LP) out->sync = 1;
+            nals[i].type == NAL_UNIT_CODED_SLICE_IDR_N_LP ||
+            nals[i].type == NAL_UNIT_CODED_SLICE_CRA) out->sync = 1;
     }
     return 1;
 }
 
 HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket *headers) {
-    if (!valid_sequence(s) || s->b_frames > 16 ||
+    if (!valid_sequence(s) || s->b_frames > 16 || (s->b_pyramid && s->b_frames < 2) ||
+        (s->open_gop && s->keyint == 1) ||
         (s->b_frames && s->b_frames + 2 > s->keyint)) return NULL;
     const x265_api *api = heif_rs_x265_api(s->depth, NULL);
     if (!api) return NULL;
@@ -276,6 +278,7 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     seq->api = api;
     seq->keyint = s->keyint;
     seq->b_frames = s->b_frames;
+    seq->open_gop = s->open_gop;
     x265_param *p = seq->params = api->param_alloc();
     lock_setup();
     if (!p || api->param_default_preset(p, "medium", NULL)) goto done;
@@ -298,12 +301,11 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     p->logLevel = X265_LOG_NONE;
     p->bAnnexB = 0;
     p->bRepeatHeaders = 0;
-    p->bOpenGOP = 0;
+    p->bOpenGOP = (int)s->open_gop;
     p->bframes = (int)s->b_frames;
     p->bFrameAdaptive = 0;
-    // Flat mini-GOPs keep max_num_reorder_pics at one. The libheif
-    // 1.23.7 libde265 plugin can lose frames when draining a B pyramid.
-    p->bBPyramid = 0;
+    // Keep flat B pictures as the default for readers with limited draining.
+    p->bBPyramid = (int)s->b_pyramid;
     p->lookaheadDepth = s->keyint == 1 ? 0 : p->bframes + 3;
     p->scenecutThreshold = 0;
     // keyint=1 makes x265 switch to its intra-only profile and repeat
@@ -365,8 +367,10 @@ int heif_rs_x265_sequence_push(HevcSequence *seq, const uint8_t *data, size_t si
         in.pts = index;
         // Let x265 close a short final mini-GOP with a reference picture.
         // Hard-coded B requests cannot predict the last input at push time.
-        in.sliceType = index % seq->keyint == 0 ? X265_TYPE_IDR :
-                       seq->b_frames ? X265_TYPE_AUTO : X265_TYPE_P;
+        if (index % seq->keyint == 0)
+            in.sliceType = index && seq->open_gop ? X265_TYPE_I : X265_TYPE_IDR;
+        else
+            in.sliceType = seq->b_frames ? X265_TYPE_AUTO : X265_TYPE_P;
         in.bitDepth = p->internalBitDepth;
         in.planes[0] = (void *)data;
         in.stride[0] = (int)stride;
