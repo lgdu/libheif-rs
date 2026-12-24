@@ -131,7 +131,7 @@ fn apple_rejects_misplaced_coverage_colour_masks_and_invalid_association() {
 }
 
 #[test]
-fn iso_crops_a_coded_alpha_plane_before_its_own_rotation() {
+fn iso_crops_a_coded_alpha_plane_before_or_after_its_own_rotation() {
     use heif_heic::{decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_threads};
     let tiles = base();
     let maps = [mono(64, 64, 0), mono(64, 64, 1)];
@@ -167,10 +167,21 @@ fn iso_crops_a_coded_alpha_plane_before_its_own_rotation() {
         .unwrap()
         + ipma;
     file.swap(crop, crop + 1);
+    // The old 224×160 aperture cannot produce a matching mask once the
+    // input axes have swapped. Validate the resulting display dimensions.
     assert_eq!(
         decode_iso_hdr_rgba(&file).unwrap_err(),
-        DecodeError::Container(heif_core::ItemError::Unsupported("crop after orientation"))
+        DecodeError::Unsupported("alpha dimensions or sampling")
     );
+    // A centred 160×224 crop after rotation selects exactly the same samples.
+    let clap = file.windows(4).position(|v| v == b"clap").unwrap() + 4;
+    file[clap..clap + 4].copy_from_slice(&160u32.to_be_bytes());
+    file[clap + 8..clap + 12].copy_from_slice(&224u32.to_be_bytes());
+    for threads in [1, 4] {
+        let after = decode_iso_hdr_rgba_with_threads(&file, threads).unwrap();
+        assert_eq!((after.width, after.height), (160, 224));
+        assert_eq!(after.rgba16_le, hdr.rgba16_le);
+    }
 }
 
 /// Export only synthetic pictures for the external C API comparison. For a
