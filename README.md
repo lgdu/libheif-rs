@@ -626,6 +626,18 @@ benchmarks/libheif/build.sh
 python3 benchmarks/libheif/run.py --synthetic 320x240 --warmup 0 --runs 1
 ```
 
+For [public HEIC regression tests](docs/heic-public.zh-CN.md), build the
+reference above, then run the following from the repository root. The
+first run verifies each download against a pinned SHA-256. Omit
+`--download` to run offline or use `--source libheif` to test only the
+five inputs already included in the release. `--check` detects changes
+to the baseline, which includes known rejections and rounding differences.
+
+```sh
+bash benchmarks/heic-public/build.sh
+python3 benchmarks/heic-public/replay.py --download --check
+```
+
 For a local directory containing both HEIC and AVIF files, run `python3 benchmarks/libheif/run.py --corpus /path/to/images`. Use `--case heic-decode` for a single operation. Use opaque still images within the format limits above. By default, each operation reports libheif self time, peak working heap and total peak heap. The [working heap comparison](docs/working-memory.zh-CN.md) excludes visible output pixels or the final encoded file while their storage is live. It counts padding, unused capacity and temporary copies. Native codec execution and private memory are excluded. Timing and heap accounting use separate processes. Results stay in `bench-results/`. CI uses generated images only. See the [benchmark guide](docs/benchmarks.zh-CN.md) for RGB inputs, measurement boundaries and the JSON fields.
 
 For paired decode comparisons, select the decoder with `--case`. Omitting it preserves the original AVIF default. The controller verifies RGB8, visible native planes (Y8/Y10/Y12, I420/I010/I012, I422/I210/I212 or I444/I410/I412) and NCLX before measuring both implementations on the same compressed file. The reference and Rust worker must load the same codec version.
@@ -705,6 +717,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [通用网格与随机访问](docs/grid.zh-CN.md)记录 HEIC、AVIF 双向回读与 11 份官方网格的逐块结果。[纯色与棋盘格合成](docs/background.zh-CN.md)对照原版 RGB 运算和公开解码路径。
 
 [透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
+
+[公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图分别核对 8 位和宽通道输出，另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 

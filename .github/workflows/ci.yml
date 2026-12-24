@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +55,14 @@ jobs:
             libaom-dev libdav1d-dev libde265-dev libx265-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
+      - name: Check public HEIC samples against the pinned upstream release
+        run: |
+          bash benchmarks/heic-public/build.sh
+          python3 -m unittest discover -s benchmarks/heic-public -v
+          python3 benchmarks/heic-public/replay.py --source libheif --check
+      - name: Replay all public HEIC sources on manual runs
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 benchmarks/heic-public/replay.py --download --check
       - name: Check the compatibility matrix and reference exports
         run: |
           python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
