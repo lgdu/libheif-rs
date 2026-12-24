@@ -123,12 +123,13 @@ fn run() -> Result<ExitCode> {
     };
     let threads = match threads.to_str() {
         Some("1") => 1,
+        Some("2") => 2,
         Some("4") => 4,
-        _ => return Err("expected 1 or 4 threads".into()),
+        _ => return Err("expected 1, 2 or 4 threads".into()),
     };
     let Some(
-        mode
-        @ ("info" | "rgb8" | "rgba8" | "wide" | "wide-alpha" | "packets" | "sequence" | "seek"),
+        mode @ ("info" | "time-rgb8" | "rgb8" | "rgba8" | "wide" | "wide-alpha" | "packets"
+        | "sequence" | "seek"),
     ) = mode.to_str()
     else {
         return Err("unknown output mode".into());
@@ -137,6 +138,13 @@ fn run() -> Result<ExitCode> {
         return Err("expected a regular file".into());
     }
     let data = fs::read(file)?;
+    if mode == "time-rgb8" {
+        let start = std::time::Instant::now();
+        let image = heif_heic::decode_with_threads(&data, threads)?;
+        let ns = start.elapsed().as_nanos();
+        println!("{} {} {} {ns}", image.width, image.height, image.rgb.len());
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(mode, "packets" | "sequence" | "seek") {
         if mode == "seek" {
             let mut out = io::stdout().lock();

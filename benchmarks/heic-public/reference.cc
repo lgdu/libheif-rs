@@ -4,14 +4,17 @@
 #include <libheif/heif_items.h>
 #include <libheif/heif_sequences.h>
 
+#include <chrono>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct Rejected : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -111,19 +114,33 @@ static void sequence(heif_context* ctx, int threads, bool packets) {
 }
 
 static void run(const char* file, int threads, std::string_view mode) {
+    const bool timed = mode == "time-rgb8";
+    const bool benchmark = timed || mode == "check-rgb8";
     heif_chroma chroma;
     const bool animation = mode == "sequence" || mode == "packets";
     if (animation || mode == "info") chroma = heif_chroma_undefined;
-    else if (mode == "rgb8") chroma = heif_chroma_interleaved_RGB;
+    else if (mode == "rgb8" || benchmark) chroma = heif_chroma_interleaved_RGB;
     else if (mode == "rgba8") chroma = heif_chroma_interleaved_RGBA;
     else if (mode == "wide") chroma = heif_chroma_interleaved_RRGGBB_LE;
     else if (mode == "wide-alpha") chroma = heif_chroma_interleaved_RRGGBBAA_LE;
     else throw std::runtime_error("unknown output mode");
 
     if (!std::filesystem::is_regular_file(file)) throw std::runtime_error("expected a regular file");
+    // Both benchmark workers start with resident bytes.
+    std::vector<char> bytes;
+    if (benchmark) {
+        std::ifstream input(file, std::ios::binary | std::ios::ate);
+        const auto length = input.tellg();
+        if (length <= 0) throw std::runtime_error("cannot size input");
+        bytes.resize(static_cast<size_t>(length));
+        if (!input.seekg(0).read(bytes.data(), length)) throw std::runtime_error("short input");
+    }
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
     auto ctx = own(heif_context_alloc(), heif_context_free);
     heif_context_set_max_decoding_threads(ctx.get(), threads == 1 ? 0 : threads);
-    check(heif_context_read_from_file(ctx.get(), file, nullptr));
+    if (bytes.empty()) check(heif_context_read_from_file(ctx.get(), file, nullptr));
+    else check(heif_context_read_from_memory_without_copy(ctx.get(), bytes.data(), bytes.size(), nullptr));
     if (animation) return sequence(ctx.get(), threads, mode == "packets");
     heif_image_handle* handle = nullptr;
     check(heif_context_get_primary_image_handle(ctx.get(), &handle));
@@ -135,7 +152,7 @@ static void run(const char* file, int threads, std::string_view mode) {
     // the decoder from the filename or primary brand.
     const bool av1 = type == heif_item_type_av01;
     const char* decoder = av1 ? "dav1d" : "libde265";
-    require_decoder(av1 ? heif_compression_AV1 : heif_compression_HEVC, decoder);
+    if (!timed) require_decoder(av1 ? heif_compression_AV1 : heif_compression_HEVC, decoder);
     const int w = heif_image_handle_get_width(handle), h = heif_image_handle_get_height(handle);
     if (mode == "info") {
         std::cout << w << ' ' << h << ' ' << heif_image_handle_get_luma_bits_per_pixel(handle)
@@ -154,20 +171,28 @@ static void run(const char* file, int threads, std::string_view mode) {
     const auto channel = heif_channel_interleaved;
     size_t stride = 0;
     const auto* plane = heif_image_get_plane_readonly2(img, channel, &stride);
+    const auto elapsed = Clock::now() - start;
     const bool wide = mode == "wide" || mode == "wide-alpha";
     const int channels = (mode == "rgba8" || mode == "wide-alpha") ? 4 : 3;
     const size_t row = size_t(w) * channels * (wide ? 2 : 1);
     if (!plane || w <= 0 || h <= 0 || stride < row || heif_image_get_chroma_format(img) != chroma ||
         heif_image_get_width(img, channel) != w || heif_image_get_height(img, channel) != h)
         throw std::runtime_error("unexpected decoded plane layout");
+    if (timed) {
+        if (av1 || heif_image_get_bits_per_pixel_range(img, channel) != 8)
+            throw std::runtime_error("expected HEIC RGB8");
+        std::cout << w << ' ' << h << ' ' << row * h << ' '
+                  << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << '\n';
+        return;
+    }
     std::cout << w << ' ' << h << ' ' << heif_image_get_bits_per_pixel_range(img, channel) << '\n';
     for (int y = 0; y < h; ++y)
         std::cout.write(reinterpret_cast<const char*>(plane + y * stride), row);
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 4 || (std::strcmp(argv[2], "1") && std::strcmp(argv[2], "4")))
-        throw std::runtime_error("expected file, threads (1 or 4), mode");
+    if (argc != 4 || (std::strcmp(argv[2], "1") && std::strcmp(argv[2], "2") && std::strcmp(argv[2], "4")))
+        throw std::runtime_error("expected file, threads (1, 2 or 4), mode");
     if (std::strcmp(heif_get_version(), "1.23.7") || heif_get_version_number() != LIBHEIF_NUMERIC_VERSION)
         throw std::runtime_error("expected libheif 1.23.7");
     if (heif_init(nullptr).code != heif_error_Ok)
