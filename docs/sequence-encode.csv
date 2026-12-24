@@ -1,0 +1,97 @@
+codec,writer,reader,depth,alpha,quality,keyint,plays,frames,media_ticks,sync_zero_based,threads,timing,plane_bytes,lossless_source,rust_seeks,replayed_frames
+heic,rust,reference,8,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,8,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,8,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,8,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,8,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,8,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,8,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,8,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,8,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,8,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,8,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,8,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,8,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,8,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,8,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,8,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,rust,reference,8,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,8,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,8,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,8,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,8,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,8,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,8,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,8,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,8,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,8,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,8,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,8,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,8,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,8,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,8,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,8,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,rust,reference,10,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,10,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,10,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,10,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,10,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,10,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,10,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,10,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,10,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,10,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,10,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,10,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,10,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,10,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,10,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,10,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,rust,reference,10,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,10,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,10,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,10,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,10,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,10,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,10,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,10,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,10,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,10,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,10,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,10,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,10,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,10,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,10,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,10,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,rust,reference,12,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,12,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,12,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,12,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,12,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,12,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,12,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,12,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,12,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,12,0,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,12,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,12,0,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,12,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,12,0,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,12,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,12,0,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,rust,reference,12,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,reference,rust,12,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+heic,rust,reference,12,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,reference,rust,12,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+heic,rust,reference,12,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,reference,rust,12,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+heic,rust,reference,12,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+heic,reference,rust,12,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,rust,reference,12,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,reference,rust,12,1,lossless,1,1,9,334,0 1 2 3 4 5 6 7 8,1 4,exact,exact,exact,36,0
+avif,rust,reference,12,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,reference,rust,12,1,lossless,3,2,9,334,0 3 6,1 4,exact,exact,exact,36,18
+avif,rust,reference,12,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,reference,rust,12,1,lossless,4,infinite,9,334,0 4 8,1 4,exact,exact,exact,36,18
+avif,rust,reference,12,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0
+avif,reference,rust,12,1,75,3,1,9,334,0 3 6,1 4,exact,exact,n/a,36,0

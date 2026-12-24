@@ -26,6 +26,52 @@ static unsigned iq_level(unsigned q) {
 // subsampling flags, but only the Y plane exists.
 enum { MONO = 0, I420 = 1, I422 = 2, I444 = 3 };
 
+static int wrap_image(aom_image_t *image, const uint8_t *pixels, size_t size, unsigned w, unsigned h,
+                      unsigned depth, unsigned chroma, Timing *timing) {
+    (void)timing;
+    // The pointers in aom_image_t are mutable, but aom_codec_encode reads
+    // the samples with denoising disabled (default). All lengths are bytes.
+    const int high = depth > 8;
+    const aom_img_fmt_t fmt = chroma == I444 ? (high ? AOM_IMG_FMT_I44416 : AOM_IMG_FMT_I444) :
+                              chroma == I422 ? (high ? AOM_IMG_FMT_I42216 : AOM_IMG_FMT_I422) :
+                                               (high ? AOM_IMG_FMT_I42016 : AOM_IMG_FMT_I420);
+    const unsigned sx = chroma != I444, sy = chroma <= I420;
+    const size_t bytes = high ? 2u : 1u;
+    const size_t uv_stride = chroma == MONO ? 0 : ((w + sx) >> sx) * bytes;
+    const size_t uv_len = uv_stride * ((h + sy) >> sy);
+    const size_t y_len = w * bytes * h;
+    if (chroma == MONO || (((w & sx) || (h & sy)) && size == y_len + 2 * uv_len)) {
+        // aom_img_wrap always forms three plane pointers and rounds each
+        // subsampled luma dimension to even. Neither assumption is safe for
+        // tight odd-sized planes or a Y-only buffer. Use a public descriptor.
+        if (size != y_len + 2 * uv_len) return -1;
+        *image = (aom_image_t){
+            .fmt = fmt, .monochrome = chroma == MONO,
+            .w = w, .h = h, .bit_depth = high ? 16 : 8,
+            .d_w = w, .d_h = h, .r_w = w, .r_h = h,
+            .x_chroma_shift = sx, .y_chroma_shift = sy,
+            .planes = { (uint8_t *)pixels,
+                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len,
+                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len + uv_len },
+            .stride = { (int)(w * bytes), (int)uv_stride, (int)uv_stride },
+            .sz = size, .bps = (chroma == I444 ? 24 : chroma == I422 ? 16 : 12) * (int)bytes,
+        };
+    } else {
+        // Even subsampled planes or padded I420 from RGB8 conversion.
+        const size_t stride = uv_stride << sx;
+        const size_t stored_y = uv_len << (sx + sy);
+        if (size != stored_y + 2 * uv_len) return -1;
+        aom_image_t *wrapped;
+        NATIVE(wrapped = aom_img_wrap(image, fmt, w, h, 1, (uint8_t *)pixels));
+        if (!wrapped || image->stride[0] != (int)stride || image->stride[1] != (int)uv_stride ||
+            image->stride[2] != (int)uv_stride || image->planes[0] != pixels ||
+            image->planes[1] != pixels + stored_y || image->planes[2] != pixels + stored_y + uv_len)
+            return -1;
+    }
+
+    return 0;
+}
+
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
                 unsigned threads, unsigned depth, unsigned chroma, unsigned hdr_transfer, int identity, int alpha, int lossless,
                 void (*packet)(void *, const uint8_t *, size_t),
@@ -69,45 +115,8 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     cfg.rc_min_quantizer = 0;
     cfg.rc_max_quantizer = lossless ? 0 : 63;
 
-    // The pointers in aom_image_t are mutable, but aom_codec_encode reads
-    // the samples with denoising disabled (default). All lengths are bytes.
     aom_image_t image;
-    const aom_img_fmt_t fmt = chroma == I444 ? (high ? AOM_IMG_FMT_I44416 : AOM_IMG_FMT_I444) :
-                              chroma == I422 ? (high ? AOM_IMG_FMT_I42216 : AOM_IMG_FMT_I422) :
-                                               (high ? AOM_IMG_FMT_I42016 : AOM_IMG_FMT_I420);
-    const unsigned sx = chroma != I444, sy = chroma <= I420;
-    const size_t bytes = high ? 2u : 1u;
-    const size_t uv_stride = chroma == MONO ? 0 : ((w + sx) >> sx) * bytes;
-    const size_t uv_len = uv_stride * ((h + sy) >> sy);
-    const size_t y_len = w * bytes * h;
-    if (chroma == MONO || (((w & sx) || (h & sy)) && size == y_len + 2 * uv_len)) {
-        // aom_img_wrap always forms three plane pointers and rounds each
-        // subsampled luma dimension to even. Neither assumption is safe for
-        // tight odd-sized planes or a Y-only buffer. Use a public descriptor.
-        if (size != y_len + 2 * uv_len) return -1;
-        image = (aom_image_t){
-            .fmt = fmt, .monochrome = chroma == MONO,
-            .w = w, .h = h, .bit_depth = high ? 16 : 8,
-            .d_w = w, .d_h = h, .r_w = w, .r_h = h,
-            .x_chroma_shift = sx, .y_chroma_shift = sy,
-            .planes = { (uint8_t *)pixels,
-                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len,
-                        chroma == MONO ? NULL : (uint8_t *)pixels + y_len + uv_len },
-            .stride = { (int)(w * bytes), (int)uv_stride, (int)uv_stride },
-            .sz = size, .bps = (chroma == I422 ? 16 : 12) * (int)bytes,
-        };
-    } else {
-        // The RGB8 lossy conversion already supplies padded I420.
-        const size_t stride = uv_stride << sx;
-        const size_t stored_y = uv_len << (sx + sy);
-        if (size != stored_y + 2 * uv_len) return -1;
-        aom_image_t *wrapped;
-        NATIVE(wrapped = aom_img_wrap(&image, fmt, w, h, 1, (uint8_t *)pixels));
-        if (!wrapped || image.stride[0] != (int)stride || image.stride[1] != (int)uv_stride ||
-            image.stride[2] != (int)uv_stride || image.planes[0] != pixels ||
-            image.planes[1] != pixels + stored_y || image.planes[2] != pixels + stored_y + uv_len)
-            return -1;
-    }
+    if (wrap_image(&image, pixels, size, w, h, depth, chroma, timing)) return -1;
 
     aom_codec_ctx_t ctx = {0};
     NATIVE(error = aom_codec_enc_init(&ctx, iface, &cfg, high ? AOM_CODEC_USE_HIGHBITDEPTH : 0));
@@ -167,4 +176,91 @@ done:
         NATIVE(closed = aom_codec_destroy(&ctx));
         return error || closed ? -1 : 0;
     }
+}
+
+#include "sequence.h"
+
+typedef struct {
+    aom_codec_ctx_t ctx;
+    SequenceConfig config;
+    aom_codec_iter_t iter;
+} Av1Sequence;
+
+void heif_rs_aom_sequence_close(Av1Sequence *seq) {
+    aom_codec_destroy(&seq->ctx);
+    free(seq);
+}
+
+Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *headers) {
+    (void)headers; // av1C is derived from the first in-band sequence header.
+    if (!valid_sequence(s)) return NULL;
+    if (aom_codec_version() == 0x030600 &&
+        (s->width > 16384 || s->height > 8704 || s->width*s->height > 8192*4352)) return NULL;
+    aom_codec_iface_t *iface = aom_codec_av1_cx();
+    if (s->depth > 8 && !(aom_codec_get_caps(iface) & AOM_CODEC_CAP_HIGHBITDEPTH)) return NULL;
+    aom_codec_enc_cfg_t cfg;
+    if (aom_codec_enc_config_default(iface, &cfg, AOM_USAGE_GOOD_QUALITY)) return NULL;
+    cfg.g_w = s->width;
+    cfg.g_h = s->height;
+    cfg.g_profile = s->depth == 12 || s->chroma == I422 ? 2 : s->chroma == I444 ? 1 : 0;
+    cfg.g_bit_depth = (aom_bit_depth_t)s->depth;
+    cfg.g_input_bit_depth = s->depth;
+    cfg.monochrome = s->chroma == MONO;
+    cfg.g_threads = s->threads;
+    cfg.g_lag_in_frames = 0;
+    cfg.g_timebase = (aom_rational_t){1, 25};
+    cfg.rc_end_usage = AOM_Q;
+    cfg.rc_min_quantizer = 0;
+    cfg.rc_max_quantizer = s->lossless ? 0 : 63;
+    cfg.kf_mode = AOM_KF_DISABLED;
+    cfg.kf_min_dist = 0;
+    cfg.kf_max_dist = s->keyint == 1 ? 0 : s->keyint;
+    Av1Sequence *seq = calloc(1, sizeof(*seq));
+    if (!seq) return NULL;
+    seq->config = *s;
+    aom_codec_ctx_t *c = &seq->ctx;
+    if (aom_codec_enc_init(c, iface, &cfg, s->depth > 8 ? AOM_CODEC_USE_HIGHBITDEPTH : 0)) {
+        free(seq);
+        return NULL;
+    }
+    unsigned cq = ((100 - s->quality) * 63 + 50) / 100;
+    if (aom_codec_control(c, AOME_SET_CPUUSED, 6) ||
+        aom_codec_control(c, AOME_SET_CQ_LEVEL, cq) ||
+        aom_codec_control(c, AV1E_SET_LOSSLESS, s->lossless) ||
+        aom_codec_control(c, AV1E_SET_COLOR_RANGE, (int)s->full_range) ||
+        aom_codec_control(c, AV1E_SET_COLOR_PRIMARIES, (int)s->primaries) ||
+        aom_codec_control(c, AV1E_SET_TRANSFER_CHARACTERISTICS, (int)s->transfer) ||
+        aom_codec_control(c, AV1E_SET_MATRIX_COEFFICIENTS, (int)s->matrix)) {
+        heif_rs_aom_sequence_close(seq);
+        return NULL;
+    }
+    return seq;
+}
+
+static const aom_codec_cx_pkt_t *next_frame(Av1Sequence *seq) {
+    const aom_codec_cx_pkt_t *pkt;
+    while ((pkt = aom_codec_get_cx_data(&seq->ctx, &seq->iter))) {
+        if (pkt->kind == AOM_CODEC_CX_FRAME_PKT) return pkt;
+    }
+    return NULL;
+}
+
+int heif_rs_aom_sequence_push(Av1Sequence *seq, const uint8_t *data, size_t size,
+                              int64_t index, SequencePacket *out) {
+    // Zero lag, one spatial layer and no frame dropping. Never silently
+    // discard a second packet if these constraints change.
+    if (seq->iter && next_frame(seq)) return -1;
+    const SequenceConfig *s = &seq->config;
+    aom_image_t img;
+    if (data && ((s->depth > 8 && ((uintptr_t)data & 1)) ||
+        wrap_image(&img, data, size, s->width, s->height, s->depth, s->chroma, NULL))) return -1;
+    if (aom_codec_encode(&seq->ctx, data ? &img : NULL, index, data ? 1 : 0, 0)) return -1;
+    seq->iter = NULL;
+    const aom_codec_cx_pkt_t *pkt = next_frame(seq);
+    if (!pkt) return 0;
+    out->index = pkt->data.frame.pts;
+    out->sync = !!(pkt->data.frame.flags & AOM_FRAME_IS_KEY);
+    out->size = pkt->data.frame.sz;
+    out->data = pkt->data.frame.buf;
+    return 1;
 }

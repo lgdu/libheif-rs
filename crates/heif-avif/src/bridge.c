@@ -32,6 +32,17 @@ int heif_rs_still_422p12(const uint8_t *bytes, size_t size, unsigned width, unsi
            (unsigned)seq.max_width == width && (unsigned)seq.max_height == height;
 }
 
+// Confirm the first in-band sequence header before repairing libheif's
+// provisional monochrome track flags. Per-picture checks still apply.
+int heif_rs_sequence_mono(const uint8_t *bytes, size_t size, unsigned width, unsigned height,
+                          int profile, int depth) {
+    Dav1dSequenceHeader seq;
+    return !dav1d_parse_sequence_header(&seq, bytes, size) &&
+           !seq.still_picture && seq.profile == profile && 8 + 2*seq.hbd == depth &&
+           seq.monochrome && seq.layout == DAV1D_PIXEL_LAYOUT_I400 && seq.ss_hor && seq.ss_ver &&
+           (unsigned)seq.max_width == width && (unsigned)seq.max_height == height;
+}
+
 // Full sequence headers may leave still_picture unset. A progressive
 // image can use inter prediction from a lower spatial layer in the same
 // temporal unit. Never accept a partial packet ending at a lower layer.

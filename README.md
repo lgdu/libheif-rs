@@ -3,8 +3,8 @@
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
 [Quick start](#try-it) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
 
-**A Rust implementation of HEIF for HEIC and AVIF.** Read and write still images,
-decode animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
+**A Rust implementation of HEIF for HEIC and AVIF.** Read and write still images
+and animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
 the container, tile scheduling and pixel transforms. Codec libraries handle the bitstreams.
 
 Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility matrix](docs/compatibility.zh-CN.md)
@@ -491,7 +491,7 @@ See [the 24-frame comparison](docs/heic-sequence.zh-CN.md),
 [eight public seek tests](docs/heic-seek.zh-CN.md) and
 [the reorder and drain checks](docs/heic-reorder.zh-CN.md) for open GOPs,
 clipped edits, independent track order and differences from libheif.
-Sequence encoding remains unsupported.
+For sequence writing, see [Encode a HEIC or AVIF animation](#encode-a-heic-or-avif-animation).
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
@@ -687,6 +687,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Use `encode_with_threads(rgb, width, height, quality, threads)` to set the thread budget. Quality ranges from 0 through 100. Chroma subsampling can change RGB pixels even at 100.
 
+## Encode a HEIC or AVIF animation
+
+Enable the `encode` feature on `heif_avif` or `heif_heic`. Each track keeps
+its own codec state. Submit `PlanarImage` frames in display order and call
+`finish` to drain delayed frames and write the movie index.
+
+```rust
+use heif_avif::{EncodeError, PlanarImage, SequenceEncoder, SequenceEncodingOptions, SequencePlays};
+
+fn animation(a: &PlanarImage, b: &PlanarImage) -> Result<Vec<u8>, EncodeError> {
+    let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
+        timescale: 1_000,
+        plays: SequencePlays::Finite(2),
+        keyframe_interval: 12,
+        ..Default::default()
+    })?;
+    encoder.push_frame(a, None, 40)?;
+    encoder.push_frame(b, None, 80)?;
+    encoder.finish()
+}
+```
+
+For HEIC, change the import to `heif_heic`. With this clock the two frames
+last 40 and 80 ms and the full animation plays twice. Pass `Some(&mask)`
+on every frame for straight, monochrome alpha. Its bit depth may differ
+from the picture's. Dimensions and each track's format must stay fixed.
+Use `keyframe_interval: 1` for independent frames. The output is a sequence
+without a still cover. Use `SequenceDecoder` to read it.
+
+[Two-way libheif checks](docs/sequence-encode.zh-CN.md) cover 96 files,
+including variable durations and loops. [Public re-encodes](docs/sequence-reencode.csv)
+also reproduce 167 source frames losslessly.
+
 ## Encode monochrome, planar YUV or lossless RGB8
 
 Enable `encode` on either codec crate. Use an encoder build that supports the selected bit depth. Both codecs default to one thread. The `_with_threads` variants of the RGB8, lossless, native plane, wide decode, borrowed and reusable buffer APIs accept budgets of 1–64.
@@ -866,6 +899,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [透明 HDR 与预乘增益图](docs/gain-alpha.zh-CN.md)说明两种格式的 ISO 编码、HEIC 的 Apple 与 ISO 解码、原版对照和 libavif 的同位深限制。
 
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
+
+[HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)通过 `SequenceEncoder` 写入变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。与原版双向互读 96 份文件共 864 帧。另将 3 段公开动画的 167 帧无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
 
 [HEIC 动画逐帧对照](docs/heic-sequence.zh-CN.md)单独验证公开样本的 24 帧。Rust、libheif 和 FFmpeg 的压缩样本、帧时长和原生 YUV 均一致。[HEIC 随机跳转](docs/heic-seek.zh-CN.md)覆盖 8 份公开动画的 550 个位置，另用 3 份自制流核对颜色、Alpha、深度的共同起点与异常回退。
 

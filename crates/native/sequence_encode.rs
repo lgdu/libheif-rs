@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Low-delay AV1/HEVC tracks. Native contexts own prediction state, Rust
+//! owns all timing, layout checks, sample descriptions and BMFF output.
+use super::{EncodeError, mux};
+use crate::{EncodeMode, Format, PlanarImage};
+use heif_core::{ItemError, Nclx, SequenceConfig, SequencePlays, SequenceWriter};
+use heif_pixels::{PixelError, prepare_planar};
+use std::{
+    borrow::Cow,
+    ffi::c_void,
+    ptr::{self, NonNull},
+};
+
+/// Encoding settings shared by all frames of a sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SequenceEncodingOptions {
+    /// Ticks per second for movie, picture and optional Alpha track.
+    pub timescale: u32,
+    /// Total presentations, including the first. Never duplicates pixels.
+    pub plays: SequencePlays,
+    pub color: EncodeMode,
+    pub alpha: EncodeMode,
+    /// Maximum keyframe spacing. Use 1 for independently coded frames.
+    pub keyframe_interval: u32,
+    /// Thread budget per encoder, from 1 through 64.
+    pub threads: u32,
+}
+
+impl Default for SequenceEncodingOptions {
+    fn default() -> Self {
+        Self {
+            timescale: 1000,
+            plays: SequencePlays::Finite(1),
+            color: EncodeMode::Lossy(80),
+            alpha: EncodeMode::Lossless,
+            keyframe_interval: 30,
+            threads: 1,
+        }
+    }
+}
+
+/// Encode one non-fragmented image sequence with optional straight Alpha.
+/// The first frame fixes dimensions, per-track format and color signaling.
+/// Subsequent calls need only keep their input alive during `push_frame`.
+/// A native coding error terminates this encoder. Layout errors can be fixed
+/// and resubmitted. Call `finish` even for single-frame sequences.
+///
+/// HEVC requires sides of at least 16 and complete chroma groups. AV1 also
+/// accepts odd dimensions. Output contains tracks only, without a still item.
+pub struct SequenceEncoder {
+    options: SequenceEncodingOptions,
+    state: Option<State>,
+    failed: bool,
+}
+
+struct State {
+    writer: SequenceWriter,
+    picture: Track,
+    alpha: Option<Track>,
+    durations: Vec<u32>,
+}
+
+impl SequenceEncoder {
+    /// Validate the settings before opening either codec.
+    pub fn new(options: SequenceEncodingOptions) -> Result<Self, EncodeError> {
+        use EncodeError::Invalid;
+        if options.timescale == 0 || options.plays == SequencePlays::Finite(0) {
+            return Err(Invalid("sequence clock or plays"));
+        }
+        if !(1..=64).contains(&options.threads) {
+            return Err(Invalid("thread count"));
+        }
+        if !(1..=1_000_000).contains(&options.keyframe_interval) {
+            return Err(Invalid("keyframe interval"));
+        }
+        if [options.color, options.alpha]
+            .iter()
+            .any(|m| matches!(m, EncodeMode::Lossy(101..)))
+        {
+            return Err(Invalid("quality"));
+        }
+        Ok(Self {
+            options,
+            state: None,
+            failed: false,
+        })
+    }
+
+    /// Submit tightly packed native planes in display order. Duration must
+    /// be at least one tick. Alpha is optional I400 at its own fixed depth.
+    /// No color conversion, premultiplication or implicit rescaling is applied.
+    pub fn push_frame(
+        &mut self,
+        image: &PlanarImage,
+        alpha: Option<&PlanarImage>,
+        duration: u32,
+    ) -> Result<(), EncodeError> {
+        use EncodeError::Invalid;
+        if self.failed {
+            return Err(EncodeError::Codec);
+        }
+        if duration == 0 {
+            return Err(Invalid("frame duration"));
+        }
+        let layout = Layout::new(image, false)?;
+        let coverage = alpha.map(|a| Layout::new(a, true)).transpose()?;
+        if coverage.is_some_and(|a| (a.width, a.height) != (layout.width, layout.height)) {
+            return Err(Invalid("Alpha dimensions"));
+        }
+        if let Some(s) = &self.state {
+            if s.picture.layout != layout || s.alpha.as_ref().map(|a| a.layout) != coverage {
+                return Err(Invalid("sequence layout change"));
+            }
+            if s.durations.len() >= 1_000_000 {
+                return Err(EncodeError::Limit);
+            }
+        }
+        // Validate both buffers before either encoder can advance.
+        let pixels = prepare(image)?;
+        let mask = alpha.map(prepare).transpose()?;
+        if self.state.is_none() {
+            self.state = Some(State {
+                writer: SequenceWriter::new(
+                    layout.width as u16,
+                    layout.height as u16,
+                    self.options.timescale,
+                    self.options.plays,
+                    layout.color,
+                )
+                .map_err(container)?,
+                picture: Track::new(layout, self.options, false, duration)?,
+                alpha: coverage
+                    .map(|a| Track::new(a, self.options, true, duration))
+                    .transpose()?,
+                durations: Vec::new(),
+            });
+        }
+        let state = self.state.as_mut().unwrap();
+        state
+            .durations
+            .try_reserve(1)
+            .map_err(|_| EncodeError::Limit)?;
+        state.durations.push(duration);
+        self.failed = true;
+        state
+            .picture
+            .send(Some(&pixels), &state.durations, &mut state.writer)?;
+        if let (Some(track), Some(bytes)) = (&mut state.alpha, mask) {
+            track.send(Some(&bytes), &state.durations, &mut state.writer)?;
+        }
+        self.failed = false;
+        Ok(())
+    }
+
+    /// Drain every track, verify one display sample per input and finish
+    /// the movie. An empty encoder cannot produce a valid sequence.
+    pub fn finish(self) -> Result<Vec<u8>, EncodeError> {
+        if self.failed {
+            return Err(EncodeError::Codec);
+        }
+        let mut state = self.state.ok_or(EncodeError::Invalid("empty sequence"))?;
+        state.picture.drain(&state.durations, &mut state.writer)?;
+        if let Some(a) = &mut state.alpha {
+            a.drain(&state.durations, &mut state.writer)?;
+        }
+        state
+            .writer
+            .finish(
+                state.picture.config(),
+                state.alpha.as_ref().map(Track::config),
+            )
+            .map_err(container)
+    }
+}
+
+fn container(e: ItemError) -> EncodeError {
+    if e == ItemError::Limit {
+        EncodeError::Limit
+    } else {
+        EncodeError::Packet
+    }
+}
+
+fn prepare(image: &PlanarImage) -> Result<Cow<'_, [u8]>, EncodeError> {
+    prepare_planar(
+        &image.bytes,
+        image.width,
+        image.height,
+        image.format,
+        image.width,
+        image.height,
+    )
+    .map_err(|e| {
+        if matches!(e, PixelError::Limit) {
+            EncodeError::Limit
+        } else {
+            EncodeError::Invalid("planar samples")
+        }
+    })
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+struct Layout {
+    width: u32,
+    height: u32,
+    format: Format,
+    color: Nclx,
+}
+
+impl Layout {
+    fn new(image: &PlanarImage, alpha: bool) -> Result<Self, EncodeError> {
+        use EncodeError::Invalid;
+        let (width, height, format) = (image.width, image.height, image.format);
+        if width == 0 || height == 0 {
+            return Err(Invalid("dimensions"));
+        }
+        if width > 65535 || height > 65535 || width * height > crate::MAX_PIXELS {
+            return Err(EncodeError::Limit);
+        }
+        #[cfg(not(heif_av1))]
+        if width < 16
+            || height < 16
+            || width as usize % format.chroma_divisor() != 0
+            || height as usize % format.chroma_divisor_y() != 0
+        {
+            return Err(Invalid("HEVC sequence dimensions"));
+        }
+        let mut color = image.source_color;
+        if alpha {
+            if format.plane_count() != 1 {
+                return Err(Invalid("Alpha format"));
+            }
+            color = Nclx {
+                primaries: 2,
+                transfer: 2,
+                matrix: 2,
+                ..color
+            };
+        }
+        if !matches!(color.primaries, 1 | 2 | 4..=12 | 22)
+            || !matches!(color.transfer, 1 | 2 | 4..=18)
+            || !matches!(color.matrix, 0..=2 | 4..=14)
+            || (color.matrix == 0 && format.chroma_id() != 3)
+        {
+            return Err(Invalid("sequence color description"));
+        }
+        Ok(Self {
+            width,
+            height,
+            format,
+            color,
+        })
+    }
+}
+
+// C mirrors are in sequence.h. No Rust callbacks or input pointers survive
+// submission. Each successful new has exactly one owner and one matching close.
+#[repr(C)]
+struct Config {
+    width: u32,
+    height: u32,
+    depth: u32,
+    chroma: u32,
+    lossless: u32,
+    quality: u32,
+    threads: u32,
+    keyint: u32,
+    primaries: u32,
+    transfer: u32,
+    matrix: u32,
+    full_range: u32,
+    timescale: u32,
+    first_duration: u32,
+}
+
+#[repr(C)]
+struct Packet {
+    data: *const u8,
+    size: usize,
+    index: i64,
+    sync: u32,
+}
+
+impl Packet {
+    const EMPTY: Self = Self {
+        data: ptr::null(),
+        size: 0,
+        index: -1,
+        sync: 0,
+    };
+}
+unsafe extern "C" {
+    #[cfg_attr(heif_av1, link_name = "heif_rs_aom_sequence_new")]
+    #[cfg_attr(not(heif_av1), link_name = "heif_rs_x265_sequence_new")]
+    fn open(config: &Config, headers: &mut Packet) -> *mut c_void;
+    #[cfg_attr(heif_av1, link_name = "heif_rs_aom_sequence_push")]
+    #[cfg_attr(not(heif_av1), link_name = "heif_rs_x265_sequence_push")]
+    fn push(ctx: *mut c_void, pixels: *const u8, len: usize, index: i64, out: &mut Packet) -> i32;
+    #[cfg_attr(heif_av1, link_name = "heif_rs_aom_sequence_close")]
+    #[cfg_attr(not(heif_av1), link_name = "heif_rs_x265_sequence_close")]
+    fn close(ctx: *mut c_void);
+}
+
+struct Encoder(NonNull<c_void>);
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        // SAFETY: this unique handle was returned by the matching open.
+        unsafe {
+            close(self.0.as_ptr());
+        }
+    }
+}
+
+impl Encoder {
+    /// # Safety
+    /// Packet must come from this encoder's most recent call.
+    unsafe fn bytes(&self, packet: &Packet) -> Result<&[u8], EncodeError> {
+        if packet.data.is_null() || packet.size == 0 || packet.size > 256 << 20 {
+            return Err(EncodeError::Packet);
+        }
+        // SAFETY: the codec guarantees contiguous, initialized storage until
+        // the next mutable operation on the encoder, or its destruction.
+        Ok(unsafe { std::slice::from_raw_parts(packet.data, packet.size) })
+    }
+}
+
+struct Track {
+    encoder: Encoder,
+    layout: Layout,
+    alpha: bool,
+    config: Vec<u8>,
+    received: usize,
+}
+
+impl Track {
+    fn new(
+        layout: Layout,
+        o: SequenceEncodingOptions,
+        alpha: bool,
+        first_duration: u32,
+    ) -> Result<Self, EncodeError> {
+        let mode = if alpha { o.alpha } else { o.color };
+        let color = layout.color;
+        let depth = layout.format.bit_depth();
+        let c = Config {
+            width: layout.width,
+            height: layout.height,
+            depth: depth.into(),
+            chroma: layout.format.chroma_id().into(),
+            lossless: u32::from(mode == EncodeMode::Lossless),
+            quality: match mode {
+                EncodeMode::Lossy(q) => q.into(),
+                EncodeMode::Lossless => 100,
+            },
+            threads: o.threads,
+            keyint: o.keyframe_interval,
+            primaries: color.primaries.into(),
+            transfer: color.transfer.into(),
+            matrix: color.matrix.into(),
+            full_range: color.full_range.into(),
+            timescale: o.timescale,
+            first_duration,
+        };
+        let mut headers = Packet::EMPTY;
+        // SAFETY: the bridge copies the validated configuration and initializes
+        // any borrowed header before returning a non-null handle.
+        let handle = unsafe { open(&c, &mut headers) };
+        let Some(handle) = NonNull::new(handle) else {
+            #[cfg(not(heif_av1))]
+            // SAFETY: null disables optional timing, the dispatch table is library-owned.
+            if unsafe { super::heif_rs_x265_api(depth.into(), ptr::null_mut()) }.is_null() {
+                return Err(EncodeError::UnsupportedBitDepth(depth));
+            }
+            return Err(EncodeError::Codec);
+        };
+        let encoder = Encoder(handle);
+        #[cfg(heif_av1)]
+        let config = Vec::new();
+        #[cfg(not(heif_av1))]
+        let config = mux::sequence_config(
+            // SAFETY: no encoder call since open returned these parameter sets.
+            unsafe { encoder.bytes(&headers)? },
+            (layout.width, layout.height),
+            layout.format,
+        )?;
+        Ok(Self {
+            encoder,
+            layout,
+            alpha,
+            config,
+            received: 0,
+        })
+    }
+
+    fn send(
+        &mut self,
+        input: Option<&[u8]>,
+        durations: &[u32],
+        writer: &mut SequenceWriter,
+    ) -> Result<bool, EncodeError> {
+        let mut packet = Packet::EMPTY;
+        let (ptr, len) = input.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len()));
+        // SAFETY: the context is live and exclusively used. Input was checked
+        // by prepare_planar for this exact layout. Null signals draining.
+        let result = unsafe {
+            push(
+                self.encoder.0.as_ptr(),
+                ptr,
+                len,
+                (durations.len() - 1) as i64,
+                &mut packet,
+            )
+        };
+        match result {
+            0 => return Ok(false),
+            1 => (),
+            _ => return Err(EncodeError::Codec),
+        }
+        if packet.index != self.received as i64 {
+            return Err(EncodeError::Packet);
+        }
+        let duration = *durations.get(self.received).ok_or(EncodeError::Packet)?;
+        // SAFETY: this is the initialized output of the immediately preceding
+        // push. The writer copies it before we call into the codec again.
+        let bytes = unsafe { self.encoder.bytes(&packet)? };
+        #[cfg(heif_av1)]
+        if self.received == 0 {
+            self.config = mux::sequence_config(bytes, self.layout.format)?;
+        }
+        if self.alpha {
+            writer.push_alpha(bytes, packet.sync != 0)
+        } else {
+            writer.push_sample(bytes, duration, packet.sync != 0)
+        }
+        .map_err(container)?;
+        self.received += 1;
+        Ok(true)
+    }
+
+    fn drain(&mut self, durations: &[u32], writer: &mut SequenceWriter) -> Result<(), EncodeError> {
+        while self.send(None, durations, writer)? {}
+        if self.received != durations.len() {
+            return Err(EncodeError::Packet);
+        }
+        Ok(())
+    }
+
+    fn config(&self) -> SequenceConfig<'_> {
+        #[cfg(heif_av1)]
+        return SequenceConfig::Avif(&self.config);
+        #[cfg(not(heif_av1))]
+        return SequenceConfig::Heic(&self.config);
+    }
+}
+
+#[cfg(test)]
+#[path = "sequence_encode_tests.rs"]
+mod tests;

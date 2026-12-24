@@ -35,6 +35,9 @@ pub use grid::{
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;
 mod mux;
+#[path = "../../native/sequence_encode.rs"]
+mod sequence_encode;
+pub use sequence_encode::{SequenceEncoder, SequenceEncodingOptions};
 
 /// Encode linear RGB16 as a limited-range BT.2020 AVIF (10-bit 4:2:0).
 /// Lossless mode preserves the quantized YUV samples.
@@ -69,7 +72,7 @@ impl fmt::Display for EncodeError {
             Self::Invalid(s) => write!(f, "invalid AVIF {s}"),
             Self::Limit => f.write_str("AVIF resource limit exceeded"),
             Self::Codec => f.write_str("libaom failed to encode the image"),
-            Self::Packet => f.write_str("expected a single AV1 still-picture packet"),
+            Self::Packet => f.write_str("invalid AV1 encoder output"),
         }
     }
 }

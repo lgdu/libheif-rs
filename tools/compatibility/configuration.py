@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 
-from catalog import (AVIF_SEQUENCE, VISUAL_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (AVIF_SEQUENCE, SEQUENCE_ENCODE, VISUAL_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
@@ -54,6 +54,16 @@ def option_field(group, owner, name, text, origin):
                 "decode_iso_gain_map_rgb_with_threads、decode_iso_hdr_with_threads、decode_huawei_hdr_with_threads 和可选的 "
                 "decode_oppo_hdr_with_threads 可指定图块并发预算，decode_iso_hdr_with_options 与两种格式的 decode_iso_hdr_rgba_with_options 通过 IsoHdrOptions.threads 设置预算，"
                 "没有等价的选项字段")
+    if owner == "heif_sequence_encoding_options":
+        fields = {
+            "gop_structure": "SequenceEncodingOptions.keyframe_interval 为 1 时逐帧独立，其他值使用低延迟帧间引用。缺 unrestricted 重排编码",
+            "keyframe_distance_max": "keyframe_interval 支持 1 至 1,000,000，默认 30。上游 0 表示未指定。同步表以真实编码器输出为准",
+            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略则只写主轨，序列中途不可更换布局",
+            "output_nclx_profile": "SequenceEncoder 透传首帧 PlanarImage.source_color 到码流和 colr，后续帧保持一致。缺独立指定并转换到输出配置",
+            "content_kind": "固定写 pict 图像序列和可选 auxv 透明轨，尚不能切换到视频轨或自动选择内容类型",
+        }
+        if name in fields:
+            note, evidence, check = fields[name], SEQUENCE_ENCODE, "局部验证"
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
         note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
         evidence, check = AVIF_SEQUENCE, "局部验证"
@@ -319,6 +329,11 @@ def codecs(data):
                 key = (fmt, direction, backend)
                 if key in paths:
                     note, evidence = paths[key]
+                    if direction == "编码":
+                        note += "。SequenceEncoder 支持全帧内与低延迟编码、独立 Alpha 和末帧排空"
+                    else:
+                        note += "。SequenceDecoder 已验证与原版双向互读、变帧时长、独立 Alpha 及循环"
+                    evidence += " " + SEQUENCE_ENCODE
                     impl, check, phase = "部分实现", "局部验证", "P6"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))

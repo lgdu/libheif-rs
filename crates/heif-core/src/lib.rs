@@ -18,6 +18,7 @@ mod item;
 mod pair;
 mod sequence;
 mod single;
+mod writer;
 
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
@@ -37,8 +38,8 @@ pub use pair::{
     mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    Av1Entry, AvifTrack, HeicTrack, HevcEntry, SequenceFrameTiming, SequencePlays, SequenceSample,
-    SequenceTrackKind, VisualTrack,
+    Av1Entry, AvifTrack, HeicTrack, HevcEntry, SequenceConfig, SequenceFrameTiming, SequencePlays,
+    SequenceSample, SequenceTrackKind, SequenceWriter, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

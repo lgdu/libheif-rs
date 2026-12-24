@@ -6,6 +6,14 @@ use std::ffi::{c_int, c_void};
 use std::ptr::NonNull;
 
 unsafe extern "C" {
+    fn heif_rs_sequence_mono(
+        bytes: *const u8,
+        size: usize,
+        width: u32,
+        height: u32,
+        profile: c_int,
+        depth: c_int,
+    ) -> c_int;
     fn heif_rs_sequence_open(threads: c_int, limit: u32, delay: c_int) -> *mut c_void;
     fn heif_rs_sequence_close(ctx: *mut c_void);
     fn dav1d_flush(ctx: *mut c_void);
@@ -36,18 +44,47 @@ pub(super) struct Decoder {
     delay: usize,
 }
 
+fn track_config(track: &AvifTrack<'_>) -> Result<Av1Config, DecodeError> {
+    // libheif 1.23.7 refreshes a provisional av1C for each input. If the
+    // final frame has no sequence header, a monochrome track can retain
+    // subsampling 0/0 and position 2. Recover only its exact Alpha pattern.
+    if let (AvifTrackKind::Alpha { .. }, &[0x81, profile_level, flags @ (0x12 | 0x52 | 0x72), 0]) =
+        (track.kind, track.av1_config)
+    {
+        if matches!(profile_level & 31, 13 | 17 | 31) {
+            let config = av1_config(&[0x81, profile_level, (flags & 0xf0) | 0x0c, 0], None)?;
+            let (_, bytes) = track.decoder_input(0).map_err(DecodeError::Container)?;
+            // SAFETY: dav1d parses the borrowed first temporal unit synchronously.
+            let confirmed = unsafe {
+                heif_rs_sequence_mono(
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    track.width,
+                    track.height,
+                    config.profile.into(),
+                    config.format.bit_depth().into(),
+                )
+            };
+            if confirmed != 0 {
+                return Ok(config);
+            }
+        }
+    }
+    av1_config(track.av1_config, None)
+}
+
 impl Decoder {
     pub(super) fn new(
         track: &AvifTrack<'_>,
         threads: u32,
         delay: u32,
     ) -> Result<Self, DecodeError> {
-        let expected = av1_config(track.av1_config, None)?;
         let limit = track
             .width
             .checked_mul(track.height)
             .filter(|&pixels| (1..=MAX_PIXELS).contains(&pixels))
             .ok_or(DecodeError::Limit)?;
+        let expected = track_config(track)?;
         // SAFETY: all settings are bounded. A successful call transfers
         // exclusive ownership of one dav1d context to this decoder.
         let ctx =

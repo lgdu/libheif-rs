@@ -83,6 +83,18 @@ static int emit(const x265_nal *nals, uint32_t count, Packet packet, void *outpu
     return 0;
 }
 
+// Build 212 alone takes an array of output layer pointers. It indexes the
+// array even when a caller has no use for the reconstructed picture.
+static int encode_picture(const x265_api *api, x265_encoder *encoder, x265_nal **nals,
+                          uint32_t *count, x265_picture *in, x265_picture *out) {
+#if X265_BUILD == 212
+    x265_picture *layers[MAX_LAYERS] = {out};
+    return api->encoder_encode(encoder, nals, count, in, layers);
+#else
+    return api->encoder_encode(encoder, nals, count, in, out);
+#endif
+}
+
 int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
                  const uint8_t *uv, size_t uv_size,
                  const Options *options, Packet packet, void *output, Timing *timing) {
@@ -202,7 +214,7 @@ setup_finished:
         x265_nal *nals = NULL;
         uint32_t count = 0;
         int frames;
-        NATIVE(frames = api->encoder_encode(encoder, &nals, &count, flush ? NULL : pic, NULL));
+        NATIVE(frames = encode_picture(api, encoder, &nals, &count, flush ? NULL : pic, NULL));
         if (!frames && !count) continue;
         if (frames != 1 || produced) goto done;
         if (release_input) {
@@ -221,4 +233,137 @@ done:
     if (encoder) NATIVE(api->encoder_close(encoder));
     NATIVE(api->param_free(p));
     return status;
+}
+
+#include "sequence.h"
+
+typedef struct {
+    const x265_api *api;
+    x265_param *params;
+    x265_encoder *encoder;
+    uint32_t keyint;
+} HevcSequence;
+
+void heif_rs_x265_sequence_close(HevcSequence *seq) {
+    if (seq->encoder) seq->api->encoder_close(seq->encoder);
+    if (seq->params) seq->api->param_free(seq->params);
+    free(seq);
+}
+
+// x265_encoder_headers and x265_encoder_encode both guarantee sequential
+// storage. bAnnexB=0 makes every NAL start with a four-byte length.
+static int sequence_packet(const x265_nal *nals, uint32_t n, SequencePacket *out) {
+    if (!nals || !n) return -1;
+    out->data = nals[0].payload;
+    out->size = 0;
+    out->sync = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (nals[i].sizeBytes < 7 || nals[i].sizeBytes > (256u << 20) - out->size) return -1;
+        out->size += nals[i].sizeBytes;
+        if (nals[i].type == NAL_UNIT_CODED_SLICE_IDR_W_RADL ||
+            nals[i].type == NAL_UNIT_CODED_SLICE_IDR_N_LP) out->sync = 1;
+    }
+    return 1;
+}
+
+HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket *headers) {
+    if (!valid_sequence(s)) return NULL;
+    const x265_api *api = heif_rs_x265_api(s->depth, NULL);
+    if (!api) return NULL;
+    HevcSequence *seq = calloc(1, sizeof(*seq));
+    if (!seq) return NULL;
+    seq->api = api;
+    seq->keyint = s->keyint;
+    x265_param *p = seq->params = api->param_alloc();
+    lock_setup();
+    if (!p || api->param_default_preset(p, "medium", NULL)) goto done;
+    p->sourceWidth = (int)s->width;
+    p->sourceHeight = (int)s->height;
+    p->internalBitDepth = (int)s->depth;
+    const int spaces[] = {X265_CSP_I400, X265_CSP_I420, X265_CSP_I422, X265_CSP_I444};
+    p->internalCsp = spaces[s->chroma];
+    // x265 4.1 writes an extra HRD flag into the SPS if VUI timing is
+    // disabled. Keep it enabled. The first frame gives a nominal rate for
+    // rate control, while stts carries the exact duration of every frame.
+    // Keep extreme media clocks out of x265's signed FPS calculations.
+    const int nominal = s->timescale <= INT32_MAX && s->first_duration <= INT32_MAX &&
+                        s->timescale >= s->first_duration &&
+                        s->timescale <= (uint64_t)s->first_duration * 1000;
+    p->fpsNum = nominal ? s->timescale : 25;
+    p->fpsDenom = nominal ? s->first_duration : 1;
+    p->bEmitVUITimingInfo = 1;
+    p->bEmitInfoSEI = 0;
+    p->logLevel = X265_LOG_NONE;
+    p->bAnnexB = 0;
+    p->bRepeatHeaders = 0;
+    p->bOpenGOP = 0;
+    p->bframes = 0;
+    p->lookaheadDepth = s->keyint == 1 ? 0 : 3;
+    p->scenecutThreshold = 0;
+    // keyint=1 makes x265 switch to its intra-only profile and repeat
+    // parameter sets in samples. For hvc1, force every input to IDR below
+    // and keep all parameter sets exclusively in the sample description.
+    p->keyframeMax = s->keyint == 1 ? 2 : (int)s->keyint;
+    p->keyframeMin = 1;
+    p->frameNumThreads = 1;
+    p->rc.rfConstant = (100 - s->quality) / 2.0;
+    p->bLossless = (int)s->lossless;
+    p->vui.bEnableVideoSignalTypePresentFlag = 1;
+    p->vui.bEnableVideoFullRangeFlag = (int)s->full_range;
+    p->vui.bEnableColorDescriptionPresentFlag = 1;
+    p->vui.colorPrimaries = (int)s->primaries;
+    p->vui.transferCharacteristics = (int)s->transfer;
+    p->vui.matrixCoeffs = (int)s->matrix;
+#if X265_BUILD >= 199
+    p->bCopyPicToFrame = 1;
+    uint32_t side = s->width < s->height ? s->width : s->height;
+    p->maxCUSize = side < 32 ? 16 : side < 64 ? 32 : 64;
+#endif
+    char pools[8] = "none";
+    if (s->threads > 1) snprintf(pools, sizeof(pools), "%u", s->threads - 1);
+    if (api->param_parse(p, "pools", pools)) goto done;
+    seq->encoder = api->encoder_open(p);
+done:
+    unlock_setup();
+    x265_nal *nals = NULL;
+    uint32_t count = 0;
+    if (!seq->encoder || api->encoder_headers(seq->encoder, &nals, &count) < 0 ||
+        sequence_packet(nals, count, headers) < 0) {
+        heif_rs_x265_sequence_close(seq);
+        return NULL;
+    }
+    return seq;
+}
+
+int heif_rs_x265_sequence_push(HevcSequence *seq, const uint8_t *data, size_t size,
+                               int64_t index, SequencePacket *out) {
+    const x265_api *api = seq->api;
+    x265_param *p = seq->params;
+    x265_picture in, result;
+    if (data) {
+        size_t bytes = p->internalBitDepth > 8 ? 2 : 1;
+        size_t stride = (size_t)p->sourceWidth * bytes;
+        size_t y = stride * p->sourceHeight;
+        size_t uv_stride = p->internalCsp == X265_CSP_I444 ? stride : stride/2;
+        size_t uv = p->internalCsp == X265_CSP_I400 ? 0 :
+            uv_stride * (p->internalCsp == X265_CSP_I420 ? p->sourceHeight/2 : p->sourceHeight);
+        if (size != y + 2*uv || (bytes == 2 && ((uintptr_t)data & 1))) return -1;
+        api->picture_init(p, &in);
+        in.pts = index;
+        in.sliceType = index % seq->keyint ? X265_TYPE_P : X265_TYPE_IDR;
+        in.bitDepth = p->internalBitDepth;
+        in.planes[0] = (void *)data;
+        in.stride[0] = (int)stride;
+        if (uv) {
+            in.planes[1] = (void *)(data + y);
+            in.planes[2] = (void *)(data + y + uv);
+            in.stride[1] = in.stride[2] = (int)uv_stride;
+        }
+    }
+    x265_nal *nals = NULL;
+    uint32_t count = 0;
+    int frames = encode_picture(api, seq->encoder, &nals, &count, data ? &in : NULL, &result);
+    if (frames <= 0) return frames;
+    out->index = result.pts;
+    return sequence_packet(nals, count, out);
 }

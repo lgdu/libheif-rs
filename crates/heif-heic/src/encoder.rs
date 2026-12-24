@@ -26,6 +26,9 @@ pub use grid::{
 mod hdr;
 mod in_place;
 mod mux;
+#[path = "../../native/sequence_encode.rs"]
+mod sequence_encode;
+pub use sequence_encode::{SequenceEncoder, SequenceEncodingOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
@@ -46,7 +49,7 @@ impl fmt::Display for EncodeError {
             }
             Self::Limit => f.write_str("HEIC resource limit exceeded"),
             Self::Codec => f.write_str("x265 failed to encode the image"),
-            Self::Packet => f.write_str("invalid HEVC still-picture output"),
+            Self::Packet => f.write_str("invalid HEVC encoder output"),
         }
     }
 }

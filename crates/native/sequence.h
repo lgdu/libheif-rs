@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Shared by the two sequence bridges. Keep in sync with sequence_encode.rs.
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef struct {
+    uint32_t width, height, depth, chroma;
+    uint32_t lossless, quality, threads, keyint;
+    uint32_t primaries, transfer, matrix, full_range;
+    uint32_t timescale, first_duration;
+} SequenceConfig;
+
+// The encoder owns the bytes until its next call. A frame index travels
+// through the codec as PTS. Variable durations live in the sample table.
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    int64_t index;
+    uint32_t sync;
+} SequencePacket;
+
+static int valid_sequence(const SequenceConfig *s) {
+    return s && s->width && s->height && s->width <= 65535 && s->height <= 65535 &&
+        (uint64_t)s->width * s->height <= 142606336 &&
+        (s->depth == 8 || s->depth == 10 || s->depth == 12) && s->chroma <= 3 &&
+        s->quality <= 100 && s->threads && s->threads <= 64 &&
+        s->keyint && s->keyint <= 1000000 && s->timescale && s->first_duration;
+}

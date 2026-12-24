@@ -1,0 +1,4 @@
+source,codec,width,height,bits,frames,duration,timescale,yuv,alpha,timing,threads,rust_seeks
+image-sequence.heics,heic,640,480,8,24,24576,12288,exact,n/a,exact,1 4,96
+Chimera-AV1-10bit-480x270.avif,avif,480,270,10,95,95095,24000,exact,n/a,exact,1 4,380
+alpha_video.avif,avif,640,480,8,48,48000,25000,exact,exact,exact,1 4,192

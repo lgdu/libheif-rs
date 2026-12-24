@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Non-fragmented image sequences in display order. Each access unit is
+//! a chunk so a delayed encoder can drain independently of its companion.
+use super::{
+    Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
+};
+use crate::writer::Writer;
+
+/// Decoder configuration record, excluding its enclosing box header.
+#[derive(Clone, Copy)]
+pub enum SequenceConfig<'a> {
+    /// AV1 low-overhead OBUs in each sample.
+    Avif(&'a [u8]),
+    /// Length-prefixed HEVC NALs. Parameter sets belong in this record.
+    Heic(&'a [u8]),
+}
+
+impl SequenceConfig<'_> {
+    fn brand(self) -> &'static [u8; 4] {
+        match self {
+            Self::Avif(_) => b"avis",
+            Self::Heic(c) if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 => b"hevc",
+            Self::Heic(_) => b"hevx",
+        }
+    }
+
+    fn check(self, alpha: bool) -> Result<usize> {
+        let (kind, bytes) = match self {
+            Self::Avif(data) => (b"av1C", data),
+            Self::Heic(data) => (b"hvcC", data),
+        };
+        if bytes.len() > MAX_PACKET {
+            return Err(Error::Limit);
+        }
+        let mut config = Writer(Vec::new());
+        config
+            .0
+            .try_reserve_exact(8 + bytes.len())
+            .map_err(|_| Error::Limit)?;
+        config.leaf(kind, bytes);
+        let mono = match self {
+            Self::Avif(_) => Av1Entry::parse_entry(&config.0)?.monochrome(),
+            Self::Heic(_) => HevcEntry::parse_entry(&config.0)?.monochrome(),
+        };
+        if alpha && !mono {
+            return Err(Error::Invalid("non-monochrome Alpha"));
+        }
+        Ok(bytes.len())
+    }
+}
+
+struct Chunk {
+    start: u32,
+    len: u32,
+    sync: bool,
+}
+
+/// Write a picture track and optional synchronized straight Alpha without
+/// retaining uncompressed frames. Supply complete access units in presentation
+/// order per track. The caller is responsible for bitstream validity and
+/// accurate random access flags. No B-frame reordering or still item is added.
+pub struct SequenceWriter {
+    out: Writer,
+    mdat: usize,
+    width: u16,
+    height: u16,
+    scale: u32,
+    plays: SequencePlays,
+    color: Nclx,
+    durations: Vec<u32>,
+    picture: Vec<Chunk>,
+    alpha: Vec<Chunk>,
+}
+
+impl SequenceWriter {
+    /// Movie and both tracks share one clock. Finite counts include the first pass.
+    pub fn new(
+        width: u16,
+        height: u16,
+        timescale: u32,
+        plays: SequencePlays,
+        color: Nclx,
+    ) -> Result<Self> {
+        if width == 0 || height == 0 || timescale == 0 || plays == SequencePlays::Finite(0) {
+            return Err(Error::Invalid("sequence dimensions or clock"));
+        }
+        // The first packet may be needed to derive the brand. Reserve both
+        // brand slots now so all offsets remain absolute through finish().
+        let mut out = Writer(Vec::new());
+        out.leaf(b"ftyp", b"    \0\0\0\0msf1isom    ");
+        let mdat = out.start(b"mdat");
+        Ok(Self {
+            out,
+            mdat,
+            width,
+            height,
+            scale: timescale,
+            plays,
+            color,
+            durations: Vec::new(),
+            picture: Vec::new(),
+            alpha: Vec::new(),
+        })
+    }
+
+    /// Append one picture. Durations are positive integer media ticks.
+    pub fn push_sample(&mut self, bytes: &[u8], duration: u32, sync: bool) -> Result<()> {
+        if duration == 0 {
+            return Err(Error::Invalid("zero sample duration"));
+        }
+        self.durations.try_reserve(1).map_err(|_| Error::Limit)?;
+        append(&mut self.out, &mut self.picture, bytes, sync)?;
+        self.durations.push(duration);
+        Ok(())
+    }
+
+    /// Append coverage for the next picture in order. It inherits the picture's
+    /// timing. Either track may arrive first, but their counts must agree.
+    pub fn push_alpha(&mut self, bytes: &[u8], sync: bool) -> Result<()> {
+        append(&mut self.out, &mut self.alpha, bytes, sync)
+    }
+
+    /// Finalize a single mdat and its movie index. The output is bounded by
+    /// 32-bit chunk offsets. Long clocks use version 1 duration fields.
+    pub fn finish(
+        mut self,
+        picture: SequenceConfig<'_>,
+        alpha: Option<SequenceConfig<'_>>,
+    ) -> Result<Vec<u8>> {
+        if self.picture.is_empty()
+            || alpha.is_some() != !self.alpha.is_empty()
+            || (alpha.is_some() && self.picture.len() != self.alpha.len())
+        {
+            return Err(Error::Invalid("sequence track counts"));
+        }
+        let mut config_bytes = picture.check(false)?;
+        if let Some(a) = alpha {
+            if std::mem::discriminant(&a) != std::mem::discriminant(&picture) {
+                return Err(Error::Unsupported("mixed sequence codecs"));
+            }
+            config_bytes += a.check(true)?;
+        }
+        let media: u64 = self.durations.iter().map(|&d| u64::from(d)).sum();
+        let length = match self.plays {
+            SequencePlays::Finite(n) => media
+                .checked_mul(n)
+                .filter(|&d| d != u64::MAX)
+                .ok_or(Error::Limit)?,
+            SequencePlays::Infinite => u64::MAX,
+        };
+        let out = &mut self.out;
+        let brand = picture.brand();
+        out.0[8..12].copy_from_slice(brand);
+        out.0[24..28].copy_from_slice(brand);
+        out.end(self.mdat);
+
+        // At most 20 bytes per sample per track (stts, stsz, stco, stss).
+        let bound = 4096 + config_bytes + 20 * (self.picture.len() + self.alpha.len());
+        out.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
+        let movie = out.start(b"moov");
+        let mvhd = out.start(b"mvhd");
+        clock(out, None, self.scale, length);
+        words(out, &[65536, 1 << 24, 0, 0]);
+        matrix(out);
+        words(
+            out,
+            &[0, 0, 0, 0, 0, 0, if alpha.is_some() { 3 } else { 2 }],
+        );
+        out.end(mvhd);
+        let info = Movie {
+            width: self.width,
+            height: self.height,
+            scale: self.scale,
+            media,
+            length,
+            color: self.color,
+            durations: &self.durations,
+        };
+        info.track(out, 1, picture, &self.picture);
+        if let Some(config) = alpha {
+            info.track(out, 2, config, &self.alpha);
+        }
+        out.end(movie);
+        if out.0.len() > u32::MAX as usize {
+            return Err(Error::Limit);
+        }
+        Ok(self.out.0)
+    }
+}
+
+fn append(out: &mut Writer, chunks: &mut Vec<Chunk>, bytes: &[u8], sync: bool) -> Result<()> {
+    if bytes.is_empty() || (chunks.is_empty() && !sync) {
+        return Err(Error::Invalid("sequence sample"));
+    }
+    if chunks.len() >= MAX_SAMPLES
+        || bytes.len() > MAX_PACKET
+        || bytes.len() > u32::MAX as usize - out.0.len()
+    {
+        return Err(Error::Limit);
+    }
+    chunks.try_reserve(1).map_err(|_| Error::Limit)?;
+    out.0.try_reserve(bytes.len()).map_err(|_| Error::Limit)?;
+    chunks.push(Chunk {
+        start: out.0.len() as u32,
+        len: bytes.len() as u32,
+        sync,
+    });
+    out.0.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn words(out: &mut Writer, values: &[u32]) {
+    for &v in values {
+        out.u32(v);
+    }
+}
+
+fn matrix(out: &mut Writer) {
+    words(out, &[65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30]);
+}
+
+fn ticks(out: &mut Writer, value: u64, wide: bool) {
+    if wide {
+        out.u32((value >> 32) as u32);
+    }
+    out.u32(value as u32);
+}
+
+// mvhd and mdhd have a timescale, tkhd has a track ID and reserved field.
+// Never encode a finite duration using the all-ones indefinite sentinel.
+fn clock(out: &mut Writer, track: Option<u32>, scale: u32, length: u64) {
+    let wide = length >= u64::from(u32::MAX) && length != u64::MAX;
+    out.u32((u32::from(wide) << 24) | if track.is_some() { 7 } else { 0 });
+    ticks(out, 0, wide);
+    ticks(out, 0, wide);
+    if let Some(id) = track {
+        words(out, &[id, 0]);
+    } else {
+        out.u32(scale);
+    }
+    ticks(out, length, wide);
+}
+
+struct Movie<'a> {
+    width: u16,
+    height: u16,
+    scale: u32,
+    media: u64,
+    length: u64,
+    color: Nclx,
+    durations: &'a [u32],
+}
+
+impl Movie<'_> {
+    fn track(&self, out: &mut Writer, id: u32, config: SequenceConfig<'_>, chunks: &[Chunk]) {
+        let alpha = id == 2;
+        let trak = out.start(b"trak");
+        let tkhd = out.start(b"tkhd");
+        clock(out, Some(id), self.scale, self.length);
+        words(out, &[0; 4]);
+        matrix(out);
+        words(
+            out,
+            &[u32::from(self.width) << 16, u32::from(self.height) << 16],
+        );
+        out.end(tkhd);
+        if self.length != self.media {
+            let edts = out.start(b"edts");
+            let elst = out.start(b"elst");
+            let wide = self.media >= u64::from(u32::MAX);
+            words(out, &[(u32::from(wide) << 24) | 1, 1]);
+            ticks(out, self.media, wide);
+            ticks(out, 0, wide);
+            out.u32(65536);
+            out.end(elst);
+            out.end(edts);
+        }
+        if alpha {
+            let tref = out.start(b"tref");
+            out.leaf(b"auxl", &1u32.to_be_bytes());
+            out.end(tref);
+        }
+        let mdia = out.start(b"mdia");
+        let mdhd = out.start(b"mdhd");
+        clock(out, None, self.scale, self.media);
+        out.u32(0x55c40000); // und
+        out.end(mdhd);
+        let hdlr = out.start(b"hdlr");
+        words(out, &[0, 0]);
+        out.0
+            .extend_from_slice(if alpha { b"auxv" } else { b"pict" });
+        out.0.extend_from_slice(&[0; 13]);
+        out.end(hdlr);
+        let minf = out.start(b"minf");
+        let vmhd = out.start(b"vmhd");
+        words(out, &[1, 0, 0]);
+        out.end(vmhd);
+        let dinf = out.start(b"dinf");
+        let dref = out.start(b"dref");
+        words(out, &[0, 1]);
+        out.leaf(b"url ", &1u32.to_be_bytes());
+        out.end(dref);
+        out.end(dinf);
+        let stbl = out.start(b"stbl");
+        self.description(out, config, alpha);
+        sample_tables(out, self.durations, chunks);
+        for pos in [stbl, minf, mdia, trak] {
+            out.end(pos);
+        }
+    }
+
+    fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, alpha: bool) {
+        let stsd = out.start(b"stsd");
+        words(out, &[0, 1]);
+        let (kind, record, bytes) = match config {
+            SequenceConfig::Avif(c) => (b"av01", b"av1C", c),
+            SequenceConfig::Heic(c) => (b"hvc1", b"hvcC", c),
+        };
+        let entry = out.start(kind);
+        words(out, &[0, 1, 0, 0, 0, 0]);
+        out.u16(self.width);
+        out.u16(self.height);
+        words(out, &[72 << 16, 72 << 16, 0]);
+        out.u16(1);
+        out.0.extend_from_slice(&[0; 32]);
+        out.u16(24);
+        out.u16(u16::MAX);
+        out.leaf(record, bytes);
+        if alpha {
+            out.leaf(
+                b"auxi",
+                b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0",
+            );
+        } else {
+            let colr = out.start(b"colr");
+            out.0.extend_from_slice(b"nclx");
+            out.u16(self.color.primaries);
+            out.u16(self.color.transfer);
+            out.u16(self.color.matrix);
+            out.0.push(u8::from(self.color.full_range) << 7);
+            out.end(colr);
+        }
+        out.end(entry);
+        out.end(stsd);
+    }
+}
+
+fn sample_tables(out: &mut Writer, durations: &[u32], chunks: &[Chunk]) {
+    let n = chunks.len() as u32;
+    let stts = out.start(b"stts");
+    words(out, &[0, 0]);
+    let mut runs = 0;
+    for run in durations.chunk_by(|a, b| a == b) {
+        words(out, &[run.len() as u32, run[0]]);
+        runs += 1;
+    }
+    out.patch(stts + 12, runs);
+    out.end(stts);
+    let stsc = out.start(b"stsc");
+    words(out, &[0, 1, 1, 1, 1]);
+    out.end(stsc);
+    let stsz = out.start(b"stsz");
+    words(out, &[0, 0, n]);
+    for chunk in chunks {
+        out.u32(chunk.len);
+    }
+    out.end(stsz);
+    let stco = out.start(b"stco");
+    words(out, &[0, n]);
+    for chunk in chunks {
+        out.u32(chunk.start);
+    }
+    out.end(stco);
+    let count = chunks.iter().filter(|c| c.sync).count();
+    if count != chunks.len() {
+        let stss = out.start(b"stss");
+        words(out, &[0, count as u32]);
+        for (i, chunk) in chunks.iter().enumerate() {
+            if chunk.sync {
+                out.u32(i as u32 + 1);
+            }
+        }
+        out.end(stss);
+    }
+}

@@ -43,6 +43,31 @@ pub(super) fn heic(
         return Err(Packet);
     }
     let padded_size = (padded(width), padded(height));
+    let config = configuration(sps, padded_size, format)?;
+    let image = SingleImage::Heic {
+        config,
+        parameters: [vps, sps, pps],
+        nals: sample,
+        padded_size,
+    };
+    match color {
+        Color::Implicit => image.mux(width, height),
+        Color::Identity => image.mux_with_color(width, height, format.bit_depth(), 0),
+        Color::Planar => image.mux_planar(width, height, format.bit_depth(), format.chroma_id()),
+        Color::Hdr(transfer) => image.mux_hdr10(width, height, transfer),
+    }
+    .map_err(|err| match err {
+        ItemError::Limit => Limit,
+        _ => Packet,
+    })
+}
+
+fn configuration(
+    sps: &[u8],
+    padded_size: (u32, u32),
+    format: Format,
+) -> Result<[u8; 23], EncodeError> {
+    use EncodeError::Packet;
     let profile = check_sps(&sps[2..], padded_size.0, padded_size.1, format).map_err(|_| Packet)?;
     // Accept the declared profile or a corresponding compatibility flag.
     // x265 uses range extensions for 10/12-bit intra and non-4:2:0 layouts.
@@ -72,22 +97,37 @@ pub(super) fn heic(
         0x0b | ((sps[2] & 1) << 2),
         3,
     ]);
-    let image = SingleImage::Heic {
-        config,
-        parameters: [vps, sps, pps],
-        nals: sample,
-        padded_size,
-    };
-    match color {
-        Color::Implicit => image.mux(width, height),
-        Color::Identity => image.mux_with_color(width, height, format.bit_depth(), 0),
-        Color::Planar => image.mux_planar(width, height, format.bit_depth(), format.chroma_id()),
-        Color::Hdr(transfer) => image.mux_hdr10(width, height, transfer),
+    Ok(config)
+}
+
+/// x265_encoder_headers with bAnnexB disabled. Keep the original escaped
+/// NALs in hvcC, but derive its profile fields from the unescaped SPS.
+pub(super) fn sequence_config(
+    mut data: &[u8],
+    size: (u32, u32),
+    format: Format,
+) -> Result<Vec<u8>, EncodeError> {
+    use EncodeError::Packet;
+    let mut config = vec![0; 23];
+    for kind in 32..=34u8 {
+        let (length, rest) = data.split_at_checked(4).ok_or(Packet)?;
+        let len = u32::from_be_bytes(length.try_into().unwrap()) as usize;
+        let (nal, rest) = rest.split_at_checked(len).ok_or(Packet)?;
+        if len < 3 || len > u16::MAX as usize || nal[..2] != [kind << 1, 1] {
+            return Err(Packet);
+        }
+        if kind == 33 {
+            config[..23].copy_from_slice(&configuration(nal, size, format)?);
+        }
+        config.extend_from_slice(&[kind | 0x80, 0, 1]);
+        config.extend_from_slice(&(len as u16).to_be_bytes());
+        config.extend_from_slice(nal);
+        data = rest;
     }
-    .map_err(|err| match err {
-        ItemError::Limit => Limit,
-        _ => Packet,
-    })
+    if !data.is_empty() {
+        return Err(Packet);
+    }
+    Ok(config)
 }
 
 #[cfg(test)]

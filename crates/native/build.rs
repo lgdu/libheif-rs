@@ -28,6 +28,7 @@ pub fn init() {
         String::from_utf8_lossy(&compiler.stdout).trim()
     );
     println!("cargo:rerun-if-changed=../native/timing.h");
+    println!("cargo:rerun-if-changed=../native/sequence.h");
     for key in ["PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "CC", "AR"] {
         println!("cargo:rerun-if-env-changed={key}");
     }

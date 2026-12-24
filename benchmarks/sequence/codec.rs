@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use codec::{
+    EncodeMode, Format, PlanarImage, SequenceDecoder, SequenceEncoder, SequenceEncodingOptions,
+    SequenceFrame, SequencePlays,
+};
+use std::io::{Read, Write};
+
+fn pixels(f: &SequenceFrame) -> Vec<u8> {
+    let mut bytes = f.image.bytes.clone();
+    if let Some(a) = &f.alpha {
+        bytes.extend_from_slice(&a.bytes);
+    }
+    bytes
+}
+
+pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let path = &args[3];
+    if args[1] == "transcode" {
+        let data = std::fs::read(path)?;
+        let decoder = SequenceDecoder::new(&data)?;
+        let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
+            keyframe_interval: 12,
+            timescale: decoder.track().timescale,
+            plays: decoder.track().plays,
+            color: EncodeMode::Lossless,
+            ..Default::default()
+        })?;
+        for frame in decoder {
+            let frame = frame?;
+            encoder.push_frame(&frame.image, frame.alpha.as_ref(), frame.duration)?;
+        }
+        std::fs::write(&args[4], encoder.finish()?)?;
+        return Ok(());
+    }
+    let (color, mono) = match args[4].as_str() {
+        "8" => (Format::I420, Format::I400),
+        "10" => (Format::I420p10, Format::I400p10),
+        "12" => (Format::I420p12, Format::I400p12),
+        _ => return Err("unsupported depth".into()),
+    };
+    let alpha = (args[5] == "1").then_some(mono);
+    if args[1] == "write" {
+        let options = SequenceEncodingOptions {
+            keyframe_interval: args[6].parse()?,
+            plays: match args[7].parse()? {
+                0 => SequencePlays::Infinite,
+                n => SequencePlays::Finite(n),
+            },
+            color: match args[8].parse::<i32>()? {
+                -1 => EncodeMode::Lossless,
+                q => EncodeMode::Lossy(q.try_into()?),
+            },
+            ..Default::default()
+        };
+        let mut encoder = SequenceEncoder::new(options)?;
+        let mut raw = Vec::new();
+        std::io::stdin().read_to_end(&mut raw)?;
+        let mut raw = raw.as_slice();
+        while !raw.is_empty() {
+            let mut dt = [0; 4];
+            raw.read_exact(&mut dt)?;
+            let mut plane = |format: Format| -> std::io::Result<_> {
+                let mut bytes = vec![0; codec::PlanarInfo::required_bytes(64, 64, format).unwrap()];
+                raw.read_exact(&mut bytes)?;
+                Ok(PlanarImage {
+                    width: 64,
+                    height: 64,
+                    source_color: heif_pixels::ENCODE_COLOR,
+                    format,
+                    bytes,
+                })
+            };
+            let picture = plane(color)?;
+            let mask = alpha.map(plane).transpose()?;
+            encoder.push_frame(&picture, mask.as_ref(), u32::from_le_bytes(dt))?;
+        }
+        std::fs::write(path, encoder.finish()?)?;
+        return Ok(());
+    }
+    let data = std::fs::read(path)?;
+    let replay = args.len() == 8;
+    let passes = if replay { 2 } else { 1 };
+    let mut decoder = SequenceDecoder::with_playback(&data, args[6].parse()?, passes)?;
+    let t = decoder.track();
+    let plays = match t.plays {
+        SequencePlays::Finite(n) => n,
+        SequencePlays::Infinite => u64::from(u32::MAX),
+    };
+    assert_eq!(t.alpha_track().is_some(), alpha.is_some());
+    assert_eq!(t.duration, t.presentation_duration());
+    assert_eq!(
+        t.movie_duration,
+        match t.plays {
+            SequencePlays::Finite(n) => n * t.duration,
+            SequencePlays::Infinite => u64::MAX,
+        }
+    );
+    let sync = t
+        .samples()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.is_sync.then_some(i))
+        .collect::<Vec<_>>();
+    eprintln!("{sync:?}");
+    let mut out = std::io::stdout().lock();
+    let (w, h) = (t.width, t.height);
+    writeln!(out, "{w} {h} {} {} {plays}", t.movie_timescale, t.timescale)?;
+    let mut expected = Vec::new();
+    let mut pts = 0;
+    let n = decoder.frame_count();
+    for result in &mut decoder {
+        let frame = result?;
+        assert_eq!(
+            (frame.play_index as usize, frame.index, frame.pts),
+            (expected.len() / n, expected.len() % n, pts)
+        );
+        assert_eq!(
+            (frame.image.format, frame.image.width, frame.image.height),
+            (color, w, h)
+        );
+        assert_eq!(frame.alpha.as_ref().map(|a| a.format), alpha);
+        let data = pixels(&frame);
+        out.write_all(&frame.duration.to_le_bytes())?;
+        out.write_all(&data)?;
+        expected.push((pts, frame.duration, data));
+        pts += u64::from(frame.duration);
+    }
+    assert_eq!(pts, decoder.track().duration * u64::from(passes));
+    if replay {
+        assert_eq!(expected.len(), args[7].parse::<usize>()?);
+        return Ok(());
+    }
+    let mut cursor = decoder.into_cursor();
+    for (i, (pts, dt, bytes)) in expected.into_iter().enumerate().rev() {
+        for f in [
+            cursor.seek_frame(i as u64)?,
+            cursor.seek_timestamp(pts + u64::from(dt) - 1)?,
+        ] {
+            assert_eq!((f.index, f.pts, f.duration), (i, pts, dt));
+            assert!(pixels(&f) == bytes);
+        }
+    }
+    Ok(())
+}
