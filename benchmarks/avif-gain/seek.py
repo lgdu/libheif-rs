@@ -52,13 +52,17 @@ def nth(payload, clip, reference):
     return statuses
 
 
-def verify(payload, clip, reference, passes, statuses):
+def verify(payload, clip, reference, passes, statuses, timeline=None):
     stream = BytesIO(payload)
     rows = []
-    for number in reversed(range(clip.count * passes)):
-        play, i = divmod(number, clip.count)
-        pts = play * sum(clip.durations) + sum(clip.durations[:i])
-        delta = clip.durations[i]
+    if timeline is None:
+        timeline = (sum(clip.durations), [(i, sum(clip.durations[:i]), d)
+                                         for i, d in enumerate(clip.durations)])
+    duration, spans = timeline
+    for number in reversed(range(len(spans) * passes)):
+        play, index = divmod(number, len(spans))
+        i, start_pts, delta = spans[index]
+        pts = play * duration + start_pts
         color, alpha, depth, common = sync_points(clip, i)
         missing = clip.hidden_alpha and i == 1
         start = -1 if missing else 0 if clip.name == 'split' else common
@@ -91,9 +95,9 @@ def compare(path, clip, reference, passes, rust, reader):
     statuses = nth(raw, clip, reference)
     del raw
     first = None
-    for threads in (1, 4):
+    for threads, delay in [(1, 1), (4, 1), (4, 4)]:
         with path.open('rb') as src:
-            raw = subprocess.check_output([rust, '--seek', str(threads), str(passes)],
+            raw = subprocess.check_output([rust, '--seek', str(threads), str(passes), str(delay)],
                                           stdin=src, timeout=300)
         rows = verify(raw, clip, reference, passes, statuses)
         del raw

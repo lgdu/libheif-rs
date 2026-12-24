@@ -23,7 +23,8 @@ fn same(a: Option<&Picture>, b: Option<&Picture>) -> bool {
                 (Some(a), Some(b)) => same_plane(a, b),
                 _ => false,
             };
-            (x.play_index, x.index, x.pts, x.duration) == (y.play_index, y.index, y.pts, y.duration)
+            (x.play_index, x.index, x.sample_index, x.pts, x.duration)
+                == (y.play_index, y.index, y.sample_index, y.pts, y.duration)
                 && same_plane(&x.image, &y.image)
                 && aux(&x.alpha, &y.alpha)
                 && aux(&x.depth, &y.depth)
@@ -38,11 +39,18 @@ fn nearest(track: Option<&AvifTrack<'_>>, i: usize) -> i64 {
         .map_or(-1, |s| s as i64)
 }
 
-pub(super) fn run(data: &[u8], threads: u32, passes: u32) -> Result<(), Error> {
+pub(super) fn run(data: &[u8], threads: u32, passes: u32, frame_delay: u32) -> Result<(), Error> {
     let mut out = io::stdout().lock();
-    let mut cursor = SequenceDecoder::with_playback(data, threads, passes)?.into_cursor();
-    let count = cursor.track().samples().len();
-    let duration = cursor.track().duration;
+    let options = heif_avif::SequenceOptions {
+        threads,
+        max_plays: passes,
+        frame_delay,
+        ..Default::default()
+    };
+    let decoder = SequenceDecoder::with_options(data, options)?;
+    let count = decoder.frame_count();
+    let duration = decoder.duration();
+    let mut cursor = decoder.into_cursor();
     if count > 100 || !(1..=3).contains(&passes) {
         return Err("seek fixture too large".into());
     }
@@ -50,7 +58,8 @@ pub(super) fn run(data: &[u8], threads: u32, passes: u32) -> Result<(), Error> {
     for number in (0..count * passes as usize).rev() {
         let i = number % count;
         let pass = (number / count) as u32;
-        let sample = cursor.track().samples()[i];
+        let sample = cursor.track().frame_timing(i).ok_or("index")?;
+        let source = sample.sample_index;
         let pts = u64::from(pass) * duration + sample.pts;
         let last = pts + u64::from(sample.duration) - 1;
         let picture = cursor.seek_frame(number as u64);
@@ -82,19 +91,20 @@ pub(super) fn run(data: &[u8], threads: u32, passes: u32) -> Result<(), Error> {
             number,
             pts,
             sample.duration,
-            track.samples()[..=i]
+            track.samples()[..=source]
                 .iter()
                 .rposition(|s| s.is_sync)
                 .ok_or("color sync")?,
-            nearest(track.alpha_track(), i),
-            nearest(track.depth_track(), i),
-            nearest(Some(track), i),
+            nearest(track.alpha_track(), source),
+            nearest(track.depth_track(), source),
+            nearest(Some(track), source),
             start.map_or(-1, |s| s as i64),
             1 + u8::from(pts != last)
         )?;
         match &picture {
             Ok(f) => {
                 if (f.play_index, f.index, f.pts, f.duration) != (pass, i, pts, sample.duration)
+                    || f.sample_index != source
                     || start.is_none()
                 {
                     return Err("unexpected seek position".into());

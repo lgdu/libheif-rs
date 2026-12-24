@@ -229,13 +229,12 @@ uint64_t heif_rs_process_ns(void) {
 }
 #endif
 
-// One context for the whole track. Limit parallelism to work within the
-// current frame so the displayed picture belongs to the submitted sample.
-Dav1dContext *heif_rs_sequence_open(int threads, unsigned limit) {
+// Each visual track keeps its own references between packets.
+Dav1dContext *heif_rs_sequence_open(int threads, unsigned limit, int delay) {
     Dav1dSettings settings;
     dav1d_default_settings(&settings);
     settings.n_threads = threads;
-    settings.max_frame_delay = 1;
+    settings.max_frame_delay = delay;
     settings.all_layers = 0;
     settings.frame_size_limit = limit;
     Dav1dContext *ctx = NULL;
@@ -246,9 +245,10 @@ void heif_rs_sequence_close(Dav1dContext *ctx) {
     dav1d_close(&ctx);
 }
 
-int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t prefix_size,
-                           const uint8_t *bytes, size_t size, int64_t index, int restart,
-                           void (*visit)(void *, const Frame *), void *state) {
+// Return 1 on backpressure. Rust retains the original slices until a
+// successful submission and will retry after reading a picture.
+int heif_rs_sequence_send(Dav1dContext *ctx, const uint8_t *prefix, size_t prefix_size,
+                          const uint8_t *bytes, size_t size, int64_t index) {
     // dav1d can retain compressed input after this call. Give it an owned
     // packet, including any config OBUs only on the first temporal unit.
     Dav1dData packet = {0};
@@ -258,25 +258,43 @@ int heif_rs_sequence_frame(Dav1dContext *ctx, const uint8_t *prefix, size_t pref
     if (prefix_size) memcpy(dst, prefix, prefix_size);
     memcpy(dst + prefix_size, bytes, size);
     packet.m.timestamp = index;
-    if (dav1d_send_data(ctx, &packet) < 0) {
-        dav1d_data_unref(&packet);
-        return -1;
-    }
-    Dav1dPicture picture = {0}, extra = {0};
-    int status = dav1d_get_picture(ctx, &picture);
-    if (status == DAV1D_ERR(EAGAIN)) status = dav1d_get_picture(ctx, &picture);
+    int status = dav1d_send_data(ctx, &packet);
+    if (status < 0) dav1d_data_unref(&packet);
+    return status == DAV1D_ERR(EAGAIN) ? 1 : status;
+}
+
+// An initial EAGAIN can switch dav1d to draining mode. Only retry it
+// when the caller cannot feed more input in this window.
+static int receive(Dav1dContext *ctx, Dav1dPicture *picture, int drain) {
+    int status = dav1d_get_picture(ctx, picture);
+    if (drain && status == DAV1D_ERR(EAGAIN)) status = dav1d_get_picture(ctx, picture);
+    return status;
+}
+
+int heif_rs_sequence_receive(Dav1dContext *ctx, int64_t index, int restart, int drain,
+                             int last, void (*visit)(void *, const Frame *), void *state) {
+    Dav1dPicture picture = {0};
+    int status = receive(ctx, &picture, drain);
     if (status == DAV1D_ERR(EAGAIN)) return 5;
     if (status < 0) return -1;
     const int layout = picture_layout(&picture);
-    // Inter and show_existing_frame pictures are valid here. Reject
-    // missing or extra outputs instead of shifting timestamps by a frame.
-    int next = dav1d_get_picture(ctx, &extra);
-    if (!next) {
-        dav1d_picture_unref(&extra);
-        status = 3;
-    } else if (next != DAV1D_ERR(EAGAIN)) {
-        status = -1;
-    } else if (picture.m.timestamp != index) {
+    // Check for extra output at the end of each run and after every
+    // sample in single-frame mode. Never drain away other queued samples.
+    if (last) {
+        Dav1dPicture extra = {0};
+        int next = receive(ctx, &extra, 1);
+        if (!next) {
+            dav1d_picture_unref(&extra);
+            status = 3;
+        } else if (next != DAV1D_ERR(EAGAIN)) {
+            status = -1;
+        }
+    }
+    if (status) {
+        dav1d_picture_unref(&picture);
+        return status;
+    }
+    if (picture.m.timestamp != index) {
         status = 4;
     } else if (!layout || picture.frame_hdr->spatial_id != 0) {
         status = 1;

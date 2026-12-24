@@ -36,5 +36,5 @@ pub use pair::{
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha, mux_overlay,
     mux_overlay_graph, mux_thumbnail,
 };
-pub use sequence::{AvifSample, AvifTrack, AvifTrackKind, SequencePlays};
+pub use sequence::{AvifFrameTiming, AvifSample, AvifTrack, AvifTrackKind, SequencePlays};
 pub use single::{SingleImage, SingleImageWriter};

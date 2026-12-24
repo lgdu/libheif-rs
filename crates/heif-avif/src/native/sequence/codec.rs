@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::super::{Frame, Planes, Request, finish, visit};
+use crate::{Av1Config, DecodeError, MAX_PIXELS, PlanarImage, av1_config};
+use heif_core::{AvifTrack, AvifTrackKind};
+use std::ffi::{c_int, c_void};
+use std::ptr::NonNull;
+
+unsafe extern "C" {
+    fn heif_rs_sequence_open(threads: c_int, limit: u32, delay: c_int) -> *mut c_void;
+    fn heif_rs_sequence_close(ctx: *mut c_void);
+    fn dav1d_flush(ctx: *mut c_void);
+    fn heif_rs_sequence_send(
+        ctx: *mut c_void,
+        prefix: *const u8,
+        prefix_size: usize,
+        bytes: *const u8,
+        size: usize,
+        index: i64,
+    ) -> c_int;
+    fn heif_rs_sequence_receive(
+        ctx: *mut c_void,
+        index: i64,
+        restart: c_int,
+        drain: c_int,
+        last: c_int,
+        visit: unsafe extern "C" fn(*mut c_void, *const Frame),
+        state: *mut c_void,
+    ) -> c_int;
+}
+
+pub(super) struct Decoder {
+    expected: Av1Config,
+    ctx: NonNull<c_void>,
+    pub(super) start: usize,
+    pub(super) pending: usize,
+    delay: usize,
+}
+
+impl Decoder {
+    pub(super) fn new(
+        track: &AvifTrack<'_>,
+        threads: u32,
+        delay: u32,
+    ) -> Result<Self, DecodeError> {
+        let expected = av1_config(track.av1_config, None)?;
+        let limit = track
+            .width
+            .checked_mul(track.height)
+            .filter(|&pixels| (1..=MAX_PIXELS).contains(&pixels))
+            .ok_or(DecodeError::Limit)?;
+        // SAFETY: all settings are bounded. A successful call transfers
+        // exclusive ownership of one dav1d context to this decoder.
+        let ctx =
+            NonNull::new(unsafe { heif_rs_sequence_open(threads as c_int, limit, delay as c_int) })
+                .ok_or(DecodeError::Codec)?;
+        Ok(Self {
+            expected,
+            ctx,
+            start: 0,
+            pending: 0,
+            delay: delay as usize,
+        })
+    }
+
+    pub(super) fn rewind(&mut self, start: usize) {
+        // SAFETY: an exclusive live context, outside a picture callback.
+        unsafe { dav1d_flush(self.ctx.as_ptr()) }
+        self.start = start;
+        self.pending = 0;
+    }
+
+    pub(super) fn decode(
+        &mut self,
+        track: &AvifTrack<'_>,
+        index: usize,
+        end: usize,
+    ) -> Result<PlanarImage, DecodeError> {
+        self.read(track, index, end, |planes| {
+            Ok(planes.render(true)?.into_planar())
+        })?
+    }
+
+    fn send(&self, track: &AvifTrack<'_>, index: usize) -> Result<bool, DecodeError> {
+        let (prefix, bytes) = if index == self.start {
+            track.sync_decoder_input(index)
+        } else {
+            track.decoder_input(index)
+        }
+        .map_err(DecodeError::Container)?;
+        // SAFETY: the context is exclusively borrowed and the bridge copies
+        // the slices into a dav1d-owned packet before returning.
+        match unsafe {
+            heif_rs_sequence_send(
+                self.ctx.as_ptr(),
+                prefix.as_ptr(),
+                prefix.len(),
+                bytes.as_ptr(),
+                bytes.len(),
+                index as i64,
+            )
+        } {
+            0 => Ok(true),
+            1 => Ok(false),
+            _ => Err(DecodeError::Codec),
+        }
+    }
+
+    pub(super) fn read<T>(
+        &mut self,
+        track: &AvifTrack<'_>,
+        index: usize,
+        end: usize,
+        consume: fn(Planes<'_>) -> T,
+    ) -> Result<T, DecodeError> {
+        let mut state: Request<_, T> = Request {
+            width: track.width,
+            height: track.height,
+            color: if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
+                None
+            } else {
+                track.color
+            },
+            expected: self.expected,
+            consume: Some(consume),
+            result: Ok(Err(DecodeError::Codec)),
+        };
+        // dav1d may retain compressed OBUs in addition to the frame
+        // workers. A blocked send followed by EAGAIN from get_picture
+        // can still have consumed those OBUs. Retry that input once,
+        // without entering drain mode in the middle of the stream.
+        let mut blocked = false;
+        let status = loop {
+            let next = index + self.pending;
+            if next < end {
+                if self.pending > self.delay {
+                    break 5;
+                }
+                let sent = self.send(track, next)?;
+                if blocked && !sent {
+                    return Err(DecodeError::Codec);
+                }
+                blocked = !sent;
+                self.pending += usize::from(sent);
+            }
+            let drain = self.delay == 1 || index + self.pending == end;
+            // SAFETY: the bridge visits at most once, synchronously, and
+            // never retains Rust pointers. A retry has not visited at all.
+            let status = unsafe {
+                heif_rs_sequence_receive(
+                    self.ctx.as_ptr(),
+                    index as i64,
+                    c_int::from(index == self.start && index != 0),
+                    c_int::from(drain),
+                    c_int::from(self.delay == 1 || index + 1 == end),
+                    visit::<fn(Planes<'_>) -> T, T>,
+                    std::ptr::from_mut(&mut state).cast(),
+                )
+            };
+            if status != 5 || drain {
+                break status;
+            }
+        };
+        if status == 0 {
+            self.pending = self.pending.checked_sub(1).ok_or(DecodeError::Codec)?;
+        }
+        if status == 6 {
+            return Err(DecodeError::Unsupported("non-key sync sample"));
+        }
+        if status == 5 {
+            return Err(DecodeError::Invalid(match track.kind {
+                AvifTrackKind::Picture => "missing color picture",
+                AvifTrackKind::Alpha { .. } => "missing alpha picture",
+                AvifTrackKind::Depth { .. } => "missing depth picture",
+            }));
+        }
+        if status == 4 {
+            return Err(DecodeError::Unsupported("picture spanning samples"));
+        }
+        if status == 3 {
+            return Err(DecodeError::Unsupported("multiple pictures in one sample"));
+        }
+        finish(state.result, status)
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        // SAFETY: exactly one owner, and no callback outlives decode().
+        unsafe { heif_rs_sequence_close(self.ctx.as_ptr()) }
+    }
+}

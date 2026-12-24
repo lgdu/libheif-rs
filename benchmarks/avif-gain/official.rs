@@ -74,8 +74,22 @@ fn planar(data: &[u8], args: &[String]) -> Result<(), Error> {
 fn sequence(data: &[u8], mode: &str, passes: u32) -> Result<(), Error> {
     let mut out = io::stdout().lock();
     let packets = mode == "packets";
-    let threads = if packets { 1 } else { mode.parse()? };
-    let mut decoder = heif_avif::SequenceDecoder::with_playback(data, threads, passes)?;
+    let trace = matches!(mode, "edited" | "delayed" | "media");
+    let options = heif_avif::SequenceOptions {
+        threads: match mode {
+            "packets" | "edited" => 1,
+            "delayed" | "media" => 4,
+            _ => mode.parse()?,
+        },
+        frame_delay: if matches!(mode, "delayed" | "media") {
+            4
+        } else {
+            1
+        },
+        ignore_edit_list: mode == "media",
+        max_plays: passes,
+    };
+    let mut decoder = heif_avif::SequenceDecoder::with_options(data, options)?;
     let track = decoder.track();
     writeln!(
         out,
@@ -121,8 +135,13 @@ fn sequence(data: &[u8], mode: &str, passes: u32) -> Result<(), Error> {
             track.audio_track_ids().len(),
             track.track_duration
         )?;
-        let count = track.samples().len();
-        let loops = if plays == 0 {
+        let count = decoder.frame_count();
+        if trace {
+            writeln!(out, "{} {}", count, decoder.duration())?;
+        }
+        let loops = if options.ignore_edit_list {
+            1
+        } else if plays == 0 {
             passes
         } else {
             u64::from(passes).min(plays) as u32
@@ -140,6 +159,9 @@ fn sequence(data: &[u8], mode: &str, passes: u32) -> Result<(), Error> {
                 };
                 if (frame.play_index, frame.index) != (pass, i) {
                     return Err("frame order".into());
+                }
+                if trace {
+                    writeln!(out, "{} {}", frame.sample_index, decoder.pending_samples())?;
                 }
                 let image = &frame.image;
                 writeln!(
@@ -201,10 +223,11 @@ fn run() -> Result<(), Error> {
         args.next();
         let threads = args.next().ok_or("missing thread count")?.parse()?;
         let passes = args.next().ok_or("missing pass count")?.parse()?;
+        let delay = args.next().map(|n| n.parse()).transpose()?.unwrap_or(1);
         if args.next().is_some() {
             return Err("invalid seek arguments".into());
         }
-        return seek::run(&data, threads, passes);
+        return seek::run(&data, threads, passes, delay);
     }
     if args.peek().is_some_and(|arg| arg == "--sequence") {
         args.next();

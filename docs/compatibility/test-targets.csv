@@ -71,13 +71,13 @@ CTest,libheif,region,BUILD_TESTING,未移植,未在 Rust 运行,区域几何和�
 CTest,libheif,sequence_mixed_bit_depth,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_mixed_bit_depth.cc,,P10,tests/CMakeLists.txt#L141
 CTest,libheif,sequence_no_track,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_no_track.cc,,P10,tests/CMakeLists.txt#L142
 CTest,libheif,sequence_null_options,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_null_options.cc,,P10,tests/CMakeLists.txt#L143
-CTest,libheif,sequence_timing_overflow,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_timing_overflow.cc,,P10,tests/CMakeLists.txt#L144
-CTest,libheif,sequence_vfr_durations,BUILD_TESTING,部分移植,局部验证,原版 AV1 变帧率样本验证原生平面与时长，另验三轮重复、帧号和时间戳跳转。还未覆盖解码器切换和延迟冲刷,benchmarks/avif-gain/official.cc benchmarks/avif-gain/sequence.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/seek.py crates/heif-avif/tests/sequence.rs docs/avif-sequence.zh-CN.md,P10,tests/CMakeLists.txt#L145
+CTest,libheif,sequence_timing_overflow,BUILD_TESTING,部分移植,局部验证,验证无限和超 32 位有限循环上限、变帧率样本时长。缺按上下文配置的总内存限制,crates/heif-avif/tests/sequence.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/tests/sequence.rs docs/avif-sequence.zh-CN.md,P10,tests/CMakeLists.txt#L144
+CTest,libheif,sequence_vfr_durations,BUILD_TESTING,部分移植,局部验证,原版 AV1 变帧率样本验证原生平面与时长，另验三轮重复、帧号和时间戳跳转。另验 dav1d 段末排空。缺描述切换和 FFmpeg 解码,benchmarks/avif-gain/official.cc benchmarks/avif-gain/sequence.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/seek.py crates/heif-avif/tests/sequence.rs docs/avif-sequence.zh-CN.md,P10,tests/CMakeLists.txt#L145
 CTest,libheif,track_reference_duplicates,BUILD_TESTING,未移植,未在 Rust 运行,轨道引用 · tests/track_reference_duplicates.cc,,P10,tests/CMakeLists.txt#L146
 CTest,libheif,sequence_raw_sample_errors,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_raw_sample_errors.cc,,P10,tests/CMakeLists.txt#L147
 CTest,libheif,sequence_short_aux_info,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_short_aux_info.cc,,P10,tests/CMakeLists.txt#L148
 CTest,libheif,sequence_nonvisual_sample_entry,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_nonvisual_sample_entry.cc,,P10,tests/CMakeLists.txt#L149
-CTest,libheif,sequence_no_decoder_output,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_no_decoder_output.cc,,P10,tests/CMakeLists.txt#L150
+CTest,libheif,sequence_no_decoder_output,BUILD_TESTING,部分移植,局部验证,验证 AV1 短片段延迟、连续无画面终止和忽略编辑。未覆盖 HEVC、JPEG 模拟插件和跨编码切换,crates/heif-avif/tests/sequence.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/tests/sequence.rs docs/avif-sequence.zh-CN.md,P10,tests/CMakeLists.txt#L150
 CTest,libheif,sequence_urim_missing_uri,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_urim_missing_uri.cc,,P10,tests/CMakeLists.txt#L151
 CTest,libheif,sequence_stsc_lookup,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_stsc_lookup.cc,,P10,tests/CMakeLists.txt#L152
 CTest,libheif,sequence_vvc_decoder_latency,BUILD_TESTING,未移植,未在 Rust 运行,序列与轨道 · tests/sequence_vvc_decoder_latency.cc,,P10,tests/CMakeLists.txt#L153

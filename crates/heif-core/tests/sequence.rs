@@ -235,3 +235,113 @@ fn a_sync_flag_does_not_make_a_continuation_standalone() {
     assert!(track.sync_decoder_input(1).is_err());
     assert!(track.sync_decoder_input(usize::MAX).is_err());
 }
+
+#[test]
+fn edit_projection_clips_reorders_and_repeats_without_touching_media() {
+    use heif_core::SequencePlays;
+    for wide in [false, true] {
+        let base = fixture::file([b"a", b"b", b"c"], CONFIG, wide, false);
+        let file = fixture::edits(
+            base,
+            &[(2, -1), (5, 4), (2, -1), (4, 1), (1, 4), (3, -1)],
+            wide,
+            2,
+        );
+        let t = AvifTrack::parse(&file).unwrap();
+        assert_eq!((t.samples().len(), t.duration), (3, 11));
+        assert_eq!((t.frame_count(), t.presentation_duration()), (5, 17));
+        assert_eq!((t.track_duration, t.plays), (34, SequencePlays::Finite(2)));
+        assert_eq!(t.sample_at_pts(2), Some(0));
+        for (i, (sample, pts, duration, end)) in [
+            (1, 2, 2, 3),
+            (2, 4, 3, 3),
+            (0, 9, 2, 2),
+            (1, 11, 2, 2),
+            (1, 13, 1, 2),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let f = t.frame_timing(i).unwrap();
+            assert_eq!(
+                (f.sample_index, f.pts, f.duration, f.sample_end),
+                (sample, pts, duration, end)
+            );
+            for p in pts..pts + u64::from(duration) {
+                assert_eq!(t.frame_at_pts(p), Some(i));
+            }
+        }
+        for p in [0, 1, 7, 8, 14, 15, 16, 17, u64::MAX] {
+            assert_eq!(t.frame_at_pts(p), None);
+        }
+        assert_eq!(t.frame_timing(5), None);
+        assert_eq!(t.frame_timing(usize::MAX), None);
+    }
+}
+
+#[test]
+fn auxiliary_edit_alignment_checks_media_origin_and_gaps_across_clocks() {
+    let base = fixture::file([b"a"; 3], CONFIG, false, false);
+    let file = fixture::aux(base, 3, "alpha", [b"b"; 3]);
+    let mut file = fixture::edits(file, &[(4, 2), (1, -1), (2, 7)], false, 1);
+    for (name, field, n) in [
+        (b"mdhd", 3, 22),
+        (b"mdhd", 4, 22),
+        (b"stts", 3, 6),
+        (b"stts", 5, 10),
+        (b"elst", 3, 4),
+        (b"elst", 9, 14),
+    ] {
+        change(&mut file, name, field, n);
+    }
+    let t = AvifTrack::parse(&file).unwrap();
+    let a = t.alpha_track().unwrap();
+    assert_eq!(a.frame_at_pts(10), t.frame_at_pts(5));
+    assert_eq!(a.presentation_duration(), t.presentation_duration() * 2);
+    for (field, n) in [(3, 5), (9, 12), (6, 0)] {
+        let mut bad = file.clone();
+        change(&mut bad, b"elst", field, n);
+        assert!(matches!(
+            AvifTrack::parse(&bad),
+            Err(ItemError::Invalid("auxiliary reference or timing"))
+        ));
+    }
+}
+
+#[test]
+fn reject_invalid_edits_and_non_integral_partial_ticks() {
+    let file = fixture::file([b"a"; 3], CONFIG, false, false);
+    for entries in [
+        &[(1, -2)][..],
+        &[(2, -1)],
+        &[(4, 8)],
+        &[(1, 11)],
+        &[(1, 2), (0, 0)],
+    ] {
+        for wide in [false, true] {
+            assert!(AvifTrack::parse(&fixture::edits(file.clone(), entries, wide, 1)).is_err());
+        }
+    }
+    let mut clip = fixture::edits(file.clone(), &[(4, 1)], false, 1);
+    change(&mut clip, b"mvhd", 3, 12);
+    assert!(matches!(
+        AvifTrack::parse(&clip),
+        Err(ItemError::Unsupported("fractional media tick in edit"))
+    ));
+    let mut clip = fixture::edits(file.clone(), &[(4, 1)], true, 1);
+    change(&mut clip, b"elst", 4, 1);
+    assert!(AvifTrack::parse(&clip).is_err());
+    for (field, value) in [
+        (0, 2),
+        (0, 2 << 24),
+        (1, 0),
+        (1, 2),
+        (1, 1025),
+        (4, 0),
+        (4, u32::MAX),
+    ] {
+        let mut bad = file.clone();
+        change(&mut bad, b"elst", field, value);
+        assert!(AvifTrack::parse(&bad).is_err());
+    }
+}

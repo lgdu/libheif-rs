@@ -140,3 +140,58 @@ class Sequences(unittest.TestCase):
                     rust.replace(b'0 0 2\n', b'0 0 1\n'), rust.replace(b'2 2 8', b'2 4 8')]:
             with self.assertRaises(ValueError):
                 seq.seek.verify(bad, clip, [frame], 1, statuses)
+
+    def test_delayed_replays_check_output_count_and_actual_latency(self):
+        with seq.DELAY.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), len(seq.CLIPS))
+        self.assertEqual({(r['repository'], r['path']) for r in rows}, set(seq.CLIPS))
+        self.assertEqual(sum(int(r['frames']) for r in rows), 329)
+        for row in rows:
+            clip = seq.CLIPS[row['repository'], row['path']]
+            passes = 2 if clip.repeat and not clip.hidden_alpha else 1
+            self.assertEqual(int(row['passes']), passes)
+            self.assertEqual(int(row['frames']), 1 if clip.hidden_alpha else clip.count*passes)
+            self.assertEqual(row['result'], 'missing-alpha' if clip.hidden_alpha else 'same')
+            self.assertIn(int(row['max_pending']), range(1, 5))
+
+    def test_edited_timeline_is_independent_of_media_order(self):
+        cases = {c.name:c for c in [*seq.CLIPS.values(), seq.VFR]}
+        with seq.EDITS.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(sum(int(r['frames']) for r in rows), 47)
+        self.assertEqual(sum(int(r['seeks_per_mode']) for r in rows), 133)
+        self.assertEqual(seq.playback.project(seq.VFR, [(620, 5)]),
+                         (620, [(0, 0, 95), (1, 95, 250), (2, 345, 275)]))
+        with self.assertRaises(ValueError):
+            seq.playback.project(seq.CHIMERA, [(1, 95090)])
+        with self.assertRaises(ValueError):
+            seq.playback.project(seq.ALPHA, [(1, 0)])
+        for r in rows:
+            clip = cases[r['clip']]
+            entries = [tuple(map(int, e.split('@'))) for e in r['edits'].split()]
+            ticks, spans = seq.playback.project(clip, entries)
+            plays = int(r['plays'])
+            self.assertEqual((r['case'], int(r['version']), plays, entries),
+                             next(c for c in seq.playback.CASES[clip.name] if c[0] == r['case']))
+            self.assertEqual((ticks, clip.scale, len(spans)*plays),
+                             (int(r['ticks']), int(r['timescale']), int(r['frames'])))
+            self.assertEqual(spans, list(zip(*(map(int, r[k].split())
+                                              for k in ('samples', 'pts', 'durations')), strict=True)))
+            self.assertEqual(sum(2 + (d > 1) for _, _, d in spans)*plays, int(r['seeks_per_mode']))
+            self.assertEqual((r['rust'], r['libheif'], r['libavif']),
+                             ('same', 'physical', 'reject' if plays > 1 else 'physical'))
+
+    def test_trace_rejects_a_stale_source_or_undrained_last_frame(self):
+        clip = seq.Clip('tiny', 1, 2, 2, 8, 30, 2, 30, (2,))
+        frame = seq.Frame(bytes(6), b'', b'', b'', False)
+        head = b'1 2 2 30 2 30\n1 0 0 0 2\n1 2\n'
+        body = b'0 2 2 2 8 1 0 0 0\n' + frame.yuv
+
+        def verify(payload):
+            return seq.playback.trace(head+payload, clip, [frame], (2, [(0, 0, 2)]), 1, 1, 4)
+        self.assertEqual(verify(b'0 0\n'+body), 0)
+        for bad in (b'0 1\n'+body, b'1 0\n'+body, b'0 0\n'+body[:-1], b'0 0\n'+body+b'x'):
+            with self.assertRaises(ValueError):
+                verify(bad)

@@ -12,7 +12,7 @@ pub enum AvifTrackKind {
     Depth { master: u32 },
 }
 
-/// Number of presentations of the complete media segment. Finite counts
+/// Number of presentations of the edited timeline. Finite counts
 /// include the first presentation. No samples are duplicated in the index.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SequencePlays {
@@ -62,33 +62,6 @@ fn header(data: &[u8]) -> Result<Header> {
     })
 }
 
-fn playback(trak: &[u8], length: u64) -> Result<(SequencePlays, u64)> {
-    let Some(edts) = optional(trak, b"edts")? else {
-        if length == u64::MAX {
-            return Err(Error::Unsupported("unknown track length without edit list"));
-        }
-        return Ok((SequencePlays::Finite(1), length));
-    };
-    let mut r = Reader(required(edts, b"elst")?);
-    let (v, repeat) = r.full(1, 1)?;
-    if r.uint(4)? != 1 {
-        return Err(Error::Unsupported("multiple edits"));
-    }
-    let segment = ticks(&mut r, v)?;
-    if segment == 0 || ticks(&mut r, v)? != 0 || r.uint(4)? != 65536 {
-        return Err(Error::Unsupported("edit range or rate"));
-    }
-    r.end()?;
-    let plays = if repeat == 1 && length == u64::MAX {
-        SequencePlays::Infinite
-    } else if length == u64::MAX || length % segment != 0 || (repeat == 0 && length != segment) {
-        return Err(Error::Unsupported("partial sequence edit"));
-    } else {
-        SequencePlays::Finite(length / segment)
-    };
-    Ok((plays, segment))
-}
-
 fn role(trak: &[u8], handler: [u8; 4], aux_type: Option<&[u8]>) -> Result<AvifTrackKind> {
     let refs = optional(trak, b"tref")?;
     if &handler == b"pict" && refs.is_none() && aux_type.is_none() {
@@ -121,6 +94,8 @@ fn aligned(a: &AvifTrack<'_>, b: &AvifTrack<'_>) -> bool {
         && a.height == b.height
         && a.plays == b.plays
         && a.track_duration == b.track_duration
+        && a.presentation
+            .aligned(a.timescale, &b.presentation, b.timescale)
         && a.samples.len() == b.samples.len()
         && a.samples.iter().zip(&b.samples).all(|(x, y)| {
             u64::from(x.duration) * u64::from(b.timescale)
@@ -179,15 +154,7 @@ pub(super) fn select<'a>(
         if width == 0 || height == 0 {
             return Err(Error::Invalid("visual track dimensions"));
         }
-        let (plays, segment) = playback(trak, length)?;
         let (timescale, duration) = clock(required(mdia, b"mdhd")?, false)?;
-        // Rounding one media pass to the movie clock can cost less than one tick.
-        if (u128::from(duration) * u128::from(movie_timescale))
-            .abs_diff(u128::from(segment) * u128::from(timescale))
-            >= u128::from(timescale)
-        {
-            return Err(Error::Invalid("track duration"));
-        }
         let minf = required(mdia, b"minf")?;
         let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
         if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
@@ -207,6 +174,9 @@ pub(super) fn select<'a>(
         if kind != AvifTrackKind::Picture && desc.config[2] & 0x10 == 0 {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
+        let samples = index(file, media, table, duration)?;
+        let (plays, presentation) =
+            super::edits::playback(trak, length, movie_timescale, timescale, duration, &samples)?;
         *slot = Some(AvifTrack {
             id,
             kind,
@@ -220,7 +190,8 @@ pub(super) fn select<'a>(
             duration,
             av1_config: desc.config,
             color: desc.color,
-            samples: index(file, media, table, duration)?,
+            samples,
+            presentation,
             alpha: None,
             depth: None,
             audio_ids: Vec::new(),

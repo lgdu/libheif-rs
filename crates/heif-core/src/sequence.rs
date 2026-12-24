@@ -4,8 +4,10 @@ use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
+mod edits;
 mod packets;
 mod tracks;
+pub use edits::AvifFrameTiming;
 pub use tracks::{AvifTrackKind, SequencePlays};
 
 const MAX_SAMPLES: usize = 1_000_000;
@@ -40,10 +42,11 @@ pub struct AvifTrack<'a> {
     pub movie_duration: u64,
     /// Media ticks per second.
     pub timescale: u32,
-    /// One complete pass, in media ticks, independent of repeated edits.
+    /// Physical media duration before any edits, in media ticks.
     pub duration: u64,
     pub av1_config: &'a [u8],
     pub color: Option<Nclx>,
+    presentation: edits::Presentation,
     samples: Vec<AvifSample<'a>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
@@ -54,7 +57,7 @@ impl<'a> AvifTrack<'a> {
     /// Select the unique enabled `pict` track independently of the still
     /// primary. Bind synchronized alpha and depth tracks by `auxl` and
     /// `auxi`. Audio is identified but not read. Each visual track needs a
-    /// single `av01` description and a whole, unit-rate media timeline.
+    /// single `av01` description and unit-rate edits.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {

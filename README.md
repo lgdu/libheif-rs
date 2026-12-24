@@ -390,9 +390,17 @@ Each frame owns its native-depth color image and optional monochrome `alpha`
 and `depth` planes. Alpha retains its coded range. Call
 `frame.expand_alpha_to_full_range()?` for libavif-style coverage.
 The decoder plays one pass by default. Use
-`SequenceDecoder::with_playback(data, threads, max_plays)?` to honor whole-track
-repetitions up to a positive limit. The zero-based frame index restarts on
-each pass. PTS stays continuous in `decoder.track().timescale` ticks per second.
+`SequenceDecoder::with_playback(data, threads, max_plays)?` to repeat the
+edited timeline up to a positive limit. Unit-rate edits can trim frames,
+reorder segments or leave gaps. The zero-based `frame.index` restarts each
+pass. `frame.sample_index` identifies the physical sample. PTS accumulates
+across passes in `decoder.track().timescale` ticks per second. A seek into a
+gap leaves the cursor in place and returns an error.
+
+`SequenceDecoder::with_options` accepts `SequenceOptions`. Set `threads` and
+`frame_delay` to 4 for frame-parallel color decoding, or `ignore_edit_list`
+to true for a single physical pass after validating the edits. The default
+frame delay is 1. Each segment drains before the next starts.
 The parser selects one non-fragmented AV1 picture track, matches auxiliary
 tracks by reference and timing, and reports coexisting audio track IDs.
 For random access, convert the decoder with `let mut cursor = decoder.into_cursor();`.
@@ -755,7 +763,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
-[AVIF 动画逐帧对照](docs/avif-sequence.zh-CN.md)覆盖 11 条动画路径的 314 帧，含 Alpha、深度、循环和跨样本图块。[随机跳转对照](docs/avif-seek.csv)另验帧号、时间戳、跨轨同步和异常回退。[AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
+[AVIF 动画逐帧对照](docs/avif-sequence.zh-CN.md)覆盖 11 条动画路径的 314 帧，含 Alpha、深度、循环和跨样本图块。[随机跳转对照](docs/avif-seek.csv)另验帧号、时间戳、跨轨同步和异常回退。[编辑列表](docs/avif-edits.csv)覆盖裁剪、重排、空白和重复选段。[延迟回放](docs/avif-delay.csv)核对帧并行和末帧排空。[AVIF 官方样本回归](docs/avif-alpha.zh-CN.md)记录了 251 条样本路径的主图对照和 4 份透明 HDR 的兼容处理。[AVIF HDR 双平台复测](docs/avif-hdr.zh-CN.md)列出 68 项整体解码结果和 28 项单核分段计时。可在本地[生成交互报告](benchmarks/avif-gain/README.md#view-the-published-results-offline)。
 
 Rust 已实现主图定位、连续码流借用、分段数据拼接，以及 [HEIC 解码](docs/heic-decode.zh-CN.md)、[AVIF 解码](docs/avif-decode.zh-CN.md)、[HEIC 编码](docs/heic-encode.zh-CN.md)和 [AVIF 编码](docs/avif-encode.zh-CN.md)。[P6 第一批](docs/p6.zh-CN.md)新增 AVIF 10 位 4:2:0 和 8 位 4:4:4 解码、原生平面输出及 HEIC 小图对齐。[第二批](docs/p6-depth.zh-CN.md)支持 HEIC 10 位 4:2:0 和 AVIF 10 位 4:4:4，另测 AVIF 8 位 4:4:4 噪声图的尾延迟。[第三批](docs/p6-planes.zh-CN.md)新增两种格式的单色与 4:2:2 解码，分别测试连续平面和借用视图。[第四批](docs/p6-encode.zh-CN.md)新增两种格式的 10 位 4:2:0 编码、原生平面及 RGB8 无损编码和 HEIC 4:4:4 解码。[第五批](docs/p6-native.zh-CN.md)新增 8/10 位单色、4:2:2 和原生 YUV 4:4:4 有损及无损编码，单独测量 HEIC 4:4:4 解码。[第六批](docs/p6-buffers.zh-CN.md)支持 HEIC 原地补边编码和两种格式的预分配连续平面解码，单列调用方缓冲区成本。[第七批](docs/p6-12bit.zh-CN.md)支持 HEIC 和 AVIF 的 12 位解码，分别测量 RGB8、独立平面、复用平面与借用行。[第八、九批](docs/p6-encode12-wide.zh-CN.md)验证 12 位编码和宽通道解码。[像素操作和 P7](docs/p6-pixels-p7.zh-CN.md)支持重采样、缩放、行步长、双图集合、缩略图和带 Alpha 的 RGBA8。[P7 第二批](docs/p7-alpha.zh-CN.md)新增高位深 Alpha、独立质量、宽 RGBA 和双缓冲复用，分开测量透明图的编解码性能。[P7 第三批](docs/p7-collections.zh-CN.md)支持把多张同布局的标准独立单图合并为集合并指定主图。[P7 第四批](docs/p7-relationships.zh-CN.md)支持混合采样和位深，追加、替换图片，编辑多缩略图、Alpha 和深度图关系，按 ID 解码并过滤辅助图。集合索引 16 项全部达到双目标。优化[高位深独立平面解码](docs/owned-alpha.zh-CN.md)后，按[排除最终输出的工作峰值](docs/working-memory.zh-CN.md)进行[透明图全量复测](docs/alpha-full.zh-CN.md)。136 项内存全部达标，132 项同时达到耗时目标，剩余 4 项均为 HEIC 10 位复用平面解码。另测的 10 项 RGB8 全部达到双目标。
 

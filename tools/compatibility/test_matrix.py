@@ -893,7 +893,8 @@ class MatrixTests(unittest.TestCase):
         for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
-            for path in ("docs/avif-sequence.csv", "docs/avif-tracks.csv", "docs/avif-seek.csv",
+            for path in ("docs/avif-edits.csv", "docs/avif-delay.csv", "benchmarks/avif-gain/playback.py",
+                         "crates/heif-core/src/sequence/edits.rs", "docs/avif-sequence.csv", "docs/avif-tracks.csv", "docs/avif-seek.csv",
                          "benchmarks/avif-gain/seek.rs", "benchmarks/avif-gain/seek.py",
                          "benchmarks/avif-gain/sequence.py", "crates/heif-core/tests/sequence.rs"):
                 self.assertIn(path, row.evidence.split())
@@ -911,6 +912,11 @@ class MatrixTests(unittest.TestCase):
         edits = options["ignore_sequence_editlist"]
         self.assertEqual((edits.implementation, edits.verification), ("部分实现", "局部验证"))
         self.assertIn("with_playback", edits.gap)
+        self.assertIn("SequenceOptions.ignore_edit_list", edits.gap)
+        self.assertIn("frame_delay", features["逐帧解码"].gap)
+        self.assertIn("frame_at_pts", features["轨道和时基"].gap)
+        self.assertIn("sample_index", features["原始样本"].gap)
+        self.assertIn("空白区间", features["轨道引用"].gap)
         for name in ("序列编码", "元数据轨道"):
             self.assertEqual(features[name].implementation, "未实现")
         api = {r.name: r for r in self.tables["api"]}
@@ -921,6 +927,14 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(api[name].implementation, "未实现")
             self.assertIn("docs/avif-sequence.csv", api[name].evidence.split())
         cases = {r.origin:r for r in self.tables["test-cases"]}
+        for suite, lines in (("sequence_no_decoder_output", (277, 371, 493)),
+                             ("sequence_timing_overflow", (53, 116, 166))):
+            for line in lines:
+                case = cases[f"tests/{suite}.cc#L{line}"]
+                self.assertEqual((case.implementation, case.verification), ("部分移植", "局部验证"))
+                self.assertIn("crates/heif-avif/tests/sequence.rs", case.evidence.split())
+        for suite, line in (("sequence_no_decoder_output", 345), ("sequence_timing_overflow", 212)):
+            self.assertEqual(cases[f"tests/{suite}.cc#L{line}"].implementation, "未移植")
         vfr = cases["tests/sequence_vfr_durations.cc#L197"]
         self.assertEqual((vfr.implementation, vfr.verification), ("部分移植", "局部验证"))
 

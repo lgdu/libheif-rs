@@ -147,3 +147,44 @@ pub fn all_sync(file: &mut [u8], track_order: usize) {
         .0;
     file[pos..pos + 4].copy_from_slice(b"free");
 }
+
+// Replace every visual edit list, keeping mdat before moov. Use an exact
+// 11 Hz movie clock so edits can begin or end inside the three VFR samples.
+pub fn edits(mut file: Vec<u8>, entries: &[(u32, i32)], wide: bool, plays: u32) -> Vec<u8> {
+    let duration = entries.iter().map(|e| e.0).sum::<u32>() * plays;
+    let mvhd = field(&file, b"mvhd");
+    file[mvhd + 12..mvhd + 20].copy_from_slice(&words(&[11, duration]));
+    let flags = (u32::from(wide) << 24) | u32::from(plays > 1);
+    let mut elst = words(&[flags, entries.len() as u32]);
+    for &(duration, time) in entries {
+        if wide {
+            elst.extend(u64::from(duration).to_be_bytes());
+            elst.extend(i64::from(time).to_be_bytes());
+        } else {
+            elst.extend(duration.to_be_bytes());
+            elst.extend(time.to_be_bytes());
+        }
+        elst.extend(65536u32.to_be_bytes());
+    }
+    let edts = atom(b"edts", &atom(b"elst", &elst));
+    let moov = field(&file, b"moov") - 8;
+    let tracks = file
+        .windows(4)
+        .enumerate()
+        .filter(|(_, name)| *name == b"trak")
+        .map(|(pos, _)| pos - 4)
+        .collect::<Vec<_>>();
+    for offset in tracks.into_iter().rev() {
+        let track = &mut file[offset..];
+        let tkhd = field(track, b"tkhd") + 20;
+        track[tkhd..tkhd + 4].copy_from_slice(&duration.to_be_bytes());
+        let size = u32::from_be_bytes(track[..4].try_into().unwrap()) as usize;
+        let start = offset + field(track, b"edts") - 8;
+        let end = start + 36;
+        track[..4].copy_from_slice(&((size + edts.len() - 36) as u32).to_be_bytes());
+        file.splice(start..end, edts.iter().copied());
+    }
+    let size = (file.len() - moov) as u32;
+    file[moov..moov + 4].copy_from_slice(&size.to_be_bytes());
+    file
+}

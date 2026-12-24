@@ -1,29 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{Frame, Planes, Request, finish, visit};
-use crate::{Av1Config, DecodeError, MAX_PIXELS, PlanarImage, av1_config};
-use heif_core::{AvifTrack, AvifTrackKind, SequencePlays};
-use std::ffi::{c_int, c_void};
-use std::ptr::NonNull;
+use crate::{DecodeError, PlanarImage};
+use heif_core::{AvifFrameTiming, AvifTrack, SequencePlays};
 
+mod codec;
 mod seek;
+use codec::Decoder;
 pub use seek::SequenceCursor;
-
-unsafe extern "C" {
-    fn heif_rs_sequence_open(threads: c_int, limit: u32) -> *mut c_void;
-    fn heif_rs_sequence_close(ctx: *mut c_void);
-    fn dav1d_flush(ctx: *mut c_void);
-    fn heif_rs_sequence_frame(
-        ctx: *mut c_void,
-        prefix: *const u8,
-        prefix_size: usize,
-        bytes: *const u8,
-        size: usize,
-        index: i64,
-        restart: c_int,
-        visit: unsafe extern "C" fn(*mut c_void, *const Frame),
-        state: *mut c_void,
-    ) -> c_int;
-}
 
 /// An owned, native-depth frame. Divide `pts` and `duration` by the
 /// track's `timescale` to convert media ticks to seconds.
@@ -31,8 +13,10 @@ unsafe extern "C" {
 pub struct SequenceFrame {
     /// Zero-based playback pass. PTS is cumulative across passes.
     pub play_index: u32,
-    /// Zero-based sample number within this pass.
+    /// Zero-based display number within this pass.
     pub index: usize,
+    /// Physical sample number before applying edits.
+    pub sample_index: usize,
     pub pts: u64,
     pub duration: u32,
     pub image: PlanarImage,
@@ -74,6 +58,32 @@ impl SequenceFrame {
     }
 }
 
+/// Playback limits. Defaults to one edited pass with one low-latency worker.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceOptions {
+    /// Number of dav1d worker threads for color (1 to 64).
+    pub threads: u32,
+    /// Limit on playback passes, including the initial one.
+    pub max_plays: u32,
+    /// dav1d color frame delay (1 to 16, at most `threads`). Frame
+    /// parallelism costs memory and input latency. dav1d may also hold
+    /// one compressed packet while processing a multi-OBU sample.
+    pub frame_delay: u32,
+    /// Decode the physical sample table once. Edits are still validated.
+    pub ignore_edit_list: bool,
+}
+
+impl Default for SequenceOptions {
+    fn default() -> Self {
+        Self {
+            threads: 1,
+            max_plays: 1,
+            frame_delay: 1,
+            ignore_edit_list: false,
+        }
+    }
+}
+
 /// Sequential playback of an AV1 picture track with optional alpha and depth.
 /// Use [Self::into_cursor] for random access and resuming after a seek.
 ///
@@ -99,20 +109,22 @@ pub struct SequenceDecoder<'a> {
     play_index: u32,
     passes: u32,
     next_index: usize,
+    restart: bool,
+    raw: bool,
 }
 
 impl<'a> SequenceDecoder<'a> {
-    /// Decode one media pass with one thread.
+    /// Decode one edited pass with one thread.
     pub fn new(file: &'a [u8]) -> Result<Self, DecodeError> {
         Self::with_threads(file, 1)
     }
 
-    /// Decode one media pass with 1 to 64 dav1d threads.
+    /// Decode one edited pass with 1 to 64 dav1d threads.
     pub fn with_threads(file: &'a [u8], threads: u32) -> Result<Self, DecodeError> {
         Self::with_playback(file, threads, 1)
     }
 
-    /// Honor full-length repeat edits up to a positive limit including the
+    /// Repeat the edited timeline up to a positive limit including the
     /// first pass. A non-looping track still plays only once. No pass is
     /// cached. All AV1 references are reset before the next pass.
     pub fn with_playback(
@@ -120,31 +132,58 @@ impl<'a> SequenceDecoder<'a> {
         threads: u32,
         max_plays: u32,
     ) -> Result<Self, DecodeError> {
+        Self::with_options(
+            file,
+            SequenceOptions {
+                threads,
+                max_plays,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Decode an edited presentation or the original sample table.
+    pub fn with_options(file: &'a [u8], options: SequenceOptions) -> Result<Self, DecodeError> {
+        let SequenceOptions {
+            threads,
+            max_plays,
+            frame_delay,
+            ignore_edit_list,
+        } = options;
         if !(1..=64).contains(&threads) {
             return Err(DecodeError::Invalid("thread count"));
+        }
+        if !(1..=threads.min(16)).contains(&frame_delay) {
+            return Err(DecodeError::Invalid("frame delay"));
         }
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
         }
         let track = AvifTrack::parse(file).map_err(DecodeError::Container)?;
-        let passes = match track.plays {
-            SequencePlays::Infinite => max_plays,
-            SequencePlays::Finite(n) => n.min(u64::from(max_plays)) as u32,
+        let passes = if ignore_edit_list {
+            1
+        } else {
+            match track.plays {
+                SequencePlays::Infinite => max_plays,
+                SequencePlays::Finite(n) => n.min(u64::from(max_plays)) as u32,
+            }
         };
-        track
-            .duration
-            .checked_mul(u64::from(passes))
-            .ok_or(DecodeError::Limit)?;
+        if !ignore_edit_list {
+            track
+                .presentation_duration()
+                .checked_mul(u64::from(passes))
+                .ok_or(DecodeError::Limit)?;
+        }
         // Decode tracks sequentially. The auxiliary contexts never start
         // their own worker pools and retain only their own AV1 references.
-        let color = Decoder::new(&track, threads)?;
+        let color = Decoder::new(&track, threads, frame_delay)?;
         let alpha = track
             .alpha_track()
-            .map(|t| Decoder::new(t, 1))
+            .map(|t| Decoder::new(t, 1, 1))
             .transpose()?;
         let depth = track
             .depth_track()
-            .map(|t| Decoder::new(t, 1))
+            .map(|t| Decoder::new(t, 1, 1))
             .transpose()?;
         Ok(Self {
             track,
@@ -154,6 +193,8 @@ impl<'a> SequenceDecoder<'a> {
             play_index: 0,
             passes,
             next_index: 0,
+            restart: true,
+            raw: ignore_edit_list,
         })
     }
 
@@ -162,136 +203,111 @@ impl<'a> SequenceDecoder<'a> {
         &self.track
     }
 
-    fn rewind(&mut self) {
-        self.color.rewind();
-        for decoder in [&mut self.alpha, &mut self.depth].into_iter().flatten() {
-            decoder.rewind();
+    /// Displayed frames per pass with the current edit-list policy.
+    pub fn frame_count(&self) -> usize {
+        if self.raw {
+            self.track.samples().len()
+        } else {
+            self.track.frame_count()
         }
     }
 
-    fn decode(&mut self, index: usize) -> Result<SequenceFrame, DecodeError> {
-        let sample = self.track.samples()[index];
-        let image = self.color.decode(&self.track, index)?;
+    /// Presentation ticks per pass with the current edit-list policy.
+    pub fn duration(&self) -> u64 {
+        if self.raw {
+            self.track.duration
+        } else {
+            self.track.presentation_duration()
+        }
+    }
+
+    /// Submitted color samples awaiting display after the last successful
+    /// read. A seek or a new edit discards outstanding decoder state.
+    pub fn pending_samples(&self) -> usize {
+        self.color.pending
+    }
+
+    fn timing(&self, index: usize) -> AvifFrameTiming {
+        if self.raw {
+            let sample = self.track.samples()[index];
+            AvifFrameTiming {
+                sample_index: index,
+                sample_end: self.track.samples().len(),
+                pts: sample.pts,
+                duration: sample.duration,
+            }
+        } else {
+            self.track
+                .frame_timing(index)
+                .expect("validated presentation index")
+        }
+    }
+
+    fn rewind(&mut self, start: usize) {
+        self.color.rewind(start);
+        for decoder in [&mut self.alpha, &mut self.depth].into_iter().flatten() {
+            decoder.rewind(start);
+        }
+    }
+
+    fn read_frame(
+        &mut self,
+        index: usize,
+        timing: AvifFrameTiming,
+    ) -> Result<SequenceFrame, DecodeError> {
+        let AvifFrameTiming {
+            sample_index,
+            sample_end,
+            pts,
+            duration,
+        } = timing;
+        let image = self.color.decode(&self.track, sample_index, sample_end)?;
         let alpha = self
             .alpha
             .as_mut()
             .zip(self.track.alpha_track())
-            .map(|(ctx, track)| ctx.decode(track, index))
+            .map(|(ctx, track)| ctx.decode(track, sample_index, sample_end))
             .transpose()?;
         let depth = self
             .depth
             .as_mut()
             .zip(self.track.depth_track())
-            .map(|(ctx, track)| ctx.decode(track, index))
+            .map(|(ctx, track)| ctx.decode(track, sample_index, sample_end))
             .transpose()?;
         Ok(SequenceFrame {
             play_index: self.play_index,
             index,
-            pts: u64::from(self.play_index) * self.track.duration + sample.pts,
-            duration: sample.duration,
+            sample_index,
+            pts: u64::from(self.play_index) * self.duration() + pts,
+            duration,
             image,
             alpha,
             depth,
         })
     }
-}
 
-struct Decoder {
-    expected: Av1Config,
-    ctx: NonNull<c_void>,
-    fresh: bool,
-}
-
-impl Decoder {
-    fn new(track: &AvifTrack<'_>, threads: u32) -> Result<Self, DecodeError> {
-        let expected = av1_config(track.av1_config, None)?;
-        let limit = track
-            .width
-            .checked_mul(track.height)
-            .filter(|&pixels| (1..=MAX_PIXELS).contains(&pixels))
-            .ok_or(DecodeError::Limit)?;
-        // SAFETY: both settings are bounded. A successful call transfers
-        // exclusive ownership of one dav1d context to this decoder.
-        let ctx = NonNull::new(unsafe { heif_rs_sequence_open(threads as c_int, limit) })
-            .ok_or(DecodeError::Codec)?;
-        Ok(Self {
-            expected,
-            ctx,
-            fresh: true,
-        })
-    }
-
-    fn rewind(&mut self) {
-        // SAFETY: an exclusive live context, outside a picture callback.
-        unsafe { dav1d_flush(self.ctx.as_ptr()) }
-        self.fresh = true;
-    }
-
-    fn decode(&mut self, track: &AvifTrack<'_>, index: usize) -> Result<PlanarImage, DecodeError> {
-        self.read(track, index, |planes| {
-            Ok(planes.render(true)?.into_planar())
-        })?
-    }
-
-    fn read<T>(
+    fn advance(
         &mut self,
-        track: &AvifTrack<'_>,
         index: usize,
-        consume: fn(Planes<'_>) -> T,
-    ) -> Result<T, DecodeError> {
-        let restart = self.fresh && index != 0;
-        let (prefix, bytes) = if restart {
-            track.sync_decoder_input(index)
+        restart: bool,
+    ) -> Result<(SequenceFrame, usize), DecodeError> {
+        // Never retry a partially consumed packet, even after an unwind.
+        let len = self.frame_count();
+        self.next_index = len;
+        let timing = self.timing(index);
+        let (frame, start) = if restart {
+            self.restart_at(index, timing)?
         } else {
-            track.decoder_input(index)
-        }
-        .map_err(DecodeError::Container)?;
-        self.fresh = false;
-        let mut state: Request<_, T> = Request {
-            width: track.width,
-            height: track.height,
-            color: if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
-                None
-            } else {
-                track.color
-            },
-            expected: self.expected,
-            consume: Some(consume),
-            result: Ok(Err(DecodeError::Codec)),
+            (self.read_frame(index, timing)?, self.color.start)
         };
-        // SAFETY: the context is exclusively borrowed. The bridge copies
-        // input, visits the picture synchronously at most once, and never
-        // retains the request or any Rust pointers after returning.
-        let status = unsafe {
-            heif_rs_sequence_frame(
-                self.ctx.as_ptr(),
-                prefix.as_ptr(),
-                prefix.len(),
-                bytes.as_ptr(),
-                bytes.len(),
-                index as i64,
-                c_int::from(restart),
-                visit::<fn(Planes<'_>) -> T, T>,
-                std::ptr::from_mut(&mut state).cast(),
-            )
-        };
-        if status == 6 {
-            return Err(DecodeError::Unsupported("non-key sync sample"));
+        self.restart = timing.sample_index + 1 == timing.sample_end;
+        if index + 1 == len && self.play_index + 1 < self.passes {
+            self.play_index += 1;
+            self.next_index = 0;
+        } else {
+            self.next_index = index + 1;
         }
-        if status == 5 {
-            return Err(DecodeError::Invalid(match track.kind {
-                AvifTrackKind::Picture => "missing color picture",
-                AvifTrackKind::Alpha { .. } => "missing alpha picture",
-                AvifTrackKind::Depth { .. } => "missing depth picture",
-            }));
-        }
-        if status == 4 {
-            return Err(DecodeError::Unsupported("picture spanning samples"));
-        }
-        if status == 3 {
-            return Err(DecodeError::Unsupported("multiple pictures in one sample"));
-        }
-        finish(state.result, status)
+        Ok((frame, start))
     }
 }
 
@@ -300,31 +316,8 @@ impl Iterator for SequenceDecoder<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.next_index;
-        let len = self.track.samples().len();
-        if index == len {
-            return None;
-        }
-        // Never retry a partially consumed packet, even after an unwind.
-        self.next_index = len;
-        let frame = self.decode(index);
-        if frame.is_ok() {
-            if index + 1 == len && self.play_index + 1 < self.passes {
-                self.rewind();
-                self.play_index += 1;
-                self.next_index = 0;
-            } else {
-                self.next_index = index + 1;
-            }
-        }
-        Some(frame)
+        (index < self.frame_count()).then(|| self.advance(index, self.restart).map(|(f, _)| f))
     }
 }
 
 impl std::iter::FusedIterator for SequenceDecoder<'_> {}
-
-impl Drop for Decoder {
-    fn drop(&mut self) {
-        // SAFETY: exactly one owner, and no callback outlives decode().
-        unsafe { heif_rs_sequence_close(self.ctx.as_ptr()) }
-    }
-}

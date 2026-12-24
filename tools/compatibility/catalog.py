@@ -106,21 +106,21 @@ def relate(names, note, file):
 
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
-AVIF_TRACK = "docs/avif-seek.csv benchmarks/avif-gain/seek.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/test_sequence.py docs/avif-sequence.zh-CN.md docs/avif-tracks.csv docs/avif-sequence.csv crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/src/sequence/packets.rs crates/heif-core/tests/sequence.rs benchmarks/avif-gain/sequence.py benchmarks/avif-gain/official.cc benchmarks/avif-gain/official.rs"
-AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/seek.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/bridge.c crates/heif-avif/tests/sequence.rs benchmarks/avif-gain/selection-libavif.c"
+AVIF_TRACK = "docs/avif-edits.csv docs/avif-delay.csv benchmarks/avif-gain/playback.py crates/heif-core/src/sequence/edits.rs docs/avif-seek.csv benchmarks/avif-gain/seek.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/test_sequence.py docs/avif-sequence.zh-CN.md docs/avif-tracks.csv docs/avif-sequence.csv crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/src/sequence/packets.rs crates/heif-core/tests/sequence.rs benchmarks/avif-gain/sequence.py benchmarks/avif-gain/official.cc benchmarks/avif-gain/official.rs"
+AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/native/sequence/seek.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/bridge.c crates/heif-avif/tests/sequence.rs benchmarks/avif-gain/selection-libavif.c"
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
        "AvifTrack::parse 选取唯一的 pict 轨，识别 Alpha 和深度轨，记录音轨 ID，每条视觉轨限定单一 av01 描述，缺通用轨道枚举及按 ID 选择", AVIF_TRACK)
 relate("context_get_sequence_timescale context_get_sequence_duration track_get_timescale",
-       "AvifTrack 分开保留电影、轨道和单次媒体时长。sample_at_pts 用整数媒体刻度查找单轮样本。音轨可长于画面", AVIF_TRACK)
+       "AvifTrack 分开保留电影、轨道和单次媒体时长。sample_at_pts 查原始样本，presentation_duration 和 frame_at_pts 按媒体刻度提供剪辑后单轮时长和定位。音轨可长于画面", AVIF_TRACK)
 relate("track_get_number_of_repetitions",
-       "SequencePlays 表示全长等速播放的总次数或无限循环。SequenceDecoder::with_playback 还受调用方上限约束", AVIF_SEQUENCE)
+       "SequencePlays 表示一组等速编辑的总播放次数或无限循环。SequenceDecoder::with_playback 还受调用方上限约束", AVIF_SEQUENCE)
 relate("track_get_auxiliary_info_type track_get_auxiliary_info_type_urn track_has_alpha_channel",
        "AvifTrackKind 识别 auxi 的 Alpha 和深度 URN，alpha_track 和 depth_track 返回关联轨，未暴露任意 URN", AVIF_TRACK)
 relate("track_get_number_of_track_reference_of_type track_get_references_from_track track_find_referring_tracks",
        "AvifTrackKind 记录 auxl 指向的主轨 ID，可从主轨取得对应辅助轨，nearest_sync_sample 查找共同同步点。缺通用引用枚举", AVIF_TRACK)
 relate("track_decode_next_image image_get_duration",
-       "SequenceDecoder 同步解码 AV1 颜色、Alpha 和深度。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和媒体刻度时长。Rust 另提供 SequenceCursor 按帧号和媒体刻度跳转", AVIF_SEQUENCE)
+       "SequenceDecoder 同步解码 AV1 颜色、Alpha 和深度。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和媒体刻度时长。SequenceOptions 允许按原始媒体播放、帧并行和段末排空。SequenceCursor 按显示帧号和时间戳跳转", AVIF_SEQUENCE)
 relate("track_get_next_raw_sequence_sample raw_sequence_sample_get_data raw_sequence_sample_get_data_size "
        "raw_sequence_sample_get_duration",
        "AvifTrack::samples 返回 AvifSample 切片。各视觉轨的压缩字节借用输入，另有时长、PTS 与同步标记。decoder_input 单独拼接相邻样本的续接图块，sync_decoder_input 拒绝从续接图块独立起播", AVIF_TRACK)

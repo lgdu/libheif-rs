@@ -131,7 +131,8 @@ the 314 output rows.
 The same command generates the [seek report](../../docs/avif-seek.csv).
 It includes every first-pass sample (315) plus the second pass of the
 three complete looping sequences (15). For each target in reverse order,
-compare frame-number and timestamp seeks at one and four threads. Include
+compare frame-number and timestamp seeks at one and four threads with
+frame delay 1, then at four threads with frame delay 4. Include
 both the first and last valid tick when distinct. Verify the target bytes
 against sequential decoding and the next read against the successor, even
 across loop boundaries. Repeat the timing checks on both synthetic clips.
@@ -145,6 +146,23 @@ index 4. Both tracks restart at 3. On the split-tile input libavif reports
 a color error at index 1 when seeking directly. Rust restarts at 0 and
 matches the sequential pixels. All paths reject the missing alpha output.
 The `restart` column is blank only for this failed target.
+
+The [delayed replay](../../docs/avif-delay.csv) checks the same samples with
+four threads and a frame delay of four. `max_pending` counts submitted color
+samples still waiting for output. Require zero pending samples at every
+successful end of a pass. The 329 display frames include the extra loops.
+
+The [edit checks](../../docs/avif-edits.csv) use temporary copies of six
+official animations and the generated variable-rate clip. A replacement
+`moov` preserves all original media offsets. `edits` uses movie duration
+followed by `@` and signed media start. An independent interval intersection
+maps the unmodified reference planes into display order. Check sequential
+playback, both seek methods and continuation with one low-latency worker
+and four frame-parallel workers. Check one physical pass with edit processing
+disabled. For all nine cases libheif 1.23.7 plays the physical samples under
+both policies. libavif 1.4.2 plays the physical samples for six cases and
+rejects all three repeating multi-entry lists. None of these temporary
+files count toward the original 251 paths.
 
 ## Independent libavif readback
 

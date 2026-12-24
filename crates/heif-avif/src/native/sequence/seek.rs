@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{AvifTrack, DecodeError, SequenceDecoder, SequenceFrame};
+use super::{AvifFrameTiming, AvifTrack, DecodeError, SequenceDecoder, SequenceFrame};
 use heif_core::ItemError;
 
 /// A seekable animation iterator. Both seek methods return the target
@@ -50,7 +50,7 @@ impl<'a> SequenceCursor<'a> {
     /// Seek to a zero-based frame number. An out-of-bounds request
     /// leaves the current position unchanged.
     pub fn seek_frame(&mut self, number: u64) -> Result<SequenceFrame, DecodeError> {
-        let count = self.track().samples().len() as u64;
+        let count = self.decoder.frame_count() as u64;
         let pass = number / count;
         if pass >= u64::from(self.decoder.passes) {
             return Err(DecodeError::Invalid("frame number"));
@@ -59,17 +59,21 @@ impl<'a> SequenceCursor<'a> {
     }
 
     /// Seek to the frame containing `pts`, in picture media ticks.
-    /// Intervals are half-open. The final end and all later timestamps
+    /// Intervals are half-open. Empty edits, the final end and all later timestamps
     /// are out of bounds and leave the current position unchanged.
     pub fn seek_timestamp(&mut self, pts: u64) -> Result<SequenceFrame, DecodeError> {
         let track = self.track();
-        let pass = pts / track.duration;
+        let duration = self.decoder.duration();
+        let pass = pts / duration;
         if pass >= u64::from(self.decoder.passes) {
             return Err(DecodeError::Invalid("sequence timestamp"));
         }
-        let index = track
-            .sample_at_pts(pts % track.duration)
-            .ok_or(DecodeError::Invalid("sequence timestamp"))?;
+        let index = if self.decoder.raw {
+            track.sample_at_pts(pts % duration)
+        } else {
+            track.frame_at_pts(pts % duration)
+        }
+        .ok_or(DecodeError::Invalid("sequence timestamp"))?;
         self.seek(pass as u32, index)
     }
 
@@ -77,21 +81,33 @@ impl<'a> SequenceCursor<'a> {
         self.start = None;
         let decoder = &mut self.decoder;
         decoder.play_index = pass;
-        // A failed attempt may already have advanced one or more tracks.
-        // Never expose partially updated state to the iterator.
-        decoder.next_index = decoder.track.samples().len();
-        let mut start = decoder.track.nearest_sync_sample(index).unwrap_or(0);
+        let (frame, start) = decoder.advance(index, true)?;
+        self.start = Some(start);
+        Ok(frame)
+    }
+}
+
+impl SequenceDecoder<'_> {
+    pub(super) fn restart_at(
+        &mut self,
+        index: usize,
+        timing: AvifFrameTiming,
+    ) -> Result<(SequenceFrame, usize), DecodeError> {
+        let mut start = self
+            .track
+            .nearest_sync_sample(timing.sample_index)
+            .unwrap_or(0);
         // Limit redundant decoding for bad or absent sync tables (all
         // samples marked sync). Always try the start of the media last.
         const MAX_NONZERO_STARTS: usize = 3;
         let mut attempts = 0;
         loop {
-            decoder.rewind();
-            match decoder.decode_from(start, index) {
-                Ok(frame) => {
-                    self.start = Some(start);
-                    return Ok(frame);
-                }
+            self.rewind(start);
+            match self
+                .preroll(start, timing)
+                .and_then(|()| self.read_frame(index, timing))
+            {
+                Ok(frame) => return Ok((frame, start)),
                 Err(e @ (DecodeError::Limit | DecodeError::Container(ItemError::Limit))) => {
                     return Err(e);
                 }
@@ -99,7 +115,7 @@ impl<'a> SequenceCursor<'a> {
                 Err(_) => {
                     attempts += 1;
                     start = if attempts < MAX_NONZERO_STARTS {
-                        decoder.track.nearest_sync_sample(start - 1).unwrap_or(0)
+                        self.track.nearest_sync_sample(start - 1).unwrap_or(0)
                     } else {
                         0
                     };
@@ -107,23 +123,20 @@ impl<'a> SequenceCursor<'a> {
             }
         }
     }
-}
 
-impl SequenceDecoder<'_> {
-    fn decode_from(&mut self, start: usize, index: usize) -> Result<SequenceFrame, DecodeError> {
+    fn preroll(&mut self, start: usize, timing: AvifFrameTiming) -> Result<(), DecodeError> {
         // Check every intervening picture, including alpha and depth.
         // Retain codec references but skip copying discarded pixel rows.
-        for i in start..index {
-            self.color.read(&self.track, i, |_| ())?;
+        for i in start..timing.sample_index {
+            self.color.read(&self.track, i, timing.sample_end, |_| ())?;
             if let Some((ctx, track)) = self.alpha.as_mut().zip(self.track.alpha_track()) {
-                ctx.read(track, i, |_| ())?;
+                ctx.read(track, i, timing.sample_end, |_| ())?;
             }
             if let Some((ctx, track)) = self.depth.as_mut().zip(self.track.depth_track()) {
-                ctx.read(track, i, |_| ())?;
+                ctx.read(track, i, timing.sample_end, |_| ())?;
             }
         }
-        self.next_index = index;
-        self.next().expect("validated seek target")
+        Ok(())
     }
 }
 
