@@ -188,7 +188,7 @@ pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeErr
 
 /// Decode with an explicit thread budget (1 to 64). For an opaque primary
 /// grid the budget controls concurrent tiles, with one decoding thread per tile.
-/// On x86-64 a single-threaded still or tile runs on its calling thread.
+/// On x86-64 and ARM64 a single-threaded still or tile runs on its calling thread.
 /// RGB8 supports one level of uniform HEVC tiles, edge clipping, rotation and
 /// mirroring, clean apertures and individual tile transforms.
 pub fn decode_with_threads(data: &[u8], threads: u32) -> Result<Image, DecodeError> {
@@ -340,9 +340,44 @@ fn rgb(
         rgba::OpaqueImage::Grid(grid) => return grid::decode(grid, threads, timing),
         rgba::OpaqueImage::Coded(item) => item,
     };
-    if transform::required(&item) {
-        return transform::render(data, item, threads, timing, None);
+    let item = if transform::required(&item) {
+        // Some writers explicitly attach a zero rotation. Validate the full
+        // property list before bypassing planar copies, even on square images.
+        let index = ImageIndex::parse(data).map_err(DecodeError::Container)?;
+        let (ops, crop) = index
+            .coded_transforms(item.id)
+            .map_err(DecodeError::Container)?;
+        if item.clean_aperture.is_some()
+            || ops
+                .iter()
+                .any(|op| *op != heif_core::Orientation::Rotate(0))
+        {
+            let image = transform::decode_ordered(item, &ops, crop, threads, timing)?;
+            return grid::planar::render(image, grid::Target::Rgb);
+        }
+        item.coded_view()
+    } else {
+        item
+    };
+    #[cfg(all(target_arch = "x86_64", target_os = "linux", feature = "prefault"))]
+    {
+        enum Render<F> {
+            Ready(heif_pixels::Output),
+            Deferred(F),
+        }
+        let render = with_coded(item, threads, timing, |picture| -> Result<_, DecodeError> {
+            Ok(match picture.view().defer_rgb8()? {
+                Some(finish) => Render::Deferred(finish),
+                None => Render::Ready(picture.render(false)?),
+            })
+        })??;
+        // The native picture and decoder are gone before expansion.
+        Ok(match render {
+            Render::Ready(out) => out,
+            Render::Deferred(finish) => finish(),
+        })
     }
+    #[cfg(not(all(target_arch = "x86_64", target_os = "linux", feature = "prefault")))]
     with_coded(item, threads, timing, |picture| picture.render(false))?
 }
 
@@ -428,7 +463,7 @@ fn prepare_coded<'a>(
     }
     // A fresh libde265 context decodes synchronously by default. A pool
     // with only one worker adds a thread creation and join to every tile.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let threads = if threads == 1 { 0 } else { threads };
     let mut decoder = native::Decoder::new(threads, timing)?;
     // Validate every SPS, including in-band updates, before decoding can

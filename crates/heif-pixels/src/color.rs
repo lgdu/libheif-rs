@@ -147,6 +147,77 @@ fn scalar_buffer(output: &mut Vec<u8>, pixels: usize) -> &mut [u8] {
 
 #[cfg(target_arch = "x86_64")]
 impl crate::PlaneView<'_> {
+    /// For medium-sized independent pictures, use the first half of the
+    /// output as I420 storage until the decoder can release its planes.
+    /// Each half is large enough to populate in bulk (128 KiB). Keep the
+    /// direct path for larger pictures to avoid an extra large copy.
+    #[cfg(all(feature = "prefault", target_os = "linux"))]
+    #[doc(hidden)]
+    pub fn defer_rgb8(&self) -> Result<Option<impl FnOnce() -> crate::Output + use<>>, PixelError> {
+        let width = self.width();
+        let height = self.height();
+        let color = self.source_color();
+        let format = self.format();
+        let (w, h) = (width as usize, height as usize);
+        let stride = 3 * w;
+        let len = h * stride;
+        if !(256 * 1024..1024 * 1024).contains(&len)
+            || w % 2 != 0
+            || h % 2 != 0
+            || h < 4
+            || format != Format::I420
+            || !color.full_range
+            || !vectorized()
+        {
+            return Ok(None);
+        }
+        let fixed = coefficients(color.matrix)?.map(|c| (c * 256.0).round() as i32);
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len + stride)
+            .map_err(|_| PixelError::Limit)?;
+        super::populate_pages(&mut bytes.spare_capacity_mut()[..len / 2]);
+        // Two luma rows with their shared chroma occupy one RGB stride.
+        for j in 0..h / 2 {
+            for (p, r) in [(0, 2 * j), (0, 2 * j + 1), (1, j), (2, j)] {
+                bytes.extend_from_slice(self.row(p, r).ok_or(PixelError::Layout)?);
+            }
+        }
+        Ok(Some(move || {
+            super::populate_pages(&mut bytes.spare_capacity_mut()[..len / 2]);
+            bytes.resize(len + stride, 0);
+            // Packed pair i starts at i * stride and expands at twice
+            // that offset. Going backwards preserves all unread pairs.
+            // Only the first pair overlaps itself. Park it past the end.
+            bytes.copy_within(..stride, len);
+            for i in (0..h / 2).rev() {
+                let (src, dst) = if i == 0 {
+                    let (dst, src) = bytes.split_at_mut(len);
+                    (src, dst)
+                } else {
+                    let (src, dst) = bytes.split_at_mut(i * stride * 2);
+                    (&mut src[i * stride..], dst)
+                };
+                let (y, uv) = src[..stride].split_at(2 * w);
+                let (u, v) = uv.split_at(w / 2);
+                // SAFETY: AVX2 checked before staging, each slice above
+                // contains a complete row, including the scalar tail.
+                unsafe {
+                    avx2::tile_row(&mut dst[..stride], &y[..w], u, v, fixed);
+                    avx2::tile_row(&mut dst[stride..2 * stride], &y[w..], u, v, fixed);
+                }
+            }
+            bytes.truncate(len);
+            crate::Output {
+                width,
+                height,
+                bytes,
+                color,
+                format,
+            }
+        }))
+    }
+
     /// Write the visible part of one full-range I420 tile into an RGB8 band.
     /// A false result leaves the band untouched for the generic renderer.
     #[doc(hidden)]
@@ -293,19 +364,62 @@ mod tests {
     use super::*;
 
     #[cfg(target_arch = "x86_64")]
+    struct Tile([Vec<u8>; 3], usize);
+    #[cfg(target_arch = "x86_64")]
+    impl Planes for Tile {
+        fn row(&self, plane: usize, row: usize) -> &[u8] {
+            let w = if plane == 0 {
+                self.1
+            } else {
+                self.1.div_ceil(2)
+            };
+            &self.0[plane][row * w..(row + 1) * w]
+        }
+    }
+
+    #[cfg(all(target_arch = "x86_64", target_os = "linux", feature = "prefault"))]
     #[test]
-    fn rgb8_tile_matches_packed_output_and_preserves_other_columns() {
-        struct Tile([Vec<u8>; 3], usize);
-        impl Planes for Tile {
-            fn row(&self, plane: usize, row: usize) -> &[u8] {
-                let w = if plane == 0 {
-                    self.1
-                } else {
-                    self.1.div_ceil(2)
-                };
-                &self.0[plane][row * w..(row + 1) * w]
+    fn deferred_rgb8_reuses_the_buffer_after_planes_drop() {
+        let color = Nclx {
+            primaries: 1,
+            transfer: 13,
+            matrix: 1,
+            full_range: true,
+        };
+        for (w, h, eligible) in [
+            (64, 64, false),
+            (511, 512, false),
+            (512, 511, false),
+            (512, 512, true),
+            (514, 510, true),
+            (256, 342, true),
+            (640, 600, false),
+        ] {
+            let tile = Tile(
+                std::array::from_fn(|c| {
+                    (0..w * h)
+                        .map(|i| (i * 47 + i / w * 13 + c * 31) as u8)
+                        .collect()
+                }),
+                w,
+            );
+            let view = crate::PlaneView::new(&tile, w as u32, h as u32, color, Format::I420);
+            let finish = view.defer_rgb8().unwrap();
+            assert_eq!(finish.is_some(), eligible && vectorized());
+            if let Some(finish) = finish {
+                let expected = rgb(&tile, w, h, color, Format::I420).unwrap();
+                drop(tile);
+                let output = finish();
+                assert_eq!(output.bytes, expected);
+                assert_eq!(output.color, color);
+                assert_eq!((output.width as usize, output.height as usize), (w, h));
             }
         }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn rgb8_tile_matches_packed_output_and_preserves_other_columns() {
         let color = Nclx {
             primaries: 1,
             transfer: 13,
