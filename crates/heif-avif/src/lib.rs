@@ -170,14 +170,43 @@ pub fn decode(data: &[u8]) -> Result<Image, DecodeError> {
 
 /// Decode an opaque grid, identity image, independent image or thumbnail
 /// to RGB8 using one worker. Get its ID from [`heif_core::ImageIndex`].
+/// For a sequence with no designated primary, a single independent
+/// AV1 item can be identified with [`heif_core::PrimaryItem::avis_still`].
 /// Unknown IDs never fall back to the primary image.
 pub fn decode_item(data: &[u8], id: u32) -> Result<Image, DecodeError> {
     Ok(rgb(data, Some(id), 1, None)?.into_rgb())
 }
 
-/// Decode a selected image by ID, retaining native precision and sampling.
+/// Like [`decode_item`], retaining native precision and sampling.
 pub fn decode_item_planar(data: &[u8], id: u32) -> Result<PlanarImage, DecodeError> {
     Ok(grid::planar::owned(data, Some(id), 1, None)?.into_planar())
+}
+
+/// Read native planes from a specific AV1 operating point of an independent,
+/// untransformed, opaque item. `point` is a zero-based index in the sequence
+/// header, not a spatial layer ID. The thread budget is 1 to 64.
+///
+/// Use this only when the caller knows which operating point to request.
+/// An explicit `a1op` in the file must agree. The selected picture must still
+/// match `lsel`, the declared dimensions and the pixel format. Missing layers
+/// never trigger an automatic retry at a lower operating point.
+pub fn decode_item_planar_at_operating_point(
+    data: &[u8],
+    id: u32,
+    point: u8,
+    threads: u32,
+) -> Result<PlanarImage, DecodeError> {
+    if point > 31 {
+        return Err(DecodeError::Invalid("AV1 operating point"));
+    }
+    let rgba::OpaqueImage::Coded(mut item) = rgba::opaque_image(data, Some(id), threads)? else {
+        return Err(DecodeError::Unsupported("derived AV1 operating point"));
+    };
+    if item.av1_operating_point.is_some_and(|op| op != point) {
+        return Err(DecodeError::Invalid("conflicting AV1 operating point"));
+    }
+    item.av1_operating_point = Some(point);
+    Ok(with_coded(item, threads, None, |picture| picture.render(true))??.into_planar())
 }
 
 /// Decode with an explicit dav1d thread budget (1 to 64).

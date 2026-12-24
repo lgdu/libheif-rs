@@ -68,6 +68,29 @@ python3 -m unittest discover -s benchmarks/avif-gain -v
 - [official.json](official.json) includes all 251 AVIF paths in two pinned AOMediaCodec trees. This cache preserves repository names and relative paths. The single-thread sweep compares the primary image at native bit depth with alpha where present. Files containing the four bytes `tmap` also go through explicit gain extraction and HDR composition. The marker is a candidate filter. Each reader parses the actual item graph. Negative tests, animation and repeated content are included. A rejection can reflect a benchmark restriction. Neither a common rejection nor a successful primary decode establishes HDR conformance.
 - [The per-file results](../../docs/avif-official.csv) record the native width, height, depth and channel count for primary images, width and height for gain maps and byte count for HDR outputs. Only matching layouts and byte digests count as `same`. Five libavif files also occur in the timed set. See the [results and scope](../../docs/avif-gain.zh-CN.md).
 
+## AV1 picture selection
+
+Run the following after fetching the official corpus and building both workers.
+The first command checks 251 primaries and 30 additional HDR results. For a
+Rust-only primary, it also checks native YUV against the independent digest at
+one and four threads. The second rebuilds pinned libavif and verifies the
+[selection table](../../docs/avif-selection.csv) directly. Use the same CMake,
+dav1d and optional `--archive PATH` as the libavif check below.
+
+```bash
+python3 benchmarks/avif-gain/official.py --work "$GAIN_WORK" \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/official.csv" --check
+python3 benchmarks/avif-gain/selection.py --work "$GAIN_WORK" \
+  --data "$GAIN_WORK/official" --output "$GAIN_WORK/selection.csv" --check
+```
+
+Quebec selects operating point 2. Apple item 1 needs an explicit request for
+point 1 to obtain its complete base layer. Item 2 contains both layers. For
+the Android Chimera file, libavif reads the full 95-frame track and emits
+only the first frame for comparison with the independent AV1 item. A mixed
+monochrome and color grid must fail while a valid shared-tile control must
+decode identically. Explicit selections never count as primary successes.
+
 ## Independent libavif readback
 
 Use CMake 3.22+, tar and the same dav1d development files to build the official libavif reader from the revision in `official.json`. The check downloads and verifies the source archive, including the upstream test vectors. Pass `--archive PATH` to reuse a verified local copy.

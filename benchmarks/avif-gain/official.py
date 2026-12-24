@@ -19,6 +19,7 @@ from run import DEFAULT, check, digest, write
 MANIFEST = Path(__file__).with_name('official.json')
 REFERENCE = MANIFEST.resolve().parents[2]/'docs/avif-official.csv'
 WIDE_REFERENCE = REFERENCE.with_name('avif-alpha-precision.csv')
+SELECTION_REFERENCE = REFERENCE.with_name('avif-selection.csv')
 
 
 def samples(data, download):
@@ -144,6 +145,25 @@ def check_regression(rows, expected):
     check(not changes, f'{len(changes)} result or layout changes, first cases {changes[:5]}')
 
 
+def check_extra_primaries(rows, work, data):
+    """Without libheif pixels, require the native YUV digest from the independent replay."""
+    with SELECTION_REFERENCE.open(newline='') as source:
+        expected = {(r['repository'], r['path']): r for r in csv.DictReader(source)
+                    if r['entry'] == 'primary'}
+    extra = {(r['repository'], r['path']) for r in rows
+             if r['mode'] == 'primary' and r['result'] == 'only-rust'}
+    check(extra == expected.keys(), 'extra primary inventory changed')
+    for (repo, name), row in expected.items():
+        for threads in ('1', '4'):
+            p = invoke([work/'bin'/'official-rust', '--yuv', 'primary', threads], data/repo/name)
+            check(p.returncode == 0, f'failed to read native planes: {name}')
+            header, pixels = p.stdout.split(b'\n', 1)
+            check(header.decode().split() == [row['width'], row['height'], row['bits'], '1']
+                  and row['sampling'] == '420'
+                  and hashlib.sha256(pixels).hexdigest() == row['yuv_sha256'],
+                  f'changed YUV layout or pixels: {name}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data',type=Path,required=True)
@@ -159,7 +179,8 @@ def main():
     outputs = [p.resolve() for p in (args.output, args.wide_alpha_output) if p]
     check(len(set(outputs)) == len(outputs), 'choose separate CSV files')
     if args.check:
-        check(not set(outputs).intersection([REFERENCE.resolve(), WIDE_REFERENCE.resolve()]),
+        check(not set(outputs).intersection([REFERENCE.resolve(), WIDE_REFERENCE.resolve(),
+                                             SELECTION_REFERENCE.resolve()]),
               'choose a separate output file')
         with REFERENCE.open(newline='') as f:
             expected = list(csv.DictReader(f))
@@ -192,6 +213,7 @@ def main():
         print('RGBA libheif (color bits, alpha bits, result, count)', *key, count)
     if args.check:
         check_regression(rows, expected)
+        check_extra_primaries(rows, args.work, args.data)
     if args.wide_alpha_output:
         wide = [wide_alpha(args.work, args.data/r['repository']/r['path'], r)
                 for r in rows if r['alpha_bits']=='8' and r['original'].endswith('/8/4')]

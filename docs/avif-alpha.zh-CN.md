@@ -1,6 +1,6 @@
 # AVIF 官方样本回归与透明 HDR
 
-**原版 libheif 能解码的 247 份主图，Rust 全部逐字节匹配。** 相比[上次记录](https://github.com/lgdu/libheif-rs/blob/9e79af6c3512921151d0d321a007180602294416/docs/avif-official.csv)，补齐了 71 份。另有 4 份双方都没有输出主图。新支持的 4 份透明 HDR 样本在 1、4 线程下均通过，结果与线程数无关。
+**原版 libheif 能解码的 247 份主图，Rust 全部逐字节匹配。** 相比[上次记录](https://github.com/lgdu/libheif-rs/blob/9e79af6c3512921151d0d321a007180602294416/docs/avif-official.csv)，补齐了 71 份。Rust 还可以直接读取 Quebec 指定的操作点。其余 3 份双方的默认主图入口均未输出图像。新支持的 4 份透明 HDR 样本在 1、4 线程下均通过，结果与线程数无关。
 
 [完整结果](avif-official.csv) · [71 份逐项归因](avif-triage.csv) · [透明度与颜色误差](avif-alpha.csv) · [复测方法](../benchmarks/avif-gain/README.md) · [兼容性矩阵](compatibility.zh-CN.md)
 
@@ -8,9 +8,9 @@
 
 在 Linux x86-64 上对照 libheif 1.23.7。两端均用 dav1d 1.5.1。[固定清单](../benchmarks/avif-gain/official.json)含 251 条路径、242 个不同的 SHA-256。逐路径验证输入摘要，单线程回读静态主图，比较宽、高、有效位深、通道数和完整 RGB 或 RGBA 缓冲区摘要。另对 15 份含 `tmap` 的候选分别检查增益图和显示结果，共记录 281 次比较。动画文件只读取独立的 `pitm` 主图。
 
-| 入口 | 检查数 | 上轮一致 | 本轮一致 | 仅一端成功 | 双方拒绝 |
+| 入口 | 检查数 | 早期一致 | 本轮一致 | 仅一端成功 | 双方拒绝 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| av1-avif 主图 | 172 | 127 | 170 | 0 | 2 |
+| av1-avif 主图 | 172 | 127 | 170 | 1（Rust） | 1 |
 | libavif 主图 | 79 | 49 | 77 | 0 | 2 |
 | 增益图 | 15 | 7 | 11 | 0 | 4 |
 | 显式 HDR RGB16 | 15 | 7 | 11 | 0 | 4 |
@@ -19,7 +19,7 @@
 
 ## 两种交错输出精度
 
-本轮按相同口径重跑 251 份主图和 30 项增益图、显示结果。逐文件核对原有结果、布局和拒绝原因，未出现回归。247 份可读主图中有 218 份 RGB 和 29 份 RGBA。29 份带 Alpha 的主图再用 `AlphaPrecision::Libheif` 各读一次。默认和兼容两种输出均与原版逐字节一致，明细见 [alpha_bits、compat_rust 和 compat_result 三列](avif-official.csv)。其余行不涉及策略，这三列留空。
+本轮重跑 251 份主图和 30 项增益图、显示结果。对照[修复前的 281 行记录](https://github.com/lgdu/libheif-rs/blob/8b9833f673ba16f6d4c9262e40fa12f5de498dea/docs/avif-official.csv)，只有 Quebec 的主图一行发生变化。247 份双方可读的主图中有 218 份 RGB 和 29 份 RGBA。29 份带 Alpha 的主图再用 `AlphaPrecision::Libheif` 各读一次。默认和兼容两种输出均与原版逐字节一致，明细见 [alpha_bits、compat_rust 和 compat_result 三列](avif-official.csv)。其余行不涉及策略，这三列留空。
 
 | 底图与 Alpha 位深 | 按原位深解码 | 补测 RGBA10 |
 | --- | ---: | --- |
@@ -78,21 +78,36 @@ assert_eq!(image.headroom, 1.0);
 | 独立图几何变换 | 16 | 交错 RGB(A) 支持先按整数窗口裁剪，再按关联顺序旋转、镜像。颜色与透明图分别处理。原生平面不隐式重采样 |
 | AV1 图像布局 | 12 | 检查单展示帧，允许未置静态标志的完整序列头及受限渐进图，拒绝多个展示帧 |
 | AV1 配置 | 12 | 支持 Profile 2 单色和低于 12 位的隐式 4:2:2，实帧必须符合配置 |
-| 必要属性 | 10 | 处理默认操作点和默认或匹配最高空间层的选择，拒绝未输出的指定层 |
+| 必要属性 | 10 | 按操作点读取单时间层的最高空间层，拒绝未输出的指定层 |
 | avis 品牌 | 10 | 解析独立主图，尚无轨道播放 |
 | 网格及透明图引用 | 5 | 允许独立 Alpha 网格、与颜色共用同组图块的 Y 平面、每块单独关联或共用透明图。部分覆盖和不一致的图块仍拒绝 |
 | 其余单例 | 6 | 12 位 4:2:2 配置冲突、缺 Alpha 尺寸、多目标 auxl、扩展 pixi、Display P3 的 matrix 12、pymd 金字塔主图 |
 
 12 位 4:2:2 的旧文件仅在配置中含完整且与图像开头相同的独立序列头、尺寸和实帧一致时兼容。缺少 Alpha 尺寸只允许单一直接关联的已编码底图提供尺寸，仍核验单色实帧。带 HDR 元数据的 BT.2020 matrix 10 样本采用与上游相同的非恒定亮度近似。金字塔只验证分组与独立主图关系，尚无通用分辨率选择。
 
-## 双方拒绝的项目
+## 原先双方拒读的四份主图
 
-| 主图文件 | Rust 的处理 | 参考端 |
+**现在默认入口能读 248 份。** Quebec 的 360×182 主图由 Rust 直接解码，libheif 1.23.7 仍然拒绝。另两份可显式指定图像项或操作点，均不计作默认主图成功。混合采样的 Grid 继续拒绝。全程读取固定原件，无须修改文件或关闭尺寸检查。
+
+| 官方样本 | 文件与默认入口 | 显式读取及验证 |
 | --- | --- | --- |
-| truncated_elementary_stream.avif | 未得到有效 AV1 图像 | 触发图像尺寸限制 |
-| quebec_3layer_op2.avif | 暂不支持非默认操作点 | 触发图像尺寸限制 |
-| animated_avif/Chimera-AV1-10bit-480x270.avif | 缺少静态主图结构 | 无 pitm |
-| color_grid_alpha_grid_tile_shared_in_dimg.avif | 图块采样不一致 | 图块色度格式不一致 |
+| [Xiph · quebec_3layer_op2.avif](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Xiph/quebec_3layer_op2.avif) | 有效的分层静图。文件声明 `a1op=2`、`lsel=65535`、`ispe=360×182`。原版检查 1436×730 时触发 151,280 像素限制。Rust 按操作点 2 输出 360×182 | 默认入口和显式点 2 的 8 位 YUV 与 libavif 主图一致。请求点 0 会与文件声明冲突 |
+| [Apple · truncated_elementary_stream.avif](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif.txt) | 上游列为不合规。主项 1 只包含完整底层，缺少默认操作点 0 要求的第二层。原版触发尺寸限制。Rust 拒绝将底层冒充完整主图 | 项 1 显式点 1 的 1024×768 与 libavif 一致。另选完整项 2 的 2048×1536 与原版 libheif 一致 |
+| [Android · Chimera-AV1-10bit-480x270.avif](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/android_jni/avifandroidjni/src/androidTest/java/org/aomedia/avif/android/AvifDecoderTest.java#L116-L120) | 可播放的 `avis` 序列，缺少指定静态主图的 `pitm`。两端默认主图入口拒绝，libavif 强制选择主图也拒绝 | Rust 按 ID 1 解码独立的 `av01` 项，480×270 的 10 位 YUV 与该文件的轨道首帧一致。95 帧全部由 libavif 核验，Rust 未读取轨道 |
+| [libavif · color_grid_alpha_grid_tile_shared_in_dimg.avif](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/tests/gtest/avifdimgtest.cc#L33-L49) | 人工修改的反例。彩色网格的最后一格从 4:4:4 图块 5 改指单色图块 10，与其余三格采样冲突 | Rust、libheif 和 libavif 均拒绝。合法共享的 `color_grid_alpha_grid_shared_tiles.avif` 在两端逐字节一致 |
+
+### 解码边界
+
+- [AVIF 的操作点和空间层规则](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/index.bs#L252-L262)区分操作点索引和空间层 ID。Quebec 的操作点 0、1、2 分别能到达 1436×730、718×366、360×182。选定非零点前检查序列头和索引，帧面积不得超过声明的 `ispe` 面积。解码后再次检查单时间层、连续空间层、最高层、尺寸、采样及位深。缺层、冲突或额外展示帧都拒绝。
+- `heif_avif::decode_item_planar_at_operating_point(data, id, point, threads)` 只处理无变换的不透明独立项。文件已写 `a1op` 时调用方不能覆盖，即使该值为 0。没有 `a1op` 时常规入口选择操作点 0，不自动尝试其他点。
+- [序列品牌](https://github.com/AOMediaCodec/av1-avif/blob/bf4c18d1f3971069b75e87d6ee469790589f4f09/index.bs#L713-L732)没有指定主图时，`PrimaryItem::avis_still` 限主品牌为 `avis`、无 `pitm`、无 `iref`、只有一个可见、未保护、无变换且非辅助的独立 AV1 项。调用方可将实际 ID 交给 `decode_item` 或 `decode_item_planar`。不推断主图，不扫描轨道寻找替代帧。Netflix 同名样本另有 `pitm`，一直可直接解码。
+- [混合采样负例的构造方法](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/tests/data/README.md#L565-L575)和[上游的网格配置检查](https://github.com/AOMediaCodec/libavif/blob/5fe987bb5a79625e084b92675b7f4193a3ad815e/src/read.c#L1357-L1387)说明了拒读依据。只有图块配置一致时才接受共享，不能靠忽略错格、猜测引用或补色恢复。
+
+### 独立复核
+
+[四组原生平面记录](avif-selection.csv)按可见行比较 Y、Cb、Cr，均为 4:2:0。10 位样本存为小端 16 位字。Rust 的显式操作点入口分别跑 1 和 4 线程，另测普通按 ID 入口及 Quebec 默认主图入口。原版 libheif 对完整项 2 开启源 NCLX 直通，避免默认输出配置触发色彩转换。其余三组用固定版本的 libavif 1.4.2 交叉验证。三个前端都使用 dav1d 1.5.1，所以这些结果验证的是容器、层选择与像素交付。复跑见[对照程序说明](../benchmarks/avif-gain/README.md#av1-picture-selection)。
+
+## 增益图负例
 
 另有 4 份候选能读主图，但均未输出增益图和 HDR。分别是零 gamma、版本 0 写入端带多余数据、非零最低读取版本、非零项目版本。新版写入端仅在最低读取版本为 0、保留位和已知字段合法、负载不超过 64 KiB 时允许附加数据。
 

@@ -13,6 +13,7 @@ import numpy as np
 
 import official
 import public
+import selection
 
 
 class PublicSamples(unittest.TestCase):
@@ -52,11 +53,20 @@ class PublicSamples(unittest.TestCase):
         results = {(r['repository'],r['path'],r['mode']):r for r in rows}
         for mode, matched in [('primary', 247), ('map', 11), ('display-hdr', 11)]:
             cases = [r for r in rows if r['mode'] == mode]
-            self.assertEqual(Counter(r['result'] for r in cases),
-                             {'same':matched, 'rejected-both':4})
+            expected = ({'same': matched, 'rejected-both': 3, 'only-rust': 1}
+                        if mode == 'primary' else {'same': matched, 'rejected-both': 4})
+            self.assertEqual(Counter(r['result'] for r in cases), expected)
             for r in cases:
-                self.assertEqual(r['original'], r['rust'])
+                if r['result'] == 'only-rust':
+                    self.assertEqual((r['repository'], r['path']), selection.QUEBEC)
+                    self.assertEqual((r['original'], r['rust']), ('rejected', '360x182/8/3'))
+                else:
+                    self.assertEqual(r['original'], r['rust'])
                 self.assertEqual(r['rust'] == 'rejected', r['result'] == 'rejected-both')
+        self.assertEqual({(r['repository'], r['path']) for r in rows
+                          if r['mode'] == 'primary' and r['result'] == 'rejected-both'},
+                         {selection.APPLE, selection.CHIMERA, selection.GRID})
+        self.assertEqual(results[(*selection.SHARED, 'primary')]['result'], 'same')
         gaps = read('avif-triage.csv')
         self.assertEqual(len({(r['repository'],r['path']) for r in gaps}), 71)
         self.assertEqual(len(gaps), 71)
@@ -78,6 +88,37 @@ class PublicSamples(unittest.TestCase):
         for broken in [rows[:-1], rows+[rows[0]], [dict(rows[0],rust='0x0/8/3')]+rows[1:]]:
             with self.assertRaises(ValueError):
                 official.check_regression(broken, rows)
+
+    def test_selected_yuv_is_separate_from_the_default_primary(self):
+        with selection.REFERENCE.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 4)
+        self.assertEqual({((r['repository'], r['path']), r['entry'], r['item'],
+                           r['operating_point'], r['reference'], r['reference_frames'])
+                          for r in rows}, {
+            (selection.QUEBEC, 'primary', '1', '2', 'libavif', '1'),
+            (selection.APPLE, 'point', '1', '1', 'libavif', '1'),
+            (selection.APPLE, 'item', '2', '0', 'libheif', '1'),
+            (selection.CHIMERA, 'item', '1', '0', 'libavif', '95'),
+        })
+        for r in rows:
+            self.assertEqual((r['threads_1_4_equal'], r['sampling']), ('True', '420'))
+            self.assertRegex(r['yuv_sha256'], r'^[0-9a-f]{64}$')
+        self.assertEqual(selection.yuv(b'2 2 8 1 1\n' + bytes(6), (2, 2, 8), 1), bytes(6))
+        for bad in (b'2 2 8 1 1\n', b'2 2 8 3 1\n' + bytes(6), b'2 2 8 1 95\n' + bytes(6)):
+            with self.assertRaises(ValueError):
+                selection.yuv(bad, (2, 2, 8), 1)
+
+    def test_extra_primary_requires_native_pixels(self):
+        with official.REFERENCE.open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            official.check_extra_primaries([], Path(), Path())
+        # A successful exit and matching shape do not establish pixel equality.
+        frame = CompletedProcess([], 0, b'360 182 8 1\n' + bytes(360*182*3//2), b'')
+        with patch.object(official, 'invoke', return_value=frame):
+            with self.assertRaisesRegex(ValueError, 'changed YUV'):
+                official.check_extra_primaries(rows, Path(), Path())
 
     def test_timing_subset_and_seine_inputs(self):
         samples = json.loads(public.MANIFEST.read_text())

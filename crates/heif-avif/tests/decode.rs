@@ -942,3 +942,79 @@ fn explicit_selection_never_falls_back_to_primary() {
         assert!(decode_item_planar(&data, missing).is_err());
     }
 }
+
+#[test]
+fn avis_explicit_item_does_not_invent_a_primary() {
+    use heif_avif::{decode_item, decode_item_planar, decode_item_planar_at_operating_point};
+    use heif_core::ImageIndex;
+
+    let mut input = image();
+    let rgb = decode(&input).unwrap().rgb;
+    let yuv = decode_planar(&input).unwrap().bytes;
+    let pitm = field(&input, b"pitm");
+    input[8..12].copy_from_slice(b"avis");
+    assert!(PrimaryItem::avis_still(&input).unwrap().is_none());
+    input[pitm - 4..pitm].copy_from_slice(b"free");
+    let id = PrimaryItem::avis_still(&input).unwrap().unwrap().id;
+    assert_eq!(id, 1);
+    assert_eq!(decode_item(&input, id).unwrap().rgb, rgb);
+    assert_eq!(decode_item_planar(&input, id).unwrap().bytes, yuv);
+    assert_eq!(
+        decode_item_planar_at_operating_point(&input, id, 0, 4)
+            .unwrap()
+            .bytes,
+        yuv
+    );
+    assert!(ImageIndex::parse(&input).is_err());
+    assert!(PrimaryItem::parse(&input).is_err());
+    assert!(decode(&input).is_err());
+    assert!(decode_planar(&input).is_err());
+    for wrong in [0, 2, u32::MAX] {
+        assert!(decode_item_planar(&input, wrong).is_err());
+    }
+
+    let infe = field(&input, b"infe");
+    let ispe = field(&input, b"ispe");
+    for (pos, bytes) in [
+        (8, &b"avif"[..]), // A still file must have a primary.
+        (pitm - 4, b"iref"),
+        (infe + 3, &[1]), // hidden
+        (infe + 5, &[0]), // zero ID
+        (infe + 7, &[1]), // protected
+        (infe + 8, b"hvc1"),
+        (ispe + 7, &[6]), // declared and decoded widths differ
+    ] {
+        let mut invalid = input.clone();
+        invalid[pos..pos + bytes.len()].copy_from_slice(bytes);
+        assert!(decode_item_planar(&invalid, id).is_err());
+    }
+    input[pitm - 4..pitm].copy_from_slice(b"pitm");
+    input[pitm + 5] = 0; // Existing but invalid pitm must never be ignored.
+    assert!(decode_item(&input, id).is_err());
+}
+
+#[test]
+fn avis_without_a_primary_never_guesses_among_multiple_items() {
+    use heif_core::{ImageCollection, SingleImage};
+
+    let original = image();
+    let input = PrimaryItem::parse(&original).unwrap();
+    let file = SingleImage::Avif {
+        config: [0x81, 0, 0x0c, 0],
+        packet: &input.data,
+    }
+    .mux_planar(input.width, input.height, 8, 1)
+    .unwrap();
+    let mut pair = ImageCollection::new(&[&file, &file], 1)
+        .unwrap()
+        .write()
+        .unwrap();
+    let pitm = field(&pair, b"pitm");
+    pair[8..12].copy_from_slice(b"avis");
+    assert!(heif_avif::decode_item_planar(&pair, 2).is_ok());
+    pair[pitm - 4..pitm].copy_from_slice(b"free");
+    assert!(PrimaryItem::avis_still(&pair).is_err());
+    for id in [1, 2] {
+        assert!(heif_avif::decode_item_planar(&pair, id).is_err());
+    }
+}

@@ -879,6 +879,16 @@ class MatrixTests(unittest.TestCase):
         self.assertNotIn("缺 AVIF", features["网格解码"].gap)
         self.assertNotIn("缺 AVIF", features["网格编码"].gap)
 
+    def test_avif_selection_does_not_claim_track_support(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("AVIF 解码", "AV1 配置", "网格解码"):
+            for path in ("docs/avif-selection.csv", "benchmarks/avif-gain/selection.py"):
+                self.assertIn(path, features[name].evidence.split())
+        self.assertIn("avis_still", features["AVIF 解码"].gap)
+        self.assertIn("decode_item_planar_at_operating_point", features["AV1 配置"].gap)
+        self.assertEqual(features["逐帧解码"].implementation, "未实现")
+        self.assertIn("libavif", features["逐帧解码"].gap)
+
     def test_avif_straight_alpha_is_an_explicit_display_path(self):
         features = {row.name:row for row in self.tables["features"]}
         for name in ("AVIF 裁剪", "实验性金字塔", "AV1 配置", "AVIF ISO HDR 合成"):

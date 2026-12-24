@@ -1,0 +1,5 @@
+repository,path,entry,item,operating_point,width,height,bits,sampling,reference,source,reference_frames,threads_1_4_equal,yuv_sha256
+av1-avif,testFiles/Xiph/quebec_3layer_op2.avif,primary,1,2,360,182,8,420,libavif,primary,1,True,112102a92cd09878da7b72357b28b84fb3e709782a59b4cf695d7fc18f45da08
+av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,point,1,1,1024,768,8,420,libavif,primary,1,True,3516f2053442fd2a335012e50bf8b206b0305331277e5bf7e63d87d3d512d1be
+av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,item,2,0,2048,1536,8,420,libheif,item,1,True,c84521c75b333a8076ca82477a93e74d2e6eddea56b08b34c3c056bb0c7f7875
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif,item,1,0,480,270,10,420,libavif,track-first,95,True,8a0ef4642e32da61eb1d6afd33bd5f8bb53721f49a2ab68f2f7cbb7764f0bca0

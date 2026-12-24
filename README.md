@@ -372,7 +372,20 @@ See the [camera tests and calibration limits](docs/heic-huawei.zh-CN.md).
 
 ### Independently coded base images
 
-For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. An `avis` file can supply an independent primary through `pitm`. Track playback and arbitrary operating points are unsupported. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
+AVIF respects a file's `a1op` when dav1d can decode the selected operating point
+as one picture with the declared dimensions and sampling. For an independent
+opaque item without transforms, use
+`heif_avif::decode_item_planar_at_operating_point(data, id, point, threads)`
+to request a specific point. It must agree with an explicit `a1op`.
+A missing enhancement layer still fails default decoding.
+
+For an `avis` sequence, default decoding requires a primary selected by `pitm`.
+Without it, `heif_core::PrimaryItem::avis_still(data)?` can identify a single
+standalone AV1 item. Pass its ID to `heif_avif::decode_item_planar` or
+`heif_avif::decode_item`. Track playback remains unsupported.
+See [the four official cases](docs/avif-alpha.zh-CN.md#原先双方拒读的四份主图).
+
+For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
 
 On Linux x86-64, both decoder crates enable `prefault` by default. When copying decoded pixels into a new buffer, this requests writable pages with `madvise(MADV_POPULATE_WRITE)` from 64 KiB for 10/12-bit planar output and 1 MiB for 8-bit planar or AVX2 RGB8 output. New planar and lossless encoding paths also request writable pages for staging buffers of at least 128 KiB. Linux before 5.14 or a returned error falls back to ordinary writes. The shared HDR decoder uses a separate strategy for RGB16 canvases of at least 16 MiB. It requests zeroed memory and usually hints `MADV_HUGEPAGE` for whole pages within the buffer. RGB gain-map composition skips this hint when the worker budget covers all output bands. For progressive AVIF composition on Linux x86-64 and ARM64, zeroed canvases start at 256 KiB with the same feature enabled. Complete pages of consumed gain rows can be discarded with `MADV_DONTNEED`. Resampling retains boundary rows for interpolation. Small fractional AVIF gain maps are shared read-only across tiles. These calls are optional. The public gain-map decoder always returns the complete image. If your sandbox forbids this call, set `default-features = false` on both decoder dependencies and check that no other dependency enables `heif-pixels/prefault`.
 

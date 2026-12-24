@@ -38,6 +38,38 @@ fn layout(data: &[u8]) -> Result<(u8, Option<u8>), Error> {
     Ok((depth, Some(av1::depth(tile.av1_config)?)))
 }
 
+// Compare selected AV1 layers and named items to an independent YUV reader.
+// Keep these explicit requests separate from the default primary replay.
+fn planar(data: &[u8], args: &[String]) -> Result<(), Error> {
+    let image = match args {
+        [mode, threads] if mode == "primary" => {
+            heif_avif::decode_planar_with_threads(data, threads.parse()?)?
+        }
+        [mode, id] if mode == "item" => heif_avif::decode_item_planar(data, id.parse()?)?,
+        [mode, id, point, threads] if mode == "point" => {
+            heif_avif::decode_item_planar_at_operating_point(
+                data,
+                id.parse()?,
+                point.parse()?,
+                threads.parse()?,
+            )?
+        }
+        _ => return Err("expected primary THREADS, item ID or point ID OP THREADS".into()),
+    };
+    let mut out = io::stdout().lock();
+    writeln!(
+        out,
+        "{} {} {} {}",
+        image.width,
+        image.height,
+        image.format.bit_depth(),
+        image.format.chroma_id()
+    )?;
+    out.write_all(&image.bytes)?;
+    out.flush()?;
+    Ok(())
+}
+
 fn run() -> Result<(), Error> {
     const LIMIT: u64 = 256 * 1024 * 1024;
     let mut data = Vec::new();
@@ -46,7 +78,11 @@ fn run() -> Result<(), Error> {
         return Err("expected nonempty AVIF up to 256 MiB".into());
     }
     let (mut compat, mut wide) = (false, false);
-    for arg in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--yuv") {
+        return planar(&data, &args.skip(1).collect::<Vec<_>>());
+    }
+    for arg in args {
         match arg.as_str() {
             "--libheif" if !compat => compat = true,
             "--wide-rgba" if !wide => wide = true,

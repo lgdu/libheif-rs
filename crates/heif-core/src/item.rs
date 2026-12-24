@@ -76,8 +76,12 @@ pub struct PrimaryItem<'a> {
     pub height: u32,
     pub data: Cow<'a, [u8]>,
     pub av1_config: Option<&'a [u8]>,
+    /// AV1 operating point selected by `a1op`. Absent selects point 0
+    /// unless the caller explicitly requests a different point.
+    /// The decoder verifies the index against the coded sequence.
+    pub av1_operating_point: Option<u8>,
     /// Explicit AV1 spatial layer from `lsel`. Absent or 0xffff selects
-    /// the highest available layer of the default operating point.
+    /// the highest spatial layer of the selected operating point.
     pub av1_spatial_layer: Option<u8>,
     /// HEVC decoder configuration record associated with this item.
     pub hevc_config: Option<&'a [u8]>,
@@ -407,8 +411,7 @@ impl Location<'_> {
     }
 }
 
-fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
-    FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
+fn picture_metadata(file: &[u8]) -> Result<&[u8]> {
     let mut m = Reader(required(file, b"meta")?);
     m.full(0, 0)?;
     let meta = m.0;
@@ -418,6 +421,12 @@ fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
     if &handler.fourcc()? != b"pict" {
         return Err(Error::Unsupported("metadata handler"));
     }
+    Ok(meta)
+}
+
+fn metadata(file: &[u8]) -> Result<(&[u8], usize)> {
+    FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
+    let meta = picture_metadata(file)?;
     let mut pitm = Reader(required(meta, b"pitm")?);
     let (v, _) = pitm.full(1, 0)?;
     let id = pitm.uint(id_size(v == 1))?;
@@ -440,6 +449,7 @@ impl<'a> PrimaryItem<'a> {
             height: self.height,
             data: Cow::Borrowed(self.data.as_ref()),
             av1_config: self.av1_config,
+            av1_operating_point: self.av1_operating_point,
             av1_spatial_layer: self.av1_spatial_layer,
             hevc_config: self.hevc_config,
             clean_aperture: None,
@@ -465,6 +475,44 @@ impl<'a> PrimaryItem<'a> {
         let (meta, id) = metadata(file)?;
         let kind = item_type(required(meta, b"iinf")?, id)?;
         Self::resolve(file, meta, id, kind)
+    }
+
+    /// Resolve a standalone still stored in the picture metadata of an
+    /// `avis` file without a designated primary. This does not select a
+    /// primary, read a track or assume that this image is its first frame.
+    ///
+    /// Returns `None` for other brands and files with a `pitm`. This restricted
+    /// reader requires exactly one visible, unprotected, independent AV1 item.
+    pub fn avis_still(file: &'a [u8]) -> Result<Option<Self>> {
+        let ty = FileType::parse(file).map_err(|_| Error::Invalid("file type"))?;
+        if &ty.major_brand != b"avis" {
+            return Ok(None);
+        }
+        let meta = picture_metadata(file)?;
+        if unique(meta, b"pitm")?.is_some() {
+            return Ok(None);
+        }
+        if unique(meta, b"iref")?.is_some() {
+            return Err(Error::Unsupported("referenced sequence item"));
+        }
+        let mut id = None;
+        let entries = required(meta, b"iinf")?;
+        visit_items(entries, |_, _, candidate, _| {
+            if candidate == 0 || id.replace(candidate).is_some() {
+                return Err(Error::Invalid("standalone sequence item"));
+            }
+            Ok(())
+        })?;
+        let id = id.ok_or(Error::Missing("standalone sequence item"))?;
+        let kind = item_type(entries, id)?;
+        if &kind != b"av01" {
+            return Err(Error::Unsupported("sequence item type"));
+        }
+        let item = Self::resolve(file, meta, id, kind)?;
+        if item.has_transform || item.auxiliary_type.is_some() {
+            return Err(Error::Unsupported("sequence item properties"));
+        }
+        Ok(Some(item))
     }
 
     fn resolve(file: &'a [u8], meta: &'a [u8], id: usize, kind: [u8; 4]) -> Result<Self> {
@@ -520,6 +568,7 @@ impl<'a> PrimaryItem<'a> {
             width: 0,
             height: 0,
             av1_config: None,
+            av1_operating_point: None,
             av1_spatial_layer: None,
             hevc_config: None,
             clean_aperture: None,
@@ -636,7 +685,7 @@ impl<'a> PrimaryItem<'a> {
             return Err(Error::Invalid("duplicate primary association"));
         }
         let mut hdr = HdrMetadata::default();
-        let (mut layer_selector, mut operating_point) = (false, false);
+        let mut layer_selector = false;
         let mut extended_pixi = None;
         associations.for_each(|p, essential| {
             if let Some(props) = grid.as_deref_mut() {
@@ -679,14 +728,16 @@ impl<'a> PrimaryItem<'a> {
                     };
                 }
                 b"a1op" if &self.kind == b"av01" => {
-                    if std::mem::replace(&mut operating_point, true) {
+                    if self.av1_operating_point.is_some() {
                         return Err(Error::Invalid("duplicate a1op"));
                     }
                     let op = r.uint(1)?;
                     r.end()?;
-                    if op != 0 {
+                    // AV1 signals operating_points_cnt_minus_1 in five bits.
+                    if op > 31 {
                         return Err(Error::Unsupported("AV1 operating point"));
                     }
+                    self.av1_operating_point = Some(op as u8);
                 }
                 b"hvcC" => {
                     if self.hevc_config.replace(p.payload).is_some() {

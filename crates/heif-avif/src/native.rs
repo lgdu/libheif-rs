@@ -37,6 +37,7 @@ unsafe extern "C" {
         size: usize,
         threads: c_int,
         limit: u32,
+        operating_point: u8,
         visit: unsafe extern "C" fn(*mut c_void, *const Frame),
         state: *mut c_void,
         timing: *mut Timing,
@@ -105,6 +106,17 @@ where
     #[cfg(feature = "bench")]
     let timing = timing.or(profiling.then_some(&mut stage));
     let meter = timing.map_or(std::ptr::null_mut(), std::ptr::from_mut);
+    // Non-default points can select a much smaller image than the sequence
+    // maximum. Bound every decoded surface by the selected item's ispe.
+    let op = item.av1_operating_point.unwrap_or(0);
+    let limit = if op == 0 {
+        MAX_PIXELS
+    } else {
+        item.width
+            .checked_mul(item.height)
+            .filter(|&area| (1..=MAX_PIXELS).contains(&area))
+            .ok_or(DecodeError::Limit)?
+    };
     // SAFETY: the packet, state and optional timing object are live until
     // heif_rs_frame returns. It calls visit synchronously on this thread
     // and closes dav1d (including all worker threads) before returning.
@@ -115,7 +127,8 @@ where
             packet.as_ptr(),
             packet.len(),
             threads as c_int,
-            MAX_PIXELS,
+            limit,
+            op,
             visit::<F, T>,
             std::ptr::from_mut(&mut state).cast(),
             meter,
@@ -130,6 +143,7 @@ where
     // have run and there are no C frames left to unwind through.
     match state.result {
         Err(payload) => panic::resume_unwind(payload),
+        Ok(_) if status == 2 => Err(DecodeError::Unsupported("AV1 operating point")),
         Ok(_) if status > 0 => Err(DecodeError::Unsupported("AV1 picture layout")),
         Ok(_) if status < 0 => Err(DecodeError::Codec),
         Ok(result) => result,

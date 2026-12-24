@@ -34,12 +34,13 @@ int heif_rs_still_422p12(const uint8_t *bytes, size_t size, unsigned width, unsi
 // Full sequence headers may leave still_picture unset. A progressive
 // image can use inter prediction from a lower spatial layer in the same
 // temporal unit. Never accept a partial packet ending at a lower layer.
-static int image_frame(const Dav1dPicture *picture) {
+static int image_frame(const Dav1dPicture *picture, uint8_t op) {
     const Dav1dFrameHeader *hdr = picture->frame_hdr;
     if (!hdr || !hdr->show_frame || hdr->show_existing_frame ||
         hdr->temporal_id != 0 || (unsigned)hdr->spatial_id >= 4) return 0;
-    const unsigned idc = picture->seq_hdr->operating_points[0].idc;
-    if (!idc) return hdr->frame_type == DAV1D_FRAME_TYPE_KEY && hdr->spatial_id == 0;
+    if (op >= picture->seq_hdr->num_operating_points) return 0;
+    const unsigned idc = picture->seq_hdr->operating_points[op].idc;
+    if (!idc) return !op && hdr->frame_type == DAV1D_FRAME_TYPE_KEY && hdr->spatial_id == 0;
     // One temporal layer, contiguous spatial layers through spatial_id.
     if ((idc & 255) != 1 || (idc >> 8) != (2u << hdr->spatial_id) - 1) return 0;
     return hdr->frame_type == DAV1D_FRAME_TYPE_KEY ||
@@ -48,9 +49,9 @@ static int image_frame(const Dav1dPicture *picture) {
 
 // Return a layout code independent of dav1d's enum values. The AV1
 // sequence flags and the decoded picture must agree before Rust sees rows.
-static int picture_layout(const Dav1dPicture *picture) {
+static int picture_layout(const Dav1dPicture *picture, uint8_t op) {
     const Dav1dSequenceHeader *seq = picture->seq_hdr;
-    if (!seq || !image_frame(picture) || seq->layout != picture->p.layout ||
+    if (!seq || !image_frame(picture, op) || seq->layout != picture->p.layout ||
         seq->hbd > 2 || picture->p.bpc != 8 + 2 * seq->hbd ||
         seq->monochrome != (picture->p.layout == DAV1D_PIXEL_LAYOUT_I400)) {
         return 0;
@@ -113,7 +114,8 @@ static void retained(Dav1dPicture *picture, void *cookie) {
 }
 
 int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
-                  void (*visit)(void *, const Frame *), void *state, Timing *timing, Target *target) {
+                  uint8_t op, void (*visit)(void *, const Frame *), void *state,
+                  Timing *timing, Target *target) {
     (void)timing;
     Dav1dSettings settings;
     Dav1dContext *ctx = NULL;
@@ -126,6 +128,15 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     // parallelism without allocating extra frame-thread buffers.
     settings.max_frame_delay = 1;
     settings.all_layers = 0;
+    if (op) {
+        // dav1d may silently fall back to point zero for an absent index.
+        // Check before opening and recheck the actual picture in image_frame.
+        Dav1dSequenceHeader seq;
+        NATIVE(status = dav1d_parse_sequence_header(&seq, bytes, size));
+        if (status < 0 || op >= seq.num_operating_points ||
+            !seq.operating_points[op].idc) return 2;
+        settings.operating_point = op;
+    }
     settings.frame_size_limit = limit;
     if (target) {
         _Static_assert(DAV1D_PICTURE_ALIGNMENT == 64, "Unexpected dav1d picture alignment");
@@ -147,7 +158,7 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
         NATIVE(status = dav1d_get_picture(ctx, &picture));
     }
     if (status < 0) goto close;
-    const int layout = picture_layout(&picture);
+    const int layout = picture_layout(&picture, op);
     // Even a packet starting with a still sequence could include a second
     // displayable frame. Drain before handing any pixels to the visitor.
     if (layout) {

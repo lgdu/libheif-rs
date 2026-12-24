@@ -43,7 +43,22 @@ pub(super) fn opaque_image(
             Err(error) => fallback = Some(error),
         }
     }
-    let index = ImageIndex::parse(data).map_err(Container)?;
+    let index = match ImageIndex::parse(data) {
+        Ok(index) => index,
+        #[cfg(heif_av1)]
+        Err(e @ heif_core::ItemError::Missing(_)) if id.is_some() => {
+            // Some sequence writers include a standalone item but no pitm.
+            // Only an explicit matching ID can access that still.
+            if let Some(item) = PrimaryItem::avis_still(data).map_err(Container)? {
+                if Some(item.id) == id {
+                    return Ok(OpaqueImage::Coded(item));
+                }
+                return Err(Container(heif_core::ItemError::Missing("image item")));
+            }
+            return Err(Container(e));
+        }
+        Err(e) => return Err(Container(e)),
+    };
     let id = id.unwrap_or(index.primary_id());
     if let Some(d) = crate::OverlayDecoder::selected(&index, id)? {
         return Ok(OpaqueImage::Overlay(Box::new(d)));

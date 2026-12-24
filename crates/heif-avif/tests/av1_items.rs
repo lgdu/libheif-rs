@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Full AV1 sequence headers and explicit operating properties on AVIF items.
 use heif_avif::{
-    DecodeError, Format, decode, decode_planar, decode_with_threads, with_decoded_planes,
+    DecodeError, Format, decode, decode_item_planar_at_operating_point, decode_planar,
+    decode_with_threads, with_decoded_planes,
 };
 use heif_core::{ItemError, PrimaryItem, SingleImage};
 
@@ -169,7 +170,8 @@ fn only_supported_selectors_reach_the_decoder() {
     }
     for input in [
         selector(b"lsel", &[0, 4]),
-        selector(b"a1op", &[1]),
+        selector(b"a1op", &[32]),
+        selector(b"a1op", &[255]),
         selector(b"abcd", &[0]),
     ] {
         assert!(matches!(
@@ -179,6 +181,110 @@ fn only_supported_selectors_reach_the_decoder() {
     }
     assert!(PrimaryItem::parse(&selector(b"lsel", &[0])).is_err());
     assert!(PrimaryItem::parse(&selector(b"a1op", &[0, 0])).is_err());
+}
+
+#[test]
+fn operating_point_selects_the_highest_promised_spatial_layer() {
+    let default = file(LAYERS, 0, 0x0c, 1);
+    let top = with_property(LAYERS, b"a1op", &[0]);
+    let base = with_property(LAYERS, b"a1op", &[1]);
+    for (data, index) in [(&default, None), (&top, Some(0)), (&base, Some(1))] {
+        let item = PrimaryItem::parse(data).unwrap();
+        assert_eq!(item.av1_operating_point, index);
+        assert_eq!(item.coded_view().av1_operating_point, index);
+    }
+    // with_property replaces colr, so compare the native planes.
+    assert_eq!(
+        decode_planar(&default).unwrap().bytes,
+        decode_planar(&top).unwrap().bytes
+    );
+    let pixels = decode_planar(&base).unwrap();
+    assert!(pixels.bytes[..256].iter().all(|&y| y < 90));
+    // The sequence header can be carried by av1C instead of the item.
+    let frames = with_property(&LAYERS[16..], b"a1op", &[1]);
+    let split = append_property(frames, b"av1C", &LAYERS[2..16]);
+    assert_eq!(decode_planar(&split).unwrap().bytes, pixels.bytes);
+    // Point 1 is complete even without the upper spatial layer.
+    let lower = with_property(&LAYERS[..35], b"a1op", &[1]);
+    assert_eq!(decode_planar(&lower).unwrap().bytes, pixels.bytes);
+    assert_eq!(
+        decode_with_threads(&base, 4).unwrap().rgb,
+        decode(&lower).unwrap().rgb
+    );
+
+    // Replace the unused free box with lsel and associate it instead of pixi.
+    let mut selected = base;
+    let at = offset(&selected, b"free");
+    selected[at..at + 4].copy_from_slice(b"lsel");
+    let index = offset(&selected, b"ipma") + 18;
+    selected[index] = 0x83;
+    for layer in [0, u16::MAX] {
+        selected[at + 4..at + 6].copy_from_slice(&layer.to_be_bytes());
+        assert_eq!(decode_planar(&selected).unwrap().bytes, pixels.bytes);
+    }
+    selected[at + 4..at + 6].copy_from_slice(&1u16.to_be_bytes());
+    assert_eq!(
+        decode(&selected).unwrap_err(),
+        DecodeError::Unsupported("AV1 spatial layer")
+    );
+    selected[index] = 0x82;
+    assert!(PrimaryItem::parse(&selected).is_err());
+}
+
+#[test]
+fn explicit_operating_point_is_opt_in_and_respects_the_container() {
+    let prefix = file(&LAYERS[..35], 0, 0x0c, 1);
+    let lower = with_property(LAYERS, b"a1op", &[1]);
+    let top = with_property(LAYERS, b"a1op", &[0]);
+    let pixels = decode_planar(&lower).unwrap().bytes;
+    assert!(decode_planar(&prefix).is_err());
+    assert!(decode_item_planar_at_operating_point(&prefix, 2, 1, 1).is_err());
+    for threads in [0, 65] {
+        assert!(decode_item_planar_at_operating_point(&prefix, 1, 1, threads).is_err());
+    }
+    for threads in [1, 4] {
+        let read = |file: &[u8], op| decode_item_planar_at_operating_point(file, 1, op, threads);
+        assert_eq!(read(&prefix, 1).unwrap().bytes, pixels);
+        assert_eq!(read(&lower, 1).unwrap().bytes, pixels);
+        assert!(read(&prefix, 0).is_err());
+        assert!(read(&prefix, 2).is_err());
+        assert!(read(&prefix, 32).is_err());
+        for (input, point) in [(&top, 1), (&lower, 0)] {
+            assert_eq!(
+                read(input, point).unwrap_err(),
+                DecodeError::Invalid("conflicting AV1 operating point")
+            );
+        }
+    }
+}
+
+#[test]
+fn operating_point_never_falls_back_or_relaxes_the_frame_budget() {
+    for input in [
+        selector(b"a1op", &[1]),
+        with_property(LAYERS, b"a1op", &[2]),
+        with_property(LAYERS, b"a1op", &[31]),
+    ] {
+        let result: Result<(), _> = with_decoded_planes(&input, |_| panic!("invalid point"));
+        assert_eq!(result, Err(DecodeError::Unsupported("AV1 operating point")));
+    }
+    let mut temporal = LAYERS.to_owned();
+    temporal[8] |= 1; // operating_point_idc[1] = 0x103, two temporal layers.
+    for packet in [&temporal[..], &LAYERS.repeat(2)] {
+        let input = with_property(packet, b"a1op", &[1]);
+        assert!(with_decoded_planes(&input, |_| panic!("ambiguous still")).is_err());
+    }
+    let mut data = with_property(LAYERS, b"a1op", &[1]);
+    let width = offset(&data, b"ispe") + 8;
+    // The selected 16x16 surface exceeds this budget. dav1d must refuse
+    // it before returning a picture to the dimension checks in Rust.
+    data[width..width + 4].copy_from_slice(&8u32.to_be_bytes());
+    assert_eq!(decode(&data).unwrap_err(), DecodeError::Codec);
+    data[width..width + 4].copy_from_slice(&17u32.to_be_bytes());
+    assert_eq!(
+        decode(&data).unwrap_err(),
+        DecodeError::Invalid("coded dimensions")
+    );
 }
 
 fn offset(data: &[u8], name: &[u8; 4]) -> usize {

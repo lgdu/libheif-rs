@@ -168,7 +168,7 @@ av1-avif,testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif,primary,480x270/1
 av1-avif,testFiles/Netflix/avis/alpha_video.avif,primary,640x480/8/4,640x480/8/4,same,,,8,640x480/8/4,same
 av1-avif,testFiles/Xiph/abandoned_filmgrain.avif,primary,1404x936/8/3,1404x936/8/3,same,,,,,
 av1-avif,testFiles/Xiph/fruits_2layer_thumbsize.avif,primary,1296x864/8/3,1296x864/8/3,same,,,,,
-av1-avif,testFiles/Xiph/quebec_3layer_op2.avif,primary,rejected,rejected,rejected-both,unsupported AV1 operating point,Memory allocation error: Security limit exceeded: Image size 1436x730 exceeds the maximum image size 151280,,,
+av1-avif,testFiles/Xiph/quebec_3layer_op2.avif,primary,rejected,360x182/8/3,only-rust,,Memory allocation error: Security limit exceeded: Image size 1436x730 exceeds the maximum image size 151280,,,
 av1-avif,testFiles/Xiph/tiger_3layer_1res.avif,primary,1216x832/8/3,1216x832/8/3,same,,,,,
 av1-avif,testFiles/Xiph/tiger_3layer_3res.avif,primary,1216x832/8/3,1216x832/8/3,same,,,,,
 libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif,primary,rejected,rejected,rejected-both,missing required box,Invalid input: No 'pitm' box,,,

@@ -62,7 +62,7 @@ def report(tables, names):
 
 [交叉回读程序](../benchmarks/avif-gain/run.py)让原版与 Rust 分别读两个编码器的输出。原版负责容器和 AV1 解码，独立 C++ 实现负责合成。元数据、底图、增益图和显示结果分别核对。Rust 隐藏增益图并将可见 tmap 和主图放入 altr 组，与上游写出的项目可见性不同。[直通与预乘透明 HDR 编码](gain-alpha.zh-CN.md)另有 36 份 AVIF 原版回读。普通静态网格已有[独立验证](grid.zh-CN.md)，分块增益纹理写入、自动择图和 C ABI 仍未覆盖。
 
-[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 4 份双方均拒绝。29 份可读 RGBA 均为同位深，默认与兼容两种输出均匹配原版。另将其中 [19 份 RGBA8 转成 RGBA10](avif-alpha-precision.csv)，兼容模式全部一致，默认模式 RGB 一致，8 份共 11,386 个 Alpha 样本因舍入相差 1。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
+[官方样本逐文件比对](avif-official.csv)记录 AOMediaCodec 的 av1-avif 与 libavif 两个仓库共 251 条路径。在 x86-64 按原位深回读主图，247 份像素一致，含[原先仅原版可读的 71 份](avif-triage.csv)。另 1 份仅 Rust 默认入口可读，3 份双方均拒绝。[4 份逐项复核](avif-alpha.zh-CN.md#原先双方拒读的四份主图)另列[原生 YUV 对照](avif-selection.csv)。Quebec 按操作点 2 解码，Apple 和 Chimera 可显式选取完整图像，混合采样 Grid 保持拒绝。29 份可读 RGBA 均为同位深，默认与兼容两种输出均匹配原版。另将其中 [19 份 RGBA8 转成 RGBA10](avif-alpha-precision.csv)，兼容模式全部一致，默认模式 RGB 一致，8 份共 11,386 个 Alpha 样本因舍入相差 1。15 份含 tmap 的文件中 11 份增益图和显式合成逐字节一致，4 份双方均拒绝。样本含负例与重复内容，不能据此计算规范符合率。
 
 [官方 libavif 独立回读](avif-libavif.csv)自动发现并合成了全部 8 份 Rust 编码文件。对于 15 份官方候选，libavif 能合成其中 8 份，这 8 份均可用 Rust 显式合成。[新增 4 份透明 PQ 用例](avif-alpha.zh-CN.md)在 1 和 4 线程下均与独立公式及原始 Alpha 一致。原有接口保留显示余量。`decode_iso_hdr_rgba_libavif` 先缩放 YUV，并在 SDR 白处截幅。4 份透明 PQ 文件在两个平台的单核和并行模式下共 16 组。[同平台 libavif 对照](avif-hdr-compat.csv)的 RGB16 最大误差为 0，Alpha16 与源覆盖率的整数换算一致。本轮在 x86-64 另直接读取 libavif 输出的第四通道，详见[舍入验证](alpha-depth.zh-CN.md#可选的-libavif-模式)。
 

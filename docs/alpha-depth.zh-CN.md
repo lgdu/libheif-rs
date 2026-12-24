@@ -43,7 +43,7 @@ let rgba8 = decode_rgba_with_precision(&file, AlphaPrecision::Libheif)?;
 | 默认模式交错输出 | 336/336 | 原始 Alpha 和原版 RGB 经独立公式换算，同时校验默认与显式 Preserve 一致 |
 | 显式预乘与反预乘 | 每种策略 336/336 | 各自的期望像素加独立整数公式 |
 | [AVIF ISO 增益图合成](alpha-hdr.csv) | 72/72 | libheif 解码及独立线性合成，18 份合成文件各测 1、4 线程和两种输出 |
-| [官方 AVIF 回归](avif-official.csv) | 247 份主图一致，另 4 份双方拒绝 | 两个官方仓库的 251 条路径，对应 242 个不同摘要 |
+| [官方 AVIF 回归](avif-official.csv) | 247 份主图一致，1 份仅 Rust 可读，3 份双方拒绝 | 两个官方仓库的 251 条路径，对应 242 个不同摘要 |
 | [官方 RGBA8 补测 RGBA10](avif-alpha-precision.csv) | 两种策略各 19/19 | RGB 和兼容模式逐字节相同，默认 Alpha 与直接舍入一致 |
 
 官方主图中可读的 29 份 RGBA 都是同位深，按原位深输出时两种策略都与原版相同。额外的 RGBA10 检验中，8 份图共 11,386 个 Alpha 样本相差 1，详见[官方样本回归](avif-alpha.zh-CN.md#两种交错输出精度)。
