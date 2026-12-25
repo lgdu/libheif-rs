@@ -38,6 +38,11 @@ impl<'a> SequenceDecoder<'a> {
 }
 
 impl<'a> SequenceCursor<'a> {
+    /// Ticks per second for [Self::seek_timestamp] and returned frames.
+    pub fn timescale(&self) -> u32 {
+        self.decoder.timescale()
+    }
+
     /// The unmodified sample index and edited timeline.
     pub fn track(&self) -> &HeicTrack<'a> {
         self.decoder.track()

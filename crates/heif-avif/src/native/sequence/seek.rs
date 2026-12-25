@@ -14,7 +14,7 @@ use heif_core::ItemError;
 /// # fn example(data: &[u8]) -> Result<(), heif_avif::DecodeError> {
 /// let mut cursor = heif_avif::SequenceDecoder::new(data)?.into_cursor();
 /// let first = cursor.seek_frame(0)?;
-/// let again = cursor.seek_timestamp(u64::from(first.duration) - 1)?;
+/// let again = cursor.seek_timestamp(first.pts + u64::from(first.duration) - 1)?;
 /// assert_eq!(again.index, 0);
 /// let second = cursor.next().transpose()?;
 /// # Ok(()) }
@@ -36,6 +36,11 @@ impl<'a> SequenceDecoder<'a> {
 }
 
 impl<'a> SequenceCursor<'a> {
+    /// Ticks per second for [Self::seek_timestamp] and returned frames.
+    pub fn timescale(&self) -> u32 {
+        self.decoder.timescale()
+    }
+
     /// The same validated timeline used by sequential playback.
     pub fn track(&self) -> &AvifTrack<'a> {
         self.decoder.track()

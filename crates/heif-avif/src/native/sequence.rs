@@ -8,7 +8,7 @@ use codec::Decoder;
 pub use seek::SequenceCursor;
 
 /// An owned, native-depth frame. Divide `pts` and `duration` by the
-/// track's `presentation_timescale()` to convert presentation ticks to seconds.
+/// decoder's [SequenceDecoder::timescale] to convert presentation ticks to seconds.
 #[derive(Debug)]
 pub struct SequenceFrame {
     /// Zero-based playback pass. PTS is cumulative across passes.
@@ -96,7 +96,7 @@ impl Default for SequenceOptions {
 /// ```no_run
 /// # fn example(file: &[u8]) -> Result<(), heif_avif::DecodeError> {
 /// let decoder = heif_avif::SequenceDecoder::new(file)?;
-/// let scale = decoder.track().presentation_timescale();
+/// let scale = decoder.timescale();
 /// for frame in decoder {
 ///     let frame = frame?;
 ///     println!("frame {} at {}/{} s", frame.index, frame.pts, scale);
@@ -171,9 +171,11 @@ impl<'a> SequenceDecoder<'a> {
             }
         };
         if !ignore_edit_list {
+            let last = u64::from(passes - 1);
             track
                 .presentation_duration()
-                .checked_mul(u64::from(passes))
+                .checked_mul(last)
+                .and_then(|elapsed| elapsed.checked_add(track.pass_duration(last)))
                 .ok_or(DecodeError::Limit)?;
         }
         // Decode tracks sequentially. The auxiliary contexts never start
@@ -200,12 +202,12 @@ impl<'a> SequenceDecoder<'a> {
         })
     }
 
-    /// The validated sample index and both clocks, available before decoding.
+    /// The validated sample index and clocks, available before decoding.
     pub fn track(&self) -> &AvifTrack<'a> {
         &self.track
     }
 
-    /// Displayed frames per pass with the current edit-list policy.
+    /// Displayed frames in the first pass with the current edit-list policy.
     pub fn frame_count(&self) -> usize {
         if self.raw {
             self.track.samples().len()
@@ -214,7 +216,7 @@ impl<'a> SequenceDecoder<'a> {
         }
     }
 
-    /// Presentation ticks per pass with the current edit-list policy.
+    /// Duration of the first pass in [Self::timescale] ticks.
     pub fn duration(&self) -> u64 {
         if self.raw {
             self.track.duration

@@ -799,6 +799,21 @@ fn clipped_last_pass_with_auxiliaries_and_reordered_references() {
     let d = SequenceDecoder::with_playback(&file, 1, 5).unwrap();
     assert_eq!(d.track().presentation_timescale(), 3000);
     let mut c = d.into_cursor();
+    assert_eq!(c.timescale(), 3000);
+    #[cfg(heif_av1)]
+    {
+        let raw = SequenceDecoder::with_options(
+            &file,
+            crate::SequenceOptions {
+                ignore_edit_list: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut raw = raw.into_cursor();
+        assert_eq!(raw.timescale(), 1000);
+        assert_eq!(raw.seek_timestamp(40).unwrap().sample_index, 1);
+    }
     let expected = [0, 1, 2, 3, 4, 5, 6, 1, 0, 1];
     for i in expected {
         let f = c.next().unwrap().unwrap();
@@ -817,6 +832,50 @@ fn clipped_last_pass_with_auxiliaries_and_reordered_references() {
     assert_eq!(c.seek_timestamp(689).unwrap().index, 1);
     assert!(c.next().is_none());
     assert_eq!(SequenceDecoder::new(&file).unwrap().count(), 8);
+}
+
+#[test]
+fn playback_limit_counts_only_the_visible_part_of_the_final_pass() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    // Two full passes would overflow u64, but the second ends inside frame 0.
+    let pass = 1u64 << 63;
+    let make = |plays, tail| {
+        let mut e = SequenceEncoder::new(SequenceEncodingOptions {
+            plays,
+            ..lossless()
+        })
+        .unwrap();
+        let edits = [
+            SequenceEdit {
+                duration: 4,
+                media_time: Some(0),
+                rate: 65536,
+            },
+            SequenceEdit {
+                duration: pass - 4,
+                media_time: None,
+                rate: 65536,
+            },
+        ];
+        e.set_edits(SequenceEditList::new(1000, &edits, tail).unwrap())
+            .unwrap();
+        e.push_frame(&plane(64, 64, Format::I420, 1), None, 4)
+            .unwrap();
+        e.finish().unwrap()
+    };
+    let bytes = make(SequencePlays::Finite(2), Some(2));
+    let mut cursor = SequenceDecoder::with_playback(&bytes, 1, 2)
+        .unwrap()
+        .into_cursor();
+    let last = cursor.seek_timestamp(pass + 1).unwrap();
+    assert_eq!((last.pts, last.duration), (pass, 2));
+    assert!(cursor.seek_timestamp(pass + 2).is_err());
+    assert!(cursor.next().is_none());
+    let bytes = make(SequencePlays::Infinite, None);
+    assert!(matches!(
+        SequenceDecoder::with_playback(&bytes, 1, 2),
+        Err(crate::DecodeError::Limit)
+    ));
 }
 
 #[test]

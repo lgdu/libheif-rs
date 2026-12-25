@@ -35,7 +35,7 @@ pub struct SequenceFrame {
 /// ```no_run
 /// # fn example(bytes: &[u8]) -> Result<(), heif_heic::DecodeError> {
 /// let decoder = heif_heic::SequenceDecoder::new(bytes)?;
-/// let timescale = decoder.track().presentation_timescale();
+/// let timescale = decoder.timescale();
 /// for frame in decoder {
 ///     let f = frame?;
 ///     println!("frame {} at {}/{} s", f.index, f.pts, timescale);
@@ -81,9 +81,11 @@ impl<'a> SequenceDecoder<'a> {
             SequencePlays::Finite(n) => n.min(u64::from(max_plays)) as u32,
             SequencePlays::Infinite => max_plays,
         };
+        let last = u64::from(passes - 1);
         track
             .presentation_duration()
-            .checked_mul(u64::from(passes))
+            .checked_mul(last)
+            .and_then(|elapsed| elapsed.checked_add(track.pass_duration(last)))
             .ok_or(DecodeError::Limit)?;
         let color = Stream::new(&track, threads)?;
         let alpha = track.alpha_track().map(|t| Stream::new(t, 1)).transpose()?;
@@ -104,7 +106,7 @@ impl<'a> SequenceDecoder<'a> {
         &self.track
     }
 
-    /// Displayed frames in one pass.
+    /// Displayed frames in the first pass.
     pub fn frame_count(&self) -> usize {
         self.track.frame_count()
     }
@@ -114,7 +116,7 @@ impl<'a> SequenceDecoder<'a> {
         self.track.presentation_timescale()
     }
 
-    /// Duration of one pass in presentation ticks, including gaps.
+    /// Duration of the first pass in presentation ticks, including gaps.
     pub fn duration(&self) -> u64 {
         self.track.presentation_duration()
     }

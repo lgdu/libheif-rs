@@ -153,7 +153,8 @@ impl Presentation {
 
 impl<E> VisualTrack<'_, E> {
     /// Exact ticks per second for edited frames and presentation seeks.
-    /// A multiple of the original media scale, also representing partial\n    /// movie segments and one media tick at each nonzero playback rate.
+    /// A multiple of the original media scale, also representing partial
+    /// movie segments and one media tick at each nonzero playback rate.
     pub fn presentation_timescale(&self) -> u32 {
         self.presentation.scale
     }
