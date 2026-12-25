@@ -61,7 +61,7 @@ impl<'a> SequenceCursor<'a> {
         self.seek(pass as u32, (number % count) as usize)
     }
 
-    /// Seek by absolute media ticks, including playback repetitions. Intervals
+    /// Seek by absolute presentation ticks, including playback repetitions. Intervals
     /// contain their start and exclude their end. Gaps and out-of-range
     /// requests leave playback unchanged.
     pub fn seek_timestamp(&mut self, pts: u64) -> Result<SequenceFrame, DecodeError> {
@@ -72,7 +72,7 @@ impl<'a> SequenceCursor<'a> {
         }
         let index = self
             .track()
-            .frame_at_pts(pts % duration)
+            .pass_frame_at_pts(pass, pts % duration)
             .ok_or(DecodeError::Invalid("sequence timestamp"))?;
         self.seek(pass as u32, index)
     }
@@ -80,7 +80,7 @@ impl<'a> SequenceCursor<'a> {
     fn seek(&mut self, pass: u32, index: usize) -> Result<SequenceFrame, DecodeError> {
         let timing = self
             .track()
-            .frame_timing(index)
+            .pass_frame_timing(pass.into(), index)
             .ok_or(DecodeError::Invalid("frame index"))?;
         self.start = None;
         let decoder = &mut self.decoder;

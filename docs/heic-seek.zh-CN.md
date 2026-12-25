@@ -12,13 +12,13 @@ fn seek(data: &[u8], number: u64) -> Result<(), heif_heic::DecodeError> {
     let same = cursor.seek_timestamp(end - 1)?;
     assert_eq!((same.play_index, same.index), (f.play_index, f.index));
     println!("start {:?}, media ticks {}..{} / {}",
-             cursor.last_seek_start(), f.pts, end, cursor.track().timescale);
+             cursor.last_seek_start(), f.pts, end, cursor.track().presentation_timescale());
     let _next = cursor.next().transpose()?;
     Ok(())
 }
 ```
 
-- `into_cursor()` 保留当前进度。`seek_frame` 使用从零开始的跨轮显示帧号。`seek_timestamp` 使用颜色轨的整数媒体刻度，区间含起点、不含终点。`with_playback` 设置播放轮数上限。显示编号 `index` 在每轮内计数，`sample_index` 对应剪辑前的物理样本。
+- `into_cursor()` 保留当前进度。`seek_frame` 使用从零开始的跨轮显示帧号。`seek_timestamp` 使用 `track.presentation_timescale()` 定义的播放刻度，区间含起点、不含终点。`with_playback` 设置播放轮数上限。显示编号 `index` 在每轮内计数，`sample_index` 对应剪辑前的物理样本。
 - 成功后 `next()` 读取下一显示帧。空白段、越界帧号和越界时间戳会返回错误并保留位置。解码失败后可重新显式跳转。到达末尾也可以往回跳。
 - `nearest_sync_sample` 按显示顺序查找颜色、Alpha、深度共同声明的同步点。输入与返回值均为颜色轨的物理样本号。`last_seek_start` 返回实际起播的颜色样本号。`thumbnail_track` 可以取得一条通过 `tref/thmb` 关联且时间对齐的缩略图轨，它不参与主轨起点选择。
 

@@ -7,7 +7,7 @@ mod seek;
 pub use seek::SequenceCursor;
 
 /// One displayed HEIC frame. All planes are owned and retain their coded
-/// bit depth. Timestamps and durations use the picture track's media clock.
+/// bit depth. Timestamps and durations use the picture track’s presentation clock.
 #[derive(Debug)]
 pub struct SequenceFrame {
     /// Zero-based playback pass. PTS is cumulative across passes.
@@ -35,7 +35,7 @@ pub struct SequenceFrame {
 /// ```no_run
 /// # fn example(bytes: &[u8]) -> Result<(), heif_heic::DecodeError> {
 /// let decoder = heif_heic::SequenceDecoder::new(bytes)?;
-/// let timescale = decoder.track().timescale;
+/// let timescale = decoder.track().presentation_timescale();
 /// for frame in decoder {
 ///     let f = frame?;
 ///     println!("frame {} at {}/{} s", f.index, f.pts, timescale);
@@ -109,7 +109,12 @@ impl<'a> SequenceDecoder<'a> {
         self.track.frame_count()
     }
 
-    /// Duration of one pass in picture media ticks, including gaps.
+    /// Exact presentation ticks per second for frame times and seeks.
+    pub fn timescale(&self) -> u32 {
+        self.track.presentation_timescale()
+    }
+
+    /// Duration of one pass in presentation ticks, including gaps.
     pub fn duration(&self) -> u64 {
         self.track.presentation_duration()
     }
@@ -122,7 +127,7 @@ impl<'a> SequenceDecoder<'a> {
         timing: SequenceFrameTiming,
         start: usize,
     ) -> Result<SequenceFrame, DecodeError> {
-        let count = self.frame_count();
+        let count = self.track.pass_frame_count(self.play.into());
         self.next = count;
         let frame = self.decode(index, timing, start)?;
         if index + 1 == count && self.play + 1 < self.passes {
@@ -140,18 +145,18 @@ impl<'a> SequenceDecoder<'a> {
         timing: SequenceFrameTiming,
         start: usize,
     ) -> Result<SequenceFrame, DecodeError> {
-        let image = self.color.decode(&self.track, index, start)?;
+        let image = self.color.decode(&self.track, self.play, index, start)?;
         let alpha = self
             .alpha
             .as_mut()
             .zip(self.track.alpha_track())
-            .map(|(stream, t)| stream.decode(t, index, start))
+            .map(|(stream, t)| stream.decode(t, self.play, index, start))
             .transpose()?;
         let depth = self
             .depth
             .as_mut()
             .zip(self.track.depth_track())
-            .map(|(stream, t)| stream.decode(t, index, start))
+            .map(|(stream, t)| stream.decode(t, self.play, index, start))
             .transpose()?;
         Ok(SequenceFrame {
             premultiplied: self.track.is_premultiplied(),
@@ -172,7 +177,7 @@ impl Iterator for SequenceDecoder<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.next;
-        let timing = self.track.frame_timing(index)?;
+        let timing = self.track.pass_frame_timing(self.play.into(), index)?;
         Some(self.advance(index, timing, 0))
     }
 }
@@ -197,7 +202,7 @@ impl Stream {
             return Err(DecodeError::Limit);
         }
         Ok(Self {
-            format: hevc::track_format(track)?,
+            format: hevc::track_format(track, 0)?,
             threads,
             decoder: None,
             next_input: 0,
@@ -207,17 +212,21 @@ impl Stream {
     fn decode(
         &mut self,
         track: &HeicTrack<'_>,
+        pass: u32,
         index: usize,
         start: usize,
     ) -> Result<PlanarImage, DecodeError> {
         let timing = track
-            .frame_timing(index)
+            .pass_frame_timing(pass.into(), index)
             .ok_or(DecodeError::Invalid("auxiliary frame"))?;
         let rank = track.output_index(timing.sample_index).unwrap();
-        let end = timing.sample_end;
+        let range = track.description_range(timing.sample_index).unwrap();
+        let end = timing.sample_end.min(range.end);
+        let start = start.max(range.start);
         if self.decoder.is_none() {
+            self.format = hevc::track_format(track, range.start)?;
             let mut decoder = native::Decoder::new(self.threads, None)?;
-            for nal in track.config_nals() {
+            for nal in track.sample_entry(range.start).unwrap().config_nals() {
                 decoder.push(nal)?;
             }
             self.decoder = Some(decoder);
@@ -230,7 +239,10 @@ impl Stream {
             }
         }
         let frame = self.read(track, rank, end, |pic| Ok(pic.render(true)?.into_planar()))?;
-        if track.frame_ends_edit(index) {
+        if track.frame_ends_edit(index)
+            || rank + 1 == range.end
+            || index + 1 == track.pass_frame_count(pass.into())
+        {
             // References past a clipped B picture are part of the submitted
             // prefix. Drain and verify their tags without rendering them.
             let mut remaining = end - (rank + 1);
@@ -267,7 +279,7 @@ impl Stream {
             return Err(DecodeError::Invalid("HEVC restart ordering"));
         }
         let decoder = self.decoder.as_mut().expect("active HEVC decoder");
-        let prefix = track.nal_length_size;
+        let prefix = track.sample_entry(first).unwrap().nal_length_size;
         let irap = hevc::submit_sample(track.samples()[first].bytes, prefix, false, |nal| {
             decoder.push_at(nal, first as i64 + 1)
         })?;
@@ -328,9 +340,12 @@ impl Stream {
             }
             let n = self.next_input;
             let bytes = track.samples()[n].bytes;
-            hevc::submit_sample(bytes, track.nal_length_size, n == 0, |nal| {
-                decoder.push_at(nal, n as i64 + 1)
-            })?;
+            hevc::submit_sample(
+                bytes,
+                track.sample_entry(n).unwrap().nal_length_size,
+                n == track.description_range(n).unwrap().start,
+                |nal| decoder.push_at(nal, n as i64 + 1),
+            )?;
             self.next_input += 1;
             if self.next_input == end {
                 decoder.flush()?;

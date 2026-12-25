@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    Boxes, Error, Range, Reader, Result, SampleEntry, VisualTrack, clock, description, full,
+    Boxes, Error, Range, Reader, Result, SampleEntry, VisualTrack, clock, descriptions, full,
     identity, index, only, optional, required, table_required, ticks,
 };
 
@@ -174,7 +174,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("external media"));
         }
         let table = required(minf, b"stbl")?;
-        let mut desc = description::<E>(table_required(table, b"stsd")?, width, height)?;
+        let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
         let mut refs = optional(trak, b"tref")?;
         // prem runs from picture to Alpha, opposite to the auxl link.
         if let (b"pict", Some(data)) = (&handler_type, refs) {
@@ -193,7 +193,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             thumbnail_of = Some(target.uint(4)? as u32);
             target.end()?;
         }
-        let kind = role(E::KIND, refs, handler_type, desc.aux_type)?;
+        let kind = role(E::KIND, refs, handler_type, desc[0].aux_type)?;
         let slot = match kind {
             SequenceTrackKind::Picture if is_thumbnail => &mut thumbnail,
             SequenceTrackKind::Picture => &mut color,
@@ -203,12 +203,29 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         if slot.is_some() {
             return Err(Error::Unsupported("ambiguous sequence track"));
         }
-        if kind != SequenceTrackKind::Picture && !desc.entry.monochrome() {
+        if desc.iter().any(|d| d.aux_type != desc[0].aux_type) {
+            return Err(Error::Invalid("auxiliary type change"));
+        }
+        if kind != SequenceTrackKind::Picture && desc.iter().any(|d| !d.entry.monochrome()) {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let mut samples = index(file, media, table)?;
+        let mut samples = index(file, media, table, desc.len())?;
         let composition = super::composition::parse(table, E::KIND, &mut samples, duration)?;
-        desc.entry.index_dependencies(table, samples.len());
+        let initial = samples[0].description_index as usize - 1;
+        desc[initial].entry.index_dependencies(table, samples.len());
+        let mut switches = Vec::new();
+        for (i, w) in samples.windows(2).enumerate() {
+            if w[0].description_index != w[1].description_index {
+                // Do not feed reordered references from a different configuration.
+                if !w[1].is_sync
+                    || composition.input_end(i) != i + 1
+                    || composition.rank(i + 1) != i + 1
+                {
+                    return Err(Error::Invalid("dependent sample description switch"));
+                }
+                switches.push(i + 1);
+            }
+        }
         let (plays, presentation) = super::edits::playback(
             trak,
             length,
@@ -229,8 +246,9 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             movie_duration,
             timescale,
             duration,
-            entry: desc.entry,
-            color: desc.color,
+            color: desc[initial].color,
+            descriptions: desc,
+            switches,
             samples,
             presentation,
             composition,

@@ -65,8 +65,8 @@ def option_field(group, owner, name, text, origin):
         if name in fields:
             note, evidence, check = fields[name], SEQUENCE_ENCODE, "局部验证"
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
-        note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
-        evidence, check = AVIF_SEQUENCE, "局部验证"
+        note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。应用编辑时 decoder.timescale() 使用精确播放时基，可处理正向变速和短末轮。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
+        evidence, check = AVIF_SEQUENCE + " docs/sequence-timeline.csv docs/sequence-timeline.zh-CN.md", "局部验证"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
                 "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。HEIC 的 SequenceDecoder::with_threads 指定颜色轨预算，辅助轨各 1 线程。HEIC 随机跳转对照 1、4 线程。AVIF 默认帧内并行，with_options 的 frame_delay 可启用颜色帧并行，最大 16 且不超过线程数。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"

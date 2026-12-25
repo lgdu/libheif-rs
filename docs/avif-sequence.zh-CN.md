@@ -53,7 +53,7 @@
 ```rust
 fn read_frames(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
     let decoder = heif_avif::SequenceDecoder::with_playback(bytes, 4, 2)?;
-    let timescale = decoder.track().timescale;
+    let timescale = decoder.timescale();
     for frame in decoder {
         let mut frame = frame?;
         println!("{} / {} at {}/{} s", frame.play_index, frame.index, frame.pts, timescale);
@@ -68,7 +68,7 @@ fn read_frames(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
 
 `new` 和 `with_threads` 默认只读一轮。`with_playback(bytes, threads, max_plays)` 允许 1 至 64 个颜色解码线程，辅助轨逐个单线程解码。调用方必须给出正数轮次上限，有限轮次不会突破文件声明。每轮重置参考帧和 `index`，`pts` 按媒体刻度连续递增，`play_index` 从 0 开始。错误只报告一次。
 
-解析限定非分片、自包含的 `av01` 视觉轨、方形像素和恒等显示矩阵。支持版本 0/1 的电影、轨道和媒体头，无编辑或多段等速编辑，`stts` 时长游程、`stsc` 分块、定长或逐项 `stsz`、`stco` 或 `co64` 以及可选 `stss`。检查样本总数、累计时长、顺序、各块边界及 `mdat` 归属。最多 32 条轨道、每条视觉轨 1,000,000 个样本、1,024 个 `mdat`，单个解码包含前缀不超过 256 MiB，画面还受库的像素上限约束。
+解析限定非分片、自包含的 `av01` 视觉轨、方形像素和恒等显示矩阵。支持版本 0/1 的电影、轨道和媒体头，无编辑或多段编辑，`stts` 时长游程、`stsc` 分块、定长或逐项 `stsz`、`stco` 或 `co64` 以及可选 `stss`。检查样本总数、累计时长、顺序、各块边界及 `mdat` 归属。最多 32 条轨道、每条视觉轨 1,000,000 个样本、1,024 个 `mdat`，单个解码包含前缀不超过 256 MiB，画面还受库的像素上限约束。
 
 ## 多段编辑与延迟出帧
 
@@ -94,13 +94,13 @@ fn play(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
 | 查找目标 | 使用接口 | 时间单位 |
 | --- | --- | --- |
 | 文件中的原始样本 | `track.samples()`、`track.sample_at_pts(t)` | `track.duration` 是物理媒体总时长 |
-| 单轮剪辑结果 | `track.frame_timing(i)`、`track.frame_at_pts(t)` | `track.presentation_duration()` 包含空白区间 |
+| 单轮剪辑结果 | `track.frame_timing(i)`、`track.frame_at_pts(t)` | `track.presentation_duration()` 包含空白区间，按 `track.presentation_timescale()` 换算 |
 | 当前播放策略 | `decoder.frame_count()`、`decoder.duration()` | 单轮帧数和总刻度，忽略编辑时对应原始媒体 |
 | 跨轮定位 | `cursor.seek_frame(n)`、`cursor.seek_timestamp(t)` | 帧号和时间戳跨轮累计，两者都从零计数 |
 
-`elst` 版本 0、1 支持速率为 1 的裁剪、重排、重复选段及空白。片段长度使用电影刻度，起点使用媒体刻度。通过整数换算和区间求交得到每一帧实际显示的时长。以 90,000 刻度/秒的变帧率文件为例，物理帧时长为 100、250、400。播放 `[5, 625)` 时仍显示这三帧，时间戳变为 0、95、345，时长分别为 95、250、275。`media_time = -1` 只推进时钟，不生成画面。在空白处按时间戳跳转会返回错误并保持原有位置。颜色、Alpha、深度要求各段媒体区间及空白位置等时。
+本组 `elst` 版本 0、1 对照覆盖速率为 1 的裁剪、重排、重复选段及空白。片段长度使用电影刻度，起点使用媒体刻度。通过整数换算和区间求交得到每一帧实际显示的时长。以 90,000 刻度/秒的变帧率文件为例，物理帧时长为 100、250、400。播放 `[5, 625)` 时仍显示这三帧，时间戳变为 0、95、345，时长分别为 95、250、275。`media_time = -1` 只推进时钟，不生成画面。在空白处按时间戳跳转会返回错误并保持原有位置。颜色、Alpha、深度要求各段媒体区间及空白位置等时。
 
-每条视觉轨至多 1,024 条编辑，单轮至多 1,000,000 个显示帧。索引仅存每段的时间和样本边界。重复次数作用于整份编辑列表，不复制样本。单条从零开始的全长编辑沿用小于一个电影刻度的舍入容差。其他片段长度须能精确换算为整数媒体刻度。拒绝全空白、变速、越界以及最后一轮不完整的重复播放。
+每条视觉轨至多 1,024 条编辑，单轮至多 1,000,000 个显示帧。索引仅存每段的时间和样本边界。重复次数作用于整份编辑列表，不复制样本。单条从零开始的全长编辑沿用小于一个电影刻度的舍入容差。[P10.12](sequence-timeline.zh-CN.md) 另用独立的整数播放时基精确表示分数裁剪和正向变速，支持定格和末轮截断。仍拒绝全空白、倒放和越界。
 
 `frame_delay` 默认 1，可选 1 到 16，且不能超过颜色线程数。送包和取帧分别推进，按原始样本号检查返回画面。遇到暂时不能接收输入的情况，先取可用画面，再重试原包。分段解码时只向 dav1d 提交到当前片段覆盖的最后一个样本，取完缓存画面后再切段。显式跳转会放弃旧队列，从共同同步点重新建立各轨参考帧。每个可见样本仍须恰好对应一帧。没有画面时不会跨轮借帧。`pending_samples()` 报告已提交且尚未显示的颜色样本数，这个值包含解码器暂存的压缩包。
 
@@ -129,7 +129,7 @@ fn read_at(bytes: &[u8], number: u64) -> Result<(), heif_avif::DecodeError> {
 }
 ```
 
-- **帧号和时间单位**　帧号从 0 开始，跨轮累计。时间戳是画面媒体刻度，单位为 `1 / track.timescale` 秒，按 `[pts, pts + duration)` 定位。帧的首刻度归该帧。空白及播放结束处没有对应帧。单轮剪辑时间用 `AvifTrack::frame_at_pts` 查找，原始媒体时间用 `AvifTrack::sample_at_pts`。多轮定位按单轮时长计算，不展开索引。
+- **帧号和时间单位**　帧号从 0 开始，跨轮累计。时间戳按播放刻度计，单位为 `1 / decoder.timescale()` 秒，按 `[pts, pts + duration)` 定位。帧的首刻度归该帧。空白及播放结束处没有对应帧。单轮剪辑时间用 `AvifTrack::frame_at_pts` 查找，原始媒体时间用 `AvifTrack::sample_at_pts`。多轮定位按单轮时长计算，不展开索引。
 - **共同同步点**　`nearest_sync_sample` 从目标向前查找颜色、Alpha、深度都声明为同步的样本。轨道在解析时已逐帧校验实际时长。音轨不参与。12 位文件中颜色同步点为 0、2、3，Alpha 还有 4。定位索引 4 时两轨一起从 3 起播。`last_seek_start()` 记录实际采用的轮内索引。
 - **起播与回退**　每次尝试都清空各轨参考帧，重送各自的 `av1C` 配置。非零起点须能独立解出关键帧。若样本承接前一包的图块或解码失败，则整组回退到更早的共同同步点。最多尝试 3 个非零起点，随后从 0 开始。资源上限错误直接返回。中间帧仍校验尺寸、格式、时间标记和输出数，跳过向调用方复制像素。若从头也失败，交付错误并停止，直到下一次显式跳转。只有首帧可独立起播的序列，跳到末帧仍需解码完整一轮。
 
@@ -149,4 +149,4 @@ fn read_at(bytes: &[u8], number: u64) -> Result<(), heif_avif::DecodeError> {
 
 [固定清单](../benchmarks/avif-gain/official.json)的 251 条路径对应 242 份内容。[主图回归](avif-official.csv)维持 247 份像素一致、1 份仅 Rust 成功、3 份双方拒读。另有 15 条增益图候选，11 条增益平面及合成均相同，4 条双方拒读。[独立图像项](avif-selection.csv)和显式轨道均单独验收。Android 版的动画可读，默认主图入口依旧拒绝缺失的 `pitm`。
 
-[P10.11](sequence-auxiliary.zh-CN.md) 已支持透明和派生图封面、预乘 Alpha 与深度轨。尚未支持变速、非整数媒体刻度的裁剪、跨解码器切换、音频解码或兼容 C ABI。[P10.8 序列编码](sequence-encode.zh-CN.md)另验 Chimera 和 alpha_video 的无损重编码。[P10.9](sequence-composition.zh-CN.md)验证两段动画独立添加静态封面。[HEIC 动画](heic-sequence.zh-CN.md)另有逐帧解码和三方对照。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。
+[P10.11](sequence-auxiliary.zh-CN.md) 已支持透明和派生图封面、预乘 Alpha 与深度轨。[P10.12](sequence-timeline.zh-CN.md) 支持同尺寸 av01 多描述切换。尚未支持跨解码器切换、音频解码或兼容 C ABI。[P10.8 序列编码](sequence-encode.zh-CN.md)另验 Chimera 和 alpha_video 的无损重编码。[P10.9](sequence-composition.zh-CN.md)验证两段动画独立添加静态封面。[HEIC 动画](heic-sequence.zh-CN.md)另有逐帧解码和三方对照。[复跑命令](../benchmarks/avif-gain/README.md#avif-sequence-replay)使用校验过的官方文件和源码包。仓库只保存命令、清单、合成测试代码及核验数据。

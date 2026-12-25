@@ -10,10 +10,12 @@ mod hevc;
 mod packets;
 mod tracks;
 mod write;
-pub use edits::SequenceFrameTiming;
+pub use edits::{SequenceEdit, SequenceFrameTiming};
 pub use hevc::{HeicTrack, HevcEntry};
 pub use tracks::{SequencePlays, SequenceTrackKind};
-pub use write::{CttsVersion, SequenceConfig, SequenceWriter};
+pub use write::{
+    CttsVersion, SequenceConfig, SequenceDescriptions, SequenceEditList, SequenceWriter,
+};
 
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;
@@ -32,6 +34,8 @@ pub struct SequenceSample<'a> {
     pub pts: u64,
     pub duration: u32,
     pub is_sync: bool,
+    /// One-based stsd entry selected by this sample’s chunk.
+    pub description_index: u32,
 }
 
 /// Validated AV1 sample description of an AVIF animation.
@@ -43,13 +47,13 @@ pub struct Av1Entry<'a> {
 /// One enabled, self-contained AV1 visual track.
 pub type AvifTrack<'a> = VisualTrack<'a, Av1Entry<'a>>;
 
-/// A visual timeline with a single codec-specific sample description.
+/// Visual timeline. Direct configuration and color fields refer to the first sample.
 /// Movie and track clocks are distinct. Use `timescale` for media timestamps.
 #[derive(Debug)]
 pub struct VisualTrack<'a, Entry> {
     pub id: u32,
     pub kind: SequenceTrackKind,
-    /// Number of full passes, including the initial one.
+    /// Number of passes, including a possible partial final pass.
     pub plays: SequencePlays,
     /// Presentation length in movie ticks, including repetitions.
     /// Indefinite lengths use u64::MAX.
@@ -63,7 +67,8 @@ pub struct VisualTrack<'a, Entry> {
     pub timescale: u32,
     /// Physical media duration before any edits, in media ticks.
     pub duration: u64,
-    entry: Entry,
+    descriptions: Vec<Description<'a, Entry>>,
+    switches: Vec<usize>,
     pub color: Option<Nclx>,
     presentation: edits::Presentation,
     composition: composition::Composition,
@@ -80,7 +85,7 @@ pub struct VisualTrack<'a, Entry> {
 impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
     type Target = Entry;
     fn deref(&self) -> &Entry {
-        &self.entry
+        &self.descriptions[self.samples[0].description_index as usize - 1].entry
     }
 }
 
@@ -111,8 +116,8 @@ impl<'a> SampleEntry<'a> for Av1Entry<'a> {
 impl<'a> AvifTrack<'a> {
     /// Select the unique enabled `pict` track independently of the still
     /// primary. Bind synchronized alpha and depth tracks by `auxl` and
-    /// `auxi`. Audio is identified but not read. Each visual track needs a
-    /// single `av01` description and unit-rate edits.
+    /// `auxi`. Audio is identified but not read. Each visual track needs
+    /// same-size `av01` descriptions with independent switch points.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {
@@ -147,6 +152,31 @@ fn parse_movie<'a, E: SampleEntry<'a>>(file: &'a [u8]) -> Result<VisualTrack<'a,
 }
 
 impl<'a, E> VisualTrack<'a, E> {
+    /// Number of sample descriptions in this track.
+    pub fn description_count(&self) -> usize {
+        self.descriptions.len()
+    }
+
+    /// Decoder configuration for a physical sample.
+    pub fn sample_entry(&self, index: usize) -> Option<&E> {
+        Some(&self.descriptions[self.samples.get(index)?.description_index as usize - 1].entry)
+    }
+
+    /// Color signalling for a physical sample.
+    pub fn sample_color(&self, index: usize) -> Option<Nclx> {
+        self.descriptions[self.samples.get(index)?.description_index as usize - 1].color
+    }
+
+    /// Maximal contiguous range sharing the sample's description.
+    pub fn description_range(&self, index: usize) -> Option<Range<usize>> {
+        self.samples.get(index)?;
+        let i = self.switches.partition_point(|&s| s <= index);
+        Some(
+            self.switches[..i].last().copied().unwrap_or(0)
+                ..self.switches.get(i).copied().unwrap_or(self.samples.len()),
+        )
+    }
+
     /// The monochrome coverage track, if present.
     pub fn alpha_track(&self) -> Option<&Self> {
         self.alpha.as_deref()
@@ -316,10 +346,35 @@ fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
     Ok((scale, duration))
 }
 
+#[derive(Debug)]
 struct Description<'a, E> {
     entry: E,
     color: Option<Nclx>,
     aux_type: Option<&'a [u8]>,
+}
+
+fn descriptions<'a, E: SampleEntry<'a>>(
+    data: &'a [u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<Description<'a, E>>> {
+    let mut r = full(data)?;
+    let count = r.uint(4)?;
+    if count == 0 || count > 256 {
+        return Err(Error::Limit);
+    }
+    let mut result = Vec::with_capacity(count);
+    for b in Boxes::new(r.0) {
+        let b = b?;
+        if result.len() >= count || b.kind != E::KIND {
+            return Err(Error::Unsupported("sample description type"));
+        }
+        result.push(description::<E>(b.payload, width, height)?);
+    }
+    if result.len() != count {
+        return Err(Error::Invalid("sample description count"));
+    }
+    Ok(result)
 }
 
 fn description<'a, E: SampleEntry<'a>>(
@@ -327,11 +382,7 @@ fn description<'a, E: SampleEntry<'a>>(
     width: u32,
     height: u32,
 ) -> Result<Description<'a, E>> {
-    let mut r = full(data)?;
-    if r.uint(4)? != 1 {
-        return Err(Error::Unsupported("multiple sample descriptions"));
-    }
-    let mut entry = Reader(only(r.0, &E::KIND)?);
+    let mut entry = Reader(data);
     entry.take(6)?;
     if entry.uint(2)? != 1 {
         return Err(Error::Invalid("data reference index"));
@@ -409,6 +460,7 @@ fn index<'a>(
     file: &'a [u8],
     media: &[Range<usize>],
     table: &[u8],
+    descriptions: usize,
 ) -> Result<Vec<SequenceSample<'a>>> {
     let mut sizes = full(table_required(table, b"stsz")?)?;
     let fixed = sizes.uint(4)?;
@@ -446,7 +498,7 @@ fn index<'a>(
         } else {
             runs.uint(4)?
         };
-        if description != 1
+        if !(1..=descriptions).contains(&description)
             || per_chunk == 0
             || next <= first
             || next > chunks + 1
@@ -479,6 +531,7 @@ fn index<'a>(
                     pts: 0,
                     duration: 0,
                     is_sync: sync.is_none(),
+                    description_index: description as u32,
                 });
                 start += len;
             }

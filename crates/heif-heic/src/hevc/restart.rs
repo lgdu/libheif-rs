@@ -7,23 +7,28 @@ use heif_core::HeicTrack;
 pub(crate) fn can_start(track: &HeicTrack<'_>, index: usize) -> Result<bool> {
     let sample = &track.samples()[index];
     let mut valid = false;
-    submit_sample(sample.bytes, track.nal_length_size, false, |nal| {
-        match nal[0] >> 1 {
-            16..=21 => valid = true, // BLA, IDR or CRA
-            1 if track.independent_group_start(index) => {
-                // Non-IRAP TRAIL_R is used for some HEIF burst anchors.
-                // Accept only a single base-layer I slice and a complete
-                // refs map that excludes dependencies on previous groups.
-                valid = nal[1] == 1 && nal[2] & 0x80 != 0 && intra_slice(track, nal)?;
+    submit_sample(
+        sample.bytes,
+        track.sample_entry(index).unwrap().nal_length_size,
+        false,
+        |nal| {
+            match nal[0] >> 1 {
+                16..=21 => valid = true, // BLA, IDR or CRA
+                1 if track.independent_group_start(index) => {
+                    // Non-IRAP TRAIL_R is used for some HEIF burst anchors.
+                    // Accept only a single base-layer I slice and a complete
+                    // refs map that excludes dependencies on previous groups.
+                    valid = nal[1] == 1 && nal[2] & 0x80 != 0 && intra_slice(track, index, nal)?;
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     Ok(valid)
 }
 
-fn intra_slice(track: &HeicTrack<'_>, nal: &[u8]) -> Result<bool> {
+fn intra_slice(track: &HeicTrack<'_>, index: usize, nal: &[u8]) -> Result<bool> {
     let mut slice = Bits {
         src: &nal[2..],
         ..Bits::default()
@@ -34,7 +39,13 @@ fn intra_slice(track: &HeicTrack<'_>, nal: &[u8]) -> Result<bool> {
         return Err(Invalid("slice PPS id"));
     }
     let mut flags = None;
-    for pps in track.config_nals().iter().filter(|p| p[0] >> 1 == 34) {
+    for pps in track
+        .sample_entry(index)
+        .unwrap()
+        .config_nals()
+        .iter()
+        .filter(|p| p[0] >> 1 == 34)
+    {
         let mut bits = Bits {
             src: &pps[2..],
             ..Bits::default()

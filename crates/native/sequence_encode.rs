@@ -67,6 +67,7 @@ pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
     gop: HevcGopOptions,
     cover: Option<SequenceCover>,
+    edits: Option<heif_core::SequenceEditList>,
     premultiplied: bool,
     state: Option<State>,
     failed: bool,
@@ -103,6 +104,7 @@ impl SequenceEncoder {
             options,
             gop: HevcGopOptions::default(),
             cover: None,
+            edits: None,
             premultiplied: false,
             state: None,
             failed: false,
@@ -165,6 +167,16 @@ impl SequenceEncoder {
             mode,
             self.options.threads,
         )?)
+    }
+
+    /// Set the movie clock and edit list before submitting the first frame.
+    /// The encoder's timescale still describes the physical media.
+    pub fn set_edits(&mut self, edits: heif_core::SequenceEditList) -> Result<(), EncodeError> {
+        if self.state.is_some() {
+            return Err(EncodeError::Invalid("edits must precede frames"));
+        }
+        self.edits = Some(edits);
+        Ok(())
     }
 
     /// Encode an independent transparent still. Its Alpha association is
@@ -285,6 +297,9 @@ impl SequenceEncoder {
             let picture = track(layout, Role::Picture)?;
             let alpha = coverage.map(|a| track(a, Role::Alpha)).transpose()?;
             let depth = depth_layout.map(|a| track(a, Role::Depth)).transpose()?;
+            if let Some(edits) = self.edits.take() {
+                writer.set_edits(edits)
+            }
             if let Some(cover) = self.cover.take() {
                 writer.set_prepared_cover(cover).map_err(container)?;
             }

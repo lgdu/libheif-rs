@@ -110,13 +110,14 @@ AVIF_TRACK = "docs/avif-edits.csv docs/avif-delay.csv benchmarks/avif-gain/playb
 AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/native/sequence/seek.rs crates/heif-avif/src/native/sequence.rs crates/heif-avif/src/bridge.c crates/heif-avif/tests/sequence.rs benchmarks/avif-gain/selection-libavif.c"
 HEIC_TRACK = "docs/heic-reorder.zh-CN.md docs/heic-reorder.csv benchmarks/heic-public/reorder.py benchmarks/heic-public/test_reorder.py crates/heif-core/src/sequence/composition.rs crates/heif-heic/tests/sequence/reorder.rs docs/heic-seek.zh-CN.md docs/heic-seek.csv docs/heic-seek-aux.csv benchmarks/heic-public/seek-samples.csv benchmarks/heic-public/seek.py benchmarks/heic-public/seek.rs benchmarks/heic-public/seek_aux.py benchmarks/heic-public/test_seek.py crates/heif-core/src/sequence/hevc/groups.rs crates/heif-heic/tests/sequence/seek.rs docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
 HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
-VISUAL_TRACK = AVIF_TRACK + " " + HEIC_TRACK
-VISUAL_SEQUENCE = AVIF_SEQUENCE + " " + HEIC_SEQUENCE
+TIMELINE = "docs/sequence-timeline.zh-CN.md docs/sequence-timeline.csv benchmarks/sequence/timeline.py benchmarks/sequence/timeline.rs"
+VISUAL_TRACK = AVIF_TRACK + " " + HEIC_TRACK + " " + TIMELINE
+VISUAL_SEQUENCE = AVIF_SEQUENCE + " " + HEIC_SEQUENCE + " " + TIMELINE
 SEQUENCE_AUX = "docs/sequence-auxiliary.zh-CN.md docs/sequence-auxiliary.csv benchmarks/sequence/auxiliary.py benchmarks/sequence/auxiliary.rs benchmarks/sequence/auxiliary.inc"
 SEQUENCE_COMPOSITION = SEQUENCE_AUX + " docs/sequence-open-gop.zh-CN.md docs/sequence-open-gop.csv benchmarks/sequence/open_gop.py benchmarks/sequence/build_diagnostic.py docs/sequence-composition.zh-CN.md docs/sequence-composition.csv docs/sequence-public-cover.csv benchmarks/sequence/composition.py crates/heif-core/src/pair.rs"
-SEQUENCE_ENCODE = SEQUENCE_COMPOSITION + " docs/sequence-encode.zh-CN.md docs/sequence-encode.csv docs/sequence-reencode.csv crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode.rs crates/native/sequence_encode_tests.rs crates/native/sequence.h crates/heif-avif/src/aom.c crates/heif-avif/src/encoder/mux.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/bridge.c crates/heif-heic/src/x265.c crates/heif-heic/src/encoder/mux.rs benchmarks/sequence/build.sh benchmarks/sequence/interop.py benchmarks/sequence/public.py benchmarks/sequence/reference.cc benchmarks/sequence/codec.rs"
+SEQUENCE_ENCODE = TIMELINE + " " + SEQUENCE_COMPOSITION + " docs/sequence-encode.zh-CN.md docs/sequence-encode.csv docs/sequence-reencode.csv crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode.rs crates/native/sequence_encode_tests.rs crates/native/sequence.h crates/heif-avif/src/aom.c crates/heif-avif/src/encoder/mux.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/bridge.c crates/heif-heic/src/x265.c crates/heif-heic/src/encoder/mux.rs benchmarks/sequence/build.sh benchmarks/sequence/interop.py benchmarks/sequence/public.py benchmarks/sequence/reference.cc benchmarks/sequence/codec.rs"
 relate("context_set_sequence_timescale track_options_set_timescale context_set_number_of_sequence_repetitions",
-       "SequenceEncodingOptions.timescale 为电影及所有轨道指定统一时基，plays 表示完整播放次数或无限循环", SEQUENCE_ENCODE)
+       "SequenceEncodingOptions.timescale 指定媒体时基，set_edits 可另设电影时基。plays 包含短末轮或表示无限循环", SEQUENCE_ENCODE)
 relate("sequence_encoding_options_alloc sequence_encoding_options_copy sequence_encoding_options_release",
        "SequenceEncodingOptions 支持 Default 和 Copy，生命周期由 Rust 管理，选项范围及默认值与上游有差异", SEQUENCE_ENCODE)
 relate("context_add_visual_sequence_track track_encode_sequence_image image_set_duration",
@@ -124,25 +125,25 @@ relate("context_add_visual_sequence_track track_encode_sequence_image image_set_
 relate("track_encode_end_of_sequence",
        "SequenceEncoder::finish 排空 x265 或 libaom，核对每轨输出帧数和显示编号。HEIC 存在重排时按轨写有符号 ctts v1 或无符号 ctts v0 及补偿每轨起点的 elst", SEQUENCE_ENCODE)
 relate("raw_sequence_sample_set_data raw_sequence_sample_set_duration track_add_raw_sequence_sample",
-       "SequenceWriter::push_sample、push_alpha 和 push_depth 写无重排样本。push_sample_at、push_alpha_at 与 push_depth_at 接受解码顺序的 HEVC，按显示编号绑定时长。set_ctts_version 选择重排偏移格式。没有元数据样本对象", SEQUENCE_ENCODE)
+       "SequenceWriter::finish_with_descriptions 支持按轨切换。SequenceWriter::push_sample、push_alpha 和 push_depth 写无重排样本。push_sample_at、push_alpha_at 与 push_depth_at 接受解码顺序的 HEVC，按显示编号绑定时长。set_ctts_version 选择重排偏移格式。没有元数据样本对象", SEQUENCE_ENCODE)
 relate("track_add_reference_to_track",
        "SequenceWriter::finish_with_depth 自动生成 Alpha 和深度指向主轨的 auxl，set_premultiplied 增加主轨指向 Alpha 的 prem，尚不能指定任意引用", SEQUENCE_ENCODE)
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
-       "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，每条视觉轨限定单一 av01 或 hvc1 描述，缺通用轨道枚举及按 ID 选择", VISUAL_TRACK)
+       "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，同尺寸 av01 或 hvc1 描述可在独立同步点切换，sample_entry 读取当前配置，缺通用轨道枚举及按 ID 选择", VISUAL_TRACK)
 relate("context_get_sequence_timescale context_get_sequence_duration track_get_timescale",
-       "AvifTrack 和 HeicTrack 分开保留电影、轨道和单次媒体时长。HEIC 的 composition_time 保留 ctts v0/v1 的显示时间。sample_at_pts 查归一化的显示时间对应的物理样本，presentation_duration 和 frame_at_pts 按媒体刻度提供剪辑后单轮时长和定位。音轨可长于画面", VISUAL_TRACK)
+       "AvifTrack 和 HeicTrack 分开保留电影、轨道和单次媒体时长。HEIC 的 composition_time 保留 ctts v0/v1 的显示时间。sample_at_pts 查归一化的显示时间对应的物理样本，presentation_duration 和 frame_at_pts 使用 presentation_timescale 精确换算分数剪辑和正向变速，pass_frame_timing 支持短末轮。音轨可长于画面", VISUAL_TRACK)
 relate("track_get_number_of_repetitions",
-       "SequencePlays 表示一组等速编辑的总播放次数或无限循环。SequenceDecoder::with_playback 还受调用方上限约束", VISUAL_SEQUENCE)
+       "SequencePlays 表示正向编辑的总播放次数或无限循环，有限次数包括可能的部分末轮。SequenceDecoder::with_playback 还受调用方上限约束", VISUAL_SEQUENCE)
 relate("track_get_auxiliary_info_type track_get_auxiliary_info_type_urn track_has_alpha_channel",
        "SequenceTrackKind 识别 auxi 的 Alpha 和深度 URN，is_premultiplied 校验 prem 目标，alpha_track 和 depth_track 返回关联轨，未暴露任意 URN", VISUAL_TRACK + " " + SEQUENCE_AUX)
 relate("track_get_number_of_track_reference_of_type track_get_references_from_track track_find_referring_tracks",
        "SequenceTrackKind 记录 auxl 指向的主轨 ID，可从主轨取得对应辅助轨，nearest_sync_sample 按显示顺序查找共同同步点，HEIC 各轨可有不同的物理样本顺序。HEIC 的 thumbnail_track 单独索引一条 thmb 轨。prem 只能指向本主轨的 Alpha。缺通用引用枚举", VISUAL_TRACK + " " + SEQUENCE_AUX)
 relate("track_decode_next_image image_get_duration",
-       "两种 SequenceDecoder 同步解码颜色、Alpha 和深度。SequenceFrame.premultiplied 保留关联状态。HEIC 保留参考帧并逐段排空。24 帧时长和 YUV 与 libheif、FFmpeg 一致。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和媒体刻度时长。AVIF 的 SequenceOptions 允许按原始媒体播放、帧并行和段末排空。两种 SequenceCursor 均按显示帧号和时间戳跳转。HEIC 的 550 个公开位置和 36 个自制三轨位置核对目标与后继帧。另验 ctts 重排和 RASL、RADL，118 个位置从目标核对到片尾，原版缺帧的 10 个位置用源平面及 FFmpeg 核对", VISUAL_SEQUENCE + " " + SEQUENCE_AUX)
+       "两种 SequenceDecoder 同步解码颜色、Alpha 和深度。SequenceFrame.premultiplied 保留关联状态。HEIC 保留参考帧并逐段排空。24 帧时长和 YUV 与 libheif、FFmpeg 一致。SequenceFrame 提供原位深平面、跨轮连续的整数 PTS 和播放刻度时长，decoder.timescale() 返回对应时基。AVIF 的 SequenceOptions 允许按原始媒体播放、帧并行和段末排空。两种 SequenceCursor 均按显示帧号和时间戳跳转。HEIC 的 550 个公开位置和 36 个自制三轨位置核对目标与后继帧。另验 ctts 重排和 RASL、RADL，118 个位置从目标核对到片尾，原版缺帧的 10 个位置用源平面及 FFmpeg 核对", VISUAL_SEQUENCE + " " + SEQUENCE_AUX)
 relate("track_get_next_raw_sequence_sample raw_sequence_sample_get_data raw_sequence_sample_get_data_size "
        "raw_sequence_sample_get_duration",
-       "HeicTrack::samples 和 AvifTrack::samples 返回 SequenceSample 切片。各视觉轨的压缩字节借用输入。dts、decode_duration 保留原始解码时钟，pts 和 duration 给出显示时间与时长，HEIC 另校验 cslg。AVIF 的 decoder_input 单独拼接相邻样本的续接图块，sync_decoder_input 拒绝从续接图块独立起播", VISUAL_TRACK)
+       "HeicTrack::samples 和 AvifTrack::samples 返回 SequenceSample 切片。各视觉轨的压缩字节借用输入。description_index 按 stsc 指向 stsd。dts、decode_duration 保留原始解码时钟，pts 和 duration 给出显示时间与时长，HEIC 另校验 cslg。AVIF 的 decoder_input 单独拼接相邻样本的续接图块，sync_decoder_input 拒绝从续接图块独立起播", VISUAL_TRACK)
 INDEX = "crates/heif-core/src/item/index.rs crates/heif-core/tests/items/index.rs"
 DIRECTION = "docs/direction-derived.zh-CN.md docs/orientation.csv crates/native/transform.rs crates/native/encode_rgba.rs crates/heif-core/src/pair/collection/transforms.rs crates/heif-core/tests/pair/transforms.rs benchmarks/grid/orientation.py benchmarks/grid/orientation.rs"
 DERIVED_AUX = "docs/direction-derived.zh-CN.md docs/nested-aux.csv crates/heif-core/src/item/derived.rs crates/heif-core/src/pair/grid/derived.rs crates/native/alpha_grid.rs crates/native/hdr/mod.rs benchmarks/grid/nested_aux.py benchmarks/grid/nested_aux.rs"

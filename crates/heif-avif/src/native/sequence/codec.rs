@@ -44,16 +44,19 @@ pub(super) struct Decoder {
     delay: usize,
 }
 
-fn track_config(track: &AvifTrack<'_>) -> Result<Av1Config, DecodeError> {
+fn track_config(track: &AvifTrack<'_>, index: usize) -> Result<Av1Config, DecodeError> {
+    let entry = track
+        .sample_entry(index)
+        .ok_or(DecodeError::Invalid("sample entry"))?;
     // libheif 1.23.7 refreshes a provisional av1C for each input. If the
     // final frame has no sequence header, a monochrome track can retain
     // subsampling 0/0 and position 2. Recover only its exact Alpha pattern.
     if let (AvifTrackKind::Alpha { .. }, &[0x81, profile_level, flags @ (0x12 | 0x52 | 0x72), 0]) =
-        (track.kind, track.av1_config)
+        (track.kind, entry.av1_config)
     {
         if matches!(profile_level & 31, 13 | 17 | 31) {
             let config = av1_config(&[0x81, profile_level, (flags & 0xf0) | 0x0c, 0], None)?;
-            let (_, bytes) = track.decoder_input(0).map_err(DecodeError::Container)?;
+            let (_, bytes) = track.decoder_input(index).map_err(DecodeError::Container)?;
             // SAFETY: dav1d parses the borrowed first temporal unit synchronously.
             let confirmed = unsafe {
                 heif_rs_sequence_mono(
@@ -70,7 +73,7 @@ fn track_config(track: &AvifTrack<'_>) -> Result<Av1Config, DecodeError> {
             }
         }
     }
-    av1_config(track.av1_config, None)
+    av1_config(entry.av1_config, None)
 }
 
 impl Decoder {
@@ -84,7 +87,7 @@ impl Decoder {
             .checked_mul(track.height)
             .filter(|&pixels| (1..=MAX_PIXELS).contains(&pixels))
             .ok_or(DecodeError::Limit)?;
-        let expected = track_config(track)?;
+        let expected = track_config(track, 0)?;
         // SAFETY: all settings are bounded. A successful call transfers
         // exclusive ownership of one dav1d context to this decoder.
         let ctx =
@@ -149,13 +152,23 @@ impl Decoder {
         end: usize,
         consume: fn(Planes<'_>) -> T,
     ) -> Result<T, DecodeError> {
+        let range = track
+            .description_range(index)
+            .ok_or(DecodeError::Invalid("sample index"))?;
+        let end = end.min(range.end);
+        if index == range.start && index != self.start {
+            self.rewind(index);
+        }
+        if index == self.start {
+            self.expected = track_config(track, range.start)?;
+        }
         let mut state: Request<_, T> = Request {
             width: track.width,
             height: track.height,
             color: if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
                 None
             } else {
-                track.color
+                track.sample_color(index)
             },
             expected: self.expected,
             consume: Some(consume),

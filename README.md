@@ -452,10 +452,11 @@ and `depth` planes. Alpha retains its coded range. Call
 `frame.expand_alpha_to_full_range()?` for libavif-style coverage.
 The decoder plays one pass by default. Use
 `SequenceDecoder::with_playback(data, threads, max_plays)?` to repeat the
-edited timeline up to a positive limit. Unit-rate edits can trim frames,
-reorder segments or leave gaps. The zero-based `frame.index` restarts each
+edited timeline up to a positive limit. Edits can trim frames, change speed,
+hold one picture, reorder segments or leave gaps. A partial final pass counts
+toward the playback limit. The zero-based `frame.index` restarts each
 pass. `frame.sample_index` identifies the physical sample. PTS accumulates
-across passes in `decoder.track().timescale` ticks per second. A seek into a
+across passes in `decoder.timescale()` ticks per second. A seek into a
 gap leaves the cursor in place and returns an error.
 
 `SequenceDecoder::with_options` accepts `SequenceOptions`. Set `threads` and
@@ -467,7 +468,7 @@ tracks by reference and timing, and reports coexisting audio track IDs.
 For random access, convert the decoder with `let mut cursor = decoder.into_cursor();`.
 Both `cursor.seek_frame(number)?` and `cursor.seek_timestamp(pts)?` return the
 requested frame and leave `next()` at its successor. Numbering starts at zero
-across all configured passes. Timestamp intervals include the first media tick
+across all configured passes. Timestamp intervals include the first presentation tick
 and exclude the end. `cursor.last_seek_start()` reports the actual pass-local
 start shared by color, alpha and depth after any fallback.
 See [the eleven official inputs and remaining limits](docs/avif-sequence.zh-CN.md).
@@ -478,7 +479,7 @@ compressed samples independently of the still cover. Use
 `heif_heic::SequenceDecoder::with_playback(data, threads, max_plays)?`
 for bounded playback. Each frame owns its native color and optional
 monochrome alpha and depth planes. Divide `frame.pts` and `frame.duration`
-by `decoder.track().timescale` to convert media ticks to seconds.
+by `decoder.timescale()` to convert presentation ticks to seconds.
 The decoder keeps HEVC references across pictures and drains each edit.
 Use `decoder.into_cursor()` with `seek_frame` or `seek_timestamp` as for AVIF.
 HEIC checks the restart sample on every synchronized track and falls back
@@ -491,6 +492,16 @@ See [the 24-frame comparison](docs/heic-sequence.zh-CN.md),
 [eight public seek tests](docs/heic-seek.zh-CN.md) and
 [the reorder and drain checks](docs/heic-reorder.zh-CN.md) for open GOPs,
 clipped edits, independent track order and differences from libheif.
+For both formats, `track.timescale` describes the original sample table.
+`track.presentation_timescale()` also represents fractional cuts and rate
+changes exactly. Use `pass_frame_count(pass)`, `pass_frame_timing(pass, index)`
+and `pass_frame_at_pts(pass, ticks)` for pass-local queries, including a clipped
+last pass. Read `track.sample_entry(frame.sample_index)` and
+`track.sample_color(frame.sample_index)` for the current configuration.
+The decoder can switch bit depth at a clean sync boundary. The codec and
+display dimensions must stay fixed. [Playback tests](docs/sequence-timeline.zh-CN.md)
+compare original media and presentation results independently.
+
 For sequence writing, see [Encode a HEIC or AVIF animation](#encode-a-heic-or-avif-animation).
 
 For independently coded images, the default `decode` entry point expects a primary picture without stored alpha. HEIC and AVIF apply a clean aperture, rotation and mirroring in association order to packed and planar output. Each alpha item has its own transforms. Depth and custom auxiliary images may be present. Plain RGB and planar decoding reject stored alpha. Use `decode_rgba` for an 8-bit primary with optional alpha or a 10/12-bit HEIC primary with alpha. A crop starting between chroma samples can promote subsampled colour to 4:4:4. Full- and limited-range color conversion use AVX2 when available on x86-64 and scalar code elsewhere.
@@ -688,6 +699,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Use `encode_with_threads(rgb, width, height, quality, threads)` to set the thread budget. Quality ranges from 0 through 100. Chroma subsampling can change RGB pixels even at 100.
 
 ## Encode a HEIC or AVIF animation
+
+Use `encoder.set_edits(list)?` before the first frame to set a separate
+movie clock. For example, a 1,000 Hz source played at 1.5× for 100 movie ticks
+at 600 Hz consumes 250 source ticks. With `SequencePlays::Finite(3)`, the
+following list plays two full passes and 29 movie ticks of the last pass.
+
+```rust
+use heif_core::{SequenceEdit, SequenceEditList};
+
+let list = SequenceEditList::new(600, &[SequenceEdit {
+    duration: 100,
+    media_time: Some(0),
+    rate: 98_304, // signed 16.16, 1.5 times normal speed
+}], Some(29)).unwrap();
+```
+
+`rate: 0` holds one picture. `media_time: None` inserts a gap. Use
+`SequenceWriter::finish_with_descriptions` for separately encoded segments.
+Supply one-based configuration indices in physical sample order per track.
+The pixel encoder still uses a fixed layout. For readers with limited edit
+support, write continuous playback directly into the frame durations.
 
 Enable the `encode` feature on `heif_avif` or `heif_heic`. Each track keeps
 its own codec state. Submit `PlanarImage` frames in display order and call
@@ -985,6 +1017,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[HEIC 与 AVIF 播放时间轴](docs/sequence-timeline.zh-CN.md)支持非整数媒体刻度、正向变速、定格、不完整末轮和同尺寸多样本描述切换。144 份文件的原始样本均与 libheif 和 FFmpeg 对照一致。两者直接播放复杂编辑时均有差异。换算帧时间请使用 `decoder.timescale()`。
 
 [HEIC 和 AVIF 动画封面与辅助轨](docs/sequence-auxiliary.zh-CN.md)支持透明及派生图封面、预乘标记和独立深度轨。160 份直接互读文件的封面、1,440 帧像素和时长两端一致。原版读取预乘动画需查询 `prem` 轨道引用，直接写深度轨受公开 API 限制。
 

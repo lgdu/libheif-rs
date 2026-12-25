@@ -1,10 +1,130 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Non-fragmented image sequences in decode order. Each access unit is
 //! a chunk so a delayed encoder can drain independently of its companion.
+use super::SequenceEdit;
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
 };
 use crate::writer::Writer;
+
+/// One track’s stsd entries and one-based indices in physical sample order.
+/// An empty index slice selects the sole entry for every sample.
+#[derive(Clone, Copy)]
+pub struct SequenceDescriptions<'a> {
+    pub configs: &'a [SequenceConfig<'a>],
+    pub indices: &'a [u32],
+}
+
+impl<'a> SequenceDescriptions<'a> {
+    pub fn single(config: &'a SequenceConfig<'a>) -> Self {
+        Self {
+            configs: std::slice::from_ref(config),
+            indices: &[],
+        }
+    }
+
+    fn check(&self, chunks: &[Chunk], av1: bool, auxiliary: bool) -> Result<usize> {
+        if !(1..=256).contains(&self.configs.len())
+            || (self.indices.is_empty() && self.configs.len() != 1)
+            || (!self.indices.is_empty() && self.indices.len() != chunks.len())
+        {
+            return Err(Error::Invalid("description table size"));
+        }
+        for (i, &n) in self.indices.iter().enumerate() {
+            if !(1..=self.configs.len()).contains(&(n as usize))
+                || (i > 0 && n != self.indices[i - 1] && !chunks[i].sync)
+            {
+                return Err(Error::Invalid("sample description index or switch"));
+            }
+        }
+        let mut size = 0usize;
+        for c in self.configs {
+            if matches!(c, SequenceConfig::Avif(_)) != av1 {
+                return Err(Error::Unsupported("mixed sequence codecs"));
+            }
+            size = size
+                .checked_add(256 + c.check(auxiliary)?)
+                .filter(|&n| n <= u32::MAX as usize)
+                .ok_or(Error::Limit)?;
+        }
+        Ok(size)
+    }
+}
+
+/// Edit list shared by all visual tracks, with an optional shortened last
+/// pass (included in the finite play count). The media clock is unchanged.
+#[derive(Clone, Debug)]
+pub struct SequenceEditList {
+    scale: u32,
+    entries: Vec<SequenceEdit>,
+    duration: u64,
+    tail: Option<u64>,
+}
+
+impl SequenceEditList {
+    /// Supply 1 to 1024 edits. The last pass length is in movie ticks.
+    /// Media bounds are checked when the completed sample table is available.
+    pub fn new(
+        movie_timescale: u32,
+        entries: &[SequenceEdit],
+        last_pass: Option<u64>,
+    ) -> Result<Self> {
+        if movie_timescale == 0
+            || !(1..=1024).contains(&entries.len())
+            || entries.iter().all(|e| e.media_time.is_none())
+        {
+            return Err(Error::Invalid("edit list"));
+        }
+        let mut duration = 0u64;
+        for e in entries {
+            if e.duration == 0 || e.rate > i32::MAX as u32 {
+                return Err(Error::Invalid("edit duration or rate"));
+            }
+            duration = duration.checked_add(e.duration).ok_or(Error::Limit)?;
+        }
+        if last_pass.is_some_and(|n| n == 0 || n >= duration) {
+            return Err(Error::Invalid("last pass duration"));
+        }
+        Ok(Self {
+            scale: movie_timescale,
+            entries: entries.to_vec(),
+            duration,
+            tail: last_pass,
+        })
+    }
+
+    fn write(&self, out: &mut Writer, origin: u64, repeat: bool) -> Result<()> {
+        let edts = out.start(b"edts");
+        let elst = out.start(b"elst");
+        let wide = self.entries.iter().any(|e| {
+            e.duration >= u64::from(u32::MAX)
+                || e.media_time
+                    .is_some_and(|s| s.saturating_add(origin) > i32::MAX as u64)
+        });
+        words(
+            out,
+            &[
+                (u32::from(wide) << 24) | u32::from(repeat),
+                self.entries.len() as u32,
+            ],
+        );
+        for e in &self.entries {
+            let start = match e.media_time {
+                None => u64::MAX,
+                Some(s) => s
+                    .checked_add(origin)
+                    .filter(|&s| s <= i64::MAX as u64)
+                    .ok_or(Error::Limit)?,
+            };
+            ticks(out, e.duration, wide);
+            ticks(out, start, wide);
+            out.u32(e.rate);
+        }
+        out.end(elst);
+        out.end(edts);
+        Ok(())
+    }
+}
 
 /// Composition offset format for reordered HEVC tracks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +198,7 @@ pub struct SequenceWriter {
     height: u16,
     scale: u32,
     plays: SequencePlays,
+    edits: Option<SequenceEditList>,
     ctts: CttsVersion,
     color: Nclx,
     durations: Vec<u32>,
@@ -88,7 +209,12 @@ pub struct SequenceWriter {
 }
 
 impl SequenceWriter {
-    /// Movie and both tracks share one clock. Finite counts include the first pass.
+    /// Set a distinct movie clock, playback edits and optional partial last pass.
+    pub fn set_edits(&mut self, edits: SequenceEditList) {
+        self.edits = Some(edits);
+    }
+
+    /// By default movie and tracks share one clock. Finite counts include the first pass.
     pub fn new(
         width: u16,
         height: u16,
@@ -112,6 +238,7 @@ impl SequenceWriter {
             height,
             scale: timescale,
             plays,
+            edits: None,
             ctts: CttsVersion::default(),
             color,
             durations: Vec::new(),
@@ -226,11 +353,30 @@ impl SequenceWriter {
 
     /// Finish a movie with optional independent monochrome Alpha and depth tracks.
     pub fn finish_with_depth(
-        mut self,
+        self,
         picture: SequenceConfig<'_>,
         alpha: Option<SequenceConfig<'_>>,
         depth: Option<SequenceConfig<'_>>,
     ) -> Result<Vec<u8>> {
+        self.finish_with_descriptions(
+            SequenceDescriptions::single(&picture),
+            alpha.as_ref().map(SequenceDescriptions::single),
+            depth.as_ref().map(SequenceDescriptions::single),
+        )
+    }
+
+    /// Finish with independent per-track sample descriptions. Switch only
+    /// at independent samples without cross-boundary composition references.
+    pub fn finish_with_descriptions(
+        mut self,
+        pictures: SequenceDescriptions<'_>,
+        alpha: Option<SequenceDescriptions<'_>>,
+        depth: Option<SequenceDescriptions<'_>>,
+    ) -> Result<Vec<u8>> {
+        let picture = *pictures
+            .configs
+            .first()
+            .ok_or(Error::Invalid("empty descriptions"))?;
         if self.picture.is_empty()
             || self.premultiplied && alpha.is_none()
             || depth.is_some() != !self.depth.is_empty()
@@ -247,34 +393,53 @@ impl SequenceWriter {
         {
             return Err(Error::Invalid("cover codec"));
         }
-        let mut config_bytes = picture.check(false)?;
-        for a in [alpha, depth].into_iter().flatten() {
-            if std::mem::discriminant(&a) != std::mem::discriminant(&picture) {
-                return Err(Error::Unsupported("mixed sequence codecs"));
+        let av1 = matches!(picture, SequenceConfig::Avif(_));
+        let mut config_bytes = pictures.check(&self.picture, av1, false)?;
+        let mut custom = self.edits.is_some() || pictures.configs.len() > 1;
+        for (table, chunks) in [(alpha, &self.alpha), (depth, &self.depth)] {
+            if let Some(t) = table {
+                custom |= t.configs.len() > 1;
+                config_bytes = config_bytes
+                    .checked_add(t.check(chunks, av1, true)?)
+                    .ok_or(Error::Limit)?;
             }
-            config_bytes += a.check(true)?;
         }
         let media: u64 = self.durations.iter().map(|&d| u64::from(d)).sum();
+        let (movie_scale, pass, tail) = self
+            .edits
+            .as_ref()
+            .map_or((self.scale, media, None), |e| (e.scale, e.duration, e.tail));
         let length = match self.plays {
-            SequencePlays::Finite(n) => media
-                .checked_mul(n)
+            SequencePlays::Finite(n) => pass
+                .checked_mul(n - 1)
+                .and_then(|d| d.checked_add(tail.unwrap_or(pass)))
                 .filter(|&d| d != u64::MAX)
                 .ok_or(Error::Limit)?,
-            SequencePlays::Infinite => u64::MAX,
+            SequencePlays::Infinite if tail.is_none() => u64::MAX,
+            _ => return Err(Error::Invalid("partial infinite loop")),
         };
         let out = &mut self.out;
-        let brand = picture.brand();
+        let brand = if pictures.configs.iter().any(|c| c.brand() == b"hevx") {
+            b"hevx"
+        } else {
+            picture.brand()
+        };
         out.0[8..12].copy_from_slice(brand);
         out.0[24..28].copy_from_slice(brand);
         out.end(self.mdat);
 
         // stts, stsz, stco and stss, plus at most one ctts run per reordered sample.
-        let bound =
-            4096 + config_bytes + 28 * (self.picture.len() + self.alpha.len() + self.depth.len());
+        let bound = config_bytes
+            .checked_add(
+                4096 + 40 * (self.picture.len() + self.alpha.len() + self.depth.len())
+                    + self.edits.as_ref().map_or(0, |e| 60 * e.entries.len()),
+            )
+            .filter(|&n| n <= u32::MAX as usize - out.0.len())
+            .ok_or(Error::Limit)?;
         out.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
         let movie = out.start(b"moov");
         let mvhd = out.start(b"mvhd");
-        clock(out, None, self.scale, length);
+        clock(out, None, movie_scale, length);
         words(out, &[65536, 1 << 24, 0, 0]);
         matrix(out);
         words(
@@ -299,11 +464,13 @@ impl SequenceWriter {
             ctts: self.ctts,
             color: self.color,
             durations: &self.durations,
+            edits: self.edits.as_ref(),
+            repeat: length != pass,
         };
         info.track(
             out,
             1,
-            picture,
+            pictures,
             &self.picture,
             Role::Picture(self.premultiplied),
         )?;
@@ -322,6 +489,15 @@ impl SequenceWriter {
         out.end(movie);
         if out.0.len() > u32::MAX as usize {
             return Err(Error::Limit);
+        }
+        if custom {
+            // Reuse the reader's exact clock, media bounds, switch and
+            // reordered input validation before releasing a custom file.
+            if av1 {
+                super::AvifTrack::parse(&self.out.0)?;
+            } else {
+                super::HeicTrack::parse(&self.out.0)?;
+            }
         }
         Ok(self.out.0)
     }
@@ -397,6 +573,8 @@ struct Movie<'a> {
     ctts: CttsVersion,
     color: Nclx,
     durations: &'a [u32],
+    edits: Option<&'a SequenceEditList>,
+    repeat: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -411,11 +589,12 @@ impl Movie<'_> {
         &self,
         out: &mut Writer,
         id: u32,
-        config: SequenceConfig<'_>,
+        table: SequenceDescriptions<'_>,
         chunks: &[Chunk],
         role: Role,
     ) -> Result<()> {
-        let (start, offsets) = composition_offsets(self.durations, chunks, config, self.ctts)?;
+        let (start, offsets) =
+            composition_offsets(self.durations, chunks, table.configs[0], self.ctts)?;
         let trak = out.start(b"trak");
         let tkhd = out.start(b"tkhd");
         clock(out, Some(id), self.scale, self.length);
@@ -426,8 +605,10 @@ impl Movie<'_> {
             &[u32::from(self.width) << 16, u32::from(self.height) << 16],
         );
         out.end(tkhd);
-        let repeat = self.length != self.media;
-        if repeat || start != 0 {
+        let repeat = self.repeat;
+        if let Some(edits) = self.edits {
+            edits.write(out, start, repeat)?;
+        } else if repeat || start != 0 {
             let edts = out.start(b"edts");
             let elst = out.start(b"elst");
             // Segment duration is unsigned, media_time is signed.
@@ -473,7 +654,12 @@ impl Movie<'_> {
         out.end(dref);
         out.end(dinf);
         let stbl = out.start(b"stbl");
-        self.description(out, config, role);
+        let stsd = out.start(b"stsd");
+        words(out, &[0, table.configs.len() as u32]);
+        for config in table.configs {
+            self.description(out, *config, role);
+        }
+        out.end(stsd);
         timing_runs(out, b"stts", 0, self.durations);
         if !offsets.is_empty() {
             timing_runs(
@@ -483,7 +669,7 @@ impl Movie<'_> {
                 &offsets,
             );
         }
-        sample_tables(out, chunks);
+        sample_tables(out, chunks, table.indices);
         for pos in [stbl, minf, mdia, trak] {
             out.end(pos);
         }
@@ -491,8 +677,6 @@ impl Movie<'_> {
     }
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {
-        let stsd = out.start(b"stsd");
-        words(out, &[0, 1]);
         let (kind, record, bytes) = match config {
             SequenceConfig::Avif(c) => (b"av01", b"av1C", c),
             SequenceConfig::Heic(c) => (b"hvc1", b"hvcC", c),
@@ -527,7 +711,6 @@ impl Movie<'_> {
             out.end(colr);
         }
         out.end(entry);
-        out.end(stsd);
     }
 }
 
@@ -608,10 +791,22 @@ fn composition_offsets(
     Ok((shift as u64, offsets))
 }
 
-fn sample_tables(out: &mut Writer, chunks: &[Chunk]) {
+fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) {
     let n = chunks.len() as u32;
     let stsc = out.start(b"stsc");
-    words(out, &[0, 1, 1, 1, 1]);
+    if indices.is_empty() {
+        words(out, &[0, 1, 1, 1, 1]);
+    } else {
+        words(out, &[0, 0]);
+        let mut runs = 0;
+        for (i, &n) in indices.iter().enumerate() {
+            if i == 0 || indices[i - 1] != n {
+                words(out, &[i as u32 + 1, 1, n]);
+                runs += 1;
+            }
+        }
+        out.patch(stsc + 12, runs);
+    }
     out.end(stsc);
     let stsz = out.start(b"stsz");
     words(out, &[0, 0, n]);

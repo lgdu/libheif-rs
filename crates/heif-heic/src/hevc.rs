@@ -284,9 +284,10 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
 
 // hvc1 stores all parameter sets in the sample description. Validate
 // every SPS against the track before queuing any configuration data.
-pub(super) fn track_format(track: &heif_core::HeicTrack<'_>) -> Result<Format> {
-    let format = pixel_format(track.hevc_config)?;
-    for nal in track.config_nals() {
+pub(super) fn track_format(track: &heif_core::HeicTrack<'_>, index: usize) -> Result<Format> {
+    let entry = track.sample_entry(index).ok_or(Invalid("sample entry"))?;
+    let format = pixel_format(entry.hevc_config)?;
+    for nal in entry.config_nals() {
         if nal[0] >> 1 == 33 {
             check_sps(&nal[2..], track.width, track.height, format)?;
         }

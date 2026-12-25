@@ -47,7 +47,7 @@ fn inconsistent_tables_are_rejected_before_releasing_any_packet() {
         (b"mdhd", 4, 10),
         (b"tkhd", 5, 999),
         (b"elst", 3, 1),
-        (b"elst", 4, 32768),
+        (b"elst", 4, 131072),
         (b"url ", 0, 0),
         (b"stsd", 1, 2),
         (b"stts", 2, 0),
@@ -189,7 +189,16 @@ fn repeat_edits_are_bounded_and_do_not_expand_the_index() {
         assert_eq!(t.duration, 11);
     }
     fixture::repeat(&mut file, 2500);
-    assert!(AvifTrack::parse(&file).is_err());
+    let t = AvifTrack::parse(&file).unwrap();
+    assert_eq!(t.plays, SequencePlays::Finite(3));
+    assert_eq!(
+        (t.presentation_timescale(), t.tail_duration()),
+        (22, Some(11))
+    );
+    assert_eq!(t.pass_frame_count(2), 2);
+    assert_eq!(t.pass_frame_timing(2, 1).unwrap().duration, 5);
+    assert!(t.pass_frame_timing(2, 2).is_none());
+    assert_eq!(t.pass_frame_count(3), 0);
     fixture::repeat(&mut file, u32::MAX);
     change(&mut file, b"elst", 2, 0);
     assert!(AvifTrack::parse(&file).is_err());
@@ -309,7 +318,7 @@ fn auxiliary_edit_alignment_checks_media_origin_and_gaps_across_clocks() {
 }
 
 #[test]
-fn reject_invalid_edits_and_non_integral_partial_ticks() {
+fn reject_invalid_edits_and_project_fractional_ticks() {
     let file = fixture::file([b"a"; 3], CONFIG, false, false);
     for entries in [
         &[(1, -2)][..],
@@ -324,10 +333,10 @@ fn reject_invalid_edits_and_non_integral_partial_ticks() {
     }
     let mut clip = fixture::edits(file.clone(), &[(4, 1)], false, 1);
     change(&mut clip, b"mvhd", 3, 12);
-    assert!(matches!(
-        AvifTrack::parse(&clip),
-        Err(ItemError::Unsupported("fractional media tick in edit"))
-    ));
+    let t = AvifTrack::parse(&clip).unwrap();
+    assert_eq!(t.presentation_timescale(), 33);
+    assert_eq!(t.presentation_duration(), 11);
+    assert_eq!(t.frame_timing(1).unwrap().duration, 5);
     let mut clip = fixture::edits(file.clone(), &[(4, 1)], true, 1);
     change(&mut clip, b"elst", 4, 1);
     assert!(AvifTrack::parse(&clip).is_err());
@@ -337,7 +346,6 @@ fn reject_invalid_edits_and_non_integral_partial_ticks() {
         (1, 0),
         (1, 2),
         (1, 1025),
-        (4, 0),
         (4, u32::MAX),
     ] {
         let mut bad = file.clone();

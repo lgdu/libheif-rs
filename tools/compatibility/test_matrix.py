@@ -1072,6 +1072,33 @@ class MatrixTests(unittest.TestCase):
             if not missing:
                 self.assertEqual((r["alpha_mismatches"], r["duration_mismatches"]), ("0", "0"))
 
+    def test_sequence_timeline_and_description_switches(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):
+            self.assertIn("docs/sequence-timeline.csv", features[name].evidence.split())
+        with (ROOT / "docs/sequence-timeline.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(r["codec"], r["bits"], r["switch"], r["case"]) for r in rows}
+        self.assertEqual((len(keys), len(rows)), (144, 144))
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 1452)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in rows), 8712)
+        self.assertEqual(sum(r["switch"] == "1" for r in rows), 72)
+        self.assertEqual(sum(bool(r["libheif_flat"]) for r in rows), 84)
+        self.assertEqual(sum(int(r["libheif_flat_frames"] or 0) for r in rows), 768)
+        self.assertEqual(sum(r["ffmpeg_edit"] == "pixels" for r in rows), 18)
+        for r in rows:
+            self.assertEqual(r["rust"], "exact")
+            self.assertEqual(int(r["rust_seeks"]), int(r["frames"]) * 6)
+            for name in ("libheif", "ffmpeg"):
+                self.assertEqual(r[name + "_raw"], "exact")
+                self.assertEqual(r[name + "_raw_frames"], "9")
+                self.assertEqual(r[name + "_edit"] == "exact", r["case"] == "plain")
+                self.assertEqual(bool(r[name + "_flat"]), r["case"] in (
+                    "fraction", "half", "double", "dwell", "ramp", "tail", "tail-boundary"))
+                if r[name + "_flat"]:
+                    self.assertEqual(r[name + "_flat"], "exact")
+                    self.assertEqual(r[name + "_flat_frames"], r["frames"])
+
     def test_sequence_covers_depth_and_premultiplication(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("动画独立封面", "序列编码", "轨道引用", "原始样本", "逐帧解码"):

@@ -84,9 +84,13 @@ impl Decoder<'_> {
                 width: track.width,
                 height: track.height,
             };
-            queued
-                .0
-                .borrow_queued(pic, (track.width, track.height), track.color, area, format)?
+            queued.0.borrow_queued(
+                pic,
+                (track.width, track.height),
+                track.sample_color(index),
+                area,
+                format,
+            )?
         };
         consume(&picture).map(Some)
     }

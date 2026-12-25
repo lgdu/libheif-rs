@@ -58,7 +58,7 @@ impl<'a> SequenceCursor<'a> {
         self.seek(pass as u32, (number % count) as usize)
     }
 
-    /// Seek to the frame containing `pts`, in picture media ticks.
+    /// Seek to the frame containing `pts`, in decoder ticks.
     /// Intervals are half-open. Empty edits, the final end and all later timestamps
     /// are out of bounds and leave the current position unchanged.
     pub fn seek_timestamp(&mut self, pts: u64) -> Result<SequenceFrame, DecodeError> {
@@ -71,13 +71,16 @@ impl<'a> SequenceCursor<'a> {
         let index = if self.decoder.raw {
             track.sample_at_pts(pts % duration)
         } else {
-            track.frame_at_pts(pts % duration)
+            track.pass_frame_at_pts(pass, pts % duration)
         }
         .ok_or(DecodeError::Invalid("sequence timestamp"))?;
         self.seek(pass as u32, index)
     }
 
     fn seek(&mut self, pass: u32, index: usize) -> Result<SequenceFrame, DecodeError> {
+        if index >= self.decoder.pass_count(pass) {
+            return Err(DecodeError::Invalid("frame index"));
+        }
         self.start = None;
         let decoder = &mut self.decoder;
         decoder.play_index = pass;

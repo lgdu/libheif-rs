@@ -113,7 +113,7 @@ pub use encoder::{
     encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
     encode_with_threads,
 };
-pub use heif_core::SequencePlays;
+pub use heif_core::{SequenceEdit, SequenceEditList, SequencePlays};
 pub use heif_pixels::{
     AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,
 };

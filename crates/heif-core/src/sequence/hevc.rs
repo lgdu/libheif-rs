@@ -6,7 +6,7 @@ use super::{
     required,
 };
 
-/// One enabled HEVC image sequence with a single `hvc1` description.
+/// One enabled HEVC image sequence with `hvc1` descriptions.
 pub type HeicTrack<'a> = VisualTrack<'a, HevcEntry<'a>>;
 
 /// An HEVC decoder configuration record. All returned data borrows the file.
@@ -44,7 +44,9 @@ impl<'a> HeicTrack<'a> {
     pub fn independent_group_start(&self, index: usize) -> bool {
         self.independent.get(index).copied().unwrap_or(false)
     }
+}
 
+impl<'a> HevcEntry<'a> {
     /// Parameter sets and optional SEI, in record order, without length prefixes.
     pub fn config_nals(&self) -> &[&'a [u8]] {
         &self.nals

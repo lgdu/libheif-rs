@@ -351,3 +351,123 @@ fn cover_locations_are_local_and_cannot_extend_into_movie_packets() {
     w.push_depth(b"z", true).unwrap();
     assert!(w.set_cover(&cover).is_err());
 }
+
+#[test]
+fn variable_speed_dwell_gaps_and_partial_pass_use_exact_boundaries() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    let mut w = writer(SequencePlays::Finite(3));
+    for dt in [40, 40, 20] {
+        w.push_sample(b"x", dt, true).unwrap()
+    }
+    let edits = [
+        SequenceEdit {
+            duration: 1,
+            media_time: None,
+            rate: 65536,
+        },
+        SequenceEdit {
+            duration: 34,
+            media_time: Some(5),
+            rate: 98304,
+        },
+        SequenceEdit {
+            duration: 7,
+            media_time: Some(50),
+            rate: 0,
+        },
+    ];
+    w.set_edits(SequenceEditList::new(600, &edits, Some(18)).unwrap());
+    let file = w.finish(AV1, None).unwrap();
+    let t = AvifTrack::parse(&file).unwrap();
+    assert_eq!(
+        (t.movie_timescale, t.timescale, t.presentation_timescale()),
+        (600, 1000, 3000)
+    );
+    assert_eq!(
+        (
+            t.track_duration,
+            t.presentation_duration(),
+            t.tail_duration()
+        ),
+        (102, 210, Some(90))
+    );
+    assert_eq!((t.pass_frame_count(0), t.pass_frame_count(2)), (4, 2));
+    assert_eq!(t.pass_frame_timing(2, 1).unwrap().duration, 15);
+    assert_eq!(t.pass_frame_timing(2, 0).unwrap().sample_end, 2);
+    assert!(t.pass_frame_timing(2, 2).is_none());
+    for (i, (n, pts, dt)) in [(0, 5, 70), (1, 75, 80), (2, 155, 20), (1, 175, 35)]
+        .into_iter()
+        .enumerate()
+    {
+        let f = t.frame_timing(i).unwrap();
+        assert_eq!((f.sample_index, f.pts, f.duration), (n, pts, dt));
+        for j in pts..pts + u64::from(dt) {
+            assert_eq!(t.frame_at_pts(j), Some(i))
+        }
+    }
+    assert_eq!(t.frame_at_pts(4), None);
+    assert_eq!(t.frame_at_pts(210), None);
+}
+
+#[test]
+fn invalid_rates_and_unrepresentable_clocks_are_rejected() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    let edit = SequenceEdit {
+        duration: 8,
+        media_time: Some(0),
+        rate: 65536,
+    };
+    for (scale, rate, tail) in [
+        (0, 65536, None),
+        (1, u32::MAX, None),
+        (1, 65536, Some(0)),
+        (1, 65536, Some(8)),
+    ] {
+        assert!(SequenceEditList::new(scale, &[SequenceEdit { rate, ..edit }], tail).is_err());
+    }
+    for (scale, rate, tail) in [
+        (u32::MAX, 65536, None),
+        (1000, 131072, None),
+        (1000, 65536, Some(2)),
+    ] {
+        let mut w = writer(SequencePlays::Infinite);
+        w.push_sample(b"x", 8, true).unwrap();
+        w.set_edits(SequenceEditList::new(scale, &[SequenceEdit { rate, ..edit }], tail).unwrap());
+        assert!(w.finish(AV1, None).is_err());
+    }
+}
+
+#[test]
+fn sample_description_indices_are_one_based_and_switch_at_sync_only() {
+    use heif_core::SequenceDescriptions;
+    let second = SequenceConfig::Avif(&[0x81, 0, 0x4c, 0, 0x7a, 1, 0]);
+    let movie = |indices: &[u32], sync| {
+        let mut w = writer(SequencePlays::Finite(1));
+        for flag in [true, sync, true] {
+            w.push_sample(b"x", 1, flag).unwrap()
+        }
+        w.finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &[AV1, second],
+                indices,
+            },
+            None,
+            None,
+        )
+    };
+    for ids in [&[][..], &[1, 2], &[0, 1, 2], &[1, 3, 1]] {
+        assert!(movie(ids, true).is_err())
+    }
+    assert!(movie(&[1, 2, 1], false).is_err());
+    let mut bytes = movie(&[2, 1, 2], true).unwrap();
+    let t = AvifTrack::parse(&bytes).unwrap();
+    assert_eq!(t.description_count(), 2);
+    assert_eq!(t.av1_config[2], 0x4c);
+    assert_eq!(t.sample_entry(1).unwrap().av1_config[2], 12);
+    assert!(t.sample_entry(3).is_none());
+    assert_eq!(t.description_range(1), Some(1..2));
+    assert_eq!(t.sync_decoder_input(2).unwrap().0, &[0x7a, 1, 0]);
+    let offset = bytes.windows(4).position(|b| b == b"stsc").unwrap() + 20;
+    bytes[offset..offset + 4].copy_from_slice(&3u32.to_be_bytes());
+    assert!(AvifTrack::parse(&bytes).is_err());
+}

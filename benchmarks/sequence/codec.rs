@@ -33,6 +33,12 @@ fn add_cover(
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let path = &args[3];
+    if args[1] == "remux" || args[1] == "flatten" {
+        return remux(args);
+    }
+    if args[1] == "timeline" {
+        return timeline(path, args[4].parse()?);
+    }
     if args[1] == "transcode" {
         let data = std::fs::read(path)?;
         let decoder = SequenceDecoder::new(&data)?;

@@ -70,13 +70,15 @@ impl<'a> AvifTrack<'a> {
     /// on an earlier sample, so the caller must restart further back.
     pub fn sync_decoder_input(&self, index: usize) -> Result<(&'a [u8], &'a [u8])> {
         let (prefix, payload) = self.decoder_input(index)?;
-        if index == 0 {
+        if self.description_range(index).unwrap().start == index {
             return Ok((prefix, payload));
         }
         if !self.samples[index].is_sync || !prefix.is_empty() {
             return Err(Error::Unsupported("dependent sync sample"));
         }
         let config = self
+            .sample_entry(index)
+            .unwrap()
             .av1_config
             .get(4..)
             .ok_or(Error::Invalid("track av1C"))?;
@@ -95,15 +97,20 @@ impl<'a> AvifTrack<'a> {
             .get(index)
             .ok_or(Error::Invalid("sample index"))?
             .bytes;
-        let prefix = if index == 0 {
-            self.av1_config
+        let prefix = if self.description_range(index).unwrap().start == index {
+            self.sample_entry(index)
+                .unwrap()
+                .av1_config
                 .get(4..)
                 .ok_or(Error::Invalid("track av1C"))?
         } else {
             let prev = samples[index - 1].bytes;
             &prev[boundary(prev, bytes)?..]
         };
-        let payload = if let Some(next) = samples.get(index + 1) {
+        let payload = if let Some(next) = samples
+            .get(index + 1)
+            .filter(|n| n.description_index == samples[index].description_index)
+        {
             &bytes[..boundary(bytes, next.bytes)?]
         } else {
             bytes

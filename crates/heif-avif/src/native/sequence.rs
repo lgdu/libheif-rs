@@ -8,7 +8,7 @@ use codec::Decoder;
 pub use seek::SequenceCursor;
 
 /// An owned, native-depth frame. Divide `pts` and `duration` by the
-/// track's `timescale` to convert media ticks to seconds.
+/// track's `presentation_timescale()` to convert presentation ticks to seconds.
 #[derive(Debug)]
 pub struct SequenceFrame {
     /// Zero-based playback pass. PTS is cumulative across passes.
@@ -96,7 +96,7 @@ impl Default for SequenceOptions {
 /// ```no_run
 /// # fn example(file: &[u8]) -> Result<(), heif_avif::DecodeError> {
 /// let decoder = heif_avif::SequenceDecoder::new(file)?;
-/// let scale = decoder.track().timescale;
+/// let scale = decoder.track().presentation_timescale();
 /// for frame in decoder {
 ///     let frame = frame?;
 ///     println!("frame {} at {}/{} s", frame.index, frame.pts, scale);
@@ -223,6 +223,23 @@ impl<'a> SequenceDecoder<'a> {
         }
     }
 
+    /// Ticks per second used by this decoder, accounting for raw playback.
+    pub fn timescale(&self) -> u32 {
+        if self.raw {
+            self.track.timescale
+        } else {
+            self.track.presentation_timescale()
+        }
+    }
+
+    fn pass_count(&self, pass: u32) -> usize {
+        if self.raw {
+            self.track.samples().len()
+        } else {
+            self.track.pass_frame_count(pass.into())
+        }
+    }
+
     /// Submitted color samples awaiting display after the last successful
     /// read. A seek or a new edit discards outstanding decoder state.
     pub fn pending_samples(&self) -> usize {
@@ -240,7 +257,7 @@ impl<'a> SequenceDecoder<'a> {
             }
         } else {
             self.track
-                .frame_timing(index)
+                .pass_frame_timing(self.play_index.into(), index)
                 .expect("validated presentation index")
         }
     }
@@ -295,7 +312,7 @@ impl<'a> SequenceDecoder<'a> {
         restart: bool,
     ) -> Result<(SequenceFrame, usize), DecodeError> {
         // Never retry a partially consumed packet, even after an unwind.
-        let len = self.frame_count();
+        let len = self.pass_count(self.play_index);
         self.next_index = len;
         let timing = self.timing(index);
         let (frame, start) = if restart {
@@ -319,7 +336,8 @@ impl Iterator for SequenceDecoder<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.next_index;
-        (index < self.frame_count()).then(|| self.advance(index, self.restart).map(|(f, _)| f))
+        (index < self.pass_count(self.play_index))
+            .then(|| self.advance(index, self.restart).map(|(f, _)| f))
     }
 }
 

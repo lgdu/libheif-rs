@@ -166,7 +166,10 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
         auto frame = own(img, heif_image_release);
         uint32_t dt = heif_image_get_duration(img);
         std::cout.write(reinterpret_cast<char*>(&dt), sizeof(dt));
-        planes(img, depth, alpha, false, w, h);
+        // Timeline comparisons can switch bit depth at a chunk boundary.
+        int bits = depth ? depth : heif_image_get_bits_per_pixel_range(img, heif_channel_Y);
+        if (!depth) std::cout.put(static_cast<char>(bits));
+        planes(img, bits, alpha, false, w, h);
     }
     throw std::runtime_error("extra frames");
 }

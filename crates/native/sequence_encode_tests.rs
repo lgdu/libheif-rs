@@ -739,3 +739,195 @@ fn lossless_low_delay_single_ctu_preserves_premultiplied_luma() {
     }
     assert!(decoder.next().is_none());
 }
+
+#[test]
+fn clipped_last_pass_with_auxiliaries_and_reordered_references() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    let options = SequenceEncodingOptions {
+        plays: SequencePlays::Finite(2),
+        keyframe_interval: 9,
+        ..lossless()
+    };
+    #[cfg(heif_av1)]
+    let mut encoder = SequenceEncoder::new(options).unwrap();
+    #[cfg(not(heif_av1))]
+    let mut encoder = SequenceEncoder::with_gop(
+        options,
+        HevcGopOptions {
+            b_frames: 3,
+            open_gop: false,
+            b_pyramid: true,
+            ctts_version: CttsVersion::V0,
+        },
+    )
+    .unwrap();
+    let edits = SequenceEditList::new(
+        600,
+        &[
+            SequenceEdit {
+                duration: 2,
+                media_time: None,
+                rate: 65536,
+            },
+            SequenceEdit {
+                duration: 100,
+                media_time: Some(10),
+                rate: 98304,
+            },
+            SequenceEdit {
+                duration: 7,
+                media_time: Some(41),
+                rate: 0,
+            },
+        ],
+        Some(29),
+    )
+    .unwrap();
+    encoder.set_edits(edits.clone()).unwrap();
+    for i in 0..9 {
+        encoder
+            .push_frame_with_depth(
+                &plane(64, 64, Format::I420, i),
+                Some(&plane(64, 64, Format::I400, i + 30)),
+                Some(&plane(64, 64, Format::I400p10, i + 60)),
+                40,
+            )
+            .unwrap();
+    }
+    assert!(encoder.set_edits(edits).is_err());
+    let file = encoder.finish().unwrap();
+    let d = SequenceDecoder::with_playback(&file, 1, 5).unwrap();
+    assert_eq!(d.track().presentation_timescale(), 3000);
+    let mut c = d.into_cursor();
+    let expected = [0, 1, 2, 3, 4, 5, 6, 1, 0, 1];
+    for i in expected {
+        let f = c.next().unwrap().unwrap();
+        assert!(f.image.bytes == plane(64, 64, Format::I420, i).bytes);
+        assert!(f.alpha.unwrap().bytes == plane(64, 64, Format::I400, i + 30).bytes);
+        assert!(f.depth.unwrap().bytes == plane(64, 64, Format::I400p10, i + 60).bytes);
+    }
+    assert!(c.next().is_none());
+    assert_eq!(c.seek_frame(8).unwrap().pts, 555);
+    for pts in [0, 9, 545, 554, 690, u64::MAX] {
+        assert!(c.seek_timestamp(pts).is_err());
+    }
+    assert!(c.seek_frame(10).is_err());
+    let last = c.next().unwrap().unwrap();
+    assert_eq!((last.pts, last.duration), (615, 75));
+    assert_eq!(c.seek_timestamp(689).unwrap().index, 1);
+    assert!(c.next().is_none());
+    assert_eq!(SequenceDecoder::new(&file).unwrap().count(), 8);
+}
+
+#[test]
+fn switching_descriptions_reconfigures_each_stream_independently() {
+    use heif_core::SequenceDescriptions;
+    let mut files = Vec::new();
+    for (color, alpha) in [
+        (Format::I420, Format::I400),
+        (Format::I420p10, Format::I400p10),
+    ] {
+        let mut enc = SequenceEncoder::new(SequenceEncodingOptions {
+            keyframe_interval: 1,
+            ..lossless()
+        })
+        .unwrap();
+        for i in 0..6 {
+            enc.push_frame(
+                &plane(64, 64, color, i),
+                Some(&plane(64, 64, alpha, i + 30)),
+                40,
+            )
+            .unwrap();
+        }
+        files.push(enc.finish().unwrap());
+    }
+    let decoders = files
+        .iter()
+        .map(|f| SequenceDecoder::new(f).unwrap())
+        .collect::<Vec<_>>();
+    let mut w = SequenceWriter::new(64, 64, 1000, SequencePlays::Finite(1), ENCODE_COLOR).unwrap();
+    let pictures = [1, 1, 2, 2, 1, 1];
+    let alpha = [1, 2, 2, 1, 1, 2];
+    for i in 0..6 {
+        w.push_sample(
+            decoders[pictures[i] as usize - 1].track().samples()[i].bytes,
+            40,
+            true,
+        )
+        .unwrap();
+        w.push_alpha(
+            decoders[alpha[i] as usize - 1]
+                .track()
+                .alpha_track()
+                .unwrap()
+                .samples()[i]
+                .bytes,
+            true,
+        )
+        .unwrap();
+    }
+    let configs = |aux: bool| {
+        decoders
+            .iter()
+            .map(|d| {
+                let t = if aux {
+                    d.track().alpha_track().unwrap()
+                } else {
+                    d.track()
+                };
+                #[cfg(heif_av1)]
+                let c = SequenceConfig::Avif(t.av1_config);
+                #[cfg(not(heif_av1))]
+                let c = SequenceConfig::Heic(t.hevc_config);
+                c
+            })
+            .collect::<Vec<_>>()
+    };
+    let bytes = w
+        .finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &configs(false),
+                indices: &pictures,
+            },
+            Some(SequenceDescriptions {
+                configs: &configs(true),
+                indices: &alpha,
+            }),
+            None,
+        )
+        .unwrap();
+    #[cfg(heif_av1)]
+    let d = SequenceDecoder::with_options(
+        &bytes,
+        crate::SequenceOptions {
+            threads: 4,
+            frame_delay: 4,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    #[cfg(not(heif_av1))]
+    let d = SequenceDecoder::with_threads(&bytes, 4).unwrap();
+    let mut cursor = d.into_cursor();
+    let verify = |i: usize, f: crate::SequenceFrame| {
+        let color = if pictures[i] == 1 {
+            Format::I420
+        } else {
+            Format::I420p10
+        };
+        let mask = if alpha[i] == 1 {
+            Format::I400
+        } else {
+            Format::I400p10
+        };
+        assert!(f.image.bytes == plane(64, 64, color, i as u8).bytes);
+        assert!(f.alpha.unwrap().bytes == plane(64, 64, mask, i as u8 + 30).bytes);
+    };
+    for i in 0..6 {
+        verify(i, cursor.next().unwrap().unwrap())
+    }
+    for i in (0..6).rev() {
+        verify(i, cursor.seek_frame(i as u64).unwrap())
+    }
+}

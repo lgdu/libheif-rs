@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod avif {
+    include!("timeline.rs");
+    fn config<'a>(t: &heif_core::AvifTrack<'a>) -> heif_core::SequenceConfig<'a> {
+        heif_core::SequenceConfig::Avif(t.av1_config)
+    }
     use heif_avif as codec;
     include!("codec.rs");
     include!("auxiliary.rs");
@@ -14,6 +18,10 @@ mod avif {
     }
 }
 mod heic {
+    include!("timeline.rs");
+    fn config<'a>(t: &heif_core::HeicTrack<'a>) -> heif_core::SequenceConfig<'a> {
+        heif_core::SequenceConfig::Heic(t.hevc_config)
+    }
     use heif_heic as codec;
     include!("codec.rs");
     include!("auxiliary.rs");
@@ -50,7 +58,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if !matches!(
         (args.get(1).map(String::as_str), args.len()),
-        (Some("aux-write" | "aux-read"), 9)
+        (Some("timeline"), 5)
+            | (Some("remux" | "flatten"), 7)
+            | (Some("aux-write" | "aux-read"), 9)
             | (Some("write"), 9 | 11 | 14)
             | (Some("read"), 7 | 8)
             | (Some("transcode"), 5 | 6 | 9)
