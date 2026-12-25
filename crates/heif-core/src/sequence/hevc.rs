@@ -2,8 +2,8 @@
 mod groups;
 
 use super::{
-    Error, FileType, MAX_PACKET, Reader, Result, SampleEntry, VisualTrack, optional, parse_movie,
-    required,
+    Error, FileType, MAX_PACKET, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, optional,
+    required, tracks,
 };
 
 /// One enabled HEVC image sequence with `hvc1` descriptions.
@@ -20,7 +20,7 @@ pub struct HevcEntry<'a> {
 }
 
 impl<'a> HeicTrack<'a> {
-    /// Select the unique enabled `pict` track independently of the still
+    /// Select the unique enabled `pict` or `vide` track independently of the still
     /// primary. Require a sequence brand and self-contained HEVC samples.
     /// Composition offsets are applied before edits. Samples remain in decode order.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
@@ -29,13 +29,13 @@ impl<'a> HeicTrack<'a> {
         if !sequence(ftyp.major_brand) && !ftyp.compatible_brands().any(sequence) {
             return Err(Error::Unsupported("HEIC sequence brand"));
         }
-        parse_movie(file)
+        tracks::select(&SequenceMovie::parse(file)?, None)
     }
 
-    /// An aligned `pict` thumbnail track linked via `tref/thmb`, if present.
-    /// Its sync flags never restrict playback of the full-size picture.
-    pub fn thumbnail_track(&self) -> Option<&Self> {
-        self.thumbnail.as_deref()
+    /// Select by track ID, or zero for the first main visual track. Also
+    /// accepts non-fragmented MP4 with self-contained hvc1 samples.
+    pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
+        tracks::select(&SequenceMovie::parse(file)?, Some(id))
     }
 
     /// Whether the optional `refs` sample grouping describes the start of a

@@ -146,6 +146,40 @@ impl<'a> SequenceDecoder<'a> {
 
     /// Decode an edited presentation or the original sample table.
     pub fn with_options(file: &'a [u8], options: SequenceOptions) -> Result<Self, DecodeError> {
+        Self::open(file, options, None)
+    }
+
+    /// Select a visual track by ID. Zero requests the first main visual track.
+    pub fn with_track(
+        file: &'a [u8],
+        id: u32,
+        threads: u32,
+        max_plays: u32,
+    ) -> Result<Self, DecodeError> {
+        Self::with_track_options(
+            file,
+            id,
+            SequenceOptions {
+                threads,
+                max_plays,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn with_track_options(
+        file: &'a [u8],
+        id: u32,
+        options: SequenceOptions,
+    ) -> Result<Self, DecodeError> {
+        Self::open(file, options, Some(id))
+    }
+
+    fn open(
+        file: &'a [u8],
+        options: SequenceOptions,
+        id: Option<u32>,
+    ) -> Result<Self, DecodeError> {
         let SequenceOptions {
             threads,
             max_plays,
@@ -161,7 +195,11 @@ impl<'a> SequenceDecoder<'a> {
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
         }
-        let track = AvifTrack::parse(file).map_err(DecodeError::Container)?;
+        let track = match id {
+            Some(id) => AvifTrack::parse_track(file, id),
+            None => AvifTrack::parse(file),
+        }
+        .map_err(DecodeError::Container)?;
         let passes = if ignore_edit_list {
             1
         } else {

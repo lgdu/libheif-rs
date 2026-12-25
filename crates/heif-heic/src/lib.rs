@@ -85,7 +85,10 @@ pub use encoder::{
     encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
     planar_input_capacity,
 };
-pub use heif_core::{SequenceEdit, SequenceEditList, SequencePlays};
+pub use heif_core::{
+    MetadataSample, SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer,
+    SequencePlays, SequenceReference, SequenceTrack, VisualHandler,
+};
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};
 #[cfg(feature = "encode")]

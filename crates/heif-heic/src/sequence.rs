@@ -70,13 +70,36 @@ impl<'a> SequenceDecoder<'a> {
         threads: u32,
         max_plays: u32,
     ) -> Result<Self, DecodeError> {
+        Self::open(bytes, None, threads, max_plays)
+    }
+
+    /// Select a visual track by ID. Zero requests the first main visual track.
+    pub fn with_track(
+        bytes: &'a [u8],
+        id: u32,
+        threads: u32,
+        max_plays: u32,
+    ) -> Result<Self, DecodeError> {
+        Self::open(bytes, Some(id), threads, max_plays)
+    }
+
+    fn open(
+        bytes: &'a [u8],
+        id: Option<u32>,
+        threads: u32,
+        max_plays: u32,
+    ) -> Result<Self, DecodeError> {
         if !(1..=64).contains(&threads) {
             return Err(DecodeError::Invalid("thread count"));
         }
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
         }
-        let track = HeicTrack::parse(bytes).map_err(DecodeError::Container)?;
+        let track = match id {
+            Some(id) => HeicTrack::parse_track(bytes, id),
+            None => HeicTrack::parse(bytes),
+        }
+        .map_err(DecodeError::Container)?;
         let passes = match track.plays {
             SequencePlays::Finite(n) => n.min(u64::from(max_plays)) as u32,
             SequencePlays::Infinite => max_plays,

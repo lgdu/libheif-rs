@@ -990,3 +990,74 @@ fn switching_descriptions_reconfigures_each_stream_independently() {
         verify(i, cursor.seek_frame(i as u64).unwrap())
     }
 }
+
+#[test]
+fn track_selection_preserves_each_groups_own_auxiliaries_and_clock() {
+    use heif_core::{MetadataSample, SequenceMovie, SequenceMuxer, VisualHandler};
+    let mut mux = SequenceMuxer::new(1000).unwrap();
+    let mut ids = Vec::new();
+    for (handler, hz, seed) in [
+        (VisualHandler::Video, 2000, 1),
+        (VisualHandler::Picture, 1000, 21),
+    ] {
+        let mut e = SequenceEncoder::new(SequenceEncodingOptions {
+            timescale: hz,
+            alpha: EncodeMode::Lossless,
+            ..lossless()
+        })
+        .unwrap();
+        for i in 0..3 {
+            e.push_frame_with_depth(
+                &plane(64, 64, Format::I420, seed + i),
+                Some(&plane(64, 64, Format::I400, seed + i + 6)),
+                Some(&plane(64, 64, Format::I400, seed + i + 12)),
+                40,
+            )
+            .unwrap();
+        }
+        ids.push(e.finish_into(&mut mux, handler).unwrap());
+    }
+    assert_eq!(ids, [1, 4]);
+    let m = mux
+        .add_uri_track(
+            "urn:test:packet",
+            1000,
+            &[MetadataSample {
+                bytes: b"\x00a\xff",
+                duration: 70,
+            }],
+        )
+        .unwrap();
+    for &id in &ids {
+        mux.add_reference(m, *b"cdsc", id).unwrap();
+    }
+    let bytes = mux.finish().unwrap();
+    let dir = SequenceMovie::parse(&bytes).unwrap();
+    assert_eq!((dir.duration, dir.tracks().len()), (120, 7));
+    assert_eq!(dir.track(0).unwrap().id, 1);
+    assert_eq!(dir.samples(m).unwrap()[0].bytes, b"\x00a\xff");
+    assert!(SequenceDecoder::new(&bytes).is_err());
+    assert!(SequenceDecoder::with_track(&bytes, m, 1, 1).is_err());
+    for (id, seed, hz) in [(0, 1, 2000), (4, 21, 1000)] {
+        let decoder = SequenceDecoder::with_track(&bytes, id, 2, 1).unwrap();
+        let base = decoder.track().id;
+        assert_eq!(base, id.max(1));
+        assert_eq!(decoder.timescale(), hz);
+        let mut cursor = decoder.into_cursor();
+        let last = cursor.seek_timestamp(119).unwrap();
+        assert!(last.image.bytes == plane(64, 64, Format::I420, seed + 2).bytes);
+        let mask = last.alpha.unwrap().bytes;
+        let depth = last.depth.unwrap().bytes;
+        assert!(mask == plane(64, 64, Format::I400, seed + 8).bytes);
+        assert!(depth == plane(64, 64, Format::I400, seed + 14).bytes);
+        for (aux, expected) in [(base + 1, mask), (base + 2, depth)] {
+            let frame = SequenceDecoder::with_track(&bytes, aux, 1, 1)
+                .unwrap()
+                .into_cursor()
+                .seek_frame(2)
+                .unwrap();
+            assert!(frame.image.bytes == expected);
+            assert!(frame.alpha.is_none() && frame.depth.is_none());
+        }
+    }
+}

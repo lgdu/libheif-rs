@@ -463,7 +463,7 @@ gap leaves the cursor in place and returns an error.
 `frame_delay` to 4 for frame-parallel color decoding, or `ignore_edit_list`
 to true for a single physical pass after validating the edits. The default
 frame delay is 1. Each segment drains before the next starts.
-The parser selects one non-fragmented AV1 picture track, matches auxiliary
+The default parser selects a unique non-fragmented AV1 picture or video track, matches auxiliary
 tracks by reference and timing, and reports coexisting audio track IDs.
 For random access, convert the decoder with `let mut cursor = decoder.into_cursor();`.
 Both `cursor.seek_frame(number)?` and `cursor.seek_timestamp(pts)?` return the
@@ -484,8 +484,8 @@ The decoder keeps HEVC references across pictures and drains each edit.
 Use `decoder.into_cursor()` with `seek_frame` or `seek_timestamp` as for AVIF.
 HEIC checks the restart sample on every synchronized track and falls back
 to an earlier sample when a sync flag is insufficient. An aligned `thmb`
-track is indexed separately. The decoder requires one non-fragmented
-`hvc1` main picture track. `samples()` keeps decode order and exposes `dts`
+track is indexed separately. The default decoder requires a unique non-fragmented
+`hvc1` main picture or video track. `samples()` keeps decode order and exposes `dts`
 and `decode_duration`. `composition_time` applies `ctts` before edits.
 The iterator returns frames in display order, including reordered B pictures.
 See [the 24-frame comparison](docs/heic-sequence.zh-CN.md),
@@ -501,6 +501,14 @@ last pass. Read `track.sample_entry(frame.sample_index)` and
 The decoder can switch bit depth at a clean sync boundary. The codec and
 display dimensions must stay fixed. [Playback tests](docs/sequence-timeline.zh-CN.md)
 compare original media and presentation results independently.
+
+For [multiple tracks](docs/sequence-tracks.zh-CN.md), enumerate
+`heif_core::SequenceMovie::parse(&file)?.tracks()` in file order.
+Use `SequenceDecoder::with_track(&file, id, threads, max_plays)` with the
+track ID. ID 0 selects the first enabled main `pict` or `vide` track.
+`movie.samples(id)` returns physical packets, including binary `meta/urim`
+samples. Use `track.targets(*b"cdsc")` and `movie.referring_tracks(id, *b"cdsc")`
+to follow metadata references in either direction.
 
 For sequence writing, see [Encode a HEIC or AVIF animation](#encode-a-heic-or-avif-animation).
 
@@ -699,6 +707,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Use `encode_with_threads(rgb, width, height, quality, threads)` to set the thread budget. Quality ranges from 0 through 100. Chroma subsampling can change RGB pixels even at 100.
 
 ## Encode a HEIC or AVIF animation
+
+To combine several tracks of the same codec, call
+`encoder.finish_into(&mut mux, VisualHandler::Video)` or use
+`VisualHandler::Picture` for an image sequence. Each call returns a track ID.
+`SequenceMuxer::add_uri_track` adds timed binary data with its own clock.
+The [multi-track example](docs/sequence-tracks.zh-CN.md) links one metadata
+track to two visual tracks before calling `mux.finish()`.
 
 Use `encoder.set_edits(list)?` before the first frame to set a separate
 movie clock. For example, a 1,000 Hz source played at 1.5× for 100 movie ticks
@@ -1017,6 +1032,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[HEIC 与 AVIF 多轨读写](docs/sequence-tracks.zh-CN.md)支持按 ID 选择图像序列或视频轨，查询和写入引用，读写带独立时钟的 URI 元数据。48 份双向互读和 6 份 FFmpeg 重封装共核对 504 帧、144 个元数据样本和 2,016 次定位。
 
 [HEIC 与 AVIF 播放时间轴](docs/sequence-timeline.zh-CN.md)支持非整数媒体刻度、正向变速、定格、不完整末轮和同尺寸多样本描述切换。144 份文件的原始样本均与 libheif 和 FFmpeg 对照一致。两者直接播放复杂编辑时均有差异。换算帧时间请使用 `decoder.timescale()`。
 

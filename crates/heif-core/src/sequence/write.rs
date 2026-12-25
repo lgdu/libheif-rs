@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Non-fragmented image sequences in decode order. Each access unit is
 //! a chunk so a delayed encoder can drain independently of its companion.
-use super::SequenceEdit;
+mod mux;
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
 };
+use super::{SequenceEdit, SequenceReference};
 use crate::writer::Writer;
+pub use mux::{MetadataSample, SequenceMuxer, VisualHandler};
 
 /// One track’s stsd entries and one-based indices in physical sample order.
 /// An empty index slice selects the sole entry for every sample.
@@ -368,11 +370,30 @@ impl SequenceWriter {
     /// Finish with independent per-track sample descriptions. Switch only
     /// at independent samples without cross-boundary composition references.
     pub fn finish_with_descriptions(
-        mut self,
+        self,
         pictures: SequenceDescriptions<'_>,
         alpha: Option<SequenceDescriptions<'_>>,
         depth: Option<SequenceDescriptions<'_>>,
     ) -> Result<Vec<u8>> {
+        let mut mux = SequenceMuxer::new(self.edits.as_ref().map_or(self.scale, |e| e.scale))?;
+        self.finish_into(&mut mux, VisualHandler::Picture, pictures, alpha, depth)?;
+        mux.finish()
+    }
+
+    /// Append this group to a movie. Returns the main track ID. Alpha
+    /// and depth, when present, receive the immediately following IDs.
+    pub fn finish_into(
+        mut self,
+        mux: &mut SequenceMuxer,
+        handler: VisualHandler,
+        pictures: SequenceDescriptions<'_>,
+        alpha: Option<SequenceDescriptions<'_>>,
+        depth: Option<SequenceDescriptions<'_>>,
+    ) -> Result<u32> {
+        let id = mux.next(1 + usize::from(alpha.is_some()) + usize::from(depth.is_some()))?;
+        if self.edits.as_ref().is_some_and(|e| e.scale != mux.scale) {
+            return Err(Error::Invalid("edit list movie timescale"));
+        }
         let picture = *pictures
             .configs
             .first()
@@ -405,10 +426,10 @@ impl SequenceWriter {
             }
         }
         let media: u64 = self.durations.iter().map(|&d| u64::from(d)).sum();
-        let (movie_scale, pass, tail) = self
-            .edits
-            .as_ref()
-            .map_or((self.scale, media, None), |e| (e.scale, e.duration, e.tail));
+        let (pass, tail) = match self.edits.as_ref() {
+            Some(e) => (e.duration, e.tail),
+            None => (mux.movie_ticks(media, self.scale)?, None),
+        };
         let length = match self.plays {
             SequencePlays::Finite(n) => pass
                 .checked_mul(n - 1)
@@ -418,88 +439,79 @@ impl SequenceWriter {
             SequencePlays::Infinite if tail.is_none() => u64::MAX,
             _ => return Err(Error::Invalid("partial infinite loop")),
         };
-        let out = &mut self.out;
-        let brand = if pictures.configs.iter().any(|c| c.brand() == b"hevx") {
-            b"hevx"
+        if mux.brand.is_some_and(|brand| (&brand == b"avis") != av1) {
+            return Err(Error::Unsupported("mixed sequence codecs"));
+        }
+        let brand = if pictures.configs.iter().any(|c| c.brand() == b"hevx")
+            || mux.brand == Some(*b"hevx")
+        {
+            *b"hevx"
         } else {
-            picture.brand()
+            *picture.brand()
         };
-        out.0[8..12].copy_from_slice(brand);
-        out.0[24..28].copy_from_slice(brand);
-        out.end(self.mdat);
-
-        // stts, stsz, stco and stss, plus at most one ctts run per reordered sample.
         let bound = config_bytes
             .checked_add(
                 4096 + 40 * (self.picture.len() + self.alpha.len() + self.depth.len())
                     + self.edits.as_ref().map_or(0, |e| 60 * e.entries.len()),
             )
-            .filter(|&n| n <= u32::MAX as usize - out.0.len())
             .ok_or(Error::Limit)?;
-        out.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
-        let movie = out.start(b"moov");
-        let mvhd = out.start(b"mvhd");
-        clock(out, None, movie_scale, length);
-        words(out, &[65536, 1 << 24, 0, 0]);
-        matrix(out);
-        words(
-            out,
-            &[
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                2 + u32::from(alpha.is_some()) + u32::from(depth.is_some()),
-            ],
-        );
-        out.end(mvhd);
+        let source = self.mdat + 8;
+        let origin = mux.data.as_ref().map_or(source, |(out, _)| out.0.len());
+        let payload = self.out.0.len() - source;
+        if payload > u32::MAX as usize - origin || bound > u32::MAX as usize - origin - payload {
+            return Err(Error::Limit);
+        }
+        if mux.data.is_some() {
+            if self.cover_av1.is_some() {
+                return Err(Error::Invalid("only the first track can supply a cover"));
+            }
+            for c in self
+                .picture
+                .iter_mut()
+                .chain(&mut self.alpha)
+                .chain(&mut self.depth)
+            {
+                c.start = (origin + (c.start as usize - source)) as u32;
+            }
+        }
         let info = Movie {
             width: self.width,
             height: self.height,
             scale: self.scale,
             media,
             length,
+            pass,
             ctts: self.ctts,
             color: self.color,
             durations: &self.durations,
             edits: self.edits.as_ref(),
             repeat: length != pass,
+            handler,
+            master: id,
         };
-        info.track(
-            out,
-            1,
+        let mut group = vec![info.track(
+            id,
             pictures,
             &self.picture,
             Role::Picture(self.premultiplied),
-        )?;
+        )?];
         if let Some(config) = alpha {
-            info.track(out, 2, config, &self.alpha, Role::Alpha)?;
+            group.push(info.track(id + 1, config, &self.alpha, Role::Alpha)?);
         }
         if let Some(config) = depth {
-            info.track(
-                out,
-                2 + u32::from(alpha.is_some()),
-                config,
-                &self.depth,
-                Role::Depth,
-            )?;
+            group.push(info.track(id + group.len() as u32, config, &self.depth, Role::Depth)?);
         }
-        out.end(movie);
-        if out.0.len() > u32::MAX as usize {
-            return Err(Error::Limit);
+        // Commit after checking all tracks so a failed addition consumes no IDs.
+        if let Some((out, _)) = &mut mux.data {
+            out.0.try_reserve(payload).map_err(|_| Error::Limit)?;
+            out.0.extend_from_slice(&self.out.0[source..]);
+        } else {
+            mux.data = Some((self.out, self.mdat));
         }
-        if custom {
-            // Reuse the reader's exact clock, media bounds, switch and
-            // reordered input validation before releasing a custom file.
-            if av1 {
-                super::AvifTrack::parse(&self.out.0)?;
-            } else {
-                super::HeicTrack::parse(&self.out.0)?;
-            }
-        }
-        Ok(self.out.0)
+        mux.brand = Some(brand);
+        mux.validate |= custom || id != 1;
+        mux.tracks.extend(group);
+        Ok(id)
     }
 }
 
@@ -565,6 +577,9 @@ fn clock(out: &mut Writer, track: Option<u32>, scale: u32, length: u64) {
 }
 
 struct Movie<'a> {
+    master: u32,
+    handler: VisualHandler,
+    pass: u64,
     width: u16,
     height: u16,
     scale: u32,
@@ -587,24 +602,15 @@ enum Role {
 impl Movie<'_> {
     fn track(
         &self,
-        out: &mut Writer,
         id: u32,
         table: SequenceDescriptions<'_>,
         chunks: &[Chunk],
         role: Role,
-    ) -> Result<()> {
+    ) -> Result<mux::Track> {
         let (start, offsets) =
             composition_offsets(self.durations, chunks, table.configs[0], self.ctts)?;
-        let trak = out.start(b"trak");
-        let tkhd = out.start(b"tkhd");
-        clock(out, Some(id), self.scale, self.length);
-        words(out, &[0; 4]);
-        matrix(out);
-        words(
-            out,
-            &[u32::from(self.width) << 16, u32::from(self.height) << 16],
-        );
-        out.end(tkhd);
+        let mut header = mux::header(id, self.length, self.width, self.height);
+        let out = &mut header;
         let repeat = self.repeat;
         if let Some(edits) = self.edits {
             edits.write(out, start, repeat)?;
@@ -612,48 +618,33 @@ impl Movie<'_> {
             let edts = out.start(b"edts");
             let elst = out.start(b"elst");
             // Segment duration is unsigned, media_time is signed.
-            let wide = self.media >= u64::from(u32::MAX) || start > i32::MAX as u64;
+            let wide = self.pass >= u64::from(u32::MAX) || start > i32::MAX as u64;
             words(out, &[(u32::from(wide) << 24) | u32::from(repeat), 1]);
-            ticks(out, self.media, wide);
+            ticks(out, self.pass, wide);
             ticks(out, start, wide);
             out.u32(65536);
             out.end(elst);
             out.end(edts);
         }
-        if !matches!(role, Role::Picture(false)) {
-            let tref = out.start(b"tref");
-            match role {
-                Role::Picture(_) => out.leaf(b"prem", &2u32.to_be_bytes()),
-                _ => out.leaf(b"auxl", &1u32.to_be_bytes()),
-            }
-            out.end(tref);
-        }
-        let mdia = out.start(b"mdia");
-        let mdhd = out.start(b"mdhd");
-        clock(out, None, self.scale, self.media);
-        out.u32(0x55c40000); // und
-        out.end(mdhd);
-        let hdlr = out.start(b"hdlr");
-        words(out, &[0, 0]);
-        out.0
-            .extend_from_slice(if matches!(role, Role::Picture(_)) {
-                b"pict"
-            } else {
-                b"auxv"
-            });
-        out.0.extend_from_slice(&[0; 13]);
-        out.end(hdlr);
-        let minf = out.start(b"minf");
-        let vmhd = out.start(b"vmhd");
-        words(out, &[1, 0, 0]);
-        out.end(vmhd);
-        let dinf = out.start(b"dinf");
-        let dref = out.start(b"dref");
-        words(out, &[0, 1]);
-        out.leaf(b"url ", &1u32.to_be_bytes());
-        out.end(dref);
-        out.end(dinf);
-        let stbl = out.start(b"stbl");
+        let refs = match role {
+            Role::Picture(false) => vec![],
+            Role::Picture(true) => vec![SequenceReference {
+                kind: *b"prem",
+                target: self.master + 1,
+            }],
+            _ => vec![SequenceReference {
+                kind: *b"auxl",
+                target: self.master,
+            }],
+        };
+        let handler = match role {
+            Role::Picture(_) if self.handler == VisualHandler::Video => b"vide",
+            Role::Picture(_) => b"pict",
+            _ => b"auxv",
+        };
+        let mut media = Writer(Vec::new());
+        let out = &mut media;
+        let close = mux::media_header(out, handler, self.scale, self.media);
         let stsd = out.start(b"stsd");
         words(out, &[0, table.configs.len() as u32]);
         for config in table.configs {
@@ -670,10 +661,15 @@ impl Movie<'_> {
             );
         }
         sample_tables(out, chunks, table.indices);
-        for pos in [stbl, minf, mdia, trak] {
+        for pos in close {
             out.end(pos);
         }
-        Ok(())
+        Ok(mux::Track {
+            length: self.length,
+            header,
+            media,
+            refs,
+        })
     }
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {

@@ -64,7 +64,7 @@ fn read_frames(bytes: &[u8]) -> Result<(), heif_avif::DecodeError> {
 }
 ```
 
-`heif_core::AvifTrack::parse(bytes)` 显式选取唯一的 `pict` 轨。`alpha_track()`、`depth_track()` 返回关联的单色轨，`audio_track_ids()` 只报告共存音轨的 ID。每条视觉轨有独立的 AV1 参考帧。`SequenceFrame` 拥有 `image` 和可选的 `alpha`、`depth` 平面，调用方可保留或释放。
+`heif_core::AvifTrack::parse(bytes)` 选取唯一启用的 `pict` 或 `vide` 主轨。多轨文件可用 [P10.13 的按 ID 选择接口](sequence-tracks.zh-CN.md)。`alpha_track()`、`depth_track()` 返回关联的单色轨，`audio_track_ids()` 只报告共存音轨的 ID。每条视觉轨有独立的 AV1 参考帧。`SequenceFrame` 拥有 `image` 和可选的 `alpha`、`depth` 平面，调用方可保留或释放。
 
 `new` 和 `with_threads` 默认只读一轮。`with_playback(bytes, threads, max_plays)` 允许 1 至 64 个颜色解码线程，辅助轨逐个单线程解码。调用方必须给出正数轮次上限，有限轮次不会突破文件声明。每轮重置参考帧和 `index`，`pts` 按媒体刻度连续递增，`play_index` 从 0 开始。错误只报告一次。
 

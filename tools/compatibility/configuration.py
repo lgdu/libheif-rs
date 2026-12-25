@@ -11,7 +11,7 @@ from catalog import (AVIF_SEQUENCE, SEQUENCE_ENCODE, VISUAL_SEQUENCE, OVERLAY_DE
 def option_field(group, owner, name, text, origin):
     item = "crates/heif-core/src/item.rs"
     fixed = {
-        "max_sequence_frames": ("AvifTrack 和 HeicTrack 每条视觉轨的物理样本和剪辑后每轮显示帧分别限 1,000,000，循环不复制索引。max_plays 限轮数", "crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/edits.rs crates/heif-avif/src/native/sequence.rs crates/heif-heic/src/sequence.rs"),
+        "max_sequence_frames": ("SequenceMovie 每轨含元数据限 1,000,000 个样本。AvifTrack 和 HeicTrack 每条视觉轨的物理样本和剪辑后每轮显示帧分别限 1,000,000，循环不复制索引。max_plays 限轮数", "crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/edits.rs crates/heif-avif/src/native/sequence.rs crates/heif-heic/src/sequence.rs"),
         "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
@@ -60,7 +60,7 @@ def option_field(group, owner, name, text, origin):
             "keyframe_distance_max": "keyframe_interval 支持 1 至 1,000,000，默认 30。上游 0 表示未指定。同步表以真实编码器输出为准",
             "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略后仍可有独立深度轨。set_premultiplied 要求每帧有 Alpha。序列中途不可更换布局",
             "output_nclx_profile": "SequenceEncoder 透传首帧 PlanarImage.source_color 到码流和 colr，后续帧保持一致。缺独立指定并转换到输出配置",
-            "content_kind": "固定写 pict 图像序列和可选 auxv 透明轨，尚不能切换到视频轨或自动选择内容类型",
+            "content_kind": "VisualHandler 可显式写 pict 或 vide。尚未按 content_kind 自动选择插件编码调优参数",
         }
         if name in fields:
             note, evidence, check = fields[name], SEQUENCE_ENCODE, "局部验证"

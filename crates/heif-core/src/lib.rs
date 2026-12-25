@@ -38,9 +38,10 @@ pub use pair::{
     mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    Av1Entry, AvifTrack, CttsVersion, HeicTrack, HevcEntry, SequenceConfig, SequenceDescriptions,
-    SequenceEdit, SequenceEditList, SequenceFrameTiming, SequencePlays, SequenceSample,
-    SequenceTrackKind, SequenceWriter, VisualTrack,
+    Av1Entry, AvifTrack, CttsVersion, HeicTrack, HevcEntry, MetadataSample, SequenceConfig,
+    SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
+    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample, SequenceTrack,
+    SequenceTrackKind, SequenceWriter, VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

@@ -44,7 +44,7 @@ Rust 写入的 HEIC、AVIF 动画均可由 libheif 1.23.7 逐帧读回，原版�
 3. `finish` 排空两轨，核对返回的帧号和总数。`heif_core::SequenceWriter` 也可直接接收已编码、按显示顺序排列的完整访问单元及同步标记。`push_sample` 写主画面，`push_alpha` 写对应透明度，`finish` 接收 `av1C` 或 `hvcC` 记录。直接写入时由调用者保证码流和同步标记有效。
 4. 单条 `pict` 搭配可选的 `auxv`，以 `tref/auxl` 指向主轨。时长按 `stts` 表达，循环使用 `elst`，长时长使用版本 1 的时间字段。`stss` 来自实际编码结果。每条轨道最多 1,000,000 个样本，单个样本最多 256 MiB，内存文件使用 32 位偏移。
 
-本批验证非分片序列，每轨单个样本描述，画面与 Alpha 共享时基。[P10.9](sequence-composition.zh-CN.md)另支持 HEIC 的 B 帧和两种格式的独立静态封面。[P10.11](sequence-auxiliary.zh-CN.md) 已支持透明和派生图封面、预乘 Alpha 与深度轨。[P10.12](sequence-timeline.zh-CN.md) 增加变速编辑和多描述封装。倒放、音频及元数据轨、兼容 C ABI 单独跟踪。
+本批验证非分片序列，每轨单个样本描述，画面与 Alpha 共享时基。[P10.9](sequence-composition.zh-CN.md)另支持 HEIC 的 B 帧和两种格式的独立静态封面。[P10.11](sequence-auxiliary.zh-CN.md) 已支持透明和派生图封面、预乘 Alpha 与深度轨。[P10.12](sequence-timeline.zh-CN.md) 增加变速编辑和多描述封装。[P10.13](sequence-tracks.zh-CN.md) 可组合多条视觉轨和独立 URI 元数据轨。倒放、音频编解码、样本交错附加信息和兼容 C ABI 单独跟踪。
 
 ## 互读中发现的差异
 

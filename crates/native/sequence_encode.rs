@@ -334,6 +334,46 @@ impl SequenceEncoder {
     /// Drain every track, verify one display sample per input and finish
     /// the movie. An empty encoder cannot produce a valid sequence.
     pub fn finish(self) -> Result<Vec<u8>, EncodeError> {
+        let state = self.drain_tracks()?;
+        state
+            .writer
+            .finish_with_depth(
+                state.picture.config(),
+                state.alpha.as_ref().map(Track::config),
+                state.depth.as_ref().map(Track::config),
+            )
+            .map_err(container)
+    }
+
+    /// Drain this group into a multi-track movie and return its main ID.
+    /// Submit optional metadata and references before finishing the muxer.
+    pub fn finish_into(
+        self,
+        movie: &mut heif_core::SequenceMuxer,
+        handler: heif_core::VisualHandler,
+    ) -> Result<u32, EncodeError> {
+        use heif_core::SequenceDescriptions;
+        let s = self.drain_tracks()?;
+        s.writer
+            .finish_into(
+                movie,
+                handler,
+                SequenceDescriptions::single(&s.picture.config()),
+                s.alpha
+                    .as_ref()
+                    .map(Track::config)
+                    .as_ref()
+                    .map(SequenceDescriptions::single),
+                s.depth
+                    .as_ref()
+                    .map(Track::config)
+                    .as_ref()
+                    .map(SequenceDescriptions::single),
+            )
+            .map_err(container)
+    }
+
+    fn drain_tracks(self) -> Result<State, EncodeError> {
         if self.failed {
             return Err(EncodeError::Codec);
         }
@@ -345,14 +385,7 @@ impl SequenceEncoder {
         if let Some(d) = &mut state.depth {
             d.drain(&state.durations, &mut state.writer)?;
         }
-        state
-            .writer
-            .finish_with_depth(
-                state.picture.config(),
-                state.alpha.as_ref().map(Track::config),
-                state.depth.as_ref().map(Track::config),
-            )
-            .map_err(container)
+        Ok(state)
     }
 }
 

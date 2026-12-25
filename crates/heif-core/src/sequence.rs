@@ -7,14 +7,17 @@ use std::ops::Range;
 mod composition;
 mod edits;
 mod hevc;
+mod movie;
 mod packets;
 mod tracks;
 mod write;
 pub use edits::{SequenceEdit, SequenceFrameTiming};
 pub use hevc::{HeicTrack, HevcEntry};
+pub use movie::{SequenceEntry, SequenceMovie, SequenceReference, SequenceTrack};
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{
-    CttsVersion, SequenceConfig, SequenceDescriptions, SequenceEditList, SequenceWriter,
+    CttsVersion, MetadataSample, SequenceConfig, SequenceDescriptions, SequenceEditList,
+    SequenceMuxer, SequenceWriter, VisualHandler,
 };
 
 const MAX_SAMPLES: usize = 1_000_000;
@@ -53,6 +56,8 @@ pub type AvifTrack<'a> = VisualTrack<'a, Av1Entry<'a>>;
 pub struct VisualTrack<'a, Entry> {
     pub id: u32,
     pub kind: SequenceTrackKind,
+    /// Media handler (pict, vide or auxv).
+    pub handler: [u8; 4],
     /// Number of passes, including a possible partial final pass.
     pub plays: SequencePlays,
     /// Presentation length in movie ticks, including repetitions.
@@ -114,7 +119,7 @@ impl<'a> SampleEntry<'a> for Av1Entry<'a> {
 }
 
 impl<'a> AvifTrack<'a> {
-    /// Select the unique enabled `pict` track independently of the still
+    /// Select the unique enabled `pict` or `vide` track independently of the still
     /// primary. Bind synchronized alpha and depth tracks by `auxl` and
     /// `auxi`. Audio is identified but not read. Each visual track needs
     /// same-size `av01` descriptions with independent switch points.
@@ -123,32 +128,14 @@ impl<'a> AvifTrack<'a> {
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {
             return Err(Error::Unsupported("AVIF sequence brand"));
         }
-        parse_movie(file)
+        tracks::select(&SequenceMovie::parse(file)?, None)
     }
-}
 
-fn parse_movie<'a, E: SampleEntry<'a>>(file: &'a [u8]) -> Result<VisualTrack<'a, E>> {
-    let mut media = Vec::new();
-    let mut movie = None;
-    for (i, entry) in Boxes::new(file).enumerate() {
-        let b = entry?;
-        match &b.kind {
-            b"moov" => set(&mut movie, b.payload)?,
-            b"mdat" => {
-                if media.len() == 1024 {
-                    return Err(Error::Limit);
-                }
-                media.push(b.payload_offset..b.payload_offset + b.payload.len());
-            }
-            b"moof" => return Err(Error::Unsupported("fragmented sequence")),
-            b"ftyp" if i != 0 => {
-                return Err(Error::Invalid("duplicate ftyp"));
-            }
-            _ => {}
-        }
+    /// Select a track by its ID. Zero selects the first main visual track.
+    /// Also accepts non-fragmented MP4 with self-contained av01 samples.
+    pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
+        tracks::select(&SequenceMovie::parse(file)?, Some(id))
     }
-    let moov = movie.ok_or(Error::Missing("moov"))?;
-    tracks::select(file, moov, &media)
 }
 
 impl<'a, E> VisualTrack<'a, E> {
@@ -175,6 +162,11 @@ impl<'a, E> VisualTrack<'a, E> {
             self.switches[..i].last().copied().unwrap_or(0)
                 ..self.switches.get(i).copied().unwrap_or(self.samples.len()),
         )
+    }
+
+    /// An aligned thumbnail linked by thmb, if present.
+    pub fn thumbnail_track(&self) -> Option<&Self> {
+        self.thumbnail.as_deref()
     }
 
     /// The monochrome coverage track, if present.

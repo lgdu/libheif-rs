@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    Boxes, Error, Range, Reader, Result, SampleEntry, VisualTrack, clock, descriptions, full,
-    identity, index, only, optional, required, table_required, ticks,
+    Error, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, descriptions, identity, index,
+    table_required, ticks,
 };
 
 /// Track role after resolving the sample entry and track references.
@@ -29,20 +29,21 @@ pub(super) fn length(r: &mut Reader<'_>, version: u8) -> Result<u64> {
     })
 }
 
-struct Header {
-    id: u32,
-    length: u64,
-    width: u32,
-    height: u32,
+pub(super) struct Header {
+    pub(super) enabled: bool,
+    pub(super) id: u32,
+    pub(super) length: u64,
+    pub(super) width: u32,
+    pub(super) height: u32,
 }
 
-fn header(data: &[u8]) -> Result<Header> {
+pub(super) fn header(data: &[u8]) -> Result<Header> {
     let mut r = Reader(data);
     let (version, flags) = r.full(1, 7)?;
     r.take(if version == 1 { 16 } else { 8 })?;
     let id = r.uint(4)? as u32;
-    if id == 0 || flags & 1 == 0 {
-        return Err(Error::Unsupported("missing or disabled track"));
+    if id == 0 {
+        return Err(Error::Unsupported("missing track ID"));
     }
     r.take(4)?;
     let length = length(&mut r, version)?;
@@ -55,6 +56,7 @@ fn header(data: &[u8]) -> Result<Header> {
         return Err(Error::Invalid("track dimensions or duration"));
     }
     Ok(Header {
+        enabled: flags & 1 != 0,
         id,
         length,
         width: width >> 16,
@@ -64,22 +66,17 @@ fn header(data: &[u8]) -> Result<Header> {
 
 fn role(
     codec: [u8; 4],
-    refs: Option<&[u8]>,
+    master: Option<u32>,
     handler: [u8; 4],
     aux_type: Option<&[u8]>,
 ) -> Result<SequenceTrackKind> {
-    if &handler == b"pict" && refs.is_none() && aux_type.is_none() {
+    if matches!(&handler, b"pict" | b"vide") && master.is_none() && aux_type.is_none() {
         return Ok(SequenceTrackKind::Picture);
     }
     if &handler != b"auxv" {
         return Err(Error::Unsupported("picture track reference"));
     }
-    let mut target = Reader(only(
-        refs.ok_or(Error::Missing("auxiliary reference"))?,
-        b"auxl",
-    )?);
-    let master = target.uint(4)? as u32;
-    target.end()?;
+    let master = master.ok_or(Error::Missing("auxiliary reference"))?;
     match aux_type {
         Some(b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0") => {
             Ok(SequenceTrackKind::Alpha { master })
@@ -114,91 +111,60 @@ fn aligned_timing<E>(a: &VisualTrack<'_, E>, b: &VisualTrack<'_, E>) -> bool {
 }
 
 pub(super) fn select<'a, E: SampleEntry<'a>>(
-    file: &'a [u8],
-    moov: &'a [u8],
-    media: &[Range<usize>],
+    movie: &SequenceMovie<'a>,
+    requested: Option<u32>,
 ) -> Result<VisualTrack<'a, E>> {
-    let (movie_timescale, movie_duration) = clock(required(moov, b"mvhd")?, true)?;
-    let mut ids = Vec::new();
-    let mut audio_ids = Vec::new();
+    let selected = if let Some(id) = requested {
+        movie.track(id).ok_or(Error::Missing("track ID"))?
+    } else {
+        let mut main = movie.tracks().iter().filter(|t| t.primary());
+        let t = main.next().ok_or(Error::Missing("picture track"))?;
+        if main.next().is_some() {
+            return Err(Error::Unsupported("ambiguous sequence track"));
+        }
+        t
+    };
+    if !selected.enabled || !matches!(&selected.handler, b"pict" | b"vide" | b"auxv") {
+        return Err(Error::Unsupported("not an enabled visual track"));
+    }
+    let movie_timescale = movie.timescale;
+    let movie_duration = movie.duration;
+    let audio_ids = movie
+        .tracks()
+        .iter()
+        .filter(|t| &t.handler == b"soun")
+        .map(|t| t.id)
+        .collect();
     let (mut color, mut alpha, mut depth) = (None, None, None);
     let mut thumbnail = None;
-    let mut thumbnail_of = None;
-    let mut prem = None;
-    let mut longest = 0;
-    for entry in Boxes::new(moov) {
-        let b = entry?;
-        if &b.kind != b"trak" {
+    let prem = selected.target(b"prem");
+    for t in movie.tracks() {
+        let id = t.id;
+        let master = t.target(b"auxl");
+        let is_thumbnail = t.target(b"thmb") == Some(selected.id);
+        if id != selected.id && master != Some(selected.id) && !is_thumbnail {
             continue;
         }
-        if ids.len() >= 32 {
-            return Err(Error::Limit);
-        }
-        let trak = b.payload;
-        let Header {
-            id,
-            length,
-            width,
-            height,
-        } = header(required(trak, b"tkhd")?)?;
-        if ids.contains(&id) {
-            return Err(Error::Unsupported("duplicate sequence track ID"));
-        }
-        ids.push(id);
-        longest = longest.max(length);
-        let mdia = required(trak, b"mdia")?;
-        let mut handler = full(required(mdia, b"hdlr")?)?;
-        handler.take(4)?;
-        let handler_type = handler.fourcc()?;
-        handler.take(12)?;
-        match &handler_type {
-            b"soun" => {
-                // The audio track can outlast the visual track. Never use
-                // its samples or its duration to extend the picture stream.
-                if optional(trak, b"tref")?.is_some() {
-                    return Err(Error::Unsupported("audio track reference"));
-                }
-                audio_ids.push(id);
-                continue;
-            }
-            b"pict" | b"auxv" => {}
-            _ => return Err(Error::Unsupported("sequence handler")),
-        }
+        let (width, height) = (t.width, t.height);
         if width == 0 || height == 0 {
             return Err(Error::Invalid("visual track dimensions"));
         }
-        let (timescale, duration) = clock(required(mdia, b"mdhd")?, false)?;
-        let minf = required(mdia, b"minf")?;
-        let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
-        if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
-            return Err(Error::Unsupported("external media"));
-        }
-        let table = required(minf, b"stbl")?;
+        let (timescale, duration, length) = (t.timescale, t.duration, t.track_duration);
+        let (trak, table) = (t.trak, t.table);
+        t.local()?;
         let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
-        let mut refs = optional(trak, b"tref")?;
-        // prem runs from picture to Alpha, opposite to the auxl link.
-        if let (b"pict", Some(data)) = (&handler_type, refs) {
-            if optional(data, b"prem")?.is_some() {
-                let mut target = Reader(only(data, b"prem")?);
-                prem = Some(target.uint(4)? as u32);
-                target.end()?;
-                refs = None;
+        let kind = role(E::KIND, master, t.handler, desc[0].aux_type)?;
+        let slot = if id == selected.id {
+            &mut color
+        } else {
+            match kind {
+                SequenceTrackKind::Picture if is_thumbnail => &mut thumbnail,
+                SequenceTrackKind::Picture => {
+                    return Err(Error::Invalid("unexpected picture track"));
+                }
+                SequenceTrackKind::Alpha { .. } => &mut alpha,
+                SequenceTrackKind::Depth { .. } => &mut depth,
             }
-        }
-        // A burst can carry another pict track referencing the main one via
-        // thmb. Keep its index separate from synchronized decode dependencies.
-        let is_thumbnail = &E::KIND == b"hvc1" && &handler_type == b"pict" && refs.is_some();
-        if is_thumbnail {
-            let mut target = Reader(only(refs.take().unwrap(), b"thmb")?);
-            thumbnail_of = Some(target.uint(4)? as u32);
-            target.end()?;
-        }
-        let kind = role(E::KIND, refs, handler_type, desc[0].aux_type)?;
-        let slot = match kind {
-            SequenceTrackKind::Picture if is_thumbnail => &mut thumbnail,
-            SequenceTrackKind::Picture => &mut color,
-            SequenceTrackKind::Alpha { .. } => &mut alpha,
-            SequenceTrackKind::Depth { .. } => &mut depth,
         };
         if slot.is_some() {
             return Err(Error::Unsupported("ambiguous sequence track"));
@@ -209,7 +175,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         if kind != SequenceTrackKind::Picture && desc.iter().any(|d| !d.entry.monochrome()) {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let mut samples = index(file, media, table, desc.len())?;
+        let mut samples = index(movie.file, &movie.media, table, desc.len())?;
         let composition = super::composition::parse(table, E::KIND, &mut samples, duration)?;
         let initial = samples[0].description_index as usize - 1;
         desc[initial].entry.index_dependencies(table, samples.len());
@@ -237,6 +203,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         )?;
         *slot = Some(VisualTrack {
             id,
+            handler: t.handler,
             kind,
             plays,
             track_duration: length,
@@ -260,9 +227,6 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         });
     }
     let mut picture = color.ok_or(Error::Missing("picture track"))?;
-    if longest != movie_duration {
-        return Err(Error::Invalid("movie duration"));
-    }
     for aux in [&alpha, &depth].into_iter().flatten() {
         let master = match aux.kind {
             SequenceTrackKind::Alpha { master } | SequenceTrackKind::Depth { master } => master,
@@ -276,11 +240,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         }
     }
     if let Some(t) = thumbnail {
-        if thumbnail_of != Some(picture.id)
-            || t.width > picture.width
-            || t.height > picture.height
-            || !aligned_timing(&picture, &t)
-        {
+        if t.width > picture.width || t.height > picture.height || !aligned_timing(&picture, &t) {
             return Err(Error::Invalid("thumbnail reference or timing"));
         }
         picture.thumbnail = Some(Box::new(t));

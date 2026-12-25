@@ -919,7 +919,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("frame_at_pts", features["轨道和时基"].gap)
         self.assertIn("sample_index", features["原始样本"].gap)
         self.assertIn("空白区间", features["轨道引用"].gap)
-        self.assertEqual(features["元数据轨道"].implementation, "未实现")
+        self.assertEqual(features["元数据轨道"].implementation, "部分实现")
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_track_decode_next_image", "heif_image_get_duration",
                      "heif_track_get_timescale", "heif_raw_sequence_sample_get_data",
@@ -1071,6 +1071,29 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(bool(missing), r["b_pyramid"] == "1")
             if not missing:
                 self.assertEqual((r["alpha_mismatches"], r["duration_mismatches"]), ("0", "0"))
+
+    def test_sequence_track_selection_and_metadata(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用", "元数据轨道"):
+            evidence = features[name].evidence.split()
+            for item in ("docs/sequence-tracks.csv", "benchmarks/sequence/tracks.py",
+                         "crates/heif-core/src/sequence/movie.rs", "crates/heif-core/src/sequence/write/mux.rs"):
+                self.assertIn(item, evidence)
+        self.assertIn("SequenceMuxer::add_uri_track", features["元数据轨道"].gap)
+        self.assertIn("SequenceMovie::referring_tracks", features["轨道引用"].gap)
+        with (ROOT / "docs/sequence-tracks.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(r["codec"], r["writer"], r["bits"], r["handlers"]) for r in rows}
+        self.assertEqual((len(keys), len(rows)), (54, 54))
+        for k, n in (("tracks", 132), ("references", 120), ("frames", 504),
+                     ("uri_samples", 144), ("rust_seeks", 2016)):
+            self.assertEqual(sum(int(r[k]) for r in rows), n)
+        self.assertEqual(sum(r["writer"] == "ffmpeg" for r in rows), 6)
+        for r in rows:
+            self.assertEqual(r["libheif_repetitions"], "0" if r["writer"] == "ffmpeg" else "1")
+            self.assertEqual(r["rust_plays"], "1")
+            for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
+                self.assertEqual(r[key], "exact")
 
     def test_sequence_timeline_and_description_switches(self):
         features = {r.name: r for r in self.tables["features"]}

@@ -32,6 +32,7 @@ fn add_cover(
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    if args[1].starts_with("tracks-") { return tracks(args); }
     let path = &args[3];
     if args[1] == "remux" || args[1] == "flatten" {
         return remux(args);

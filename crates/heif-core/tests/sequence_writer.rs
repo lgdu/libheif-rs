@@ -471,3 +471,221 @@ fn sample_description_indices_are_one_based_and_switch_at_sync_only() {
     bytes[offset..offset + 4].copy_from_slice(&3u32.to_be_bytes());
     assert!(AvifTrack::parse(&bytes).is_err());
 }
+
+mod multi {
+    use super::*;
+    use heif_core::{
+        MetadataSample, SequenceDescriptions, SequenceMovie, SequenceMuxer, VisualHandler,
+    };
+
+    fn add(m: &mut SequenceMuxer, handler: VisualHandler, scale: u32, alpha: bool) -> u32 {
+        let mut w = SequenceWriter::new(48, 36, scale, SequencePlays::Finite(1), COLOR).unwrap();
+        w.push_sample(if alpha { b"a" } else { b"b" }, 30, true)
+            .unwrap();
+        if alpha {
+            w.push_alpha(b"mask", true).unwrap();
+            w.push_depth(b"z", true).unwrap();
+            w.set_premultiplied(true);
+        }
+        w.finish_into(
+            m,
+            handler,
+            SequenceDescriptions::single(&AV1),
+            alpha.then(|| SequenceDescriptions::single(&MONO)),
+            alpha.then(|| SequenceDescriptions::single(&MONO)),
+        )
+        .unwrap()
+    }
+    const SAMPLES: [MetadataSample<'static>; 2] = [
+        MetadataSample {
+            bytes: b"abc\0",
+            duration: 31,
+        },
+        MetadataSample {
+            bytes: b"\x00\xff",
+            duration: 100,
+        },
+    ];
+
+    #[test]
+    fn independent_clocks_and_rebased_auxiliary_ids() {
+        let mut m = SequenceMuxer::new(1000).unwrap();
+        let a = add(&mut m, VisualHandler::Picture, 1000, false);
+        let meta = m.add_uri_track("urn:test", 2000, &SAMPLES).unwrap();
+        let b = add(&mut m, VisualHandler::Video, 1500, true);
+        assert_eq!((a, meta, b), (1, 2, 3));
+        m.add_reference(meta, *b"cdsc", b).unwrap();
+        m.add_reference(a, *b"xref", meta).unwrap();
+        m.add_reference(meta, *b"cdsc", a).unwrap();
+        m.add_reference(b, *b"xref", meta).unwrap();
+        let data = m.finish().unwrap();
+        let dir = SequenceMovie::parse(&data).unwrap();
+        assert_eq!((dir.duration, dir.timescale), (66, 1000));
+        assert_eq!(dir.tracks().len(), 5);
+        assert_eq!(dir.track(0).unwrap().id, a);
+        assert!(dir.track(6).is_none());
+        let t = dir.track(meta).unwrap();
+        assert_eq!((t.handler, t.duration, t.timescale), (*b"meta", 131, 2000));
+        assert!(t.entry(0).is_none());
+        assert_eq!(t.entry(1).unwrap().uri, Some("urn:test"));
+        assert_eq!(t.targets(*b"cdsc").collect::<Vec<_>>(), [b, a]);
+        assert_eq!(
+            dir.referring_tracks(meta, *b"xref").collect::<Vec<_>>(),
+            [a, b]
+        );
+        let packets = dir.samples(meta).unwrap();
+        assert_eq!((packets[1].dts, packets[1].bytes), (31, SAMPLES[1].bytes));
+        assert_eq!(dir.samples(0).unwrap()[0].bytes, b"b");
+        assert!(dir.samples(9).is_err());
+        assert!(AvifTrack::parse(&data).is_err());
+        assert!(AvifTrack::parse_track(&data, meta).is_err());
+        assert!(
+            AvifTrack::parse_track(&data, 0)
+                .unwrap()
+                .alpha_track()
+                .is_none()
+        );
+        let t = AvifTrack::parse_track(&data, b).unwrap();
+        assert_eq!((t.handler, t.track_duration), (*b"vide", 20));
+        assert_eq!(t.samples()[0].bytes, b"a");
+        assert!(t.is_premultiplied());
+        assert_eq!(t.alpha_track().unwrap().id, 4);
+        assert_eq!(t.depth_track().unwrap().id, 5);
+        assert_eq!(
+            AvifTrack::parse_track(&data, 4).unwrap().samples()[0].bytes,
+            b"mask"
+        );
+        assert_eq!(dir.samples(5).unwrap()[0].bytes, b"z");
+    }
+
+    #[test]
+    fn invalid_additions_do_not_consume_track_ids_or_change_data() {
+        assert!(SequenceMuxer::new(0).is_err());
+        let mut m = SequenceMuxer::new(1000).unwrap();
+        assert!(m.add_uri_track("urn:a", 1000, &SAMPLES).is_err());
+        let a = add(&mut m, VisualHandler::Video, 1000, false);
+        for (uri, hz) in [("", 1000), ("urn:a\0x", 1000), ("urn:b", 0)] {
+            assert!(m.add_uri_track(uri, hz, &SAMPLES).is_err());
+        }
+        for bad in [
+            MetadataSample {
+                bytes: b"",
+                duration: 1,
+            },
+            MetadataSample {
+                bytes: b"bad",
+                duration: 0,
+            },
+        ] {
+            assert!(m.add_uri_track("urn:a", 1000, &[SAMPLES[0], bad]).is_err());
+        }
+        let meta = m.add_uri_track("urn:b", 1000, &SAMPLES).unwrap();
+        assert_eq!(meta, 2);
+        m.add_reference(meta, *b"cdsc", a).unwrap();
+        for (src, dest) in [(0, a), (a, 0), (a, a), (3, a), (meta, 4), (meta, a)] {
+            assert!(m.add_reference(src, *b"cdsc", dest).is_err());
+        }
+        let data = m.finish().unwrap();
+        assert_eq!(AvifTrack::parse(&data).unwrap().handler, *b"vide");
+        assert_eq!(
+            SequenceMovie::parse(&data)
+                .unwrap()
+                .samples(meta)
+                .unwrap()
+                .len(),
+            2
+        );
+        let mut bad = data.clone();
+        let p = bad.windows(5).position(|b| b == b"urn:b").unwrap();
+        bad[p + 5] = b'!';
+        assert!(SequenceMovie::parse(&bad).is_err());
+        for dest in [0u32, 2, 8] {
+            let mut bad = data.clone();
+            let p = bad.windows(4).position(|b| b == b"cdsc").unwrap() + 4;
+            bad[p..p + 4].copy_from_slice(&dest.to_be_bytes());
+            assert!(SequenceMovie::parse(&bad).is_err());
+        }
+        // The movie directory never resolves a payload. A bad metadata offset
+        // fails at access time and cannot read a byte from the movie header.
+        let mut bad = data;
+        let p = bad.windows(4).rposition(|b| b == b"stco").unwrap() + 12;
+        bad[p..p + 4].fill(0);
+        let dir = SequenceMovie::parse(&bad).unwrap();
+        assert!(dir.samples(meta).is_err());
+        assert_eq!(dir.samples(a).unwrap()[0].bytes, b"b");
+    }
+
+    #[test]
+    fn disabled_tracks_stay_listed_and_external_payloads_are_never_read() {
+        let mut m = SequenceMuxer::new(1000).unwrap();
+        let a = add(&mut m, VisualHandler::Picture, 1000, false);
+        let b = add(&mut m, VisualHandler::Video, 1000, false);
+        let md = m.add_uri_track("urn:test", 2000, &SAMPLES).unwrap();
+        let mut data = m.finish().unwrap();
+        let h = data.windows(4).position(|x| x == b"tkhd").unwrap();
+        data[h + 7] &= !1;
+        let dir = SequenceMovie::parse(&data).unwrap();
+        assert!(!dir.track(a).unwrap().enabled);
+        assert_eq!(dir.track(0).unwrap().id, b);
+        assert_eq!(AvifTrack::parse(&data).unwrap().id, b);
+        assert!(AvifTrack::parse_track(&data, a).is_err());
+        let url = data.windows(4).rposition(|x| x == b"url ").unwrap();
+        data[url + 7] = 0;
+        let dir = SequenceMovie::parse(&data).unwrap();
+        assert_eq!(
+            dir.track(md).unwrap().entry(1).unwrap().uri,
+            Some("urn:test")
+        );
+        assert!(dir.samples(md).is_err());
+        assert_eq!(dir.samples(b).unwrap()[0].bytes, b"b");
+    }
+
+    #[test]
+    fn reserve_auxiliary_semantics_and_bind_thumbnails() {
+        for kind in [*b"prem", *b"auxl", *b"thmb"] {
+            let mut m = SequenceMuxer::new(1000).unwrap();
+            let a = add(&mut m, VisualHandler::Picture, 1000, false);
+            let b = add(&mut m, VisualHandler::Picture, 1000, false);
+            m.add_reference(b, kind, a).unwrap();
+            if &kind == b"thmb" {
+                let data = m.finish().unwrap();
+                assert_eq!(
+                    AvifTrack::parse(&data)
+                        .unwrap()
+                        .thumbnail_track()
+                        .unwrap()
+                        .id,
+                    b
+                );
+                assert_eq!(AvifTrack::parse_track(&data, b).unwrap().id, b);
+            } else {
+                assert!(m.finish().is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn capacity_and_64_bit_movie_length() {
+        let mut m = SequenceMuxer::new(1000).unwrap();
+        add(&mut m, VisualHandler::Video, 1000, false);
+        for id in 2..=32 {
+            assert_eq!(
+                m.add_uri_track(
+                    "urn:wide",
+                    1,
+                    &[MetadataSample {
+                        bytes: b"x",
+                        duration: u32::MAX
+                    }]
+                )
+                .unwrap(),
+                id
+            );
+        }
+        assert!(m.add_uri_track("urn:wide", 1, &SAMPLES).is_err());
+        let data = m.finish().unwrap();
+        let dir = SequenceMovie::parse(&data).unwrap();
+        assert_eq!(dir.duration, u64::from(u32::MAX) * 1000);
+        assert_eq!(dir.samples(32).unwrap()[0].duration, u32::MAX);
+    }
+}

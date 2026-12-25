@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Movie directory. Index only the samples explicitly requested by the caller.
+use super::{
+    Boxes, Error, FileType, Range, Reader, Result, SequenceSample, clock, full, index, only,
+    optional, required, set, table_required, tracks::header,
+};
+
+pub(super) const MAX_TRACKS: usize = 32;
+pub(super) const MAX_REFS: usize = 1024;
+
+/// One directed edge of a track reference box. Targets are always real IDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SequenceReference {
+    pub kind: [u8; 4],
+    pub target: u32,
+}
+
+/// One sample description. The optional URI identifies the metadata format,
+/// never an external data source.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceEntry<'a> {
+    pub kind: [u8; 4],
+    pub uri: Option<&'a str>,
+}
+
+/// A track in file order. Track duration uses the movie clock, while
+/// `duration` and raw sample times use this track's own media clock.
+#[derive(Debug)]
+pub struct SequenceTrack<'a> {
+    pub id: u32,
+    pub handler: [u8; 4],
+    pub enabled: bool,
+    pub width: u32,
+    pub height: u32,
+    pub track_duration: u64,
+    pub timescale: u32,
+    pub duration: u64,
+    pub(super) trak: &'a [u8],
+    pub(super) table: &'a [u8],
+    references: Vec<SequenceReference>,
+    entries: Vec<SequenceEntry<'a>>,
+}
+
+impl<'a> SequenceTrack<'a> {
+    pub fn references(&self) -> &[SequenceReference] {
+        &self.references
+    }
+    /// All targets of the given FourCC, in their original order.
+    pub fn targets(&self, kind: [u8; 4]) -> impl Iterator<Item = u32> + '_ {
+        self.references
+            .iter()
+            .filter(move |r| r.kind == kind)
+            .map(|r| r.target)
+    }
+    pub fn descriptions(&self) -> &[SequenceEntry<'a>] {
+        &self.entries
+    }
+    /// Resolve a one-based stsc sample description index.
+    pub fn entry(&self, index: u32) -> Option<SequenceEntry<'a>> {
+        self.entries.get(index.checked_sub(1)? as usize).copied()
+    }
+    pub(super) fn primary(&self) -> bool {
+        self.enabled && matches!(&self.handler, b"pict" | b"vide") && self.target(b"thmb").is_none()
+    }
+    pub(super) fn target(&self, kind: &[u8; 4]) -> Option<u32> {
+        self.targets(*kind).next()
+    }
+    pub(super) fn local(&self) -> Result<()> {
+        let minf = required(required(self.trak, b"mdia")?, b"minf")?;
+        let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
+        if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
+            return Err(Error::Unsupported("external media"));
+        }
+        Ok(())
+    }
+}
+
+/// Directory of a self-contained non-fragmented movie. Enumeration does not
+/// require an installed codec, and never decodes or fetches any media.
+#[derive(Debug)]
+pub struct SequenceMovie<'a> {
+    pub timescale: u32,
+    pub duration: u64,
+    pub(super) file: &'a [u8],
+    pub(super) media: Vec<Range<usize>>,
+    tracks: Vec<SequenceTrack<'a>>,
+}
+impl<'a> SequenceMovie<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
+        let mut media = Vec::new();
+        let mut movie = None;
+        for (i, entry) in Boxes::new(file).enumerate() {
+            let b = entry?;
+            match &b.kind {
+                b"moov" => set(&mut movie, b.payload)?,
+                b"mdat" => {
+                    if media.len() == 1024 {
+                        return Err(Error::Limit);
+                    }
+                    media.push(b.payload_offset..b.payload_offset + b.payload.len());
+                }
+                b"moof" => return Err(Error::Unsupported("fragmented sequence")),
+                b"ftyp" if i != 0 => return Err(Error::Invalid("duplicate ftyp")),
+                _ => {}
+            }
+        }
+        let moov = movie.ok_or(Error::Missing("moov"))?;
+        let (timescale, duration) = clock(required(moov, b"mvhd")?, true)?;
+        let mut tracks = Vec::new();
+        for b in Boxes::new(moov) {
+            let b = b?;
+            if &b.kind != b"trak" {
+                continue;
+            }
+            if tracks.len() >= MAX_TRACKS {
+                return Err(Error::Limit);
+            }
+            let t = read_track(b.payload)?;
+            if tracks.iter().any(|old: &SequenceTrack<'_>| old.id == t.id) {
+                return Err(Error::Unsupported("duplicate sequence track ID"));
+            }
+            tracks.push(t);
+        }
+        if tracks.iter().map(|t| t.track_duration).max() != Some(duration) {
+            return Err(Error::Invalid("movie duration"));
+        }
+        let m = Self {
+            timescale,
+            duration,
+            file,
+            media,
+            tracks,
+        };
+        m.check_links()?;
+        Ok(m)
+    }
+    pub fn tracks(&self) -> &[SequenceTrack<'a>] {
+        &self.tracks
+    }
+    /// ID zero selects the first enabled main picture or video track.
+    pub fn track(&self, id: u32) -> Option<&SequenceTrack<'a>> {
+        self.tracks
+            .iter()
+            .find(|t| if id == 0 { t.primary() } else { t.id == id })
+    }
+    /// Real IDs of tracks referring to `target` with the supplied FourCC.
+    pub fn referring_tracks(&self, target: u32, kind: [u8; 4]) -> impl Iterator<Item = u32> + '_ {
+        self.tracks
+            .iter()
+            .filter(move |t| t.targets(kind).any(|id| id == target))
+            .map(|t| t.id)
+    }
+    /// Read a track's physical samples. Payloads borrow the input. Media
+    /// timestamps do not include edits, gaps or additional playback passes.
+    pub fn samples(&self, id: u32) -> Result<Vec<SequenceSample<'a>>> {
+        let t = self.track(id).ok_or(Error::Missing("track ID"))?;
+        t.local()?;
+        let mut samples = index(self.file, &self.media, t.table, t.entries.len())?;
+        let kind = t.entries[samples[0].description_index as usize - 1].kind;
+        super::composition::parse(t.table, kind, &mut samples, t.duration)?;
+        Ok(samples)
+    }
+
+    fn check_links(&self) -> Result<()> {
+        for t in &self.tracks {
+            let visual = matches!(&t.handler, b"pict" | b"vide");
+            if (&t.handler == b"auxv") != t.target(b"auxl").is_some() {
+                return Err(Error::Invalid("auxiliary track reference"));
+            }
+            for r in &t.references {
+                let dest = self
+                    .track(r.target)
+                    .ok_or(Error::Invalid("dangling track reference"))?;
+                let valid = match &r.kind {
+                    b"prem" => {
+                        visual && &dest.handler == b"auxv" && dest.target(b"auxl") == Some(t.id)
+                    }
+                    b"auxl" => matches!(&dest.handler, b"pict" | b"vide"),
+                    b"thmb" => visual && dest.primary(),
+                    _ => true,
+                };
+                if !valid
+                    || (matches!(&r.kind, b"auxl" | b"prem" | b"thmb") && t.enabled != dest.enabled)
+                {
+                    return Err(Error::Invalid("track reference role"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
+    let h = header(required(trak, b"tkhd")?)?;
+    let mdia = required(trak, b"mdia")?;
+    let mut handler = full(required(mdia, b"hdlr")?)?;
+    handler.take(4)?;
+    let code = handler.fourcc()?;
+    handler.take(12)?;
+    let handler = code;
+    let (timescale, duration) = clock(required(mdia, b"mdhd")?, false)?;
+    let table = required(required(mdia, b"minf")?, b"stbl")?;
+    let mut stsd = full(table_required(table, b"stsd")?)?;
+    let count = stsd.uint(4)?;
+    if !(1..=256).contains(&count) {
+        return Err(Error::Limit);
+    }
+    let mut entries = Vec::with_capacity(count);
+    for b in Boxes::new(stsd.0) {
+        let b = b?;
+        if entries.len() >= count {
+            return Err(Error::Invalid("sample description count"));
+        }
+        let mut data = Reader(b.payload);
+        data.take(6)?;
+        if data.uint(2)? != 1 {
+            return Err(Error::Invalid("data reference index"));
+        }
+        let uri = if &b.kind == b"urim" {
+            if &handler != b"meta" {
+                return Err(Error::Invalid("metadata handler"));
+            }
+            let bytes = full(required(data.0, b"uri ")?)?.0;
+            let bytes = bytes
+                .strip_suffix(&[0])
+                .filter(|s| !s.is_empty() && !s.contains(&0))
+                .ok_or(Error::Invalid("metadata URI"))?;
+            Some(std::str::from_utf8(bytes).map_err(|_| Error::Invalid("metadata URI"))?)
+        } else {
+            None
+        };
+        entries.push(SequenceEntry { kind: b.kind, uri });
+    }
+    if entries.len() != count {
+        return Err(Error::Invalid("sample description count"));
+    }
+    let mut references = Vec::new();
+    if let Some(tref) = optional(trak, b"tref")? {
+        for b in Boxes::new(tref) {
+            let b = b?;
+            if b.payload.is_empty()
+                || b.payload.len() % 4 != 0
+                || references
+                    .iter()
+                    .any(|r: &SequenceReference| r.kind == b.kind)
+                || (matches!(&b.kind, b"prem" | b"auxl" | b"thmb") && b.payload.len() != 4)
+            {
+                return Err(Error::Invalid("track reference list"));
+            }
+            let mut ids = Reader(b.payload);
+            while !ids.0.is_empty() {
+                if references.len() >= MAX_REFS {
+                    return Err(Error::Limit);
+                }
+                let target = ids.uint(4)? as u32;
+                let edge = SequenceReference {
+                    kind: b.kind,
+                    target,
+                };
+                if target == 0 || target == h.id || references.contains(&edge) {
+                    return Err(Error::Invalid("track reference target"));
+                }
+                references.push(edge);
+            }
+        }
+    }
+    Ok(SequenceTrack {
+        id: h.id,
+        handler,
+        enabled: h.enabled,
+        width: h.width,
+        height: h.height,
+        track_duration: h.length,
+        timescale,
+        duration,
+        trak,
+        table,
+        references,
+        entries,
+    })
+}

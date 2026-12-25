@@ -137,12 +137,12 @@ static void read_cover(heif_context* ctx, bool av1, const char* path, int depth)
     planes(img, depth, false, false, 128, 64);
 }
 
-static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay) {
+static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay, int selected = -1) {
     check(heif_context_read_from_file(ctx, path, nullptr));
-    auto t = own(heif_context_get_track(ctx, 0), heif_track_release);
-    if (!heif_context_has_sequence(ctx) || heif_context_number_of_sequence_tracks(ctx) != 1 + alpha ||
+    auto t = own(heif_context_get_track(ctx, selected < 0 ? 0 : selected), heif_track_release);
+    if (selected < 0 && (!heif_context_has_sequence(ctx) || heif_context_number_of_sequence_tracks(ctx) != 1 + alpha ||
         heif_track_get_track_handler_type(t.get()) != heif_track_type_image_sequence ||
-        bool(heif_track_has_alpha_channel(t.get())) != alpha)
+        bool(heif_track_has_alpha_channel(t.get())) != alpha))
         throw std::runtime_error("unexpected track layout");
     uint16_t w, h;
     check(heif_track_get_image_resolution(t.get(), &w, &h));
@@ -175,6 +175,7 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
 }
 
 #include "auxiliary.inc"
+#include "tracks.inc"
 
 int main(int argc, char** argv) try {
     if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
@@ -187,7 +188,13 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if (argc == 9 && (std::string(argv[1]) == "aux-read" || std::string(argv[1]) == "aux-write" || std::string(argv[1]) == "aux-ctu"))
+        if (argc == 7 && std::string(argv[1]) == "tracks-write")
+            write_tracks(ctx.get(),av1,argv[3],depth,std::stoi(argv[5]));
+        else if (argc == 5 && std::string(argv[1]) == "tracks-read")
+            read_tracks(ctx.get(),argv[3]);
+        else if (argc == 7 && std::string(argv[1]) == "tracks-decode")
+            decode(ctx.get(),av1,argv[3],depth,false,std::stoi(argv[6]),0,std::stoi(argv[5]));
+        else if (argc == 9 && (std::string(argv[1]) == "aux-read" || std::string(argv[1]) == "aux-write" || std::string(argv[1]) == "aux-ctu"))
             auxiliary(ctx.get(), av1, argv, depth, std::stoi(argv[5]), std::stoi(argv[6]));
         else if (argc == 5 && std::string(argv[1]) == "cover")
             read_cover(ctx.get(), av1, argv[3], depth);

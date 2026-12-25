@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::{Chunk, Writer, clock, matrix, sample_tables, timing_runs, words};
+use crate::sequence::{
+    Error, MAX_PACKET, MAX_SAMPLES, Result, SequenceMovie, SequenceReference,
+    movie::{MAX_REFS, MAX_TRACKS},
+};
+
+/// Handler for the main member of a visual group. The associated Alpha
+/// and depth tracks retain their own auxiliary handlers and track IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualHandler {
+    Picture,
+    Video,
+}
+
+/// A URI metadata sample. The duration is in the metadata track's own clock.
+/// Data can contain arbitrary bytes, including embedded zeros.
+#[derive(Clone, Copy, Debug)]
+pub struct MetadataSample<'a> {
+    pub bytes: &'a [u8],
+    pub duration: u32,
+}
+
+/// Combine one or more visual groups with timed metadata. Add the first
+/// visual group with SequenceWriter::finish_into or SequenceEncoder::finish_into.
+/// Only that group may provide a still cover. All groups share a codec.
+pub struct SequenceMuxer {
+    pub(super) scale: u32,
+    pub(super) data: Option<(Writer, usize)>,
+    pub(super) tracks: Vec<Track>,
+    pub(super) brand: Option<[u8; 4]>,
+    pub(super) validate: bool,
+}
+
+// Hold only track boxes until finish. References can be added in either
+// direction after the track IDs are known. No media offsets move at finish.
+pub(super) struct Track {
+    pub length: u64,
+    pub header: Writer,
+    pub media: Writer,
+    pub refs: Vec<SequenceReference>,
+}
+
+pub(super) fn header(id: u32, length: u64, width: u16, height: u16) -> Writer {
+    let mut out = Writer(Vec::new());
+    let tkhd = out.start(b"tkhd");
+    clock(&mut out, Some(id), 0, length);
+    words(&mut out, &[0; 4]);
+    matrix(&mut out);
+    words(&mut out, &[u32::from(width) << 16, u32::from(height) << 16]);
+    out.end(tkhd);
+    out
+}
+
+pub(super) fn media_header(
+    out: &mut Writer,
+    handler: &[u8; 4],
+    scale: u32,
+    duration: u64,
+) -> [usize; 3] {
+    let mdia = out.start(b"mdia");
+    let mdhd = out.start(b"mdhd");
+    clock(out, None, scale, duration);
+    out.u32(0x55c40000);
+    out.end(mdhd);
+    let hdlr = out.start(b"hdlr");
+    words(out, &[0, 0]);
+    out.0.extend_from_slice(handler);
+    out.0.extend_from_slice(&[0; 13]);
+    out.end(hdlr);
+    let minf = out.start(b"minf");
+    if handler == b"meta" {
+        out.leaf(b"nmhd", &[0; 4]);
+    } else {
+        let vmhd = out.start(b"vmhd");
+        words(out, &[1, 0, 0]);
+        out.end(vmhd);
+    }
+    let dinf = out.start(b"dinf");
+    let dref = out.start(b"dref");
+    words(out, &[0, 1]);
+    out.leaf(b"url ", &1u32.to_be_bytes());
+    out.end(dref);
+    out.end(dinf);
+    [out.start(b"stbl"), minf, mdia]
+}
+
+impl SequenceMuxer {
+    pub fn new(movie_timescale: u32) -> Result<Self> {
+        if movie_timescale == 0 {
+            return Err(Error::Invalid("movie timescale"));
+        }
+        Ok(Self {
+            scale: movie_timescale,
+            data: None,
+            tracks: Vec::new(),
+            brand: None,
+            validate: false,
+        })
+    }
+
+    pub(super) fn next(&self, count: usize) -> Result<u32> {
+        if self.tracks.len() + count > MAX_TRACKS {
+            return Err(Error::Limit);
+        }
+        Ok(self.tracks.len() as u32 + 1)
+    }
+
+    pub(super) fn movie_ticks(&self, ticks: u64, scale: u32) -> Result<u64> {
+        let len = (u128::from(ticks) * u128::from(self.scale)).div_ceil(u128::from(scale));
+        if len == 0 || len >= u128::from(u64::MAX) {
+            return Err(Error::Limit);
+        }
+        Ok(len as u64)
+    }
+
+    /// Write a self-contained meta/urim track after the first visual track.
+    /// No metadata-to-frame count or duration equality is required.
+    pub fn add_uri_track(
+        &mut self,
+        uri: &str,
+        timescale: u32,
+        samples: &[MetadataSample<'_>],
+    ) -> Result<u32> {
+        let id = self.next(1)?;
+        if uri.is_empty() || uri.contains('\0') || timescale == 0 || samples.is_empty() {
+            return Err(Error::Invalid("metadata URI or timing"));
+        }
+        if uri.len() > MAX_PACKET || samples.len() > MAX_SAMPLES {
+            return Err(Error::Limit);
+        }
+        let mut durations = Vec::with_capacity(samples.len());
+        let mut chunks = Vec::with_capacity(samples.len());
+        let start = self
+            .data
+            .as_ref()
+            .map(|(data, _)| data.0.len())
+            .ok_or(Error::Missing("visual track"))?;
+        let mut end = start;
+        for s in samples {
+            if s.bytes.is_empty() || s.duration == 0 {
+                return Err(Error::Invalid("metadata sample"));
+            }
+            if s.bytes.len() > MAX_PACKET || s.bytes.len() > u32::MAX as usize - end {
+                return Err(Error::Limit);
+            }
+            chunks.push(Chunk {
+                start: end as u32,
+                len: s.bytes.len() as u32,
+                sync: true,
+                display: chunks.len() as u32,
+            });
+            durations.push(s.duration);
+            end += s.bytes.len();
+        }
+        let duration = durations.iter().map(|&d| u64::from(d)).sum();
+        let length = self.movie_ticks(duration, timescale)?;
+        let mut media = Writer(Vec::new());
+        let bound = 512 + uri.len() + 16 * samples.len();
+        if bound > u32::MAX as usize - end {
+            return Err(Error::Limit);
+        }
+        media.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
+        let close = media_header(&mut media, b"meta", timescale, duration);
+        let stsd = media.start(b"stsd");
+        words(&mut media, &[0, 1]);
+        let entry = media.start(b"urim");
+        words(&mut media, &[0, 1]);
+        let label = media.start(b"uri ");
+        media.u32(0);
+        media.0.extend_from_slice(uri.as_bytes());
+        media.0.push(0);
+        for pos in [label, entry, stsd] {
+            media.end(pos);
+        }
+        timing_runs(&mut media, b"stts", 0, &durations);
+        sample_tables(&mut media, &chunks, &[]);
+        for pos in close {
+            media.end(pos);
+        }
+        let (data, _) = self.data.as_mut().ok_or(Error::Missing("visual track"))?;
+        data.0.try_reserve(end - start).map_err(|_| Error::Limit)?;
+        for s in samples {
+            data.0.extend_from_slice(s.bytes);
+        }
+        self.tracks.push(Track {
+            length,
+            header: header(id, length, 0, 0),
+            media,
+            refs: Vec::new(),
+        });
+        Ok(id)
+    }
+
+    /// Add a directed reference between existing track IDs. IDs start at
+    /// one. Reserved image relationships are checked again at finalization.
+    pub fn add_reference(&mut self, from: u32, kind: [u8; 4], target: u32) -> Result<()> {
+        let valid = 1..=self.tracks.len() as u32;
+        if !valid.contains(&from) || !valid.contains(&target) || from == target {
+            return Err(Error::Invalid("track ID"));
+        }
+        let refs = &mut self.tracks[from as usize - 1].refs;
+        let edge = SequenceReference { kind, target };
+        if refs.len() >= MAX_REFS {
+            return Err(Error::Limit);
+        }
+        if refs.contains(&edge) {
+            return Err(Error::Invalid("duplicate track reference"));
+        }
+        refs.push(edge);
+        self.validate = true;
+        Ok(())
+    }
+
+    /// Write the movie header using the longest track, including metadata.
+    pub fn finish(self) -> Result<Vec<u8>> {
+        let (mut out, mdat) = self.data.ok_or(Error::Missing("visual track"))?;
+        let brand = self.brand.ok_or(Error::Missing("sequence brand"))?;
+        out.0[8..12].copy_from_slice(&brand);
+        out.0[24..28].copy_from_slice(&brand);
+        out.end(mdat);
+        let mut bytes = 128u64;
+        for t in &self.tracks {
+            bytes +=
+                16 + t.header.0.len() as u64 + t.media.0.len() as u64 + 12 * t.refs.len() as u64;
+        }
+        if bytes > u64::from(u32::MAX) - out.0.len() as u64 {
+            return Err(Error::Limit);
+        }
+        out.0
+            .try_reserve_exact(bytes as usize)
+            .map_err(|_| Error::Limit)?;
+        let movie = out.start(b"moov");
+        let mvhd = out.start(b"mvhd");
+        let length = self
+            .tracks
+            .iter()
+            .map(|t| t.length)
+            .max()
+            .ok_or(Error::Missing("tracks"))?;
+        clock(&mut out, None, self.scale, length);
+        words(&mut out, &[65536, 1 << 24, 0, 0]);
+        matrix(&mut out);
+        words(&mut out, &[0, 0, 0, 0, 0, 0, self.tracks.len() as u32 + 1]);
+        out.end(mvhd);
+        for mut t in self.tracks {
+            let trak = out.start(b"trak");
+            out.0.extend_from_slice(&t.header.0);
+            if !t.refs.is_empty() {
+                let tref = out.start(b"tref");
+                t.refs.sort_by_key(|edge| edge.kind);
+                for group in t.refs.chunk_by(|a, b| a.kind == b.kind) {
+                    let pos = out.start(&group[0].kind);
+                    for edge in group {
+                        out.u32(edge.target);
+                    }
+                    out.end(pos);
+                }
+                out.end(tref);
+            }
+            out.0.extend_from_slice(&t.media.0);
+            out.end(trak);
+        }
+        out.end(movie);
+        if self.validate {
+            let dir = SequenceMovie::parse(&out.0)?;
+            for t in dir.tracks().iter().filter(|t| t.primary()) {
+                if &brand == b"avis" {
+                    crate::sequence::tracks::select::<super::Av1Entry<'_>>(&dir, Some(t.id))?;
+                } else {
+                    crate::sequence::tracks::select::<super::HevcEntry<'_>>(&dir, Some(t.id))?;
+                }
+            }
+        }
+        Ok(out.0)
+    }
+}

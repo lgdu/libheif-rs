@@ -190,7 +190,7 @@ fn malformed_or_ambiguous_sample_entries_are_rejected() {
         (b"hvc1", b"hev1"),
         (b"hvcC", b"av1C"),
         (b"stss", b"ctts"),
-        (b"pict", b"vide"),
+        (b"pict", b"junk"),
     ] {
         let mut file = original.clone();
         change(&mut file, from, to);
