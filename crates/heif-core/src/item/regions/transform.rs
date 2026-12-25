@@ -27,6 +27,63 @@ pub struct RegionTransform {
 }
 
 impl RegionTransform {
+    pub(crate) fn camera_operations(
+        size: Size,
+        operations: &[crate::GridTransform],
+    ) -> Result<Self> {
+        use crate::GridTransform::*;
+        let mut props = Properties {
+            size,
+            ..Default::default()
+        };
+        let mut rect = None;
+        let (mut w, mut h) = size;
+        if operations.len() > 3 || w == 0 || h == 0 {
+            return Err(Error::Invalid("camera geometry"));
+        }
+        for op in operations {
+            let orientation = match *op {
+                Rotate(n @ 0..=3) => {
+                    if n % 2 == 1 {
+                        (w, h) = (h, w);
+                    }
+                    Orientation::Rotate(n)
+                }
+                Mirror(n @ 0..=1) => Orientation::Mirror(n),
+                Crop { .. } | CleanAperture(_) if rect.is_none() => {
+                    let (x, y, cw, ch) = match *op {
+                        Crop {
+                            left,
+                            top,
+                            width,
+                            height,
+                        } => (left, top, width, height),
+                        CleanAperture(data) => crate::grid_crop(w, h, &data)?,
+                        _ => unreachable!(),
+                    };
+                    if cw == 0 || ch == 0 || cw > w || ch > h || x > w - cw || y > h - ch {
+                        return Err(Error::Invalid("camera crop"));
+                    }
+                    rect = Some((i64::from(x), i64::from(y), cw, ch));
+                    props.ops.crop_index = props.ops.orientation.len();
+                    (w, h) = (cw, ch);
+                    continue;
+                }
+                _ => return Err(Error::Invalid("camera transform")),
+            };
+            if props
+                .ops
+                .orientation
+                .iter()
+                .any(|old| std::mem::discriminant(old) == std::mem::discriminant(&orientation))
+            {
+                return Err(Error::Invalid("duplicate orientation"));
+            }
+            props.ops.orientation.push(orientation);
+        }
+        props.transform_rect(size, false, rect)
+    }
+
     /// Apply to a point, corner, centre or polygon vertex.
     pub fn point(&self, (x, y): Point) -> (f64, f64) {
         let (x, y) = (f64::from(x), f64::from(y));
@@ -51,6 +108,15 @@ impl RegionTransform {
 
 impl Properties<'_> {
     fn transform(&self, reference: Size, legacy: bool) -> Result<RegionTransform> {
+        self.transform_rect(reference, legacy, None)
+    }
+
+    fn transform_rect(
+        &self,
+        reference: Size,
+        legacy: bool,
+        rect: Option<(i64, i64, u32, u32)>,
+    ) -> Result<RegionTransform> {
         if reference.0 == 0 || reference.1 == 0 {
             return Err(Error::Invalid("region reference size"));
         }
@@ -59,8 +125,11 @@ impl Properties<'_> {
         let mut y = [0., f64::from(h) / f64::from(reference.1), 0.];
         let flip = |v: [f64; 3], n: u32| [-v[0], -v[1], f64::from(n - 1) - v[2]];
         for i in 0..=self.ops.orientation.len() {
-            if let Some(clap) = self.crop.filter(|_| i == self.ops.crop_index) {
-                let (left, top, cw, ch) = region_crop(w, h, clap, !legacy)?;
+            if i == self.ops.crop_index && (self.crop.is_some() || rect.is_some()) {
+                let (left, top, cw, ch) = match rect {
+                    Some(r) => r,
+                    None => region_crop(w, h, self.crop.unwrap(), !legacy)?,
+                };
                 x[2] -= left as f64;
                 y[2] -= top as f64;
                 (w, h) = (cw, ch);
@@ -146,6 +215,15 @@ impl<'a> ImageIndex<'a> {
             return Err(Error::Missing("region target dimensions"));
         }
         Ok(props)
+    }
+
+    /// Use only this item's own cmin, ispe and ordered clap/irot/imir properties.
+    pub fn camera_projection(&self, id: u32) -> Result<Option<crate::CameraProjection>> {
+        let Some(cam) = self.camera_intrinsics(id)? else {
+            return Ok(None);
+        };
+        let p = self.region_properties(id)?;
+        cam.projected(p.size, p.transform(p.size, false)?).map(Some)
     }
 
     /// Scale to ispe, then apply clap, imir and irot in association order.

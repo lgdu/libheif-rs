@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod import;
 mod transforms;
-pub use transforms::mux_image_with_transforms;
+pub use transforms::{mux_calibrated_image, mux_image_with_transforms};
 
 use std::collections::HashMap;
 
@@ -115,6 +115,7 @@ struct Entry<'a> {
     extras: Vec<BoxView<'a>>,
     depth_aux: Option<std::borrow::Cow<'a, [u8]>>,
     camera: Option<Vec<u8>>,
+    pose: Option<Vec<u8>>,
 }
 
 impl<'a> From<Source<'a>> for Entry<'a> {
@@ -127,6 +128,7 @@ impl<'a> From<Source<'a>> for Entry<'a> {
             extras: Vec::new(),
             depth_aux: None,
             camera: None,
+            pose: None,
         }
     }
 }
@@ -285,6 +287,20 @@ impl<'a> ImageCollection<'a> {
         Ok(())
     }
 
+    /// Replace or remove the item's camera pose in its original world frame.
+    pub fn set_camera_extrinsics(
+        &mut self,
+        id: u32,
+        pose: Option<&crate::CameraExtrinsics>,
+    ) -> Result<()> {
+        let i = self.index(id)?;
+        let data = pose.map(crate::CameraExtrinsics::to_cmex).transpose()?;
+        let entry = &mut self.entries[i];
+        entry.extras.retain(|p| &p.kind != b"cmex");
+        entry.pose = data;
+        Ok(())
+    }
+
     fn assign(
         &mut self,
         child_id: u32,
@@ -355,7 +371,7 @@ impl<'a> ImageCollection<'a> {
         if self
             .entries
             .iter()
-            .all(|i| i.extras.is_empty() && i.camera.is_none())
+            .all(|i| i.extras.is_empty() && i.camera.is_none() && i.pose.is_none())
         {
             self.serialize::<6>()
         } else {
@@ -388,6 +404,7 @@ impl<'a> ImageCollection<'a> {
                 self.kind == *b"av01",
                 image.depth_aux.as_deref(),
                 image.camera.as_deref(),
+                image.pose.as_deref(),
             )?);
         }
         properties.finish(ftyp, &self.kind, self.primary, &refs, &images)
@@ -448,7 +465,7 @@ impl<'a> Properties<'a> {
     }
 
     fn add<const N: usize>(&mut self, entry: &Entry<'a>, av1: bool) -> Result<Image<'a, N>> {
-        self.add_calibrated(entry, av1, None, None)
+        self.add_calibrated(entry, av1, None, None, None)
     }
 
     fn add_calibrated<const N: usize>(
@@ -457,6 +474,7 @@ impl<'a> Properties<'a> {
         av1: bool,
         depth_aux: Option<&'a [u8]>,
         camera: Option<&'a [u8]>,
+        pose: Option<&'a [u8]>,
     ) -> Result<Image<'a, N>> {
         let fields = &entry.fields;
         let aux = depth_aux.or_else(|| entry.role.auxiliary(av1));
@@ -480,6 +498,9 @@ impl<'a> Properties<'a> {
         }
         if let Some(camera) = camera {
             push(self.field(*b"cmin", camera)?)?;
+        }
+        if let Some(pose) = pose {
+            push(self.field(*b"cmex", pose)?)?;
         }
         if let Some(aux) = aux {
             push(0x80 | self.field(*b"auxC", aux)?)?;

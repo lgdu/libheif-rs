@@ -7,7 +7,9 @@ use crate::{BoxView, Boxes};
 mod collection;
 mod gain;
 mod grid;
-pub use collection::{ImageCollection, mux_image_with_transforms, mux_images};
+pub use collection::{
+    ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images,
+};
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,

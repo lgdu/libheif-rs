@@ -119,7 +119,8 @@ pub use encoder::{
     encode_with_threads,
 };
 pub use heif_core::{
-    AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraIntrinsics, DepthCalibration,
+    AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
+    CameraProjection, DepthCalibration, DepthCalibrationSample, DepthCalibrationTimeline,
     DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
     SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
     SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,

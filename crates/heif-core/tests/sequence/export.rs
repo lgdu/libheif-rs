@@ -896,3 +896,124 @@ fn non_output_requires_a_visible_hevc_v1_program() {
         assert!(w.finish(config, None).is_err());
     }
 }
+
+#[test]
+fn timed_calibration_lookup_and_capped_export_use_edited_frame_clock() {
+    use heif_core::{
+        CameraExtrinsics, DepthCalibration, DepthCalibrationSample, DepthRepresentation, DepthType,
+        SequenceMovie, SequenceMuxer,
+    };
+    let mut w = writer(SequencePlays::Finite(2));
+    w.set_edits(
+        SequenceEditList::new(1000, &[edit(None, 5), edit(Some(0), 40)], Some(35)).unwrap(),
+    );
+    for i in 0..4 {
+        w.push_sample(&av1(true, i), 10, true).unwrap();
+        w.push_depth(&av1(true, i + 4), true).unwrap();
+    }
+    let mut mux = SequenceMuxer::new(1000).unwrap();
+    w.finish_into(
+        &mut mux,
+        VisualHandler::Picture,
+        SequenceDescriptions::single(&AV1),
+        None,
+        Some(SequenceDescriptions::single(&MONO)),
+    )
+    .unwrap();
+    let make = |duration, i| DepthCalibrationSample {
+        duration,
+        calibration: DepthCalibration {
+            representation: DepthRepresentation {
+                z_near: Some(1.),
+                z_far: Some(10. + f64::from(i)),
+                ..DepthRepresentation::new(DepthType::UniformZ)
+            },
+            intrinsics: None,
+        },
+        extrinsics: Some(CameraExtrinsics {
+            position: [Some(i), None, None],
+            ..Default::default()
+        }),
+    };
+    let samples = [make(2, 0), make(3, 1), make(3, 2)];
+    assert!(mux.add_depth_calibration_track(2, 0, &samples).is_err());
+    assert!(mux.add_depth_calibration_track(1, 100, &samples).is_err());
+    assert!(
+        mux.add_depth_calibration_track(2, 100, &samples[..2])
+            .is_err()
+    );
+    assert!(
+        mux.add_depth_calibration_track(2, 100, &[make(0, 0), make(8, 1)])
+            .is_err()
+    );
+    assert_eq!(
+        mux.add_depth_calibration_track(2, 100, &samples).unwrap(),
+        3
+    );
+    assert!(
+        mux.add_depth_calibration(2, &samples[0].calibration)
+            .is_err()
+    );
+    let data = mux.finish().unwrap();
+    let movie = SequenceMovie::parse(&data).unwrap();
+    assert!(movie.depth_calibration(2).is_err());
+    let times = movie.depth_calibration_timeline(2).unwrap().unwrap();
+    let t = AvifTrack::parse(&data).unwrap();
+    let d = t.depth_track().unwrap();
+    assert_eq!(times.samples(), samples);
+    assert_eq!(times.at_frame(d, 0, 1).unwrap(), Some(&samples[0]));
+    assert_eq!(times.at_frame(d, 0, 2).unwrap(), Some(&samples[1]));
+    assert_eq!(times.at_frame(d, 1, 0).unwrap(), Some(&samples[2]));
+    assert_eq!(times.at_frame(d, 1, 3).unwrap(), None);
+    assert!(times.at_frame(&t, 0, 0).is_err());
+    assert_eq!(times.at_timestamp(1799, 90000).unwrap(), Some(&samples[0]));
+    assert_eq!(times.at_timestamp(1800, 90000).unwrap(), Some(&samples[1]));
+    assert_eq!(times.at_timestamp(7200, 90000).unwrap(), None);
+    assert!(times.at_timestamp(0, 0).is_err());
+    for cap in [1, 2] {
+        let opts = PlayerExportOptions {
+            max_plays: Some(cap),
+            ..EDITED
+        };
+        let out = t.export_for_player(opts).unwrap();
+        let movie = SequenceMovie::parse(&out.bytes).unwrap();
+        let got = movie.depth_calibration_timeline(2).unwrap().unwrap();
+        if cap == 1 {
+            // 45 ms is not an integer at 100 Hz. Preserve the 20 ms cut.
+            assert_eq!(got.timescale(), 200);
+            assert_eq!(got.samples(), [make(4, 0), make(5, 1)]);
+        } else {
+            assert_eq!(got.samples(), samples);
+        }
+        let size = movie
+            .tracks()
+            .iter()
+            .flat_map(|t| movie.samples(t.id).unwrap())
+            .map(|s| s.bytes.len())
+            .sum::<usize>();
+        assert_eq!(size, out.media_bytes);
+        assert!(
+            t.export_for_player(PlayerExportOptions {
+                max_media_bytes: size - 1,
+                ..opts
+            })
+            .is_err()
+        );
+    }
+    let raw = samples[1].to_sample().unwrap();
+    for bytes in [
+        [raw.clone(), raw.clone()].concat(),
+        raw[..raw.len() - 1].to_vec(),
+    ] {
+        assert!(DepthCalibrationSample::from_sample(&bytes, 3).is_err());
+    }
+    let mut damaged = data;
+    let offset = damaged.windows(4).position(|b| b == b"cmex").unwrap();
+    damaged[offset + 4] = 1;
+    assert!(
+        SequenceMovie::parse(&damaged)
+            .unwrap()
+            .depth_calibration_timeline(2)
+            .is_err()
+    );
+}

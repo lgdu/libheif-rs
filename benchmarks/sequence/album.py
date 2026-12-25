@@ -55,27 +55,45 @@ def plane(seed, count, bits):
                                             for i in range(count)))
 
 
+def linearize(code, bits):
+    # ITU-T H.265 G-10, literal segment computation for deviations 1, 3, 7.
+    last = (1 << bits) - 1
+    knots = [(p - d, p + d) for i, d in enumerate((0, 1, 3, 7, 0))
+             for p in [last * i // 4]]
+    for (x1, y1), (x2, y2) in zip(knots, knots[1:]):
+        if x1 <= code <= x2:
+            return min(last, math.floor((code - x1) * (y2 - y1) / (x2 - x1) + y1 + 0.5))
+    raise ValueError("missing disparity segment")
+
+
 def distances(bits, kind, seed):
     # Independent reconstruction from the known source, including the ray
     # through the principal point. Synthetic baseline and infinity disparity.
-    if kind == 3:
-        return []
     limit = (1 << bits)-1
     result = []
     for x, y in ((0, 0), (32, 24), (63, 63), (41, 6)):
         code = ((y*64+x)*5 + y*3 + seed*47) & limit
+        if kind == 3:
+            code = linearize(code, bits)
         z = (16*limit/(limit+31*code), 3*limit/(limit+16*code),
-             (limit+31*code)/(2*limit))[kind]
-        v = (y-24)/(80 if kind == 2 else 48)
-        u = (x-32+v*(0.125 if kind == 2 else 0))/48
+             (limit+31*code)/(2*limit), 3*limit/(limit+16*code))[kind]
+        v = (y-24)/(80 if kind >= 2 else 48)
+        u = (x-32+v*(0.125 if kind >= 2 else 0))/48
         result.extend([z, math.sqrt(z*z + (v*z)**2 + (u*z)**2)])
     return result
 
 
-def check(work, root, codec, writer, bits, primary, kind):
+def timed_sample(kind, i):
+    n = 30 if i % 2 else 14
+    pose = struct.pack('>Iii3' + ('i' if n == 30 else 'h') + 'I',
+                       45 + 16 * (i % 2), i-3, 42, 0, 0, i << (n - 3), 99)
+    return calibration((kind+2+i) % 4) + struct.pack('>I4s', len(pose)+8, b'cmex') + pose
+
+
+def check(work, root, codec, writer, bits, primary, kind, timed=False):
     path = root/f'album.{codec}'
     depth = writer == 'rust'
-    args = (codec, path, bits, primary, kind, int(depth))
+    args = (codec, path, bits, primary, kind, 2 if timed else int(depth))
     raw = b''.join(plane(i, count, bits) for i, count in enumerate((6144, 12288, 6144, 4096, 4096)))
     props = b''
     if not depth:
@@ -88,11 +106,15 @@ def check(work, root, codec, writer, bits, primary, kind):
         if depth:
             movie += plane(i+30, 4096, bits)
     run(work/writer, 'album-write', *args, 1, data=raw + props + movie)
-    expected = raw + movie + (calibration((kind+2) % 4) if depth else b'')
+    expected = raw + movie
+    if timed:
+        expected += b''.join(timed_sample(kind, i) for i in range(6))
+    elif depth:
+        expected += calibration((kind+2) % 4)
     values = distances(bits, kind, 3) + distances(bits, (kind+1) % 4, 4)
     if depth:
         for i in range(6):
-            values.extend(distances(bits, (kind+2) % 4, i+30))
+            values.extend(distances(bits, (kind+2+(i if timed else 0)) % 4, i+30))
     for reader, threads in product(('rust', 'reference'), (1, 4)):
         result = run(work/reader, 'album-read', *args, threads).stdout
         if reader == 'rust':

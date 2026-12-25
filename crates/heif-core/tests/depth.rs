@@ -156,3 +156,169 @@ fn intrinsics_use_original_dimensions_and_do_not_assume_square_pixels() {
     sample.extend_from_slice(&[0; 8]);
     assert!(DepthCalibration::from_sample(&sample).is_err());
 }
+
+#[test]
+fn nonlinear_itu_g10_breakpoints_rounding_and_standard_z() {
+    let mut r = Rep {
+        d_min: Some(1.),
+        d_max: Some(256.),
+        disparity_reference_view: Some(3),
+        nonlinear_model: vec![1, 3, 7],
+        ..Rep::new(DepthType::NonuniformDisparity)
+    };
+    let s = StereoCalibration {
+        focal_length: 512.,
+        baseline: 0.25,
+        disparity_at_infinity: 0.,
+    };
+    // (x,y) breakpoints (0,0) (62,64) (124,130) (184,198) (255,255).
+    for (x, y) in [
+        (0, 0),
+        (31, 32),
+        (62, 64),
+        (93, 97),
+        (124, 130),
+        (154, 164),
+        (184, 198),
+        (255, 255),
+    ] {
+        assert_eq!(r.linear_disparity_code(x, 8), Ok(y));
+        assert_eq!(r.distance(x, 8, Some(s)), Ok(128. / f64::from(y + 1)));
+    }
+    for bits in [8, 10, 12, 16] {
+        let last = ((1u32 << bits) - 1) as u16;
+        let z = z(DepthType::UniformZ);
+        assert_eq!(z.distance_h265(0, bits, None), Ok(8.));
+        assert_eq!(z.distance_h265(last, bits, None), Ok(0.25));
+        assert_eq!(r.linear_disparity_code(last, bits), Ok(last));
+    }
+    r.nonlinear_model = vec![0; 63];
+    for x in 0..=255 {
+        assert_eq!(r.linear_disparity_code(x, 8), Ok(x));
+    }
+    for bad in [vec![], vec![0; 64], vec![1, 3, 67], vec![65536], vec![127]] {
+        r.nonlinear_model = bad;
+        assert!(r.linear_disparity_code(0, 8).is_err());
+    }
+}
+
+#[test]
+fn cmex_roundtrip_optional_zero_signed_positions_and_world_transform() {
+    use heif_core::CameraExtrinsics as Pose;
+    for large_orientation in [false, true] {
+        let p = Pose {
+            position: [Some(-10), Some(0), None],
+            quaternion_xyz: Some([0.5, -0.5, 0.5]),
+            large_orientation,
+            world_coordinate_system_id: Some(0),
+        };
+        let b = p.to_cmex().unwrap();
+        assert_eq!(Pose::from_cmex(&b), Ok(p));
+        assert_eq!(
+            p.rotation_matrix().unwrap(),
+            [0., -1., 0., 0., 0., -1., 1., 0., 0.]
+        );
+        let w = p.camera_to_world([2., 3., 4.], 0.1).unwrap();
+        assert_eq!(w, [-4., -4., 2.]);
+        assert_eq!(p.world_to_camera(w, 0.1).unwrap(), [2., 3., 4.]);
+        assert!(p.world_to_camera(w, 0.).is_err());
+        for i in 0..b.len() {
+            assert!(Pose::from_cmex(&b[..i]).is_err());
+        }
+        let mut b = b;
+        b.push(0);
+        assert!(Pose::from_cmex(&b).is_err());
+    }
+    assert_eq!(Pose::from_cmex(&[0; 4]).unwrap(), Pose::default());
+    for b in [
+        &[0, 0, 0, 64][..],
+        &[1, 0, 0, 0],
+        &[0, 0, 0, 8, 64, 0, 64, 0, 0, 0],
+    ] {
+        assert!(Pose::from_cmex(b).is_err());
+    }
+    for x in [1.1, f64::NAN, f64::INFINITY] {
+        assert!(
+            Pose {
+                quaternion_xyz: Some([x, 0., 0.]),
+                ..Default::default()
+            }
+            .to_cmex()
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn camera_projection_keeps_skew_and_inverts_crop_in_association_order() {
+    use heif_core::GridTransform::*;
+    let c = camera();
+    let crop = Crop {
+        left: 2,
+        top: 3,
+        width: 32,
+        height: 24,
+    };
+    let t = c
+        .projection((128, 48), &[crop, Rotate(1), Mirror(1)])
+        .unwrap();
+    assert_eq!(t.display_size(), (24, 32));
+    assert_eq!(t.to_display((2., 3.)), (23., 31.));
+    assert_eq!(
+        t.pixel_matrix(),
+        [0., -72., 2., -96., 0.25, -31., 0., 0., 1.]
+    );
+    assert_eq!(t.unproject((2., -31.), 4.).unwrap(), [0., 0., 4.]);
+    for n in 1..=8 {
+        let mut ops = heif_core::GridTransform::from_exif_orientation(n)
+            .unwrap()
+            .to_vec();
+        ops.push(crop);
+        let t = c.projection((128, 48), &ops).unwrap();
+        let v = (13.125, 17.25);
+        let a = t.to_original(v);
+        assert_eq!(t.to_display(a), v);
+        assert!((t.range(v, 5.).unwrap() - c.range((128, 48), a, 5.).unwrap()).abs() < 1e-12);
+    }
+    for bad in [
+        vec![Rotate(4)],
+        vec![Mirror(1), Mirror(1)],
+        vec![crop, crop],
+        vec![CleanAperture([0; 32])],
+    ] {
+        assert!(c.projection((128, 48), &bad).is_err());
+    }
+    assert!(t.unproject((f64::NAN, 0.), 4.).is_err());
+    assert!(t.unproject((1., 0.), 0.).is_err());
+}
+
+// Independent full-table implementation of G-10. Compare every entry,
+// including endpoints and halfway values, with the single-code integer path.
+#[test]
+fn nonlinear_disparity_matches_whole_lut_for_four_depths() {
+    for bits in [8, 10, 12, 16] {
+        let max = (1u32 << bits) - 1;
+        let mut lut = vec![0u16; max as usize + 1];
+        let dev = [0, 1, 3, 7, 0];
+        let node = |i: usize| {
+            let p = max * (i as u32) / 4;
+            (p - dev[i], p + dev[i])
+        };
+        for i in 0..4 {
+            let (x1, y1) = node(i);
+            let (x2, y2) = node(i + 1);
+            for x in x1..=x2 {
+                lut[x as usize] = (f64::from(y1)
+                    + f64::from((x - x1) * (y2 - y1)) / f64::from(x2 - x1))
+                .round() as u16;
+            }
+        }
+        let r = Rep {
+            nonlinear_model: vec![1, 3, 7],
+            ..Rep::new(DepthType::NonuniformDisparity)
+        };
+        for (code, value) in lut.into_iter().enumerate() {
+            assert_eq!(r.linear_disparity_code(code as u16, bits), Ok(value));
+        }
+    }
+}

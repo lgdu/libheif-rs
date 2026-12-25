@@ -2,7 +2,7 @@
 //! Movie directory. Index only the samples explicitly requested by the caller.
 use super::{
     Boxes, Error, FileType, Range, Reader, Result, SequenceSample, clock, full, index, only,
-    optional, required, set, table_required, tracks::header,
+    optional, required, set, table_optional, table_required, tracks::header,
 };
 
 pub(super) const MAX_TRACKS: usize = 32;
@@ -244,8 +244,26 @@ impl<'a> SequenceMovie<'a> {
     }
 
     /// Resolve the project-defined, fixed calibration of a depth track by
-    /// its auxiliary ID. Other metadata tracks are not interpreted.
+    /// its auxiliary ID. Refuse to silently discard updates or extrinsics.
     pub fn depth_calibration(&self, depth_id: u32) -> Result<Option<crate::DepthCalibration>> {
+        let Some(mut timeline) = self.depth_calibration_timeline(depth_id)? else {
+            return Ok(None);
+        };
+        if !timeline.fixed {
+            return Err(Error::Unsupported("use depth_calibration_timeline"));
+        }
+        Ok(timeline.samples.pop().map(|s| s.calibration))
+    }
+
+    /// Resolve either a v1 static sample or v2 timed snapshots for this
+    /// depth ID. One unedited metadata track must cover exactly its target.
+    pub fn depth_calibration_timeline(
+        &self,
+        depth_id: u32,
+    ) -> Result<Option<super::DepthCalibrationTimeline>> {
+        use super::{
+            DepthCalibrationSample, DepthCalibrationTimeline, TIMED_DEPTH_CALIBRATION_URI,
+        };
         let t = self.track(depth_id).ok_or(Error::Missing("track ID"))?;
         let track = super::tracks::select::<super::VisualEntry<'_>>(self, Some(depth_id))?;
         if !matches!(track.kind, super::SequenceTrackKind::Depth { .. }) {
@@ -254,9 +272,12 @@ impl<'a> SequenceMovie<'a> {
         let mut value = None;
         for meta in self.tracks.iter().filter(|s| {
             s.targets(*b"cdsc").any(|id| id == depth_id)
-                && s.entries
-                    .iter()
-                    .any(|e| e.uri == Some(crate::DEPTH_CALIBRATION_URI))
+                && s.entries.iter().any(|e| {
+                    matches!(
+                        e.uri,
+                        Some(crate::DEPTH_CALIBRATION_URI | TIMED_DEPTH_CALIBRATION_URI)
+                    )
+                })
         }) {
             if value.is_some()
                 || !meta.enabled
@@ -267,14 +288,46 @@ impl<'a> SequenceMovie<'a> {
                 || u128::from(meta.duration) * u128::from(self.timescale)
                     != u128::from(t.track_duration) * u128::from(meta.timescale)
                 || optional(meta.trak, b"edts")?.is_some()
+                || table_optional(meta.table, b"ctts")?.is_some()
             {
                 return Err(Error::Invalid("depth calibration track"));
             }
             let samples = self.samples(meta.id)?;
-            let [sample] = samples.as_slice() else {
+            let fixed = meta.entries[0].uri == Some(crate::DEPTH_CALIBRATION_URI);
+            if samples.is_empty() || (fixed && samples.len() != 1) {
                 return Err(Error::Invalid("depth sample count"));
+            }
+            let mut timeline = DepthCalibrationTimeline {
+                id: depth_id,
+                scale: meta.timescale,
+                fixed,
+                ends: Vec::new(),
+                samples: Vec::new(),
             };
-            value = Some(crate::DepthCalibration::from_sample(sample.bytes)?);
+            timeline
+                .ends
+                .try_reserve_exact(samples.len())
+                .map_err(|_| Error::Limit)?;
+            timeline
+                .samples
+                .try_reserve_exact(samples.len())
+                .map_err(|_| Error::Limit)?;
+            let mut budget = super::MAX_PACKET;
+            for s in samples {
+                budget = budget.checked_sub(s.bytes.len()).ok_or(Error::Limit)?;
+                let sample = if fixed {
+                    DepthCalibrationSample {
+                        calibration: crate::DepthCalibration::from_sample(s.bytes)?,
+                        duration: s.duration,
+                        extrinsics: None,
+                    }
+                } else {
+                    DepthCalibrationSample::from_sample(s.bytes, s.duration)?
+                };
+                timeline.ends.push(s.dts + u64::from(s.duration));
+                timeline.samples.push(sample);
+            }
+            value = Some(timeline);
         }
         Ok(value)
     }

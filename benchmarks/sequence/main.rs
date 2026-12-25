@@ -16,6 +16,7 @@ mod avif {
     include!("annotations.rs");
     include!("regions.rs");
     include!("album.rs");
+    include!("camera.rs");
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
@@ -38,6 +39,7 @@ mod heic {
     include!("codec.rs");
     include!("auxiliary.rs");
     include!("album.rs");
+    include!("camera.rs");
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
@@ -106,6 +108,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some("tracks-write" | "tracks-decode" | "regions-write" | "regions-read"),
                 7
             )
+            | (Some("camera-write" | "camera-read"), 7)
             | (Some("annotations-write" | "annotations-read"), 7)
             | (Some("player-read" | "player-write" | "player-fixture"), 7)
             | (Some("remux" | "flatten"), 7)

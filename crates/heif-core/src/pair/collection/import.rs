@@ -191,6 +191,7 @@ impl<'a> PropertyTable<'a> {
         Ok(Entry {
             depth_aux,
             camera: None,
+            pose: None,
             packet,
             fields,
             layout,

@@ -216,6 +216,66 @@ impl SequenceMuxer {
         depth_id: u32,
         info: &crate::DepthCalibration,
     ) -> Result<u32> {
+        let duration =
+            u32::try_from(self.calibration_length(depth_id)?).map_err(|_| Error::Limit)?;
+        let data = info.to_sample()?;
+        self.calibration_track(
+            depth_id,
+            crate::DEPTH_CALIBRATION_URI,
+            self.scale,
+            &[MetadataSample {
+                duration,
+                bytes: &data,
+            }],
+        )
+    }
+
+    /// Write v2 full snapshots on the edited depth track timeline. The
+    /// independent metadata clock must represent the target duration exactly.
+    pub fn add_depth_calibration_track(
+        &mut self,
+        depth_id: u32,
+        timescale: u32,
+        samples: &[crate::DepthCalibrationSample],
+    ) -> Result<u32> {
+        let target = self.calibration_length(depth_id)?;
+        if samples.len() > MAX_SAMPLES {
+            return Err(Error::Limit);
+        }
+        let ticks = samples.iter().map(|s| u64::from(s.duration)).sum::<u64>();
+        if timescale == 0
+            || samples.is_empty()
+            || u128::from(ticks) * u128::from(self.scale)
+                != u128::from(target) * u128::from(timescale)
+        {
+            return Err(Error::Invalid("depth calibration duration"));
+        }
+        let mut budget = MAX_PACKET;
+        let data = samples
+            .iter()
+            .map(|s| {
+                let bytes = s.to_sample()?;
+                budget = budget.checked_sub(bytes.len()).ok_or(Error::Limit)?;
+                Ok(bytes)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let refs = data
+            .iter()
+            .zip(samples)
+            .map(|(bytes, s)| MetadataSample {
+                bytes,
+                duration: s.duration,
+            })
+            .collect::<Vec<_>>();
+        self.calibration_track(
+            depth_id,
+            crate::TIMED_DEPTH_CALIBRATION_URI,
+            timescale,
+            &refs,
+        )
+    }
+
+    fn calibration_length(&self, depth_id: u32) -> Result<u64> {
         let t = depth_id
             .checked_sub(1)
             .and_then(|i| self.tracks.get(i as usize))
@@ -228,16 +288,17 @@ impl SequenceMuxer {
         {
             return Err(Error::Invalid("duplicate depth calibration"));
         }
-        let duration = u32::try_from(t.length).map_err(|_| Error::Limit)?;
-        let bytes = info.to_sample()?;
-        let id = self.add_uri_track(
-            crate::DEPTH_CALIBRATION_URI,
-            self.scale,
-            &[MetadataSample {
-                duration,
-                bytes: &bytes,
-            }],
-        )?;
+        Ok(t.length)
+    }
+
+    fn calibration_track(
+        &mut self,
+        depth_id: u32,
+        uri: &str,
+        scale: u32,
+        samples: &[MetadataSample<'_>],
+    ) -> Result<u32> {
+        let id = self.add_uri_track(uri, scale, samples)?;
         self.add_reference(id, *b"cdsc", depth_id)?;
         self.tracks[id as usize - 1].calibration_for = Some(depth_id);
         Ok(id)

@@ -37,7 +37,7 @@ pub struct StereoCalibration {
     pub disparity_at_infinity: f64,
 }
 
-/// Fixed calibration for an entire auxiliary depth track.
+/// Parameters of a static calibration or a single timed update.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DepthCalibration {
     pub representation: DepthRepresentation,
@@ -178,6 +178,62 @@ fn positive(x: f64) -> Result<f64> {
 }
 
 impl DepthRepresentation {
+    /// H.265 G-10, for a full-range nonuniform disparity sample. The signalled
+    /// values are deviations, not ordinates. Compute a single LUT entry without
+    /// allocating 2^bits entries. Validate the whole curve before returning.
+    pub fn linear_disparity_code(&self, code: u16, bits: u8) -> Result<u16> {
+        if !(1..=16).contains(&bits) || u32::from(code) >= 1u32 << bits {
+            return Err(Error::Invalid("depth code"));
+        }
+        if self.kind == DepthType::UniformDisparity {
+            return Ok(code);
+        }
+        if self.kind != DepthType::NonuniformDisparity {
+            return Err(Error::Invalid("not disparity"));
+        }
+        let n = self.nonlinear_model.len();
+        if !(1..=63).contains(&n) {
+            return Err(Error::Invalid("disparity segment count"));
+        }
+        let max = (1i64 << bits) - 1;
+        let x = i64::from(code);
+        let (mut x1, mut y1) = (0, 0);
+        let mut value = 0;
+        for (i, dev) in self.nonlinear_model.iter().copied().chain([0]).enumerate() {
+            let pos = max * (i + 1) as i64 / (n + 1) as i64;
+            let (x2, y2) = (pos - i64::from(dev), pos + i64::from(dev));
+            if dev > 65535 || x2 <= x1 {
+                return Err(Error::Invalid("ambiguous disparity curve"));
+            }
+            if x1 <= x && x <= x2 {
+                let span = x2 - x1;
+                let num = (x2 - x) * y1 + (x - x1) * y2;
+                value = ((num + span / 2) / span).clamp(0, max);
+            }
+            (x1, y1) = (x2, y2);
+        }
+        Ok(value as u16)
+    }
+
+    /// Use ITU-T H.265 (09/2023), Table G.3, including far-to-near
+    /// uniform Z. [Self::distance] retains the original near-to-far convention.
+    pub fn distance_h265(
+        &self,
+        code: u16,
+        bits: u8,
+        stereo: Option<StereoCalibration>,
+    ) -> Result<f64> {
+        let code = if self.kind == DepthType::UniformZ {
+            if !(1..=16).contains(&bits) || u32::from(code) >= 1u32 << bits {
+                return Err(Error::Invalid("depth code"));
+            }
+            ((1u32 << bits) - 1) as u16 - code
+        } else {
+            code
+        };
+        self.distance(code, bits, stereo)
+    }
+
     /// Empty value of the selected representation type.
     pub fn new(kind: DepthType) -> Self {
         Self {
@@ -192,8 +248,8 @@ impl DepthRepresentation {
     }
 
     /// Full-range code to axial Z. Uniform Z increases near to far, inverse
-    /// Z increases far to near. Uniform disparity increases from d_min to
-    /// d_max and requires rectified stereo calibration. Supply a normalized
+    /// Z increases far to near. Both disparity types map from d_min to
+    /// d_max and require rectified stereo calibration. Supply a normalized
     /// full-range code if the source uses another quantization convention.
     pub fn distance(&self, code: u16, bits: u8, stereo: Option<StereoCalibration>) -> Result<f64> {
         if !(1..=16).contains(&bits) || u32::from(code) >= (1u32 << bits) {
@@ -215,7 +271,9 @@ impl DepthRepresentation {
                     positive(((1. - t) / b + t / a).recip())
                 }
             }
-            DepthType::UniformDisparity => {
+            DepthType::UniformDisparity | DepthType::NonuniformDisparity => {
+                let t = f64::from(self.linear_disparity_code(code, bits)?)
+                    / f64::from((1u32 << bits) - 1);
                 let s = stereo.ok_or(Error::Missing("stereo calibration"))?;
                 let (a, b) = endpoints(self.d_min, self.d_max)?;
                 positive(
@@ -223,14 +281,13 @@ impl DepthRepresentation {
                         / positive((1. - t) * a + t * b - s.disparity_at_infinity)?,
                 )
             }
-            DepthType::NonuniformDisparity => {
-                Err(Error::Unsupported("nonlinear disparity conversion"))
-            }
         }
     }
 }
 
+mod camera;
 mod sei;
+pub use camera::{CameraExtrinsics, CameraProjection};
 
 /// Project-defined sample format carried by a standard URI metadata track.
 /// One auxC followed by an optional cmin, constant over the entire depth track.

@@ -24,6 +24,45 @@ pub fn mux_image_with_transforms(
     premultiplied: bool,
     transforms: &[GridTransform],
 ) -> Result<Vec<u8>> {
+    mux(
+        color_file,
+        alpha_file,
+        premultiplied,
+        transforms,
+        None,
+        None,
+    )
+}
+
+/// Copy a single compressed image with camera properties in its original
+/// coded coordinates, followed by ordered transformations. Any existing
+/// padding aperture is combined with the requested visible crop.
+pub fn mux_calibrated_image(
+    file: &[u8],
+    camera: &crate::CameraIntrinsics,
+    pose: Option<&crate::CameraExtrinsics>,
+    transforms: &[GridTransform],
+) -> Result<Vec<u8>> {
+    mux(
+        file,
+        None,
+        false,
+        transforms,
+        Some(&camera.to_cmin()?),
+        pose.map(crate::CameraExtrinsics::to_cmex)
+            .transpose()?
+            .as_deref(),
+    )
+}
+
+fn mux<'a>(
+    color_file: &'a [u8],
+    alpha_file: Option<&'a [u8]>,
+    premultiplied: bool,
+    transforms: &[GridTransform],
+    camera: Option<&'a [u8]>,
+    pose: Option<&'a [u8]>,
+) -> Result<Vec<u8>> {
     let color = Source::parse_for(color_file, true)?;
     let kind = color.kind;
     let av1 = kind == *b"av01";
@@ -66,13 +105,13 @@ pub fn mux_image_with_transforms(
         color.layout.ftyp
     };
     let mut properties = Properties::default();
-    // At most four descriptive properties and three transformations.
-    let mut add = |entry| -> Result<Image<'_, 8>> {
+    // At most six descriptive properties and three transformations.
+    let mut add = |entry| -> Result<Image<'_, 10>> {
         let mut entry: Entry<'_> = entry;
         if crop {
             entry.fields.clap = None;
         }
-        let mut image = properties.add::<8>(&entry, av1)?;
+        let mut image = properties.add_calibrated::<10>(&entry, av1, None, camera, pose)?;
         for id in chain
             .ids(&mut properties)?
             .into_iter()

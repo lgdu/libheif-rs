@@ -8,7 +8,7 @@ use super::{
 use super::{SequenceMovie, write::AudioPlan};
 
 /// Packet-preserving export of one visual group with its Alpha, depth,
-/// fixed depth calibration and independent MPEG-4 audio. No stills,
+/// static or timed depth calibration and independent MPEG-4 audio. No stills,
 /// other visual groups or unrelated timed metadata are copied.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerExportOptions {
@@ -585,9 +585,14 @@ fn export<'a, E: PlayerEntry<'a>>(
     if !t.audio_ids.is_empty() || t.depth_track().is_some() {
         let movie = SequenceMovie::parse(t.source_file)?;
         if let Some(depth) = t.depth_track() {
-            calibration = movie.depth_calibration(depth.id)?;
-            if let Some(c) = &calibration {
-                other_bytes = c.to_sample()?.len();
+            calibration = movie.depth_calibration_timeline(depth.id)?;
+            if let Some(c) = &mut calibration {
+                let end = t
+                    .presentation_duration()
+                    .checked_mul(count - 1)
+                    .and_then(|v| v.checked_add(t.pass_duration(count - 1)))
+                    .ok_or(Error::Limit)?;
+                other_bytes = c.trim(end, scale)?;
             }
         }
         if !t.audio_ids.is_empty() {
@@ -643,7 +648,7 @@ fn export<'a, E: PlayerEntry<'a>>(
         a.append(&mut mux)?;
     }
     if let Some(c) = calibration {
-        mux.add_depth_calibration(id + 1 + u32::from(alpha.is_some()), &c)?;
+        c.append(&mut mux, id + 1 + u32::from(alpha.is_some()))?;
     }
     Ok(PlayerExport {
         bytes: mux.finish()?,

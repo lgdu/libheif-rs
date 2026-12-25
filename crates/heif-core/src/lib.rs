@@ -28,8 +28,8 @@ mod writer;
 
 pub use boxes::{BoxView, Boxes, ItemError};
 pub use depth::{
-    CameraIntrinsics, DEPTH_CALIBRATION_URI, DepthCalibration, DepthRepresentation, DepthType,
-    StereoCalibration,
+    CameraExtrinsics, CameraIntrinsics, CameraProjection, DEPTH_CALIBRATION_URI, DepthCalibration,
+    DepthRepresentation, DepthType, StereoCalibration,
 };
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::regions::{MaskImage, Region, RegionItem, RegionTransform, RegionWriter};
@@ -42,19 +42,20 @@ pub use item::{
 };
 pub use pair::{
     DerivedItem, GridTransform, GridView, ImageCollection, OverlayInput, OverlayItem,
-    SequenceCover, mux_alpha, mux_collection, mux_derived, mux_derived_with_auxiliaries,
-    mux_derived_with_graphs, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms,
-    mux_image_with_transforms, mux_images, mux_iso_gain_map, mux_iso_gain_map_grid,
-    mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
+    SequenceCover, mux_alpha, mux_calibrated_image, mux_collection, mux_derived,
+    mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
+    mux_grid_with_transforms, mux_image_with_transforms, mux_images, mux_iso_gain_map,
+    mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
     mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
     AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun,
-    HeicTrack, HevcEntry, MetadataSample, MixedTrack, PlayerExport, PlayerExportOptions,
-    SampleMetadata, SequenceConfig, SequenceDescriptions, SequenceEdit, SequenceEditList,
-    SequenceEntry, SequenceFrameTiming, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter,
-    TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
+    DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry, MetadataSample,
+    MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata, SequenceConfig,
+    SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
+    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample, SequenceTrack,
+    SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI, TrackMetadata, VisualEntry,
+    VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

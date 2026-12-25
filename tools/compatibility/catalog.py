@@ -62,7 +62,7 @@ def phase_for(group, name=""):
     if group in ("decoding", "encoding", "image", "image_handle", "properties", "context",
                  "experimental", "items", "color", "components", "brands"):
         for phase, terms in [
-            ("P10", ("gimi", "sequence", "editlist")),
+            ("P10", ("gimi", "sequence", "editlist", "camera_")),
             ("P11", ("unci_", "uncC", "cmpd_")),
             ("P12", ("progress", "cancel_decoding", "strict_decoding", "autocorrect",
                      "decoder_id", "num_library_threads", "descriptor", "get_encoder",
@@ -71,7 +71,7 @@ def phase_for(group, name=""):
             ("P8", ("transform", "orientation", "overlay", "tiled_image", "pyramid", "decoding_threads")),
             ("P6", ("pixel_aspect", "chroma_location", "chroma_up", "chroma_down", "chroma_algorithm",
                     "bits_per_pixel", "preferred_decoding", "color_conversion_options")),
-            ("P9", ("camera_", "sensor_", "bayer_", "polarization_", "color_profile", "nclx",
+            ("P9", ("sensor_", "bayer_", "polarization_", "color_profile", "nclx",
                     "ambient_viewing", "white_luminance", "content_light_level", "mastering_display",
                     "hdr_to", "colr_", "raw_property", "property_raw", "user_description",
                     "property_uuid", "extended_language", "mime_item", "uri_item")),
@@ -161,6 +161,7 @@ relate("image_handle_add_region_item region_item_add_region_point region_item_ad
        "RegionWriter::add_regions 给静图添加含五类几何的 RegionItem，保留原图 ID 和码流", REGION_ITEMS)
 relate("region_item_add_region_referenced_mask region_item_add_region_inline_mask_data region_item_add_region_inline_mask",
        "RegionWriter::add_mask 与 add_regions 写入有序 mask 引用。Region::inline_mask 取高位并按声明尺寸裁剪或补零", REGION_ITEMS)
+CALIBRATION = "docs/sequence-calibration.zh-CN.md docs/sequence-calibration.csv docs/camera-projection.csv benchmarks/sequence/calibration.py benchmarks/sequence/camera.rs benchmarks/sequence/camera.inc crates/heif-core/src/depth/camera.rs crates/heif-core/src/sequence/calibration.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/pair/collection/transforms.rs crates/heif-core/src/sequence/movie.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/export.rs crates/heif-core/tests/sequence/export.rs crates/heif-core/tests/depth.rs"
 ALBUM = "docs/sequence-depth.zh-CN.md docs/sequence-depth.csv docs/sequence-depth-public.csv benchmarks/sequence/album.py benchmarks/sequence/album.rs benchmarks/sequence/album.inc crates/heif-core/src/depth.rs crates/heif-core/src/depth/sei.rs crates/heif-core/src/item/index.rs crates/heif-core/src/pair.rs crates/heif-core/src/pair/collection.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/movie.rs crates/heif-pixels/src/lib.rs crates/heif-core/tests/depth.rs crates/heif-core/tests/pair/relationships.rs crates/heif-core/tests/sequence_writer.rs"
 DYNAMIC = "docs/sequence-dynamic.zh-CN.md docs/sequence-dynamic.csv docs/sequence-dynamic-public.csv benchmarks/sequence/dynamic_public.py benchmarks/sequence/dynamic.py benchmarks/sequence/dynamic.rs benchmarks/sequence/reference.cc crates/heif-core/src/sequence/mixed.rs crates/heif-core/src/sequence/composition.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/heif-sequence/src/lib.rs crates/heif-sequence/tests/switch.rs crates/native/sequence_encode_tests.rs"
 MULTITRACK = "docs/sequence-tracks.zh-CN.md docs/sequence-tracks.csv benchmarks/sequence/tracks.py benchmarks/sequence/tracks.rs benchmarks/sequence/tracks.inc crates/heif-core/src/sequence/movie.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode_tests.rs"
@@ -183,7 +184,7 @@ relate("track_add_reference_to_track",
        "SequenceWriter::finish_with_depth 自动生成 Alpha 和深度指向主轨的 auxl，set_premultiplied 增加主轨指向 Alpha 的 prem，SequenceMuxer::add_reference 在已有轨道间按 FourCC 和 ID 指定有向引用，保留类型另校验轨道角色", SEQUENCE_ENCODE)
 relate("context_add_uri_metadata_sequence_track track_get_urim_sample_entry_uri_of_first_cluster "
        "raw_sequence_sample_alloc raw_sequence_sample_release",
-       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。add_depth_calibration 用一条 cdsc 关联深度轨，载荷为项目扩展。set_track_metadata 可独立写入交错辅助信息", MULTITRACK + " " + ALBUM + " " + SAMPLE_ANNOTATIONS)
+       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。add_depth_calibration 与 add_depth_calibration_track 用一条 cdsc 关联深度轨，固定及动态标定载荷为项目扩展。set_track_metadata 可独立写入交错辅助信息", CALIBRATION + " " + MULTITRACK + " " + ALBUM + " " + SAMPLE_ANNOTATIONS)
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
        "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 或 vide 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，MixedTrack 在独立同步点切换 av01 或 hvc1，sample_dimensions 返回当前样本的宽高，sample_entry 读取当前配置，SequenceMovie::tracks 枚举轨道并保留文件顺序，track 和 parse_track 支持指定 ID，0 选第一条启用的主视觉轨", VISUAL_TRACK)
@@ -192,7 +193,7 @@ relate("context_get_sequence_timescale context_get_sequence_duration track_get_t
 relate("track_get_number_of_repetitions",
        "SequencePlays 表示正反向编辑的总播放次数或无限循环，有限次数包括可能的部分末轮。SequenceDecoder::with_playback 还受调用方上限约束。原版对非循环 elst 返回 0 时 Rust 按一轮处理。公开 AVIF 的 2 轮、11 轮与无限循环和原版一致，FFplay 仅播放第一轮。export_for_player 可将重复样本物理展开为单轮", VISUAL_SEQUENCE + " " + PLAYERS + " " + PLAYER_EXPORT)
 relate("track_get_auxiliary_info_type track_get_auxiliary_info_type_urn track_has_alpha_channel",
-       "SequenceTrackKind 识别 auxi 的 Alpha 和深度 URN，is_premultiplied 校验 prem 目标，alpha_track 和 depth_track 返回关联轨，未暴露任意 URN。旧式 pict 辅助轨默认拒读，原版只解出颜色。AvifTrack::parse_with_legacy_alpha 通过共享首样本和 auxC 明确用途，保留原始 pict 标识。深度轨单独验证。原版在本组 vide 上不交付 Alpha。P10.21 SequenceDecoder::into_rgba8 按轨关联自动合成，深度与固定标定单独保留，单流预览另验", VISUAL_TRACK + " " + SEQUENCE_AUX + " " + PLAYERS + " " + LEGACY_ALPHA + " " + PLAYER_EXPORT)
+       "SequenceTrackKind 识别 auxi 的 Alpha 和深度 URN，is_premultiplied 校验 prem 目标，alpha_track 和 depth_track 返回关联轨，未暴露任意 URN。旧式 pict 辅助轨默认拒读，原版只解出颜色。AvifTrack::parse_with_legacy_alpha 通过共享首样本和 auxC 明确用途，保留原始 pict 标识。深度轨单独验证。原版在本组 vide 上不交付 Alpha。P10.21 SequenceDecoder::into_rgba8 按轨关联自动合成，深度与固定或动态标定单独保留，单流预览另验", VISUAL_TRACK + " " + SEQUENCE_AUX + " " + PLAYERS + " " + LEGACY_ALPHA + " " + PLAYER_EXPORT)
 relate("track_get_number_of_track_reference_types track_get_track_reference_types "
        "track_get_number_of_track_reference_of_type track_get_references_from_track track_find_referring_tracks",
        "SequenceTrackKind 记录 auxl 指向的主轨 ID，可从主轨取得对应辅助轨，nearest_sync_sample 按显示顺序查找共同同步点，HEIC 各轨可有不同的物理样本顺序。HEIC 的 thumbnail_track 单独索引一条 thmb 轨。prem 只能指向本主轨的 Alpha。SequenceTrack::references 和 targets 返回类型和目标 ID，SequenceMovie::referring_tracks 反查所有来源。旧式 AVIF 兼容入口仅接受单一 auxl 指向主轨且两条轨都与静图共享首样本的布局", VISUAL_TRACK + " " + SEQUENCE_AUX + " " + LEGACY_ALPHA)
@@ -320,13 +321,19 @@ relate("image_handle_has_depth_image image_handle_get_number_of_depth_images ima
        "ImageIndex::depth_image_id 识别 HEVC 和 MPEG-B 深度类型，每张父图至多一张。"
        "decode_depth 按父图 ID 解码原生深度平面，按自身属性顺序执行旋转、裁剪和镜像，尺寸和位深可不同，ImageIndex::depth_representation 可读取深度表示，缺 C 句柄", AUXILIARIES + " " + ALBUM)
 relate("image_handle_get_depth_image_representation_info depth_representation_info_free",
-       "ImageIndex::depth_representation 按父图 ID 查询 SEI 177。DepthRepresentation 持有非线性模型，自动释放。缺同名 C ABI", ALBUM)
+       "ImageIndex::depth_representation 按父图 ID 查询 SEI 177。DepthRepresentation 持有非线性模型，自动释放。linear_disparity_code 按 H.265 G-10 还原均匀视差。缺同名 C ABI", ALBUM + " " + CALIBRATION)
 relate("image_handle_has_camera_intrinsic_matrix image_handle_get_camera_intrinsic_matrix "
        "item_get_property_camera_intrinsic_matrix property_camera_intrinsic_matrix_get_focal_length "
        "property_camera_intrinsic_matrix_get_principal_point property_camera_intrinsic_matrix_get_skew "
        "property_camera_intrinsic_matrix_alloc property_camera_intrinsic_matrix_release "
        "property_camera_intrinsic_matrix_set_simple property_camera_intrinsic_matrix_set_full item_add_property_camera_intrinsic_matrix",
-       "ImageIndex::camera_intrinsics 返回原始 cmin。CameraIntrinsics::pixel_matrix 换算像素，set_camera_intrinsics 写简单或完整内参。未自动应用图像变换，缺 C 句柄", ALBUM)
+       "ImageIndex::camera_intrinsics 返回原始 cmin。CameraIntrinsics::pixel_matrix 换算像素，set_camera_intrinsics 写简单或完整内参。camera_projection 按属性顺序处理裁剪、镜像和旋转，返回完整显示矩阵。缺 C 句柄", ALBUM + " " + CALIBRATION)
+relate("image_handle_has_camera_extrinsic_matrix image_handle_get_camera_extrinsic_matrix "
+       "camera_extrinsic_matrix_release camera_extrinsic_matrix_get_rotation_matrix "
+       "item_get_property_camera_extrinsic_matrix property_camera_extrinsic_matrix_release "
+       "property_camera_extrinsic_matrix_get_rotation_matrix property_camera_extrinsic_matrix_get_position_vector "
+       "property_camera_extrinsic_matrix_get_world_coordinate_system_id",
+       "P10.24 ImageIndex::camera_extrinsics 返回可选的 CameraExtrinsics。cmex v0 保存各轴位置、四元数精度和世界坐标系编号，rotation_matrix 返回行主序矩阵，Rust 自动释放。缺同名 C ABI", CALIBRATION)
 relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs",
        "ImageIndex::auxiliary_images 枚举全部 auxl。可按 alpha_image_id 或 depth_image_id 排除一种，"
        "other_auxiliary_images 同时排除两者。缺通用 C 过滤参数", AUXILIARIES)
@@ -485,7 +492,8 @@ def api_row(kind, group, name, detail, source):
     if kind == "C++":
         note = "缺少原版 C++ 包装层的兼容入口"
     elif kind == "扩展声明":
-        note = "实验头文件中无导出标记" if group == "experimental" else "插件外部变量，常规构建未导出"
+        marker = "实验头文件中无导出标记" if group == "experimental" else "插件外部变量，常规构建未导出"
+        note = f"{marker}。{note}" if evidence else marker
     elif kind == "实验函数":
         note = "需单独启用实验接口并对照"
     elif kind not in ("C 函数", "C 数据"):

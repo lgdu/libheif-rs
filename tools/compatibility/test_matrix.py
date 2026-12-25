@@ -521,7 +521,7 @@ class MatrixTests(unittest.TestCase):
                                            ("8", "10", "12"), ("1", "2", "3"), kinds)))
         self.assertEqual(len(rows), 144)
         for key, n in (("visible", 432), ("depth_items", 288), ("frames", 864),
-                       ("depth_frames", 432), ("rust_seeks", 3456), ("distance_points", 2160)):
+                       ("depth_frames", 432), ("rust_seeks", 3456), ("distance_points", 2880)):
             self.assertEqual(sum(int(r[key]) for r in rows), n)
         for r in rows:
             k = kinds.index(r["item_4"])
@@ -537,6 +537,43 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sum(int(r["y_samples"]) for r in public), 1192500)
         for r in public:
             self.assertEqual((r["raw_match"], r["calibration"]), ("exact", "absent"))
+
+    def test_timed_depth_and_camera_coordinates(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("相机模型", "深度图", "序列编码", "元数据轨道", "轨道引用"):
+            self.assertIn("P10.24", features[name].gap)
+            for table in ("sequence-calibration", "camera-projection"):
+                self.assertIn("docs/" + table + ".csv", features[name].evidence.split())
+        pose_api = [r for r in self.tables["api"] if "camera_extrinsic_matrix" in r.name]
+        self.assertEqual(len(pose_api), 9)
+        for r in pose_api:
+            self.assertIn("P10.24", r.gap)
+            self.assertEqual(r.implementation, "未实现")  # no C ABI
+            if r.kind == "扩展声明":
+                self.assertIn("无导出标记", r.gap)
+        with (ROOT / "docs/sequence-calibration.csv").open() as f:
+            updates = list(csv.DictReader(f))
+        self.assertEqual(len(updates), 24)
+        self.assertEqual({(r["codec"], int(r["bits"]), int(r["offset"])) for r in updates},
+                         set(product(("avif", "heic"), (8, 10, 12), range(4))))
+        for r in updates:
+            self.assertEqual([int(r[k]) for k in ("clock", "updates", "duration", "distance_points")],
+                             [90000, 6, 16200, 32])
+            for k in ("libheif_raw", "depth_pixels", "lookup", "export"):
+                self.assertEqual(r[k], "exact")
+        with (ROOT / "docs/camera-projection.csv").open() as f:
+            poses = list(csv.DictReader(f))
+        self.assertEqual(len(poses), 144)
+        self.assertEqual({(r["codec"], r["writer"], int(r["mode"])) for r in poses},
+                         set(product(("avif", "heic"), ("rust", "reference"), range(36))))
+        self.assertEqual(sum(int(r["world_points"]) for r in poses), 390144)
+        self.assertEqual({r["precision"] for r in poses}, {"16", "32"})
+        for r in poses:
+            for k in ("raw_pose", "libheif_rotation", "pixel_map"):
+                self.assertEqual(r[k], "exact")
+            self.assertEqual(int(r["world_points"]), int(r["width"]) * int(r["height"]))
+            self.assertLess(float(r["max_abs_error"]), 1e-12)
+            self.assertEqual(r["libheif_display_matrix"], "exact" if int(r["mode"]) in (0, 4, 8) else "different")
 
     def test_grid_decode_covers_heic_colour_alpha_and_gain_maps(self):
         features = {r.name: r for r in self.tables["features"]}

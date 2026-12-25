@@ -6,6 +6,10 @@ use std::ops::Range;
 
 mod annotations;
 pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
+mod calibration;
+pub use calibration::{
+    DepthCalibrationSample, DepthCalibrationTimeline, TIMED_DEPTH_CALIBRATION_URI,
+};
 mod composition;
 mod edits;
 mod export;

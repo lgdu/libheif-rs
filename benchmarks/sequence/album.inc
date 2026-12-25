@@ -142,16 +142,21 @@ static void album_read(heif_context* ctx,bool av1,char** args,int bits) {
         check(heif_track_get_urim_sample_entry_uri_of_first_cluster(meta.get(),&uri));
         std::string label(uri);
         heif_string_release(uri);
-        if (label!="https://github.com/lgdu/libheif-rs/blob/main/docs/sequence-depth.zh-CN.md#calibration-v1")
+        bool timed=std::stoi(args[7])==2;
+        if (label!=std::string("https://github.com/lgdu/libheif-rs/blob/main/docs/sequence-depth.zh-CN.md#calibration-v")+(timed?"2":"1"))
             throw std::runtime_error("calibration URI");
-        heif_raw_sequence_sample* raw=nullptr;
-        check(heif_track_get_next_raw_sequence_sample(meta.get(),&raw));
-        auto sample=own(raw,heif_raw_sequence_sample_release);
-        size_t n=0;
-        auto* data=heif_raw_sequence_sample_get_data(raw,&n);
-        if (heif_raw_sequence_sample_get_duration(raw)!=180 || heif_track_get_timescale(meta.get())!=1000)
-            throw std::runtime_error("metadata duration");
-        std::cout.write(reinterpret_cast<const char*>(data),n);
+        const uint32_t dt[]={3600,1800,2700};
+        for (int i=0;i<(timed?6:1);++i) {
+            heif_raw_sequence_sample* raw=nullptr;
+            check(heif_track_get_next_raw_sequence_sample(meta.get(),&raw));
+            auto sample=own(raw,heif_raw_sequence_sample_release);
+            size_t n=0;
+            auto* data=heif_raw_sequence_sample_get_data(raw,&n);
+            if (heif_raw_sequence_sample_get_duration(raw)!=(timed?dt[i%3]:180u) ||
+                heif_track_get_timescale(meta.get())!=(timed?90000:1000))
+                throw std::runtime_error("metadata duration");
+            std::cout.write(reinterpret_cast<const char*>(data),n);
+        }
     }
 }
 

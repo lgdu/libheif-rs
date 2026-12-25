@@ -435,6 +435,13 @@ impl<'a> ImageIndex<'a> {
         crate::DepthRepresentation::from_aux_subtype(&payload[5 + end..])
     }
 
+    /// Read this item's own `cmex` pose without inheriting another item's properties.
+    pub fn camera_extrinsics(&self, id: u32) -> Result<Option<crate::CameraExtrinsics>> {
+        self.calibration_property(id, *b"cmex")?
+            .map(crate::CameraExtrinsics::from_cmex)
+            .transpose()
+    }
+
     /// Read this item's own camera model, never another item's intrinsics.
     /// Coordinates precede crop, rotation and mirror.
     pub fn camera_intrinsics(&self, id: u32) -> Result<Option<crate::CameraIntrinsics>> {

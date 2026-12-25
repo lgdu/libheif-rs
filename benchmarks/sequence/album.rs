@@ -37,9 +37,26 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
     let path = &args[3];
     let primary = args[5].parse::<u32>()?;
     let kind = args[6].parse::<u8>()?;
-    let depth = args[7] == "1";
+    let dynamic = args[7] == "2";
+    let depth = args[7] != "0";
     let threads = args[8].parse()?;
     let params = |j| calibration((kind + j) % 4);
+    let updates = || {
+        [40, 20, 30, 40, 20, 30]
+            .into_iter()
+            .enumerate()
+            .map(|(i, dt)| heif_core::DepthCalibrationSample {
+                duration: dt * 90,
+                calibration: params(2 + i as u8),
+                extrinsics: Some(heif_core::CameraExtrinsics {
+                    position: [Some(i as i32 - 3), None, Some(42)],
+                    quaternion_xyz: Some([0., 0., i as f64 / 8.]),
+                    large_orientation: i % 2 == 1,
+                    world_coordinate_system_id: Some(99),
+                }),
+            })
+            .collect::<Vec<_>>()
+    };
     let images = [
         (64, color),
         (128, color),
@@ -96,7 +113,11 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
         }
         let mut mux = SequenceMuxer::new(1000)?;
         assert_eq!(e.finish_into(&mut mux, VisualHandler::Picture)?, 1);
-        assert_eq!(mux.add_depth_calibration(2, &params(2))?, 3);
+        if dynamic {
+            assert_eq!(mux.add_depth_calibration_track(2, 90000, &updates())?, 3);
+        } else {
+            assert_eq!(mux.add_depth_calibration(2, &params(2))?, 3);
+        }
         std::fs::write(path, mux.finish()?)?;
         return Ok(());
     }
@@ -119,10 +140,6 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
             });
             for (x, y) in [(0, 0), (32, 24), (63, 63), (41, 6)] {
                 let d = im.depth_distance_at(x, y, &cal.representation, stereo);
-                if cal.representation.kind == DepthType::NonuniformDisparity {
-                    assert!(matches!(d, Err(heif_core::ItemError::Unsupported(_))));
-                    continue;
-                }
                 let z = d?;
                 let range = cal
                     .intrinsics
@@ -162,13 +179,35 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
     let mut d = SequenceDecoder::with_playback(&file, threads, 1)?;
     assert_eq!(d.timescale(), 1000);
     assert_eq!(movie.tracks().len(), if depth { 3 } else { 1 });
-    let timed = if depth {
+    let timed = if depth && !dynamic {
         let id = d.track().depth_track().unwrap().id;
         movie.depth_calibration(id)?
     } else {
         None
     };
-    assert_eq!(timed, depth.then(|| params(2)));
+    assert_eq!(timed, (depth && !dynamic).then(|| params(2)));
+    let timeline = if dynamic {
+        let t = movie.depth_calibration_timeline(2)?.unwrap();
+        let expected = updates();
+        assert_eq!(t.timescale(), 90000);
+        assert_eq!(t.samples(), expected);
+        for (i, s) in expected.iter().enumerate() {
+            assert_eq!(t.at_frame(d.track().depth_track().unwrap(), 0, i)?, Some(s));
+        }
+        let copied = d.track().export_for_player(Default::default())?;
+        let copy = SequenceMovie::parse(&copied.bytes)?;
+        assert_eq!(
+            copy.depth_calibration_timeline(2)?.unwrap().samples(),
+            expected
+        );
+        for (a, b) in movie.samples(3)?.iter().zip(copy.samples(3)?) {
+            assert_eq!(a.bytes, b.bytes);
+            assert_eq!(a.duration, b.duration);
+        }
+        Some(t)
+    } else {
+        None
+    };
     let frames = d.by_ref().collect::<Result<Vec<_>, _>>()?;
     assert_eq!(frames.len(), 6);
     let mut c = d.into_cursor();
@@ -178,7 +217,17 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
         out.write_all(&f.duration.to_le_bytes())?;
         out.write_all(&f.image.bytes)?;
         if let Some(z) = &f.depth {
-            measure(z, timed.as_ref().unwrap())?;
+            let cal = if let Some(t) = &timeline {
+                let s = t.at_timestamp(f.pts, 1000)?.unwrap();
+                assert_eq!(
+                    t.at_timestamp(f.pts + u64::from(f.duration) - 1, 1000)?,
+                    Some(s)
+                );
+                &s.calibration
+            } else {
+                timed.as_ref().unwrap()
+            };
+            measure(z, cal)?;
             out.write_all(&z.bytes)?;
         }
         pts += u64::from(f.duration);
@@ -189,7 +238,9 @@ fn album(args: &[String], color: Format, mono: Format) -> Result<(), Box<dyn std
         }
     }
     if depth {
-        out.write_all(movie.samples(3)?[0].bytes)?;
+        for s in movie.samples(3)? {
+            out.write_all(s.bytes)?;
+        }
     }
     out.write_all(&measurements)?;
     Ok(())

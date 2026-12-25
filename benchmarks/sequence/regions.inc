@@ -2,15 +2,7 @@
 #include <libheif/heif_regions.h>
 #include <iomanip>
 
-static void write_regions(heif_context* ctx, bool av1, const char* path, int mode) {
-    auto enc = get_encoder(ctx,av1,-1);
-    heif_image* im=nullptr;
-    check(heif_image_create(64,64,heif_colorspace_YCbCr,heif_chroma_420,&im));
-    auto photo=own(im,heif_image_release);
-    planes(im,8,false,true,64,64);
-    heif_image_handle* h=nullptr;
-    check(heif_context_encode_image(ctx,im,enc.get(),nullptr,&h));
-    auto primary=own(h,heif_image_handle_release);
+static void camera_transforms(heif_context* ctx,int mode) {
     auto prop=[&](uint32_t kind,const uint8_t* data,size_t n) {
         heif_property_id p=0;
         check(heif_item_add_raw_property(ctx,1,kind,nullptr,data,n,1,&p));
@@ -30,6 +22,18 @@ static void write_regions(heif_context* ctx, bool av1, const char* path, int mod
     };
     if(mode>=24) {mirror();rot();clap();}
     else {if(mode>=12) clap();rot();mirror();}
+}
+
+static void write_regions(heif_context* ctx, bool av1, const char* path, int mode) {
+    auto enc = get_encoder(ctx,av1,-1);
+    heif_image* im=nullptr;
+    check(heif_image_create(64,64,heif_colorspace_YCbCr,heif_chroma_420,&im));
+    auto photo=own(im,heif_image_release);
+    planes(im,8,false,true,64,64);
+    heif_image_handle* h=nullptr;
+    check(heif_context_encode_image(ctx,im,enc.get(),nullptr,&h));
+    auto primary=own(h,heif_image_handle_release);
+    camera_transforms(ctx,mode);
 
     heif_image* m=nullptr;
     check(heif_image_create(13,3,heif_colorspace_monochrome,heif_chroma_monochrome,&m));

@@ -387,8 +387,8 @@ C 结构,error,heif_error,struct heif_error,未实现,未验证,未提供兼容�
 C 字段,error,heif_error.code,heif_error_code code,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L294
 C 字段,error,heif_error.subcode,heif_suberror_code subcode,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L297
 C 字段,error,heif_error.message,const char* message,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L307
-C 结构,experimental,heif_property_camera_intrinsic_matrix,struct heif_property_camera_intrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_experimental.h#L43
-C 结构,experimental,heif_property_camera_extrinsic_matrix,struct heif_property_camera_extrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_experimental.h#L44
+C 结构,experimental,heif_property_camera_intrinsic_matrix,struct heif_property_camera_intrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_experimental.h#L43
+C 结构,experimental,heif_property_camera_extrinsic_matrix,struct heif_property_camera_extrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_experimental.h#L44
 C 结构,experimental,heif_tiled_image_parameters,struct heif_tiled_image_parameters,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_experimental.h#L120
 C 结构,experimental,heif_pyramid_layer_info,struct heif_pyramid_layer_info,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_experimental.h#L155
 C 字段,experimental,heif_pyramid_layer_info.layer_image_id,heif_item_id layer_image_id,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_experimental.h#L157
@@ -578,13 +578,13 @@ C 枚举值,properties,heif_chroma420_sample_location_05_00,heif_chroma420_sampl
 C 枚举值,properties,heif_chroma420_sample_location_00_10,heif_chroma420_sample_location = 4,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_properties.h#L426
 C 枚举值,properties,heif_chroma420_sample_location_05_10,heif_chroma420_sample_location = 5,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_properties.h#L427
 C 枚举值,properties,heif_chroma420_sample_location_00_00_01_00,heif_chroma420_sample_location = 6,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_properties.h#L430
-C 结构,properties,heif_camera_intrinsic_matrix,struct heif_camera_intrinsic_matrix,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L449
-C 字段,properties,heif_camera_intrinsic_matrix.focal_length_x,double focal_length_x,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L451
-C 字段,properties,heif_camera_intrinsic_matrix.focal_length_y,double focal_length_y,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L452
-C 字段,properties,heif_camera_intrinsic_matrix.principal_point_x,double principal_point_x,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L453
-C 字段,properties,heif_camera_intrinsic_matrix.principal_point_y,double principal_point_y,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L454
-C 字段,properties,heif_camera_intrinsic_matrix.skew,double skew,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L455
-C 结构,properties,heif_camera_extrinsic_matrix,struct heif_camera_extrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P9 → P12,libheif/api/libheif/heif_properties.h#L467
+C 结构,properties,heif_camera_intrinsic_matrix,struct heif_camera_intrinsic_matrix,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L449
+C 字段,properties,heif_camera_intrinsic_matrix.focal_length_x,double focal_length_x,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L451
+C 字段,properties,heif_camera_intrinsic_matrix.focal_length_y,double focal_length_y,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L452
+C 字段,properties,heif_camera_intrinsic_matrix.principal_point_x,double principal_point_x,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L453
+C 字段,properties,heif_camera_intrinsic_matrix.principal_point_y,double principal_point_y,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L454
+C 字段,properties,heif_camera_intrinsic_matrix.skew,double skew,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L455
+C 结构,properties,heif_camera_extrinsic_matrix,struct heif_camera_extrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_properties.h#L467
 C 结构,regions,heif_region_item,struct heif_region_item（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_regions.h#L37
 C 枚举,regions,heif_region_type,enum heif_region_type,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_regions.h#L45
 C 枚举值,regions,heif_region_type_point,heif_region_type = 0,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_regions.h#L52
