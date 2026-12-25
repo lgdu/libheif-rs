@@ -627,6 +627,15 @@ to choose its own 8-, 10- or 12-bit precision. The owned result reports
 `decode_planar_with_native_alpha_into` returns two native layouts and a flag.
 The existing single-layout reuse API adjusts coverage to the color depth.
 
+### Image and sample metadata
+
+Use `ImageIndex::text_item_ids` and `text_item` for UTF-8 captions and language tags.
+`item_metadata` returns TAI, GIMI and OMAF properties. `AnnotationWriter` updates
+self-contained stills without transcoding. For animations, use
+`SequenceMovie::track_metadata` and `SequenceMuxer::set_track_metadata` in decode
+order. Auxiliary data can be contiguous or interleaved with the media samples.
+See [examples and interoperability results](docs/annotations.zh-CN.md).
+
 ### Regions and masks
 
 Use `ImageIndex::region_item_ids(image_id)` and `region_item(id)` to read
@@ -1060,6 +1069,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[文本、TAI、GIMI、OMAF 与逐样本附加信息](docs/annotations.zh-CN.md)支持静图注释、投影和按物理样本读写的时间戳及内容 ID。40 份 HEIC / AVIF 文件由 Rust 和原版分别读回，包含 4 份 Rust 交错写入的动画。
 
 [区域与蒙版](docs/regions.zh-CN.md)覆盖五种几何、二值内联及引用蒙版。按像素映射坐标，也可选择 libheif 1.23.7 兼容计算。
 

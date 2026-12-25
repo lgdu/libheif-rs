@@ -3,6 +3,7 @@ use crate::boxes::{Reader, Result};
 use crate::{Boxes, FileType, ItemError as Error};
 use std::borrow::Cow;
 
+pub(crate) mod annotations;
 mod derived;
 mod diagnostics;
 mod embedded;
@@ -687,6 +688,7 @@ impl<'a> PrimaryItem<'a> {
         }
         let mut hdr = HdrMetadata::default();
         let mut layer_selector = false;
+        let mut projection_seen = false;
         let mut extended_pixi = None;
         associations.for_each(|p, essential| {
             if let Some(props) = grid.as_deref_mut() {
@@ -805,6 +807,20 @@ impl<'a> PrimaryItem<'a> {
                 b"irot" | b"imir" => {
                     self.has_orientation = true;
                     self.has_transform = true;
+                }
+                // libheif can mark prfr essential when set on a handle.
+                // Return the projected raster and expose its format via ImageIndex.
+                b"prfr" => {
+                    if std::mem::replace(&mut projection_seen, true) {
+                        return Err(Error::Invalid("duplicate projection"));
+                    }
+                    if matches!(
+                        annotations::OmafProjection::parse(p.payload)?,
+                        annotations::OmafProjection::Reserved(_)
+                    ) && essential
+                    {
+                        return Err(Error::Unsupported("essential projection"));
+                    }
                 }
                 _ if essential => return Err(Error::Unsupported("essential property")),
                 _ => {}

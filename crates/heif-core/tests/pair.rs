@@ -3,6 +3,8 @@ use heif_core::{
     Boxes, FileType, ImageIndex, PrimaryItem, SingleImage, mux_alpha, mux_collection, mux_thumbnail,
 };
 
+#[path = "pair/annotations.rs"]
+mod annotations;
 #[path = "pair/collection.rs"]
 mod collection;
 #[path = "pair/derived.rs"]

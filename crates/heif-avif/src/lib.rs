@@ -114,9 +114,11 @@ pub use encoder::{
     encode_with_threads,
 };
 pub use heif_core::{
-    CameraIntrinsics, DepthCalibration, DepthRepresentation, DepthType, MetadataSample,
+    AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraIntrinsics, DepthCalibration,
+    DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
     SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceTrack, StereoCalibration, VisualHandler,
+    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
+    TrackMetadata, VisualHandler,
 };
 pub use heif_pixels::{
     AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,

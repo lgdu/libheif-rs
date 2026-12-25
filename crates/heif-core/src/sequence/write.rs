@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Non-fragmented image sequences in decode order. Each access unit is
 //! a chunk so a delayed encoder can drain independently of its companion.
+mod annotations;
 mod mux;
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
@@ -696,11 +697,14 @@ impl Movie<'_> {
                 &offsets,
             );
         }
-        sample_tables(out, chunks, table.indices);
+        let stco = sample_tables(out, chunks, table.indices);
         for pos in close {
             out.end(pos);
         }
         Ok(mux::Track {
+            close,
+            stco,
+            annotations: None,
             is_depth: matches!(role, Role::Depth),
             calibration_for: None,
             length: self.length,
@@ -822,7 +826,7 @@ fn composition_offsets(
     Ok((shift as u64, offsets))
 }
 
-fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) {
+fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) -> usize {
     let n = chunks.len() as u32;
     let stsc = out.start(b"stsc");
     if indices.is_empty() {
@@ -862,4 +866,5 @@ fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) {
         }
         out.end(stss);
     }
+    stco
 }

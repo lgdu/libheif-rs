@@ -7,7 +7,12 @@ use crate::item::{
     MAX_ITEMS, MAX_PROPERTIES, children, required, unique, visit_associations, visit_locations,
 };
 use crate::writer::Writer;
-use std::collections::BTreeSet;
+use crate::{
+    ItemMetadata, TextItem,
+    annotations::terminated,
+    item::annotations::{Properties, managed},
+};
+use std::collections::{BTreeMap, BTreeSet};
 
 impl RegionItem {
     fn encode(&self, budget: usize) -> Result<(Vec<u8>, Vec<u16>)> {
@@ -107,6 +112,7 @@ impl RegionItem {
 struct Addition {
     id: u16,
     data: Vec<u8>,
+    mime: Option<String>,
     mask: Option<(u32, u32, u8)>,
     targets: Vec<u16>,
     refs: Vec<u16>,
@@ -119,6 +125,7 @@ struct Addition {
 pub struct RegionWriter<'a> {
     index: ImageIndex<'a>,
     additions: Vec<Addition>,
+    updates: BTreeMap<u32, Properties>,
     remaining: usize,
 }
 
@@ -145,6 +152,7 @@ impl<'a> RegionWriter<'a> {
         Ok(Self {
             index,
             additions: Vec::new(),
+            updates: BTreeMap::new(),
             remaining,
         })
     }
@@ -165,11 +173,68 @@ impl<'a> RegionWriter<'a> {
         Ok(id)
     }
 
+    /// Replace the TAI, GIMI and projection properties together. Shared
+    /// properties remain attached to images that were not edited.
+    pub fn set_item_metadata(&mut self, id: u32, item: &ItemMetadata) -> Result<()> {
+        self.index
+            .item(id)
+            .filter(|i| i.is_image)
+            .ok_or(Error::Missing("image"))?;
+        let props = item.encode()?;
+        let size = |p: &Properties| p.iter().map(|(_, d)| d.len()).sum::<usize>();
+        self.remaining = (self.remaining + self.updates.get(&id).map_or(0, size))
+            .checked_sub(size(&props))
+            .ok_or(Error::Limit)?;
+        self.updates.insert(id, props);
+        Ok(())
+    }
+
+    /// Share one nonempty UTF-8 annotation between one or more existing images.
+    pub fn add_text(&mut self, image_ids: &[u32], text: &TextItem) -> Result<u32> {
+        let targets = self.targets(image_ids)?;
+        let mime = &text.content_type;
+        let lang = text.language.as_deref().unwrap_or("");
+        // A zero-length iloc extent would mean "through end of file".
+        if mime.is_empty()
+            || mime.eq_ignore_ascii_case("image/jpeg")
+            || text.text.is_empty()
+            || mime.contains('\0')
+            || text.text.contains('\0')
+            || text.language.as_deref() == Some("")
+        {
+            return Err(Error::Invalid("text annotation"));
+        }
+        let extra = mime.len() + lang.len();
+        if extra > self.remaining || text.text.len() > self.remaining - extra {
+            return Err(Error::Limit);
+        }
+        let mut props = Vec::new();
+        if text.language.is_some() {
+            let mut data = vec![0; 4];
+            data.extend(terminated(lang)?);
+            props.push((*b"elng", data));
+        }
+        let id = self.append(Addition {
+            id: 0,
+            mime: Some(mime.clone()),
+            mask: None,
+            targets,
+            refs: Vec::new(),
+            data: text.text.as_bytes().to_vec(),
+        })?;
+        self.remaining -= extra;
+        if !props.is_empty() {
+            self.updates.insert(id, props);
+        }
+        Ok(id)
+    }
+
     /// Allocate a hidden 8- or 16-bit mski image and return its item ID.
     pub fn add_mask(&mut self, mask: MaskImage) -> Result<u32> {
         mask.validate()?;
         self.append(Addition {
             id: 0,
+            mime: None,
             mask: Some((mask.width, mask.height, mask.bits)),
             data: mask.bytes,
             targets: vec![],
@@ -180,16 +245,25 @@ impl<'a> RegionWriter<'a> {
     /// Attach one annotation to one or more existing images. Mask references
     /// may point to previous `add_mask` results or existing non-primary images.
     pub fn add_regions(&mut self, image_ids: &[u32], item: &RegionItem) -> Result<u32> {
+        let targets = self.targets(image_ids)?;
+        self.add_validated_regions(targets, item)
+    }
+
+    fn targets(&self, image_ids: &[u32]) -> Result<Vec<u16>> {
         if image_ids.is_empty() || image_ids.len() > MAX_ITEMS {
-            return Err(Error::Invalid("region targets"));
+            return Err(Error::Invalid("annotation targets"));
         }
         let mut targets = Vec::new();
         for &id in image_ids {
             if !self.index.item(id).is_some_and(|i| i.is_image) || targets.contains(&(id as u16)) {
-                return Err(Error::Invalid("region target"));
+                return Err(Error::Invalid("annotation target"));
             }
             targets.push(id as u16);
         }
+        Ok(targets)
+    }
+
+    fn add_validated_regions(&mut self, targets: Vec<u16>, item: &RegionItem) -> Result<u32> {
         let (data, refs) = item.encode(self.remaining)?;
         for &id in &refs {
             let existing = self
@@ -209,6 +283,7 @@ impl<'a> RegionWriter<'a> {
         self.append(Addition {
             id: 0,
             data,
+            mime: None,
             mask: None,
             targets,
             refs,
@@ -223,17 +298,63 @@ impl<'a> RegionWriter<'a> {
                 return Err(Error::Unsupported("property box"));
             }
         }
+        let mut links = BTreeMap::new();
+        let mut retained = BTreeSet::new();
+        visit_associations(iprp, |id, a| {
+            if links.contains_key(&id) || self.index.item(id).is_none() {
+                return Err(Error::Invalid("annotation ipma"));
+            }
+            a.for_each(|_, _| Ok(()))?;
+            let mut r = Reader(a.fields);
+            let mut fields = Vec::new();
+            let flag = 1 << (8 * a.bytes - 1);
+            while !r.0.is_empty() {
+                let value = r.uint(a.bytes)?;
+                if value == 0 {
+                    continue;
+                }
+                let idx = value & (flag - 1);
+                if self.updates.contains_key(&id)
+                    && managed(a.props[idx - 1].ok_or(Error::Invalid("property"))?)
+                {
+                    continue;
+                }
+                retained.insert(idx);
+                fields.push(idx as u8 | if value & flag != 0 { 128 } else { 0 });
+            }
+            links.insert(id, fields);
+            Ok(())
+        })?;
         let pc = w.start(b"ipco");
         let mut n = 0;
-        for b in children(required(iprp, b"ipco")?) {
+        let mut mapping = [0; MAX_PROPERTIES + 1];
+        for (i, b) in children(required(iprp, b"ipco")?).enumerate() {
             let b = b?;
-            n += 1;
-            if n > MAX_PROPERTIES {
+            if i >= MAX_PROPERTIES {
                 return Err(Error::Limit);
             }
+            if managed(b) && !retained.contains(&(i + 1)) {
+                continue;
+            }
+            n += 1;
+            mapping[i + 1] = n as u8;
             w.leaf(&b.kind, b.payload);
         }
-        let mut masks = Vec::new();
+        for fields in links.values_mut() {
+            for value in fields {
+                *value = (*value & 128) | mapping[(*value & 127) as usize];
+            }
+        }
+        for (&id, props) in &self.updates {
+            for (kind, bytes) in props {
+                n += 1;
+                if n > MAX_PROPERTIES {
+                    return Err(Error::Limit);
+                }
+                w.leaf(kind, bytes);
+                links.entry(id).or_default().push(n as u8);
+            }
+        }
         for a in &self.additions {
             if let Some((width, height, bits)) = a.mask {
                 if n + 3 > MAX_PROPERTIES {
@@ -246,34 +367,19 @@ impl<'a> RegionWriter<'a> {
                 w.end(pos);
                 w.leaf(b"mskC", &[0, 0, 0, 0, bits]);
                 w.leaf(b"pixi", &[0, 0, 0, 0, 1, bits]);
-                masks.push((a.id, n as u8));
+                let base = n as u8;
+                links.insert(u32::from(a.id), vec![base + 1, 128 | (base + 2), base + 3]);
                 n += 3;
             }
         }
         w.end(pc);
         let pa = w.start(b"ipma");
         w.u32(0);
-        w.u32(0);
-        let mut seen = BTreeSet::new();
-        visit_associations(iprp, |id, a| {
-            if !seen.insert(id) || self.index.item(id).is_none() {
-                return Err(Error::Invalid("region ipma"));
-            }
-            a.for_each(|_, _| Ok(()))?;
+        w.u32(links.len() as u32);
+        for (id, fields) in links {
             w.u16(id as u16);
-            w.0.push((a.fields.len() / a.bytes) as u8);
-            let mut r = Reader(a.fields);
-            while !r.0.is_empty() {
-                let value = r.uint(a.bytes)?;
-                let flag = 1 << (8 * a.bytes - 1);
-                w.0.push((value & (flag - 1)) as u8 | if value & flag != 0 { 128 } else { 0 });
-            }
-            Ok(())
-        })?;
-        w.patch(pa + 12, seen.len() + masks.len());
-        for (id, n) in masks {
-            w.u16(id);
-            w.0.extend_from_slice(&[3, n + 1, 128 | (n + 2), n + 3]);
+            w.0.push(fields.len() as u8);
+            w.0.extend(fields);
         }
         w.end(pa);
         w.end(ip);
@@ -302,8 +408,14 @@ impl<'a> RegionWriter<'a> {
             w.u32(0x02000001);
             w.u16(a.id);
             w.u16(0);
-            w.0.extend_from_slice(if a.mask.is_some() { b"mski" } else { b"rgan" });
-            w.0.push(0);
+            if let Some(mime) = &a.mime {
+                w.0.extend_from_slice(b"mime\0");
+                w.0.extend_from_slice(mime.as_bytes());
+                w.0.extend([0, 0]);
+            } else {
+                w.0.extend_from_slice(if a.mask.is_some() { b"mski" } else { b"rgan" });
+                w.0.push(0);
+            }
             w.end(pos);
         }
         w.end(ii);
@@ -321,7 +433,10 @@ impl<'a> RegionWriter<'a> {
             }
         };
         for a in &self.additions {
-            for (kind, ids) in [(b"cdsc", &a.targets), (b"mask", &a.refs)] {
+            for (kind, ids) in [
+                (if a.mime.is_some() { b"text" } else { b"cdsc" }, &a.targets),
+                (b"mask", &a.refs),
+            ] {
                 if ids.is_empty() {
                     continue;
                 }

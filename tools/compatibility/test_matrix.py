@@ -444,6 +444,34 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("ImageIndex::depth_representation", row.gap)
             self.assertIn("docs/sequence-depth.csv", row.evidence.split())
 
+    def test_annotation_properties_and_sample_auxiliary_data(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("GIMI", "TAI", "OMAF", "文本", "元数据轨道", "原始样本"):
+            self.assertIn("docs/annotations.csv", features[name].evidence.split())
+        related = [r for r in self.tables["api"]
+                   if any(tag in r.name for tag in ("gimi", "tai_", "text_item", "omaf", "sample_aux"))]
+        self.assertEqual(len(related), 46)
+        for r in related:
+            self.assertIn("docs/annotations.csv", r.evidence.split())
+            self.assertEqual(r.implementation, "未实现")
+        with (ROOT / "docs/annotations.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 40)
+        for field, total in (("texts", 48), ("components", 12), ("tracks", 32),
+                             ("samples", 128), ("timestamps", 120), ("nonempty_ids", 120), ("frames", 88)):
+            self.assertEqual(sum(int(r[field]) for r in rows), total)
+        for r in rows:
+            self.assertEqual((r["rust"], r["libheif"], r["native_pixels"]), ("same",)*3)
+        for codec, writer in product(("heic", "avif"), ("rust", "reference")):
+            subset = [r for r in rows if (r["codec"], r["writer"]) == (codec, writer)]
+            self.assertEqual(len(subset), 9 if writer == "rust" else 11)
+            self.assertEqual({r["projection"] for r in subset if r["kind"] == "still"}, {"0", "1", "31", "255"})
+            movies = [r for r in subset if r["kind"] == "sequence"]
+            self.assertEqual({(r["variant"], r["requested"]) for r in movies},
+                             set(product(("dense", "sparse"), ("interleaved", "contiguous"))))
+            for r in movies:
+                self.assertEqual(r["layout"], r["requested"] if writer == "rust" else "contiguous")
+
     def test_region_annotations_and_mask_readers(self):
         groups = {r.name: r for r in self.tables["features"]}
         self.assertEqual(groups["区域几何"].verification, "差异复现")

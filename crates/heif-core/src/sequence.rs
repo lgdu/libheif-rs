@@ -4,6 +4,8 @@ use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
+mod annotations;
+pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
 mod composition;
 mod edits;
 mod hevc;
@@ -484,6 +486,16 @@ fn index<'a>(
     table: &[u8],
     descriptions: usize,
 ) -> Result<Vec<SequenceSample<'a>>> {
+    index_with_chunks(file, media, table, descriptions, |_| {})
+}
+
+fn index_with_chunks<'a>(
+    file: &'a [u8],
+    media: &[Range<usize>],
+    table: &[u8],
+    descriptions: usize,
+    mut chunk: impl FnMut(usize),
+) -> Result<Vec<SequenceSample<'a>>> {
     let mut sizes = full(table_required(table, b"stsz")?)?;
     let fixed = sizes.uint(4)?;
     let count = sizes.uint(4)?;
@@ -529,6 +541,7 @@ fn index<'a>(
             return Err(Error::Invalid("sample to chunk mapping"));
         }
         for _ in first..next {
+            chunk(samples.len());
             let mut start = offsets.uint(size)?;
             if start < previous_end {
                 return Err(Error::Unsupported("overlapping or reordered chunks"));

@@ -111,6 +111,35 @@ AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs cra
 HEIC_TRACK = "docs/heic-reorder.zh-CN.md docs/heic-reorder.csv benchmarks/heic-public/reorder.py benchmarks/heic-public/test_reorder.py crates/heif-core/src/sequence/composition.rs crates/heif-heic/tests/sequence/reorder.rs docs/heic-seek.zh-CN.md docs/heic-seek.csv docs/heic-seek-aux.csv benchmarks/heic-public/seek-samples.csv benchmarks/heic-public/seek.py benchmarks/heic-public/seek.rs benchmarks/heic-public/seek_aux.py benchmarks/heic-public/test_seek.py crates/heif-core/src/sequence/hevc/groups.rs crates/heif-heic/tests/sequence/seek.rs docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
 HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
 TIMELINE = "docs/sequence-timeline.zh-CN.md docs/sequence-timeline.csv benchmarks/sequence/timeline.py benchmarks/sequence/timeline.rs"
+ANNOTATION_CHECKS = "benchmarks/sequence/annotations.inc benchmarks/sequence/annotations.rs benchmarks/sequence/annotations.py docs/annotations.csv docs/annotations.zh-CN.md"
+ITEM_ANNOTATIONS = ANNOTATION_CHECKS + " crates/heif-core/src/annotations.rs crates/heif-core/src/item/annotations.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/tests/pair/annotations.rs"
+SAMPLE_ANNOTATIONS = ANNOTATION_CHECKS + " crates/heif-core/src/annotations.rs crates/heif-core/src/sequence/annotations.rs crates/heif-core/src/sequence/write/annotations.rs crates/heif-core/tests/sequence_writer.rs"
+relate("image_handle_get_number_of_text_items image_handle_get_list_of_text_item_ids context_get_text_item "
+       "text_item_get_id text_item_get_content text_item_get_property_extended_language image_handle_add_text_item "
+       "text_item_release text_item_set_extended_language",
+       "ImageIndex::text_item_ids 枚举关联，text_item 读取 MIME、正文与语言。AnnotationWriter::add_text 可绑定多图。仅支持未压缩的 UTF-8，Rust 管理所有权", ITEM_ANNOTATIONS)
+relate("image_handle_get_omaf_image_projection image_handle_set_omaf_image_projection "
+       "image_get_omaf_image_projection image_set_omaf_image_projection",
+       "ImageIndex::item_metadata 读 OmafProjection，AnnotationWriter::set_item_metadata 写入。Flat 省略 prfr，保留 2 到 31。属性与解码像素分开", ITEM_ANNOTATIONS)
+relate("image_set_gimi_component_content_id image_handle_get_gimi_content_id image_handle_set_gimi_content_id "
+       "image_handle_has_gimi_component_content_ids image_handle_get_gimi_component_content_id image_handle_set_gimi_component_content_id",
+       "ItemMetadata::content_id 和 component_ids 分别对应两种 UUID 属性，按组件序号保留空位。原版组件接口需启用非压缩编解码支持", ITEM_ANNOTATIONS)
+relate("tai_clock_info_alloc tai_clock_info_copy tai_clock_info_release tai_timestamp_packet_alloc "
+       "tai_timestamp_packet_copy tai_timestamp_packet_release",
+       "TaiClockInfo 和 TaiTimestamp 是可复制值，to_packet 与 from_packet 读写九字节时间戳及三个标志位", ITEM_ANNOTATIONS)
+relate("item_set_property_tai_clock_info item_get_property_tai_clock_info item_set_property_tai_timestamp "
+       "item_get_property_tai_timestamp image_set_tai_timestamp image_get_tai_timestamp",
+       "ItemMetadata 读写图像 taic 与 itai，动画使用 SampleMetadata::timestamp。按 ID 或物理样本号访问，未在像素对象上挂接属性", ITEM_ANNOTATIONS + " " + SAMPLE_ANNOTATIONS)
+relate("track_options_set_interleaved_sample_aux_infos track_get_number_of_sample_aux_infos track_get_sample_aux_info_types",
+       "SequenceTrack::auxiliary_types 枚举类型与参数。SequenceMuxer::set_track_metadata 支持连续存放或按样本交错，其他类型用 AuxiliaryStream 保存原始字节", SAMPLE_ANNOTATIONS)
+relate("track_options_set_gimi_track_id track_get_gimi_track_content_id track_options_enable_sample_gimi_content_ids "
+       "image_get_gimi_sample_content_id raw_sequence_sample_get_gimi_sample_content_id image_set_gimi_sample_content_id "
+       "raw_sequence_sample_set_gimi_sample_content_id",
+       "SequenceMovie::track_metadata 及 SequenceMuxer::set_track_metadata 区分轨道 URI 内容 ID 和逐样本 suid，AuxiliaryOptions 可要求每个样本都有 ID", SAMPLE_ANNOTATIONS)
+relate("track_options_enable_sample_tai_timestamps track_get_tai_clock_info_of_first_cluster "
+       "raw_sequence_sample_has_tai_timestamp raw_sequence_sample_get_tai_timestamp raw_sequence_sample_set_tai_timestamp",
+       "TrackMetadata::clocks 对应各样本描述，samples 按解码顺序读写 stai。AuxiliaryOptions 可要求每个样本都有时间戳", SAMPLE_ANNOTATIONS)
+
 REGION_ITEMS = "crates/heif-core/src/item/regions.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/src/item/index.rs crates/native/rgba.rs crates/heif-core/tests/pair/regions.rs benchmarks/sequence/regions.inc benchmarks/sequence/regions.rs benchmarks/sequence/regions.py docs/regions.csv docs/regions.zh-CN.md"
 relate("image_handle_get_number_of_region_items image_handle_get_list_of_region_item_ids context_get_region_item "
        "region_item_get_id region_item_get_reference_size region_item_get_number_of_regions "
@@ -151,7 +180,7 @@ relate("track_add_reference_to_track",
        "SequenceWriter::finish_with_depth 自动生成 Alpha 和深度指向主轨的 auxl，set_premultiplied 增加主轨指向 Alpha 的 prem，SequenceMuxer::add_reference 在已有轨道间按 FourCC 和 ID 指定有向引用，保留类型另校验轨道角色", SEQUENCE_ENCODE)
 relate("context_add_uri_metadata_sequence_track track_get_urim_sample_entry_uri_of_first_cluster "
        "raw_sequence_sample_alloc raw_sequence_sample_release",
-       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。add_depth_calibration 用一条 cdsc 关联深度轨，载荷为项目扩展。缺交错辅助信息", MULTITRACK + " " + ALBUM)
+       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。add_depth_calibration 用一条 cdsc 关联深度轨，载荷为项目扩展。set_track_metadata 可独立写入交错辅助信息", MULTITRACK + " " + ALBUM + " " + SAMPLE_ANNOTATIONS)
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
        "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 或 vide 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，MixedTrack 在独立同步点切换 av01 或 hvc1，sample_dimensions 返回当前样本的宽高，sample_entry 读取当前配置，SequenceMovie::tracks 枚举轨道并保留文件顺序，track 和 parse_track 支持指定 ID，0 选第一条启用的主视觉轨", VISUAL_TRACK)

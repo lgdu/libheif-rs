@@ -12,6 +12,11 @@
 //! # Ok::<(), heif_core::ParseError>(())
 //! ```
 
+mod annotations;
+pub use annotations::{TaiClockInfo, TaiTimestamp};
+pub use item::annotations::{ItemMetadata, OmafProjection, TextItem};
+/// Repack a still image with text, image properties, regions and masks.
+pub type AnnotationWriter<'a> = RegionWriter<'a>;
 mod boxes;
 mod depth;
 mod file_type;
@@ -44,11 +49,11 @@ pub use pair::{
     mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    Av1Entry, AvifTrack, CttsVersion, DecoderRun, HeicTrack, HevcEntry, MetadataSample, MixedTrack,
-    SequenceConfig, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
-    SequenceFrameTiming, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference,
-    SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter, VisualEntry, VisualHandler,
-    VisualTrack,
+    AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun, HeicTrack,
+    HevcEntry, MetadataSample, MixedTrack, SampleMetadata, SequenceConfig, SequenceDescriptions,
+    SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming, SequenceMovie,
+    SequenceMuxer, SequencePlays, SequenceReference, SequenceSample, SequenceTrack,
+    SequenceTrackKind, SequenceWriter, TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

@@ -9,6 +9,7 @@ mod avif {
     use heif_avif as codec;
     include!("codec.rs");
     include!("auxiliary.rs");
+    include!("annotations.rs");
     include!("regions.rs");
     include!("album.rs");
     fn open(
@@ -28,6 +29,7 @@ mod heic {
         heif_core::SequenceConfig::Heic(t.hevc_config)
     }
     use heif_heic as codec;
+    include!("annotations.rs");
     include!("regions.rs");
     include!("codec.rs");
     include!("auxiliary.rs");
@@ -72,7 +74,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !matches!(
         (args.get(1).map(String::as_str), args.len()),
         (Some("timeline" | "tracks-read" | "public-depth"), 5)
-            | (Some("tracks-write" | "tracks-decode" | "regions-write" | "regions-read"), 7)
+            | (
+                Some("tracks-write" | "tracks-decode" | "regions-write" | "regions-read"),
+                7
+            )
+            | (Some("annotations-write" | "annotations-read"), 7)
             | (Some("remux" | "flatten"), 7)
             | (
                 Some("aux-write" | "aux-read" | "album-read" | "album-write"),

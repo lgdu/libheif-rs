@@ -65,6 +65,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(&args[4], encoder.finish()?)?;
         return Ok(());
     }
+    if args[1].starts_with("annotations-") {return annotations(args);}
     if args[1].starts_with("regions-") {return regions(args);}
     let formats = |depth: &str| match depth {
         "8" => (Format::I420, Format::I400),

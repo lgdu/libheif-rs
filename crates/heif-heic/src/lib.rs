@@ -86,9 +86,11 @@ pub use encoder::{
     planar_input_capacity,
 };
 pub use heif_core::{
-    CameraIntrinsics, DepthCalibration, DepthRepresentation, DepthType, MetadataSample,
+    AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraIntrinsics, DepthCalibration,
+    DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
     SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceTrack, StereoCalibration, VisualHandler,
+    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
+    TrackMetadata, VisualHandler,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{AlphaOptions, EncodeMode};

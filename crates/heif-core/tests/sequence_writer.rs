@@ -842,3 +842,199 @@ fn depth_metadata_is_bound_to_its_own_auxiliary_and_movie_clock() {
     assert!(movie.depth_calibration(3).is_err());
     assert_eq!(movie.depth_calibration(7).unwrap(), Some(cal));
 }
+
+mod annotations {
+    use super::*;
+    use heif_core::{
+        AuxiliaryOptions, AuxiliaryStream, MetadataSample, SampleMetadata, SequenceDescriptions,
+        SequenceMovie, SequenceMuxer, TaiClockInfo, TaiTimestamp, TrackMetadata, VisualHandler,
+    };
+
+    fn fixture() -> SequenceMuxer {
+        let mut mux = SequenceMuxer::new(1000).unwrap();
+        let mut w = writer(SequencePlays::Finite(1));
+        for i in [0, 2, 1] {
+            w.push_sample_at(&[i as u8], 20, true, i).unwrap();
+            w.push_alpha(&[i as u8 + 3], true).unwrap();
+        }
+        w.finish_into(
+            &mut mux,
+            VisualHandler::Picture,
+            SequenceDescriptions {
+                configs: &[AV1, SequenceConfig::Avif(&[0x81, 0, 0x4c, 0, 0x7a, 1, 0])],
+                indices: &[1, 2, 2],
+            },
+            Some(SequenceDescriptions::single(&MONO)),
+            None,
+        )
+        .unwrap();
+        mux.add_uri_track(
+            "urn:example:test",
+            1000,
+            &[MetadataSample {
+                bytes: b"end",
+                duration: 60,
+            }],
+        )
+        .unwrap();
+        mux
+    }
+
+    fn fields() -> TrackMetadata {
+        TrackMetadata {
+            content_id: Some("track".into()),
+            clocks: vec![
+                None,
+                Some(TaiClockInfo {
+                    clock_drift_rate: -1,
+                    ..Default::default()
+                }),
+            ],
+            samples: vec![
+                SampleMetadata::default(),
+                SampleMetadata {
+                    timestamp: Some(TaiTimestamp {
+                        tai_timestamp: 55,
+                        ..Default::default()
+                    }),
+                    content_id: Some("two".into()),
+                },
+                SampleMetadata {
+                    timestamp: None,
+                    content_id: Some("one".into()),
+                },
+            ],
+            extra: vec![AuxiliaryStream {
+                kind: *b"test",
+                parameter: 7,
+                samples: vec![vec![], vec![0; 255], vec![1]],
+            }],
+        }
+    }
+
+    #[test]
+    fn auxiliary_layouts_follow_physical_order_and_rebase_other_tracks() {
+        for interleaved in [true, false] {
+            let mut mux = fixture();
+            mux.set_track_metadata(
+                1,
+                &fields(),
+                AuxiliaryOptions {
+                    interleaved,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let file = mux.finish().unwrap();
+            let movie = SequenceMovie::parse(&file).unwrap();
+            assert_eq!(movie.track_metadata(1).unwrap(), fields());
+            assert_eq!(
+                movie.track(1).unwrap().auxiliary_types().unwrap(),
+                [(*b"stai", 0), (*b"suid", 0), (*b"test", 7)]
+            );
+            let t = AvifTrack::parse(&file).unwrap();
+            let m = movie.track_metadata(1).unwrap();
+            let idx = t.sample_in_output_order(1).unwrap();
+            assert_eq!(m.samples[idx].content_id.as_deref(), Some("one"));
+            assert_eq!(movie.samples(3).unwrap()[0].bytes, b"end");
+            for (i, v) in [0, 2, 1].into_iter().enumerate() {
+                assert_eq!(movie.samples(1).unwrap()[i].bytes, &[v]);
+                assert_eq!(movie.samples(2).unwrap()[i].bytes, &[v + 3]);
+            }
+        }
+    }
+
+    #[test]
+    fn required_fields_and_invalid_packets_fail_before_replacing_metadata() {
+        let mut mux = fixture();
+        mux.set_track_metadata(1, &fields(), Default::default())
+            .unwrap();
+        for opts in [
+            AuxiliaryOptions {
+                require_content_ids: true,
+                ..Default::default()
+            },
+            AuxiliaryOptions {
+                require_timestamps: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(mux.set_track_metadata(1, &fields(), opts).is_err());
+        }
+        for i in 0..6 {
+            let mut m = fields();
+            match i {
+                0 => m.extra[0].samples[0] = vec![0; 256],
+                1 => m.samples[0].content_id = Some("x".repeat(255)),
+                2 => m.samples[0].content_id = Some("a\0b".into()),
+                3 => m.clocks.truncate(1),
+                4 => m.extra.push(m.extra[0].clone()),
+                _ => m.samples.truncate(1),
+            }
+            assert!(mux.set_track_metadata(1, &m, Default::default()).is_err());
+        }
+        let f = mux.finish().unwrap();
+        assert_eq!(
+            SequenceMovie::parse(&f).unwrap().track_metadata(1).unwrap(),
+            fields()
+        );
+    }
+
+    #[test]
+    fn short_fixed_table_and_64_bit_offsets() {
+        let mut mux = fixture();
+        let sample = SampleMetadata {
+            timestamp: None,
+            content_id: Some("same".into()),
+        };
+        let m = TrackMetadata {
+            samples: vec![sample; 3],
+            ..Default::default()
+        };
+        mux.set_track_metadata(1, &m, Default::default()).unwrap();
+        let mut f = mux.finish().unwrap();
+        let offset = |kind: &[u8]| f.windows(4).position(|b| b == kind).unwrap();
+        let sizes = offset(b"saiz");
+        let pos = offset(b"saio");
+        let parents = [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"saio"].map(|k| offset(k) - 4);
+        assert_eq!(f[sizes + 16], 5);
+        f[sizes + 20] = 1;
+        f[pos + 4] = 1;
+        f.splice(pos + 20..pos + 20, [0; 4]);
+        for i in parents {
+            let n = u32::from_be_bytes(f[i..i + 4].try_into().unwrap());
+            f[i..i + 4].copy_from_slice(&(n + 4).to_be_bytes());
+        }
+        let movie = SequenceMovie::parse(&f).unwrap();
+        let meta = movie.track_metadata(1).unwrap();
+        assert_eq!(meta.samples[0], m.samples[0]);
+        assert_eq!(
+            meta.samples[1..],
+            [SampleMetadata::default(), SampleMetadata::default()]
+        );
+    }
+
+    #[test]
+    fn reject_unpaired_out_of_bounds_and_malformed_sample_metadata() {
+        let mut mux = fixture();
+        mux.set_track_metadata(1, &fields(), Default::default())
+            .unwrap();
+        let file = mux.finish().unwrap();
+        for (needle, offset, change) in [
+            (&b"saiz"[..], 0, b'x'),
+            (b"saio", 20, 255),
+            (b"saio", 19, 2),
+            (b"saiz", 20, 4),
+            (b"saiz", 22, 8),
+            (b"two\0", 3, b'!'),
+            (b"two\0", 1, 0),
+        ] {
+            let mut f = file.clone();
+            let at = f.windows(needle.len()).position(|v| v == needle).unwrap();
+            f[at + offset] = change;
+            let m = SequenceMovie::parse(&f).unwrap();
+            assert!(m.track_metadata(1).is_err(), "{needle:?} at {offset}");
+            assert!(m.samples(3).is_ok());
+        }
+    }
+}

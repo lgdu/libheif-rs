@@ -33,8 +33,11 @@ pub struct SequenceMuxer {
 }
 
 // Hold only track boxes until finish. References can be added in either
-// direction after the track IDs are known. No media offsets move at finish.
+// direction after the track IDs are known. Interleaving can move media offsets at finish.
 pub(super) struct Track {
+    pub close: [usize; 3],
+    pub stco: usize,
+    pub annotations: Option<super::annotations::Pending>,
     pub is_depth: bool,
     pub calibration_for: Option<u32>,
     pub length: u64,
@@ -176,7 +179,7 @@ impl SequenceMuxer {
             media.end(pos);
         }
         timing_runs(&mut media, b"stts", 0, &durations);
-        sample_tables(&mut media, &chunks, &[]);
+        let stco = sample_tables(&mut media, &chunks, &[]);
         for pos in close {
             media.end(pos);
         }
@@ -186,6 +189,9 @@ impl SequenceMuxer {
             data.0.extend_from_slice(s.bytes);
         }
         self.tracks.push(Track {
+            close,
+            stco,
+            annotations: None,
             is_depth: false,
             calibration_for: None,
             length,
@@ -255,11 +261,12 @@ impl SequenceMuxer {
     }
 
     /// Write the movie header using the longest track, including metadata.
-    pub fn finish(self) -> Result<Vec<u8>> {
+    pub fn finish(mut self) -> Result<Vec<u8>> {
         let (mut out, mdat) = self.data.ok_or(Error::Missing("visual track"))?;
         let brand = self.brand.ok_or(Error::Missing("sequence brand"))?;
         out.0[8..12].copy_from_slice(&brand);
         out.0[24..28].copy_from_slice(if &brand == b"msf1" { b"iso6" } else { &brand });
+        super::annotations::write(&mut out, &mut self.tracks)?;
         out.end(mdat);
         let mut bytes = 128u64;
         for t in &self.tracks {
