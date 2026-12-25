@@ -87,6 +87,26 @@ pub struct SequenceMovie<'a> {
 }
 impl<'a> SequenceMovie<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
+        let movie = Self::directory(file)?;
+        movie.check_links()?;
+        Ok(movie)
+    }
+
+    // Never expose a directory until the reference graph has been validated.
+    pub(super) fn avif_with_legacy_alpha(file: &'a [u8]) -> Result<super::AvifTrack<'a>> {
+        let movie = Self::directory(file)?;
+        if movie
+            .tracks
+            .iter()
+            .any(|t| &t.handler == b"pict" && t.target(b"auxl").is_some())
+        {
+            return super::tracks::legacy_alpha(&movie);
+        }
+        movie.check_links()?;
+        super::tracks::select(&movie, None)
+    }
+
+    fn directory(file: &'a [u8]) -> Result<Self> {
         FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         let mut media = Vec::new();
         let mut movie = None;
@@ -125,15 +145,13 @@ impl<'a> SequenceMovie<'a> {
         if tracks.iter().map(|t| t.track_duration).max() != Some(duration) {
             return Err(Error::Invalid("movie duration"));
         }
-        let m = Self {
+        Ok(Self {
             timescale,
             duration,
             file,
             media,
             tracks,
-        };
-        m.check_links()?;
-        Ok(m)
+        })
     }
     pub fn tracks(&self) -> &[SequenceTrack<'a>] {
         &self.tracks

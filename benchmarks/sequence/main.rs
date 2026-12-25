@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod dynamic;
+mod legacy;
 mod avif {
     include!("timeline.rs");
     include!("tracks.rs");
@@ -65,6 +66,9 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 5 && args[1] == "legacy-read" && args[2] == "avif" {
+        return legacy::read(&args);
+    }
     if args.len() == 6 && args[1] == "dynamic-public" {
         return dynamic::public(&args);
     }

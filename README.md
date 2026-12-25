@@ -512,7 +512,14 @@ animations and 28 two-track remuxes. FFplay 7.1.5 played only the first pass
 of a repeated edit. GStreamer 1.26.2 `playbin` required a `vide` track in
 this set. Storing two six-frame runs explicitly delivered 12 color frames
 in both players. libheif 1.23.7 returned no Alpha on these `vide` tracks.
-The Rust reader rejects one legacy AVIF with an untyped auxiliary track.
+The default reader rejects one legacy AVIF with an untyped auxiliary track.
+
+For [older AVIF animations](docs/sequence-legacy-alpha.zh-CN.md), opt in with
+`heif_avif::SequenceDecoder::with_legacy_alpha(&file, Default::default())`.
+The two `pict` tracks must share their initial samples with the primary
+image and its explicitly typed Alpha item. A monochrome track alone cannot
+establish transparency. All five masks in the Chromium fixture matched
+libavif and Chromium. libheif returned only color.
 
 For [multiple tracks](docs/sequence-tracks.zh-CN.md), enumerate
 `heif_core::SequenceMovie::parse(&file)?.tracks()` in file order.
@@ -1085,7 +1092,9 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [AV1 独立重排、倒放与跨编码切换](docs/sequence-dynamic.zh-CN.md)覆盖 126 份文件。`heif_sequence::SequenceDecoder` 可在独立同步点切换 AV1 和 HEVC，按当前样本的原生尺寸交付画面。FFmpeg 7.1.5 会跳过同轨中间的异编码段。
 
-[外部播放对照](docs/sequence-players.zh-CN.md)覆盖 12 份公开动画和 28 份双轨重封装。FFplay 7.1.5 只播首轮，GStreamer 1.26.2 `playbin` 在这组文件中只播放 `vide`。显式写入两轮各 6 帧后，两个播放器都交付了 12 帧颜色。原版 libheif 1.23.7 对这组 `vide` 未返回 Alpha。Rust 拒读 1 份缺少辅助轨类型的旧式 AVIF。
+[外部播放对照](docs/sequence-players.zh-CN.md)覆盖 12 份公开动画和 28 份双轨重封装。FFplay 7.1.5 只播首轮，GStreamer 1.26.2 `playbin` 在这组文件中只播放 `vide`。显式写入两轮各 6 帧后，两个播放器都交付了 12 帧颜色。原版 libheif 1.23.7 对这组 `vide` 未返回 Alpha。Rust 默认拒读 1 份缺少辅助轨类型的旧式 AVIF。
+
+对[旧式 AVIF 透明动画](docs/sequence-legacy-alpha.zh-CN.md)，可显式调用 `heif_avif::SequenceDecoder::with_legacy_alpha(&file, Default::default())`。两条 `pict` 轨的首样本必须分别与主图和明确标为 Alpha 的辅助图共享文件范围，仅有单色轨不足以判定透明度。Chromium 样本的 5 帧 Alpha 与 libavif 和 Chromium 一致，原版仅返回颜色。
 
 [HEIC 与 AVIF 多轨读写](docs/sequence-tracks.zh-CN.md)支持按 ID 选择图像序列或视频轨，查询和写入引用，读写带独立时钟的 URI 元数据。48 份双向互读和 6 份 FFmpeg 重封装共核对 504 帧、144 个元数据样本和 2,016 次定位。
 

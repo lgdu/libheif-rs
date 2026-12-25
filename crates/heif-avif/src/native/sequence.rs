@@ -150,6 +150,17 @@ impl<'a> SequenceDecoder<'a> {
         Self::open(file, options, None)
     }
 
+    /// Decode standard AVIF or an old two-`pict` movie whose primary and
+    /// explicit still Alpha share both initial AV1 samples with the tracks.
+    /// This opt-in never treats an untyped monochrome track alone as Alpha.
+    pub fn with_legacy_alpha(
+        file: &'a [u8],
+        options: SequenceOptions,
+    ) -> Result<Self, DecodeError> {
+        let track = AvifTrack::parse_with_legacy_alpha(file).map_err(DecodeError::Container)?;
+        Self::from_track(track, options)
+    }
+
     /// Select a visual track by ID. Zero requests the first main visual track.
     pub fn with_track(
         file: &'a [u8],

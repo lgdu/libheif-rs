@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Non-fragmented AVIF and HEIC timelines, independent of the still-image meta box.
+//! Non-fragmented AVIF and HEIC timelines. Only opt-in legacy Alpha binding needs the still-image meta box.
 use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
@@ -128,11 +128,25 @@ impl<'a> AvifTrack<'a> {
     /// `auxi`. Audio is identified but not read. Each visual track needs
     /// same-size `av01` descriptions with independent switch points.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
+        Self::check_brand(file)?;
+        tracks::select(&SequenceMovie::parse(file)?, None)
+    }
+
+    /// Like [Self::parse], also accepting an old two-`pict` AVIF layout.
+    /// The untyped `auxl` track must share its first sample with an explicitly
+    /// typed Alpha item. The main track must likewise share the primary item.
+    /// A monochrome track or an unrelated transparent cover is insufficient.
+    pub fn parse_with_legacy_alpha(file: &'a [u8]) -> Result<Self> {
+        Self::check_brand(file)?;
+        SequenceMovie::avif_with_legacy_alpha(file)
+    }
+
+    fn check_brand(file: &[u8]) -> Result<()> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         if &ftyp.major_brand != b"avis" && !ftyp.compatible_brands().any(|b| &b == b"avis") {
             return Err(Error::Unsupported("AVIF sequence brand"));
         }
-        tracks::select(&SequenceMovie::parse(file)?, None)
+        Ok(())
     }
 
     /// Select a track by its ID. Zero selects the first main visual track.

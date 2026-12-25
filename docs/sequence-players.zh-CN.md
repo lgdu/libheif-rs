@@ -1,5 +1,7 @@
 # P10.18　HEIC 与 AVIF 动画在外部播放器中的表现
 
+> 本页和原有 CSV 记录默认严格入口。[P10.19 兼容入口](sequence-legacy-alpha.zh-CN.md)另行验证了旧式 AVIF 的 5 帧颜色与透明度，保留这里的拒读记录作为对照。
+
 **公开原件中，Rust 和 libheif 1.23.7 都完整读回 11/12 份。** 剩余一份旧式 AVIF 的透明轨缺少类型声明，Rust 拒读，原版只返回颜色。28 份双轨重封装在 Rust 上均通过。FFplay 7.1.5 和 GStreamer 1.26.2 `playbin` 对中间空白和循环的处理不同。
 
 [逐轨结果](sequence-players.csv) · [原件来源、长度和 SHA-256](../benchmarks/sequence/player-samples.csv) · [对照程序](../benchmarks/sequence/players.py) · [兼容性矩阵](compatibility.zh-CN.md) · [开发计划](roadmap.zh-CN.md)

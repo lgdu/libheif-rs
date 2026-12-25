@@ -609,6 +609,34 @@ impl<'a> ImageIndex<'a> {
         }
     }
 
+    // Legacy movie binding requires one local extent at the very same
+    // offset, not a copy of the same bytes elsewhere. Never assemble extents.
+    pub(crate) fn shared_av1_item(&self, id: u32, sample: &[u8]) -> Result<PrimaryItem<'a>> {
+        let info = self.image(id)?;
+        if &info.kind != b"av01" || info.is_thumbnail || info.is_mask {
+            return Err(Error::Invalid("legacy AVIF item"));
+        }
+        let mut found = false;
+        super::visit_locations(self.meta, |item, location| {
+            if item == id as usize {
+                if found || location.num != 1 || location.method != 0 {
+                    return Err(Error::Invalid("legacy AVIF item extent"));
+                }
+                let mut budget = sample.len();
+                let data = location.load(self.file, self.meta, &mut budget)?;
+                if !std::ptr::eq(data.as_ref(), sample) {
+                    return Err(Error::Invalid("legacy AVIF sample location"));
+                }
+                found = true;
+            }
+            Ok(())
+        })?;
+        if !found {
+            return Err(Error::Missing("legacy AVIF item extent"));
+        }
+        PrimaryItem::from_properties(self.meta, id, info.kind, None)
+    }
+
     // Older AVIF writers omitted ispe on the single attached alpha.
     // Only inherit a direct coded master's dimensions. The AV1 decoder
     // must still validate the decoded monochrome picture against them.

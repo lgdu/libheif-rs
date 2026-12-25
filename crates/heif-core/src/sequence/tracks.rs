@@ -114,6 +114,80 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
     movie: &SequenceMovie<'a>,
     requested: Option<u32>,
 ) -> Result<VisualTrack<'a, E>> {
+    select_inner(movie, requested, None)
+}
+
+// Older writers used pict+auxl for coverage without an auxi declaration.
+// Validate the entire two-node graph here. The item and track ID spaces
+// are independent, so the proof must use the two physical sample ranges.
+pub(super) fn legacy_alpha<'a>(movie: &SequenceMovie<'a>) -> Result<super::AvifTrack<'a>> {
+    let tracks = movie.tracks();
+    if tracks.len() != 2
+        || tracks.iter().any(|t| {
+            !t.enabled
+                || &t.handler != b"pict"
+                || t.descriptions().len() != 1
+                || &t.descriptions()[0].kind != b"av01"
+        })
+    {
+        return Err(Error::Unsupported("legacy AVIF track layout"));
+    }
+    let (color, mask) = if tracks[0].references().is_empty() {
+        (&tracks[0], &tracks[1])
+    } else {
+        (&tracks[1], &tracks[0])
+    };
+    if !color.references().is_empty()
+        || mask.references().len() != 1
+        || mask.target(b"auxl") != Some(color.id)
+    {
+        return Err(Error::Invalid("legacy AVIF track references"));
+    }
+
+    let picture: super::AvifTrack<'_> = select_inner(movie, Some(color.id), Some(mask.id))?;
+    let alpha = picture
+        .alpha_track()
+        .ok_or(Error::Missing("legacy AVIF Alpha"))?;
+    let index = crate::ImageIndex::parse(movie.file)?;
+    let primary = index.primary_id();
+    let child = index
+        .alpha_image_id(primary)?
+        .ok_or(Error::Missing("legacy AVIF Alpha item"))?;
+    if index.images().count() != 2
+        || index
+            .references()
+            .filter(|r| matches!(&r.kind, b"prem" | b"auxl" | b"thmb"))
+            .count()
+            != 1
+        || picture.monochrome()
+    {
+        return Err(Error::Invalid("legacy AVIF image layout"));
+    }
+    for (id, track) in [(primary, &picture), (child, alpha)] {
+        let first = track.samples()[0];
+        let item = index.shared_av1_item(id, first.bytes)?;
+        let expected =
+            (id == child).then_some(b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha".as_slice());
+        if !first.is_sync
+            || track.sample_in_output_order(0) != Some(0)
+            || item.auxiliary_type != expected
+            || item.has_transform
+            || item.av1_operating_point.is_some()
+            || item.av1_spatial_layer.is_some()
+            || item.av1_config != Some(track.av1_config)
+            || (item.width, item.height) != (track.width, track.height)
+        {
+            return Err(Error::Invalid("legacy AVIF item and sample mismatch"));
+        }
+    }
+    Ok(picture)
+}
+
+fn select_inner<'a, E: SampleEntry<'a>>(
+    movie: &SequenceMovie<'a>,
+    requested: Option<u32>,
+    legacy: Option<u32>,
+) -> Result<VisualTrack<'a, E>> {
     let selected = if let Some(id) = requested {
         movie.track(id).ok_or(Error::Missing("track ID"))?
     } else {
@@ -154,7 +228,16 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         t.local()?;
         let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
         let codec = t.descriptions()[0].kind;
-        let kind = role(codec, master, t.handler, desc[0].aux_type)?;
+        let kind = if legacy == Some(id) {
+            if desc[0].aux_type.is_some() {
+                return Err(Error::Invalid("legacy AVIF auxiliary type"));
+            }
+            SequenceTrackKind::Alpha {
+                master: selected.id,
+            }
+        } else {
+            role(codec, master, t.handler, desc[0].aux_type)?
+        };
         let slot = if id == selected.id {
             &mut color
         } else {

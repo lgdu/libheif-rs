@@ -1229,6 +1229,47 @@ class MatrixTests(unittest.TestCase):
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
 
+    def test_legacy_alpha_and_depth_evidence(self):
+        path = "docs/sequence-legacy-alpha.csv"
+        for table, names in (
+            ("features", ("轨道和时基", "逐帧解码", "轨道引用")),
+            ("api", ("heif_track_has_alpha_channel", "heif_track_decode_next_image",
+                     "heif_track_get_references_from_track")),
+        ):
+            evidence = {r.name: r.evidence.split() for r in self.tables[table]}
+            for name in names:
+                self.assertIn(path, evidence[name])
+        with (ROOT / path).open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len({r["source"] for r in rows}), 7)
+        self.assertEqual(len({(r["source"], r["frame"]) for r in rows}), 78)
+        self.assertEqual(sum(int(r["seeks"]) for r in rows), 312)
+        role = {key: [r for r in rows if r["role"] == key]
+                for key in ("legacy", "alpha", "depth", "single")}
+        self.assertEqual([len(group) for group in role.values()], [5, 53, 5, 15])
+        for r in rows:
+            legacy = r["role"] == "legacy"
+            alpha = legacy or r["role"] == "alpha"
+            self.assertEqual(r["rust"], "exact")
+            self.assertEqual(r["strict"], "reject" if legacy else "exact")
+            self.assertEqual(r["libheif"], "color-only" if legacy else "exact")
+            self.assertEqual(r["libavif"], "full-alpha" if alpha else "no-alpha")
+            self.assertEqual(r["chromium"], "native-alpha" if alpha else "opaque")
+            self.assertEqual(len(r["full_alpha_sha256"]), 64 if alpha else 0)
+            self.assertEqual(len(r["native_aux_sha256"]), 0 if r["role"] == "single" else 64)
+            if alpha:
+                self.assertEqual(r["native_aux_sha256"], r["canvas_alpha_sha256"])
+        self.assertEqual(sum(r["native_aux_sha256"] != r["full_alpha_sha256"]
+                             for r in role["alpha"]), 45)
+        for r in role["legacy"]:
+            self.assertEqual(r["source"], "star-animated-8bpc-with-alpha.avif")
+            self.assertEqual(r["native_aux_sha256"], r["full_alpha_sha256"])
+        # The two originals carry identical AV1 samples but different roles.
+        alpha = [r for r in role["alpha"] if r["source"].startswith("colors-animated-")]
+        keys = ("frame", "pts", "duration", "yuv_sha256", "native_aux_sha256")
+        self.assertEqual([[r[k] for k in keys] for r in alpha],
+                         [[r[k] for k in keys] for r in role["depth"]])
+
     def test_external_sequence_players(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):
