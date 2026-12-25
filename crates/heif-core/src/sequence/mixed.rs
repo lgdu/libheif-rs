@@ -118,6 +118,7 @@ impl<'a> MixedTrack<'a> {
             premultiplied: self.premultiplied,
             thumbnail: None,
             audio_ids: Vec::new(),
+            source_file: self.source_file,
         })
     }
 }

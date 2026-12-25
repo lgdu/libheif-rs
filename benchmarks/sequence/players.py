@@ -81,7 +81,8 @@ def probe(path):
 def ffmpeg(path, stream, raw=False):
     # Raw media with edits disabled supplies the independent pixel oracle.
     common = ['ffmpeg', '-nostdin', '-nostats', '-v', 'error', '-xerror', '-copyts', '-threads', 1,
-              '-ignore_editlist', int(raw), '-i', path, '-map', f'0:{stream}', '-fps_mode',
+              *(['-ignore_editlist', int(raw)] if path.suffix != '.apng' else []),
+              '-i', path, '-map', f'0:{stream}', '-fps_mode',
               'passthrough', '-threads:v', 1, '-enc_time_base', 'demux']
     if raw:
         return execute(*common, '-f', 'rawvideo', '-')

@@ -309,6 +309,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             premultiplied: false,
             thumbnail: None,
             audio_ids: Vec::new(),
+            source_file: movie.file,
         });
     }
     let mut picture = color.ok_or(Error::Missing("picture track"))?;

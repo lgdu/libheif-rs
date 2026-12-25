@@ -1,0 +1,11 @@
+codec,case,frames,alpha,depth,premultiplied,ffmpeg_mov,gst_mov,ffmpeg_apng,chromium_apng
+avif,alpha,8,1,0,0,exact,exact,exact,exact
+avif,prem,8,1,0,1,exact,exact,exact,exact
+avif,depth,8,0,1,0,exact,exact,exact,exact
+avif,joint,8,1,1,0,exact,exact,exact,exact
+avif,reorder,16,1,1,0,exact,exact,exact,exact
+heic,alpha,8,1,0,0,exact,exact,exact,exact
+heic,prem,8,1,0,1,exact,exact,exact,exact
+heic,depth,8,0,1,0,exact,exact,exact,exact
+heic,joint,8,1,1,0,exact,exact,exact,exact
+heic,b,8,1,1,0,exact,exact,exact,exact

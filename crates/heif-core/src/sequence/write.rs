@@ -2,12 +2,14 @@
 //! Non-fragmented image sequences in decode order. Each access unit is
 //! a chunk so a delayed encoder can drain independently of its companion.
 mod annotations;
+mod audio;
 mod mux;
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
 };
 use super::{SequenceEdit, SequenceReference};
 use crate::writer::Writer;
+pub(super) use audio::AudioPlan;
 pub use mux::{MetadataSample, SequenceMuxer, VisualHandler};
 
 /// One track’s stsd entries and one-based indices in physical sample order.

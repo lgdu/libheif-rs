@@ -1229,6 +1229,77 @@ class MatrixTests(unittest.TestCase):
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
 
+    def test_joint_player_exports(self):
+        for r in self.tables["features"]:
+            if r.name in ("轨道和时基", "逐帧解码", "序列编码", "原始样本", "轨道引用"):
+                self.assertIn("P10.21", r.gap)
+                for item in ("docs/sequence-joint.csv", "docs/sequence-preview.csv",
+                             "docs/sequence-preview-public.csv", "benchmarks/sequence/joint.py",
+                             "crates/heif-core/src/sequence/write/audio.rs",
+                             "crates/heif-sequence/src/playback.rs"):
+                    self.assertIn(item, r.evidence.split())
+        with (ROOT / "docs/sequence-joint.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        common = {"alpha", "prem", "depth", "joint"}
+        b_cases = {"b", "v0", "vfr", "loop", "cut"}
+        cases = {"avif": common | {"audio", "official-depth", "reorder"},
+                 "heic": common | b_cases}
+        self.assertEqual({(r["codec"], r["case"], r["handler"]) for r in rows},
+                         {(c, s, h) for c in cases for s in cases[c] for h in ("vide", "pict")})
+        self.assertEqual(len(rows), 32)
+        self.assertEqual([sum(int(r[k]) for r in rows) for k in
+                          ("frames", "extra", "alpha", "depth", "calibration", "audio_packets")],
+                         [278, 12, 24, 22, 20, 128])
+        for r in rows:
+            name = r["case"]
+            av = r["codec"] == "avif"
+            video = r["handler"] == "vide"
+            audio = name in {"audio", "joint", "reorder", "b", "v0", "vfr", "loop"}
+            alpha = name not in {"depth", "official-depth", "audio"}
+            depth = name not in {"alpha", "prem", "audio"}
+            self.assertEqual((int(r["alpha"]), int(r["depth"]), int(r["calibration"])),
+                             (alpha, depth, depth and name != "official-depth"))
+            self.assertEqual((int(r["extra"]), int(r["edits"])), (6, 2) if name == "cut" else (0, 0))
+            self.assertEqual(r["reordered"], "1+2+3" if name in b_cases else "-")
+            for key in ("packet_copy", "rust_planes", "rust_rgba"):
+                self.assertEqual(r[key], "exact")
+            self.assertEqual(int(r["audio_packets"]), 8 if audio else 0)
+            for key in ("ffmpeg_audio", "gst_audio"):
+                self.assertEqual(r[key], "exact" if audio else "-")
+            self.assertEqual(r["libheif_audio"], "not-listed" if audio else "-")
+            ref = "incomplete" if name in b_cases else "exact"
+            self.assertEqual(r["libheif_color"], ref)
+            self.assertEqual(r["libheif_alpha"], ("missing" if video else ref) if alpha else "-")
+            self.assertEqual(r["libheif_depth"], ref if depth else "-")
+            timed = "timing" if name in ("vfr", "cut") else "exact"
+            self.assertEqual(r["ffmpeg_color"], timed)
+            self.assertEqual(r["ffmpeg_alpha"], timed if alpha else "-")
+            self.assertEqual(r["ffmpeg_depth"], timed if depth else "-")
+            self.assertEqual(r["ffmpeg_default_alpha"], "opaque" if alpha else "exact")
+            if video:
+                self.assertEqual(r["gst_video"], "count" if name == "cut" else timed)
+            else:
+                self.assertIn(r["gst_video"], ("no-video", "no-stream", "urim-only"))
+            self.assertEqual(r["chromium_canvas"], "exact" if av else "unsupported")
+
+    def test_player_single_stream_alpha(self):
+        with (ROOT / "docs/sequence-preview.csv").open() as f:
+            generated = list(csv.DictReader(f))
+        with (ROOT / "docs/sequence-preview-public.csv").open() as f:
+            public = list(csv.DictReader(f))
+        self.assertEqual((len(generated), sum(int(r["frames"]) for r in generated)), (10, 88))
+        self.assertEqual({(r["codec"], r["case"]) for r in generated},
+                         set(product(("avif", "heic"), ("alpha", "prem", "depth", "joint")))
+                         | {("avif", "reorder"), ("heic", "b")})
+        self.assertEqual(sorted((r["case"], int(r["frames"])) for r in public),
+                         [("alpha_video.avif", 48), ("anim.heic", 17)])
+        for r in generated + public:
+            self.assertEqual(r["premultiplied"], "1" if r["case"] == "prem" else "0")
+            self.assertEqual(r["alpha"], "0" if r["case"] == "depth" else "1")
+            for key in ("ffmpeg_mov", "gst_mov", "chromium_apng"):
+                self.assertEqual(r[key], "exact")
+            self.assertEqual(r["ffmpeg_apng"], "hidden-rgb" if r["case"] == "alpha_video.avif" else "exact")
+
     def test_player_exports(self):
         path = "docs/sequence-export.csv"
         for table, names in (

@@ -5,8 +5,11 @@ use super::{
     SequenceTrackKind, SequenceWriter, VisualHandler, VisualTrack, packets,
 };
 
-/// Packet-preserving export of one visual group. No stills, audio, other
-/// visual groups or timed metadata are copied. Alpha keeps its own samples.
+use super::{SequenceMovie, write::AudioPlan};
+
+/// Packet-preserving export of one visual group with its Alpha, depth,
+/// fixed depth calibration and independent unedited MPEG-4 audio. No stills,
+/// other visual groups or unrelated timed metadata are copied.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerExportOptions {
     /// Picture for image readers or Video for video demuxers. Some video
@@ -19,7 +22,7 @@ pub struct PlayerExportOptions {
     /// Players that ignore edits can expose that input or skip a gap.
     /// The default rejects any output that needs these edits.
     pub allow_edits: bool,
-    /// Limit on compressed payload, including Alpha, repeats and preroll.
+    /// Limit on compressed payload, including auxiliary media, audio and repeats.
     /// This does not include box overhead. Default is 256 MiB.
     pub max_media_bytes: usize,
 }
@@ -43,18 +46,19 @@ pub struct PlayerExport {
     pub plays: u32,
     /// Visible frames in the edited output timeline.
     pub frames: usize,
-    /// Additional physical samples per track needed for decoding.
+    /// Extra visual samples per track, including future B-frame references.
     pub preroll: usize,
     /// Number of non-repeating edit entries, including empty intervals.
     pub edits: usize,
-    /// Compressed payload bytes across all exported tracks.
+    /// Payload bytes across all exported tracks, including depth calibration.
     pub media_bytes: usize,
 }
 
 impl AvifTrack<'_> {
-    /// Expand the selected animation and its Alpha into a single-pass AVIF.
-    /// Requires forward presentation in decode order and fixed dimensions.
-    /// Declared sync samples must also pass AV1 header checks to be reused
+    /// Expand the selected group with Alpha, depth and audio into a single-pass AVIF.
+    /// Requires forward presentation and fixed dimensions.
+    /// Self-contained all-key groups are stored in display order. Other
+    /// declared sync samples must also pass AV1 header checks to be reused
     /// as restart points. This checks framing, not full decoder validity.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
         export(self, options)
@@ -62,8 +66,8 @@ impl AvifTrack<'_> {
 }
 
 impl HeicTrack<'_> {
-    /// Expand the selected animation and its Alpha into a single-pass HEIC.
-    /// Requires forward presentation in decode order and fixed dimensions.
+    /// Expand the selected group with Alpha, depth and audio into a single-pass HEIC.
+    /// Requires forward playback and fixed dimensions. B pictures stay in decode order.
     /// Only declared IDRs can restart a run. A CRA may need leading pictures.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
         export(self, options)
@@ -136,6 +140,27 @@ impl<'a> PlayerEntry<'a> for Av1Entry<'a> {
     }
 }
 
+// Changing storage order is stricter than starting the decoder. Accept only
+// one complete AV1 frame with its own sequence header, no hidden second unit
+// and no continuation tiles. The restart check separately verifies a key frame.
+fn self_contained_av1(bytes: &[u8]) -> bool {
+    let mut r = Reader(bytes);
+    let (mut header, mut frame) = (false, false);
+    while !r.0.is_empty() {
+        let Ok((kind, n)) = packets::obu(&mut r) else {
+            return false;
+        };
+        match kind {
+            1 if n > 0 && !header && !frame => header = true,
+            6 if n > 0 && header && !frame => frame = true,
+            2 if !header && !frame => {}
+            15 => {}
+            _ => return false,
+        }
+    }
+    frame
+}
+
 // Cache each sample's own restart decision once. A track can have additional
 // valid sync points between the common ones used for cutting.
 struct Track<'a> {
@@ -146,12 +171,14 @@ struct Track<'a> {
 
 impl<'a> Track<'a> {
     fn new<E: PlayerEntry<'a>>(t: &VisualTrack<'a, E>) -> Result<Self> {
-        if t.has_composition_offsets()
+        if t.composition.preroll != 0
             || t.descriptions
                 .iter()
                 .any(|d| (d.width, d.height) != (t.width, t.height) || d.color != t.color)
         {
-            return Err(Error::Unsupported("reordered or changing player layout"));
+            return Err(Error::Unsupported(
+                "non-output prefix or changing player layout",
+            ));
         }
         let mut sync = Vec::with_capacity(t.samples.len());
         for (i, s) in t.samples.iter().enumerate() {
@@ -182,9 +209,12 @@ impl<'a> Track<'a> {
 
 #[derive(Default)]
 struct Plan {
-    // Physical source sample and output delta. Build and bound the schedule
+    // Source decode index and duration at the corresponding display rank.
+    // Each span is a complete permutation for *every* visual track. Bound it
     // before copying media so large repeat counts cannot amplify allocation.
     samples: Vec<(usize, u32)>,
+    // Independent AV1 samples may be copied directly in presentation order.
+    display_order: bool,
     edits: Vec<SequenceEdit>,
     bytes: usize,
     frames: usize,
@@ -213,40 +243,104 @@ impl Plan {
         Ok(())
     }
 
+    fn packet<E>(&self, tr: &VisualTrack<'_, E>, i: usize) -> usize {
+        if self.display_order {
+            tr.composition.physical(i)
+        } else {
+            i
+        }
+    }
+
     fn push<E>(&mut self, t: &VisualTrack<'_, E>, i: usize, dt: u32, limit: usize) -> Result<()> {
         if self.samples.len() >= MAX_SAMPLES {
             return Err(Error::Limit);
         }
-        let alpha = t.alpha_track().map_or(0, |a| a.samples[i].bytes.len());
-        self.bytes = self
-            .bytes
-            .checked_add(t.samples[i].bytes.len() + alpha)
-            .filter(|&n| n <= limit && n < u32::MAX as usize)
-            .ok_or(Error::Limit)?;
+        for tr in tracks(t) {
+            let i = self.packet(tr, i);
+            self.bytes = self
+                .bytes
+                .checked_add(tr.samples[i].bytes.len())
+                .filter(|&n| n <= limit && n < u32::MAX as usize)
+                .ok_or(Error::Limit)?;
+        }
         self.samples.push((i, dt));
         self.media += u64::from(dt);
         Ok(())
     }
 
-    fn build<E>(
+    fn hidden<E>(
+        &mut self,
         t: &VisualTrack<'_, E>,
-        plays: u32,
-        color: &Track<'_>,
-        alpha: Option<&Track<'_>>,
+        span: std::ops::Range<usize>,
         options: PlayerExportOptions,
-    ) -> Result<Self> {
-        let mut plan = Self::default();
-        let mut sync = Vec::new();
-        for (i, &key) in color.sync.iter().enumerate() {
-            if key && alpha.is_none_or(|a| a.sync[i]) {
-                sync.push(i);
-            }
+    ) -> Result<()> {
+        if !span.is_empty() && !options.allow_edits {
+            return Err(Error::Unsupported("player dependencies require edits"));
         }
         let factor = t
             .presentation_timescale()
             .checked_div(t.timescale)
             .filter(|&n| n != 0)
             .ok_or(Error::Invalid("player media clock"))?;
+        for rank in span {
+            let dt = t.samples[t.composition.physical(rank)]
+                .duration
+                .checked_mul(factor)
+                .ok_or(Error::Limit)?;
+            self.push(t, rank, dt, options.max_media_bytes)?;
+        }
+        Ok(())
+    }
+
+    // A cut ending on a B picture can require a later reference. Take the
+    // smallest closed prefix of every permutation, including auxiliary ones.
+    // Each iteration either ends or adds at least one physical sample.
+    fn close<E>(
+        &mut self,
+        t: &VisualTrack<'_, E>,
+        mut end: usize,
+        options: PlayerExportOptions,
+    ) -> Result<()> {
+        while end > 0 {
+            let needed = tracks(t)
+                .map(|tr| tr.composition.input_end(end - 1))
+                .max()
+                .unwrap();
+            if needed == end {
+                break;
+            }
+            self.hidden(t, end..needed, options)?;
+            end = needed;
+        }
+        Ok(())
+    }
+
+    fn build<E>(
+        t: &VisualTrack<'_, E>,
+        plays: u32,
+        tables: &[Track<'_>],
+        options: PlayerExportOptions,
+        other_bytes: usize,
+    ) -> Result<Self> {
+        // FFmpeg and some image readers expose AV1 packets in storage
+        // order. Remove this ambiguity only if *every* track is all-intra,
+        // with one decoder configuration and no dependent access units.
+        let display_order = tracks(t).any(|tr| tr.has_composition_offsets())
+            && tracks(t).zip(tables).all(|(tr, table)| {
+                matches!(&table.configs[..], [SequenceConfig::Avif(_)])
+                    && table.sync.iter().all(|&key| key)
+                    && tr.samples.iter().all(|s| self_contained_av1(s.bytes))
+            });
+        let sync = if display_order {
+            Vec::new()
+        } else {
+            sync_points(t, tables)
+        };
+        let mut plan = Self {
+            display_order,
+            bytes: other_bytes,
+            ..Self::default()
+        };
         for pass in 0..u64::from(plays) {
             let mut end = 0;
             let mut next = None;
@@ -257,33 +351,35 @@ impl Plan {
                 let frame = t
                     .pass_frame_timing(pass, j)
                     .ok_or(Error::Invalid("player frame"))?;
-                let i = frame.sample_index;
+                let i = t.composition.rank(frame.sample_index);
                 plan.segment(frame.pts - end, None)?;
-                if next != Some(i) {
+                if !display_order && next != Some(i) {
+                    if let Some(last) = next {
+                        plan.close(t, last, options)?;
+                    }
                     let pos = sync.partition_point(|&point| point <= i);
                     let start = *sync[..pos]
                         .last()
                         .ok_or(Error::Unsupported("no shared player sync"))?;
-                    if start != i && !options.allow_edits {
-                        return Err(Error::Unsupported("player preroll requires edits"));
-                    }
-                    for k in start..i {
-                        let dt = t.samples[k]
-                            .decode_duration
-                            .checked_mul(factor)
-                            .ok_or(Error::Limit)?;
-                        plan.push(t, k, dt, options.max_media_bytes)?;
-                    }
+                    plan.hidden(t, start..i, options)?;
                 }
                 plan.segment(u64::from(frame.duration), Some(plan.media))?;
                 plan.push(t, i, frame.duration, options.max_media_bytes)?;
                 plan.frames += 1;
                 end = frame.pts + u64::from(frame.duration);
-                next = Some(i + 1);
+                next = (!display_order).then_some(i + 1);
+            }
+            if let Some(last) = next {
+                plan.close(t, last, options)?;
             }
             plan.segment(t.pass_duration(pass) - end, None)?;
         }
-        if plan.edits.len() == 1 && plan.edits[0].media_time == Some(0) {
+        // A prefix ending on a B picture can still have hidden references
+        // at the end. Removing its only edit would make those frames visible.
+        if plan.edits.len() == 1
+            && plan.edits[0].media_time == Some(0)
+            && plan.edits[0].duration == plan.media
+        {
             plan.edits.clear();
         }
         if !plan.edits.is_empty() && !options.allow_edits {
@@ -293,17 +389,63 @@ impl Plan {
     }
 }
 
+fn tracks<'s, 'a, E>(t: &'s VisualTrack<'a, E>) -> impl Iterator<Item = &'s VisualTrack<'a, E>> {
+    std::iter::once(t)
+        .chain(t.alpha_track())
+        .chain(t.depth_track())
+}
+
+fn sync_points<E>(t: &VisualTrack<'_, E>, tables: &[Track<'_>]) -> Vec<usize> {
+    (0..t.samples.len())
+        .filter(|&i| {
+            tracks(t).zip(tables).all(|(tr, table)| {
+                table.sync[i] && (i == 0 || tr.composition.input_end(i - 1) == i)
+            })
+        })
+        .collect()
+}
+
+fn append_tracks<E>(
+    t: &VisualTrack<'_, E>,
+    tables: &mut [Track<'_>],
+    plan: &Plan,
+    writer: &mut SequenceWriter,
+) -> Result<()> {
+    for (pos, &(i, _)) in plan.samples.iter().enumerate() {
+        for (tr, table) in tracks(t).zip(&mut *tables) {
+            let packet = plan.packet(tr, i);
+            let rank = tr.composition.rank(packet);
+            let display = (pos + rank)
+                .checked_sub(i)
+                .filter(|&d| plan.samples.get(d).is_some_and(|s| s.0 == rank))
+                .ok_or(Error::Invalid("player display permutation"))?;
+            let sample = tr.samples[packet];
+            match tr.kind {
+                SequenceTrackKind::Picture => writer.push_sample_at(
+                    sample.bytes,
+                    plan.samples[display].1,
+                    table.sync[packet],
+                    display,
+                )?,
+                SequenceTrackKind::Alpha { .. } => {
+                    writer.push_alpha_at(sample.bytes, table.sync[packet], display)?
+                }
+                SequenceTrackKind::Depth { .. } => {
+                    writer.push_depth_at(sample.bytes, table.sync[packet], display)?
+                }
+            }
+            table.indices.push(sample.description_index);
+        }
+    }
+    Ok(())
+}
+
 fn export<'a, E: PlayerEntry<'a>>(
     t: &VisualTrack<'a, E>,
     options: PlayerExportOptions,
 ) -> Result<PlayerExport> {
-    if t.kind != SequenceTrackKind::Picture
-        || t.depth_track().is_some()
-        || !t.audio_track_ids().is_empty()
-    {
-        return Err(Error::Unsupported(
-            "player export requires picture and optional Alpha",
-        ));
+    if t.kind != SequenceTrackKind::Picture {
+        return Err(Error::Unsupported("player requires a main visual track"));
     }
     let count = match (t.plays, options.max_plays) {
         (_, Some(0)) => return Err(Error::Invalid("zero player pass limit")),
@@ -320,10 +462,43 @@ fn export<'a, E: PlayerEntry<'a>>(
         return Err(Error::Limit);
     }
     let plays = count as u32;
-    let mut color = Track::new(t)?;
-    let mut alpha = t.alpha_track().map(Track::new).transpose()?;
-    let plan = Plan::build(t, plays, &color, alpha.as_ref(), options)?;
+    let mut tables = tracks(t).map(Track::new).collect::<Result<Vec<_>>>()?;
     let scale = t.presentation_timescale();
+    // Preserve the original audio track header clock when it represents
+    // every presentation tick exactly. Audio packet times always stay native.
+    let movie_scale =
+        if !t.audio_ids.is_empty() && t.movie_timescale % scale == 0 && t.movie_timescale != 0 {
+            t.movie_timescale
+        } else {
+            scale
+        };
+    let mut mux = SequenceMuxer::new(movie_scale)?;
+    let mut audio = Vec::new();
+    let mut calibration = None;
+    let mut other_bytes = 0usize;
+    if !t.audio_ids.is_empty() || t.depth_track().is_some() {
+        let movie = SequenceMovie::parse(t.source_file)?;
+        if let Some(depth) = t.depth_track() {
+            calibration = movie.depth_calibration(depth.id)?;
+            if let Some(c) = &calibration {
+                other_bytes = c.to_sample()?.len();
+            }
+        }
+        let mut audio_samples = 0;
+        for &id in &t.audio_ids {
+            let a = AudioPlan::new(&movie, id, movie_scale)?;
+            audio_samples += a.sample_count();
+            if audio_samples > MAX_SAMPLES {
+                return Err(Error::Limit);
+            }
+            other_bytes = other_bytes
+                .checked_add(a.bytes)
+                .filter(|&n| n <= options.max_media_bytes)
+                .ok_or(Error::Limit)?;
+            audio.push(a);
+        }
+    }
+    let mut plan = Plan::build(t, plays, &tables, options, other_bytes)?;
     let mut writer = SequenceWriter::with_optional_color(
         t.width.try_into().map_err(|_| Error::Limit)?,
         t.height.try_into().map_err(|_| Error::Limit)?,
@@ -332,27 +507,27 @@ fn export<'a, E: PlayerEntry<'a>>(
         t.color,
     )?;
     if !plan.edits.is_empty() {
-        writer.set_edits(SequenceEditList::new(scale, &plan.edits, None)?);
+        for e in &mut plan.edits {
+            e.duration = e
+                .duration
+                .checked_mul(u64::from(movie_scale / scale))
+                .ok_or(Error::Limit)?;
+        }
+        writer.set_edits(SequenceEditList::new(movie_scale, &plan.edits, None)?);
     }
     writer.set_premultiplied(t.is_premultiplied());
-    for &(i, dt) in &plan.samples {
-        let s = t.samples[i];
-        writer.push_sample(s.bytes, dt, color.sync[i])?;
-        color.indices.push(s.description_index);
-        if let (Some(aux), Some(a)) = (t.alpha_track(), &mut alpha) {
-            let s = aux.samples[i];
-            writer.push_alpha(s.bytes, a.sync[i])?;
-            a.indices.push(s.description_index);
-        }
+    append_tracks(t, &mut tables, &plan, &mut writer)?;
+    let mut desc = tables.iter().map(Track::descriptions);
+    let pictures = desc.next().unwrap();
+    let alpha = t.alpha_track().and_then(|_| desc.next());
+    let depth = desc.next();
+    let id = writer.finish_into(&mut mux, options.handler, pictures, alpha, depth)?;
+    for a in audio {
+        a.append(&mut mux)?;
     }
-    let mut mux = SequenceMuxer::new(scale)?;
-    writer.finish_into(
-        &mut mux,
-        options.handler,
-        color.descriptions(),
-        alpha.as_ref().map(Track::descriptions),
-        None,
-    )?;
+    if let Some(c) = calibration {
+        mux.add_depth_calibration(id + 1 + u32::from(alpha.is_some()), &c)?;
+    }
     Ok(PlayerExport {
         bytes: mux.finish()?,
         plays,

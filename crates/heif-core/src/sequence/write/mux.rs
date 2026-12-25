@@ -47,10 +47,14 @@ pub(super) struct Track {
 }
 
 pub(super) fn header(id: u32, length: u64, width: u16, height: u16) -> Writer {
+    track_header(id, length, width, height, 0)
+}
+
+pub(super) fn track_header(id: u32, length: u64, width: u16, height: u16, volume: u16) -> Writer {
     let mut out = Writer(Vec::new());
     let tkhd = out.start(b"tkhd");
     clock(&mut out, Some(id), 0, length);
-    words(&mut out, &[0; 4]);
+    words(&mut out, &[0, 0, 0, u32::from(volume) << 16]);
     matrix(&mut out);
     words(&mut out, &[u32::from(width) << 16, u32::from(height) << 16]);
     out.end(tkhd);
@@ -74,7 +78,9 @@ pub(super) fn media_header(
     out.0.extend_from_slice(&[0; 13]);
     out.end(hdlr);
     let minf = out.start(b"minf");
-    if handler == b"meta" {
+    if handler == b"soun" {
+        out.leaf(b"smhd", &[0; 8]);
+    } else if handler == b"meta" {
         out.leaf(b"nmhd", &[0; 4]);
     } else {
         let vmhd = out.start(b"vmhd");

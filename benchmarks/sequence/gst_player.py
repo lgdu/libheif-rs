@@ -42,7 +42,7 @@ def inspect(sample):
     return [digest.hexdigest(), pts, buf.duration, w, h]
 
 
-def play(path):
+def play(path, *, audio=False, capture=inspect, both=False):
     for name in ('playbin', 'qtdemux', 'av1dec', 'libde265dec', 'appsink'):
         if not Gst.ElementFactory.find(name):
             raise RuntimeError('missing GStreamer element '+name)
@@ -51,8 +51,12 @@ def play(path):
     sink.set_property('sync', True)
     sink.set_property('max-buffers', 4)
     sink.set_property('enable-last-sample', False)
-    player.set_property('flags', 1)  # video only
-    player.set_property('video-sink', sink)
+    player.set_property('flags', 3 if both else (2 if audio else 1))
+    if both:
+        discard = Gst.ElementFactory.make('fakesink')
+        discard.set_property('sync', False)
+        player.set_property('video-sink' if audio else 'audio-sink', discard)
+    player.set_property('audio-sink' if audio else 'video-sink', sink)
     player.set_property('uri', path.resolve().as_uri())
     bus = player.get_bus()
     frames = []
@@ -62,7 +66,7 @@ def play(path):
         while time.monotonic() < deadline:
             sample = sink.try_pull_sample(50*Gst.MSECOND)
             if sample:
-                frames.append(inspect(sample))
+                frames.append(capture(sample))
                 if len(frames) >= 256:
                     return 'limit', frames
                 continue

@@ -235,7 +235,7 @@ fn reject_unsafe_restarts_and_unrepresentable_inputs() {
     );
     let mut w = writer(SequencePlays::Finite(1));
     w.push_sample(&av1(true, 0), 10, true).unwrap();
-    w.push_depth(&av1(true, 1), true).unwrap();
+    w.push_depth(&av1(false, 1), true).unwrap();
     let data = w.finish_with_depth(AV1, None, Some(MONO)).unwrap();
     assert!(
         AvifTrack::parse(&data)
@@ -258,4 +258,241 @@ fn absence_of_track_color_does_not_override_codec_range() {
     let exported = AvifTrack::parse(&result.bytes).unwrap();
     assert_eq!(exported.color, None);
     assert_eq!(exported.samples().len(), 2);
+}
+
+#[test]
+fn independently_reordered_depth_alpha_and_color_keep_display_times() {
+    use heif_core::{
+        DepthCalibration, DepthRepresentation, DepthType, SequenceMovie, SequenceMuxer,
+    };
+    for version in [super::CttsVersion::V0, super::CttsVersion::V1] {
+        let mut w = writer(SequencePlays::Finite(2));
+        w.set_ctts_version(version);
+        w.set_premultiplied(true);
+        for (i, (&color, &depth)) in [0, 3, 1, 2].iter().zip(&[0, 2, 1, 3]).enumerate() {
+            w.push_sample_at(&av1(i == 0, color as u8), 10 + color as u32, i == 0, color)
+                .unwrap();
+            w.push_alpha(&av1(i == 0, 10 + i as u8), i == 0).unwrap();
+            w.push_depth_at(&av1(i == 0, 20 + depth as u8), i == 0, depth)
+                .unwrap();
+        }
+        let mut mux = SequenceMuxer::new(1000).unwrap();
+        let mono = Some(SequenceDescriptions::single(&MONO));
+        w.finish_into(
+            &mut mux,
+            VisualHandler::Picture,
+            SequenceDescriptions::single(&AV1),
+            mono,
+            mono,
+        )
+        .unwrap();
+        let calibration = DepthCalibration {
+            representation: DepthRepresentation {
+                z_near: Some(1.),
+                z_far: Some(8.),
+                ..DepthRepresentation::new(DepthType::UniformZ)
+            },
+            intrinsics: None,
+        };
+        mux.add_depth_calibration(3, &calibration).unwrap();
+        let data = mux.finish().unwrap();
+        let t = AvifTrack::parse(&data).unwrap();
+        let result = t.export_for_player(Default::default()).unwrap();
+        assert_eq!((result.frames, result.edits, result.preroll), (8, 0, 0));
+        let x = AvifTrack::parse(&result.bytes).unwrap();
+        assert!(x.is_premultiplied());
+        let movie = SequenceMovie::parse(&result.bytes).unwrap();
+        assert_eq!(movie.depth_calibration(3).unwrap(), Some(calibration));
+        let size = movie
+            .tracks()
+            .iter()
+            .flat_map(|tr| movie.samples(tr.id).unwrap())
+            .map(|s| s.bytes.len())
+            .sum::<usize>();
+        assert_eq!(size, result.media_bytes);
+        assert!(matches!(
+            t.export_for_player(PlayerExportOptions {
+                max_media_bytes: size - 1,
+                ..EDITED
+            }),
+            Err(ItemError::Limit)
+        ));
+        for (original, output) in [
+            (&t, &x),
+            (t.alpha_track().unwrap(), x.alpha_track().unwrap()),
+            (t.depth_track().unwrap(), x.depth_track().unwrap()),
+        ] {
+            for i in 0..8 {
+                let f = output.frame_timing(i).unwrap();
+                assert_eq!(f.duration, 10 + i as u32 % 4);
+                assert_eq!(
+                    *output.samples()[f.sample_index].bytes.last().unwrap() % 10,
+                    (i % 4) as u8
+                );
+                assert_eq!(output.samples()[i].bytes, original.samples()[i % 4].bytes);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cut_must_keep_future_references_in_all_tracks() {
+    let mut w = writer(SequencePlays::Finite(2));
+    w.set_edits(SequenceEditList::new(1000, &[edit(Some(10), 10)], None).unwrap());
+    // The color permutation closes at 3 but the depth permutation needs 4.
+    for (i, (&c, &d)) in [0, 2, 1, 3].iter().zip(&[0, 1, 3, 2]).enumerate() {
+        w.push_sample_at(&av1(i == 0, c as u8), 10, i == 0, c)
+            .unwrap();
+        w.push_depth_at(&av1(i == 0, d as u8), i == 0, d).unwrap();
+    }
+    let data = w.finish_with_depth(AV1, None, Some(MONO)).unwrap();
+    let t = AvifTrack::parse(&data).unwrap();
+    assert!(t.export_for_player(Default::default()).is_err());
+    let out = t.export_for_player(EDITED).unwrap();
+    assert_eq!((out.frames, out.preroll, out.edits), (2, 6, 2));
+    let x = AvifTrack::parse(&out.bytes).unwrap();
+    for q in [&x, x.depth_track().unwrap()] {
+        assert_eq!(q.samples().len(), 8);
+        for i in 0..2 {
+            let f = q.frame_timing(i).unwrap();
+            assert_eq!(f.pts, i as u64 * 10);
+            assert_eq!(q.samples()[f.sample_index].bytes.last(), Some(&1));
+        }
+    }
+}
+
+// Use a fixed-size placeholder to construct two opaque audio packets. This
+// tests indexing without bundling a media file or requiring a codec in CI.
+fn with_audio() -> Vec<u8> {
+    use heif_core::{MetadataSample, SequenceMuxer};
+    let mut m = SequenceMuxer::new(1000).unwrap();
+    let mut w = writer(SequencePlays::Finite(2));
+    w.push_sample(&av1(true, 1), 10, true).unwrap();
+    w.push_depth(&av1(true, 2), true).unwrap();
+    w.finish_into(
+        &mut m,
+        VisualHandler::Picture,
+        SequenceDescriptions::single(&AV1),
+        None,
+        Some(SequenceDescriptions::single(&MONO)),
+    )
+    .unwrap();
+    m.add_uri_track(
+        "urn:example:audio:placeholder",
+        48000,
+        &[
+            MetadataSample {
+                bytes: b"xyz",
+                duration: 480,
+            },
+            MetadataSample {
+                bytes: b"test",
+                duration: 480,
+            },
+        ],
+    )
+    .unwrap();
+    let mut file = m.finish().unwrap();
+    let pos = |tag: &[u8]| file.windows(4).rposition(|v| v == tag).unwrap();
+    let (handler, entry) = (pos(b"hdlr") + 12, pos(b"urim"));
+    let n = u32::from_be_bytes(file[entry - 4..entry].try_into().unwrap()) as usize;
+    file[handler..handler + 4].copy_from_slice(b"soun");
+    file[entry..entry + 4].copy_from_slice(b"mp4a");
+    let fields = &mut file[entry + 4..entry + n - 4];
+    fields.fill(0);
+    fields[7] = 1;
+    fields[17] = 1;
+    fields[19] = 16;
+    fields[24..26].copy_from_slice(&48000u16.to_be_bytes());
+    let len = fields.len() as u32 - 28;
+    fields[28..32].copy_from_slice(&len.to_be_bytes());
+    fields[32..36].copy_from_slice(b"esds");
+    file
+}
+
+#[test]
+fn independent_audio_stays_on_its_own_clock_and_is_not_looped() {
+    use heif_core::SequenceMovie;
+    let file = with_audio();
+    let t = AvifTrack::parse(&file).unwrap();
+    let out = t.export_for_player(Default::default()).unwrap();
+    assert_eq!(out.plays, 2);
+    assert_eq!(out.media_bytes, 2 * 2 * av1(true, 1).len() + 7);
+    let m = SequenceMovie::parse(&out.bytes).unwrap();
+    let sound = m.track(3).unwrap();
+    assert_eq!(
+        (sound.handler, sound.timescale, sound.duration),
+        (*b"soun", 48000, 960)
+    );
+    let audio = m.samples(3).unwrap();
+    assert_eq!(audio.len(), 2);
+    assert_eq!(audio[0].bytes, b"xyz");
+    assert_eq!((audio[1].dts, audio[1].bytes), (480, &b"test"[..]));
+    assert!(matches!(
+        t.export_for_player(PlayerExportOptions {
+            max_media_bytes: out.media_bytes - 1,
+            ..EDITED
+        }),
+        Err(ItemError::Limit)
+    ));
+}
+
+#[test]
+fn unsupported_audio_is_not_silently_removed() {
+    for (from, to) in [(b"mp4a", b"enca"), (b"esds", b"sinf")] {
+        let mut file = with_audio();
+        let i = file.windows(4).position(|s| s == from).unwrap();
+        file[i..i + 4].copy_from_slice(to);
+        let t = AvifTrack::parse(&file).unwrap();
+        assert!(t.export_for_player(EDITED).is_err());
+    }
+}
+
+#[test]
+fn independently_decodable_av1_uses_display_order_even_on_a_partial_cut() {
+    let mut w = writer(SequencePlays::Finite(2));
+    w.set_edits(SequenceEditList::new(1000, &[edit(Some(10), 20)], None).unwrap());
+    for (i, rank) in [0, 3, 1, 2].into_iter().enumerate() {
+        let mut bytes = av1(true, rank as u8);
+        // Uneven sizes catch accounting by physical instead of output index.
+        bytes.extend_from_slice(&[0x7a, rank as u8]);
+        bytes.resize(bytes.len() + rank, 0);
+        w.push_sample_at(&bytes, 10, true, rank).unwrap();
+        w.push_alpha(&av1(true, i as u8), true).unwrap();
+    }
+    let bytes = w.finish(AV1, Some(MONO)).unwrap();
+    let src = AvifTrack::parse(&bytes).unwrap();
+    let out = src.export_for_player(Default::default()).unwrap();
+    assert_eq!((out.frames, out.preroll, out.edits), (4, 0, 0));
+    let t = AvifTrack::parse(&out.bytes).unwrap();
+    assert!(!t.has_composition_offsets());
+    let a = t.alpha_track().unwrap();
+    let mut total = 0;
+    for (i, &index) in [2, 3, 2, 3].iter().enumerate() {
+        assert_eq!(t.samples()[i].bytes, src.samples()[index].bytes);
+        assert_eq!(a.samples()[i].bytes, av1(true, 1 + i as u8 % 2));
+        total += t.samples()[i].bytes.len() + a.samples()[i].bytes.len();
+    }
+    assert_eq!(out.media_bytes, total);
+}
+
+#[test]
+fn a_single_prefix_edit_still_hides_the_final_reference() {
+    let mut w = writer(SequencePlays::Finite(1));
+    w.set_edits(SequenceEditList::new(1000, &[edit(Some(0), 20)], None).unwrap());
+    for (i, rank) in [0, 2, 1].into_iter().enumerate() {
+        w.push_sample_at(&av1(i == 0, rank as u8), 10, i == 0, rank)
+            .unwrap();
+    }
+    let data = w.finish(AV1, None).unwrap();
+    let src = AvifTrack::parse(&data).unwrap();
+    assert!(src.export_for_player(Default::default()).is_err());
+    let out = src.export_for_player(EDITED).unwrap();
+    assert_eq!((out.frames, out.preroll, out.edits), (2, 1, 1));
+    let t = AvifTrack::parse(&out.bytes).unwrap();
+    assert_eq!(
+        (t.samples().len(), t.frame_count(), t.pass_duration(0)),
+        (3, 2, 20)
+    );
+    assert_eq!(t.frame_timing(1).unwrap().sample_index, 2);
 }

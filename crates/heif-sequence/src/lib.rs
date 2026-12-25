@@ -5,11 +5,14 @@
 use heif_core::{DecoderRun, ItemError, MixedTrack, SequencePlays};
 use heif_pixels::PlanarImage;
 use std::ops::Range;
+mod playback;
+pub use playback::RgbaFrame;
 
 #[derive(Debug)]
 pub enum DecodeError {
     Invalid(&'static str),
     Container(ItemError),
+    Pixels(heif_pixels::PixelError),
     Av1(heif_avif::DecodeError),
     Hevc(heif_heic::DecodeError),
 }
@@ -18,6 +21,7 @@ impl std::fmt::Display for DecodeError {
         match self {
             Self::Invalid(s) => f.write_str(s),
             Self::Container(e) => e.fmt(f),
+            Self::Pixels(e) => e.fmt(f),
             Self::Av1(e) => e.fmt(f),
             Self::Hevc(e) => e.fmt(f),
         }

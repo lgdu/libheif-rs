@@ -137,7 +137,7 @@ static void read_cover(heif_context* ctx, bool av1, const char* path, int depth)
     planes(img, depth, false, false, 128, 64);
 }
 
-static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay, int selected = -1, bool dynamic = false) {
+static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay, int selected = -1, bool dynamic = false, bool mono = false) {
     check(heif_context_read_from_file(ctx, path, nullptr));
     auto t = own(heif_context_get_track(ctx, selected < 0 ? 0 : selected), heif_track_release);
     if (selected < 0 && (!heif_context_has_sequence(ctx) || heif_context_number_of_sequence_tracks(ctx) != 1 + alpha ||
@@ -177,7 +177,19 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
         }
         if (alpha && !heif_image_has_channel(img, heif_channel_Alpha))
             throw std::runtime_error("missing decoded Alpha");
-        planes(img, bits, alpha, false, w, h);
+        if (mono) {
+            size_t stride = 0;
+            auto y = heif_image_get_plane_readonly2(img, heif_channel_Y, &stride);
+            const size_t len = w * (bits == 8 ? 1 : 2);
+            if (!y || stride < len || heif_image_get_width(img, heif_channel_Y) != w ||
+                heif_image_get_height(img, heif_channel_Y) != h ||
+                heif_image_get_bits_per_pixel_range(img, heif_channel_Y) != bits)
+                throw std::runtime_error("unexpected auxiliary layout");
+            for (int row = 0; row < h; ++row)
+                std::cout.write(reinterpret_cast<const char*>(y + row * stride), len);
+        } else {
+            planes(img, bits, alpha, false, w, h);
+        }
     }
     throw std::runtime_error("extra frames");
 }
@@ -219,6 +231,8 @@ int main(int argc, char** argv) try {
             write_tracks(ctx.get(),av1,argv[3],depth,std::stoi(argv[5]));
         else if (argc == 5 && std::string(argv[1]) == "tracks-read")
             read_tracks(ctx.get(),argv[3]);
+        else if (argc == 8 && std::string(argv[1]) == "player-mono")
+            decode(ctx.get(), av1, argv[3], depth, false, 1, std::stoi(argv[7]), std::stoi(argv[6]), false, true);
         else if (argc == 8 && std::string(argv[1]) == "player-read")
             decode(ctx.get(), av1, argv[3], depth, alpha, 1, std::stoi(argv[7]), std::stoi(argv[6]));
         else if (argc == 7 && std::string(argv[1]) == "tracks-decode")

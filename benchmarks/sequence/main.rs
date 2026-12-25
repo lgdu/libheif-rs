@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod dynamic;
+mod joint;
 mod legacy;
 mod avif {
     include!("timeline.rs");
@@ -66,6 +67,12 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 6 && args[1] == "joint-write" {
+        return joint::write(&args);
+    }
+    if args.len() == 5 && matches!(args[1].as_str(), "joint-read" | "joint-rgba") {
+        return joint::read(&args);
+    }
     if args.len() == 8 && matches!(args[1].as_str(), "export" | "export-lossless") {
         return export(args);
     }

@@ -1,0 +1,3 @@
+codec,case,frames,alpha,depth,premultiplied,ffmpeg_mov,gst_mov,ffmpeg_apng,chromium_apng
+avif,alpha_video.avif,48,1,0,0,exact,exact,hidden-rgb,exact
+heic,anim.heic,17,1,0,0,exact,exact,exact,exact

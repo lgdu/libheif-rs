@@ -89,6 +89,8 @@ pub struct VisualTrack<'a, Entry> {
     premultiplied: bool,
     thumbnail: Option<Box<Self>>,
     audio_ids: Vec<u32>,
+    // Resolve sibling audio and depth metadata lazily only when exporting.
+    source_file: &'a [u8],
 }
 
 // Preserve direct read access to track.av1_config and expose only
