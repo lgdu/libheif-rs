@@ -10,7 +10,7 @@ use super::{
 pub type HeicTrack<'a> = VisualTrack<'a, HevcEntry<'a>>;
 
 /// An HEVC decoder configuration record. All returned data borrows the file.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HevcEntry<'a> {
     pub hevc_config: &'a [u8],
     /// Bytes in each big-endian NAL length in a media sample (1, 2 or 4).
@@ -54,9 +54,10 @@ impl<'a> HevcEntry<'a> {
 }
 
 impl<'a> SampleEntry<'a> for HevcEntry<'a> {
-    const KIND: [u8; 4] = *b"hvc1";
-
-    fn parse_entry(boxes: &'a [u8]) -> Result<Self> {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"hvc1" {
+            return Err(Error::Unsupported("sample description type"));
+        }
         if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
             return Err(Error::Unsupported("interlaced HEVC track"));
         }

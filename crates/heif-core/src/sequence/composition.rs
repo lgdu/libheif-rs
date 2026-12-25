@@ -13,6 +13,30 @@ pub(super) struct Composition {
 }
 
 impl Composition {
+    // A description boundary is also an output boundary, verified by select().
+    pub fn window(&self, range: std::ops::Range<usize>) -> Result<Self> {
+        if self.order.is_empty() {
+            return Ok(Self::default());
+        }
+        if range.start < self.preroll {
+            return Err(Error::Unsupported("decoder run with preroll"));
+        }
+        let mut result = Self::default();
+        for (v, source) in [
+            (&mut result.order, &self.order),
+            (&mut result.inverse, &self.inverse),
+            (&mut result.limits, &self.limits),
+        ] {
+            v.try_reserve_exact(range.len()).map_err(|_| Error::Limit)?;
+            v.extend(source[range.clone()].iter().map(|&n| n - range.start));
+        }
+        Ok(result)
+    }
+
+    pub fn reordered(&self) -> bool {
+        !self.order.is_empty()
+    }
+
     pub fn physical(&self, rank: usize) -> usize {
         self.order.get(rank).copied().unwrap_or(rank)
     }
@@ -47,8 +71,8 @@ pub(super) fn parse(
 ) -> Result<Composition> {
     let ctts = table_optional(table, b"ctts")?;
     let cslg = table_optional(table, b"cslg")?;
-    if (ctts.is_some() || cslg.is_some()) && &codec != b"hvc1" {
-        return Err(Error::Unsupported("non-HEVC composition timing"));
+    if (ctts.is_some() || cslg.is_some()) && !matches!(&codec, b"hvc1" | b"av01") {
+        return Err(Error::Unsupported("non-visual composition timing"));
     }
     let last = samples.last().ok_or(Error::Invalid("empty sample table"))?;
     let decode_end = last.dts + u64::from(last.decode_duration);
@@ -87,6 +111,9 @@ pub(super) fn parse(
         // ISO/IEC 14496-15 8.4.9. INT_MIN is a non-output marker only
         // in v1. Support a leading decode-only prefix, never an interior hole.
         if offset == i64::from(i32::MIN) {
+            if &codec != b"hvc1" {
+                return Err(Error::Unsupported("AV1 non-output marker"));
+            }
             if times.len() != preroll {
                 return Err(Error::Unsupported("interior non-output sample"));
             }

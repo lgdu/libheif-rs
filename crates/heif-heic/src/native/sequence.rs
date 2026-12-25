@@ -72,6 +72,9 @@ impl Decoder<'_> {
             return Ok(None);
         };
         let queued = Queued(self);
+        let (width, height) = track
+            .sample_dimensions(index)
+            .ok_or(DecodeError::Invalid("sample dimensions"))?;
         // SAFETY: pump only returns a non-null peek. The queue guard
         // retains it through all plane checks and the synchronous copy.
         let picture = unsafe {
@@ -81,12 +84,12 @@ impl Decoder<'_> {
             let area = Area {
                 left: 0,
                 top: 0,
-                width: track.width,
-                height: track.height,
+                width,
+                height,
             };
             queued.0.borrow_queued(
                 pic,
-                (track.width, track.height),
+                (width, height),
                 track.sample_color(index),
                 area,
                 format,

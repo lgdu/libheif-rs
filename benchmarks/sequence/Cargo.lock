@@ -30,6 +30,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "heif-sequence"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-avif",
+ "heif-core",
+ "heif-heic",
+ "heif-pixels",
+]
+
+[[package]]
 name = "sequence-interop"
 version = "0.1.0"
 dependencies = [
@@ -37,4 +47,5 @@ dependencies = [
  "heif-core",
  "heif-heic",
  "heif-pixels",
+ "heif-sequence",
 ]

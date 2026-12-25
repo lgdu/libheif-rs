@@ -289,7 +289,10 @@ pub(super) fn track_format(track: &heif_core::HeicTrack<'_>, index: usize) -> Re
     let format = pixel_format(entry.hevc_config)?;
     for nal in entry.config_nals() {
         if nal[0] >> 1 == 33 {
-            check_sps(&nal[2..], track.width, track.height, format)?;
+            let (w, h) = track
+                .sample_dimensions(index)
+                .ok_or(Invalid("sample dimensions"))?;
+            check_sps(&nal[2..], w, h, format)?;
         }
     }
     Ok(format)

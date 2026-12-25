@@ -1061,3 +1061,141 @@ fn track_selection_preserves_each_groups_own_auxiliaries_and_clock() {
         }
     }
 }
+
+#[cfg(heif_av1)]
+#[test]
+fn av1_independent_composition_maps_follow_the_same_display_clock() {
+    use heif_core::{CttsVersion, SequenceEdit, SequenceEditList};
+    let mut e = SequenceEncoder::new(SequenceEncodingOptions {
+        keyframe_interval: 4,
+        ..lossless()
+    })
+    .unwrap();
+    for i in 0..8 {
+        e.push_frame_with_depth(
+            &plane(64, 64, Format::I420, i),
+            Some(&plane(64, 64, Format::I400, i + 10)),
+            Some(&plane(64, 64, Format::I400, i + 20)),
+            40,
+        )
+        .unwrap();
+    }
+    let src = e.finish().unwrap();
+    let decoder = SequenceDecoder::new(&src).unwrap();
+    let t = decoder.track();
+    let alpha = t.alpha_track().unwrap();
+    let depth = t.depth_track().unwrap();
+    let mapping = [0, 3, 1, 2, 4, 6, 7, 5];
+    let a = [0, 2, 3, 1, 4, 5, 7, 6];
+    let d = [0, 1, 2, 3, 4, 7, 6, 5];
+    for version in [CttsVersion::V0, CttsVersion::V1] {
+        let mut w =
+            SequenceWriter::new(64, 64, 1000, SequencePlays::Finite(1), ENCODE_COLOR).unwrap();
+        w.set_ctts_version(version);
+        w.set_edits(
+            SequenceEditList::new(
+                1000,
+                &[SequenceEdit::reverse(320, 320, 65536).unwrap()],
+                None,
+            )
+            .unwrap(),
+        );
+        for i in 0..8 {
+            let s = t.samples()[i];
+            let x = alpha.samples()[i];
+            let y = depth.samples()[i];
+            w.push_sample_at(s.bytes, 40, s.is_sync, mapping[i])
+                .unwrap();
+            w.push_alpha_at(x.bytes, x.is_sync, a[i]).unwrap();
+            w.push_depth_at(y.bytes, y.is_sync, d[i]).unwrap();
+        }
+        let config = SequenceConfig::Avif;
+        let data = w
+            .finish_with_depth(
+                config(t.av1_config),
+                Some(config(alpha.av1_config)),
+                Some(config(depth.av1_config)),
+            )
+            .unwrap();
+        let mut c = SequenceDecoder::with_options(
+            &data,
+            crate::SequenceOptions {
+                frame_delay: 4,
+                threads: 4,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .into_cursor();
+        let verify = |i: usize, f: crate::SequenceFrame| {
+            let physical =
+                |order: [usize; 8]| order.iter().position(|&k| k == 7 - i).unwrap() as u8;
+            assert_eq!(
+                (f.pts, f.duration, f.sample_index),
+                (40 * i as u64, 40, physical(mapping) as usize)
+            );
+            assert!(f.image.bytes == plane(64, 64, Format::I420, physical(mapping)).bytes);
+            assert!(f.alpha.unwrap().bytes == plane(64, 64, Format::I400, physical(a) + 10).bytes);
+            assert!(f.depth.unwrap().bytes == plane(64, 64, Format::I400, physical(d) + 20).bytes);
+        };
+        for i in 0..8 {
+            verify(i, c.next().unwrap().unwrap());
+        }
+        assert!(c.next().is_none());
+        for i in (0..8).rev() {
+            verify(i, c.seek_timestamp(40 * i as u64 + 39).unwrap());
+        }
+        let mut raw = SequenceDecoder::with_options(
+            &data,
+            crate::SequenceOptions {
+                ignore_edit_list: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .into_cursor();
+        for i in 0..8 {
+            let f = raw.seek_timestamp(i * 40).unwrap();
+            assert_eq!((f.sample_index, f.pts), (i as usize, i * 40));
+        }
+    }
+}
+
+#[cfg(not(heif_av1))]
+#[test]
+fn reverse_b_frames_replay_the_required_physical_prefix() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    let mut e = SequenceEncoder::with_b_frames(
+        SequenceEncodingOptions {
+            keyframe_interval: 6,
+            ..lossless()
+        },
+        2,
+    )
+    .unwrap();
+    e.set_edits(
+        SequenceEditList::new(
+            1000,
+            &[SequenceEdit::reverse(480, 480, 65536).unwrap()],
+            None,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for i in 0..12 {
+        e.push_frame(&plane(64, 64, Format::I420p10, i), None, 40)
+            .unwrap();
+    }
+    let data = e.finish().unwrap();
+    let mut c = SequenceDecoder::new(&data).unwrap().into_cursor();
+    assert!(c.track().has_composition_offsets());
+    for i in 0..12 {
+        let f = c.next().unwrap().unwrap();
+        assert_eq!(f.pts, u64::from(i) * 40);
+        assert!(f.image.bytes == plane(64, 64, Format::I420p10, 11 - i).bytes);
+    }
+    for i in 0..12 {
+        let f = c.seek_frame(i).unwrap();
+        assert!(f.image.bytes == plane(64, 64, Format::I420p10, 11 - i as u8).bytes);
+    }
+}

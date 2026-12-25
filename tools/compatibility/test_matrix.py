@@ -1072,6 +1072,44 @@ class MatrixTests(unittest.TestCase):
             if not missing:
                 self.assertEqual((r["alpha_mismatches"], r["duration_mismatches"]), ("0", "0"))
 
+    def test_dynamic_descriptions_and_reverse_edits(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):
+            for path in ("docs/sequence-dynamic.csv", "docs/sequence-dynamic-public.csv",
+                         "benchmarks/sequence/dynamic.py", "benchmarks/sequence/dynamic_public.py",
+                         "crates/heif-sequence/src/lib.rs", "crates/heif-core/src/sequence/mixed.rs"):
+                self.assertIn(path, features[name].evidence.split())
+        with (ROOT / "docs/sequence-dynamic.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(r["first"], r["bits"], r["layout"], r["mode"]) for r in rows}
+        self.assertEqual((len(keys), len(rows)), (126, 126))
+        for k, n in (("frames", 1326), ("mixed_seeks", 7956), ("native_seeks", 2328),
+                     ("ffmpeg_packets", 918)):
+            self.assertEqual(sum(int(r[k]) for r in rows), n)
+        for r in rows:
+            mixed = r["first"] != r["middle"]
+            self.assertEqual(mixed, r["layout"] in ("codec", "both"))
+            plain = r["mode"] == "normal"
+            self.assertEqual((r["rust"], r["libheif_packets"]), ("exact", "exact"))
+            self.assertEqual(int(r["frames"]), 17 if r["mode"] == "split" else 9)
+            self.assertEqual(int(r["mixed_seeks"]), int(r["frames"]) * 6)
+            self.assertEqual(int(r["native_seeks"]), 0 if mixed else int(r["frames"]) * 4)
+            self.assertEqual(r["libheif_frames"], "9")
+            self.assertEqual(r["libheif_pixels"] == r["libheif_duration"] == "exact", plain)
+            self.assertEqual(int(r["ffmpeg_packets"]), 6 if mixed else 9)
+            self.assertEqual(r["ffmpeg_warning"], "multiple-fourcc" if mixed else "")
+            self.assertEqual(r["ffmpeg_pixels"] == r["ffmpeg_pts"] == r["ffmpeg_duration"] == "exact",
+                             plain and not mixed)
+        with (ROOT / "docs/sequence-dynamic-public.csv").open() as f:
+            public = list(csv.DictReader(f))
+        self.assertEqual(len(public), 19)
+        self.assertEqual(sum(int(r["frames"]) for r in public), 864)
+        self.assertEqual(sum(int(r["seeks"]) for r in public), 108)
+        for r in public:
+            self.assertEqual((r["native_planes"], r["timing"]), ("exact", "exact"))
+            missing = r["path"].endswith("/animated_alpha_sample_without_shown_frame.avif")
+            self.assertEqual(r["end"], "missing-alpha" if missing else "eof")
+
     def test_sequence_track_selection_and_metadata(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用", "元数据轨道"):

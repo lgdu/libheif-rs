@@ -153,7 +153,8 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         let (trak, table) = (t.trak, t.table);
         t.local()?;
         let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
-        let kind = role(E::KIND, master, t.handler, desc[0].aux_type)?;
+        let codec = t.descriptions()[0].kind;
+        let kind = role(codec, master, t.handler, desc[0].aux_type)?;
         let slot = if id == selected.id {
             &mut color
         } else {
@@ -176,7 +177,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let mut samples = index(movie.file, &movie.media, table, desc.len())?;
-        let composition = super::composition::parse(table, E::KIND, &mut samples, duration)?;
+        let composition = super::composition::parse(table, codec, &mut samples, duration)?;
         let initial = samples[0].description_index as usize - 1;
         desc[initial].entry.index_dependencies(table, samples.len());
         let mut switches = Vec::new();
@@ -185,7 +186,8 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
                 // Do not feed reordered references from a different configuration.
                 if !w[1].is_sync
                     || composition.input_end(i) != i + 1
-                    || composition.rank(i + 1) != i + 1
+                    || (&t.descriptions()[w[1].description_index as usize - 1].kind == b"hvc1"
+                        && composition.rank(i + 1) != i + 1)
                 {
                     return Err(Error::Invalid("dependent sample description switch"));
                 }
@@ -235,6 +237,10 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
         if master != picture.id
             || (picture.width, picture.height) != (aux.width, aux.height)
             || !aligned_timing(&picture, aux)
+            || !(0..picture.samples.len()).all(|i| {
+                picture.sample_dimensions(picture.composition.physical(i))
+                    == aux.sample_dimensions(aux.composition.physical(i))
+            })
         {
             return Err(Error::Invalid("auxiliary reference or timing"));
         }

@@ -80,7 +80,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let alpha = (args[5] == "1").then_some(mono);
-    if args[1] == "write" {
+    if matches!(args[1].as_str(), "write" | "wide-source") {
+        let width = if args[1]=="wide-source" {96} else {64};
         let options = SequenceEncodingOptions {
             keyframe_interval: args[6].parse()?,
             plays: match args[7].parse()? {
@@ -105,10 +106,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let mut dt = [0; 4];
             raw.read_exact(&mut dt)?;
             let mut plane = |format: Format| -> std::io::Result<_> {
-                let mut bytes = vec![0; codec::PlanarInfo::required_bytes(64, 64, format).unwrap()];
+                let mut bytes = vec![0; codec::PlanarInfo::required_bytes(width, 64, format).unwrap()];
                 raw.read_exact(&mut bytes)?;
                 Ok(PlanarImage {
-                    width: 64,
+                    width,
                     height: 64,
                     source_color: heif_pixels::ENCODE_COLOR,
                     format,

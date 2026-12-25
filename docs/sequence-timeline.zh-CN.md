@@ -41,8 +41,8 @@
 
 1. `track.timescale` 和 `samples()` 保留原始媒体刻度。播放帧的 `pts`、`duration` 及 `seek_timestamp` 使用 `decoder.timescale()` 或 `cursor.timescale()`。常规播放等于 `track.presentation_timescale()`，AVIF 选择 `ignore_edit_list` 时等于媒体时基。用整数公倍数精确表示电影片段和各倍率下的单个媒体刻度。单条单位速度全长编辑保留既有电影时钟舍入容差。播放时基或帧时长超出 `u32`、累计时间超出 `u64` 时返回限制错误。计算上限时，最后一轮只计入实际播放的时长。
 2. `SequencePlays::Finite(n)` 包含不完整的末轮。`pass_duration`、`pass_frame_count`、`pass_frame_timing` 和 `pass_frame_at_pts` 使用从零开始的轮号。区间含起点、不含终点。空白中不返回图像。按时间戳跳转到空白或越界位置不改变游标。循环仅保存一轮索引和末轮边界。
-3. `SequenceEncoder::set_edits` 和 `SequenceWriter::set_edits` 接收 `SequenceEditList`。`duration` 和末轮长度用电影刻度，`media_time` 用归一化媒体刻度，`None` 表示空白。`rate` 用有符号 16.16 的非负值，65536 为正常速度，0 为定格。暂不支持倒放。
-4. `SequenceWriter::finish_with_descriptions` 接收各轨独立的 `SequenceDescriptions`。`stsc` 按物理顺序引用从 1 开始的 `stsd` 编号。每轨最多 256 项，要求同编码格式、同显示尺寸。切换点必须独立，禁止重排跨越边界。首样本的配置仍可直接读取，后续使用 `sample_entry` 和 `sample_color`。高层像素编码器每次仍使用固定布局。
+3. `SequenceEncoder::set_edits` 和 `SequenceWriter::set_edits` 接收 `SequenceEditList`。`duration` 和末轮长度用电影刻度，`media_time` 用归一化媒体刻度，`None` 表示空白。`rate` 保存有符号 16.16 的原始位，65536 为正常速度，0 为定格。[P10.14](sequence-dynamic.zh-CN.md) 增加负速率倒放。
+4. `SequenceWriter::finish_with_descriptions` 接收各轨独立的 `SequenceDescriptions`。`stsc` 按物理顺序引用从 1 开始的 `stsd` 编号。每轨最多 256 项，本批验证同编码格式、同显示尺寸。切换点必须独立，禁止重排跨越边界。首样本的配置仍可直接读取，后续使用 `sample_entry` 和 `sample_color`。高层像素编码器每次仍使用固定布局。
 5. [共享测试](../crates/native/sequence_encode_tests.rs)覆盖颜色和 Alpha 在不同位置切换位深、AV1 延迟出帧、HEVC 分层 B 帧与 `ctts` v0、同步深度轨和末轮排空。[容器测试](../crates/heif-core/tests/sequence_writer.rs)覆盖越界索引、非同步切换和时基上限。
 
 ## 复跑

@@ -58,14 +58,14 @@ def option_field(group, owner, name, text, origin):
         fields = {
             "gop_structure": "keyframe_interval 为 1 时逐帧独立，默认低延迟。HEIC 的 with_b_frames 默认闭合 GOP。SequenceEncoder::with_gop 可选开放 GOP、B 金字塔与 ctts v0/v1，最多连续 16 个 B 帧。AV1 缺任意重排",
             "keyframe_distance_max": "keyframe_interval 支持 1 至 1,000,000，默认 30。上游 0 表示未指定。同步表以真实编码器输出为准",
-            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略后仍可有独立深度轨。set_premultiplied 要求每帧有 Alpha。序列中途不可更换布局",
+            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略后仍可有独立深度轨。set_premultiplied 要求每帧有 Alpha。单个编码器固定布局。SequenceWriter 可拼接独立编码的多种描述",
             "output_nclx_profile": "SequenceEncoder 透传首帧 PlanarImage.source_color 到码流和 colr，后续帧保持一致。缺独立指定并转换到输出配置",
             "content_kind": "VisualHandler 可显式写 pict 或 vide。尚未按 content_kind 自动选择插件编码调优参数",
         }
         if name in fields:
             note, evidence, check = fields[name], SEQUENCE_ENCODE, "局部验证"
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
-        note = "SequenceOptions.ignore_edit_list 可按原始媒体读取和跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。应用编辑时 decoder.timescale() 使用精确播放时基，可处理正向变速和短末轮。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
+        note = "SequenceOptions.ignore_edit_list 可按原始物理顺序和 DTS 读取与跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。应用编辑时 decoder.timescale() 使用精确播放时基，可处理正反向变速和短末轮。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
         evidence, check = AVIF_SEQUENCE + " docs/sequence-timeline.csv docs/sequence-timeline.zh-CN.md", "局部验证"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"

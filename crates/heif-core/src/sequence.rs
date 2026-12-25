@@ -7,7 +7,9 @@ use std::ops::Range;
 mod composition;
 mod edits;
 mod hevc;
+mod mixed;
 mod movie;
+pub use mixed::{DecoderRun, MixedTrack, VisualEntry};
 mod packets;
 mod tracks;
 mod write;
@@ -95,16 +97,16 @@ impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
 }
 
 trait SampleEntry<'a>: Sized {
-    const KIND: [u8; 4];
-    fn parse_entry(boxes: &'a [u8]) -> Result<Self>;
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self>;
     fn monochrome(&self) -> bool;
     fn index_dependencies(&mut self, _table: &[u8], _count: usize) {}
 }
 
 impl<'a> SampleEntry<'a> for Av1Entry<'a> {
-    const KIND: [u8; 4] = *b"av01";
-
-    fn parse_entry(boxes: &'a [u8]) -> Result<Self> {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"av01" {
+            return Err(Error::Unsupported("sample description type"));
+        }
         let config = required(boxes, b"av1C")?;
         if config.len() < 4 || config[0] != 0x81 || config.len() > MAX_PACKET {
             return Err(Error::Invalid("track av1C"));
@@ -147,6 +149,18 @@ impl<'a, E> VisualTrack<'a, E> {
     /// Decoder configuration for a physical sample.
     pub fn sample_entry(&self, index: usize) -> Option<&E> {
         Some(&self.descriptions[self.samples.get(index)?.description_index as usize - 1].entry)
+    }
+
+    /// Native dimensions of a physical sample. The track header describes
+    /// the containing canvas, which can be larger than this sample.
+    pub fn sample_dimensions(&self, index: usize) -> Option<(u32, u32)> {
+        let d = &self.descriptions[self.samples.get(index)?.description_index as usize - 1];
+        Some((d.width, d.height))
+    }
+
+    /// Whether this track has its own composition map.
+    pub fn has_composition_offsets(&self) -> bool {
+        self.composition.reordered()
     }
 
     /// Color signalling for a physical sample.
@@ -340,6 +354,8 @@ fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
 
 #[derive(Debug)]
 struct Description<'a, E> {
+    width: u32,
+    height: u32,
     entry: E,
     color: Option<Nclx>,
     aux_type: Option<&'a [u8]>,
@@ -358,10 +374,15 @@ fn descriptions<'a, E: SampleEntry<'a>>(
     let mut result = Vec::with_capacity(count);
     for b in Boxes::new(r.0) {
         let b = b?;
-        if result.len() >= count || b.kind != E::KIND {
+        if result.len() >= count {
             return Err(Error::Unsupported("sample description type"));
         }
-        result.push(description::<E>(b.payload, width, height)?);
+        result.push(description::<E>(
+            b.kind,
+            b.payload,
+            (width, height),
+            count > 1,
+        )?);
     }
     if result.len() != count {
         return Err(Error::Invalid("sample description count"));
@@ -370,9 +391,10 @@ fn descriptions<'a, E: SampleEntry<'a>>(
 }
 
 fn description<'a, E: SampleEntry<'a>>(
+    kind: [u8; 4],
     data: &'a [u8],
-    width: u32,
-    height: u32,
+    canvas: (u32, u32),
+    dynamic: bool,
 ) -> Result<Description<'a, E>> {
     let mut entry = Reader(data);
     entry.take(6)?;
@@ -380,7 +402,13 @@ fn description<'a, E: SampleEntry<'a>>(
         return Err(Error::Invalid("data reference index"));
     }
     entry.take(16)?;
-    if entry.uint(2)? as u32 != width || entry.uint(2)? as u32 != height {
+    let (width, height) = (entry.uint(2)? as u32, entry.uint(2)? as u32);
+    if width == 0
+        || height == 0
+        || width > canvas.0
+        || height > canvas.1
+        || (!dynamic && (width, height) != canvas)
+    {
         return Err(Error::Unsupported("scaled sequence"));
     }
     entry.take(12)?;
@@ -388,7 +416,7 @@ fn description<'a, E: SampleEntry<'a>>(
         return Err(Error::Unsupported("frames per visual sample"));
     }
     entry.take(36)?;
-    let description = E::parse_entry(entry.0)?;
+    let description = E::parse_entry(kind, entry.0)?;
     if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);
         let x = r.uint(4)?;
@@ -418,6 +446,8 @@ fn description<'a, E: SampleEntry<'a>>(
         .transpose()?
         .map(|r| r.0);
     Ok(Description {
+        width,
+        height,
         entry: description,
         color,
         aux_type,

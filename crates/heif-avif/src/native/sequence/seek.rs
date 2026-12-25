@@ -74,7 +74,11 @@ impl<'a> SequenceCursor<'a> {
             return Err(DecodeError::Invalid("sequence timestamp"));
         }
         let index = if self.decoder.raw {
-            track.sample_at_pts(pts % duration)
+            let tick = pts % duration;
+            track
+                .samples()
+                .partition_point(|s| s.dts <= tick)
+                .checked_sub(1)
         } else {
             track.pass_frame_at_pts(pass, pts % duration)
         }

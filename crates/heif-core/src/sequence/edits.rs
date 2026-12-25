@@ -17,12 +17,31 @@ pub struct SequenceFrameTiming {
 }
 
 /// A movie edit. Duration uses movie ticks, media_time uses normalized media
-/// ticks. None is a gap. Rate is nonnegative signed 16.16 (65536 = normal, 0 = dwell).
+/// ticks. None is a gap. Rate holds the raw signed 16.16 bits (65536 = normal,
+/// 0 = dwell). Reverse edits start at the exclusive upper media boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SequenceEdit {
     pub duration: u64,
     pub media_time: Option<u64>,
     pub rate: u32,
+}
+
+impl SequenceEdit {
+    /// Play backwards from `media_end`, using a positive 16.16 speed magnitude.
+    pub fn reverse(duration: u64, media_end: u64, speed: u32) -> Result<Self> {
+        if duration == 0 || media_end == 0 || !(1..=1 << 31).contains(&speed) {
+            return Err(Error::Invalid("reverse edit"));
+        }
+        Ok(Self {
+            duration,
+            media_time: Some(media_end),
+            rate: speed.wrapping_neg(),
+        })
+    }
+
+    pub fn signed_rate(&self) -> i32 {
+        self.rate as i32
+    }
 }
 
 const UNIT: u32 = 65536;
@@ -41,10 +60,27 @@ struct Run {
 }
 
 impl Run {
+    fn reverse(&self) -> bool {
+        (self.rate as i32) < 0
+    }
+    fn frame_bounds(&self, s: SequenceSample<'_>) -> (u64, u64) {
+        let end = s.pts + u64::from(s.duration);
+        if self.reverse() {
+            (self.time(end), self.time(s.pts))
+        } else if self.step == 0 {
+            (0, self.len)
+        } else {
+            (self.time(s.pts), self.time(end))
+        }
+    }
+
     fn time(&self, t: u64) -> u64 {
-        t.saturating_sub(self.start)
-            .saturating_mul(self.step)
-            .min(self.len)
+        let distance = if self.reverse() {
+            self.start.saturating_sub(t)
+        } else {
+            t.saturating_sub(self.start)
+        };
+        distance.saturating_mul(self.step).min(self.len)
     }
 }
 
@@ -77,7 +113,29 @@ fn include(scale: &mut u32, numerator: u64, denominator: u64) -> Result<()> {
 }
 
 impl Presentation {
-    fn append(
+    pub(super) fn plain(
+        scale: u32,
+        duration: u64,
+        samples: &[SequenceSample<'_>],
+        map: &Composition,
+    ) -> Result<Self> {
+        let mut p = Self {
+            scale,
+            ..Self::default()
+        };
+        p.append(
+            samples,
+            map,
+            SequenceEdit {
+                duration,
+                media_time: Some(0),
+                rate: UNIT,
+            },
+            scale,
+        )?;
+        Ok(p)
+    }
+    pub(super) fn append(
         &mut self,
         samples: &[SequenceSample<'_>],
         composition: &Composition,
@@ -93,10 +151,21 @@ impl Presentation {
         let step = if edit.rate == 0 {
             0
         } else {
-            u64::from(self.scale / media_scale) * u64::from(UNIT) / u64::from(edit.rate)
+            u64::from(self.scale / media_scale) * u64::from(UNIT)
+                / u64::from(edit.signed_rate().unsigned_abs())
         };
-        let first = composition.partition(samples, |s| s.pts + u64::from(s.duration) <= start);
-        let output_end = if step == 0 {
+        let reverse = edit.signed_rate() < 0;
+        let low = if reverse {
+            start
+                .checked_sub(len.div_ceil(step))
+                .ok_or(Error::Invalid("reverse edit outside media"))?
+        } else {
+            start
+        };
+        let first = composition.partition(samples, |s| s.pts + u64::from(s.duration) <= low);
+        let output_end = if reverse {
+            composition.partition(samples, |s| s.pts < start)
+        } else if step == 0 {
             first + 1
         } else {
             let end = start.checked_add(len.div_ceil(step)).ok_or(Error::Limit)?;
@@ -125,7 +194,8 @@ impl Presentation {
             }
             for rank in first..output_end {
                 let s = samples[composition.physical(rank)];
-                if run.time(s.pts + u64::from(s.duration)) - run.time(s.pts) > u64::from(u32::MAX) {
+                let (a, b) = run.frame_bounds(s);
+                if b - a > u64::from(u32::MAX) {
                     return Err(Error::Limit);
                 }
             }
@@ -196,6 +266,13 @@ impl<E> VisualTrack<'_, E> {
         }
     }
 
+    /// True when this displayed frame belongs to a negative-rate edit.
+    pub fn frame_is_reverse(&self, index: usize) -> bool {
+        let runs = &self.presentation.runs;
+        index < self.frame_count()
+            && runs[runs.partition_point(|r| r.first_frame <= index) - 1].reverse()
+    }
+
     /// Whether the decoder must drain and reset after this display frame.
     pub fn frame_ends_edit(&self, index: usize) -> bool {
         index < self.frame_count()
@@ -220,16 +297,21 @@ impl<E> VisualTrack<'_, E> {
         }
         let runs = &self.presentation.runs;
         let run = &runs[runs.partition_point(|r| r.first_frame <= index) - 1];
-        let rank = run.first + index - run.first_frame;
+        let offset = index - run.first_frame;
+        let rank = if run.reverse() {
+            run.output_end - 1 - offset
+        } else {
+            run.first + offset
+        };
         let sample_index = self.composition.physical(rank);
         let s = self.samples[sample_index];
-        let pts = run.pts + run.time(s.pts);
-        let end = if run.step == 0 {
-            run.len
+        let (begin, end) = run.frame_bounds(s);
+        let pts = run.pts + begin;
+        let last = if run.reverse() {
+            rank
         } else {
-            run.time(s.pts + u64::from(s.duration))
+            run.output_end.min(run.first + count - run.first_frame) - 1
         };
-        let last = run.output_end.min(run.first + count - run.first_frame) - 1;
         Some(SequenceFrameTiming {
             sample_index,
             sample_end: self.composition.input_end(last),
@@ -254,8 +336,21 @@ impl<E> VisualTrack<'_, E> {
         if offset >= run.len {
             return None;
         }
-        let sample = self.sample_at_pts(run.start + offset.checked_div(run.step).unwrap_or(0))?;
-        Some(run.first_frame + (self.composition.rank(sample) - run.first))
+        let tick = offset.checked_div(run.step).unwrap_or(0);
+        let media = if run.reverse() {
+            run.start.checked_sub(tick + 1)?
+        } else {
+            run.start + tick
+        };
+        let rank = self.composition.rank(self.sample_at_pts(media)?);
+        Some(
+            run.first_frame
+                + if run.reverse() {
+                    run.output_end - 1 - rank
+                } else {
+                    rank - run.first
+                },
+        )
     }
 }
 
@@ -318,16 +413,19 @@ pub(super) fn playback(
         if segment == 0 || time < -1 {
             return Err(Error::Invalid("edit range"));
         }
-        if rate > i32::MAX as u32 {
-            return Err(Error::Unsupported("reverse edit rate"));
-        }
         let media_time = if time == -1 {
             None
         } else {
             Some(
                 time.checked_sub(composition.origin)
                     .and_then(|n| u64::try_from(n).ok())
-                    .filter(|&n| n < duration)
+                    .filter(|&n| {
+                        if (rate as i32) < 0 {
+                            n > 0 && n <= duration
+                        } else {
+                            n < duration
+                        }
+                    })
                     .ok_or(Error::Invalid("edit outside media"))?,
             )
         };
@@ -363,7 +461,7 @@ pub(super) fn playback(
                 include(
                     &mut timeline.scale,
                     u64::from(UNIT),
-                    u64::from(scale) * u64::from(e.rate),
+                    u64::from(scale) * u64::from(e.signed_rate().unsigned_abs()),
                 )?;
             }
         }
@@ -382,8 +480,14 @@ pub(super) fn playback(
         let mut gap = 0;
         if let Some(start) = e.media_time {
             if e.rate != 0 {
-                let step = u64::from(timeline.scale / scale) * u64::from(UNIT) / u64::from(e.rate);
-                let available = (duration - start).saturating_mul(step);
+                let step = u64::from(timeline.scale / scale) * u64::from(UNIT)
+                    / u64::from(e.signed_rate().unsigned_abs());
+                let span = if e.signed_rate() < 0 {
+                    start
+                } else {
+                    duration - start
+                };
+                let available = span.saturating_mul(step);
                 if e.duration > available {
                     // Nokia C041 has a decode-only prefix and a trailing gap.
                     if e.rate != UNIT
@@ -410,6 +514,12 @@ pub(super) fn playback(
         for run in &timeline.runs {
             if tail <= run.pts {
                 break;
+            }
+            if run.reverse() {
+                let t = run.start - (tail - run.pts).min(run.len).div_ceil(run.step);
+                timeline.tail_frames += run.output_end
+                    - composition.partition(samples, |s| s.pts + u64::from(s.duration) <= t);
+                continue;
             }
             let end = if run.step == 0 {
                 run.output_end

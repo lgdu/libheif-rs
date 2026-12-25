@@ -137,7 +137,7 @@ static void read_cover(heif_context* ctx, bool av1, const char* path, int depth)
     planes(img, depth, false, false, 128, 64);
 }
 
-static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay, int selected = -1) {
+static void decode(heif_context* ctx, bool av1, const char* path, int depth, bool alpha, int threads, int replay, int selected = -1, bool dynamic = false) {
     check(heif_context_read_from_file(ctx, path, nullptr));
     auto t = own(heif_context_get_track(ctx, selected < 0 ? 0 : selected), heif_track_release);
     if (selected < 0 && (!heif_context_has_sequence(ctx) || heif_context_number_of_sequence_tracks(ctx) != 1 + alpha ||
@@ -149,7 +149,7 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
     std::cout << w << ' ' << h << ' ' << heif_context_get_sequence_timescale(ctx) << ' ' << heif_track_get_timescale(t.get())
               << ' ' << heif_track_get_number_of_repetitions(t.get()) << '\n';
     auto opts = own(heif_decoding_options_alloc(), heif_decoding_options_free);
-    opts->decoder_id = av1 ? "dav1d" : "libde265";
+    if (!dynamic) opts->decoder_id = av1 ? "dav1d" : "libde265";
     opts->strict_decoding = 1;
     opts->ignore_sequence_editlist = !replay;
     opts->num_codec_threads = threads;
@@ -169,6 +169,12 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
         // Timeline comparisons can switch bit depth at a chunk boundary.
         int bits = depth ? depth : heif_image_get_bits_per_pixel_range(img, heif_channel_Y);
         if (!depth) std::cout.put(static_cast<char>(bits));
+        if (dynamic) {
+            w = heif_image_get_width(img,heif_channel_Y);
+            h = heif_image_get_height(img,heif_channel_Y);
+            std::cout.write(reinterpret_cast<char*>(&w),sizeof(w));
+            std::cout.write(reinterpret_cast<char*>(&h),sizeof(h));
+        }
         planes(img, bits, alpha, false, w, h);
     }
     throw std::runtime_error("extra frames");
@@ -188,7 +194,9 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if (argc == 7 && std::string(argv[1]) == "tracks-write")
+        if (argc == 7 && std::string(argv[1]) == "dynamic")
+            decode(ctx.get(),av1,argv[3],0,false,std::stoi(argv[6]),std::stoi(argv[5]),0,true);
+        else if (argc == 7 && std::string(argv[1]) == "tracks-write")
             write_tracks(ctx.get(),av1,argv[3],depth,std::stoi(argv[5]));
         else if (argc == 5 && std::string(argv[1]) == "tracks-read")
             read_tracks(ctx.get(),argv[3]);

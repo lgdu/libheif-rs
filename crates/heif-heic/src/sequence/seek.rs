@@ -88,8 +88,20 @@ impl<'a> SequenceCursor<'a> {
             .pass_frame_timing(pass.into(), index)
             .ok_or(DecodeError::Invalid("frame index"))?;
         self.start = None;
-        let decoder = &mut self.decoder;
-        decoder.play = pass;
+        self.decoder.play = pass;
+        let (frame, start) = self.decoder.restart_at(index, timing)?;
+        self.start = Some(start);
+        Ok(frame)
+    }
+}
+
+impl SequenceDecoder<'_> {
+    pub(super) fn restart_at(
+        &mut self,
+        index: usize,
+        timing: heif_core::SequenceFrameTiming,
+    ) -> Result<(SequenceFrame, usize), DecodeError> {
+        let decoder = self;
         decoder.next = decoder.frame_count();
         decoder.reset_streams();
         // Skip inter pictures mislabeled as sync without opening a codec.
@@ -103,8 +115,7 @@ impl<'a> SequenceCursor<'a> {
             };
             match decoder.advance(index, timing, start) {
                 Ok(frame) => {
-                    self.start = decoder.track.sample_in_output_order(start);
-                    return Ok(frame);
+                    return Ok((frame, decoder.track.sample_in_output_order(start).unwrap()));
                 }
                 Err(error) => {
                     decoder.reset_streams();

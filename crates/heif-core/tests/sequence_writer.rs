@@ -234,7 +234,13 @@ fn reordered_tracks_require_a_bijection_and_representable_offsets() {
     for i in [0, 2, 1] {
         w.push_sample_at(b"x", 3, i == 0, i).unwrap();
     }
-    assert!(w.finish(AV1, None).is_err());
+    let reordered = w.finish(AV1, None).unwrap();
+    assert_eq!(
+        AvifTrack::parse(&reordered)
+            .unwrap()
+            .sample_in_output_order(1),
+        Some(2)
+    );
     for indices in [[0, 1, 1], [0, 1, 3]] {
         let mut w = new();
         for i in indices {
@@ -688,4 +694,99 @@ mod multi {
         assert_eq!(dir.duration, u64::from(u32::MAX) * 1000);
         assert_eq!(dir.samples(32).unwrap()[0].duration, u32::MAX);
     }
+}
+
+#[test]
+fn negative_edits_project_the_exclusive_end_and_short_last_pass() {
+    use heif_core::{SequenceEdit, SequenceEditList};
+    let reverse = SequenceEdit::reverse(40, 75, 98304).unwrap();
+    assert_eq!(reverse.signed_rate(), -98304);
+    assert!(SequenceEdit::reverse(1, 0, 65536).is_err());
+    assert!(SequenceEdit::reverse(1, 1, 0).is_err());
+    let mut w = writer(SequencePlays::Finite(2));
+    for dt in [20, 30, 40] {
+        w.push_sample(b"x", dt, true).unwrap();
+    }
+    w.set_edits(SequenceEditList::new(1000, &[reverse], Some(18)).unwrap());
+    let file = w.finish(AV1, None).unwrap();
+    let t = AvifTrack::parse(&file).unwrap();
+    assert_eq!(t.presentation_timescale(), 3000);
+    for (pass, expected) in [
+        (0, &[(2, 50), (1, 60), (0, 10)][..]),
+        (1, &[(2, 50), (1, 4)][..]),
+    ] {
+        let mut at = 0;
+        assert_eq!(t.pass_frame_count(pass), expected.len());
+        for (i, &(physical, duration)) in expected.iter().enumerate() {
+            let f = t.pass_frame_timing(pass, i).unwrap();
+            assert_eq!(
+                (f.sample_index, f.pts, f.duration),
+                (physical, at, duration)
+            );
+            assert!(t.frame_is_reverse(i));
+            assert_eq!(t.pass_frame_at_pts(pass, at), Some(i));
+            at += u64::from(duration);
+            assert_eq!(t.pass_frame_at_pts(pass, at - 1), Some(i));
+        }
+        assert!(t.pass_frame_at_pts(pass, at).is_none());
+    }
+    for (end, duration) in [(91, 10), (90, 91), (10, 11)] {
+        let mut w = writer(SequencePlays::Finite(1));
+        w.push_sample(b"x", 90, true).unwrap();
+        w.set_edits(
+            SequenceEditList::new(
+                1000,
+                &[SequenceEdit::reverse(duration, end, 65536).unwrap()],
+                None,
+            )
+            .unwrap(),
+        );
+        assert!(w.finish(AV1, None).is_err());
+    }
+}
+
+#[test]
+fn mixed_descriptions_are_isolated_by_codec_size_and_output_boundary() {
+    use heif_core::{DecoderRun, MixedTrack, SequenceDescriptions};
+    let h = hevc_record(false);
+    let make = |size, order: [usize; 4], sync| {
+        let mut w = writer(SequencePlays::Finite(1));
+        for (i, display) in order.into_iter().enumerate() {
+            w.push_sample_at(&[i as u8], 10, i == 0 || (i == 2 && sync), display)
+                .unwrap();
+        }
+        w.finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &[AV1, SequenceConfig::Heic(&h).with_dimensions(size, 24)],
+                indices: &[1, 1, 2, 2],
+            },
+            None,
+            None,
+        )
+    };
+    let data = make(32, [1, 0, 2, 3], true).unwrap();
+    assert_eq!(&data[8..12], b"msf1");
+    let t = MixedTrack::parse(&data).unwrap();
+    assert_eq!(t.sample_dimensions(1), Some((48, 36)));
+    assert_eq!(t.sample_dimensions(2), Some((32, 24)));
+    assert_eq!(t.sample_dimensions(4), None);
+    assert!(AvifTrack::parse_track(&data, 1).is_err());
+    assert!(HeicTrack::parse_track(&data, 1).is_err());
+    let DecoderRun::Av1(a) = t.decoder_run(1).unwrap() else {
+        panic!()
+    };
+    assert_eq!(a.frame_timing(0).unwrap().sample_index, 1);
+    let DecoderRun::Hevc(b) = t.decoder_run(2).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        (b.samples()[0].dts, b.samples()[0].pts, b.width, b.height),
+        (0, 0, 32, 24)
+    );
+    assert_eq!(b.samples()[0].bytes.as_ptr(), t.samples()[2].bytes.as_ptr());
+    assert!(t.decoder_run(4).is_err());
+    assert!(make(32, [0, 2, 1, 3], true).is_err());
+    assert!(make(32, [0, 1, 2, 3], false).is_err());
+    assert!(make(0, [0, 1, 2, 3], true).is_err());
+    assert!(make(49, [0, 1, 2, 3], true).is_err());
 }

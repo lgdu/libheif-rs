@@ -23,7 +23,7 @@ pub struct MetadataSample<'a> {
 
 /// Combine one or more visual groups with timed metadata. Add the first
 /// visual group with SequenceWriter::finish_into or SequenceEncoder::finish_into.
-/// Only that group may provide a still cover. All groups share a codec.
+/// Only that group may provide a still cover. Mixed movies use the msf1 brand.
 pub struct SequenceMuxer {
     pub(super) scale: u32,
     pub(super) data: Option<(Writer, usize)>,
@@ -217,7 +217,7 @@ impl SequenceMuxer {
         let (mut out, mdat) = self.data.ok_or(Error::Missing("visual track"))?;
         let brand = self.brand.ok_or(Error::Missing("sequence brand"))?;
         out.0[8..12].copy_from_slice(&brand);
-        out.0[24..28].copy_from_slice(&brand);
+        out.0[24..28].copy_from_slice(if &brand == b"msf1" { b"iso6" } else { &brand });
         out.end(mdat);
         let mut bytes = 128u64;
         for t in &self.tracks {
@@ -265,7 +265,12 @@ impl SequenceMuxer {
         if self.validate {
             let dir = SequenceMovie::parse(&out.0)?;
             for t in dir.tracks().iter().filter(|t| t.primary()) {
-                if &brand == b"avis" {
+                if &brand == b"msf1" {
+                    crate::sequence::tracks::select::<crate::sequence::VisualEntry<'_>>(
+                        &dir,
+                        Some(t.id),
+                    )?;
+                } else if &brand == b"avis" {
                     crate::sequence::tracks::select::<super::Av1Entry<'_>>(&dir, Some(t.id))?;
                 } else {
                     crate::sequence::tracks::select::<super::HevcEntry<'_>>(&dir, Some(t.id))?;

@@ -89,17 +89,26 @@ impl<'a> SequenceDecoder<'a> {
         threads: u32,
         max_plays: u32,
     ) -> Result<Self, DecodeError> {
+        let track = match id {
+            Some(id) => HeicTrack::parse_track(bytes, id),
+            None => HeicTrack::parse(bytes),
+        }
+        .map_err(DecodeError::Container)?;
+        Self::from_track(track, threads, max_plays)
+    }
+
+    /// Decode a previously validated timeline, including a single decoder run.
+    pub fn from_track(
+        track: HeicTrack<'a>,
+        threads: u32,
+        max_plays: u32,
+    ) -> Result<Self, DecodeError> {
         if !(1..=64).contains(&threads) {
             return Err(DecodeError::Invalid("thread count"));
         }
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
         }
-        let track = match id {
-            Some(id) => HeicTrack::parse_track(bytes, id),
-            None => HeicTrack::parse(bytes),
-        }
-        .map_err(DecodeError::Container)?;
         let passes = match track.plays {
             SequencePlays::Finite(n) => n.min(u64::from(max_plays)) as u32,
             SequencePlays::Infinite => max_plays,
@@ -203,6 +212,9 @@ impl Iterator for SequenceDecoder<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.next;
         let timing = self.track.pass_frame_timing(self.play.into(), index)?;
+        if self.track.frame_is_reverse(index) {
+            return Some(self.restart_at(index, timing).map(|(frame, _)| frame));
+        }
         Some(self.advance(index, timing, 0))
     }
 }
@@ -264,7 +276,8 @@ impl Stream {
             }
         }
         let frame = self.read(track, rank, end, |pic| Ok(pic.render(true)?.into_planar()))?;
-        if track.frame_ends_edit(index)
+        if track.frame_is_reverse(index)
+            || track.frame_ends_edit(index)
             || rank + 1 == range.end
             || index + 1 == track.pass_frame_count(pass.into())
         {

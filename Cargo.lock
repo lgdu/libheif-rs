@@ -28,3 +28,13 @@ version = "0.1.0-dev"
 dependencies = [
  "heif-core",
 ]
+
+[[package]]
+name = "heif-sequence"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-avif",
+ "heif-core",
+ "heif-heic",
+ "heif-pixels",
+]

@@ -1,0 +1,21 @@
+[package]
+name = "heif-sequence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Playback of HEIF visual tracks with AV1 and HEVC sample descriptions"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+heif-avif = { path = "../heif-avif" }
+heif-heic = { path = "../heif-heic" }
+heif-pixels = { path = "../heif-pixels" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+heif-avif = { path = "../heif-avif", features = ["encode"] }
+heif-heic = { path = "../heif-heic", features = ["encode"] }

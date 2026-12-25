@@ -45,6 +45,9 @@ pub(super) struct Decoder {
 }
 
 fn track_config(track: &AvifTrack<'_>, index: usize) -> Result<Av1Config, DecodeError> {
+    let (width, height) = track
+        .sample_dimensions(index)
+        .ok_or(DecodeError::Invalid("sample dimensions"))?;
     let entry = track
         .sample_entry(index)
         .ok_or(DecodeError::Invalid("sample entry"))?;
@@ -62,8 +65,8 @@ fn track_config(track: &AvifTrack<'_>, index: usize) -> Result<Av1Config, Decode
                 heif_rs_sequence_mono(
                     bytes.as_ptr(),
                     bytes.len(),
-                    track.width,
-                    track.height,
+                    width,
+                    height,
                     config.profile.into(),
                     config.format.bit_depth().into(),
                 )
@@ -120,6 +123,53 @@ impl Decoder {
         })?
     }
 
+    // A ctts map may move the requested sample before one already output
+    // by dav1d. Replay the compressed dependency prefix rather than retaining
+    // an unbounded queue of full-size pictures. Never cross a configuration.
+    pub(super) fn at_physical(
+        &mut self,
+        track: &AvifTrack<'_>,
+        target: usize,
+    ) -> Result<PlanarImage, DecodeError> {
+        let first = track
+            .description_range(target)
+            .ok_or(DecodeError::Invalid("sample index"))?
+            .start;
+        let mut upper = target + 1;
+        for attempt in 0..=3 {
+            let start = if attempt == 3 {
+                first
+            } else {
+                (first..upper)
+                    .rev()
+                    .find(|&i| track.samples()[i].is_sync)
+                    .unwrap_or(first)
+            };
+            self.rewind(start);
+            let result = (|| {
+                for i in start..target {
+                    self.read(track, i, target + 1, |_| ())?;
+                }
+                self.decode(track, target, target + 1)
+            })();
+            match result {
+                Ok(img) => return Ok(img),
+                Err(e)
+                    if start == first
+                        || matches!(
+                            e,
+                            DecodeError::Limit
+                                | DecodeError::Container(heif_core::ItemError::Limit)
+                        ) =>
+                {
+                    return Err(e);
+                }
+                Err(_) => upper = start,
+            }
+        }
+        unreachable!("last attempt starts at the description boundary")
+    }
+
     fn send(&self, track: &AvifTrack<'_>, index: usize) -> Result<bool, DecodeError> {
         let (prefix, bytes) = if index == self.start {
             track.sync_decoder_input(index)
@@ -162,9 +212,12 @@ impl Decoder {
         if index == self.start {
             self.expected = track_config(track, range.start)?;
         }
+        let (width, height) = track
+            .sample_dimensions(index)
+            .ok_or(DecodeError::Invalid("sample dimensions"))?;
         let mut state: Request<_, T> = Request {
-            width: track.width,
-            height: track.height,
+            width,
+            height,
             color: if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
                 None
             } else {

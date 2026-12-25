@@ -113,6 +113,7 @@ pub struct SequenceDecoder<'a> {
     next_index: usize,
     restart: bool,
     raw: bool,
+    mapped: bool,
 }
 
 impl<'a> SequenceDecoder<'a> {
@@ -180,6 +181,16 @@ impl<'a> SequenceDecoder<'a> {
         options: SequenceOptions,
         id: Option<u32>,
     ) -> Result<Self, DecodeError> {
+        let track = match id {
+            Some(id) => AvifTrack::parse_track(file, id),
+            None => AvifTrack::parse(file),
+        }
+        .map_err(DecodeError::Container)?;
+        Self::from_track(track, options)
+    }
+
+    /// Decode a validated track or one contiguous run of a mixed movie.
+    pub fn from_track(track: AvifTrack<'a>, options: SequenceOptions) -> Result<Self, DecodeError> {
         let SequenceOptions {
             threads,
             max_plays,
@@ -195,11 +206,10 @@ impl<'a> SequenceDecoder<'a> {
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
         }
-        let track = match id {
-            Some(id) => AvifTrack::parse_track(file, id),
-            None => AvifTrack::parse(file),
-        }
-        .map_err(DecodeError::Container)?;
+        let mapped = [Some(&track), track.alpha_track(), track.depth_track()]
+            .into_iter()
+            .flatten()
+            .any(AvifTrack::has_composition_offsets);
         let passes = if ignore_edit_list {
             1
         } else {
@@ -237,6 +247,7 @@ impl<'a> SequenceDecoder<'a> {
             next_index: 0,
             restart: true,
             raw: ignore_edit_list,
+            mapped,
         })
     }
 
@@ -292,8 +303,8 @@ impl<'a> SequenceDecoder<'a> {
             AvifFrameTiming {
                 sample_index: index,
                 sample_end: self.track.samples().len(),
-                pts: sample.pts,
-                duration: sample.duration,
+                pts: sample.dts,
+                duration: sample.decode_duration,
             }
         } else {
             self.track
@@ -320,18 +331,31 @@ impl<'a> SequenceDecoder<'a> {
             pts,
             duration,
         } = timing;
-        let image = self.color.decode(&self.track, sample_index, sample_end)?;
+        // AV1 temporal units are returned in physical order by dav1d. Each
+        // auxiliary can have its own mapping from display to physical order.
+        let rank = self.track.output_index(sample_index).unwrap();
+        let decode = |ctx: &mut Decoder, t: &AvifTrack<'_>| {
+            if self.mapped {
+                let physical = t
+                    .sample_in_output_order(rank)
+                    .ok_or(DecodeError::Invalid("AV1 display index"))?;
+                ctx.at_physical(t, physical)
+            } else {
+                ctx.decode(t, sample_index, sample_end)
+            }
+        };
+        let image = decode(&mut self.color, &self.track)?;
         let alpha = self
             .alpha
             .as_mut()
             .zip(self.track.alpha_track())
-            .map(|(ctx, track)| ctx.decode(track, sample_index, sample_end))
+            .map(|(ctx, track)| decode(ctx, track))
             .transpose()?;
         let depth = self
             .depth
             .as_mut()
             .zip(self.track.depth_track())
-            .map(|(ctx, track)| ctx.decode(track, sample_index, sample_end))
+            .map(|(ctx, track)| decode(ctx, track))
             .transpose()?;
         Ok(SequenceFrame {
             premultiplied: self.track.is_premultiplied(),
@@ -355,7 +379,7 @@ impl<'a> SequenceDecoder<'a> {
         let len = self.pass_count(self.play_index);
         self.next_index = len;
         let timing = self.timing(index);
-        let (frame, start) = if restart {
+        let (frame, start) = if restart && !self.mapped {
             self.restart_at(index, timing)?
         } else {
             (self.read_frame(index, timing)?, self.color.start)

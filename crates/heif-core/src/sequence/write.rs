@@ -25,7 +25,7 @@ impl<'a> SequenceDescriptions<'a> {
         }
     }
 
-    fn check(&self, chunks: &[Chunk], av1: bool, auxiliary: bool) -> Result<usize> {
+    fn check(&self, chunks: &[Chunk], auxiliary: bool) -> Result<usize> {
         if !(1..=256).contains(&self.configs.len())
             || (self.indices.is_empty() && self.configs.len() != 1)
             || (!self.indices.is_empty() && self.indices.len() != chunks.len())
@@ -41,9 +41,6 @@ impl<'a> SequenceDescriptions<'a> {
         }
         let mut size = 0usize;
         for c in self.configs {
-            if matches!(c, SequenceConfig::Avif(_)) != av1 {
-                return Err(Error::Unsupported("mixed sequence codecs"));
-            }
             size = size
                 .checked_add(256 + c.check(auxiliary)?)
                 .filter(|&n| n <= u32::MAX as usize)
@@ -79,7 +76,7 @@ impl SequenceEditList {
         }
         let mut duration = 0u64;
         for e in entries {
-            if e.duration == 0 || e.rate > i32::MAX as u32 {
+            if e.duration == 0 || (e.signed_rate() < 0 && e.media_time == Some(0)) {
                 return Err(Error::Invalid("edit duration or rate"));
             }
             duration = duration.checked_add(e.duration).ok_or(Error::Limit)?;
@@ -128,7 +125,7 @@ impl SequenceEditList {
     }
 }
 
-/// Composition offset format for reordered HEVC tracks.
+/// Composition offset format for reordered visual tracks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CttsVersion {
     /// Unsigned offsets with a compensating media start in the edit list.
@@ -145,21 +142,46 @@ pub enum SequenceConfig<'a> {
     Avif(&'a [u8]),
     /// Length-prefixed HEVC NALs. Parameter sets belong in this record.
     Heic(&'a [u8]),
+    /// AV1 configuration with its own native dimensions.
+    AvifSized(&'a [u8], u16, u16),
+    /// HEVC configuration with its own native dimensions.
+    HeicSized(&'a [u8], u16, u16),
 }
 
 impl SequenceConfig<'_> {
+    /// Override the default track size for this description only.
+    pub fn with_dimensions(self, width: u16, height: u16) -> Self {
+        match self {
+            Self::Avif(c) | Self::AvifSized(c, ..) => Self::AvifSized(c, width, height),
+            Self::Heic(c) | Self::HeicSized(c, ..) => Self::HeicSized(c, width, height),
+        }
+    }
+    fn av1(self) -> bool {
+        matches!(self, Self::Avif(_) | Self::AvifSized(..))
+    }
+    fn dimensions(self) -> Option<(u16, u16)> {
+        match self {
+            Self::AvifSized(_, w, h) | Self::HeicSized(_, w, h) => Some((w, h)),
+            _ => None,
+        }
+    }
+
     fn brand(self) -> &'static [u8; 4] {
         match self {
-            Self::Avif(_) => b"avis",
-            Self::Heic(c) if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 => b"hevc",
-            Self::Heic(_) => b"hevx",
+            Self::Avif(_) | Self::AvifSized(..) => b"avis",
+            Self::Heic(c) | Self::HeicSized(c, ..)
+                if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 =>
+            {
+                b"hevc"
+            }
+            Self::Heic(_) | Self::HeicSized(..) => b"hevx",
         }
     }
 
     fn check(self, auxiliary: bool) -> Result<usize> {
         let (kind, bytes) = match self {
-            Self::Avif(data) => (b"av1C", data),
-            Self::Heic(data) => (b"hvcC", data),
+            Self::Avif(data) | Self::AvifSized(data, ..) => (b"av1C", data),
+            Self::Heic(data) | Self::HeicSized(data, ..) => (b"hvcC", data),
         };
         if bytes.len() > MAX_PACKET {
             return Err(Error::Limit);
@@ -171,8 +193,12 @@ impl SequenceConfig<'_> {
             .map_err(|_| Error::Limit)?;
         config.leaf(kind, bytes);
         let mono = match self {
-            Self::Avif(_) => Av1Entry::parse_entry(&config.0)?.monochrome(),
-            Self::Heic(_) => HevcEntry::parse_entry(&config.0)?.monochrome(),
+            Self::Avif(_) | Self::AvifSized(..) => {
+                Av1Entry::parse_entry(*b"av01", &config.0)?.monochrome()
+            }
+            Self::Heic(_) | Self::HeicSized(..) => {
+                HevcEntry::parse_entry(*b"hvc1", &config.0)?.monochrome()
+            }
         };
         if auxiliary && !mono {
             return Err(Error::Invalid("non-monochrome auxiliary"));
@@ -190,7 +216,7 @@ struct Chunk {
 
 /// Write a picture track and optional synchronized straight Alpha without
 /// retaining uncompressed frames. Supply complete access units in decode order
-/// per track. For reordered HEVC use [Self::push_sample_at] and [Self::push_alpha_at].
+/// per track. For reordered samples use [Self::push_sample_at] and [Self::push_alpha_at].
 /// The caller is responsible for bitstream validity and random access flags.
 pub struct SequenceWriter {
     out: Writer,
@@ -408,20 +434,17 @@ impl SequenceWriter {
         {
             return Err(Error::Invalid("sequence track counts"));
         }
-        if self
-            .cover_av1
-            .is_some_and(|av1| av1 != matches!(picture, SequenceConfig::Avif(_)))
-        {
+        if self.cover_av1.is_some_and(|av1| av1 != picture.av1()) {
             return Err(Error::Invalid("cover codec"));
         }
-        let av1 = matches!(picture, SequenceConfig::Avif(_));
-        let mut config_bytes = pictures.check(&self.picture, av1, false)?;
+        let av1 = picture.av1();
+        let mut config_bytes = pictures.check(&self.picture, false)?;
         let mut custom = self.edits.is_some() || pictures.configs.len() > 1;
         for (table, chunks) in [(alpha, &self.alpha), (depth, &self.depth)] {
             if let Some(t) = table {
                 custom |= t.configs.len() > 1;
                 config_bytes = config_bytes
-                    .checked_add(t.check(chunks, av1, true)?)
+                    .checked_add(t.check(chunks, true)?)
                     .ok_or(Error::Limit)?;
             }
         }
@@ -439,12 +462,26 @@ impl SequenceWriter {
             SequencePlays::Infinite if tail.is_none() => u64::MAX,
             _ => return Err(Error::Invalid("partial infinite loop")),
         };
-        if mux.brand.is_some_and(|brand| (&brand == b"avis") != av1) {
-            return Err(Error::Unsupported("mixed sequence codecs"));
+        let configs = [Some(pictures), alpha, depth]
+            .into_iter()
+            .flatten()
+            .flat_map(|t| t.configs);
+        for c in configs.clone() {
+            if let Some((w, h)) = c.dimensions() {
+                if w == 0 || h == 0 || w > self.width || h > self.height {
+                    return Err(Error::Invalid("sample dimensions"));
+                }
+                custom = true;
+            }
         }
-        let brand = if pictures.configs.iter().any(|c| c.brand() == b"hevx")
-            || mux.brand == Some(*b"hevx")
-        {
+        let mixed = configs.clone().any(|c| c.av1() != av1)
+            || mux
+                .brand
+                .is_some_and(|b| &b == b"msf1" || (&b == b"avis") != av1);
+        let brand = if mixed {
+            custom = true;
+            *b"msf1"
+        } else if configs.clone().any(|c| c.brand() == b"hevx") || mux.brand == Some(*b"hevx") {
             *b"hevx"
         } else {
             *picture.brand()
@@ -607,8 +644,7 @@ impl Movie<'_> {
         chunks: &[Chunk],
         role: Role,
     ) -> Result<mux::Track> {
-        let (start, offsets) =
-            composition_offsets(self.durations, chunks, table.configs[0], self.ctts)?;
+        let (start, offsets) = composition_offsets(self.durations, chunks, self.ctts)?;
         let mut header = mux::header(id, self.length, self.width, self.height);
         let out = &mut header;
         let repeat = self.repeat;
@@ -674,13 +710,14 @@ impl Movie<'_> {
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {
         let (kind, record, bytes) = match config {
-            SequenceConfig::Avif(c) => (b"av01", b"av1C", c),
-            SequenceConfig::Heic(c) => (b"hvc1", b"hvcC", c),
+            SequenceConfig::Avif(c) | SequenceConfig::AvifSized(c, ..) => (b"av01", b"av1C", c),
+            SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
         };
         let entry = out.start(kind);
         words(out, &[0, 1, 0, 0, 0, 0]);
-        out.u16(self.width);
-        out.u16(self.height);
+        let (width, height) = config.dimensions().unwrap_or((self.width, self.height));
+        out.u16(width);
+        out.u16(height);
         words(out, &[72 << 16, 72 << 16, 0]);
         out.u16(1);
         out.0.extend_from_slice(&[0; 32]);
@@ -728,7 +765,6 @@ fn timing_runs(out: &mut Writer, kind: &[u8; 4], version: u32, values: &[u32]) {
 fn composition_offsets(
     durations: &[u32],
     chunks: &[Chunk],
-    config: SequenceConfig<'_>,
     version: CttsVersion,
 ) -> Result<(u64, Vec<u32>)> {
     if chunks
@@ -737,9 +773,6 @@ fn composition_offsets(
         .all(|(i, c)| i == c.display as usize)
     {
         return Ok((0, Vec::new()));
-    }
-    if !matches!(config, SequenceConfig::Heic(_)) {
-        return Err(Error::Unsupported("non-HEVC composition timing"));
     }
     let mut times = Vec::new();
     let mut offsets = Vec::new();

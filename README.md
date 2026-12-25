@@ -498,8 +498,13 @@ changes exactly. Use `pass_frame_count(pass)`, `pass_frame_timing(pass, index)`
 and `pass_frame_at_pts(pass, ticks)` for pass-local queries, including a clipped
 last pass. Read `track.sample_entry(frame.sample_index)` and
 `track.sample_color(frame.sample_index)` for the current configuration.
-The decoder can switch bit depth at a clean sync boundary. The codec and
-display dimensions must stay fixed. [Playback tests](docs/sequence-timeline.zh-CN.md)
+A clean sync boundary can change bit depth and native dimensions.
+Read `track.sample_dimensions(frame.sample_index)` for the active size.
+For [AV1 and HEVC in one track](docs/sequence-dynamic.zh-CN.md), use
+`heif_sequence::SequenceDecoder::with_track(&file, id, threads, max_plays)`.
+It dispatches each run to dav1d or libde265 and supports `seek_frame` and
+`seek_timestamp` directly. Use `SequenceEdit::reverse(duration, media_end, 65536)`
+for 1× reverse playback from an exclusive media boundary. [Playback tests](docs/sequence-timeline.zh-CN.md)
 compare original media and presentation results independently.
 
 For [multiple tracks](docs/sequence-tracks.zh-CN.md), enumerate
@@ -759,7 +764,10 @@ fn animation(a: &PlanarImage, b: &PlanarImage) -> Result<Vec<u8>, EncodeError> {
 For HEIC, change the import to `heif_heic`. With this clock the two frames
 last 40 and 80 ms and the full animation plays twice. Pass `Some(&mask)`
 on every frame for straight, monochrome alpha. Its bit depth may differ
-from the picture's. Dimensions and each track's format must stay fixed.
+from the picture's. Each encoder instance takes a fixed native layout.
+To join closed GOPs, use `SequenceWriter::finish_with_descriptions` and
+`SequenceConfig::with_dimensions`. The writer uses `msf1` for mixed codecs.
+FFmpeg 7.1.5 skips samples of the second codec in these files.
 Use `keyframe_interval: 1` for independent frames. Add a still before
 the first frame via `set_cover`, `set_cover_with_alpha` or `set_encoded_cover`.
 The last method accepts a same-codec still from this library, including
@@ -1032,6 +1040,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[AV1 独立重排、倒放与跨编码切换](docs/sequence-dynamic.zh-CN.md)覆盖 126 份文件。`heif_sequence::SequenceDecoder` 可在独立同步点切换 AV1 和 HEVC，按当前样本的原生尺寸交付画面。FFmpeg 7.1.5 会跳过同轨中间的异编码段。
 
 [HEIC 与 AVIF 多轨读写](docs/sequence-tracks.zh-CN.md)支持按 ID 选择图像序列或视频轨，查询和写入引用，读写带独立时钟的 URI 元数据。48 份双向互读和 6 份 FFmpeg 重封装共核对 504 帧、144 个元数据样本和 2,016 次定位。
 

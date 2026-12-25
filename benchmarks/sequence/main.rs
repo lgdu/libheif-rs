@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod dynamic;
 mod avif {
     include!("timeline.rs");
     include!("tracks.rs");
@@ -58,13 +59,19 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 6 && args[1] == "dynamic-public" {
+        return dynamic::public(&args);
+    }
+    if args.len() == 7 && args[1] == "dynamic" {
+        return dynamic::check(&args);
+    }
     if !matches!(
         (args.get(1).map(String::as_str), args.len()),
         (Some("timeline" | "tracks-read"), 5)
             | (Some("tracks-write" | "tracks-decode"), 7)
             | (Some("remux" | "flatten"), 7)
             | (Some("aux-write" | "aux-read"), 9)
-            | (Some("write"), 9 | 11 | 14)
+            | (Some("write" | "wide-source"), 9 | 11 | 14)
             | (Some("read"), 7 | 8)
             | (Some("transcode"), 5 | 6 | 9)
             | (Some("cover"), 5)

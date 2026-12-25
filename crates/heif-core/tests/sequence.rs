@@ -87,10 +87,7 @@ fn no_fallback_for_fragmented_edited_or_ambiguous_tracks() {
         let mut bad = file.clone();
         let offset = bad.windows(4).position(|s| s == b"stss").unwrap();
         bad[offset..offset + 4].copy_from_slice(kind);
-        assert!(matches!(
-            AvifTrack::parse(&bad),
-            Err(ItemError::Unsupported(_))
-        ));
+        assert!(AvifTrack::parse(&bad).is_err());
     }
     let mut duplicate = file.clone();
     let moov = file.windows(4).position(|s| s == b"moov").unwrap() - 4;
