@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Regression checks for the release-specific inventory and review rules."""
+from collections import Counter
 import csv
 from dataclasses import astuple, replace
+from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
@@ -1192,6 +1194,67 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(case.verification, "未在 Rust 运行")
             if case.implementation == "未移植" and case.group != "sequence_vfr_durations":
                 self.assertEqual(case.phase, "P11")
+
+    def test_p10_report_inventory(self):
+        docs = ROOT / "docs"
+        with (docs / "p10-regression.csv").open() as f:
+            manifest = list(csv.DictReader(f))
+        self.assertEqual(len(manifest), 50)
+        self.assertEqual(len({r["file"] for r in manifest}), len(manifest))
+        self.assertEqual({r["phase"] for r in manifest}, {"corpus"} | {f"P10.{i}" for i in range(1, 28)})
+        self.assertEqual(sum(int(r["rows"]) for r in manifest), 4085)
+        for r in manifest:
+            path = docs / r["file"]
+            self.assertEqual(path.parent, docs)
+            self.assertEqual(sha256(path.read_bytes()).hexdigest(), r["sha256"], path)
+            with path.open(newline="") as f:
+                self.assertEqual(len(list(csv.DictReader(f))), int(r["rows"]), path)
+
+    def test_p10_root_cases_and_branches(self):
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        covered = set()
+        results = Counter()
+        for name in ("sequence-upstream.csv", "sequence-upstream-additional.csv"):
+            with (ROOT / "docs" / name).open() as f:
+                for row in csv.DictReader(f):
+                    key = f"tests/{row['suite']}.cc#L{row['line']}"
+                    self.assertNotIn(key, covered)
+                    covered.add(key)
+                    case = cases[key]
+                    self.assertEqual(case.name, row["name"])
+                    self.assertIn(f"docs/{name}", case.evidence.split())
+                    results[row["libheif"]] += 1
+        self.assertEqual(results, {"passed": 62, "skipped": 2})
+        self.assertEqual({k for k, r in cases.items() if r.phase == "P10"},
+                         {k for k in covered if cases[k].phase == "P10"})
+        self.assertEqual({k for k in covered if cases[k].phase == "P11"}, {
+            "tests/sequence_no_decoder_output.cc#L321", "tests/sequence_no_decoder_output.cc#L345",
+            "tests/uncompressed_sequence_odd_chroma.cc#L309", "tests/uncompressed_sequence_tiles.cc#L337",
+            "tests/sequence_vvc_decoder_latency.cc#L126",
+        })
+        self.assertEqual(Counter(cases[k].implementation for k in covered),
+                         {"已移植": 26, "部分移植": 31, "未移植": 7})
+        branches = [r for r in self.tables["test-details"] if r.phase == "P10"]
+        self.assertEqual(Counter(r.implementation for r in branches),
+                         {"已移植": 7, "部分移植": 4, "未移植": 3})
+        for r in branches:
+            self.assertIn("docs/p10-regression.zh-CN.md", r.evidence.split())
+            if r.implementation == "未移植":
+                self.assertEqual(r.group, "sequence_vfr_durations")
+                self.assertIn("P11.1", r.gap)
+        for r in self.tables["features"]:
+            if r.phase == "P10":
+                self.assertIn("docs/p10-regression.csv", r.evidence.split())
+
+    def test_p11_backend_plan(self):
+        rows = [r for r in self.tables["codecs"] if r.phase == "P11"]
+        self.assertEqual(Counter(r.kind for r in rows), {"解码": 15, "编码": 10})
+        self.assertEqual(Counter(r.gap.split("。")[1].split()[0] for r in rows),
+                         {f"P11.{i}": n for i, n in enumerate((3, 3, 2, 6, 3, 4, 3, 1), 1)})
+        for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
+            self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
+            self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
 
     def test_sequence_writers_and_interop(self):
         features = {r.name: r for r in self.tables["features"]}

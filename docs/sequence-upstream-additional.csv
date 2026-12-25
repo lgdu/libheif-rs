@@ -1,0 +1,20 @@
+suite,line,name,libheif
+omaf,140,Encode OMAF HEIC,passed
+omaf,146,Encode OMAF HEIC Cubemap,passed
+omaf,152,Encode OMAF HEIC via heif_image,passed
+omaf,158,Encode OMAF HEIC Cubemap via heif_image,passed
+omaf_boxes,35,prfr,passed
+region,37,no regions,passed
+region,51,create regions,passed
+region,233,create mask region,passed
+region,358,create inline mask region from data,passed
+region,453,inline mask region followed by another region,passed
+region,582,create inline mask region from image,passed
+region,720,inline mask region from oversized image is cropped,passed
+region,803,inline mask region data length must match region geometry,passed
+region,979,polygon and polyline point arguments are validated,passed
+tai,32,image-tai,passed
+tai,180,image-tai-encode-keeps-timestamp,passed
+text,39,no text,passed
+text,53,create text item,passed
+text_internal,36,retained text data remains charged to the memory budget,passed

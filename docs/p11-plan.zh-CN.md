@@ -1,0 +1,43 @@
+# P11　其他格式与编解码后端
+
+接续 [P10.27 回归](p10-regression.zh-CN.md)。以下是开发顺序和验收条件。以 libheif 1.23.7 为准，已有的 dav1d、libde265、libaom 编码、x265 和蒙版读写继续回归。先补阻塞序列互读的后端，再扩展格式。编码只验功能、质量和大小，速度及峰值内存留给编码专项。
+
+## 范围
+
+[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。当前全部未接入。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
+
+## P11.0　先固定选择规则和对照环境
+
+1. 从现有 HEIC、AVIF 读写入口提取编解码能力清单，按格式、方向、位深、色度和单图或序列选择。保留当前默认值。显式选定的后端不可用时返回可区分的错误，记录实际选择和版本。为可选原生依赖提供独立的 Cargo feature，核实分发许可及专利条件。
+2. 建立最小对照构建和按需启用的插件构建，分别记录构建开关、库版本、实际可用的编解码器和测试跳过原因。保留 1.23.7 的默认对照结果。使用外部 ffmpeg 命令的测试无法覆盖 libheif 的 FFmpeg 插件。
+3. 用原有单图、重排、辅助轨和变帧率样本验证默认选择不变。对显式选择、未编译、格式不支持、截断输入、无输出、排空、循环重建和描述切换分别建测试。记录逐帧时间、原生平面、色彩信息和结束状态。
+
+## 实施顺序
+
+| 批次 | 后端数 | 范围与完成条件 |
+|---|---:|---|
+| P11.1 | 3 | AVIF 接入 libaom 解码。AVIF、HEIC 各接入 FFmpeg 解码。先核对首帧与顺序解码，再验短流、延迟输出、多描述和第二轮播放，复跑上游 FFmpeg 根用例及 3 条分支。 |
+| P11.2 | 3 | JPEG 用 libjpeg(-turbo) 读写，另验 FFmpeg 解码。覆盖 `jpeg` 图像项、`mjpg` 轨、灰度与彩色、表数据、单包无输出和 HEVC 切换到 JPEG。OPPO 私有 JPEG 增益图另保留回归。 |
+| P11.3 | 2 | 内建非压缩读写。先实现多分量描述、数值类型、采样、交错、填充和分块边界，再接 `unci` 图像与 `uncv` 轨。逐分量核对字节序、奇数高度 4:2:0 和多图块偏移。 |
+| P11.4 | 6 | JPEG 2000 使用 OpenJPEG 编解码、FFmpeg 解码。HTJ2K 使用 OpenJPH 编码，分别实测 OpenJPEG 和 FFmpeg 是否支持对应码流。核对配置、分量、精度、无损往返与不支持的配置。 |
+| P11.5 | 3 | AVC 使用 OpenH264 和 FFmpeg 解码、x264 编码。覆盖配置与长度前缀、同步点、重排、变时长、排空和随机访问。 |
+| P11.6 | 4 | VVC 使用 vvdec 和 FFmpeg 解码、uvg266 和 vvenc 编码。覆盖参数集、延迟、排空，单独复跑 32 线程 vvdec 用例。 |
+| P11.7 | 3 | AVIF 使用 rav1e、SVT-AV1 编码，HEIC 使用 Kvazaar 编码。验证序列头、关键帧、位深、Alpha 和配置默认值，原版与 Rust 双向互读。 |
+| P11.8 | 1 | 浏览器 WebCodecs 的 HEIC 解码。区分能力查询、实际解码和系统缺少 HEVC 支持，验证异步提交、时间戳、排空、取消和帧释放。已有 Chromium 播放测试仅作参照。 |
+
+## 优先恢复的上游用例
+
+以下 6 项已出现在 [P10 对照表](sequence-upstream.csv)。FFmpeg 一项归 P10，另 5 项归 P11，均保留原有归属。上游源码行号固定到 v1.23.7。
+
+| 交付批次 | 上游根用例 | P10.27 原版结果 | 下次需要的证据 |
+|---|---|---|---|
+| P11.1 | [sequence_vfr_durations L240](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L240) | 跳过 | 开启插件并确认被选中，比较两轮帧序与时长，覆盖 L242、259、262 |
+| P11.2 | [sequence_no_decoder_output L321、345](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_no_decoder_output.cc#L321) | 2 项通过 | JPEG 单包预算和跨格式预算重置 |
+| P11.3 | [odd_chroma L309](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_odd_chroma.cc#L309)、[tiles L337](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_tiles.cc#L337) | 2 项通过 | 奇数尺寸最后一行与每块独立数据均逐字节验证 |
+| P11.6 | [sequence_vvc_decoder_latency L126](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vvc_decoder_latency.cc#L126) | 跳过 | 实际加载 vvdec，验证末帧与结束状态 |
+
+## 每批交付
+
+- 同一份输入由原版和 Rust 分别读取，编码端做双向互读。无损比原生分量，有损记录重建误差、文件大小和设置。保留无法解码、超出资源限制和未启用后端的负例。
+- 每批重跑 106 条公开 HEIC 集合路径和 251 条官方 AVIF 路径。新增样本另建带来源和摘要的清单。对现有差异的任何变化单独解释，默认路径沿用 [P10 回归清单](p10-regression.csv)。
+- 更新对应的功能、配置、后端、用例和分支，给出可运行的验证入口。只在 Rust 逐项满足相同断言后标记已移植。原版跳过、平台不支持及缺少实拍样本分别保留。

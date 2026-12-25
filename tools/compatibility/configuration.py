@@ -298,6 +298,24 @@ def encoder_parameters(data):
                       "未验证", "未提供原生参数透传", "", phase, loc(file, body.count("\n", 0, m.start()) + 1))
 
 
+def p11_backend(fmt, direction, backend):
+    # Roadmap labels only. External players do not implement a codec in Rust.
+    if fmt in ("AVIF", "HEIC"):
+        if backend == "WebCodecs":
+            return "P11.8 验证浏览器能力协商、异步解码与释放"
+        if direction == "解码":
+            return "P11.1 验证替代解码器、排空及描述切换"
+        return "P11.7 验证替代编码器、序列头与关键帧"
+    return {
+        "JPEG": "P11.2 验证图像项、mjpg 样本与单包输出上限",
+        "uncompressed": "P11.3 验证 unci、uncv、分量布局和分块",
+        "JPEG2000": "P11.4 验证 JPEG 2000 图像项和分量",
+        "HTJ2K": "P11.4 单独验证高吞吐量码流能力",
+        "AVC": "P11.5 验证 AVC 配置和帧重排",
+        "VVC": "P11.6 验证 VVC 配置与延迟输出",
+    }[fmt]
+
+
 def codecs(data):
     encoding = ("8/10/12 位单色、4:2:0、4:2:2、4:4:4 原生平面及 RGB8 有损与无损编码，可选 1–64 线程。"
                 "RGBA8 和原生平面可写单张同编码、同尺寸、位深独立的单色 Alpha。AlphaOptions 分别设置主辅图质量或无损模式。"
@@ -350,6 +368,9 @@ def codecs(data):
                         note += "。SequenceDecoder 已验证与原版双向互读、变帧时长、独立 Alpha 及循环。另核对多静图共存、深度标定和原生平面"
                     evidence += " " + SEQUENCE_ENCODE
                     impl, check, phase = "部分实现", "局部验证", "P6"
+                if phase == "P11":
+                    note = "未接入。" + p11_backend(fmt, direction, backend)
+                    evidence = "docs/p11-plan.zh-CN.md"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 
@@ -393,8 +414,12 @@ def extra_codecs(data):
         ("mask", "解码", "built-in", "image-items/mask_image", "ImageItem_mask::decode_compressed_image", "P10"),
         ("mask", "编码", "built-in", "plugins/encoder_mask", "heif_compression_mask", "P10"),
     ]:
+        note, evidence = "缺少对应后端", ""
+        if phase == "P11":
+            note = "未接入。" + p11_backend(fmt, direction, backend)
+            evidence = "docs/p11-plan.zh-CN.md"
         yield Row(direction, fmt, backend, "源码补充路径", "未实现", "未验证",
-                  "缺少对应后端", "", phase, anchor(data, "libheif/" + path + ".cc", symbol))
+                  note, evidence, phase, anchor(data, "libheif/" + path + ".cc", symbol))
 
 
 def cli_options(data):

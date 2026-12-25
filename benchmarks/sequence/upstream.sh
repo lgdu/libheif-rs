@@ -13,6 +13,9 @@ cmake -S "$src" -B "$work" -DCMAKE_BUILD_TYPE=Release \
     -DWITH_LIBSHARPYUV=OFF -DWITH_X264=OFF -DWITH_OpenH264_DECODER=OFF \
     -DWITH_FFMPEG_DECODER=OFF
 targets=(sdtp_sample_limit track_reference_duplicates file_layout image_description_metadata hevc_brands)
+if [[ ${P10_EXTENDED:-0} == 1 ]]; then
+    targets+=(region tai text text_internal omaf_boxes omaf)
+fi
 for file in "$src"/tests/{sequence_*,uncompressed_sequence_*}.cc; do
     name=$(basename "$file" .cc)
     targets+=("$name")
