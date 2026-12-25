@@ -117,6 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some("update-source" | "update-read" | "update-write" | "update-movie"),
                 7
             )
+            | (Some("profile-copy" | "profile-write" | "profile-read"), 7)
             | (Some("camera-write" | "camera-read"), 7)
             | (Some("annotations-write" | "annotations-read"), 7)
             | (Some("player-read" | "player-write" | "player-fixture"), 7)

@@ -87,6 +87,61 @@ pub struct AudioWindow {
     pub duration: u32,
 }
 
+/// Optional bounds checked before expanding any track's sample tables.
+/// Zero disables a caller limit, never the built-in structural ceilings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SequenceLimits {
+    /// libheif defaults to 18,000,000. Rust also caps the physical index
+    /// at one million samples per track.
+    pub max_sequence_frames: u32,
+    /// Aggregate reservation budget for physical sample records and
+    /// chunk ranges, in bytes. This is not a process-wide allocation cap.
+    pub max_index_bytes: u64,
+}
+
+impl Default for SequenceLimits {
+    fn default() -> Self {
+        Self {
+            max_sequence_frames: 18_000_000,
+            max_index_bytes: 0,
+        }
+    }
+}
+
+impl SequenceLimits {
+    fn check(self, table: &[u8], total: &mut u64) -> Result<()> {
+        let mut sizes = full(table_required(table, b"stsz")?)?;
+        sizes.take(4)?;
+        let count = sizes.uint(4)?;
+        let exceeds = |n| self.max_sequence_frames != 0 && n > self.max_sequence_frames as usize;
+        if count > super::MAX_SAMPLES || exceeds(count) {
+            return Err(Error::Limit);
+        }
+        if let Some(sdtp) = table_optional(table, b"sdtp")? {
+            let n = full(sdtp)?.0.len();
+            if exceeds(n) || n > super::MAX_SAMPLES {
+                return Err(Error::Limit);
+            }
+        }
+        if self.max_index_bytes != 0 {
+            let chunks = match (
+                table_optional(table, b"stco")?,
+                table_optional(table, b"co64")?,
+            ) {
+                (Some(d), None) => super::entries(d, 4)?.0.len() / 4,
+                (None, Some(d)) => super::entries(d, 8)?.0.len() / 8,
+                _ => return Err(Error::Invalid("chunk offset table")),
+            };
+            *total += count as u64 * size_of::<SequenceSample>() as u64
+                + chunks as u64 * size_of::<Range<usize>>() as u64;
+            if *total > self.max_index_bytes {
+                return Err(Error::Limit);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Directory of a self-contained non-fragmented movie. Enumeration does not
 /// require an installed codec, and never decodes or fetches any media.
 #[derive(Debug)]
@@ -99,14 +154,34 @@ pub struct SequenceMovie<'a> {
 }
 impl<'a> SequenceMovie<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
-        let movie = Self::directory(file)?;
+        Self::parse_with_limits(file, SequenceLimits::default())
+    }
+
+    /// Probe a still or an empty input without manufacturing a movie.
+    /// Malformed boxes and invalid movies still propagate their errors.
+    pub fn parse_optional(file: &'a [u8]) -> Result<Option<Self>> {
+        if file.is_empty() {
+            return Ok(None);
+        }
+        FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
+        for b in Boxes::new(file) {
+            if matches!(&b?.kind, b"moov" | b"moof") {
+                return Self::parse(file).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Enforce caller-supplied limits across all tracks before sample access.
+    pub fn parse_with_limits(file: &'a [u8], limits: SequenceLimits) -> Result<Self> {
+        let movie = Self::directory(file, limits)?;
         movie.check_links()?;
         Ok(movie)
     }
 
     // Never expose a directory until the reference graph has been validated.
     pub(super) fn avif_with_legacy_alpha(file: &'a [u8]) -> Result<super::AvifTrack<'a>> {
-        let movie = Self::directory(file)?;
+        let movie = Self::directory(file, SequenceLimits::default())?;
         if movie
             .tracks
             .iter()
@@ -118,7 +193,7 @@ impl<'a> SequenceMovie<'a> {
         super::tracks::select(&movie, None)
     }
 
-    fn directory(file: &'a [u8]) -> Result<Self> {
+    fn directory(file: &'a [u8], limits: SequenceLimits) -> Result<Self> {
         FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         let mut media = Vec::new();
         let mut movie = None;
@@ -140,6 +215,7 @@ impl<'a> SequenceMovie<'a> {
         let moov = movie.ok_or(Error::Missing("moov"))?;
         let (timescale, duration) = clock(required(moov, b"mvhd")?, true)?;
         let mut tracks = Vec::new();
+        let mut total = 0;
         for b in Boxes::new(moov) {
             let b = b?;
             if &b.kind != b"trak" {
@@ -149,6 +225,7 @@ impl<'a> SequenceMovie<'a> {
                 return Err(Error::Limit);
             }
             let t = read_track(b.payload)?;
+            limits.check(t.table, &mut total)?;
             if tracks.iter().any(|old: &SequenceTrack<'_>| old.id == t.id) {
                 return Err(Error::Unsupported("duplicate sequence track ID"));
             }
@@ -174,6 +251,19 @@ impl<'a> SequenceMovie<'a> {
             .iter()
             .find(|t| if id == 0 { t.primary() } else { t.id == id })
     }
+    /// Select an AV1 timeline using the validated directory.
+    pub fn avif_track(&self, id: u32) -> Result<super::AvifTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+    /// Select a HEVC timeline using the validated directory.
+    pub fn heic_track(&self, id: u32) -> Result<super::HeicTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+
+    /// Select a mixed HEVC/AV1 timeline after applying this directory's limits.
+    pub fn visual_track(&self, id: u32) -> Result<super::MixedTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
     /// Real IDs of tracks referring to `target` with the supplied FourCC.
     pub fn referring_tracks(&self, target: u32, kind: [u8; 4]) -> impl Iterator<Item = u32> + '_ {
         self.tracks
@@ -184,9 +274,18 @@ impl<'a> SequenceMovie<'a> {
     /// Read a track's physical samples. Payloads borrow the input. Media
     /// timestamps do not include edits, gaps or additional playback passes.
     pub fn samples(&self, id: u32) -> Result<Vec<SequenceSample<'a>>> {
+        self.samples_with_limit(id, 0)
+    }
+
+    /// Bound the size of any single raw sample in bytes. Zero keeps the
+    /// internal ceiling. The encoded bytes themselves remain borrowed.
+    pub fn samples_with_limit(&self, id: u32, max_bytes: usize) -> Result<Vec<SequenceSample<'a>>> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
         let mut samples = index(self.file, &self.media, t.table, t.entries.len())?;
+        if max_bytes != 0 && samples.iter().any(|s| s.bytes.len() > max_bytes) {
+            return Err(Error::Limit);
+        }
         super::composition::parse(t.table, &t.entries, &mut samples, t.duration)?;
         Ok(samples)
     }
@@ -405,6 +504,41 @@ fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
     if entries.len() != count {
         return Err(Error::Invalid("sample description count"));
     }
+    // Unknown entries may be present but a visual chunk cannot select one
+    // without a visual decoder. Do not reject dormant descriptions.
+    if matches!(&handler, b"pict" | b"vide" | b"auxv") {
+        let visual = |e: &SequenceEntry<'_>| {
+            matches!(
+                &e.kind,
+                b"av01"
+                    | b"hvc1"
+                    | b"hev1"
+                    | b"vvc1"
+                    | b"vvi1"
+                    | b"avc1"
+                    | b"avc3"
+                    | b"jpeg"
+                    | b"mjpg"
+                    | b"j2ki"
+                    | b"uncv"
+                    | b"mski"
+            )
+        };
+        if !entries.iter().all(visual) {
+            let mut runs = super::entries(table_required(table, b"stsc")?, 12)?;
+            while !runs.0.is_empty() {
+                let first = runs.uint(4)?;
+                runs.take(4)?;
+                let n = runs.uint(4)?;
+                if !runs.0.is_empty() && Reader(runs.0).uint(4)? == first {
+                    continue;
+                }
+                if n == 0 || !entries.get(n - 1).is_some_and(visual) {
+                    return Err(Error::Unsupported("nonvisual sample description"));
+                }
+            }
+        }
+    }
     let mut references = Vec::new();
     if let Some(tref) = optional(trak, b"tref")? {
         for b in Boxes::new(tref) {
@@ -428,7 +562,7 @@ fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
                     kind: b.kind,
                     target,
                 };
-                if target == 0 || target == h.id || references.contains(&edge) {
+                if target == 0 || target == h.id {
                     return Err(Error::Invalid("track reference target"));
                 }
                 references.push(edge);

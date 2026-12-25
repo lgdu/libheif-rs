@@ -1,0 +1,46 @@
+suite,line,name,libheif
+file_layout,148,moov box with size 0 yields a readable sequence track,passed
+hevc_brands,347,brand of an HEVC image sequence follows its profile,passed
+image_description_metadata,410,sequence sample-entry colour metadata is applied to every decoded frame,passed
+sdtp_sample_limit,71,sdtp sample count is bounded by max_sequence_frames,passed
+sequence_mixed_bit_depth,189,a sequence frame must carry the bit depth of the first frame,passed
+sequence_mixed_bit_depth,217,a sequence of frames with one bit depth still encodes,passed
+sequence_mixed_frame_size,70,encoders configured from the first frame reject mixed frame sizes,passed
+sequence_no_decoder_output,277,repeated samples without decoder output are not pushed endlessly,passed
+sequence_no_decoder_output,321,JPEG sequence stops after one sample without output,passed
+sequence_no_decoder_output,345,HEVC debt does not exhaust the JPEG budget at a codec change,passed
+sequence_no_decoder_output,371,decoder latency may exceed the length of the repeated segment,passed
+sequence_no_decoder_output,401,one non-displayed sample per decoded frame stays within the work budget,passed
+sequence_no_decoder_output,427,extra output frames do not create credit for future samples,passed
+sequence_no_decoder_output,453,more than one non-displayed sample per frame eventually exhausts the work budget,passed
+sequence_no_decoder_output,493,ignoring an edit list stops at the physical sample count,passed
+sequence_no_track,64,get_track on context without sequence returns nullptr,passed
+sequence_no_track,75,get_track on a still-image file returns nullptr,passed
+sequence_nonvisual_sample_entry,245,sequence with non-visual sample entry in chunk is rejected,passed
+sequence_nonvisual_sample_entry,264,sequence that maps every chunk to the visual entry still loads,passed
+sequence_null_options,147,sequence encoding accepts NULL options,passed
+sequence_null_options,165,"NULL sequence options mean the documented defaults, not zeroed fields",passed
+sequence_raw_sample_errors,120,raw sample with non-terminated 'suid' content ID fails cleanly,passed
+sequence_raw_sample_errors,131,raw sample with embedded NUL in 'suid' content ID fails cleanly,passed
+sequence_raw_sample_errors,142,raw sample with 'saio' offset past end of file fails cleanly,passed
+sequence_raw_sample_errors,157,raw sample with wrong-sized 'stai' TAI timestamp fails cleanly,passed
+sequence_raw_sample_errors,168,raw sample with well-formed 'suid' and 'stai' aux info succeeds,passed
+sequence_raw_sample_errors,216,oversized raw sample is rejected with a heif_error,passed
+sequence_short_aux_info,84,samples beyond a short constant-size 'saiz' carry no content ID,passed
+sequence_stsc_lookup,110,'stsc' runs map chunks to the entry they start in,passed
+sequence_stsc_lookup,119,'stsc' with one entry per chunk,passed
+sequence_stsc_lookup,138,'stsc' entries with equal first_chunk: the last one of the run applies,passed
+sequence_stsc_lookup,147,'stsc' with decreasing first_chunk is rejected,passed
+sequence_timing_overflow,53,repeat edit list with indefinite duration terminates,passed
+sequence_timing_overflow,116,repeat edit list with finite over-uint32 multiplier terminates,passed
+sequence_timing_overflow,166,multi-entry stts yields correct per-sample durations,passed
+sequence_timing_overflow,212,per-track timeline/chunk memory is bounded by max_total_memory,passed
+sequence_urim_missing_uri,106,'urim' without 'uri' box returns an error and a NULL URI,passed
+sequence_urim_missing_uri,126,'urim' with 'uri' box returns the URI,passed
+sequence_vfr_durations,197,variable frame rate sequence reports the per-frame durations,passed
+sequence_vfr_durations,219,sequence decoding drains all frames across chunk decoder changes,passed
+sequence_vfr_durations,240,sequence decoding drains pending FFmpeg packets and recreates flushed decoders,skipped
+sequence_vvc_decoder_latency,126,VVC sequence decodes with 32 vvdec threads,skipped
+track_reference_duplicates,77,a track reference type box may list the same track twice,passed
+uncompressed_sequence_odd_chroma,309,uncv 4:2:0 sequence with odd luma height decodes without OOB,passed
+uncompressed_sequence_tiles,337,uncv sequence frame with tiles decodes each tile from its own data,passed

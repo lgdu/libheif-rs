@@ -19,10 +19,10 @@ template<class T, class Free> static auto own(T* p, Free release) {
 }
 
 constexpr int size = 64, scale = 1000;
-static void planes(heif_image* image, int depth, bool alpha, bool writing, int w, int h) {
+static void planes(heif_image* image, int depth, bool alpha, bool writing, int w, int h, bool full = false) {
     for (auto c : {heif_channel_Y, heif_channel_Cb, heif_channel_Cr, heif_channel_Alpha}) {
         if (c == heif_channel_Alpha && !alpha) continue;
-        bool chroma = c == heif_channel_Cb || c == heif_channel_Cr;
+        bool chroma = !full && (c == heif_channel_Cb || c == heif_channel_Cr);
         int width = chroma ? (w+1)/2 : w;
         int height = chroma ? (h+1)/2 : h;
         size_t stride = 0, len = width * (depth == 8 ? 1 : 2);
@@ -222,6 +222,7 @@ static void frame_times(heif_context* ctx, const char* path, bool rgb) {
 #include "camera.inc"
 #include "annotations.inc"
 #include "updates.inc"
+#include "profile.inc"
 
 int main(int argc, char** argv) try {
     if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
@@ -234,7 +235,13 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if(argc==7 && std::string(argv[1])=="update-packets")
+        if(argc==7 && std::string(argv[1])=="profile-copy")
+            profile_copy(depth,argv[6]);
+        else if(argc==7 && std::string(argv[1])=="profile-write")
+            profile_write(ctx.get(),av1,argv[3],depth,alpha,argv[6]);
+        else if(argc==7 && std::string(argv[1])=="profile-read")
+            profile_read(ctx.get(),av1,argv[3],depth,alpha);
+        else if(argc==7 && std::string(argv[1])=="update-packets")
             read_tracks(ctx.get(),argv[3],std::stoi(argv[5]));
         else if(argc==7 && std::string(argv[1])=="update-read")
             update_read(ctx.get(),argv[3],argv[6]);

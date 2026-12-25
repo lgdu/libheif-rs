@@ -122,15 +122,18 @@ pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
     CameraProjection, DepthCalibration, DepthCalibrationSample, DepthCalibrationTimeline,
     DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
-    SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
-    TrackMetadata, VisualHandler,
+    SequenceDecodingOptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceLimits,
+    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceTrack,
+    StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem, TrackMetadata, VisualHandler,
 };
 pub use heif_pixels::{
     AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,
 };
 #[cfg(feature = "encode")]
-pub use heif_pixels::{AlphaOptions, EncodeMode};
+pub use heif_pixels::{
+    AlphaOptions, ChromaDownsampling, ChromaUpsampling, EncodeMode, SequenceColorOptions,
+    SequenceContentKind, SequenceGop, SequenceProfile,
+};
 pub use rgba::{
     decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_rgba_with_precision,
     decode_item_wide_rgba, decode_item_wide_rgba_with_precision, decode_planar_with_alpha,

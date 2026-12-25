@@ -94,12 +94,15 @@ pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
     CameraProjection, DepthCalibration, DepthCalibrationSample, DepthCalibrationTimeline,
     DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
-    SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
-    TrackMetadata, VisualHandler,
+    SequenceDecodingOptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceLimits,
+    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceTrack,
+    StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem, TrackMetadata, VisualHandler,
 };
 #[cfg(feature = "encode")]
-pub use heif_pixels::{AlphaOptions, EncodeMode};
+pub use heif_pixels::{
+    AlphaOptions, ChromaDownsampling, ChromaUpsampling, EncodeMode, SequenceColorOptions,
+    SequenceContentKind, SequenceGop, SequenceProfile,
+};
 #[cfg(feature = "encode")]
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]

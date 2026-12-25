@@ -36,7 +36,11 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+#[path = "../../../../native/sequence_work.rs"]
+mod work;
+
 pub(super) struct Decoder {
+    work: work::Work,
     expected: Av1Config,
     ctx: NonNull<c_void>,
     pub(super) start: usize,
@@ -101,6 +105,7 @@ impl Decoder {
             ctx,
             start: 0,
             pending: 0,
+            work: work::Work::default(),
             delay: delay as usize,
         })
     }
@@ -110,6 +115,7 @@ impl Decoder {
         unsafe { dav1d_flush(self.ctx.as_ptr()) }
         self.start = start;
         self.pending = 0;
+        self.work = work::Work::default();
     }
 
     pub(super) fn decode(
@@ -238,7 +244,11 @@ impl Decoder {
                 if self.pending > self.delay {
                     break 5;
                 }
+                self.work.check()?;
                 let sent = self.send(track, next)?;
+                if sent {
+                    self.work.submitted();
+                }
                 if blocked && !sent {
                     return Err(DecodeError::Codec);
                 }
@@ -264,6 +274,7 @@ impl Decoder {
             }
         };
         if status == 0 {
+            self.work.received();
             self.pending = self.pending.checked_sub(1).ok_or(DecodeError::Codec)?;
         }
         if status == 6 {

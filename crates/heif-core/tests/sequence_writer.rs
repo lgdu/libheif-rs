@@ -588,7 +588,7 @@ mod multi {
         let meta = m.add_uri_track("urn:b", 1000, &SAMPLES).unwrap();
         assert_eq!(meta, 2);
         m.add_reference(meta, *b"cdsc", a).unwrap();
-        for (src, dest) in [(0, a), (a, 0), (a, a), (3, a), (meta, 4), (meta, a)] {
+        for (src, dest) in [(0, a), (a, 0), (a, a), (3, a), (meta, 4), (meta, meta)] {
             assert!(m.add_reference(src, *b"cdsc", dest).is_err());
         }
         let data = m.finish().unwrap();
@@ -1122,3 +1122,34 @@ mod annotations {
 }
 #[path = "sequence/export.rs"]
 mod export;
+
+#[test]
+fn hevc_sequence_brand_follows_compatible_profile() {
+    for (profile, compat, brand) in [
+        (1, 1, b"hevc"),
+        (3, 3, b"hevc"),
+        (2, 2, b"hevx"),
+        (4, 4, b"hevx"),
+        (5, 5, b"msf1"),
+        (9, 9, b"msf1"),
+        (11, 11, b"msf1"),
+        (9, 1, b"hevc"),
+        (11, 4, b"hevx"),
+        (4, 3, b"hevc"),
+    ] {
+        let mut config = hevc_record(false);
+        config[1] = profile;
+        config[2..6].copy_from_slice(&(1u32 << (31 - compat)).to_be_bytes());
+        let mut w = writer(SequencePlays::Finite(1));
+        w.push_sample(&[0], 40, true).unwrap();
+        let file = w.finish(SequenceConfig::Heic(&config), None).unwrap();
+        assert_eq!(&file[8..12], brand);
+        let brands = &file[16..u32::from_be_bytes(file[..4].try_into().unwrap()) as usize];
+        for b in [b"msf1", b"hevc", b"hevx"] {
+            assert_eq!(
+                brands.chunks_exact(4).any(|c| c == b),
+                b == b"msf1" || b == brand
+            );
+        }
+    }
+}

@@ -18,6 +18,11 @@ mod overlay;
 pub use overlay::OverlayCanvas;
 mod region;
 mod sampling;
+mod sequence;
+pub use sequence::{
+    ChromaDownsampling, ChromaUpsampling, SequenceColorOptions, SequenceContentKind, SequenceGop,
+    SequenceProfile,
+};
 mod scale;
 #[cfg(target_arch = "x86_64")]
 mod stream;

@@ -54,10 +54,10 @@ pub use sequence::{
     AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun,
     DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry, MetadataSample,
     MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata, SequenceConfig,
-    SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
-    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample, SequenceTrack,
-    SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI, TrackMetadata, VisualEntry,
-    VisualHandler, VisualTrack,
+    SequenceDecodingOptions, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
+    SequenceFrameTiming, SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays,
+    SequenceReference, SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter,
+    TIMED_DEPTH_CALIBRATION_URI, TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

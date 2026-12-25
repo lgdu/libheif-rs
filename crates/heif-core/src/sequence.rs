@@ -23,12 +23,37 @@ mod tracks;
 mod write;
 pub use edits::{SequenceEdit, SequenceFrameTiming};
 pub use hevc::{HeicTrack, HevcEntry};
-pub use movie::{AudioWindow, SequenceEntry, SequenceMovie, SequenceReference, SequenceTrack};
+pub use movie::{
+    AudioWindow, SequenceEntry, SequenceLimits, SequenceMovie, SequenceReference, SequenceTrack,
+};
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{
     CttsVersion, MetadataSample, SequenceConfig, SequenceDescriptions, SequenceEditList,
     SequenceMuxer, SequenceWriter, VisualHandler,
 };
+
+/// Playback settings for the compatibility constructors. Track zero
+/// selects the first main picture. Thread zero selects the plugin default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SequenceDecodingOptions {
+    pub track_id: u32,
+    pub num_codec_threads: u32,
+    pub ignore_sequence_editlist: bool,
+    /// Bound repetitions (including the first pass) even for infinite loops.
+    pub max_plays: u32,
+    pub limits: SequenceLimits,
+}
+impl Default for SequenceDecodingOptions {
+    fn default() -> Self {
+        Self {
+            track_id: 0,
+            num_codec_threads: 0,
+            ignore_sequence_editlist: false,
+            max_plays: 1,
+            limits: Default::default(),
+        }
+    }
+}
 
 const MAX_SAMPLES: usize = 1_000_000;
 const MAX_PACKET: usize = 256 << 20;
@@ -571,9 +596,14 @@ fn index_with_chunks<'a>(
         } else {
             runs.uint(4)?
         };
+        // libheif uses upper_bound(first_chunk). Ties therefore describe
+        // an empty run, with the last entry effective for that chunk.
+        if next == first {
+            continue;
+        }
         if !(1..=descriptions).contains(&description)
             || per_chunk == 0
-            || next <= first
+            || next < first
             || next > chunks + 1
             || per_chunk > (count - samples.len()) / (next - first)
         {

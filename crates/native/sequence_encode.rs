@@ -6,7 +6,8 @@ use crate::{EncodeMode, Format, PlanarImage};
 use heif_core::{
     CttsVersion, ItemError, Nclx, SequenceConfig, SequenceCover, SequencePlays, SequenceWriter,
 };
-use heif_pixels::{PixelError, prepare_planar};
+use heif_core::{SequenceDescriptions, VisualHandler};
+use heif_pixels::{PixelError, SequenceContentKind, SequenceGop, SequenceProfile, prepare_planar};
 use std::{
     borrow::Cow,
     ffi::c_void,
@@ -41,6 +42,17 @@ impl Default for SequenceEncodingOptions {
     }
 }
 
+impl SequenceEncodingOptions {
+    /// libheif's default track clock. Use with `SequenceEncoder::with_profile`,
+    /// which takes keyframe distances from the versioned profile instead.
+    pub fn libheif_defaults() -> Self {
+        Self {
+            timescale: 90_000,
+            ..Self::default()
+        }
+    }
+}
+
 /// HEVC prediction and timing options. Defaults to closed low-delay GOPs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HevcGopOptions {
@@ -66,6 +78,9 @@ pub struct HevcGopOptions {
 pub struct SequenceEncoder {
     options: SequenceEncodingOptions,
     gop: HevcGopOptions,
+    profile: Option<SequenceProfile>,
+    handler: VisualHandler,
+    target: Option<Format>,
     cover: Option<SequenceCover>,
     edits: Option<heif_core::SequenceEditList>,
     premultiplied: bool,
@@ -103,12 +118,67 @@ impl SequenceEncoder {
         Ok(Self {
             options,
             gop: HevcGopOptions::default(),
+            profile: None,
+            handler: VisualHandler::Picture,
+            target: None,
             cover: None,
             edits: None,
             premultiplied: false,
             state: None,
             failed: false,
         })
+    }
+
+    /// Apply libheif's versioned sequence options. `None` selects its defaults.
+    /// The profile supersedes `options.keyframe_interval`. Zero distances
+    /// preserve codec defaults. Select the handler before encoding so automatic
+    /// content tuning is known for all tracks, including Alpha.
+    pub fn with_profile(
+        mut options: SequenceEncodingOptions,
+        handler: VisualHandler,
+        profile: Option<&SequenceProfile>,
+    ) -> Result<Self, EncodeError> {
+        let p = SequenceProfile::resolve(profile, handler);
+        let (min, max) = (p.keyframe_distance_min, p.keyframe_distance_max);
+        if max > 1_000_000
+            || min > 1_000_000
+            || (max != 0 && min > max)
+            || p.color_conversion_options.version != 1
+        {
+            return Err(EncodeError::Invalid("sequence profile"));
+        }
+        let interval = if p.gop_structure == SequenceGop::IntraOnly {
+            1
+        } else {
+            max
+        };
+        options.keyframe_interval = interval.max(1);
+        let mut e = Self::new(options)?;
+        e.options.keyframe_interval = interval;
+        if !cfg!(heif_av1)
+            && p.gop_structure == SequenceGop::Unrestricted
+            && (interval == 0 || interval >= 3)
+        {
+            e.gop.b_frames = 1;
+        }
+        e.handler = handler;
+        e.profile = Some(p);
+        Ok(e)
+    }
+
+    /// The concrete profile sent to this encoder, after applying version defaults.
+    pub fn profile(&self) -> Option<SequenceProfile> {
+        self.profile
+    }
+
+    /// Choose a planar output format before the first frame. The source
+    /// and target bit depths must match. Applies to the main track only.
+    pub fn set_output_format(&mut self, format: Format) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.profile.is_none() {
+            return Err(EncodeError::Invalid("set format before profiled frames"));
+        }
+        self.target = Some(format);
+        Ok(())
     }
 
     /// Enable up to 16 consecutive B pictures in closed HEVC GOPs. The
@@ -252,12 +322,23 @@ impl SequenceEncoder {
         if self.failed {
             return Err(EncodeError::Codec);
         }
+        let alpha = alpha.filter(|_| self.profile.is_none_or(|p| p.save_alpha_channel));
         if self.premultiplied && alpha.is_none() {
             return Err(Invalid("premultiplied sequence needs Alpha"));
         }
         if duration == 0 {
             return Err(Invalid("frame duration"));
         }
+        let converted = if let Some(p) = self.profile {
+            p.convert(image, self.target.unwrap_or(image.format))
+                .map_err(|err| match err {
+                    PixelError::Limit => EncodeError::Limit,
+                    _ => Invalid("sequence color conversion"),
+                })?
+        } else {
+            None
+        };
+        let image = converted.as_ref().unwrap_or(image);
         let layout = Layout::new(image, false)?;
         let coverage = alpha.map(|a| Layout::new(a, true)).transpose()?;
         let depth_layout = depth.map(|a| Layout::new(a, true)).transpose()?;
@@ -293,7 +374,9 @@ impl SequenceEncoder {
             .map_err(container)?;
             writer.set_ctts_version(self.gop.ctts_version);
             writer.set_premultiplied(self.premultiplied);
-            let track = |layout, role| Track::new(layout, self.options, role, duration, self.gop);
+            let track = |layout, role| {
+                Track::new(layout, self.options, role, duration, self.gop, self.profile)
+            };
             let picture = track(layout, Role::Picture)?;
             let alpha = coverage.map(|a| track(a, Role::Alpha)).transpose()?;
             let depth = depth_layout.map(|a| track(a, Role::Depth)).transpose()?;
@@ -334,13 +417,25 @@ impl SequenceEncoder {
     /// Drain every track, verify one display sample per input and finish
     /// the movie. An empty encoder cannot produce a valid sequence.
     pub fn finish(self) -> Result<Vec<u8>, EncodeError> {
+        let handler = self.handler;
         let state = self.drain_tracks()?;
         state
             .writer
-            .finish_with_depth(
-                state.picture.config(),
-                state.alpha.as_ref().map(Track::config),
-                state.depth.as_ref().map(Track::config),
+            .finish_with_handler(
+                handler,
+                SequenceDescriptions::single(&state.picture.config()),
+                state
+                    .alpha
+                    .as_ref()
+                    .map(Track::config)
+                    .as_ref()
+                    .map(SequenceDescriptions::single),
+                state
+                    .depth
+                    .as_ref()
+                    .map(Track::config)
+                    .as_ref()
+                    .map(SequenceDescriptions::single),
             )
             .map_err(container)
     }
@@ -352,7 +447,9 @@ impl SequenceEncoder {
         movie: &mut heif_core::SequenceMuxer,
         handler: heif_core::VisualHandler,
     ) -> Result<u32, EncodeError> {
-        use heif_core::SequenceDescriptions;
+        if self.profile.is_some() && self.handler != handler {
+            return Err(EncodeError::Invalid("profile handler change"));
+        }
         let s = self.drain_tracks()?;
         s.writer
             .finish_into(
@@ -490,6 +587,9 @@ struct Config {
     b_frames: u32,
     open_gop: u32,
     b_pyramid: u32,
+    keyint_min: u32,
+    content: u32,
+    alpha: u32,
 }
 
 #[repr(C)]
@@ -567,6 +667,7 @@ impl Track {
         role: Role,
         first_duration: u32,
         gop: HevcGopOptions,
+        profile: Option<SequenceProfile>,
     ) -> Result<Self, EncodeError> {
         let mode = match role {
             Role::Picture => o.color,
@@ -596,6 +697,15 @@ impl Track {
             b_frames: gop.b_frames.into(),
             open_gop: gop.open_gop.into(),
             b_pyramid: gop.b_pyramid.into(),
+            keyint_min: profile.map_or(0, |p| {
+                if p.gop_structure == SequenceGop::IntraOnly {
+                    0
+                } else {
+                    p.keyframe_distance_min
+                }
+            }),
+            content: profile.map_or(SequenceContentKind::Auto, |p| p.content_kind) as u32,
+            alpha: u32::from(matches!(role, Role::Alpha)),
         };
         let mut headers = Packet::EMPTY;
         // SAFETY: the bridge copies the validated configuration and initializes

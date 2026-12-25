@@ -1199,3 +1199,260 @@ fn reverse_b_frames_replay_the_required_physical_prefix() {
         assert!(f.image.bytes == plane(64, 64, Format::I420p10, 11 - i as u8).bytes);
     }
 }
+
+#[test]
+fn profile_null_alpha_defaults_match_explicit_on() {
+    use heif_core::{SequenceMovie, VisualHandler::Picture};
+    let encode = |save: Option<bool>, aux: bool| {
+        let profile = save.map(|save_alpha_channel| SequenceProfile {
+            save_alpha_channel,
+            ..Default::default()
+        });
+        let mut enc = SequenceEncoder::with_profile(
+            SequenceEncodingOptions::libheif_defaults(),
+            Picture,
+            profile.as_ref(),
+        )
+        .unwrap();
+        let mask = plane(64, 64, Format::I400, 1);
+        enc.push_frame(&plane(64, 64, Format::I420, 2), aux.then_some(&mask), 1000)
+            .unwrap();
+        enc.finish().unwrap()
+    };
+    let plain = encode(None, false);
+    let null = encode(None, true);
+    let disabled = encode(Some(false), true);
+    assert!(null == encode(Some(true), true));
+    assert!(null != disabled && plain == disabled);
+    for (file, count) in [(&plain, 1), (&null, 2), (&disabled, 1)] {
+        let movie = SequenceMovie::parse(file).unwrap();
+        assert_eq!(movie.tracks().len(), count);
+        assert_eq!(movie.track(0).unwrap().timescale, 90_000);
+    }
+}
+
+#[test]
+fn profile_version_bounds_gop_and_video_handler() {
+    use heif_core::{SequenceMovie, VisualHandler::*};
+    let mut p = SequenceProfile {
+        version: 1,
+        save_alpha_channel: false,
+        keyframe_distance_min: 8,
+        keyframe_distance_max: 3,
+        content_kind: SequenceContentKind::ImageSequence,
+        ..Default::default()
+    };
+    let v1 = SequenceEncoder::with_profile(lossless(), Video, Some(&p))
+        .unwrap()
+        .profile()
+        .unwrap();
+    assert_eq!(v1.content_kind, SequenceContentKind::Video);
+    assert!(v1.save_alpha_channel);
+    assert_eq!(v1.keyframe_distance_min, 0);
+    p.version = 2;
+    assert!(SequenceEncoder::with_profile(lossless(), Video, Some(&p)).is_err());
+    p.keyframe_distance_min = 3;
+    for gop in [
+        SequenceGop::IntraOnly,
+        SequenceGop::LowDelay,
+        SequenceGop::Unrestricted,
+    ] {
+        p.gop_structure = gop;
+        let mut enc = SequenceEncoder::with_profile(lossless(), Video, Some(&p)).unwrap();
+        for i in 0..8 {
+            enc.push_frame(&plane(64, 64, Format::I420, i), None, 7)
+                .unwrap();
+        }
+        let data = enc.finish().unwrap();
+        let m = SequenceMovie::parse(&data).unwrap();
+        assert_eq!(m.track(0).unwrap().handler, *b"vide");
+        let samples = m.samples(0).unwrap();
+        let sync = samples
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.is_sync.then_some(i))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sync,
+            if gop == SequenceGop::IntraOnly {
+                (0..8).collect()
+            } else {
+                vec![0, 3, 6]
+            }
+        );
+        let decoder = SequenceDecoder::with_libheif_options(
+            &data,
+            heif_core::SequenceDecodingOptions {
+                num_codec_threads: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let frames = decoder.collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(frames.len(), 8);
+        for (i, f) in frames.iter().enumerate() {
+            assert!(f.image.bytes == plane(64, 64, Format::I420, i as u8).bytes);
+        }
+    }
+}
+
+#[test]
+fn profile_mixed_depth_and_frame_dimensions() {
+    use heif_core::VisualHandler::Video;
+    for (fmt, wrong) in [
+        (Format::I420p10, Format::I420),
+        (Format::I420, Format::I420p10),
+    ] {
+        let mut encoder = SequenceEncoder::with_profile(lossless(), Video, None).unwrap();
+        let image = plane(128, 64, fmt, 0);
+        let submitted = encoder.push_frame(&image, None, 1);
+        #[cfg(not(heif_av1))]
+        if matches!(submitted, Err(EncodeError::UnsupportedBitDepth(10))) {
+            continue;
+        }
+        submitted.unwrap();
+        for (w, h, f) in [
+            (128, 64, wrong),
+            (64, 64, fmt),
+            (128, 128, fmt),
+            (64, 128, fmt),
+        ] {
+            assert!(matches!(
+                encoder.push_frame(&plane(w, h, f, 1), None, 1),
+                Err(EncodeError::Invalid(_))
+            ));
+        }
+        encoder.push_frame(&image, None, 1).unwrap();
+        let data = encoder.finish().unwrap();
+        assert_eq!(SequenceDecoder::new(&data).unwrap().frame_count(), 2);
+    }
+}
+
+#[test]
+fn ignore_edit_list_and_preserve_per_frame_color() {
+    use heif_core::{SequenceDecodingOptions, VisualHandler::Picture};
+    let mut enc = SequenceEncoder::with_profile(
+        SequenceEncodingOptions {
+            plays: SequencePlays::Finite(2),
+            ..lossless()
+        },
+        Picture,
+        None,
+    )
+    .unwrap();
+    for time in [100, 250, 400] {
+        enc.push_frame(&plane(64, 64, Format::I420, 2), None, time)
+            .unwrap();
+    }
+    let file = enc.finish().unwrap();
+    let auto = SequenceDecoder::with_libheif_options(&file, Default::default()).unwrap();
+    assert_eq!(auto.collect::<Result<Vec<_>, _>>().unwrap().len(), 3);
+    for limits in [
+        heif_core::SequenceLimits {
+            max_sequence_frames: 2,
+            ..Default::default()
+        },
+        heif_core::SequenceLimits {
+            max_index_bytes: 1,
+            ..Default::default()
+        },
+    ] {
+        assert!(
+            SequenceDecoder::with_libheif_options(
+                &file,
+                SequenceDecodingOptions {
+                    limits,
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+    }
+    for ignore_sequence_editlist in [true, false] {
+        let opts = SequenceDecodingOptions {
+            num_codec_threads: 1,
+            max_plays: 3,
+            ignore_sequence_editlist,
+            ..Default::default()
+        };
+        let d = SequenceDecoder::with_libheif_options(&file, opts).unwrap();
+        let times: Vec<_> = d
+            .map(|f| {
+                let f = f.unwrap();
+                assert_eq!(f.image.source_color, ENCODE_COLOR);
+                f.duration
+            })
+            .collect();
+        assert_eq!(
+            times,
+            [100, 250, 400].repeat(if ignore_sequence_editlist { 1 } else { 2 })
+        );
+    }
+}
+
+#[cfg(heif_av1)]
+#[test]
+fn drain_vfr_descriptions_before_repeating() {
+    use heif_core::{SequenceDecodingOptions, SequenceDescriptions};
+    let times = [100, 250, 400];
+    let mut enc = SequenceEncoder::new(SequenceEncodingOptions {
+        keyframe_interval: 1,
+        ..lossless()
+    })
+    .unwrap();
+    for (i, dt) in times.iter().enumerate() {
+        enc.push_frame(&plane(64, 64, Format::I420, i as u8), None, *dt)
+            .unwrap();
+    }
+    let file = enc.finish().unwrap();
+    let original = SequenceDecoder::new(&file).unwrap();
+    let config = SequenceConfig::Avif(original.track().av1_config);
+    for indices in [[1, 1, 1], [1, 2, 2]] {
+        for plays in [1, 2] {
+            let mut w =
+                SequenceWriter::new(64, 64, 1000, SequencePlays::Finite(plays), ENCODE_COLOR)
+                    .unwrap();
+            for (sample, dt) in original.track().samples().iter().zip(times) {
+                w.push_sample(sample.bytes, dt, true).unwrap();
+            }
+            let bytes = w
+                .finish_with_descriptions(
+                    SequenceDescriptions {
+                        configs: &[config, config],
+                        indices: &indices,
+                    },
+                    None,
+                    None,
+                )
+                .unwrap();
+            for ignore_sequence_editlist in [true, false] {
+                let frames = SequenceDecoder::with_libheif_options(
+                    &bytes,
+                    SequenceDecodingOptions {
+                        ignore_sequence_editlist,
+                        max_plays: 2,
+                        num_codec_threads: 1,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                let got = frames
+                    .enumerate()
+                    .map(|(i, f)| {
+                        let f = f.unwrap();
+                        assert!(f.image.bytes == plane(64, 64, Format::I420, (i % 3) as u8).bytes);
+                        f.duration
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    got,
+                    times.repeat(if ignore_sequence_editlist {
+                        1
+                    } else {
+                        plays as usize
+                    })
+                );
+            }
+        }
+    }
+}

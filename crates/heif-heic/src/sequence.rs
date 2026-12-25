@@ -4,6 +4,8 @@ use heif_core::{HeicTrack, SequenceFrameTiming, SequencePlays};
 use std::iter::FusedIterator;
 
 mod seek;
+#[path = "../../native/sequence_work.rs"]
+mod work;
 pub use seek::SequenceCursor;
 
 /// One displayed HEIC frame. All planes are owned and retain their coded
@@ -53,6 +55,23 @@ pub struct SequenceDecoder<'a> {
 }
 
 impl<'a> SequenceDecoder<'a> {
+    /// Decode a selected track with libheif-style defaults. All tables
+    /// and edits are validated even when the edit list is ignored.
+    pub fn with_libheif_options(
+        file: &'a [u8],
+        opts: heif_core::SequenceDecodingOptions,
+    ) -> Result<Self, DecodeError> {
+        let movie = heif_core::SequenceMovie::parse_with_limits(file, opts.limits)
+            .map_err(DecodeError::Container)?;
+        let mut track = movie
+            .heic_track(opts.track_id)
+            .map_err(DecodeError::Container)?;
+        if opts.ignore_sequence_editlist {
+            track = track.without_edits().map_err(DecodeError::Container)?;
+        }
+        Self::from_track(track, opts.num_codec_threads.max(1), opts.max_plays)
+    }
+
     /// Decode one edited pass with a single worker.
     pub fn new(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         Self::with_threads(bytes, 1)
@@ -222,6 +241,7 @@ impl Iterator for SequenceDecoder<'_> {
 impl FusedIterator for SequenceDecoder<'_> {}
 
 struct Stream {
+    work: work::Work,
     format: Format,
     threads: u32,
     decoder: Option<native::Decoder<'static>>,
@@ -243,6 +263,7 @@ impl Stream {
             threads,
             decoder: None,
             next_input: 0,
+            work: work::Work::default(),
         })
     }
 
@@ -267,6 +288,7 @@ impl Stream {
                 decoder.push(nal)?;
             }
             self.decoder = Some(decoder);
+            self.work = work::Work::default();
             self.next_input = track.sample_in_output_order(start).unwrap();
             if self.next_input != start {
                 self.restart_with_leading(track, start, end)?;
@@ -327,6 +349,7 @@ impl Stream {
         let irap = hevc::submit_sample(track.samples()[first].bytes, prefix, false, |nal| {
             decoder.push_at(nal, first as i64 + 1)
         })?;
+        self.work.submitted();
         let mut discard = 0u32;
         for n in first + 1..=start {
             let rank = track.output_index(n).unwrap();
@@ -339,9 +362,11 @@ impl Stream {
                 (16 | 21, 8 | 9) => {} // RASL
                 (16 | 17 | 19 | 21, 6 | 7) => {
                     // RADL
+                    self.work.check()?;
                     hevc::submit_sample(bytes, prefix, false, |nal| {
                         decoder.push_at(nal, n as i64 + 1)
                     })?;
+                    self.work.submitted();
                     discard |= 1 << (rank - first);
                 }
                 _ => return Err(DecodeError::Invalid("unexpected HEVC leading picture")),
@@ -372,6 +397,7 @@ impl Stream {
         // a subsequent sample, including the final flush. Never cross a cut.
         loop {
             if let Some(output) = decoder.receive(track, physical, self.format, consume)? {
+                self.work.received();
                 return Ok(output);
             }
             if self.next_input == end {
@@ -382,6 +408,7 @@ impl Stream {
             if self.next_input >= index + 32 {
                 return Err(DecodeError::Limit);
             }
+            self.work.check()?;
             let n = self.next_input;
             let bytes = track.samples()[n].bytes;
             hevc::submit_sample(
@@ -390,6 +417,7 @@ impl Stream {
                 n == track.description_range(n).unwrap().start,
                 |nal| decoder.push_at(nal, n as i64 + 1),
             )?;
+            self.work.submitted();
             self.next_input += 1;
             if self.next_input == end {
                 decoder.flush()?;

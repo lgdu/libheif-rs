@@ -4,14 +4,13 @@ import json
 import re
 import shlex
 
-from catalog import (AVIF_SEQUENCE, SEQUENCE_ENCODE, VISUAL_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
+from catalog import (AVIF_SEQUENCE, SEQUENCE_ENCODE, SEQUENCE_PROFILES, VISUAL_SEQUENCE, OVERLAY_DERIVED, OVERLAY_GAMUT, AUX_GRAPHS, GAIN_CROP, DIRECTION, DERIVED_AUX, NESTED_OVERLAY, OVERLAY, TILE_READ, TILE_WRITE, BACKGROUND, AVIF_GAIN, HDR_FILE, HDR_SIGNAL, ICC_INPUT, ALPHA, ALPHA_BENCH, GAIN_ALPHA, GAIN_INDEX, GRID, GRID_INDEX, HDR, ISO_INDEX, ISO_FILE, ISO_INTEROP, ISO_MUX, MULTI_REFERENCE,
                      OPPO_HDR, OWNED_ALPHA, RELATIONSHIPS, RGBA, WIDE, Row, anchor, compact, loc, phase_for)
 
 
 def option_field(group, owner, name, text, origin):
     item = "crates/heif-core/src/item.rs"
     fixed = {
-        "max_sequence_frames": ("SequenceMovie 每轨含元数据限 1,000,000 个样本。AvifTrack 和 HeicTrack 每条视觉轨的物理样本和剪辑后每轮显示帧分别限 1,000,000，循环不复制索引。max_plays 限轮数", "crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/edits.rs crates/heif-avif/src/native/sequence.rs crates/heif-heic/src/sequence.rs"),
         "max_number_of_file_brands": ("MAX_BRANDS = 1024", "crates/heif-core/src/file_type.rs"),
         "max_iloc_extents_per_item": ("MAX_EXTENTS = 32", item),
         "max_image_size_pixels": ("MAX_PIXELS = 142606336", "crates/heif-pixels/src/lib.rs"),
@@ -43,7 +42,8 @@ def option_field(group, owner, name, text, origin):
         evidence = "crates/heif-pixels/src/sampling.rs crates/heif-pixels/tests/sampling.rs"
         check = "局部验证"
     if (owner, name) == ("heif_color_conversion_options", "only_use_preferred_chroma_algorithm"):
-        note = "显式 resample_chroma 遇到不支持的采样组合返回错误，未提供控制自动选路或回退的开关"
+        note = "显式 resample_chroma 遇到不支持的采样组合返回错误，P10.26 序列 SequenceColorOptions 可严格选择或回退平均，尚未覆盖全部静图路径"
+        evidence, check = SEQUENCE_PROFILES, "局部验证"
     if (owner, name) == ("heif_decoding_options", "ignore_transformations"):
         note = "HEIC 和 AVIF 独立图及 Grid 主图与 Apple 或 ISO 21496-1 增益图分别应用自身的 irot、imir，GridDecoder::new(data, false) 按存储坐标读取单层主图网格，DerivedDecoder::new(data, false) 跳过所有层变换并检查原始尺寸能否拼接。OverlayDecoder::new(data, false) 跳过输入及画布变换。缺适用于全部解码入口的统一开关"
         evidence, check = DIRECTION + " " + TILE_READ + " " + OVERLAY + " " + NESTED_OVERLAY, "局部验证"
@@ -56,25 +56,38 @@ def option_field(group, owner, name, text, origin):
                 "没有等价的选项字段")
     if owner == "heif_sequence_encoding_options":
         fields = {
-            "gop_structure": "keyframe_interval 为 1 时逐帧独立，默认低延迟。HEIC 的 with_b_frames 默认闭合 GOP。SequenceEncoder::with_gop 可选开放 GOP、B 金字塔与 ctts v0/v1，最多连续 16 个 B 帧。AV1 缺任意重排",
-            "keyframe_distance_max": "keyframe_interval 支持 1 至 1,000,000，默认 30。上游 0 表示未指定。同步表以真实编码器输出为准",
-            "save_alpha_channel": "push_frame 传入单色 Alpha 即保留，默认无损。省略后仍可有独立深度轨。set_premultiplied 要求每帧有 Alpha。单个编码器固定布局。SequenceWriter 可拼接独立编码的多种描述",
-            "output_nclx_profile": "SequenceEncoder 透传首帧 PlanarImage.source_color 到码流和 colr，后续帧保持一致。缺独立指定并转换到输出配置",
-            "content_kind": "VisualHandler 可显式写 pict 或 vide。尚未按 content_kind 自动选择插件编码调优参数",
+            "version": "默认 3。SequenceProfile.copy_from 按共同版本覆盖且保留目标版本，空源不写。目标 0–4 与空源或源 0–4 共 30 组与原版一致",
+            "output_nclx_profile": "默认沿用输入。支持平面同原色同传递函数的范围与 GBR、601、709、2020 非恒亮度矩阵转换。有限范围两端读取一致，和原版写入的像素不同。未覆盖任意 ICC 或传递函数转换",
+            "color_conversion_options": "默认 v1、平均下采样、双线性上采样。支持最近邻和严格选择。平均 444→420 与原版一致，最近邻写入像素有差异。缺 SharpYUV，非严格回退平均",
+            "gop_structure": "支持全帧内、默认低延迟和不受限。x265 不受限最多 1 个 B 帧，libaom 零延迟。HEIC 的 with_b_frames 可指定连续 B 帧数，with_gop 支持开放 GOP 与分层 B 帧。原版 HEIC 重排变帧率出现时长错配，Rust 拒绝矛盾的顺序",
+            "keyframe_distance_min": "v2 起传入 AOM kf_min_dist 和 x265 keyframeMin。0 保留后端默认。验证 2–4 及固定 3。未验证所有场景切换策略",
+            "keyframe_distance_max": "v2 起 0 保留后端默认，1 为独立帧，非零间隔上限 1,000,000。低延迟 2–4 同步点一致。HEIC 不受限的同步位置有差异，写实际编码结果",
+            "save_alpha_channel": "默认保留。v1 忽略关闭请求。v2/v3 关闭时 push_frame 不写 Alpha，不影响独立深度轨。预乘须保留 Alpha。两种格式 8/10/12 位核对轨数及每帧像素",
+            "content_kind": "v3 自动由 pict 和 vide 解析为图像序列和视频，支持显式覆盖。同步传入辅助编码器。已验轨道与无损回读。未运行 libaom 3.14 起的有损 IQ 路径",
         }
-        if name in fields:
-            note, evidence, check = fields[name], SEQUENCE_ENCODE, "局部验证"
+        done = name in ("version", "save_alpha_channel")
+        return Row("运行时字段", owner, name, text, "已实现" if done else "部分实现",
+                   "已验证" if done else "局部验证", "P10.26 " + fields[name],
+                   SEQUENCE_PROFILES + " " + SEQUENCE_ENCODE, "P10", origin)
+    if (owner, name) == ("heif_security_limits", "max_memory_block_size"):
+        note = "P10.26 SequenceMovie.samples_with_limit 在读取时限制单样本字节数。已验 4096 字节样本与 1024 字节限制。未覆盖其他内存分配"
+        evidence, check = SEQUENCE_PROFILES, "局部验证"
+    if owner == "heif_security_limits" and name in ("max_sequence_frames", "max_total_memory"):
+        note = ("P10.26 SequenceLimits.max_sequence_frames 每轨检查 stsz 和 sdtp，默认 18,000,000。0 取消调用方限制。物理样本和每轮显示帧仍各限 1,000,000。循环受 max_plays 控制，缺原版逻辑帧总上限"
+                if name == "max_sequence_frames" else
+                "P10.26 SequenceLimits.max_index_bytes 在展开前累计检查各轨物理样本记录和块区间。samples_with_limit 限单个原始载荷。尚非整个上下文的分配总量上限")
+        evidence, check = SEQUENCE_PROFILES, "局部验证"
     if (owner, name) == ("heif_decoding_options", "ignore_sequence_editlist"):
-        note = "SequenceOptions.ignore_edit_list 可按原始物理顺序和 DTS 读取与跳转，只播放一次。默认应用剪辑，with_playback 还可限制轮数。应用编辑时 decoder.timescale() 使用精确播放时基，可处理正反向变速和短末轮。该选项限已通过结构和编辑校验的 AVIF。HEIC 逐帧解码始终应用编辑"
-        evidence, check = AVIF_SEQUENCE + " docs/sequence-timeline.csv docs/sequence-timeline.zh-CN.md", "局部验证"
+        note = "P10.26 两种格式 SequenceDecoder::with_libheif_options 可忽略编辑并只读一轮。HEIC 保留 ctts 重排。AVIF 也可用 SequenceOptions.ignore_edit_list 读物理顺序。with_playback 控制轮数。仍先校验编辑表，不跳过损坏结构"
+        evidence, check = SEQUENCE_PROFILES + " " + AVIF_SEQUENCE + " docs/sequence-timeline.csv docs/sequence-timeline.zh-CN.md", "局部验证"
     if (owner, name) == ("heif_decoding_options", "num_codec_threads"):
         note = ("两种格式的 RGB8、宽通道 RGB(A)、RGBA8、连续和借用平面及复用输出均可指定线程数，"
                 "含带 Alpha 的原生平面。每个解码器 1–64，默认 1。HEIC 的 SequenceDecoder::with_threads 指定颜色轨预算，辅助轨各 1 线程。HEIC 随机跳转对照 1、4 线程。AVIF 默认帧内并行，with_options 的 frame_delay 可启用颜色帧并行，最大 16 且不超过线程数。OverlayDecoder 按放置顺序逐层使用解码预算。交错输出还可用 decode_rgba_with_threads_and_precision 和 decode_wide_rgba_with_threads_and_precision 指定精度。按 ID 解码（含 Alpha 和 decode_depth）"
-                "固定单线程，未对齐上游 0 的自动策略。HEIC Grid 主图和 AVIF 网格的 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
+                "固定单线程。P10.26 序列 with_libheif_options 的 0 交给 dav1d 自动选择，HEIC 使用 1。HEIC Grid 主图和 AVIF 网格的 RGB8、宽通道 RGB(A) 与 Apple、ISO 21496-1 的 "
                 "HDR 合成以线程数限制并发图块，"
                 "每块单独请求一个解码线程。AVIF 独立 RGB10 增益图由 decode_iso_gain_map_rgb10_with_threads 把预算交给 dav1d，单张图片使用 max_frame_delay=1 保留帧内并行。启用 oppo 后，OPPO 主图也按此预算解码，内嵌 JPEG 使用一个解码器")
         evidence = ("crates/heif-avif/src/lib.rs crates/heif-heic/src/lib.rs crates/heif-avif/tests/decode.rs "
-                    "crates/heif-heic/tests/decode.rs " + OVERLAY + " " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + VISUAL_SEQUENCE)
+                    "crates/heif-heic/tests/decode.rs " + OVERLAY + " " + RGBA + " " + MULTI_REFERENCE + " " + GRID + " " + HDR + " " + OPPO_HDR + " " + VISUAL_SEQUENCE + " " + SEQUENCE_PROFILES)
         check = "局部验证"
     if (owner, name) == ("heif_encoding_options", "save_alpha_channel"):
         note = ("encode_rgba_with_options 和 encode_planar_with_alpha 为 RGBA8 或 8/10/12 位原生平面写入"

@@ -110,6 +110,17 @@ impl SequenceMuxer {
         })
     }
 
+    /// Start a self-contained metadata movie without a visual track.
+    pub fn metadata_only(movie_timescale: u32) -> Result<Self> {
+        let mut movie = Self::new(movie_timescale)?;
+        let mut out = Writer(Vec::new());
+        out.leaf(b"ftyp", b"msf1\0\0\0\0msf1isomiso6");
+        let mdat = out.start(b"mdat");
+        movie.data = Some((out, mdat));
+        movie.brand = Some(*b"msf1");
+        Ok(movie)
+    }
+
     pub(super) fn next(&self, count: usize) -> Result<u32> {
         if self.tracks.len() + count > MAX_TRACKS {
             return Err(Error::Limit);
@@ -319,7 +330,9 @@ impl SequenceMuxer {
         if refs.len() >= MAX_REFS {
             return Err(Error::Limit);
         }
-        if refs.contains(&edge) {
+        // A single tref type can contain repeated targets. Image role
+        // references, in contrast, require exactly one target.
+        if matches!(&kind, b"prem" | b"auxl" | b"thmb") && refs.iter().any(|r| r.kind == kind) {
             return Err(Error::Invalid("duplicate track reference"));
         }
         refs.push(edge);

@@ -213,8 +213,8 @@ Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *h
     cfg.rc_min_quantizer = 0;
     cfg.rc_max_quantizer = s->lossless ? 0 : 63;
     cfg.kf_mode = AOM_KF_DISABLED;
-    cfg.kf_min_dist = 0;
-    cfg.kf_max_dist = s->keyint == 1 ? 0 : s->keyint;
+    if (!s->content || s->keyint_min) cfg.kf_min_dist = s->keyint_min;
+    if (s->keyint) cfg.kf_max_dist = s->keyint == 1 ? 0 : s->keyint;
     Av1Sequence *seq = calloc(1, sizeof(*seq));
     if (!seq) return NULL;
     seq->config = *s;
@@ -224,7 +224,16 @@ Av1Sequence *heif_rs_aom_sequence_new(const SequenceConfig *s, SequencePacket *h
         return NULL;
     }
     unsigned cq = ((100 - s->quality) * 63 + 50) / 100;
-    if (aom_codec_control(c, AOME_SET_CPUUSED, 6) ||
+    aom_tune_metric tune = s->alpha && s->content == 1 ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
+#ifdef AOM_HAVE_TUNE_IQ
+    if (s->content == 1 && !s->alpha && !s->lossless && s->matrix &&
+        aom_codec_version() >= 0x030e00) {
+        tune = AOM_TUNE_IQ;
+        cq = iq_level(s->quality);
+    }
+#endif
+    if ((s->content && aom_codec_control(c, AOME_SET_TUNING, tune)) ||
+        aom_codec_control(c, AOME_SET_CPUUSED, 6) ||
         aom_codec_control(c, AOME_SET_CQ_LEVEL, cq) ||
         aom_codec_control(c, AV1E_SET_LOSSLESS, s->lossless) ||
         aom_codec_control(c, AV1E_SET_COLOR_RANGE, (int)s->full_range) ||

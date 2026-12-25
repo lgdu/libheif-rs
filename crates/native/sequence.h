@@ -9,6 +9,8 @@ typedef struct {
     uint32_t primaries, transfer, matrix, full_range;
     uint32_t timescale, first_duration, b_frames;
     uint32_t open_gop, b_pyramid;
+    // content = 0 preserves the original Rust settings, 1 = pict, 2 = vide.
+    uint32_t keyint_min, content, alpha;
 } SequenceConfig;
 
 // The encoder owns the bytes until its next call. A frame index travels
@@ -25,5 +27,6 @@ static int valid_sequence(const SequenceConfig *s) {
         (uint64_t)s->width * s->height <= 142606336 &&
         (s->depth == 8 || s->depth == 10 || s->depth == 12) && s->chroma <= 3 &&
         s->quality <= 100 && s->threads && s->threads <= 64 &&
-        s->keyint && s->keyint <= 1000000 && s->timescale && s->first_duration;
+        (s->keyint || s->content) && s->keyint <= 1000000 && s->keyint_min <= 1000000 &&
+        (!s->keyint || s->keyint_min <= s->keyint) && s->content <= 2 && s->timescale && s->first_duration;
 }

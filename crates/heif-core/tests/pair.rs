@@ -416,3 +416,15 @@ fn reject_unsupported_layouts_and_invalid_primary_or_thumbnail() {
         assert!(mux_thumbnail(&master, &single(true, 1, w, h)).is_err());
     }
 }
+
+#[test]
+fn still_images_have_no_sequence_track() {
+    for av1 in [false, true] {
+        let data = single(av1, 1, 64, 64);
+        assert!(
+            heif_core::SequenceMovie::parse_optional(&data)
+                .unwrap()
+                .is_none()
+        );
+    }
+}

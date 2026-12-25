@@ -270,7 +270,7 @@ static int sequence_packet(const x265_nal *nals, uint32_t n, SequencePacket *out
 HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket *headers) {
     if (!valid_sequence(s) || s->b_frames > 16 || (s->b_pyramid && s->b_frames < 2) ||
         (s->open_gop && s->keyint == 1) ||
-        (s->b_frames && s->b_frames + 2 > s->keyint)) return NULL;
+        (s->b_frames && s->keyint && s->b_frames + 2 > s->keyint)) return NULL;
     const x265_api *api = heif_rs_x265_api(s->depth, NULL);
     if (!api) return NULL;
     HevcSequence *seq = calloc(1, sizeof(*seq));
@@ -311,8 +311,9 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     // keyint=1 makes x265 switch to its intra-only profile and repeat
     // parameter sets in samples. For hvc1, force every input to IDR below
     // and keep all parameter sets exclusively in the sample description.
-    p->keyframeMax = s->keyint == 1 ? 2 : (int)s->keyint;
-    p->keyframeMin = 1;
+    if (s->keyint) p->keyframeMax = s->keyint == 1 ? 2 : (int)s->keyint;
+    if (!s->content) p->keyframeMin = 1;
+    else if (s->keyint_min) p->keyframeMin = (int)s->keyint_min;
     p->frameNumThreads = 1;
     p->rc.rfConstant = (100 - s->quality) / 2.0;
     p->bLossless = (int)s->lossless;
@@ -330,7 +331,7 @@ HevcSequence *heif_rs_x265_sequence_new(const SequenceConfig *s, SequencePacket 
     // x265 4.1 can change edge samples in lossless P and B pictures
     // exactly one CTU wide, including high-depth Alpha after an IDR.
     // Use two columns or, at the minimum CTU size, disable full-pel search.
-    if (s->keyint > 1 && s->lossless && s->width == p->maxCUSize) {
+    if (s->keyint != 1 && s->lossless && s->width == p->maxCUSize) {
         if (p->maxCUSize > 16) p->maxCUSize /= 2;
         else p->searchRange = 0;
     }
@@ -367,10 +368,10 @@ int heif_rs_x265_sequence_push(HevcSequence *seq, const uint8_t *data, size_t si
         in.pts = index;
         // Let x265 close a short final mini-GOP with a reference picture.
         // Hard-coded B requests cannot predict the last input at push time.
-        if (index % seq->keyint == 0)
+        if (!index || (seq->keyint && index % seq->keyint == 0))
             in.sliceType = index && seq->open_gop ? X265_TYPE_I : X265_TYPE_IDR;
         else
-            in.sliceType = seq->b_frames ? X265_TYPE_AUTO : X265_TYPE_P;
+            in.sliceType = (seq->b_frames || !seq->keyint) ? X265_TYPE_AUTO : X265_TYPE_P;
         in.bitDepth = p->internalBitDepth;
         in.planes[0] = (void *)data;
         in.stride[0] = (int)stride;

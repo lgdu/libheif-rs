@@ -350,3 +350,5 @@ fn reject_invalid_edits_and_project_fractional_ticks() {
         assert!(AvifTrack::parse(&bad).is_err());
     }
 }
+#[path = "sequence/upstream.rs"]
+mod upstream;

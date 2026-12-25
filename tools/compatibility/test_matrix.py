@@ -265,7 +265,7 @@ class MatrixTests(unittest.TestCase):
         for key in (("aom", "alpha-min-q"), ("aom", "alpha-max-q")):
             self.assertEqual((params[key].implementation, params[key].verification), ("未实现", "未验证"))
         sequence = params["heif_sequence_encoding_options", "save_alpha_channel"]
-        self.assertEqual((sequence.implementation, sequence.verification), ("部分实现", "局部验证"))
+        self.assertEqual((sequence.implementation, sequence.verification), ("已实现", "已验证"))
         self.assertIn("push_frame", sequence.gap)
         self.assertEqual(params["aom", "aom:*"].phase, "P6")
         self.assertIn("Rust 扩展", params["x265", "quality"].gap)
@@ -1121,11 +1121,72 @@ class MatrixTests(unittest.TestCase):
                 case = cases[f"tests/{suite}.cc#L{line}"]
                 self.assertEqual((case.implementation, case.verification), ("部分移植", "局部验证"))
                 self.assertIn("crates/heif-avif/tests/sequence.rs", case.evidence.split())
-        for suite, line in (("sequence_no_decoder_output", 345), ("sequence_timing_overflow", 212)):
-            self.assertEqual(cases[f"tests/{suite}.cc#L{line}"].implementation, "未移植")
+        self.assertEqual(cases["tests/sequence_no_decoder_output.cc#L345"].phase, "P11")
+        self.assertEqual(cases["tests/sequence_timing_overflow.cc#L212"].implementation, "部分移植")
         vfr = cases["tests/sequence_vfr_durations.cc#L197"]
         self.assertEqual((vfr.implementation, vfr.verification), ("已移植", "已验证"))
         self.assertIn("docs/sequence-vfr-rgb.csv", vfr.evidence.split())
+
+    def test_sequence_profiles_and_upstream_mapping(self):
+        def read(name):
+            with (ROOT / "docs" / ("sequence-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        copies = read("option-copy")
+        self.assertEqual(len(copies), 30)
+        self.assertEqual({(int(r["dst"]), r["src"]) for r in copies},
+                         set(product(range(5), ("null", "0", "1", "2", "3", "4"))))
+        for r in copies:
+            self.assertEqual(r["result"], "same")
+            v = min(int(r["dst"]), 0 if r["src"] == "null" else int(r["src"]))
+            self.assertEqual(r["profile"], str(int(1 <= v <= 3)))
+            self.assertEqual(r["alpha"], "0" if v in (2, 3) else "1")
+            self.assertEqual(r["kind"], "2" if v == 3 else "0")
+
+        files = read("profiles")
+        modes = ("null default v1 v2 drop video image-on-video intra bounded "
+                 "unrestricted limited average nearest").split()
+        self.assertEqual(len(files), 156)
+        self.assertEqual({(r["codec"], r["writer"], r["depth"], r["mode"]) for r in files},
+                         set(product(("avif", "heic"), ("reference", "rust"), ("8", "10", "12"), modes)))
+        for r in files:
+            mode = r["mode"]
+            self.assertEqual((r["readers"], r["frames"]), ("same", "7"))
+            self.assertEqual(r["handler"], "vide" if mode in ("video", "image-on-video") else "pict")
+            self.assertEqual(r["alpha"], str(int(mode in ("null", "default", "v1"))))
+            self.assertEqual(r["nclx"], "1 13 6 0" if mode == "limited" else "1 13 6 1")
+            self.assertEqual(int(r["max_writer_delta"]) != 0, mode in ("limited", "nearest"))
+            if mode == "bounded":
+                self.assertEqual(r["sync"], "0 4")
+            if mode == "intra":
+                self.assertEqual(r["sync"], "0 1 2 3 4 5 6")
+        reordered = read("reordered-vfr")
+        self.assertEqual(len(reordered), 6)
+        self.assertEqual({(r["writer"], r["depth"]) for r in reordered},
+                         set(product(("reference", "rust"), ("8", "10", "12"))))
+        for r in reordered:
+            self.assertEqual(r["reference_pixels"], "same")
+            self.assertEqual(r["reference_ticks"] == r["source_ticks"], r["writer"] == "rust")
+            self.assertEqual(r["rust"], "same" if r["writer"] == "rust" else "rejected-order")
+
+        upstream = read("upstream")
+        cases = {r.origin: r for r in self.tables["test-cases"]}
+        keys = {f"tests/{r['suite']}.cc#L{r['line']}" for r in upstream}
+        self.assertEqual(len(keys), 45)
+        self.assertEqual(keys, {k for k, r in cases.items() if "P10.26" in r.gap})
+        self.assertEqual({(r["suite"], r["line"]) for r in upstream if r["libheif"] == "skipped"},
+                         {("sequence_vfr_durations", "240"), ("sequence_vvc_decoder_latency", "126")})
+        self.assertEqual(sum(r["libheif"] == "passed" for r in upstream), 43)
+        for state, n in (("已移植", 19), ("部分移植", 20), ("未移植", 6)):
+            self.assertEqual(sum(cases[k].implementation == state for k in keys), n)
+        for item in upstream:
+            case = cases[f"tests/{item['suite']}.cc#L{item['line']}"]
+            self.assertEqual(item["name"], case.name)
+            self.assertIn("docs/sequence-upstream.csv", case.evidence.split())
+            if item["libheif"] == "skipped":
+                self.assertEqual(case.verification, "未在 Rust 运行")
+            if case.implementation == "未移植" and case.group != "sequence_vfr_durations":
+                self.assertEqual(case.phase, "P11")
 
     def test_sequence_writers_and_interop(self):
         features = {r.name: r for r in self.tables["features"]}
@@ -1142,12 +1203,16 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(api[name].implementation, "未实现")
             self.assertIn("docs/sequence-encode.csv", api[name].evidence.split())
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_sequence_encoding_options"}
-        for key in ("keyframe_distance_max", "gop_structure", "save_alpha_channel", "output_nclx_profile"):
-            self.assertEqual(options[key].verification, "局部验证")
-        self.assertEqual(options["keyframe_distance_min"].implementation, "未实现")
+        self.assertEqual(len(options), 8)
+        for key, row in options.items():
+            self.assertIn("docs/sequence-options.zh-CN.md", row.evidence.split())
+            if key in ("version", "save_alpha_channel"):
+                self.assertEqual((row.implementation, row.verification), ("已实现", "已验证"))
+            else:
+                self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
         for case in self.tables["test-cases"]:
-            if case.group in ("sequence_mixed_bit_depth", "sequence_mixed_frame_size", "sequence_null_options"):
-                self.assertEqual((case.implementation, case.verification), ("部分移植", "局部验证"))
+            if case.group == "sequence_null_options":
+                self.assertEqual((case.implementation, case.verification), ("已移植", "已验证"))
         with (ROOT / "docs/sequence-encode.csv").open() as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), 96)
@@ -1799,7 +1864,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/heic-reorder.csv", api[name].evidence.split())
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertIn("docs/heic-sequence.csv", options["num_codec_threads"].evidence.split())
-        self.assertIn("HEIC 逐帧解码始终应用编辑", options["ignore_sequence_editlist"].gap)
+        self.assertIn("HEIC 保留 ctts 重排", options["ignore_sequence_editlist"].gap)
 
     def test_avif_straight_alpha_is_an_explicit_display_path(self):
         features = {row.name:row for row in self.tables["features"]}

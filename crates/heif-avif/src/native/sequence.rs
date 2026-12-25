@@ -117,6 +117,29 @@ pub struct SequenceDecoder<'a> {
 }
 
 impl<'a> SequenceDecoder<'a> {
+    /// Decode a selected track with libheif-style defaults. All tables
+    /// and edits are validated even when the edit list is ignored.
+    pub fn with_libheif_options(
+        file: &'a [u8],
+        opts: heif_core::SequenceDecodingOptions,
+    ) -> Result<Self, DecodeError> {
+        let movie = heif_core::SequenceMovie::parse_with_limits(file, opts.limits)
+            .map_err(DecodeError::Container)?;
+        let track = movie
+            .avif_track(opts.track_id)
+            .map_err(DecodeError::Container)?;
+        Self::from_selected(
+            track,
+            SequenceOptions {
+                threads: opts.num_codec_threads,
+                frame_delay: 1,
+                max_plays: opts.max_plays,
+                ignore_edit_list: opts.ignore_sequence_editlist,
+            },
+            true,
+        )
+    }
+
     /// Decode one edited pass with one thread.
     pub fn new(file: &'a [u8]) -> Result<Self, DecodeError> {
         Self::with_threads(file, 1)
@@ -202,16 +225,23 @@ impl<'a> SequenceDecoder<'a> {
 
     /// Decode a validated track or one contiguous run of a mixed movie.
     pub fn from_track(track: AvifTrack<'a>, options: SequenceOptions) -> Result<Self, DecodeError> {
+        Self::from_selected(track, options, false)
+    }
+    fn from_selected(
+        track: AvifTrack<'a>,
+        options: SequenceOptions,
+        allow_auto: bool,
+    ) -> Result<Self, DecodeError> {
         let SequenceOptions {
             threads,
             max_plays,
             frame_delay,
             ignore_edit_list,
         } = options;
-        if !(1..=64).contains(&threads) {
+        if threads > 64 || (threads == 0 && !allow_auto) {
             return Err(DecodeError::Invalid("thread count"));
         }
-        if !(1..=threads.min(16)).contains(&frame_delay) {
+        if !(1..=threads.clamp(1, 16)).contains(&frame_delay) {
             return Err(DecodeError::Invalid("frame delay"));
         }
         if max_plays == 0 {

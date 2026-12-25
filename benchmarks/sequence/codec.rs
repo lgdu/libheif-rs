@@ -6,6 +6,7 @@ use codec::{
 use std::io::{Read, Write};
 
 include!("player.rs");
+include!("profile.rs");
 
 fn pixels(f: &SequenceFrame) -> Vec<u8> {
     let mut bytes = f.image.bytes.clone();
@@ -34,6 +35,7 @@ fn add_cover(
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    if args[1].starts_with("profile-") { return profile_case(args); }
     if args[1].starts_with("player-") { return player(args); }
     if args[1].starts_with("tracks-") { return tracks(args); }
     let path = &args[3];

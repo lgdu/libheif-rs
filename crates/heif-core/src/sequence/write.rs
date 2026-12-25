@@ -177,7 +177,14 @@ impl SequenceConfig<'_> {
             {
                 b"hevc"
             }
-            Self::Heic(_) | Self::HeicSized(..) => b"hevx",
+            Self::Heic(c) | Self::HeicSized(c, ..)
+                if matches!(c[1] & 31, 2 | 4) || c[2] & 0x28 != 0 =>
+            {
+                b"hevx"
+            }
+            // High throughput and screen content profiles have no own
+            // sequence brand (ISO/IEC 23008-12 B.4.2.2).
+            Self::Heic(_) | Self::HeicSized(..) => b"msf1",
         }
     }
 
@@ -435,8 +442,19 @@ impl SequenceWriter {
         alpha: Option<SequenceDescriptions<'_>>,
         depth: Option<SequenceDescriptions<'_>>,
     ) -> Result<Vec<u8>> {
+        self.finish_with_handler(VisualHandler::Picture, pictures, alpha, depth)
+    }
+
+    /// Finish a standalone picture or video track and its auxiliaries.
+    pub fn finish_with_handler(
+        self,
+        handler: VisualHandler,
+        pictures: SequenceDescriptions<'_>,
+        alpha: Option<SequenceDescriptions<'_>>,
+        depth: Option<SequenceDescriptions<'_>>,
+    ) -> Result<Vec<u8>> {
         let mut mux = SequenceMuxer::new(self.edits.as_ref().map_or(self.scale, |e| e.scale))?;
-        self.finish_into(&mut mux, VisualHandler::Picture, pictures, alpha, depth)?;
+        self.finish_into(&mut mux, handler, pictures, alpha, depth)?;
         mux.finish()
     }
 
@@ -521,7 +539,7 @@ impl SequenceWriter {
             || mux
                 .brand
                 .is_some_and(|b| &b == b"msf1" || (&b == b"avis") != av1);
-        let brand = if mixed {
+        let brand = if mixed || configs.clone().any(|c| c.brand() == b"msf1") {
             custom = true;
             *b"msf1"
         } else if configs.clone().any(|c| c.brand() == b"hevx") || mux.brand == Some(*b"hevx") {
