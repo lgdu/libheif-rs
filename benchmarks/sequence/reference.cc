@@ -221,6 +221,7 @@ static void frame_times(heif_context* ctx, const char* path, bool rgb) {
 #include "regions.inc"
 #include "camera.inc"
 #include "annotations.inc"
+#include "updates.inc"
 
 int main(int argc, char** argv) try {
     if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
@@ -233,7 +234,13 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if (argc == 7 && std::string(argv[1]) == "camera-write")
+        if(argc==7 && std::string(argv[1])=="update-packets")
+            read_tracks(ctx.get(),argv[3],std::stoi(argv[5]));
+        else if(argc==7 && std::string(argv[1])=="update-read")
+            update_read(ctx.get(),argv[3],argv[6]);
+        else if(argc==7 && std::string(argv[1])=="update-text")
+            update_text(ctx.get(),av1,argv[3],argv[6]);
+        else if (argc == 7 && std::string(argv[1]) == "camera-write")
             camera_write(ctx.get(),av1,argv[3],std::stoi(argv[5]));
         else if (argc == 7 && std::string(argv[1]) == "camera-read")
             camera_read(ctx.get(),argv[3]);

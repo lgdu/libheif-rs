@@ -6,16 +6,16 @@ use super::{
 use crate::item::{
     MAX_ITEMS, MAX_PROPERTIES, children, required, unique, visit_associations, visit_locations,
 };
-use crate::writer::Writer;
 use crate::{
     ItemMetadata, TextItem,
     annotations::terminated,
     item::annotations::{Properties, managed},
 };
+use crate::{MaskCompression, TextCompression, writer::Writer};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl RegionItem {
-    fn encode(&self, budget: usize) -> Result<(Vec<u8>, Vec<u16>)> {
+    fn encode(&self, budget: usize, compression: MaskCompression) -> Result<(Vec<u8>, Vec<u16>)> {
         let size = self.reference_size;
         if size.0 == 0 || size.1 == 0 || self.regions.is_empty() {
             return Err(Error::Invalid("empty region item"));
@@ -99,8 +99,18 @@ impl RegionItem {
                     point(&mut w, *origin);
                     pair(&mut w, *size);
                     if let Region::InlineMask { data, .. } = r {
-                        w.0.push(0);
-                        w.0.extend_from_slice(data);
+                        match compression {
+                            MaskCompression::None => {
+                                w.0.push(0);
+                                w.0.extend_from_slice(data);
+                            }
+                            MaskCompression::Deflate => {
+                                let bytes = TextCompression::Deflate.pack(data)?;
+                                w.0.push(1);
+                                w.u32(bytes.len() as u32);
+                                w.0.extend(bytes);
+                            }
+                        }
                     }
                 }
             }
@@ -112,32 +122,53 @@ impl RegionItem {
 struct Addition {
     id: u16,
     data: Vec<u8>,
-    mime: Option<String>,
+    mime: Option<(String, TextCompression)>,
     mask: Option<(u32, u32, u8)>,
     targets: Vec<u16>,
     refs: Vec<u16>,
 }
 
-/// Append regions and uncompressed masks to a self-contained still file.
+mod import;
+use import::Imported;
+
+/// Edit regions, masks and captions in a self-contained image or movie cover.
 /// Rebuilds the item tables and copies compressed data without transcoding.
-/// Existing IDs are preserved. Movie offsets, external data, protected items
+/// Existing IDs are preserved. External data, protected items
 /// and unknown top-level boxes cannot be relocated by this writer.
 pub struct RegionWriter<'a> {
     index: ImageIndex<'a>,
     additions: Vec<Addition>,
+    replacements: BTreeMap<u16, Addition>,
+    imported: BTreeMap<u16, Imported>,
     updates: BTreeMap<u32, Properties>,
     remaining: usize,
 }
 
 impl<'a> RegionWriter<'a> {
     pub fn new(file: &'a [u8]) -> Result<Self> {
+        Self::open(file, false)
+    }
+    // GPAC also wrote avis movies with a single untitled still but no
+    // pitm. Only permit this during a track-only edit, without adding a pitm.
+    pub(crate) fn open(file: &'a [u8], track_only: bool) -> Result<Self> {
         let remaining = MAX_ITEM_BYTES.checked_sub(file.len()).ok_or(Error::Limit)?;
-        let index = ImageIndex::parse(file)?;
+        let index = match ImageIndex::parse(file) {
+            Ok(index) => index,
+            Err(e) if track_only => {
+                let still = crate::PrimaryItem::avis_still(file)?.ok_or(e)?;
+                ImageIndex::from_meta(
+                    file,
+                    crate::item::picture_metadata(file)?,
+                    still.id as usize,
+                )?
+            }
+            Err(e) => return Err(e),
+        };
         if index.items().iter().any(|i| i.protected || i.id > 65535) {
             return Err(Error::Unsupported("region source items"));
         }
         for b in children(file) {
-            if !matches!(&b?.kind, b"ftyp" | b"meta" | b"mdat" | b"free") {
+            if !matches!(&b?.kind, b"ftyp" | b"meta" | b"mdat" | b"free" | b"moov") {
                 return Err(Error::Unsupported("region file layout"));
             }
         }
@@ -152,6 +183,8 @@ impl<'a> RegionWriter<'a> {
         Ok(Self {
             index,
             additions: Vec::new(),
+            replacements: BTreeMap::new(),
+            imported: BTreeMap::new(),
             updates: BTreeMap::new(),
             remaining,
         })
@@ -191,6 +224,15 @@ impl<'a> RegionWriter<'a> {
 
     /// Share one nonempty UTF-8 annotation between one or more existing images.
     pub fn add_text(&mut self, image_ids: &[u32], text: &TextItem) -> Result<u32> {
+        self.add_text_with_compression(image_ids, text, TextCompression::None)
+    }
+
+    pub fn add_text_with_compression(
+        &mut self,
+        image_ids: &[u32],
+        text: &TextItem,
+        compression: TextCompression,
+    ) -> Result<u32> {
         let targets = self.targets(image_ids)?;
         let mime = &text.content_type;
         let lang = text.language.as_deref().unwrap_or("");
@@ -214,19 +256,75 @@ impl<'a> RegionWriter<'a> {
             data.extend(terminated(lang)?);
             props.push((*b"elng", data));
         }
+        let data = compression.pack(text.text.as_bytes())?;
+        if data.len() > self.remaining - extra {
+            return Err(Error::Limit);
+        }
         let id = self.append(Addition {
             id: 0,
-            mime: Some(mime.clone()),
+            mime: Some((mime.clone(), compression)),
             mask: None,
             targets,
             refs: Vec::new(),
-            data: text.text.as_bytes().to_vec(),
+            data,
         })?;
         self.remaining -= extra;
         if !props.is_empty() {
             self.updates.insert(id, props);
         }
         Ok(id)
+    }
+
+    /// Replace an existing text item, retaining its ID and every text target.
+    pub fn replace_text(
+        &mut self,
+        id: u32,
+        text: &TextItem,
+        compression: TextCompression,
+    ) -> Result<()> {
+        self.index.text_compression(id)?;
+        let targets = self.existing_targets(id, b"text")?;
+        let new = self.add_text_with_compression(&targets, text, compression)?;
+        let props = self.updates.remove(&new).unwrap_or_default();
+        self.updates.insert(id, props);
+        self.replace_last(id);
+        Ok(())
+    }
+
+    /// Replace the geometry and mask list of one shared region item.
+    pub fn replace_regions(
+        &mut self,
+        id: u32,
+        item: &RegionItem,
+        compression: MaskCompression,
+    ) -> Result<()> {
+        if !self.index.item(id).is_some_and(|i| &i.kind == b"rgan") {
+            return Err(Error::Missing("region item"));
+        }
+        let targets = self.existing_targets(id, b"cdsc")?;
+        self.add_regions_with_compression(&targets, item, compression)?;
+        self.replace_last(id);
+        Ok(())
+    }
+
+    fn existing_targets(&self, id: u32, kind: &[u8; 4]) -> Result<Vec<u32>> {
+        if self.replacements.contains_key(&(id as u16)) {
+            return Err(Error::Invalid("duplicate replacement"));
+        }
+        Ok(self
+            .index
+            .references()
+            .filter(|e| e.from == id && &e.kind == kind)
+            .map(|e| e.to)
+            .collect())
+    }
+
+    fn replace_last(&mut self, id: u32) {
+        let mut a = self.additions.pop().expect("just appended");
+        a.id = id as u16;
+        // The original text/cdsc groups remain in the source reference table.
+        a.targets.clear();
+        self.replacements.insert(a.id, a);
     }
 
     /// Allocate a hidden 8- or 16-bit mski image and return its item ID.
@@ -245,8 +343,18 @@ impl<'a> RegionWriter<'a> {
     /// Attach one annotation to one or more existing images. Mask references
     /// may point to previous `add_mask` results or existing non-primary images.
     pub fn add_regions(&mut self, image_ids: &[u32], item: &RegionItem) -> Result<u32> {
+        self.add_regions_with_compression(image_ids, item, MaskCompression::None)
+    }
+
+    /// Apply the coding method to every inline bitmap in the group.
+    pub fn add_regions_with_compression(
+        &mut self,
+        image_ids: &[u32],
+        item: &RegionItem,
+        compression: MaskCompression,
+    ) -> Result<u32> {
         let targets = self.targets(image_ids)?;
-        self.add_validated_regions(targets, item)
+        self.add_validated_regions(targets, item, compression)
     }
 
     fn targets(&self, image_ids: &[u32]) -> Result<Vec<u16>> {
@@ -263,8 +371,13 @@ impl<'a> RegionWriter<'a> {
         Ok(targets)
     }
 
-    fn add_validated_regions(&mut self, targets: Vec<u16>, item: &RegionItem) -> Result<u32> {
-        let (data, refs) = item.encode(self.remaining)?;
+    fn add_validated_regions(
+        &mut self,
+        targets: Vec<u16>,
+        item: &RegionItem,
+        compression: MaskCompression,
+    ) -> Result<u32> {
+        let (data, refs) = item.encode(self.remaining, compression)?;
         for &id in &refs {
             let existing = self
                 .index
@@ -272,6 +385,7 @@ impl<'a> RegionWriter<'a> {
                 .is_some_and(|i| i.is_image && i.id != self.index.primary_id());
             if targets.contains(&id)
                 || (!existing
+                    && !self.imported.contains_key(&id)
                     && !self
                         .additions
                         .iter()
@@ -314,8 +428,13 @@ impl<'a> RegionWriter<'a> {
                     continue;
                 }
                 let idx = value & (flag - 1);
+                let prop = a.props[idx - 1].ok_or(Error::Invalid("property"))?;
                 if self.updates.contains_key(&id)
-                    && managed(a.props[idx - 1].ok_or(Error::Invalid("property"))?)
+                    && (if self.replacements.contains_key(&(id as u16)) {
+                        &prop.kind == b"elng"
+                    } else {
+                        managed(prop)
+                    })
                 {
                     continue;
                 }
@@ -333,7 +452,7 @@ impl<'a> RegionWriter<'a> {
             if i >= MAX_PROPERTIES {
                 return Err(Error::Limit);
             }
-            if managed(b) && !retained.contains(&(i + 1)) {
+            if (managed(b) || &b.kind == b"elng") && !retained.contains(&(i + 1)) {
                 continue;
             }
             n += 1;
@@ -372,13 +491,14 @@ impl<'a> RegionWriter<'a> {
                 n += 3;
             }
         }
+        self.write_imported(w, &mut links, n)?;
         w.end(pc);
         let pa = w.start(b"ipma");
         w.u32(0);
         w.u32(links.len() as u32);
         for (id, fields) in links {
             w.u16(id as u16);
-            w.0.push(fields.len() as u8);
+            w.0.push(u8::try_from(fields.len()).map_err(|_| Error::Limit)?);
             w.0.extend(fields);
         }
         w.end(pa);
@@ -388,13 +508,23 @@ impl<'a> RegionWriter<'a> {
 
     /// Emit a new file. Local mdat/idat extents are gathered and relocated.
     pub fn write(&self) -> Result<Vec<u8>> {
+        self.write_with_track_metadata(&[])
+    }
+
+    /// Also replace complete track annotations by real track ID. Repack all
+    /// original media packets without decoding. Auxiliary streams become contiguous.
+    pub fn write_with_track_metadata(
+        &self,
+        edits: &[(u32, &crate::TrackMetadata)],
+    ) -> Result<Vec<u8>> {
         let index = &self.index;
         let mut w = Writer(Vec::new());
         w.leaf(b"ftyp", required(index.file, b"ftyp")?);
         let meta = w.start(b"meta");
         w.u32(0);
-        for kind in [b"hdlr", b"pitm"] {
-            w.leaf(kind, required(index.meta, kind)?)
+        w.leaf(b"hdlr", required(index.meta, b"hdlr")?);
+        if let Some(pitm) = unique(index.meta, b"pitm")? {
+            w.leaf(b"pitm", pitm);
         }
         let ii = w.start(b"iinf");
         let mut info = Reader(required(index.meta, b"iinf")?);
@@ -402,16 +532,38 @@ impl<'a> RegionWriter<'a> {
         info.uint(if v == 1 { 4 } else { 2 })?;
         w.u32(0);
         w.u16((index.items().len() + self.additions.len()) as u16);
-        w.0.extend_from_slice(info.0);
+        for b in children(info.0) {
+            let b = b?;
+            let mut r = Reader(b.payload);
+            let (version, _) = r.full(3, 1)?;
+            let id = r.uint(if version == 3 { 4 } else { 2 })? as u16;
+            if let Some((mime, encoding)) = self.replacements.get(&id).and_then(|a| a.mime.as_ref())
+            {
+                r.take(6)?;
+                crate::annotations::string(&mut r)?;
+                let start = w.start(b"infe");
+                w.0.extend_from_slice(&b.payload[..b.payload.len() - r.0.len()]);
+                w.0.extend(terminated(mime)?);
+                w.0.extend(terminated(encoding.encoding())?);
+                w.end(start);
+            } else {
+                w.leaf(&b.kind, b.payload);
+            }
+        }
         for a in &self.additions {
             let pos = w.start(b"infe");
             w.u32(0x02000001);
             w.u16(a.id);
             w.u16(0);
-            if let Some(mime) = &a.mime {
+            if let Some((mime, compression)) = &a.mime {
                 w.0.extend_from_slice(b"mime\0");
                 w.0.extend_from_slice(mime.as_bytes());
-                w.0.extend([0, 0]);
+                w.0.push(0);
+                w.0.extend_from_slice(compression.encoding().as_bytes());
+                w.0.push(0);
+            } else if let Some(import) = self.imported.get(&a.id) {
+                w.0.extend(import.kind);
+                w.0.push(0);
             } else {
                 w.0.extend_from_slice(if a.mask.is_some() { b"mski" } else { b"rgan" });
                 w.0.push(0);
@@ -424,7 +576,17 @@ impl<'a> RegionWriter<'a> {
         let mut old = Reader(unique(index.meta, b"iref")?.unwrap_or(&[0; 4]));
         let (v, _) = old.full(1, 0)?;
         w.u32(u32::from(v) << 24);
-        w.0.extend_from_slice(old.0);
+        for b in children(old.0) {
+            let b = b?;
+            if &b.kind == b"mask"
+                && self
+                    .replacements
+                    .contains_key(&(Reader(b.payload).uint(if v == 0 { 2 } else { 4 })? as u16))
+            {
+                continue;
+            }
+            w.leaf(&b.kind, b.payload);
+        }
         let id_field = |w: &mut Writer, id: u16| {
             if v == 0 {
                 w.u16(id)
@@ -432,10 +594,17 @@ impl<'a> RegionWriter<'a> {
                 w.u32(u32::from(id))
             }
         };
-        for a in &self.additions {
+        for a in self.additions.iter().chain(self.replacements.values()) {
             for (kind, ids) in [
                 (if a.mime.is_some() { b"text" } else { b"cdsc" }, &a.targets),
-                (b"mask", &a.refs),
+                (
+                    if self.imported.contains_key(&a.id) {
+                        b"dimg"
+                    } else {
+                        b"mask"
+                    },
+                    &a.refs,
+                ),
             ] {
                 if ids.is_empty() {
                     continue;
@@ -449,7 +618,11 @@ impl<'a> RegionWriter<'a> {
                 w.end(pos);
             }
         }
-        w.end(ir);
+        if w.0.len() == ir + 12 {
+            w.0.truncate(ir);
+        } else {
+            w.end(ir);
+        }
         let mut budget = MAX_ITEM_BYTES;
         let mut packets = Vec::new();
         let mut seen = BTreeSet::new();
@@ -457,21 +630,59 @@ impl<'a> RegionWriter<'a> {
             if !seen.insert(id) || index.item(id as u32).is_none() {
                 return Err(Error::Invalid("region location"));
             }
-            packets.push((id as u16, loc.load(index.file, index.meta, &mut budget)?));
+            let source = loc.load(index.file, index.meta, &mut budget)?;
+            let packet = if let Some(a) = self.replacements.get(&(id as u16)) {
+                std::borrow::Cow::Borrowed(a.data.as_slice())
+            } else {
+                source
+            };
+            packets.push((id as u16, packet));
             Ok(())
         })?;
         for a in &self.additions {
-            packets.push((a.id, std::borrow::Cow::Borrowed(&a.data)));
+            if !a.data.is_empty() {
+                packets.push((a.id, std::borrow::Cow::Borrowed(&a.data)));
+            }
+        }
+        if self
+            .replacements
+            .keys()
+            .any(|id| !seen.contains(&usize::from(*id)))
+        {
+            return Err(Error::Missing("annotation location"));
+        }
+        // Legacy AVIF Alpha needs byte identity (not just equal contents)
+        // between both first samples and their corresponding still items.
+        let movie = unique(index.file, b"moov")?
+            .map(|_| crate::SequenceMovie::parse(index.file))
+            .transpose()?;
+        let mut first = Vec::new();
+        let mut patches = BTreeMap::<u32, Vec<usize>>::new();
+        if let Some(movie) = &movie {
+            for t in movie.tracks() {
+                first.push((t.id, movie.samples(t.id)?[0].bytes));
+            }
         }
         let iloc = w.start(b"iloc");
         w.u32(0);
         w.u16(0x4400);
         w.u16(packets.len() as u16);
         let mut start = w.0.len() + 14 * packets.len() + 8;
+        let mut separate = Vec::new();
         for (id, packet) in &packets {
             w.u16(*id);
             w.u16(0);
             w.u16(1);
+            if let Some((track, _)) = first
+                .iter()
+                .find(|(_, s)| std::ptr::eq(*s, packet.as_ref()))
+            {
+                patches.entry(*track).or_default().push(w.0.len());
+                w.u32(0);
+                w.u32(packet.len() as u32);
+                continue;
+            }
+            separate.push(packet);
             w.u32(start as u32);
             w.u32(packet.len() as u32);
             start = start
@@ -484,10 +695,20 @@ impl<'a> RegionWriter<'a> {
         w.0.try_reserve_exact(start - w.0.len())
             .map_err(|_| Error::Limit)?;
         let data = w.start(b"mdat");
-        for (_, packet) in packets {
-            w.0.extend_from_slice(&packet)
+        for packet in separate {
+            w.0.extend_from_slice(packet)
         }
-        w.end(data);
+        if w.0.len() == data + 8 {
+            w.0.truncate(data);
+        } else {
+            w.end(data);
+        }
+        if let Some(movie) = movie {
+            return movie.rewrite_after_cover(w, edits, patches);
+        }
+        if !edits.is_empty() {
+            return Err(Error::Missing("moov"));
+        }
         Ok(w.0)
     }
 }

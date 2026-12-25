@@ -161,3 +161,51 @@ fn essential_projection_requires_a_known_format() {
         assert!(ImageIndex::parse(&file).unwrap().item_metadata(1).is_err());
     }
 }
+
+#[cfg(feature = "compression")]
+#[test]
+fn shared_caption_replacement_keeps_id_targets_and_bounded_expansion() {
+    use heif_core::TextCompression::*;
+    let a = single(true, 1, 64, 64);
+    let file = mux_images(&[&a, &a], 1).unwrap();
+    let mut w = AnnotationWriter::new(&file).unwrap();
+    let key = w.add_text(&[1, 2], &caption()).unwrap();
+    let mut file = w.write().unwrap();
+    for code in [Deflate, Zlib, Brotli, heif_core::TextCompression::None] {
+        let text = TextItem {
+            language: Option::None,
+            text: "压缩文字".repeat(999),
+            ..caption()
+        };
+        let mut w = AnnotationWriter::new(&file).unwrap();
+        w.replace_text(key, &text, code).unwrap();
+        assert!(w.replace_text(key, &caption(), code).is_err());
+        file = w.write().unwrap();
+        let idx = ImageIndex::parse(&file).unwrap();
+        for id in [1, 2] {
+            assert_eq!(idx.text_item_ids(id).collect::<Vec<_>>(), [key]);
+        }
+        assert_eq!(idx.text_compression(key).unwrap(), code);
+        assert_eq!(
+            idx.text_item_with_limit(key, text.text.len() - 1),
+            Err(heif_core::ItemError::Limit)
+        );
+        assert_eq!(
+            idx.text_item_with_limit(key, text.text.len()).unwrap(),
+            text
+        );
+        assert!(!file.windows(7).any(|s| s == b"zh-Hans"));
+    }
+}
+
+#[cfg(not(feature = "compression"))]
+#[test]
+fn disabled_compression_cannot_mislabel_plain_captions() {
+    let a = single(true, 1, 64, 64);
+    let mut w = AnnotationWriter::new(&a).unwrap();
+    assert!(
+        w.add_text_with_compression(&[1], &caption(), heif_core::TextCompression::Zlib)
+            .is_err()
+    );
+    assert_eq!(w.add_text(&[1], &caption()).unwrap(), 2);
+}

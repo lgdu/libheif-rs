@@ -175,6 +175,26 @@ impl ImageIndex<'_> {
         Ok(result)
     }
 
+    /// Determine the decoder from the mask's leaves, independently of the
+    /// primary brand. Resolve the whole graph before dispatching to a codec.
+    pub fn mask_codec(&self, id: u32) -> Result<[u8; 4]> {
+        let item = self
+            .item(id)
+            .filter(|i| i.is_mask && !i.protected && !i.is_auxiliary && !i.is_thumbnail)
+            .ok_or(Error::Invalid("mask reference"))?;
+        match &item.kind {
+            b"mski" | b"av01" | b"hvc1" => Ok(item.kind),
+            b"grid" | b"iden" => self
+                .derived_image(id)?
+                .nodes()
+                .first()
+                .map(|n| n.item.kind)
+                .ok_or(Error::Missing("mask input")),
+            b"iovl" => Ok(self.overlay_image(id)?.codec()),
+            _ => Err(Error::Unsupported("mask codec")),
+        }
+    }
+
     /// Extract an inline mask or a raw `mski` mask. For references to
     /// coded pictures use the codec adapter's `decode_region_mask`.
     pub fn region_mask(&self, region: &Region) -> Result<MaskImage> {
@@ -225,6 +245,7 @@ impl RegionItem {
         let count = r.uint(1)?;
         let mut regions = Vec::with_capacity(count);
         let mut remaining = MAX_POINTS;
+        let mut mask_budget = MAX_ITEM_BYTES;
         for _ in 0..count {
             let kind = r.uint(1)?;
             regions.push(match kind {
@@ -260,10 +281,22 @@ impl RegionItem {
                 5 => {
                     let origin = point(&mut r)?;
                     let size = size(&mut r)?;
-                    if r.uint(1)? != 0 {
-                        return Err(Error::Unsupported("compressed inline mask"));
-                    }
-                    let data = r.take(pixels(size)?.div_ceil(8))?.to_vec();
+                    let expected = pixels(size)?.div_ceil(8);
+                    mask_budget = mask_budget.checked_sub(expected).ok_or(Error::Limit)?;
+                    let data = match r.uint(1)? {
+                        0 => r.take(expected)?.to_vec(),
+                        1 => {
+                            // mask_coding_parameters is always 32 bits, even for narrow geometry.
+                            let len = r.uint(4)?;
+                            let unpacked =
+                                crate::TextCompression::Deflate.unpack(r.take(len)?, expected)?;
+                            if unpacked.len() != expected {
+                                return Err(Error::Invalid("deflate mask length"));
+                            }
+                            unpacked
+                        }
+                        _ => return Err(Error::Unsupported("mask coding method")),
+                    };
                     Region::InlineMask { origin, size, data }
                 }
                 _ => return Err(Error::Unsupported("region geometry")),

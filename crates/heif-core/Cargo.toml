@@ -9,3 +9,10 @@ publish = false
 
 [lints]
 workspace = true
+
+[features]
+compression = ["dep:miniz_oxide", "dep:brotli"]
+
+[dependencies]
+brotli = { version = "8", optional = true }
+miniz_oxide = { version = "0.8", optional = true }

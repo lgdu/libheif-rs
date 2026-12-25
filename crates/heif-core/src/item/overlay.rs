@@ -199,7 +199,7 @@ impl<'a> ImageIndex<'a> {
     /// a direct input of another overlay (ISO/IEC 23000-22, 7.3.11).
     pub fn overlay_image(&self, id: u32) -> Result<OverlayImage<'a>> {
         let info = self.item(id).ok_or(Error::Missing("overlay item"))?;
-        if &info.kind != b"iovl" || !info.is_top_level() {
+        if &info.kind != b"iovl" || !(info.is_top_level() || info.is_mask) {
             return Err(Error::Unsupported("overlay root"));
         }
         let mut path = Vec::new();

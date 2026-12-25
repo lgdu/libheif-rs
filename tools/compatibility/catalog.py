@@ -114,13 +114,19 @@ PLAYER_EXPORT = "docs/sequence-remux.csv docs/sequence-remux.zh-CN.md benchmarks
 LEGACY_ALPHA = "docs/sequence-legacy-alpha.csv docs/sequence-legacy-alpha.zh-CN.md docs/sequence-legacy-controls.csv benchmarks/sequence/legacy.py benchmarks/sequence/legacy.rs crates/heif-core/tests/sequence_legacy.rs"
 PLAYERS = "docs/sequence-players.csv docs/sequence-players.zh-CN.md benchmarks/sequence/player-samples.csv benchmarks/sequence/players.py benchmarks/sequence/player.rs benchmarks/sequence/gst_player.py benchmarks/sequence/test_players.py"
 TIMELINE = "docs/sequence-timeline.zh-CN.md docs/sequence-timeline.csv benchmarks/sequence/timeline.py benchmarks/sequence/timeline.rs"
+ANNOTATION_UPDATES = " docs/annotation-updates.zh-CN.md docs/annotation-updates.csv benchmarks/sequence/updates.py benchmarks/sequence/updates.rs benchmarks/sequence/updates.inc crates/heif-core/src/compression.rs crates/heif-core/src/item/regions/write/import.rs crates/heif-sequence/src/lib.rs"
+MOVIE_UPDATES = ANNOTATION_UPDATES + " docs/annotation-public.csv benchmarks/sequence/updates_public.py benchmarks/sequence/main.rs benchmarks/sequence/tracks.inc crates/heif-core/src/sequence/write/annotations/edit.rs crates/heif-core/tests/sequence_writer.rs"
 ANNOTATION_CHECKS = "benchmarks/sequence/annotations.inc benchmarks/sequence/annotations.rs benchmarks/sequence/annotations.py docs/annotations.csv docs/annotations.zh-CN.md"
 ITEM_ANNOTATIONS = ANNOTATION_CHECKS + " crates/heif-core/src/annotations.rs crates/heif-core/src/item/annotations.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/tests/pair/annotations.rs"
 SAMPLE_ANNOTATIONS = ANNOTATION_CHECKS + " crates/heif-core/src/annotations.rs crates/heif-core/src/sequence/annotations.rs crates/heif-core/src/sequence/write/annotations.rs crates/heif-core/tests/sequence_writer.rs"
 relate("image_handle_get_number_of_text_items image_handle_get_list_of_text_item_ids context_get_text_item "
        "text_item_get_id text_item_get_content text_item_get_property_extended_language image_handle_add_text_item "
        "text_item_release text_item_set_extended_language",
-       "ImageIndex::text_item_ids 枚举关联，text_item 读取 MIME、正文与语言。AnnotationWriter::add_text 可绑定多图。仅支持未压缩的 UTF-8，Rust 管理所有权", ITEM_ANNOTATIONS)
+       "ImageIndex::text_item_ids 枚举关联，text_item 读取 MIME、正文与语言。AnnotationWriter::add_text 可绑定多图。P10.25 支持限长读取 UTF-8 和按 ID 替换，含 Deflate、zlib 与 Brotli。原版需启用相应库", ITEM_ANNOTATIONS + ANNOTATION_UPDATES)
+relate("item_get_mime_item_content_type item_get_mime_item_content_encoding context_add_mime_item "
+       "metadata_compression_method_supported",
+       "P10.25 仅支持 text 引用的 UTF-8 MIME 图注。text_compression 查询编码，text_item_with_limit 限长解压。"
+       "add_text_with_compression 写入原文、Deflate、zlib 或 Brotli。未提供通用二进制项及压缩能力查询", ITEM_ANNOTATIONS + ANNOTATION_UPDATES)
 relate("image_handle_get_omaf_image_projection image_handle_set_omaf_image_projection "
        "image_get_omaf_image_projection image_set_omaf_image_projection",
        "ImageIndex::item_metadata 读 OmafProjection，AnnotationWriter::set_item_metadata 写入。Flat 省略 prfr，保留 2 到 31。属性与解码像素分开", ITEM_ANNOTATIONS)
@@ -134,14 +140,14 @@ relate("item_set_property_tai_clock_info item_get_property_tai_clock_info item_s
        "item_get_property_tai_timestamp image_set_tai_timestamp image_get_tai_timestamp",
        "ItemMetadata 读写图像 taic 与 itai，动画使用 SampleMetadata::timestamp。按 ID 或物理样本号访问，未在像素对象上挂接属性", ITEM_ANNOTATIONS + " " + SAMPLE_ANNOTATIONS)
 relate("track_options_set_interleaved_sample_aux_infos track_get_number_of_sample_aux_infos track_get_sample_aux_info_types",
-       "SequenceTrack::auxiliary_types 枚举类型与参数。SequenceMuxer::set_track_metadata 支持连续存放或按样本交错，其他类型用 AuxiliaryStream 保存原始字节", SAMPLE_ANNOTATIONS)
+       "SequenceTrack::auxiliary_types 枚举类型与参数。SequenceMuxer::set_track_metadata 支持连续存放或按样本交错，其他类型用 AuxiliaryStream 保存原始字节。P10.25 rewrite_annotations 重建连续布局的 saiz 和 saio", SAMPLE_ANNOTATIONS + MOVIE_UPDATES)
 relate("track_options_set_gimi_track_id track_get_gimi_track_content_id track_options_enable_sample_gimi_content_ids "
        "image_get_gimi_sample_content_id raw_sequence_sample_get_gimi_sample_content_id image_set_gimi_sample_content_id "
        "raw_sequence_sample_set_gimi_sample_content_id",
-       "SequenceMovie::track_metadata 及 SequenceMuxer::set_track_metadata 区分轨道 URI 内容 ID 和逐样本 suid，AuxiliaryOptions 可要求每个样本都有 ID", SAMPLE_ANNOTATIONS)
+       "SequenceMovie::track_metadata 及 SequenceMuxer::set_track_metadata 区分轨道 URI 内容 ID 和逐样本 suid，AuxiliaryOptions 可要求每个样本都有 ID。P10.25 按原轨道 ID 同步更新内容标识", SAMPLE_ANNOTATIONS + MOVIE_UPDATES)
 relate("track_options_enable_sample_tai_timestamps track_get_tai_clock_info_of_first_cluster "
        "raw_sequence_sample_has_tai_timestamp raw_sequence_sample_get_tai_timestamp raw_sequence_sample_set_tai_timestamp",
-       "TrackMetadata::clocks 对应各样本描述，samples 按解码顺序读写 stai。AuxiliaryOptions 可要求每个样本都有时间戳", SAMPLE_ANNOTATIONS)
+       "TrackMetadata::clocks 对应各样本描述，samples 按解码顺序读写 stai。AuxiliaryOptions 可要求每个样本都有时间戳。P10.25 支持更新已有时钟和时间戳", SAMPLE_ANNOTATIONS + MOVIE_UPDATES)
 
 REGION_ITEMS = "crates/heif-core/src/item/regions.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/src/item/index.rs crates/native/rgba.rs crates/heif-core/tests/pair/regions.rs benchmarks/sequence/regions.inc benchmarks/sequence/regions.rs benchmarks/sequence/regions.py docs/regions.csv docs/regions.zh-CN.md"
 relate("image_handle_get_number_of_region_items image_handle_get_list_of_region_item_ids context_get_region_item "
@@ -155,12 +161,12 @@ relate("region_get_point_transformed region_get_rectangle_transformed region_get
        "region_get_polygon_points_transformed region_get_polyline_points_transformed",
        "ImageIndex::region_transform 按像素映射 point 和有向 extent。libheif_region_transform 复现原版四分之一圈横坐标差异", REGION_ITEMS)
 relate("region_get_referenced_mask_ID region_get_inline_mask_data_len region_get_inline_mask_data region_get_mask_image",
-       "Region 保留内联字节及引用 ID。decode_region_mask 读二值、mski 或同编码 Y，原版 6 项颜色转换失败改对照原生 Y", REGION_ITEMS)
+       "Region 保留内联字节及引用 ID。decode_region_mask 读二值、mski 或同编码 Y，原版 6 项颜色转换失败改对照原生 Y。P10.25 支持 Deflate、跨编码和派生图，原版不解压内联蒙版，灰色 iovl 另验三通道", REGION_ITEMS + ANNOTATION_UPDATES)
 relate("image_handle_add_region_item region_item_add_region_point region_item_add_region_rectangle "
        "region_item_add_region_ellipse region_item_add_region_polygon region_item_add_region_polyline",
-       "RegionWriter::add_regions 给静图添加含五类几何的 RegionItem，保留原图 ID 和码流", REGION_ITEMS)
+       "RegionWriter::add_regions 给静图添加含五类几何的 RegionItem，保留原图 ID 和码流。P10.25 replace_regions 支持修改已有区域项及动画封面", REGION_ITEMS + MOVIE_UPDATES)
 relate("region_item_add_region_referenced_mask region_item_add_region_inline_mask_data region_item_add_region_inline_mask",
-       "RegionWriter::add_mask 与 add_regions 写入有序 mask 引用。Region::inline_mask 取高位并按声明尺寸裁剪或补零", REGION_ITEMS)
+       "RegionWriter::add_mask 与 add_regions 写入有序 mask 引用。Region::inline_mask 取高位并按声明尺寸裁剪或补零。P10.25 add_encoded_mask 导入异编码和派生蒙版，add_regions_with_compression 支持 Deflate", REGION_ITEMS + ANNOTATION_UPDATES)
 CALIBRATION = "docs/sequence-calibration.zh-CN.md docs/sequence-calibration.csv docs/camera-projection.csv benchmarks/sequence/calibration.py benchmarks/sequence/camera.rs benchmarks/sequence/camera.inc crates/heif-core/src/depth/camera.rs crates/heif-core/src/sequence/calibration.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/pair/collection/transforms.rs crates/heif-core/src/sequence/movie.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/export.rs crates/heif-core/tests/sequence/export.rs crates/heif-core/tests/depth.rs"
 ALBUM = "docs/sequence-depth.zh-CN.md docs/sequence-depth.csv docs/sequence-depth-public.csv benchmarks/sequence/album.py benchmarks/sequence/album.rs benchmarks/sequence/album.inc crates/heif-core/src/depth.rs crates/heif-core/src/depth/sei.rs crates/heif-core/src/item/index.rs crates/heif-core/src/pair.rs crates/heif-core/src/pair/collection.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/movie.rs crates/heif-pixels/src/lib.rs crates/heif-core/tests/depth.rs crates/heif-core/tests/pair/relationships.rs crates/heif-core/tests/sequence_writer.rs"
 DYNAMIC = "docs/sequence-dynamic.zh-CN.md docs/sequence-dynamic.csv docs/sequence-dynamic-public.csv benchmarks/sequence/dynamic_public.py benchmarks/sequence/dynamic.py benchmarks/sequence/dynamic.rs benchmarks/sequence/reference.cc crates/heif-core/src/sequence/mixed.rs crates/heif-core/src/sequence/composition.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/heif-sequence/src/lib.rs crates/heif-sequence/tests/switch.rs crates/native/sequence_encode_tests.rs"
@@ -353,9 +359,13 @@ relate("image_set_premultiplied_alpha",
        "ImageCollection::set_alpha 可修改此标记。标记不更改像素。RgbaImage::convert_alpha 和 WideImage::convert_alpha 可显式转换样本。"
        "encode_iso_gain_map_with_alpha 选择 AlphaMode::Premultiplied 时先对直通底图做编码域预乘，再写入 prem",
        GAIN_ALPHA + " " + ALPHA + " " + RELATIONSHIPS)
-relate("image_handle_get_ispe_width image_handle_get_ispe_height item_get_item_data",
+relate("image_handle_get_ispe_width image_handle_get_ispe_height",
        "PrimaryItem 和 ImageIndex::resolve 可读取独立图像的属性和数据。Grid 可查画布 ispe、NCLX 和图块，"
        "连续区间可借用，缺通用项目读取", "crates/heif-core/src/item.rs " + INDEX + " " + GRID_INDEX)
+relate("item_get_item_data",
+       "PrimaryItem 和 ImageIndex::resolve 读取独立图像载荷，Grid 可读图块，连续区间可借用。"
+       "P10.25 text_item_with_limit 按 MIME 编码解压图注，缺通用项目读取",
+       "crates/heif-core/src/item.rs " + INDEX + " " + GRID_INDEX + " " + ITEM_ANNOTATIONS + ANNOTATION_UPDATES)
 relate("image_handle_get_nclx_color_profile",
        "PrimaryItem 和 Grid 可读取 NCLX。HdrPrimaries::from_grid 识别原色 1、12 和 9，"
        "HdrPrimaries::from_tmap 单独读取备用原色。若指定的原色与 ICC 冲突则报错。缺通用图像句柄接口",

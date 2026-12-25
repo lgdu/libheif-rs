@@ -945,6 +945,79 @@ mod annotations {
     }
 
     #[test]
+    fn rewrite_preserves_reorder_descriptions_alpha_and_custom_auxiliary_streams() {
+        let mut mux = fixture();
+        mux.set_track_metadata(
+            1,
+            &fields(),
+            AuxiliaryOptions {
+                interleaved: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut data = mux.finish().unwrap();
+        // Widen the visual offsets. The original movie has its moov after mdat.
+        let offset = |kind: &[u8]| data.windows(4).position(|w| w == kind).unwrap();
+        let parents = [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stco"].map(|k| offset(k) - 4);
+        let at = offset(b"stco");
+        data[at..at + 4].copy_from_slice(b"co64");
+        for i in (0..3).rev() {
+            let p = at + 12 + 4 * i;
+            data.splice(p..p, [0; 4]);
+        }
+        for p in parents {
+            let n = u32::from_be_bytes(data[p..p + 4].try_into().unwrap());
+            data[p..p + 4].copy_from_slice(&(n + 12).to_be_bytes());
+        }
+        let movie = SequenceMovie::parse(&data).unwrap();
+        let mut meta = movie.track_metadata(1).unwrap();
+        meta.samples[2].content_id = Some("revised".into());
+        meta.clocks.swap(0, 1);
+        meta.content_id = None;
+        let bytes = movie.rewrite_annotations(&[(1, &meta)]).unwrap();
+        let updated = SequenceMovie::parse(&bytes).unwrap();
+        assert_eq!(updated.track_metadata(1).unwrap(), meta);
+        assert!(bytes.windows(4).any(|k| k == b"co64"));
+        for id in 1..=3 {
+            let signature = |s: &heif_core::SequenceSample<'_>| {
+                (
+                    s.bytes.to_vec(),
+                    s.pts,
+                    s.dts,
+                    s.duration,
+                    s.description_index,
+                    s.is_sync,
+                )
+            };
+            assert_eq!(
+                movie
+                    .samples(id)
+                    .unwrap()
+                    .iter()
+                    .map(signature)
+                    .collect::<Vec<_>>(),
+                updated
+                    .samples(id)
+                    .unwrap()
+                    .iter()
+                    .map(signature)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(updated.rewrite_annotations(&[]).unwrap(), bytes);
+        for changes in [
+            vec![(0, &meta)],
+            vec![(99, &meta)],
+            vec![(1, &meta), (1, &meta)],
+        ] {
+            assert!(movie.rewrite_annotations(&changes).is_err());
+        }
+        meta.samples.pop();
+        assert!(movie.rewrite_annotations(&[(1, &meta)]).is_err());
+    }
+
+    #[test]
     fn required_fields_and_invalid_packets_fail_before_replacing_metadata() {
         let mut mux = fixture();
         mux.set_track_metadata(1, &fields(), Default::default())
@@ -1007,6 +1080,14 @@ mod annotations {
         }
         let movie = SequenceMovie::parse(&f).unwrap();
         let meta = movie.track_metadata(1).unwrap();
+        let output = movie.rewrite_annotations(&[]).unwrap();
+        assert_eq!(
+            SequenceMovie::parse(&output)
+                .unwrap()
+                .track_metadata(1)
+                .unwrap(),
+            meta
+        );
         assert_eq!(meta.samples[0], m.samples[0]);
         assert_eq!(
             meta.samples[1..],
@@ -1035,6 +1116,7 @@ mod annotations {
             let m = SequenceMovie::parse(&f).unwrap();
             assert!(m.track_metadata(1).is_err(), "{needle:?} at {offset}");
             assert!(m.samples(3).is_ok());
+            assert!(m.rewrite_annotations(&[]).is_err());
         }
     }
 }

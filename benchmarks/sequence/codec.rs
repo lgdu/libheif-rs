@@ -68,6 +68,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(&args[4], encoder.finish()?)?;
         return Ok(());
     }
+    if args[1].starts_with("update-") {return updates(args);}
     if args[1].starts_with("annotations-") {return annotations(args);}
     if args[1].starts_with("camera-") {return camera_case(args);}
     if args[1].starts_with("regions-") {return regions(args);}

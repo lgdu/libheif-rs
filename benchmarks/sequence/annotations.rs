@@ -75,6 +75,7 @@ fn annotations(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 color: EncodeMode::Lossless,
                 ..Default::default()
             })?;
+            if args[6]=="cover" {input.read_exact(&mut image.bytes)?;enc.set_cover(&image,EncodeMode::Lossless)?;}
             for i in 0..4 {
                 input.read_exact(&mut image.bytes)?;
                 enc.push_frame(&image, None, 20 + i)?;

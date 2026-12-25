@@ -15,9 +15,11 @@
 mod annotations;
 pub use annotations::{TaiClockInfo, TaiTimestamp};
 pub use item::annotations::{ItemMetadata, OmafProjection, TextItem};
-/// Repack a still image with text, image properties, regions and masks.
+/// Repack a still image or movie cover with text, image properties, regions and masks.
 pub type AnnotationWriter<'a> = RegionWriter<'a>;
 mod boxes;
+mod compression;
+pub use compression::{MaskCompression, TextCompression};
 mod depth;
 mod file_type;
 mod item;

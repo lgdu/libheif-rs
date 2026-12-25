@@ -136,12 +136,7 @@ impl SequenceMuxer {
             .and_then(|i| self.tracks.get_mut(i as usize))
             .ok_or(Error::Missing("track ID"))?;
         let n = t.count();
-        if meta.extra.len() > MAX_STREAMS || n * meta.extra.len() > MAX_CELLS {
-            return Err(Error::Limit);
-        }
-        if !meta.samples.is_empty() && meta.samples.len() != n {
-            return Err(Error::Invalid("sample annotation count"));
-        }
+        let streams = encode_streams(meta, n)?;
         if options.require_timestamps
             && (meta.samples.is_empty() || meta.samples.iter().any(|s| s.timestamp.is_none()))
         {
@@ -177,49 +172,6 @@ impl SequenceMuxer {
             }
             w.end(0);
             description = Some(w);
-        }
-        let mut budget = MAX_PACKET;
-        let mut streams = Vec::new();
-        if meta.samples.iter().any(|s| s.timestamp.is_some()) {
-            let mut stream = Stream::new(*b"stai", 0);
-            for s in &meta.samples {
-                let packet = s.timestamp.map(|t| t.to_packet());
-                stream.push(packet.as_ref().map_or(&[][..], |p| &p[..]), &mut budget)?;
-            }
-            streams.push(stream);
-        }
-        if meta.samples.iter().any(|s| s.content_id.is_some()) {
-            let mut stream = Stream::new(*b"suid", 0);
-            for s in &meta.samples {
-                if s.content_id.as_ref().is_some_and(|v| v.len() >= 255) {
-                    return Err(Error::Limit);
-                }
-                let packet = s
-                    .content_id
-                    .as_deref()
-                    .map(terminated)
-                    .transpose()?
-                    .unwrap_or_default();
-                stream.push(&packet, &mut budget)?;
-            }
-            streams.push(stream);
-        }
-        let mut keys = BTreeSet::new();
-        for raw in &meta.extra {
-            if raw.samples.len() != n
-                || matches!(&raw.kind, b"stai" | b"suid") && raw.parameter == 0
-                || !keys.insert((raw.kind, raw.parameter))
-            {
-                return Err(Error::Invalid("auxiliary stream"));
-            }
-            let mut stream = Stream::new(raw.kind, raw.parameter);
-            for bytes in &raw.samples {
-                stream.push(bytes, &mut budget)?;
-            }
-            streams.push(stream);
-        }
-        if streams.len() > MAX_STREAMS || n * streams.len() > MAX_CELLS {
-            return Err(Error::Limit);
         }
         t.annotations = Some(Pending {
             header,
@@ -315,3 +267,58 @@ pub(super) fn write(out: &mut Writer, tracks: &mut [Track]) -> Result<()> {
     }
     Ok(())
 }
+
+fn encode_streams(meta: &TrackMetadata, n: usize) -> Result<Vec<Stream>> {
+    if meta.extra.len() > MAX_STREAMS || n * meta.extra.len() > MAX_CELLS {
+        return Err(Error::Limit);
+    }
+    if !meta.samples.is_empty() && meta.samples.len() != n {
+        return Err(Error::Invalid("sample annotation count"));
+    }
+    let mut budget = MAX_PACKET;
+    let mut streams = Vec::new();
+    if meta.samples.iter().any(|s| s.timestamp.is_some()) {
+        let mut stream = Stream::new(*b"stai", 0);
+        for s in &meta.samples {
+            let packet = s.timestamp.map(|t| t.to_packet());
+            stream.push(packet.as_ref().map_or(&[][..], |p| &p[..]), &mut budget)?;
+        }
+        streams.push(stream);
+    }
+    if meta.samples.iter().any(|s| s.content_id.is_some()) {
+        let mut stream = Stream::new(*b"suid", 0);
+        for s in &meta.samples {
+            if s.content_id.as_ref().is_some_and(|v| v.len() >= 255) {
+                return Err(Error::Limit);
+            }
+            let packet = s
+                .content_id
+                .as_deref()
+                .map(terminated)
+                .transpose()?
+                .unwrap_or_default();
+            stream.push(&packet, &mut budget)?;
+        }
+        streams.push(stream);
+    }
+    let mut keys = BTreeSet::new();
+    for raw in &meta.extra {
+        if raw.samples.len() != n
+            || matches!(&raw.kind, b"stai" | b"suid") && raw.parameter == 0
+            || !keys.insert((raw.kind, raw.parameter))
+        {
+            return Err(Error::Invalid("auxiliary stream"));
+        }
+        let mut stream = Stream::new(raw.kind, raw.parameter);
+        for bytes in &raw.samples {
+            stream.push(bytes, &mut budget)?;
+        }
+        streams.push(stream);
+    }
+    if streams.len() > MAX_STREAMS || n * streams.len() > MAX_CELLS {
+        return Err(Error::Limit);
+    }
+    Ok(streams)
+}
+
+mod edit;

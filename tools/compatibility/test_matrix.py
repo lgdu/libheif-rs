@@ -538,6 +538,58 @@ class MatrixTests(unittest.TestCase):
         for r in public:
             self.assertEqual((r["raw_match"], r["calibration"]), ("exact", "absent"))
 
+    def test_compressed_annotations_and_movie_edits(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("MIME 与 URI", "压缩"):
+            self.assertEqual(features[name].implementation, "部分实现")
+        for name in ("MIME 与 URI", "压缩", "蒙版", "文本", "区域几何", "动画独立封面", "元数据轨道", "原始样本", "GIMI", "TAI"):
+            self.assertIn("P10.25", features[name].gap)
+            self.assertIn("docs/annotation-updates.csv", features[name].evidence.split())
+        with (ROOT / "docs/annotation-updates.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 104)
+        self.assertTrue(all(r["rust"] == "exact" for r in rows))
+        codecs = ("heic", "avif")
+        masks = [r for r in rows if r["case"] == "mask"]
+        kinds = ("coded", "iden", "grid", "iden-grid", "iovl")
+        self.assertEqual({(r["codec"], r["source"], int(r["bits"]), r["variant"]) for r in masks},
+                         set(product(codecs, codecs, (8, 10, 12), kinds)))
+        self.assertEqual(sum(int(r["units"]) for r in masks), 344064)
+        for r in masks:
+            self.assertEqual(r["libheif"], "native-rgb" if r["variant"] == "iovl" else "mask")
+        inline = [r for r in rows if r["case"] == "inline"]
+        self.assertEqual({(r["codec"], r["variant"]) for r in inline},
+                         set(product(codecs, ("deflate", "deflate-wide"))))
+        for r in inline:
+            self.assertEqual((r["libheif"], r["additional"]), ("empty-region", "zlib"))
+        text = [r for r in rows if r["case"] == "text"]
+        self.assertEqual({(r["codec"], r["source"], r["variant"]) for r in text},
+                         set(product(codecs, ("rust", "reference"), ("identity", "deflate", "compress_zlib", "br"))))
+        for r in text:
+            self.assertEqual(r["additional"], "enabled-exact")
+            self.assertEqual(r["libheif"], "exact" if r["variant"] == "identity" else "disabled")
+        movies = [r for r in rows if r["case"].startswith("movie")]
+        self.assertEqual(len(movies), 24)
+        self.assertEqual(sum(int(r["units"]) for r in movies), 192)
+        self.assertEqual(sum(r["case"] == "movie-cover" for r in movies), 8)
+        for r in movies:
+            self.assertEqual((r["libheif"], r["additional"]), ("exact", "pixels-exact"))
+
+    def test_existing_public_movie_updates(self):
+        with (ROOT / "docs/annotation-public.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        with (ROOT / "docs/avif-sequence.csv").open() as f:
+            expected = {(r["repository"], r["path"]) for r in csv.DictReader(f)}
+        expected.add(("heic.fyi", "image-sequence.heics"))
+        self.assertEqual({(r["repository"], r["path"]) for r in rows}, expected)
+        self.assertEqual(len(rows), 12)
+        for field, n in (("tracks", 19), ("samples", 460), ("shared_first", 10), ("track_items", 4)):
+            self.assertEqual(sum(int(r[field]) for r in rows), n)
+        for r in rows:
+            self.assertEqual(r["packets"], "exact")
+            missing = r["repository"] == "libavif" and "Chimera" in r["path"]
+            self.assertEqual(r["libheif_gimi"], "no-pitm" if missing else "exact")
+
     def test_timed_depth_and_camera_coordinates(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("相机模型", "深度图", "序列编码", "元数据轨道", "轨道引用"):
@@ -941,7 +993,9 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
             self.assertIn("Apple", row.gap)
         self.assertIn("HDRGainMapHeadroom", features["XMP"].gap)
-        for name in ("HDR 转 SDR", "元数据块", "压缩"):
+        self.assertIn("未压缩 Apple XMP", features["XMP"].gap)
+        self.assertIn("图注", features["压缩"].gap)
+        for name in ("HDR 转 SDR", "元数据块"):
             self.assertEqual(features[name].implementation, "未实现")
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
         self.assertEqual(options["convert_hdr_to_8bit"].implementation, "未实现")

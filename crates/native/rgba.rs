@@ -89,15 +89,14 @@ pub(super) fn check_opaque<'a>(
     Ok(item)
 }
 
-/// Decode an inline, raw or same-codec referenced mask at the mask's own
+/// Decode an inline, raw or coded mask with this adapter's codec at the mask's own
 /// displayed dimensions. Preserve native Y sample values without rescaling
-/// to the annotated rectangle. Planar RGB has no Y mask channel.
+/// to the annotated rectangle. RGB planes must agree exactly.
 pub fn decode_region_mask(
     data: &[u8],
     region: &heif_core::Region,
 ) -> Result<heif_core::MaskImage, DecodeError> {
     use heif_core::{MaskImage, Region};
-    check_brand(data)?;
     let index = ImageIndex::parse(data).map_err(DecodeError::Container)?;
     if let Region::ReferencedMask { item_id, .. } = region {
         let info = index
@@ -105,9 +104,38 @@ pub fn decode_region_mask(
             .filter(|i| i.is_mask)
             .ok_or(DecodeError::Invalid("mask reference"))?;
         if &info.kind != b"mski" {
-            let mut plane = crate::decode_item_planar(data, *item_id)?;
+            // A mask can be encoded differently from the primary picture.
+            // Do not relax the primary decoder's file brand or role checks.
+            let codec = if cfg!(heif_av1) { *b"av01" } else { *b"hvc1" };
+            let mut plane = match &info.kind {
+                b"grid" | b"iden" => crate::DerivedDecoder::from_graph(
+                    index
+                        .derived_image(*item_id)
+                        .map_err(DecodeError::Container)?,
+                    true,
+                )?
+                .decode_planar()?,
+                b"iovl" => crate::OverlayDecoder::selected(&index, *item_id)?
+                    .ok_or(DecodeError::Invalid("overlay mask"))?
+                    .decode_planar()?,
+                _ if info.kind == codec => {
+                    let item = check_opaque(
+                        &index,
+                        index.resolve(*item_id).map_err(DecodeError::Container)?,
+                    )?;
+                    crate::transform::decode(&index, item, 1, None)?
+                }
+                _ => return Err(DecodeError::Unsupported("mask codec")),
+            };
             if plane.format.chroma_id() != 0 && plane.source_color.matrix == 0 {
-                return Err(DecodeError::Unsupported("RGB region mask"));
+                let n =
+                    plane.width as usize * plane.height as usize * plane.format.bytes_per_sample();
+                if plane.bytes.len() != 3 * n
+                    || plane.bytes[..n] != plane.bytes[n..2 * n]
+                    || plane.bytes[..n] != plane.bytes[2 * n..]
+                {
+                    return Err(DecodeError::Unsupported("non-grey RGB region mask"));
+                }
             }
             plane.bytes.truncate(
                 plane.width as usize * plane.height as usize * plane.format.bytes_per_sample(),

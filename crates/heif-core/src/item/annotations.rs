@@ -189,6 +189,46 @@ impl ImageIndex<'_> {
     }
 
     pub fn text_item(&self, id: u32) -> Result<TextItem> {
+        self.text_item_with_limit(id, MAX_ITEM_BYTES)
+    }
+
+    /// Bound expanded content in bytes. MIME encoding is read from infe.
+    pub fn text_item_with_limit(&self, id: u32, limit: usize) -> Result<TextItem> {
+        let (content_type, encoding) = self.text_header(id)?;
+        let data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
+        let expanded;
+        let bytes = if encoding == crate::TextCompression::None {
+            if data.len() > limit {
+                return Err(Error::Limit);
+            }
+            data.as_ref()
+        } else {
+            expanded = encoding.unpack(&data, limit.min(MAX_ITEM_BYTES))?;
+            &expanded
+        };
+        let mut language = None;
+        self.annotations(id, |b| {
+            if &b.kind == b"elng" {
+                let mut r = Reader(b.payload);
+                r.full(0, 0)?;
+                once(&mut language, string(&mut r)?.to_owned())?;
+                r.end()?;
+            }
+            Ok(())
+        })?;
+        Ok(TextItem {
+            content_type,
+            text: utf8(bytes)?.to_owned(),
+            language,
+        })
+    }
+
+    /// Inspect a caption without inflating it.
+    pub fn text_compression(&self, id: u32) -> Result<crate::TextCompression> {
+        Ok(self.text_header(id)?.1)
+    }
+
+    fn text_header(&self, id: u32) -> Result<(String, crate::TextCompression)> {
         if !self.references().any(|e| {
             e.from == id && &e.kind == b"text" && self.item(e.to).is_some_and(|i| i.is_image)
         }) {
@@ -204,28 +244,21 @@ impl ImageIndex<'_> {
             }
             string(&mut info)?;
             let value = string(&mut info)?;
-            if value.is_empty() || (!info.0.is_empty() && !string(&mut info)?.is_empty()) {
+            if value.is_empty() {
                 return Err(Error::Unsupported("text MIME type or encoding"));
             }
+            let encoding = if info.0.is_empty() {
+                ""
+            } else {
+                string(&mut info)?
+            };
             info.end()?;
-            once(&mut mime, value.to_owned())
+            once(
+                &mut mime,
+                (value.to_owned(), crate::TextCompression::parse(encoding)?),
+            )
         })?;
-        let mut language = None;
-        self.annotations(id, |b| {
-            if &b.kind == b"elng" {
-                let mut r = Reader(b.payload);
-                r.full(0, 0)?;
-                once(&mut language, string(&mut r)?.to_owned())?;
-                r.end()?;
-            }
-            Ok(())
-        })?;
-        let data = item_data(self.file, self.meta, id as usize, MAX_ITEM_BYTES)?;
-        Ok(TextItem {
-            content_type: mime.ok_or(Error::Missing("text item"))?,
-            text: utf8(&data)?.to_owned(),
-            language,
-        })
+        mime.ok_or(Error::Missing("text item"))
     }
 }
 
@@ -255,4 +288,123 @@ pub(crate) fn track_id(file: &[u8], payload: &[u8]) -> Result<Option<String>> {
     let value = string(&mut r)?.to_owned();
     r.end()?;
     Ok(Some(value))
+}
+
+// Preserve the non-GIMI entries of a track-level meta box (notably Exif
+// and XMP aliasing the still's mdat). Move them into this track's own idat
+// so no absolute offsets survive a subsequent edit.
+pub(crate) fn repack_track(
+    file: &[u8],
+    payload: &[u8],
+    content: Option<&str>,
+    w: &mut crate::writer::Writer,
+) -> Result<()> {
+    use crate::writer::Writer;
+    use std::collections::BTreeMap;
+    let mut meta = Reader(payload);
+    meta.full(0, 0)?;
+    let meta = meta.0;
+    for child in super::children(meta) {
+        if !matches!(
+            &child?.kind,
+            b"hdlr" | b"iinf" | b"iloc" | b"idat" | b"free"
+        ) {
+            return Err(Error::Unsupported("unmanaged track metadata"));
+        }
+    }
+    let mut packets = BTreeMap::new();
+    let mut budget = MAX_ITEM_BYTES;
+    super::visit_locations(meta, |id, location| {
+        let data = location.load(file, meta, &mut budget)?;
+        if packets.insert(id, data).is_some() {
+            return Err(Error::Invalid("track metadata location"));
+        }
+        Ok(())
+    })?;
+    let mut info = Writer(Vec::new());
+    let mut target = None;
+    let mut max_id = 0;
+    let mut entries = Vec::new();
+    let iinf = required(meta, b"iinf")?;
+    visit_items(iinf, |version, flags, id, mut entry| {
+        let id16 = u16::try_from(id).map_err(|_| Error::Limit)?;
+        if version < 2 || id == 0 || entry.uint(2)? != 0 {
+            return Err(Error::Unsupported("track metadata item"));
+        }
+        let kind = entry.fourcc()?;
+        let bytes = packets
+            .remove(&id)
+            .ok_or(Error::Missing("track metadata packet"))?;
+        max_id = max_id.max(id16);
+        let mut clone = Reader(entry.0);
+        string(&mut clone)?;
+        if &kind == b"uri " && string(&mut clone)? == TRACK_URI {
+            once(&mut target, id16)?;
+        } else {
+            let at = info.start(b"infe");
+            info.u32((2 << 24) | flags as u32);
+            info.u16(id16);
+            info.u16(0);
+            info.0.extend(kind);
+            info.0.extend_from_slice(entry.0);
+            info.end(at);
+            entries.push((id16, bytes));
+        }
+        Ok(())
+    })?;
+    if !packets.is_empty() {
+        return Err(Error::Invalid("orphan track packet"));
+    }
+    if let Some(value) = content {
+        if value.len() >= MAX_ITEM_BYTES || entries.len() >= super::MAX_ITEMS {
+            return Err(Error::Limit);
+        }
+        let id = target
+            .or_else(|| max_id.checked_add(1))
+            .ok_or(Error::Limit)?;
+        let pos = info.start(b"infe");
+        info.u32(2 << 24);
+        info.u16(id);
+        info.u16(0);
+        info.0.extend(b"uri \0");
+        info.0.extend(terminated(TRACK_URI)?);
+        info.end(pos);
+        entries.push((id, std::borrow::Cow::Owned(terminated(value)?)));
+    }
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let pos = w.start(b"meta");
+    w.u32(0);
+    w.leaf(b"hdlr", required(meta, b"hdlr")?);
+    let ii = w.start(b"iinf");
+    w.u32(0);
+    w.u16(entries.len() as u16);
+    w.0.extend(info.0);
+    w.end(ii);
+    let iloc = w.start(b"iloc");
+    w.u32(1 << 24);
+    w.u16(0x4400);
+    w.u16(entries.len() as u16);
+    let mut offset = 0usize;
+    for (id, bytes) in &entries {
+        w.u16(*id);
+        w.u16(1);
+        w.u16(0);
+        w.u16(1);
+        w.u32(offset as u32);
+        w.u32(bytes.len() as u32);
+        offset += bytes.len();
+        if offset > MAX_ITEM_BYTES {
+            return Err(Error::Limit);
+        }
+    }
+    w.end(iloc);
+    let idat = w.start(b"idat");
+    for (_, bytes) in entries {
+        w.0.extend_from_slice(&bytes);
+    }
+    w.end(idat);
+    w.end(pos);
+    Ok(())
 }

@@ -1,0 +1,13 @@
+repository,path,tracks,samples,shared_first,track_items,packets,libheif_gimi
+av1-avif,testFiles/Netflix/avis/Chimera-AV1-10bit-480x270.avif,1,95,0,0,exact,exact
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif,1,95,0,0,exact,no-pitm
+libavif,tests/data/colors-animated-8bpc.avif,1,5,1,0,exact,exact
+libavif,tests/data/poc_b_506387278.avif,1,2,1,0,exact,exact
+av1-avif,testFiles/Netflix/avis/alpha_video.avif,2,96,0,0,exact,exact
+libavif,android_jni/avifandroidjni/src/androidTest/assets/animated_avif/alpha_video.avif,2,96,0,0,exact,exact
+libavif,tests/data/animated_alpha_sample_without_shown_frame.avif,2,4,1,0,exact,exact
+libavif,tests/data/colors-animated-12bpc-keyframes-0-2-3.avif,2,10,2,0,exact,exact
+libavif,tests/data/colors-animated-8bpc-alpha-exif-xmp.avif,2,10,2,2,exact,exact
+libavif,tests/data/colors-animated-8bpc-depth-exif-xmp.avif,2,10,2,2,exact,exact
+libavif,tests/data/colors-animated-8bpc-audio.avif,2,13,1,0,exact,exact
+heic.fyi,image-sequence.heics,1,24,0,0,exact,exact

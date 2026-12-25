@@ -72,6 +72,7 @@ option, codec combination and test case. [Generate a searchable offline view](CO
 ## Try it
 
 Use Rust 1.85 or later. The default workspace member `heif-core` needs no native libraries or external Cargo dependencies.
+The optional `heif-core/compression` feature adds `miniz_oxide` and `brotli` for masks and captions.
 
 ```sh
 cargo test --locked -p heif-core
@@ -677,10 +678,14 @@ The existing single-layout reuse API adjusts coverage to the color depth.
 
 Use `ImageIndex::text_item_ids` and `text_item` for UTF-8 captions and language tags.
 `item_metadata` returns TAI, GIMI and OMAF properties. `AnnotationWriter` updates
-self-contained stills without transcoding. For animations, use
+self-contained stills and movie covers without transcoding. Use `replace_text`
+to keep a caption's ID and targets. For animations, use
 `SequenceMovie::track_metadata` and `SequenceMuxer::set_track_metadata` in decode
 order. Auxiliary data can be contiguous or interleaved with the media samples.
-See [examples and interoperability results](docs/annotations.zh-CN.md).
+To update a track in an existing unfragmented movie, edit its `TrackMetadata`
+and pass its track ID and metadata to `SequenceMovie::rewrite_annotations`.
+This returns a new file and preserves the encoded samples. See the [metadata examples](docs/annotations.zh-CN.md)
+and [compressed captions and movie edits](docs/annotation-updates.zh-CN.md).
 
 ### Regions and masks
 
@@ -691,8 +696,9 @@ reproduce libheif 1.23.7's quarter-turn X coordinate behavior. Both return
 signed extents. `decode_region_mask` in either codec crate extracts the
 native plane without resizing it to the region.
 
-`RegionWriter` adds annotations and masks to self-contained still files
-without re-encoding their images. See the [228 comparisons and examples](docs/regions.zh-CN.md).
+`RegionWriter::add_encoded_mask` imports an AV1 or HEVC image and its derived
+inputs without transcoding. `heif_sequence::decode_region_mask` selects the
+codec from the mask, so the image and mask can use different codecs. See the [228 comparisons and examples](docs/regions.zh-CN.md).
 
 ### Choosing RGBA precision
 
@@ -1117,6 +1123,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
 
 [文本、TAI、GIMI、OMAF 与逐样本附加信息](docs/annotations.zh-CN.md)支持静图注释、投影和按物理样本读写的时间戳及内容 ID。40 份 HEIC / AVIF 文件由 Rust 和原版分别读回，包含 4 份 Rust 交错写入的动画。
+
+[压缩与派生蒙版、压缩文本和动画注释更新](docs/annotation-updates.zh-CN.md)支持跨 HEIC 和 AVIF 导入蒙版，按 ID 修改图注和逐样本信息。12 份公开动画的 460 个物理样本与时间均保持一致。
 
 [区域与蒙版](docs/regions.zh-CN.md)覆盖五种几何、二值内联及引用蒙版。按像素映射坐标，也可选择 libheif 1.23.7 兼容计算。
 

@@ -52,7 +52,7 @@ static void write_tracks(heif_context* ctx, bool av1, const char* path, int bits
     check(heif_context_write_to_file(ctx,path));
 }
 
-static void read_tracks(heif_context* ctx, const char* path) {
+static void read_tracks(heif_context* ctx, const char* path, int one_pass = 0) {
     check(heif_context_read_from_file(ctx,path,nullptr));
     auto first = own(heif_context_get_track(ctx,0),heif_track_release);
     std::vector<uint32_t> ids(heif_context_number_of_sequence_tracks(ctx));
@@ -86,11 +86,17 @@ static void read_tracks(heif_context* ctx, const char* path) {
                 std::cout << "r " << id << ' ' << kind << ' ' << dest << '\n';
             }
         }
+        // Public looping AVIF files can repeat forever. For these fixtures
+        // the driver supplies the physical stsz count per visible track.
         for (int i=0;;++i) {
+            if (one_pass && i==one_pass) break;
             if (i>100) throw std::runtime_error("unexpected raw sample count");
             heif_raw_sequence_sample* raw=nullptr;
             auto e=heif_track_get_next_raw_sequence_sample(t.get(),&raw);
-            if (e.code==heif_error_End_of_sequence) break;
+            if (e.code==heif_error_End_of_sequence) {
+                if (one_pass) throw std::runtime_error("short raw sample pass");
+                break;
+            }
             check(e);
             auto sample=own(raw,heif_raw_sequence_sample_release);
             size_t len=0;

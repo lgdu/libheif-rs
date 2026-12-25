@@ -282,7 +282,7 @@ impl<'a> ImageIndex<'a> {
     /// individual image is limited to 142,606,336 pixels.
     pub fn derived_image(&self, id: u32) -> Result<DerivedImage<'a>> {
         let root = self.item(id).ok_or(Error::Missing("derived image"))?;
-        if !root.is_top_level() || !matches!(&root.kind, b"grid" | b"iden") {
+        if !(root.is_top_level() || root.is_mask) || !matches!(&root.kind, b"grid" | b"iden") {
             return Err(Error::Unsupported("derived image root"));
         }
         Ok(self.derived_subtree(id, MAX_ITEM_BYTES)?.0)

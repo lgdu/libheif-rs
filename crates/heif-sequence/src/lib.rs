@@ -30,6 +30,24 @@ impl std::fmt::Display for DecodeError {
 impl std::error::Error for DecodeError {}
 type Result<T> = std::result::Result<T, DecodeError>;
 
+/// Decode a region using the referenced mask's codec, including a grid,
+/// identity or grey overlay whose codec differs from the primary image.
+pub fn decode_region_mask(data: &[u8], region: &heif_core::Region) -> Result<heif_core::MaskImage> {
+    let index = heif_core::ImageIndex::parse(data).map_err(DecodeError::Container)?;
+    if let heif_core::Region::ReferencedMask { item_id, .. } = region {
+        match &index.mask_codec(*item_id).map_err(DecodeError::Container)? {
+            b"av01" => {
+                return heif_avif::decode_region_mask(data, region).map_err(DecodeError::Av1);
+            }
+            b"hvc1" => {
+                return heif_heic::decode_region_mask(data, region).map_err(DecodeError::Hevc);
+            }
+            _ => (),
+        }
+    }
+    index.region_mask(region).map_err(DecodeError::Container)
+}
+
 /// Native planes and edited timing. PTS is cumulative across passes.
 #[derive(Debug)]
 pub struct SequenceFrame {

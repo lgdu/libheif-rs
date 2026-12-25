@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 heif-sequence = { path = "../../crates/heif-sequence" }
-heif-core = { path = "../../crates/heif-core" }
+heif-core = { path = "../../crates/heif-core", features = ["compression"] }
 heif-pixels = { path = "../../crates/heif-pixels" }
 heif-avif = { path = "../../crates/heif-avif", features = ["encode"] }
 heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }

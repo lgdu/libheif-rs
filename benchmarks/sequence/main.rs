@@ -17,6 +17,7 @@ mod avif {
     include!("regions.rs");
     include!("album.rs");
     include!("camera.rs");
+    include!("updates.rs");
     fn open(
         options: SequenceEncodingOptions,
         b: u8,
@@ -34,6 +35,7 @@ mod heic {
         heif_core::SequenceConfig::Heic(t.hevc_config)
     }
     use heif_heic as codec;
+    include!("updates.rs");
     include!("annotations.rs");
     include!("regions.rs");
     include!("codec.rs");
@@ -71,6 +73,9 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 5 && args[1] == "update-public" {
+        return update_public(&args[3], &args[4]);
+    }
     if args.len() == 5 && args[1] == "remux-fixture" {
         return remux::fixture(&args);
     }
@@ -106,6 +111,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Some("timeline" | "tracks-read" | "public-depth"), 5)
             | (
                 Some("tracks-write" | "tracks-decode" | "regions-write" | "regions-read"),
+                7
+            )
+            | (
+                Some("update-source" | "update-read" | "update-write" | "update-movie"),
                 7
             )
             | (Some("camera-write" | "camera-read"), 7)
@@ -178,5 +187,73 @@ fn export(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         "{} {} {} {} {}",
         result.plays, result.frames, result.preroll, result.edits, result.media_bytes
     );
+    Ok(())
+}
+
+fn update_public(path: &str, output: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use heif_core::{ImageIndex, PrimaryItem, SequenceMovie};
+    let data = std::fs::read(path)?;
+    let before = SequenceMovie::parse(&data)?;
+    let id = before.track(0).ok_or("picture")?.id;
+    let mut meta = before.track_metadata(id)?;
+    meta.content_id = Some("updated".into());
+    meta.samples[0].content_id = Some("first".into());
+    let bytes = before.rewrite_annotations(&[(id, &meta)])?;
+    let after = SequenceMovie::parse(&bytes)?;
+    assert_eq!(after.track_metadata(id)?, meta);
+    assert_eq!(before.tracks().len(), after.tracks().len());
+    let mut samples = 0;
+    let mut shared = 0;
+    for t in before.tracks() {
+        assert_eq!(t.references(), after.track(t.id).unwrap().references());
+        let left = before.samples(t.id)?;
+        let right = after.samples(t.id)?;
+        assert_eq!(left.len(), right.len());
+        samples += left.len();
+        for (a, b) in left.iter().zip(&right) {
+            assert_eq!(
+                (
+                    a.dts,
+                    a.pts,
+                    a.decode_duration,
+                    a.duration,
+                    a.description_index,
+                    a.is_sync
+                ),
+                (
+                    b.dts,
+                    b.pts,
+                    b.decode_duration,
+                    b.duration,
+                    b.description_index,
+                    b.is_sync
+                )
+            );
+            assert!(a.bytes == b.bytes);
+        }
+        if let Ok(index) = ImageIndex::parse(&data) {
+            let edited = ImageIndex::parse(&bytes)?;
+            for item in index.images() {
+                if let Ok(img) = index.resolve(item.id) {
+                    let other = edited.resolve(item.id)?;
+                    assert!(img.data == other.data);
+                    if std::ptr::eq(img.data.as_ref(), left[0].bytes) {
+                        assert!(std::ptr::eq(other.data.as_ref(), right[0].bytes));
+                        shared += 1;
+                    }
+                }
+            }
+        } else {
+            let still = PrimaryItem::avis_still(&data)?.unwrap();
+            let other = PrimaryItem::avis_still(&bytes)?.unwrap();
+            assert!(still.data == other.data);
+            if std::ptr::eq(still.data.as_ref(), left[0].bytes) {
+                assert!(std::ptr::eq(other.data.as_ref(), right[0].bytes));
+                shared += 1;
+            }
+        }
+    }
+    println!("{} {samples} {shared} {id}", before.tracks().len());
+    std::fs::write(output, bytes)?;
     Ok(())
 }

@@ -410,3 +410,94 @@ fn raw_mask_applies_only_its_own_rotation() {
     bytes[depth] = 16;
     assert!(ImageIndex::parse(&bytes).unwrap().mask_image(id).is_err());
 }
+
+#[cfg(feature = "compression")]
+#[test]
+fn replace_inline_and_referenced_masks_in_order() {
+    use Region::*;
+    use heif_core::MaskCompression::Deflate;
+    let a = single(false, 1, 64, 64);
+    let mut w = RegionWriter::new(&a).unwrap();
+    let item = |id| ReferencedMask {
+        origin: (3, 4),
+        size: (3, 2),
+        item_id: id,
+    };
+    let mut add = |v| {
+        w.add_mask(MaskImage {
+            width: 3,
+            height: 2,
+            bits: 8,
+            bytes: vec![v; 6],
+        })
+        .unwrap()
+    };
+    let (m, n) = (add(17), add(83));
+    let k = w.add_regions(&[1], &group(vec![item(m)])).unwrap();
+    let file = w.write().unwrap();
+    let mut w = RegionWriter::new(&file).unwrap();
+    let binary = InlineMask {
+        origin: (-1, 3),
+        size: (9, 3),
+        data: vec![0xde, 0xad, 0x55, 0x80],
+    };
+    let want = group(vec![
+        item(n),
+        binary.clone(),
+        Point((1, 2)),
+        binary,
+        item(m),
+    ]);
+    w.replace_regions(k, &want, Deflate).unwrap();
+    let file = w.write().unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.region_item_ids(1).collect::<Vec<_>>(), [k]);
+    assert_eq!(index.region_item(k).unwrap(), want);
+    assert_eq!(index.region_mask(&want.regions[0]).unwrap().bytes, [83; 6]);
+}
+
+#[test]
+fn imported_mask_graph_remaps_shared_nodes_across_codecs() {
+    use heif_core::{DerivedItem::*, mux_derived};
+    for av1 in [true, false] {
+        let a = single(av1, 1, 64, 64);
+        let b = single(!av1, 1, 64, 64);
+        let source = mux_derived(&[
+            Identity {
+                input: 2,
+                transforms: &[Rotate(1)],
+            },
+            Grid {
+                size: (128, 64),
+                inputs: &[3, 3],
+                transforms: &[],
+            },
+            Coded(&b),
+        ])
+        .unwrap();
+        let mut w = RegionWriter::new(&a).unwrap();
+        assert!(w.add_encoded_mask(&source[..10]).is_err());
+        let id = w.add_encoded_mask(&source).unwrap();
+        assert_eq!(id, 2);
+        w.add_regions(
+            &[1],
+            &group(vec![Region::ReferencedMask {
+                origin: (0, 0),
+                size: (0, 0),
+                item_id: id,
+            }]),
+        )
+        .unwrap();
+        let file = w.write().unwrap();
+        let idx = ImageIndex::parse(&file).unwrap();
+        assert_eq!(
+            idx.mask_codec(id).unwrap(),
+            if av1 { *b"hvc1" } else { *b"av01" }
+        );
+        let graph = idx.derived_image(id).unwrap();
+        assert_eq!(graph.nodes().len(), 3);
+        assert_eq!(graph.node(3).unwrap().inputs, [4, 4]);
+        assert_eq!(idx.top_level_images().count(), 1);
+        assert!(idx.mask_codec(1).is_err());
+    }
+}
