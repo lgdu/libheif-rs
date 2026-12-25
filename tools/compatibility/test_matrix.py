@@ -1158,8 +1158,13 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(int(r["max_writer_delta"]) != 0, mode in ("limited", "nearest"))
             if mode == "bounded":
                 self.assertEqual(r["sync"], "0 4")
-            if mode == "intra":
+            if mode == "intra" or (r["codec"] == "heic" and r["depth"] in ("10", "12")
+                                    and mode not in ("bounded", "unrestricted")):
                 self.assertEqual(r["sync"], "0 1 2 3 4 5 6")
+        sync = {(r["codec"], r["depth"], r["mode"], r["writer"]): r["sync"] for r in files}
+        self.assertEqual({(c, d, m) for (c, d, m, w), points in sync.items()
+                          if w == "rust" and points != sync[c, d, m, "reference"]},
+                         {("heic", "8", "unrestricted")})
         reordered = read("reordered-vfr")
         self.assertEqual(len(reordered), 6)
         self.assertEqual({(r["writer"], r["depth"]) for r in reordered},

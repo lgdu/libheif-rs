@@ -131,7 +131,8 @@ impl SequenceEncoder {
 
     /// Apply libheif's versioned sequence options. `None` selects its defaults.
     /// The profile supersedes `options.keyframe_interval`. Zero distances
-    /// preserve codec defaults. Select the handler before encoding so automatic
+    /// use the libheif plugin defaults (including all-intra high-depth
+    /// HEVC when max is zero). Select the handler before encoding so automatic
     /// content tuning is known for all tracks, including Alpha.
     pub fn with_profile(
         mut options: SequenceEncodingOptions,
@@ -676,6 +677,16 @@ impl Track {
         };
         let color = layout.color;
         let depth = layout.format.bit_depth();
+        // libheif 1.23.7 encoder_x265.cc applies main10-intra/main12-intra
+        // before nonzero distance overrides. Reuse our hvc1-safe forced IDR
+        // path for the default, independently for each auxiliary bit depth.
+        let keyint =
+            if !cfg!(heif_av1) && profile.is_some() && depth > 8 && o.keyframe_interval == 0 {
+                1
+            } else {
+                o.keyframe_interval
+            };
+        let b_frames = if keyint == 1 { 0 } else { gop.b_frames };
         let c = Config {
             width: layout.width,
             height: layout.height,
@@ -687,18 +698,18 @@ impl Track {
                 EncodeMode::Lossless => 100,
             },
             threads: o.threads,
-            keyint: o.keyframe_interval,
+            keyint,
             primaries: color.primaries.into(),
             transfer: color.transfer.into(),
             matrix: color.matrix.into(),
             full_range: color.full_range.into(),
             timescale: o.timescale,
             first_duration,
-            b_frames: gop.b_frames.into(),
+            b_frames: b_frames.into(),
             open_gop: gop.open_gop.into(),
             b_pyramid: gop.b_pyramid.into(),
             keyint_min: profile.map_or(0, |p| {
-                if p.gop_structure == SequenceGop::IntraOnly {
+                if keyint == 1 {
                     0
                 } else {
                     p.keyframe_distance_min
@@ -733,7 +744,7 @@ impl Track {
             encoder,
             layout,
             role,
-            reorder: gop.b_frames != 0,
+            reorder: b_frames != 0,
             config,
             received: 0,
         })

@@ -63,7 +63,8 @@ impl Default for SequenceColorOptions {
 
 /// Versioned sequence encoder options. Owning NCLX by value avoids a
 /// lifetime dependency on the caller's profile. Zero distances leave the
-/// respective encoder defaults intact.
+/// respective libheif plugin defaults intact. For high-depth HEVC a
+/// zero maximum means all-intra, as in the upstream x265 plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SequenceProfile {
     pub version: u8,

@@ -1456,3 +1456,51 @@ fn drain_vfr_descriptions_before_repeating() {
         }
     }
 }
+
+#[cfg(not(heif_av1))]
+#[test]
+fn high_depth_intra_default_is_scoped_to_libheif_profiles() {
+    use heif_core::{SequenceMovie, VisualHandler::Picture};
+    'formats: for format in [Format::I420p10, Format::I420p12] {
+        for (profile, expected) in [
+            (None, vec![0]),
+            (Some(SequenceProfile::default()), vec![0, 1, 2, 3]),
+            (
+                Some(SequenceProfile {
+                    keyframe_distance_max: 3,
+                    ..Default::default()
+                }),
+                vec![0, 3],
+            ),
+        ] {
+            let mut encoder = match profile.as_ref() {
+                Some(p) => SequenceEncoder::with_profile(lossless(), Picture, Some(p)),
+                None => SequenceEncoder::new(SequenceEncodingOptions {
+                    keyframe_interval: 30,
+                    ..lossless()
+                }),
+            }
+            .unwrap();
+            for i in 0..4 {
+                let result = encoder.push_frame(&plane(64, 64, format, i), None, 40);
+                if i == 0 && matches!(result, Err(EncodeError::UnsupportedBitDepth(_))) {
+                    continue 'formats;
+                }
+                result.unwrap();
+            }
+            let bytes = encoder.finish().unwrap();
+            let dir = SequenceMovie::parse(&bytes).unwrap();
+            let sync = dir
+                .samples(0)
+                .unwrap()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| s.is_sync.then_some(i))
+                .collect::<Vec<_>>();
+            assert_eq!(sync, expected);
+            for (i, frame) in SequenceDecoder::new(&bytes).unwrap().enumerate() {
+                assert!(frame.unwrap().image.bytes == plane(64, 64, format, i as u8).bytes);
+            }
+        }
+    }
+}

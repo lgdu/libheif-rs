@@ -55,7 +55,7 @@ fn round_trip(frame: &PlanarImage) -> Result<Vec<u8>, Box<dyn std::error::Error>
 | `color_conversion_options` | v1、平均下采样、双线性上采样、非严格 | 也可选最近邻。需降采样且请求 SharpYUV 时，严格模式报错，非严格回退平均。对照 4:4:4 → 4:2:0，另测奇数尺寸。 |
 | `gop_structure` | 低延迟 | v2 起支持全帧内、低延迟和不受限。x265 不受限时启用 1 个 B 帧，间隔不足 3 时退为无 B 帧。AOM 按上游零延迟配置。更复杂的 HEVC 结构仍用 `with_gop`。 |
 | `keyframe_distance_min` | 0 | v2 起非零值传入插件。测试 2–4 和固定 3。全帧内优先。未穷举场景切换。 |
-| `keyframe_distance_max` | 0 | v2 起 0 保留插件默认，1 请求独立帧。非零最大值不得小于最小值，两项均限 1,000,000。同步点取真实编码输出。 |
+| `keyframe_distance_max` | 0 | v2 起 0 沿用原版插件配置。HEIC 10/12 位默认全帧内。1 请求独立帧。非零最大值不得小于最小值，两项均限 1,000,000。同步点取真实编码输出。 |
 | `save_alpha_channel` | 开 | v1 忽略关闭请求，v2、v3 可关闭。显式打开和空配置写出的 Alpha 文件相同。预乘图不能丢弃 Alpha。深度轨独立。 |
 | `content_kind` | 自动 | v3 按 `pict` / `vide` 解析为图像序列或视频，可显式覆盖。传递给各轨插件，轨道类型不随覆盖而变。未验证 libaom 3.14 及以上的有损 IQ 调优。 |
 
@@ -72,6 +72,10 @@ fn round_trip(frame: &PlanarImage) -> Result<Vec<u8>, Box<dyn std::error::Error>
 | 最近邻降采样 | 6 | Rust 与独立计算的左上采样值相同。与原版写入结果最大差分别为 147、631、3,087。 |
 
 `max_source_delta` 比较对应的测试输入或显式采样期望，`max_writer_delta` 比较两个写入端的解码值。差值单位为原生码值。测试包含极端色度，不能把这些差值换算成实拍照片的画质损失。原版 [YCbCr 直接降采样](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/color-conversion/chroma_sampling.cc#L40-L45)只提供平均路径。Rust 直接在平面上处理范围和最近邻，尚需逐步核对原版中间颜色转换、裁切与取整。
+
+### 高位深默认同步点
+
+原版 [x265 插件](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/plugins/encoder_x265.cc#L795-L804)对 10/12 位使用 `main10-intra` / `main12-intra`，随后才应用非零关键帧距离。直接沿用 x265 库的通用默认值会导致 20 对文件的同步点不同。`with_profile` 在最大间隔为 0 时对这些位深逐帧请求 IDR，避免在 `hvc1` 样本中重复参数集。显式间隔和旧的 `new` 路径保持原行为。校正后 78 对文件中 77 对的同步点相同，剩余一对均在指定间隔范围内。
 
 ### HEIC 变帧率加 B 帧
 

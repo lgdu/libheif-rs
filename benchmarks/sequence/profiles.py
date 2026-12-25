@@ -115,7 +115,7 @@ def case(work, path, codec, writer, depth, mode, source):
         'unexpected lossless mismatch',
     )
     require(sync and sync[0] == 0, 'not independently decodable')
-    if mode == 'intra':
+    if mode == 'intra' or (codec == 'heic' and depth > 8 and mode not in ('bounded', 'unrestricted')):
         require(len(sync) == len(TIMES), 'intra sync')
     return [
         codec,

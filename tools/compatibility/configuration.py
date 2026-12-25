@@ -61,7 +61,7 @@ def option_field(group, owner, name, text, origin):
             "color_conversion_options": "默认 v1、平均下采样、双线性上采样。支持最近邻和严格选择。平均 444→420 与原版一致，最近邻写入像素有差异。缺 SharpYUV，非严格回退平均",
             "gop_structure": "支持全帧内、默认低延迟和不受限。x265 不受限最多 1 个 B 帧，libaom 零延迟。HEIC 的 with_b_frames 可指定连续 B 帧数，with_gop 支持开放 GOP 与分层 B 帧。原版 HEIC 重排变帧率出现时长错配，Rust 拒绝矛盾的顺序",
             "keyframe_distance_min": "v2 起传入 AOM kf_min_dist 和 x265 keyframeMin。0 保留后端默认。验证 2–4 及固定 3。未验证所有场景切换策略",
-            "keyframe_distance_max": "v2 起 0 保留后端默认，1 为独立帧，非零间隔上限 1,000,000。低延迟 2–4 同步点一致。HEIC 不受限的同步位置有差异，写实际编码结果",
+            "keyframe_distance_max": "v2 起 0 沿用原版插件配置，HEIC 10/12 位默认全帧内。1 强制独立帧，间隔上限 1,000,000。低延迟 2–4 同步点一致。HEIC 8 位不受限的同步位置有差异，写实际编码结果",
             "save_alpha_channel": "默认保留。v1 忽略关闭请求。v2/v3 关闭时 push_frame 不写 Alpha，不影响独立深度轨。预乘须保留 Alpha。两种格式 8/10/12 位核对轨数及每帧像素",
             "content_kind": "v3 自动由 pict 和 vide 解析为图像序列和视频，支持显式覆盖。同步传入辅助编码器。已验轨道与无损回读。未运行 libaom 3.14 起的有损 IQ 路径",
         }

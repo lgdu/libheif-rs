@@ -103,19 +103,19 @@ heic,rust,8,average,pict,0,7,0,1 13 6 1,0,same,0
 heic,reference,8,average,pict,0,7,0,1 13 6 1,0,same,0
 heic,rust,8,nearest,pict,0,7,0,1 13 6 1,0,same,147
 heic,reference,8,nearest,pict,0,7,0,1 13 6 1,147,same,147
-heic,rust,10,null,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,10,null,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,null,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,default,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,10,default,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,default,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,v1,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,10,v1,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,v1,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,v2,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,10,v2,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,v2,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,drop,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,10,drop,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,drop,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,video,vide,0,7,0,1 13 6 1,0,same,0
+heic,rust,10,video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,image-on-video,vide,0,7,0,1 13 6 1,0,same,0
+heic,rust,10,image-on-video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,image-on-video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,rust,10,intra,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,intra,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
@@ -123,25 +123,25 @@ heic,rust,10,bounded,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,reference,10,bounded,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,rust,10,unrestricted,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,reference,10,unrestricted,pict,0,7,0 4,1 13 6 1,0,same,0
-heic,rust,10,limited,pict,0,7,0,1 13 6 0,83,same,270
+heic,rust,10,limited,pict,0,7,0 1 2 3 4 5 6,1 13 6 0,83,same,270
 heic,reference,10,limited,pict,0,7,0 1 2 3 4 5 6,1 13 6 0,333,same,270
-heic,rust,10,average,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,10,average,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,10,average,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,10,nearest,pict,0,7,0,1 13 6 1,0,same,631
+heic,rust,10,nearest,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,631
 heic,reference,10,nearest,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,631,same,631
-heic,rust,12,null,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,12,null,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,null,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,default,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,12,default,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,default,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,v1,pict,1,7,0,1 13 6 1,0,same,0
+heic,rust,12,v1,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,v1,pict,1,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,v2,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,12,v2,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,v2,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,drop,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,12,drop,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,drop,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,video,vide,0,7,0,1 13 6 1,0,same,0
+heic,rust,12,video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,image-on-video,vide,0,7,0,1 13 6 1,0,same,0
+heic,rust,12,image-on-video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,image-on-video,vide,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,rust,12,intra,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,intra,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
@@ -149,9 +149,9 @@ heic,rust,12,bounded,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,reference,12,bounded,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,rust,12,unrestricted,pict,0,7,0 4,1 13 6 1,0,same,0
 heic,reference,12,unrestricted,pict,0,7,0 4,1 13 6 1,0,same,0
-heic,rust,12,limited,pict,0,7,0,1 13 6 0,335,same,1242
+heic,rust,12,limited,pict,0,7,0 1 2 3 4 5 6,1 13 6 0,335,same,1242
 heic,reference,12,limited,pict,0,7,0 1 2 3 4 5 6,1 13 6 0,1470,same,1242
-heic,rust,12,average,pict,0,7,0,1 13 6 1,0,same,0
+heic,rust,12,average,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
 heic,reference,12,average,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,0
-heic,rust,12,nearest,pict,0,7,0,1 13 6 1,0,same,3087
+heic,rust,12,nearest,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,0,same,3087
 heic,reference,12,nearest,pict,0,7,0 1 2 3 4 5 6,1 13 6 1,3087,same,3087
