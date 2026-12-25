@@ -1,0 +1,7 @@
+codec,case,frames,duration,ffmpeg_mov,gst_mov,ffmpeg_apng,apng_delays
+avif,inside,8,167/1000,exact,duration,exact,exact
+heic,inside,8,167/1000,exact,duration,exact,exact
+avif,fraction,8,1001/3750,exact,exact,timing,exact
+heic,fraction,8,1001/3750,exact,exact,timing,exact
+avif,multi,8,167/1000,exact,duration,exact,exact
+heic,multi,8,167/1000,exact,duration,exact,exact

@@ -194,6 +194,27 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
     throw std::runtime_error("extra frames");
 }
 
+// Match the native and interleaved RGB checks in sequence_vfr_durations.cc.
+static void frame_times(heif_context* ctx, const char* path, bool rgb) {
+    check(heif_context_read_from_file(ctx, path, nullptr));
+    auto t = own(heif_context_get_track(ctx, 0), heif_track_release);
+    if (!t) throw std::runtime_error("missing visual track");
+    std::cout << heif_track_get_timescale(t.get());
+    for (int i = 0; i < 100; ++i) {
+        heif_image* img = nullptr;
+        auto err = heif_track_decode_next_image(t.get(), &img,
+              rgb ? heif_colorspace_RGB : heif_colorspace_undefined,
+              rgb ? heif_chroma_interleaved_RGB : heif_chroma_undefined, nullptr);
+        if (err.code == heif_error_End_of_sequence) return;
+        check(err);
+        auto frame = own(img, heif_image_release);
+        if (!heif_image_has_channel(img, rgb ? heif_channel_interleaved : heif_channel_Y))
+            throw std::runtime_error("unexpected frame layout");
+        std::cout << ' ' << heif_image_get_duration(img);
+    }
+    throw std::runtime_error("frame limit");
+}
+
 #include "auxiliary.inc"
 #include "tracks.inc"
 #include "album.inc"
@@ -219,6 +240,8 @@ int main(int argc, char** argv) try {
             write_regions(ctx.get(),av1,argv[3],std::stoi(argv[5]));
         else if (argc == 7 && std::string(argv[1]) == "regions-read")
             read_regions(ctx.get(),argv[3]);
+        else if (argc == 5 && std::string(argv[1]) == "frame-times")
+            frame_times(ctx.get(), argv[3], depth != 0);
         else if (argc == 5 && std::string(argv[1]) == "public-depth")
             public_depth(ctx.get(),av1,argv[3]);
         else if (argc == 9 && std::string(argv[1]) == "album-write")

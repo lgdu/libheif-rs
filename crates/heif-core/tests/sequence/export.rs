@@ -496,3 +496,217 @@ fn a_single_prefix_edit_still_hides_the_final_reference() {
     );
     assert_eq!(t.frame_timing(1).unwrap().sample_index, 2);
 }
+
+fn visual_mux(scale: u32) -> heif_core::SequenceMuxer {
+    let mut mux = heif_core::SequenceMuxer::new(scale).unwrap();
+    let mut w = writer(SequencePlays::Finite(1));
+    w.push_sample(&av1(true, 0), 10, true).unwrap();
+    w.finish_into(
+        &mut mux,
+        VisualHandler::Video,
+        SequenceDescriptions::single(&AV1),
+        None,
+        None,
+    )
+    .unwrap();
+    mux
+}
+
+#[test]
+fn audio_clip_offsets_include_encoder_priming_only_once() {
+    use heif_core::SequenceMovie;
+    let bytes = with_audio();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    assert_eq!(movie.audio_edits(3).unwrap(), []);
+    assert!(movie.audio_edits(1).is_err());
+    let mut mux = visual_mux(48000);
+    mux.copy_audio_track_with_edits(&movie, 3, &[edit(Some(111), 800)])
+        .unwrap();
+    let data = mux.finish().unwrap();
+    let source = SequenceMovie::parse(&data).unwrap();
+    let mut m = visual_mux(48000);
+    m.copy_audio_clip(&source, 2, 400, 200).unwrap();
+    let clip = m.finish().unwrap();
+    let t = AvifTrack::parse(&clip).unwrap();
+    assert!(t.export_for_player(Default::default()).is_err());
+    let out = t.export_for_player(EDITED).unwrap();
+    for b in [&clip, &out.bytes] {
+        let read = SequenceMovie::parse(b).unwrap();
+        assert_eq!(read.timescale, 48000);
+        assert_eq!(read.audio_edits(2).unwrap(), [edit(Some(511), 200)]);
+        assert_eq!(
+            read.audio_windows(2).unwrap(),
+            [heif_core::AudioWindow {
+                sample_index: 1,
+                description_index: 1,
+                pts: 0,
+                offset: 31,
+                duration: 200
+            }]
+        );
+        let sound = read.track(2).unwrap();
+        assert_eq!((sound.track_duration, sound.duration), (200, 960));
+        let samples = read.samples(2).unwrap();
+        assert_eq!(
+            (samples[0].bytes, samples[1].bytes),
+            (&b"xyz"[..], &b"test"[..])
+        );
+    }
+    assert!(visual_mux(1000).copy_audio_track(&source, 2).is_err());
+}
+
+#[test]
+fn clips_cross_gaps_and_keep_clock_units_distinct() {
+    use heif_core::SequenceMovie;
+    let data = with_audio();
+    let movie = SequenceMovie::parse(&data).unwrap();
+    let mut m = visual_mux(1000);
+    m.copy_audio_track_with_edits(
+        &movie,
+        3,
+        &[edit(Some(100), 6), edit(None, 5), edit(Some(500), 7)],
+    )
+    .unwrap();
+    let program = m.finish().unwrap();
+    let source = SequenceMovie::parse(&program).unwrap();
+    let mut mux = visual_mux(2000);
+    assert!(mux.copy_audio_clip(&source, 2, 12, 10).is_err());
+    assert!(mux.copy_audio_clip(&source, 2, 35, 2).is_err());
+    assert_eq!(mux.copy_audio_clip(&source, 2, 5, 21).unwrap(), 2);
+    let out = mux.finish().unwrap();
+    let read = SequenceMovie::parse(&out).unwrap();
+    assert_eq!(
+        read.audio_edits(2).unwrap(),
+        [edit(Some(220), 7), edit(None, 10), edit(Some(500), 4)]
+    );
+    assert_eq!(read.track(2).unwrap().track_duration, 21);
+    let windows = read.audio_windows(2).unwrap();
+    assert_eq!(
+        windows
+            .iter()
+            .map(|w| (w.sample_index, w.offset, w.duration, w.pts))
+            .collect::<Vec<_>>(),
+        [(0, 220, 168, 0), (1, 20, 96, 408)]
+    );
+}
+
+#[test]
+fn audio_edit_validation_is_atomic() {
+    use heif_core::SequenceMovie;
+    let bytes = with_audio();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    let mut mux = visual_mux(48000);
+    for e in [
+        edit(Some(959), 2),
+        edit(Some(0), 0),
+        edit(None, 20),
+        SequenceEdit {
+            rate: 0,
+            ..edit(Some(0), 1)
+        },
+        SequenceEdit {
+            rate: 32768,
+            ..edit(Some(0), 1)
+        },
+    ] {
+        assert!(mux.copy_audio_track_with_edits(&movie, 3, &[e]).is_err());
+    }
+    assert!(mux.copy_audio_clip(&movie, 3, u64::MAX, 2).is_err());
+    assert!(mux.copy_audio_clip(&movie, 3, 0, 0).is_err());
+    assert_eq!(mux.copy_audio_clip(&movie, 3, 1, 959).unwrap(), 2);
+    let mut out = mux.finish().unwrap();
+    let at = out.windows(4).rposition(|s| s == b"elst").unwrap();
+    out[at + 7] = 1;
+    let file = SequenceMovie::parse(&out).unwrap();
+    assert!(file.audio_edits(2).is_err());
+    assert!(
+        AvifTrack::parse(&out)
+            .unwrap()
+            .export_for_player(EDITED)
+            .is_err()
+    );
+}
+
+#[test]
+fn audio_description_switch_survives_rechunking() {
+    use heif_core::SequenceMovie;
+    let mut file = with_audio();
+    // The movie follows mdat. Grow the last track's stsd and stsc without
+    // moving any packet. Change the second description's channel count.
+    let pos = |tag: &[u8]| file.windows(4).rposition(|s| s == tag).unwrap();
+    let (entry, stsd, stsc) = (pos(b"mp4a") - 4, pos(b"stsd") - 4, pos(b"stsc") - 4);
+    let size = |i| u32::from_be_bytes(file[i..i + 4].try_into().unwrap()) as usize;
+    let mut second = file[entry..entry + size(entry)].to_vec();
+    second[25] = 2;
+    let adds = [b"moov", b"trak", b"mdia", b"minf", b"stbl"].map(|tag| pos(tag) - 4);
+    let add = |file: &mut [u8], i: usize, n: usize| {
+        let len = u32::from_be_bytes(file[i..i + 4].try_into().unwrap());
+        file[i..i + 4].copy_from_slice(&(len + n as u32).to_be_bytes());
+    };
+    for i in adds {
+        add(&mut file, i, second.len() + 12);
+    }
+    add(&mut file, stsd, second.len());
+    add(&mut file, stsc, 12);
+    file[stsd + 15] = 2;
+    file[stsc + 15] = 2;
+    file.splice(stsc + 28..stsc + 28, [0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2]);
+    file.splice(entry + second.len()..entry + second.len(), second);
+    let out = AvifTrack::parse(&file)
+        .unwrap()
+        .export_for_player(Default::default())
+        .unwrap();
+    let m = SequenceMovie::parse(&out.bytes).unwrap();
+    assert_eq!(m.track(3).unwrap().descriptions().len(), 2);
+    let samples = m.samples(3).unwrap();
+    assert_eq!(
+        (samples[0].description_index, samples[1].description_index),
+        (1, 2)
+    );
+    let last = file.windows(4).rposition(|s| s == b"mp4a").unwrap();
+    file[last..last + 4].copy_from_slice(b"enca");
+    assert!(
+        AvifTrack::parse(&file)
+            .unwrap()
+            .export_for_player(EDITED)
+            .is_err()
+    );
+}
+
+#[test]
+fn nearest_edit_and_ceiled_header_require_a_matching_media_end() {
+    use heif_core::SequenceMovie;
+    let file = with_audio();
+    let src = SequenceMovie::parse(&file).unwrap();
+    let mut mux = visual_mux(1000);
+    // 925 remaining audio ticks are 19.2708... ms. The same duration can
+    // be represented as 19 ticks in the edit and 20 in the track header.
+    mux.copy_audio_track_with_edits(&src, 3, &[edit(Some(35), 19)])
+        .unwrap();
+    let mut movie = mux.finish().unwrap();
+    let idx = movie.windows(4).rposition(|v| v == b"tkhd").unwrap();
+    let last = idx + if movie[idx + 4] == 0 { 27 } else { 39 };
+    assert_eq!(movie[last], 19);
+    let mv = movie.windows(4).position(|v| v == b"mvhd").unwrap();
+    let movie_end = mv + if movie[mv + 4] == 0 { 23 } else { 35 };
+    assert_eq!(movie[movie_end], 19);
+    movie[movie_end] = 20;
+    movie[last] = 20;
+    let read = SequenceMovie::parse(&movie).unwrap();
+    assert_eq!(read.audio_edits(2).unwrap(), [edit(Some(35), 19)]);
+    let windows = read.audio_windows(2).unwrap();
+    assert_eq!(windows.iter().map(|w| w.duration).sum::<u32>(), 925);
+    let t = AvifTrack::parse(&movie).unwrap();
+    let out = t.export_for_player(EDITED).unwrap();
+    let normalized = SequenceMovie::parse(&out.bytes).unwrap();
+    assert_eq!(normalized.audio_edits(2).unwrap(), [edit(Some(35), 925)]);
+    assert_eq!(normalized.audio_windows(2).unwrap(), windows);
+    movie[movie_end] = 21;
+    movie[last] = 21;
+    assert!(
+        SequenceMovie::parse(&movie)
+            .unwrap()
+            .audio_edits(2)
+            .is_err()
+    );
+}

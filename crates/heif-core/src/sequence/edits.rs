@@ -97,7 +97,7 @@ pub(super) struct Presentation {
 
 // Include a denominator in the presentation clock without rounding or
 // modifying the physical media clock. Cap the public scale at u32::MAX.
-fn include(scale: &mut u32, numerator: u64, denominator: u64) -> Result<()> {
+pub(super) fn include(scale: &mut u32, numerator: u64, denominator: u64) -> Result<()> {
     let mut a = denominator;
     let mut b = ((u128::from(numerator) * u128::from(*scale)) % u128::from(a)) as u64;
     while b != 0 {
@@ -354,6 +354,60 @@ impl<E> VisualTrack<'_, E> {
     }
 }
 
+pub(super) fn read_list(
+    edts: &[u8],
+    origin: i64,
+    duration: u64,
+) -> Result<(Vec<SequenceEdit>, u64, usize)> {
+    let mut r = Reader(required(edts, b"elst")?);
+    let (v, repeat) = r.full(1, 1)?;
+    let count = r.uint(4)?;
+    if count > 1024 {
+        return Err(Error::Limit);
+    }
+    if count == 0 || r.0.len() != count * if v == 1 { 20 } else { 12 } {
+        return Err(Error::Invalid("edit count"));
+    }
+    let mut edits = Vec::with_capacity(count);
+    let mut total = 0u64;
+    for _ in 0..count {
+        let segment = ticks(&mut r, v)?;
+        let time = ticks(&mut r, v)?;
+        let time = if v == 0 {
+            i64::from(time as i32)
+        } else {
+            time as i64
+        };
+        let rate = r.uint(4)? as u32;
+        if segment == 0 || time < -1 {
+            return Err(Error::Invalid("edit range"));
+        }
+        let media_time = if time == -1 {
+            None
+        } else {
+            Some(
+                time.checked_sub(origin)
+                    .and_then(|n| u64::try_from(n).ok())
+                    .filter(|&n| {
+                        if (rate as i32) < 0 {
+                            n > 0 && n <= duration
+                        } else {
+                            n < duration
+                        }
+                    })
+                    .ok_or(Error::Invalid("edit outside media"))?,
+            )
+        };
+        total = total.checked_add(segment).ok_or(Error::Limit)?;
+        edits.push(SequenceEdit {
+            duration: segment,
+            media_time,
+            rate,
+        });
+    }
+    Ok((edits, total, repeat))
+}
+
 pub(super) fn playback(
     trak: &[u8],
     length: u64,
@@ -390,52 +444,8 @@ pub(super) fn playback(
         )?;
         return Ok((SequencePlays::Finite(1), timeline));
     };
-    let mut r = Reader(required(edts, b"elst")?);
-    let (v, repeat) = r.full(1, 1)?;
-    let count = r.uint(4)?;
-    if count > 1024 {
-        return Err(Error::Limit);
-    }
-    if count == 0 || r.0.len() != count * if v == 1 { 20 } else { 12 } {
-        return Err(Error::Invalid("edit count"));
-    }
-    let mut edits = Vec::with_capacity(count);
-    let mut total = 0u64;
-    for _ in 0..count {
-        let segment = ticks(&mut r, v)?;
-        let time = ticks(&mut r, v)?;
-        let time = if v == 0 {
-            i64::from(time as i32)
-        } else {
-            time as i64
-        };
-        let rate = r.uint(4)? as u32;
-        if segment == 0 || time < -1 {
-            return Err(Error::Invalid("edit range"));
-        }
-        let media_time = if time == -1 {
-            None
-        } else {
-            Some(
-                time.checked_sub(composition.origin)
-                    .and_then(|n| u64::try_from(n).ok())
-                    .filter(|&n| {
-                        if (rate as i32) < 0 {
-                            n > 0 && n <= duration
-                        } else {
-                            n < duration
-                        }
-                    })
-                    .ok_or(Error::Invalid("edit outside media"))?,
-            )
-        };
-        total = total.checked_add(segment).ok_or(Error::Limit)?;
-        edits.push(SequenceEdit {
-            duration: segment,
-            media_time,
-            rate,
-        });
-    }
+    let (edits, total, repeat) = read_list(edts, composition.origin, duration)?;
+    let count = edits.len();
     let (plays, tail) = if repeat == 1 && length == u64::MAX {
         (SequencePlays::Infinite, 0)
     } else if length == u64::MAX || (repeat == 0 && length != total) {

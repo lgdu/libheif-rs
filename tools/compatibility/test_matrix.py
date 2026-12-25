@@ -1033,7 +1033,8 @@ class MatrixTests(unittest.TestCase):
         for suite, line in (("sequence_no_decoder_output", 345), ("sequence_timing_overflow", 212)):
             self.assertEqual(cases[f"tests/{suite}.cc#L{line}"].implementation, "未移植")
         vfr = cases["tests/sequence_vfr_durations.cc#L197"]
-        self.assertEqual((vfr.implementation, vfr.verification), ("部分移植", "局部验证"))
+        self.assertEqual((vfr.implementation, vfr.verification), ("已移植", "已验证"))
+        self.assertIn("docs/sequence-vfr-rgb.csv", vfr.evidence.split())
 
     def test_sequence_writers_and_interop(self):
         features = {r.name: r for r in self.tables["features"]}
@@ -1228,6 +1229,74 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(r["rust_plays"], "1")
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
+
+    def test_audio_edits_and_sample_windows(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码"):
+            self.assertIn("P10.22", features[name].gap)
+            for item in ("docs/sequence-audio.csv", "docs/sequence-vfr.csv",
+                         "benchmarks/sequence/audio.py", "benchmarks/sequence/audio.rs"):
+                self.assertIn(item, features[name].evidence.split())
+        with (ROOT / "docs/sequence-audio.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        # Physical start, audible length, FFmpeg default samples, playbin samples.
+        cases = {
+            "primed": (1024, 12288, 12288, 11264), "tail": (1024, 12000, 12288, 11264),
+            "clip": (3072, 8016, 8192, 7168), "inside": (1357, 8016, 8883, 7859),
+            "delay": (1024, 8016, 8192, 7168), "gap": (1024, 7056, 7168, 6144),
+            "splice": (1024, 8016, 8192, 6144), "rounded": (1024, 9854, 10240, 9217),
+            "fraction": (1024, 12288, 12288, 11264), "multi": (1024, 12288, 12288, 11264),
+            "channels": (1024, 12288, 12288, 9216),
+        }
+        self.assertEqual(len(rows), 44)
+        self.assertEqual({(r["case"], r["codec"], r["handler"]) for r in rows},
+                         set(product(cases, ("avif", "heic"), ("vide", "pict"))))
+        self.assertEqual(sum(int(r["packets"]) for r in rows), 564)
+        for r in rows:
+            name = r["case"]
+            video = r["handler"] == "vide"
+            self.assertEqual(tuple(int(r[k]) for k in ("start", "audible_ticks", "ffmpeg_samples",
+                                                        "gst_samples")), cases[name])
+            self.assertEqual(r["gaps"], "960" if name == "gap" else "0")
+            self.assertEqual(r["gst_start"], r["gaps"])
+            self.assertEqual(r["frames"], "8")
+            self.assertEqual(r["sample_rate"], "44100" if name == "rounded" else "48000")
+            self.assertEqual(r["movie_scale"], {"fraction": "240000", "rounded": "441000"}.get(name, "48000"))
+            self.assertEqual((r["descriptions"], r["switches"]),
+                             ("2", "2") if name in ("multi", "channels") else ("1", "0"))
+            for k in ("packet_copy", "rust_windows", "rust_planes", "libheif_color",
+                      "ffmpeg_color", "ffmpeg_alpha"):
+                self.assertEqual(r[k], "exact")
+            self.assertEqual(r["libheif_audio"], "not-listed")
+            self.assertEqual(r["libheif_alpha"], "missing" if video else "exact")
+            self.assertEqual(r["ffmpeg_pcm"], "exact" if r["audible_ticks"] == r["ffmpeg_samples"] else "tail")
+            self.assertEqual(r["gst_pcm"], "same")
+            self.assertEqual(r["gst_video"], ("exact" if name == "fraction" else "duration")
+                             if video else "no-video")
+
+    def test_variable_frame_rate_previews(self):
+        with (ROOT / "docs/sequence-vfr.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 6)
+        self.assertEqual({(r["codec"], r["case"]) for r in rows},
+                         set(product(("avif", "heic"), ("fraction", "inside", "multi"))))
+        for r in rows:
+            frac = r["case"] == "fraction"
+            self.assertEqual((r["frames"], r["duration"]), ("8", "1001/3750" if frac else "167/1000"))
+            self.assertEqual((r["ffmpeg_mov"], r["apng_delays"]), ("exact", "exact"))
+            self.assertEqual(r["gst_mov"], "exact" if frac else "duration")
+            self.assertEqual(r["ffmpeg_apng"], "timing" if frac else "exact")
+        with (ROOT / "docs/sequence-vfr-rgb.csv").open() as f:
+            rgb = list(csv.DictReader(f))
+        self.assertEqual(len(rgb), 12)
+        self.assertEqual({(r["output"], r["threads"], r["frame"]) for r in rgb},
+                         set(product(("native", "rgb8"), ("1", "4"), ("0", "1", "2"))))
+        for r in rgb:
+            i = int(r["frame"])
+            self.assertEqual(r["scale"], "90000")
+            self.assertEqual(int(r["pts"]), (0, 100, 350)[i])
+            self.assertEqual(int(r["rust_ticks"]), (100, 250, 400)[i])
+            self.assertEqual(r["rust_ticks"], r["libheif_ticks"])
 
     def test_joint_player_exports(self):
         for r in self.tables["features"]:

@@ -9,7 +9,7 @@ use super::{
 };
 use super::{SequenceEdit, SequenceReference};
 use crate::writer::Writer;
-pub(super) use audio::AudioPlan;
+pub(super) use audio::{AudioPlan, rescale};
 pub use mux::{MetadataSample, SequenceMuxer, VisualHandler};
 
 /// One track’s stsd entries and one-based indices in physical sample order.

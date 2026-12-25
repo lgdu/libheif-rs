@@ -75,6 +75,18 @@ impl<'a> SequenceTrack<'a> {
     }
 }
 
+/// The audible part of one physical packet after normal-rate audio edits.
+/// PTS, offset and duration use the audio media clock. For AAC with one
+/// tick per PCM sample, these are sample frames per channel, not bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioWindow {
+    pub sample_index: usize,
+    pub description_index: u32,
+    pub pts: u64,
+    pub offset: u32,
+    pub duration: u32,
+}
+
 /// Directory of a self-contained non-fragmented movie. Enumeration does not
 /// require an installed codec, and never decodes or fetches any media.
 #[derive(Debug)]
@@ -178,6 +190,58 @@ impl<'a> SequenceMovie<'a> {
         let kind = t.entries[samples[0].description_index as usize - 1].kind;
         super::composition::parse(t.table, kind, &mut samples, t.duration)?;
         Ok(samples)
+    }
+
+    /// Return sample-accurate presentation intervals, skipping gaps and
+    /// encoder delay. The first window may require decoding earlier packets.
+    /// Use with full untrimmed decoder output, never apply the offsets twice.
+    /// Reject non-integral media positions instead of rounding per packet.
+    pub fn audio_windows(&self, id: u32) -> Result<Vec<AudioWindow>> {
+        let (mut edits, clock) = self.audio_program(id)?;
+        let t = self.track(id).ok_or(Error::Missing("audio track"))?;
+        let samples = self.samples(id)?;
+        if edits.is_empty() {
+            edits.push(super::SequenceEdit {
+                duration: t.duration,
+                media_time: Some(0),
+                rate: 65536,
+            });
+        } else {
+            for e in &mut edits {
+                e.duration = super::write::rescale(e.duration, clock, t.timescale)?;
+            }
+        }
+        let mut result = Vec::new();
+        let mut pts = 0u64;
+        for edit in edits {
+            let next = pts.checked_add(edit.duration).ok_or(Error::Limit)?;
+            if let Some(start) = edit.media_time {
+                let end = start.checked_add(edit.duration).ok_or(Error::Limit)?;
+                let first =
+                    samples.partition_point(|s| s.dts + u64::from(s.decode_duration) <= start);
+                for (i, s) in samples
+                    .iter()
+                    .enumerate()
+                    .skip(first)
+                    .take_while(|(_, s)| s.dts < end)
+                {
+                    if result.len() >= super::MAX_SAMPLES {
+                        return Err(Error::Limit);
+                    }
+                    let lo = start.max(s.dts);
+                    let hi = end.min(s.dts + u64::from(s.decode_duration));
+                    result.push(AudioWindow {
+                        sample_index: i,
+                        description_index: s.description_index,
+                        pts: pts + (lo - start),
+                        offset: (lo - s.dts) as u32,
+                        duration: (hi - lo) as u32,
+                    });
+                }
+            }
+            pts = next;
+        }
+        Ok(result)
     }
 
     /// Resolve the project-defined, fixed calibration of a depth track by

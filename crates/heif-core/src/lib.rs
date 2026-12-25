@@ -49,12 +49,12 @@ pub use pair::{
     mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun, HeicTrack,
-    HevcEntry, MetadataSample, MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata,
-    SequenceConfig, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
-    SequenceFrameTiming, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference,
-    SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter, TrackMetadata, VisualEntry,
-    VisualHandler, VisualTrack,
+    AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun,
+    HeicTrack, HevcEntry, MetadataSample, MixedTrack, PlayerExport, PlayerExportOptions,
+    SampleMetadata, SequenceConfig, SequenceDescriptions, SequenceEdit, SequenceEditList,
+    SequenceEntry, SequenceFrameTiming, SequenceMovie, SequenceMuxer, SequencePlays,
+    SequenceReference, SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter,
+    TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

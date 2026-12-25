@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod audio;
 mod dynamic;
 mod joint;
 mod legacy;
@@ -67,6 +68,12 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 6 && args[1] == "audio-write" {
+        return audio::write(&args);
+    }
+    if args.len() == 4 && args[1] == "audio-read" {
+        return audio::read(&args);
+    }
     if args.len() == 6 && args[1] == "joint-write" {
         return joint::write(&args);
     }

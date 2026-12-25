@@ -14,6 +14,16 @@ def capture(sample):
     pts = sample.get_segment().to_running_time(Gst.Format.TIME, buf.pts)
     caps = sample.get_caps()
     if caps.get_structure(0).get_name() == 'audio/x-raw':
+        if sys.argv[2] == 'pcm':
+            fields = caps.get_structure(0)
+            if fields.get_string('format') != 'S16LE' or fields.get_value('rate') not in (44100, 48000):
+                raise ValueError('unexpected PCM caps')
+            channels = fields.get_value('channels')
+            frames, rest = divmod(buf.get_size(), channels*2)
+            if rest:
+                raise ValueError('partial audio frame')
+            return [sha256(buf.extract_dup(0, buf.get_size())).hexdigest(),
+                    pts, buf.duration, channels, frames]
         return ['audio', sha256(buf.extract_dup(0, buf.get_size())).hexdigest(),
                 pts, buf.duration, caps.to_string()]
     info = GstVideo.VideoInfo.new_from_caps(caps)
@@ -31,4 +41,4 @@ def capture(sample):
 
 if __name__ == '__main__':
     Gst.init(None)
-    print(json.dumps(play(Path(sys.argv[1]), audio=sys.argv[2] == 'audio', capture=capture, both=True)))
+    print(json.dumps(play(Path(sys.argv[1]), audio=sys.argv[2] in ('audio', 'pcm'), capture=capture, both=True)))

@@ -19,7 +19,7 @@ mod tracks;
 mod write;
 pub use edits::{SequenceEdit, SequenceFrameTiming};
 pub use hevc::{HeicTrack, HevcEntry};
-pub use movie::{SequenceEntry, SequenceMovie, SequenceReference, SequenceTrack};
+pub use movie::{AudioWindow, SequenceEntry, SequenceMovie, SequenceReference, SequenceTrack};
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{
     CttsVersion, MetadataSample, SequenceConfig, SequenceDescriptions, SequenceEditList,

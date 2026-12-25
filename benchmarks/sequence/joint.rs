@@ -20,7 +20,7 @@ fn calibration() -> DepthCalibration {
     }
 }
 
-fn planes(i: usize, prem: bool) -> (PlanarImage, PlanarImage, PlanarImage) {
+pub(super) fn planes(i: usize, prem: bool) -> (PlanarImage, PlanarImage, PlanarImage) {
     let p = |format, bytes| PlanarImage {
         width: 64,
         height: 64,

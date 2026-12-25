@@ -8,7 +8,7 @@ use super::{
 use super::{SequenceMovie, write::AudioPlan};
 
 /// Packet-preserving export of one visual group with its Alpha, depth,
-/// fixed depth calibration and independent unedited MPEG-4 audio. No stills,
+/// fixed depth calibration and independent MPEG-4 audio. No stills,
 /// other visual groups or unrelated timed metadata are copied.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerExportOptions {
@@ -18,7 +18,8 @@ pub struct PlayerExportOptions {
     /// Maximum number of passes including the first. By default expand all
     /// finite passes and reject infinite playback. A cap never adds passes.
     pub max_plays: Option<u32>,
-    /// Permit non-repeating edits for empty time and hidden decoder input.
+    /// Permit non-repeating edits for empty time, hidden decoder input
+    /// and trimmed audio (including encoder delay). All audio packets remain.
     /// Players that ignore edits can expose that input or skip a gap.
     /// The default rejects any output that needs these edits.
     pub allow_edits: bool,
@@ -464,15 +465,8 @@ fn export<'a, E: PlayerEntry<'a>>(
     let plays = count as u32;
     let mut tables = tracks(t).map(Track::new).collect::<Result<Vec<_>>>()?;
     let scale = t.presentation_timescale();
-    // Preserve the original audio track header clock when it represents
-    // every presentation tick exactly. Audio packet times always stay native.
-    let movie_scale =
-        if !t.audio_ids.is_empty() && t.movie_timescale % scale == 0 && t.movie_timescale != 0 {
-            t.movie_timescale
-        } else {
-            scale
-        };
-    let mut mux = SequenceMuxer::new(movie_scale)?;
+    // Represent all edit boundaries without rounding the visual clock.
+    let mut movie_scale = scale;
     let mut audio = Vec::new();
     let mut calibration = None;
     let mut other_bytes = 0usize;
@@ -484,9 +478,19 @@ fn export<'a, E: PlayerEntry<'a>>(
                 other_bytes = c.to_sample()?.len();
             }
         }
+        if !t.audio_ids.is_empty() {
+            super::edits::include(&mut movie_scale, 1, u64::from(movie.timescale))?;
+            for &id in &t.audio_ids {
+                let (_, clock) = movie.audio_program(id)?;
+                super::edits::include(&mut movie_scale, 1, u64::from(clock))?;
+            }
+        }
         let mut audio_samples = 0;
         for &id in &t.audio_ids {
             let a = AudioPlan::new(&movie, id, movie_scale)?;
+            if a.is_edited() && !options.allow_edits {
+                return Err(Error::Unsupported("audio timing requires edits"));
+            }
             audio_samples += a.sample_count();
             if audio_samples > MAX_SAMPLES {
                 return Err(Error::Limit);
@@ -498,6 +502,7 @@ fn export<'a, E: PlayerEntry<'a>>(
             audio.push(a);
         }
     }
+    let mut mux = SequenceMuxer::new(movie_scale)?;
     let mut plan = Plan::build(t, plays, &tables, options, other_bytes)?;
     let mut writer = SequenceWriter::with_optional_color(
         t.width.try_into().map_err(|_| Error::Limit)?,

@@ -20,7 +20,7 @@ std::fs::write("joint.heic", &out.bytes)?;
 
 [导出器](../crates/heif-core/src/sequence/export.rs)选择一组主画面、透明和深度轨。它保留 `auxl` 和 `prem` 关系，按新轨号重建本项目固定深度标定的 `meta/urim` 与 `cdsc`。不会复制无关定时元数据、其他画面组、封面和缩略图。默认 256 MiB 的 `max_media_bytes` 包含所有轨的媒体内容、重复包、隐藏依赖与标定，不含盒开销。
 
-[音轨复制](../crates/heif-core/src/sequence/write/audio.rs)也可独立调用 `mux.copy_audio_track(&movie, id)?`，需先写入视觉组。支持启用、本地、自包含、单描述、无编辑和无轨道引用的 `soun/mp4a` v0，要求有 `esds`。拒绝受保护的 `enca`、外部数据和不支持的剪辑。保留配置、包边界、原时钟与末包时长，重建偏移与音轨头。**每条音轨按自身时间轴复制一次**。视觉循环、播放上限不重复或裁切音频。暂不转码、不补静音、不处理音频预跳与延迟补偿。原版测试的 AAC 为 48 kHz、8 个包共 8,192 个采样点。原始视频 5/30 秒，音频长 4 毫秒。
+[音轨复制](../crates/heif-core/src/sequence/write/audio.rs)也可独立调用 `mux.copy_audio_track(&movie, id)?`，需先写入视觉组。P10.21 支持启用、本地、自包含、单描述、无编辑和无轨道引用的 `soun/mp4a` v0，要求有 `esds`。拒绝受保护的 `enca`、外部数据和不支持的剪辑。保留配置、包边界、原时钟与末包时长，重建偏移与音轨头。**每条音轨按自身时间轴复制一次**。视觉循环、播放上限不重复或裁切音频。当时未处理音频预跳与延迟补偿。[P10.22](sequence-audio.zh-CN.md) 增加了多描述音轨、剪辑、编码器延迟和变帧率预览，保留原始音频包。原版测试的 AAC 为 48 kHz、8 个包共 8,192 个采样点。原始视频 5/30 秒，音频长 4 毫秒。
 
 ### 重排帧与裁切
 
@@ -44,7 +44,7 @@ for frame in decoder.into_rgba8() {
 
 ### 不支持独立透明轨的播放器
 
-[alpha_playback 示例](../crates/heif-sequence/examples/alpha_playback.rs)把每帧 RGBA 交给 FFmpeg CLI，生成一条 PNG 视频轨的 MOV，或面向浏览器的 APNG。播放端无需选择流或配置合成滤镜。预览会重新编码，限定为固定尺寸、恒定帧率、无空白段的 SDR 画面。音频或深度存在时，只有显式传入 `--visual-only` 才能省略它们。示例不覆盖已有文件。
+[alpha_playback 示例](../crates/heif-sequence/examples/alpha_playback.rs)把每帧 RGBA 交给 FFmpeg CLI，生成一条 PNG 视频轨的 MOV，或面向浏览器的 APNG。播放端无需选择流或配置合成滤镜。预览会重新编码，本批限定为固定尺寸、恒定帧率、无空白段的 SDR 画面。音频或深度存在时，只有显式传入 `--visual-only` 才能省略它们。示例不覆盖已有文件。
 
 ```sh
 cargo build --release --locked -p heif-sequence --example alpha_playback
