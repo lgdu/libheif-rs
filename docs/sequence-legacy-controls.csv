@@ -1,0 +1,7 @@
+still_auxC,handler,auxi,sha256,rust_compat,libheif,libavif,chromium
+alpha,auxv,absent,2be37242e721197bae496244debfceff7165f15939ca32211a4eda39ced2584e,rejected,color-only,alpha,alpha
+alpha,pict,alpha,4b8cf3cbb8229a139457a1f882d679d26038003810aee194dedca376944c3019,rejected,color-only,alpha,alpha
+alpha,pict,absent,458c220216805a642d206a7ff52e090df53f5e63af49ee2c122c0713113ef715,alpha,color-only,alpha,alpha
+depth,auxv,absent,b73a27ebe56734ea312ca95d730817cd4b8d059906446825226a6a3aa962b986,rejected,color-only,alpha,alpha
+depth,pict,depth,3af4cbe37f36038e6bc091b122c6d766f1562df72b4c837a3e6168e95644c141,rejected,color-only,color-only,opaque
+depth,pict,absent,dab22213d9777111ffea8a7367b530a396fc1b33f4ef1101576da925751cc85e,rejected,color-only,alpha,alpha

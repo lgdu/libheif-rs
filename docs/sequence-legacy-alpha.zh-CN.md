@@ -55,17 +55,22 @@ for frame in decoder {
 
 AOMedia 的 `colors-animated-8bpc-{alpha,depth}-exif-xmp.avif` 两份原件仅两处用途声明不同，逐帧 YUV 和单色平面完全相同。[复跑脚本](../benchmarks/sequence/legacy.py)先验证这一点，再对两份文件分别改变轨道标识或隐藏 `auxi`，静图 `auxC` 与媒体载荷保持原样。
 
-| 变体 | 静图声明 Alpha | 静图声明深度 |
-|---|---|---|
-| `auxv` 缺少 `auxi` | 拒读 | 拒读 |
-| `pict` 保留 `auxi` | 拒读 | 拒读 |
-| `pict` 缺少 `auxi` | 与标准透明版逐帧一致 | 拒读 |
+| 静图 `auxC` | 轨道标识 | 轨道 `auxi` | Rust 兼容入口 | libheif | libavif | Chromium |
+|---|---|---|---|---|---|---|
+| Alpha | `auxv` | 缺少 | 拒读 | 仅颜色 | Alpha | Alpha |
+| Alpha | `pict` | Alpha | 拒读 | 仅颜色 | Alpha | Alpha |
+| Alpha | `pict` | 缺少 | Alpha | 仅颜色 | Alpha | Alpha |
+| 深度 | `auxv` | 缺少 | 拒读 | 仅颜色 | Alpha | Alpha |
+| 深度 | `pict` | 深度 | 拒读 | 仅颜色 | 仅颜色 | 全不透明 |
+| 深度 | `pict` | 缺少 | 拒读 | 仅颜色 | Alpha | Alpha |
 
-6 个变体中仅 1 个满足兼容条件。原件、临时变体和解码像素均不入库。
+[6 个变体](sequence-legacy-controls.csv)各 5 帧，单独统计。**静图声明深度但轨道缺少 `auxi` 的两种变体，libavif 和 Chromium 都将原始深度值作为了 Alpha。** 这 10 帧的输出逐帧匹配透明版，说明仅按浏览器表现推断用途会误判。标准深度原件在三方均未输出透明度。Rust 只接受第三行，像素和时间与标准透明版完全一致。
+
+对变体，脚本先向原版请求 Alpha 并确认缺少通道，再逐帧核对颜色和时长。libavif 的整段输出和浏览器的逐帧尺寸、时间与 Alpha 摘要分别与两份原件比对。表中结论限于本次版本和样本。原件、临时变体和解码像素均不入库。
 
 ## 回归与复跑
 
-公开主图结果与 [P10.18](https://github.com/lgdu/libheif-rs/commit/e7dda66ca7402ab1c802a3fa11a7e737508d0586) 一致。[106 份 HEIC](heic-public.zh-CN.md) 中 101 份静图的 202 个输出一致，另有 5 份控制输入。[251 条官方 AVIF 路径](avif-official.csv)中 247 条主图一致，1 条仅 Rust 可读，3 条双方拒读。本轮复跑的 14 张历史表共 1,974 行，逐字节一致。另验 8 组透明输出。
+公开主图结果与 [P10.18](https://github.com/lgdu/libheif-rs/commit/e7dda66ca7402ab1c802a3fa11a7e737508d0586) 一致。[106 份 HEIC](heic-public.zh-CN.md) 中 101 份静图的 202 个输出一致，另有 5 份控制输入。[251 条官方 AVIF 路径](avif-official.csv)中 247 条主图一致，1 条仅 Rust 可读，3 条双方拒读。本轮复跑的 14 张历史表共 1,974 行，逐字节一致。另验 4 份透明图的 1 线程和 4 线程输出。
 
 | 历史回归 | 复跑结果 |
 |---|---|
@@ -82,4 +87,4 @@ cargo test -p heif-core --test sequence_legacy
 python3 benchmarks/sequence/legacy.py --data target/sequence-players/data --fetch --check
 ```
 
-首次运行按[播放样本清单](../benchmarks/sequence/player-samples.csv)和[官方样本清单](../benchmarks/avif-gain/official.json)下载并校验缺少的文件。已有官方集可传 `--avif-data target/avif-iso/official` 复用深度文件。离线复跑去掉 `--fetch`，用 `--archive` 指定固定版 libavif 源码压缩包。浏览器默认路径为 `/usr/bin/chromium`，可用 `--chromium` 修改。浏览器只接收本地数据。结果默认写入 `target/sequence-interop/sequence-legacy-alpha.csv`，`--check` 逐字节比对仓库记录。
+首次运行按[播放样本清单](../benchmarks/sequence/player-samples.csv)和[官方样本清单](../benchmarks/avif-gain/official.json)下载并校验缺少的文件。已有官方集可传 `--avif-data target/avif-iso/official` 复用深度文件。离线复跑去掉 `--fetch`，用 `--archive` 指定固定版 libavif 源码压缩包。浏览器默认路径为 `/usr/bin/chromium`，可用 `--chromium` 修改。浏览器只接收本地数据。两张 CSV 默认写入 `target/sequence-interop/`，`--check` 逐字节比对仓库记录。

@@ -1270,6 +1270,26 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual([[r[k] for k in keys] for r in alpha],
                          [[r[k] for k in keys] for r in role["depth"]])
 
+    def test_legacy_alpha_paired_controls(self):
+        path = "docs/sequence-legacy-controls.csv"
+        row = next(r for r in self.tables["features"] if r.name == "轨道引用")
+        self.assertIn(path, row.evidence.split())
+        with (ROOT / path).open() as f:
+            cases = list(csv.DictReader(f))
+        self.assertEqual(len(cases), 6)
+        self.assertEqual(len({r["sha256"] for r in cases}), 6)
+        self.assertEqual({(r["still_auxC"], r["handler"], r["auxi"]) for r in cases},
+                         {(role, h, role if typed else "absent")
+                          for role in ("alpha", "depth")
+                          for h, typed in (("auxv", False), ("pict", False), ("pict", True))})
+        for r in cases:
+            alpha = (r["still_auxC"], r["handler"], r["auxi"]) == ("alpha", "pict", "absent")
+            self.assertEqual(r["rust_compat"], "alpha" if alpha else "rejected")
+            self.assertEqual(r["libheif"], "color-only")
+            typed_depth = r["auxi"] == "depth"
+            self.assertEqual(r["libavif"], "color-only" if typed_depth else "alpha")
+            self.assertEqual(r["chromium"], "opaque" if typed_depth else "alpha")
+
     def test_external_sequence_players(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):

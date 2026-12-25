@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT/'benchmarks/avif-gain'))
 import selection
 
 BASELINE = ROOT/'docs/sequence-legacy-alpha.csv'
+CONTROLS = BASELINE.with_name('sequence-legacy-controls.csv')
 DEPTH = 'tests/data/colors-animated-8bpc-depth-exif-xmp.avif'
 
 # Read back the alpha bytes of each decoded frame. Canvas RGB involves
@@ -74,6 +75,10 @@ def original(work, path, role):
     return color, depth
 
 
+def canvas_frames(page, path):
+    return page.evaluate(CANVAS, base64.b64encode(path.read_bytes()).decode())
+
+
 def compare(work, reader, page, path, role):
     def decode(threads):
         return run(work/'rust', 'legacy-read', 'avif', path, threads).stdout
@@ -89,7 +94,7 @@ def compare(work, reader, page, path, role):
     require((x, y) == (w, h), 'libheif size')
     avif = io.BytesIO(run(reader, 'sequence', path).stdout)
     length, hz, total, _ = header(avif)
-    browser = page.evaluate(CANVAS, base64.b64encode(path.read_bytes()).decode())
+    browser = canvas_frames(page, path)
     require(count == length == len(browser), 'frame count')
     pixels = w*h
     size = pixels+2*((w+1)//2)*((h+1)//2)
@@ -125,7 +130,24 @@ def compare(work, reader, page, path, role):
     print(path.name, role, count, flush=True)
 
 
-def paired_controls(work, tmp, alpha, depth):
+def paired_controls(work, tmp, reader, page, alpha, depth):
+    # The originals have already passed per-frame verification. Use their
+    # full outputs (including timestamps) as independent classification keys.
+    def classify(decode, no_alpha):
+        transparent = decode(alpha)
+        opaque = decode(depth)
+        require(transparent != opaque, 'control decoder did not distinguish typed inputs')
+
+        def identify(path):
+            actual = decode(path)
+            require(actual == transparent or actual == opaque, 'unexpected control output')
+            return 'alpha' if actual == transparent else no_alpha
+
+        return identify
+
+    libavif = classify(lambda path: run(reader, 'sequence', path).stdout, 'color-only')
+    chromium = classify(lambda path: canvas_frames(page, path), 'opaque')
+    color = original(work, depth, 'depth')[0].getvalue()
     # These pinned originals differ only in the two role declarations.
     # Mutate only a verified handler and box header, preserving every packet.
     a, z = alpha.read_bytes(), depth.read_bytes()
@@ -140,7 +162,8 @@ def paired_controls(work, tmp, alpha, depth):
             file = tmp/'control.avif'
             file.write_bytes(modified)
             cmd = [work/'rust', 'legacy-read', 'avif', file, 1]
-            if role == 'alpha' and pict and untyped:
+            accepted = role == 'alpha' and pict and untyped
+            if accepted:
                 # The reader checks strict rejection. Compare against the
                 # original's timing, color, native and expanded masks.
                 compatible = run(*cmd).stdout
@@ -152,6 +175,12 @@ def paired_controls(work, tmp, alpha, depth):
                 result = subprocess.run(list(map(str, cmd)), capture_output=True, timeout=30)
                 require(result.returncode == 1 and not result.stdout and
                         b'Container(' in result.stderr, 'ambiguous control was accepted')
+            # Request Alpha explicitly before verifying the color-only fallback.
+            require(original(work, file, 'legacy')[0].getvalue() == color,
+                    'libheif control color or timing')
+            yield [role, 'pict' if pict else 'auxv', 'absent' if untyped else role,
+                   digest(modified), 'alpha' if accepted else 'rejected', 'color-only',
+                   libavif(file), chromium(file)]
     print('Paired controls: one validated legacy Alpha, five rejected layouts', flush=True)
 
 
@@ -184,8 +213,10 @@ def main():
     table.writerow('source role frame width height timescale pts duration strict rust seeks '
                    'libheif libavif chromium yuv_sha256 native_aux_sha256 full_alpha_sha256 '
                    'canvas_alpha_sha256'.split())
+    controls = io.StringIO()
+    cases = csv.writer(controls, lineterminator='\n')
+    cases.writerow('still_auxC handler auxi sha256 rust_compat libheif libavif chromium'.split())
     with TemporaryDirectory(dir=args.work) as tmp, sync_playwright() as pw:
-        paired_controls(args.work, Path(tmp), alpha, depth)
         reader = selection.build(Path(tmp), args.archive, group['rev'])
         browser = pw.chromium.launch(executable_path=args.chromium, headless=True)
         print('Chromium', browser.version, flush=True)
@@ -196,11 +227,13 @@ def main():
         page.goto('https://test.invalid/')
         for path, role in files:
             table.writerows(compare(args.work, reader, page, path, role))
+        cases.writerows(paired_controls(args.work, Path(tmp), reader, page, alpha, depth))
         browser.close()
-    result = output.getvalue().encode()
-    (args.work/BASELINE.name).write_bytes(result)
-    if args.check:
-        require(result == BASELINE.read_bytes(), 'legacy AVIF report changed')
+    for baseline, report in [(BASELINE, output), (CONTROLS, controls)]:
+        result = report.getvalue().encode()
+        (args.work/baseline.name).write_bytes(result)
+        if args.check:
+            require(result == baseline.read_bytes(), f'{baseline.name} changed')
 
 
 if __name__ == '__main__':
