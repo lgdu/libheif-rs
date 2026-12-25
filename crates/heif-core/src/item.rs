@@ -12,6 +12,7 @@ mod hdr;
 mod index;
 mod iso;
 mod overlay;
+pub(crate) mod regions;
 pub use derived::{DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;

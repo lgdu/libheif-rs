@@ -21,12 +21,14 @@ pub struct ItemInfo {
     pub is_thumbnail: bool,
     /// This item is the source of an `auxl` reference.
     pub is_auxiliary: bool,
+    /// The target of a region annotation's `mask` reference.
+    pub is_mask: bool,
 }
 
 impl ItemInfo {
-    /// A visible image that is neither a thumbnail nor an auxiliary image.
+    /// A visible image that is not a thumbnail, auxiliary image or referenced mask.
     pub fn is_top_level(&self) -> bool {
-        self.is_image && !self.hidden && !self.is_thumbnail && !self.is_auxiliary
+        self.is_image && !self.hidden && !self.is_thumbnail && !self.is_auxiliary && !self.is_mask
     }
 }
 
@@ -146,6 +148,7 @@ impl<'a> ImageIndex<'a> {
                 is_image,
                 is_thumbnail: false,
                 is_auxiliary: false,
+                is_mask: false,
             });
             Ok(())
         })?;
@@ -224,6 +227,15 @@ impl<'a> ImageIndex<'a> {
                         }
                     }
                     return Err(Error::Invalid("image reference"));
+                }
+            }
+            if &child.kind == b"mask" && &self.items[source].kind == b"rgan" {
+                for edge in group.edges() {
+                    let pos = self.position(edge.to).ok_or(Error::Missing("mask item"))?;
+                    if !self.items[pos].is_image || edge.to == self.primary_id {
+                        return Err(Error::Invalid("region mask target"));
+                    }
+                    self.items[pos].is_mask = true;
                 }
             }
             self.items[source].is_thumbnail |= thumbnail;

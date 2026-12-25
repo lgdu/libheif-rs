@@ -444,6 +444,38 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("ImageIndex::depth_representation", row.gap)
             self.assertIn("docs/sequence-depth.csv", row.evidence.split())
 
+    def test_region_annotations_and_mask_readers(self):
+        groups = {r.name: r for r in self.tables["features"]}
+        self.assertEqual(groups["区域几何"].verification, "差异复现")
+        self.assertEqual(groups["蒙版"].implementation, "部分实现")
+        apis = [r for r in self.tables["api"] if r.group == "regions"]
+        self.assertEqual(len(apis), 36)
+        for r in apis:
+            self.assertIn("docs/regions.csv", r.evidence.split())
+            self.assertEqual(r.implementation, "未实现")  # No C ABI
+        cases = [r for r in self.tables["test-cases"] if r.group == "region"]
+        self.assertEqual(len(cases), 9)
+        self.assertEqual(sum(r.implementation == "已移植" for r in cases), 6)
+        with (ROOT / "docs/regions.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        modes = [("rust", "mski", 8), ("rust", "mski", 16), ("reference", "mski", 8)]
+        expected = {(c, w, k, b, i) for c, (w, k, b), i in product(("heic", "avif"), modes, range(36))}
+        expected.update((c, "rust", k, b, 0)
+                        for c, k, b in product(("heic", "avif"), ("mono", "420"), (8, 10, 12)))
+        self.assertEqual(len(rows), 228)
+        self.assertEqual({(r["codec"], r["writer"], r["mask_kind"], int(r["mask_bits"]), int(r["mode"]))
+                          for r in rows}, expected)
+        for field, total in (("regions", 2052), ("items", 456), ("masks", 684), ("luma_samples", 634368)):
+            self.assertEqual(sum(int(r[field]) for r in rows), total)
+        for r in rows:
+            for col in ("raw_geometry", "mask_samples", "pixel_map", "libheif_mode"):
+                self.assertEqual(r[col], "exact")
+            odd = int(r["mode"]) % 2 == 1
+            self.assertEqual(r["mask_api"], "native-y-after-3003" if r["mask_kind"] == "420" else "direct")
+            self.assertEqual(r["default_vs_libheif"], "quarter-turn" if odd else "same")
+            self.assertEqual(r["pixel_y"], r["libheif_y"])
+            self.assertEqual(r["pixel_x"] != r["libheif_x"], odd)
+
     def test_album_depth_representation_and_camera(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("多图与主图选择", "深度图", "相机模型", "动画独立封面", "序列编码", "元数据轨道", "轨道引用"):

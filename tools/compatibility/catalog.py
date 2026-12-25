@@ -111,6 +111,24 @@ AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs cra
 HEIC_TRACK = "docs/heic-reorder.zh-CN.md docs/heic-reorder.csv benchmarks/heic-public/reorder.py benchmarks/heic-public/test_reorder.py crates/heif-core/src/sequence/composition.rs crates/heif-heic/tests/sequence/reorder.rs docs/heic-seek.zh-CN.md docs/heic-seek.csv docs/heic-seek-aux.csv benchmarks/heic-public/seek-samples.csv benchmarks/heic-public/seek.py benchmarks/heic-public/seek.rs benchmarks/heic-public/seek_aux.py benchmarks/heic-public/test_seek.py crates/heif-core/src/sequence/hevc/groups.rs crates/heif-heic/tests/sequence/seek.rs docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
 HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
 TIMELINE = "docs/sequence-timeline.zh-CN.md docs/sequence-timeline.csv benchmarks/sequence/timeline.py benchmarks/sequence/timeline.rs"
+REGION_ITEMS = "crates/heif-core/src/item/regions.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/src/item/index.rs crates/native/rgba.rs crates/heif-core/tests/pair/regions.rs benchmarks/sequence/regions.inc benchmarks/sequence/regions.rs benchmarks/sequence/regions.py docs/regions.csv docs/regions.zh-CN.md"
+relate("image_handle_get_number_of_region_items image_handle_get_list_of_region_item_ids context_get_region_item "
+       "region_item_get_id region_item_get_reference_size region_item_get_number_of_regions "
+       "region_item_get_list_of_regions region_get_type region_item_release region_release region_release_many",
+       "ImageIndex::region_item_ids 按关联枚举，region_item 按 ID 返回 RegionItem 及有序 Region 列表。由 Rust 自动释放", REGION_ITEMS)
+relate("region_get_point region_get_rectangle region_get_ellipse region_get_polygon_num_points "
+       "region_get_polygon_points region_get_polyline_num_points region_get_polyline_points",
+       "Region 直接保存带符号坐标、无符号尺寸及多边形或折线顶点，顶点数由 Vec 给出", REGION_ITEMS)
+relate("region_get_point_transformed region_get_rectangle_transformed region_get_ellipse_transformed "
+       "region_get_polygon_points_transformed region_get_polyline_points_transformed",
+       "ImageIndex::region_transform 按像素映射 point 和有向 extent。libheif_region_transform 复现原版四分之一圈横坐标差异", REGION_ITEMS)
+relate("region_get_referenced_mask_ID region_get_inline_mask_data_len region_get_inline_mask_data region_get_mask_image",
+       "Region 保留内联字节及引用 ID。decode_region_mask 读二值、mski 或同编码 Y，原版 6 项颜色转换失败改对照原生 Y", REGION_ITEMS)
+relate("image_handle_add_region_item region_item_add_region_point region_item_add_region_rectangle "
+       "region_item_add_region_ellipse region_item_add_region_polygon region_item_add_region_polyline",
+       "RegionWriter::add_regions 给静图添加含五类几何的 RegionItem，保留原图 ID 和码流", REGION_ITEMS)
+relate("region_item_add_region_referenced_mask region_item_add_region_inline_mask_data region_item_add_region_inline_mask",
+       "RegionWriter::add_mask 与 add_regions 写入有序 mask 引用。Region::inline_mask 取高位并按声明尺寸裁剪或补零", REGION_ITEMS)
 ALBUM = "docs/sequence-depth.zh-CN.md docs/sequence-depth.csv docs/sequence-depth-public.csv benchmarks/sequence/album.py benchmarks/sequence/album.rs benchmarks/sequence/album.inc crates/heif-core/src/depth.rs crates/heif-core/src/depth/sei.rs crates/heif-core/src/item/index.rs crates/heif-core/src/pair.rs crates/heif-core/src/pair/collection.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/movie.rs crates/heif-pixels/src/lib.rs crates/heif-core/tests/depth.rs crates/heif-core/tests/pair/relationships.rs crates/heif-core/tests/sequence_writer.rs"
 DYNAMIC = "docs/sequence-dynamic.zh-CN.md docs/sequence-dynamic.csv docs/sequence-dynamic-public.csv benchmarks/sequence/dynamic_public.py benchmarks/sequence/dynamic.py benchmarks/sequence/dynamic.rs benchmarks/sequence/reference.cc crates/heif-core/src/sequence/mixed.rs crates/heif-core/src/sequence/composition.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/heif-sequence/src/lib.rs crates/heif-sequence/tests/switch.rs crates/native/sequence_encode_tests.rs"
 MULTITRACK = "docs/sequence-tracks.zh-CN.md docs/sequence-tracks.csv benchmarks/sequence/tracks.py benchmarks/sequence/tracks.rs benchmarks/sequence/tracks.inc crates/heif-core/src/sequence/movie.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode_tests.rs"

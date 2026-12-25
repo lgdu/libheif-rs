@@ -627,7 +627,19 @@ to choose its own 8-, 10- or 12-bit precision. The owned result reports
 `decode_planar_with_native_alpha_into` returns two native layouts and a flag.
 The existing single-layout reuse API adjusts coverage to the color depth.
 
-#### Choosing RGBA precision
+### Regions and masks
+
+Use `ImageIndex::region_item_ids(image_id)` and `region_item(id)` to read
+points, rectangles, ellipses, polygons, polylines and masks. Map reference
+coordinates with `region_transform`. Use `libheif_region_transform` to
+reproduce libheif 1.23.7's quarter-turn X coordinate behavior. Both return
+signed extents. `decode_region_mask` in either codec crate extracts the
+native plane without resizing it to the region.
+
+`RegionWriter` adds annotations and masks to self-contained still files
+without re-encoding their images. See the [228 comparisons and examples](docs/regions.zh-CN.md).
+
+### Choosing RGBA precision
 
 HEIC and AVIF default to `AlphaPrecision::Preserve`. In wide RGBA all channels
 use the greatest of 10, the color depth and the stored alpha depth. Read
@@ -1048,6 +1060,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[区域与蒙版](docs/regions.zh-CN.md)覆盖五种几何、二值内联及引用蒙版。按像素映射坐标，也可选择 libheif 1.23.7 兼容计算。
 
 [多张静图与动画共存、深度标定和距离换算](docs/sequence-depth.zh-CN.md)覆盖 144 份双向互读文件。两端核对 432 张可见静图、288 张深度图和 864 帧动画。另用独立公式验证 2,160 个采样点。原版可读取动画标定的原始字节，载荷解释为本项目扩展。
 

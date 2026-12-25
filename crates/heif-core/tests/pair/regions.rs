@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::{compare_item, single};
+use heif_core::{
+    GridTransform::*, ImageIndex, MaskImage, Region, RegionItem, RegionWriter,
+    mux_image_with_transforms, mux_images,
+};
+
+fn group(regions: Vec<Region>) -> RegionItem {
+    RegionItem {
+        reference_size: (32, 16),
+        regions,
+    }
+}
+
+#[test]
+fn ordered_masks_shared_annotations_and_reopen() {
+    for av1 in [true, false] {
+        let f = single(av1, 1, 64, 64);
+        let second = single(av1, 1, 128, 64);
+        let src = mux_images(&[&f, &second, &f], 1).unwrap();
+        let mut w = RegionWriter::new(&src).unwrap();
+        let mask = MaskImage {
+            width: 3,
+            height: 2,
+            bits: 16,
+            bytes: (0..12).collect(),
+        };
+        let id = w.add_mask(mask.clone()).unwrap();
+        let a = w
+            .add_regions(
+                &[1, 2],
+                &group(vec![
+                    Region::ReferencedMask {
+                        origin: (0, -3),
+                        size: (0, 9),
+                        item_id: id,
+                    },
+                    Region::Point((4, 7)),
+                    Region::ReferencedMask {
+                        origin: (1, 2),
+                        size: (0, 0),
+                        item_id: 3,
+                    },
+                    Region::ReferencedMask {
+                        origin: (20, 30),
+                        size: (10, 0),
+                        item_id: id,
+                    },
+                ]),
+            )
+            .unwrap();
+        let data = w.write().unwrap();
+        let mut edit = RegionWriter::new(&data).unwrap();
+        let extra = group(vec![Region::Point((-32768, 32767))]);
+        let b = edit.add_regions(&[1], &extra).unwrap();
+        let data = edit.write().unwrap();
+        let index = ImageIndex::parse(&data).unwrap();
+        assert_eq!(
+            index.top_level_images().map(|i| i.id).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        compare_item(&index, 1, &f);
+        compare_item(&index, 2, &second);
+        assert_eq!(index.region_item_ids(1).collect::<Vec<_>>(), [a, b]);
+        assert_eq!(index.region_item_ids(2).collect::<Vec<_>>(), [a]);
+        assert_eq!(index.region_item(b).unwrap(), extra);
+        let r = index.region_item(a).unwrap().regions;
+        assert_eq!(index.region_mask(&r[0]).unwrap(), mask);
+        assert!(matches!(r[0], Region::ReferencedMask { size: (3, 9), .. }));
+        assert!(matches!(
+            r[2],
+            Region::ReferencedMask {
+                size: (64, 64),
+                item_id: 3,
+                ..
+            }
+        ));
+        assert!(matches!(r[3], Region::ReferencedMask { size: (10, 2), .. }));
+        assert!(index.region_mask(&r[2]).is_err());
+        assert_eq!(
+            index.region_transform(2, (32, 16)).unwrap().point((7, 3)),
+            (28., 12.)
+        );
+    }
+}
+
+#[test]
+fn transformed_points_follow_pixels_in_property_order() {
+    let src = single(true, 1, 64, 48);
+    let crop = Crop {
+        left: 4,
+        top: 6,
+        width: 40,
+        height: 38,
+    };
+    for (ops, p, legacy) in [
+        ([crop, Rotate(1), Mirror(1)], (31., 29.), (22., 29.)),
+        ([Mirror(1), Rotate(1), crop], (8., 8.), (17., 8.)),
+    ] {
+        let bytes = mux_image_with_transforms(&src, None, false, &ops).unwrap();
+        let index = ImageIndex::parse(&bytes).unwrap();
+        let t = index.region_transform(1, (32, 16)).unwrap();
+        assert_eq!(t.point((7, 4)), p);
+        assert_eq!(
+            index
+                .libheif_region_transform(1, (32, 16))
+                .unwrap()
+                .point((7, 4)),
+            legacy
+        );
+        assert!(index.region_transform(1, (0, 1)).is_err());
+    }
+}
+
+#[test]
+fn inline_msb_no_row_padding_and_invalid_inputs() {
+    let mask = MaskImage {
+        width: 3,
+        height: 2,
+        bits: 8,
+        bytes: vec![127, 128, 255, 254, 0, 128],
+    };
+    let packed = Region::inline_mask((1, -1), (5, 3), &mask).unwrap();
+    assert_eq!(
+        packed,
+        Region::InlineMask {
+            origin: (1, -1),
+            size: (5, 3),
+            data: vec![0x65, 0]
+        }
+    );
+    assert_eq!(
+        packed.expand_inline_mask().unwrap().bytes,
+        [0, 255, 255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        Region::inline_mask((0, 0), (2, 1), &mask)
+            .unwrap()
+            .expand_inline_mask()
+            .unwrap()
+            .bytes,
+        [0, 255]
+    );
+    let src = single(false, 1, 64, 64);
+    let mut writer = RegionWriter::new(&src).unwrap();
+    for invalid in [
+        vec![],
+        vec![Region::Point((2, 3)); 256],
+        vec![Region::Polygon(vec![(1, 2); 2])],
+        vec![Region::Polyline(vec![(1, 2)])],
+        vec![Region::InlineMask {
+            origin: (0, 0),
+            size: (9, 1),
+            data: vec![1],
+        }],
+        vec![Region::ReferencedMask {
+            origin: (0, 0),
+            size: (1, 1),
+            item_id: 1,
+        }],
+        vec![Region::ReferencedMask {
+            origin: (0, 0),
+            size: (1, 1),
+            item_id: 2,
+        }],
+    ] {
+        assert!(writer.add_regions(&[1], &group(invalid)).is_err())
+    }
+    let mut item = group(vec![
+        packed,
+        Region::Ellipse {
+            center: (-32769, 70000),
+            radii: (1, 70001),
+        },
+    ]);
+    item.reference_size = (70000, 80000);
+    assert_eq!(writer.add_regions(&[1], &item).unwrap(), 2);
+    let output = writer.write().unwrap();
+    assert_eq!(
+        ImageIndex::parse(&output).unwrap().region_item(2).unwrap(),
+        item
+    );
+}
+
+// Equivalent data and geometry assertions from libheif v1.23.7 tests/region.cc.
+// The Rust API uses typed vectors instead of pointer/count arguments.
+#[test]
+fn upstream_geometry_and_empty_file() {
+    use Region::*;
+    let file = single(true, 1, 1280, 1024);
+    assert_eq!(
+        ImageIndex::parse(&file).unwrap().region_item_ids(1).count(),
+        0
+    );
+    let mut writer = RegionWriter::new(&file).unwrap();
+    let groups = [
+        vec![
+            Point((100, 200)),
+            Rectangle {
+                origin: (150, 250),
+                size: (30, 50),
+            },
+            Polyline(vec![(10, 20), (15, 20), (15, 50)]),
+        ],
+        vec![
+            Ellipse {
+                center: (350, 450),
+                radii: (60, 80),
+            },
+            Point((360, 460)),
+            Rectangle {
+                origin: (370, 420),
+                size: (10, 16),
+            },
+            Polygon(vec![(100, 120), (115, 120), (125, 150)]),
+        ],
+    ]
+    .map(|regions| RegionItem {
+        reference_size: (1280, 1024),
+        regions,
+    });
+    for item in &groups {
+        writer.add_regions(&[1], item).unwrap();
+    }
+    let out = writer.write().unwrap();
+    let idx = ImageIndex::parse(&out).unwrap();
+    assert_eq!(idx.region_item_ids(1).take(1).collect::<Vec<_>>(), [2]);
+    assert_eq!(idx.region_item_ids(1).collect::<Vec<_>>(), [2, 3]);
+    for (id, expected) in [2, 3].into_iter().zip(groups) {
+        assert_eq!(idx.region_item(id).unwrap(), expected)
+    }
+}
+
+#[test]
+fn upstream_referenced_mask() {
+    let file = single(false, 1, 1280, 1024);
+    let mut w = RegionWriter::new(&file).unwrap();
+    let mut m = MaskImage {
+        width: 128,
+        height: 64,
+        bits: 8,
+        bytes: vec![0; 8192],
+    };
+    m.bytes[0] = 255;
+    m.bytes[8191] = 254;
+    let id = w.add_mask(m.clone()).unwrap();
+    let r = group(vec![Region::ReferencedMask {
+        origin: (200, 140),
+        size: (128, 64),
+        item_id: id,
+    }]);
+    let id = w.add_regions(&[1], &r).unwrap();
+    let data = w.write().unwrap();
+    let idx = ImageIndex::parse(&data).unwrap();
+    let read = idx.region_item(id).unwrap();
+    assert_eq!(read, r);
+    assert_eq!(idx.region_mask(&read.regions[0]).unwrap(), m);
+}
+
+#[test]
+fn upstream_inline_data_image_and_following_regions() {
+    use Region::*;
+    let mut data = vec![0; 24];
+    for (i, b) in [(0, 128), (2, 127), (10, 62), (18, 29), (23, 1)] {
+        data[i] = b
+    }
+    let mut image = MaskImage {
+        width: 64,
+        height: 3,
+        bits: 8,
+        bytes: vec![0; 192],
+    };
+    image.bytes[0] = 130;
+    image.bytes[17..24].fill(129);
+    image.bytes[82..87].fill(134);
+    for i in [147, 148, 149, 151, 191] {
+        image.bytes[i] = 129
+    }
+    let m = InlineMask {
+        origin: (20, 50),
+        size: (64, 3),
+        data,
+    };
+    let from_image = Region::inline_mask((20, 50), (64, 3), &image).unwrap();
+    assert_eq!(from_image, m);
+    let file = single(false, 1, 1280, 1024);
+    let mut writer = RegionWriter::new(&file).unwrap();
+    let a = group(vec![
+        m.clone(),
+        Rectangle {
+            origin: (370, 420),
+            size: (10, 16),
+        },
+        Point((11, 22)),
+        from_image,
+    ]);
+    let id = writer.add_regions(&[1], &a).unwrap();
+    let data = writer.write().unwrap();
+    let index = ImageIndex::parse(&data).unwrap();
+    let result = index.region_item(id).unwrap();
+    assert_eq!(a, result);
+    for b in &mut image.bytes {
+        *b = if *b == 0 { 0 } else { 255 }
+    }
+    assert_eq!(index.region_mask(&result.regions[0]).unwrap(), image);
+    let mut big = MaskImage {
+        width: 64,
+        height: 64,
+        bits: 8,
+        bytes: vec![0; 4096],
+    };
+    for i in [0, 7, 64, 10, 128] {
+        big.bytes[i] = 128
+    }
+    assert_eq!(
+        Region::inline_mask((20, 50), (8, 2), &big).unwrap(),
+        InlineMask {
+            origin: (20, 50),
+            size: (8, 2),
+            data: vec![129, 128]
+        }
+    );
+}
+
+#[test]
+fn upstream_invalid_lengths_do_not_advance_ids() {
+    use Region::*;
+    let file = single(true, 1, 1280, 1024);
+    let mut w = RegionWriter::new(&file).unwrap();
+    let mask = |size, data| InlineMask {
+        origin: (20, 50),
+        size,
+        data,
+    };
+    for (size, len) in [
+        ((64, 3), 1),
+        ((64, 3), 23),
+        ((0, 3), 24),
+        ((64, 0), 24),
+        ((64, 3), 32),
+    ] {
+        assert!(
+            w.add_regions(&[1], &group(vec![mask(size, vec![0; len])]))
+                .is_err()
+        );
+    }
+    for len in 0..3 {
+        assert!(
+            w.add_regions(&[1], &group(vec![Polygon(vec![(1, 1); len])]))
+                .is_err()
+        );
+        if len < 2 {
+            assert!(
+                w.add_regions(&[1], &group(vec![Polyline(vec![(1, 1); len])]))
+                    .is_err()
+            );
+        }
+    }
+    let mut data = vec![0; 24];
+    data[0] = 128;
+    data[23] = 1;
+    let r = group(vec![
+        mask((64, 3), data),
+        mask((64, 3), vec![170; 24]),
+        Point((5, 7)),
+    ]);
+    assert_eq!(w.add_regions(&[1], &r).unwrap(), 2);
+    let bytes = w.write().unwrap();
+    let read = ImageIndex::parse(&bytes).unwrap().region_item(2).unwrap();
+    assert_eq!(read, r);
+    let p = read.regions[0].expand_inline_mask().unwrap().bytes;
+    assert_eq!((p[0], p[1], p[190], p[191]), (255, 0, 0, 255));
+}
+
+#[test]
+fn raw_mask_applies_only_its_own_rotation() {
+    let photo = single(true, 1, 64, 64);
+    let file = mux_image_with_transforms(&photo, None, false, &[Rotate(1)]).unwrap();
+    let mut w = RegionWriter::new(&file).unwrap();
+    let m = MaskImage {
+        width: 3,
+        height: 2,
+        bits: 8,
+        bytes: vec![1, 2, 3, 4, 5, 6],
+    };
+    let id = w.add_mask(m.clone()).unwrap();
+    w.add_regions(
+        &[1],
+        &group(vec![Region::ReferencedMask {
+            origin: (0, 0),
+            size: (0, 0),
+            item_id: id,
+        }]),
+    )
+    .unwrap();
+    let mut bytes = w.write().unwrap();
+    assert_eq!(
+        ImageIndex::parse(&bytes).unwrap().mask_image(id).unwrap(),
+        m
+    );
+    // Replace only the mask's optional pixi association with the photo's irot.
+    let first = bytes.windows(4).position(|w| w == b"ipma").unwrap() + 12;
+    let second = first + 3 + usize::from(bytes[first + 2]);
+    assert_eq!(bytes[second..second + 3], [0, 2, 3]);
+    bytes[second + 5] = bytes[second - 1];
+    let mask = ImageIndex::parse(&bytes).unwrap().mask_image(id).unwrap();
+    assert_eq!((mask.width, mask.height), (2, 3));
+    assert_eq!(mask.bytes, [3, 6, 2, 5, 1, 4]);
+    let depth = bytes.windows(4).position(|w| w == b"mskC").unwrap() + 8;
+    bytes[depth] = 16;
+    assert!(ImageIndex::parse(&bytes).unwrap().mask_image(id).is_err());
+}

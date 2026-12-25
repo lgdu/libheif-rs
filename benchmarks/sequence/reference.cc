@@ -183,6 +183,7 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
 #include "auxiliary.inc"
 #include "tracks.inc"
 #include "album.inc"
+#include "regions.inc"
 
 int main(int argc, char** argv) try {
     if (argc != 5 && argc != 7 && argc != 8 && argc != 9 && argc != 11 && argc != 13)
@@ -195,7 +196,11 @@ int main(int argc, char** argv) try {
         bool av1 = std::string(argv[2]) == "avif";
         int depth = std::stoi(argv[4]);
         bool alpha = argc > 5 && std::stoi(argv[5]);
-        if (argc == 5 && std::string(argv[1]) == "public-depth")
+        if (argc == 7 && std::string(argv[1]) == "regions-write")
+            write_regions(ctx.get(),av1,argv[3],std::stoi(argv[5]));
+        else if (argc == 7 && std::string(argv[1]) == "regions-read")
+            read_regions(ctx.get(),argv[3]);
+        else if (argc == 5 && std::string(argv[1]) == "public-depth")
             public_depth(ctx.get(),av1,argv[3]);
         else if (argc == 9 && std::string(argv[1]) == "album-write")
             album_write(ctx.get(),av1,argv[3],depth,std::stoi(argv[5]));

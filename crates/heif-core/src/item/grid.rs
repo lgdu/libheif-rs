@@ -8,6 +8,7 @@ use crate::BoxView;
 
 mod aperture;
 pub use aperture::grid_crop;
+pub(super) use aperture::region_crop;
 
 /// An independently coded image or a one-level grid of coded tiles.
 /// For nested grids and identity images use [`crate::DerivedImage`].

@@ -15,6 +15,8 @@ mod graphs;
 mod grid;
 #[path = "pair/overlay.rs"]
 mod overlay;
+#[path = "pair/regions.rs"]
+mod regions;
 #[path = "pair/relationships.rs"]
 mod relationships;
 #[path = "pair/transforms.rs"]

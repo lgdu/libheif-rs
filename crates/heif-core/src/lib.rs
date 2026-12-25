@@ -27,6 +27,7 @@ pub use depth::{
     StereoCalibration,
 };
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
+pub use item::regions::{MaskImage, Region, RegionItem, RegionTransform, RegionWriter};
 pub use item::{
     AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedAppleGainMap,
     DerivedImage, DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap,

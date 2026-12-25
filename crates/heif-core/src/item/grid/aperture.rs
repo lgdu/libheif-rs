@@ -41,7 +41,13 @@ impl Fraction {
     }
 }
 
-fn axis(frame: u32, size: Fraction, offset: Fraction, vertical: bool) -> Result<(u32, u32)> {
+fn axis(
+    frame: u32,
+    size: Fraction,
+    offset: Fraction,
+    vertical: bool,
+    clip: bool,
+) -> Result<(i64, u32)> {
     if frame == 0 || frame > 1 << 31 || size.round() <= 0 {
         return Err(Error::Invalid("clap dimensions"));
     }
@@ -55,6 +61,9 @@ fn axis(frame: u32, size: Fraction, offset: Fraction, vertical: bool) -> Result<
     } else {
         origin.0 / origin.1
     };
+    if !clip {
+        return Ok((first, size.round() as u32));
+    }
     let last = span
         .add(Fraction(first, 1))
         .round()
@@ -63,7 +72,7 @@ fn axis(frame: u32, size: Fraction, offset: Fraction, vertical: bool) -> Result<
     if last < first {
         return Err(Error::Invalid("clap outside image"));
     }
-    Ok((first as u32, (last - first + 1) as u32))
+    Ok((first, (last - first + 1) as u32))
 }
 
 /// Resolve a 32-byte `clap` payload to (left, top, width, height) in pixels.
@@ -71,13 +80,25 @@ fn axis(frame: u32, size: Fraction, offset: Fraction, vertical: bool) -> Result<
 /// order. Offsets are signed relative to the image centre. Intersect the
 /// result with the image bounds and reject an empty intersection.
 pub fn grid_crop(width: u32, height: u32, clap: &[u8]) -> Result<(u32, u32, u32, u32)> {
+    let (left, top, w, h) = region_crop(width, height, clap, true)?;
+    Ok((left as u32, top as u32, w, h))
+}
+
+// The libheif region API uses the unclipped origin and rounded nominal size,
+// whereas decoded pixels use the intersection with the image.
+pub(in crate::item) fn region_crop(
+    width: u32,
+    height: u32,
+    clap: &[u8],
+    clip: bool,
+) -> Result<(i64, i64, u32, u32)> {
     if clap.len() != 32 {
         return Err(Error::Invalid("clap size"));
     }
     let word = |i: usize| u32::from_be_bytes(clap[i..i + 4].try_into().unwrap());
     let size = |i| Fraction::read(i64::from(word(i)), i64::from(word(i + 4)));
     let offset = |i| Fraction::read(i64::from(word(i) as i32), i64::from(word(i + 4)));
-    let (left, w) = axis(width, size(0)?, offset(16)?, false)?;
-    let (top, h) = axis(height, size(8)?, offset(24)?, true)?;
+    let (left, w) = axis(width, size(0)?, offset(16)?, false, clip)?;
+    let (top, h) = axis(height, size(8)?, offset(24)?, true, clip)?;
     Ok((left, top, w, h))
 }

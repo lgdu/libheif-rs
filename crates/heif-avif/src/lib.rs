@@ -128,9 +128,9 @@ pub use rgba::{
     decode_item_wide_rgba, decode_item_wide_rgba_with_precision, decode_planar_with_alpha,
     decode_planar_with_alpha_and_threads, decode_planar_with_alpha_into,
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
-    decode_planar_with_native_alpha_into_and_threads, decode_rgba, decode_rgba_with_precision,
-    decode_rgba_with_threads, decode_rgba_with_threads_and_precision, decode_wide_rgba,
-    decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
+    decode_planar_with_native_alpha_into_and_threads, decode_region_mask, decode_rgba,
+    decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
+    decode_wide_rgba, decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
     decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
     with_decoded_alpha_planes_with_threads,
 };

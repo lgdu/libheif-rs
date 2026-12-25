@@ -197,7 +197,7 @@
 编码器参数,kvazaar,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L130
 编码器参数,kvazaar,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L143
 构建配置,libheif/CMakeLists.txt,ENABLE_EXPERIMENTAL_FEATURES,默认 OFF Compile experimental features and install headers with unstable API,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,libheif/CMakeLists.txt#L207
-编码器参数,mask,interleave,"type=string / default_value=""planar"" / has_default=true",未实现,未验证,未提供同名参数,,P10,libheif/plugins/encoder_mask.cc#L63
+编码器参数,mask,interleave,"type=string / default_value=""planar"" / has_default=true",部分实现,局部验证,MaskImage 使用连续单平面，对齐 planar 默认布局，未开放字符串配置,crates/heif-core/src/item/regions.rs crates/heif-core/src/item/regions/transform.rs crates/heif-core/src/item/regions/write.rs crates/heif-core/src/item/index.rs crates/native/rgba.rs crates/heif-core/tests/pair/regions.rs benchmarks/sequence/regions.inc benchmarks/sequence/regions.rs benchmarks/sequence/regions.py docs/regions.csv docs/regions.zh-CN.md,P10,libheif/plugins/encoder_mask.cc#L63
 编码器参数,openjpeg,chroma,"type=string / has_default=false / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjpeg.cc#L101
 编码器参数,openjph,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L141
 编码器参数,openjph,chroma,"type=string / default_value=""444"" / has_default=true / valid_values=""420"", ""422"", ""444"", nullptr",未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_openjph.cc#L149

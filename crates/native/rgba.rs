@@ -89,6 +89,40 @@ pub(super) fn check_opaque<'a>(
     Ok(item)
 }
 
+/// Decode an inline, raw or same-codec referenced mask at the mask's own
+/// displayed dimensions. Preserve native Y sample values without rescaling
+/// to the annotated rectangle. Planar RGB has no Y mask channel.
+pub fn decode_region_mask(
+    data: &[u8],
+    region: &heif_core::Region,
+) -> Result<heif_core::MaskImage, DecodeError> {
+    use heif_core::{MaskImage, Region};
+    check_brand(data)?;
+    let index = ImageIndex::parse(data).map_err(DecodeError::Container)?;
+    if let Region::ReferencedMask { item_id, .. } = region {
+        let info = index
+            .item(*item_id)
+            .filter(|i| i.is_mask)
+            .ok_or(DecodeError::Invalid("mask reference"))?;
+        if &info.kind != b"mski" {
+            let mut plane = crate::decode_item_planar(data, *item_id)?;
+            if plane.format.chroma_id() != 0 && plane.source_color.matrix == 0 {
+                return Err(DecodeError::Unsupported("RGB region mask"));
+            }
+            plane.bytes.truncate(
+                plane.width as usize * plane.height as usize * plane.format.bytes_per_sample(),
+            );
+            return Ok(MaskImage {
+                width: plane.width,
+                height: plane.height,
+                bits: plane.format.bit_depth(),
+                bytes: plane.bytes,
+            });
+        }
+    }
+    index.region_mask(region).map_err(DecodeError::Container)
+}
+
 /// Decode the depth image attached to `master_id` at its own dimensions and
 /// native sample depth. Only the depth image is decoded, applying its own
 /// aperture, rotation and mirror in property order. All stored planes are

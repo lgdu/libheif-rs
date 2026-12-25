@@ -328,15 +328,15 @@ Catch2,pngdecode,Palette with tRNS alpha entries,随附工具与集成 / BUILD_T
 Catch2,read_color_profile_properties,reading a file does not add color profile properties,NCLX 读取与 ICC 配置 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P9,tests/read_color_profile_properties.cc#L41
 Catch2,read_color_profile_properties,setting an item profile does not add a property,NCLX 读取与 ICC 配置 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P9,tests/read_color_profile_properties.cc#L59
 Catch2,read_color_profile_properties,encoding writes an explicit color profile property,NCLX 读取与 ICC 配置 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY) / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P9,tests/read_color_profile_properties.cc#L88
-Catch2,region,no regions,区域几何和蒙版 / BUILD_TESTING / 含 SKIP,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L37
-Catch2,region,create regions,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L51
-Catch2,region,create mask region,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L233
-Catch2,region,create inline mask region from data,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L358
-Catch2,region,inline mask region followed by another region,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L453
-Catch2,region,create inline mask region from image,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L582
-Catch2,region,inline mask region from oversized image is cropped,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L720
-Catch2,region,inline mask region data length must match region geometry,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L803
-Catch2,region,polygon and polyline point arguments are validated,区域几何和蒙版 / BUILD_TESTING,未移植,未在 Rust 运行,待映射原始断言,,P10,tests/region.cc#L979
+Catch2,region,no regions,区域几何和蒙版 / BUILD_TESTING / 含 SKIP,部分移植,局部验证,无 rgan 时枚举为空，另用本项目的 AVIF 验证，未使用上游未压缩文件,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L37
+Catch2,region,create regions,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,保留两组区域、首项枚举、五种坐标、顶点数及顺序,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L51
+Catch2,region,create mask region,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,引用 128×64 灰度图，核对原点、尺寸、ID 和全部样本,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L233
+Catch2,region,create inline mask region from data,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,内联 64×3 位图保留 24 字节及首尾像素,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L358
+Catch2,region,inline mask region followed by another region,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,读取内联位流后的矩形与点，核对偏移及几何,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L453
+Catch2,region,create inline mask region from image,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,从 8 位图取最高位，核对打包结果及展开平面,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L582
+Catch2,region,inline mask region from oversized image is cropped,区域几何和蒙版 / BUILD_TESTING,已移植,已验证,64×64 输入只保留左上角 8×2，逐字节核对 81 80,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L720
+Catch2,region,inline mask region data length must match region geometry,区域几何和蒙版 / BUILD_TESTING,部分移植,局部验证,覆盖零尺寸、短数据、超长数据、正确长度及后续区域。Rust 没有空指针参数,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L803
+Catch2,region,polygon and polyline point arguments are validated,区域几何和蒙版 / BUILD_TESTING,部分移植,局部验证,拒绝过短的多边形与折线。Rust 切片无负长度和空指针，未验证 C 错误子码,crates/heif-core/tests/pair/regions.rs docs/regions.zh-CN.md,P10,tests/region.cc#L979
 Catch2,rotate_planes,rotate_ccw moves every sample where the rotation puts it,旋转 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),已移植,已验证,逐位置核对原版的 8 种尺寸、3 种旋转、8 和 16 位存储的全部 48 种组合,crates/native/transform.rs,P8,tests/rotate_planes.cc#L101
 Catch2,scale_plane_checks,scale_nearest_neighbor rejects a duplicate color channel,缩放 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/scale_plane_checks.cc#L51
 Catch2,scale_plane_checks,scale_nearest_neighbor rejects an Alpha plane whose size differs from the color planes,缩放 / BUILD_TESTING AND NOT (WITH_REDUCED_VISIBILITY),未移植,未在 Rust 运行,待映射原始断言,,P6,tests/scale_plane_checks.cc#L69
