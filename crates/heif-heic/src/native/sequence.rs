@@ -61,6 +61,26 @@ impl Decoder<'_> {
         Err(DecodeError::Limit)
     }
 
+    // A codec may suppress a non-output picture itself or return it in
+    // POC order. Drop only explicitly marked sample tags, never an
+    // unexpected visible picture. The queue guard releases each peek.
+    fn visible(&mut self, track: &HeicTrack<'_>) -> Result<Option<Picture>, DecodeError> {
+        while let Some(pic) = self.pump()? {
+            // SAFETY: pump returned a live peek and the queue is untouched.
+            let tag = unsafe { de265_get_image_PTS(pic) };
+            if !usize::try_from(tag)
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|i| track.samples().get(i))
+                .is_some_and(|s| s.duration == 0)
+            {
+                return Ok(Some(pic));
+            }
+            drop(Queued(self));
+        }
+        Ok(None)
+    }
+
     pub(crate) fn receive<T>(
         &mut self,
         track: &HeicTrack<'_>,
@@ -68,7 +88,7 @@ impl Decoder<'_> {
         format: Format,
         consume: fn(&Borrowed<'_, '_>) -> Result<T, DecodeError>,
     ) -> Result<Option<T>, DecodeError> {
-        let Some(pic) = self.pump()? else {
+        let Some(pic) = self.visible(track)? else {
             return Ok(None);
         };
         let queued = Queued(self);
@@ -98,8 +118,8 @@ impl Decoder<'_> {
         consume(&picture).map(Some)
     }
 
-    pub(crate) fn check_end(&mut self) -> Result<(), DecodeError> {
-        if self.pump()?.is_some() {
+    pub(crate) fn check_end(&mut self, track: &HeicTrack<'_>) -> Result<(), DecodeError> {
+        if self.visible(track)?.is_some() {
             let _queued = Queued(self);
             return Err(DecodeError::Invalid("extra HEVC output picture"));
         }

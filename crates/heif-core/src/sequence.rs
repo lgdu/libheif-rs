@@ -39,7 +39,7 @@ pub struct SequenceSample<'a> {
     pub dts: u64,
     pub decode_duration: u32,
     /// Display time relative to the first visible composition time. For
-    /// decode-only preroll both this field and duration are zero.
+    /// a decode-only sample both this field and duration are zero.
     pub pts: u64,
     pub duration: u32,
     pub is_sync: bool,
@@ -231,7 +231,10 @@ impl<'a, E> VisualTrack<'a, E> {
             return None;
         }
         let rank = self.composition.partition(&self.samples, |s| s.pts <= pts);
-        Some(self.composition.physical(rank.checked_sub(1)?))
+        Some(
+            self.composition
+                .physical(self.composition.slot(rank.checked_sub(1)?)),
+        )
     }
 
     /// Original media composition time (DTS + ctts), before normalization
@@ -242,10 +245,24 @@ impl<'a, E> VisualTrack<'a, E> {
     }
 
     /// Map a physical sample to its position in decoder output order,
-    /// including any decode-only prefix. Independent of the edit list.
+    /// including decode-only slots. Independent of the edit list.
     pub fn output_index(&self, sample: usize) -> Option<usize> {
         self.samples.get(sample)?;
         Some(self.composition.rank(sample))
+    }
+
+    /// Visible frame index within the current description run, before edits.
+    /// Decode-only samples do not have a frame index.
+    pub fn run_frame_index(&self, sample: usize) -> Option<usize> {
+        let range = self.description_range(sample)?;
+        if self.samples[sample].duration == 0 {
+            return None;
+        }
+        Some(
+            self.composition
+                .display_index(self.composition.rank(sample))
+                - self.composition.display_index(range.start),
+        )
     }
 
     /// Inverse of [Self::output_index]. Each track can have its own permutation.

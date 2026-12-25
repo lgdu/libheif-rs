@@ -1230,6 +1230,51 @@ class MatrixTests(unittest.TestCase):
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
 
+    def test_remux_packet_and_visible_frame_results(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码"):
+            self.assertIn("P10.23", features[name].gap)
+            for path in ("docs/sequence-remux.csv", "docs/sequence-remux.zh-CN.md",
+                         "benchmarks/sequence/remux.py", "benchmarks/sequence/remux.rs"):
+                self.assertIn(path, features[name].evidence.split())
+        with (ROOT / "docs/sequence-remux.csv").open() as file:
+            rows = list(csv.DictReader(file))
+        counts = {("avif", "split"): (2, 0), ("avif", "resize"): (18, 0),
+                  ("heic", "resize"): (18, 0), ("heic", "future"): (5, 1),
+                  ("heic", "holes"): (3, 3), ("heic", "resize-hidden"): (15, 3),
+                  ("heic", "C041"): (8, 1)}
+        keys = {(c, case, h, m) for c, case in counts for h in ("pict", "vide")
+                for m in ("copy", "lossless") if m == "copy" or case not in ("C041", "split")}
+        self.assertEqual(len(rows), len(keys))
+        for r in rows:
+            codec, case, handler, method = [r[k] for k in ("codec", "case", "handler", "method")]
+            keys.remove((codec, case, handler, method))
+            visible, hidden = counts[codec, case]
+            if method == "lossless":
+                hidden = 0
+            self.assertEqual((int(r["packets"]), int(r["frames"]), int(r["non_output"])),
+                             (visible+hidden, visible, hidden))
+            self.assertEqual(int(r["switches"]), 2 if case.startswith("resize") else 0)
+            self.assertEqual(int(r["edits"]), int(case == "C041"))
+            for k in ("rust_visible", "libheif_packets", "ffprobe_packets"):
+                self.assertEqual(r[k], "exact")
+            self.assertEqual(r["libheif_pixels"], "extra" if hidden else "exact")
+            self.assertEqual(int(r["libheif_frames"]), visible + hidden)
+            if not hidden or case == "C041":
+                for k in ("ffmpeg_pixels", "ffmpeg_pts", "ffmpeg_duration"):
+                    self.assertEqual(r[k], "exact")
+            else:
+                self.assertEqual(r["ffmpeg_pixels"], "dts-error" if case == "future" else "extra")
+            if handler == "pict":
+                self.assertEqual((r["gst_frames"], r["gst_pixels"]), ("0", "no-stream"))
+            else:
+                self.assertEqual(int(r["gst_frames"]), visible)
+                self.assertEqual(r["gst_pixels"], "different" if hidden and case != "C041" else "exact")
+                self.assertEqual(r["gst_duration"], "different" if hidden else "exact")
+                if not hidden:
+                    self.assertEqual(r["gst_pts"], "exact")
+        self.assertFalse(keys)
+
     def test_audio_edits_and_sample_windows(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码"):

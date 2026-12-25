@@ -233,6 +233,7 @@ pub struct SequenceWriter {
     ctts: CttsVersion,
     color: Option<Nclx>,
     durations: Vec<u32>,
+    non_output: Vec<usize>,
     picture: Vec<Chunk>,
     alpha: Vec<Chunk>,
     depth: Vec<Chunk>,
@@ -285,6 +286,7 @@ impl SequenceWriter {
             ctts: CttsVersion::default(),
             color,
             durations: Vec::new(),
+            non_output: Vec::new(),
             picture: Vec::new(),
             alpha: Vec::new(),
             depth: Vec::new(),
@@ -353,6 +355,23 @@ impl SequenceWriter {
             self.durations.resize(display + 1, 0);
         }
         self.durations[display] = duration;
+        Ok(())
+    }
+
+    /// Append an HEVC decode-only picture. It consumes one physical slot
+    /// and decode time, but contributes neither a frame nor display time.
+    /// Reserve that same slot in every auxiliary track and in display indices.
+    /// Requires signed ctts v1 and at least one visible HEVC picture.
+    pub fn push_non_output_sample(
+        &mut self,
+        bytes: &[u8],
+        decode_duration: u32,
+        sync: bool,
+    ) -> Result<()> {
+        let slot = self.picture.len();
+        self.non_output.try_reserve(1).map_err(|_| Error::Limit)?;
+        self.push_sample(bytes, decode_duration, sync)?;
+        self.non_output.push(slot);
         Ok(())
     }
 
@@ -463,7 +482,13 @@ impl SequenceWriter {
                     .ok_or(Error::Limit)?;
             }
         }
-        let media: u64 = self.durations.iter().map(|&d| u64::from(d)).sum();
+        let mut media: u64 = self.durations.iter().map(|&d| u64::from(d)).sum();
+        for &i in &self.non_output {
+            media -= u64::from(self.durations[i]);
+        }
+        if media == 0 {
+            return Err(Error::Invalid("no visible pictures"));
+        }
         let (pass, tail) = match self.edits.as_ref() {
             Some(e) => (e.duration, e.tail),
             None => (mux.movie_ticks(media, self.scale)?, None),
@@ -482,6 +507,9 @@ impl SequenceWriter {
             .flatten()
             .flat_map(|t| t.configs);
         for c in configs.clone() {
+            if !self.non_output.is_empty() && (self.ctts != CttsVersion::V1 || c.av1()) {
+                return Err(Error::Unsupported("non-output requires HEVC ctts v1"));
+            }
             if let Some((w, h)) = c.dimensions() {
                 if w == 0 || h == 0 || w > self.width || h > self.height {
                     return Err(Error::Invalid("sample dimensions"));
@@ -536,6 +564,7 @@ impl SequenceWriter {
             ctts: self.ctts,
             color: self.color,
             durations: &self.durations,
+            non_output: &self.non_output,
             edits: self.edits.as_ref(),
             repeat: length != pass,
             handler,
@@ -640,6 +669,7 @@ struct Movie<'a> {
     ctts: CttsVersion,
     color: Option<Nclx>,
     durations: &'a [u32],
+    non_output: &'a [usize],
     edits: Option<&'a SequenceEditList>,
     repeat: bool,
 }
@@ -659,7 +689,8 @@ impl Movie<'_> {
         chunks: &[Chunk],
         role: Role,
     ) -> Result<mux::Track> {
-        let (start, offsets) = composition_offsets(self.durations, chunks, self.ctts)?;
+        let (start, offsets) =
+            composition_offsets(self.durations, chunks, self.ctts, self.non_output)?;
         let mut header = mux::header(id, self.length, self.width, self.height);
         let out = &mut header;
         let repeat = self.repeat;
@@ -786,11 +817,13 @@ fn composition_offsets(
     durations: &[u32],
     chunks: &[Chunk],
     version: CttsVersion,
+    non_output: &[usize],
 ) -> Result<(u64, Vec<u32>)> {
-    if chunks
-        .iter()
-        .enumerate()
-        .all(|(i, c)| i == c.display as usize)
+    if non_output.is_empty()
+        && chunks
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == c.display as usize)
     {
         return Ok((0, Vec::new()));
     }
@@ -804,9 +837,21 @@ fn composition_offsets(
         .map_err(|_| Error::Limit)?;
     // MAX_SAMPLES * u32::MAX fits in i64. Use -1 to mark consumed indices.
     let mut end = 0i64;
-    for &duration in durations {
-        times.push(end);
-        end += i64::from(duration);
+    let mut markers = non_output.iter().copied().peekable();
+    let mut origin = 0;
+    for (i, &duration) in durations.iter().enumerate() {
+        if markers.next_if_eq(&i).is_some() {
+            if chunks[i].display as usize != i {
+                return Err(Error::Invalid("unaligned non-output slot"));
+            }
+            if end == 0 {
+                origin += i64::from(duration);
+            }
+            times.push(-2);
+        } else {
+            times.push(end + origin);
+            end += i64::from(duration);
+        }
     }
     let invalid = Error::Invalid("display index permutation");
     let mut shift = 0;
@@ -820,6 +865,11 @@ fn composition_offsets(
     for (chunk, &duration) in chunks.iter().zip(durations) {
         let slot = times.get_mut(chunk.display as usize).ok_or(invalid)?;
         let pts = std::mem::replace(slot, -1);
+        if pts == -2 {
+            offsets.push(i32::MIN as u32);
+            dts += i64::from(duration);
+            continue;
+        }
         if pts < 0 {
             return Err(invalid);
         }
@@ -837,7 +887,7 @@ fn composition_offsets(
         });
         dts += i64::from(duration);
     }
-    Ok((shift as u64, offsets))
+    Ok(((shift + origin) as u64, offsets))
 }
 
 fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) -> usize {

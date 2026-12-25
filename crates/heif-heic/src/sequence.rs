@@ -272,13 +272,17 @@ impl Stream {
                 self.restart_with_leading(track, start, end)?;
             }
             for i in start..rank {
-                self.read(track, i, end, |_| Ok(()))?;
+                if track.samples()[i].duration != 0 {
+                    self.read(track, i, end, |_| Ok(()))?;
+                }
             }
         }
         let frame = self.read(track, rank, end, |pic| Ok(pic.render(true)?.into_planar()))?;
         if track.frame_is_reverse(index)
             || track.frame_ends_edit(index)
-            || rank + 1 == range.end
+            || track.samples()[rank + 1..range.end]
+                .iter()
+                .all(|s| s.duration == 0)
             || index + 1 == track.pass_frame_count(pass.into())
         {
             // References past a clipped B picture are part of the submitted
@@ -289,7 +293,9 @@ impl Stream {
                     break;
                 }
                 if track.sample_in_output_order(i).unwrap() < end {
-                    self.read(track, i, end, |_| Ok(()))?;
+                    if track.samples()[i].duration != 0 {
+                        self.read(track, i, end, |_| Ok(()))?;
+                    }
                     remaining -= 1;
                 }
             }
@@ -297,7 +303,7 @@ impl Stream {
             if self.next_input != end || remaining != 0 {
                 return Err(DecodeError::Invalid("incomplete HEVC edit"));
             }
-            finished.check_end()?;
+            finished.check_end(track)?;
         }
         Ok(frame)
     }

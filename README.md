@@ -539,6 +539,13 @@ can move to display order without re-encoding. Use
 For players that ignore auxiliary tracks, the [alpha_playback example](crates/heif-sequence/examples/alpha_playback.rs)
 writes a visual-only PNG/MOV or APNG preview via FFmpeg, including variable frame rates.
 
+[AV1 tile boundaries and HEVC non-output samples](docs/sequence-remux.zh-CN.md)
+are handled during export, including resolution changes at independent
+description boundaries. Some players still display HEVC reference pictures
+marked as non-output. For gapless picture and Alpha tracks, the explicit
+lossless export above retains each frame's native size and removes those
+pictures. See the [player results](docs/sequence-remux.csv).
+
 [Audio edits](docs/sequence-audio.zh-CN.md) support encoder priming, gaps and
 multiple `mp4a` descriptions. `SequenceMuxer::copy_audio_clip` trims the
 existing presentation. Set `allow_edits` when re-exporting it. This preserves
@@ -1124,6 +1131,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [导出到外部播放器](docs/sequence-export.zh-CN.md)可在 HEIC 或 AVIF 轨道上调用 `track.export_for_player(Default::default())`，默认复制压缩样本并把有限循环展开为单轮 `pict`。面向 GStreamer `playbin` 可设 `PlayerExportOptions.handler` 为 `VisualHandler::Video`。无限循环必须指定播放上限。含空白或前导的剪辑需显式启用 `allow_edits`。播放器忽略编辑时可能显示隐藏帧。启用 `encode` 后，可用 `SequenceEncoder::export_lossless_for_player` 只写连续可见帧，保留原生 Alpha，文件可能明显增大。
 
 [联合导出](docs/sequence-joint.zh-CN.md)还能保留深度、固定标定和本地 `mp4a` 音轨。音频按独立时钟播放一次。HEVC 的 B 帧保留解码顺序，独立 AV1 关键帧可按显示顺序重排，全程无需重编码。`heif_sequence::SequenceDecoder::into_rgba8` 自动合成直通 Alpha。播放器忽略辅助轨时，可用 [alpha_playback 示例](crates/heif-sequence/examples/alpha_playback.rs)调用 FFmpeg 生成只含画面的 PNG/MOV 或 APNG 预览。
+
+[跨样本瓦片和变尺寸重排](docs/sequence-remux.zh-CN.md)可直接重封装。HEVC 非输出样本仍会参与预测。对忽略非输出标记的播放器，连续的画面及 Alpha 轨可用 `export_lossless_for_player` 只写可见帧，并保留每段原生尺寸。[逐文件结果](docs/sequence-remux.csv)
 
 [音频剪辑与变帧率](docs/sequence-audio.zh-CN.md)支持编码器延迟、空白段、多个 `mp4a` 样本描述和变帧率预览。`SequenceMuxer::copy_audio_clip` 按已有播放时间截取音频，再导出时需启用 `allow_edits`。文件仍保留选区外的音频数据。解码器返回完整 PCM 时，可用 `SequenceMovie::audio_windows` 提取实际应播放的采样区间。
 

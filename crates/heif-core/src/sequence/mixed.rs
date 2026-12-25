@@ -79,11 +79,13 @@ impl<'a> MixedTrack<'a> {
             .map_err(|_| Error::Limit)?;
         samples.extend_from_slice(&self.samples[range.clone()]);
         let dts = samples[0].dts;
-        let pts = samples[composition.physical(0)].pts;
+        let pts = samples[composition.physical(composition.slot(0))].pts;
         let mut duration = 0;
         for s in &mut samples {
             s.dts -= dts;
-            s.pts -= pts;
+            if s.duration != 0 {
+                s.pts -= pts;
+            }
             s.description_index = 1;
             duration += u64::from(s.duration);
         }

@@ -64,7 +64,7 @@ impl<'a> Stream<'a> {
             self.range = t
                 .description_range(sample)
                 .ok_or(DecodeError::Invalid("sample index"))?;
-            self.next = self.range.start;
+            self.next = 0;
             self.backend = Some(
                 match t.decoder_run(sample).map_err(DecodeError::Container)? {
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
@@ -87,9 +87,9 @@ impl<'a> Stream<'a> {
             );
         }
         let rank = t
-            .output_index(sample)
+            .run_frame_index(sample)
             .ok_or(DecodeError::Invalid("output index"))?;
-        let local = (rank - self.range.start) as u64;
+        let local = rank as u64;
         let missing = DecodeError::Invalid("incomplete decoder run");
         let result = match self.backend.as_mut().unwrap() {
             Backend::Av1(ctx) => {

@@ -2,7 +2,10 @@
 use crate::{
     DecodeError, EncodeError, EncodeMode, SequenceDecoder, SequenceEncoder, SequenceEncodingOptions,
 };
-use heif_core::{SequenceMuxer, SequencePlays, SequenceTrackKind, VisualHandler};
+use heif_core::{
+    MixedTrack, SequenceConfig, SequenceDescriptions, SequenceMuxer, SequencePlays,
+    SequenceTrackKind, SequenceWriter, VisualEntry, VisualHandler,
+};
 use std::fmt;
 
 /// An error while materializing a player cut as independent native pictures.
@@ -40,8 +43,10 @@ impl SequenceEncoder {
     /// preroll. This can be much larger than remuxing compressed packets.
     ///
     /// Track ID 0 selects the first main track. The positive playback cap
-    /// includes the first pass. Requires contiguous presentation and a fixed
-    /// encodable layout. Empty time is never replaced by a still. No cover,
+    /// includes the first pass. Requires a contiguous presentation. Size
+    /// changes start independent encoders and sample descriptions, retaining
+    /// the native pixel dimensions and a common color declaration.
+    /// Empty time is never replaced by a still. No cover,
     /// metadata or other visual groups are copied. Audio and depth are rejected.
     pub fn export_lossless_for_player(
         file: &[u8],
@@ -89,21 +94,35 @@ impl SequenceEncoder {
             }
         }
         let timescale = decoder.timescale();
-        let mut encoder = Self::new(SequenceEncodingOptions {
+        let options = SequenceEncodingOptions {
             timescale,
             threads,
             color: EncodeMode::Lossless,
             alpha: EncodeMode::Lossless,
             keyframe_interval: 1,
             plays: SequencePlays::Finite(1),
-        })
-        .map_err(Encode)?;
-        encoder
-            .set_premultiplied(t.is_premultiplied())
-            .map_err(Encode)?;
+        };
+        let premultiplied = t.is_premultiplied();
+        let canvas = (t.width, t.height);
+        let open = || {
+            let mut encoder = Self::new(options).map_err(Encode)?;
+            encoder.set_premultiplied(premultiplied).map_err(Encode)?;
+            Ok::<_, PlayerTranscodeError>(encoder)
+        };
+        let mut encoder = open()?;
         let mut count = 0;
+        let mut size = None;
+        let mut runs = Runs::default();
         for frame in decoder {
             let f = frame.map_err(Decode)?;
+            let dimensions = (f.image.width, f.image.height);
+            if size
+                .replace(dimensions)
+                .is_some_and(|old| old != dimensions)
+            {
+                runs.append(&encoder.finish().map_err(Encode)?, canvas)?;
+                encoder = open()?;
+            }
             encoder
                 .push_frame(&f.image, f.alpha.as_ref(), f.duration)
                 .map_err(Encode)?;
@@ -113,8 +132,130 @@ impl SequenceEncoder {
             return Err(Encode(EncodeError::Invalid("incomplete player cut")));
         }
         let mut movie = SequenceMuxer::new(timescale).map_err(Container)?;
-        encoder.finish_into(&mut movie, handler).map_err(Encode)?;
+        if runs.writer.is_none() {
+            encoder.finish_into(&mut movie, handler).map_err(Encode)?;
+        } else {
+            runs.append(&encoder.finish().map_err(Encode)?, canvas)?;
+            runs.finish(&mut movie, handler)?;
+        }
         movie.finish().map_err(Container)
+    }
+}
+
+// Complete one resolution at a time. Only the compressed output and
+// reusable sample descriptions survive a switch, never decoded frames.
+#[derive(Default)]
+struct Runs {
+    writer: Option<SequenceWriter>,
+    color: Option<heif_core::Nclx>,
+    configs: Vec<Config>,
+    indices: Vec<u32>,
+}
+
+#[derive(PartialEq)]
+struct Config {
+    width: u16,
+    height: u16,
+    picture: Vec<u8>,
+    alpha: Option<Vec<u8>>,
+}
+
+impl Runs {
+    fn append(&mut self, bytes: &[u8], canvas: (u32, u32)) -> Result<(), PlayerTranscodeError> {
+        use PlayerTranscodeError::{Container, Encode};
+        let t = MixedTrack::parse(bytes).map_err(Container)?;
+        let dim = |v| u16::try_from(v).map_err(|_| Encode(EncodeError::Limit));
+        let record = |tr: &MixedTrack<'_>| match tr.sample_entry(0).unwrap() {
+            VisualEntry::Av1(e) => e.av1_config.to_vec(),
+            VisualEntry::Hevc(e) => e.hevc_config.to_vec(),
+        };
+        let config = Config {
+            width: dim(t.width)?,
+            height: dim(t.height)?,
+            picture: record(&t),
+            alpha: t.alpha_track().map(record),
+        };
+        let writer = match &mut self.writer {
+            Some(w) => {
+                if self.color != t.color
+                    || self.configs[0].alpha.is_some() != config.alpha.is_some()
+                {
+                    return Err(Encode(EncodeError::Invalid(
+                        "changing player color or Alpha",
+                    )));
+                }
+                w
+            }
+            None => {
+                let mut w = SequenceWriter::with_optional_color(
+                    dim(canvas.0)?,
+                    dim(canvas.1)?,
+                    t.timescale,
+                    SequencePlays::Finite(1),
+                    t.color,
+                )
+                .map_err(Container)?;
+                w.set_premultiplied(t.is_premultiplied());
+                self.color = t.color;
+                self.writer.insert(w)
+            }
+        };
+        let index = match self.configs.iter().position(|c| *c == config) {
+            Some(i) => i + 1,
+            None if self.configs.len() >= 256 => return Err(Encode(EncodeError::Limit)),
+            None => {
+                self.configs.push(config);
+                self.configs.len()
+            }
+        };
+        for (i, s) in t.samples().iter().enumerate() {
+            writer
+                .push_sample(s.bytes, s.duration, s.is_sync)
+                .map_err(Container)?;
+            if let Some(alpha) = t.alpha_track() {
+                let a = alpha.samples()[i];
+                writer.push_alpha(a.bytes, a.is_sync).map_err(Container)?;
+            }
+            self.indices.push(index as u32);
+        }
+        Ok(())
+    }
+
+    fn finish(
+        self,
+        movie: &mut SequenceMuxer,
+        handler: VisualHandler,
+    ) -> Result<(), PlayerTranscodeError> {
+        let mut color = Vec::new();
+        let mut alpha = Vec::new();
+        for c in &self.configs {
+            let sized = |data| {
+                if cfg!(heif_av1) {
+                    SequenceConfig::AvifSized(data, c.width, c.height)
+                } else {
+                    SequenceConfig::HeicSized(data, c.width, c.height)
+                }
+            };
+            color.push(sized(&c.picture));
+            if let Some(a) = &c.alpha {
+                alpha.push(sized(a));
+            }
+        }
+        let desc = |configs| SequenceDescriptions {
+            configs,
+            indices: &self.indices,
+        };
+        self.writer
+            .unwrap()
+            .finish_into(
+                movie,
+                handler,
+                desc(&color),
+                (!alpha.is_empty()).then(|| desc(&alpha)),
+                None,
+            )
+            .map_err(PlayerTranscodeError::Container)?;
+        Ok(())
     }
 }
 
@@ -195,6 +336,71 @@ mod tests {
                     .all(|&x| x == 129 + (i % 2) as u8)
             );
         }
+    }
+
+    #[test]
+    fn resized_player_output_keeps_native_premultiplied_alpha() {
+        let mut input = Runs::default();
+        for (i, width) in [64, 96, 64].into_iter().enumerate() {
+            let mut encoder = SequenceEncoder::new(SequenceEncodingOptions {
+                color: EncodeMode::Lossless,
+                alpha: EncodeMode::Lossless,
+                timescale: 1000,
+                keyframe_interval: 1,
+                ..Default::default()
+            })
+            .unwrap();
+            encoder.set_premultiplied(true).unwrap();
+            let image = |format, n, value| PlanarImage {
+                width,
+                height: 64,
+                format,
+                bytes: vec![value; width as usize * n],
+                source_color: heif_pixels::ENCODE_COLOR,
+            };
+            encoder
+                .push_frame(
+                    &image(Format::I420, 96, 64 + i as u8),
+                    Some(&image(Format::I400, 64, 128 + i as u8)),
+                    i as u32 + 10,
+                )
+                .unwrap();
+            input.append(&encoder.finish().unwrap(), (96, 64)).unwrap();
+        }
+        let mut movie = SequenceMuxer::new(1000).unwrap();
+        input.finish(&mut movie, VisualHandler::Picture).unwrap();
+        let out = SequenceEncoder::export_lossless_for_player(
+            &movie.finish().unwrap(),
+            0,
+            VisualHandler::Video,
+            1,
+            1,
+        )
+        .unwrap();
+        let mut decoded = SequenceDecoder::new(&out).unwrap();
+        // x265 can signal a different nominal frame rate for 10 and 12
+        // ticks. Only byte-identical configurations may share a description.
+        let t = decoded.track();
+        assert!((2..=3).contains(&t.description_count()));
+        assert!(
+            t.samples()
+                .windows(2)
+                .all(|s| s[0].description_index != s[1].description_index)
+        );
+        assert_eq!(
+            t.alpha_track().unwrap().description_count(),
+            t.description_count()
+        );
+        assert!(decoded.track().is_premultiplied());
+        for (i, width) in [64, 96, 64].into_iter().enumerate() {
+            let f = decoded.next().unwrap().unwrap();
+            assert_eq!((f.image.width, f.duration), (width, 10 + i as u32));
+            assert!(f.image.bytes.iter().all(|&b| b == 64 + i as u8));
+            let a = f.alpha.unwrap();
+            assert_eq!(a.width, width);
+            assert!(a.bytes.iter().all(|&b| b == 128 + i as u8));
+        }
+        assert!(decoded.next().is_none());
     }
 
     #[test]

@@ -218,3 +218,36 @@ fn early_cut_never_submits_unneeded_trailing_packets() {
     assert!(decoder.next().unwrap().is_err());
     assert!(decoder.next().is_none());
 }
+
+#[test]
+fn intermediate_reference_is_consumed_but_not_presented() {
+    use heif_core::{SequenceConfig, SequencePlays, SequenceWriter};
+    let mut w =
+        SequenceWriter::with_optional_color(16, 16, 1000, SequencePlays::Finite(1), None).unwrap();
+    w.push_sample(SAMPLES[0], 20, true).unwrap();
+    // P is required by the B picture, but comes out of the DPB after it.
+    w.push_non_output_sample(SAMPLES[1], 40, false).unwrap();
+    w.push_sample(SAMPLES[2], 30, false).unwrap();
+    let file = w.finish(SequenceConfig::Heic(CONFIG), None).unwrap();
+    let remux = HeicTrack::parse(&file)
+        .unwrap()
+        .export_for_player(Default::default())
+        .unwrap();
+    for bytes in [&file, &remux.bytes] {
+        for threads in [1, 4] {
+            let mut d = SequenceDecoder::with_playback(bytes, threads, 1)
+                .unwrap()
+                .into_cursor();
+            assert_eq!(d.track().frame_count(), 2);
+            assert_eq!(d.next().unwrap().unwrap().image.bytes[0], 32);
+            let b = d.next().unwrap().unwrap();
+            assert_eq!(
+                (b.sample_index, b.pts, b.duration, b.image.bytes[0]),
+                (2, 20, 30, 96)
+            );
+            assert!(d.next().is_none());
+            assert_eq!(d.seek_timestamp(49).unwrap().image.bytes, b.image.bytes);
+            assert!(d.seek_timestamp(50).is_err());
+        }
+    }
+}

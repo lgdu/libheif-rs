@@ -7,6 +7,9 @@ use super::{Error, Reader, Result, SequenceSample, table_optional, ticks};
 pub(super) struct Composition {
     pub origin: i64,
     pub preroll: usize,
+    // Only allocated for HEVC with non-output samples. Decoder slots
+    // include those packets. Presentation indices never do.
+    visible: Vec<usize>,
     order: Vec<usize>,
     inverse: Vec<usize>,
     limits: Vec<usize>,
@@ -18,10 +21,18 @@ impl Composition {
         if self.order.is_empty() {
             return Ok(Self::default());
         }
-        if range.start < self.preroll {
-            return Err(Error::Unsupported("decoder run with preroll"));
-        }
         let mut result = Self::default();
+        if !self.visible.is_empty() {
+            let start = self.display_index(range.start);
+            let end = self.display_index(range.end);
+            if start == end {
+                return Err(Error::Invalid("no output in decoder run"));
+            }
+            result
+                .visible
+                .extend(self.visible[start..end].iter().map(|&r| r - range.start));
+            result.preroll = result.visible[0];
+        }
         for (v, source) in [
             (&mut result.order, &self.order),
             (&mut result.inverse, &self.inverse),
@@ -50,12 +61,27 @@ impl Composition {
         self.limits.get(last_rank).copied().unwrap_or(last_rank + 1)
     }
 
+    pub fn slot(&self, display: usize) -> usize {
+        self.visible.get(display).copied().unwrap_or(display)
+    }
+
+    pub fn display_index(&self, slot: usize) -> usize {
+        if self.visible.is_empty() {
+            slot
+        } else {
+            self.visible.partition_point(|&i| i < slot)
+        }
+    }
+
     pub fn partition(
         &self,
         samples: &[SequenceSample<'_>],
         pred: impl Fn(&SequenceSample<'_>) -> bool,
     ) -> usize {
-        if self.order.is_empty() {
+        if !self.visible.is_empty() {
+            self.visible
+                .partition_point(|&rank| pred(&samples[self.order[rank]]))
+        } else if self.order.is_empty() {
             samples.partition_point(pred)
         } else {
             self.order.partition_point(|&i| pred(&samples[i]))
@@ -65,13 +91,17 @@ impl Composition {
 
 pub(super) fn parse(
     table: &[u8],
-    codec: [u8; 4],
+    entries: &[super::SequenceEntry<'_>],
     samples: &mut [SequenceSample<'_>],
     duration: u64,
 ) -> Result<Composition> {
     let ctts = table_optional(table, b"ctts")?;
     let cslg = table_optional(table, b"cslg")?;
-    if (ctts.is_some() || cslg.is_some()) && !matches!(&codec, b"hvc1" | b"av01") {
+    if (ctts.is_some() || cslg.is_some())
+        && entries
+            .iter()
+            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01"))
+    {
         return Err(Error::Unsupported("non-visual composition timing"));
     }
     let last = samples.last().ok_or(Error::Invalid("empty sample table"))?;
@@ -96,7 +126,8 @@ pub(super) fn parse(
     let mut times = Vec::new();
     times.try_reserve_exact(count).map_err(|_| Error::Limit)?;
     let (mut min, mut max) = (i64::MAX, i64::MIN);
-    let mut preroll = 0;
+    let mut hidden = 0;
+    let mut hidden_ticks = 0;
     for _ in 0..runs {
         let n = r.uint(4)?;
         let raw = r.uint(4)? as u32;
@@ -109,16 +140,19 @@ pub(super) fn parse(
             i64::from(raw as i32)
         };
         // ISO/IEC 14496-15 8.4.9. INT_MIN is a non-output marker only
-        // in v1. Support a leading decode-only prefix, never an interior hole.
+        // in v1. It consumes decode time but has no composition time.
         if offset == i64::from(i32::MIN) {
-            if &codec != b"hvc1" {
+            if samples[times.len()..times.len() + n]
+                .iter()
+                .any(|s| &entries[s.description_index as usize - 1].kind != b"hvc1")
+            {
                 return Err(Error::Unsupported("AV1 non-output marker"));
             }
-            if times.len() != preroll {
-                return Err(Error::Unsupported("interior non-output sample"));
+            hidden += n;
+            for s in &samples[times.len()..times.len() + n] {
+                hidden_ticks += u64::from(s.decode_duration);
             }
-            preroll += n;
-            times.resize(preroll, i64::MIN);
+            times.resize(times.len() + n, i64::MIN);
         } else {
             min = min.min(offset);
             max = max.max(offset);
@@ -128,40 +162,56 @@ pub(super) fn parse(
             }
         }
     }
-    if times.len() != count || preroll == count || decode_end - samples[preroll].dts != duration {
+    if times.len() != count || hidden == count || decode_end - hidden_ticks != duration {
         return Err(Error::Invalid("composition count or duration"));
     }
 
-    let mut map = Composition {
-        preroll,
-        ..Composition::default()
-    };
+    let mut map = Composition::default();
     for v in [&mut map.order, &mut map.inverse, &mut map.limits] {
         v.try_reserve_exact(count).map_err(|_| Error::Limit)?;
     }
     map.order.extend(0..count);
-    map.order[preroll..].sort_unstable_by_key(|&i| times[i]);
+    if hidden == 0 {
+        map.order.sort_unstable_by_key(|&i| times[i]);
+    } else {
+        // Leave non-output slots at their physical index. Sort visible
+        // pictures only, using inverse as scratch until ranks are known.
+        map.visible
+            .try_reserve_exact(count - hidden)
+            .map_err(|_| Error::Limit)?;
+        map.visible
+            .extend((0..count).filter(|&i| times[i] != i64::MIN));
+        map.preroll = map.visible[0];
+        map.inverse.extend_from_slice(&map.visible);
+        map.inverse.sort_unstable_by_key(|&i| times[i]);
+        for (&slot, &physical) in map.visible.iter().zip(&map.inverse) {
+            map.order[slot] = physical;
+        }
+    }
     map.inverse.resize(count, 0);
-    map.origin = times[map.order[preroll]];
+    map.origin = times[map.order[map.preroll]];
     if let Some(data) = cslg {
         validate_bounds(data, min, max, map.origin, duration)?;
     }
     let mut limit = 0;
+    let mut display = 0;
     for (rank, &i) in map.order.iter().enumerate() {
         limit = limit.max(i + 1);
         map.limits.push(limit);
         map.inverse[i] = rank;
         let sample = &mut samples[i];
-        if rank < preroll {
+        if times[i] == i64::MIN {
             sample.pts = 0;
             sample.duration = 0;
             continue;
         }
         sample.pts = (times[i] - map.origin) as u64;
-        let end = map
-            .order
-            .get(rank + 1)
-            .map_or(duration, |&j| (times[j] - map.origin) as u64);
+        display += 1;
+        let end = if display == count - hidden {
+            duration
+        } else {
+            (times[map.physical(map.slot(display))] - map.origin) as u64
+        };
         sample.duration = end
             .checked_sub(sample.pts)
             .and_then(|d| u32::try_from(d).ok())

@@ -57,7 +57,8 @@ pub struct PlayerExport {
 
 impl AvifTrack<'_> {
     /// Expand the selected group with Alpha, depth and audio into a single-pass AVIF.
-    /// Requires forward presentation and fixed dimensions.
+    /// Requires forward presentation and a stable color declaration.
+    /// Unambiguous split tile groups are joined without re-encoding.
     /// Self-contained all-key groups are stored in display order. Other
     /// declared sync samples must also pass AV1 header checks to be reused
     /// as restart points. This checks framing, not full decoder validity.
@@ -68,7 +69,8 @@ impl AvifTrack<'_> {
 
 impl HeicTrack<'_> {
     /// Expand the selected group with Alpha, depth and audio into a single-pass HEIC.
-    /// Requires forward playback and fixed dimensions. B pictures stay in decode order.
+    /// Requires forward playback and a stable color declaration. B pictures
+    /// and decode-only samples stay in decode order.
     /// Only declared IDRs can restart a run. A CRA may need leading pictures.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
         export(self, options)
@@ -166,28 +168,62 @@ fn self_contained_av1(bytes: &[u8]) -> bool {
 // valid sync points between the common ones used for cutting.
 struct Track<'a> {
     sync: Vec<bool>,
+    // Bytes carried from the preceding packet. No table on normal tracks.
+    carry: Vec<u32>,
     configs: Vec<SequenceConfig<'a>>,
     indices: Vec<u32>,
 }
 
 impl<'a> Track<'a> {
     fn new<E: PlayerEntry<'a>>(t: &VisualTrack<'a, E>) -> Result<Self> {
-        if t.composition.preroll != 0
-            || t.descriptions
-                .iter()
-                .any(|d| (d.width, d.height) != (t.width, t.height) || d.color != t.color)
-        {
-            return Err(Error::Unsupported(
-                "non-output prefix or changing player layout",
-            ));
+        let mut configs = Vec::with_capacity(t.descriptions.len());
+        for d in &t.descriptions {
+            if d.color != t.color {
+                return Err(Error::Unsupported("changing player color"));
+            }
+            let config = d.entry.config();
+            configs.push(if (d.width, d.height) == (t.width, t.height) {
+                config
+            } else {
+                config.with_dimensions(
+                    d.width.try_into().map_err(|_| Error::Limit)?,
+                    d.height.try_into().map_err(|_| Error::Limit)?,
+                )
+            });
         }
         let mut sync = Vec::with_capacity(t.samples.len());
+        let mut lengths = Vec::new();
+        let mut prefix: &'a [u8] = &[];
         for (i, s) in t.samples.iter().enumerate() {
             let entry = t.sample_entry(i).unwrap();
-            if matches!(entry.config(), SequenceConfig::Avif(_)) && s.bytes.first() == Some(&0x22) {
-                return Err(Error::Unsupported("split AV1 player sample"));
+            let mut payload = s.bytes;
+            let mut carry = &[][..];
+            if matches!(entry.config(), SequenceConfig::Avif(_)) {
+                if prefix.is_empty() && matches!(s.bytes.first(), Some(0x22 | 0x26)) {
+                    return Err(Error::Unsupported("orphan AV1 continuation"));
+                }
+                if let Some(next) = t
+                    .samples
+                    .get(i + 1)
+                    .filter(|n| n.description_index == s.description_index)
+                {
+                    (payload, carry) = s.bytes.split_at(packets::boundary(s.bytes, next.bytes)?);
+                }
             }
-            let restart = s.is_sync && entry.restart(s.bytes);
+            if prefix.len() > super::MAX_PACKET - payload.len() {
+                return Err(Error::Limit);
+            }
+            let restart = s.is_sync && prefix.is_empty() && entry.restart(payload);
+            if !carry.is_empty() {
+                if lengths.is_empty() {
+                    lengths
+                        .try_reserve_exact(t.samples.len())
+                        .map_err(|_| Error::Limit)?;
+                    lengths.resize(t.samples.len(), 0);
+                }
+                lengths[i + 1] = carry.len() as u32;
+            }
+            prefix = carry;
             if !restart && i > 0 && t.samples[i - 1].description_index != s.description_index {
                 return Err(Error::Unsupported("dependent player description switch"));
             }
@@ -195,9 +231,39 @@ impl<'a> Track<'a> {
         }
         Ok(Self {
             sync,
-            configs: t.descriptions.iter().map(|d| d.entry.config()).collect(),
+            configs,
+            carry: lengths,
             indices: Vec::new(),
         })
+    }
+
+    fn fragments<E>(&self, t: &VisualTrack<'a, E>, i: usize) -> (&'a [u8], &'a [u8]) {
+        let bytes = t.samples[i].bytes;
+        if self.carry.is_empty() {
+            return (&[], bytes);
+        }
+        let prefix = match self.carry[i] {
+            0 => &[][..],
+            n => {
+                let prev = t.samples[i - 1].bytes;
+                &prev[prev.len() - n as usize..]
+            }
+        };
+        let next = self.carry.get(i + 1).copied().unwrap_or(0) as usize;
+        (prefix, &bytes[..bytes.len() - next])
+    }
+
+    fn packet<E>(&self, t: &VisualTrack<'a, E>, i: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
+        let (prefix, payload) = self.fragments(t, i);
+        if prefix.is_empty() {
+            return Ok(std::borrow::Cow::Borrowed(payload));
+        }
+        let mut unit = Vec::new();
+        unit.try_reserve_exact(prefix.len() + payload.len())
+            .map_err(|_| Error::Limit)?;
+        unit.extend_from_slice(prefix);
+        unit.extend_from_slice(payload);
+        Ok(std::borrow::Cow::Owned(unit))
     }
 
     fn descriptions(&self) -> SequenceDescriptions<'_> {
@@ -252,15 +318,22 @@ impl Plan {
         }
     }
 
-    fn push<E>(&mut self, t: &VisualTrack<'_, E>, i: usize, dt: u32, limit: usize) -> Result<()> {
+    fn push<E>(
+        &mut self,
+        t: &VisualTrack<'_, E>,
+        tables: &[Track<'_>],
+        i: usize,
+        dt: u32,
+        limit: usize,
+    ) -> Result<()> {
         if self.samples.len() >= MAX_SAMPLES {
             return Err(Error::Limit);
         }
-        for tr in tracks(t) {
-            let i = self.packet(tr, i);
+        for (tr, table) in tracks(t).zip(tables) {
+            let (prefix, payload) = table.fragments(tr, self.packet(tr, i));
             self.bytes = self
                 .bytes
-                .checked_add(tr.samples[i].bytes.len())
+                .checked_add(prefix.len() + payload.len())
                 .filter(|&n| n <= limit && n < u32::MAX as usize)
                 .ok_or(Error::Limit)?;
         }
@@ -272,12 +345,10 @@ impl Plan {
     fn hidden<E>(
         &mut self,
         t: &VisualTrack<'_, E>,
+        tables: &[Track<'_>],
         span: std::ops::Range<usize>,
         options: PlayerExportOptions,
     ) -> Result<()> {
-        if !span.is_empty() && !options.allow_edits {
-            return Err(Error::Unsupported("player dependencies require edits"));
-        }
         let factor = t
             .presentation_timescale()
             .checked_div(t.timescale)
@@ -288,7 +359,10 @@ impl Plan {
                 .duration
                 .checked_mul(factor)
                 .ok_or(Error::Limit)?;
-            self.push(t, rank, dt, options.max_media_bytes)?;
+            if !options.allow_edits && (dt != 0 || self.samples.is_empty()) {
+                return Err(Error::Unsupported("player dependencies require edits"));
+            }
+            self.push(t, tables, rank, dt, options.max_media_bytes)?;
         }
         Ok(())
     }
@@ -299,6 +373,7 @@ impl Plan {
     fn close<E>(
         &mut self,
         t: &VisualTrack<'_, E>,
+        tables: &[Track<'_>],
         mut end: usize,
         options: PlayerExportOptions,
     ) -> Result<()> {
@@ -310,7 +385,7 @@ impl Plan {
             if needed == end {
                 break;
             }
-            self.hidden(t, end..needed, options)?;
+            self.hidden(t, tables, end..needed, options)?;
             end = needed;
         }
         Ok(())
@@ -325,13 +400,15 @@ impl Plan {
     ) -> Result<Self> {
         // FFmpeg and some image readers expose AV1 packets in storage
         // order. Remove this ambiguity only if *every* track is all-intra,
-        // with one decoder configuration and no dependent access units.
-        let display_order = tracks(t).any(|tr| tr.has_composition_offsets())
-            && tracks(t).zip(tables).all(|(tr, table)| {
-                matches!(&table.configs[..], [SequenceConfig::Avif(_)])
-                    && table.sync.iter().all(|&key| key)
-                    && tr.samples.iter().all(|s| self_contained_av1(s.bytes))
-            });
+        // with validated configuration changes and no dependent access units.
+        let display_order =
+            tracks(t).any(|tr| tr.has_composition_offsets())
+                && tracks(t).zip(tables).all(|(tr, table)| {
+                    table.configs.iter().all(|c| {
+                        matches!(c, SequenceConfig::Avif(_) | SequenceConfig::AvifSized(..))
+                    }) && table.sync.iter().all(|&key| key)
+                        && tr.samples.iter().all(|s| self_contained_av1(s.bytes))
+                });
         let sync = if display_order {
             Vec::new()
         } else {
@@ -354,26 +431,49 @@ impl Plan {
                     .ok_or(Error::Invalid("player frame"))?;
                 let i = t.composition.rank(frame.sample_index);
                 plan.segment(frame.pts - end, None)?;
+                // Decode-only slots between consecutive pictures belong to
+                // this run. They consume bytes and DTS, never presentation time.
+                if let Some(last) = next {
+                    if last < i && t.samples[last..i].iter().all(|s| s.duration == 0) {
+                        plan.hidden(t, tables, last..i, options)?;
+                        next = Some(i);
+                    }
+                }
                 if !display_order && next != Some(i) {
                     if let Some(last) = next {
-                        plan.close(t, last, options)?;
+                        plan.close(t, tables, last, options)?;
                     }
                     let pos = sync.partition_point(|&point| point <= i);
                     let start = *sync[..pos]
                         .last()
                         .ok_or(Error::Unsupported("no shared player sync"))?;
-                    plan.hidden(t, start..i, options)?;
+                    plan.hidden(t, tables, start..i, options)?;
                 }
                 plan.segment(u64::from(frame.duration), Some(plan.media))?;
-                plan.push(t, i, frame.duration, options.max_media_bytes)?;
+                plan.push(t, tables, i, frame.duration, options.max_media_bytes)?;
                 plan.frames += 1;
                 end = frame.pts + u64::from(frame.duration);
                 next = (!display_order).then_some(i + 1);
             }
             if let Some(last) = next {
-                plan.close(t, last, options)?;
+                plan.close(t, tables, last, options)?;
             }
             plan.segment(t.pass_duration(pass) - end, None)?;
+        }
+        // Preserve the C041 single overhanging edit. Splitting its trailing
+        // gap into a second elst entry makes FFmpeg replay the entire GOP.
+        if t.composition.preroll != 0
+            && plan.samples.first().is_some_and(|s| s.1 == 0)
+            && plan.edits.len() == 2
+            && plan.edits[0].media_time == Some(0)
+            && plan.edits[0].duration == plan.media
+            && plan.edits[1].media_time.is_none()
+        {
+            plan.edits[0].duration = plan
+                .media
+                .checked_add(plan.edits[1].duration)
+                .ok_or(Error::Limit)?;
+            plan.edits.pop();
         }
         // A prefix ending on a B picture can still have hidden references
         // at the end. Removing its only edit would make those frames visible.
@@ -421,18 +521,30 @@ fn append_tracks<E>(
                 .filter(|&d| plan.samples.get(d).is_some_and(|s| s.0 == rank))
                 .ok_or(Error::Invalid("player display permutation"))?;
             let sample = tr.samples[packet];
+            let bytes = table.packet(tr, packet)?;
             match tr.kind {
+                SequenceTrackKind::Picture if sample.duration == 0 => {
+                    let factor = t.presentation_timescale() / t.timescale;
+                    writer.push_non_output_sample(
+                        &bytes,
+                        sample
+                            .decode_duration
+                            .checked_mul(factor)
+                            .ok_or(Error::Limit)?,
+                        table.sync[packet],
+                    )?
+                }
                 SequenceTrackKind::Picture => writer.push_sample_at(
-                    sample.bytes,
+                    &bytes,
                     plan.samples[display].1,
                     table.sync[packet],
                     display,
                 )?,
                 SequenceTrackKind::Alpha { .. } => {
-                    writer.push_alpha_at(sample.bytes, table.sync[packet], display)?
+                    writer.push_alpha_at(&bytes, table.sync[packet], display)?
                 }
                 SequenceTrackKind::Depth { .. } => {
-                    writer.push_depth_at(sample.bytes, table.sync[packet], display)?
+                    writer.push_depth_at(&bytes, table.sync[packet], display)?
                 }
             }
             table.indices.push(sample.description_index);

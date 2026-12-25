@@ -710,3 +710,189 @@ fn nearest_edit_and_ceiled_header_require_a_matching_media_end() {
             .is_err()
     );
 }
+
+#[test]
+fn split_tiles_are_reframed_once_and_billed_at_the_new_boundary() {
+    let seq = [10, 1, 0, 26, 1, 16, 34, 1, 4];
+    let next = [26, 1, 48, 34, 1, 8];
+    let tail = [34, 1, 9, 122, 1, 0];
+    let mut w = writer(SequencePlays::Finite(2));
+    w.push_sample(&[&seq[..], &next[..]].concat(), 10, true)
+        .unwrap();
+    w.push_sample(&tail, 15, true).unwrap();
+    let bytes = w.finish(AV1, None).unwrap();
+    let t = AvifTrack::parse(&bytes).unwrap();
+    let out = t.export_for_player(Default::default()).unwrap();
+    let x = AvifTrack::parse(&out.bytes).unwrap();
+    assert_eq!((out.frames, out.media_bytes), (4, 42));
+    for i in [0, 2] {
+        assert_eq!(x.samples()[i].bytes, seq);
+        assert_eq!(x.samples()[i + 1].bytes, [next, tail].concat());
+        assert!(!x.samples()[i + 1].is_sync);
+        assert_eq!(x.samples()[i + 1].duration, 15);
+    }
+    let mut w = writer(SequencePlays::Finite(1));
+    w.set_edits(SequenceEditList::new(1000, &[edit(Some(0), 10)], None).unwrap());
+    w.push_sample(&[&seq[..], &next[..]].concat(), 10, true)
+        .unwrap();
+    w.push_sample(&tail, 15, true).unwrap();
+    let data = w.finish(AV1, None).unwrap();
+    let t = AvifTrack::parse(&data).unwrap();
+    let out = t
+        .export_for_player(PlayerExportOptions {
+            max_media_bytes: 9,
+            ..EDITED
+        })
+        .unwrap();
+    assert_eq!(out.media_bytes, seq.len());
+    assert_eq!(
+        AvifTrack::parse(&out.bytes).unwrap().samples()[0].bytes,
+        seq
+    );
+}
+
+#[test]
+fn reject_ambiguous_tiles_and_continuations_across_descriptions() {
+    for (switch, tail) in [
+        (true, vec![34, 1, 4]),
+        (false, vec![34, 1, 4, 26, 1, 0]),
+        (false, vec![34, 0]),
+    ] {
+        let mut w = writer(SequencePlays::Finite(1));
+        w.push_sample(
+            &[10, 1, 0, 26, 1, 16, 34, 1, 1, 26, 1, 48, 34, 1, 2],
+            10,
+            true,
+        )
+        .unwrap();
+        w.push_sample(&tail, 10, true).unwrap();
+        let file = w
+            .finish_with_descriptions(
+                SequenceDescriptions {
+                    configs: &[AV1, AV1],
+                    indices: &[1, if switch { 2 } else { 1 }],
+                },
+                None,
+                None,
+            )
+            .unwrap();
+        assert!(
+            AvifTrack::parse(&file)
+                .unwrap()
+                .export_for_player(EDITED)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn resize_reorder_compacts_a_clipped_repeat_in_all_three_tracks() {
+    let mut w = writer(SequencePlays::Finite(2));
+    w.set_edits(SequenceEditList::new(1000, &[edit(Some(0), 60)], Some(45)).unwrap());
+    for i in [0, 2, 1, 3, 5, 4] {
+        w.push_sample_at(&av1(true, i as u8), 10, true, i).unwrap();
+    }
+    for i in 0..6 {
+        w.push_alpha(&av1(true, i + 10), true).unwrap();
+        w.push_depth(&av1(true, i + 20), true).unwrap();
+    }
+    let ids = [1, 1, 1, 2, 2, 2];
+    let color = [AV1.with_dimensions(16, 16), AV1];
+    let mono = [MONO.with_dimensions(16, 16), MONO];
+    let aux = SequenceDescriptions {
+        configs: &mono,
+        indices: &ids,
+    };
+    let bytes = w
+        .finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &color,
+                indices: &ids,
+            },
+            Some(aux),
+            Some(aux),
+        )
+        .unwrap();
+    let out = AvifTrack::parse(&bytes)
+        .unwrap()
+        .export_for_player(Default::default())
+        .unwrap();
+    assert_eq!((out.frames, out.edits, out.preroll), (11, 0, 0));
+    let t = AvifTrack::parse(&out.bytes).unwrap();
+    for (offset, tr) in [
+        (0, &t),
+        (10, t.alpha_track().unwrap()),
+        (20, t.depth_track().unwrap()),
+    ] {
+        assert!(!tr.has_composition_offsets());
+        for (i, s) in tr.samples().iter().enumerate() {
+            assert_eq!(
+                tr.sample_dimensions(i),
+                Some(if i % 6 < 3 { (16, 16) } else { (48, 36) })
+            );
+            assert_eq!(s.bytes, av1(true, offset + (i % 6) as u8));
+            assert_eq!(s.duration, if i == 10 { 5 } else { 10 });
+        }
+    }
+}
+
+#[test]
+fn non_output_slots_survive_permutations_auxiliaries_and_repeats() {
+    let config = hevc_record(false);
+    let mono = hevc_record(true);
+    let mut w = writer(SequencePlays::Finite(2));
+    let packet = [0, 0, 0, 3, 40, 1, 128];
+    for i in [0, 1, 4, 3, 2] {
+        if i == 1 || i == 3 {
+            w.push_non_output_sample(&packet, 7, false).unwrap();
+        } else {
+            w.push_sample_at(&packet, 10, i == 0, i).unwrap();
+        }
+    }
+    for _ in 0..5 {
+        w.push_alpha(&packet, true).unwrap();
+    }
+    let input = w
+        .finish(
+            SequenceConfig::Heic(&config),
+            Some(SequenceConfig::Heic(&mono)),
+        )
+        .unwrap();
+    let src = HeicTrack::parse(&input).unwrap();
+    let out = src.export_for_player(Default::default()).unwrap();
+    assert_eq!((out.frames, out.preroll, out.edits), (6, 4, 0));
+    let x = HeicTrack::parse(&out.bytes).unwrap();
+    assert_eq!(x.presentation_duration(), 60);
+    for (i, index) in [0, 4, 2, 5, 9, 7].into_iter().enumerate() {
+        assert_eq!(x.frame_timing(i).unwrap().sample_index, index);
+        assert_eq!(x.sample_at_pts(i as u64 * 10 + 9), Some(index));
+        assert_eq!(x.frame_at_pts(i as u64 * 10), Some(i));
+        assert_eq!(x.run_frame_index(index), Some(i));
+    }
+    for track in [&x, x.alpha_track().unwrap()] {
+        for i in [1, 3, 6, 8] {
+            assert_eq!(track.composition_time(i), None);
+            assert_eq!(track.run_frame_index(i), None);
+            assert_eq!(track.samples()[i].decode_duration, 7);
+        }
+    }
+}
+
+#[test]
+fn non_output_requires_a_visible_hevc_v1_program() {
+    let h = hevc_record(false);
+    let hevc = SequenceConfig::Heic(&h);
+    for (config, unsigned, visible) in
+        [(AV1, false, true), (hevc, true, true), (hevc, false, false)]
+    {
+        let mut w = writer(SequencePlays::Finite(1));
+        if unsigned {
+            w.set_ctts_version(heif_core::CttsVersion::V0);
+        }
+        w.push_non_output_sample(&[1], 10, true).unwrap();
+        if visible {
+            w.push_sample(&[2], 10, false).unwrap();
+        }
+        assert!(w.finish(config, None).is_err());
+    }
+}

@@ -27,7 +27,7 @@ pub(super) fn obu(r: &mut Reader<'_>) -> Result<(usize, usize)> {
 // the end of the preceding sample. Only move a boundary when there are
 // exactly two tiled frames, followed by continuation tiles and padding.
 // Never remove bytes, relabel decoder timestamps or reuse a previous frame.
-fn boundary(left: &[u8], right: &[u8]) -> Result<usize> {
+pub(super) fn boundary(left: &[u8], right: &[u8]) -> Result<usize> {
     if right.first() != Some(&0x22) {
         return Ok(left.len());
     }

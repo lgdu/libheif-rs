@@ -75,7 +75,7 @@ fn file(a: &[u8], b: &[u8], mode: &str, switch: bool) -> Result<Vec<u8>, Box<dyn
         None,
     )?)
 }
-fn same(a: &SequenceFrame, b: &SequenceFrame) {
+pub(super) fn same(a: &SequenceFrame, b: &SequenceFrame) {
     assert_eq!(
         (a.index, a.sample_index, a.play_index, a.pts, a.duration),
         (b.index, b.sample_index, b.play_index, b.pts, b.duration)

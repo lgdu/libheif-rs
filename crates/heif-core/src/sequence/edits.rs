@@ -193,7 +193,7 @@ impl Presentation {
                 return Err(Error::Limit);
             }
             for rank in first..output_end {
-                let s = samples[composition.physical(rank)];
+                let s = samples[composition.physical(composition.slot(rank))];
                 let (a, b) = run.frame_bounds(s);
                 if b - a > u64::from(u32::MAX) {
                     return Err(Error::Limit);
@@ -303,7 +303,7 @@ impl<E> VisualTrack<'_, E> {
         } else {
             run.first + offset
         };
-        let sample_index = self.composition.physical(rank);
+        let sample_index = self.composition.physical(self.composition.slot(rank));
         let s = self.samples[sample_index];
         let (begin, end) = run.frame_bounds(s);
         let pts = run.pts + begin;
@@ -314,7 +314,7 @@ impl<E> VisualTrack<'_, E> {
         };
         Some(SequenceFrameTiming {
             sample_index,
-            sample_end: self.composition.input_end(last),
+            sample_end: self.composition.input_end(self.composition.slot(last)),
             pts,
             duration: ((run.pts + end).min(self.pass_duration(pass)) - pts) as u32,
         })
@@ -342,7 +342,9 @@ impl<E> VisualTrack<'_, E> {
         } else {
             run.start + tick
         };
-        let rank = self.composition.rank(self.sample_at_pts(media)?);
+        let rank = self
+            .composition
+            .display_index(self.composition.rank(self.sample_at_pts(media)?));
         Some(
             run.first_frame
                 + if run.reverse() {

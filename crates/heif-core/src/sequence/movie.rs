@@ -187,8 +187,7 @@ impl<'a> SequenceMovie<'a> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
         let mut samples = index(self.file, &self.media, t.table, t.entries.len())?;
-        let kind = t.entries[samples[0].description_index as usize - 1].kind;
-        super::composition::parse(t.table, kind, &mut samples, t.duration)?;
+        super::composition::parse(t.table, &t.entries, &mut samples, t.duration)?;
         Ok(samples)
     }
 

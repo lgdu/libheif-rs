@@ -3,6 +3,7 @@ mod audio;
 mod dynamic;
 mod joint;
 mod legacy;
+mod remux;
 mod avif {
     include!("timeline.rs");
     include!("tracks.rs");
@@ -68,6 +69,12 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 5 && args[1] == "remux-fixture" {
+        return remux::fixture(&args);
+    }
+    if args.len() == 4 && args[1] == "remux-inspect" {
+        return remux::inspect(&args);
+    }
     if args.len() == 6 && args[1] == "audio-write" {
         return audio::write(&args);
     }
