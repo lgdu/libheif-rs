@@ -1,0 +1,17 @@
+source,case,handler,frames,ffmpeg_yuva420p,ffmpeg_frames,rust_gst_a420,gst_frames
+alpha_video.avif,loop,pict,12,exact,12,exact,12
+alpha_video.avif,loop,vide,12,exact,12,exact,12
+alpha_video.avif,start-loop,pict,12,exact,12,exact,12
+alpha_video.avif,start-loop,vide,12,exact,12,exact,12
+alpha_video.avif,lossless-start,pict,6,exact,6,exact,6
+alpha_video.avif,lossless-start,vide,6,exact,6,exact,6
+alpha_video.avif,combined,pict,12,count,18,exact,12
+alpha_video.avif,combined,vide,12,count,18,exact,12
+anim.heic,loop,pict,12,exact,12,exact,12
+anim.heic,loop,vide,12,exact,12,exact,12
+anim.heic,start-loop,pict,12,exact,12,exact,12
+anim.heic,start-loop,vide,12,exact,12,exact,12
+anim.heic,lossless-start,pict,6,exact,6,exact,6
+anim.heic,lossless-start,vide,6,exact,6,exact,6
+anim.heic,combined,pict,12,count,18,exact,12
+anim.heic,combined,vide,12,count,18,exact,12

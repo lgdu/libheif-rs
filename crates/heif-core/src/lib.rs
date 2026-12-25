@@ -50,10 +50,11 @@ pub use pair::{
 };
 pub use sequence::{
     AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun, HeicTrack,
-    HevcEntry, MetadataSample, MixedTrack, SampleMetadata, SequenceConfig, SequenceDescriptions,
-    SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming, SequenceMovie,
-    SequenceMuxer, SequencePlays, SequenceReference, SequenceSample, SequenceTrack,
-    SequenceTrackKind, SequenceWriter, TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
+    HevcEntry, MetadataSample, MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata,
+    SequenceConfig, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
+    SequenceFrameTiming, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference,
+    SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter, TrackMetadata, VisualEntry,
+    VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceFrameTiming as AvifFrameTiming, SequenceSample as AvifSample,

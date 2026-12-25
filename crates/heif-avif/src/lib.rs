@@ -63,6 +63,11 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
+#[path = "../../native/player.rs"]
+mod player;
+#[cfg(feature = "encode")]
+pub use player::PlayerTranscodeError;
+#[cfg(feature = "encode")]
 #[path = "../../native/grid_builder.rs"]
 mod grid_builder;
 #[cfg(feature = "encode")]

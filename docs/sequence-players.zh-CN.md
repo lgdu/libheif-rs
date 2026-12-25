@@ -6,6 +6,8 @@
 
 [逐轨结果](sequence-players.csv) · [原件来源、长度和 SHA-256](../benchmarks/sequence/player-samples.csv) · [对照程序](../benchmarks/sequence/players.py) · [兼容性矩阵](compatibility.zh-CN.md) · [开发计划](roadmap.zh-CN.md)
 
+[P10.20 播放器导出](sequence-export.zh-CN.md)提供实际导出 API，分别测量物理循环、保留前导和无损重编码，并核对透明平面。
+
 ## 公开原件
 
 共 6 份 HEIC 和 6 份 AVIF，其中 9 份双轨，3 份单轨。与原有公开库有重合，不累加到 357 条回归路径中。连拍、公开测试向量和人工改写的编辑列表分别统计。未找到同时自带中间空白、非零剪辑起点和循环的相机原件。

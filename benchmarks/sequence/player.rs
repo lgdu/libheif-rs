@@ -73,12 +73,19 @@ fn player(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         SequencePlays::Finite(values[0].try_into()?)
     };
     let mut mux = SequenceMuxer::new(t.timescale)?;
-    let mut writer = SequenceWriter::new(
+    // Preserve P10.18's historical control bytes. P10.20 fixtures retain
+    // absent nclx so the original coded range and matrix stay authoritative.
+    let color = if args[1] == "player-fixture" {
+        t.color
+    } else {
+        Some(t.color.unwrap_or(heif_pixels::ENCODE_COLOR))
+    };
+    let mut writer = SequenceWriter::with_optional_color(
         t.width.try_into()?,
         t.height.try_into()?,
         t.timescale,
         plays,
-        t.color.unwrap_or(heif_pixels::ENCODE_COLOR),
+        color,
     )?;
     if values.len() > 1 {
         let edits: Vec<_> = values[1..]

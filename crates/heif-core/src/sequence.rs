@@ -8,6 +8,8 @@ mod annotations;
 pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
 mod composition;
 mod edits;
+mod export;
+pub use export::{PlayerExport, PlayerExportOptions};
 mod hevc;
 mod mixed;
 mod movie;

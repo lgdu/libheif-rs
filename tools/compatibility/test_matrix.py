@@ -1229,6 +1229,65 @@ class MatrixTests(unittest.TestCase):
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
 
+    def test_player_exports(self):
+        path = "docs/sequence-export.csv"
+        for table, names in (
+            ("features", ("轨道和时基", "序列编码", "轨道引用", "逐帧解码", "原始样本")),
+            ("api", ("heif_track_get_number_of_repetitions", "heif_track_add_raw_sequence_sample",
+                     "heif_track_encode_sequence_image", "heif_track_has_alpha_channel")),
+        ):
+            evidence = {r.name: r.evidence.split() for r in self.tables[table]}
+            for name in names:
+                self.assertIn(path, evidence[name])
+        with (ROOT / path).open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual((len(rows), len({r["source"] for r in rows})), (58, 7))
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 574)
+        independent = [r for r in rows if r["edits"] == "0"]
+        self.assertEqual((len(independent), sum(int(r["frames"]) for r in independent)), (30, 358))
+        self.assertEqual(sum(r["case"].startswith("lossless-") for r in rows), 8)
+        cases = {(r["source"], r["case"], r["handler"]): r for r in rows}
+        self.assertEqual(len(cases), len(rows))
+        for r in rows:
+            self.assertEqual(r["rust"], "exact")
+            self.assertEqual(r["playbin"], "exact" if r["handler"] == "vide" else "no-stream")
+            self.assertGreater(int(r["output_bytes"]), int(r["media_bytes"]))
+            if r["source"].endswith(".heic"):
+                self.assertEqual(r["chromium_canvas"], "unsupported")
+            if r["case"] in ("false-sync", "unshared", "restart"):
+                self.assertEqual(int(r["preroll"]),
+                                 {"false-sync": 6, "unshared": 12, "restart": 0}[r["case"]])
+            if r["case"].startswith("lossless-"):
+                self.assertEqual((r["preroll"], r["edits"], r["common_sync"]),
+                                 ("0", "0", r["frames"]))
+            if r["edits"] == "0":
+                self.assertEqual((r["libheif"], r["ffmpeg"]), ("exact", "exact"))
+                if r["source"].endswith(".avif"):
+                    self.assertEqual(r["chromium_canvas"], "exact")
+                if r["ffmpeg_aux"] != "no-alpha":
+                    self.assertEqual(r["ffmpeg_aux"], "exact")
+                    self.assertEqual(r["libheif_alpha"],
+                                     "exact" if r["handler"] == "pict" else "missing")
+            if r["case"] == "loop":
+                one = cases[r["source"], "once", r["handler"]]
+                self.assertEqual(int(r["media_bytes"]), 2 * int(one["media_bytes"]))
+                self.assertEqual((r["common_sync"], r["frames"]), ("2", "12"))
+
+    def test_player_alpha_composites(self):
+        path = "docs/sequence-export-alpha.csv"
+        evidence = next(r.evidence for r in self.tables["features"] if r.name == "逐帧解码")
+        self.assertIn(path, evidence.split())
+        with (ROOT / path).open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 16)
+        self.assertEqual({(r["source"], r["case"], r["handler"]) for r in rows},
+                         set(product(("anim.heic", "alpha_video.avif"),
+                                     ("loop", "start-loop", "lossless-start", "combined"),
+                                     ("pict", "vide"))))
+        for r in rows:
+            self.assertEqual((r["rust_gst_a420"], r["gst_frames"]), ("exact", r["frames"]))
+            self.assertEqual(r["ffmpeg_yuva420p"], "count" if r["case"] == "combined" else "exact")
+
     def test_legacy_alpha_and_depth_evidence(self):
         path = "docs/sequence-legacy-alpha.csv"
         for table, names in (

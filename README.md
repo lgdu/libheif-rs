@@ -521,6 +521,16 @@ image and its explicitly typed Alpha item. A monochrome track alone cannot
 establish transparency. All five masks in the Chromium fixture matched
 libavif and Chromium. libheif returned only color.
 
+For [player export](docs/sequence-export.zh-CN.md), call
+`track.export_for_player(Default::default())` on an AVIF or HEIC track.
+This copies compressed samples into a single `pict` pass. Set
+`PlayerExportOptions.handler` to `VisualHandler::Video` for GStreamer
+`playbin` and cap infinite playback with `max_plays: Some(2)`.
+A cut requiring preroll or empty time fails unless `allow_edits` is set.
+Players that ignore edits may show hidden frames. With `encode` enabled,
+`SequenceEncoder::export_lossless_for_player` writes only the visible
+frames of a gapless cut. It preserves native Alpha and can increase file size.
+
 For [multiple tracks](docs/sequence-tracks.zh-CN.md), enumerate
 `heif_core::SequenceMovie::parse(&file)?.tracks()` in file order.
 Use `SequenceDecoder::with_track(&file, id, threads, max_plays)` with the
@@ -1095,6 +1105,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [外部播放对照](docs/sequence-players.zh-CN.md)覆盖 12 份公开动画和 28 份双轨重封装。FFplay 7.1.5 只播首轮，GStreamer 1.26.2 `playbin` 在这组文件中只播放 `vide`。显式写入两轮各 6 帧后，两个播放器都交付了 12 帧颜色。原版 libheif 1.23.7 对这组 `vide` 未返回 Alpha。Rust 默认拒读 1 份缺少辅助轨类型的旧式 AVIF。
 
 对[旧式 AVIF 透明动画](docs/sequence-legacy-alpha.zh-CN.md)，可显式调用 `heif_avif::SequenceDecoder::with_legacy_alpha(&file, Default::default())`。两条 `pict` 轨的首样本必须分别与主图和明确标为 Alpha 的辅助图共享文件范围，仅有单色轨不足以判定透明度。Chromium 样本的 5 帧 Alpha 与 libavif 和 Chromium 一致，原版仅返回颜色。
+
+[导出到外部播放器](docs/sequence-export.zh-CN.md)可在 HEIC 或 AVIF 轨道上调用 `track.export_for_player(Default::default())`，默认复制压缩样本并把有限循环展开为单轮 `pict`。面向 GStreamer `playbin` 可设 `PlayerExportOptions.handler` 为 `VisualHandler::Video`。无限循环必须指定播放上限。含空白或前导的剪辑需显式启用 `allow_edits`。播放器忽略编辑时可能显示隐藏帧。启用 `encode` 后，可用 `SequenceEncoder::export_lossless_for_player` 只写连续可见帧，保留原生 Alpha，文件可能明显增大。
 
 [HEIC 与 AVIF 多轨读写](docs/sequence-tracks.zh-CN.md)支持按 ID 选择图像序列或视频轨，查询和写入引用，读写带独立时钟的 URI 元数据。48 份双向互读和 6 份 FFmpeg 重封装共核对 504 帧、144 个元数据样本和 2,016 次定位。
 

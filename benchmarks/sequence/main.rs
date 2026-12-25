@@ -66,6 +66,9 @@ mod heic {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 8 && matches!(args[1].as_str(), "export" | "export-lossless") {
+        return export(args);
+    }
     if args.len() == 5 && args[1] == "legacy-read" && args[2] == "avif" {
         return legacy::read(&args);
     }
@@ -83,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 7
             )
             | (Some("annotations-write" | "annotations-read"), 7)
-            | (Some("player-read" | "player-write"), 7)
+            | (Some("player-read" | "player-write" | "player-fixture"), 7)
             | (Some("remux" | "flatten"), 7)
             | (
                 Some("aux-write" | "aux-read" | "album-read" | "album-write"),
@@ -101,4 +104,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("heic") => heic::run(&args),
         _ => Err("expected avif or heic".into()),
     }
+}
+
+fn export(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    use heif_core::{AvifTrack, HeicTrack, PlayerExportOptions, VisualHandler};
+    let data = std::fs::read(&args[3])?;
+    let options = PlayerExportOptions {
+        handler: match args[4].as_str() {
+            "pict" => VisualHandler::Picture,
+            "vide" => VisualHandler::Video,
+            _ => return Err("unknown handler".into()),
+        },
+        max_plays: match args[5].as_str() {
+            "all" => None,
+            n => Some(n.parse()?),
+        },
+        allow_edits: args[6].parse()?,
+        ..Default::default()
+    };
+    if args[1] == "export-lossless" {
+        let cap = options.max_plays.ok_or("missing playback limit")?;
+        let bytes = match args[2].as_str() {
+            "avif" => heif_avif::SequenceEncoder::export_lossless_for_player(
+                &data,
+                1,
+                options.handler,
+                1,
+                cap,
+            )?,
+            "heic" => heif_heic::SequenceEncoder::export_lossless_for_player(
+                &data,
+                1,
+                options.handler,
+                1,
+                cap,
+            )?,
+            _ => return Err("unknown codec".into()),
+        };
+        std::fs::write(&args[7], bytes)?;
+        return Ok(());
+    }
+    let result = match args[2].as_str() {
+        "avif" => AvifTrack::parse_with_legacy_alpha(&data)?.export_for_player(options)?,
+        "heic" => HeicTrack::parse(&data)?.export_for_player(options)?,
+        _ => return Err("unknown codec".into()),
+    };
+    std::fs::write(&args[7], result.bytes)?;
+    println!(
+        "{} {} {} {} {}",
+        result.plays, result.frames, result.preroll, result.edits, result.media_bytes
+    );
+    Ok(())
 }

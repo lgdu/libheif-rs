@@ -229,7 +229,7 @@ pub struct SequenceWriter {
     plays: SequencePlays,
     edits: Option<SequenceEditList>,
     ctts: CttsVersion,
-    color: Nclx,
+    color: Option<Nclx>,
     durations: Vec<u32>,
     picture: Vec<Chunk>,
     alpha: Vec<Chunk>,
@@ -250,6 +250,18 @@ impl SequenceWriter {
         timescale: u32,
         plays: SequencePlays,
         color: Nclx,
+    ) -> Result<Self> {
+        Self::with_optional_color(width, height, timescale, plays, Some(color))
+    }
+
+    /// Like [Self::new], preserving absent track color information during
+    /// remuxing. Pass `None` to leave color signalling to the coded stream.
+    pub fn with_optional_color(
+        width: u16,
+        height: u16,
+        timescale: u32,
+        plays: SequencePlays,
+        color: Option<Nclx>,
     ) -> Result<Self> {
         if width == 0 || height == 0 || timescale == 0 || plays == SequencePlays::Finite(0) {
             return Err(Error::Invalid("sequence dimensions or clock"));
@@ -624,7 +636,7 @@ struct Movie<'a> {
     media: u64,
     length: u64,
     ctts: CttsVersion,
-    color: Nclx,
+    color: Option<Nclx>,
     durations: &'a [u32],
     edits: Option<&'a SequenceEditList>,
     repeat: bool,
@@ -740,13 +752,13 @@ impl Movie<'_> {
                 b"auxi",
                 b"\0\0\0\0urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0",
             );
-        } else {
+        } else if let Some(color) = self.color {
             let colr = out.start(b"colr");
             out.0.extend_from_slice(b"nclx");
-            out.u16(self.color.primaries);
-            out.u16(self.color.transfer);
-            out.u16(self.color.matrix);
-            out.0.push(u8::from(self.color.full_range) << 7);
+            out.u16(color.primaries);
+            out.u16(color.transfer);
+            out.u16(color.matrix);
+            out.0.push(u8::from(color.full_range) << 7);
             out.end(colr);
         }
         out.end(entry);
