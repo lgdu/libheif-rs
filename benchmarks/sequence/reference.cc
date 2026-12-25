@@ -175,6 +175,8 @@ static void decode(heif_context* ctx, bool av1, const char* path, int depth, boo
             std::cout.write(reinterpret_cast<char*>(&w),sizeof(w));
             std::cout.write(reinterpret_cast<char*>(&h),sizeof(h));
         }
+        if (alpha && !heif_image_has_channel(img, heif_channel_Alpha))
+            throw std::runtime_error("missing decoded Alpha");
         planes(img, bits, alpha, false, w, h);
     }
     throw std::runtime_error("extra frames");
@@ -217,6 +219,8 @@ int main(int argc, char** argv) try {
             write_tracks(ctx.get(),av1,argv[3],depth,std::stoi(argv[5]));
         else if (argc == 5 && std::string(argv[1]) == "tracks-read")
             read_tracks(ctx.get(),argv[3]);
+        else if (argc == 8 && std::string(argv[1]) == "player-read")
+            decode(ctx.get(), av1, argv[3], depth, alpha, 1, std::stoi(argv[7]), std::stoi(argv[6]));
         else if (argc == 7 && std::string(argv[1]) == "tracks-decode")
             decode(ctx.get(),av1,argv[3],depth,false,std::stoi(argv[6]),0,std::stoi(argv[5]));
         else if (argc == 9 && (std::string(argv[1]) == "aux-read" || std::string(argv[1]) == "aux-write" || std::string(argv[1]) == "aux-ctu"))

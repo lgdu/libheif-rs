@@ -1229,6 +1229,41 @@ class MatrixTests(unittest.TestCase):
             for key in ("libheif_rust_directory", "all_packets_and_timing", "all_native_yuv"):
                 self.assertEqual(r[key], "exact")
 
+    def test_external_sequence_players(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):
+            self.assertIn("docs/sequence-players.csv", features[name].evidence.split())
+        api = {r.name: r for r in self.tables["api"]}
+        for name in ("heif_track_decode_next_image", "heif_track_has_alpha_channel",
+                     "heif_track_get_number_of_repetitions"):
+            self.assertIn("docs/sequence-players.csv", api[name].evidence.split())
+        with (ROOT / "benchmarks/sequence/player-samples.csv").open() as f:
+            samples = list(csv.DictReader(f))
+        with (ROOT / "docs/sequence-players.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        original = [r for r in rows if r["case"] == "original"]
+        self.assertEqual(len({s["sha256"] for s in samples}), 12)
+        self.assertEqual({r["source"] for r in original}, {s["file"] for s in samples})
+        self.assertEqual(sum(s["layout"] != "single" for s in samples), 9)
+        self.assertEqual(sum(bool(r["playbin"]) for r in original), 12)
+        self.assertEqual(sum(int(r["rust_frames"]) for r in original), 508)
+        self.assertEqual([r["source"] for r in original if r["rust"] != "exact"],
+                         ["star-animated-8bpc-with-alpha.avif"])
+        derived = [r for r in rows if r["case"] != "original"]
+        keys = {(r["source"], r["handler"], r["case"]) for r in derived}
+        self.assertEqual(keys, set(product(("anim.heic", "alpha_video.avif"), ("pict", "vide"),
+                                           ("plain", "start", "leading", "middle",
+                                            "loop", "expanded", "combined"))))
+        self.assertEqual((len(original), len(derived)), (17, 28))
+        for r in derived:
+            self.assertEqual((r["rust"], r["rust_frames"]), ("exact", r["frames"]))
+            self.assertEqual(r["libheif"].startswith("color-only/"), r["handler"] == "vide")
+            if r["handler"] == "pict":
+                self.assertEqual(r["playbin"], "no-stream")
+            for player in ("ffmpeg", "ffplay", "playbin"):
+                if r[player] != "no-stream" and r["case"] in ("loop", "expanded"):
+                    self.assertEqual(r[player + "_frames"], "6" if r["case"] == "loop" else "12")
+
     def test_sequence_timeline_and_description_switches(self):
         features = {r.name: r for r in self.tables["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "序列编码", "轨道引用"):

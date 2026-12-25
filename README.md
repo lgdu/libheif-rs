@@ -507,6 +507,13 @@ It dispatches each run to dav1d or libde265 and supports `seek_frame` and
 for 1× reverse playback from an exclusive media boundary. [Playback tests](docs/sequence-timeline.zh-CN.md)
 compare original media and presentation results independently.
 
+[External playback tests](docs/sequence-players.zh-CN.md) cover 12 public
+animations and 28 two-track remuxes. FFplay 7.1.5 played only the first pass
+of a repeated edit. GStreamer 1.26.2 `playbin` required a `vide` track in
+this set. Storing two six-frame runs explicitly delivered 12 color frames
+in both players. libheif 1.23.7 returned no Alpha on these `vide` tracks.
+The Rust reader rejects one legacy AVIF with an untyped auxiliary track.
+
 For [multiple tracks](docs/sequence-tracks.zh-CN.md), enumerate
 `heif_core::SequenceMovie::parse(&file)?.tracks()` in file order.
 Use `SequenceDecoder::with_track(&file, id, threads, max_plays)` with the
@@ -1077,6 +1084,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [多张静图与动画共存、深度标定和距离换算](docs/sequence-depth.zh-CN.md)覆盖 144 份双向互读文件。两端核对 432 张可见静图、288 张深度图和 864 帧动画。另用独立公式验证 2,160 个采样点。原版可读取动画标定的原始字节，载荷解释为本项目扩展。
 
 [AV1 独立重排、倒放与跨编码切换](docs/sequence-dynamic.zh-CN.md)覆盖 126 份文件。`heif_sequence::SequenceDecoder` 可在独立同步点切换 AV1 和 HEVC，按当前样本的原生尺寸交付画面。FFmpeg 7.1.5 会跳过同轨中间的异编码段。
+
+[外部播放对照](docs/sequence-players.zh-CN.md)覆盖 12 份公开动画和 28 份双轨重封装。FFplay 7.1.5 只播首轮，GStreamer 1.26.2 `playbin` 在这组文件中只播放 `vide`。显式写入两轮各 6 帧后，两个播放器都交付了 12 帧颜色。原版 libheif 1.23.7 对这组 `vide` 未返回 Alpha。Rust 拒读 1 份缺少辅助轨类型的旧式 AVIF。
 
 [HEIC 与 AVIF 多轨读写](docs/sequence-tracks.zh-CN.md)支持按 ID 选择图像序列或视频轨，查询和写入引用，读写带独立时钟的 URI 元数据。48 份双向互读和 6 份 FFmpeg 重封装共核对 504 帧、144 个元数据样本和 2,016 次定位。
 

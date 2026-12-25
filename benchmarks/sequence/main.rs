@@ -79,6 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 7
             )
             | (Some("annotations-write" | "annotations-read"), 7)
+            | (Some("player-read" | "player-write"), 7)
             | (Some("remux" | "flatten"), 7)
             | (
                 Some("aux-write" | "aux-read" | "album-read" | "album-write"),

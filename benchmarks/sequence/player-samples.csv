@@ -1,0 +1,13 @@
+file,bytes,sha256,layout,plays,url
+C031.heic,894029,cf9e46d7ed8e899d091db068ded7b5e02aa00d33848463484eaa736b3aeb6558,picture+video,1,https://nokiatech.github.io/heif/content/conformance/C031.heic
+C032.heic,907554,7b14be0e0a0a8ae8c0909b0c594a8cdc7a16143e1cea3ce476f2be59bd4e5402,thumbnail,1,https://nokiatech.github.io/heif/content/conformance/C032.heic
+C048.heic,482892,3c47929c8908605e0958e105172f07a834f5cb91da70bd35489f687dfb13690c,pictures,1,https://nokiatech.github.io/heif/content/conformance/C048.heic
+alpha_video.avif,10743,493d6325d1981f7c98074266f91c5119599271396f6e9a0670c16904ead9113d,alpha,1,https://raw.githubusercontent.com/AOMediaCodec/av1-avif/bf4c18d1f3971069b75e87d6ee469790589f4f09/testFiles/Netflix/avis/alpha_video.avif
+anim.heic,12895,10784e568546d6aee7e88e5db141af873ae2cb6baffb0993d29743191dba369a,alpha,1,https://raw.githubusercontent.com/gen2brain/heic/282fe85b769a038f9cbebfe9311abf90f782fa06/testdata/anim.heic
+bird_burst.heic,470071,b9cb7666f3cbd7d9240816befd1d7406f66cfd69c85440b091da37fe70743c14,thumbnail,1,https://nokiatech.github.io/heif/content/nokia/bird_burst.heic
+colors-animated-8bpc-alpha-exif-xmp.avif,7506,c2e38681057c15009c4b76ea08cea68cdde80806abd41d42a646f697bf5aabb2,alpha,0,https://raw.githubusercontent.com/AOMediaCodec/libavif/5fe987bb5a79625e084b92675b7f4193a3ad815e/tests/data/colors-animated-8bpc-alpha-exif-xmp.avif
+rally_burst.heic,1017683,f9e1bae9461f9c5b130a755416a49dd505a1756142235d47248e9bcf7d68a5c7,thumbnail,1,https://nokiatech.github.io/heif/content/nokia/rally_burst.heic
+star-animated-8bpc-1-repetition.avif,5894,0215b867d36aab5b31e78c1041a98428ebfa22cd02d18865fa065271d2e63001,single,2,https://chromium.googlesource.com/chromium/src/+/8c58afb80b84d2819ad4854c1ba6b4087d9abc85/third_party/blink/web_tests/images/resources/avif/star-animated-8bpc-1-repetition.avif?format=TEXT
+star-animated-8bpc-10-repetition.avif,5894,4b36b33e24b28617ed6b8cdee375155aa62fd7ffaaab6640d81e4aade9e20fa8,single,11,https://chromium.googlesource.com/chromium/src/+/8c58afb80b84d2819ad4854c1ba6b4087d9abc85/third_party/blink/web_tests/images/resources/avif/star-animated-8bpc-10-repetition.avif?format=TEXT
+star-animated-8bpc-infinite-repetition.avif,5894,a84a6060b549606100453dca1298e571fba919e7e56d80cce85058b83c40f014,single,0,https://chromium.googlesource.com/chromium/src/+/8c58afb80b84d2819ad4854c1ba6b4087d9abc85/third_party/blink/web_tests/images/resources/avif/star-animated-8bpc-infinite-repetition.avif?format=TEXT
+star-animated-8bpc-with-alpha.avif,5817,4acac071554bbd205f49b6833b9a7e07acc6f1e2637fa0064fc4fe55da094ae2,legacy,1,https://chromium.googlesource.com/chromium/src/+/8c58afb80b84d2819ad4854c1ba6b4087d9abc85/third_party/blink/web_tests/images/resources/avif/star-animated-8bpc-with-alpha.avif?format=TEXT

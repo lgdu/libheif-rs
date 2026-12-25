@@ -5,6 +5,8 @@ use codec::{
 };
 use std::io::{Read, Write};
 
+include!("player.rs");
+
 fn pixels(f: &SequenceFrame) -> Vec<u8> {
     let mut bytes = f.image.bytes.clone();
     if let Some(a) = &f.alpha {
@@ -32,6 +34,7 @@ fn add_cover(
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    if args[1].starts_with("player-") { return player(args); }
     if args[1].starts_with("tracks-") { return tracks(args); }
     let path = &args[3];
     if args[1] == "remux" || args[1] == "flatten" {
