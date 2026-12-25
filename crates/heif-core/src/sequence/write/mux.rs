@@ -35,6 +35,8 @@ pub struct SequenceMuxer {
 // Hold only track boxes until finish. References can be added in either
 // direction after the track IDs are known. No media offsets move at finish.
 pub(super) struct Track {
+    pub is_depth: bool,
+    pub calibration_for: Option<u32>,
     pub length: u64,
     pub header: Writer,
     pub media: Writer,
@@ -184,11 +186,48 @@ impl SequenceMuxer {
             data.0.extend_from_slice(s.bytes);
         }
         self.tracks.push(Track {
+            is_depth: false,
+            calibration_for: None,
             length,
             header: header(id, length, 0, 0),
             media,
             refs: Vec::new(),
         });
+        Ok(id)
+    }
+
+    /// Attach a single, static [crate::DepthCalibration] to an auxiliary depth
+    /// track with a meta/urim track and cdsc reference. This is a libheif-rs
+    /// convention. The metadata duration covers the entire edited track.
+    pub fn add_depth_calibration(
+        &mut self,
+        depth_id: u32,
+        info: &crate::DepthCalibration,
+    ) -> Result<u32> {
+        let t = depth_id
+            .checked_sub(1)
+            .and_then(|i| self.tracks.get(i as usize))
+            .filter(|t| t.is_depth)
+            .ok_or(Error::Invalid("not a depth track"))?;
+        if self
+            .tracks
+            .iter()
+            .any(|t| t.calibration_for == Some(depth_id))
+        {
+            return Err(Error::Invalid("duplicate depth calibration"));
+        }
+        let duration = u32::try_from(t.length).map_err(|_| Error::Limit)?;
+        let bytes = info.to_sample()?;
+        let id = self.add_uri_track(
+            crate::DEPTH_CALIBRATION_URI,
+            self.scale,
+            &[MetadataSample {
+                duration,
+                bytes: &bytes,
+            }],
+        )?;
+        self.add_reference(id, *b"cdsc", depth_id)?;
+        self.tracks[id as usize - 1].calibration_for = Some(depth_id);
         Ok(id)
     }
 
@@ -198,6 +237,9 @@ impl SequenceMuxer {
         let valid = 1..=self.tracks.len() as u32;
         if !valid.contains(&from) || !valid.contains(&target) || from == target {
             return Err(Error::Invalid("track ID"));
+        }
+        if &kind == b"cdsc" && self.tracks[from as usize - 1].calibration_for.is_some() {
+            return Err(Error::Invalid("calibration must have a single target"));
         }
         let refs = &mut self.tracks[from as usize - 1].refs;
         let edge = SequenceReference { kind, target };

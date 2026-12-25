@@ -423,6 +423,33 @@ pub struct PlanarImage {
 }
 
 impl PlanarImage {
+    /// Read one depth code from the first plane at visible coordinates and
+    /// convert it to axial Z, without allocating a floating-point image.
+    /// This uses full-range depth codes, not a video luma range conversion.
+    /// Pass the depth item's or depth track's own calibration.
+    pub fn depth_distance_at(
+        &self,
+        x: u32,
+        y: u32,
+        rep: &heif_core::DepthRepresentation,
+        stereo: Option<heif_core::StereoCalibration>,
+    ) -> Result<f64, heif_core::ItemError> {
+        if x >= self.width
+            || y >= self.height
+            || PlanarInfo::required_bytes(self.width, self.height, self.format)
+                != Some(self.bytes.len())
+        {
+            return Err(heif_core::ItemError::Invalid("depth plane or coordinates"));
+        }
+        let pos = y as usize * self.width as usize + x as usize;
+        let code = if self.format.bytes_per_sample() == 1 {
+            u16::from(self.bytes[pos])
+        } else {
+            u16::from_le_bytes([self.bytes[2 * pos], self.bytes[2 * pos + 1]])
+        };
+        rep.distance(code, self.format.bit_depth(), stereo)
+    }
+
     // Public fields allow manually constructed images. Check the entire
     // packed layout before selecting samples or allocating a destination.
     fn validate(&self) -> Result<(), PixelError> {

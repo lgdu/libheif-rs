@@ -111,13 +111,14 @@ AVIF_SEQUENCE = AVIF_TRACK + " crates/heif-avif/src/native/sequence/codec.rs cra
 HEIC_TRACK = "docs/heic-reorder.zh-CN.md docs/heic-reorder.csv benchmarks/heic-public/reorder.py benchmarks/heic-public/test_reorder.py crates/heif-core/src/sequence/composition.rs crates/heif-heic/tests/sequence/reorder.rs docs/heic-seek.zh-CN.md docs/heic-seek.csv docs/heic-seek-aux.csv benchmarks/heic-public/seek-samples.csv benchmarks/heic-public/seek.py benchmarks/heic-public/seek.rs benchmarks/heic-public/seek_aux.py benchmarks/heic-public/test_seek.py crates/heif-core/src/sequence/hevc/groups.rs crates/heif-heic/tests/sequence/seek.rs docs/heic-sequence.zh-CN.md docs/heic-sequence.csv crates/heif-core/src/sequence/hevc.rs crates/heif-heic/tests/sequence.rs benchmarks/heic-public/sequence.py benchmarks/heic-public/test_sequence.py benchmarks/heic-public/sequence.rs benchmarks/heic-public/reference.cc"
 HEIC_SEQUENCE = HEIC_TRACK + " crates/heif-heic/src/sequence/seek.rs crates/heif-heic/src/hevc/restart.rs crates/heif-heic/src/sequence.rs crates/heif-heic/src/native/sequence.rs crates/heif-heic/src/hevc.rs"
 TIMELINE = "docs/sequence-timeline.zh-CN.md docs/sequence-timeline.csv benchmarks/sequence/timeline.py benchmarks/sequence/timeline.rs"
+ALBUM = "docs/sequence-depth.zh-CN.md docs/sequence-depth.csv docs/sequence-depth-public.csv benchmarks/sequence/album.py benchmarks/sequence/album.rs benchmarks/sequence/album.inc crates/heif-core/src/depth.rs crates/heif-core/src/depth/sei.rs crates/heif-core/src/item/index.rs crates/heif-core/src/pair.rs crates/heif-core/src/pair/collection.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/movie.rs crates/heif-pixels/src/lib.rs crates/heif-core/tests/depth.rs crates/heif-core/tests/pair/relationships.rs crates/heif-core/tests/sequence_writer.rs"
 DYNAMIC = "docs/sequence-dynamic.zh-CN.md docs/sequence-dynamic.csv docs/sequence-dynamic-public.csv benchmarks/sequence/dynamic_public.py benchmarks/sequence/dynamic.py benchmarks/sequence/dynamic.rs benchmarks/sequence/reference.cc crates/heif-core/src/sequence/mixed.rs crates/heif-core/src/sequence/composition.rs crates/heif-core/src/sequence/edits.rs crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/heif-sequence/src/lib.rs crates/heif-sequence/tests/switch.rs crates/native/sequence_encode_tests.rs"
 MULTITRACK = "docs/sequence-tracks.zh-CN.md docs/sequence-tracks.csv benchmarks/sequence/tracks.py benchmarks/sequence/tracks.rs benchmarks/sequence/tracks.inc crates/heif-core/src/sequence/movie.rs crates/heif-core/src/sequence/write/mux.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode_tests.rs"
 VISUAL_TRACK = DYNAMIC + " " + MULTITRACK + " " + AVIF_TRACK + " " + HEIC_TRACK + " " + TIMELINE
 VISUAL_SEQUENCE = DYNAMIC + " " + MULTITRACK + " " + AVIF_SEQUENCE + " " + HEIC_SEQUENCE + " " + TIMELINE
 SEQUENCE_AUX = "docs/sequence-auxiliary.zh-CN.md docs/sequence-auxiliary.csv benchmarks/sequence/auxiliary.py benchmarks/sequence/auxiliary.rs benchmarks/sequence/auxiliary.inc"
 SEQUENCE_COMPOSITION = SEQUENCE_AUX + " docs/sequence-open-gop.zh-CN.md docs/sequence-open-gop.csv benchmarks/sequence/open_gop.py benchmarks/sequence/build_diagnostic.py docs/sequence-composition.zh-CN.md docs/sequence-composition.csv docs/sequence-public-cover.csv benchmarks/sequence/composition.py crates/heif-core/src/pair.rs"
-SEQUENCE_ENCODE = DYNAMIC + " " + MULTITRACK + " " + TIMELINE + " " + SEQUENCE_COMPOSITION + " docs/sequence-encode.zh-CN.md docs/sequence-encode.csv docs/sequence-reencode.csv crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode.rs crates/native/sequence_encode_tests.rs crates/native/sequence.h crates/heif-avif/src/aom.c crates/heif-avif/src/encoder/mux.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/bridge.c crates/heif-heic/src/x265.c crates/heif-heic/src/encoder/mux.rs benchmarks/sequence/build.sh benchmarks/sequence/interop.py benchmarks/sequence/public.py benchmarks/sequence/reference.cc benchmarks/sequence/codec.rs"
+SEQUENCE_ENCODE = ALBUM + " " + DYNAMIC + " " + MULTITRACK + " " + TIMELINE + " " + SEQUENCE_COMPOSITION + " docs/sequence-encode.zh-CN.md docs/sequence-encode.csv docs/sequence-reencode.csv crates/heif-core/src/sequence/write.rs crates/heif-core/tests/sequence_writer.rs crates/native/sequence_encode.rs crates/native/sequence_encode_tests.rs crates/native/sequence.h crates/heif-avif/src/aom.c crates/heif-avif/src/encoder/mux.rs crates/heif-avif/src/native/sequence/codec.rs crates/heif-avif/src/bridge.c crates/heif-heic/src/x265.c crates/heif-heic/src/encoder/mux.rs benchmarks/sequence/build.sh benchmarks/sequence/interop.py benchmarks/sequence/public.py benchmarks/sequence/reference.cc benchmarks/sequence/codec.rs"
 relate("context_set_sequence_timescale track_options_set_timescale context_set_number_of_sequence_repetitions",
        "SequenceEncodingOptions.timescale 指定媒体时基，set_edits 可另设电影时基。plays 包含短末轮或表示无限循环", SEQUENCE_ENCODE)
 relate("sequence_encoding_options_alloc sequence_encoding_options_copy sequence_encoding_options_release",
@@ -132,7 +133,7 @@ relate("track_add_reference_to_track",
        "SequenceWriter::finish_with_depth 自动生成 Alpha 和深度指向主轨的 auxl，set_premultiplied 增加主轨指向 Alpha 的 prem，SequenceMuxer::add_reference 在已有轨道间按 FourCC 和 ID 指定有向引用，保留类型另校验轨道角色", SEQUENCE_ENCODE)
 relate("context_add_uri_metadata_sequence_track track_get_urim_sample_entry_uri_of_first_cluster "
        "raw_sequence_sample_alloc raw_sequence_sample_release",
-       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。Rust 自动管理生命周期，缺交错辅助信息", MULTITRACK)
+       "SequenceMuxer::add_uri_track 接收借用字节的 MetadataSample 切片并写入 meta/urim，SequenceTrack::entry(1) 返回首个描述及 URI。add_depth_calibration 用一条 cdsc 关联深度轨，载荷为项目扩展。缺交错辅助信息", MULTITRACK + " " + ALBUM)
 relate("context_has_sequence context_number_of_sequence_tracks context_get_track_ids context_get_track "
        "track_get_id track_get_track_handler_type track_get_image_resolution track_get_sample_entry_type_of_first_cluster",
        "AvifTrack::parse 和 HeicTrack::parse 选取唯一的主 pict 或 vide 轨，HEIC 另保留一条对齐缩略图轨，识别 Alpha 和深度轨，记录音轨 ID，MixedTrack 在独立同步点切换 av01 或 hvc1，sample_dimensions 返回当前样本的宽高，sample_entry 读取当前配置，SequenceMovie::tracks 枚举轨道并保留文件顺序，track 和 parse_track 支持指定 ID，0 选第一条启用的主视觉轨", VISUAL_TRACK)
@@ -267,7 +268,15 @@ relate("context_add_item_reference context_add_item_references",
 relate("image_handle_has_depth_image image_handle_get_number_of_depth_images image_handle_get_list_of_depth_image_IDs "
        "image_handle_get_depth_image_handle",
        "ImageIndex::depth_image_id 识别 HEVC 和 MPEG-B 深度类型，每张父图至多一张。"
-       "decode_depth 按父图 ID 解码原生深度平面，按自身属性顺序执行旋转、裁剪和镜像，尺寸和位深可不同，缺深度表示信息和 C 句柄", AUXILIARIES)
+       "decode_depth 按父图 ID 解码原生深度平面，按自身属性顺序执行旋转、裁剪和镜像，尺寸和位深可不同，ImageIndex::depth_representation 可读取深度表示，缺 C 句柄", AUXILIARIES + " " + ALBUM)
+relate("image_handle_get_depth_image_representation_info depth_representation_info_free",
+       "ImageIndex::depth_representation 按父图 ID 查询 SEI 177。DepthRepresentation 持有非线性模型，自动释放。缺同名 C ABI", ALBUM)
+relate("image_handle_has_camera_intrinsic_matrix image_handle_get_camera_intrinsic_matrix "
+       "item_get_property_camera_intrinsic_matrix property_camera_intrinsic_matrix_get_focal_length "
+       "property_camera_intrinsic_matrix_get_principal_point property_camera_intrinsic_matrix_get_skew "
+       "property_camera_intrinsic_matrix_alloc property_camera_intrinsic_matrix_release "
+       "property_camera_intrinsic_matrix_set_simple property_camera_intrinsic_matrix_set_full item_add_property_camera_intrinsic_matrix",
+       "ImageIndex::camera_intrinsics 返回原始 cmin。CameraIntrinsics::pixel_matrix 换算像素，set_camera_intrinsics 写简单或完整内参。未自动应用图像变换，缺 C 句柄", ALBUM)
 relate("image_handle_get_number_of_auxiliary_images image_handle_get_list_of_auxiliary_image_IDs",
        "ImageIndex::auxiliary_images 枚举全部 auxl。可按 alpha_image_id 或 depth_image_id 排除一种，"
        "other_auxiliary_images 同时排除两者。缺通用 C 过滤参数", AUXILIARIES)

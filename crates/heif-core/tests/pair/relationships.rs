@@ -337,3 +337,62 @@ fn attaching_and_replacing_mixed_depth_alpha_preserves_both_configs() {
         }
     }
 }
+
+#[test]
+fn movie_collection_preserves_calibrations_and_relationships() {
+    use heif_core::{CameraIntrinsics, DepthRepresentation, DepthType, SequenceCover};
+    for av1 in [true, false] {
+        let first = picture(av1, 1, 96, 64, 8, true);
+        let second = picture(av1, 1, 64, 64, 10, true);
+        let depth = picture(av1, 0, 32, 24, 12, true);
+        let alpha = picture(av1, 0, 64, 64, 10, true);
+        let thumb = single(av1, 1, 16, 16);
+        let mut collection =
+            ImageCollection::new(&[&first, &second, &depth, &alpha, &thumb], 2).unwrap();
+        let info = DepthRepresentation {
+            z_near: Some(0.25),
+            z_far: Some(20.),
+            ..DepthRepresentation::new(DepthType::UniformZ)
+        };
+        let cam = CameraIntrinsics {
+            focal_length_x: 0.5,
+            focal_length_y: None,
+            principal_point_x: 0.5,
+            principal_point_y: 0.5,
+            skew: 0.,
+        };
+        assert!(collection.set_depth_representation(3, Some(&info)).is_err());
+        collection.set_thumbnail(5, 1).unwrap();
+        collection.set_alpha(4, 2, true).unwrap();
+        collection.set_depth(3, 2).unwrap();
+        collection.set_depth_representation(3, Some(&info)).unwrap();
+        collection.set_camera_intrinsics(3, Some(&cam)).unwrap();
+        let bytes = collection.write().unwrap();
+        assert_eq!(SequenceCover::parse(&bytes).unwrap().is_avif(), av1);
+        let index = ImageIndex::parse(&bytes).unwrap();
+        assert_eq!(index.depth_representation(1).unwrap(), None);
+        assert_eq!(index.depth_representation(2).unwrap(), Some(info.clone()));
+        assert_eq!(index.camera_intrinsics(3).unwrap(), Some(cam));
+        assert_eq!(index.camera_intrinsics(2).unwrap(), None);
+        let mut edit = ImageCollection::from_file(&bytes).unwrap();
+        assert_eq!(edit.write().unwrap(), bytes);
+        let mut invalid = info.clone();
+        invalid.z_near = Some(f64::NAN);
+        assert!(edit.set_depth_representation(3, Some(&invalid)).is_err());
+        assert_eq!(edit.write().unwrap(), bytes);
+        edit.detach(3).unwrap();
+        edit.set_depth(3, 1).unwrap();
+        edit.set_camera_intrinsics(3, None).unwrap();
+        let changed = edit.write().unwrap();
+        let new = ImageIndex::parse(&changed).unwrap();
+        assert_eq!(new.depth_representation(1).unwrap(), None);
+        assert_eq!(new.camera_intrinsics(3).unwrap(), None);
+        let mut bad = bytes.clone();
+        let pos = bad.windows(3).position(|w| w == [0x4e, 1, 177]).unwrap();
+        bad[pos - 4] = 1;
+        let index = ImageIndex::parse(&bad).unwrap();
+        assert_eq!(index.depth_image_id(2).unwrap(), Some(3));
+        assert!(index.depth_representation(2).is_err());
+        assert!(SequenceCover::parse(&bad).is_err());
+    }
+}

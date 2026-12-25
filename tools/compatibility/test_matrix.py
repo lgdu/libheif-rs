@@ -390,7 +390,7 @@ class MatrixTests(unittest.TestCase):
             "通用 item": ("append", "replace", "保留 ID"),
             "缩略图": ("set_thumbnail", "多张缩略图", "宽高"),
             "任意辅助图": ("auxiliary_type", "alpha_image_id", "depth_image_id", "other_auxiliary_images"),
-            "深度图": ("depth_image_id", "decode_depth", "set_depth", "缺深度表示信息"),
+            "深度图": ("depth_image_id", "decode_depth", "set_depth", "depth_representation", "depth_distance_at"),
             "Alpha 通道": ("decode_item_rgba", "decode_item_planar_with_alpha", "decode_item_wide_rgba"),
             "自定义属性": ("非必要扩展", "UUID", "拒绝未知必要属性", "缺通用原始属性读写接口"),
         }.items():
@@ -415,7 +415,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("decode_depth", row.gap)
             self.assertIn(report, row.evidence.split())
 
-    def test_relationship_analogues_do_not_claim_c_or_depth_metadata_support(self):
+    def test_relationship_analogues_do_not_claim_c_abi(self):
         api = {r.name: r for r in self.tables["api"]}
         for name, term in {
             "context_add_item": "append",
@@ -440,7 +440,43 @@ class MatrixTests(unittest.TestCase):
                 self.assertIn("docs/p7-relationships.zh-CN.md", row.evidence.split())
         for name in ("heif_image_handle_get_depth_image_representation_info", "heif_depth_representation_info_free"):
             row = api[name]
-            self.assertEqual((row.implementation, row.verification, row.evidence), ("未实现", "未验证", ""))
+            self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+            self.assertIn("ImageIndex::depth_representation", row.gap)
+            self.assertIn("docs/sequence-depth.csv", row.evidence.split())
+
+    def test_album_depth_representation_and_camera(self):
+        features = {r.name: r for r in self.tables["features"]}
+        for name in ("多图与主图选择", "深度图", "相机模型", "动画独立封面", "序列编码", "元数据轨道", "轨道引用"):
+            for path in ("docs/sequence-depth.csv", "docs/sequence-depth-public.csv",
+                         "crates/heif-core/src/depth/sei.rs", "benchmarks/sequence/album.py"):
+                self.assertIn(path, features[name].evidence.split())
+        self.assertEqual(features["相机模型"].implementation, "部分实现")
+        self.assertIn("外参", features["相机模型"].gap)
+        self.assertIn("项目扩展", features["元数据轨道"].gap)
+        with (ROOT / "docs/sequence-depth.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        kinds = ["inverse-z", "disparity", "linear-z", "nonlinear"]
+        keys = {(r["codec"], r["writer"], r["bits"], r["primary"], r["item_4"]) for r in rows}
+        self.assertEqual(keys, set(product(("avif", "heic"), ("rust", "reference"),
+                                           ("8", "10", "12"), ("1", "2", "3"), kinds)))
+        self.assertEqual(len(rows), 144)
+        for key, n in (("visible", 432), ("depth_items", 288), ("frames", 864),
+                       ("depth_frames", 432), ("rust_seeks", 3456), ("distance_points", 2160)):
+            self.assertEqual(sum(int(r[key]) for r in rows), n)
+        for r in rows:
+            k = kinds.index(r["item_4"])
+            self.assertEqual(r["item_5"], kinds[(k+1) % 4])
+            self.assertEqual(r["depth_track"], kinds[(k+2) % 4] if r["writer"] == "rust" else "")
+            self.assertEqual(r["libheif_raw_calibration"], "exact" if r["depth_track"] else "")
+            self.assertEqual(r["libheif_nonlinear_model"], "omitted" if k in (2, 3) else "")
+            for field in ("native_planes", "timing", "intrinsics", "representation_fields", "rust_full_model"):
+                self.assertEqual(r[field], "exact")
+        with (ROOT / "docs/sequence-depth-public.csv").open() as f:
+            public = list(csv.DictReader(f))
+        self.assertEqual(len(public), 2)
+        self.assertEqual(sum(int(r["y_samples"]) for r in public), 1192500)
+        for r in public:
+            self.assertEqual((r["raw_match"], r["calibration"]), ("exact", "absent"))
 
     def test_grid_decode_covers_heic_colour_alpha_and_gain_maps(self):
         features = {r.name: r for r in self.tables["features"]}

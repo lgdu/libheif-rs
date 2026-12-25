@@ -54,7 +54,9 @@ impl Links {
                     return Ok(alpha);
                 }
                 let depth = Role::Depth(id);
-                if aux == depth.auxiliary(av1) && self.prem.is_none() {
+                if aux.is_some_and(|p| p.starts_with(depth.auxiliary(av1).unwrap()))
+                    && self.prem.is_none()
+                {
                     return Ok(depth);
                 }
                 Err(Unsupported("auxiliary role"))
@@ -177,7 +179,18 @@ impl<'a> PropertyTable<'a> {
             pixi,
         };
         let layout = fields.layout(av1)?;
+        let depth_aux = if matches!(role, Role::Depth(_)) {
+            let payload = aux.unwrap();
+            let subtype = &payload[role.auxiliary(av1).unwrap().len()..];
+            self.extra_budget = self.extra_budget.checked_sub(subtype.len()).ok_or(Limit)?;
+            crate::DepthRepresentation::from_aux_subtype(subtype)?;
+            Some(payload.into())
+        } else {
+            None
+        };
         Ok(Entry {
+            depth_aux,
+            camera: None,
             packet,
             fields,
             layout,

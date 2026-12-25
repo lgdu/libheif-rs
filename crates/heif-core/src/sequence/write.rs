@@ -283,7 +283,7 @@ impl SequenceWriter {
         self.ctts = version;
     }
 
-    /// Add an independent primary still before the first sample on any
+    /// Add a still or a same-codec collection before the first sample on any
     /// track. Accepts this crate’s coded, transparent or derived stills with
     /// the same codec. Its dimensions and bit depth can differ from the movie.
     pub fn set_cover(&mut self, file: &[u8]) -> Result<()> {
@@ -311,7 +311,7 @@ impl SequenceWriter {
     }
 
     /// Append the next coded picture, specifying its zero-based display index
-    /// and its own display duration. Reordering requires HEVC. Indices on
+    /// and its own display duration. Indices on
     /// each track must form a permutation of 0..frame_count.
     pub fn push_sample_at(
         &mut self,
@@ -701,6 +701,8 @@ impl Movie<'_> {
             out.end(pos);
         }
         Ok(mux::Track {
+            is_depth: matches!(role, Role::Depth),
+            calibration_for: None,
             length: self.length,
             header,
             media,

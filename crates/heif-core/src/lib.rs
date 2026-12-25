@@ -13,6 +13,7 @@
 //! ```
 
 mod boxes;
+mod depth;
 mod file_type;
 mod item;
 mod pair;
@@ -21,6 +22,10 @@ mod single;
 mod writer;
 
 pub use boxes::{BoxView, Boxes, ItemError};
+pub use depth::{
+    CameraIntrinsics, DEPTH_CALIBRATION_URI, DepthCalibration, DepthRepresentation, DepthType,
+    StereoCalibration,
+};
 pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::{
     AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedAppleGainMap,

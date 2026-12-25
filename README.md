@@ -593,7 +593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 For editable collections, start with `heif_core::ImageCollection::new(&files, primary_id)` or reopen a canonical collection with `ImageCollection::from_file(&file)`. Use `append` or `replace` for single images. Use `set_primary`, `set_thumbnail`, `set_alpha`, `set_depth` or `detach` to edit relationships. Call `write()` to rebuild the container with the selected primary's brands and unchanged compressed packets. The editor accepts a limited layout and rejects unsupported metadata and references.
 
-A top-level picture can have multiple thumbnails, one matching alpha plane and a monochrome depth image of a different size or depth. `decode_depth(&file, master_id)` reads the associated depth image in its native format. Physical distance conversion and depth metadata are out of scope. See the [editing example, limits and reference checks](docs/p7-relationships.zh-CN.md).
+A top-level picture can have multiple thumbnails, one matching alpha plane and a monochrome depth image of a different size or depth. `decode_depth(&file, master_id)` reads the associated depth image in its native format. Use `ImageIndex::depth_representation(master_id)` to read depth SEI and `ImageIndex::camera_intrinsics(depth_id)` for that item's own `cmin`. On a full-range depth plane, `depth_distance_at(x, y, &representation, stereo)` returns axial Z in the calibration's units. Uniform disparity requires rectified stereo parameters. Nonlinear curves are preserved without inferring a distance. See the [editing example, limits and reference checks](docs/p7-relationships.zh-CN.md).
 
 With `encode` enabled, `encode_with_thumbnail(&image, mode, max_edge)` includes a smaller RGB8 image when needed. `heif_core::mux_collection(&first, &second, 2)` joins two canonical, same-codec RGB8 files from these encoders with matching layouts, selecting the second as primary. `mux_thumbnail` accepts a smaller second image.
 
@@ -770,9 +770,11 @@ To join closed GOPs, use `SequenceWriter::finish_with_descriptions` and
 FFmpeg 7.1.5 skips samples of the second codec in these files.
 Use `keyframe_interval: 1` for independent frames. Add a still before
 the first frame via `set_cover`, `set_cover_with_alpha` or `set_encoded_cover`.
-The last method accepts a same-codec still from this library, including
-a Grid, identity or overlay graph. Its size, depth and alpha association
-are independent of the movie. Read the still with the usual image APIs.
+The last method accepts a same-codec `ImageCollection` or an individual
+still, including a Grid, identity or overlay graph. The visible stills
+retain their own IDs, primary selection, dimensions and depth metadata.
+Read them through `ImageIndex::top_level_images()` and the item APIs.
+See [144 album and depth comparisons](docs/sequence-depth.zh-CN.md).
 
 For already premultiplied frames, call `set_premultiplied(true)` before
 the first frame. Pass a matching monochrome mask on every frame. The
@@ -798,6 +800,12 @@ fn animation(
 ```
 
 Read `SequenceFrame.premultiplied` and `SequenceFrame.depth` on playback.
+For fixed calibration, use `finish_into` followed by
+`SequenceMuxer::add_depth_calibration(depth_id, &calibration)`. Read it
+through `SequenceMovie::depth_calibration(depth_id)`. The URI metadata
+payload is a [project extension](docs/sequence-depth.zh-CN.md#calibration-v1).
+libheif 1.23.7 reads the raw bytes. It does not interpret this convention.
+
 In [160 two-way tests](docs/sequence-auxiliary.zh-CN.md) both readers
 returned the same cover pixels, frame samples and durations. libheif
 1.23.7 exposes `prem` as a track reference but leaves the decoded frame
@@ -1040,6 +1048,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [HEIC 和 AVIF 动画编码](docs/sequence-encode.zh-CN.md)支持变帧时长、独立 Alpha、全帧内或低延迟帧间编码与循环。[B 帧与独立封面](docs/sequence-composition.zh-CN.md)新增 96 份互读测试。原版完整读出 Rust 的 48 份动画，反向 42 份一致，6 份原版 HEIC 存在重复显示时间。84 份封面全部一致。3 段公开动画的 167 帧加封面后无损重编码，两端逐帧读回均与原始记录一致。[Rust 示例](#encode-a-heic-or-avif-animation)使用 `encode` 特性。
+
+[多张静图与动画共存、深度标定和距离换算](docs/sequence-depth.zh-CN.md)覆盖 144 份双向互读文件。两端核对 432 张可见静图、288 张深度图和 864 帧动画。另用独立公式验证 2,160 个采样点。原版可读取动画标定的原始字节，载荷解释为本项目扩展。
 
 [AV1 独立重排、倒放与跨编码切换](docs/sequence-dynamic.zh-CN.md)覆盖 126 份文件。`heif_sequence::SequenceDecoder` 可在独立同步点切换 AV1 和 HEVC，按当前样本的原生尺寸交付画面。FFmpeg 7.1.5 会跳过同轨中间的异编码段。
 

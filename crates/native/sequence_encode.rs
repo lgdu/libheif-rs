@@ -202,7 +202,7 @@ impl SequenceEncoder {
         )?)
     }
 
-    /// Attach a same-codec still from this crate, including grid, identity
+    /// Attach a same-codec image collection or a single still, including grid, identity
     /// and overlay graphs. This preserves the compressed data and item links.
     pub fn set_encoded_cover(&mut self, file: &[u8]) -> Result<(), EncodeError> {
         if self.state.is_some() || self.cover.is_some() {

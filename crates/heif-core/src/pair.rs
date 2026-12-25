@@ -661,7 +661,7 @@ pub struct SequenceCover {
 }
 
 impl SequenceCover {
-    /// Accept a single visible primary from this crate's still encoders. Keep
+    /// Accept an independent still or a same-codec collection. Keep
     /// item IDs, properties, transforms, Alpha and derived inputs intact.
     /// The compressed streams themselves are not decoded.
     pub fn parse(file: &[u8]) -> Result<Self> {
@@ -682,14 +682,22 @@ impl SequenceCover {
         let index = crate::ImageIndex::parse(file)?;
         let id = index.primary_id();
         let codec = if av1 { b"av01" } else { b"hvc1" };
-        if index.top_level_images().count() != 1
+        let visible = index.top_level_images().count();
+        if visible == 0
+            || !index.item(id).is_some_and(|i| i.is_top_level())
             || index.items().iter().any(|i| {
                 i.protected || (&i.kind != codec && !matches!(&i.kind, b"grid" | b"iden" | b"iovl"))
             })
         {
             return Err(Unsupported("cover item layout"));
         }
-        if index.item(id).is_some_and(|i| &i.kind == b"iovl") {
+        if visible > 1
+            || (index.items().iter().all(|i| &i.kind == codec)
+                && index.depth_image_id(id)?.is_some())
+        {
+            // Check every item and relationship, including non-primary pairs.
+            ImageCollection::from_file(file)?;
+        } else if index.item(id).is_some_and(|i| &i.kind == b"iovl") {
             index.overlay_image(id)?;
         } else {
             index.derived_primary_graphs()?;

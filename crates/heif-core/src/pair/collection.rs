@@ -113,6 +113,8 @@ struct Entry<'a> {
     layout: Layout,
     role: Role,
     extras: Vec<BoxView<'a>>,
+    depth_aux: Option<std::borrow::Cow<'a, [u8]>>,
+    camera: Option<Vec<u8>>,
 }
 
 impl<'a> From<Source<'a>> for Entry<'a> {
@@ -123,6 +125,8 @@ impl<'a> From<Source<'a>> for Entry<'a> {
             layout: source.layout,
             role: Role::Independent,
             extras: Vec::new(),
+            depth_aux: None,
+            camera: None,
         }
     }
 }
@@ -218,6 +222,7 @@ impl<'a> ImageCollection<'a> {
     /// the full-range 1/13/6 colour profile of a standalone monochrome input.
     pub fn detach(&mut self, child_id: u32) -> Result<()> {
         let child = self.index(child_id)?;
+        self.entries[child].depth_aux = None;
         self.entries[child].role = Role::Independent;
         Ok(())
     }
@@ -235,9 +240,49 @@ impl<'a> ImageCollection<'a> {
     }
 
     /// Attach one monochrome depth plane. Its size and bit depth can differ
-    /// from the master. No depth calibration metadata is generated.
+    /// from the master. Use [Self::set_depth_representation] to calibrate it.
     pub fn set_depth(&mut self, child_id: u32, master_id: u32) -> Result<()> {
         self.assign(child_id, master_id, Role::Depth)
+    }
+
+    /// Set or remove an auxiliary item's depth SEI. Only valid for an
+    /// already assigned depth child. Detaching or replacing it clears the SEI.
+    pub fn set_depth_representation(
+        &mut self,
+        child_id: u32,
+        info: Option<&crate::DepthRepresentation>,
+    ) -> Result<()> {
+        let i = self.index(child_id)?;
+        let entry = &mut self.entries[i];
+        if !matches!(entry.role, Role::Depth(_)) {
+            return Err(Invalid("not a depth image"));
+        }
+        entry.depth_aux = if let Some(info) = info {
+            let mut aux = entry
+                .role
+                .auxiliary(self.kind == *b"av01")
+                .unwrap()
+                .to_vec();
+            aux.extend_from_slice(&info.to_aux_subtype()?);
+            Some(aux.into())
+        } else {
+            None
+        };
+        Ok(())
+    }
+
+    /// Set the item's own camera intrinsics in the original coordinate system.
+    pub fn set_camera_intrinsics(
+        &mut self,
+        id: u32,
+        camera: Option<&crate::CameraIntrinsics>,
+    ) -> Result<()> {
+        let i = self.index(id)?;
+        let data = camera.map(crate::CameraIntrinsics::to_cmin).transpose()?;
+        let entry = &mut self.entries[i];
+        entry.extras.retain(|p| &p.kind != b"cmin");
+        entry.camera = data;
+        Ok(())
     }
 
     fn assign(
@@ -273,6 +318,9 @@ impl<'a> ImageCollection<'a> {
             }
         }
         Self::check_layout(role, image, master)?;
+        if self.entries[child].role != role {
+            self.entries[child].depth_aux = None;
+        }
         self.entries[child].role = role;
         Ok(())
     }
@@ -304,7 +352,11 @@ impl<'a> ImageCollection<'a> {
     /// emitted in child ID order, with prem immediately after its auxl.
     /// At most 1000 reference records, 100 distinct properties and 256 MiB.
     pub fn write(&self) -> Result<Vec<u8>> {
-        if self.entries.iter().all(|i| i.extras.is_empty()) {
+        if self
+            .entries
+            .iter()
+            .all(|i| i.extras.is_empty() && i.camera.is_none())
+        {
             self.serialize::<6>()
         } else {
             self.serialize::<{ MAX_PROPERTIES + 1 }>()
@@ -331,7 +383,12 @@ impl<'a> ImageCollection<'a> {
                     return Err(Limit);
                 }
             }
-            images.push(properties.add::<N>(image, self.kind == *b"av01")?);
+            images.push(properties.add_calibrated::<N>(
+                image,
+                self.kind == *b"av01",
+                image.depth_aux.as_deref(),
+                image.camera.as_deref(),
+            )?);
         }
         properties.finish(ftyp, &self.kind, self.primary, &refs, &images)
     }
@@ -391,8 +448,18 @@ impl<'a> Properties<'a> {
     }
 
     fn add<const N: usize>(&mut self, entry: &Entry<'a>, av1: bool) -> Result<Image<'a, N>> {
+        self.add_calibrated(entry, av1, None, None)
+    }
+
+    fn add_calibrated<const N: usize>(
+        &mut self,
+        entry: &Entry<'a>,
+        av1: bool,
+        depth_aux: Option<&'a [u8]>,
+        camera: Option<&'a [u8]>,
+    ) -> Result<Image<'a, N>> {
         let fields = &entry.fields;
-        let aux = entry.role.auxiliary(av1);
+        let aux = depth_aux.or_else(|| entry.role.auxiliary(av1));
         let mut associations = [0; N];
         let mut n = 0;
         let mut push = |value| -> Result<()> {
@@ -410,6 +477,9 @@ impl<'a> Properties<'a> {
         push(self.field(*b"pixi", fields.pixi)?)?;
         for &prop in &entry.extras {
             push(self.intern(prop)?)?;
+        }
+        if let Some(camera) = camera {
+            push(self.field(*b"cmin", camera)?)?;
         }
         if let Some(aux) = aux {
             push(0x80 | self.field(*b"auxC", aux)?)?;

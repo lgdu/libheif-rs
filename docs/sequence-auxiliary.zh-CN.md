@@ -35,7 +35,7 @@
 
 - 调用 `set_premultiplied(true)` 表示颜色已由调用者预乘，必须每帧提供 Alpha。写入端不改样本。`pict` 通过 `prem` 指向 Alpha，Alpha 及深度分别通过 `auxl` 指回主轨。Rust 核对关联关系，拒绝悬空、指向深度或自引用的 `prem`。`track().is_premultiplied()` 与 `SequenceFrame.premultiplied` 均保留声明。
 - 100 份预乘动画中，Rust 写 74 份，原版写 26 份。原版写入时设置图像标记并通过 `heif_track_add_reference_to_track` 显式添加 `prem`。两端均读到正确引用。原版对 900 帧的 `heif_image_is_premultiplied_alpha` 均返回 0。使用该版本的消费者应检查轨道引用，避免再次预乘。封面的预乘标记单独核对。
-- `push_frame_with_depth` 接收与主图同尺寸、位深独立的 I400、I400p10 或 I400p12 数据。深度固定无损，允许省略 Alpha。74 份 Rust 深度动画中有 38 份同时带预乘 Alpha。三轨按显示帧共享时长，独立排空及写入同步表。HEIC 的重排和 `ctts` 偏移按轨道独立处理。[共享测试](../crates/native/sequence_encode_tests.rs)另验混合位深、跨轮定位、布局重试和 HEIC 开放 GOP。这里只处理原始深度值，未写相机标定或距离换算参数。
+- `push_frame_with_depth` 接收与主图同尺寸、位深独立的 I400、I400p10 或 I400p12 数据。深度固定无损，允许省略 Alpha。74 份 Rust 深度动画中有 38 份同时带预乘 Alpha。三轨按显示帧共享时长，独立排空及写入同步表。HEIC 的重排和 `ctts` 偏移按轨道独立处理。[共享测试](../crates/native/sequence_encode_tests.rs)另验混合位深、跨轮定位、布局重试和 HEIC 开放 GOP。本批仅验证原始深度值。[P10.15](sequence-depth.zh-CN.md) 另支持相机内参、固定标定与距离换算。
 - 原版的 [heif_context_add_visual_sequence_track](https://github.com/strukturag/libheif/blob/v1.23.7/libheif/api/libheif/heif_sequences.cc#L515-L531) 只允许 `pict` 和 `vide`。实测两种格式传 `auxv` 都返回参数错误。6 份 `reference-retag` 对照先由原版将深度数据编码到自动生成的单色 Alpha 轨，再等长替换该轨 `auxi` 的类型。AVIF 将 `alpha` 改为 `depth`，HEIC 将 `auxid:1` 改为 `auxid:2`。压缩数据、引用、位置和时间表均不变。这组验证反向读取，不能证明原版能直接编码深度轨。
 
 ## 无损编码的源像素差异

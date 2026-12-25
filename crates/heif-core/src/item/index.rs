@@ -385,6 +385,52 @@ impl<'a> ImageIndex<'a> {
         Ok(self.auxiliary_ids(id, false)?.depth)
     }
 
+    fn calibration_property(&self, id: u32, kind: [u8; 4]) -> Result<Option<&'a [u8]>> {
+        self.image(id)?;
+        let mut found = None;
+        super::visit_associations(required(self.meta, b"iprp")?, |current, associations| {
+            if current == id {
+                associations.for_each(|p, _| {
+                    if p.kind == kind && found.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("duplicate calibration property"));
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?;
+        Ok(found)
+    }
+
+    /// Read the depth representation attached to the selected master. No
+    /// depth image or no depth SEI yields None. Invalid metadata is an error.
+    pub fn depth_representation(
+        &self,
+        master_id: u32,
+    ) -> Result<Option<crate::DepthRepresentation>> {
+        let Some(child) = self.depth_image_id(master_id)? else {
+            return Ok(None);
+        };
+        let payload = self
+            .calibration_property(child, *b"auxC")?
+            .ok_or(Error::Missing("depth auxC"))?;
+        let end = payload
+            .get(4..)
+            .ok_or(Error::Truncated)?
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(Error::Invalid("depth URN"))?;
+        crate::DepthRepresentation::from_aux_subtype(&payload[5 + end..])
+    }
+
+    /// Read this item's own camera model, never another item's intrinsics.
+    /// Coordinates precede crop, rotation and mirror.
+    pub fn camera_intrinsics(&self, id: u32) -> Result<Option<crate::CameraIntrinsics>> {
+        self.calibration_property(id, *b"cmin")?
+            .map(crate::CameraIntrinsics::from_cmin)
+            .transpose()
+    }
+
     /// All children except alpha and depth in reference order, with the same
     /// checks as [`Self::alpha_image_id`]. Use [`Self::auxiliary_type`] on the
     /// child IDs to distinguish application-specific types.

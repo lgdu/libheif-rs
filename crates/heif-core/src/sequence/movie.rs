@@ -162,6 +162,42 @@ impl<'a> SequenceMovie<'a> {
         Ok(samples)
     }
 
+    /// Resolve the project-defined, fixed calibration of a depth track by
+    /// its auxiliary ID. Other metadata tracks are not interpreted.
+    pub fn depth_calibration(&self, depth_id: u32) -> Result<Option<crate::DepthCalibration>> {
+        let t = self.track(depth_id).ok_or(Error::Missing("track ID"))?;
+        let track = super::tracks::select::<super::VisualEntry<'_>>(self, Some(depth_id))?;
+        if !matches!(track.kind, super::SequenceTrackKind::Depth { .. }) {
+            return Err(Error::Invalid("not a depth track"));
+        }
+        let mut value = None;
+        for meta in self.tracks.iter().filter(|s| {
+            s.targets(*b"cdsc").any(|id| id == depth_id)
+                && s.entries
+                    .iter()
+                    .any(|e| e.uri == Some(crate::DEPTH_CALIBRATION_URI))
+        }) {
+            if value.is_some()
+                || !meta.enabled
+                || &meta.handler != b"meta"
+                || meta.entries.len() != 1
+                || meta.targets(*b"cdsc").count() != 1
+                || meta.track_duration != t.track_duration
+                || u128::from(meta.duration) * u128::from(self.timescale)
+                    != u128::from(t.track_duration) * u128::from(meta.timescale)
+                || optional(meta.trak, b"edts")?.is_some()
+            {
+                return Err(Error::Invalid("depth calibration track"));
+            }
+            let samples = self.samples(meta.id)?;
+            let [sample] = samples.as_slice() else {
+                return Err(Error::Invalid("depth sample count"));
+            };
+            value = Some(crate::DepthCalibration::from_sample(sample.bytes)?);
+        }
+        Ok(value)
+    }
+
     fn check_links(&self) -> Result<()> {
         for t in &self.tracks {
             let visual = matches!(&t.handler, b"pict" | b"vide");

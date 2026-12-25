@@ -790,3 +790,55 @@ fn mixed_descriptions_are_isolated_by_codec_size_and_output_boundary() {
     assert!(make(0, [0, 1, 2, 3], true).is_err());
     assert!(make(49, [0, 1, 2, 3], true).is_err());
 }
+
+#[test]
+fn depth_metadata_is_bound_to_its_own_auxiliary_and_movie_clock() {
+    use heif_core::{
+        DepthCalibration, DepthRepresentation, DepthType, SequenceDescriptions as Descs,
+        SequenceMovie, SequenceMuxer, VisualHandler,
+    };
+    let mut mux = SequenceMuxer::new(2000).unwrap();
+    let cal = DepthCalibration {
+        representation: DepthRepresentation {
+            z_near: Some(1.),
+            z_far: Some(8.),
+            ..DepthRepresentation::new(DepthType::UniformZ)
+        },
+        intrinsics: None,
+    };
+    for id in [1, 5] {
+        let mut w = writer(SequencePlays::Finite(2));
+        w.push_sample(b"a", 40, true).unwrap();
+        w.push_alpha(b"b", true).unwrap();
+        w.push_depth(b"c", true).unwrap();
+        assert_eq!(
+            w.finish_into(
+                &mut mux,
+                VisualHandler::Picture,
+                Descs::single(&AV1),
+                Some(Descs::single(&MONO)),
+                Some(Descs::single(&MONO))
+            )
+            .unwrap(),
+            id
+        );
+        assert!(mux.add_depth_calibration(id, &cal).is_err());
+        assert!(mux.add_depth_calibration(id + 1, &cal).is_err());
+        assert_eq!(mux.add_depth_calibration(id + 2, &cal).unwrap(), id + 3);
+        assert!(mux.add_depth_calibration(id + 2, &cal).is_err());
+        assert!(mux.add_reference(id + 3, *b"cdsc", id).is_err());
+    }
+    let bytes = mux.finish().unwrap();
+    let movie = SequenceMovie::parse(&bytes).unwrap();
+    for id in [1, 5] {
+        assert_eq!(movie.depth_calibration(id + 2).unwrap(), Some(cal.clone()));
+        assert!(movie.depth_calibration(id + 1).is_err());
+        assert_eq!(movie.samples(id + 3).unwrap()[0].duration, 160);
+    }
+    let mut damaged = bytes;
+    let i = damaged.windows(4).position(|b| b == b"auxC").unwrap();
+    damaged[i] = b'X';
+    let movie = SequenceMovie::parse(&damaged).unwrap();
+    assert!(movie.depth_calibration(3).is_err());
+    assert_eq!(movie.depth_calibration(7).unwrap(), Some(cal));
+}

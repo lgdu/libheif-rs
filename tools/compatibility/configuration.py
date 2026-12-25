@@ -330,11 +330,11 @@ def codecs(data):
                 if key in paths:
                     note, evidence = paths[key]
                     if direction == "编码":
-                        note += "。SequenceEncoder 支持全帧内与低延迟编码、独立 Alpha 与深度、透明或派生图封面和末帧排空"
+                        note += "。SequenceEncoder 支持全帧内与低延迟编码、独立 Alpha 与深度、透明或派生图封面、同编码多静图集合和末帧排空"
                         if backend == "x265":
                             note += "。with_gop 选择 CRA 或 IDR、平坦或分层 B 帧、ctts v0 或 v1。原版 libde265 插件会漏交部分分层画面"
                     else:
-                        note += "。SequenceDecoder 已验证与原版双向互读、变帧时长、独立 Alpha 及循环"
+                        note += "。SequenceDecoder 已验证与原版双向互读、变帧时长、独立 Alpha 及循环。另核对多静图共存、深度标定和原生平面"
                     evidence += " " + SEQUENCE_ENCODE
                     impl, check, phase = "部分实现", "局部验证", "P6"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,

@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 主图和图片 | `set_primary` 接受顶层图片，写出时按它重新生成 `pitm` 和 `ftyp`。`append` 追加同编码单图，`replace` 替换图像及其全部属性，保留 ID 和关联。若替换破坏既有关联则拒绝操作，原状态继续有效 |
 | 缩略图 | `set_thumbnail(child, master)` 按可见尺寸检查，宽和高均须小于父图。一个父图可带多张缩略图 |
 | 透明度 | `set_alpha(child, master, premultiplied)` 要求单色，位深、编码尺寸与裁剪均匹配。预乘时写入从父图到 Alpha 的 `prem`。调用方须提供已符合标记的像素 |
-| 深度 | `set_depth(child, master)` 可绑定不同尺寸和位深的单色深度图。写入标准 `auxC` 类型，不生成深度校准元数据 |
+| 深度 | `set_depth(child, master)` 可绑定不同尺寸和位深的单色深度图。可另用 [set_depth_representation 和 set_camera_intrinsics](sequence-depth.zh-CN.md) 写入标定 |
 | 解绑与改绑 | `detach(child)` 将子图恢复为独立图片，移除相关引用，原单色辅助图恢复全范围 1/13/6。再次设置角色可直接改绑。写出按子图 ID 升序组织引用 |
 | 数量与内存 | 至多 1,000 张图、1,000 条引用记录、100 个去重属性，文件上限 256 MiB。按类型和内容共享属性。编辑器保留 `pixi` 后、`auxC/clap` 前的非必需扩展，扩展按关联累计最多 256 MiB。未知必需属性会报错 |
 
@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 - `ImageIndex::auxiliary_images(id)` 按原始引用顺序枚举。`alpha_image_id`、`depth_image_id` 和 `other_auxiliary_images` 分别查询透明度、深度和其余辅助图。`auxiliary_type(child)` 返回不含 NUL 的类型字符串字节。分类只读取属性，不加载压缩像素。
 - `decode_item_rgba`、`decode_item_wide_rgba`、`decode_item_planar_with_alpha` 按指定父图 ID 解码。深度和自定义辅助图可以与 Alpha 共存。RGB 和普通平面接口遇到 Alpha 会报错。单独的深度图或自定义辅助图不影响不透明颜色输出。
-- `decode_depth(data, master_id)` 只解码该父图关联的深度图，保留原生尺寸、位深及所有平面。读取支持现有原生解码器能处理的单色和多通道图片。没有深度图时返回错误。尚未解释 SEI 中的深度表示信息，输出没有换算成物理距离。
+- `decode_depth(data, master_id)` 只解码该父图关联的深度图，保留原生尺寸、位深及所有平面。读取支持现有原生解码器能处理的单色和多通道图片。没有深度图时返回错误。[P10.15](sequence-depth.zh-CN.md) 增加独立的 SEI 查询及标定后的逐点距离换算。
 - 自定义辅助类型目前可读取和过滤。编辑器只接受规定的 Alpha 和深度类型。通用项目删除、共享子图写入、任意引用和属性编辑、实体组、mini、异位深 Alpha、自动预乘及反预乘仍待实现。
 
 ## 与原版交叉验证

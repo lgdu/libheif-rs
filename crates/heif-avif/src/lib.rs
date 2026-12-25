@@ -114,8 +114,9 @@ pub use encoder::{
     encode_with_threads,
 };
 pub use heif_core::{
-    MetadataSample, SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer,
-    SequencePlays, SequenceReference, SequenceTrack, VisualHandler,
+    CameraIntrinsics, DepthCalibration, DepthRepresentation, DepthType, MetadataSample,
+    SequenceEdit, SequenceEditList, SequenceEntry, SequenceMovie, SequenceMuxer, SequencePlays,
+    SequenceReference, SequenceTrack, StereoCalibration, VisualHandler,
 };
 pub use heif_pixels::{
     AlphaImage, AlphaMode, AlphaPrecision, Background, CompositeImage, CompositeMode, RgbaImage,

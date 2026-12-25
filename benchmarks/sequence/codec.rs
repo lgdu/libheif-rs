@@ -72,6 +72,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         _ => panic!("unsupported depth"),
     };
     let (color, mono) = formats(&args[4]);
+    if args[1]=="public-depth" {return public_depth(path,args[2]=="avif");}
+    if args[1].starts_with("album-") {return album(args,color,mono);}
     if args[1].starts_with("aux-") {return auxiliary(args,color,mono);}
     if args[1] == "cover" {
         let image = codec::decode_planar(&std::fs::read(path)?)?;
