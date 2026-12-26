@@ -11,6 +11,11 @@ publish = false
 name = "heif"
 crate-type = ["cdylib"]
 
+[features]
+# Scan trusted native plugin directories during initialization, as in
+# libheif built with ENABLE_PLUGIN_LOADING. Explicit loads always work.
+plugin-discovery = []
+
 [dependencies]
 heif-sequence = { path = "../heif-sequence" }
 heif-core = { path = "../heif-core", features = ["compression"] }

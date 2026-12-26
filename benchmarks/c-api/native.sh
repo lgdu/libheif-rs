@@ -30,8 +30,8 @@ case "${1:-}" in
       cmake --install de265-build
     )
     ;;
-  clients|optional|public) ;;
-  *) echo "Usage: bash $0 {reference|clients|optional|public}" >&2; exit 2 ;;
+  clients|optional|public|rgb8) ;;
+  *) echo "Usage: bash $0 {reference|clients|optional|public|rgb8}" >&2; exit 2 ;;
 esac
 de="${DE265_PREFIX:-$work/de265}"
 export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
@@ -40,7 +40,9 @@ pkg-config --exact-version=1.1.3 libde265
 extra="${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}"
 case "$1" in
   reference)
-    bash benchmarks/libheif/build.sh
+    # Match Rust's separate multiply and add in exact-pixel comparisons.
+    # rgb8 also measures the effect of native fused operations independently.
+    HEIF_SEPARATE_ROUNDING=1 bash benchmarks/libheif/build.sh
     ;;
   clients)
     cargo test --locked -p heif-capi | tee "$work/capi.txt"
@@ -55,7 +57,7 @@ case "$1" in
     ;;
   optional)
     if [[ -z ${LIBHEIF_EXTRA:-} ]]; then
-      cmake -S "$src" -B "$work/extra" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+      cmake -S "$src" -B "$work/extra" -DCMAKE_CXX_FLAGS=-ffp-contract=off -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
         -DENABLE_PLUGIN_LOADING=ON -DWITH_UNCOMPRESSED_CODEC=ON -DWITH_EXAMPLES=OFF \
         -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_LIBSHARPYUV=OFF \
         -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF \
@@ -64,7 +66,14 @@ case "$1" in
       cmake --build "$work/extra" --target heif --parallel "$jobs"
     fi
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
+    LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
+    ;;
+  rgb8)
+    "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -I"$prefix/include" \
+        benchmarks/heic-public/reference.cc -L"$prefix/lib" -lheif -o "$work/rgb8"
+    "${CC:-cc}" -O2 -Wall -Wextra -Werror benchmarks/heic-iso/src/rss.c -o "$work/rss"
+    python3 benchmarks/c-api/release_rgb.py --work "$work" --original "$original" --rust "$rust"
     ;;
   public)
     if [[ ${DOWNLOAD_PUBLIC:-0} == 1 ]]; then

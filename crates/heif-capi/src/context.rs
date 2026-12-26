@@ -488,6 +488,7 @@ const DEFAULT_THREADS: c_int = 4;
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_alloc() -> *mut Context {
+    crate::plugins::ensure_initialized();
     Box::into_raw(Box::new(Context {
         settings: Arc::default(),
         pending: None,

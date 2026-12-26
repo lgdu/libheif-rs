@@ -38,7 +38,6 @@ mod warnings;
 
 use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -143,9 +142,6 @@ extern "C" fn heif_get_version_number_maintenance() -> c_int {
     7
 }
 
-// The two built-in backends require no global plugin registration.
-static USERS: AtomicUsize = AtomicUsize::new(0);
-
 #[repr(C)]
 struct InitParams {
     version: c_int,
@@ -153,27 +149,16 @@ struct InitParams {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_init(_params: *mut InitParams) -> Error {
-    USERS.fetch_add(1, Ordering::Relaxed);
-    heif_error_success
+    guarded(|| plugins::initialize(true))
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_deinit() {
-    let mut n = USERS.load(Ordering::Relaxed);
-    while n > 0 {
-        match USERS.compare_exchange_weak(n, n - 1, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => {
-                if n == 1 {
-                    plugins::clear()
-                }
-                break;
-            }
-            Err(actual) => n = actual,
-        }
-    }
+    plugins::deinitialize()
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_have_decoder_for_format(format: c_int) -> c_int {
+    plugins::ensure_initialized();
     i32::from(matches!(format, 1 | 4 | 8) || plugins::available(format))
 }

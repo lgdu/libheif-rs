@@ -16,6 +16,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 mod decoder;
+mod lifecycle;
+pub(crate) use lifecycle::{deinitialize, ensure_initialized, initialize};
 mod encoder;
 pub(crate) use decoder::{available, select};
 pub(crate) use encoder::{Session, encoders};
@@ -81,9 +83,10 @@ fn registry() -> MutexGuard<'static, Vec<Entry>> {
     PLUGINS.lock().unwrap_or_else(|e| e.into_inner())
 }
 fn snapshot() -> Vec<Arc<Registration>> {
+    ensure_initialized();
     registry().iter().map(|e| e.reg.clone()).collect()
 }
-pub(crate) fn clear() {
+fn clear() {
     let old = std::mem::take(&mut *registry());
     drop(old)
 }
@@ -158,7 +161,7 @@ unsafe extern "C" fn heif_register_decoder(_c: *mut Context, p: *const c_void) -
     unsafe { heif_register_decoder_plugin(p) }
 }
 fn load(path: &CStr) -> Result<*const PluginInfo, Error> {
-    // SAFETY: explicit caller-supplied plugin path. RTLD_NOW resolves all
+    // SAFETY: trusted native plugin path. RTLD_NOW resolves all
     // functions before registration. The owned module pins plugin_info.
     unsafe {
         let handle = dlopen(path.as_ptr(), 2);
@@ -215,35 +218,18 @@ unsafe extern "C" fn heif_load_plugins(
     n: Option<&mut i32>,
     cap: i32,
 ) -> Error {
-    use std::os::unix::ffi::OsStrExt;
     guarded(|| {
         // SAFETY: path is null or terminated.
         let name = unsafe { text(dir) }.ok_or(NULL)?;
-        let dir = std::ffi::OsStr::from_bytes(name.as_bytes());
-        // libheif treats absent and empty directories as empty search results.
-        let files = std::fs::read_dir(dir).into_iter().flatten();
         let mut count = 0;
-        let mut status = Ok(());
-        for entry in files.flatten() {
-            if !out.is_null() && count >= cap {
-                break;
+        let limit = if out.is_null() { i32::MAX } else { cap };
+        let status = scan(&name, limit, |plugin| {
+            if !out.is_null() {
+                // SAFETY: scan delivers at most cap successful registrations.
+                unsafe { out.add(count as usize).write(plugin) }
             }
-            let path = entry.path();
-            if path.extension().is_none_or(|v| v != "so") || !path.is_file() {
-                continue;
-            }
-            let name = CString::new(path.as_os_str().as_bytes()).map_err(|_| BAD)?;
-            match load(&name) {
-                Ok(plugin) => {
-                    if !out.is_null() {
-                        // SAFETY: count is strictly less than cap.
-                        unsafe { out.add(count as usize).write(plugin) }
-                    }
-                    count += 1;
-                }
-                Err(e) => status = Err(e),
-            }
-        }
+            count += 1;
+        });
         if !out.is_null() && count < cap {
             // SAFETY: spare array entry for the optional terminator.
             unsafe { out.add(count as usize).write(ptr::null()) }
@@ -252,20 +238,57 @@ unsafe extern "C" fn heif_load_plugins(
         status
     })
 }
-#[unsafe(no_mangle)]
-extern "C" fn heif_get_plugin_directories() -> *mut *mut c_char {
+fn scan(
+    dir: &CStr,
+    mut remaining: i32,
+    mut loaded: impl FnMut(*const PluginInfo),
+) -> Result<(), Error> {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::ffi::OsStr::from_bytes(dir.to_bytes());
+    // libheif treats absent and empty directories as empty search results.
+    let files = std::fs::read_dir(dir).into_iter().flatten();
+    let mut status = Ok(());
+    for entry in files.flatten() {
+        if remaining <= 0 {
+            break;
+        }
+        let path = entry.path();
+        if path.extension().is_none_or(|v| v != "so") || !path.is_file() {
+            continue;
+        }
+        let name = CString::new(path.as_os_str().as_bytes()).map_err(|_| BAD)?;
+        match load(&name) {
+            Ok(plugin) => {
+                loaded(plugin);
+                remaining -= 1;
+            }
+            Err(e) => status = Err(e),
+        }
+    }
+    status
+}
+
+fn directories() -> Vec<CString> {
     let paths = std::env::var_os("LIBHEIF_PLUGIN_PATH")
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/lib/libheif".into());
+        .unwrap_or_else(|| {
+            option_env!("LIBHEIF_PLUGIN_DIRECTORY")
+                .unwrap_or("/usr/local/lib/libheif")
+                .into()
+        });
     // std::getline keeps internal empty fields but omits a final empty one.
     let bytes = paths.as_encoded_bytes();
-    let mut v: Vec<_> = bytes
+    bytes
         .strip_suffix(b":")
         .unwrap_or(bytes)
         .split(|&b| b == b':')
         .filter_map(|p| CString::new(p).ok())
-        .map(CString::into_raw)
-        .collect();
+        .collect()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_plugin_directories() -> *mut *mut c_char {
+    let mut v: Vec<_> = directories().into_iter().map(CString::into_raw).collect();
     v.push(ptr::null_mut());
     Box::into_raw(v.into_boxed_slice()).cast()
 }

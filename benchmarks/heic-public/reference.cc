@@ -120,8 +120,9 @@ static void sequence(heif_context* ctx, int threads, bool packets, bool edited) 
 }
 
 static void run(const char* file, int threads, std::string_view mode) {
-    const bool timed = mode == "time-rgb8";
-    const bool benchmark = timed || mode == "check-rgb8";
+    const bool avif_benchmark = mode == "time-avif-rgb8" || mode == "check-avif-rgb8";
+    const bool timed = mode == "time-rgb8" || mode == "time-avif-rgb8";
+    const bool benchmark = timed || avif_benchmark || mode == "check-rgb8";
     heif_chroma chroma;
     const bool animation = mode == "sequence" || mode == "packets" || mode == "edited";
     if (animation || mode == "info") chroma = heif_chroma_undefined;
@@ -156,7 +157,13 @@ static void run(const char* file, int threads, std::string_view mode) {
     const bool grid = type == heif_item_type_grid;
     // The AV1 negative control is an independent av01 item. Never infer
     // the decoder from the filename or primary brand.
-    const bool av1 = type == heif_item_type_av01;
+    bool av1 = type == heif_item_type_av01;
+    if (avif_benchmark && grid) {
+        heif_item_id tile = 0;
+        check(heif_image_handle_get_grid_image_tile_id(handle, 0, 0, 0, &tile));
+        av1 = heif_item_get_item_type(ctx.get(), tile) == heif_item_type_av01;
+    }
+    if (avif_benchmark && !av1) throw std::runtime_error("expected AV1 primary or grid");
     const char* decoder = av1 ? "dav1d" : "libde265";
     if (!timed) require_decoder(av1 ? heif_compression_AV1 : heif_compression_HEVC, decoder);
     const int w = heif_image_handle_get_width(handle), h = heif_image_handle_get_height(handle);
@@ -185,8 +192,8 @@ static void run(const char* file, int threads, std::string_view mode) {
         heif_image_get_width(img, channel) != w || heif_image_get_height(img, channel) != h)
         throw std::runtime_error("unexpected decoded plane layout");
     if (timed) {
-        if (av1 || heif_image_get_bits_per_pixel_range(img, channel) != 8)
-            throw std::runtime_error("expected HEIC RGB8");
+        if (av1 != avif_benchmark || heif_image_get_bits_per_pixel_range(img, channel) != 8)
+            throw std::runtime_error("unexpected timed RGB8 format");
         std::cout << w << ' ' << h << ' ' << row * h << ' '
                   << std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() << '\n';
         return;

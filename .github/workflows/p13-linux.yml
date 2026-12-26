@@ -57,6 +57,9 @@ jobs:
         env:
           DOWNLOAD_PUBLIC: '1'
         run: bash benchmarks/c-api/native.sh public
+      - name: Compare both providers with the same RGB8 client and native decoders
+        if: inputs.public_samples
+        run: bash benchmarks/c-api/native.sh rgb8
       - name: Collect only native comparison tables and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
