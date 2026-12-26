@@ -1655,7 +1655,10 @@ fn alternative_single_packet_drain() {
             let mut d = backend::Decoder::new(info.backend, threads, crate::MAX_PIXELS).unwrap();
             assert!(d.receive().unwrap().is_none());
             #[cfg(heif_av1)]
-            crate::with_packet(&item, |packet, _, config| d.send_av1(packet, 17, config)).unwrap();
+            crate::with_packet(&item, info.backend, |packet, _, config| {
+                d.send_av1(packet, 17, config)
+            })
+            .unwrap();
             #[cfg(not(heif_av1))]
             {
                 let mut packet = Vec::new();
