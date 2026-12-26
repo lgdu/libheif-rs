@@ -280,8 +280,8 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
-    let entry = AvcEntry::parse(config)?;
-    if !entry.is_idr(packet)? {
+    let (entry, idr) = AvcEntry::parse_picture(config, packet, size)?;
+    if !idr {
         return Err(Error::Invalid("primary picture is not an IDR"));
     }
     let mut d = Decoder::new(&entry, size, decoder_info(backend)?.backend, 1)?;

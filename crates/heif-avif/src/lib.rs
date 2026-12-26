@@ -566,22 +566,22 @@ fn with_packet<T>(
     use DecodeError::*;
     let expected = config(item)?;
     let obus = &item.av1_config.ok_or(Invalid("missing av1C"))?[4..];
-    // An optional av1C prefix is part of the coded input. Keep the common
-    // case borrowed and include any necessary join in the measured heap.
-    let mut joined = Vec::new();
-    let packet = if obus.is_empty() {
-        item.data.as_ref()
+    // A non-default operating point can select a much smaller spatial
+    // layer. Its ispe bounds each decoded surface in native::decode, not
+    // the whole sequence. The global cap still applies to every header.
+    // Only dav1d accepts such a selection and validates the point first.
+    let sequence_ispe = if item.av1_operating_point.unwrap_or(0) == 0 {
+        (item.width, item.height)
     } else {
-        let size = obus.len().checked_add(item.data.len()).ok_or(Limit)?;
-        if size > 256 << 20 {
-            return Err(Limit);
-        }
-        joined.try_reserve_exact(size).map_err(|_| Limit)?;
-        joined.extend_from_slice(obus);
-        joined.extend_from_slice(&item.data);
-        &joined
+        (0, 0)
     };
-    decode(packet, item, expected)
+    let packet =
+        heif_core::av1::still_packet(obus, &item.data, sequence_ispe, u64::from(MAX_PIXELS))
+            .map_err(|e| match e {
+                ItemError::Limit => Limit,
+                other => Container(other),
+            })?;
+    decode(&packet, item, expected)
 }
 
 fn owned_frames(

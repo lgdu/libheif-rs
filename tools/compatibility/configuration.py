@@ -424,7 +424,7 @@ def codecs(data):
                         elif fmt == "HTJ2K" and backend == "ffmpeg":
                             note += "需 FFmpeg 7 以上。可逆码流复核像素，56 组重建有误被拒绝。原版多帧仅能拆帧比对"
                         else:
-                            note += "同后端原生像素一致。索引色渲染、RGB 变换和有符号分量未覆盖"
+                            note += "同后端原生像素一致。未覆盖索引色渲染和有符号像素交付"
                         evidence += (" crates/heif-j2k/src/lib.rs crates/heif-j2k/bridge.cc"
                                      " crates/heif-core/src/jpeg2000.rs docs/jpeg2000.zh-CN.md"
                                      " docs/j2k-interop.csv docs/j2k-encoding.csv docs/j2k-levels.csv")
@@ -446,6 +446,14 @@ def codecs(data):
                             note += "libjpeg-turbo 输出单色或 4:2:0，按样本核对 SOF。未覆盖 CMYK 和高位深"
                         evidence += (" crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/bridge.c"
                                      " docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv docs/jpeg-hidden.csv")
+                if phase == "P11" and fmt in ("JPEG2000", "HTJ2K"):
+                    note += "。P11.10 核对 RGB8 转 4:4:4 的有损与可逆编码" if direction == "编码" else "。P11.10 对照主头与图块限制"
+                    if fmt == "JPEG2000":
+                        note += "，原生静图另支持无符号 16 位"
+                    evidence += " crates/heif-j2k/src/native.rs docs/codec-tests.zh-CN.md docs/codec-cross-read.csv"
+                if phase == "P11" and direction == "解码" and fmt in ("HEIC", "AVIF", "AVC", "JPEG"):
+                    note += "。P11.10 按静图声明限制流内编码尺寸"
+                    evidence += " crates/heif-core/src/backend.rs docs/codec-tests.zh-CN.md docs/codec-upstream.csv"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 

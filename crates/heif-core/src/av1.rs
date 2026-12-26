@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! AVIF still-picture framing and sequence-header dimensions.
+use crate::{
+    boxes::{ItemError as Error, Result},
+    coded_pixel_limit,
+    nal::Bits,
+};
+use std::borrow::Cow;
+
+const PACKET_LIMIT: usize = 256 << 20;
+
+// AV1 section 5.5.1, sequence_header_obu through max_frame_height_minus_1.
+// We need the coded dimensions even if the decoder selects a smaller layer.
+fn dimensions(payload: &[u8]) -> Result<(u32, u32)> {
+    let mut bits = Bits(payload, 0);
+    bits.read(4)?; // profile and still_picture
+    if bits.read(1)? != 0 {
+        bits.read(5)?; // reduced header has a single operating point
+    } else {
+        let mut delay_bits = 0;
+        if bits.read(1)? != 0 {
+            bits.read(64)?; // timing_info
+            if bits.read(1)? != 0 {
+                // num_ticks_per_picture_minus_1 is a uvlc. A run of
+                // 32 or more leading zeros denotes the saturated value.
+                let mut zeros = 0;
+                while bits.read(1)? == 0 {
+                    zeros += 1;
+                    if zeros > 32 {
+                        return Err(Error::Invalid("AV1 timing interval"));
+                    }
+                }
+                if zeros < 32 {
+                    bits.read(zeros)?;
+                }
+            }
+            if bits.read(1)? != 0 {
+                delay_bits = bits.read(5)? as usize + 1;
+                bits.read(42)?; // time scale and removal/presentation lengths
+            }
+        }
+        let initial_delay = bits.read(1)? != 0;
+        let points = bits.read(5)? + 1;
+        for _ in 0..points {
+            bits.read(12)?;
+            if bits.read(5)? > 7 {
+                bits.read(1)?; // tier
+            }
+            if delay_bits != 0 && bits.read(1)? != 0 {
+                bits.read(2 * delay_bits + 1)?;
+            }
+            if initial_delay && bits.read(1)? != 0 {
+                bits.read(4)?;
+            }
+        }
+    }
+    let w = bits.read(4)? as usize + 1;
+    let h = bits.read(4)? as usize + 1;
+    Ok((bits.read(w)? + 1, bits.read(h)? + 1))
+}
+
+fn length(data: &mut &[u8]) -> Result<usize> {
+    let mut n = 0u64;
+    for shift in (0..56).step_by(7) {
+        let (&byte, rest) = data.split_first().ok_or(Error::Truncated)?;
+        *data = rest;
+        n |= u64::from(byte & 0x7f) << shift;
+        if byte < 128 {
+            return usize::try_from(n).map_err(|_| Error::Limit);
+        }
+    }
+    Err(Error::Invalid("AV1 OBU length"))
+}
+
+// Scan av1C and the item separately. Never search inside a payload for
+// another OBU. Return offsets only if the terminal item OBU needs a size.
+fn scan(region: &[u8], config: bool, max: &mut (u32, u32)) -> Result<Option<(usize, usize)>> {
+    let mut data = region;
+    while let Some((&header, tail)) = data.split_first() {
+        let start = region.len() - data.len();
+        data = tail
+            .get(usize::from(header & 4 != 0)..)
+            .ok_or(Error::Truncated)?;
+        let sized = header & 2 != 0;
+        let n = if sized {
+            length(&mut data)?
+        } else if config {
+            return Err(Error::Invalid("unsized AV1 configuration OBU"));
+        } else {
+            data.len()
+        };
+        let (payload, rest) = data.split_at_checked(n).ok_or(Error::Truncated)?;
+        if (header >> 3) & 15 == 1 {
+            let (w, h) = dimensions(payload)?;
+            max.0 = max.0.max(w);
+            max.1 = max.1.max(h);
+        }
+        if !sized {
+            return Ok(Some((start, region.len() - n)));
+        }
+        data = rest;
+    }
+    Ok(None)
+}
+
+/// Form the packet for an AVIF still from configOBUs (without the four
+/// av1C bytes) and the item payload. Check all sequence headers against
+/// the ispe-derived pixel budget and the caller's hard pixel limit.
+/// Pass (0, 0) for an independently bounded spatial layer whose declared
+/// dimensions do not describe the entire sequence.
+/// Normal sized items without configOBUs are borrowed without copying.
+pub fn still_packet<'a>(
+    config_obus: &[u8],
+    sample: &'a [u8],
+    ispe: (u32, u32),
+    upper: u64,
+) -> Result<Cow<'a, [u8]>> {
+    let size = config_obus
+        .len()
+        .checked_add(sample.len())
+        .filter(|&n| n <= PACKET_LIMIT)
+        .ok_or(Error::Limit)?;
+    let mut max = (0, 0);
+    scan(config_obus, true, &mut max)?;
+    let last = scan(sample, false, &mut max)?;
+    if u64::from(max.0) * u64::from(max.1) > coded_pixel_limit(ispe, 128, upper) {
+        return Err(Error::Limit);
+    }
+    if config_obus.is_empty() && last.is_none() {
+        return Ok(Cow::Borrowed(sample));
+    }
+    let mut packet = Vec::new();
+    let mut size_field = [0u8; 5];
+    let mut bytes = 0;
+    if let Some((_, payload)) = last {
+        let mut n = sample.len() - payload;
+        loop {
+            size_field[bytes] = (n & 127) as u8;
+            n >>= 7;
+            bytes += 1;
+            if n == 0 {
+                break;
+            }
+            size_field[bytes - 1] |= 128;
+        }
+    }
+    if size + bytes > PACKET_LIMIT {
+        return Err(Error::Limit);
+    }
+    packet
+        .try_reserve_exact(size + bytes)
+        .map_err(|_| Error::Limit)?;
+    packet.extend_from_slice(config_obus);
+    if let Some((start, payload)) = last {
+        packet.extend_from_slice(&sample[..payload]);
+        packet[config_obus.len() + start] |= 2;
+        packet.extend_from_slice(&size_field[..bytes]);
+        packet.extend_from_slice(&sample[payload..]);
+    } else {
+        packet.extend_from_slice(sample);
+    }
+    Ok(Cow::Owned(packet))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn reduced(w: u32, h: u32) -> Vec<u8> {
+        let mut bits = vec![0, 0, 0, 1, 1, 0, 0, 0, 0, 0];
+        for (value, len) in [(15, 4), (15, 4), (w - 1, 16), (h - 1, 16)] {
+            bits.extend((0..len).rev().map(|shift| ((value >> shift) & 1) as u8));
+        }
+        let mut obu = vec![10, 7];
+        bits.resize(56, 0);
+        obu.extend(
+            bits.chunks_exact(8)
+                .map(|b| b.iter().fold(0, |v, x| v * 2 + x)),
+        );
+        obu
+    }
+    #[test]
+    fn both_regions_count_and_dimensions_are_independent() {
+        let a = reduced(512, 64);
+        let b = reduced(64, 512);
+        assert!(matches!(
+            still_packet(&[], &a, (64, 64), 65536).unwrap(),
+            Cow::Borrowed(_)
+        ));
+        assert_eq!(still_packet(&a, &b, (64, 64), 65536), Err(Error::Limit));
+        assert_eq!(
+            still_packet(&[], &[a, b].concat(), (64, 64), 65536),
+            Err(Error::Limit)
+        );
+        let edge = reduced(640, 384);
+        assert!(still_packet(&[], &edge, (512, 256), u64::MAX).is_ok());
+        assert_eq!(
+            still_packet(&edge, &[], (512, 256), 640 * 384 - 1),
+            Err(Error::Limit)
+        );
+        assert_eq!(
+            still_packet(&[], &edge, (512, 255), u64::MAX),
+            Err(Error::Limit)
+        );
+    }
+    #[test]
+    fn spatial_layer_size_does_not_override_the_sequence_cap() {
+        let header = reduced(1436, 730);
+        let cap = 1436 * 730;
+        assert_eq!(
+            still_packet(&[], &header, (360, 182), cap),
+            Err(Error::Limit)
+        );
+        assert!(still_packet(&[], &header, (0, 0), cap).is_ok());
+        assert_eq!(
+            still_packet(&[], &header, (0, 0), cap - 1),
+            Err(Error::Limit)
+        );
+    }
+
+    #[test]
+    fn terminal_payload_is_opaque_and_sized_once() {
+        let mut input = vec![0x7c, 0];
+        input.extend(reduced(4096, 4096));
+        input.resize(130, 0);
+        let packet = still_packet(&[0x12, 0], &input, (1, 1), 65536).unwrap();
+        assert_eq!(&packet[..6], &[0x12, 0, 0x7e, 0, 128, 1]);
+        assert_eq!(&packet[6..], &input[2..]);
+        assert_eq!(
+            still_packet(&input, &[], (1, 1), 65536),
+            Err(Error::Invalid("unsized AV1 configuration OBU"))
+        );
+        for data in [&[10, 3, 0][..], &[10, 1, 0], &[14], &[10, 128]] {
+            assert!(still_packet(&[], data, (1, 1), 65536).is_err());
+        }
+    }
+}

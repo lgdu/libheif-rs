@@ -100,7 +100,7 @@ impl Sps {
             1
         };
         let height = 16 * rows * factor;
-        if u64::from(width) * u64::from(height) > 64 << 20 {
+        if u64::from(width) * u64::from(height) > super::MAX_AVC_PIXELS {
             return Err(Error::Limit);
         }
         bits.read(1)?; // direct_8x8_inference_flag

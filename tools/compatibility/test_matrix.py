@@ -1252,6 +1252,47 @@ class MatrixTests(unittest.TestCase):
             if r.phase == "P10":
                 self.assertIn("docs/p10-regression.csv", r.evidence.split())
 
+    def test_p11_codec_upstream_and_native_cross_read(self):
+        with (ROOT / "docs/codec-upstream.csv").open() as f:
+            suites = list(csv.DictReader(f))
+        names = {r["suite"] for r in suites}
+        self.assertEqual(names, {"avc_box", "encode_htj2k", "encode_jpeg2000",
+                                "ffmpeg_decode_bitdepth", "inband_coded_size_limit", "jpeg2000",
+                                "jpeg2000_openjpeg_grid_limit", "jpeg2000_signed_components"})
+        self.assertEqual(len(suites), 8)
+        for key, expected in (("roots", 60), ("details", 17), ("executions", 73),
+                              ("assertions", 702), ("reader_calls", 14)):
+            self.assertEqual(sum(int(r[key]) for r in suites), expected)
+        for r in suites:
+            self.assertEqual(r["libheif_1_23_7"], "passed")
+            self.assertEqual(len(r["inputs_sha256"]), 64 if int(r["reader_calls"]) else 0)
+        for table, key, expected in (("test-targets", None, 44), ("test-cases", "roots", 211),
+                                     ("test-details", "details", 81)):
+            p11 = [r for r in self.tables[table] if r.phase == "P11"]
+            self.assertEqual(len(p11), expected)
+            relevant = [r for r in self.tables[table] if (r.group if key else r.name) in names]
+            self.assertEqual(Counter(r.group if key else r.name for r in relevant),
+                             Counter({s["suite"]: int(s[key]) if key else 1 for s in suites}))
+            for r in p11 + relevant:
+                self.assertEqual((r.implementation, r.verification), ("已移植", "已验证"), r.origin)
+            for r in relevant:
+                self.assertIn("docs/codec-upstream.csv", r.evidence.split())
+
+        with (ROOT / "docs/codec-cross-read.csv").open() as f:
+            reads = list(csv.DictReader(f))
+        self.assertEqual(len({r["file"] for r in reads}), 12)
+        self.assertEqual(Counter((r["decoder"], r["chroma"], int(r["depth"])) for r in reads),
+                         Counter([("openjpeg", "444", 8)] * 4 +
+                                 list(product(["ffmpeg"], ["mono", "444"], [8, 10, 12, 16]))))
+        self.assertEqual(sum(int(r["plane_bytes"]) for r in reads), 9523200)
+        self.assertEqual(sum(int(r["packet_bytes"]) for r in reads), 96994)
+        for r in reads:
+            self.assertEqual(int(r["rust_bytes"]) - int(r["libheif_bytes"]), 16)
+            self.assertEqual((r["codestream"], r["libheif_reads_rust"], r["rust_reads_libheif"]),
+                             ("exact", "exact", "exact"))
+            for key in ("packet_sha256", "planes_sha256"):
+                self.assertRegex(r[key], "^[0-9a-f]{64}$")
+
     def test_p11_backend_plan(self):
         rows = [r for r in self.tables["codecs"] if r.phase == "P11"]
         self.assertEqual(Counter(r.kind for r in rows), {"解码": 15, "编码": 10})

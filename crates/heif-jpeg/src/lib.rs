@@ -117,12 +117,12 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
-    let backend = decoder_info(backend)?.backend;
     let data = packet::join(prefix, bytes)?;
-    let h = inspect(&data)?;
+    let h = packet::inspect_picture(&data, size)?;
     if (h.width, h.height) != size {
         return Err(Error::Invalid("JPEG coded size mismatch"));
     }
+    let backend = decoder_info(backend)?.backend;
     let (w, height) = size;
     let color = heif_pixels::source_color(
         color,

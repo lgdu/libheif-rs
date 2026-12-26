@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Checked JPEG 2000 layout and native-depth still images.
+use super::*;
+use heif_core::uncompressed::{Image, Layout as Planes, SampleFormat, Sampling, kind};
+
+/// Additional ceilings for reading the main header. A zero setting means no
+/// extra limit. The implementation's own caps always apply. The byte budget
+/// estimates OpenJPEG's per-tile metadata, not total decoder working memory.
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+pub struct DecodeLimits {
+    pub max_tiles: u64,
+    pub max_tile_header_bytes: u64,
+}
+
+impl DecodeLimits {
+    pub(super) fn check(self, packet: &[u8], backend: DecoderBackend) -> Result<()> {
+        if packet.len() > 256 << 20 {
+            return Err(ItemError::Limit.into());
+        }
+        let h = jpeg2000::MainHeader::parse(packet)?;
+        if u64::from(h.width) * u64::from(h.height) > 64 << 20 || h.width.max(h.height) > 1 << 20 {
+            return Err(ItemError::Limit.into());
+        }
+        if h.tile_width == 0
+            || h.tile_height == 0
+            || h.tile_x_origin >= h.width
+            || h.tile_y_origin >= h.height
+        {
+            return Err(ItemError::Invalid("JPEG 2000 tile geometry").into());
+        }
+        let columns = (h.width - h.tile_x_origin).div_ceil(h.tile_width);
+        let rows = (h.height - h.tile_y_origin).div_ceil(h.tile_height);
+        let tiles = u64::from(columns) * u64::from(rows);
+        if self.max_tiles > 0 && tiles > self.max_tiles {
+            return Err(ItemError::Limit.into());
+        }
+        // Each tile needs at least an SOT segment and an SOD marker.
+        if tiles > packet.len() as u64 / 14 {
+            return Err(ItemError::Invalid("JPEG 2000 tile count").into());
+        }
+        // Same conservative metadata estimate as libheif 1.23.7's OpenJPEG
+        // adapter (8192 bytes per tile, 1088 per component per tile).
+        let tile_bytes = 8192 + 1088 * h.components.len() as u64;
+        if tiles > 4096
+            || self.max_tile_header_bytes > 0 && tiles > self.max_tile_header_bytes / tile_bytes
+        {
+            return Err(ItemError::Limit.into());
+        }
+        if !packet.ends_with(&[0xff, 0xd9]) {
+            // The layout passed admission but the coded image is incomplete.
+            // Report decode failure without sending incomplete data to C.
+            return Err(Error::Decode(decoder_info(backend)?.backend));
+        }
+        Ok(())
+    }
+}
+
+/// Apply explicit tile budgets and decode through the selected backend.
+/// Use [decode_native_with_backend] for unsigned 16-bit planes.
+pub fn decode_planar_with_limits(
+    file: &[u8],
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+) -> Result<PlanarImage> {
+    let (item, info) = primary(file, backend, limits)?;
+    planar(info, &item.data, item.color, backend)
+}
+
+fn shape(chroma: u8, depth: u8) -> Planes {
+    match chroma {
+        0 => Planes::mono(depth.into()),
+        1 => Planes::yuv(depth.into(), Sampling::Yuv420),
+        2 => Planes::yuv(depth.into(), Sampling::Yuv422),
+        _ => Planes::yuv(depth.into(), Sampling::Full),
+    }
+}
+
+fn layout(w: u32, h: u32, chroma: u8, depth: u8) -> Result<Layout> {
+    let format = match chroma {
+        0 => Format::I400,
+        1 => Format::I420,
+        2 => Format::I422,
+        _ => Format::I444,
+    };
+    let mut layout = Layout::new(w, h, format)?;
+    layout.depth = depth.into();
+    Ok(layout)
+}
+
+/// Decode unsigned 8/10/12/16-bit monochrome or YCbCr to separate dense
+/// little-endian component buffers, preserving the optional colour tag.
+pub fn decode_native_with_backend(
+    file: &[u8],
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+) -> Result<Image> {
+    let (item, info) = primary(file, backend, limits)?;
+    let (w, h) = (info.width, info.height);
+    let l = layout(w, h, info.chroma, info.depth)?;
+    let shape = shape(info.chroma, info.depth);
+    let mut output = shape.blank(w, h)?;
+    output.color = item.color;
+    let len = output.planes.iter().map(Vec::len).sum();
+    let bytes = decode_bytes(info, &item.data, l, len, backend)?;
+    let mut src = bytes.as_slice();
+    for plane in &mut output.planes {
+        let (data, rest) = src.split_at(plane.len());
+        plane.copy_from_slice(data);
+        src = rest;
+    }
+    Ok(output)
+}
+
+/// Encode unsigned monochrome, Y/Cb/Cr in that order, or planar RGB8.
+/// As in the upstream encoders, RGB8 is converted to full-range BT.601
+/// YCbCr 4:4:4 before coding. Lossless mode preserves the converted values.
+/// Unsigned 16-bit input uses OpenJPEG.
+pub fn encode_native(image: &Image, encoder: Encoder<'_>) -> Result<Vec<u8>> {
+    let (w, h) = (image.width, image.height);
+    let components = &image.layout.components;
+    let bad = ItemError::Unsupported("JPEG 2000 native component layout");
+    if components
+        .iter()
+        .any(|c| c.format != SampleFormat::Unsigned)
+    {
+        return Err(bad.into());
+    }
+    if components
+        .iter()
+        .map(|c| c.kind)
+        .eq([kind::RED, kind::GREEN, kind::BLUE])
+    {
+        if components.iter().any(|c| c.depth != 8) || image.layout.sampling != Sampling::Full {
+            return Err(bad.into());
+        }
+        let rgb = image.to_rgb8_interleaved()?;
+        let bytes = heif_pixels::packed_to_i444(&rgb, w, h, false).map_err(Error::Pixels)?;
+        let planar = PlanarImage {
+            width: w,
+            height: h,
+            format: Format::I444,
+            bytes,
+            source_color: ENCODE_COLOR,
+        };
+        return encode_planar(&planar, encoder);
+    }
+    if components.first().is_some_and(|c| c.depth != 16) {
+        let planar = PlanarImage::try_from(image).map_err(Error::Pixels)?;
+        return encode_planar(&planar, encoder);
+    }
+    if !matches!(encoder, Encoder::OpenJpeg(_)) {
+        return Err(bad.into());
+    }
+    let chroma = match (image.layout.is_monochrome(), image.layout.sampling) {
+        (true, Sampling::Full) => 0,
+        (false, Sampling::Yuv420) => 1,
+        (false, Sampling::Yuv422) => 2,
+        (false, Sampling::Full) => 3,
+        _ => return Err(bad.into()),
+    };
+    let color = image.color.unwrap_or(ENCODE_COLOR);
+    let shape = shape(chroma, 16);
+    if !components
+        .iter()
+        .map(|c| (c.kind, c.depth))
+        .eq(shape.components.iter().map(|c| (c.kind, c.depth)))
+        || image.planes.len() != components.len()
+        || chroma != 0 && color.matrix == 0
+    {
+        return Err(bad.into());
+    }
+    let layout = layout(w, h, chroma, 16)?;
+    let len = shape.packet_size(w, h)?;
+    let mut bytes = heif_pixels::reserve_pixels(len).map_err(Error::Pixels)?;
+    for (i, plane) in image.planes.iter().enumerate() {
+        let (pw, ph) = shape.dimensions(i, w, h)?;
+        if plane.len() != pw as usize * ph as usize * 2 {
+            return Err(ItemError::Invalid("JPEG 2000 plane size").into());
+        }
+        bytes.extend_from_slice(plane);
+    }
+    let packet = encode_bytes(&bytes, layout, chroma, encoder)?;
+    Ok(SingleImage::Jpeg2000 {
+        header: &jpeg2000::header(chroma == 0),
+        packet: &packet,
+    }
+    .mux_jpeg2000(color)?)
+}

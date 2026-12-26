@@ -78,17 +78,12 @@ impl Bits<'_> {
 // conformance window must still produce exactly the declared ispe below.
 fn check_coded_size((w, h): (u32, u32), ispe: (u32, u32)) -> Result<()> {
     const MAX_CTU: u32 = 64;
-    const MIN_CODED_BUDGET: u32 = 256 * 256;
 
     if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
         return Err(Invalid("coded dimensions"));
     }
-    let budget = ispe
-        .0
-        .saturating_add(MAX_CTU)
-        .saturating_mul(ispe.1.saturating_add(MAX_CTU))
-        .clamp(MIN_CODED_BUDGET, MAX_PIXELS);
-    if w.checked_mul(h).ok_or(Limit)? > budget {
+    let budget = heif_core::coded_pixel_limit(ispe, MAX_CTU, u64::from(MAX_PIXELS));
+    if u64::from(w) * u64::from(h) > budget {
         return Err(Limit);
     }
     Ok(())

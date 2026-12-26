@@ -2,6 +2,11 @@
 //! Unsigned monochrome and YCbCr JPEG 2000 / HTJ2K images and tracks.
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
+mod native;
+pub use native::{
+    DecodeLimits, decode_native_with_backend, decode_planar_with_limits, encode_native,
+};
+
 pub use heif_core::{
     DecoderBackend, DecoderInfo, Jpeg2000Track, SequencePlays, jpeg2000::Codestream,
 };
@@ -143,16 +148,43 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
+    let info = checked_packet(
+        header,
+        packet,
+        size,
+        color,
+        backend,
+        DecodeLimits::default(),
+    )?;
+    planar(info, packet, color, backend)
+}
+
+fn checked_packet(
+    header: &[u8],
+    packet: &[u8],
+    size: (u32, u32),
+    color: Option<Nclx>,
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+) -> Result<Codestream> {
+    limits.check(packet, backend)?;
     let info = Codestream::parse(packet)?;
     info.check_header(header)?;
     if size != (info.width, info.height) {
         return Err(ItemError::Invalid("JPEG 2000 dimensions").into());
     }
-    let source_color = color.unwrap_or(ENCODE_COLOR);
-    if info.chroma != 0 && source_color.matrix == 0 {
+    if info.chroma != 0 && color.is_some_and(|c| c.matrix == 0) {
         return Err(ItemError::Unsupported("JPEG 2000 RGB").into());
     }
-    let backend = decoder_info(backend)?.backend;
+    Ok(info)
+}
+
+fn planar(
+    info: Codestream,
+    packet: &[u8],
+    color: Option<Nclx>,
+    backend: DecoderBackend,
+) -> Result<PlanarImage> {
     use Format::*;
     let formats = [
         [I400, I400p10, I400p12],
@@ -160,9 +192,39 @@ pub fn decode_packet(
         [I422, I422p10, I422p12],
         [I444, I444p10, I444p12],
     ];
-    let format = formats[info.chroma as usize][usize::from((info.depth - 8) / 2)];
-    let layout = Layout::new(size.0, size.1, format)?;
-    let len = PlanarInfo::required_bytes(size.0, size.1, format).ok_or(ItemError::Limit)?;
+    let depth = match info.depth {
+        8 => 0,
+        10 => 1,
+        12 => 2,
+        _ => {
+            return Err(ItemError::Unsupported(
+                "use decode_native_with_backend for JPEG 2000 at 16 bits",
+            )
+            .into());
+        }
+    };
+    let format = formats[info.chroma as usize][depth];
+    let layout = Layout::new(info.width, info.height, format)?;
+    let len =
+        PlanarInfo::required_bytes(info.width, info.height, format).ok_or(ItemError::Limit)?;
+    let bytes = decode_bytes(info, packet, layout, len, backend)?;
+    Ok(PlanarImage {
+        width: info.width,
+        height: info.height,
+        format,
+        source_color: color.unwrap_or(ENCODE_COLOR),
+        bytes,
+    })
+}
+
+fn decode_bytes(
+    info: Codestream,
+    packet: &[u8],
+    layout: Layout,
+    len: usize,
+    backend: DecoderBackend,
+) -> Result<Vec<u8>> {
+    let backend = decoder_info(backend)?.backend;
     let mut bytes = heif_pixels::reserve_pixels(len).map_err(Error::Pixels)?;
     // SAFETY: packet and layout remain live. The adapter checks the decoded
     // plane geometry against layout and writes exactly len bytes on success.
@@ -182,13 +244,7 @@ pub fn decode_packet(
         1 => {
             // SAFETY: successful decode initialized all visible rows.
             unsafe { bytes.set_len(len) };
-            Ok(PlanarImage {
-                width: size.0,
-                height: size.1,
-                format,
-                source_color,
-                bytes,
-            })
+            Ok(bytes)
         }
         -2 => Err(Error::UnverifiedReconstruction),
         -1 => Err(ItemError::Unsupported("HTJ2K requires FFmpeg 7 or newer").into()),
@@ -197,6 +253,14 @@ pub fn decode_packet(
 }
 
 pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Result<PlanarImage> {
+    decode_planar_with_limits(file, backend, DecodeLimits::default())
+}
+
+fn primary(
+    file: &[u8],
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+) -> Result<(PrimaryItem<'_>, Codestream)> {
     let item = PrimaryItem::parse(file)?;
     if &item.kind != b"j2k1"
         || item.has_transform
@@ -209,21 +273,22 @@ pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Resul
         return Err(ItemError::Invalid("JPEG 2000 configuration").into());
     }
     let header = item.jpeg_config.ok_or(ItemError::Missing("j2kH"))?;
+    let info = checked_packet(
+        header,
+        &item.data,
+        (item.width, item.height),
+        item.color,
+        backend,
+        limits,
+    )?;
     if let Some(depths) = item.pixel_depths {
-        let info = Codestream::parse(&item.data)?;
         if depths.len() != usize::from(jpeg2000::components(header)?)
             || depths.iter().any(|&b| b != info.depth)
         {
             return Err(ItemError::Invalid("JPEG 2000 pixel information").into());
         }
     }
-    decode_packet(
-        header,
-        &item.data,
-        (item.width, item.height),
-        item.color,
-        backend,
-    )
+    Ok((item, info))
 }
 pub fn decode_planar(file: &[u8]) -> Result<PlanarImage> {
     decode_planar_with_backend(file, DecoderBackend::Auto)
@@ -382,11 +447,15 @@ pub fn encode_packet(image: &PlanarImage, encoder: Encoder<'_>) -> Result<Vec<u8
     if l.planes == 3 && image.source_color.matrix == 0 {
         return Err(ItemError::Unsupported("JPEG 2000 RGB").into());
     }
+    encode_bytes(&image.bytes, l, image.format.chroma_id(), encoder)
+}
+
+fn encode_bytes(bytes: &[u8], l: Layout, chroma: u8, encoder: Encoder<'_>) -> Result<Vec<u8>> {
     let (mut options, text) = encoder.options(&l)?;
     if let Some(text) = &text {
         options.comment = text.as_ptr();
     }
-    let capacity = (image.bytes.len() * 2 + (1 << 20)).min(256 << 20);
+    let capacity = (bytes.len() * 2 + (1 << 20)).min(256 << 20);
     let mut packet = heif_pixels::reserve_pixels(capacity).map_err(Error::Pixels)?;
     // SAFETY: source has an exact checked layout, options and optional CString
     // are live for this call. The output callback enforces capacity.
@@ -394,8 +463,8 @@ pub fn encode_packet(image: &PlanarImage, encoder: Encoder<'_>) -> Result<Vec<u8
         heif_rs_j2k_encode(
             &l,
             &options,
-            image.bytes.as_ptr(),
-            image.bytes.len(),
+            bytes.as_ptr(),
+            bytes.len(),
             packet.as_mut_ptr(),
             capacity,
         )
@@ -416,8 +485,8 @@ pub fn encode_packet(image: &PlanarImage, encoder: Encoder<'_>) -> Result<Vec<u8
     ) != (
         l.w,
         l.h,
-        image.format.bit_depth(),
-        image.format.chroma_id(),
+        l.depth as u8,
+        chroma,
         options.ht != 0,
         options.lossless != 0,
     ) {

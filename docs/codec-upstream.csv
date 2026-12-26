@@ -1,0 +1,9 @@
+suite,roots,details,executions,assertions,libheif_1_23_7,reader_calls,inputs_sha256
+avc_box,5,5,8,38,passed,0,
+encode_htj2k,2,0,2,16,passed,0,
+encode_jpeg2000,2,0,2,16,passed,0,
+ffmpeg_decode_bitdepth,2,2,2,200,passed,0,
+inband_coded_size_limit,5,0,5,32,passed,5,7b4b2f4ac3bde1b091fad106340c497b025076b6d6398c4f2a7df07055936f13
+jpeg2000,40,4,44,308,passed,0,
+jpeg2000_openjpeg_grid_limit,3,4,7,55,passed,7,50ecc6bfdc14f9afeb366c74945c4bbc21b3cf709c4e392b6ce7da5fa96863b0
+jpeg2000_signed_components,1,2,3,37,passed,2,f308cb394f9a5a938a7136c85c18075e3b1f188ec19773e7adce647c193fd489

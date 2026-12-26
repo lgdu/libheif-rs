@@ -52,7 +52,7 @@ fn word(bytes: &[u8]) -> usize {
     u16::from_be_bytes([bytes[0], bytes[1]]) as usize
 }
 
-fn sof(b: &[u8]) -> Result<Header> {
+fn sof(b: &[u8], limit: u64) -> Result<Header> {
     if b.len() < 6 || b.len() != 6 + 3 * b[5] as usize {
         return Err(Invalid("JPEG SOF"));
     }
@@ -63,7 +63,7 @@ fn sof(b: &[u8]) -> Result<Header> {
     if height == 0 || width == 0 {
         return Err(Invalid("JPEG coded size"));
     }
-    if width * height > MAX_PIXELS {
+    if u64::from(width) * u64::from(height) > limit {
         return Err(Limit);
     }
     let format = match b[5] {
@@ -105,15 +105,21 @@ fn sof(b: &[u8]) -> Result<Header> {
 
 /// Inspect one JPEG elementary stream. Does not decode entropy data.
 pub fn inspect(data: &[u8]) -> Result<Header> {
-    markers(data, false)
+    markers(data, false, u64::from(MAX_PIXELS))
+}
+
+/// Check ispe at SOF, before processing any scan or selecting a decoder.
+pub(crate) fn inspect_picture(data: &[u8], size: (u32, u32)) -> Result<Header> {
+    let limit = heif_core::coded_pixel_limit(size, 64, u64::from(MAX_PIXELS));
+    markers(data, false, limit)
 }
 /// Read coded dimensions even for a header-only JPEG. No cached SOF is reused.
 pub fn coded_size(data: &[u8]) -> Result<(u32, u32)> {
-    let h = markers(data, true)?;
+    let h = markers(data, true, u64::from(MAX_PIXELS))?;
     Ok((h.width, h.height))
 }
 
-fn markers(data: &[u8], header_only: bool) -> Result<Header> {
+fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
     if data.len() > MAX_PACKET {
         return Err(Limit);
     }
@@ -159,7 +165,7 @@ fn markers(data: &[u8], header_only: bool) -> Result<Header> {
                 if frame.is_some() {
                     return Err(Invalid("multiple JPEG frames"));
                 }
-                let h = sof(payload)?;
+                let h = sof(payload, limit)?;
                 if header_only {
                     return Ok(h);
                 }

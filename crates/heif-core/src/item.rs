@@ -629,7 +629,12 @@ fn visit_associations<'a>(
 ) -> Result<()> {
     let mut props = [None; MAX_PROPERTIES];
     for (i, prop) in children(required(iprp, b"ipco")?).enumerate() {
-        *props.get_mut(i).ok_or(Error::Limit)? = Some(prop?);
+        let entry = props.get_mut(i).ok_or(Error::Limit)?;
+        let prop = prop?;
+        if &prop.kind == b"j2kH" {
+            crate::jpeg2000::validate_palettes(prop.payload)?;
+        }
+        *entry = Some(prop);
     }
     // A valid item has at most one association entry across all ipma
     // boxes. Bound the whole table, including when classifying auxiliaries.

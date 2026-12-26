@@ -7,7 +7,10 @@ use crate::{
     writer::Writer,
 };
 
+mod main_header;
+pub use main_header::{Component, MainHeader};
 mod properties;
+pub(crate) use properties::validate_palettes;
 pub use properties::{Channel, Layer, Mapping, Property};
 
 /// Build a j2kH payload for direct, unsigned grey or Y/Cb/Cr components.
@@ -106,10 +109,10 @@ impl Codestream {
             return Err(Error::Limit);
         }
         let mut r = Reader(packet);
-        if r.take(4)? != [0xff, 0x4f, 0xff, 0x51] || !packet.ends_with(&[0xff, 0xd9]) {
+        if !packet.ends_with(&[0xff, 0xd9]) {
             return Err(Error::Invalid("JPEG 2000 SOC/SIZ/EOC"));
         }
-        let mut siz = segment(&mut r)?;
+        let mut siz = main_header::siz(&mut r)?;
         let high_throughput = siz.uint(2)? & 0x4000 != 0;
         let width = siz.uint(4)? as u32;
         let height = siz.uint(4)? as u32;
@@ -138,7 +141,7 @@ impl Codestream {
             return Err(Error::Unsupported("JPEG 2000 components"));
         }
         let precision = siz.uint(1)? as u8;
-        if !matches!(precision, 7 | 9 | 11) || siz.uint(2)? != 0x101 {
+        if !matches!(precision, 7 | 9 | 11 | 15) || siz.uint(2)? != 0x101 {
             return Err(Error::Unsupported(
                 "JPEG 2000 signedness, precision or sampling",
             ));
@@ -188,11 +191,7 @@ impl Codestream {
             let mut s = segment(&mut r)?;
             match marker {
                 0xff50 if cap.is_none() => {
-                    let parts = s.uint(4)?;
-                    if s.0.len() != 2 * parts.count_ones() as usize {
-                        return Err(Error::Invalid("JPEG 2000 CAP"));
-                    }
-                    cap = Some(parts & 0x20000 != 0);
+                    cap = Some(main_header::has_ht(s)?);
                 }
                 0xff52 if cod.is_none() => {
                     let flags = s.uint(1)?;

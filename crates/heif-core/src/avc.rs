@@ -7,6 +7,8 @@ use crate::nal::{self, length_size, scan};
 mod sps;
 pub use sps::Sps;
 
+const MAX_AVC_PIXELS: u64 = 64 << 20;
+
 // A start code inside an EBSP would turn one length-delimited NAL into
 // multiple units on conversion to Annex B, bypassing the avc1 restrictions.
 fn kind(nal: &[u8]) -> Result<u8> {
@@ -132,6 +134,7 @@ pub struct AvcEntry<'a> {
     pub nal_length_size: usize,
     nals: Vec<&'a [u8]>,
     sps: Sps,
+    has_extension: bool,
 }
 
 impl<'a> AvcEntry<'a> {
@@ -166,7 +169,8 @@ impl<'a> AvcEntry<'a> {
         }
         // Older encoders omit these bytes. libheif 1.23.7 writes the
         // reserved bits as zeros here, so compare only the defined bits.
-        if !r.0.is_empty() && extended(header[1]) {
+        let has_extension = !r.0.is_empty() && extended(header[1]);
+        if has_extension {
             let ext = r.take(4)?;
             if ext[0] & 3 != sps.chroma
                 || 8 + (ext[1] & 7) != sps.depth
@@ -184,7 +188,55 @@ impl<'a> AvcEntry<'a> {
             nal_length_size,
             nals,
             sps,
+            has_extension,
         })
+    }
+
+    /// Validate a still picture's parameter sets and return its IDR status.
+    /// Even a record without SPS can have one in the item data. Account for
+    /// the largest coded width and height before applying avc1's requirement
+    /// that parameter sets be carried exclusively in avcC.
+    pub fn parse_picture(
+        config: &'a [u8],
+        packet: &[u8],
+        ispe: (u32, u32),
+    ) -> Result<(Self, bool)> {
+        let header = config.first_chunk::<6>().ok_or(Error::Truncated)?;
+        let length = usize::from(header[4] & 3) + 1;
+        let entry = if header[5] & 31 == 0 {
+            None
+        } else {
+            Some(Self::parse(config)?)
+        };
+        let mut max = entry.as_ref().map_or((0, 0), Self::coded_dimensions);
+        let limit = crate::coded_pixel_limit(ispe, 64, MAX_AVC_PIXELS);
+        let check = |(w, h): (u32, u32)| {
+            if u64::from(w) * u64::from(h) > limit {
+                Err(Error::Limit)
+            } else {
+                Ok(())
+            }
+        };
+        check(max)?;
+        let mut idr = None;
+        let mut in_band = false;
+        scan(packet, length, |nal| {
+            if matches!(nal.first().map(|b| b & 31), Some(7 | 15)) {
+                let (w, h) = Sps::parse(nal)?.coded;
+                max = (max.0.max(w), max.1.max(h));
+                in_band = true;
+                check(max)
+            } else {
+                access_nal(nal, &mut idr)
+            }
+        })?;
+        if in_band {
+            return Err(Error::Invalid("in-band avc1 parameter set"));
+        }
+        Ok((
+            entry.ok_or(Error::Missing("AVC SPS"))?,
+            idr.ok_or(Error::Missing("AVC slice"))?,
+        ))
     }
 
     pub fn config_nals(&self) -> &[&'a [u8]] {
@@ -236,4 +288,51 @@ fn parameter<'a>(r: &mut Reader<'a>, expected: u8) -> Result<&'a [u8]> {
         return Err(Error::Invalid("avcC parameter type"));
     }
     Ok(nal)
+}
+
+/// libheif-style dump of the avcC record in an ordinary eight-byte box.
+/// A record without the optional extension reports the avcC defaults. The
+/// decoder uses the SPS values exposed by `chroma` and `bit_depth` instead.
+impl std::fmt::Display for AvcEntry<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Some(&[version, profile, compat, level]) = self.avc_config.first_chunk::<4>() else {
+            return f.write_str("invalid avcC");
+        };
+        let profile_name = match profile {
+            44 => "CALVC 4:4:4",
+            66 => "Constrained Baseline",
+            77 => "Main",
+            88 => "Extended",
+            100 => "High variant",
+            110 => "High 10",
+            122 => "High 4:2:2",
+            244 => "High 4:4:4",
+            _ => "Unknown",
+        };
+        let (chroma, y, c) = if self.has_extension {
+            (self.sps.chroma, self.sps.depth, self.sps.chroma_depth)
+        } else {
+            (1, 8, 8)
+        };
+        let sampling = ["4:0:0", "4:2:0", "4:2:2", "4:4:4"][usize::from(chroma)];
+        writeln!(f, "Box: avcC -----")?;
+        writeln!(f, "size: {}   (header size: 8)", self.avc_config.len() + 8)?;
+        writeln!(f, "configuration_version: {version}")?;
+        writeln!(f, "AVCProfileIndication: {profile} ({profile_name})")?;
+        writeln!(f, "profile_compatibility: {compat}")?;
+        writeln!(f, "AVCLevelIndication: {level}")?;
+        writeln!(f, "Chroma format: {sampling}")?;
+        writeln!(f, "Bit depth luma: {y}")?;
+        writeln!(f, "Bit depth chroma: {c}")?;
+        for (kind, name) in [(7, "SPS"), (13, "SPS-EXT"), (8, "PPS")] {
+            for nal in self.nals.iter().filter(|n| n[0] & 31 == kind) {
+                write!(f, "{name}: ")?;
+                for b in *nal {
+                    write!(f, "{b:02x} ")?;
+                }
+                writeln!(f)?;
+            }
+        }
+        Ok(())
+    }
 }

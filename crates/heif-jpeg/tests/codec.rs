@@ -158,3 +158,51 @@ fn abbreviated_image_uses_only_its_own_tables() {
         assert!(read(&tables, &image).bytes == read(&[], &bytes).bytes);
     }
 }
+
+#[test]
+fn budget_applies_to_each_sof_before_dispatch() {
+    for (width, exceeds) in [(256, false), (257, true)] {
+        let data = encode_packet(&picture(Format::I420, width, 256), 75).unwrap();
+        let start = inspect(&data).unwrap().scan;
+        if exceeds {
+            assert!(matches!(
+                decode_packet(&[], &data[..start], (64, 64), None, DecoderBackend::Auto),
+                Err(Error::Limit)
+            ));
+        }
+        for split in [0, start] {
+            let (prefix, sample) = data.split_at(split);
+            let result = decode_packet(prefix, sample, (64, 64), None, DecoderBackend::Auto);
+            if exceeds {
+                assert!(matches!(result, Err(Error::Limit)));
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(Error::Invalid("JPEG coded size mismatch"))
+                ));
+            }
+        }
+    }
+}
+
+// libheif 1.23.7 tests/inband_coded_size_limit.cc, JPEG case.
+#[test]
+#[ignore = "requires original libheif 1.23.7 inputs"]
+fn upstream_p1110_jpeg_coded_size() {
+    let root = std::path::PathBuf::from(std::env::var_os("P1110_FIXTURES").unwrap());
+    let file = std::fs::read(root.join("inband_coded_size_limit/004.heif")).unwrap();
+    let item = PrimaryItem::parse(&file).unwrap();
+    assert_eq!(item.kind, *b"jpeg");
+    assert_eq!((item.width, item.height), (64, 64));
+    assert_eq!(coded_size(&item.data).unwrap(), (8000, 8000));
+    for backend in [
+        DecoderBackend::Auto,
+        DecoderBackend::LibjpegTurbo,
+        DecoderBackend::Ffmpeg,
+    ] {
+        assert!(matches!(
+            decode_planar_with_backend(&file, backend),
+            Err(Error::Limit)
+        ));
+    }
+}

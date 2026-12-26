@@ -10,7 +10,7 @@ Linux x86-64 上用 libheif 1.23.7 的内建插件做对照。短流、延迟排
 | heif-avif | dav1d 1.5.1 | ffmpeg | `Ffmpeg` | FFmpeg 7.1.5 的 libdav1d |
 | heif-heic | libde265 1.1.3 | ffmpeg | `Ffmpeg` | FFmpeg 7.1.5 的 hevc |
 
-`available_decoders()` 将默认解码器列在首位。`decoder_info(request)` 返回实际后端、实现名和版本。显式选择不回退。选错格式返回 `Unsupported`，未启用或运行库未注册返回 `BackendUnavailable`，原生调用失败返回 `Backend`。FFmpeg 按 codec ID 在 libavcodec 中查找实现，本次 AV1 与默认路径共用 dav1d 解码算法，额外验证了 FFmpeg 的包、帧和排空接口。版本字段记录 FFmpeg 发行版本。AV1 序列头仍用 dav1d 解析。
+`available_decoders()` 将默认解码器列在首位。`decoder_info(request)` 返回实际后端、实现名和版本。显式选择不回退。选错格式返回 `Unsupported`，未启用或运行库未注册返回 `BackendUnavailable`，原生调用失败返回 `Backend`。FFmpeg 按 codec ID 在 libavcodec 中查找实现，本次 AV1 与默认路径共用 dav1d 解码算法，额外验证了 FFmpeg 的包、帧和排空接口。版本字段记录 FFmpeg 发行版本。[P11.10](codec-tests.zh-CN.md) 在静图提交前由 Rust 核对流内尺寸。AV1 非默认操作点仍由 dav1d 验证并按选中图层的尺寸限制输出。
 
 `heif-avif` 的 `libaom-decoder` 与 `encode` 可独立启用。`heif-sequence` 转发同名开关。所有新增开关默认关闭，原有使用方式不变。静图调用 `decode_planar_with_backend` 或 `decode_with_backend`。动画示例使用 `heif-avif` 的 `libaom-decoder` 功能。
 

@@ -353,3 +353,25 @@ fn independent_runs_change_dimensions_and_depth() {
         assert!(seq.seek_frame(i).unwrap().image.bytes == expected[i as usize].image.bytes);
     }
 }
+
+// libheif 1.23.7 tests/inband_coded_size_limit.cc, AVC case.
+#[test]
+#[ignore = "requires original libheif 1.23.7 inputs"]
+fn upstream_p1110_avc_coded_size() {
+    let root = std::path::PathBuf::from(std::env::var_os("P1110_FIXTURES").unwrap());
+    let file = std::fs::read(root.join("inband_coded_size_limit/003.heif")).unwrap();
+    let item = heif_core::PrimaryItem::parse(&file).unwrap();
+    assert_eq!(item.kind, *b"avc1");
+    assert_eq!((item.width, item.height), (64, 64));
+    assert_eq!(item.avc_config.unwrap()[5] & 31, 0);
+    assert_eq!(
+        heif_core::avc::max_coded_size(&item.data, 4).unwrap(),
+        (1024, 512)
+    );
+    for backend in [Auto, OpenH264, Ffmpeg] {
+        assert!(matches!(
+            decode_planar_with_backend(&file, backend),
+            Err(Error::Container(heif_core::ItemError::Limit))
+        ));
+    }
+}

@@ -1150,6 +1150,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
 
+[P11.10 上游测试复核](docs/codec-tests.zh-CN.md)补齐 FFmpeg 位深、流内尺寸检查、JPEG 2000、HTJ2K 和 AVC。P11 的 211 个根用例和 81 条分支均有 Rust 验证。[12 对静图](docs/codec-cross-read.csv)的压缩数据和有效像素逐字节一致。16 位支持限 JPEG 2000 原生静图接口。各后端的功能限制见[兼容性矩阵](docs/compatibility.zh-CN.md)。
+
 [P11.8 浏览器 HEIC 解码](docs/webcodecs.zh-CN.md)通过 WebAssembly 解析主图和动画。Firefox 153 开启 H.265 后，三种加速偏好各解出 56 帧。[公开集](docs/web-public.csv)有 48 份能解封装，[实际出帧](docs/web-playback.csv)的 39 份静图与上游插件 JS 输出一致，动画完整输出 24 帧。另有 8 份单色图通过查询后解码失败。本机默认 Firefox 和 Chromium 不支持 HEVC。
 
 [P11.7 可选编码器](docs/alt-encoders.zh-CN.md)接入 AVIF 的 rav1e、SVT-AV1 和 HEIC 的 Kvazaar。[122 份文件](docs/alt-interop.csv)双向互读，698 帧的原生像素与时长一致，1,280 次跳转通过。另列[画质和大小](docs/alt-encoding.csv)与[无损请求](docs/alt-lossless.csv)差异。

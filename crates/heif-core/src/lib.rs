@@ -12,13 +12,14 @@
 //! # Ok::<(), heif_core::ParseError>(())
 //! ```
 
+pub mod av1;
 pub mod avc;
 pub use avc::AvcEntry;
 pub mod vvc;
 pub use vvc::VvcEntry;
 mod backend;
 mod nal;
-pub use backend::{DecoderBackend, DecoderInfo};
+pub use backend::{DecoderBackend, DecoderInfo, coded_pixel_limit};
 
 mod annotations;
 pub use annotations::{TaiClockInfo, TaiTimestamp};

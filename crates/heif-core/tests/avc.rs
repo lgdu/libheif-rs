@@ -62,6 +62,23 @@ fn avcc_parameter_sets_and_record_preservation() {
     assert_eq!(entry.nal_length_size, 4);
     assert_eq!(entry.config_nals(), &[&bytes[16..42], PPS]);
     assert_eq!((entry.bit_depth(), entry.chroma()), (8, 1));
+    assert_eq!(
+        entry.to_string(),
+        concat!(
+            "Box: avcC -----\n",
+            "size: 52   (header size: 8)\n",
+            "configuration_version: 1\n",
+            "AVCProfileIndication: 66 (Constrained Baseline)\n",
+            "profile_compatibility: 128\n",
+            "AVCLevelIndication: 30\n",
+            "Chroma format: 4:2:0\n",
+            "Bit depth luma: 8\n",
+            "Bit depth chroma: 8\n",
+            "SPS: 67 64 00 28 ac 72 04 40 40 04 1a 10 00 00 03 00 ",
+            "10 00 00 03 03 20 f1 83 18 46 \n",
+            "PPS: 68 e8 43 83 92 c8 b0 \n",
+        )
+    );
     let (w, h) = entry.dimensions();
     let packet = pack(&[IDR], 4).unwrap();
     let file = SingleImage::Avc {
@@ -71,6 +88,29 @@ fn avcc_parameter_sets_and_record_preservation() {
     .mux_avc(w, h, COLOR)
     .unwrap();
     assert!(file.windows(bytes.len()).any(|slice| slice == bytes));
+
+    // libheif v1.23.7 tests/inband_coded_size_limit.cc uses the same
+    // SPS in the sample instead of avcC. The two locations must be
+    // checked against the same declared dimensions.
+    let small = (64, 64);
+    let config = configuration(SPS, PPS, 4).unwrap();
+    let mut sps = 26u32.to_be_bytes().to_vec();
+    sps.extend_from_slice(entry.config_nals()[0]);
+    assert_eq!(avc::max_coded_size(&sps, 4).unwrap(), (1024, 512));
+    assert!(matches!(
+        AvcEntry::parse_picture(b.payload, &packet, small),
+        Err(ItemError::Limit)
+    ));
+    assert!(matches!(
+        AvcEntry::parse_picture(&config, &sps, small),
+        Err(ItemError::Limit)
+    ));
+    // Disallowed in-band parameter sets remain invalid inside the budget.
+    assert!(matches!(
+        AvcEntry::parse_picture(&config, &sps, (w, h)),
+        Err(ItemError::Invalid(_))
+    ));
+    assert!(AvcEntry::parse_picture(&config, &packet, small).unwrap().1);
 }
 
 #[test]
