@@ -7,6 +7,7 @@ use crate::{BoxView, Boxes};
 mod collection;
 mod gain;
 mod grid;
+mod items;
 pub use collection::{
     ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images,
 };
@@ -19,6 +20,7 @@ pub use grid::{
     mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
     mux_grid_with_transforms, mux_overlay, mux_overlay_graph,
 };
+pub use items::StillEdits;
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";
@@ -634,9 +636,12 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     };
     write_images(
         ftyp,
-        &first.kind,
-        primary,
-        refs,
+        ItemTable {
+            kind: &first.kind,
+            primary,
+            refs,
+            edits: &StillEdits::default(),
+        },
         &images,
         properties_size,
         |out| {
@@ -777,28 +782,49 @@ impl SequenceCover {
 // All sizes, item IDs and absolute offsets are known before allocating mdat.
 type Reference = ([u8; 4], u16, u16);
 
+struct ItemTable<'a> {
+    kind: &'a [u8; 4],
+    primary: u16,
+    refs: &'a [Reference],
+    edits: &'a StillEdits,
+}
+
 fn write_images<const N: usize>(
     ftyp: &[u8],
-    kind: &[u8; 4],
-    primary: u16,
-    refs: &[Reference],
+    table: ItemTable<'_>,
     images: &[Image<'_, N>],
     properties_size: usize,
     write_properties: impl FnOnce(&mut Vec<u8>),
 ) -> Result<Vec<u8>> {
-    let reference_size = if refs.is_empty() {
+    let ItemTable {
+        kind,
+        primary,
+        refs,
+        edits,
+    } = table;
+    edits.check(images.len(), refs)?;
+    let reference_size = if refs.is_empty() && edits.refs.is_empty() {
         0
     } else {
         12 + 14 * refs.len()
+            + edits
+                .refs
+                .iter()
+                .map(|g| 12 + 2 * g.to.len())
+                .sum::<usize>()
     };
     let count = u16::try_from(images.len()).map_err(|_| Limit)?;
     // At most 100 properties (each hvcC has three u16-length parameter
     // sets) and 1000 short item records. Only packet sums can exceed u32.
     let iloc = 16 + 18 * images.len();
-    let iinf = 14 + 21 * images.len();
+    let iinf = 14
+        + 21 * images.len()
+        + edits.names.values().map(|n| n.len()).sum::<usize>()
+        + edits.items.values().map(|i| i.fields.len()).sum::<usize>();
     let ipma = 16
         + images
             .iter()
+            .filter(|i| i.associations[0] != 0)
             .map(|i| 2 + i.associations().len())
             .sum::<usize>();
     let iprp = 8 + 8 + properties_size + ipma;
@@ -836,11 +862,18 @@ fn write_images<const N: usize>(
             out.extend_from_slice(&count.to_be_bytes());
             for id in 1..=count {
                 atom(out, b"infe", |out| {
-                    out.extend_from_slice(&[2, 0, 0, 0]);
+                    let extra = edits.items.get(&id);
+                    out.extend_from_slice(&[2, 0, 0, u8::from(extra.is_some())]);
                     out.extend_from_slice(&id.to_be_bytes());
                     out.extend_from_slice(&[0, 0]);
-                    out.extend_from_slice(kind);
+                    out.extend_from_slice(extra.map_or(kind, |i| &i.kind));
+                    if let Some(name) = edits.names.get(&id) {
+                        out.extend_from_slice(name);
+                    }
                     out.push(0);
+                    if let Some(item) = extra {
+                        out.extend_from_slice(&item.fields);
+                    }
                 });
             }
         });
@@ -852,8 +885,12 @@ fn write_images<const N: usize>(
             atom(out, b"ipco", write_properties);
             atom(out, b"ipma", |out| {
                 out.extend_from_slice(&[0; 4]);
-                out.extend_from_slice(&u32::from(count).to_be_bytes());
+                let active = images.iter().filter(|i| i.associations[0] != 0).count() as u32;
+                out.extend_from_slice(&active.to_be_bytes());
                 for (id, image) in (1..=count).zip(images) {
+                    if image.associations[0] == 0 {
+                        continue;
+                    }
                     out.extend_from_slice(&id.to_be_bytes());
                     out.extend_from_slice(image.associations());
                 }
@@ -862,12 +899,26 @@ fn write_images<const N: usize>(
         if reference_size != 0 {
             atom(out, b"iref", |out| {
                 out.extend_from_slice(&[0; 4]);
-                for (kind, from, to) in refs {
+                let mut pending = refs.iter().peekable();
+                let mut write = |kind: &[u8; 4], from: u16, targets: &[u16]| {
                     atom(out, kind, |out| {
                         out.extend_from_slice(&from.to_be_bytes());
-                        out.extend_from_slice(&1u16.to_be_bytes());
-                        out.extend_from_slice(&to.to_be_bytes());
-                    });
+                        out.extend_from_slice(&(targets.len() as u16).to_be_bytes());
+                        for t in targets {
+                            out.extend_from_slice(&t.to_be_bytes());
+                        }
+                    })
+                };
+                for g in &edits.refs {
+                    while let Some((kind, from, to)) =
+                        pending.next_if(|(_, a, b)| *a <= g.through && *b <= g.through)
+                    {
+                        write(kind, *from, std::slice::from_ref(to));
+                    }
+                    write(&g.kind, g.from, &g.to);
+                }
+                for (kind, from, to) in pending {
+                    write(kind, *from, std::slice::from_ref(to));
                 }
             });
         }

@@ -9,6 +9,7 @@ pub(super) fn encode(
     image: &PlanarImage,
     alpha: bool,
     aspect: Option<(u32, u32)>,
+    untagged_mono: bool,
 ) -> Result<Vec<u8>, Error> {
     let n = image.source_color;
     // The original creates a fresh encoder for alpha, copying only public parameters.
@@ -25,6 +26,7 @@ pub(super) fn encode(
         let mut controls = heif_heic::StillControls {
             aspect_h,
             aspect_v,
+            omit_color_description: untagged_mono.into(),
             primaries: n.primaries.into(),
             transfer: n.transfer.into(),
             matrix: n.matrix.into(),

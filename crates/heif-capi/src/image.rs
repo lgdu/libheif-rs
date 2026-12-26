@@ -8,6 +8,7 @@ use super::{
     options::{Options, Settings},
 };
 pub(crate) mod background;
+mod scale;
 mod writable;
 use std::{ffi::c_int, ptr};
 

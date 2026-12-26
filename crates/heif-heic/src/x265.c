@@ -101,7 +101,7 @@ typedef struct {
     uint32_t frame_threads;
     int32_t pools, rd;
     double crf;
-    uint32_t aspect_h, aspect_v;
+    uint32_t aspect_h, aspect_v, omit_color_description;
 } StillControls;
 
 int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
@@ -189,14 +189,15 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
         snprintf(mc, sizeof(mc), "%u", s->matrix);
         if (s->crf >= 0) p->rc.rfConstant = s->crf;
     } else if (threads > 1) snprintf(pools, sizeof(pools), "%u", threads - 1);
+    const int skip_color = options->alpha || (s && s->omit_color_description);
     const char *settings[][2] = {
         {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
         {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", (s ? !s->full_range : hdr != 0) ? "limited" : "full"},
         {"sar", sar[0] ? sar : NULL},
-        {"colorprim", options->alpha ? NULL : s ? cp : hdr ? "9" : "1"},
-        {"transfer", options->alpha ? NULL : s ? tc : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
-        {"colormatrix", options->alpha ? NULL : s ? mc : hdr ? "9" : options->identity ? "0" : "6"},
+        {"colorprim", skip_color ? NULL : s ? cp : hdr ? "9" : "1"},
+        {"transfer", skip_color ? NULL : s ? tc : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
+        {"colormatrix", skip_color ? NULL : s ? mc : hdr ? "9" : options->identity ? "0" : "6"},
         {"chromaloc", hdr ? "1" : NULL}, // centred 2x2 box filter
         {"tu-intra-depth", tu},
         {"rd-refine", s && s->complexity >= 60 ? "1" : NULL},

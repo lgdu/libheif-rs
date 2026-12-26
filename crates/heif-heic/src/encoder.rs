@@ -481,6 +481,7 @@ pub struct StillControls {
     pub crf: f64,
     pub aspect_h: u32,
     pub aspect_v: u32,
+    pub omit_color_description: u32,
 }
 
 #[doc(hidden)]

@@ -57,7 +57,7 @@ unsafe extern "C" fn heif_image_create(
     })
 }
 
-fn subsampled(chroma: i32, channel: i32, w: u32, h: u32) -> (u32, u32) {
+pub(super) fn subsampled(chroma: i32, channel: i32, w: u32, h: u32) -> (u32, u32) {
     match (channel, chroma) {
         (CB | CR, 1) => (w.div_ceil(2), h.div_ceil(2)),
         (CB | CR, 2) => (w.div_ceil(2), h),

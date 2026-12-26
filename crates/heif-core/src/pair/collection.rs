@@ -3,6 +3,7 @@ mod import;
 mod transforms;
 pub use transforms::{mux_calibrated_image, mux_image_with_transforms};
 
+use super::{ItemTable, StillEdits};
 use std::collections::HashMap;
 
 use super::{
@@ -406,42 +407,103 @@ impl<'a> ImageCollection<'a> {
             .iter()
             .all(|i| i.extras.is_empty() && i.camera.is_none() && i.pose.is_none())
         {
-            self.serialize::<6>()
+            self.serialize::<6>(&StillEdits::default())
         } else {
-            self.serialize::<{ MAX_PROPERTIES + 1 }>()
+            self.write_with_items(&StillEdits::default())
         }
     }
 
-    fn serialize<const N: usize>(&self) -> Result<Vec<u8>> {
+    #[doc(hidden)]
+    pub fn write_with_items(&self, edits: &StillEdits) -> Result<Vec<u8>> {
+        self.serialize::<{ MAX_PROPERTIES + 1 }>(edits)
+    }
+
+    fn serialize<const N: usize>(&self, edits: &StillEdits) -> Result<Vec<u8>> {
         let ftyp = self.entries[self.primary as usize - 1].layout.ftyp;
         let mut properties = Properties::default();
-        let mut images = Vec::new();
+        let count = self.entries.len() + edits.metadata_count();
+        edits.check(count, &[])?;
+        let mut images = Vec::<Image<'_, N>>::with_capacity(count);
         let mut refs = Vec::new();
-        images
-            .try_reserve_exact(self.entries.len())
-            .map_err(|_| Limit)?;
-        for (id, image) in (1u16..).zip(&self.entries) {
-            if let Some(master) = image.role.master() {
-                let thumb = matches!(image.role, Role::Thumbnail(_));
-                refs.try_reserve(2).map_err(|_| Limit)?;
-                refs.push((if thumb { *b"thmb" } else { *b"auxl" }, id, master));
-                if matches!(image.role, Role::Alpha(_, true)) {
-                    refs.push((*b"prem", master, id));
+        let mut slots = Vec::with_capacity(self.entries.len() + 1);
+        slots.push(0);
+        let mut entries = self.entries.iter();
+        let mut extras = edits.properties.iter().peekable();
+        for id in 1..=count as u16 {
+            if let Some(meta) = edits.items.get(&id) {
+                images.push(Image {
+                    packet: &meta.data,
+                    associations: [0; N],
+                });
+            } else {
+                // Automatic alpha uses a codec slot. Insert it at the file ID
+                // assigned by the caller even when metadata precedes the image.
+                let image = entries.next().ok_or(Invalid("metadata id"))?;
+                let slot = slots.len() as u16;
+                slots.push(id);
+                if let Some(master) = image.role.master() {
+                    let thumb = matches!(image.role, Role::Thumbnail(_));
+                    refs.push((if thumb { *b"thmb" } else { *b"auxl" }, slot, master));
+                    if matches!(image.role, Role::Alpha(_, true)) {
+                        refs.push((*b"prem", master, slot));
+                    }
                 }
-                if refs.len() > MAX_ITEMS {
+                images.push(properties.add_calibrated::<N>(
+                    image,
+                    self.kind == *b"av01",
+                    image.depth_aux.as_deref(),
+                    image.camera.as_deref(),
+                    image.pose.as_deref(),
+                )?);
+            }
+            // Keep ipco in creation order. In ipma the item's crop and
+            // orientation always follow its descriptive properties.
+            while let Some(prop) = extras.next_if(|p| p.through == id) {
+                let a = &mut images[prop.id as usize - 1].associations;
+                let code = properties.field(prop.kind, &prop.payload)?;
+                let n = a[0] as usize;
+                if n + 1 >= N {
                     return Err(Limit);
                 }
+                if a[1..=n].iter().any(|v| v & 127 == code) {
+                    return Err(Invalid("duplicate association"));
+                }
+                let pos = if transform(&prop.kind) {
+                    n
+                } else {
+                    a[1..=n]
+                        .iter()
+                        .position(|v| transform(&properties.ordered[usize::from(v & 127) - 1].kind))
+                        .unwrap_or(n)
+                };
+                a.copy_within(pos + 1..n + 1, pos + 2);
+                a[pos + 1] = code | if prop.essential { 128 } else { 0 };
+                a[0] += 1;
             }
-            images.push(properties.add_calibrated::<N>(
-                image,
-                self.kind == *b"av01",
-                image.depth_aux.as_deref(),
-                image.camera.as_deref(),
-                image.pose.as_deref(),
-            )?);
         }
-        properties.finish(ftyp, &self.kind, self.primary, &refs, &images)
+        if extras.next().is_some() {
+            return Err(Invalid("property insertion order"));
+        }
+        let primary = slots[self.primary as usize];
+        for (_, from, to) in &mut refs {
+            *from = slots[*from as usize];
+            *to = slots[*to as usize];
+        }
+        properties.write_table(
+            ftyp,
+            ItemTable {
+                kind: &self.kind,
+                primary,
+                refs: &refs,
+                edits,
+            },
+            &images,
+        )
     }
+}
+
+fn transform(kind: &[u8; 4]) -> bool {
+    matches!(kind, b"clap" | b"irot" | b"imir")
 }
 
 // A hash lookup avoids repeatedly comparing long HEVC parameter sets.
@@ -489,8 +551,26 @@ impl<'a> Properties<'a> {
         refs: &[Reference],
         images: &[Image<'_, N>],
     ) -> Result<Vec<u8>> {
+        self.write_table(
+            ftyp,
+            ItemTable {
+                kind,
+                primary,
+                refs,
+                edits: &StillEdits::default(),
+            },
+            images,
+        )
+    }
+
+    fn write_table<const N: usize>(
+        self,
+        ftyp: &[u8],
+        table: ItemTable<'_>,
+        images: &[Image<'_, N>],
+    ) -> Result<Vec<u8>> {
         let size = self.ordered.iter().map(|p| 8 + p.payload.len()).sum();
-        write_images(ftyp, kind, primary, refs, images, size, |out| {
+        write_images(ftyp, table, images, size, |out| {
             for p in self.ordered {
                 atom(out, &p.kind, |out| out.extend_from_slice(p.payload));
             }

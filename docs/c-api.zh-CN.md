@@ -1,6 +1,6 @@
-# P12.0–5　libheif C ABI 与静图读写
+# P12.0–6　libheif C ABI 与静图读写
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **216 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 250 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **236 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 230 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
@@ -39,7 +39,7 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 216 | 215 个函数和只读数据 `heif_error_success`。16 份 C 程序和 2 份 C++ 程序合计直接引用全部 216 项 |
+| [Rust 导出](c-abi-rust.csv) | 236 | 235 个函数和只读数据 `heif_error_success`。17 份 C 程序和 3 份 C++ 程序合计直接引用全部 236 项 |
 | [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 21 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。另含 `heif_encoding_options`、`heif_writer` 和 [`heif_encoder_parameter`](../crates/heif-capi/src/encoder/parameters.rs)。核对大小、对齐和 164 个字段的偏移、大小与对齐 |
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
@@ -234,7 +234,24 @@ done
 
 在 8 份公开输入上，逐图 RGB PSNR 的算术平均值在两种实现间一致，HEIC 为 50.69647 dB，AVIF 为 44.35979 dB。两种编码器的质量刻度不同，这项对照只比较同一编码器在两套库中的表现。
 
-本轮 88 组的 `mdat` 和整文件 SHA-256 均逐组一致。PSNR 与大小只代表这些输入和参数。`mdat` 一致指压缩数据一致，文件哈希还受品牌、属性和索引布局影响。当前 C 入口未支持混合编码集合、压缩数据任意透传、已读文件编辑、缩略图和元数据写入、任意插件或强制 SharpYUV 转换。写出会在内存中构造完整文件，不支持分块编码到流。既有编码性能和内存专项单独评估。
+本轮 88 组的 `mdat` 和整文件 SHA-256 均逐组一致。PSNR 与大小只代表这些输入和参数。`mdat` 一致指压缩数据一致，文件哈希还受品牌、属性和索引布局影响。当前 C 入口未支持混合编码集合、压缩数据任意透传、已读文件编辑、任意插件或强制 SharpYUV 转换。写出会在内存中构造完整文件，不支持分块编码到流。既有编码性能和内存专项单独评估。
+
+## P12.6 静图关系、元数据与属性写入
+
+在新建的编码上下文中先编码主图，随后可交错添加附图、元数据和属性。以下调用使用 libheif 1.23.7 的头文件和实际参数顺序，完整例子见 [C 客户端](../benchmarks/c-api/author.c)、[共用函数](../benchmarks/c-api/author.h)和 [C++ 客户端](../benchmarks/c-api/author.cc)。
+
+| 用途 | 写入方式与回读检查 |
+| --- | --- |
+| 缩略图 | `heif_context_encode_thumbnail` 按边界框等比缩小，已放得下时成功且不返回新图。也可用 `heif_image_scale_image` 缩放，另行编码后调用 `heif_context_assign_thumbnail(ctx, thumbnail, master)`。1.23.7 的 C 声明形参名与实际顺序相反，按实现与 C++ 包装传入缩略图在前，写出 `thmb` 指向主图。 |
+| 辅助图和深度图 | 先编码附图。用 `heif_item_add_raw_property` 关联必要的 `auxC`，载荷含四字节版本和标志、类型 URN 和结尾零。用 `heif_context_add_item_reference` 从附图向主图写 `auxl`。深度图的 HEIC 类型用 `urn:mpeg:hevc:2015:auxid:2`，AVIF 用 `urn:mpeg:mpegB:cicp:systems:auxiliary:depth`。回读检查附图不再作为可见主图、深度分类和解码像素。 |
+| 元数据 | `heif_context_add_exif_metadata` 检查 TIFF 签名并写入相对偏移。XMP、通用四字符类型、MIME 和 URI 可直接附加，或先建 item 再用 `cdsc` 关联。可添加单条和多目标引用。 |
+| 属性 | 支持项目名、原始属性含 UUID、用户描述、扩展语言、TAI 时钟和时间戳。回读核对项目 ID、属性值、必要标志和引用方向。 |
+
+[32 组写入对照](c-author.csv)中每种格式各有 14 组 C、2 组 C++。C++ 使用上游 `heif_cxx.h`，包装层没有提供的操作经底层 C 接口完成。两套库各写 32 份文件，再由两套库分别通过相同的 C、C++ 程序回读。[测试脚本](../benchmarks/c-api/author.py)同时检查读者对同一文件的观察和两位写者生成的文件差异。混合用例含 16 个项目、9 个元数据块和 13 条引用，覆盖隐式 Alpha 项与显式添加的项目交错编号。
+
+- 32 组 `mdat` 一致，30 组整文件逐字节一致。两组 `uri` 中，原版 `heif_context_add_generic_uri_metadata` 没有把 `item_uri_type` 写入 `infe`。Rust 保留 `urn:example:libheif:fixture`，文件各多 27 字节。两端对同一文件的结果一致。需要两种写者完全一致时，可用 `heif_context_add_uri_item` 和 `cdsc` 的组合。
+- 两组 `compressed` 按原样存放预压缩 Deflate 数据。此处两套构建均未启用相应解压支持，C++ 自动解压均返回 `4/3005`。只验证存储、原始载荷和相同错误，未验证成功解压。
+- 本批限新建的同编码格式静图集合。暂不支持读取旧文件后原地修改、任意循环引用或在主图前写入独立项目。Rust 对跨上下文句柄和缺少 TIFF 签名的 Exif 等输入执行额外检查。下方 357 份公开样本用于读取回归，写入互读使用上述可控样例。
 
 ## 复跑全部样本
 

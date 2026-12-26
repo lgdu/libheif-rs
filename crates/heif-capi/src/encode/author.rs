@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! All edits are staged on the current collection, including when the owner
+//! handle came from an earlier snapshot. Only a complete parse commits a change.
+use super::{
+    Collection, Context, Encoder, EncodingOptions, Error, Failure, Handle, INVALID, Image, NULL,
+    Ordering, encode, error, guarded,
+};
+use crate::metadata::{ClockInfo, Timestamp, UserDescription};
+use heif_core::ImageIndex;
+use std::{
+    ffi::{CStr, c_char, c_void},
+    mem::MaybeUninit,
+    ptr,
+};
+
+type Slot<'a> = Option<&'a mut MaybeUninit<u32>>;
+fn report(out: Slot<'_>, value: u32) {
+    if let Some(slot) = out {
+        slot.write(value);
+    }
+}
+
+impl Collection {
+    fn commit(self, ctx: &mut Context) -> Result<(), Error> {
+        let primary = self.primary.load(Ordering::Relaxed);
+        self.publish(ctx, primary, primary)?;
+        Ok(())
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_encode_thumbnail(
+    ctx: *mut Context,
+    image: *const Image,
+    owner: Option<&Handle>,
+    encoder: *mut Encoder,
+    options: *const EncodingOptions,
+    bbox: i32,
+    out: *mut *mut Handle,
+) -> Error {
+    if owner.is_none() {
+        if !out.is_null() {
+            // SAFETY: optional caller-supplied handle slot.
+            unsafe { out.write(ptr::null_mut()) };
+        }
+        return NULL;
+    }
+    // SAFETY: all inputs remain live for the duration of the synchronous encode.
+    unsafe { encode(ctx, image, encoder, options, out, owner.map(|h| (h, bbox))) }
+}
+
+fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> Result<(), Error> {
+    let mut c = ctx.collection()?;
+    if targets.is_empty() || targets.contains(&from) {
+        return Err(INVALID);
+    }
+    let index = ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?;
+    let child = index.item(from).ok_or(Failure::NoItem)?;
+    let relation = matches!(&kind, b"thmb" | b"auxl");
+    if relation && (!child.is_top_level() || from == index.primary_id() || targets.len() != 1) {
+        return Err(INVALID);
+    }
+    for &to in targets {
+        let parent = index.item(to).ok_or(Failure::NoItem)?;
+        if relation && (!parent.is_image || parent.is_thumbnail || parent.is_auxiliary) {
+            return Err(INVALID);
+        }
+    }
+    if relation
+        && index.references().any(|r| {
+            r.to == from
+                && matches!(&r.kind, b"thmb" | b"auxl")
+                && !c.items.iter().any(|i| i.id == r.from && i.alpha.is_some())
+        })
+    {
+        return Err(INVALID);
+    }
+    c.edits
+        .reference(c.next_id() - 1, kind, from, targets)
+        .map_err(Failure::from)?;
+    c.commit(ctx)
+}
+
+// The C header's parameter names disagree with the implementation in
+// 1.23.7. Its C++ wrapper passes the thumbnail first, just like the ABI.
+#[unsafe(no_mangle)]
+extern "C" fn heif_context_assign_thumbnail(
+    ctx: Option<&mut Context>,
+    thumbnail: Option<&Handle>,
+    master: Option<&Handle>,
+) -> Error {
+    guarded(|| {
+        let ctx = ctx.ok_or(NULL)?;
+        let c = ctx.collection()?;
+        let from = c.check_handle(thumbnail.ok_or(NULL)?)?;
+        let to = c.check_handle(master.ok_or(NULL)?)?;
+        references(ctx, *b"thmb", from, &[to])
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_context_add_item_reference(
+    ctx: Option<&mut Context>,
+    kind: u32,
+    from: u32,
+    to: u32,
+) -> Error {
+    guarded(|| references(ctx.ok_or(NULL)?, kind.to_be_bytes(), from, &[to]))
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_item_references(
+    ctx: Option<&mut Context>,
+    kind: u32,
+    from: u32,
+    to: *const u32,
+    count: i32,
+) -> Error {
+    guarded(|| {
+        if !(1..=1000).contains(&count) {
+            return Err(INVALID);
+        }
+        if to.is_null() {
+            return Err(NULL);
+        }
+        // SAFETY: caller provides count contiguous item IDs.
+        let ids = unsafe { std::slice::from_raw_parts(to, count as usize) };
+        references(ctx.ok_or(NULL)?, kind.to_be_bytes(), from, ids)
+    })
+}
+
+unsafe fn copy_bytes(ctx: &Context, data: *const u8, len: usize) -> Result<Vec<u8>, Error> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if data.is_null() {
+        return Err(NULL);
+    }
+    if len > ctx.limits.input_limit().min(256 << 20) {
+        return Err(Failure::Limit.into());
+    }
+    // SAFETY: the caller retains a readable, non-null input of len bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(len).map_err(|_| Failure::Memory)?;
+    copy.extend_from_slice(bytes);
+    Ok(copy)
+}
+
+// All strings are borrowed only while building an edit. Returning owned
+// bytes also allows passing a string previously obtained from this context.
+unsafe fn string(p: *const c_char) -> Result<Vec<u8>, Error> {
+    if p.is_null() {
+        return Err(NULL);
+    }
+    // SAFETY: a non-null string argument points at a NUL-terminated string.
+    Ok(unsafe { CStr::from_ptr(p) }.to_bytes().to_vec())
+}
+unsafe fn fourcc(p: *const c_char) -> Result<[u8; 4], Error> {
+    if p.is_null() {
+        return Err(INVALID);
+    }
+    // SAFETY: this is the item_type argument.
+    unsafe { string(p) }?.try_into().map_err(|_| INVALID)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_item_set_item_name(
+    ctx: Option<&mut Context>,
+    id: u32,
+    name: *const c_char,
+) -> Error {
+    guarded(|| {
+        let ctx = ctx.ok_or(NULL)?;
+        let mut c = ctx.collection()?;
+        if id == 0 || id >= c.next_id() {
+            return Err(error(1, 2000, c"Item does not exist"));
+        }
+        // SAFETY: the caller provides a terminated item name.
+        let name = unsafe { string(name) }?;
+        c.edits.name(id, &name).map_err(Failure::from)?;
+        c.commit(ctx)
+    })
+}
+
+struct Block<'a> {
+    kind: [u8; 4],
+    label: &'a [u8],
+    encoding: &'a [u8],
+    method: u32,
+    exif: bool,
+}
+impl Block<'_> {
+    fn new(kind: [u8; 4]) -> Self {
+        Self {
+            kind,
+            label: &[],
+            encoding: &[],
+            method: 0,
+            exif: false,
+        }
+    }
+
+    unsafe fn add(
+        self,
+        ctx: &mut Context,
+        parent: Option<&Handle>,
+        data: *const c_void,
+        size: i32,
+        out: Slot<'_>,
+    ) -> Result<(), Error> {
+        let mut c = ctx.collection()?;
+        let id = c.next_id();
+        let size = usize::try_from(size).map_err(|_| INVALID)?;
+        // SAFETY: size was checked before converting the input to bytes.
+        let mut payload = unsafe { copy_bytes(ctx, data.cast(), size) }?;
+        if let Some(handle) = parent {
+            let master = c.check_handle(handle)?;
+            c.edits
+                .reference(id, *b"cdsc", id, &[master])
+                .map_err(Failure::from)?;
+        }
+        // The pinned build disables both zlib and Brotli. Auto selects plain
+        // storage. Already compressed bytes are an independent pass-through.
+        if !matches!(self.method, 0 | 1) {
+            return Err(error(4, 3005, c"Unsupported header compression method"));
+        }
+        if self.exif {
+            let offset = payload
+                .windows(4)
+                .position(|b| matches!(b, b"II*\0" | b"MM\0*"))
+                .ok_or(INVALID)?;
+            payload.splice(..0, (offset as u32).to_be_bytes());
+        }
+        c.edits
+            .add_metadata(id, self.kind, self.label, self.encoding, payload)
+            .map_err(Failure::from)?;
+        c.commit(ctx)?;
+        report(out, id);
+        Ok(())
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_exif_metadata(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    data: *const c_void,
+    size: i32,
+) -> Error {
+    guarded(|| {
+        let block = Block {
+            exif: true,
+            ..Block::new(*b"Exif")
+        };
+        // SAFETY: the data and size are a borrowed Exif payload.
+        unsafe { block.add(ctx.ok_or(NULL)?, Some(owner.ok_or(NULL)?), data, size, None) }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_XMP_metadata(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    data: *const c_void,
+    size: i32,
+) -> Error {
+    // SAFETY: forward all arguments, selecting uncompressed storage.
+    unsafe { heif_context_add_XMP_metadata2(ctx, owner, data, size, 0) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_XMP_metadata2(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    data: *const c_void,
+    size: i32,
+    method: u32,
+) -> Error {
+    guarded(|| {
+        let block = Block {
+            method,
+            label: b"application/rdf+xml",
+            ..Block::new(*b"mime")
+        };
+        // SAFETY: the input is the caller's XMP byte span.
+        unsafe { block.add(ctx.ok_or(NULL)?, Some(owner.ok_or(NULL)?), data, size, None) }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_generic_metadata(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    data: *const c_void,
+    size: i32,
+    kind: *const c_char,
+    content: *const c_char,
+) -> Error {
+    guarded(|| {
+        // SAFETY: type and optional content type are terminated strings.
+        let kind = unsafe { fourcc(kind) }?;
+        let label = if content.is_null() {
+            Vec::new()
+        } else {
+            // SAFETY: non-null optional content type.
+            unsafe { string(content) }?
+        };
+        let block = Block {
+            label: &label,
+            ..Block::new(kind)
+        };
+        // SAFETY: the caller retains data for this call.
+        unsafe { block.add(ctx.ok_or(NULL)?, Some(owner.ok_or(NULL)?), data, size, None) }
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_generic_uri_metadata(
+    ctx: Option<&mut Context>,
+    owner: Option<&Handle>,
+    data: *const c_void,
+    size: i32,
+    uri: *const c_char,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: the URI is a terminated string.
+        let label = unsafe { string(uri) }?;
+        let block = Block {
+            label: &label,
+            ..Block::new(*b"uri ")
+        };
+        // SAFETY: the caller retains data for this call.
+        unsafe { block.add(ctx.ok_or(NULL)?, Some(owner.ok_or(NULL)?), data, size, out) }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_item(
+    ctx: Option<&mut Context>,
+    kind: *const c_char,
+    data: *const c_void,
+    size: i32,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: type is a terminated string, data spans size bytes.
+        unsafe { Block::new(fourcc(kind)?).add(ctx.ok_or(NULL)?, None, data, size, out) }
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_uri_item(
+    ctx: Option<&mut Context>,
+    uri: *const c_char,
+    data: *const c_void,
+    size: i32,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: the URI is a terminated string.
+        let label = unsafe { string(uri) }?;
+        let block = Block {
+            label: &label,
+            ..Block::new(*b"uri ")
+        };
+        // SAFETY: the caller retains data for this call.
+        unsafe { block.add(ctx.ok_or(NULL)?, None, data, size, out) }
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_mime_item(
+    ctx: Option<&mut Context>,
+    content: *const c_char,
+    method: u32,
+    data: *const c_void,
+    size: i32,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: the content type is a terminated string.
+        let label = unsafe { string(content) }?;
+        let block = Block {
+            label: &label,
+            method,
+            ..Block::new(*b"mime")
+        };
+        // SAFETY: the caller retains data for this call.
+        unsafe { block.add(ctx.ok_or(NULL)?, None, data, size, out) }
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_precompressed_mime_item(
+    ctx: Option<&mut Context>,
+    content: *const c_char,
+    encoding: *const c_char,
+    data: *const c_void,
+    size: i32,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: both labels are terminated strings.
+        let (label, encoding) = unsafe { (string(content)?, string(encoding)?) };
+        let block = Block {
+            label: &label,
+            encoding: &encoding,
+            ..Block::new(*b"mime")
+        };
+        // SAFETY: the caller retains data for this call.
+        unsafe { block.add(ctx.ok_or(NULL)?, None, data, size, out) }
+    })
+}
+
+fn associate(
+    ctx: &mut Context,
+    id: u32,
+    kind: [u8; 4],
+    payload: Vec<u8>,
+    essential: bool,
+    out: Slot<'_>,
+) -> Result<(), Error> {
+    let mut c = ctx.collection()?;
+    if id == 0 || id >= c.next_id() {
+        return Err(error(1, 2006, c"Item does not exist"));
+    }
+    let props = crate::metadata::properties(ctx.bytes(), id);
+    if matches!(&kind, b"elng" | b"taic" | b"itai" | b"auxC")
+        && props.iter().any(|p| p.kind == kind)
+    {
+        return Err(if &kind == b"elng" {
+            error(5, 0, c"Duplicate language")
+        } else {
+            INVALID
+        });
+    }
+    if &kind == b"auxC"
+        && (payload.get(..4) != Some(&[0; 4]) || !payload[4..].contains(&0) || payload[4] == 0)
+    {
+        return Err(INVALID);
+    }
+    let number = props.len() as u32 + 1;
+    c.edits
+        .property(c.next_id() - 1, id, kind, payload, essential)
+        .map_err(Failure::from)?;
+    c.commit(ctx)?;
+    report(out, number);
+    Ok(())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_item_add_raw_property(
+    ctx: Option<&mut Context>,
+    id: u32,
+    kind: u32,
+    uuid: *const u8,
+    data: *const u8,
+    size: usize,
+    essential: i32,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        let ctx = ctx.ok_or(NULL)?;
+        if data.is_null() {
+            return Err(NULL);
+        }
+        let kind = kind.to_be_bytes();
+        // SAFETY: the supplied property bytes are readable for size bytes.
+        let mut bytes = unsafe { copy_bytes(ctx, data, size) }?;
+        if &kind == b"uuid" {
+            // SAFETY: uuid denotes a 16-byte extended type.
+            let prefix = unsafe { copy_bytes(ctx, uuid, 16) }?;
+            bytes.splice(..0, prefix);
+        }
+        associate(ctx, id, kind, bytes, essential != 0, out)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_item_add_property_user_description(
+    ctx: Option<&mut Context>,
+    id: u32,
+    description: Option<&UserDescription>,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        let d = description.ok_or(NULL)?;
+        let mut bytes = vec![0; 4];
+        for p in [d.lang, d.name, d.description, d.tags] {
+            if !p.is_null() {
+                // SAFETY: each non-null optional field is a C string.
+                bytes.extend(unsafe { string(p) }?);
+            }
+            bytes.push(0);
+        }
+        associate(ctx.ok_or(NULL)?, id, *b"udes", bytes, false, out)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_item_set_property_extended_language(
+    ctx: Option<&mut Context>,
+    id: u32,
+    language: *const c_char,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        let mut bytes = vec![0; 4];
+        // SAFETY: the caller provides the terminated language tag.
+        bytes.extend(unsafe { string(language) }?);
+        bytes.push(0);
+        associate(ctx.ok_or(NULL)?, id, *b"elng", bytes, false, out)
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_item_set_property_tai_clock_info(
+    ctx: Option<&mut Context>,
+    id: u32,
+    info: Option<&ClockInfo>,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        let value = info.ok_or(NULL)?;
+        if value.clock_type > 3 {
+            return Err(INVALID);
+        }
+        let mut bytes = vec![0; 4];
+        bytes.extend(value.time_uncertainty.to_be_bytes());
+        bytes.extend(value.clock_resolution.to_be_bytes());
+        bytes.extend(value.clock_drift_rate.to_be_bytes());
+        bytes.push(value.clock_type << 6);
+        associate(ctx.ok_or(NULL)?, id, *b"taic", bytes, false, out)
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_item_set_property_tai_timestamp(
+    ctx: Option<&mut Context>,
+    id: u32,
+    info: Option<&Timestamp>,
+    out: Slot<'_>,
+) -> Error {
+    guarded(|| {
+        let value = info.ok_or(NULL)?;
+        let mut bytes = vec![0; 4];
+        bytes.extend(
+            heif_core::TaiTimestamp {
+                tai_timestamp: value.tai_timestamp,
+                synchronization_state: value.synchronization_state != 0,
+                timestamp_generation_failure: value.timestamp_generation_failure != 0,
+                timestamp_is_modified: value.timestamp_is_modified != 0,
+            }
+            .to_packet(),
+        );
+        associate(ctx.ok_or(NULL)?, id, *b"itai", bytes, false, out)
+    })
+}

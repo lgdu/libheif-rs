@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Encode independent still images, keeping the original packets for later
 //! primary selection and re-muxing. No caller pixel or option pointers escape.
+mod author;
 mod codec;
 pub(crate) mod options;
 mod pixels;
@@ -27,6 +28,7 @@ const ENCODE: Error = error(8, 0, c"Encoding failed");
 const INVALID: Error = error(5, 2006, c"Invalid encoder setting");
 type Properties = Vec<([u8; 4], Vec<u8>)>;
 struct Item {
+    id: u32,
     packet: Vec<u8>,
     properties: Properties,
     alpha: Option<(u32, bool)>,
@@ -36,15 +38,36 @@ struct Item {
 pub(crate) struct Collection {
     pub(crate) primary: Arc<AtomicU32>,
     items: Vec<Arc<Item>>,
+    edits: heif_core::StillEdits,
 }
 
 impl Collection {
+    fn next_id(&self) -> u32 {
+        (self.items.len() + self.edits.metadata_count()) as u32 + 1
+    }
+    fn slot(&self, id: u32) -> Result<u32, Error> {
+        self.items
+            .binary_search_by_key(&id, |i| i.id)
+            .map(|p| p as u32 + 1)
+            .map_err(|_| Failure::NoItem.into())
+    }
+    fn check_handle(&self, h: &Handle) -> Result<u32, Error> {
+        let id = h.info.id;
+        if !h
+            .authored()
+            .is_some_and(|old| Arc::ptr_eq(&old.primary, &self.primary))
+            || self.items[(self.slot(id)? - 1) as usize].alpha.is_some()
+        {
+            return Err(Failure::NoItem.into());
+        }
+        Ok(id)
+    }
     fn publish(self, ctx: &mut Context, primary: u32, id: u32) -> Result<Handle, Error> {
         let files: Vec<_> = self.items.iter().map(|i| i.packet.as_slice()).collect();
-        let mut set = ImageCollection::new(&files, primary).map_err(|_| UNSUPPORTED)?;
+        let mut set = ImageCollection::new(&files, self.slot(primary)?).map_err(|_| UNSUPPORTED)?;
         for (i, item) in (1..).zip(self.items.iter()) {
             if let Some((parent, premultiplied)) = item.alpha {
-                set.set_alpha(i, parent, premultiplied)
+                set.set_alpha(i, self.slot(parent)?, premultiplied)
                     .map_err(|_| ENCODE)?;
             }
             set.set_still_properties(
@@ -55,7 +78,7 @@ impl Collection {
             )
             .map_err(|_| ENCODE)?;
         }
-        let bytes = set.write().map_err(|_| ENCODE)?;
+        let bytes = set.write_with_items(&self.edits).map_err(Failure::from)?;
         ctx.publish(self, bytes, primary, id)
     }
 }
@@ -133,6 +156,18 @@ unsafe extern "C" fn heif_context_encode_image(
     input: *const EncodingOptions,
     out: *mut *mut Handle,
 ) -> Error {
+    // SAFETY: forward the C arguments unchanged.
+    unsafe { encode(ctx, image, encoder, input, out, None) }
+}
+
+unsafe fn encode(
+    ctx: *mut Context,
+    image: *const Image,
+    encoder: *mut Encoder,
+    input: *const EncodingOptions,
+    out: *mut *mut Handle,
+    thumbnail: Option<(&Handle, i32)>,
+) -> Error {
     guarded(|| {
         if !out.is_null() {
             // SAFETY: the optional destination holds a writable handle pointer.
@@ -152,8 +187,23 @@ unsafe extern "C" fn heif_context_encode_image(
         unsafe { options::heif_encoding_options_copy(&mut options, input) };
         let mut collection = ctx.collection()?;
         ctx.limits.check_pixels(image.width, image.height)?;
-        let id = collection.items.len() as u32 + 1;
+        let id = collection.next_id();
         let primary = collection.primary.load(Ordering::Relaxed).max(1);
+        let scaled;
+        let image = if let Some((owner, size)) = thumbnail {
+            collection.check_handle(owner)?;
+            let size = u32::try_from(size).map_err(|_| INVALID)?;
+            let max = image.width.max(image.height);
+            if max <= size {
+                return Ok(());
+            }
+            let dimension =
+                |v: u32| ((u64::from(v) * u64::from(size) / u64::from(max)) as u32) & !1;
+            scaled = image.scale(dimension(image.width), dimension(image.height))?;
+            &scaled
+        } else {
+            image
+        };
         let mut transforms = Properties::new();
         for &op in GridTransform::from_exif_orientation(
             options.image_orientation.try_into().map_err(|_| INVALID)?,
@@ -179,23 +229,49 @@ unsafe extern "C" fn heif_context_encode_image(
             } else {
                 image.profiles.nclx
             });
-        let (color, alpha) =
+        let (mut color, alpha) =
             pixels::prepare(image, encoder, &options, profile.or(image.profiles.nclx))?;
+        // With no colour profile, a monochrome plane passes through
+        // unchanged and the native encoder leaves its CICP fields unspecified.
+        let untagged_mono =
+            color.format.chroma_id() == 0 && profile.or(image.profiles.nclx).is_none();
+        if untagged_mono {
+            color.source_color = Nclx {
+                primaries: 2,
+                transfer: 2,
+                matrix: 2,
+                full_range: true,
+            };
+        }
         let mut properties = display(image, &options, profile);
         properties.extend_from_slice(&transforms);
-        let packet = codec::encode(encoder, &color, false, image.profiles.display.pasp)?;
+        let packet = codec::encode(
+            encoder,
+            &color,
+            false,
+            image.profiles.display.pasp,
+            untagged_mono,
+        )?;
         collection.items.push(Arc::new(Item {
+            id,
             packet,
             properties,
             alpha: None,
         }));
         if let Some(a) = alpha {
-            let packet = codec::encode(encoder, &a, true, None)?;
+            let packet = codec::encode(encoder, &a, true, None, false)?;
             collection.items.push(Arc::new(Item {
+                id: id + 1,
                 packet,
                 properties: transforms,
                 alpha: Some((id, image.premultiplied)),
             }));
+        }
+        if let Some((owner, _)) = thumbnail {
+            collection
+                .edits
+                .reference(collection.next_id() - 1, *b"thmb", id, &[owner.info.id])
+                .map_err(Failure::from)?;
         }
         let handle = collection.publish(ctx, primary, id)?;
         if !out.is_null() {
@@ -215,16 +291,13 @@ unsafe extern "C" fn heif_context_set_primary_image(
         // SAFETY: the context is exclusive and the handle remains live.
         let (ctx, h) = unsafe { (ctx.as_mut().ok_or(NULL)?, handle.as_ref().ok_or(NULL)?) };
         let c = ctx.collection()?;
-        let id = h.info.id;
-        if !h
-            .authored()
-            .is_some_and(|old| Arc::ptr_eq(&old.primary, &c.primary))
-            || !c
-                .items
-                .get(id as usize - 1)
-                .is_some_and(|i| i.alpha.is_none())
+        let id = c.check_handle(h)?;
+        if !heif_core::ImageIndex::parse(ctx.bytes())
+            .map_err(Failure::from)?
+            .top_level_images()
+            .any(|i| i.id == id)
         {
-            return Err(Failure::NoItem.into());
+            return Err(INVALID);
         }
         c.publish(ctx, id, id)?;
         Ok(())
