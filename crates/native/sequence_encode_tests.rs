@@ -342,30 +342,45 @@ fn hevc_b_pictures_roundtrip_variable_time_alpha_restarts_and_short_tail() {
     }
     let bytes = e.finish().unwrap();
     assert!(crate::decode_planar(&bytes).unwrap().bytes == poster.bytes);
-    let mut decoder = SequenceDecoder::with_playback(&bytes, 1, 2).unwrap();
-    let track = decoder.track();
-    for t in [track, track.alpha_track().unwrap()] {
-        assert!(t.samples().iter().any(|s| s.pts < s.dts));
-        assert!(t.samples().iter().any(|s| s.pts > s.dts));
-        assert!(t.samples()[t.sample_in_output_order(6).unwrap()].is_sync);
-    }
-    let mut pts = 0;
-    for i in 0..2 * dt.len() {
-        let f = decoder.next().unwrap().unwrap();
-        let n = i % dt.len();
-        assert_eq!((f.index, f.pts, f.duration), (n, pts, dt[n]));
-        assert!(f.image.bytes == color(n as u8).bytes);
-        assert!(f.alpha.unwrap().bytes == alpha(n as u8).bytes);
-        pts += u64::from(dt[n]);
-    }
-    assert!(decoder.next().is_none());
-    let mut cursor = decoder.into_cursor();
-    for i in (0..dt.len()).rev() {
-        let f = cursor.seek_frame(i as u64).unwrap();
-        let at_end = cursor.seek_timestamp(f.pts + u64::from(dt[i]) - 1).unwrap();
-        assert_eq!(at_end.index, i);
-        assert!(f.image.bytes == color(i as u8).bytes);
-        assert!(at_end.alpha.unwrap().bytes == alpha(i as u8).bytes);
+    for info in crate::available_decoders() {
+        let mut decoder = SequenceDecoder::with_backend(
+            &bytes,
+            heif_core::SequenceDecodingOptions {
+                max_plays: 2,
+                num_codec_threads: if info.backend == crate::backend::DEFAULT {
+                    1
+                } else {
+                    4
+                },
+                ..Default::default()
+            },
+            info.backend,
+        )
+        .unwrap();
+        let track = decoder.track();
+        for t in [track, track.alpha_track().unwrap()] {
+            assert!(t.samples().iter().any(|s| s.pts < s.dts));
+            assert!(t.samples().iter().any(|s| s.pts > s.dts));
+            assert!(t.samples()[t.sample_in_output_order(6).unwrap()].is_sync);
+        }
+        let mut pts = 0;
+        for i in 0..2 * dt.len() {
+            let f = decoder.next().unwrap().unwrap();
+            let n = i % dt.len();
+            assert_eq!((f.index, f.pts, f.duration), (n, pts, dt[n]));
+            assert!(f.image.bytes == color(n as u8).bytes);
+            assert!(f.alpha.unwrap().bytes == alpha(n as u8).bytes);
+            pts += u64::from(dt[n]);
+        }
+        assert!(decoder.next().is_none());
+        let mut cursor = decoder.into_cursor();
+        for i in (0..dt.len()).rev() {
+            let f = cursor.seek_frame(i as u64).unwrap();
+            let at_end = cursor.seek_timestamp(f.pts + u64::from(dt[i]) - 1).unwrap();
+            assert_eq!(at_end.index, i);
+            assert!(f.image.bytes == color(i as u8).bytes);
+            assert!(at_end.alpha.unwrap().bytes == alpha(i as u8).bytes);
+        }
     }
 }
 
@@ -1501,6 +1516,178 @@ fn high_depth_intra_default_is_scoped_to_libheif_profiles() {
             for (i, frame) in SequenceDecoder::new(&bytes).unwrap().enumerate() {
                 assert!(frame.unwrap().image.bytes == plane(64, 64, format, i as u8).bytes);
             }
+        }
+    }
+}
+
+#[cfg(heif_alt)]
+#[test]
+fn alternative_decoder_flushes_across_runs_and_plays() {
+    use heif_core::{SequenceDecodingOptions, SequenceDescriptions};
+    for info in crate::available_decoders().filter(|d| d.backend != crate::backend::DEFAULT) {
+        for layout in ["short", "inter", "switch"] {
+            let times: &[u32] = if layout == "short" {
+                &[100]
+            } else {
+                &[100, 250, 400]
+            };
+            let mut enc = SequenceEncoder::new(SequenceEncodingOptions {
+                keyframe_interval: if layout == "switch" { 1 } else { 8 },
+                ..lossless()
+            })
+            .unwrap();
+            for (i, &dt) in times.iter().enumerate() {
+                enc.push_frame(&plane(64, 64, Format::I420, i as u8), None, dt)
+                    .unwrap();
+            }
+            let file = enc.finish().unwrap();
+            let src = SequenceDecoder::new(&file).unwrap();
+            #[cfg(heif_av1)]
+            let config = SequenceConfig::Avif(src.track().av1_config);
+            #[cfg(not(heif_av1))]
+            let config = SequenceConfig::Heic(src.track().hevc_config);
+            for plays in [1, 2] {
+                let mut w =
+                    SequenceWriter::new(64, 64, 1000, SequencePlays::Finite(plays), ENCODE_COLOR)
+                        .unwrap();
+                for (s, &dt) in src.track().samples().iter().zip(times) {
+                    w.push_sample(s.bytes, dt, s.is_sync).unwrap();
+                }
+                let bytes = if layout == "switch" {
+                    w.finish_with_descriptions(
+                        SequenceDescriptions {
+                            configs: &[config, config],
+                            indices: &[1, 2, 2],
+                        },
+                        None,
+                        None,
+                    )
+                    .unwrap()
+                } else {
+                    w.finish(config, None).unwrap()
+                };
+                for ignore_sequence_editlist in [false, true] {
+                    let opts = SequenceDecodingOptions {
+                        num_codec_threads: 4,
+                        max_plays: 2,
+                        ignore_sequence_editlist,
+                        ..Default::default()
+                    };
+                    let mut d = SequenceDecoder::with_backend(&bytes, opts, info.backend).unwrap();
+                    let mut pts = 0;
+                    for pass in 0..if ignore_sequence_editlist { 1 } else { plays } {
+                        for (i, &dt) in times.iter().enumerate() {
+                            let f = d.next().unwrap().unwrap();
+                            assert_eq!(
+                                (u64::from(f.play_index), f.index, f.pts, f.duration),
+                                (pass, i, pts, dt)
+                            );
+                            assert!(f.image.bytes == plane(64, 64, Format::I420, i as u8).bytes);
+                            pts += u64::from(dt);
+                        }
+                    }
+                    assert!(d.next().is_none() && d.next().is_none());
+                    let mut cursor = d.into_cursor();
+                    assert_eq!(cursor.seek_frame(0).unwrap().pts, 0);
+                    assert_eq!(
+                        cursor.seek_timestamp(pts - 1).unwrap().duration,
+                        *times.last().unwrap()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(heif_alt)]
+#[test]
+fn alternative_still_decoders_preserve_planes() {
+    for format in [
+        Format::I400,
+        Format::I420,
+        Format::I422,
+        Format::I444,
+        Format::I400p10,
+        Format::I420p10,
+        Format::I422p10,
+        Format::I444p10,
+        Format::I400p12,
+        Format::I420p12,
+        Format::I422p12,
+        Format::I444p12,
+    ] {
+        let input = plane(64, 64, format, 9);
+        let file = match crate::encode_planar(&input, EncodeMode::Lossless) {
+            Ok(f) => f,
+            #[cfg(not(heif_av1))]
+            Err(EncodeError::UnsupportedBitDepth(_)) => continue,
+            Err(err) => panic!("{format:?}: {err}"),
+        };
+        let default = crate::decode_planar(&file).unwrap();
+        for d in crate::available_decoders().filter(|d| d.backend != crate::backend::DEFAULT) {
+            let image = crate::decode_planar_with_backend(&file, 2, d.backend)
+                .unwrap_or_else(|e| panic!("{format:?} {d:?}: {e}"));
+            assert_eq!(
+                (image.format, image.source_color),
+                (default.format, default.source_color)
+            );
+            assert!(image.bytes == default.bytes, "{d:?} {format:?}");
+            assert!(
+                crate::decode_planar_with_backend(&file[..file.len() / 2], 2, d.backend).is_err()
+            );
+        }
+    }
+}
+
+#[cfg(heif_alt)]
+#[test]
+fn alternative_single_packet_drain() {
+    // Some implementations return the frame immediately, others retain it
+    // until EOF. Require exactly one output and a terminal state in both cases.
+    use crate::{backend, rgba};
+    let input = plane(64, 64, Format::I420, 7);
+    let file = crate::encode_planar(&input, EncodeMode::Lossless).unwrap();
+    let rgba::OpaqueImage::Coded(item) = rgba::opaque_image(&file, None, 1).unwrap() else {
+        panic!("expected coded item")
+    };
+    for info in crate::available_decoders().filter(|d| d.backend != backend::DEFAULT) {
+        for threads in [1, 4] {
+            let mut d = backend::Decoder::new(info.backend, threads, crate::MAX_PIXELS).unwrap();
+            assert!(d.receive().unwrap().is_none());
+            #[cfg(heif_av1)]
+            crate::with_packet(&item, |packet, _, config| d.send_av1(packet, 17, config)).unwrap();
+            #[cfg(not(heif_av1))]
+            {
+                let mut packet = Vec::new();
+                crate::hevc::submit(&item, |nal| backend::append_nal(&mut packet, nal)).unwrap();
+                d.packet(&packet, 17).unwrap();
+            }
+            let mut outputs = [0, 0];
+            for (phase, n) in outputs.iter_mut().enumerate() {
+                if phase == 1 {
+                    d.drain().unwrap();
+                }
+                while let Some(f) = d.receive().unwrap() {
+                    assert_eq!(f.index().unwrap(), 17);
+                    assert!(
+                        f.view((64, 64), input.format, item.color)
+                            .unwrap()
+                            .to_planar()
+                            .unwrap()
+                            .bytes
+                            == input.bytes
+                    );
+                    *n += 1;
+                    assert_eq!(*n, 1);
+                }
+            }
+            eprintln!(
+                "{} threads={threads} before_eof={} after_eof={}",
+                info.implementation, outputs[0], outputs[1]
+            );
+            assert_eq!(outputs[0] + outputs[1], 1);
+            assert!(d.drain().is_err());
+            assert!(d.packet(&[0], 18).is_err());
         }
     }
 }

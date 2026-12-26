@@ -66,10 +66,17 @@ pub(super) fn coded(
     process: bool,
     threads: u32,
     timing: Option<&mut Timing>,
+    backend: crate::DecoderBackend,
 ) -> Result<PlanarImage> {
     let mut coded = n.item.coded_view();
     if process && n.item.has_transform {
         coded.color = None;
+    }
+    if backend != crate::backend::DEFAULT {
+        #[cfg(heif_alt)]
+        return crate::backend::coded(&coded, threads, backend);
+        #[cfg(not(heif_alt))]
+        return Err(crate::DecodeError::BackendUnavailable(backend));
     }
     Ok(with_tile(&coded, threads, timing, |pic| {
         pic.view().to_planar()
@@ -167,6 +174,15 @@ pub(crate) fn assemble(
     threads: u32,
     timing: Option<&mut Timing>,
 ) -> Result<PlanarImage> {
+    assemble_using(grid, threads, timing, |i, t| child(grid, i, t))
+}
+
+pub(crate) fn assemble_using(
+    grid: &Grid<'_>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+    decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
+) -> Result<PlanarImage> {
     if grid.has_alpha {
         return Err(Unsupported("auxiliary alpha image"));
     }
@@ -189,7 +205,7 @@ pub(crate) fn assemble(
         largest,
         threads,
         timing,
-        |i, t| child(grid, i, t),
+        decode,
     )?;
     transform(
         first,

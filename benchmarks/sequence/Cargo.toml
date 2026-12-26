@@ -17,3 +17,11 @@ heif-heic = { path = "../../crates/heif-heic", features = ["encode"] }
 [[bin]]
 name = "sequence-interop"
 path = "main.rs"
+
+[features]
+backends = ["heif-sequence/ffmpeg", "heif-sequence/libaom-decoder"]
+
+[[bin]]
+name = "backend-worker"
+path = "backends.rs"
+required-features = ["backends"]

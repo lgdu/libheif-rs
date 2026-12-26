@@ -22,7 +22,7 @@
 构建配置,CMakeLists.txt,WITH_OpenH264_DECODER_PLUGIN,默认 OFF OpenH264 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L210
 构建配置,CMakeLists.txt,WITH_DAV1D,默认 OFF Dav1d AV1 decoder,部分实现,仅源码核对,heif-avif 解码直接依赖 dav1d,crates/heif-avif/build.rs,P12,CMakeLists.txt#L229
 构建配置,CMakeLists.txt,WITH_DAV1D_PLUGIN,默认 ON Dav1d AV1 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L229
-构建配置,CMakeLists.txt,WITH_AOM_DECODER,默认 ON AOM AV1 decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L236
+构建配置,CMakeLists.txt,WITH_AOM_DECODER,默认 ON AOM AV1 decoder,部分实现,局部验证,P11.1 heif-avif 的 libaom-decoder 独立于 encode。默认关闭，保留 dav1d 为首选。,crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.rs crates/native/decoder.c docs/decoder-backends.zh-CN.md docs/decoder-interop.csv docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv crates/native/build.rs,P11,CMakeLists.txt#L236
 构建配置,CMakeLists.txt,WITH_AOM_DECODER_PLUGIN,默认 OFF AOM AV1 decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L236
 构建配置,CMakeLists.txt,WITH_AOM_ENCODER,默认 ON AOM AV1 encoder,部分实现,仅源码核对,heif-avif 的 encode 特性,crates/heif-avif/Cargo.toml,P12,CMakeLists.txt#L237
 构建配置,CMakeLists.txt,WITH_AOM_ENCODER_PLUGIN,默认 OFF AOM AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L237
@@ -38,7 +38,7 @@
 构建配置,CMakeLists.txt,WITH_OpenJPEG_ENCODER_PLUGIN,默认 ON OpenJPEG J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L274
 构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER,默认 OFF OpenJPEG J2K decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L275
 构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER_PLUGIN,默认 ON OpenJPEG J2K decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L275
-构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER,默认 OFF FFMPEG HEVC decoder (HW accelerated),未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L292
+构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER,默认 OFF FFMPEG HEVC decoder (HW accelerated),部分实现,局部验证,P11.1 两格式可选 ffmpeg 功能，验证软件解码。硬件加速和动态装载未覆盖。,crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.rs crates/native/decoder.c docs/decoder-backends.zh-CN.md docs/decoder-interop.csv docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv crates/native/build.rs,P11,CMakeLists.txt#L292
 构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER_PLUGIN,默认 OFF FFMPEG HEVC decoder (HW accelerated) as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L292
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER,默认 OFF OpenJPH HT-J2K encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L319
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER_PLUGIN,默认 ON OpenJPH HT-J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L319
@@ -110,7 +110,7 @@
 运行时字段,heif_decoding_options,progress_user_data,void* progress_user_data / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L80
 运行时字段,heif_decoding_options,convert_hdr_to_8bit,uint8_t convert_hdr_to_8bit / 默认 false,未实现,未验证,缺少 HDR 转 8 位的选项。decode_hdr、decode_iso_hdr 和可选的 decode_oppo_hdr 从 SDR 主图和增益图重建线性 HDR。8/10 位 PQ 和 10 位 BT.2020 HLG 反向映射也输出线性 RGB16。透明 HDR 另有 decode_hdr_rgba 和 decode_iso_hdr_rgba 输出线性 RGBA16,,P9,libheif/api/libheif/heif_decoding.h#L84
 运行时字段,heif_decoding_options,strict_decoding,uint8_t strict_decoding / 默认 false,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L90
-运行时字段,heif_decoding_options,decoder_id,const char* decoder_id / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L97
+运行时字段,heif_decoding_options,decoder_id,const char* decoder_id / 默认 nullptr,部分实现,局部验证,P11.0 由 DecoderBackend 和 decoder_info 显式选择，Auto 保持原默认。Rust 枚举尚无 C 字符串 ABI。,crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.rs crates/native/decoder.c docs/decoder-backends.zh-CN.md docs/decoder-interop.csv docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv crates/native/build.rs,P12,libheif/api/libheif/heif_decoding.h#L97
 运行时字段,heif_decoding_options,color_conversion_options,heif_color_conversion_options color_conversion_options,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_decoding.h#L101
 运行时字段,heif_decoding_options,cancel_decoding,int (* cancel_decoding)(void* progress_user_data) / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P12,libheif/api/libheif/heif_decoding.h#L105
 运行时字段,heif_decoding_options,color_conversion_options_ext,heif_color_conversion_options_ext* color_conversion_options_ext / 默认 nullptr,未实现,未验证,缺少可配置字段及其默认值语义,,P6,libheif/api/libheif/heif_decoding.h#L110

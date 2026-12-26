@@ -42,11 +42,9 @@ unsafe extern "C" {
     fn de265_get_image_full_range_flag(pic: Picture) -> c_int;
     fn de265_release_next_picture(ctx: Context);
     fn de265_free_decoder(ctx: Context) -> c_int;
-    #[cfg(feature = "bench")]
     fn de265_get_version() -> *const std::ffi::c_char;
 }
 
-#[cfg(feature = "bench")]
 pub fn version() -> &'static str {
     // SAFETY: libde265 returns a static NUL-terminated version string.
     unsafe { std::ffi::CStr::from_ptr(de265_get_version()) }

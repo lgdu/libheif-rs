@@ -12,6 +12,9 @@
 //! # Ok::<(), heif_core::ParseError>(())
 //! ```
 
+mod backend;
+pub use backend::{DecoderBackend, DecoderInfo};
+
 mod annotations;
 pub use annotations::{TaiClockInfo, TaiTimestamp};
 pub use item::annotations::{ItemMetadata, OmafProjection, TextItem};

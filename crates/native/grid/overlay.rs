@@ -25,6 +25,7 @@ pub struct OverlayDecoder<'a> {
     derived: BTreeMap<u32, DerivedDecoder<'a>>,
     nested: BTreeMap<u32, Self>,
     process: bool,
+    backend: crate::DecoderBackend,
 }
 
 impl<'a> OverlayDecoder<'a> {
@@ -75,6 +76,7 @@ impl<'a> OverlayDecoder<'a> {
             derived,
             nested,
             process,
+            backend: crate::backend::DEFAULT,
         })
     }
 
@@ -102,7 +104,7 @@ impl<'a> OverlayDecoder<'a> {
             return d.run(threads, timing);
         }
         let n = self.image.node(id).ok_or(Invalid("overlay layer"))?;
-        let image = planar::coded(n, self.process, threads, timing)?;
+        let image = planar::coded(n, self.process, threads, timing, self.backend)?;
         if !self.process {
             return Ok(image);
         }
@@ -187,6 +189,17 @@ impl<'a> OverlayDecoder<'a> {
             self.display(color)?,
             mask.map(|m| self.display(m)).transpose()?,
         ))
+    }
+
+    #[cfg(heif_alt)]
+    pub(crate) fn set_backend(&mut self, backend: crate::DecoderBackend) {
+        self.backend = backend;
+        for d in self.derived.values_mut() {
+            d.set_backend(backend);
+        }
+        for d in self.nested.values_mut() {
+            d.set_backend(backend);
+        }
     }
 
     pub(crate) fn run(&self, threads: u32, timing: Option<&mut Timing>) -> Result<PlanarImage> {

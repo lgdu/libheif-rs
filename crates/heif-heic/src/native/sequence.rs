@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    Area, Borrowed, Context, DecodeError, Decoder, Format, Picture, Queued, check, de265_decode,
+    Area, Context, DecodeError, Decoder, Format, Picture, Queued, check, de265_decode,
     de265_flush_data, de265_peek_next_picture,
 };
 use heif_core::HeicTrack;
@@ -86,7 +86,7 @@ impl Decoder<'_> {
         track: &HeicTrack<'_>,
         index: usize,
         format: Format,
-        consume: fn(&Borrowed<'_, '_>) -> Result<T, DecodeError>,
+        consume: fn(crate::PlaneView<'_>) -> Result<T, DecodeError>,
     ) -> Result<Option<T>, DecodeError> {
         let Some(pic) = self.visible(track)? else {
             return Ok(None);
@@ -115,7 +115,7 @@ impl Decoder<'_> {
                 format,
             )?
         };
-        consume(&picture).map(Some)
+        consume(picture.view()).map(Some)
     }
 
     pub(crate) fn check_end(&mut self, track: &HeicTrack<'_>) -> Result<(), DecodeError> {

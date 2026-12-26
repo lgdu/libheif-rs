@@ -42,7 +42,13 @@ mod work;
 pub(super) struct Decoder {
     work: work::Work,
     expected: Av1Config,
-    ctx: NonNull<c_void>,
+    ctx: Option<NonNull<c_void>>,
+    #[cfg(heif_alt)]
+    other: Option<crate::backend::Decoder>,
+    #[cfg(heif_alt)]
+    threads: u32,
+    #[cfg(heif_alt)]
+    backend: crate::DecoderBackend,
     pub(super) start: usize,
     pub(super) pending: usize,
     delay: usize,
@@ -88,6 +94,7 @@ impl Decoder {
         track: &AvifTrack<'_>,
         threads: u32,
         delay: u32,
+        backend: crate::DecoderBackend,
     ) -> Result<Self, DecodeError> {
         let limit = track
             .width
@@ -95,14 +102,27 @@ impl Decoder {
             .filter(|&pixels| (1..=MAX_PIXELS).contains(&pixels))
             .ok_or(DecodeError::Limit)?;
         let expected = track_config(track, 0)?;
-        // SAFETY: all settings are bounded. A successful call transfers
-        // exclusive ownership of one dav1d context to this decoder.
-        let ctx =
-            NonNull::new(unsafe { heif_rs_sequence_open(threads as c_int, limit, delay as c_int) })
-                .ok_or(DecodeError::Codec)?;
+        let ctx = if backend == crate::backend::DEFAULT {
+            // SAFETY: all settings are bounded. A successful call transfers
+            // exclusive ownership of one dav1d context to this decoder.
+            Some(
+                NonNull::new(unsafe {
+                    heif_rs_sequence_open(threads as c_int, limit, delay as c_int)
+                })
+                .ok_or(DecodeError::Codec)?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             expected,
             ctx,
+            #[cfg(heif_alt)]
+            other: None,
+            #[cfg(heif_alt)]
+            threads: threads.max(1),
+            #[cfg(heif_alt)]
+            backend,
             start: 0,
             pending: 0,
             work: work::Work::default(),
@@ -111,8 +131,14 @@ impl Decoder {
     }
 
     pub(super) fn rewind(&mut self, start: usize) {
-        // SAFETY: an exclusive live context, outside a picture callback.
-        unsafe { dav1d_flush(self.ctx.as_ptr()) }
+        if let Some(ctx) = self.ctx {
+            // SAFETY: an exclusive live context, outside a picture callback.
+            unsafe { dav1d_flush(ctx.as_ptr()) }
+        }
+        #[cfg(heif_alt)]
+        {
+            self.other = None;
+        }
         self.start = start;
         self.pending = 0;
         self.work = work::Work::default();
@@ -124,9 +150,7 @@ impl Decoder {
         index: usize,
         end: usize,
     ) -> Result<PlanarImage, DecodeError> {
-        self.read(track, index, end, |planes| {
-            Ok(planes.render(true)?.into_planar())
-        })?
+        self.read(track, index, end, |planes| Ok(planes.to_planar()?))?
     }
 
     // A ctts map may move the requested sample before one already output
@@ -187,7 +211,7 @@ impl Decoder {
         // the slices into a dav1d-owned packet before returning.
         match unsafe {
             heif_rs_sequence_send(
-                self.ctx.as_ptr(),
+                self.ctx.unwrap().as_ptr(),
                 prefix.as_ptr(),
                 prefix.len(),
                 bytes.as_ptr(),
@@ -201,12 +225,110 @@ impl Decoder {
         }
     }
 
+    #[cfg(heif_alt)]
+    fn read_alternative<T>(
+        &mut self,
+        track: &AvifTrack<'_>,
+        index: usize,
+        end: usize,
+        consume: fn(crate::PlaneView<'_>) -> T,
+    ) -> Result<T, DecodeError> {
+        if self.other.is_none() {
+            self.other = Some(crate::backend::Decoder::new(
+                self.backend,
+                self.threads,
+                track
+                    .width
+                    .checked_mul(track.height)
+                    .ok_or(DecodeError::Limit)?,
+            )?);
+        }
+        let decoder = self.other.as_mut().unwrap();
+        let size = track
+            .sample_dimensions(index)
+            .ok_or(DecodeError::Invalid("sample dimensions"))?;
+        let color = if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
+            None
+        } else {
+            track.sample_color(index)
+        };
+        loop {
+            if let Some(frame) = decoder.receive()? {
+                if frame.index()? != index {
+                    return Err(DecodeError::Invalid("AV1 output sample order"));
+                }
+                if index == self.start && !frame.key() {
+                    return Err(DecodeError::Unsupported("non-key sync sample"));
+                }
+                let result = consume(frame.view(size, self.expected.format, color)?);
+                self.pending = self
+                    .pending
+                    .checked_sub(1)
+                    .ok_or(DecodeError::Invalid("unexpected AV1 output"))?;
+                self.work.received();
+                if index + 1 == end {
+                    if self.pending != 0 || decoder.receive()?.is_some() {
+                        return Err(DecodeError::Invalid("extra AV1 output picture"));
+                    }
+                    if !decoder.is_draining() {
+                        decoder.drain()?;
+                        if decoder.receive()?.is_some() {
+                            return Err(DecodeError::Invalid("extra AV1 output picture"));
+                        }
+                    }
+                }
+                return Ok(result);
+            }
+            if decoder.is_draining() {
+                return Err(DecodeError::Invalid(match track.kind {
+                    AvifTrackKind::Picture => "missing color picture",
+                    AvifTrackKind::Alpha { .. } => "missing alpha picture",
+                    AvifTrackKind::Depth { .. } => "missing depth picture",
+                }));
+            }
+            let next = index + self.pending;
+            if next == end {
+                decoder.drain()?;
+                continue;
+            }
+            if next > end || self.pending >= 32 {
+                return Err(DecodeError::Limit);
+            }
+            self.work.check()?;
+            let (prefix, bytes) = if next == self.start {
+                track.sync_decoder_input(next)
+            } else {
+                track.decoder_input(next)
+            }
+            .map_err(DecodeError::Container)?;
+            let mut packet = Vec::new();
+            let data = if prefix.is_empty() {
+                bytes
+            } else {
+                let len = prefix
+                    .len()
+                    .checked_add(bytes.len())
+                    .filter(|n| *n <= 256 << 20)
+                    .ok_or(DecodeError::Limit)?;
+                packet
+                    .try_reserve_exact(len)
+                    .map_err(|_| DecodeError::Limit)?;
+                packet.extend_from_slice(prefix);
+                packet.extend_from_slice(bytes);
+                &packet
+            };
+            decoder.send_av1(data, next, self.expected)?;
+            self.pending += 1;
+            self.work.submitted();
+        }
+    }
+
     pub(super) fn read<T>(
         &mut self,
         track: &AvifTrack<'_>,
         index: usize,
         end: usize,
-        consume: fn(Planes<'_>) -> T,
+        consume: fn(crate::PlaneView<'_>) -> T,
     ) -> Result<T, DecodeError> {
         let range = track
             .description_range(index)
@@ -218,6 +340,20 @@ impl Decoder {
         if index == self.start {
             self.expected = track_config(track, range.start)?;
         }
+        #[cfg(heif_alt)]
+        if self.ctx.is_none() {
+            return self.read_alternative(track, index, end, consume);
+        }
+        self.read_dav1d(track, index, end, |pic| consume(pic.view()))
+    }
+
+    fn read_dav1d<T, F: FnOnce(Planes<'_>) -> T>(
+        &mut self,
+        track: &AvifTrack<'_>,
+        index: usize,
+        end: usize,
+        consume: F,
+    ) -> Result<T, DecodeError> {
         let (width, height) = track
             .sample_dimensions(index)
             .ok_or(DecodeError::Invalid("sample dimensions"))?;
@@ -260,12 +396,12 @@ impl Decoder {
             // never retains Rust pointers. A retry has not visited at all.
             let status = unsafe {
                 heif_rs_sequence_receive(
-                    self.ctx.as_ptr(),
+                    self.ctx.unwrap().as_ptr(),
                     index as i64,
                     c_int::from(index == self.start && index != 0),
                     c_int::from(drain),
                     c_int::from(self.delay == 1 || index + 1 == end),
-                    visit::<fn(Planes<'_>) -> T, T>,
+                    visit::<F, T>,
                     std::ptr::from_mut(&mut state).cast(),
                 )
             };
@@ -299,7 +435,9 @@ impl Decoder {
 
 impl Drop for Decoder {
     fn drop(&mut self) {
-        // SAFETY: exactly one owner, and no callback outlives decode().
-        unsafe { heif_rs_sequence_close(self.ctx.as_ptr()) }
+        if let Some(ctx) = self.ctx {
+            // SAFETY: exactly one owner, and no callback outlives decode().
+            unsafe { heif_rs_sequence_close(ctx.as_ptr()) }
+        }
     }
 }

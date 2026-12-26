@@ -128,8 +128,14 @@ pub use hdr::{
     decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
     decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
+#[path = "../../native/backend.rs"]
+mod backend;
 mod hevc;
 mod native;
+pub use backend::{
+    available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,
+};
+pub use heif_core::{DecoderBackend, DecoderInfo};
 mod sequence;
 pub use sequence::{SequenceCursor, SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]
@@ -158,6 +164,10 @@ pub use heif_pixels::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
+    /// A compatible decoder was explicitly requested but is not available.
+    BackendUnavailable(DecoderBackend),
+    /// Failure in a selected alternative decoder.
+    Backend(DecoderBackend),
     Container(ItemError),
     Unsupported(&'static str),
     Invalid(&'static str),
@@ -172,6 +182,8 @@ pub enum DecodeError {
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::BackendUnavailable(b) => write!(f, "{b:?} decoder unavailable"),
+            Self::Backend(b) => write!(f, "{b:?} failed to decode an image"),
             Self::Container(e) => e.fmt(f),
             Self::Unsupported(s) => write!(f, "unsupported HEIC {s}"),
             Self::Invalid(s) => write!(f, "invalid HEIC {s}"),

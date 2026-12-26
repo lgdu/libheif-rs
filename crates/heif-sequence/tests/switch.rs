@@ -92,34 +92,50 @@ fn reverse_switches_codec_size_and_precision_with_both_auxiliaries() {
         indices: &ids,
     });
     let file = w.finish_with_descriptions(x, Some(y), Some(z)).unwrap();
-    let mut d = SequenceDecoder::new(&file).unwrap();
-    let verify = |i: usize, f: heif_sequence::SequenceFrame| {
-        let j = 5 - i;
-        assert_eq!(
-            (f.index, f.sample_index, f.pts, f.duration),
-            (i, j, 30 * i as u64, 30)
-        );
-        assert!(f.premultiplied);
-        for (actual, expected) in [f.image, f.alpha.unwrap(), f.depth.unwrap()]
-            .into_iter()
-            .zip(input(ids[j] as usize - 1, j as u8))
-        {
-            assert_eq!(
-                (actual.width, actual.height, actual.format),
-                (expected.width, expected.height, expected.format)
-            );
-            assert!(actual.bytes == expected.bytes);
+    let mut decoders = vec![SequenceDecoder::new(&file).unwrap()];
+    for av1 in heif_avif::available_decoders() {
+        for hevc in heif_heic::available_decoders() {
+            if av1.backend == heif_core::DecoderBackend::Dav1d
+                && hevc.backend == heif_core::DecoderBackend::Libde265
+            {
+                continue;
+            }
+            let choice = heif_sequence::DecoderBackends {
+                av1: av1.backend,
+                hevc: hevc.backend,
+            };
+            decoders.push(SequenceDecoder::with_backends(&file, 0, 2, 1, choice).unwrap());
         }
-    };
-    for i in 0..6 {
-        verify(i, d.next().unwrap().unwrap());
     }
-    assert!(d.next().is_none());
-    for i in [2, 0, 4, 1, 3, 5] {
-        verify(i, d.seek_timestamp((i * 30 + 29) as u64).unwrap());
-        assert!(d.seek_frame(6).is_err());
-        if i < 5 {
-            verify(i + 1, d.next().unwrap().unwrap());
+    for mut d in decoders {
+        let verify = |i: usize, f: heif_sequence::SequenceFrame| {
+            let j = 5 - i;
+            assert_eq!(
+                (f.index, f.sample_index, f.pts, f.duration),
+                (i, j, 30 * i as u64, 30)
+            );
+            assert!(f.premultiplied);
+            for (actual, expected) in [f.image, f.alpha.unwrap(), f.depth.unwrap()]
+                .into_iter()
+                .zip(input(ids[j] as usize - 1, j as u8))
+            {
+                assert_eq!(
+                    (actual.width, actual.height, actual.format),
+                    (expected.width, expected.height, expected.format)
+                );
+                assert!(actual.bytes == expected.bytes);
+            }
+        };
+        for i in 0..6 {
+            verify(i, d.next().unwrap().unwrap());
+        }
+        assert!(d.next().is_none());
+        for i in [2, 0, 4, 1, 3, 5] {
+            verify(i, d.seek_timestamp((i * 30 + 29) as u64).unwrap());
+            assert!(d.seek_frame(6).is_err());
+            if i < 5 {
+                verify(i + 1, d.next().unwrap().unwrap());
+            }
         }
     }
 }

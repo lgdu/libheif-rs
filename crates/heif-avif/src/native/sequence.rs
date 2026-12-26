@@ -123,6 +123,16 @@ impl<'a> SequenceDecoder<'a> {
         file: &'a [u8],
         opts: heif_core::SequenceDecodingOptions,
     ) -> Result<Self, DecodeError> {
+        Self::with_backend(file, opts, crate::DecoderBackend::Auto)
+    }
+
+    /// Select a decoder for the main and auxiliary streams. The same
+    /// selection is retained across seeks, edit boundaries and repetitions.
+    pub fn with_backend(
+        file: &'a [u8],
+        opts: heif_core::SequenceDecodingOptions,
+        backend: crate::DecoderBackend,
+    ) -> Result<Self, DecodeError> {
         let movie = heif_core::SequenceMovie::parse_with_limits(file, opts.limits)
             .map_err(DecodeError::Container)?;
         let track = movie
@@ -137,6 +147,7 @@ impl<'a> SequenceDecoder<'a> {
                 ignore_edit_list: opts.ignore_sequence_editlist,
             },
             true,
+            backend,
         )
     }
 
@@ -225,12 +236,23 @@ impl<'a> SequenceDecoder<'a> {
 
     /// Decode a validated track or one contiguous run of a mixed movie.
     pub fn from_track(track: AvifTrack<'a>, options: SequenceOptions) -> Result<Self, DecodeError> {
-        Self::from_selected(track, options, false)
+        Self::from_track_with_backend(track, options, crate::DecoderBackend::Auto)
+    }
+
+    /// Select a decoder for a validated AV1 run. Explicit frame_delay is
+    /// dav1d-specific. Other decoders manage their own frame latency.
+    pub fn from_track_with_backend(
+        track: AvifTrack<'a>,
+        options: SequenceOptions,
+        backend: crate::DecoderBackend,
+    ) -> Result<Self, DecodeError> {
+        Self::from_selected(track, options, false, backend)
     }
     fn from_selected(
         track: AvifTrack<'a>,
         options: SequenceOptions,
         allow_auto: bool,
+        backend: crate::DecoderBackend,
     ) -> Result<Self, DecodeError> {
         let SequenceOptions {
             threads,
@@ -246,6 +268,12 @@ impl<'a> SequenceDecoder<'a> {
         }
         if max_plays == 0 {
             return Err(DecodeError::Invalid("playback limit"));
+        }
+        let backend = crate::decoder_info(backend)?.backend;
+        if backend != crate::backend::DEFAULT && frame_delay != 1 {
+            return Err(DecodeError::Unsupported(
+                "dav1d frame delay on alternative decoder",
+            ));
         }
         let mapped = [Some(&track), track.alpha_track(), track.depth_track()]
             .into_iter()
@@ -269,14 +297,14 @@ impl<'a> SequenceDecoder<'a> {
         }
         // Decode tracks sequentially. The auxiliary contexts never start
         // their own worker pools and retain only their own AV1 references.
-        let color = Decoder::new(&track, threads, frame_delay)?;
+        let color = Decoder::new(&track, threads, frame_delay, backend)?;
         let alpha = track
             .alpha_track()
-            .map(|t| Decoder::new(t, 1, 1))
+            .map(|t| Decoder::new(t, 1, 1, backend))
             .transpose()?;
         let depth = track
             .depth_track()
-            .map(|t| Decoder::new(t, 1, 1))
+            .map(|t| Decoder::new(t, 1, 1, backend))
             .transpose()?;
         Ok(Self {
             track,

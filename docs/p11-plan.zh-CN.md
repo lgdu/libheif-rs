@@ -4,9 +4,13 @@
 
 ## 范围
 
-[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。当前全部未接入。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
+[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 3 个解码组合已部分接入、22 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
 
-## P11.0　先固定选择规则和对照环境
+## P11.0　后端选择规则和对照环境
+
+[P11.0–1 实测](decoder-backends.zh-CN.md)已完成解码选择、独立功能开关、不可用错误和分离的原版插件环境。3 个组合通过 114 组对照和 46 组公开动画回放。解码时按轨道和图像校验位深及采样。独立透明图、HDR 与 AV1 空间层还需扩展。统一编码能力查询、动态装载及发布许可审核留待后续。
+
+以下规则继续用于后续批次。
 
 1. 从现有 HEIC、AVIF 读写入口提取编解码能力清单，按格式、方向、位深、色度和单图或序列选择。保留当前默认值。显式选定的后端不可用时返回可区分的错误，记录实际选择和版本。为可选原生依赖提供独立的 Cargo feature，核实分发许可及专利条件。
 2. 建立最小对照构建和按需启用的插件构建，分别记录构建开关、库版本、实际可用的编解码器和测试跳过原因。保留 1.23.7 的默认对照结果。使用外部 ffmpeg 命令的测试无法覆盖 libheif 的 FFmpeg 插件。
@@ -16,7 +20,7 @@
 
 | 批次 | 后端数 | 范围与完成条件 |
 |---|---:|---|
-| P11.1 | 3 | AVIF 接入 libaom 解码。AVIF、HEIC 各接入 FFmpeg 解码。先核对首帧与顺序解码，再验短流、延迟输出、多描述和第二轮播放，复跑上游 FFmpeg 根用例及 3 条分支。 |
+| P11.1 | 3 | [已接入](decoder-backends.zh-CN.md) AVIF 的 libaom 与 AVIF、HEIC 的 FFmpeg 解码，验证短流、延迟输出、多描述和第二轮播放。下一步补齐[多层 AVIF 等静图差异](decoder-differences.csv)。 |
 | P11.2 | 3 | JPEG 用 libjpeg(-turbo) 读写，另验 FFmpeg 解码。覆盖 `jpeg` 图像项、`mjpg` 轨、灰度与彩色、表数据、单包无输出和 HEVC 切换到 JPEG。OPPO 私有 JPEG 增益图另保留回归。 |
 | P11.3 | 2 | 内建非压缩读写。先实现多分量描述、数值类型、采样、交错、填充和分块边界，再接 `unci` 图像与 `uncv` 轨。逐分量核对字节序、奇数高度 4:2:0 和多图块偏移。 |
 | P11.4 | 6 | JPEG 2000 使用 OpenJPEG 编解码、FFmpeg 解码。HTJ2K 使用 OpenJPH 编码，分别实测 OpenJPEG 和 FFmpeg 是否支持对应码流。核对配置、分量、精度、无损往返与不支持的配置。 |
@@ -29,9 +33,9 @@
 
 以下 6 项已出现在 [P10 对照表](sequence-upstream.csv)。FFmpeg 一项归 P10，另 5 项归 P11，均保留原有归属。上游源码行号固定到 v1.23.7。
 
-| 交付批次 | 上游根用例 | P10.27 原版结果 | 下次需要的证据 |
+| 交付批次 | 上游根用例 | P10.27 原版结果 | 验证进度与所需证据 |
 |---|---|---|---|
-| P11.1 | [sequence_vfr_durations L240](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L240) | 跳过 | 开启插件并确认被选中，比较两轮帧序与时长，覆盖 L242、259、262 |
+| P11.1 | [sequence_vfr_durations L240](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L240) | 跳过 | 扩展构建已通过。覆盖 L242、259、262，以及 L219 相关的同描述与换描述、1 或 2 轮组合 |
 | P11.2 | [sequence_no_decoder_output L321、345](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_no_decoder_output.cc#L321) | 2 项通过 | JPEG 单包预算和跨格式预算重置 |
 | P11.3 | [odd_chroma L309](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_odd_chroma.cc#L309)、[tiles L337](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_tiles.cc#L337) | 2 项通过 | 奇数尺寸最后一行与每块独立数据均逐字节验证 |
 | P11.6 | [sequence_vvc_decoder_latency L126](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vvc_decoder_latency.cc#L126) | 跳过 | 实际加载 vvdec，验证末帧与结束状态 |

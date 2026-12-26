@@ -24,6 +24,7 @@ pub struct DerivedDecoder<'a> {
     graph: DerivedImage<'a>,
     layouts: BTreeMap<u32, Layout>,
     process: bool,
+    backend: crate::DecoderBackend,
 }
 
 impl<'a> DerivedDecoder<'a> {
@@ -124,6 +125,7 @@ impl<'a> DerivedDecoder<'a> {
             graph,
             layouts,
             process,
+            backend: crate::backend::DEFAULT,
         })
     }
 
@@ -200,7 +202,7 @@ impl<'a> DerivedDecoder<'a> {
             b"grid" | b"iden" => {
                 self.render(n.inputs[selected.unwrap_or(0)], None, threads, timing)?
             }
-            _ => planar::coded(n, self.process, threads, timing)?,
+            _ => planar::coded(n, self.process, threads, timing, self.backend)?,
         };
         if item.pixel_depths.is_some_and(|d| {
             d.len() != image.format.plane_count()
@@ -231,6 +233,11 @@ impl<'a> DerivedDecoder<'a> {
             return Err(Invalid("derived dimensions"));
         }
         Ok(image)
+    }
+
+    #[cfg(heif_alt)]
+    pub(crate) fn set_backend(&mut self, backend: crate::DecoderBackend) {
+        self.backend = backend;
     }
 
     pub(crate) fn run(&self, threads: u32, timing: Option<&mut Timing>) -> Result<PlanarImage> {

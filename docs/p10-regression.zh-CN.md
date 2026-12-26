@@ -1,5 +1,7 @@
 # P10.27　HEIC 与 AVIF 全阶段回归
 
+> 本文保留 P10.27 的构建结果。[P11.0–1](decoder-backends.zh-CN.md) 在独立构建中启用了 FFmpeg 插件，通过了此前跳过的排空测试，并补齐了变帧率跨块的 RGB 断言。最新移植状态见[兼容性矩阵](compatibility.zh-CN.md)。
+
 对照 [libheif 1.23.7](https://github.com/strukturag/libheif/tree/v1.23.7)，以 [P10.26](https://github.com/lgdu/libheif-rs/tree/116339a155ded58f26a54dd9caa13080ef6d34a4) 的实现为起点。**357 条公开路径没有新增回归。** [50 张结果表](p10-regression.csv)共 4,085 行，其中原有 48 张与 P10.26 逐字节相同。本轮将此前单独保存的 8 条透明 HDR 核验结果纳入版本管理，另补 19 个原版区域与注释用例。
 
 结果表包括帧、跳转位置、文件、配置、负例和跳过项。同一文件可以产生多行。表与基线相同只说明结果可复现。是否互读成功，需要看每一列对照的是像素、时间、样本还是播放器输出。

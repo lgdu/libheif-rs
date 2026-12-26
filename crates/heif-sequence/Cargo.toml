@@ -7,6 +7,10 @@ license.workspace = true
 description = "Playback of HEIF visual tracks with AV1 and HEVC sample descriptions"
 publish = false
 
+[features]
+ffmpeg = ["heif-avif/ffmpeg", "heif-heic/ffmpeg"]
+libaom-decoder = ["heif-avif/libaom-decoder"]
+
 [dependencies]
 heif-core = { path = "../heif-core" }
 heif-avif = { path = "../heif-avif" }

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "AVIF picture and sequence decoding with dav1d and optional encoding with libaom"
+description = "AVIF still and sequence decoding with dav1d, libaom or FFmpeg and optional libaom encoding"
 publish = false
 
 [dependencies]
@@ -15,6 +15,8 @@ heif-pixels = { path = "../heif-pixels" }
 default = ["prefault"]
 prefault = ["heif-pixels/prefault"]
 bench = []
+ffmpeg = []
+libaom-decoder = []
 encode = []
 
 [[example]]

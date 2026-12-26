@@ -371,6 +371,14 @@ def codecs(data):
                 if phase == "P11":
                     note = "未接入。" + p11_backend(fmt, direction, backend)
                     evidence = "docs/p11-plan.zh-CN.md"
+                    if direction == "解码" and fmt in ("HEIC", "AVIF") and backend in ("libaom", "ffmpeg"):
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.1 支持显式选取、不透明主图、派生图及动画轨。已验证短流、延迟排空、循环和多描述。独立透明静图与硬件解码未覆盖"
+                        if fmt == "AVIF":
+                            note += "。多层和非默认操作点仍需 dav1d"
+                        evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
+                                     " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
+                                     " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 

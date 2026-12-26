@@ -26,7 +26,7 @@ jobs:
       - name: Install native codec development headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libturbojpeg0-dev libdav1d-dev libde265-dev libaom-dev libx265-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libavcodec-dev libavutil-dev libturbojpeg0-dev libdav1d-dev libde265-dev libaom-dev libx265-dev
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |

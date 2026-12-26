@@ -62,6 +62,13 @@ pub struct SequenceFrame {
     pub depth: Option<PlanarImage>,
 }
 
+/// Per-codec preferences used for every run, including Alpha and depth.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecoderBackends {
+    pub av1: heif_core::DecoderBackend,
+    pub hevc: heif_core::DecoderBackend,
+}
+
 enum Backend<'a> {
     Av1(Box<heif_avif::SequenceCursor<'a>>),
     Hevc(Box<heif_heic::SequenceCursor<'a>>),
@@ -75,7 +82,13 @@ struct Stream<'a> {
 }
 
 impl<'a> Stream<'a> {
-    fn image(&mut self, t: &MixedTrack<'a>, sample: usize, threads: u32) -> Result<PlanarImage> {
+    fn image(
+        &mut self,
+        t: &MixedTrack<'a>,
+        sample: usize,
+        threads: u32,
+        selection: DecoderBackends,
+    ) -> Result<PlanarImage> {
         if self.backend.is_none() || !self.range.contains(&sample) {
             // Do not retain old reference surfaces while opening the next codec.
             self.backend = None;
@@ -86,20 +99,26 @@ impl<'a> Stream<'a> {
             self.backend = Some(
                 match t.decoder_run(sample).map_err(DecodeError::Container)? {
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
-                        heif_avif::SequenceDecoder::from_track(
+                        heif_avif::SequenceDecoder::from_track_with_backend(
                             track,
                             heif_avif::SequenceOptions {
                                 threads,
                                 ..Default::default()
                             },
+                            selection.av1,
                         )
                         .map_err(DecodeError::Av1)?
                         .into_cursor(),
                     )),
                     DecoderRun::Hevc(track) => Backend::Hevc(Box::new(
-                        heif_heic::SequenceDecoder::from_track(track, threads, 1)
-                            .map_err(DecodeError::Hevc)?
-                            .into_cursor(),
+                        heif_heic::SequenceDecoder::from_track_with_backend(
+                            track,
+                            threads,
+                            1,
+                            selection.hevc,
+                        )
+                        .map_err(DecodeError::Hevc)?
+                        .into_cursor(),
                     )),
                 },
             );
@@ -145,6 +164,7 @@ pub struct SequenceDecoder<'a> {
     alpha: Stream<'a>,
     depth: Stream<'a>,
     threads: u32,
+    selection: DecoderBackends,
     passes: u32,
     pass: u32,
     next: usize,
@@ -156,22 +176,43 @@ impl<'a> SequenceDecoder<'a> {
             MixedTrack::parse(file).map_err(DecodeError::Container)?,
             1,
             1,
+            DecoderBackends::default(),
         )
     }
 
     /// ID zero chooses the first enabled main track.
     pub fn with_track(file: &'a [u8], id: u32, threads: u32, max_plays: u32) -> Result<Self> {
+        Self::with_backends(file, id, threads, max_plays, DecoderBackends::default())
+    }
+
+    /// Select backends independently for AV1 and HEVC, preserving each choice
+    /// across changes of dimensions, description, track and presentation pass.
+    pub fn with_backends(
+        file: &'a [u8],
+        id: u32,
+        threads: u32,
+        max_plays: u32,
+        selection: DecoderBackends,
+    ) -> Result<Self> {
         Self::open(
             MixedTrack::parse_track(file, id).map_err(DecodeError::Container)?,
             threads,
             max_plays,
+            selection,
         )
     }
 
-    fn open(track: MixedTrack<'a>, threads: u32, max_plays: u32) -> Result<Self> {
+    fn open(
+        track: MixedTrack<'a>,
+        threads: u32,
+        max_plays: u32,
+        selection: DecoderBackends,
+    ) -> Result<Self> {
         if !(1..=64).contains(&threads) || max_plays == 0 {
             return Err(DecodeError::Invalid("threads or playback limit"));
         }
+        heif_avif::decoder_info(selection.av1).map_err(DecodeError::Av1)?;
+        heif_heic::decoder_info(selection.hevc).map_err(DecodeError::Hevc)?;
         let passes = match track.plays {
             SequencePlays::Infinite => max_plays,
             SequencePlays::Finite(n) => n.min(max_plays.into()) as u32,
@@ -188,6 +229,7 @@ impl<'a> SequenceDecoder<'a> {
             alpha: Stream::default(),
             depth: Stream::default(),
             threads,
+            selection,
             passes,
             pass: 0,
             next: 0,
@@ -232,13 +274,15 @@ impl<'a> SequenceDecoder<'a> {
             self.depth = Stream::default();
         }
         self.pass = self.passes;
-        let image = self.color.image(t, f.sample_index, self.threads)?;
+        let image = self
+            .color
+            .image(t, f.sample_index, self.threads, self.selection)?;
         let aux = |ctx: &mut Stream<'a>, a: &MixedTrack<'a>| {
             let i = a
                 .pass_frame_timing(pass, index)
                 .ok_or(DecodeError::Invalid("auxiliary frame"))?
                 .sample_index;
-            ctx.image(a, i, 1)
+            ctx.image(a, i, 1, self.selection)
         };
         let alpha = t
             .alpha_track()

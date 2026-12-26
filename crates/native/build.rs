@@ -29,6 +29,50 @@ pub fn init() {
     );
     println!("cargo:rerun-if-changed=../native/timing.h");
     println!("cargo:rerun-if-changed=../native/sequence.h");
+    println!("cargo:rustc-check-cfg=cfg(heif_alt)");
+    let av1 = env::var("CARGO_PKG_NAME").unwrap() == "heif-avif";
+    let ffmpeg = env::var_os("CARGO_FEATURE_FFMPEG").is_some();
+    let aom = av1 && env::var_os("CARGO_FEATURE_LIBAOM_DECODER").is_some();
+    if ffmpeg || aom {
+        println!("cargo:rustc-cfg=heif_alt");
+        println!("cargo:rerun-if-changed=../native/decoder.c");
+        let mut flags = Vec::new();
+        if av1 {
+            flags.extend([
+                "-DHEIF_AV1".into(),
+                "-I".into(),
+                codec_dir("dav1d", "includedir"),
+            ]);
+        }
+        if ffmpeg {
+            flags.extend([
+                "-DHEIF_FFMPEG".into(),
+                "-I".into(),
+                codec_dir("libavcodec", "includedir"),
+                "-I".into(),
+                codec_dir("libavutil", "includedir"),
+            ]);
+        }
+        if aom {
+            flags.extend([
+                "-DHEIF_AOM".into(),
+                "-I".into(),
+                codec_dir("aom", "includedir"),
+            ]);
+        }
+        compile(
+            if av1 { "av1_alt" } else { "hevc_alt" },
+            "../native/decoder.c",
+            &flags,
+        );
+        if ffmpeg {
+            link("libavcodec", "avcodec");
+            link("libavutil", "avutil");
+        }
+        if aom {
+            link("aom", "aom");
+        }
+    }
     for key in ["PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "CC", "AR"] {
         println!("cargo:rerun-if-env-changed={key}");
     }
@@ -44,8 +88,17 @@ pub fn link(codec: &str, lib: &str) {
 
 pub fn build(codec: &str, source: &str) {
     println!("cargo:rerun-if-changed=src/{source}.c");
+    compile(
+        codec,
+        &format!("src/{source}.c"),
+        &["-I".into(), codec_dir(codec, "includedir")],
+    );
+    link(codec, codec);
+}
+
+fn compile(codec: &str, source: &str, flags: &[String]) {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let object = out.join(format!("{source}.o"));
+    let object = out.join(format!("{codec}.o"));
     let mut cc = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()));
     if env::var_os("CARGO_FEATURE_BENCH").is_some() {
         cc.arg("-DHEIF_BENCH");
@@ -58,11 +111,10 @@ pub fn build(codec: &str, source: &str) {
             "-Wextra",
             "-fPIC",
             "-I../native",
-            "-I"
         ])
-        .arg(codec_dir(codec, "includedir"))
+        .args(flags)
         .arg("-c")
-        .arg(format!("src/{source}.c"))
+        .arg(source)
         .arg("-o")
         .arg(&object)
         .status()
@@ -80,5 +132,4 @@ pub fn build(codec: &str, source: &str) {
     );
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=heif_{codec}_bridge");
-    link(codec, codec);
 }

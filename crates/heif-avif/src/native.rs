@@ -44,7 +44,6 @@ unsafe extern "C" {
         timing: *mut Timing,
         target: *mut owned::Target,
     ) -> c_int;
-    #[cfg(feature = "bench")]
     fn dav1d_version() -> *const std::ffi::c_char;
 }
 
@@ -61,7 +60,6 @@ pub(super) fn repeated_422p12_sequence(item: &PrimaryItem<'_>, obus: &[u8]) -> b
     unsafe { heif_rs_still_422p12(obus.as_ptr(), obus.len(), item.width, item.height) != 0 }
 }
 
-#[cfg(feature = "bench")]
 pub fn version() -> &'static str {
     // SAFETY: dav1d returns a process-lifetime, NUL-terminated version string.
     unsafe { std::ffi::CStr::from_ptr(dav1d_version()) }

@@ -149,7 +149,7 @@ class MatrixTests(unittest.TestCase):
 
         params = {(r.group, r.name): r for r in self.tables["config"]}
         backends = {(r.kind, r.name): r for r in self.tables["codecs"]}
-        self.assertEqual(backends["解码", "libaom"].implementation, "未实现")
+        self.assertEqual(backends["解码", "libaom"].implementation, "部分实现")
         self.assertIn(evidence, backends["解码", "libde265"].evidence)
         for backend, plugin in (("libaom", "aom"), ("x265", "x265")):
             for row in (backends["编码", backend], params[plugin, "chroma"], params[plugin, "lossless"]):
@@ -1184,14 +1184,18 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({(r["suite"], r["line"]) for r in upstream if r["libheif"] == "skipped"},
                          {("sequence_vfr_durations", "240"), ("sequence_vvc_decoder_latency", "126")})
         self.assertEqual(sum(r["libheif"] == "passed" for r in upstream), 43)
-        for state, n in (("已移植", 19), ("部分移植", 20), ("未移植", 6)):
+        for state, n in (("已移植", 21), ("部分移植", 19), ("未移植", 5)):
             self.assertEqual(sum(cases[k].implementation == state for k in keys), n)
         for item in upstream:
             case = cases[f"tests/{item['suite']}.cc#L{item['line']}"]
             self.assertEqual(item["name"], case.name)
             self.assertIn("docs/sequence-upstream.csv", case.evidence.split())
             if item["libheif"] == "skipped":
-                self.assertEqual(case.verification, "未在 Rust 运行")
+                if item["suite"] == "sequence_vfr_durations":
+                    self.assertEqual(case.verification, "已验证")
+                    self.assertIn("docs/decoder-interop.csv", case.evidence.split())
+                else:
+                    self.assertEqual(case.verification, "未在 Rust 运行")
             if case.implementation == "未移植" and case.group != "sequence_vfr_durations":
                 self.assertEqual(case.phase, "P11")
 
@@ -1233,15 +1237,15 @@ class MatrixTests(unittest.TestCase):
             "tests/sequence_vvc_decoder_latency.cc#L126",
         })
         self.assertEqual(Counter(cases[k].implementation for k in covered),
-                         {"已移植": 26, "部分移植": 31, "未移植": 7})
+                         {"已移植": 28, "部分移植": 30, "未移植": 6})
         branches = [r for r in self.tables["test-details"] if r.phase == "P10"]
         self.assertEqual(Counter(r.implementation for r in branches),
-                         {"已移植": 7, "部分移植": 4, "未移植": 3})
+                         {"已移植": 12, "部分移植": 2})
         for r in branches:
             self.assertIn("docs/p10-regression.zh-CN.md", r.evidence.split())
-            if r.implementation == "未移植":
-                self.assertEqual(r.group, "sequence_vfr_durations")
-                self.assertIn("P11.1", r.gap)
+            if r.group == "sequence_vfr_durations":
+                self.assertEqual((r.implementation, r.verification), ("已移植", "已验证"))
+                self.assertIn("docs/decoder-interop.csv", r.evidence.split())
         for r in self.tables["features"]:
             if r.phase == "P10":
                 self.assertIn("docs/p10-regression.csv", r.evidence.split())
@@ -1251,9 +1255,63 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r.kind for r in rows), {"解码": 15, "编码": 10})
         self.assertEqual(Counter(r.gap.split("。")[1].split()[0] for r in rows),
                          {f"P11.{i}": n for i, n in enumerate((3, 3, 2, 6, 3, 4, 3, 1), 1)})
+        connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg")}
+        self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
-            self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
+            if (r.group, r.name) in connected or r.name == "替代后端":
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/decoder-interop.csv", r.evidence.split())
+            else:
+                self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_decoder_backends(self):
+        def read(name):
+            with (ROOT / "docs" / ("decoder-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        plugins = {("avif", "aom"), ("avif", "ffmpeg"), ("heic", "ffmpeg")}
+        rows = read("interop")
+        layouts = {("still", bits, "", "") for bits in ("8", "10", "12")}
+        layouts.update((case, "8", plays, raw) for case, plays, raw in
+                       product(("short", "inter", "same", "switch"), "12", "01"))
+        self.assertEqual(len(rows), 114)
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 318)
+        self.assertEqual({((r["format"], r["backend"]), r["threads"],
+                           (r["case"], r["bits"], r["plays"], r["ignore_edits"])) for r in rows},
+                         set(product(plugins, "14", layouts)))
+        for r in rows:
+            self.assertEqual(r["native_and_time"], "same")
+            self.assertRegex(r["sha256"], "^[0-9a-f]{64}$")
+            self.assertTrue(r["version"] and r["implementation"])
+            if r["case"] != "still":
+                times = ["100"] if r["case"] == "short" else ["100", "250", "400"]
+                times *= 1 if r["ignore_edits"] == "1" else int(r["plays"])
+                self.assertEqual(r["durations"].split(), times)
+                self.assertEqual(int(r["frames"]), len(times))
+        tracks = read("tracks")
+        self.assertEqual(len(tracks), 46)
+        self.assertEqual(sum(int(r["frames"]) for r in tracks), 1364)
+        self.assertEqual(Counter(r["end"] for r in tracks), {"eof": 42, "rejected": 4})
+        for r in tracks:
+            self.assertEqual(r["pixels_and_time"], "same")
+            if r["end"] == "rejected":
+                self.assertTrue(r["path"].endswith("animated_alpha_sample_without_shown_frame.avif"))
+                self.assertEqual(r["frames"], "1")
+
+        def key(r):
+            return r["format"], r["backend"], r["repository"], r["path"]
+
+        public = read("public")
+        self.assertEqual(len(public), 608)
+        self.assertEqual(len({key(r) for r in public}), 608)
+        self.assertEqual(Counter((r["format"], r["backend"]) for r in public),
+                         {("avif", "aom"): 251, ("avif", "ffmpeg"): 251, ("heic", "ffmpeg"): 106})
+        self.assertEqual(Counter(r["result"] for r in public),
+                         {"same": 503, "both-rejected": 82, "default-only": 23})
+        probes = read("differences")
+        self.assertEqual({key(r) for r in probes}, {key(r) for r in public if r["result"] == "default-only"})
+        self.assertEqual(Counter(r["libheif"] for r in probes), {"decoded": 20, "rejected": 3})
 
 
     def test_sequence_writers_and_interop(self):

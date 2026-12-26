@@ -97,6 +97,18 @@ The parser expects a leading `ftyp` box, borrows the compatible brand list and a
 
 ## Decode a HEIC or AVIF image
 
+The default decoders are libde265 for HEIC and dav1d for AVIF. Enable `libaom-decoder` for AVIF or `ffmpeg` for either format to [select another decoder](docs/decoder-backends.zh-CN.md). Install `libaom-dev` or `libavcodec-dev libavutil-dev` for the corresponding feature. `available_decoders()` reports the registered implementations. Explicit selections never fall back. The FFmpeg AV1 decoder in our Linux build uses libdav1d.
+
+```rust
+use heif_avif::{DecoderBackend, decode_planar_with_backend};
+
+fn load(data: &[u8]) -> Result<heif_avif::PlanarImage, heif_avif::DecodeError> {
+    decode_planar_with_backend(data, 4, DecoderBackend::Libaom)
+}
+```
+
+The optional backends support opaque stills and animation tracks including Alpha and depth. For standalone transparent images, HDR composition or AV1 spatial layer selection, use the existing specialized APIs. [Plugin comparisons](docs/decoder-interop.csv) cover 114 cases including delayed output, looping and sample description changes. [Public track tests](docs/decoder-tracks.csv) compare 46 playback runs to the defaults.
+
 The Linux decoders link directly to their respective native libraries. The upstream libheif build is only needed for comparison. Use Rust 1.85 or later and libde265 1.x from 1.0.7 onwards for HEIC.
 
 ```sh
@@ -1120,7 +1132,9 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
-[P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。[P11 计划](docs/p11-plan.zh-CN.md)从 AVIF 和 HEIC 的替代解码器开始。
+[P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
+
+[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.2](docs/p11-plan.zh-CN.md)接着做 JPEG 图像和动画轨。
 
 [序列配置与原版测试](docs/sequence-options.zh-CN.md)覆盖 v1–v3 的 8 个字段。30 组版本复制与原版一致。156 份常规文件的两端读取结果一致，写入端在有限范围、最近邻下采样和部分 HEIC 同步点上有差异。另测的 6 份 HEIC 重排变帧率文件单独列出。
 

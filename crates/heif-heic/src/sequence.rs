@@ -3,6 +3,7 @@ use crate::{DecodeError, Format, MAX_PIXELS, PlanarImage, hevc, native};
 use heif_core::{HeicTrack, SequenceFrameTiming, SequencePlays};
 use std::iter::FusedIterator;
 
+mod codec;
 mod seek;
 #[path = "../../native/sequence_work.rs"]
 mod work;
@@ -61,6 +62,16 @@ impl<'a> SequenceDecoder<'a> {
         file: &'a [u8],
         opts: heif_core::SequenceDecodingOptions,
     ) -> Result<Self, DecodeError> {
+        Self::with_backend(file, opts, crate::DecoderBackend::Auto)
+    }
+
+    /// Select a decoder for the main and auxiliary streams. The same
+    /// selection is retained across seeks, edit boundaries and repetitions.
+    pub fn with_backend(
+        file: &'a [u8],
+        opts: heif_core::SequenceDecodingOptions,
+        backend: crate::DecoderBackend,
+    ) -> Result<Self, DecodeError> {
         let movie = heif_core::SequenceMovie::parse_with_limits(file, opts.limits)
             .map_err(DecodeError::Container)?;
         let mut track = movie
@@ -69,7 +80,12 @@ impl<'a> SequenceDecoder<'a> {
         if opts.ignore_sequence_editlist {
             track = track.without_edits().map_err(DecodeError::Container)?;
         }
-        Self::from_track(track, opts.num_codec_threads.max(1), opts.max_plays)
+        Self::from_track_with_backend(
+            track,
+            opts.num_codec_threads.max(1),
+            opts.max_plays,
+            backend,
+        )
     }
 
     /// Decode one edited pass with a single worker.
@@ -122,6 +138,17 @@ impl<'a> SequenceDecoder<'a> {
         threads: u32,
         max_plays: u32,
     ) -> Result<Self, DecodeError> {
+        Self::from_track_with_backend(track, threads, max_plays, crate::DecoderBackend::Auto)
+    }
+
+    /// Select a decoder for a validated HEVC run.
+    pub fn from_track_with_backend(
+        track: HeicTrack<'a>,
+        threads: u32,
+        max_plays: u32,
+        backend: crate::DecoderBackend,
+    ) -> Result<Self, DecodeError> {
+        let backend = crate::decoder_info(backend)?.backend;
         if !(1..=64).contains(&threads) {
             return Err(DecodeError::Invalid("thread count"));
         }
@@ -138,9 +165,15 @@ impl<'a> SequenceDecoder<'a> {
             .checked_mul(last)
             .and_then(|elapsed| elapsed.checked_add(track.pass_duration(last)))
             .ok_or(DecodeError::Limit)?;
-        let color = Stream::new(&track, threads)?;
-        let alpha = track.alpha_track().map(|t| Stream::new(t, 1)).transpose()?;
-        let depth = track.depth_track().map(|t| Stream::new(t, 1)).transpose()?;
+        let color = Stream::new(&track, threads, backend)?;
+        let alpha = track
+            .alpha_track()
+            .map(|t| Stream::new(t, 1, backend))
+            .transpose()?;
+        let depth = track
+            .depth_track()
+            .map(|t| Stream::new(t, 1, backend))
+            .transpose()?;
         Ok(Self {
             track,
             color,
@@ -244,12 +277,17 @@ struct Stream {
     work: work::Work,
     format: Format,
     threads: u32,
-    decoder: Option<native::Decoder<'static>>,
+    decoder: Option<codec::Codec>,
+    backend: crate::DecoderBackend,
     next_input: usize,
 }
 
 impl Stream {
-    fn new(track: &HeicTrack<'_>, threads: u32) -> Result<Self, DecodeError> {
+    fn new(
+        track: &HeicTrack<'_>,
+        threads: u32,
+        backend: crate::DecoderBackend,
+    ) -> Result<Self, DecodeError> {
         if track
             .width
             .checked_mul(track.height)
@@ -262,6 +300,7 @@ impl Stream {
             format: hevc::track_format(track, 0)?,
             threads,
             decoder: None,
+            backend,
             next_input: 0,
             work: work::Work::default(),
         })
@@ -283,7 +322,7 @@ impl Stream {
         let start = start.max(range.start);
         if self.decoder.is_none() {
             self.format = hevc::track_format(track, range.start)?;
-            let mut decoder = native::Decoder::new(self.threads, None)?;
+            let mut decoder = codec::Codec::new(self.backend, self.threads)?;
             for nal in track.sample_entry(range.start).unwrap().config_nals() {
                 decoder.push(nal)?;
             }
@@ -299,7 +338,7 @@ impl Stream {
                 }
             }
         }
-        let frame = self.read(track, rank, end, |pic| Ok(pic.render(true)?.into_planar()))?;
+        let frame = self.read(track, rank, end, |pic| Ok(pic.to_planar()?))?;
         if track.frame_is_reverse(index)
             || track.frame_ends_edit(index)
             || track.samples()[rank + 1..range.end]
@@ -325,7 +364,7 @@ impl Stream {
             if self.next_input != end || remaining != 0 {
                 return Err(DecodeError::Invalid("incomplete HEVC edit"));
             }
-            finished.check_end(track)?;
+            finished.check_end(track, self.format)?;
         }
         Ok(frame)
     }
@@ -389,7 +428,7 @@ impl Stream {
         track: &HeicTrack<'_>,
         index: usize,
         end: usize,
-        consume: fn(&native::Borrowed<'_, '_>) -> Result<T, DecodeError>,
+        consume: fn(crate::PlaneView<'_>) -> Result<T, DecodeError>,
     ) -> Result<T, DecodeError> {
         let physical = track.sample_in_output_order(index).unwrap();
         let decoder = self.decoder.as_mut().expect("active HEVC decoder");
