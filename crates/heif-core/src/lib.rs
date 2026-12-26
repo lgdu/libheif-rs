@@ -32,6 +32,7 @@ mod depth;
 mod file_type;
 mod item;
 pub mod jpeg2000;
+pub mod mini;
 mod pair;
 mod sequence;
 mod single;

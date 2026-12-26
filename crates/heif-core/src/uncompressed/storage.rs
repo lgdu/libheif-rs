@@ -23,7 +23,7 @@ fn bounded(n: u64) -> Result<usize> {
         Ok(n as usize)
     }
 }
-fn zero(n: usize) -> Result<Vec<u8>> {
+pub(super) fn zero(n: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     bytes.resize(n, 0);
@@ -61,7 +61,7 @@ impl Layout {
         };
         Ok((w.div_ceil(dx), h.div_ceil(dy)))
     }
-    fn check_size(&self, w: u32, h: u32) -> Result<()> {
+    pub(super) fn plane_bytes(&self, w: u32, h: u32) -> Result<usize> {
         self.check()?;
         if w == 0 || h == 0 || w % self.columns != 0 || h % self.rows != 0 {
             return Err(BAD);
@@ -77,12 +77,11 @@ impl Layout {
                 return Err(Error::Unsupported("tile boundary splits chroma"));
             }
             total += u64::from(pw) * u64::from(ph) * c.bytes() as u64;
-            bounded(total)?;
         }
-        Ok(())
+        bounded(total)
     }
     fn plan(&self, width: u32, height: u32, edge: ChromaEdge) -> Result<Plan> {
-        self.check_size(width, height)?;
+        self.plane_bytes(width, height)?;
         if edge == ChromaEdge::FloorRows
             && (self.sampling != Sampling::Yuv420
                 || height % 2 == 0
@@ -188,11 +187,28 @@ impl Layout {
             bands,
         })
     }
+    // With image_tile compression, each unit holds one complete tile.
+    // Tile-component interleave otherwise stores all tiles of the first
+    // component before the second component. Keep per-component padding.
+    fn grouped_plan(&self, width: u32, height: u32) -> Result<Plan> {
+        let mut plan = self.plan(width, height, ChromaEdge::Complete)?;
+        if self.interleave == Interleave::TileComponent {
+            let tile_size = plan.size / (self.columns * self.rows) as usize;
+            let mut pos = 0;
+            for band in &mut plan.bands {
+                band.offset = pos;
+                pos += band.tile_step;
+                band.tile_step = tile_size;
+            }
+            debug_assert_eq!(pos, tile_size);
+        }
+        Ok(plan)
+    }
     pub fn packet_size(&self, width: u32, height: u32) -> Result<usize> {
         Ok(self.plan(width, height, ChromaEdge::Complete)?.size)
     }
     pub fn blank(&self, width: u32, height: u32) -> Result<Image> {
-        self.check_size(width, height)?;
+        self.plane_bytes(width, height)?;
         let mut planes = Vec::with_capacity(self.components.len());
         for (i, c) in self.components.iter().enumerate() {
             let (w, h) = self.dimensions(i, width, height)?;
@@ -241,6 +257,22 @@ impl Layout {
         tile: Option<(u32, u32)>,
     ) -> Result<Image> {
         let plan = self.plan(width, height, edge)?;
+        self.read_plan(width, height, data, tile, &plan)
+    }
+
+    pub(super) fn decode_grouped(&self, width: u32, height: u32, data: &[u8]) -> Result<Image> {
+        let plan = self.grouped_plan(width, height)?;
+        self.read_plan(width, height, data, None, &plan)
+    }
+
+    fn read_plan(
+        &self,
+        width: u32,
+        height: u32,
+        data: &[u8],
+        tile: Option<(u32, u32)>,
+        plan: &Plan,
+    ) -> Result<Image> {
         if data.len() != plan.size {
             return Err(Error::Invalid("uncompressed packet size"));
         }
@@ -252,7 +284,7 @@ impl Layout {
         } else {
             self.blank(width, height)?
         };
-        self.visit(&plan, tile, |i, at, field| {
+        self.visit(plan, tile, |i, at, field| {
             let dest = &mut out.planes[i][at..at + field.c.bytes()];
             field.read(data, dest);
             Ok(())
@@ -340,8 +372,17 @@ impl Layout {
 }
 impl Image {
     pub fn encode_packet(&self) -> Result<Vec<u8>> {
+        self.encode_with_plan(
+            self.layout
+                .plan(self.width, self.height, ChromaEdge::Complete)?,
+        )
+    }
+    pub(super) fn encode_grouped(&self) -> Result<Vec<u8>> {
+        self.encode_with_plan(self.layout.grouped_plan(self.width, self.height)?)
+    }
+    /// Validate plane lengths after validating the layout and canvas bounds.
+    pub(super) fn check_planes(&self) -> Result<()> {
         let l = &self.layout;
-        let plan = l.plan(self.width, self.height, ChromaEdge::Complete)?;
         if self.planes.len() != l.components.len() {
             return Err(BAD);
         }
@@ -351,6 +392,11 @@ impl Image {
                 return Err(Error::Invalid("component plane size"));
             }
         }
+        Ok(())
+    }
+    fn encode_with_plan(&self, plan: Plan) -> Result<Vec<u8>> {
+        self.check_planes()?;
+        let l = &self.layout;
         let mut out = zero(plan.size)?;
         l.visit(&plan, None, |i, at, field| {
             let value = &self.planes[i][at..at + field.c.bytes()];

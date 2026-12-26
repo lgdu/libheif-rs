@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Generic compression (cmpC and icef). The layout determines the expansion
 //! bound before any compressed data is passed to a decompressor.
+use super::boxes::CompressedUnit;
 use super::*;
 use crate::TextCompression as Stream;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Compression {
@@ -12,9 +14,12 @@ pub enum Compression {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Units {
+    /// One stream for the complete item.
     Image = 0,
     Tile = 2,
     Row = 3,
+    /// One independently compressed byte-aligned interleaved pixel.
+    Pixel = 4,
 }
 impl Compression {
     fn codec(self) -> (&'static [u8; 4], Stream) {
@@ -29,12 +34,26 @@ impl Units {
     fn sizes(self, l: &Layout, w: u32, h: u32) -> Result<(usize, usize)> {
         let size = l.packet_size(w, h)?;
         let tiles = (l.columns * l.rows) as usize;
-        if self != Self::Image && l.interleave == Interleave::TileComponent {
+        if self == Self::Row && l.interleave == Interleave::TileComponent {
             return Err(Error::Unsupported("compressed tile-component layout"));
         }
         let count = match self {
             Self::Image => 1,
             Self::Tile => tiles,
+            Self::Pixel => {
+                if l.interleave != Interleave::Pixel
+                    || l.row_align != 0
+                    || l.tile_align != 0
+                    || (l.pixel_size == 0
+                        && l.block_size == 0
+                        && l.components
+                            .iter()
+                            .any(|c| c.align == 0 && c.depth % 8 != 0))
+                {
+                    return Err(Error::Unsupported("non-byte-aligned compressed pixels"));
+                }
+                (w as usize).checked_mul(h as usize).ok_or(Error::Limit)?
+            }
             Self::Row => {
                 // Upstream's rgb_generic_compressed_zlib_rows.heif cuts
                 // planar RGB into h equal byte runs in storage order. A
@@ -99,101 +118,152 @@ pub(super) fn pack(
     Ok((data, props))
 }
 
-impl PrimaryItem<'_> {
-    pub(super) fn uncompressed_data<'a>(
-        &'a self,
-        l: &Layout,
-        tile: Option<usize>,
-    ) -> Result<std::borrow::Cow<'a, [u8]>> {
-        use std::borrow::Cow;
-        let Some(cmp) = self.cmp_c else {
-            if self.icef.is_some() {
+/// A validated index. The directory is checked in full, but a tile read
+/// never submits the compressed bytes of a neighbouring tile to a codec.
+pub(super) struct Directory {
+    codec: Stream,
+    units: Vec<CompressedUnit>,
+    per_tile: Option<usize>,
+}
+
+impl Directory {
+    pub(super) fn parse(
+        item: &PrimaryItem<'_>,
+        columns: u32,
+        rows: u32,
+        interleave: Interleave,
+    ) -> Result<Option<Self>> {
+        let Some(cmp) = item.cmp_c else {
+            if item.icef.is_some() {
                 return Err(Error::Missing("cmpC"));
             }
-            return Ok(Cow::Borrowed(&self.data));
+            return Ok(None);
         };
         let mut r = Reader(cmp);
         r.full(0, 0)?;
         let codec = match &r.fourcc()? {
-            b"zlib" => Compression::Zlib,
-            b"defl" => Compression::Deflate,
-            b"brot" => Compression::Brotli,
+            b"zlib" => Stream::Zlib,
+            b"defl" => Stream::Deflate,
+            b"brot" => Stream::Brotli,
             _ => return Err(Error::Unsupported("cmpC codec")),
-        }
-        .codec()
-        .1;
-        let units = match r.uint(1)? {
-            0 => Units::Image,
-            2 => Units::Tile,
-            3 => Units::Row,
-            _ => return Err(Error::Unsupported("cmpC units")),
         };
+        let kind = r.uint(1)?;
         r.end()?;
-        let (count, size) = units.sizes(l, self.width, self.height)?;
-        let range = if let Some(t) = tile {
-            let tiles = (l.columns * l.rows) as usize;
-            if t >= tiles || (units == Units::Image && tiles > 1) {
-                return Err(Error::Unsupported("no independently compressed tile"));
-            }
-            let per_tile = count / tiles;
-            t * per_tile..(t + 1) * per_tile
-        } else {
-            0..count
-        };
-        let mut r = Reader(self.icef.unwrap_or_default());
-        let mut fields = None;
-        if self.icef.is_some() {
+        if kind > 4 {
+            return Err(Error::Unsupported("cmpC units"));
+        }
+        let mut units = if let Some(bytes) = item.icef {
+            let mut r = Reader(bytes);
             r.full(0, 0)?;
-            let code = r.uint(1)?;
-            let offset = *([0, 2, 3, 4, 8].get(code >> 5).ok_or(BAD)?);
-            let len = *([1, 2, 3, 4, 8].get((code >> 2) & 7).ok_or(BAD)?);
-            if code & 3 != 0 {
-                return Err(BAD);
+            let units = super::boxes::read_units(&mut r)?;
+            r.end()?;
+            units
+        } else {
+            Vec::new()
+        };
+        let tiles = u64::from(columns) * u64::from(rows);
+        // ISO 23001-17 names rows and pixels but a planar stream may
+        // count a row of a single channel or a row of all channels.
+        // Only group units if contiguous tiles can partition them evenly.
+        let per_tile = match kind {
+            2 if item.icef.is_some() => {
+                if units.len() as u64 != tiles {
+                    return Err(Error::Invalid("icef unit count"));
+                }
+                Some(1)
             }
-            let n = r.uint(4)?;
-            if n == count {
-                fields = Some((offset, len))
-            } else if n != 0 || units != Units::Image {
+            3 | 4
+                if interleave != Interleave::TileComponent
+                    && !units.is_empty()
+                    && units.len() as u64 % tiles == 0 =>
+            {
+                Some(units.len() / tiles as usize)
+            }
+            _ => None,
+        };
+        if units.is_empty() {
+            if item.icef.is_some() && kind != 0 {
                 return Err(Error::Invalid("icef unit count"));
             }
-        } else if units != Units::Image {
-            return Err(Error::Missing("icef"));
+            units.push(CompressedUnit {
+                offset: 0,
+                size: item.data.len() as u64,
+            });
         }
-        let mut out = Vec::new();
-        let mut pos = 0usize;
-        for index in 0..count {
-            let len = if let Some((offset, width)) = fields {
-                if offset != 0 && r.uint(offset)? != pos {
-                    return Err(Error::Unsupported("non-contiguous icef offsets"));
-                }
-                r.uint(width)?
-            } else {
-                self.data.len()
-            };
-            let end = pos.checked_add(len).ok_or(Error::Limit)?;
-            let coded = self.data.get(pos..end).ok_or(Error::Truncated)?;
-            if coded.is_empty() {
+        let mut pos = 0;
+        for unit in &units {
+            if unit.offset != pos {
+                return Err(Error::Unsupported("non-contiguous icef offsets"));
+            }
+            if unit.size == 0 {
                 return Err(BAD);
             }
-            pos = end;
-            if !range.contains(&index) {
-                continue;
-            }
-            let decoded = codec.unpack(coded, size)?;
-            if decoded.len() != size {
-                return Err(Error::Invalid("compressed unit length"));
-            }
-            if range.len() == 1 {
-                out = decoded
-            } else {
-                out.try_reserve(size).map_err(|_| Error::Limit)?;
-                out.extend_from_slice(&decoded)
-            }
+            pos = pos.checked_add(unit.size).ok_or(Error::Limit)?;
         }
-        r.end()?;
-        if pos != self.data.len() {
+        if pos > item.data.len() as u64 {
+            return Err(Error::Truncated);
+        }
+        if pos != item.data.len() as u64 {
             return Err(Error::Invalid("icef trailing data"));
         }
-        Ok(Cow::Owned(out))
+        Ok(Some(Self {
+            codec,
+            units,
+            per_tile,
+        }))
+    }
+
+    pub(super) fn independent(&self) -> bool {
+        self.per_tile.is_some()
+    }
+
+    /// The expansion bound applies independently to each tile, or to the
+    /// entire item for units spanning several tiles. The input range callback
+    /// is invoked exactly once per selected unit, after validating the index.
+    pub(super) fn expand<'a>(
+        &self,
+        tile: Option<usize>,
+        packet: usize,
+        mut read: impl FnMut(Range<usize>) -> Result<&'a [u8]>,
+    ) -> Result<Vec<u8>> {
+        let stride = self.per_tile.unwrap_or(self.units.len());
+        let groups = self.units.len() / stride;
+        let size = packet / groups;
+        let units = if let Some(index) = tile {
+            if index >= groups {
+                return Err(Error::Invalid("uncompressed tile index"));
+            }
+            &self.units[index * stride..(index + 1) * stride]
+        } else {
+            &self.units[..]
+        };
+        let mut out = Vec::new();
+        if units.len() > 1 {
+            out.try_reserve_exact(size * (units.len() / stride))
+                .map_err(|_| Error::Limit)?;
+        }
+        for group in units.chunks_exact(stride) {
+            let end = out.len() + size;
+            for unit in group {
+                // Both endpoints were checked against item.data.len().
+                let data = read(unit.offset as usize..(unit.offset + unit.size) as usize)?;
+                let room = end - out.len();
+                // Allow a single sentinel byte to distinguish an overlong
+                // stream from a short stream without unbounded expansion.
+                let bytes = self.codec.unpack(data, room + 1)?;
+                if bytes.len() > room {
+                    return Err(Error::Invalid("compressed unit length"));
+                }
+                if units.len() == 1 {
+                    out = bytes;
+                } else {
+                    out.extend_from_slice(&bytes);
+                }
+            }
+            if out.len() != end {
+                return Err(Error::Truncated);
+            }
+        }
+        Ok(out)
     }
 }

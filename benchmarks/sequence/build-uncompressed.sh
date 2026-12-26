@@ -10,6 +10,7 @@ test -f "$src/tests/uncompressed_sequence_tiles.cc" || bash benchmarks/libheif/b
 b="$work/oracle"
 bash benchmarks/sequence/configure-decoders.sh "$src" "$b" -DENABLE_EXPERIMENTAL_FEATURES=ON
 mapfile -t suites < <(cmake --build "$b" --target help | sed -n 's/^\.\.\. \(uncompressed_[a-z0-9_]*\)$/\1/p')
+suites+=(component_descriptions pixel_data_types)
 cmake --build "$b" --parallel "${JOBS:-3}" --target "${suites[@]}"
 mkdir -p "$work/results"
 for name in "${suites[@]}"; do

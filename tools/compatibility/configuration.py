@@ -306,7 +306,7 @@ def p11_backend(fmt, direction, backend):
         return "P11.7 验证替代编码器、序列头与关键帧"
     return {
         "JPEG": "P11.2 验证图像项、mjpg 样本与单包输出上限",
-        "uncompressed": "P11.3 验证 unci、uncv、分量布局和分块",
+        "uncompressed": "P11.9 验证 unci、uncv、分量布局和分块",
         "JPEG2000": "P11.4 验证 JPEG 2000 图像项和分量",
         "HTJ2K": "P11.4 单独验证高吞吐量码流能力",
         "AVC": "P11.5 验证 AVC 配置和帧重排",
@@ -430,11 +430,11 @@ def codecs(data):
                                      " docs/j2k-interop.csv docs/j2k-encoding.csv docs/j2k-levels.csv")
                     if fmt == "uncompressed":
                         impl, check = "部分实现", "局部验证"
-                        note = "已接入。P11.3 内建 unci 和 uncv 分量读写，支持五种交错。"
-                        note += ("静图支持整图、图块和行压缩。缺逐块追加写入" if direction == "编码"
-                                 else "兼容奇数高度及分块随机读取。缺多 Y 交错和派生图")
+                        note = "已接入。P11.3 内建 unci 和 uncv 分量读写，支持五种交错。P11.9 "
+                        note += ("静图支持整图、图块、行及像素压缩和内存分块写入。缺增量写文件" if direction == "编码"
+                                 else "验证 Grid、单块、混合精度和 Bayer。缺多 Y 交错与复杂派生图")
                         evidence += (" crates/heif-core/src/uncompressed.rs crates/heif-core/src/uncompressed/file.rs"
-                                     " docs/uncompressed.zh-CN.md docs/uncompressed-interop.csv")
+                                     " docs/uncompressed.zh-CN.md docs/uncompressed-interop.csv docs/uncompressed-suites.csv")
                     if fmt == "JPEG":
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。"

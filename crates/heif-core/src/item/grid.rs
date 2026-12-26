@@ -337,6 +337,15 @@ impl<'a> ImageIndex<'a> {
         self.resolve_grid(id)
     }
 
+    pub(crate) fn uncompressed_grid(&self) -> Result<Grid<'a>> {
+        let id = self.primary_id();
+        let info = self.item(id).ok_or(Error::Missing("primary item"))?;
+        if &info.kind != b"grid" || info.protected || !info.is_top_level() {
+            return Err(Error::Unsupported("grid primary"));
+        }
+        self.read_grid(id, false, true)
+    }
+
     // The caller checks the selected role: a visible primary, or a typed
     // gain-map auxiliary. Both use exactly the same descriptor and tile checks.
     pub(super) fn resolve_grid(&self, id: u32) -> Result<Grid<'a>> {
@@ -348,6 +357,10 @@ impl<'a> ImageIndex<'a> {
     // extent budget and canvas descriptor for both planes. All tiles must
     // agree on whether colour is premultiplied.
     pub(super) fn grid_plane(&self, id: u32, tile_alpha: bool) -> Result<Grid<'a>> {
+        self.read_grid(id, tile_alpha, false)
+    }
+
+    fn read_grid(&self, id: u32, tile_alpha: bool, uncompressed: bool) -> Result<Grid<'a>> {
         let mut tiles = Vec::new();
         let mut primary = PrimaryItem::empty(id, *b"grid");
         let mut has_auxiliary = false;
@@ -358,7 +371,12 @@ impl<'a> ImageIndex<'a> {
                         return Err(Error::Limit);
                     }
                     let tile = self.item(edge.to).ok_or(Error::Missing("grid tile"))?;
-                    if tile.protected || !matches!(&tile.kind, b"hvc1" | b"av01") {
+                    let supported = if uncompressed {
+                        &tile.kind == b"unci"
+                    } else {
+                        matches!(&tile.kind, b"hvc1" | b"av01")
+                    };
+                    if tile.protected || !supported {
                         return Err(Error::Unsupported("grid tile"));
                     }
                     tiles.try_reserve(1).map_err(|_| Error::Limit)?;
@@ -543,7 +561,11 @@ impl<'a> ImageIndex<'a> {
             has_auxiliary,
             has_alpha,
         };
-        grid.tile_dimensions()?;
+        // The uncompressed reader checks coverage itself: libheif permits
+        // additional rows or columns entirely outside an unci canvas.
+        if !uncompressed {
+            grid.tile_dimensions()?;
+        }
         grid.display_dimensions()?;
         Ok(grid)
     }

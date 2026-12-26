@@ -6,9 +6,11 @@ use heif_core::Nclx;
 mod alpha;
 pub use alpha::{AlphaMode, Background, CompositeImage, CompositeMode, unpremultiply_sample};
 mod color;
+mod components;
 pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
 mod encode;
+mod uncompressed;
 pub use encode::{
     AlphaOptions, ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr,
     rgba_to_alpha, rgba_to_gbr, valid_ten, valid_twelve,

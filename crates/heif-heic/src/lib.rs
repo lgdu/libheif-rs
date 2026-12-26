@@ -80,6 +80,9 @@ pub use heif_core::{CttsVersion, GridTransform};
 #[path = "../../native/thumbnail.rs"]
 mod thumbnail;
 #[cfg(feature = "encode")]
+#[path = "../../native/unc_encode.rs"]
+mod unc_encode;
+#[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
     HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
@@ -106,6 +109,8 @@ pub use heif_pixels::{
 };
 #[cfg(feature = "encode")]
 pub use thumbnail::encode_with_thumbnail;
+#[cfg(feature = "encode")]
+pub use unc_encode::encode_uncompressed_yuv;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};

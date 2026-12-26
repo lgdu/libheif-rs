@@ -1160,7 +1160,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P11.4 JPEG 2000 与 HTJ2K](docs/jpeg2000.zh-CN.md)支持静图、动画和混合轨切换。[144 组编码](docs/j2k-encoding.csv)压缩数据与原版逐字节一致。默认解码使用 OpenJPEG。[互读表](docs/j2k-interop.csv)单列 FFmpeg 的可逆 HTJ2K 重建差异以及原版需拆帧验证的情况。
 
-[P11.3 非压缩静图与动画](docs/uncompressed.zh-CN.md)支持 `unci`、`uncv` 和原生多分量读写。[互读结果](docs/uncompressed-interop.csv)覆盖五种交错、Bayer 滤色阵列、分块压缩、变尺寸、循环与跳转。
+[P11.3 非压缩静图与动画](docs/uncompressed.zh-CN.md)支持 `unci`、`uncv` 和原生多分量读写。[互读结果](docs/uncompressed-interop.csv)覆盖五种交错、Bayer 滤色阵列、分块压缩、变尺寸、循环与跳转。[P11.9](docs/uncompressed-suites.csv) 补齐 34 个目标的 147 个上游根用例及 62 条分支。原版无损读回 [26 组 Rust 编码](docs/uncompressed-inputs.csv)，其中 4 组高位深大端 RGB 在原版编码时像素发生变化。
 
 [P11.2 JPEG 静图与动画](docs/jpeg.zh-CN.md)支持 libjpeg-turbo 编解码和 FFmpeg 解码。与原版核对灰度及彩色平面、帧时长、跨尺寸切换、HEVC 重排切换到 JPEG 和单包无输出上限。
 

@@ -25,7 +25,12 @@ impl Image {
     /// Apply an explicitly signalled generic compression method. Requires
     /// the compression feature. Units are independent streams.
     pub fn encode_compressed(&self, encoding: Compression, units: Units) -> Result<Vec<u8>> {
-        let (coded, props) = compression::pack(self, &self.encode_packet()?, encoding, units)?;
+        let raw = if units == Units::Tile {
+            self.encode_grouped()?
+        } else {
+            self.encode_packet()?
+        };
+        let (coded, props) = compression::pack(self, &raw, encoding, units)?;
         self.file(
             &coded,
             &props.0,
@@ -99,47 +104,118 @@ impl Image {
         Ok(w.0)
     }
     pub fn decode(data: &[u8]) -> Result<Self> {
+        Self::decode_with_byte_budget(data, usize::MAX)
+    }
+
+    /// Bound the combined sizes of the complete uncompressed sample (including
+    /// all row and tile padding) and the destination planes. The sample counts
+    /// even if borrowed. This does not account for input, metadata, allocator
+    /// overhead or codec scratch memory. The separate hard limits still apply.
+    pub fn decode_with_byte_budget(data: &[u8], max_bytes: usize) -> Result<Self> {
         let item = PrimaryItem::parse(data)?;
-        let layout = item.uncompressed_layout()?;
-        let mut image = layout.decode_packet(
-            item.width,
-            item.height,
-            &item.uncompressed_data(&layout, None)?,
-        )?;
-        image.color = item.color;
-        Ok(image)
+        item.decode_unc(None, max_bytes, |range| {
+            item.data.get(range).ok_or(Error::Truncated)
+        })
     }
 }
 
 impl PrimaryItem<'_> {
-    /// Decode a single tile without decoding its neighbours. Compressed
-    /// tiles must have their own streams. The entire unit directory is
-    /// checked even when only a subset of streams is expanded.
-    pub fn decode_uncompressed_tile(&self, col: u32, row: u32) -> Result<Image> {
-        let mut l = self.uncompressed_layout()?;
-        if col >= l.columns || row >= l.rows {
-            return Err(Error::Invalid("uncompressed tile index"));
-        }
-        let mut image = if self.cmp_c.is_some() {
-            let data = self.uncompressed_data(&l, Some((row * l.columns + col) as usize))?;
-            let (w, h) = (self.width / l.columns, self.height / l.rows);
-            l.columns = 1;
-            l.rows = 1;
-            l.decode_packet(w, h, &data)?
+    /// Number of independently addressable columns and rows. Where compressed
+    /// streams cross storage tiles the only readable tile is the full image.
+    /// This metadata query does not allocate tiles or promise that the
+    /// declared dimensions fit the decoder's resource limits.
+    pub fn uncompressed_tiling(&self) -> Result<(u32, u32)> {
+        let mut r = Reader(self.unc_config()?);
+        let (version, _) = r.full(1, 0)?;
+        let profile = r.fourcc()?;
+        let (cols, rows, interleave) = if version == 0 {
+            let c = boxes::Configuration::read(&mut r, profile)?;
+            (c.columns, c.rows, c.interleave)
         } else {
-            l.decode_tile(
-                self.width,
-                self.height,
-                &self.uncompressed_data(&l, None)?,
-                col,
-                row,
-            )?
+            (1, 1, Layout::short(profile)?.interleave)
+        };
+        r.end()?;
+        let index = compression::Directory::parse(self, cols, rows, interleave)?;
+        Ok(if index.as_ref().is_some_and(|d| !d.independent()) {
+            (1, 1)
+        } else {
+            (cols, rows)
+        })
+    }
+
+    /// Decode all planes of this untransformed, resolved unci item.
+    pub fn decode_uncompressed(&self) -> Result<Image> {
+        self.decode_unc(None, usize::MAX, |range| {
+            self.data.get(range).ok_or(Error::Truncated)
+        })
+    }
+
+    /// Decode one tile of the grid returned by [Self::uncompressed_tiling].
+    /// Validate the complete directory, even for independent tile reads.
+    pub fn decode_uncompressed_tile(&self, col: u32, row: u32) -> Result<Image> {
+        self.decode_unc(Some((col, row)), usize::MAX, |range| {
+            self.data.get(range).ok_or(Error::Truncated)
+        })
+    }
+
+    fn decode_unc<'a>(
+        &self,
+        tile: Option<(u32, u32)>,
+        budget: usize,
+        read: impl FnMut(std::ops::Range<usize>) -> Result<&'a [u8]>,
+    ) -> Result<Image> {
+        let mut layout = match self.uncompressed_layout() {
+            Ok(l) => l,
+            Err(err @ (Error::Limit | Error::Invalid(_))) if tile.is_some() => {
+                // An oversized storage layout can still advertise a single
+                // logical tile. Reject invalid coordinates before expansion.
+                let (cols, rows) = self.uncompressed_tiling()?;
+                if tile.is_some_and(|(x, y)| x >= cols || y >= rows) {
+                    return Err(Error::Invalid("uncompressed tile index"));
+                }
+                return Err(err);
+            }
+            Err(e) => return Err(e),
+        };
+        let index =
+            compression::Directory::parse(self, layout.columns, layout.rows, layout.interleave)?;
+        let whole = index.as_ref().is_some_and(|d| !d.independent());
+        if let Some((x, y)) = tile {
+            if x >= layout.columns || y >= layout.rows || (whole && (x, y) != (0, 0)) {
+                return Err(Error::Invalid("uncompressed tile index"));
+            }
+        }
+        let (mut w, mut h) = (self.width, self.height);
+        let packet = layout.packet_size(w, h)?;
+        if budget != usize::MAX
+            && layout.plane_bytes(w, h)? > budget.checked_sub(packet).ok_or(Error::Limit)?
+        {
+            return Err(Error::Limit);
+        }
+        let mut image = if let Some(dir) = index {
+            let n = tile.map(|(x, y)| (y * layout.columns + x) as usize);
+            let data = dir.expand(n, packet, read)?;
+            if !whole && tile.is_some() {
+                w /= layout.columns;
+                h /= layout.rows;
+                layout.columns = 1;
+                layout.rows = 1;
+            }
+            if whole {
+                layout.decode_packet(w, h, &data)?
+            } else {
+                layout.decode_grouped(w, h, &data)?
+            }
+        } else if let Some((x, y)) = tile {
+            layout.decode_tile(w, h, &self.data, x, y)?
+        } else {
+            layout.decode_packet(w, h, &self.data)?
         };
         image.color = self.color;
         Ok(image)
     }
 
-    pub fn uncompressed_layout(&self) -> Result<Layout> {
+    fn unc_config(&self) -> Result<&[u8]> {
         if &self.kind != b"unci"
             || self.has_transform
             || self.has_auxiliary
@@ -150,13 +226,11 @@ impl PrimaryItem<'_> {
         if self.hevc_config.is_some() || self.av1_config.is_some() {
             return Err(BAD);
         }
-        let layout = Layout::parse_properties(
-            self.cmpd,
-            self.unc_c.ok_or(Error::Missing("uncC"))?,
-            self.cpat,
-        )?;
-        layout.check()?;
-        Ok(layout)
+        self.unc_c.ok_or(Error::Missing("uncC"))
+    }
+
+    pub fn uncompressed_layout(&self) -> Result<Layout> {
+        Layout::parse_properties(self.cmpd, self.unc_config()?, self.cpat)
     }
 }
 
@@ -204,3 +278,7 @@ impl SequenceEncoder {
             .finish(SequenceConfig::Uncompressed(&self.layout), None)
     }
 }
+
+#[cfg(test)]
+#[path = "tiles_tests.rs"]
+mod tiles_tests;

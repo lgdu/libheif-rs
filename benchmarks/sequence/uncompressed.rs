@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod uncompressed_pixels;
 use heif_core::{
     SequenceConfig, SequenceDescriptions, SequencePlays, SequenceWriter, UncompressedTrack,
     uncompressed::{Component, Image, Interleave, Layout, SampleFormat, Sampling, SequenceEncoder},
@@ -172,6 +173,12 @@ fn check_tiles(
     for row in 0..l.rows {
         for col in 0..l.columns {
             let tile = decode(col, row)?;
+            assert_eq!(
+                (tile.width, tile.height),
+                (img.width / l.columns, img.height / l.rows)
+            );
+            assert_eq!(tile.layout.components, l.components);
+            assert_eq!(tile.layout.sampling, l.sampling);
             for (i, c) in l.components.iter().enumerate() {
                 let (w, h) = l.dimensions(i, tile.width, tile.height)?;
                 let row_bytes = w as usize * c.bytes();
@@ -208,7 +215,22 @@ fn main() -> Result<()> {
                     .eq([4, 5, 5, 6].map(|k| (k, 1.0f32.to_bits())))
             );
         }
-        check_tiles(&img, |col, row| item.decode_uncompressed_tile(col, row))?;
+        let name = std::path::Path::new(&args[2])
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("invalid name")?;
+        uncompressed_pixels::verify(name, &data, &img)?;
+        if name.starts_with("encode_") {
+            uncompressed_pixels::encode(name)?;
+        }
+        let grid = item.uncompressed_tiling()?;
+        assert!(grid.0 > 0 && grid.1 > 0);
+        if grid == (img.layout.columns, img.layout.rows) {
+            check_tiles(&img, |col, row| item.decode_uncompressed_tile(col, row))?;
+        } else {
+            assert_eq!(grid, (1, 1));
+            assert_eq!(img, item.decode_uncompressed_tile(0, 0)?);
+        }
         let bytes = img.encode()?;
         assert_eq!(img, Image::decode(&bytes)?);
         fs::write("repacked", bytes)?;

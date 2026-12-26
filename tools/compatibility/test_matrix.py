@@ -1541,14 +1541,32 @@ class MatrixTests(unittest.TestCase):
         for codec in ("brotli", "zlib", "deflate"):
             for unit in ("image", "tiles", "rows", "tiled-rows"):
                 self.assertEqual(hashes["compressed-" + codec + "-" + unit], hashes["still-rgb"])
-        cases = [r for r in self.tables["test-cases"] if "P11.3" in r.gap]
-        self.assertEqual(Counter(r.implementation for r in cases), {"已移植": 14, "部分移植": 57})
-        for r in cases:
-            self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
-            if r.implementation == "已移植":
-                self.assertEqual(r.verification, "已验证")
-                self.assertIn(r.group, {"uncompressed_encode_multicomponent",
-                                        "uncompressed_sequence_tiles", "uncompressed_sequence_odd_chroma"})
+        suites = read("suites")
+        names = {r["suite"] for r in upstream} | {"component_descriptions", "pixel_data_types"}
+        self.assertEqual(len(suites), 34)
+        self.assertEqual({r["suite"] for r in suites}, names)
+        self.assertEqual({r["libheif_1_23_7"] for r in suites}, {"passed"})
+        for field, count in (("catch_records", 193), ("assertions", 119513), ("reader_calls", 292),
+                             ("unique_inputs", 65), ("rgb_outputs", 5)):
+            self.assertEqual(sum(int(r[field]) for r in suites), count)
+        for r in suites:
+            for count, digest in (("reader_calls", "inputs_sha256"), ("rgb_outputs", "rgb_sha256")):
+                self.assertRegex(r[digest], r"^[0-9a-f]{64}$" if int(r[count]) else r"^$")
+        inputs = read("inputs")
+        self.assertEqual(len(inputs), 26)
+        self.assertEqual({r["file"] for r in inputs}, {r["file"] for r in rows if r["source"] == "upstream-encode"})
+        changed = {f"encode_rrggbb_{depth}_be.heif" for depth in (9, 10, 12, 13)}
+        for r in inputs:
+            self.assertEqual(r["libheif_output_sha256"], hashes[r["file"]])
+            self.assertEqual(r["input_sha256"] != r["libheif_output_sha256"], r["file"] in changed)
+            self.assertEqual(r["libheif_encode_vs_input"], "different" if r["file"] in changed else "exact")
+            self.assertEqual((r["rust_encode_vs_input"], r["libheif_reads_rust"]), ("exact", "exact"))
+        for table, count in (("test-targets", 34), ("test-cases", 147), ("test-details", 62)):
+            covered = [r for r in self.tables[table] if (r.name if table == "test-targets" else r.group) in names]
+            self.assertEqual(len(covered), count)
+            for r in covered:
+                self.assertEqual((r.implementation, r.verification), ("已移植", "已验证"))
+                self.assertIn("docs/uncompressed-suites.csv", r.evidence.split())
 
     def test_jpeg_interop_and_output_limits(self):
         def read(name):

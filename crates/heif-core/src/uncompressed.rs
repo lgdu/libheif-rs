@@ -9,7 +9,15 @@ use crate::{
     boxes::{Reader, Result},
     writer::Writer,
 };
+pub mod boxes;
+pub mod components;
 mod compression;
+mod convert;
+mod input;
+pub use input::RgbInput;
+mod grid;
+mod pixels;
+pub use grid::{GridOutput, GridReader};
 mod storage;
 pub use compression::{Compression, Units};
 mod file;
@@ -259,72 +267,19 @@ impl Layout {
             }
             return Self::short(profile);
         }
-        let mut d = Reader(cmpd.ok_or(Error::Missing("cmpd"))?);
-        let count = d.uint(4)?;
-        if !(1..=MAX_COMPONENTS).contains(&count) {
-            return Err(Error::Limit);
-        }
-        let mut definitions = Vec::with_capacity(count);
-        for _ in 0..count {
-            let kind = d.uint(2)? as u16;
-            let uri = if kind >= 0x8000 {
-                let n =
-                    d.0.iter()
-                        .take(MAX_URI + 1)
-                        .position(|&c| c == 0)
-                        .ok_or(BAD)?;
-                let s = std::str::from_utf8(d.take(n)?).map_err(|_| BAD)?;
-                d.take(1)?;
-                Some(s.to_owned())
-            } else {
-                None
-            };
-            definitions.push((kind, uri));
-        }
-        d.end()?;
-        let n = r.uint(4)?;
-        if !(1..=MAX_COMPONENTS).contains(&n) {
-            return Err(Error::Limit);
-        }
-        let mut components = Vec::with_capacity(n);
-        for _ in 0..n {
-            let (kind, uri) = definitions.get(r.uint(2)?).ok_or(BAD)?;
-            let depth = r.uint(1)? as u16 + 1;
-            let format = match r.uint(1)? {
-                0 => SampleFormat::Unsigned,
-                1 => SampleFormat::Float,
-                2 => SampleFormat::Complex,
-                3 => SampleFormat::Signed,
-                _ => return Err(BAD),
-            };
+        let definitions = boxes::definitions(cmpd.ok_or(Error::Missing("cmpd"))?)?;
+        let config = boxes::Configuration::read(&mut r, profile)?;
+        r.end()?;
+        let mut components = Vec::with_capacity(config.components.len());
+        for channel in config.components {
+            let def = definitions.get(usize::from(channel.index)).ok_or(BAD)?;
             components.push(Component {
-                kind: *kind,
-                uri: uri.clone(),
-                depth,
-                format,
-                align: r.uint(1)? as u8,
+                kind: def.kind,
+                uri: def.uri.clone(),
+                depth: channel.depth,
+                format: channel.format,
+                align: channel.align,
             });
-        }
-        let sampling = match r.uint(1)? {
-            0 => Sampling::Full,
-            1 => Sampling::Yuv422,
-            2 => Sampling::Yuv420,
-            3 => Sampling::Yuv411,
-            _ => return Err(BAD),
-        };
-        let interleave = match r.uint(1)? {
-            0 => Interleave::Component,
-            1 => Interleave::Pixel,
-            2 => Interleave::Mixed,
-            3 => Interleave::Row,
-            4 => Interleave::TileComponent,
-            5 => return Err(Error::Unsupported("multi-Y interleave")),
-            _ => return Err(BAD),
-        };
-        let block_size = r.uint(1)? as u8;
-        let f = r.uint(1)?;
-        if f & 7 != 0 {
-            return Err(BAD);
         }
         let pattern = if let Some(bytes) = cpat {
             let mut grid = Reader(bytes);
@@ -337,9 +292,9 @@ impl Layout {
             }
             let mut sites = Vec::with_capacity(n);
             for _ in 0..n {
-                let (kind, _) = definitions.get(grid.uint(4)?).ok_or(BAD)?;
+                let def = definitions.get(grid.uint(4)?).ok_or(BAD)?;
                 sites.push(Site {
-                    kind: *kind,
+                    kind: def.kind,
                     gain_bits: grid.uint(4)? as u32,
                 })
             }
@@ -352,31 +307,40 @@ impl Layout {
         } else {
             None
         };
-        let mut word = || r.uint(4).map(|v| v as u32);
         let layout = Self {
             pattern,
             components,
-            sampling,
-            interleave,
-            block_size,
-            little_endian: f & 128 != 0,
-            block_pad_lsb: f & 64 != 0,
-            block_little_endian: f & 32 != 0,
-            block_reversed: f & 16 != 0,
-            pad_unknown: f & 8 != 0,
-            pixel_size: word()?,
-            row_align: word()?,
-            tile_align: word()?,
-            columns: word()?.checked_add(1).ok_or(Error::Limit)?,
-            rows: word()?.checked_add(1).ok_or(Error::Limit)?,
+            sampling: config.sampling,
+            interleave: config.interleave,
+            block_size: config.block_size,
+            little_endian: config.little_endian,
+            block_pad_lsb: config.block_pad_lsb,
+            block_little_endian: config.block_little_endian,
+            block_reversed: config.block_reversed,
+            pad_unknown: config.pad_unknown,
+            pixel_size: config.pixel_size,
+            row_align: config.row_align,
+            tile_align: config.tile_align,
+            columns: config.columns,
+            rows: config.rows,
         };
-        r.end()?;
         layout.check()?;
         Ok(layout)
     }
     pub(crate) fn check(&self) -> Result<usize> {
         if self.components.is_empty() || self.columns == 0 || self.rows == 0 {
             return Err(BAD);
+        }
+        // A component-interleaved tile contains at least one aligned row
+        // per component. Reject impossible 64-bit sample sizes separately
+        // from the local resource limit, without enumerating the grid.
+        if self.interleave == Interleave::Component {
+            let rows = u128::from(self.row_align.max(1)) * self.components.len() as u128;
+            let align = u128::from(self.tile_align.max(1));
+            let minimum = rows.div_ceil(align) * align;
+            if minimum > u128::from(u64::MAX) / u128::from(self.columns) / u128::from(self.rows) {
+                return Err(BAD);
+            }
         }
         if self.components.len() > MAX_COMPONENTS
             || self.pixel_size > 256
@@ -461,11 +425,7 @@ impl Layout {
         let d = w.start(b"cmpd");
         w.u32((self.components.len() + colors.len()) as u32);
         for c in &self.components {
-            w.u16(c.kind);
-            if let Some(uri) = &c.uri {
-                w.0.extend_from_slice(uri.as_bytes());
-                w.0.push(0);
-            }
+            boxes::write_definition(w, c.kind, c.uri.as_deref());
         }
         for &color in &colors {
             w.u16(color)
@@ -473,32 +433,7 @@ impl Layout {
         w.end(d);
         let u = w.start(b"uncC");
         w.u32(0);
-        w.u32(0);
-        w.u32(self.components.len() as u32);
-        for (i, c) in self.components.iter().enumerate() {
-            w.u16(i as u16);
-            w.0.extend_from_slice(&[(c.depth - 1) as u8, c.format as u8, c.align])
-        }
-        let flags = (self.little_endian as u8) << 7
-            | (self.block_pad_lsb as u8) << 6
-            | (self.block_little_endian as u8) << 5
-            | (self.block_reversed as u8) << 4
-            | (self.pad_unknown as u8) << 3;
-        w.0.extend_from_slice(&[
-            self.sampling as u8,
-            self.interleave as u8,
-            self.block_size,
-            flags,
-        ]);
-        for n in [
-            self.pixel_size,
-            self.row_align,
-            self.tile_align,
-            self.columns - 1,
-            self.rows - 1,
-        ] {
-            w.u32(n)
-        }
+        boxes::Configuration::ordered(self, [0; 4]).write(w);
         w.end(u);
         if let Some(pattern) = &self.pattern {
             let pos = w.start(b"cpat");

@@ -115,6 +115,9 @@ mod stages;
 #[path = "../../native/transform.rs"]
 mod transform;
 #[cfg(feature = "encode")]
+#[path = "../../native/unc_encode.rs"]
+mod unc_encode;
+#[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
     IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
@@ -152,6 +155,8 @@ pub use rgba::{
     decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
     with_decoded_alpha_planes_with_threads,
 };
+#[cfg(feature = "encode")]
+pub use unc_encode::encode_uncompressed_yuv;
 
 pub use heif_pixels::{
     ChromaFilter, Format, Image, MAX_PIXELS, PixelError, PlanarImage, PlanarInfo, PlaneView,

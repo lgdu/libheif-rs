@@ -137,10 +137,20 @@ def cross_read(work, directory):
     groups = [
         ('upstream-data', sorted([*data.glob('uncompressed_*.heif'), *data.glob('rgb_generic*.heif')]), 85),
         ('upstream-encode', sorted(tests.glob('encode_*.heif')), 26),
-        ('upstream-components', sorted((tests / 'libheif_test_output').glob('*.heif')), 17),
+        (
+            'upstream-components',
+            sorted(
+                p for p in (tests / 'libheif_test_output').glob('*.heif') if p.name != 'cpat_rggb.heif'
+            ),
+            17,
+        ),
         ('libheif', native, 4),
         ('rust', rust, 50),
     ]
+    # Unlike a round-trip of decoded pixels, these charts start with bytes
+    # independently regenerated from uncompressed_encode.cc.
+    differences = {f'encode_rrggbb_{depth}_be.heif' for depth in (9, 10, 12, 13)}
+    inputs = []
     hashes = {}
     rows = []
     for source, files, count in groups:
@@ -153,6 +163,23 @@ def cross_read(work, directory):
             if not movie:
                 require(
                     buf == reference(directory / 'repacked', False), name + ' repacked component mismatch'
+                )
+            if source == 'upstream-encode':
+                expected = (directory / 'input-pixels').read_bytes()
+                require(
+                    expected == reference(directory / 'independent', False),
+                    name + ' original decoder reading independent Rust encode',
+                )
+                require((expected != buf) == (name in differences), name + ' original encode changed')
+                inputs.append(
+                    (
+                        name,
+                        sha256(expected).hexdigest(),
+                        sha256(buf).hexdigest(),
+                        'exact' if expected == buf else 'different',
+                        'exact',
+                        'exact',
+                    )
                 )
             pictures = list(frames(buf))
             seeks = int((directory / 'seeks').read_text()) if movie else 0
@@ -183,7 +210,7 @@ def cross_read(work, directory):
             require(hashes[prefix + label] == hashes[prefix + 'ref'], prefix + label)
     for kind in ('rgb', 'rgba'):
         require(hashes['still-short-' + kind] == hashes['still-' + kind], 'uncC v1 ' + kind)
-    return rows
+    return rows, inputs
 
 
 def main():
@@ -194,7 +221,14 @@ def main():
     work = args.work.resolve()
     suites(work, args.check)
     with TemporaryDirectory(dir=work) as tmp:
-        rows = cross_read(work, Path(tmp))
+        rows, inputs = cross_read(work, Path(tmp))
+    save(
+        work,
+        'uncompressed-inputs',
+        'file input_sha256 libheif_output_sha256 libheif_encode_vs_input rust_encode_vs_input libheif_reads_rust',
+        inputs,
+        args.check,
+    )
     save(
         work,
         'uncompressed-interop',
