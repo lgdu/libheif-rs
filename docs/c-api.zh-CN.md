@@ -1,6 +1,8 @@
 # P12　libheif C ABI、插件与语言绑定
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **466 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。[P12.8](#p128-区域操作显示属性和容器品牌)增加裁剪、提取、静态 HDR 与品牌配置。P12.9 至 P12.12 补充动画、注释、非压缩图像、插件和语言绑定。导出表已齐，仍有部分行为和平台未经验证。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 与 ARM64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **466 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。[P12.8](#p128-区域操作显示属性和容器品牌)增加裁剪、提取、静态 HDR 与品牌配置。P12.9 至 P12.12 补充动画、注释、非压缩图像、插件和语言绑定。导出表已齐，仍有部分行为和平台未经验证。请把试验库放在独立目录，避免覆盖系统安装。
+
+[P13 原生 Linux 验收](release.zh-CN.md)给出了两种架构的实测范围、浮点舍入约定及可选插件开关。以下 P12 表格保留原测环境。
 
 ## 构建并运行
 
@@ -13,7 +15,7 @@ install -m755 target/release/libheif.so target/c-api/rust/libheif.so.1
 ln -sfn libheif.so.1 target/c-api/rust/libheif.so
 ```
 
-双库对照还需要 Linux x86-64、GCC、binutils、CMake、OpenSSL 开发包、Python 3.10+、[固定的 libclang](../tools/compatibility/requirements.txt) 和 [原版构建依赖](../benchmarks/libheif/build.sh)。在仓库根目录运行以下命令。`check.sh` 会自行构建 Rust 库并设置文件名。
+双库对照还需要 Linux x86-64 或 ARM64、GCC、binutils、CMake、OpenSSL 开发包、Python 3.10+、[固定的 libclang](../tools/compatibility/requirements.txt) 和 [原版构建依赖](../benchmarks/libheif/build.sh)。在仓库根目录运行以下命令。`check.sh` 会自行构建 Rust 库并设置文件名。
 
 ```sh
 bash benchmarks/libheif/build.sh
@@ -319,9 +321,9 @@ C 接口按原版规则报告重复次数。无编辑列表时为 1，无法按�
 
 ## P12.11 动态插件
 
-[插件客户端](../benchmarks/c-api/plugins.c)检查静态注册、版本、解码回调、文件与目录加载、描述符、质量设置及释放。`LIBHEIF_PLUGIN_PATH` 按 Unix 规则使用冒号分隔。对照未设置、空值、双目录和空路径项。路径查询和显式加载分开，初始化时不会自动扫描。仅显式加载可信插件。原版和 Rust 都使用同一组原版头文件编译的插件，测试客户端将独立的动态库引用保留到库完成清理，避免原版清理时回调已卸载的代码。
+[插件客户端](../benchmarks/c-api/plugins.c)检查静态注册、版本、解码回调、文件与目录加载、描述符、质量设置及释放。`LIBHEIF_PLUGIN_PATH` 按 Unix 规则使用冒号分隔。对照未设置、空值、双目录和空路径项。默认仅显式加载可信插件。[P13 可选构建](release.zh-CN.md)支持自动扫描，启用前请确认所有目录可信。原版和 Rust 都使用同一组原版头文件编译的插件，测试客户端将独立的动态库引用保留到库完成清理，避免原版清理时回调已卸载的代码。
 
-[原版 libaom 插件对照](c-plugins.csv)从 v1.23.7 的插件源码构建。客户端按描述符地址识别新加载的编码器，解码时指定 `aom`。`extra` 为启用插件的原版。两份 AVIF 各 984 字节，四种写读组合得到相同的可见 YUV SHA-256。两个容器文件的字节内容有差异。其他第三方插件、自动发现、转换到非原生像素布局、动态序列编码及跨平台卸载顺序仍需验证。
+[原版 libaom 插件对照](c-plugins.csv)从 v1.23.7 的插件源码构建。客户端按描述符地址识别新加载的编码器，解码时指定 `aom`。`extra` 为启用插件的原版。两份 AVIF 各 984 字节，四种写读组合得到相同的可见 YUV SHA-256。两个容器文件的字节内容有差异。其他第三方插件、转换到非原生像素布局、动态序列编码及跨平台卸载顺序仍需验证。
 
 ## P12.12 C++、Go 与 JavaScript
 

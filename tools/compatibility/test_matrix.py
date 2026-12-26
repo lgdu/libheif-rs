@@ -311,6 +311,26 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sum(int(r["tile_decodes"]) for r in links), 148)
         self.assertEqual(sum(int(r["background_decodes"]) for r in links), 64)
 
+    def test_p13_native_coverage(self):
+        features = {r.name: r for r in self.tables["features"]}
+        self.assertIn("ARM64", features["公开 C ABI"].gap)
+        self.assertIn("plugin-discovery", features["动态插件"].gap)
+        config = {(r.group, r.name): r for r in self.tables["config"]}
+        for source, option in (("CMakeLists.txt", "PLUGIN_DIRECTORY"),
+                               ("CMakeLists.txt", "ENABLE_PLUGIN_LOADING"),
+                               ("plugins_unix.cc", "LIBHEIF_PLUGIN_PATH")):
+            row = config[source, option]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/c-discovery.csv", row.evidence.split())
+        self.assertEqual(config["plugins_windows.cc", "LIBHEIF_PLUGIN_PATH"].implementation, "未实现")
+        with (ROOT / "docs/p13-conditional.csv").open() as stream:
+            cases = list(csv.DictReader(stream))
+        self.assertEqual(len({(r["crate"], r["harness"], r["test"]) for r in cases}), 64)
+        self.assertEqual(Counter(r["group"] for r in cases), {
+            "pinned": 24, "fixtures": 29, "parameters": 6, "av1": 1,
+            "eight-heic": 1, "eight-avif": 1, "avx2": 2})
+        self.assertEqual({r["result"] for r in cases}, {"ok"})
+
     def test_p12_c_layout_inventory(self):
         layout = self.c_results("abi-layout")
         self.assertEqual(Counter(r["kind"] for r in layout), {

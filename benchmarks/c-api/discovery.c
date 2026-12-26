@@ -83,6 +83,17 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 8; ++i) assert(!pthread_join(threads[i], NULL));
     assert(!pthread_barrier_destroy(&ready));
     initialize();
+  } else if (!strcmp(mode, "configured")) {
+    // The Rust build embeds this test directory as its default.
+    assert(!unsetenv("LIBHEIF_PLUGIN_PATH"));
+    const char *const *dirs = heif_get_plugin_directories();
+    assert(dirs && !strcmp(dirs[0], second) && !dirs[1]);
+    heif_free_plugin_directories(dirs);
+    initialize();
+    assert(count_aom() == 1);
+    heif_deinit();
+    free(path);
+    return 0;
   } else if (!strcmp(mode, "rollback")) {
     // A failed automatic scan must not leak a reference or undo a prior explicit load.
     const heif_plugin_info *plugin = NULL;

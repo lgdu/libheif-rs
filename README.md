@@ -17,8 +17,8 @@ Linux machines. The baseline is **[libheif 1.23.7](https://github.com/strukturag
 <!-- heic-highlight:start -->
 **Six tiled images, two CPUs** · libheif-rs + [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)
 
-- **ARM64** · 3.48× as fast, 35.4% lower peak RSS
-- **x86-64** · 3.45× as fast, 32.5% lower peak RSS
+- **ARM64** · 3.50× as fast, 35.1% lower peak RSS
+- **x86-64** · 3.43× as fast, 32.4% lower peak RSS
 <!-- heic-highlight:end -->
 
 The chart shows the two iPhone photos in that group. The middle bar keeps
@@ -37,15 +37,15 @@ Above 1× is faster. Below 1× is slower. Negative percentages mean less memory.
 <!-- heic-rgb8:start -->
 | Linux host | CPUs | Inputs | libheif-rs + libde265 | libheif-rs + libde265-rs |
 |---|---:|---|---:|---:|
-| ARM64 | 1 | 2 single images | 1.57× · −20.4% | **2.90× · −41.1%** |
-| ARM64 | 1 | 6 grids | 1.21× · −30.6% | **3.26× · −35.8%** |
-| ARM64 | 2 | 6 grids | 1.43× · −29.8% | **3.48× · −35.4%** |
-| x86-64 | 1 | 2 single images | 1.90× · −16.9% | **2.64× · −32.4%** |
-| x86-64 | 1 | 6 grids | 1.39× · −29.3% | **3.01× · −33.8%** |
-| x86-64 | 2 | 6 grids | 1.71× · −27.7% | **3.45× · −32.5%** |
+| ARM64 | 1 | 2 single images | 1.58× · −18.4% | **2.91× · −39.1%** |
+| ARM64 | 1 | 6 grids | 1.22× · −30.3% | **3.27× · −35.4%** |
+| ARM64 | 2 | 6 grids | 1.44× · −29.6% | **3.50× · −35.1%** |
+| x86-64 | 1 | 2 single images | 1.88× · −16.5% | **2.55× · −32.5%** |
+| x86-64 | 1 | 6 grids | 1.39× · −29.2% | **2.99× · −33.5%** |
+| x86-64 | 2 | 6 grids | 1.71× · −27.7% | **3.43× · −32.4%** |
 
 With libde265-rs, we met both targets (at least 2× speedup and 30% lower peak RSS)
-in **14 of 14 cases** on ARM64 and **14 of 14 cases** on x86-64. Each file counts once per CPU budget.
+in **14 of 14 cases** on ARM64 and **13 of 14 cases** on x86-64. Each file counts once per CPU budget.
 <!-- heic-rgb8:end -->
 
 We tested six tiled images on one and two logical CPUs and two untiled images on one
@@ -68,9 +68,10 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
 The crates are unpublished and implement a subset of the upstream behavior.
-On Linux x86-64, [`heif-capi`](docs/c-api.zh-CN.md) exports all 466 public symbols
+On Linux x86-64 and ARM64, [`heif-capi`](docs/c-api.zh-CN.md) exports all 466 public symbols
 of the libheif 1.23.7 reference build. [Behavioral coverage](docs/compatibility/api.csv)
-remains partial for 369 entries. C clients can read HEIC
+remains partial for 369 entries. The [P13 native checks](docs/release.zh-CN.md)
+cover both Linux targets and an opt-in `plugin-discovery` build. C clients can read HEIC
 and AVIF files, memory buffers or [callback streams](docs/c-stream.csv). Outputs include native YUV and monochrome
 planes with 8, 10 or 12 significant bits, RGB8/RGBA8, and big- or little-endian
 RGB(A) words. The [357-file comparison](docs/c-planes.csv) uses one C binary
@@ -1154,13 +1155,13 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [C 和 C++ 客户端对照](docs/c-catalog.csv)覆盖缩略图、辅助图、深度图、Grid、ICC/NCLX、属性与元数据枚举。[增益图测试](docs/c-gain-cases.csv)通过项目引用分别解码底图和增益图。
 
-[静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 下已导出 466 / 466 个公开符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。[动画对照](docs/c-sequences-public.csv)逐帧核对 24 帧 HEIC 和 95 帧 AVIF。[插件互读](docs/c-plugins.csv)覆盖原版 libaom 插件。仍有 369 项属于部分实现，请勿全局替换系统库。
+[静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 与 ARM64 均已导出 466 / 466 个公开符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。[动画对照](docs/c-sequences-public.csv)逐帧核对 24 帧 HEIC 和 95 帧 AVIF。[插件互读](docs/c-plugins.csv)覆盖原版 libaom 插件。仍有 369 项属于部分实现，请勿全局替换系统库。
 
 <!-- heic-zh:start -->
 **6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2
 
-- **ARM64** 速度为基线的 3.48 倍，峰值 RSS 下降 35.4%。
-- **x86-64** 速度为基线的 3.45 倍，峰值 RSS 下降 32.5%。
+- **ARM64** 速度为基线的 3.50 倍，峰值 RSS 下降 35.1%。
+- **x86-64** 速度为基线的 3.43 倍，峰值 RSS 下降 32.4%。
 <!-- heic-zh:end -->
 
 [HEIC 解码实测](#heic-decode-performance)以 libheif 1.23.7 + libde265 1.1.3 为基线，分别比较保留原版解码器和换用 libde265-rs 的效果。计时从内存中的完整文件开始，到 RGB8 主图可用为止。峰值 RSS 包含输入、解码器与完整输出。各组汇总取逐图比值的几何平均。

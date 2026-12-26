@@ -95,8 +95,8 @@ def profile_table(scores, profile):
     return '\n'.join(lines)
 
 
-def read_table():
-    with CSV.open(newline='', encoding='utf-8') as f:
+def read_table(source=CSV):
+    with source.open(newline='', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         require(reader.fieldnames == FIELDS, 'unexpected benchmark columns')
         rows = list(reader)
@@ -287,7 +287,9 @@ def rendered():
     src = section(full.read_text(encoding='utf-8'), 'targets', targets(rows))
     yield full, section(src, 'rgb8', details(rows))
     report = ROOT/'docs/heic-rgb8-x86.zh-CN.md'
-    yield report, section(report.read_text(encoding='utf-8'), 'profile', profile_table(rows, read_profile()))
+    # The isolated profile uses its own baseline from the instrumented run.
+    historical = read_table(HERE/'rgb8-1e2ddeb.csv')
+    yield report, section(report.read_text(encoding='utf-8'), 'profile', profile_table(historical, read_profile()))
     for mobile, prefix in [(False, 'rgb8'), (True, 'rgb8-mobile')]:
         for dark in (False, True):
             yield HERE/(prefix+('-dark' if dark else '')+'.svg'), chart(rows, dark, mobile)

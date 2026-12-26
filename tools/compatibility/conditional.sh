@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Replay the Linux x86-64 all-feature Rust inventory, including ignored tests.
+# The optional reference builds are external inputs, see docs/release.zh-CN.md.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $(uname -sm) == "Linux x86_64" ]] && grep -qw avx2 /proc/cpuinfo || {
+  echo "This inventory includes two AVX2-only probes" >&2; exit 2;
+}
+for var in LIBHEIF_TESTS UNC_FIXTURES P1110_FIXTURES J2K_WORK AVC_WORK J2K_REFERENCE \
+    J2K_EXTENDED_REFERENCE VVC_REFERENCE AV1_PARAMETERS_REFERENCE AV1_REFERENCE_LIB \
+    HEIC_WASM EIGHT_BIT_LIBS; do
+    [[ -n ${!var:-} ]] || { echo "Missing $var" >&2; exit 2; }
+done
+prefix=$(realpath "${LIBHEIF_PREFIX:-target/libheif-bench/install}")
+root=$(realpath -m "${CONDITIONAL_WORK:-target/conditional}")
+mkdir -p "$root"
+work=$(mktemp -d "$root/run.XXXXXXXX")
+echo "Conditional logs: $work"
+export P1110_OUTPUT="$work/images" HEIF_APPLE_FIXTURE_DIR="$work/apple" X264_PARAMETER_CSV="$work/x264.csv"
+mkdir "$P1110_OUTPUT" "$HEIF_APPLE_FIXTURE_DIR"
+export HEIF_CORPUS="${HEIF_CORPUS:-$PWD/target/avif-iso/official/av1-avif/testFiles/Link-U}"
+base_libs="${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+all=(cargo test --workspace --all-features --locked --offline)
+run() {
+    local group=$1
+    shift
+    echo "Running $group"
+    "$@" > "$work/$group.log" 2> "$work/$group.err" || {
+        tail -n 24 "$work/$group.err" >&2
+        tail -n 32 "$work/$group.log" >&2
+        return 1
+    }
+}
+LD_LIBRARY_PATH="$prefix/lib$base_libs" run workspace "${all[@]}"
+LD_LIBRARY_PATH="$prefix/lib$base_libs" run pinned "${all[@]}" -- --ignored libheif
+LD_LIBRARY_PATH="$prefix/lib$base_libs" run fixtures "${all[@]}" -- --ignored upstream_unc upstream_p1110 local_file_types
+run parameters "${all[@]}" -- --ignored upstream_p1111 export_apple_fixtures wasm_bridge --test-threads=1
+cmp docs/x264-parameters.csv "$X264_PARAMETER_CSV"
+LD_LIBRARY_PATH="$AV1_REFERENCE_LIB$base_libs" run av1 cargo test --locked --offline -p heif-avif \
+    --all-features --test parameters -- --ignored upstream_av1_parameter_encodes
+for codec in heic avif; do
+    LD_LIBRARY_PATH="$EIGHT_BIT_LIBS$base_libs" run "eight-$codec" cargo test --locked --offline \
+        -p "heif-$codec" --all-features --test encode -- --ignored eight_bit_only_backend
+done
+run avx2 cargo test --release -p heif-heic -p heif-avif --lib --features bench \
+    --locked --offline -- --ignored matrix_stages
+python3 tools/compatibility/conditional.py "$work"

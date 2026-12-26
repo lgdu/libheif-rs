@@ -1,6 +1,6 @@
 # x86-64 HEIC 解码耗时分析
 
-[双平台正式基准](../benchmarks/heic-public/README.md) · [逐图耗时与峰值 RSS](../benchmarks/heic-public/rgb8.csv) · [单核分段计时](../benchmarks/heic-public/rgb8-x86.csv)
+[双平台正式基准](../benchmarks/heic-public/README.md) · [本轮逐图耗时与峰值 RSS](../benchmarks/heic-public/rgb8-1e2ddeb.csv) · [单核分段计时](../benchmarks/heic-public/rgb8-x86.csv)
 
 ## 结论
 

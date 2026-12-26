@@ -71,3 +71,26 @@ jobs:
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
             target/c-api/capi.txt
+
+  reconcile:
+    name: Verify both public panels
+    if: inputs.public_samples
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: reports-*
+          path: target/reports
+      - name: Reject missing, duplicate or incompatible observations
+        run: python3 benchmarks/c-api/release_report.py target/reports --output target/summary
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
+        with:
+          name: linux-summary
+          if-no-files-found: error
+          retention-days: 10
+          path: target/summary/p13-*.csv

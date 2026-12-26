@@ -10,8 +10,8 @@ and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate que
 | Name in the tables | Container, scheduling and pixels | HEVC decoder |
 |---|---|---|
 | Baseline | [libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) | [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3) |
-| Same codec | [libheif-rs 1e2ddeb](https://github.com/lgdu/libheif-rs/tree/1e2ddeb67ab1e6cba21118758a2050f8caa21a93) | libde265 1.1.3 |
-| Rust codec | libheif-rs 1e2ddeb | [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) |
+| Same codec | [libheif-rs 5e09f76](https://github.com/lgdu/libheif-rs/tree/5e09f76fa30a2f3c2d0bcc9c40fc479d10a29a8b) | libde265 1.1.3 |
+| Rust codec | libheif-rs 5e09f76 | [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) |
 
 Both Rust columns use the same executable. The driver checks which shared objects
 the dynamic loader resolves before and after the run. The middle comparison isolates
@@ -21,7 +21,7 @@ and CPU budget**.
 
 ## Machines and release verification
 
-Both self-hosted Linux machines ran the same benchmark on 2026-12-24. Each
+Both self-hosted Linux machines ran the same benchmark on 2026-12-26. Each
 process inherited an affinity mask covering either the first listed CPU or both.
 
 | Host | CPU | Logical CPU IDs | Linux | G++ | rustc |
@@ -104,17 +104,20 @@ Single-CPU and two-CPU rows overlap because both include the six grids.
 |---|---:|---|---:|---:|---:|---:|
 | ARM64 | 1 | Same codec | 8 | 0 | 4 | 0 |
 | ARM64 | 1 | Rust codec | 8 | 8 | 8 | 8 |
-| ARM64 | 2 | Same codec | 6 | 0 | 4 | 0 |
+| ARM64 | 2 | Same codec | 6 | 1 | 4 | 0 |
 | ARM64 | 2 | Rust codec | 6 | 6 | 6 | 6 |
 | x86-64 | 1 | Same codec | 8 | 1 | 4 | 0 |
 | x86-64 | 1 | Rust codec | 8 | 8 | 8 | 8 |
 | x86-64 | 2 | Same codec | 6 | 1 | 3 | 0 |
-| x86-64 | 2 | Rust codec | 6 | 6 | 6 | 6 |
+| x86-64 | 2 | Rust codec | 6 | 6 | 5 | 5 |
 <!-- heic-targets:end -->
 
-The Rust codec combination met both thresholds in all 28 cases. With upstream
-libde265, no case met both. The smallest memory margin was on x86-64 with
-two CPUs for `checker-1024`, where the Rust combination saved 30.5%.
+The Rust codec combination met both thresholds in 27 of 28 cases. On two
+x86-64 CPUs, `checker-1024` reached 3.02× speed, with peak RSS of 9,072 KiB
+against 12,852 KiB upstream, a 29.4% reduction. The
+[previous run](rgb8-1e2ddeb.csv) saved 30.5% on this case. With upstream
+libde265, no case met both. See the [P13 release checks](../../docs/release.zh-CN.md)
+for separate results using the C ABI.
 
 The [earlier iPhone measurements](../../docs/iphone-heic.zh-CN.md) used a
 different machine, sample set, Rust toolchain and parallel CPU budget.
@@ -137,52 +140,54 @@ depth were pixel-exact. These inputs do not all have timing measurements.
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| flat-64 | 0.496 / 5.73 | 0.254 / 4.54 | 1.95× | −20.9% | 0.169 / 3.29 | 2.93× | −42.7% |
-| gradient-512 | 7.667 / 7.07 | 6.102 / 5.66 | 1.26× | −20.0% | 2.678 / 4.29 | 2.86× | −39.4% |
-| checker-1024 | 14.121 / 11.10 | 9.260 / 8.27 | 1.52× | −25.5% | 4.454 / 6.55 | 3.17× | −41.0% |
-| photo-2048 | 79.918 / 19.93 | 64.769 / 14.36 | 1.23× | −27.9% | 31.662 / 12.62 | 2.52× | −36.7% |
-| grid-12mp | 319.754 / 59.68 | 259.422 / 40.98 | 1.23× | −31.3% | 89.507 / 39.25 | 3.57× | −34.2% |
-| grid-48mp | 2248.253 / 227.23 | 1990.917 / 150.75 | 1.13× | −33.7% | 696.247 / 149.04 | 3.23× | −34.4% |
-| iPhone 24 MP | 1171.373 / 117.09 | 1056.811 / 79.06 | 1.11× | −32.5% | 338.337 / 76.82 | 3.46× | −34.4% |
-| iPhone 48 MP | 2509.809 / 226.13 | 2269.280 / 152.60 | 1.11× | −32.5% | 670.773 / 149.87 | 3.74× | −33.7% |
+| flat-64 | 0.467 / 5.73 | 0.234 / 4.66 | 1.99× | −18.7% | 0.159 / 3.41 | 2.95× | −40.5% |
+| gradient-512 | 7.457 / 7.07 | 5.960 / 5.79 | 1.25× | −18.1% | 2.591 / 4.41 | 2.88× | −37.6% |
+| checker-1024 | 13.945 / 11.11 | 9.074 / 8.40 | 1.54× | −24.4% | 4.273 / 6.69 | 3.26× | −39.8% |
+| photo-2048 | 79.078 / 19.93 | 63.972 / 14.49 | 1.24× | −27.3% | 31.550 / 12.75 | 2.51× | −36.0% |
+| grid-12mp | 320.024 / 59.68 | 258.316 / 41.10 | 1.24× | −31.1% | 89.326 / 39.39 | 3.58× | −34.0% |
+| grid-48mp | 2239.906 / 227.23 | 1986.852 / 150.90 | 1.13× | −33.6% | 692.425 / 149.19 | 3.23× | −34.3% |
+| iPhone 24 MP | 1173.810 / 117.09 | 1057.996 / 79.20 | 1.11× | −32.4% | 338.273 / 77.04 | 3.47× | −34.2% |
+| iPhone 48 MP | 2516.555 / 226.13 | 2276.196 / 152.73 | 1.11× | −32.5% | 673.166 / 150.01 | 3.74× | −33.7% |
 
 ### ARM64 on 2 CPUs
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| checker-1024 | 11.456 / 11.42 | 5.806 / 8.97 | 1.97× | −21.5% | 3.410 / 7.16 | 3.36× | −37.3% |
-| photo-2048 | 52.922 / 21.21 | 34.706 / 15.27 | 1.52× | −28.0% | 18.648 / 13.22 | 2.84× | −37.7% |
-| grid-12mp | 209.104 / 60.64 | 138.100 / 41.86 | 1.51× | −31.0% | 54.014 / 39.89 | 3.87× | −34.2% |
-| grid-48mp | 1327.382 / 228.79 | 1041.491 / 151.80 | 1.27× | −33.6% | 386.292 / 149.66 | 3.44× | −34.6% |
-| iPhone 24 MP | 685.229 / 120.07 | 555.560 / 81.04 | 1.23× | −32.5% | 188.025 / 77.96 | 3.64× | −35.1% |
-| iPhone 48 MP | 1431.702 / 227.88 | 1180.807 / 155.95 | 1.21× | −31.6% | 372.066 / 151.57 | 3.85× | −33.5% |
+| checker-1024 | 11.143 / 11.45 | 5.391 / 9.09 | 2.07× | −20.5% | 3.185 / 7.29 | 3.50× | −36.3% |
+| photo-2048 | 51.956 / 21.40 | 33.884 / 15.31 | 1.53× | −28.5% | 18.392 / 13.35 | 2.82× | −37.6% |
+| grid-12mp | 206.109 / 60.44 | 136.188 / 42.00 | 1.51× | −30.5% | 52.817 / 40.03 | 3.90× | −33.8% |
+| grid-48mp | 1310.332 / 228.77 | 1028.705 / 151.97 | 1.27× | −33.6% | 381.770 / 149.87 | 3.43× | −34.5% |
+| iPhone 24 MP | 676.616 / 120.09 | 553.105 / 81.30 | 1.22× | −32.3% | 187.772 / 78.09 | 3.60× | −35.0% |
+| iPhone 48 MP | 1425.684 / 228.24 | 1184.071 / 156.11 | 1.20× | −31.6% | 368.942 / 151.71 | 3.86× | −33.5% |
 
 ### x86-64 on 1 CPU
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| flat-64 | 0.442 / 7.22 | 0.186 / 6.17 | 2.37× | −14.5% | 0.152 / 4.79 | 2.92× | −33.7% |
-| gradient-512 | 3.107 / 8.32 | 2.043 / 6.73 | 1.52× | −19.2% | 1.305 / 5.73 | 2.38× | −31.1% |
-| checker-1024 | 8.890 / 12.37 | 4.811 / 9.77 | 1.85× | −21.0% | 2.674 / 8.10 | 3.32× | −34.5% |
-| photo-2048 | 36.171 / 21.24 | 25.034 / 15.83 | 1.44× | −25.5% | 14.338 / 14.14 | 2.52× | −33.4% |
-| grid-12mp | 185.153 / 61.17 | 130.999 / 42.36 | 1.41× | −30.7% | 46.561 / 40.85 | 3.98× | −33.2% |
-| grid-48mp | 1341.925 / 228.71 | 1121.302 / 152.24 | 1.20× | −33.4% | 454.978 / 150.55 | 2.95× | −34.2% |
-| iPhone 24 MP | 489.858 / 118.55 | 392.912 / 80.55 | 1.25× | −32.1% | 180.877 / 78.41 | 2.71× | −33.9% |
-| iPhone 48 MP | 996.314 / 227.52 | 766.445 / 154.02 | 1.30× | −32.3% | 357.765 / 151.34 | 2.78× | −33.5% |
+| flat-64 | 0.432 / 7.22 | 0.189 / 6.20 | 2.29× | −14.2% | 0.160 / 4.89 | 2.70× | −32.3% |
+| gradient-512 | 3.144 / 8.30 | 2.028 / 6.74 | 1.55× | −18.8% | 1.310 / 5.59 | 2.40× | −32.7% |
+| checker-1024 | 8.892 / 12.36 | 4.827 / 9.84 | 1.84× | −20.4% | 2.697 / 8.17 | 3.30× | −33.9% |
+| photo-2048 | 35.813 / 21.23 | 24.741 / 15.82 | 1.45× | −25.5% | 14.384 / 14.24 | 2.49× | −32.9% |
+| grid-12mp | 184.441 / 61.15 | 130.733 / 42.45 | 1.41× | −30.6% | 46.553 / 40.91 | 3.96× | −33.1% |
+| grid-48mp | 1337.474 / 228.70 | 1116.115 / 152.26 | 1.20× | −33.4% | 454.502 / 150.61 | 2.94× | −34.1% |
+| iPhone 24 MP | 485.453 / 118.47 | 388.849 / 80.61 | 1.25× | −32.0% | 180.321 / 78.47 | 2.69× | −33.8% |
+| iPhone 48 MP | 985.325 / 227.48 | 756.330 / 154.14 | 1.30× | −32.2% | 355.902 / 151.43 | 2.77× | −33.4% |
 
 ### x86-64 on 2 CPUs
 
 | Input | Baseline | Same codec | Speedup | RSS change | Rust codec | Speedup | RSS change |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| checker-1024 | 6.850 / 12.60 | 3.232 / 10.56 | 2.12× | −16.2% | 2.272 / 8.76 | 3.01× | −30.5% |
-| photo-2048 | 25.814 / 21.48 | 13.276 / 16.60 | 1.94× | −22.7% | 8.428 / 14.89 | 3.06× | −30.7% |
-| grid-12mp | 123.838 / 61.61 | 64.635 / 43.43 | 1.92× | −29.5% | 24.204 / 41.60 | 5.12× | −32.5% |
-| grid-48mp | 775.580 / 229.23 | 556.455 / 153.27 | 1.39× | −33.1% | 230.684 / 151.37 | 3.36× | −34.0% |
-| iPhone 24 MP | 302.444 / 121.02 | 198.316 / 82.17 | 1.53× | −32.1% | 93.122 / 79.73 | 3.25× | −34.1% |
-| iPhone 48 MP | 595.617 / 228.40 | 395.052 / 157.25 | 1.51× | −31.2% | 181.622 / 153.11 | 3.28× | −33.0% |
+| checker-1024 | 6.840 / 12.55 | 3.213 / 10.63 | 2.13× | −15.3% | 2.263 / 8.86 | 3.02× | −29.4% |
+| photo-2048 | 25.536 / 21.80 | 13.007 / 16.66 | 1.96× | −23.6% | 8.456 / 14.95 | 3.02× | −31.4% |
+| grid-12mp | 123.298 / 61.64 | 64.578 / 43.46 | 1.91× | −29.5% | 24.271 / 41.60 | 5.08× | −32.5% |
+| grid-48mp | 772.512 / 229.45 | 554.244 / 153.36 | 1.39× | −33.2% | 230.467 / 151.40 | 3.35× | −34.0% |
+| iPhone 24 MP | 295.219 / 121.13 | 195.932 / 82.34 | 1.51× | −32.0% | 92.700 / 79.77 | 3.18× | −34.1% |
+| iPhone 48 MP | 592.546 / 227.94 | 390.401 / 157.27 | 1.52× | −31.0% | 180.565 / 153.24 | 3.28× | −32.8% |
 <!-- heic-rgb8:end -->
 
-## Where does the time go on x86-64?
+## Where did the earlier x86-64 optimization save time?
+
+The following profile and timing budgets refer to the [December 24 run](rgb8-1e2ddeb.csv).
 
 The largest improvement came from work outside the HEVC decoder. On the
 48 MP iPhone photo, this part fell from **401.656 to 15.215 ms** on one CPU.
@@ -190,8 +195,8 @@ HEVC calls took 345.836 ms before and 341.970 ms after the change. They now
 account for **95.8%** of decoding time in the instrumented build.
 
 Across the six grids the [previous comparison](https://github.com/lgdu/libheif-rs/blob/a528d2e1f7fbf8efe593b2f622cd6a4638d036ae/benchmarks/heic-public/rgb8.csv)
-showed 1.18× on one CPU and 1.42× on two CPUs with libde265-rs. The new
-figures are **3.01× and 3.45×**. Keeping upstream libde265 also improved
+showed 1.18× on one CPU and 1.42× on two CPUs with libde265-rs. The December 24
+figures were **3.01× and 3.45×**. Keeping upstream libde265 also improved
 both ratios, from 0.78× to 1.39× and from 0.97× to 1.71×. Each figure
 uses the upstream baseline from its own run.
 
