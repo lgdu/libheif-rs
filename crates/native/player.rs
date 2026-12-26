@@ -170,6 +170,7 @@ impl Runs {
                 VisualEntry::Av1(e) => e.av1_config.to_vec(),
                 VisualEntry::Hevc(e) => e.hevc_config.to_vec(),
                 VisualEntry::Avc(_)
+                | VisualEntry::Vvc(_)
                 | VisualEntry::Jpeg2000(_)
                 | VisualEntry::Jpeg(_)
                 | VisualEntry::Uncompressed(_) => {

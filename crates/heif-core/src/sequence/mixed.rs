@@ -161,6 +161,7 @@ impl<'a> UncompressedTrack<'a> {
 #[derive(Debug)]
 pub enum VisualEntry<'a> {
     Av1(Av1Entry<'a>),
+    Vvc(crate::VvcEntry<'a>),
     Avc(crate::AvcEntry<'a>),
     Hevc(HevcEntry<'a>),
     Jpeg2000(Jpeg2000Entry<'a>),
@@ -175,19 +176,22 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
             b"j2ki" => Jpeg2000Entry::parse_entry(kind, boxes).map(Self::Jpeg2000),
             b"mjpg" => JpegEntry::parse_entry(kind, boxes).map(Self::Jpeg),
             b"av01" => Av1Entry::parse_entry(kind, boxes).map(Self::Av1),
+            b"vvc1" => crate::VvcEntry::parse_entry(kind, boxes).map(Self::Vvc),
             b"avc1" => crate::AvcEntry::parse_entry(kind, boxes).map(Self::Avc),
             b"hvc1" => HevcEntry::parse_entry(kind, boxes).map(Self::Hevc),
             _ => Err(Error::Unsupported("visual sample description")),
         }
     }
     fn check_dimensions(&self, size: (u32, u32)) -> Result<()> {
-        if let Self::Avc(e) = self {
-            e.check_dimensions(size)?;
+        match self {
+            Self::Avc(e) => e.check_dimensions(size),
+            Self::Vvc(e) => e.check_dimensions(size),
+            _ => Ok(()),
         }
-        Ok(())
     }
     fn monochrome(&self) -> bool {
         match self {
+            Self::Vvc(e) => e.monochrome(),
             Self::Avc(e) => e.monochrome(),
             Self::Av1(e) => e.monochrome(),
             Self::Hevc(e) => e.monochrome(),
@@ -198,13 +202,14 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
     }
 }
 
-/// A visual timeline which may switch between AV1, HEVC, AVC, uncompressed video, JPEG 2000 and Motion JPEG at sync samples.
+/// A visual timeline which may switch between AV1, HEVC, AVC, VVC, uncompressed video, JPEG 2000 and Motion JPEG at sync samples.
 pub type MixedTrack<'a> = VisualTrack<'a, VisualEntry<'a>>;
 
 /// Local, unedited media index for a single contiguous sample description.
 /// The packets still borrow the input file. No associated tracks are included.
 pub enum DecoderRun<'a> {
     Av1(AvifTrack<'a>),
+    Vvc(super::VvcTrack<'a>),
     Avc(super::AvcTrack<'a>),
     Hevc(HeicTrack<'a>),
     Jpeg2000(Jpeg2000Track<'a>),
@@ -243,6 +248,7 @@ impl<'a> MixedTrack<'a> {
             }
             VisualEntry::Jpeg2000(e) => self.window(index, *e).map(DecoderRun::Jpeg2000),
             VisualEntry::Jpeg(e) => self.window(index, *e).map(DecoderRun::Jpeg),
+            VisualEntry::Vvc(e) => self.window(index, e.clone()).map(DecoderRun::Vvc),
             VisualEntry::Avc(e) => self.window(index, e.clone()).map(DecoderRun::Avc),
             VisualEntry::Hevc(e) => self.window(index, e.clone()).map(DecoderRun::Hevc),
         }

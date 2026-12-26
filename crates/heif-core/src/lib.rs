@@ -14,7 +14,10 @@
 
 pub mod avc;
 pub use avc::AvcEntry;
+pub mod vvc;
+pub use vvc::VvcEntry;
 mod backend;
+mod nal;
 pub use backend::{DecoderBackend, DecoderInfo};
 
 mod annotations;
@@ -66,7 +69,7 @@ pub use sequence::{
     SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
     SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample,
     SequenceTrack, SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI, TrackMetadata,
-    VisualEntry, VisualHandler, VisualTrack,
+    VisualEntry, VisualHandler, VisualTrack, VvcTrack,
 };
 pub use sequence::{
     SequenceCodec, SequenceDecodeBudget, SequenceFrameTiming as AvifFrameTiming,

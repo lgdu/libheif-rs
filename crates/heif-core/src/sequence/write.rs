@@ -55,18 +55,27 @@ impl<'a> SequenceDescriptions<'a> {
                 .filter(|&n| n <= u32::MAX as usize)
                 .ok_or(Error::Limit)?;
         }
-        if self.configs.iter().any(|c| c.avc()) {
+        if self.configs.iter().any(|c| c.avc() || c.vvc()) {
+            enum Entry<'a> {
+                Avc(crate::AvcEntry<'a>),
+                Vvc(crate::VvcEntry<'a>),
+            }
             let mut entries = Vec::with_capacity(self.configs.len());
             for &config in self.configs {
-                let entry = if let SequenceConfig::Avc(bytes)
-                | SequenceConfig::AvcSized(bytes, ..) = config
-                {
-                    let entry = crate::AvcEntry::parse(bytes)?;
-                    let (w, h) = config.dimensions().unwrap_or(canvas);
-                    entry.check_dimensions((w.into(), h.into()))?;
-                    Some(entry)
-                } else {
-                    None
+                let (w, h) = config.dimensions().unwrap_or(canvas);
+                let size = (w.into(), h.into());
+                let entry = match config {
+                    SequenceConfig::Avc(bytes) | SequenceConfig::AvcSized(bytes, ..) => {
+                        let e = crate::AvcEntry::parse(bytes)?;
+                        e.check_dimensions(size)?;
+                        Some(Entry::Avc(e))
+                    }
+                    SequenceConfig::Vvc(bytes) | SequenceConfig::VvcSized(bytes, ..) => {
+                        let e = crate::VvcEntry::parse(bytes)?;
+                        e.check_dimensions(size)?;
+                        Some(Entry::Vvc(e))
+                    }
+                    _ => None,
                 };
                 entries.push(entry);
             }
@@ -76,12 +85,22 @@ impl<'a> SequenceDescriptions<'a> {
                 if let Some(entry) = &entries[n - 1] {
                     let start = chunk.start as usize;
                     let packet = &data[start..start + chunk.len as usize];
-                    let idr = entry.is_idr(packet)?;
-                    if idr && (end > i || chunk.display as usize != i) {
-                        return Err(Error::Invalid("reordering across AVC IDR"));
+                    let sync = match entry {
+                        Entry::Avc(e) => e.is_idr(packet)?,
+                        Entry::Vvc(e) => e.is_irap(packet)?,
+                    };
+                    // A VVC IRAP can precede its own leading pictures in
+                    // decode order. It cannot overlap a previous reorder group.
+                    if sync
+                        && (end > i
+                            || (matches!(entry, Entry::Avc(_)) && chunk.display as usize != i))
+                    {
+                        return Err(Error::Invalid(
+                            "reordering across AVC/VVC random access point",
+                        ));
                     }
-                    if chunk.sync && !idr {
-                        return Err(Error::Invalid("AVC sync sample"));
+                    if chunk.sync && !sync {
+                        return Err(Error::Invalid("AVC/VVC sync sample"));
                     }
                 }
                 end = end.max(chunk.display as usize + 1);
@@ -208,6 +227,9 @@ pub enum SequenceConfig<'a> {
     JpegSized(&'a [u8], u16, u16),
     /// AV1 low-overhead OBUs in each sample.
     Avif(&'a [u8]),
+    /// vvcC FullBox payload, including version and flags.
+    Vvc(&'a [u8]),
+    VvcSized(&'a [u8], u16, u16),
     /// AVC configuration record. Each sample is one length-prefixed access unit.
     Avc(&'a [u8]),
     AvcSized(&'a [u8], u16, u16),
@@ -229,6 +251,7 @@ impl SequenceConfig<'_> {
             Self::Jpeg2000(c) | Self::Jpeg2000Sized(c, ..) => Self::Jpeg2000Sized(c, width, height),
             Self::Jpeg(c) | Self::JpegSized(c, ..) => Self::JpegSized(c, width, height),
             Self::Avif(c) | Self::AvifSized(c, ..) => Self::AvifSized(c, width, height),
+            Self::Vvc(c) | Self::VvcSized(c, ..) => Self::VvcSized(c, width, height),
             Self::Avc(c) | Self::AvcSized(c, ..) => Self::AvcSized(c, width, height),
             Self::Heic(c) | Self::HeicSized(c, ..) => Self::HeicSized(c, width, height),
         }
@@ -242,6 +265,9 @@ impl SequenceConfig<'_> {
     fn jpeg(self) -> bool {
         matches!(self, Self::Jpeg(_) | Self::JpegSized(..))
     }
+    fn vvc(self) -> bool {
+        matches!(self, Self::Vvc(_) | Self::VvcSized(..))
+    }
     fn avc(self) -> bool {
         matches!(self, Self::Avc(_) | Self::AvcSized(..))
     }
@@ -254,6 +280,7 @@ impl SequenceConfig<'_> {
             | Self::Jpeg2000Sized(_, w, h)
             | Self::JpegSized(_, w, h)
             | Self::AvifSized(_, w, h)
+            | Self::VvcSized(_, w, h)
             | Self::AvcSized(_, w, h)
             | Self::HeicSized(_, w, h) => Some((w, h)),
             _ => None,
@@ -266,6 +293,7 @@ impl SequenceConfig<'_> {
             Self::Jpeg2000(_) | Self::Jpeg2000Sized(..) => b"j2is",
             Self::Jpeg(_) | Self::JpegSized(..) => b"jpgs",
             Self::Avif(_) | Self::AvifSized(..) => b"avis",
+            Self::Vvc(_) | Self::VvcSized(..) => b"vvis",
             Self::Avc(_) | Self::AvcSized(..) => b"avcs",
             Self::Heic(c) | Self::HeicSized(c, ..)
                 if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 =>
@@ -294,6 +322,7 @@ impl SequenceConfig<'_> {
             Self::Jpeg2000(data) | Self::Jpeg2000Sized(data, ..) => (b"j2kH", data),
             Self::Jpeg(data) | Self::JpegSized(data, ..) => (b"jpgC", data),
             Self::Avif(data) | Self::AvifSized(data, ..) => (b"av1C", data),
+            Self::Vvc(data) | Self::VvcSized(data, ..) => (b"vvcC", data),
             Self::Avc(data) | Self::AvcSized(data, ..) => (b"avcC", data),
             Self::Heic(data) | Self::HeicSized(data, ..) => (b"hvcC", data),
         };
@@ -318,6 +347,9 @@ impl SequenceConfig<'_> {
             }
             Self::Avif(_) | Self::AvifSized(..) => {
                 Av1Entry::parse_entry(*b"av01", &config.0)?.monochrome()
+            }
+            Self::Vvc(_) | Self::VvcSized(..) => {
+                crate::VvcEntry::parse_entry(*b"vvc1", &config.0)?.monochrome()
             }
             Self::Avc(_) | Self::AvcSized(..) => {
                 crate::AvcEntry::parse_entry(*b"avc1", &config.0)?.monochrome()
@@ -606,6 +638,7 @@ impl SequenceWriter {
             picture.uncompressed()
                 || picture.jpeg()
                 || picture.j2k()
+                || picture.vvc()
                 || picture.avc()
                 || av1 != picture.av1()
         }) {
@@ -652,6 +685,7 @@ impl SequenceWriter {
                 let config = table.configs[index];
                 if self.ctts != CttsVersion::V1
                     || config.av1()
+                    || config.vvc()
                     || config.avc()
                     || config.jpeg()
                     || config.j2k()
@@ -672,12 +706,14 @@ impl SequenceWriter {
         }
         let mixed = configs.clone().any(|c| {
             c.av1() != av1
+                || c.vvc() != picture.vvc()
                 || c.avc() != picture.avc()
                 || c.jpeg() != picture.jpeg()
                 || c.j2k() != picture.j2k()
         }) || mux.brand.is_some_and(|b| {
             &b == b"msf1"
                 || (&b == b"avis") != av1
+                || (&b == b"vvis") != picture.vvc()
                 || (&b == b"avcs") != picture.avc()
                 || (&b == b"jpgs") != picture.jpeg()
                 || (&b == b"j2is") != picture.j2k()
@@ -930,6 +966,7 @@ impl Movie<'_> {
             }
             SequenceConfig::Jpeg(c) | SequenceConfig::JpegSized(c, ..) => (b"mjpg", b"jpgC", c),
             SequenceConfig::Avif(c) | SequenceConfig::AvifSized(c, ..) => (b"av01", b"av1C", c),
+            SequenceConfig::Vvc(c) | SequenceConfig::VvcSized(c, ..) => (b"vvc1", b"vvcC", c),
             SequenceConfig::Avc(c) | SequenceConfig::AvcSized(c, ..) => (b"avc1", b"avcC", c),
             SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
         };

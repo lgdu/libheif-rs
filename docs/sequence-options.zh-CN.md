@@ -94,7 +94,9 @@ fn round_trip(frame: &PlanarImage) -> Result<Vec<u8>, Box<dyn std::error::Error>
 
 [原版执行记录](sequence-upstream.csv)按 Catch2 根用例统计，覆盖 20 个程序。选择全部 `sequence_*`、`uncompressed_sequence_*` 以及 `sdtp`、重复轨道引用、零长度电影盒、HEVC 品牌和逐帧颜色元数据。原版 43 项通过，FFmpeg 插件和 VVC 共 2 项跳过。测试构建另启用未压缩编解码器并开放内部 C++ 符号。原版通过只说明本次构建执行了该根用例，不代表所有插件或子分支均可用。
 
-[Rust 移植状态](compatibility/test-cases.csv)按相同的上游位置逐项登记。19 项完整移植，20 项部分移植，6 项未移植。部分项包括模拟插件、C 错误子码、颜色元数据告警、提前拒绝缺失 URI 和累计资源预算。P11 前置覆盖 JPEG 两项、VVC 一项和未压缩轨两项。另一个未移植项为 FFmpeg 插件的延迟排空和重建。
+[Rust 移植状态](compatibility/test-cases.csv)按相同的上游位置逐项登记。P10.26 当时有 19 项完整移植，20 项部分移植，6 项未移植。部分项包括模拟插件、C 错误子码、颜色元数据告警、提前拒绝缺失 URI 和累计资源预算。P11 前置覆盖 JPEG 两项、VVC 一项和未压缩轨两项。另一个未移植项为 FFmpeg 插件的延迟排空和重建。
+
+[P11 扩展构建](p11-plan.zh-CN.md)已复测这 6 项，包括 [VVC 的 32 线程延迟与末帧](vvc-latency.csv)。截至 P11.6，同一批 45 个根用例中 26 项完整移植，19 项部分移植。原始构建的跳过记录保留在原表。
 
 | 公开样本 | 回归结果 |
 |---|---|

@@ -14,6 +14,8 @@ mod composition;
 mod edits;
 mod export;
 pub use export::{PlayerExport, PlayerExportOptions};
+mod vvc;
+pub use vvc::VvcTrack;
 mod avc;
 pub use avc::AvcTrack;
 mod hevc;
@@ -308,6 +310,37 @@ impl<'a, E> VisualTrack<'a, E> {
     pub fn sample_in_output_order(&self, index: usize) -> Option<usize> {
         self.samples.get(index)?;
         Some(self.composition.physical(index))
+    }
+
+    // AVC and VVC require a complete random-access picture. A false sync
+    // flag can be bypassed. Only candidates inside this description and
+    // outside an existing reorder group may start a new decoder.
+    fn checked_restart(
+        &self,
+        index: usize,
+        is_sync: impl Fn(&E, &[u8]) -> Result<bool>,
+        allow_initial_leading: bool,
+        missing: &'static str,
+    ) -> Result<usize> {
+        let range = self
+            .description_range(index)
+            .ok_or(Error::Invalid("sample index"))?;
+        let entry = self
+            .sample_entry(index)
+            .ok_or(Error::Invalid("sample entry"))?;
+        for i in (range.start..=index).rev() {
+            let s = &self.samples[i];
+            if s.is_sync
+                // An initial IRAP may be followed in decode order by RADL
+                // pictures that are displayed before it, in this same run.
+                && (self.composition.rank(i) == i || (allow_initial_leading && i == range.start))
+                && (i == 0 || self.composition.input_end(i - 1) == i)
+                && is_sync(entry, s.bytes)?
+            {
+                return Ok(i);
+            }
+        }
+        Err(Error::Invalid(missing))
     }
 
     /// Last common declared sync point in output order, up to and including

@@ -270,6 +270,11 @@ impl<'a> SequenceMovie<'a> {
         super::tracks::select(self, Some(id))
     }
 
+    /// Select a VVC timeline using the validated directory.
+    pub fn vvc_track(&self, id: u32) -> Result<super::VvcTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+
     /// Select an AVC timeline using the validated directory.
     pub fn avc_track(&self, id: u32) -> Result<super::AvcTrack<'a>> {
         super::tracks::select(self, Some(id))

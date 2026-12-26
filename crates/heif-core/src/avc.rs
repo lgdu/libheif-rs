@@ -2,19 +2,10 @@
 //! AVC configuration records and length-prefixed AVC access units.
 //! NAL units passed to the writers do not include prefixes or start codes.
 use crate::boxes::{ItemError as Error, Reader, Result};
+use crate::nal::{self, length_size, scan};
 
 mod sps;
 pub use sps::Sps;
-
-const MAX_PACKET: usize = 256 << 20;
-const MAX_NALS: usize = 65_536;
-
-fn length_size(size: usize) -> Result<()> {
-    match size {
-        1 | 2 | 4 => Ok(()),
-        _ => Err(Error::Invalid("AVC NAL length size")),
-    }
-}
 
 // A start code inside an EBSP would turn one length-delimited NAL into
 // multiple units on conversion to Annex B, bypassing the avc1 restrictions.
@@ -50,26 +41,6 @@ fn access_nal(nal: &[u8], idr: &mut Option<bool>) -> Result<()> {
         _ => return Err(Error::Unsupported("AVC NAL type")),
     }
     Ok(())
-}
-
-fn scan(packet: &[u8], size: usize, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
-    length_size(size)?;
-    if packet.len() > MAX_PACKET {
-        return Err(Error::Limit);
-    }
-    let mut r = Reader(packet);
-    for _ in 0..MAX_NALS {
-        if r.0.is_empty() {
-            return Ok(());
-        }
-        let len = r.uint(size)?;
-        visit(r.take(len)?)?;
-    }
-    if r.0.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Limit)
-    }
 }
 
 /// Count pictures in an AVC stream with in-order slices using
@@ -110,28 +81,9 @@ pub fn max_coded_size(packet: &[u8], size: usize) -> Result<(u32, u32)> {
 /// Make an avc1 media sample from a single access unit. Parameter sets must
 /// be carried separately in the configuration record.
 pub fn pack(nals: &[&[u8]], nal_length_size: usize) -> Result<Vec<u8>> {
-    length_size(nal_length_size)?;
-    if nals.len() > MAX_NALS {
-        return Err(Error::Limit);
-    }
-    let mut len = 0;
     let mut idr = None;
-    for &nal in nals {
-        if nal.len() > (u32::MAX >> (8 * (4 - nal_length_size))) as usize
-            || nal.len() + nal_length_size > MAX_PACKET - len
-        {
-            return Err(Error::Limit);
-        }
-        access_nal(nal, &mut idr)?;
-        len += nal_length_size + nal.len();
-    }
+    let out = nal::pack(nals, nal_length_size, |unit| access_nal(unit, &mut idr))?;
     idr.ok_or(Error::Missing("AVC slice"))?;
-    let mut out = Vec::new();
-    out.try_reserve_exact(len).map_err(|_| Error::Limit)?;
-    for nal in nals {
-        out.extend_from_slice(&(nal.len() as u32).to_be_bytes()[4 - nal_length_size..]);
-        out.extend_from_slice(nal);
-    }
     Ok(out)
 }
 
@@ -267,25 +219,10 @@ impl<'a> AvcEntry<'a> {
     /// Emit Annex B after checking each length-prefixed NAL. Include the
     /// configuration on startup and after a seek or description change.
     pub fn annex_b(&self, packet: &[u8], with_config: bool) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
-        let mut append = |nal: &[u8]| {
-            if nal.len() + 4 > MAX_PACKET - out.len() {
-                return Err(Error::Limit);
-            }
-            out.try_reserve(nal.len() + 4).map_err(|_| Error::Limit)?;
-            out.extend_from_slice(&[0, 0, 0, 1]);
-            out.extend_from_slice(nal);
-            Ok(())
-        };
-        if with_config {
-            for &nal in &self.nals {
-                append(nal)?;
-            }
-        }
         let mut idr = None;
-        scan(packet, self.nal_length_size, |nal| {
-            access_nal(nal, &mut idr)?;
-            append(nal)
+        let config = if with_config { self.config_nals() } else { &[] };
+        let out = nal::annex_b(packet, self.nal_length_size, config, |unit| {
+            access_nal(unit, &mut idr)
         })?;
         idr.ok_or(Error::Missing("AVC slice"))?;
         Ok(out)

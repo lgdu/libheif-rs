@@ -21,9 +21,9 @@ READERS = ('openjpeg', 'ffmpeg')
 TOOLS = ('rust', 'libheif')
 
 
-def invoke(tmp, tool, *args):
+def invoke(tmp, tool, *args, timeout=30):
     p = subprocess.run(
-        [tool, *map(str, args)], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30
+        [tool, *map(str, args)], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout
     )
     if p.returncode:
         raise RuntimeError(f'{tool.name} {args} returned {p.returncode} {p.stderr.decode()[-480:]}')

@@ -19,23 +19,7 @@ impl<'a> AvcTrack<'a> {
     /// Do not cross a description boundary or restart within a reorder group.
     /// Indices are physical samples in decode order.
     pub fn idr_restart(&self, index: usize) -> Result<usize> {
-        let range = self
-            .description_range(index)
-            .ok_or(Error::Invalid("sample index"))?;
-        let entry = self
-            .sample_entry(index)
-            .ok_or(Error::Invalid("sample entry"))?;
-        for i in (range.start..=index).rev() {
-            let s = &self.samples[i];
-            if s.is_sync
-                && self.composition.rank(i) == i
-                && (i == 0 || self.composition.input_end(i - 1) == i)
-                && entry.is_idr(s.bytes)?
-            {
-                return Ok(i);
-            }
-        }
-        Err(Error::Invalid("missing AVC IDR restart"))
+        self.checked_restart(index, AvcEntry::is_idr, false, "missing AVC IDR restart")
     }
 }
 impl<'a> SampleEntry<'a> for AvcEntry<'a> {

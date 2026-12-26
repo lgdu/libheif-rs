@@ -379,6 +379,20 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if fmt == "VVC":
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.6 支持 vvc1 静图、动画及混合轨，校验参数集、长度与图像尺寸。"
+                        if backend == "vvdec":
+                            note += "默认优先选择已编译的 vvdec，核对 32 线程延迟、排空与结束状态"
+                        elif backend == "ffmpeg":
+                            note += "需有 VVC 解码器的 FFmpeg，核对原生平面、循环、跳转及描述切换"
+                        elif backend == "uvg266":
+                            note += "8 位输入，修正 SPS 标称帧率。单进程仅允许一个活动编码器，未提供可靠的无损模式"
+                        else:
+                            note += "支持 8/10 位灰度、4:2:0 和重排帧。原版插件仅接收 8 位输入。变速 B 帧需校验剪辑起点"
+                        evidence += (" crates/heif-vvc/src/lib.rs crates/heif-vvc/src/encode.rs"
+                                     " crates/heif-core/src/vvc.rs docs/vvc.zh-CN.md docs/vvc-interop.csv"
+                                     " docs/vvc-encoding.csv docs/vvc-latency.csv docs/vvc-switch.csv docs/vvc-reorder.csv docs/vvc-lossless.csv")
                     if fmt == "AVC":
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.5 支持 avc1 静图和动画，验证循环、随机跳转和描述切换。"

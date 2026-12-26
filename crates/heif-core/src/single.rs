@@ -15,6 +15,8 @@ fn full_range(matrix: u16) -> Nclx {
 /// Borrowed, already encoded primary image. Configuration records and
 /// compressed data are supplied by the corresponding codec adapter.
 pub enum SingleImage<'a> {
+    /// Length-prefixed vvc1 picture, including the vvcC FullBox payload.
+    Vvc { config: &'a [u8], packet: &'a [u8] },
     /// Length-prefixed avc1 picture, with SPS and PPS in avcC.
     Avc { config: &'a [u8], packet: &'a [u8] },
     /// Part 1 or HT JPEG 2000 with its j2kH payload.
@@ -52,6 +54,44 @@ impl<'a> SingleImage<'a> {
             aperture: None,
             pixel_aspect_ratio: (horizontal != vertical).then_some((horizontal, vertical)),
         }
+    }
+
+    /// Write an independent VVC picture with its SPS display dimensions.
+    pub fn mux_vvc(self, width: u32, height: u32, color: Nclx) -> Result<Vec<u8>, ItemError> {
+        let Self::Vvc { config, .. } = self else {
+            return Err(ItemError::Invalid("VVC item"));
+        };
+        let entry = crate::VvcEntry::parse(config)?;
+        self.with_pixel_aspect_ratio(1, 1).write(
+            width,
+            height,
+            entry.bit_depth(),
+            entry.chroma(),
+            Some(color),
+        )
+    }
+
+    /// Crop a padded VVC picture to the requested top-left rectangle.
+    pub fn mux_vvc_cropped(
+        self,
+        width: u32,
+        height: u32,
+        color: Nclx,
+    ) -> Result<Vec<u8>, ItemError> {
+        let Self::Vvc { config, .. } = self else {
+            return Err(ItemError::Invalid("VVC item"));
+        };
+        let entry = crate::VvcEntry::parse(config)?;
+        let (stored_w, stored_h) = entry.dimensions();
+        let mut writer = self.with_pixel_aspect_ratio(1, 1);
+        writer.aperture = Some((width, height));
+        writer.write(
+            stored_w,
+            stored_h,
+            entry.bit_depth(),
+            entry.chroma(),
+            Some(color),
+        )
     }
 
     /// Write an AVC IDR picture with a matching display size and NCLX profile.
@@ -159,7 +199,9 @@ impl<'a> SingleImage<'a> {
     /// colour information in the AV1 sequence header or HEVC VUI.
     pub fn mux_hdr10(self, width: u32, height: u32, transfer: u16) -> Result<Vec<u8>, ItemError> {
         let valid = match &self {
-            Self::Avc { .. } | Self::Jpeg { .. } | Self::Jpeg2000 { .. } => false,
+            Self::Vvc { .. } | Self::Avc { .. } | Self::Jpeg { .. } | Self::Jpeg2000 { .. } => {
+                false
+            }
             Self::Avif { config, .. } => crate::pair::config_layout(config, true)? == (1, 10),
             Self::Heic { config, .. } => {
                 (config[16] & 3, config[17] & 7, config[18] & 7) == (1, 2, 2)
@@ -231,6 +273,23 @@ impl SingleImageWriter<'_> {
         let mono = chroma == 0;
         let ratio = self.pixel_aspect_ratio;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
+            SingleImage::Vvc { config, packet } => {
+                let entry = crate::VvcEntry::parse(config)?;
+                if entry.dimensions() != (width, height)
+                    || entry.bit_depth() != depth
+                    || entry.chroma() != chroma
+                    || !entry.is_irap(packet)?
+                {
+                    return Err(Invalid("VVC layout or IRAP"));
+                }
+                (
+                    b"vvc1",
+                    *b"vvic",
+                    (width, height),
+                    config.len(),
+                    packet.len(),
+                )
+            }
             SingleImage::Avc { config, packet } => {
                 let entry = crate::AvcEntry::parse(config)?;
                 if entry.dimensions() != (width, height)
@@ -336,7 +395,7 @@ impl SingleImageWriter<'_> {
                     _ => true,
                 };
         let brands = [*b"mif1", brand, *b"miaf"];
-        let count = if miaf && !jpeg && !matches!(&brand, b"j2ki" | b"avci") {
+        let count = if miaf && !jpeg && !matches!(&brand, b"j2ki" | b"avci" | b"vvic") {
             3
         } else {
             2
@@ -359,6 +418,7 @@ impl SingleImageWriter<'_> {
             .map_err(|_| Limit)?;
         let (meta, iprp, ipco, offset) = start_item(&mut out, item_type, payload_len);
         match self.image {
+            SingleImage::Vvc { config, .. } => out.leaf(b"vvcC", config),
             SingleImage::Avc { config, .. } => out.leaf(b"avcC", config),
             SingleImage::Jpeg2000 { header, .. } => out.leaf(b"j2kH", header),
             SingleImage::Jpeg { prefix, .. } => {
@@ -455,7 +515,8 @@ impl SingleImageWriter<'_> {
         let mdat = out.start(b"mdat");
         out.patch(offset, out.0.len());
         match self.image {
-            SingleImage::Avc { packet, .. }
+            SingleImage::Vvc { packet, .. }
+            | SingleImage::Avc { packet, .. }
             | SingleImage::Jpeg2000 { packet, .. }
             | SingleImage::Jpeg { packet, .. }
             | SingleImage::Avif { packet, .. } => out.0.extend_from_slice(packet),

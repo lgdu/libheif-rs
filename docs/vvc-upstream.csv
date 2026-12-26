@@ -1,0 +1,5 @@
+suite,roots,executions,assertions
+vvc_sps,1,3,6
+sequence_vvc_decoder_latency,1,1,248
+sequence_mixed_frame_size,1,1,228
+coded_picture_count,2,2,8

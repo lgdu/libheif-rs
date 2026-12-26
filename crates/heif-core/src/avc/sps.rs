@@ -1,33 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{Error, Result, kind};
+use crate::nal::{Bits, rbsp};
 
-struct Bits<'a>(&'a [u8], usize);
 impl Bits<'_> {
-    fn read(&mut self, n: usize) -> Result<u32> {
-        let mut value = 0;
-        for _ in 0..n {
-            let byte = self.0.get(self.1 / 8).ok_or(Error::Truncated)?;
-            value = (value << 1) | u32::from((byte >> (7 - self.1 % 8)) & 1);
-            self.1 += 1;
-        }
-        Ok(value)
-    }
-
-    fn ue(&mut self, max: u32) -> Result<u32> {
-        let mut zeros = 0;
-        while self.read(1)? == 0 {
-            zeros += 1;
-            if zeros > 29 {
-                return Err(Error::Invalid("AVC exponential Golomb code"));
-            }
-        }
-        let value = (1 << zeros) - 1 + self.read(zeros)?;
-        if value > max {
-            return Err(Error::Invalid("AVC SPS field"));
-        }
-        Ok(value)
-    }
-
     fn scaling_list(&mut self, n: usize) -> Result<()> {
         let mut scale = 8;
         for _ in 0..n {
@@ -43,15 +18,6 @@ impl Bits<'_> {
             }
         }
         Ok(())
-    }
-
-    fn crop(&mut self, coded: u32, unit: u32) -> Result<u32> {
-        let a = self.ue(coded)?;
-        let b = self.ue(coded)?;
-        coded
-            .checked_sub((a + b) * unit)
-            .filter(|&visible| visible != 0)
-            .ok_or(Error::Invalid("AVC SPS cropping"))
     }
 }
 
@@ -77,19 +43,7 @@ impl Sps {
         if !matches!(kind(nal)?, 7 | 15) {
             return Err(Error::Invalid("AVC SPS NAL"));
         }
-        let mut rbsp = Vec::with_capacity(nal.len());
-        let mut zeros = 0;
-        for (i, &b) in nal.iter().enumerate().skip(1) {
-            if zeros == 2 && b == 3 {
-                if !matches!(nal.get(i + 1), Some(0..=3)) {
-                    return Err(Error::Invalid("AVC emulation prevention"));
-                }
-                zeros = 0;
-                continue;
-            }
-            rbsp.push(b);
-            zeros = if b == 0 { zeros + 1 } else { 0 };
-        }
+        let rbsp = rbsp(&nal[1..])?;
         let mut bits = Bits(&rbsp, 0);
         let profile = bits.read(8)? as u8;
         bits.read(16)?; // constraints and level

@@ -20,6 +20,9 @@ pub enum DecodeError {
     #[cfg(feature = "avc")]
     Avc(heif_avc::Error),
     AvcDisabled,
+    #[cfg(feature = "vvc")]
+    Vvc(heif_vvc::Error),
+    VvcDisabled,
     #[cfg(feature = "j2k")]
     Jpeg2000(heif_j2k::Error),
     Jpeg2000Disabled,
@@ -40,6 +43,9 @@ impl std::fmt::Display for DecodeError {
             #[cfg(feature = "avc")]
             Self::Avc(e) => e.fmt(f),
             Self::AvcDisabled => f.write_str("AVC requires the avc feature"),
+            #[cfg(feature = "vvc")]
+            Self::Vvc(e) => e.fmt(f),
+            Self::VvcDisabled => f.write_str("VVC requires the vvc feature"),
             Self::JpegDisabled => f.write_str("Motion JPEG requires the jpeg feature"),
             Self::Av1(e) => e.fmt(f),
             Self::Hevc(e) => e.fmt(f),
@@ -93,6 +99,8 @@ struct Selection {
     video: DecoderBackends,
     #[cfg(feature = "avc")]
     avc: heif_core::DecoderBackend,
+    #[cfg(feature = "vvc")]
+    vvc: heif_core::DecoderBackend,
     #[cfg(feature = "jpeg")]
     jpeg: heif_core::DecoderBackend,
     #[cfg(feature = "j2k")]
@@ -107,6 +115,8 @@ enum Backend<'a> {
     Jpeg(Box<heif_core::JpegTrack<'a>>),
     #[cfg(feature = "avc")]
     Avc(Box<heif_avc::SequenceDecoder<'a>>),
+    #[cfg(feature = "vvc")]
+    Vvc(Box<heif_vvc::SequenceDecoder<'a>>),
     Av1(Box<heif_avif::SequenceCursor<'a>>),
     Hevc(Box<heif_heic::SequenceCursor<'a>>),
 }
@@ -158,6 +168,18 @@ impl<'a> Stream<'a> {
                     )),
                     #[cfg(not(feature = "avc"))]
                     DecoderRun::Avc(_) => return Err(DecodeError::AvcDisabled),
+                    #[cfg(feature = "vvc")]
+                    DecoderRun::Vvc(track) => Backend::Vvc(Box::new(
+                        heif_vvc::SequenceDecoder::from_track_with_backend(
+                            track,
+                            threads,
+                            1,
+                            selection.vvc,
+                        )
+                        .map_err(DecodeError::Vvc)?,
+                    )),
+                    #[cfg(not(feature = "vvc"))]
+                    DecoderRun::Vvc(_) => return Err(DecodeError::VvcDisabled),
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
                         heif_avif::SequenceDecoder::from_track_with_backend(
                             track,
@@ -226,6 +248,16 @@ impl<'a> Stream<'a> {
                     ctx.seek_frame(local)
                 }
                 .map_err(DecodeError::Avc)?;
+                (f.sample_index, f.image)
+            }
+            #[cfg(feature = "vvc")]
+            Backend::Vvc(ctx) => {
+                let f = if rank == self.next {
+                    ctx.next().ok_or(missing)?
+                } else {
+                    ctx.seek_frame(local)
+                }
+                .map_err(DecodeError::Vvc)?;
                 (f.sample_index, f.image)
             }
             Backend::Av1(ctx) => {
@@ -332,6 +364,8 @@ impl<'a> SequenceDecoder<'a> {
                 video: selection,
                 #[cfg(feature = "avc")]
                 avc: heif_core::DecoderBackend::Auto,
+                #[cfg(feature = "vvc")]
+                vvc: heif_core::DecoderBackend::Auto,
                 #[cfg(feature = "jpeg")]
                 jpeg: heif_core::DecoderBackend::Auto,
                 #[cfg(feature = "j2k")]
@@ -357,6 +391,24 @@ impl<'a> SequenceDecoder<'a> {
                 }
             }
             self.selection.avc = resolved;
+        }
+        Ok(())
+    }
+
+    /// Select the VVC decoder. A change discards only active VVC state.
+    /// The next output starts from the appropriate sync sample.
+    #[cfg(feature = "vvc")]
+    pub fn set_vvc_backend(&mut self, backend: heif_core::DecoderBackend) -> Result<()> {
+        let resolved = heif_vvc::decoder_info(backend)
+            .map_err(DecodeError::Vvc)?
+            .backend;
+        if resolved != self.selection.vvc {
+            for stream in [&mut self.color, &mut self.alpha, &mut self.depth] {
+                if matches!(stream.backend, Some(Backend::Vvc(_))) {
+                    *stream = Stream::default();
+                }
+            }
+            self.selection.vvc = resolved;
         }
         Ok(())
     }

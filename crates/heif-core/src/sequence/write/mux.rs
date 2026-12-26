@@ -399,6 +399,8 @@ impl SequenceMuxer {
                         &dir,
                         Some(t.id),
                     )?;
+                } else if &brand == b"vvis" {
+                    dir.vvc_track(t.id)?;
                 } else if &brand == b"avcs" {
                     dir.avc_track(t.id)?;
                 } else if &brand == b"j2is" {

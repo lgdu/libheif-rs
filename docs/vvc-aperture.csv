@@ -1,0 +1,11 @@
+encoder,writer,width,height,depth,decoder,plane_bytes,source_max_abs,source_psnr,libheif_max_abs
+vvenc,rust,65,47,8,vvdec,4639,7,43.7711,0
+vvenc,rust,65,47,8,ffmpeg,4639,7,43.7711,0
+vvenc,libheif,65,47,8,vvdec,4639,7,43.5166,0
+vvenc,libheif,65,47,8,ffmpeg,4639,7,43.5166,0
+vvenc,rust,65,47,10,vvdec,9278,14,49.7919,0
+vvenc,rust,65,47,10,ffmpeg,9278,14,49.7919,0
+uvg266,rust,65,47,8,vvdec,4639,3,48.1028,0
+uvg266,rust,65,47,8,ffmpeg,4639,3,48.1028,0
+uvg266,libheif,65,47,8,vvdec,4639,4,48.0907,0
+uvg266,libheif,65,47,8,ffmpeg,4639,4,48.0907,0

@@ -1,0 +1,13 @@
+kind,prefix,decoder,rust,libheif
+still,1,vvdec,same,rejected-length
+still,1,ffmpeg,same,rejected-length
+still,2,vvdec,same,rejected-length
+still,2,ffmpeg,same,rejected-length
+still,4,vvdec,same,same
+still,4,ffmpeg,same,same
+movie,1,vvdec,same,rejected-length
+movie,1,ffmpeg,same,rejected-length
+movie,2,vvdec,same,rejected-length
+movie,2,ffmpeg,same,rejected-length
+movie,4,vvdec,same,same
+movie,4,ffmpeg,same,same

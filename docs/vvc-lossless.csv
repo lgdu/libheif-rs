@@ -1,0 +1,7 @@
+encoder,writer,status,decoder,bytes,max_abs,psnr
+vvenc,rust,unsupported,,,,
+vvenc,libheif,lossy,vvdec,8784,49,29.7032
+vvenc,libheif,lossy,ffmpeg,8784,49,29.7032
+uvg266,rust,unsupported,,,,
+uvg266,libheif,rejected,vvdec,29181,,
+uvg266,libheif,rejected,ffmpeg,29181,,

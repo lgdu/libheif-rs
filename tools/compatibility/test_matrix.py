@@ -1184,7 +1184,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({(r["suite"], r["line"]) for r in upstream if r["libheif"] == "skipped"},
                          {("sequence_vfr_durations", "240"), ("sequence_vvc_decoder_latency", "126")})
         self.assertEqual(sum(r["libheif"] == "passed" for r in upstream), 43)
-        for state, n in (("已移植", 25), ("部分移植", 19), ("未移植", 1)):
+        for state, n in (("已移植", 26), ("部分移植", 19), ("未移植", 0)):
             self.assertEqual(sum(cases[k].implementation == state for k in keys), n)
         for item in upstream:
             case = cases[f"tests/{item['suite']}.cc#L{item['line']}"]
@@ -1195,7 +1195,9 @@ class MatrixTests(unittest.TestCase):
                     self.assertEqual(case.verification, "已验证")
                     self.assertIn("docs/decoder-interop.csv", case.evidence.split())
                 else:
-                    self.assertEqual(case.verification, "未在 Rust 运行")
+                    self.assertEqual(item["suite"], "sequence_vvc_decoder_latency")
+                    self.assertEqual(case.verification, "已验证")
+                    self.assertIn("docs/vvc-latency.csv", case.evidence.split())
             if case.implementation == "未移植" and case.group != "sequence_vfr_durations":
                 self.assertEqual(case.phase, "P11")
 
@@ -1237,7 +1239,7 @@ class MatrixTests(unittest.TestCase):
             "tests/sequence_vvc_decoder_latency.cc#L126",
         })
         self.assertEqual(Counter(cases[k].implementation for k in covered),
-                         {"已移植": 32, "部分移植": 30, "未移植": 2})
+                         {"已移植": 33, "部分移植": 30, "未移植": 1})
         branches = [r for r in self.tables["test-details"] if r.phase == "P10"]
         self.assertEqual(Counter(r.implementation for r in branches),
                          {"已移植": 12, "部分移植": 2})
@@ -1259,13 +1261,18 @@ class MatrixTests(unittest.TestCase):
                      ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)"), ("uncompressed", "built-in"),
                      ("JPEG2000", "OpenJPEG"), ("JPEG2000", "ffmpeg"), ("HTJ2K", "OpenJPH"),
                      ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg"),
-                     ("AVC", "x264"), ("AVC", "openh264"), ("AVC", "ffmpeg")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 17)
+                     ("AVC", "x264"), ("AVC", "openh264"), ("AVC", "ffmpeg"),
+                     ("VVC", "vvdec"), ("VVC", "ffmpeg"), ("VVC", "vvenc"), ("VVC", "uvg266")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 21)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
             if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif r.group == "VVC" or r.name == "VVC":
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/vvc-interop.csv", r.evidence.split())
+                self.assertIn("docs/vvc-latency.csv", r.evidence.split())
             elif r.group == "AVC" or r.name == "AVC":
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/avc-interop.csv", r.evidence.split())
@@ -1282,6 +1289,57 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_vvc_readback_timing_and_delay(self):
+        def records(name):
+            with (ROOT / "docs" / ("vvc-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        suites = records("upstream")
+        self.assertEqual({r["suite"] for r in suites}, {
+            "vvc_sps", "sequence_vvc_decoder_latency", "coded_picture_count", "sequence_mixed_frame_size"})
+        self.assertTrue(all(int(r["assertions"]) >= int(r["executions"]) >= int(r["roots"]) > 0
+                            for r in suites))
+        delay = records("latency")
+        self.assertEqual({(r["decoder"], r["requested_threads"]) for r in delay},
+                         {("vvdec", "32"), ("vvdec", "1"), ("ffmpeg", "4"), ("ffmpeg", "1")})
+        for row in delay:
+            self.assertEqual((row["frames"], row["timing"], row["end"]), ("48", "same", "eof"))
+            self.assertEqual((row["rgb_max_abs"], row["native_max_abs"]), ("0", "0"))
+            self.assertEqual(int(row["rgb_bytes"]), 48 * 64 * 64 * 3)
+            self.assertEqual(int(row["plane_bytes"]), 48 * 64 * 64 * 3 // 2)
+        writes = records("encoding")
+        self.assertEqual(Counter(r["encoder"] for r in writes), {"vvenc": 18, "uvg266": 8})
+        for row in writes:
+            if row["encoder"] == "uvg266" and row["kind"] == "movie":
+                self.assertEqual((row["rust_sps_fps"], row["libheif_sps_fps"]), ("10/1", "1/10"))
+            if row["libheif"] == "ok":
+                self.assertEqual((row["same_packets"], row["same_slices"], row["cross_max_abs"]), ("1", "1", "0"))
+                self.assertEqual(row["rust_psnr"], row["libheif_psnr"])
+                self.assertEqual(int(row["rust_bytes"]) - int(row["libheif_bytes"]), int(row["delta_bytes"]))
+            else:
+                self.assertEqual((row["depth"], row["libheif"]), ("10", "unsupported-depth"))
+        reads = records("interop")
+        self.assertEqual(Counter(r["writer"] for r in reads), {"libheif": 34, "rust": 52})
+        self.assertEqual(sum(int(r["frames"]) for r in reads), 480)
+        self.assertEqual(sum(int(r["seeks"]) for r in reads), 880)
+        for row in reads:
+            self.assertEqual((row["libheif_max_abs"], row["ffmpeg_max_abs"], row["timing"]),
+                             ("0", "0", "same"))
+            self.assertEqual(int(row["seeks"]), 2 * int(row["frames"]) if row["kind"] == "movie" else 0)
+        self.assertEqual(Counter(r["result"] for r in records("switch")), {"same": 6})
+        self.assertEqual(Counter(r["libheif_max_abs"] for r in records("aperture")), {"0": 10})
+        self.assertEqual(Counter(r["libheif"] for r in records("lengths")), {"same": 4, "rejected-length": 8})
+        self.assertEqual(Counter(r["rust_status"] for r in records("reorder")),
+                         {"same": 6, "rejected-edit": 2})
+        for row in records("reorder"):
+            rejected = row["writer"] == "libheif" and row["clock"] == "variable"
+            self.assertEqual(row["rust_status"] == "rejected-edit", rejected)
+            self.assertEqual(row["durations"] != row["libheif_durations"], rejected)
+        self.assertEqual(Counter(r["status"] for r in records("lossless") if r["writer"] == "libheif"),
+                         {"lossy": 2, "rejected": 2})
+        self.assertEqual([r["status"] for r in records("lossless") if r["writer"] == "rust"],
+                         ["unsupported", "unsupported"])
 
     def test_avc_reconstruction_and_track_timing(self):
         def records(name):

@@ -1,0 +1,5 @@
+decoder,requested_threads,frames,rgb_bytes,plane_bytes,rgb_max_abs,native_max_abs,timing,end
+vvdec,32,48,589824,294912,0,0,same,eof
+vvdec,1,48,589824,294912,0,0,same,eof
+ffmpeg,1,48,589824,294912,0,0,same,eof
+ffmpeg,4,48,589824,294912,0,0,same,eof

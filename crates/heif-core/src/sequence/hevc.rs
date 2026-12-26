@@ -66,6 +66,22 @@ impl<'a> HeicTrack<'a> {
 }
 
 impl<'a> HevcEntry<'a> {
+    /// Count the first slices of coded pictures in all HEVC layers.
+    /// Non-VCL NAL units do not contribute to the picture budget.
+    pub fn picture_count(packet: &[u8], nal_length_size: usize) -> Result<usize> {
+        let mut count = 0;
+        crate::nal::scan(packet, nal_length_size, |unit| {
+            if unit.len() < 2 || unit[0] & 0x80 != 0 || unit[1] & 7 == 0 {
+                return Err(Error::Invalid("HEVC NAL header"));
+            }
+            if unit[0] >> 1 <= 31 && unit.get(2).ok_or(Error::Truncated)? & 0x80 != 0 {
+                count += 1;
+            }
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
     /// Parameter sets and optional SEI, in record order, without length prefixes.
     pub fn config_nals(&self) -> &[&'a [u8]] {
         &self.nals
