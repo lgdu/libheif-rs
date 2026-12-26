@@ -7,7 +7,7 @@ use super::{
 };
 use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
 mod derived;
-mod overlay;
+pub(super) mod overlay;
 mod transform;
 pub use derived::{
     DerivedItem, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs,

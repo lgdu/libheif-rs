@@ -1,6 +1,6 @@
-# P12.0–6　libheif C ABI 与静图读写
+# P12.0–7　libheif C ABI 与静图读写
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **236 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 230 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **240 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 226 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
@@ -39,12 +39,12 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 236 | 235 个函数和只读数据 `heif_error_success`。17 份 C 程序和 3 份 C++ 程序合计直接引用全部 236 项 |
+| [Rust 导出](c-abi-rust.csv) | 240 | 239 个函数和只读数据 `heif_error_success`。18 份 C 程序和 4 份 C++ 程序合计直接引用全部 240 项 |
 | [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 21 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。另含 `heif_encoding_options`、`heif_writer` 和 [`heif_encoder_parameter`](../crates/heif-capi/src/encoder/parameters.rs)。核对大小、对齐和 164 个字段的偏移、大小与对齐 |
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 85 项标为已实现并验证，131 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
+[公开接口矩阵](compatibility/api.csv)将 85 项标为已实现并验证，155 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
 
 ## P12.1　所有权和行为
 
@@ -252,6 +252,32 @@ done
 - 32 组 `mdat` 一致，30 组整文件逐字节一致。两组 `uri` 中，原版 `heif_context_add_generic_uri_metadata` 没有把 `item_uri_type` 写入 `infe`。Rust 保留 `urn:example:libheif:fixture`，文件各多 27 字节。两端对同一文件的结果一致。需要两种写者完全一致时，可用 `heif_context_add_uri_item` 和 `cdsc` 的组合。
 - 两组 `compressed` 按原样存放预压缩 Deflate 数据。此处两套构建均未启用相应解压支持，C++ 自动解压均返回 `4/3005`。只验证存储、原始载荷和相同错误，未验证成功解压。
 - 本批限新建的同编码格式静图集合。暂不支持读取旧文件后原地修改、任意循环引用或在主图前写入独立项目。Rust 对跨上下文句柄和缺少 TIFF 签名的 Exif 等输入执行额外检查。下方 357 份公开样本用于读取回归，写入互读使用上述可控样例。
+
+## P12.7 Grid、叠加图和增益图写入
+
+[C 客户端](../benchmarks/c-api/derived.c)与 [C++ 客户端](../benchmarks/c-api/derived.cc)按原版头文件编译。1.23.7 的 `heif_cxx.h` 没有专门的 Grid、叠加或增益图写入方法。C++ 用其公开包装类创建图像、管理句柄、编码和回读，缺少包装的操作调用底层 C 接口。两个提供方运行相同的二进制文件。
+
+| 场景 | 调用方式与范围 |
+| --- | --- |
+| 整张 Grid | `heif_context_encode_grid(ctx, tiles, columns, rows, encoder, options, out)` 按行优先接收图像数组。1.23.7 的头文件形参名写成行在前，原版实现先取列再取行。2×1 用例验证实际顺序。输入图块先分配 ID，最后创建画布。 |
+| 逐块提交 | 用 `heif_context_add_grid_image` 先创建画布，再用 `heif_context_add_image_tile` 按零起始的 x、y 坐标提交。选项和色彩值在创建时复制，单块编码完成即可释放输入图像。压缩包保留到写出。`dimg` 始终按坐标排列。支持右下裁边、画布旋转和乱序添加。 |
+| 叠加图 | `heif_context_add_overlay_image` 按输入 ID 顺序叠加，支持重复图层、带符号坐标和 RGBA16 背景。显式调用 `heif_context_set_primary_image` 选择画布，原版会把参与叠加的图像隐藏。 |
+| 身份派生图 | 用 `heif_context_add_item` 建立无载荷 `iden`，再关联尺寸、位深和单目标 `dimg`。作为隐藏的叠加输入测试。兼容原版在文件末尾的 `mdat` 内写出的单条零长度记录。普通编码图像仍按原规则检查数据范围。 |
+| ISO 21496-1 | [共用示例](../benchmarks/c-api/derived.h)先编码底图和增益图，写入版本零 `tmap`，添加 `ispe`、`pixi`、`colr`，用一次 `heif_context_add_item_references` 按底图、增益图的顺序写入两个 `dimg` 目标。验证单通道、三通道及任一输入为 Grid。 |
+| Apple 增益图 | 给增益图关联 Apple 的 `auxC` 类型和指向主图的 `auxl`。检查独立解码，未生成厂商私有标定数据。 |
+
+[写入对照](c-derived.csv)由[互读脚本](../benchmarks/c-api/derived.py)生成。每份输出均由原版和 Rust 分别通过两个 C 客户端、一个 C++ 客户端读取。比较项目类型、属性、引用方向和顺序、画布描述符、媒体载荷、图块及整图 RGB。增益图比较 `tmap` 和两张图的像素，HDR 合成仍由 Rust 原生接口提供。
+
+HEIC 和 AVIF 各 28 组，分别由 24 个 C 用例和 4 个 C++ 用例写出。共 112 份文件、672 次读取。**54 组双向互读通过，Rust 写出的 56 份均可由两端解码。** 56 组的媒体载荷、画布描述符及引用目标和顺序相同。另对每种格式各测试一次失败后的重试，跨上下文、越界、未填满时写出、重复坐标和错误尺寸均被拒绝，再提交合法图块所得文件与正常流程逐字节一致。
+
+| 分组 | 组数 | 结果 |
+| --- | ---: | --- |
+| `identical` | 38 | 整文件相同。含非方形 Grid、倒序逐块写入、带 Alpha 的图块及 Apple 增益图。 |
+| `layout` | 6 | `grid-overlay` 的 `iloc` 用不同的基址和相对偏移表达同一位置。`iden` 和 `grid-iden` 复用已有的 `ispe`，Rust 各少 20 字节。解码像素和图像关系一致。 |
+| `iso-signaling` | 10 | 原版通用接口将增益图也列作可见静图。Rust 隐藏增益图并声明 `tmap` 兼容品牌，AVIF 还写出 `altr` 备选组。两种写法的底图、增益图像素和 ISO 参数一致。 |
+| `non-miaf` | 2 | 原版写出的直接嵌套 `iovl` 带 `miaf` 标记，违反 MIAF 限制。原版在解码时、Rust 在打开时拒绝，错误均为 `2/0`。Rust 保留嵌套关系并仅声明通用 `mif1`，双方解码一致。这两组不计入双向通过数。 |
+
+当前限新建的 HEIC 或 AVIF 同编码集合。单个上下文一次只能构建一张未完成的网格，期间不能写出或交错修改其他项目。重复、越界、格式不一致的图块会被拒绝。网格每边至多 256 块、画布单边至多 65,535 像素，整个集合受 1,000 个项目等限制。叠加图每层最多放置五次，Grid 和 iden 图层限不透明输入。通用编辑、修改已有图块和任意派生图组合仍待补充。
 
 ## 复跑全部样本
 

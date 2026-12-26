@@ -484,12 +484,12 @@ impl<'a> ImageCollection<'a> {
         if extras.next().is_some() {
             return Err(Invalid("property insertion order"));
         }
-        let primary = slots[self.primary as usize];
+        let primary = edits.primary.unwrap_or(slots[self.primary as usize]);
         for (_, from, to) in &mut refs {
             *from = slots[*from as usize];
             *to = slots[*to as usize];
         }
-        properties.write_table(
+        let data = properties.write_table(
             ftyp,
             ItemTable {
                 kind: &self.kind,
@@ -498,7 +498,21 @@ impl<'a> ImageCollection<'a> {
                 edits,
             },
             &images,
-        )
+        )?;
+        if let Some((_, base, _)) = edits.tone {
+            let index = crate::ImageIndex::parse(&data)?;
+            if primary != base {
+                return Err(Invalid("tone map base must be primary"));
+            }
+            if index.has_derived_gain() {
+                index
+                    .derived_iso_gain_map()?
+                    .ok_or(Invalid("missing derived gain"))?;
+            } else {
+                index.iso_gain_map()?.ok_or(Invalid("missing gain"))?;
+            }
+        }
+        Ok(data)
     }
 }
 

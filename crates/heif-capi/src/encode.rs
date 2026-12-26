@@ -3,6 +3,8 @@
 //! primary selection and re-muxing. No caller pixel or option pointers escape.
 mod author;
 mod codec;
+mod derived;
+pub(super) use derived::GridDraft;
 pub(crate) mod options;
 mod pixels;
 pub(crate) mod write;
@@ -56,15 +58,22 @@ impl Collection {
         if !h
             .authored()
             .is_some_and(|old| Arc::ptr_eq(&old.primary, &self.primary))
-            || self.items[(self.slot(id)? - 1) as usize].alpha.is_some()
+            || (!self.edits.is_canvas(id)
+                && self.items[(self.slot(id)? - 1) as usize].alpha.is_some())
         {
             return Err(Failure::NoItem.into());
         }
         Ok(id)
     }
-    fn publish(self, ctx: &mut Context, primary: u32, id: u32) -> Result<Handle, Error> {
+    fn publish(mut self, ctx: &mut Context, primary: u32, id: u32) -> Result<Handle, Error> {
         let files: Vec<_> = self.items.iter().map(|i| i.packet.as_slice()).collect();
-        let mut set = ImageCollection::new(&files, self.slot(primary)?).map_err(|_| UNSUPPORTED)?;
+        self.edits.select_canvas(primary);
+        let selected = if self.edits.is_canvas(primary) {
+            1
+        } else {
+            self.slot(primary)?
+        };
+        let mut set = ImageCollection::new(&files, selected).map_err(|_| UNSUPPORTED)?;
         for (i, item) in (1..).zip(self.items.iter()) {
             if let Some((parent, premultiplied)) = item.alpha {
                 set.set_alpha(i, self.slot(parent)?, premultiplied)
@@ -204,69 +213,15 @@ unsafe fn encode(
         } else {
             image
         };
-        let mut transforms = Properties::new();
-        for &op in GridTransform::from_exif_orientation(
-            options.image_orientation.try_into().map_err(|_| INVALID)?,
-        )
-        .map_err(|_| INVALID)?
-        {
-            match op {
-                GridTransform::Rotate(v) => transforms.push((*b"irot", vec![v])),
-                GridTransform::Mirror(v) => transforms.push((*b"imir", vec![v])),
-                _ => return Err(INVALID),
-            }
-        }
-        // SAFETY: a non-null profile is borrowed for this call only.
-        let profile = unsafe { options.output_nclx_profile.as_ref() }
-            .map(|n| Nclx {
-                primaries: n.color_primaries as u16,
-                transfer: n.transfer_characteristics as u16,
-                matrix: n.matrix_coefficients as u16,
-                full_range: n.full_range_flag != 0,
-            })
-            .or(if input.is_null() {
-                None
-            } else {
-                image.profiles.nclx
-            });
-        let (mut color, alpha) =
-            pixels::prepare(image, encoder, &options, profile.or(image.profiles.nclx))?;
-        // With no colour profile, a monochrome plane passes through
-        // unchanged and the native encoder leaves its CICP fields unspecified.
-        let untagged_mono =
-            color.format.chroma_id() == 0 && profile.or(image.profiles.nclx).is_none();
-        if untagged_mono {
-            color.source_color = Nclx {
-                primaries: 2,
-                transfer: 2,
-                matrix: 2,
-                full_range: true,
-            };
-        }
-        let mut properties = display(image, &options, profile);
-        properties.extend_from_slice(&transforms);
-        let packet = codec::encode(
-            encoder,
-            &color,
-            false,
-            image.profiles.display.pasp,
-            untagged_mono,
-        )?;
-        collection.items.push(Arc::new(Item {
-            id,
-            packet,
-            properties,
-            alpha: None,
-        }));
-        if let Some(a) = alpha {
-            let packet = codec::encode(encoder, &a, true, None, false)?;
-            collection.items.push(Arc::new(Item {
-                id: id + 1,
-                packet,
-                properties: transforms,
-                alpha: Some((id, image.premultiplied)),
-            }));
-        }
+        // SAFETY: a non-null output profile is borrowed during this call.
+        let profile = unsafe { output_profile(&options) }.or(if input.is_null() {
+            None
+        } else {
+            image.profiles.nclx
+        });
+        collection
+            .items
+            .extend(packets(id, image, encoder, &options, profile)?);
         if let Some((owner, _)) = thumbnail {
             collection
                 .edits
@@ -302,4 +257,79 @@ unsafe extern "C" fn heif_context_set_primary_image(
         c.publish(ctx, id, id)?;
         Ok(())
     })
+}
+
+fn orientation(options: &EncodingOptions) -> Result<Properties, Error> {
+    let mut transforms = Properties::new();
+    for &op in GridTransform::from_exif_orientation(
+        options.image_orientation.try_into().map_err(|_| INVALID)?,
+    )
+    .map_err(|_| INVALID)?
+    {
+        match op {
+            GridTransform::Rotate(v) => transforms.push((*b"irot", vec![v])),
+            GridTransform::Mirror(v) => transforms.push((*b"imir", vec![v])),
+            _ => return Err(INVALID),
+        }
+    }
+    Ok(transforms)
+}
+
+unsafe fn output_profile(options: &EncodingOptions) -> Option<Nclx> {
+    // SAFETY: a non-null profile is borrowed for this call only.
+    unsafe { options.output_nclx_profile.as_ref() }.map(|n| Nclx {
+        primaries: n.color_primaries as u16,
+        transfer: n.transfer_characteristics as u16,
+        matrix: n.matrix_coefficients as u16,
+        full_range: n.full_range_flag != 0,
+    })
+}
+
+fn packets(
+    id: u32,
+    image: &Image,
+    encoder: &Encoder,
+    options: &EncodingOptions,
+    profile: Option<Nclx>,
+) -> Result<Vec<Arc<Item>>, Error> {
+    let mut items = Vec::new();
+    let transforms = orientation(options)?;
+    let (mut color, alpha) =
+        pixels::prepare(image, encoder, options, profile.or(image.profiles.nclx))?;
+    // With no colour profile, a monochrome plane passes through
+    // unchanged and the native encoder leaves its CICP fields unspecified.
+    let untagged_mono = color.format.chroma_id() == 0 && profile.or(image.profiles.nclx).is_none();
+    if untagged_mono {
+        color.source_color = Nclx {
+            primaries: 2,
+            transfer: 2,
+            matrix: 2,
+            full_range: true,
+        };
+    }
+    let mut properties = display(image, options, profile);
+    properties.extend_from_slice(&transforms);
+    let packet = codec::encode(
+        encoder,
+        &color,
+        false,
+        image.profiles.display.pasp,
+        untagged_mono,
+    )?;
+    items.push(Arc::new(Item {
+        id,
+        packet,
+        properties,
+        alpha: None,
+    }));
+    if let Some(a) = alpha {
+        let packet = codec::encode(encoder, &a, true, None, false)?;
+        items.push(Arc::new(Item {
+            id: id + 1,
+            packet,
+            properties: transforms,
+            alpha: Some((id, image.premultiplied)),
+        }));
+    }
+    Ok(items)
 }

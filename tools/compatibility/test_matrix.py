@@ -52,7 +52,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 85, "部分实现": 151})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 85, "部分实现": 155})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -60,7 +60,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/c-abi-rust.csv", api[k].evidence.split())
         self.assertEqual(api["heif_decode_image"].verification, "局部验证")
         self.assertIn("RGB8/RGBA8", api["heif_decode_image"].gap)
-        self.assertEqual(len(rust), 236)
+        self.assertEqual(len(rust), 240)
         for name in ("heif_context_read_from_reader", "heif_image_get_decoding_warnings",
                      "heif_image_add_decoding_warning"):
             self.assertEqual(api[name].implementation, "部分实现")
@@ -171,6 +171,37 @@ class MatrixTests(unittest.TestCase):
             if case == "mixed":
                 self.assertEqual([int(row[k]) for k in ("items", "metadata", "thumbnails",
                                                        "auxiliary", "depth", "refs")], [16, 9, 1, 2, 1, 13])
+
+    def test_p127_derived_writes(self):
+        rows = self.c_results("derived")
+        self.assertEqual(Counter((r["codec"], r["writer"]) for r in rows),
+                         {(c, w): n for c in ("heic", "avif") for w, n in (("c", 24), ("cpp", 4))})
+        iso = {"gain", "gain3", "gain-grid", "grid-gain", "cpp-gain"}
+        for codec in ("heic", "avif"):
+            cases = {r["case"]: r for r in rows if r["codec"] == codec}
+            self.assertEqual(len(cases), 28)
+            self.assertEqual({k for k, r in cases.items() if int(r["iso"])}, iso)
+            self.assertEqual(cases["gain3"]["iso"], "3")
+            self.assertEqual(cases["rotate"]["size"], "98x116")
+            self.assertEqual(cases["line"]["size"], "128x64")
+            for name in ("steps", "reverse", "rotate", "reuse"):
+                self.assertEqual(cases[name]["tiles"], "4")
+                self.assertEqual(cases[name]["primary"], "1")
+            for key in ("rgb_fnv64", "size"):
+                self.assertEqual(cases["steps"][key], cases["reverse"][key])
+            for field in ("grids", "overlays", "identities"):
+                self.assertEqual(cases["grid-iden"][field], "1")
+            for name, row in cases.items():
+                self.assertEqual(row["rust_read"], "exact")
+                self.assertEqual(row["original_read"], "both-reject-miaf" if name == "nested" else "exact")
+                self.assertEqual(row["decoded"], "rust-output" if name == "nested" else "exact")
+                layout = {"iden", "grid-iden", "grid-overlay"}
+                kind = ("non-miaf" if name == "nested" else "iso-signaling" if name in iso else
+                        "layout" if name in layout else "identical")
+                self.assertEqual(row["comparison"], kind)
+                self.assertEqual(row["original_sha256"] == row["rust_sha256"], kind == "identical")
+                for key in ("original_sha256", "rust_sha256", "mdat_sha256"):
+                    self.assertRegex(row[key], "^[a-f0-9]{64}$")
 
     def test_p12_catalog_controls(self):
         gains = self.c_results("gain-cases")
@@ -1050,10 +1081,11 @@ class MatrixTests(unittest.TestCase):
                      "item_get_property_transform_rotation_ccw", "item_get_property_transform_mirror",
                      "context_set_max_decoding_threads", "image_handle_decode_image_tile", "context_encode_grid"):
             row = api["heif_" + name]
-            if row.name != "heif_context_encode_grid":
-                self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
-            else:
-                self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+        for name in ("encode_grid", "add_grid_image", "add_image_tile", "add_overlay_image"):
+            row = api["heif_context_" + name]
+            self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/c-derived.csv", row.evidence.split())
         for case in self.tables["test-cases"]:
             if case.origin in ("tests/grid_tile_missing.cc#L433", "tests/grid_tile_missing.cc#L471"):
                 self.assertEqual(case.implementation, "部分移植")
@@ -3002,7 +3034,8 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("encode_grid", "add_grid_image", "add_image_tile"):
             item = api["heif_context_" + name]
-            self.assertEqual((item.implementation, item.verification), ("未实现", "未验证"))
+            self.assertEqual((item.implementation, item.verification), ("部分实现", "局部验证"))
+            self.assertIn("docs/c-derived.csv", item.evidence.split())
             self.assertIn("mux_iso_gain_map_grid", item.gap)
         self.assertFalse(any("encode_iso_" in name for name in api))
         codecs = {r.name: r for r in self.tables["codecs"] if r.kind == "编码"}

@@ -286,7 +286,7 @@ fn item_data<'a>(
     id: usize,
     budget: usize,
 ) -> Result<Cow<'a, [u8]>> {
-    read_item_data(file, meta, id, budget, false)
+    read_item_data(file, meta, id, budget, false, false)
 }
 
 fn read_item_data<'a>(
@@ -295,6 +295,7 @@ fn read_item_data<'a>(
     id: usize,
     mut budget: usize,
     allow_empty: bool,
+    identity: bool,
 ) -> Result<Cow<'a, [u8]>> {
     let mut result = None;
     visit_locations(meta, |item, location| {
@@ -304,17 +305,11 @@ fn read_item_data<'a>(
             }
             // An explicit empty iloc (e.g. iden) is valid for a raw data
             // query. Normal image loads still require at least one extent.
-            result = Some(
-                if allow_empty
-                    && location.num == 0
-                    && location.external == 0
-                    && location.method <= 1
-                {
-                    Cow::Borrowed(&file[..0])
-                } else {
-                    location.load(file, meta, &mut budget)?
-                },
-            );
+            result = Some(if allow_empty && location.empty(file, identity)? {
+                Cow::Borrowed(&file[..0])
+            } else {
+                location.load(file, meta, &mut budget)?
+            });
         }
         Ok(())
     })?;
@@ -381,6 +376,31 @@ fn visit_locations(
 }
 
 impl Location<'_> {
+    fn empty(&self, file: &[u8], identity: bool) -> Result<bool> {
+        if self.external != 0 || self.method > 1 {
+            return Ok(false);
+        }
+        if self.num == 0 {
+            return Ok(true);
+        }
+        // add_item("iden", NULL, 0) in libheif 1.23.7 writes one explicit
+        // zero-length extent at the end of mdat. Do not change the regular
+        // rule that a zero length extends to EOF for coded images.
+        if !identity || self.method != 0 || self.num != 1 || self.len == 0 {
+            return Ok(false);
+        }
+        let mut r = Reader(self.extents);
+        r.take(self.index)?;
+        let start = Reader(self.base)
+            .uint(self.base.len())?
+            .checked_add(r.uint(self.off)?)
+            .ok_or(Error::Limit)?;
+        if r.uint(self.len)? != 0 || start != file.len() {
+            return Ok(false);
+        }
+        inside_mdat(file, start, start)
+    }
+
     fn load<'a>(
         &self,
         file: &'a [u8],

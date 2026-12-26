@@ -41,6 +41,7 @@ impl Input {
 }
 
 struct Document {
+    completion: Option<Arc<std::sync::OnceLock<HandleState>>>,
     authored: Option<crate::encode::Collection>,
     input: Input,
     limits: Arc<Budget>,
@@ -56,7 +57,13 @@ struct Document {
     threads: AtomicI32,
 }
 
+struct Pending {
+    grid: crate::encode::GridDraft,
+    preview: Arc<Document>,
+}
+
 pub(super) struct Context {
+    pending: Option<Box<Pending>>,
     pub(super) limits: Arc<Budget>,
     doc: Option<Arc<Document>>,
     threads: c_int,
@@ -73,12 +80,12 @@ impl Document {
         } else {
             decode::inspect_id(self.input.bytes(), id)?
         };
-        Ok(Handle {
+        Ok(Handle(HandleState {
             doc: Arc::clone(self),
             slot,
             info,
             profile_cache: Default::default(),
-        })
+        }))
     }
 
     fn item_data(&self, id: u32) -> Result<Vec<u8>, Error> {
@@ -126,7 +133,69 @@ impl Document {
 }
 
 impl Context {
+    fn top_level_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.doc
+            .iter()
+            .flat_map(|d| d.ids.iter().copied())
+            .chain(self.pending.iter().map(|p| p.preview.primary.id))
+    }
+
+    pub(super) fn begin_grid(
+        &mut self,
+        grid: crate::encode::GridDraft,
+        info: Info,
+    ) -> Result<Handle, Error> {
+        let id = info.id;
+        let preview = Arc::new(Document {
+            completion: Some(Arc::default()),
+            authored: None,
+            input: Input::Owned(Vec::new()),
+            limits: self.limits.clone(),
+            history: Box::new([History::default()]),
+            primary: info,
+            bound: Box::new([AtomicBool::new(false)]),
+            strings: Mutex::default(),
+            ids: vec![id],
+            images: vec![id],
+            threads: AtomicI32::new(self.threads()),
+        });
+        let handle = preview.handle(id)?;
+        self.pending = Some(Box::new(Pending { grid, preview }));
+        Ok(handle)
+    }
+
+    pub(super) fn draft(
+        &mut self,
+        handle: &Handle,
+    ) -> Result<&mut crate::encode::GridDraft, Error> {
+        self.pending
+            .as_mut()
+            .filter(|p| Arc::ptr_eq(&p.preview, &handle.doc))
+            .map(|p| &mut p.grid)
+            .ok_or_else(|| super::error(5, 0, c"Not a pending grid in this context"))
+    }
+
+    pub(super) fn complete_grid(&mut self, x: u32, y: u32) -> Result<(), Error> {
+        let mut p = self.pending.take().ok_or(Failure::Invalid)?;
+        match p.grid.finish(self) {
+            Ok(handle) => {
+                if let Some(done) = &p.preview.completion {
+                    let _ = done.set(handle.0);
+                }
+                Ok(())
+            }
+            Err(err) => {
+                p.grid.rollback(x, y);
+                self.pending = Some(p);
+                Err(err)
+            }
+        }
+    }
+
     pub(super) fn collection(&self) -> Result<crate::encode::Collection, Error> {
+        if self.pending.is_some() {
+            return Err(super::UNSUPPORTED);
+        }
         match &self.doc {
             Some(doc) => doc.authored.clone().ok_or(super::UNSUPPORTED),
             None => Ok(Default::default()),
@@ -143,6 +212,7 @@ impl Context {
         id: u32,
     ) -> Result<Handle, Error> {
         let mut next = Self {
+            pending: None,
             limits: Arc::clone(&self.limits),
             threads: self.threads(),
             doc: None,
@@ -164,9 +234,32 @@ impl Context {
                 self.0.input.bytes()
             }
         }
+        if self.pending.is_some() {
+            return Err(super::error(5, 0, c"Missing grid tiles"));
+        }
         let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
         if matches!(doc.input, Input::Stream(_)) {
             return Err(super::UNSUPPORTED);
+        }
+        if doc.authored.is_some() {
+            let index = decode::parse_index(doc.input.bytes())?;
+            for item in index.items() {
+                match &item.kind {
+                    b"iden" => {
+                        index
+                            .selected_derived_image(item.id)
+                            .map_err(Failure::from)?;
+                    }
+                    b"tmap"
+                        if !index
+                            .references()
+                            .any(|r| r.from == item.id && &r.kind == b"dimg") =>
+                    {
+                        return Err(Failure::Invalid.into());
+                    }
+                    _ => {}
+                }
+            }
         }
         Ok(Snapshot(doc.clone()))
     }
@@ -192,7 +285,9 @@ impl Context {
     fn read(&mut self, input: Input) -> Result<(), Error> {
         self.limits.check_input(input.bytes())?;
         let (primary, ids, images) = decode::inspect(input.bytes())?;
+        self.pending = None;
         self.doc = Some(Arc::new(Document {
+            completion: None,
             authored: None,
             input,
             limits: Arc::clone(&self.limits),
@@ -208,7 +303,22 @@ impl Context {
     }
 }
 
-pub(super) struct Handle {
+// Every handle acquired during incremental encoding shares a one-time
+// transition to the immutable finished snapshot. No caller pointer is stored.
+pub(super) struct Handle(HandleState);
+impl std::ops::Deref for Handle {
+    type Target = HandleState;
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .doc
+            .completion
+            .as_ref()
+            .and_then(|c| c.get())
+            .unwrap_or(&self.0)
+    }
+}
+
+pub(super) struct HandleState {
     doc: Arc<Document>,
     slot: usize,
     pub info: Info,
@@ -305,6 +415,7 @@ const DEFAULT_THREADS: c_int = 4;
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_alloc() -> *mut Context {
     Box::into_raw(Box::new(Context {
+        pending: None,
         doc: None,
         limits: Arc::default(),
         threads: DEFAULT_THREADS,
@@ -428,19 +539,13 @@ unsafe extern "C" fn heif_context_read_from_memory_without_copy(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_get_number_of_top_level_images(ctx: *mut Context) -> c_int {
     // SAFETY: shared query on a live context.
-    unsafe { ctx.as_ref() }
-        .and_then(|c| c.doc.as_ref())
-        .map_or(0, |d| d.ids.len() as c_int)
+    unsafe { ctx.as_ref() }.map_or(0, |c| c.top_level_ids().count() as c_int)
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_is_top_level_image_ID(ctx: *mut Context, id: u32) -> c_int {
     // SAFETY: shared query on a live context.
-    i32::from(
-        unsafe { ctx.as_ref() }
-            .and_then(|c| c.doc.as_ref())
-            .is_some_and(|d| d.ids.contains(&id)),
-    )
+    i32::from(unsafe { ctx.as_ref() }.is_some_and(|c| c.top_level_ids().any(|i| i == id)))
 }
 
 #[unsafe(no_mangle)]
@@ -453,13 +558,14 @@ unsafe extern "C" fn heif_context_get_list_of_top_level_image_IDs(
         return 0;
     }
     // SAFETY: shared query on a live context.
-    let Some(doc) = unsafe { ctx.as_ref() }.and_then(|c| c.doc.as_ref()) else {
+    let Some(ctx) = (unsafe { ctx.as_ref() }) else {
         return 0;
     };
-    let n = doc.ids.len().min(count as usize);
-    // SAFETY: caller owns the count-element output array, separate from internal storage.
-    unsafe {
-        ptr::copy_nonoverlapping(doc.ids.as_ptr(), ids, n);
+    let mut n = 0;
+    for id in ctx.top_level_ids().take(count as usize) {
+        // SAFETY: the caller owns the count-element output array.
+        unsafe { ids.add(n).write(id) };
+        n += 1;
     }
     n as c_int
 }
@@ -472,7 +578,11 @@ unsafe extern "C" fn heif_context_get_primary_image_ID(ctx: *mut Context, id: *m
         }
         // SAFETY: live context and separate writable output slot.
         let ctx = unsafe { ctx.as_ref() }.ok_or(NULL)?;
-        let doc = ctx.doc.as_ref().ok_or(Failure::NoPrimary)?;
+        let doc = ctx
+            .doc
+            .as_ref()
+            .or_else(|| ctx.pending.as_ref().map(|p| &p.preview))
+            .ok_or(Failure::NoPrimary)?;
         // SAFETY: id points to a caller-provided heif_item_id.
         unsafe { id.write(doc.primary.id) };
         Ok(())
@@ -488,11 +598,17 @@ unsafe fn acquire(ctx: *mut Context, id: Option<u32>, out: *mut *mut Handle) -> 
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: queries use only shared context access.
         let ctx = unsafe { ctx.as_ref() }.ok_or(NULL)?;
-        let doc = ctx.doc.as_ref().ok_or(if id.is_some() {
-            Failure::NoItem
-        } else {
-            Failure::NoPrimary
-        })?;
+        let doc = ctx
+            .pending
+            .as_ref()
+            .filter(|p| id == Some(p.preview.primary.id) || (id.is_none() && ctx.doc.is_none()))
+            .map(|p| &p.preview)
+            .or(ctx.doc.as_ref())
+            .ok_or(if id.is_some() {
+                Failure::NoItem
+            } else {
+                Failure::NoPrimary
+            })?;
         let handle = Box::new(doc.handle(id.unwrap_or(doc.primary.id))?);
         // SAFETY: publish the initialized handle only on success.
         unsafe { out.write(Box::into_raw(handle)) };
@@ -525,7 +641,11 @@ unsafe extern "C" fn heif_image_handle_get_context(handle: *const Handle) -> *mu
     let Some(h) = (unsafe { handle.as_ref() }) else {
         return ptr::null_mut();
     };
+    if h.doc.completion.is_some() {
+        return ptr::null_mut();
+    }
     Box::into_raw(Box::new(Context {
+        pending: None,
         doc: Some(Arc::clone(&h.doc)),
         limits: Arc::clone(h.limits()),
         threads: h.doc.threads.load(Ordering::Relaxed),

@@ -24,7 +24,11 @@ pub struct OverlayInput<'a> {
 
 // A single flag widens *all* dimensions and offsets. Dimensions are
 // unsigned, while both coordinates of every layer are two's complement.
-fn descriptor((w, h): Size, background: [u16; 4], layers: &[OverlayLayer]) -> Vec<u8> {
+pub(in crate::pair) fn descriptor(
+    (w, h): Size,
+    background: [u16; 4],
+    layers: &[OverlayLayer],
+) -> Vec<u8> {
     let wide = w.max(h) > u32::from(u16::MAX)
         || layers
             .iter()

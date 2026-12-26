@@ -317,6 +317,7 @@ impl<'a> ImageIndex<'a> {
             id as usize,
             limit.min(super::MAX_ITEM_BYTES),
             true,
+            self.item(id).is_some_and(|i| &i.kind == b"iden"),
         )
     }
 

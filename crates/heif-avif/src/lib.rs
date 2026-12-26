@@ -423,9 +423,13 @@ fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
     if !matches!(&ty.major_brand, b"avif" | b"avis")
         && !ty.compatible_brands().any(|b| &b == b"avif")
     {
-        // libheif 1.23.7 can leave generic MIAF brands on grids and
-        // overlays. Accept these only after verifying their AV1 inputs.
-        if &ty.major_brand == b"mif1" && ty.compatible_brands().any(|b| &b == b"miaf") {
+        // libheif can leave generic brands on derived images. A nested
+        // overlay cannot claim MIAF. Verify the AV1 inputs in either case.
+        if &ty.major_brand == b"mif1"
+            && ty
+                .compatible_brands()
+                .any(|b| matches!(&b, b"miaf" | b"mif1"))
+        {
             let index = ImageIndex::parse(data).map_err(Container)?;
             let id = index.primary_id();
             if index.item(id).is_some_and(|item| &item.kind == b"iovl") {
@@ -440,7 +444,9 @@ fn check_brand(data: &[u8]) -> Result<(), DecodeError> {
                     return Ok(());
                 }
             }
-            if index.item(id).is_some_and(|item| &item.kind == b"grid") {
+            if ty.compatible_brands().any(|b| &b == b"miaf")
+                && index.item(id).is_some_and(|item| &item.kind == b"grid")
+            {
                 let mut tiles = index
                     .references()
                     .filter(|r| r.from == id && &r.kind == b"dimg")

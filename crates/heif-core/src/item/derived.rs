@@ -402,13 +402,7 @@ impl<'a> ImageIndex<'a> {
                     return Err(Error::Invalid("duplicate derived item location"));
                 }
                 let node = &mut graph.nodes[i];
-                // Identity images need no data. Also accept an explicit
-                // local location with zero extents for such an item.
-                if &node.item.kind == b"iden"
-                    && location.num == 0
-                    && location.external == 0
-                    && location.method <= 1
-                {
+                if &node.item.kind == b"iden" && location.empty(self.file, true)? {
                     return Ok(());
                 }
                 node.item.data = location.load(self.file, self.meta, &mut bytes)?;

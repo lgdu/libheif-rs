@@ -803,6 +803,20 @@ fn write_images<const N: usize>(
         edits,
     } = table;
     edits.check(images.len(), refs)?;
+    let av1 = kind == b"av01";
+    let tone = edits.tone.map(|(id, _, _)| id);
+    let ftyp = if tone.is_some() {
+        if av1 {
+            &b"avif\0\0\0\0mif1aviftmap"[..]
+        } else if ftyp.starts_with(b"heix") {
+            b"heix\0\0\0\0mif1heixtmap"
+        } else {
+            b"heic\0\0\0\0mif1heictmap"
+        }
+    } else {
+        edits.brands(ftyp)
+    };
+    let alternative = tone.filter(|_| av1);
     let reference_size = if refs.is_empty() && edits.refs.is_empty() {
         0
     } else {
@@ -816,7 +830,15 @@ fn write_images<const N: usize>(
     let count = u16::try_from(images.len()).map_err(|_| Limit)?;
     // At most 100 properties (each hvcC has three u16-length parameter
     // sets) and 1000 short item records. Only packet sums can exceed u32.
-    let iloc = 16 + 18 * images.len();
+    // libheif stores Grid and overlay descriptors inside meta/idat. Their
+    // extent offsets are relative to idat, while packets keep absolute offsets.
+    let idat_size = edits
+        .canvases
+        .iter()
+        .map(|id| edits.items[id].data.len())
+        .sum::<usize>();
+    let has_idat = idat_size != 0;
+    let iloc = 16 + (18 + 2 * usize::from(has_idat)) * images.len();
     let iinf = 14
         + 21 * images.len()
         + edits.names.values().map(|n| n.len()).sum::<usize>()
@@ -828,9 +850,17 @@ fn write_images<const N: usize>(
             .map(|i| 2 + i.associations().len())
             .sum::<usize>();
     let iprp = 8 + 8 + properties_size + ipma;
-    let meta = 12 + 8 + HANDLER.len() + iloc + iinf + 14 + iprp + reference_size;
-    let start = 8 + ftyp.len() + meta + 8;
-    let mut size = start;
+    let meta = 12
+        + 8
+        + HANDLER.len()
+        + iloc
+        + iinf
+        + 14
+        + iprp
+        + reference_size
+        + 36 * usize::from(alternative.is_some());
+    let start = 8 + ftyp.len() + meta + 8 + if has_idat { 8 + idat_size } else { 0 };
+    let mut size = start - idat_size;
     for image in images {
         size = size.checked_add(image.packet.len()).ok_or(Limit)?;
         if size > MAX_BYTES {
@@ -843,18 +873,29 @@ fn write_images<const N: usize>(
     atom(&mut out, b"meta", |out| {
         out.extend_from_slice(&[0; 4]);
         atom(out, b"hdlr", |out| out.extend_from_slice(HANDLER));
+        if has_idat {
+            atom(out, b"idat", |out| {
+                for id in &edits.canvases {
+                    out.extend_from_slice(&edits.items[id].data);
+                }
+            });
+        }
         atom(out, b"iloc", |out| {
-            out.extend_from_slice(&[0, 0, 0, 0, 0x44, 0x40]);
+            out.extend_from_slice(&[u8::from(has_idat), 0, 0, 0, 0x44, 0x40]);
             out.extend_from_slice(&count.to_be_bytes());
-            let mut offset = start;
+            let mut offsets = [start, 0];
             for (id, image) in (1..=count).zip(images) {
                 let packet = image.packet;
+                let method = usize::from(edits.canvases.contains(&id));
                 out.extend_from_slice(&id.to_be_bytes());
+                if has_idat {
+                    out.extend_from_slice(&[0, method as u8]);
+                }
                 out.extend_from_slice(&[0, 0]);
-                out.extend_from_slice(&(offset as u32).to_be_bytes());
+                out.extend_from_slice(&(offsets[method] as u32).to_be_bytes());
                 out.extend_from_slice(&[0, 1, 0, 0, 0, 0]);
                 out.extend_from_slice(&(packet.len() as u32).to_be_bytes());
-                offset += packet.len();
+                offsets[method] += packet.len();
             }
         });
         atom(out, b"iinf", |out| {
@@ -863,7 +904,11 @@ fn write_images<const N: usize>(
             for id in 1..=count {
                 atom(out, b"infe", |out| {
                     let extra = edits.items.get(&id);
-                    out.extend_from_slice(&[2, 0, 0, u8::from(extra.is_some())]);
+                    let hidden = edits.hidden.contains(&id)
+                        || (extra.is_some()
+                            && !edits.canvases.contains(&id)
+                            && Some(id) != alternative);
+                    out.extend_from_slice(&[2, 0, 0, u8::from(hidden)]);
                     out.extend_from_slice(&id.to_be_bytes());
                     out.extend_from_slice(&[0, 0]);
                     out.extend_from_slice(extra.map_or(kind, |i| &i.kind));
@@ -922,10 +967,27 @@ fn write_images<const N: usize>(
                 }
             });
         }
+        if let Some(id) = alternative {
+            atom(out, b"grpl", |out| {
+                atom(out, b"altr", |out| {
+                    for value in [
+                        0,
+                        u32::from(count) + 1,
+                        2,
+                        u32::from(id),
+                        u32::from(primary),
+                    ] {
+                        out.extend_from_slice(&value.to_be_bytes());
+                    }
+                })
+            });
+        }
     });
     atom(&mut out, b"mdat", |out| {
-        for image in images {
-            out.extend_from_slice(image.packet);
+        for (id, image) in (1..=count).zip(images) {
+            if !edits.canvases.contains(&id) {
+                out.extend_from_slice(image.packet);
+            }
         }
     });
     debug_assert_eq!(out.len(), size);

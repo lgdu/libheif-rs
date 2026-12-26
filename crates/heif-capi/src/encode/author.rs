@@ -231,6 +231,13 @@ impl Block<'_> {
                 .ok_or(INVALID)?;
             payload.splice(..0, (offset as u32).to_be_bytes());
         }
+        match &self.kind {
+            b"tmap" => {
+                heif_core::IsoGainMapMetadata::parse_tmap(&payload).map_err(Failure::from)?;
+            }
+            b"iden" if !payload.is_empty() => return Err(INVALID),
+            _ => {}
+        }
         c.edits
             .add_metadata(id, self.kind, self.label, self.encoding, payload)
             .map_err(Failure::from)?;

@@ -39,6 +39,30 @@ enum Codec {
 }
 
 impl Info {
+    // Dimensions and ID can be queried before any codec is selected.
+    pub(super) fn unfinished_grid(id: u32, (width, height): (u32, u32), primary: bool) -> Self {
+        Self {
+            id,
+            width,
+            height,
+            primary,
+            ispe_width: width,
+            ispe_height: height,
+            alpha: false,
+            premultiplied: false,
+            inherited_size: false,
+            luma: -1,
+            chroma: -1,
+            coded: false,
+            overlay: false,
+            preferred: (99, 99),
+            profile: None,
+            codec: Codec::Hevc,
+            avif_matrix: false,
+            mixed_grid: false,
+        }
+    }
+
     pub fn decoder(&self) -> &'static str {
         match self.codec {
             Codec::Av1 => "dav1d",

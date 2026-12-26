@@ -36,7 +36,7 @@ static void fill(uint8_t *p,size_t stride,int w,int h,int channels) {
 }
 
 // No dedicated auxiliary-image setters exist in the 1.23.7 ABI.
-static void auxiliary(heif_context *ctx,heif_item_id child,heif_item_id parent,int avif,int depth) {
+static inline void auxiliary(heif_context *ctx,heif_item_id child,heif_item_id parent,int avif,int depth) {
     uint8_t property[100]={0};
     const char *type=depth ? (avif ? "urn:mpeg:mpegB:cicp:systems:auxiliary:depth" :
                                       "urn:mpeg:hevc:2015:auxid:2") : "urn:example:aux:test";
@@ -47,7 +47,7 @@ static void auxiliary(heif_context *ctx,heif_item_id child,heif_item_id parent,i
     OK(heif_context_add_item_reference(ctx,TAG("auxl"),child,parent));
 }
 
-static void properties(heif_context *ctx,heif_item_id id) {
+static inline void properties(heif_context *ctx,heif_item_id id) {
     heif_property_user_description u={1,"zh-CN","相机","镜头测试","one,two"};
     heif_property_id ids[6]={0};
     OK(heif_item_add_property_user_description(ctx,id,&u,&ids[0]));

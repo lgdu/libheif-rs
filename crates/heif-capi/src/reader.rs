@@ -385,6 +385,7 @@ pub(super) fn selected_inputs(index: &ImageIndex<'_>, id: u32) -> Result<BTreeSe
 
 struct Extent {
     id: u32,
+    empty_identity: bool,
     start: u64,
     len: usize,
     base: Range<usize>,
@@ -427,7 +428,7 @@ fn extents(bytes: &[u8]) -> Result<(Vec<Extent>, Vec<Extent>)> {
         start..start + slice.len()
     };
     index
-        .visit_extents(|id, _, method, start, len, base, offset| {
+        .visit_extents(|id, count, method, start, len, base, offset| {
             if method != 0 {
                 return Ok(());
             }
@@ -446,6 +447,7 @@ fn extents(bytes: &[u8]) -> Result<(Vec<Extent>, Vec<Extent>)> {
             group.try_reserve(1).map_err(|_| ItemError::Limit)?;
             group.push(Extent {
                 id,
+                empty_identity: item.kind == *b"iden" && count == 1 && width != 0 && len == 0,
                 start: start as u64,
                 len,
                 base: field(base),
@@ -475,8 +477,25 @@ impl Source {
         let mut at = out.len();
         let mut previous_end = 0u64;
         let mut spans = Vec::new();
+        let mut identities = Vec::new();
         for extent in extents {
             let start = extent.start;
+            // libheif writes a payload-free identity at the end of mdat.
+            // Validate the source before moving it to the new end. A v1
+            // reader can confirm that boundary without reporting file size.
+            if extent.empty_identity {
+                if start > self.next {
+                    self.scan(None)?;
+                }
+                if !self.media.iter().any(|r| r.end == start)
+                    || (self.table.wait_for_file_size.is_some() && !self.reached(start)?)
+                {
+                    return Err(Failure::Truncated.into());
+                }
+                identities.try_reserve(1).map_err(|_| ALLOCATION)?;
+                identities.push(extent);
+                continue;
+            }
             let len = if extent.len == 0 {
                 if file_end.is_none() {
                     file_end = Some(self.request(0, MAX_POS)?);
@@ -524,6 +543,9 @@ impl Source {
                 at = after;
                 previous_end = end;
             }
+        }
+        for extent in identities {
+            extent.patch(out, at, 0);
         }
         grow(out, at - out.len())?;
         out[mdat..mdat + 4].copy_from_slice(&((at - mdat) as u32).to_be_bytes());
