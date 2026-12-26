@@ -307,6 +307,9 @@ struct Encoder {
     au.payload = output;
     au.payloadSize = capacity;
     if (vvenc_encode(vv, src ? &picture : nullptr, &au, &finished)) return -1;
+    // A stage-parallel encoder can have queued pictures but no AU ready
+    // on this flush call. Only encodeDone marks the end of the stream.
+    if (!src && !finished && !au.payloadUsedSize) return -2;  // DRAIN_PENDING
     if (au.payloadUsedSize && !au.ctsValid) return -1;
     pts = au.cts;
     return au.payloadUsedSize;

@@ -105,6 +105,21 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+// Internal bridge status for a successful VVenC flush without an access
+// unit and without encodeDone. Never resubmit input or retry a codec error.
+const DRAIN_PENDING: c_int = -2;
+
+fn poll_packet(mut retries: usize, mut step: impl FnMut() -> c_int) -> Result<c_int> {
+    loop {
+        let size = step();
+        if size != DRAIN_PENDING {
+            return (size >= 0).then_some(size).ok_or(Error::Encode);
+        }
+        retries = retries.checked_sub(1).ok_or(Error::Encode)?;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 struct Sample {
     bytes: Vec<u8>,
     index: usize,
@@ -233,17 +248,22 @@ impl Encoder {
         let src = image.map_or(ptr::null(), |img| img.bytes.as_ptr());
         let mut data = ptr::null();
         let mut out_index = -1;
-        // SAFETY: callers validate the tightly packed planes against the
-        // encoder's immutable layout. A null pointer requests drain.
-        let bytes = unsafe {
-            heif_rs_vvc_encode(
-                self.ptr.as_ptr(),
-                src,
-                index as i64,
-                &mut data,
-                &mut out_index,
-            )
-        };
+        // Bound stalls between outputs. A zero result without the pending
+        // status remains a terminal short drain if pictures are still owed.
+        let retries = if src.is_null() { 1000 } else { 0 };
+        let bytes = poll_packet(retries, || {
+            // SAFETY: callers validate the tightly packed planes against the
+            // encoder's immutable layout. Only a null input may be repeated.
+            unsafe {
+                heif_rs_vvc_encode(
+                    self.ptr.as_ptr(),
+                    src,
+                    index as i64,
+                    &mut data,
+                    &mut out_index,
+                )
+            }
+        })?;
         if bytes == 0 {
             return Ok(None);
         }
@@ -494,5 +514,29 @@ impl SequenceEncoder {
             .and_then(|e| e.config.as_deref())
             .ok_or(Error::Invalid("empty sequence"))?;
         Ok(self.writer.finish(SequenceConfig::Vvc(config), None)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unfinished_empty_flushes_are_repeated() {
+        let mut replies = [DRAIN_PENDING, DRAIN_PENDING, 37, 0, -1, 19].into_iter();
+        let mut step = || replies.next().unwrap();
+        assert_eq!(poll_packet(2, &mut step).unwrap(), 37);
+        assert_eq!(poll_packet(2, &mut step).unwrap(), 0);
+        assert!(matches!(poll_packet(2, &mut step), Err(Error::Encode)));
+        assert_eq!(poll_packet(0, &mut step).unwrap(), 19);
+
+        let mut calls = 0;
+        let mut stalled = || {
+            calls += 1;
+            DRAIN_PENDING
+        };
+        assert!(matches!(poll_packet(0, &mut stalled), Err(Error::Encode)));
+        assert!(matches!(poll_packet(2, &mut stalled), Err(Error::Encode)));
+        assert_eq!(calls, 4);
     }
 }

@@ -35,6 +35,8 @@
 
 复现上游 [sequence_vvc_decoder_latency](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vvc_decoder_latency.cc#L126)，由原版默认编码器写入 48 张 64×64 灰阶图，媒体时间刻度为 90000，每帧 1 刻度。[四组解码](vvc-latency.csv)覆盖 VVdeC 32、1 线程及 FFmpeg 请求 1、4 线程。每组均核对 294,912 字节原生像素、589,824 字节 RGB、逐帧时长和流结束。原版 FFmpeg 插件未采用请求的线程数。VVdeC 固定解析延迟为 8，避免延迟随线程数增加而超过未输出样本上限。
 
+这组测试在启动解码前还需要完成 VVenC 排空。VVenC 的并行流水线可能暂时没有可用的访问单元，同时 `encodeDone` 仍为假。在 48 帧灰阶输入上曾观测到连续 252 次这样的空返回。[适配层](../crates/heif-vvc/bridge.cc)单独标记该状态，[Rust 封装](../crates/heif-vvc/src/encode.rs)每次等 1 毫秒再用空指针请求下一包，每包最多重试 1,000 次。普通输入只提交一次。原生错误、已结束却仍欠帧、持续无进展均报错，uvg266 行为保持不变。
+
 容器的显式 NCLX 优先。此样本没有容器色彩标记，两种解码器给出的 YUV 相同，原版 VVdeC 按全范围、FFmpeg 按有限范围转换，跨后端 RGB 最大相差 20。Rust 在缺失标记时读取对应解码器的信令和范围，分别与原版同后端比较，最大误差为 0。
 
 ### 编码质量、大小和时序
