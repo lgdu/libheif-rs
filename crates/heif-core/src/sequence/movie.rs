@@ -42,6 +42,28 @@ pub struct SequenceTrack<'a> {
 }
 
 impl<'a> SequenceTrack<'a> {
+    /// Repetition count exposed by the libheif 1.23 C API. Zero signals a
+    /// fallback to the media timeline for an unrecognised edit list.
+    pub fn libheif_repetitions(&self, movie_scale: u32, movie_duration: u64) -> Result<u32> {
+        let Some(edts) = optional(self.trak, b"edts")? else {
+            return Ok(1);
+        };
+        let (edits, pass, repeat) = super::edits::read_list(edts, 0, self.duration)?;
+        if movie_scale != self.timescale
+            || edits.len() != 1
+            || edits[0].media_time != Some(0)
+            || repeat == 0
+            || pass == 0
+            || pass != self.duration
+        {
+            return Ok(0);
+        }
+        if movie_duration == u64::MAX {
+            return Ok(u32::MAX);
+        }
+        Ok((movie_duration / pass).try_into().unwrap_or(u32::MAX))
+    }
+
     pub fn references(&self) -> &[SequenceReference] {
         &self.references
     }

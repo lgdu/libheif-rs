@@ -40,6 +40,8 @@ unsafe extern "C" fn heif_image_create(
             _ => return Err(INVALID),
         };
         let image = Box::new(Image {
+            components: Default::default(),
+            extra: Default::default(),
             warnings: Vec::new(),
             profiles: Default::default(),
             _reservation: None,

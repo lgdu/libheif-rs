@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::*;
+use crate::{
+    encode::{options::EncodingOptions, pixels},
+    encoder::Encoder,
+};
+use heif_core::{AuxiliaryOptions, MetadataSample, SequenceMuxer, TrackMetadata, VisualHandler};
+use heif_pixels::{EncodeMode, PlanarImage};
+
+const ENCODE: Error = error(8, 0, c"Sequence encoding failed");
+#[derive(Clone, Copy, Default)]
+pub(super) struct Defaults {
+    profile: Option<heif_core::Nclx>,
+    alpha: bool,
+    interval: u32,
+    conversion: Option<crate::options::Color>,
+}
+impl Defaults {
+    unsafe fn read(p: *const SequenceOptions) -> Result<Self, Error> {
+        let mut o = SequenceOptions::default();
+        // SAFETY: copy only supported fields, and resolve the borrowed profile immediately.
+        unsafe { sample::heif_sequence_encoding_options_copy(&mut o, p) }
+        if !(0..=2).contains(&o.gop) || o.min < 0 || o.max < 0 || o.max != 0 && o.min > o.max {
+            return Err(BAD);
+        }
+        Ok(Self {
+            // SAFETY: the encoding profile is readable for this call.
+            profile: unsafe { crate::options::output_profile(o.profile)? },
+            alpha: o.alpha != 0,
+            interval: if o.gop == 0 {
+                1
+            } else if o.max == 0 {
+                30
+            } else {
+                o.max as u32
+            },
+            conversion: Some(o.conversion),
+        })
+    }
+}
+pub(super) struct Frame {
+    image: PlanarImage,
+    alpha: Option<PlanarImage>,
+    prem: bool,
+    format: i32,
+    mode: EncodeMode,
+    duration: u32,
+}
+impl Movie {
+    pub(crate) fn finish(&self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
+        if !self.tracks.iter().any(|t| t.created) {
+            return Ok(None);
+        }
+        let first = self.tracks.first().ok_or(BAD)?;
+        let scale = if self.scale == 0 {
+            first.opts.scale
+        } else {
+            self.scale
+        };
+        let mut mux = if first.handler == META {
+            SequenceMuxer::metadata_only(scale)
+        } else {
+            SequenceMuxer::new(scale)
+        }
+        .map_err(Failure::from)?;
+        let plays = match self.plays {
+            Some(0) => SequencePlays::Infinite,
+            n => SequencePlays::Finite(n.unwrap_or(1).into()),
+        };
+        let mut map = std::collections::BTreeMap::new();
+        for t in &self.tracks {
+            let id = if let Some(uri) = &t.uri {
+                let samples: Vec<_> = t
+                    .packets
+                    .iter()
+                    .map(|s| MetadataSample {
+                        bytes: &s.bytes,
+                        duration: s.extra.duration,
+                    })
+                    .collect();
+                mux.add_uri_track_with_plays(
+                    uri.to_str().map_err(|_| BAD)?,
+                    t.opts.scale,
+                    &samples,
+                    plays,
+                )
+                .map_err(Failure::from)?
+            } else {
+                let f = t.frames.first().ok_or(BAD)?;
+                if !t.ended {
+                    return Err(BAD);
+                }
+                let handler = if t.handler == VIDE {
+                    VisualHandler::Video
+                } else {
+                    VisualHandler::Picture
+                };
+                macro_rules! write_visual {
+                    ($codec:ident) => {{
+                        let opts = $codec::SequenceEncodingOptions {
+                            timescale: t.opts.scale,
+                            plays,
+                            color: f.mode,
+                            alpha: EncodeMode::Lossless,
+                            keyframe_interval: t.defaults.interval,
+                            threads: 1,
+                        };
+                        let mut enc = $codec::SequenceEncoder::new(opts).map_err(|_| ENCODE)?;
+                        if map.is_empty() {
+                            if let Some(file) = cover {
+                                enc.set_encoded_cover(file).map_err(|_| ENCODE)?
+                            }
+                        }
+                        if f.prem {
+                            enc.set_premultiplied(true).map_err(|_| ENCODE)?
+                        }
+                        for frame in &t.frames {
+                            enc.push_frame(&frame.image, frame.alpha.as_ref(), frame.duration)
+                                .map_err(|_| ENCODE)?;
+                        }
+                        enc.finish_into(&mut mux, handler).map_err(|_| ENCODE)?
+                    }};
+                }
+                if f.format == 1 {
+                    write_visual!(heif_heic)
+                } else {
+                    write_visual!(heif_avif)
+                }
+            };
+            map.insert(t.id, id);
+            let o = &t.opts;
+            if o.content.is_some() || o.gimi != 0 || o.timestamps != 0 {
+                let meta = TrackMetadata {
+                    content_id: o.content.as_ref().map(|s| s.to_string_lossy().into_owned()),
+                    clocks: vec![o.clock.map(|c| heif_core::TaiClockInfo {
+                        time_uncertainty: c.time_uncertainty,
+                        clock_resolution: c.clock_resolution,
+                        clock_drift_rate: c.clock_drift_rate,
+                        clock_type: c.clock_type,
+                    })],
+                    samples: t.samples.clone(),
+                    extra: Vec::new(),
+                };
+                mux.set_track_metadata(
+                    id,
+                    &meta,
+                    AuxiliaryOptions {
+                        require_timestamps: o.timestamps == 2,
+                        require_content_ids: o.gimi == 2,
+                        interleaved: o.interleaved,
+                    },
+                )
+                .map_err(Failure::from)?;
+            }
+        }
+        for t in &self.tracks {
+            for &(kind, to) in &t.references {
+                mux.add_reference(map[&t.id], kind.to_be_bytes(), *map.get(&to).ok_or(BAD)?)
+                    .map_err(Failure::from)?;
+            }
+        }
+        mux.finish().map(Some).map_err(|e| Failure::from(e).into())
+    }
+}
+fn add(
+    c: Option<&Context>,
+    o: Option<&TrackOptions>,
+    mut t: Entry,
+    out: Option<&mut *mut Track>,
+) -> Result<(), Error> {
+    let c = c.ok_or(NULL)?;
+    let out = out.ok_or(NULL)?;
+    *out = ptr::null_mut();
+    t.opts = o.cloned().unwrap_or_default();
+    if t.opts.scale == 0 {
+        return Err(BAD);
+    }
+    let mut m = c.settings.movie();
+    if m.tracks.len() >= 256 || m.tracks.iter().any(|e| !e.created) {
+        return Err(BAD);
+    }
+    let i = m.tracks.len();
+    t.id = i as u32 + 1;
+    t.created = true;
+    t.repeats = m.plays.unwrap_or(1);
+    m.tracks.push(t);
+    *out = owned(Track::new(c.settings.clone(), i, None));
+    Ok(())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_uri_metadata_sequence_track(
+    c: Option<&Context>,
+    uri: *const c_char,
+    o: Option<&TrackOptions>,
+    out: Option<&mut *mut Track>,
+) -> Error {
+    guarded(|| {
+        // SAFETY: URI is a terminated string valid for this call.
+        let uri = unsafe { text(uri) }.filter(|s| !s.is_empty()).ok_or(BAD)?;
+        add(
+            c,
+            o,
+            Entry {
+                handler: META,
+                uri: Some(uri),
+                entry: u32::from_be_bytes(*b"urim"),
+                ..Default::default()
+            },
+            out,
+        )
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_visual_sequence_track(
+    c: Option<&Context>,
+    w: u16,
+    h: u16,
+    handler: u32,
+    o: Option<&TrackOptions>,
+    opts: *const SequenceOptions,
+    out: Option<&mut *mut Track>,
+) -> Error {
+    guarded(|| {
+        if w == 0 || h == 0 || !matches!(handler, PICT | VIDE) {
+            return Err(BAD);
+        }
+        // SAFETY: the caller supplies null or a valid versioned options prefix.
+        let defaults = unsafe { Defaults::read(opts)? };
+        add(
+            c,
+            o,
+            Entry {
+                handler,
+                w,
+                h,
+                defaults,
+                ..Default::default()
+            },
+            out,
+        )
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_add_reference_to_track(
+    t: Option<&Track>,
+    kind: u32,
+    target: Option<&Track>,
+) {
+    if let (Some(t), Some(target)) = (t, target) {
+        if t.slot != target.slot && Arc::ptr_eq(&t.shared, &target.shared) {
+            let mut m = t.shared.movie();
+            let to = m.tracks[target.slot].id;
+            let e = &mut m.tracks[t.slot];
+            if e.created && !e.references.contains(&(kind, to)) {
+                e.references.push((kind, to))
+            }
+        }
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_add_raw_sequence_sample(t: Option<&Track>, s: Option<&Sample>) -> Error {
+    guarded(|| {
+        let t = t.ok_or(NULL)?;
+        let s = s.ok_or(NULL)?;
+        let mut m = t.shared.movie();
+        let e = &mut m.tracks[t.slot];
+        if !e.created || e.handler != META || s.extra.duration == 0 || e.packets.len() >= 1_000_000
+        {
+            return Err(BAD);
+        }
+        e.samples.push(s.extra.metadata(&e.opts)?);
+        e.packets.push(Sample {
+            bytes: s.bytes.clone(),
+            extra: s.extra.clone(),
+        });
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_encode_sequence_image(
+    t: Option<&Track>,
+    image: Option<&Image>,
+    encoder: Option<&Encoder>,
+    o: *const SequenceOptions,
+) -> Error {
+    guarded(|| {
+        let t = t.ok_or(NULL)?;
+        let image = image.ok_or(NULL)?;
+        let enc = encoder.ok_or(NULL)?;
+        let mut m = t.shared.movie();
+        let e = &mut m.tracks[t.slot];
+        if !e.created
+            || e.ended
+            || image.width != e.w as u32
+            || image.height != e.h as u32
+            || image.extra.duration == 0
+        {
+            return Err(BAD);
+        }
+        if !matches!(enc.format, 1 | 4) {
+            return Err(UNSUPPORTED);
+        }
+        let d = if o.is_null() {
+            e.defaults
+        } else {
+            // SAFETY: the options are valid until the end of this function.
+            unsafe { Defaults::read(o)? }
+        };
+        let options = EncodingOptions {
+            save_alpha: d.alpha.into(),
+            color_conversion_options: d.conversion.unwrap_or(crate::options::COLOR),
+            ..Default::default()
+        };
+        let (main, alpha) = pixels::prepare(image, enc, &options, d.profile)?;
+        let mode = if enc.lossless {
+            EncodeMode::Lossless
+        } else {
+            EncodeMode::Lossy(enc.quality)
+        };
+        if e.frames
+            .first()
+            .is_some_and(|f| f.format != enc.format || f.alpha.is_some() != alpha.is_some())
+        {
+            return Err(BAD);
+        }
+        let size = main.bytes.len() + alpha.as_ref().map_or(0, |a| a.bytes.len());
+        if size.saturating_mul(e.frames.len() + 1) > 512 << 20 {
+            return Err(Failure::Limit.into());
+        }
+        e.samples.push(image.extra.metadata(&e.opts)?);
+        e.alpha = alpha.is_some();
+        e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });
+        e.frames.push(Frame {
+            image: main,
+            alpha,
+            prem: e.alpha && image.premultiplied,
+            format: enc.format,
+            mode,
+            duration: image.extra.duration,
+        });
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_encode_end_of_sequence(
+    t: Option<&Track>,
+    encoder: Option<&Encoder>,
+) -> Error {
+    guarded(|| {
+        let t = t.ok_or(NULL)?;
+        let mut m = t.shared.movie();
+        let e = &mut m.tracks[t.slot];
+        if !e.created
+            || e.frames
+                .first()
+                .is_none_or(|f| encoder.is_none_or(|a| a.format != f.format))
+        {
+            return Err(BAD);
+        }
+        e.ended = true;
+        Ok(())
+    })
+}

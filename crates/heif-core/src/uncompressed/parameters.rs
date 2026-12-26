@@ -174,6 +174,11 @@ impl UnciEncoder {
     }
 
     pub fn finish(self) -> Result<Vec<u8>> {
+        self.snapshot()
+    }
+
+    /// Serialize without consuming the draft. Later tile writes remain possible.
+    pub fn snapshot(&self) -> Result<Vec<u8>> {
         match self.compression {
             Some(method) => self
                 .image

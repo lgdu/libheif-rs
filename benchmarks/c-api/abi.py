@@ -84,6 +84,12 @@ def parse_headers(include, work):
     names = {'heif.h'} | {p.name for p in directory.glob('heif_*.h')
                           if p.name not in {'heif_cxx.h', 'heif_experimental.h'}}
     headers = ''.join(f'#include <libheif/{n}>\n' for n in sorted(names))
+    with (DOCS / 'compatibility/types.csv').open() as stream:
+        macros = [r['条目'] for r in csv.DictReader(stream) if r['类别'] == 'C 宏']
+    require(len(macros) == 84, 'public macro list changed')
+    for macro in macros:
+        require(macro.isidentifier() and macro.isascii(), macro)
+        headers += f'#ifndef {macro}\n#error "missing public macro: {macro}"\n#endif\n'
     source = work / 'headers.c'
     source.write_text(headers)
     args = ['-std=gnu11', f'-I{include}', '-isystem', run('gcc', '-print-file-name=include').strip()]

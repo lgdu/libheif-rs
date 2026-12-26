@@ -50,7 +50,7 @@ unsafe extern "C" fn heif_encoding_options_free(options: *mut EncodingOptions) {
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn heif_encoding_options_copy(
+pub(crate) unsafe extern "C" fn heif_encoding_options_copy(
     dst: *mut EncodingOptions,
     src: *const EncodingOptions,
 ) {

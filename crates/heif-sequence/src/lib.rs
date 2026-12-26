@@ -316,6 +316,15 @@ impl<'a> SequenceDecoder<'a> {
         Self::with_backends(file, id, threads, max_plays, DecoderBackends::default())
     }
 
+    /// Decode the complete unedited media timeline once, including any
+    /// associated auxiliary images, in composition order.
+    pub fn media_once(file: &'a [u8], id: u32, threads: u32) -> Result<Self> {
+        let track = MixedTrack::parse_track(file, id)
+            .and_then(MixedTrack::without_edits)
+            .map_err(DecodeError::Container)?;
+        Self::open(track, threads, 1, DecoderBackends::default())
+    }
+
     /// Select backends independently for AV1 and HEVC, preserving each choice
     /// across changes of dimensions, description, track and presentation pass.
     pub fn with_backends(

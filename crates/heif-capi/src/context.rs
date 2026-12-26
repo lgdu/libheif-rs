@@ -193,7 +193,11 @@ impl Context {
             return Err(super::UNSUPPORTED);
         }
         match &self.doc {
-            Some(doc) => doc.authored.clone().ok_or(super::UNSUPPORTED),
+            Some(doc) => {
+                let mut c = doc.authored.clone().ok_or(super::UNSUPPORTED)?;
+                c.reserve(&self.settings.notes())?;
+                Ok(c)
+            }
             None => Ok(Default::default()),
         }
     }
@@ -221,20 +225,34 @@ impl Context {
         current.settings = self.settings.clone();
         current.authored = Some(collection);
         let handle = doc.handle(id)?;
+        self.settings.notes().last = decode::parse_index(doc.input.bytes())?
+            .items()
+            .last()
+            .map_or(0, |v| v.id);
         selection.store(primary, Ordering::Relaxed);
         self.doc = Some(doc);
         Ok(handle)
     }
 
     pub(super) fn output(&self) -> Result<impl AsRef<[u8]> + use<>, Error> {
-        struct Snapshot(Arc<Document>, Option<Vec<u8>>);
+        struct Snapshot(Option<Arc<Document>>, Option<Vec<u8>>);
         impl AsRef<[u8]> for Snapshot {
             fn as_ref(&self) -> &[u8] {
-                self.1.as_deref().unwrap_or_else(|| self.0.input.bytes())
+                self.1
+                    .as_deref()
+                    .unwrap_or_else(|| self.0.as_ref().map_or(&[][..], |d| d.input.bytes()))
             }
         }
         if self.pending.is_some() {
             return Err(super::error(5, 0, c"Missing grid tiles"));
+        }
+        if self.doc.is_none() {
+            let movie = self
+                .settings
+                .movie()
+                .finish(None)?
+                .ok_or(Failure::NoPrimary)?;
+            return Ok(Snapshot(None, Some(movie)));
         }
         let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
         if matches!(doc.input, Input::Stream(_)) {
@@ -263,7 +281,22 @@ impl Context {
         let bytes =
             doc.settings
                 .output(doc.authored.as_ref(), doc.input.bytes(), doc.primary.id)?;
-        Ok(Snapshot(doc.clone(), bytes))
+        let annotations = self
+            .settings
+            .notes()
+            .write(bytes.as_deref().unwrap_or_else(|| doc.input.bytes()))?;
+        let bytes = annotations.or(bytes);
+        let movie = self
+            .settings
+            .movie()
+            .finish(Some(bytes.as_deref().unwrap_or_else(|| doc.input.bytes())))?;
+        let bytes = movie.or(bytes);
+        let compact = if self.settings.notes().mini {
+            crate::auxiliary::minimize(bytes.as_deref().unwrap_or_else(|| doc.input.bytes()))
+        } else {
+            None
+        };
+        Ok(Snapshot(Some(doc.clone()), compact.or(bytes)))
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -284,11 +317,45 @@ impl Context {
             .map_or(self.threads, |d| d.threads.load(Ordering::Relaxed))
     }
 
+    pub(crate) fn install_single(&mut self, data: Vec<u8>) -> Result<Handle, Error> {
+        if self.doc.is_some() || self.pending.is_some() {
+            return Err(super::UNSUPPORTED);
+        }
+        self.read(Input::Owned(data))?;
+        let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
+        doc.handle(doc.primary.id)
+    }
+
     fn read(&mut self, input: Input) -> Result<(), Error> {
         self.limits.check_input(input.bytes())?;
-        let (primary, ids, images) = decode::inspect(input.bytes())?;
+        let input = if input.bytes().get(8..12) == Some(b"mif3")
+            && input.bytes().get(20..24) == Some(b"mini")
+        {
+            Input::Owned(crate::auxiliary::expand(input.bytes())?)
+        } else {
+            input
+        };
+        let (primary, ids, images) = match decode::inspect(input.bytes()) {
+            Ok(info) => info,
+            // A movie-only file needs no still primary. A broken picture
+            // directory (e.g. a missing pitm) must retain its original error.
+            Err(_)
+                if !heif_core::Boxes::new(input.bytes())
+                    .flatten()
+                    .any(|b| &b.kind == b"meta")
+                    && heif_core::SequenceMovie::parse(input.bytes()).is_ok() =>
+            {
+                (
+                    Info::unfinished_grid(0, (0, 0), false),
+                    Vec::new(),
+                    Vec::new(),
+                )
+            }
+            Err(e) => return Err(e.into()),
+        };
         self.pending = None;
         self.settings = Arc::default();
+        self.settings.movie().load(input.bytes());
         self.doc = Some(Arc::new(Document {
             settings: self.settings.clone(),
             completion: None,
@@ -596,6 +663,9 @@ unsafe extern "C" fn heif_context_get_primary_image_ID(ctx: *mut Context, id: *m
             .as_ref()
             .or_else(|| ctx.pending.as_ref().map(|p| &p.preview))
             .ok_or(Failure::NoPrimary)?;
+        if doc.primary.id == 0 {
+            return Err(Failure::NoPrimary.into());
+        }
         // SAFETY: id points to a caller-provided heif_item_id.
         unsafe { id.write(doc.primary.id) };
         Ok(())

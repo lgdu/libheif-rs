@@ -219,6 +219,7 @@ pub(super) fn aom_threads() -> i32 {
     *THREADS
 }
 
+pub(super) static UNCI: LazyLock<Table> = LazyLock::new(|| Table::new([]));
 pub(super) static X265: LazyLock<Table> = LazyLock::new(|| {
     Table::new([
         integer(c"quality", 50, 0, 100),
@@ -255,7 +256,11 @@ pub(super) static AOM: LazyLock<Table> = LazyLock::new(|| {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_encoder_list_parameters(e: Option<&Encoder>) -> *const *const Parameter {
-    e.map_or(ptr::null(), |e| e.table().ptrs.as_ptr())
+    e.map_or(ptr::null(), |e| {
+        e.session
+            .as_ref()
+            .map_or_else(|| e.table().ptrs.as_ptr(), |s| s.list().cast())
+    })
 }
 
 #[unsafe(no_mangle)]

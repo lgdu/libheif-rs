@@ -10,6 +10,9 @@ impl Encoder {
     }
 
     fn set_integer(&mut self, name: &str, value: i32) -> Result<(), Error> {
+        if let Some(s) = &self.session {
+            return s.set(name, value);
+        }
         let (min, max) = self.table().find(name).ok_or(UNKNOWN)?.range()?;
         if !(min..=max).contains(&value) {
             return Err(INVALID);
@@ -39,6 +42,9 @@ impl Encoder {
     }
 
     fn set_boolean(&mut self, name: &str, n: i32) -> Result<(), Error> {
+        if let Some(s) = &self.session {
+            return s.set(name, n);
+        }
         // The x265 plugin uses its integer callback as the boolean setter.
         if self.format == HEVC && name != "lossless" {
             return self.set_integer(name, n);
@@ -149,6 +155,9 @@ extern "C" fn heif_encoder_set_lossless(e: Option<&mut Encoder>, enabled: i32) -
 extern "C" fn heif_encoder_set_logging_level(e: Option<&mut Encoder>, level: i32) -> Error {
     guarded(|| {
         let e = e.ok_or(NULL)?;
+        if let Some(s) = &e.session {
+            return s.set("logging", level);
+        }
         if e.format == HEVC {
             if !(0..=4).contains(&level) {
                 return Err(INVALID);

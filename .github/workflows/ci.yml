@@ -82,7 +82,7 @@ jobs:
 
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +112,16 @@ jobs:
         run: |
           export PYTHONPATH="$PWD/target/compat-tools"
           bash benchmarks/c-api/check.sh
+      - name: Load upstream AV1 plugins and run Go and Node clients against the C ABI
+        run: |
+          bash benchmarks/c-api/plugins.sh
+          bash bindings/go/check.sh
+          export NODE_INCLUDE="$(dirname "$(dirname "$(realpath "$(command -v node)")")")/include/node"
+          if [ ! -f "$NODE_INCLUDE/node_api.h" ]; then
+            (cd target && apt-get download libnode-dev && dpkg-deb -x libnode-dev_*.deb node-headers)
+            export NODE_INCLUDE="$PWD/target/node-headers/usr/include/node"
+          fi
+          bash bindings/node/check.sh
       - name: Build the Rust comparison workers
         run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
       - name: Compare RGB8 output for 8, 10 and 12 bit synthetic AVIF formats

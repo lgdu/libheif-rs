@@ -16,7 +16,9 @@ ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
-clients=(areas brands display derived author contract client options reader limits warnings stream progress metadata relations profiles writable encoders write_controls encode_parameters)
+"${CC:-cc}" "${flags[@]}" "$PWD/target/libheif-bench/libheif-1.23.7/examples/test_c_api.c" -lheif -o "$work/upstream-c"
+"$work/upstream-c"
+clients=(areas brands display derived author contract client options reader limits warnings stream progress metadata relations profiles writable encoders write_controls encode_parameters sequence annotations components plugins)
 for test in "${clients[@]}"; do
     "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -pthread -lm -o "$work/$test"
     readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
@@ -34,10 +36,15 @@ readelf -d "$work/display-cpp" | grep -F 'Shared library: [libheif.so.1]'
 "${CXX:-c++}" -std=c++17 "${flags[@]:1}" benchmarks/c-api/derived.cc \
     -lheif -ldl -lcrypto -pthread -lm -o "$work/derived-cpp"
 readelf -d "$work/derived-cpp" | grep -F 'Shared library: [libheif.so.1]'
+"${CXX:-c++}" -std=c++17 "${flags[@]:1}" benchmarks/c-api/wrappers.cc \
+    -lheif -ldl -o "$work/wrappers"
+readelf -d "$work/wrappers" | grep -F 'Shared library: [libheif.so.1]'
+mkdir -p "$work/fixtures"
+"${CC:-cc}" "${flags[@]}" -shared benchmarks/c-api/plugin_fixture.c -lheif -o "$work/fixtures/codec.so"
 python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --compile-only
 # The symbol probe alone is insufficient. These clients together must
 # reference every entry point in the currently exported subset.
-nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress,metadata,relations,profiles,consumer,writable,encoders,write_controls,encode_parameters,encode-c,encode-cpp,author,author-cpp,derived,derived-cpp,areas,brands,display,display-cpp} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress,metadata,relations,profiles,consumer,writable,encoders,write_controls,encode_parameters,encode-c,encode-cpp,author,author-cpp,derived,derived-cpp,areas,brands,display,display-cpp,sequence,annotations,components,plugins,wrappers} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
 tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
 diff -u "$work/exports" "$work/calls"
 
@@ -140,4 +147,5 @@ python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --rust "$wo
 python3 benchmarks/c-api/author.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
 python3 benchmarks/c-api/derived.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
 python3 benchmarks/c-api/processing.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
+python3 benchmarks/c-api/extended.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
 echo "Same C and C++ binaries passed with the reference and Rust libraries."

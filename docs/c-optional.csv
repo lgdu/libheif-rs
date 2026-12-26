@@ -1,0 +1,10 @@
+case,compression,writer,comparison
+dynamic-encoder,-,-,exact
+unci,0,rust,exact
+unci,0,original-extra,exact
+unci,3,rust,exact
+unci,3,original-extra,exact
+unci,4,rust,exact
+unci,4,original-extra,exact
+unci,5,rust,exact
+unci,5,original-extra,exact

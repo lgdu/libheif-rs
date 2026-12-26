@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use super::*;
+use crate::limits::Limits;
+use heif_core::{HevcEntry, ImageIndex};
+use std::sync::LazyLock;
+#[repr(C)]
+struct V1 {
+    version: i32,
+    name: Name,
+    init: Hook,
+    deinit: Hook,
+    supports: Option<unsafe extern "C" fn(i32) -> i32>,
+    new: New,
+    free: Free,
+    push: Option<unsafe extern "C" fn(Void, *const u8, usize) -> Error>,
+    decode: Option<unsafe extern "C" fn(Void, *mut *mut Image) -> Error>,
+}
+#[repr(C)]
+struct V2 {
+    base: V1,
+    strict: Option<unsafe extern "C" fn(Void, i32)>,
+}
+#[repr(C)]
+struct V3 {
+    base: V2,
+    id: *const c_char,
+}
+#[repr(C)]
+struct V4 {
+    base: V3,
+    next: Option<unsafe extern "C" fn(Void, *mut *mut Image, *const Limits) -> Error>,
+}
+#[repr(C)]
+struct V5 {
+    base: V4,
+    min: u32,
+    supports: Option<unsafe extern "C" fn(*const i32) -> i32>,
+    new: Option<unsafe extern "C" fn(*mut Void, *const Config) -> Error>,
+    push: Option<unsafe extern "C" fn(Void, *const u8, usize, usize) -> Error>,
+    flush: Option<unsafe extern "C" fn(Void) -> Error>,
+    next: Option<unsafe extern "C" fn(Void, *mut *mut Image, *mut usize, *const Limits) -> Error>,
+}
+#[repr(C)]
+struct Config {
+    format: i32,
+    strict: i32,
+    threads: i32,
+    limits: *const Limits,
+}
+pub(super) struct Descriptor {
+    name: CString,
+    id: Option<CString>,
+    scores: Vec<(i32, i32)>,
+}
+static BUILTIN: LazyLock<Vec<Descriptor>> = LazyLock::new(|| {
+    [
+        (1, c"libde265", c"libde265 HEVC decoder"),
+        (4, c"dav1d", c"dav1d AV1 decoder"),
+        (8, c"unci", c"Uncompressed"),
+    ]
+    .into_iter()
+    .map(|(f, id, name)| Descriptor {
+        name: name.into(),
+        id: Some(id.into()),
+        scores: vec![(f, 100)],
+    })
+    .collect()
+});
+impl Descriptor {
+    fn priority(&self, f: i32) -> i32 {
+        self.scores
+            .iter()
+            .filter_map(|&(k, p)| (k == f || f == 0).then_some(p))
+            .max()
+            .unwrap_or_default()
+    }
+}
+pub(super) unsafe fn configure(r: &mut Registration, v: i32, dynamic: bool) -> Result<Hook, Error> {
+    // SAFETY: the table is immutable and only version-specific prefixes are accessed.
+    unsafe {
+        let p = r.raw;
+        let b = &*p.cast::<V1>();
+        if dynamic && (v < 5 || (*p.cast::<V5>()).min > crate::heif_get_version_number()) {
+            return Err(error(11, 2003, c"Incompatible plugin"));
+        }
+        let id = if v >= 3 {
+            text((*p.cast::<V3>()).id)
+        } else {
+            None
+        };
+        let name = label(b.name)?;
+        let mut scores = Vec::new();
+        for f in 1..=10 {
+            let s = if v >= 5 {
+                (*p.cast::<V5>()).supports
+            } else {
+                None
+            }
+            .map_or_else(|| b.supports.map_or(0, |cb| cb(f)), |cb| cb(&f));
+            if s > 0 {
+                scores.push((f, s))
+            }
+        }
+        r.decoder = Some(Descriptor { name, id, scores });
+        r.cleanup = b.deinit;
+        Ok(b.init)
+    }
+}
+pub(crate) fn available(f: i32) -> bool {
+    f != 0
+        && snapshot()
+            .iter()
+            .any(|p| p.decoder.as_ref().is_some_and(|d| d.priority(f) > 0))
+}
+get!(
+    heif_decoder_descriptor_get_id_name,
+    Descriptor,
+    *const c_char,
+    ptr::null(),
+    |d| string(d.id.as_ref())
+);
+get!(
+    heif_decoder_descriptor_get_name,
+    Descriptor,
+    *const c_char,
+    ptr::null(),
+    |d| d.name.as_ptr()
+);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_get_decoder_descriptors(
+    f: i32,
+    out: *mut *const Descriptor,
+    cap: i32,
+) -> i32 {
+    let regs = snapshot();
+    let mut found: Vec<_> = BUILTIN
+        .iter()
+        .chain(regs.iter().filter_map(|p| p.decoder.as_ref()))
+        .filter(|d| d.priority(f) > 0)
+        .collect();
+    found.sort_by_key(|d| std::cmp::Reverse(d.priority(f)));
+    let pointers: Vec<_> = found.into_iter().map(ptr::from_ref).collect();
+    // SAFETY: caller grants cap slots. Descriptors stay valid until deinit or unload.
+    unsafe { list(out, cap.max(0) as usize, &pointers) as i32 }
+}
+pub(crate) struct Selected {
+    module: Arc<Registration>,
+    format: i32,
+}
+pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selected> {
+    if !h.info.coded || h.info.unci {
+        return None;
+    }
+    let regs = snapshot();
+    if regs.is_empty() {
+        return None;
+    }
+    let format = if h.info.decoder() == "dav1d" { 4 } else { 1 };
+    // SAFETY: only read the decoder_id slot in a compatible version.
+    let requested = unsafe {
+        if !options.is_null() && (*options).version >= 4 {
+            text((*options).decoder_id)
+        } else {
+            None
+        }
+    };
+    let module = regs
+        .into_iter()
+        .filter_map(|m| {
+            let d = m.decoder.as_ref()?;
+            let score = d.priority(format);
+            if score <= 0
+                || requested
+                    .as_ref()
+                    .map_or(score <= 100, |id| Some(id) != d.id.as_ref())
+            {
+                return None;
+            }
+            Some((score, m))
+        })
+        .max_by_key(|v| v.0)?
+        .1;
+    Some(Selected { module, format })
+}
+struct State(Void, unsafe extern "C" fn(Void));
+impl Drop for State {
+    fn drop(&mut self) {
+        // SAFETY: a successful plugin allocation is paired with its destructor.
+        unsafe { (self.1)(self.0) }
+    }
+}
+impl Selected {
+    pub(crate) fn decode(
+        &self,
+        h: &Handle,
+        o: &crate::options::Settings,
+        space: i32,
+        chroma: i32,
+    ) -> Result<Image, Error> {
+        let item = ImageIndex::parse(h.bytes())
+            .and_then(|i| i.resolve(h.info.id))
+            .map_err(Failure::from)?;
+        let mut packet = vec![];
+        if self.format == 1 {
+            let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
+            if cfg.nal_length_size != 4 {
+                return Err(UNSUPPORTED);
+            }
+            for v in cfg.config_nals() {
+                packet.extend((v.len() as u32).to_be_bytes());
+                packet.extend(*v)
+            }
+        } else if let Some(v) = item.av1_config.and_then(|v| v.get(4..)) {
+            packet.extend(v)
+        }
+        packet.extend(item.data.as_ref());
+        let limits = h.limits().snapshot();
+        let cfg = Config {
+            format: self.format,
+            strict: o.strict.into(),
+            threads: o.codec_threads,
+            limits: &limits,
+        };
+        let mut state = ptr::null_mut();
+        let mut img = ptr::null_mut();
+        // SAFETY: the selected module pins all callbacks and the version gates
+        // each extension. Packet, options and limits outlive the decoder.
+        unsafe {
+            let p = self.module.raw;
+            let v = &*p.cast::<V1>();
+            let free = v.free.ok_or(UNSUPPORTED)?;
+            let ext = (v.version >= 5).then(|| &*p.cast::<V5>());
+            if let Some(create) = ext.and_then(|e| e.new) {
+                check(create(&mut state, &cfg))?
+            } else {
+                check(v.new.ok_or(UNSUPPORTED)?(&mut state))?
+            }
+            let _owner = State(state, free);
+            if v.version >= 2 {
+                if let Some(strict) = (*p.cast::<V2>()).strict {
+                    strict(state, cfg.strict)
+                }
+            }
+            if let Some(push) = ext.and_then(|e| e.push) {
+                check(push(state, packet.as_ptr(), packet.len(), 0))?
+            } else {
+                check(v.push.ok_or(UNSUPPORTED)?(
+                    state,
+                    packet.as_ptr(),
+                    packet.len(),
+                ))?
+            }
+            if let Some(flush) = ext.and_then(|e| e.flush) {
+                check(flush(state))?
+            }
+            if let Some(next) = ext.and_then(|e| e.next) {
+                let mut user = 0;
+                check(next(state, &mut img, &mut user, &limits))?
+            } else if v.version >= 4 && (*p.cast::<V4>()).next.is_some() {
+                check((*p.cast::<V4>()).next.ok_or(BAD)?(state, &mut img, &limits))?
+            } else {
+                check(v.decode.ok_or(UNSUPPORTED)?(state, &mut img))?
+            }
+            if img.is_null() {
+                return Err(Failure::Decode.into());
+            }
+            let result = *Box::from_raw(img);
+            if (result.width, result.height) != (h.info.width, h.info.height) {
+                return Err(Failure::Invalid.into());
+            }
+            if ![99, result.colorspace].contains(&space) || ![99, result.chroma].contains(&chroma) {
+                return Err(UNSUPPORTED);
+            }
+            Ok(result)
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn c_layout() {
+    crate::layout::fields!("heif_decoder_plugin_options",Config, format=>format, strict_decoding=>strict, num_threads=>threads, limits=>limits);
+    crate::layout::fields!("heif_decoder_plugin",V5,
+        plugin_api_version=>base.base.base.base.version, get_plugin_name=>base.base.base.base.name,
+        init_plugin=>base.base.base.base.init, deinit_plugin=>base.base.base.base.deinit,
+        does_support_format=>base.base.base.base.supports, new_decoder=>base.base.base.base.new,
+        free_decoder=>base.base.base.base.free, push_data=>base.base.base.base.push, decode_image=>base.base.base.base.decode,
+        set_strict_decoding=>base.base.base.strict, id_name=>base.base.id, decode_next_image=>base.next,
+        minimum_required_libheif_version=>min, does_support_format2=>supports, new_decoder2=>new,
+        push_data2=>push, flush_data=>flush, decode_next_image2=>next);
+}

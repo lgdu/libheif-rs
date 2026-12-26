@@ -23,7 +23,11 @@ struct Changes {
 }
 
 #[derive(Default)]
-pub(super) struct Settings(Mutex<Changes>);
+pub(super) struct Settings(
+    Mutex<Changes>,
+    pub(crate) Mutex<crate::sequence::Movie>,
+    pub(crate) Mutex<crate::annotations::Notes>,
+);
 impl Settings {
     fn lock(&self) -> MutexGuard<'_, Changes> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())

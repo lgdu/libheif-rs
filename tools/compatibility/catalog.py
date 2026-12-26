@@ -522,7 +522,25 @@ def api_row(kind, group, name, detail, source):
     elif kind == "实验函数":
         note = "需单独启用实验接口并对照"
     elif kind not in ("C 函数", "C 数据"):
-        note = "未提供兼容头文件和类型布局"
+        if group == "experimental":
+            note = "单列实验头文件，未进入常规 C ABI 布局对照"
+        else:
+            # P12 uses the installed upstream headers for both providers.
+            # Keep declaration checks distinct from per-entry behavioral tests.
+            evidence = "benchmarks/c-api/abi.py benchmarks/c-api/check.sh"
+            if kind == "C 宏":
+                note = "P12 复用原版头文件并逐个检查宏可见性。构建路径和宏展开后的各分支另验。"
+            else:
+                evidence += " docs/c-abi-layout.csv"
+                if kind in ("C 枚举", "C 枚举值", "C 别名"):
+                    note = "P12 核对原版常量值或整数类型宽度与对齐。每个取值的运行效果按具体 API 另计。"
+                elif kind == "C 回调":
+                    note = "P12 核对回调槽位、大小和对齐。插件回调的实际调用范围见客户端记录。"
+                    evidence += " crates/heif-capi/src/layout.rs benchmarks/c-api/plugins.c docs/c-plugins.csv"
+                else:
+                    note = "P12 核对原版完整结构与字段布局或不透明句柄的指针大小。生命周期按调用接口另计。"
+                    evidence += " crates/heif-capi/src/layout.rs"
+            return Row(kind, group, name, detail, "部分实现", "局部验证", note, evidence, stage(group, name), source)
     return Row(kind, group, name, detail, "未实现", "未验证", note, evidence, stage(group, name), source)
 
 

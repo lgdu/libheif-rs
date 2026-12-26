@@ -1,10 +1,10 @@
 类别,模块,条目,上游声明或范围,实现状态,验证状态,Rust 对应或差距,本仓库证据,计划,上游位置
-C 编译,examples/test_c_api.c,main,用 C 编译公开头文件,未移植,未在 Rust 运行,缺少兼容头文件,,P12,examples/test_c_api.c#L33
-Go 测试,go/heif/heif_test.go,TestGetVersion,func TestGetVersion(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L38
-Go 测试,go/heif/heif_test.go,TestReadFromFile,func TestReadFromFile(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L120
-Go 测试,go/heif/heif_test.go,TestReadFromMemory,func TestReadFromMemory(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L134
-Go 测试,go/heif/heif_test.go,TestReadImage,func TestReadImage(t *testing.T) {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,go/heif/heif_test.go#L153
-JS 断言,scripts/test-javascript.js,"libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1'","assert(libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1')",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L33
-JS 断言,scripts/test-javascript.js,"libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0'","assert(libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0')",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L36
-JS 断言,scripts/test-javascript.js,"image_data.length > 0, ""Should have loaded images""","assert(image_data.length > 0, ""Should have loaded images"")",未移植,未在 Rust 运行,绑定尚未兼容,,P12,scripts/test-javascript.js#L44
-Go 测试,tests/test-race.go,main,func main() {,未移植,未在 Rust 运行,绑定尚未兼容,,P12,tests/test-race.go#L77
+C 编译,examples/test_c_api.c,main,用 C 编译公开头文件,已移植,已验证,原样编译上游的 C 头文件检查程序，另用原版头文件核对导出表。,benchmarks/c-api/check.sh docs/c-abi-rust.csv,P12,examples/test_c_api.c#L33
+Go 测试,go/heif/heif_test.go,TestGetVersion,func TestGetVersion(t *testing.T) {,已移植,已验证,直接使用原版 Go 包和测试程序，以同一可执行文件加载两套库。,bindings/go/check.sh bindings/go/interop_test.go,P12,go/heif/heif_test.go#L38
+Go 测试,go/heif/heif_test.go,TestReadFromFile,func TestReadFromFile(t *testing.T) {,已移植,已验证,直接使用原版 Go 包和测试程序，以同一可执行文件加载两套库。,bindings/go/check.sh bindings/go/interop_test.go,P12,go/heif/heif_test.go#L120
+Go 测试,go/heif/heif_test.go,TestReadFromMemory,func TestReadFromMemory(t *testing.T) {,已移植,已验证,直接使用原版 Go 包和测试程序，以同一可执行文件加载两套库。,bindings/go/check.sh bindings/go/interop_test.go,P12,go/heif/heif_test.go#L134
+Go 测试,go/heif/heif_test.go,TestReadImage,func TestReadImage(t *testing.T) {,已移植,已验证,直接使用原版 Go 包和测试程序，以同一可执行文件加载两套库。,bindings/go/check.sh bindings/go/interop_test.go,P12,go/heif/heif_test.go#L153
+JS 断言,scripts/test-javascript.js,"libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1'","assert(libheif.heif_get_version_number_major() === 1, 'libheif major version should be 1')",已移植,已验证,Node-API 加载两套库，使用原版 post.js 运行原版脚本。浏览器构建另验。,bindings/node/check.sh bindings/node/build.py bindings/node/test.js,P12,scripts/test-javascript.js#L33
+JS 断言,scripts/test-javascript.js,"libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0'","assert(libheif.heif_error_Ok.value === 0, 'heif_error_Ok should be 0')",已移植,已验证,Node-API 加载两套库，使用原版 post.js 运行原版脚本。浏览器构建另验。,bindings/node/check.sh bindings/node/build.py bindings/node/test.js,P12,scripts/test-javascript.js#L36
+JS 断言,scripts/test-javascript.js,"image_data.length > 0, ""Should have loaded images""","assert(image_data.length > 0, ""Should have loaded images"")",已移植,已验证,Node-API 加载两套库，使用原版 post.js 运行原版脚本。浏览器构建另验。,bindings/node/check.sh bindings/node/build.py bindings/node/test.js,P12,scripts/test-javascript.js#L44
+Go 测试,tests/test-race.go,main,func main() {,已移植,已验证,直接使用原版 Go 包和测试程序，以同一可执行文件加载两套库。,bindings/go/check.sh bindings/go/interop_test.go,P12,tests/test-race.go#L77

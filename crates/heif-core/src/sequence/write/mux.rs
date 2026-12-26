@@ -144,6 +144,17 @@ impl SequenceMuxer {
         timescale: u32,
         samples: &[MetadataSample<'_>],
     ) -> Result<u32> {
+        self.add_uri_track_with_plays(uri, timescale, samples, super::SequencePlays::Finite(1))
+    }
+
+    /// Repeat the metadata timeline using an edit list, without duplicating samples.
+    pub fn add_uri_track_with_plays(
+        &mut self,
+        uri: &str,
+        timescale: u32,
+        samples: &[MetadataSample<'_>],
+        plays: super::SequencePlays,
+    ) -> Result<u32> {
         let id = self.next(1)?;
         if uri.is_empty() || uri.contains('\0') || timescale == 0 || samples.is_empty() {
             return Err(Error::Invalid("metadata URI or timing"));
@@ -176,7 +187,28 @@ impl SequenceMuxer {
             end += s.bytes.len();
         }
         let duration = durations.iter().map(|&d| u64::from(d)).sum();
-        let length = self.movie_ticks(duration, timescale)?;
+        let pass = self.movie_ticks(duration, timescale)?;
+        let length = match plays {
+            super::SequencePlays::Finite(0) => return Err(Error::Invalid("zero plays")),
+            super::SequencePlays::Finite(n) => pass
+                .checked_mul(n)
+                .filter(|&v| v < u64::MAX)
+                .ok_or(Error::Limit)?,
+            super::SequencePlays::Infinite => u64::MAX,
+        };
+        let mut header = header(id, length, 0, 0);
+        if length != pass {
+            super::SequenceEditList::new(
+                self.scale,
+                &[crate::SequenceEdit {
+                    duration: pass,
+                    media_time: Some(0),
+                    rate: 65536,
+                }],
+                None,
+            )?
+            .write(&mut header, 0, true)?;
+        }
         let mut media = Writer(Vec::new());
         let bound = 512 + uri.len() + 16 * samples.len();
         if bound > u32::MAX as usize - end {
@@ -212,7 +244,7 @@ impl SequenceMuxer {
             is_depth: false,
             calibration_for: None,
             length,
-            header: header(id, length, 0, 0),
+            header,
             media,
             refs: Vec::new(),
         });

@@ -41,6 +41,16 @@ impl Grid {
             ..Tiling::default()
         };
         let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
+        if &kind == b"unci" {
+            let (cols, rows) = index
+                .resolve(id)
+                .and_then(|i| i.uncompressed_tiling())
+                .map_err(Failure::from)?;
+            layout.num_columns = cols;
+            layout.num_rows = rows;
+            layout.tile_width /= cols;
+            layout.tile_height /= rows;
+        }
         if &kind != b"grid" {
             // A tile of an identity omits only its own aperture. Decode
             // its input normally, preserving all of that input's transforms.
@@ -419,6 +429,13 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
             unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;
         settings.grid_threads = h.grid_threads();
         settings.budget = Some(h.limits().clone());
+        if h.info.unci {
+            h.limits().check_area(&h.info)?;
+            let image = crate::image::unci::decode(h, colorspace, chroma, Some((x, y)))?;
+            // SAFETY: the non-null output slot receives one owned image.
+            unsafe { out.write(crate::ffi::owned(image)) }
+            return Ok(());
+        }
         let process = !settings.ignore_transformations;
         let mut grid = Grid::read(h)?;
         let mut alpha = grid.separate_alpha(h)?;

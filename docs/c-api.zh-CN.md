@@ -1,6 +1,6 @@
-# P12.0–8　libheif C ABI 与静图读写
+# P12　libheif C ABI、插件与语言绑定
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **262 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。[P12.8](#p128-区域操作显示属性和容器品牌)增加裁剪、提取、静态 HDR 与品牌配置。依赖其余 204 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **466 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。[P12.8](#p128-区域操作显示属性和容器品牌)增加裁剪、提取、静态 HDR 与品牌配置。P12.9 至 P12.12 补充动画、注释、非压缩图像、插件和语言绑定。导出表已齐，仍有部分行为和平台未经验证。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
@@ -39,12 +39,12 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 262 | 261 个函数和只读数据 `heif_error_success`。21 份 C 程序和 5 份 C++ 程序合计直接引用全部 262 项 |
-| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 21 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。另含 `heif_encoding_options`、`heif_writer` 和 [`heif_encoder_parameter`](../crates/heif-capi/src/encoder/parameters.rs)。核对大小、对齐和 164 个字段的偏移、大小与对齐 |
+| [Rust 导出](c-abi-rust.csv) | 466 | 465 个函数和只读数据 `heif_error_success`。25 份 C 客户端和 6 份 C++ 客户端合计直接引用全部 466 项 |
+| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 35 | 核对结构大小、对齐、字段和回调槽位偏移。嵌套的插件表按版本前缀核对，编码器的序列回调尾部只做布局检查。布局测试还包括分量、相机、实体组、序列和非压缩图像参数 |
 
-[探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
+[探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译，另检查 84 个公开宏在原版头文件中的可见性。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 97 项标为已实现并验证，165 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
+[公开接口矩阵](compatibility/api.csv)将 97 项标为已实现并验证，369 项标为部分实现。后者已有客户端或接口证据，尚未覆盖所有参数、错误、后端和生命周期组合。21 项实验及扩展声明在分母外。
 
 ## P12.1　所有权和行为
 
@@ -205,7 +205,7 @@ done
 ### C 与 C++ 客户端的调用顺序
 
 1. 用 `heif_image_create` 建图。对 Y、Cb、Cr 或 RGB 各通道调用 `heif_image_add_plane`，需要限额时用 `heif_image_add_plane_safe`。交错 RGB(A) 只添加 `heif_channel_interleaved`。通过 `heif_image_get_plane2` 取得可写首地址和以字节计的行步长，只填可见部分。图像扩展后重新取得指针，释放后禁止继续使用。
-2. 内置 HEVC 和 AV1 编码器分别为 x265 和 libaom。可用 `heif_get_encoder_descriptors` 按格式与名称过滤，然后调用 `heif_context_get_encoder`，也可用 `heif_context_get_encoder_for_format`。描述符和参数表由库持有，用完编码器须调用 `heif_encoder_release`。不加过滤时，原版还列出 `mask`，Rust 暂未提供。
+2. 内置 HEVC 和 AV1 编码器分别为 x265 和 libaom。可用 `heif_get_encoder_descriptors` 按格式与名称过滤，然后调用 `heif_context_get_encoder`，也可用 `heif_context_get_encoder_for_format`。描述符和参数表由库持有，用完编码器须调用 `heif_encoder_release`。不加过滤时，默认原版构建还列出 `mask`，Rust 列出 `uncompressed`。Rust 暂未提供 `mask` 编码器。
 3. 用 `heif_encoder_set_lossy_quality` 或 `heif_encoder_set_lossless` 设置编码模式。指定 RGB 无损时还需设置 `chroma=444` 和全范围恒等矩阵 1/13/0，否则色度抽样或矩阵转换可能先损失原始 RGB 精度。已设置预乘标记的输入应由调用者提供预乘后的颜色值。
 4. 用 `heif_encoding_options_alloc` 取得 v8 默认值。默认保存 Alpha。颜色、像素宽高比、静态 HDR 和方向在写出时进入对应属性，旋转与镜像在编码补边的裁剪之后应用。输出 NCLX 的指针由调用者持有，只在编码调用期间借用。输入选项为空时，源 NCLX 可进入码流，容器不自动增加 `colr`。显式传入默认选项时则继承源图的 NCLX。ICC 默认优先，双 `colr` 开关允许同时保存 ICC 和 NCLX，抑制 NCLX 开关的优先级更高。
 5. `heif_context_encode_image` 在同一新建上下文内可追加同编码格式的独立静图。返回句柄可选，编码成功后可释放源像素和编码器。第一张图默认是主图，`heif_context_set_primary_image` 可以重新选择。每次发布前先验证整个新文件，已有句柄继续持有自己的快照。
@@ -295,7 +295,63 @@ HEIC 和 AVIF 各 28 组，分别由 24 个 C 用例和 4 个 C++ 用例写出�
 
 编码后可设置 `clli`、`mdcv`、`amve`、`ndwt` 和 `pasp`。覆盖原句柄、重新取得的句柄、多图、Grid、空值、零值和重复设置。相同值去重，不同值按顺序关联。原版会写出多个可选显示属性，解码与句柄查询使用首项。每项仍须满足长度要求，冲突的必需属性仍会报错。Rust 的 `ImageIndex::hdr_metadata` 专用查询保留严格的重复属性检查。
 
-新建静图可在编码前后设置主品牌、追加兼容品牌及切换 `unif`。写出时去重、补充自动生成的品牌并重算偏移。测试只覆盖静图的统一 ID 声明，未覆盖通用跨轨分配或紧凑 `mini` 写出。另用两种格式分别验证读取文件后修改显示属性和品牌再写回，双方均返回 `4/0`。这些用例不计入成功的写出配对。
+新建静图可在编码前后设置主品牌、追加兼容品牌及切换 `unif`。写出时去重、补充自动生成的品牌并重算偏移。此处测试覆盖静图的统一 ID 声明。简单 `mini` 的互读结果另见 P12.10。另用两种格式分别验证读取文件后修改显示属性和品牌再写回，双方均返回 `4/0`。这些用例不计入成功的写出配对。
+
+## P12.9 动画与多轨
+
+[序列客户端](../benchmarks/c-api/sequence.c)用原版头文件编译一次。相同的可执行文件在独立进程中切换动态库，核对轨道 ID、默认轨、类型、时钟、样本描述、正反引用、重复次数、TAI、GIMI、URI 原始样本及结束状态。逐帧摘要按 Y、Cb、Cr 顺序输入可见字节，跳过步长补齐区，宽字按本机字节序处理。
+
+| 输入 | 验证结果 |
+| --- | --- |
+| [HEIC 和 AVIF 双向写读](c-sequences.csv) | 两种格式各由两库分别写出低延迟和全帧内序列。8 组循环、4 组忽略编辑列表、4 组限制输出帧数，合计 16 组。时长、引用、逐样本信息、像素及结束码一致。HEIC 的 4 份文件另用 FFmpeg 对照，每份 3 帧均一致 |
+| [公开动画](c-sequences-public.csv) | `image-sequence.heics` 的 24 帧和 Chimera 的 95 帧，119 个可见 YUV 摘要和逐帧时长均一致。解码结束均返回错误码 13 |
+| [旧版 libde265 复测](c-sequences-1.0.15.csv) | 主结果使用 1.1.3。换成 1.0.15 后，Rust 写出的低延迟 HEIC 在原版第二轮的索引 4、5 处与 Rust 不同。FFmpeg 读出的 3 个物理帧均与 Rust 一致。测试按实际加载的版本和差异位置单列 |
+
+C 接口按原版规则报告重复次数。无编辑列表时为 1，无法按原版模式解释列表时报告 0 并播放一次媒体时间线。无限循环报告 `UINT32_MAX`，输出还受 `max_sequence_frames` 限制。`ignore_sequence_editlist` 作用于解码图像，URI 轨原始样本按自己的时间线读取。时长以轨道刻度计。
+
+当前覆盖 HEIC、AVIF 视觉轨和 URI 元数据写入。通用音轨写入、跨静图和轨道的统一 ID 策略、所有辅助轨和复杂编辑列表组合仍需逐项对照。Rust 原生序列能力单独记入 P10。写入期间会暂存帧，不能据此推断长视频的峰值内存。
+
+## P12.10 注释、分量和非压缩图像
+
+[27 组扩展检查](c-extensions.csv)中，24 组由两库分别写出 HEIC 和 AVIF，再让同一个客户端读回每份输出。覆盖 UTF-8 文本与语言、点、矩形、椭圆、多边形、折线、内联和引用蒙版、坐标映射、相机内外参、GIMI、OMAF 和简单 SDR `mini`。实体组用两库的文件构造相同的 `altr` 盒并验证枚举。调试输出检查写入的文件描述符有数据。另有 3 组分别核对分量与传感器、插件回调及 C++ 包装。
+
+[可选构建](c-optional.csv)开启原版默认基线未启用的非压缩图像和动态插件。8 份 `unci` 文件覆盖不压缩、Deflate、zlib、Brotli 四种设置，核对反序写入的图块、分量 ID、GIMI 和每份 3,072 个像素分量值。内存访问另覆盖 12 种整数、浮点与复数类型，以及 Bayer、偏振、坏点和非均匀校正。C 文件互读目前限无符号平面子集，复杂传感器元数据和所有打包方式尚未逐一验证。
+
+## P12.11 动态插件
+
+[插件客户端](../benchmarks/c-api/plugins.c)检查静态注册、版本、解码回调、文件与目录加载、描述符、质量设置及释放。`LIBHEIF_PLUGIN_PATH` 按 Unix 规则使用冒号分隔。对照未设置、空值、双目录和空路径项。路径查询和显式加载分开，初始化时不会自动扫描。仅显式加载可信插件。原版和 Rust 都使用同一组原版头文件编译的插件，测试客户端将独立的动态库引用保留到库完成清理，避免原版清理时回调已卸载的代码。
+
+[原版 libaom 插件对照](c-plugins.csv)从 v1.23.7 的插件源码构建。客户端按描述符地址识别新加载的编码器，解码时指定 `aom`。`extra` 为启用插件的原版。两份 AVIF 各 984 字节，四种写读组合得到相同的可见 YUV SHA-256。两个容器文件的字节内容有差异。其他第三方插件、自动发现、转换到非原生像素布局、动态序列编码及跨平台卸载顺序仍需验证。
+
+## P12.12 C++、Go 与 JavaScript
+
+[原版 C++ 接口](compatibility/cpp.csv)按 147 条声明跟踪。[补充客户端](../benchmarks/c-api/wrappers.cc)覆盖内存读取、编码器参数、颜色配置和 HDR 属性。构造、析构、回调和异常也由先前的 C++ 客户端覆盖。
+
+[绑定测试](compatibility/test-bindings.csv)共 9 项。上游 C 程序检查头文件能编译。Go 直接编译上游 `heif.go`，运行 4 项原版测试和 100 个并发解码任务。另测两种格式的编解码、图像关系与缩放。Node-API 桥接原版 `post.js`，运行上游 3 项断言，比较 HEIC 和 AVIF 的 RGBA 摘要。Node 端句柄受类型和释放状态检查。浏览器 WebAssembly、Embind 二进制及独立 npm 发行包尚未验收。
+
+完成本页前面的原版构建和 `check.sh` 后，以下命令可复跑额外检查。Go 需启用 cgo，Node 需安装 Node-API 头文件，可用 `NODE_INCLUDE` 指定位置。`--public` 依赖下文列出的公开样本缓存。默认对照库不具备动态插件与非压缩编解码能力，脚本用独立的对照构建补测。
+
+```bash
+bash bindings/go/check.sh
+bash bindings/node/check.sh
+bash benchmarks/c-api/plugins.sh
+
+src=target/libheif-bench/libheif-1.23.7
+build=target/c-api/extra
+cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+  -DENABLE_PLUGIN_LOADING=ON -DWITH_UNCOMPRESSED_CODEC=ON -DWITH_EXAMPLES=OFF \
+  -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_LIBSHARPYUV=OFF \
+  -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF \
+  -DWITH_AOM_ENCODER=ON -DWITH_AOM_ENCODER_PLUGIN=OFF -DWITH_AOM_DECODER=OFF \
+  -DWITH_X265=ON -DWITH_X265_PLUGIN=OFF
+cmake --build "$build" --target heif --parallel 2
+export LIBHEIF_EXTRA="$PWD/$build/libheif/libheif.so.1"
+bash benchmarks/c-api/plugins.sh
+python3 benchmarks/c-api/extended.py --work target/c-api \
+    --original target/libheif-bench/install/lib/libheif.so.1 \
+    --rust target/c-api/rust/libheif.so.1 --extra "$LIBHEIF_EXTRA" --public --check
+```
+
 
 ## 复跑全部样本
 

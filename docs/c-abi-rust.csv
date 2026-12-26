@@ -1,5 +1,7 @@
 name,elf_type,binding,visibility,object_bytes,header,reference_signature
 heif_brand_to_fourcc,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"void (heif_brand2, char *)"
+heif_camera_extrinsic_matrix_get_rotation_matrix,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_camera_extrinsic_matrix *, double *)"
+heif_camera_extrinsic_matrix_release,FUNC,GLOBAL,DEFAULT,,heif_properties.h,void (heif_camera_extrinsic_matrix *)
 heif_check_filetype,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"enum heif_filetype_result (const uint8_t *, int)"
 heif_check_jpeg_filetype,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"int (const uint8_t *, int)"
 heif_color_conversion_options_ext_alloc,FUNC,GLOBAL,DEFAULT,,heif_color.h,heif_color_conversion_options_ext *(void)
@@ -9,6 +11,7 @@ heif_color_conversion_options_set_defaults,FUNC,GLOBAL,DEFAULT,,heif_color.h,voi
 heif_context_add_XMP_metadata,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"heif_error (heif_context *, const heif_image_handle *, const void *, int)"
 heif_context_add_XMP_metadata2,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"heif_error (heif_context *, const heif_image_handle *, const void *, int, enum heif_metadata_compression)"
 heif_context_add_compatible_brand,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"void (heif_context *, heif_brand2)"
+heif_context_add_empty_unci_image,FUNC,GLOBAL,DEFAULT,,heif_uncompressed.h,"heif_error (heif_context *, const heif_unci_image_parameters *, const heif_encoding_options *, const heif_image *, heif_image_handle **)"
 heif_context_add_exif_metadata,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"heif_error (heif_context *, const heif_image_handle *, const void *, int)"
 heif_context_add_generic_metadata,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"heif_error (heif_context *, const heif_image_handle *, const void *, int, const char *, const char *)"
 heif_context_add_generic_uri_metadata,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"heif_error (heif_context *, const heif_image_handle *, const void *, int, const char *, heif_item_id *)"
@@ -21,8 +24,11 @@ heif_context_add_mime_item,FUNC,GLOBAL,DEFAULT,,heif_items.h,"heif_error (heif_c
 heif_context_add_overlay_image,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_error (heif_context *, uint32_t, uint32_t, uint16_t, const heif_item_id *, int32_t *, const uint16_t *, heif_image_handle **)"
 heif_context_add_precompressed_mime_item,FUNC,GLOBAL,DEFAULT,,heif_items.h,"heif_error (heif_context *, const char *, const char *, const void *, int, heif_item_id *)"
 heif_context_add_uri_item,FUNC,GLOBAL,DEFAULT,,heif_items.h,"heif_error (heif_context *, const char *, const void *, int, heif_item_id *)"
+heif_context_add_uri_metadata_sequence_track,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_context *, const char *, const heif_track_options *, heif_track **)"
+heif_context_add_visual_sequence_track,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_context *, uint16_t, uint16_t, heif_track_type, const heif_track_options *, const heif_sequence_encoding_options *, heif_track **)"
 heif_context_alloc,FUNC,GLOBAL,DEFAULT,,heif_context.h,heif_context *(void)
 heif_context_assign_thumbnail,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (struct heif_context *, const heif_image_handle *, const heif_image_handle *)"
+heif_context_debug_dump_boxes_to_file,FUNC,GLOBAL,DEFAULT,,heif_context.h,"void (heif_context *, int)"
 heif_context_encode_grid,FUNC,GLOBAL,DEFAULT,,heif_tiling.h,"heif_error (heif_context *, heif_image **, uint16_t, uint16_t, heif_encoder *, const heif_encoding_options *, heif_image_handle **)"
 heif_context_encode_image,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_error (heif_context *, const heif_image *, heif_encoder *, const heif_encoding_options *, heif_image_handle **)"
 heif_context_encode_thumbnail,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (heif_context *, const heif_image *, const heif_image_handle *, heif_encoder *, const heif_encoding_options *, int, heif_image_handle **)"
@@ -30,6 +36,7 @@ heif_context_free,FUNC,GLOBAL,DEFAULT,,heif_context.h,void (heif_context *)
 heif_context_get_encoder,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_error (heif_context *, const heif_encoder_descriptor *, heif_encoder **)"
 heif_context_get_encoder_descriptors,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"int (heif_context *, heif_compression_format, const char *, const heif_encoder_descriptor **, int)"
 heif_context_get_encoder_for_format,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_error (heif_context *, heif_compression_format, heif_encoder **)"
+heif_context_get_entity_groups,FUNC,GLOBAL,DEFAULT,,heif_entity_groups.h,"heif_entity_group *(const heif_context *, uint32_t, heif_item_id, int *)"
 heif_context_get_image_handle,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, heif_item_id, heif_image_handle **)"
 heif_context_get_item_references,FUNC,GLOBAL,DEFAULT,,heif_items.h,"size_t (const heif_context *, heif_item_id, int, uint32_t *, heif_item_id **)"
 heif_context_get_list_of_item_IDs,FUNC,GLOBAL,DEFAULT,,heif_items.h,"int (const heif_context *, heif_item_id *, int)"
@@ -39,8 +46,16 @@ heif_context_get_number_of_items,FUNC,GLOBAL,DEFAULT,,heif_items.h,int (const he
 heif_context_get_number_of_top_level_images,FUNC,GLOBAL,DEFAULT,,heif_context.h,int (heif_context *)
 heif_context_get_primary_image_ID,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, heif_item_id *)"
 heif_context_get_primary_image_handle,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, heif_image_handle **)"
+heif_context_get_region_item,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_context *, heif_item_id, heif_region_item **)"
 heif_context_get_security_limits,FUNC,GLOBAL,DEFAULT,,heif_security.h,heif_security_limits *(const heif_context *)
+heif_context_get_sequence_duration,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint64_t (const heif_context *)
+heif_context_get_sequence_timescale,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_context *)
+heif_context_get_text_item,FUNC,GLOBAL,DEFAULT,,heif_text.h,"heif_error (const heif_context *, heif_item_id, heif_text_item **)"
+heif_context_get_track,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_track *(const heif_context *, uint32_t)"
+heif_context_get_track_ids,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (const heif_context *, uint32_t *)"
+heif_context_has_sequence,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,int (const heif_context *)
 heif_context_is_top_level_image_ID,FUNC,GLOBAL,DEFAULT,,heif_context.h,"int (heif_context *, heif_item_id)"
+heif_context_number_of_sequence_tracks,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,int (const heif_context *)
 heif_context_read_from_file,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, const char *, const heif_reading_options *)"
 heif_context_read_from_memory,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, const void *, size_t, const heif_reading_options *)"
 heif_context_read_from_memory_without_copy,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, const void *, size_t, const heif_reading_options *)"
@@ -48,12 +63,17 @@ heif_context_read_from_reader,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (h
 heif_context_set_major_brand,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"void (heif_context *, heif_brand2)"
 heif_context_set_max_decoding_threads,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,"void (heif_context *, int)"
 heif_context_set_maximum_image_size_limit,FUNC,GLOBAL,DEFAULT,,heif_security.h,"void (heif_context *, int)"
+heif_context_set_number_of_sequence_repetitions,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_context *, uint32_t)"
 heif_context_set_primary_image,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_error (heif_context *, heif_image_handle *)"
 heif_context_set_security_limits,FUNC,GLOBAL,DEFAULT,,heif_security.h,"heif_error (heif_context *, const heif_security_limits *)"
+heif_context_set_sequence_timescale,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_context *, uint32_t)"
 heif_context_set_unif,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"void (heif_context *, int)"
+heif_context_set_write_mini_format,FUNC,GLOBAL,DEFAULT,,heif_context.h,"void (heif_context *, int)"
 heif_context_write,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, heif_writer *, void *)"
 heif_context_write_to_file,FUNC,GLOBAL,DEFAULT,,heif_context.h,"heif_error (heif_context *, const char *)"
 heif_decode_image,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,"heif_error (const heif_image_handle *, heif_image **, heif_colorspace, heif_chroma, const heif_decoding_options *)"
+heif_decoder_descriptor_get_id_name,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,const char *(const heif_decoder_descriptor *)
+heif_decoder_descriptor_get_name,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,const char *(const heif_decoder_descriptor *)
 heif_decoding_options_alloc,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,heif_decoding_options *(void)
 heif_decoding_options_copy,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,"void (heif_decoding_options *, const heif_decoding_options *)"
 heif_decoding_options_free,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,void (heif_decoding_options *)
@@ -92,13 +112,17 @@ heif_encoder_set_parameter_string,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_err
 heif_encoding_options_alloc,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,heif_encoding_options *(void)
 heif_encoding_options_copy,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"void (heif_encoding_options *, const heif_encoding_options *)"
 heif_encoding_options_free,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,void (heif_encoding_options *)
+heif_entity_groups_release,FUNC,GLOBAL,DEFAULT,,heif_entity_groups.h,"void (heif_entity_group *, int)"
 heif_error_success,OBJECT,GLOBAL,DEFAULT,16,heif_error.h,const heif_error
 heif_fourcc_to_brand,FUNC,GLOBAL,DEFAULT,,heif_brands.h,heif_brand2 (const char *)
 heif_free_list_of_compatible_brands,FUNC,GLOBAL,DEFAULT,,heif_brands.h,void (heif_brand2 *)
+heif_free_plugin_directories,FUNC,GLOBAL,DEFAULT,,heif_library.h,void (const char *const *)
+heif_get_decoder_descriptors,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,"int (heif_compression_format, const heif_decoder_descriptor **, int)"
 heif_get_disabled_security_limits,FUNC,GLOBAL,DEFAULT,,heif_security.h,const heif_security_limits *(void)
 heif_get_encoder_descriptors,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"int (heif_compression_format, const char *, const heif_encoder_descriptor **, int)"
 heif_get_file_mime_type,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"const char *(const uint8_t *, int)"
 heif_get_global_security_limits,FUNC,GLOBAL,DEFAULT,,heif_security.h,const heif_security_limits *(void)
+heif_get_plugin_directories,FUNC,GLOBAL,DEFAULT,,heif_library.h,const char *const *(void)
 heif_get_version,FUNC,GLOBAL,DEFAULT,,heif_library.h,const char *(void)
 heif_get_version_number,FUNC,GLOBAL,DEFAULT,,heif_library.h,uint32_t (void)
 heif_get_version_number_maintenance,FUNC,GLOBAL,DEFAULT,,heif_library.h,int (void)
@@ -108,48 +132,112 @@ heif_has_compatible_brand,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"int (const uint8_t
 heif_has_compatible_filetype,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"heif_error (const uint8_t *, int)"
 heif_have_decoder_for_format,FUNC,GLOBAL,DEFAULT,,heif_decoding.h,int (heif_compression_format)
 heif_have_encoder_for_format,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,int (heif_compression_format)
+heif_image_add_bayer_component,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint16_t, uint32_t *)"
+heif_image_add_component,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_error (heif_image *, int, int, uint16_t, heif_component_datatype, int, uint32_t *)"
 heif_image_add_decoding_warning,FUNC,GLOBAL,DEFAULT,,heif_image.h,"void (heif_image *, heif_error)"
 heif_image_add_plane,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (heif_image *, heif_channel, int, int, int)"
 heif_image_add_plane_safe,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (heif_image *, heif_channel, int, int, int, const heif_security_limits *)"
+heif_image_add_polarization_pattern,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint32_t, const uint32_t *, uint16_t, uint16_t, const float *)"
+heif_image_add_sensor_bad_pixels_map,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint32_t, const uint32_t *, int, uint32_t, const uint32_t *, uint32_t, const uint32_t *, uint32_t, const heif_bad_pixel *)"
+heif_image_add_sensor_nuc,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint32_t, const uint32_t *, int, uint32_t, uint32_t, const float *, const float *)"
 heif_image_create,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (int, int, heif_colorspace, heif_chroma, heif_image **)"
 heif_image_crop,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (heif_image *, int, int, int, int)"
 heif_image_extend_padding_to_size,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (heif_image *, int, int)"
 heif_image_extend_to_size_fill_with_zero,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (heif_image *, uint32_t, uint32_t)"
 heif_image_extract_area,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (const heif_image *, uint32_t, uint32_t, uint32_t, uint32_t, const heif_security_limits *, heif_image **)"
 heif_image_get_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,"int (const heif_image *, heif_ambient_viewing_environment *)"
+heif_image_get_bayer_pattern,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, uint32_t, heif_bayer_pattern_pixel *)"
+heif_image_get_bayer_pattern_size,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"int (const heif_image *, uint32_t, uint16_t *, uint16_t *)"
 heif_image_get_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image *, heif_channel)"
 heif_image_get_bits_per_pixel_range,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image *, heif_channel)"
 heif_image_get_chroma_format,FUNC,GLOBAL,DEFAULT,,heif_image.h,heif_chroma (const heif_image *)
 heif_image_get_chroma_location,FUNC,GLOBAL,DEFAULT,,heif_properties.h,uint8_t (const heif_image *)
 heif_image_get_color_profile_type,FUNC,GLOBAL,DEFAULT,,heif_color.h,heif_color_profile_type (const heif_image *)
 heif_image_get_colorspace,FUNC,GLOBAL,DEFAULT,,heif_image.h,heif_colorspace (const heif_image *)
+heif_image_get_component,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint8_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int (const heif_image *, uint32_t)"
+heif_image_get_component_channel,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_channel (const heif_image *, uint32_t)"
+heif_image_get_component_complex32,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_complex32 *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_complex32_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const heif_complex32 *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_complex64,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_complex64 *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_complex64_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const heif_complex64 *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_datatype,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_component_datatype (const heif_image *, uint32_t)"
+heif_image_get_component_float32,FUNC,GLOBAL,DEFAULT,,heif_components.h,"float *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_float32_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const float *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_float64,FUNC,GLOBAL,DEFAULT,,heif_components.h,"double *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_float64_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const double *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_height,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint32_t (const heif_image *, uint32_t)"
+heif_image_get_component_int16,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int16_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int16_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const int16_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int32,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int32_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int32_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const int32_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int64,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int64_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int64_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const int64_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int8,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int8_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_int8_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const int8_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const uint8_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_type,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint16_t (const heif_image *, uint32_t)"
+heif_image_get_component_uint16,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint16_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_uint16_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const uint16_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_uint32,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint32_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_uint32_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const uint32_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_uint64,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint64_t *(heif_image *, uint32_t, size_t *)"
+heif_image_get_component_uint64_readonly,FUNC,GLOBAL,DEFAULT,,heif_components.h,"const uint64_t *(const heif_image *, uint32_t, size_t *)"
+heif_image_get_component_width,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint32_t (const heif_image *, uint32_t)"
 heif_image_get_content_light_level,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, heif_content_light_level *)"
 heif_image_get_decoding_warnings,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (heif_image *, int, heif_error *, int)"
+heif_image_get_duration,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_image *)
+heif_image_get_gimi_sample_content_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const char *(const heif_image *)
 heif_image_get_height,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image *, heif_channel)"
 heif_image_get_mastering_display_colour_volume,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, heif_mastering_display_colour_volume *)"
 heif_image_get_nclx_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (const heif_image *, heif_color_profile_nclx **)"
 heif_image_get_nominal_diffuse_white_luminance,FUNC,GLOBAL,DEFAULT,,heif_color.h,uint32_t (const heif_image *)
+heif_image_get_number_of_polarization_patterns,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (const heif_image *)
+heif_image_get_number_of_sensor_bad_pixels_maps,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (const heif_image *)
+heif_image_get_number_of_sensor_nucs,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (const heif_image *)
+heif_image_get_number_of_used_components,FUNC,GLOBAL,DEFAULT,,heif_components.h,uint32_t (const heif_image *)
+heif_image_get_omaf_image_projection,FUNC,GLOBAL,DEFAULT,,heif_omaf.h,heif_omaf_image_projection (const heif_image *)
 heif_image_get_pixel_aspect_ratio,FUNC,GLOBAL,DEFAULT,,heif_image.h,"void (const heif_image *, uint32_t *, uint32_t *)"
 heif_image_get_plane,FUNC,GLOBAL,DEFAULT,,heif_image.h,"uint8_t *(heif_image *, heif_channel, int *)"
 heif_image_get_plane2,FUNC,GLOBAL,DEFAULT,,heif_image.h,"uint8_t *(heif_image *, heif_channel, size_t *)"
 heif_image_get_plane_readonly,FUNC,GLOBAL,DEFAULT,,heif_image.h,"const uint8_t *(const heif_image *, heif_channel, int *)"
 heif_image_get_plane_readonly2,FUNC,GLOBAL,DEFAULT,,heif_image.h,"const uint8_t *(const heif_image *, heif_channel, size_t *)"
+heif_image_get_polarization_pattern_data,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, float *)"
+heif_image_get_polarization_pattern_index_for_component,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"int (const heif_image *, uint32_t)"
+heif_image_get_polarization_pattern_info,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, uint16_t *, uint16_t *)"
 heif_image_get_primary_height,FUNC,GLOBAL,DEFAULT,,heif_image.h,int (const heif_image *)
 heif_image_get_primary_width,FUNC,GLOBAL,DEFAULT,,heif_image.h,int (const heif_image *)
 heif_image_get_raw_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (const heif_image *, void *)"
 heif_image_get_raw_color_profile_size,FUNC,GLOBAL,DEFAULT,,heif_color.h,size_t (const heif_image *)
+heif_image_get_sensor_bad_pixels_map_data,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, uint32_t *, uint32_t *, struct heif_bad_pixel *)"
+heif_image_get_sensor_bad_pixels_map_info,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, int *, uint32_t *, uint32_t *, uint32_t *)"
+heif_image_get_sensor_nuc_data,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, float *, float *)"
+heif_image_get_sensor_nuc_info,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image *, int, uint32_t *, int *, uint32_t *, uint32_t *)"
+heif_image_get_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"heif_error (const heif_image *, heif_tai_timestamp_packet **)"
+heif_image_get_used_component_ids,FUNC,GLOBAL,DEFAULT,,heif_components.h,"void (const heif_image *, uint32_t *)"
 heif_image_get_width,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image *, heif_channel)"
+heif_image_handle_add_region_item,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_image_handle *, uint32_t, uint32_t, heif_region_item **)"
+heif_image_handle_add_text_item,FUNC,GLOBAL,DEFAULT,,heif_text.h,"heif_error (heif_image_handle *, const char *, const char *, heif_text_item **)"
 heif_image_handle_decode_image_tile,FUNC,GLOBAL,DEFAULT,,heif_tiling.h,"heif_error (const heif_image_handle *, heif_image **, heif_colorspace, heif_chroma, const heif_decoding_options *, uint32_t, uint32_t)"
 heif_image_handle_free_auxiliary_types,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"void (const heif_image_handle *, const char **)"
 heif_image_handle_get_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,"int (const heif_image_handle *, heif_ambient_viewing_environment *)"
 heif_image_handle_get_auxiliary_image_handle,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (const heif_image_handle *, heif_item_id, heif_image_handle **)"
 heif_image_handle_get_auxiliary_type,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (const heif_image_handle *, const char **)"
+heif_image_handle_get_camera_extrinsic_matrix,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image_handle *, heif_camera_extrinsic_matrix **)"
+heif_image_handle_get_camera_intrinsic_matrix,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_image_handle *, heif_camera_intrinsic_matrix *)"
 heif_image_handle_get_chroma_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
+heif_image_handle_get_cmpd_component_type,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"uint16_t (const heif_image_handle *, uint32_t)"
+heif_image_handle_get_cmpd_component_type_uri,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"const char *(const heif_image_handle *, uint32_t)"
 heif_image_handle_get_color_profile_type,FUNC,GLOBAL,DEFAULT,,heif_color.h,heif_color_profile_type (const heif_image_handle *)
+heif_image_handle_get_component_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_components.h,"int (const heif_image_handle *, uint32_t)"
+heif_image_handle_get_component_datatype,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_component_datatype (const heif_image_handle *, uint32_t)"
+heif_image_handle_get_component_type,FUNC,GLOBAL,DEFAULT,,heif_components.h,"uint16_t (const heif_image_handle *, uint32_t)"
 heif_image_handle_get_content_light_level,FUNC,GLOBAL,DEFAULT,,heif_color.h,"int (const heif_image_handle *, heif_content_light_level *)"
 heif_image_handle_get_context,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,heif_context *(const heif_image_handle *)
 heif_image_handle_get_depth_image_handle,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (const heif_image_handle *, heif_item_id, heif_image_handle **)"
 heif_image_handle_get_depth_image_representation_info,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"int (const heif_image_handle *, heif_item_id, const heif_depth_representation_info **)"
+heif_image_handle_get_gimi_component_content_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"const char *(const heif_image_handle *, uint32_t)"
+heif_image_handle_get_gimi_content_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,const char *(const heif_image_handle *)
 heif_image_handle_get_grid_image_tile_id,FUNC,GLOBAL,DEFAULT,,heif_tiling.h,"heif_error (const heif_image_handle *, int, uint32_t, uint32_t, heif_item_id *)"
 heif_image_handle_get_height,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_get_image_tiling,FUNC,GLOBAL,DEFAULT,,heif_tiling.h,"heif_error (const heif_image_handle *, int, struct heif_image_tiling *)"
@@ -159,6 +247,8 @@ heif_image_handle_get_item_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,heif_item
 heif_image_handle_get_list_of_auxiliary_image_IDs,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"int (const heif_image_handle *, int, heif_item_id *, int)"
 heif_image_handle_get_list_of_depth_image_IDs,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"int (const heif_image_handle *, heif_item_id *, int)"
 heif_image_handle_get_list_of_metadata_block_IDs,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"int (const heif_image_handle *, const char *, heif_item_id *, int)"
+heif_image_handle_get_list_of_region_item_ids,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"int (const heif_image_handle *, heif_item_id *, int)"
+heif_image_handle_get_list_of_text_item_ids,FUNC,GLOBAL,DEFAULT,,heif_text.h,"int (const heif_image_handle *, heif_item_id *, int)"
 heif_image_handle_get_list_of_thumbnail_IDs,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"int (const heif_image_handle *, heif_item_id *, int)"
 heif_image_handle_get_luma_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_get_mastering_display_colour_volume,FUNC,GLOBAL,DEFAULT,,heif_color.h,"int (const heif_image_handle *, heif_mastering_display_colour_volume *)"
@@ -170,19 +260,28 @@ heif_image_handle_get_metadata_type,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"const 
 heif_image_handle_get_nclx_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (const heif_image_handle *, heif_color_profile_nclx **)"
 heif_image_handle_get_nominal_diffuse_white_luminance,FUNC,GLOBAL,DEFAULT,,heif_color.h,uint32_t (const heif_image_handle *)
 heif_image_handle_get_number_of_auxiliary_images,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"int (const heif_image_handle *, int)"
+heif_image_handle_get_number_of_cmpd_components,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,uint32_t (const heif_image_handle *)
+heif_image_handle_get_number_of_components,FUNC,GLOBAL,DEFAULT,,heif_components.h,uint32_t (const heif_image_handle *)
 heif_image_handle_get_number_of_depth_images,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,int (const heif_image_handle *)
 heif_image_handle_get_number_of_metadata_blocks,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,"int (const heif_image_handle *, const char *)"
+heif_image_handle_get_number_of_region_items,FUNC,GLOBAL,DEFAULT,,heif_regions.h,int (const heif_image_handle *)
+heif_image_handle_get_number_of_text_items,FUNC,GLOBAL,DEFAULT,,heif_text.h,int (const heif_image_handle *)
 heif_image_handle_get_number_of_thumbnails,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,int (const heif_image_handle *)
+heif_image_handle_get_omaf_image_projection,FUNC,GLOBAL,DEFAULT,,heif_omaf.h,heif_omaf_image_projection (const heif_image_handle *)
 heif_image_handle_get_pixel_aspect_ratio,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"int (const heif_image_handle *, uint32_t *, uint32_t *)"
 heif_image_handle_get_preferred_decoding_colorspace,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"heif_error (const heif_image_handle *, heif_colorspace *, heif_chroma *)"
 heif_image_handle_get_raw_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"struct heif_error (const heif_image_handle *, void *)"
 heif_image_handle_get_raw_color_profile_size,FUNC,GLOBAL,DEFAULT,,heif_color.h,size_t (const heif_image_handle *)
 heif_image_handle_get_thumbnail,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"heif_error (const heif_image_handle *, heif_item_id, heif_image_handle **)"
+heif_image_handle_get_used_component_ids,FUNC,GLOBAL,DEFAULT,,heif_components.h,"void (const heif_image_handle *, uint32_t *)"
 heif_image_handle_get_width,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_has_alpha_channel,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_has_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,int (const heif_image_handle *)
+heif_image_handle_has_camera_extrinsic_matrix,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (const heif_image_handle *)
+heif_image_handle_has_camera_intrinsic_matrix,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (const heif_image_handle *)
 heif_image_handle_has_content_light_level,FUNC,GLOBAL,DEFAULT,,heif_color.h,int (const heif_image_handle *)
 heif_image_handle_has_depth_image,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,int (const heif_image_handle *)
+heif_image_handle_has_gimi_component_content_ids,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_has_mastering_display_colour_volume,FUNC,GLOBAL,DEFAULT,,heif_color.h,int (const heif_image_handle *)
 heif_image_handle_has_nominal_diffuse_white_luminance,FUNC,GLOBAL,DEFAULT,,heif_color.h,int (const heif_image_handle *)
 heif_image_handle_is_premultiplied_alpha,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
@@ -191,8 +290,11 @@ heif_image_handle_release,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,void (const h
 heif_image_handle_release_auxiliary_type,FUNC,GLOBAL,DEFAULT,,heif_aux_images.h,"void (const heif_image_handle *, const char **)"
 heif_image_handle_set_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image_handle *, const heif_ambient_viewing_environment *)"
 heif_image_handle_set_content_light_level,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image_handle *, const heif_content_light_level *)"
+heif_image_handle_set_gimi_component_content_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"void (heif_image_handle *, uint32_t, const char *)"
+heif_image_handle_set_gimi_content_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"void (heif_image_handle *, const char *)"
 heif_image_handle_set_mastering_display_colour_volume,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image_handle *, const heif_mastering_display_colour_volume *)"
 heif_image_handle_set_nominal_diffuse_white_luminance,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image_handle *, uint32_t)"
+heif_image_handle_set_omaf_image_projection,FUNC,GLOBAL,DEFAULT,,heif_omaf.h,"void (heif_image_handle *, heif_omaf_image_projection)"
 heif_image_handle_set_pixel_aspect_ratio,FUNC,GLOBAL,DEFAULT,,heif_image.h,"void (heif_image_handle *, uint32_t, uint32_t)"
 heif_image_has_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,int (const heif_image *)
 heif_image_has_channel,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image *, heif_channel)"
@@ -204,14 +306,20 @@ heif_image_is_premultiplied_alpha,FUNC,GLOBAL,DEFAULT,,heif_image.h,int (heif_im
 heif_image_release,FUNC,GLOBAL,DEFAULT,,heif_image.h,void (const heif_image *)
 heif_image_scale_image,FUNC,GLOBAL,DEFAULT,,heif_image.h,"heif_error (const heif_image *, heif_image **, int, int, const heif_scaling_options *)"
 heif_image_set_ambient_viewing_environment,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, const heif_ambient_viewing_environment *)"
+heif_image_set_bayer_pattern,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint32_t, uint16_t, uint16_t, const heif_bayer_pattern_pixel *)"
 heif_image_set_chroma_location,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (heif_image *, uint8_t)"
 heif_image_set_content_light_level,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, const heif_content_light_level *)"
+heif_image_set_duration,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_image *, uint32_t)"
+heif_image_set_gimi_component_content_id,FUNC,GLOBAL,DEFAULT,,heif_components.h,"heif_error (heif_image *, uint32_t, const char *)"
+heif_image_set_gimi_sample_content_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_image *, const char *)"
 heif_image_set_mastering_display_colour_volume,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, const heif_mastering_display_colour_volume *)"
 heif_image_set_nclx_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_image *, const heif_color_profile_nclx *)"
 heif_image_set_nominal_diffuse_white_luminance,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (const heif_image *, uint32_t)"
+heif_image_set_omaf_image_projection,FUNC,GLOBAL,DEFAULT,,heif_omaf.h,"void (heif_image *, heif_omaf_image_projection)"
 heif_image_set_pixel_aspect_ratio,FUNC,GLOBAL,DEFAULT,,heif_image.h,"void (heif_image *, uint32_t, uint32_t)"
 heif_image_set_premultiplied_alpha,FUNC,GLOBAL,DEFAULT,,heif_image.h,"void (heif_image *, int)"
 heif_image_set_raw_color_profile,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_image *, const char *, const void *, const size_t)"
+heif_image_set_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"heif_error (heif_image *, const heif_tai_timestamp_packet *)"
 heif_init,FUNC,GLOBAL,DEFAULT,,heif_library.h,heif_error (heif_init_params *)
 heif_item_add_property_user_description,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_context *, heif_item_id, const heif_property_user_description *, heif_property_id *)"
 heif_item_add_raw_property,FUNC,GLOBAL,DEFAULT,,heif_properties.h,"heif_error (const heif_context *, heif_item_id, uint32_t, const uint8_t *, const uint8_t *, size_t, int, heif_property_id *)"
@@ -240,6 +348,8 @@ heif_item_set_property_extended_language,FUNC,GLOBAL,DEFAULT,,heif_items.h,"heif
 heif_item_set_property_tai_clock_info,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"heif_error (heif_context *, heif_item_id, const heif_tai_clock_info *, heif_property_id *)"
 heif_item_set_property_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"heif_error (heif_context *, heif_item_id, const heif_tai_timestamp_packet *, heif_property_id *)"
 heif_list_compatible_brands,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"struct heif_error (const uint8_t *, int, heif_brand2 **, int *)"
+heif_load_plugin,FUNC,GLOBAL,DEFAULT,,heif_library.h,"heif_error (const char *, const heif_plugin_info **)"
+heif_load_plugins,FUNC,GLOBAL,DEFAULT,,heif_library.h,"heif_error (const char *, const heif_plugin_info **, int *, int)"
 heif_main_brand,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"enum heif_brand (const uint8_t *, int)"
 heif_mastering_display_colour_volume_decode,FUNC,GLOBAL,DEFAULT,,heif_color.h,"struct heif_error (const heif_mastering_display_colour_volume *, heif_decoded_mastering_display_colour_volume *)"
 heif_metadata_compression_method_supported,FUNC,GLOBAL,DEFAULT,,heif_metadata.h,int (enum heif_metadata_compression)
@@ -249,11 +359,63 @@ heif_nclx_color_profile_set_color_primaries,FUNC,GLOBAL,DEFAULT,,heif_color.h,"h
 heif_nclx_color_profile_set_matrix_coefficients,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_color_profile_nclx *, uint16_t)"
 heif_nclx_color_profile_set_transfer_characteristics,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_color_profile_nclx *, uint16_t)"
 heif_orientation_concat,FUNC,GLOBAL,DEFAULT,,heif_encoding.h,"heif_orientation (heif_orientation, heif_orientation)"
+heif_polarization_angle_is_no_filter,FUNC,GLOBAL,DEFAULT,,heif_properties.h,int (float)
+heif_polarization_angle_no_filter,FUNC,GLOBAL,DEFAULT,,heif_properties.h,float (void)
 heif_property_user_description_release,FUNC,GLOBAL,DEFAULT,,heif_properties.h,void (heif_property_user_description *)
+heif_raw_sequence_sample_alloc,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,heif_raw_sequence_sample *(void)
+heif_raw_sequence_sample_get_data,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"const uint8_t *(const heif_raw_sequence_sample *, size_t *)"
+heif_raw_sequence_sample_get_data_size,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,size_t (const heif_raw_sequence_sample *)
+heif_raw_sequence_sample_get_duration,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_raw_sequence_sample *)
+heif_raw_sequence_sample_get_gimi_sample_content_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const char *(const heif_raw_sequence_sample *)
+heif_raw_sequence_sample_get_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const heif_tai_timestamp_packet *(const heif_raw_sequence_sample *)
+heif_raw_sequence_sample_has_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,int (const heif_raw_sequence_sample *)
+heif_raw_sequence_sample_release,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,void (heif_raw_sequence_sample *)
+heif_raw_sequence_sample_set_data,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_raw_sequence_sample *, const uint8_t *, size_t)"
+heif_raw_sequence_sample_set_duration,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_raw_sequence_sample *, uint32_t)"
+heif_raw_sequence_sample_set_gimi_sample_content_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_raw_sequence_sample *, const char *)"
+heif_raw_sequence_sample_set_tai_timestamp,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_raw_sequence_sample *, const heif_tai_timestamp_packet *)"
 heif_read_main_brand,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"heif_brand2 (const uint8_t *, int)"
 heif_read_minor_version_brand,FUNC,GLOBAL,DEFAULT,,heif_brands.h,"heif_brand2 (const uint8_t *, int)"
+heif_region_get_ellipse,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *, uint32_t *, uint32_t *)"
+heif_region_get_ellipse_transformed,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, heif_item_id, double *, double *, double *, double *)"
+heif_region_get_inline_mask_data,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *, uint32_t *, uint32_t *, uint8_t *)"
+heif_region_get_inline_mask_data_len,FUNC,GLOBAL,DEFAULT,,heif_regions.h,size_t (const heif_region *)
+heif_region_get_mask_image,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *, uint32_t *, uint32_t *, heif_image **)"
+heif_region_get_point,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *)"
+heif_region_get_point_transformed,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, heif_item_id, double *, double *)"
+heif_region_get_polygon_num_points,FUNC,GLOBAL,DEFAULT,,heif_regions.h,int (const heif_region *)
+heif_region_get_polygon_points,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *)"
+heif_region_get_polygon_points_transformed,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, heif_item_id, double *)"
+heif_region_get_polyline_num_points,FUNC,GLOBAL,DEFAULT,,heif_regions.h,int (const heif_region *)
+heif_region_get_polyline_points,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *)"
+heif_region_get_polyline_points_transformed,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, heif_item_id, double *)"
+heif_region_get_rectangle,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *, uint32_t *, uint32_t *)"
+heif_region_get_rectangle_transformed,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, heif_item_id, double *, double *, double *, double *)"
+heif_region_get_referenced_mask_ID,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (const heif_region *, int32_t *, int32_t *, uint32_t *, uint32_t *, heif_item_id *)"
+heif_region_get_type,FUNC,GLOBAL,DEFAULT,,heif_regions.h,enum heif_region_type (const heif_region *)
+heif_region_item_add_region_ellipse,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, uint32_t, uint32_t, heif_region **)"
+heif_region_item_add_region_inline_mask,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, uint32_t, uint32_t, heif_image *, heif_region **)"
+heif_region_item_add_region_inline_mask_data,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, uint32_t, uint32_t, const uint8_t *, size_t, heif_region **)"
+heif_region_item_add_region_point,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, heif_region **)"
+heif_region_item_add_region_polygon,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, const int32_t *, int, heif_region **)"
+heif_region_item_add_region_polyline,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, const int32_t *, int, heif_region **)"
+heif_region_item_add_region_rectangle,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, uint32_t, uint32_t, heif_region **)"
+heif_region_item_add_region_referenced_mask,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"heif_error (heif_region_item *, int32_t, int32_t, uint32_t, uint32_t, heif_item_id, heif_region **)"
+heif_region_item_get_id,FUNC,GLOBAL,DEFAULT,,heif_regions.h,heif_item_id (heif_region_item *)
+heif_region_item_get_list_of_regions,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"int (const heif_region_item *, heif_region **, int)"
+heif_region_item_get_number_of_regions,FUNC,GLOBAL,DEFAULT,,heif_regions.h,int (const heif_region_item *)
+heif_region_item_get_reference_size,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"void (heif_region_item *, uint32_t *, uint32_t *)"
+heif_region_item_release,FUNC,GLOBAL,DEFAULT,,heif_regions.h,void (heif_region_item *)
+heif_region_release,FUNC,GLOBAL,DEFAULT,,heif_regions.h,void (const heif_region *)
+heif_region_release_many,FUNC,GLOBAL,DEFAULT,,heif_regions.h,"void (const heif_region *const *, int)"
+heif_register_decoder,FUNC,GLOBAL,DEFAULT,,heif_library.h,"heif_error (heif_context *, const heif_decoder_plugin *)"
+heif_register_decoder_plugin,FUNC,GLOBAL,DEFAULT,,heif_library.h,heif_error (const heif_decoder_plugin *)
+heif_register_encoder_plugin,FUNC,GLOBAL,DEFAULT,,heif_library.h,heif_error (const heif_encoder_plugin *)
 heif_release_item_data,FUNC,GLOBAL,DEFAULT,,heif_items.h,"void (const heif_context *, uint8_t **)"
 heif_release_item_references,FUNC,GLOBAL,DEFAULT,,heif_items.h,"void (const heif_context *, heif_item_id **)"
+heif_sequence_encoding_options_alloc,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,heif_sequence_encoding_options *(void)
+heif_sequence_encoding_options_copy,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_sequence_encoding_options *, const heif_sequence_encoding_options *)"
+heif_sequence_encoding_options_release,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,void (heif_sequence_encoding_options *)
 heif_string_release,FUNC,GLOBAL,DEFAULT,,heif_library.h,void (const char *)
 heif_tai_clock_info_alloc,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,heif_tai_clock_info *(void)
 heif_tai_clock_info_copy,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"void (heif_tai_clock_info *, const heif_tai_clock_info *)"
@@ -261,3 +423,45 @@ heif_tai_clock_info_release,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,void (hei
 heif_tai_timestamp_packet_alloc,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,heif_tai_timestamp_packet *(void)
 heif_tai_timestamp_packet_copy,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,"void (heif_tai_timestamp_packet *, const heif_tai_timestamp_packet *)"
 heif_tai_timestamp_packet_release,FUNC,GLOBAL,DEFAULT,,heif_tai_timestamps.h,void (heif_tai_timestamp_packet *)
+heif_text_item_get_content,FUNC,GLOBAL,DEFAULT,,heif_text.h,const char *(heif_text_item *)
+heif_text_item_get_id,FUNC,GLOBAL,DEFAULT,,heif_text.h,heif_item_id (heif_text_item *)
+heif_text_item_get_property_extended_language,FUNC,GLOBAL,DEFAULT,,heif_text.h,"heif_error (const heif_text_item *, char **)"
+heif_text_item_release,FUNC,GLOBAL,DEFAULT,,heif_text.h,void (heif_text_item *)
+heif_text_item_set_extended_language,FUNC,GLOBAL,DEFAULT,,heif_text.h,"heif_error (heif_text_item *, const char *, heif_property_id *)"
+heif_track_add_raw_sequence_sample,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track *, const heif_raw_sequence_sample *)"
+heif_track_add_reference_to_track,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_track *, uint32_t, const heif_track *)"
+heif_track_decode_next_image,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track *, heif_image **, heif_colorspace, heif_chroma, const heif_decoding_options *)"
+heif_track_encode_end_of_sequence,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track *, heif_encoder *)"
+heif_track_encode_sequence_image,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track *, const heif_image *, heif_encoder *, const heif_sequence_encoding_options *)"
+heif_track_find_referring_tracks,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"size_t (const heif_track *, uint32_t, uint32_t *, size_t)"
+heif_track_get_auxiliary_info_type,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,enum heif_auxiliary_track_info_type (const heif_track *)
+heif_track_get_auxiliary_info_type_urn,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const char *(const heif_track *)
+heif_track_get_gimi_track_content_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const char *(const heif_track *)
+heif_track_get_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_track *)
+heif_track_get_image_resolution,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (const heif_track *, uint16_t *, uint16_t *)"
+heif_track_get_next_raw_sequence_sample,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track *, heif_raw_sequence_sample **)"
+heif_track_get_number_of_repetitions,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_track *)
+heif_track_get_number_of_sample_aux_infos,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,int (const heif_track *)
+heif_track_get_number_of_track_reference_of_type,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"size_t (const heif_track *, uint32_t)"
+heif_track_get_number_of_track_reference_types,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,size_t (const heif_track *)
+heif_track_get_references_from_track,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"size_t (const heif_track *, uint32_t, uint32_t *)"
+heif_track_get_sample_aux_info_types,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (const heif_track *, heif_sample_aux_info_type *)"
+heif_track_get_sample_entry_type_of_first_cluster,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_track *)
+heif_track_get_tai_clock_info_of_first_cluster,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,const heif_tai_clock_info *(heif_track *)
+heif_track_get_timescale,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,uint32_t (const heif_track *)
+heif_track_get_track_handler_type,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,heif_track_type (const heif_track *)
+heif_track_get_track_reference_types,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (const heif_track *, uint32_t *)"
+heif_track_get_urim_sample_entry_uri_of_first_cluster,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (const heif_track *, const char **)"
+heif_track_has_alpha_channel,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,int (const heif_track *)
+heif_track_options_alloc,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,heif_track_options *(void)
+heif_track_options_enable_sample_gimi_content_ids,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_track_options *, enum heif_sample_aux_info_presence)"
+heif_track_options_enable_sample_tai_timestamps,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"heif_error (heif_track_options *, const heif_tai_clock_info *, enum heif_sample_aux_info_presence)"
+heif_track_options_release,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,void (heif_track_options *)
+heif_track_options_set_gimi_track_id,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_track_options *, const char *)"
+heif_track_options_set_interleaved_sample_aux_infos,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_track_options *, int)"
+heif_track_options_set_timescale,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,"void (heif_track_options *, uint32_t)"
+heif_track_release,FUNC,GLOBAL,DEFAULT,,heif_sequences.h,void (heif_track *)
+heif_unci_image_parameters_alloc,FUNC,GLOBAL,DEFAULT,,heif_uncompressed.h,heif_unci_image_parameters *(void)
+heif_unci_image_parameters_copy,FUNC,GLOBAL,DEFAULT,,heif_uncompressed.h,"void (heif_unci_image_parameters *, const heif_unci_image_parameters *)"
+heif_unci_image_parameters_release,FUNC,GLOBAL,DEFAULT,,heif_uncompressed.h,void (heif_unci_image_parameters *)
+heif_unload_plugin,FUNC,GLOBAL,DEFAULT,,heif_library.h,heif_error (const heif_plugin_info *)

@@ -342,6 +342,12 @@ extern "C" fn heif_context_add_image_tile(
             encoder.ok_or(NULL)?,
         );
         ctx.limits.check_pixels(img.width, img.height)?;
+        if handle.info.unci {
+            if enc.format != 8 || !std::ptr::eq(handle.settings(), ctx.settings.as_ref()) {
+                return Err(super::INVALID);
+            }
+            return crate::image::unci::tile(ctx, x, y, img);
+        }
         let grid = ctx.draft(handle)?;
         grid.push(x, y, img, enc)?;
         if grid.filled == grid.ids.len() {

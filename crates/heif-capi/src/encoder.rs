@@ -35,24 +35,50 @@ static X265_NAME: LazyLock<CString> = LazyLock::new(|| {
     c"x265 HEVC encoder".to_owned()
 });
 
-struct Descriptor {
-    id: &'static CStr,
-    format: i32,
+pub(crate) struct Descriptor {
+    pub(crate) id: std::borrow::Cow<'static, CStr>,
+    pub(crate) format: i32,
+    pub(crate) external: Option<CString>,
+    pub(crate) priority: i32,
+    pub(crate) lossy: bool,
+    pub(crate) lossless: bool,
 }
 
-static BUILTINS: [Descriptor; 2] = [
+static BUILTINS: [Descriptor; 3] = [
     Descriptor {
-        id: c"x265",
+        id: std::borrow::Cow::Borrowed(c"x265"),
+        external: None,
+        priority: 100,
+        lossy: true,
+        lossless: true,
         format: HEVC,
     },
     Descriptor {
-        id: c"aom",
+        id: std::borrow::Cow::Borrowed(c"aom"),
+        external: None,
+        priority: 100,
+        lossy: true,
+        lossless: true,
         format: AV1,
+    },
+    Descriptor {
+        id: std::borrow::Cow::Borrowed(c"uncompressed"),
+        format: 8,
+        external: None,
+        priority: 60,
+        lossy: false,
+        lossless: true,
     },
 ];
 
 impl Descriptor {
     fn label(&self) -> *const c_char {
+        if let Some(v) = &self.external {
+            return v.as_ptr();
+        }
+        if self.format == 8 {
+            return c"Uncompressed".as_ptr();
+        }
         if self.format == HEVC {
             return X265_NAME.as_ptr();
         }
@@ -70,13 +96,14 @@ impl Descriptor {
     }
 
     fn matches(&self, format: i32, name: Option<&CStr>) -> bool {
-        (format == 0 || format == self.format) && name.is_none_or(|s| self.id == s)
+        (format == 0 || format == self.format) && name.is_none_or(|s| self.id.as_ref() == s)
     }
 }
 
 // Values are snapshots, independent of the heif_context and other encoders.
 #[derive(Clone)]
 pub(crate) struct Encoder {
+    pub(crate) session: Option<std::rc::Rc<crate::plugins::Session>>,
     pub(crate) format: i32,
     pub(crate) quality: u8,
     pub(crate) lossless: bool,
@@ -108,6 +135,7 @@ pub(crate) struct Encoder {
 impl Encoder {
     fn new(format: i32) -> Self {
         Self {
+            session: None,
             format,
             quality: 50,
             lossless: false,
@@ -142,7 +170,9 @@ impl Encoder {
     }
 
     fn table(&self) -> &'static Table {
-        if self.format == AV1 {
+        if self.format == 8 || self.session.is_some() {
+            &parameters::UNCI
+        } else if self.format == AV1 {
             &parameters::AOM
         } else {
             &parameters::X265
@@ -152,7 +182,7 @@ impl Encoder {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_have_encoder_for_format(format: i32) -> i32 {
-    i32::from(BUILTINS.iter().any(|d| d.matches(format, None)))
+    i32::from(!providers(&crate::plugins::encoders(), format, None).is_empty())
 }
 
 #[unsafe(no_mangle)]
@@ -168,7 +198,8 @@ unsafe extern "C" fn heif_get_encoder_descriptors(
         // SAFETY: the caller supplied a terminated encoder ID.
         Some(unsafe { CStr::from_ptr(name) })
     };
-    let selected = BUILTINS.iter().filter(|d| d.matches(format, name));
+    let modules = crate::plugins::encoders();
+    let selected = providers(&modules, format, name).into_iter();
     if out.is_null() {
         return selected.count() as i32;
     }
@@ -210,17 +241,20 @@ extern "C" fn heif_encoder_descriptor_get_compression_format(d: Option<&Descript
 
 // The two built-ins support both modes. Keep the historical misspellings.
 macro_rules! capability {
-    ($name:ident) => {
+    ($name:ident,$lossy:expr) => {
         #[unsafe(no_mangle)]
         extern "C" fn $name(d: Option<&Descriptor>) -> i32 {
-            i32::from(d.is_some())
+            i32::from(d.is_some_and(|v| if $lossy { v.lossy } else { v.lossless }))
         }
     };
 }
-capability!(heif_encoder_descriptor_supports_lossy_compression);
-capability!(heif_encoder_descriptor_supports_lossless_compression);
-capability!(heif_encoder_descriptor_supportes_lossy_compression);
-capability!(heif_encoder_descriptor_supportes_lossless_compression);
+capability!(heif_encoder_descriptor_supports_lossy_compression, true);
+capability!(heif_encoder_descriptor_supports_lossless_compression, false);
+capability!(heif_encoder_descriptor_supportes_lossy_compression, true);
+capability!(
+    heif_encoder_descriptor_supportes_lossless_compression,
+    false
+);
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_get_encoder(
@@ -233,7 +267,10 @@ unsafe extern "C" fn heif_context_get_encoder(
         if out.is_null() {
             return Err(NULL);
         }
-        let encoder = Box::new(Encoder::new(descriptor.format));
+        let mut encoder = Box::new(Encoder::new(descriptor.format));
+        if descriptor.external.is_some() {
+            encoder.session = Some(crate::plugins::Session::new(descriptor)?)
+        }
         // SAFETY: out is a writable result slot; ownership goes to the caller.
         unsafe { out.write(Box::into_raw(encoder)) };
         Ok(())
@@ -249,7 +286,8 @@ unsafe extern "C" fn heif_context_get_encoder_for_format(
     if out.is_null() {
         return NULL;
     }
-    let Some(d) = BUILTINS.iter().find(|d| d.matches(format, None)) else {
+    let modules = crate::plugins::encoders();
+    let Some(d) = providers(&modules, format, None).into_iter().next() else {
         // SAFETY: out is a writable result slot.
         unsafe { out.write(ptr::null_mut()) };
         return Failure::Unsupported.into();
@@ -261,7 +299,13 @@ unsafe extern "C" fn heif_context_get_encoder_for_format(
 #[unsafe(no_mangle)]
 extern "C" fn heif_encoder_get_name(encoder: Option<&Encoder>) -> *const c_char {
     encoder.map_or(ptr::null(), |e| {
-        BUILTINS[usize::from(e.format == AV1)].label()
+        if let Some(s) = &e.session {
+            return s.name();
+        }
+        BUILTINS
+            .iter()
+            .find(|b| b.format == e.format)
+            .map_or(ptr::null(), Descriptor::label)
     })
 }
 
@@ -282,4 +326,18 @@ unsafe fn text<'a>(value: *const c_char) -> Result<&'a str, Error> {
     unsafe { CStr::from_ptr(value) }
         .to_str()
         .map_err(|_| INVALID)
+}
+
+fn providers<'a>(
+    modules: &'a [std::sync::Arc<crate::plugins::Registration>],
+    format: i32,
+    name: Option<&CStr>,
+) -> Vec<&'a Descriptor> {
+    let mut v: Vec<_> = BUILTINS
+        .iter()
+        .chain(modules.iter().filter_map(|m| m.encoder.as_ref()))
+        .filter(|d| d.matches(format, name))
+        .collect();
+    v.sort_by_key(|d| std::cmp::Reverse(d.priority));
+    v
 }

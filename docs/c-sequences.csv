@@ -1,0 +1,17 @@
+codec,writer,gop,case,frames,raw,timing_metadata,equal_pixels,ffmpeg
+HEIC,original,lowdelay,repeat,6,6,exact,6,3/3
+HEIC,original,intra,repeat,6,6,exact,6,3/3
+HEIC,original,intra,once,3,6,exact,3,-
+HEIC,original,intra,cap,4,4,exact,4,-
+HEIC,rust,lowdelay,repeat,6,6,exact,6,3/3
+HEIC,rust,intra,repeat,6,6,exact,6,3/3
+HEIC,rust,intra,once,3,6,exact,3,-
+HEIC,rust,intra,cap,4,4,exact,4,-
+AVIF,original,lowdelay,repeat,6,6,exact,6,-
+AVIF,original,intra,repeat,6,6,exact,6,-
+AVIF,original,intra,once,3,6,exact,3,-
+AVIF,original,intra,cap,4,4,exact,4,-
+AVIF,rust,lowdelay,repeat,6,6,exact,6,-
+AVIF,rust,intra,repeat,6,6,exact,6,-
+AVIF,rust,intra,once,3,6,exact,3,-
+AVIF,rust,intra,cap,4,4,exact,4,-

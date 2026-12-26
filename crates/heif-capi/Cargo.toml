@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Subset of libheif's C ABI for HEIC and AVIF decoding and encoding"
+description = "Rust implementation of the libheif C ABI"
 publish = false
 
 [lib]
@@ -12,7 +12,8 @@ name = "heif"
 crate-type = ["cdylib"]
 
 [dependencies]
-heif-core = { path = "../heif-core" }
+heif-sequence = { path = "../heif-sequence" }
+heif-core = { path = "../heif-core", features = ["compression"] }
 heif-pixels = { path = "../heif-pixels" }
 heif-avif = { path = "../heif-avif", features = ["encode"] }
 heif-heic = { path = "../heif-heic", features = ["encode"] }

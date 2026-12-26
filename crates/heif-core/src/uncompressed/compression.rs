@@ -190,22 +190,7 @@ impl Directory {
                 size: item.data.len() as u64,
             });
         }
-        let mut pos = 0;
-        for unit in &units {
-            if unit.offset != pos {
-                return Err(Error::Unsupported("non-contiguous icef offsets"));
-            }
-            if unit.size == 0 {
-                return Err(BAD);
-            }
-            pos = pos.checked_add(unit.size).ok_or(Error::Limit)?;
-        }
-        if pos > item.data.len() as u64 {
-            return Err(Error::Truncated);
-        }
-        if pos != item.data.len() as u64 {
-            return Err(Error::Invalid("icef trailing data"));
-        }
+        check_extents(&units, item.data.len() as u64)?;
         Ok(Some(Self {
             codec,
             units,
@@ -265,5 +250,53 @@ impl Directory {
             }
         }
         Ok(out)
+    }
+}
+
+// The directory is indexed by logical tile. A writer may submit those
+// tiles in any order. Validate coverage in physical order without changing
+// the indices used for decode_uncompressed_tile.
+fn check_extents(units: &[CompressedUnit], len: u64) -> Result<()> {
+    let mut physical;
+    let ordered = if units.is_sorted_by_key(|v| v.offset) {
+        units
+    } else {
+        physical = units.to_vec();
+        physical.sort_unstable_by_key(|v| v.offset);
+        &physical
+    };
+    let mut pos = 0;
+    for unit in ordered {
+        if unit.offset != pos || unit.size == 0 {
+            return Err(Error::Invalid("icef gap or overlap"));
+        }
+        pos = pos.checked_add(unit.size).ok_or(Error::Limit)?;
+        if pos > len {
+            return Err(Error::Truncated);
+        }
+    }
+    if pos != len {
+        return Err(Error::Invalid("icef trailing data"));
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reverse_physical_order_still_requires_exact_coverage() {
+        let unit = |offset, size| CompressedUnit { offset, size };
+        let logical = [unit(4, 3), unit(0, 4)];
+        check_extents(&logical, 7).unwrap();
+        assert_eq!(logical[0].offset, 4);
+        for bad in [
+            unit(3, 4),
+            unit(5, 2),
+            unit(4, 0),
+            unit(4, 4),
+            unit(4, u64::MAX),
+        ] {
+            assert!(check_extents(&[bad, logical[1]], 7).is_err());
+        }
     }
 }

@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! C track objects retain the movie independently of their originating context.
+use crate::{
+    Error, Failure, NULL, UNSUPPORTED,
+    context::Context,
+    error,
+    ffi::*,
+    guarded,
+    image::Image,
+    metadata::{ClockInfo, Timestamp},
+};
+use heif_core::{SampleMetadata, SequenceMovie, SequencePlays};
+use std::{
+    ffi::{CString, c_char},
+    ptr,
+    sync::{Arc, MutexGuard},
+};
+mod sample;
+mod write;
+pub(crate) use sample::ImageExtra;
+use sample::{Sample, SequenceOptions, TrackOptions};
+
+#[derive(Default)]
+pub(crate) struct Movie {
+    scale: u32,
+    duration: u64,
+    plays: Option<u32>,
+    tracks: Vec<Entry>,
+    input: Option<Arc<[u8]>>,
+}
+#[derive(Default)]
+struct Entry {
+    id: u32,
+    handler: u32,
+    entry: u32,
+    w: u16,
+    h: u16,
+    repeats: u32,
+    alpha: bool,
+    auxiliary: Option<CString>,
+    uri: Option<CString>,
+    opts: TrackOptions,
+    references: Vec<(u32, u32)>,
+    aux_types: Vec<[u32; 2]>,
+    samples: Vec<SampleMetadata>,
+    created: bool,
+    defaults: write::Defaults,
+    frames: Vec<write::Frame>,
+    packets: Vec<Sample>,
+    ended: bool,
+}
+type Shared = Arc<crate::container::Settings>;
+impl crate::container::Settings {
+    pub(crate) fn movie(&self) -> MutexGuard<'_, Movie> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+const PICT: u32 = u32::from_be_bytes(*b"pict");
+const VIDE: u32 = u32::from_be_bytes(*b"vide");
+const META: u32 = u32::from_be_bytes(*b"meta");
+const AUXV: u32 = u32::from_be_bytes(*b"auxv");
+fn cs(s: &str) -> Option<CString> {
+    CString::new(s).ok()
+}
+impl Movie {
+    pub(crate) fn load(&mut self, data: &[u8]) {
+        let Ok(movie) = SequenceMovie::parse(data) else {
+            return;
+        };
+        self.scale = movie.timescale;
+        self.duration = movie.duration;
+        for t in movie.tracks() {
+            let meta = movie.track_metadata(t.id).unwrap_or_default();
+            let entry = t.descriptions().first();
+            let mut e = Entry {
+                id: t.id,
+                handler: u32::from_be_bytes(t.handler),
+                entry: entry.map_or(0, |a| u32::from_be_bytes(a.kind)),
+                w: t.width as u16,
+                h: t.height as u16,
+                repeats: t
+                    .libheif_repetitions(movie.timescale, movie.duration)
+                    .unwrap_or(0),
+                ended: true,
+                uri: entry.and_then(|e| e.uri).and_then(cs),
+                opts: TrackOptions {
+                    scale: t.timescale,
+                    content: meta.content_id.as_deref().and_then(cs),
+                    clock: meta.clocks.first().copied().flatten().map(|v| ClockInfo {
+                        version: 1,
+                        time_uncertainty: v.time_uncertainty,
+                        clock_resolution: v.clock_resolution,
+                        clock_drift_rate: v.clock_drift_rate,
+                        clock_type: v.clock_type,
+                    }),
+                    ..Default::default()
+                },
+                references: t
+                    .references()
+                    .iter()
+                    .map(|r| (u32::from_be_bytes(r.kind), r.target))
+                    .collect(),
+                aux_types: t
+                    .auxiliary_types()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(kind, n)| [u32::from_be_bytes(kind), n])
+                    .collect(),
+                samples: meta.samples,
+                ..Default::default()
+            };
+            if let Ok(v) = movie.visual_track(t.id) {
+                e.w = v.width as u16;
+                e.h = v.height as u16;
+                e.alpha = v.alpha_track().is_some();
+            }
+            self.tracks.push(e)
+        }
+        self.tracks.sort_by_key(|e| e.id);
+        let mut aux = Vec::new();
+        for v in self
+            .tracks
+            .iter()
+            .filter(|e| matches!(e.handler, PICT | VIDE))
+        {
+            if let Ok(v) = movie.visual_track(v.id) {
+                if let Some(a) = v.alpha_track() {
+                    aux.push((a.id, "alpha"))
+                }
+                if let Some(a) = v.depth_track() {
+                    aux.push((a.id, "depth"))
+                }
+            }
+        }
+        for (id, k) in aux {
+            if let Some(t) = self.tracks.iter_mut().find(|e| e.id == id) {
+                t.auxiliary = cs(&format!("urn:mpeg:mpegB:cicp:systems:auxiliary:{k}"));
+            }
+        }
+    }
+    fn select(&self, id: u32) -> Option<usize> {
+        if id != 0 {
+            return self.tracks.iter().position(|e| e.id == id);
+        }
+        self.tracks
+            .iter()
+            .position(|e| matches!(e.handler, PICT | VIDE))
+            .or((!self.tracks.is_empty()).then_some(0))
+    }
+}
+
+// Only this private owner constructs the cursor. It drops the decoder before
+// releasing the last possible reference to its immutable, non-moving buffer.
+struct Track {
+    decoder: Option<heif_sequence::SequenceDecoder<'static>>,
+    data: Option<Arc<[u8]>>,
+    shared: Shared,
+    slot: usize,
+    raw: u64,
+    decoded: u32,
+    cap: u32,
+    clock: std::sync::OnceLock<Option<ClockInfo>>,
+}
+impl Track {
+    fn new(shared: Shared, slot: usize, data: Option<Arc<[u8]>>) -> Self {
+        Self {
+            shared,
+            slot,
+            data,
+            decoder: None,
+            raw: 0,
+            decoded: 0,
+            cap: u32::MAX,
+            clock: Default::default(),
+        }
+    }
+    fn read<T>(&self, f: impl FnOnce(&Entry) -> T) -> T {
+        f(&self.shared.movie().tracks[self.slot])
+    }
+    fn refs(&self, kind: u32) -> Vec<u32> {
+        self.read(|e| {
+            e.references
+                .iter()
+                .filter_map(|&(a, b)| (a == kind).then_some(b))
+                .collect()
+        })
+    }
+    fn kinds(&self) -> Vec<u32> {
+        self.read(|e| {
+            let mut v = Vec::new();
+            for &(a, _) in &e.references {
+                if !v.contains(&a) {
+                    v.push(a)
+                }
+            }
+            v
+        })
+    }
+}
+release!(heif_track_release, Track);
+get!(heif_context_has_sequence, Context, i32, 0, |ctx| (!ctx
+    .settings
+    .movie()
+    .tracks
+    .is_empty())
+.into());
+get!(
+    heif_context_number_of_sequence_tracks,
+    Context,
+    i32,
+    0,
+    |ctx| ctx.settings.movie().tracks.len() as i32
+);
+get!(
+    heif_context_get_sequence_timescale,
+    Context,
+    u32,
+    0,
+    |ctx| ctx.settings.movie().scale
+);
+get!(heif_context_get_sequence_duration, Context, u64, 0, |ctx| {
+    ctx.settings.movie().duration
+});
+set!(
+    heif_context_set_number_of_sequence_repetitions,
+    Context,
+    u32,
+    |ctx, n| ctx.settings.movie().plays = Some(n)
+);
+set!(
+    heif_context_set_sequence_timescale,
+    Context,
+    u32,
+    |ctx, n| ctx.settings.movie().scale = n
+);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_get_track_ids(ctx: Option<&Context>, out: *mut u32) {
+    if let Some(c) = ctx {
+        let ids: Vec<_> = c.settings.movie().tracks.iter().map(|e| e.id).collect();
+        // SAFETY: caller queried the number of tracks before allocating the array.
+        unsafe {
+            list(out, ids.len(), &ids);
+        }
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Track {
+    let Some(c) = ctx else { return ptr::null_mut() };
+    let mut m = c.settings.movie();
+    let Some(i) = m.select(id) else {
+        return ptr::null_mut();
+    };
+    if !m.tracks[i].created && !c.bytes().is_empty() {
+        m.input.get_or_insert_with(|| Arc::from(c.bytes()));
+    }
+    let mut track = Track::new(c.settings.clone(), i, m.input.clone());
+    let cap = c.limits.snapshot().max_sequence_frames;
+    if cap != 0 {
+        track.cap = cap;
+    }
+    owned(track)
+}
+get!(heif_track_get_id, Track, u32, 0, |t| t.read(|e| e.id));
+get!(heif_track_get_track_handler_type, Track, u32, 0, |t| t
+    .read(|e| e.handler));
+get!(heif_track_has_alpha_channel, Track, i32, 0, |t| t
+    .read(|e| e.alpha.into()));
+get!(heif_track_get_number_of_repetitions, Track, u32, 0, |t| t
+    .read(|e| e.repeats));
+get!(heif_track_get_timescale, Track, u32, 0, |t| t
+    .read(|e| e.opts.scale));
+get!(
+    heif_track_get_auxiliary_info_type_urn,
+    Track,
+    *const c_char,
+    ptr::null(),
+    |t| t.read(|e| crate::metadata::copy_string(e.auxiliary.as_ref()))
+);
+get!(heif_track_get_auxiliary_info_type, Track, i32, 0, |t| t
+    .read(|e| e
+        .auxiliary
+        .as_ref()
+        .is_some_and(|v| v.as_bytes().ends_with(b":alpha"))
+        .into()));
+get!(
+    heif_track_get_gimi_track_content_id,
+    Track,
+    *const c_char,
+    ptr::null(),
+    |t| t.read(|e| crate::metadata::copy_string(e.opts.content.as_ref()))
+);
+get!(
+    heif_track_get_sample_entry_type_of_first_cluster,
+    Track,
+    u32,
+    0,
+    |t| t.read(|e| e.entry)
+);
+get!(
+    heif_track_get_number_of_sample_aux_infos,
+    Track,
+    i32,
+    0,
+    |t| t.read(|e| e.aux_types.len() as i32)
+);
+get!(
+    heif_track_get_number_of_track_reference_types,
+    Track,
+    usize,
+    0,
+    |t| t.kinds().len()
+);
+get!(
+    heif_track_get_tai_clock_info_of_first_cluster,
+    Track,
+    *mut ClockInfo,
+    ptr::null_mut(),
+    |t| t
+        .clock
+        .get_or_init(|| t.read(|e| e.opts.clock))
+        .as_ref()
+        .map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut())
+);
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_get_image_resolution(
+    t: Option<&Track>,
+    w: Option<&mut u16>,
+    h: Option<&mut u16>,
+) -> Error {
+    guarded(|| {
+        t.ok_or(NULL)?.read(|e| {
+            if !matches!(e.handler, PICT | VIDE | AUXV) {
+                return Err(BAD);
+            }
+            put(w, e.w);
+            put(h, e.h);
+            Ok(())
+        })
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_get_urim_sample_entry_uri_of_first_cluster(
+    t: Option<&Track>,
+    out: Option<&mut *const c_char>,
+) -> Error {
+    guarded(|| {
+        t.ok_or(NULL)?.read(|e| {
+            put(out, crate::metadata::copy_string(e.uri.as_ref()));
+            if e.uri.is_none() {
+                return Err(BAD);
+            }
+            Ok(())
+        })
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_get_sample_aux_info_types(t: Option<&Track>, out: *mut [u32; 2]) {
+    if let Some(t) = t {
+        t.read(|e| {
+            // SAFETY: the caller queried the auxiliary count.
+            unsafe {
+                list(out, e.aux_types.len(), &e.aux_types);
+            }
+        })
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_get_track_reference_types(t: Option<&Track>, out: *mut u32) {
+    if let Some(t) = t {
+        let a = t.kinds();
+        // SAFETY: the caller queried the number of reference types.
+        unsafe {
+            list(out, a.len(), &a);
+        }
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_get_number_of_track_reference_of_type(
+    t: Option<&Track>,
+    kind: u32,
+) -> usize {
+    t.map_or(0, |t| t.refs(kind).len())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_get_references_from_track(
+    t: Option<&Track>,
+    kind: u32,
+    out: *mut u32,
+) -> usize {
+    t.map_or(0, |t| {
+        let a = t.refs(kind);
+        // SAFETY: the caller queried the number of references for kind.
+        unsafe { list(out, a.len(), &a) }
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_find_referring_tracks(
+    t: Option<&Track>,
+    kind: u32,
+    out: *mut u32,
+    n: usize,
+) -> usize {
+    t.map_or(0, |t| {
+        let m = t.shared.movie();
+        let id = m.tracks[t.slot].id;
+        let a: Vec<_> = m
+            .tracks
+            .iter()
+            .filter(|e| e.id != id && e.references.contains(&(kind, id)))
+            .map(|e| e.id)
+            .collect();
+        // SAFETY: caller supplies capacity n.
+        unsafe { list(out, n, &a) }
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn heif_track_get_next_raw_sequence_sample(
+    t: Option<&mut Track>,
+    out: Option<&mut *mut Sample>,
+) -> Error {
+    guarded(|| {
+        let t = t.ok_or(NULL)?;
+        let out = out.ok_or(NULL)?;
+        *out = ptr::null_mut();
+        let data = t.data.as_deref().ok_or(END)?;
+        let movie = SequenceMovie::parse(data).map_err(Failure::from)?;
+        let id = t.read(|e| e.id);
+        let samples = movie
+            .samples_with_limit(id, 256 << 20)
+            .map_err(Failure::from)?;
+        let count = samples.len() as u64;
+        let passes = u64::from(t.read(|e| e.repeats.max(1)));
+        if count == 0 || t.raw >= u64::from(t.cap) || t.raw / count >= passes {
+            return Err(END);
+        }
+        let i = (t.raw % count) as usize;
+        let s = samples.get(i).ok_or(END)?;
+        let extra = t.read(|e| ImageExtra::from_sample(s.decode_duration, e.samples.get(i)));
+        *out = owned(Sample {
+            bytes: s.bytes.to_vec(),
+            extra,
+        });
+        t.raw += 1;
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_track_decode_next_image(
+    t: Option<&mut Track>,
+    out: Option<&mut *mut Image>,
+    space: i32,
+    chroma: i32,
+    opts: *const crate::options::Options,
+) -> Error {
+    use crate::decode::output::{Native, render};
+    guarded(|| {
+        let t = t.ok_or(NULL)?;
+        let out = out.ok_or(NULL)?;
+        *out = ptr::null_mut();
+        let (id, av1, alpha) = t.read(|e| (e.id, e.entry == u32::from_be_bytes(*b"av01"), e.alpha));
+        // SAFETY: versioned options and any nested pointers are valid for this call.
+        let settings = unsafe {
+            crate::options::Settings::read(
+                opts,
+                if av1 { "dav1d" } else { "libde265" },
+                alpha,
+                false,
+            )?
+        };
+        // SAFETY: v8 introduced this field. Read only the common prefix.
+        let once = unsafe {
+            !opts.is_null() && (*opts).version >= 8 && (*opts).ignore_sequence_editlist != 0
+        };
+        if t.decoded >= t.cap {
+            return Err(END);
+        }
+        if t.decoder.is_none() {
+            let repeats = t.read(|e| e.repeats);
+            let data = t.data.as_deref().ok_or(END)?;
+            // SAFETY: Track retains the immutable Arc allocation; its private decoder
+            // is destroyed first. No borrowed frame or decoder escapes this owner.
+            let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
+            t.decoder = Some(
+                if once || repeats == 0 {
+                    heif_sequence::SequenceDecoder::media_once(bytes, id, 1)
+                } else {
+                    heif_sequence::SequenceDecoder::with_track(bytes, id, 1, repeats.min(t.cap))
+                }
+                .map_err(|_| UNSUPPORTED)?,
+            );
+        }
+        let dec = t.decoder.as_mut().ok_or(END)?;
+        let f = dec.next().ok_or(END)?.map_err(|_| Failure::Decode)?;
+        t.decoded += 1;
+        let duration = dec
+            .track()
+            .samples()
+            .get(f.sample_index)
+            .map_or(f.duration, |s| s.decode_duration);
+        let main = Native::new(f.image);
+        let mask = f.alpha.map(Native::new);
+        let mut image = Image::new(render(
+            main.view(),
+            mask.as_ref().map(Native::view),
+            f.premultiplied,
+            space,
+            chroma,
+            &settings,
+            false,
+        )?)?;
+        image.extra = t.read(|e| ImageExtra::from_sample(duration, e.samples.get(f.sample_index)));
+        *out = owned(image);
+        Ok(())
+    })
+}

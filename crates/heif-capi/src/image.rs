@@ -9,7 +9,9 @@ use super::{
 };
 mod area;
 pub(crate) mod background;
+pub(crate) mod components;
 mod scale;
+pub(crate) mod unci;
 mod writable;
 use std::{ffi::c_int, ptr};
 
@@ -30,7 +32,7 @@ impl TryFrom<Plane> for Channel {
     type Error = Failure;
     fn try_from(mut plane: Plane) -> Result<Self, Failure> {
         if !matches!(plane.bits, 8 | 16 | 24 | 32 | 48 | 64)
-            || !matches!(plane.range, 8 | 10 | 12)
+            || !matches!(plane.range, 8 | 10 | 12 | 16)
             || plane.width == 0
             || plane.height == 0
         {
@@ -77,6 +79,8 @@ impl TryFrom<Plane> for Channel {
 }
 
 pub(super) struct Image {
+    pub(crate) components: components::Store,
+    pub(crate) extra: crate::sequence::ImageExtra,
     pub(super) warnings: Vec<super::warnings::Warning>,
     pub(crate) profiles: super::profiles::Profiles,
     pub(crate) _reservation: Option<super::limits::Reservation>,
@@ -110,6 +114,8 @@ impl Image {
             return Err(Failure::Decode);
         }
         Ok(Self {
+            components: Default::default(),
+            extra: Default::default(),
             warnings: Vec::new(),
             profiles: super::profiles::Profiles {
                 nclx: output.nclx,
@@ -203,19 +209,34 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: the caller retains the handle and its input through this call.
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
+        // SAFETY: the input options and its strings remain valid during plugin selection.
+        let plugin = unsafe { crate::plugins::select(h, options) };
         // SAFETY: the declared options prefix and any callback payloads are
         // live for this synchronous decode. No borrowed pointer is retained.
-        let mut o =
-            unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;
+        let mut o = unsafe {
+            Settings::read(
+                options,
+                h.info.decoder(),
+                h.info.alpha,
+                h.decoder_bound() || plugin.is_some(),
+            )
+        }?;
         o.grid_threads = h.grid_threads();
         o.budget = Some(h.limits().clone());
         h.limits().check_area(&h.info)?;
         let data = h.decode_data()?;
         let reservation = h.limits().reserve_decode(&h.info, chroma, &data)?;
-        let mut img = Image::new(decode_image(&data, h, colorspace, chroma, &o)?)?;
+        let mut img = if let Some(p) = plugin {
+            p.decode(h, &o, colorspace, chroma)?
+        } else if h.info.unci {
+            unci::decode(h, colorspace, chroma, None)?
+        } else {
+            Image::new(decode_image(&data, h, colorspace, chroma, &o)?)?
+        };
         img._reservation = Some(reservation.into_image());
         img.warnings = super::warnings::collect(h, &o)?;
         img.set_profiles(h)?;
+        crate::annotations::attach(h, &mut img);
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };

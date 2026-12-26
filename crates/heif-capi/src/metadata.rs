@@ -67,6 +67,10 @@ impl Default for Timestamp {
 
 mod blocks;
 mod items;
+pub(crate) fn copy_string(s: Option<&std::ffi::CString>) -> *const std::ffi::c_char {
+    s.and_then(|s| items::allocated(s.as_bytes_with_nul()).ok())
+        .map_or(std::ptr::null(), |p| p.cast())
+}
 mod property;
 mod tai;
 

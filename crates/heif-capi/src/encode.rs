@@ -6,7 +6,7 @@ mod codec;
 mod derived;
 pub(super) use derived::GridDraft;
 pub(crate) mod options;
-mod pixels;
+pub(crate) mod pixels;
 pub(crate) mod write;
 
 use crate::{
@@ -44,6 +44,9 @@ pub(crate) struct Collection {
 }
 
 impl Collection {
+    pub(crate) fn reserve(&mut self, notes: &crate::annotations::Notes) -> Result<(), Error> {
+        notes.reserve(self.next_id() - 1, &mut self.edits)
+    }
     fn next_id(&self) -> u32 {
         (self.items.len() + self.edits.metadata_count()) as u32 + 1
     }
@@ -133,6 +136,22 @@ fn display(image: &Image, options: &EncodingOptions, nclx: Option<Nclx>) -> Prop
         props.push((*b"colr", data));
     }
     props.extend(display_properties(image.profiles.display));
+    if let Some(v @ 0..=31) = image.extra.projection {
+        props.push((*b"prfr", vec![0, 0, 0, 0, v as u8]));
+    }
+    if let Some(t) = image.extra.tai {
+        let mut data = vec![0; 4];
+        data.extend(
+            heif_core::TaiTimestamp {
+                tai_timestamp: t.tai_timestamp,
+                synchronization_state: t.synchronization_state != 0,
+                timestamp_generation_failure: t.timestamp_generation_failure != 0,
+                timestamp_is_modified: t.timestamp_is_modified != 0,
+            }
+            .to_packet(),
+        );
+        props.push((*b"itai", data));
+    }
     props
 }
 
@@ -222,6 +241,18 @@ unsafe fn encode(
         let mut options = EncodingOptions::default();
         // SAFETY: copies at most the caller's declared version.
         unsafe { options::heif_encoding_options_copy(&mut options, input) };
+        if encoder.format == 8 {
+            if thumbnail.is_some() {
+                return Err(crate::UNSUPPORTED);
+            }
+            // SAFETY: any nested unci parameters remain readable during encoding.
+            let handle = unsafe { crate::image::unci::encode(ctx, image, &options, None)? };
+            if !out.is_null() {
+                // SAFETY: out is writable and receives a single owned handle.
+                unsafe { out.write(crate::ffi::owned(handle)) }
+            }
+            return Ok(());
+        }
         let mut collection = ctx.collection()?;
         ctx.limits.check_pixels(image.width, image.height)?;
         let id = collection.next_id();
@@ -322,6 +353,16 @@ fn packets(
 ) -> Result<Vec<Arc<Item>>, Error> {
     let mut items = Vec::new();
     let transforms = orientation(options)?;
+    if let Some(session) = &encoder.session {
+        let mut properties = display(image, options, profile);
+        properties.extend(transforms);
+        return Ok(vec![Arc::new(Item {
+            id,
+            packet: session.encode(image)?,
+            properties,
+            alpha: None,
+        })]);
+    }
     let (mut color, alpha) =
         pixels::prepare(image, encoder, options, profile.or(image.profiles.nclx))?;
     // With no colour profile, a monochrome plane passes through

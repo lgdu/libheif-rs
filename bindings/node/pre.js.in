@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// The build appends libheif's unmodified post.js inside this factory.
+const { call } = require('./bridge.node')
+const definitions = require('./enums.json')
+
+module.exports = function createModule() {
+    const Module = {}
+    for (const [group, entries] of Object.entries(definitions)) {
+        const values = {}
+        Module[group] = { values }
+        for (const [key, value] of Object.entries(entries)) {
+            values[value] ??= Object.freeze({ value, valueOf() { return value } })
+            Module[group][key] = values[value]
+        }
+    }
+    const wrap = v => {
+        if (v && Object.hasOwn(v, 'code')) {
+            v.code = Module.heif_error_code.values[v.code] ?? v.code
+            v.subcode = Module.heif_suberror_code.values[v.subcode] ?? v.subcode
+        }
+        return v
+    }
+    const bytes = input => Buffer.isBuffer(input) ? input : Buffer.from(input, 'latin1')
+    const functions = [
+        'get_version', 'get_version_number', 'context_alloc', null, 'context_free', null,
+        'context_get_number_of_top_level_images', 'context_get_list_of_top_level_image_IDs',
+        'context_get_primary_image_handle', 'context_get_image_handle', 'context_get_number_of_items',
+        'context_get_list_of_item_IDs', 'item_get_item_type', 'item_get_mime_item_content_type',
+        'item_get_mime_item_content_encoding', 'item_get_uri_item_uri_type', 'item_get_item_name',
+        'item_is_item_hidden', null, null, 'image_handle_release', 'image_handle_get_width',
+        'image_handle_get_height', 'image_handle_is_primary_image', 'image_handle_has_alpha_channel',
+        'image_handle_is_premultiplied_alpha'
+    ]
+    functions[30] = 'image_release'
+    functions.forEach((name, op) => {
+        if (name) Module['heif_' + name] = (...args) => wrap(call(op, ...args))
+    })
+    for (const name of ['context_get_list_of_top_level_image_IDs', 'context_get_primary_image_handle',
+        'context_get_image_handle']) {
+        Module['heif_js_' + name] = Module['heif_' + name]
+    }
+    Module.heif_get_version_number_major = () => call(1) >>> 24
+    Module.heif_get_version_number_minor = () => call(1) >>> 16 & 255
+    Module.heif_get_version_number_maintenance = () => call(1) >>> 8 & 255
+    Module.heif_context_read_from_memory = (ctx, input) => wrap(call(5, ctx, bytes(input)))
+    Module.heif_check_filetype = Module.heif_js_check_filetype = input =>
+        Module.heif_filetype_result.values[call(3, bytes(input))]
+    Module.heif_js_decode_image2 = (h, cs, chroma) => {
+        const decoded = wrap(call(26, h, Number(cs), Number(chroma)))
+        if (decoded.channels) {
+            decoded.colorspace = Module.heif_colorspace.values[decoded.colorspace]
+            decoded.chroma = Module.heif_chroma.values[decoded.chroma]
+            for (const plane of decoded.channels) plane.id = Module.heif_channel.values[plane.id]
+        }
+        return decoded
+    }
+    Module.heif_js_decode_image = Module.heif_js_decode_image2

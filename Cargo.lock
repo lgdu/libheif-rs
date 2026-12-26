@@ -68,6 +68,7 @@ dependencies = [
  "heif-core",
  "heif-heic",
  "heif-pixels",
+ "heif-sequence",
 ]
 
 [[package]]

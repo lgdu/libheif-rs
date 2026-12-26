@@ -133,7 +133,7 @@ fn packed_420(image: &Image) -> Result<PlanarImage, Error> {
     })
 }
 
-pub(super) fn prepare(
+pub(crate) fn prepare(
     image: &Image,
     encoder: &Encoder,
     options: &EncodingOptions,

@@ -24,6 +24,7 @@ pub(super) struct Info {
     pub chroma: i32,
     pub preferred: (i32, i32),
     pub coded: bool,
+    pub unci: bool,
     pub profile: Option<heif_core::Nclx>,
     overlay: bool,
     pub primary: bool,
@@ -54,6 +55,7 @@ impl Info {
             luma: -1,
             chroma: -1,
             coded: false,
+            unci: false,
             overlay: false,
             preferred: (99, 99),
             profile: None,
@@ -64,6 +66,9 @@ impl Info {
     }
 
     pub fn decoder(&self) -> &'static str {
+        if self.unci {
+            return "unci";
+        }
         match self.codec {
             Codec::Av1 => "dav1d",
             Codec::Hevc => "libde265",
@@ -238,6 +243,19 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let primary = id == index.primary_id();
     let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
+    if &kind == b"unci" {
+        let item = index.resolve(id)?;
+        let layout = item.uncompressed_layout()?;
+        let mut info = Info::unfinished_grid(id, (item.width, item.height), primary);
+        info.unci = true;
+        info.coded = true;
+        info.profile = item.color;
+        info.alpha = layout.components.iter().any(|v| v.kind == 7);
+        info.preferred = crate::image::unci::format(&layout);
+        info.luma = layout.components.first().map_or(-1, |c| c.depth.into());
+        info.chroma = layout.components.get(1).map_or(-1, |c| c.depth.into());
+        return Ok(info);
+    }
     let alpha_id = index.alpha_image_id(id)?;
     let premultiplied = alpha_id.is_some_and(|mask| {
         index
@@ -341,6 +359,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     };
     Ok(Info {
         id,
+        unci: false,
         coded: matches!(&kind, b"av01" | b"hvc1"),
         profile,
         primary,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Still image C ABI for clients built against libheif 1.23.7.
+//! Image, sequence and plugin C ABI for clients built against libheif 1.23.7.
 //!
 //! The opaque pointers are created and destroyed by this library. A C caller
 //! must supply live, properly aligned objects of the indicated kind and
@@ -10,21 +10,26 @@
 //! Enum arguments are integers, not Rust enums: foreign callers may supply
 //! unrecognized values. Never let a decoding panic unwind into a C client.
 
+mod annotations;
+mod auxiliary;
 mod brands;
 mod container;
 mod context;
 mod decode;
 mod encode;
 mod encoder;
+mod ffi;
 mod image;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod layout;
 mod limits;
 mod metadata;
 mod options;
+mod plugins;
 mod profiles;
 mod reader;
 mod relations;
+mod sequence;
 mod warnings;
 
 use std::ffi::{CStr, c_char, c_int};
@@ -153,7 +158,12 @@ extern "C" fn heif_deinit() {
     let mut n = USERS.load(Ordering::Relaxed);
     while n > 0 {
         match USERS.compare_exchange_weak(n, n - 1, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => break,
+            Ok(_) => {
+                if n == 1 {
+                    plugins::clear()
+                }
+                break;
+            }
             Err(actual) => n = actual,
         }
     }
@@ -161,5 +171,5 @@ extern "C" fn heif_deinit() {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_have_decoder_for_format(format: c_int) -> c_int {
-    i32::from(matches!(format, 1 | 4)) // HEVC or AV1
+    i32::from(matches!(format, 1 | 4 | 8) || plugins::available(format))
 }

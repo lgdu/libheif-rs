@@ -226,7 +226,7 @@ fn exceeds(value: u64, limit: impl Into<u64>) -> bool {
 }
 
 impl Budget {
-    fn snapshot(&self) -> Limits {
+    pub(crate) fn snapshot(&self) -> Limits {
         // SAFETY: the C caller excludes mutations while using the context or its handles.
         unsafe { self.limits.get().read() }
     }

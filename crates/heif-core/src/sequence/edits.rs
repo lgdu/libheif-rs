@@ -222,6 +222,25 @@ impl Presentation {
 }
 
 impl<E> VisualTrack<'_, E> {
+    /// Play the complete media timeline once. Keep composition order and
+    /// non-output markers. Original file and track header durations remain
+    /// available for inspection.
+    pub fn without_edits(mut self) -> Result<Self> {
+        self.plays = super::SequencePlays::Finite(1);
+        self.presentation = super::edits::Presentation::plain(
+            self.timescale,
+            self.duration,
+            &self.samples,
+            &self.composition,
+        )?;
+        for aux in [&mut self.alpha, &mut self.depth, &mut self.thumbnail] {
+            if let Some(track) = aux.take() {
+                *aux = Some(Box::new(track.without_edits()?));
+            }
+        }
+        Ok(self)
+    }
+
     /// Exact ticks per second for edited frames and presentation seeks.
     /// A multiple of the original media scale, also representing partial
     /// movie segments and one media tick at each nonzero playback rate.

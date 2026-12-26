@@ -139,6 +139,8 @@ impl Image {
             channels.push(out);
         }
         Ok(Self {
+            components: Default::default(),
+            extra: self.extra.clone(),
             width: w,
             height: h,
             channels,

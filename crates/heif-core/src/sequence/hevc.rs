@@ -43,25 +43,6 @@ impl<'a> HeicTrack<'a> {
         tracks::select(&SequenceMovie::parse(file)?, Some(id))
     }
 
-    /// Play the complete media timeline once. Keep composition order and
-    /// non-output markers. Original file and track header durations remain
-    /// available for inspection.
-    pub fn without_edits(mut self) -> Result<Self> {
-        self.plays = super::SequencePlays::Finite(1);
-        self.presentation = super::edits::Presentation::plain(
-            self.timescale,
-            self.duration,
-            &self.samples,
-            &self.composition,
-        )?;
-        for aux in [&mut self.alpha, &mut self.depth, &mut self.thumbnail] {
-            if let Some(track) = aux.take() {
-                *aux = Some(Box::new(track.without_edits()?));
-            }
-        }
-        Ok(self)
-    }
-
     /// Whether the optional `refs` sample grouping describes the start of a
     /// self-contained group. This is only a container hint. Check sync flags
     /// and HEVC slices before restarting the codec.

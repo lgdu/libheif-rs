@@ -37,8 +37,14 @@ pub(super) unsafe fn release<T>(slot: *mut *mut T) {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_get_number_of_items(ctx: Option<&Context>) -> i32 {
-    ctx.and_then(|c| index(c).ok())
-        .map_or(0, |i| i.items().len() as i32)
+    let Some(c) = ctx else { return 0 };
+    index(c).map_or(0, |i| {
+        (i.items().len()
+            + c.settings
+                .notes()
+                .pending(i.items().last().map_or(0, |v| v.id))
+                .len()) as i32
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -50,8 +56,19 @@ unsafe extern "C" fn heif_context_get_list_of_item_IDs(
     let Some(index) = ctx.and_then(|c| index(c).ok()) else {
         return 0;
     };
+    let pending = ctx.map_or_else(Vec::new, |c| {
+        c.settings
+            .notes()
+            .pending(index.items().last().map_or(0, |v| v.id))
+    });
     // SAFETY: the output span is provided by the C caller.
-    unsafe { write_ids(out, count, index.items().iter().map(|item| item.id)) }
+    unsafe {
+        write_ids(
+            out,
+            count,
+            index.items().iter().map(|item| item.id).chain(pending),
+        )
+    }
 }
 
 fn item(ctx: &Context, id: u32) -> Option<ItemInfo> {
@@ -60,8 +77,12 @@ fn item(ctx: &Context, id: u32) -> Option<ItemInfo> {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_item_get_item_type(ctx: Option<&Context>, id: u32) -> u32 {
-    ctx.and_then(|c| item(c, id))
-        .map_or(0, |i| u32::from_be_bytes(i.kind))
+    ctx.and_then(|c| {
+        item(c, id)
+            .map(|i| u32::from_be_bytes(i.kind))
+            .or_else(|| c.settings.notes().kind(id))
+    })
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

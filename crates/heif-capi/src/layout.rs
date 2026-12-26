@@ -305,3 +305,52 @@ fn public_encoding_structs_match_c_size_alignment_and_offsets() {
         write
     );
 }
+
+/// ABI checks for nested, versioned callback tables. Infer the member type
+/// without constructing an instance or calling a foreign function.
+pub(crate) fn member<T, F>(name: &str, offset: usize, _: fn(&T) -> &F) {
+    check(name, size_of::<F>(), align_of::<F>(), Some(offset));
+}
+macro_rules! fields {
+    ($name:literal, $ty:ty, $($label:ident => $($path:ident).+),+ $(,)?) => {{
+        $crate::layout::check($name, std::mem::size_of::<$ty>(), std::mem::align_of::<$ty>(), None);
+        $(
+            $crate::layout::member(concat!($name, ".", stringify!($label)),
+                std::mem::offset_of!($ty, $($path).+), |v: &$ty| &v.$($path).+);
+        )+
+    }}
+}
+pub(crate) use fields;
+
+#[test]
+fn homogeneous_structs() {
+    fn array<T, const N: usize>(name: &str, labels: [&str; N]) {
+        check(name, size_of::<[T; N]>(), align_of::<[T; N]>(), None);
+        for (index, field) in labels.into_iter().enumerate() {
+            check(
+                &format!("{name}.{field}"),
+                size_of::<T>(),
+                align_of::<T>(),
+                Some(index * size_of::<T>()),
+            );
+        }
+    }
+    array::<f32, 2>("heif_complex32", ["real", "imaginary"]);
+    array::<f64, 2>("heif_complex64", ["real", "imaginary"]);
+    array::<u32, 2>("heif_bad_pixel", ["row", "column"]);
+    array::<u32, 2>("heif_sample_aux_info_type", ["type", "parameter"]);
+    array::<i32, 1>(
+        "heif_decoder_plugin_compressed_format_description",
+        ["format"],
+    );
+    array::<f64, 5>(
+        "heif_camera_intrinsic_matrix",
+        [
+            "focal_length_x",
+            "focal_length_y",
+            "principal_point_x",
+            "principal_point_y",
+            "skew",
+        ],
+    );
+}

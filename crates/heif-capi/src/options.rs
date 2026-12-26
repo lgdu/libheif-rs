@@ -289,7 +289,7 @@ setter!(
 
 // The caller can supply a C profile with uninitialized chromaticities.
 // Reading fields individually also avoids referencing future extensions.
-unsafe fn output_profile(p: *const Profile) -> Result<Option<Nclx>, Error> {
+pub(crate) unsafe fn output_profile(p: *const Profile) -> Result<Option<Nclx>, Error> {
     if p.is_null() {
         return Ok(None);
     }
