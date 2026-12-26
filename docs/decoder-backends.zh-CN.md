@@ -86,7 +86,7 @@ fn read(file: &[u8]) -> Result<(), heif_avif::DecodeError> {
 
 ```sh
 sudo apt-get install -y build-essential cmake pkg-config libaom-dev libdav1d-dev \
-    libde265-dev libx265-dev libavcodec-dev libavutil-dev libturbojpeg0-dev
+    libde265-dev libx265-dev libavcodec-dev libavutil-dev libturbojpeg0-dev libjpeg-dev
 bash benchmarks/libheif/build.sh
 bash benchmarks/sequence/build-backends.sh
 python3 benchmarks/sequence/backends.py --public --check

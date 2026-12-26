@@ -69,6 +69,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "heif-jpeg"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-core",
+ "heif-pixels",
+]
+
+[[package]]
 name = "heif-pixels"
 version = "0.1.0-dev"
 dependencies = [
@@ -82,6 +90,7 @@ dependencies = [
  "heif-avif",
  "heif-core",
  "heif-heic",
+ "heif-jpeg",
  "heif-pixels",
 ]
 
@@ -101,6 +110,7 @@ dependencies = [
  "heif-avif",
  "heif-core",
  "heif-heic",
+ "heif-jpeg",
  "heif-pixels",
  "heif-sequence",
 ]

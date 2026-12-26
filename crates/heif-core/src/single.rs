@@ -15,6 +15,8 @@ fn full_range(matrix: u16) -> Nclx {
 /// Borrowed, already encoded primary image. Configuration records and
 /// compressed data are supplied by the corresponding codec adapter.
 pub enum SingleImage<'a> {
+    /// A JPEG image. Use an empty prefix for a self-contained packet.
+    Jpeg { prefix: &'a [u8], packet: &'a [u8] },
     /// AV1 with the sequence header in the packet.
     Avif { config: [u8; 4], packet: &'a [u8] },
     /// Single-layer HEVC. VPS, SPS and PPS are stored in hvcC, all
@@ -44,6 +46,26 @@ impl<'a> SingleImage<'a> {
             image: self,
             pixel_aspect_ratio: (horizontal != vertical).then_some((horizontal, vertical)),
         }
+    }
+
+    /// Write an 8-bit JPEG item with a full-range color profile.
+    pub fn mux_jpeg(
+        self,
+        width: u32,
+        height: u32,
+        mono: bool,
+        color: Nclx,
+    ) -> Result<Vec<u8>, ItemError> {
+        if !matches!(self, Self::Jpeg { .. }) || !color.full_range || !mono && color.matrix != 6 {
+            return Err(ItemError::Invalid("JPEG profile"));
+        }
+        self.with_pixel_aspect_ratio(1, 1).write(
+            width,
+            height,
+            8,
+            if mono { 0 } else { 1 },
+            Some(color),
+        )
     }
 
     /// Write a complete file, cropping right and bottom padding if needed.
@@ -82,6 +104,7 @@ impl<'a> SingleImage<'a> {
     /// colour information in the AV1 sequence header or HEVC VUI.
     pub fn mux_hdr10(self, width: u32, height: u32, transfer: u16) -> Result<Vec<u8>, ItemError> {
         let valid = match &self {
+            Self::Jpeg { .. } => false,
             Self::Avif { config, .. } => crate::pair::config_layout(config, true)? == (1, 10),
             Self::Heic { config, .. } => {
                 (config[16] & 3, config[17] & 7, config[18] & 7) == (1, 2, 2)
@@ -153,6 +176,22 @@ impl SingleImageWriter<'_> {
         let mono = chroma == 0;
         let ratio = self.pixel_aspect_ratio;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
+            SingleImage::Jpeg { prefix, packet } => {
+                if depth != 8
+                    || width > u16::MAX.into()
+                    || height > u16::MAX.into()
+                    || prefix.len() > 256 << 20
+                {
+                    return Err(Invalid("JPEG dimensions or configuration"));
+                }
+                (
+                    b"jpeg",
+                    *b"jpeg",
+                    (width, height),
+                    prefix.len(),
+                    packet.len(),
+                )
+            }
             SingleImage::Avif { packet, .. } => {
                 (b"av01", *b"avif", (width, height), 4, packet.len())
             }
@@ -193,7 +232,9 @@ impl SingleImageWriter<'_> {
         {
             return Err(Invalid("image size"));
         }
-        if payload_len > 256 << 20 {
+        let jpeg = &brand == b"jpeg";
+        let has_config = !jpeg || config_len != 0;
+        if payload_len > 256 << 20 || jpeg && payload_len + config_len > 256 << 20 {
             return Err(Limit);
         }
         let crop = (w, h) != (width, height);
@@ -206,11 +247,11 @@ impl SingleImageWriter<'_> {
                     _ => true,
                 };
         let brands = [*b"mif1", brand, *b"miaf"];
-        let count = if miaf { 3 } else { 2 };
+        let count = if miaf && !jpeg { 3 } else { 2 };
         // Fixed fields excluding the brand list, configuration and optional
         // 40-byte clap, 19-byte colr and 16-byte pasp, each with one
         // extra association. All offsets fit in u32.
-        let size = 234 - 2 * usize::from(mono)
+        let size = 234 - 2 * usize::from(mono) - 9 * usize::from(!has_config)
             + count * 4
             + config_len
             + usize::from(crop) * 41
@@ -260,6 +301,11 @@ impl SingleImageWriter<'_> {
         let iprp = out.start(b"iprp");
         let ipco = out.start(b"ipco");
         match self.image {
+            SingleImage::Jpeg { prefix, .. } => {
+                if has_config {
+                    out.leaf(b"jpgC", prefix);
+                }
+            }
             SingleImage::Avif { config, .. } => out.leaf(b"av1C", &config),
             SingleImage::Heic {
                 config, parameters, ..
@@ -326,12 +372,15 @@ impl SingleImageWriter<'_> {
         out.u16(1);
         // The codec configuration and any clean aperture are essential.
         // Associate pixi and pasp before clap, though clap precedes both in ipco.
-        let ispe_index = 2 + u8::from(color.is_some());
+        let ispe_index = 1 + u8::from(has_config) + u8::from(color.is_some());
         let pixi_index = ispe_index + 1 + u8::from(crop);
         let property_count = pixi_index + u8::from(ratio.is_some());
-        out.0.extend_from_slice(&[property_count, 0x81]);
+        out.0.push(property_count);
+        if has_config {
+            out.0.push(0x81);
+        }
         if color.is_some() {
-            out.0.push(2);
+            out.0.push(1 + u8::from(has_config));
         }
         out.0.extend_from_slice(&[ispe_index, pixi_index]);
         if ratio.is_some() {
@@ -346,7 +395,9 @@ impl SingleImageWriter<'_> {
         let mdat = out.start(b"mdat");
         out.patch(offset, out.0.len());
         match self.image {
-            SingleImage::Avif { packet, .. } => out.0.extend_from_slice(packet),
+            SingleImage::Jpeg { packet, .. } | SingleImage::Avif { packet, .. } => {
+                out.0.extend_from_slice(packet)
+            }
             SingleImage::Heic { nals, .. } => {
                 for nal in nals {
                     out.u32(nal.len() as u32);

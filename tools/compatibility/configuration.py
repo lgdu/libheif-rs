@@ -379,6 +379,17 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if fmt == "JPEG":
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。"
+                        if direction == "编码":
+                            note += "libjpeg-turbo 全帧内编码，质量 0–100。未覆盖独立透明图或高位深"
+                        elif backend == "ffmpeg":
+                            note += "可选 MJPEG 软件解码，保留色度采样。硬件解码未覆盖"
+                        else:
+                            note += "libjpeg-turbo 输出单色或 4:2:0，按样本核对 SOF。未覆盖 CMYK 和高位深"
+                        evidence += (" crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/bridge.c"
+                                     " docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv docs/jpeg-hidden.csv")
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,
                           note, evidence, phase, loc("README.md", i))
 

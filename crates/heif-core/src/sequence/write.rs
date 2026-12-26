@@ -141,6 +141,10 @@ pub enum CttsVersion {
 /// Decoder configuration record, excluding its enclosing box header.
 #[derive(Clone, Copy)]
 pub enum SequenceConfig<'a> {
+    /// JPEG header bytes stored in jpgC. Use &[] for complete JPEG packets.
+    Jpeg(&'a [u8]),
+    /// JPEG configuration with its own native dimensions.
+    JpegSized(&'a [u8], u16, u16),
     /// AV1 low-overhead OBUs in each sample.
     Avif(&'a [u8]),
     /// Length-prefixed HEVC NALs. Parameter sets belong in this record.
@@ -155,22 +159,29 @@ impl SequenceConfig<'_> {
     /// Override the default track size for this description only.
     pub fn with_dimensions(self, width: u16, height: u16) -> Self {
         match self {
+            Self::Jpeg(c) | Self::JpegSized(c, ..) => Self::JpegSized(c, width, height),
             Self::Avif(c) | Self::AvifSized(c, ..) => Self::AvifSized(c, width, height),
             Self::Heic(c) | Self::HeicSized(c, ..) => Self::HeicSized(c, width, height),
         }
+    }
+    fn jpeg(self) -> bool {
+        matches!(self, Self::Jpeg(_) | Self::JpegSized(..))
     }
     fn av1(self) -> bool {
         matches!(self, Self::Avif(_) | Self::AvifSized(..))
     }
     fn dimensions(self) -> Option<(u16, u16)> {
         match self {
-            Self::AvifSized(_, w, h) | Self::HeicSized(_, w, h) => Some((w, h)),
+            Self::JpegSized(_, w, h) | Self::AvifSized(_, w, h) | Self::HeicSized(_, w, h) => {
+                Some((w, h))
+            }
             _ => None,
         }
     }
 
     fn brand(self) -> &'static [u8; 4] {
         match self {
+            Self::Jpeg(_) | Self::JpegSized(..) => b"jpgs",
             Self::Avif(_) | Self::AvifSized(..) => b"avis",
             Self::Heic(c) | Self::HeicSized(c, ..)
                 if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 =>
@@ -190,6 +201,7 @@ impl SequenceConfig<'_> {
 
     fn check(self, auxiliary: bool) -> Result<usize> {
         let (kind, bytes) = match self {
+            Self::Jpeg(data) | Self::JpegSized(data, ..) => (b"jpgC", data),
             Self::Avif(data) | Self::AvifSized(data, ..) => (b"av1C", data),
             Self::Heic(data) | Self::HeicSized(data, ..) => (b"hvcC", data),
         };
@@ -201,8 +213,13 @@ impl SequenceConfig<'_> {
             .0
             .try_reserve_exact(8 + bytes.len())
             .map_err(|_| Error::Limit)?;
-        config.leaf(kind, bytes);
+        if !bytes.is_empty() || !self.jpeg() {
+            config.leaf(kind, bytes);
+        }
         let mono = match self {
+            Self::Jpeg(_) | Self::JpegSized(..) => {
+                super::JpegEntry::parse_entry(*b"mjpg", &config.0)?.monochrome()
+            }
             Self::Avif(_) | Self::AvifSized(..) => {
                 Av1Entry::parse_entry(*b"av01", &config.0)?.monochrome()
             }
@@ -486,7 +503,10 @@ impl SequenceWriter {
         {
             return Err(Error::Invalid("sequence track counts"));
         }
-        if self.cover_av1.is_some_and(|av1| av1 != picture.av1()) {
+        if self
+            .cover_av1
+            .is_some_and(|av1| picture.jpeg() || av1 != picture.av1())
+        {
             return Err(Error::Invalid("cover codec"));
         }
         let av1 = picture.av1();
@@ -520,14 +540,20 @@ impl SequenceWriter {
             SequencePlays::Infinite if tail.is_none() => u64::MAX,
             _ => return Err(Error::Invalid("partial infinite loop")),
         };
-        let configs = [Some(pictures), alpha, depth]
-            .into_iter()
-            .flatten()
-            .flat_map(|t| t.configs);
-        for c in configs.clone() {
-            if !self.non_output.is_empty() && (self.ctts != CttsVersion::V1 || c.av1()) {
-                return Err(Error::Unsupported("non-output requires HEVC ctts v1"));
+        let tables = [Some(pictures), alpha, depth].into_iter().flatten();
+        // INT_MIN applies only to the marked physical slots. Other runs
+        // may switch to an unrelated codec at their own sync boundaries.
+        for table in tables.clone() {
+            for &slot in &self.non_output {
+                let index = table.indices.get(slot).copied().unwrap_or(1) as usize - 1;
+                let config = table.configs[index];
+                if self.ctts != CttsVersion::V1 || config.av1() || config.jpeg() {
+                    return Err(Error::Unsupported("non-output requires HEVC ctts v1"));
+                }
             }
+        }
+        let configs = tables.flat_map(|t| t.configs);
+        for c in configs.clone() {
             if let Some((w, h)) = c.dimensions() {
                 if w == 0 || h == 0 || w > self.width || h > self.height {
                     return Err(Error::Invalid("sample dimensions"));
@@ -535,10 +561,12 @@ impl SequenceWriter {
                 custom = true;
             }
         }
-        let mixed = configs.clone().any(|c| c.av1() != av1)
-            || mux
-                .brand
-                .is_some_and(|b| &b == b"msf1" || (&b == b"avis") != av1);
+        let mixed = configs
+            .clone()
+            .any(|c| c.av1() != av1 || c.jpeg() != picture.jpeg())
+            || mux.brand.is_some_and(|b| {
+                &b == b"msf1" || (&b == b"avis") != av1 || (&b == b"jpgs") != picture.jpeg()
+            });
         let brand = if mixed || configs.clone().any(|c| c.brand() == b"msf1") {
             custom = true;
             *b"msf1"
@@ -779,6 +807,7 @@ impl Movie<'_> {
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {
         let (kind, record, bytes) = match config {
+            SequenceConfig::Jpeg(c) | SequenceConfig::JpegSized(c, ..) => (b"mjpg", b"jpgC", c),
             SequenceConfig::Avif(c) | SequenceConfig::AvifSized(c, ..) => (b"av01", b"av1C", c),
             SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
         };
@@ -792,7 +821,14 @@ impl Movie<'_> {
         out.0.extend_from_slice(&[0; 32]);
         out.u16(24);
         out.u16(u16::MAX);
-        out.leaf(record, bytes);
+        if !config.jpeg() || !bytes.is_empty() {
+            out.leaf(record, bytes);
+        }
+        if config.jpeg() {
+            // CodingConstraintsBox v0. As in libheif's JPEG encoder, all
+            // reference pictures intra, no intra prediction or references.
+            out.leaf(b"ccst", &[0, 0, 0, 0, 0x80, 0, 0, 0]);
+        }
         if matches!(role, Role::Depth) {
             out.leaf(
                 b"auxi",

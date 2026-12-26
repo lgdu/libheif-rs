@@ -385,10 +385,11 @@ impl Stream {
         }
         let decoder = self.decoder.as_mut().expect("active HEVC decoder");
         let prefix = track.sample_entry(first).unwrap().nal_length_size;
+        self.work.check()?;
         let irap = hevc::submit_sample(track.samples()[first].bytes, prefix, false, |nal| {
             decoder.push_at(nal, first as i64 + 1)
         })?;
-        self.work.submitted();
+        self.work.submitted()?;
         let mut discard = 0u32;
         for n in first + 1..=start {
             let rank = track.output_index(n).unwrap();
@@ -405,7 +406,7 @@ impl Stream {
                     hevc::submit_sample(bytes, prefix, false, |nal| {
                         decoder.push_at(nal, n as i64 + 1)
                     })?;
-                    self.work.submitted();
+                    self.work.submitted()?;
                     discard |= 1 << (rank - first);
                 }
                 _ => return Err(DecodeError::Invalid("unexpected HEVC leading picture")),
@@ -456,7 +457,7 @@ impl Stream {
                 n == track.description_range(n).unwrap().start,
                 |nal| decoder.push_at(nal, n as i64 + 1),
             )?;
-            self.work.submitted();
+            self.work.submitted()?;
             self.next_input += 1;
             if self.next_input == end {
                 decoder.flush()?;

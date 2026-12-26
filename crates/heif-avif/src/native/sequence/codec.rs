@@ -319,7 +319,7 @@ impl Decoder {
             };
             decoder.send_av1(data, next, self.expected)?;
             self.pending += 1;
-            self.work.submitted();
+            self.work.submitted()?;
         }
     }
 
@@ -383,7 +383,7 @@ impl Decoder {
                 self.work.check()?;
                 let sent = self.send(track, next)?;
                 if sent {
-                    self.work.submitted();
+                    self.work.submitted()?;
                 }
                 if blocked && !sent {
                     return Err(DecodeError::Codec);

@@ -28,19 +28,24 @@ struct Picture {
 
 unsafe extern "C" {
     #[cfg_attr(heif_av1, link_name = "heif_rs_av1_alt_info")]
-    #[cfg_attr(not(heif_av1), link_name = "heif_rs_hevc_alt_info")]
+    #[cfg_attr(heif_jpeg, link_name = "heif_rs_jpeg_alt_info")]
+    #[cfg_attr(not(any(heif_av1, heif_jpeg)), link_name = "heif_rs_hevc_alt_info")]
     fn info(aom: c_int, version: c_int) -> *const c_char;
     #[cfg_attr(heif_av1, link_name = "heif_rs_av1_alt_open")]
-    #[cfg_attr(not(heif_av1), link_name = "heif_rs_hevc_alt_open")]
+    #[cfg_attr(heif_jpeg, link_name = "heif_rs_jpeg_alt_open")]
+    #[cfg_attr(not(any(heif_av1, heif_jpeg)), link_name = "heif_rs_hevc_alt_open")]
     fn open(aom: c_int, threads: c_int, limit: u32) -> *mut c_void;
     #[cfg_attr(heif_av1, link_name = "heif_rs_av1_alt_close")]
-    #[cfg_attr(not(heif_av1), link_name = "heif_rs_hevc_alt_close")]
+    #[cfg_attr(heif_jpeg, link_name = "heif_rs_jpeg_alt_close")]
+    #[cfg_attr(not(any(heif_av1, heif_jpeg)), link_name = "heif_rs_hevc_alt_close")]
     fn close(ctx: *mut c_void);
     #[cfg_attr(heif_av1, link_name = "heif_rs_av1_alt_send")]
-    #[cfg_attr(not(heif_av1), link_name = "heif_rs_hevc_alt_send")]
+    #[cfg_attr(heif_jpeg, link_name = "heif_rs_jpeg_alt_send")]
+    #[cfg_attr(not(any(heif_av1, heif_jpeg)), link_name = "heif_rs_hevc_alt_send")]
     fn send(ctx: *mut c_void, bytes: *const u8, len: c_int, tag: i64) -> c_int;
     #[cfg_attr(heif_av1, link_name = "heif_rs_av1_alt_receive")]
-    #[cfg_attr(not(heif_av1), link_name = "heif_rs_hevc_alt_receive")]
+    #[cfg_attr(heif_jpeg, link_name = "heif_rs_jpeg_alt_receive")]
+    #[cfg_attr(not(any(heif_av1, heif_jpeg)), link_name = "heif_rs_hevc_alt_receive")]
     fn receive(ctx: *mut c_void, out: *mut Picture) -> c_int;
     #[cfg(heif_av1)]
     fn heif_rs_av1_alt_validate(
@@ -185,7 +190,8 @@ impl Decoder {
     /// Finish even when an immediate image was delivered before the drain.
     pub(super) fn single(
         mut self,
-        item: &heif_core::PrimaryItem<'_>,
+        size: (u32, u32),
+        color: Option<Nclx>,
         format: Format,
     ) -> Result<PlanarImage> {
         let mut image = None;
@@ -194,12 +200,11 @@ impl Decoder {
                 if image.is_some() || frame.index()? != 0 || frame.pic.key == 0 {
                     return Err(DecodeError::Invalid("expected one key picture"));
                 }
-                image = Some(
-                    frame
-                        .view((item.width, item.height), format, item.color)?
-                        .to_planar()?,
-                );
-            } else if self.draining {
+                image = Some(frame.view(size, format, color)?.to_planar()?);
+            } else if self.is_draining() {
+                #[cfg(heif_jpeg)]
+                return image.ok_or(DecodeError::NoOutput);
+                #[cfg(not(heif_jpeg))]
                 return image.ok_or(DecodeError::Invalid("missing picture"));
             } else {
                 self.drain()?

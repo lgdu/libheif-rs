@@ -128,7 +128,7 @@ pub(crate) fn coded(
         }
         let mut decoder = Decoder::new(backend, threads, crate::MAX_PIXELS)?;
         decoder.send_av1(packet, 0, expected)?;
-        decoder.single(item, expected.format)
+        decoder.single((item.width, item.height), item.color, expected.format)
     })
 }
 
@@ -157,7 +157,7 @@ pub(crate) fn coded(
     let format = crate::hevc::submit(item, |nal| append_nal(&mut packet, nal))?;
     let mut decoder = Decoder::new(backend, threads, crate::MAX_PIXELS)?;
     decoder.packet(&packet, 0)?;
-    decoder.single(item, format)
+    decoder.single((item.width, item.height), item.color, format)
 }
 
 #[cfg(test)]

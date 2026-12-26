@@ -1,0 +1,21 @@
+[package]
+name = "heif-jpeg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "JPEG HEIF items and Motion JPEG tracks with libjpeg-turbo and optional FFmpeg"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+heif-pixels = { path = "../heif-pixels" }
+
+[features]
+ffmpeg = []
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

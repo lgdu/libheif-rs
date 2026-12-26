@@ -4,14 +4,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Playback of HEIF visual tracks with AV1 and HEVC sample descriptions"
+description = "Playback of HEIF visual tracks with AV1, HEVC and Motion JPEG sample descriptions"
 publish = false
 
 [features]
-ffmpeg = ["heif-avif/ffmpeg", "heif-heic/ffmpeg"]
+jpeg = ["dep:heif-jpeg"]
+ffmpeg = ["heif-avif/ffmpeg", "heif-heic/ffmpeg", "heif-jpeg?/ffmpeg"]
 libaom-decoder = ["heif-avif/libaom-decoder"]
 
 [dependencies]
+heif-jpeg = { path = "../heif-jpeg", optional = true }
 heif-core = { path = "../heif-core" }
 heif-avif = { path = "../heif-avif" }
 heif-heic = { path = "../heif-heic" }

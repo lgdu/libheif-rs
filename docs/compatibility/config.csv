@@ -30,15 +30,15 @@
 构建配置,CMakeLists.txt,WITH_SvtEnc_PLUGIN,默认 ON SVT AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L252
 构建配置,CMakeLists.txt,WITH_RAV1E,默认 OFF Rav1e AV1 encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L259
 构建配置,CMakeLists.txt,WITH_RAV1E_PLUGIN,默认 ON Rav1e AV1 encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L259
-构建配置,CMakeLists.txt,WITH_JPEG_DECODER,默认 OFF JPEG decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L266
+构建配置,CMakeLists.txt,WITH_JPEG_DECODER,默认 OFF JPEG decoder,部分实现,局部验证,P11.2 独立 heif-jpeg crate 一起链接读写，heif-sequence 通过 jpeg 功能按需启用。尚未分拆读写开关。,docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/packet.rs crates/heif-jpeg/src/bridge.c crates/heif-sequence/tests/jpeg.rs crates/heif-sequence/Cargo.toml,P11,CMakeLists.txt#L266
 构建配置,CMakeLists.txt,WITH_JPEG_DECODER_PLUGIN,默认 OFF JPEG decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L266
-构建配置,CMakeLists.txt,WITH_JPEG_ENCODER,默认 OFF JPEG encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L267
+构建配置,CMakeLists.txt,WITH_JPEG_ENCODER,默认 OFF JPEG encoder,部分实现,局部验证,P11.2 独立 heif-jpeg crate 一起链接读写，heif-sequence 通过 jpeg 功能按需启用。尚未分拆读写开关。,docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/packet.rs crates/heif-jpeg/src/bridge.c crates/heif-sequence/tests/jpeg.rs crates/heif-sequence/Cargo.toml,P11,CMakeLists.txt#L267
 构建配置,CMakeLists.txt,WITH_JPEG_ENCODER_PLUGIN,默认 OFF JPEG encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L267
 构建配置,CMakeLists.txt,WITH_OpenJPEG_ENCODER,默认 OFF OpenJPEG J2K encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L274
 构建配置,CMakeLists.txt,WITH_OpenJPEG_ENCODER_PLUGIN,默认 ON OpenJPEG J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L274
 构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER,默认 OFF OpenJPEG J2K decoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L275
 构建配置,CMakeLists.txt,WITH_OpenJPEG_DECODER_PLUGIN,默认 ON OpenJPEG J2K decoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L275
-构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER,默认 OFF FFMPEG HEVC decoder (HW accelerated),部分实现,局部验证,P11.1 两格式可选 ffmpeg 功能，验证软件解码。硬件加速和动态装载未覆盖。,crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.rs crates/native/decoder.c docs/decoder-backends.zh-CN.md docs/decoder-interop.csv docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv crates/native/build.rs,P11,CMakeLists.txt#L292
+构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER,默认 OFF FFMPEG HEVC decoder (HW accelerated),部分实现,局部验证,P11.1 两格式可选 ffmpeg 功能，验证软件解码。硬件加速和动态装载未覆盖。P11.2 增加可选 MJPEG 软件解码。,crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.rs crates/native/decoder.c docs/decoder-backends.zh-CN.md docs/decoder-interop.csv docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv crates/native/build.rs docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv,P11,CMakeLists.txt#L292
 构建配置,CMakeLists.txt,WITH_FFMPEG_DECODER_PLUGIN,默认 OFF FFMPEG HEVC decoder (HW accelerated) as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L292
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER,默认 OFF OpenJPH HT-J2K encoder,未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L319
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER_PLUGIN,默认 ON OpenJPH HT-J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L319
@@ -193,7 +193,7 @@
 运行时字段,heif_unci_image_parameters,compression,heif_unci_compression compression / 默认 heif_unci_compression_off,未实现,未验证,缺少可配置字段及其默认值语义,,P11,libheif/api/libheif/heif_uncompressed.h#L74
 构建配置,heifio/CMakeLists.txt,WITH_GEOTIFF,默认 OFF Print GeoTIFF metadata when encoding tiled TIFFs (requires libgeotiff) (TIFF_FOUND),未实现,未验证,未映射到 Rust 构建或发布配置,,P13,heifio/CMakeLists.txt#L38
 构建配置,heifio/CMakeLists.txt,WITH_LIBPNG_INTERNAL,默认 OFF Use the libpng build in the 'third-party' directory,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,heifio/CMakeLists.txt#L84
-编码器参数,jpeg,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_jpeg.cc#L87
+编码器参数,jpeg,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,已实现,已验证,P11.2 质量范围 0–100，DEFAULT_QUALITY 为 50。与插件默认值、边界及质量 90 对照，逐包一致。,docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/packet.rs crates/heif-jpeg/src/bridge.c crates/heif-sequence/tests/jpeg.rs crates/heif-jpeg/tests/codec.rs,P11,libheif/plugins/encoder_jpeg.cc#L87
 编码器参数,kvazaar,quality,type=integer / default_value=50 / has_default=true / have_minimum_maximum=true / minimum=0 / maximum=100,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L130
 编码器参数,kvazaar,lossless,type=boolean / default_value=false / has_default=true,未实现,未验证,未提供同名参数,,P11,libheif/plugins/encoder_kvazaar.cc#L143
 构建配置,libheif/CMakeLists.txt,ENABLE_EXPERIMENTAL_FEATURES,默认 OFF Compile experimental features and install headers with unstable API,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,libheif/CMakeLists.txt#L207

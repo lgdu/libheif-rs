@@ -8,6 +8,7 @@ rust-version = "1.85"
 publish = false
 
 [dependencies]
+heif-jpeg = { path = "../../crates/heif-jpeg", optional = true, features = ["ffmpeg"] }
 heif-sequence = { path = "../../crates/heif-sequence" }
 heif-core = { path = "../../crates/heif-core", features = ["compression"] }
 heif-pixels = { path = "../../crates/heif-pixels" }
@@ -19,9 +20,15 @@ name = "sequence-interop"
 path = "main.rs"
 
 [features]
+jpeg = ["dep:heif-jpeg", "heif-sequence/jpeg", "heif-sequence/ffmpeg"]
 backends = ["heif-sequence/ffmpeg", "heif-sequence/libaom-decoder"]
 
 [[bin]]
 name = "backend-worker"
 path = "backends.rs"
 required-features = ["backends"]
+
+[[bin]]
+name = "jpeg-worker"
+path = "jpeg.rs"
+required-features = ["jpeg"]

@@ -100,7 +100,7 @@ pub(super) fn parse(
     if (ctts.is_some() || cslg.is_some())
         && entries
             .iter()
-            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01"))
+            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01" | b"mjpg"))
     {
         return Err(Error::Unsupported("non-visual composition timing"));
     }
@@ -146,7 +146,7 @@ pub(super) fn parse(
                 .iter()
                 .any(|s| &entries[s.description_index as usize - 1].kind != b"hvc1")
             {
-                return Err(Error::Unsupported("AV1 non-output marker"));
+                return Err(Error::Unsupported("non-output marker requires HEVC"));
             }
             hidden += n;
             for s in &samples[times.len()..times.len() + n] {

@@ -65,6 +65,7 @@ pub fn fixture(args: &[String]) -> Result<()> {
         match t.sample_entry(0).unwrap() {
             VisualEntry::Av1(e) => SequenceConfig::Avif(e.av1_config),
             VisualEntry::Hevc(e) => SequenceConfig::Heic(e.hevc_config),
+            VisualEntry::Jpeg(e) => SequenceConfig::Jpeg(e.jpeg_config),
         }
         .with_dimensions(t.width as u16, t.height as u16)
     });

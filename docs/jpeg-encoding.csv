@@ -1,0 +1,6 @@
+input,quality,samples,coded_bytes,rust_bytes,libheif_bytes,packets_sha256,result
+still-rust-0,0,1,746,999,999,ded6d06305bfa1445648b96b9241eb46e2b748ba55dac2dd5e09deb5ad8ef3e9,same
+still-rust-50,50,1,1180,1433,1433,75c8b5d46b2bcdc76c8ccb04f06213c77c3151068d29eec36eae2d29783a1c61,same
+still-rust-90,90,1,1808,2061,2061,950d13a8b1a3abb48bb57cb74a4d66256162a3e3abc69c172e477a34fc4b7514,same
+still-rust-100,100,1,3104,3357,3357,ec259fab9d9b6273ec4227decee2452d03dba2bab4b06eb2767b24c3ce73e46f,same
+movie-420,90,3,6301,6999,6972,0f3b84167b37fd63e3dcc7d95c942120efbdefe16a4ee46ba0e6c27746db1666,same

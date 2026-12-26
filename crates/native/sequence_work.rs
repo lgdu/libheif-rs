@@ -3,23 +3,23 @@
 // storage. Each decoder owns its own counter, never a shared frame credit.
 use crate::DecodeError;
 
-#[derive(Default)]
-pub(super) struct Work(u8);
+use heif_core::{SequenceCodec, SequenceDecodeBudget};
+#[cfg(heif_av1)]
+const CODEC: SequenceCodec = SequenceCodec::Av1;
+#[cfg(not(heif_av1))]
+const CODEC: SequenceCodec = SequenceCodec::Hevc;
 
+#[derive(Default)]
+pub(super) struct Work(SequenceDecodeBudget);
 impl Work {
     pub(super) fn check(&self) -> Result<(), DecodeError> {
-        if self.0 >= 32 {
-            return Err(DecodeError::Limit);
-        }
-        Ok(())
+        self.0.check(CODEC).map_err(|_| DecodeError::Limit)
     }
-
-    pub(super) fn submitted(&mut self) {
-        self.0 += 1;
+    pub(super) fn submitted(&mut self) -> Result<(), DecodeError> {
+        self.0.submit(CODEC).map_err(|_| DecodeError::Limit)
     }
-
     pub(super) fn received(&mut self) {
-        self.0 = self.0.saturating_sub(2);
+        self.0.received(CODEC);
     }
 }
 
@@ -32,7 +32,7 @@ mod tests {
         let mut w = Work::default();
         for _ in 0..32 {
             w.check().unwrap();
-            w.submitted();
+            w.submitted().unwrap();
         }
         assert!(w.check().is_err());
         assert!(w.check().is_err());
@@ -46,7 +46,7 @@ mod tests {
         for _ in 0..300 {
             for _ in 0..2 {
                 w.check().unwrap();
-                w.submitted();
+                w.submitted().unwrap();
             }
             w.received();
         }
@@ -56,13 +56,13 @@ mod tests {
         let mut w = Work::default();
         for _ in 0..100 {
             w.check().unwrap();
-            w.submitted();
+            w.submitted().unwrap();
             w.received();
             w.received();
         }
         for _ in 0..32 {
             w.check().unwrap();
-            w.submitted();
+            w.submitted().unwrap();
         }
         assert!(w.check().is_err());
     }
@@ -72,7 +72,7 @@ mod tests {
         let mut pushed = 0;
         while w.check().is_ok() {
             pushed += 1;
-            w.submitted();
+            w.submitted().unwrap();
             if pushed % 3 == 0 {
                 w.received();
             }

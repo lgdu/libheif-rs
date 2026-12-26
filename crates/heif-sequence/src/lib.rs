@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Optional dual-codec player for self-contained HEIF tracks. Decode each
+//! Multi-codec player for self-contained HEIF tracks. Decode each
 //! description with its native backend and return its native dimensions.
 //! Playback and seeking share the same outer presentation clock.
 use heif_core::{DecoderRun, ItemError, MixedTrack, SequencePlays};
@@ -13,6 +13,9 @@ pub enum DecodeError {
     Invalid(&'static str),
     Container(ItemError),
     Pixels(heif_pixels::PixelError),
+    #[cfg(feature = "jpeg")]
+    Jpeg(heif_jpeg::Error),
+    JpegDisabled,
     Av1(heif_avif::DecodeError),
     Hevc(heif_heic::DecodeError),
 }
@@ -22,6 +25,9 @@ impl std::fmt::Display for DecodeError {
             Self::Invalid(s) => f.write_str(s),
             Self::Container(e) => e.fmt(f),
             Self::Pixels(e) => e.fmt(f),
+            #[cfg(feature = "jpeg")]
+            Self::Jpeg(e) => e.fmt(f),
+            Self::JpegDisabled => f.write_str("Motion JPEG requires the jpeg feature"),
             Self::Av1(e) => e.fmt(f),
             Self::Hevc(e) => e.fmt(f),
         }
@@ -69,7 +75,16 @@ pub struct DecoderBackends {
     pub hevc: heif_core::DecoderBackend,
 }
 
+#[derive(Clone, Copy)]
+struct Selection {
+    video: DecoderBackends,
+    #[cfg(feature = "jpeg")]
+    jpeg: heif_core::DecoderBackend,
+}
+
 enum Backend<'a> {
+    #[cfg(feature = "jpeg")]
+    Jpeg(Box<heif_core::JpegTrack<'a>>),
     Av1(Box<heif_avif::SequenceCursor<'a>>),
     Hevc(Box<heif_heic::SequenceCursor<'a>>),
 }
@@ -79,6 +94,8 @@ struct Stream<'a> {
     range: Range<usize>,
     backend: Option<Backend<'a>>,
     next: usize,
+    #[cfg(feature = "jpeg")]
+    budget: heif_core::SequenceDecodeBudget,
 }
 
 impl<'a> Stream<'a> {
@@ -87,7 +104,7 @@ impl<'a> Stream<'a> {
         t: &MixedTrack<'a>,
         sample: usize,
         threads: u32,
-        selection: DecoderBackends,
+        selection: Selection,
     ) -> Result<PlanarImage> {
         if self.backend.is_none() || !self.range.contains(&sample) {
             // Do not retain old reference surfaces while opening the next codec.
@@ -98,6 +115,10 @@ impl<'a> Stream<'a> {
             self.next = 0;
             self.backend = Some(
                 match t.decoder_run(sample).map_err(DecodeError::Container)? {
+                    #[cfg(feature = "jpeg")]
+                    DecoderRun::Jpeg(track) => Backend::Jpeg(Box::new(track)),
+                    #[cfg(not(feature = "jpeg"))]
+                    DecoderRun::Jpeg(_) => return Err(DecodeError::JpegDisabled),
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
                         heif_avif::SequenceDecoder::from_track_with_backend(
                             track,
@@ -105,7 +126,7 @@ impl<'a> Stream<'a> {
                                 threads,
                                 ..Default::default()
                             },
-                            selection.av1,
+                            selection.video.av1,
                         )
                         .map_err(DecodeError::Av1)?
                         .into_cursor(),
@@ -115,7 +136,7 @@ impl<'a> Stream<'a> {
                             track,
                             threads,
                             1,
-                            selection.hevc,
+                            selection.video.hevc,
                         )
                         .map_err(DecodeError::Hevc)?
                         .into_cursor(),
@@ -129,6 +150,18 @@ impl<'a> Stream<'a> {
         let local = rank as u64;
         let missing = DecodeError::Invalid("incomplete decoder run");
         let result = match self.backend.as_mut().unwrap() {
+            #[cfg(feature = "jpeg")]
+            Backend::Jpeg(track) => {
+                use heif_core::SequenceCodec::Jpeg;
+                // Every JPEG sample is independent. Index by physical sample
+                // even when edits have changed the presentation order.
+                let n = sample - self.range.start;
+                self.budget.submit(Jpeg).map_err(DecodeError::Container)?;
+                let image = heif_jpeg::decode_sample(track, n, selection.jpeg)
+                    .map_err(DecodeError::Jpeg)?;
+                self.budget.received(Jpeg);
+                (n, image)
+            }
             Backend::Av1(ctx) => {
                 let f = if rank == self.next {
                     ctx.next().ok_or(missing)?
@@ -164,7 +197,7 @@ pub struct SequenceDecoder<'a> {
     alpha: Stream<'a>,
     depth: Stream<'a>,
     threads: u32,
-    selection: DecoderBackends,
+    selection: Selection,
     passes: u32,
     pass: u32,
     next: usize,
@@ -229,11 +262,25 @@ impl<'a> SequenceDecoder<'a> {
             alpha: Stream::default(),
             depth: Stream::default(),
             threads,
-            selection,
+            selection: Selection {
+                video: selection,
+                #[cfg(feature = "jpeg")]
+                jpeg: heif_core::DecoderBackend::Auto,
+            },
             passes,
             pass: 0,
             next: 0,
         })
+    }
+
+    /// Set the decoder for subsequent mjpg samples, independently of AV1
+    /// and HEVC. The selection survives seeks, repetitions and codec changes.
+    #[cfg(feature = "jpeg")]
+    pub fn set_jpeg_backend(&mut self, backend: heif_core::DecoderBackend) -> Result<()> {
+        self.selection.jpeg = heif_jpeg::decoder_info(backend)
+            .map_err(DecodeError::Jpeg)?
+            .backend;
+        Ok(())
     }
 
     pub fn track(&self) -> &MixedTrack<'a> {

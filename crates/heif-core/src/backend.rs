@@ -7,6 +7,7 @@ pub enum DecoderBackend {
     Auto,
     Dav1d,
     Libde265,
+    LibjpegTurbo,
     Libaom,
     Ffmpeg,
 }

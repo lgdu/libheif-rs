@@ -399,6 +399,8 @@ impl SequenceMuxer {
                         &dir,
                         Some(t.id),
                     )?;
+                } else if &brand == b"jpgs" {
+                    dir.jpeg_track(t.id)?;
                 } else if &brand == b"avis" {
                     crate::sequence::tracks::select::<super::Av1Entry<'_>>(&dir, Some(t.id))?;
                 } else {

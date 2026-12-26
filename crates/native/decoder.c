@@ -8,6 +8,9 @@
 #include <dav1d/dav1d.h>
 #define NAME(x) heif_rs_av1_alt_##x
 #define CODEC_ID AV_CODEC_ID_AV1
+#elif defined(HEIF_JPEG)
+#define NAME(x) heif_rs_jpeg_alt_##x
+#define CODEC_ID AV_CODEC_ID_MJPEG
 #else
 #define NAME(x) heif_rs_hevc_alt_##x
 #define CODEC_ID AV_CODEC_ID_HEVC

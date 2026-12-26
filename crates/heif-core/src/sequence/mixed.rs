@@ -5,16 +5,59 @@ use super::{
     SequenceMovie, SequencePlays, VisualTrack, edits::Presentation, tracks,
 };
 
-/// An AV1 or HEVC sample description. One track can use both.
+/// A Motion JPEG visual sample entry. The optional prefix is local to
+/// this description. An empty slice denotes complete JPEG packets.
+#[derive(Clone, Copy, Debug)]
+pub struct JpegEntry<'a> {
+    pub jpeg_config: &'a [u8],
+}
+
+impl<'a> SampleEntry<'a> for JpegEntry<'a> {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"mjpg" {
+            return Err(Error::Unsupported("JPEG sample entry"));
+        }
+        let prefix = super::optional(boxes, b"jpgC")?;
+        if prefix == Some(&[][..]) {
+            return Err(Error::Invalid("empty jpgC"));
+        }
+        let jpeg_config = prefix.unwrap_or_default();
+        if jpeg_config.len() > super::MAX_PACKET {
+            return Err(Error::Limit);
+        }
+        Ok(Self { jpeg_config })
+    }
+    // No guaranteed monochrome declaration in an mjpg entry. Do not infer
+    // an Alpha or depth track from the first sample.
+    fn monochrome(&self) -> bool {
+        false
+    }
+}
+
+/// One enabled pict or vide track containing only mjpg descriptions.
+pub type JpegTrack<'a> = VisualTrack<'a, JpegEntry<'a>>;
+
+impl<'a> JpegTrack<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        tracks::select(&SequenceMovie::parse(file)?, None)
+    }
+    pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
+        SequenceMovie::parse(file)?.jpeg_track(id)
+    }
+}
+
+/// One visual description in a track that may switch codecs.
 #[derive(Debug)]
 pub enum VisualEntry<'a> {
     Av1(Av1Entry<'a>),
     Hevc(HevcEntry<'a>),
+    Jpeg(JpegEntry<'a>),
 }
 
 impl<'a> SampleEntry<'a> for VisualEntry<'a> {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
         match &kind {
+            b"mjpg" => JpegEntry::parse_entry(kind, boxes).map(Self::Jpeg),
             b"av01" => Av1Entry::parse_entry(kind, boxes).map(Self::Av1),
             b"hvc1" => HevcEntry::parse_entry(kind, boxes).map(Self::Hevc),
             _ => Err(Error::Unsupported("visual sample description")),
@@ -24,11 +67,12 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
         match self {
             Self::Av1(e) => e.monochrome(),
             Self::Hevc(e) => e.monochrome(),
+            Self::Jpeg(e) => e.monochrome(),
         }
     }
 }
 
-/// A visual timeline which may switch between AV1 and HEVC at sync samples.
+/// A visual timeline which may switch between AV1, HEVC and Motion JPEG at sync samples.
 pub type MixedTrack<'a> = VisualTrack<'a, VisualEntry<'a>>;
 
 /// Local, unedited media index for a single contiguous sample description.
@@ -36,6 +80,7 @@ pub type MixedTrack<'a> = VisualTrack<'a, VisualEntry<'a>>;
 pub enum DecoderRun<'a> {
     Av1(AvifTrack<'a>),
     Hevc(HeicTrack<'a>),
+    Jpeg(JpegTrack<'a>),
 }
 
 impl<'a> MixedTrack<'a> {
@@ -64,6 +109,7 @@ impl<'a> MixedTrack<'a> {
                     },
                 )
                 .map(DecoderRun::Av1),
+            VisualEntry::Jpeg(e) => self.window(index, *e).map(DecoderRun::Jpeg),
             VisualEntry::Hevc(e) => self.window(index, e.clone()).map(DecoderRun::Hevc),
         }
     }

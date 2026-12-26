@@ -1,0 +1,3 @@
+fixture,hevc,jpeg,rust_pushes,libheif_pushes,stop
+mock-jpeg,0,1,1,1,limit
+mock-switch,10,1,11,11,limit

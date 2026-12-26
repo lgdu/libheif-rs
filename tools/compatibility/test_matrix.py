@@ -1184,7 +1184,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({(r["suite"], r["line"]) for r in upstream if r["libheif"] == "skipped"},
                          {("sequence_vfr_durations", "240"), ("sequence_vvc_decoder_latency", "126")})
         self.assertEqual(sum(r["libheif"] == "passed" for r in upstream), 43)
-        for state, n in (("已移植", 21), ("部分移植", 19), ("未移植", 5)):
+        for state, n in (("已移植", 23), ("部分移植", 19), ("未移植", 3)):
             self.assertEqual(sum(cases[k].implementation == state for k in keys), n)
         for item in upstream:
             case = cases[f"tests/{item['suite']}.cc#L{item['line']}"]
@@ -1237,7 +1237,7 @@ class MatrixTests(unittest.TestCase):
             "tests/sequence_vvc_decoder_latency.cc#L126",
         })
         self.assertEqual(Counter(cases[k].implementation for k in covered),
-                         {"已移植": 28, "部分移植": 30, "未移植": 6})
+                         {"已移植": 30, "部分移植": 30, "未移植": 4})
         branches = [r for r in self.tables["test-details"] if r.phase == "P10"]
         self.assertEqual(Counter(r.implementation for r in branches),
                          {"已移植": 12, "部分移植": 2})
@@ -1255,15 +1255,69 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r.kind for r in rows), {"解码": 15, "编码": 10})
         self.assertEqual(Counter(r.gap.split("。")[1].split()[0] for r in rows),
                          {f"P11.{i}": n for i, n in enumerate((3, 3, 2, 6, 3, 4, 3, 1), 1)})
-        connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg")}
+        connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg"),
+                     ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 6)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
-            if (r.group, r.name) in connected or r.name == "替代后端":
+            if r.group == "JPEG" or r.name == "JPEG":
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/jpeg-interop.csv", r.evidence.split())
+            elif (r.group, r.name) in connected or r.name == "替代后端":
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/decoder-interop.csv", r.evidence.split())
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_jpeg_interop_and_output_limits(self):
+        def read(name):
+            with (ROOT / "docs" / ("jpeg-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        rows = read("interop")
+        self.assertEqual(len(rows), 68)
+        self.assertEqual(sum(int(r["pictures"]) for r in rows), 552)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in rows), 1040)
+        self.assertEqual(len({r["input"] for r in rows if r["writer"] == "libheif"}), 5)
+        self.assertEqual(len({r["input"] for r in rows if r["writer"] == "rust"}), 20)
+        keys = {(r["input"], r["decoder"], r["requested_threads"]):r for r in rows}
+        self.assertEqual(len(keys), len(rows))
+        for (name, backend, threads), row in keys.items():
+            self.assertEqual(row["result"], "same")
+            self.assertEqual(len(row["frames_sha256"]), 64)
+            if name.startswith("movie-"):
+                self.assertEqual(row["frames_sha256"], keys[name, backend, "1"]["frames_sha256"])
+            if name == "movie-reorder":
+                normal = keys["movie-switch", backend, threads]
+                self.assertEqual((row["pictures"], row["ticks"]), ("44", "1760"))
+                self.assertEqual(row["frames_sha256"], normal["frames_sha256"])
+        self.assertEqual({(r["fixture"], r["hevc"], r["jpeg"], r["rust_pushes"], r["libheif_pushes"], r["stop"])
+                          for r in read("budget")},
+                         {("mock-jpeg", "0", "1", "1", "1", "limit"),
+                          ("mock-switch", "10", "1", "11", "11", "limit")})
+        encoding = read("encoding")
+        self.assertEqual([(int(r["quality"]), int(r["samples"])) for r in encoding],
+                         [(0, 1), (50, 1), (90, 1), (100, 1), (90, 3)])
+        for row in encoding:
+            self.assertEqual(row["result"], "same")
+            self.assertEqual(int(row["rust_bytes"]) - int(row["libheif_bytes"]),
+                             27 if row["samples"] == "3" else 0)
+        hidden = read("hidden")
+        self.assertEqual({(r["decoder"], r["requested_threads"]) for r in hidden},
+                         set(product(("auto", "ffmpeg"), ("1", "4"))))
+        for row in hidden:
+            self.assertEqual(row["result"], "libheif-displays-hidden")
+            self.assertEqual((row["libheif_frames"], row["rust_frames"], row["rust_seeks"]),
+                             ("44", "40", "80"))
+            self.assertEqual(row["libheif_sha256"],
+                             keys["movie-switch", row["decoder"], row["requested_threads"]]["frames_sha256"])
+        cases = {r.origin:r for r in self.tables["test-cases"]}
+        for name, lines in (("sequence_no_decoder_output", [321, 345]), ("jpeg_coded_size", [53, 64])):
+            for line in lines:
+                case = cases[f"tests/{name}.cc#L{line}"]
+                self.assertEqual((case.implementation, case.verification), ("已移植", "已验证"))
+                self.assertIn("docs/jpeg.zh-CN.md", case.evidence.split())
 
     def test_decoder_backends(self):
         def read(name):

@@ -31,12 +31,20 @@ pub fn init() {
     println!("cargo:rerun-if-changed=../native/sequence.h");
     println!("cargo:rustc-check-cfg=cfg(heif_alt)");
     let av1 = env::var("CARGO_PKG_NAME").unwrap() == "heif-avif";
+    println!("cargo:rustc-check-cfg=cfg(heif_jpeg)");
+    let jpeg = env::var("CARGO_PKG_NAME").unwrap() == "heif-jpeg";
+    if jpeg {
+        println!("cargo:rustc-cfg=heif_jpeg");
+    }
     let ffmpeg = env::var_os("CARGO_FEATURE_FFMPEG").is_some();
     let aom = av1 && env::var_os("CARGO_FEATURE_LIBAOM_DECODER").is_some();
     if ffmpeg || aom {
         println!("cargo:rustc-cfg=heif_alt");
         println!("cargo:rerun-if-changed=../native/decoder.c");
         let mut flags = Vec::new();
+        if jpeg {
+            flags.push("-DHEIF_JPEG".into());
+        }
         if av1 {
             flags.extend([
                 "-DHEIF_AV1".into(),
@@ -61,7 +69,13 @@ pub fn init() {
             ]);
         }
         compile(
-            if av1 { "av1_alt" } else { "hevc_alt" },
+            if av1 {
+                "av1_alt"
+            } else if jpeg {
+                "jpeg_alt"
+            } else {
+                "hevc_alt"
+            },
             "../native/decoder.c",
             &flags,
         );
@@ -93,7 +107,7 @@ pub fn build(codec: &str, source: &str) {
         &format!("src/{source}.c"),
         &["-I".into(), codec_dir(codec, "includedir")],
     );
-    link(codec, codec);
+    link(codec, if codec == "libjpeg" { "jpeg" } else { codec });
 }
 
 fn compile(codec: &str, source: &str, flags: &[String]) {

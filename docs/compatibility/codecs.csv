@@ -16,9 +16,9 @@
 编码,HTJ2K,OpenJPH,HTJ2K 编码,未实现,未验证,未接入。P11.4 单独验证高吞吐量码流能力,docs/p11-plan.zh-CN.md,P11,README.md#L48
 解码,HTJ2K,OpenJPEG,HTJ2K 解码,未实现,未验证,未接入。P11.4 单独验证高吞吐量码流能力,docs/p11-plan.zh-CN.md,P11,README.md#L48
 解码,HTJ2K,ffmpeg,HTJ2K 解码,未实现,未验证,未接入。P11.4 单独验证高吞吐量码流能力,docs/p11-plan.zh-CN.md,P11,README.md#L48
-编码,JPEG,libjpeg(-turbo),JPEG 编码,未实现,未验证,未接入。P11.2 验证图像项、mjpg 样本与单包输出上限,docs/p11-plan.zh-CN.md,P11,README.md#L46
-解码,JPEG,ffmpeg,JPEG 解码,未实现,未验证,未接入。P11.2 验证图像项、mjpg 样本与单包输出上限,docs/p11-plan.zh-CN.md,P11,README.md#L46
-解码,JPEG,libjpeg(-turbo),JPEG 解码,未实现,未验证,未接入。P11.2 验证图像项、mjpg 样本与单包输出上限,docs/p11-plan.zh-CN.md,P11,README.md#L46
+编码,JPEG,libjpeg(-turbo),JPEG 编码,部分实现,局部验证,已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。libjpeg-turbo 全帧内编码，质量 0–100。未覆盖独立透明图或高位深,docs/p11-plan.zh-CN.md crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/bridge.c docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv docs/jpeg-hidden.csv,P11,README.md#L46
+解码,JPEG,ffmpeg,JPEG 解码,部分实现,局部验证,已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。可选 MJPEG 软件解码，保留色度采样。硬件解码未覆盖,docs/p11-plan.zh-CN.md crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/bridge.c docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv docs/jpeg-hidden.csv,P11,README.md#L46
+解码,JPEG,libjpeg(-turbo),JPEG 解码,部分实现,局部验证,已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。libjpeg-turbo 输出单色或 4:2:0，按样本核对 SOF。未覆盖 CMYK 和高位深,docs/p11-plan.zh-CN.md crates/heif-jpeg/src/lib.rs crates/heif-jpeg/src/bridge.c docs/jpeg.zh-CN.md docs/jpeg-interop.csv docs/jpeg-encoding.csv docs/jpeg-budget.csv docs/jpeg-hidden.csv,P11,README.md#L46
 编码,JPEG2000,OpenJPEG,JPEG2000 编码,未实现,未验证,未接入。P11.4 验证 JPEG 2000 图像项和分量,docs/p11-plan.zh-CN.md,P11,README.md#L47
 解码,JPEG2000,OpenJPEG,JPEG2000 解码,未实现,未验证,未接入。P11.4 验证 JPEG 2000 图像项和分量,docs/p11-plan.zh-CN.md,P11,README.md#L47
 解码,JPEG2000,ffmpeg,JPEG2000 解码,未实现,未验证,未接入。P11.4 验证 JPEG 2000 图像项和分量,docs/p11-plan.zh-CN.md,P11,README.md#L47

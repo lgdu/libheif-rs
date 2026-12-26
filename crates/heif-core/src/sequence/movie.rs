@@ -260,7 +260,12 @@ impl<'a> SequenceMovie<'a> {
         super::tracks::select(self, Some(id))
     }
 
-    /// Select a mixed HEVC/AV1 timeline after applying this directory's limits.
+    /// Select a Motion JPEG timeline using the validated directory.
+    pub fn jpeg_track(&self, id: u32) -> Result<super::JpegTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+
+    /// Select a mixed HEVC/AV1/Motion JPEG timeline after applying this directory's limits.
     pub fn visual_track(&self, id: u32) -> Result<super::MixedTrack<'a>> {
         super::tracks::select(self, Some(id))
     }

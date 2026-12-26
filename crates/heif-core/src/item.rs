@@ -87,6 +87,8 @@ pub struct PrimaryItem<'a> {
     pub av1_spatial_layer: Option<u8>,
     /// HEVC decoder configuration record associated with this item.
     pub hevc_config: Option<&'a [u8]>,
+    /// Optional JPEG bitstream prefix stored in the associated jpgC property.
+    pub jpeg_config: Option<&'a [u8]>,
     /// Unmodified clean aperture property, if present.
     pub clean_aperture: Option<&'a [u8]>,
     /// Rotation or mirroring requires additional handling in association order.
@@ -454,6 +456,7 @@ impl<'a> PrimaryItem<'a> {
             av1_operating_point: self.av1_operating_point,
             av1_spatial_layer: self.av1_spatial_layer,
             hevc_config: self.hevc_config,
+            jpeg_config: self.jpeg_config,
             clean_aperture: None,
             has_orientation: false,
             pixel_depths: self.pixel_depths,
@@ -573,6 +576,7 @@ impl<'a> PrimaryItem<'a> {
             av1_operating_point: None,
             av1_spatial_layer: None,
             hevc_config: None,
+            jpeg_config: None,
             clean_aperture: None,
             has_orientation: false,
             pixel_depths: None,
@@ -741,6 +745,11 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Unsupported("AV1 operating point"));
                     }
                     self.av1_operating_point = Some(op as u8);
+                }
+                b"jpgC" if &self.kind == b"jpeg" => {
+                    if p.payload.is_empty() || self.jpeg_config.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("empty or duplicate jpgC"));
+                    }
                 }
                 b"hvcC" => {
                     if self.hevc_config.replace(p.payload).is_some() {
