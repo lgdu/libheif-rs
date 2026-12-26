@@ -358,3 +358,111 @@ fn compare_chroma_sampling_with_libheif() {
     fs::remove_file(&exe).unwrap();
     fs::remove_dir(scratch).unwrap();
 }
+
+#[test]
+fn encoder_rgb_route_matches_libheif_odd_edges_and_sample_precision() {
+    // Weighted sums of all samples after libheif 1.23.7 converted this
+    // 65x35 pattern and encoded it with reversible OpenJPEG. Each pair
+    // is 420 -> 422 followed by 422 -> 420, at 8, 10 and 12 bits.
+    let expected = [
+        [1_341_521_817_u64, 766_043_815],
+        [5_375_422_392, 3_063_597_205],
+        [21_642_165_712, 12_307_361_579],
+    ];
+    for ([a, b, full], sums) in FORMATS.into_iter().zip(expected) {
+        for ((from, to), sum) in [(a, b), (b, a)].into_iter().zip(sums) {
+            let mut input = image(65, 35, from, &mut 1);
+            let step = from.bytes_per_sample();
+            for (k, word) in input.bytes.chunks_exact_mut(step).enumerate() {
+                let sample = ((k * 193 + 17 * k * k + 41) % (1 << from.bit_depth())) as u16;
+                word.copy_from_slice(&sample.to_le_bytes()[..step]);
+            }
+            let convert = |only| {
+                input
+                    .convert_encoder_chroma(to.chroma_id(), only)
+                    .unwrap()
+                    .unwrap()
+            };
+            let output = convert(false);
+            assert_eq!(output.format, to);
+            assert_eq!(output.source_color, input.source_color);
+            output.validate().unwrap();
+            let actual = output
+                .bytes
+                .chunks_exact(step)
+                .enumerate()
+                .map(|(k, word)| {
+                    let sample = u16::from_le_bytes([word[0], *word.get(1).unwrap_or(&0)]);
+                    (k as u64 + 1) * u64::from(sample)
+                })
+                .sum::<u64>();
+            assert_eq!(actual, sum, "{from:?} to {to:?}");
+
+            let preferred = convert(true);
+            let expected = input
+                .resample_chroma(full, Bilinear)
+                .unwrap()
+                .resample_chroma(to, Average)
+                .unwrap();
+            assert!(preferred.bytes == expected.bytes);
+            let y = 65 * 35 * step;
+            assert!(output.bytes[..y] != input.bytes[..y]);
+            assert!(preferred.bytes[..y] == input.bytes[..y]);
+            input.bytes.pop();
+            assert!(matches!(
+                input.convert_encoder_chroma(to.chroma_id(), false),
+                Err(PixelError::Layout)
+            ));
+        }
+    }
+}
+
+#[test]
+fn encoder_chroma_policy_does_not_change_unrelated_layouts() {
+    for from in [
+        Format::I400,
+        Format::I400p10,
+        Format::I400p12,
+        Format::I444,
+        Format::I444p10,
+        Format::I444p12,
+    ] {
+        let input = image(5, 3, from, &mut 5);
+        for target in 1..=3 {
+            let default = input.convert_encoder_chroma(target, false).unwrap();
+            let old = input.convert_chroma(target).unwrap();
+            if from.chroma_id() == 0 || from.chroma_id() == target {
+                assert!(default.is_none() && old.is_none());
+            } else {
+                assert!(default.unwrap().bytes == old.unwrap().bytes);
+            }
+        }
+        assert!(input.convert_encoder_chroma(4, false).is_err());
+    }
+}
+
+#[test]
+fn encoder_unspecified_matrix_uses_distinct_input_and_output_coefficients() {
+    // libheif 1.23.7 + reversible OpenJPEG, 64x40 uniform 12-bit planes.
+    // Matrix 2 has rounded coefficients on input but resolves to 6 on
+    // output. Normalizing both sides early changes G by one code value.
+    let mut input = image(64, 40, Format::I420p12, &mut 0);
+    let luma = 64 * 40;
+    input.bytes = [1900u16, 0, 102]
+        .into_iter()
+        .zip([luma, luma / 4, luma / 4])
+        .flat_map(|(value, count)| value.to_le_bytes().repeat(count))
+        .collect();
+    for (matrix, expected) in [(2, [2344, 725, 376]), (6, [2345, 725, 375])] {
+        input.source_color.matrix = matrix;
+        let converted = input.convert_encoder_chroma(2, false).unwrap().unwrap();
+        let mut words = converted
+            .bytes
+            .chunks_exact(2)
+            .map(|s| u16::from_le_bytes([s[0], s[1]]));
+        for (value, count) in expected.into_iter().zip([luma, luma / 2, luma / 2]) {
+            assert!(words.by_ref().take(count).all(|v| v == value));
+        }
+        assert!(words.next().is_none());
+    }
+}

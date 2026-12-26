@@ -49,10 +49,15 @@ void encode(heif_context* ctx, int argc, char** args) {
   // Parameter probes can start from the actual plugin defaults. Keep the
   // dedicated setters distinct from named parameters in the generic API.
   bool preferred = false;
+  int matrix = 6, full_range = 1;
   for (int i = 10; i < argc; i += 2) {
     const std::string key = args[i];
     if (key == "--preferred-chroma")
       preferred = std::stoi(args[i + 1]) != 0;
+    else if (key == "--matrix")
+      matrix = std::stoi(args[i + 1]);
+    else if (key == "--full-range")
+      full_range = std::stoi(args[i + 1]);
     else if (key == "--quality")
       check(heif_encoder_set_lossy_quality(e, std::stoi(args[i + 1])));
     else if (key == "--lossless")
@@ -77,8 +82,8 @@ void encode(heif_context* ctx, int argc, char** args) {
     auto profile = hold(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
     profile->color_primaries = static_cast<heif_color_primaries>(1);
     profile->transfer_characteristics = static_cast<heif_transfer_characteristics>(13);
-    profile->matrix_coefficients = static_cast<heif_matrix_coefficients>(6);
-    profile->full_range_flag = 1;
+    profile->matrix_coefficients = static_cast<heif_matrix_coefficients>(matrix);
+    profile->full_range_flag = full_range;
     check(heif_image_set_nclx_color_profile(pic, profile.get()));
     for (auto c : channels) {
       if (!id && c != heif_channel_Y) break;

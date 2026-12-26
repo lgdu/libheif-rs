@@ -8,6 +8,7 @@ b=$(realpath "${J2K_WORK:-target/j2k}/oracle")
 src="$PWD/target/libheif-bench/libheif-1.23.7"
 bin=$(realpath -m "${PARAMETER_BIN:-$work/cargo}")
 mkdir -p "$work"
+export X264_PARAMETER_CSV="$work/x264-parameters.csv"
 export J2K_REFERENCE="$work/j2k-parameters-reference"
 export VVC_REFERENCE="${VVC_REFERENCE:-${VVC_WORK:-target/vvc}/vvc-reference}"
 for target in parameters j2k; do
@@ -28,6 +29,7 @@ python3 benchmarks/sequence/parameters.py --work "$work" --check
 cargo test --locked -p heif-core --features compression --test unci_parameters
 cargo test --locked -p heif-avc -p heif-j2k -p heif-vvc --all-features --test parameters \
   -- --include-ignored --test-threads=1
+cmp "$X264_PARAMETER_CSV" docs/x264-parameters.csv
 bash benchmarks/sequence/test-av1-parameters.sh
 if [[ -n ${OPENJPH_EXTENDED_LIB:-} ]]; then
   : "${J2K_EXTENDED_REFERENCE:?set J2K_EXTENDED_REFERENCE to the matching j2k-reference}"

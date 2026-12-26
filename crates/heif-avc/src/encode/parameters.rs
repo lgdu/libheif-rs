@@ -24,12 +24,15 @@ pub(super) const TUNES: &[&str] = &["psnr", "ssim", "grain", "fastdecode"];
 /// or use the existing [`EncoderOptions::lossless`] convenience option.
 ///
 /// Native `x264:*` strings go to x264_param_parse when the encoder opens.
-/// Only pass trusted settings. Native options can enable file I/O, for
-/// example when recording rate-control statistics.
+/// Use trusted settings only. File-backed modes, interlaced layouts and
+/// crops larger than the padding are rejected before opening the encoder.
+/// The HEIF container requires length-prefixed NAL units even if an
+/// `x264:annexb` setting requests start codes.
 #[derive(Clone, Debug)]
 pub struct X264Parameters {
     options: EncoderOptions,
     chroma: &'static str,
+    preferred_only: bool,
     // libheif removes a previous setting of the same name and appends
     // the replacement. Order matters, particularly for CRF and QP.
     ordered: Vec<(CString, CString)>,
@@ -40,6 +43,7 @@ impl Default for X264Parameters {
         Self {
             options: EncoderOptions::default(),
             chroma: "420",
+            preferred_only: false,
             ordered: vec![
                 (c"quality".into(), c"50".into()),
                 (c"lossless".into(), c"0".into()),
@@ -68,6 +72,12 @@ impl X264Parameters {
         "complexity",
         "chroma",
     ];
+
+    /// Discard named and native overrides, as if acquiring a fresh encoder.
+    /// Existing sequence encoders retain their own snapshot.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 
     /// Whether libheif applies a default to this parameter.
     pub fn has_default(&self, name: &str) -> bool {
@@ -140,13 +150,25 @@ impl X264Parameters {
         self.store("lossless", if enabled { "1" } else { "0" })
     }
 
+    /// Select libheif's preferred-only chroma policy. The default allows
+    /// conversion via RGB when switching between 4:2:0 and 4:2:2.
+    pub fn set_only_use_preferred_chroma_algorithm(&mut self, only: bool) {
+        self.preferred_only = only;
+    }
+
+    pub fn only_use_preferred_chroma_algorithm(&self) -> bool {
+        self.preferred_only
+    }
+
     pub(super) fn convert(&self, image: &PlanarImage) -> Result<Option<PlanarImage>> {
         let chroma = match self.chroma {
             "420" => 1,
             "422" => 2,
             _ => 3,
         };
-        image.convert_chroma(chroma).map_err(Error::Pixels)
+        image
+            .convert_encoder_chroma(chroma, self.preferred_only)
+            .map_err(Error::Pixels)
     }
 
     /// Encode a still after selecting the requested chroma layout.

@@ -131,6 +131,34 @@ fn named_and_dedicated_accessors_are_distinct() {
     }
 }
 
+#[cfg(feature = "rav1e")]
+#[test]
+fn rav1e_422_obeys_encoder_chroma_policy() {
+    let source = pattern();
+    let mut params = Params::new(Rav1e).unwrap();
+    params.set_quality(73).unwrap();
+    params.set("chroma", "422").unwrap();
+    assert!(!params.only_use_preferred_chroma_algorithm());
+    // A profile can request a matching subsampling, but not a depth change.
+    let mut seq =
+        SequenceEncoder::with_profile(Default::default(), heif_avif::VisualHandler::Picture, None)
+            .unwrap();
+    seq.set_picture_parameters(params).unwrap();
+    seq.set_output_format(Format::I422p10).unwrap();
+    assert!(matches!(
+        seq.push_frame(&source, None, 40),
+        Err(EncodeError::Invalid(_))
+    ));
+    let default = params.encode_planar(&source).unwrap();
+    params.set_only_use_preferred_chroma_algorithm(true);
+    let preferred = params.encode_planar(&source).unwrap();
+    assert!(default != preferred);
+    for (only, encoded) in [(false, default), (true, preferred)] {
+        let planes = source.convert_encoder_chroma(2, only).unwrap().unwrap();
+        assert!(params.encode_planar(&planes).unwrap() == encoded);
+    }
+}
+
 #[test]
 fn still_and_picture_track_use_the_selected_parameters() {
     let source = pattern();
@@ -184,7 +212,7 @@ fn upstream_av1_parameter_encodes() {
                 match name {
                     "@quality" => params.set_quality(value.parse().unwrap()).unwrap(),
                     "@lossless" => params.set_lossless(value == "1"),
-                    "@strict" => (),
+                    "@strict" => params.set_only_use_preferred_chroma_algorithm(value == "1"),
                     _ => params.set(name, value).unwrap(),
                 }
             }
@@ -211,14 +239,7 @@ fn upstream_av1_parameter_encodes() {
                 (original.width, original.height, original.format),
                 (rust.width, rust.height, rust.format)
             );
-            if args.contains(&("chroma", "422")) && !args.contains(&("@strict", "1")) {
-                // In libheif 1.23.7 the unrestricted 420 -> 422 path goes
-                // through RGB, clipping out-of-gamut YCbCr. Rust preserves
-                // Y and follows the preferred resampling path tested below.
-                assert!(left.data != right.data && original.bytes != rust.bytes);
-            } else {
-                assert!(left.data == right.data && original.bytes == rust.bytes);
-            }
+            assert!(left.data == right.data && original.bytes == rust.bytes);
             if args.contains(&("@lossless", "1")) {
                 assert_eq!(rust.bytes == source.bytes, params.supports_lossless());
             }

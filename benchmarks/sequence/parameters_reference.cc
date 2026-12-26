@@ -124,6 +124,9 @@ void items() {
     auto ctx = std::unique_ptr<heif_context, decltype(&heif_context_free)>(
         heif_context_alloc(), heif_context_free);
     auto enc = create(ctx.get(), "uncompressed");
+    // A failed named override must not change the subsequent item or tile layout.
+    if (status(heif_encoder_set_parameter(enc.get(), "interleave", "planar")) != "unsupported")
+      throw std::runtime_error("unexpected interleave result");
     auto options = std::unique_ptr<heif_encoding_options, decltype(&heif_encoding_options_free)>(
         heif_encoding_options_alloc(), heif_encoding_options_free);
     auto method = static_cast<heif_unci_compression>(compression);
@@ -211,6 +214,13 @@ int main(int argc, char** argv) try {
   if (std::strcmp(argv[2], "replay")) throw std::runtime_error("unknown mode");
   std::string line;
   auto encoder = create(ctx.get(), argv[1]);
+  if (!std::strcmp(argv[1], "uncompressed")) {
+    const char* const* choices = nullptr;
+    check(heif_encoder_parameter_string_valid_values(encoder.get(), "interleave", &choices));
+    if (choices || status(heif_encoder_parameter_string_valid_values(
+                       encoder.get(), "unknown-p11", &choices)) != "unsupported")
+      throw std::runtime_error("unexpected interleave value list");
+  }
   while (std::getline(std::cin, line)) {
     auto first = line.find('\t'), last = line.rfind('\t');
     if (first == std::string::npos || first == last) throw std::runtime_error("bad input");

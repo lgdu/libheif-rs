@@ -345,10 +345,9 @@ pub fn encode_planar_with_backend(
 #[cfg(heif_av1)]
 impl crate::Av1EncoderParameters {
     /// Encode an opaque planar still with these plugin settings. Resample
-    /// YCbCr to the requested chroma at the original bit depth. This uses
-    /// libheif's preferred filters (bilinear upsampling and average
-    /// downsampling), including for 4:2:0 ↔ 4:2:2. The default libheif path
-    /// can instead round-trip through RGB and alter luma for that pair.
+    /// YCbCr to the requested chroma at the original bit depth. The default
+    /// libheif 4:2:0 ↔ 4:2:2 path can round-trip through RGB and alter luma.
+    /// Use [`Self::set_only_use_preferred_chroma_algorithm`] to preserve Y.
     pub fn encode_planar(&self, image: &PlanarImage) -> Result<Vec<u8>, EncodeError> {
         let converted = self.convert(image, SequenceProfile::default(), None)?;
         still(

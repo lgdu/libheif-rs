@@ -75,6 +75,38 @@ impl Default for UnciEncodingOptions {
 }
 
 impl UnciEncodingOptions {
+    /// Names and declared defaults from libheif 1.23.7's built-in encoder.
+    /// The advertised "planar" default does not override [`Layout::interleave`].
+    pub const STRING_PARAMETERS: &'static [(&'static str, &'static str)] =
+        &[("interleave", "planar")];
+
+    /// Whether the plugin declares a default, independently of read access.
+    pub fn has_default(&self, name: &str) -> bool {
+        Self::STRING_PARAMETERS.iter().any(|(key, _)| *key == name)
+    }
+
+    /// The plugin lists no allowed values for `interleave`. A known name
+    /// without an enumeration is distinct from an unknown name.
+    pub fn valid_string_values(&self, name: &str) -> Result<Option<&'static [&'static str]>> {
+        if self.has_default(name) {
+            Ok(None)
+        } else {
+            Err(Error::Unsupported("uncompressed encoder parameter"))
+        }
+    }
+
+    /// Mirror `heif_encoder_get_parameter`. Even the listed `interleave`
+    /// cannot be read. Query the actual item with [`PrimaryItem::uncompressed_layout`].
+    pub fn get_parameter(&self, _name: &str) -> Result<String> {
+        Err(Error::Unsupported("uncompressed encoder parameter"))
+    }
+
+    /// libheif rejects all named parameters, including the declared default.
+    /// Select [`Layout::interleave`] when constructing the image instead.
+    pub fn set_parameter(&mut self, _name: &str, _value: &str) -> Result<()> {
+        Err(Error::Unsupported("uncompressed encoder parameter"))
+    }
+
     pub fn copy_from_versioned(&mut self, src: &Self) {
         let version = self.version.min(src.version);
         if version == 8 {

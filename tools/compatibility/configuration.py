@@ -381,7 +381,7 @@ def codecs(data):
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.7 支持静图、变时长序列和独立 Alpha 选择。"
                         note += {
-                            "rav1e": "支持 8/10/12 位、分块和最小量化值。严格入口拒绝无损请求。420 转 422 采用首选算法",
+                            "rav1e": "支持 8/10/12 位、分块和最小量化值。严格入口拒绝无损请求。P11.12 420 转 422 可选默认回退或仅用首选算法",
                             "svt-av1": "8/10 位 4:2:0，静图可填充，Alpha 另选编码器。2.3.0 无损不可用，4.3.0 核对无损与新增调优项",
                             "kvazaar": "8 位单色及 4:2:0，支持无损。单进程单实例，多轨需搭配 x265",
                         }[backend]
@@ -407,7 +407,7 @@ def codecs(data):
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.5 支持 avc1 静图和动画，验证循环、随机跳转和描述切换。"
                         if backend == "x264":
-                            note += "8/10 位原生平面，QP 0 无损，按展示时长写入 B 帧时间。支持可信 x264:*，固定输入平面布局和长度前缀"
+                            note += "8/10 位原生平面，QP 0 无损，按展示时长写入 B 帧时间。P11.12 支持可信 x264:* 的顺序覆盖和独立序列头，校验输入平面布局，仅限逐行"
                         elif backend == "openh264":
                             note += "限 8 位，重排轨需要 FFmpeg 复核，重建不一致时拒绝交付"
                         else:
@@ -419,7 +419,7 @@ def codecs(data):
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.4 支持 j2k1 静图和 j2ki 轨的无符号 8/10/12 位灰度及三种 YUV 采样。"
                         if direction == "编码":
-                            note += ("OpenJPEG 支持无损和质量 0–100" if fmt == "JPEG2000" else
+                            note += ("OpenJPEG 支持无损和质量 0–100，P11.12 支持两种色度转换策略" if fmt == "JPEG2000" else
                                      "逐样本新建 OpenJPH 编码器。多帧仅验证 Rust 写出，原版写第二帧触发断言")
                         elif fmt == "HTJ2K" and backend == "ffmpeg":
                             note += "需 FFmpeg 7 以上。可逆码流复核像素，56 组重建有误被拒绝。原版多帧仅能拆帧比对"
@@ -455,7 +455,7 @@ def codecs(data):
                     note += "。P11.10 按静图声明限制流内编码尺寸"
                     evidence += " crates/heif-core/src/backend.rs docs/codec-tests.zh-CN.md docs/codec-upstream.csv"
                 if phase == "P11":
-                    evidence += " docs/backend-switches.csv"
+                    evidence += " docs/backend-switches.csv docs/backend-builds.csv"
                     if direction == "编码":
                         evidence += " docs/backend-parameters.zh-CN.md docs/backend-values.csv"
                 yield Row(direction, fmt, backend, f"{fmt} {direction}", impl, check,

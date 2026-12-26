@@ -21,6 +21,56 @@ fn image() -> PlanarImage {
     }
 }
 
+fn sampled_image(source: &str) -> PlanarImage {
+    let mut raw = image();
+    raw.format = match source {
+        "420" => Format::I420,
+        "422" => Format::I422,
+        "420p10" => Format::I420p10,
+        "422p10" => Format::I422p10,
+        _ => panic!("unexpected test format"),
+    };
+    let n = heif_pixels::PlanarInfo::required_bytes(raw.width, raw.height, raw.format).unwrap();
+    raw.bytes.truncate(n / raw.format.bytes_per_sample());
+    if raw.format.bit_depth() == 10 {
+        raw.bytes = raw
+            .bytes
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, b)| (u16::from(b) * 4 + (i % 4) as u16).to_le_bytes())
+            .collect();
+    }
+    raw
+}
+
+#[test]
+fn both_encoder_chroma_paths() {
+    for (source, target) in [
+        ("420", "422"),
+        ("422", "420"),
+        ("420p10", "422"),
+        ("422p10", "420"),
+    ] {
+        let raw = sampled_image(source);
+        let mut p = X264Parameters::default();
+        p.set("chroma", target).unwrap();
+        p.set("x264:qp", "0").unwrap();
+        assert!(!p.only_use_preferred_chroma_algorithm());
+        let default = p.encode_planar(&raw).unwrap();
+        p.set_only_use_preferred_chroma_algorithm(true);
+        let preferred = p.encode_planar(&raw).unwrap();
+        assert!(vcl(&default) != vcl(&preferred));
+        #[cfg(feature = "ffmpeg")]
+        {
+            let y = (raw.width * raw.height) as usize * raw.format.bytes_per_sample();
+            assert!(heif_avc::decode_planar(&preferred).unwrap().bytes[..y] == raw.bytes[..y]);
+            assert!(heif_avc::decode_planar(&default).unwrap().bytes[..y] != raw.bytes[..y]);
+        }
+        p.reset();
+        assert!(!p.only_use_preferred_chroma_algorithm());
+    }
+}
+
 #[test]
 fn descriptor_defaults_and_updates() {
     let mut p = X264Parameters::default();
@@ -76,7 +126,10 @@ fn descriptor_defaults_and_updates() {
 
 fn vcl(file: &[u8]) -> Vec<u8> {
     let item = PrimaryItem::parse(file).unwrap();
-    let mut data = item.data.as_ref();
+    packet_vcl(&item.data)
+}
+
+fn packet_vcl(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while !data.is_empty() {
         let n = 4 + u32::from_be_bytes(data[..4].try_into().unwrap()) as usize;
@@ -115,7 +168,11 @@ fn ordered_parameters_affect_the_encoder() {
     assert!(base != vcl(&coded));
     #[cfg(feature = "ffmpeg")]
     assert!(heif_avc::decode_planar(&coded).unwrap().bytes == image.bytes);
-    for (name, value) in [("x264:qp", "unknown"), ("x264:missing", "0")] {
+    for (name, value) in [
+        ("x264:qp", "unknown"),
+        ("x264:missing", "0"),
+        ("x264:chroma", "422"),
+    ] {
         let mut bad = X264Parameters::default();
         bad.set(name, value).unwrap();
         assert!(matches!(
@@ -152,6 +209,104 @@ fn requested_chroma_and_sequence_snapshot() {
     let track = AvcTrack::parse(&data).unwrap();
     assert_eq!(track.samples().len(), 3);
     assert!(track.samples().iter().all(|s| s.is_sync));
+}
+
+#[test]
+fn native_overwrite_reset_and_layout_guards() {
+    let raw = image();
+    let mut p = X264Parameters::default();
+    let baseline = vcl(&p.encode_planar(&raw).unwrap());
+    p.set("x264:qp", "invalid").unwrap();
+    assert!(matches!(p.encode_planar(&raw), Err(Error::Unsupported(_))));
+    p.set("x264:qp", "20").unwrap();
+    let qp = vcl(&p.encode_planar(&raw).unwrap());
+    assert!(qp != baseline);
+    p.set_lossless(true).unwrap();
+    assert!(vcl(&p.encode_planar(&raw).unwrap()) != qp);
+    p.set_lossless(false).unwrap();
+    assert!(vcl(&p.encode_planar(&raw).unwrap()) == qp);
+    p.set("x264:unknown", "1").unwrap();
+    p.set("chroma", "444").unwrap();
+    p.set("complexity", "75").unwrap();
+    p.set_quality(78).unwrap();
+    p.reset();
+    assert!(vcl(&p.encode_planar(&raw).unwrap()) == baseline);
+    assert_eq!(p.get("complexity").unwrap(), "0");
+    p.set("x264:crop-rect", "2,2,0,0").unwrap();
+    assert!(matches!(p.encode_planar(&raw), Err(Error::Invalid(_))));
+    p.set("x264:crop_rect", "0,0,0,0").unwrap();
+    assert!(vcl(&p.encode_planar(&raw).unwrap()) == baseline);
+    p.set("x264:annexb", "1").unwrap();
+    assert!(vcl(&p.encode_planar(&raw).unwrap()) == baseline);
+    for key in ["x264:interlaced", "x264:fake-interlaced"] {
+        p.set(key, "1").unwrap();
+        assert!(matches!(
+            p.encode_planar(&raw),
+            Err(Error::Unsupported("x264 layout"))
+        ));
+        p.set(key, "0").unwrap();
+    }
+}
+
+#[test]
+fn sequence_without_repeated_headers_preserves_its_snapshot() {
+    let raw = image();
+    let mut p = X264Parameters::default();
+    p.set("x264:repeat-headers", "0").unwrap();
+    p.set("x264:threads", "2").unwrap();
+    p.set("x264:qp", "0").unwrap();
+    p.set("chroma", "444").unwrap();
+    assert!(matches!(p.encode_planar(&raw), Err(Error::Encode)));
+    let mut seq = p
+        .sequence_encoder(96, 64, 1000, SequencePlays::Finite(1), ENCODE_COLOR)
+        .unwrap();
+    p.reset();
+    let mut frame = image();
+    seq.push_frame(&frame, 40).unwrap();
+    frame.bytes.pop();
+    assert!(seq.push_frame(&frame, 40).is_err());
+    frame = image();
+    frame.bytes.fill(101);
+    seq.push_frame(&frame, 40).unwrap();
+    frame.bytes.fill(33);
+    seq.push_frame(&frame, 40).unwrap();
+    drop(frame);
+    let file = seq.finish().unwrap();
+    let track = AvcTrack::parse(&file).unwrap();
+    assert_eq!(track.samples().len(), 3);
+    assert_eq!(track.sample_entry(0).unwrap().chroma(), 3);
+    #[cfg(feature = "ffmpeg")]
+    {
+        let mut decoder =
+            heif_avc::SequenceDecoder::with_backend(&file, 1, 1, heif_avc::DecoderBackend::Ffmpeg)
+                .unwrap();
+        for expected in [
+            &raw.bytes[..],
+            &vec![101; raw.bytes.len()],
+            &vec![33; raw.bytes.len()],
+        ] {
+            let decoded = decoder.next().unwrap().unwrap();
+            assert!(decoded.image.bytes == expected);
+        }
+    }
+}
+
+fn sequence(p: &X264Parameters, raw: &PlanarImage) -> Result<Vec<u8>, Error> {
+    let mut encoder = p.sequence_encoder(96, 64, 1000, SequencePlays::Finite(1), ENCODE_COLOR)?;
+    for _ in 0..3 {
+        encoder.push_frame(raw, 40)?;
+    }
+    encoder.finish()
+}
+
+fn sequence_vcl(file: &[u8]) -> Vec<Vec<u8>> {
+    let track = AvcTrack::parse(file).unwrap();
+    assert_eq!(track.samples().len(), 3);
+    track
+        .samples()
+        .iter()
+        .map(|s| packet_vcl(s.bytes))
+        .collect()
 }
 
 #[test]
@@ -192,8 +347,8 @@ fn upstream_p1111_x264_encode() {
         .status()
         .unwrap();
     assert!(ok.success());
-    let raw = image();
     let file = dir.join("out.heif");
+    let mut csv = String::from("mode,settings,reference,rust,vcl_equal\n");
     for settings in [
         &[][..],
         &["quality", "0"],
@@ -213,10 +368,128 @@ fn upstream_p1111_x264_encode() {
         &["x264:crf", "31", "quality", "45", "x264:crf", "19"],
         &["x264:qp", "not-a-number"],
         &["x264:unknown", "1"],
+        &["x264:", "1"],
+        &["x264:qp", "bad", "x264:qp", "23"],
+        &["x264:qp", "23", "x264:qp", "bad"],
+        &["x264:qp", "24", "@lossless", "1"],
+        &["@lossless", "1", "x264:qp", "24"],
+        &["x264:qp", "24", "@lossless", "1", "@lossless", "0"],
+        &["x264:crf", "19", "x264:qp", "22", "@quality", "77"],
+        &["x264:qp", "22", "x264:crf", "19", "@quality", "77"],
+        &["x264:crf", "20", "@quality", "45", "x264:crf", "33"],
+        &["@quality", "45", "x264:crf", "33", "@quality", "45"],
+        &[
+            "x264:unknown",
+            "1",
+            "quality",
+            "90",
+            "chroma",
+            "444",
+            "@reset",
+            "1",
+        ],
+        &["x264:input-res", "128x128"],
+        &["x264:input-csp", "i444"],
+        &["x264:bitdepth", "10"],
+        &["x264:output-depth", "10"],
+        &["x264:crop-rect", "2,2,0,0"],
+        &["x264:crop-rect", "2,2,0,0", "x264:crop_rect", "0,0,0,0"],
+        &["x264:interlaced", "1"],
+        &["x264:fake-interlaced", "1"],
+        &["x264:annexb", "1"],
+        &["x264:slices", "2"],
+        &["x264:threads", "2"],
+        &["x264:sar", "2:1"],
+        &["x264:repeat-headers", "0"],
+        &["x264:global-header", "1"],
+        &["x264:no-repeat-headers", "1"],
+        &["x264:repeat-headers", "0", "x264:global-header", "0"],
+        &[
+            "@sequence",
+            "1",
+            "x264:qp",
+            "20",
+            "x264:repeat-headers",
+            "0",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:qp",
+            "20",
+            "x264:global-header",
+            "1",
+            "x264:threads",
+            "2",
+        ],
+        &[
+            "@sequence",
+            "1",
+            "x264:qp",
+            "20",
+            "x264:no-repeat-headers",
+            "1",
+            "x264:keyint",
+            "1",
+        ],
+        &["@source", "420", "chroma", "422", "x264:qp", "0"],
+        &[
+            "@source",
+            "420",
+            "chroma",
+            "422",
+            "x264:qp",
+            "0",
+            "@preferred",
+            "1",
+        ],
+        &["@source", "422", "chroma", "420", "x264:qp", "0"],
+        &[
+            "@source",
+            "422",
+            "chroma",
+            "420",
+            "x264:qp",
+            "0",
+            "@preferred",
+            "1",
+        ],
+        &["@source", "420p10", "chroma", "422", "x264:qp", "0"],
+        &[
+            "@source",
+            "420p10",
+            "chroma",
+            "422",
+            "x264:qp",
+            "0",
+            "@preferred",
+            "1",
+        ],
+        &["@source", "422p10", "chroma", "420", "x264:qp", "0"],
+        &[
+            "@source",
+            "422p10",
+            "chroma",
+            "420",
+            "x264:qp",
+            "0",
+            "@preferred",
+            "1",
+        ],
     ] {
+        let mut raw = image();
         let mut p = X264Parameters::default();
+        let mut movie = false;
         for pair in settings.chunks_exact(2) {
-            p.set(pair[0], pair[1]).unwrap();
+            match pair[0] {
+                "@quality" => p.set_quality(pair[1].parse().unwrap()).unwrap(),
+                "@lossless" => p.set_lossless(pair[1] == "1").unwrap(),
+                "@reset" => p.reset(),
+                "@sequence" => movie = true,
+                "@source" => raw = sampled_image(pair[1]),
+                "@preferred" => p.set_only_use_preferred_chroma_algorithm(true),
+                name => p.set(name, pair[1]).unwrap(),
+            }
         }
         let mut child = Command::new(&exe)
             .arg(&file)
@@ -239,16 +512,59 @@ fn upstream_p1111_x264_encode() {
                 "{settings:?} {key}"
             );
         }
-        let encoded = p.encode_planar(&raw);
-        if reference.status.code() == Some(2) {
-            assert!(matches!(encoded, Err(Error::Unsupported(_))));
-            continue;
+        let encoded = if movie {
+            sequence(&p, &raw)
+        } else {
+            p.encode_planar(&raw)
+        };
+        let reference_status = match reference.status.code() {
+            Some(0) => "ok",
+            Some(2) => "unsupported",
+            Some(3) => "invalid",
+            Some(4) => "encode-error",
+            _ => panic!("{settings:?} {:?}", reference.status),
+        };
+        let rust_status = match &encoded {
+            Ok(_) => "ok",
+            Err(Error::Unsupported("x264 layout")) => "progressive-only",
+            Err(Error::Unsupported(_)) => "unsupported",
+            Err(Error::Invalid(_)) => "invalid",
+            Err(Error::Encode) => "encode-error",
+            Err(e) => panic!("{settings:?} {e}"),
+        };
+        let mut equal = "";
+        if matches!(settings, ["x264:interlaced" | "x264:fake-interlaced", "1"]) {
+            // The native plugin can emit non-progressive streams. The Rust
+            // AVC backend intentionally supports progressive layouts only.
+            assert_eq!((reference_status, rust_status), ("ok", "progressive-only"));
+            let native = fs::read(&file).unwrap();
+            let config = PrimaryItem::parse(&native).unwrap().avc_config.unwrap();
+            assert!(AvcEntry::parse(config).unwrap().interlaced());
+        } else {
+            assert_eq!(reference_status, rust_status, "{settings:?}");
+            if let Ok(bytes) = encoded {
+                let native = fs::read(&file).unwrap();
+                if movie {
+                    assert!(
+                        sequence_vcl(&bytes) == sequence_vcl(&native),
+                        "{settings:?}"
+                    );
+                } else {
+                    assert!(vcl(&bytes) == vcl(&native), "{settings:?}");
+                }
+                equal = "true";
+            }
         }
-        assert!(reference.status.success(), "{settings:?}");
-        assert!(
-            vcl(&encoded.unwrap()) == vcl(&fs::read(&file).unwrap()),
-            "{settings:?}"
-        );
+        let mode = if movie { "sequence" } else { "still" };
+        let options = settings
+            .chunks_exact(2)
+            .map(|pair| format!("{}={}", pair[0], pair[1]))
+            .collect::<Vec<_>>()
+            .join(" ");
+        csv += &format!("{mode},\"{options}\",{reference_status},{rust_status},{equal}\n");
+    }
+    if let Some(path) = env::var_os("X264_PARAMETER_CSV") {
+        fs::write(path, csv).unwrap();
     }
     fs::remove_dir_all(dir).unwrap();
 }

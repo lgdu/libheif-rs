@@ -71,7 +71,7 @@ def requests(plugin, schema):
         elif name == 'codestream_comment':
             values = ['P11', '', 'two words']
         elif name == 'interleave':
-            values = ['planar', 'pixel', 'row']
+            values = ['planar', 'pixel', 'row', 'mixed', 'tile-component', '', 'invalid']
         else:
             values = [*choices.split(), 'invalid']
         for i, value in enumerate(values):
@@ -80,6 +80,18 @@ def requests(plugin, schema):
         for name, value in [('x264:qp', '0'), ('x264:qp', '17'), ('x264:ref', '2'),
                             ('x264:unknown-p11', '1')]:
             yield 1, name, value
+        # A named setting may override a raw setting and vice versa. Setter
+        # success does not imply a value is readable or valid at encode time.
+        for series in (
+            [('x264:qp', '17'), ('x264:qp', '0'), ('x264:qp', '17')],
+            [('quality', '75'), ('x264:crf', '18'), ('quality', '64'), ('x264:crf', '20')],
+            [('x264:ref', 'invalid'), ('x264:ref', '2'), ('lossless', 'true'), ('lossless', '0')],
+        ):
+            for i, (name, value) in enumerate(series):
+                yield int(i == 0), name, value
+    elif plugin == 'uncompressed':
+        for name in ('Interleave', 'quality', 'lossless'):
+            yield 1, name, '1'
     elif plugin == 'svt':
         for name, value in [('chroma', '420'), ('chroma', '444'), ('lossless', 'true'),
                             ('tune', 'iq'), ('tune', 'ms-ssim')]:
@@ -110,19 +122,13 @@ def encoders(work, svt4, extended):
         tests = list(requests(plugin, schema))
         data = ''.join(f'{new}\t{key}\t{value}\n' for new, key, value in tests)
         expected = run(work, plugin, 'replay', data, **variants)
-        # The uncompressed plugin advertises interleave but its generic
-        # getter and setter always fail. Rust uses Layout.interleave directly.
-        actual = run(work, plugin, 'replay', data, rust=True, **variants) if plugin != 'uncompressed' else None
-        require(len(tests) == len(expected) and (actual is None or len(tests) == len(actual)), plugin)
-        for i, (test, ref) in enumerate(zip(tests, expected, strict=True)):
+        actual = run(work, plugin, 'replay', data, rust=True, **variants)
+        require(len(tests) == len(expected) == len(actual), plugin)
+        for test, ref, got in zip(tests, expected, actual, strict=True):
             require(len(ref) == 4, (plugin, ref))
-            if actual is None:
-                require(ref[1:] == ['!unsupported', 'unsupported', '!unsupported'], ref)
-                verdict = 'reference-only'
-            else:
-                verdict = 'same' if actual[i] == ref else 'different'
-                if verdict != 'same':
-                    print(plugin, test, ref, actual[i], flush=True)
+            verdict = 'same' if got == ref else 'different'
+            if verdict != 'same':
+                print(plugin, test, ref, got, flush=True)
             rows.append([plugin, *test, *ref, verdict])
     return inventory, rows
 

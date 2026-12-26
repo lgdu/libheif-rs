@@ -14,6 +14,8 @@ pub enum ChromaFilter {
     Average,
 }
 
+mod encoder;
+
 impl PlanarImage {
     /// Apply libheif's preferred encoder chroma conversion (bilinear upsampling,
     /// average downsampling) without changing the bit depth or color tags.
@@ -22,6 +24,20 @@ impl PlanarImage {
     /// The target is a [`Format::chroma_id`] of 1, 2, or 3. Returns `None`
     /// when the input is monochrome or already has the requested layout.
     pub fn convert_chroma(&self, chroma: u8) -> Result<Option<Self>, PixelError> {
+        self.convert_encoder_chroma(chroma, true)
+    }
+
+    /// Convert an encoder input with libheif 1.23.7's default filters.
+    /// With `only_use_preferred_chroma_algorithm` set to false, 4:2:0 ↔
+    /// 4:2:2 may pass through RGB, including clipping and changes to Y.
+    /// Set it to true to preserve Y, as in [`Self::convert_chroma`].
+    /// The target is a [`Format::chroma_id`] of 1, 2 or 3. Monochrome
+    /// and unchanged layouts are validated and return `None`.
+    pub fn convert_encoder_chroma(
+        &self,
+        chroma: u8,
+        only_use_preferred_chroma_algorithm: bool,
+    ) -> Result<Option<Self>, PixelError> {
         use Format::*;
         let formats = match chroma {
             1 => [I420, I420p10, I420p12],
@@ -38,6 +54,13 @@ impl PlanarImage {
             10 => formats[1],
             _ => formats[2],
         };
+        if !only_use_preferred_chroma_algorithm
+            && matches!((self.format.chroma_id(), chroma), (1, 2) | (2, 1))
+        {
+            if let Some(converted) = encoder::via_rgb(self, target)? {
+                return Ok(Some(converted));
+            }
+        }
         crate::SequenceProfile::default().convert(self, target)
     }
 

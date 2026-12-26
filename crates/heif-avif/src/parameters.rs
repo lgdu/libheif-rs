@@ -87,6 +87,7 @@ pub struct Av1EncoderParameters {
     speed: u8,
     threads: u32,
     chroma: usize,
+    preferred_only: bool,
     pub(crate) native: Native,
 }
 
@@ -123,6 +124,7 @@ impl Av1EncoderParameters {
             speed: if rav { 8 } else { 12 },
             threads: 4,
             chroma: 0,
+            preferred_only: false,
             native: Native {
                 rows: 4,
                 cols: 4,
@@ -133,6 +135,17 @@ impl Av1EncoderParameters {
                 lossless: 0,
             },
         })
+    }
+
+    /// Select libheif's `only_use_preferred_chroma_algorithm` policy.
+    /// False (the default) permits conversion through RGB for 4:2:0 ↔ 4:2:2.
+    /// True keeps the conversion in YCbCr and preserves the luma plane.
+    pub fn set_only_use_preferred_chroma_algorithm(&mut self, only: bool) {
+        self.preferred_only = only;
+    }
+
+    pub fn only_use_preferred_chroma_algorithm(&self) -> bool {
+        self.preferred_only
     }
 
     pub fn backend(&self) -> EncoderBackend {
@@ -303,15 +316,23 @@ impl Av1EncoderParameters {
         target: Option<Format>,
     ) -> Result<Option<PlanarImage>, EncodeError> {
         use Format::*;
-        let format = match target.unwrap_or(image.format).bit_depth() {
+        let format = match image.format.bit_depth() {
             8 => [I420, I422, I444],
             10 => [I420p10, I422p10, I444p10],
             _ => [I420p12, I422p12, I444p12],
         }[self.chroma];
         if target.is_some_and(|f| f != format) {
-            return Err(EncodeError::Invalid("conflicting AV1 encoder chroma"));
+            return Err(EncodeError::Invalid("conflicting AV1 encoder layout"));
         }
-        profile.convert(image, format).map_err(|e| match e {
+        let converted = if profile.color_conversion_options == Default::default()
+            && profile.output_nclx_profile.is_none()
+            && image.format.chroma_id() != 0
+        {
+            image.convert_encoder_chroma(format.chroma_id(), self.preferred_only)
+        } else {
+            profile.convert(image, format)
+        };
+        converted.map_err(|e| match e {
             PixelError::Limit => EncodeError::Limit,
             _ => EncodeError::Invalid("AV1 parameter input layout"),
         })

@@ -29,6 +29,7 @@ pub struct J2kParameters {
     backend: Backend,
     quality: i32,
     chroma: Option<u8>,
+    preferred_only: bool,
 }
 
 impl J2kParameters {
@@ -39,6 +40,7 @@ impl J2kParameters {
             backend: Backend::OpenJpeg { lossless: true },
             quality: 70,
             chroma: None,
+            preferred_only: false,
         }
     }
 
@@ -54,6 +56,7 @@ impl J2kParameters {
             },
             quality: 70,
             chroma: Some(3),
+            preferred_only: false,
         }
     }
 
@@ -231,11 +234,22 @@ impl J2kParameters {
         }
     }
 
+    /// Select libheif's `only_use_preferred_chroma_algorithm` policy.
+    /// False (the default) permits conversion through RGB for 4:2:0 ↔ 4:2:2.
+    /// True keeps the conversion in YCbCr and preserves the luma plane.
+    pub fn set_only_use_preferred_chroma_algorithm(&mut self, only: bool) {
+        self.preferred_only = only;
+    }
+
+    pub fn only_use_preferred_chroma_algorithm(&self) -> bool {
+        self.preferred_only
+    }
+
     /// Encode the requested layout, keeping monochrome inputs monochrome.
     pub fn encode_planar(&self, image: &PlanarImage) -> Result<Vec<u8>> {
         Layout::new(image.width, image.height, image.format)?;
         let converted = image
-            .convert_chroma(self.chroma.unwrap_or(3))
+            .convert_encoder_chroma(self.chroma.unwrap_or(3), self.preferred_only)
             .map_err(Error::Pixels)?;
         encode_planar(converted.as_ref().unwrap_or(image), self.encoder())
     }

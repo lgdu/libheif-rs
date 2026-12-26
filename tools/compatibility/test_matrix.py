@@ -1300,11 +1300,11 @@ class MatrixTests(unittest.TestCase):
 
         rows = [r for r in self.tables["config"] if r.phase == "P11"]
         self.assertEqual(Counter(r.implementation for r in rows),
-                         {"已实现": 46, "部分实现": 21, "未实现": 1})
+                         {"已实现": 49, "部分实现": 18, "未实现": 1})
         self.assertEqual({(r.group, r.name) for r in rows if r.verification == "上游停用"},
                          {("svt", "chroma")})
         for r in rows:
-            self.assertIn("P11.11", r.gap)
+            self.assertTrue(r.gap.startswith(("P11.11 ", "P11.12 ")))
             self.assertIn("docs/backend-parameters.zh-CN.md", r.evidence.split())
         switches = read("backend-switches")
         self.assertEqual({r["switch"] for r in switches},
@@ -1316,19 +1316,16 @@ class MatrixTests(unittest.TestCase):
                          {"WITH_X264", "WITH_AOM_DECODER"})
 
         registered = set()
-        for prefix, descriptors, matches, single in (("backend", 38, 284, 4),
-                                                     ("svt4", 10, 88, 0),
-                                                     ("openjph-extended", 9, 51, 0)):
+        for prefix, descriptors, matches in (("backend", 38, 306), ("svt4", 10, 88),
+                                             ("openjph-extended", 9, 51)):
             schema = read(prefix + "-parameters")
             values = read(prefix + "-values")
             keys = {(r["encoder"], r["name"]) for r in schema}
             self.assertEqual(len(keys), descriptors)
             self.assertLessEqual(keys, {(r["encoder"], r["name"]) for r in values})
             self.assertEqual(Counter(r["verdict"] for r in values),
-                             Counter({"same": matches, "reference-only": single}))
+                             {"same": matches})
             for r in values:
-                if r["verdict"] == "reference-only":
-                    self.assertEqual((r["encoder"], r["status"]), ("uncompressed", "unsupported"))
                 if r["encoder"] == "svt" and r["name"] == "chroma":
                     self.assertEqual(r["status"], "unsupported")
             self.assertEqual(("svt", "lossless") in keys, prefix == "svt4")
@@ -1351,10 +1348,75 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["version"] for r in av1), {"0.7.1": 7, "2.3.0": 7, "4.3.0": 9})
         self.assertEqual([(r["plugin"], r["options"]) for r in av1
                           if r["item_identical"] != "true" or r["decoded_identical"] != "true"],
-                         [("rav1e", "@quality=73 chroma=422")])
+                         [])
         self.assertEqual({r["version"] for r in av1 if r["rust_decoded_matches_source"] == "true"},
                          {"4.3.0"})
 
+
+    def test_p11_build_profiles(self):
+        with (ROOT / "docs/backend-builds.csv").open() as stream:
+            builds = list(csv.DictReader(stream))
+        switches = {r.name for r in self.tables["config"]
+                    if r.phase == "P11" and r.kind == "构建配置"}
+        self.assertEqual(len(switches), 17)
+        self.assertEqual(len(builds), 88)
+        self.assertEqual(len({(r["switch"], r["package"], r["scenario"]) for r in builds}), 88)
+        for scenario, planned in [("minimal", 0), ("default", 3), ("explicit", 17), ("missing", 2)]:
+            rows = [r for r in builds if r["scenario"] == scenario]
+            self.assertEqual(Counter(r["switch"] for r in rows),
+                             {k: 6 if k == "WITH_FFMPEG_DECODER" else 1 for k in switches})
+            self.assertEqual(len({r["switch"] for r in rows if r["upstream_link_plan"] == "planned"}),
+                             planned)
+            if scenario == "missing":
+                self.assertEqual(Counter(r["cargo_result"] for r in rows), {"rejected": 20, "n/a": 2})
+                self.assertEqual({r["switch"] for r in rows if not r["withheld"]},
+                                 {"WITH_WEBCODECS", "WITH_UNCOMPRESSED_CODEC"})
+            else:
+                self.assertTrue(all(r["cargo_result"] == "checked" for r in rows))
+        self.assertEqual(Counter(r["runtime"] for r in builds if r["scenario"] == "explicit"),
+                         {"loaded": 10, "available": 10, "built-in": 1, "wasm-checked": 1})
+
+    def test_p11_ordered_parameters(self):
+        with (ROOT / "docs/backend-values.csv").open() as stream:
+            rows = [r for r in csv.DictReader(stream) if r["encoder"] == "uncompressed"]
+        self.assertEqual(Counter(r["has_default"] for r in rows), {"1": 7, "0": 4})
+        for r in rows:
+            self.assertEqual(r["has_default"] == "1", r["name"] == "interleave")
+            self.assertEqual((r["before"], r["status"], r["after"]),
+                             ("!unsupported", "unsupported", "!unsupported"))
+        with (ROOT / "docs/x264-parameters.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 56)
+        self.assertEqual(Counter(r["mode"] for r in rows if r["vcl_equal"] == "true"),
+                         {"still": 39, "sequence": 3})
+        self.assertEqual({r["settings"] for r in rows if r["reference"] != r["rust"]},
+                         {"x264:interlaced=1", "x264:fake-interlaced=1"})
+        self.assertEqual(Counter(r["rust"] for r in rows),
+                         {"ok": 42, "unsupported": 8, "invalid": 1, "encode-error": 3, "progressive-only": 2})
+        for r in rows:
+            self.assertEqual(r["reference"], "ok" if r["rust"] == "progressive-only" else r["rust"])
+            self.assertEqual(r["vcl_equal"], "true" if r["rust"] == "ok" else "")
+
+    def test_p11_encoder_chroma(self):
+        with (ROOT / "docs/encoder-chroma.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(Counter(r["pattern"] for r in rows), {"ramp": 336, "rounding": 2})
+        self.assertEqual({((int(r["width"]), int(r["height"])), r["input"], r["depth"], r["matrix"],
+                           r["full_range"], r["preferred_only"]) for r in rows if r["pattern"] == "ramp"},
+                         set(product([(64, 40), (65, 35)], ["420", "422"], ["8", "10", "12"],
+                                     "1245679", "01", "01")))
+        self.assertEqual({r["matrix"] for r in rows if r["pattern"] == "rounding"}, {"2", "6"})
+        for r in rows:
+            self.assertEqual(r["output"], "422" if r["input"] == "420" else "420")
+            if r["preferred_only"] == "1":
+                self.assertEqual((r["libheif_preserves_y"], r["rust_preserves_y"]), ("true", "true"))
+            edge = (r["width"], r["input"], r["preferred_only"]) == ("65", "420", "1")
+            self.assertEqual(r["check"], "corner-checked" if edge else "exact")
+            self.assertEqual(r["planes_equal"] == "true",
+                             r["libheif_planes_sha256"] == r["rust_planes_sha256"])
+            if not edge:
+                self.assertEqual((r["planes_equal"], r["packet_equal"]), ("true", "true"))
+                self.assertEqual(r["libheif_bytes"], r["rust_bytes"])
 
     def test_p11_backend_plan(self):
         rows = [r for r in self.tables["codecs"] if r.phase == "P11"]

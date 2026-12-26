@@ -1,0 +1,57 @@
+mode,settings,reference,rust,vcl_equal
+still,"",ok,ok,true
+still,"quality=0",ok,ok,true
+still,"quality=100",ok,ok,true
+still,"lossless=true",ok,ok,true
+still,"lossless=1 x264:qp=0",ok,ok,true
+still,"tu-intra-depth=1",ok,ok,true
+still,"tu-intra-depth=4",ok,ok,true
+still,"complexity=59",ok,ok,true
+still,"complexity=60",ok,ok,true
+still,"complexity=100",ok,ok,true
+still,"chroma=422",ok,ok,true
+still,"chroma=444",ok,ok,true
+still,"preset=ultrafast tune=psnr",ok,ok,true
+still,"x264:crf=31 quality=45",ok,ok,true
+still,"quality=45 x264:crf=31",ok,ok,true
+still,"x264:crf=31 quality=45 x264:crf=19",ok,ok,true
+still,"x264:qp=not-a-number",unsupported,unsupported,
+still,"x264:unknown=1",unsupported,unsupported,
+still,"x264:=1",unsupported,unsupported,
+still,"x264:qp=bad x264:qp=23",ok,ok,true
+still,"x264:qp=23 x264:qp=bad",unsupported,unsupported,
+still,"x264:qp=24 @lossless=1",ok,ok,true
+still,"@lossless=1 x264:qp=24",ok,ok,true
+still,"x264:qp=24 @lossless=1 @lossless=0",ok,ok,true
+still,"x264:crf=19 x264:qp=22 @quality=77",ok,ok,true
+still,"x264:qp=22 x264:crf=19 @quality=77",ok,ok,true
+still,"x264:crf=20 @quality=45 x264:crf=33",ok,ok,true
+still,"@quality=45 x264:crf=33 @quality=45",ok,ok,true
+still,"x264:unknown=1 quality=90 chroma=444 @reset=1",ok,ok,true
+still,"x264:input-res=128x128",unsupported,unsupported,
+still,"x264:input-csp=i444",unsupported,unsupported,
+still,"x264:bitdepth=10",unsupported,unsupported,
+still,"x264:output-depth=10",unsupported,unsupported,
+still,"x264:crop-rect=2,2,0,0",invalid,invalid,
+still,"x264:crop-rect=2,2,0,0 x264:crop_rect=0,0,0,0",ok,ok,true
+still,"x264:interlaced=1",ok,progressive-only,
+still,"x264:fake-interlaced=1",ok,progressive-only,
+still,"x264:annexb=1",ok,ok,true
+still,"x264:slices=2",ok,ok,true
+still,"x264:threads=2",ok,ok,true
+still,"x264:sar=2:1",ok,ok,true
+still,"x264:repeat-headers=0",encode-error,encode-error,
+still,"x264:global-header=1",encode-error,encode-error,
+still,"x264:no-repeat-headers=1",encode-error,encode-error,
+still,"x264:repeat-headers=0 x264:global-header=0",ok,ok,true
+sequence,"@sequence=1 x264:qp=20 x264:repeat-headers=0",ok,ok,true
+sequence,"@sequence=1 x264:qp=20 x264:global-header=1 x264:threads=2",ok,ok,true
+sequence,"@sequence=1 x264:qp=20 x264:no-repeat-headers=1 x264:keyint=1",ok,ok,true
+still,"@source=420 chroma=422 x264:qp=0",ok,ok,true
+still,"@source=420 chroma=422 x264:qp=0 @preferred=1",ok,ok,true
+still,"@source=422 chroma=420 x264:qp=0",ok,ok,true
+still,"@source=422 chroma=420 x264:qp=0 @preferred=1",ok,ok,true
+still,"@source=420p10 chroma=422 x264:qp=0",ok,ok,true
+still,"@source=420p10 chroma=422 x264:qp=0 @preferred=1",ok,ok,true
+still,"@source=422p10 chroma=420 x264:qp=0",ok,ok,true
+still,"@source=422p10 chroma=420 x264:qp=0 @preferred=1",ok,ok,true

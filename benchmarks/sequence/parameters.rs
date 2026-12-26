@@ -144,7 +144,7 @@ fn items() {
             }),
             _ => Some(direct),
         };
-        let options = if mode == 5 {
+        let mut options = if mode == 5 {
             UnciEncodingOptions::default()
         } else {
             UnciEncodingOptions {
@@ -153,6 +153,10 @@ fn items() {
                 unci_parameters: nested,
             }
         };
+        assert!(matches!(
+            options.set_parameter("interleave", "planar"),
+            Err(ItemError::Unsupported(_))
+        ));
         let result = if mode == 0 {
             options.encode(&image)
         } else {
@@ -179,6 +183,11 @@ fn items() {
         let b = PrimaryItem::parse(&bytes).unwrap();
         assert_eq!(a.unc_c.unwrap()[0], b.unc_c.unwrap()[0], "{name} profile");
         assert_eq!(
+            a.uncompressed_layout().unwrap().interleave,
+            b.uncompressed_layout().unwrap().interleave,
+            "{name} interleave"
+        );
+        assert_eq!(
             a.cmp_c.map(|s| &s[4..8]),
             b.cmp_c.map(|s| &s[4..8]),
             "{name} compression"
@@ -196,16 +205,90 @@ fn items() {
     }
 }
 
+/// Compare the reversible OpenJPEG codestream and recover the encoder input
+/// planes on both sides. The caller independently decodes our file with libheif.
+#[cfg(feature = "j2k")]
+fn chroma(args: impl Iterator<Item = String>) {
+    use heif_j2k::{Format::*, J2kParameters, PlanarImage, decode_planar};
+    use std::fs;
+    let [width, height, src, depth, matrix, full, preferred]: [u32; 7] = args
+        .map(|s| s.parse().unwrap())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let format = [[I420, I420p10, I420p12], [I422, I422p10, I422p12]][(src - 1) as usize]
+        [((depth - 8) / 2) as usize];
+    let image = PlanarImage {
+        width,
+        height,
+        format,
+        bytes: fs::read("raw").unwrap(),
+        source_color: heif_core::Nclx {
+            matrix: matrix.try_into().unwrap(),
+            full_range: full != 0,
+            ..heif_pixels::ENCODE_COLOR
+        },
+    };
+    let mut p = J2kParameters::openjpeg();
+    p.set("chroma", if src == 1 { "422" } else { "420" })
+        .unwrap();
+    p.set_only_use_preferred_chroma_algorithm(preferred != 0);
+    let rust = p.encode_planar(&image).unwrap();
+    let upstream = fs::read("ref.heif").unwrap();
+    let a = PrimaryItem::parse(&upstream).unwrap();
+    let b = PrimaryItem::parse(&rust).unwrap();
+    let reference = decode_planar(&upstream).unwrap();
+    let result = decode_planar(&rust).unwrap();
+    assert_eq!(
+        (reference.format, reference.width, reference.height),
+        (result.format, width, height)
+    );
+    assert_eq!(u32::from(result.format.chroma_id()), 3 - src);
+    assert_eq!(u32::from(result.format.bit_depth()), depth);
+    let y_bytes = width as usize * height as usize * format.bytes_per_sample();
+    println!(
+        "{} {} {} {} {} {}",
+        a.data.len(),
+        b.data.len(),
+        a.data == b.data,
+        reference.bytes == result.bytes,
+        image.bytes[..y_bytes] == reference.bytes[..y_bytes],
+        image.bytes[..y_bytes] == result.bytes[..y_bytes]
+    );
+    fs::write("rust.heif", rust).unwrap();
+    fs::write("rust.yuv", result.bytes).unwrap();
+    fs::write("ref.yuv", reference.bytes).unwrap();
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let id = args.next().unwrap();
     match args.next().unwrap().as_str() {
+        #[cfg(feature = "j2k")]
+        "chroma" => return chroma(args),
         "unci" => return versions(),
         "items" => return items(),
         "replay" => {}
         _ => panic!(),
     }
     match id.as_str() {
+        "uncompressed" => {
+            let options = UnciEncodingOptions::default();
+            for (name, _) in UnciEncodingOptions::STRING_PARAMETERS {
+                assert_eq!(options.valid_string_values(name).unwrap(), None);
+            }
+            assert!(matches!(
+                options.valid_string_values("unknown-p11"),
+                Err(ItemError::Unsupported(_))
+            ));
+            replay(
+                UnciEncodingOptions::default,
+                UnciEncodingOptions::get_parameter,
+                UnciEncodingOptions::set_parameter,
+                |e| matches!(e, ItemError::Unsupported(_)),
+                UnciEncodingOptions::has_default,
+            );
+        }
         "rav1e" | "svt" => {
             use heif_avif::{Av1EncoderParameters as P, Av1ParameterError, EncoderBackend};
             let backend = if id == "svt" {

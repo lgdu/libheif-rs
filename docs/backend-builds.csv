@@ -1,0 +1,89 @@
+switch,package,scenario,upstream_option,upstream_link_plan,installed_profiles,sequence_feature,cargo_request,withheld,cargo_result,active_features,native_libraries,adapter_reference_prefix,runtime
+WITH_KVAZAAR,heif-heic,minimal,OFF,omitted,alt,,none,,checked,,de265,,off
+WITH_KVAZAAR,heif-heic,default,OFF,omitted,alt,,default,,checked,default prefault,de265,,off
+WITH_KVAZAAR,heif-heic,explicit,ON,planned,alt,,kvazaar,,checked,encode kvazaar,de265 kvazaar x265,kvz_api_get,loaded
+WITH_KVAZAAR,heif-heic,missing,ON,omitted,alt,,kvazaar,kvazaar,rejected,,,,not-built
+WITH_UVG266,heif-vvc,minimal,OFF,omitted,vvc,,none,,checked,,stdc++,,off
+WITH_UVG266,heif-vvc,default,OFF,omitted,vvc,,default,,checked,default,stdc++,,off
+WITH_UVG266,heif-vvc,explicit,ON,planned,vvc,,uvg266,,checked,uvg266,stdc++ uvg266,uvg_api_get,loaded
+WITH_UVG266,heif-vvc,missing,ON,omitted,vvc,,uvg266,uvg266,rejected,,,,not-built
+WITH_VVDEC,heif-vvc,minimal,OFF,omitted,vvc,,none,,checked,,stdc++,,off
+WITH_VVDEC,heif-vvc,default,OFF,omitted,vvc,,default,,checked,default,stdc++,,off
+WITH_VVDEC,heif-vvc,explicit,ON,planned,vvc,,vvdec,,checked,vvdec,stdc++ vvdec,vvdec_get_version,available
+WITH_VVDEC,heif-vvc,missing,ON,omitted,vvc,,vvdec,libvvdec,rejected,,,,not-built
+WITH_VVENC,heif-vvc,minimal,OFF,omitted,vvc,,none,,checked,,stdc++,,off
+WITH_VVENC,heif-vvc,default,OFF,omitted,vvc,,default,,checked,default,stdc++,,off
+WITH_VVENC,heif-vvc,explicit,ON,planned,vvc,,vvenc,,checked,vvenc,stdc++ vvenc,vvenc_encoder_create,loaded
+WITH_VVENC,heif-vvc,missing,ON,omitted,vvc,,vvenc,libvvenc,rejected,,,,not-built
+WITH_X264,heif-avc,minimal,OFF,omitted,avc,,none,,checked,,stdc++,,off
+WITH_X264,heif-avc,default,ON,planned,avc,,default,,checked,default openh264,openh264 stdc++,,off
+WITH_X264,heif-avc,explicit,ON,planned,avc,,x264,,checked,x264,stdc++ x264,x264_param_default_preset,loaded
+WITH_X264,heif-avc,missing,ON,omitted,avc,,x264,x264,rejected,,,,not-built
+WITH_OpenH264_DECODER,heif-avc,minimal,OFF,omitted,avc,,none,,checked,,stdc++,,off
+WITH_OpenH264_DECODER,heif-avc,default,ON,planned,avc,,default,,checked,default openh264,openh264 stdc++,WelsCreateDecoder,available
+WITH_OpenH264_DECODER,heif-avc,explicit,ON,planned,avc,,openh264,,checked,openh264,openh264 stdc++,WelsCreateDecoder,available
+WITH_OpenH264_DECODER,heif-avc,missing,ON,omitted,avc,,openh264,openh264,rejected,,,,not-built
+WITH_AOM_DECODER,heif-avif,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,,none,,checked,,dav1d,,off
+WITH_AOM_DECODER,heif-avif,default,ON,planned,backends jpeg j2k avc vvc alt uncompressed,,default,,checked,default prefault,dav1d,,off
+WITH_AOM_DECODER,heif-avif,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,,libaom-decoder,,checked,libaom-decoder,aom dav1d,aom_codec_av1_dx,available
+WITH_AOM_DECODER,heif-avif,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,,libaom-decoder,aom,rejected,,,,not-built
+WITH_SvtEnc,heif-avif,minimal,OFF,omitted,alt,,none,,checked,,dav1d,,off
+WITH_SvtEnc,heif-avif,default,OFF,omitted,alt,,default,,checked,default prefault,dav1d,,off
+WITH_SvtEnc,heif-avif,explicit,ON,planned,alt,,svt,,checked,encode svt,SvtAv1Enc aom dav1d,svt_av1_get_version,loaded
+WITH_SvtEnc,heif-avif,missing,ON,omitted,alt,,svt,SvtAv1Enc,rejected,,,,not-built
+WITH_RAV1E,heif-avif,minimal,OFF,omitted,alt,,none,,checked,,dav1d,,off
+WITH_RAV1E,heif-avif,default,OFF,omitted,alt,,default,,checked,default prefault,dav1d,,off
+WITH_RAV1E,heif-avif,explicit,ON,planned,alt,,rav1e,,checked,encode rav1e,aom dav1d rav1e,rav1e_version_short,loaded
+WITH_RAV1E,heif-avif,missing,ON,omitted,alt,,rav1e,rav1e,rejected,,,,not-built
+WITH_JPEG_DECODER,heif-jpeg,minimal,OFF,omitted,jpeg,jpeg,none,,checked,,jpeg,jpeg_start_decompress,loaded
+WITH_JPEG_DECODER,heif-jpeg,default,OFF,omitted,jpeg,jpeg,default,,checked,,jpeg,jpeg_start_decompress,loaded
+WITH_JPEG_DECODER,heif-jpeg,explicit,ON,planned,jpeg,jpeg,none,,checked,,jpeg,jpeg_start_decompress,loaded
+WITH_JPEG_DECODER,heif-jpeg,missing,ON,omitted,jpeg,jpeg,none,libjpeg,rejected,,,,not-built
+WITH_JPEG_ENCODER,heif-jpeg,minimal,OFF,omitted,jpeg,jpeg,none,,checked,,jpeg,jpeg_start_compress,loaded
+WITH_JPEG_ENCODER,heif-jpeg,default,OFF,omitted,jpeg,jpeg,default,,checked,,jpeg,jpeg_start_compress,loaded
+WITH_JPEG_ENCODER,heif-jpeg,explicit,ON,planned,jpeg,jpeg,none,,checked,,jpeg,jpeg_start_compress,loaded
+WITH_JPEG_ENCODER,heif-jpeg,missing,ON,omitted,jpeg,jpeg,none,libjpeg,rejected,,,,not-built
+WITH_OpenJPEG_ENCODER,heif-j2k,minimal,OFF,omitted,j2k,j2k,none,,checked,,openjp2 stdc++,opj_create_compress,loaded
+WITH_OpenJPEG_ENCODER,heif-j2k,default,OFF,omitted,j2k,j2k,default,,checked,,openjp2 stdc++,opj_create_compress,loaded
+WITH_OpenJPEG_ENCODER,heif-j2k,explicit,ON,planned,j2k,j2k,none,,checked,,openjp2 stdc++,opj_create_compress,loaded
+WITH_OpenJPEG_ENCODER,heif-j2k,missing,ON,omitted,j2k,j2k,none,libopenjp2,rejected,,,,not-built
+WITH_OpenJPEG_DECODER,heif-j2k,minimal,OFF,omitted,j2k,j2k,none,,checked,,openjp2 stdc++,opj_create_decompress,available
+WITH_OpenJPEG_DECODER,heif-j2k,default,OFF,omitted,j2k,j2k,default,,checked,,openjp2 stdc++,opj_create_decompress,available
+WITH_OpenJPEG_DECODER,heif-j2k,explicit,ON,planned,j2k,j2k,none,,checked,,openjp2 stdc++,opj_create_decompress,available
+WITH_OpenJPEG_DECODER,heif-j2k,missing,ON,omitted,j2k,j2k,none,libopenjp2,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-avif,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,none,,checked,,dav1d,,off
+WITH_FFMPEG_DECODER,heif-avif,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,default,,checked,default prefault,dav1d,,off
+WITH_FFMPEG_DECODER,heif-avif,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,ffmpeg,,checked,ffmpeg,avcodec avutil dav1d,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-avif,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,ffmpeg,libavcodec,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-heic,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,none,,checked,,de265,,off
+WITH_FFMPEG_DECODER,heif-heic,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,default,,checked,default prefault,de265,,off
+WITH_FFMPEG_DECODER,heif-heic,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,ffmpeg,,checked,ffmpeg,avcodec avutil de265,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-heic,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,ffmpeg,ffmpeg,libavcodec,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-jpeg,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,jpeg",none,,checked,,jpeg,,off
+WITH_FFMPEG_DECODER,heif-jpeg,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,jpeg",default,,checked,,jpeg,,off
+WITH_FFMPEG_DECODER,heif-jpeg,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,jpeg",ffmpeg,,checked,ffmpeg,avcodec avutil jpeg,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-jpeg,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,jpeg",ffmpeg,libavcodec,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-j2k,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,j2k",none,,checked,,openjp2 stdc++,,off
+WITH_FFMPEG_DECODER,heif-j2k,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,j2k",default,,checked,,openjp2 stdc++,,off
+WITH_FFMPEG_DECODER,heif-j2k,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,j2k",ffmpeg,,checked,ffmpeg,avcodec avutil openjp2 stdc++,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-j2k,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,j2k",ffmpeg,libavcodec,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-avc,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,avc",none,,checked,,stdc++,,off
+WITH_FFMPEG_DECODER,heif-avc,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,avc",default,,checked,default openh264,openh264 stdc++,,off
+WITH_FFMPEG_DECODER,heif-avc,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,avc",ffmpeg,,checked,ffmpeg,avcodec avutil stdc++,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-avc,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,avc",ffmpeg,libavcodec,rejected,,,,not-built
+WITH_FFMPEG_DECODER,heif-vvc,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,vvc",none,,checked,,stdc++,,off
+WITH_FFMPEG_DECODER,heif-vvc,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,vvc",default,,checked,default,stdc++,,off
+WITH_FFMPEG_DECODER,heif-vvc,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,vvc",ffmpeg,,checked,ffmpeg,avcodec avutil stdc++,avcodec_find_decoder,available
+WITH_FFMPEG_DECODER,heif-vvc,missing,ON,omitted,backends jpeg j2k avc vvc alt uncompressed,"ffmpeg,vvc",ffmpeg,libavcodec,rejected,,,,not-built
+WITH_OPENJPH_ENCODER,heif-j2k,minimal,OFF,omitted,j2k,,none,,checked,,openjp2 stdc++,,off
+WITH_OPENJPH_ENCODER,heif-j2k,default,OFF,omitted,j2k,,default,,checked,,openjp2 stdc++,,off
+WITH_OPENJPH_ENCODER,heif-j2k,explicit,ON,planned,j2k,,openjph,,checked,openjph,openjp2 openjph stdc++,ojph::codestream::,loaded
+WITH_OPENJPH_ENCODER,heif-j2k,missing,ON,omitted,j2k,,openjph,openjph,rejected,,,,not-built
+WITH_UNCOMPRESSED_CODEC,heif-core,minimal,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,,none,,checked,,,,built-in
+WITH_UNCOMPRESSED_CODEC,heif-core,default,OFF,omitted,backends jpeg j2k avc vvc alt uncompressed,,default,,checked,,,,built-in
+WITH_UNCOMPRESSED_CODEC,heif-core,explicit,ON,planned,backends jpeg j2k avc vvc alt uncompressed,,none,,checked,,,,built-in
+WITH_UNCOMPRESSED_CODEC,heif-core,missing,ON,planned,backends jpeg j2k avc vvc alt uncompressed,,none,,n/a,,,,no-external-codec
+WITH_WEBCODECS,heif-webcodecs,minimal,OFF,omitted,,,none,,checked,,,,wasm-checked
+WITH_WEBCODECS,heif-webcodecs,default,OFF,omitted,,,default,,checked,,,,wasm-checked
+WITH_WEBCODECS,heif-webcodecs,explicit,ON,planned,,,none,,checked,,,,wasm-checked
+WITH_WEBCODECS,heif-webcodecs,missing,ON,planned,,,none,,n/a,,,,no-external-codec

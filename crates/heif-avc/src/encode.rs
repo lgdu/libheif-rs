@@ -58,6 +58,8 @@ struct Config {
     primaries: c_int,
     transfer: c_int,
     matrix: c_int,
+    visible_w: c_int,
+    visible_h: c_int,
     quality: c_int,
     lossless: c_int,
     keyint: c_int,
@@ -75,9 +77,11 @@ struct Config {
 unsafe extern "C" {
     fn heif_rs_avc_encoder(c: &Config, bad_option: &mut c_int) -> *mut c_void;
     fn heif_rs_avc_free(e: *mut c_void);
+    fn heif_rs_avc_headers(e: *mut c_void, data: &mut *const u8) -> c_int;
     fn heif_rs_avc_encode(
         e: *mut c_void,
         src: *const u8,
+        len: usize,
         id: i64,
         data: &mut *const u8,
         out_id: &mut i64,
@@ -122,10 +126,11 @@ impl Encoder {
     fn new(
         image: &PlanarImage,
         options: EncoderOptions,
-        still: bool,
+        still_size: Option<(u32, u32)>,
         parameters: Option<&X264Parameters>,
     ) -> Result<Self> {
         options.validate()?;
+        let still = still_size.is_some();
         let f = image.format;
         let c = image.source_color;
         let (w, h) = (image.width, image.height);
@@ -148,6 +153,7 @@ impl Encoder {
         let preset = CString::new(options.preset).map_err(|_| Error::Invalid("preset"))?;
         let tune = CString::new(options.tune).map_err(|_| Error::Invalid("tune"))?;
         let entries = parameters.map(X264Parameters::native).unwrap_or_default();
+        let (visible_w, visible_h) = still_size.unwrap_or((w, h));
         let cfg = Config {
             w: w as c_int,
             h: h as c_int,
@@ -157,6 +163,8 @@ impl Encoder {
             primaries: c.primaries.into(),
             transfer: c.transfer.into(),
             matrix: c.matrix.into(),
+            visible_w: visible_w as c_int,
+            visible_h: visible_h as c_int,
             quality: options.quality.into(),
             lossless: options.lossless.into(),
             keyint: options.keyint as c_int,
@@ -174,14 +182,29 @@ impl Encoder {
         // SAFETY: all parameter strings and entries are live through
         // initialization. x264_param_parse copies retained strings.
         let raw = unsafe { heif_rs_avc_encoder(&cfg, &mut bad_option) };
-        if bad_option != 0 {
-            return Err(Error::Unsupported("x264 parameter"));
+        match bad_option {
+            0 => (),
+            2 => return Err(Error::Invalid("x264 crop exceeds padding")),
+            3 => return Err(Error::Unsupported("x264 layout")),
+            _ => return Err(Error::Unsupported("x264 parameter")),
         }
-        Ok(Self {
+        let mut encoder = Self {
             ptr: NonNull::new(raw).ok_or(Error::Encode)?,
             format: f,
             config: None,
-        })
+        };
+        if !still && parameters.is_some() {
+            let mut data = ptr::null();
+            // SAFETY: the newly opened encoder owns the returned header data.
+            let bytes = unsafe { heif_rs_avc_headers(encoder.ptr.as_ptr(), &mut data) };
+            if bytes != 0 {
+                // SAFETY: the header call just returned this range and the
+                // encoder remains exclusively borrowed until it is copied.
+                unsafe { encoder.split_nals(data, bytes)? };
+                encoder.config.as_ref().ok_or(Error::Encode)?;
+            }
+        }
+        Ok(encoder)
     }
 
     // Feed one validated input frame, or drain a single delayed frame.
@@ -195,6 +218,7 @@ impl Encoder {
             heif_rs_avc_encode(
                 self.ptr.as_ptr(),
                 src,
+                image.map_or(0, |img| img.bytes.len()),
                 index as i64,
                 &mut data,
                 &mut out_index,
@@ -203,6 +227,20 @@ impl Encoder {
         if bytes == 0 {
             return Ok(None);
         }
+        // SAFETY: no other call has invalidated the range just returned by
+        // x264_encoder_encode. The slices are copied into the owned sample.
+        let (media, idr) = unsafe { self.split_nals(data, bytes)? };
+        Ok(Some(Sample {
+            bytes: avc::pack(&media, 4)?,
+            index: usize::try_from(out_index).map_err(|_| Error::Encode)?,
+            idr,
+        }))
+    }
+
+    // SAFETY: a positive byte count must describe the last contiguous NAL
+    // range returned by this encoder. The mutable borrow prevents another
+    // call until the returned slices have been consumed.
+    unsafe fn split_nals(&mut self, data: *const u8, bytes: c_int) -> Result<(Vec<&[u8]>, bool)> {
         if !(1..=256 << 20).contains(&bytes) || data.is_null() {
             return Err(Error::Encode);
         }
@@ -215,7 +253,7 @@ impl Encoder {
         while !nals.is_empty() {
             let prefix = nals.get(..4).ok_or(Error::Encode)?;
             let len = u32::from_be_bytes(prefix.try_into().unwrap()) as usize;
-            let nal = nals.get(4..4 + len).ok_or(Error::Encode)?;
+            let nal = nals[4..].get(..len).ok_or(Error::Encode)?;
             match nal.first().ok_or(Error::Encode)? & 31 {
                 7 => sps = Some(nal),
                 8 => pps = Some(nal),
@@ -234,11 +272,7 @@ impl Encoder {
             }
             self.config = Some(config);
         }
-        Ok(Some(Sample {
-            bytes: avc::pack(&media, 4)?,
-            index: usize::try_from(out_index).map_err(|_| Error::Encode)?,
-            idr,
-        }))
+        Ok((media, idr))
     }
 }
 
@@ -302,7 +336,7 @@ fn encode_still(
     let (width, height) = (image.width, image.height);
     let padded = pad(image)?;
     let image = padded.as_ref().unwrap_or(image);
-    let mut encoder = Encoder::new(image, options, true, parameters)?;
+    let mut encoder = Encoder::new(image, options, Some((width, height)), parameters)?;
     let frame = match encoder.step(Some(image), 0)? {
         Some(frame) => frame,
         None => encoder.step(None, 0)?.ok_or(Error::Encode)?,
@@ -391,7 +425,7 @@ impl SequenceEncoder {
             None => self.encoder.insert(Encoder::new(
                 image,
                 self.options,
-                false,
+                None,
                 self.parameters.as_ref(),
             )?),
         };

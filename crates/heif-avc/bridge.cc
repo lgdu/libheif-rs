@@ -188,6 +188,7 @@ struct Parameter {
 };
 struct Config {
   int w, h, depth, chroma, full, primaries, transfer, matrix;
+  int visible_w, visible_h;
   int quality, lossless, keyint, bframes, fps_num, fps_den, still, b_subpartitions;
   const char *preset, *tune;
   const Parameter* parameters;
@@ -258,10 +259,29 @@ struct Encoder {
         }
       }
     }
-    // User settings must not change the layout of the borrowed planes.
-    if (p.i_bitdepth != c.depth ||
-        p.i_csp != (formats[c.chroma] | (c.depth == 10 ? X264_CSP_HIGH_DEPTH : 0)))
+    // Check the final state, after aliasing options such as crop_rect and
+    // crop-rect have been resolved. Only padding may be cropped away.
+    const auto& r = p.crop_rect;
+    if (r.i_left < 0 || r.i_top < 0 || r.i_right < 0 || r.i_bottom < 0 ||
+        int64_t(r.i_left) + r.i_right > c.w - c.visible_w ||
+        int64_t(r.i_top) + r.i_bottom > c.h - c.visible_h) {
+      bad_option = 2;
       return false;
+    }
+    // Do not reinterpret borrowed planes or emit a field-coded stream.
+    if (p.i_bitdepth != c.depth ||
+        p.i_csp != (formats[c.chroma] | (c.depth == 10 ? X264_CSP_HIGH_DEPTH : 0)) ||
+        p.b_interlaced || p.b_fake_interlaced) {
+      bad_option = 3;
+      return false;
+    }
+    // Encoder options are in-memory only. Do not open stats, matrix,
+    // reconstruction or OpenCL cache files as a side effect of encoding.
+    if (p.rc.b_stat_read || p.rc.b_stat_write || p.psz_cqm_file || p.psz_dump_yuv || p.b_opencl) {
+      bad_option = 1;
+      return false;
+    }
+    // libheif fixes size and length-prefixed framing after applying options.
     p.i_width = c.w;
     p.i_height = c.h;
     p.b_annexb = 0;
@@ -280,10 +300,22 @@ extern "C" Encoder* heif_rs_avc_encoder(const Config* c, int* bad_option) {
 }
 extern "C" void heif_rs_avc_free(Encoder* e) { delete e; }
 
+// Sequences may signal SPS/PPS just once in avcC. In still mode libheif
+// requires the access unit itself to supply them.
+extern "C" int heif_rs_avc_headers(Encoder* e, const uint8_t** data) {
+  if (e->p.b_repeat_headers) return 0;
+  x264_nal_t* nals = nullptr;
+  int count = 0;
+  int bytes = x264_encoder_headers(e->ctx, &nals, &count);
+  if (bytes <= 0 || count <= 0 || !nals || !nals[0].p_payload) return -1;
+  *data = nals[0].p_payload;
+  return bytes;
+}
+
 // Submit a single packed frame or drain one delayed access unit. x264
 // borrows the caller's input only until x264_encoder_encode returns.
-extern "C" int heif_rs_avc_encode(Encoder* e, const uint8_t* src, int64_t id,
-                                    const uint8_t** data, int64_t* out_id) {
+extern "C" int heif_rs_avc_encode(Encoder* e, const uint8_t* src, size_t len,
+                                    int64_t id, const uint8_t** data, int64_t* out_id) {
   auto& p = e->p;
   x264_picture_t in, out;
   x264_picture_init(&in);
@@ -292,17 +324,28 @@ extern "C" int heif_rs_avc_encode(Encoder* e, const uint8_t* src, int64_t id,
     in.img.i_csp = p.i_csp;
     int cs = p.i_csp & X264_CSP_MASK;
     in.img.i_plane = cs == X264_CSP_I400 ? 1 : 3;
+    auto* plane = src;
     for (int i = 0; i < in.img.i_plane; ++i) {
       int sx = i && cs != X264_CSP_I444 ? 2 : 1;
       int sy = i && cs == X264_CSP_I420 ? 2 : 1;
-      in.img.plane[i] = const_cast<uint8_t*>(src);
       in.img.i_stride[i] = (p.i_width / sx) * (p.i_bitdepth == 10 ? 2 : 1);
-      src += size_t(in.img.i_stride[i]) * (p.i_height / sy);
+      const size_t size = size_t(in.img.i_stride[i]) * (p.i_height / sy);
+      if (size > len) return -1;
+      in.img.plane[i] = const_cast<uint8_t*>(plane);
+      plane += size;
+      len -= size;
     }
   }
+  if (len != 0) return -1;
   x264_nal_t* nals = nullptr;
   int count = 0;
   int bytes = x264_encoder_encode(e->ctx, &nals, &count, src ? &in : nullptr, &out);
+  if (!src && bytes == 0) {
+    // Frame-threaded x264 may need more than one flush call.
+    int remaining = x264_encoder_maximum_delayed_frames(e->ctx);
+    while (remaining-- > 0 && bytes == 0 && x264_encoder_delayed_frames(e->ctx))
+      bytes = x264_encoder_encode(e->ctx, &nals, &count, nullptr, &out);
+  }
   if (bytes <= 0) return bytes;
   if (count <= 0 || !nals || !nals[0].p_payload) return -1;
   *data = nals[0].p_payload;

@@ -57,6 +57,11 @@ fn requested_chroma_is_applied_before_encoding() {
     p.set("chroma", "422").unwrap();
     assert!(p.set("chroma", "undefined").is_err());
     assert_eq!(p.get("chroma").unwrap(), "422");
+    assert!(!p.only_use_preferred_chroma_algorithm());
+    let default = decode_planar(&p.encode_planar(&src).unwrap()).unwrap();
+    assert!(default.bytes == src.convert_encoder_chroma(2, false).unwrap().unwrap().bytes);
+    assert!(default.bytes != half.bytes);
+    p.set_only_use_preferred_chroma_algorithm(true);
     for input in [&src, &full] {
         let got = decode_planar(&p.encode_planar(input).unwrap()).unwrap();
         assert_eq!(got.format, Format::I422p10);
@@ -207,8 +212,12 @@ fn upstream_p1111_j2k_encode() {
     for (codec, input, settings) in [
         ("j2k", Format::I444, &[][..]),
         ("j2k", Format::I420p10, &[]),
-        // Without strict filtering the 4:2:2 -> 4:2:0 conversion in
-        // libheif can take an RGB shortcut and change the luma plane.
+        ("j2k", Format::I422, &["chroma", "420"]),
+        ("j2k", Format::I422p10, &["chroma", "420"]),
+        ("j2k", Format::I422p12, &["chroma", "420"]),
+        ("j2k", Format::I420, &["chroma", "422"]),
+        ("j2k", Format::I420p10, &["chroma", "422"]),
+        ("j2k", Format::I420p12, &["chroma", "422"]),
         (
             "j2k",
             Format::I422,
@@ -262,7 +271,7 @@ fn upstream_p1111_j2k_encode() {
         };
         for pair in settings.chunks_exact(2) {
             match pair[0] {
-                "--preferred-chroma" => (),
+                "--preferred-chroma" => p.set_only_use_preferred_chroma_algorithm(pair[1] == "1"),
                 "--quality" => p.set_quality(pair[1].parse().unwrap()).unwrap(),
                 "--lossless" => p.set_lossless(pair[1] == "1").unwrap(),
                 name => p.set(name, pair[1]).unwrap(),
@@ -291,8 +300,18 @@ fn upstream_p1111_j2k_encode() {
         let rust = p.encode_planar(&src).unwrap();
         let a = PrimaryItem::parse(&reference).unwrap().data;
         let b = PrimaryItem::parse(&rust).unwrap().data;
-        assert!(
+        let original = decode_planar(&reference).unwrap();
+        let decoded = decode_planar(&rust).unwrap();
+        assert_eq!(original.format, decoded.format);
+        println!(
+            "{codec} {input:?} {settings:?} bytes={}/{} packet={} pixels={}",
+            a.len(),
+            b.len(),
             a == b,
+            original.bytes == decoded.bytes
+        );
+        assert!(
+            a == b && original.bytes == decoded.bytes,
             "{codec} {input:?} {settings:?}: {} vs {} bytes, first mismatch {:?}",
             a.len(),
             b.len(),

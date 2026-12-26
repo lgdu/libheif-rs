@@ -149,3 +149,56 @@ fn nested_compression_preserves_the_rgb_profile_and_tile_boundaries() {
         assert_eq!(item.decode_uncompressed_tile(1, 1).unwrap(), tile);
     }
 }
+
+#[test]
+fn listed_parameter_is_not_a_layout_override() {
+    use heif_core::{ItemError::Unsupported, uncompressed::Interleave};
+    let mut options = UnciEncodingOptions {
+        unci_parameters: Some(tiled()),
+        ..Default::default()
+    };
+    let original = options;
+    assert_eq!(
+        UnciEncodingOptions::STRING_PARAMETERS,
+        &[("interleave", "planar")]
+    );
+    assert!(options.has_default("interleave"));
+    assert_eq!(options.valid_string_values("interleave").unwrap(), None);
+    for name in ["interleave", "Interleave", "quality", "lossless", ""] {
+        if name != "interleave" {
+            assert!(!options.has_default(name));
+            assert!(matches!(
+                options.valid_string_values(name),
+                Err(Unsupported(_))
+            ));
+        }
+        for value in ["planar", "pixel", "row", "mixed", "0", ""] {
+            assert!(matches!(
+                options.set_parameter(name, value),
+                Err(Unsupported(_))
+            ));
+            assert!(matches!(options.get_parameter(name), Err(Unsupported(_))));
+            assert_eq!(options, original);
+        }
+    }
+    for interleave in [Interleave::Component, Interleave::Pixel, Interleave::Row] {
+        let mut layout = Layout::rgb(8, false);
+        layout.interleave = interleave;
+        let mut image = layout.blank(16, 8).unwrap();
+        for (i, plane) in image.planes.iter_mut().enumerate() {
+            for (j, x) in plane.iter_mut().enumerate() {
+                *x = (i * 31 + j * 3) as u8;
+            }
+        }
+        let bytes = options.encode(&image).unwrap();
+        let item = PrimaryItem::parse(&bytes).unwrap();
+        assert_eq!(item.uncompressed_layout().unwrap().interleave, interleave);
+        assert_eq!(item.decode_uncompressed().unwrap(), image);
+        let mut tiled = options.add_empty(None, &image).unwrap();
+        tiled.set_tile(1, 0, &image).unwrap();
+        let bytes = tiled.finish().unwrap();
+        let item = PrimaryItem::parse(&bytes).unwrap();
+        assert_eq!(item.uncompressed_layout().unwrap().interleave, interleave);
+        assert_eq!(item.decode_uncompressed_tile(1, 0).unwrap(), image);
+    }
+}

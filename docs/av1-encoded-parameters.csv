@@ -3,7 +3,7 @@ rav1e,0.7.1,defaults,3594,3594,true,true,false
 rav1e,0.7.1,@quality=73 threads=1 tile-rows=1 tile-cols=2,28015,28015,true,true,false
 rav1e,0.7.1,@quality=68 speed=9 min-q=9 tile-rows=2 tile-cols=1,26655,26655,true,true,false
 rav1e,0.7.1,@lossless=1,3594,3594,true,true,false
-rav1e,0.7.1,@quality=73 chroma=422,32901,29090,false,false,false
+rav1e,0.7.1,@quality=73 chroma=422,32901,32901,true,true,false
 rav1e,0.7.1,@quality=73 chroma=444,33068,33068,true,true,false
 rav1e,0.7.1,@quality=73 chroma=422 @strict=1,29090,29090,true,true,false
 svt,2.3.0,defaults,28613,28613,true,true,false
