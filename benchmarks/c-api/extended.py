@@ -98,8 +98,11 @@ def video(lines, n):
 
 
 def ffmpeg(path):
+    # A lone '+' preserves the decoder's pixel format and disables automatic
+    # conversions. FFmpeg 6 otherwise scales full-range yuvj420p to TV range
+    # when yuv420p is requested, changing the samples before comparison.
     b = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-i', path,
-                                 '-map', '0:v:0', '-vsync', '0', '-pix_fmt', 'yuv420p',
+                                 '-map', '0:v:0', '-vsync', '0', '-pix_fmt', '+',
                                  '-f', 'rawvideo', '-'], timeout=45)
     size = 64 * 64 * 3 // 2
     require(len(b) == 3*size, len(b))
@@ -139,7 +142,8 @@ def sequences(args, tmp, writers):
                     report = 'sequences-1.0.15'
                     print('libde265 1.0.15 reference differs at frames', delta, flush=True)
                 if codec == 1:
-                    require(ffmpeg(path) == pixels[:3], (path, b))
+                    native = ffmpeg(path)
+                    require(native == pixels[:3], (name, writer, gop, native, pixels[:3]))
                 rows.append([name, writer, gop, 'repeat', 6, 6, 'exact', 6-len(delta),
                              '3/3' if codec == 1 else '-'])
                 if gop == 'intra':
