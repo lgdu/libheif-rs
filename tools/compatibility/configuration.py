@@ -301,8 +301,6 @@ def encoder_parameters(data):
 def p11_backend(fmt, direction, backend):
     # Roadmap labels only. External players do not implement a codec in Rust.
     if fmt in ("AVIF", "HEIC"):
-        if backend == "WebCodecs":
-            return "P11.8 验证浏览器能力协商、异步解码与释放"
         if direction == "解码":
             return "P11.1 验证替代解码器、排空及描述切换"
         return "P11.7 验证替代编码器、序列头与关键帧"
@@ -492,10 +490,13 @@ def extra_codecs(data):
         ("mask", "编码", "built-in", "plugins/encoder_mask", "heif_compression_mask", "P10"),
     ]:
         note, evidence = "缺少对应后端", ""
-        if phase == "P11":
-            note = "未接入。" + p11_backend(fmt, direction, backend)
-            evidence = "docs/p11-plan.zh-CN.md"
-        yield Row(direction, fmt, backend, "源码补充路径", "未实现", "未验证",
+        status, verified = "未实现", "未验证"
+        if backend == "WebCodecs":
+            status, verified = "部分实现", "局部验证"
+            note = "已接入。P11.8 浏览器异步解码单层 hvc1 主图和序列。取决于系统能力，未覆盖派生图、辅助图与全部变换。"
+            evidence = ("docs/p11-plan.zh-CN.md docs/webcodecs.zh-CN.md docs/webcodecs.csv "
+                        "docs/web-public.csv docs/web-playback.csv crates/heif-webcodecs/webcodecs.mjs")
+        yield Row(direction, fmt, backend, "源码补充路径", status, verified,
                   note, evidence, phase, anchor(data, "libheif/" + path + ".cc", symbol))
 
 

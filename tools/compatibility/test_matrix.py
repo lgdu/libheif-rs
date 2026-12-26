@@ -1263,13 +1263,17 @@ class MatrixTests(unittest.TestCase):
                      ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg"),
                      ("AVC", "x264"), ("AVC", "openh264"), ("AVC", "ffmpeg"),
                      ("VVC", "vvdec"), ("VVC", "ffmpeg"), ("VVC", "vvenc"), ("VVC", "uvg266"),
-                     ("AVIF", "rav1e"), ("AVIF", "svt-av1"), ("HEIC", "kvazaar")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 24)
+                     ("AVIF", "rav1e"), ("AVIF", "svt-av1"), ("HEIC", "kvazaar"), ("HEIC", "WebCodecs")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 25)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
             if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif "WebCodecs" in (r.name, r.group):
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/webcodecs.csv", r.evidence.split())
+                self.assertIn("docs/web-playback.csv", r.evidence.split())
             elif r.name in ("rav1e", "svt-av1", "kvazaar"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/alt-interop.csv", r.evidence.split())
@@ -1294,6 +1298,51 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_webcodecs_browser_vs_native(self):
+        def read(name):
+            with (ROOT / "docs" / (name + ".csv")).open(encoding="utf-8") as f:
+                return list(csv.DictReader(f))
+
+        cfg, = [r for r in self.tables["config"] if r.name == "WITH_WEBCODECS"]
+        self.assertEqual((cfg.implementation, cfg.verification), ("部分实现", "局部验证"))
+        native = {r["case"]: r for r in read("web-native")}
+        self.assertEqual((len(native), sum(int(r["frames"]) for r in native.values())), (9, 56))
+        self.assertTrue(all(r["libheif_ffmpeg"] == r["pts_us"] == "exact" for r in native.values()))
+        cases = read("webcodecs")
+        profiles = ("chromium", "firefox", "firefox-h265")
+        prefs = ("prefer-hardware", "prefer-software", "no-preference")
+        self.assertCountEqual([(r["browser"], r["hardwareAcceleration"], r["case"]) for r in cases],
+                              product(profiles, prefs, native))
+        for r in cases:
+            enabled = r["browser"] == "firefox-h265"
+            self.assertEqual(r["status"], "supported" if enabled else "unsupported")
+            self.assertEqual(r["outcome"], "decoded" if enabled else "unsupported")
+            self.assertEqual(r["frames"], native[r["case"]]["frames"] if enabled else "0")
+            if enabled and r["kind"] == "still" and r["hardwareAcceleration"] == "prefer-hardware":
+                self.assertEqual(r["oracle"], "exact")
+            if enabled:
+                self.assertEqual(int(r["samples"]) == 0, r["case"] == "pq10")
+
+        def key(r):
+            return r["source"], r["path"]
+
+        corpus = read("web-public")
+        self.assertCountEqual(map(key, corpus), set(map(key, read("heic-public"))))
+        plans = {key(r): r for r in corpus if r["status"] == "demuxed"}
+        playback = read("web-playback")
+        self.assertEqual(len(plans), 48)
+        self.assertCountEqual(map(key, playback), plans.keys())
+        self.assertEqual(Counter(r["oracle"] for r in playback),
+                         {"exact": 39, "EncodingError": 8, "n/a": 1})
+        for r in playback:
+            plan = plans[key(r)]
+            mono = plan["chroma"] == "400"
+            self.assertEqual(r["status"], "supported")
+            self.assertEqual(r["outcome"], "decode" if mono else "decoded")
+            self.assertEqual(r["frames"], "0" if mono else plan["chunks"])
+            self.assertEqual(r["oracle"], "EncodingError" if mono else
+                             "n/a" if plan["category"] == "sequence" else "exact")
 
     def test_alternative_encoders_and_alpha(self):
         def records(name):

@@ -63,6 +63,14 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Test HEVC WebCodecs bridge
+        if: matrix.toolchain == 'stable'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bash benchmarks/sequence/build-webcodecs.sh
+          export HEIC_WASM="$PWD/target/webcodecs/heif_webcodecs.wasm"
+          cargo test --locked -p heif-webcodecs -- --ignored wasm_bridge
+          node --test crates/heif-webcodecs/webcodecs.test.mjs
       - name: Test
         run: cargo test --workspace --all-features --locked
       - name: Test native AVIF depth selection for the comparison workers

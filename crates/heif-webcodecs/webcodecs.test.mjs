@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+import { createHeicReader, decodeSegments } from "./webcodecs.mjs";
+
+const noop = () => {};
+const blocked = () => new Promise(noop);
+const failure = code => ({ name: "HeicError", code });
+const range = n => Array.from({ length: n }, (_, i) => i);
+
+function segment(times = [0], width = 4) {
+  return {
+    config: { codec: "hvc1.1.6.L30.90", codedWidth: width, codedHeight: 2,
+      description: Uint8Array.of(1, width) },
+    chunks: times.map((timestamp, i) => ({
+      timestamp, duration: timestamp + 1, type: i ? "delta" : "key", data: Uint8Array.of(i),
+    })),
+  };
+}
+
+function replace(t, name, value) {
+  const old = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, value });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, name, old);
+    else delete globalThis[name];
+  });
+}
+
+// By default all pictures are delayed until flush. Tests can override just
+// the browser operation they want to stall or fail.
+function browser(t, hooks = {}) {
+  const decoders = [], frames = [];
+  class Chunk {
+    constructor(input) { Object.assign(this, input); }
+  }
+  class Decoder {
+    static async isConfigSupported(config) {
+      return hooks.support ? hooks.support(config) : { supported: true };
+    }
+    constructor(init) {
+      hooks.construct?.();
+      this.init = init;
+      this.chunks = [];
+      this.decodeQueueSize = 0;
+      this.closed = 0;
+      decoders.push(this);
+    }
+    configure(config) { hooks.configure?.(config); this.config = config; }
+    decode(chunk) {
+      assert.ok(chunk instanceof Chunk);
+      this.chunks.push(chunk);
+      hooks.submit?.(this, chunk);
+    }
+    emit(timestamp, overrides) {
+      const width = this.config.codedWidth;
+      const frame = {
+        timestamp, format: "I420", displayWidth: width, displayHeight: 2,
+        visibleRect: { x: 2, y: 0, width, height: 2 },
+        colorSpace: { toJSON: () => ({ matrix: "bt709" }) },
+        allocationSize: () => width * 3,
+        async copyTo(target) {
+          target.fill(timestamp);
+          return [{ offset: 0, stride: width }, { offset: 2 * width, stride: width / 2 },
+            { offset: 2.5 * width, stride: width / 2 }];
+        },
+        closed: 0,
+        close() { this.closed++; },
+        ...hooks.frame, ...overrides,
+      };
+      frames.push(frame);
+      this.init.output(frame);
+    }
+    async flush() {
+      if (hooks.flush) return hooks.flush(this);
+      for (const { timestamp } of [...this.chunks].sort((a, b) => a.timestamp - b.timestamp)) {
+        this.emit(timestamp);
+      }
+    }
+    close() { this.closed++; this.state = "closed"; }
+  }
+  replace(t, "VideoDecoder", Decoder);
+  replace(t, "EncodedVideoChunk", Chunk);
+  t.after(() => {
+    for (const resource of [...decoders, ...frames]) assert.equal(resource.closed, 1);
+  });
+  return { decoders, frames };
+}
+
+test("flush reorders B frames and finishes callbacks before a description change", async t => {
+  const { decoders, frames } = browser(t);
+  const delivered = [];
+  const count = await decodeSegments([segment([0, 3, 1]), segment([7], 8)], {
+    async onFrame(pixels, index) {
+      assert.equal(frames[index].closed, 1);
+      assert.equal(delivered.length, index);
+      assert.equal(decoders.length, index < 3 ? 1 : 2);
+      assert.equal(decoders[0].closed, index < 3 ? 0 : 1);
+      await turn();
+      assert.equal(pixels.format, "I420");
+      assert.equal(pixels.colorSpace.matrix, "bt709");
+      assert.equal(pixels.planes.length, 3);
+      delivered.push([pixels.timestamp, pixels.duration, pixels.data[0], pixels.width]);
+    },
+  });
+  assert.equal(count, 4);
+  assert.deepEqual(decoders[0].chunks.map(c => c.timestamp), [0, 3, 1]);
+  assert.deepEqual(delivered, [[0, 1, 0, 4], [1, 2, 1, 4], [3, 4, 3, 4], [7, 8, 7, 8]]);
+});
+
+test("submission resumes after dequeue and after a slow consumer", async t => {
+  const hooks = {};
+  const { decoders } = browser(t, hooks);
+  let peak = 0;
+  hooks.submit = d => {
+    peak = Math.max(peak, ++d.decodeQueueSize);
+    if (d.decodeQueueSize === 8) queueMicrotask(() => {
+      d.decodeQueueSize = 0;
+      d.ondequeue();
+    });
+  };
+  const input = segment(range(17));
+  assert.equal(await decodeSegments([input], { onFrame: noop, timeoutMs: 1000 }), 17);
+  assert.equal(peak, 8);
+  hooks.submit = (d, chunk) => d.emit(chunk.timestamp);
+  hooks.flush = noop;
+  const result = decodeSegments([input], { onFrame: () => turn(), timeoutMs: 1000 });
+  await turn();
+  assert.equal(decoders[1].chunks.length, 4);
+  assert.equal(await result, 17);
+});
+
+test("native high-depth and NV12 copies keep their layout, BGRX requests sRGB RGBA", async t => {
+  const input = { ...segment(), crop: { width: 2, height: 2 } };
+  const rect = { x: 2, y: 0, ...input.crop };
+  const hooks = {};
+  browser(t, hooks);
+  for (const [format, size, layout] of [
+    ["I420P10", 12, [[0, 4], [8, 2], [10, 2]]],
+    ["NV12", 6, [[0, 2], [4, 2]]],
+    ["BGRX", 16, [[0, 8]]],
+  ]) {
+    const rgba = format === "BGRX";
+    const planes = layout.map(([offset, stride]) => ({ offset, stride }));
+    const options = rgba ? { rect, format: "RGBA", colorSpace: "srgb" } : { rect };
+    hooks.frame = {
+      format,
+      allocationSize(opts) { assert.deepEqual(opts, options); return size; },
+      async copyTo(target, opts) {
+        assert.deepEqual(opts, options);
+        assert.equal(target.length, size);
+        return planes;
+      },
+    };
+    await decodeSegments([input], { onFrame(pixels) {
+      assert.equal(pixels.sourceFormat, format);
+      assert.equal(pixels.format, rgba ? "RGBA" : format);
+      assert.equal(pixels.width, 2);
+      assert.equal(pixels.data.length, size);
+      assert.deepEqual(pixels.planes, planes);
+    } });
+  }
+});
+
+test("opaque frames need a readable 2D canvas", async t => {
+  browser(t, { frame: { format: null } });
+  let readable = false;
+  replace(t, "OffscreenCanvas", class {
+    getContext() {
+      if (!readable) return null;
+      return { drawImage: noop, getImageData: () => ({ data: new Uint8ClampedArray(32) }) };
+    }
+  });
+  await assert.rejects(decodeSegments([segment()], { onFrame: noop }), failure("surface"));
+  readable = true;
+  await decodeSegments([segment()], { onFrame(pixels) {
+    assert.equal(pixels.format, "RGBA");
+    assert.ok(pixels.data instanceof Uint8Array);
+    assert.deepEqual(pixels.planes, [{ offset: 0, stride: 16 }]);
+  } });
+});
+
+test("validate options and distinguish unavailable, unsupported and failed probes", async t => {
+  await assert.rejects(decodeSegments([]), TypeError);
+  for (const timeoutMs of [0, 1.5, 2 ** 31]) {
+    await assert.rejects(decodeSegments([], { onFrame: noop, timeoutMs }), RangeError);
+  }
+  const hooks = { support: () => ({ supported: false }) };
+  const { decoders } = browser(t, hooks);
+  const run = () => decodeSegments([segment()], { onFrame: noop });
+  await assert.rejects(run(), failure("unsupported"));
+  const cause = new Error("capability query failed");
+  hooks.support = () => { throw cause; };
+  await assert.rejects(run(), { ...failure("config"), cause });
+  delete globalThis.VideoDecoder;
+  await assert.rejects(run(), failure("unavailable"));
+  assert.equal(decoders.length, 0);
+});
+
+test("synchronous codec exceptions and flush rejection keep the original cause", async t => {
+  const hooks = {};
+  browser(t, hooks);
+  for (const [stage, code] of [
+    ["construct", "config"], ["configure", "config"], ["submit", "decode"], ["flush", "decode"],
+  ]) {
+    const cause = new DOMException(stage, "OperationError");
+    hooks[stage] = () => { throw cause; };
+    await assert.rejects(decodeSegments([segment()], { onFrame: noop }), { ...failure(code), cause });
+    delete hooks[stage];
+  }
+});
+
+test("reject missing, extra, mistimed and excessive buffered pictures", async t => {
+  const hooks = {};
+  browser(t, hooks);
+  for (const [times, expected] of [[[], "missing"], [[0, 0], "timestamp"], [[1], "timestamp"]]) {
+    hooks.flush = d => times.forEach(time => d.emit(time));
+    await assert.rejects(decodeSegments([segment()], { onFrame: noop }), failure(expected));
+  }
+  delete hooks.flush;
+  await assert.rejects(decodeSegments([segment(range(33))], { onFrame: noop }), failure("limit"));
+});
+
+test("failure releases queued frames and preserves consumer errors", async t => {
+  const hooks = {};
+  browser(t, hooks);
+  const cause = new Error("failed");
+  const run = (onFrame = noop) => decodeSegments([segment([0, 1])], { onFrame });
+  let calls = 0;
+  await assert.rejects(run(async () => { calls++; throw cause; }), e => e === cause);
+  assert.equal(calls, 1);
+  hooks.frame = { visibleRect: { width: 7, height: 2 } };
+  await assert.rejects(run(), failure("dimensions"));
+  hooks.frame = { allocationSize: () => 256 * 1024 ** 2 + 1 };
+  await assert.rejects(run(), failure("limit"));
+  hooks.frame = { copyTo: async () => { throw cause; } };
+  await assert.rejects(run(), { ...failure("copy"), cause });
+  hooks.flush = d => { d.init.error(cause); return blocked(); };
+  await assert.rejects(run(), { ...failure("decode"), cause });
+});
+
+for (const [stage, hooks] of Object.entries({
+  probe: { support: blocked },
+  queue: { submit(d) { d.decodeQueueSize = 8; } },
+  flush: { flush: blocked },
+  copy: { frame: { copyTo: blocked } },
+  callback: { onFrame: blocked },
+})) {
+  test("timeout while blocked in " + stage, async t => {
+    browser(t, hooks);
+    const options = { onFrame: hooks.onFrame ?? noop, timeoutMs: 20 };
+    await assert.rejects(decodeSegments([segment([0, 1])], options), failure("timeout"));
+  });
+}
+
+test("abort before the query or during copy, close late frames without delivery", async t => {
+  const reason = new Error("cancel");
+  const controller = new AbortController();
+  const { decoders } = browser(t, {
+    frame: { async copyTo() { controller.abort(reason); await turn(); return []; } },
+  });
+  let calls = 0;
+  const run = signal => decodeSegments([segment([0, 1])], { signal, onFrame: () => calls++ });
+  await assert.rejects(run(AbortSignal.abort(reason)), e => e === reason);
+  assert.equal(decoders.length, 0);
+  await assert.rejects(run(controller.signal), e => e === reason);
+  decoders[0].emit(2);
+  await turn();
+  assert.equal(calls, 0);
+});
+
+test("real Wasm reader rejects invalid files before probing or decoding",
+  { skip: !process.env.HEIC_WASM }, async t => {
+    const wasm = await readFile(process.env.HEIC_WASM);
+    replace(t, "fetch", async url => {
+      assert.match(url.pathname, /\/heif_webcodecs\.wasm$/);
+      return new Response(wasm);
+    });
+    const broken = Uint8Array.of(0, 0, 0, 24, 102, 116, 121, 112);
+    for (const source of [undefined, wasm, await WebAssembly.compile(wasm)]) {
+      const reader = await createHeicReader(source);
+      assert.throws(() => reader.demux("not bytes"), TypeError);
+      assert.throws(() => reader.demux(new Uint8Array()), failure("invalid"));
+      assert.throws(() => reader.demux(broken), failure("invalid"));
+      await assert.rejects(reader.probe(broken, { movie: true }), failure("invalid"));
+      await assert.rejects(reader.decode(broken, { onFrame: noop }), failure("invalid"));
+    }
+  });

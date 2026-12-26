@@ -43,7 +43,7 @@
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER,默认 OFF OpenJPH HT-J2K encoder,部分实现,局部验证,P11.4 OpenJPH 由 openjph 功能启用，仅编码。,docs/jpeg2000.zh-CN.md docs/j2k-upstream.csv crates/heif-j2k/build.rs benchmarks/sequence/build-j2k.sh,P11,CMakeLists.txt#L319
 构建配置,CMakeLists.txt,WITH_OPENJPH_ENCODER_PLUGIN,默认 ON OpenJPH HT-J2K encoder as plugin,未实现,未验证,未映射到 Rust 构建或发布配置,,P12,CMakeLists.txt#L319
 构建配置,CMakeLists.txt,WITH_UNCOMPRESSED_CODEC,默认 OFF Support internal ISO/IEC 23001-17 uncompressed codec,部分实现,局部验证,P11.3 基础读写内建于 heif-core。通用压缩依赖 compression 特性。与原版默认关闭的编译开关不同。,docs/uncompressed.zh-CN.md docs/uncompressed-interop.csv crates/heif-core/src/uncompressed.rs crates/heif-core/tests/uncompressed.rs,P11,CMakeLists.txt#L327
-构建配置,CMakeLists.txt,WITH_WEBCODECS,默认 OFF Support HEVC decoding through browser web codecs API (experimental),未实现,未验证,未映射到 Rust 构建或发布配置,,P11,CMakeLists.txt#L331
+构建配置,CMakeLists.txt,WITH_WEBCODECS,默认 OFF Support HEVC decoding through browser web codecs API (experimental),部分实现,局部验证,P11.8 独立 heif-webcodecs 包，显式构建 wasm32-unknown-unknown 模块。按运行环境查询 HEVC 支持。未提供 Emscripten 插件 ABI。,crates/heif-webcodecs/Cargo.toml benchmarks/sequence/build-webcodecs.sh docs/webcodecs.zh-CN.md docs/webcodecs.csv,P11,CMakeLists.txt#L331
 构建配置,CMakeLists.txt,WITH_LIBSHARPYUV,默认 ON Build libsharpyuv,未实现,未验证,未映射到 Rust 构建或发布配置,,P6,CMakeLists.txt#L468
 构建配置,CMakeLists.txt,WITH_LIBSHARPYUV_INTERNAL,默认 OFF Use the libsharpyuv build in the 'third-party' directory,未实现,未验证,未映射到 Rust 构建或发布配置,,P6,CMakeLists.txt#L469
 构建配置,CMakeLists.txt,WITH_EXAMPLES,默认 ON Build examples,未实现,未验证,未映射到 Rust 构建或发布配置,,P13,CMakeLists.txt#L588

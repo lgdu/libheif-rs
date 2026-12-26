@@ -1,0 +1,18 @@
+[package]
+name = "heif-webcodecs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HEIC demuxing for browser WebCodecs with a standalone WebAssembly bridge"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+
+[lints.rust]
+# Only the Wasm ABI below needs exported symbol names.
+unsafe_code = "deny"

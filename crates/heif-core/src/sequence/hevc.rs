@@ -24,12 +24,17 @@ impl<'a> HeicTrack<'a> {
     /// primary. Require a sequence brand and self-contained HEVC samples.
     /// Composition offsets are applied before edits. Samples remain in decode order.
     pub fn parse(file: &'a [u8]) -> Result<Self> {
+        Self::parse_with_limits(file, super::SequenceLimits::default())
+    }
+
+    /// As [Self::parse], bounding the sample tables before expanding them.
+    pub fn parse_with_limits(file: &'a [u8], limits: super::SequenceLimits) -> Result<Self> {
         let ftyp = FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         let sequence = |b: [u8; 4]| matches!(&b, b"msf1" | b"hevc" | b"hevx");
         if !sequence(ftyp.major_brand) && !ftyp.compatible_brands().any(sequence) {
             return Err(Error::Unsupported("HEIC sequence brand"));
         }
-        tracks::select(&SequenceMovie::parse(file)?, None)
+        tracks::select(&SequenceMovie::parse_with_limits(file, limits)?, None)
     }
 
     /// Select by track ID, or zero for the first main visual track. Also
@@ -65,16 +70,20 @@ impl<'a> HeicTrack<'a> {
     }
 }
 
+fn nal_type(unit: &[u8]) -> Result<u8> {
+    if unit.len() < 2 || unit[0] & 0x80 != 0 || unit[1] & 7 == 0 {
+        return Err(Error::Invalid("HEVC NAL header"));
+    }
+    Ok(unit[0] >> 1)
+}
+
 impl<'a> HevcEntry<'a> {
     /// Count the first slices of coded pictures in all HEVC layers.
     /// Non-VCL NAL units do not contribute to the picture budget.
     pub fn picture_count(packet: &[u8], nal_length_size: usize) -> Result<usize> {
         let mut count = 0;
         crate::nal::scan(packet, nal_length_size, |unit| {
-            if unit.len() < 2 || unit[0] & 0x80 != 0 || unit[1] & 7 == 0 {
-                return Err(Error::Invalid("HEVC NAL header"));
-            }
-            if unit[0] >> 1 <= 31 && unit.get(2).ok_or(Error::Truncated)? & 0x80 != 0 {
+            if nal_type(unit)? <= 31 && unit.get(2).ok_or(Error::Truncated)? & 0x80 != 0 {
                 count += 1;
             }
             Ok(())
@@ -82,21 +91,44 @@ impl<'a> HevcEntry<'a> {
         Ok(count)
     }
 
+    /// Classify one single-layer `hvc1` access unit from its slice NAL headers.
+    /// BLA, IDR and CRA are IRAP pictures. This checks framing and slice
+    /// boundaries, not the slice payload or dependencies of leading pictures.
+    pub fn is_irap(&self, packet: &[u8]) -> Result<bool> {
+        let mut picture = None;
+        crate::nal::scan(packet, self.nal_length_size, |unit| {
+            let kind = nal_type(unit)?;
+            if unit[0] & 1 != 0 || unit[1] > 7 {
+                return Err(Error::Unsupported("multilayer HEVC"));
+            }
+            let first_byte = unit.get(2).ok_or(Error::Truncated)?;
+            match kind {
+                0..=9 | 16..=21 => {
+                    let first_slice = first_byte & 0x80 != 0;
+                    if first_slice != picture.is_none()
+                        || picture.is_some_and(|p| p != (kind, unit[1]))
+                        || (kind >= 16 && unit[1] != 1)
+                    {
+                        return Err(Error::Invalid("HEVC picture boundary"));
+                    }
+                    picture = Some((kind, unit[1]));
+                }
+                32..=34 => return Err(Error::Unsupported("in-band hvc1 parameter sets")),
+                35..=40 => (),
+                _ => return Err(Error::Unsupported("reserved HEVC NAL type")),
+            }
+            Ok(())
+        })?;
+        Ok(picture.ok_or(Error::Missing("HEVC slice"))?.0 >= 16)
+    }
+
     /// Parameter sets and optional SEI, in record order, without length prefixes.
     pub fn config_nals(&self) -> &[&'a [u8]] {
         &self.nals
     }
-}
 
-impl<'a> SampleEntry<'a> for HevcEntry<'a> {
-    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
-        if &kind != b"hvc1" {
-            return Err(Error::Unsupported("sample description type"));
-        }
-        if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
-            return Err(Error::Unsupported("interlaced HEVC track"));
-        }
-        let config = required(boxes, b"hvcC")?;
+    /// Read the payload of an `hvcC` property or sample entry child box.
+    pub fn parse(config: &'a [u8]) -> Result<Self> {
         if config.len() > MAX_PACKET {
             return Err(Error::Limit);
         }
@@ -140,6 +172,18 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
             nals,
             independent: Vec::new(),
         })
+    }
+}
+
+impl<'a> SampleEntry<'a> for HevcEntry<'a> {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"hvc1" {
+            return Err(Error::Unsupported("sample description type"));
+        }
+        if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
+            return Err(Error::Unsupported("interlaced HEVC track"));
+        }
+        Self::parse(required(boxes, b"hvcC")?)
     }
 
     fn index_dependencies(&mut self, table: &[u8], count: usize) {

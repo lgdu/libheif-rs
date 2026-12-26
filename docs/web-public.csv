@@ -1,0 +1,107 @@
+source,path,category,status,reason,codec,coded_width,coded_height,width,height,depth,chroma,crop,segments,chunks,keys,duration_us
+libheif,examples/example.heic,still,demuxed,,hvc1.1.6.L120.90,1280,854,1280,854,8,420,0,1,1,1,0
+libheif,tests/data/clap_cropped.heic,still,unsupported-container,unsupported non-integral or shifted HEVC crop,,,,,,,,,,,,
+libheif,tests/data/conformance_window_padding.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+libheif,tests/data/rainbow-451x461.heic,still,demuxed,,hvc1.3.E.L63,452,462,451,461,8,420,1,1,1,1,0
+libheif,tests/data/with-alpha-512x512.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+heic.fyi,alpha-transparency.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+heic.fyi,av1-image.avif,avif,unsupported-container,unsupported WebCodecs primary item type,,,,,,,,,,,,
+heic.fyi,basic-8bit-srgb.heic,still,demuxed,,hvc1.3.E.L120,1600,1200,1600,1200,8,420,0,1,1,1,0
+heic.fyi,broken-ftyp.heic,damaged,unsupported-container,unsupported HEIC brand,,,,,,,,,,,,
+heic.fyi,broken-truncated.heic,damaged,invalid,truncated box or extent,,,,,,,,,,,,
+heic.fyi,camera-style-10bit-422.hif,still,demuxed,,hvc1.4.10.L120,1600,1200,1600,1200,10,422,0,1,1,1,0
+heic.fyi,chroma-420.heic,still,demuxed,,hvc1.3.E.L120,1280,960,1280,960,8,420,0,1,1,1,0
+heic.fyi,chroma-444.heic,still,demuxed,,hvc1.4.10.L120,1280,960,1280,960,8,444,0,1,1,1,0
+heic.fyi,depth-map.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+heic.fyi,display-p3-10bit.heic,still,demuxed,,hvc1.4.10.L120,1600,1200,1600,1200,10,420,0,1,1,1,0
+heic.fyi,exif-gps-date.heic,still,demuxed,,hvc1.3.E.L120,1600,1200,1600,1200,8,420,0,1,1,1,0
+heic.fyi,generic-mif1-brand.heif,still,demuxed,,hvc1.3.E.L120,1600,1200,1600,1200,8,420,0,1,1,1,0
+heic.fyi,greyscale-monochrome.heic,still,demuxed,,hvc1.4.10.L120,1600,1200,1600,1200,8,400,0,1,1,1,0
+heic.fyi,grid-12mp-512px-tiles.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic.fyi,hdr-pq-10bit-bt2020.heic,still,demuxed,,hvc1.4.10.L120,1600,1200,1600,1200,10,420,0,1,1,1,0
+heic.fyi,heic-with-jpg-extension.jpg,still,demuxed,,hvc1.3.E.L120,1600,1200,1600,1200,8,420,0,1,1,1,0
+heic.fyi,image-sequence.heics,sequence,demuxed,,hvc1.1.6.L90.90,640,480,640,480,8,420,0,1,24,1,2000000
+heic.fyi,jpeg-with-heic-extension.heic,jpeg,invalid,invalid file type,,,,,,,,,,,,
+heic.fyi,large-48mp-grid.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic.fyi,multi-image-burst.heic,still,demuxed,,hvc1.3.E.L120,1280,960,1280,960,8,420,0,1,1,1,0
+heic.fyi,orientation-1.heic,still,demuxed,,hvc1.3.E.L93,1200,800,1200,800,8,420,0,1,1,1,0
+heic.fyi,orientation-2.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-3.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-4.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-5.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-6.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-7.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,orientation-8.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic.fyi,thumbnail-embedded.heic,still,demuxed,,hvc1.3.E.L120,1600,1200,1600,1200,8,420,0,1,1,1,0
+heic-rs,tests/fixtures/checker-1024.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic-rs,tests/fixtures/checker-64.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic-rs,tests/fixtures/encode/x265-lossless-444-alpha.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+heic-rs,tests/fixtures/encode/x265-lossless-444-odd.heic,still,demuxed,,hvc1.4.10.L255.9E.38,64,64,17,13,8,444,1,1,1,1,0
+heic-rs,tests/fixtures/encode/x265-lossless-444.heic,still,demuxed,,hvc1.4.10.L255.9E.38,64,64,64,48,8,444,1,1,1,1,0
+heic-rs,tests/fixtures/flat-64.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic-rs,tests/fixtures/flat-white-16.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic-rs,tests/fixtures/full-range-no-colr.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic-rs,tests/fixtures/gradient-512.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic-rs,tests/fixtures/grid-422-10bit.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic-rs,tests/fixtures/photo-2048.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic-rs,tests/fixtures/rgb-strips-96.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+heic-rs,tests/fixtures/rotated-90.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+heic-rs,tests/fixtures/three-images.heic,still,demuxed,,hvc1.3.E.L30,64,64,64,48,8,420,1,1,1,1,0
+heic-rs,tests/fixtures/with-exif.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/LA_8__128x128.heif,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+pillow-heif,tests/images/heif/LA_8__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/L_10__128x128.heif,still,demuxed,,hvc1.4.10.L255,128,128,128,128,10,400,0,1,1,1,0
+pillow-heif,tests/images/heif/L_10__29x100.heif,still,demuxed,,hvc1.4.10.L255,64,100,29,100,10,400,1,1,1,1,0
+pillow-heif,tests/images/heif/L_12__128x128.heif,still,demuxed,,hvc1.4.10.L255,128,128,128,128,12,400,0,1,1,1,0
+pillow-heif,tests/images/heif/L_12__29x100.heif,still,demuxed,,hvc1.4.10.L255,64,100,29,100,12,400,1,1,1,1,0
+pillow-heif,tests/images/heif/L_8__128x128.heif,still,demuxed,,hvc1.4.10.L255,128,128,128,128,8,400,0,1,1,1,0
+pillow-heif,tests/images/heif/L_8__29x100.heif,still,demuxed,,hvc1.4.10.L255,64,100,29,100,8,400,1,1,1,1,0
+pillow-heif,tests/images/heif/RGBA_10__128x128.heif,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGBA_10__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGBA_12__128x128.heif,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGBA_12__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGBA_8__128x128.heif,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGBA_8__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGB_10__128x128.heif,still,demuxed,,hvc1.4.10.L255,128,128,128,128,10,420,0,1,1,1,0
+pillow-heif,tests/images/heif/RGB_10__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGB_12__128x128.heif,still,demuxed,,hvc1.4.10.L255,128,128,128,128,12,420,0,1,1,1,0
+pillow-heif,tests/images/heif/RGB_12__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif/RGB_8__128x128.heif,still,demuxed,,hvc1.3.E.L255,128,128,128,128,8,420,0,1,1,1,0
+pillow-heif,tests/images/heif/RGB_8__29x100.heif,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+pillow-heif,tests/images/heif_other/RGB_8_chroma444.heif,still,demuxed,,hvc1.4.10.L255,64,100,29,100,8,444,1,1,1,1,0
+pillow-heif,tests/images/heif_other/stereo_pair.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+pillow-heif,tests/images/heif_special/aspect_mismatch_thumbnail.heic,still,demuxed,,hvc1.3.E.L30,128,128,128,128,8,420,0,1,1,1,0
+pillow-heif,tests/images/heif_special/crop_mismatch_thumbnail.heic,still,unsupported-container,unsupported non-integral or shifted HEVC crop,,,,,,,,,,,,
+pillow-heif,tests/images/heif_special/entity_groups.heic,still,demuxed,,hvc1.3.E.L30,64,64,64,64,8,420,0,1,1,1,0
+pillow-heif,tests/images/heif_special/profile_mismatch_thumbnail.heic,still,demuxed,,hvc1.3.E.L30,64,64,64,64,8,420,0,1,1,1,0
+pillow-heif,tests/images/heif_special/transform_mismatch_thumbnail.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+h265,heic/testdata/alpha.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+h265,heic/testdata/basic.heic,still,demuxed,,hvc1.3.E.L60,320,240,320,240,8,420,0,1,1,1,0
+h265,heic/testdata/chroma422.heic,still,demuxed,,hvc1.4.10.L60,320,240,320,240,8,422,0,1,1,1,0
+h265,heic/testdata/chroma444.heic,still,demuxed,,hvc1.4.10.L60,320,240,320,240,8,444,0,1,1,1,0
+h265,heic/testdata/grid_alpha.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+h265,heic/testdata/lossless.heic,still,demuxed,,hvc1.4.10.L255,320,240,320,240,8,444,0,1,1,1,0
+h265,heic/testdata/thumb.heic,still,demuxed,,hvc1.3.E.L60,320,240,320,240,8,420,0,1,1,1,0
+imazen,testdata/features/alpha.heic,still,unsupported-container,unsupported HEVC auxiliary image,,,,,,,,,,,,
+imazen,testdata/features/bt2020pq.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/bt709.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/depth10.heic,still,demuxed,,hvc1.4.10.L30,64,64,64,64,10,420,0,1,1,1,0
+imazen,testdata/features/exif.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/grid.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/iden_depth2.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/iden_depth4.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/iden_rot90.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/imir_h.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+imazen,testdata/features/imir_v.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+imazen,testdata/features/iovl.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/iovl_large.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/iovl_negoff.heic,still,unsupported-container,unsupported dependent primary item,,,,,,,,,,,,
+imazen,testdata/features/irot270.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+imazen,testdata/features/irot90.heic,still,unsupported-container,unsupported HEVC orientation or pixel aspect ratio,,,,,,,,,,,,
+imazen,testdata/features/lossless.heic,still,demuxed,,hvc1.4.10.L255,64,64,48,48,10,444,1,1,1,1,0
+imazen,testdata/features/mono.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,400,1,1,1,1,0
+imazen,testdata/features/single.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/thumb.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/xmp.heic,still,demuxed,,hvc1.4.10.L30,64,64,48,48,10,420,1,1,1,1,0
+imazen,testdata/features/yuv422.heic,still,demuxed,,hvc1.4.10.L30,80,64,80,56,8,422,1,1,1,1,0
+imazen,testdata/features/yuv422_10bit.heic,still,demuxed,,hvc1.4.10.L30,80,64,80,56,10,422,1,1,1,1,0

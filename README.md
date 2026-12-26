@@ -1150,6 +1150,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
 
+[P11.8 浏览器 HEIC 解码](docs/webcodecs.zh-CN.md)通过 WebAssembly 解析主图和动画。Firefox 153 开启 H.265 后，三种加速偏好各解出 56 帧。[公开集](docs/web-public.csv)有 48 份能解封装，[实际出帧](docs/web-playback.csv)的 39 份静图与上游插件 JS 输出一致，动画完整输出 24 帧。另有 8 份单色图通过查询后解码失败。本机默认 Firefox 和 Chromium 不支持 HEVC。
+
 [P11.7 可选编码器](docs/alt-encoders.zh-CN.md)接入 AVIF 的 rav1e、SVT-AV1 和 HEIC 的 Kvazaar。[122 份文件](docs/alt-interop.csv)双向互读，698 帧的原生像素与时长一致，1,280 次跳转通过。另列[画质和大小](docs/alt-encoding.csv)与[无损请求](docs/alt-lossless.csv)差异。
 
 [P11.6 VVC](docs/vvc.zh-CN.md)接入 vvdec、FFmpeg 解码与 VVenC、uvg266 编码。[86 组互读](docs/vvc-interop.csv)覆盖 480 帧和 880 次跳转。[变速重排](docs/vvc-reorder.csv)和[无损请求](docs/vvc-lossless.csv)差异单列。[32 线程测试](docs/vvc-latency.csv)逐帧核对延迟输出和结束状态。
@@ -1162,7 +1164,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P11.2 JPEG 静图与动画](docs/jpeg.zh-CN.md)支持 libjpeg-turbo 编解码和 FFmpeg 解码。与原版核对灰度及彩色平面、帧时长、跨尺寸切换、HEVC 重排切换到 JPEG 和单包无输出上限。
 
-[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.7](docs/p11-plan.zh-CN.md)将推进 rav1e、SVT-AV1 和 Kvazaar 编码。
+[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11 清单](docs/p11-plan.zh-CN.md)的 25 个组合均已部分接入，尚未完成全部参数和平台验证。
 
 [序列配置与原版测试](docs/sequence-options.zh-CN.md)覆盖 v1–v3 的 8 个字段。30 组版本复制与原版一致。156 份常规文件的两端读取结果一致，写入端在有限范围、最近邻下采样和部分 HEIC 同步点上有差异。另测的 6 份 HEIC 重排变帧率文件单独列出。
 
