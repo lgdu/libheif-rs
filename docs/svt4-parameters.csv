@@ -1,0 +1,11 @@
+encoder,name,type,has_default,initial,minimum,maximum,choices
+svt,speed,integer,1,12,0,13,
+svt,threads,integer,1,4,1,16,
+svt,tile-rows,integer,1,4,,,1 2 4 8 16 32 64
+svt,tile-cols,integer,1,4,,,1 2 4 8 16 32 64
+svt,quality,integer,1,50,0,100,
+svt,lossless,boolean,1,0,,,
+svt,qp,integer,0,!unsupported,0,63,
+svt,min-q,integer,1,0,0,63,
+svt,max-q,integer,1,63,0,63,
+svt,tune,string,1,psnr,,,vq psnr ssim iq ms-ssim

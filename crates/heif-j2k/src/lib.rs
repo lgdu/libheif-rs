@@ -3,9 +3,11 @@
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
 mod native;
+mod parameters;
 pub use native::{
     DecodeLimits, decode_native_with_backend, decode_planar_with_limits, encode_native,
 };
+pub use parameters::J2kParameters;
 
 pub use heif_core::{
     DecoderBackend, DecoderInfo, Jpeg2000Track, SequencePlays, jpeg2000::Codestream,
@@ -414,10 +416,7 @@ impl Encoder<'_> {
                 (opt.bw, opt.bh) = (o.block.0.into(), o.block.1.into());
                 opt.tlm = o.tlm.into();
                 opt.parts = o.tile_parts as u32;
-                if !opt.bw.is_power_of_two()
-                    || !opt.bh.is_power_of_two()
-                    || opt.bw.min(opt.bh) < 4
-                    || opt.bw * opt.bh > 4096
+                if !parameters::valid_block(opt.bw, opt.bh)
                     || opt.tw.min(opt.th) == 0
                     || opt.tw.max(opt.th) > 1 << 20
                     || opt.levels > 32

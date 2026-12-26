@@ -215,10 +215,18 @@ mod optional {
     fn reject_unsupported_modes_and_invalid_input_before_submission() {
         for backend in enabled() {
             let mut picture = image(64, 64, Format::I420, 75);
-            assert!(matches!(
-                encode_planar_with_backend(&picture, EncodeMode::Lossless, 1, backend.into()),
-                Err(EncodeError::Invalid(_))
-            ));
+            let lossless =
+                encode_planar_with_backend(&picture, EncodeMode::Lossless, 1, backend.into());
+            if heif_avif::Av1EncoderParameters::new(backend)
+                .unwrap()
+                .supports_lossless()
+            {
+                assert!(
+                    heif_avif::decode_planar(&lossless.unwrap()).unwrap().bytes == picture.bytes
+                );
+            } else {
+                assert!(matches!(lossless, Err(EncodeError::Invalid(_))));
+            }
             let invalid = EncoderChoice {
                 backend,
                 speed: Some(255),

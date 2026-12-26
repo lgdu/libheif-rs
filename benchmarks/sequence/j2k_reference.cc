@@ -21,30 +21,45 @@ auto hold(T* ptr, D release) {
   return std::unique_ptr<T, D>(ptr, release);
 }
 constexpr std::array channels = {heif_channel_Y, heif_channel_Cb, heif_channel_Cr};
-void encode(heif_context* ctx, char** args) {
+void encode(heif_context* ctx, int argc, char** args) {
   const bool single = std::string(args[2]) == "single";
   const bool movie = single || std::string(args[2]) == "movie";
   const std::string codec = args[3];
   const bool ht = codec == "ht" || codec.rfind("ht-", 0) == 0;
   const int width = std::stoi(args[4]), height = std::stoi(args[5]), id = std::stoi(args[6]),
             depth = std::stoi(args[7]);
-  const bool lossless = std::string(args[8]) == "lossless";
+  const std::string mode = args[8];
+  const bool lossless = mode == "lossless";
   std::ifstream in("raw", std::ios::binary);
   heif_encoder* e = nullptr;
   check(heif_context_get_encoder_for_format(
       ctx, ht ? heif_compression_HTJ2K : heif_compression_JPEG2000, &e));
   auto encoder = hold(e, heif_encoder_release);
-  if (std::string(args[8]) != "default") {
+  if (mode != "default" && mode != "parameters") {
     check(heif_encoder_set_lossless(e, lossless));
     if (!ht && !lossless) check(heif_encoder_set_lossy_quality(e, 70));
   }
   if (codec.rfind("ht-", 0) == 0)
     check(heif_encoder_set_parameter_integer(e, "num_decompositions", std::stoi(codec.substr(3))));
-  if (id)
+  if (id && mode != "parameters")
     check(heif_encoder_set_parameter_string(e, "chroma",
                                             id == 1   ? "420"
                                             : id == 2 ? "422"
                                                       : "444"));
+  // Parameter probes can start from the actual plugin defaults. Keep the
+  // dedicated setters distinct from named parameters in the generic API.
+  bool preferred = false;
+  for (int i = 10; i < argc; i += 2) {
+    const std::string key = args[i];
+    if (key == "--preferred-chroma")
+      preferred = std::stoi(args[i + 1]) != 0;
+    else if (key == "--quality")
+      check(heif_encoder_set_lossy_quality(e, std::stoi(args[i + 1])));
+    else if (key == "--lossless")
+      check(heif_encoder_set_lossless(e, std::stoi(args[i + 1])));
+    else
+      check(heif_encoder_set_parameter(e, args[i], args[i + 1]));
+  }
   auto opts = hold(heif_sequence_encoding_options_alloc(), heif_sequence_encoding_options_release);
   opts->gop_structure = heif_sequence_gop_structure_intra_only;
   heif_track* t = nullptr;
@@ -77,7 +92,13 @@ void encode(heif_context* ctx, char** args) {
       if (!in) throw std::runtime_error("short source");
     }
     if (!movie) {
-      check(heif_context_encode_image(ctx, pic, e, nullptr, nullptr));
+      if (preferred) {
+        auto settings = hold(heif_encoding_options_alloc(), heif_encoding_options_free);
+        settings->color_conversion_options.only_use_preferred_chroma_algorithm = true;
+        check(heif_context_encode_image(ctx, pic, e, settings.get(), nullptr));
+      } else {
+        check(heif_context_encode_image(ctx, pic, e, nullptr, nullptr));
+      }
       break;
     }
     heif_image_set_duration(pic, duration);
@@ -146,8 +167,8 @@ void decode(heif_context* ctx, char** args) {
 int main(int argc, char** argv) try {
   check(heif_init(nullptr));
   auto ctx = hold(heif_context_alloc(), heif_context_free);
-  if (argc == 10 && std::string(argv[1]) == "encode")
-    encode(ctx.get(), argv);
+  if (argc >= 10 && argc % 2 == 0 && std::string(argv[1]) == "encode")
+    encode(ctx.get(), argc, argv);
   else if (argc == 6 && std::string(argv[1]) == "decode")
     decode(ctx.get(), argv);
   else if (argc == 1) {

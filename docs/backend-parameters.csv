@@ -1,0 +1,39 @@
+encoder,name,type,has_default,initial,minimum,maximum,choices
+jpeg,quality,integer,1,50,0,100,
+openjpeg,chroma,string,0,undefined,,,420 422 444
+openjph,lossless,boolean,1,0,,,
+openjph,chroma,string,1,444,,,420 422 444
+openjph,num_decompositions,integer,1,5,0,32,
+openjph,progression_order,string,1,RPCL,,,LRCP RLCP RPCL PCRL CPRL
+openjph,codestream_comment,string,0,,,,
+openjph,tile_size,string,1,"0,0",,,
+openjph,block_dimensions,string,1,"64,64",,,
+x264,quality,integer,1,50,0,100,
+x264,lossless,boolean,1,0,,,
+x264,preset,string,1,slow,,,ultrafast superfast veryfast faster fast medium slow slower veryslow placebo
+x264,tune,string,1,ssim,,,psnr ssim grain fastdecode
+x264,tu-intra-depth,integer,1,2,1,4,
+x264,complexity,integer,0,0,0,100,
+x264,chroma,string,1,420,,,420 422 444
+vvenc,quality,integer,1,50,0,100,
+vvenc,lossless,boolean,1,0,,,
+uvg266,quality,integer,1,50,0,100,
+uvg266,lossless,boolean,1,0,,,
+rav1e,speed,integer,1,8,0,10,
+rav1e,threads,integer,1,4,1,16,
+rav1e,tile-rows,integer,1,4,,,1 2 4 8 16 32 64
+rav1e,tile-cols,integer,1,4,,,1 2 4 8 16 32 64
+rav1e,chroma,string,1,420,,,420 422 444
+rav1e,min-q,integer,1,0,0,255,
+svt,speed,integer,1,12,0,13,
+svt,threads,integer,1,4,1,16,
+svt,tile-rows,integer,1,4,,,1 2 4 8 16 32 64
+svt,tile-cols,integer,1,4,,,1 2 4 8 16 32 64
+svt,quality,integer,1,50,0,100,
+svt,qp,integer,0,!unsupported,0,63,
+svt,min-q,integer,1,0,0,63,
+svt,max-q,integer,1,63,0,63,
+svt,tune,string,1,psnr,,,vq psnr ssim
+kvazaar,quality,integer,1,50,0,100,
+kvazaar,lossless,boolean,1,0,,,
+uncompressed,interleave,string,1,!unsupported,,,

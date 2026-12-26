@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
@@ -182,10 +183,15 @@ extern "C" int heif_rs_avc_decode(Decoder* d, const uint8_t* data, int len,
 #ifdef HEIF_X264
 namespace {
 using namespace x264_api;
+struct Parameter {
+  const char *name, *value;
+};
 struct Config {
   int w, h, depth, chroma, full, primaries, transfer, matrix;
   int quality, lossless, keyint, bframes, fps_num, fps_den, still, b_subpartitions;
   const char *preset, *tune;
+  const Parameter* parameters;
+  size_t count;
 };
 struct Encoder {
   x264_t* ctx = nullptr;
@@ -194,7 +200,7 @@ struct Encoder {
     if (ctx) x264_encoder_close(ctx);
     x264_param_cleanup(&p);
   }
-  bool open(const Config& c) {
+  bool open(const Config& c, int& bad_option) {
     if (x264_param_default_preset(&p, c.preset, c.tune)) return false;
     p.i_bitdepth = c.depth;
     // Match the upstream plugin's tool restrictions before setting chroma.
@@ -215,31 +221,60 @@ struct Encoder {
     }
     const int formats[] = {X264_CSP_I400, X264_CSP_I420, X264_CSP_I422, X264_CSP_I444};
     p.i_csp = formats[c.chroma] | (c.depth == 10 ? X264_CSP_HIGH_DEPTH : 0);
-    p.i_width = c.w;
-    p.i_height = c.h;
-    p.b_annexb = 0;
     p.b_repeat_headers = 1;
-    p.i_log_level = X264_LOG_NONE;
     p.vui.b_fullrange = c.full;
     p.vui.i_colorprim = c.primaries;
     p.vui.i_transfer = c.transfer;
     p.vui.i_colmatrix = c.matrix;
     x264_param_parse(&p, "aq-mode", "1");
     x264_param_parse(&p, "psy-rd", "1.0");
-    p.rc.f_rf_constant = float(100 - c.quality) / 2;
-    if (c.lossless) {
-      p.rc.i_rc_method = X264_RC_CQP;
-      p.rc.i_qp_constant = 0;
+    if (!c.count) {
+      // The original Rust convenience API guarantees actual lossless mode.
+      p.rc.f_rf_constant = float(100 - c.quality) / 2;
+      if (c.lossless) {
+        p.rc.i_rc_method = X264_RC_CQP;
+        p.rc.i_qp_constant = 0;
+      }
     }
+    for (size_t i = 0; i < c.count; ++i) {
+      const auto& setting = c.parameters[i];
+      const char* key = setting.name;
+      if (!std::strncmp(key, "x264:", 5)) {
+        if (x264_param_parse(&p, key + 5, setting.value) < 0) {
+          bad_option = 1;
+          return false;
+        }
+      } else {
+        // libheif normalizes these to validated decimal integers. The
+        // advertised tu-intra-depth has no x264 encoder operation.
+        const int value = std::atoi(setting.value);
+        if (!std::strcmp(key, "quality")) p.rc.f_rf_constant = float(100 - value) / 2;
+        if (!std::strcmp(key, "lossless") && value) p.rc.i_qp_constant = 0;
+        if (!std::strcmp(key, "complexity") && value >= 60) {
+          // Match the plugin's best-effort attempts, including on builds
+          // where neither of these options is available.
+          x264_param_parse(&p, "rd-refine", "1");
+          x264_param_parse(&p, "rd", "6");
+        }
+      }
+    }
+    // User settings must not change the layout of the borrowed planes.
+    if (p.i_bitdepth != c.depth ||
+        p.i_csp != (formats[c.chroma] | (c.depth == 10 ? X264_CSP_HIGH_DEPTH : 0)))
+      return false;
+    p.i_width = c.w;
+    p.i_height = c.h;
+    p.b_annexb = 0;
+    p.i_log_level = X264_LOG_NONE;
     ctx = x264_encoder_open(&p);
     return ctx != nullptr;
   }
 };
 }  // namespace
 
-extern "C" Encoder* heif_rs_avc_encoder(const Config* c) {
+extern "C" Encoder* heif_rs_avc_encoder(const Config* c, int* bad_option) {
   auto* e = new (std::nothrow) Encoder;
-  if (e && e->open(*c)) return e;
+  if (e && e->open(*c, *bad_option)) return e;
   delete e;
   return nullptr;
 }

@@ -3,6 +3,9 @@ use super::*;
 use heif_core::{SequenceConfig, SequenceWriter, SingleImage, avc};
 use std::ffi::CString;
 
+mod parameters;
+pub use parameters::X264Parameters;
+
 /// x264 options for a single sample description. Per-frame display durations
 /// are signalled in the container independently of the nominal encoder FPS.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +43,12 @@ impl Default for EncoderOptions {
 }
 
 #[repr(C)]
+struct Parameter {
+    name: *const c_char,
+    value: *const c_char,
+}
+
+#[repr(C)]
 struct Config {
     w: c_int,
     h: c_int,
@@ -59,10 +68,12 @@ struct Config {
     b_subpartitions: c_int,
     preset: *const c_char,
     tune: *const c_char,
+    parameters: *const Parameter,
+    count: usize,
 }
 
 unsafe extern "C" {
-    fn heif_rs_avc_encoder(c: &Config) -> *mut c_void;
+    fn heif_rs_avc_encoder(c: &Config, bad_option: &mut c_int) -> *mut c_void;
     fn heif_rs_avc_free(e: *mut c_void);
     fn heif_rs_avc_encode(
         e: *mut c_void,
@@ -92,20 +103,8 @@ impl EncoderOptions {
             || [self.keyint, self.fps_num, self.fps_den]
                 .iter()
                 .any(|&i| i == 0 || i > i32::MAX as u32)
-            || !matches!(
-                self.preset,
-                "ultrafast"
-                    | "superfast"
-                    | "veryfast"
-                    | "faster"
-                    | "fast"
-                    | "medium"
-                    | "slow"
-                    | "slower"
-                    | "veryslow"
-                    | "placebo"
-            )
-            || !matches!(self.tune, "psnr" | "ssim" | "grain" | "fastdecode")
+            || !parameters::PRESETS.contains(&self.preset)
+            || !parameters::TUNES.contains(&self.tune)
         {
             return Err(Error::Invalid("x264 options"));
         }
@@ -120,7 +119,12 @@ struct Sample {
 }
 
 impl Encoder {
-    fn new(image: &PlanarImage, options: EncoderOptions, still: bool) -> Result<Self> {
+    fn new(
+        image: &PlanarImage,
+        options: EncoderOptions,
+        still: bool,
+        parameters: Option<&X264Parameters>,
+    ) -> Result<Self> {
         options.validate()?;
         let f = image.format;
         let c = image.source_color;
@@ -143,6 +147,7 @@ impl Encoder {
         }
         let preset = CString::new(options.preset).map_err(|_| Error::Invalid("preset"))?;
         let tune = CString::new(options.tune).map_err(|_| Error::Invalid("tune"))?;
+        let entries = parameters.map(X264Parameters::native).unwrap_or_default();
         let cfg = Config {
             w: w as c_int,
             h: h as c_int,
@@ -162,10 +167,16 @@ impl Encoder {
             b_subpartitions: options.b_subpartitions.into(),
             preset: preset.as_ptr(),
             tune: tune.as_ptr(),
+            parameters: entries.as_ptr(),
+            count: entries.len(),
         };
-        // SAFETY: bounded scalar options and both strings are live through
-        // initialization. x264 retains no pointers into them.
-        let raw = unsafe { heif_rs_avc_encoder(&cfg) };
+        let mut bad_option = 0;
+        // SAFETY: all parameter strings and entries are live through
+        // initialization. x264_param_parse copies retained strings.
+        let raw = unsafe { heif_rs_avc_encoder(&cfg, &mut bad_option) };
+        if bad_option != 0 {
+            return Err(Error::Unsupported("x264 parameter"));
+        }
         Ok(Self {
             ptr: NonNull::new(raw).ok_or(Error::Encode)?,
             format: f,
@@ -279,11 +290,19 @@ fn pad(image: &PlanarImage) -> Result<Option<PlanarImage>> {
 /// Encode a progressive AVC primary item. For odd or small images, store
 /// edge padding in the coded picture and the original bounds in clap.
 pub fn encode_planar(image: &PlanarImage, options: EncoderOptions) -> Result<Vec<u8>> {
+    encode_still(image, options, None)
+}
+
+fn encode_still(
+    image: &PlanarImage,
+    options: EncoderOptions,
+    parameters: Option<&X264Parameters>,
+) -> Result<Vec<u8>> {
     image.validate()?;
     let (width, height) = (image.width, image.height);
     let padded = pad(image)?;
     let image = padded.as_ref().unwrap_or(image);
-    let mut encoder = Encoder::new(image, options, true)?;
+    let mut encoder = Encoder::new(image, options, true, parameters)?;
     let frame = match encoder.step(Some(image), 0)? {
         Some(frame) => frame,
         None => encoder.step(None, 0)?.ok_or(Error::Encode)?,
@@ -307,6 +326,7 @@ pub struct SequenceEncoder {
     color: Nclx,
     options: EncoderOptions,
     encoder: Option<Encoder>,
+    parameters: Option<X264Parameters>,
     durations: Vec<u32>,
     emitted: usize,
     failed: bool,
@@ -327,6 +347,7 @@ impl SequenceEncoder {
             color,
             options,
             encoder: None,
+            parameters: None,
             durations: vec![],
             emitted: 0,
             failed: false,
@@ -343,6 +364,11 @@ impl SequenceEncoder {
         if self.failed {
             return Err(Error::Encode);
         }
+        let converted = match &self.parameters {
+            Some(p) => p.convert(image)?,
+            None => None,
+        };
+        let image = converted.as_ref().unwrap_or(image);
         if (image.width, image.height) != self.size
             || image.source_color != self.color
             || duration == 0
@@ -362,9 +388,12 @@ impl SequenceEncoder {
             .map_err(|_| ItemError::Limit)?;
         let encoder = match &mut self.encoder {
             Some(e) => e,
-            None => self
-                .encoder
-                .insert(Encoder::new(image, self.options, false)?),
+            None => self.encoder.insert(Encoder::new(
+                image,
+                self.options,
+                false,
+                self.parameters.as_ref(),
+            )?),
         };
         self.failed = true;
         let index = self.durations.len();

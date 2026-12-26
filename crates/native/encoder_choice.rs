@@ -39,8 +39,45 @@ impl From<EncoderBackend> for EncoderChoice {
     }
 }
 
+/// Private snapshot preserves the public two-field EncoderChoice API.
+#[derive(Clone, Copy, Default)]
+pub(super) struct EncoderSettings {
+    pub(super) choice: EncoderChoice,
+    #[cfg(heif_av1)]
+    pub(super) parameters: Option<crate::Av1EncoderParameters>,
+}
+
+impl From<EncoderChoice> for EncoderSettings {
+    fn from(choice: EncoderChoice) -> Self {
+        Self {
+            choice,
+            #[cfg(heif_av1)]
+            parameters: None,
+        }
+    }
+}
+
+#[cfg(heif_av1)]
+impl From<crate::Av1EncoderParameters> for EncoderSettings {
+    fn from(options: crate::Av1EncoderParameters) -> Self {
+        Self {
+            choice: options.choice(),
+            parameters: Some(options),
+        }
+    }
+}
+
 struct Api {
+    #[cfg(not(heif_av1))]
     open: unsafe extern "C" fn(&Config, &mut Packet, i32, i32) -> *mut c_void,
+    #[cfg(heif_av1)]
+    open: unsafe extern "C" fn(
+        &Config,
+        &mut Packet,
+        i32,
+        i32,
+        *const crate::parameters::Native,
+    ) -> *mut c_void,
     push: Push,
     close: Close,
     version: unsafe extern "C" fn() -> *const c_char,
@@ -57,7 +94,13 @@ macro_rules! plugin {
         {
             unsafe extern "C" {
                 #[link_name = concat!("heif_rs_", $name, "_open")]
-                fn start(c: &Config, h: &mut Packet, still: i32, speed: i32) -> *mut c_void;
+                fn start(
+                    c: &Config,
+                    h: &mut Packet,
+                    still: i32,
+                    speed: i32,
+                    #[cfg(heif_av1)] options: *const crate::parameters::Native,
+                ) -> *mut c_void;
                 #[link_name = concat!("heif_rs_", $name, "_push")]
                 fn submit(
                     ctx: *mut c_void,
@@ -161,8 +204,10 @@ impl EncoderChoice {
         }
         #[cfg(heif_av1)]
         {
-            if c.lossless != 0 {
-                return Err(Invalid("lossless requires libaom"));
+            if c.lossless != 0
+                && (self.backend != EncoderBackend::Svt || crate::parameters::svt_api() < 3)
+            {
+                return Err(Invalid("lossless requires libaom or SVT-AV1 3+"));
             }
             if self.backend == EncoderBackend::Svt {
                 if c.chroma != 1 || c.depth > 10 {
@@ -205,16 +250,28 @@ impl Drop for Encoder {
 impl Encoder {
     pub(super) fn start(
         c: &Config,
-        choice: EncoderChoice,
+        settings: EncoderSettings,
         still: bool,
         headers: &mut Packet,
     ) -> Result<Self, EncodeError> {
+        let choice = settings.choice;
         choice.check_layout(c, still)?;
         let backend = choice.backend;
         if let Some(api) = backend.api() {
             // SAFETY: config is validated. The bridge copies it and borrows no Rust data.
-            let handle =
-                unsafe { (api.open)(c, headers, still.into(), choice.speed.map_or(-1, i32::from)) };
+            let handle = unsafe {
+                (api.open)(
+                    c,
+                    headers,
+                    still.into(),
+                    choice.speed.map_or(-1, i32::from),
+                    #[cfg(heif_av1)]
+                    settings
+                        .parameters
+                        .as_ref()
+                        .map_or(ptr::null(), |p| &p.native),
+                )
+            };
             return Ok(Self {
                 ptr: NonNull::new(handle).ok_or(EncodeError::BackendFailed(backend))?,
                 push: api.push,
@@ -271,7 +328,26 @@ pub fn encode_planar_with_backend(
     if choice.backend == EncoderBackend::default() {
         return super::super::encode_planar_with_threads(image, mode, threads);
     }
-    still(image, mode, threads, choice, false)
+    still(image, mode, threads, choice.into(), false)
+}
+
+#[cfg(heif_av1)]
+impl crate::Av1EncoderParameters {
+    /// Encode an opaque planar still with these plugin settings. Resample
+    /// YCbCr to the requested chroma at the original bit depth. This uses
+    /// libheif's preferred filters (bilinear upsampling and average
+    /// downsampling), including for 4:2:0 ↔ 4:2:2. The default libheif path
+    /// can instead round-trip through RGB and alter luma for that pair.
+    pub fn encode_planar(&self, image: &PlanarImage) -> Result<Vec<u8>, EncodeError> {
+        let converted = self.convert(image, SequenceProfile::default(), None)?;
+        still(
+            converted.as_ref().unwrap_or(image),
+            EncodeMode::Lossy(self.quality()),
+            self.threads(),
+            (*self).into(),
+            false,
+        )
+    }
 }
 
 /// Choose color and Alpha encoders independently. The planes may have different
@@ -312,7 +388,7 @@ pub fn encode_planar_with_alpha_backends(
             None,
         )?
     } else {
-        still(alpha, options.alpha, threads, mask, true)?
+        still(alpha, options.alpha, threads, mask.into(), true)?
     };
     heif_core::mux_alpha(&main, &aux, options.premultiplied).map_err(container)
 }
@@ -321,9 +397,10 @@ fn still(
     image: &PlanarImage,
     mode: EncodeMode,
     threads: u32,
-    choice: EncoderChoice,
+    settings: EncoderSettings,
     alpha: bool,
 ) -> Result<Vec<u8>, EncodeError> {
+    let choice = settings.choice;
     use EncodeError::{Invalid, Limit, Packet as InvalidPacket};
     if image.source_color != heif_pixels::ENCODE_COLOR && !alpha {
         return Err(Invalid("expected full-range NCLX 1/13/6"));
@@ -379,7 +456,7 @@ fn still(
         _ => Invalid("planar samples"),
     })?;
     let mut headers = Packet::EMPTY;
-    let mut enc = Encoder::start(&config, choice, true, &mut headers)?;
+    let mut enc = Encoder::start(&config, settings, true, &mut headers)?;
     #[cfg(not(heif_av1))]
     // SAFETY: open is the most recent call. Preserve its headers before submission.
     let params = unsafe { enc.bytes(&headers)? }.to_vec();
@@ -464,9 +541,12 @@ pub(super) fn av1_config(
             &mut out,
         )
     };
-    if ok == 1 {
-        Ok(out)
-    } else {
-        Err(EncodeError::Packet)
+    match ok {
+        1 => Ok(out),
+        2 => {
+            out[1] |= mux::level(data, out[1] >> 5).ok_or(EncodeError::Packet)?;
+            Ok(out)
+        }
+        _ => Err(EncodeError::Packet),
     }
 }

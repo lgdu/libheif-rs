@@ -80,8 +80,8 @@ pub struct SequenceEncoder {
     gop: HevcGopOptions,
     profile: Option<SequenceProfile>,
     handler: VisualHandler,
-    picture_encoder: EncoderChoice,
-    auxiliary_encoder: EncoderChoice,
+    picture_encoder: EncoderSettings,
+    auxiliary_encoder: EncoderSettings,
     target: Option<Format>,
     cover: Option<SequenceCover>,
     edits: Option<heif_core::SequenceEditList>,
@@ -122,8 +122,8 @@ impl SequenceEncoder {
             gop: HevcGopOptions::default(),
             profile: None,
             handler: VisualHandler::Picture,
-            picture_encoder: EncoderChoice::default(),
-            auxiliary_encoder: EncoderChoice::default(),
+            picture_encoder: EncoderSettings::default(),
+            auxiliary_encoder: EncoderSettings::default(),
             target: None,
             cover: None,
             edits: None,
@@ -146,8 +146,23 @@ impl SequenceEncoder {
         }
         picture.check(self.options.threads)?;
         auxiliary.check(self.options.threads)?;
-        self.picture_encoder = picture;
-        self.auxiliary_encoder = auxiliary;
+        self.picture_encoder = picture.into();
+        self.auxiliary_encoder = auxiliary.into();
+        Ok(())
+    }
+
+    /// Set rav1e or SVT options for the picture track before the first frame.
+    /// The plugin owns picture quality, thread count and output chroma. The
+    /// auxiliary encoder is unchanged. A later `set_backends` resets this.
+    #[cfg(heif_av1)]
+    pub fn set_picture_parameters(
+        &mut self,
+        parameters: crate::Av1EncoderParameters,
+    ) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.failed {
+            return Err(EncodeError::Invalid("encoder change after first frame"));
+        }
+        self.picture_encoder = parameters.into();
         Ok(())
     }
 
@@ -321,7 +336,8 @@ impl SequenceEncoder {
 
     /// Submit tightly packed native planes in display order. Duration must
     /// be at least one tick. Alpha is optional I400 at its own fixed depth.
-    /// No color conversion, premultiplication or implicit rescaling is applied.
+    /// A color profile or explicit encoder parameters can request chroma
+    /// conversion. No premultiplication or implicit rescaling is applied.
     pub fn push_frame(
         &mut self,
         image: &PlanarImage,
@@ -329,6 +345,22 @@ impl SequenceEncoder {
         duration: u32,
     ) -> Result<(), EncodeError> {
         self.push_frame_with_depth(image, alpha, None, duration)
+    }
+
+    fn convert_picture(&self, image: &PlanarImage) -> Result<Option<PlanarImage>, EncodeError> {
+        #[cfg(heif_av1)]
+        if let Some(p) = self.picture_encoder.parameters {
+            return p.convert(image, self.profile.unwrap_or_default(), self.target);
+        }
+        let Some(profile) = self.profile else {
+            return Ok(None);
+        };
+        profile
+            .convert(image, self.target.unwrap_or(image.format))
+            .map_err(|err| match err {
+                PixelError::Limit => EncodeError::Limit,
+                _ => EncodeError::Invalid("sequence color conversion"),
+            })
     }
 
     /// Supply an independent, lossless I400 depth plane at the image size.
@@ -352,15 +384,7 @@ impl SequenceEncoder {
         if duration == 0 {
             return Err(Invalid("frame duration"));
         }
-        let converted = if let Some(p) = self.profile {
-            p.convert(image, self.target.unwrap_or(image.format))
-                .map_err(|err| match err {
-                    PixelError::Limit => EncodeError::Limit,
-                    _ => Invalid("sequence color conversion"),
-                })?
-        } else {
-            None
-        };
+        let converted = self.convert_picture(image)?;
         let image = converted.as_ref().unwrap_or(image);
         let layout = Layout::new(image, false)?;
         let coverage = alpha.map(|a| Layout::new(a, true)).transpose()?;
@@ -372,10 +396,10 @@ impl SequenceEncoder {
             return Err(Invalid("Alpha dimensions"));
         }
         #[cfg(not(heif_av1))]
-        if self.auxiliary_encoder.backend == EncoderBackend::Kvazaar
+        if self.auxiliary_encoder.choice.backend == EncoderBackend::Kvazaar
             && usize::from(coverage.is_some())
                 + usize::from(depth_layout.is_some())
-                + usize::from(self.picture_encoder.backend == EncoderBackend::Kvazaar)
+                + usize::from(self.picture_encoder.choice.backend == EncoderBackend::Kvazaar)
                 > 1
         {
             return Err(Invalid("Kvazaar permits one active encoder"));
@@ -667,7 +691,7 @@ unsafe extern "C" {
 
 #[path = "encoder_choice.rs"]
 mod encoder_choice;
-use encoder_choice::Encoder;
+use encoder_choice::{Encoder, EncoderSettings};
 pub use encoder_choice::{
     EncoderBackend, EncoderChoice, encode_planar_with_alpha_backends, encode_planar_with_backend,
 };
@@ -709,8 +733,18 @@ impl Track {
         first_duration: u32,
         gop: HevcGopOptions,
         profile: Option<SequenceProfile>,
-        choice: EncoderChoice,
+        choice: EncoderSettings,
     ) -> Result<Self, EncodeError> {
+        #[cfg(heif_av1)]
+        let o = if let Some(p) = choice.parameters {
+            SequenceEncodingOptions {
+                color: EncodeMode::Lossy(p.quality()),
+                threads: p.threads(),
+                ..o
+            }
+        } else {
+            o
+        };
         let mode = match role {
             Role::Picture => o.color,
             Role::Alpha => o.alpha,

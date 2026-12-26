@@ -58,6 +58,10 @@ mod encode_rgba;
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]
+mod kvazaar;
+#[cfg(feature = "encode")]
+pub use kvazaar::KvazaarParameters;
+#[cfg(feature = "encode")]
 #[path = "../../native/player.rs"]
 mod player;
 #[cfg(feature = "encode")]

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "sequence.h"
+#include "av1_parameters.h"
 #include <rav1e/rav1e.h>
 
 typedef struct {
@@ -29,7 +30,9 @@ void heif_rs_rav1e_close(void *handle) {
     free(e);
 }
 
-void *heif_rs_rav1e_open(const SequenceConfig *s, SequencePacket *header, int still, int speed) {
+void *heif_rs_rav1e_open(const SequenceConfig *s, SequencePacket *header,
+                         int still, int speed, const Av1Parameters *p) {
+    if (!p) p = &default_params;
     (void)header; // av1C is derived from the sequence header in the first packet.
     if (!valid_sequence(s) || s->lossless || speed < -1 || speed > 10 ||
         (!still && (s->width < 16 || s->height < 16))) return NULL;
@@ -51,7 +54,7 @@ void *heif_rs_rav1e_open(const SequenceConfig *s, SequencePacket *header, int st
     if (!c) return NULL;
     rav1e_config_set_time_base(c, still ? (RaRational){1, 25} :
                                            (RaRational){s->first_duration, s->timescale});
-    // Match libheif 1.23.7 encoder_rav1e.cc, including the 4x4 tile request.
+    // The plugin leaves the corresponding tile option unset for a count of 1.
     int bad = rav1e_config_set_pixel_format(c, s->depth, sampling[s->chroma],
                   s->chroma > 1 ? RA_CHROMA_SAMPLE_POSITION_COLOCATED : RA_CHROMA_SAMPLE_POSITION_UNKNOWN,
                   s->full_range ? RA_PIXEL_RANGE_FULL : RA_PIXEL_RANGE_LIMITED) ||
@@ -59,10 +62,10 @@ void *heif_rs_rav1e_open(const SequenceConfig *s, SequencePacket *header, int st
               rav1e_config_parse_int(c, "width", s->width) ||
               rav1e_config_parse_int(c, "height", s->height) ||
               rav1e_config_parse_int(c, "threads", s->threads) ||
+              rav1e_config_parse_int(c, "min_quantizer", p->min_q) ||
               rav1e_config_parse_int(c, "quantizer", ((100 - s->quality) * 255 + 50) / 100) ||
-              rav1e_config_parse_int(c, "min_quantizer", 0) ||
-              rav1e_config_parse_int(c, "tile_cols", 4) ||
-              rav1e_config_parse_int(c, "tile_rows", 4) ||
+              (p->rows != 1 && rav1e_config_parse_int(c, "tile_rows", p->rows)) ||
+              (p->cols != 1 && rav1e_config_parse_int(c, "tile_cols", p->cols)) ||
               rav1e_config_parse_int(c, "speed", speed < 0 ? 8 : speed) ||
               (still && rav1e_config_parse(c, "still_picture", "true")) ||
               (!still && s->keyint && rav1e_config_parse_int(c, "key_frame_interval", s->keyint)) ||

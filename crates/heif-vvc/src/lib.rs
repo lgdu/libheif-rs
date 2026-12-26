@@ -12,7 +12,10 @@ use std::ptr::{self, NonNull};
 mod sequence;
 pub use sequence::{SequenceDecoder, SequenceFrame};
 mod encode;
-pub use encode::{EncoderBackend, EncoderOptions, Gop, SequenceEncoder, encode_planar};
+pub use encode::{
+    EncoderBackend, EncoderOptions, Gop, LosslessEffect, SequenceEncoder, encode_planar,
+    encode_planar_with_libheif_parameters,
+};
 
 #[derive(Debug)]
 pub enum Error {

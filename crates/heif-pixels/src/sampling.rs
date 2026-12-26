@@ -15,6 +15,32 @@ pub enum ChromaFilter {
 }
 
 impl PlanarImage {
+    /// Apply libheif's preferred encoder chroma conversion (bilinear upsampling,
+    /// average downsampling) without changing the bit depth or color tags.
+    /// Like `only_use_preferred_chroma_algorithm`, this keeps 4:2:0 ↔ 4:2:2
+    /// conversion in YCbCr even if a path via RGB is available.
+    /// The target is a [`Format::chroma_id`] of 1, 2, or 3. Returns `None`
+    /// when the input is monochrome or already has the requested layout.
+    pub fn convert_chroma(&self, chroma: u8) -> Result<Option<Self>, PixelError> {
+        use Format::*;
+        let formats = match chroma {
+            1 => [I420, I420p10, I420p12],
+            2 => [I422, I422p10, I422p12],
+            3 => [I444, I444p10, I444p12],
+            _ => return Err(PixelError::Layout),
+        };
+        if self.format.chroma_id() == 0 {
+            self.validate()?;
+            return Ok(None);
+        }
+        let target = match self.format.bit_depth() {
+            8 => formats[0],
+            10 => formats[1],
+            _ => formats[2],
+        };
+        crate::SequenceProfile::default().convert(self, target)
+    }
+
     /// Resample U and V at the original bit depth. Y, dimensions, and
     /// source color are preserved. The result owns its tightly packed bytes.
     /// This operation leaves the default RGB decoding path unchanged.

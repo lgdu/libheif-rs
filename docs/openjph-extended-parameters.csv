@@ -1,0 +1,10 @@
+encoder,name,type,has_default,initial,minimum,maximum,choices
+openjph,lossless,boolean,1,0,,,
+openjph,chroma,string,1,444,,,420 422 444
+openjph,num_decompositions,integer,1,5,0,32,
+openjph,progression_order,string,1,RPCL,,,LRCP RLCP RPCL PCRL CPRL
+openjph,tlm_marker,boolean,1,0,,,
+openjph,codestream_comment,string,0,,,,
+openjph,tile_size,string,1,"0,0",,,
+openjph,tilepart_division,string,1,none,,,none resolution component both
+openjph,block_dimensions,string,1,"64,64",,,

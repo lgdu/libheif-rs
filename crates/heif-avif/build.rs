@@ -4,6 +4,7 @@ mod native;
 
 fn main() {
     native::init();
+    println!("cargo:rerun-if-changed=src/av1_parameters.h");
     if std::env::var_os("CARGO_FEATURE_RAV1E").is_some() {
         native::build_encoder("rav1e", "rav1e");
     }

@@ -1,5 +1,7 @@
 # P11.6　VVC 静图与动画
 
+[P11.11 后端参数](backend-parameters.zh-CN.md)增加显式兼容入口和无损标志效果查询。严格接口仍拒绝无损请求。
+
 [heif-vvc](../crates/heif-vvc/src/lib.rs) 提供不透明 VVC（H.266）图像和动画的原生平面读写。容器、样本索引、时间线和后端选择由 Rust 处理。对照使用独立构建的 libheif 1.23.7。VVC 输入由本地生成，公开 HEIC 和 AVIF 样本只用于回归其他格式。
 
 ## 接口与范围

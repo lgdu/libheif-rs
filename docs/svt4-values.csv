@@ -1,0 +1,89 @@
+encoder,reset,name,input,has_default,before,status,after,verdict
+svt,1,speed,0,1,12,ok,0,same
+svt,0,speed,13,1,0,ok,13,same
+svt,0,speed,6,1,13,ok,6,same
+svt,0,speed,-1,1,6,invalid,6,same
+svt,0,speed,14,1,6,invalid,6,same
+svt,0,speed,  +2px,1,6,ok,2,same
+svt,0,speed,invalid,1,2,ok,0,same
+svt,1,threads,1,1,4,ok,1,same
+svt,0,threads,16,1,1,ok,16,same
+svt,0,threads,8,1,16,ok,8,same
+svt,0,threads,0,1,8,invalid,8,same
+svt,0,threads,17,1,8,invalid,8,same
+svt,0,threads,  +2px,1,8,ok,2,same
+svt,0,threads,invalid,1,2,invalid,2,same
+svt,1,tile-rows,1,1,4,ok,1,same
+svt,0,tile-rows,2,1,1,ok,2,same
+svt,0,tile-rows,4,1,2,ok,4,same
+svt,0,tile-rows,8,1,4,ok,8,same
+svt,0,tile-rows,16,1,8,ok,16,same
+svt,0,tile-rows,32,1,16,ok,32,same
+svt,0,tile-rows,64,1,32,ok,64,same
+svt,0,tile-rows,0,1,64,invalid,64,same
+svt,0,tile-rows,3,1,64,invalid,64,same
+svt,0,tile-rows,65,1,64,invalid,64,same
+svt,0,tile-rows,  +2px,1,64,ok,2,same
+svt,0,tile-rows,invalid,1,2,invalid,2,same
+svt,1,tile-cols,1,1,4,ok,1,same
+svt,0,tile-cols,2,1,1,ok,2,same
+svt,0,tile-cols,4,1,2,ok,4,same
+svt,0,tile-cols,8,1,4,ok,8,same
+svt,0,tile-cols,16,1,8,ok,16,same
+svt,0,tile-cols,32,1,16,ok,32,same
+svt,0,tile-cols,64,1,32,ok,64,same
+svt,0,tile-cols,0,1,64,invalid,64,same
+svt,0,tile-cols,3,1,64,invalid,64,same
+svt,0,tile-cols,65,1,64,invalid,64,same
+svt,0,tile-cols,  +2px,1,64,ok,2,same
+svt,0,tile-cols,invalid,1,2,invalid,2,same
+svt,1,quality,0,1,50,ok,0,same
+svt,0,quality,100,1,0,ok,100,same
+svt,0,quality,50,1,100,ok,50,same
+svt,0,quality,-1,1,50,invalid,50,same
+svt,0,quality,101,1,50,invalid,50,same
+svt,0,quality,  +2px,1,50,ok,2,same
+svt,0,quality,invalid,1,2,ok,0,same
+svt,1,lossless,true,1,0,ok,1,same
+svt,0,lossless,false,1,1,ok,0,same
+svt,0,lossless,1,1,0,ok,1,same
+svt,0,lossless,0,1,1,ok,0,same
+svt,0,lossless,TRUE,1,0,ok,0,same
+svt,0,lossless,yes,1,0,ok,0,same
+svt,0,lossless,2,1,0,ok,0,same
+svt,1,qp,0,0,!unsupported,ok,0,same
+svt,0,qp,63,0,0,ok,63,same
+svt,0,qp,31,0,63,ok,31,same
+svt,0,qp,-1,0,31,invalid,31,same
+svt,0,qp,64,0,31,invalid,31,same
+svt,0,qp,  +2px,0,31,ok,2,same
+svt,0,qp,invalid,0,2,ok,0,same
+svt,1,min-q,0,1,0,ok,0,same
+svt,0,min-q,63,1,0,ok,63,same
+svt,0,min-q,31,1,63,ok,31,same
+svt,0,min-q,-1,1,31,invalid,31,same
+svt,0,min-q,64,1,31,invalid,31,same
+svt,0,min-q,  +2px,1,31,ok,2,same
+svt,0,min-q,invalid,1,2,ok,0,same
+svt,1,max-q,0,1,63,ok,0,same
+svt,0,max-q,63,1,0,ok,63,same
+svt,0,max-q,31,1,63,ok,31,same
+svt,0,max-q,-1,1,31,invalid,31,same
+svt,0,max-q,64,1,31,invalid,31,same
+svt,0,max-q,  +2px,1,31,ok,2,same
+svt,0,max-q,invalid,1,2,ok,0,same
+svt,1,tune,vq,1,psnr,ok,vq,same
+svt,0,tune,psnr,1,vq,ok,psnr,same
+svt,0,tune,ssim,1,psnr,ok,ssim,same
+svt,0,tune,iq,1,ssim,ok,iq,same
+svt,0,tune,ms-ssim,1,iq,ok,ms-ssim,same
+svt,0,tune,invalid,1,ms-ssim,unsupported,ms-ssim,same
+svt,1,chroma,420,0,!unsupported,unsupported,!unsupported,same
+svt,1,chroma,444,0,!unsupported,unsupported,!unsupported,same
+svt,1,qp,18,0,!unsupported,ok,18,same
+svt,0,quality,74,1,50,ok,74,same
+svt,0,qp,64,0,18,invalid,18,same
+svt,0,min-q,41,1,0,ok,41,same
+svt,0,max-q,9,1,63,ok,9,same
+svt,0,min-q,0,1,41,ok,0,same
+svt,1,unknown-p11,2,0,!unsupported,unsupported,!unsupported,same

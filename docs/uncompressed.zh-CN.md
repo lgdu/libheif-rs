@@ -1,5 +1,7 @@
 # P11.3 与 P11.9　非压缩静图与动画
 
+[P11.11 后端参数](backend-parameters.zh-CN.md)增加版本化参数复制和整图、分块的选项优先级验证。
+
 `heif-core` 用 Rust 实现 ISO/IEC 23001-17 的分量布局、打包与解包。入口为 [`uncompressed`](../crates/heif-core/src/uncompressed.rs) 和 [`UncompressedTrack`](../crates/heif-core/src/sequence/mixed.rs)。基础读写无需原生编解码器。静图通用压缩单独启用 `heif-core/compression`。
 
 ## P11.9 上游断言复核

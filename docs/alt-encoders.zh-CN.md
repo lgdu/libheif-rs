@@ -60,9 +60,9 @@ fn movie() -> Result<SequenceEncoder, EncodeError> {
 
 ### 参数与无损请求
 
-[运行时参数](alt-parameters.csv)列出原版实际注册的 17 个参数。对照工具将未指定质量与显式质量分别编码，逐字节比较。rav1e 未注册质量默认值，本构建实际等效于 0，SVT 和 Kvazaar 等效于 50。此处模拟的是原版插件默认值，Rust 应用仍显式传入 `EncodeMode`。`EncoderChoice.speed` 只供 rav1e 和 SVT 使用，线程预算为 1–16。表中速度 −1 表示未指定，Kvazaar 的线程字段 0 表示原版无对应参数，Rust 使用 1。分块、量化上下限、QP 和调优参数尚无独立设置入口。
+[运行时参数](alt-parameters.csv)列出原版实际注册的 17 个参数。对照工具将未指定质量与显式质量分别编码，逐字节比较。rav1e 未注册质量默认值，本构建实际等效于 0，SVT 和 Kvazaar 等效于 50。此处模拟的是原版插件默认值，Rust 应用仍显式传入 `EncodeMode`。`EncoderChoice.speed` 只供 rav1e 和 SVT 使用，线程预算为 1–16。表中速度 −1 表示未指定，Kvazaar 的线程字段 0 表示原版无对应参数，Rust 使用 1。[P11.11](backend-parameters.zh-CN.md) 新增独立参数入口、分块、量化上下限、QP 与调优。SVT 4.3.0 另验证无损，2.3.0 保持原限制。
 
-[无损检查](alt-lossless.csv)单列 12 次请求。Kvazaar 双向还原输入，最大误差为 0。原版 rav1e 和 SVT 2.3.0 虽能接受通用无损设置，静图最大误差分别为 216 和 2，动画为 221 和 2。Rust 拒绝这两种请求，避免生成被误认作无损的文件。
+[无损检查](alt-lossless.csv)单列 12 次请求。Kvazaar 双向还原输入，最大误差为 0。原版 rav1e 和 SVT 2.3.0 虽能接受通用无损设置，静图最大误差分别为 216 和 2，动画为 221 和 2。Rust 严格接口拒绝这两种请求，避免生成被误认作无损的文件。
 
 [扩展构建](alt-upstream.csv)执行原版四项测试，10 个 JUnit 节点共 510 条断言。变尺寸测试枚举已装插件，混合位深与空选项测试使用上游默认选择。Rust 验证 Kvazaar 单色回归，以及三后端在 128×64 首帧后拒绝三种尺寸变更并继续接收正确帧。原版 SVT 在变尺寸测试退出时记录未发送 EOS 的警告，测试通过。Rust 在 2.3.0 显式排空。
 

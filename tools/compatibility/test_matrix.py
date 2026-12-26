@@ -1293,6 +1293,69 @@ class MatrixTests(unittest.TestCase):
             for key in ("packet_sha256", "planes_sha256"):
                 self.assertRegex(r[key], "^[0-9a-f]{64}$")
 
+    def test_p11_parameter_coverage(self):
+        def read(name):
+            with (ROOT / "docs" / (name + ".csv")).open() as stream:
+                return list(csv.DictReader(stream))
+
+        rows = [r for r in self.tables["config"] if r.phase == "P11"]
+        self.assertEqual(Counter(r.implementation for r in rows),
+                         {"已实现": 46, "部分实现": 21, "未实现": 1})
+        self.assertEqual({(r.group, r.name) for r in rows if r.verification == "上游停用"},
+                         {("svt", "chroma")})
+        for r in rows:
+            self.assertIn("P11.11", r.gap)
+            self.assertIn("docs/backend-parameters.zh-CN.md", r.evidence.split())
+        switches = read("backend-switches")
+        self.assertEqual({r["switch"] for r in switches},
+                         {r.name for r in rows if r.kind == "构建配置"})
+        self.assertEqual(Counter(r["comparison"] for r in switches),
+                         {"matching-default": 8, "different-default": 2, "per-crate": 1,
+                          "coupled": 4, "built-in": 1, "standalone": 1})
+        self.assertEqual({r["switch"] for r in switches if r["comparison"] == "different-default"},
+                         {"WITH_X264", "WITH_AOM_DECODER"})
+
+        registered = set()
+        for prefix, descriptors, matches, single in (("backend", 38, 284, 4),
+                                                     ("svt4", 10, 88, 0),
+                                                     ("openjph-extended", 9, 51, 0)):
+            schema = read(prefix + "-parameters")
+            values = read(prefix + "-values")
+            keys = {(r["encoder"], r["name"]) for r in schema}
+            self.assertEqual(len(keys), descriptors)
+            self.assertLessEqual(keys, {(r["encoder"], r["name"]) for r in values})
+            self.assertEqual(Counter(r["verdict"] for r in values),
+                             Counter({"same": matches, "reference-only": single}))
+            for r in values:
+                if r["verdict"] == "reference-only":
+                    self.assertEqual((r["encoder"], r["status"]), ("uncompressed", "unsupported"))
+                if r["encoder"] == "svt" and r["name"] == "chroma":
+                    self.assertEqual(r["status"], "unsupported")
+            self.assertEqual(("svt", "lossless") in keys, prefix == "svt4")
+            self.assertEqual(("openjph", "tlm_marker") in keys, prefix == "openjph-extended")
+            registered.update(keys)
+        self.assertEqual(registered | {("svt", "chroma")},
+                         {(r.group, r.name) for r in rows if r.kind == "编码器参数"})
+        parts = read("openjph-tile-parts")
+        self.assertEqual(len(parts), 16)
+        self.assertEqual({(r["progression"], r["tlm_marker"], r["tilepart_division"]) for r in parts},
+                         set(product(["RLCP", "CPRL"], ["0", "1"], ["none", "resolution", "component", "both"])))
+        for r in parts:
+            self.assertEqual((r["equal"], r["TLM_count"]), ("true", r["tlm_marker"]))
+        copies = read("unci-copy")
+        self.assertEqual(Counter(r["structure"] for r in copies), {"parameters": 10, "options": 17})
+        self.assertTrue(all(r["verdict"] == "same" for r in copies))
+        self.assertEqual(Counter(r["pixels"] for r in read("unci-options")),
+                         {"exact": 20, "both-rejected": 3})
+        av1 = read("av1-encoded-parameters")
+        self.assertEqual(Counter(r["version"] for r in av1), {"0.7.1": 7, "2.3.0": 7, "4.3.0": 9})
+        self.assertEqual([(r["plugin"], r["options"]) for r in av1
+                          if r["item_identical"] != "true" or r["decoded_identical"] != "true"],
+                         [("rav1e", "@quality=73 chroma=422")])
+        self.assertEqual({r["version"] for r in av1 if r["rust_decoded_matches_source"] == "true"},
+                         {"4.3.0"})
+
+
     def test_p11_backend_plan(self):
         rows = [r for r in self.tables["codecs"] if r.phase == "P11"]
         self.assertEqual(Counter(r.kind for r in rows), {"解码": 15, "编码": 10})

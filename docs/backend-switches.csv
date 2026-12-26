@@ -1,0 +1,18 @@
+switch,upstream_default,plugin_default,backends,jpeg,j2k,avc,vvc,alt,uncompressed,objects,rust_crate,rust_feature,rust_default,rust_requires,independent,comparison,scope
+WITH_KVAZAAR,OFF,OFF,OFF,OFF,OFF,OFF,OFF,ON,OFF,encoder_kvazaar,heif-heic,kvazaar,OFF,encode,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_UVG266,OFF,OFF,OFF,OFF,OFF,OFF,ON,OFF,OFF,encoder_uvg266,heif-vvc,uvg266,OFF,,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_VVDEC,OFF,OFF,OFF,OFF,OFF,OFF,ON,OFF,OFF,decoder_vvdec,heif-vvc,vvdec,OFF,,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_VVENC,OFF,OFF,OFF,OFF,OFF,OFF,ON,OFF,OFF,encoder_vvenc,heif-vvc,vvenc,OFF,,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_X264,ON,OFF,OFF,OFF,OFF,ON,OFF,OFF,OFF,encoder_x264,heif-avc,x264,OFF,,yes,different-default,Cargo feature with a build-time adapter.
+WITH_OpenH264_DECODER,ON,OFF,OFF,OFF,OFF,ON,OFF,OFF,OFF,decoder_openh264,heif-avc,openh264,ON,,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_AOM_DECODER,ON,OFF,ON,ON,ON,ON,ON,ON,ON,decoder_aom,heif-avif,libaom-decoder,OFF,,yes,different-default,Cargo feature with a build-time adapter.
+WITH_SvtEnc,OFF,ON,OFF,OFF,OFF,OFF,OFF,ON,OFF,encoder_svt,heif-avif,svt,OFF,encode,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_RAV1E,OFF,ON,OFF,OFF,OFF,OFF,OFF,ON,OFF,encoder_rav1e,heif-avif,rav1e,OFF,encode,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_JPEG_DECODER,OFF,OFF,OFF,ON,OFF,OFF,OFF,OFF,OFF,decoder_jpeg,heif-sequence,jpeg,OFF,dep:heif-jpeg,no,coupled,heif-jpeg always links both directions. Optional in sequences.
+WITH_JPEG_ENCODER,OFF,OFF,OFF,ON,OFF,OFF,OFF,OFF,OFF,encoder_jpeg,heif-sequence,jpeg,OFF,dep:heif-jpeg,no,coupled,heif-jpeg always links both directions. Optional in sequences.
+WITH_OpenJPEG_ENCODER,OFF,ON,OFF,OFF,ON,OFF,OFF,OFF,OFF,encoder_openjpeg,heif-sequence,j2k,OFF,dep:heif-j2k,no,coupled,heif-j2k always links both directions. Optional in sequences.
+WITH_OpenJPEG_DECODER,OFF,ON,OFF,OFF,ON,OFF,OFF,OFF,OFF,decoder_openjpeg,heif-sequence,j2k,OFF,dep:heif-j2k,no,coupled,heif-j2k always links both directions. Optional in sequences.
+WITH_FFMPEG_DECODER,OFF,OFF,ON,ON,ON,ON,ON,ON,ON,decoder_ffmpeg,heif-avif heif-heic heif-jpeg heif-j2k heif-avc heif-vvc,ffmpeg,OFF,,per-crate,per-crate,Software decoding. Sequence feature forwards to enabled codecs.
+WITH_OPENJPH_ENCODER,OFF,ON,OFF,OFF,ON,OFF,OFF,OFF,OFF,encoder_openjph,heif-j2k,openjph,OFF,,yes,matching-default,Cargo feature with a build-time adapter.
+WITH_UNCOMPRESSED_CODEC,OFF,,ON,ON,ON,ON,ON,ON,ON,decoder_uncompressed encoder_uncompressed,heif-core,,ON,,no,built-in,Core planes are built in. Compression is optional.
+WITH_WEBCODECS,OFF,,OFF,OFF,OFF,OFF,OFF,OFF,OFF,decoder_webcodecs,heif-webcodecs,,n/a,,no,standalone,Separate WebAssembly package. Browser support varies.

@@ -1,0 +1,24 @@
+plugin,version,options,libheif_item_bytes,rust_item_bytes,item_identical,decoded_identical,rust_decoded_matches_source
+rav1e,0.7.1,defaults,3594,3594,true,true,false
+rav1e,0.7.1,@quality=73 threads=1 tile-rows=1 tile-cols=2,28015,28015,true,true,false
+rav1e,0.7.1,@quality=68 speed=9 min-q=9 tile-rows=2 tile-cols=1,26655,26655,true,true,false
+rav1e,0.7.1,@lossless=1,3594,3594,true,true,false
+rav1e,0.7.1,@quality=73 chroma=422,32901,29090,false,false,false
+rav1e,0.7.1,@quality=73 chroma=444,33068,33068,true,true,false
+rav1e,0.7.1,@quality=73 chroma=422 @strict=1,29090,29090,true,true,false
+svt,2.3.0,defaults,28613,28613,true,true,false
+svt,2.3.0,@quality=73 threads=1 tile-rows=1 tile-cols=2,36000,36000,true,true,false
+svt,2.3.0,@quality=68 speed=9 min-q=9 tile-rows=2 tile-cols=1,31036,31036,true,true,false
+svt,2.3.0,@lossless=1,55392,55392,true,true,false
+svt,2.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=vq,37208,37208,true,true,false
+svt,2.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=psnr,37115,37115,true,true,false
+svt,2.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=ssim,37194,37194,true,true,false
+svt,4.3.0,defaults,21742,21742,true,true,false
+svt,4.3.0,@quality=73 threads=1 tile-rows=1 tile-cols=2,29289,29289,true,true,false
+svt,4.3.0,@quality=68 speed=9 min-q=9 tile-rows=2 tile-cols=1,27758,27758,true,true,false
+svt,4.3.0,@lossless=1,56742,56742,true,true,true
+svt,4.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=vq,29017,29017,true,true,false
+svt,4.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=psnr,29017,29017,true,true,false
+svt,4.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=ssim,29028,29028,true,true,false
+svt,4.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=iq,26534,26534,true,true,false
+svt,4.3.0,qp=19 quality=10 min-q=4 max-q=52 tune=ms-ssim,25782,25782,true,true,false

@@ -108,6 +108,8 @@ pub use backend::{
 };
 pub use heif_core::{DecoderBackend, DecoderInfo};
 pub use native::sequence::{SequenceCursor, SequenceDecoder, SequenceFrame, SequenceOptions};
+#[cfg(feature = "encode")]
+mod parameters;
 #[path = "../../native/rgba.rs"]
 mod rgba;
 #[cfg(feature = "bench")]
@@ -144,6 +146,8 @@ pub use heif_pixels::{
     AlphaOptions, ChromaDownsampling, ChromaUpsampling, EncodeMode, SequenceColorOptions,
     SequenceContentKind, SequenceGop, SequenceProfile,
 };
+#[cfg(feature = "encode")]
+pub use parameters::{Av1EncoderParameters, Av1ParameterError};
 pub use rgba::{
     decode_depth, decode_item_planar_with_alpha, decode_item_rgba, decode_item_rgba_with_precision,
     decode_item_wide_rgba, decode_item_wide_rgba_with_precision, decode_planar_with_alpha,

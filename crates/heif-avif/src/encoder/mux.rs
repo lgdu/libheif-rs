@@ -35,7 +35,7 @@ fn sequence_header(mut bytes: &[u8]) -> Option<&[u8]> {
     None
 }
 
-fn level(bytes: &[u8], profile: u8) -> Option<u8> {
+pub(super) fn level(bytes: &[u8], profile: u8) -> Option<u8> {
     let [a, b, ..] = *sequence_header(bytes)? else {
         return None;
     };

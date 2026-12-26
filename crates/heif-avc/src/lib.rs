@@ -15,7 +15,7 @@ pub use sequence::{SequenceDecoder, SequenceFrame};
 #[cfg(feature = "x264")]
 mod encode;
 #[cfg(feature = "x264")]
-pub use encode::{EncoderOptions, SequenceEncoder, encode_planar};
+pub use encode::{EncoderOptions, SequenceEncoder, X264Parameters, encode_planar};
 
 #[derive(Debug)]
 pub enum Error {

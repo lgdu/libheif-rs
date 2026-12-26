@@ -37,8 +37,8 @@ pub struct EncoderOptions {
     pub backend: EncoderBackend,
     /// Scale from 0 to 100, corresponding to the libheif plugin's QP mapping.
     pub quality: u8,
-    /// Both reference encoders lack a verified lossless mode. Requesting
-    /// lossless returns an error before any pixels reach native code.
+    /// Both reference encoders lack a verified lossless mode. The strict
+    /// entry points reject this request before submitting any pixels.
     pub lossless: bool,
     pub gop: Gop,
     /// Intra period. Zero preserves the backend default. Ignored in intra mode.
@@ -60,15 +60,73 @@ impl Default for EncoderOptions {
     }
 }
 
+/// Effect of a libheif 1.23.7 lossless request. Neither encoder guarantees
+/// that its output can be reconstructed losslessly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LosslessEffect {
+    NotRequested,
+    /// libheif stores the flag but still configures the usual lossy QP.
+    IgnoredByVvenc,
+    /// The flag reaches the encoder. uvg266 0.8.1 can emit unreadable VVC.
+    ForwardedToUvg266,
+}
+
 impl EncoderOptions {
-    fn validate(self) -> Result<()> {
+    /// Read the current plugin setting in libheif's generic string format.
+    /// The lossless value is the requested flag, not a guarantee.
+    pub fn get(&self, name: &str) -> Result<String> {
+        match name {
+            "quality" => Ok(self.quality.to_string()),
+            "lossless" => Ok(u8::from(self.lossless).to_string()),
+            _ => Err(Error::Unsupported("encoder parameter")),
+        }
+    }
+
+    /// Apply libheif's generic string conversions. Quality takes a decimal
+    /// prefix, while only "1" and "true" enable the lossless flag.
+    pub fn set(&mut self, name: &str, value: &str) -> Result<()> {
+        use heif_core::parameters::{boolean, integer};
+        match name {
+            "quality" => self.set_quality(integer(value).ok_or(Error::Invalid("quality"))?),
+            "lossless" => self.set_lossless(boolean(value)),
+            _ => Err(Error::Unsupported("encoder parameter")),
+        }
+    }
+
+    /// Set quality in the inclusive range 0..=100. An invalid value leaves
+    /// the previous setting intact.
+    pub fn set_quality(&mut self, quality: i32) -> Result<()> {
+        if !(0..=100).contains(&quality) {
+            return Err(Error::Invalid("quality"));
+        }
+        self.quality = quality as u8;
+        Ok(())
+    }
+
+    /// Store the request independently of quality, as both plugins do.
+    pub fn set_lossless(&mut self, lossless: bool) -> Result<()> {
+        self.lossless = lossless;
+        Ok(())
+    }
+
+    /// Predict how the explicit libheif compatibility entry points handle
+    /// the current lossless setting.
+    pub fn libheif_lossless_effect(&self) -> LosslessEffect {
+        match (self.lossless, self.backend) {
+            (false, _) => LosslessEffect::NotRequested,
+            (true, EncoderBackend::Vvenc) => LosslessEffect::IgnoredByVvenc,
+            (true, EncoderBackend::Uvg266) => LosslessEffect::ForwardedToUvg266,
+        }
+    }
+
+    fn validate(self, allow_unverified_lossless: bool) -> Result<()> {
         if self.quality > 100 || self.keyint > 1_000_000 {
             return Err(Error::Invalid("encoder options"));
         }
         if !self.backend.available() {
             return Err(Error::EncoderUnavailable(self.backend));
         }
-        if self.lossless {
+        if self.lossless && !allow_unverified_lossless {
             return Err(Error::Unsupported("lossless VVC encoding"));
         }
         Ok(())
@@ -87,6 +145,7 @@ struct Config {
     transfer: c_int,
     matrix: c_int,
     quality: c_int,
+    lossless: c_int,
     gop: c_int,
     keyint: c_int,
     duration: c_int,
@@ -152,7 +211,8 @@ impl Encoder {
         duration: u32,
         timescale: u32,
     ) -> Result<Self> {
-        options.validate()?;
+        // The still and sequence entry points validate options including
+        // the requested lossless policy before opening this encoder.
         let (w, h) = (image.width, image.height);
         if !(64..=16384).contains(&w)
             || !(64..=16384).contains(&h)
@@ -209,6 +269,7 @@ impl Encoder {
             transfer: color.transfer.into(),
             matrix: color.matrix.into(),
             quality: options.quality.into(),
+            lossless: options.lossless.into(),
             gop: if still {
                 0
             } else {
@@ -385,6 +446,25 @@ fn pad(image: &PlanarImage) -> Result<Option<PlanarImage>> {
 /// Encode a progressive VVC primary item. For odd or small images, store
 /// edge padding in the coded picture and the original bounds in clap.
 pub fn encode_planar(image: &PlanarImage, options: EncoderOptions) -> Result<Vec<u8>> {
+    options.validate(false)?;
+    encode_still(image, options)
+}
+
+/// Replay the libheif 1.23.7 encoder parameters, including the unverified
+/// lossless path. VVenC ignores that flag and uvg266 0.8.1 can produce an
+/// unreadable bitstream. Use [`encode_planar`] for strict handling.
+pub fn encode_planar_with_libheif_parameters(
+    image: &PlanarImage,
+    options: EncoderOptions,
+) -> Result<(Vec<u8>, LosslessEffect)> {
+    options.validate(true)?;
+    Ok((
+        encode_still(image, options)?,
+        options.libheif_lossless_effect(),
+    ))
+}
+
+fn encode_still(image: &PlanarImage, options: EncoderOptions) -> Result<Vec<u8>> {
     image.validate()?;
     let (width, height) = (image.width, image.height);
     let padded = pad(image)?;
@@ -431,7 +511,36 @@ impl SequenceEncoder {
         color: Nclx,
         options: EncoderOptions,
     ) -> Result<Self> {
-        options.validate()?;
+        options.validate(false)?;
+        Self::create(width, height, timescale, plays, color, options)
+    }
+
+    /// Explicitly accept the same unverified lossless handling as
+    /// [`encode_planar_with_libheif_parameters`]. The effect applies to
+    /// the entire sequence. Frame timing follows the Rust writer.
+    pub fn new_with_libheif_parameters(
+        width: u16,
+        height: u16,
+        timescale: u32,
+        plays: SequencePlays,
+        color: Nclx,
+        options: EncoderOptions,
+    ) -> Result<(Self, LosslessEffect)> {
+        options.validate(true)?;
+        Ok((
+            Self::create(width, height, timescale, plays, color, options)?,
+            options.libheif_lossless_effect(),
+        ))
+    }
+
+    fn create(
+        width: u16,
+        height: u16,
+        timescale: u32,
+        plays: SequencePlays,
+        color: Nclx,
+        options: EncoderOptions,
+    ) -> Result<Self> {
         Ok(Self {
             timescale,
             writer: SequenceWriter::new(width, height, timescale, plays, color)?,

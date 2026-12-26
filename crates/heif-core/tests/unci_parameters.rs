@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use heif_core::{
+    PrimaryItem,
+    uncompressed::{Compression, Image, Layout, UnciEncodingOptions, UnciParameters},
+};
+
+fn tiled() -> UnciParameters {
+    UnciParameters {
+        image_width: 32,
+        image_height: 16,
+        tile_width: 16,
+        tile_height: 8,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn parameter_and_options_versions_are_independent() {
+    let mut source = tiled();
+    source.compression = Some(Compression::Zlib);
+    for src in 0..=2 {
+        for dst in 0..=2 {
+            source.version = src;
+            let initial = UnciParameters {
+                version: dst,
+                ..Default::default()
+            };
+            let mut out = initial;
+            out.copy_from_versioned(&source);
+            let expected = if src.min(dst) == 1 {
+                UnciParameters {
+                    version: dst,
+                    ..source
+                }
+            } else {
+                initial
+            };
+            assert_eq!(out, expected);
+        }
+    }
+    for src in 6..=9 {
+        for dst in 6..=9 {
+            let input = UnciEncodingOptions {
+                version: src,
+                prefer_short_form: false,
+                unci_parameters: Some(tiled()),
+            };
+            let mut out = UnciEncodingOptions {
+                version: dst,
+                ..Default::default()
+            };
+            out.copy_from_versioned(&input);
+            assert_eq!(out.version, dst);
+            assert_eq!(out.prefer_short_form, !matches!(src.min(dst), 7 | 8));
+            assert_eq!(out.unci_parameters.is_some(), src.min(dst) == 8);
+        }
+    }
+}
+
+#[test]
+fn direct_geometry_overrides_the_nested_options() {
+    let mut tile = Layout::rgb(8, false).blank(16, 8).unwrap();
+    let mut opt = UnciEncodingOptions::default();
+    assert!(opt.add_empty(None, &tile).is_err());
+    opt.unci_parameters = Some(tiled());
+    assert!(opt.add_empty(None, &tile).is_ok());
+    opt.version = 7;
+    assert!(opt.add_empty(None, &tile).is_err());
+    opt.version = 8;
+    opt.unci_parameters = Some(UnciParameters {
+        image_width: 31,
+        ..tiled()
+    });
+    assert!(opt.add_empty(None, &tile).is_err());
+    for bad in [
+        UnciParameters::default(),
+        UnciParameters {
+            tile_height: 0,
+            ..tiled()
+        },
+        UnciParameters {
+            image_width: 0,
+            ..tiled()
+        },
+        UnciParameters {
+            image_height: 13,
+            ..tiled()
+        },
+        UnciParameters {
+            tile_width: 8,
+            ..tiled()
+        },
+    ] {
+        assert!(opt.add_empty(Some(bad), &tile).is_err());
+    }
+    let mut writer = opt.add_empty(Some(tiled()), &tile).unwrap();
+    assert!(writer.set_tile(2, 0, &tile).is_err());
+    for (n, (x, y)) in [(1, 1), (0, 0), (0, 1), (1, 0)].into_iter().enumerate() {
+        tile.planes[0].fill((n + 1) as u8);
+        writer.set_tile(x, y, &tile).unwrap();
+    }
+    let bytes = writer.finish().unwrap();
+    let item = PrimaryItem::parse(&bytes).unwrap();
+    assert_eq!(item.uncompressed_tiling().unwrap(), (2, 2));
+    let red = Image::decode(&bytes).unwrap().planes.remove(0);
+    assert_eq!([red[0], red[16], red[256], red[272]], [2, 4, 3, 1]);
+}
+
+#[test]
+fn whole_item_uses_source_geometry_and_derives_the_profile() {
+    let tile = Layout::rgb(8, false).blank(16, 8).unwrap();
+    let opt = UnciEncodingOptions {
+        version: 7,
+        prefer_short_form: false,
+        unci_parameters: Some(UnciParameters {
+            compression: Some(Compression::Zlib),
+            ..tiled()
+        }),
+    };
+    let bytes = opt.encode(&tile).unwrap();
+    assert_eq!(bytes, tile.encode().unwrap());
+    let item = PrimaryItem::parse(&bytes).unwrap();
+    assert_eq!(item.unc_c.unwrap()[0], 1);
+    assert!(item.cmp_c.is_none());
+    assert_eq!(Image::decode(&bytes).unwrap(), tile);
+    assert_ne!(bytes, tile.encode_with_short_form(false).unwrap());
+}
+
+#[cfg(feature = "compression")]
+#[test]
+fn nested_compression_preserves_the_rgb_profile_and_tile_boundaries() {
+    let tile = Layout::rgb(8, true).blank(16, 8).unwrap();
+    for method in [Compression::Deflate, Compression::Zlib, Compression::Brotli] {
+        let opt = UnciEncodingOptions {
+            unci_parameters: Some(UnciParameters {
+                compression: Some(method),
+                ..tiled()
+            }),
+            ..Default::default()
+        };
+        let bytes = opt.encode(&tile).unwrap();
+        let item = PrimaryItem::parse(&bytes).unwrap();
+        assert_eq!(item.unc_c.unwrap()[0], 1);
+        assert!(item.cmp_c.is_some());
+        assert_eq!(item.decode_uncompressed().unwrap(), tile);
+        let bytes = opt.add_empty(None, &tile).unwrap().finish().unwrap();
+        let item = PrimaryItem::parse(&bytes).unwrap();
+        assert_eq!(item.uncompressed_tiling().unwrap(), (2, 2));
+        assert_eq!(item.decode_uncompressed_tile(1, 1).unwrap(), tile);
+    }
+}

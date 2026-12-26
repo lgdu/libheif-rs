@@ -19,6 +19,7 @@ pub mod vvc;
 pub use vvc::VvcEntry;
 mod backend;
 mod nal;
+pub mod parameters;
 pub use backend::{DecoderBackend, DecoderInfo, coded_pixel_limit};
 
 mod annotations;

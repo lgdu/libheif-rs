@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Versioned parameters for the two uncompressed item creation paths.
+use super::*;
+
+/// Rust representation of libheif 1.23.7's `heif_unci_image_parameters`.
+/// The version controls field copying, independently of the uncC box version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnciParameters {
+    pub version: i32,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub tile_width: u32,
+    pub tile_height: u32,
+    /// `None` is heif_unci_compression_off.
+    pub compression: Option<Compression>,
+}
+
+impl Default for UnciParameters {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            image_width: 0,
+            image_height: 0,
+            tile_width: 0,
+            tile_height: 0,
+            compression: None,
+        }
+    }
+}
+
+impl UnciParameters {
+    /// Copy fields supported by both versions, retaining the destination
+    /// version. Upstream's switch handles precisely a shared version of 1.
+    pub fn copy_from_versioned(&mut self, src: &Self) {
+        if self.version.min(src.version) == 1 {
+            *self = Self {
+                version: self.version,
+                ..*src
+            };
+        }
+    }
+
+    fn grid(self) -> Result<(u32, u32)> {
+        let axis = |size: u32, tile: u32| {
+            if size == 0 || tile == 0 || size % tile != 0 {
+                Err(Error::Invalid("unci tile geometry"))
+            } else {
+                Ok(size / tile)
+            }
+        };
+        Ok((
+            axis(self.image_width, self.tile_width)?,
+            axis(self.image_height, self.tile_height)?,
+        ))
+    }
+}
+
+/// Uncompressed subset of `heif_encoding_options`. Own the nested values so
+/// encoding remains independent of the lifetime of the caller's options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnciEncodingOptions {
+    pub version: u8,
+    pub prefer_short_form: bool,
+    pub unci_parameters: Option<UnciParameters>,
+}
+
+impl Default for UnciEncodingOptions {
+    fn default() -> Self {
+        Self {
+            version: 8,
+            prefer_short_form: true,
+            unci_parameters: None,
+        }
+    }
+}
+
+impl UnciEncodingOptions {
+    pub fn copy_from_versioned(&mut self, src: &Self) {
+        let version = self.version.min(src.version);
+        if version == 8 {
+            self.unci_parameters = src.unci_parameters;
+        }
+        if matches!(version, 7 | 8) {
+            self.prefer_short_form = src.prefer_short_form;
+        }
+    }
+
+    fn nested(&self) -> Option<UnciParameters> {
+        if self.version >= 8 {
+            self.unci_parameters
+        } else {
+            None
+        }
+    }
+
+    /// Encode a whole item. Like heif_context_encode_image, this takes the
+    /// dimensions from the image and only the compression from the nested
+    /// parameters. libheif 1.23.7 copies the short-form preference but
+    /// derives the box version from the layout. Use
+    /// [Image::encode_with_short_form] to explicitly force a full header.
+    pub fn encode(&self, image: &Image) -> Result<Vec<u8>> {
+        if image.layout.columns != 1 || image.layout.rows != 1 {
+            return Err(Error::Invalid("use the tiled unci encoder"));
+        }
+        match self.nested().and_then(|p| p.compression) {
+            Some(method) => image.encode_compressed_profile(method, Units::Image, true),
+            None => image.encode(),
+        }
+    }
+
+    /// Direct parameters take precedence over the version-8 option. Reject
+    /// zero tile extents before computing the grid. The prototype describes
+    /// one complete tile, and the canvas must be an exact multiple.
+    pub fn add_empty(
+        &self,
+        direct: Option<UnciParameters>,
+        prototype: &Image,
+    ) -> Result<UnciEncoder> {
+        let p = direct
+            .or_else(|| self.nested())
+            .ok_or(Error::Missing("unci parameters"))?;
+        let (cols, rows) = p.grid()?;
+        if (prototype.width, prototype.height) != (p.tile_width, p.tile_height) {
+            return Err(Error::Invalid("unci prototype dimensions"));
+        }
+        Ok(UnciEncoder {
+            image: prototype.blank_tiled(cols, rows)?,
+            compression: p.compression,
+        })
+    }
+}
+
+/// An in-memory uncompressed item. Unwritten tiles remain zero-filled.
+pub struct UnciEncoder {
+    image: Image,
+    compression: Option<Compression>,
+}
+
+impl UnciEncoder {
+    pub fn set_tile(&mut self, column: u32, row: u32, tile: &Image) -> Result<()> {
+        self.image.set_tile(column, row, tile)
+    }
+
+    pub fn finish(self) -> Result<Vec<u8>> {
+        match self.compression {
+            Some(method) => self
+                .image
+                .encode_compressed_profile(method, Units::Tile, true),
+            None => self.image.encode(),
+        }
+    }
+}

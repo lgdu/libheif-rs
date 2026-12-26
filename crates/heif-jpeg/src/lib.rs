@@ -29,6 +29,42 @@ pub type DecodeError = Error;
 pub type EncodeError = Error;
 /// Default value of the upstream JPEG plugin's quality parameter.
 pub const DEFAULT_QUALITY: u8 = 50;
+
+/// String-facing parameters of libheif's JPEG encoder.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct JpegParameters(u8);
+
+impl Default for JpegParameters {
+    fn default() -> Self {
+        Self(DEFAULT_QUALITY)
+    }
+}
+
+impl JpegParameters {
+    pub fn get(&self, name: &str) -> std::result::Result<String, ItemError> {
+        match name {
+            "quality" => Ok(self.0.to_string()),
+            _ => Err(ItemError::Unsupported("JPEG parameter")),
+        }
+    }
+
+    pub fn set(&mut self, name: &str, value: &str) -> std::result::Result<(), ItemError> {
+        if name != "quality" {
+            return Err(ItemError::Unsupported("JPEG parameter"));
+        }
+        self.0 = heif_core::parameters::quality(value)?;
+        Ok(())
+    }
+
+    pub fn quality(self) -> u8 {
+        self.0
+    }
+
+    pub fn encode_planar(self, image: &PlanarImage) -> Result<Vec<u8>> {
+        encode_planar(image, self.0)
+    }
+}
+
 type Result<T> = std::result::Result<T, Error>;
 impl From<ItemError> for Error {
     fn from(e: ItemError) -> Self {

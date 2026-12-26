@@ -238,7 +238,7 @@ extern "C" int heif_rs_vvc_decode(Decoder* d, const uint8_t* data, int len,
 namespace {
 struct Config {
   int uvg, width, height, depth, chroma, full, primaries, transfer, matrix;
-  int quality, gop, keyint, duration, timescale;
+  int quality, lossless, gop, keyint, duration, timescale;
 };
 
 struct Encoder {
@@ -331,6 +331,9 @@ struct Encoder {
     params->vui.transfer = cfg.transfer;
     params->vui.colormatrix = cfg.matrix;
     params->qp = ((100 - cfg.quality) * 51 + 50) / 100;
+    // Only the explicit libheif-compatible entry points can enable this.
+    // VVenC's plugin ignores the flag and keeps its normal QP mapping.
+    params->lossless = cfg.lossless;
     if (cfg.keyint) params->intra_period = cfg.keyint;
     if (cfg.gop == 1) params->intra_period = 1;
     if (cfg.gop == 2) params->gop_lowdelay = 1;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "sequence.h"
+#include "av1_parameters.h"
 #include <svt-av1/EbSvtAv1Enc.h>
 
 #define SVT_43 (SVT_AV1_CHECK_VERSION(4, 3, 0) && !SVT_AV1_CHECK_VERSION(4, 4, 0))
@@ -13,6 +14,26 @@ typedef struct {
 
 const char *heif_rs_svt_version(void) {
     return svt_av1_get_version();
+}
+
+// The registered controls depend on the API used to compile this adapter.
+uint32_t heif_rs_svt_api(void) {
+#if SVT_AV1_CHECK_VERSION(4, 0, 0)
+    return 4;
+#elif SVT_AV1_CHECK_VERSION(3, 0, 0)
+    return 3;
+#else
+    return 2;
+#endif
+}
+
+static uint32_t tile_log2(uint32_t count) {
+    uint32_t log = 0;
+    while (count > 1) {
+        count >>= 1;
+        ++log;
+    }
+    return log;
 }
 
 static void release_packet(SvtEncoder *e) {
@@ -30,9 +51,12 @@ void heif_rs_svt_close(void *handle) {
     free(e);
 }
 
-void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header, int still, int speed) {
+void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header,
+                       int still, int speed, const Av1Parameters *p) {
+    if (!p) p = &default_params;
     (void)header; // av1C is derived from the sequence header in the first packet.
-    if (!valid_sequence(s) || s->lossless || speed < -1 || speed > 13 ||
+    if (!valid_sequence(s) || (s->lossless && !SVT_AV1_CHECK_VERSION(3, 0, 0)) ||
+        speed < -1 || speed > 13 ||
         s->chroma != 1 || s->depth == 12 || ((s->width | s->height) & 1) ||
         !s->matrix || s->matrix > 255 || s->primaries > 255 || s->transfer > 255 ||
         s->width < 64 || s->height < 64 || s->width > 16384 || s->height > 8704) return NULL;
@@ -65,21 +89,25 @@ void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header, int stil
     c.high_dynamic_range_input = s->depth == 10 && s->primaries == 9 &&
                                  s->transfer == 16 && s->matrix == 9;
 #endif
-    // libheif 1.23.7 encoder_svt.cc uses CRF, PSNR tuning and 4x4 tiles.
+    // Keep CRF mode even for an explicit qp, as in encoder_svt.cc.
     c.rate_control_mode = 0;
-    c.min_qp_allowed = 0;
-    c.max_qp_allowed = 63;
+    c.min_qp_allowed = p->min_q;
+    c.max_qp_allowed = p->max_q;
+#if SVT_AV1_CHECK_VERSION(3, 0, 0)
+    c.lossless = s->lossless || p->lossless;
+#endif
 #if SVT_AV1_CHECK_VERSION(4, 0, 0)
-    unsigned quarter_steps = ((100 - s->quality) * 252 + 50) / 100;
+    unsigned quarter_steps = p->qp >= 0 ? (unsigned)p->qp * 4 :
+                              ((100 - s->quality) * 252 + 50) / 100;
     c.qp = quarter_steps / 4;
     c.extended_crf_qindex_offset = quarter_steps % 4;
     c.avif = !!still;
 #else
-    c.qp = ((100 - s->quality) * 63 + 50) / 100;
+    c.qp = p->qp >= 0 ? (unsigned)p->qp : ((100 - s->quality) * 63 + 50) / 100;
 #endif
-    c.tile_rows = 2;
-    c.tile_columns = 2;
-    c.tune = 1;
+    c.tile_rows = tile_log2(p->rows);
+    c.tile_columns = tile_log2(p->cols);
+    c.tune = p->tune;
     e->still = still;
     e->intra = !still && (s->gop == 0 || s->keyint == 1);
     e->low_delay = e->intra || (!still && (s->gop == 1 || (s->gop == 3 && s->keyint)));
@@ -152,6 +180,9 @@ int heif_rs_svt_push(void *handle, const uint8_t *data, size_t size,
         input.pts = index;
         if (svt_av1_enc_send_picture(e->ctx, &input) != EB_ErrorNone) return -1;
         e->submitted = 1;
+        // SVT 4.x AVIF mode can return the image before receiving EOS.
+        // The still caller stops on its first packet, so flush first.
+        if (e->still) return 0;
     } else if (!e->flushing) {
         e->flushing = 1;
         if (!e->submitted) {

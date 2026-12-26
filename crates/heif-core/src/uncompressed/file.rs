@@ -11,7 +11,15 @@ impl Image {
     /// Prefer the version 1 rgb3/rgba profile for an exact match. Fall
     /// back to the full description for tiles, padding or other channels.
     pub fn encode_with_short_form(&self, prefer_short: bool) -> Result<Vec<u8>> {
-        let profile = if !prefer_short {
+        self.file(
+            &self.encode_packet()?,
+            &[],
+            0,
+            self.short_profile(prefer_short),
+        )
+    }
+    fn short_profile(&self, prefer_short: bool) -> Option<[u8; 4]> {
+        if !prefer_short {
             None
         } else if self.layout == Layout::rgb(8, false) {
             Some(*b"rgb3")
@@ -19,12 +27,20 @@ impl Image {
             Some(*b"rgba")
         } else {
             None
-        };
-        self.file(&self.encode_packet()?, &[], 0, profile)
+        }
     }
     /// Apply an explicitly signalled generic compression method. Requires
     /// the compression feature. Units are independent streams.
     pub fn encode_compressed(&self, encoding: Compression, units: Units) -> Result<Vec<u8>> {
+        self.encode_compressed_profile(encoding, units, false)
+    }
+
+    pub(super) fn encode_compressed_profile(
+        &self,
+        encoding: Compression,
+        units: Units,
+        prefer_short: bool,
+    ) -> Result<Vec<u8>> {
         let raw = if units == Units::Tile {
             self.encode_grouped()?
         } else {
@@ -35,7 +51,7 @@ impl Image {
             &coded,
             &props.0,
             if units == Units::Image { 1 } else { 2 },
-            None,
+            self.short_profile(prefer_short),
         )
     }
     fn file(
