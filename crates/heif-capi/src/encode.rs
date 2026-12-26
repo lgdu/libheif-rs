@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Encode independent still images, keeping the original packets for later
+//! primary selection and re-muxing. No caller pixel or option pointers escape.
+mod codec;
+pub(crate) mod options;
+mod pixels;
+pub(crate) mod write;
+
+use crate::{
+    Error, Failure, NULL, UNSUPPORTED,
+    context::{Context, Handle},
+    encoder::Encoder,
+    error, guarded,
+    image::Image,
+};
+use heif_core::{GridTransform, ImageCollection, Nclx};
+use options::EncodingOptions;
+use std::{
+    ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+const ENCODE: Error = error(8, 0, c"Encoding failed");
+const INVALID: Error = error(5, 2006, c"Invalid encoder setting");
+type Properties = Vec<([u8; 4], Vec<u8>)>;
+struct Item {
+    packet: Vec<u8>,
+    properties: Properties,
+    alpha: Option<(u32, bool)>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Collection {
+    pub(crate) primary: Arc<AtomicU32>,
+    items: Vec<Arc<Item>>,
+}
+
+impl Collection {
+    fn publish(self, ctx: &mut Context, primary: u32, id: u32) -> Result<Handle, Error> {
+        let files: Vec<_> = self.items.iter().map(|i| i.packet.as_slice()).collect();
+        let mut set = ImageCollection::new(&files, primary).map_err(|_| UNSUPPORTED)?;
+        for (i, item) in (1..).zip(self.items.iter()) {
+            if let Some((parent, premultiplied)) = item.alpha {
+                set.set_alpha(i, parent, premultiplied)
+                    .map_err(|_| ENCODE)?;
+            }
+            set.set_still_properties(
+                i,
+                item.properties
+                    .iter()
+                    .map(|(kind, data)| (*kind, data.as_slice())),
+            )
+            .map_err(|_| ENCODE)?;
+        }
+        let bytes = set.write().map_err(|_| ENCODE)?;
+        ctx.publish(self, bytes, primary, id)
+    }
+}
+
+fn display(image: &Image, options: &EncodingOptions, nclx: Option<Nclx>) -> Properties {
+    let mut props = Properties::new();
+    if let Some((kind, profile)) = &image.profiles.icc {
+        let mut data = kind.to_be_bytes().to_vec();
+        data.extend_from_slice(profile);
+        props.push((*b"colr", data));
+    }
+    if let Some(n) = nclx.filter(|_| {
+        options.no_nclx == 0 && (options.save_both != 0 || image.profiles.icc.is_none())
+    }) {
+        let mut data = b"nclx".to_vec();
+        for v in [n.primaries, n.transfer, n.matrix] {
+            data.extend(v.to_be_bytes());
+        }
+        data.push(u8::from(n.full_range) << 7);
+        props.push((*b"colr", data));
+    }
+    let d = image.profiles.display;
+    macro_rules! property {
+        ($key:literal,$($value:expr),+) => {{
+            let mut bytes=Vec::new();
+            $(bytes.extend($value.to_be_bytes());)+
+            props.push((*$key,bytes));
+        }}
+    }
+    if let Some((x, y)) = d.pasp.filter(|(x, y)| x != y) {
+        property!(b"pasp", x, y);
+    }
+    if let Some(c) = d.clli {
+        property!(
+            b"clli",
+            c.max_content_light_level,
+            c.max_pic_average_light_level
+        );
+    }
+    if let Some(m) = d.mdcv {
+        let [x, y] = [m.display_primaries_x, m.display_primaries_y];
+        property!(
+            b"mdcv",
+            x[0],
+            y[0],
+            x[1],
+            y[1],
+            x[2],
+            y[2],
+            m.white_point_x,
+            m.white_point_y,
+            m.max_display_mastering_luminance,
+            m.min_display_mastering_luminance
+        );
+    }
+    if let Some(a) = d.amve {
+        property!(
+            b"amve",
+            a.ambient_illumination,
+            a.ambient_light_x,
+            a.ambient_light_y
+        );
+    }
+    if let Some(n) = d.ndwt {
+        property!(b"ndwt", 0u32, n);
+    }
+    props
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_encode_image(
+    ctx: *mut Context,
+    image: *const Image,
+    encoder: *mut Encoder,
+    input: *const EncodingOptions,
+    out: *mut *mut Handle,
+) -> Error {
+    guarded(|| {
+        if !out.is_null() {
+            // SAFETY: the optional destination holds a writable handle pointer.
+            unsafe { out.write(ptr::null_mut()) };
+        }
+        // SAFETY: live objects of the indicated types. The context is exclusive
+        // during this operation, the image and settings are read-only.
+        let (ctx, image, encoder) = unsafe {
+            (
+                ctx.as_mut().ok_or(NULL)?,
+                image.as_ref().ok_or(NULL)?,
+                encoder.as_ref().ok_or(NULL)?,
+            )
+        };
+        let mut options = EncodingOptions::default();
+        // SAFETY: copies at most the caller's declared version.
+        unsafe { options::heif_encoding_options_copy(&mut options, input) };
+        let mut collection = ctx.collection()?;
+        ctx.limits.check_pixels(image.width, image.height)?;
+        let id = collection.items.len() as u32 + 1;
+        let primary = collection.primary.load(Ordering::Relaxed).max(1);
+        let mut transforms = Properties::new();
+        for &op in GridTransform::from_exif_orientation(
+            options.image_orientation.try_into().map_err(|_| INVALID)?,
+        )
+        .map_err(|_| INVALID)?
+        {
+            match op {
+                GridTransform::Rotate(v) => transforms.push((*b"irot", vec![v])),
+                GridTransform::Mirror(v) => transforms.push((*b"imir", vec![v])),
+                _ => return Err(INVALID),
+            }
+        }
+        // SAFETY: a non-null profile is borrowed for this call only.
+        let profile = unsafe { options.output_nclx_profile.as_ref() }
+            .map(|n| Nclx {
+                primaries: n.color_primaries as u16,
+                transfer: n.transfer_characteristics as u16,
+                matrix: n.matrix_coefficients as u16,
+                full_range: n.full_range_flag != 0,
+            })
+            .or(if input.is_null() {
+                None
+            } else {
+                image.profiles.nclx
+            });
+        let (color, alpha) =
+            pixels::prepare(image, encoder, &options, profile.or(image.profiles.nclx))?;
+        let mut properties = display(image, &options, profile);
+        properties.extend_from_slice(&transforms);
+        let packet = codec::encode(encoder, &color, false, image.profiles.display.pasp)?;
+        collection.items.push(Arc::new(Item {
+            packet,
+            properties,
+            alpha: None,
+        }));
+        if let Some(a) = alpha {
+            let packet = codec::encode(encoder, &a, true, None)?;
+            collection.items.push(Arc::new(Item {
+                packet,
+                properties: transforms,
+                alpha: Some((id, image.premultiplied)),
+            }));
+        }
+        let handle = collection.publish(ctx, primary, id)?;
+        if !out.is_null() {
+            // SAFETY: transfer ownership only after mux and validation succeed.
+            unsafe { out.write(Box::into_raw(Box::new(handle))) };
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_set_primary_image(
+    ctx: *mut Context,
+    handle: *mut Handle,
+) -> Error {
+    guarded(|| {
+        // SAFETY: the context is exclusive and the handle remains live.
+        let (ctx, h) = unsafe { (ctx.as_mut().ok_or(NULL)?, handle.as_ref().ok_or(NULL)?) };
+        let c = ctx.collection()?;
+        let id = h.info.id;
+        if !h
+            .authored()
+            .is_some_and(|old| Arc::ptr_eq(&old.primary, &c.primary))
+            || !c
+                .items
+                .get(id as usize - 1)
+                .is_some_and(|i| i.alpha.is_none())
+        {
+            return Err(Failure::NoItem.into());
+        }
+        c.publish(ctx, id, id)?;
+        Ok(())
+    })
+}

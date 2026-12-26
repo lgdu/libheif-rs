@@ -41,7 +41,7 @@ class MatrixTests(unittest.TestCase):
         with (ROOT / "docs" / ("c-" + name + ".csv")).open() as stream:
             return list(csv.DictReader(stream))
 
-    def test_p12_reference_and_read_only_subset(self):
+    def test_p12_reference_and_exported_subset(self):
         original = {r["name"]: r for r in self.c_results("abi-symbols")}
         rust = {r["name"]: r for r in self.c_results("abi-rust")}
         api = {r.name: r for r in self.tables["api"]}
@@ -52,7 +52,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 46, "部分实现": 109})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 85, "部分实现": 131})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -60,7 +60,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/c-abi-rust.csv", api[k].evidence.split())
         self.assertEqual(api["heif_decode_image"].verification, "局部验证")
         self.assertIn("RGB8/RGBA8", api["heif_decode_image"].gap)
-        self.assertEqual(len(rust), 155)
+        self.assertEqual(len(rust), 216)
         for name in ("heif_context_read_from_reader", "heif_image_get_decoding_warnings",
                      "heif_image_add_decoding_warning"):
             self.assertEqual(api[name].implementation, "部分实现")
@@ -93,10 +93,62 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["rust_profile"] for r in both),
                          {"00000000": 62, "6e636c78": 286, "70726f66": 5})
         wrappers = [r for r in self.tables["cpp"] if r.implementation != "未实现"]
-        self.assertEqual(len(wrappers), 37)
+        self.assertEqual(sum("benchmarks/c-api/consumer.cc" in r.evidence.split() for r in wrappers), 37)
+        self.assertEqual(sum("benchmarks/c-api/encode.cc" in r.evidence.split() for r in wrappers), 27)
         for r in wrappers:
-            self.assertIn("benchmarks/c-api/consumer.cc", r.evidence.split())
+            self.assertTrue({"benchmarks/c-api/consumer.cc", "benchmarks/c-api/encode.cc"} & set(r.evidence.split()))
             self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+
+    def test_p12_still_writers(self):
+        synthetic = self.c_results("encode")
+        public = self.c_results("encode-public")
+        self.assertEqual(Counter(r["codec"] for r in synthetic), {"heic": 21, "avif": 21})
+        self.assertEqual(Counter(r["codec"] for r in public), {"heic": 8, "avif": 8})
+        sources = {(r["source"], r["path"]): r for r in self.c_results("read")}
+        for row in public:
+            source = sources[row["source"], row["path"]]
+            self.assertEqual(row["input_sha256"], source["original_sha256"])
+            self.assertEqual(row["quality"], "75")
+        self.assertEqual(len({row["input_sha256"] for row in public}), 8)
+        for row in synthetic + public:
+            for key in ("c_cross_read", "cpp_cross_read", "callback"):
+                self.assertEqual(row[key], "exact")
+            a, b = int(row["original_bytes"]), int(row["rust_bytes"])
+            self.assertEqual(b - a, int(row["delta_bytes"]))
+            self.assertAlmostEqual((b - a) * 100 / a, float(row["delta_pct"]), places=4)
+            for field in ("decoded_sha256", "psnr", "alpha_psnr", "max", "alpha_max"):
+                self.assertEqual(row["original_" + field], row["rust_" + field])
+            self.assertEqual(row["same_pixels"], "1")
+            self.assertEqual(row["same_mdat"], "1")
+            self.assertEqual(row["same_file"], "1")
+            self.assertEqual(row["original_file_sha256"], row["rust_file_sha256"])
+            self.assertEqual(a, b)
+            if row["quality"] == "lossless":
+                self.assertEqual(int(row["rust_max"]), 0)
+        for codec in ("heic", "avif"):
+            controls = {(row["format"], row["quality"]) for row in synthetic
+                        if row["codec"] == codec and row["path"] == "standard"}
+            self.assertEqual(controls, {(fmt, q) for fmt in ("rgb", "rgba", "420p8", "420p10")
+                                        for q in ("35", "75", "95", "lossless")})
+        hdr = self.c_results("write-controls")
+        self.assertEqual(Counter(r["codec"] for r in hdr), {"heic": 15, "avif": 15})
+        for codec in ("heic", "avif"):
+            group = [r for r in hdr if r["codec"] == codec]
+            self.assertEqual({int(r["orientation"]) for r in group}, set(range(1, 9)))
+            self.assertEqual({r["decoded_nclx"] for r in group}, {"9/16/9/0", "9/18/9/0"})
+            self.assertEqual({r["bits"] for r in group}, {"10", "12"})
+            self.assertEqual({r["chroma"] for r in group}, {"mono", "422", "444"})
+        for row in hdr:
+            self.assertEqual(row["properties"], "exact")
+            self.assertEqual(row["original_bytes"], row["rust_bytes"])
+            self.assertEqual(row["same_file"], "1")
+            self.assertEqual(row["original_sha256"], row["rust_sha256"])
+        parameters = [r for r in self.tables["config"]
+                      if r.kind == "编码器参数" and r.group in ("aom", "x265")]
+        self.assertEqual(len(parameters), 22)
+        for param in parameters:
+            self.assertIn("benchmarks/c-api/encoders.c", param.evidence.split())
+            self.assertNotEqual(param.verification, "未验证")
 
     def test_p12_catalog_controls(self):
         gains = self.c_results("gain-cases")
@@ -409,7 +461,7 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(params[codec, name].implementation, "部分实现")
                 self.assertEqual(params[codec, name].verification, "局部验证")
         lossless, = [r for r in self.tables["api"] if r.name == "heif_encoder_set_lossless"]
-        self.assertEqual(lossless.implementation, "未实现")
+        self.assertEqual(lossless.implementation, "已实现")
         self.assertIn("encode_lossless", lossless.gap)
         cases = {r.name: r for r in self.tables["test-cases"]}
         self.assertEqual(cases["HEVC ispe odd size"].implementation, "部分移植")
@@ -464,7 +516,8 @@ class MatrixTests(unittest.TestCase):
                     self.assertIn(layout, row.gap)
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_context_encode_image", "heif_encoder_set_lossy_quality", "heif_encoder_set_lossless"):
-            self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            expected = ("部分实现", "局部验证") if name == "heif_context_encode_image" else ("已实现", "已验证")
+            self.assertEqual((api[name].implementation, api[name].verification), expected)
             self.assertIn("4:4:4", api[name].gap)
 
     def test_sixth_batch_buffers_are_scoped_rust_interfaces(self):
@@ -491,12 +544,10 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_image_create", "heif_image_add_plane_safe", "heif_image_get_plane2",
                      "heif_decode_image", "heif_context_encode_image", "heif_image_extend_padding_to_size"):
-            if api[name].name == "heif_decode_image":
-                self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
-            else:
-                self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            expected = ("已实现", "已验证") if name == "heif_image_get_plane2" else ("部分实现", "局部验证")
+            self.assertEqual((api[name].implementation, api[name].verification), expected)
             self.assertIn(evidence, api[name].evidence)
-        self.assertIn("通用 C 分配器", api["heif_image_add_plane_safe"].gap)
+        self.assertIn("安全限制", api["heif_image_add_plane_safe"].gap)
         self.assertIn("decode_planar_into", api["heif_decode_image"].gap)
         self.assertIn("encode_planar_in_place", api["heif_context_encode_image"].gap)
 
@@ -533,10 +584,8 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_decode_image", "heif_image_get_bits_per_pixel_range", "heif_image_get_plane_readonly2",
                      "heif_image_get_plane2", "heif_context_encode_image"):
-            if api[name].name in ("heif_decode_image", "heif_image_get_bits_per_pixel_range", "heif_image_get_plane_readonly2"):
-                self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
-            else:
-                self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            expected = ("已实现", "已验证") if name == "heif_image_get_plane2" else ("部分实现", "局部验证")
+            self.assertEqual((api[name].implementation, api[name].verification), expected)
             self.assertIn("12 位", api[name].gap)
             self.assertIn(evidence, api[name].evidence)
 
@@ -558,10 +607,7 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_decode_image", "heif_context_encode_image"):
             self.assertIn(report, api[name].evidence.split())
-            if api[name].name == "heif_decode_image":
-                self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
-            else:
-                self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
 
     def test_alpha_support_distinguishes_still_and_sequence_options(self):
         entries = {r.name: r for r in self.tables["features"]}
@@ -579,22 +625,19 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("AlphaOptions.alpha", item.gap)
             self.assertNotIn(("x265", name), params)
         for key in (("aom", "alpha-min-q"), ("aom", "alpha-max-q")):
-            self.assertEqual((params[key].implementation, params[key].verification), ("未实现", "未验证"))
+            self.assertEqual((params[key].implementation, params[key].verification), ("部分实现", "局部验证"))
         sequence = params["heif_sequence_encoding_options", "save_alpha_channel"]
         self.assertEqual((sequence.implementation, sequence.verification), ("已实现", "已验证"))
         self.assertIn("push_frame", sequence.gap)
         self.assertEqual(params["aom", "aom:*"].phase, "P6")
         self.assertIn("Rust 扩展", params["x265", "quality"].gap)
         save = params["heif_encoding_options", "save_alpha_channel"]
-        self.assertEqual((save.implementation, save.verification), ("部分实现", "局部验证"))
+        self.assertEqual((save.implementation, save.verification), ("已实现", "已验证"))
         api = {r.name: r for r in self.tables["api"]}
         for name, term in (("heif_decode_image", "decode_planar_with_alpha_into"),
                            ("heif_context_encode_image", "encode_planar_with_alpha"),
                            ("heif_image_handle_has_alpha_channel", "单色 Alpha")):
-            if api[name].name in ("heif_decode_image", "heif_image_handle_has_alpha_channel"):
-                self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
-            else:
-                self.assertEqual((api[name].implementation, api[name].verification), ("未实现", "未验证"))
+            self.assertEqual((api[name].implementation, api[name].verification), ("部分实现", "局部验证"))
             self.assertIn(term, api[name].gap)
         for item in (entries["Alpha 通道"], entries["预乘 Alpha"], params["aom", "alpha-quality"],
                      params["aom", "lossless-alpha"], save, api["heif_decode_image"], api["heif_context_encode_image"]):
@@ -734,7 +777,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("decode_depth", row.gap)
             self.assertIn(report, row.evidence.split())
 
-    def test_relationship_abi_reads_and_native_writes(self):
+    def test_relationship_abi_reads_and_collection_writes(self):
         api = {r.name: r for r in self.tables["api"]}
         for name, term in {
             "context_add_item": "append",
@@ -754,7 +797,7 @@ class MatrixTests(unittest.TestCase):
         }.items():
             with self.subTest(symbol=name):
                 row = api["heif_" + name]
-                if name == "context_get_image_handle" or name.startswith("image_handle_"):
+                if name in ("context_get_image_handle", "context_set_primary_image", "context_write") or name.startswith("image_handle_"):
                     self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
                 else:
                     self.assertEqual((row.implementation, row.verification), ("未实现", "未验证"))
@@ -1634,7 +1677,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({(r.group, r.name) for r in rows if r.verification == "上游停用"},
                          {("svt", "chroma")})
         for r in rows:
-            self.assertTrue(r.gap.startswith(("P11.11 ", "P11.12 ")))
+            self.assertTrue(r.gap.startswith(("P11.11 ", "P11.12 ", "P12.5 ")))
             self.assertIn("docs/backend-parameters.zh-CN.md", r.evidence.split())
         switches = read("backend-switches")
         self.assertEqual({r["switch"] for r in switches},
@@ -2973,7 +3016,7 @@ class MatrixTests(unittest.TestCase):
             for prefix in ("image", "image_handle"):
                 for operation in ("get", "has", "set"):
                     item = api[f"heif_{prefix}_{operation}_{field}"]
-                    expected = ("未实现", "未验证") if operation == "set" else ("部分实现", "局部验证")
+                    expected = (("已实现", "已验证") if prefix == "image" else ("未实现", "未验证")) if operation == "set" else ("部分实现", "局部验证")
                     self.assertEqual((item.implementation, item.verification), expected)
                     self.assertEqual("ImageIndex::hdr_metadata" in item.gap,
                                      prefix == "image_handle" and operation != "set")

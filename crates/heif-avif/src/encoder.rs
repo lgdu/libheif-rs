@@ -164,6 +164,7 @@ unsafe extern "C" {
         identity: c_int,
         alpha: c_int,
         lossless: c_int,
+        controls: *const StillControls,
         packet: unsafe extern "C" fn(*mut c_void, *const u8, usize),
         state: *mut c_void,
         timing: *mut Timing,
@@ -325,6 +326,49 @@ pub fn run_planar(
     )
 }
 
+/// Encoder controls for the ABI adapter. The returned canonical item is
+/// remuxed with the requested colour properties by the collection writer.
+#[doc(hidden)]
+#[repr(C)]
+pub struct StillControls {
+    pub primaries: u32,
+    pub transfer: u32,
+    pub matrix: u32,
+    pub full_range: u32,
+    pub speed: u32,
+    pub tune: u32, // 0 auto, 1 PSNR, 2 SSIM, 3 IQ
+    pub min_q: u32,
+    pub max_q: u32,
+    pub realtime: u32,
+    pub auto_tiles: u32,
+    pub intrabc: u32,
+    pub cq: i32,
+}
+
+#[doc(hidden)]
+pub fn encode_controlled(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+    alpha: bool,
+    controls: &StillControls,
+) -> Result<Vec<u8>, EncodeError> {
+    let frame = if alpha {
+        Source::Alpha(&image.bytes, image.format, false)
+    } else {
+        Source::Planar(&image.bytes, image.format)
+    };
+    encode_configured(
+        frame,
+        image.width,
+        image.height,
+        mode,
+        threads,
+        None,
+        Some(controls),
+    )
+}
+
 fn encode_frame(
     source: Source<'_>,
     width: u32,
@@ -332,6 +376,18 @@ fn encode_frame(
     mode: EncodeMode,
     threads: u32,
     timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_configured(source, width, height, mode, threads, timing, None)
+}
+
+fn encode_configured(
+    source: Source<'_>,
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    threads: u32,
+    timing: Option<&mut Timing>,
+    controls: Option<&StillControls>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::*;
     if !(1..=64).contains(&threads) {
@@ -442,6 +498,7 @@ fn encode_frame(
             c_int::from(matches!(encoding, Encoding::Gbr)),
             alpha,
             c_int::from(mode == EncodeMode::Lossless),
+            controls.map_or(ptr::null(), ptr::from_ref),
             packet,
             ptr::from_mut(&mut state).cast(),
             timing.map_or(ptr::null_mut(), ptr::from_mut),

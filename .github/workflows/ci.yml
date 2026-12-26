@@ -108,7 +108,7 @@ jobs:
           export PYTHONPATH="$PWD/target/compat-tools"
           python3 tools/compatibility/matrix.py --check --library target/libheif-bench/install/lib/libheif.so
           python3 -m unittest discover -s tools/compatibility -v
-      - name: Check the C ABI with the same clients on both libraries
+      - name: Check the C ABI and cross-read HEIC and AVIF with the same C and C++ clients
         run: |
           export PYTHONPATH="$PWD/target/compat-tools"
           bash benchmarks/c-api/check.sh

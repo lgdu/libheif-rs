@@ -352,7 +352,7 @@ fn copy_plane(
     })
 }
 
-fn format(chroma: i32, depth: u8) -> Result<Format, Failure> {
+pub(crate) fn format(chroma: i32, depth: u8) -> Result<Format, Failure> {
     use Format::*;
     let formats = match chroma {
         0 => [I400, I400p10, I400p12],

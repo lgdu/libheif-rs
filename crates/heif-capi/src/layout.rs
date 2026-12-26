@@ -9,7 +9,7 @@ use std::mem::{align_of, align_of_val, offset_of, size_of, size_of_val};
 
 const LAYOUT: &str = include_str!("../../../docs/c-abi-layout.csv");
 
-fn check(name: &str, size: usize, align: usize, offset: Option<usize>) {
+pub(crate) fn check(name: &str, size: usize, align: usize, offset: Option<usize>) {
     // Only the declaration column may contain commas (callback signatures).
     let (kind, tail) = LAYOUT
         .lines()
@@ -286,5 +286,22 @@ fn item_and_profile_layouts_match_the_original_headers() {
         ambient_illumination,
         ambient_light_x,
         ambient_light_y
+    );
+}
+
+#[test]
+fn public_encoding_structs_match_c_size_alignment_and_offsets() {
+    use crate::encode::{options::EncodingOptions, write::Writer};
+    record!("heif_encoding_options",EncodingOptions,EncodingOptions::default(),version,
+        save_alpha=>save_alpha_channel,mac_compat=>macOS_compatibility_workaround,
+        save_both=>save_two_colr_boxes_when_ICC_and_nclx_available,output_nclx_profile,
+        no_nclx=>macOS_compatibility_workaround_no_nclx_profile,image_orientation,color_conversion_options,
+        prefer_short=>prefer_uncC_short_form,unci_parameters);
+    record!(
+        "heif_writer",
+        Writer,
+        Writer::default(),
+        writer_api_version,
+        write
     );
 }

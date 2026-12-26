@@ -93,11 +93,28 @@ static int encode_picture(const x265_api *api, x265_encoder *encoder, x265_nal *
 #endif
 }
 
+// Matches encoder::StillControls. Only bounded settings are forwarded to x265.
+typedef struct {
+    uint32_t primaries, transfer, matrix, full_range;
+    uint32_t preset, tune, tu_depth, complexity;
+    int32_t log_level;
+    uint32_t frame_threads;
+    int32_t pools, rd;
+    double crf;
+    uint32_t aspect_h, aspect_v;
+} StillControls;
+
 int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
                  const uint8_t *uv, size_t uv_size,
-                 const Options *options, Packet packet, void *output, Timing *timing) {
+                 const Options *options, const StillControls *s, Packet packet, void *output, Timing *timing) {
     (void)timing;
     if (!options) return -1;
+    static const char *const presets[] = {"ultrafast","superfast","veryfast","faster","fast",
+                                          "medium","slow","slower","veryslow","placebo"};
+    static const char *const tunes[] = {"psnr","ssim","grain","fastdecode"};
+    if (s && (s->preset >= 10 || s->tune >= 4 || s->frame_threads > 64 || s->pools > 64 ||
+              s->tu_depth > 4 || s->complexity > 100 || s->rd > 6 || s->crf > 51 ||
+              s->primaries > 255 || s->transfer > 255 || s->matrix > 255)) return -1;
     unsigned w = options->width, h = options->height;
     unsigned quality = options->quality, threads = options->threads;
     unsigned depth = options->depth;
@@ -142,7 +159,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     x265_picture *pic = NULL;
     int status = -1, error;
     lock_setup();
-    NATIVE(error = api->param_default_preset(p, "medium", "ssim"));
+    NATIVE(error = api->param_default_preset(p, s ? presets[s->preset] : "medium", s ? tunes[s->tune] : "ssim"));
     if (error) goto setup_finished;
     // Match the plugin's order: apply the profile before setting chroma.
     const char *profile = depth == 12 ? "main12-intra" :
@@ -156,30 +173,48 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
     p->sourceHeight = (int)height;
     p->fpsNum = 1;
     p->fpsDenom = 25;
-    p->logLevel = X265_LOG_NONE;
+    p->logLevel = s ? s->log_level : X265_LOG_NONE;
     p->rc.rfConstant = (100 - quality) / 2.0;
     p->bLossless = (int)options->lossless;
-    char pools[8] = "none";
-    if (threads > 1) snprintf(pools, sizeof(pools), "%u", threads - 1);
+    char pools[12] = "none", frames[12] = "1", tu[12] = "2", cp[12], tc[12], mc[12], sar[24] = "";
+    if (s) {
+        if (!options->alpha && s->aspect_h != s->aspect_v && s->aspect_h && s->aspect_v &&
+            s->aspect_h <= UINT16_MAX && s->aspect_v <= UINT16_MAX)
+            snprintf(sar, sizeof(sar), "%u:%u", s->aspect_h, s->aspect_v);
+        if (s->pools > 0) snprintf(pools, sizeof(pools), "%d", s->pools);
+        snprintf(frames, sizeof(frames), "%u", s->frame_threads);
+        snprintf(tu, sizeof(tu), "%u", s->tu_depth);
+        snprintf(cp, sizeof(cp), "%u", s->primaries);
+        snprintf(tc, sizeof(tc), "%u", s->transfer);
+        snprintf(mc, sizeof(mc), "%u", s->matrix);
+        if (s->crf >= 0) p->rc.rfConstant = s->crf;
+    } else if (threads > 1) snprintf(pools, sizeof(pools), "%u", threads - 1);
     const char *settings[][2] = {
         {"info", "0"}, {"limit-modes", "0"}, {"limit-refs", "0"}, {"ctu", ctu},
         {"rskip", "0"}, {"rect", "1"}, {"amp", "1"}, {"aq-mode", "1"},
-        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", hdr ? "limited" : "full"},
-        {"colorprim", options->alpha ? NULL : hdr ? "9" : "1"},
-        {"transfer", options->alpha ? NULL : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
-        {"colormatrix", options->alpha ? NULL : hdr ? "9" : options->identity ? "0" : "6"},
+        {"psy-rd", "1.0"}, {"psy-rdoq", "1.0"}, {"range", (s ? !s->full_range : hdr != 0) ? "limited" : "full"},
+        {"sar", sar[0] ? sar : NULL},
+        {"colorprim", options->alpha ? NULL : s ? cp : hdr ? "9" : "1"},
+        {"transfer", options->alpha ? NULL : s ? tc : hdr == 16 ? "16" : hdr == 18 ? "18" : "13"},
+        {"colormatrix", options->alpha ? NULL : s ? mc : hdr ? "9" : options->identity ? "0" : "6"},
         {"chromaloc", hdr ? "1" : NULL}, // centred 2x2 box filter
-        {"tu-intra-depth", "2"},
+        {"tu-intra-depth", tu},
+        {"rd-refine", s && s->complexity >= 60 ? "1" : NULL},
+        {"rd", s && s->complexity >= 60 ? "6" : NULL},
+        {"cu-lossless", s && s->complexity >= 70 ? "1" : NULL},
+        {"wpp", s && s->complexity >= 90 ? "0" : NULL},
         // libheif creates a new alpha encoder. Its copy_parameters_from
         // does not copy private x265:* settings. Preserve the native defaults
         // unless an explicit per-pass budget was requested.
-        {"frame-threads", threads ? "1" : NULL}, {"pools", threads ? pools : NULL},
+        {"frame-threads", (s ? s->frame_threads : threads) ? frames : NULL},
+        {"pools", (s ? s->pools >= 0 : threads != 0) ? pools : NULL},
     };
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
         if (!settings[i][1]) continue;
         NATIVE(error = api->param_parse(p, settings[i][0], settings[i][1]));
         if (error) goto setup_finished;
     }
+    if (s && s->rd >= 0) p->rdLevel = s->rd;
     // x265 API docs ("Encoder" and "--copy-pic"): in copy mode encode
     // copies all input planes on submission. Keep the original lifetime
     // for older ABIs and the original RGB and 8/10-bit 4:2:0 paths.

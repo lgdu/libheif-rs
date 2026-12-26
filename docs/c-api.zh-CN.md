@@ -1,10 +1,10 @@
-# P12.0–4　libheif C ABI 与只读解码
+# P12.0–5　libheif C ABI 与静图读写
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **155 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。依赖其余 311 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **216 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 250 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
-只构建 Rust 库需要 Rust 1.85 或更新版本、C/C++ 工具链、pkg-config、dav1d 和 libde265 开发包。库直接使用 Rust 的容器和像素实现以及这两个解码器，无需链接原版 libheif。以下命令假定使用默认 Cargo 目标目录。
+只构建 Rust 库需要 Rust 1.85 或更新版本、C/C++ 工具链、pkg-config、dav1d、libde265、libaom 和 x265 开发包。库直接使用 Rust 的容器和像素实现以及这四个编解码器，无需链接原版 libheif。以下命令假定使用默认 Cargo 目标目录。
 
 ```sh
 cargo build --locked --release -p heif-capi
@@ -39,12 +39,12 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 155 | 154 个函数和只读数据 `heif_error_success`。11 份 C 程序和 1 份 C++ 程序合计直接引用全部 155 项 |
-| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 18 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。核对大小、对齐和 136 个字段的偏移、大小与对齐 |
+| [Rust 导出](c-abi-rust.csv) | 216 | 215 个函数和只读数据 `heif_error_success`。16 份 C 程序和 2 份 C++ 程序合计直接引用全部 216 项 |
+| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 21 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。另含 `heif_encoding_options`、`heif_writer` 和 [`heif_encoder_parameter`](../crates/heif-capi/src/encoder/parameters.rs)。核对大小、对齐和 164 个字段的偏移、大小与对齐 |
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 46 项标为已实现并验证，109 项标为部分实现。后者包括两种解码器的发现与初始化、图像输入、属性和像素输出。默认插件目录、动态注册、写入、序列播放和 writer 尚未接入。
+[公开接口矩阵](compatibility/api.csv)将 85 项标为已实现并验证，131 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
 
 ## P12.1　所有权和行为
 
@@ -197,8 +197,44 @@ done
 
 - `heif_image_handle_get_context` 返回需要单独释放的上下文，共享当前文档和限额。在一个上下文中重新打开文件不会替换另一上下文已有的文档。无复制输入及 reader 的寿命必须覆盖这些对象。
 - 句柄借出的名称、MIME 和 URI 字符串由文档持有。独立分配的辅助类型、色彩配置、项目内容、引用数组、深度表示与属性对象按原版各自的释放接口归还。图块、缩略图与辅助图需要单独释放。
-- 只读层仍限已支持的 HEIC/AVIF 静图和封面。受保护项、外部数据引用、可选压缩元数据的解压、任意嵌套和多维图块组合、全部 C++ 类与写入均未覆盖。压缩 MIME 可走原始载荷接口。嵌套 Grid 与独立 Alpha 合并成一块时，带进度回调的组合仍有限制。原版附带的额外测试文件中，部分带大尺寸 `ispe` 和裁剪的输入会提前拒读，`simple_osm_tile_alpha.avif` 未支持。这些文件未计入 357 份清单。
+- 只读层仍限已支持的 HEIC/AVIF 静图和封面。受保护项、外部数据引用、可选压缩元数据的解压、任意嵌套和多维图块组合、部分 C++ 类与关系写入均未覆盖。压缩 MIME 可走原始载荷接口。嵌套 Grid 与独立 Alpha 合并成一块时，带进度回调的组合仍有限制。原版附带的额外测试文件中，部分带大尺寸 `ispe` 和裁剪的输入会提前拒读，`simple_osm_tile_alpha.avif` 未支持。这些文件未计入 357 份清单。
 
+
+## P12.5　图像创建、编码与写出
+
+### C 与 C++ 客户端的调用顺序
+
+1. 用 `heif_image_create` 建图。对 Y、Cb、Cr 或 RGB 各通道调用 `heif_image_add_plane`，需要限额时用 `heif_image_add_plane_safe`。交错 RGB(A) 只添加 `heif_channel_interleaved`。通过 `heif_image_get_plane2` 取得可写首地址和以字节计的行步长，只填可见部分。图像扩展后重新取得指针，释放后禁止继续使用。
+2. 内置 HEVC 和 AV1 编码器分别为 x265 和 libaom。可用 `heif_get_encoder_descriptors` 按格式与名称过滤，然后调用 `heif_context_get_encoder`，也可用 `heif_context_get_encoder_for_format`。描述符和参数表由库持有，用完编码器须调用 `heif_encoder_release`。不加过滤时，原版还列出 `mask`，Rust 暂未提供。
+3. 用 `heif_encoder_set_lossy_quality` 或 `heif_encoder_set_lossless` 设置编码模式。指定 RGB 无损时还需设置 `chroma=444` 和全范围恒等矩阵 1/13/0，否则色度抽样或矩阵转换可能先损失原始 RGB 精度。已设置预乘标记的输入应由调用者提供预乘后的颜色值。
+4. 用 `heif_encoding_options_alloc` 取得 v8 默认值。默认保存 Alpha。颜色、像素宽高比、静态 HDR 和方向在写出时进入对应属性，旋转与镜像在编码补边的裁剪之后应用。输出 NCLX 的指针由调用者持有，只在编码调用期间借用。输入选项为空时，源 NCLX 可进入码流，容器不自动增加 `colr`。显式传入默认选项时则继承源图的 NCLX。ICC 默认优先，双 `colr` 开关允许同时保存 ICC 和 NCLX，抑制 NCLX 开关的优先级更高。
+5. `heif_context_encode_image` 在同一新建上下文内可追加同编码格式的独立静图。返回句柄可选，编码成功后可释放源像素和编码器。第一张图默认是主图，`heif_context_set_primary_image` 可以重新选择。每次发布前先验证整个新文件，已有句柄继续持有自己的快照。
+6. 用 `heif_context_write_to_file` 写本地文件，或用 `heif_context_write` 配合 v1 `heif_writer`。同步回调一次交付完整文件，数据只在调用期间有效。回调成功可返回空消息。失败时保留调用者提供的错误，失败且消息为空返回 5/2001，版本不符返回 5/2004。文件写出错误返回 9/5000。
+
+[可写图像](../benchmarks/c-api/writable.c)核对补边、扩展、可写与只读视图及限额。[参数查询](../benchmarks/c-api/encoders.c)逐项核对 22 个参数的类型、默认值和约束。[参数实测](../benchmarks/c-api/encode_parameters.c)再把非默认设置传给底层编码器，检查 YUV 与 Alpha 回读摘要。私有前缀支持 `x265:frame-threads`、`pools`、`crf`、`rd`、`sar` 和 `aom:cq-level`、`cpu-used`。不识别的私有选项可先存入实例，实际编码时返回错误。Alpha 使用独立实例，仅继承公开参数。
+
+### 双向互读、画质与大小
+
+[原版 C 客户端](../benchmarks/c-api/encode.c)与[原版 C++ 包装客户端](../benchmarks/c-api/encode.cc)各编译一次，运行时切换 `libheif.so.1`。每个库都用两种语言写文件并对照回调字节，随后用两个库分别解码各份文件。先判同一文件在两个读者上的结果，再用同一个原版解码器比较两个库的编码结果。
+
+- [42 组合成图](c-encode.csv)覆盖 RGB8、RGBA8、8/10 位 YUV 4:2:0，质量 35、75、95 和无损，另含奇数边长、小图、舍弃透明度、多图切换和 90° 旋转。
+- [16 组公开图重编码](c-encode-public.csv)来自 8 份 HEIC/AVIF 文件，各输出两种格式。以原版读出的 RGB8 为统一输入，逐份核对解码摘要，质量 75。比较不包括原文件的元数据、缩略图或 HDR 辅助项。
+- [30 份色彩与方向文件](c-write-controls.csv)由[独立客户端](../benchmarks/c-api/write_controls.c)生成，覆盖 10/12 位单色、4:2:2、4:4:4，ICC 与 NCLX 组合，PQ、HLG、显示参数和 8 种方向。两个库各写一批，分别自读并交叉回读，按逆变换逐样本核对。另测 100 组方向合成。
+
+基准使用 libheif 1.23.7、x265 4.1 和 libaom 3.12.1。两侧均指定 x265 `preset=fast`、`frame-threads=1`、`pools=none`，libaom `speed=6`、`threads=1`。PSNR 以编码输入为参照，8 位峰值为 255，10 位为 1023，RGB 和原生 YUV 分别按全部颜色样本统计，RGBA 另算 Alpha。无损组要求输入与回读完全相等。下表按每组中每份文件只计一次汇总。
+
+| 输入 | 输出 | 组数 | 原版总字节 | Rust 总字节 | 逐组大小差 | 逐组 PSNR 差 |
+|---|---|---:|---:|---:|---:|---:|
+| 合成图 | HEIC | 21 | 155,423 | 155,423 | 0 | 有损 0 dB，无损精确 |
+| 合成图 | AVIF | 21 | 94,319 | 94,319 | 0 | 有损 0 dB，无损精确 |
+| 公开图 Q75 | HEIC | 8 | 1,120,548 | 1,120,548 | 0 | 0 dB |
+| 公开图 Q75 | AVIF | 8 | 502,786 | 502,786 | 0 | 0 dB |
+| 高位深控制组 | HEIC | 15 | 192,919 | 192,919 | 0 | 无损精确 |
+| 高位深控制组 | AVIF | 15 | 135,984 | 135,984 | 0 | 无损精确 |
+
+在 8 份公开输入上，逐图 RGB PSNR 的算术平均值在两种实现间一致，HEIC 为 50.69647 dB，AVIF 为 44.35979 dB。两种编码器的质量刻度不同，这项对照只比较同一编码器在两套库中的表现。
+
+本轮 88 组的 `mdat` 和整文件 SHA-256 均逐组一致。PSNR 与大小只代表这些输入和参数。`mdat` 一致指压缩数据一致，文件哈希还受品牌、属性和索引布局影响。当前 C 入口未支持混合编码集合、压缩数据任意透传、已读文件编辑、缩略图和元数据写入、任意插件或强制 SharpYUV 转换。写出会在内存中构造完整文件，不支持分块编码到流。既有编码性能和内存专项单独评估。
 
 ## 复跑全部样本
 
@@ -220,6 +256,13 @@ python3 benchmarks/c-api/progress.py --rust target/c-api/rust/libheif.so.1 --che
 bash benchmarks/c-api/client.sh --filters --rust target/c-api/rust/libheif.so.1 --check
 python3 benchmarks/c-api/background.py --rust target/c-api/rust/libheif.so.1 \
     --gain-alpha target/alpha-oracle/debug/gain-alpha --check
+```
+
+`check.sh` 运行全部合成图编码对照。准备好同一批公开样本并运行读取对照后，可再运行公开图重编码。
+
+```sh
+python3 benchmarks/c-api/encode.py --work target/c-api --public --check \
+    --rust target/c-api/rust/libheif.so.1
 ```
 
 `--planes` 将逐请求的两侧布局与各平面摘要写入 `target/c-api/c-planes-details.csv`。全量验收核对每份输入的九种结果及综合摘要。可加 `--resume` 复用客户端、动态库、输入及请求全部匹配的本地记录。切换外部解码器版本应使用新的工作目录。

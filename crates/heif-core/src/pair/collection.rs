@@ -166,6 +166,39 @@ impl<'a> ImageCollection<'a> {
         Ok(collection)
     }
 
+    /// Replace the colour and display properties of an encoder-produced item.
+    /// Transformations follow the codec's clean aperture, including for alpha.
+    #[doc(hidden)]
+    pub fn set_still_properties(
+        &mut self,
+        id: u32,
+        properties: impl IntoIterator<Item = ([u8; 4], &'a [u8])>,
+    ) -> Result<()> {
+        let index = self.index(id)?;
+        let mut extras = Vec::new();
+        for (kind, payload) in properties {
+            if !matches!(
+                &kind,
+                b"colr" | b"pasp" | b"clli" | b"mdcv" | b"amve" | b"ndwt" | b"irot" | b"imir"
+            ) {
+                return Err(Invalid("still image property"));
+            }
+            if extras.len() >= MAX_PROPERTIES {
+                return Err(Limit);
+            }
+            extras.try_reserve(1).map_err(|_| Limit)?;
+            extras.push(BoxView {
+                kind,
+                payload,
+                payload_offset: 0,
+            });
+        }
+        let entry = &mut self.entries[index];
+        entry.fields.colr = None;
+        entry.extras = extras;
+        Ok(())
+    }
+
     fn independent(&self, file: &'a [u8]) -> Result<Entry<'a>> {
         let source = Source::parse(file)?;
         if source.kind != self.kind {
@@ -489,11 +522,23 @@ impl<'a> Properties<'a> {
         if let Some(colr) = fields.colr.filter(|_| aux.is_none()) {
             push(self.field(*b"colr", colr)?)?;
         }
+        // Match libheif's association and interning order even when both
+        // ICC and NCLX are present. Alpha does not carry colour boxes.
+        if aux.is_none() {
+            for &prop in entry.extras.iter().filter(|p| &p.kind == b"colr") {
+                push(self.intern(prop)?)?;
+            }
+        }
         push(self.field(*b"ispe", fields.ispe)?)?;
         // The clean aperture precedes pixi in ipco but is associated last.
         let clap = fields.clap.map(|v| self.field(*b"clap", v)).transpose()?;
         push(self.field(*b"pixi", fields.pixi)?)?;
-        for &prop in &entry.extras {
+        let transform = |p: &&BoxView<'_>| matches!(&p.kind, b"irot" | b"imir");
+        for &prop in entry
+            .extras
+            .iter()
+            .filter(|p| &p.kind != b"colr" && !transform(p))
+        {
             push(self.intern(prop)?)?;
         }
         if let Some(camera) = camera {
@@ -507,6 +552,9 @@ impl<'a> Properties<'a> {
         }
         if let Some(clap) = clap {
             push(0x80 | clap)?;
+        }
+        for &prop in entry.extras.iter().filter(transform) {
+            push(0x80 | self.intern(prop)?)?;
         }
         associations[0] = n as u8;
         Ok(Image {

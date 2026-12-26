@@ -72,8 +72,24 @@ static int wrap_image(aom_image_t *image, const uint8_t *pixels, size_t size, un
     return 0;
 }
 
+// Matches encoder::StillControls. A null pointer preserves the native API defaults.
+typedef struct {
+    uint32_t primaries, transfer, matrix, full_range;
+    uint32_t speed, tune, min_q, max_q, realtime, auto_tiles, intrabc;
+    int32_t cq;
+} StillControls;
+
+int heif_rs_aom_has_iq(void) {
+#ifdef AOM_HAVE_TUNE_IQ
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsigned quality,
                 unsigned threads, unsigned depth, unsigned chroma, unsigned hdr_transfer, int identity, int alpha, int lossless,
+                const StillControls *s,
                 void (*packet)(void *, const uint8_t *, size_t),
                 void *output, Timing *timing) {
     (void)timing;
@@ -96,7 +112,11 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
         NATIVE(caps = aom_codec_get_caps(iface));
         if (!(caps & AOM_CODEC_CAP_HIGHBITDEPTH)) return -1;
     }
-    NATIVE(error = aom_codec_enc_config_default(iface, &cfg, AOM_USAGE_ALL_INTRA));
+    if (s && (s->speed > 10 || s->tune > 3 || s->min_q > s->max_q || s->max_q > 63 ||
+              s->realtime > 1 || s->full_range > 1 || s->auto_tiles > 1 || s->intrabc > 1 ||
+              s->cq > 63 || (s->tune == 3 && (!heif_rs_aom_has_iq() || lossless)))) return -1;
+    unsigned usage = s && s->realtime ? AOM_USAGE_REALTIME : AOM_USAGE_ALL_INTRA;
+    NATIVE(error = aom_codec_enc_config_default(iface, &cfg, usage));
     if (error) return -1;
     cfg.g_w = w;
     cfg.g_h = h;
@@ -112,8 +132,8 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     cfg.g_input_bit_depth = depth;
     cfg.g_timebase = (aom_rational_t){1,25};
     cfg.rc_end_usage = AOM_Q;
-    cfg.rc_min_quantizer = 0;
-    cfg.rc_max_quantizer = lossless ? 0 : 63;
+    cfg.rc_min_quantizer = s ? s->min_q : 0;
+    cfg.rc_max_quantizer = s ? s->max_q : (lossless ? 0 : 63);
 
     aom_image_t image;
     if (wrap_image(&image, pixels, size, w, h, depth, chroma, timing)) return -1;
@@ -126,30 +146,35 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     // explicit SSIM for the fully lossless preset. Both omit color metadata.
     aom_tune_metric tune = alpha == 1 ? AOM_TUNE_PSNR : AOM_TUNE_SSIM;
 #ifdef AOM_HAVE_TUNE_IQ
-    if (!alpha && !lossless && version >= 0x030d00) {
+    if ((s && s->tune == 3) ||
+        (!alpha && !lossless && version >= 0x030d00 &&
+         (!s || (!s->tune && s->matrix != 0 && (!s->realtime || version >= 0x030e00))))) {
         tune = AOM_TUNE_IQ;
         cq = iq_level(quality);
     }
 #endif
-    CONTROL(AOME_SET_CPUUSED, 6);
+    if (s && s->tune == 1) tune = AOM_TUNE_PSNR;
+    if (s && s->tune == 2) tune = AOM_TUNE_SSIM;
+    if (s && s->cq >= 0) cq = (unsigned)s->cq;
+    CONTROL(AOME_SET_CPUUSED, s ? (int)s->speed : 6);
     CONTROL(AOME_SET_CQ_LEVEL, cq);
     if (threads > 1) CONTROL(AV1E_SET_ROW_MT, 1);
 #ifdef AOM_CTRL_AV1E_SET_AUTO_TILES
-    CONTROL(AV1E_SET_AUTO_TILES, 0u);
+    CONTROL(AV1E_SET_AUTO_TILES, s ? s->auto_tiles : 0u);
 #endif
-    CONTROL(AV1E_SET_COLOR_RANGE, hdr_transfer ? 0 : 1);
+    CONTROL(AV1E_SET_COLOR_RANGE, s ? (int)s->full_range : (hdr_transfer ? 0 : 1));
     CONTROL(AV1E_SET_CHROMA_SAMPLE_POSITION, chroma >= I422 ? AOM_CSP_COLOCATED : AOM_CSP_UNKNOWN);
     if (!alpha) {
-        CONTROL(AV1E_SET_COLOR_PRIMARIES, hdr_transfer ? 9 : 1);
-        CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, hdr_transfer ? 9 : (identity ? 0 : 6));
-        CONTROL(AV1E_SET_TRANSFER_CHARACTERISTICS, hdr_transfer ? hdr_transfer : 13);
+        CONTROL(AV1E_SET_COLOR_PRIMARIES, s ? (int)s->primaries : (hdr_transfer ? 9 : 1));
+        CONTROL(AV1E_SET_MATRIX_COEFFICIENTS, s ? (int)s->matrix : (hdr_transfer ? 9 : (identity ? 0 : 6)));
+        CONTROL(AV1E_SET_TRANSFER_CHARACTERISTICS, s ? s->transfer : (hdr_transfer ? hdr_transfer : 13));
     }
     CONTROL(AOME_SET_TUNING, tune);
     if (lossless) CONTROL(AV1E_SET_LOSSLESS, 1u);
 #ifdef AOM_CTRL_AV1E_SET_SKIP_POSTPROC_FILTERING
-    CONTROL(AV1E_SET_SKIP_POSTPROC_FILTERING, 1);
+    if (!s || !s->realtime) CONTROL(AV1E_SET_SKIP_POSTPROC_FILTERING, 1);
 #endif
-    CONTROL(AV1E_SET_ENABLE_INTRABC, 1);
+    CONTROL(AV1E_SET_ENABLE_INTRABC, s ? (int)s->intrabc : 1);
 
     int frames = 0;
     for (int flush = 0; flush <= 1; ++flush) {

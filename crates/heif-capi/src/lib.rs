@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Read-only C ABI for clients built against libheif 1.23.7.
+//! Still image C ABI for clients built against libheif 1.23.7.
 //!
 //! The opaque pointers are created and destroyed by this library. A C caller
 //! must supply live, properly aligned objects of the indicated kind and
@@ -12,6 +12,8 @@
 
 mod context;
 mod decode;
+mod encode;
+mod encoder;
 mod image;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod layout;

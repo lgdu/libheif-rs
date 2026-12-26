@@ -9,7 +9,7 @@ use std::{
     ffi::c_int,
     ptr,
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -43,7 +43,7 @@ pub(super) struct Limits {
 
 // SAFETY: parent is an opaque ABI field, never followed. Global tables are immutable.
 unsafe impl Sync for Limits {}
-// SAFETY: no ownership or thread affinity is associated with the unused parent.
+// SAFETY: parent carries no ownership or thread affinity.
 unsafe impl Send for Limits {}
 
 // libheif v1.23.7, security_limits.cc.
@@ -85,6 +85,7 @@ impl Default for Limits {
 pub(super) struct Budget {
     limits: UnsafeCell<Limits>,
     live: AtomicU64,
+    registered: OnceLock<()>,
 }
 
 // SAFETY: concurrent C calls only read the limits. Mutations through a setter
@@ -100,6 +101,36 @@ impl Default for Budget {
         Self {
             limits: UnsafeCell::new(limits),
             live: AtomicU64::new(0),
+            registered: OnceLock::new(),
+        }
+    }
+}
+
+// add_plane_safe accepts a raw limits pointer, which may also be a
+// standalone caller-owned table. Only a registered context carries a
+// shared total-memory account. Never cast a foreign table into a Budget.
+static ACCOUNTS: Mutex<BTreeMap<usize, Weak<Budget>>> = Mutex::new(BTreeMap::new());
+
+impl Budget {
+    fn as_limits(self: &Arc<Self>) -> *mut Limits {
+        let address = self.limits.get();
+        self.registered.get_or_init(|| {
+            ACCOUNTS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(address as usize, Arc::downgrade(self));
+        });
+        address
+    }
+}
+
+impl Drop for Budget {
+    fn drop(&mut self) {
+        if self.registered.get().is_some() {
+            ACCOUNTS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&(self.limits.get() as usize));
         }
     }
 }
@@ -118,7 +149,7 @@ extern "C" fn heif_get_disabled_security_limits() -> *const Limits {
 unsafe extern "C" fn heif_context_get_security_limits(ctx: *const Context) -> *mut Limits {
     // SAFETY: a non-null argument denotes a live context. Its budget has
     // a stable address, even when the document is read again.
-    unsafe { ctx.as_ref() }.map_or(ptr::null_mut(), |c| c.limits.limits.get())
+    unsafe { ctx.as_ref() }.map_or(ptr::null_mut(), |c| c.limits.as_limits())
 }
 
 #[unsafe(no_mangle)]
@@ -504,11 +535,62 @@ impl Budget {
     }
 }
 
+/// Compute the padded storage and charge it before allocating. A v4 derived
+/// table may point back to its registered root. Treat this as a lookup key
+/// only; the caller owns the table and it need not survive the call.
+pub(crate) unsafe fn writable_layout(
+    w: u32,
+    h: u32,
+    bytes: u64,
+    raw: *const Limits,
+) -> Result<(i32, usize, Option<Reservation>), Error> {
+    let mut limits = DISABLED;
+    let mut key = raw;
+    if !raw.is_null() {
+        // SAFETY: caller keeps the versioned prefix live. Read v1 fields
+        // individually so a shorter table never requires a full v4 object.
+        unsafe {
+            limits.max_image_size_pixels = (*raw).max_image_size_pixels;
+            limits.max_memory_block_size = (*raw).max_memory_block_size;
+            if (*raw).version >= 2 {
+                limits.max_total_memory = (*raw).max_total_memory;
+            }
+            if (*raw).version >= 4 && !(*raw).parent.is_null() {
+                key = (*raw).parent;
+            }
+        }
+    }
+    if exceeds(u64::from(w) * u64::from(h), limits.max_image_size_pixels) {
+        return Err(EXCEEDED);
+    }
+    let (stride, size) = limits.plane_layout(w, h, bytes)?;
+    let account = if key.is_null() {
+        None
+    } else {
+        ACCOUNTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(key as usize))
+            .and_then(Weak::upgrade)
+    };
+    Ok((
+        i32::try_from(stride).map_err(|_| EXCEEDED)?,
+        usize::try_from(size).map_err(|_| EXCEEDED)?,
+        account
+            .map(|a| a.reserve(size, 0, limits.max_total_memory))
+            .transpose()?,
+    ))
+}
+
 impl Limits {
+    fn plane(&self, w: u32, h: u32, bytes: u64) -> Result<u64, Error> {
+        self.plane_layout(w, h, bytes).map(|(_, size)| size)
+    }
+
     // heif v1.23.7 pixelimage.cc budgets even dimensions, a minimum
     // 64x64 plane, aligned rows (plus one line on 512-byte multiples)
-    // and 15 bytes to align the start. Our actual output stays compact.
-    fn plane(&self, w: u32, h: u32, bytes: u64) -> Result<u64, Error> {
+    // and 15 bytes to align the start. Decoded output stays compact.
+    fn plane_layout(&self, w: u32, h: u32, bytes: u64) -> Result<(u64, u64), Error> {
         let round = |n: u32| u64::from(n.max(64)).next_multiple_of(2);
         let mut stride = (round(w) * bytes).next_multiple_of(16);
         if stride % 512 == 0 {
@@ -521,7 +603,7 @@ impl Limits {
         if exceeds(size, self.max_memory_block_size) {
             return Err(EXCEEDED);
         }
-        Ok(size)
+        Ok((stride, size))
     }
 
     fn planar(&self, w: u32, h: u32, chroma: i32, bits: i32, alpha: bool) -> Result<u64, Error> {
@@ -615,6 +697,28 @@ mod tests {
         drop(image);
         assert_eq!(budget.live.load(Ordering::Relaxed), 0);
         assert!(budget.reserve(95, 5, 100).is_ok());
+    }
+
+    #[test]
+    fn writable_planes_share_the_decode_budget_and_release_after_context() {
+        let account = Arc::new(Budget::default());
+        let weak = Arc::downgrade(&account);
+        let mut table = Limits {
+            parent: account.as_limits(),
+            max_total_memory: 64 * 64 + 15,
+            ..Limits::default()
+        };
+        // SAFETY: table and its registered parent are live across the call.
+        let (_, _, plane) = unsafe { writable_layout(5, 3, 1, &table) }.ok().unwrap();
+        assert!(account.reserve(1, 0, table.max_total_memory).is_err());
+        table.parent = ptr::null();
+        // SAFETY: this standalone public copy owns no total-memory account.
+        let (_, _, standalone) = unsafe { writable_layout(5, 3, 1, &table) }.ok().unwrap();
+        assert!(standalone.is_none());
+        drop(account);
+        assert!(weak.upgrade().is_some());
+        drop(plane);
+        assert!(weak.upgrade().is_none());
     }
 
     #[test]

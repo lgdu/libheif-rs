@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! The image owns every visible row. A plane pointer is stable until release.
+//! The image owns every visible row. A plane pointer is stable until resize or release.
 use super::{
     Error, Failure, NULL,
     context::Handle,
@@ -8,6 +8,7 @@ use super::{
     options::{Options, Settings},
 };
 pub(crate) mod background;
+mod writable;
 use std::{ffi::c_int, ptr};
 
 const RGB: c_int = 1;
@@ -19,6 +20,8 @@ struct Channel {
     plane: Plane,
     stride: i32,
     offset: usize,
+    physical: (u32, u32),
+    _reservation: Option<crate::limits::Reservation>,
 }
 
 impl TryFrom<Plane> for Channel {
@@ -62,9 +65,11 @@ impl TryFrom<Plane> for Channel {
             }
         }
         Ok(Self {
+            physical: (plane.width, plane.height),
             plane,
             stride,
             offset,
+            _reservation: None,
         })
     }
 }
@@ -73,13 +78,31 @@ pub(super) struct Image {
     pub(super) warnings: Vec<super::warnings::Warning>,
     pub(crate) profiles: super::profiles::Profiles,
     pub(crate) _reservation: Option<super::limits::Reservation>,
-    colorspace: i32,
-    chroma: i32,
+    pub(crate) colorspace: i32,
+    pub(crate) chroma: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) chroma_location: Option<u8>,
+    pub(crate) premultiplied: bool,
     channels: Vec<Channel>,
-    premultiplied: bool,
 }
 
+// Visible rows start at byte 0. The slice can include trailing edge padding.
+pub(crate) type PlaneView<'a> = (&'a [u8], usize, i32, u32, u32);
+
 impl Image {
+    pub(crate) fn plane(&self, channel: i32) -> Option<PlaneView<'_>> {
+        let c = self.find(channel)?;
+        let p = &c.plane;
+        Some((
+            &p.pixels[c.offset..],
+            c.stride as usize,
+            p.range,
+            p.width,
+            p.height,
+        ))
+    }
+
     pub(crate) fn new(output: Output) -> Result<Self, Failure> {
         if output.planes.is_empty() {
             return Err(Failure::Decode);
@@ -93,6 +116,9 @@ impl Image {
             _reservation: None,
             colorspace: output.colorspace,
             chroma: output.chroma,
+            width: output.planes[0].width,
+            height: output.planes[0].height,
+            chroma_location: None,
             channels: output
                 .planes
                 .into_iter()
@@ -198,7 +224,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_release(image: *const Image) {
     if !image.is_null() {
-        // SAFETY: each successful decode transfers exactly one box.
+        // SAFETY: each successful create or decode transfers exactly one box.
         drop(unsafe { Box::from_raw(image.cast_mut()) });
     }
 }
@@ -212,23 +238,17 @@ macro_rules! property {
         }
     };
 }
-property!(
-    heif_image_get_primary_width,
-    i,
-    i.channels[0].plane.width as i32
-);
-property!(
-    heif_image_get_primary_height,
-    i,
-    i.channels[0].plane.height as i32
-);
+fn dimension(size: u32) -> i32 {
+    i32::try_from(size).ok().filter(|n| *n > 0).unwrap_or(-1)
+}
+property!(heif_image_get_primary_width, i, dimension(i.width));
+property!(heif_image_get_primary_height, i, dimension(i.height));
 property!(heif_image_get_chroma_format, i, i.chroma);
 property!(heif_image_get_colorspace, i, i.colorspace);
-property!(
-    heif_image_is_premultiplied_alpha,
-    i,
-    i32::from(i.premultiplied)
-);
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_is_premultiplied_alpha(image: Option<&Image>) -> c_int {
+    i32::from(image.is_some_and(|i| i.premultiplied))
+}
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_has_channel(image: *const Image, channel: c_int) -> c_int {
@@ -269,7 +289,7 @@ unsafe extern "C" fn heif_image_get_plane_readonly(
     };
     // SAFETY: initialized channel stride always fits in an int.
     unsafe { stride.write(c.stride) };
-    c.plane.pixels[c.offset..].as_ptr()
+    c.plane.pixels.as_ptr().wrapping_add(c.offset)
 }
 
 #[unsafe(no_mangle)]

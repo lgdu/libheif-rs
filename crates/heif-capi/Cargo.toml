@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Read-only subset of libheif's C ABI backed by the Rust HEIC and AVIF decoders"
+description = "Subset of libheif's C ABI for HEIC and AVIF decoding and encoding"
 publish = false
 
 [lib]
@@ -14,8 +14,8 @@ crate-type = ["cdylib"]
 [dependencies]
 heif-core = { path = "../heif-core" }
 heif-pixels = { path = "../heif-pixels" }
-heif-avif = { path = "../heif-avif" }
-heif-heic = { path = "../heif-heic" }
+heif-avif = { path = "../heif-avif", features = ["encode"] }
+heif-heic = { path = "../heif-heic", features = ["encode"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

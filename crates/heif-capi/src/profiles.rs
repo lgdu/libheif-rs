@@ -53,11 +53,11 @@ pub(crate) struct Ambient {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Display {
-    clli: Option<ContentLight>,
-    mdcv: Option<Mastering>,
-    amve: Option<Ambient>,
-    ndwt: Option<u32>,
-    pasp: Option<(u32, u32)>,
+    pub(crate) clli: Option<ContentLight>,
+    pub(crate) mdcv: Option<Mastering>,
+    pub(crate) amve: Option<Ambient>,
+    pub(crate) ndwt: Option<u32>,
+    pub(crate) pasp: Option<(u32, u32)>,
 }
 
 #[derive(Default)]
@@ -539,4 +539,109 @@ unsafe extern "C" fn heif_image_get_pixel_aspect_ratio(
     let value = unsafe { src.as_ref() }.and_then(|s| s.profiles.display.pasp);
     // SAFETY: Both output words are writable or null per the C API.
     unsafe { write_aspect(value, x, y) };
+}
+
+// Setters copy their arguments. A client may release the original data
+// before adding planes or passing the image to an encoder.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_image_set_raw_color_profile(
+    image: Option<&mut Image>,
+    kind: *const std::ffi::c_char,
+    data: *const c_void,
+    size: usize,
+) -> Error {
+    guarded(|| {
+        let image = image.ok_or(NULL)?;
+        if kind.is_null() || (size != 0 && data.is_null()) {
+            return Err(NULL);
+        }
+        // SAFETY: profile type is a caller-owned NUL-terminated C string.
+        let kind = unsafe { std::ffi::CStr::from_ptr(kind) };
+        let fourcc = kind
+            .to_bytes()
+            .try_into()
+            .map_err(|_| error(5, 0, c"Expected a four-character color profile type"))?;
+        let mut copy = Vec::new();
+        if size != 0 {
+            copy.try_reserve_exact(size).map_err(|_| ALLOCATION)?;
+            // SAFETY: the non-null source is readable for size bytes. The
+            // successful reservation also checked the slice size bound.
+            copy.extend_from_slice(unsafe { std::slice::from_raw_parts(data.cast(), size) });
+        }
+        image.profiles.icc = Some((u32::from_be_bytes(fourcc), copy));
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_image_set_nclx_color_profile(
+    image: Option<&mut Image>,
+    profile: *const Profile,
+) -> Error {
+    guarded(|| {
+        let image = image.ok_or(NULL)?;
+        if profile.is_null() {
+            return Err(NULL);
+        }
+        // SAFETY: only the four input fields are required. Decoded-only
+        // chromaticity coordinates need not be initialized by the caller.
+        let value = unsafe {
+            Nclx {
+                primaries: (*profile).color_primaries as u16,
+                transfer: (*profile).transfer_characteristics as u16,
+                matrix: (*profile).matrix_coefficients as u16,
+                full_range: (*profile).full_range_flag != 0,
+            }
+        };
+        image.profiles.nclx = (value != UNDEFINED).then_some(value);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_set_content_light_level(
+    image: Option<&mut Image>,
+    value: Option<&ContentLight>,
+) {
+    if let (Some(i), Some(v)) = (image, value) {
+        i.profiles.display.clli =
+            (v.max_content_light_level != 0 || v.max_pic_average_light_level != 0).then_some(*v);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_set_mastering_display_colour_volume(
+    image: Option<&mut Image>,
+    value: Option<&Mastering>,
+) {
+    if let (Some(i), Some(v)) = (image, value) {
+        i.profiles.display.mdcv = Some(*v);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_set_ambient_viewing_environment(
+    image: Option<&mut Image>,
+    value: Option<&Ambient>,
+) {
+    if let (Some(i), Some(v)) = (image, value) {
+        i.profiles.display.amve = Some(*v);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_set_nominal_diffuse_white_luminance(
+    image: Option<&mut Image>,
+    value: u32,
+) {
+    if let Some(i) = image {
+        i.profiles.display.ndwt = Some(value);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_set_pixel_aspect_ratio(image: Option<&mut Image>, x: u32, y: u32) {
+    if let Some(i) = image {
+        i.profiles.display.pasp = Some((x, y));
+    }
 }

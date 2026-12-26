@@ -16,7 +16,7 @@ ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
-clients=(contract client options reader limits warnings stream progress metadata relations profiles)
+clients=(contract client options reader limits warnings stream progress metadata relations profiles writable encoders write_controls encode_parameters)
 for test in "${clients[@]}"; do
     "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -pthread -lm -o "$work/$test"
     readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
@@ -25,9 +25,10 @@ done
     -lheif -ldl -lcrypto -pthread -lm -o "$work/consumer"
 readelf -d "$work/consumer" | grep -F 'Shared library: [libheif.so.1]'
 
+python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --compile-only
 # The symbol probe alone is insufficient. These clients together must
-# reference every entry point in the currently exported read-only subset.
-nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress,metadata,relations,profiles,consumer} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+# reference every entry point in the currently exported subset.
+nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress,metadata,relations,profiles,consumer,writable,encoders,write_controls,encode_parameters,encode-c,encode-cpp} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
 tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
 diff -u "$work/exports" "$work/calls"
 
@@ -100,4 +101,31 @@ diff -u "$work/reference.catalog" "$work/catalog"
 python3 benchmarks/c-api/metadata_cases.py --work "$work" --prefix "$prefix" --rust "$work/rust/libheif.so.1" --check
 python3 benchmarks/c-api/relation_cases.py --work "$work" --prefix "$prefix" --rust "$work/rust/libheif.so.1" --check
 python3 benchmarks/c-api/profile_cases.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
+# Image construction and encoder parameter probes use the same executable
+# twice. Check the entire public surface used here, including error returns.
+for provider in original rust; do
+    library="$prefix/lib"
+    if [[ $provider == rust ]]; then library="$work/rust"; fi
+    (
+        export LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_BIND_NOW=1
+        for test in writable encoders encode_parameters; do
+            "$work/$test" "$library/libheif.so.1" > "$work/$provider.$test"
+        done
+        "$work/write_controls" "$library/libheif.so.1" dump "$work/$provider.bin" > "$work/$provider.controls"
+    )
+done
+for test in writable encoders encode_parameters controls; do
+    diff -u "$work/original.$test" "$work/rust.$test"
+done
+for provider in original rust; do
+    library="$prefix/lib"
+    other=rust
+    if [[ $provider == rust ]]; then library="$work/rust"; other=original; fi
+    LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LD_BIND_NOW=1 \
+        "$work/write_controls" "$library/libheif.so.1" load "$work/$other.bin" > "$work/$provider.cross"
+    diff -u "$work/original.controls" "$work/$provider.cross"
+done
+python3 benchmarks/c-api/write_controls.py --work "$work" --check
+python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --rust "$work/rust/libheif.so.1" --check
 echo "Same C and C++ binaries passed with the reference and Rust libraries."

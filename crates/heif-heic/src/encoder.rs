@@ -243,6 +243,7 @@ unsafe extern "C" {
         uv: *const u8,
         uv_size: usize,
         options: *const Options,
+        controls: *const StillControls,
         packet: unsafe extern "C" fn(*mut c_void, *const Nal, usize, c_int),
         output: *mut c_void,
         timing: *mut Timing,
@@ -460,13 +461,71 @@ pub fn run_planar_in_place(
     )
 }
 
+/// Encoder controls for the ABI adapter. The returned canonical item is
+/// remuxed with the requested colour properties by the collection writer.
+#[doc(hidden)]
+#[repr(C)]
+pub struct StillControls {
+    pub primaries: u32,
+    pub transfer: u32,
+    pub matrix: u32,
+    pub full_range: u32,
+    pub preset: u32,
+    pub tune: u32,
+    pub tu_depth: u32,
+    pub complexity: u32,
+    pub log_level: i32,
+    pub frame_threads: u32,
+    pub pools: i32,
+    pub rd: i32,
+    pub crf: f64,
+    pub aspect_h: u32,
+    pub aspect_v: u32,
+}
+
+#[doc(hidden)]
+pub fn encode_controlled(
+    image: &PlanarImage,
+    mode: EncodeMode,
+    threads: u32,
+    alpha: bool,
+    controls: &StillControls,
+) -> Result<Vec<u8>, EncodeError> {
+    let frame = if alpha {
+        Input::Alpha(&image.bytes, image.format)
+    } else {
+        Input::Planar(&image.bytes, image.format)
+    };
+    encode_configured(
+        frame,
+        image.width,
+        image.height,
+        mode,
+        threads,
+        None,
+        Some(controls),
+    )
+}
+
 fn encode_input(
+    input: Input<'_>,
+    width: u32,
+    height: u32,
+    mode: EncodeMode,
+    threads: u32,
+    timing: Option<&mut Timing>,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_configured(input, width, height, mode, threads, timing, None)
+}
+
+fn encode_configured(
     mut input: Input<'_>,
     width: u32,
     height: u32,
     mode: EncodeMode,
     threads: u32,
     timing: Option<&mut Timing>,
+    controls: Option<&StillControls>,
 ) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::*;
     // Zero is an internal sentinel for libheif's fresh x265 alpha encoder.
@@ -624,6 +683,7 @@ fn encode_input(
             uv_ptr,
             uv_size,
             &options,
+            controls.map_or(ptr::null(), ptr::from_ref),
             packet,
             ptr::from_mut(&mut state).cast(),
             timer,

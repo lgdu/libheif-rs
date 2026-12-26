@@ -41,6 +41,7 @@ impl Input {
 }
 
 struct Document {
+    authored: Option<crate::encode::Collection>,
     input: Input,
     limits: Arc<Budget>,
     history: Box<[History]>,
@@ -125,6 +126,51 @@ impl Document {
 }
 
 impl Context {
+    pub(super) fn collection(&self) -> Result<crate::encode::Collection, Error> {
+        match &self.doc {
+            Some(doc) => doc.authored.clone().ok_or(super::UNSUPPORTED),
+            None => Ok(Default::default()),
+        }
+    }
+
+    // Validate the complete new snapshot before publishing it. Handles returned
+    // earlier keep their packets alive, even if an edit fails or the context dies.
+    pub(super) fn publish(
+        &mut self,
+        collection: crate::encode::Collection,
+        bytes: Vec<u8>,
+        primary: u32,
+        id: u32,
+    ) -> Result<Handle, Error> {
+        let mut next = Self {
+            limits: Arc::clone(&self.limits),
+            threads: self.threads(),
+            doc: None,
+        };
+        next.read(Input::Owned(bytes))?;
+        let mut doc = next.doc.ok_or(Failure::NoPrimary)?;
+        let selection = collection.primary.clone();
+        Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?.authored = Some(collection);
+        let handle = doc.handle(id)?;
+        selection.store(primary, Ordering::Relaxed);
+        self.doc = Some(doc);
+        Ok(handle)
+    }
+
+    pub(super) fn output(&self) -> Result<impl AsRef<[u8]> + use<>, Error> {
+        struct Snapshot(Arc<Document>);
+        impl AsRef<[u8]> for Snapshot {
+            fn as_ref(&self) -> &[u8] {
+                self.0.input.bytes()
+            }
+        }
+        let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
+        if matches!(doc.input, Input::Stream(_)) {
+            return Err(super::UNSUPPORTED);
+        }
+        Ok(Snapshot(doc.clone()))
+    }
+
     pub fn bytes(&self) -> &[u8] {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
@@ -147,6 +193,7 @@ impl Context {
         self.limits.check_input(input.bytes())?;
         let (primary, ids, images) = decode::inspect(input.bytes())?;
         self.doc = Some(Arc::new(Document {
+            authored: None,
             input,
             limits: Arc::clone(&self.limits),
             history: images.iter().map(|_| History::default()).collect(),
@@ -170,6 +217,10 @@ pub(super) struct Handle {
 }
 
 impl Handle {
+    pub(super) fn authored(&self) -> Option<&crate::encode::Collection> {
+        self.doc.authored.as_ref()
+    }
+
     pub fn bytes(&self) -> &[u8] {
         self.doc.input.bytes()
     }
@@ -503,7 +554,11 @@ query!(
     heif_image_handle_is_primary_image,
     c_int,
     h,
-    i32::from(h.info.id == h.doc.primary.id)
+    i32::from(
+        h.info.id
+            == h.authored()
+                .map_or(h.doc.primary.id, |c| c.primary.load(Ordering::Relaxed))
+    )
 );
 query!(
     heif_image_handle_get_width,

@@ -15,7 +15,7 @@ pub(super) struct Color {
     pub(super) only_preferred: u8,
 }
 
-const COLOR: Color = Color {
+pub(super) const COLOR: Color = Color {
     version: 1,
     down: 2,
     up: 2,
