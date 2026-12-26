@@ -104,6 +104,20 @@ def relate(names, note, file):
         ANALOGUES["heif_" + name] = (note, file)
 
 
+UNCOMPRESSED = ("crates/heif-core/src/uncompressed.rs crates/heif-core/src/uncompressed/file.rs"
+                " crates/heif-core/src/uncompressed/storage.rs docs/uncompressed.zh-CN.md"
+                " docs/uncompressed-interop.csv")
+relate("image_get_number_of_used_components image_get_used_component_ids image_get_component_width"
+       " image_get_component_height image_get_component_type image_get_component_datatype"
+       " image_get_component_bits_per_pixel image_add_component image_get_component_readonly image_get_component"
+       " image_handle_get_number_of_components image_handle_get_used_component_ids image_handle_get_component_type"
+       " image_handle_get_component_bits_per_pixel image_handle_get_component_datatype",
+       "Rust 用 Layout 和 Image 按 uncC 顺序读写分量。下标从 0 开始，滤色点单列。缺 C 分量 ID 和指针接口", UNCOMPRESSED)
+relate("image_set_bayer_pattern image_get_bayer_pattern_size image_get_bayer_pattern image_add_bayer_component",
+       "Rust 用 BayerPattern 和 Site 读写 RGB 滤色排列与增益。缺 C 接口", UNCOMPRESSED)
+relate("context_add_empty_unci_image",
+       "Rust 用 Layout::blank 构造整图，再写 unci。缺增量添加图块和 C 接口", UNCOMPRESSED)
+
 relate("read_main_brand read_minor_version_brand has_compatible_brand list_compatible_brands main_brand",
        "FileType 解析品牌和版本，保留未知品牌", "crates/heif-core/src/file_type.rs")
 AVIF_TRACK = "docs/avif-edits.csv docs/avif-delay.csv benchmarks/avif-gain/playback.py crates/heif-core/src/sequence/edits.rs docs/avif-seek.csv benchmarks/avif-gain/seek.py benchmarks/avif-gain/seek.rs benchmarks/avif-gain/test_sequence.py docs/avif-sequence.zh-CN.md docs/avif-tracks.csv docs/avif-sequence.csv crates/heif-core/src/sequence.rs crates/heif-core/src/sequence/tracks.rs crates/heif-core/src/sequence/packets.rs crates/heif-core/tests/sequence.rs benchmarks/avif-gain/sequence.py benchmarks/avif-gain/official.cc benchmarks/avif-gain/official.rs"

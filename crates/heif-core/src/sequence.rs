@@ -19,7 +19,9 @@ mod mixed;
 mod work;
 pub use work::{SequenceCodec, SequenceDecodeBudget};
 mod movie;
-pub use mixed::{DecoderRun, JpegEntry, JpegTrack, MixedTrack, VisualEntry};
+pub use mixed::{
+    DecoderRun, JpegEntry, JpegTrack, MixedTrack, UncompressedEntry, UncompressedTrack, VisualEntry,
+};
 mod packets;
 mod tracks;
 mod write;

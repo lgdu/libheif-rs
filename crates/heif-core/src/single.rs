@@ -264,42 +264,7 @@ impl SingleImageWriter<'_> {
             .map_err(|_| Invalid("brand"))?
             .write_to(&mut out.0)
             .map_err(|_| Limit)?;
-        let meta = out.start(b"meta");
-        out.u32(0);
-        let hdlr = out.start(b"hdlr");
-        out.0.extend_from_slice(&[0; 8]);
-        out.0.extend_from_slice(b"pict");
-        out.0.extend_from_slice(&[0; 13]);
-        out.end(hdlr);
-
-        let iloc = out.start(b"iloc");
-        out.u32(0);
-        out.u16(0x4440); // four-byte offset, length and base offset
-        out.u16(1); // item count
-        out.u16(1); // item id
-        out.u16(0); // local data
-        let offset = out.0.len();
-        out.u32(0);
-        out.u16(1); // one extent
-        out.u32(0);
-        out.u32(payload_len as u32);
-        out.end(iloc);
-
-        let iinf = out.start(b"iinf");
-        out.u32(0);
-        out.u16(1);
-        let infe = out.start(b"infe");
-        out.u32(2 << 24);
-        out.u16(1);
-        out.u16(0);
-        out.0.extend_from_slice(item_type);
-        out.0.push(0);
-        out.end(infe);
-        out.end(iinf);
-        out.leaf(b"pitm", &[0, 0, 0, 0, 0, 1]);
-
-        let iprp = out.start(b"iprp");
-        let ipco = out.start(b"ipco");
+        let (meta, iprp, ipco, offset) = start_item(&mut out, item_type, payload_len);
         match self.image {
             SingleImage::Jpeg { prefix, .. } => {
                 if has_config {
@@ -409,4 +374,50 @@ impl SingleImageWriter<'_> {
         debug_assert_eq!(out.0.len(), size);
         Ok(out.0)
     }
+}
+
+/// Common self-contained single-item directory. The caller appends properties,
+/// completes ipma, then patches the local extent when mdat is written.
+pub(crate) fn start_item(
+    out: &mut Writer,
+    item_type: &[u8; 4],
+    payload_len: usize,
+) -> (usize, usize, usize, usize) {
+    let meta = out.start(b"meta");
+    out.u32(0);
+    let hdlr = out.start(b"hdlr");
+    out.0.extend_from_slice(&[0; 8]);
+    out.0.extend_from_slice(b"pict");
+    out.0.extend_from_slice(&[0; 13]);
+    out.end(hdlr);
+
+    let iloc = out.start(b"iloc");
+    out.u32(0);
+    out.u16(0x4440); // four-byte offset, length and base offset
+    out.u16(1); // item count
+    out.u16(1); // item id
+    out.u16(0); // local data
+    let offset = out.0.len();
+    out.u32(0);
+    out.u16(1); // one extent
+    out.u32(0);
+    out.u32(payload_len as u32);
+    out.end(iloc);
+
+    let iinf = out.start(b"iinf");
+    out.u32(0);
+    out.u16(1);
+    let infe = out.start(b"infe");
+    out.u32(2 << 24);
+    out.u16(1);
+    out.u16(0);
+    out.0.extend_from_slice(item_type);
+    out.0.push(0);
+    out.end(infe);
+    out.end(iinf);
+    out.leaf(b"pitm", &[0, 0, 0, 0, 0, 1]);
+
+    let iprp = out.start(b"iprp");
+    let ipco = out.start(b"ipco");
+    (meta, iprp, ipco, offset)
 }

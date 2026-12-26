@@ -67,6 +67,16 @@ impl<'a> SequenceTrack<'a> {
     }
     pub(super) fn local(&self) -> Result<()> {
         let minf = required(required(self.trak, b"mdia")?, b"minf")?;
+        // The upstream uncv fixtures omit dinf. Permit implicit local
+        // data only for this format. Description index 1 and complete
+        // containment in a local mdat are still checked independently.
+        if self.primary()
+            && !self.entries.is_empty()
+            && self.entries.iter().all(|e| &e.kind == b"uncv")
+            && optional(minf, b"dinf")?.is_none()
+        {
+            return Ok(());
+        }
         let mut refs = full(required(required(minf, b"dinf")?, b"dref")?)?;
         if refs.uint(4)? != 1 || only(refs.0, b"url ")? != [0, 0, 0, 1] {
             return Err(Error::Unsupported("external media"));
@@ -261,6 +271,10 @@ impl<'a> SequenceMovie<'a> {
     }
 
     /// Select a Motion JPEG timeline using the validated directory.
+    pub fn uncompressed_track(&self, id: u32) -> Result<super::UncompressedTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+    /// Select a Motion JPEG timeline.
     pub fn jpeg_track(&self, id: u32) -> Result<super::JpegTrack<'a>> {
         super::tracks::select(self, Some(id))
     }

@@ -379,6 +379,13 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if fmt == "uncompressed":
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.3 内建 unci 和 uncv 分量读写，支持五种交错。"
+                        note += ("静图支持整图、图块和行压缩。缺逐块追加写入" if direction == "编码"
+                                 else "兼容奇数高度及分块随机读取。缺多 Y 交错和派生图")
+                        evidence += (" crates/heif-core/src/uncompressed.rs crates/heif-core/src/uncompressed/file.rs"
+                                     " docs/uncompressed.zh-CN.md docs/uncompressed-interop.csv")
                     if fmt == "JPEG":
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.2 8 位 jpeg 主图与 mjpg 轨，支持灰度、彩色和分离 jpgC。"

@@ -3,7 +3,7 @@
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
 [Quick start](#try-it) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
 
-**A Rust implementation of HEIF for HEIC, AVIF and JPEG.** Read and write still images
+**A Rust implementation of HEIF for HEIC, AVIF, JPEG and uncompressed images.** Read and write still images
 and animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
 the container, tile scheduling and pixel transforms. Codec libraries handle the bitstreams.
 
@@ -60,6 +60,7 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 - `heif-core` indexes still images and animation tracks and edits mixed-layout collections, thumbnails, alpha and depth references.
 - `heif-heic` uses the libde265 ABI and `heif-avif` uses dav1d. Through `heif-pixels`, both decode 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 images to RGB8, wide RGB(A) or native planes, including images with alpha.
 - [`heif-jpeg`](docs/jpeg.zh-CN.md) reads and writes JPEG items and Motion JPEG tracks with libjpeg-turbo. Enable `ffmpeg` for optional MJPEG decoding and `heif-sequence/jpeg` for playback across HEVC and JPEG descriptions.
+- [`heif_core::uncompressed`](docs/uncompressed.zh-CN.md) reads and writes `unci` images and `uncv` tracks. Native planes retain mixed precision and repeated channels. The optional `heif-core/compression` feature adds Deflate, zlib and Brotli for still images.
 - The optional `encode` feature enables x265 for HEIC and libaom for AVIF.
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
@@ -1135,9 +1136,11 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
 
+[P11.3 非压缩静图与动画](docs/uncompressed.zh-CN.md)支持 `unci`、`uncv` 和原生多分量读写。[互读结果](docs/uncompressed-interop.csv)覆盖五种交错、Bayer 滤色阵列、分块压缩、变尺寸、循环与跳转。
+
 [P11.2 JPEG 静图与动画](docs/jpeg.zh-CN.md)支持 libjpeg-turbo 编解码和 FFmpeg 解码。与原版核对灰度及彩色平面、帧时长、跨尺寸切换、HEVC 重排切换到 JPEG 和单包无输出上限。
 
-[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.2](docs/p11-plan.zh-CN.md)接着做 JPEG 图像和动画轨。
+[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.4](docs/p11-plan.zh-CN.md)将推进 JPEG 2000 和 HTJ2K。
 
 [序列配置与原版测试](docs/sequence-options.zh-CN.md)覆盖 v1–v3 的 8 个字段。30 组版本复制与原版一致。156 份常规文件的两端读取结果一致，写入端在有限范围、最近邻下采样和部分 HEIC 同步点上有差异。另测的 6 份 HEIC 重排变帧率文件单独列出。
 

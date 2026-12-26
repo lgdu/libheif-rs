@@ -84,6 +84,7 @@ fn reverse_switches_codec_size_and_precision_with_both_auxiliaries() {
                 VisualEntry::Av1(e) => SequenceConfig::Avif(e.av1_config),
                 VisualEntry::Hevc(e) => SequenceConfig::Heic(e.hevc_config),
                 VisualEntry::Jpeg(e) => SequenceConfig::Jpeg(e.jpeg_config),
+                VisualEntry::Uncompressed(e) => SequenceConfig::Uncompressed(&e.layout),
             };
             c.with_dimensions(t.width as u16, t.height as u16)
         })

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Playback of HEIF visual tracks with AV1, HEVC and Motion JPEG sample descriptions"
+description = "Playback of HEIF visual tracks with AV1, HEVC, Motion JPEG and uncompressed sample descriptions"
 publish = false
 
 [features]

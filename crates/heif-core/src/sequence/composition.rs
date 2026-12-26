@@ -100,7 +100,7 @@ pub(super) fn parse(
     if (ctts.is_some() || cslg.is_some())
         && entries
             .iter()
-            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01" | b"mjpg"))
+            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01" | b"mjpg" | b"uncv"))
     {
         return Err(Error::Unsupported("non-visual composition timing"));
     }

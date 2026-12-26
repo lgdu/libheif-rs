@@ -28,7 +28,7 @@ impl<'a> SequenceDescriptions<'a> {
         }
     }
 
-    fn check(&self, chunks: &[Chunk], auxiliary: bool) -> Result<usize> {
+    fn check(&self, chunks: &[Chunk], auxiliary: bool, canvas: (u16, u16)) -> Result<usize> {
         if !(1..=256).contains(&self.configs.len())
             || (self.indices.is_empty() && self.configs.len() != 1)
             || (!self.indices.is_empty() && self.indices.len() != chunks.len())
@@ -48,6 +48,23 @@ impl<'a> SequenceDescriptions<'a> {
                 .checked_add(256 + c.check(auxiliary)?)
                 .filter(|&n| n <= u32::MAX as usize)
                 .ok_or(Error::Limit)?;
+        }
+        if self.configs.iter().any(|c| c.uncompressed()) {
+            let mut sizes = [None; 256];
+            for (n, c) in self.configs.iter().enumerate() {
+                if let SequenceConfig::Uncompressed(l) | SequenceConfig::UncompressedSized(l, ..) =
+                    c
+                {
+                    let (w, h) = c.dimensions().unwrap_or(canvas);
+                    sizes[n] = Some(l.packet_size(w.into(), h.into())?);
+                }
+            }
+            for (i, chunk) in chunks.iter().enumerate() {
+                let n = self.indices.get(i).copied().unwrap_or(1) as usize;
+                if sizes[n - 1].is_some_and(|s| s != chunk.len as usize) {
+                    return Err(Error::Invalid("uncv sample size"));
+                }
+            }
         }
         Ok(size)
     }
@@ -141,6 +158,9 @@ pub enum CttsVersion {
 /// Decoder configuration record, excluding its enclosing box header.
 #[derive(Clone, Copy)]
 pub enum SequenceConfig<'a> {
+    /// ISO 23001-17 components and layout of independent uncv samples.
+    Uncompressed(&'a crate::uncompressed::Layout),
+    UncompressedSized(&'a crate::uncompressed::Layout, u16, u16),
     /// JPEG header bytes stored in jpgC. Use &[] for complete JPEG packets.
     Jpeg(&'a [u8]),
     /// JPEG configuration with its own native dimensions.
@@ -159,10 +179,16 @@ impl SequenceConfig<'_> {
     /// Override the default track size for this description only.
     pub fn with_dimensions(self, width: u16, height: u16) -> Self {
         match self {
+            Self::Uncompressed(c) | Self::UncompressedSized(c, ..) => {
+                Self::UncompressedSized(c, width, height)
+            }
             Self::Jpeg(c) | Self::JpegSized(c, ..) => Self::JpegSized(c, width, height),
             Self::Avif(c) | Self::AvifSized(c, ..) => Self::AvifSized(c, width, height),
             Self::Heic(c) | Self::HeicSized(c, ..) => Self::HeicSized(c, width, height),
         }
+    }
+    fn uncompressed(self) -> bool {
+        matches!(self, Self::Uncompressed(_) | Self::UncompressedSized(..))
     }
     fn jpeg(self) -> bool {
         matches!(self, Self::Jpeg(_) | Self::JpegSized(..))
@@ -172,15 +198,17 @@ impl SequenceConfig<'_> {
     }
     fn dimensions(self) -> Option<(u16, u16)> {
         match self {
-            Self::JpegSized(_, w, h) | Self::AvifSized(_, w, h) | Self::HeicSized(_, w, h) => {
-                Some((w, h))
-            }
+            Self::UncompressedSized(_, w, h)
+            | Self::JpegSized(_, w, h)
+            | Self::AvifSized(_, w, h)
+            | Self::HeicSized(_, w, h) => Some((w, h)),
             _ => None,
         }
     }
 
     fn brand(self) -> &'static [u8; 4] {
         match self {
+            Self::Uncompressed(_) | Self::UncompressedSized(..) => b"msf1",
             Self::Jpeg(_) | Self::JpegSized(..) => b"jpgs",
             Self::Avif(_) | Self::AvifSized(..) => b"avis",
             Self::Heic(c) | Self::HeicSized(c, ..)
@@ -201,6 +229,12 @@ impl SequenceConfig<'_> {
 
     fn check(self, auxiliary: bool) -> Result<usize> {
         let (kind, bytes) = match self {
+            Self::Uncompressed(layout) | Self::UncompressedSized(layout, ..) => {
+                if auxiliary && !layout.is_monochrome() {
+                    return Err(Error::Invalid("non-monochrome auxiliary"));
+                }
+                return layout.check();
+            }
             Self::Jpeg(data) | Self::JpegSized(data, ..) => (b"jpgC", data),
             Self::Avif(data) | Self::AvifSized(data, ..) => (b"av1C", data),
             Self::Heic(data) | Self::HeicSized(data, ..) => (b"hvcC", data),
@@ -217,6 +251,7 @@ impl SequenceConfig<'_> {
             config.leaf(kind, bytes);
         }
         let mono = match self {
+            Self::Uncompressed(_) | Self::UncompressedSized(..) => unreachable!(),
             Self::Jpeg(_) | Self::JpegSized(..) => {
                 super::JpegEntry::parse_entry(*b"mjpg", &config.0)?.monochrome()
             }
@@ -505,18 +540,18 @@ impl SequenceWriter {
         }
         if self
             .cover_av1
-            .is_some_and(|av1| picture.jpeg() || av1 != picture.av1())
+            .is_some_and(|av1| picture.uncompressed() || picture.jpeg() || av1 != picture.av1())
         {
             return Err(Error::Invalid("cover codec"));
         }
         let av1 = picture.av1();
-        let mut config_bytes = pictures.check(&self.picture, false)?;
+        let mut config_bytes = pictures.check(&self.picture, false, (self.width, self.height))?;
         let mut custom = self.edits.is_some() || pictures.configs.len() > 1;
         for (table, chunks) in [(alpha, &self.alpha), (depth, &self.depth)] {
             if let Some(t) = table {
                 custom |= t.configs.len() > 1;
                 config_bytes = config_bytes
-                    .checked_add(t.check(chunks, true)?)
+                    .checked_add(t.check(chunks, true, (self.width, self.height))?)
                     .ok_or(Error::Limit)?;
             }
         }
@@ -547,7 +582,11 @@ impl SequenceWriter {
             for &slot in &self.non_output {
                 let index = table.indices.get(slot).copied().unwrap_or(1) as usize - 1;
                 let config = table.configs[index];
-                if self.ctts != CttsVersion::V1 || config.av1() || config.jpeg() {
+                if self.ctts != CttsVersion::V1
+                    || config.av1()
+                    || config.jpeg()
+                    || config.uncompressed()
+                {
                     return Err(Error::Unsupported("non-output requires HEVC ctts v1"));
                 }
             }
@@ -807,6 +846,9 @@ impl Movie<'_> {
 
     fn description(&self, out: &mut Writer, config: SequenceConfig<'_>, role: Role) {
         let (kind, record, bytes) = match config {
+            SequenceConfig::Uncompressed(_) | SequenceConfig::UncompressedSized(..) => {
+                (b"uncv", b"uncC", &[][..])
+            }
             SequenceConfig::Jpeg(c) | SequenceConfig::JpegSized(c, ..) => (b"mjpg", b"jpgC", c),
             SequenceConfig::Avif(c) | SequenceConfig::AvifSized(c, ..) => (b"av01", b"av1C", c),
             SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
@@ -821,10 +863,14 @@ impl Movie<'_> {
         out.0.extend_from_slice(&[0; 32]);
         out.u16(24);
         out.u16(u16::MAX);
-        if !config.jpeg() || !bytes.is_empty() {
+        if let SequenceConfig::Uncompressed(layout)
+        | SequenceConfig::UncompressedSized(layout, ..) = config
+        {
+            layout.write_properties(out)
+        } else if !config.jpeg() || !bytes.is_empty() {
             out.leaf(record, bytes);
         }
-        if config.jpeg() {
+        if config.jpeg() || config.uncompressed() {
             // CodingConstraintsBox v0. As in libheif's JPEG encoder, all
             // reference pictures intra, no intra prediction or references.
             out.leaf(b"ccst", &[0, 0, 0, 0, 0x80, 0, 0, 0]);

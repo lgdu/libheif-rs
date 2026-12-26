@@ -89,6 +89,14 @@ pub struct PrimaryItem<'a> {
     pub hevc_config: Option<&'a [u8]>,
     /// Optional JPEG bitstream prefix stored in the associated jpgC property.
     pub jpeg_config: Option<&'a [u8]>,
+    /// Component definitions of an uncompressed item.
+    pub cmpd: Option<&'a [u8]>,
+    /// Uncompressed frame configuration (uncC).
+    pub unc_c: Option<&'a [u8]>,
+    /// Generic compression and compressed unit directory for unci.
+    pub cmp_c: Option<&'a [u8]>,
+    pub icef: Option<&'a [u8]>,
+    pub cpat: Option<&'a [u8]>,
     /// Unmodified clean aperture property, if present.
     pub clean_aperture: Option<&'a [u8]>,
     /// Rotation or mirroring requires additional handling in association order.
@@ -457,6 +465,11 @@ impl<'a> PrimaryItem<'a> {
             av1_spatial_layer: self.av1_spatial_layer,
             hevc_config: self.hevc_config,
             jpeg_config: self.jpeg_config,
+            cmpd: self.cmpd,
+            unc_c: self.unc_c,
+            cmp_c: self.cmp_c,
+            icef: self.icef,
+            cpat: self.cpat,
             clean_aperture: None,
             has_orientation: false,
             pixel_depths: self.pixel_depths,
@@ -577,6 +590,11 @@ impl<'a> PrimaryItem<'a> {
             av1_spatial_layer: None,
             hevc_config: None,
             jpeg_config: None,
+            cmpd: None,
+            unc_c: None,
+            cmp_c: None,
+            icef: None,
+            cpat: None,
             clean_aperture: None,
             has_orientation: false,
             pixel_depths: None,
@@ -745,6 +763,18 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Unsupported("AV1 operating point"));
                     }
                     self.av1_operating_point = Some(op as u8);
+                }
+                b"cmpd" | b"uncC" | b"cmpC" | b"icef" | b"cpat" if &self.kind == b"unci" => {
+                    let slot = match &p.kind {
+                        b"cmpd" => &mut self.cmpd,
+                        b"uncC" => &mut self.unc_c,
+                        b"cmpC" => &mut self.cmp_c,
+                        b"cpat" => &mut self.cpat,
+                        _ => &mut self.icef,
+                    };
+                    if slot.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("duplicate uncompressed property"));
+                    }
                 }
                 b"jpgC" if &self.kind == b"jpeg" => {
                     if p.payload.is_empty() || self.jpeg_config.replace(p.payload).is_some() {

@@ -4,7 +4,7 @@
 
 ## 范围
 
-[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 5 个解码组合和 1 个编码组合已部分接入，另 19 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
+[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 6 个解码组合和 2 个编码组合已部分接入，另 17 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
 
 ## P11.0　后端选择规则和对照环境
 
@@ -22,7 +22,7 @@
 |---|---:|---|
 | P11.1 | 3 | [已接入](decoder-backends.zh-CN.md) AVIF 的 libaom 与 AVIF、HEIC 的 FFmpeg 解码，验证短流、延迟输出、多描述和第二轮播放。下一步补齐[多层 AVIF 等静图差异](decoder-differences.csv)。 |
 | P11.2 | 3 | [已接入](jpeg.zh-CN.md) libjpeg-turbo 读写和 FFmpeg 解码。覆盖 `jpeg` 主图、`mjpg` 轨、灰度与彩色、共享表、变尺寸、多轮跳转和 HEVC 往返切换。OPPO 私有 JPEG 增益图另保留回归。 |
-| P11.3 | 2 | 内建非压缩读写。先实现多分量描述、数值类型、采样、交错、填充和分块边界，再接 `unci` 图像与 `uncv` 轨。逐分量核对字节序、奇数高度 4:2:0 和多图块偏移。 |
+| P11.3 | 2 | [已接入](uncompressed.zh-CN.md) `unci` 和 `uncv` 读写，验证五种交错、多分量、静图通用压缩、奇数高度 4:2:0 和分块偏移。后续补多 Y 交错、复杂块布局、传感器属性及增量写块。 |
 | P11.4 | 6 | JPEG 2000 使用 OpenJPEG 编解码、FFmpeg 解码。HTJ2K 使用 OpenJPH 编码，分别实测 OpenJPEG 和 FFmpeg 是否支持对应码流。核对配置、分量、精度、无损往返与不支持的配置。 |
 | P11.5 | 3 | AVC 使用 OpenH264 和 FFmpeg 解码、x264 编码。覆盖配置与长度前缀、同步点、重排、变时长、排空和随机访问。 |
 | P11.6 | 4 | VVC 使用 vvdec 和 FFmpeg 解码、uvg266 和 vvenc 编码。覆盖参数集、延迟、排空，单独复跑 32 线程 vvdec 用例。 |
@@ -37,7 +37,7 @@
 |---|---|---|---|
 | P11.1 | [sequence_vfr_durations L240](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vfr_durations.cc#L240) | 跳过 | 扩展构建已通过。覆盖 L242、259、262，以及 L219 相关的同描述与换描述、1 或 2 轮组合 |
 | P11.2 | [sequence_no_decoder_output L321、345](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_no_decoder_output.cc#L321) | 2 项通过 | [已对照](jpeg-budget.csv) JPEG 无输出只提交 1 包。切换前 10 个未出图的 HEVC 包不占用该额度。 |
-| P11.3 | [odd_chroma L309](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_odd_chroma.cc#L309)、[tiles L337](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_tiles.cc#L337) | 2 项通过 | 奇数尺寸最后一行与每块独立数据均逐字节验证 |
+| P11.3 | [odd_chroma L309](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_odd_chroma.cc#L309)、[tiles L337](https://github.com/strukturag/libheif/blob/v1.23.7/tests/uncompressed_sequence_tiles.cc#L337) | 2 项通过 | [已对照](uncompressed-interop.csv) 128×129 色度末行和 RGBA8 尺寸、四块 RGB 数据和单次字节访问。 |
 | P11.6 | [sequence_vvc_decoder_latency L126](https://github.com/strukturag/libheif/blob/v1.23.7/tests/sequence_vvc_decoder_latency.cc#L126) | 跳过 | 实际加载 vvdec，验证末帧与结束状态 |
 
 ## 每批交付

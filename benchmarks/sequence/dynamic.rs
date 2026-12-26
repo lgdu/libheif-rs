@@ -7,11 +7,12 @@ use heif_core::{
 use heif_sequence::{SequenceDecoder, SequenceFrame};
 use std::{error::Error, io::Write};
 
-fn config<'a>(t: &MixedTrack<'a>) -> SequenceConfig<'a> {
+fn config<'a>(t: &'a MixedTrack<'_>) -> SequenceConfig<'a> {
     match t.sample_entry(0).unwrap() {
         VisualEntry::Av1(e) => SequenceConfig::Avif(e.av1_config),
         VisualEntry::Hevc(e) => SequenceConfig::Heic(e.hevc_config),
         VisualEntry::Jpeg(e) => SequenceConfig::Jpeg(e.jpeg_config),
+        VisualEntry::Uncompressed(e) => SequenceConfig::Uncompressed(&e.layout),
     }
     .with_dimensions(t.width as u16, t.height as u16)
 }

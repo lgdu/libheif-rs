@@ -165,16 +165,20 @@ impl Runs {
         use PlayerTranscodeError::{Container, Encode};
         let t = MixedTrack::parse(bytes).map_err(Container)?;
         let dim = |v| u16::try_from(v).map_err(|_| Encode(EncodeError::Limit));
-        let record = |tr: &MixedTrack<'_>| match tr.sample_entry(0).unwrap() {
-            VisualEntry::Av1(e) => e.av1_config.to_vec(),
-            VisualEntry::Hevc(e) => e.hevc_config.to_vec(),
-            VisualEntry::Jpeg(e) => e.jpeg_config.to_vec(),
+        let record = |tr: &MixedTrack<'_>| {
+            Ok(match tr.sample_entry(0).unwrap() {
+                VisualEntry::Av1(e) => e.av1_config.to_vec(),
+                VisualEntry::Hevc(e) => e.hevc_config.to_vec(),
+                VisualEntry::Jpeg(_) | VisualEntry::Uncompressed(_) => {
+                    return Err(Encode(EncodeError::Invalid("unexpected transcode output")));
+                }
+            })
         };
         let config = Config {
             width: dim(t.width)?,
             height: dim(t.height)?,
-            picture: record(&t),
-            alpha: t.alpha_track().map(record),
+            picture: record(&t)?,
+            alpha: t.alpha_track().map(record).transpose()?,
         };
         let writer = match &mut self.writer {
             Some(w) => {

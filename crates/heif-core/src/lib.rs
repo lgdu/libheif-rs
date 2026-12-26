@@ -29,6 +29,8 @@ mod item;
 mod pair;
 mod sequence;
 mod single;
+pub mod uncompressed;
+pub use sequence::{UncompressedEntry, UncompressedTrack};
 mod writer;
 
 pub use boxes::{BoxView, Boxes, ItemError};

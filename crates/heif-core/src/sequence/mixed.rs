@@ -46,17 +46,96 @@ impl<'a> JpegTrack<'a> {
     }
 }
 
+/// Uncompressed visual sample description. Each description owns its layout.
+#[derive(Clone, Debug)]
+pub struct UncompressedEntry {
+    pub layout: crate::uncompressed::Layout,
+}
+impl<'a> SampleEntry<'a> for UncompressedEntry {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"uncv" {
+            return Err(Error::Unsupported("uncompressed sample entry"));
+        }
+        for name in [b"cmpC", b"icef", b"splz", b"sbpm", b"snuc", b"cloc"] {
+            if super::optional(boxes, name)?.is_some() {
+                return Err(Error::Unsupported("extended uncv layout"));
+            }
+        }
+        let layout = crate::uncompressed::Layout::parse_properties(
+            super::optional(boxes, b"cmpd")?,
+            super::required(boxes, b"uncC")?,
+            super::optional(boxes, b"cpat")?,
+        )?;
+        Ok(Self { layout })
+    }
+    fn monochrome(&self) -> bool {
+        self.layout.is_monochrome()
+    }
+}
+pub type UncompressedTrack<'a> = VisualTrack<'a, UncompressedEntry>;
+impl<'a> UncompressedTrack<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        tracks::select(&SequenceMovie::parse(file)?, None)
+    }
+    pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
+        SequenceMovie::parse(file)?.uncompressed_track(id)
+    }
+    /// Decode a physical sample. Edits are resolved separately by frame_timing.
+    pub fn decode_sample(&self, index: usize) -> Result<crate::uncompressed::Image> {
+        let entry = self
+            .sample_entry(index)
+            .ok_or(Error::Invalid("uncv sample"))?;
+        let (w, h) = self
+            .sample_dimensions(index)
+            .ok_or(Error::Invalid("uncv dimensions"))?;
+        let edge = if h % 2 != 0
+            && entry.layout.sampling == crate::uncompressed::Sampling::Yuv420
+            && self.samples[index].bytes.len() < entry.layout.packet_size(w, h)?
+        {
+            crate::uncompressed::ChromaEdge::FloorRows
+        } else {
+            crate::uncompressed::ChromaEdge::Complete
+        };
+        self.decode_sample_with_edges(index, edge)
+    }
+    pub fn decode_sample_with_edges(
+        &self,
+        index: usize,
+        edge: crate::uncompressed::ChromaEdge,
+    ) -> Result<crate::uncompressed::Image> {
+        let entry = self
+            .sample_entry(index)
+            .ok_or(Error::Invalid("uncv sample"))?;
+        let (w, h) = self
+            .sample_dimensions(index)
+            .ok_or(Error::Invalid("uncv dimensions"))?;
+        let mut frame = entry
+            .layout
+            .decode_with_edges(w, h, self.samples[index].bytes, edge)?;
+        frame.color = self.sample_color(index);
+        Ok(frame)
+    }
+    pub fn decode_frame(&self, pass: u64, index: usize) -> Result<crate::uncompressed::Image> {
+        let f = self
+            .pass_frame_timing(pass, index)
+            .ok_or(Error::Invalid("uncv frame"))?;
+        self.decode_sample(f.sample_index)
+    }
+}
+
 /// One visual description in a track that may switch codecs.
 #[derive(Debug)]
 pub enum VisualEntry<'a> {
     Av1(Av1Entry<'a>),
     Hevc(HevcEntry<'a>),
     Jpeg(JpegEntry<'a>),
+    Uncompressed(UncompressedEntry),
 }
 
 impl<'a> SampleEntry<'a> for VisualEntry<'a> {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
         match &kind {
+            b"uncv" => UncompressedEntry::parse_entry(kind, boxes).map(Self::Uncompressed),
             b"mjpg" => JpegEntry::parse_entry(kind, boxes).map(Self::Jpeg),
             b"av01" => Av1Entry::parse_entry(kind, boxes).map(Self::Av1),
             b"hvc1" => HevcEntry::parse_entry(kind, boxes).map(Self::Hevc),
@@ -67,12 +146,13 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
         match self {
             Self::Av1(e) => e.monochrome(),
             Self::Hevc(e) => e.monochrome(),
+            Self::Uncompressed(e) => e.monochrome(),
             Self::Jpeg(e) => e.monochrome(),
         }
     }
 }
 
-/// A visual timeline which may switch between AV1, HEVC and Motion JPEG at sync samples.
+/// A visual timeline which may switch between AV1, HEVC, uncompressed video and Motion JPEG at sync samples.
 pub type MixedTrack<'a> = VisualTrack<'a, VisualEntry<'a>>;
 
 /// Local, unedited media index for a single contiguous sample description.
@@ -81,6 +161,7 @@ pub enum DecoderRun<'a> {
     Av1(AvifTrack<'a>),
     Hevc(HeicTrack<'a>),
     Jpeg(JpegTrack<'a>),
+    Uncompressed(UncompressedTrack<'a>),
 }
 
 impl<'a> MixedTrack<'a> {
@@ -109,6 +190,9 @@ impl<'a> MixedTrack<'a> {
                     },
                 )
                 .map(DecoderRun::Av1),
+            VisualEntry::Uncompressed(e) => {
+                self.window(index, e.clone()).map(DecoderRun::Uncompressed)
+            }
             VisualEntry::Jpeg(e) => self.window(index, *e).map(DecoderRun::Jpeg),
             VisualEntry::Hevc(e) => self.window(index, e.clone()).map(DecoderRun::Hevc),
         }

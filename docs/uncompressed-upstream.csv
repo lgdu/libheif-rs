@@ -1,0 +1,182 @@
+suite,case,libheif_1_23_7
+uncompressed_alpha_composite_depth_mismatch,unci RGBA with mismatched colour bit depths refuses alpha compositing without heap overread,passed
+uncompressed_bayer_depth_conversion,Bayer unci depth conversion goes through the Bayer operator,passed
+uncompressed_bayer_depth_conversion,Bayer unci depth conversion goes through the Bayer operator/12-bit Bayer to 8-bit interleaved RGB (was to_sdr on the filter array),passed
+uncompressed_bayer_depth_conversion,"Bayer unci depth conversion goes through the Bayer operator/12-bit Bayer, native layout with convert_hdr_to_8bit, never yields an image without planes",passed
+uncompressed_bayer_depth_conversion,Bayer unci depth conversion goes through the Bayer operator/8-bit Bayer to 16-bit interleaved RGB (was to_hdr on the filter array),passed
+uncompressed_bayer_depth_conversion,Bayer unci depth conversion goes through the Bayer operator/direct routes (unchanged),passed
+uncompressed_block_pixel_overpacked,unci block-pixel overpacked layout is rejected on the tile path,passed
+uncompressed_box,cloc,passed
+uncompressed_box,cloc_bad_version,passed
+uncompressed_box,cloc_out_of_range,passed
+uncompressed_box,cmpC_brot,passed
+uncompressed_box,cmpC_defl,passed
+uncompressed_box,cmpC_zlib,passed
+uncompressed_box,cmpd,passed
+uncompressed_box,cmpd_custom,passed
+uncompressed_box,cmpd_multi,passed
+uncompressed_box,icef_0_16_bit,passed
+uncompressed_box,icef_24_8_bit,passed
+uncompressed_box,icef_32bit,passed
+uncompressed_box,icef_bad_version,passed
+uncompressed_box,icef_uint64,passed
+uncompressed_box,snuc,passed
+uncompressed_box,snuc_bad_version,passed
+uncompressed_box,splz,passed
+uncompressed_box,splz_bad_version,passed
+uncompressed_box,uncC,passed
+uncompressed_box,uncC_parse,passed
+uncompressed_box,uncC_parse_excess_tile_cols,passed
+uncompressed_box,uncC_parse_excess_tile_rows,passed
+uncompressed_box,uncC_parse_no_overflow,passed
+uncompressed_decode,check image handle alpha channel,passed
+uncompressed_decode,check image handle no auxiliary images,passed
+uncompressed_decode,check image handle no depth images,passed
+uncompressed_decode,check image handle no metadata blocks,passed
+uncompressed_decode,check image handle no thumbnails,passed
+uncompressed_decode,check image handle size,passed
+uncompressed_decode,check image handle size subsampled,passed
+uncompressed_decode,check uncompressed is advertised,passed
+uncompressed_decode,decode individual tiles RGB,passed
+uncompressed_decode,decode individual tiles YUV,passed
+uncompressed_decode,decode individual tiles mono,passed
+uncompressed_decode_generic_compression,check image content,passed
+uncompressed_decode_generic_compression,check image size,passed
+uncompressed_decode_mono,check image content mono,passed
+uncompressed_decode_mono,check image size mono,passed
+uncompressed_decode_rgb,check image content,passed
+uncompressed_decode_rgb,check image size,passed
+uncompressed_decode_rgb16,check image content 16 bit RGB,passed
+uncompressed_decode_rgb16,check image size 16 bit RGB,passed
+uncompressed_decode_rgb565,check image content 5-6-5 bit RGB,passed
+uncompressed_decode_rgb565,check image size 5-6-5 bit RGB,passed
+uncompressed_decode_rgb7,check image content 7 bit RGB,passed
+uncompressed_decode_rgb7,check image size 7 bit RGB,passed
+uncompressed_decode_ycbcr,check image content YCbCr,passed
+uncompressed_decode_ycbcr,check image size YCbCr,passed
+uncompressed_decode_ycbcr420,check RGB conversion YCbCr 4:2:0 16 bit,passed
+uncompressed_decode_ycbcr420,check image content YCbCr 4:2:0,passed
+uncompressed_decode_ycbcr420,check image content YCbCr 4:2:0 16 bit,passed
+uncompressed_decode_ycbcr420,check image size YCbCr 4:2:0,passed
+uncompressed_decode_ycbcr420,check image size YCbCr 4:2:0 16 bit,passed
+uncompressed_decode_ycbcr422,check RGB conversion YCbCr 4:2:2 16 bit,passed
+uncompressed_decode_ycbcr422,check image content YCbCr 4:2:2,passed
+uncompressed_decode_ycbcr422,check image content YCbCr 4:2:2 16 bit,passed
+uncompressed_decode_ycbcr422,check image size YCbCr 4:2:2,passed
+uncompressed_decode_ycbcr422,check image size YCbCr 4:2:2 16 bit,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/a matching tile is still accepted,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/chroma format differs from the prototype,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/component plane larger than the tile,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/interleaved plane smaller than the image,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/planar tile for an interleaved prototype,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/tile has fewer components than the prototype,passed
+uncompressed_encode,Add tile rejects images that do not match the unci configuration/tile size differs from the tile size of the image,passed
+uncompressed_encode,Encode Mono,passed
+uncompressed_encode,Encode Mono with alpha,passed
+uncompressed_encode,Encode RGB,passed
+uncompressed_encode,Encode RGB Version1,passed
+uncompressed_encode,Encode RGB planar,passed
+uncompressed_encode,Encode RGBA,passed
+uncompressed_encode,Encode RGBA Version 1,passed
+uncompressed_encode,Encode RGBA planar,passed
+uncompressed_encode,Encode RRRGGBBAA_BE 10 bit,passed
+uncompressed_encode,Encode RRRGGBBAA_BE 12 bit,passed
+uncompressed_encode,Encode RRRGGBBAA_BE 16 bit,passed
+uncompressed_encode,Encode RRRGGBBAA_LE 10 bit,passed
+uncompressed_encode,Encode RRRGGBBAA_LE 12 bit,passed
+uncompressed_encode,Encode RRRGGBBAA_LE 16 bit,passed
+uncompressed_encode,Encode RRRGGBB_BE 10 bit,passed
+uncompressed_encode,Encode RRRGGBB_BE 12 bit,passed
+uncompressed_encode,Encode RRRGGBB_BE 13 bit,passed
+uncompressed_encode,Encode RRRGGBB_BE 16 bit,passed
+uncompressed_encode,Encode RRRGGBB_BE 9 bit,passed
+uncompressed_encode,Encode RRRGGBB_LE 10 bit,passed
+uncompressed_encode,Encode RRRGGBB_LE 12 bit,passed
+uncompressed_encode,Encode RRRGGBB_LE 13 bit,passed
+uncompressed_encode,Encode RRRGGBB_LE 16 bit,passed
+uncompressed_encode,Encode RRRGGBB_LE 9 bit,passed
+uncompressed_encode,Encode YCBCr,passed
+uncompressed_encode,Encode rejects oversized component plane,passed
+uncompressed_encode,Encode tiled YCbCr 4:2:0 unci - chroma placement round-trip,passed
+uncompressed_encode,Encoder rejects images without pixel planes,passed
+uncompressed_encode,Encoder rejects images without pixel planes/a properly allocated image is still accepted,passed
+uncompressed_encode,Encoder rejects images without pixel planes/planar image without planes,passed
+uncompressed_encode,Reject <=8 bit 16-bit-interleaved channels,passed
+uncompressed_encode,check have uncompressed,passed
+uncompressed_encode_multicomponent,Mixed bpp: 16-bit and 14-bit components,passed
+uncompressed_encode_multicomponent,Multi-mono complex32,passed
+uncompressed_encode_multicomponent,Multi-mono complex64,passed
+uncompressed_encode_multicomponent,Multi-mono float32,passed
+uncompressed_encode_multicomponent,Multi-mono float64,passed
+uncompressed_encode_multicomponent,Multi-mono int16,passed
+uncompressed_encode_multicomponent,Multi-mono int32,passed
+uncompressed_encode_multicomponent,Multi-mono int8,passed
+uncompressed_encode_multicomponent,Multi-mono uint12,passed
+uncompressed_encode_multicomponent,Multi-mono uint16,passed
+uncompressed_encode_multicomponent,Multi-mono uint32,passed
+uncompressed_encode_multicomponent,Multi-mono uint8,passed
+uncompressed_generic_compression_tiles,unci compressed units of a tile must have the size of the tile,passed
+uncompressed_generic_compression_tiles,unci image with compressed units spanning several tiles is decompressed once,passed
+uncompressed_generic_compression_tiles,unci image with compressed units that are parts of a tile keeps its tiles,passed
+uncompressed_generic_compression_tiles,unci item that is decompressed as a whole must have the size of the image data,passed
+uncompressed_grid_tile_mismatch,a grid tile completely outside of the image is not decoded,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/a tile whose bit depth contradicts the image handle,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/another bit depth,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/another colorspace,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/decoding the whole image after a single tile,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/other components,passed
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles/tiles of the same format,passed
+uncompressed_grid_tile_mismatch,grid with a tile completely outside of the image,passed
+uncompressed_grid_tile_mismatch,grid with tiles of different bit depths is refused,passed
+uncompressed_grid_tile_mismatch,"grid with tiles of different bit depths is refused/16 bit, then 8 bit",passed
+uncompressed_grid_tile_mismatch,"grid with tiles of different bit depths is refused/8 bit, then 16 bit",passed
+uncompressed_grid_tile_mismatch,grid with tiles of different bit depths is refused/only one plane differs,passed
+uncompressed_grid_tile_mismatch,grid with tiles of different colorspaces is refused,passed
+uncompressed_grid_tile_mismatch,grid with tiles of the same format,passed
+uncompressed_grid_tile_mismatch,grid with tiles that differ in their components is refused,passed
+uncompressed_grid_tile_mismatch,grid with tiles that differ in their components is refused/all tiles with alpha,passed
+uncompressed_grid_tile_mismatch,grid with tiles that differ in their components is refused/first tile with alpha,passed
+uncompressed_grid_tile_mismatch,grid with tiles that differ in their components is refused/second tile with alpha,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/128 bit complex alpha: a conversion is refused with an error,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/128 bit complex alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/128 bit complex alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/16 bit signed alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/16 bit signed alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/16 bit unsigned alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/16 bit unsigned alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/32 bit float alpha: a conversion is refused with an error,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/32 bit float alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/32 bit float alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/32 bit unsigned alpha: a conversion is refused with an error,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/32 bit unsigned alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/32 bit unsigned alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/64 bit float alpha: a conversion is refused with an error,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/64 bit float alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/64 bit float alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/64 bit unsigned alpha: a conversion is refused with an error,passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/64 bit unsigned alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/64 bit unsigned alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types/8 bit unsigned alpha: decoding without conversion returns the alpha plane of the tiles,passed
+uncompressed_grid_wide_alpha,"grid of unci tiles with alpha planes of all sample types/8 bit unsigned alpha: the area of a tile that cannot be decoded is opaque, or zero with a warning",passed
+uncompressed_idat_tiled,unci multi-tile image stored in idat decodes correctly,passed
+uncompressed_interleaved_alpha_plane,Planar RGB images still accept a separate alpha plane,passed
+uncompressed_interleaved_alpha_plane,heif_image_add_plane rejects a separate alpha plane before the interleaved plane,passed
+uncompressed_interleaved_alpha_plane,heif_image_add_plane rejects a separate alpha plane on an interleaved image,passed
+uncompressed_interleaved_alpha_plane_internal,Uncompressed encoder refuses an interleaved image carrying a separate alpha plane,passed
+uncompressed_mixed_chroma_depth_colorconv,unci YCbCr with mismatched luma/chroma bit depths converts without heap overread,passed
+uncompressed_mixed_chroma_depth_encode,unci YCbCr with mismatched luma/chroma bit depths is refused by the encoders,passed
+uncompressed_mixed_chroma_depth_overflow,unci mixed-interleave with mismatched Cb/Cr bit depths decodes without heap overflow,passed
+uncompressed_mixed_interleave_bit_depth,unci mixed interleave reads chroma samples with their component bit depth,passed
+uncompressed_mixed_rgb_depth_to_sdr,unci RGB with mixed plane depths decodes to 8 bits in any plane order,passed
+uncompressed_sequence_odd_chroma,uncv 4:2:0 sequence with odd luma height decodes without OOB,passed
+uncompressed_sequence_tiles,uncv sequence frame with tiles decodes each tile from its own data,passed
+uncompressed_tile_data_fetch,unci image_tile compressed unit is fetched once for tile-component interleave,passed
+uncompressed_tile_data_fetch,unci image_tile compressed unit larger than the tile is rejected,passed
+uncompressed_tile_data_fetch,unci image_tile compressed unit smaller than the tile is rejected,passed
+uncompressed_tile_data_fetch,unci tile data is charged to the memory budget,passed
+uncompressed_tile_range_overflow,unci tile range overflow returns error instead of crashing,passed
+uncompressed_tile_range_overflow,unci tile range overflow with full_item compression returns error instead of crashing,passed
+uncompressed_wide_component_colorconv,unci with a 64-bit component refuses color conversion instead of shifting out of range,passed

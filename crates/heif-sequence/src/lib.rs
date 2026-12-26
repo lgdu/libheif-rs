@@ -6,6 +6,7 @@ use heif_core::{DecoderRun, ItemError, MixedTrack, SequencePlays};
 use heif_pixels::PlanarImage;
 use std::ops::Range;
 mod playback;
+mod uncompressed;
 pub use playback::RgbaFrame;
 
 #[derive(Debug)]
@@ -83,6 +84,7 @@ struct Selection {
 }
 
 enum Backend<'a> {
+    Uncompressed(Box<heif_core::UncompressedTrack<'a>>),
     #[cfg(feature = "jpeg")]
     Jpeg(Box<heif_core::JpegTrack<'a>>),
     Av1(Box<heif_avif::SequenceCursor<'a>>),
@@ -119,6 +121,7 @@ impl<'a> Stream<'a> {
                     DecoderRun::Jpeg(track) => Backend::Jpeg(Box::new(track)),
                     #[cfg(not(feature = "jpeg"))]
                     DecoderRun::Jpeg(_) => return Err(DecodeError::JpegDisabled),
+                    DecoderRun::Uncompressed(track) => Backend::Uncompressed(Box::new(track)),
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
                         heif_avif::SequenceDecoder::from_track_with_backend(
                             track,
@@ -161,6 +164,11 @@ impl<'a> Stream<'a> {
                     .map_err(DecodeError::Jpeg)?;
                 self.budget.received(Jpeg);
                 (n, image)
+            }
+            Backend::Uncompressed(track) => {
+                let n = sample - self.range.start;
+                let img = track.decode_sample(n).map_err(DecodeError::Container)?;
+                (n, uncompressed::planar(img)?)
             }
             Backend::Av1(ctx) => {
                 let f = if rank == self.next {

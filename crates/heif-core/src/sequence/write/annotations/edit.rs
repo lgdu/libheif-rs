@@ -209,7 +209,7 @@ fn descriptions(w: &mut Writer, payload: &[u8], info: &TrackMetadata) -> Result<
     for (i, b) in Boxes::new(r.0).enumerate() {
         let b = b?;
         let width = match &b.kind {
-            b"av01" | b"hvc1" | b"hev1" | b"mjpg" => 78,
+            b"av01" | b"hvc1" | b"hev1" | b"mjpg" | b"uncv" => 78,
             b"urim" => 8,
             _ => return Err(Error::Unsupported("annotation description")),
         };

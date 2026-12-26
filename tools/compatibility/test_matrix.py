@@ -1184,7 +1184,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({(r["suite"], r["line"]) for r in upstream if r["libheif"] == "skipped"},
                          {("sequence_vfr_durations", "240"), ("sequence_vvc_decoder_latency", "126")})
         self.assertEqual(sum(r["libheif"] == "passed" for r in upstream), 43)
-        for state, n in (("已移植", 23), ("部分移植", 19), ("未移植", 3)):
+        for state, n in (("已移植", 25), ("部分移植", 19), ("未移植", 1)):
             self.assertEqual(sum(cases[k].implementation == state for k in keys), n)
         for item in upstream:
             case = cases[f"tests/{item['suite']}.cc#L{item['line']}"]
@@ -1237,7 +1237,7 @@ class MatrixTests(unittest.TestCase):
             "tests/sequence_vvc_decoder_latency.cc#L126",
         })
         self.assertEqual(Counter(cases[k].implementation for k in covered),
-                         {"已移植": 30, "部分移植": 30, "未移植": 4})
+                         {"已移植": 32, "部分移植": 30, "未移植": 2})
         branches = [r for r in self.tables["test-details"] if r.phase == "P10"]
         self.assertEqual(Counter(r.implementation for r in branches),
                          {"已移植": 12, "部分移植": 2})
@@ -1256,11 +1256,14 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r.gap.split("。")[1].split()[0] for r in rows),
                          {f"P11.{i}": n for i, n in enumerate((3, 3, 2, 6, 3, 4, 3, 1), 1)})
         connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg"),
-                     ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 6)
+                     ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)"), ("uncompressed", "built-in")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 8)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
-            if r.group == "JPEG" or r.name == "JPEG":
+            if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif r.group == "JPEG" or r.name == "JPEG":
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/jpeg-interop.csv", r.evidence.split())
             elif (r.group, r.name) in connected or r.name == "替代后端":
@@ -1269,6 +1272,45 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_uncompressed_native_contract(self):
+        def read(name):
+            with (ROOT / "docs" / ("uncompressed-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        upstream = read("upstream")
+        self.assertEqual(len({r["suite"] for r in upstream}), 32)
+        self.assertEqual(len({(r["suite"], r["case"]) for r in upstream}), 181)
+        self.assertEqual({r["libheif_1_23_7"] for r in upstream}, {"passed"})
+        rows = read("interop")
+        self.assertEqual(Counter(r["kind"] for r in rows), {"unci": 166, "uncv": 16})
+        self.assertEqual(Counter(r["source"] for r in rows),
+                         {"upstream-data": 85, "upstream-encode": 26, "upstream-components": 17,
+                          "libheif": 4, "rust": 50})
+        self.assertEqual(len({r["file"] for r in rows}), len(rows))
+        self.assertEqual(sum(int(r["pictures"]) for r in rows), 252)
+        self.assertEqual(sum(int(r["rust_seeks"]) for r in rows), 148)
+        for r in rows:
+            self.assertEqual(r["native"], "exact")
+            self.assertEqual(r["repacked"], "exact" if r["kind"] == "unci" else "")
+            self.assertRegex(r["frames_sha256"], r"^[0-9a-f]{64}$")
+            if r["source"] == "upstream-data":
+                self.assertRegex(r["source_sha256"], r"^[0-9a-f]{64}$")
+            self.assertGreater(int(r["plane_bytes"]), 0)
+        hashes = {r["file"]: r["frames_sha256"] for r in rows}
+        for fmt in ("rgb", "rgba"):
+            self.assertEqual(hashes["still-" + fmt], hashes["still-short-" + fmt])
+        for codec in ("brotli", "zlib", "deflate"):
+            for unit in ("image", "tiles", "rows", "tiled-rows"):
+                self.assertEqual(hashes["compressed-" + codec + "-" + unit], hashes["still-rgb"])
+        cases = [r for r in self.tables["test-cases"] if "P11.3" in r.gap]
+        self.assertEqual(Counter(r.implementation for r in cases), {"已移植": 14, "部分移植": 57})
+        for r in cases:
+            self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            if r.implementation == "已移植":
+                self.assertEqual(r.verification, "已验证")
+                self.assertIn(r.group, {"uncompressed_encode_multicomponent",
+                                        "uncompressed_sequence_tiles", "uncompressed_sequence_odd_chroma"})
 
     def test_jpeg_interop_and_output_limits(self):
         def read(name):
