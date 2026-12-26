@@ -8,7 +8,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::{
     Arc,
-    atomic::{AtomicI32, Ordering},
+    atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
 enum Input {
@@ -36,6 +36,9 @@ struct Document {
     input: Input,
     primary: Info,
     ids: Vec<u32>,
+    // libheif caches the selected decoder per image, even across multiple
+    // handles. A fresh document gets its own bindings. No C strings persist.
+    bound: Box<[AtomicBool]>,
     threads: AtomicI32,
 }
 
@@ -50,6 +53,7 @@ impl Context {
         self.doc = Some(Arc::new(Document {
             input,
             primary,
+            bound: ids.iter().map(|_| AtomicBool::new(false)).collect(),
             ids,
             threads: AtomicI32::new(self.threads),
         }));
@@ -59,23 +63,52 @@ impl Context {
 
 pub(super) struct Handle {
     doc: Arc<Document>,
+    slot: usize,
     pub info: Info,
 }
 
 impl Handle {
-    pub fn rgb(&self, alpha: bool, codec_threads: i32) -> Result<Vec<u8>, Failure> {
-        let threads = if codec_threads > 0 {
+    pub fn decoder_bound(&self) -> bool {
+        self.doc.bound[self.slot].load(Ordering::Relaxed)
+    }
+
+    pub fn bind_decoder(&self) {
+        self.doc.bound[self.slot].store(true, Ordering::Relaxed);
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.doc.input.bytes()
+    }
+
+    pub fn threads(&self, codec_threads: i32) -> u32 {
+        let budget = if codec_threads > 0 {
             codec_threads
         } else {
             self.doc.threads.load(Ordering::Relaxed)
         };
-        decode::rgb(
-            self.doc.input.bytes(),
-            &self.info,
-            alpha,
-            threads.clamp(1, 16) as u32,
-        )
+        budget.clamp(1, 16) as u32
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_image_handle_get_preferred_decoding_colorspace(
+    handle: *const Handle,
+    colorspace: *mut c_int,
+    chroma: *mut c_int,
+) -> Error {
+    guarded(|| {
+        // SAFETY: caller retains a live handle until this query returns.
+        let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
+        if colorspace.is_null() || chroma.is_null() {
+            return Err(NULL);
+        }
+        // SAFETY: caller supplies two separate enum output slots.
+        unsafe {
+            colorspace.write(h.info.preferred.0);
+            chroma.write(h.info.preferred.1);
+        }
+        Ok(())
+    })
 }
 
 const DEFAULT_THREADS: c_int = 4;
@@ -257,6 +290,11 @@ unsafe fn acquire(ctx: *mut Context, id: Option<u32>, out: *mut *mut Handle) -> 
             _ => doc.primary.clone(),
         };
         let handle = Box::new(Handle {
+            slot: doc
+                .ids
+                .iter()
+                .position(|&id| id == info.id)
+                .ok_or(Failure::NoItem)?,
             doc: Arc::clone(doc),
             info,
         });

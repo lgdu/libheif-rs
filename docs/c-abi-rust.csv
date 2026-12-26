@@ -1,4 +1,7 @@
 name,elf_type,binding,visibility,object_bytes,header,reference_signature
+heif_color_conversion_options_ext_alloc,FUNC,GLOBAL,DEFAULT,,heif_color.h,heif_color_conversion_options_ext *(void)
+heif_color_conversion_options_ext_copy,FUNC,GLOBAL,DEFAULT,,heif_color.h,"void (heif_color_conversion_options_ext *, const heif_color_conversion_options_ext *)"
+heif_color_conversion_options_ext_free,FUNC,GLOBAL,DEFAULT,,heif_color.h,void (heif_color_conversion_options_ext *)
 heif_color_conversion_options_set_defaults,FUNC,GLOBAL,DEFAULT,,heif_color.h,void (heif_color_conversion_options *)
 heif_context_alloc,FUNC,GLOBAL,DEFAULT,,heif_context.h,heif_context *(void)
 heif_context_free,FUNC,GLOBAL,DEFAULT,,heif_context.h,void (heif_context *)
@@ -41,6 +44,7 @@ heif_image_handle_get_ispe_height,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (
 heif_image_handle_get_ispe_width,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_get_item_id,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,heif_item_id (const heif_image_handle *)
 heif_image_handle_get_luma_bits_per_pixel,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
+heif_image_handle_get_preferred_decoding_colorspace,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,"heif_error (const heif_image_handle *, heif_colorspace *, heif_chroma *)"
 heif_image_handle_get_width,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_has_alpha_channel,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
 heif_image_handle_is_premultiplied_alpha,FUNC,GLOBAL,DEFAULT,,heif_image_handle.h,int (const heif_image_handle *)
@@ -50,3 +54,8 @@ heif_image_has_channel,FUNC,GLOBAL,DEFAULT,,heif_image.h,"int (const heif_image 
 heif_image_is_premultiplied_alpha,FUNC,GLOBAL,DEFAULT,,heif_image.h,int (heif_image *)
 heif_image_release,FUNC,GLOBAL,DEFAULT,,heif_image.h,void (const heif_image *)
 heif_init,FUNC,GLOBAL,DEFAULT,,heif_library.h,heif_error (heif_init_params *)
+heif_nclx_color_profile_alloc,FUNC,GLOBAL,DEFAULT,,heif_color.h,heif_color_profile_nclx *(void)
+heif_nclx_color_profile_free,FUNC,GLOBAL,DEFAULT,,heif_color.h,void (heif_color_profile_nclx *)
+heif_nclx_color_profile_set_color_primaries,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_color_profile_nclx *, uint16_t)"
+heif_nclx_color_profile_set_matrix_coefficients,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_color_profile_nclx *, uint16_t)"
+heif_nclx_color_profile_set_transfer_characteristics,FUNC,GLOBAL,DEFAULT,,heif_color.h,"heif_error (heif_color_profile_nclx *, uint16_t)"

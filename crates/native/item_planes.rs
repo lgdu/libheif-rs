@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Visit an item and its optional coverage on the same coordinate system.
+use super::{alpha_index, alpha_items, with_alpha};
+use crate::{
+    DecodeError::{self, Container, Invalid, Unsupported},
+    DerivedDecoder, OverlayDecoder, PlanarImage, PlaneView, alpha_grid,
+    grid::{chroma::Native, planar},
+    grid_format, with_tile,
+};
+use heif_core::{Grid, ImageIndex, PrimaryItem};
+use heif_pixels::ItemPlaneOptions;
+
+type Result<T> = std::result::Result<T, DecodeError>;
+type Observer<'a> = Option<&'a mut dyn FnMut(usize, usize) -> bool>;
+
+/// Read native colour and optional coverage by item ID. Set
+/// `ignore_transformations` to use stored coordinates for both, and
+/// `autocorrect` to preserve explicitly signalled full range when the
+/// container incorrectly declares limited range.
+///
+/// For a primary flat grid an observer receives (completed, total) on the
+/// caller's thread, starting at zero. Returning true requests cancellation
+/// after the next tile, matching the serial libheif protocol. Callbacks do
+/// not outlive this call. Omit the observer to permit parallel assembly.
+/// Nested derived graphs do not yet expose per-tile callbacks or signal
+/// control. These requests fail explicitly instead of silently ignoring them.
+pub fn with_item_planes<T>(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    options: ItemPlaneOptions,
+    progress: Observer<'_>,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> T,
+) -> Result<T> {
+    let index = alpha_index(data, threads)?;
+    let kind = index.item(id).ok_or(Invalid("image item"))?.kind;
+    let process = !options.ignore_transformations;
+    let primary = id == index.primary_id();
+    let nested = primary && (index.is_nested_derived(id) || index.has_derived_alpha());
+    let graph = nested || &kind == b"iovl" || !primary && matches!(&kind, b"grid" | b"iden");
+    if graph && (options.strict || options.autocorrect || progress.is_some()) {
+        return Err(Unsupported("derived image decode options"));
+    }
+    let (color, mask, prem) = if &kind == b"iovl" {
+        let image = OverlayDecoder::for_item(data, id, process)?.run(threads, None)?;
+        (image, None, false)
+    } else if nested {
+        let (color, alpha, prem) = index.derived_primary_graphs().map_err(Container)?;
+        let decode = |graph| DerivedDecoder::from_graph(graph, process)?.run(threads, None);
+        (decode(color)?, alpha.map(decode).transpose()?, prem)
+    } else if primary
+        && (&kind == b"grid"
+            || index
+                .alpha_image_id(id)
+                .map_err(Container)?
+                .is_some_and(|a| index.item(a).is_some_and(|i| &i.kind == b"grid")))
+    {
+        grid_pair(&index, threads, options, progress)?
+    } else if matches!(&kind, b"grid" | b"iden") {
+        let image = DerivedDecoder::for_item(data, id, process)?.run(threads, None)?;
+        (image, None, false)
+    } else {
+        if process && !options.autocorrect && !options.strict {
+            return with_alpha(index, Some(id), threads, None, |view, mask, prem| {
+                if mask.as_ref().is_some_and(|a| a.format().plane_count() != 1) {
+                    return Err(Unsupported("non-monochrome alpha"));
+                }
+                Ok(consume(view, mask, prem))
+            });
+        }
+        let (color, alpha, prem) = alpha_items(&index, Some(id))?;
+        let decode = |item: &PrimaryItem<'_>| {
+            let (ops, crop) = if process {
+                index.coded_transforms(item.id).map_err(Container)?
+            } else {
+                (Vec::new(), 0)
+            };
+            decode_child(item, threads, &ops, crop, options)
+        };
+        let color = decode(&color)?;
+        let mut mask = alpha.as_ref().map(decode).transpose()?;
+        if let Some(a) = mask.take() {
+            mask = Some(if (a.width, a.height) != (color.width, color.height) {
+                a.scale(color.width, color.height)?
+            } else {
+                a
+            });
+        }
+        (color, mask, prem)
+    };
+    if let Some(a) = &mask {
+        if (a.width, a.height) != (color.width, color.height) {
+            return Err(Invalid("alpha dimensions"));
+        }
+        if a.format.plane_count() != 1 && !(cfg!(heif_av1) && a.format.chroma_id() == 1) {
+            return Err(Unsupported("non-monochrome alpha"));
+        }
+    }
+    let color = Native::new(color);
+    let mask = mask.map(Native::new);
+    Ok(consume(
+        color.view(),
+        mask.as_ref().map(|a| a.view().luma()),
+        prem,
+    ))
+}
+
+fn decode_child(
+    item: &PrimaryItem<'_>,
+    threads: u32,
+    ops: &[heif_core::Orientation],
+    crop: usize,
+    options: ItemPlaneOptions,
+) -> Result<PlanarImage> {
+    let mut raw = item.coded_view();
+    raw.color = None;
+    let image = with_tile(&raw, threads, None, |pic| pic.view().to_planar())??;
+    // The libde265 plugin checks the VUI *before* a colr property can
+    // override it. The dav1d new_decoder2 path does not enforce this check.
+    let signal = image.source_color;
+    if !cfg!(heif_av1) && options.strict {
+        if !ItemPlaneOptions::valid_primaries(signal.primaries) {
+            return Err(Invalid("unknown primaries"));
+        }
+        if !ItemPlaneOptions::valid_transfer(signal.transfer) {
+            return Err(Invalid("unknown transfer"));
+        }
+        if !ItemPlaneOptions::valid_matrix(signal.matrix) {
+            return Err(Invalid("unknown matrix"));
+        }
+    }
+    let mut profile = item.color;
+    if options.autocorrect && image.source_color.full_range {
+        if let Some(p) = &mut profile {
+            p.full_range = true;
+        }
+    }
+    let aperture = if !options.ignore_transformations {
+        item.clean_aperture
+    } else {
+        None
+    };
+    planar::transform(image, ops, aperture, crop, profile)
+}
+
+fn grid_pair(
+    index: &ImageIndex<'_>,
+    threads: u32,
+    options: ItemPlaneOptions,
+    mut progress: Observer<'_>,
+) -> Result<(PlanarImage, Option<PlanarImage>, bool)> {
+    let process = !options.ignore_transformations;
+    let mut grid = index.iso_primary_grid().map_err(Container)?;
+    if !process {
+        // A Grid still places tiles at multiples of the tile handle's
+        // *display* dimensions. Suppress the parent's transforms but
+        // retain the child slot dimensions for placement (grid.cc).
+        grid.orientation.clear();
+        grid.clean_aperture = None;
+        grid.crop_index = 0;
+    }
+    let mask = if grid.has_alpha {
+        let (alpha, shared) = alpha_grid::resolve(index, &grid, process)?;
+        if !shared && grid_format(&alpha)?.plane_count() != 1 {
+            return Err(Unsupported("alpha dimensions or sampling"));
+        }
+        grid.has_alpha = false;
+        Some((alpha, shared))
+    } else {
+        None
+    };
+    let mut render = |grid: &Grid<'_>| {
+        let observer = if index.item(grid.id).is_some_and(|i| &i.kind == b"grid") {
+            progress
+                .as_mut()
+                .map(|f| &mut **f as &mut dyn FnMut(usize, usize) -> bool)
+        } else {
+            None
+        };
+        let (w, h) = grid.tile_dimensions().map_err(Container)?;
+        planar::assemble_with_progress(grid, threads, None, observer, |i, _| {
+            if !options.autocorrect && !options.strict && process {
+                return planar::child(grid, i, None);
+            }
+            let (ops, crop) = if process {
+                (grid.tile_orientation(i), grid.tile_crop_index(i))
+            } else {
+                (&[][..], 0)
+            };
+            let image = decode_child(&grid.tiles[i], 1, ops, crop, options)?;
+            if process || (image.width, image.height) == (w, h) {
+                return Ok(image);
+            }
+            // Drop only trailing padding that would overlap the next
+            // tile. Never use an untransformed tile to fill a larger slot.
+            let right = image
+                .width
+                .checked_sub(w)
+                .ok_or(Invalid("raw tile width"))?;
+            let bottom = image
+                .height
+                .checked_sub(h)
+                .ok_or(Invalid("raw tile height"))?;
+            Ok(image.crop(0, right, 0, bottom)?)
+        })
+    };
+    let color = render(&grid)?;
+    let alpha = if let Some((a, shared)) = mask {
+        let plane = render(&a)?;
+        // An AVIF coverage grid may explicitly reuse the exact same
+        // colour tiles, including 4:4:4. Only their Y samples are coverage.
+        Some(if shared { plane.into_luma()? } else { plane })
+    } else {
+        None
+    };
+    Ok((color, alpha, alpha_grid::premultiplied(index)))
+}

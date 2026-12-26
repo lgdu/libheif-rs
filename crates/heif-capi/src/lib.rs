@@ -61,6 +61,9 @@ enum Failure {
     Limit,
     Memory,
     UnsupportedFeature,
+    Conversion,
+    Cancelled,
+    Signal(c_int),
 }
 
 impl From<Failure> for Error {
@@ -78,6 +81,9 @@ impl From<Failure> for Error {
             Failure::Limit => error(6, 1000, c"Security limit exceeded"),
             Failure::Memory => ALLOCATION,
             Failure::UnsupportedFeature => UNSUPPORTED,
+            Failure::Conversion => error(4, 3003, c"Unsupported color conversion"),
+            Failure::Signal(subcode) => error(2, subcode, c"Unknown NCLX signal"),
+            Failure::Cancelled => error(12, 0, c"Decoding cancelled"),
         }
     }
 }

@@ -16,32 +16,52 @@ ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
-for test in contract client; do
+for test in contract client options; do
     "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -o "$work/$test"
     readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
 done
 
-# The symbol probe alone is insufficient. These two clients together must
+# The symbol probe alone is insufficient. These three clients together must
 # reference every entry point in the currently exported read-only subset.
-nm -D -u "$work/contract" "$work/client" | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+nm -D -u "$work/contract" "$work/client" "$work/options" | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
 tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
 diff -u "$work/exports" "$work/calls"
 
+data="$PWD/target/libheif-bench/libheif-1.23.7/tests/data"
+python3 -m unittest discover -s benchmarks/c-api
 for library in "$prefix/lib" "$work/rust"; do
     (
         export LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         export LD_BIND_NOW=1
+        export HEIF_OPTIONS_PROVIDER="$library/libheif.so.1"
         "$work/contract" "$example" > "$work/contract.csv"
         "$work/client" "$library/libheif.so.1" "$example" borrow > "$work/borrow"
         "$work/client" "$library/libheif.so.1" "$example" copy > "$work/copy"
+        {
+            "$work/options" heic "$data/clap_cropped.heic"
+            "$work/options" avif "$data/clap_cropped_irot_imir.avif"
+            "$work/options" alpha "$data/with-alpha-512x512.heic"
+        } > "$work/options.csv"
+        {
+            for file in "$data/clap_cropped_irot_imir.avif" "$data/with-alpha-512x512.heic"; do
+                for mode in native passthrough raw native8 rgb-be rgb-le rgba-be rgba-le; do
+                    "$work/client" "$library/libheif.so.1" "$file" borrow "$mode"
+                done
+            done
+        } > "$work/planes"
     )
     cmp "$work/borrow" "$work/copy"
     if [[ $library == "$prefix/lib" ]]; then
         cp "$work/contract.csv" "$work/reference.csv"
         cp "$work/borrow" "$work/reference.rgb"
+        cp "$work/options.csv" "$work/reference.options"
+        cp "$work/planes" "$work/reference.planes"
     fi
 done
 diff -u "$work/reference.csv" "$work/contract.csv"
 cmp "$work/reference.rgb" "$work/borrow"
+diff -u "$work/reference.options" "$work/options.csv"
+diff -u "$work/reference.planes" "$work/planes"
+diff -u <(tail -n +2 docs/c-options.csv | grep -v '^grid') "$work/options.csv"
 diff -u <(tail -n +2 docs/c-contract.csv) "$work/contract.csv"
 echo "Same C binaries passed with the reference and Rust libraries."

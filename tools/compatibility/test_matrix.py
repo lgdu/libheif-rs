@@ -52,7 +52,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 18, "部分实现": 33})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 26, "部分实现": 34})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -74,7 +74,8 @@ class MatrixTests(unittest.TestCase):
         for r in layout:
             if r["kind"] == "constant":
                 self.assertEqual(r["value"], types[r["name"]].detail.split("= ")[1])
-        for name in ("heif_error", "heif_init_params", "heif_decoding_options", "heif_color_conversion_options"):
+        for name in ("heif_error", "heif_init_params", "heif_decoding_options", "heif_color_conversion_options",
+                     "heif_color_conversion_options_ext", "heif_color_profile_nclx"):
             self.assertIn("crates/heif-capi/src/layout.rs", types[name].evidence.split())
         results = self.c_results("contract")
         self.assertEqual(Counter(r["category"] for r in results),
@@ -107,6 +108,98 @@ class MatrixTests(unittest.TestCase):
         for r in alpha:
             prem = "1" if r["mode"] == "prem" else "0"
             self.assertEqual((r["premultiplied"], r["out_premultiplied"], r["result"]), (prem, prem, "exact"))
+
+    def test_p122_planes_and_wide_words(self):
+        from_read = {(r["set"], r["source"], r["path"]): r["result"] for r in self.c_results("read")}
+        rows = self.c_results("planes")
+        self.assertEqual(len(rows), len(from_read))
+        self.assertEqual({(r["set"], r["source"], r["path"]) for r in rows}, from_read.keys())
+        modes = "native passthrough explicit native8 raw rgb-be rgb-le rgba-be rgba-le".split()
+        ok = [r for r in rows if r["native"] == "exact"]
+        self.assertEqual(len(ok), 350)
+        self.assertEqual(Counter(r["explicit_request"] for r in ok),
+                         {"420": 167, "422": 25, "444": 108, "mono": 47, "rgb-planar": 3})
+        self.assertEqual(Counter(r["original_native"].split()[3].split("/")[-1] for r in ok),
+                         {"8": 206, "10": 105, "12": 39})
+        self.assertEqual(sum("Alpha:" in r["original_native"] for r in ok), 43)
+        self.assertEqual(sum(r["original_preferred"] != r["original_native"].split()[0] for r in ok), 19)
+        synthetic = self.c_results("planes-alpha")
+        self.assertEqual(len(synthetic), 36)
+        for r in rows + synthetic:
+            expected = "exact" if r["set"] == "synthetic" else from_read[r["set"], r["source"], r["path"]]
+            for mode in modes:
+                status = "no-source" if mode == "explicit" and expected != "exact" else expected
+                self.assertEqual(r[mode], status, (mode, r["path"]))
+            if expected == "exact":
+                self.assertEqual(r["original_preferred"], r["rust_preferred"])
+                self.assertEqual(r["original_native"], r["rust_native"])
+                self.assertRegex(r["original_sha256"], "^[0-9a-f]{64}$")
+                self.assertEqual(r["original_sha256"], r["rust_sha256"])
+
+    def test_p122_forced_chroma_filters(self):
+        rows = self.c_results("filters")
+        fixtures = Counter((r["set"], r["source"], r["path"]) for r in rows)
+        self.assertEqual(Counter(fixtures.values()), {32: 18})
+        self.assertEqual(len({tuple(r[k] for k in
+                                   ("set", "source", "path", "format", "upsampling", "downsampling"))
+                              for r in rows}), len(rows))
+        self.assertEqual(Counter(r["result"] for r in rows), {"exact": 526, "both-rejected": 50})
+        self.assertEqual(Counter(r["format"] for r in rows if r["result"] == "both-rejected"),
+                         {"420": 18, "422": 32})
+        for r in rows:
+            self.assertRegex(r["original_sha256"], "^[0-9a-f]{64}$")
+            self.assertEqual(r["original_sha256"], r["rust_sha256"])
+            self.assertEqual(r["original"], r["rust"])
+            if r["result"] == "both-rejected":
+                self.assertEqual((r["downsampling"], r["original"]), ("sharp-yuv", "decode/4/3003"))
+
+    def test_p122_packed_backgrounds(self):
+        rows = self.c_results("background")
+        cases = {}
+        for r in rows:
+            key = tuple(r[k] for k in ("codec", "transfer", "alpha_bits", "association", "format"))
+            self.assertEqual(r["result"], "exact")
+            self.assertRegex(r["sha256"], "^[0-9a-f]{64}$")
+            cases.setdefault(key, {})[r["background"]] = r["sha256"]
+        self.assertEqual(len(rows), 432)
+        self.assertEqual(cases.keys(), set(product(
+            ["heic", "avif"], ["sdr", "pq", "hlg"], ["8", "10", "12"], ["straight", "prem"],
+            ["rgb8", "rgba8", "rgb-be", "rgb-le", "rgba-be", "rgba-le"])))
+        for key, digests in cases.items():
+            self.assertEqual(set(digests), {"solid", "checkerboard"})
+            self.assertEqual(digests["solid"] != digests["checkerboard"], key[-1] in {"rgb-be", "rgb-le"})
+
+    def test_p122_options_and_grid_callbacks(self):
+        options = self.c_results("options")
+        rows = {(r["fixture"], r["option"]): r for r in options}
+        self.assertEqual(len(rows), 104)
+        self.assertEqual(len(rows), len(options))
+        for codec in ("heic", "avif"):
+            def sample(key):
+                return rows[codec, key]["fnv64"]
+            self.assertEqual(sample("null"), sample("defaults"))
+            self.assertNotEqual(sample("null"), sample("ignore_transformations"))
+            self.assertEqual(sample("rgb"), sample("nearest"))
+            self.assertNotEqual(sample("rgb"), sample("bilinear"))
+            self.assertNotEqual(sample("range_rgb"), sample("range_corrected_rgb"))
+            self.assertEqual(sample("range_rgb"), sample("range_v8_no_correction"))
+            self.assertNotEqual(sample("range_default"), sample("range_passthrough"))
+            self.assertEqual(sample("range_default"), sample("range_explicit_override"))
+            self.assertEqual([rows[codec, name]["code"] for name in
+                              ("unbound_id", "bind_default", "bound_other_handle", "unbound_after_reread")],
+                             ["11", "0", "0", "11"])
+        self.assertEqual(rows["heic", "vui_strict"]["subcode"], "135")
+        for fixture in ("grid", "grid-sofa", "grid-alpha", "grid-gain"):
+            progress = rows[fixture, "progress"]
+            cancel = rows[fixture, "cancel"]
+            self.assertEqual(progress["starts"], progress["ends"])
+            self.assertEqual(int(progress["progress"]), int(progress["starts"]) + int(progress["cancels"]))
+            self.assertEqual((cancel["code"], cancel["last"], cancel["ends"]), ("12", "1", "1"))
+            self.assertEqual(rows[fixture, "v5_no_cancel"]["cancels"], "0")
+        fields = [r for r in self.tables["config"] if r.group in
+                  ("heif_decoding_options", "heif_color_conversion_options", "heif_color_conversion_options_ext")]
+        self.assertEqual(len(fields), 31)
+        self.assertTrue(all("docs/c-options.csv" in r.evidence.split() for r in fields))
 
     def test_configuration_conditions_and_defaults(self):
         entries = {(r.group, r.name): r for r in self.tables["config"]}

@@ -37,6 +37,33 @@ pub use sampling::ChromaFilter;
 /// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
 
+/// Options shared by the two still-image plane visitors.
+#[derive(Clone, Copy, Default)]
+pub struct ItemPlaneOptions {
+    /// Suppress item apertures, rotation and mirroring on both colour and alpha.
+    pub ignore_transformations: bool,
+    /// Preserve full range in a coded signal if the container declares limited range.
+    pub autocorrect: bool,
+    /// Validate the HEVC bitstream's CICP fields before merging container properties.
+    pub strict: bool,
+}
+
+impl ItemPlaneOptions {
+    // libheif 1.23.7 heif_color.cc accepts these CICP values. Unknown codes
+    // are tested on the bitstream before container overrides.
+    pub fn valid_primaries(n: u16) -> bool {
+        matches!(n, 1 | 2 | 4..=12 | 22)
+    }
+
+    pub fn valid_transfer(n: u16) -> bool {
+        matches!(n, 1 | 2 | 4..=18)
+    }
+
+    pub fn valid_matrix(n: u16) -> bool {
+        matches!(n, 0..=2 | 4..=14)
+    }
+}
+
 /// Storage of a luma plane, optionally followed by U and V planes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

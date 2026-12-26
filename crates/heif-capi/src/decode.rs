@@ -7,6 +7,9 @@ use heif_core::{
 };
 use heif_pixels::{AlphaPrecision, PixelError};
 
+pub(crate) mod output;
+pub(super) use output::{Output, Plane, planes};
+
 #[derive(Clone, Debug)]
 pub(super) struct Info {
     pub id: u32,
@@ -18,6 +21,8 @@ pub(super) struct Info {
     pub premultiplied: bool,
     pub luma: i32,
     pub chroma: i32,
+    pub preferred: (i32, i32),
+    overlay: bool,
     primary: bool,
     codec: Codec,
     avif_matrix: bool,
@@ -28,6 +33,15 @@ pub(super) struct Info {
 enum Codec {
     Av1,
     Hevc,
+}
+
+impl Info {
+    pub fn decoder(&self) -> &'static str {
+        match self.codec {
+            Codec::Av1 => "dav1d",
+            Codec::Hevc => "libde265",
+        }
+    }
 }
 
 impl From<ItemError> for Failure {
@@ -63,6 +77,10 @@ macro_rules! codec_error {
                         "mixed grid formats" | "mixed grid formats after tile transform",
                     ) => Self::MixedGrid,
                     Unsupported(_) | BackendUnavailable(_) => Self::UnsupportedFeature,
+                    Invalid("unknown primaries") => Self::Signal(133),
+                    Invalid("unknown transfer") => Self::Signal(134),
+                    Invalid("unknown matrix") => Self::Signal(135),
+                    Invalid("grid cancelled") => Self::Cancelled,
                     Invalid(_) => Self::Invalid,
                     Limit => Self::Limit,
                     _ => Self::Decode,
@@ -135,7 +153,7 @@ pub(super) fn inspect_id(data: &[u8], id: u32) -> Result<Info, Failure> {
 
 // libheif queries the decoder configuration, not the optional pixi. Grids,
 // identity and overlay images inherit the first input's depth.
-fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32), Failure> {
+fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32, i32), Failure> {
     match &item.kind {
         b"av01" => {
             let config = item.av1_config.ok_or(Failure::Invalid)?;
@@ -145,7 +163,17 @@ fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32), Failure> {
                 0x40 => 10,
                 _ => 8,
             };
-            Ok((Codec::Av1, bits, bits))
+            let chroma = if flags & 0x10 != 0 {
+                0
+            } else {
+                match flags & 0x0c {
+                    0x0c => 1,
+                    0x08 => 2,
+                    0 => 3,
+                    _ => 99,
+                }
+            };
+            Ok((Codec::Av1, bits, bits, chroma))
         }
         b"hvc1" => {
             let config = item.hevc_config.ok_or(Failure::Invalid)?;
@@ -154,13 +182,14 @@ fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32), Failure> {
                 Codec::Hevc,
                 i32::from(bits[0] & 7) + 8,
                 i32::from(bits[1] & 7) + 8,
+                i32::from(config[16] & 3),
             ))
         }
         _ => Err(Failure::UnsupportedFeature),
     }
 }
 
-fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32), Failure> {
+fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), Failure> {
     let id = canvas.layers.first().ok_or(Failure::Invalid)?.id;
     if let Some(child) = canvas.nested(id) {
         return overlay_format(child);
@@ -169,8 +198,8 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32), Failur
         Some(graph) => graph.nodes().first(),
         None => canvas.node(id),
     };
-    let (codec, luma, _) = coded_format(&node.ok_or(Failure::Invalid)?.item)?;
-    Ok((codec, luma, luma))
+    let (codec, luma, _, _) = coded_format(&node.ok_or(Failure::Invalid)?.item)?;
+    Ok((codec, luma, luma, 3))
 }
 
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
@@ -183,10 +212,12 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
             .any(|r| r.from == id && &r.kind == b"prem" && r.to == mask)
     });
     let mut avif_matrix = false;
+    let mut identity = false;
     let mut mixed_grid = false;
     let (stored, display, format, alpha) = match &kind {
         b"av01" | b"hvc1" => {
             let item = index.resolve(id)?;
+            identity = item.color.is_some_and(|c| c.matrix == 0);
             avif_matrix = item
                 .color
                 .is_some_and(|c| matches!((c.matrix, c.primaries), (10, 9) | (12, 12)));
@@ -211,6 +242,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         }
         b"grid" if primary && !index.is_nested_derived(id) => {
             let grid = index.grid()?;
+            identity = grid.color.is_some_and(|c| c.matrix == 0);
             let first = grid.tiles.first().ok_or(Failure::Invalid)?;
             // Alpha grid validation can fail before the color decoder obtains
             // the tile layout. Preserve libheif's more specific diagnostic.
@@ -244,6 +276,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
                 (index.derived_image(id)?, alpha_id.is_some())
             };
             let root = graph.root();
+            identity = root.item.color.is_some_and(|c| c.matrix == 0);
             let first = graph.nodes().first().ok_or(Failure::Invalid)?;
             (
                 (root.item.width, root.item.height),
@@ -254,13 +287,25 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         }
         _ => return Err(Failure::UnsupportedFeature),
     };
-    let (codec, luma, chroma) = format;
+    let (codec, luma, chroma, sampling) = format;
+    let overlay = &kind == b"iovl";
+    // The preferred output for identity-matrix YCbCr is RGB. An
+    // undefined request still exposes the decoder's actual plane order.
+    let preferred = if sampling == 0 {
+        (2, 0)
+    } else if overlay || identity {
+        (1, 3)
+    } else {
+        (0, sampling)
+    };
     Ok(Info {
         id,
         primary,
         codec,
         avif_matrix,
         mixed_grid,
+        preferred,
+        overlay,
         luma,
         chroma,
         alpha,

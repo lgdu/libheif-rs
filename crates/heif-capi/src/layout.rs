@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Cross-check Rust objects shared with C against the installed-header probe.
 
-use super::options::{Color, Options};
+use super::options::{Color, ColorExt, Options, Profile};
 use super::{Error, InitParams, heif_error_success};
 use std::mem::{align_of, align_of_val, offset_of, size_of, size_of_val};
 
@@ -64,6 +64,38 @@ fn public_read_structs_match_c_size_alignment_and_offsets() {
         InitParams,
         InitParams { version: 0 },
         version
+    );
+    record!(
+        "heif_color_conversion_options_ext",
+        ColorExt,
+        ColorExt::default(),
+        version,
+        alpha_composition_mode,
+        background_red,
+        background_green,
+        background_blue,
+        secondary_background_red,
+        secondary_background_green,
+        secondary_background_blue,
+        checkerboard_square_size,
+    );
+    record!(
+        "heif_color_profile_nclx",
+        Profile,
+        Profile::default(),
+        version,
+        color_primaries,
+        transfer_characteristics,
+        matrix_coefficients,
+        full_range_flag,
+        color_primary_red_x,
+        color_primary_red_y,
+        color_primary_green_x,
+        color_primary_green_y,
+        color_primary_blue_x,
+        color_primary_blue_y,
+        color_primary_white_x,
+        color_primary_white_y,
     );
     let options = Options::default();
     record!(

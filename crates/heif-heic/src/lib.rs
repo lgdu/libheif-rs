@@ -164,7 +164,7 @@ pub use rgba::{
     decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
     decode_wide_rgba, decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
     decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
-    with_decoded_alpha_planes_with_threads,
+    with_decoded_alpha_planes_with_threads, with_item_planes,
 };
 
 pub use heif_pixels::{

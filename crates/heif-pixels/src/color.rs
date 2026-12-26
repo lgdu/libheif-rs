@@ -34,7 +34,7 @@ pub(super) fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
 
 // Compatibility with get_Kr_Kb() in libheif 1.23.7 nclx.cc. Keep these
 // cases opt-in for AVIF adapters. Other formats still reject these matrices.
-fn avif_coefficients(profile: Nclx) -> Result<[f32; 4], PixelError> {
+pub(crate) fn avif_coefficients(profile: Nclx) -> Result<[f32; 4], PixelError> {
     match (profile.matrix, profile.primaries) {
         // BT.2020 constant luminance uses matrix 9's NCL coefficients.
         (10, 9) => coefficients(9),

@@ -193,9 +193,9 @@ impl<'a> DerivedDecoder<'a> {
                     (item.width, item.height),
                     (n.columns, n.rows),
                     self.layouts[&n.inputs[0]].tiling.visible_size(),
-                    layout.largest_child,
-                    threads,
+                    (layout.largest_child, threads),
                     timing,
+                    None,
                     |i, t| self.render(n.inputs[i], None, sub_threads, t),
                 )?
             }

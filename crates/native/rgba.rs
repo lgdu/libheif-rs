@@ -6,6 +6,10 @@ use super::{
 };
 use heif_core::{ImageIndex, PrimaryItem};
 
+#[path = "item_planes.rs"]
+mod item_planes;
+pub use item_planes::with_item_planes;
+
 pub(crate) enum OpaqueImage<'a> {
     Coded(PrimaryItem<'a>),
     Grid(heif_core::Grid<'a>),

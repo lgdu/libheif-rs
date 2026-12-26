@@ -114,7 +114,7 @@ pub(crate) fn transform(
 
 // Child transforms belong to the coded image, including its own clean
 // aperture. Do not apply the parent's crop while decoding a full tile.
-pub(super) fn child(grid: &Grid<'_>, i: usize, timing: Option<&mut Timing>) -> Result<PlanarImage> {
+pub(crate) fn child(grid: &Grid<'_>, i: usize, timing: Option<&mut Timing>) -> Result<PlanarImage> {
     let item = grid.tiles.get(i).ok_or(Invalid("grid tile index"))?;
     if !item.has_transform {
         return Ok(with_tile(item, 1, timing, |pic| pic.view().to_planar())??);
@@ -183,6 +183,16 @@ pub(crate) fn assemble_using(
     timing: Option<&mut Timing>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
+    assemble_with_progress(grid, threads, timing, None, decode)
+}
+
+pub(crate) fn assemble_with_progress(
+    grid: &Grid<'_>,
+    threads: u32,
+    timing: Option<&mut Timing>,
+    progress: Option<&mut dyn FnMut(usize, usize) -> bool>,
+    decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
+) -> Result<PlanarImage> {
     if grid.has_alpha {
         return Err(Unsupported("auxiliary alpha image"));
     }
@@ -202,9 +212,9 @@ pub(crate) fn assemble_using(
         (width, height),
         (grid.columns, grid.rows),
         (tw, th),
-        largest,
-        threads,
+        (largest, threads),
         timing,
+        progress,
         decode,
     )?;
     transform(
@@ -222,13 +232,20 @@ pub(super) fn assemble_tiles(
     (width, height): (u32, u32),
     (columns, rows): (u32, u32),
     (tw, th): (u32, u32),
-    largest: u64,
-    threads: u32,
+    (largest, threads): (u64, u32),
     mut timing: Option<&mut Timing>,
+    mut progress: Option<&mut dyn FnMut(usize, usize) -> bool>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
     let count = (columns * rows) as usize;
+    // The observer stays on the calling thread. libheif's serial grid
+    // decoder finishes the tile for which it first sees cancellation.
+    let cancelled = progress.as_mut().is_some_and(|f| f(0, count));
     let mut first = decode(0, timing.as_deref_mut())?;
+    let mut cancel_next = progress.as_mut().is_some_and(|f| f(1, count));
+    if cancelled {
+        return Err(Invalid("grid cancelled"));
+    }
     if (first.width, first.height) != (tw, th) {
         return Err(Invalid("transformed tile dimensions"));
     }
@@ -251,6 +268,27 @@ pub(super) fn assemble_tiles(
         };
         paste(&mut canvas, &first, 0, 0)?;
         drop(first);
+        if let Some(observe) = progress {
+            let cols = columns as usize;
+            for i in 1..count {
+                let tile = decode(i, timing.as_deref_mut())?;
+                if (tile.width, tile.height) != (tw, th) {
+                    return Err(Invalid("transformed tile dimensions"));
+                }
+                paste(
+                    &mut canvas,
+                    &tile,
+                    i % cols * tw as usize,
+                    i / cols * th as usize,
+                )?;
+                let cancelled = cancel_next;
+                cancel_next = observe(i + 1, count);
+                if cancelled {
+                    return Err(Invalid("grid cancelled"));
+                }
+            }
+            return Ok(canvas);
+        }
         let canvas = Mutex::new(canvas);
         let next = AtomicUsize::new(1);
         let cols = columns as usize;

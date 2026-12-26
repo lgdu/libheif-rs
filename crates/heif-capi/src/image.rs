@@ -1,25 +1,154 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+//! The image owns every visible row. A plane pointer is stable until release.
 use super::{
     Error, Failure, NULL,
     context::Handle,
-    error, guarded,
-    options::{Options, codec_threads},
+    decode::{self, Output, Plane},
+    guarded,
+    options::{Options, Settings},
 };
-use std::ffi::c_int;
-use std::ptr;
+mod background;
+use background::background;
+use std::{ffi::c_int, ptr};
 
 const RGB: c_int = 1;
 const INTERLEAVED: c_int = 10;
 const RGB8: c_int = 10;
 const RGBA8: c_int = 11;
 
-struct Image {
-    pixels: Vec<u8>,
-    width: i32,
-    height: i32,
+struct Channel {
+    plane: Plane,
     stride: i32,
-    alpha: bool,
+    offset: usize,
+}
+
+impl TryFrom<Plane> for Channel {
+    type Error = Failure;
+    fn try_from(mut plane: Plane) -> Result<Self, Failure> {
+        if !matches!(plane.bits, 8 | 16 | 24 | 32 | 48 | 64)
+            || !matches!(plane.range, 8 | 10 | 12)
+            || plane.width == 0
+            || plane.height == 0
+        {
+            return Err(Failure::Invalid);
+        }
+        let stride = i32::try_from(plane.width)
+            .ok()
+            .and_then(|w| w.checked_mul(plane.bits / 8))
+            .ok_or(Failure::Limit)?;
+        let height = i32::try_from(plane.height).map_err(|_| Failure::Limit)?;
+        let len = (stride as usize)
+            .checked_mul(height as usize)
+            .ok_or(Failure::Limit)?;
+        if len != plane.pixels.len() {
+            return Err(Failure::Invalid);
+        }
+        // Vec<u8> only guarantees byte alignment. Never cast its allocation to
+        // Vec<u16> (different allocator layout). Shift only on odd addresses.
+        let mut offset = 0;
+        if plane.range > 8 {
+            if stride % 2 != 0 {
+                return Err(Failure::Invalid);
+            }
+            if !plane.pixels.as_ptr().cast::<u16>().is_aligned() {
+                plane
+                    .pixels
+                    .try_reserve_exact(1)
+                    .map_err(|_| Failure::Memory)?;
+                if !plane.pixels.as_ptr().cast::<u16>().is_aligned() {
+                    plane.pixels.push(0);
+                    plane.pixels.copy_within(..len, 1);
+                    offset = 1;
+                }
+            }
+        }
+        Ok(Self {
+            plane,
+            stride,
+            offset,
+        })
+    }
+}
+
+struct Image {
+    colorspace: i32,
+    chroma: i32,
+    channels: Vec<Channel>,
     premultiplied: bool,
+}
+
+impl Image {
+    fn new(output: Output) -> Result<Self, Failure> {
+        if output.planes.is_empty() {
+            return Err(Failure::Decode);
+        }
+        Ok(Self {
+            colorspace: output.colorspace,
+            chroma: output.chroma,
+            channels: output
+                .planes
+                .into_iter()
+                .map(Channel::try_from)
+                .collect::<Result<_, _>>()?,
+            premultiplied: output.premultiplied,
+        })
+    }
+    fn find(&self, channel: c_int) -> Option<&Channel> {
+        self.channels.iter().find(|c| c.plane.channel == channel)
+    }
+}
+
+fn packed(chroma: i32, plane: Plane, premultiplied: bool) -> Output {
+    Output {
+        colorspace: RGB,
+        chroma,
+        planes: vec![plane],
+        premultiplied,
+    }
+}
+
+fn decode_image(h: &Handle, colorspace: i32, chroma: i32, o: &Settings) -> Result<Output, Failure> {
+    let threads = h.threads(o.codec_threads);
+    // Packed RGBA preserves the source coverage, even with a background.
+    if let Some(bg) = o
+        .background
+        .filter(|_| !matches!((colorspace, chroma), (RGB, 11 | 13 | 15)))
+    {
+        if colorspace != RGB
+            || !matches!(chroma, RGB8 | 12 | 14)
+            || o.only_preferred
+            || o.profile.is_some_and(|p| p != heif_pixels::ENCODE_COLOR)
+        {
+            return Err(Failure::Conversion);
+        }
+        return background(h, o, threads, chroma, bg);
+    }
+    if colorspace == RGB
+        && matches!(chroma, RGB8 | RGBA8)
+        && !o.ignore_transformations
+        && !o.only_preferred
+        && !o.strict
+        && !o.autocorrect
+        && !o.has_callbacks()
+        && o.profile.is_none()
+        && !o.passthrough
+    {
+        let alpha = chroma == RGBA8;
+        let pixels = decode::rgb(h.bytes(), &h.info, alpha, threads)?;
+        return Ok(packed(
+            chroma,
+            Plane {
+                channel: INTERLEAVED,
+                width: h.info.width,
+                height: h.info.height,
+                bits: if alpha { 32 } else { 24 },
+                range: 8,
+                pixels,
+            },
+            h.info.premultiplied,
+        ));
+    }
+    decode::planes(h.bytes(), &h.info, colorspace, chroma, o, threads)
 }
 
 #[unsafe(no_mangle)]
@@ -38,30 +167,12 @@ unsafe extern "C" fn heif_decode_image(
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: the caller retains the handle and its input through this call.
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
-        if colorspace != RGB || !matches!(chroma, RGB8 | RGBA8) {
-            return Err(error(
-                4,
-                3003,
-                c"Only interleaved RGB8 and RGBA8 are supported",
-            ));
-        }
-        // SAFETY: options must be null or valid through its declared version.
-        let threads = unsafe { codec_threads(options) }?;
-        let alpha = chroma == RGBA8;
-        let width = i32::try_from(h.info.width).map_err(|_| Failure::Limit)?;
-        let height = i32::try_from(h.info.height).map_err(|_| Failure::Limit)?;
-        let stride = width
-            .checked_mul(if alpha { 4 } else { 3 })
-            .ok_or(Failure::Limit)?;
-        let pixels = h.rgb(alpha, threads)?;
-        let img = Image {
-            pixels,
-            width,
-            height,
-            stride,
-            alpha,
-            premultiplied: alpha && h.info.premultiplied,
-        };
+        // SAFETY: the declared options prefix and any callback payloads are
+        // live for this synchronous decode. No borrowed pointer is retained.
+        let o =
+            unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;
+        let img = Image::new(decode_image(h, colorspace, chroma, &o)?)?;
+        h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };
         Ok(())
@@ -85,14 +196,18 @@ macro_rules! property {
         }
     };
 }
-property!(heif_image_get_primary_width, i, i.width);
-property!(heif_image_get_primary_height, i, i.height);
 property!(
-    heif_image_get_chroma_format,
+    heif_image_get_primary_width,
     i,
-    if i.alpha { RGBA8 } else { RGB8 }
+    i.channels[0].plane.width as i32
 );
-property!(heif_image_get_colorspace, _i, RGB);
+property!(
+    heif_image_get_primary_height,
+    i,
+    i.channels[0].plane.height as i32
+);
+property!(heif_image_get_chroma_format, i, i.chroma);
+property!(heif_image_get_colorspace, i, i.colorspace);
 property!(
     heif_image_is_premultiplied_alpha,
     i,
@@ -100,30 +215,26 @@ property!(
 );
 
 #[unsafe(no_mangle)]
-extern "C" fn heif_image_has_channel(image: *const Image, channel: c_int) -> c_int {
-    i32::from(!image.is_null() && channel == INTERLEAVED)
+unsafe extern "C" fn heif_image_has_channel(image: *const Image, channel: c_int) -> c_int {
+    // SAFETY: caller retains the image for this query.
+    i32::from(unsafe { image.as_ref() }.is_some_and(|i| i.find(channel).is_some()))
 }
 
 macro_rules! channel {
-    ($name:ident,$arg:ident,$expr:expr) => {
+    ($name:ident,$field:ident) => {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $name(image: *const Image, channel: c_int) -> c_int {
-            if channel != INTERLEAVED {
-                return -1;
-            }
             // SAFETY: a non-null image is live through this query.
-            unsafe { image.as_ref() }.map_or(-1, |$arg| $expr)
+            unsafe { image.as_ref() }
+                .and_then(|i| i.find(channel))
+                .map_or(-1, |c| c.plane.$field as i32)
         }
     };
 }
-channel!(heif_image_get_width, i, i.width);
-channel!(heif_image_get_height, i, i.height);
-channel!(
-    heif_image_get_bits_per_pixel,
-    i,
-    if i.alpha { 32 } else { 24 }
-);
-channel!(heif_image_get_bits_per_pixel_range, _i, 8);
+channel!(heif_image_get_width, width);
+channel!(heif_image_get_height, height);
+channel!(heif_image_get_bits_per_pixel, bits);
+channel!(heif_image_get_bits_per_pixel_range, range);
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_get_plane_readonly(
@@ -135,14 +246,14 @@ unsafe extern "C" fn heif_image_get_plane_readonly(
         return ptr::null();
     }
     // SAFETY: caller retains image and supplies separate writable stride storage.
-    let Some(img) = unsafe { image.as_ref() }.filter(|_| channel == INTERLEAVED) else {
+    let Some(c) = unsafe { image.as_ref() }.and_then(|i| i.find(channel)) else {
         // SAFETY: stride is non-null and points to a caller-owned int.
         unsafe { stride.write(0) };
         return ptr::null();
     };
-    // SAFETY: initialized image stride always fits in an int.
-    unsafe { stride.write(img.stride) };
-    img.pixels.as_ptr()
+    // SAFETY: initialized channel stride always fits in an int.
+    unsafe { stride.write(c.stride) };
+    c.plane.pixels[c.offset..].as_ptr()
 }
 
 #[unsafe(no_mangle)]
@@ -160,4 +271,78 @@ unsafe extern "C" fn heif_image_get_plane_readonly2(
     // SAFETY: caller provides writable size_t storage.
     unsafe { stride.write(n as usize) };
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(channel: i32, width: u32, height: u32, value: u16) -> Plane {
+        Plane {
+            channel,
+            width,
+            height,
+            bits: 16,
+            range: 10,
+            pixels: value.to_ne_bytes().repeat(width as usize * height as usize),
+        }
+    }
+
+    #[test]
+    fn odd_planar_rows_use_channel_geometry_and_byte_strides() {
+        let image = Image::new(Output {
+            colorspace: 0,
+            chroma: 1,
+            premultiplied: true,
+            planes: vec![
+                words(0, 5, 3, 1005),
+                words(1, 3, 2, 501),
+                words(2, 3, 2, 42),
+                words(6, 5, 3, 700),
+            ],
+        })
+        .unwrap();
+        let mut stride = 0;
+        let mut size = 0;
+        // SAFETY: image and output slots stay live, reads use the last visible
+        // sample on the final row within each independently sized allocation.
+        unsafe {
+            assert_eq!(heif_image_get_primary_width(&image), 5);
+            assert_eq!(heif_image_get_primary_height(&image), 3);
+            for (ch, w, h, value) in [
+                (0, 5, 3, 1005),
+                (1, 3, 2, 501),
+                (2, 3, 2, 42),
+                (6, 5, 3, 700),
+            ] {
+                assert_eq!(heif_image_get_width(&image, ch), w);
+                assert_eq!(heif_image_get_height(&image, ch), h);
+                assert_eq!(heif_image_get_bits_per_pixel_range(&image, ch), 10);
+                assert_eq!(heif_image_get_bits_per_pixel(&image, ch), 16);
+                let p = heif_image_get_plane_readonly(&image, ch, &mut stride);
+                assert_eq!(p, heif_image_get_plane_readonly2(&image, ch, &mut size));
+                assert_eq!(stride, 2 * w);
+                assert_eq!(size, stride as usize);
+                assert!(p.cast::<u16>().is_aligned());
+                assert_eq!(*p.cast::<u16>().add((w * h - 1) as usize), value);
+            }
+            for ch in [-1, 3, 4, 5, 10, i32::MAX] {
+                assert_eq!(heif_image_has_channel(&image, ch), 0);
+                assert!(heif_image_get_plane_readonly(&image, ch, &mut stride).is_null());
+                assert_eq!(stride, 0);
+                assert_eq!(heif_image_get_bits_per_pixel(&image, ch), -1);
+            }
+        }
+    }
+
+    #[test]
+    fn validates_plane_lengths_and_byte_stride_before_publication() {
+        let mut short = words(0, 2, 2, 0);
+        short.pixels.pop();
+        assert!(matches!(Channel::try_from(short), Err(Failure::Invalid)));
+        let mut wide = words(10, 1, 1, 0);
+        wide.width = 1 << 30;
+        wide.bits = 64;
+        assert!(matches!(Channel::try_from(wide), Err(Failure::Limit)));
+    }
 }
