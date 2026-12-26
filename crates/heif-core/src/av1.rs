@@ -11,7 +11,15 @@ const PACKET_LIMIT: usize = 256 << 20;
 
 // AV1 section 5.5.1, sequence_header_obu through max_frame_height_minus_1.
 // We need the coded dimensions even if the decoder selects a smaller layer.
-fn dimensions(payload: &[u8]) -> Result<(u32, u32)> {
+#[derive(Default)]
+struct Headers {
+    width: u32,
+    height: u32,
+    required_layers: u8,
+    frame_layers: u8,
+}
+
+fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
     let mut bits = Bits(payload, 0);
     bits.read(4)?; // profile and still_picture
     if bits.read(1)? != 0 {
@@ -41,8 +49,16 @@ fn dimensions(payload: &[u8]) -> Result<(u32, u32)> {
         }
         let initial_delay = bits.read(1)? != 0;
         let points = bits.read(5)? + 1;
-        for _ in 0..points {
-            bits.read(12)?;
+        for index in 0..points {
+            let idc = bits.read(12)?;
+            if index == u32::from(point) {
+                // An operating point promises its highest spatial layer.
+                // Lower layers alone cannot stand in for that picture.
+                let mask = (idc >> 8) as u8;
+                if mask != 0 {
+                    headers.required_layers |= 0x80 >> mask.leading_zeros();
+                }
+            }
             if bits.read(5)? > 7 {
                 bits.read(1)?; // tier
             }
@@ -56,7 +72,9 @@ fn dimensions(payload: &[u8]) -> Result<(u32, u32)> {
     }
     let w = bits.read(4)? as usize + 1;
     let h = bits.read(4)? as usize + 1;
-    Ok((bits.read(w)? + 1, bits.read(h)? + 1))
+    headers.width = headers.width.max(bits.read(w)? + 1);
+    headers.height = headers.height.max(bits.read(h)? + 1);
+    Ok(())
 }
 
 fn length(data: &mut &[u8]) -> Result<usize> {
@@ -74,7 +92,12 @@ fn length(data: &mut &[u8]) -> Result<usize> {
 
 // Scan av1C and the item separately. Never search inside a payload for
 // another OBU. Return offsets only if the terminal item OBU needs a size.
-fn scan(region: &[u8], config: bool, max: &mut (u32, u32)) -> Result<Option<(usize, usize)>> {
+fn scan(
+    region: &[u8],
+    config: bool,
+    point: u8,
+    headers: &mut Headers,
+) -> Result<Option<(usize, usize)>> {
     let mut data = region;
     while let Some((&header, tail)) = data.split_first() {
         let start = region.len() - data.len();
@@ -90,10 +113,19 @@ fn scan(region: &[u8], config: bool, max: &mut (u32, u32)) -> Result<Option<(usi
             data.len()
         };
         let (payload, rest) = data.split_at_checked(n).ok_or(Error::Truncated)?;
-        if (header >> 3) & 15 == 1 {
-            let (w, h) = dimensions(payload)?;
-            max.0 = max.0.max(w);
-            max.1 = max.1.max(h);
+        match (header >> 3) & 15 {
+            1 => dimensions(payload, point, headers)?,
+            // Frame header or complete frame. The extension byte, when
+            // present, was already bounds checked above.
+            3 | 6 if !config => {
+                let spatial_id = if header & 4 == 0 {
+                    0
+                } else {
+                    (tail[0] >> 3) & 3
+                };
+                headers.frame_layers |= 1 << spatial_id;
+            }
+            _ => {}
         }
         if !sized {
             return Ok(Some((start, region.len() - n)));
@@ -106,13 +138,14 @@ fn scan(region: &[u8], config: bool, max: &mut (u32, u32)) -> Result<Option<(usi
 /// Form the packet for an AVIF still from configOBUs (without the four
 /// av1C bytes) and the item payload. Check all sequence headers against
 /// the ispe-derived pixel budget and the caller's hard pixel limit.
-/// Pass (0, 0) for an independently bounded spatial layer whose declared
-/// dimensions do not describe the entire sequence.
+/// For a non-default operating point the decoder must enforce ispe on
+/// each selected layer. The hard limit still bounds the entire sequence.
 /// Normal sized items without configOBUs are borrowed without copying.
 pub fn still_packet<'a>(
     config_obus: &[u8],
     sample: &'a [u8],
     ispe: (u32, u32),
+    point: u8,
     upper: u64,
 ) -> Result<Cow<'a, [u8]>> {
     let size = config_obus
@@ -120,10 +153,18 @@ pub fn still_packet<'a>(
         .checked_add(sample.len())
         .filter(|&n| n <= PACKET_LIMIT)
         .ok_or(Error::Limit)?;
-    let mut max = (0, 0);
-    scan(config_obus, true, &mut max)?;
-    let last = scan(sample, false, &mut max)?;
-    if u64::from(max.0) * u64::from(max.1) > coded_pixel_limit(ispe, 128, upper) {
+    let mut headers = Headers::default();
+    scan(config_obus, true, point, &mut headers)?;
+    let last = scan(sample, false, point, &mut headers)?;
+    if headers.frame_layers != 0 && headers.required_layers & !headers.frame_layers != 0 {
+        return Err(Error::Unsupported("AV1 picture layout"));
+    }
+    let limit = if point == 0 {
+        coded_pixel_limit(ispe, 128, upper)
+    } else {
+        upper
+    };
+    if u64::from(headers.width) * u64::from(headers.height) > limit {
         return Err(Error::Limit);
     }
     if config_obus.is_empty() && last.is_none() {
@@ -183,22 +224,22 @@ mod tests {
         let a = reduced(512, 64);
         let b = reduced(64, 512);
         assert!(matches!(
-            still_packet(&[], &a, (64, 64), 65536).unwrap(),
+            still_packet(&[], &a, (64, 64), 0, 65536).unwrap(),
             Cow::Borrowed(_)
         ));
-        assert_eq!(still_packet(&a, &b, (64, 64), 65536), Err(Error::Limit));
+        assert_eq!(still_packet(&a, &b, (64, 64), 0, 65536), Err(Error::Limit));
         assert_eq!(
-            still_packet(&[], &[a, b].concat(), (64, 64), 65536),
+            still_packet(&[], &[a, b].concat(), (64, 64), 0, 65536),
             Err(Error::Limit)
         );
         let edge = reduced(640, 384);
-        assert!(still_packet(&[], &edge, (512, 256), u64::MAX).is_ok());
+        assert!(still_packet(&[], &edge, (512, 256), 0, u64::MAX).is_ok());
         assert_eq!(
-            still_packet(&edge, &[], (512, 256), 640 * 384 - 1),
+            still_packet(&edge, &[], (512, 256), 0, 640 * 384 - 1),
             Err(Error::Limit)
         );
         assert_eq!(
-            still_packet(&[], &edge, (512, 255), u64::MAX),
+            still_packet(&[], &edge, (512, 255), 0, u64::MAX),
             Err(Error::Limit)
         );
     }
@@ -207,12 +248,12 @@ mod tests {
         let header = reduced(1436, 730);
         let cap = 1436 * 730;
         assert_eq!(
-            still_packet(&[], &header, (360, 182), cap),
+            still_packet(&[], &header, (360, 182), 0, cap),
             Err(Error::Limit)
         );
-        assert!(still_packet(&[], &header, (0, 0), cap).is_ok());
+        assert!(still_packet(&[], &header, (360, 182), 2, cap).is_ok());
         assert_eq!(
-            still_packet(&[], &header, (0, 0), cap - 1),
+            still_packet(&[], &header, (360, 182), 2, cap - 1),
             Err(Error::Limit)
         );
     }
@@ -222,15 +263,15 @@ mod tests {
         let mut input = vec![0x7c, 0];
         input.extend(reduced(4096, 4096));
         input.resize(130, 0);
-        let packet = still_packet(&[0x12, 0], &input, (1, 1), 65536).unwrap();
+        let packet = still_packet(&[0x12, 0], &input, (1, 1), 0, 65536).unwrap();
         assert_eq!(&packet[..6], &[0x12, 0, 0x7e, 0, 128, 1]);
         assert_eq!(&packet[6..], &input[2..]);
         assert_eq!(
-            still_packet(&input, &[], (1, 1), 65536),
+            still_packet(&input, &[], (1, 1), 0, 65536),
             Err(Error::Invalid("unsized AV1 configuration OBU"))
         );
         for data in [&[10, 3, 0][..], &[10, 1, 0], &[14], &[10, 128]] {
-            assert!(still_packet(&[], data, (1, 1), 65536).is_err());
+            assert!(still_packet(&[], data, (1, 1), 0, 65536).is_err());
         }
     }
 }

@@ -457,7 +457,7 @@ fn with_coded<T>(
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_packet(&item, |packet, item, expected| {
+    with_packet(&item, DecoderBackend::Dav1d, |packet, item, expected| {
         native::decode(packet, item, expected, threads, timing, None, consume)
     })
 }
@@ -476,7 +476,7 @@ fn with_tile<T>(
     timing: Option<&mut native::Timing>,
     consume: impl FnOnce(&native::Planes<'_>) -> T,
 ) -> Result<T, DecodeError> {
-    with_packet(item, |packet, item, expected| {
+    with_packet(item, DecoderBackend::Dav1d, |packet, item, expected| {
         native::decode(packet, item, expected, threads, timing, None, |picture| {
             consume(&picture)
         })
@@ -561,6 +561,7 @@ fn av1_config(config: &[u8], still: Option<&PrimaryItem<'_>>) -> Result<Av1Confi
 
 fn with_packet<T>(
     item: &PrimaryItem<'_>,
+    backend: DecoderBackend,
     decode: impl FnOnce(&[u8], &PrimaryItem<'_>, Av1Config) -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
     use DecodeError::*;
@@ -570,17 +571,22 @@ fn with_packet<T>(
     // layer. Its ispe bounds each decoded surface in native::decode, not
     // the whole sequence. The global cap still applies to every header.
     // Only dav1d accepts such a selection and validates the point first.
-    let sequence_ispe = if item.av1_operating_point.unwrap_or(0) == 0 {
-        (item.width, item.height)
-    } else {
-        (0, 0)
-    };
-    let packet =
-        heif_core::av1::still_packet(obus, &item.data, sequence_ispe, u64::from(MAX_PIXELS))
-            .map_err(|e| match e {
-                ItemError::Limit => Limit,
-                other => Container(other),
-            })?;
+    let packet = heif_core::av1::still_packet(
+        obus,
+        &item.data,
+        (item.width, item.height),
+        item.av1_operating_point.unwrap_or(0),
+        u64::from(MAX_PIXELS),
+    )
+    .map_err(|e| match e {
+        ItemError::Limit => Limit,
+        ItemError::Unsupported(reason) => Unsupported(if backend == DecoderBackend::Dav1d {
+            reason
+        } else {
+            "alternative decoder AV1 layers"
+        }),
+        other => Container(other),
+    })?;
     decode(&packet, item, expected)
 }
 
@@ -590,7 +596,7 @@ fn owned_frames(
     threads: u32,
     mut timing: Option<&mut native::Timing>,
 ) -> Result<(PlanarImage, PlanarImage), DecodeError> {
-    let (color, spare) = with_packet(&color, |packet, item, expected| {
+    let (color, spare) = with_packet(&color, DecoderBackend::Dav1d, |packet, item, expected| {
         native::owned::color(packet, item, expected, threads, timing.as_deref_mut())
     })?;
     let alpha = with_coded(alpha, threads, timing, |picture| {

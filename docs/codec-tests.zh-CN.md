@@ -24,7 +24,7 @@
 
 - [原生静图接口](../crates/heif-j2k/src/native.rs)通过 `encode_native` 和 `decode_native_with_backend` 读写分量平面。16 位用 OpenJPEG 编码，解码对照覆盖 OpenJPEG 和 FFmpeg。通用 `PlanarImage` 与动画仍限 8/10/12 位。索引色渲染、带符号像素交付和混合精度仍未支持。
 - `DecodeLimits` 中的 `max_tiles` 与 `max_tile_header_bytes` 为额外限制，零表示采用内建上限。头部预算估算 OpenJPEG 的图块元数据，不代表进程峰值。缺少结束标志时，Rust 可在提交原生库之前拒绝解码。
-- [静图尺寸预算](../crates/heif-core/src/backend.rs)以声明宽高各加余量后相乘，至少允许 65,536 像素，最终受调用方的硬上限约束。AV1 余量为 128，其余三种格式为 64。[AV1](../crates/heif-core/src/av1.rs) 分开检查配置和图像项，只给末尾无长度的图像项 OBU 补写长度。dav1d、libaom 与 FFmpeg 均解出相同的 64×64 平面。非默认操作点可选较小的空间层，序列头保留全局硬上限，dav1d 核实操作点并按 `ispe` 限制每个实际输出面。以 [Xiph 分层图](avif-alpha.zh-CN.md) 验证第 2 个操作点可解出 360×182。四种超限输入按错误类别核对，不要求后端报错文本相同。
+- [静图尺寸预算](../crates/heif-core/src/backend.rs)以声明宽高各加余量后相乘，至少允许 65,536 像素，最终受调用方的硬上限约束。AV1 余量为 128，其余三种格式为 64。[AV1](../crates/heif-core/src/av1.rs) 分开检查配置和图像项，只给末尾无长度的图像项 OBU 补写长度。dav1d、libaom 与 FFmpeg 均解出相同的 64×64 平面。非默认操作点可选较小的空间层，序列头保留全局硬上限，dav1d 核实操作点并按 `ispe` 限制每个实际输出面。以 [Xiph 分层图](avif-alpha.zh-CN.md) 验证第 2 个操作点可解出 360×182。[分层测试](../crates/heif-avif/tests/av1_items.rs) 先核对所选操作点要求的最高空间层是否存在。Apple 截断样本缺少默认点的上层，仍报告布局不支持。显式选点 1 可读底层，选完整的项 2 可读全尺寸图。四种超限输入按错误类别核对，不要求后端报错文本相同。
 - 既有 [HTJ2K 多帧和 FFmpeg 差异](jpeg2000.zh-CN.md)及 [AVC 重排差异](avc.zh-CN.md)仍单列。上游用例通过仅覆盖这些源码断言。
 
 ## 复现

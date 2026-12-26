@@ -237,7 +237,10 @@ fn explicit_operating_point_is_opt_in_and_respects_the_container() {
     let lower = with_property(LAYERS, b"a1op", &[1]);
     let top = with_property(LAYERS, b"a1op", &[0]);
     let pixels = decode_planar(&lower).unwrap().bytes;
-    assert!(decode_planar(&prefix).is_err());
+    assert_eq!(
+        decode_planar(&prefix).unwrap_err(),
+        DecodeError::Unsupported("AV1 picture layout")
+    );
     assert!(decode_item_planar_at_operating_point(&prefix, 2, 1, 1).is_err());
     for threads in [0, 65] {
         assert!(decode_item_planar_at_operating_point(&prefix, 1, 1, threads).is_err());
@@ -256,6 +259,22 @@ fn explicit_operating_point_is_opt_in_and_respects_the_container() {
             );
         }
     }
+}
+
+#[test]
+fn missing_spatial_layer_and_excessive_sequence_size_are_distinct() {
+    let packet =
+        |stream, point, limit| heif_core::av1::still_packet(&[], stream, (16, 16), point, limit);
+    // Point 0 promises the upper layer, even if the visible base layer
+    // has the requested dimensions. The sequence spans both OBUs.
+    let prefix = &LAYERS[..35];
+    assert_eq!(
+        packet(prefix, 0, 255).unwrap_err(),
+        ItemError::Unsupported("AV1 picture layout")
+    );
+    assert_eq!(packet(LAYERS, 0, 255).unwrap_err(), ItemError::Limit);
+    assert_eq!(packet(prefix, 1, 255).unwrap_err(), ItemError::Limit);
+    assert_eq!(packet(prefix, 1, 256).unwrap().as_ref(), prefix);
 }
 
 #[test]

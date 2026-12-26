@@ -120,7 +120,7 @@ pub(crate) fn coded(
     threads: u32,
     backend: DecoderBackend,
 ) -> Result<PlanarImage, DecodeError> {
-    crate::with_packet(item, |packet, item, expected| {
+    crate::with_packet(item, backend, |packet, item, expected| {
         if item.av1_operating_point.unwrap_or(0) != 0 || expected.spatial_layer.unwrap_or(0) != 0 {
             return Err(DecodeError::Unsupported(
                 "alternative decoder operating point",
