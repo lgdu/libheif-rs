@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Linux x86-64. Run after benchmarks/libheif/build.sh.
+# Linux x86-64 or AArch64. Run after benchmarks/libheif/build.sh.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C

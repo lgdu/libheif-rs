@@ -306,7 +306,11 @@ data!(heif_image_get_polarization_pattern_data,polar,ids:u32,angles:f32);
 data!(heif_image_get_sensor_bad_pixels_map_data,bad,ids:u32,rows:u32,cols:u32,pixels:[u32;2]);
 data!(heif_image_get_sensor_nuc_data,nuc,ids:u32,gains:f32,offsets:f32);
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn c_layout() {
     crate::layout::fields!("heif_bayer_pattern_pixel", Site, component_id=>id, component_gain=>gain);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Probe the installed libheif 1.23.7 C ABI on Linux x86-64.
+"""Probe the installed libheif 1.23.7 C ABI on Linux x86-64 or AArch64.
 
 Install tools/compatibility/requirements.txt, then run with --check. libclang
 reads the installed C headers. A separate GCC compilation checks its findings
@@ -14,6 +14,7 @@ import argparse
 from collections import Counter
 import csv
 import os
+import platform
 from pathlib import Path
 import subprocess
 
@@ -47,10 +48,23 @@ def save(work, file, columns, rows, check):
         require(path.read_bytes() == (DOCS / file).read_bytes(), f'{file} has changed')
 
 
+def native_elf(path):
+    # Check e_ident, e_type and e_machine before loading either provider.
+    # Both targets have the same LP64 public layout, but different machine IDs.
+    machines = {'x86_64': 62, 'aarch64': 183}
+    host = platform.machine()
+    require(platform.system() == 'Linux' and host in machines, f'unsupported ABI host: {host}')
+    with path.open('rb') as stream:
+        head = stream.read(64)
+    require(len(head) == 64 and head[:7] == b'\x7fELF\x02\x01\x01'
+            and int.from_bytes(head[16:18], 'little') == 3
+            and int.from_bytes(head[18:20], 'little') == machines[host],
+            f'{path}: expected a native {host} little-endian ELF64 shared object')
+    return host
+
+
 def exports(library):
-    header = run('readelf', '-hW', library)
-    require(all(s in header for s in ('ELF64', 'little endian', 'X86-64', 'DYN')),
-            f'{library}: expected x86-64 ELF shared library')
+    native_elf(library)
     dynamic = run('readelf', '-dW', library).splitlines()
     sonames = [s for s in dynamic if '(SONAME)' in s]
     require(len(sonames) == 1 and '[libheif.so.1]' in sonames[0], f'{library}: wrong SONAME')
@@ -244,6 +258,7 @@ def main():
     require(work != DOCS, 'use a separate output directory')
     work.mkdir(parents=True, exist_ok=True)
     include, library = prefix / 'include', prefix / 'lib/libheif.so'
+    print('Native ABI:', platform.machine())
     elf = exports(library)
     expected = inventory(work, args.check)
     headers, cursors = parse_headers(include, work)
@@ -259,6 +274,7 @@ def main():
         rust_library = args.rust_library.absolute()
         require(not rust_library.samefile(library), 'expected a separate Rust library')
         rust = exports(rust_library)
+        require(elf.keys() == rust.keys(), f'Rust export drift: {sorted(elf.keys() ^ rust.keys())}')
         for name, record in rust.items():
             require(elf.get(name) == record, f'unknown or incompatible Rust export {name}: {record}')
         subset = compile_probe(work, include, library, headers, assertions, rust, 'subset')

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Native Linux release checks. Keep all inputs and intermediates out of the reports.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LC_ALL=C
+[[ $(uname -s) == Linux && $(uname -m) =~ ^(x86_64|aarch64)$ ]]
+work=$(realpath -m "${C_API_WORK:-target/c-api}")
+export C_API_WORK="$work"
+mkdir -p "$work"
+prefix="$PWD/target/libheif-bench/install"
+src="$PWD/target/libheif-bench/libheif-1.23.7"
+rust="$work/rust/libheif.so.1"
+original="$prefix/lib/libheif.so.1"
+jobs=${JOBS:-4}
+case "${1:-}" in
+  reference)
+    # The distro 1.0.15 decoder changes two second-loop HEVC pictures.
+    archive=libde265-1.1.3.tar.gz
+    (
+      cd "$work"
+      curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+        "https://github.com/strukturag/libde265/releases/download/v1.1.3/$archive" -o "$archive"
+      echo "554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905  $archive" | sha256sum -c -
+      tar -xzf "$archive"
+      cmake -S libde265-1.1.3 -B de265-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_INSTALL_PREFIX="$work/de265" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include \
+        -DENABLE_SIMD=ON -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF -DENABLE_SDL=OFF
+      cmake --build de265-build --parallel "$jobs"
+      cmake --install de265-build
+    )
+    ;;
+  clients|optional|public) ;;
+  *) echo "Usage: bash $0 {reference|clients|optional|public}" >&2; exit 2 ;;
+esac
+de="${DE265_PREFIX:-$work/de265}"
+export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
+export LD_LIBRARY_PATH="$de/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LIBRARY_PATH="$de/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+pkg-config --exact-version=1.1.3 libde265
+extra="${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}"
+case "$1" in
+  reference)
+    bash benchmarks/libheif/build.sh
+    ;;
+  clients)
+    cargo test --locked -p heif-capi | tee "$work/capi.txt"
+    [[ $(grep -Ec '^test (layout::.*|.*::(c_layout|public_parameter_layout)) \.\.\. ok$' "$work/capi.txt") -ge 12 ]]
+    grep -F '0 failed; 0 ignored;' "$work/capi.txt"
+    bash benchmarks/c-api/check.sh
+    for lib in "$original" "$rust"; do
+      ldd "$lib" | grep -F "libde265.so.0 => $de/lib/"
+    done
+    bash bindings/go/check.sh
+    bash bindings/node/check.sh
+    ;;
+  optional)
+    if [[ -z ${LIBHEIF_EXTRA:-} ]]; then
+      cmake -S "$src" -B "$work/extra" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DENABLE_PLUGIN_LOADING=ON -DWITH_UNCOMPRESSED_CODEC=ON -DWITH_EXAMPLES=OFF \
+        -DBUILD_TESTING=OFF -DWITH_GDK_PIXBUF=OFF -DWITH_LIBSHARPYUV=OFF \
+        -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF \
+        -DWITH_AOM_ENCODER=ON -DWITH_AOM_ENCODER_PLUGIN=OFF -DWITH_AOM_DECODER=OFF \
+        -DWITH_X265=ON -DWITH_X265_PLUGIN=OFF
+      cmake --build "$work/extra" --target heif --parallel "$jobs"
+    fi
+    LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
+    python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
+    ;;
+  public)
+    if [[ ${DOWNLOAD_PUBLIC:-0} == 1 ]]; then
+      PYTHONPATH=benchmarks/heic-public python3 -c 'import corpus; corpus.prepare(corpus.manifest(), corpus.WORK/"data", True)'
+      PYTHONPATH=benchmarks/avif-gain python3 -c 'from official import samples; from pathlib import Path; print(len(list(samples(Path("target/avif-iso/official"), True))))'
+    fi
+    python3 benchmarks/c-api/compare.py --work "$work" --original "$original" --rust "$rust" --check
+    python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --public --check
+    python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --rust "$rust" --public --check
+    ;;
+esac

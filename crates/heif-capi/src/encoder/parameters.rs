@@ -405,7 +405,10 @@ unsafe extern "C" fn heif_encoder_parameter_string_valid_values(
     unsafe { heif_encoder_parameter_get_valid_string_values(lookup(e, name), out) }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn public_parameter_layout() {
     use crate::layout::check;

@@ -320,7 +320,11 @@ pub(crate) fn expand(data: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(file)
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[test]
 fn c_layout() {
     crate::layout::fields!("heif_entity_group",Group, entity_group_id=>id, entity_group_type=>kind, entities=>items, num_entities=>count);
