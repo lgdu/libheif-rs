@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Linux x86-64. Run after benchmarks/libheif/build.sh.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LC_ALL=C
+prefix=$(realpath "${LIBHEIF_PREFIX:-target/libheif-bench/install}")
+work=$(realpath -m "${C_API_WORK:-target/c-api}")
+build=$(realpath -m "${CARGO_TARGET_DIR:-target}")
+example="$PWD/target/libheif-bench/libheif-1.23.7/examples/example.heic"
+mkdir -p "$work/rust"
+
+cargo build --release --locked -p heif-capi --target-dir "$build"
+install -m755 "$build/release/libheif.so" "$work/rust/libheif.so.1"
+ln -sfn libheif.so.1 "$work/rust/libheif.so"
+python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
+    --rust-library "$work/rust/libheif.so.1" --check
+flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
+for test in contract client; do
+    "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -o "$work/$test"
+    readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
+done
+
+# The symbol probe alone is insufficient. These two clients together must
+# reference every entry point in the currently exported read-only subset.
+nm -D -u "$work/contract" "$work/client" | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
+diff -u "$work/exports" "$work/calls"
+
+for library in "$prefix/lib" "$work/rust"; do
+    (
+        export LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_BIND_NOW=1
+        "$work/contract" "$example" > "$work/contract.csv"
+        "$work/client" "$library/libheif.so.1" "$example" borrow > "$work/borrow"
+        "$work/client" "$library/libheif.so.1" "$example" copy > "$work/copy"
+    )
+    cmp "$work/borrow" "$work/copy"
+    if [[ $library == "$prefix/lib" ]]; then
+        cp "$work/contract.csv" "$work/reference.csv"
+        cp "$work/borrow" "$work/reference.rgb"
+    fi
+done
+diff -u "$work/reference.csv" "$work/contract.csv"
+cmp "$work/reference.rgb" "$work/borrow"
+diff -u <(tail -n +2 docs/c-contract.csv) "$work/contract.csv"
+echo "Same C binaries passed with the reference and Rust libraries."

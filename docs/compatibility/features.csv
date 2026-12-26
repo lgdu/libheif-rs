@@ -139,7 +139,7 @@
 功能,接口与运行时,参数反射,枚举、范围、类型、默认值和读写,未实现,未验证,只暴露固定参数函数,,P12,libheif/api/libheif/heif_encoding.h#L147
 功能,接口与运行时,动态插件,发现、目录、加载和卸载,未实现,未验证,无插件管理器,,P12,libheif/api/libheif/heif_library.h#L170
 功能,接口与运行时,插件 ABI,注册外部编解码器与版本化回调,未实现,未验证,缺少二进制桥接,,P12,libheif/api/libheif/heif_library.h#L197
-功能,接口与运行时,公开 C ABI,导出符号、结构布局、调用约定和所有权,未实现,未验证,无兼容共享库,,P12,README.md#L53
+功能,接口与运行时,公开 C ABI,导出符号、结构布局、调用约定和所有权,部分实现,局部验证,P12.0–1 原版 466 个导出逐项核对，Rust 提供 51 个只读符号，原版头文件编译的 C 客户端可换库读取 HEIC 与 AVIF。暂限 Linux x86-64、交错 RGB8/RGBA8。,docs/c-api.zh-CN.md docs/c-abi-symbols.csv docs/c-abi-rust.csv docs/c-abi-layout.csv benchmarks/c-api/contract.c benchmarks/c-api/client.c docs/c-read.csv,P12,README.md#L53
 功能,接口与运行时,C++ 包装,类、异常、拷贝、回调与资源释放,未实现,未验证,缺少原版头文件消费端测试,,P12,libheif/api/libheif/heif_cxx.h#L98
 功能,接口与运行时,Go 绑定,包接口、常量与类型,未实现,未验证,需用原绑定运行集成测试,,P12,go/heif/heif.go#L28
 功能,接口与运行时,JavaScript 绑定,Embind、HeifImage、HeifDecoder 和导出别名,未实现,未验证,缺少 WebAssembly 构建和接口验证,,P12,post.js#L156

@@ -87,7 +87,7 @@ C 枚举值,color,heif_chroma_downsampling_sharp_yuv,heif_chroma_downsampling_al
 C 枚举,color,heif_chroma_upsampling_algorithm,enum heif_chroma_upsampling_algorithm,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_color.h#L44
 C 枚举值,color,heif_chroma_upsampling_nearest_neighbor,heif_chroma_upsampling_algorithm = 1,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_color.h#L46
 C 枚举值,color,heif_chroma_upsampling_bilinear,heif_chroma_upsampling_algorithm = 2,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_color.h#L47
-C 结构,color,heif_color_conversion_options,struct heif_color_conversion_options,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_color.h#L51
+C 结构,color,heif_color_conversion_options,struct heif_color_conversion_options,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P6 → P12,libheif/api/libheif/heif_color.h#L51
 C 枚举,color,heif_alpha_composition_mode,enum heif_alpha_composition_mode,未实现,未验证,未提供兼容头文件和类型布局,,P7 → P12,libheif/api/libheif/heif_color.h#L74
 C 枚举值,color,heif_alpha_composition_mode_none,heif_alpha_composition_mode = 0,未实现,未验证,未提供兼容头文件和类型布局,,P7 → P12,libheif/api/libheif/heif_color.h#L76
 C 枚举值,color,heif_alpha_composition_mode_solid_color,heif_alpha_composition_mode = 1,未实现,未验证,未提供兼容头文件和类型布局,,P7 → P12,libheif/api/libheif/heif_color.h#L77
@@ -248,7 +248,7 @@ C 回调,context,heif_writer.write,"heif_error (* write)(heif_context* ctx, cons
 C 枚举,decoding,heif_progress_step,enum heif_progress_step,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_decoding.h#L56
 C 枚举值,decoding,heif_progress_step_total,heif_progress_step = 0,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_decoding.h#L58
 C 枚举值,decoding,heif_progress_step_load_tile,heif_progress_step = 1,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_decoding.h#L59
-C 结构,decoding,heif_decoding_options,struct heif_decoding_options,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_decoding.h#L63
+C 结构,decoding,heif_decoding_options,struct heif_decoding_options,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P6 → P12,libheif/api/libheif/heif_decoding.h#L63
 C 结构,decoding,heif_decoder_descriptor,struct heif_decoder_descriptor（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_decoding.h#L175
 C 结构,encoding,heif_encoder_descriptor,struct heif_encoder_descriptor（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_encoding.h#L51
 C 枚举,encoding,heif_encoder_parameter_type,enum heif_encoder_parameter_type,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_encoding.h#L154
@@ -383,10 +383,10 @@ C 枚举值,error,heif_suberror_Plugin_loading_error,heif_suberror_code = 6000,�
 C 枚举值,error,heif_suberror_Plugin_is_not_loaded,heif_suberror_code = 6001,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L285
 C 枚举值,error,heif_suberror_Cannot_read_plugin_directory,heif_suberror_code = 6002,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L286
 C 枚举值,error,heif_suberror_No_matching_decoder_installed,heif_suberror_code = 6003,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L287
-C 结构,error,heif_error,struct heif_error,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L291
-C 字段,error,heif_error.code,heif_error_code code,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L294
-C 字段,error,heif_error.subcode,heif_suberror_code subcode,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L297
-C 字段,error,heif_error.message,const char* message,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_error.h#L307
+C 结构,error,heif_error,struct heif_error,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_error.h#L291
+C 字段,error,heif_error.code,heif_error_code code,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_error.h#L294
+C 字段,error,heif_error.subcode,heif_suberror_code subcode,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_error.h#L297
+C 字段,error,heif_error.message,const char* message,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_error.h#L307
 C 结构,experimental,heif_property_camera_intrinsic_matrix,struct heif_property_camera_intrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_experimental.h#L43
 C 结构,experimental,heif_property_camera_extrinsic_matrix,struct heif_property_camera_extrinsic_matrix（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P10 → P12,libheif/api/libheif/heif_experimental.h#L44
 C 结构,experimental,heif_tiled_image_parameters,struct heif_tiled_image_parameters,未实现,未验证,未提供兼容头文件和类型布局,,P8 → P12,libheif/api/libheif/heif_experimental.h#L120
@@ -431,7 +431,7 @@ C 枚举值,image,heif_channel_filter_array,heif_channel = 11,未实现,未验�
 C 枚举值,image,heif_channel_depth,heif_channel = 12,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_image.h#L126
 C 枚举值,image,heif_channel_disparity,heif_channel = 13,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_image.h#L127
 C 枚举值,image,heif_channel_unknown,heif_channel = 65535,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_image.h#L128
-C 结构,image,heif_image,struct heif_image（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_image.h#L143
+C 结构,image,heif_image,struct heif_image（不透明）,已实现,已验证,P12.1 使用不透明指针，只通过本库创建、查询与释放。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c benchmarks/c-api/client.c,P6 → P12,libheif/api/libheif/heif_image.h#L143
 C 结构,image,heif_scaling_options,struct heif_scaling_options（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P6 → P12,libheif/api/libheif/heif_image.h#L290
 C 宏,items,heif_item_type_mime,"#define heif_item_type_mime   heif_fourcc('m','i','m','e')",未实现,未验证,未提供兼容头文件和类型布局,,P7 → P12,libheif/api/libheif/heif_items.h#L74
 C 宏,items,heif_item_type_uri,"#define heif_item_type_uri    heif_fourcc('u','r','i',' ')",未实现,未验证,未提供兼容头文件和类型布局,,P7 → P12,libheif/api/libheif/heif_items.h#L75
@@ -444,11 +444,11 @@ C 宏,items,heif_item_type_avc1,"#define heif_item_type_avc1   heif_fourcc('a','
 C 宏,library,heif_fourcc,"#define heif_fourcc(a, b, c, d) ((uint32_t)((a<<24) | (b<<16) | (c<<8) | d))",未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L63
 C 宏,library,LIBHEIF_MAKE_VERSION,"#define LIBHEIF_MAKE_VERSION(h, m, l) ((h) << 24 | (m) << 16 | (l) << 8)",未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L86
 C 宏,library,LIBHEIF_HAVE_VERSION,"#define LIBHEIF_HAVE_VERSION(h, m, l) (LIBHEIF_NUMERIC_VERSION >= LIBHEIF_MAKE_VERSION(h, m, l))",未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L87
-C 结构,library,heif_context,struct heif_context（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L89
-C 结构,library,heif_image_handle,struct heif_image_handle（不透明）,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L90
-C 别名,library,heif_item_id,typedef uint32_t heif_item_id,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L92
+C 结构,library,heif_context,struct heif_context（不透明）,已实现,已验证,P12.1 使用不透明指针，只通过本库创建、查询与释放。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c benchmarks/c-api/client.c,P12,libheif/api/libheif/heif_library.h#L89
+C 结构,library,heif_image_handle,struct heif_image_handle（不透明）,已实现,已验证,P12.1 使用不透明指针，只通过本库创建、查询与释放。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c benchmarks/c-api/client.c,P12,libheif/api/libheif/heif_library.h#L90
+C 别名,library,heif_item_id,typedef uint32_t heif_item_id,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_library.h#L92
 C 别名,library,heif_property_id,typedef uint32_t heif_property_id,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L93
-C 结构,library,heif_init_params,struct heif_init_params,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L105
+C 结构,library,heif_init_params,struct heif_init_params,已实现,已验证,P12.1 对照原版 C 声明及 Linux x86-64 布局。结构布局通过与行为语义分开统计。,docs/c-api.zh-CN.md docs/c-abi-layout.csv crates/heif-capi/src/layout.rs benchmarks/c-api/contract.c,P12,libheif/api/libheif/heif_library.h#L105
 C 枚举,library,heif_plugin_type,enum heif_plugin_type,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L155
 C 枚举值,library,heif_plugin_type_encoder,heif_plugin_type = 0,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L157
 C 枚举值,library,heif_plugin_type_decoder,heif_plugin_type = 1,未实现,未验证,未提供兼容头文件和类型布局,,P12,libheif/api/libheif/heif_library.h#L158

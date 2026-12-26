@@ -1,0 +1,674 @@
+kind,name,declaration,size,align,offset,value
+alias,heif_brand2,uint32_t,4,4,,
+alias,heif_entity_group_id,uint32_t,4,4,,
+alias,heif_item_id,uint32_t,4,4,,
+alias,heif_property_id,uint32_t,4,4,,
+alias,heif_track_type,uint32_t,4,4,,
+callback,heif_decoder_plugin.decode_image,"heif_error (*)(void *, heif_image **)",8,8,64,
+callback,heif_decoder_plugin.decode_next_image,"heif_error (*)(void *, heif_image **, const heif_security_limits *)",8,8,88,
+callback,heif_decoder_plugin.decode_next_image2,"heif_error (*)(void *, heif_image **, uintptr_t *, const heif_security_limits *)",8,8,136,
+callback,heif_decoder_plugin.deinit_plugin,void (*)(void),8,8,24,
+callback,heif_decoder_plugin.does_support_format,int (*)(heif_compression_format),8,8,32,
+callback,heif_decoder_plugin.does_support_format2,int (*)(const heif_decoder_plugin_compressed_format_description *),8,8,104,
+callback,heif_decoder_plugin.flush_data,heif_error (*)(void *),8,8,128,
+callback,heif_decoder_plugin.free_decoder,void (*)(void *),8,8,48,
+callback,heif_decoder_plugin.get_plugin_name,const char *(*)(void),8,8,8,
+callback,heif_decoder_plugin.init_plugin,void (*)(void),8,8,16,
+callback,heif_decoder_plugin.new_decoder,heif_error (*)(void **),8,8,40,
+callback,heif_decoder_plugin.new_decoder2,"heif_error (*)(void **, const heif_decoder_plugin_options *)",8,8,112,
+callback,heif_decoder_plugin.push_data,"heif_error (*)(void *, const void *, size_t)",8,8,56,
+callback,heif_decoder_plugin.push_data2,"heif_error (*)(void *, const void *, size_t, uintptr_t)",8,8,120,
+callback,heif_decoder_plugin.set_strict_decoding,"void (*)(void *, int)",8,8,72,
+callback,heif_decoding_options.cancel_decoding,int (*)(void *),8,8,72,
+callback,heif_decoding_options.end_progress,"void (*)(heif_progress_step, void *)",8,8,24,
+callback,heif_decoding_options.on_progress,"void (*)(heif_progress_step, int, void *)",8,8,16,
+callback,heif_decoding_options.start_progress,"void (*)(heif_progress_step, int, void *)",8,8,8,
+callback,heif_encoder_plugin.cleanup_plugin,void (*)(void),8,8,48,
+callback,heif_encoder_plugin.encode_image,"heif_error (*)(void *, const heif_image *, enum heif_image_input_class)",8,8,184,
+callback,heif_encoder_plugin.encode_sequence_frame,"heif_error (*)(void *, const heif_image *, uintptr_t)",8,8,232,
+callback,heif_encoder_plugin.end_sequence_encoding,heif_error (*)(void *),8,8,240,
+callback,heif_encoder_plugin.free_encoder,void (*)(void *),8,8,64,
+callback,heif_encoder_plugin.get_compressed_data,"heif_error (*)(void *, uint8_t **, int *, enum heif_encoded_data_type *)",8,8,192,
+callback,heif_encoder_plugin.get_compressed_data2,"heif_error (*)(void *, uint8_t **, int *, uintptr_t *, int *, int *)",8,8,248,
+callback,heif_encoder_plugin.get_parameter_boolean,"heif_error (*)(void *, const char *, int *)",8,8,152,
+callback,heif_encoder_plugin.get_parameter_integer,"heif_error (*)(void *, const char *, int *)",8,8,136,
+callback,heif_encoder_plugin.get_parameter_logging_level,"heif_error (*)(void *, int *)",8,8,112,
+callback,heif_encoder_plugin.get_parameter_lossless,"heif_error (*)(void *, int *)",8,8,96,
+callback,heif_encoder_plugin.get_parameter_quality,"heif_error (*)(void *, int *)",8,8,80,
+callback,heif_encoder_plugin.get_parameter_string,"heif_error (*)(void *, const char *, char *, int)",8,8,168,
+callback,heif_encoder_plugin.get_plugin_name,const char *(*)(void),8,8,32,
+callback,heif_encoder_plugin.init_plugin,void (*)(void),8,8,40,
+callback,heif_encoder_plugin.list_parameters,const heif_encoder_parameter **(*)(void *),8,8,120,
+callback,heif_encoder_plugin.new_encoder,heif_error (*)(void **),8,8,56,
+callback,heif_encoder_plugin.query_encoded_size,"void (*)(void *, uint32_t, uint32_t, uint32_t *, uint32_t *)",8,8,208,
+callback,heif_encoder_plugin.query_input_colorspace,"void (*)(heif_colorspace *, heif_chroma *)",8,8,176,
+callback,heif_encoder_plugin.query_input_colorspace2,"void (*)(void *, heif_colorspace *, heif_chroma *)",8,8,200,
+callback,heif_encoder_plugin.set_parameter_boolean,"heif_error (*)(void *, const char *, int)",8,8,144,
+callback,heif_encoder_plugin.set_parameter_integer,"heif_error (*)(void *, const char *, int)",8,8,128,
+callback,heif_encoder_plugin.set_parameter_logging_level,"heif_error (*)(void *, int)",8,8,104,
+callback,heif_encoder_plugin.set_parameter_lossless,"heif_error (*)(void *, int)",8,8,88,
+callback,heif_encoder_plugin.set_parameter_quality,"heif_error (*)(void *, int)",8,8,72,
+callback,heif_encoder_plugin.set_parameter_string,"heif_error (*)(void *, const char *, const char *)",8,8,160,
+callback,heif_encoder_plugin.start_sequence_encoding,"heif_error (*)(void *, const heif_image *, enum heif_image_input_class, uint32_t, uint32_t, const heif_sequence_encoding_options *)",8,8,224,
+callback,heif_reader.get_position,int64_t (*)(void *),8,8,8,
+callback,heif_reader.preload_range_hint,"void (*)(uint64_t, uint64_t, void *)",8,8,48,
+callback,heif_reader.read,"int (*)(void *, size_t, void *)",8,8,16,
+callback,heif_reader.release_error_msg,void (*)(const char *),8,8,64,
+callback,heif_reader.release_file_range,"void (*)(uint64_t, uint64_t, void *)",8,8,56,
+callback,heif_reader.request_range,"heif_reader_range_request_result (*)(uint64_t, uint64_t, void *)",8,8,40,
+callback,heif_reader.seek,"int (*)(int64_t, void *)",8,8,24,
+callback,heif_reader.wait_for_file_size,"enum heif_reader_grow_status (*)(int64_t, void *)",8,8,32,
+callback,heif_writer.write,"heif_error (*)(heif_context *, const void *, size_t, void *)",8,8,8,
+constant,heif_alpha_composition_mode_checkerboard,heif_alpha_composition_mode,,,,2
+constant,heif_alpha_composition_mode_none,heif_alpha_composition_mode,,,,0
+constant,heif_alpha_composition_mode_solid_color,heif_alpha_composition_mode,,,,1
+constant,heif_auxiliary_track_info_type_alpha,heif_auxiliary_track_info_type,,,,1
+constant,heif_auxiliary_track_info_type_unknown,heif_auxiliary_track_info_type,,,,0
+constant,heif_avif,heif_brand,,,,11
+constant,heif_avis,heif_brand,,,,12
+constant,heif_channel_Alpha,heif_channel,,,,6
+constant,heif_channel_B,heif_channel,,,,5
+constant,heif_channel_Cb,heif_channel,,,,1
+constant,heif_channel_Cr,heif_channel,,,,2
+constant,heif_channel_G,heif_channel,,,,4
+constant,heif_channel_R,heif_channel,,,,3
+constant,heif_channel_Y,heif_channel,,,,0
+constant,heif_channel_depth,heif_channel,,,,12
+constant,heif_channel_disparity,heif_channel,,,,13
+constant,heif_channel_filter_array,heif_channel,,,,11
+constant,heif_channel_interleaved,heif_channel,,,,10
+constant,heif_channel_unknown,heif_channel,,,,65535
+constant,heif_chroma420_sample_location_00_00,heif_chroma420_sample_location,,,,2
+constant,heif_chroma420_sample_location_00_00_01_00,heif_chroma420_sample_location,,,,6
+constant,heif_chroma420_sample_location_00_05,heif_chroma420_sample_location,,,,0
+constant,heif_chroma420_sample_location_00_10,heif_chroma420_sample_location,,,,4
+constant,heif_chroma420_sample_location_05_00,heif_chroma420_sample_location,,,,3
+constant,heif_chroma420_sample_location_05_05,heif_chroma420_sample_location,,,,1
+constant,heif_chroma420_sample_location_05_10,heif_chroma420_sample_location,,,,5
+constant,heif_chroma_420,heif_chroma,,,,1
+constant,heif_chroma_422,heif_chroma,,,,2
+constant,heif_chroma_444,heif_chroma,,,,3
+constant,heif_chroma_downsampling_average,heif_chroma_downsampling_algorithm,,,,2
+constant,heif_chroma_downsampling_nearest_neighbor,heif_chroma_downsampling_algorithm,,,,1
+constant,heif_chroma_downsampling_sharp_yuv,heif_chroma_downsampling_algorithm,,,,3
+constant,heif_chroma_interleaved_RGB,heif_chroma,,,,10
+constant,heif_chroma_interleaved_RGBA,heif_chroma,,,,11
+constant,heif_chroma_interleaved_RRGGBBAA_BE,heif_chroma,,,,13
+constant,heif_chroma_interleaved_RRGGBBAA_LE,heif_chroma,,,,15
+constant,heif_chroma_interleaved_RRGGBB_BE,heif_chroma,,,,12
+constant,heif_chroma_interleaved_RRGGBB_LE,heif_chroma,,,,14
+constant,heif_chroma_planar,heif_chroma,,,,0
+constant,heif_chroma_undefined,heif_chroma,,,,99
+constant,heif_chroma_upsampling_bilinear,heif_chroma_upsampling_algorithm,,,,2
+constant,heif_chroma_upsampling_nearest_neighbor,heif_chroma_upsampling_algorithm,,,,1
+constant,heif_cmpd_component_type_Cb,heif_cmpd_component_type,,,,2
+constant,heif_cmpd_component_type_Cr,heif_cmpd_component_type,,,,3
+constant,heif_cmpd_component_type_Y,heif_cmpd_component_type,,,,1
+constant,heif_cmpd_component_type_alpha,heif_cmpd_component_type,,,,7
+constant,heif_cmpd_component_type_blue,heif_cmpd_component_type,,,,6
+constant,heif_cmpd_component_type_cyan,heif_cmpd_component_type,,,,13
+constant,heif_cmpd_component_type_depth,heif_cmpd_component_type,,,,8
+constant,heif_cmpd_component_type_disparity,heif_cmpd_component_type,,,,9
+constant,heif_cmpd_component_type_filter_array,heif_cmpd_component_type,,,,11
+constant,heif_cmpd_component_type_green,heif_cmpd_component_type,,,,5
+constant,heif_cmpd_component_type_key_black,heif_cmpd_component_type,,,,16
+constant,heif_cmpd_component_type_magenta,heif_cmpd_component_type,,,,14
+constant,heif_cmpd_component_type_monochrome,heif_cmpd_component_type,,,,0
+constant,heif_cmpd_component_type_padded,heif_cmpd_component_type,,,,12
+constant,heif_cmpd_component_type_palette,heif_cmpd_component_type,,,,10
+constant,heif_cmpd_component_type_red,heif_cmpd_component_type,,,,4
+constant,heif_cmpd_component_type_yellow,heif_cmpd_component_type,,,,15
+constant,heif_color_primaries_EBU_Tech_3213_E,heif_color_primaries,,,,22
+constant,heif_color_primaries_ITU_R_BT_2020_2_and_2100_0,heif_color_primaries,,,,9
+constant,heif_color_primaries_ITU_R_BT_470_6_System_B_G,heif_color_primaries,,,,5
+constant,heif_color_primaries_ITU_R_BT_470_6_System_M,heif_color_primaries,,,,4
+constant,heif_color_primaries_ITU_R_BT_601_6,heif_color_primaries,,,,6
+constant,heif_color_primaries_ITU_R_BT_709_5,heif_color_primaries,,,,1
+constant,heif_color_primaries_SMPTE_240M,heif_color_primaries,,,,7
+constant,heif_color_primaries_SMPTE_EG_432_1,heif_color_primaries,,,,12
+constant,heif_color_primaries_SMPTE_RP_431_2,heif_color_primaries,,,,11
+constant,heif_color_primaries_SMPTE_ST_428_1,heif_color_primaries,,,,10
+constant,heif_color_primaries_generic_film,heif_color_primaries,,,,8
+constant,heif_color_primaries_unspecified,heif_color_primaries,,,,2
+constant,heif_color_profile_type_nclx,heif_color_profile_type,,,,1852009592
+constant,heif_color_profile_type_not_present,heif_color_profile_type,,,,0
+constant,heif_color_profile_type_prof,heif_color_profile_type,,,,1886547814
+constant,heif_color_profile_type_rICC,heif_color_profile_type,,,,1917403971
+constant,heif_colorspace_RGB,heif_colorspace,,,,1
+constant,heif_colorspace_YCbCr,heif_colorspace,,,,0
+constant,heif_colorspace_custom,heif_colorspace,,,,3
+constant,heif_colorspace_filter_array,heif_colorspace,,,,4
+constant,heif_colorspace_monochrome,heif_colorspace,,,,2
+constant,heif_colorspace_undefined,heif_colorspace,,,,99
+constant,heif_component_datatype_complex_number,heif_component_datatype,,,,2
+constant,heif_component_datatype_floating_point,heif_component_datatype,,,,1
+constant,heif_component_datatype_signed_integer,heif_component_datatype,,,,3
+constant,heif_component_datatype_undefined,heif_component_datatype,,,,255
+constant,heif_component_datatype_unsigned_integer,heif_component_datatype,,,,0
+constant,heif_compression_AV1,heif_compression_format,,,,4
+constant,heif_compression_AVC,heif_compression_format,,,,2
+constant,heif_compression_EVC,heif_compression_format,,,,6
+constant,heif_compression_HEVC,heif_compression_format,,,,1
+constant,heif_compression_HTJ2K,heif_compression_format,,,,10
+constant,heif_compression_JPEG,heif_compression_format,,,,3
+constant,heif_compression_JPEG2000,heif_compression_format,,,,7
+constant,heif_compression_VVC,heif_compression_format,,,,5
+constant,heif_compression_mask,heif_compression_format,,,,9
+constant,heif_compression_uncompressed,heif_compression_format,,,,8
+constant,heif_compression_undefined,heif_compression_format,,,,0
+constant,heif_depth_representation_type_nonuniform_disparity,heif_depth_representation_type,,,,3
+constant,heif_depth_representation_type_uniform_Z,heif_depth_representation_type,,,,2
+constant,heif_depth_representation_type_uniform_disparity,heif_depth_representation_type,,,,1
+constant,heif_depth_representation_type_uniform_inverse_Z,heif_depth_representation_type,,,,0
+constant,heif_encoded_data_type_HEVC_depth_SEI,heif_encoded_data_type,,,,3
+constant,heif_encoded_data_type_HEVC_header,heif_encoded_data_type,,,,1
+constant,heif_encoded_data_type_HEVC_image,heif_encoded_data_type,,,,2
+constant,heif_encoder_parameter_type_boolean,heif_encoder_parameter_type,,,,2
+constant,heif_encoder_parameter_type_integer,heif_encoder_parameter_type,,,,1
+constant,heif_encoder_parameter_type_string,heif_encoder_parameter_type,,,,3
+constant,heif_error_Canceled,heif_error_code,,,,12
+constant,heif_error_Color_profile_does_not_exist,heif_error_code,,,,10
+constant,heif_error_Decoder_plugin_error,heif_error_code,,,,7
+constant,heif_error_Encoder_plugin_error,heif_error_code,,,,8
+constant,heif_error_Encoding_error,heif_error_code,,,,9
+constant,heif_error_End_of_sequence,heif_error_code,,,,13
+constant,heif_error_Input_does_not_exist,heif_error_code,,,,1
+constant,heif_error_Invalid_input,heif_error_code,,,,2
+constant,heif_error_Memory_allocation_error,heif_error_code,,,,6
+constant,heif_error_Ok,heif_error_code,,,,0
+constant,heif_error_Plugin_loading_error,heif_error_code,,,,11
+constant,heif_error_Unsupported_feature,heif_error_code,,,,4
+constant,heif_error_Unsupported_filetype,heif_error_code,,,,3
+constant,heif_error_Usage_error,heif_error_code,,,,5
+constant,heif_evbi,heif_brand,,,,15
+constant,heif_evbs,heif_brand,,,,16
+constant,heif_filetype_maybe,heif_filetype_result,,,,3
+constant,heif_filetype_no,heif_filetype_result,,,,0
+constant,heif_filetype_yes_supported,heif_filetype_result,,,,1
+constant,heif_filetype_yes_unsupported,heif_filetype_result,,,,2
+constant,heif_heic,heif_brand,,,,1
+constant,heif_heim,heif_brand,,,,5
+constant,heif_heis,heif_brand,,,,6
+constant,heif_heix,heif_brand,,,,2
+constant,heif_hevc,heif_brand,,,,3
+constant,heif_hevm,heif_brand,,,,7
+constant,heif_hevs,heif_brand,,,,8
+constant,heif_hevx,heif_brand,,,,4
+constant,heif_image_input_class_alpha,heif_image_input_class,,,,2
+constant,heif_image_input_class_depth,heif_image_input_class,,,,3
+constant,heif_image_input_class_normal,heif_image_input_class,,,,1
+constant,heif_image_input_class_thumbnail,heif_image_input_class,,,,4
+constant,heif_item_property_type_extended_language,heif_item_property_type,,,,1701604967
+constant,heif_item_property_type_image_size,heif_item_property_type,,,,1769173093
+constant,heif_item_property_type_invalid,heif_item_property_type,,,,0
+constant,heif_item_property_type_tai_clock_info,heif_item_property_type,,,,1952541027
+constant,heif_item_property_type_tai_timestamp,heif_item_property_type,,,,1769234793
+constant,heif_item_property_type_transform_crop,heif_item_property_type,,,,1668047216
+constant,heif_item_property_type_transform_mirror,heif_item_property_type,,,,1768778098
+constant,heif_item_property_type_transform_rotation,heif_item_property_type,,,,1769107316
+constant,heif_item_property_type_user_description,heif_item_property_type,,,,1969513843
+constant,heif_item_property_type_uuid,heif_item_property_type,,,,1970628964
+constant,heif_j2is,heif_brand,,,,18
+constant,heif_j2ki,heif_brand,,,,17
+constant,heif_matrix_coefficients_ICtCp,heif_matrix_coefficients,,,,14
+constant,heif_matrix_coefficients_ITU_R_BT_2020_2_constant_luminance,heif_matrix_coefficients,,,,10
+constant,heif_matrix_coefficients_ITU_R_BT_2020_2_non_constant_luminance,heif_matrix_coefficients,,,,9
+constant,heif_matrix_coefficients_ITU_R_BT_470_6_System_B_G,heif_matrix_coefficients,,,,5
+constant,heif_matrix_coefficients_ITU_R_BT_601_6,heif_matrix_coefficients,,,,6
+constant,heif_matrix_coefficients_ITU_R_BT_709_5,heif_matrix_coefficients,,,,1
+constant,heif_matrix_coefficients_RGB_GBR,heif_matrix_coefficients,,,,0
+constant,heif_matrix_coefficients_SMPTE_240M,heif_matrix_coefficients,,,,7
+constant,heif_matrix_coefficients_SMPTE_ST_2085,heif_matrix_coefficients,,,,11
+constant,heif_matrix_coefficients_US_FCC_T47,heif_matrix_coefficients,,,,4
+constant,heif_matrix_coefficients_YCgCo,heif_matrix_coefficients,,,,8
+constant,heif_matrix_coefficients_chromaticity_derived_constant_luminance,heif_matrix_coefficients,,,,13
+constant,heif_matrix_coefficients_chromaticity_derived_non_constant_luminance,heif_matrix_coefficients,,,,12
+constant,heif_matrix_coefficients_unspecified,heif_matrix_coefficients,,,,2
+constant,heif_metadata_compression_auto,heif_metadata_compression,,,,1
+constant,heif_metadata_compression_brotli,heif_metadata_compression,,,,5
+constant,heif_metadata_compression_deflate,heif_metadata_compression,,,,3
+constant,heif_metadata_compression_off,heif_metadata_compression,,,,0
+constant,heif_metadata_compression_unknown,heif_metadata_compression,,,,2
+constant,heif_metadata_compression_zlib,heif_metadata_compression,,,,4
+constant,heif_mif1,heif_brand,,,,9
+constant,heif_msf1,heif_brand,,,,10
+constant,heif_omaf_image_projection_cube_map,heif_omaf_image_projection,,,,1
+constant,heif_omaf_image_projection_equirectangular,heif_omaf_image_projection,,,,0
+constant,heif_omaf_image_projection_flat,heif_omaf_image_projection,,,,255
+constant,heif_orientation_flip_horizontally,heif_orientation,,,,2
+constant,heif_orientation_flip_vertically,heif_orientation,,,,4
+constant,heif_orientation_normal,heif_orientation,,,,1
+constant,heif_orientation_rotate_180,heif_orientation,,,,3
+constant,heif_orientation_rotate_270_cw,heif_orientation,,,,8
+constant,heif_orientation_rotate_90_cw,heif_orientation,,,,6
+constant,heif_orientation_rotate_90_cw_then_flip_horizontally,heif_orientation,,,,5
+constant,heif_orientation_rotate_90_cw_then_flip_vertically,heif_orientation,,,,7
+constant,heif_plugin_type_decoder,heif_plugin_type,,,,1
+constant,heif_plugin_type_encoder,heif_plugin_type,,,,0
+constant,heif_progress_step_load_tile,heif_progress_step,,,,1
+constant,heif_progress_step_total,heif_progress_step,,,,0
+constant,heif_reader_grow_status_error,heif_reader_grow_status,,,,3
+constant,heif_reader_grow_status_size_beyond_eof,heif_reader_grow_status,,,,2
+constant,heif_reader_grow_status_size_reached,heif_reader_grow_status,,,,0
+constant,heif_reader_grow_status_timeout,heif_reader_grow_status,,,,1
+constant,heif_region_type_ellipse,heif_region_type,,,,2
+constant,heif_region_type_inline_mask,heif_region_type,,,,5
+constant,heif_region_type_point,heif_region_type,,,,0
+constant,heif_region_type_polygon,heif_region_type,,,,3
+constant,heif_region_type_polyline,heif_region_type,,,,6
+constant,heif_region_type_rectangle,heif_region_type,,,,1
+constant,heif_region_type_referenced_mask,heif_region_type,,,,4
+constant,heif_sample_aux_info_presence_mandatory,heif_sample_aux_info_presence,,,,2
+constant,heif_sample_aux_info_presence_none,heif_sample_aux_info_presence,,,,0
+constant,heif_sample_aux_info_presence_optional,heif_sample_aux_info_presence,,,,1
+constant,heif_sequence_content_kind_auto,heif_sequence_content_kind,,,,0
+constant,heif_sequence_content_kind_image_sequence,heif_sequence_content_kind,,,,1
+constant,heif_sequence_content_kind_video,heif_sequence_content_kind,,,,2
+constant,heif_sequence_gop_structure_intra_only,heif_sequence_gop_structure,,,,0
+constant,heif_sequence_gop_structure_lowdelay,heif_sequence_gop_structure,,,,1
+constant,heif_sequence_gop_structure_unrestricted,heif_sequence_gop_structure,,,,2
+constant,heif_suberror_Auxiliary_image_type_unspecified,heif_suberror_code,,,,123
+constant,heif_suberror_Camera_extrinsic_matrix_undefined,heif_suberror_code,,,,139
+constant,heif_suberror_Camera_intrinsic_matrix_undefined,heif_suberror_code,,,,138
+constant,heif_suberror_Cannot_read_plugin_directory,heif_suberror_code,,,,6002
+constant,heif_suberror_Cannot_write_output_data,heif_suberror_code,,,,5000
+constant,heif_suberror_Compression_initialisation_error,heif_suberror_code,,,,1001
+constant,heif_suberror_Decompression_invalid_data,heif_suberror_code,,,,150
+constant,heif_suberror_Encoder_cleanup,heif_suberror_code,,,,5003
+constant,heif_suberror_Encoder_encoding,heif_suberror_code,,,,5002
+constant,heif_suberror_Encoder_initialization,heif_suberror_code,,,,5001
+constant,heif_suberror_End_of_data,heif_suberror_code,,,,100
+constant,heif_suberror_Invalid_J2K_codestream,heif_suberror_code,,,,140
+constant,heif_suberror_Invalid_box_size,heif_suberror_code,,,,101
+constant,heif_suberror_Invalid_clean_aperture,heif_suberror_code,,,,120
+constant,heif_suberror_Invalid_fractional_number,heif_suberror_code,,,,128
+constant,heif_suberror_Invalid_grid_data,heif_suberror_code,,,,118
+constant,heif_suberror_Invalid_image_size,heif_suberror_code,,,,129
+constant,heif_suberror_Invalid_mini_box,heif_suberror_code,,,,149
+constant,heif_suberror_Invalid_overlay_data,heif_suberror_code,,,,121
+constant,heif_suberror_Invalid_parameter_value,heif_suberror_code,,,,2006
+constant,heif_suberror_Invalid_pixi_box,heif_suberror_code,,,,130
+constant,heif_suberror_Invalid_property,heif_suberror_code,,,,2007
+constant,heif_suberror_Invalid_region_data,heif_suberror_code,,,,136
+constant,heif_suberror_Ipma_box_references_nonexisting_property,heif_suberror_code,,,,115
+constant,heif_suberror_Item_reference_cycle,heif_suberror_code,,,,2008
+constant,heif_suberror_Missing_grid_images,heif_suberror_code,,,,119
+constant,heif_suberror_NCLX_colr_VUI_mismatch,heif_suberror_code,,,,152
+constant,heif_suberror_No_av1C_box,heif_suberror_code,,,,131
+constant,heif_suberror_No_avcC_box,heif_suberror_code,,,,143
+constant,heif_suberror_No_ftyp_box,heif_suberror_code,,,,102
+constant,heif_suberror_No_hdlr_box,heif_suberror_code,,,,105
+constant,heif_suberror_No_hvcC_box,heif_suberror_code,,,,106
+constant,heif_suberror_No_icbr_box,heif_suberror_code,,,,142
+constant,heif_suberror_No_idat_box,heif_suberror_code,,,,103
+constant,heif_suberror_No_iinf_box,heif_suberror_code,,,,111
+constant,heif_suberror_No_iloc_box,heif_suberror_code,,,,110
+constant,heif_suberror_No_infe_box,heif_suberror_code,,,,125
+constant,heif_suberror_No_ipco_box,heif_suberror_code,,,,108
+constant,heif_suberror_No_ipma_box,heif_suberror_code,,,,109
+constant,heif_suberror_No_iprp_box,heif_suberror_code,,,,112
+constant,heif_suberror_No_iref_box,heif_suberror_code,,,,113
+constant,heif_suberror_No_ispe_property,heif_suberror_code,,,,137
+constant,heif_suberror_No_item_data,heif_suberror_code,,,,117
+constant,heif_suberror_No_matching_decoder_installed,heif_suberror_code,,,,6003
+constant,heif_suberror_No_meta_box,heif_suberror_code,,,,104
+constant,heif_suberror_No_moov_box,heif_suberror_code,,,,151
+constant,heif_suberror_No_or_invalid_primary_item,heif_suberror_code,,,,124
+constant,heif_suberror_No_pict_handler,heif_suberror_code,,,,114
+constant,heif_suberror_No_pitm_box,heif_suberror_code,,,,107
+constant,heif_suberror_No_properties_assigned_to_item,heif_suberror_code,,,,116
+constant,heif_suberror_No_vvcC_box,heif_suberror_code,,,,141
+constant,heif_suberror_Nonexisting_image_channel_referenced,heif_suberror_code,,,,2002
+constant,heif_suberror_Nonexisting_item_referenced,heif_suberror_code,,,,2000
+constant,heif_suberror_Null_pointer_argument,heif_suberror_code,,,,2001
+constant,heif_suberror_Overlay_image_outside_of_canvas,heif_suberror_code,,,,122
+constant,heif_suberror_Plugin_is_not_loaded,heif_suberror_code,,,,6001
+constant,heif_suberror_Plugin_loading_error,heif_suberror_code,,,,6000
+constant,heif_suberror_Security_limit_exceeded,heif_suberror_code,,,,1000
+constant,heif_suberror_Too_many_regions,heif_suberror_code,,,,5004
+constant,heif_suberror_Unknown_NCLX_color_primaries,heif_suberror_code,,,,133
+constant,heif_suberror_Unknown_NCLX_matrix_coefficients,heif_suberror_code,,,,135
+constant,heif_suberror_Unknown_NCLX_transfer_characteristics,heif_suberror_code,,,,134
+constant,heif_suberror_Unknown_color_profile_type,heif_suberror_code,,,,126
+constant,heif_suberror_Unspecified,heif_suberror_code,,,,0
+constant,heif_suberror_Unsupported_bit_depth,heif_suberror_code,,,,4000
+constant,heif_suberror_Unsupported_codec,heif_suberror_code,,,,3000
+constant,heif_suberror_Unsupported_color_conversion,heif_suberror_code,,,,3003
+constant,heif_suberror_Unsupported_data_version,heif_suberror_code,,,,3002
+constant,heif_suberror_Unsupported_essential_property,heif_suberror_code,,,,3007
+constant,heif_suberror_Unsupported_generic_compression_method,heif_suberror_code,,,,3006
+constant,heif_suberror_Unsupported_header_compression_method,heif_suberror_code,,,,3005
+constant,heif_suberror_Unsupported_image_type,heif_suberror_code,,,,3001
+constant,heif_suberror_Unsupported_item_construction_method,heif_suberror_code,,,,3004
+constant,heif_suberror_Unsupported_parameter,heif_suberror_code,,,,2005
+constant,heif_suberror_Unsupported_plugin_version,heif_suberror_code,,,,2003
+constant,heif_suberror_Unsupported_track_type,heif_suberror_code,,,,3008
+constant,heif_suberror_Unsupported_writer_version,heif_suberror_code,,,,2004
+constant,heif_suberror_Wrong_tile_image_chroma_format,heif_suberror_code,,,,127
+constant,heif_suberror_Wrong_tile_image_pixel_depth,heif_suberror_code,,,,132
+constant,heif_track_reference_type_auxiliary,heif_track_reference_type,,,,1635088492
+constant,heif_track_reference_type_description,heif_track_reference_type,,,,1667527523
+constant,heif_track_reference_type_thumbnails,heif_track_reference_type,,,,1953000802
+constant,heif_track_type_auxiliary,heif_track_type_4cc,,,,1635088502
+constant,heif_track_type_image_sequence,heif_track_type_4cc,,,,1885954932
+constant,heif_track_type_metadata,heif_track_type_4cc,,,,1835365473
+constant,heif_track_type_video,heif_track_type_4cc,,,,1986618469
+constant,heif_transfer_characteristic_IEC_61966_2_1,heif_transfer_characteristics,,,,13
+constant,heif_transfer_characteristic_IEC_61966_2_4,heif_transfer_characteristics,,,,11
+constant,heif_transfer_characteristic_ITU_R_BT_1361,heif_transfer_characteristics,,,,12
+constant,heif_transfer_characteristic_ITU_R_BT_2020_2_10bit,heif_transfer_characteristics,,,,14
+constant,heif_transfer_characteristic_ITU_R_BT_2020_2_12bit,heif_transfer_characteristics,,,,15
+constant,heif_transfer_characteristic_ITU_R_BT_2100_0_HLG,heif_transfer_characteristics,,,,18
+constant,heif_transfer_characteristic_ITU_R_BT_2100_0_PQ,heif_transfer_characteristics,,,,16
+constant,heif_transfer_characteristic_ITU_R_BT_470_6_System_B_G,heif_transfer_characteristics,,,,5
+constant,heif_transfer_characteristic_ITU_R_BT_470_6_System_M,heif_transfer_characteristics,,,,4
+constant,heif_transfer_characteristic_ITU_R_BT_601_6,heif_transfer_characteristics,,,,6
+constant,heif_transfer_characteristic_ITU_R_BT_709_5,heif_transfer_characteristics,,,,1
+constant,heif_transfer_characteristic_SMPTE_240M,heif_transfer_characteristics,,,,7
+constant,heif_transfer_characteristic_SMPTE_ST_428_1,heif_transfer_characteristics,,,,17
+constant,heif_transfer_characteristic_linear,heif_transfer_characteristics,,,,8
+constant,heif_transfer_characteristic_logarithmic_100,heif_transfer_characteristics,,,,9
+constant,heif_transfer_characteristic_logarithmic_100_sqrt10,heif_transfer_characteristics,,,,10
+constant,heif_transfer_characteristic_unspecified,heif_transfer_characteristics,,,,2
+constant,heif_transform_mirror_direction_horizontal,heif_transform_mirror_direction,,,,1
+constant,heif_transform_mirror_direction_invalid,heif_transform_mirror_direction,,,,-1
+constant,heif_transform_mirror_direction_vertical,heif_transform_mirror_direction,,,,0
+constant,heif_unci_compression_brotli,heif_unci_compression,,,,5
+constant,heif_unci_compression_deflate,heif_unci_compression,,,,3
+constant,heif_unci_compression_off,heif_unci_compression,,,,0
+constant,heif_unci_compression_zlib,heif_unci_compression,,,,4
+constant,heif_unknown_brand,heif_brand,,,,0
+constant,heif_vvic,heif_brand,,,,13
+constant,heif_vvis,heif_brand,,,,14
+enum,heif_alpha_composition_mode,unsigned int,4,4,,
+enum,heif_auxiliary_track_info_type,unsigned int,4,4,,
+enum,heif_brand,unsigned int,4,4,,
+enum,heif_channel,unsigned int,4,4,,
+enum,heif_chroma,unsigned int,4,4,,
+enum,heif_chroma420_sample_location,unsigned int,4,4,,
+enum,heif_chroma_downsampling_algorithm,unsigned int,4,4,,
+enum,heif_chroma_upsampling_algorithm,unsigned int,4,4,,
+enum,heif_cmpd_component_type,unsigned int,4,4,,
+enum,heif_color_primaries,unsigned int,4,4,,
+enum,heif_color_profile_type,unsigned int,4,4,,
+enum,heif_colorspace,unsigned int,4,4,,
+enum,heif_component_datatype,unsigned int,4,4,,
+enum,heif_compression_format,unsigned int,4,4,,
+enum,heif_depth_representation_type,unsigned int,4,4,,
+enum,heif_encoded_data_type,unsigned int,4,4,,
+enum,heif_encoder_parameter_type,unsigned int,4,4,,
+enum,heif_error_code,unsigned int,4,4,,
+enum,heif_filetype_result,unsigned int,4,4,,
+enum,heif_image_input_class,unsigned int,4,4,,
+enum,heif_item_property_type,unsigned int,4,4,,
+enum,heif_matrix_coefficients,unsigned int,4,4,,
+enum,heif_metadata_compression,unsigned int,4,4,,
+enum,heif_omaf_image_projection,unsigned int,4,4,,
+enum,heif_orientation,unsigned int,4,4,,
+enum,heif_plugin_type,unsigned int,4,4,,
+enum,heif_progress_step,unsigned int,4,4,,
+enum,heif_reader_grow_status,unsigned int,4,4,,
+enum,heif_region_type,unsigned int,4,4,,
+enum,heif_sample_aux_info_presence,unsigned int,4,4,,
+enum,heif_sequence_content_kind,unsigned int,4,4,,
+enum,heif_sequence_gop_structure,unsigned int,4,4,,
+enum,heif_suberror_code,unsigned int,4,4,,
+enum,heif_track_reference_type,unsigned int,4,4,,
+enum,heif_track_type_4cc,unsigned int,4,4,,
+enum,heif_transfer_characteristics,unsigned int,4,4,,
+enum,heif_transform_mirror_direction,int,4,4,,
+enum,heif_unci_compression,unsigned int,4,4,,
+field,heif_ambient_viewing_environment.ambient_illumination,uint32_t,4,4,0,
+field,heif_ambient_viewing_environment.ambient_light_x,uint16_t,2,2,4,
+field,heif_ambient_viewing_environment.ambient_light_y,uint16_t,2,2,6,
+field,heif_bad_pixel.column,uint32_t,4,4,4,
+field,heif_bad_pixel.row,uint32_t,4,4,0,
+field,heif_bayer_pattern_pixel.component_gain,float,4,4,4,
+field,heif_bayer_pattern_pixel.component_id,uint32_t,4,4,0,
+field,heif_camera_intrinsic_matrix.focal_length_x,double,8,8,0,
+field,heif_camera_intrinsic_matrix.focal_length_y,double,8,8,8,
+field,heif_camera_intrinsic_matrix.principal_point_x,double,8,8,16,
+field,heif_camera_intrinsic_matrix.principal_point_y,double,8,8,24,
+field,heif_camera_intrinsic_matrix.skew,double,8,8,32,
+field,heif_color_conversion_options.only_use_preferred_chroma_algorithm,uint8_t,1,1,12,
+field,heif_color_conversion_options.preferred_chroma_downsampling_algorithm,heif_chroma_downsampling_algorithm,4,4,4,
+field,heif_color_conversion_options.preferred_chroma_upsampling_algorithm,heif_chroma_upsampling_algorithm,4,4,8,
+field,heif_color_conversion_options.version,uint8_t,1,1,0,
+field,heif_color_conversion_options_ext.alpha_composition_mode,heif_alpha_composition_mode,4,4,4,
+field,heif_color_conversion_options_ext.background_blue,uint16_t,2,2,12,
+field,heif_color_conversion_options_ext.background_green,uint16_t,2,2,10,
+field,heif_color_conversion_options_ext.background_red,uint16_t,2,2,8,
+field,heif_color_conversion_options_ext.checkerboard_square_size,uint16_t,2,2,20,
+field,heif_color_conversion_options_ext.secondary_background_blue,uint16_t,2,2,18,
+field,heif_color_conversion_options_ext.secondary_background_green,uint16_t,2,2,16,
+field,heif_color_conversion_options_ext.secondary_background_red,uint16_t,2,2,14,
+field,heif_color_conversion_options_ext.version,uint8_t,1,1,0,
+field,heif_color_profile_nclx.color_primaries,heif_color_primaries,4,4,4,
+field,heif_color_profile_nclx.color_primary_blue_x,float,4,4,36,
+field,heif_color_profile_nclx.color_primary_blue_y,float,4,4,40,
+field,heif_color_profile_nclx.color_primary_green_x,float,4,4,28,
+field,heif_color_profile_nclx.color_primary_green_y,float,4,4,32,
+field,heif_color_profile_nclx.color_primary_red_x,float,4,4,20,
+field,heif_color_profile_nclx.color_primary_red_y,float,4,4,24,
+field,heif_color_profile_nclx.color_primary_white_x,float,4,4,44,
+field,heif_color_profile_nclx.color_primary_white_y,float,4,4,48,
+field,heif_color_profile_nclx.full_range_flag,uint8_t,1,1,16,
+field,heif_color_profile_nclx.matrix_coefficients,heif_matrix_coefficients,4,4,12,
+field,heif_color_profile_nclx.transfer_characteristics,heif_transfer_characteristics,4,4,8,
+field,heif_color_profile_nclx.version,uint8_t,1,1,0,
+field,heif_complex32.imaginary,float,4,4,4,
+field,heif_complex32.real,float,4,4,0,
+field,heif_complex64.imaginary,double,8,8,8,
+field,heif_complex64.real,double,8,8,0,
+field,heif_content_light_level.max_content_light_level,uint16_t,2,2,0,
+field,heif_content_light_level.max_pic_average_light_level,uint16_t,2,2,2,
+field,heif_decoded_mastering_display_colour_volume.display_primaries_x,float[3],12,4,0,
+field,heif_decoded_mastering_display_colour_volume.display_primaries_y,float[3],12,4,12,
+field,heif_decoded_mastering_display_colour_volume.max_display_mastering_luminance,double,8,8,32,
+field,heif_decoded_mastering_display_colour_volume.min_display_mastering_luminance,double,8,8,40,
+field,heif_decoded_mastering_display_colour_volume.white_point_x,float,4,4,24,
+field,heif_decoded_mastering_display_colour_volume.white_point_y,float,4,4,28,
+field,heif_decoder_plugin.id_name,const char *,8,8,80,
+field,heif_decoder_plugin.minimum_required_libheif_version,uint32_t,4,4,96,
+field,heif_decoder_plugin.plugin_api_version,int,4,4,0,
+field,heif_decoder_plugin_compressed_format_description.format,heif_compression_format,4,4,0,
+field,heif_decoder_plugin_options.format,heif_compression_format,4,4,0,
+field,heif_decoder_plugin_options.limits,const heif_security_limits *,8,8,16,
+field,heif_decoder_plugin_options.num_threads,int,4,4,8,
+field,heif_decoder_plugin_options.strict_decoding,int,4,4,4,
+field,heif_decoding_options.autocorrect_broken_input,uint8_t,1,1,112,
+field,heif_decoding_options.color_conversion_options,heif_color_conversion_options,16,4,56,
+field,heif_decoding_options.color_conversion_options_ext,heif_color_conversion_options_ext *,8,8,80,
+field,heif_decoding_options.convert_hdr_to_8bit,uint8_t,1,1,40,
+field,heif_decoding_options.decoder_id,const char *,8,8,48,
+field,heif_decoding_options.ignore_sequence_editlist,int,4,4,88,
+field,heif_decoding_options.ignore_transformations,uint8_t,1,1,1,
+field,heif_decoding_options.num_codec_threads,int,4,4,108,
+field,heif_decoding_options.num_library_threads,int,4,4,104,
+field,heif_decoding_options.output_image_nclx_profile,heif_color_profile_nclx *,8,8,96,
+field,heif_decoding_options.output_image_nclx_profile_passthrough,uint8_t,1,1,113,
+field,heif_decoding_options.progress_user_data,void *,8,8,32,
+field,heif_decoding_options.strict_decoding,uint8_t,1,1,41,
+field,heif_decoding_options.version,uint8_t,1,1,0,
+field,heif_depth_representation_info.d_max,double,8,8,32,
+field,heif_depth_representation_info.d_min,double,8,8,24,
+field,heif_depth_representation_info.depth_nonlinear_representation_model,uint8_t *,8,8,56,
+field,heif_depth_representation_info.depth_nonlinear_representation_model_size,uint32_t,4,4,48,
+field,heif_depth_representation_info.depth_representation_type,enum heif_depth_representation_type,4,4,40,
+field,heif_depth_representation_info.disparity_reference_view,uint32_t,4,4,44,
+field,heif_depth_representation_info.has_d_max,uint8_t,1,1,4,
+field,heif_depth_representation_info.has_d_min,uint8_t,1,1,3,
+field,heif_depth_representation_info.has_z_far,uint8_t,1,1,2,
+field,heif_depth_representation_info.has_z_near,uint8_t,1,1,1,
+field,heif_depth_representation_info.version,uint8_t,1,1,0,
+field,heif_depth_representation_info.z_far,double,8,8,16,
+field,heif_depth_representation_info.z_near,double,8,8,8,
+field,heif_encoder_parameter.boolean,anonymous struct,4,4,24,
+field,heif_encoder_parameter.boolean.default_value,int,4,4,24,
+field,heif_encoder_parameter.has_default,int,4,4,56,
+field,heif_encoder_parameter.integer,anonymous struct,32,8,24,
+field,heif_encoder_parameter.integer.default_value,int,4,4,24,
+field,heif_encoder_parameter.integer.have_minimum_maximum,uint8_t,1,1,28,
+field,heif_encoder_parameter.integer.maximum,int,4,4,36,
+field,heif_encoder_parameter.integer.minimum,int,4,4,32,
+field,heif_encoder_parameter.integer.num_valid_values,int,4,4,48,
+field,heif_encoder_parameter.integer.valid_values,int *,8,8,40,
+field,heif_encoder_parameter.name,const char *,8,8,8,
+field,heif_encoder_parameter.string,anonymous struct,16,8,24,
+field,heif_encoder_parameter.string.default_value,const char *,8,8,24,
+field,heif_encoder_parameter.string.valid_values,const char *const *,8,8,32,
+field,heif_encoder_parameter.type,enum heif_encoder_parameter_type,4,4,16,
+field,heif_encoder_parameter.version,int,4,4,0,
+field,heif_encoder_plugin.compression_format,heif_compression_format,4,4,4,
+field,heif_encoder_plugin.does_indicate_keyframes,int,4,4,256,
+field,heif_encoder_plugin.id_name,const char *,8,8,8,
+field,heif_encoder_plugin.minimum_required_libheif_version,uint32_t,4,4,216,
+field,heif_encoder_plugin.plugin_api_version,int,4,4,0,
+field,heif_encoder_plugin.priority,int,4,4,16,
+field,heif_encoder_plugin.supports_lossless_compression,int,4,4,24,
+field,heif_encoder_plugin.supports_lossy_compression,int,4,4,20,
+field,heif_encoding_options.color_conversion_options,heif_color_conversion_options,16,4,24,
+field,heif_encoding_options.image_orientation,heif_orientation,4,4,20,
+field,heif_encoding_options.macOS_compatibility_workaround,uint8_t,1,1,2,
+field,heif_encoding_options.macOS_compatibility_workaround_no_nclx_profile,uint8_t,1,1,16,
+field,heif_encoding_options.output_nclx_profile,heif_color_profile_nclx *,8,8,8,
+field,heif_encoding_options.prefer_uncC_short_form,uint8_t,1,1,40,
+field,heif_encoding_options.save_alpha_channel,uint8_t,1,1,1,
+field,heif_encoding_options.save_two_colr_boxes_when_ICC_and_nclx_available,uint8_t,1,1,3,
+field,heif_encoding_options.unci_parameters,const heif_unci_image_parameters *,8,8,48,
+field,heif_encoding_options.version,uint8_t,1,1,0,
+field,heif_entity_group.entities,heif_item_id *,8,8,8,
+field,heif_entity_group.entity_group_id,heif_entity_group_id,4,4,0,
+field,heif_entity_group.entity_group_type,uint32_t,4,4,4,
+field,heif_entity_group.num_entities,uint32_t,4,4,16,
+field,heif_error.code,heif_error_code,4,4,0,
+field,heif_error.message,const char *,8,8,8,
+field,heif_error.subcode,heif_suberror_code,4,4,4,
+field,heif_image_tiling.extra_dimension_size,uint32_t[8],32,4,40,
+field,heif_image_tiling.image_height,uint32_t,4,4,24,
+field,heif_image_tiling.image_width,uint32_t,4,4,20,
+field,heif_image_tiling.left_offset,uint32_t,4,4,32,
+field,heif_image_tiling.num_columns,uint32_t,4,4,4,
+field,heif_image_tiling.num_rows,uint32_t,4,4,8,
+field,heif_image_tiling.number_of_extra_dimensions,uint8_t,1,1,36,
+field,heif_image_tiling.tile_height,uint32_t,4,4,16,
+field,heif_image_tiling.tile_width,uint32_t,4,4,12,
+field,heif_image_tiling.top_offset,uint32_t,4,4,28,
+field,heif_image_tiling.version,int,4,4,0,
+field,heif_init_params.version,int,4,4,0,
+field,heif_mastering_display_colour_volume.display_primaries_x,uint16_t[3],6,2,0,
+field,heif_mastering_display_colour_volume.display_primaries_y,uint16_t[3],6,2,6,
+field,heif_mastering_display_colour_volume.max_display_mastering_luminance,uint32_t,4,4,16,
+field,heif_mastering_display_colour_volume.min_display_mastering_luminance,uint32_t,4,4,20,
+field,heif_mastering_display_colour_volume.white_point_x,uint16_t,2,2,12,
+field,heif_mastering_display_colour_volume.white_point_y,uint16_t,2,2,14,
+field,heif_plugin_info.internal_handle,void *,8,8,16,
+field,heif_plugin_info.plugin,const void *,8,8,8,
+field,heif_plugin_info.type,heif_plugin_type,4,4,4,
+field,heif_plugin_info.version,int,4,4,0,
+field,heif_property_user_description.description,const char *,8,8,24,
+field,heif_property_user_description.lang,const char *,8,8,8,
+field,heif_property_user_description.name,const char *,8,8,16,
+field,heif_property_user_description.tags,const char *,8,8,32,
+field,heif_property_user_description.version,int,4,4,0,
+field,heif_reader.reader_api_version,int,4,4,0,
+field,heif_reader_range_request_result.range_end,uint64_t,8,8,8,
+field,heif_reader_range_request_result.reader_error_code,int,4,4,16,
+field,heif_reader_range_request_result.reader_error_msg,const char *,8,8,24,
+field,heif_reader_range_request_result.status,enum heif_reader_grow_status,4,4,0,
+field,heif_sample_aux_info_type.parameter,uint32_t,4,4,4,
+field,heif_sample_aux_info_type.type,uint32_t,4,4,0,
+field,heif_security_limits.max_bad_pixels,uint32_t,4,4,88,
+field,heif_security_limits.max_bayer_pattern_pixels,uint32_t,4,4,24,
+field,heif_security_limits.max_children_per_box,uint32_t,4,4,60,
+field,heif_security_limits.max_color_profile_size,uint32_t,4,4,32,
+field,heif_security_limits.max_components,uint32_t,4,4,48,
+field,heif_security_limits.max_iloc_extents_per_item,uint32_t,4,4,52,
+field,heif_security_limits.max_image_size_pixels,uint64_t,8,8,8,
+field,heif_security_limits.max_iso23001_17_pixel_size_bytes,uint32_t,4,4,92,
+field,heif_security_limits.max_items,uint32_t,4,4,28,
+field,heif_security_limits.max_memory_block_size,uint64_t,8,8,40,
+field,heif_security_limits.max_number_of_file_brands,uint32_t,4,4,84,
+field,heif_security_limits.max_number_of_tiles,uint64_t,8,8,16,
+field,heif_security_limits.max_sample_description_box_entries,uint32_t,4,4,72,
+field,heif_security_limits.max_sample_group_description_box_entries,uint32_t,4,4,76,
+field,heif_security_limits.max_sequence_frames,uint32_t,4,4,80,
+field,heif_security_limits.max_size_entity_group,uint32_t,4,4,56,
+field,heif_security_limits.max_total_memory,uint64_t,8,8,64,
+field,heif_security_limits.parent,const struct heif_security_limits *,8,8,96,
+field,heif_security_limits.version,uint8_t,1,1,0,
+field,heif_sequence_encoding_options.color_conversion_options,heif_color_conversion_options,16,4,16,
+field,heif_sequence_encoding_options.content_kind,enum heif_sequence_content_kind,4,4,48,
+field,heif_sequence_encoding_options.gop_structure,enum heif_sequence_gop_structure,4,4,32,
+field,heif_sequence_encoding_options.keyframe_distance_max,int,4,4,40,
+field,heif_sequence_encoding_options.keyframe_distance_min,int,4,4,36,
+field,heif_sequence_encoding_options.output_nclx_profile,const heif_color_profile_nclx *,8,8,8,
+field,heif_sequence_encoding_options.save_alpha_channel,int,4,4,44,
+field,heif_sequence_encoding_options.version,uint8_t,1,1,0,
+field,heif_tai_clock_info.clock_drift_rate,int32_t,4,4,20,
+field,heif_tai_clock_info.clock_resolution,uint32_t,4,4,16,
+field,heif_tai_clock_info.clock_type,uint8_t,1,1,24,
+field,heif_tai_clock_info.time_uncertainty,uint64_t,8,8,8,
+field,heif_tai_clock_info.version,uint8_t,1,1,0,
+field,heif_tai_timestamp_packet.synchronization_state,uint8_t,1,1,16,
+field,heif_tai_timestamp_packet.tai_timestamp,uint64_t,8,8,8,
+field,heif_tai_timestamp_packet.timestamp_generation_failure,uint8_t,1,1,17,
+field,heif_tai_timestamp_packet.timestamp_is_modified,uint8_t,1,1,18,
+field,heif_tai_timestamp_packet.version,uint8_t,1,1,0,
+field,heif_unci_image_parameters.compression,heif_unci_compression,4,4,20,
+field,heif_unci_image_parameters.image_height,uint32_t,4,4,8,
+field,heif_unci_image_parameters.image_width,uint32_t,4,4,4,
+field,heif_unci_image_parameters.tile_height,uint32_t,4,4,16,
+field,heif_unci_image_parameters.tile_width,uint32_t,4,4,12,
+field,heif_unci_image_parameters.version,int,4,4,0,
+field,heif_writer.writer_api_version,int,4,4,0,
+opaque-pointer,heif_camera_extrinsic_matrix,struct heif_camera_extrinsic_matrix *,8,8,,
+opaque-pointer,heif_context,struct heif_context *,8,8,,
+opaque-pointer,heif_decoder_descriptor,struct heif_decoder_descriptor *,8,8,,
+opaque-pointer,heif_encoder,struct heif_encoder *,8,8,,
+opaque-pointer,heif_encoder_descriptor,struct heif_encoder_descriptor *,8,8,,
+opaque-pointer,heif_image,struct heif_image *,8,8,,
+opaque-pointer,heif_image_handle,struct heif_image_handle *,8,8,,
+opaque-pointer,heif_raw_sequence_sample,struct heif_raw_sequence_sample *,8,8,,
+opaque-pointer,heif_reading_options,struct heif_reading_options *,8,8,,
+opaque-pointer,heif_region,struct heif_region *,8,8,,
+opaque-pointer,heif_region_item,struct heif_region_item *,8,8,,
+opaque-pointer,heif_scaling_options,struct heif_scaling_options *,8,8,,
+opaque-pointer,heif_text_item,struct heif_text_item *,8,8,,
+opaque-pointer,heif_track,struct heif_track *,8,8,,
+opaque-pointer,heif_track_options,struct heif_track_options *,8,8,,
+struct,heif_ambient_viewing_environment,struct heif_ambient_viewing_environment,8,4,,
+struct,heif_bad_pixel,struct heif_bad_pixel,8,4,,
+struct,heif_bayer_pattern_pixel,struct heif_bayer_pattern_pixel,8,4,,
+struct,heif_camera_intrinsic_matrix,struct heif_camera_intrinsic_matrix,40,8,,
+struct,heif_color_conversion_options,struct heif_color_conversion_options,16,4,,
+struct,heif_color_conversion_options_ext,struct heif_color_conversion_options_ext,24,4,,
+struct,heif_color_profile_nclx,struct heif_color_profile_nclx,52,4,,
+struct,heif_complex32,struct heif_complex32,8,4,,
+struct,heif_complex64,struct heif_complex64,16,8,,
+struct,heif_content_light_level,struct heif_content_light_level,4,2,,
+struct,heif_decoded_mastering_display_colour_volume,struct heif_decoded_mastering_display_colour_volume,48,8,,
+struct,heif_decoder_plugin,struct heif_decoder_plugin,144,8,,
+struct,heif_decoder_plugin_compressed_format_description,struct heif_decoder_plugin_compressed_format_description,4,4,,
+struct,heif_decoder_plugin_options,struct heif_decoder_plugin_options,24,8,,
+struct,heif_decoding_options,struct heif_decoding_options,120,8,,
+struct,heif_depth_representation_info,struct heif_depth_representation_info,64,8,,
+struct,heif_encoder_parameter,struct heif_encoder_parameter,64,8,,
+struct,heif_encoder_plugin,struct heif_encoder_plugin,264,8,,
+struct,heif_encoding_options,struct heif_encoding_options,56,8,,
+struct,heif_entity_group,struct heif_entity_group,24,8,,
+struct,heif_error,struct heif_error,16,8,,
+struct,heif_image_tiling,struct heif_image_tiling,72,4,,
+struct,heif_init_params,struct heif_init_params,4,4,,
+struct,heif_mastering_display_colour_volume,struct heif_mastering_display_colour_volume,24,4,,
+struct,heif_plugin_info,struct heif_plugin_info,24,8,,
+struct,heif_property_user_description,struct heif_property_user_description,40,8,,
+struct,heif_reader,struct heif_reader,72,8,,
+struct,heif_reader_range_request_result,struct heif_reader_range_request_result,32,8,,
+struct,heif_sample_aux_info_type,struct heif_sample_aux_info_type,8,4,,
+struct,heif_security_limits,struct heif_security_limits,104,8,,
+struct,heif_sequence_encoding_options,struct heif_sequence_encoding_options,56,8,,
+struct,heif_tai_clock_info,struct heif_tai_clock_info,32,8,,
+struct,heif_tai_timestamp_packet,struct heif_tai_timestamp_packet,24,8,,
+struct,heif_unci_image_parameters,struct heif_unci_image_parameters,24,4,,
+struct,heif_writer,struct heif_writer,16,8,,

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Read-only C ABI for clients built against libheif 1.23.7.
+//!
+//! The opaque pointers are created and destroyed by this library. A C caller
+//! must supply live, properly aligned objects of the indicated kind and
+//! writable storage for out parameters. Mutations and destruction require
+//! exclusive access. No-copy input must remain readable and immutable while
+//! the context or any of its handles can still use it.
+//!
+//! Enum arguments are integers, not Rust enums: foreign callers may supply
+//! unrecognized values. Never let a decoding panic unwind into a C client.
+
+mod context;
+mod decode;
+mod image;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod layout;
+mod options;
+
+use std::ffi::{CStr, c_char, c_int};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Error {
+    code: c_int,
+    subcode: c_int,
+    message: *const c_char,
+}
+
+// SAFETY: all instances use immutable, process-lifetime C string literals.
+unsafe impl Sync for Error {}
+
+const fn error(code: c_int, subcode: c_int, message: &'static CStr) -> Error {
+    Error {
+        code,
+        subcode,
+        message: message.as_ptr(),
+    }
+}
+
+#[unsafe(no_mangle)]
+static heif_error_success: Error = error(0, 0, c"Success");
+
+const NULL: Error = error(5, 2001, c"Null pointer argument");
+const UNSUPPORTED: Error = error(4, 0, c"Unsupported feature");
+const ALLOCATION: Error = error(6, 0, c"Memory allocation failed");
+
+#[derive(Debug)]
+enum Failure {
+    Unsupported,
+    Invalid,
+    Truncated,
+    NoPrimary,
+    NoFileType,
+    NoPrimaryBox,
+    MixedGrid,
+    NoItem,
+    Decode,
+    Limit,
+    Memory,
+    UnsupportedFeature,
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Error {
+        match failure {
+            Failure::Unsupported => error(3, 0, c"Unsupported file type"),
+            Failure::NoFileType => error(2, 102, c"Missing file type box"),
+            Failure::NoPrimaryBox => error(2, 107, c"Missing primary item box"),
+            Failure::MixedGrid => error(2, 127, c"Inconsistent grid chroma"),
+            Failure::Invalid => error(2, 0, c"Invalid input"),
+            Failure::Truncated => error(2, 100, c"Unexpected end of data"),
+            Failure::NoPrimary => error(2, 124, c"No primary image"),
+            Failure::NoItem => error(5, 2000, c"Nonexisting item referenced"),
+            Failure::Decode => error(7, 0, c"Decoding failed"),
+            Failure::Limit => error(6, 1000, c"Security limit exceeded"),
+            Failure::Memory => ALLOCATION,
+            Failure::UnsupportedFeature => UNSUPPORTED,
+        }
+    }
+}
+
+fn guarded(f: impl FnOnce() -> Result<(), Error>) -> Error {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(())) => heif_error_success,
+        Ok(Err(e)) => e,
+        Err(_) => error(7, 0, c"Internal decoder error"),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_version() -> *const c_char {
+    c"1.23.7".as_ptr()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_version_number() -> u32 {
+    u32::from_be_bytes([1, 23, 7, 0])
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_version_number_major() -> c_int {
+    1
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_version_number_minor() -> c_int {
+    23
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_version_number_maintenance() -> c_int {
+    7
+}
+
+// The two built-in backends require no global plugin registration.
+static USERS: AtomicUsize = AtomicUsize::new(0);
+
+#[repr(C)]
+struct InitParams {
+    version: c_int,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_init(_params: *mut InitParams) -> Error {
+    USERS.fetch_add(1, Ordering::Relaxed);
+    heif_error_success
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_deinit() {
+    let mut n = USERS.load(Ordering::Relaxed);
+    while n > 0 {
+        match USERS.compare_exchange_weak(n, n - 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(actual) => n = actual,
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_have_decoder_for_format(format: c_int) -> c_int {
+    i32::from(matches!(format, 1 | 4)) // HEVC or AV1
+}

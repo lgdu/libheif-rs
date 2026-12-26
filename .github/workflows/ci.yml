@@ -91,7 +91,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake pkg-config python3-pil python3-numpy ffmpeg \
-            libaom-dev libdav1d-dev libde265-dev libx265-dev
+            libaom-dev libdav1d-dev libde265-dev libx265-dev libssl-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
       - name: Check public HEIC samples against the pinned upstream release
@@ -108,6 +108,10 @@ jobs:
           export PYTHONPATH="$PWD/target/compat-tools"
           python3 tools/compatibility/matrix.py --check --library target/libheif-bench/install/lib/libheif.so
           python3 -m unittest discover -s tools/compatibility -v
+      - name: Check the C ABI with the same clients on both libraries
+        run: |
+          export PYTHONPATH="$PWD/target/compat-tools"
+          bash benchmarks/c-api/check.sh
       - name: Build the Rust comparison workers
         run: cargo build --release --locked -p heif-avif -p heif-heic --features bench,encode --examples
       - name: Compare RGB8 output for 8, 10 and 12 bit synthetic AVIF formats

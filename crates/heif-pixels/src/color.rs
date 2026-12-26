@@ -32,6 +32,19 @@ pub(super) fn coefficients(matrix: u16) -> Result<[f32; 4], PixelError> {
     Ok(from_luma(kr, kb))
 }
 
+// Compatibility with get_Kr_Kb() in libheif 1.23.7 nclx.cc. Keep these
+// cases opt-in for AVIF adapters. Other formats still reject these matrices.
+fn avif_coefficients(profile: Nclx) -> Result<[f32; 4], PixelError> {
+    match (profile.matrix, profile.primaries) {
+        // BT.2020 constant luminance uses matrix 9's NCL coefficients.
+        (10, 9) => coefficients(9),
+        // Matrix 12 derives Kr and Kb from the signaled chromaticities.
+        // Precompute the H.273 Display P3/D65 case at f32 precision.
+        (12, 12) => Ok(from_luma(0.228_974_63, 0.079_286_896)),
+        _ => coefficients(profile.matrix),
+    }
+}
+
 pub(super) fn from_luma(kr: f32, kb: f32) -> [f32; 4] {
     [
         2.0 * (1.0 - kr),
@@ -255,10 +268,52 @@ pub(super) fn rgb(
     profile: Nclx,
     format: Format,
 ) -> Result<Vec<u8>, PixelError> {
+    rgb_with_profile(planes, w, h, profile, format, false)
+}
+
+impl crate::PlaneView<'_> {
+    /// Like to_avif_wide_rgb, use libheif 1.23.7's AVIF matrix policy. Full
+    /// range 4:2:0 uses the RGB24 kernel, with no intermediate wide RGB image.
+    #[doc(hidden)]
+    pub fn to_avif_rgb8(&self) -> Result<crate::Image, PixelError> {
+        let (width, height) = (self.width(), self.height());
+        let source_color = self.source_color();
+        let rgb = rgb_with_profile(
+            self.planes,
+            width as usize,
+            height as usize,
+            source_color,
+            self.format(),
+            true,
+        )?;
+        Ok(crate::Image {
+            width,
+            height,
+            source_color,
+            rgb,
+        })
+    }
+}
+
+fn rgb_with_profile(
+    planes: &(impl Planes + ?Sized),
+    w: usize,
+    h: usize,
+    profile: Nclx,
+    format: Format,
+    avif: bool,
+) -> Result<Vec<u8>, PixelError> {
+    let coeffs = if format.plane_count() == 1 || (format.chroma_id() == 3 && profile.matrix == 0) {
+        [0.; 4]
+    } else if avif {
+        avif_coefficients(profile)?
+    } else {
+        coefficients(profile.matrix)?
+    };
     match format.bit_depth() {
-        8 => rgb_at_depth::<0>(planes, w, h, profile, format),
-        10 => rgb_at_depth::<2>(planes, w, h, profile, format),
-        12 => rgb_at_depth::<4>(planes, w, h, profile, format),
+        8 => rgb_at_depth::<0>(planes, w, h, profile, format, coeffs),
+        10 => rgb_at_depth::<2>(planes, w, h, profile, format, coeffs),
+        12 => rgb_at_depth::<4>(planes, w, h, profile, format, coeffs),
         _ => Err(PixelError::Layout),
     }
 }
@@ -266,19 +321,15 @@ pub(super) fn rgb(
 // SHIFT is the number of low bits discarded when reducing a sample to 8 bits.
 // Specialize once per frame so scalar and AVX2 code use the same constants.
 fn rgb_at_depth<const SHIFT: i32>(
-    planes: &impl Planes,
+    planes: &(impl Planes + ?Sized),
     w: usize,
     h: usize,
     profile: Nclx,
     format: Format,
+    coeffs: [f32; 4],
 ) -> Result<Vec<u8>, PixelError> {
     let mono = format.plane_count() == 1;
     let gbr = format.chroma_id() == 3 && profile.matrix == 0;
-    let coeffs = if gbr || mono {
-        [0.0; 4]
-    } else {
-        coefficients(profile.matrix)?
-    };
     let fixed = coeffs.map(|c| (c * 256.0).round() as i32);
     let mut output = Vec::new();
     output

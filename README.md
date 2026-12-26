@@ -1,7 +1,7 @@
 # libheif-rs
 
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
-[Quick start](#try-it) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
+[Quick start](#try-it) · [C API](docs/c-api.zh-CN.md) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
 
 **A Rust implementation of HEIF for HEIC, AVIF, JPEG, JPEG 2000, HTJ2K, AVC, VVC and uncompressed images.** Read and write still images
 and animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
@@ -67,8 +67,13 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 - The optional `encode` feature enables x265 for HEIC and libaom for AVIF. [Additional planar encoders](#choose-a-planar-encoder) include Kvazaar, rav1e and SVT-AV1.
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
-The crates are unpublished and implement a subset of the upstream behavior. A compatible
-C ABI is still planned. The [compatibility inventory](docs/compatibility.zh-CN.md) tracks
+The crates are unpublished and implement a subset of the upstream behavior.
+On Linux x86-64, [`heif-capi`](docs/c-api.zh-CN.md) exports 51 of the 466 symbols
+in the libheif 1.23.7 reference build. C clients using this subset can read HEIC
+and AVIF files or memory buffers and retrieve interleaved RGB8 or RGBA8.
+The same C binary matched metadata and visible pixels on all 350 images the
+reference decoded in our [357-file comparison](docs/c-read.csv). Keep the
+experimental library in a separate directory. The [compatibility inventory](docs/compatibility.zh-CN.md) tracks
 implementation and verification separately for each upstream declaration, behavior,
 option, codec combination and test case. [Generate a searchable offline view](CONTRIBUTING.md#compatibility-inventory).
 
@@ -1118,6 +1123,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 - Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.
 
 ## 中文入门
+
+[只读 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 下已接入 51 个符号，支持从文件、复制内存或借用内存读取 HEIC、AVIF，交付 RGB8 或 RGBA8。其余 415 个符号尚未提供，不能全局替换系统库。
 
 <!-- heic-zh:start -->
 **6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2

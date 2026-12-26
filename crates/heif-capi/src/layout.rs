@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Cross-check Rust objects shared with C against the installed-header probe.
+
+use super::options::{Color, Options};
+use super::{Error, InitParams, heif_error_success};
+use std::mem::{align_of, align_of_val, offset_of, size_of, size_of_val};
+
+const LAYOUT: &str = include_str!("../../../docs/c-abi-layout.csv");
+
+fn check(name: &str, size: usize, align: usize, offset: Option<usize>) {
+    // Only the declaration column may contain commas (callback signatures).
+    let (kind, tail) = LAYOUT
+        .lines()
+        .skip(1)
+        .filter_map(|row| row.split_once(','))
+        .find_map(|(kind, columns)| {
+            let (key, tail) = columns.split_once(',')?;
+            (key == name).then_some((kind, tail))
+        })
+        .unwrap_or_else(|| panic!("missing C ABI entry for {name}"));
+    let mut fields = tail.rsplitn(5, ',');
+    assert_eq!(fields.next(), Some(""), "{name}");
+    let c_offset = fields.next().unwrap();
+    let c_align = fields.next().unwrap().parse::<usize>().unwrap();
+    let c_size = fields.next().unwrap().parse::<usize>().unwrap();
+    assert_eq!((size, align), (c_size, c_align), "{name}");
+    if let Some(byte) = offset {
+        assert!(matches!(kind, "field" | "callback"), "{name}");
+        assert_eq!(byte, c_offset.parse::<usize>().unwrap(), "{name}");
+    } else {
+        assert_eq!((kind, c_offset), ("struct", ""), "{name}");
+    }
+}
+
+macro_rules! record {
+    ($name:literal, $ty:ty, $instance:expr, $($field:ident $(=> $label:ident)?),+ $(,)?) => {{
+        check($name, size_of::<$ty>(), align_of::<$ty>(), None);
+        let item: &$ty = &$instance;
+        $(
+            check(
+                concat!($name, ".", record!(@key $field $($label)?)),
+                size_of_val(&item.$field),
+                align_of_val(&item.$field),
+                Some(offset_of!($ty, $field)),
+            );
+        )+
+    }};
+    (@key $field:ident) => { stringify!($field) };
+    (@key $field:ident $label:ident) => { stringify!($label) };
+}
+
+#[test]
+fn public_read_structs_match_c_size_alignment_and_offsets() {
+    record!(
+        "heif_error",
+        Error,
+        heif_error_success,
+        code,
+        subcode,
+        message
+    );
+    record!(
+        "heif_init_params",
+        InitParams,
+        InitParams { version: 0 },
+        version
+    );
+    let options = Options::default();
+    record!(
+        "heif_color_conversion_options",
+        Color,
+        options.color_conversion_options,
+        version,
+        down => preferred_chroma_downsampling_algorithm,
+        up => preferred_chroma_upsampling_algorithm,
+        only_preferred => only_use_preferred_chroma_algorithm,
+    );
+    record!(
+        "heif_decoding_options",
+        Options,
+        options,
+        version,
+        ignore_transformations,
+        start_progress,
+        on_progress,
+        end_progress,
+        progress_user_data,
+        convert_hdr_to_8bit,
+        strict_decoding,
+        decoder_id,
+        color_conversion_options,
+        cancel_decoding,
+        color_conversion_options_ext,
+        ignore_sequence_editlist,
+        output_image_nclx_profile,
+        num_library_threads,
+        num_codec_threads,
+        autocorrect_broken_input,
+        output_image_nclx_profile_passthrough,
+    );
+}

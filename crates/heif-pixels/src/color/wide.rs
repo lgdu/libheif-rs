@@ -287,12 +287,7 @@ fn render<const B: usize, const LE: bool>(
             // BT.601 matrix. Direct conversions read the original profile
             // and use the slightly rounded fallback coefficients instead.
             (_, 2, _) if fmt == Format::I420 && !expand_rgb => coefficients(6)?,
-            // See get_Kr_Kb() in libheif 1.23.7 nclx.cc. Matrix 10 shares
-            // matrix 9's coefficients there. Keep the source profile intact.
-            (RenderMode::Avif, 10, 9) => coefficients(9)?,
-            // Matrix 12 derives Kr and Kb from the signaled chromaticities.
-            // Precompute the H.273 Display P3/D65 case at f32 precision.
-            (RenderMode::Avif, 12, 12) => super::from_luma(0.228_974_63, 0.079_286_896),
+            (RenderMode::Avif, _, _) => super::avif_coefficients(profile)?,
             _ => coefficients(profile.matrix)?,
         }
     };
@@ -491,6 +486,13 @@ mod tests {
             };
             let view = PlaneView::new(&row, 1, 1, color, Format::I444p10);
             let image = view.to_avif_wide_rgb(WideFormat::RgbLe).unwrap();
+            let rgb = view.to_avif_rgb8().unwrap();
+            assert_eq!(rgb.source_color, color);
+            assert_eq!(rgb.rgb, expected.map(|v| (v >> 2) as u8));
+            assert!(matches!(
+                super::super::rgb(&row, 1, 1, color, Format::I444p10),
+                Err(PixelError::UnsupportedMatrix)
+            ));
             assert_eq!(image.source_color, color);
             assert_eq!(image.bytes, expected.map(u16::to_le_bytes).concat());
             assert!(matches!(

@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Keep native codecs behind the Rust image APIs. No C pointers cross this layer.
+use super::Failure;
+use heif_core::{
+    Boxes, FileType, ImageIndex, ItemError, Orientation, OverlayImage, ParseError, PrimaryItem,
+    grid_crop,
+};
+use heif_pixels::{AlphaPrecision, PixelError};
+
+#[derive(Clone, Debug)]
+pub(super) struct Info {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub ispe_width: u32,
+    pub ispe_height: u32,
+    pub alpha: bool,
+    pub premultiplied: bool,
+    pub luma: i32,
+    pub chroma: i32,
+    primary: bool,
+    codec: Codec,
+    avif_matrix: bool,
+    mixed_grid: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Codec {
+    Av1,
+    Hevc,
+}
+
+impl From<ItemError> for Failure {
+    fn from(err: ItemError) -> Self {
+        match err {
+            ItemError::Limit => Self::Limit,
+            ItemError::Truncated => Self::Truncated,
+            ItemError::Unsupported(_) => Self::UnsupportedFeature,
+            ItemError::Missing("primary item entry") => Self::NoPrimary,
+            ItemError::Missing(_) | ItemError::Invalid(_) => Self::Invalid,
+        }
+    }
+}
+
+impl From<PixelError> for Failure {
+    fn from(err: PixelError) -> Self {
+        match err {
+            PixelError::Limit => Self::Limit,
+            PixelError::UnsupportedMatrix => Self::UnsupportedFeature,
+            PixelError::Layout | PixelError::OutputTooSmall { .. } => Self::Invalid,
+        }
+    }
+}
+
+macro_rules! codec_error {
+    ($module:ident) => {
+        impl From<$module::DecodeError> for Failure {
+            fn from(err: $module::DecodeError) -> Self {
+                use $module::DecodeError::*;
+                match err {
+                    Container(e) => e.into(),
+                    Unsupported(
+                        "mixed grid formats" | "mixed grid formats after tile transform",
+                    ) => Self::MixedGrid,
+                    Unsupported(_) | BackendUnavailable(_) => Self::UnsupportedFeature,
+                    Invalid(_) => Self::Invalid,
+                    Limit => Self::Limit,
+                    _ => Self::Decode,
+                }
+            }
+        }
+    };
+}
+codec_error!(heif_avif);
+codec_error!(heif_heic);
+
+pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>), Failure> {
+    let ty = FileType::parse(data).map_err(|e| match e {
+        ParseError::Truncated => Failure::Truncated,
+        ParseError::ExpectedFileType => Failure::NoFileType,
+        ParseError::InvalidSize => Failure::Invalid,
+        ParseError::TooManyBrands => Failure::Limit,
+    })?;
+    if !std::iter::once(ty.major_brand)
+        .chain(ty.compatible_brands())
+        .any(|b| matches!(&b, b"avif" | b"avis" | b"mif1" | b"heic" | b"heix"))
+    {
+        return Err(Failure::Unsupported);
+    }
+    let index = match ImageIndex::parse(data) {
+        Err(ItemError::Missing("required box")) if missing_primary_box(data)? => {
+            return Err(Failure::NoPrimaryBox);
+        }
+        result => result?,
+    };
+    let primary = resolve(&index, index.primary_id())?;
+    let ids = index.top_level_images().map(|item| item.id).collect();
+    Ok((primary, ids))
+}
+
+// The shared parser deliberately reports a single error for missing boxes.
+// Distinguish a missing primary selector in an image meta box for the C API.
+fn missing_primary_box(data: &[u8]) -> Result<bool, Failure> {
+    for entry in Boxes::new(data) {
+        let meta = entry?;
+        if &meta.kind != b"meta" {
+            continue;
+        }
+        let mut pict = false;
+        let mut items = false;
+        let children = meta.payload.get(4..).ok_or(Failure::Truncated)?;
+        for child in Boxes::new(children) {
+            let child = child?;
+            match &child.kind {
+                b"hdlr" => pict = child.payload.get(8..12) == Some(b"pict"),
+                b"iinf" => items = true,
+                b"pitm" => return Ok(false),
+                _ => {}
+            }
+        }
+        if pict && items {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn inspect_id(data: &[u8], id: u32) -> Result<Info, Failure> {
+    let index = ImageIndex::parse(data)?;
+    if !index.item(id).is_some_and(|i| i.is_top_level()) {
+        return Err(Failure::NoItem);
+    }
+    resolve(&index, id)
+}
+
+// libheif queries the decoder configuration, not the optional pixi. Grids,
+// identity and overlay images inherit the first input's depth.
+fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32), Failure> {
+    match &item.kind {
+        b"av01" => {
+            let config = item.av1_config.ok_or(Failure::Invalid)?;
+            let flags = *config.get(2).ok_or(Failure::Truncated)?;
+            let bits = match flags & 0x60 {
+                0x60 => 12,
+                0x40 => 10,
+                _ => 8,
+            };
+            Ok((Codec::Av1, bits, bits))
+        }
+        b"hvc1" => {
+            let config = item.hevc_config.ok_or(Failure::Invalid)?;
+            let bits = config.get(17..19).ok_or(Failure::Truncated)?;
+            Ok((
+                Codec::Hevc,
+                i32::from(bits[0] & 7) + 8,
+                i32::from(bits[1] & 7) + 8,
+            ))
+        }
+        _ => Err(Failure::UnsupportedFeature),
+    }
+}
+
+fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32), Failure> {
+    let id = canvas.layers.first().ok_or(Failure::Invalid)?.id;
+    if let Some(child) = canvas.nested(id) {
+        return overlay_format(child);
+    }
+    let node = match canvas.derived(id) {
+        Some(graph) => graph.nodes().first(),
+        None => canvas.node(id),
+    };
+    let (codec, luma, _) = coded_format(&node.ok_or(Failure::Invalid)?.item)?;
+    Ok((codec, luma, luma))
+}
+
+fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
+    let primary = id == index.primary_id();
+    let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
+    let alpha_id = index.alpha_image_id(id)?;
+    let premultiplied = alpha_id.is_some_and(|mask| {
+        index
+            .references()
+            .any(|r| r.from == id && &r.kind == b"prem" && r.to == mask)
+    });
+    let mut avif_matrix = false;
+    let mut mixed_grid = false;
+    let (stored, display, format, alpha) = match &kind {
+        b"av01" | b"hvc1" => {
+            let item = index.resolve(id)?;
+            avif_matrix = item
+                .color
+                .is_some_and(|c| matches!((c.matrix, c.primaries), (10, 9) | (12, 12)));
+            let stored = (item.width, item.height);
+            let (ops, at) = index.coded_transforms(id)?;
+            let (pre, post) = ops.split_at_checked(at).ok_or(Failure::Invalid)?;
+            let rotate = |(w, h), op: &Orientation| match op {
+                Orientation::Rotate(1 | 3) => (h, w),
+                _ => (w, h),
+            };
+            let mut size = pre.iter().fold(stored, rotate);
+            if let Some(clap) = item.clean_aperture {
+                let (_, _, width, height) = grid_crop(size.0, size.1, clap)?;
+                size = (width, height);
+            }
+            (
+                stored,
+                post.iter().fold(size, rotate),
+                coded_format(&item)?,
+                alpha_id.is_some(),
+            )
+        }
+        b"grid" if primary && !index.is_nested_derived(id) => {
+            let grid = index.grid()?;
+            let first = grid.tiles.first().ok_or(Failure::Invalid)?;
+            // Alpha grid validation can fail before the color decoder obtains
+            // the tile layout. Preserve libheif's more specific diagnostic.
+            if grid.has_alpha && &first.kind == b"av01" {
+                mixed_grid = matches!(
+                    heif_avif::grid_format(&grid),
+                    Err(heif_avif::DecodeError::Unsupported("mixed grid formats"))
+                );
+            }
+            (
+                (grid.width, grid.height),
+                grid.display_dimensions()?,
+                coded_format(first)?,
+                grid.has_alpha,
+            )
+        }
+        b"iovl" => {
+            let canvas = index.overlay_image(id)?;
+            (
+                (canvas.item.width, canvas.item.height),
+                canvas.display_size,
+                overlay_format(&canvas)?,
+                alpha_id.is_some(),
+            )
+        }
+        b"grid" | b"iden" => {
+            let (graph, alpha) = if primary {
+                let (graph, mask, _) = index.derived_primary_graphs()?;
+                (graph, mask.is_some())
+            } else {
+                (index.derived_image(id)?, alpha_id.is_some())
+            };
+            let root = graph.root();
+            let first = graph.nodes().first().ok_or(Failure::Invalid)?;
+            (
+                (root.item.width, root.item.height),
+                root.display_size,
+                coded_format(&first.item)?,
+                alpha,
+            )
+        }
+        _ => return Err(Failure::UnsupportedFeature),
+    };
+    let (codec, luma, chroma) = format;
+    Ok(Info {
+        id,
+        primary,
+        codec,
+        avif_matrix,
+        mixed_grid,
+        luma,
+        chroma,
+        alpha,
+        premultiplied,
+        width: display.0,
+        height: display.1,
+        ispe_width: stored.0,
+        ispe_height: stored.1,
+    })
+}
+
+pub(super) fn rgb(data: &[u8], info: &Info, alpha: bool, threads: u32) -> Result<Vec<u8>, Failure> {
+    use Codec::*;
+    if info.mixed_grid {
+        return Err(Failure::MixedGrid);
+    }
+    let precision = AlphaPrecision::Libheif;
+    let (width, height, pixels) = if info.alpha {
+        let image = match (info.codec, info.primary) {
+            (Av1, false) => heif_avif::decode_item_rgba_with_precision(data, info.id, precision)?,
+            (Hevc, false) => heif_heic::decode_item_rgba_with_precision(data, info.id, precision)?,
+            // AVIF's packed helper accepts 8-bit bases. For 10/12-bit bases
+            // convert in the decoder callback before releasing either frame.
+            // Libheif truncates high-depth coverage instead of rounding it.
+            (Av1, true) if info.luma > 8 => heif_avif::with_decoded_alpha_planes_with_threads(
+                data,
+                threads,
+                |color, mask, prem| color.to_rgba8_with_precision(Some(&mask), prem, precision),
+            )??,
+            (Av1, true) => {
+                heif_avif::decode_rgba_with_threads_and_precision(data, threads, precision)?
+            }
+            (Hevc, true) => {
+                heif_heic::decode_rgba_with_threads_and_precision(data, threads, precision)?
+            }
+        };
+        (image.width, image.height, image.rgba)
+    } else {
+        let image = match (info.codec, info.primary) {
+            (Av1, true) if info.avif_matrix => {
+                heif_avif::with_decoded_planes_with_threads(data, threads, |view| {
+                    view.to_avif_rgb8()
+                })??
+            }
+            (Av1, true) => heif_avif::decode_with_threads(data, threads)?,
+            (Hevc, true) => heif_heic::decode_with_threads(data, threads)?,
+            (Av1, false) => heif_avif::decode_item(data, info.id)?,
+            (Hevc, false) => heif_heic::decode_item(data, info.id)?,
+        };
+        (image.width, image.height, image.rgb)
+    };
+    if (width, height) != (info.width, info.height) {
+        return Err(Failure::Invalid);
+    }
+    let count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(Failure::Limit)?;
+    pack(pixels, count, info.alpha, alpha)
+}
+
+// Expand backwards and compact forwards, so the C image owns only the
+// requested output. Never expose decoder padding or partial pixel rows.
+fn pack(
+    mut bytes: Vec<u8>,
+    count: usize,
+    source_alpha: bool,
+    alpha: bool,
+) -> Result<Vec<u8>, Failure> {
+    let length = |a| {
+        count
+            .checked_mul(if a { 4 } else { 3 })
+            .ok_or(Failure::Limit)
+    };
+    if bytes.len() != length(source_alpha)? {
+        return Err(Failure::Decode);
+    }
+    match (source_alpha, alpha) {
+        (false, true) => {
+            bytes
+                .try_reserve_exact(count)
+                .map_err(|_| Failure::Memory)?;
+            bytes.resize(length(true)?, 255);
+            for i in (0..count).rev() {
+                bytes.copy_within(i * 3..i * 3 + 3, i * 4);
+                bytes[i * 4 + 3] = 255;
+            }
+        }
+        (true, false) => {
+            for i in 0..count {
+                bytes.copy_within(i * 4..i * 4 + 3, i * 3);
+            }
+            bytes.truncate(length(false)?);
+        }
+        _ => (),
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repacks_overlapping_rows_and_checks_the_source_extent() {
+        let pixels = vec![1, 2, 3, 11, 12, 13, 21, 22, 23, 31, 32, 33];
+        let mut rgba = pack(pixels.clone(), 4, false, true).unwrap();
+        assert_eq!(
+            rgba,
+            [
+                1, 2, 3, 255, 11, 12, 13, 255, 21, 22, 23, 255, 31, 32, 33, 255
+            ]
+        );
+        rgba[3] = 0;
+        rgba[11] = 127;
+        assert_eq!(pack(rgba, 4, true, false).unwrap(), pixels);
+        assert!(matches!(pack(pixels, 4, true, false), Err(Failure::Decode)));
+        assert!(matches!(
+            pack(vec![], usize::MAX, false, true),
+            Err(Failure::Limit)
+        ));
+    }
+
+    #[test]
+    fn distinguish_missing_selector_from_other_missing_boxes() {
+        let mut meta =
+            b"\0\0\0(meta\0\0\0\0\0\0\0\x14hdlr\0\0\0\0\0\0\0\0pict\0\0\0\x08iinf".to_vec();
+        assert!(missing_primary_box(&meta).unwrap());
+        meta[36..40].copy_from_slice(b"pitm");
+        assert!(!missing_primary_box(&meta).unwrap());
+        assert!(matches!(
+            missing_primary_box(&meta[..39]),
+            Err(Failure::Truncated)
+        ));
+    }
+}
