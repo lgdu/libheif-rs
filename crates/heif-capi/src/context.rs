@@ -133,13 +133,6 @@ impl Document {
 }
 
 impl Context {
-    fn top_level_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.doc
-            .iter()
-            .flat_map(|d| d.ids.iter().copied())
-            .chain(self.pending.iter().map(|p| p.preview.primary.id))
-    }
-
     pub(super) fn begin_grid(
         &mut self,
         grid: crate::encode::GridDraft,
@@ -539,13 +532,19 @@ unsafe extern "C" fn heif_context_read_from_memory_without_copy(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_get_number_of_top_level_images(ctx: *mut Context) -> c_int {
     // SAFETY: shared query on a live context.
-    unsafe { ctx.as_ref() }.map_or(0, |c| c.top_level_ids().count() as c_int)
+    unsafe { ctx.as_ref() }
+        .and_then(|c| c.doc.as_ref())
+        .map_or(0, |d| d.ids.len() as c_int)
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_is_top_level_image_ID(ctx: *mut Context, id: u32) -> c_int {
     // SAFETY: shared query on a live context.
-    i32::from(unsafe { ctx.as_ref() }.is_some_and(|c| c.top_level_ids().any(|i| i == id)))
+    i32::from(
+        unsafe { ctx.as_ref() }
+            .and_then(|c| c.doc.as_ref())
+            .is_some_and(|d| d.ids.contains(&id)),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -558,14 +557,13 @@ unsafe extern "C" fn heif_context_get_list_of_top_level_image_IDs(
         return 0;
     }
     // SAFETY: shared query on a live context.
-    let Some(ctx) = (unsafe { ctx.as_ref() }) else {
+    let Some(doc) = unsafe { ctx.as_ref() }.and_then(|c| c.doc.as_ref()) else {
         return 0;
     };
-    let mut n = 0;
-    for id in ctx.top_level_ids().take(count as usize) {
-        // SAFETY: the caller owns the count-element output array.
-        unsafe { ids.add(n).write(id) };
-        n += 1;
+    let n = doc.ids.len().min(count as usize);
+    // SAFETY: caller owns the count-element output array, separate from internal storage.
+    unsafe {
+        ptr::copy_nonoverlapping(doc.ids.as_ptr(), ids, n);
     }
     n as c_int
 }

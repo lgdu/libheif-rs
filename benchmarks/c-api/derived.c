@@ -62,6 +62,13 @@ int main(int argc,char **argv) {
         OK(heif_context_add_grid_image(ctx,116,98,2,2,CASE("steps")?NULL:opts,&h));
         heif_encoding_options_free(opts);
         id=heif_image_handle_get_item_id(h);
+        // An unfinished grid is addressable by primary ID and handle,
+        // but the upstream library omits it from the top-level list.
+        heif_item_id pending=0,listed=0;
+        OK(heif_context_get_primary_image_ID(ctx,&pending));
+        assert(pending==id && !heif_context_get_number_of_top_level_images(ctx));
+        assert(!heif_context_get_list_of_top_level_image_IDs(ctx,&listed,1));
+        assert(!heif_context_is_top_level_image_ID(ctx,id));
         if(CASE("reuse")) {
             heif_image_handle_release(h);
             OK(heif_context_get_primary_image_handle(ctx,&h));

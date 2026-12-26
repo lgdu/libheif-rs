@@ -260,7 +260,7 @@ done
 | 场景 | 调用方式与范围 |
 | --- | --- |
 | 整张 Grid | `heif_context_encode_grid(ctx, tiles, columns, rows, encoder, options, out)` 按行优先接收图像数组。1.23.7 的头文件形参名写成行在前，原版实现先取列再取行。2×1 用例验证实际顺序。输入图块先分配 ID，最后创建画布。 |
-| 逐块提交 | 用 `heif_context_add_grid_image` 先创建画布，再用 `heif_context_add_image_tile` 按零起始的 x、y 坐标提交。选项和色彩值在创建时复制，单块编码完成即可释放输入图像。压缩包保留到写出。`dimg` 始终按坐标排列。支持右下裁边、画布旋转和乱序添加。 |
+| 逐块提交 | 用 `heif_context_add_grid_image` 先创建画布，再用 `heif_context_add_image_tile` 按零起始的 x、y 坐标提交。选项和色彩值在创建时复制，单块编码完成即可释放输入图像。压缩包保留到写出。`dimg` 始终按坐标排列。支持右下裁边、画布旋转和乱序添加。新上下文中的未完成网格可查询主图 ID 和句柄，但暂不出现在顶层图像列表。 |
 | 叠加图 | `heif_context_add_overlay_image` 按输入 ID 顺序叠加，支持重复图层、带符号坐标和 RGBA16 背景。显式调用 `heif_context_set_primary_image` 选择画布，原版会把参与叠加的图像隐藏。 |
 | 身份派生图 | 用 `heif_context_add_item` 建立无载荷 `iden`，再关联尺寸、位深和单目标 `dimg`。作为隐藏的叠加输入测试。兼容原版在文件末尾的 `mdat` 内写出的单条零长度记录。普通编码图像仍按原规则检查数据范围。 |
 | ISO 21496-1 | [共用示例](../benchmarks/c-api/derived.h)先编码底图和增益图，写入版本零 `tmap`，添加 `ispe`、`pixi`、`colr`，用一次 `heif_context_add_item_references` 按底图、增益图的顺序写入两个 `dimg` 目标。验证单通道、三通道及任一输入为 Grid。 |
