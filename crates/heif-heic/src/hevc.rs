@@ -96,6 +96,15 @@ pub(crate) fn check_sps(
     height: u32,
     format: Format,
 ) -> Result<[u8; 12]> {
+    Ok(checked_profile(payload, width, height, format)?.0)
+}
+
+fn checked_profile(
+    payload: &[u8],
+    width: u32,
+    height: u32,
+    format: Format,
+) -> Result<([u8; 12], u64)> {
     let mut bits = Bits {
         src: payload,
         ..Bits::default()
@@ -164,7 +173,7 @@ pub(crate) fn check_sps(
     if bits.ue()? != depth_minus_8 || bits.ue()? != depth_minus_8 {
         return Err(Invalid("SPS and hvcC bit depth"));
     }
-    Ok(profile)
+    Ok((profile, u64::from(w) * u64::from(h)))
 }
 
 fn pixel_format(header: &[u8]) -> Result<Format> {
@@ -201,7 +210,21 @@ fn nal_type(nal: &[u8]) -> Result<u8> {
     Ok(kind)
 }
 
-pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>) -> Result<Format> {
+/// Largest coded SPS area before conformance cropping, including in-band parameter sets.
+#[doc(hidden)]
+pub fn coded_pixels(item: &PrimaryItem<'_>) -> Result<u64> {
+    Ok(visit(item, |_| Ok(()))?.1)
+}
+
+pub fn submit(item: &PrimaryItem<'_>, push: impl FnMut(&[u8]) -> Result<()>) -> Result<Format> {
+    Ok(visit(item, push)?.0)
+}
+
+fn visit(
+    item: &PrimaryItem<'_>,
+    mut push: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<(Format, u64)> {
+    let mut area = 0;
     let mut config = item.hevc_config.ok_or(Invalid("missing hvcC"))?;
     let mut sample = item.data.as_ref();
     let header = take(&mut config, 23)?;
@@ -236,7 +259,8 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
         match kind {
             32..=34 => {
                 if kind == 33 {
-                    check_sps(&nal[2..], item.width, item.height, format)?;
+                    let (_, pixels) = checked_profile(&nal[2..], item.width, item.height, format)?;
+                    area = area.max(pixels);
                 }
                 parameters |= 1 << (kind - 32);
             }
@@ -274,7 +298,7 @@ pub fn submit(item: &PrimaryItem<'_>, mut push: impl FnMut(&[u8]) -> Result<()>)
     if !picture {
         return Err(Invalid("missing HEVC picture"));
     }
-    Ok(format)
+    Ok((format, area))
 }
 
 // hvc1 stores all parameter sets in the sample description. Validate

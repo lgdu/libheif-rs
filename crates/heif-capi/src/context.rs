@@ -3,7 +3,11 @@ use super::{
     ALLOCATION, Error, Failure, NULL,
     decode::{self, Info},
     guarded,
+    limits::Budget,
+    reader::{Reader, Stream},
+    warnings::History,
 };
+use std::borrow::Cow;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::{
@@ -13,11 +17,13 @@ use std::sync::{
 
 enum Input {
     Owned(Vec<u8>),
+    Stream(Stream),
     Borrowed(*const u8, usize),
 }
 
 // SAFETY: no-copy input is required to stay live and immutable, including
 // across threads, until the last referencing context and handle are freed.
+// Stream serializes access to the borrowed reader and its userdata.
 unsafe impl Send for Input {}
 // SAFETY: all accesses to the shared bytes are read-only under that contract.
 unsafe impl Sync for Input {}
@@ -26,6 +32,7 @@ impl Input {
     fn bytes(&self) -> &[u8] {
         match self {
             Self::Owned(v) => v,
+            Self::Stream(s) => s.metadata(),
             // SAFETY: construction checks null and length; see the no-copy contract.
             Self::Borrowed(p, n) => unsafe { std::slice::from_raw_parts(*p, *n) },
         }
@@ -34,6 +41,8 @@ impl Input {
 
 struct Document {
     input: Input,
+    limits: Arc<Budget>,
+    history: Box<[History]>,
     primary: Info,
     ids: Vec<u32>,
     // libheif caches the selected decoder per image, even across multiple
@@ -42,16 +51,20 @@ struct Document {
     threads: AtomicI32,
 }
 
-struct Context {
+pub(super) struct Context {
+    pub(super) limits: Arc<Budget>,
     doc: Option<Arc<Document>>,
     threads: c_int,
 }
 
 impl Context {
     fn read(&mut self, input: Input) -> Result<(), Error> {
+        self.limits.check_input(input.bytes())?;
         let (primary, ids) = decode::inspect(input.bytes())?;
         self.doc = Some(Arc::new(Document {
             input,
+            limits: Arc::clone(&self.limits),
+            history: ids.iter().map(|_| History::default()).collect(),
             primary,
             bound: ids.iter().map(|_| AtomicBool::new(false)).collect(),
             ids,
@@ -76,8 +89,28 @@ impl Handle {
         self.doc.bound[self.slot].store(true, Ordering::Relaxed);
     }
 
-    pub fn bytes(&self) -> &[u8] {
-        self.doc.input.bytes()
+    pub fn limits(&self) -> &Arc<Budget> {
+        &self.doc.limits
+    }
+
+    pub fn history(&self) -> &History {
+        &self.doc.history[self.slot]
+    }
+
+    pub fn grid_threads(&self) -> u32 {
+        self.doc.threads.load(Ordering::Relaxed).clamp(0, 16) as u32
+    }
+
+    // Only the selected item's compressed ranges are needed after inspection.
+    // Each reader decode owns its snapshot. Callbacks finish before the codec
+    // or application progress functions run.
+    pub fn decode_data(&self) -> Result<Cow<'_, [u8]>, Error> {
+        match &self.doc.input {
+            Input::Stream(s) => Ok(Cow::Owned(
+                s.load(self.info.id, self.limits().input_limit() as u64)?,
+            )),
+            data => Ok(Cow::Borrowed(data.bytes())),
+        }
     }
 
     pub fn threads(&self, codec_threads: i32) -> u32 {
@@ -117,6 +150,7 @@ const DEFAULT_THREADS: c_int = 4;
 extern "C" fn heif_context_alloc() -> *mut Context {
     Box::into_raw(Box::new(Context {
         doc: None,
+        limits: Arc::default(),
         threads: DEFAULT_THREADS,
     }))
 }
@@ -144,6 +178,24 @@ unsafe extern "C" fn heif_context_set_max_decoding_threads(ctx: *mut Context, n:
 unsafe extern "C" fn heif_context_get_max_decoding_threads(ctx: *const Context) -> c_int {
     // SAFETY: a non-null context must be live throughout the call.
     unsafe { ctx.as_ref() }.map_or(DEFAULT_THREADS, |c| c.threads)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_read_from_reader(
+    ctx: *mut Context,
+    reader: *const Reader,
+    userdata: *mut c_void,
+    _options: *const c_void,
+) -> Error {
+    guarded(|| {
+        // SAFETY: C grants exclusive access during the read. The caller
+        // keeps callbacks and userdata valid for the document's lifetime.
+        let ctx = unsafe { ctx.as_mut() }.ok_or(NULL)?;
+        let limit = ctx.limits.input_limit() as u64;
+        // SAFETY: reader is null or readable through its versioned prefix.
+        let stream = unsafe { Stream::open(reader, userdata, limit) }?;
+        ctx.read(Input::Stream(stream))
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -22,6 +22,8 @@ pub(super) struct Info {
     pub luma: i32,
     pub chroma: i32,
     pub preferred: (i32, i32),
+    pub coded: bool,
+    pub profile: Option<heif_core::Nclx>,
     overlay: bool,
     primary: bool,
     codec: Codec,
@@ -105,15 +107,19 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>), Failure> {
     {
         return Err(Failure::Unsupported);
     }
-    let index = match ImageIndex::parse(data) {
-        Err(ItemError::Missing("required box")) if missing_primary_box(data)? => {
-            return Err(Failure::NoPrimaryBox);
-        }
-        result => result?,
-    };
+    let index = parse_index(data)?;
     let primary = resolve(&index, index.primary_id())?;
     let ids = index.top_level_images().map(|item| item.id).collect();
     Ok((primary, ids))
+}
+
+pub(super) fn parse_index(data: &[u8]) -> Result<ImageIndex<'_>, Failure> {
+    match ImageIndex::parse(data) {
+        Err(ItemError::Missing("required box")) if missing_primary_box(data)? => {
+            Err(Failure::NoPrimaryBox)
+        }
+        result => result.map_err(Failure::from),
+    }
 }
 
 // The shared parser deliberately reports a single error for missing boxes.
@@ -212,11 +218,13 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
             .any(|r| r.from == id && &r.kind == b"prem" && r.to == mask)
     });
     let mut avif_matrix = false;
+    let mut profile = None;
     let mut identity = false;
     let mut mixed_grid = false;
     let (stored, display, format, alpha) = match &kind {
         b"av01" | b"hvc1" => {
             let item = index.resolve(id)?;
+            profile = item.color;
             identity = item.color.is_some_and(|c| c.matrix == 0);
             avif_matrix = item
                 .color
@@ -300,6 +308,8 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     };
     Ok(Info {
         id,
+        coded: matches!(&kind, b"av01" | b"hvc1"),
+        profile,
         primary,
         codec,
         avif_matrix,

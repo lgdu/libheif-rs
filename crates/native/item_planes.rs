@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Visit an item and its optional coverage on the same coordinate system.
-use super::{alpha_index, alpha_items, with_alpha};
+use super::{alpha_index, alpha_items, with_alpha_observed};
+use crate::grid::progress::{Observed, Progress};
 use crate::{
     DecodeError::{self, Container, Invalid, Unsupported},
     DerivedDecoder, OverlayDecoder, PlanarImage, PlaneView, alpha_grid,
@@ -8,7 +9,7 @@ use crate::{
     grid_format, with_tile,
 };
 use heif_core::{Grid, ImageIndex, PrimaryItem};
-use heif_pixels::ItemPlaneOptions;
+use heif_pixels::{GridProgress, ItemPlaneOptions};
 
 type Result<T> = std::result::Result<T, DecodeError>;
 type Observer<'a> = Option<&'a mut dyn FnMut(usize, usize) -> bool>;
@@ -32,21 +33,58 @@ pub fn with_item_planes<T>(
     progress: Observer<'_>,
     consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> T,
 ) -> Result<T> {
+    visit(data, id, threads, options, progress, None, consume)
+}
+
+/// Parallel and nested callbacks for the synchronous C interface.
+#[doc(hidden)]
+pub fn with_item_planes_observed<T>(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    options: ItemPlaneOptions,
+    observer: &dyn GridProgress,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> T,
+) -> Result<T> {
+    visit(data, id, threads, options, None, Some(observer), consume)
+}
+
+fn visit<T>(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    options: ItemPlaneOptions,
+    progress: Observer<'_>,
+    observer: Option<&dyn GridProgress>,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> T,
+) -> Result<T> {
+    let observed = observer
+        .filter(|o| o.has_progress())
+        .map(|events| Observed {
+            events,
+            workers: events.workers().min(64),
+            options,
+        });
     let index = alpha_index(data, threads)?;
     let kind = index.item(id).ok_or(Invalid("image item"))?.kind;
     let process = !options.ignore_transformations;
     let primary = id == index.primary_id();
     let nested = primary && (index.is_nested_derived(id) || index.has_derived_alpha());
     let graph = nested || &kind == b"iovl" || !primary && matches!(&kind, b"grid" | b"iden");
-    if graph && (options.strict || options.autocorrect || progress.is_some()) {
+    if graph
+        && (options.autocorrect || (options.strict && observed.is_none()) || progress.is_some())
+    {
         return Err(Unsupported("derived image decode options"));
     }
     let (color, mask, prem) = if &kind == b"iovl" {
-        let image = OverlayDecoder::for_item(data, id, process)?.run(threads, None)?;
+        let image =
+            OverlayDecoder::for_item(data, id, process)?.run_observed(threads, None, observed)?;
         (image, None, false)
     } else if nested {
         let (color, alpha, prem) = index.derived_primary_graphs().map_err(Container)?;
-        let decode = |graph| DerivedDecoder::from_graph(graph, process)?.run(threads, None);
+        let decode = |graph| {
+            DerivedDecoder::from_graph(graph, process)?.run_observed(threads, None, observed)
+        };
         (decode(color)?, alpha.map(decode).transpose()?, prem)
     } else if primary
         && (&kind == b"grid"
@@ -55,18 +93,26 @@ pub fn with_item_planes<T>(
                 .map_err(Container)?
                 .is_some_and(|a| index.item(a).is_some_and(|i| &i.kind == b"grid")))
     {
-        grid_pair(&index, threads, options, progress)?
+        grid_pair(&index, threads, options, progress, observed)?
     } else if matches!(&kind, b"grid" | b"iden") {
-        let image = DerivedDecoder::for_item(data, id, process)?.run(threads, None)?;
+        let image =
+            DerivedDecoder::for_item(data, id, process)?.run_observed(threads, None, observed)?;
         (image, None, false)
     } else {
         if process && !options.autocorrect && !options.strict {
-            return with_alpha(index, Some(id), threads, None, |view, mask, prem| {
-                if mask.as_ref().is_some_and(|a| a.format().plane_count() != 1) {
-                    return Err(Unsupported("non-monochrome alpha"));
-                }
-                Ok(consume(view, mask, prem))
-            });
+            return with_alpha_observed(
+                index,
+                Some(id),
+                threads,
+                None,
+                observer.filter(|o| o.wants_signal()),
+                |view, mask, prem| {
+                    if mask.as_ref().is_some_and(|a| a.format().plane_count() != 1) {
+                        return Err(Unsupported("non-monochrome alpha"));
+                    }
+                    Ok(consume(view, mask, prem))
+                },
+            );
         }
         let (color, alpha, prem) = alpha_items(&index, Some(id))?;
         let decode = |item: &PrimaryItem<'_>| {
@@ -75,7 +121,14 @@ pub fn with_item_planes<T>(
             } else {
                 (Vec::new(), 0)
             };
-            decode_child(item, threads, &ops, crop, options)
+            decode_child(
+                item,
+                threads,
+                &ops,
+                crop,
+                options,
+                observer.filter(|_| item.id == id),
+            )
         };
         let color = decode(&color)?;
         let mut mask = alpha.as_ref().map(decode).transpose()?;
@@ -111,6 +164,7 @@ fn decode_child(
     ops: &[heif_core::Orientation],
     crop: usize,
     options: ItemPlaneOptions,
+    observer: Option<&dyn GridProgress>,
 ) -> Result<PlanarImage> {
     let mut raw = item.coded_view();
     raw.color = None;
@@ -118,6 +172,9 @@ fn decode_child(
     // The libde265 plugin checks the VUI *before* a colr property can
     // override it. The dav1d new_decoder2 path does not enforce this check.
     let signal = image.source_color;
+    if let Some(events) = observer {
+        events.color_signal(signal);
+    }
     if !cfg!(heif_av1) && options.strict {
         if !ItemPlaneOptions::valid_primaries(signal.primaries) {
             return Err(Invalid("unknown primaries"));
@@ -148,6 +205,7 @@ fn grid_pair(
     threads: u32,
     options: ItemPlaneOptions,
     mut progress: Observer<'_>,
+    observed: Option<Observed<'_>>,
 ) -> Result<(PlanarImage, Option<PlanarImage>, bool)> {
     let process = !options.ignore_transformations;
     let mut grid = index.iso_primary_grid().map_err(Container)?;
@@ -171,11 +229,17 @@ fn grid_pair(
     };
     let mut render = |grid: &Grid<'_>| {
         let observer = if index.item(grid.id).is_some_and(|i| &i.kind == b"grid") {
-            progress
-                .as_mut()
-                .map(|f| &mut **f as &mut dyn FnMut(usize, usize) -> bool)
+            if let Some(observed) = observed {
+                Progress::Shared(observed)
+            } else {
+                Progress::Serial(
+                    progress
+                        .as_mut()
+                        .map(|f| &mut **f as &mut dyn FnMut(usize, usize) -> bool),
+                )
+            }
         } else {
-            None
+            Progress::Serial(None)
         };
         let (w, h) = grid.tile_dimensions().map_err(Container)?;
         planar::assemble_with_progress(grid, threads, None, observer, |i, _| {
@@ -187,7 +251,7 @@ fn grid_pair(
             } else {
                 (&[][..], 0)
             };
-            let image = decode_child(&grid.tiles[i], 1, ops, crop, options)?;
+            let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
             if process || (image.width, image.height) == (w, h) {
                 return Ok(image);
             }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Cross-check Rust objects shared with C against the installed-header probe.
 
+use super::limits::Limits;
 use super::options::{Color, ColorExt, Options, Profile};
+use super::reader::{RangeResult, Reader};
 use super::{Error, InitParams, heif_error_success};
 use std::mem::{align_of, align_of_val, offset_of, size_of, size_of_val};
 
@@ -96,6 +98,53 @@ fn public_read_structs_match_c_size_alignment_and_offsets() {
         color_primary_blue_y,
         color_primary_white_x,
         color_primary_white_y,
+    );
+    record!(
+        "heif_reader",
+        Reader,
+        Reader::default(),
+        reader_api_version,
+        get_position,
+        read,
+        seek,
+        wait_for_file_size,
+        request_range,
+        preload_range_hint,
+        release_file_range,
+        release_error_msg,
+    );
+    record!(
+        "heif_reader_range_request_result",
+        RangeResult,
+        RangeResult::default(),
+        status,
+        range_end,
+        reader_error_code,
+        reader_error_msg,
+    );
+    record!(
+        "heif_security_limits",
+        Limits,
+        Limits::default(),
+        version,
+        max_image_size_pixels,
+        max_number_of_tiles,
+        max_bayer_pattern_pixels,
+        max_items,
+        max_color_profile_size,
+        max_memory_block_size,
+        max_components,
+        max_iloc_extents_per_item,
+        max_size_entity_group,
+        max_children_per_box,
+        max_total_memory,
+        max_sample_description_box_entries,
+        max_sample_group_description_box_entries,
+        max_sequence_frames,
+        max_number_of_file_brands,
+        max_bad_pixels,
+        max_iso23001_17_pixel_size_bytes,
+        parent,
     );
     let options = Options::default();
     record!(

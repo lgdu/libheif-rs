@@ -21,6 +21,7 @@ pub use derived::DerivedDecoder;
 pub use overlay::OverlayDecoder;
 pub(crate) mod chroma;
 pub(crate) mod planar;
+pub(crate) mod progress;
 pub use access::{GridDecoder, GridTiling};
 mod rotate;
 use rotate::Rotated420;

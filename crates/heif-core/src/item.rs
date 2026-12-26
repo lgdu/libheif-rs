@@ -302,7 +302,7 @@ fn item_data<'a>(
 struct Location<'a> {
     method: usize,
     external: usize,
-    origin: usize,
+    base: &'a [u8],
     num: usize,
     index: usize,
     off: usize,
@@ -335,7 +335,7 @@ fn visit_locations(
         let item = r.uint(n)?;
         let method = if v == 0 { 0 } else { r.uint(2)? };
         let external = r.uint(2)?;
-        let origin = r.uint(base)?;
+        let base = r.take(base)?;
         let num = r.uint(2)?;
         if num > MAX_EXTENTS {
             return Err(Error::Limit);
@@ -346,7 +346,7 @@ fn visit_locations(
             Location {
                 method,
                 external,
-                origin,
+                base,
                 num,
                 index,
                 off,
@@ -368,13 +368,14 @@ impl Location<'_> {
         let Self {
             method,
             external,
-            origin,
+            base,
             num,
             index,
             off,
             len,
             extents,
         } = *self;
+        let origin = Reader(base).uint(base.len())?;
         let mut r = Reader(extents);
         if num == 0 {
             return Err(Error::Invalid("primary location"));

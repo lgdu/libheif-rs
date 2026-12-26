@@ -6,16 +6,14 @@ use crate::decode::output::Native;
 use heif_pixels::{Background, ENCODE_COLOR, Format, PlanarImage, PlaneView};
 
 pub(super) fn background(
+    data: &[u8],
     h: &Handle,
     o: &Settings,
     threads: u32,
     chroma: i32,
     bg: Background,
 ) -> Result<Output, Failure> {
-    let mut observer = o.progress_observer();
-    let progress = o
-        .has_callbacks()
-        .then_some(&mut observer as &mut dyn FnMut(usize, usize) -> bool);
+    let progress = o.progress_observer();
     let render = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, premultiplied| {
         let mask = mask.ok_or(Failure::Invalid)?;
         let mut output = Output {
@@ -35,21 +33,21 @@ pub(super) fn background(
         Ok(output)
     };
     if h.info.decoder() == "dav1d" {
-        heif_avif::with_item_planes(
-            h.bytes(),
+        heif_avif::with_item_planes_observed(
+            data,
             h.info.id,
             threads,
             o.plane_options(),
-            progress,
+            &progress,
             render,
         )?
     } else {
-        heif_heic::with_item_planes(
-            h.bytes(),
+        heif_heic::with_item_planes_observed(
+            data,
             h.info.id,
             threads,
             o.plane_options(),
-            progress,
+            &progress,
             render,
         )?
     }

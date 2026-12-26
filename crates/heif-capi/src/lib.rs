@@ -15,7 +15,10 @@ mod decode;
 mod image;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod layout;
+mod limits;
 mod options;
+mod reader;
+mod warnings;
 
 use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -29,7 +32,8 @@ struct Error {
     message: *const c_char,
 }
 
-// SAFETY: all instances use immutable, process-lifetime C string literals.
+// SAFETY: exported static errors use immutable process-lifetime strings.
+// Image-owned messages are only handed out by value, never stored in a static.
 unsafe impl Sync for Error {}
 
 const fn error(code: c_int, subcode: c_int, message: &'static CStr) -> Error {

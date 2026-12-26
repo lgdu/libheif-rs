@@ -1,0 +1,653 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Versioned C resource limits, shared by a context and its descendants.
+//! The core parser's independent implementation ceilings still apply.
+use crate::{Error, NULL, context::Context, decode::Info, error, guarded};
+use heif_core::{Boxes, ImageIndex, ItemError};
+use std::{
+    cell::UnsafeCell,
+    collections::BTreeMap,
+    ffi::c_int,
+    ptr,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+const EXCEEDED: Error = error(6, 1000, c"Security limit exceeded");
+const INVALID: Error = error(2, 1000, c"Security limit exceeded");
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct Limits {
+    pub(super) version: u8,
+    pub(super) max_image_size_pixels: u64,
+    pub(super) max_number_of_tiles: u64,
+    pub(super) max_bayer_pattern_pixels: u32,
+    pub(super) max_items: u32,
+    pub(super) max_color_profile_size: u32,
+    pub(super) max_memory_block_size: u64,
+    pub(super) max_components: u32,
+    pub(super) max_iloc_extents_per_item: u32,
+    pub(super) max_size_entity_group: u32,
+    pub(super) max_children_per_box: u32,
+    pub(super) max_total_memory: u64,
+    pub(super) max_sample_description_box_entries: u32,
+    pub(super) max_sample_group_description_box_entries: u32,
+    pub(super) max_sequence_frames: u32,
+    pub(super) max_number_of_file_brands: u32,
+    pub(super) max_bad_pixels: u32,
+    pub(super) max_iso23001_17_pixel_size_bytes: u32,
+    pub(super) parent: *const Limits,
+}
+
+// SAFETY: parent is an opaque ABI field, never followed. Global tables are immutable.
+unsafe impl Sync for Limits {}
+// SAFETY: no ownership or thread affinity is associated with the unused parent.
+unsafe impl Send for Limits {}
+
+// libheif v1.23.7, security_limits.cc.
+static GLOBAL: Limits = Limits {
+    version: 4,
+    max_image_size_pixels: 32768 * 32768,
+    max_number_of_tiles: 4096 * 4096,
+    max_bayer_pattern_pixels: 256,
+    max_items: 1000,
+    max_color_profile_size: 100 << 20,
+    max_memory_block_size: 4 << 30,
+    max_components: 256,
+    max_iloc_extents_per_item: 32,
+    max_size_entity_group: 64,
+    max_children_per_box: 100,
+    max_total_memory: 4 << 30,
+    max_sample_description_box_entries: 1024,
+    max_sample_group_description_box_entries: 1024,
+    max_sequence_frames: 18_000_000,
+    max_number_of_file_brands: 1000,
+    max_bad_pixels: 1000,
+    max_iso23001_17_pixel_size_bytes: 256,
+    parent: ptr::null(),
+};
+static DISABLED: Limits = Limits {
+    version: 4,
+    // SAFETY: all other fields are integers or nullable raw pointers.
+    ..unsafe { std::mem::zeroed() }
+};
+
+impl Default for Limits {
+    fn default() -> Self {
+        GLOBAL
+    }
+}
+
+/// External writes through heif_context_get_security_limits require exclusive
+/// access, including against operations on all handles of this context.
+pub(super) struct Budget {
+    limits: UnsafeCell<Limits>,
+    live: AtomicU64,
+}
+
+// SAFETY: concurrent C calls only read the limits. Mutations through a setter
+// or the raw C pointer require exclusion by the caller. Charges are atomic.
+unsafe impl Sync for Budget {}
+
+impl Default for Budget {
+    fn default() -> Self {
+        let limits = match std::env::var("LIBHEIF_SECURITY_LIMITS").as_deref() {
+            Ok("off" | "OFF") => DISABLED,
+            _ => GLOBAL,
+        };
+        Self {
+            limits: UnsafeCell::new(limits),
+            live: AtomicU64::new(0),
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_global_security_limits() -> *const Limits {
+    &GLOBAL
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_get_disabled_security_limits() -> *const Limits {
+    &DISABLED
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_get_security_limits(ctx: *const Context) -> *mut Limits {
+    // SAFETY: a non-null argument denotes a live context. Its budget has
+    // a stable address, even when the document is read again.
+    unsafe { ctx.as_ref() }.map_or(ptr::null_mut(), |c| c.limits.limits.get())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_set_security_limits(
+    ctx: *mut Context,
+    src: *const Limits,
+) -> Error {
+    guarded(|| {
+        // SAFETY: a non-null context is exclusively available for modification.
+        let dst = unsafe { heif_context_get_security_limits(ctx) };
+        if src.is_null() || dst.is_null() {
+            return Err(NULL);
+        }
+        // v1 fields also apply when the caller sets the version byte to zero.
+        // Read the promised prefix only, without forming a full-size reference.
+        // SAFETY: caller supplies a readable prefix and a writable context.
+        let version = unsafe { (*src).version };
+        let mut out = GLOBAL;
+        // SAFETY: dst always refers to a full v4 allocation.
+        out.version = unsafe { (*dst).version };
+        macro_rules! copy {
+            ($($name:ident),+ $(,)?) => {
+                // SAFETY: each invocation is guarded by the source version.
+                unsafe { $(out.$name = (*src).$name;)+ }
+            };
+        }
+        copy!(
+            max_image_size_pixels,
+            max_number_of_tiles,
+            max_bayer_pattern_pixels,
+            max_items,
+            max_color_profile_size,
+            max_memory_block_size,
+            max_components,
+            max_iloc_extents_per_item,
+            max_size_entity_group,
+            max_children_per_box,
+        );
+        if version >= 2 {
+            copy!(
+                max_total_memory,
+                max_sample_description_box_entries,
+                max_sample_group_description_box_entries
+            );
+        }
+        if version >= 3 {
+            copy!(max_sequence_frames, max_number_of_file_brands);
+        }
+        if version >= 4 {
+            copy!(max_bad_pixels, max_iso23001_17_pixel_size_bytes);
+        }
+        // SAFETY: all source accesses precede this write, even for self-copy.
+        // Never import a caller's internal parent.
+        unsafe { dst.write(out) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_set_maximum_image_size_limit(ctx: *mut Context, width: c_int) {
+    // SAFETY: setter callers provide exclusive access to their context.
+    let dst = unsafe { heif_context_get_security_limits(ctx) };
+    if !dst.is_null() {
+        // SAFETY: dst is the context-owned writable limits table.
+        unsafe {
+            (*dst).max_image_size_pixels = width.unsigned_abs() as u64 * width.unsigned_abs() as u64
+        };
+    }
+}
+
+fn exceeds(value: u64, limit: impl Into<u64>) -> bool {
+    let limit = limit.into();
+    limit != 0 && value > limit
+}
+
+impl Budget {
+    fn snapshot(&self) -> Limits {
+        // SAFETY: the C caller excludes mutations while using the context or its handles.
+        unsafe { self.limits.get().read() }
+    }
+
+    pub(super) fn input_limit(&self) -> usize {
+        let limits = self.snapshot();
+        let bound = |n| if n == 0 { u64::MAX } else { n };
+        let remaining =
+            bound(limits.max_total_memory).saturating_sub(self.live.load(Ordering::Relaxed));
+        // Recheck with an atomic reservation after materializing the ranges.
+        usize::try_from(remaining.min(bound(limits.max_memory_block_size))).unwrap_or(usize::MAX)
+    }
+
+    pub(super) fn check_input(&self, data: &[u8]) -> Result<(), Error> {
+        let limits = self.snapshot();
+        limits.containers(data, *b"root", 0)?;
+        // The core parser always bounds each location to 32 extents.
+        // Derived descriptors are read at open time, unlike coded images.
+        let extents =
+            (1..GLOBAL.max_iloc_extents_per_item).contains(&limits.max_iloc_extents_per_item);
+        let blocks = (1..GLOBAL.max_memory_block_size).contains(&limits.max_memory_block_size);
+        if extents || blocks {
+            let index = ImageIndex::parse(data).map_err(crate::Failure::from)?;
+            let mut descriptors = BTreeMap::<u32, u64>::new();
+            index
+                .visit_extents(|id, n, _, _, len, _, _| {
+                    if extents && n > limits.max_iloc_extents_per_item as usize {
+                        return Err(ItemError::Limit);
+                    }
+                    if blocks && matches!(index.item(id).map(|i| &i.kind), Some(b"grid" | b"iovl"))
+                    {
+                        let size = descriptors.entry(id).or_default();
+                        *size = size.checked_add(len as u64).ok_or(ItemError::Limit)?;
+                        if exceeds(*size, limits.max_memory_block_size) {
+                            return Err(ItemError::Limit);
+                        }
+                    }
+                    Ok(())
+                })
+                .map_err(crate::Failure::from)?;
+        }
+        Ok(())
+    }
+}
+
+fn idat_length(data: &[u8]) -> usize {
+    Boxes::new(data)
+        .map_while(Result::ok)
+        .find(|b| &b.kind == b"meta")
+        .and_then(|b| b.payload.get(4..))
+        .and_then(|children| {
+            Boxes::new(children)
+                .map_while(Result::ok)
+                .find(|b| &b.kind == b"idat")
+        })
+        .map_or(0, |b| b.payload.len())
+}
+
+fn count(data: &[u8], start: usize, width: usize) -> u64 {
+    let mut bytes = [0; 4];
+    if let Some(src) = data.get(start..start + width) {
+        bytes[4 - width..].copy_from_slice(src);
+    }
+    u64::from(u32::from_be_bytes(bytes))
+}
+
+impl Limits {
+    // Inspect declared counts without allocating tables. Syntax and
+    // truncation diagnostics remain the responsibility of the real parser.
+    fn containers(&self, data: &[u8], parent: [u8; 4], depth: u8) -> Result<(), Error> {
+        if depth > 16 {
+            return Err(EXCEEDED);
+        }
+        for (index, entry) in Boxes::new(data).map_while(Result::ok).enumerate() {
+            let b = entry.payload;
+            let version = b.first().copied().unwrap_or(0);
+            // For an unspecified count Box::read_children tests the number
+            // already appended before appending the next child.
+            if depth != 0 && exceeds(index as u64, self.max_children_per_box) {
+                return Err(EXCEEDED);
+            }
+            if &parent == b"grpl" {
+                if exceeds(count(b, 8, 4), self.max_size_entity_group) {
+                    return Err(INVALID);
+                }
+                continue;
+            }
+            let (n, limit) = match &entry.kind {
+                b"ftyp" => (
+                    b.len().saturating_sub(8) as u64 / 4,
+                    self.max_number_of_file_brands,
+                ),
+                b"iref" => {
+                    let offset = if version == 0 { 2 } else { 4 };
+                    for (index, entry) in Boxes::new(b.get(4..).unwrap_or_default())
+                        .map_while(Result::ok)
+                        .enumerate()
+                    {
+                        if exceeds(index as u64 + 1, self.max_items)
+                            || exceeds(count(entry.payload, offset, 2), self.max_items)
+                        {
+                            return Err(INVALID);
+                        }
+                    }
+                    continue;
+                }
+                b"meta" => {
+                    if let Some(children) = b.get(4..) {
+                        self.containers(children, entry.kind, depth + 1)?;
+                    }
+                    continue;
+                }
+                b"iprp" | b"ipco" | b"grpl" | b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => {
+                    self.containers(b, entry.kind, depth + 1)?;
+                    continue;
+                }
+                b"iloc" => (count(b, 6, if version < 2 { 2 } else { 4 }), self.max_items),
+                b"iinf" => (
+                    count(b, 4, if version == 0 { 2 } else { 4 }),
+                    self.max_items,
+                ),
+                b"ipma" if exceeds(count(b, 4, 4), self.max_items) => return Err(INVALID),
+                b"colr"
+                    if matches!(b.get(..4), Some(b"prof" | b"rICC"))
+                        && exceeds((b.len() - 4) as u64, self.max_color_profile_size) =>
+                {
+                    return Err(INVALID);
+                }
+                b"stsd" => (count(b, 4, 4), self.max_sample_description_box_entries),
+                b"sgpd" if b.get(4..8) == Some(b"refs") => (
+                    count(b, if version == 0 { 8 } else { 12 }, 4),
+                    self.max_sample_group_description_box_entries,
+                ),
+                b"stsz" => (count(b, 8, 4), self.max_sequence_frames),
+                b"stss" | b"stsc" => (count(b, 4, 4), self.max_sequence_frames),
+                b"stts" | b"ctts" if self.max_sequence_frames != 0 => {
+                    let entries = count(b, 4, 4);
+                    if entries > u64::from(self.max_sequence_frames) {
+                        return Err(EXCEEDED);
+                    }
+                    let mut samples = 0;
+                    for run in b
+                        .get(8..)
+                        .unwrap_or_default()
+                        .chunks_exact(8)
+                        .take(entries as usize)
+                    {
+                        samples += count(run, 0, 4);
+                        if samples > u64::from(self.max_sequence_frames) {
+                            return Err(EXCEEDED);
+                        }
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if exceeds(n, limit) {
+                return Err(EXCEEDED);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A decode temporarily charges its working set. Only the image planes
+/// remain charged after success. An error or unwind rolls back both parts.
+pub(super) struct Reservation {
+    account: Arc<Budget>,
+    held: u64,
+    output: u64,
+}
+
+impl Reservation {
+    pub(super) fn into_image(mut self) -> Self {
+        self.account
+            .live
+            .fetch_sub(self.held - self.output, Ordering::Relaxed);
+        self.held = self.output;
+        self
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.account.live.fetch_sub(self.held, Ordering::Relaxed);
+    }
+}
+
+impl Budget {
+    fn reserve(
+        self: &Arc<Self>,
+        output: u64,
+        scratch: u64,
+        max: u64,
+    ) -> Result<Reservation, Error> {
+        let held = output.checked_add(scratch).ok_or(EXCEEDED)?;
+        // Only a scalar counter is shared. No other data is published by a charge.
+        let mut current = self.live.load(Ordering::Relaxed);
+        loop {
+            let next = current
+                .checked_add(held)
+                .filter(|&n| !exceeds(n, max))
+                .ok_or(EXCEEDED)?;
+            match self.live.compare_exchange_weak(
+                current,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(observed) => current = observed,
+            }
+        }
+        Ok(Reservation {
+            account: self.clone(),
+            held,
+            output,
+        })
+    }
+
+    pub(super) fn check_area(&self, info: &Info) -> Result<(), Error> {
+        let limit = self.snapshot().max_image_size_pixels;
+        if exceeds(
+            u64::from(info.ispe_width) * u64::from(info.ispe_height),
+            limit,
+        ) || exceeds(u64::from(info.width) * u64::from(info.height), limit)
+        {
+            return Err(EXCEEDED);
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_rgb_scratch(
+        self: &Arc<Self>,
+        w: u32,
+        h: u32,
+        bits: u8,
+    ) -> Result<Reservation, Error> {
+        let limits = self.snapshot();
+        self.reserve(
+            0,
+            limits.planar(w, h, 3, bits.into(), false)?,
+            limits.max_total_memory,
+        )
+    }
+
+    pub(super) fn reserve_decode(
+        self: &Arc<Self>,
+        info: &Info,
+        chroma: i32,
+        data: &[u8],
+    ) -> Result<Reservation, Error> {
+        self.check_area(info)?;
+        let limits = self.snapshot();
+        // Use the larger of stored and displayed allocations, including a
+        // possible 90-degree rotation. The limits are logical plane budgets,
+        // not an estimate of codec-private scratch space or process RSS.
+        let source = limits.planar(
+            info.ispe_width,
+            info.ispe_height,
+            info.preferred.1,
+            info.luma,
+            info.alpha,
+        )?;
+        let output = |w, h| match chroma {
+            10 => limits.plane(w, h, 3),
+            11 => limits.plane(w, h, 4),
+            12 | 14 => limits.plane(w, h, 6),
+            13 | 15 => limits.plane(w, h, 8),
+            _ => limits.planar(
+                w,
+                h,
+                if chroma == 99 {
+                    info.preferred.1
+                } else {
+                    chroma
+                },
+                info.luma,
+                info.alpha,
+            ),
+        };
+        let out = output(info.width, info.height)?.max(output(info.ispe_width, info.ispe_height)?);
+        let coded = limits.coded_inputs(data, info)?;
+        // Account for planar RGB in the reference conversion before packing.
+        // The native backend's own internal allocations remain independent.
+        let intermediate = if (10..=15).contains(&chroma) {
+            limits.planar(info.width, info.height, 3, info.luma, false)?
+        } else {
+            0
+        };
+        let scratch = source
+            .checked_add(coded)
+            .and_then(|size| size.checked_add(intermediate))
+            .ok_or(EXCEEDED)?;
+        self.reserve(out, scratch, limits.max_total_memory)
+    }
+}
+
+impl Limits {
+    // heif v1.23.7 pixelimage.cc budgets even dimensions, a minimum
+    // 64x64 plane, aligned rows (plus one line on 512-byte multiples)
+    // and 15 bytes to align the start. Our actual output stays compact.
+    fn plane(&self, w: u32, h: u32, bytes: u64) -> Result<u64, Error> {
+        let round = |n: u32| u64::from(n.max(64)).next_multiple_of(2);
+        let mut stride = (round(w) * bytes).next_multiple_of(16);
+        if stride % 512 == 0 {
+            stride += 64;
+        }
+        let size = stride
+            .checked_mul(round(h))
+            .and_then(|n| n.checked_add(15))
+            .ok_or(EXCEEDED)?;
+        if exceeds(size, self.max_memory_block_size) {
+            return Err(EXCEEDED);
+        }
+        Ok(size)
+    }
+
+    fn planar(&self, w: u32, h: u32, chroma: i32, bits: i32, alpha: bool) -> Result<u64, Error> {
+        let bytes = if bits > 8 { 2 } else { 1 };
+        let y = self.plane(w, h, bytes)?;
+        let c = match chroma {
+            0 => 0,
+            1 => self.plane(w.div_ceil(2), h.div_ceil(2), bytes)?,
+            2 => self.plane(w.div_ceil(2), h, bytes)?,
+            _ => y,
+        };
+        y.checked_mul(if alpha { 2 } else { 1 })
+            .and_then(|n| n.checked_add(c))
+            .and_then(|n| n.checked_add(c))
+            .ok_or(EXCEEDED)
+    }
+
+    // Check the selected item, its auxiliary alpha and all derived inputs,
+    // excluding unrelated top-level images. Count repeated tile IDs once.
+    fn coded_inputs(&self, data: &[u8], info: &Info) -> Result<u64, Error> {
+        let index = ImageIndex::parse(data).map_err(crate::Failure::from)?;
+        let selected = crate::reader::selected_inputs(&index, info.id)?;
+        let mut lengths = BTreeMap::<u32, u64>::new();
+        let mut idat_size = None;
+        index
+            .visit_extents(|id, _, method, start, n, _, _| {
+                if !selected.contains(&id) {
+                    return Ok(());
+                }
+                let size = lengths.entry(id).or_default();
+                // Zero length extends to the end of the containing resource.
+                let bytes = if n != 0 {
+                    n
+                } else {
+                    let end = match method {
+                        0 => data.len(),
+                        1 => *idat_size.get_or_insert_with(|| idat_length(data)),
+                        _ => return Err(ItemError::Unsupported("item construction method")),
+                    };
+                    end.checked_sub(start).ok_or(ItemError::Truncated)?
+                };
+                *size = size.checked_add(bytes as u64).ok_or(ItemError::Limit)?;
+                Ok(())
+            })
+            .map_err(crate::Failure::from)?;
+        let mut total = 0u64;
+        for id in selected {
+            let len = lengths.get(&id).copied().unwrap_or_default();
+            if exceeds(len, self.max_memory_block_size) {
+                return Err(EXCEEDED);
+            }
+            total = total.checked_add(len).ok_or(EXCEEDED)?;
+            if self.max_image_size_pixels != 0
+                && self.max_image_size_pixels < GLOBAL.max_image_size_pixels
+            {
+                let item = index.resolve(id).map_err(crate::Failure::from)?;
+                let area = u64::from(item.width) * u64::from(item.height);
+                if exceeds(area, self.max_image_size_pixels) {
+                    return Err(EXCEEDED);
+                }
+                if &item.kind == b"hvc1" {
+                    let pixels = heif_heic::coded_pixels(&item).map_err(crate::Failure::from)?;
+                    if exceeds(pixels, self.max_image_size_pixels) {
+                        return Err(EXCEEDED);
+                    }
+                }
+            }
+        }
+        Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_reservations_and_release_use_one_account() {
+        let budget = Arc::new(Budget::default());
+        // Hold one decode while a second thread tries to charge the same context.
+        let decoded = budget.reserve(48, 52, 100).ok().unwrap();
+        std::thread::scope(|s| {
+            let test = s.spawn(|| budget.reserve(1, 0, 100).is_err());
+            assert!(test.join().unwrap());
+        });
+        let image = decoded.into_image();
+        assert!(budget.reserve(53, 0, 100).is_err());
+        assert!(budget.reserve(51, 1, 100).is_ok());
+        assert!(budget.reserve(u64::MAX, 0, 0).is_err());
+        assert!(budget.reserve(u64::MAX, 1, 0).is_err());
+        drop(image);
+        assert_eq!(budget.live.load(Ordering::Relaxed), 0);
+        assert!(budget.reserve(95, 5, 100).is_ok());
+    }
+
+    #[test]
+    fn aligned_plane_budgets_include_padding_and_slack() {
+        let limits = Limits::default();
+        assert_eq!(limits.plane(1, 1, 1).ok(), Some(64 * 64 + 15));
+        assert_eq!(limits.plane(511, 65, 1).ok(), Some(576 * 66 + 15));
+        assert_eq!(limits.plane(1280, 854, 3).ok(), Some(3_279_375));
+        assert!(limits.plane(u32::MAX, u32::MAX, 8).is_err());
+    }
+
+    fn box_bytes(kind: &[u8; 4], bytes: &[u8]) -> Vec<u8> {
+        [&(bytes.len() as u32 + 8).to_be_bytes()[..], kind, bytes].concat()
+    }
+
+    #[test]
+    fn metadata_and_sequence_counts_are_checked_before_decode() {
+        let limits = Limits {
+            max_size_entity_group: 1,
+            max_color_profile_size: 2,
+            max_items: 1,
+            max_sequence_frames: 3,
+            max_sample_description_box_entries: 1,
+            max_sample_group_description_box_entries: 1,
+            ..Limits::default()
+        };
+        for (kind, data, code) in [
+            (b"stsd", &b"\0\0\0\0\0\0\0\x02"[..], 6),
+            (b"sgpd", b"\0\0\0\0refs\0\0\0\x02", 6),
+            (b"stsz", b"\0\0\0\0\0\0\0\0\0\0\0\x04", 6),
+            (b"stts", b"\0\0\0\0\0\0\0\x01\0\0\0\x04\0\0\0\x01", 6),
+            (b"ipma", b"\0\0\0\0\0\0\0\x02", 2),
+            (b"colr", b"rICCabc", 2),
+            (b"colr", b"profabc", 2),
+        ] {
+            let bytes = box_bytes(kind, data);
+            let err = limits.containers(&bytes, *b"root", 0).unwrap_err();
+            assert_eq!((err.code, err.subcode), (code, 1000));
+            assert!(DISABLED.containers(&bytes, *b"root", 0).is_ok());
+        }
+        let group = box_bytes(b"altr", b"\0\0\0\0\0\0\0\x01\0\0\0\x02\0\0\0\x03\0\0\0\x04");
+        let group = box_bytes(b"grpl", &group);
+        let err = limits.containers(&group, *b"root", 0).unwrap_err();
+        assert_eq!((err.code, err.subcode), (2, 1000));
+    }
+}

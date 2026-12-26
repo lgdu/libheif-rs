@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Resolve the graph once. Decode only the subtree needed for each request.
+use super::progress::{Observed, Progress};
 use super::{
     DecodeError::Container, GridTiling, Invalid, Result, Target, Transform, Unsupported, planar,
 };
@@ -178,6 +179,7 @@ impl<'a> DerivedDecoder<'a> {
         at: Option<(u32, u32)>,
         threads: u32,
         timing: Option<&mut Timing>,
+        observed: Option<Observed<'_>>,
     ) -> Result<PlanarImage> {
         let n = self.node(id)?;
         let item = &n.item;
@@ -195,13 +197,25 @@ impl<'a> DerivedDecoder<'a> {
                     self.layouts[&n.inputs[0]].tiling.visible_size(),
                     (layout.largest_child, threads),
                     timing,
-                    None,
-                    |i, t| self.render(n.inputs[i], None, sub_threads, t),
+                    observed.map_or(Progress::Serial(None), Progress::Shared),
+                    |i, t| {
+                        self.render(
+                            n.inputs[i],
+                            None,
+                            sub_threads,
+                            t,
+                            observed.map(Observed::nested),
+                        )
+                    },
                 )?
             }
-            b"grid" | b"iden" => {
-                self.render(n.inputs[selected.unwrap_or(0)], None, threads, timing)?
-            }
+            b"grid" | b"iden" => self.render(
+                n.inputs[selected.unwrap_or(0)],
+                None,
+                threads,
+                timing,
+                observed,
+            )?,
             _ => planar::coded(n, self.process, threads, timing, self.backend)?,
         };
         if item.pixel_depths.is_some_and(|d| {
@@ -241,10 +255,19 @@ impl<'a> DerivedDecoder<'a> {
     }
 
     pub(crate) fn run(&self, threads: u32, timing: Option<&mut Timing>) -> Result<PlanarImage> {
+        self.run_observed(threads, timing, None)
+    }
+
+    pub(crate) fn run_observed(
+        &self,
+        threads: u32,
+        timing: Option<&mut Timing>,
+        observed: Option<Observed<'_>>,
+    ) -> Result<PlanarImage> {
         if !(1..=64).contains(&threads) {
             return Err(Invalid("thread count"));
         }
-        self.render(self.root_id(), None, threads, timing)
+        self.render(self.root_id(), None, threads, timing, observed)
     }
 
     /// Decode the root in native planes with a single worker.
@@ -257,7 +280,7 @@ impl<'a> DerivedDecoder<'a> {
     }
     /// Decode a reachable item without applying any ancestors' transforms.
     pub fn decode_item_planar(&self, id: u32) -> Result<PlanarImage> {
-        self.render(id, None, 1, None)
+        self.render(id, None, 1, None, None)
     }
     /// Decode one full root tile, including padding.
     pub fn decode_tile_planar(&self, x: u32, y: u32) -> Result<PlanarImage> {
@@ -269,7 +292,7 @@ impl<'a> DerivedDecoder<'a> {
     }
     /// One tile in the requested item's coordinate system.
     pub fn decode_item_tile_planar(&self, id: u32, x: u32, y: u32) -> Result<PlanarImage> {
-        self.render(id, Some((x, y)), 1, None)
+        self.render(id, Some((x, y)), 1, None, None)
     }
     /// Clip one tile to the requested item's visible bounds.
     pub fn decode_item_visible_tile_planar(&self, id: u32, x: u32, y: u32) -> Result<PlanarImage> {

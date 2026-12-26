@@ -125,6 +125,7 @@ jobs:
       - name: Check Grid read/write, random tile access and background compositing
         run: |
           bash benchmarks/grid/build.sh
+          python3 benchmarks/c-api/progress.py --work target/c-api --rust target/c-api/rust/libheif.so.1 --check
           python3 benchmarks/grid/check.py --output target/alpha-oracle/grid-interop.csv
           cmp target/alpha-oracle/grid-interop.csv docs/grid-interop.csv
           python3 benchmarks/alpha/background.py --output target/alpha-oracle/alpha-background.csv

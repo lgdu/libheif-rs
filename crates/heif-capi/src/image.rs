@@ -70,7 +70,9 @@ impl TryFrom<Plane> for Channel {
     }
 }
 
-struct Image {
+pub(super) struct Image {
+    pub(super) warnings: Vec<super::warnings::Warning>,
+    _reservation: Option<super::limits::Reservation>,
     colorspace: i32,
     chroma: i32,
     channels: Vec<Channel>,
@@ -83,6 +85,8 @@ impl Image {
             return Err(Failure::Decode);
         }
         Ok(Self {
+            warnings: Vec::new(),
+            _reservation: None,
             colorspace: output.colorspace,
             chroma: output.chroma,
             channels: output
@@ -107,7 +111,13 @@ fn packed(chroma: i32, plane: Plane, premultiplied: bool) -> Output {
     }
 }
 
-fn decode_image(h: &Handle, colorspace: i32, chroma: i32, o: &Settings) -> Result<Output, Failure> {
+fn decode_image(
+    data: &[u8],
+    h: &Handle,
+    colorspace: i32,
+    chroma: i32,
+    o: &Settings,
+) -> Result<Output, Failure> {
     let threads = h.threads(o.codec_threads);
     // Packed RGBA preserves the source coverage, even with a background.
     if let Some(bg) = o
@@ -121,9 +131,12 @@ fn decode_image(h: &Handle, colorspace: i32, chroma: i32, o: &Settings) -> Resul
         {
             return Err(Failure::Conversion);
         }
-        return background(h, o, threads, chroma, bg);
+        return background(data, h, o, threads, chroma, bg);
     }
-    if colorspace == RGB
+    // Coded items go through the plane visitor to inspect the original
+    // colour signal before colr overrides it. Keep direct Grid rendering.
+    if !h.info.coded
+        && colorspace == RGB
         && matches!(chroma, RGB8 | RGBA8)
         && !o.ignore_transformations
         && !o.only_preferred
@@ -134,7 +147,7 @@ fn decode_image(h: &Handle, colorspace: i32, chroma: i32, o: &Settings) -> Resul
         && !o.passthrough
     {
         let alpha = chroma == RGBA8;
-        let pixels = decode::rgb(h.bytes(), &h.info, alpha, threads)?;
+        let pixels = decode::rgb(data, &h.info, alpha, threads)?;
         return Ok(packed(
             chroma,
             Plane {
@@ -148,7 +161,7 @@ fn decode_image(h: &Handle, colorspace: i32, chroma: i32, o: &Settings) -> Resul
             h.info.premultiplied,
         ));
     }
-    decode::planes(h.bytes(), &h.info, colorspace, chroma, o, threads)
+    decode::planes(data, &h.info, colorspace, chroma, o, threads)
 }
 
 #[unsafe(no_mangle)]
@@ -169,9 +182,16 @@ unsafe extern "C" fn heif_decode_image(
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
         // SAFETY: the declared options prefix and any callback payloads are
         // live for this synchronous decode. No borrowed pointer is retained.
-        let o =
+        let mut o =
             unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;
-        let img = Image::new(decode_image(h, colorspace, chroma, &o)?)?;
+        o.grid_threads = h.grid_threads();
+        o.budget = Some(h.limits().clone());
+        h.limits().check_area(&h.info)?;
+        let data = h.decode_data()?;
+        let reservation = h.limits().reserve_decode(&h.info, chroma, &data)?;
+        let mut img = Image::new(decode_image(&data, h, colorspace, chroma, &o)?)?;
+        img._reservation = Some(reservation.into_image());
+        img.warnings = super::warnings::collect(h, &o)?;
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };

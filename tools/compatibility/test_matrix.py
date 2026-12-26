@@ -52,7 +52,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 26, "部分实现": 34})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 31, "部分实现": 37})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -60,7 +60,11 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/c-abi-rust.csv", api[k].evidence.split())
         self.assertEqual(api["heif_decode_image"].verification, "局部验证")
         self.assertIn("RGB8/RGBA8", api["heif_decode_image"].gap)
-        self.assertEqual(api["heif_context_read_from_reader"].implementation, "未实现")
+        self.assertEqual(len(rust), 68)
+        for name in ("heif_context_read_from_reader", "heif_image_get_decoding_warnings",
+                     "heif_image_add_decoding_warning"):
+            self.assertEqual(api[name].implementation, "部分实现")
+            self.assertEqual(api[name].verification, "局部验证")
 
     def test_p12_c_layout_inventory(self):
         layout = self.c_results("abi-layout")
@@ -75,12 +79,91 @@ class MatrixTests(unittest.TestCase):
             if r["kind"] == "constant":
                 self.assertEqual(r["value"], types[r["name"]].detail.split("= ")[1])
         for name in ("heif_error", "heif_init_params", "heif_decoding_options", "heif_color_conversion_options",
-                     "heif_color_conversion_options_ext", "heif_color_profile_nclx"):
+                     "heif_color_conversion_options_ext", "heif_color_profile_nclx", "heif_security_limits",
+                     "heif_reader", "heif_reader_range_request_result"):
             self.assertIn("crates/heif-capi/src/layout.rs", types[name].evidence.split())
         results = self.c_results("contract")
         self.assertEqual(Counter(r["category"] for r in results),
                          {"default": 2, "options": 1, "error": 9, "collection": 1, "pixels": 3})
         self.assertEqual(next(r["value"] for r in results if r["case"] == "copy"), "144")
+
+    def test_p123_reader_callbacks(self):
+        rows = self.c_results("reader")
+        self.assertEqual(Counter(r["version"] for r in rows), {"1": 13, "2": 16})
+        for version in ("1", "2"):
+            cases = {r["case"]: r for r in rows if r["version"] == version}
+            normal = cases["normal"]
+            self.assertEqual((normal["stage"], normal["width"], normal["height"]), ("ok", "1280", "854"))
+            self.assertEqual(normal["payload_requested"], str(int(version) - 1))
+            self.assertNotEqual(cases["second"]["fnv64"], normal["fnv64"])
+            for name in ("growing", "header_only", "retry", "repeat", "reopen"):
+                self.assertEqual(cases[name]["fnv64"], normal["fnv64"])
+            for name in ("timeout", "eof", "short_read", "failed_seek"):
+                row = cases[name]
+                self.assertEqual((row["stage"], row["code"], row["subcode"]),
+                                 ("decode", "2", "100" if name in ("timeout", "eof") else "0"))
+            self.assertEqual(cases["too_small"]["stage"], "read")
+        self.assertEqual({r["case"] for r in rows if r["released_errors"] == "1"},
+                         {"initial_error", "range_error"})
+
+    def test_p123_stream_vs_memory(self):
+        rows = self.c_results("stream")
+        memory = self.c_results("read")
+        self.assertEqual(len(rows), 357)
+        for r, m in zip(rows, memory, strict=True):
+            for k in ("set", "source", "path", "result", "original_sha256", "rust_sha256"):
+                self.assertEqual(r[k], m[k])
+            self.assertEqual(r["original_matches_memory"], "1")
+            truncated = r["path"] == "broken-truncated.heic"
+            self.assertEqual(r["rust_matches_memory"], "0" if truncated else "1")
+            if r["result"] == "both-rejected" and not r["path"].endswith("truncated_elementary_stream.avif"):
+                self.assertEqual(r["original"], r["rust"])
+            self.assertEqual(r["original_warnings"], r["rust_warnings"])
+        self.assertEqual(Counter(r["rust_warnings"] for r in rows), {"": 353, "2/152": 4})
+
+    def test_p123_limits(self):
+        rows = self.c_results("limits")
+        self.assertEqual(len(rows), 50)
+        defaults = {r["case"] for r in rows if r["stage"] == "default"}
+        self.assertEqual(len(defaults), 17)
+        config = {r.name: r for r in self.tables["config"] if r.group == "heif_security_limits"}
+        self.assertEqual(defaults, set(config) - {"version", "parent"})
+        for row in config.values():
+            self.assertIn("docs/c-limits.csv", row.evidence.split())
+        self.assertEqual([r["value"] for r in rows if r["stage"] == "copy"], list("012345"))
+        budget = {(r["case"], int(r["value"])): (r["code"], r["subcode"]) for r in rows}
+        for name, start in (("items", 4), ("brands", 3), ("children", 5), ("block", 3279375),
+                            ("total", 8533489), ("yuv420", 6895119), ("retained", 11812864)):
+            self.assertEqual(budget[name, start - 1], ("6", "1000"))
+            self.assertEqual(budget[name, start], ("0", "0"))
+        self.assertEqual(budget["pixels", 1280 * 854], ("6", "1000"))
+        self.assertEqual(budget["pixels", 1280 * 856], ("0", "0"))
+        self.assertEqual(budget["retained", 9000000], ("6", "1000"))
+        self.assertEqual(budget["released", 9000000], ("0", "0"))
+
+    def test_p123_progress_and_warnings(self):
+        rows = self.c_results("progress")
+        self.assertEqual(Counter(r["codec"] for r in rows), {"heic": 90, "avif": 90})
+        self.assertEqual(Counter((r["code"], r["warning_codes"]) for r in rows),
+                         {("0", ""): 54, ("12", ""): 102, ("0", "12/0"): 24})
+        self.assertEqual({r["threads"] for r in rows}, {"0", "1", "4"})
+        for r in rows:
+            self.assertEqual(len(r["warning_codes"].split()), int(r["warnings"]))
+            self.assertEqual(r["rgba8_fnv64"] == "0" * 16, r["code"] == "12")
+            if r["threads"] == "0":
+                self.assertEqual(r["worker_updates"], "0")
+            if r["warnings"] == "1":
+                self.assertEqual(r["strict"], "0")
+        alerts = self.c_results("warnings")
+        self.assertEqual(len(alerts), 18)
+        for r in alerts:
+            self.assertEqual(len(r["codes"].split()), int(r["warnings"]))
+            if r["case"] == "plugin":
+                self.assertEqual(r["codes"], "2/135 12/0 2/135")
+            elif r["case"] == "range_conflict":
+                self.assertEqual(r["codes"].split(), ["2/152"] * (1 if r["pass"] == "0" else 3))
+            elif r["case"] == "isolated":
+                self.assertEqual(r["codes"], "")
 
     def test_p12_same_c_client(self):
         rows = self.c_results("read")

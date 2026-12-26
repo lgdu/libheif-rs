@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Native planes are assembled before parent transforms. In particular a
 //! chroma filter must see samples on *both* sides of internal tile edges.
+use super::progress::Progress;
 use super::{
     DecodeError::Container,
     Grid, Invalid, Limit, Nclx, Orientation, Output, Result, Target, Unsupported,
@@ -138,7 +139,12 @@ pub(super) fn tile(grid: &Grid<'_>, i: usize) -> Result<PlanarImage> {
 
 // Source and destination are tightly packed and little endian, including
 // on hosts whose codec planes use native big-endian words.
-fn paste(canvas: &mut PlanarImage, tile: &PlanarImage, left: usize, top: usize) -> Result<()> {
+pub(super) fn paste(
+    canvas: &mut PlanarImage,
+    tile: &PlanarImage,
+    left: usize,
+    top: usize,
+) -> Result<()> {
     let fmt = canvas.format;
     if fmt != tile.format {
         return Err(Unsupported("mixed grid formats after tile transform"));
@@ -183,14 +189,14 @@ pub(crate) fn assemble_using(
     timing: Option<&mut Timing>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
-    assemble_with_progress(grid, threads, timing, None, decode)
+    assemble_with_progress(grid, threads, timing, Progress::Serial(None), decode)
 }
 
 pub(crate) fn assemble_with_progress(
     grid: &Grid<'_>,
     threads: u32,
     timing: Option<&mut Timing>,
-    progress: Option<&mut dyn FnMut(usize, usize) -> bool>,
+    progress: Progress<'_>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
     if grid.has_alpha {
@@ -234,9 +240,17 @@ pub(super) fn assemble_tiles(
     (tw, th): (u32, u32),
     (largest, threads): (u64, u32),
     mut timing: Option<&mut Timing>,
-    mut progress: Option<&mut dyn FnMut(usize, usize) -> bool>,
+    progress: Progress<'_>,
     decode: impl Fn(usize, Option<&mut Timing>) -> Result<PlanarImage> + Sync,
 ) -> Result<PlanarImage> {
+    let mut progress = match progress {
+        Progress::Shared(observed) => {
+            return observed.assemble((width, height), (columns, rows), (tw, th), largest, |i| {
+                decode(i, None)
+            });
+        }
+        Progress::Serial(observer) => observer,
+    };
     let count = (columns * rows) as usize;
     // The observer stays on the calling thread. libheif's serial grid
     // decoder finishes the tile for which it first sees cancellation.

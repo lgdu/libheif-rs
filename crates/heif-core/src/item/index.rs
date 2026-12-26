@@ -257,6 +257,45 @@ impl<'a> ImageIndex<'a> {
         self.items.binary_search_by_key(&id, |item| item.id).ok()
     }
 
+    /// Visit the bounded iloc table without materializing any payloads.
+    ///
+    /// The C stream adapter relocates the two big-endian offset fields when
+    /// making a compact local view. Arguments are item ID, extent count, method,
+    /// start (absolute for method 0, idat-relative for method 1), declared
+    /// length, base bytes and relative-offset bytes. Length 0 extends to EOF.
+    /// The caller must check the ranges against the actual data source.
+    #[doc(hidden)]
+    pub fn visit_extents(
+        &self,
+        mut visit: impl FnMut(u32, usize, usize, usize, usize, &[u8], &[u8]) -> Result<()>,
+    ) -> Result<()> {
+        super::visit_locations(self.meta, |item, loc| {
+            if loc.external != 0 {
+                return Err(Error::Unsupported("external data reference"));
+            }
+            let origin = Reader(loc.base).uint(loc.base.len())?;
+            let mut r = Reader(loc.extents);
+            for _ in 0..loc.num {
+                r.take(loc.index)?;
+                let offset = r.take(loc.off)?;
+                let start = origin
+                    .checked_add(Reader(offset).uint(loc.off)?)
+                    .ok_or(Error::Limit)?;
+                let length = r.uint(loc.len)?;
+                visit(
+                    item as u32,
+                    loc.num,
+                    loc.method,
+                    start,
+                    length,
+                    loc.base,
+                    offset,
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     /// All items, including metadata, in ascending item ID order.
     pub fn items(&self) -> &[ItemInfo] {
         &self.items

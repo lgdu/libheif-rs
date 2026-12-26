@@ -41,10 +41,7 @@ pub(crate) fn planes(
     if info.mixed_grid {
         return Err(Failure::MixedGrid);
     }
-    let mut progress = options.progress_observer();
-    let callback = options
-        .has_callbacks()
-        .then_some(&mut progress as &mut dyn FnMut(usize, usize) -> bool);
+    let progress = options.progress_observer();
     let render = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, prem| {
         let size = if options.ignore_transformations {
             (info.ispe_width, info.ispe_height)
@@ -92,20 +89,20 @@ pub(crate) fn planes(
         Ok(out)
     };
     match info.codec {
-        Codec::Av1 => heif_avif::with_item_planes(
+        Codec::Av1 => heif_avif::with_item_planes_observed(
             data,
             info.id,
             threads,
             options.plane_options(),
-            callback,
+            &progress,
             render,
         )?,
-        Codec::Hevc => heif_heic::with_item_planes(
+        Codec::Hevc => heif_heic::with_item_planes_observed(
             data,
             info.id,
             threads,
             options.plane_options(),
-            callback,
+            &progress,
             render,
         )?,
     }
@@ -455,6 +452,14 @@ fn to_yuv(
     } else {
         target.bit_depth()
     };
+    // Only the indirect YUV conversion passes through three full-resolution
+    // RGB planes. Passthrough and direct resampling return above.
+    let _rgb = options
+        .budget
+        .as_ref()
+        .map(|budget| budget.reserve_rgb_scratch(image.width, image.height, input.bit_depth()))
+        .transpose()
+        .map_err(|_| Failure::Limit)?;
     let output_format = format(target.chroma_id().into(), output_depth)?;
     if options.only_preferred && target != full {
         match options.downsampling {

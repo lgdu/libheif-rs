@@ -8,7 +8,7 @@ use heif_core::{ImageIndex, PrimaryItem};
 
 #[path = "item_planes.rs"]
 mod item_planes;
-pub use item_planes::with_item_planes;
+pub use item_planes::{with_item_planes, with_item_planes_observed};
 
 pub(crate) enum OpaqueImage<'a> {
     Coded(PrimaryItem<'a>),
@@ -682,14 +682,36 @@ fn with_alpha<T>(
     index: ImageIndex<'_>,
     id: Option<u32>,
     threads: u32,
+    timing: Option<&mut Timing>,
+    consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
+    with_alpha_observed(index, id, threads, timing, None, consume)
+}
+
+fn with_alpha_observed<T>(
+    index: ImageIndex<'_>,
+    id: Option<u32>,
+    threads: u32,
     mut timing: Option<&mut Timing>,
+    observer: Option<&dyn heif_pixels::GridProgress>,
     consume: impl FnOnce(PlaneView<'_>, Option<PlaneView<'_>>, bool) -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
     use DecodeError::Unsupported;
-    let (color, alpha, premultiplied) = alpha_items(&index, id)?;
+    let (mut color, alpha, premultiplied) = alpha_items(&index, id)?;
+    // Expose the original signal to the warning collector, then put the
+    // override back on the borrowed view. No second decode or plane copy.
+    let profile = if observer.is_some() {
+        color.color.take()
+    } else {
+        None
+    };
     // alpha_items has already checked auxC, auxl and prem. A few AV1
     // plugins expand monochrome input to 4:2:0. Keep other roles unchanged.
-    let consume = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, prem| {
+    let consume = |mut view: PlaneView<'_>, mask: Option<PlaneView<'_>>, prem| {
+        if let Some(events) = observer {
+            events.color_signal(view.source_color());
+            view = view.with_container_color(profile);
+        }
         consume(
             view,
             mask.map(|a| {

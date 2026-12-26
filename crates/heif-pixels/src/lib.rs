@@ -37,6 +37,28 @@ pub use sampling::ChromaFilter;
 /// Shared ceiling for a decoded picture before any container crop.
 pub const MAX_PIXELS: u32 = 142_606_336;
 
+/// Synchronous hooks shared by the HEIC and AVIF C adapters. A nonzero
+/// worker count permits callbacks on scoped tile workers. Each grid owns
+/// its own counter. A child grid can open before its parent closes.
+#[doc(hidden)]
+pub trait GridProgress: Sync {
+    /// Zero for caller-thread callbacks, or the maximum number of workers.
+    fn workers(&self) -> u32;
+    fn has_progress(&self) -> bool {
+        true
+    }
+    fn start(&self, total: usize);
+    fn advance(&self, completed: usize);
+    fn cancel(&self) -> bool;
+    fn end(&self);
+    fn skipped_cancelled_tile(&self) {}
+    /// Observe the bitstream before merging its colour with container colr.
+    fn wants_signal(&self) -> bool {
+        false
+    }
+    fn color_signal(&self, _signal: Nclx) {}
+}
+
 /// Options shared by the two still-image plane visitors.
 #[derive(Clone, Copy, Default)]
 pub struct ItemPlaneOptions {
@@ -292,6 +314,13 @@ impl<'a> PlaneView<'a> {
 
     pub fn format(&self) -> Format {
         self.info.format
+    }
+
+    /// Reattach item colour metadata after observing the bitstream signal.
+    #[doc(hidden)]
+    pub fn with_container_color(mut self, color: Option<Nclx>) -> Self {
+        self.info.source_color = source_color(color, self.info.source_color);
+        self
     }
 
     /// Borrow plane zero alone, preserving the native codes and range.

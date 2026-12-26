@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Ordered image overlays. Retain only the active path of up to three canvases.
+use super::progress::Observed;
 use super::{
     DecodeError::Container, DerivedDecoder, Invalid, Result, Target, Unsupported, chroma::Native,
     planar,
@@ -99,9 +100,15 @@ impl<'a> OverlayDecoder<'a> {
         self.image.background
     }
 
-    fn input(&self, id: u32, threads: u32, timing: Option<&mut Timing>) -> Result<PlanarImage> {
+    fn input(
+        &self,
+        id: u32,
+        threads: u32,
+        timing: Option<&mut Timing>,
+        observed: Option<Observed<'_>>,
+    ) -> Result<PlanarImage> {
         if let Some(d) = self.derived.get(&id) {
-            return d.run(threads, timing);
+            return d.run_observed(threads, timing, observed);
         }
         let n = self.image.node(id).ok_or(Invalid("overlay layer"))?;
         let image = planar::coded(n, self.process, threads, timing, self.backend)?;
@@ -143,6 +150,7 @@ impl<'a> OverlayDecoder<'a> {
         mode: CompositeMode,
         threads: u32,
         mut timing: Option<&mut Timing>,
+        observed: Option<Observed<'_>>,
     ) -> Result<(PlanarImage, Option<PlanarImage>)> {
         if !(1..=64).contains(&threads) {
             return Err(Invalid("thread count"));
@@ -156,12 +164,12 @@ impl<'a> OverlayDecoder<'a> {
             // It returns opaque RGB in compatibility mode, or straight
             // colour and an independent coverage plane in SourceOver.
             let (src, mask) = if let Some(child) = self.nested.get(&layer.id) {
-                child.render(mode, threads, timing.as_deref_mut())?
+                child.render(mode, threads, timing.as_deref_mut(), observed)?
             } else {
-                let src = self.input(layer.id, threads, timing.as_deref_mut())?;
+                let src = self.input(layer.id, threads, timing.as_deref_mut(), observed)?;
                 let mask = meta
                     .alpha_id(layer.id)
-                    .map(|id| self.input(id, threads, timing.as_deref_mut()))
+                    .map(|id| self.input(id, threads, timing.as_deref_mut(), observed))
                     .transpose()?;
                 (src, mask)
             };
@@ -203,7 +211,18 @@ impl<'a> OverlayDecoder<'a> {
     }
 
     pub(crate) fn run(&self, threads: u32, timing: Option<&mut Timing>) -> Result<PlanarImage> {
-        Ok(self.render(CompositeMode::Libheif, threads, timing)?.0)
+        self.run_observed(threads, timing, None)
+    }
+
+    pub(crate) fn run_observed(
+        &self,
+        threads: u32,
+        timing: Option<&mut Timing>,
+        observed: Option<Observed<'_>>,
+    ) -> Result<PlanarImage> {
+        Ok(self
+            .render(CompositeMode::Libheif, threads, timing, observed)?
+            .0)
     }
 
     /// Opaque planar RGB in G, B, R order, full range, matrix 0.
@@ -240,7 +259,7 @@ impl<'a> OverlayDecoder<'a> {
     /// stored codes, at the first input's native depth. The colour planes
     /// are G, B, R. This preserves the canvas alpha and honours prem.
     pub fn compose(&self, threads: u32) -> Result<AlphaImage> {
-        let (color, mask) = self.render(CompositeMode::SourceOver, threads, None)?;
+        let (color, mask) = self.render(CompositeMode::SourceOver, threads, None, None)?;
         Ok(AlphaImage {
             alpha_bit_depth: color.format.bit_depth(),
             color,
@@ -260,7 +279,7 @@ impl<'a> OverlayDecoder<'a> {
         threads: u32,
         timing: Option<&mut Timing>,
     ) -> Result<RgbaImage> {
-        let (color, mask) = self.render(mode, threads, timing)?;
+        let (color, mask) = self.render(mode, threads, timing, None)?;
         if color.format.bit_depth() != 8 {
             return Err(Unsupported("RGBA8 source depth"));
         }
@@ -277,7 +296,7 @@ impl<'a> OverlayDecoder<'a> {
         if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
             return Err(Invalid("wide RGBA format"));
         }
-        let (color, mask) = self.render(mode, 1, None)?;
+        let (color, mask) = self.render(mode, 1, None, None)?;
         let color = Native::new(color);
         Ok(if let Some(mask) = mask {
             color

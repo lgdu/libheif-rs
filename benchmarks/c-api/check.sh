@@ -16,14 +16,15 @@ ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
-for test in contract client options; do
-    "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -o "$work/$test"
+clients=(contract client options reader limits warnings stream progress)
+for test in "${clients[@]}"; do
+    "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -pthread -o "$work/$test"
     readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
 done
 
-# The symbol probe alone is insufficient. These three clients together must
+# The symbol probe alone is insufficient. These clients together must
 # reference every entry point in the currently exported read-only subset.
-nm -D -u "$work/contract" "$work/client" "$work/options" | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
 tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
 diff -u "$work/exports" "$work/calls"
 
@@ -49,7 +50,27 @@ for library in "$prefix/lib" "$work/rust"; do
                 done
             done
         } > "$work/planes"
+        {
+            echo version,case,stage,code,subcode,width,height,fnv64,payload_requested,released_errors
+            HEIF_READER_PROVIDER="$library/libheif.so.1" "$work/reader" "$example"
+        } > "$work/c-reader.csv"
+        {
+            echo case,value,stage,code,subcode
+            "$work/limits" "$library/libheif.so.1" "$example"
+        } > "$work/c-limits.csv"
+        {
+            echo fixture,case,pass,warnings,codes,message_fnv64
+            "$work/warnings" "$library/libheif.so.1" "$data/clap_cropped.heic" "$data/clap_cropped_irot_imir.avif"
+        } > "$work/c-warnings.csv"
+        for version in 1 2; do
+            "$work/stream" "$library/libheif.so.1" "$example" "$version" > "$work/stream.result"
+            # Callback batching and read-ahead may differ between providers.
+            head -n 1 "$work/stream.result" | cmp "$work/borrow" -
+        done
     )
+    for name in reader limits warnings; do
+        diff -u "docs/c-$name.csv" "$work/c-$name.csv"
+    done
     cmp "$work/borrow" "$work/copy"
     if [[ $library == "$prefix/lib" ]]; then
         cp "$work/contract.csv" "$work/reference.csv"

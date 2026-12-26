@@ -340,6 +340,10 @@ unsafe fn background(ext: *const ColorExt) -> Result<Option<Background>, Error> 
 // pointer is retained in the context, handle or decoded result.
 pub(super) struct Settings {
     pub codec_threads: i32,
+    pub grid_threads: u32,
+    pub budget: Option<std::sync::Arc<crate::limits::Budget>>,
+    pub grid_warnings: std::sync::atomic::AtomicUsize,
+    pub color_signal: std::sync::Mutex<Option<Nclx>>,
     pub ignore_transformations: bool,
     pub convert_hdr_to_8bit: bool,
     pub strict: bool,
@@ -395,6 +399,10 @@ impl Settings {
         // scheduling. ignore_sequence_editlist applies only to sequence tracks.
         Ok(Self {
             codec_threads: o.num_codec_threads,
+            grid_threads: 0,
+            budget: None,
+            grid_warnings: std::sync::atomic::AtomicUsize::new(0),
+            color_signal: std::sync::Mutex::new(None),
             ignore_transformations: o.ignore_transformations != 0,
             convert_hdr_to_8bit: o.convert_hdr_to_8bit != 0,
             strict: o.strict_decoding != 0,
@@ -428,33 +436,69 @@ impl Settings {
             || self.cancel.is_some()
     }
 
-    /// Report total progress (step 0) only for Grids. The reference checks
-    /// cancellation just before decoding the next tile but finishes that tile
-    /// before reporting the cancellation to the caller.
-    pub(super) fn progress_observer(&self) -> impl FnMut(usize, usize) -> bool + '_ {
-        let mut cancelled = false;
-        move |done, total| {
-            // SAFETY: read() requires the callbacks and user data to remain
-            // live through decoding. HEIF Grids have at most 256 x 256 tiles.
-            unsafe {
-                if done == 0 {
-                    cancelled = false;
-                    if let Some(start) = self.start {
-                        start(0, total as i32, self.user);
-                    }
-                }
-                if let Some(progress) = self.progress {
-                    progress(0, done as i32, self.user);
-                }
-                if cancelled || done == total {
-                    if let Some(end) = self.end {
-                        end(0, self.user);
-                    }
-                } else if let Some(cancel) = self.cancel {
-                    cancelled = cancel(self.user) != 0;
-                }
-            }
-            cancelled
+    pub(super) fn progress_observer(&self) -> impl heif_pixels::GridProgress + '_ {
+        Callbacks {
+            settings: self,
+            gate: std::sync::Mutex::new(()),
+        }
+    }
+}
+
+struct Callbacks<'a> {
+    settings: &'a Settings,
+    gate: std::sync::Mutex<()>,
+}
+
+// SAFETY: the only external state is progress_user_data. Settings::read
+// requires it and all callbacks to be valid for the synchronous call,
+// including any scoped tile workers. Serialize their use within this decode.
+// No borrowed pointer escapes the call or is dereferenced by Rust.
+unsafe impl Sync for Callbacks<'_> {}
+
+impl heif_pixels::GridProgress for Callbacks<'_> {
+    fn workers(&self) -> u32 {
+        self.settings.grid_threads
+    }
+    fn has_progress(&self) -> bool {
+        self.settings.has_callbacks()
+    }
+    fn wants_signal(&self) -> bool {
+        true
+    }
+    fn color_signal(&self, value: Nclx) {
+        *self.settings.color_signal.lock().unwrap() = Some(value);
+    }
+    fn skipped_cancelled_tile(&self) {
+        self.settings
+            .grid_warnings
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn start(&self, total: usize) {
+        if let Some(f) = self.settings.start {
+            let _guard = self.gate.lock().unwrap();
+            // SAFETY: live for this synchronous decode, see Callbacks above.
+            unsafe { f(0, total as i32, self.settings.user) };
+        }
+    }
+    fn advance(&self, completed: usize) {
+        if let Some(f) = self.settings.progress {
+            let _guard = self.gate.lock().unwrap();
+            // SAFETY: live for this synchronous decode, see Callbacks above.
+            unsafe { f(0, completed as i32, self.settings.user) };
+        }
+    }
+    fn cancel(&self) -> bool {
+        self.settings.cancel.is_some_and(|f| {
+            let _guard = self.gate.lock().unwrap();
+            // SAFETY: live for this synchronous decode, see Callbacks above.
+            unsafe { f(self.settings.user) != 0 }
+        })
+    }
+    fn end(&self) {
+        if let Some(f) = self.settings.end {
+            let _guard = self.gate.lock().unwrap();
+            // SAFETY: live for this synchronous decode, see Callbacks above.
+            unsafe { f(0, self.settings.user) };
         }
     }
 }

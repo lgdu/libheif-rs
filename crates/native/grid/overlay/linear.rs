@@ -157,10 +157,10 @@ impl<'a> OverlayDecoder<'a> {
                 }
                 continue;
             }
-            let src = self.input(layer.id, threads, None)?;
+            let src = self.input(layer.id, threads, None, None)?;
             let mask = meta
                 .alpha_id(layer.id)
-                .map(|id| self.input(id, threads, None))
+                .map(|id| self.input(id, threads, None, None))
                 .transpose()?;
             let node = self
                 .derived
