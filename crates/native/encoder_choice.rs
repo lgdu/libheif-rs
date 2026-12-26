@@ -88,18 +88,19 @@ type Close = unsafe extern "C" fn(*mut c_void);
 
 // Place bindings in separate scopes so unavailable plugins introduce no
 // link-time references, even in a build with only the default encoder.
+// Pass the open symbol and its optional AV1 argument together. In Rust
+// 1.101 a cfg on a foreign argument can drop the function's link_name.
 macro_rules! plugin {
-    ($feature:literal, $name:literal) => {{
+    ($feature:literal, $name:literal, $open:ident $(, $options:ty)?) => {{
         #[cfg(feature = $feature)]
         {
             unsafe extern "C" {
-                #[link_name = concat!("heif_rs_", $name, "_open")]
-                fn start(
+                fn $open(
                     c: &Config,
                     h: &mut Packet,
                     still: i32,
                     speed: i32,
-                    #[cfg(heif_av1)] options: *const crate::parameters::Native,
+                    $(options: $options,)?
                 ) -> *mut c_void;
                 #[link_name = concat!("heif_rs_", $name, "_push")]
                 fn submit(
@@ -115,7 +116,7 @@ macro_rules! plugin {
                 fn version() -> *const c_char;
             }
             Some(&Api {
-                open: start,
+                open: $open,
                 push: submit,
                 close: release,
                 version,
@@ -132,11 +133,21 @@ impl EncoderBackend {
     fn api(self) -> Option<&'static Api> {
         match self {
             #[cfg(heif_av1)]
-            Self::Rav1e => plugin!("rav1e", "rav1e"),
+            Self::Rav1e => plugin!(
+                "rav1e",
+                "rav1e",
+                heif_rs_rav1e_open,
+                *const crate::parameters::Native
+            ),
             #[cfg(heif_av1)]
-            Self::Svt => plugin!("svt", "svt"),
+            Self::Svt => plugin!(
+                "svt",
+                "svt",
+                heif_rs_svt_open,
+                *const crate::parameters::Native
+            ),
             #[cfg(not(heif_av1))]
-            Self::Kvazaar => plugin!("kvazaar", "kvazaar"),
+            Self::Kvazaar => plugin!("kvazaar", "kvazaar", heif_rs_kvazaar_open),
             _ => None,
         }
     }
