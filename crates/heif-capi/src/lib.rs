@@ -16,8 +16,11 @@ mod image;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod layout;
 mod limits;
+mod metadata;
 mod options;
+mod profiles;
 mod reader;
+mod relations;
 mod warnings;
 
 use std::ffi::{CStr, c_char, c_int};
@@ -60,6 +63,7 @@ enum Failure {
     NoFileType,
     NoPrimaryBox,
     MixedGrid,
+    ImageSize,
     NoItem,
     Decode,
     Limit,
@@ -76,6 +80,7 @@ impl From<Failure> for Error {
             Failure::Unsupported => error(3, 0, c"Unsupported file type"),
             Failure::NoFileType => error(2, 102, c"Missing file type box"),
             Failure::NoPrimaryBox => error(2, 107, c"Missing primary item box"),
+            Failure::ImageSize => error(2, 129, c"Invalid image size"),
             Failure::MixedGrid => error(2, 127, c"Inconsistent grid chroma"),
             Failure::Invalid => error(2, 0, c"Invalid input"),
             Failure::Truncated => error(2, 100, c"Unexpected end of data"),

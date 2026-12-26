@@ -73,6 +73,10 @@ enum Role {
     },
     Alpha,
     AppleGain,
+    // Only an explicitly requested root may itself be a thumbnail or auxiliary.
+    Selected {
+        auxiliary: bool,
+    },
 }
 
 struct Graphs<'a> {
@@ -288,6 +292,21 @@ impl<'a> ImageIndex<'a> {
         Ok(self.derived_subtree(id, MAX_ITEM_BYTES)?.0)
     }
 
+    /// Resolve a single Grid or identity selected explicitly by its item ID.
+    /// Only the root is exempt from visibility checks. Child roles and all
+    /// graph limits remain the same as for a visible image.
+    #[doc(hidden)]
+    pub fn selected_derived_image(&self, id: u32) -> Result<DerivedImage<'a>> {
+        let item = self.item(id).ok_or(Error::Missing("derived image"))?;
+        if !matches!(&item.kind, b"grid" | b"iden") {
+            return Err(Error::Unsupported("derived image root"));
+        }
+        let role = Role::Selected {
+            auxiliary: item.is_auxiliary,
+        };
+        Ok(self.derived_graph(id, MAX_ITEM_BYTES, role)?.0)
+    }
+
     // An overlay may use a hidden grid or identity as a direct input.
     // Its parent still needs the full expanded cost, including shared inputs.
     pub(super) fn derived_subtree(
@@ -332,6 +351,11 @@ impl<'a> ImageIndex<'a> {
                         &edge.kind == b"auxl"
                             && (Some(edge.from) == mask || Some(edge.from) == apple)
                     }
+                    Role::Selected { auxiliary } => {
+                        auxiliary
+                            && &edge.kind == b"prem"
+                            && self.auxiliary_images(edge.from).any(|child| child == id)
+                    }
                     Role::Alpha => &edge.kind == b"prem" && edge.from == self.primary_id(),
                 }
             {
@@ -352,7 +376,10 @@ impl<'a> ImageIndex<'a> {
                 node.crop_index = props.crop_index;
                 let item = &node.item;
                 if item.auxiliary_type.is_some()
-                    && !(matches!(role, Role::Alpha | Role::AppleGain) && root == id)
+                    && !(matches!(
+                        role,
+                        Role::Alpha | Role::AppleGain | Role::Selected { auxiliary: true }
+                    ) && root == id)
                 {
                     return Err(Error::Unsupported("auxiliary as derived input"));
                 }
@@ -409,8 +436,12 @@ impl<'a> ImageIndex<'a> {
         }
         let info = self.item(id).ok_or(Error::Missing("derived image input"))?;
         if info.protected
-            || info.is_thumbnail
-            || info.is_auxiliary != matches!(role, Role::Alpha | Role::AppleGain)
+            || (info.is_thumbnail && !matches!(role, Role::Selected { .. }))
+            || info.is_auxiliary
+                != matches!(
+                    role,
+                    Role::Alpha | Role::AppleGain | Role::Selected { auxiliary: true }
+                )
         {
             return Err(Error::Unsupported("derived image role"));
         }

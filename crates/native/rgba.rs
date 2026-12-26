@@ -8,7 +8,7 @@ use heif_core::{ImageIndex, PrimaryItem};
 
 #[path = "item_planes.rs"]
 mod item_planes;
-pub use item_planes::{with_item_planes, with_item_planes_observed};
+pub use item_planes::{decode_tile_canvas, with_item_planes, with_item_planes_observed};
 
 pub(crate) enum OpaqueImage<'a> {
     Coded(PrimaryItem<'a>),

@@ -5,6 +5,28 @@ use super::{Failure, Handle, Output, RGB, RGB8, Settings};
 use crate::decode::output::Native;
 use heif_pixels::{Background, ENCODE_COLOR, Format, PlanarImage, PlaneView};
 
+pub(crate) fn requested(
+    o: &Settings,
+    colorspace: i32,
+    chroma: i32,
+) -> Result<Option<Background>, Failure> {
+    // Packed RGBA preserves the source coverage, even with a background.
+    if let Some(bg) = o
+        .background
+        .filter(|_| !matches!((colorspace, chroma), (RGB, 11 | 13 | 15)))
+    {
+        if colorspace != RGB
+            || !matches!(chroma, RGB8 | 12 | 14)
+            || o.only_preferred
+            || o.profile.is_some_and(|p| p != heif_pixels::ENCODE_COLOR)
+        {
+            return Err(Failure::Conversion);
+        }
+        return Ok(Some(bg));
+    }
+    Ok(None)
+}
+
 pub(super) fn background(
     data: &[u8],
     h: &Handle,
@@ -15,22 +37,7 @@ pub(super) fn background(
 ) -> Result<Output, Failure> {
     let progress = o.progress_observer();
     let render = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, premultiplied| {
-        let mask = mask.ok_or(Failure::Invalid)?;
-        let mut output = Output {
-            colorspace: RGB,
-            chroma,
-            planes: vec![],
-            premultiplied,
-        };
-        // The reference can pack RGB24 straight from planar RGB,
-        // dropping coverage without taking the flattening operator.
-        if chroma == RGB8 && !matches!(view.format(), Format::I420 | Format::I400) {
-            output.packed(&view, None, o)?;
-        } else {
-            let flat = Native::new(flatten(&view, &mask, bg)?);
-            output.packed(&flat.view(), None, o)?;
-        }
-        Ok(output)
+        render(view, mask, premultiplied, chroma, bg, o)
     };
     if h.info.decoder() == "dav1d" {
         heif_avif::with_item_planes_observed(
@@ -51,6 +58,33 @@ pub(super) fn background(
             render,
         )?
     }
+}
+
+pub(crate) fn render(
+    view: PlaneView<'_>,
+    mask: Option<PlaneView<'_>>,
+    premultiplied: bool,
+    chroma: i32,
+    bg: Background,
+    o: &Settings,
+) -> Result<Output, Failure> {
+    let mask = mask.ok_or(Failure::Invalid)?;
+    let mut output = Output {
+        nclx: None,
+        colorspace: RGB,
+        chroma,
+        planes: vec![],
+        premultiplied,
+    };
+    // The reference can pack RGB24 straight from planar RGB,
+    // dropping coverage without taking the flattening operator.
+    if chroma == RGB8 && !matches!(view.format(), Format::I420 | Format::I400) {
+        output.packed(&view, None, o)?;
+    } else {
+        let flat = Native::new(flatten(&view, &mask, bg)?);
+        output.packed(&flat.view(), None, o)?;
+    }
+    Ok(output)
 }
 
 fn flatten(

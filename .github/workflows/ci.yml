@@ -121,7 +121,9 @@ jobs:
           cargo test --locked -p heif-pixels --test scale --test sampling -- --ignored
           cargo test --release --locked -p heif-avif -p heif-heic --features encode --test multi_image --test alpha -- --ignored
       - name: Compare mixed-depth alpha, premultiplication and HEIC/AVIF HDR with libheif
-        run: benchmarks/alpha/check.sh
+        run: |
+          benchmarks/alpha/check.sh
+          python3 benchmarks/c-api/gain_cases.py --rust target/c-api/rust/libheif.so.1 --check
       - name: Check Grid read/write, random tile access and background compositing
         run: |
           bash benchmarks/grid/build.sh

@@ -117,6 +117,17 @@ pub use thumbnail::encode_with_thumbnail;
 pub use unc_encode::encode_uncompressed_yuv;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
+
+/// Apply the parent Grid orientation to one independently decoded tile.
+#[doc(hidden)]
+pub fn orient_tile(
+    image: heif_pixels::PlanarImage,
+    ops: &[heif_core::Orientation],
+    profile: Option<heif_core::Nclx>,
+) -> Result<heif_pixels::PlanarImage, DecodeError> {
+    grid::planar::transform(image, ops, None, 0, profile)
+}
+
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
@@ -164,9 +175,10 @@ pub use rgba::{
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
     decode_planar_with_native_alpha_into_and_threads, decode_region_mask, decode_rgba,
     decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
-    decode_wide_rgba, decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
-    decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
-    with_decoded_alpha_planes_with_threads, with_item_planes, with_item_planes_observed,
+    decode_tile_canvas, decode_wide_rgba, decode_wide_rgba_with_precision,
+    decode_wide_rgba_with_threads, decode_wide_rgba_with_threads_and_precision,
+    with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads, with_item_planes,
+    with_item_planes_observed,
 };
 
 pub use heif_pixels::{

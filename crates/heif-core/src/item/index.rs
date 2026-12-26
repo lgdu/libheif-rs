@@ -296,6 +296,30 @@ impl<'a> ImageIndex<'a> {
         })
     }
 
+    /// Keep each iref box separate, including repeated targets and their order.
+    #[doc(hidden)]
+    pub fn reference_groups(&self, id: u32) -> impl Iterator<Item = ([u8; 4], Vec<u32>)> + '_ {
+        self.groups
+            .iter()
+            .filter(move |g| g.from == id)
+            .map(|g| (g.kind, g.edges().map(|e| e.to).collect()))
+    }
+
+    /// Read a single unprotected item without interpreting its content encoding.
+    #[doc(hidden)]
+    pub fn raw_item_data(&self, id: u32, limit: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
+        if self.item(id).ok_or(Error::Missing("item"))?.protected {
+            return Err(Error::Unsupported("protected item"));
+        }
+        super::read_item_data(
+            self.file,
+            self.meta,
+            id as usize,
+            limit.min(super::MAX_ITEM_BYTES),
+            true,
+        )
+    }
+
     /// All items, including metadata, in ascending item ID order.
     pub fn items(&self) -> &[ItemInfo] {
         &self.items

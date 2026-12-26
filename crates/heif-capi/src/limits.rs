@@ -416,6 +416,16 @@ impl Budget {
         })
     }
 
+    pub(super) fn check_pixels(&self, w: u32, h: u32) -> Result<(), Error> {
+        if exceeds(
+            u64::from(w) * u64::from(h),
+            self.snapshot().max_image_size_pixels,
+        ) {
+            return Err(EXCEEDED);
+        }
+        Ok(())
+    }
+
     pub(super) fn check_area(&self, info: &Info) -> Result<(), Error> {
         let limit = self.snapshot().max_image_size_pixels;
         if exceeds(

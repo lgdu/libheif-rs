@@ -284,7 +284,17 @@ fn item_data<'a>(
     file: &'a [u8],
     meta: &'a [u8],
     id: usize,
+    budget: usize,
+) -> Result<Cow<'a, [u8]>> {
+    read_item_data(file, meta, id, budget, false)
+}
+
+fn read_item_data<'a>(
+    file: &'a [u8],
+    meta: &'a [u8],
+    id: usize,
     mut budget: usize,
+    allow_empty: bool,
 ) -> Result<Cow<'a, [u8]>> {
     let mut result = None;
     visit_locations(meta, |item, location| {
@@ -292,7 +302,19 @@ fn item_data<'a>(
             if result.is_some() {
                 return Err(Error::Invalid("primary location"));
             }
-            result = Some(location.load(file, meta, &mut budget)?);
+            // An explicit empty iloc (e.g. iden) is valid for a raw data
+            // query. Normal image loads still require at least one extent.
+            result = Some(
+                if allow_empty
+                    && location.num == 0
+                    && location.external == 0
+                    && location.method <= 1
+                {
+                    Cow::Borrowed(&file[..0])
+                } else {
+                    location.load(file, meta, &mut budget)?
+                },
+            );
         }
         Ok(())
     })?;

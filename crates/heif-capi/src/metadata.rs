@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Read-only item graph, metadata blocks and their ordered properties.
+//! Item IDs identify entries in iinf. Property IDs index the item's own
+//! associations in file order (one-based), not the global ipco table.
+
+use heif_core::{BoxView, ImageIndex};
+
+/// A borrowed view valid while the corresponding input remains live.
+pub(crate) fn properties(data: &[u8], id: u32) -> Vec<BoxView<'_>> {
+    ImageIndex::parse(data)
+        .and_then(|index| index.associated_properties(id))
+        .unwrap_or_default()
+}
+
+#[repr(C)]
+pub(crate) struct UserDescription {
+    pub(crate) version: i32,
+    pub(crate) lang: *const std::ffi::c_char,
+    pub(crate) name: *const std::ffi::c_char,
+    pub(crate) description: *const std::ffi::c_char,
+    pub(crate) tags: *const std::ffi::c_char,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct ClockInfo {
+    pub(crate) version: u8,
+    pub(crate) time_uncertainty: u64,
+    pub(crate) clock_resolution: u32,
+    pub(crate) clock_drift_rate: i32,
+    pub(crate) clock_type: u8,
+}
+
+impl Default for ClockInfo {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            time_uncertainty: u64::MAX,
+            clock_resolution: 0,
+            clock_drift_rate: i32::MAX,
+            clock_type: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Timestamp {
+    pub(crate) version: u8,
+    pub(crate) tai_timestamp: u64,
+    pub(crate) synchronization_state: u8,
+    pub(crate) timestamp_generation_failure: u8,
+    pub(crate) timestamp_is_modified: u8,
+}
+
+impl Default for Timestamp {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            tai_timestamp: 0,
+            synchronization_state: 0,
+            timestamp_generation_failure: 0,
+            timestamp_is_modified: 0,
+        }
+    }
+}
+
+mod blocks;
+mod items;
+mod property;
+mod tai;
+
+use crate::{
+    Error, Failure, NULL,
+    context::{Context, Handle},
+    error, guarded,
+};
+use heif_core::{Boxes, ItemInfo};
+use std::ffi::{CStr, c_char};
+use std::ptr;
+
+const NOT_FOUND: Error = error(2, 116, c"No properties assigned to item");
+const INVALID_PROPERTY: Error = error(5, 2007, c"Invalid property");
+const COMPRESSION: Error = error(3, 3005, c"Unsupported header compression method");
+
+/// Names remain arbitrary bytes. ISO BMFF strings are not guaranteed to be UTF-8.
+#[derive(Default)]
+struct Names<'a> {
+    name: &'a [u8],
+    mime: &'a [u8],
+    encoding: &'a [u8],
+    uri: &'a [u8],
+}
+
+fn field<'a>(data: &mut &'a [u8]) -> &'a [u8] {
+    // Match BitstreamRange::read_string: an absent trailing field is empty,
+    // and the last byte of a box is treated as its implicit terminator.
+    let n = data
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(data.len().saturating_sub(1));
+    let (value, rest) = data.split_at(n);
+    *data = rest.get(1..).unwrap_or_default();
+    value
+}
+
+impl<'a> Names<'a> {
+    fn read(data: &'a [u8], item: &ItemInfo) -> Option<Self> {
+        let find = |data: &'a [u8], kind| {
+            Boxes::new(data)
+                .flatten()
+                .find(|b| b.kind == kind)
+                .map(|b| b.payload)
+        };
+        let meta = find(data, *b"meta")?.get(4..)?;
+        let table = find(meta, *b"iinf")?;
+        let skip = if table.first() == Some(&0) { 6 } else { 8 };
+        for entry in Boxes::new(table.get(skip..)?) {
+            let b = entry.ok()?.payload;
+            let (id, start) = match b.first()? {
+                2 => (u16::from_be_bytes(b.get(4..6)?.try_into().ok()?) as u32, 12),
+                3 => (u32::from_be_bytes(b.get(4..8)?.try_into().ok()?), 14),
+                _ => continue,
+            };
+            if id != item.id {
+                continue;
+            }
+            let mut fields = b.get(start..)?;
+            let mut names = Self {
+                name: field(&mut fields),
+                ..Self::default()
+            };
+            match &item.kind {
+                b"mime" => {
+                    names.mime = field(&mut fields);
+                    names.encoding = field(&mut fields);
+                }
+                b"uri " => names.uri = field(&mut fields),
+                _ => (),
+            }
+            return Some(names);
+        }
+        None
+    }
+}
+
+fn compression(data: &[u8], item: &ItemInfo) -> Result<u32, Error> {
+    if item.protected {
+        return Err(crate::UNSUPPORTED);
+    }
+    if &item.kind != b"mime" {
+        return Ok(0);
+    }
+    let names = Names::read(data, item).ok_or(Failure::Invalid)?;
+    Ok(match names.encoding {
+        b"" | b"identity" => 0,
+        b"compress_zlib" => 4,
+        b"deflate" => 3,
+        b"br" => 5,
+        _ => 2,
+    })
+}
+
+fn index(ctx: &Context) -> Result<ImageIndex<'_>, Error> {
+    Ok(ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?)
+}
+
+// SAFETY contract: when supplied, out holds room for count IDs. Optional
+// null count queries are handled by the caller, as not all APIs permit them.
+unsafe fn write_ids(out: *mut u32, count: i32, ids: impl Iterator<Item = u32>) -> i32 {
+    if out.is_null() || count <= 0 {
+        return 0;
+    }
+    let mut written = 0;
+    for id in ids.take(count as usize) {
+        // SAFETY: the caller provides count writable elements.
+        unsafe {
+            out.add(written).write(id);
+        }
+        written += 1;
+    }
+    written as i32
+}
+
+impl Default for UserDescription {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            lang: ptr::null(),
+            name: ptr::null(),
+            description: ptr::null(),
+            tags: ptr::null(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn item_strings_keep_arbitrary_bytes_and_missing_encoding() {
+        let mut names: &[u8] = b"na\xffme\0image/svg+xml\0";
+        assert_eq!(field(&mut names), b"na\xffme");
+        assert_eq!(field(&mut names), b"image/svg+xml");
+        assert!(field(&mut names).is_empty());
+    }
+
+    #[test]
+    fn negative_and_short_list_capacities() {
+        let mut ids = [u32::MAX; 2];
+        // SAFETY: both list lengths fit (negative length writes zero).
+        unsafe {
+            assert_eq!(write_ids(ids.as_mut_ptr(), -1, 1..=3), 0);
+            assert_eq!(write_ids(ids.as_mut_ptr(), 1, 7..=12), 1);
+        }
+        assert_eq!(ids, [7, u32::MAX]);
+    }
+}

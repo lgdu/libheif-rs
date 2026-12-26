@@ -70,7 +70,10 @@ fn visit<T>(
     let process = !options.ignore_transformations;
     let primary = id == index.primary_id();
     let nested = primary && (index.is_nested_derived(id) || index.has_derived_alpha());
-    let graph = nested || &kind == b"iovl" || !primary && matches!(&kind, b"grid" | b"iden");
+    let flat_grid =
+        !primary && observer.is_some() && &kind == b"grid" && !index.is_nested_derived(id);
+    let graph = !flat_grid
+        && (nested || &kind == b"iovl" || !primary && matches!(&kind, b"grid" | b"iden"));
     if graph
         && (options.autocorrect || (options.strict && observed.is_none()) || progress.is_some())
     {
@@ -86,17 +89,23 @@ fn visit<T>(
             DerivedDecoder::from_graph(graph, process)?.run_observed(threads, None, observed)
         };
         (decode(color)?, alpha.map(decode).transpose()?, prem)
-    } else if primary
-        && (&kind == b"grid"
-            || index
-                .alpha_image_id(id)
-                .map_err(Container)?
-                .is_some_and(|a| index.item(a).is_some_and(|i| &i.kind == b"grid")))
+    } else if flat_grid
+        || primary
+            && (&kind == b"grid"
+                || index
+                    .alpha_image_id(id)
+                    .map_err(Container)?
+                    .is_some_and(|a| index.item(a).is_some_and(|i| &i.kind == b"grid")))
     {
-        grid_pair(&index, threads, options, progress, observed)?
+        grid_pair(&index, id, threads, options, progress, observed)?
     } else if matches!(&kind, b"grid" | b"iden") {
-        let image =
-            DerivedDecoder::for_item(data, id, process)?.run_observed(threads, None, observed)?;
+        let graph = if observer.is_some() {
+            index.selected_derived_image(id)
+        } else {
+            index.derived_image(id)
+        };
+        let image = DerivedDecoder::from_graph(graph.map_err(Container)?, process)?
+            .run_observed(threads, None, observed)?;
         (image, None, false)
     } else {
         if process && !options.autocorrect && !options.strict {
@@ -202,13 +211,35 @@ fn decode_child(
 
 fn grid_pair(
     index: &ImageIndex<'_>,
+    id: u32,
     threads: u32,
     options: ItemPlaneOptions,
     mut progress: Observer<'_>,
     observed: Option<Observed<'_>>,
 ) -> Result<(PlanarImage, Option<PlanarImage>, bool)> {
     let process = !options.ignore_transformations;
-    let mut grid = index.iso_primary_grid().map_err(Container)?;
+    let mut grid = index.selected_grid(id).map_err(Container)?;
+    // A standalone AVIF alpha Grid may reference exactly the same colour
+    // tiles as its master. Its single pixi channel describes coverage, not
+    // the coded plane count. Preserve the decoded colour on direct access.
+    #[cfg(heif_av1)]
+    if id != index.primary_id()
+        && grid.pixel_depths.is_some_and(|p| p.len() == 1)
+        && index
+            .item(index.primary_id())
+            .is_some_and(|i| &i.kind == b"grid")
+        && index
+            .alpha_image_id(index.primary_id())
+            .map_err(Container)?
+            == Some(id)
+        && index
+            .references()
+            .filter(|r| r.from == index.primary_id() && &r.kind == b"dimg")
+            .map(|r| r.to)
+            .eq(grid.tiles.iter().map(|t| t.id))
+    {
+        crate::avif_alpha::shared_tiles(&index.grid().map_err(Container)?, &mut grid)?;
+    }
     if !process {
         // A Grid still places tiles at multiples of the tile handle's
         // *display* dimensions. Suppress the parent's transforms but
@@ -241,32 +272,7 @@ fn grid_pair(
         } else {
             Progress::Serial(None)
         };
-        let (w, h) = grid.tile_dimensions().map_err(Container)?;
-        planar::assemble_with_progress(grid, threads, None, observer, |i, _| {
-            if !options.autocorrect && !options.strict && process {
-                return planar::child(grid, i, None);
-            }
-            let (ops, crop) = if process {
-                (grid.tile_orientation(i), grid.tile_crop_index(i))
-            } else {
-                (&[][..], 0)
-            };
-            let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
-            if process || (image.width, image.height) == (w, h) {
-                return Ok(image);
-            }
-            // Drop only trailing padding that would overlap the next
-            // tile. Never use an untransformed tile to fill a larger slot.
-            let right = image
-                .width
-                .checked_sub(w)
-                .ok_or(Invalid("raw tile width"))?;
-            let bottom = image
-                .height
-                .checked_sub(h)
-                .ok_or(Invalid("raw tile height"))?;
-            Ok(image.crop(0, right, 0, bottom)?)
-        })
+        render_grid(grid, threads, options, observer)
     };
     let color = render(&grid)?;
     let alpha = if let Some((a, shared)) = mask {
@@ -277,5 +283,96 @@ fn grid_pair(
     } else {
         None
     };
-    Ok((color, alpha, alpha_grid::premultiplied(index)))
+    Ok((
+        color,
+        alpha,
+        id == index.primary_id() && alpha_grid::premultiplied(index),
+    ))
+}
+
+fn render_grid(
+    grid: &Grid<'_>,
+    threads: u32,
+    options: ItemPlaneOptions,
+    observer: Progress<'_>,
+) -> Result<PlanarImage> {
+    let process = !options.ignore_transformations;
+    let (w, h) = grid.tile_dimensions().map_err(Container)?;
+    planar::assemble_with_progress(grid, threads, None, observer, |i, _| {
+        if !options.autocorrect && !options.strict && process {
+            return planar::child(grid, i, None);
+        }
+        let (ops, crop) = if process {
+            (grid.tile_orientation(i), grid.tile_crop_index(i))
+        } else {
+            (&[][..], 0)
+        };
+        let image = decode_child(&grid.tiles[i], 1, ops, crop, options, None)?;
+        if process || (image.width, image.height) == (w, h) {
+            return Ok(image);
+        }
+        // Drop only trailing padding that would overlap the next
+        // tile. Never use an untransformed tile to fill a larger slot.
+        let right = image
+            .width
+            .checked_sub(w)
+            .ok_or(Invalid("raw tile width"))?;
+        let bottom = image
+            .height
+            .checked_sub(h)
+            .ok_or(Invalid("raw tile height"))?;
+        Ok(image.crop(0, right, 0, bottom)?)
+    })
+}
+
+/// Decode the stored extent of one item without attaching its auxiliary.
+/// A tile spanning an entire grid skips the *root* aperture, but the child
+/// transforms still determine how adjacent cells align. The C caller applies
+/// rotation and mirror separately to color and coverage before joining them.
+#[doc(hidden)]
+pub fn decode_tile_canvas(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    options: ItemPlaneOptions,
+    observer: &dyn GridProgress,
+) -> Result<PlanarImage> {
+    let index = alpha_index(data, threads)?;
+    let kind = index.item(id).ok_or(Invalid("image item"))?.kind;
+    if &kind == b"grid" {
+        let mut grid = index.selected_grid(id).map_err(Container)?;
+        if grid.has_alpha && index.alpha_image_id(id).map_err(Container)?.is_none() {
+            return Err(Unsupported("per-tile coverage in independent canvas"));
+        }
+        grid.has_alpha = false;
+        grid.orientation.clear();
+        grid.clean_aperture = None;
+        grid.crop_index = 0;
+        let progress = if observer.has_progress() {
+            Progress::Shared(Observed {
+                events: observer,
+                workers: observer.workers().min(64),
+                options,
+            })
+        } else {
+            Progress::Serial(None)
+        };
+        return render_grid(&grid, threads, options, progress);
+    }
+    let expected = if cfg!(heif_av1) { b"av01" } else { b"hvc1" };
+    if &kind != expected {
+        return Err(Unsupported("tile canvas codec"));
+    }
+    let item = index.resolve(id).map_err(Container)?;
+    decode_child(
+        &item,
+        threads,
+        &[],
+        0,
+        ItemPlaneOptions {
+            ignore_transformations: true,
+            ..options
+        },
+        (id == index.primary_id()).then_some(observer),
+    )
 }

@@ -332,13 +332,22 @@ impl Stream {
     pub(super) fn load(&self, id: u32, limit: u64) -> Result<Vec<u8>> {
         let index = ImageIndex::parse(&self.metadata).map_err(Failure::from)?;
         let selected = selected_inputs(&index, id)?;
+        self.load_matching(|item| selected.contains(&item), limit)
+    }
+
+    // Item and metadata queries do not need unrelated auxiliary bitstreams.
+    pub(super) fn load_item(&self, id: u32, limit: u64) -> Result<Vec<u8>> {
+        self.load_matching(|item| item == id, limit)
+    }
+
+    fn load_matching(&self, selected: impl Fn(u32) -> bool, limit: u64) -> Result<Vec<u8>> {
         let mut output = Vec::new();
         output
             .try_reserve_exact(self.metadata.len())
             .map_err(|_| ALLOCATION)?;
         output.extend_from_slice(&self.metadata);
         let mut source = self.source.lock().map_err(|_| BAD_STREAM)?;
-        let extents = self.pending.iter().filter(|s| selected.contains(&s.id));
+        let extents = self.pending.iter().filter(|s| selected(s.id));
         source.materialize(&mut output, self.mdat, extents, limit)?;
         Ok(output)
     }
@@ -422,7 +431,7 @@ fn extents(bytes: &[u8]) -> Result<(Vec<Extent>, Vec<Extent>)> {
             if method != 0 {
                 return Ok(());
             }
-            let Some(item) = index.item(id).filter(|i| i.is_image) else {
+            let Some(item) = index.item(id).filter(|i| !i.protected) else {
                 return Ok(());
             };
             if offset.is_empty() && base.is_empty() {

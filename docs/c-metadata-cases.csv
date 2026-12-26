@@ -1,0 +1,7 @@
+source,fixture,items,item_fnv64,properties,property_fnv64,metadata,metadata_fnv64
+clap_cropped.heic,linked,6,da52060aa6e1d5eb,5,73b139cd9ae8a65b,4,100bc128d3d68c4e
+clap_cropped.heic,compressed,5,75d1c39b24ea4b28,5,d019ed00d8a88a1f,4,8fd5b88a996318bb
+clap_cropped.heic,annotations,1,355d858063aaa5df,12,22816d7df71a2d5d,0,de9fa0da6fc22a85
+clap_cropped_irot_imir.avif,linked,6,8ff25f414e63c9cd,7,4fdd2afcdd0f775b,4,100bc128d3d68c4e
+clap_cropped_irot_imir.avif,compressed,5,196b61925860af92,7,ebc0c02e1085bb1f,4,8fd5b88a996318bb
+clap_cropped_irot_imir.avif,annotations,1,bcf21710ebe67fd9,14,e5a92fa5bc9da351,0,de9fa0da6fc22a85

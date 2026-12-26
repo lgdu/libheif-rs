@@ -1,6 +1,6 @@
-# P12.0–3　libheif C ABI 与只读解码
+# P12.0–4　libheif C ABI 与只读解码
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**编译、链接一次 C 程序，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **68 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。依赖其余 398 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **155 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。依赖其余 311 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
@@ -39,12 +39,12 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 68 | 67 个函数和只读数据 `heif_error_success`。八份 C 程序合计直接引用全部 68 项 |
-| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 9 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result` 与 `heif_security_limits` 的大小、对齐和 80 个字段的偏移、大小与对齐 |
+| [Rust 导出](c-abi-rust.csv) | 155 | 154 个函数和只读数据 `heif_error_success`。11 份 C 程序和 1 份 C++ 程序合计直接引用全部 155 项 |
+| [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 18 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。核对大小、对齐和 136 个字段的偏移、大小与对齐 |
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 31 项标为已实现并验证，37 项标为部分实现。后者包括两种解码器的发现与初始化、图像输入、属性和像素输出。默认插件目录、动态注册、写入、序列播放和 writer 尚未接入。
+[公开接口矩阵](compatibility/api.csv)将 46 项标为已实现并验证，109 项标为部分实现。后者包括两种解码器的发现与初始化、图像输入、属性和像素输出。默认插件目录、动态注册、写入、序列播放和 writer 尚未接入。
 
 ## P12.1　所有权和行为
 
@@ -52,7 +52,7 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 - 文件输入读入本库所有的缓冲区。`heif_context_read_from_memory` 复制输入。`heif_context_read_from_memory_without_copy` 借用调用方内存，必须保持可读且不可修改，直到上下文和最后一个引用该输入的句柄都已释放。解码后的图像独立持有像素。
 - 使用 `heif_colorspace_RGB` 和 `heif_chroma_interleaved_RGB` 或 `heif_chroma_interleaved_RGBA`。读取 `heif_channel_interleaved`，每行按返回的 stride 前进。只读指针随 `heif_image_release` 失效。比较可见行的 SHA-256，不比较行尾填充。
 - [契约程序](../benchmarks/c-api/contract.c)验证嵌套初始化、两张可见图片的枚举、非主图解码、无 Alpha 输入扩展为 RGBA、缺失通道与 9 条错误路径。[对照记录](c-contract.csv)包含 144 组版本 0–11 的选项复制。覆盖每个声明字段，复制指针本身，保留目标版本。
-- `heif_context_get_image_handle` 只接受已支持的可见图像。输入错误可能在读取阶段提前报告。普通错误使用静态 C 字符串，警告消息由图像持有，调用方均无需释放。跨库对照以失败阶段、主码、子码为准。
+- `heif_context_get_image_handle` 按 ID 访问已支持的可见图和隐藏图像项。顶层列表仍排除隐藏项与关联子图。输入错误可能在读取阶段提前报告。普通错误使用静态 C 字符串，警告消息由图像持有，调用方均无需释放。跨库对照以失败阶段、主码、子码为准。
 
 ## P12.1　交错 8 位基线
 
@@ -162,6 +162,44 @@ done
 - [18 组警告](c-warnings.csv)核对原版的数量查询、分页、顺序和消息摘要。插件追加时按主码和子码生成消息，忽略外部消息指针。图像内追加的警告不会转移到另一张输出，容器与码流的色彩冲突则随同一文档内该图像的重复解码累积。仅部分错误码的文本已对齐。
 - [180 组进度对照](c-progress.csv)覆盖 HEIC、AVIF、嵌套 Grid、iden 和独立 Alpha。54 组正常，102 组返回取消 12/0，24 组在宽松模式下跳过已取消子项，输出带 12/0 警告。串行逐事件核对，启用线程时核对事件及次数、工作线程进度更新数和输出摘要，不限定线程间顺序。回调及用户数据应可被并发调用。任意损坏子图的恢复仍需单独对照。
 
+## P12.4　图像关系、色彩与元数据读取
+
+在 Linux x86-64 上，将三份新增的 C11 客户端和一份 C++17 客户端分别与 libheif 1.23.7 链接一次。每次对照启动两个独立进程，以 `LD_BIND_NOW=1` 切换动态库，核对实际装载文件的设备号与 inode。C++ 客户端直接包含上游 `heif_cxx.h`。它通过 Reader 打开文件，先释放 Context，再访问主图、缩略图与元数据，释放句柄后读取像素。用原版的内联包装类验证 [C++ 消费端兼容性](compatibility/cpp.csv)，没有单独导出 C++ 类符号。
+
+| 客户端 | 比较内容 | 专项样本 |
+|---|---|---|
+| [relations.c](../benchmarks/c-api/relations.c) | 缩略图、辅助图、四组过滤位、深度表示和释放。Grid 核对原始和显示坐标、偏移、图块 ID、边界错误与 RGBA8 | [24 组](c-relation-cases.csv)含多缩略图、Apple 增益图、Alpha、四种深度模型、旋转、镜像、裁剪、独立透明图和背景合成 |
+| [profiles.c](../benchmarks/c-api/profiles.c) | 分开读取句柄与解码图的 ICC 字节、NCLX 码值及色原坐标、像素宽高比、CLLI、MDCV、AMVE 和 NDWT | [94 组](c-profile-cases.csv)含 prof/rICC 与 NCLX 共存、12 种色原、保留值、透传、显式 BT.2020 和交错 RGB |
+| [metadata.c](../benchmarks/c-api/metadata.c) | 逐项读取名称、类型、隐藏标志、引用组、内容、属性和变换顺序。按 cdsc 枚举元数据并核对筛选、类型、大小与内容 | [6 组](c-metadata-cases.csv)含 Exif、XMP、URI、MIME、宽 ID、多段 idat、UUID、描述、语言与 TAI 时钟和时间戳 |
+| [consumer.cc](../benchmarks/c-api/consumer.cc) | 上游 C++ 选图、异常、缩略图、配置、元数据、主图 RGB8 和增益图。关联查询借助原版 C 入口 | [72 组 ISO 双图](c-gain-cases.csv)覆盖 HEIC 与 AVIF、SDR/PQ/HLG、8/10/12 位 Alpha、预乘与非预乘、单通道与三通道增益 |
+
+196 组受控输入逐组对照，图块程序在每个库另核对 148 次解码和 64 次背景处理。
+
+**增益图访问方式。** 上游 466 个公开符号中没有独立的增益图合成接口。ISO 21496-1 通过 `heif_context_get_list_of_item_IDs` 查找 `tmap`，检查其 `dimg` 的两个有序目标。第一个关联底图，第二个关联增益图。读取 `tmap` 参数原始字节，再按 ID 取得两张图并分别解码。Apple 增益图按 `auxl` 和 `urn:com:apple:photo:2020:aux:hdrgainmap` 选取。静图集覆盖 15 个 ISO 文件，Apple 路径用受控样本验证。自动选择 HDR 呈现、解释增益参数并合成仍使用 Rust 原生接口。
+
+### 公开样本对照
+
+[逐文件记录](c-catalog.csv)覆盖同一份清单。`read` 是 C 入口的容器读取状态，`native` 为原生平面解码，`cpp` 为 C++ 主图 RGB8 解码。`exact` 需要两端主图成功且所有客户端输出相同。每侧 SHA-256 覆盖各客户端的观察记录，记录内含可见像素和载荷的 FNV-1a 摘要。P12.1 和 P12.2 另按可见行直接计算 SHA-256。
+
+| 集合 | 双方可枚举 | 主图成功且记录一致 | 双方拒读 | 仅 Rust 成功 | 仅原版成功 |
+|---|---:|---:|---:|---:|---:|
+| HEIC 清单 106 份 | 103 | 103 | 3 | 0 | 0 |
+| AVIF 清单 251 份 | 250 | 247 | 3 | 1 | 0 |
+| 总计 | 353 | 350 | 6 | 1 | 0 |
+
+在双方可枚举的 353 份输入上逐项比较了 1,011 个项目、3,807 次属性关联和 80 个元数据块。10 份含 11 张缩略图，52 份有辅助图，2 份有深度图，22 份返回多图块布局。主图句柄报告 286 个 NCLX、5 个 ICC 和 62 个无配置。文件可同时属于多个类别。部分子图本身会触发错误，相同拒绝计为相同行为。
+
+- `broken-truncated.heic` 在普通输入中由 Rust 更早报 2/100。原版可先取句柄，解码才失败。回调流入口两端均在解码时报告。
+- `truncated_elementary_stream.avif` 双方均拒读，原版报 6/1000，Rust 报 4/0。其余四份拒读记录一致，含仅有动画轨、没有主图的样本。
+- `quebec_3layer_op2.avif` 可由 Rust 解码，固定原版构建报 6/1000，缺少双边像素对照。
+
+### 使用边界
+
+- `heif_image_handle_get_context` 返回需要单独释放的上下文，共享当前文档和限额。在一个上下文中重新打开文件不会替换另一上下文已有的文档。无复制输入及 reader 的寿命必须覆盖这些对象。
+- 句柄借出的名称、MIME 和 URI 字符串由文档持有。独立分配的辅助类型、色彩配置、项目内容、引用数组、深度表示与属性对象按原版各自的释放接口归还。图块、缩略图与辅助图需要单独释放。
+- 只读层仍限已支持的 HEIC/AVIF 静图和封面。受保护项、外部数据引用、可选压缩元数据的解压、任意嵌套和多维图块组合、全部 C++ 类与写入均未覆盖。压缩 MIME 可走原始载荷接口。嵌套 Grid 与独立 Alpha 合并成一块时，带进度回调的组合仍有限制。原版附带的额外测试文件中，部分带大尺寸 `ispe` 和裁剪的输入会提前拒读，`simple_osm_tile_alpha.avif` 未支持。这些文件未计入 357 份清单。
+
+
 ## 复跑全部样本
 
 先按 [HEIC 公开样本说明](heic-public.zh-CN.md)和 [AVIF 官方样本说明](../benchmarks/avif-gain/README.md)准备本地缓存。默认路径为 `target/heic-public/data` 和 `target/avif-iso/official`。也可用 `--heic` 和 `--avif` 指定路径。输入逐份校验清单摘要，仓库只保留结果。
@@ -169,6 +207,8 @@ done
 ```sh
 cargo build --manifest-path benchmarks/alpha/Cargo.toml --locked \
     --bin gain-alpha --target-dir target/alpha-oracle
+python3 benchmarks/c-api/catalog.py --rust target/c-api/rust/libheif.so.1 --jobs 2 --check
+python3 benchmarks/c-api/gain_cases.py --rust target/c-api/rust/libheif.so.1 --check
 bash benchmarks/c-api/client.sh --rust target/c-api/rust/libheif.so.1 \
     --gain-alpha target/alpha-oracle/debug/gain-alpha --check
 bash benchmarks/c-api/client.sh --planes --rust target/c-api/rust/libheif.so.1 \
@@ -184,4 +224,4 @@ python3 benchmarks/c-api/background.py --rust target/c-api/rust/libheif.so.1 \
 
 `--planes` 将逐请求的两侧布局与各平面摘要写入 `target/c-api/c-planes-details.csv`。全量验收核对每份输入的九种结果及综合摘要。可加 `--resume` 复用客户端、动态库、输入及请求全部匹配的本地记录。切换外部解码器版本应使用新的工作目录。
 
-GitHub CI 使用原版示例跑 ABI、契约、两种内存输入、两图多输出和 92 组非 Grid 选项，并核对 reader、资源限制、警告和合成 Grid 回调。完整 357 份及 36 份合成图由上述命令复跑。Rust 原生接口的 [HEIC](heic-public.csv) 与 [AVIF](avif-official.csv) 回归沿用各自格式、位深与动画口径，和 C 客户端单独验收。后续见[开发路线图](roadmap.zh-CN.md)。
+GitHub CI 另运行上述四组受控样本。使用原版示例跑 ABI、契约、两种内存输入、两图多输出和 92 组非 Grid 选项，并核对 reader、资源限制、警告和合成 Grid 回调。完整 357 份及 36 份合成图由上述命令复跑。Rust 原生接口的 [HEIC](heic-public.csv) 与 [AVIF](avif-official.csv) 回归沿用各自格式、位深与动画口径，和 C 客户端单独验收。后续见[开发路线图](roadmap.zh-CN.md)。

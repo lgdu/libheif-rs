@@ -8,10 +8,11 @@ use super::{
     warnings::History,
 };
 use std::borrow::Cow;
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::collections::BTreeSet;
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
@@ -43,10 +44,13 @@ struct Document {
     input: Input,
     limits: Arc<Budget>,
     history: Box<[History]>,
+    // Visible IDs are a strict subset of the images reachable by item ID.
+    images: Vec<u32>,
+    strings: Mutex<BTreeSet<CString>>,
     primary: Info,
     ids: Vec<u32>,
     // libheif caches the selected decoder per image, even across multiple
-    // handles. A fresh document gets its own bindings. No C strings persist.
+    // handles. A fresh document gets its own bindings and string storage.
     bound: Box<[AtomicBool]>,
     threads: AtomicI32,
 }
@@ -57,18 +61,101 @@ pub(super) struct Context {
     threads: c_int,
 }
 
+impl Document {
+    fn handle(self: &Arc<Self>, id: u32) -> Result<Handle, Error> {
+        let slot = self
+            .images
+            .binary_search(&id)
+            .map_err(|_| Failure::NoItem)?;
+        let info = if id == self.primary.id {
+            self.primary.clone()
+        } else {
+            decode::inspect_id(self.input.bytes(), id)?
+        };
+        Ok(Handle {
+            doc: Arc::clone(self),
+            slot,
+            info,
+            profile_cache: Default::default(),
+        })
+    }
+
+    fn item_data(&self, id: u32) -> Result<Vec<u8>, Error> {
+        let limit = self.limits.input_limit();
+        let data = match &self.input {
+            Input::Stream(s) => Cow::Owned(s.load_item(id, limit as u64)?),
+            input => Cow::Borrowed(input.bytes()),
+        };
+        let index = decode::parse_index(&data)?;
+        let payload = index.raw_item_data(id, limit).map_err(|err| match err {
+            heif_core::ItemError::Missing("primary item data") => {
+                super::error(2, 117, c"Missing item data")
+            }
+            heif_core::ItemError::Missing("item") => Failure::NoItem.into(),
+            _ => Failure::from(err).into(),
+        })?;
+        match payload {
+            Cow::Owned(v) => Ok(v),
+            Cow::Borrowed(bytes) => {
+                let mut copy = Vec::new();
+                copy.try_reserve_exact(bytes.len())
+                    .map_err(|_| ALLOCATION)?;
+                copy.extend_from_slice(bytes);
+                Ok(copy)
+            }
+        }
+    }
+
+    // CString owns its allocation. The pointers survive tree rebalancing and
+    // stay valid while any handle or context retains this document.
+    fn string(&self, bytes: &[u8]) -> *const c_char {
+        let Ok(value) = CString::new(bytes) else {
+            return ptr::null();
+        };
+        let Ok(mut strings) = self.strings.lock() else {
+            return ptr::null();
+        };
+        if let Some(stored) = strings.get(&value) {
+            return stored.as_ptr();
+        }
+        let ptr = value.as_ptr();
+        strings.insert(value);
+        ptr
+    }
+}
+
 impl Context {
+    pub fn bytes(&self) -> &[u8] {
+        self.doc.as_ref().map_or(&[], |d| d.input.bytes())
+    }
+
+    pub fn string(&self, bytes: &[u8]) -> *const c_char {
+        self.doc.as_ref().map_or(ptr::null(), |d| d.string(bytes))
+    }
+
+    pub fn item_data(&self, id: u32) -> Result<Vec<u8>, Error> {
+        self.doc.as_ref().ok_or(Failure::NoItem)?.item_data(id)
+    }
+
+    fn threads(&self) -> c_int {
+        self.doc
+            .as_ref()
+            .map_or(self.threads, |d| d.threads.load(Ordering::Relaxed))
+    }
+
     fn read(&mut self, input: Input) -> Result<(), Error> {
         self.limits.check_input(input.bytes())?;
-        let (primary, ids) = decode::inspect(input.bytes())?;
+        let (primary, ids, images) = decode::inspect(input.bytes())?;
         self.doc = Some(Arc::new(Document {
             input,
             limits: Arc::clone(&self.limits),
-            history: ids.iter().map(|_| History::default()).collect(),
+            history: images.iter().map(|_| History::default()).collect(),
             primary,
-            bound: ids.iter().map(|_| AtomicBool::new(false)).collect(),
+            bound: images.iter().map(|_| AtomicBool::new(false)).collect(),
+            strings: Mutex::default(),
             ids,
-            threads: AtomicI32::new(self.threads),
+            images,
+            threads: AtomicI32::new(self.threads()),
         }));
         Ok(())
     }
@@ -78,9 +165,27 @@ pub(super) struct Handle {
     doc: Arc<Document>,
     slot: usize,
     pub info: Info,
+    pub(crate) profile_cache:
+        std::sync::OnceLock<crate::profiles::Profiles<std::ops::Range<usize>>>,
 }
 
 impl Handle {
+    pub fn bytes(&self) -> &[u8] {
+        self.doc.input.bytes()
+    }
+
+    pub fn related(&self, id: u32) -> Result<Self, Error> {
+        self.doc.handle(id)
+    }
+
+    pub fn string(&self, bytes: &[u8]) -> *const c_char {
+        self.doc.string(bytes)
+    }
+
+    pub fn item_data(&self, id: u32) -> Result<Vec<u8>, Error> {
+        self.doc.item_data(id)
+    }
+
     pub fn decoder_bound(&self) -> bool {
         self.doc.bound[self.slot].load(Ordering::Relaxed)
     }
@@ -177,7 +282,7 @@ unsafe extern "C" fn heif_context_set_max_decoding_threads(ctx: *mut Context, n:
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_context_get_max_decoding_threads(ctx: *const Context) -> c_int {
     // SAFETY: a non-null context must be live throughout the call.
-    unsafe { ctx.as_ref() }.map_or(DEFAULT_THREADS, |c| c.threads)
+    unsafe { ctx.as_ref() }.map_or(DEFAULT_THREADS, Context::threads)
 }
 
 #[unsafe(no_mangle)]
@@ -337,19 +442,7 @@ unsafe fn acquire(ctx: *mut Context, id: Option<u32>, out: *mut *mut Handle) -> 
         } else {
             Failure::NoPrimary
         })?;
-        let info = match id {
-            Some(id) if id != doc.primary.id => decode::inspect_id(doc.input.bytes(), id)?,
-            _ => doc.primary.clone(),
-        };
-        let handle = Box::new(Handle {
-            slot: doc
-                .ids
-                .iter()
-                .position(|&id| id == info.id)
-                .ok_or(Failure::NoItem)?,
-            doc: Arc::clone(doc),
-            info,
-        });
+        let handle = Box::new(doc.handle(id.unwrap_or(doc.primary.id))?);
         // SAFETY: publish the initialized handle only on success.
         unsafe { out.write(Box::into_raw(handle)) };
         Ok(())
@@ -376,6 +469,19 @@ unsafe extern "C" fn heif_context_get_primary_image_handle(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn heif_image_handle_get_context(handle: *const Handle) -> *mut Context {
+    // SAFETY: the caller keeps the handle live until we clone its document.
+    let Some(h) = (unsafe { handle.as_ref() }) else {
+        return ptr::null_mut();
+    };
+    Box::into_raw(Box::new(Context {
+        doc: Some(Arc::clone(&h.doc)),
+        limits: Arc::clone(h.limits()),
+        threads: h.doc.threads.load(Ordering::Relaxed),
+    }))
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_handle_release(handle: *const Handle) {
     if !handle.is_null() {
         // SAFETY: release a handle from acquire exactly once.
@@ -399,24 +505,45 @@ query!(
     h,
     i32::from(h.info.id == h.doc.primary.id)
 );
-query!(heif_image_handle_get_width, c_int, h, h.info.width as c_int);
+query!(
+    heif_image_handle_get_width,
+    c_int,
+    h,
+    if h.info.inherited_size {
+        0
+    } else {
+        h.info.width as c_int
+    }
+);
 query!(
     heif_image_handle_get_height,
     c_int,
     h,
-    h.info.height as c_int
+    if h.info.inherited_size {
+        0
+    } else {
+        h.info.height as c_int
+    }
 );
 query!(
     heif_image_handle_get_ispe_width,
     c_int,
     h,
-    h.info.ispe_width as c_int
+    if h.info.inherited_size {
+        0
+    } else {
+        h.info.ispe_width as c_int
+    }
 );
 query!(
     heif_image_handle_get_ispe_height,
     c_int,
     h,
-    h.info.ispe_height as c_int
+    if h.info.inherited_size {
+        0
+    } else {
+        h.info.ispe_height as c_int
+    }
 );
 query!(
     heif_image_handle_has_alpha_channel,

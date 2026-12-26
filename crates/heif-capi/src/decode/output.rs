@@ -15,6 +15,7 @@ const MONO: i32 = 2;
 const UNDEFINED: i32 = 99;
 
 pub(crate) struct Output {
+    pub nclx: Option<Nclx>,
     pub colorspace: i32,
     pub chroma: i32,
     pub premultiplied: bool,
@@ -55,38 +56,7 @@ pub(crate) fn planes(
         {
             return Err(Failure::Invalid);
         }
-        let sampling = i32::from(view.format().chroma_id());
-        let source = if info.overlay {
-            RGB
-        } else if sampling == 0 {
-            MONO
-        } else {
-            YUV
-        };
-        let colorspace = if colorspace == UNDEFINED {
-            source
-        } else {
-            colorspace
-        };
-        let chroma = if chroma == UNDEFINED {
-            sampling
-        } else {
-            chroma
-        };
-        let mut out = Output {
-            colorspace,
-            chroma,
-            premultiplied: prem,
-            planes: Vec::new(),
-        };
-        match (colorspace, chroma) {
-            (RGB, 10..=15) => out.packed(&view, mask.as_ref(), options)?,
-            (RGB, 3) | (YUV, 1..=3) | (MONO, 0) => {
-                out.planar(&view, mask.as_ref(), source, options)?
-            }
-            _ => return Err(Failure::Conversion),
-        }
-        Ok(out)
+        render(view, mask, prem, colorspace, chroma, options, info.overlay)
     };
     match info.codec {
         Codec::Av1 => heif_avif::with_item_planes_observed(
@@ -106,6 +76,49 @@ pub(crate) fn planes(
             render,
         )?,
     }
+}
+
+/// Render a validated source image or tile with identical conversion semantics.
+pub(crate) fn render(
+    view: PlaneView<'_>,
+    mask: Option<PlaneView<'_>>,
+    prem: bool,
+    colorspace: i32,
+    chroma: i32,
+    options: &Settings,
+    overlay: bool,
+) -> Result<Output, Failure> {
+    let sampling = i32::from(view.format().chroma_id());
+    let source = if overlay {
+        RGB
+    } else if sampling == 0 {
+        MONO
+    } else {
+        YUV
+    };
+    let colorspace = if colorspace == UNDEFINED {
+        source
+    } else {
+        colorspace
+    };
+    let chroma = if chroma == UNDEFINED {
+        sampling
+    } else {
+        chroma
+    };
+    let mut out = Output {
+        nclx: None,
+        colorspace,
+        chroma,
+        premultiplied: prem,
+        planes: Vec::new(),
+    };
+    match (colorspace, chroma) {
+        (RGB, 10..=15) => out.packed(&view, mask.as_ref(), options)?,
+        (RGB, 3) | (YUV, 1..=3) | (MONO, 0) => out.planar(&view, mask.as_ref(), source, options)?,
+        _ => return Err(Failure::Conversion),
+    }
+    Ok(out)
 }
 
 impl Output {
@@ -230,6 +243,12 @@ impl Output {
         let owned = converted.map(Native::new);
         let output = owned.as_ref().map(Native::view);
         let image = output.as_ref().unwrap_or(view);
+        if self.colorspace != RGB {
+            // Color conversions that go via RGB tag the final YUV planes
+            // with the conversion target. Unconverted output keeps the
+            // source tags, including deliberately unspecified fields.
+            self.nclx = Some(image.source_color());
+        }
         for i in 0..image.format().plane_count() {
             // Planar RGB is stored in G,B,R order in the Rust adapters.
             let (channel, plane) = if self.colorspace == RGB {
@@ -401,6 +420,16 @@ fn to_yuv(
     if profile.primaries == 2 {
         profile.primaries = source.primaries;
     }
+    // libheif ignores transfer on an explicit target. A conversion via
+    // RGB inherits the resolved input transfer, but a direct return
+    // below preserves the original signal even when it is unspecified.
+    if options.profile.is_some() || profile.transfer == 2 {
+        profile.transfer = if source.transfer == 2 {
+            ENCODE_COLOR.transfer
+        } else {
+            source.transfer
+        };
+    }
     source.transfer = profile.transfer;
     let input = view.format();
     if input == target && source == profile {
@@ -546,6 +575,7 @@ mod tests {
 
     fn output(colorspace: i32, chroma: i32) -> Output {
         Output {
+            nclx: None,
             colorspace,
             chroma,
             premultiplied: false,

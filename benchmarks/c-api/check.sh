@@ -16,15 +16,18 @@ ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check
 flags=(-std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIC -I"$prefix/include" -L"$prefix/lib")
-clients=(contract client options reader limits warnings stream progress)
+clients=(contract client options reader limits warnings stream progress metadata relations profiles)
 for test in "${clients[@]}"; do
-    "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -pthread -o "$work/$test"
+    "${CC:-cc}" "${flags[@]}" "benchmarks/c-api/$test.c" -lheif -ldl -lcrypto -pthread -lm -o "$work/$test"
     readelf -d "$work/$test" | grep -F 'Shared library: [libheif.so.1]'
 done
+"${CXX:-c++}" -std=c++17 "${flags[@]:1}" benchmarks/c-api/consumer.cc \
+    -lheif -ldl -lcrypto -pthread -lm -o "$work/consumer"
+readelf -d "$work/consumer" | grep -F 'Shared library: [libheif.so.1]'
 
 # The symbol probe alone is insufficient. These clients together must
 # reference every entry point in the currently exported read-only subset.
-nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
+nm -D -u "$work"/{contract,client,options,reader,limits,warnings,stream,progress,metadata,relations,profiles,consumer} | awk '/ U heif_/ {print $NF}' | sort -u > "$work/calls"
 tail -n +2 docs/c-abi-rust.csv | cut -d, -f1 | sort > "$work/exports"
 diff -u "$work/exports" "$work/calls"
 
@@ -62,6 +65,13 @@ for library in "$prefix/lib" "$work/rust"; do
             echo fixture,case,pass,warnings,codes,message_fnv64
             "$work/warnings" "$library/libheif.so.1" "$data/clap_cropped.heic" "$data/clap_cropped_irot_imir.avif"
         } > "$work/c-warnings.csv"
+        {
+            for file in "$example" "$data/clap_cropped_irot_imir.avif" "$data/with-alpha-512x512.heic"; do
+                for test in metadata relations profiles consumer; do
+                    "$work/$test" "$library/libheif.so.1" "$file"
+                done
+            done
+        } > "$work/catalog"
         for version in 1 2; do
             "$work/stream" "$library/libheif.so.1" "$example" "$version" > "$work/stream.result"
             # Callback batching and read-ahead may differ between providers.
@@ -76,6 +86,7 @@ for library in "$prefix/lib" "$work/rust"; do
         cp "$work/contract.csv" "$work/reference.csv"
         cp "$work/borrow" "$work/reference.rgb"
         cp "$work/options.csv" "$work/reference.options"
+        cp "$work/catalog" "$work/reference.catalog"
         cp "$work/planes" "$work/reference.planes"
     fi
 done
@@ -85,4 +96,8 @@ diff -u "$work/reference.options" "$work/options.csv"
 diff -u "$work/reference.planes" "$work/planes"
 diff -u <(tail -n +2 docs/c-options.csv | grep -v '^grid') "$work/options.csv"
 diff -u <(tail -n +2 docs/c-contract.csv) "$work/contract.csv"
-echo "Same C binaries passed with the reference and Rust libraries."
+diff -u "$work/reference.catalog" "$work/catalog"
+python3 benchmarks/c-api/metadata_cases.py --work "$work" --prefix "$prefix" --rust "$work/rust/libheif.so.1" --check
+python3 benchmarks/c-api/relation_cases.py --work "$work" --prefix "$prefix" --rust "$work/rust/libheif.so.1" --check
+python3 benchmarks/c-api/profile_cases.py --work "$work" --original "$prefix/lib/libheif.so.1" --rust "$work/rust/libheif.so.1" --check
+echo "Same C and C++ binaries passed with the reference and Rust libraries."

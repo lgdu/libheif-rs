@@ -116,8 +116,19 @@ fn once<T>(slot: &mut Option<T>, value: T) -> Result<()> {
     Ok(())
 }
 
-impl ImageIndex<'_> {
-    fn annotations(&self, id: u32, mut f: impl FnMut(BoxView<'_>) -> Result<()>) -> Result<()> {
+impl<'a> ImageIndex<'a> {
+    /// Property indices in the C interface are local to an item's associations.
+    #[doc(hidden)]
+    pub fn associated_properties(&self, id: u32) -> Result<Vec<BoxView<'a>>> {
+        let mut items = Vec::new();
+        self.annotations(id, |b| {
+            items.push(b);
+            Ok(())
+        })?;
+        Ok(items)
+    }
+
+    fn annotations(&self, id: u32, mut f: impl FnMut(BoxView<'a>) -> Result<()>) -> Result<()> {
         if let Some(iprp) = unique(self.meta, b"iprp")? {
             let mut found = false;
             visit_associations(iprp, |current, a| {

@@ -180,3 +180,111 @@ fn public_read_structs_match_c_size_alignment_and_offsets() {
         output_image_nclx_profile_passthrough,
     );
 }
+
+#[test]
+fn item_and_profile_layouts_match_the_original_headers() {
+    use super::metadata::{ClockInfo, Timestamp, UserDescription};
+    use super::profiles::{Ambient, ContentLight, DecodedMastering, Mastering};
+    use super::relations::{DepthInfo, Tiling};
+    record!(
+        "heif_image_tiling",
+        Tiling,
+        Tiling::default(),
+        version,
+        num_columns,
+        num_rows,
+        tile_width,
+        tile_height,
+        image_width,
+        image_height,
+        top_offset,
+        left_offset,
+        number_of_extra_dimensions,
+        extra_dimension_size
+    );
+    record!(
+        "heif_depth_representation_info",
+        DepthInfo,
+        DepthInfo::default(),
+        version,
+        has_z_near,
+        has_z_far,
+        has_d_min,
+        has_d_max,
+        z_near,
+        z_far,
+        d_min,
+        d_max,
+        depth_representation_type,
+        disparity_reference_view,
+        depth_nonlinear_representation_model_size,
+        depth_nonlinear_representation_model
+    );
+    record!(
+        "heif_tai_clock_info",
+        ClockInfo,
+        ClockInfo::default(),
+        version,
+        time_uncertainty,
+        clock_resolution,
+        clock_drift_rate,
+        clock_type
+    );
+    record!(
+        "heif_tai_timestamp_packet",
+        Timestamp,
+        Timestamp::default(),
+        version,
+        tai_timestamp,
+        synchronization_state,
+        timestamp_generation_failure,
+        timestamp_is_modified
+    );
+    record!(
+        "heif_property_user_description",
+        UserDescription,
+        UserDescription::default(),
+        version,
+        lang,
+        name,
+        description,
+        tags
+    );
+    record!(
+        "heif_content_light_level",
+        ContentLight,
+        ContentLight::default(),
+        max_content_light_level,
+        max_pic_average_light_level
+    );
+    record!(
+        "heif_mastering_display_colour_volume",
+        Mastering,
+        Mastering::default(),
+        display_primaries_x,
+        display_primaries_y,
+        white_point_x,
+        white_point_y,
+        max_display_mastering_luminance,
+        min_display_mastering_luminance
+    );
+    record!(
+        "heif_decoded_mastering_display_colour_volume",
+        DecodedMastering,
+        DecodedMastering::default(),
+        display_primaries_x,
+        display_primaries_y,
+        white_point_x,
+        white_point_y,
+        max_display_mastering_luminance,
+        min_display_mastering_luminance
+    );
+    record!(
+        "heif_ambient_viewing_environment",
+        Ambient,
+        Ambient::default(),
+        ambient_illumination,
+        ambient_light_x,
+        ambient_light_y
+    );
+}

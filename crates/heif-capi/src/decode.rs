@@ -15,6 +15,7 @@ pub(super) struct Info {
     pub id: u32,
     pub width: u32,
     pub height: u32,
+    pub inherited_size: bool,
     pub ispe_width: u32,
     pub ispe_height: u32,
     pub alpha: bool,
@@ -25,7 +26,7 @@ pub(super) struct Info {
     pub coded: bool,
     pub profile: Option<heif_core::Nclx>,
     overlay: bool,
-    primary: bool,
+    pub primary: bool,
     codec: Codec,
     avif_matrix: bool,
     mixed_grid: bool,
@@ -82,6 +83,7 @@ macro_rules! codec_error {
                     Invalid("unknown primaries") => Self::Signal(133),
                     Invalid("unknown transfer") => Self::Signal(134),
                     Invalid("unknown matrix") => Self::Signal(135),
+                    Invalid("SPS and ispe dimensions") => Self::ImageSize,
                     Invalid("grid cancelled") => Self::Cancelled,
                     Invalid(_) => Self::Invalid,
                     Limit => Self::Limit,
@@ -94,7 +96,7 @@ macro_rules! codec_error {
 codec_error!(heif_avif);
 codec_error!(heif_heic);
 
-pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>), Failure> {
+pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>, Vec<u32>), Failure> {
     let ty = FileType::parse(data).map_err(|e| match e {
         ParseError::Truncated => Failure::Truncated,
         ParseError::ExpectedFileType => Failure::NoFileType,
@@ -110,7 +112,8 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>), Failure> {
     let index = parse_index(data)?;
     let primary = resolve(&index, index.primary_id())?;
     let ids = index.top_level_images().map(|item| item.id).collect();
-    Ok((primary, ids))
+    let images = index.images().map(|item| item.id).collect();
+    Ok((primary, ids, images))
 }
 
 pub(super) fn parse_index(data: &[u8]) -> Result<ImageIndex<'_>, Failure> {
@@ -151,7 +154,7 @@ fn missing_primary_box(data: &[u8]) -> Result<bool, Failure> {
 
 pub(super) fn inspect_id(data: &[u8], id: u32) -> Result<Info, Failure> {
     let index = ImageIndex::parse(data)?;
-    if !index.item(id).is_some_and(|i| i.is_top_level()) {
+    if !index.item(id).is_some_and(|i| i.is_image && !i.protected) {
         return Err(Failure::NoItem);
     }
     resolve(&index, id)
@@ -248,8 +251,14 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
                 alpha_id.is_some(),
             )
         }
-        b"grid" if primary && !index.is_nested_derived(id) => {
-            let grid = index.grid()?;
+        b"grid" if !index.is_nested_derived(id) => {
+            // Probe the container before applying the codec's stricter
+            // checks. Mixed layouts are reported by decode, not by open.
+            let grid = if primary {
+                index.grid()?
+            } else {
+                index.selected_grid(id)?
+            };
             identity = grid.color.is_some_and(|c| c.matrix == 0);
             let first = grid.tiles.first().ok_or(Failure::Invalid)?;
             // Alpha grid validation can fail before the color decoder obtains
@@ -281,7 +290,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
                 let (graph, mask, _) = index.derived_primary_graphs()?;
                 (graph, mask.is_some())
             } else {
-                (index.derived_image(id)?, alpha_id.is_some())
+                (index.selected_derived_image(id)?, alpha_id.is_some())
             };
             let root = graph.root();
             identity = root.item.color.is_some_and(|c| c.matrix == 0);
@@ -322,6 +331,15 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         premultiplied,
         width: display.0,
         height: display.1,
+        // The AV1 decoder validates legacy alpha against the master, but
+        // libheif reports no dimensions on a handle without an ispe box.
+        inherited_size: !primary
+            && &kind == b"av01"
+            && index.item(id).is_some_and(|i| i.is_auxiliary)
+            && !index
+                .associated_properties(id)?
+                .iter()
+                .any(|p| &p.kind == b"ispe"),
         ispe_width: stored.0,
         ispe_height: stored.1,
     })

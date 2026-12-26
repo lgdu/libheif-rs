@@ -337,6 +337,25 @@ impl<'a> ImageIndex<'a> {
         self.resolve_grid(id)
     }
 
+    /// A directly addressed, flat Grid. Unlike a derived graph, an alpha
+    /// Grid can repeat colour tiles or carry auxC on its monochrome inputs.
+    #[doc(hidden)]
+    pub fn selected_grid(&self, id: u32) -> Result<Grid<'a>> {
+        if id == self.primary_id() {
+            return self.iso_primary_grid();
+        }
+        let item = self.item(id).ok_or(Error::Missing("grid item"))?;
+        if &item.kind != b"grid" || item.protected {
+            return Err(Error::Unsupported("selected grid"));
+        }
+        let grid = self.resolve_grid(id)?;
+        let codec = grid.tiles.first().ok_or(Error::Missing("grid tile"))?.kind;
+        if grid.has_alpha || grid.tiles.iter().any(|tile| tile.kind != codec) {
+            return Err(Error::Unsupported("dependent or mixed-codec grid"));
+        }
+        Ok(grid)
+    }
+
     pub(crate) fn uncompressed_grid(&self) -> Result<Grid<'a>> {
         let id = self.primary_id();
         let info = self.item(id).ok_or(Error::Missing("primary item"))?;

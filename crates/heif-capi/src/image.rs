@@ -7,8 +7,7 @@ use super::{
     guarded,
     options::{Options, Settings},
 };
-mod background;
-use background::background;
+pub(crate) mod background;
 use std::{ffi::c_int, ptr};
 
 const RGB: c_int = 1;
@@ -72,7 +71,8 @@ impl TryFrom<Plane> for Channel {
 
 pub(super) struct Image {
     pub(super) warnings: Vec<super::warnings::Warning>,
-    _reservation: Option<super::limits::Reservation>,
+    pub(crate) profiles: super::profiles::Profiles,
+    pub(crate) _reservation: Option<super::limits::Reservation>,
     colorspace: i32,
     chroma: i32,
     channels: Vec<Channel>,
@@ -80,12 +80,16 @@ pub(super) struct Image {
 }
 
 impl Image {
-    fn new(output: Output) -> Result<Self, Failure> {
+    pub(crate) fn new(output: Output) -> Result<Self, Failure> {
         if output.planes.is_empty() {
             return Err(Failure::Decode);
         }
         Ok(Self {
             warnings: Vec::new(),
+            profiles: super::profiles::Profiles {
+                nclx: output.nclx,
+                ..Default::default()
+            },
             _reservation: None,
             colorspace: output.colorspace,
             chroma: output.chroma,
@@ -104,6 +108,7 @@ impl Image {
 
 fn packed(chroma: i32, plane: Plane, premultiplied: bool) -> Output {
     Output {
+        nclx: None,
         colorspace: RGB,
         chroma,
         planes: vec![plane],
@@ -119,23 +124,13 @@ fn decode_image(
     o: &Settings,
 ) -> Result<Output, Failure> {
     let threads = h.threads(o.codec_threads);
-    // Packed RGBA preserves the source coverage, even with a background.
-    if let Some(bg) = o
-        .background
-        .filter(|_| !matches!((colorspace, chroma), (RGB, 11 | 13 | 15)))
-    {
-        if colorspace != RGB
-            || !matches!(chroma, RGB8 | 12 | 14)
-            || o.only_preferred
-            || o.profile.is_some_and(|p| p != heif_pixels::ENCODE_COLOR)
-        {
-            return Err(Failure::Conversion);
-        }
-        return background(data, h, o, threads, chroma, bg);
+    if let Some(bg) = background::requested(o, colorspace, chroma)? {
+        return background::background(data, h, o, threads, chroma, bg);
     }
     // Coded items go through the plane visitor to inspect the original
     // colour signal before colr overrides it. Keep direct Grid rendering.
     if !h.info.coded
+        && h.info.primary
         && colorspace == RGB
         && matches!(chroma, RGB8 | RGBA8)
         && !o.ignore_transformations
@@ -165,7 +160,7 @@ fn decode_image(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_decode_image(
+pub(crate) unsafe extern "C" fn heif_decode_image(
     handle: *const Handle,
     out: *mut *mut Image,
     colorspace: c_int,
@@ -192,6 +187,7 @@ unsafe extern "C" fn heif_decode_image(
         let mut img = Image::new(decode_image(&data, h, colorspace, chroma, &o)?)?;
         img._reservation = Some(reservation.into_image());
         img.warnings = super::warnings::collect(h, &o)?;
+        img.set_profiles(h)?;
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };
@@ -311,6 +307,7 @@ mod tests {
     #[test]
     fn odd_planar_rows_use_channel_geometry_and_byte_strides() {
         let image = Image::new(Output {
+            nclx: None,
             colorspace: 0,
             chroma: 1,
             premultiplied: true,
