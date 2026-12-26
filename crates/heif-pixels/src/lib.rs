@@ -455,9 +455,9 @@ impl PlanarImage {
         rep.distance(code, self.format.bit_depth(), stereo)
     }
 
-    // Public fields allow manually constructed images. Check the entire
-    // packed layout before selecting samples or allocating a destination.
-    fn validate(&self) -> Result<(), PixelError> {
+    /// Check the packed layout and the range of every high-bit-depth sample
+    /// before passing a manually constructed image to a native encoder.
+    pub fn validate(&self) -> Result<(), PixelError> {
         let len = PlanarInfo::required_bytes(self.width, self.height, self.format)
             .ok_or(PixelError::Limit)?;
         if self.bytes.len() != len

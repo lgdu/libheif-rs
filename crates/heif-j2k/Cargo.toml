@@ -1,0 +1,22 @@
+[package]
+name = "heif-j2k"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "JPEG 2000 and HTJ2K HEIF items and tracks with OpenJPEG, OpenJPH and FFmpeg"
+publish = false
+
+[dependencies]
+heif-core = { path = "../heif-core" }
+heif-pixels = { path = "../heif-pixels" }
+
+[features]
+ffmpeg = []
+openjph = []
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

@@ -26,6 +26,7 @@ pub use compression::{MaskCompression, TextCompression};
 mod depth;
 mod file_type;
 mod item;
+pub mod jpeg2000;
 mod pair;
 mod sequence;
 mod single;
@@ -57,12 +58,13 @@ pub use pair::{
 };
 pub use sequence::{
     AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun,
-    DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry, JpegEntry, JpegTrack,
-    MetadataSample, MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata, SequenceConfig,
-    SequenceDecodingOptions, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
-    SequenceFrameTiming, SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceSample, SequenceTrack, SequenceTrackKind, SequenceWriter,
-    TIMED_DEPTH_CALIBRATION_URI, TrackMetadata, VisualEntry, VisualHandler, VisualTrack,
+    DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry, Jpeg2000Entry,
+    Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack, PlayerExport,
+    PlayerExportOptions, SampleMetadata, SequenceConfig, SequenceDecodingOptions,
+    SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
+    SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample,
+    SequenceTrack, SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI, TrackMetadata,
+    VisualEntry, VisualHandler, VisualTrack,
 };
 pub use sequence::{
     SequenceCodec, SequenceDecodeBudget, SequenceFrameTiming as AvifFrameTiming,

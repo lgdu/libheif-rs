@@ -17,6 +17,9 @@ pub enum DecodeError {
     #[cfg(feature = "jpeg")]
     Jpeg(heif_jpeg::Error),
     JpegDisabled,
+    #[cfg(feature = "j2k")]
+    Jpeg2000(heif_j2k::Error),
+    Jpeg2000Disabled,
     Av1(heif_avif::DecodeError),
     Hevc(heif_heic::DecodeError),
 }
@@ -28,6 +31,9 @@ impl std::fmt::Display for DecodeError {
             Self::Pixels(e) => e.fmt(f),
             #[cfg(feature = "jpeg")]
             Self::Jpeg(e) => e.fmt(f),
+            #[cfg(feature = "j2k")]
+            Self::Jpeg2000(e) => e.fmt(f),
+            Self::Jpeg2000Disabled => f.write_str("JPEG 2000 requires the j2k feature"),
             Self::JpegDisabled => f.write_str("Motion JPEG requires the jpeg feature"),
             Self::Av1(e) => e.fmt(f),
             Self::Hevc(e) => e.fmt(f),
@@ -81,9 +87,13 @@ struct Selection {
     video: DecoderBackends,
     #[cfg(feature = "jpeg")]
     jpeg: heif_core::DecoderBackend,
+    #[cfg(feature = "j2k")]
+    j2k: heif_core::DecoderBackend,
 }
 
 enum Backend<'a> {
+    #[cfg(feature = "j2k")]
+    Jpeg2000(Box<heif_core::Jpeg2000Track<'a>>),
     Uncompressed(Box<heif_core::UncompressedTrack<'a>>),
     #[cfg(feature = "jpeg")]
     Jpeg(Box<heif_core::JpegTrack<'a>>),
@@ -96,7 +106,7 @@ struct Stream<'a> {
     range: Range<usize>,
     backend: Option<Backend<'a>>,
     next: usize,
-    #[cfg(feature = "jpeg")]
+    #[cfg(any(feature = "jpeg", feature = "j2k"))]
     budget: heif_core::SequenceDecodeBudget,
 }
 
@@ -121,6 +131,10 @@ impl<'a> Stream<'a> {
                     DecoderRun::Jpeg(track) => Backend::Jpeg(Box::new(track)),
                     #[cfg(not(feature = "jpeg"))]
                     DecoderRun::Jpeg(_) => return Err(DecodeError::JpegDisabled),
+                    #[cfg(feature = "j2k")]
+                    DecoderRun::Jpeg2000(track) => Backend::Jpeg2000(Box::new(track)),
+                    #[cfg(not(feature = "j2k"))]
+                    DecoderRun::Jpeg2000(_) => return Err(DecodeError::Jpeg2000Disabled),
                     DecoderRun::Uncompressed(track) => Backend::Uncompressed(Box::new(track)),
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
                         heif_avif::SequenceDecoder::from_track_with_backend(
@@ -163,6 +177,18 @@ impl<'a> Stream<'a> {
                 let image = heif_jpeg::decode_sample(track, n, selection.jpeg)
                     .map_err(DecodeError::Jpeg)?;
                 self.budget.received(Jpeg);
+                (n, image)
+            }
+            #[cfg(feature = "j2k")]
+            Backend::Jpeg2000(track) => {
+                use heif_core::SequenceCodec::Jpeg2000;
+                let n = sample - self.range.start;
+                self.budget
+                    .submit(Jpeg2000)
+                    .map_err(DecodeError::Container)?;
+                let image = heif_j2k::decode_sample(track, n, selection.j2k)
+                    .map_err(DecodeError::Jpeg2000)?;
+                self.budget.received(Jpeg2000);
                 (n, image)
             }
             Backend::Uncompressed(track) => {
@@ -274,6 +300,8 @@ impl<'a> SequenceDecoder<'a> {
                 video: selection,
                 #[cfg(feature = "jpeg")]
                 jpeg: heif_core::DecoderBackend::Auto,
+                #[cfg(feature = "j2k")]
+                j2k: heif_core::DecoderBackend::Auto,
             },
             passes,
             pass: 0,
@@ -291,6 +319,14 @@ impl<'a> SequenceDecoder<'a> {
         Ok(())
     }
 
+    /// Select the JPEG 2000 decoder for subsequent samples, including HTJ2K.
+    #[cfg(feature = "j2k")]
+    pub fn set_j2k_backend(&mut self, backend: heif_core::DecoderBackend) -> Result<()> {
+        self.selection.j2k = heif_j2k::decoder_info(backend)
+            .map_err(DecodeError::Jpeg2000)?
+            .backend;
+        Ok(())
+    }
     pub fn track(&self) -> &MixedTrack<'a> {
         &self.track
     }

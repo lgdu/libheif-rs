@@ -1256,13 +1256,18 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r.gap.split("。")[1].split()[0] for r in rows),
                          {f"P11.{i}": n for i, n in enumerate((3, 3, 2, 6, 3, 4, 3, 1), 1)})
         connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg"),
-                     ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)"), ("uncompressed", "built-in")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 8)
+                     ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)"), ("uncompressed", "built-in"),
+                     ("JPEG2000", "OpenJPEG"), ("JPEG2000", "ffmpeg"), ("HTJ2K", "OpenJPH"),
+                     ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 14)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
             if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif r.group in ("JPEG2000", "HTJ2K") or r.name in ("JPEG 2000", "HTJ2K"):
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/j2k-interop.csv", r.evidence.split())
             elif r.group == "JPEG" or r.name == "JPEG":
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/jpeg-interop.csv", r.evidence.split())
@@ -1272,6 +1277,49 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_jpeg2000_reconstruction_and_reference_scope(self):
+        def records(name):
+            with (ROOT / "docs" / ("j2k-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        suites = records("upstream")
+        self.assertEqual(len(suites), 5)
+        self.assertEqual(sum(int(r["cases"]) for r in suites), 58)
+        self.assertEqual(sum(int(r["assertions"]) for r in suites), 432)
+        encodes = records("encoding")
+        self.assertEqual(Counter(r["kind"] for r in encodes), {"still": 96, "single": 24, "movie": 24})
+        for r in encodes:
+            self.assertEqual(r["same_packets"], "1")
+            self.assertEqual(r["libheif_packet_bytes"], r["rust_packet_bytes"])
+            self.assertFalse(r["codec"] == "ht" and r["kind"] == "movie")
+        reads = records("interop")
+        self.assertEqual(Counter((r["rust_status"], r["libheif_mode"]) for r in reads),
+                         {("ok", "direct"): 552, ("ok", "separate-frames"): 16,
+                          ("rejected-divergent", "direct"): 48,
+                          ("rejected-divergent", "separate-frames"): 8})
+        self.assertEqual(sum(int(r["seeks"]) for r in reads), 1792)
+        for r in reads:
+            if r["libheif_mode"] == "separate-frames":
+                self.assertEqual((r["kind"], r["codec"], r["decoder"]), ("movie", "ht", "ffmpeg"))
+            if r["rust_status"] == "ok":
+                self.assertEqual(r["libheif_max_abs"], "0")
+                self.assertLessEqual(int(r["openjpeg_max_abs"]), 1)
+                if r["mode"] == "lossless":
+                    self.assertEqual(r["source_max_abs"], "0")
+            else:
+                self.assertEqual((r["codec"], r["decoder"], r["mode"]), ("ht", "ffmpeg", "lossless"))
+                self.assertGreater(int(r["ref_source_max_abs"]), 0)
+                self.assertEqual((r["frames"], r["seeks"], r["source_max_abs"]), ("0", "0", ""))
+        levels = records("levels")
+        self.assertEqual(Counter(int(r["levels"]) for r in levels), {n: 24 for n in range(6)})
+        for r in levels:
+            if r["levels"] == "0":
+                self.assertEqual(r["rust_encode"], "rejected-zero")
+                self.assertGreater(int(r["ref_openjpeg_max_abs"]), 0)
+            else:
+                self.assertEqual(r["ref_openjpeg_max_abs"], "0")
+                self.assertEqual(r["rust_ffmpeg"] == "ok", r["ref_ffmpeg_max_abs"] == "0")
 
     def test_uncompressed_native_contract(self):
         def read(name):

@@ -121,7 +121,7 @@ P1 已完成容器解析与主图定位，P2 和 P3 已完成 8 位 4:2:0 静态
 | P10 第二十六批 · [序列配置](sequence-options.zh-CN.md) | 版本复制、色彩转换、GOP、Alpha、内容类型、解码选项和索引预算 | [156 份互读](sequence-profiles.csv)和[6 份重排变帧率](sequence-reordered-vfr.csv)分列，[45 项上游对照](sequence-upstream.csv)逐项核验 |
 | P10 第二十七批 · [全阶段回归](p10-regression.zh-CN.md) | 106 条 HEIC 集合路径、251 条 AVIF 路径、各批次互读与播放器测试 | [50 张表](p10-regression.csv)共 4,085 行。原版 64 个根用例中 62 个通过、2 个跳过。保留帧序、编辑、辅助轨和资源预算差异 |
 | P10 时序与注释 | HEIF 序列、MP4、时间轴、轨道引用、Alpha 轨、样本、区域、蒙版、文本、TAI、GIMI、OMAF | 对照帧数、时长、变帧率、编辑列表、末帧冲刷和区域变换。验证样本、标注和时钟读写 |
-| P11 [其他格式与后端](p11-plan.zh-CN.md) | 按[后端表](compatibility/codecs.csv)拆分 15 个解码和 10 个编码组合。已接入 5 个解码和 1 个编码组合。接着做非压缩与多分量、JPEG 2000、HTJ2K、AVC、VVC、替代编码器和 WebCodecs | 每个格式、方向、后端分别构建和回读。区分无依赖、不可用、编译禁用和执行失败，核对许可证与分发条件 |
+| P11 [其他格式与后端](p11-plan.zh-CN.md) | 按[后端表](compatibility/codecs.csv)拆分 15 个解码和 10 个编码组合。已部分接入 10 个解码和 4 个编码组合。接着做 AVC、VVC、替代编码器和 WebCodecs | 每个格式、方向、后端分别构建和回读。区分无依赖、不可用、编译禁用和执行失败，核对许可证与分发条件 |
 | P12 兼容接口与配置 | C API/ABI、C++、动态插件、reader/writer、流式范围请求、取消、错误、资源策略、Go 和 JS | 核对[符号](compatibility/api.csv)、[类型与回调](compatibility/types.csv)、[配置](compatibility/config.csv)。用原头文件编译客户端，检查大小、偏移、调用约定和所有权，替换库后运行原版消费者与插件。稳定和实验配置分别验证 |
 | P13 全量回归与发布 | 覆盖构建预设、工具选项、条件测试、Linux x86-64 与 ARM64、真实保留集 | 按发布组合公布逐项结果，所有适用项目均须有通过证据。缺依赖、跳过、未运行、未解释差异均不能计为通过。另给出两种格式的解码性能与编码质量对照表 |
 
@@ -263,7 +263,9 @@ P1 已完成容器解析与主图定位，P2 和 P3 已完成 8 位 4:2:0 静态
 - [ ] P11.1 后续补 AV1 多层和操作点、独立透明静图、HDR 入口以及跨版本适配。保留 libaom 与默认解码器的负例差异。
 - [x] [P11.2](jpeg.zh-CN.md) 接入 JPEG 图像项和 mjpg 轨。libjpeg-turbo 读写与 FFmpeg 解码双向对照，验证 HEVC 切换、多描述、循环和无输出上限。后续补齐透明、派生和高位深图像。
 - [x] [P11.3](uncompressed.zh-CN.md) 内建 unci 静图和 uncv 动画轨读写，验证原生多分量、五种交错、Bayer 描述、静图通用压缩、奇数高度与多图块。后续补多 Y、复杂块布局、传感器属性、增量写块及派生图。
-- [ ] [P11.4](p11-plan.zh-CN.md) 接入 OpenJPEG 的 JPEG 2000 编解码和 FFmpeg 解码，再做 OpenJPH 的 HTJ2K 编码。分别核验两个解码器的实际支持、精度及无损往返。
+- [x] [P11.4](jpeg2000.zh-CN.md) 接入 JPEG 2000 和 HTJ2K 静图、动画及 HEVC 混合轨，完成 OpenJPEG、FFmpeg 解码与 OpenJPEG、OpenJPH 编码对照。
+- [ ] P11.4 后续复核不同 FFmpeg 版本的可逆 HT 重建和原版 OpenJPH 多帧写入，补 RGB 变换、索引色渲染、派生图和总内存预算。
+- [ ] [P11.5](p11-plan.zh-CN.md) 接入 OpenH264 和 FFmpeg 的 AVC 解码、x264 编码。核对配置记录、长度前缀、B 帧、同步点、变时长、排空与随机跳转。
 - [ ] P9 扩展高层像素编码接口到多块 HDR 底图与增益图联合编码、ICC 写入、clli、mdcv 和备用显示选择。补充不同手机相册对 tmap 的自动识别与亮度验收。
 - [x] P8 [HEIC 与 AVIF Grid 原生平面](grid-native.zh-CN.md)支持 8/10/12 位读写、主图与子图块有序裁剪和方向变换。300 组不透明网格和 12 组透明网格与原版核对。204 组另验高位深 RGB。官方 AVIF 按 251 份主图、11 份网格原生平面分别记录。
 - [x] P8 [单层叠加图读写](overlay.zh-CN.md)支持 1–5 次放置、独立 Alpha、预乘输入和有序变换。解码可读不透明 Grid 和 iden 输入。兼容输出与保留透明度的合成分开验证。

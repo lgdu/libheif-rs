@@ -379,6 +379,19 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if fmt in ("JPEG2000", "HTJ2K"):
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.4 支持 j2k1 静图和 j2ki 轨的无符号 8/10/12 位灰度及三种 YUV 采样。"
+                        if direction == "编码":
+                            note += ("OpenJPEG 支持无损和质量 0–100" if fmt == "JPEG2000" else
+                                     "逐样本新建 OpenJPH 编码器。多帧仅验证 Rust 写出，原版写第二帧触发断言")
+                        elif fmt == "HTJ2K" and backend == "ffmpeg":
+                            note += "需 FFmpeg 7 以上。可逆码流复核像素，56 组重建有误被拒绝。原版多帧仅能拆帧比对"
+                        else:
+                            note += "同后端原生像素一致。索引色渲染、RGB 变换和有符号分量未覆盖"
+                        evidence += (" crates/heif-j2k/src/lib.rs crates/heif-j2k/bridge.cc"
+                                     " crates/heif-core/src/jpeg2000.rs docs/jpeg2000.zh-CN.md"
+                                     " docs/j2k-interop.csv docs/j2k-encoding.csv docs/j2k-levels.csv")
                     if fmt == "uncompressed":
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.3 内建 unci 和 uncv 分量读写，支持五种交错。"

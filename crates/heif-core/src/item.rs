@@ -87,7 +87,8 @@ pub struct PrimaryItem<'a> {
     pub av1_spatial_layer: Option<u8>,
     /// HEVC decoder configuration record associated with this item.
     pub hevc_config: Option<&'a [u8]>,
-    /// Optional JPEG bitstream prefix stored in the associated jpgC property.
+    /// For `jpeg`, the optional bitstream prefix in jpgC. For `j2k1`,
+    /// the j2kH child boxes. Only jpgC may be prepended to coded bytes.
     pub jpeg_config: Option<&'a [u8]>,
     /// Component definitions of an uncompressed item.
     pub cmpd: Option<&'a [u8]>,
@@ -774,6 +775,11 @@ impl<'a> PrimaryItem<'a> {
                     };
                     if slot.replace(p.payload).is_some() {
                         return Err(Error::Invalid("duplicate uncompressed property"));
+                    }
+                }
+                b"j2kH" if &self.kind == b"j2k1" => {
+                    if p.payload.is_empty() || self.jpeg_config.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("empty or duplicate j2kH"));
                     }
                 }
                 b"jpgC" if &self.kind == b"jpeg" => {

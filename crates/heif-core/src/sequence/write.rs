@@ -161,6 +161,9 @@ pub enum SequenceConfig<'a> {
     /// ISO 23001-17 components and layout of independent uncv samples.
     Uncompressed(&'a crate::uncompressed::Layout),
     UncompressedSized(&'a crate::uncompressed::Layout, u16, u16),
+    /// JPEG 2000 j2kH payload. Each sample contains a complete codestream.
+    Jpeg2000(&'a [u8]),
+    Jpeg2000Sized(&'a [u8], u16, u16),
     /// JPEG header bytes stored in jpgC. Use &[] for complete JPEG packets.
     Jpeg(&'a [u8]),
     /// JPEG configuration with its own native dimensions.
@@ -182,6 +185,7 @@ impl SequenceConfig<'_> {
             Self::Uncompressed(c) | Self::UncompressedSized(c, ..) => {
                 Self::UncompressedSized(c, width, height)
             }
+            Self::Jpeg2000(c) | Self::Jpeg2000Sized(c, ..) => Self::Jpeg2000Sized(c, width, height),
             Self::Jpeg(c) | Self::JpegSized(c, ..) => Self::JpegSized(c, width, height),
             Self::Avif(c) | Self::AvifSized(c, ..) => Self::AvifSized(c, width, height),
             Self::Heic(c) | Self::HeicSized(c, ..) => Self::HeicSized(c, width, height),
@@ -189,6 +193,9 @@ impl SequenceConfig<'_> {
     }
     fn uncompressed(self) -> bool {
         matches!(self, Self::Uncompressed(_) | Self::UncompressedSized(..))
+    }
+    fn j2k(self) -> bool {
+        matches!(self, Self::Jpeg2000(_) | Self::Jpeg2000Sized(..))
     }
     fn jpeg(self) -> bool {
         matches!(self, Self::Jpeg(_) | Self::JpegSized(..))
@@ -199,6 +206,7 @@ impl SequenceConfig<'_> {
     fn dimensions(self) -> Option<(u16, u16)> {
         match self {
             Self::UncompressedSized(_, w, h)
+            | Self::Jpeg2000Sized(_, w, h)
             | Self::JpegSized(_, w, h)
             | Self::AvifSized(_, w, h)
             | Self::HeicSized(_, w, h) => Some((w, h)),
@@ -209,6 +217,7 @@ impl SequenceConfig<'_> {
     fn brand(self) -> &'static [u8; 4] {
         match self {
             Self::Uncompressed(_) | Self::UncompressedSized(..) => b"msf1",
+            Self::Jpeg2000(_) | Self::Jpeg2000Sized(..) => b"j2is",
             Self::Jpeg(_) | Self::JpegSized(..) => b"jpgs",
             Self::Avif(_) | Self::AvifSized(..) => b"avis",
             Self::Heic(c) | Self::HeicSized(c, ..)
@@ -235,6 +244,7 @@ impl SequenceConfig<'_> {
                 }
                 return layout.check();
             }
+            Self::Jpeg2000(data) | Self::Jpeg2000Sized(data, ..) => (b"j2kH", data),
             Self::Jpeg(data) | Self::JpegSized(data, ..) => (b"jpgC", data),
             Self::Avif(data) | Self::AvifSized(data, ..) => (b"av1C", data),
             Self::Heic(data) | Self::HeicSized(data, ..) => (b"hvcC", data),
@@ -252,6 +262,9 @@ impl SequenceConfig<'_> {
         }
         let mono = match self {
             Self::Uncompressed(_) | Self::UncompressedSized(..) => unreachable!(),
+            Self::Jpeg2000(_) | Self::Jpeg2000Sized(..) => {
+                super::Jpeg2000Entry::parse_entry(*b"j2ki", &config.0)?.monochrome()
+            }
             Self::Jpeg(_) | Self::JpegSized(..) => {
                 super::JpegEntry::parse_entry(*b"mjpg", &config.0)?.monochrome()
             }
@@ -538,10 +551,9 @@ impl SequenceWriter {
         {
             return Err(Error::Invalid("sequence track counts"));
         }
-        if self
-            .cover_av1
-            .is_some_and(|av1| picture.uncompressed() || picture.jpeg() || av1 != picture.av1())
-        {
+        if self.cover_av1.is_some_and(|av1| {
+            picture.uncompressed() || picture.jpeg() || picture.j2k() || av1 != picture.av1()
+        }) {
             return Err(Error::Invalid("cover codec"));
         }
         let av1 = picture.av1();
@@ -585,6 +597,7 @@ impl SequenceWriter {
                 if self.ctts != CttsVersion::V1
                     || config.av1()
                     || config.jpeg()
+                    || config.j2k()
                     || config.uncompressed()
                 {
                     return Err(Error::Unsupported("non-output requires HEVC ctts v1"));
@@ -602,9 +615,12 @@ impl SequenceWriter {
         }
         let mixed = configs
             .clone()
-            .any(|c| c.av1() != av1 || c.jpeg() != picture.jpeg())
+            .any(|c| c.av1() != av1 || c.jpeg() != picture.jpeg() || c.j2k() != picture.j2k())
             || mux.brand.is_some_and(|b| {
-                &b == b"msf1" || (&b == b"avis") != av1 || (&b == b"jpgs") != picture.jpeg()
+                &b == b"msf1"
+                    || (&b == b"avis") != av1
+                    || (&b == b"jpgs") != picture.jpeg()
+                    || (&b == b"j2is") != picture.j2k()
             });
         let brand = if mixed || configs.clone().any(|c| c.brand() == b"msf1") {
             custom = true;
@@ -849,6 +865,9 @@ impl Movie<'_> {
             SequenceConfig::Uncompressed(_) | SequenceConfig::UncompressedSized(..) => {
                 (b"uncv", b"uncC", &[][..])
             }
+            SequenceConfig::Jpeg2000(c) | SequenceConfig::Jpeg2000Sized(c, ..) => {
+                (b"j2ki", b"j2kH", c)
+            }
             SequenceConfig::Jpeg(c) | SequenceConfig::JpegSized(c, ..) => (b"mjpg", b"jpgC", c),
             SequenceConfig::Avif(c) | SequenceConfig::AvifSized(c, ..) => (b"av01", b"av1C", c),
             SequenceConfig::Heic(c) | SequenceConfig::HeicSized(c, ..) => (b"hvc1", b"hvcC", c),
@@ -870,7 +889,7 @@ impl Movie<'_> {
         } else if !config.jpeg() || !bytes.is_empty() {
             out.leaf(record, bytes);
         }
-        if config.jpeg() || config.uncompressed() {
+        if config.jpeg() || config.j2k() || config.uncompressed() {
             // CodingConstraintsBox v0. As in libheif's JPEG encoder, all
             // reference pictures intra, no intra prediction or references.
             out.leaf(b"ccst", &[0, 0, 0, 0, 0x80, 0, 0, 0]);

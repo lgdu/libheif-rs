@@ -1,0 +1,6 @@
+suite,cases,assertions
+jpeg2000,44,308
+encode_jpeg2000,2,16
+encode_htj2k,2,16
+jpeg2000_openjpeg_grid_limit,7,55
+jpeg2000_signed_components,3,37

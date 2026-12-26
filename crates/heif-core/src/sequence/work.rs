@@ -7,6 +7,7 @@ pub enum SequenceCodec {
     Av1,
     Hevc,
     Jpeg,
+    Jpeg2000,
 }
 
 /// Per-track accounting corresponding to libheif's track_visual.cc.
@@ -14,13 +15,13 @@ pub enum SequenceCodec {
 /// switch must not transfer credit or erase debt on a later return.
 #[derive(Default, Debug)]
 pub struct SequenceDecodeBudget {
-    pending: [u8; 3],
+    pending: [u8; 4],
     failed: bool,
 }
 impl SequenceDecodeBudget {
     pub fn check(&self, codec: SequenceCodec) -> Result<()> {
         let limit = match codec {
-            SequenceCodec::Jpeg => 1,
+            SequenceCodec::Jpeg | SequenceCodec::Jpeg2000 => 1,
             _ => 32,
         };
         if self.failed || self.pending[codec as usize] >= limit {

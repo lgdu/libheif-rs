@@ -5,6 +5,40 @@ use super::{
     SequenceMovie, SequencePlays, VisualTrack, edits::Presentation, tracks,
 };
 
+/// A JPEG 2000 visual sample entry. SIZ and COD are sample-local.
+#[derive(Clone, Copy, Debug)]
+pub struct Jpeg2000Entry<'a> {
+    pub header: &'a [u8],
+    components: u8,
+}
+
+impl<'a> SampleEntry<'a> for Jpeg2000Entry<'a> {
+    fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"j2ki" {
+            return Err(Error::Unsupported("JPEG 2000 sample entry"));
+        }
+        let header = super::required(boxes, b"j2kH")?;
+        Ok(Self {
+            header,
+            components: crate::jpeg2000::components(header)?,
+        })
+    }
+    fn monochrome(&self) -> bool {
+        self.components == 1
+    }
+}
+
+pub type Jpeg2000Track<'a> = VisualTrack<'a, Jpeg2000Entry<'a>>;
+
+impl<'a> Jpeg2000Track<'a> {
+    pub fn parse(file: &'a [u8]) -> Result<Self> {
+        tracks::select(&SequenceMovie::parse(file)?, None)
+    }
+    pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
+        SequenceMovie::parse(file)?.jpeg2000_track(id)
+    }
+}
+
 /// A Motion JPEG visual sample entry. The optional prefix is local to
 /// this description. An empty slice denotes complete JPEG packets.
 #[derive(Clone, Copy, Debug)]
@@ -128,6 +162,7 @@ impl<'a> UncompressedTrack<'a> {
 pub enum VisualEntry<'a> {
     Av1(Av1Entry<'a>),
     Hevc(HevcEntry<'a>),
+    Jpeg2000(Jpeg2000Entry<'a>),
     Jpeg(JpegEntry<'a>),
     Uncompressed(UncompressedEntry),
 }
@@ -136,6 +171,7 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
         match &kind {
             b"uncv" => UncompressedEntry::parse_entry(kind, boxes).map(Self::Uncompressed),
+            b"j2ki" => Jpeg2000Entry::parse_entry(kind, boxes).map(Self::Jpeg2000),
             b"mjpg" => JpegEntry::parse_entry(kind, boxes).map(Self::Jpeg),
             b"av01" => Av1Entry::parse_entry(kind, boxes).map(Self::Av1),
             b"hvc1" => HevcEntry::parse_entry(kind, boxes).map(Self::Hevc),
@@ -147,6 +183,7 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
             Self::Av1(e) => e.monochrome(),
             Self::Hevc(e) => e.monochrome(),
             Self::Uncompressed(e) => e.monochrome(),
+            Self::Jpeg2000(e) => e.monochrome(),
             Self::Jpeg(e) => e.monochrome(),
         }
     }
@@ -160,6 +197,7 @@ pub type MixedTrack<'a> = VisualTrack<'a, VisualEntry<'a>>;
 pub enum DecoderRun<'a> {
     Av1(AvifTrack<'a>),
     Hevc(HeicTrack<'a>),
+    Jpeg2000(Jpeg2000Track<'a>),
     Jpeg(JpegTrack<'a>),
     Uncompressed(UncompressedTrack<'a>),
 }
@@ -193,6 +231,7 @@ impl<'a> MixedTrack<'a> {
             VisualEntry::Uncompressed(e) => {
                 self.window(index, e.clone()).map(DecoderRun::Uncompressed)
             }
+            VisualEntry::Jpeg2000(e) => self.window(index, *e).map(DecoderRun::Jpeg2000),
             VisualEntry::Jpeg(e) => self.window(index, *e).map(DecoderRun::Jpeg),
             VisualEntry::Hevc(e) => self.window(index, e.clone()).map(DecoderRun::Hevc),
         }

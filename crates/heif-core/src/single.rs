@@ -15,6 +15,8 @@ fn full_range(matrix: u16) -> Nclx {
 /// Borrowed, already encoded primary image. Configuration records and
 /// compressed data are supplied by the corresponding codec adapter.
 pub enum SingleImage<'a> {
+    /// Part 1 or HT JPEG 2000 with its j2kH payload.
+    Jpeg2000 { header: &'a [u8], packet: &'a [u8] },
     /// A JPEG image. Use an empty prefix for a self-contained packet.
     Jpeg { prefix: &'a [u8], packet: &'a [u8] },
     /// AV1 with the sequence header in the packet.
@@ -46,6 +48,16 @@ impl<'a> SingleImage<'a> {
             image: self,
             pixel_aspect_ratio: (horizontal != vertical).then_some((horizontal, vertical)),
         }
+    }
+
+    /// Take dimensions, precision and sampling directly from SIZ.
+    pub fn mux_jpeg2000(self, color: Nclx) -> Result<Vec<u8>, ItemError> {
+        let Self::Jpeg2000 { packet, .. } = self else {
+            return Err(ItemError::Invalid("JPEG 2000 item"));
+        };
+        let s = crate::jpeg2000::Codestream::parse(packet)?;
+        self.with_pixel_aspect_ratio(1, 1)
+            .write(s.width, s.height, s.depth, s.chroma, Some(color))
     }
 
     /// Write an 8-bit JPEG item with a full-range color profile.
@@ -104,7 +116,7 @@ impl<'a> SingleImage<'a> {
     /// colour information in the AV1 sequence header or HEVC VUI.
     pub fn mux_hdr10(self, width: u32, height: u32, transfer: u16) -> Result<Vec<u8>, ItemError> {
         let valid = match &self {
-            Self::Jpeg { .. } => false,
+            Self::Jpeg { .. } | Self::Jpeg2000 { .. } => false,
             Self::Avif { config, .. } => crate::pair::config_layout(config, true)? == (1, 10),
             Self::Heic { config, .. } => {
                 (config[16] & 3, config[17] & 7, config[18] & 7) == (1, 2, 2)
@@ -176,6 +188,22 @@ impl SingleImageWriter<'_> {
         let mono = chroma == 0;
         let ratio = self.pixel_aspect_ratio;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
+            SingleImage::Jpeg2000 { header, packet } => {
+                let s = crate::jpeg2000::Codestream::parse(packet)?;
+                s.check_header(header)?;
+                if (s.width, s.height, s.depth, s.chroma) != (width, height, depth, chroma)
+                    || !mono && color.is_some_and(|c| c.matrix == 0)
+                {
+                    return Err(Invalid("JPEG 2000 dimensions or color"));
+                }
+                (
+                    b"j2k1",
+                    *b"j2ki",
+                    (width, height),
+                    header.len(),
+                    packet.len(),
+                )
+            }
             SingleImage::Jpeg { prefix, packet } => {
                 if depth != 8
                     || width > u16::MAX.into()
@@ -247,7 +275,11 @@ impl SingleImageWriter<'_> {
                     _ => true,
                 };
         let brands = [*b"mif1", brand, *b"miaf"];
-        let count = if miaf && !jpeg { 3 } else { 2 };
+        let count = if miaf && !jpeg && &brand != b"j2ki" {
+            3
+        } else {
+            2
+        };
         // Fixed fields excluding the brand list, configuration and optional
         // 40-byte clap, 19-byte colr and 16-byte pasp, each with one
         // extra association. All offsets fit in u32.
@@ -266,6 +298,7 @@ impl SingleImageWriter<'_> {
             .map_err(|_| Limit)?;
         let (meta, iprp, ipco, offset) = start_item(&mut out, item_type, payload_len);
         match self.image {
+            SingleImage::Jpeg2000 { header, .. } => out.leaf(b"j2kH", header),
             SingleImage::Jpeg { prefix, .. } => {
                 if has_config {
                     out.leaf(b"jpgC", prefix);
@@ -360,9 +393,9 @@ impl SingleImageWriter<'_> {
         let mdat = out.start(b"mdat");
         out.patch(offset, out.0.len());
         match self.image {
-            SingleImage::Jpeg { packet, .. } | SingleImage::Avif { packet, .. } => {
-                out.0.extend_from_slice(packet)
-            }
+            SingleImage::Jpeg2000 { packet, .. }
+            | SingleImage::Jpeg { packet, .. }
+            | SingleImage::Avif { packet, .. } => out.0.extend_from_slice(packet),
             SingleImage::Heic { nals, .. } => {
                 for nal in nals {
                     out.u32(nal.len() as u32);

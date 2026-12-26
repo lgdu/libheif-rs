@@ -399,6 +399,8 @@ impl SequenceMuxer {
                         &dir,
                         Some(t.id),
                     )?;
+                } else if &brand == b"j2is" {
+                    dir.jpeg2000_track(t.id)?;
                 } else if &brand == b"jpgs" {
                     dir.jpeg_track(t.id)?;
                 } else if &brand == b"avis" {

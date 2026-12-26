@@ -8,6 +8,7 @@ pub enum DecoderBackend {
     Dav1d,
     Libde265,
     LibjpegTurbo,
+    OpenJpeg,
     Libaom,
     Ffmpeg,
 }
