@@ -1,6 +1,6 @@
-# P12.0–7　libheif C ABI 与静图读写
+# P12.0–8　libheif C ABI 与静图读写
 
-在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **240 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。依赖其余 226 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
+在 Linux x86-64 上，使用 **libheif 1.23.7 原版头文件**分别编译、链接 C 和 C++ 客户端，通过进程级动态库搜索路径切换到 Rust 实现。`heif-capi` 已导出 **262 / 466** 个符号。HEIC 和 AVIF 静图与独立封面可读出单色、原生平面、独立 Alpha 和交错 RGB/RGBA，覆盖 8/10/12 位。C 和 C++ 客户端还可编码 HEIC、AVIF 并写到文件或回调流。[P12.8](#p128-区域操作显示属性和容器品牌)增加裁剪、提取、静态 HDR 与品牌配置。依赖其余 204 个符号或尚未支持的选项组合的客户端仍不能直接替换。请把试验库放在独立目录，避免覆盖系统安装。
 
 ## 构建并运行
 
@@ -39,12 +39,12 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 | [原版动态符号](c-abi-symbols.csv) | 466 | 465 个函数、1 个数据对象。逐项核对 ELF 类型、绑定、可见性、对象大小及头文件声明 |
 | [单列声明](c-abi-excluded.csv) | 21 | 17 项扩展声明与 4 个实验函数未进入稳定导出分母 |
 | [C 类型及布局](c-abi-layout.csv) | 673 | 35 个完整结构、15 个不透明指针、5 个别名、204 个字段、55 个回调、38 个枚举与 321 个常量 |
-| [Rust 导出](c-abi-rust.csv) | 240 | 239 个函数和只读数据 `heif_error_success`。18 份 C 程序和 4 份 C++ 程序合计直接引用全部 240 项 |
+| [Rust 导出](c-abi-rust.csv) | 262 | 261 个函数和只读数据 `heif_error_success`。21 份 C 程序和 5 份 C++ 程序合计直接引用全部 262 项 |
 | [Rust 共享结构](../crates/heif-capi/src/layout.rs) | 21 | `heif_error`、`heif_init_params`、`heif_decoding_options`、`heif_color_conversion_options`、`heif_color_conversion_options_ext`、`heif_color_profile_nclx`、`heif_reader`、`heif_reader_range_request_result`、`heif_security_limits`，以及图块布局、深度标定、用户描述、两种 TAI 结构和四种 HDR 结构。另含 `heif_encoding_options`、`heif_writer` 和 [`heif_encoder_parameter`](../crates/heif-capi/src/encoder/parameters.rs)。核对大小、对齐和 164 个字段的偏移、大小与对齐 |
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 85 项标为已实现并验证，155 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
+[公开接口矩阵](compatibility/api.csv)将 97 项标为已实现并验证，165 项标为部分实现。部分实现包括编解码器发现、图像输入、属性和像素输出、参数设置及静图写出。默认插件目录、动态注册、通用文档编辑与序列播放尚未接入。
 
 ## P12.1　所有权和行为
 
@@ -279,6 +279,24 @@ HEIC 和 AVIF 各 28 组，分别由 24 个 C 用例和 4 个 C++ 用例写出�
 
 当前限新建的 HEIC 或 AVIF 同编码集合。单个上下文一次只能构建一张未完成的网格，期间不能写出或交错修改其他项目。重复、越界、格式不一致的图块会被拒绝。网格每边至多 256 块、画布单边至多 65,535 像素，整个集合受 1,000 个项目等限制。叠加图每层最多放置五次，Grid 和 iden 图层限不透明输入。通用编辑、修改已有图块和任意派生图组合仍待补充。
 
+## P12.8 区域操作、显示属性和容器品牌
+
+本批新增 22 个符号。用原版头文件编译 [C 图像处理程序](../benchmarks/c-api/areas.c)、[文件头探针](../benchmarks/c-api/brands.c)和 [C](../benchmarks/c-api/display.c)、[C++](../benchmarks/c-api/display.cc) 写入程序，切换动态库运行同一可执行文件。C++ 使用 `heif_cxx.h` 的图像、上下文、编码器和 HDR 接口，未封装的操作通过原生句柄调用 C 函数。[C++ 矩阵](compatibility/cpp.csv)本批新增 9 个 `ImageHandle` 方法的局部验证。
+
+| 对照范围 | 结果 | 核对内容 |
+| --- | ---: | --- |
+| [裁剪与提取](c-areas.csv) | 224 / 224 一致 | 14 种布局各 8 组裁剪和 8 组提取，140 组成功、84 组预期错误。比较尺寸、采样、逐通道可见字节摘要、预乘、色彩信令和错误码 |
+| [主图原生平面](c-areas-public.csv) | 350 / 350 可比输入一致 | 原生解码后分别提取和裁剪相同窗口。每个方向大于 9 像素时取起点 1、长度 8，短边保留全长。另有 6 份双方拒读，1 份只有 Rust 可读，均不进入区域操作一致率 |
+| [文件头边界](c-brands.csv) | 76 / 76 一致 | 截断前缀、32/64 位长度、未知品牌、旧枚举、FourCC、JPEG、MIME、品牌列表分配与释放 |
+| [公开样本探测](c-brands-public.csv) | 357 / 357 一致 | 校验每个源文件的 SHA-256，使用最多 8 KiB 前缀对照品牌、识别结果和错误码。识别成功不保证完整解码 |
+| [写入及双向互读](c-display.csv) | 22 / 22 一致 | HEIC、AVIF 各 11 组。两版各写 22 份，逐对比较文件全文及 `mdat`，由两版分别读回每份输出。比较句柄、属性顺序、解码后的像素和显示字段 |
+
+`heif_image_crop` 原地替换像素，起点错开色度采样网格时，对 4:2:0 或 4:2:2 插值至 4:4:4。`heif_image_extract_area` 分配独立图像，保留原有采样，对越过右边和下边的区域补边。两者限标准平面及交错布局，受本地分配上限约束。失败时保留源图。
+
+编码后可设置 `clli`、`mdcv`、`amve`、`ndwt` 和 `pasp`。覆盖原句柄、重新取得的句柄、多图、Grid、空值、零值和重复设置。相同值去重，不同值按顺序关联。原版会写出多个可选显示属性，解码与句柄查询使用首项。每项仍须满足长度要求，冲突的必需属性仍会报错。Rust 的 `ImageIndex::hdr_metadata` 专用查询保留严格的重复属性检查。
+
+新建静图可在编码前后设置主品牌、追加兼容品牌及切换 `unif`。写出时去重、补充自动生成的品牌并重算偏移。测试只覆盖静图的统一 ID 声明，未覆盖通用跨轨分配或紧凑 `mini` 写出。另用两种格式分别验证读取文件后修改显示属性和品牌再写回，双方均返回 `4/0`。这些用例不计入成功的写出配对。
+
 ## 复跑全部样本
 
 先按 [HEIC 公开样本说明](heic-public.zh-CN.md)和 [AVIF 官方样本说明](../benchmarks/avif-gain/README.md)准备本地缓存。默认路径为 `target/heic-public/data` 和 `target/avif-iso/official`。也可用 `--heic` 和 `--avif` 指定路径。输入逐份校验清单摘要，仓库只保留结果。
@@ -286,6 +304,12 @@ HEIC 和 AVIF 各 28 组，分别由 24 个 C 用例和 4 个 C++ 用例写出�
 ```sh
 cargo build --manifest-path benchmarks/alpha/Cargo.toml --locked \
     --bin gain-alpha --target-dir target/alpha-oracle
+python3 benchmarks/c-api/processing.py --work target/c-api \
+    --original target/libheif-bench/install/lib/libheif.so.1 \
+    --rust target/c-api/rust/libheif.so.1 --public --check
+python3 benchmarks/c-api/regions.py --work target/c-api \
+    --original target/libheif-bench/install/lib/libheif.so.1 \
+    --rust target/c-api/rust/libheif.so.1 --check
 python3 benchmarks/c-api/catalog.py --rust target/c-api/rust/libheif.so.1 --jobs 2 --check
 python3 benchmarks/c-api/gain_cases.py --rust target/c-api/rust/libheif.so.1 --check
 bash benchmarks/c-api/client.sh --rust target/c-api/rust/libheif.so.1 \

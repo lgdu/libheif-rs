@@ -60,7 +60,7 @@ pub(crate) struct Display {
     pub(crate) pasp: Option<(u32, u32)>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Profiles<B = Vec<u8>> {
     pub(crate) nclx: Option<Nclx>,
     pub(crate) icc: Option<(u32, B)>,
@@ -74,6 +74,17 @@ const UNDEFINED: Nclx = Nclx {
     full_range: true,
 };
 const NO_PROFILE: Error = error(10, 0, c"Color profile does not exist: Unspecified");
+
+impl Display {
+    pub(super) fn read_field(&mut self, kind: &[u8; 4], data: &[u8]) {
+        let mut tags = Profiles {
+            display: *self,
+            ..Default::default()
+        };
+        tags.read(kind, data);
+        *self = tags.display;
+    }
+}
 
 impl<'a> Profiles<&'a [u8]> {
     fn read(&mut self, kind: &[u8; 4], b: &'a [u8]) {
@@ -93,13 +104,13 @@ impl<'a> Profiles<&'a [u8]> {
             b"colr" if b.starts_with(b"rICC") || b.starts_with(b"prof") => {
                 self.icc = Some((word(0), &b[4..]));
             }
-            b"clli" if b.len() >= 4 => {
+            b"clli" if self.display.clli.is_none() && b.len() >= 4 => {
                 self.display.clli = Some(ContentLight {
                     max_content_light_level: short(0),
                     max_pic_average_light_level: short(2),
                 });
             }
-            b"mdcv" if b.len() >= 24 => {
+            b"mdcv" if self.display.mdcv.is_none() && b.len() >= 24 => {
                 self.display.mdcv = Some(Mastering {
                     display_primaries_x: [short(0), short(4), short(8)],
                     display_primaries_y: [short(2), short(6), short(10)],
@@ -109,15 +120,19 @@ impl<'a> Profiles<&'a [u8]> {
                     min_display_mastering_luminance: word(20),
                 });
             }
-            b"amve" if b.len() >= 8 => {
+            b"amve" if self.display.amve.is_none() && b.len() >= 8 => {
                 self.display.amve = Some(Ambient {
                     ambient_illumination: word(0),
                     ambient_light_x: short(4),
                     ambient_light_y: short(6),
                 });
             }
-            b"ndwt" if b.len() >= 8 && b[0] == 0 => self.display.ndwt = Some(word(4)),
-            b"pasp" if b.len() >= 8 => self.display.pasp = Some((word(0), word(4))),
+            b"ndwt" if self.display.ndwt.is_none() && b.len() >= 8 && b[0] == 0 => {
+                self.display.ndwt = Some(word(4))
+            }
+            b"pasp" if self.display.pasp.is_none() && b.len() >= 8 => {
+                self.display.pasp = Some((word(0), word(4)))
+            }
             _ => (),
         }
     }
@@ -147,7 +162,7 @@ impl Handle {
     fn profiles(&self) -> Profiles<&[u8]> {
         let cached = self.profile_cache.get_or_init(|| self.parse_profiles());
         Profiles {
-            display: cached.display,
+            display: self.settings().display(self.info.id, cached.display),
             nclx: cached.nclx,
             icc: cached.icc.as_ref().and_then(|(kind, range)| {
                 self.bytes().get(range.clone()).map(|bytes| (*kind, bytes))

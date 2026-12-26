@@ -765,6 +765,12 @@ impl<'a> PrimaryItem<'a> {
         if self.width != 0 {
             return Err(Error::Invalid("duplicate primary association"));
         }
+        // libheif appends display properties when a handle setter is called
+        // with a new value. Pixel decoding can use the first optional value
+        // while still validating every payload and rejecting essential conflicts.
+        let mut essential_spacing = false;
+        let mut essential_light = false;
+        let mut essential_mastering = false;
         let mut hdr = HdrMetadata::default();
         let mut layer_selector = false;
         let mut projection_seen = false;
@@ -884,9 +890,11 @@ impl<'a> PrimaryItem<'a> {
                 b"pasp" => {
                     let spacing = (r.uint(4)? as u32, r.uint(4)? as u32);
                     r.end()?;
-                    if self.pixel_aspect_ratio.replace(spacing).is_some() {
+                    if self.pixel_aspect_ratio.is_some() && (essential || essential_spacing) {
                         return Err(Error::Invalid("duplicate pasp"));
                     }
+                    essential_spacing = essential;
+                    self.pixel_aspect_ratio.get_or_insert(spacing);
                 }
                 b"colr" => {
                     if &r.fourcc()? != b"nclx" {
@@ -908,7 +916,22 @@ impl<'a> PrimaryItem<'a> {
                 }
                 // Static display metadata may accompany either rendition.
                 // Its luminance values never replace ISO gain-map fractions.
-                b"clli" | b"mdcv" => hdr.read(p)?,
+                b"clli" | b"mdcv" => {
+                    let (seen, required) = if &p.kind == b"clli" {
+                        (hdr.content_light_level.is_some(), &mut essential_light)
+                    } else {
+                        (
+                            hdr.mastering_display_colour_volume.is_some(),
+                            &mut essential_mastering,
+                        )
+                    };
+                    if seen && !essential && !*required {
+                        HdrMetadata::default().read(p)?;
+                    } else {
+                        hdr.read(p)?;
+                        *required = essential;
+                    }
+                }
                 b"clap" => {
                     if self.clean_aperture.replace(p.payload).is_some() {
                         return Err(Error::Invalid("duplicate clap"));

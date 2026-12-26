@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! 1.23.7 pixelimage.cc uses different chroma origins for crop and extract.
+use super::{Channel, Image, Plane, writable::subsampled};
+use crate::{
+    Error, Failure, NULL, UNSUPPORTED, error, guarded,
+    limits::{Limits, writable_layout},
+};
+use std::ptr;
+
+const INVALID: Error = error(5, 2006, c"Invalid image region");
+
+struct Region {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+// Same quarter-sample weights as heif_pixels::sampling, applied directly
+// to a strided input and only to the requested columns of this row.
+fn interpolate(c: &Channel, x: u32, y: u32, vertical: bool, to: &mut [u8]) -> Result<(), Error> {
+    let step = (c.plane.bits / 8) as usize;
+    if !matches!(step, 1 | 2) {
+        return Err(UNSUPPORTED);
+    }
+    let indices = |at: u32, n: u32| {
+        let i = at / 2;
+        let j = if at & 1 == 0 {
+            i.saturating_sub(1)
+        } else {
+            (i + 1).min(n - 1)
+        };
+        (i, j)
+    };
+    let (top, bottom) = if vertical {
+        indices(y, c.plane.height)
+    } else {
+        (y, y)
+    };
+    let sample = |row: u32, col: u32| {
+        let pos = c.offset + row as usize * c.stride as usize + col as usize * step;
+        let p = &c.plane.pixels[pos..];
+        if step == 1 {
+            u32::from(p[0])
+        } else {
+            u32::from(u16::from_ne_bytes([p[0], p[1]]))
+        }
+    };
+    let column = |i| 3 * sample(top, i) + sample(bottom, i);
+    for (dx, dst) in to.chunks_exact_mut(step).enumerate() {
+        let (near, far) = indices(x + dx as u32, c.plane.width);
+        let value = ((3 * column(near) + column(far) + 8) / 16) as u16;
+        if step == 1 {
+            dst[0] = value as u8;
+        } else {
+            dst.copy_from_slice(&value.to_ne_bytes());
+        }
+    }
+    Ok(())
+}
+
+impl Image {
+    /// SAFETY: limits is null or points to a live versioned table.
+    unsafe fn region(
+        &self,
+        rect: Region,
+        crop: bool,
+        limits: *const Limits,
+    ) -> Result<Self, Error> {
+        let Region { x, y, w, h } = rect;
+        if x >= self.width || y >= self.height {
+            return Err(INVALID);
+        }
+        if w == 0 || h == 0 {
+            return Err(error(5, 0, c"Empty image plane"));
+        }
+        if w.max(h) > i32::MAX as u32 {
+            return Err(Failure::Limit.into());
+        }
+        let convert = crop
+            && match self.chroma {
+                1 => (x | y) & 1 != 0,
+                2 => x & 1 != 0,
+                _ => false,
+            };
+        let chroma = if convert { 3 } else { self.chroma };
+        let mut channels = Vec::with_capacity(self.channels.len());
+        let mut remaining = 256usize << 20;
+        for c in &self.channels {
+            let p = &c.plane;
+            if subsampled(self.chroma, p.channel, self.width, self.height) != (p.width, p.height) {
+                return Err(UNSUPPORTED);
+            }
+            let (width, height) = subsampled(chroma, p.channel, w, h);
+            let step = (p.bits / 8) as usize;
+            // SAFETY: the caller keeps the supplied limits live during allocation.
+            let layout = unsafe { writable_layout(width, height, step as u64, limits) }?;
+            remaining = remaining.checked_sub(layout.1).ok_or(Failure::Limit)?;
+            let mut out = Channel::allocate(
+                Plane {
+                    width,
+                    height,
+                    bits: p.bits,
+                    range: p.range,
+                    channel: p.channel,
+                    pixels: Vec::new(),
+                },
+                layout,
+            )?;
+            let (sx, sy) = subsampled(self.chroma, p.channel, x, y);
+            let expand = convert && matches!(p.channel, 1 | 2);
+            // The reference allocates the clipped rectangle first, then
+            // extends it. Odd chroma origins can leave a zero sample inside
+            // that rectangle, distinct from the 128 padding outside it.
+            let (cw, ch) = subsampled(
+                chroma,
+                p.channel,
+                w.min(self.width - x),
+                h.min(self.height - y),
+            );
+            let bytes = cw.min(p.width - sx) as usize * step;
+            for dy in 0..height {
+                let at = out.offset + dy as usize * out.stride as usize;
+                let to = &mut out.plane.pixels[at..at + width as usize * step];
+                if expand {
+                    interpolate(c, x, y + dy, self.chroma == 1, to)?;
+                    continue;
+                }
+                if step == 1 && matches!(p.channel, 1 | 2) {
+                    let from = if dy < ch { cw as usize } else { 0 };
+                    to[from..].fill(128);
+                }
+                if dy < ch.min(p.height - sy) {
+                    let start =
+                        c.offset + (sy + dy) as usize * c.stride as usize + sx as usize * step;
+                    to[..bytes].copy_from_slice(&p.pixels[start..start + bytes]);
+                }
+            }
+            channels.push(out);
+        }
+        Ok(Self {
+            width: w,
+            height: h,
+            channels,
+            chroma,
+            colorspace: self.colorspace,
+            chroma_location: self.chroma_location,
+            profiles: self.profiles.clone(),
+            warnings: if crop {
+                self.warnings.clone()
+            } else {
+                Vec::new()
+            },
+            premultiplied: self.premultiplied,
+            _reservation: None,
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_crop(
+    image: Option<&mut Image>,
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+) -> Error {
+    guarded(|| {
+        let image = image.ok_or(NULL)?;
+        let keep = |size: u32, a: i32, b: i32| {
+            let margin = u32::try_from(a).ok()?.checked_add(u32::try_from(b).ok()?)?;
+            size.checked_sub(margin).filter(|&n| n > 0)
+        };
+        let w = keep(image.width, left, right).ok_or(INVALID)?;
+        let h = keep(image.height, top, bottom).ok_or(INVALID)?;
+        // SAFETY: crop has no external limits table. Commit after all planes succeed.
+        *image = unsafe {
+            image.region(
+                Region {
+                    x: left as u32,
+                    y: top as u32,
+                    w,
+                    h,
+                },
+                true,
+                ptr::null(),
+            )
+        }?;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_image_extract_area(
+    src: Option<&Image>,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    limits: *const Limits,
+    out: *mut *mut Image,
+) -> Error {
+    guarded(|| {
+        if out.is_null() {
+            return Err(NULL);
+        }
+        // SAFETY: the caller provides a live limits prefix or null, and a
+        // separate writable slot. The result owns every plane and profile.
+        unsafe {
+            let image = src
+                .ok_or(NULL)?
+                .region(Region { x, y, w, h }, false, limits)?;
+            out.write(Box::into_raw(Box::new(image)));
+        }
+        Ok(())
+    })
+}

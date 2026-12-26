@@ -41,6 +41,7 @@ impl Input {
 }
 
 struct Document {
+    settings: Arc<crate::container::Settings>,
     completion: Option<Arc<std::sync::OnceLock<HandleState>>>,
     authored: Option<crate::encode::Collection>,
     input: Input,
@@ -63,6 +64,7 @@ struct Pending {
 }
 
 pub(super) struct Context {
+    pub(super) settings: Arc<crate::container::Settings>,
     pending: Option<Box<Pending>>,
     pub(super) limits: Arc<Budget>,
     doc: Option<Arc<Document>>,
@@ -140,6 +142,7 @@ impl Context {
     ) -> Result<Handle, Error> {
         let id = info.id;
         let preview = Arc::new(Document {
+            settings: self.settings.clone(),
             completion: Some(Arc::default()),
             authored: None,
             input: Input::Owned(Vec::new()),
@@ -205,6 +208,7 @@ impl Context {
         id: u32,
     ) -> Result<Handle, Error> {
         let mut next = Self {
+            settings: Arc::default(),
             pending: None,
             limits: Arc::clone(&self.limits),
             threads: self.threads(),
@@ -213,7 +217,9 @@ impl Context {
         next.read(Input::Owned(bytes))?;
         let mut doc = next.doc.ok_or(Failure::NoPrimary)?;
         let selection = collection.primary.clone();
-        Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?.authored = Some(collection);
+        let current = Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?;
+        current.settings = self.settings.clone();
+        current.authored = Some(collection);
         let handle = doc.handle(id)?;
         selection.store(primary, Ordering::Relaxed);
         self.doc = Some(doc);
@@ -221,10 +227,10 @@ impl Context {
     }
 
     pub(super) fn output(&self) -> Result<impl AsRef<[u8]> + use<>, Error> {
-        struct Snapshot(Arc<Document>);
+        struct Snapshot(Arc<Document>, Option<Vec<u8>>);
         impl AsRef<[u8]> for Snapshot {
             fn as_ref(&self) -> &[u8] {
-                self.0.input.bytes()
+                self.1.as_deref().unwrap_or_else(|| self.0.input.bytes())
             }
         }
         if self.pending.is_some() {
@@ -254,7 +260,10 @@ impl Context {
                 }
             }
         }
-        Ok(Snapshot(doc.clone()))
+        let bytes =
+            doc.settings
+                .output(doc.authored.as_ref(), doc.input.bytes(), doc.primary.id)?;
+        Ok(Snapshot(doc.clone(), bytes))
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -279,7 +288,9 @@ impl Context {
         self.limits.check_input(input.bytes())?;
         let (primary, ids, images) = decode::inspect(input.bytes())?;
         self.pending = None;
+        self.settings = Arc::default();
         self.doc = Some(Arc::new(Document {
+            settings: self.settings.clone(),
             completion: None,
             authored: None,
             input,
@@ -320,6 +331,9 @@ pub(super) struct HandleState {
 }
 
 impl Handle {
+    pub(super) fn settings(&self) -> &crate::container::Settings {
+        &self.doc.settings
+    }
     pub(super) fn authored(&self) -> Option<&crate::encode::Collection> {
         self.doc.authored.as_ref()
     }
@@ -408,6 +422,7 @@ const DEFAULT_THREADS: c_int = 4;
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_alloc() -> *mut Context {
     Box::into_raw(Box::new(Context {
+        settings: Arc::default(),
         pending: None,
         doc: None,
         limits: Arc::default(),
@@ -643,6 +658,7 @@ unsafe extern "C" fn heif_image_handle_get_context(handle: *const Handle) -> *mu
         return ptr::null_mut();
     }
     Box::into_raw(Box::new(Context {
+        settings: h.doc.settings.clone(),
         pending: None,
         doc: Some(Arc::clone(&h.doc)),
         limits: Arc::clone(h.limits()),

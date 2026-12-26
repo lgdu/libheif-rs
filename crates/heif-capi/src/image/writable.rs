@@ -66,7 +66,7 @@ pub(super) fn subsampled(chroma: i32, channel: i32, w: u32, h: u32) -> (u32, u32
 }
 
 impl Channel {
-    fn allocate(
+    pub(super) fn allocate(
         mut plane: Plane,
         (stride, size, reservation): (i32, usize, Option<Reservation>),
     ) -> Result<Self, Error> {

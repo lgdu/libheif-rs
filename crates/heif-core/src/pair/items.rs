@@ -35,6 +35,7 @@ pub(super) struct Property {
 #[derive(Default, Clone)]
 #[doc(hidden)]
 pub struct StillEdits {
+    pub(super) file_type: Option<Vec<u8>>,
     // A derived canvas occupies a file ID but never consumes a codec slot.
     pub(super) canvases: BTreeSet<u16>,
     pub(super) hidden: BTreeSet<u16>,
@@ -54,6 +55,15 @@ fn id(value: u32) -> Result<u16> {
 }
 
 impl StillEdits {
+    // Apply a caller-selected ftyp while computing iloc, before media is
+    // written. Replacing the prefix afterwards would invalidate offsets.
+    pub fn set_file_type(&mut self, ty: crate::FileType<'_>) -> Result<()> {
+        let mut bytes = Vec::new();
+        ty.write_to(&mut bytes).map_err(|_| Limit)?;
+        self.file_type = Some(bytes);
+        Ok(())
+    }
+
     pub(super) fn brands<'a>(&self, coded: &'a [u8]) -> &'a [u8] {
         // Full-grid and overlay writers allocate the canvas after the
         // inputs. The incremental writer derives its brand from the tiles.

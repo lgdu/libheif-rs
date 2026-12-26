@@ -68,7 +68,7 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
 The crates are unpublished and implement a subset of the upstream behavior.
-On Linux x86-64, [`heif-capi`](docs/c-api.zh-CN.md) exports 240 of the 466 symbols
+On Linux x86-64, [`heif-capi`](docs/c-api.zh-CN.md) exports 262 of the 466 symbols
 in the libheif 1.23.7 reference build. C clients using this subset can read HEIC
 and AVIF files, memory buffers or [callback streams](docs/c-stream.csv). Outputs include native YUV and monochrome
 planes with 8, 10 or 12 significant bits, RGB8/RGBA8, and big- or little-endian
@@ -89,6 +89,9 @@ images, Exif, XMP, generic metadata and item properties. In two cases the Rust
 writer preserves a URI type omitted by libheif 1.23.7.
 [Derived image tests](docs/c-derived.csv) cover whole and incremental grids,
 overlays with grid and identity inputs, and ISO and Apple gain maps.
+[Region tests](docs/c-areas.csv) cover cropping and extracting areas across
+14 pixel layouts. [Display and brand tests](docs/c-display.csv) check static HDR
+properties, pixel aspect ratios and file brands on HEIC and AVIF output.
 Build the shared library with the x265 and libaom development packages alongside
 dav1d and libde265. Memory budgets cover a subset of allocations. Keep the
 experimental library in a separate directory. The [compatibility inventory](docs/compatibility.zh-CN.md) tracks
@@ -1144,7 +1147,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [C 和 C++ 客户端对照](docs/c-catalog.csv)覆盖缩略图、辅助图、深度图、Grid、ICC/NCLX、属性与元数据枚举。[增益图测试](docs/c-gain-cases.csv)通过项目引用分别解码底图和增益图。
 
-[静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 下已接入 240 / 466 个符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。仍有 226 个符号尚未导出，请勿全局替换系统库。
+[静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 下已接入 262 / 466 个符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。仍有 204 个符号尚未导出，请勿全局替换系统库。
 
 <!-- heic-zh:start -->
 **6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2

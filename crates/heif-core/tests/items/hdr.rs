@@ -148,6 +148,32 @@ fn static_hdr_rejects_bad_lengths_duplicate_or_invalid_associations() {
 }
 
 #[test]
+fn pixel_decode_tolerates_only_well_formed_optional_display_repetitions() {
+    let mut file = document(&[(0, 4)], &[]);
+    let light = offset(&file, b"av1C");
+    file[light - 4..light].copy_from_slice(b"clli");
+    let fields = offset(&file, b"ipma") + 13;
+    // A second optional property with the wrong length must still fail.
+    file[fields] = 0;
+    let other = offset(&file, b"colr");
+    file[other - 4..other].copy_from_slice(b"clli");
+    assert!(matches!(
+        ImageIndex::parse(&file).unwrap().resolve(70001),
+        Err(ItemError::Invalid("HDR display metadata"))
+    ));
+    // Replace colr and the following free box without shifting later boxes.
+    let second = atom(b"clli", &[&[0; 4]]);
+    let padding = atom(b"free", &[&[0; 7]]);
+    file[other - 8..other + 19].copy_from_slice(&[second, padding].concat());
+    for (first, last) in [(0, 0), (0x80, 0), (0, 0x80)] {
+        file[fields..fields + 6].copy_from_slice(&[first, 2, 0, 1, last, 3]);
+        let index = ImageIndex::parse(&file).unwrap();
+        assert_eq!(index.resolve(70001).is_ok(), first == 0 && last == 0);
+        assert!(index.hdr_metadata(70001).is_err());
+    }
+}
+
+#[test]
 fn mastering_display_decodes_unknown_fields_independently_like_libheif() {
     for (max, min, expected) in [
         (49_999, 0, (0., 0.)),

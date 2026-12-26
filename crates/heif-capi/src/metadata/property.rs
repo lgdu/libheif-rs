@@ -2,6 +2,20 @@
 use super::*;
 use std::ffi::CString;
 
+// New display fields have typed accessors. Only their tags are needed
+// here, as they never satisfy raw() or the transform/text selectors.
+fn associated(ctx: &Context, id: u32) -> Vec<BoxView<'_>> {
+    let mut all = properties(ctx.bytes(), id);
+    if !all.is_empty() {
+        all.extend(ctx.settings.tags(id).into_iter().map(|kind| BoxView {
+            kind,
+            payload: &[],
+            payload_offset: 0,
+        }));
+    }
+    all
+}
+
 unsafe fn enumerate(
     ctx: Option<&Context>,
     id: u32,
@@ -10,7 +24,7 @@ unsafe fn enumerate(
     accept: impl Fn([u8; 4]) -> bool,
 ) -> i32 {
     let Some(ctx) = ctx else { return 0 };
-    let ids = properties(ctx.bytes(), id)
+    let ids = associated(ctx, id)
         .into_iter()
         .enumerate()
         .filter(|(_, p)| accept(p.kind))
@@ -58,7 +72,7 @@ extern "C" fn heif_item_get_property_type(ctx: Option<&Context>, id: u32, prop: 
     let Some(pos) = prop.checked_sub(1) else {
         return 0;
     };
-    properties(ctx.bytes(), id)
+    associated(ctx, id)
         .get(pos as usize)
         .map_or(0, |b| u32::from_be_bytes(b.kind))
 }
@@ -71,7 +85,7 @@ fn lookup(
     prop: u32,
     accept: impl Fn(&BoxView<'_>) -> bool,
 ) -> Result<BoxView<'_>, Error> {
-    let all = properties(ctx.ok_or(NULL)?.bytes(), id);
+    let all = associated(ctx.ok_or(NULL)?, id);
     if prop == 0 {
         return all.into_iter().find(accept).ok_or(NOT_FOUND);
     }

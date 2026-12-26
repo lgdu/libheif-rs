@@ -816,6 +816,7 @@ fn write_images<const N: usize>(
     } else {
         edits.brands(ftyp)
     };
+    let ftyp = edits.file_type.as_ref().map_or(ftyp, |b| &b[8..]);
     let alternative = tone.filter(|_| av1);
     let reference_size = if refs.is_empty() && edits.refs.is_empty() {
         0

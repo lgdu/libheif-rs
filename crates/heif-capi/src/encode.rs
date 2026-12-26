@@ -66,6 +66,30 @@ impl Collection {
         Ok(id)
     }
     fn publish(mut self, ctx: &mut Context, primary: u32, id: u32) -> Result<Handle, Error> {
+        let bytes = self.serialize(primary)?;
+        ctx.publish(self, bytes, primary, id)
+    }
+
+    pub(super) fn configured(
+        &self,
+        primary: u32,
+        ty: heif_core::FileType<'_>,
+        fields: &[(u32, [u8; 4], Vec<u8>)],
+    ) -> Result<Vec<u8>, Error> {
+        let mut copy = self.clone();
+        copy.edits.set_file_type(ty).map_err(Failure::from)?;
+        let last = copy.next_id() - 1;
+        for (id, kind, data) in fields {
+            if *id <= last {
+                copy.edits
+                    .property(last, *id, *kind, data.clone(), false)
+                    .map_err(Failure::from)?;
+            }
+        }
+        copy.serialize(primary)
+    }
+
+    fn serialize(&mut self, primary: u32) -> Result<Vec<u8>, Error> {
         let files: Vec<_> = self.items.iter().map(|i| i.packet.as_slice()).collect();
         self.edits.select_canvas(primary);
         let selected = if self.edits.is_canvas(primary) {
@@ -87,8 +111,7 @@ impl Collection {
             )
             .map_err(|_| ENCODE)?;
         }
-        let bytes = set.write_with_items(&self.edits).map_err(Failure::from)?;
-        ctx.publish(self, bytes, primary, id)
+        Ok(set.write_with_items(&self.edits).map_err(Failure::from)?)
     }
 }
 
@@ -109,7 +132,12 @@ fn display(image: &Image, options: &EncodingOptions, nclx: Option<Nclx>) -> Prop
         data.push(u8::from(n.full_range) << 7);
         props.push((*b"colr", data));
     }
-    let d = image.profiles.display;
+    props.extend(display_properties(image.profiles.display));
+    props
+}
+
+pub(super) fn display_properties(d: crate::profiles::Display) -> Properties {
+    let mut props = Properties::new();
     macro_rules! property {
         ($key:literal,$($value:expr),+) => {{
             let mut bytes=Vec::new();

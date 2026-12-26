@@ -41,6 +41,44 @@ class MatrixTests(unittest.TestCase):
         with (ROOT / "docs" / ("c-" + name + ".csv")).open() as stream:
             return list(csv.DictReader(stream))
 
+    def test_p12_regions_display_and_brand_queries(self):
+        areas = self.c_results("areas")
+        self.assertEqual(Counter(r["operation"] for r in areas), {"crop": 112, "extract": 112})
+        self.assertEqual(Counter(r["status"] for r in areas),
+                         {"0/0": 140, "5/0": 14, "5/2006": 56, "6/1000": 14})
+        self.assertEqual(len({(r["input"], r["operation"], r["case"]) for r in areas}), 224)
+        self.assertEqual(len(self.c_results("brands")), 76)
+        public = self.c_results("brands-public")
+        self.assertEqual([(r["format"], r["source"], r["path"]) for r in public],
+                         [(r["set"], r["source"], r["path"]) for r in self.c_results("read")])
+        regions = self.c_results("areas-public")
+        self.assertEqual(Counter(r["result"] for r in regions),
+                         {"exact": 350, "both-rejected": 6, "only-rust": 1})
+        for r, region in zip(public, regions, strict=True):
+            for field in ("format", "source", "path", "sha256"):
+                self.assertEqual(r[field], region[field])
+            if region["result"] == "exact":
+                self.assertEqual((region["original"], region["rust"]), ("0/0", "0/0"))
+                for key in ("crop_pixels", "extract_pixels"):
+                    self.assertRegex(region[key], r"^[0-9a-f]{16}$")
+            self.assertRegex(r["sha256"], r"^[0-9a-f]{64}$")
+            if r["list"] == "0/0":
+                self.assertEqual(int(r["count"]), len(r["brands"].split()))
+        pairs = self.c_results("display")
+        scenarios = "plain early brand hdr late same repeat zero multi grid cpp".split()
+        self.assertEqual([(r["codec"], r["case"]) for r in pairs],
+                         list(product(("heic", "avif"), scenarios)))
+        for r in pairs:
+            self.assertEqual((r["read"], r["comparison"]), ("same", "identical"))
+            for key in ("mdat_sha256", "file_sha256"):
+                self.assertRegex(r[key], r"^[0-9a-f]{64}$")
+            brands = r["compatible"].split()
+            self.assertEqual(len(brands), len(set(brands)))
+            self.assertEqual("unif" in brands, r["case"] in ("early", "late", "grid", "cpp"))
+            if r["case"] in ("hdr", "late", "same", "repeat", "grid", "cpp"):
+                self.assertEqual((r["clli"], r["amve"], r["ndwt"], r["pasp"]),
+                                 ("1000/400", "45000/15635/16450", "2030000", "4/3"))
+
     def test_p12_reference_and_exported_subset(self):
         original = {r["name"]: r for r in self.c_results("abi-symbols")}
         rust = {r["name"]: r for r in self.c_results("abi-rust")}
@@ -52,7 +90,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 85, "部分实现": 155})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 97, "部分实现": 165})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -60,7 +98,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/c-abi-rust.csv", api[k].evidence.split())
         self.assertEqual(api["heif_decode_image"].verification, "局部验证")
         self.assertIn("RGB8/RGBA8", api["heif_decode_image"].gap)
-        self.assertEqual(len(rust), 240)
+        self.assertEqual(len(rust), 262)
         for name in ("heif_context_read_from_reader", "heif_image_get_decoding_warnings",
                      "heif_image_add_decoding_warning"):
             self.assertEqual(api[name].implementation, "部分实现")
@@ -96,8 +134,10 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sum("benchmarks/c-api/consumer.cc" in r.evidence.split() for r in wrappers), 42)
         self.assertEqual(sum("benchmarks/c-api/author.cc" in r.evidence.split() for r in wrappers), 5)
         self.assertEqual(sum("benchmarks/c-api/encode.cc" in r.evidence.split() for r in wrappers), 27)
+        self.assertEqual(sum("benchmarks/c-api/display.cc" in r.evidence.split() for r in wrappers), 9)
         for r in wrappers:
-            self.assertTrue({"benchmarks/c-api/consumer.cc", "benchmarks/c-api/encode.cc"} & set(r.evidence.split()))
+            self.assertTrue({"benchmarks/c-api/consumer.cc", "benchmarks/c-api/encode.cc",
+                             "benchmarks/c-api/display.cc"} & set(r.evidence.split()))
             self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
 
     def test_p12_still_writers(self):
@@ -3056,7 +3096,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn(term, overview)
         self.assertNotIn("增益图编码、任意 ICC 输出配置", overview)
 
-    def test_static_hdr_queries_and_c_read_only_scope(self):
+    def test_static_hdr_queries_and_c_handle_setters(self):
         features = {r.name: r for r in self.tables["features"]}
         api = {r.name: r for r in self.tables["api"]}
         for name, box, field in (("内容亮度", "clli", "content_light_level"),
@@ -3071,7 +3111,7 @@ class MatrixTests(unittest.TestCase):
             for prefix in ("image", "image_handle"):
                 for operation in ("get", "has", "set"):
                     item = api[f"heif_{prefix}_{operation}_{field}"]
-                    expected = (("已实现", "已验证") if prefix == "image" else ("未实现", "未验证")) if operation == "set" else ("部分实现", "局部验证")
+                    expected = ("已实现", "已验证") if (prefix, operation) == ("image", "set") else ("部分实现", "局部验证")
                     self.assertEqual((item.implementation, item.verification), expected)
                     self.assertEqual("ImageIndex::hdr_metadata" in item.gap,
                                      prefix == "image_handle" and operation != "set")

@@ -7,6 +7,7 @@ use super::{
     guarded,
     options::{Options, Settings},
 };
+mod area;
 pub(crate) mod background;
 mod scale;
 mod writable;

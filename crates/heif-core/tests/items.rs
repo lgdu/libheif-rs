@@ -269,6 +269,11 @@ fn pixel_spacing_requires_a_valid_associated_property() {
         PrimaryItem::parse(&file).unwrap_err(),
         ItemError::Invalid("duplicate pasp")
     );
+    // A repeated non-essential value is emitted by libheif handle setters.
+    file[index] = 4;
+    file[pixi..pixi + 8].copy_from_slice(&[0, 0, 0, 16, 0, 0, 0, 9]);
+    let first = PrimaryItem::parse(&file).unwrap().pixel_aspect_ratio;
+    assert_eq!(first, Some((16, 9)));
     for (tag, expected) in [
         (b"av1C", ItemError::Truncated),
         (b"colr", ItemError::Invalid("trailing fields")),

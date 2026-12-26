@@ -10,6 +10,8 @@
 //! Enum arguments are integers, not Rust enums: foreign callers may supply
 //! unrecognized values. Never let a decoding panic unwind into a C client.
 
+mod brands;
+mod container;
 mod context;
 mod decode;
 mod encode;
