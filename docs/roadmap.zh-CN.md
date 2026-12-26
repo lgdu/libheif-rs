@@ -265,7 +265,9 @@ P1 已完成容器解析与主图定位，P2 和 P3 已完成 8 位 4:2:0 静态
 - [x] [P11.3](uncompressed.zh-CN.md) 内建 unci 静图和 uncv 动画轨读写，验证原生多分量、五种交错、Bayer 描述、静图通用压缩、奇数高度与多图块。后续补多 Y、复杂块布局、传感器属性、增量写块及派生图。
 - [x] [P11.4](jpeg2000.zh-CN.md) 接入 JPEG 2000 和 HTJ2K 静图、动画及 HEVC 混合轨，完成 OpenJPEG、FFmpeg 解码与 OpenJPEG、OpenJPH 编码对照。
 - [ ] P11.4 后续复核不同 FFmpeg 版本的可逆 HT 重建和原版 OpenJPH 多帧写入，补 RGB 变换、索引色渲染、派生图和总内存预算。
-- [ ] [P11.5](p11-plan.zh-CN.md) 接入 OpenH264 和 FFmpeg 的 AVC 解码、x264 编码。核对配置记录、长度前缀、B 帧、同步点、变时长、排空与随机跳转。
+- [x] [P11.5](avc.zh-CN.md) 接入 OpenH264 和 FFmpeg 的 AVC 解码、x264 编码。对照 53 组编码、124 组互读、5 组描述切换，单列变时长 B 帧和重建偏差。
+- [ ] P11.5 后续补 AVC 真实设备文件、派生图、辅助轨和隔行输入，跨版本复核 OpenH264 的 B 帧重建和原版变时长封装。
+- [ ] [P11.6](p11-plan.zh-CN.md) 接入 VVC 的 vvdec 和 FFmpeg 解码、uvg266 和 vvenc 编码。复跑 32 线程 vvdec 用例，验证参数集、延迟和排空。
 - [ ] P9 扩展高层像素编码接口到多块 HDR 底图与增益图联合编码、ICC 写入、clli、mdcv 和备用显示选择。补充不同手机相册对 tmap 的自动识别与亮度验收。
 - [x] P8 [HEIC 与 AVIF Grid 原生平面](grid-native.zh-CN.md)支持 8/10/12 位读写、主图与子图块有序裁剪和方向变换。300 组不透明网格和 12 组透明网格与原版核对。204 组另验高位深 RGB。官方 AVIF 按 251 份主图、11 份网格原生平面分别记录。
 - [x] P8 [单层叠加图读写](overlay.zh-CN.md)支持 1–5 次放置、独立 Alpha、预乘输入和有序变换。解码可读不透明 Grid 和 iden 输入。兼容输出与保留透明度的合成分开验证。

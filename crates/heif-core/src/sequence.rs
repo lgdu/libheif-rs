@@ -14,6 +14,8 @@ mod composition;
 mod edits;
 mod export;
 pub use export::{PlayerExport, PlayerExportOptions};
+mod avc;
+pub use avc::AvcTrack;
 mod hevc;
 mod mixed;
 mod work;
@@ -139,6 +141,9 @@ impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
 trait SampleEntry<'a>: Sized {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self>;
     fn monochrome(&self) -> bool;
+    fn check_dimensions(&self, _size: (u32, u32)) -> Result<()> {
+        Ok(())
+    }
     fn index_dependencies(&mut self, _table: &[u8], _count: usize) {}
 }
 
@@ -488,6 +493,7 @@ fn description<'a, E: SampleEntry<'a>>(
     }
     entry.take(36)?;
     let description = E::parse_entry(kind, entry.0)?;
+    description.check_dimensions((width, height))?;
     if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);
         let x = r.uint(4)?;

@@ -270,8 +270,10 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                 // Do not feed reordered references from a different configuration.
                 if !w[1].is_sync
                     || composition.input_end(i) != i + 1
-                    || (&t.descriptions()[w[1].description_index as usize - 1].kind == b"hvc1"
-                        && composition.rank(i + 1) != i + 1)
+                    || (matches!(
+                        &t.descriptions()[w[1].description_index as usize - 1].kind,
+                        b"hvc1" | b"avc1"
+                    ) && composition.rank(i + 1) != i + 1)
                 {
                     return Err(Error::Invalid("dependent sample description switch"));
                 }

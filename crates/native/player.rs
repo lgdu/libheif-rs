@@ -169,7 +169,10 @@ impl Runs {
             Ok(match tr.sample_entry(0).unwrap() {
                 VisualEntry::Av1(e) => e.av1_config.to_vec(),
                 VisualEntry::Hevc(e) => e.hevc_config.to_vec(),
-                VisualEntry::Jpeg2000(_) | VisualEntry::Jpeg(_) | VisualEntry::Uncompressed(_) => {
+                VisualEntry::Avc(_)
+                | VisualEntry::Jpeg2000(_)
+                | VisualEntry::Jpeg(_)
+                | VisualEntry::Uncompressed(_) => {
                     return Err(Encode(EncodeError::Invalid("unexpected transcode output")));
                 }
             })

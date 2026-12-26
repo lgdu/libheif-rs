@@ -8,6 +8,7 @@ rust-version = "1.85"
 publish = false
 
 [dependencies]
+heif-avc = { path = "../../crates/heif-avc", optional = true, features = ["x264", "ffmpeg"] }
 heif-j2k = { path = "../../crates/heif-j2k", optional = true, features = ["ffmpeg", "openjph"] }
 heif-jpeg = { path = "../../crates/heif-jpeg", optional = true, features = ["ffmpeg"] }
 heif-sequence = { path = "../../crates/heif-sequence" }
@@ -21,6 +22,8 @@ name = "sequence-interop"
 path = "main.rs"
 
 [features]
+avc = ["dep:heif-avc", "heif-sequence/avc", "heif-sequence/ffmpeg"]
+
 j2k = ["dep:heif-j2k", "heif-sequence/j2k", "heif-sequence/ffmpeg"]
 jpeg = ["dep:heif-jpeg", "heif-sequence/jpeg", "heif-sequence/ffmpeg"]
 backends = ["heif-sequence/ffmpeg", "heif-sequence/libaom-decoder"]
@@ -29,6 +32,11 @@ backends = ["heif-sequence/ffmpeg", "heif-sequence/libaom-decoder"]
 name = "backend-worker"
 path = "backends.rs"
 required-features = ["backends"]
+
+[[bin]]
+name = "avc-worker"
+path = "avc.rs"
+required-features = ["avc"]
 
 [[bin]]
 name = "j2k-worker"

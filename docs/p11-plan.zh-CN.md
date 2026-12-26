@@ -4,7 +4,7 @@
 
 ## 范围
 
-[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 10 个解码组合和 4 个编码组合已部分接入，另 11 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
+[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 12 个解码组合和 5 个编码组合已部分接入，另 8 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
 
 ## P11.0　后端选择规则和对照环境
 
@@ -24,7 +24,7 @@
 | P11.2 | 3 | [已接入](jpeg.zh-CN.md) libjpeg-turbo 读写和 FFmpeg 解码。覆盖 `jpeg` 主图、`mjpg` 轨、灰度与彩色、共享表、变尺寸、多轮跳转和 HEVC 往返切换。OPPO 私有 JPEG 增益图另保留回归。 |
 | P11.3 | 2 | [已接入](uncompressed.zh-CN.md) `unci` 和 `uncv` 读写，验证五种交错、多分量、静图通用压缩、奇数高度 4:2:0 和分块偏移。后续补多 Y 交错、复杂块布局、传感器属性及增量写块。 |
 | P11.4 | 6 | [已接入](jpeg2000.zh-CN.md) OpenJPEG、OpenJPH 和 FFmpeg 的 JPEG 2000 与 HTJ2K 静图及动画。保留原版多帧复用差异，拒绝无法核实的可逆 HT 重建。待补 RGB 变换、索引色渲染、派生图与跨版本验证。 |
-| P11.5 | 3 | AVC 使用 OpenH264 和 FFmpeg 解码、x264 编码。覆盖配置与长度前缀、同步点、重排、变时长、排空和随机访问。 |
+| P11.5 | 3 | [已接入](avc.zh-CN.md) AVC 的 OpenH264 和 FFmpeg 解码、x264 编码。验证 1/2/4 字节前缀、IDR 回退、变时长 B 帧、排空、循环、随机跳转和混合轨。需补跨版本重建验证、派生图和辅助轨。 |
 | P11.6 | 4 | VVC 使用 vvdec 和 FFmpeg 解码、uvg266 和 vvenc 编码。覆盖参数集、延迟、排空，单独复跑 32 线程 vvdec 用例。 |
 | P11.7 | 3 | AVIF 使用 rav1e、SVT-AV1 编码，HEIC 使用 Kvazaar 编码。验证序列头、关键帧、位深、Alpha 和配置默认值，原版与 Rust 双向互读。 |
 | P11.8 | 1 | 浏览器 WebCodecs 的 HEIC 解码。区分能力查询、实际解码和系统缺少 HEVC 支持，验证异步提交、时间戳、排空、取消和帧释放。已有 Chromium 播放测试仅作参照。 |

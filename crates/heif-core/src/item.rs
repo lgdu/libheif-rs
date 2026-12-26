@@ -85,6 +85,8 @@ pub struct PrimaryItem<'a> {
     /// Explicit AV1 spatial layer from `lsel`. Absent or 0xffff selects
     /// the highest spatial layer of the selected operating point.
     pub av1_spatial_layer: Option<u8>,
+    /// AVC decoder configuration record associated with this item.
+    pub avc_config: Option<&'a [u8]>,
     /// HEVC decoder configuration record associated with this item.
     pub hevc_config: Option<&'a [u8]>,
     /// For `jpeg`, the optional bitstream prefix in jpgC. For `j2k1`,
@@ -464,6 +466,7 @@ impl<'a> PrimaryItem<'a> {
             av1_config: self.av1_config,
             av1_operating_point: self.av1_operating_point,
             av1_spatial_layer: self.av1_spatial_layer,
+            avc_config: self.avc_config,
             hevc_config: self.hevc_config,
             jpeg_config: self.jpeg_config,
             cmpd: self.cmpd,
@@ -589,6 +592,7 @@ impl<'a> PrimaryItem<'a> {
             av1_config: None,
             av1_operating_point: None,
             av1_spatial_layer: None,
+            avc_config: None,
             hevc_config: None,
             jpeg_config: None,
             cmpd: None,
@@ -785,6 +789,11 @@ impl<'a> PrimaryItem<'a> {
                 b"jpgC" if &self.kind == b"jpeg" => {
                     if p.payload.is_empty() || self.jpeg_config.replace(p.payload).is_some() {
                         return Err(Error::Invalid("empty or duplicate jpgC"));
+                    }
+                }
+                b"avcC" if &self.kind == b"avc1" => {
+                    if p.payload.is_empty() || self.avc_config.replace(p.payload).is_some() {
+                        return Err(Error::Invalid("empty or duplicate avcC"));
                     }
                 }
                 b"hvcC" => {

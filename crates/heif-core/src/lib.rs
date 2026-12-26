@@ -12,6 +12,8 @@
 //! # Ok::<(), heif_core::ParseError>(())
 //! ```
 
+pub mod avc;
+pub use avc::AvcEntry;
 mod backend;
 pub use backend::{DecoderBackend, DecoderInfo};
 
@@ -57,9 +59,9 @@ pub use pair::{
     mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
 };
 pub use sequence::{
-    AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvifTrack, CttsVersion, DecoderRun,
-    DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry, Jpeg2000Entry,
-    Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack, PlayerExport,
+    AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry, AvcTrack, AvifTrack, CttsVersion,
+    DecoderRun, DepthCalibrationSample, DepthCalibrationTimeline, HeicTrack, HevcEntry,
+    Jpeg2000Entry, Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack, PlayerExport,
     PlayerExportOptions, SampleMetadata, SequenceConfig, SequenceDecodingOptions,
     SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
     SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample,

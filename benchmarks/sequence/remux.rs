@@ -64,6 +64,7 @@ pub fn fixture(args: &[String]) -> Result<()> {
     let configs = tracks.each_ref().map(|t| {
         match t.sample_entry(0).unwrap() {
             VisualEntry::Av1(e) => SequenceConfig::Avif(e.av1_config),
+            VisualEntry::Avc(e) => SequenceConfig::Avc(e.avc_config),
             VisualEntry::Hevc(e) => SequenceConfig::Heic(e.hevc_config),
             VisualEntry::Jpeg(e) => SequenceConfig::Jpeg(e.jpeg_config),
             VisualEntry::Jpeg2000(e) => SequenceConfig::Jpeg2000(e.header),

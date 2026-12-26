@@ -8,6 +8,7 @@ pub enum SequenceCodec {
     Hevc,
     Jpeg,
     Jpeg2000,
+    Avc,
 }
 
 /// Per-track accounting corresponding to libheif's track_visual.cc.
@@ -15,7 +16,7 @@ pub enum SequenceCodec {
 /// switch must not transfer credit or erase debt on a later return.
 #[derive(Default, Debug)]
 pub struct SequenceDecodeBudget {
-    pending: [u8; 4],
+    pending: [u8; 5],
     failed: bool,
 }
 impl SequenceDecodeBudget {

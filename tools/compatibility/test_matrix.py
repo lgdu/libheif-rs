@@ -1258,13 +1258,18 @@ class MatrixTests(unittest.TestCase):
         connected = {("AVIF", "libaom"), ("AVIF", "ffmpeg"), ("HEIC", "ffmpeg"),
                      ("JPEG", "ffmpeg"), ("JPEG", "libjpeg(-turbo)"), ("uncompressed", "built-in"),
                      ("JPEG2000", "OpenJPEG"), ("JPEG2000", "ffmpeg"), ("HTJ2K", "OpenJPH"),
-                     ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 14)
+                     ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg"),
+                     ("AVC", "x264"), ("AVC", "openh264"), ("AVC", "ffmpeg")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 17)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
             if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif r.group == "AVC" or r.name == "AVC":
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/avc-interop.csv", r.evidence.split())
+                self.assertIn("docs/avc-reorder.csv", r.evidence.split())
             elif r.group in ("JPEG2000", "HTJ2K") or r.name in ("JPEG 2000", "HTJ2K"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/j2k-interop.csv", r.evidence.split())
@@ -1277,6 +1282,45 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_avc_reconstruction_and_track_timing(self):
+        def records(name):
+            with (ROOT / "docs" / ("avc-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        self.assertEqual(records("upstream"), [
+            {"suite": "avc_box", "roots": "5", "executions": "8", "assertions": "38"}])
+        writes = records("encoding")
+        self.assertEqual(Counter(r["kind"] for r in writes), {"movie": 27, "still": 26})
+        for r in writes:
+            self.assertEqual((r["same_slices"], r["cross_max_abs"]), ("1", "0"))
+            self.assertEqual(r["rust_psnr"], r["libheif_psnr"])
+            if r["mode"] == "lossless":
+                self.assertEqual(r["rust_psnr"], "inf")
+        reads = records("interop")
+        self.assertEqual(Counter(r["writer"] for r in reads), {"libheif": 62, "rust": 62})
+        self.assertEqual(sum(int(r["seeks"]) for r in reads), 2480)
+        for r in reads:
+            self.assertEqual((r["libheif_max_abs"], r["ffmpeg_max_abs"], r["timing"]), ("0", "0", "same"))
+            if r["libheif_layout"] != "same":
+                self.assertEqual((r["chroma"], r["libheif_layout"]), ("400", "neutral-420"))
+        reorder = records("reorder")
+        self.assertEqual(Counter(r["rust_status"] for r in reorder),
+                         {"same": 10, "rejected-order": 5, "rejected-pixels": 3})
+        for r in reorder:
+            if r["rust_status"] == "rejected-order":
+                self.assertEqual((r["writer"], r["clock"]), ("libheif", "vfr"))
+                self.assertNotEqual(r["durations"], r["libheif_durations"])
+            else:
+                self.assertEqual(r["durations"], r["libheif_durations"])
+                if r["rust_status"] == "rejected-pixels":
+                    self.assertEqual((r["decoder"], r["libheif_max_abs"]), ("openh264", "156"))
+                else:
+                    self.assertEqual((r["libheif_max_abs"], r["seeks"]), ("0", "40"))
+        self.assertEqual(Counter(r["result"] for r in records("switch")), {"same": 5})
+        self.assertEqual(Counter(r["libheif_max_abs"] for r in records("aperture")), {"0": 10})
+        self.assertEqual(Counter(r["libheif"] for r in records("lengths")), {"same": 4, "rejected-length": 8})
+        self.assertEqual([r["max_abs"] for r in records("lossless") if r["setting"] == "lossless"], ["0"] * 4)
 
     def test_jpeg2000_reconstruction_and_reference_scope(self):
         def records(name):

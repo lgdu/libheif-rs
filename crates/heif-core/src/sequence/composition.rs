@@ -98,9 +98,12 @@ pub(super) fn parse(
     let ctts = table_optional(table, b"ctts")?;
     let cslg = table_optional(table, b"cslg")?;
     if (ctts.is_some() || cslg.is_some())
-        && entries
-            .iter()
-            .any(|e| !matches!(&e.kind, b"hvc1" | b"av01" | b"mjpg" | b"j2ki" | b"uncv"))
+        && entries.iter().any(|e| {
+            !matches!(
+                &e.kind,
+                b"hvc1" | b"avc1" | b"av01" | b"mjpg" | b"j2ki" | b"uncv"
+            )
+        })
     {
         return Err(Error::Unsupported("non-visual composition timing"));
     }

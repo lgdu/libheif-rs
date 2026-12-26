@@ -8,6 +8,9 @@ use super::{
 use crate::{DerivedDecoder, grid::planar};
 use heif_core::{DerivedImage, ImageIndex, IsoGainMap};
 
+// One selection per image. Keep the common direct rendition on the stack
+// even as PrimaryItem gains borrowed codec properties.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Rendition<'a> {
     Direct(IsoGainMap<'a>),
     Graph(IsoGainMap<'a, DerivedImage<'a>>),

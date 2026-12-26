@@ -1,0 +1,11 @@
+writer,width,height,depth,mode,decoder,plane_bytes,source_max_abs,libheif_max_abs
+rust,65,47,8,70,ffmpeg,4639,5,0
+rust,65,47,8,70,openh264,4639,5,0
+libheif,65,47,8,70,ffmpeg,4639,5,0
+libheif,65,47,8,70,openh264,4639,5,0
+rust,65,47,8,lossless,ffmpeg,4639,0,0
+libheif,65,47,8,lossless,ffmpeg,4639,0,0
+rust,65,47,10,70,ffmpeg,9278,16,0
+libheif,65,47,10,70,ffmpeg,9278,16,0
+rust,65,47,10,lossless,ffmpeg,9278,0,0
+libheif,65,47,10,lossless,ffmpeg,9278,0,0

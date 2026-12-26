@@ -17,6 +17,9 @@ pub enum DecodeError {
     #[cfg(feature = "jpeg")]
     Jpeg(heif_jpeg::Error),
     JpegDisabled,
+    #[cfg(feature = "avc")]
+    Avc(heif_avc::Error),
+    AvcDisabled,
     #[cfg(feature = "j2k")]
     Jpeg2000(heif_j2k::Error),
     Jpeg2000Disabled,
@@ -34,6 +37,9 @@ impl std::fmt::Display for DecodeError {
             #[cfg(feature = "j2k")]
             Self::Jpeg2000(e) => e.fmt(f),
             Self::Jpeg2000Disabled => f.write_str("JPEG 2000 requires the j2k feature"),
+            #[cfg(feature = "avc")]
+            Self::Avc(e) => e.fmt(f),
+            Self::AvcDisabled => f.write_str("AVC requires the avc feature"),
             Self::JpegDisabled => f.write_str("Motion JPEG requires the jpeg feature"),
             Self::Av1(e) => e.fmt(f),
             Self::Hevc(e) => e.fmt(f),
@@ -85,6 +91,8 @@ pub struct DecoderBackends {
 #[derive(Clone, Copy)]
 struct Selection {
     video: DecoderBackends,
+    #[cfg(feature = "avc")]
+    avc: heif_core::DecoderBackend,
     #[cfg(feature = "jpeg")]
     jpeg: heif_core::DecoderBackend,
     #[cfg(feature = "j2k")]
@@ -97,6 +105,8 @@ enum Backend<'a> {
     Uncompressed(Box<heif_core::UncompressedTrack<'a>>),
     #[cfg(feature = "jpeg")]
     Jpeg(Box<heif_core::JpegTrack<'a>>),
+    #[cfg(feature = "avc")]
+    Avc(Box<heif_avc::SequenceDecoder<'a>>),
     Av1(Box<heif_avif::SequenceCursor<'a>>),
     Hevc(Box<heif_heic::SequenceCursor<'a>>),
 }
@@ -136,6 +146,18 @@ impl<'a> Stream<'a> {
                     #[cfg(not(feature = "j2k"))]
                     DecoderRun::Jpeg2000(_) => return Err(DecodeError::Jpeg2000Disabled),
                     DecoderRun::Uncompressed(track) => Backend::Uncompressed(Box::new(track)),
+                    #[cfg(feature = "avc")]
+                    DecoderRun::Avc(track) => Backend::Avc(Box::new(
+                        heif_avc::SequenceDecoder::from_track_with_backend(
+                            track,
+                            threads,
+                            1,
+                            selection.avc,
+                        )
+                        .map_err(DecodeError::Avc)?,
+                    )),
+                    #[cfg(not(feature = "avc"))]
+                    DecoderRun::Avc(_) => return Err(DecodeError::AvcDisabled),
                     DecoderRun::Av1(track) => Backend::Av1(Box::new(
                         heif_avif::SequenceDecoder::from_track_with_backend(
                             track,
@@ -195,6 +217,16 @@ impl<'a> Stream<'a> {
                 let n = sample - self.range.start;
                 let img = track.decode_sample(n).map_err(DecodeError::Container)?;
                 (n, uncompressed::planar(img)?)
+            }
+            #[cfg(feature = "avc")]
+            Backend::Avc(ctx) => {
+                let f = if rank == self.next {
+                    ctx.next().ok_or(missing)?
+                } else {
+                    ctx.seek_frame(local)
+                }
+                .map_err(DecodeError::Avc)?;
+                (f.sample_index, f.image)
             }
             Backend::Av1(ctx) => {
                 let f = if rank == self.next {
@@ -298,6 +330,8 @@ impl<'a> SequenceDecoder<'a> {
             threads,
             selection: Selection {
                 video: selection,
+                #[cfg(feature = "avc")]
+                avc: heif_core::DecoderBackend::Auto,
                 #[cfg(feature = "jpeg")]
                 jpeg: heif_core::DecoderBackend::Auto,
                 #[cfg(feature = "j2k")]
@@ -307,6 +341,24 @@ impl<'a> SequenceDecoder<'a> {
             pass: 0,
             next: 0,
         })
+    }
+
+    /// Select the AVC decoder. A change discards only active AVC state.
+    /// The next output starts from the appropriate sync sample.
+    #[cfg(feature = "avc")]
+    pub fn set_avc_backend(&mut self, backend: heif_core::DecoderBackend) -> Result<()> {
+        let resolved = heif_avc::decoder_info(backend)
+            .map_err(DecodeError::Avc)?
+            .backend;
+        if resolved != self.selection.avc {
+            for stream in [&mut self.color, &mut self.alpha, &mut self.depth] {
+                if matches!(stream.backend, Some(Backend::Avc(_))) {
+                    *stream = Stream::default();
+                }
+            }
+            self.selection.avc = resolved;
+        }
+        Ok(())
     }
 
     /// Set the decoder for subsequent mjpg samples, independently of AV1

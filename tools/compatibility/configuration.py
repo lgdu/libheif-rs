@@ -379,6 +379,18 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if fmt == "AVC":
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.5 支持 avc1 静图和动画，验证循环、随机跳转和描述切换。"
+                        if backend == "x264":
+                            note += "8/10 位原生平面，QP 0 无损，按展示时长写入 B 帧时间。未开放任意参数透传"
+                        elif backend == "openh264":
+                            note += "限 8 位，重排轨需要 FFmpeg 复核，重建不一致时拒绝交付"
+                        else:
+                            note += "8/10 位灰度及三种 YUV 采样。拒绝时间表与解码顺序矛盾的轨道"
+                        evidence += (" crates/heif-avc/src/lib.rs crates/heif-avc/src/encode.rs"
+                                     " crates/heif-core/src/avc.rs docs/avc.zh-CN.md docs/avc-interop.csv"
+                                     " docs/avc-encoding.csv docs/avc-reorder.csv docs/avc-switch.csv")
                     if fmt in ("JPEG2000", "HTJ2K"):
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.4 支持 j2k1 静图和 j2ki 轨的无符号 8/10/12 位灰度及三种 YUV 采样。"

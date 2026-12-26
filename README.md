@@ -3,7 +3,7 @@
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
 [Quick start](#try-it) · [HEIC performance](#heic-decode-performance) · [Decoding](#decode-a-heic-or-avif-image) · [Encoding](#encode-a-heic-image) · [中文入门](#中文入门)
 
-**A Rust implementation of HEIF for HEIC, AVIF, JPEG, JPEG 2000, HTJ2K and uncompressed images.** Read and write still images
+**A Rust implementation of HEIF for HEIC, AVIF, JPEG, JPEG 2000, HTJ2K, AVC and uncompressed images.** Read and write still images
 and animation tracks, assemble tiled photos and render HDR gain maps. Rust handles
 the container, tile scheduling and pixel transforms. Codec libraries handle the bitstreams.
 
@@ -61,6 +61,7 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 - `heif-heic` uses the libde265 ABI and `heif-avif` uses dav1d. Through `heif-pixels`, both decode 8-, 10- and 12-bit monochrome, 4:2:0, 4:2:2 and 4:4:4 images to RGB8, wide RGB(A) or native planes, including images with alpha.
 - [`heif-jpeg`](docs/jpeg.zh-CN.md) reads and writes JPEG items and Motion JPEG tracks with libjpeg-turbo. Enable `ffmpeg` for optional MJPEG decoding and `heif-sequence/jpeg` for playback across HEVC and JPEG descriptions.
 - [`heif-j2k`](docs/jpeg2000.zh-CN.md) handles JPEG 2000 and HTJ2K items and tracks. OpenJPEG is the default decoder. Enable `openjph` for HT encoding, `ffmpeg` for software decoding and `heif-sequence/j2k` for playback. Reversible HT output from FFmpeg is checked against OpenJPEG before delivery.
+- [`heif-avc`](docs/avc.zh-CN.md) reads AVC stills and tracks. OpenH264 is enabled by default for 8-bit grey and 4:2:0. Enable `ffmpeg` for 10-bit, other chroma formats and verification of reordered OpenH264 frames. Enable `x264` for encoding and `heif-sequence/avc` for mixed tracks.
 - [`heif_core::uncompressed`](docs/uncompressed.zh-CN.md) reads and writes `unci` images and `uncv` tracks. Native planes retain mixed precision and repeated channels. The optional `heif-core/compression` feature adds Deflate, zlib and Brotli for still images.
 - The optional `encode` feature enables x265 for HEIC and libaom for AVIF.
 
@@ -115,7 +116,7 @@ The optional backends support opaque stills and animation tracks including Alpha
 The Linux decoders link directly to their respective native libraries. The upstream libheif build is only needed for comparison. Use Rust 1.85 or later and libde265 1.x from 1.0.7 onwards for HEIC.
 
 ```sh
-sudo apt-get install -y build-essential pkg-config libde265-dev libdav1d-dev libjpeg-dev libopenjp2-7-dev libx265-dev libaom-dev
+sudo apt-get install -y build-essential pkg-config libde265-dev libdav1d-dev libjpeg-dev libopenjp2-7-dev libopenh264-dev libx265-dev libaom-dev
 cargo test --workspace --locked
 cargo run --release --locked -p heif-heic --example decode-heic -- /path/to/photo.heic > heic.ppm
 cargo run --release --locked -p heif-avif --example decode -- /path/to/photo.avif > avif.ppm
@@ -1137,13 +1138,15 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
 
+[P11.5 AVC](docs/avc.zh-CN.md)支持静图、动画和混合轨切换。[53 组编码](docs/avc-encoding.csv)的 VCL 切片一致，[124 组互读](docs/avc-interop.csv)的有效像素和时长一致。[重排专项](docs/avc-reorder.csv)单列原版变时长写入和 OpenH264 像素偏差。
+
 [P11.4 JPEG 2000 与 HTJ2K](docs/jpeg2000.zh-CN.md)支持静图、动画和混合轨切换。[144 组编码](docs/j2k-encoding.csv)压缩数据与原版逐字节一致。默认解码使用 OpenJPEG。[互读表](docs/j2k-interop.csv)单列 FFmpeg 的可逆 HTJ2K 重建差异以及原版需拆帧验证的情况。
 
 [P11.3 非压缩静图与动画](docs/uncompressed.zh-CN.md)支持 `unci`、`uncv` 和原生多分量读写。[互读结果](docs/uncompressed-interop.csv)覆盖五种交错、Bayer 滤色阵列、分块压缩、变尺寸、循环与跳转。
 
 [P11.2 JPEG 静图与动画](docs/jpeg.zh-CN.md)支持 libjpeg-turbo 编解码和 FFmpeg 解码。与原版核对灰度及彩色平面、帧时长、跨尺寸切换、HEVC 重排切换到 JPEG 和单包无输出上限。
 
-[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.5](docs/p11-plan.zh-CN.md)将推进 AVC。
+[P11.0–1 解码器选择](docs/decoder-backends.zh-CN.md)接入 libaom 的 AVIF 解码和 FFmpeg 的 HEIC、AVIF 解码。原版扩展构建已通过此前跳过的 FFmpeg 排空测试。114 组插件对照和 46 组公开动画回放均符合预期。[静图差异](docs/decoder-differences.csv)涉及 12 条 AVIF 路径。[P11.6](docs/p11-plan.zh-CN.md)将推进 VVC。
 
 [序列配置与原版测试](docs/sequence-options.zh-CN.md)覆盖 v1–v3 的 8 个字段。30 组版本复制与原版一致。156 份常规文件的两端读取结果一致，写入端在有限范围、最近邻下采样和部分 HEIC 同步点上有差异。另测的 6 份 HEIC 重排变帧率文件单独列出。
 

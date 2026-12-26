@@ -1,0 +1,9 @@
+writer,depth,setting,bytes,max_abs,psnr
+libheif,8,default,5831,20,37.9848
+libheif,8,flag,5831,20,37.9848
+libheif,8,lossless,9988,0,inf
+rust,8,lossless,10004,0,inf
+libheif,10,default,3370,260,38.2071
+libheif,10,flag,3370,260,38.2071
+libheif,10,lossless,10206,0,inf
+rust,10,lossless,10222,0,inf

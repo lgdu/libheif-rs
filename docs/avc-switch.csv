@@ -1,0 +1,6 @@
+middle,depth,decoder,libheif_decoder,frames,seeks,result
+avc,8,ffmpeg,ffmpeg,36,72,same
+avc,8,openh264,openh264,36,72,same
+avc,10,ffmpeg,ffmpeg,36,72,same
+hevc,8,ffmpeg,ffmpeg,22,44,same
+hevc,8,openh264,ffmpeg,22,44,same

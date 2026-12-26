@@ -9,6 +9,7 @@ pub enum DecoderBackend {
     Libde265,
     LibjpegTurbo,
     OpenJpeg,
+    OpenH264,
     Libaom,
     Ffmpeg,
 }

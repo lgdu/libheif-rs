@@ -270,7 +270,12 @@ impl<'a> SequenceMovie<'a> {
         super::tracks::select(self, Some(id))
     }
 
-    /// Select a Motion JPEG timeline using the validated directory.
+    /// Select an AVC timeline using the validated directory.
+    pub fn avc_track(&self, id: u32) -> Result<super::AvcTrack<'a>> {
+        super::tracks::select(self, Some(id))
+    }
+
+    /// Select an uncompressed timeline using the validated directory.
     pub fn uncompressed_track(&self, id: u32) -> Result<super::UncompressedTrack<'a>> {
         super::tracks::select(self, Some(id))
     }
