@@ -115,6 +115,50 @@ fn hevc_record(mono: bool) -> Vec<u8> {
 }
 
 #[test]
+fn only_explicit_av1_alpha_can_carry_coverage_in_yuv420() {
+    let mut w = writer(SequencePlays::Finite(1));
+    w.push_sample(b"image", 1, true).unwrap();
+    w.push_alpha(b"mask", true).unwrap();
+    // The writer stays monochrome-only. Reproduce the external layouts by
+    // replacing just the second sample entry's av1C in a valid movie.
+    let mut file = w.finish(AV1, Some(MONO)).unwrap();
+    let i = file.windows(4).rposition(|s| s == b"av1C").unwrap() + 4;
+    for (profile, flags) in [(31, 0x0c), (13, 0x4c), (0x40, 0x6c)] {
+        file[i..i + 4].copy_from_slice(&[0x81, profile, flags, 0]);
+        let t = AvifTrack::parse(&file).unwrap();
+        assert_eq!(t.alpha_track().unwrap().av1_config[2], flags);
+        let m = heif_core::SequenceMovie::parse(&file).unwrap();
+        let visual = m.visual_track(t.id).unwrap();
+        assert_eq!(visual.alpha_track().unwrap().samples()[0].bytes, b"mask");
+    }
+    for (profile, flags) in [(0x20, 0), (0x40, 8), (0, 0x6c), (0, 0x0f)] {
+        file[i..i + 4].copy_from_slice(&[0x81, profile, flags, 0]);
+        assert!(AvifTrack::parse(&file).is_err());
+    }
+    file[i..i + 4].copy_from_slice(&[0x81, 0, 12, 0]);
+    let role = file.windows(5).position(|s| s == b"alpha").unwrap();
+    for name in [b"depth", b"other"] {
+        file[role..role + 5].copy_from_slice(name);
+        assert!(AvifTrack::parse(&file).is_err());
+    }
+
+    let mut w = writer(SequencePlays::Finite(1));
+    w.push_sample(b"image", 1, true).unwrap();
+    w.push_alpha(b"mask", true).unwrap();
+    let mut file = w
+        .finish(
+            SequenceConfig::Heic(&hevc_record(false)),
+            Some(SequenceConfig::Heic(&hevc_record(true))),
+        )
+        .unwrap();
+    let i = file.windows(4).rposition(|s| s == b"hvcC").unwrap() + 4;
+    file[i + 16] = 1;
+    assert!(HeicTrack::parse(&file).is_err());
+    let m = heif_core::SequenceMovie::parse(&file).unwrap();
+    assert!(m.visual_track(1).is_err());
+}
+
+#[test]
 fn variable_durations_follow_display_indices_across_two_permutations() {
     let mut w = writer(SequencePlays::Finite(2));
     let durations = [40, 17, 83, 31, 70];

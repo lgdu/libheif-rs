@@ -143,6 +143,9 @@ impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
 trait SampleEntry<'a>: Sized {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self>;
     fn monochrome(&self) -> bool;
+    fn av1_420(&self) -> bool {
+        false
+    }
     fn check_dimensions(&self, _size: (u32, u32)) -> Result<()> {
         Ok(())
     }
@@ -164,6 +167,17 @@ impl<'a> SampleEntry<'a> for Av1Entry<'a> {
 
     fn monochrome(&self) -> bool {
         self.av1_config[2] & 0x10 != 0
+    }
+
+    fn av1_420(&self) -> bool {
+        let flags = self.av1_config[2];
+        // Main profile for 8/10 bits, Professional for 12. Reject the
+        // reserved chroma position even for an unused description.
+        flags & 3 != 3
+            && matches!(
+                (self.av1_config[1] >> 5, flags & 0x7c),
+                (0, 0x0c | 0x4c) | (2, 0x6c)
+            )
     }
 }
 
@@ -244,7 +258,8 @@ impl<'a, E> VisualTrack<'a, E> {
         self.thumbnail.as_deref()
     }
 
-    /// The monochrome coverage track, if present.
+    /// The coverage track, if present. Explicit AV1 Alpha tracks may
+    /// carry coverage in the Y plane of a 4:2:0 signal.
     pub fn alpha_track(&self) -> Option<&Self> {
         self.alpha.as_deref()
     }

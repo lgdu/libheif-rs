@@ -4,7 +4,7 @@
 
 ## 范围
 
-[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 14 个解码组合和 7 个编码组合已部分接入，另 4 个组合待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
+[功能表](compatibility/features.csv)列出 9 项，[后端表](compatibility/codecs.csv)按格式、方向和后端拆为 25 项，解码 15 项，编码 10 项。其中 14 个解码组合和 10 个编码组合已部分接入，剩余 WebCodecs 的 HEIC 解码待实现。另有 [68 个配置项](compatibility/config.csv)、[44 个测试目标](compatibility/test-targets.csv)、[211 个根用例](compatibility/test-cases.csv)和 [81 条参数或分支](compatibility/test-details.csv)。这些数字按各表的 P11 标签独立统计，分支不重复计为用例。39 条 [C 接口](compatibility/api.csv)和 36 条[类型](compatibility/types.csv)先对齐 Rust 语义，再由 P12 验收 C ABI。
 
 ## P11.0　后端选择规则和对照环境
 
@@ -26,7 +26,7 @@
 | P11.4 | 6 | [已接入](jpeg2000.zh-CN.md) OpenJPEG、OpenJPH 和 FFmpeg 的 JPEG 2000 与 HTJ2K 静图及动画。保留原版多帧复用差异，拒绝无法核实的可逆 HT 重建。待补 RGB 变换、索引色渲染、派生图与跨版本验证。 |
 | P11.5 | 3 | [已接入](avc.zh-CN.md) AVC 的 OpenH264 和 FFmpeg 解码、x264 编码。验证 1/2/4 字节前缀、IDR 回退、变时长 B 帧、排空、循环、随机跳转和混合轨。需补跨版本重建验证、派生图和辅助轨。 |
 | P11.6 | 4 | [已接入](vvc.zh-CN.md) VVC 的 vvdec 和 FFmpeg 解码、uvg266 和 VVenC 编码。[86 组互读](vvc-interop.csv)核对 480 帧和 880 次跳转。已记录[异常变速剪辑](vvc-reorder.csv)及[无损标志](vvc-lossless.csv)差异。后续扩展多层、子图及辅助轨。 |
-| P11.7 | 3 | AVIF 使用 rav1e、SVT-AV1 编码，HEIC 使用 Kvazaar 编码。验证序列头、关键帧、位深、Alpha 和配置默认值，原版与 Rust 双向互读。 |
+| P11.7 | 3 | [已接入](alt-encoders.zh-CN.md) AVIF 的 rav1e、SVT-AV1 与 HEIC 的 Kvazaar。[双向互读](alt-interop.csv)通过 698 帧与 1,280 次跳转。后续补完整插件参数、更多高层入口与版本复测。 |
 | P11.8 | 1 | 浏览器 WebCodecs 的 HEIC 解码。区分能力查询、实际解码和系统缺少 HEVC 支持，验证异步提交、时间戳、排空、取消和帧释放。已有 Chromium 播放测试仅作参照。 |
 
 ## 优先恢复的上游用例

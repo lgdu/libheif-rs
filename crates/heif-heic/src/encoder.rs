@@ -28,7 +28,10 @@ mod in_place;
 mod mux;
 #[path = "../../native/sequence_encode.rs"]
 mod sequence_encode;
-pub use sequence_encode::{HevcGopOptions, SequenceEncoder, SequenceEncodingOptions};
+pub use sequence_encode::{
+    EncoderBackend, EncoderChoice, HevcGopOptions, SequenceEncoder, SequenceEncodingOptions,
+    encode_planar_with_alpha_backends, encode_planar_with_backend,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
@@ -38,11 +41,15 @@ pub enum EncodeError {
     Limit,
     Codec,
     Packet,
+    BackendUnavailable(EncoderBackend),
+    BackendFailed(EncoderBackend),
 }
 
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::BackendUnavailable(b) => write!(f, "{b:?} encoder unavailable"),
+            Self::BackendFailed(b) => write!(f, "{b:?} encoder failed"),
             Self::Invalid(s) => write!(f, "invalid HEIC {s}"),
             Self::UnsupportedBitDepth(depth) => {
                 write!(f, "no compatible {depth}-bit x265 encoder available")
@@ -240,11 +247,9 @@ unsafe extern "C" {
         output: *mut c_void,
         timing: *mut Timing,
     ) -> c_int;
-    #[cfg(feature = "bench")]
     fn heif_rs_x265_version() -> *const std::ffi::c_char;
 }
 
-#[cfg(feature = "bench")]
 pub fn version() -> &'static str {
     // SAFETY: x265 returns a static NUL-terminated string.
     unsafe { std::ffi::CStr::from_ptr(heif_rs_x265_version()) }

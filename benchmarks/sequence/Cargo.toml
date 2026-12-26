@@ -23,6 +23,7 @@ name = "sequence-interop"
 path = "main.rs"
 
 [features]
+alt = ["heif-avif/rav1e", "heif-avif/svt", "heif-heic/kvazaar"]
 vvc = ["dep:heif-vvc", "heif-sequence/vvdec", "heif-sequence/ffmpeg"]
 avc = ["dep:heif-avc", "heif-sequence/avc", "heif-sequence/ffmpeg"]
 
@@ -34,6 +35,11 @@ backends = ["heif-sequence/ffmpeg", "heif-sequence/libaom-decoder"]
 name = "backend-worker"
 path = "backends.rs"
 required-features = ["backends"]
+
+[[bin]]
+name = "alt-worker"
+path = "alt.rs"
+required-features = ["alt"]
 
 [[bin]]
 name = "vvc-worker"

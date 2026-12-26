@@ -1691,3 +1691,57 @@ fn alternative_single_packet_drain() {
         }
     }
 }
+
+#[test]
+fn alternative_encoders_reject_mixed_sizes_without_advancing() {
+    #[cfg(heif_av1)]
+    let backends = [EncoderBackend::Rav1e, EncoderBackend::Svt];
+    #[cfg(not(heif_av1))]
+    let backends = [EncoderBackend::Kvazaar];
+    for backend in backends.into_iter().filter(|b| b.available()) {
+        // libheif tests/encode.cc (kvazaar encodes monochrome images).
+        #[cfg(not(heif_av1))]
+        {
+            let mut gray = plane(128, 128, Format::I400, 0);
+            for (i, p) in gray.bytes.iter_mut().enumerate() {
+                *p = (i % 128 + i / 128) as u8;
+            }
+            let file = encode_planar_with_backend(&gray, EncodeMode::Lossy(50), 1, backend.into())
+                .unwrap();
+            let primary = heif_core::PrimaryItem::parse(&file).unwrap();
+            assert_eq!((primary.width, primary.height), (128, 128));
+            assert_eq!(crate::decode_planar(&file).unwrap().format, Format::I400);
+        }
+        // libheif tests/sequence_mixed_frame_size.cc. Both valid frames
+        // must survive the three rejected submissions and drain.
+        let mut enc =
+            SequenceEncoder::with_profile(Default::default(), VisualHandler::Video, None).unwrap();
+        enc.set_backends(backend.into(), Default::default())
+            .unwrap();
+        let gray = |w, h| {
+            let mut p = plane(w, h, Format::I420, 0);
+            p.bytes.fill(128);
+            p
+        };
+        let frame = gray(128, 64);
+        enc.push_frame(&frame, None, 100).unwrap();
+        for (w, h) in [(64, 64), (128, 128), (64, 128)] {
+            assert!(matches!(
+                enc.push_frame(&gray(w, h), None, 100),
+                Err(EncodeError::Invalid("sequence layout change"))
+            ));
+        }
+        enc.push_frame(&frame, None, 100).unwrap();
+        let movie = enc.finish().unwrap();
+        let frames = SequenceDecoder::new(&movie)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(frames.len(), 2);
+        assert!(
+            frames
+                .iter()
+                .all(|f| (f.image.width, f.image.height) == (128, 64))
+        );
+    }
+}

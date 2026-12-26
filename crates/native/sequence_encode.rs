@@ -80,6 +80,8 @@ pub struct SequenceEncoder {
     gop: HevcGopOptions,
     profile: Option<SequenceProfile>,
     handler: VisualHandler,
+    picture_encoder: EncoderChoice,
+    auxiliary_encoder: EncoderChoice,
     target: Option<Format>,
     cover: Option<SequenceCover>,
     edits: Option<heif_core::SequenceEditList>,
@@ -120,6 +122,8 @@ impl SequenceEncoder {
             gop: HevcGopOptions::default(),
             profile: None,
             handler: VisualHandler::Picture,
+            picture_encoder: EncoderChoice::default(),
+            auxiliary_encoder: EncoderChoice::default(),
             target: None,
             cover: None,
             edits: None,
@@ -127,6 +131,24 @@ impl SequenceEncoder {
             state: None,
             failed: false,
         })
+    }
+
+    /// Select independent encoders for the main picture and auxiliary tracks.
+    /// Set this before the first frame. Pre-encoded covers are unaffected.
+    /// The default pair is libaom for AVIF and x265 for HEIC.
+    pub fn set_backends(
+        &mut self,
+        picture: EncoderChoice,
+        auxiliary: EncoderChoice,
+    ) -> Result<(), EncodeError> {
+        if self.state.is_some() || self.failed {
+            return Err(EncodeError::Invalid("encoder change after first frame"));
+        }
+        picture.check(self.options.threads)?;
+        auxiliary.check(self.options.threads)?;
+        self.picture_encoder = picture;
+        self.auxiliary_encoder = auxiliary;
+        Ok(())
     }
 
     /// Apply libheif's versioned sequence options. `None` selects its defaults.
@@ -349,6 +371,15 @@ impl SequenceEncoder {
         if coverage.is_some_and(|a| (a.width, a.height) != (layout.width, layout.height)) {
             return Err(Invalid("Alpha dimensions"));
         }
+        #[cfg(not(heif_av1))]
+        if self.auxiliary_encoder.backend == EncoderBackend::Kvazaar
+            && usize::from(coverage.is_some())
+                + usize::from(depth_layout.is_some())
+                + usize::from(self.picture_encoder.backend == EncoderBackend::Kvazaar)
+                > 1
+        {
+            return Err(Invalid("Kvazaar permits one active encoder"));
+        }
         if let Some(s) = &self.state {
             if s.picture.layout != layout
                 || s.alpha.as_ref().map(|a| a.layout) != coverage
@@ -376,7 +407,19 @@ impl SequenceEncoder {
             writer.set_ctts_version(self.gop.ctts_version);
             writer.set_premultiplied(self.premultiplied);
             let track = |layout, role| {
-                Track::new(layout, self.options, role, duration, self.gop, self.profile)
+                let choice = match role {
+                    Role::Picture => self.picture_encoder,
+                    Role::Alpha | Role::Depth => self.auxiliary_encoder,
+                };
+                Track::new(
+                    layout,
+                    self.options,
+                    role,
+                    duration,
+                    self.gop,
+                    self.profile,
+                    choice,
+                )
             };
             let picture = track(layout, Role::Picture)?;
             let alpha = coverage.map(|a| track(a, Role::Alpha)).transpose()?;
@@ -591,6 +634,7 @@ struct Config {
     keyint_min: u32,
     content: u32,
     alpha: u32,
+    gop: u32,
 }
 
 #[repr(C)]
@@ -621,16 +665,12 @@ unsafe extern "C" {
     fn close(ctx: *mut c_void);
 }
 
-struct Encoder(NonNull<c_void>);
-
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        // SAFETY: this unique handle was returned by the matching open.
-        unsafe {
-            close(self.0.as_ptr());
-        }
-    }
-}
+#[path = "encoder_choice.rs"]
+mod encoder_choice;
+use encoder_choice::Encoder;
+pub use encoder_choice::{
+    EncoderBackend, EncoderChoice, encode_planar_with_alpha_backends, encode_planar_with_backend,
+};
 
 impl Encoder {
     /// # Safety
@@ -669,6 +709,7 @@ impl Track {
         first_duration: u32,
         gop: HevcGopOptions,
         profile: Option<SequenceProfile>,
+        choice: EncoderChoice,
     ) -> Result<Self, EncodeError> {
         let mode = match role {
             Role::Picture => o.color,
@@ -717,20 +758,10 @@ impl Track {
             }),
             content: profile.map_or(SequenceContentKind::Auto, |p| p.content_kind) as u32,
             alpha: u32::from(matches!(role, Role::Alpha)),
+            gop: profile.map_or(3, |p| p.gop_structure as u32),
         };
         let mut headers = Packet::EMPTY;
-        // SAFETY: the bridge copies the validated configuration and initializes
-        // any borrowed header before returning a non-null handle.
-        let handle = unsafe { open(&c, &mut headers) };
-        let Some(handle) = NonNull::new(handle) else {
-            #[cfg(not(heif_av1))]
-            // SAFETY: null disables optional timing, the dispatch table is library-owned.
-            if unsafe { super::heif_rs_x265_api(depth.into(), ptr::null_mut()) }.is_null() {
-                return Err(EncodeError::UnsupportedBitDepth(depth));
-            }
-            return Err(EncodeError::Codec);
-        };
-        let encoder = Encoder(handle);
+        let encoder = Encoder::start(&c, choice, false, &mut headers)?;
         #[cfg(heif_av1)]
         let config = Vec::new();
         #[cfg(not(heif_av1))]
@@ -756,24 +787,9 @@ impl Track {
         durations: &[u32],
         writer: &mut SequenceWriter,
     ) -> Result<bool, EncodeError> {
-        let mut packet = Packet::EMPTY;
-        let (ptr, len) = input.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len()));
-        // SAFETY: the context is live and exclusively used. Input was checked
-        // by prepare_planar for this exact layout. Null signals draining.
-        let result = unsafe {
-            push(
-                self.encoder.0.as_ptr(),
-                ptr,
-                len,
-                (durations.len() - 1) as i64,
-                &mut packet,
-            )
+        let Some(packet) = self.encoder.step(input, durations.len() - 1)? else {
+            return Ok(false);
         };
-        match result {
-            0 => return Ok(false),
-            1 => (),
-            _ => return Err(EncodeError::Codec),
-        }
         let display = usize::try_from(packet.index).map_err(|_| EncodeError::Packet)?;
         if !self.reorder && display != self.received {
             return Err(EncodeError::Packet);
@@ -784,7 +800,17 @@ impl Track {
         let bytes = unsafe { self.encoder.bytes(&packet)? };
         #[cfg(heif_av1)]
         if self.received == 0 {
-            self.config = mux::sequence_config(bytes, self.layout.format)?;
+            self.config = if self.encoder.backend == EncoderBackend::Aom {
+                mux::sequence_config(bytes, self.layout.format)?
+            } else {
+                encoder_choice::av1_config(
+                    bytes,
+                    self.layout.width,
+                    self.layout.height,
+                    self.layout.format,
+                )?
+                .to_vec()
+            };
         }
         match self.role {
             Role::Picture => writer.push_sample_at(bytes, duration, packet.sync != 0, display),

@@ -50,8 +50,10 @@ pub(super) fn config_layout(config: &[u8], av1: bool) -> Result<(u8, u8)> {
         let (chroma, base_profile) = match flags & !0x60 {
             0x1c => (0, 0),
             0x0c => (1, 0),
-            0x0a => (2, 2),
-            0x02 => (3, 1),
+            // libaom's existing mux path uses 2 for the unsignalled
+            // chroma position. The parsed rav1e header reports 0.
+            0x08 | 0x0a => (2, 2),
+            0x00 | 0x02 => (3, 1),
             _ => return Err(Invalid("av1C sampling")),
         };
         let (depth, profile) = match flags & 0x60 {
@@ -383,7 +385,7 @@ impl<'a> Source<'a> {
             None
         };
         let ispe = child(&mut props, b"ispe")?;
-        let clap = if !av1 && props.0.get(4..8) == Some(b"clap") {
+        let clap = if props.0.get(4..8) == Some(b"clap") {
             Some(child(&mut props, b"clap")?)
         } else {
             None
@@ -439,7 +441,7 @@ fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
 /// Inputs must use the exact single-image layout of this crate's RGB8,
 /// lossless GBR or full-range 1/13/6 planar encoders. Colour may be
 /// monochrome, 4:2:0, 4:2:2 or 4:4:4. Both files must have the same
-/// codec, dimensions and crop. Bit depths (8, 10 or 12) and compression
+/// codec and visible dimensions. Padding, bit depth (8, 10 or 12) and compression
 /// settings are independent. Only the auxiliary plane's 1/13/6 profile is removed.
 /// This checks the container and configuration records without decoding.
 /// Set `premultiplied` only if the colour samples were already multiplied
@@ -579,10 +581,9 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     }
     let primary = match pair {
         Relation::Alpha(_) => {
-            if second.layout.chroma != 0
-                || first.fields.ispe != second.fields.ispe
-                || first.fields.clap != second.fields.clap
-            {
+            // dimensions() validates a top-left integral aperture on each
+            // item. The two encoders may pad different right/bottom margins.
+            if second.layout.chroma != 0 || first.layout.visible != second.layout.visible {
                 return Err(Invalid("alpha pair layout"));
             }
             1

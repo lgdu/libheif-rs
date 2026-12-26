@@ -150,7 +150,13 @@ impl Decoder {
         index: usize,
         end: usize,
     ) -> Result<PlanarImage, DecodeError> {
-        self.read(track, index, end, |planes| Ok(planes.to_planar()?))?
+        if matches!(track.kind, AvifTrackKind::Alpha { .. }) {
+            // read() still checks the actual decoded format against av1C.
+            // Keep just coverage, without copying chroma or remapping range.
+            self.read(track, index, end, |planes| Ok(planes.luma().to_planar()?))?
+        } else {
+            self.read(track, index, end, |planes| Ok(planes.to_planar()?))?
+        }
     }
 
     // A ctts map may move the requested sample before one already output

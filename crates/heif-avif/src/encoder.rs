@@ -37,7 +37,10 @@ mod hdr;
 mod mux;
 #[path = "../../native/sequence_encode.rs"]
 mod sequence_encode;
-pub use sequence_encode::{SequenceEncoder, SequenceEncodingOptions};
+pub use sequence_encode::{
+    EncoderBackend, EncoderChoice, SequenceEncoder, SequenceEncodingOptions,
+    encode_planar_with_alpha_backends, encode_planar_with_backend,
+};
 
 /// Encode linear RGB16 as a limited-range BT.2020 AVIF (10-bit 4:2:0).
 /// Lossless mode preserves the quantized YUV samples.
@@ -64,11 +67,15 @@ pub enum EncodeError {
     Limit,
     Codec,
     Packet,
+    BackendUnavailable(EncoderBackend),
+    BackendFailed(EncoderBackend),
 }
 
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::BackendUnavailable(b) => write!(f, "{b:?} encoder unavailable"),
+            Self::BackendFailed(b) => write!(f, "{b:?} encoder failed"),
             Self::Invalid(s) => write!(f, "invalid AVIF {s}"),
             Self::Limit => f.write_str("AVIF resource limit exceeded"),
             Self::Codec => f.write_str("libaom failed to encode the image"),
@@ -161,11 +168,9 @@ unsafe extern "C" {
         state: *mut c_void,
         timing: *mut Timing,
     ) -> c_int;
-    #[cfg(feature = "bench")]
     fn aom_codec_version_str() -> *const std::ffi::c_char;
 }
 
-#[cfg(feature = "bench")]
 pub fn version() -> &'static str {
     // SAFETY: libaom returns a static NUL-terminated string.
     unsafe { std::ffi::CStr::from_ptr(aom_codec_version_str()) }

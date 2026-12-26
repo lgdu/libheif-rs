@@ -110,6 +110,31 @@ pub fn build(codec: &str, source: &str) {
     link(codec, if codec == "libjpeg" { "jpeg" } else { codec });
 }
 
+// pkg-config names can differ from the library name. These plugins use
+// one common include root, except Kvazaar which exports "incdir".
+#[allow(dead_code)]
+pub fn build_encoder(codec: &str, source: &str) {
+    let kvz = codec == "kvazaar";
+    let mut flags = vec![
+        "-I".into(),
+        codec_dir(codec, if kvz { "incdir" } else { "includedir" }),
+    ];
+    if kvz {
+        let version = Command::new("pkg-config")
+            .args(["--modversion", codec])
+            .output()
+            .expect("Kvazaar version");
+        assert!(version.status.success());
+        flags.push(format!(
+            "-DHEIF_KVZ_VERSION=\"{}\"",
+            String::from_utf8(version.stdout).unwrap().trim()
+        ));
+    }
+    println!("cargo:rerun-if-changed=src/{source}.c");
+    compile(codec, &format!("src/{source}.c"), &flags);
+    link(codec, codec);
+}
+
 fn compile(codec: &str, source: &str, flags: &[String]) {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let object = out.join(format!("{codec}.o"));
@@ -135,10 +160,16 @@ fn compile(codec: &str, source: &str, flags: &[String]) {
         .expect("C compiler required")
         .success()
     );
+    // ar replaces members by name and keeps obsolete objects from prior
+    // builds. Rebuild this single-object archive when the bridge changes.
+    let archive = out.join(format!("libheif_{codec}_bridge.a"));
+    if archive.exists() {
+        std::fs::remove_file(&archive).expect("replace cached native bridge");
+    }
     assert!(
         Command::new(env::var_os("AR").unwrap_or_else(|| "ar".into()))
             .arg("crs")
-            .arg(out.join(format!("libheif_{codec}_bridge.a")))
+            .arg(archive)
             .arg(object)
             .status()
             .expect("archiver required")

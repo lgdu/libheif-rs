@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "AVIF still and sequence decoding with dav1d, libaom or FFmpeg and optional libaom encoding"
+description = "AVIF still and sequence decoding with dav1d, libaom or FFmpeg and optional libaom, rav1e or SVT-AV1 encoding"
 publish = false
 
 [dependencies]
@@ -18,6 +18,8 @@ bench = []
 ffmpeg = []
 libaom-decoder = []
 encode = []
+rav1e = ["encode"]
+svt = ["encode"]
 
 [[example]]
 name = "encode-avif"

@@ -21,6 +21,26 @@ static void borrowed(const uint8_t *data, void *cookie) {
     (void)cookie;
 }
 
+// Read the actual operating point. Alternative encoders can emit a full
+// header even for a still, with timing or decoder-model fields before it.
+int heif_rs_av1_encoder_config(const uint8_t *bytes, size_t size, unsigned width,
+                                unsigned height, int depth, int chroma, uint8_t out[4]) {
+    Dav1dSequenceHeader s;
+    if (dav1d_parse_sequence_header(&s, bytes, size) || !s.num_operating_points ||
+        (unsigned)s.max_width != width || (unsigned)s.max_height != height ||
+        (int)s.layout != chroma || 8 + 2 * s.hbd != depth ||
+        s.operating_points[0].major_level < 2 ||
+        s.operating_points[0].major_level > 9) return 0;
+    out[0] = 0x81;
+    out[1] = (s.profile << 5) | ((s.operating_points[0].major_level - 2) << 2)
+           | s.operating_points[0].minor_level;
+    out[2] = (s.operating_points[0].tier << 7) | ((depth > 8) << 6) |
+             ((depth == 12) << 5) | (s.monochrome << 4) | (s.ss_hor << 3) |
+             (s.ss_ver << 2) | (chroma == 1 ? s.chr : 0);
+    out[3] = 0;
+    return 1;
+}
+
 // Check the configuration OBU in isolation, without relying on dav1d's
 // preference for the last sequence header in a complete packet.
 int heif_rs_still_422p12(const uint8_t *bytes, size_t size, unsigned width, unsigned height) {

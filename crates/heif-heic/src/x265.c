@@ -34,14 +34,12 @@ typedef struct {
     uint32_t depth, chroma, lossless, identity, alpha, hdr_transfer;
 } Options;
 
-#ifdef HEIF_BENCH
 const char *heif_rs_x265_version(void) {
     lock_setup();
     const x265_api *api = x265_api_get(8);
     unlock_setup();
     return api && api->version_str ? api->version_str : "unknown";
 }
-#endif
 
 // Resolve once per operation, before Rust expands a caller-owned frame.
 // The library owns the returned dispatch table for the selected depth.

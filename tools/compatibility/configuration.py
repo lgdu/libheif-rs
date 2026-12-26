@@ -379,6 +379,18 @@ def codecs(data):
                         evidence += (" crates/heif-core/src/backend.rs crates/native/backend.rs crates/native/decoder.c"
                                      " crates/native/decoder.rs docs/decoder-backends.zh-CN.md docs/decoder-interop.csv"
                                      " docs/decoder-public.csv docs/decoder-differences.csv docs/decoder-tracks.csv")
+                    if direction == "编码" and backend in ("rav1e", "svt-av1", "kvazaar"):
+                        impl, check = "部分实现", "局部验证"
+                        note = "已接入。P11.7 支持静图、变时长序列和独立 Alpha 选择。"
+                        note += {
+                            "rav1e": "支持 8/10/12 位，拒绝无损请求。未开放分块和最小量化参数",
+                            "svt-av1": "8/10 位 4:2:0，静图可填充，Alpha 另选编码器。2.3.0 无损不可用",
+                            "kvazaar": "8 位单色及 4:2:0，支持无损。单进程单实例，多轨需搭配 x265",
+                        }[backend]
+                        source = {"svt-av1": "svt", "rav1e": "rav1e", "kvazaar": "kvazaar"}[backend]
+                        evidence += (f" crates/heif-{fmt.lower()}/src/{source}.c crates/native/encoder_choice.rs"
+                                     " crates/native/sequence_encode.rs docs/alt-encoders.zh-CN.md docs/alt-interop.csv"
+                                     " docs/alt-parameters.csv docs/alt-encoding.csv docs/alt-lossless.csv")
                     if fmt == "VVC":
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.6 支持 vvc1 静图、动画及混合轨，校验参数集、长度与图像尺寸。"

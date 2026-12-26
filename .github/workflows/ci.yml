@@ -51,6 +51,13 @@ jobs:
         run: |
           echo "PKG_CONFIG_PATH=$PWD/target/vvc/deps/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$PWD/target/vvc/deps/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+      - name: Enable rav1e, SVT-AV1 and Kvazaar encoders
+        run: |
+          bash benchmarks/sequence/build-alt-deps.sh
+          deps="$PWD/target/alt-encoders/deps"
+          libs="$deps/usr/lib/x86_64-linux-gnu"
+          echo "PKG_CONFIG_PATH=$deps/lib/pkgconfig:$libs/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$deps/lib:$libs:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Check formatting and lints
         if: matrix.toolchain == 'stable'
         run: |

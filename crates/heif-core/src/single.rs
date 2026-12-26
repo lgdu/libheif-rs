@@ -56,6 +56,22 @@ impl<'a> SingleImage<'a> {
         }
     }
 
+    /// Store a padded AV1 picture and signal the top-left visible area with `clap`.
+    pub fn mux_avif_cropped(
+        self,
+        visible: (u32, u32),
+        stored: (u32, u32),
+        depth: u8,
+        chroma: u8,
+    ) -> Result<Vec<u8>, ItemError> {
+        if !matches!(self, Self::Avif { .. }) {
+            return Err(ItemError::Invalid("AVIF item"));
+        }
+        let mut writer = self.with_pixel_aspect_ratio(1, 1);
+        writer.aperture = Some(visible);
+        writer.mux_planar(stored.0, stored.1, depth, chroma)
+    }
+
     /// Write an independent VVC picture with its SPS display dimensions.
     pub fn mux_vvc(self, width: u32, height: u32, color: Nclx) -> Result<Vec<u8>, ItemError> {
         let Self::Vvc { config, .. } = self else {

@@ -200,6 +200,9 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
             Self::Jpeg(e) => e.monochrome(),
         }
     }
+    fn av1_420(&self) -> bool {
+        matches!(self, Self::Av1(e) if e.av1_420())
+    }
 }
 
 /// A visual timeline which may switch between AV1, HEVC, AVC, VVC, uncompressed video, JPEG 2000 and Motion JPEG at sync samples.

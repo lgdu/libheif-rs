@@ -1262,13 +1262,18 @@ class MatrixTests(unittest.TestCase):
                      ("JPEG2000", "OpenJPEG"), ("JPEG2000", "ffmpeg"), ("HTJ2K", "OpenJPH"),
                      ("HTJ2K", "OpenJPEG"), ("HTJ2K", "ffmpeg"),
                      ("AVC", "x264"), ("AVC", "openh264"), ("AVC", "ffmpeg"),
-                     ("VVC", "vvdec"), ("VVC", "ffmpeg"), ("VVC", "vvenc"), ("VVC", "uvg266")}
-        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 21)
+                     ("VVC", "vvdec"), ("VVC", "ffmpeg"), ("VVC", "vvenc"), ("VVC", "uvg266"),
+                     ("AVIF", "rav1e"), ("AVIF", "svt-av1"), ("HEIC", "kvazaar")}
+        self.assertEqual(sum(r.implementation == "部分实现" for r in rows), 24)
         self.assertEqual({(r.group, r.name) for r in rows if r.implementation == "部分实现"}, connected)
         for r in rows + [r for r in self.tables["features"] if r.phase == "P11"]:
             if r.group == "uncompressed" or r.name in ("非压缩图像", "多分量图像"):
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/uncompressed-interop.csv", r.evidence.split())
+            elif r.name in ("rav1e", "svt-av1", "kvazaar"):
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
+                self.assertIn("docs/alt-interop.csv", r.evidence.split())
+                self.assertIn("docs/alt-lossless.csv", r.evidence.split())
             elif r.group == "VVC" or r.name == "VVC":
                 self.assertEqual((r.implementation, r.verification), ("部分实现", "局部验证"))
                 self.assertIn("docs/vvc-interop.csv", r.evidence.split())
@@ -1289,6 +1294,40 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual((r.implementation, r.verification), ("未实现", "未验证"))
             self.assertIn("docs/p11-plan.zh-CN.md", r.evidence.split())
+
+    def test_alternative_encoders_and_alpha(self):
+        def records(name):
+            with (ROOT / "docs" / ("alt-" + name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+        rows = records("interop")
+        pairs = records("encoding")
+        self.assertEqual(len(pairs), 61)
+        def key(r):
+            return r["plugin"], r["kind"], r["case"]
+
+        self.assertEqual(len(set(map(key, pairs))), 61)
+        self.assertEqual(sum(r["alpha_depth"] != "0" for r in rows), 44)
+        self.assertEqual(sum(int(r["same_color"]) for r in pairs), 50)
+        self.assertEqual(sum(int(r["same_payload"]) for r in pairs), 46)
+        self.assertEqual(Counter((key(r), r["writer"]) for r in rows),
+                         Counter((key(r), w) for r in pairs for w in ("rust", "libheif")))
+        self.assertEqual({r["plugin"] for r in rows}, {"rav1e", "svt", "kvazaar"})
+        self.assertEqual(sum(int(r["frames"]) for r in rows), 698)
+        self.assertEqual(sum(int(r["seeks"]) for r in rows), 1280)
+        for r in rows:
+            self.assertEqual(r["readback"], "exact")
+            self.assertGreater(int(r["file_bytes"]), int(r["payload_bytes"]))
+            if r["kind"] == "movie" and r["writer"] == "rust":
+                sync = ",".join(map(str, range(0, 5, int(r["keyint"]))))
+                self.assertEqual(r["sync"], sync)
+                self.assertEqual(r["alpha_sync"], "-" if r["alpha_depth"] == "0" else sync)
+        lossless = records("lossless")
+        self.assertEqual(len(lossless), 12)
+        for r in lossless:
+            self.assertEqual(r["result"], "exact" if r["plugin"] == "kvazaar" else
+                             "rejected" if r["writer"] == "rust" else "lossy")
+        self.assertEqual(len(records("parameters")), 17)
+        self.assertEqual(sum(int(r["assertions"]) for r in records("upstream")), 510)
 
     def test_vvc_readback_timing_and_delay(self):
         def records(name):

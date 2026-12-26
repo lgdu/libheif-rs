@@ -273,7 +273,8 @@ fn packed_rgba(
     })
 }
 
-/// Decode an image with a same-size monochrome alpha auxiliary. The color
+/// Decode an image with a same-size alpha auxiliary. For explicitly typed
+/// AV1 4:2:0 Alpha, only Y supplies coverage (libheif rav1e and SVT). The color
 /// and coverage planes each retain their native depth. Use
 /// [`AlphaImage::alpha_bit_depth`] to interpret the coverage bytes.
 /// This operation requires a stored alpha plane. For an opaque image use
@@ -358,6 +359,11 @@ fn owned_alpha(
     if (alpha.width, alpha.height) != (color.width, color.height) {
         return Err(DecodeError::Unsupported("alpha dimensions"));
     }
+    let alpha = if cfg!(heif_av1) && alpha.format.chroma_id() == 1 {
+        alpha.into_luma()?
+    } else {
+        alpha
+    };
     if alpha.format.plane_count() != 1 {
         return Err(DecodeError::Unsupported("non-monochrome alpha"));
     }
@@ -677,6 +683,21 @@ fn with_alpha<T>(
 ) -> Result<T, DecodeError> {
     use DecodeError::Unsupported;
     let (color, alpha, premultiplied) = alpha_items(&index, id)?;
+    // alpha_items has already checked auxC, auxl and prem. A few AV1
+    // plugins expand monochrome input to 4:2:0. Keep other roles unchanged.
+    let consume = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, prem| {
+        consume(
+            view,
+            mask.map(|a| {
+                if cfg!(heif_av1) && a.format().chroma_id() == 1 {
+                    a.luma()
+                } else {
+                    a
+                }
+            }),
+            prem,
+        )
+    };
     if crate::transform::required(&color) || alpha.as_ref().is_some_and(crate::transform::required)
     {
         return super::transform::with_alpha(
@@ -906,6 +927,46 @@ mod tests {
         assert_eq!((depth.width, depth.height), (64, 64));
         assert_eq!(depth.format, Format::I444);
         assert_eq!(depth.bytes, source.bytes);
+    }
+
+    #[cfg(heif_av1)]
+    #[test]
+    fn typed_420_alpha_keeps_only_luma() {
+        // Simulate the libheif rav1e and SVT plugins converting coverage
+        // to YUV. Preserve the explicit role and point it at a 4:2:0 item.
+        let mut image = PlanarImage {
+            width: 64,
+            height: 64,
+            source_color: heif_pixels::ENCODE_COLOR,
+            format: Format::I400,
+            bytes: (0..4096).map(|i| i as u8).collect(),
+        };
+        let mask = encode_planar(&image, EncodeMode::Lossless).unwrap();
+        image.format = Format::I420;
+        image.bytes.resize(6144, 128);
+        let color = encode_planar(&image, EncodeMode::Lossless).unwrap();
+        let mut images = ImageCollection::new(&[&color, &mask, &color], 1).unwrap();
+        images.set_alpha(2, 1, false).unwrap();
+        let mut data = images.write().unwrap();
+        let offset = |tag: &[u8]| data.windows(4).position(|p| p == tag).unwrap() + 4;
+        let iloc = offset(b"iloc") + 8;
+        let first = offset(b"ipma") + 8 + 3;
+        let second = first + data[first - 1] as usize + 3;
+        let third = second + data[second - 1] as usize + 3;
+        data[second] = data[third];
+        data[second + 2] = data[third + 3];
+        data.copy_within(iloc + 36 + 4..iloc + 54, iloc + 18 + 4);
+        let actual = decode_planar_with_alpha(&data).unwrap();
+        assert_eq!(actual.alpha, image.bytes[..4096]);
+        let mut coverage = vec![0; 4096];
+        let mut pixels = vec![0; 6144];
+        decode_planar_with_native_alpha_into(&data, &mut pixels, &mut coverage).unwrap();
+        assert_eq!(pixels, image.bytes);
+        assert_eq!(coverage, actual.alpha);
+        let rgba = decode_rgba(&data).unwrap();
+        assert!(rgba.rgba.chunks_exact(4).map(|p| p[3]).eq(coverage));
+        change_type(&mut data, 2);
+        assert!(decode_planar_with_alpha(&data).is_err());
     }
 
     #[test]

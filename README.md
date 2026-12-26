@@ -64,7 +64,7 @@ RSS includes the input, decoder and output. These numbers cover the SDR primary 
 - [`heif-avc`](docs/avc.zh-CN.md) reads AVC stills and tracks. OpenH264 is enabled by default for 8-bit grey and 4:2:0. Enable `ffmpeg` for 10-bit, other chroma formats and verification of reordered OpenH264 frames. Enable `x264` for encoding and `heif-sequence/avc` for mixed tracks.
 - [`heif-vvc`](docs/vvc.zh-CN.md) reads VVC (H.266) items and tracks with `vvdec` or `ffmpeg`. Choose `vvenc` or `uvg266` for encoding. Each backend is opt-in. For mixed tracks enable `heif-sequence/vvdec` or both `heif-sequence/vvc` and `heif-sequence/ffmpeg`.
 - [`heif_core::uncompressed`](docs/uncompressed.zh-CN.md) reads and writes `unci` images and `uncv` tracks. Native planes retain mixed precision and repeated channels. The optional `heif-core/compression` feature adds Deflate, zlib and Brotli for still images.
-- The optional `encode` feature enables x265 for HEIC and libaom for AVIF.
+- The optional `encode` feature enables x265 for HEIC and libaom for AVIF. [Additional planar encoders](#choose-a-planar-encoder) include Kvazaar, rav1e and SVT-AV1.
 
 This project is independent of the [libheif-rs bindings on crates.io](https://crates.io/crates/libheif-rs).
 The crates are unpublished and implement a subset of the upstream behavior. A compatible
@@ -756,6 +756,17 @@ container flag alone leaves the samples untouched.
 See the [mixed-depth and HDR results](docs/alpha-depth.zh-CN.md)
 and the [same-depth performance report](docs/p7-alpha.zh-CN.md).
 
+## Choose a planar encoder
+
+The default encoders remain libaom for AVIF and x265 for HEIC. Enable
+`heif-avif/rav1e`, `heif-avif/svt` or `heif-heic/kvazaar` to [select a different encoder](docs/alt-encoders.zh-CN.md).
+Each feature includes `encode` and requires the corresponding native library.
+Use `encode_planar_with_backend` for stills, `encode_planar_with_alpha_backends`
+for separate color and Alpha choices, or call `SequenceEncoder::set_backends`
+before the first frame. A disabled or incompatible encoder returns an error.
+SVT requires 8/10-bit 4:2:0 input. Select libaom for its monochrome Alpha.
+Kvazaar supports one active encoder per process. Pair it with x265 for animation Alpha.
+
 ## Encode a HEIC image
 
 Enable `heif-heic/encode` for a complete HEIC file from packed RGB8. The `encode` function produces a single opaque, full-range, 8-bit 4:2:0 picture. The default build keeps x265 optional.
@@ -1138,6 +1149,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [公开 HEIC 回归](docs/heic-public.zh-CN.md)收录 6 个来源的 106 份输入。101 份静图的 8 位和宽通道输出共 202 项均与原版逐字节一致，透明图使用原版兼容策略。另有 5 个序列、格式和异常输入对照。与手机实拍分开统计。
 
 [P10 全阶段回归](docs/p10-regression.zh-CN.md)复跑了 106 条 HEIC 集合路径和 251 条官方 AVIF 路径，未发现新增回归。[50 张结果表](docs/p10-regression.csv)保留了原版在 B 帧、编辑列表和透明轨上的已知差异。原版 64 个关联用例中 62 个通过、2 个跳过。
+
+[P11.7 可选编码器](docs/alt-encoders.zh-CN.md)接入 AVIF 的 rav1e、SVT-AV1 和 HEIC 的 Kvazaar。[122 份文件](docs/alt-interop.csv)双向互读，698 帧的原生像素与时长一致，1,280 次跳转通过。另列[画质和大小](docs/alt-encoding.csv)与[无损请求](docs/alt-lossless.csv)差异。
 
 [P11.6 VVC](docs/vvc.zh-CN.md)接入 vvdec、FFmpeg 解码与 VVenC、uvg266 编码。[86 组互读](docs/vvc-interop.csv)覆盖 480 帧和 880 次跳转。[变速重排](docs/vvc-reorder.csv)和[无损请求](docs/vvc-lossless.csv)差异单列。[32 线程测试](docs/vvc-latency.csv)逐帧核对延迟输出和结束状态。
 

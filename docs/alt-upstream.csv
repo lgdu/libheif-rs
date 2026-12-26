@@ -1,0 +1,5 @@
+suite,executions,assertions
+sequence_mixed_frame_size,1,285
+sequence_mixed_bit_depth,6,138
+sequence_null_options,2,79
+kvazaar_monochrome,1,8

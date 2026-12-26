@@ -1,0 +1,13 @@
+plugin,kind,writer,result,max_error,psnr_db
+rav1e,still,rust,rejected,,
+rav1e,still,libheif,lossy,216,14.7803
+rav1e,movie,rust,rejected,,
+rav1e,movie,libheif,lossy,221,14.7471
+svt,still,rust,rejected,,
+svt,still,libheif,lossy,2,53.5831
+svt,movie,rust,rejected,,
+svt,movie,libheif,lossy,2,53.6450
+kvazaar,still,rust,exact,0,inf
+kvazaar,still,libheif,exact,0,inf
+kvazaar,movie,rust,exact,0,inf
+kvazaar,movie,libheif,exact,0,inf

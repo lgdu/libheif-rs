@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "HEIC still and sequence decoding with libde265 or FFmpeg and optional x265 encoding"
+description = "HEIC still and sequence decoding with libde265 or FFmpeg and optional x265 or Kvazaar encoding"
 publish = false
 
 [dependencies]
@@ -17,6 +17,7 @@ prefault = ["heif-pixels/prefault"]
 bench = []
 ffmpeg = []
 encode = []
+kvazaar = ["encode"]
 oppo = []
 
 [[example]]

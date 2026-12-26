@@ -91,6 +91,43 @@ const MONO: &[u8] = &[
 ];
 
 #[test]
+fn explicit_420_alpha_uses_only_the_auxiliary_luma_after_format_checks() {
+    let movie = |config: &[u8]| {
+        fixture::attach(
+            fixture::file([A; 3], CONFIG, false, false),
+            7,
+            "urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
+            &fixture::file([A, B, C], config, false, false),
+        )
+    };
+    let file = movie(CONFIG);
+    let mut frames = SequenceDecoder::new(&file).unwrap();
+    for y in [60, 100, 155] {
+        let frame = frames.next().unwrap().unwrap();
+        let a = frame.alpha.unwrap();
+        assert_eq!(frame.image.bytes[0], 60);
+        assert_eq!(a.format, Format::I400);
+        assert!(!a.source_color.full_range);
+        assert_eq!(a.bytes, [y; 256]);
+    }
+    let mut cursor = SequenceDecoder::new(&file).unwrap().into_cursor();
+    assert_eq!(
+        cursor.seek_frame(2).unwrap().alpha.unwrap().bytes,
+        [155; 256]
+    );
+    assert_eq!(
+        cursor.seek_timestamp(3).unwrap().alpha.unwrap().bytes,
+        [100; 256]
+    );
+
+    let mismatch = movie(&[0x81, 0, 0x4c, 0]);
+    assert!(matches!(
+        SequenceDecoder::new(&mismatch).unwrap().next(),
+        Some(Err(DecodeError::Invalid("av1C and coded format")))
+    ));
+}
+
+#[test]
 fn loops_restart_all_contexts_and_stop_at_the_requested_bound() {
     let file = fixture::file([A, B, C], CONFIG, false, false);
     let file = fixture::aux(file, 8, "depth", [MONO; 3]);

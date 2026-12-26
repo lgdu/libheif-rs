@@ -11,6 +11,24 @@ pub(super) fn heic(
     format: Format,
     color: Color,
 ) -> Result<Vec<u8>, EncodeError> {
+    heic_coded(
+        nals,
+        width,
+        height,
+        format,
+        color,
+        (padded(width), padded(height)),
+    )
+}
+
+pub(super) fn heic_coded(
+    nals: &[&[u8]],
+    width: u32,
+    height: u32,
+    format: Format,
+    color: Color,
+    padded_size: (u32, u32),
+) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::{Limit, Packet};
     let [vps, sps, pps, sample @ ..] = nals else {
         return Err(Packet);
@@ -42,7 +60,6 @@ pub(super) fn heic(
     if !picture {
         return Err(Packet);
     }
-    let padded_size = (padded(width), padded(height));
     let config = configuration(sps, padded_size, format)?;
     let image = SingleImage::Heic {
         config,
@@ -73,6 +90,9 @@ fn configuration(
     // x265 uses range extensions for 10/12-bit intra and non-4:2:0 layouts.
     let compatible = |id: u8| profile[0] & 31 == id || profile[1] & (0x80 >> id) != 0;
     let valid = match format {
+        // Kvazaar declares Main for 8-bit monochrome. check_sps already
+        // required chroma_format_idc == 0 and matching bit depth.
+        Format::I400 => compatible(1) || compatible(4),
         Format::I420 => compatible(1) || compatible(3),
         Format::I420p10 => compatible(2) || compatible(4),
         _ => compatible(4),

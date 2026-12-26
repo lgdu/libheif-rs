@@ -65,6 +65,14 @@ pub enum Format {
 }
 
 impl Format {
+    fn luma_format(self) -> Self {
+        match self.bit_depth() {
+            8 => Self::I400,
+            10 => Self::I400p10,
+            _ => Self::I400p12,
+        }
+    }
+
     /// Chroma format identifier shared by the encoders and the HEVC SPS.
     pub fn chroma_id(self) -> u8 {
         match self {
@@ -257,6 +265,18 @@ impl<'a> PlaneView<'a> {
         self.info.format
     }
 
+    /// Borrow plane zero alone, preserving the native codes and range.
+    /// No RGB conversion or range expansion is performed.
+    pub fn luma(&self) -> Self {
+        Self::new(
+            self.planes,
+            self.width(),
+            self.height(),
+            self.source_color(),
+            self.format().luma_format(),
+        )
+    }
+
     /// The width and height of the requested plane, in samples.
     pub fn dimensions(&self, plane: usize) -> Option<(usize, usize)> {
         let (w, h) = (self.width(), self.height());
@@ -428,6 +448,18 @@ pub struct PlanarImage {
 }
 
 impl PlanarImage {
+    /// Retain only plane zero, preserving the native codes and range.
+    /// Validates the entire layout before discarding the chroma planes.
+    pub fn into_luma(mut self) -> Result<Self, PixelError> {
+        self.validate()?;
+        self.format = self.format.luma_format();
+        self.bytes.truncate(
+            PlanarInfo::required_bytes(self.width, self.height, self.format)
+                .ok_or(PixelError::Limit)?,
+        );
+        Ok(self)
+    }
+
     /// Read one depth code from the first plane at visible coordinates and
     /// convert it to axial Z, without allocating a floating-point image.
     /// This uses full-range depth codes, not a video luma range conversion.

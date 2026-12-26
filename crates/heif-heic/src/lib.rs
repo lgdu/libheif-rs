@@ -81,14 +81,15 @@ pub use heif_core::{CttsVersion, GridTransform};
 mod thumbnail;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, GridEncodeOptions, HevcGopOptions, IsoAlphaInput, IsoBase,
-    IsoEncodeOptions, IsoGainInput, SequenceEncoder, SequenceEncodingOptions, derive_iso_gain_map,
-    encode, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha, encode_grid_rgba,
-    encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
-    encode_planar_in_place_with_threads, encode_planar_with_threads, encode_with_threads,
-    planar_input_capacity,
+    DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
+    HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
+    SequenceEncodingOptions, derive_iso_gain_map, encode, encode_grid, encode_grid_planar,
+    encode_grid_planar_with_alpha, encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
+    encode_planar_with_alpha_backends, encode_planar_with_backend, encode_planar_with_threads,
+    encode_with_threads, planar_input_capacity,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,

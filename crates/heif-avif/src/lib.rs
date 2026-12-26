@@ -116,13 +116,14 @@ mod stages;
 mod transform;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, GridEncodeOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions,
-    IsoGainInput, SequenceEncoder, SequenceEncodingOptions, derive_iso_gain_map, encode,
-    encode_grid, encode_grid_planar, encode_grid_planar_with_alpha, encode_grid_rgba,
-    encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_with_threads,
-    encode_with_threads,
+    DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
+    IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
+    SequenceEncodingOptions, derive_iso_gain_map, encode, encode_grid, encode_grid_planar,
+    encode_grid_planar_with_alpha, encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_with_alpha_backends, encode_planar_with_backend,
+    encode_planar_with_threads, encode_with_threads,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
@@ -589,6 +590,11 @@ fn owned_frames(
     })?;
     let alpha = with_coded(alpha, threads, timing, |picture| {
         let view = picture.view();
+        let view = if view.format().chroma_id() == 1 {
+            view.luma()
+        } else {
+            view
+        };
         if let Some(mut bytes) = spare.filter(|b| view.byte_len() == b.len()) {
             let info = view.copy_into(&mut bytes)?;
             Ok(PlanarImage {

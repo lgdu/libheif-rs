@@ -256,7 +256,16 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         if desc.iter().any(|d| d.aux_type != desc[0].aux_type) {
             return Err(Error::Invalid("auxiliary type change"));
         }
-        if kind != SequenceTrackKind::Picture && desc.iter().any(|d| !d.entry.monochrome()) {
+        // libheif's rav1e and SVT encoders can promote monochrome coverage
+        // to 4:2:0. Only a typed auxv Alpha may use Y from such a track.
+        // Leave legacy inference, depth and other codecs monochrome-only.
+        let luma_alpha = matches!(kind, SequenceTrackKind::Alpha { .. })
+            && desc[0].aux_type.is_some()
+            && desc.iter().all(|d| d.entry.av1_420());
+        if kind != SequenceTrackKind::Picture
+            && !luma_alpha
+            && desc.iter().any(|d| !d.entry.monochrome())
+        {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let mut samples = index(movie.file, &movie.media, table, desc.len())?;
