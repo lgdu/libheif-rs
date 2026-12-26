@@ -6,6 +6,7 @@
 #include <memory>
 
 #ifdef HEIF_OPENJPH
+#include <mutex>
 #include <openjph/ojph_mem.h>
 #include <openjph/ojph_file.h>
 #include <openjph/ojph_codestream.h>
@@ -175,6 +176,14 @@ size_t encode_opj(const Layout& l, const Options& o, const uint8_t* src, Buffer&
 
 #ifdef HEIF_OPENJPH
 size_t encode_ht(const Layout& l, const Options& o, const uint8_t* src, Buffer& b) {
+  // OpenJPH 0.21.2 lazily writes shared transform pointers in the
+  // constructor and VLC tables during write_headers(). Let one stream
+  // finish setup before any other one starts. Exceptions leave it retryable.
+  static std::mutex init_mutex;
+  static bool ready = false;
+  std::unique_lock guard(init_mutex);
+  if (ready) guard.unlock();
+
   ojph::mem_outfile file;
   file.open();
   ojph::codestream stream;
@@ -199,6 +208,10 @@ size_t encode_ht(const Layout& l, const Options& o, const uint8_t* src, Buffer& 
   ojph::comment_exchange comment;
   if (o.comment) comment.set_string(o.comment);
   stream.write_headers(&file, &comment, o.comment ? 1 : 0);
+  if (guard.owns_lock()) {
+    ready = true;
+    guard.unlock();
+  }
   ojph::ui32 next = 0;
   auto* line = stream.exchange(nullptr, next);
   for (uint32_t i = 0; i < l.planes; i++) {
