@@ -1,4 +1,4 @@
-name: P15 native packaging
+name: Native packaging and downstream applications
 on:
   workflow_dispatch:
     inputs:
@@ -52,6 +52,14 @@ jobs:
             ./$exe 1111
             LIBHEIF_PLUGIN_PATH='/tmp/Plugins One::/tmp/Plugins Two:' ./$exe paths
           done
+      - name: Run upstream heif-info and compare the limited decoder
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL -o api.tar.gz https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
+          echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | shasum -a 256 -c -
+          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples
+          bash benchmarks/c-api/p161_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
+
   windows:
     runs-on: windows-2025
     timeout-minutes: 35
@@ -78,7 +86,7 @@ jobs:
           set -euo pipefail
           curl --retry 3 -fsSL -o api.tar.gz https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
           echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | sha256sum -c -
-          tar -xzf api.tar.gz libheif-1.23.7/libheif/api
+          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples
           api=libheif-1.23.7/libheif/api
           sed -e 's/@PROJECT_VERSION_MAJOR@/1/g' -e 's/@PROJECT_VERSION_MINOR@/23/g' \
             -e 's/@PROJECT_VERSION_PATCH@/7/g' -e 's/@PLUGIN_DIRECTORY@/plugins/g' \
@@ -88,3 +96,4 @@ jobs:
           gcc -I"$api" benchmarks/c-api/p156_provider.c target/debug/heif.dll -o target/debug/client.exe
           target/debug/client.exe 1111
           MSYS2_ENV_CONV_EXCL=LIBHEIF_PLUGIN_PATH LIBHEIF_PLUGIN_PATH='C:\Plugins One;;D:\Plugins Two;' target/debug/client.exe paths
+          bash benchmarks/c-api/p161_native.sh libheif-1.23.7 "$api" "$PWD/target/debug/heif.dll" target/apps

@@ -651,6 +651,22 @@ impl Limits {
             if self.max_image_size_pixels != 0
                 && self.max_image_size_pixels < GLOBAL.max_image_size_pixels
             {
+                // ImageMagick and libvips set a tighter context limit. A
+                // derived image has a canvas, not a standalone coded packet.
+                // Its dimg children are checked individually by this loop.
+                if index
+                    .item(id)
+                    .is_some_and(|item| matches!(&item.kind, b"grid" | b"iden" | b"iovl"))
+                {
+                    let (stored, display, _) =
+                        index.directory_geometry(id).map_err(crate::Failure::from)?;
+                    for (w, h) in [stored, display] {
+                        if exceeds(u64::from(w) * u64::from(h), self.max_image_size_pixels) {
+                            return Err(EXCEEDED);
+                        }
+                    }
+                    continue;
+                }
                 let item = index.resolve(id).map_err(crate::Failure::from)?;
                 let area = u64::from(item.width) * u64::from(item.height);
                 if exceeds(area, self.max_image_size_pixels) || self.av1_exceeds(&item) {
