@@ -154,3 +154,43 @@ fn rgb16_rounds_then_saturates_and_stores_exactly_four_pixels() {
     }
     assert_eq!(dst, expected);
 }
+
+// Exercise production-size strips in release mode on the native runner.
+// Compare the RGB16 bytes before reporting stage timings.
+#[cfg(feature = "bench")]
+#[test]
+#[ignore = "run explicitly in release mode with --features bench"]
+fn matrix_stages() {
+    use std::{hint::black_box, time::Instant};
+    assert!(is_aarch64_feature_detected!("neon"));
+    const N: usize = 512;
+    let input: [u8; N * 3] = std::array::from_fn(|p| (p * 149 + p / 5) as u8);
+    for (kind, gain) in [("half", map(2000, 1377)), ("frac", map(1406, 968))] {
+        let c = compositor(&gain, (4000, 2754), P3_TO_2020);
+        let matrix = c.matrix.as_ref().unwrap();
+        let mut dst = [0; N * 6];
+        let mut expected = [0; N * 6];
+        for y in [0, 1376, 2753] {
+            for flip in [false, true] {
+                c.compose_row::<false>(512, y, &input, &mut expected, flip);
+                assert!(c.matrix_row(matrix, 512, y, &input, &mut dst, flip));
+                assert_eq!(dst, expected);
+            }
+        }
+        for stage in ["scalar", "neon"] {
+            let start = Instant::now();
+            for _ in 0..2048 {
+                let (src, out) = (black_box(&input), black_box(&mut dst));
+                if stage == "scalar" {
+                    c.compose_row::<false>(512, 1376, src, out, false);
+                } else {
+                    assert!(c.matrix_row(matrix, 512, 1376, src, out, false));
+                }
+            }
+            println!(
+                "stage,{kind}_row_{stage},0,{}",
+                start.elapsed().as_nanos() / 2048
+            );
+        }
+    }
+}

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Replay the Linux x86-64 all-feature Rust inventory, including ignored tests.
+# Replay the Linux all-feature Rust inventory, including ignored tests.
 # The optional reference builds are external inputs, see docs/release.zh-CN.md.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[[ $(uname -sm) == "Linux x86_64" ]] && grep -qw avx2 /proc/cpuinfo || {
-  echo "This inventory includes two AVX2-only probes" >&2; exit 2;
-}
+case "$(uname -sm)" in
+    "Linux x86_64") simd=avx2; flag=avx2 ;;
+    "Linux aarch64") simd=neon; flag=asimd ;;
+    *) echo "Unsupported conditional test host" >&2; exit 2 ;;
+esac
+grep -qw "$flag" /proc/cpuinfo || { echo "Missing $flag" >&2; exit 2; }
+export CARGO_TERM_COLOR=never
 for var in LIBHEIF_TESTS UNC_FIXTURES P1110_FIXTURES J2K_WORK AVC_WORK J2K_REFERENCE \
     J2K_EXTENDED_REFERENCE VVC_REFERENCE AV1_PARAMETERS_REFERENCE AV1_REFERENCE_LIB \
     HEIC_WASM EIGHT_BIT_LIBS; do
@@ -43,6 +47,6 @@ for codec in heic avif; do
     LD_LIBRARY_PATH="$EIGHT_BIT_LIBS$base_libs" run "eight-$codec" cargo test --locked --offline \
         -p "heif-$codec" --all-features --test encode -- --ignored eight_bit_only_backend
 done
-run avx2 cargo test --release -p heif-heic -p heif-avif --lib --features bench \
+run "$simd" cargo test --release -p heif-heic -p heif-avif --lib --features bench \
     --locked --offline -- --ignored matrix_stages
-python3 tools/compatibility/conditional.py "$work"
+python3 tools/compatibility/conditional.py "$work" "$simd"

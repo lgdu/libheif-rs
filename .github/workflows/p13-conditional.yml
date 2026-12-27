@@ -1,0 +1,130 @@
+name: P13 ARM64 conditional
+on: workflow_dispatch
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  JOBS: '4'
+  DEBIAN_FRONTEND: noninteractive
+jobs:
+  codecs:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie-slim
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        codec: [vvdec, vvenc, uvg266, aom, x265]
+    steps:
+      - name: Install build dependencies
+        run: |
+          test "$(uname -m)" = aarch64
+          apt-get update -qq
+          apt-get install --no-install-recommends -y ca-certificates git zstd curl build-essential cmake pkg-config xz-utils python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: libs
+        with:
+          path: target/conditional-deps/${{ matrix.codec }}/deps
+          key: trixie-arm64-v2-${{ matrix.codec }}-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+      - if: steps.libs.outputs.cache-hit != 'true'
+        run: bash tools/compatibility/arm-deps.sh "${{ matrix.codec }}"
+
+  replay:
+    needs: codecs
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie-slim
+    timeout-minutes: 50
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_INCREMENTAL: '0'
+      RUST_TEST_THREADS: '2'
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER: wasm-ld-19
+    steps:
+      - name: Install native codecs and WebAssembly support
+        run: |
+          test "$(uname -m)" = aarch64
+          apt-get update -qq
+          apt-get install --no-install-recommends -y ca-certificates git zstd curl build-essential cmake pkg-config \
+            python3 nodejs cargo libstd-rust-dev-wasm32 lld-19 libssl-dev libbrotli-dev zlib1g-dev \
+            libx264-dev libopenh264-dev libavcodec-dev libavutil-dev libopenjp2-7-dev libopenjph-dev \
+            libjpeg-dev libturbojpeg0-dev libdav1d-dev libaom-dev libx265-dev libnuma-dev \
+            libsvtav1enc-dev librav1e-dev libkvazaar-dev
+          rustc -vV | grep -Fx "host: aarch64-unknown-linux-gnu"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/conditional-deps/vvdec/deps
+          key: trixie-arm64-v2-vvdec-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/conditional-deps/vvenc/deps
+          key: trixie-arm64-v2-vvenc-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/conditional-deps/uvg266/deps
+          key: trixie-arm64-v2-uvg266-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/conditional-deps/aom/deps
+          key: trixie-arm64-v2-aom-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/conditional-deps/x265/deps
+          key: trixie-arm64-v2-x265-${{ hashFiles('benchmarks/sequence/build-vvc-deps.sh', 'tools/compatibility/arm-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: reference
+        with:
+          path: |
+            target/c-api/de265
+            target/libheif-bench/install
+            target/libheif-bench/libheif-1.23.7
+          key: trixie-arm64-base-${{ hashFiles('benchmarks/c-api/native.sh', 'benchmarks/libheif/build.sh') }}
+      - if: steps.reference.outputs.cache-hit != 'true'
+        run: bash benchmarks/c-api/native.sh reference
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.reference.outputs.cache-hit != 'true'
+        with:
+          path: |
+            target/c-api/de265
+            target/libheif-bench/install
+            target/libheif-bench/libheif-1.23.7
+          key: trixie-arm64-base-${{ hashFiles('benchmarks/c-api/native.sh', 'benchmarks/libheif/build.sh') }}
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: fixtures
+        with:
+          path: target/conditional-oracles
+          key: trixie-arm64-oracles-${{ hashFiles('tools/compatibility/arm-*.sh', 'tools/compatibility/openjph_reference.py', 'benchmarks/sequence/*.*', 'benchmarks/libheif/build.sh') }}
+      - name: Capture upstream tests and build the alternate plugin configurations
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        run: bash tools/compatibility/arm-conditional.sh fixtures
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        with:
+          path: target/conditional-oracles
+          key: trixie-arm64-oracles-${{ hashFiles('tools/compatibility/arm-*.sh', 'tools/compatibility/openjph_reference.py', 'benchmarks/sequence/*.*', 'benchmarks/libheif/build.sh') }}
+      - name: Check regular and conditional tests by crate, harness and name
+        run: bash tools/compatibility/arm-conditional.sh test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
+        if: always()
+        with:
+          name: conditional-aarch64
+          retention-days: 10
+          if-no-files-found: warn
+          path: |
+            target/conditional/run.*/conditional.csv
+            target/conditional/run.*/*.log
+            target/conditional/run.*/*.err
+            target/conditional/run.*/x264.csv

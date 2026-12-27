@@ -13,6 +13,13 @@ mkdir -p "$fixtures"
 suites=(tile_data_fetch tile_range_overflow idat_tiled grid_tile_mismatch grid_wide_alpha block_pixel_overpacked mixed_chroma_depth_overflow
         mixed_chroma_depth_colorconv mixed_chroma_depth_encode mixed_interleave_bit_depth
         alpha_composite_depth_mismatch wide_component_colorconv)
+if [[ ${1:-} == --prepare ]]; then
+  extra=(uncompressed_bayer_depth_conversion uncompressed_mixed_rgb_depth_to_sdr component_descriptions)
+  cmake --build "$b" --parallel "${JOBS:-3}" --target "${suites[@]/#/uncompressed_}" "${extra[@]}"
+  for name in "${extra[@]}"; do
+    (cd "$b/tests" && LD_LIBRARY_PATH="$b/libheif:${LD_LIBRARY_PATH:-}" "./$name")
+  done
+fi
 for name in "${suites[@]}"; do
   t="uncompressed_$name"
   dir="$fixtures/$name"

@@ -35,11 +35,13 @@ def cases(work, group, result):
     return found
 
 
-def main(work):
+def main(work, simd='avx2'):
     expected = Counter(cases(work, 'workspace', 'ignored'))
     rows = []
-    for group in ['pinned', 'fixtures', 'parameters', 'av1', 'eight-avif', 'eight-heic', 'avx2']:
+    for group in ['pinned', 'fixtures', 'parameters', 'av1', 'eight-avif', 'eight-heic', simd]:
         rows.extend((group, *case, 'ok') for case in cases(work, group, 'ok'))
+    if Counter(row[1] for row in rows if row[0] == simd and row[3] == f'hdr::{simd}::tests::matrix_stages') != Counter(['heif_heic', 'heif_avif']):
+        raise ValueError(f'missing {simd} diagnostics')
     seen = Counter(row[1:4] for row in rows)
     if seen != expected or max(seen.values()) != 1:
         raise ValueError(f'missing {expected-seen}, unexpected {seen-expected}')
@@ -51,4 +53,4 @@ def main(work):
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), *sys.argv[2:])
