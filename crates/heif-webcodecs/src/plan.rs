@@ -45,7 +45,7 @@ use ItemError::{Invalid, Limit, Missing, Unsupported};
 // Also count repeated/overlapping extents and configurations against this
 // budget. The JS consumer may copy each one into a separate browser buffer.
 const MAX_INPUT: usize = 256 << 20;
-const LIMITS: SequenceLimits = SequenceLimits {
+pub(crate) const LIMITS: SequenceLimits = SequenceLimits {
     max_sequence_frames: 100_000,
     max_index_bytes: 16 << 20,
 };
@@ -59,7 +59,7 @@ pub fn plan(file: &[u8], movie: bool) -> Result<Plan<'_>> {
         return Err(Limit);
     }
     if movie {
-        sequence(HeicTrack::parse_with_limits(file, LIMITS)?)
+        sequence(&HeicTrack::parse_with_limits(file, LIMITS)?)
     } else {
         let ty = FileType::parse(file).map_err(|_| Invalid("file type"))?;
         if !std::iter::once(ty.major_brand)
@@ -194,7 +194,7 @@ fn timing(track: &HeicTrack<'_>, index: usize) -> Result<(i64, u64)> {
     Ok((start as i64, end - start))
 }
 
-fn sequence(track: HeicTrack<'_>) -> Result<Plan<'_>> {
+pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
     if track.alpha_track().is_some() || track.depth_track().is_some() {
         return Err(Unsupported("HEVC auxiliary track"));
     }
@@ -224,7 +224,7 @@ fn sequence(track: HeicTrack<'_>) -> Result<Plan<'_>> {
             if i == start && !key {
                 return Err(Invalid("dependent HEVC decoder start"));
             }
-            let (timestamp, duration) = timing(&track, i)?;
+            let (timestamp, duration) = timing(track, i)?;
             segment.chunks.push(Chunk {
                 data: Cow::Borrowed(sample.bytes),
                 key,

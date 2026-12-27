@@ -32,7 +32,7 @@ mod neon;
 pub mod oppo;
 mod output;
 mod scalar;
-pub use output::HdrTransfer;
+pub use output::{HdrTransfer, SdrToneMap};
 mod alpha;
 #[cfg(heif_av1)]
 mod libavif;

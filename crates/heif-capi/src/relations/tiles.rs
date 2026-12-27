@@ -41,6 +41,15 @@ impl Grid {
             ..Tiling::default()
         };
         let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
+        if &kind == b"tili" {
+            let tiled = index.tiled_layout(id).map_err(Failure::from)?;
+            h.limits().check_tiles(tiled.columns, tiled.rows)?;
+            layout.version = 0;
+            layout.num_columns = tiled.columns;
+            layout.num_rows = tiled.rows;
+            layout.tile_width = tiled.template.width;
+            layout.tile_height = tiled.template.height;
+        }
         if &kind == b"unci" {
             let (cols, rows) = index
                 .resolve(id)
@@ -386,6 +395,33 @@ fn decode(
     shape.width = geom.layout.tile_width;
     shape.height = geom.layout.tile_height;
     shape.alpha |= h.info.alpha;
+    if h.info.tiled {
+        shape.ispe_width = grid.layout.tile_width;
+        shape.ispe_height = grid.layout.tile_height;
+        let reservation = h.limits().reserve_decode(&shape, chroma, &data)?;
+        let i = geom.original_index(x, y)? as u32;
+        let col = i % grid.layout.num_columns;
+        let row = i / grid.layout.num_columns;
+        let item = ImageIndex::parse(&data)
+            .and_then(|index| index.tiled_item(h.info.id, col, row))
+            .map_err(Failure::from)?;
+        h.limits().check_tile_packet(&item)?;
+        let threads = h.threads(settings.codec_threads);
+        let options = settings.plane_options();
+        let observer = settings.progress_observer();
+        let raw = match h.info.decoder() {
+            "dav1d" => heif_avif::decode_tiled_packet(&item, threads, options, &observer)
+                .map_err(Failure::from)?,
+            _ => heif_heic::decode_tiled_packet(&item, threads, options, &observer)
+                .map_err(Failure::from)?,
+        };
+        let color =
+            heif_heic::orient_tile(raw, &geom.ops, h.info.profile).map_err(Failure::from)?;
+        if (color.width, color.height) != (shape.width, shape.height) {
+            return Err(Failure::ImageSize.into());
+        }
+        return Ok((color, None, reservation));
+    }
     let reservation = h.limits().reserve_decode(&shape, chroma, &data)?;
     let canvas = solo && (h.info.coded || grid.layout.version == 0);
     let (color, mask) = if solo
@@ -484,7 +520,12 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
             unsafe { out.write(crate::ffi::owned(image)) }
             return Ok(());
         }
-        if grid.ids.is_empty() && grid.identity.is_none() && !geom.crop && alpha.is_none() {
+        if !h.info.tiled
+            && grid.ids.is_empty()
+            && grid.identity.is_none()
+            && !geom.crop
+            && alpha.is_none()
+        {
             // SAFETY: a normal image without clap has the same visible
             // pixels as its only tile. Preserve the usual image lifetime.
             let result = unsafe { heif_decode_image(h, out, colorspace, chroma, options) };

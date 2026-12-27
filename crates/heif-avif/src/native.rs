@@ -39,6 +39,7 @@ unsafe extern "C" {
         threads: c_int,
         limit: u32,
         operating_point: u8,
+        prefix_layer: c_int,
         visit: unsafe extern "C" fn(*mut c_void, *const Frame),
         state: *mut c_void,
         timing: *mut Timing,
@@ -118,7 +119,7 @@ where
     // Non-default points can select a much smaller image than the sequence
     // maximum. Bound every decoded surface by the selected item's ispe.
     let op = item.av1_operating_point.unwrap_or(0);
-    let limit = if op == 0 {
+    let limit = if op == 0 && expected.prefix_layer.is_none() {
         MAX_PIXELS
     } else {
         item.width
@@ -138,6 +139,7 @@ where
             threads as c_int,
             limit,
             op,
+            expected.prefix_layer.map_or(-1, i32::from),
             visit::<F, T>,
             std::ptr::from_mut(&mut state).cast(),
             meter,

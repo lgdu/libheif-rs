@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Experimental `tili` stores a directory and independent coded packets
+//! in one item. There are no child item IDs, unlike a derived `grid`.
+use super::{
+    Associations, Error, ImageIndex, MAX_ITEM_BYTES, MAX_PROPERTIES, PrimaryItem, Reader, Result,
+    children, grid::GridProperties,
+};
+use std::borrow::Cow;
+
+const OFFSET_BYTES: [usize; 4] = [4, 5, 6, 8];
+const SIZE_BYTES: [usize; 4] = [0, 3, 4, 8];
+
+/// A two-dimensional experimental tiling. The tile template contains the
+/// shared codec configuration and dimensions, without a bitstream.
+#[derive(Debug)]
+pub struct TiledLayout<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub display_size: (u32, u32),
+    pub columns: u32,
+    pub rows: u32,
+    pub template: PrimaryItem<'a>,
+    pub offset_bits: u8,
+    pub size_bits: u8,
+    pub sequential: bool,
+}
+
+fn flags(offset: u8, size: u8, sequential: bool) -> Result<u8> {
+    let find = |list: &[usize], bits| {
+        list.iter()
+            .position(|&v| v * 8 == usize::from(bits))
+            .ok_or(Error::Invalid("tili field width"))
+    };
+    if size == 0 && !sequential {
+        return Err(Error::Unsupported("unordered tili without sizes"));
+    }
+    Ok(
+        (find(&OFFSET_BYTES, offset)? | find(&SIZE_BYTES, size)? << 2) as u8
+            | u8::from(sequential) << 4,
+    )
+}
+
+impl TiledLayout<'_> {
+    fn range(&self, data: &[u8], column: u32, row: u32) -> Result<std::ops::Range<usize>> {
+        if column >= self.columns || row >= self.rows {
+            return Err(Error::Invalid("tili coordinates"));
+        }
+        let off = usize::from(self.offset_bits / 8);
+        let size = usize::from(self.size_bits / 8);
+        let stride = off + size;
+        let count = self.columns.checked_mul(self.rows).ok_or(Error::Limit)? as usize;
+        let directory = count.checked_mul(stride).ok_or(Error::Limit)?;
+        let table = data.get(..directory).ok_or(Error::Truncated)?;
+        let pos = (row * self.columns + column) as usize;
+        let mut entry = Reader(&table[pos * stride..]);
+        let start = entry.uint(off)?;
+        let end = if size != 0 {
+            start.checked_add(entry.uint(size)?).ok_or(Error::Limit)?
+        } else if pos + 1 < count {
+            entry.uint(off)?
+        } else {
+            data.len()
+        };
+        if start < directory || end <= start || end > data.len() {
+            return Err(Error::Invalid("tili packet extent"));
+        }
+        Ok(start..end)
+    }
+}
+
+impl<'a> ImageIndex<'a> {
+    /// Inspect an AV1 or HEVC tiled item without reading its offset table.
+    /// Supports the 1.23.7 template format and version 1 legacy properties.
+    pub fn tiled_layout(&self, id: u32) -> Result<TiledLayout<'a>> {
+        let info = self.item(id).ok_or(Error::Missing("tiled image"))?;
+        if info.protected || &info.kind != b"tili" {
+            return Err(Error::Unsupported("tiled item type"));
+        }
+        if self.references().any(|edge| {
+            (edge.from == id && matches!(&edge.kind, b"base" | b"dimg" | b"prem"))
+                || (edge.to == id && &edge.kind == b"auxl")
+        }) {
+            return Err(Error::Unsupported("dependent tiled image"));
+        }
+        let mut outer = GridProperties::default();
+        let canvas = PrimaryItem::from_properties(self.meta, id, info.kind, Some(&mut outer))?;
+        let display_size = super::grid::presented(
+            (canvas.width, canvas.height),
+            &outer.orientation,
+            outer.crop_index,
+            canvas.clean_aperture,
+        )?;
+        let props = self.associated_properties(id)?;
+        let mut configs = props.iter().filter(|p| &p.kind == b"tilC");
+        let mut r = Reader(configs.next().ok_or(Error::Missing("tilC"))?.payload);
+        if configs.next().is_some() {
+            return Err(Error::Invalid("duplicate tilC"));
+        }
+        let (version, field) = r.full(1, 31)?;
+        let offset_bits = (8 * OFFSET_BYTES[field & 3]) as u8;
+        let size_bits = (8 * SIZE_BYTES[(field >> 2) & 3]) as u8;
+        let sequential = field & 16 != 0;
+        flags(offset_bits, size_bits, sequential)?;
+        let (width, height) = (r.uint(4)? as u32, r.uint(4)? as u32);
+        if width == 0 || height == 0 {
+            return Err(Error::Invalid("tili tile dimensions"));
+        }
+        let codec = r.fourcc()?;
+        if !matches!(&codec, b"hvc1" | b"av01") || r.uint(1)? != 0 {
+            return Err(Error::Unsupported("tili codec or dimensions"));
+        }
+        let mut tile = PrimaryItem::empty(id, codec);
+        if version == 0 {
+            let count = r.uint(1)?;
+            if count > MAX_PROPERTIES {
+                return Err(Error::Limit);
+            }
+            let mut children_found = Vec::with_capacity(count);
+            for child in children(r.0) {
+                let child = child?;
+                if children_found.len() == count
+                    || !matches!(
+                        &child.kind,
+                        b"av1C" | b"hvcC" | b"pixi" | b"colr" | b"pasp" | b"clli" | b"mdcv"
+                    )
+                {
+                    return Err(Error::Unsupported("tili tile property"));
+                }
+                children_found.push(Some(child));
+            }
+            if children_found.len() != count {
+                return Err(Error::Invalid("tili property count"));
+            }
+            // The same validation as regular item properties, but tilC
+            // carries the tile dimensions instead of an ispe child.
+            let fields: Vec<_> = (1..=count as u8).collect();
+            tile.parse_properties(
+                &Associations {
+                    props: &children_found,
+                    fields: &fields,
+                    bytes: 1,
+                },
+                None,
+            )?;
+        } else {
+            r.end()?;
+            tile.av1_config = canvas.av1_config;
+            tile.hevc_config = canvas.hevc_config;
+        }
+        match (&codec, tile.av1_config, tile.hevc_config) {
+            (b"av01", Some([0x81, _, _, _, ..]), None) => {}
+            (b"hvc1", None, Some(cfg)) if cfg.len() >= 23 && cfg[0] == 1 => {}
+            _ => return Err(Error::Invalid("tili codec configuration")),
+        }
+        tile.color = canvas.color.or(tile.color);
+        tile.pixel_depths = tile.pixel_depths.or(canvas.pixel_depths);
+        tile.width = width;
+        tile.height = height;
+        let columns = canvas.width.div_ceil(width);
+        let rows = canvas.height.div_ceil(height);
+        if u64::from(columns) * u64::from(rows) > 4096 * 4096 {
+            return Err(Error::Limit);
+        }
+        Ok(TiledLayout {
+            width: canvas.width,
+            height: canvas.height,
+            display_size,
+            columns,
+            rows,
+            offset_bits,
+            size_bits,
+            sequential,
+            template: tile,
+        })
+    }
+
+    /// Select one coded tile by its stored zero-based coordinates. The
+    /// result retains the parent item ID. Contiguous packets borrow input.
+    pub fn tiled_item(&self, id: u32, column: u32, row: u32) -> Result<PrimaryItem<'a>> {
+        let mut layout = self.tiled_layout(id)?;
+        let data = self.raw_item_data(id, MAX_ITEM_BYTES)?;
+        let range = layout.range(&data, column, row)?;
+        layout.template.data = match data {
+            Cow::Borrowed(data) => Cow::Borrowed(&data[range]),
+            Cow::Owned(mut data) => {
+                let n = range.len();
+                data.copy_within(range, 0);
+                data.truncate(n);
+                Cow::Owned(data)
+            }
+        };
+        Ok(layout.template)
+    }
+}
+
+/// Bit widths used by a tiled item's offset directory. Packets are written
+/// in row-major order. Omitted sizes require sequential offsets.
+#[derive(Clone, Copy, Debug)]
+pub struct TiledFields {
+    pub offset_bits: u8,
+    pub size_bits: u8,
+    pub sequential: bool,
+}
+
+impl Default for TiledFields {
+    fn default() -> Self {
+        Self {
+            offset_bits: 40,
+            size_bits: 24,
+            sequential: true,
+        }
+    }
+}
+
+impl TiledFields {
+    pub fn validate(self) -> Result<()> {
+        flags(self.offset_bits, self.size_bits, self.sequential).map(|_| ())
+    }
+    pub(crate) fn bits(self) -> Result<u8> {
+        flags(self.offset_bits, self.size_bits, self.sequential)
+    }
+}

@@ -25,6 +25,7 @@ pub(super) struct Info {
     pub preferred: (i32, i32),
     pub coded: bool,
     pub unci: bool,
+    pub tiled: bool,
     pub mask: bool,
     pub composite: bool,
     pub profile: Option<heif_core::Nclx>,
@@ -60,6 +61,7 @@ impl Info {
             chroma: -1,
             coded: false,
             unci: false,
+            tiled: false,
             composite: false,
             mask: false,
             overlay: false,
@@ -391,6 +393,17 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     let mut identity = false;
     let mut mixed_grid = false;
     let (stored, display, format, alpha) = match &kind {
+        b"tili" => {
+            let layout = index.tiled_layout(id)?;
+            profile = layout.template.color;
+            identity = profile.is_some_and(|c| c.matrix == 0);
+            (
+                (layout.width, layout.height),
+                layout.display_size,
+                coded_format(&layout.template)?,
+                false,
+            )
+        }
         b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1" => {
             let item = index.resolve(id)?;
             profile = item.color;
@@ -488,6 +501,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     };
     Ok(Info {
         id,
+        tiled: &kind == b"tili",
         unci: false,
         composite: false,
         mask: false,

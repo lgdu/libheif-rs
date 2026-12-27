@@ -510,7 +510,7 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         if e.encoder_id.is_some_and(|id| id != encoder_id) {
             return Err(error(5, 0, c"Cannot change encoder during a sequence"));
         }
-        if !matches!(enc.format, 1 | 4) && !(enc.format == 5 && enc.session.is_some()) {
+        if !matches!(enc.format, 1 | 4) && !(matches!(enc.format, 2 | 5) && enc.session.is_some()) {
             return Err(UNSUPPORTED);
         }
         // The first picture supplies the actual geometry. Both native
@@ -634,6 +634,7 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
                 e.h = h;
                 e.entry = u32::from_be_bytes(match enc.format {
                     1 => *b"hvc1",
+                    2 => *b"avc1",
                     5 => *b"vvc1",
                     _ => *b"av01",
                 });

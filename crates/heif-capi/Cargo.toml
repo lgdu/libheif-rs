@@ -17,6 +17,8 @@ crate-type = ["cdylib"]
 default = ["plugin-loading"]
 plugin-loading = []
 header-compression = []
+# The four upstream 1.23.7 experimental exports are not part of the stable ABI.
+experimental-images = []
 plugin-discovery = ["plugin-loading"]
 # The distribution installs native codecs which also have built-in adapters.
 bundled-plugins = ["plugin-discovery"]

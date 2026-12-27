@@ -48,6 +48,7 @@ pub struct StillEdits {
     pub(super) names: BTreeMap<u16, Arc<[u8]>>,
     pub(super) properties: Vec<Property>,
     pub(super) refs: Vec<Group>,
+    pub(super) pyramids: Vec<crate::Pyramid>,
 }
 
 fn id(value: u32) -> Result<u16> {

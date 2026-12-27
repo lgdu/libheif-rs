@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 mod import;
+mod pyramid;
+mod tiled;
 mod transforms;
+pub use tiled::{mux_tiled, mux_tiled_with_properties};
 pub use transforms::{mux_calibrated_image, mux_image_with_transforms};
 
 use super::{ItemTable, StillEdits};

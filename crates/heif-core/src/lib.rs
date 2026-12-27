@@ -59,7 +59,8 @@ pub use item::{
     DerivedImage, DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap,
     IsoGainMapDiagnostics, IsoGainMapMetadata, ItemInfo, ItemReference, MAX_OVERLAY_LAYERS,
     MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, OverlayImage, OverlayLayer,
-    PrimaryImage, PrimaryItem, VividGainMapDiagnostics, VividLayout, grid_crop,
+    PrimaryImage, PrimaryItem, Pyramid, PyramidLayer, TiledFields, TiledLayout,
+    VividGainMapDiagnostics, VividLayout, grid_crop,
 };
 pub use pair::{
     DerivedItem, GridTransform, GridView, ImageCollection, OverlayInput, OverlayItem,
@@ -67,7 +68,8 @@ pub use pair::{
     mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
     mux_grid_with_transforms, mux_image_with_transforms, mux_images, mux_iso_gain_map,
     mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha, mux_iso_gain_map_grid_with_transforms,
-    mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail,
+    mux_iso_gain_map_with_alpha, mux_overlay, mux_overlay_graph, mux_thumbnail, mux_tiled,
+    mux_tiled_with_properties,
 };
 pub use sequence::{
     AudioDescription, AudioSample, AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry,

@@ -190,6 +190,25 @@ fn visit<T>(
     ))
 }
 
+/// Decode an independent coded packet selected by ImageIndex::tiled_item.
+/// The caller applies the parent orientation after selection.
+#[doc(hidden)]
+pub fn decode_tiled_packet(
+    item: &PrimaryItem<'_>,
+    threads: u32,
+    options: ItemPlaneOptions,
+    observer: &dyn GridProgress,
+) -> Result<PlanarImage> {
+    if !(1..=64).contains(&threads)
+        || item.has_transform
+        || item.has_auxiliary
+        || item.kind != if cfg!(heif_av1) { *b"av01" } else { *b"hvc1" }
+    {
+        return Err(Unsupported("tile packet"));
+    }
+    decode_child(item, threads, &[], 0, options, Some(observer))
+}
+
 fn decode_child(
     item: &PrimaryItem<'_>,
     threads: u32,

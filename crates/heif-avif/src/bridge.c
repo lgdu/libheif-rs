@@ -77,16 +77,22 @@ int heif_rs_sequence_mono(const uint8_t *bytes, size_t size, unsigned width, uns
 
 // Full sequence headers may leave still_picture unset. A progressive
 // image can use inter prediction from a lower spatial layer in the same
-// temporal unit. Never accept a partial packet ending at a lower layer.
-static int image_frame(const Dav1dPicture *picture, uint8_t op) {
+// temporal unit. Ordinary still decoding requires the highest layer.
+// Only a validated a1lx prefix may request an earlier spatial frame.
+static int image_frame(const Dav1dPicture *picture, uint8_t op, int prefix_layer) {
     const Dav1dFrameHeader *hdr = picture->frame_hdr;
     if (!hdr || !hdr->show_frame || hdr->show_existing_frame ||
         hdr->temporal_id != 0 || (unsigned)hdr->spatial_id >= 4) return 0;
     if (op >= picture->seq_hdr->num_operating_points) return 0;
+    if (prefix_layer >= 0 && hdr->spatial_id != prefix_layer) return 0;
     const unsigned idc = picture->seq_hdr->operating_points[op].idc;
     if (!idc) return !op && hdr->frame_type == DAV1D_FRAME_TYPE_KEY && hdr->spatial_id == 0;
     // One temporal layer, contiguous spatial layers through spatial_id.
-    if ((idc & 255) != 1 || (idc >> 8) != (2u << hdr->spatial_id) - 1) return 0;
+    const unsigned through = (2u << hdr->spatial_id) - 1;
+    if ((idc & 255) != 1) return 0;
+    if ((idc >> 8) != through &&
+        !(prefix_layer >= 0 && picture->seq_hdr->num_operating_points == 1 &&
+          ((idc >> 8) & through) == through)) return 0;
     return hdr->frame_type == DAV1D_FRAME_TYPE_KEY ||
            (hdr->frame_type == DAV1D_FRAME_TYPE_INTER && hdr->spatial_id > 0);
 }
@@ -172,7 +178,7 @@ static void visit_picture(const Dav1dPicture *picture, int layout,
 }
 
 int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit,
-                  uint8_t op, void (*visit)(void *, const Frame *), void *state,
+                  uint8_t op, int prefix_layer, void (*visit)(void *, const Frame *), void *state,
                   Timing *timing, Target *target) {
     (void)timing;
     Dav1dSettings settings;
@@ -217,7 +223,7 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
     }
     if (status < 0) goto close;
     int layout = picture_layout(&picture);
-    if (layout && !image_frame(&picture, op)) layout = 0;
+    if (layout && !image_frame(&picture, op, prefix_layer)) layout = 0;
     // Even a packet starting with a still sequence could include a second
     // displayable frame. Drain before handing any pixels to the visitor.
     if (layout) {

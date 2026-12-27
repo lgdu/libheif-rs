@@ -93,8 +93,8 @@ pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_for
 mod hdr;
 pub use hdr::{
     GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions,
-    Rgb10GainMap, RgbGainMap, base_transfer, decode_icc_bt2020_with_threads, decode_iso_gain_map,
-    decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
+    Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer, decode_icc_bt2020_with_threads,
+    decode_iso_gain_map, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
     decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
     decode_iso_hdr_rgba, decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_with_options,
     decode_iso_hdr_rgba_with_threads, decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
@@ -161,7 +161,7 @@ pub use rgba::{
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
     decode_planar_with_native_alpha_into_and_threads, decode_region_mask, decode_rgba,
     decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
-    decode_tile_canvas, decode_wide_rgba, decode_wide_rgba_with_precision,
+    decode_tile_canvas, decode_tiled_packet, decode_wide_rgba, decode_wide_rgba_with_precision,
     decode_wide_rgba_with_threads, decode_wide_rgba_with_threads_and_precision,
     with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads, with_item_planes,
     with_item_planes_observed,
@@ -255,6 +255,83 @@ pub fn decode_item_planar_at_operating_point(
     }
     item.av1_operating_point = Some(point);
     Ok(with_coded(item, threads, None, |picture| picture.render(true))??.into_planar())
+}
+
+/// Decode an individual coded item's indexed AV1 prefix through one spatial
+/// layer. For a grid or transparent image, address each coded tile or alpha
+/// item separately. No alpha composition or canvas transform is applied.
+/// The caller
+/// supplies its operating point and expected dimensions, which the decoded
+/// picture must match. Explicit file selectors are respected. No automatic
+/// retry with a different layer or point is performed.
+pub fn decode_indexed_layer(
+    data: &[u8],
+    id: u32,
+    layer: u8,
+    point: u8,
+    size: (u32, u32),
+    threads: u32,
+) -> Result<PlanarImage, DecodeError> {
+    use DecodeError::{Container, Invalid, Unsupported};
+    if !(1..=64).contains(&threads) {
+        return Err(Invalid("thread count"));
+    }
+    check_brand(data)?;
+    let index = ImageIndex::parse(data).map_err(Container)?;
+    let mut item = index.resolve(id).map_err(Container)?;
+    if &item.kind != b"av01"
+        || point > 31
+        || layer > 3
+        || size.0 == 0
+        || size.1 == 0
+        || size.0 > item.width
+        || size.1 > item.height
+        || item.av1_operating_point.is_some_and(|op| op != point)
+        || item.av1_spatial_layer.is_some_and(|pos| pos != layer)
+    {
+        return Err(Invalid("AV1 layer selection"));
+    }
+    let layers = index
+        .av1_layers(id)
+        .map_err(Container)?
+        .ok_or(Unsupported("missing AV1 layer index"))?;
+    let layers = layers.checked(&item.data).map_err(Container)?;
+    let bytes = layers.prefix_len(layer).map_err(Container)?;
+    if layer as usize + 1 == layers.lengths().len() && size != (item.width, item.height) {
+        return Err(Invalid("AV1 layer dimensions"));
+    }
+    item.av1_spatial_layer = Some(layer);
+    item.av1_operating_point = Some(point);
+    // Admit the complete original packet first, including the operating
+    // point's highest frame. Never use an incomplete file as a lower layer.
+    with_packet(
+        &item,
+        DecoderBackend::Dav1d,
+        |packet, item, mut expected| {
+            let packet = if bytes == item.data.len() {
+                packet
+            } else {
+                // Normalization may add a size to the final OBU only. Every
+                // earlier boundary was checked on the input including sizes.
+                let config = item.av1_config.ok_or(Invalid("missing av1C"))?;
+                let end = config.len() - 4 + bytes;
+                expected.prefix_layer = Some(layer);
+                packet.get(..end).ok_or(Invalid("AV1 layer extent"))?
+            };
+            let mut selected = item.coded_view();
+            (selected.width, selected.height) = size;
+            let output = native::decode(
+                packet,
+                &selected,
+                expected,
+                threads,
+                None,
+                None,
+                |picture| picture.render(true),
+            )??;
+            Ok(output.into_planar())
+        },
+    )
 }
 
 /// Decode with an explicit dav1d thread budget (1 to 64).
@@ -385,6 +462,7 @@ pub fn with_decoded_planes_with_threads<T>(
 struct Av1Config {
     profile: u8,
     spatial_layer: Option<u8>,
+    prefix_layer: Option<u8>,
     format: Format,
     chroma_position: u8,
 }
@@ -571,6 +649,7 @@ fn av1_config(config: &[u8], still: Option<&PrimaryItem<'_>>) -> Result<Av1Confi
     Ok(Av1Config {
         profile,
         spatial_layer: still.and_then(|item| item.av1_spatial_layer),
+        prefix_layer: None,
         format,
         chroma_position,
     })

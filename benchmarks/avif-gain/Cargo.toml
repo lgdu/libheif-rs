@@ -37,3 +37,7 @@ required-features = ["stage"]
 name = "alpha-hdr-fixtures"
 path = "alpha-hdr.rs"
 required-features = ["encode"]
+
+[[bin]]
+name = "layers-rust"
+path = "layers.rs"

@@ -403,6 +403,7 @@ impl<'a> ImageIndex<'a> {
         let mut tiles = Vec::new();
         let mut primary = PrimaryItem::empty(id, *b"grid");
         let mut has_auxiliary = false;
+        let mut pyramid = false;
         for edge in self.references() {
             match &edge.kind {
                 b"dimg" if edge.from == id => {
@@ -421,7 +422,19 @@ impl<'a> ImageIndex<'a> {
                     tiles.try_reserve(1).map_err(|_| Error::Limit)?;
                     tiles.push(PrimaryItem::empty(tile.id, tile.kind));
                 }
-                b"base" if edge.from == id => return Err(Error::Unsupported("grid base")),
+                b"base" if edge.from == id => {
+                    if pyramid
+                        || !super::pyramid::base_link(
+                            self.meta,
+                            id as usize,
+                            edge.to as usize,
+                            *b"grid",
+                        )?
+                    {
+                        return Err(Error::Unsupported("grid base"));
+                    }
+                    pyramid = true;
+                }
                 b"prem" if edge.from == id => has_auxiliary = true,
                 b"auxl" if edge.to == id => has_auxiliary = true,
                 _ => {}

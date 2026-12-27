@@ -6,6 +6,8 @@ use crate::{
     nal::Bits,
 };
 use std::borrow::Cow;
+mod layers;
+pub use layers::{LayerIndex, index_layers};
 
 const PACKET_LIMIT: usize = 256 << 20;
 

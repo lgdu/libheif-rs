@@ -389,6 +389,35 @@ impl Budget {
         unsafe { modify(&mut *self.limits.get()) }
     }
 
+    pub(super) fn check_tiles(&self, columns: u32, rows: u32) -> Result<(), Error> {
+        if exceeds(
+            u64::from(columns) * u64::from(rows),
+            self.snapshot().max_number_of_tiles,
+        ) {
+            return Err(EXCEEDED);
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_tile_packet(&self, item: &heif_core::PrimaryItem<'_>) -> Result<(), Error> {
+        let limits = self.snapshot();
+        if limits.max_image_size_pixels == 0
+            || limits.max_image_size_pixels >= GLOBAL.max_image_size_pixels
+        {
+            return Ok(());
+        }
+        if limits.av1_exceeds(item)
+            || (&item.kind == b"hvc1"
+                && exceeds(
+                    heif_heic::coded_pixels(item).map_err(crate::Failure::from)?,
+                    limits.max_image_size_pixels,
+                ))
+        {
+            return Err(EXCEEDED);
+        }
+        Ok(())
+    }
+
     pub(super) fn check_pixels(&self, w: u32, h: u32) -> Result<(), Error> {
         if exceeds(
             u64::from(w) * u64::from(h),
@@ -648,7 +677,9 @@ impl Limits {
                 return Err(EXCEEDED);
             }
             total = total.checked_add(len).ok_or(EXCEEDED)?;
-            if self.max_image_size_pixels != 0
+            // Tiled items are checked against the selected packet, not the canvas.
+            if !info.tiled
+                && self.max_image_size_pixels != 0
                 && self.max_image_size_pixels < GLOBAL.max_image_size_pixels
             {
                 // ImageMagick and libvips set a tighter context limit. A

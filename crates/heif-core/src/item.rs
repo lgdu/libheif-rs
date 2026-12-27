@@ -13,6 +13,10 @@ mod hdr;
 mod index;
 mod iso;
 mod overlay;
+mod pyramid;
+pub use pyramid::{Pyramid, PyramidLayer};
+mod tiled;
+pub use tiled::{TiledFields, TiledLayout};
 pub(crate) mod regions;
 pub use derived::{DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
@@ -191,41 +195,6 @@ fn item_type(data: &[u8], id: usize) -> Result<[u8; 4]> {
     kind.ok_or(Error::Missing("primary item entry"))
 }
 
-// A pymd grouping can use base to associate lower-resolution AV1
-// pictures with the full-resolution member. These are independently
-// coded images. Never follow the link as an additional bitstream.
-fn pyramid_layer(meta: &[u8], id: usize, base: usize) -> Result<bool> {
-    let Some(groups) = unique(meta, b"grpl")? else {
-        return Ok(false);
-    };
-    let Some(payload) = unique(groups, b"pymd")? else {
-        return Ok(false);
-    };
-    let mut r = Reader(payload);
-    r.full(0, 0)?;
-    let _group_id = r.uint(4)?;
-    let count = r.uint(4)?;
-    if !(2..=MAX_ITEMS).contains(&count) {
-        return Err(Error::Invalid("pyramid layer count"));
-    }
-    let mut ids = Vec::new();
-    ids.try_reserve_exact(count).map_err(|_| Error::Limit)?;
-    for _ in 0..count {
-        ids.push(r.uint(4)?);
-    }
-    if ids.last() != Some(&base) || !ids.contains(&id) {
-        return Ok(false);
-    }
-    ids.sort_unstable();
-    if ids[0] == 0 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(Error::Invalid("pyramid layer ID"));
-    }
-    // tile dimensions and six bytes per layer
-    r.take(4 + 6 * count)?;
-    r.end()?;
-    Ok(&item_type(required(meta, b"iinf")?, base)? == b"av01")
-}
-
 fn auxiliary(data: &[u8], id: usize, meta: &[u8], kind: [u8; 4]) -> Result<bool> {
     let mut r = Reader(data);
     let (v, _) = r.full(1, 0)?;
@@ -252,10 +221,9 @@ fn auxiliary(data: &[u8], id: usize, meta: &[u8], kind: [u8; 4]) -> Result<bool>
             }
             if from == id && matches!(&reference.kind, b"dimg" | b"base") {
                 if &reference.kind != b"base"
-                    || &kind != b"av01"
                     || count != 1
                     || pyramid
-                    || !pyramid_layer(meta, id, to)?
+                    || !pyramid::base_link(meta, id, to, kind)?
                 {
                     return Err(Error::Unsupported("dependent primary item"));
                 }
@@ -662,7 +630,7 @@ impl<'a> PrimaryItem<'a> {
 
 struct Associations<'a, 'b> {
     props: &'b [Option<crate::BoxView<'a>>],
-    fields: &'a [u8],
+    fields: &'b [u8],
     bytes: usize,
 }
 
@@ -820,6 +788,7 @@ impl<'a> PrimaryItem<'a> {
                         return Err(Error::Invalid("dimensions"));
                     }
                 }
+                b"tilC" if &self.kind == b"tili" => {}
                 b"av1C" => {
                     if self.av1_config.replace(p.payload).is_some() {
                         return Err(Error::Invalid("duplicate av1C"));

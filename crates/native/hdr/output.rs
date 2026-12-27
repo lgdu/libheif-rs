@@ -3,6 +3,8 @@
 use super::{DecodeError, HdrImage, HdrPrimaries, Invalid, Result, applied, display::Matrix};
 use crate::{WideFormat, WideImage};
 use std::sync::LazyLock;
+mod sdr;
+pub use sdr::SdrToneMap;
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]

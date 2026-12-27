@@ -258,6 +258,14 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
                 .check_pixels(h.info.ispe_width, h.info.ispe_height)?;
             return Err(Failure::ImageSize.into());
         }
+        // The experimental tiled item has no full-frame decode operation.
+        if h.info.tiled {
+            return Err(crate::error(
+                4,
+                0,
+                c"'tili' images can only be accessed per tile",
+            ));
+        }
         if h.info.invalid_derivation {
             return Err(Failure::Invalid.into());
         }

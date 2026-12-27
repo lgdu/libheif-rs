@@ -161,11 +161,11 @@ pub use hdr::oppo::{
 };
 pub use hdr::{
     GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions, RgbGainMap,
-    base_transfer, decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba,
-    decode_hdr_rgba_with_threads, decode_hdr_with_threads, decode_icc_bt2020_with_threads,
-    decode_iso_gain_map, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
-    decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_rgba,
-    decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
+    SdrToneMap, base_transfer, decode_gain_map, decode_gain_map_with_threads, decode_hdr,
+    decode_hdr_rgba, decode_hdr_rgba_with_threads, decode_hdr_with_threads,
+    decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
+    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
     decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };
 #[path = "../../native/backend.rs"]
@@ -194,7 +194,7 @@ pub use rgba::{
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
     decode_planar_with_native_alpha_into_and_threads, decode_region_mask, decode_rgba,
     decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
-    decode_tile_canvas, decode_wide_rgba, decode_wide_rgba_with_precision,
+    decode_tile_canvas, decode_tiled_packet, decode_wide_rgba, decode_wide_rgba_with_precision,
     decode_wide_rgba_with_threads, decode_wide_rgba_with_threads_and_precision,
     with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads, with_item_planes,
     with_item_planes_observed,

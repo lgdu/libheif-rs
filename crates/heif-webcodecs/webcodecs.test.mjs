@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { createHeicReader, createHeicStillDecoder, decodeSegments } from "./webcodecs.mjs";
+import { createHeicReader, createHeicStillDecoder, createHeicAnimationDecoder, decodeSegments } from "./webcodecs.mjs";
 
 const noop = () => {};
 const blocked = () => new Promise(noop);
@@ -324,4 +324,79 @@ if (process.env.HEIC_SOFTWARE_WASM) {
       assert.deepEqual(frame.data, expected);
     });
   }
+}
+
+if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_FIXTURE) {
+  test("software decoder enforces separate output and linear-memory budgets", async () => {
+    const decode = await createHeicStillDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
+    const file = await readFile(process.env.HEIC_SOFTWARE_FIXTURE);
+    const maxMemoryBytes = 16 * 1024 ** 2;
+    for (const maxOutputBytes of [-1, 0, 1.2, NaN, 2 ** 30]) {
+      assert.throws(() => decode(file, { maxOutputBytes }), RangeError);
+    }
+    for (const size of [0, 2 ** 21, NaN, 2 ** 32]) {
+      assert.throws(() => decode(file, { maxMemoryBytes: size }), RangeError);
+    }
+    assert.throws(() => decode(file, { colorSpace: "unknown" }), RangeError);
+    assert.throws(() => decode(file, { maxOutputBytes: 16383 }), failure("limit"));
+    assert.throws(() => decode(new Uint8Array(5 * 1024 ** 2), {
+      maxMemoryBytes: 4 * 1024 ** 2,
+    }), failure("limit"));
+    const frame = decode(file, { maxMemoryBytes, maxOutputBytes: 16384 });
+    assert.equal(frame.colorSpace, "source");
+    assert.equal(frame.data.byteLength, 16384);
+    assert.ok(frame.memoryBytes <= maxMemoryBytes);
+    assert.equal(frame.memoryBytes % 65536, 0);
+  });
+}
+
+if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
+  const decoder = async () => createHeicAnimationDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
+
+  test("software animation drains 24 frames in order and waits for its consumer", async t => {
+    replace(t, "VideoDecoder", undefined);
+    const decode = await decoder();
+    const frames = [];
+    let busy = false;
+    const count = await decode(await readFile(process.env.HEIC_SOFTWARE_ANIMATION), {
+      colorSpace: "srgb",
+      maxMemoryBytes: 64 * 1024 ** 2,
+      async onFrame(frame, i) {
+        assert.ok(!busy);
+        busy = true;
+        await turn();
+        const time = n => Math.round(n * 1e6 / 12);
+        assert.equal(i, frames.length);
+        assert.equal(frame.timestamp, time(i));
+        assert.equal(frame.duration, time(i + 1) - time(i));
+        assert.equal(frame.colorSpace, "srgb");
+        assert.equal(frame.data.length, 640 * 480 * 4);
+        assert.ok(frame.memoryBytes <= 64 * 1024 ** 2);
+        frames.push(frame.data);
+        busy = false;
+      },
+    });
+    assert.equal(count, 24);
+    assert.equal(new Set(frames.map(data => data.buffer)).size, 24);
+    assert.notDeepEqual(frames[0], frames[23]);
+  });
+
+  test("software animation respects limits, consumer failure and cancellation", async () => {
+    const decode = await decoder();
+    const file = await readFile(process.env.HEIC_SOFTWARE_ANIMATION);
+    await assert.rejects(decode(file), TypeError);
+    await assert.rejects(decode(file.subarray(0, 5), { onFrame: noop }), failure("invalid"));
+    await assert.rejects(decode(file, { maxOutputBytes: 1024, onFrame: noop }), failure("limit"));
+    const cause = new Error("cancel");
+    const controller = new AbortController();
+    let calls = 0;
+    const run = () => decode(file, {
+      signal: controller.signal,
+      onFrame() { calls++; controller.abort(cause); },
+    });
+    await assert.rejects(run(), e => e === cause);
+    await assert.rejects(run(), e => e === cause);
+    assert.equal(calls, 1);
+    await assert.rejects(decode(file, { onFrame() { throw cause; } }), e => e === cause);
+  });
 }

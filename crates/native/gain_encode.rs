@@ -225,7 +225,7 @@ pub fn encode_iso_gain_map(
 /// Like [encode_iso_gain_map], with explicit base tile concurrency.
 /// Choose 1 through 4 workers including the caller, up to
 /// [IsoEncodeOptions::threads]. The cap bounds simultaneous codec frame
-/// allocations.
+/// allocations. Untiled HDR has no tile work and requires one worker.
 ///
 /// Each active encoder receives the total thread budget divided by the
 /// number of active tile workers, rounded down. A single primary and
@@ -315,7 +315,12 @@ fn encode_map(
         {
             (width, height)
         }
-        IsoBase::Hdr { image, .. } if m.base_hdr_headroom > m.alternate_hdr_headroom => {
+        IsoBase::Hdr { image, .. }
+            if m.base_hdr_headroom > m.alternate_hdr_headroom
+                && (tile_workers == 1
+                    || options.tile_size.is_some()
+                    || gain_tile_size.is_some()) =>
+        {
             (image.width, image.height)
         }
         _ => return Err(Invalid("base rendition or tile layout")),

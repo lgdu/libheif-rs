@@ -40,6 +40,24 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sum("docs/p15/options.csv" in r.evidence for r in self.latest["config"]), 19)
         self.assertEqual(sum(r.verification == "上游停用" for r in rows), 2)
 
+    def test_p162_public_rust_ports_keep_branch_and_disabled_status_independent(self):
+        with (ROOT / "docs/p16/ports.csv").open() as f:
+            cases = list(csv.DictReader(f))
+        self.assertEqual(Counter(r["api"] for r in cases), {"C": 122, "C++": 1, "heifio": 19})
+        self.assertEqual(Counter(r["mode"] for r in cases), {"default": 141, "modules": 1})
+        self.assertEqual(len({r["test"] for r in cases}), 142)
+        lifted = [r for r in self.latest["test-cases"] if "docs/p16/ports.csv" in r.evidence]
+        self.assertEqual({r.origin for r in lifted}, {r["source"] for r in cases})
+        self.assertEqual(len({r.group for r in lifted}), 40)
+        old = {r.origin: r.implementation for r in self.tables["test-cases"]}
+        self.assertEqual(Counter(old[r.origin] for r in lifted), {"未移植": 96, "部分移植": 46})
+        self.assertEqual(sum("docs/p16/mixed-encoders.csv" in r.evidence for r in lifted), 1)
+        for table, active in (("test-cases", 546), ("test-targets", 126)):
+            rows = [r for r in self.latest[table] if r.verification != "上游停用"]
+            self.assertEqual(len(rows), active)
+            self.assertTrue(all((r.implementation, r.verification) == ("已移植", "已验证") for r in rows))
+        self.assertFalse(any("docs/p16/ports.csv" in r.evidence for r in self.latest["test-details"]))
+
     def test_p14_execution_overrides_do_not_change_rust_port_counts(self):
         def panel(name):
             with (ROOT / "docs" / f"p142-{name}.csv").open() as f:

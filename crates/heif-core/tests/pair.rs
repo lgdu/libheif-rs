@@ -15,6 +15,8 @@ mod gain;
 mod graphs;
 #[path = "pair/grid.rs"]
 mod grid;
+#[path = "pair/layers.rs"]
+mod layers;
 #[path = "pair/overlay.rs"]
 mod overlay;
 #[path = "pair/regions.rs"]

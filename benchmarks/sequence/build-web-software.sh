@@ -28,7 +28,7 @@ ln -s "$PWD/crates" "$build/heif"
     heif/heif-core/src/lib.rs
   rustc "${target[@]}" --crate-type rlib --crate-name heif_pixels --edition=2024 \
     --extern heif_core=libheif_core.rlib heif/heif-pixels/src/lib.rs
-  rustc "${target[@]}" --crate-type cdylib --crate-name heif_software --edition=2024 \
+  rustc "${target[@]}" --crate-type cdylib -C link-arg=--import-memory --crate-name heif_software --edition=2024 \
     --extern heif_core=libheif_core.rlib --extern heif_pixels=libheif_pixels.rlib \
     --extern de265_core=libde265_core.rlib heif/heif-webcodecs/src/software.rs
 )

@@ -222,42 +222,97 @@ export async function decodeSegments(segments, { onFrame, signal, timeoutMs = 30
   }
 }
 
-// Optional still-only CPU backend. Construct it explicitly in a worker when
-// VideoDecoder lacks a HEVC profile or the primary uses a derived layout.
-// No browser capability result is changed by enabling software decoding.
-export async function createHeicStillDecoder(source) {
+// Optional standalone CPU backend. Instantiate it explicitly in a Worker.
+// Memory belongs to one file. The caller determines the hard linear-memory
+// ceiling in Wasm pages and the maximum number of bytes copied out per frame.
+async function softwareModule(source) {
   if (source === undefined) {
     const response = await fetch(new URL("./heif_software.wasm", import.meta.url));
     if (!response.ok) throw error("load", "Unable to fetch the HEIC software decoder");
     source = await response.arrayBuffer();
   }
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
-  return function decodeStill(input) {
-    if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
-    if (!input.length) throw error("invalid", "Empty HEIC file");
-    if (input.length > limit) throw error("limit", "File exceeds 256 MiB");
-    const wasm = new WebAssembly.Instance(module).exports;
-    const ptr = wasm.heif_input(input.length);
-    if (!ptr) throw error("limit", "Could not reserve HEIC input");
-    new Uint8Array(wasm.memory.buffer, ptr, input.length).set(input);
+  if (!WebAssembly.Module.imports(module).some(i => i.module === "env" && i.name === "memory" &&
+      i.kind === "memory")) throw error("load", "Use the matching HEIC software module");
+  return module;
+}
+
+function softwareFile(module, input, {
+  maxMemoryBytes = 1024 ** 3, maxOutputBytes = limit, colorSpace = "source",
+} = {}) {
+  if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
+  if (!input.length) throw error("invalid", "Empty HEIC file");
+  if (!Number.isSafeInteger(maxMemoryBytes) || maxMemoryBytes < 4 * 1024 ** 2 ||
+      maxMemoryBytes > 2 * 1024 ** 3) throw new RangeError("Invalid Wasm memory budget");
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > limit)
+    throw new RangeError("Invalid frame byte budget");
+  if (!["source", "srgb"].includes(colorSpace)) throw new RangeError("Invalid output color space");
+  // Leave room for the Rust stack and the static data segment.
+  const maximum = Math.floor(maxMemoryBytes / 65536);
+  if (input.length > limit || input.length > (maximum - 32) * 65536)
+    throw error("limit", "File exceeds HEIC input budget");
+  const memory = new WebAssembly.Memory({ initial: 64, maximum });
+  const wasm = new WebAssembly.Instance(module, { env: { memory } }).exports;
+  const ptr = wasm.heif_input(input.length);
+  if (!ptr) throw error("limit", "Could not reserve HEIC input");
+  new Uint8Array(memory.buffer, ptr, input.length).set(input);
+
+  function call(fn, ...args) {
     let status;
     try {
-      status = wasm.heif_decode_still();
+      status = fn(...args);
     } catch (cause) {
+      // A trap can have other causes than the configured allocator limit.
       throw error("decode", "HEVC software decoder stopped", cause);
     }
-    const offset = wasm.heif_result(), length = wasm.heif_result_size();
-    const bytes = new Uint8Array(wasm.memory.buffer, offset, length);
-    if (status) {
+    if (status && status !== 4) {
+      const bytes = new Uint8Array(memory.buffer, wasm.heif_result(), wasm.heif_result_size());
       throw error(["", "invalid", "unsupported-container", "limit"][status], text.decode(bytes));
     }
+    return status;
+  }
+
+  function frame() {
+    const length = wasm.heif_result_size();
     const width = wasm.heif_width(), height = wasm.heif_height();
-    if (!width || !height || width * height * 4 !== length || length > limit) {
+    if (!width || !height || width * height * 4 !== length || length > maxOutputBytes)
       throw error("dimensions", "Unexpected HEVC software output size");
-    }
-    // Do not retain the input, temporary tile buffers or the Wasm heap.
-    return { width, height, timestamp: 0, duration: 0, format: "RGBA",
+    const bytes = new Uint8Array(memory.buffer, wasm.heif_result(), length);
+    return { width, height, timestamp: Number(wasm.heif_timestamp()),
+      duration: Number(wasm.heif_duration()), format: "RGBA", colorSpace,
       sourceFormat: "HEVC", backend: "wasm", data: bytes.slice(),
-      planes: [{ offset: 0, stride: width * 4 }] };
+      memoryBytes: memory.buffer.byteLength, planes: [{ offset: 0, stride: width * 4 }] };
+  }
+
+  // The JS copy is outside the Wasm memory budget. Check the Wasm-side
+  // visible image size before ever entering the HEVC decoder.
+  const args = [Number(colorSpace === "srgb"), Math.min(maxOutputBytes, maximum * 65536 - input.length)];
+  return {
+    still() { call(wasm.heif_decode_still, ...args); return frame(); },
+    begin() { call(wasm.heif_begin_movie, ...args); },
+    next() { return call(wasm.heif_next_frame) === 4 ? null : frame(); },
+  };
+}
+
+export async function createHeicStillDecoder(source) {
+  const module = await softwareModule(source);
+  return (input, options) => softwareFile(module, input, options).still();
+}
+
+// Decode one presentation pass. Awaiting each callback puts the consumer in
+// control of pacing and avoids accumulating decoded surfaces in JS.
+export async function createHeicAnimationDecoder(source) {
+  const module = await softwareModule(source);
+  return async function decodeAnimation(input, { onFrame, signal, ...options } = {}) {
+    if (typeof onFrame !== "function") throw new TypeError("Expected onFrame");
+    signal?.throwIfAborted();
+    const file = softwareFile(module, input, options);
+    file.begin();
+    for (let count = 0; ; count++) {
+      signal?.throwIfAborted();
+      const frame = file.next();
+      if (!frame) return count;
+      await onFrame(frame, count);
+    }
   };
 }

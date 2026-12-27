@@ -1,0 +1,9 @@
+encoder,test,original,rust
+x264,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+x265,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+kvazaar,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+uvg266,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+vvenc,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+aom,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+rav1e,sequence::sequence_mixed_frame_size_70_restore,pass,pass
+svt,sequence::sequence_mixed_frame_size_70_restore,pass,pass

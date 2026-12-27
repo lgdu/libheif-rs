@@ -86,6 +86,7 @@ def apply_status(tables, path, *, direct=True, latest=True):
         review.p14(tables)
         if latest:
             review.p15(tables)
+            review.p162(tables)
     return previous
 
 

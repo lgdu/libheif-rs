@@ -11,7 +11,8 @@ mod grid;
 pub(crate) use grid::overlay::descriptor as write_overlay;
 mod items;
 pub use collection::{
-    ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images,
+    ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images, mux_tiled,
+    mux_tiled_with_properties,
 };
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
@@ -864,6 +865,12 @@ fn write_images<const N: usize>(
             .map(|i| 3 + i.associations().len() * (1 + usize::from(wide)))
             .sum::<usize>();
     let iprp = 8 + 8 + properties_size + ipma;
+    let group_bytes = 28 * usize::from(alternative.is_some())
+        + edits
+            .pyramids
+            .iter()
+            .map(|p| 24 + 10 * p.layers.len())
+            .sum::<usize>();
     let meta = 12
         + 8
         + HANDLER.len()
@@ -872,7 +879,8 @@ fn write_images<const N: usize>(
         + 14
         + iprp
         + reference_size
-        + 36 * usize::from(alternative.is_some());
+        + group_bytes
+        + 8 * usize::from(group_bytes > 0);
     let start = 8 + ftyp.len() + meta + 8 + if has_idat { 8 + idat_size } else { 0 };
     let mut size = start - idat_size;
     for image in images {
@@ -988,13 +996,33 @@ fn write_images<const N: usize>(
                 }
             });
         }
-        if let Some(id) = alternative {
+        if group_bytes > 0 {
             atom(out, b"grpl", |out| {
-                atom(out, b"altr", |out| {
-                    for value in [0, u32::from(last) + 1, 2, u32::from(id), u32::from(primary)] {
-                        out.extend_from_slice(&value.to_be_bytes());
-                    }
-                })
+                if let Some(id) = alternative {
+                    atom(out, b"altr", |out| {
+                        for value in [0, u32::from(last) + 1, 2, u32::from(id), u32::from(primary)]
+                        {
+                            out.extend_from_slice(&value.to_be_bytes());
+                        }
+                    });
+                }
+                for group in &edits.pyramids {
+                    atom(out, b"pymd", |out| {
+                        for value in [0, group.id, group.layers.len() as u32] {
+                            out.extend(value.to_be_bytes());
+                        }
+                        for layer in &group.layers {
+                            out.extend(layer.id.to_be_bytes());
+                        }
+                        out.extend(group.tile_width.to_be_bytes());
+                        out.extend(group.tile_height.to_be_bytes());
+                        for layer in &group.layers {
+                            out.extend(layer.binning.to_be_bytes());
+                            out.extend(((layer.rows - 1) as u16).to_be_bytes());
+                            out.extend(((layer.columns - 1) as u16).to_be_bytes());
+                        }
+                    });
+                }
             });
         }
     });

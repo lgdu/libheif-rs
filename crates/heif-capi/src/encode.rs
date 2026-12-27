@@ -4,6 +4,8 @@
 mod author;
 mod codec;
 mod derived;
+#[cfg(feature = "experimental-images")]
+mod pyramid;
 pub(super) use derived::GridDraft;
 pub(crate) mod options;
 pub(crate) mod pixels;
@@ -380,6 +382,17 @@ unsafe extern "C" fn heif_context_set_primary_image(
     guarded(|| {
         // SAFETY: the context is exclusive and the handle remains live.
         let (ctx, h) = unsafe { (ctx.as_mut().ok_or(NULL)?, handle.as_ref().ok_or(NULL)?) };
+        #[cfg(feature = "experimental-images")]
+        if h.info.tiled
+            && h.writing()
+            && (ctx.draft(h).is_ok()
+                || (std::ptr::eq(h.settings(), ctx.settings.as_ref())
+                    && h.bytes().as_ptr() == ctx.bytes().as_ptr()))
+        {
+            // The supported single tili item is primary even before the
+            // last tile is submitted. Do not serialize an incomplete draft.
+            return Ok(());
+        }
         let c = ctx.collection()?;
         let id = c.check_handle(h)?;
         if !heif_core::ImageIndex::parse(ctx.bytes())

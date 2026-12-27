@@ -528,3 +528,75 @@ def p15(tables):
                 gap="P15.6 " + option["scope"], evidence=(r.evidence + " docs/p15/options.csv " + option["evidence"]).strip())
     if options:
         raise ValueError("Unmatched settings")
+
+
+def p162(tables):
+    """Lift only active public cases with an independently run Rust test."""
+    def read(name):
+        with (BASE / "p16" / f"{name}.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        if not all(r["original"] == r["rust"] == "pass" for r in rows):
+            raise ValueError(f"Review P16.2 results for {name}")
+        return rows
+
+    ports = read("ports")
+    programs = {(r["suite"], r["source"]): r for r in ports}
+    directory = Path("benchmarks/c-api/p162")
+    functions = {f"{p.stem}::{name}" for p in (ROOT / directory).glob("*.rs")
+                 for name in re.findall(r"#\[test\]\s*fn (\w+)\(\)", p.read_text())}
+    if len(ports) != 142 or len(programs) != 142 or len(functions) != 142:
+        raise ValueError("Review P16.2 test count")
+    encoders = read("mixed-encoders")
+    mixed = programs["sequence_mixed_frame_size", "tests/sequence_mixed_frame_size.cc#L70"]
+    if (len(encoders) != 8 or {r["test"] for r in encoders} != {mixed["test"]}
+            or {r["encoder"] for r in encoders} != {"x264", "x265", "kvazaar", "uvg266", "vvenc", "aom", "rav1e", "svt"}):
+        raise ValueError("Review P16.2 mixed-size encoder registry")
+
+    targets = {}
+    evidence = " docs/p16/ports.csv benchmarks/c-api/p162/ports.py"
+    for i, r in enumerate(tables["test-cases"]):
+        if r.verification != "原版用例通过":
+            continue
+        key = r.group, r.origin
+        port = programs.pop(key)
+        test = port["test"]
+        unit, name = test.split("::")
+        line = r.origin.split("#L")[-1]
+        api = {"pngdecode": "heifio", "tiffdecode": "heifio", "exif_ifd_loop": "heifio",
+               "cxx_wrapper": "C++"}.get(r.group, "C")
+        mode = "modules" if r.group == "derived_images_shared_input_threads" else "default"
+        if ("docs/p15/cases.csv" not in r.evidence or r.implementation not in {"未移植", "部分移植"}
+                or port["case"].strip() != r.name.strip() or port["api"] != api or port["mode"] != mode
+                or not name.startswith(f"{r.group}_{line}_") or port["path"] != str(directory / f"{unit}.rs")
+                or test not in functions):
+            raise ValueError(f"Review independent Rust test for {r.origin}")
+        functions.remove(test)
+        targets[r.group] = targets.get(r.group, 0) + 1
+        scope = {"C": "调用 C 接口", "C++": "通过上游 C++ 包装器复制 NCLX",
+                 "heifio": "调用上游 heifio 验证导入结果"}[api]
+        if r.group == "exif_ifd_loop":
+            scope = "只验证上游 heifio 的 Exif 工具函数"
+        extra = ""
+        if mode == "modules":
+            scope += "，加载原版 JPEG 2000 模块"
+        if port == mixed:
+            scope += "，另按 8 个编码器分别复核"
+            extra = " docs/p16/mixed-encoders.csv"
+        tables["test-cases"][i] = replace(
+            r, implementation="已移植", verification="已验证",
+            gap=f"P16.2 独立 Rust 用例{scope}，两端通过。分支另计。",
+            evidence=r.evidence + evidence + " " + port["path"] + extra)
+    if functions or programs or len(targets) != 40:
+        raise ValueError("Review P16.2 public port coverage")
+    for i, r in enumerate(tables["test-targets"]):
+        if r.name not in targets:
+            continue
+        count = targets.pop(r.name)
+        if r.verification != "原版用例通过" or "docs/p15/cases.csv" not in r.evidence:
+            raise ValueError(f"Review prior status for {r.name}")
+        tables["test-targets"][i] = replace(
+            r, implementation="已移植", verification="已验证",
+            gap=r.gap + f" P16.2 补齐 {count} 个独立 Rust 用例。仅统计活跃用例。",
+            evidence=r.evidence + evidence)
+    if targets:
+        raise ValueError(f"Unmatched public test targets {targets}")

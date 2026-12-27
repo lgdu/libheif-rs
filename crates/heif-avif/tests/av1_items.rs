@@ -395,3 +395,34 @@ fn extended_pixi_checks_layout_and_optional_labels() {
         assert!(PrimaryItem::parse(&data).is_err(), "{fields:?}");
     }
 }
+
+#[test]
+fn indexed_av1_prefix_uses_the_requested_operating_point_and_spatial_id() {
+    use heif_avif::decode_indexed_layer;
+    use heif_core::{
+        ImageIndex,
+        av1::{LayerIndex, index_layers},
+    };
+    let input = file(LAYERS, 0, 0x0c, 1);
+    let layers = LayerIndex::new(&[35, LAYERS.len() as u32 - 35]).unwrap();
+    let indexed = index_layers(&input, 1, layers).unwrap();
+    let index = ImageIndex::parse(&indexed).unwrap();
+    assert_eq!(index.av1_layers(1).unwrap(), Some(layers));
+    assert_eq!(index.resolve(1).unwrap().data.as_ref(), LAYERS);
+    for (layer, point) in [(0, 1), (1, 0)] {
+        let expected = decode_item_planar_at_operating_point(&input, 1, point, 1).unwrap();
+        let selected = decode_indexed_layer(&indexed, 1, layer, point, (16, 16), 2).unwrap();
+        assert_eq!(selected.bytes, expected.bytes);
+    }
+    for (layer, point, size) in [
+        (1, 1, (16, 16)),
+        (0, 0, (16, 16)),
+        (2, 0, (16, 16)),
+        (0, 1, (15, 16)),
+    ] {
+        assert!(decode_indexed_layer(&indexed, 1, layer, point, size, 1).is_err());
+    }
+    assert!(index_layers(&indexed, 1, layers).is_err());
+    let split = LayerIndex::new(&[34, LAYERS.len() as u32 - 34]).unwrap();
+    assert!(index_layers(&input, 1, split).is_err());
+}

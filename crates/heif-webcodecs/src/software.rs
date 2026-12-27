@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Optional standalone HEIC still decoder for profiles unavailable through
+//! Optional standalone HEIC decoder for profiles unavailable through
 //! WebCodecs. Build with benchmarks/sequence/build-web-software.sh.
 use de265_core::{
     Frame,
@@ -15,10 +15,32 @@ use heif_core::{
 use heif_pixels::{ENCODE_COLOR, Format, PlanarInfo, PlaneView, Planes};
 use std::cell::RefCell;
 
+#[path = "software/color.rs"]
+mod color;
+#[path = "software/movie.rs"]
+mod movie;
+#[allow(dead_code)]
+mod plan;
+
 type Result<T> = std::result::Result<T, Error>;
 type Size = (u32, u32);
 const MAX_PIXELS: usize = 64 << 20;
-const BAD: Error = Error::Invalid("HEVC still");
+const BAD: Error = Error::Invalid("HEVC picture");
+
+#[derive(Clone, Copy, Default)]
+struct Options {
+    srgb: bool,
+    max_output: usize,
+}
+
+impl Options {
+    fn check_size(self, size: Size) -> Result<()> {
+        if area(size)? > self.max_output / 4 {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+}
 
 fn area((w, h): Size) -> Result<usize> {
     (w as usize)
@@ -42,6 +64,29 @@ impl Planes for Picture {
     }
 }
 
+fn push_nal(
+    parser: &mut NalParser,
+    decoder: &mut Decoder,
+    size: Size,
+    nal: &[u8],
+    tag: InputTag,
+) -> Result<()> {
+    parser.push_nal(nal, tag).map_err(|_| BAD)?;
+    let unit = parser.pop().ok_or(BAD)?;
+    let header = unit.header().map_err(|_| BAD)?;
+    // Do not rely on ispe to bound the decoder's coded picture buffers.
+    // Check in-band parameter sets as well as the initial hvcC.
+    if header.unit_type == 33 && header.layer_id == 0 {
+        let sps = SpsPrefix::read(&mut BitReader::new(unit.rbsp())).map_err(|_| BAD)?;
+        area((sps.coded_width, sps.coded_height))?;
+        if (sps.width, sps.height) != size {
+            return Err(Error::Invalid("HEVC parameter dimensions"));
+        }
+    }
+    decoder.push(&unit).map_err(|_| BAD)?;
+    Ok(())
+}
+
 fn decode(item: &PrimaryItem<'_>) -> Result<Picture> {
     if &item.kind != b"hvc1" {
         return Err(Error::Unsupported("HEVC still codec"));
@@ -54,19 +99,13 @@ fn decode(item: &PrimaryItem<'_>) -> Result<Picture> {
     let mut parser = NalParser::default();
     let mut picture = None;
     let mut push = |nal: &[u8]| {
-        parser.push_nal(nal, InputTag::default()).map_err(|_| BAD)?;
-        let unit = parser.pop().ok_or(BAD)?;
-        let header = unit.header().map_err(|_| BAD)?;
-        // Do not rely on ispe to bound the decoder's coded picture buffers.
-        // Check in-band parameter sets as well as the initial hvcC.
-        if header.unit_type == 33 && header.layer_id == 0 {
-            let sps = SpsPrefix::read(&mut BitReader::new(unit.rbsp())).map_err(|_| BAD)?;
-            area((sps.coded_width, sps.coded_height))?;
-            if (sps.width, sps.height) != (item.width, item.height) {
-                return Err(Error::Invalid("HEVC parameter dimensions"));
-            }
-        }
-        decoder.push(&unit).map_err(|_| BAD)?;
+        push_nal(
+            &mut parser,
+            &mut decoder,
+            (item.width, item.height),
+            nal,
+            InputTag::default(),
+        )?;
         if let Some(frame) = decoder.pop() {
             if picture.replace(frame).is_some() {
                 return Err(BAD);
@@ -99,6 +138,7 @@ struct Raster {
     size: Size,
     data: Vec<u8>,
     step: usize,
+    color: Option<Nclx>,
 }
 
 impl Raster {
@@ -125,7 +165,12 @@ impl Raster {
                 data[j..j + step].copy_from_slice(&self.data[i..i + step]);
             }
         }
-        Ok(Self { size, data, step })
+        Ok(Self {
+            size,
+            data,
+            step,
+            color: self.color,
+        })
     }
 
     fn coded(
@@ -137,7 +182,10 @@ impl Raster {
         let size = (item.width, item.height);
         let n = area(size)?;
         *remaining = remaining.checked_sub(n).ok_or(Error::Limit)?;
-        let picture = decode(item)?;
+        Self::render(decode(item)?, size, alpha, parent.or(item.color))
+    }
+
+    fn render(picture: Picture, size: Size, alpha: bool, container: Option<Nclx>) -> Result<Self> {
         let f = &picture.0;
         let depth = f.format.luma_depth;
         use Format::*;
@@ -172,19 +220,23 @@ impl Raster {
                 size,
                 data,
                 step: 1,
+                color: None,
             });
         }
-        let signal = f
-            .colour
-            .map(|c| Nclx {
-                primaries: c.colour_primaries.into(),
-                transfer: c.transfer_characteristics.into(),
-                matrix: c.matrix_coefficients.into(),
-                full_range: c.full_range,
-            })
-            .unwrap_or(ENCODE_COLOR);
-        let view = PlaneView::new(&picture, size.0, size.1, signal, format)
-            .with_container_color(parent.or(item.color));
+        let signal = f.colour.map(|c| Nclx {
+            primaries: c.colour_primaries.into(),
+            transfer: c.transfer_characteristics.into(),
+            matrix: c.matrix_coefficients.into(),
+            full_range: c.full_range,
+        });
+        let view = PlaneView::new(
+            &picture,
+            size.0,
+            size.1,
+            signal.unwrap_or(ENCODE_COLOR),
+            format,
+        )
+        .with_container_color(container);
         let data = view
             .to_rgba8(None, false)
             .map_err(|_| Error::Unsupported("HEVC color"))?
@@ -193,6 +245,14 @@ impl Raster {
             size,
             data,
             step: 4,
+            color: if signal.is_some()
+                || container.is_some_and(|c| {
+                    (c.primaries, c.transfer, c.matrix, c.full_range) != (2, 2, 2, true)
+                }) {
+                Some(view.source_color())
+            } else {
+                None
+            },
         })
     }
 
@@ -254,6 +314,7 @@ impl Raster {
                 size,
                 data,
                 step: 4,
+                color: None,
             };
             for layer in layers {
                 let child = Self::image(index, layer.id, false, budget, depth + 1)?;
@@ -268,9 +329,15 @@ impl Raster {
             budget.calls = budget.calls.checked_sub(count).ok_or(Error::Limit)?;
             let step = if alpha { 1 } else { 4 };
             let mut data = empty(area(size)? * step)?;
+            let mut color = None;
             for (i, tile) in grid.tiles.iter().enumerate() {
                 let part = Self::coded(tile, alpha, grid.color, &mut budget.pixels)?
                     .display(index.raster_transform(tile.id)?)?;
+                if i == 0 {
+                    color = part.color;
+                } else if part.color != color {
+                    color = None;
+                }
                 if part.size != (tw, th) {
                     return Err(BAD);
                 }
@@ -290,7 +357,12 @@ impl Raster {
                     data[b..b + count].copy_from_slice(&part.data[a..a + count]);
                 }
             }
-            Self { size, data, step }
+            Self {
+                size,
+                data,
+                step,
+                color,
+            }
         } else {
             Self::coded(&index.resolve(id)?, alpha, None, &mut budget.pixels)?
         };
@@ -307,7 +379,7 @@ impl Raster {
         Ok(base)
     }
 
-    fn primary(input: &[u8]) -> Result<Self> {
+    fn primary(input: &[u8], options: Options) -> Result<Self> {
         let ty = FileType::parse(input).map_err(|_| Error::Invalid("file type"))?;
         if !std::iter::once(ty.major_brand)
             .chain(ty.compatible_brands())
@@ -320,7 +392,18 @@ impl Raster {
             pixels: MAX_PIXELS * 3,
             calls: 4096,
         };
-        Self::image(&index, index.primary_id(), false, &mut budget, 0)
+        let id = index.primary_id();
+        options.check_size(index.raster_transform(id)?.display_size())?;
+        if options.srgb && index.references().any(|edge| &edge.kind == b"prem") {
+            return Err(Error::Unsupported("managed premultiplied HEVC"));
+        }
+        let mut frame = Self::image(&index, id, false, &mut budget, 0)?;
+        if options.srgb {
+            let props = index.associated_properties(id)?;
+            let profile = color::profile(props.into_iter().map(Ok))?;
+            color::convert(&mut frame.data, profile, frame.color)?;
+        }
+        Ok(frame)
     }
 }
 
@@ -329,6 +412,25 @@ struct State {
     input: Vec<u8>,
     output: Vec<u8>,
     size: Size,
+    timestamp: i64,
+    duration: u64,
+    movie: Option<movie::Movie>,
+}
+impl State {
+    fn fail(&mut self, e: Error) -> u32 {
+        self.movie = None;
+        self.output = e.to_string().into_bytes();
+        match e {
+            Error::Unsupported(_) => 2,
+            Error::Limit => 3,
+            _ => 1,
+        }
+    }
+    fn present(&mut self, frame: Raster) -> u32 {
+        self.output = frame.data;
+        self.size = frame.size;
+        0
+    }
 }
 thread_local! {static STATE:RefCell<State>=RefCell::default();}
 
@@ -347,27 +449,63 @@ pub extern "C" fn heif_input(size: usize) -> *mut u8 {
     })
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn heif_decode_still() -> u32 {
+pub extern "C" fn heif_decode_still(srgb: bool, max_output: usize) -> u32 {
     STATE.with_borrow_mut(|s| {
-        if !s.output.is_empty() {
+        if !s.output.is_empty() || s.movie.is_some() {
             return 1;
         }
-        match Raster::primary(&s.input) {
-            Ok(r) => {
-                s.output = r.data;
-                s.size = r.size;
-                0
-            }
-            Err(e) => {
-                s.output = e.to_string().into_bytes();
-                match e {
-                    Error::Unsupported(_) => 2,
-                    Error::Limit => 3,
-                    _ => 1,
-                }
-            }
+        match Raster::primary(&s.input, Options { srgb, max_output }) {
+            Ok(r) => s.present(r),
+            Err(e) => s.fail(e),
         }
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_begin_movie(srgb: bool, max_output: usize) -> u32 {
+    STATE.with_borrow_mut(|s| {
+        if !s.output.is_empty() || s.movie.is_some() {
+            return 1;
+        }
+        match movie::Movie::open(&s.input, Options { srgb, max_output }) {
+            Ok(movie) => {
+                s.movie = Some(movie);
+                0
+            }
+            Err(e) => s.fail(e),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_next_frame() -> u32 {
+    STATE.with_borrow_mut(|s| {
+        let Some(movie) = &mut s.movie else {
+            return 1;
+        };
+        s.output = Vec::new();
+        match movie.next(&s.input) {
+            Ok(Some((frame, timestamp, duration))) => {
+                s.timestamp = timestamp;
+                s.duration = duration;
+                s.present(frame)
+            }
+            Ok(None) => {
+                s.movie = None;
+                4
+            }
+            Err(e) => s.fail(e),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_timestamp() -> i64 {
+    STATE.with_borrow(|s| s.timestamp)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_duration() -> u64 {
+    STATE.with_borrow(|s| s.duration)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn heif_result() -> *const u8 {

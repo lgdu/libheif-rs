@@ -56,7 +56,7 @@ def panel(args, work):
             require(observations[1] == observations[2] and observations[1].count("layer ") == 2,
                     (kind, observations))
         else:
-            require(observations[1].count("tile ") == 2 and observations[2] == "4/0",
+            require(observations[1].count("tile ") == 2 and observations[1] == observations[2],
                     ("revisit experimental tiled support", observations))
         rows.append([kind + " read", *observations])
     with args.output.open("w", newline="") as stream:

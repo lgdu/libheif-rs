@@ -28,6 +28,7 @@ pub(crate) struct Encoding {
 #[derive(Clone, Copy, PartialEq)]
 enum Codec {
     Av1,
+    Avc,
     Hevc,
     Vvc,
 }
@@ -39,6 +40,7 @@ struct Lane {
     codec: Codec,
     format: heif_pixels::Format,
     params: [Vec<u8>; 5],
+    prefix: Vec<u8>,
     seen: Vec<bool>,
     packets: Vec<Packet>,
 }
@@ -64,6 +66,7 @@ impl Lane {
     fn new(session: &Arc<Session>, format: heif_pixels::Format) -> Result<Self, Error> {
         let codec = match session.table().format {
             1 => Codec::Hevc,
+            2 => Codec::Avc,
             4 => Codec::Av1,
             5 => Codec::Vvc,
             _ => return Err(UNSUPPORTED),
@@ -78,6 +81,7 @@ impl Lane {
             codec,
             format,
             params: Default::default(),
+            prefix: vec![],
             seen: vec![],
             packets: vec![],
         })
@@ -115,6 +119,15 @@ impl Lane {
         Ok(())
     }
 
+    fn rav1e(&self) -> bool {
+        self.codec == Codec::Av1
+            && self
+                .session
+                .as_ref()
+                .and_then(|s| s.module.encoder.as_ref())
+                .is_some_and(|d| d.id.as_ref() == c"rav1e")
+    }
+
     fn finish(&mut self, total: &mut usize) -> Result<(), Error> {
         let Some(session) = self.session.clone() else {
             return Ok(());
@@ -125,9 +138,29 @@ impl Lane {
         // progress until the first empty poll, including a final empty poll.
         loop {
             // SAFETY: same instance as start, exclusively locked for the drain.
-            unsafe {
-                check(table.end.ok_or(UNSUPPORTED)?(state.data))?;
+            let end = unsafe { table.end.ok_or(UNSUPPORTED)?(state.data) };
+            if self.rav1e() {
+                // 1.23.7's v4 rav1e adapter queues whole temporal units in one
+                // flush. It reports LIMIT_REACHED as the generic codec error
+                // *after* the last packet. Accept this only for a complete
+                // one-to-one frame map, and never flush the instance twice.
+                let terminal = end.code == 8 && end.subcode == 0 && !end.message.is_null()
+                    // SAFETY: inspect the callback-owned message before polling.
+                    && unsafe { std::ffi::CStr::from_ptr(end.message) } == c"rav1e error";
+                if !terminal {
+                    check(end)?;
+                }
+                while self.receive(table, state.data, total)? {}
+                if self.packets.len() != self.seen.len() {
+                    return Err(if terminal {
+                        error(8, 0, c"rav1e error")
+                    } else {
+                        BAD
+                    });
+                }
+                break;
             }
+            check(end)?;
             if self.codec == Codec::Vvc {
                 // VVenC completes the drain in one end call, queuing one
                 // multipart packet per frame. A second end is invalid.
@@ -141,6 +174,7 @@ impl Lane {
         if self.packets.len() != self.seen.len()
             || match self.codec {
                 Codec::Av1 => false,
+                Codec::Avc => self.params[..2].iter().any(Vec::is_empty) || !self.prefix.is_empty(),
                 Codec::Hevc => self.params[..3].iter().any(Vec::is_empty),
                 // OPI, DCI and VPS are optional in a single-layer VVC track.
                 Codec::Vvc => self.params[3..].iter().any(Vec::is_empty),
@@ -196,7 +230,7 @@ impl Lane {
             let bytes = unsafe { std::slice::from_raw_parts(data, size as usize) };
             let picture = if self.codec == Codec::Av1 {
                 payload.extend_from_slice(bytes);
-                if bytes[0] >> 3 & 15 == 6 {
+                if self.rav1e() || bytes[0] >> 3 & 15 == 6 {
                     more = 0;
                 }
                 // Upstream libaom omits its key bit on packets returned
@@ -211,6 +245,9 @@ impl Lane {
                 let (kind, parameters, picture, irap) = if self.codec == Codec::Vvc {
                     let kind = bytes[1] >> 3;
                     (kind, 12..=16, kind <= 11, matches!(kind, 7..=9))
+                } else if self.codec == Codec::Avc {
+                    let kind = bytes[0] & 31;
+                    (kind, 7..=8, matches!(kind, 1 | 5), kind == 5)
                 } else {
                     let kind = (bytes[0] >> 1) & 63;
                     (kind, 32..=34, kind <= 31, matches!(kind, 16..=21))
@@ -243,6 +280,18 @@ impl Lane {
         if payload.is_empty() {
             return Ok(false);
         }
+        if self.codec == Codec::Avc {
+            // x264 returns a separate SPS/PPS/SEI header packet. Only the
+            // first VCL NAL supplies the frame number for that prefix.
+            if !self.prefix.is_empty() {
+                self.prefix.extend_from_slice(&payload);
+                payload = std::mem::take(&mut self.prefix);
+            }
+            if display.is_none() {
+                self.prefix = payload;
+                return Ok(true);
+            }
+        }
         let display = display.ok_or(BAD)?;
         let seen = self.seen.get_mut(display).ok_or(BAD)?;
         if *seen {
@@ -266,6 +315,19 @@ impl Lane {
             heif_avif::plugin_sequence_config(&self.packets.first().ok_or(BAD)?.bytes, self.format)
                 .map_err(|_| BAD)
         } else {
+            if self.codec == Codec::Avc {
+                let config = heif_core::avc::configuration(&self.params[0], &self.params[1], 4)
+                    .map_err(Failure::from)?;
+                let parsed = heif_core::AvcEntry::parse(&config).map_err(Failure::from)?;
+                if parsed.dimensions() != (dimensions.0.into(), dimensions.1.into())
+                    || parsed.chroma() != self.format.chroma_id()
+                    || parsed.bit_depth() != self.format.bit_depth()
+                    || parsed.interlaced()
+                {
+                    return Err(BAD);
+                }
+                return Ok(config);
+            }
             if self.codec == Codec::Vvc {
                 let nals: Vec<_> = self
                     .params
@@ -299,6 +361,7 @@ impl Lane {
     fn description<'a>(&self, config: &'a [u8]) -> SequenceConfig<'a> {
         match self.codec {
             Codec::Av1 => SequenceConfig::Avif(config),
+            Codec::Avc => SequenceConfig::Avc(config),
             Codec::Hevc => SequenceConfig::Heic(config),
             Codec::Vvc => SequenceConfig::Vvc(config),
         }
@@ -472,6 +535,7 @@ mod tests {
             codec: Codec::Av1,
             format,
             params: Default::default(),
+            prefix: vec![],
             seen: vec![],
             packets: order
                 .into_iter()

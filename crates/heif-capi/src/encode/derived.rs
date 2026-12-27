@@ -81,12 +81,22 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "experimental-images")]
+#[derive(Clone, Copy)]
+struct TiledDraft {
+    fields: heif_core::TiledFields,
+    size: (u32, u32),
+    format: i32,
+}
+
 pub(crate) struct GridDraft {
     collection: Collection,
     size: (u32, u32),
     columns: u32,
     rows: u32,
     incremental: bool,
+    #[cfg(feature = "experimental-images")]
+    tiled: Option<TiledDraft>,
     settings: Settings,
     ids: Vec<u32>,
     filled: usize,
@@ -125,6 +135,8 @@ impl GridDraft {
             rows,
             settings,
             incremental,
+            #[cfg(feature = "experimental-images")]
+            tiled: None,
             ids: vec![0; n],
             filled: 0,
             format: None,
@@ -137,6 +149,12 @@ impl GridDraft {
 
     fn push(&mut self, x: u32, y: u32, img: &Image, encoder: &Encoder) -> Result<(), Error> {
         if x >= self.columns || y >= self.rows {
+            return Err(INVALID);
+        }
+        #[cfg(feature = "experimental-images")]
+        if self.tiled.is_some_and(|tile| {
+            (img.width, img.height) != tile.size || encoder.format != tile.format
+        }) {
             return Err(INVALID);
         }
         let slot = (y * self.columns + x) as usize;
@@ -197,6 +215,10 @@ impl GridDraft {
             ..EncodingOptions::default()
         };
         let items = packets(id, img, encoder, &o, s.nclx)?;
+        #[cfg(feature = "experimental-images")]
+        if self.tiled.is_some() && items.len() != 1 {
+            return Err(crate::UNSUPPORTED);
+        }
         if id as usize + items.len() - usize::from(self.incremental) > 1000 {
             return Err(Failure::Limit.into());
         }
@@ -257,6 +279,29 @@ impl GridDraft {
     }
 
     pub(crate) fn finish(&self, ctx: &mut Context) -> Result<Handle, Error> {
+        #[cfg(feature = "experimental-images")]
+        if let Some(tile) = self.tiled {
+            // The canvas is ID 1, drafts retain packets in arrival order.
+            // Only the final offset table and packets are in row-major order.
+            let files = self
+                .ids
+                .iter()
+                .map(|id| {
+                    self.encoded
+                        .get(id.checked_sub(2).ok_or(INVALID)? as usize)
+                        .map(|i| i.packet.as_slice())
+                        .ok_or(INVALID)
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            let data = heif_core::mux_tiled_with_properties(
+                &files,
+                self.size,
+                tile.fields,
+                Some(&self.extras),
+            )
+            .map_err(Failure::from)?;
+            return ctx.install_single(data);
+        }
         let mut c = self.collection.clone();
         let id = c.next_id()
             + if self.incremental {
@@ -308,6 +353,74 @@ impl GridDraft {
         let primary = c.primary.load(Ordering::Relaxed);
         c.publish(ctx, if primary == 0 { id } else { primary }, id)
     }
+}
+
+#[repr(C)]
+#[cfg(feature = "experimental-images")]
+struct TiledParameters {
+    version: i32,
+    width: u32,
+    height: u32,
+    tile_width: u32,
+    tile_height: u32,
+    fourcc: u32,
+    offset_bits: u8,
+    size_bits: u8,
+    dimensions: u8,
+    extra: [u32; 8],
+    sequential: u8,
+}
+
+#[cfg(feature = "experimental-images")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn heif_context_add_tiled_image(
+    ctx: Option<&mut Context>,
+    params: Option<&TiledParameters>,
+    options: *const EncodingOptions,
+    encoder: Option<&Encoder>,
+    mut out: Destination<'_>,
+) -> Error {
+    guarded(|| {
+        if let Some(slot) = &mut out {
+            slot.write(ptr::null_mut());
+        }
+        let (ctx, p, enc) = (ctx.ok_or(NULL)?, params.ok_or(NULL)?, encoder.ok_or(NULL)?);
+        if p.version != 1
+            || p.dimensions != 0
+            || !matches!(enc.format, 1 | 4)
+            || !ctx.bytes().is_empty()
+            || ctx.early_items().is_some()
+        {
+            return Err(crate::UNSUPPORTED);
+        }
+        let fields = heif_core::TiledFields {
+            offset_bits: p.offset_bits,
+            size_bits: p.size_bits,
+            sequential: p.sequential != 0,
+        };
+        fields.validate().map_err(|_| INVALID)?;
+        if p.tile_width == 0 || p.tile_height == 0 {
+            return Err(INVALID);
+        }
+        let (cols, rows) = (
+            p.width.div_ceil(p.tile_width),
+            p.height.div_ceil(p.tile_height),
+        );
+        ctx.limits.check_tiles(cols, rows)?;
+        ctx.limits.check_pixels(p.tile_width, p.tile_height)?;
+        // SAFETY: optional options are readable for the declared version.
+        let settings = unsafe { Settings::copy(options) }?;
+        let mut draft = GridDraft::new(ctx, (p.width, p.height), cols, rows, settings, true)?;
+        draft.tiled = Some(TiledDraft {
+            fields,
+            size: (p.tile_width, p.tile_height),
+            format: enc.format,
+        });
+        let mut info = Info::unfinished_grid(1, draft.size, true);
+        info.tiled = true;
+        deliver(out, ctx.begin_grid(draft, info)?);
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]
