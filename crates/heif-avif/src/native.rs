@@ -129,7 +129,7 @@ where
     // SAFETY: the packet, state and optional timing object are live until
     // heif_rs_frame returns. It calls visit synchronously on this thread
     // and closes dav1d (including all worker threads) before returning.
-    // Only owned::color constructs a target. Its three disjoint writable
+    // Only the owned module constructs targets. Their disjoint writable
     // regions stay alive and unmoved until the synchronous call finishes.
     let status = unsafe {
         heif_rs_frame(

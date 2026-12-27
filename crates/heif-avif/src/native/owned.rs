@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Use the two final vectors for the first decoded picture. Its aligned
-//! luma fits in color and both chroma planes fit in the future alpha buffer.
-//! Pack visible samples after close, then overwrite that buffer with alpha.
+//! Rust-owned AV1 surfaces for single-threaded tiles and alpha pictures.
+//! For alpha, the first picture's aligned luma fits in color and both chroma
+//! planes fit in the future alpha buffer. Pack visible samples after close,
+//! then overwrite that buffer with alpha.
 use super::{Av1Config, DecodeError, PrimaryItem, Timing, decode};
 use crate::rgba::zeroed_storage;
 use crate::{Format, PlanarImage, PlanarInfo};
@@ -19,6 +20,73 @@ pub(crate) struct Target {
     used: c_int,
     callback_ns: u64,
     timed: c_int,
+}
+
+// Keep a single surface per grid worker for its entire batch. Repeatedly
+// freeing similarly sized large pictures can leave them resident in malloc
+// arenas, even after the last decoder has been closed.
+pub(crate) fn tile<T>(
+    surface: &mut Vec<u8>,
+    item: &PrimaryItem<'_>,
+    mut timing: Option<&mut Timing>,
+    consume: impl Fn(&super::Planes<'_>) -> T,
+) -> Result<T, DecodeError> {
+    crate::with_packet(
+        item,
+        crate::DecoderBackend::Dav1d,
+        |packet, item, config| {
+            let (w, h) = (item.width as usize, item.height as usize);
+            if config.format == Format::I420
+                && (128..=8192).contains(&w)
+                && (128..=8192).contains(&h)
+                && w % 128 == 0
+                && h % 2 == 0
+                && w * h <= 16 << 20
+            {
+                // Each plane is rounded independently to 128 x 128 samples,
+                // with one SIMD guard per plane and slack for the first alignment.
+                let stride = (w / 2).next_multiple_of(128);
+                let luma = w * h.next_multiple_of(128);
+                let chroma = stride * (h / 2).next_multiple_of(128);
+                let len = luma + 2 * chroma + 4 * ALIGN;
+                if surface.len() != len {
+                    *surface = zeroed_storage(len).ok_or(DecodeError::Limit)?;
+                } else {
+                    surface.fill(0);
+                }
+                let base = surface.as_mut_ptr();
+                let y = base.align_offset(ALIGN);
+                let u = y + luma + ALIGN;
+                let v = u + chroma + ALIGN;
+                let mut target = Target {
+                    planes: [y, u, v].map(|offset| base.wrapping_add(offset)),
+                    stride: [w as isize, stride as isize],
+                    width: w as c_int,
+                    height: h as c_int,
+                    depth: 8,
+                    used: 0,
+                    callback_ns: 0,
+                    timed: timing.is_some().into(),
+                };
+                let result = decode(
+                    packet,
+                    item,
+                    config,
+                    1,
+                    timing.as_deref_mut(),
+                    Some(&mut target),
+                    |pic| consume(&pic),
+                );
+                if target.used >= 0 {
+                    return result;
+                }
+                // Additional pictures (e.g. film grain) need independent storage.
+                // The bridge did not visit a picture and has closed the decoder.
+                *surface = Vec::new();
+            }
+            decode(packet, item, config, 1, timing, None, |pic| consume(&pic))
+        },
+    )
 }
 
 struct Storage {
@@ -146,6 +214,38 @@ pub(crate) fn color(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "encode")]
+    #[test]
+    fn grid_worker_reuses_padded_planes_and_falls_back_for_unaligned_widths() {
+        // Round both chroma dimensions up separately. Compare actual
+        // addresses observed by the decoder callback on two successive jobs.
+        for width in [384, 382] {
+            let height = 130;
+            let rgb = [175, 31, 244].repeat(width * height);
+            let file = crate::encode(&rgb, width as u32, height as u32, 80).unwrap();
+            let item = PrimaryItem::parse(&file).unwrap();
+            let mut surface = Vec::new();
+            let mut last = None;
+            for _ in 0..2 {
+                let planes = tile(&mut surface, &item, None, |pic| {
+                    [0, 1, 2].map(|p| pic.view().row(p, 0).unwrap().as_ptr().addr())
+                })
+                .unwrap();
+                if width == 382 {
+                    assert!(surface.is_empty());
+                    continue;
+                }
+                assert_eq!(*last.get_or_insert(planes), planes);
+                let base = surface.as_ptr().addr();
+                let [y, u, v] = planes;
+                assert!(planes.iter().all(|p| p % ALIGN == 0));
+                assert!(base <= y && y + width * 256 + ALIGN <= u);
+                assert!(u + 256 * 128 + ALIGN <= v);
+                assert!(v + 256 * 128 + ALIGN <= base + surface.len());
+            }
+        }
+    }
 
     #[test]
     fn nonmatching_sizes_and_layouts_use_the_default_allocator() {

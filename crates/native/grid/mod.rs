@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Decode independent tiles straight into the final RGB canvas.
-//! Only the current decoder picture and a short RGB strip are live per worker.
+//! Workers use short RGB strips or stage pairs of luma rows in the output.
 use crate::{
     DecodeError::{self, Invalid, Limit, Unsupported},
     Format, MAX_PIXELS,
@@ -24,6 +24,8 @@ pub(crate) mod planar;
 pub(crate) mod progress;
 pub use access::{GridDecoder, GridTiling};
 mod rotate;
+#[cfg(heif_av1)]
+mod stage;
 use rotate::Rotated420;
 
 type Result<T> = std::result::Result<T, DecodeError>;
@@ -718,11 +720,35 @@ fn render_grid(
         && grid.columns > 1
         && first.height % 2 == 0;
     let band_height = if striped { HDR_STRIPE } else { band_height };
+    // A horizontal strip of large AV1 tiles can make almost the entire
+    // output resident while the last decoder surfaces are still live.
+    #[cfg(heif_av1)]
+    let staged = matches!(target, Target::Rgb)
+        && format == Format::I420
+        && grid.rows == 1
+        && cols > 1
+        && !layout.transpose
+        && !layout.flip_x
+        && !layout.flip_y
+        && width % 2 == 0
+        && height % 2 == 0
+        && width <= 8192
+        && height <= 8192
+        && tile_pixels >= 256 * 1024;
+    #[cfg(heif_av1)]
+    let band_height = if staged { stage::ROWS } else { band_height };
     // A large page spans many adjacent tile columns. If every band is
     // active simultaneously the first column can fault in the entire
     // output before the other columns have released any gain samples.
     let huge = !progressive || height.div_ceil(band_height) > threads as usize;
-    let mut bytes = canvas_bytes(target, pixels as usize * bpp, huge)?;
+    let len = pixels as usize * bpp;
+    #[cfg(not(heif_av1))]
+    let staged = false;
+    let mut bytes = if staged {
+        crate::rgba::zeroed_storage(len).ok_or(Limit)?
+    } else {
+        canvas_bytes(target, len, huge)?
+    };
     // Split into disjoint output bands. Only writes into the same band
     // require serialization. Codec decoding never holds a band lock.
     let mut bands = Vec::new();
@@ -776,13 +802,26 @@ fn render_grid(
     } else {
         count
     };
+    // With at most one tile row per worker, give HEVC direct writers
+    // different bands first. Adjacent jobs in one band contend on its
+    // try_lock and require a scratch strip instead of writing in place.
+    let separate_bands = cfg!(all(not(heif_av1), target_arch = "x86_64"))
+        && matches!(target, Target::Rgb)
+        && format == Format::I420
+        && !layout.flip_x
+        && !layout.flip_y
+        && grid.rows as usize <= count;
+    let column_first =
+        (separate_bands || matches!(target, Target::Hdr(_))) && !layout.transpose && count > 1;
     let next = AtomicUsize::new(count);
     let worker = |mut i: usize, mut timer: Option<&mut native::Timing>| -> Result<Nclx> {
         let mut info = None;
+        #[cfg(heif_av1)]
+        let mut surface = Vec::new();
         while i < grid.tiles.len() {
             // Schedule distinct destination bands together. For unrotated
             // HDR the expensive blend would otherwise serialize one row.
-            let slot = if matches!(target, Target::Hdr(_)) && !layout.transpose && count > 1 {
+            let slot = if column_first {
                 let rows = grid.rows as usize;
                 if progressive {
                     // Process only one group of output bands at a time.
@@ -799,7 +838,23 @@ fn render_grid(
                 i
             };
             let tile = &grid.tiles[slot];
-            let result = canvas.tile(tile, slot % cols, slot / cols, timer.as_deref_mut())?;
+            let mut render = || canvas.tile(tile, slot % cols, slot / cols, timer.as_deref_mut());
+            #[cfg(not(heif_av1))]
+            let result = render()?;
+            #[cfg(heif_av1)]
+            let result = if staged {
+                let left = (slot % cols) * tile.width as usize;
+                let w = (tile.width as usize).min(width - left);
+                native::owned::tile(&mut surface, tile, timer.as_deref_mut(), |picture| {
+                    stage::store(&canvas.bands, width, left, w, picture)?;
+                    Ok::<_, DecodeError>(heif_pixels::source_color(
+                        grid.color,
+                        picture.view().source_color(),
+                    ))
+                })??
+            } else {
+                render()?
+            };
             compatible(&mut info, result)?;
             i = next.fetch_add(1, Ordering::Relaxed);
         }
@@ -830,6 +885,12 @@ fn render_grid(
             info.ok_or(Invalid("empty grid"))
         })?
     };
+    #[cfg(heif_av1)]
+    if staged {
+        #[cfg(feature = "bench")]
+        let _pixels = crate::stages::pixels();
+        stage::expand(&mut bytes, width, color, count)?;
+    }
     Ok(Output {
         width: width as u32,
         height: height as u32,

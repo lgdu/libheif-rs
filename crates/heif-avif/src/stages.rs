@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Single-thread HDR diagnostic. Component spans are wall nanoseconds.
+//! Single-thread RGB8 and HDR diagnostics. Component spans are wall nanoseconds.
 //! The caller requests just one worker, so grid jobs run on this thread
 //! and dav1d receives one thread. No clocks or counters in production.
 use std::{cell::Cell, time::Instant};
@@ -90,23 +90,35 @@ impl Drop for Reset {
 /// Use the ordinary one-stop BT.2020 decode call and retain the result so
 /// it can be compared with an uninstrumented worker outside the stopwatch.
 pub fn profile_hdr(input: &[u8], alpha: bool) -> Result<(Vec<u8>, Stages), DecodeError> {
-    if active() {
-        return Err(DecodeError::Invalid("nested HDR profile"));
-    }
     let options = IsoHdrOptions {
         threads: 1,
         display_headroom_stops: Some(1.),
         output_primaries: Some(HdrPrimaries::Bt2020),
     };
+    profile(|| {
+        if alpha {
+            Ok(crate::decode_iso_hdr_rgba_with_options(input, options)?.rgba16_le)
+        } else {
+            Ok(crate::decode_iso_hdr_with_options(input, options)?.rgb16_le)
+        }
+    })
+}
+
+/// Use the normal single-thread RGB8 path. The caller owns the complete
+/// output and can compare it against an independently built decoder.
+pub fn profile_rgb8(input: &[u8]) -> Result<(crate::Image, Stages), DecodeError> {
+    profile(|| crate::decode_with_threads(input, 1))
+}
+
+fn profile<T>(decode: impl FnOnce() -> Result<T, DecodeError>) -> Result<(T, Stages), DecodeError> {
+    if active() {
+        return Err(DecodeError::Invalid("nested decode profile"));
+    }
     CURRENT.set(Some(Stages::default()));
     let _reset = Reset;
     let cpu = process_ns();
     let start = Instant::now();
-    let image = if alpha {
-        crate::decode_iso_hdr_rgba_with_options(input, options)?.rgba16_le
-    } else {
-        crate::decode_iso_hdr_with_options(input, options)?.rgb16_le
-    };
+    let image = decode()?;
     let wall = start.elapsed().as_nanos() as u64;
     let mut counters = CURRENT.get().expect("profile is still active");
     counters.wall_ns = wall;
@@ -126,9 +138,11 @@ mod tests {
         let _reset = Reset;
         assert!(matches!(
             profile_hdr(&[], false),
-            Err(DecodeError::Invalid("nested HDR profile"))
+            Err(DecodeError::Invalid("nested decode profile"))
         ));
         std::thread::spawn(|| {
+            assert!(!active());
+            assert!(profile_rgb8(&[]).is_err());
             assert!(!active());
             assert!(profile_hdr(&[], true).is_err());
             assert!(!active());

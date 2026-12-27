@@ -241,6 +241,12 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
         target->used = -1;
         status = -1;
     } else if (layout) {
+        // get_picture transferred a reference to us. After draining the
+        // still, release decoder scratch space and workers before allocating
+        // RGB. Keep caller-supplied surfaces on their original lifetime.
+        if (!target) {
+            NATIVE(dav1d_close(&ctx));
+        }
         visit_picture(&picture, layout, visit, state);
     } else {
         status = 1;
@@ -248,7 +254,9 @@ int heif_rs_frame(const uint8_t *bytes, size_t size, int threads, unsigned limit
 release:
     NATIVE(dav1d_picture_unref(&picture));
 close:
-    NATIVE(dav1d_close(&ctx));
+    if (ctx) {
+        NATIVE(dav1d_close(&ctx));
+    }
 #ifdef HEIF_BENCH
     // Leave allocation callback work in library self time.
     if (timing && target) {

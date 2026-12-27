@@ -299,27 +299,32 @@ pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
             let rounded = _mm256_cvttps_epi32(_mm256_add_ps(f, _mm256_set1_ps(0.5)));
             _mm256_srai_epi32::<SHIFT>(rounded)
         };
-        let eight = |i: usize| {
-            let luma = load(y.as_ptr().add(i * bytes), false);
-            let l = if full {
-                luma
-            } else {
-                _mm256_mul_ps(
-                    _mm256_sub_ps(luma, _mm256_set1_ps(16.0 * scale)),
-                    _mm256_set1_ps(1.1689),
-                )
-            };
-            let cb = chroma(u.as_ptr().add(i / div * bytes));
-            let cr = chroma(v.as_ptr().add(i / div * bytes));
-            let add = |base, c, d| _mm256_add_ps(base, _mm256_mul_ps(_mm256_set1_ps(c), d));
-            [
-                round(add(l, r, cr)),
-                round(add(add(l, gu, cb), gv, cr)),
-                round(add(l, b, cb)),
-            ]
-        };
         for x in (0..n).step_by(32) {
-            let (a, b, c, d) = (eight(x), eight(x + 8), eight(x + 16), eight(x + 24));
+            // Keep the conversion inside the AVX2 function. On rustc 1.85 a
+            // separate closure for eight pixels loses the target feature
+            // and calls each vector intrinsic through a stack slot.
+            let mut groups = [[_mm256_setzero_si256(); 3]; 4];
+            for (index, group) in groups.iter_mut().enumerate() {
+                let i = x + index * 8;
+                let luma = load(y.as_ptr().add(i * bytes), false);
+                let l = if full {
+                    luma
+                } else {
+                    _mm256_mul_ps(
+                        _mm256_sub_ps(luma, _mm256_set1_ps(16.0 * scale)),
+                        _mm256_set1_ps(1.1689),
+                    )
+                };
+                let cb = chroma(u.as_ptr().add(i / div * bytes));
+                let cr = chroma(v.as_ptr().add(i / div * bytes));
+                let add = |base, c, d| _mm256_add_ps(base, _mm256_mul_ps(_mm256_set1_ps(c), d));
+                *group = [
+                    round(add(l, r, cr)),
+                    round(add(add(l, gu, cb), gv, cr)),
+                    round(add(l, b, cb)),
+                ];
+            }
+            let [a, b, c, d] = groups;
             let pack = |j: usize| {
                 let low = _mm256_packs_epi32(a[j], b[j]);
                 let high = _mm256_packs_epi32(c[j], d[j]);

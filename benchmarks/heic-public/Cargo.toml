@@ -17,6 +17,7 @@ path = "main.rs"
 
 [features]
 avif = ["dep:heif-avif"]
+profile-avif = ["avif", "heif-avif/bench"]
 
 [dependencies.heif-avif]
 path = "../../crates/heif-avif"
@@ -26,3 +27,8 @@ optional = true
 name = "avif-rgb"
 path = "avif_rgb.rs"
 required-features = ["avif"]
+
+[[bin]]
+name = "avif-stages"
+path = "avif_stages.rs"
+required-features = ["profile-avif"]

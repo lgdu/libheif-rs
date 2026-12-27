@@ -26,7 +26,7 @@ def digest(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
 
 
-def reduce_reports(reports, output):
+def reduce_reports(reports, output, prefix="p13-"):
     require(len(reports) == 2 and {r["arch"] for r in reports} == SDK_SHA256.keys(), "both architectures")
     require(len({r["commit"] for r in reports}) == 1 and re.fullmatch("[a-f0-9]{40}", reports[0]["commit"]),
             "commit mismatch")
@@ -70,7 +70,7 @@ def reduce_reports(reports, output):
     output.mkdir(parents=True, exist_ok=True)
 
     def save(name, fields, rows):
-        with (output / f"p13-{name}.csv").open("w", newline="") as stream:
+        with (output / f"{prefix}{name}.csv").open("w", newline="") as stream:
             writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(fields)
             writer.writerows(rows)
@@ -89,7 +89,7 @@ def reduce_reports(reports, output):
                                 *(sum(r[i] for r in subset) for i in range(15, 18))])
     save("decode", FIELDS, scores)
     save("decode-summary", "arch codec cpus n speedup saved_percent time_ok memory_ok both_ok".split(), summary)
-    return sha256((output / "p13-trials.csv").read_bytes()).hexdigest()
+    return sha256((output / f"{prefix}trials.csv").read_bytes()).hexdigest()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! NEON RGB24 conversion for eight-bit YCbCr rows.
+//! NEON RGB24 conversion for 8/10/12-bit YCbCr rows.
 use std::arch::aarch64::*;
 
 // Full-range 4:2:0. One chroma sample supplies the offsets of two pixels.
@@ -52,7 +52,7 @@ pub(super) unsafe fn row(dst: &mut Vec<u8>, y: &[u8], u: &[u8], v: &[u8], coeff:
 // Limited 4:2:0, and both ranges of 4:2:2 and 4:4:4. Preserve the scalar
 // operation order, in particular the two separate green additions.
 #[target_feature(enable = "neon")]
-pub(super) unsafe fn float<const SUB: bool>(
+pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
     dst: &mut Vec<u8>,
     y: &[u8],
     u: &[u8],
@@ -61,18 +61,36 @@ pub(super) unsafe fn float<const SUB: bool>(
     full: bool,
 ) {
     let div = if SUB { 2 } else { 1 };
-    let n = y.len() / (8 * div) * (8 * div);
-    assert!(u.len() >= n / div && v.len() >= n / div);
+    let bytes = if SHIFT == 0 { 1 } else { 2 };
+    let width = y.len() / bytes;
+    let n = width / (8 * div) * (8 * div);
+    let chroma_bytes = width.div_ceil(div) * bytes;
+    assert!(u.len() >= chroma_bytes && v.len() >= chroma_bytes);
     let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
     let [r, gu, gv, b] = coeff;
     // SAFETY: the caller checked NEON. For every eight chroma samples
     // consume one or two groups of eight luma and store 24 bytes per group.
     unsafe {
+        let load = |row: &[u8], index: usize| {
+            let ptr = row.as_ptr().add(index * bytes);
+            if SHIFT == 0 {
+                vmovl_u8(vld1_u8(ptr))
+            } else {
+                // Byte loads also support odd plane offsets.
+                vreinterpretq_u16_u8(vld1q_u8(ptr))
+            }
+        };
         let convert = |l, cb, cr| {
-            let widen = |c| vcvtq_f32_s32(vmovl_s16(c));
-            let (mut l, mut cb, mut cr) = (widen(l), widen(cb), widen(cr));
+            let centered = |c| {
+                // Widen before subtracting, so even unmasked u16 input
+                // produces the same signed difference as the scalar path.
+                let diff = vsubl_u16(c, vdup_n_u16(128 << SHIFT));
+                vcvtq_f32_s32(vreinterpretq_s32_u32(diff))
+            };
+            let mut l = vcvtq_f32_u32(vmovl_u16(l));
+            let (mut cb, mut cr) = (centered(cb), centered(cr));
             if !full {
-                l = vmulq_n_f32(vsubq_f32(l, vdupq_n_f32(16.)), 1.1689);
+                l = vmulq_n_f32(vsubq_f32(l, vdupq_n_f32((16 << SHIFT) as f32)), 1.1689);
                 cb = vmulq_n_f32(cb, 1.1429);
                 cr = vmulq_n_f32(cr, 1.1429);
             }
@@ -87,32 +105,34 @@ pub(super) unsafe fn float<const SUB: bool>(
             ]
         };
         for i in (0..n / div).step_by(8) {
-            let chroma = |p: &[u8]| {
-                vreinterpretq_s16_u16(vsubl_u8(vld1_u8(p.as_ptr().add(i)), vdup_n_u8(128)))
-            };
-            let cb = chroma(u);
-            let cr = chroma(v);
+            let cb = load(u, i);
+            let cr = load(v, i);
             let store = |x, a, b| {
-                let l = vreinterpretq_s16_u16(vmovl_u8(vld1_u8(y.as_ptr().add(x))));
-                let lo = convert(vget_low_s16(l), vget_low_s16(a), vget_low_s16(b));
-                let hi = convert(vget_high_s16(l), vget_high_s16(a), vget_high_s16(b));
-                let pack = |c: usize| vqmovn_u16(vcombine_u16(lo[c], hi[c]));
+                let l = load(y, x);
+                let lo = convert(vget_low_u16(l), vget_low_u16(a), vget_low_u16(b));
+                let hi = convert(vget_high_u16(l), vget_high_u16(a), vget_high_u16(b));
+                let pack = |c: usize| {
+                    // Round to source depth first. A negative NEON shift
+                    // discards the low bits before saturating to RGB8.
+                    let words = vcombine_u16(lo[c], hi[c]);
+                    vqmovn_u16(vshlq_u16(words, vdupq_n_s16(-(SHIFT as i16))))
+                };
                 vst3_u8(out.add(3 * x), uint8x8x3_t(pack(0), pack(1), pack(2)));
             };
             if SUB {
-                store(2 * i, vzip1q_s16(cb, cb), vzip1q_s16(cr, cr));
-                store(2 * i + 8, vzip2q_s16(cb, cb), vzip2q_s16(cr, cr));
+                store(2 * i, vzip1q_u16(cb, cb), vzip1q_u16(cr, cr));
+                store(2 * i + 8, vzip2q_u16(cb, cb), vzip2q_u16(cr, cr));
             } else {
                 store(i, cb, cr);
             }
         }
         dst.set_len(dst.len() + 3 * n);
     }
-    super::float_row::<0, SUB>(
-        super::scalar_buffer(dst, y.len() - n),
-        &y[n..],
-        &u[n / div..],
-        &v[n / div..],
+    super::float_row::<SHIFT, SUB>(
+        super::scalar_buffer(dst, width - n),
+        &y[n * bytes..],
+        &u[n / div * bytes..],
+        &v[n / div * bytes..],
         coeff,
         full,
     );
@@ -135,20 +155,40 @@ mod tests {
         if !std::arch::is_aarch64_feature_detected!("neon") {
             return;
         }
-        // Cover each remainder at two vector widths. Release additionally
-        // enumerates all 65536 Cb/Cr pairs with varying luma.
+        compare::<0>([Format::I420, Format::I422, Format::I444]);
+        compare::<2>([Format::I420p10, Format::I422p10, Format::I444p10]);
+        compare::<4>([Format::I420p12, Format::I422p12, Format::I444p12]);
+    }
+
+    fn compare<const SHIFT: i32>(formats: [Format; 3]) {
+        // Exercise every tail and, in release, all 65536 high-byte Cb/Cr
+        // pairs. Vary the low bits independently of the high-byte codes.
         let pairs = if cfg!(debug_assertions) { 513 } else { 65536 };
-        let y: Vec<_> = (0..2 * pairs).map(|i| (i * 71 + i / 256) as u8).collect();
-        let u: Vec<_> = (0..pairs).map(|i| i as u8).collect();
-        let v: Vec<_> = (0..pairs).map(|i| ((i * 241) >> 8) as u8).collect();
+        let samples = |n: usize, high: fn(usize) -> usize| {
+            let mut row = vec![0]; // Force misaligned loads for wide inputs.
+            for i in 0..n {
+                let code = high(i) as u8;
+                if SHIFT == 0 {
+                    row.push(code);
+                } else {
+                    let low = ((i + i / 19) & ((1 << SHIFT) - 1)) as u16;
+                    row.extend_from_slice(&((u16::from(code) << SHIFT) | low).to_ne_bytes());
+                }
+            }
+            row
+        };
+        let y = samples(2 * pairs, |i| i * 71 + i / 256);
+        let u = samples(pairs, |i| i);
+        let v = samples(pairs, |i| i >> 8);
         for matrix in [1, 2, 4, 5, 6, 7, 9] {
             let coeff = coefficients(matrix).unwrap();
             let fixed = coeff.map(|c| (c * 256.0).round() as i32);
-            for format in [Format::I420, Format::I422, Format::I444] {
+            for format in formats {
                 let div = format.chroma_divisor();
+                let bytes = format.bytes_per_sample();
                 for w in (1..=33).chain([pairs * div]) {
-                    let n = w.div_ceil(div);
-                    let [y, u, v] = [&y[..w], &u[..n], &v[..n]];
+                    let n = w.div_ceil(div) * bytes;
+                    let [y, u, v] = [&y[1..][..w * bytes], &u[1..][..n], &v[1..][..n]];
                     for full in [false, true] {
                         let profile = Nclx {
                             primaries: 1,
@@ -157,12 +197,12 @@ mod tests {
                             full_range: full,
                         };
                         let mut expected = vec![0; w * 3];
-                        if format == Format::I420 && full {
-                            full_row::<0>(&mut expected, y, u, v, fixed);
+                        if format.chroma_divisor_y() == 2 && full {
+                            full_row::<SHIFT>(&mut expected, y, u, v, fixed);
                         } else if div == 2 {
-                            float_row::<0, true>(&mut expected, y, u, v, coeff, full);
+                            float_row::<SHIFT, true>(&mut expected, y, u, v, coeff, full);
                         } else {
-                            float_row::<0, false>(&mut expected, y, u, v, coeff, full);
+                            float_row::<SHIFT, false>(&mut expected, y, u, v, coeff, full);
                         }
                         let actual = rgb(&Row([y, u, v]), w, 1, profile, format).unwrap();
                         assert_eq!(actual, expected, "{format:?} {matrix} {full} {w}");

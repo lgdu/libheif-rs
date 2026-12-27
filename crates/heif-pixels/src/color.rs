@@ -319,7 +319,7 @@ fn rgb_with_profile(
 }
 
 // SHIFT is the number of low bits discarded when reducing a sample to 8 bits.
-// Specialize once per frame so scalar and AVX2 code use the same constants.
+// Specialize once per frame so scalar and SIMD code use the same constants.
 fn rgb_at_depth<const SHIFT: i32>(
     planes: &(impl Planes + ?Sized),
     w: usize,
@@ -342,7 +342,9 @@ fn rgb_at_depth<const SHIFT: i32>(
     #[cfg(target_arch = "x86_64")]
     let avx2 = vectorized();
     #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-    let neon = SHIFT == 0 && !mono && std::arch::is_aarch64_feature_detected!("neon");
+    let neon = !mono
+        && (SHIFT == 0 || div_y != 2 || !full)
+        && std::arch::is_aarch64_feature_detected!("neon");
     for row in 0..h {
         let y = planes.row(0, row);
         if y.len() != w * bytes {
@@ -389,9 +391,9 @@ fn rgb_at_depth<const SHIFT: i32>(
                 if div_y == 2 && full {
                     neon::row(&mut output, y, u, v, fixed);
                 } else if div == 2 {
-                    neon::float::<true>(&mut output, y, u, v, coeffs, full);
+                    neon::float::<SHIFT, true>(&mut output, y, u, v, coeffs, full);
                 } else {
-                    neon::float::<false>(&mut output, y, u, v, coeffs, full);
+                    neon::float::<SHIFT, false>(&mut output, y, u, v, coeffs, full);
                 }
             }
             continue;

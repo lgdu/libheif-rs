@@ -51,6 +51,7 @@ def avif(data, report):
         require(("libheif.so" in listing) == (key == "upstream"), "wrong provider")
     require(platform.machine() == report["arch"] and len(report["cpus"]) == 2, "hardware mismatch")
     report["dav1d"] = digest(native / "libdav1d.so.6")
+    report["avif_worker"] = digest(workers["rust"])
     for label, path in inputs(data, False):
         if path.suffix != ".avif":
             continue
