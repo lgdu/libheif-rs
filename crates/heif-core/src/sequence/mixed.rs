@@ -182,6 +182,14 @@ impl<'a> SampleEntry<'a> for VisualEntry<'a> {
             _ => Err(Error::Unsupported("visual sample description")),
         }
     }
+    fn parse_plugin_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind == b"hvc1" {
+            HevcEntry::parse_plugin_entry(kind, boxes).map(Self::Hevc)
+        } else {
+            Self::parse_entry(kind, boxes)
+        }
+    }
+
     fn check_dimensions(&self, size: (u32, u32)) -> Result<()> {
         match self {
             Self::Avc(e) => e.check_dimensions(size),
@@ -311,6 +319,7 @@ impl<'a> MixedTrack<'a> {
             duration,
             color: d.color,
             descriptions: vec![Description {
+                properties: d.properties,
                 pixel_aspect_ratio: d.pixel_aspect_ratio,
                 entry,
                 width: d.width,

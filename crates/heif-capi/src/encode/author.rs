@@ -22,7 +22,7 @@ fn report(out: Slot<'_>, value: u32) {
 
 impl Collection {
     fn commit(self, ctx: &mut Context) -> Result<(), Error> {
-        if self.items.is_empty() {
+        if self.items.is_empty() && self.primary.load(Ordering::Relaxed) == 0 {
             return ctx.stage_items(self);
         }
         let primary = self.primary.load(Ordering::Relaxed);

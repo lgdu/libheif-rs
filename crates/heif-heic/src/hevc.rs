@@ -7,6 +7,8 @@ use crate::{
 };
 use heif_core::PrimaryItem;
 
+#[cfg(test)]
+mod hevc_sps;
 mod restart;
 pub(super) use restart::can_start;
 
@@ -105,6 +107,16 @@ fn checked_profile(
     height: u32,
     format: Format,
 ) -> Result<([u8; 12], u64)> {
+    let (profile, (w, h)) = checked_sps(payload, width, height, format)?;
+    Ok((profile, u64::from(w) * u64::from(h)))
+}
+
+fn checked_sps(
+    payload: &[u8],
+    width: u32,
+    height: u32,
+    format: Format,
+) -> Result<([u8; 12], (u32, u32))> {
     let mut bits = Bits {
         src: payload,
         ..Bits::default()
@@ -138,6 +150,9 @@ fn checked_profile(
         return Err(Invalid("SPS id"));
     }
     let chroma = bits.ue()?;
+    if chroma > 3 {
+        return Err(Invalid("SPS chroma_format_idc"));
+    }
     if chroma != u32::from(format.chroma_id()) {
         return Err(Invalid("SPS and hvcC chroma format"));
     }
@@ -173,7 +188,7 @@ fn checked_profile(
     if bits.ue()? != depth_minus_8 || bits.ue()? != depth_minus_8 {
         return Err(Invalid("SPS and hvcC bit depth"));
     }
-    Ok((profile, u64::from(w) * u64::from(h)))
+    Ok((profile, (w, h)))
 }
 
 fn pixel_format(header: &[u8]) -> Result<Format> {

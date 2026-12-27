@@ -109,6 +109,45 @@ impl MainHeader {
         })
     }
 
+    /// Bound the reference grid and estimated OpenJPEG header allocations
+    /// before passing a packet to a native codec. Zero caller limits leave
+    /// the implementation ceilings in effect. The length includes all tiles.
+    pub fn check_tile_budget(
+        &self,
+        packet_len: usize,
+        max_tiles: u64,
+        max_tile_header_bytes: u64,
+    ) -> Result<()> {
+        let h = self;
+        if u64::from(h.width) * u64::from(h.height) > 64 << 20 || h.width.max(h.height) > 1 << 20 {
+            return Err(Error::Limit);
+        }
+        if h.tile_width == 0
+            || h.tile_height == 0
+            || h.tile_x_origin >= h.width
+            || h.tile_y_origin >= h.height
+        {
+            return Err(Error::Invalid("JPEG 2000 tile geometry"));
+        }
+        let columns = (h.width - h.tile_x_origin).div_ceil(h.tile_width);
+        let rows = (h.height - h.tile_y_origin).div_ceil(h.tile_height);
+        let tiles = u64::from(columns) * u64::from(rows);
+        if max_tiles > 0 && tiles > max_tiles {
+            return Err(Error::Limit);
+        }
+        // Each tile needs at least an SOT segment and an SOD marker.
+        if tiles > packet_len as u64 / 14 {
+            return Err(Error::Invalid("JPEG 2000 tile count"));
+        }
+        // Same conservative metadata estimate as libheif 1.23.7's OpenJPEG
+        // adapter (8192 bytes per tile, 1088 per component per tile).
+        let tile_bytes = 8192 + 1088 * h.components.len() as u64;
+        if tiles > 4096 || max_tile_header_bytes > 0 && tiles > max_tile_header_bytes / tile_bytes {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+
     /// As for [super::Codestream::chroma], without requiring equal depths.
     /// Returns None for an unrecognized component sampling arrangement.
     pub fn chroma(&self) -> Option<u8> {

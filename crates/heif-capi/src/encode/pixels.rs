@@ -6,9 +6,12 @@ use heif_pixels::{
     SequenceColorOptions, SequenceProfile, reserve_pixels,
 };
 
+#[cfg(heif_sharpyuv)]
+mod sharp;
+
 /// Copy only visible samples, never padding. Planar words are native endian,
 /// interleaved ones use the byte order specified by the chroma enum.
-fn collect(
+pub(crate) fn collect(
     image: &Image,
     channels: &[i32],
     chroma: i32,
@@ -163,6 +166,19 @@ pub(crate) fn prepare(
     };
     let source = image.profiles.nclx.unwrap_or(dst);
     let mut color = match (image.colorspace, image.chroma) {
+        #[cfg(heif_sharpyuv)]
+        (1, 3 | 10..=15) if target == 1 && options.color_conversion_options.down == 3 => {
+            let input = image
+                .plane(if interleaved { 10 } else { 3 })
+                .ok_or(Failure::Conversion)?
+                .2;
+            let depth = if input == 16 {
+                12
+            } else {
+                u8::try_from(input).map_err(|_| Failure::Conversion)?
+            };
+            sharp::convert(image, dst, depth)?
+        }
         (1, 10 | 11)
             if target == 1
                 && dst == ENCODE_COLOR
@@ -239,6 +255,15 @@ pub(crate) fn prepare(
     } else {
         None
     };
+    #[cfg(heif_sharpyuv)]
+    let alpha =
+        if options.color_conversion_options.down == 3 && target == 1 && image.colorspace == 1 {
+            alpha
+                .map(|a| sharp::match_alpha(a, color.format.bit_depth()))
+                .transpose()?
+        } else {
+            alpha
+        };
     Ok((color, alpha))
 }
 
@@ -298,3 +323,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod operators;

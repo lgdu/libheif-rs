@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Unix codec plugins. Registry locks never span a plugin callback. Active
+//! Native codec plugins. Registry locks never span a plugin callback. Active
 //! sessions own a reference to the module, including after explicit unload.
 use crate::{
     Error, Failure, NULL, UNSUPPORTED,
@@ -19,7 +19,7 @@ mod decoder;
 mod lifecycle;
 pub(crate) use lifecycle::{deinitialize, ensure_initialized, initialize};
 mod encoder;
-pub(crate) use decoder::packet::frame_packet;
+pub(crate) use decoder::packet::{frame_packet, jpeg_area, jpeg_format};
 pub(crate) use decoder::stream::Stream;
 pub(crate) use decoder::{Selected, available, render_frame, select, select_format};
 pub(crate) use encoder::{Session, encoders, sequence::Encoding};
@@ -40,18 +40,29 @@ struct PluginInfo {
     plugin: *const c_void,
     internal: Void,
 }
-#[link(name = "dl")]
+#[cfg(unix)]
+#[cfg_attr(not(target_vendor = "apple"), link(name = "dl"))]
 unsafe extern "C" {
     fn dlopen(name: *const c_char, flags: i32) -> Void;
     fn dlsym(lib: Void, symbol: *const c_char) -> Void;
     fn dlclose(lib: Void) -> i32;
+}
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryW(file: *const u16) -> Void;
+    fn FreeLibrary(handle: Void) -> i32;
+    fn GetProcAddress(handle: Void, name: *const c_char) -> Void;
 }
 struct Module(Void);
 impl Drop for Module {
     fn drop(&mut self) {
         // SAFETY: only a successful dlopen constructs this owner.
         unsafe {
+            #[cfg(unix)]
             dlclose(self.0);
+            #[cfg(windows)]
+            FreeLibrary(self.0);
         }
     }
 }
@@ -166,12 +177,26 @@ fn load(path: &CStr) -> Result<*const PluginInfo, Error> {
     // SAFETY: trusted native plugin path. RTLD_NOW resolves all
     // functions before registration. The owned module pins plugin_info.
     unsafe {
+        #[cfg(unix)]
         let handle = dlopen(path.as_ptr(), 2);
+        #[cfg(windows)]
+        let handle = {
+            let file: Vec<_> = path
+                .to_str()
+                .map_err(|_| BAD)?
+                .encode_utf16()
+                .chain([0])
+                .collect();
+            LoadLibraryW(file.as_ptr())
+        };
         if handle.is_null() {
             return Err(LOAD);
         }
         let module = Module(handle);
+        #[cfg(unix)]
         let p = dlsym(handle, c"plugin_info".as_ptr()).cast::<PluginInfo>();
+        #[cfg(windows)]
+        let p = GetProcAddress(handle, c"plugin_info".as_ptr()).cast::<PluginInfo>();
         if p.is_null() || (*p).version != 1 {
             return Err(LOAD);
         }
@@ -255,8 +280,13 @@ fn scan(
     mut remaining: i32,
     mut loaded: impl FnMut(*const PluginInfo),
 ) -> Result<(), Error> {
-    use std::os::unix::ffi::OsStrExt;
-    let dir = std::ffi::OsStr::from_bytes(dir.to_bytes());
+    #[cfg(unix)]
+    let dir = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(dir.to_bytes())
+    };
+    #[cfg(windows)]
+    let dir = std::ffi::OsStr::new(dir.to_str().map_err(|_| BAD)?);
     // libheif treats absent and empty directories as empty search results.
     let files = std::fs::read_dir(dir).into_iter().flatten();
     let mut status = Ok(());
@@ -265,10 +295,21 @@ fn scan(
             break;
         }
         let path = entry.path();
-        if path.extension().is_none_or(|v| v != "so") || !path.is_file() {
+        let module = path.extension().is_some_and(|ext| {
+            if cfg!(windows) {
+                ext.eq_ignore_ascii_case("dll")
+            } else {
+                ext == "so" || (cfg!(target_vendor = "apple") && ext == "dylib")
+            }
+        });
+        if !module || !path.is_file() {
             continue;
         }
-        let name = CString::new(path.as_os_str().as_bytes()).map_err(|_| BAD)?;
+        #[cfg(windows)]
+        let bytes = path.to_str().ok_or(BAD)?.as_bytes();
+        #[cfg(unix)]
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let name = CString::new(bytes).map_err(|_| BAD)?;
         match load(&name) {
             Ok(plugin) => {
                 loaded(plugin);
@@ -293,10 +334,11 @@ fn directories() -> Vec<CString> {
         });
     // std::getline keeps internal empty fields but omits a final empty one.
     let bytes = paths.as_encoded_bytes();
+    let separator = if cfg!(windows) { b';' } else { b':' };
     bytes
-        .strip_suffix(b":")
+        .strip_suffix(&[separator])
         .unwrap_or(bytes)
-        .split(|&b| b == b':')
+        .split(|&b| b == separator)
         .filter_map(|p| CString::new(p).ok())
         .collect()
 }

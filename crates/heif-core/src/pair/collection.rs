@@ -601,7 +601,7 @@ pub(super) struct Properties<'a> {
 
 impl<'a> Properties<'a> {
     fn intern(&mut self, property: BoxView<'a>) -> Result<u16> {
-        let key = (property.kind, property.payload);
+        let key = property.key();
         if let Some(&id) = self.indices.get(&key) {
             return Ok(id);
         }
@@ -748,6 +748,19 @@ impl StillEdits {
         {
             return Err(Invalid("uncompressed grid"));
         }
+        self.write_rasters(primary, b"unci", b"mif1\0\0\0\0mif1iso8")
+    }
+
+    #[doc(hidden)]
+    pub fn write_masks(&self, primary: u32) -> Result<Vec<u8>> {
+        if !self.is_canvas(primary) || !self.items.values().any(|i| &i.kind == b"mski") {
+            return Err(Invalid("missing mask image"));
+        }
+        self.write_rasters(primary, b"mski", b"mif1\0\0\0\0mif1miaf")
+    }
+
+    fn write_rasters(&self, primary: u32, kind: &[u8; 4], brands: &[u8]) -> Result<Vec<u8>> {
+        self.check(self.items.len(), &[])?;
         let mut props = Properties::default();
         let mut images = Vec::with_capacity(self.items.len());
         for (&id, item) in &self.items {
@@ -769,14 +782,66 @@ impl StillEdits {
             });
         }
         props.write_table(
-            b"mif1\0\0\0\0mif1iso8",
+            self.brands(brands),
             ItemTable {
-                kind: b"unci",
+                kind,
                 primary: primary as u16,
                 refs: &[],
                 edits: self,
             },
             &images,
         )
+    }
+}
+
+#[cfg(test)]
+mod upstream_properties {
+    use super::*;
+    fn ispe(h: u32) -> Vec<u8> {
+        [0, 100, h].into_iter().flat_map(u32::to_be_bytes).collect()
+    }
+
+    #[test]
+    fn box_equals() {
+        let a = ispe(200);
+        let b = ispe(250);
+        let c = ispe(200);
+        let props = [
+            BoxView {
+                kind: *b"ispe",
+                payload: &a,
+                payload_offset: 8,
+            },
+            BoxView {
+                kind: *b"ispe",
+                payload: &b,
+                payload_offset: 28,
+            },
+            BoxView {
+                kind: *b"ispe",
+                payload: &c,
+                payload_offset: 48,
+            },
+            BoxView {
+                kind: *b"clap",
+                payload: &[0; 32],
+                payload_offset: 68,
+            },
+        ];
+        let equal =
+            |a: usize, b: usize| props.get(a).map(BoxView::key) == props.get(b).map(BoxView::key);
+        assert!(!equal(0, 1) && equal(0, 2) && equal(2, 0));
+        assert!(!equal(0, 4) && !equal(3, 0) && !equal(4, 0));
+    }
+
+    #[test]
+    fn box_intern_once() {
+        let rows = [ispe(200), ispe(250), ispe(200)];
+        let mut table = Properties::default();
+        let ids = rows
+            .each_ref()
+            .map(|p| table.field(*b"ispe", p).unwrap() - 1);
+        assert_eq!(ids, [0, 1, 0]);
+        assert_eq!(table.ordered().len(), 2);
     }
 }

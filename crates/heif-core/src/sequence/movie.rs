@@ -47,6 +47,9 @@ pub struct SequenceTrack<'a> {
     pub timescale: u32,
     pub duration: u64,
     implicit_local: bool,
+    // Legacy URI metadata packets may refer to identical immutable bytes.
+    // Only set after the complete fixed-size table has been validated.
+    pub(super) shared_metadata: bool,
     pub(super) trak: &'a [u8],
     pub(super) table: &'a [u8],
     references: Vec<SequenceReference>,
@@ -88,6 +91,7 @@ impl<'a> SequenceTrack<'a> {
             b.payload,
             (self.width, self.height),
             self.entries.len() > 1,
+            false,
         )?;
         Ok(VisualDescription {
             width: d.width,
@@ -512,7 +516,17 @@ impl<'a> SequenceMovie<'a> {
         if !t.runs.is_empty() {
             return fragments::index(self.file, media, t, max_bytes, keep);
         }
-        let mut samples = index(self.file, media, t.table, t.entries.len())?;
+        let mut samples = if t.shared_metadata {
+            let packets = self.sample_iter(t.id)?;
+            let mut samples = Vec::new();
+            samples
+                .try_reserve_exact(packets.len())
+                .map_err(|_| Error::Limit)?;
+            samples.extend(packets);
+            samples
+        } else {
+            index(self.file, media, t.table, t.entries.len())?
+        };
         if max_bytes != 0 && samples.iter().any(|s| s.bytes.len() > max_bytes) {
             return Err(Error::Limit);
         }
@@ -855,6 +869,7 @@ fn read_track_with_header(
         display_size_16_16: (h.width, h.height),
         track_duration: h.length,
         implicit_local,
+        shared_metadata: false,
         timescale,
         duration,
         trak,

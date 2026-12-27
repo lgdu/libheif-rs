@@ -377,11 +377,47 @@ impl Session {
         img.extra.duration = source.extra.duration;
         Ok(img)
     }
-    fn encode_packet(&self, img: &Image, class: i32) -> Result<Vec<u8>, Error> {
-        let t = self.table();
-        if !matches!(t.format, 1 | 4) {
-            return Err(UNSUPPORTED);
+    pub(crate) fn encode_jpeg2000(
+        &self,
+        image: &Image,
+        save_profile: bool,
+    ) -> Result<Vec<u8>, Error> {
+        let format = self.table().format;
+        if !matches!(format, 7 | 10)
+            || self.query(image.colorspace, image.chroma)? != (image.colorspace, image.chroma)
+        {
+            return Err(Failure::Conversion.into());
         }
+        let depth = image.plane(0).ok_or(BAD)?.2;
+        if depth == 16 {
+            image.check_native16()?;
+        }
+        // JPEG 2000 and HTJ2K share a j2k1 item. Verify the plugin's
+        // actual SIZ, COD and CAP rather than trusting its descriptor.
+        let mut parts = self.encode_parts(image, 1)?;
+        let packet = if parts.len() == 1 {
+            parts.pop().ok_or(BAD)?
+        } else {
+            parts.concat()
+        };
+        let stream = heif_core::jpeg2000::Codestream::parse(&packet).map_err(Failure::from)?;
+        if (stream.width, stream.height) != (image.width, image.height)
+            || i32::from(stream.depth) != depth
+            || i32::from(stream.chroma) != image.chroma
+            || stream.high_throughput != (format == 10)
+        {
+            return Err(BAD);
+        }
+        Ok(heif_core::SingleImage::Jpeg2000 {
+            header: &heif_core::jpeg2000::header(image.chroma == 0),
+            packet: &packet,
+        }
+        .mux_jpeg2000_with_profile(image.profiles.nclx.filter(|_| save_profile))
+        .map_err(Failure::from)?)
+    }
+
+    fn encode_parts(&self, img: &Image, class: i32) -> Result<Vec<Vec<u8>>, Error> {
+        let t = self.table();
         let state = self.state()?;
         if self.active.load(std::sync::atomic::Ordering::Acquire) {
             return Err(BAD);
@@ -409,6 +445,15 @@ impl Session {
         if parts.is_empty() {
             return Err(BAD);
         }
+        Ok(parts)
+    }
+
+    fn encode_packet(&self, img: &Image, class: i32) -> Result<Vec<u8>, Error> {
+        let t = self.table();
+        if !matches!(t.format, 1 | 4) {
+            return Err(UNSUPPORTED);
+        }
+        let parts = self.encode_parts(img, class)?;
         let depth = img
             .plane(0)
             .or_else(|| img.plane(10))

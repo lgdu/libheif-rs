@@ -33,6 +33,17 @@ pub enum OmafProjection {
 }
 
 impl OmafProjection {
+    /// Read the FullBox payload and render the associated projection.
+    pub fn dump_box(payload: &[u8]) -> Result<String> {
+        let projection = match Self::parse(payload)? {
+            Self::Equirectangular => "equirectangular",
+            Self::Cubemap => "cube-map",
+            _ => "reserved",
+        };
+        Ok(format!(
+            "Box: prfr ----- (Projection Format)\nsize: 13   (header size: 12)\nprojection_type: {projection}\n"
+        ))
+    }
     pub(super) fn parse(payload: &[u8]) -> Result<Self> {
         let mut r = Reader(payload);
         r.full(0, 0)?;
@@ -418,4 +429,27 @@ pub(crate) fn repack_track(
     w.end(idat);
     w.end(pos);
     Ok(())
+}
+
+#[test]
+fn upstream_omaf_cubemap() {
+    let file = b"\0\0\0\x0dprfr\0\0\0\0\x01";
+    let b = crate::Boxes::new(file).next().unwrap().unwrap();
+    assert_eq!(&b.kind, b"prfr");
+    let projection = OmafProjection::parse(b.payload).unwrap();
+    assert_eq!(projection, OmafProjection::Cubemap);
+    assert_eq!(
+        OmafProjection::dump_box(b.payload).unwrap(),
+        "Box: prfr ----- (Projection Format)\nsize: 13   (header size: 12)\nprojection_type: cube-map\n"
+    );
+    let props = ItemMetadata {
+        projection,
+        ..Default::default()
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(props.len(), 1);
+    let mut out = crate::writer::Writer(Vec::new());
+    out.leaf(&props[0].0, &props[0].1);
+    assert_eq!(out.0, file);
 }

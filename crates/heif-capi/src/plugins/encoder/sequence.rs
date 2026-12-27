@@ -25,13 +25,20 @@ pub(crate) struct Encoding {
     failed: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Codec {
+    Av1,
+    Hevc,
+    Vvc,
+}
+
 // A plugin can buffer different numbers of pictures for the two tracks,
 // and it can return them in different decoding orders.
 struct Lane {
     session: Option<Arc<Session>>,
-    av1: bool,
+    codec: Codec,
     format: heif_pixels::Format,
-    params: [Vec<u8>; 3],
+    params: [Vec<u8>; 5],
     seen: Vec<bool>,
     packets: Vec<Packet>,
 }
@@ -55,6 +62,12 @@ impl Session {
 }
 impl Lane {
     fn new(session: &Arc<Session>, format: heif_pixels::Format) -> Result<Self, Error> {
+        let codec = match session.table().format {
+            1 => Codec::Hevc,
+            4 => Codec::Av1,
+            5 => Codec::Vvc,
+            _ => return Err(UNSUPPORTED),
+        };
         session.callbacks()?;
         let _state = session.state()?;
         if session.active.swap(true, Ordering::AcqRel) {
@@ -62,7 +75,7 @@ impl Lane {
         }
         Ok(Self {
             session: Some(session.clone()),
-            av1: session.table().format == 4,
+            codec,
             format,
             params: Default::default(),
             seen: vec![],
@@ -115,12 +128,23 @@ impl Lane {
             unsafe {
                 check(table.end.ok_or(UNSUPPORTED)?(state.data))?;
             }
+            if self.codec == Codec::Vvc {
+                // VVenC completes the drain in one end call, queuing one
+                // multipart packet per frame. A second end is invalid.
+                while self.receive(table, state.data, total)? {}
+                break;
+            }
             if !self.receive(table, state.data, total)? {
                 break;
             }
         }
         if self.packets.len() != self.seen.len()
-            || (!self.av1 && self.params.iter().any(Vec::is_empty))
+            || match self.codec {
+                Codec::Av1 => false,
+                Codec::Hevc => self.params[..3].iter().any(Vec::is_empty),
+                // OPI, DCI and VPS are optional in a single-layer VVC track.
+                Codec::Vvc => self.params[3..].iter().any(Vec::is_empty),
+            }
         {
             return Err(BAD);
         }
@@ -139,15 +163,23 @@ impl Lane {
             let (mut data, mut size, mut number, mut key, mut more) =
                 (ptr::null_mut(), 0, usize::MAX, 0, 1);
             // SAFETY: the plugin owns the returned bytes until the next call.
-            // v4 AV1 signals sync via key, HEVC via the VCL NAL type.
+            // v4 AV1 signals sync via key, HEVC/VVC via the VCL NAL type.
             unsafe {
                 check(get(
                     state,
                     &mut data,
                     &mut size,
                     &mut number,
-                    if self.av1 { &mut key } else { ptr::null_mut() },
-                    if self.av1 { ptr::null_mut() } else { &mut more },
+                    if self.codec == Codec::Av1 {
+                        &mut key
+                    } else {
+                        ptr::null_mut()
+                    },
+                    if self.codec == Codec::Av1 {
+                        ptr::null_mut()
+                    } else {
+                        &mut more
+                    },
                 ))?;
             }
             if data.is_null() {
@@ -162,7 +194,7 @@ impl Lane {
             }
             // SAFETY: non-null data points at size readable bytes per plugin ABI.
             let bytes = unsafe { std::slice::from_raw_parts(data, size as usize) };
-            let picture = if self.av1 {
+            let picture = if self.codec == Codec::Av1 {
                 payload.extend_from_slice(bytes);
                 if bytes[0] >> 3 & 15 == 6 {
                     more = 0;
@@ -176,9 +208,15 @@ impl Lane {
                 if bytes.len() < 2 {
                     return Err(BAD);
                 }
-                let kind = (bytes[0] >> 1) & 63;
-                if (32..=34).contains(&kind) {
-                    let dst = &mut self.params[usize::from(kind - 32)];
+                let (kind, parameters, picture, irap) = if self.codec == Codec::Vvc {
+                    let kind = bytes[1] >> 3;
+                    (kind, 12..=16, kind <= 11, matches!(kind, 7..=9))
+                } else {
+                    let kind = (bytes[0] >> 1) & 63;
+                    (kind, 32..=34, kind <= 31, matches!(kind, 16..=21))
+                };
+                if parameters.contains(&kind) {
+                    let dst = &mut self.params[usize::from(kind - parameters.start())];
                     if bytes.len() > 65535 || (!dst.is_empty() && dst != bytes) {
                         return Err(BAD);
                     }
@@ -188,9 +226,9 @@ impl Lane {
                 } else {
                     payload.extend_from_slice(&size.to_be_bytes());
                     payload.extend_from_slice(bytes);
-                    sync |= matches!(kind, 16..=21);
+                    sync |= irap;
                 }
-                kind <= 31
+                picture
             };
             if picture {
                 if number >= self.seen.len() || display.is_some_and(|i| i != number) {
@@ -224,12 +262,29 @@ impl Lane {
     // Derive the declared profile, tier, level and raster for each track
     // from the plugin bitstream with the native muxers' checks.
     fn config(&self, dimensions: (u16, u16)) -> Result<Vec<u8>, Error> {
-        if self.av1 {
+        if self.codec == Codec::Av1 {
             heif_avif::plugin_sequence_config(&self.packets.first().ok_or(BAD)?.bytes, self.format)
                 .map_err(|_| BAD)
         } else {
+            if self.codec == Codec::Vvc {
+                let nals: Vec<_> = self
+                    .params
+                    .iter()
+                    .filter(|p| !p.is_empty())
+                    .map(Vec::as_slice)
+                    .collect();
+                let config = heif_core::vvc::configuration(&nals, 4).map_err(Failure::from)?;
+                let parsed = heif_core::VvcEntry::parse(&config).map_err(Failure::from)?;
+                if parsed.dimensions() != (dimensions.0.into(), dimensions.1.into())
+                    || parsed.chroma() != self.format.chroma_id()
+                    || parsed.bit_depth() != self.format.bit_depth()
+                {
+                    return Err(BAD);
+                }
+                return Ok(config);
+            }
             let mut headers = vec![];
-            for p in &self.params {
+            for p in &self.params[..3] {
                 headers.extend_from_slice(&(p.len() as u32).to_be_bytes());
                 headers.extend_from_slice(p);
             }
@@ -242,10 +297,10 @@ impl Lane {
         }
     }
     fn description<'a>(&self, config: &'a [u8]) -> SequenceConfig<'a> {
-        if self.av1 {
-            SequenceConfig::Avif(config)
-        } else {
-            SequenceConfig::Heic(config)
+        match self.codec {
+            Codec::Av1 => SequenceConfig::Avif(config),
+            Codec::Hevc => SequenceConfig::Heic(config),
+            Codec::Vvc => SequenceConfig::Vvc(config),
         }
     }
 }
@@ -400,7 +455,7 @@ mod tests {
     fn track(format: Format, order: [usize; 4]) -> Lane {
         Lane {
             session: None,
-            av1: true,
+            codec: Codec::Av1,
             format,
             params: Default::default(),
             seen: vec![],

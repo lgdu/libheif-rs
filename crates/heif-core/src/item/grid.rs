@@ -280,6 +280,24 @@ fn positions(order: &[(u32, usize)], id: u32) -> impl Iterator<Item = usize> + '
 }
 
 impl<'a> ImageIndex<'a> {
+    /// Check the grid descriptor and reference list without opening any codec.
+    #[doc(hidden)]
+    pub fn grid_inputs(&self, id: u32) -> Result<(u32, u32, Vec<u32>)> {
+        let entry = self.item(id).ok_or(Error::Missing("grid item"))?;
+        if &entry.kind != b"grid" {
+            return Err(Error::Invalid("grid type"));
+        }
+        let mut header = PrimaryItem::empty(id, entry.kind);
+        (header.width, header.height) = self.directory_geometry(id)?.0;
+        header.data = self.raw_item_data(id, 12)?;
+        let (rows, cols) = dimensions(&header)?;
+        let ids: Vec<_> = self.derived_inputs(id)?.collect();
+        if ids.len() != (rows * cols) as usize {
+            return Err(Error::Invalid("grid tile count"));
+        }
+        Ok((rows, cols, ids))
+    }
+
     /// Resolve the ordered rotations and mirrors of a coded image. If a
     /// clean aperture is present it must precede these operations. Apply
     /// the item's own transforms independently from those of its parent.
@@ -297,7 +315,8 @@ impl<'a> ImageIndex<'a> {
     /// aperture payload and [super::grid_crop] for its pixel rectangle.
     pub fn coded_transforms(&self, id: u32) -> Result<(Vec<Orientation>, usize)> {
         let item = self.item(id).ok_or(Error::Missing("coded image"))?;
-        if item.protected || !matches!(&item.kind, b"hvc1" | b"av01") {
+        if item.protected || !matches!(&item.kind, b"hvc1" | b"av01" | b"avc1" | b"jpeg" | b"j2k1")
+        {
             return Err(Error::Unsupported("coded orientation"));
         }
         let mut seen = false;

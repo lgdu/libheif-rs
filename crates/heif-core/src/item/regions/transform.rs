@@ -163,6 +163,22 @@ impl Properties<'_> {
 
 impl<'a> ImageIndex<'a> {
     pub(super) fn region_properties(&self, id: u32) -> Result<Properties<'a>> {
+        self.read_geometry(id, false)
+    }
+
+    /// Read only the spatial description. The C directory can expose an
+    /// item before validating its transform chain or reading its inputs.
+    #[doc(hidden)]
+    pub fn directory_geometry(&self, id: u32) -> Result<(Size, Size, Option<u8>)> {
+        let props = self.read_geometry(id, true)?;
+        Ok((
+            props.size,
+            props.transform(props.size, false)?.size,
+            props.mask_depth,
+        ))
+    }
+
+    fn read_geometry(&self, id: u32, directory: bool) -> Result<Properties<'a>> {
         let image = self.item(id).ok_or(Error::Missing("region target"))?;
         if !image.is_image || image.protected {
             return Err(Error::Invalid("region target"));
@@ -176,43 +192,47 @@ impl<'a> ImageIndex<'a> {
             if std::mem::replace(&mut seen, true) {
                 return Err(Error::Invalid("duplicate region target association"));
             }
-            a.for_each(|p, essential| {
-                let mut r = Reader(p.payload);
-                match &p.kind {
-                    b"ispe" => {
-                        if props.size != (0, 0) {
-                            return Err(Error::Invalid("duplicate ispe"));
+            a.visit(
+                |p, essential| {
+                    let mut r = Reader(p.payload);
+                    match &p.kind {
+                        b"ispe" => {
+                            if props.size != (0, 0) {
+                                return Err(Error::Invalid("duplicate ispe"));
+                            }
+                            r.full(0, 0)?;
+                            props.size = (r.uint(4)? as u32, r.uint(4)? as u32);
+                            if props.size.0 == 0 || props.size.1 == 0 {
+                                return Err(Error::Invalid("region dimensions"));
+                            }
+                            r.end()?;
                         }
-                        r.full(0, 0)?;
-                        props.size = (r.uint(4)? as u32, r.uint(4)? as u32);
-                        if props.size.0 == 0 || props.size.1 == 0 {
-                            return Err(Error::Invalid("region dimensions"));
+                        b"mskC" => {
+                            r.full(0, 0)?;
+                            if props.mask_depth.replace(r.uint(1)? as u8).is_some() {
+                                return Err(Error::Invalid("duplicate mskC"));
+                            }
+                            r.end()?;
                         }
-                        r.end()?;
-                    }
-                    b"mskC" => {
-                        r.full(0, 0)?;
-                        if props.mask_depth.replace(r.uint(1)? as u8).is_some() {
-                            return Err(Error::Invalid("duplicate mskC"));
+                        b"clap" | b"imir" | b"irot" => {
+                            if &p.kind == b"clap" && props.crop.replace(p.payload).is_some() {
+                                return Err(Error::Invalid("duplicate clap"));
+                            }
+                            props.ops.read(p)?;
                         }
-                        r.end()?;
-                    }
-                    b"clap" | b"imir" | b"irot" => {
-                        if &p.kind == b"clap" && props.crop.replace(p.payload).is_some() {
-                            return Err(Error::Invalid("duplicate clap"));
+                        b"pixi" => (),
+                        b"auxC"
+                            if image.is_auxiliary && matches!(&image.kind, b"grid" | b"mski") => {}
+                        _ if essential && &image.kind == b"mski" => {
+                            return Err(Error::Unsupported("essential mask property"));
                         }
-                        props.ops.read(p)?;
+                        _ if essential => props.unknown_essential = true,
+                        _ => (),
                     }
-                    b"pixi" => (),
-                    b"auxC" if image.is_auxiliary && &image.kind == b"grid" => (),
-                    _ if essential && &image.kind == b"mski" => {
-                        return Err(Error::Unsupported("essential mask property"));
-                    }
-                    _ if essential => props.unknown_essential = true,
-                    _ => (),
-                }
-                Ok(())
-            })
+                    Ok(())
+                },
+                directory,
+            )
         })?;
         if props.size == (0, 0) {
             return Err(Error::Missing("region target dimensions"));

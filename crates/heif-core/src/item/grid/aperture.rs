@@ -10,7 +10,7 @@ struct Fraction(i64, i64);
 
 impl Fraction {
     fn read(mut n: i64, mut d: i64) -> Result<Self> {
-        if i32::try_from(n).is_err() || d == 0 || d > i64::from(i32::MAX) {
+        if i32::try_from(n).is_err() || d <= 0 || d > i64::from(i32::MAX) {
             return Err(Error::Invalid("clap fraction"));
         }
         while d > 65536 || (d > 1 && n.abs() > 65536) {
@@ -125,4 +125,43 @@ fn fractions(clap: &[u8]) -> Result<[Fraction; 4]> {
     let size = |i| Fraction::read(i64::from(word(i)), i64::from(word(i + 4)));
     let offset = |i| Fraction::read(i64::from(word(i) as i32), i64::from(word(i + 4)));
     Ok([size(0)?, size(8)?, offset(16)?, offset(24)?])
+}
+
+#[cfg(test)]
+mod upstream_fraction {
+    use super::*;
+
+    #[test]
+    fn unsigned_fraction_range() {
+        let max = i64::from(i32::MAX);
+        let f = Fraction::read(max, 2).unwrap();
+        assert!((f.0 as f64 / f.1 as f64 - max as f64 / 2.0).abs() < 1.0);
+        assert!(Fraction::read(0, 1).is_ok());
+        assert!(Fraction::read(max, max).is_ok());
+        for (n, d) in [(max + 1, 1), (1, max + 1), (u32::MAX.into(), 2), (1, 0)] {
+            assert!(Fraction::read(n, d).is_err());
+        }
+    }
+
+    #[test]
+    fn signed_fraction_range() {
+        let (min, max) = (i64::from(i32::MIN), i64::from(i32::MAX));
+        let f = Fraction::read(-5, 3).unwrap();
+        assert_eq!((f.0, f.1), (-5, 3));
+        for (n, d) in [(max, 1), (min, 1), (1, max)] {
+            assert!(Fraction::read(n, d).is_ok());
+        }
+        for (n, d) in [
+            (max + 1, 1),
+            (min - 1, 1),
+            (1, max + 1),
+            (1, min - 1),
+            (1, 0),
+        ] {
+            assert!(matches!(
+                Fraction::read(n, d),
+                Err(Error::Invalid("clap fraction"))
+            ));
+        }
+    }
 }

@@ -72,7 +72,8 @@ impl<'a> SequenceMovie<'a> {
         } else {
             &mut tk[20..24]
         };
-        if field.iter().all(|&byte| byte == 0) {
+        let implicit_duration = field.iter().all(|&byte| byte == 0);
+        if implicit_duration {
             if wide {
                 field.copy_from_slice(&duration.to_be_bytes());
             } else {
@@ -88,12 +89,37 @@ impl<'a> SequenceMovie<'a> {
         if h.length != duration {
             return Err(Error::Invalid("movie duration"));
         }
-        let track = read_track_with_header(trak, false, h, true)?;
+        let mut track = read_track_with_header(trak, false, h, true)?;
         if !matches!(&track.handler, b"meta" | b"pict" | b"vide") {
             return strict;
         }
         track.local()?;
         SequenceLimits::default().check(track.table, &mut 0)?;
+        if &track.handler == b"meta"
+            && track.entries.len() == 1
+            && &track.entries[0].kind == b"urim"
+            && track.references.is_empty()
+            && super::optional(trak, b"edts")?.is_none()
+        {
+            if let Some((count, ticks)) =
+                super::super::cursor::legacy_metadata_timing(file, &media, track.table)?
+            {
+                // Some writers filled both clocks with the number of
+                // packets. Preserve mvhd for clients, but use the validated
+                // stts durations when walking unedited physical media.
+                if ticks != track.duration {
+                    if !implicit_duration
+                        || timescale != track.timescale
+                        || duration != count as u64
+                        || track.duration != duration
+                    {
+                        return Err(Error::Invalid("media duration or sample count"));
+                    }
+                    track.duration = ticks;
+                }
+                track.shared_metadata = true;
+            }
+        }
         let movie = Self {
             timescale,
             duration,
@@ -102,7 +128,7 @@ impl<'a> SequenceMovie<'a> {
             tracks: vec![track],
         };
         movie.check_links()?;
-        // An absent dinf must never enable non-local or overlapping
+        // An absent dinf must never enable non-local or partially overlapping
         // sample ranges. Check all packets before publishing this movie.
         movie.sample_iter(movie.tracks[0].id)?;
         Ok(movie)

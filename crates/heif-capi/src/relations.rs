@@ -7,7 +7,7 @@ use std::ffi::{CString, c_char, c_int};
 use std::ptr;
 
 mod nested;
-mod tiles;
+pub(crate) mod tiles;
 
 const OMIT_ALPHA: c_int = 2;
 const OMIT_DEPTH: c_int = 4;

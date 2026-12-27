@@ -7,6 +7,8 @@ use crate::{BoxView, Boxes};
 mod collection;
 mod gain;
 mod grid;
+#[cfg(test)]
+pub(crate) use grid::overlay::descriptor as write_overlay;
 mod items;
 pub use collection::{
     ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images,
@@ -191,23 +193,12 @@ impl Fields<'_> {
         let ftyp: &[u8] = if av1 {
             b"avif\0\0\0\0mif1avifmiaf"
         } else {
-            let brands = if (chroma, depth) == (1, 8) {
-                b"heic\0\0\0\0mif1heicmiaf"
-            } else {
-                b"heix\0\0\0\0mif1heixmiaf"
-            };
-            // SingleImage::mux_planar omits miaf for Main 12 Intra or
-            // for a display aperture not aligned to the chroma lattice.
             let aligned = match chroma {
                 1 => (w | h) & 1 == 0,
                 2 => w & 1 == 0,
                 _ => true,
             };
-            if depth <= 10 && aligned {
-                brands
-            } else {
-                &brands[..16]
-            }
+            crate::hevc_brand::Profile::read(self.config).ftyp(depth <= 10 && aligned)
         };
         let depths: &[u8] = if chroma == 0 {
             &[0, 0, 0, 0, 1, depth]

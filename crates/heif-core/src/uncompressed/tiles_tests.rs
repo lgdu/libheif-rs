@@ -94,6 +94,9 @@ fn check_overflow(data: &[u8], compressed: bool) {
         Ok(if compressed { (1, 1) } else { (4096, 4096) })
     );
     for view in [&item, &item.coded_view()] {
+        let (channels, sampling) = view.uncompressed_channels().unwrap();
+        assert_eq!((channels.len(), sampling), (256, Sampling::Full));
+        assert_eq!(view.uncompressed_layout().unwrap_err(), BAD);
         assert_eq!(
             view.decode_uncompressed_tile(4095, 4095).unwrap_err(),
             if compressed { INDEX } else { BAD }
@@ -329,8 +332,13 @@ mod compressed {
             assert_eq!(item.uncompressed_tiling(), Ok((1, 1)));
             pixels(&observed(&item, None, &ranges), 0, 0, 4);
             for view in [&item, &item.coded_view()] {
+                assert_eq!(
+                    view.uncompressed_tile_ranges(0, 0).unwrap().as_deref(),
+                    Some(&ranges[..])
+                );
                 pixels(&observed(view, Some((0, 0)), &ranges), 0, 0, 4);
                 for (x, y) in [(1, 0), (0, 1)] {
+                    assert_eq!(view.uncompressed_tile_ranges(x, y).unwrap_err(), INDEX);
                     assert_eq!(view.decode_uncompressed_tile(x, y).unwrap_err(), INDEX);
                 }
             }
@@ -345,6 +353,10 @@ mod compressed {
             assert_eq!(item.uncompressed_tiling(), Ok((2, 2)));
             for (i, expected) in ranges.chunks_exact(ranges.len() / 4).enumerate() {
                 let (x, y) = ((i % 2) as u32, (i / 2) as u32);
+                assert_eq!(
+                    item.uncompressed_tile_ranges(x, y).unwrap().as_deref(),
+                    Some(expected)
+                );
                 pixels(&observed(&item, Some((x, y)), expected), x * 2, y * 2, 2);
             }
             assert_eq!(

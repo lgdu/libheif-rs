@@ -46,6 +46,13 @@ pub(super) fn channel(kind: u16) -> i32 {
     }
 }
 impl Image {
+    pub(crate) fn unsigned_channel(&self, channel: i32) -> bool {
+        !self
+            .components
+            .extra
+            .iter()
+            .any(|e| e.is_plane(channel) && e.info.format != 0)
+    }
     fn native_count(&self) -> usize {
         self.channels
             .iter()

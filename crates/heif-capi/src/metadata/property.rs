@@ -160,7 +160,7 @@ fn crop(data: &[u8], w: i32, h: i32) -> Option<[i32; 4]> {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_item_get_property_transform_crop_borders(
+pub(crate) unsafe extern "C" fn heif_item_get_property_transform_crop_borders(
     ctx: Option<&Context>,
     id: u32,
     prop: u32,

@@ -10,10 +10,16 @@ impl Image {
         if w == 0 || h == 0 || self.width == 0 || self.height == 0 {
             return Err(Failure::ImageSize.into());
         }
+        // Every source channel must have one unambiguous geometry before
+        // we derive its stride, even if repeated channels share the same size.
+        self.check_conversion_layout()?;
         let mut planes = Vec::new();
         let mut remaining = 256usize << 20;
         for c in &self.channels {
             let p = &c.plane;
+            if p.channel == 65535 {
+                continue;
+            }
             if (p.width, p.height) != subsampled(self.chroma, p.channel, self.width, self.height) {
                 return Err(UNSUPPORTED);
             }

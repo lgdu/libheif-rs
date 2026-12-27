@@ -131,3 +131,19 @@ impl<'a> Reader<'a> {
         }
     }
 }
+
+impl<'a> BoxView<'a> {
+    /// Property equality is independent of the storage location.
+    pub(crate) fn key(&self) -> ([u8; 4], &'a [u8]) {
+        (self.kind, self.payload)
+    }
+}
+
+#[test]
+fn upstream_idat_zero_size_terminates() {
+    let mut boxes = Boxes::new(b"\0\0\0\0idate");
+    let b = boxes.next().unwrap().unwrap();
+    assert_eq!(b.key(), (*b"idat", b"e".as_slice()));
+    assert!(format!("{b:?}").contains("101"));
+    assert!(boxes.next().is_none());
+}

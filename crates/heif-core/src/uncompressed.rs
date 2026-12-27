@@ -261,6 +261,14 @@ impl Layout {
         unc_c: &[u8],
         cpat: Option<&[u8]>,
     ) -> Result<Self> {
+        let layout = Self::describe(cmpd, unc_c, cpat)?;
+        layout.check_storage_extent()?;
+        Ok(layout)
+    }
+    // Resolving component indices and metadata does not require a buffer
+    // large enough for the declared pixels. Keep this intermediate layout
+    // private until its storage requirements have also been checked.
+    fn describe(cmpd: Option<&[u8]>, unc_c: &[u8], cpat: Option<&[u8]>) -> Result<Self> {
         let mut r = Reader(unc_c);
         let (version, _) = r.full(1, 0)?;
         let profile = r.fourcc()?;
@@ -328,13 +336,17 @@ impl Layout {
             columns: config.columns,
             rows: config.rows,
         };
-        layout.check()?;
+        layout.check_description()?;
         Ok(layout)
     }
+
     pub(crate) fn check(&self) -> Result<usize> {
-        if self.components.is_empty() || self.columns == 0 || self.rows == 0 {
-            return Err(BAD);
-        }
+        let size = self.check_description()?;
+        self.check_storage_extent()?;
+        Ok(size)
+    }
+
+    fn check_storage_extent(&self) -> Result<()> {
         // A component-interleaved tile contains at least one aligned row
         // per component. Reject impossible 64-bit sample sizes separately
         // from the local resource limit, without enumerating the grid.
@@ -346,10 +358,16 @@ impl Layout {
                 return Err(BAD);
             }
         }
-        if self.components.len() > MAX_COMPONENTS
-            || self.pixel_size > 256
-            || u64::from(self.columns) * u64::from(self.rows) > 65536
-        {
+        if u64::from(self.columns) * u64::from(self.rows) > 65536 {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+    fn check_description(&self) -> Result<usize> {
+        if self.components.is_empty() || self.columns == 0 || self.rows == 0 {
+            return Err(BAD);
+        }
+        if self.components.len() > MAX_COMPONENTS || self.pixel_size > 256 {
             return Err(Error::Limit);
         }
         let mut size = 56;

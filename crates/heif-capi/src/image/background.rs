@@ -15,9 +15,10 @@ pub(crate) fn requested(
         .background
         .filter(|_| !matches!((colorspace, chroma), (RGB, 11 | 13 | 15)))
     {
-        if colorspace != RGB
-            || !matches!(chroma, RGB8 | 12 | 14)
-            || o.only_preferred
+        if !matches!(
+            (colorspace, chroma),
+            (RGB, RGB8 | 12 | 14) | (0, 1..=3) | (2, 0)
+        ) || o.only_preferred
             || o.profile.is_some_and(|p| p != heif_pixels::ENCODE_COLOR)
         {
             return Err(Failure::Conversion);
@@ -69,6 +70,20 @@ pub(crate) fn render(
     o: &Settings,
 ) -> Result<Output, Failure> {
     let mask = mask.ok_or(Failure::Invalid)?;
+    if matches!(chroma, 0..=3) {
+        // Composite in RGB, then let the normal planar conversion select
+        // the caller's chroma sampling and apply any depth reduction.
+        let flat = Native::new(flatten(&view, &mask, bg)?);
+        return crate::decode::output::render(
+            flat.view(),
+            None,
+            false,
+            if chroma == 0 { 2 } else { 0 },
+            chroma,
+            o,
+            false,
+        );
+    }
     let mut output = Output {
         nclx: None,
         colorspace: RGB,
@@ -85,6 +100,24 @@ pub(crate) fn render(
         output.packed(&flat.view(), None, o)?;
     }
     Ok(output)
+}
+
+pub(super) fn pixel(bg: Background, x: usize, y: usize) -> [u16; 3] {
+    match bg {
+        Background::Solid(color) => color,
+        Background::Checkerboard {
+            primary,
+            secondary,
+            square_size,
+        } => {
+            let size = usize::from(square_size);
+            if size == 0 || ((x / size) ^ (y / size)) & 1 != 0 {
+                primary
+            } else {
+                secondary
+            }
+        }
+    }
 }
 
 fn flatten(
@@ -136,21 +169,7 @@ fn flatten(
             if a > max {
                 return Err(Failure::Invalid);
             }
-            let [r, g, b] = match bg {
-                Background::Solid(color) => color,
-                Background::Checkerboard {
-                    primary,
-                    secondary,
-                    square_size,
-                } => {
-                    let size = usize::from(square_size);
-                    if size == 0 || ((x / size) ^ (y / size)) & 1 != 0 {
-                        primary
-                    } else {
-                        secondary
-                    }
-                }
-            };
+            let [r, g, b] = pixel(bg, x, y);
             for (index, back) in [g, b, r]
                 .into_iter()
                 .take(image.format.plane_count())

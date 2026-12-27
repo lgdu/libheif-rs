@@ -193,6 +193,19 @@ fn descriptor(
 }
 
 impl<'a> ImageIndex<'a> {
+    /// Resolve the placement table independently of each input codec.
+    #[doc(hidden)]
+    pub fn overlay_placements(&self, id: u32) -> Result<([u16; 4], Vec<OverlayLayer>)> {
+        let item = self.item(id).ok_or(Error::Missing("overlay item"))?;
+        if &item.kind != b"iovl" {
+            return Err(Error::Invalid("overlay type"));
+        }
+        let mut header = PrimaryItem::empty(id, item.kind);
+        (header.width, header.height) = self.directory_geometry(id)?.0;
+        header.data = self.raw_item_data(id, 18 + 8 * MAX_OVERLAY_LAYERS)?;
+        descriptor(&header, self.derived_inputs(id)?)
+    }
+
     /// Select a visible overlay. Repeated placements count separately
     /// against the same expanded work limits as [Self::derived_image].
     /// A file declaring MIAF compatibility cannot use an overlay as
@@ -458,6 +471,29 @@ mod tests {
                 }
                 assert_eq!((i64::from(layer.x), i64::from(layer.y)), (x, -1 - x));
             }
+        }
+    }
+
+    #[test]
+    fn upstream_overlay_automatic_width() {
+        for (width, height, x, y, wide) in [
+            (640, 360, 0, 0, false),
+            (640, 360, -640, -360, false),
+            (640, 360, 32767, -32768, false),
+            (640, 360, 32768, 0, true),
+            (640, 360, 0, -32769, true),
+            (640, 360, i32::MAX, i32::MIN, true),
+            (65535, 65535, -1, -1, false),
+            (65536, 1, -1, -1, true),
+        ] {
+            let layer = OverlayLayer { id: 1, x, y };
+            let data = crate::pair::write_overlay((width, height), [0; 4], &[layer]);
+            assert_eq!(data.len(), if wide { 26 } else { 18 });
+            assert_eq!(&data[..2], &[0, u8::from(wide)]);
+            let mut item = PrimaryItem::empty(2, *b"iovl");
+            (item.width, item.height) = (width, height);
+            item.data = Cow::Owned(data);
+            assert_eq!(descriptor(&item, std::iter::once(1)).unwrap().1, [layer]);
         }
     }
 

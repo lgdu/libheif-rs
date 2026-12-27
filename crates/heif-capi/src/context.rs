@@ -21,7 +21,7 @@ enum Input {
     // Keep the original Vec allocation, even if a track survives its context.
     // Converting a Vec directly to Arc<[u8]> would copy the whole movie.
     Movie(Arc<Vec<u8>>),
-    Stream(Stream),
+    Stream(Arc<Stream>),
     Borrowed(*const u8, usize),
 }
 
@@ -152,6 +152,9 @@ fn intern(strings: &Mutex<BTreeSet<CString>>, bytes: &[u8]) -> *const c_char {
     strings.insert(value);
     ptr
 }
+
+#[cfg(test)]
+mod upstream;
 
 impl Context {
     pub(super) fn early_items(&self) -> Option<&heif_core::StillEdits> {
@@ -389,6 +392,13 @@ impl Context {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
 
+    pub(crate) fn track_reader(&self) -> Option<Arc<Stream>> {
+        match &self.doc.as_ref()?.input {
+            Input::Stream(s) if s.movie.is_some() => Some(Arc::clone(s)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn track_input(&self) -> Arc<Vec<u8>> {
         match self.doc.as_ref().map(|doc| &doc.input) {
             Some(Input::Movie(data)) => Arc::clone(data),
@@ -615,6 +625,9 @@ impl Handle {
     }
 
     pub fn grid_threads(&self) -> u32 {
+        if cfg!(heif_no_parallel_tiles) {
+            return 0;
+        }
         self.doc.threads.load(Ordering::Relaxed).clamp(0, 16) as u32
     }
 
@@ -622,15 +635,24 @@ impl Handle {
     // Each reader decode owns its snapshot. Callbacks finish before the codec
     // or application progress functions run.
     pub fn decode_data(&self) -> Result<Cow<'_, [u8]>, Error> {
+        self.decode_data_for_tile(None)
+    }
+
+    pub fn decode_data_for_tile(&self, tile: Option<(u32, u32)>) -> Result<Cow<'_, [u8]>, Error> {
         match &self.doc.input {
-            Input::Stream(s) => Ok(Cow::Owned(
-                s.load(self.info.id, self.limits().input_limit() as u64)?,
-            )),
+            Input::Stream(s) => Ok(Cow::Owned(s.load(
+                self.info.id,
+                self.limits().input_limit() as u64,
+                tile,
+            )?)),
             data => Ok(Cow::Borrowed(data.bytes())),
         }
     }
 
     pub fn threads(&self, codec_threads: i32) -> u32 {
+        if cfg!(heif_no_multithreading) {
+            return 1;
+        }
         let budget = if codec_threads > 0 {
             codec_threads
         } else {
@@ -662,7 +684,7 @@ unsafe extern "C" fn heif_image_handle_get_preferred_decoding_colorspace(
     })
 }
 
-const DEFAULT_THREADS: c_int = 4;
+const DEFAULT_THREADS: c_int = if cfg!(heif_no_multithreading) { 0 } else { 4 };
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_alloc() -> *mut Context {
@@ -689,6 +711,7 @@ unsafe extern "C" fn heif_context_free(ctx: *mut Context) {
 unsafe extern "C" fn heif_context_set_max_decoding_threads(ctx: *mut Context, n: c_int) {
     // SAFETY: setters require a live, exclusively accessed context.
     if let Some(ctx) = unsafe { ctx.as_mut() } {
+        let n = if cfg!(heif_no_multithreading) { 0 } else { n };
         ctx.threads = n;
         if let Some(doc) = &ctx.doc {
             doc.threads.store(n, Ordering::Relaxed);
@@ -716,7 +739,7 @@ unsafe extern "C" fn heif_context_read_from_reader(
         let limit = ctx.limits.input_limit() as u64;
         // SAFETY: reader is null or readable through its versioned prefix.
         let stream = unsafe { Stream::open(reader, userdata, limit) }?;
-        ctx.read(Input::Stream(stream))
+        ctx.read(Input::Stream(Arc::new(stream)))
     })
 }
 

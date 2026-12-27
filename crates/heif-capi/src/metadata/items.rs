@@ -179,7 +179,7 @@ unsafe extern "C" fn heif_release_item_references(_ctx: *const Context, out: *mu
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_item_get_item_data(
+pub(super) unsafe extern "C" fn heif_item_get_item_data(
     ctx: Option<&Context>,
     id: u32,
     method: *mut u32,
@@ -218,7 +218,7 @@ unsafe extern "C" fn heif_item_get_item_data(
         }
         let data = ctx.item_data(id)?;
         let data = if method.is_null() {
-            unpack(encoding, data, ctx.limits.input_limit())?
+            unpack(encoding, data, &ctx.limits, &ctx.settings)?
         } else {
             data
         };
@@ -240,7 +240,7 @@ unsafe extern "C" fn heif_item_get_item_data(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_release_item_data(_ctx: *const Context, out: *mut *mut u8) {
+pub(super) unsafe extern "C" fn heif_release_item_data(_ctx: *const Context, out: *mut *mut u8) {
     // SAFETY: accepts the output slot of heif_item_get_item_data.
     unsafe {
         release(out);

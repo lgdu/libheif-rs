@@ -7,7 +7,7 @@ use heif_core::{BoxView, ImageIndex};
 
 /// A borrowed view valid while the corresponding input remains live.
 pub(crate) fn properties(data: &[u8], id: u32) -> Vec<BoxView<'_>> {
-    ImageIndex::parse(data)
+    ImageIndex::parse_for_libheif(data)
         .and_then(|index| index.associated_properties(id))
         .unwrap_or_default()
 }
@@ -71,8 +71,10 @@ pub(crate) fn copy_string(s: Option<&std::ffi::CString>) -> *const std::ffi::c_c
     s.and_then(|s| items::allocated(s.as_bytes_with_nul()).ok())
         .map_or(std::ptr::null(), |p| p.cast())
 }
-mod property;
+pub(crate) mod property;
 mod tai;
+#[cfg(all(test, feature = "header-compression"))]
+mod upstream;
 
 use crate::{
     Error, Failure, NULL,
@@ -161,14 +163,39 @@ pub(crate) fn method(id: u32) -> Option<(heif_core::TextCompression, &'static [u
     }
 }
 
-fn unpack(id: u32, data: Vec<u8>, limit: usize) -> Result<Vec<u8>, Error> {
+fn unpack(
+    id: u32,
+    data: Vec<u8>,
+    budget: &crate::limits::Budget,
+    settings: &crate::container::Settings,
+) -> Result<Vec<u8>, Error> {
+    use std::sync::atomic::Ordering;
     if id == 0 {
         return Ok(data);
     }
     let (codec, _) = method(id).ok_or(COMPRESSION)?;
-    codec
-        .unpack(&data, limit.saturating_sub(data.len()))
-        .map_err(|e| Failure::from(e).into())
+    let total = budget.snapshot().max_total_memory;
+    let work = &settings.3;
+    let mut limit = budget.input_limit().saturating_sub(data.len());
+    if total != 0 {
+        let left = total.saturating_sub(work.load(Ordering::Relaxed));
+        limit = limit.min(usize::try_from(left).unwrap_or(usize::MAX));
+    }
+    let out = codec.unpack(&data, limit).map_err(Failure::from)?;
+    if total != 0 {
+        let mut n = work.load(Ordering::Relaxed);
+        loop {
+            let next = n
+                .checked_add(out.len() as u64)
+                .filter(|&v| v <= total)
+                .ok_or(Failure::Limit)?;
+            match work.compare_exchange_weak(n, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(value) => n = value,
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn compression(data: &[u8], item: &ItemInfo) -> Result<u32, Error> {
@@ -193,7 +220,7 @@ fn compression_name(name: &[u8]) -> u32 {
 }
 
 fn index(ctx: &Context) -> Result<ImageIndex<'_>, Error> {
-    Ok(ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?)
+    Ok(ImageIndex::parse_for_libheif(ctx.bytes()).map_err(Failure::from)?)
 }
 
 // SAFETY contract: when supplied, out holds room for count IDs. Optional

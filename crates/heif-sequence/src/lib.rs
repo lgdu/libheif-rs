@@ -325,6 +325,17 @@ impl<'a> SequenceDecoder<'a> {
         Self::open(track, threads, 1, DecoderBackends::default())
     }
 
+    /// Preserve elementary-stream color signals until the C client's
+    /// warning and range-correction policy is known.
+    #[doc(hidden)]
+    pub fn media_for_libheif(file: &'a [u8], id: u32, threads: u32) -> Result<Self> {
+        let mut track = heif_core::SequenceMovie::parse_for_libheif(file)
+            .and_then(|movie| movie.media_track(id))
+            .map_err(DecodeError::Container)?;
+        track.defer_color();
+        Self::open(track, threads, 1, DecoderBackends::default())
+    }
+
     /// Select backends independently for AV1 and HEVC, preserving each choice
     /// across changes of dimensions, description, track and presentation pass.
     pub fn with_backends(

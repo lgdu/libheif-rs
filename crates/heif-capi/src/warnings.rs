@@ -62,7 +62,7 @@ impl Warning {
         Self::new(code, subcode, format!("{kind}: {detail}"))
     }
 
-    fn mismatch(text: &str) -> Self {
+    pub(crate) fn mismatch(text: &str) -> Self {
         Self::new(2, 152, format!("Invalid input: {DISAGREE}: {text}"))
     }
 }
@@ -76,7 +76,7 @@ fn defined(c: Nclx) -> bool {
     (c.primaries, c.transfer, c.matrix, c.full_range) != (2, 2, 2, true)
 }
 
-fn conflicts(a: Nclx, b: Nclx) -> bool {
+pub(crate) fn conflicts(a: Nclx, b: Nclx) -> bool {
     let disagree = |x, y| x != 2 && y != 2 && x != y;
     a.full_range != b.full_range
         || disagree(a.primaries, b.primaries)
@@ -142,7 +142,7 @@ unsafe extern "C" fn heif_image_add_decoding_warning(image: *mut Image, value: E
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_image_get_decoding_warnings(
+pub(crate) unsafe extern "C" fn heif_image_get_decoding_warnings(
     image: *mut Image,
     first: c_int,
     out: *mut Error,

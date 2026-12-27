@@ -133,7 +133,8 @@ pub fn mux_grid_with_transforms(
         return Err(Invalid("AVIF grid chroma alignment"));
     }
     let transforms = Transforms::new(&color, canvas_ops, tile_ops)?;
-    let main = color.first.layout.chroma == 1 && color.first.layout.depth == 8 && alpha.is_none();
+    let miaf_grid =
+        aligned(chroma, size) && color.valid_avif_tile() && color.first.layout.depth <= 10;
     let canvas = ispe(size);
     let descriptor = color.descriptor();
     let mut properties = Properties::default();
@@ -176,7 +177,19 @@ pub fn mux_grid_with_transforms(
         refs.derived(end, end + 1..items.len() as u16 + 1);
         refs.alpha(end, premultiplied);
     }
-    write(&items, properties, refs, av1, main, None)
+    let ftyp = if av1 {
+        &b"avif\0\0\0\0mif1avif"[..]
+    } else {
+        properties
+            .ordered()
+            .iter()
+            .filter(|p| &p.kind == b"hvcC")
+            .map(|p| crate::hevc_brand::Profile::read(p.payload))
+            .reduce(crate::hevc_brand::Profile::combine)
+            .ok_or(Invalid("missing grid hvcC"))?
+            .ftyp(miaf_grid)
+    };
+    write_with_ftyp(&items, properties, refs, av1, ftyp, None)
 }
 
 fn aligned(chroma: u8, (w, h): Size) -> bool {
@@ -335,8 +348,6 @@ pub(super) fn write(
     main: bool,
     tmap: Option<u16>,
 ) -> Result<Vec<u8>> {
-    let count = items.len() as u16;
-    let properties = properties.ordered();
     let ftyp: &[u8] = if av1 {
         b"avif\0\0\0\0mif1aviftmap"
     } else if main {
@@ -345,6 +356,19 @@ pub(super) fn write(
         b"heix\0\0\0\0mif1heixtmap"
     };
     let ftyp = if tmap.is_some() { ftyp } else { &ftyp[..16] };
+    write_with_ftyp(items, properties, refs, av1, ftyp, tmap)
+}
+
+fn write_with_ftyp(
+    items: &[Item<'_>],
+    properties: Properties<'_>,
+    refs: References,
+    av1: bool,
+    ftyp: &[u8],
+    tmap: Option<u16>,
+) -> Result<Vec<u8>> {
+    let count = items.len() as u16;
+    let properties = properties.ordered();
     let mut out = Vec::new();
     let mut total = 0usize;
     for item in items {

@@ -92,8 +92,32 @@ impl<'a> ImageIndex<'a> {
         Self::from_meta(file, meta, primary_id)
     }
 
+    /// Inspect an upstream C client directory before resolving image data.
+    /// A null handler carries no primary image. A grid may name unavailable
+    /// tiles, which must still be checked individually when requested.
+    /// Normal Rust reads continue to use the strict [Self::parse] contract.
+    #[doc(hidden)]
+    pub fn parse_for_libheif(file: &'a [u8]) -> Result<Self> {
+        let (meta, primary) = match metadata(file) {
+            Err(Error::Unsupported("metadata handler")) => {
+                let mut data = Reader(required(file, b"meta")?);
+                data.full(0, 0)?;
+                let mut h = Reader(required(data.0, b"hdlr")?);
+                h.full(0, 0)?;
+                h.take(4)?;
+                if &h.fourcc()? != b"null" || unique(data.0, b"pitm")?.is_some() {
+                    return Err(Error::Unsupported("metadata handler"));
+                }
+                h.take(12)?;
+                (data.0, 0)
+            }
+            other => other?,
+        };
+        Self::read_meta(file, meta, primary, None, true)
+    }
+
     pub(super) fn from_meta(file: &'a [u8], meta: &'a [u8], primary_id: usize) -> Result<Self> {
-        Self::read_meta(file, meta, primary_id, None)
+        Self::read_meta(file, meta, primary_id, None, false)
     }
 
     // A provisional index is private. The Huawei path must validate and
@@ -101,7 +125,7 @@ impl<'a> ImageIndex<'a> {
     pub(super) fn diagnostic_index(file: &'a [u8]) -> Result<(Self, usize)> {
         let (meta, primary) = metadata(file)?;
         let mut count = 0;
-        let index = Self::read_meta(file, meta, primary, Some(&mut count))?;
+        let index = Self::read_meta(file, meta, primary, Some(&mut count), false)?;
         Ok((index, count))
     }
 
@@ -110,6 +134,7 @@ impl<'a> ImageIndex<'a> {
         meta: &'a [u8],
         primary_id: usize,
         mime_count: Option<&mut usize>,
+        directory: bool,
     ) -> Result<Self> {
         let mut index = Self {
             file,
@@ -122,11 +147,14 @@ impl<'a> ImageIndex<'a> {
             if v < 2 {
                 return Err(Error::Unsupported("legacy item information"));
             }
-            if id == 0 {
+            if id == 0 && !(directory && primary_id != 0) {
                 return Err(Error::Invalid("item id"));
             }
             let protected = r.uint(2)? != 0;
             let kind = r.fourcc()?;
+            if id == 0 && &kind != b"mski" {
+                return Err(Error::Invalid("item id"));
+            }
             let name_end =
                 r.0.iter()
                     .position(|&b| b == 0)
@@ -156,14 +184,26 @@ impl<'a> ImageIndex<'a> {
         if index.items.windows(2).any(|pair| pair[0].id == pair[1].id) {
             return Err(Error::Invalid("duplicate item id"));
         }
-        let primary = index
-            .item(index.primary_id)
-            .ok_or(Error::Missing("primary item entry"))?;
-        if !primary.is_image || primary.hidden {
-            return Err(Error::Invalid("primary image"));
+        if primary_id == 0 {
+            if index.items.iter().any(|i| i.is_image) {
+                return Err(Error::Invalid("null image handler"));
+            }
+            super::visit_locations(meta, |id, loc| {
+                if loc.external != 0 || loc.method > 1 || index.item(id as u32).is_none() {
+                    return Err(Error::Invalid("metadata location"));
+                }
+                Ok(())
+            })?;
+        } else {
+            let primary = index
+                .item(index.primary_id)
+                .ok_or(Error::Missing("primary item entry"))?;
+            if !primary.is_image || primary.hidden {
+                return Err(Error::Invalid("primary image"));
+            }
         }
         if let Some(iref) = unique(meta, b"iref")? {
-            index.read_references(iref, mime_count)?;
+            index.read_references(iref, mime_count, directory)?;
         }
         Ok(index)
     }
@@ -172,6 +212,7 @@ impl<'a> ImageIndex<'a> {
         &mut self,
         data: &'a [u8],
         mut mime_count: Option<&mut usize>,
+        directory: bool,
     ) -> Result<()> {
         let mut r = Reader(data);
         let (version, _) = r.full(1, 0)?;
@@ -208,9 +249,12 @@ impl<'a> ImageIndex<'a> {
                 if edge.from == edge.to {
                     return Err(Error::Invalid("self reference"));
                 }
-                let target = self
-                    .item(edge.to)
-                    .ok_or(Error::Invalid("reference target"))?;
+                let Some(target) = self.item(edge.to) else {
+                    if directory && &child.kind == b"dimg" && &self.items[source].kind == b"grid" {
+                        continue;
+                    }
+                    return Err(Error::Invalid("reference target"));
+                };
                 // A tone-mapped rendition can share auxiliary images with
                 // its base image. Do not expose tmap as a decodable master.
                 let valid_target = target.is_image
@@ -310,6 +354,28 @@ impl<'a> ImageIndex<'a> {
     pub fn raw_item_data(&self, id: u32, limit: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
         if self.item(id).ok_or(Error::Missing("item"))?.protected {
             return Err(Error::Unsupported("protected item"));
+        }
+        if self.primary_id == 0 {
+            // The metadata handler accepts an explicitly empty extent.
+            // A zero length on a coded image retains its usual EOF meaning.
+            let mut empty = None;
+            super::visit_locations(self.meta, |item, loc| {
+                if item == id as usize {
+                    if empty.is_some() {
+                        return Err(Error::Invalid("duplicate location"));
+                    }
+                    empty = Some(
+                        loc.num == 1
+                            && loc.len != 0
+                            && loc.method == 0
+                            && loc.base.iter().chain(loc.extents).all(|&b| b == 0),
+                    );
+                }
+                Ok(())
+            })?;
+            if empty == Some(true) {
+                return Ok(std::borrow::Cow::Borrowed(&[]));
+            }
         }
         super::read_item_data(
             self.file,

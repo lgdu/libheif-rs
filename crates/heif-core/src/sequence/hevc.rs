@@ -114,6 +114,10 @@ impl<'a> HevcEntry<'a> {
 
     /// Read the payload of an `hvcC` property or sample entry child box.
     pub fn parse(config: &'a [u8]) -> Result<Self> {
+        Self::configuration(config, false)
+    }
+
+    fn configuration(config: &'a [u8], plugin: bool) -> Result<Self> {
         if config.len() > MAX_PACKET {
             return Err(Error::Limit);
         }
@@ -148,7 +152,7 @@ impl<'a> HevcEntry<'a> {
             }
         }
         r.end()?;
-        if parameters != 7 {
+        if parameters != 7 && !(plugin && header[22] == 0) {
             return Err(Error::Invalid("missing track VPS, SPS or PPS"));
         }
         Ok(Self {
@@ -169,6 +173,13 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
             return Err(Error::Unsupported("interlaced HEVC track"));
         }
         Self::parse(required(boxes, b"hvcC")?)
+    }
+
+    fn parse_plugin_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        if &kind != b"hvc1" || optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
+            return Err(Error::Unsupported("HEVC plugin sample entry"));
+        }
+        Self::configuration(required(boxes, b"hvcC")?, true)
     }
 
     fn index_dependencies(&mut self, table: &[u8], count: usize) {

@@ -79,6 +79,13 @@ impl<'a> SequenceMovie<'a> {
     pub fn sample_iter(&self, id: u32) -> Result<SequenceSamples<'a>> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
+        if t.shared_metadata {
+            // parse_for_libheif validated the complete immutable table and
+            // checked local containment before setting this flag.
+            return Ok(SequenceSamples {
+                source: Source::Table(Flat::new(self.file, t.table, t.descriptions().len())?),
+            });
+        }
         if let Some(i) = t.forward(self.file) {
             return Ok(SequenceSamples {
                 source: Source::Fragments(i),
@@ -164,10 +171,19 @@ struct Flat<'a, 'b> {
 
 impl<'a, 'b> Flat<'a, 'b> {
     fn new(file: &'a [u8], table: &'b [u8], descriptions: usize) -> Result<Self> {
+        Self::with_extent(file, file.len(), table, descriptions)
+    }
+
+    fn with_extent(
+        file: &'a [u8],
+        end: usize,
+        table: &'b [u8],
+        descriptions: usize,
+    ) -> Result<Self> {
         let mut sizes = full(table_required(table, b"stsz")?)?;
         let fixed = sizes.uint(4)?;
         let count = sizes.uint(4)?;
-        if count > MAX_SAMPLES || count > file.len() {
+        if count > MAX_SAMPLES || count > end {
             return Err(Error::Limit);
         }
         if count == 0 || sizes.0.len() != if fixed == 0 { count * 4 } else { 0 } {
@@ -207,7 +223,7 @@ impl<'a, 'b> Flat<'a, 'b> {
             in_chunk: 0,
             description: 0,
             pos: 0,
-            end: file.len(),
+            end,
             unordered: false,
             sync,
             next_sync: 0,
@@ -281,6 +297,22 @@ impl<'a, 'b> Flat<'a, 'b> {
     }
 
     fn step(&mut self, media: Option<&[Range<usize>]>) -> Result<SequenceSample<'a>> {
+        let dts = self.dts;
+        let (range, is_sync) = self.next_extent(media)?;
+        Ok(SequenceSample {
+            bytes: self.file.get(range).ok_or(Error::Truncated)?,
+            dts,
+            decode_duration: self.delta,
+            pts: dts,
+            duration: self.delta,
+            is_sync,
+            description_index: self.description,
+        })
+    }
+
+    // The callback reader can validate the whole table without copying an
+    // mdat, or creating a sparse in-memory buffer as large as a file offset.
+    fn next_extent(&mut self, media: Option<&[Range<usize>]>) -> Result<(Range<usize>, bool)> {
         if self.in_chunk == 0 {
             self.begin_chunk(media)?;
         }
@@ -309,21 +341,13 @@ impl<'a, 'b> Flat<'a, 'b> {
         if is_sync {
             self.advance_sync()?;
         }
-        let sample = SequenceSample {
-            bytes: &self.file[self.pos..self.pos + len],
-            dts: self.dts,
-            decode_duration: self.delta,
-            pts: self.dts,
-            duration: self.delta,
-            is_sync,
-            description_index: self.description,
-        };
+        let range = self.pos..self.pos + len;
         self.pos += len;
         self.dts += u64::from(self.delta);
         self.remaining -= 1;
         self.in_chunk -= 1;
         self.in_run -= 1;
-        Ok(sample)
+        Ok((range, is_sync))
     }
 
     fn finish(&self) -> Result<()> {
@@ -335,6 +359,79 @@ impl<'a, 'b> Flat<'a, 'b> {
         }
         Ok(())
     }
+}
+
+impl super::SequenceTrack<'_> {
+    /// Validate the local packet extents of one linear uncompressed track
+    /// against ordered callback-reader media ranges. Each extent comes with
+    /// its media duration. No part of the sample payload is read here.
+    #[doc(hidden)]
+    pub fn uncompressed_packet_ranges(
+        &self,
+        media: &[Range<usize>],
+    ) -> Result<Vec<(Range<usize>, u32)>> {
+        self.local()?;
+        if media.is_empty()
+            || media.iter().any(Range::is_empty)
+            || media.windows(2).any(|p| p[0].end > p[1].start)
+            || !self.primary()
+            || self.descriptions().len() != 1
+            || &self.descriptions()[0].kind != b"uncv"
+            || !self.references().is_empty()
+            || !self.auxiliary_types()?.is_empty()
+            || table_optional(self.table, b"ctts")?.is_some()
+            || table_optional(self.table, b"cslg")?.is_some()
+        {
+            return Err(Error::Unsupported("callback sequence layout"));
+        }
+        let mut cursor = Flat::with_extent(&[], media[media.len() - 1].end, self.table, 1)?;
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(cursor.count)
+            .map_err(|_| Error::Limit)?;
+        while cursor.remaining != 0 {
+            let (range, _) = cursor.next_extent(Some(media))?;
+            if cursor.unordered {
+                return Err(Error::Unsupported("non-monotone callback sequence"));
+            }
+            result.push((range, cursor.delta));
+        }
+        cursor.finish()?;
+        if cursor.dts != self.duration {
+            return Err(Error::Invalid("media duration or sample count"));
+        }
+        Ok(result)
+    }
+}
+
+// Some old metadata writers restart each chunk at the same payload
+// address. The fixed packet size guarantees that aliases are exact. Bound
+// all logical packet bytes, including repeated extents, by actual media.
+// A shifted or partially overlapping range must use the normal validator.
+pub(super) fn legacy_metadata_timing(
+    file: &[u8],
+    media: &[Range<usize>],
+    table: &[u8],
+) -> Result<Option<(usize, u64)>> {
+    let mut flat = Flat::new(file, table, 1)?;
+    if flat.fixed == 0
+        || flat.fixed.checked_mul(flat.count).ok_or(Error::Limit)?
+            > media.iter().map(Range::len).sum()
+        || table_optional(table, b"ctts")?.is_some()
+        || table_optional(table, b"cslg")?.is_some()
+    {
+        return Ok(None);
+    }
+    let mut offsets = flat.offsets.0.chunks_exact(flat.offset_size);
+    let first = offsets.next().ok_or(Error::Invalid("first chunk"))?;
+    if !offsets.all(|o| o == first) {
+        return Ok(None);
+    }
+    while flat.remaining != 0 {
+        flat.step(Some(media))?;
+    }
+    flat.finish()?;
+    Ok(Some((flat.count, flat.dts)))
 }
 
 pub(super) fn index_with_chunks<'a>(

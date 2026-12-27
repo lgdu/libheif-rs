@@ -62,24 +62,15 @@ fn profile_flags(format: Format) -> Result<(u8, u8), EncodeError> {
     Ok((profile, flags))
 }
 
-/// Single operating point with in-band sequence header, no timing model or
-/// initial display delay. A normal sequence has a different level bit offset
-/// from a reduced still picture header.
+/// A full sequence header may carry timing information, which changes
+/// the bit offset of the first operating point's level and tier.
 pub fn sequence_config(bytes: &[u8], format: Format) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::Packet;
-    let (profile, mut flags) = profile_flags(format)?;
-    let [a, b, c, d, ..] = *sequence_header(bytes).ok_or(Packet)? else {
-        return Err(Packet);
-    };
-    if a != profile << 5 || b != 0 || c != 0 {
-        return Err(Packet);
-    }
-    let level = d >> 3;
-    if level > 7 && d & 4 != 0 {
-        flags |= 0x80;
-    }
-    // Chroma sample position is unspecified for these tracks.
-    Ok(vec![0x81, (profile << 5) | level, flags & !3, 0])
+    let (profile, flags) = profile_flags(format)?;
+    let header = sequence_header(bytes).ok_or(Packet)?;
+    heif_core::av1::sequence_config(header, profile, flags)
+        .map(Vec::from)
+        .map_err(|_| Packet)
 }
 
 pub(super) fn avif(

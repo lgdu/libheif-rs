@@ -151,12 +151,17 @@ impl<'a> SingleImage<'a> {
 
     /// Take dimensions, precision and sampling directly from SIZ.
     pub fn mux_jpeg2000(self, color: Nclx) -> Result<Vec<u8>, ItemError> {
+        self.mux_jpeg2000_with_profile(Some(color))
+    }
+
+    /// As [Self::mux_jpeg2000], optionally omitting the NCLX property.
+    pub fn mux_jpeg2000_with_profile(self, color: Option<Nclx>) -> Result<Vec<u8>, ItemError> {
         let Self::Jpeg2000 { packet, .. } = self else {
             return Err(ItemError::Invalid("JPEG 2000 item"));
         };
         let s = crate::jpeg2000::Codestream::parse(packet)?;
         self.with_pixel_aspect_ratio(1, 1)
-            .write(s.width, s.height, s.depth, s.chroma, Some(color))
+            .write(s.width, s.height, s.depth, s.chroma, color)
     }
 
     /// Write an 8-bit JPEG item with a full-range color profile.
@@ -288,6 +293,7 @@ impl SingleImageWriter<'_> {
         use ItemError::{Invalid, Limit};
         let mono = chroma == 0;
         let ratio = self.pixel_aspect_ratio;
+        let mut miaf_profile = true;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
             SingleImage::Vvc { config, packet } => {
                 let entry = crate::VvcEntry::parse(config)?;
@@ -362,7 +368,7 @@ impl SingleImageWriter<'_> {
                 parameters,
                 nals,
                 padded_size,
-                ..
+                config,
             } => {
                 if parameters
                     .iter()
@@ -377,11 +383,9 @@ impl SingleImageWriter<'_> {
                         size.checked_add(4)?.checked_add(nal.len())
                     })
                     .ok_or(Limit)?;
-                let brand = if depth > 8 || chroma != 1 {
-                    *b"heix"
-                } else {
-                    *b"heic"
-                };
+                let profile = crate::hevc_brand::Profile::read(&config);
+                let brand = profile.image;
+                miaf_profile = profile.miaf;
                 (b"hvc1", brand, padded_size, config_len, payload_len)
             }
         };
@@ -411,7 +415,9 @@ impl SingleImageWriter<'_> {
                     _ => true,
                 };
         let brands = [*b"mif1", brand, *b"miaf"];
-        let count = if miaf && !jpeg && !matches!(&brand, b"j2ki" | b"avci" | b"vvic") {
+        let count = if brand == *b"mif1" {
+            1
+        } else if miaf && miaf_profile && !jpeg && !matches!(&brand, b"j2ki" | b"avci" | b"vvic") {
             3
         } else {
             2

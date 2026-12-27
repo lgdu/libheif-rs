@@ -727,9 +727,14 @@ fn visit_associations<'a>(
 impl<'a> Associations<'a, '_> {
     // Check indexes and duplicates for every accessor, including lookups
     // that only need a subset of properties and never read image data.
-    fn for_each(
+    fn for_each(&self, visit: impl FnMut(crate::BoxView<'a>, bool) -> Result<()>) -> Result<()> {
+        self.visit(visit, false)
+    }
+
+    fn visit(
         &self,
         mut visit: impl FnMut(crate::BoxView<'a>, bool) -> Result<()>,
+        directory: bool,
     ) -> Result<()> {
         let mut seen = [0u64; MAX_ITEMS.div_ceil(64)];
         let mut fields = Reader(self.fields);
@@ -750,6 +755,9 @@ impl<'a> Associations<'a, '_> {
                 .ok_or(Error::Invalid("property index"))?;
             let bit = 1u64 << (index % 64);
             if seen[index / 64] & bit != 0 {
+                if directory && matches!(&p.kind, b"imir" | b"irot" | b"clap") {
+                    continue;
+                }
                 return Err(Error::Invalid("property index"));
             }
             seen[index / 64] |= bit;
@@ -893,6 +901,13 @@ impl<'a> PrimaryItem<'a> {
                     } else {
                         r.end()?;
                     }
+                }
+                b"mskC" if &self.kind == b"mski" => {
+                    r.full(0, 0)?;
+                    if !matches!(r.uint(1)?, 8 | 16) {
+                        return Err(Error::Unsupported("mski depth"));
+                    }
+                    r.end()?;
                 }
                 b"auxC" => {
                     r.full(0, 0)?;

@@ -297,19 +297,13 @@ impl SequenceConfig<'_> {
             Self::Avif(_) | Self::AvifSized(..) => b"avis",
             Self::Vvc(_) | Self::VvcSized(..) => b"vvis",
             Self::Avc(_) | Self::AvcSized(..) => b"avcs",
-            Self::Heic(c) | Self::HeicSized(c, ..)
-                if matches!(c[1] & 31, 1 | 3) || c[2] & 0x50 != 0 =>
-            {
-                b"hevc"
+            Self::Heic(c) | Self::HeicSized(c, ..) => {
+                match &crate::hevc_brand::Profile::read(c).image {
+                    b"heic" => b"hevc",
+                    b"heix" => b"hevx",
+                    _ => b"msf1",
+                }
             }
-            Self::Heic(c) | Self::HeicSized(c, ..)
-                if matches!(c[1] & 31, 2 | 4) || c[2] & 0x28 != 0 =>
-            {
-                b"hevx"
-            }
-            // High throughput and screen content profiles have no own
-            // sequence brand (ISO/IEC 23008-12 B.4.2.2).
-            Self::Heic(_) | Self::HeicSized(..) => b"msf1",
         }
     }
 

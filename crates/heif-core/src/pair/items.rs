@@ -98,6 +98,25 @@ impl StillEdits {
         self.primary = self.is_canvas(item).then_some(item as u16);
     }
 
+    /// A mask has its own payload and properties, without a codec packet slot.
+    pub fn mask(&mut self, item: u32, size: (u32, u32), data: Vec<u8>) -> Result<()> {
+        if size.0 == 0 || size.1 == 0 || u64::from(size.0) * u64::from(size.1) != data.len() as u64
+        {
+            return Err(Invalid("mask dimensions"));
+        }
+        self.add_metadata(item, *b"mski", &[], &[], data)?;
+        self.canvases.insert(id(item)?);
+        self.property(item, item, *b"mskC", vec![0, 0, 0, 0, 8], true)?;
+        self.property(
+            item,
+            item,
+            *b"ispe",
+            super::grid::ispe(size).to_vec(),
+            false,
+        )?;
+        self.property(item, item, *b"pixi", vec![0, 0, 0, 0, 1, 8], false)
+    }
+
     pub fn grid(
         &mut self,
         item: u32,

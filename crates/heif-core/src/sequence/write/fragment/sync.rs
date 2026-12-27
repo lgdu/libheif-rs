@@ -167,8 +167,12 @@ fn visit_samples<'a>(
     dependencies: impl Iterator<Item = u8>,
     mut accept: impl FnMut(u64),
 ) -> Result<()> {
-    let entries =
-        descriptions::<VisualEntry<'_>>(table_required(t.table, b"stsd")?, t.width, t.height)?;
+    let entries = descriptions::<VisualEntry<'_>>(
+        table_required(t.table, b"stsd")?,
+        t.width,
+        t.height,
+        false,
+    )?;
     let mut leading = Vec::new();
     leading
         .try_reserve_exact(index.len())

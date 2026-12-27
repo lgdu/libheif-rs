@@ -114,7 +114,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
     movie: &SequenceMovie<'a>,
     requested: Option<u32>,
 ) -> Result<VisualTrack<'a, E>> {
-    select_inner(movie, requested, None, false)
+    select_inner(movie, requested, None, Mode::Edited)
 }
 
 // Older writers used pict+auxl for coverage without an auxi declaration.
@@ -144,7 +144,8 @@ pub(super) fn legacy_alpha<'a>(movie: &SequenceMovie<'a>) -> Result<super::AvifT
         return Err(Error::Invalid("legacy AVIF track references"));
     }
 
-    let picture: super::AvifTrack<'_> = select_inner(movie, Some(color.id), Some(mask.id), false)?;
+    let picture: super::AvifTrack<'_> =
+        select_inner(movie, Some(color.id), Some(mask.id), Mode::Edited)?;
     let alpha = picture
         .alpha_track()
         .ok_or(Error::Missing("legacy AVIF Alpha"))?;
@@ -188,7 +189,41 @@ impl<'a> SequenceMovie<'a> {
     /// without constructing the Rust presentation graph first: the C API
     /// ignores even a dwell-only or all-gap program and plays the media.
     pub fn media_track(&self, id: u32) -> Result<super::MixedTrack<'a>> {
-        select_inner(self, Some(id), None, true)
+        select_inner(self, Some(id), None, Mode::Media)
+    }
+
+    /// External decoder input may consist of HEVC access unit delimiters
+    /// alone. Without parameter sets never deliver coded data to a plugin.
+    #[doc(hidden)]
+    pub fn plugin_media_track(&self, id: u32) -> Result<super::MixedTrack<'a>> {
+        let track: super::MixedTrack<'_> = select_inner(self, Some(id), None, Mode::Plugin)?;
+        for lane in [
+            Some(&track),
+            track.alpha.as_deref(),
+            track.depth.as_deref(),
+            track.thumbnail.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for sample in lane.samples() {
+                let super::VisualEntry::Hevc(v) =
+                    &lane.descriptions[sample.description_index as usize - 1].entry
+                else {
+                    continue;
+                };
+                if v.config_nals().is_empty() {
+                    crate::nal::scan(sample.bytes, v.nal_length_size, |unit| {
+                        if unit.starts_with(&[70, 1]) {
+                            Ok(())
+                        } else {
+                            Err(Error::Invalid("HEVC sample without parameter sets"))
+                        }
+                    })?;
+                }
+            }
+        }
+        Ok(track)
     }
 }
 
@@ -199,11 +234,18 @@ impl<'a, E> VisualTrack<'a, E> {
     }
 }
 
+#[derive(PartialEq)]
+enum Mode {
+    Edited,
+    Media,
+    Plugin,
+}
+
 fn select_inner<'a, E: SampleEntry<'a>>(
     movie: &SequenceMovie<'a>,
     requested: Option<u32>,
     legacy: Option<u32>,
-    media: bool,
+    mode: Mode,
 ) -> Result<VisualTrack<'a, E>> {
     let selected = if let Some(id) = requested {
         movie.track(id).ok_or(Error::Missing("track ID"))?
@@ -243,7 +285,12 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         let (timescale, duration, length) = (t.timescale, t.duration, t.track_duration);
         let table = t.table;
         t.local()?;
-        let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
+        let mut desc = descriptions::<E>(
+            table_required(table, b"stsd")?,
+            width,
+            height,
+            mode == Mode::Plugin,
+        )?;
         let codec = t.descriptions()[0].kind;
         let kind = if legacy == Some(id) {
             if desc[0].aux_type.is_some() {
@@ -304,7 +351,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                 switches.push(i + 1);
             }
         }
-        let (plays, presentation) = if media {
+        let (plays, presentation) = if mode != Mode::Edited {
             t.libheif_passes(movie_timescale, movie_duration)?;
             (
                 SequencePlays::Finite(1),

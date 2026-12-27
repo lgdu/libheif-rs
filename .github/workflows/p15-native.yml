@@ -1,0 +1,79 @@
+name: P15 native packaging
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/p15-native.yml'
+      - 'cmake/Info.plist.in'
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  framework:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native codecs
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install pkgconf aom dav1d libde265 x265
+          pkg-config --modversion aom dav1d libde265 x265
+      - name: Build and install both macOS library forms
+        run: |
+          cmake -S . -B native -DCMAKE_BUILD_TYPE=Debug -DBUILD_FRAMEWORK=ON \
+            -DENABLE_PLUGIN_LOADING=ON -DWITH_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$PWD/install"
+          cmake --build native
+          cmake --install native
+          codesign --verify --strict install/Frameworks/heif.framework
+          otool -L install/Frameworks/heif.framework/heif
+      - name: Link the same client against both installed forms
+        run: |
+          cc -Iinstall/include benchmarks/c-api/p156_provider.c -Finstall/Frameworks -framework heif \
+            -Wl,-rpath,"$PWD/install/Frameworks" -o framework-client
+          cc -Iinstall/include benchmarks/c-api/p156_provider.c -Linstall/lib -lheif \
+            -Wl,-rpath,"$PWD/install/lib" -o dylib-client
+          for exe in framework-client dylib-client; do
+            ./$exe 1111
+            LIBHEIF_PLUGIN_PATH='/tmp/Plugins One::/tmp/Plugins Two:' ./$exe paths
+          done
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-aom
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-libde265
+            mingw-w64-ucrt-x86_64-x265
+      - name: Compile the Rust DLL and run the public-header client
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL -o api.tar.gz https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
+          echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | sha256sum -c -
+          tar -xzf api.tar.gz libheif-1.23.7/libheif/api
+          api=libheif-1.23.7/libheif/api
+          sed -e 's/@PROJECT_VERSION_MAJOR@/1/g' -e 's/@PROJECT_VERSION_MINOR@/23/g' \
+            -e 's/@PROJECT_VERSION_PATCH@/7/g' -e 's/@PLUGIN_DIRECTORY@/plugins/g' \
+            "$api/libheif/heif_version.h.in" >"$api/libheif/heif_version.h"
+          pkg-config --modversion aom dav1d libde265 x265
+          cargo build --locked -p heif-capi
+          gcc -I"$api" benchmarks/c-api/p156_provider.c target/debug/heif.dll -o target/debug/client.exe
+          target/debug/client.exe 1111
+          MSYS2_ENV_CONV_EXCL=LIBHEIF_PLUGIN_PATH LIBHEIF_PLUGIN_PATH='C:\Plugins One;;D:\Plugins Two;' target/debug/client.exe paths

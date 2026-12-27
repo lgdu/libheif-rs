@@ -96,6 +96,67 @@ pub(super) fn media_header(
     [out.start(b"stbl"), minf, mdia]
 }
 
+impl Track {
+    // libheif emits one chunk for a contiguous run of one description.
+    // Coalesce only after sample annotations have fixed the media offsets.
+    // No changes to interleaved or switching layouts, and no copy of mdat.
+    fn pack_contiguous(&mut self) -> Result<()> {
+        let start = self.close[0] + 8;
+        let mut mapping = None;
+        let mut sizes = None;
+        let mut offsets = None;
+        for child in crate::Boxes::new(&self.media.0[start..]) {
+            let child = child?;
+            let at = start + child.payload_offset;
+            let mut r = crate::boxes::Reader(child.payload);
+            match &child.kind {
+                b"stsc" => {
+                    r.take(4)?;
+                    if r.uint(4)? != 1 || r.uint(4)? != 1 || r.uint(4)? != 1 {
+                        return Ok(());
+                    }
+                    mapping = Some(at + 12);
+                }
+                b"stsz" => {
+                    r.take(4)?;
+                    if r.uint(4)? != 0 {
+                        return Ok(());
+                    }
+                    sizes = Some(r);
+                }
+                b"stco" => {
+                    r.take(4)?;
+                    offsets = Some((at, r));
+                }
+                _ => {}
+            }
+        }
+        let (Some(mapping), Some(mut sizes), Some((at, mut offsets))) = (mapping, sizes, offsets)
+        else {
+            return Ok(());
+        };
+        let n = offsets.uint(4)?;
+        if n < 2 || sizes.uint(4)? != n {
+            return Ok(());
+        }
+        let mut next = offsets.uint(4)?;
+        for _ in 1..n {
+            next = next.checked_add(sizes.uint(4)?).ok_or(Error::Limit)?;
+            if offsets.uint(4)? != next {
+                return Ok(());
+            }
+        }
+        self.media.patch(mapping, n);
+        self.media.patch(at - 8, 20);
+        self.media.patch(at + 4, 1);
+        self.media.0.drain(at + 12..at + 8 + 4 * n);
+        for pos in self.close {
+            self.media.end(pos);
+        }
+        Ok(())
+    }
+}
+
 impl SequenceMuxer {
     pub fn new(movie_timescale: u32) -> Result<Self> {
         if movie_timescale == 0 {
@@ -414,6 +475,11 @@ impl SequenceMuxer {
         }
         out.0[24..28].copy_from_slice(if &brand == b"msf1" { b"iso6" } else { &brand });
         super::annotations::write(&mut out, &mut self.tracks)?;
+        if ids.is_some() {
+            for track in &mut self.tracks {
+                track.pack_contiguous()?;
+            }
+        }
         out.end(mdat);
         let mut bytes = 128u64;
         for t in &self.tracks {

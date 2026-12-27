@@ -41,6 +41,9 @@ pub(super) fn assemble<'a>(
     let data = plugins::frame_packet(nals, prefix, sample, length, limits)?;
     let (area, pictures) = match entry {
         VisualEntry::Av1(_) => heif_core::av1::coded_work(prefix, sample).map_err(Failure::from)?,
+        // plugin_media_track verifies every unconfigured HEVC NAL is a
+        // single-layer access unit delimiter, including header-only AUDs.
+        VisualEntry::Hevc(v) if v.config_nals().is_empty() => (0, 0),
         VisualEntry::Hevc(v) => (
             heif_heic::sequence_packet_pixels(v, &data, 4, dimensions).map_err(Failure::from)?,
             heif_core::HevcEntry::picture_count(&data, 4).map_err(Failure::from)?,
@@ -53,7 +56,7 @@ pub(super) fn assemble<'a>(
             area(heif_core::vvc::max_coded_size(&data, 4))?,
             heif_core::vvc::picture_count(&data, 4).map_err(Failure::from)?,
         ),
-        VisualEntry::Jpeg(_) => (jpeg_area(&data)?, 1),
+        VisualEntry::Jpeg(_) => (plugins::jpeg_area(&data)?, 1),
         VisualEntry::Jpeg2000(_) => {
             let h = heif_core::jpeg2000::MainHeader::parse(&data).map_err(Failure::from)?;
             (u64::from(h.width) * u64::from(h.height), 1)
@@ -75,34 +78,5 @@ fn area(size: Result<(u32, u32), ItemError>) -> Result<u64, Error> {
         Ok((w, h)) => Ok(u64::from(w) * u64::from(h)),
         Err(ItemError::Missing(_)) => Ok(0),
         Err(e) => Err(Failure::from(e).into()),
-    }
-}
-
-// Stop at SOF. Optional JPEG codec features must not be needed merely to
-// check the dimensions of a sample going to an external plugin.
-fn jpeg_area(data: &[u8]) -> Result<u64, Error> {
-    let mut data = data.strip_prefix(&[255, 216]).ok_or(BAD)?;
-    loop {
-        data = data.strip_prefix(&[255]).ok_or(BAD)?;
-        while let Some(rest) = data.strip_prefix(&[255]) {
-            data = rest;
-        }
-        let (&kind, segment) = data.split_first().ok_or(BAD)?;
-        let (len, _) = segment.split_first_chunk::<2>().ok_or(BAD)?;
-        let len = usize::from(u16::from_be_bytes(*len));
-        if len < 2 || matches!(kind, 0 | 0xd0..=0xda) {
-            return Err(Failure::Invalid.into());
-        }
-        let (header, rest) = segment.split_at_checked(len).ok_or(BAD)?;
-        if matches!(kind, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
-            let header = header.first_chunk::<7>().ok_or(BAD)?;
-            let height = u16::from_be_bytes([header[3], header[4]]);
-            let width = u16::from_be_bytes([header[5], header[6]]);
-            if width == 0 || height == 0 {
-                return Err(Failure::Invalid.into());
-            }
-            return Ok(u64::from(width) * u64::from(height));
-        }
-        data = rest;
     }
 }

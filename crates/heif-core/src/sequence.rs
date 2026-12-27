@@ -147,6 +147,9 @@ impl<Entry> std::ops::Deref for VisualTrack<'_, Entry> {
 
 trait SampleEntry<'a>: Sized {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self>;
+    fn parse_plugin_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
+        Self::parse_entry(kind, boxes)
+    }
     fn monochrome(&self) -> bool;
     fn av1_420(&self) -> bool {
         false
@@ -246,6 +249,21 @@ impl<'a, E> VisualTrack<'a, E> {
     /// Color signalling for a physical sample.
     pub fn sample_color(&self, index: usize) -> Option<Nclx> {
         self.descriptions[self.samples.get(index)?.description_index as usize - 1].color
+    }
+
+    /// Nested property boxes from the physical sample's visual description.
+    pub fn sample_properties(&self, index: usize) -> Option<&'a [u8]> {
+        Some(self.descriptions[self.samples.get(index)?.description_index as usize - 1].properties)
+    }
+
+    /// Let the C renderer compare the elementary stream's own signal with
+    /// the original colr box before choosing the conversion profile.
+    #[doc(hidden)]
+    pub fn defer_color(&mut self) {
+        self.color = None;
+        for d in &mut self.descriptions {
+            d.color = None;
+        }
     }
 
     /// Maximal contiguous range sharing the sample's description.
@@ -488,6 +506,7 @@ fn clock(data: &[u8], movie: bool, fragmented: bool) -> Result<(u32, u64)> {
 
 #[derive(Debug)]
 struct Description<'a, E> {
+    properties: &'a [u8],
     pixel_aspect_ratio: (u32, u32),
     width: u32,
     height: u32,
@@ -500,6 +519,7 @@ fn descriptions<'a, E: SampleEntry<'a>>(
     data: &'a [u8],
     width: u32,
     height: u32,
+    plugin: bool,
 ) -> Result<Vec<Description<'a, E>>> {
     let mut r = full(data)?;
     let count = r.uint(4)?;
@@ -517,6 +537,7 @@ fn descriptions<'a, E: SampleEntry<'a>>(
             b.payload,
             (width, height),
             count > 1,
+            plugin,
         )?);
     }
     if result.len() != count {
@@ -530,6 +551,7 @@ fn description<'a, E: SampleEntry<'a>>(
     data: &'a [u8],
     canvas: (u32, u32),
     dynamic: bool,
+    plugin: bool,
 ) -> Result<Description<'a, E>> {
     let mut entry = Reader(data);
     entry.take(6)?;
@@ -551,7 +573,11 @@ fn description<'a, E: SampleEntry<'a>>(
         return Err(Error::Unsupported("frames per visual sample"));
     }
     entry.take(36)?;
-    let description = E::parse_entry(kind, entry.0)?;
+    let description = if plugin {
+        E::parse_plugin_entry(kind, entry.0)?
+    } else {
+        E::parse_entry(kind, entry.0)?
+    };
     description.check_dimensions((width, height))?;
     let pixel_aspect_ratio = if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);
@@ -564,27 +590,40 @@ fn description<'a, E: SampleEntry<'a>>(
     } else {
         (1, 1)
     };
-    let color = if let Some(colr) = optional(entry.0, b"colr")? {
-        let mut r = Reader(colr);
-        if &r.fourcc()? != b"nclx" {
-            return Err(Error::Unsupported("track color profile"));
+    let mut color = None;
+    let mut icc = false;
+    for property in Boxes::new(entry.0) {
+        let property = property?;
+        if &property.kind != b"colr" {
+            continue;
         }
-        let color = Nclx {
+        let mut r = Reader(property.payload);
+        match &r.fourcc()? {
+            b"prof" | b"rICC" => {
+                if icc || r.0.is_empty() {
+                    return Err(Error::Invalid("track ICC profile"));
+                }
+                icc = true;
+                continue;
+            }
+            b"nclx" if color.is_none() => {}
+            b"nclx" => return Err(Error::Invalid("duplicate track NCLX profile")),
+            _ => return Err(Error::Unsupported("track color profile")),
+        }
+        color = Some(Nclx {
             primaries: r.uint(2)? as u16,
             transfer: r.uint(2)? as u16,
             matrix: r.uint(2)? as u16,
             full_range: r.uint(1)? & 128 != 0,
-        };
+        });
         r.end()?;
-        Some(color)
-    } else {
-        None
-    };
+    }
     let aux_type = optional(entry.0, b"auxi")?
         .map(full)
         .transpose()?
         .map(|r| r.0);
     Ok(Description {
+        properties: entry.0,
         pixel_aspect_ratio,
         width,
         height,
@@ -646,6 +685,56 @@ mod chunk_order_tests {
         push(b"stsc", &[1, 1, 1, 1]);
         push(b"stts", &[1, 3, 10]);
         table
+    }
+
+    #[test]
+    fn legacy_metadata_aliases_must_be_exact_local_and_bounded() {
+        let input = b"aaCC....bb";
+        let media = [0..4, 8..10];
+        let timing = |offsets| cursor::legacy_metadata_timing(input, &media, &table(offsets));
+        assert_eq!(timing([0, 0, 0]).unwrap(), Some((3, 30)));
+        assert_eq!(timing([0, 1, 0]).unwrap(), None);
+        assert!(timing([3, 3, 3]).is_err());
+        assert!(timing([6, 6, 6]).is_err());
+        assert_eq!(
+            cursor::legacy_metadata_timing(input, &[0..2, 8..10], &table([0, 0, 0])).unwrap(),
+            None
+        );
+        assert!(index(input, &media, &table([0, 0, 0]), 1).is_err());
+    }
+
+    #[test]
+    fn compact_c_movie_keeps_verified_uncv_packet_ranges() {
+        let mut writer =
+            SequenceWriter::with_optional_color(4, 4, 1000, SequencePlays::Finite(1), None)
+                .unwrap();
+        for n in 1..=3u8 {
+            writer.push_sample(&[n; 16], n as u32 * 10, true).unwrap();
+        }
+        let mut mux = SequenceMuxer::new(1000).unwrap();
+        let layout = crate::uncompressed::Layout::mono(8);
+        writer
+            .finish_into(
+                &mut mux,
+                VisualHandler::Picture,
+                SequenceDescriptions::single(&SequenceConfig::Uncompressed(&layout)),
+                None,
+                None,
+            )
+            .unwrap();
+        let bytes = mux.finish_with_track_ids(&[7], false).unwrap();
+        let movie = SequenceMovie::parse(&bytes).unwrap();
+        let t = movie.track(7).unwrap();
+        assert_eq!(movie.sample_chunk_starts(7).unwrap(), [0]);
+        let packets = t.uncompressed_packet_ranges(&movie.media).unwrap();
+        assert_eq!(packets.len(), 3);
+        for (i, (range, delta)) in packets.into_iter().enumerate() {
+            assert_eq!(&bytes[range], &[1 + i as u8; 16]);
+            assert_eq!(delta, 10 * (1 + i as u32));
+        }
+        let mut short = movie.media.clone();
+        short[0].end -= 1;
+        assert!(t.uncompressed_packet_ranges(&short).is_err());
     }
 
     #[test]

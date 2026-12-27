@@ -110,7 +110,7 @@ impl Lane {
             self.output = (target / frames) * frames + jump;
         }
         loop {
-            let (mut image, user) = self.pull(t, n * passes, settings, limits)?;
+            let (image, user) = self.pull(t, n * passes, settings, limits)?;
             let physical = t
                 .frame_timing((self.output % frames) as usize)
                 .ok_or(BAD)?
@@ -121,7 +121,6 @@ impl Lane {
             }
             self.output += 1;
             if self.output > target {
-                image.profiles.nclx = t.sample_color(physical).or(image.profiles.nclx);
                 return Ok((image, user));
             }
         }
@@ -233,6 +232,9 @@ impl Playback {
         };
         // SAFETY: borrowed options follow the declared version.
         if unsafe { plugins::select_format(fmt as i32, opts) }.is_none() {
+            if matches!(fmt, 1 | 4) && !crate::builtin_decoder(fmt as i32) {
+                return Err(MISSING);
+            }
             return Ok(None);
         }
         let file = t.data.clone().ok_or(END)?;
@@ -240,7 +242,7 @@ impl Playback {
         // this owner and drop before _file. The allocation never moves.
         let bytes = unsafe { std::slice::from_raw_parts(file.as_ptr(), file.len()) };
         let movie = SequenceMovie::parse_for_libheif(bytes).map_err(Failure::from)?;
-        let track = movie.media_track(id).map_err(Failure::from)?;
+        let track = movie.plugin_media_track(id).map_err(Failure::from)?;
         // SAFETY: Lane copies the selection, never retaining options.
         let (color, alpha) = unsafe {
             (
@@ -281,7 +283,7 @@ impl Playback {
         emitted: u32,
         once: bool,
         settings: &Settings,
-    ) -> Result<(Image, Option<Image>, bool), Error> {
+    ) -> Result<(Image, Option<Image>, bool, profile::Frame), Error> {
         let index = t.position(emitted, self.track.frame_count(), once)?;
         let passes = t.read(|e| e.passes.unwrap_or(1));
         let passes = u64::from(if once { passes.min(1) } else { passes });
@@ -303,6 +305,15 @@ impl Playback {
         };
         let duration = self.track.samples()[index].decode_duration;
         image.extra = t.read(|e| ImageExtra::from_sample(duration, e.samples.get(user)));
-        Ok((image, mask, self.track.is_premultiplied()))
+        let physical = self.track.frame_timing(index).ok_or(BAD)?.sample_index;
+        let profile = profile::Frame::read(
+            &self.track,
+            physical,
+            image.profiles.nclx,
+            settings,
+            t.limits,
+        )?;
+        image.profiles.nclx = profile.color.or(image.profiles.nclx);
+        Ok((image, mask, self.track.is_premultiplied(), profile))
     }
 }

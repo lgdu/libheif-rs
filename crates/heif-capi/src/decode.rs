@@ -26,6 +26,7 @@ pub(super) struct Info {
     pub coded: bool,
     pub unci: bool,
     pub mask: bool,
+    pub composite: bool,
     pub profile: Option<heif_core::Nclx>,
     overlay: bool,
     pub primary: bool,
@@ -39,6 +40,7 @@ pub(super) struct Info {
 enum Codec {
     Av1,
     Hevc,
+    Plugin(i32),
 }
 
 impl Info {
@@ -58,6 +60,7 @@ impl Info {
             chroma: -1,
             coded: false,
             unci: false,
+            composite: false,
             mask: false,
             overlay: false,
             preferred: (99, 99),
@@ -66,6 +69,14 @@ impl Info {
             avif_matrix: false,
             mixed_grid: false,
             invalid_derivation: false,
+        }
+    }
+
+    pub fn plugin_format(&self) -> Option<i32> {
+        if let Codec::Plugin(format) = self.codec {
+            Some(format)
+        } else {
+            None
         }
     }
 
@@ -79,6 +90,9 @@ impl Info {
         match self.codec {
             Codec::Av1 => "dav1d",
             Codec::Hevc => "libde265",
+            Codec::Plugin(2) => "openh264",
+            Codec::Plugin(3) => "jpeg",
+            Codec::Plugin(_) => "openjpeg",
         }
     }
 }
@@ -88,6 +102,9 @@ impl From<ItemError> for Failure {
         match err {
             ItemError::Limit => Self::Limit,
             ItemError::Truncated => Self::Truncated,
+            ItemError::Unsupported("nested auxiliary image" | "dependent auxiliary image") => {
+                Self::Invalid
+            }
             ItemError::Unsupported("essential property") => Self::EssentialProperty,
             ItemError::Unsupported(_) => Self::UnsupportedFeature,
             ItemError::Missing("primary item entry") => Self::NoPrimary,
@@ -147,6 +164,13 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>, Vec<u32>), Failure
         return Err(Failure::Unsupported);
     }
     let index = parse_index(data)?;
+    if index.primary_id() == 0 {
+        return Ok((
+            Info::unfinished_grid(0, (0, 0), false),
+            Vec::new(),
+            Vec::new(),
+        ));
+    }
     let primary = resolve(&index, index.primary_id())?;
     let ids = index.top_level_images().map(|item| item.id).collect();
     let images = index.images().map(|item| item.id).collect();
@@ -154,7 +178,7 @@ pub(super) fn inspect(data: &[u8]) -> Result<(Info, Vec<u32>, Vec<u32>), Failure
 }
 
 pub(super) fn parse_index(data: &[u8]) -> Result<ImageIndex<'_>, Failure> {
-    match ImageIndex::parse(data) {
+    match ImageIndex::parse_for_libheif(data) {
         Err(ItemError::Missing("required box")) if missing_primary_box(data)? => {
             Err(Failure::NoPrimaryBox)
         }
@@ -190,7 +214,7 @@ fn missing_primary_box(data: &[u8]) -> Result<bool, Failure> {
 }
 
 pub(super) fn inspect_id(data: &[u8], id: u32) -> Result<Info, Failure> {
-    let index = ImageIndex::parse(data)?;
+    let index = parse_index(data)?;
     if !index.item(id).is_some_and(|i| i.is_image && !i.protected) {
         return Err(Failure::NoItem);
     }
@@ -200,7 +224,43 @@ pub(super) fn inspect_id(data: &[u8], id: u32) -> Result<Info, Failure> {
 // libheif queries the decoder configuration, not the optional pixi. Grids,
 // identity and overlay images inherit the first input's depth.
 fn coded_format(item: &PrimaryItem<'_>) -> Result<(Codec, i32, i32, i32), Failure> {
+    // Accessing the item must not allocate a decoder or expose unchecked
+    // bitstream sizes to a plugin. Diagnostics for a malformed elementary
+    // stream belong to the decode call, even when its depth is unavailable.
     match &item.kind {
+        b"avc1" => {
+            let cfg = item.avc_config.ok_or(Failure::Invalid)?;
+            let (bits, chroma) = heif_core::AvcEntry::parse(cfg)
+                .map(|v| (i32::from(v.bit_depth()), i32::from(v.chroma())))
+                .unwrap_or((-1, 99));
+            Ok((Codec::Plugin(2), bits, bits, chroma))
+        }
+        b"jpeg" => {
+            let (bits, chroma) = crate::plugins::jpeg_format(item).unwrap_or((-1, 99));
+            Ok((
+                Codec::Plugin(3),
+                bits,
+                if chroma == 0 { -1 } else { bits },
+                chroma,
+            ))
+        }
+        b"j2k1" => {
+            item.jpeg_config.ok_or(Failure::Invalid)?;
+            let header = heif_core::jpeg2000::MainHeader::parse(&item.data).ok();
+            let depth = |i| {
+                header
+                    .as_ref()
+                    .and_then(|h| h.components.get(i))
+                    .map_or(-1, |c: &heif_core::jpeg2000::Component| {
+                        i32::from(c.precision)
+                    })
+            };
+            let chroma = header
+                .as_ref()
+                .and_then(|h| h.chroma())
+                .map_or(99, i32::from);
+            Ok((Codec::Plugin(7), depth(0), depth(1), chroma))
+        }
         b"av01" => {
             let config = item.av1_config.ok_or(Failure::Invalid)?;
             let flags = *config.get(2).ok_or(Failure::Truncated)?;
@@ -249,20 +309,27 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
 }
 
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
-    let mut info = describe(index, id)?;
+    let mut info = match describe(index, id) {
+        Ok(info) => info,
+        Err(e) => crate::composite::directory(index, id, e)?,
+    };
     // Like the reference, allow metadata access to individual images.
     // Enforce derivation order at decode, independently of plugin choice.
     info.invalid_derivation = index.validate_miaf_derivations(id).is_err();
     Ok(info)
 }
 
-fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
+pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let primary = id == index.primary_id();
     let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
+    if &kind == b"mski" {
+        return crate::composite::directory(index, id, Failure::Invalid);
+    }
     if index.uses_mask_codec(id) {
         let (stored, display, bits) = index.mask_geometry(id)?;
         let mut info = Info::unfinished_grid(id, display, primary);
         info.mask = true;
+        info.composite = true;
         info.coded = &kind == b"mski";
         info.alpha = index.alpha_image_id(id)?.is_some();
         (info.ispe_width, info.ispe_height) = stored;
@@ -291,7 +358,7 @@ fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         };
         // Storage layout describes the ispe raster. A clean aperture or
         // orientation changes only its presentation, not the uncC packet.
-        let layout = item.coded_view().uncompressed_layout()?;
+        let (components, sampling) = item.coded_view().uncompressed_channels()?;
         let mut info = Info::unfinished_grid(id, size, primary);
         if !raw_grid && item.has_transform {
             (info.width, info.height) = index.region_transform(id, size)?.display_size();
@@ -299,10 +366,18 @@ fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         info.unci = true;
         info.coded = !raw_grid;
         info.profile = item.color;
-        info.alpha = layout.components.iter().any(|v| v.kind == 7);
-        info.preferred = crate::image::unci::format(&layout);
-        info.luma = layout.components.first().map_or(-1, |c| c.depth.into());
-        info.chroma = layout.components.get(1).map_or(-1, |c| c.depth.into());
+        let separate = if raw_grid {
+            index.references().any(|r| {
+                r.from == id && &r.kind == b"dimg" && index.auxiliary_images(r.to).next().is_some()
+            })
+        } else {
+            index.alpha_image_id(id)?.is_some()
+        };
+        info.alpha = components.iter().any(|v| v.kind == 7) || separate;
+        info.composite = separate;
+        info.preferred = crate::image::unci::format(&components, sampling);
+        info.luma = components.first().map_or(-1, |c| c.depth.into());
+        info.chroma = components.get(1).map_or(-1, |c| c.depth.into());
         return Ok(info);
     }
     let alpha_id = index.alpha_image_id(id)?;
@@ -316,7 +391,7 @@ fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let mut identity = false;
     let mut mixed_grid = false;
     let (stored, display, format, alpha) = match &kind {
-        b"av01" | b"hvc1" => {
+        b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1" => {
             let item = index.resolve(id)?;
             profile = item.color;
             identity = item.color.is_some_and(|c| c.matrix == 0);
@@ -331,7 +406,12 @@ fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
                 _ => (w, h),
             };
             let mut size = pre.iter().fold(stored, rotate);
-            if let Some(clap) = item.clean_aperture {
+            // Preserve the raw directory so callers can inspect an oversized
+            // ispe. Tiling checks the pixel budget before evaluating clap.
+            if let Some(clap) = item
+                .clean_aperture
+                .filter(|_| size.0.max(size.1) <= 1 << 31)
+            {
                 let (_, _, width, height) = grid_crop(size.0, size.1, clap)?;
                 size = (width, height);
             }
@@ -409,8 +489,9 @@ fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     Ok(Info {
         id,
         unci: false,
+        composite: false,
         mask: false,
-        coded: matches!(&kind, b"av01" | b"hvc1"),
+        coded: matches!(&kind, b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1"),
         profile,
         primary,
         codec,
@@ -447,6 +528,7 @@ pub(super) fn rgb(data: &[u8], info: &Info, alpha: bool, threads: u32) -> Result
     let precision = AlphaPrecision::Libheif;
     let (width, height, pixels) = if info.alpha {
         let image = match (info.codec, info.primary) {
+            (Plugin(_), _) => return Err(Failure::UnsupportedFeature),
             (Av1, false) => heif_avif::decode_item_rgba_with_precision(data, info.id, precision)?,
             (Hevc, false) => heif_heic::decode_item_rgba_with_precision(data, info.id, precision)?,
             // AVIF's packed helper accepts 8-bit bases. For 10/12-bit bases
@@ -467,6 +549,7 @@ pub(super) fn rgb(data: &[u8], info: &Info, alpha: bool, threads: u32) -> Result
         (image.width, image.height, image.rgba)
     } else {
         let image = match (info.codec, info.primary) {
+            (Plugin(_), _) => return Err(Failure::UnsupportedFeature),
             (Av1, true) if info.avif_matrix => {
                 heif_avif::with_decoded_planes_with_threads(data, threads, |view| {
                     view.to_avif_rgb8()

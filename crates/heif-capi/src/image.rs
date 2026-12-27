@@ -12,8 +12,11 @@ pub(crate) mod background;
 pub(crate) mod components;
 mod scale;
 pub(crate) mod unci;
+mod validation;
+pub(crate) use validation::fill_channel;
 mod writable;
 use std::{ffi::c_int, ptr};
+pub(crate) use writable::subsampled as channel_dimensions;
 
 const RGB: c_int = 1;
 const INTERLEAVED: c_int = 10;
@@ -32,7 +35,8 @@ impl TryFrom<Plane> for Channel {
     type Error = Failure;
     fn try_from(mut plane: Plane) -> Result<Self, Failure> {
         if !matches!(plane.bits, 8 | 16 | 24 | 32 | 48 | 64)
-            || !matches!(plane.range, 8 | 10 | 12 | 16)
+            || !(1..=16).contains(&plane.range)
+            || (plane.range > 8 && plane.bits < 16)
             || plane.width == 0
             || plane.height == 0
         {
@@ -148,34 +152,29 @@ impl Image {
             premultiplied: output.premultiplied,
         })
     }
-    /// Compressed encoders consume one visual plane set. Custom data with
-    /// no colour meaning may accompany it. Check every storage entry here,
-    /// since a lookup by channel alone cannot detect duplicate components.
-    pub(crate) fn check_encoding_layout(&self) -> Result<(), Error> {
-        let required: &[i32] = match (self.colorspace, self.chroma) {
-            (0, 1..=3) => &[0, 1, 2],
-            (RGB, 3) => &[3, 4, 5],
-            (RGB, 10..=15) => &[INTERLEAVED],
-            (0 | 2, 0) => &[0],
+    /// The conversion engine supports up to 12-bit planes. Keep native
+    /// 16-bit JPEG 2000 samples in the C storage without down-quantization.
+    pub(crate) fn check_native16(&self) -> Result<(), Error> {
+        self.check_encoding_layout()?;
+        let count = match (self.colorspace, self.chroma) {
+            (2, 0) => 1,
+            (0, 1..=3) => 3,
             _ => return Err(Failure::Conversion.into()),
         };
-        let invalid = crate::error(5, 2006, c"Invalid plane layout for this image format");
-        let mut seen = [false; 11];
-        let channels = self.channels.iter().map(|c| c.plane.channel);
-        let extra = self.components.extra.iter().map(|c| c.info.channel);
-        for channel in channels.chain(extra).filter(|&c| c != 65535) {
-            let alpha = channel == 6 && self.chroma < 10;
-            if (!alpha && !required.contains(&channel)) || seen[channel as usize] {
-                return Err(invalid);
+        for channel in 0..count {
+            let (bytes, stride, bits, w, h) = self.plane(channel).ok_or(Failure::Invalid)?;
+            let visible = (w as usize).checked_mul(2).ok_or(Failure::Limit)?;
+            if bits != 16
+                || visible == 0
+                || stride < visible
+                || (h as usize)
+                    .checked_sub(1)
+                    .and_then(|last| last.checked_mul(stride))
+                    .and_then(|offset| offset.checked_add(visible))
+                    .is_none_or(|end| end > bytes.len())
+            {
+                return Err(Failure::Invalid.into());
             }
-            seen[channel as usize] = true;
-            let (_, _, _, w, h) = self.plane(channel).ok_or(invalid)?;
-            if (w, h) != writable::subsampled(self.chroma, channel, self.width, self.height) {
-                return Err(invalid);
-            }
-        }
-        if required.iter().any(|&ch| !seen[ch as usize]) {
-            return Err(invalid);
         }
         Ok(())
     }
@@ -254,6 +253,11 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: the caller retains the handle and its input through this call.
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
+        if h.info.ispe_width.max(h.info.ispe_height) > 1 << 31 {
+            h.limits()
+                .check_pixels(h.info.ispe_width, h.info.ispe_height)?;
+            return Err(Failure::ImageSize.into());
+        }
         if h.info.invalid_derivation {
             return Err(Failure::Invalid.into());
         }
@@ -278,47 +282,17 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         let data = h.decode_data()?;
         let reservation = h.limits().reserve_decode(&h.info, chroma, &data)?;
         let mut img = if let Some(p) = plugin {
-            p.decode(h, &o, colorspace, chroma)?
-        } else if h.info.mask {
-            if !matches!(colorspace, 2 | 99) || !matches!(chroma, 0 | 99) {
-                return Err(crate::UNSUPPORTED);
-            }
-            let index = heif_core::ImageIndex::parse(&data).map_err(Failure::from)?;
-            let plane = |id, channel| -> Result<Plane, Failure> {
-                let mask = index
-                    .mask_plane(id, o.ignore_transformations)
-                    .map_err(|e| match e {
-                        heif_core::ItemError::Invalid("identity mask dimensions") => {
-                            Failure::ImageSize
-                        }
-                        _ => Failure::from(e),
-                    })?;
-                Ok(Plane {
-                    channel,
-                    width: mask.width,
-                    height: mask.height,
-                    bits: mask.bits.into(),
-                    range: mask.bits.into(),
-                    pixels: mask.bytes,
-                })
-            };
-            let mut planes = vec![plane(h.info.id, 0)?];
-            if let Some(id) = index.alpha_image_id(h.info.id).map_err(Failure::from)? {
-                let alpha = plane(id, 6)?;
-                if alpha.width != planes[0].width || alpha.height != planes[0].height {
-                    return Err(Failure::ImageSize.into());
-                }
-                planes.push(alpha);
-            }
-            Image::new(Output {
-                nclx: None,
-                colorspace: 2,
-                chroma: 0,
-                premultiplied: false,
-                planes,
-            })?
+            p.decode(h, &data, &o, colorspace, chroma)?
+        } else if h.info.plugin_format().is_some()
+            || (!h.info.composite
+                && !h.info.unci
+                && !crate::builtin_decoder(if h.info.decoder() == "dav1d" { 4 } else { 1 }))
+        {
+            return Err(crate::error(4, 3000, c"No decoder for this image"));
+        } else if h.info.composite {
+            crate::composite::decode(h, &data, &o, colorspace, chroma)?
         } else if h.info.unci {
-            unci::decode(h, colorspace, chroma, None, &o)?
+            unci::decode_data(h, &data, colorspace, chroma, None, &o)?
         } else {
             let decoded = decode_image(&data, h, colorspace, chroma, &o)
                 .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;

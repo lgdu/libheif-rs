@@ -112,6 +112,9 @@ impl Collection {
     fn serialize(&mut self, primary: u32) -> Result<Vec<u8>, Error> {
         let files: Vec<_> = self.items.iter().map(|i| i.packet.as_slice()).collect();
         self.edits.select_canvas(primary);
+        if files.is_empty() {
+            return Ok(self.edits.write_masks(primary).map_err(Failure::from)?);
+        }
         let selected = if self.edits.is_canvas(primary) {
             1
         } else {
@@ -279,17 +282,28 @@ unsafe fn encode(
             for row in pixels.chunks(stride).take(height as usize) {
                 bytes.extend_from_slice(row.get(..width as usize).ok_or(Failure::Invalid)?);
             }
-            let file = heif_core::MaskImage {
-                width,
-                height,
-                bits: 8,
-                bytes,
-            }
-            .encode_primary()
-            .map_err(Failure::from)?;
-            let handle = ctx.install_single(file)?;
+            let mut c = ctx.collection()?;
+            let id = c.next_id();
+            c.edits
+                .mask(id, (width, height), bytes)
+                .map_err(Failure::from)?;
+            let primary = c.primary.load(Ordering::Relaxed);
+            let handle = c.publish(ctx, if primary == 0 { id } else { primary }, id)?;
             if !out.is_null() {
                 // SAFETY: the caller provided a writable handle slot.
+                unsafe { out.write(crate::ffi::owned(handle)) }
+            }
+            return Ok(());
+        }
+        if matches!(encoder.format, 7 | 10) {
+            if thumbnail.is_some() {
+                return Err(UNSUPPORTED);
+            }
+            // SAFETY: the profile, when present, is readable during encoding.
+            let profile = unsafe { output_profile(&options) };
+            let handle = encode_j2k(ctx, image, encoder, &options, profile)?;
+            if !out.is_null() {
+                // SAFETY: transfer only a complete, validated image.
                 unsafe { out.write(crate::ffi::owned(handle)) }
             }
             return Ok(());
@@ -431,6 +445,51 @@ pub(crate) fn check_hevc_input(image: &Image, encoder: &Encoder) -> Result<(), E
         return Err(error(9, 5002, c"Image too large for x265 (HEVC Level 7.2)"));
     }
     Ok(())
+}
+
+/// JPEG 2000 uses a j2kH property instead of the AV1/HEVC collection
+/// layout. Do not silently drop optional properties on this single-item path.
+fn encode_j2k(
+    ctx: &mut Context,
+    image: &Image,
+    encoder: &Encoder,
+    options: &EncodingOptions,
+    profile: Option<Nclx>,
+) -> Result<Handle, Error> {
+    let session = encoder.session.as_ref().ok_or(UNSUPPORTED)?;
+    let display = image.profiles.display;
+    if options.image_orientation != 1
+        || encoder.preserve_capture
+        || image.profiles.icc.is_some()
+        || display.clli.is_some()
+        || display.mdcv.is_some()
+        || display.amve.is_some()
+        || display.ndwt.is_some()
+        || display.pasp.is_some_and(|(a, b)| a != b)
+    {
+        return Err(UNSUPPORTED);
+    }
+    ctx.limits.check_pixels(image.width, image.height)?;
+    let prepared;
+    let input = if image.plane(0).is_some_and(|p| p.2 == 16) {
+        if profile.is_some_and(|p| Some(p) != image.profiles.nclx)
+            || (options.save_alpha != 0 && image.plane(6).is_some())
+        {
+            return Err(UNSUPPORTED);
+        }
+        image
+    } else {
+        let mut negotiated = encoder.clone();
+        negotiated.chroma = session.input_chroma(image)?;
+        let (color, alpha) =
+            pixels::prepare(image, &negotiated, options, profile.or(image.profiles.nclx))?;
+        if alpha.is_some() {
+            return Err(UNSUPPORTED);
+        }
+        prepared = crate::plugins::Session::prepare_image(color, false, image, profile.is_some())?;
+        &prepared
+    };
+    ctx.install_single(session.encode_jpeg2000(input, options.no_nclx == 0)?)
 }
 
 fn packets(

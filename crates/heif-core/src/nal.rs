@@ -14,7 +14,11 @@ pub(crate) fn length_size(size: usize) -> Result<()> {
 }
 
 /// Traverse length-prefixed NAL units without copying their contents.
-pub fn scan(packet: &[u8], size: usize, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+pub fn scan<'a>(
+    packet: &'a [u8],
+    size: usize,
+    mut visit: impl FnMut(&'a [u8]) -> Result<()>,
+) -> Result<()> {
     length_size(size)?;
     if packet.len() > MAX_PACKET {
         return Err(Error::Limit);
@@ -33,6 +37,28 @@ pub fn scan(packet: &[u8], size: usize, mut visit: impl FnMut(&[u8]) -> Result<(
         Err(Error::Limit)
     }
 }
+
+/// Inspect complete non-empty units in a stream with four-byte length
+/// prefixes. As in libheif's split_nal_units_4byte_length_prefixed, an
+/// incomplete final unit is omitted. For decoder admission use the strict
+/// [crate::scan_nal_units] instead. Both share the packet and NAL ceilings.
+pub fn split_nal_units(packet: &[u8]) -> Result<Vec<&[u8]>> {
+    let mut units = Vec::new();
+    let status = scan(packet, 4, |nal| {
+        if !nal.is_empty() {
+            units.try_reserve(1).map_err(|_| Error::Limit)?;
+            units.push(nal);
+        }
+        Ok(())
+    });
+    match status {
+        Ok(()) | Err(Error::Truncated) => Ok(units),
+        Err(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod nal_split;
 
 pub(crate) fn pack(
     nals: &[&[u8]],

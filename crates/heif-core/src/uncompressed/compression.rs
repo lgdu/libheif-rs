@@ -202,6 +202,17 @@ impl Directory {
         self.per_tile.is_some()
     }
 
+    pub(super) fn selected(&self, tile: Option<usize>) -> Result<&[CompressedUnit]> {
+        let stride = self.per_tile.unwrap_or(self.units.len());
+        match tile {
+            Some(i) if i < self.units.len() / stride => {
+                Ok(&self.units[i * stride..(i + 1) * stride])
+            }
+            Some(_) => Err(Error::Invalid("uncompressed tile index")),
+            None => Ok(&self.units),
+        }
+    }
+
     /// The expansion bound applies independently to each tile, or to the
     /// entire item for units spanning several tiles. The input range callback
     /// is invoked exactly once per selected unit, after validating the index.
@@ -214,14 +225,7 @@ impl Directory {
         let stride = self.per_tile.unwrap_or(self.units.len());
         let groups = self.units.len() / stride;
         let size = packet / groups;
-        let units = if let Some(index) = tile {
-            if index >= groups {
-                return Err(Error::Invalid("uncompressed tile index"));
-            }
-            &self.units[index * stride..(index + 1) * stride]
-        } else {
-            &self.units[..]
-        };
+        let units = self.selected(tile)?;
         let mut out = Vec::new();
         if units.len() > 1 {
             out.try_reserve_exact(size * (units.len() / stride))

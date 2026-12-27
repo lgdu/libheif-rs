@@ -18,34 +18,7 @@ impl DecodeLimits {
             return Err(ItemError::Limit.into());
         }
         let h = jpeg2000::MainHeader::parse(packet)?;
-        if u64::from(h.width) * u64::from(h.height) > 64 << 20 || h.width.max(h.height) > 1 << 20 {
-            return Err(ItemError::Limit.into());
-        }
-        if h.tile_width == 0
-            || h.tile_height == 0
-            || h.tile_x_origin >= h.width
-            || h.tile_y_origin >= h.height
-        {
-            return Err(ItemError::Invalid("JPEG 2000 tile geometry").into());
-        }
-        let columns = (h.width - h.tile_x_origin).div_ceil(h.tile_width);
-        let rows = (h.height - h.tile_y_origin).div_ceil(h.tile_height);
-        let tiles = u64::from(columns) * u64::from(rows);
-        if self.max_tiles > 0 && tiles > self.max_tiles {
-            return Err(ItemError::Limit.into());
-        }
-        // Each tile needs at least an SOT segment and an SOD marker.
-        if tiles > packet.len() as u64 / 14 {
-            return Err(ItemError::Invalid("JPEG 2000 tile count").into());
-        }
-        // Same conservative metadata estimate as libheif 1.23.7's OpenJPEG
-        // adapter (8192 bytes per tile, 1088 per component per tile).
-        let tile_bytes = 8192 + 1088 * h.components.len() as u64;
-        if tiles > 4096
-            || self.max_tile_header_bytes > 0 && tiles > self.max_tile_header_bytes / tile_bytes
-        {
-            return Err(ItemError::Limit.into());
-        }
+        h.check_tile_budget(packet.len(), self.max_tiles, self.max_tile_header_bytes)?;
         if !packet.ends_with(&[0xff, 0xd9]) {
             // The layout passed admission but the coded image is incomplete.
             // Report decode failure without sending incomplete data to C.

@@ -125,18 +125,26 @@ fn load(image: &Handle, id: u32) -> Result<Vec<u8>, Error> {
         2 => return Err(error(4, 3000, c"Unsupported codec")),
         _ => return Err(error(4, 3005, c"Unsupported compression method")),
     }
-    unpack(encoding, image.item_data(id)?, image.limits().input_limit())
+    unpack(
+        encoding,
+        image.item_data(id)?,
+        image.limits(),
+        image.settings(),
+    )
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn heif_image_handle_get_metadata_size(image: Option<&Handle>, id: u32) -> usize {
+pub(super) extern "C" fn heif_image_handle_get_metadata_size(
+    image: Option<&Handle>,
+    id: u32,
+) -> usize {
     image
         .and_then(|img| load(img, id).ok())
         .map_or(0, |data| data.len())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_image_handle_get_metadata(
+pub(super) unsafe extern "C" fn heif_image_handle_get_metadata(
     image: Option<&Handle>,
     id: u32,
     out: *mut std::ffi::c_void,

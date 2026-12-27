@@ -87,7 +87,7 @@ impl Display {
 }
 
 impl<'a> Profiles<&'a [u8]> {
-    fn read(&mut self, kind: &[u8; 4], b: &'a [u8]) {
+    pub(crate) fn read(&mut self, kind: &[u8; 4], b: &'a [u8]) {
         // Only consume fixed-width fields when all of them are present.
         let short = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
         let word = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -159,7 +159,7 @@ impl<'a> Profiles<&'a [u8]> {
 }
 
 impl Handle {
-    fn profiles(&self) -> Profiles<&[u8]> {
+    pub(crate) fn profiles(&self) -> Profiles<&[u8]> {
         let cached = self.profile_cache.get_or_init(|| self.parse_profiles());
         Profiles {
             display: self.settings().display(self.info.id, cached.display),

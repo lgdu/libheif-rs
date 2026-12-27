@@ -216,7 +216,7 @@ impl Image {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn heif_image_crop(
+pub(super) extern "C" fn heif_image_crop(
     image: Option<&mut Image>,
     left: i32,
     right: i32,
@@ -249,7 +249,7 @@ extern "C" fn heif_image_crop(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_image_extract_area(
+pub(super) unsafe extern "C" fn heif_image_extract_area(
     src: Option<&Image>,
     x: u32,
     y: u32,

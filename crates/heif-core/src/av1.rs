@@ -20,7 +20,8 @@ struct Headers {
     pictures: usize,
 }
 
-fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
+fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<Option<(u8, bool)>> {
+    let mut primary = None;
     let mut bits = Bits(payload, 0);
     bits.read(4)?; // profile and still_picture
     if bits.read(1)? != 0 {
@@ -30,18 +31,16 @@ fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
         if bits.read(1)? != 0 {
             bits.read(64)?; // timing_info
             if bits.read(1)? != 0 {
-                // num_ticks_per_picture_minus_1 is a uvlc. A run of
-                // 32 or more leading zeros denotes the saturated value.
+                // libheif 1.23.7 only accepts intervals representable
+                // with a complete UVLC prefix of at most 31 zero bits.
                 let mut zeros = 0;
                 while bits.read(1)? == 0 {
                     zeros += 1;
-                    if zeros > 32 {
+                    if zeros >= 32 {
                         return Err(Error::Invalid("AV1 timing interval"));
                     }
                 }
-                if zeros < 32 {
-                    bits.read(zeros)?;
-                }
+                bits.read(zeros)?;
             }
             if bits.read(1)? != 0 {
                 delay_bits = bits.read(5)? as usize + 1;
@@ -60,8 +59,10 @@ fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
                     headers.required_layers |= 0x80 >> mask.leading_zeros();
                 }
             }
-            if bits.read(5)? > 7 {
-                bits.read(1)?; // tier
+            let level = bits.read(5)? as u8;
+            let tier = level > 7 && bits.read(1)? != 0;
+            if points == 1 && idc == 0 && !initial_delay && delay_bits == 0 {
+                primary = Some((level, tier));
             }
             if delay_bits != 0 && bits.read(1)? != 0 {
                 bits.read(2 * delay_bits + 1)?;
@@ -75,7 +76,25 @@ fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
     let h = bits.read(4)? as usize + 1;
     headers.width = headers.width.max(bits.read(w)? + 1);
     headers.height = headers.height.max(bits.read(h)? + 1);
-    Ok(())
+    Ok(primary)
+}
+
+/// av1C for a single, non-layered sequence. The encoder supplies the
+/// negotiated bit-depth and sampling flags. Read the level and tier from
+/// the same validated sequence header used by coded-size admission.
+#[doc(hidden)]
+pub fn sequence_config(payload: &[u8], profile: u8, flags: u8) -> Result<[u8; 4]> {
+    let (level, tier) = dimensions(payload, 0, &mut Headers::default())?
+        .ok_or(Error::Unsupported("AV1 track operating points"))?;
+    if payload[0] >> 5 != profile || payload[0] & 0x18 != 0 {
+        return Err(Error::Invalid("AV1 sequence profile"));
+    }
+    Ok([
+        0x81,
+        (profile << 5) | level,
+        (u8::from(tier) << 7) | (flags & 0x7c),
+        0,
+    ])
 }
 
 fn length(data: &mut &[u8]) -> Result<usize> {
@@ -119,7 +138,9 @@ fn scan(
             headers.pictures += 1;
         }
         match kind {
-            1 => dimensions(payload, point, headers)?,
+            1 => {
+                dimensions(payload, point, headers)?;
+            }
             // Frame header or complete frame. The extension byte, when
             // present, was already bounds checked above.
             3 | 6 if !config => {
@@ -193,6 +214,17 @@ pub fn still_packet<'a>(
     if u64::from(headers.width) * u64::from(headers.height) > limit {
         return Err(Error::Limit);
     }
+    normalized_packet(config_obus, sample, last, size)
+}
+
+// Normalization acts only on the sample bytes. The caller validates the
+// configuration separately before using the packet for any decoder.
+fn normalized_packet<'a>(
+    config_obus: &[u8],
+    sample: &'a [u8],
+    last: Option<(usize, usize)>,
+    size: usize,
+) -> Result<Cow<'a, [u8]>> {
     if config_obus.is_empty() && last.is_none() {
         return Ok(Cow::Borrowed(sample));
     }
@@ -230,9 +262,12 @@ pub fn still_packet<'a>(
 }
 
 #[cfg(test)]
+mod av1_coded_size;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    fn reduced(w: u32, h: u32) -> Vec<u8> {
+    pub(super) fn reduced(w: u32, h: u32) -> Vec<u8> {
         let mut bits = vec![0, 0, 0, 1, 1, 0, 0, 0, 0, 0];
         for (value, len) in [(15, 4), (15, 4), (w - 1, 16), (h - 1, 16)] {
             bits.extend((0..len).rev().map(|shift| ((value >> shift) & 1) as u8));

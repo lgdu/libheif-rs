@@ -72,6 +72,7 @@ static BUILTIN: LazyLock<Vec<Descriptor>> = LazyLock::new(|| {
         (8, c"uncompressed", "builtin".to_owned()),
     ]
     .into_iter()
+    .filter(|(f, _, _)| crate::builtin_decoder(*f))
     .map(|(f, id, name)| Descriptor {
         name: CString::new(name).expect("names from C strings and literals"),
         id: Some(id.into()),
@@ -168,15 +169,24 @@ pub(crate) struct Selected {
     format: i32,
 }
 pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selected> {
-    if !h.info.coded || h.info.unci {
+    if !h.info.coded || h.info.unci || h.info.mask {
         return None;
     }
-    let format = if h.info.decoder() == "dav1d" { 4 } else { 1 };
+    let format = h
+        .info
+        .plugin_format()
+        .unwrap_or(if h.info.decoder() == "dav1d" { 4 } else { 1 });
     // SAFETY: options are null or valid through their declared version.
-    unsafe { select_format(format, options) }
+    unsafe { select_for(format, options, h.info.plugin_format().is_none()) }
 }
 
 pub(crate) unsafe fn select_format(format: i32, options: *const Options) -> Option<Selected> {
+    // SAFETY: options are null or valid through their declared version.
+    unsafe { select_for(format, options, true) }
+}
+
+unsafe fn select_for(format: i32, options: *const Options, builtin: bool) -> Option<Selected> {
+    let builtin = builtin && crate::builtin_decoder(format);
     let regs = snapshot();
     if regs.is_empty() {
         return None;
@@ -208,7 +218,7 @@ pub(crate) unsafe fn select_format(format: i32, options: *const Options) -> Opti
             if score <= 0
                 || requested
                     .as_ref()
-                    .map_or(score <= 100, |id| Some(id) != d.id.as_ref())
+                    .map_or(builtin && score <= 100, |id| Some(id) != d.id.as_ref())
             {
                 return None;
             }
@@ -229,11 +239,12 @@ impl Selected {
     pub(crate) fn decode(
         &self,
         h: &Handle,
+        data: &[u8],
         o: &crate::options::Settings,
         space: i32,
         chroma: i32,
     ) -> Result<Image, Error> {
-        let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
+        let index = crate::decode::parse_index(data)?;
         let result = self.decode_one(h, o, &index)?;
         let mask = if h.info.alpha {
             let id = index
@@ -279,7 +290,9 @@ impl Selected {
     ) -> Result<Image, Error> {
         let item = index.resolve(h.info.id).map_err(Failure::from)?;
         let limits = h.limits().snapshot();
-        let packet = if self.format == 1 {
+        let packet = if matches!(self.format, 2 | 3 | 7) {
+            packet::still_packet(&item, &limits)?
+        } else if self.format == 1 {
             let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
             frame_packet(
                 cfg.config_nals(),
@@ -472,7 +485,11 @@ pub(crate) fn render_frame(
         // A matching request can bypass the renderer, but malformed
         // planes must not become valid just because no conversion ran.
         if matches!(img.colorspace, 0 | 2) {
-            borrow_rows(&img, false)?;
+            if img.plane(0).is_some_and(|p| p.2 == 16) {
+                img.check_native16()?;
+            } else {
+                borrow_rows(&img, false)?;
+            }
         }
         return Ok(img);
     }

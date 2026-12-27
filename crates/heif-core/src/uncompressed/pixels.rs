@@ -173,16 +173,25 @@ impl Image {
         Ok(())
     }
 
-    /// Reduce unsigned 8–16 bit planes to 8 bits, preserving channel order and
-    /// subsampling. A numeric precision change only, with no tone mapping.
+    /// Normalize unsigned planes to eight bits, without tone mapping.
     pub fn to_sdr8(&self) -> Result<Self> {
+        self.to_bit_depth(8)
+    }
+
+    /// Change the precision of unsigned planes independently, preserving
+    /// subsampling and component order. Widening repeats high bits instead
+    /// of leaving black low bits. Narrowing discards the low bits.
+    pub fn to_bit_depth(&self, depth: u16) -> Result<Self> {
         self.validate_pixels()?;
+        if !(1..=16).contains(&depth) {
+            return Err(Error::Unsupported("output component depth"));
+        }
         let mut layout = self.layout.clone();
         for c in &mut layout.components {
-            if c.format != SampleFormat::Unsigned || !(8..=16).contains(&c.depth) {
-                return Err(Error::Unsupported("8-bit component conversion"));
+            if c.format != SampleFormat::Unsigned || !(1..=16).contains(&c.depth) {
+                return Err(Error::Unsupported("input component depth"));
             }
-            c.depth = 8;
+            c.depth = depth;
             c.align = 0;
         }
         layout.interleave = Interleave::Component;
@@ -204,13 +213,20 @@ impl Image {
             .zip(&self.planes)
             .zip(&mut out.planes)
         {
-            if c.depth == 8 {
-                dst.copy_from_slice(src);
-            } else {
-                for (sample, d) in src.chunks_exact(2).zip(dst) {
-                    let value = u16::from_le_bytes([sample[0], sample[1]]) >> (c.depth - 8);
-                    *d = value.try_into().map_err(|_| BAD)?;
+            let size = usize::from(depth.div_ceil(8));
+            for (sample, d) in src.chunks_exact(c.bytes()).zip(dst.chunks_exact_mut(size)) {
+                let mut code = u16::from_le_bytes([sample[0], sample.get(1).copied().unwrap_or(0)]);
+                if u32::from(code) >= 1u32 << c.depth {
+                    return Err(BAD);
                 }
+                let mut n = c.depth;
+                while n < depth {
+                    let add = n.min(depth - n);
+                    code = (code << add) | (code >> (n - add));
+                    n += add;
+                }
+                code >>= n - depth;
+                d.copy_from_slice(&code.to_le_bytes()[..size]);
             }
         }
         Ok(out)
@@ -324,3 +340,25 @@ impl Image {
         }
     }
 }
+
+impl Layout {
+    /// Return the uniform precision (None for mixed depths or no channels)
+    /// and the maximum precision. Padding is never a colour channel.
+    pub fn component_depths(&self, include_alpha: bool) -> (Option<u16>, u16) {
+        let mut depths = self
+            .components
+            .iter()
+            .filter(|c| c.kind != kind::PADDING && (include_alpha || c.kind != kind::ALPHA))
+            .map(|c| c.depth);
+        let Some(first) = depths.next() else {
+            return (None, 0);
+        };
+        depths.fold((Some(first), first), |(same, max), d| {
+            (same.filter(|v| *v == d), max.max(d))
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "precision_tests.rs"]
+mod precision_tests;

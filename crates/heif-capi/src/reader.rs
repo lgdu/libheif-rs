@@ -56,7 +56,16 @@ const MAX_BYTES: usize = 256 << 20;
 const BAD_STREAM: Error = error(2, 0, c"Input reader failed");
 const BAD_META: Error = error(2, 104, c"Incomplete metadata box");
 
+// A single coded item may live inside the metadata box. Preserve its
+// logical span so the same bounds checks apply before and after loading.
+struct Idat {
+    id: u32,
+    start: u64,
+    dst: Range<usize>,
+}
+
 struct Source {
+    idat: Option<Idat>,
     table: Reader,
     user: *mut c_void,
     media: Vec<Range<u64>>,
@@ -104,6 +113,7 @@ impl Source {
             return Err(NULL);
         }
         Ok(Self {
+            idat: None,
             table,
             user,
             media: Vec::new(),
@@ -187,9 +197,72 @@ impl Source {
         Ok(())
     }
 
+    // Read meta children individually so idat need not be fetched at open.
+    // If it also carries descriptors, metadata or multiple item extents we
+    // still need the original complete metadata snapshot.
+    fn read_meta(&mut self, start: u64, out: &mut [u8], from: usize) -> Result<()> {
+        let read = |range: Range<usize>, dst: &mut [u8]| {
+            self.read(start + (range.start - from) as u64, &mut dst[range])
+        };
+        if out.len() - from < 4 {
+            return Err(BAD_META);
+        }
+        read(from..from + 4, out)?;
+        let mut pos = from + 4;
+        let mut pending = None;
+        // Bound callback traffic even if a meta has many tiny children.
+        for _ in 0..1000 {
+            if out.len() - pos < 8 {
+                break;
+            }
+            read(pos..pos + 8, out)?;
+            if out[pos..pos + 4] == 1u32.to_be_bytes() {
+                if out.len() - pos < 16 {
+                    return Err(BAD_META);
+                }
+                read(pos + 8..pos + 16, out)?;
+            }
+            let child = heif_core::Boxes::new(&out[pos..])
+                .next()
+                .ok_or(BAD_META)?
+                .map_err(Failure::from)?;
+            let begin = pos + child.payload_offset;
+            pos = begin + child.payload.len();
+            if &child.kind == b"idat" && pending.is_none() && pos > begin {
+                pending = Some(begin..pos);
+            } else {
+                read(begin..pos, out)?;
+            }
+        }
+        read(pos..out.len(), out)?;
+        if let Some(dst) = pending {
+            let index = ImageIndex::parse(out).map_err(Failure::from)?;
+            if let [info] = index.items() {
+                if &info.kind == b"unci" && !info.protected {
+                    // A borrowed exact match excludes split extents, shared
+                    // auxiliary data and nonzero offsets into the payload.
+                    if let Ok(item) = index.resolve(info.id) {
+                        if std::ptr::eq(item.data.as_ref(), &out[dst.clone()]) {
+                            self.idat = Some(Idat {
+                                id: info.id,
+                                start: start + (dst.start - from) as u64,
+                                dst,
+                            });
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            read(dst, out)?;
+        }
+        Ok(())
+    }
+
     // Traverse top-level headers by declared length. Sparse media or padding
     // never require a destination allocation the size of a file offset.
-    fn scan(&mut self, mut meta: Option<&mut Vec<u8>>) -> Result<()> {
+    fn scan(&mut self, mut meta: Option<&mut Vec<u8>>) -> Result<Option<Range<u64>>> {
+        let mut movie = None;
+        let mut ambiguous = false;
         let mut found = meta.is_none();
         if self.next == 0 {
             self.covered = self.request(0, INITIAL)?;
@@ -246,6 +319,11 @@ impl Source {
                 return Err(Failure::NoFileType.into());
             }
             self.next = end;
+            match &kind {
+                b"moov" => ambiguous |= movie.replace(start..end).is_some(),
+                b"moof" => ambiguous = true,
+                _ => {}
+            }
             if &kind == b"mdat" {
                 self.media.push(start + header as u64..end);
             }
@@ -268,14 +346,25 @@ impl Source {
                 if short == 0 {
                     out[from..from + 4].copy_from_slice(&(size as u32).to_be_bytes());
                 }
-                self.read(start + header as u64, &mut out[from + header..])?;
+                if &kind == b"meta" {
+                    self.read_meta(start + header as u64, out, from + header)?;
+                } else {
+                    self.read(start + header as u64, &mut out[from + header..])?;
+                }
                 found = start != 0;
             }
         }
         if !found {
+            if !ambiguous
+                && movie.is_some()
+                && !self.media.is_empty()
+                && meta.is_some_and(|v| v.get(8..12) == Some(b"msf1"))
+            {
+                return Ok(movie);
+            }
             return Err(BAD_STREAM);
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -295,6 +384,7 @@ pub(super) struct Stream {
     metadata: Vec<u8>,
     mdat: usize,
     pending: Vec<Extent>,
+    pub(crate) movie: Option<Box<crate::sequence::ReaderTrack>>,
 }
 
 impl Stream {
@@ -305,7 +395,23 @@ impl Stream {
         // SAFETY: The caller guarantees the declared table prefix and lifetime.
         let mut source = unsafe { Source::new(table, user) }?;
         let mut metadata = Vec::new();
-        source.scan(Some(&mut metadata))?;
+        if let Some(range) = source.scan(Some(&mut metadata))? {
+            let len = usize::try_from(range.end - range.start).map_err(|_| Failure::Limit)?;
+            let from = metadata.len();
+            if len as u64 > limit || source.request(range.start, range.end)? < range.end {
+                return Err(BAD_STREAM);
+            }
+            grow(&mut metadata, len)?;
+            source.read(range.start, &mut metadata[from..])?;
+            let index = crate::sequence::ReaderTrack::new(&metadata, &source.media, limit)?;
+            return Ok(Self {
+                source: Mutex::new(source),
+                metadata,
+                mdat: 0,
+                pending: Vec::new(),
+                movie: Some(Box::new(index)),
+            });
+        }
         let (descriptors, pending) = extents(&metadata)?;
         let mdat = metadata.len();
         grow(&mut metadata, 9)?;
@@ -322,31 +428,83 @@ impl Stream {
             metadata,
             mdat,
             pending,
+            movie: None,
         })
+    }
+
+    // ReaderTrack has validated all sample ranges against the local mdats.
+    pub(crate) fn read_packet(&self, range: &Range<usize>, limit: usize) -> Result<Vec<u8>> {
+        if range.len() > limit {
+            return Err(Failure::Limit.into());
+        }
+        let (start, end) = (range.start as u64, range.end as u64);
+        let source = self.source.try_lock().map_err(|_| BAD_STREAM)?;
+        if source.request(start, end)? < end {
+            return Err(Failure::Truncated.into());
+        }
+        let mut packet = Vec::new();
+        grow(&mut packet, range.len())?;
+        source.read(start, &mut packet)?;
+        Ok(packet)
     }
 
     pub(super) fn metadata(&self) -> &[u8] {
         &self.metadata
     }
 
-    pub(super) fn load(&self, id: u32, limit: u64) -> Result<Vec<u8>> {
+    pub(super) fn load(&self, id: u32, limit: u64, tile: Option<(u32, u32)>) -> Result<Vec<u8>> {
         let index = ImageIndex::parse(&self.metadata).map_err(Failure::from)?;
         let selected = selected_inputs(&index, id)?;
-        self.load_matching(|item| selected.contains(&item), limit)
+        self.load_matching(|item| selected.contains(&item), limit, tile)
     }
 
     // Item and metadata queries do not need unrelated auxiliary bitstreams.
     pub(super) fn load_item(&self, id: u32, limit: u64) -> Result<Vec<u8>> {
-        self.load_matching(|item| item == id, limit)
+        self.load_matching(|item| item == id, limit, None)
     }
 
-    fn load_matching(&self, selected: impl Fn(u32) -> bool, limit: u64) -> Result<Vec<u8>> {
+    fn load_matching(
+        &self,
+        selected: impl Fn(u32) -> bool,
+        limit: u64,
+        tile: Option<(u32, u32)>,
+    ) -> Result<Vec<u8>> {
         let mut output = Vec::new();
         output
             .try_reserve_exact(self.metadata.len())
             .map_err(|_| ALLOCATION)?;
         output.extend_from_slice(&self.metadata);
         let mut source = self.source.lock().map_err(|_| BAD_STREAM)?;
+        if let Some(idat) = source.idat.as_ref().filter(|v| selected(v.id)) {
+            if idat.dst.len() as u64 > limit {
+                return Err(Failure::Limit.into());
+            }
+            let ranges = if let Some((x, y)) = tile {
+                let index = ImageIndex::parse(&self.metadata).map_err(Failure::from)?;
+                let item = index.resolve(idat.id).map_err(Failure::from)?;
+                // Transformed coordinates are mapped later by the tile reader.
+                if item.has_transform {
+                    None
+                } else {
+                    item.uncompressed_tile_ranges(x, y)
+                        .map_err(|err| match err {
+                            ItemError::Invalid("uncompressed tile index") => crate::ffi::BAD,
+                            _ => Failure::from(err).into(),
+                        })?
+                }
+            } else {
+                None
+            };
+            let dst = &mut output[idat.dst.clone()];
+            if let Some(ranges) = ranges {
+                for range in ranges {
+                    let start = idat.start + range.start as u64;
+                    source.read(start, dst.get_mut(range).ok_or(BAD_STREAM)?)?;
+                }
+            } else {
+                source.read(idat.start, dst)?;
+            }
+        }
         let extents = self.pending.iter().filter(|s| selected(s.id));
         source.materialize(&mut output, self.mdat, extents, limit)?;
         Ok(output)
@@ -661,11 +819,11 @@ mod tests {
         .ok()
         .unwrap();
         assert!(stream.metadata().len() < 160);
-        assert_eq!(stream.load(1, 3).err().unwrap().subcode, 1000);
+        assert_eq!(stream.load(1, 3, None).err().unwrap().subcode, 1000);
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    let bytes = stream.load(1, 4).ok().unwrap();
+                    let bytes = stream.load(1, 4, None).ok().unwrap();
                     let mut decoded = Vec::new();
                     ImageIndex::parse(&bytes)
                         .unwrap()

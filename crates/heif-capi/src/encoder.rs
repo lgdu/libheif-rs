@@ -145,7 +145,7 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
-    fn new(format: i32) -> Self {
+    pub(crate) fn new(format: i32) -> Self {
         Self {
             session: None,
             format,
@@ -348,6 +348,11 @@ fn providers<'a>(
 ) -> Vec<&'a Descriptor> {
     let mut v: Vec<_> = BUILTINS
         .iter()
+        .filter(|d| match d.format {
+            HEVC => !cfg!(heif_no_x265),
+            AV1 => !cfg!(heif_no_aom_encoder),
+            _ => true,
+        })
         .chain(modules.iter().filter_map(|m| m.encoder.as_ref()))
         .filter(|d| d.matches(format, name))
         .collect();

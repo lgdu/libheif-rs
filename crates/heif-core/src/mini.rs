@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO/IEC 23008-12 Annex O minimized still images. This view is restricted
 //! to version 0, implicit AV1 / HEVC codecs and integer SDR samples. It is
-//! intended for native plane extraction, not metadata-preserving rewrites.
+//! suitable for metadata inspection, packet remux and native plane extraction.
+mod write;
+pub use write::orientation;
+#[cfg(test)]
+mod upstream;
 use crate::{
     Boxes, FileType, HevcEntry, ItemError as Error, Nclx, SingleImage,
     boxes::{Reader, Result},
@@ -25,6 +29,11 @@ pub struct MiniImage<'a> {
     pub depth: u8,
     pub chroma: u8,
     pub color: Nclx,
+    /// EXIF orientation 1 through 8, independent of the stored dimensions.
+    pub orientation: u8,
+    /// Centering flags for subsampled chroma in horizontal and vertical order.
+    pub centered: [bool; 2],
+    pub explicit_cicp: bool,
     pub icc: &'a [u8],
     pub exif: &'a [u8],
     pub xmp: &'a [u8],
@@ -67,21 +76,17 @@ impl<'a> MiniImage<'a> {
         let exif = b.read(1)? != 0;
         let xmp = b.read(1)? != 0;
         let chroma = b.read(2)? as u8;
-        if b.read(3)? != 0 {
-            return Err(Error::Unsupported("mini orientation"));
-        }
+        let orientation = 1 + b.read(3)? as u8;
         let dimension = if b.read(1)? == 0 { 7 } else { 15 };
         let width = b.read(dimension)? + 1;
         let height = b.read(dimension)? + 1;
         if u64::from(width) * u64::from(height) > crate::item::MAX_DERIVED_PIXELS {
             return Err(Error::Limit);
         }
-        // Chroma siting does not change the number of coded samples.
-        b.read(match chroma {
-            1 => 2,
-            2 => 1,
-            _ => 0,
-        })?;
+        let centered = [
+            matches!(chroma, 1 | 2) && b.read(1)? != 0,
+            chroma == 1 && b.read(1)? != 0,
+        ];
         let depth = if b.read(1)? == 0 {
             8
         } else {
@@ -162,6 +167,9 @@ impl<'a> MiniImage<'a> {
             depth,
             chroma,
             color,
+            orientation,
+            centered,
+            explicit_cicp: cicp,
             icc,
             exif,
             xmp,
@@ -189,6 +197,9 @@ impl<'a> MiniImage<'a> {
     /// must not be used for colour conversion or as an archival export.
     /// Use the original `color` and `icc` with the resulting native planes.
     pub fn planar_decode_input(&self) -> Result<Vec<u8>> {
+        if self.orientation != 1 {
+            return Err(Error::Unsupported("mini orientation"));
+        }
         let main = self.mux(self.main, self.chroma)?;
         if let Some(aux) = self.alpha {
             let alpha = self.mux(aux, 0)?;
@@ -236,4 +247,101 @@ impl<'a> MiniImage<'a> {
         };
         image.mux_planar(self.width, self.height, self.depth, chroma)
     }
+}
+
+/// Inspect the two-box mini file without expanding packets or metadata.
+pub fn dump(file: &[u8]) -> Result<String> {
+    use std::fmt::Write;
+    let m = MiniImage::parse(file)?;
+    let mut output = String::new();
+    let mut boxes = Boxes::new(file);
+    let ftyp = boxes.next().ok_or(Error::Truncated)??;
+    let body = boxes.next().ok_or(Error::Truncated)??;
+    let codec = if m.av1 { "avif" } else { "heic" };
+    let brands = ftyp.payload[8..]
+        .chunks_exact(4)
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = write!(
+        output,
+        "Box: ftyp ----- (File Type)\nsize: {}   (header size: {})\nmajor brand: mif3\nminor version: {codec}\ncompatible brands: {brands}\n",
+        ftyp.payload_offset + ftyp.payload.len(),
+        ftyp.payload_offset
+    );
+    let header = body.payload_offset - ftyp.payload_offset - ftyp.payload.len();
+    let _ = write!(
+        output,
+        "Box: mini -----\nsize: {}   (header size: {header})\n",
+        body.payload.len() + header
+    );
+    for (field, value) in [
+        ("version", false),
+        ("explicit_codec_types_flag", false),
+        ("float_flag", false),
+        ("full_range_flag", m.color.full_range),
+        ("alpha_flag", m.alpha.is_some()),
+        ("explicit_cicp_flag", m.explicit_cicp),
+        ("hdr_flag", false),
+        ("icc_flag", !m.icc.is_empty()),
+        ("exif_flag", !m.exif.is_empty()),
+        ("xmp_flag", !m.xmp.is_empty()),
+    ] {
+        let _ = writeln!(output, "{field}: {}", u8::from(value));
+    }
+    let _ = write!(
+        output,
+        "chroma_subsampling: {}\norientation: {}\nwidth: {}\nheight: {}\n",
+        m.chroma, m.orientation, m.width, m.height
+    );
+    if matches!(m.chroma, 1 | 2) {
+        let _ = writeln!(
+            output,
+            "chroma_is_horizontally_centered: {}",
+            u8::from(m.centered[0])
+        );
+    }
+    if m.chroma == 1 {
+        let _ = writeln!(
+            output,
+            "chroma_is_vertically_centered: {}",
+            u8::from(m.centered[1])
+        );
+    }
+    let _ = writeln!(output, "bit_depth: {}", m.depth);
+    if m.alpha.is_some() {
+        let _ = writeln!(
+            output,
+            "alpha_is_premultiplied: {}",
+            u8::from(m.premultiplied)
+        );
+    }
+    let _ = write!(
+        output,
+        "colour_primaries: {}\ntransfer_characteristics: {}\nmatrix_coefficients: {}\n",
+        m.color.primaries, m.color.transfer, m.color.matrix
+    );
+    if let Some(a) = m.alpha {
+        let _ = writeln!(output, "alpha_item_code_config size: {}", a.config.len());
+    }
+    let _ = writeln!(
+        output,
+        "main_item_code_config size: {}",
+        m.main.config.len()
+    );
+    if !m.icc.is_empty() {
+        let _ = writeln!(output, "icc_data size: {}", m.icc.len());
+    }
+    for (name, data) in [
+        ("alpha_item", m.alpha.map_or(&[][..], |a| a.packet)),
+        ("main_item", m.main.packet),
+        ("exif", m.exif),
+        ("xmp", m.xmp),
+    ] {
+        if !data.is_empty() {
+            let at = data.as_ptr().addr() - file.as_ptr().addr();
+            let _ = writeln!(output, "{name}_data offset: {at}, size: {}", data.len());
+        }
+    }
+    Ok(output)
 }

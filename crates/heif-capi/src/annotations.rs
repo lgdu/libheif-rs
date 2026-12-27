@@ -137,12 +137,17 @@ impl Notes {
     fn add(&mut self, h: &Handle, kind: Kind) -> Result<u32, Error> {
         let idx = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
         let last = idx.items().last().ok_or(BAD)?.id;
-        let id = last
-            .max(self.last)
-            .max(self.added.keys().next_back().copied().unwrap_or(0))
-            .checked_add(1)
-            .filter(|&v| v <= 65535)
-            .ok_or(BAD)?;
+        use crate::ids::{Ids, Namespace};
+        let mut ids = Ids::default();
+        ids.mark(Namespace::Item, last);
+        ids.mark(Namespace::Item, self.last);
+        if let Some(&id) = self.added.keys().next_back() {
+            ids.mark(Namespace::Item, id);
+        }
+        let id = ids.next(Namespace::Item)?;
+        if id > 65535 {
+            return Err(BAD);
+        }
         self.added.insert(
             id,
             Addition {
@@ -198,6 +203,7 @@ struct Text {
     id: u32,
     writable: bool,
     cell: Shared<TextItem>,
+    _charge: Option<crate::limits::Reservation>,
 }
 release!(heif_text_item_release, Text);
 get!(heif_text_item_get_id, Text, u32, 0, |t| t.id);
@@ -221,6 +227,7 @@ extern "C" fn heif_context_get_text_item(
         let c = c.ok_or(NULL)?;
         let out = out.ok_or(NULL)?;
         *out = ptr::null_mut();
+        let mut charge = None;
         let cell = if let Some(a) = c.settings.notes().added.get(&id) {
             let Kind::Text(t) = &a.kind else {
                 return Err(Failure::NoItem.into());
@@ -228,12 +235,14 @@ extern "C" fn heif_context_get_text_item(
             t.clone()
         } else {
             let value = c.text_item(id)?;
+            charge = Some(c.limits.retain(value.text.len())?);
             Arc::new(Mutex::new(value))
         };
         *out = owned(Text {
             id,
             cell,
             writable: c.authored(),
+            _charge: charge,
         });
         Ok(())
     })
@@ -269,6 +278,7 @@ unsafe extern "C" fn heif_image_handle_add_text_item(
                 id,
                 cell,
                 writable: h.writing(),
+                _charge: None,
             })
         }
         Ok(())
@@ -426,4 +436,42 @@ unsafe extern "C" fn heif_image_handle_set_gimi_component_content_id(
             component_id(h, idx, value);
         }
     }
+}
+
+#[test]
+fn upstream_retained_text_budget() {
+    let raw = heif_core::uncompressed::Layout::mono(8)
+        .blank(8, 8)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let mut w = RegionWriter::new(&raw).unwrap();
+    for ch in ["a", "b"] {
+        w.add_text(
+            &[1],
+            &TextItem {
+                content_type: "text/plain".into(),
+                language: None,
+                text: ch.repeat(32),
+            },
+        )
+        .unwrap();
+    }
+    let c = Context::test_open(w.write().unwrap(), 0);
+    c.limits.test_update(|l| l.max_total_memory = 48);
+    let read = |id| {
+        let mut text = ptr::null_mut();
+        let e = heif_context_get_text_item(Some(&c), id, Some(&mut text));
+        if text.is_null() {
+            Err((e.code, e.subcode))
+        } else {
+            // SAFETY: unique ownership returned by heif_context_get_text_item.
+            Ok(unsafe { Box::from_raw(text) })
+        }
+    };
+    let a = read(2).unwrap();
+    assert_eq!(lock(&a.cell).text, "a".repeat(32));
+    assert_eq!(read(3).err(), Some((6, 1000)));
+    drop(a);
+    assert_eq!(lock(&read(3).unwrap().cell).text, "b".repeat(32));
 }

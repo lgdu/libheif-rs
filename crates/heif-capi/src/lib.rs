@@ -14,12 +14,16 @@ mod annotations;
 mod auxiliary;
 mod brands;
 mod capture;
+mod composite;
 mod container;
 mod context;
 mod decode;
 mod encode;
 mod encoder;
 mod ffi;
+#[cfg(test)]
+mod guard_tests;
+mod ids;
 mod image;
 #[cfg(all(
     test,
@@ -116,7 +120,12 @@ fn guarded(f: impl FnOnce() -> Result<(), Error>) -> Error {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(Ok(())) => heif_error_success,
         Ok(Err(e)) => e,
-        Err(_) => error(7, 0, c"Internal decoder error"),
+        Err(e)
+            if e.is::<std::alloc::LayoutError>() || e.is::<std::collections::TryReserveError>() =>
+        {
+            ALLOCATION
+        }
+        Err(_) => error(5, 0, c"Internal error"),
     }
 }
 
@@ -163,5 +172,14 @@ extern "C" fn heif_deinit() {
 #[unsafe(no_mangle)]
 extern "C" fn heif_have_decoder_for_format(format: c_int) -> c_int {
     plugins::ensure_initialized();
-    i32::from(matches!(format, 1 | 4 | 8) || plugins::available(format))
+    i32::from(builtin_decoder(format) || plugins::available(format))
+}
+
+pub(crate) fn builtin_decoder(format: i32) -> bool {
+    match format {
+        1 => !cfg!(heif_no_libde265),
+        4 => !cfg!(heif_no_dav1d),
+        8 => true,
+        _ => false,
+    }
 }

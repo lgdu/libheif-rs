@@ -1,0 +1,45 @@
+suite,source,case,test_path,evidence
+bitstream_tests,tests/bitstream_tests.cc#L35,read bits,crates/heif-core/src/writer/bitstream_tests.rs,read_bits
+bitstream_tests,tests/bitstream_tests.cc#L52,read uint8,crates/heif-core/src/writer/bitstream_tests.rs,read_uint8
+bitstream_tests,tests/bitstream_tests.cc#L69,read uint32,crates/heif-core/src/writer/bitstream_tests.rs,read_uint32
+bitstream_tests,tests/bitstream_tests.cc#L82,bitwriter single flags,crates/heif-core/src/writer/bitstream_tests.rs,write_flags
+bitstream_tests,tests/bitstream_tests.cc#L97,bitwriter multi-bit values,crates/heif-core/src/writer/bitstream_tests.rs,write_multiple_fields
+bitstream_tests,tests/bitstream_tests.cc#L107,bitwriter cross-byte boundary,crates/heif-core/src/writer/bitstream_tests.rs,write_cross_byte
+bitstream_tests,tests/bitstream_tests.cc#L117,bitwriter 16-bit value,crates/heif-core/src/writer/bitstream_tests.rs,write_uint16
+bitstream_tests,tests/bitstream_tests.cc#L126,bitwriter 32-bit value,crates/heif-core/src/writer/bitstream_tests.rs,write_uint32
+bitstream_tests,tests/bitstream_tests.cc#L137,bitwriter skip_to_byte_boundary,crates/heif-core/src/writer/bitstream_tests.rs,align_partial
+bitstream_tests,tests/bitstream_tests.cc#L150,bitwriter skip_to_byte_boundary already aligned,crates/heif-core/src/writer/bitstream_tests.rs,align_complete
+bitstream_tests,tests/bitstream_tests.cc#L161,bitwriter write_bytes,crates/heif-core/src/writer/bitstream_tests.rs,write_bytes
+bitstream_tests,tests/bitstream_tests.cc#L174,bitwriter round-trip with BitReader,crates/heif-core/src/writer/bitstream_tests.rs,mixed_fields_roundtrip
+bitstream_tests,tests/bitstream_tests.cc#L216,bitwriter get_current_byte_index,crates/heif-core/src/writer/bitstream_tests.rs,current_byte_index
+bitstream_tests,tests/bitstream_tests.cc#L227,bitwriter zero bits,crates/heif-core/src/writer/bitstream_tests.rs,write_zero_bits
+bitstream_tests,tests/bitstream_tests.cc#L235,read float,crates/heif-core/src/writer/bitstream_tests.rs,read_float32
+nal_split,tests/nal_split.cc#L33,split_nal_units: two well-formed NAL units,crates/heif-core/src/nal/nal_split.rs,two_nals
+nal_split,tests/nal_split.cc#L45,split_nal_units: length running past the end stops cleanly,crates/heif-core/src/nal/nal_split.rs,truncated_tail_keeps_complete_prefix
+nal_split,tests/nal_split.cc#L56,"split_nal_units: zero-length NAL is skipped, parsing continues",crates/heif-core/src/nal/nal_split.rs,skip_empty_nal
+nal_split,tests/nal_split.cc#L66,split_nal_units: a lone truncated length prefix yields nothing,crates/heif-core/src/nal/nal_split.rs,partial_prefix
+nal_split,tests/nal_split.cc#L72,split_nal_units: empty input yields nothing,crates/heif-core/src/nal/nal_split.rs,empty_packet
+av1_coded_size,tests/av1_coded_size.cc#L101,largest of several AV1 sequence headers is found,crates/heif-core/src/av1/av1_coded_size.rs,largest_header
+av1_coded_size,tests/av1_coded_size.cc#L116,AV1 sequence-header UVLC permits up to 31 leading zeros,crates/heif-core/src/av1/av1_coded_size.rs,uvlc_21_and_31
+av1_coded_size,tests/av1_coded_size.cc#L134,AV1 sequence-header UVLC rejects 32 leading zeros,crates/heif-core/src/av1/av1_coded_size.rs,uvlc_32_rejected
+av1_coded_size,tests/av1_coded_size.cc#L149,zero-sized AV1 OBU completes the scan,crates/heif-core/src/av1/av1_coded_size.rs,empty_delimiter
+av1_coded_size,tests/av1_coded_size.cc#L165,AV1 configuration OBU without a size field is rejected,crates/heif-core/src/av1/av1_coded_size.rs,unsized_configuration
+av1_coded_size,tests/av1_coded_size.cc#L182,terminal AV1 sample OBU gets an explicit size,crates/heif-core/src/av1/av1_coded_size.rs,size_terminal_obu
+av1_coded_size,tests/av1_coded_size.cc#L209,terminal unsized AV1 sequence header remains scannable,crates/heif-core/src/av1/av1_coded_size.rs,unsized_sequence_header
+av1_coded_size,tests/av1_coded_size.cc#L231,AV1 frame budget counts frame OBUs in both configuration and sample data,crates/heif-core/src/av1/av1_coded_size.rs,count_frames_in_both_regions
+av1_coded_size,tests/av1_coded_size.cc#L261,bytes after an unsized AV1 sample OBU remain in its payload,crates/heif-core/src/av1/av1_coded_size.rs,opaque_payload
+av1_coded_size,tests/av1_coded_size.cc#L287,extended terminal AV1 sample OBU gets its size after the extension,crates/heif-core/src/av1/av1_coded_size.rs,size_after_extension
+av1_coded_size,tests/av1_coded_size.cc#L302,terminal AV1 sample OBU gets a multi-byte size,crates/heif-core/src/av1/av1_coded_size.rs,multibyte_size
+av1_coded_size,tests/av1_coded_size.cc#L316,AV1 sample normalization preserves the configuration prefix,crates/heif-core/src/av1/av1_coded_size.rs,preserve_config_prefix
+av1_coded_size,tests/av1_coded_size.cc#L335,malformed sized OBU prevents AV1 sample normalization,crates/heif-core/src/av1/av1_coded_size.rs,malformed_size_prevents_normalization
+av1_coded_size,tests/av1_coded_size.cc#L345,truncated AV1 OBU size is rejected,crates/heif-core/src/av1/av1_coded_size.rs,truncated_size
+av1_coded_size,tests/av1_coded_size.cc#L357,unparseable AV1 sequence header is rejected,crates/heif-core/src/av1/av1_coded_size.rs,malformed_sequence_header
+av1_coded_size,tests/av1_coded_size.cc#L368,AV1 OBU extending past the input is rejected,crates/heif-core/src/av1/av1_coded_size.rs,oversized_obu
+hevc_sps,tests/hevc_sps.cc#L98,SPS sub-layer profile consumes all 88 bits,crates/heif-heic/src/hevc/hevc_sps.rs,sublayer_profile_88_bits
+hevc_sps,tests/hevc_sps.cc#L115,HEVC coded-size scan rejects a malformed SPS after a valid one,crates/heif-heic/src/hevc/hevc_sps.rs,later_invalid_sps
+hevc_sps,tests/hevc_sps.cc#L141,SPS conformance window yields visible and coded size,crates/heif-heic/src/hevc/hevc_sps.rs,conformance_window
+hevc_sps,tests/hevc_sps.cc#L162,SPS constraint flags are copied to hvcC,crates/heif-heic/src/hevc/hevc_sps.rs,constraint_flags_roundtrip
+hevc_sps,tests/hevc_sps.cc#L212,SPS chroma_format_idc out of range is rejected,crates/heif-heic/src/hevc/hevc_sps.rs,reject_chroma_format_idc_four
+hevc_brands,tests/hevc_brands.cc#L327,brands of an HEVC image follow its profile,crates/heif-core/tests/hevc_brands.rs,still_brands_follow_hvcc
+hevc_brands,tests/hevc_brands.cc#L337,brands of an HEVC grid image follow the profile of its tiles,crates/heif-core/tests/hevc_brands.rs,grid_brands_follow_tiles
+hevc_brands,tests/hevc_brands.cc#L347,brand of an HEVC image sequence follows its profile,crates/heif-core/tests/hevc_brands.rs,sequence_brands_follow_hvcc

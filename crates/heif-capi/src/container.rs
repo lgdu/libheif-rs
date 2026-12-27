@@ -27,6 +27,9 @@ pub(super) struct Settings(
     Mutex<Changes>,
     pub(crate) Mutex<crate::sequence::Movie>,
     pub(crate) Mutex<crate::annotations::Notes>,
+    // Decoded metadata bytes are cumulative work, independent of the
+    // live memory held by images or C buffers. A re-read gets new Settings.
+    pub(crate) std::sync::atomic::AtomicU64,
 );
 impl Settings {
     fn lock(&self) -> MutexGuard<'_, Changes> {

@@ -168,37 +168,93 @@ unsafe extern "C" fn heif_entity_groups_release(p: *mut Group, n: i32) {
         }
     }
 }
+#[cfg(any(unix, test))]
+fn dump(
+    data: &[u8],
+    depth: usize,
+    full: bool,
+    out: &mut impl std::io::Write,
+) -> std::io::Result<()> {
+    if depth > 24 {
+        return Ok(());
+    }
+    if depth == 0 && data.get(8..12) == Some(b"mif3") {
+        if let Ok(text) = heif_core::mini::dump(data) {
+            return out.write_all(text.as_bytes());
+        }
+    }
+    for b in Boxes::new(data).flatten() {
+        if &b.kind == b"prfr" {
+            if let Ok(text) = heif_core::OmafProjection::dump_box(b.payload) {
+                out.write_all(text.as_bytes())?;
+                continue;
+            }
+        }
+        writeln!(
+            out,
+            "{}Box: {} ({} payload bytes)",
+            "  ".repeat(depth),
+            String::from_utf8_lossy(&b.kind),
+            b.payload.len()
+        )?;
+        match &b.kind {
+            b"meta" | b"iref" => {
+                dump(b.payload.get(4..).unwrap_or_default(), depth + 1, full, out)?
+            }
+            b"j2kH" | b"iprp" | b"ipco" | b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl"
+            | b"grpl" => dump(b.payload, depth + 1, full, out)?,
+            b"sdtp" => {
+                let samples = b.payload.get(4..).unwrap_or_default();
+                let shown = if full {
+                    samples.len()
+                } else {
+                    samples.len().min(64)
+                };
+                for (i, v) in samples[..shown].iter().enumerate() {
+                    writeln!(
+                        out,
+                        "  [{i}] is_leading: {}, depends_on: {}, is_depended_on: {}, has_redundancy: {}",
+                        v >> 6,
+                        (v >> 4) & 3,
+                        (v >> 2) & 3,
+                        v & 3
+                    )?;
+                }
+                if samples.len() > shown {
+                    writeln!(out, "  ... {} more", samples.len() - shown)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn upstream_bounded_dependency_dump() {
+    let mut data = 50020u32.to_be_bytes().to_vec();
+    data.extend_from_slice(b"j2kH");
+    data.extend_from_slice(&50012u32.to_be_bytes());
+    data.extend_from_slice(b"sdtp");
+    data.resize(50020, 0);
+    let output = |full| {
+        let mut out = Vec::new();
+        dump(&data, 0, full, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let short = output(false);
+    assert!(short.len() < 16 * 1024 && short.contains("more"));
+    let long = output(true);
+    assert!(long.len() > 50000 && !long.contains("more") && long.contains("[49999]"));
+}
 #[cfg(unix)]
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_debug_dump_boxes_to_file(c: Option<&Context>, fd: i32) {
-    use std::io::Write;
     use std::os::fd::FromRawFd;
-    fn dump(data: &[u8], depth: usize, out: &mut impl Write) -> std::io::Result<()> {
-        if depth > 24 {
-            return Ok(());
-        }
-        for b in Boxes::new(data).flatten() {
-            writeln!(
-                out,
-                "{}Box: {} ({} payload bytes)",
-                "  ".repeat(depth),
-                String::from_utf8_lossy(&b.kind),
-                b.payload.len()
-            )?;
-            match &b.kind {
-                b"meta" | b"iref" => dump(b.payload.get(4..).unwrap_or_default(), depth + 1, out)?,
-                b"iprp" | b"ipco" | b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"grpl" => {
-                    dump(b.payload, depth + 1, out)?
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
     if let Some(c) = c.filter(|_| fd >= 0) {
         // SAFETY: caller lends an open file descriptor. The wrapper never closes it.
         let mut out = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
-        let _ = dump(c.bytes(), 0, &mut *out);
+        let _ = dump(c.bytes(), 0, false, &mut *out);
     }
 }
 set!(heif_context_set_write_mini_format, Context, i32, |c, v| c
@@ -207,23 +263,6 @@ set!(heif_context_set_write_mini_format, Context, i32, |c, v| c
     .mini =
     v != 0);
 
-#[derive(Default)]
-struct Bits {
-    bytes: Vec<u8>,
-    used: u8,
-}
-impl Bits {
-    fn push(&mut self, v: u32, n: usize) {
-        for k in (0..n).rev() {
-            if self.used == 0 {
-                self.bytes.push(0)
-            }
-            let pos = self.bytes.len() - 1;
-            self.bytes[pos] |= (((v >> k) & 1) as u8) << (7 - self.used);
-            self.used = (self.used + 1) % 8;
-        }
-    }
-}
 /// Only minimize losslessly representable single-item SDR files. As in
 /// libheif, a request falls back to the regular container if ineligible.
 pub(crate) fn minimize(data: &[u8]) -> Option<Vec<u8>> {
@@ -272,46 +311,18 @@ pub(crate) fn minimize(data: &[u8]) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let mut b = Bits::default();
-    b.push(0, 4);
-    b.push(color.full_range.into(), 1);
-    b.push(1, 2);
-    b.push(0, 4);
-    b.push(chroma as u32, 2);
-    b.push(0, 3);
-    b.push(1, 1);
-    b.push(w - 1, 15);
-    b.push(h - 1, 15);
-    b.push(
-        0,
-        match chroma {
-            1 => 2,
-            2 => 1,
-            _ => 0,
-        },
-    );
-    b.push(u32::from(info.luma != 8), 1);
-    if info.luma != 8 {
-        b.push(info.luma as u32 - 9, 3)
-    }
-    for n in [color.primaries, color.transfer, color.matrix] {
-        if n > 255 {
-            return None;
-        }
-        b.push(n.into(), 8)
-    }
-    b.push(3, 2);
-    b.push(cfg.len() as u32, 12);
-    b.push(item.data.len() as u32 - 1, 28);
-    let mut out = b"\0\0\0\x10ftypmif3".to_vec();
-    out.extend(brand);
-    out.extend(((8 + b.bytes.len() + cfg.len() + item.data.len()) as u32).to_be_bytes());
-    out.extend(b"mini");
-    out.extend(b.bytes);
-    out.extend(cfg);
-    out.extend(item.data.as_ref());
-    MiniImage::parse(&out).ok()?;
-    Some(out)
+    let mut mini = MiniImage::new(
+        *brand,
+        (w, h),
+        chroma as u8,
+        info.luma as u8,
+        cfg,
+        item.data.as_ref(),
+    )
+    .ok()?;
+    mini.explicit_cicp = true;
+    mini.color = color;
+    mini.encode().ok()
 }
 pub(crate) fn expand(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mini = MiniImage::parse(data).map_err(Failure::from)?;

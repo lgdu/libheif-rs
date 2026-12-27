@@ -173,12 +173,13 @@ impl Movie {
         if self.tracks.len() >= 32 {
             return Err(Failure::Limit.into());
         }
-        let floor = if self.unified { last_item } else { 0 };
-        self.tracks
-            .last()
-            .map_or(floor, |t| t.id.max(floor))
-            .checked_add(1)
-            .ok_or(BAD)
+        use crate::ids::{Ids, Namespace};
+        let mut ids = Ids::new(self.unified);
+        ids.mark(Namespace::Item, last_item);
+        for track in &self.tracks {
+            ids.mark(Namespace::Track, track.id);
+        }
+        ids.next(Namespace::Track)
     }
 
     fn finish(&mut self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
@@ -509,7 +510,7 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         if e.encoder_id.is_some_and(|id| id != encoder_id) {
             return Err(error(5, 0, c"Cannot change encoder during a sequence"));
         }
-        if !matches!(enc.format, 1 | 4) {
+        if !matches!(enc.format, 1 | 4) && !(enc.format == 5 && enc.session.is_some()) {
             return Err(UNSUPPORTED);
         }
         // The first picture supplies the actual geometry. Both native
@@ -631,7 +632,11 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
                 e.defaults = d;
                 e.w = w;
                 e.h = h;
-                e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });
+                e.entry = u32::from_be_bytes(match enc.format {
+                    1 => *b"hvc1",
+                    5 => *b"vvc1",
+                    _ => *b"av01",
+                });
             }
             if let Some(extra) = extra {
                 e.samples.push(extra);

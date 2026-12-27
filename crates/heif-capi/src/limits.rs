@@ -374,6 +374,20 @@ impl Budget {
         })
     }
 
+    pub(super) fn retain(self: &Arc<Self>, bytes: usize) -> Result<Reservation, Error> {
+        let limits = self.snapshot();
+        if exceeds(bytes as u64, limits.max_memory_block_size) {
+            return Err(EXCEEDED);
+        }
+        self.reserve(bytes as u64, 0, limits.max_total_memory)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_update(&self, modify: impl FnOnce(&mut Limits)) {
+        // SAFETY: tests mutate a newly constructed, thread-local context.
+        unsafe { modify(&mut *self.limits.get()) }
+    }
+
     pub(super) fn check_pixels(&self, w: u32, h: u32) -> Result<(), Error> {
         if exceeds(
             u64::from(w) * u64::from(h),
@@ -589,7 +603,7 @@ impl Limits {
     // Check the selected item, its auxiliary alpha and all derived inputs,
     // excluding unrelated top-level images. Count repeated tile IDs once.
     fn coded_inputs(&self, data: &[u8], info: &Info) -> Result<u64, Error> {
-        let index = ImageIndex::parse(data).map_err(crate::Failure::from)?;
+        let index = ImageIndex::parse_for_libheif(data).map_err(crate::Failure::from)?;
         let selected = crate::reader::selected_inputs(&index, info.id)?;
         let mut lengths = BTreeMap::<u32, u64>::new();
         let mut idat_size = None;

@@ -60,7 +60,7 @@ unsafe extern "C" fn heif_image_create(
     })
 }
 
-pub(super) fn subsampled(chroma: i32, channel: i32, w: u32, h: u32) -> (u32, u32) {
+pub(crate) fn subsampled(chroma: i32, channel: i32, w: u32, h: u32) -> (u32, u32) {
     match (channel, chroma) {
         (CB | CR, 1) => (w.div_ceil(2), h.div_ceil(2)),
         (CB | CR, 2) => (w.div_ceil(2), h),
@@ -135,7 +135,7 @@ unsafe extern "C" fn heif_image_add_plane_safe(
             11 | 13 | 15 => 4,
             _ => 1,
         };
-        let bytes = (range as u64).div_ceil(8).next_power_of_two() * components;
+        let bytes = super::validation::sample_bytes(range) as u64 * components;
         // SAFETY: the caller retains the versioned limits prefix for this call.
         let layout = unsafe { writable_layout(w, h, bytes, limits) }?;
         let plane = Plane {
@@ -390,3 +390,6 @@ extern "C" fn heif_image_extend_to_size_fill_with_zero(
 ) -> Error {
     guarded(|| image.ok_or(NULL)?.extend(w, h, false))
 }
+
+#[cfg(test)]
+mod contracts;

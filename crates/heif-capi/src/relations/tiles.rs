@@ -28,7 +28,7 @@ pub(super) struct Grid {
 
 impl Grid {
     pub(super) fn read(h: &Handle) -> Result<Self, Error> {
-        let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
+        let index = ImageIndex::parse_for_libheif(h.bytes()).map_err(Failure::from)?;
         let id = h.info.id;
         let mut layout = Tiling {
             version: 1,
@@ -97,9 +97,16 @@ impl Grid {
         if ids.len() != (layout.num_columns * layout.num_rows) as usize {
             return Err(Failure::Invalid.into());
         }
-        let first = h.related(ids[0])?;
-        layout.tile_width = first.info.width;
-        layout.tile_height = first.info.height;
+        if index.item(ids[0]).is_none() {
+            // Missing tiles still have coordinates. Defer the specific
+            // missing-image diagnostic until after bounds checking.
+            layout.tile_width = w.div_ceil(layout.num_columns);
+            layout.tile_height = hgt.div_ceil(layout.num_rows);
+        } else {
+            let first = h.related(ids[0])?;
+            layout.tile_width = first.info.width;
+            layout.tile_height = first.info.height;
+        }
         Ok(Self {
             layout,
             ids,
@@ -190,7 +197,7 @@ impl Geometry {
                     }
                     b"clap" => {
                         let (x, y, w, height) = grid_crop(t.image_width, t.image_height, p.payload)
-                            .map_err(Failure::from)?;
+                            .map_err(|_| error(2, 120, c"Invalid clean aperture"))?;
                         for (side, n) in sides.iter_mut().zip([x, y, x + w - 1, y + height - 1]) {
                             *side = side.checked_add(n).ok_or(Failure::Limit)?;
                         }
@@ -232,7 +239,7 @@ impl Geometry {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn heif_image_handle_get_image_tiling(
+pub(crate) unsafe extern "C" fn heif_image_handle_get_image_tiling(
     h: *const Handle,
     process: c_int,
     out: *mut Tiling,
@@ -434,7 +441,7 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
             unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;
         settings.grid_threads = h.grid_threads();
         settings.budget = Some(h.limits().clone());
-        if h.info.unci {
+        if h.info.unci && !h.info.composite {
             h.limits().check_area(&h.info)?;
             let image = crate::image::unci::decode(h, colorspace, chroma, Some((x, y)), &settings)?;
             // SAFETY: the non-null output slot receives one owned image.
@@ -457,7 +464,26 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
         if !process && (x >= geom.layout.num_columns || y >= geom.layout.num_rows) {
             return Err(RAW_OUTSIDE);
         }
-        geom.original_index(x, y)?;
+        let position = geom.original_index(x, y)?;
+        if h.info.composite || h.info.mask {
+            let tile = grid.ids.get(position).copied();
+            let image = crate::composite::tile(
+                h,
+                &settings,
+                colorspace,
+                chroma,
+                tile,
+                (
+                    position as u32 % grid.layout.num_columns,
+                    position as u32 / grid.layout.num_columns,
+                ),
+                grid.layout,
+                &geom.ops,
+            )?;
+            // SAFETY: out is a live, checked output slot.
+            unsafe { out.write(crate::ffi::owned(image)) }
+            return Ok(());
+        }
         if grid.ids.is_empty() && grid.identity.is_none() && !geom.crop && alpha.is_none() {
             // SAFETY: a normal image without clap has the same visible
             // pixels as its only tile. Preserve the usual image lifetime.

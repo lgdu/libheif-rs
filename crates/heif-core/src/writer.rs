@@ -26,3 +26,43 @@ impl Writer {
         self.end(pos);
     }
 }
+
+/// MSB-first output used by the depth SEI writer. A partial final byte
+/// stays in the vector with its low bits clear until the next field.
+#[derive(Default)]
+pub(crate) struct BitWriter(pub(crate) Vec<u8>, pub(crate) usize);
+
+impl BitWriter {
+    pub(crate) fn put(&mut self, value: u32, n: usize) {
+        assert!(n <= 32);
+        if self.1 % 8 == 0 && n % 8 == 0 {
+            self.bytes(&value.to_be_bytes()[4 - n / 8..]);
+            return;
+        }
+        for bit in (0..n).rev() {
+            if self.1 % 8 == 0 {
+                self.0.push(0);
+            }
+            let byte = self.byte_index();
+            self.0[byte] |= (((value >> bit) & 1) as u8) << (7 - self.1 % 8);
+            self.1 += 1;
+        }
+    }
+
+    fn byte_index(&self) -> usize {
+        self.1 / 8
+    }
+
+    pub(crate) fn align(&mut self) {
+        self.1 = self.0.len() * 8;
+    }
+
+    fn bytes(&mut self, data: &[u8]) {
+        assert_eq!(self.1 % 8, 0);
+        self.0.extend_from_slice(data);
+        self.1 += data.len() * 8;
+    }
+}
+
+#[cfg(test)]
+mod bitstream_tests;

@@ -218,13 +218,36 @@ impl PrimaryItem<'_> {
         })
     }
 
-    fn decode_unc<'a>(
+    /// Byte ranges relative to the item data for one independently
+    /// compressed tile. A plain packet needs the normal layout reader.
+    /// Validate the entire directory before requesting any media bytes.
+    pub fn uncompressed_tile_ranges(
+        &self,
+        col: u32,
+        row: u32,
+    ) -> Result<Option<Vec<std::ops::Range<usize>>>> {
+        let (layout, index) = self.unc_storage(Some((col, row)))?;
+        let Some(index) = index else {
+            return Ok(None);
+        };
+        layout.packet_size(self.width, self.height)?;
+        let units = index.selected(Some((row * layout.columns + col) as usize))?;
+        let mut ranges = Vec::new();
+        ranges
+            .try_reserve_exact(units.len())
+            .map_err(|_| Error::Limit)?;
+        // Directory::parse checked both endpoints against the item length.
+        for unit in units {
+            ranges.push(unit.offset as usize..(unit.offset + unit.size) as usize);
+        }
+        Ok(Some(ranges))
+    }
+
+    fn unc_storage(
         &self,
         tile: Option<(u32, u32)>,
-        budget: usize,
-        read: impl FnMut(std::ops::Range<usize>) -> Result<&'a [u8]>,
-    ) -> Result<Image> {
-        let mut layout = match self.uncompressed_layout() {
+    ) -> Result<(Layout, Option<compression::Directory>)> {
+        let layout = match self.uncompressed_layout() {
             Ok(l) => l,
             Err(err @ (Error::Limit | Error::Invalid(_))) if tile.is_some() => {
                 // An oversized storage layout can still advertise a single
@@ -245,6 +268,17 @@ impl PrimaryItem<'_> {
                 return Err(Error::Invalid("uncompressed tile index"));
             }
         }
+        Ok((layout, index))
+    }
+
+    fn decode_unc<'a>(
+        &self,
+        tile: Option<(u32, u32)>,
+        budget: usize,
+        read: impl FnMut(std::ops::Range<usize>) -> Result<&'a [u8]>,
+    ) -> Result<Image> {
+        let (mut layout, index) = self.unc_storage(tile)?;
+        let whole = index.as_ref().is_some_and(|d| !d.independent());
         let (mut w, mut h) = (self.width, self.height);
         let packet = layout.packet_size(w, h)?;
         if budget != usize::MAX
@@ -275,17 +309,20 @@ impl PrimaryItem<'_> {
     }
 
     fn unc_config(&self) -> Result<&[u8]> {
-        if &self.kind != b"unci"
-            || self.has_transform
-            || self.has_auxiliary
-            || self.auxiliary_type.is_some()
-        {
+        if &self.kind != b"unci" || self.has_transform {
             return Err(Error::Unsupported("uncompressed primary item"));
         }
         if self.hevc_config.is_some() || self.av1_config.is_some() {
             return Err(BAD);
         }
         self.unc_c.ok_or(Error::Missing("uncC"))
+    }
+
+    /// Inspect channels without allocating pixels or validating a storage
+    /// size. Decoding still requires the stricter [Self::uncompressed_layout].
+    pub fn uncompressed_channels(&self) -> Result<(Vec<Component>, Sampling)> {
+        let l = Layout::describe(self.cmpd, self.unc_config()?, self.cpat)?;
+        Ok((l.components, l.sampling))
     }
 
     pub fn uncompressed_layout(&self) -> Result<Layout> {

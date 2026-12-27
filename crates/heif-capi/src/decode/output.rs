@@ -59,6 +59,7 @@ pub(crate) fn planes(
         render(view, mask, prem, colorspace, chroma, options, info.overlay)
     };
     match info.codec {
+        Codec::Plugin(_) => Err(Failure::UnsupportedFeature),
         Codec::Av1 => heif_avif::with_item_planes_observed(
             data,
             info.id,
@@ -118,7 +119,100 @@ pub(crate) fn render(
         (RGB, 3) | (YUV, 1..=3) | (MONO, 0) => out.planar(&view, mask.as_ref(), source, options)?,
         _ => return Err(Failure::Conversion),
     }
+    let depth = view.format().bit_depth();
+    let range = match chroma {
+        10 | 11 => 8,
+        12..=15 => depth.max(10),
+        _ if options.convert_hdr_to_8bit => 8,
+        _ => depth,
+    };
+    let target = options.profile.unwrap_or(if options.passthrough {
+        view.source_color()
+    } else {
+        ENCODE_COLOR
+    });
+    let preserve = source == colorspace
+        && chroma == sampling
+        && range == depth
+        && (options.passthrough || view.source_color() == target);
+    let alpha = mask.as_ref().map(|m| {
+        if preserve {
+            m.format().bit_depth()
+        } else {
+            range
+        }
+    });
+    let spec = OutputSpec {
+        colorspace,
+        chroma,
+        range,
+        alpha,
+        size: (view.width(), view.height()),
+    };
+    spec.check(Some(&out))?;
     Ok(out)
+}
+
+/// Validate the actual result against the requested state, independently of
+/// the chosen conversion route. This also covers no-op plane copies.
+struct OutputSpec {
+    colorspace: i32,
+    chroma: i32,
+    size: (u32, u32),
+    range: u8,
+    alpha: Option<u8>,
+}
+impl OutputSpec {
+    fn check(&self, output: Option<&Output>) -> Result<(), Failure> {
+        let output = output.ok_or(Failure::Conversion)?;
+        let (w, h) = self.size;
+        if (output.colorspace, output.chroma) != (self.colorspace, self.chroma) || w == 0 || h == 0
+        {
+            return Err(Failure::Conversion);
+        }
+        let channels: &[i32] = match (self.colorspace, self.chroma) {
+            (YUV, 1..=3) => &[0, 1, 2],
+            (RGB, 3) => &[3, 4, 5],
+            (RGB, 10..=15) => &[10],
+            (MONO, 0) => &[0],
+            _ => return Err(Failure::Conversion),
+        };
+        let alpha = self.alpha.filter(|_| self.chroma < 10);
+        if output.planes.len() != channels.len() + usize::from(alpha.is_some()) {
+            return Err(Failure::Conversion);
+        }
+        for (i, p) in output.planes.iter().enumerate() {
+            let channel = channels.get(i).copied().unwrap_or(6);
+            let range = if channel == 6 {
+                alpha.ok_or(Failure::Conversion)?
+            } else {
+                self.range
+            };
+            let count = if channel == 10 {
+                3 + (self.chroma & 1)
+            } else {
+                1
+            };
+            let bits = count * if range > 8 { 16 } else { 8 };
+            let (width, height) = crate::image::channel_dimensions(self.chroma, channel, w, h);
+            let len = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|n| n.checked_mul(bits as usize / 8))
+                .ok_or(Failure::Limit)?;
+            if (
+                p.channel,
+                p.range,
+                p.bits,
+                p.width,
+                p.height,
+                p.pixels.len(),
+            ) != (channel, i32::from(range), bits, width, height, len)
+            {
+                return Err(Failure::Conversion);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Output {
@@ -702,3 +796,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod contracts;

@@ -16,6 +16,9 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 mod plugin;
+mod profile;
+mod uncv;
+pub(crate) use uncv::ReaderTrack;
 mod sample;
 mod write;
 pub(crate) use sample::ImageExtra;
@@ -196,6 +199,7 @@ struct Track {
     // catches up without rebuilding its index until an actual wraparound.
     raw: Option<(usize, DecodePackets<'static>)>,
     data: Option<Arc<Vec<u8>>>,
+    reader: Option<Arc<crate::reader::Stream>>,
     shared: Shared,
     slot: usize,
     limits: crate::limits::Limits,
@@ -209,6 +213,7 @@ impl Track {
             shared,
             slot,
             data,
+            reader: None,
             decoder: None,
             raw: None,
             limits: Default::default(),
@@ -303,10 +308,12 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
     let Some(i) = m.select(id) else {
         return ptr::null_mut();
     };
-    if !m.tracks[i].created && !c.bytes().is_empty() {
+    let reader = c.track_reader();
+    if reader.is_none() && !m.tracks[i].created && !c.bytes().is_empty() {
         m.input.get_or_insert_with(|| c.track_input());
     }
     let mut track = Track::new(c.settings.clone(), i, m.input.clone());
+    track.reader = reader;
     track.limits = c.limits.snapshot();
     track.budget = Some(c.limits.clone());
     let cap = track.limits.max_sequence_frames;
@@ -512,6 +519,12 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             .try_lock()
             .map_err(|_| error(5, 0, c"Track is busy"))?;
         let emitted = &mut locked.emitted;
+        if t.reader.is_some() {
+            let (sample, _) = t.reader_packet(*emitted, false)?;
+            *out = owned(sample);
+            *emitted += 1;
+            return Ok(());
+        }
         let open = |t: &Track| -> Result<_, Error> {
             let data = t.data.as_deref().ok_or(END)?;
             // SAFETY: the immutable, non-moving Arc allocation is retained
@@ -598,14 +611,21 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let once = unsafe {
             !opts.is_null() && (*opts).version >= 8 && (*opts).ignore_sequence_editlist != 0
         };
+        if t.reader.is_some() {
+            let image = t.reader_frame(*emitted, once, space, chroma, &settings)?;
+            *out = owned(image);
+            *emitted += 1;
+            return Ok(());
+        }
         if let Some(state) = playback.as_mut() {
-            let (image, mask, prem) = state.decode(t, *emitted, once, &settings)?;
+            let (image, mask, prem, profile) = state.decode(t, *emitted, once, &settings)?;
             *emitted += 1;
             drop(locked);
             let extra = image.extra.clone();
             let mut image =
                 crate::plugins::render_frame(image, mask, None, prem, &settings, space, chroma)?;
             image.extra = extra;
+            profile.apply(&mut image);
             *out = owned(image);
             return Ok(());
         }
@@ -618,7 +638,7 @@ unsafe extern "C" fn heif_track_decode_next_image(
             // is destroyed first. No borrowed frame or decoder escapes this owner.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
             t.decoder = Some(
-                heif_sequence::SequenceDecoder::media_once(bytes, id, 1)
+                heif_sequence::SequenceDecoder::media_for_libheif(bytes, id, 1)
                     .map_err(|_| UNSUPPORTED)?,
             );
         }
@@ -627,7 +647,7 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let count = t.decoder.as_ref().ok_or(END)?.track().frame_count();
         let index = t.position(*emitted, count, once)?;
         let dec = t.decoder.as_mut().ok_or(END)?;
-        let f = dec.seek_frame(index as u64).map_err(|_| Failure::Decode)?;
+        let mut f = dec.seek_frame(index as u64).map_err(|_| Failure::Decode)?;
         *emitted += 1;
         drop(locked);
         // Like Track_Visual::decode_next_image, advance stts by the
@@ -638,6 +658,16 @@ unsafe extern "C" fn heif_track_decode_next_image(
             .samples()
             .get(index)
             .map_or(f.duration, |s| s.decode_duration);
+        let profile = profile::Frame::read(
+            dec.track(),
+            f.sample_index,
+            Some(f.image.source_color),
+            &settings,
+            t.limits,
+        )?;
+        if let Some(color) = profile.color {
+            f.image.source_color = color;
+        }
         let main = Native::new(f.image);
         let mask = f.alpha.map(Native::new);
         let mut image = Image::new(render(
@@ -650,6 +680,7 @@ unsafe extern "C" fn heif_track_decode_next_image(
             false,
         )?)?;
         image.extra = t.read(|e| ImageExtra::from_sample(duration, e.samples.get(f.sample_index)));
+        profile.apply(&mut image);
         *out = owned(image);
         Ok(())
     })

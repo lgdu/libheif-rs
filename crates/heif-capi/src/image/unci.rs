@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Native uncompressed stills and random-order storage tiles.
 use super::{
-    Handle, Image, Output, Plane,
+    Handle, Image, Plane,
     components::{Info, Pattern, Site, channel},
 };
 use crate::{
-    Error, Failure, NULL, UNSUPPORTED,
+    Error, Failure, NULL,
     context::Context,
     encode::options::{self, EncodingOptions},
     ffi::*,
@@ -81,13 +81,20 @@ unsafe extern "C" fn heif_unci_image_parameters_copy(dst: *mut Parameters, src: 
     }
 }
 
-pub(crate) fn format(l: &Layout) -> (i32, i32) {
-    let kinds: Vec<_> = l.components.iter().map(|c| c.kind).collect();
+pub(crate) fn format(components: &[unc::Component], sampling: Sampling) -> (i32, i32) {
+    // Declaration order is significant for component IDs, not for
+    // identifying RGB or YCbCr. Padding has no visual channel.
+    let mut kinds: Vec<_> = components
+        .iter()
+        .map(|c| c.kind)
+        .filter(|&k| k != 12)
+        .collect();
+    kinds.sort_unstable();
     match &kinds[..] {
         [0 | 1] | [0 | 1, 7] => (2, 0),
         [1, 2, 3] | [1, 2, 3, 7] => (
             0,
-            match l.sampling {
+            match sampling {
                 Sampling::Full => 3,
                 Sampling::Yuv420 => 1,
                 Sampling::Yuv422 => 2,
@@ -295,6 +302,22 @@ pub(crate) unsafe fn encode(
     } else {
         file
     };
+    let file = if let Some((kind, icc)) = img.profiles.icc.as_ref().filter(|_| direct.is_none()) {
+        let mut payload = Vec::new();
+        payload
+            .try_reserve_exact(4usize.checked_add(icc.len()).ok_or(Failure::Limit)?)
+            .map_err(|_| Failure::Memory)?;
+        payload.extend_from_slice(&kind.to_be_bytes());
+        payload.extend_from_slice(icc);
+        let primary = ImageIndex::parse(&file)
+            .map_err(Failure::from)?
+            .primary_id();
+        heif_core::RegionWriter::new(&file)
+            .and_then(|w| w.write_with_property(primary, *b"colr", &payload, false))
+            .map_err(Failure::from)?
+    } else {
+        file
+    };
     let handle = c.install_single(file)?;
     c.settings.notes().unci = encoder.map(|encoder| Draft {
         format: (img.colorspace, img.chroma),
@@ -344,6 +367,9 @@ pub(crate) fn tile(c: &Context, x: u32, y: u32, img: &Image) -> Result<(), Error
 fn grid_error(err: heif_core::ItemError) -> Error {
     use heif_core::ItemError::Invalid;
     match err {
+        Invalid("compressed unit length") => {
+            crate::error(2, 150, c"Invalid decompressed data length")
+        }
         Invalid("grid tile pixel depth") => crate::error(2, 132, c"Inconsistent grid pixel depth"),
         Invalid("grid tile chroma format") => Failure::MixedGrid.into(),
         Invalid("grid tile components") => crate::error(2, 118, c"Inconsistent grid components"),
@@ -358,8 +384,20 @@ pub(crate) fn decode(
     xy: Option<(u32, u32)>,
     options: &super::Settings,
 ) -> Result<Image, Error> {
+    let data = h.decode_data_for_tile(xy)?;
+    decode_data(h, &data, space, chroma, xy, options)
+}
+
+pub(crate) fn decode_data(
+    h: &Handle,
+    data: &[u8],
+    space: i32,
+    chroma: i32,
+    xy: Option<(u32, u32)>,
+    options: &super::Settings,
+) -> Result<Image, Error> {
     if !h.info.coded {
-        let mut grid = unc::GridReader::parse(h.bytes()).map_err(grid_error)?;
+        let mut grid = unc::GridReader::parse(data).map_err(grid_error)?;
         let (raw, missing, alpha_warning) = if let Some((x, y)) = xy {
             (grid.decode_tile(x, y).map_err(grid_error)?, 0, false)
         } else {
@@ -371,7 +409,7 @@ pub(crate) fn decode(
         // Different calls may request the same RGB conversion. Compare the
         // native components instead, and only commit a successful decode.
         let layout = raw.layout.clone();
-        let mut image = from_raw(raw, space, chroma)?;
+        let mut image = with_settings(raw, space, chroma, options)?;
         image
             .warnings
             .try_reserve(missing + usize::from(alpha_warning))
@@ -399,7 +437,7 @@ pub(crate) fn decode(
     }
     let ignore_transformations = options.ignore_transformations;
     let id = h.info.id;
-    let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
+    let index = ImageIndex::parse(data).map_err(Failure::from)?;
     let item = index.resolve(id).map_err(Failure::from)?;
     let coded = item.coded_view();
     let props = index.associated_properties(id).map_err(Failure::from)?;
@@ -426,7 +464,7 @@ pub(crate) fn decode(
         let (col, row) = map.original(x, y);
         let tile = coded
             .decode_uncompressed_tile(col as u32, row as u32)
-            .map_err(Failure::from)?;
+            .map_err(grid_error)?;
         let local = RasterTransform::new((tile.width, tile.height), &ops).map_err(Failure::from)?;
         ops.insert(
             0,
@@ -441,7 +479,7 @@ pub(crate) fn decode(
         tile_capture = Some(full);
         tile.into_display(local).map_err(Failure::from)?
     } else {
-        let raw = coded.decode_uncompressed().map_err(Failure::from)?;
+        let raw = coded.decode_uncompressed().map_err(grid_error)?;
         if item.has_transform && !ignore_transformations {
             let t = index.raster_transform(id).map_err(Failure::from)?;
             raw.into_display(t).map_err(Failure::from)?
@@ -449,7 +487,7 @@ pub(crate) fn decode(
             raw
         }
     };
-    let mut img = from_raw(raw, space, chroma)?;
+    let mut img = with_settings(raw, space, chroma, options)?;
     img.read_sensors(&props)?;
     if let Some(t) = tile_capture {
         crate::capture::attach(h, &mut img, true)?;
@@ -458,83 +496,140 @@ pub(crate) fn decode(
     Ok(img)
 }
 
-pub(super) fn from_raw(raw: unc::Image, space: i32, chroma: i32) -> Result<Image, Error> {
-    let (width, height) = (raw.width, raw.height);
-    let (cs, ch) = format(&raw.layout);
-    if space == 1 && matches!(chroma, 10 | 11) {
-        let mut bytes = if cs == 4 {
-            let rgb = raw.demosaic_rgb(8).map_err(Failure::from)?;
-            if chroma == 10 {
-                rgb
-            } else {
-                rgb.chunks_exact(3)
-                    .flat_map(|p| [p[0], p[1], p[2], 255])
-                    .collect()
-            }
-        } else if cs == 1 && raw.planes.len() == 3 {
-            let rgb = raw.to_sdr8().map_err(Failure::from)?;
-            let step = if chroma == 10 { 3 } else { 4 };
-            let mut data = vec![255; rgb.planes[0].len() * step];
-            for (k, channel) in rgb.planes.iter().enumerate() {
-                for (pixel, sample) in data.chunks_exact_mut(step).zip(channel) {
-                    pixel[k] = *sample;
-                }
-            }
-            data
-        } else {
-            raw.to_rgba8().map_err(Failure::from)?
-        };
-        if chroma == 10 && cs != 4 && raw.planes.len() != 3 {
-            bytes = bytes
-                .chunks_exact(4)
-                .flat_map(|v| v[..3].iter().copied())
-                .collect()
+fn conversion(err: heif_core::ItemError) -> Error {
+    match err {
+        heif_core::ItemError::Unsupported(_) => Failure::Conversion.into(),
+        _ => Failure::from(err).into(),
+    }
+}
+
+pub(crate) fn with_settings(
+    mut raw: unc::Image,
+    space: i32,
+    chroma: i32,
+    o: &super::Settings,
+) -> Result<Image, Error> {
+    let (cs, _) = format(&raw.layout.components, raw.layout.sampling);
+    if o.convert_hdr_to_8bit && raw.layout.component_depths(true).1 > 8 {
+        if cs == 4 && matches!(space, 4 | 99) {
+            return Err(Failure::Conversion.into());
         }
-        return Ok(Image::new(super::packed(
-            chroma,
-            Plane {
-                channel: 10,
-                width,
-                height,
-                bits: if chroma == 10 { 24 } else { 32 },
-                range: 8,
-                pixels: bytes,
-            },
-            false,
-        ))?);
+        if cs != 4 {
+            raw = raw.to_sdr8().map_err(conversion)?;
+        }
+    }
+    if let Some(bg) = o.background.filter(|_| {
+        cs == 1
+            && space == 1
+            && chroma == 10
+            && raw
+                .layout
+                .components
+                .iter()
+                .any(|c| c.kind == unc::kind::ALPHA)
+    }) {
+        let rgba = raw.to_rgba8().map_err(conversion)?;
+        let w = raw.width as usize;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(rgba.len() / 4 * 3)
+            .map_err(|_| crate::ALLOCATION)?;
+        for (i, pixel) in rgba.chunks_exact(4).enumerate() {
+            let a = u16::from(pixel[3]);
+            let background = super::background::pixel(bg, i % w, i / w);
+            for (v, b) in pixel.iter().zip(background) {
+                bytes.push(((u16::from(*v) * a + (b >> 8) * (255 - a)) >> 8) as u8);
+            }
+        }
+        return packed(&raw, chroma, 8, bytes);
+    }
+    from_raw(raw, space, chroma)
+}
+
+fn packed(raw: &unc::Image, chroma: i32, depth: u16, mut bytes: Vec<u8>) -> Result<Image, Error> {
+    let unit = usize::from(depth.div_ceil(8));
+    let alpha = chroma & 1 == 1;
+    let count = raw.width as usize * raw.height as usize;
+    if alpha && bytes.len() == count * 3 * unit {
+        let opaque = ((1u32 << depth) - 1).to_le_bytes();
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(count * 4 * unit)
+            .map_err(|_| crate::ALLOCATION)?;
+        for pixel in bytes.chunks_exact(3 * unit) {
+            rgba.extend_from_slice(pixel);
+            rgba.extend_from_slice(&opaque[..unit]);
+        }
+        bytes = rgba;
+    }
+    if matches!(chroma, 12 | 13) {
+        for word in bytes.chunks_exact_mut(2) {
+            word.swap(0, 1);
+        }
+    }
+    Ok(Image::new(super::packed(
+        chroma,
+        Plane {
+            channel: 10,
+            width: raw.width,
+            height: raw.height,
+            bits: (if alpha { 32 } else { 24 }) * unit as i32,
+            range: i32::from(depth),
+            pixels: bytes,
+        },
+        false,
+    ))?)
+}
+
+pub(crate) fn from_raw(mut raw: unc::Image, space: i32, chroma: i32) -> Result<Image, Error> {
+    let (width, height) = (raw.width, raw.height);
+    let (mut cs, mut ch) = format(&raw.layout.components, raw.layout.sampling);
+    // The uncompressed YCbCr converter currently implements full-range
+    // BT.601 only. Never silently reinterpret an explicit different profile.
+    if cs == 0
+        && space == 1
+        && raw
+            .color
+            .is_some_and(|c| !c.full_range || !matches!(c.matrix, 2 | 5 | 6))
+    {
+        return Err(Failure::Conversion.into());
+    }
+    if space == 1 && matches!(chroma, 10..=15) {
+        let (depth, bytes) = if cs == 4 {
+            let depth = if chroma <= 11 {
+                8
+            } else {
+                raw.layout.components[0].depth.max(10)
+            };
+            (depth, raw.demosaic_rgb(depth).map_err(conversion)?)
+        } else if chroma <= 11 {
+            let data = if cs == 1 && raw.planes.len() == 4 {
+                let mut data = raw.to_rgba8().map_err(conversion)?;
+                if chroma == 10 {
+                    for i in 0..data.len() / 4 {
+                        data.copy_within(i * 4..i * 4 + 3, i * 3);
+                    }
+                    data.truncate(data.len() / 4 * 3);
+                }
+                data
+            } else {
+                raw.to_rgb8_interleaved().map_err(conversion)?
+            };
+            (8, data)
+        } else if cs == 0 {
+            (16, raw.to_rgb16_le().map_err(conversion)?)
+        } else {
+            return Err(Failure::Conversion.into());
+        };
+        return packed(&raw, chroma, depth, bytes);
+    }
+    if space == 1 && chroma == 3 && cs == 0 {
+        raw = raw.to_rgb16_bt601_full().map_err(conversion)?;
+        (cs, ch) = (1, 3);
     }
     if ![cs, 99].contains(&space) || ![ch, 99].contains(&chroma) {
-        return Err(UNSUPPORTED);
+        return Err(Failure::Conversion.into());
     }
     let descriptions = raw.component_descriptions().map_err(Failure::from)?;
-    if cs < 3
-        && raw
-            .layout
-            .components
-            .iter()
-            .all(|c| c.format == SampleFormat::Unsigned && matches!(c.depth, 8 | 10 | 12 | 16))
-    {
-        let planes = descriptions
-            .entries
-            .iter()
-            .zip(raw.planes)
-            .map(|(d, pixels)| Plane {
-                channel: channel(d.kind),
-                width: d.width,
-                height: d.height,
-                bits: if d.depth > 8 { 16 } else { 8 },
-                range: d.depth.into(),
-                pixels,
-            })
-            .collect();
-        return Ok(Image::new(Output {
-            colorspace: cs,
-            chroma: ch,
-            nclx: raw.color,
-            premultiplied: false,
-            planes,
-        })?);
-    }
     let mut img = Image {
         width,
         height,
@@ -543,13 +638,57 @@ pub(super) fn from_raw(raw: unc::Image, space: i32, chroma: i32) -> Result<Image
         extra: Default::default(),
         camera: None,
         components: Default::default(),
-        profiles: Default::default(),
+        profiles: crate::profiles::Profiles {
+            nclx: raw.color,
+            ..Default::default()
+        },
         _reservation: None,
         warnings: vec![],
-        channels: vec![],
+        channels: Vec::with_capacity(raw.planes.len()),
         chroma_location: None,
         premultiplied: false,
     };
+    if cs < 3
+        && raw
+            .layout
+            .components
+            .iter()
+            .all(|c| c.format == SampleFormat::Unsigned && matches!(c.depth, 8 | 10 | 12 | 16))
+    {
+        let mut bytes = 0_u64;
+        for (d, pixels) in descriptions.entries.iter().zip(raw.planes) {
+            let sample = if d.depth > 8 { 2 } else { 1 };
+            let (stride, size) = crate::limits::DISABLED.plane_layout(d.width, d.height, sample)?;
+            bytes = bytes
+                .checked_add(size)
+                .filter(|&b| b <= 256 << 20)
+                .ok_or(Failure::Limit)?;
+            let mut dest = super::Channel::allocate(
+                Plane {
+                    channel: channel(d.kind),
+                    width: d.width,
+                    height: d.height,
+                    bits: sample as i32 * 8,
+                    range: d.depth.into(),
+                    pixels: Vec::new(),
+                },
+                (
+                    stride.try_into().map_err(|_| Failure::Limit)?,
+                    size as usize,
+                    None,
+                ),
+            )?;
+            let row = d.width as usize * sample as usize;
+            for (src, target) in pixels
+                .chunks_exact(row)
+                .zip(dest.plane.pixels[dest.offset..].chunks_exact_mut(stride as usize))
+            {
+                target[..row].copy_from_slice(src);
+            }
+            img.channels.push(dest);
+        }
+        return Ok(img);
+    }
     for (k, d) in descriptions.entries.iter().enumerate() {
         img.add_extra(Info {
             channel: channel(d.kind),

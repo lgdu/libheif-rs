@@ -18,9 +18,10 @@ pub use avc::AvcEntry;
 pub mod vvc;
 pub use vvc::VvcEntry;
 mod backend;
+mod hevc_brand;
 mod nal;
 #[doc(hidden)]
-pub use nal::scan as scan_nal_units;
+pub use nal::{scan as scan_nal_units, split_nal_units};
 pub mod parameters;
 pub use backend::{DecoderBackend, DecoderInfo, coded_pixel_limit};
 

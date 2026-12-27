@@ -42,18 +42,8 @@ impl Bits<'_> {
     }
 }
 
-#[derive(Default)]
-struct Out(Vec<u8>, usize);
+use crate::writer::BitWriter as Out;
 impl Out {
-    fn put(&mut self, v: u32, n: usize) {
-        for i in (0..n).rev() {
-            if self.1 % 8 == 0 {
-                self.0.push(0);
-            }
-            self.0[self.1 / 8] |= (((v >> i) & 1) as u8) << (7 - self.1 % 8);
-            self.1 += 1;
-        }
-    }
     fn ue(&mut self, v: u32) -> Result<()> {
         let n = v.checked_add(1).ok_or(Error::Limit)?;
         let len = (32 - n.leading_zeros()) as usize;
@@ -236,6 +226,7 @@ impl DepthRepresentation {
         }
         if bits.1 % 8 != 0 {
             bits.put(1, 1);
+            bits.align();
         }
         let mut data = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x4e, 1, 177];
         let len = bits.0.len();
