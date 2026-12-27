@@ -17,29 +17,33 @@ pub struct GridOutput {
     pub image: Image,
     /// Coordinates of short, uncompressed tiles left at the canvas defaults.
     pub missing: Vec<(u32, u32)>,
-    /// Signed, float and complex alpha have no defined opaque fill value.
+    /// Signed, float, complex and over-64-bit alpha have no standard opaque fill.
     pub alpha_without_opaque_value: bool,
 }
 
-fn contract(a: &Layout, b: &Layout) -> Result<()> {
-    if a.sampling != b.sampling || a.pattern != b.pattern {
-        return Err(Error::Invalid("grid tile chroma format"));
-    }
-    if a.components.len() != b.components.len() {
-        return Err(Error::Invalid("grid tile components"));
-    }
-    for (x, y) in a.components.iter().zip(&b.components) {
-        if (x.kind, &x.uri) != (y.kind, &y.uri) {
+impl Layout {
+    /// Compare decoded grid components, ignoring packet packing and padding.
+    /// Useful when independent tile reads cannot keep a borrowed GridReader alive.
+    pub fn check_grid_tile(&self, other: &Layout) -> Result<()> {
+        if self.sampling != other.sampling || self.pattern != other.pattern {
             return Err(Error::Invalid("grid tile chroma format"));
         }
-        if x.depth != y.depth {
-            return Err(Error::Invalid("grid tile pixel depth"));
-        }
-        if x.format != y.format {
+        if self.components.len() != other.components.len() {
             return Err(Error::Invalid("grid tile components"));
         }
+        for (x, y) in self.components.iter().zip(&other.components) {
+            if (x.kind, &x.uri) != (y.kind, &y.uri) {
+                return Err(Error::Invalid("grid tile chroma format"));
+            }
+            if x.depth != y.depth {
+                return Err(Error::Invalid("grid tile pixel depth"));
+            }
+            if x.format != y.format {
+                return Err(Error::Invalid("grid tile components"));
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 impl<'a> GridReader<'a> {
@@ -94,7 +98,7 @@ impl<'a> GridReader<'a> {
             return Err(Error::Invalid("grid tile pixel depth"));
         }
         if let Some(expected) = &self.selected {
-            contract(expected, &layout)?;
+            expected.check_grid_tile(&layout)?;
         }
         Ok((tile, layout))
     }
@@ -108,14 +112,16 @@ impl<'a> GridReader<'a> {
     }
     /// Fail on any visible tile that is missing or cannot be decoded.
     pub fn decode(&mut self) -> Result<Image> {
-        Ok(self.assemble(false)?.image)
+        Ok(self.decode_with_diagnostics(false)?.image)
     }
     /// Like the upstream non-strict path, permit short uncompressed payloads
     /// only. Structural errors and incompatible formats remain fatal.
     pub fn decode_recovering(&mut self) -> Result<GridOutput> {
-        self.assemble(true)
+        self.decode_with_diagnostics(true)
     }
-    fn assemble(&mut self, recover: bool) -> Result<GridOutput> {
+    /// Collect alpha warnings even for a strict decode. Set `recover` to
+    /// allow short, uncompressed tile payloads as in [Self::decode_recovering].
+    pub fn decode_with_diagnostics(&mut self, recover: bool) -> Result<GridOutput> {
         let (tw, th) = self.size;
         let (w, h) = self.dimensions();
         let columns = w.div_ceil(tw);
@@ -143,7 +149,7 @@ impl<'a> GridReader<'a> {
         let mut warning = false;
         for (plane, c) in image.planes.iter_mut().zip(&layout.components) {
             if c.kind == kind::ALPHA {
-                if c.format != SampleFormat::Unsigned {
+                if c.format != SampleFormat::Unsigned || c.depth > 64 {
                     warning = true;
                 } else if recover {
                     let value = (u128::MAX >> (128 - c.depth)).to_le_bytes();
@@ -157,7 +163,7 @@ impl<'a> GridReader<'a> {
         for y in 0..rows {
             for x in 0..columns {
                 let (tile, config) = self.tile(x, y)?;
-                contract(&self.first, &config)?;
+                self.first.check_grid_tile(&config)?;
                 if recover
                     && tile.cmp_c.is_none()
                     && tile.icef.is_none()

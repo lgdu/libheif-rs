@@ -152,7 +152,7 @@ impl UnciEncodingOptions {
 
     /// Direct parameters take precedence over the version-8 option. Reject
     /// zero tile extents before computing the grid. The prototype describes
-    /// one complete tile, and the canvas must be an exact multiple.
+    /// one complete tile or the whole canvas. Its pixels are never copied.
     pub fn add_empty(
         &self,
         direct: Option<UnciParameters>,
@@ -162,11 +162,24 @@ impl UnciEncodingOptions {
             .or_else(|| self.nested())
             .ok_or(Error::Missing("unci parameters"))?;
         let (cols, rows) = p.grid()?;
-        if (prototype.width, prototype.height) != (p.tile_width, p.tile_height) {
+        let size = (prototype.width, prototype.height);
+        let image = if size == (p.tile_width, p.tile_height) {
+            prototype.blank_tiled(cols, rows)?
+        } else if size == (p.image_width, p.image_height)
+            && (prototype.layout.columns, prototype.layout.rows) == (1, 1)
+        {
+            prototype.validate_pixels()?;
+            let mut layout = prototype.layout.clone();
+            layout.columns = cols;
+            layout.rows = rows;
+            let mut image = layout.blank(p.image_width, p.image_height)?;
+            image.color = prototype.color;
+            image
+        } else {
             return Err(Error::Invalid("unci prototype dimensions"));
-        }
+        };
         Ok(UnciEncoder {
-            image: prototype.blank_tiled(cols, rows)?,
+            image,
             compression: p.compression,
             sensors: Vec::new(),
         })

@@ -4,13 +4,16 @@ import csv
 import hashlib
 from pathlib import Path
 import re
-import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "benchmarks"))
+from pinned_input import fetch
+
 WORK = ROOT / 'target/heic-public'
 LIBHEIF = ROOT / 'target/libheif-bench/libheif-1.23.7'
 RAW = {
@@ -59,9 +62,7 @@ def download(url, path, size, sha):
         path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=path.parent) as tmp:
             part = Path(tmp)/path.name
-            subprocess.run(['curl', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
-                            '--max-time', '90', '--retry', '3', '--max-filesize', str(size),
-                            url, '-o', part], check=True)
+            fetch(url, part, size)
             verify(part, size, sha)
             part.replace(path)
     verify(path, size, sha)

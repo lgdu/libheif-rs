@@ -107,6 +107,35 @@ fn direct_geometry_overrides_the_nested_options() {
 }
 
 #[test]
+fn canvas_prototype_keeps_subsampled_tile_offsets_and_rejects_bad_layouts() {
+    use heif_core::uncompressed::Sampling;
+    let layout = Layout::yuv(8, Sampling::Yuv420);
+    let mut canvas = layout.blank(32, 16).unwrap();
+    canvas.planes[1].fill(255);
+    let options = UnciEncodingOptions::default();
+    let mut writer = options.add_empty(Some(tiled()), &canvas).unwrap();
+    let mut tile = layout.blank(16, 8).unwrap();
+    tile.planes[1].fill(17);
+    writer.set_tile(1, 1, &tile).unwrap();
+    for wrong in [
+        Layout::yuv(8, Sampling::Full),
+        Layout::yuv(16, Sampling::Yuv420),
+        Layout::rgb(8, false),
+    ] {
+        let image = wrong.blank(16, 8).unwrap();
+        assert!(layout.check_grid_tile(&wrong).is_err());
+        assert!(wrong.check_grid_tile(&layout).is_err());
+        assert!(writer.set_tile(1, 1, &image).is_err());
+    }
+    let decoded = Image::decode(&writer.finish().unwrap()).unwrap();
+    for (n, v) in decoded.planes[1].iter().enumerate() {
+        assert_eq!(*v, if n / 16 >= 4 && n % 16 >= 8 { 17 } else { 0 });
+    }
+    canvas.planes[0].pop();
+    assert!(options.add_empty(Some(tiled()), &canvas).is_err());
+}
+
+#[test]
 fn whole_item_uses_source_geometry_and_derives_the_profile() {
     let tile = Layout::rgb(8, false).blank(16, 8).unwrap();
     let opt = UnciEncodingOptions {

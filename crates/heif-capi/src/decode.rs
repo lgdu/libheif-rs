@@ -32,6 +32,7 @@ pub(super) struct Info {
     codec: Codec,
     avif_matrix: bool,
     mixed_grid: bool,
+    pub invalid_derivation: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +65,7 @@ impl Info {
             codec: Codec::Hevc,
             avif_matrix: false,
             mixed_grid: false,
+            invalid_derivation: false,
         }
     }
 
@@ -247,13 +249,22 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
 }
 
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
+    let mut info = describe(index, id)?;
+    // Like the reference, allow metadata access to individual images.
+    // Enforce derivation order at decode, independently of plugin choice.
+    info.invalid_derivation = index.validate_miaf_derivations(id).is_err();
+    Ok(info)
+}
+
+fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let primary = id == index.primary_id();
     let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
-    if &kind == b"mski" {
+    if index.uses_mask_codec(id) {
         let (stored, display, bits) = index.mask_geometry(id)?;
         let mut info = Info::unfinished_grid(id, display, primary);
         info.mask = true;
-        info.coded = true;
+        info.coded = &kind == b"mski";
+        info.alpha = index.alpha_image_id(id)?.is_some();
         (info.ispe_width, info.ispe_height) = stored;
         info.preferred = (2, 0);
         info.luma = bits.into();
@@ -405,6 +416,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
         codec,
         avif_matrix,
         mixed_grid,
+        invalid_derivation: false,
         preferred,
         overlay,
         luma,

@@ -254,6 +254,9 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: the caller retains the handle and its input through this call.
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
+        if h.info.invalid_derivation {
+            return Err(Failure::Invalid.into());
+        }
         if !h.info.unci {
             h.require_decoder()?;
         }
@@ -280,32 +283,49 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
             if !matches!(colorspace, 2 | 99) || !matches!(chroma, 0 | 99) {
                 return Err(crate::UNSUPPORTED);
             }
-            let mask = heif_core::ImageIndex::parse(&data)
-                .and_then(|index| index.mask_image(h.info.id))
-                .map_err(Failure::from)?;
-            Image::new(Output {
-                nclx: None,
-                colorspace: 2,
-                chroma: 0,
-                premultiplied: false,
-                planes: vec![Plane {
-                    channel: 0,
+            let index = heif_core::ImageIndex::parse(&data).map_err(Failure::from)?;
+            let plane = |id, channel| -> Result<Plane, Failure> {
+                let mask = index
+                    .mask_plane(id, o.ignore_transformations)
+                    .map_err(|e| match e {
+                        heif_core::ItemError::Invalid("identity mask dimensions") => {
+                            Failure::ImageSize
+                        }
+                        _ => Failure::from(e),
+                    })?;
+                Ok(Plane {
+                    channel,
                     width: mask.width,
                     height: mask.height,
                     bits: mask.bits.into(),
                     range: mask.bits.into(),
                     pixels: mask.bytes,
-                }],
+                })
+            };
+            let mut planes = vec![plane(h.info.id, 0)?];
+            if let Some(id) = index.alpha_image_id(h.info.id).map_err(Failure::from)? {
+                let alpha = plane(id, 6)?;
+                if alpha.width != planes[0].width || alpha.height != planes[0].height {
+                    return Err(Failure::ImageSize.into());
+                }
+                planes.push(alpha);
+            }
+            Image::new(Output {
+                nclx: None,
+                colorspace: 2,
+                chroma: 0,
+                premultiplied: false,
+                planes,
             })?
         } else if h.info.unci {
-            unci::decode(h, colorspace, chroma, None, o.ignore_transformations)?
+            unci::decode(h, colorspace, chroma, None, &o)?
         } else {
             let decoded = decode_image(&data, h, colorspace, chroma, &o)
                 .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
             Image::new(decoded)?
         };
         img._reservation = Some(reservation.into_image());
-        img.warnings = super::warnings::collect(h, &o)?;
+        img.warnings.extend(super::warnings::collect(h, &o)?);
         img.set_profiles(h)?;
         crate::capture::attach(h, &mut img, o.ignore_transformations)?;
         crate::annotations::attach(h, &mut img);

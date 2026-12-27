@@ -19,7 +19,7 @@ pub(super) struct Warning {
 const DISAGREE: &str = "colr box and bitstream colour signalling disagree";
 
 impl Warning {
-    fn new(code: i32, subcode: i32, text: String) -> Self {
+    pub(super) fn new(code: i32, subcode: i32, text: String) -> Self {
         Self {
             code,
             subcode,

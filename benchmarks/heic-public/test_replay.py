@@ -59,7 +59,7 @@ class PublicSamples(unittest.TestCase):
     def test_offline_and_corrupted_cache(self):
         row = dict(source='heic-rs', path='a.heic', bytes='1', sha256=sha256(b'x').hexdigest())
         file = self.root/row['source']/row['path']
-        with patch('corpus.subprocess.run', side_effect=AssertionError('unexpected network')):
+        with patch('pinned_input.subprocess.run', side_effect=AssertionError('unexpected network')):
             with self.assertRaisesRegex(ValueError, 'missing'):
                 corpus.prepare([row], self.root, False)
             file.parent.mkdir()

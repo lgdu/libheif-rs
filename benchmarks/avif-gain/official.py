@@ -9,12 +9,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 import numpy as np
 
 from run import DEFAULT, check, digest, write
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pinned_input import fetch
 
 MANIFEST = Path(__file__).with_name('official.json')
 REFERENCE = MANIFEST.resolve().parents[2]/'docs/avif-official.csv'
@@ -34,9 +38,7 @@ def samples(data, download):
                 path.parent.mkdir(parents=True,exist_ok=True)
                 with TemporaryDirectory(dir=path.parent) as tmp:
                     src = Path(tmp)/'input'
-                    subprocess.run(['curl','--proto','=https','--proto-redir','=https',
-                                    '-fsSL','--max-time','90','--retry','3','--max-filesize',
-                                    '33554432',prefix+quote(name),'-o',src],check=True)
+                    fetch(prefix + quote(name), src, 33554432)
                     check(digest(src)==sha, 'download checksum mismatch')
                     src.replace(path)
             check(digest(path)==sha, 'checksum mismatch for '+name)

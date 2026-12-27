@@ -15,6 +15,13 @@ use heif_core::{ImageIndex, uncompressed as unc};
 use std::ptr;
 use unc::{Compression, Layout, SampleFormat, Sampling, UnciEncodingOptions, UnciParameters};
 
+pub(crate) struct Draft {
+    // Conversion to dense Rust planes erases packed vs planar and byte order.
+    // Keep the original C storage contract for all subsequent tile writes.
+    format: (i32, i32),
+    pub(crate) encoder: unc::UnciEncoder,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct Parameters {
@@ -133,6 +140,11 @@ pub(crate) fn convert(img: &Image) -> Result<unc::Image, Error> {
     };
     for v in &img.channels {
         let p = &v.plane;
+        if (p.width, p.height)
+            != super::writable::subsampled(img.chroma, p.channel, img.width, img.height)
+        {
+            return Err(BAD);
+        }
         let step = p.bits as usize / 8;
         let count = if p.channel == 10 {
             if matches!(img.chroma, 11 | 13 | 15) {
@@ -284,7 +296,10 @@ pub(crate) unsafe fn encode(
         file
     };
     let handle = c.install_single(file)?;
-    c.settings.notes().unci = encoder;
+    c.settings.notes().unci = encoder.map(|encoder| Draft {
+        format: (img.colorspace, img.chroma),
+        encoder,
+    });
     for (&id, s) in &img.components.content {
         crate::annotations::component_id(&handle, id - 1, s.clone());
     }
@@ -315,31 +330,74 @@ unsafe extern "C" fn heif_context_add_empty_unci_image(
     })
 }
 pub(crate) fn tile(c: &Context, x: u32, y: u32, img: &Image) -> Result<(), Error> {
-    let v = convert(img)?;
-    c.settings
-        .notes()
-        .unci
-        .as_mut()
-        .ok_or(BAD)?
-        .set_tile(x, y, &v)
+    let mut notes = c.settings.notes();
+    let draft = notes.unci.as_mut().ok_or(BAD)?;
+    if draft.format != (img.colorspace, img.chroma) {
+        return Err(BAD);
+    }
+    draft
+        .encoder
+        .set_tile(x, y, &convert(img)?)
         .map_err(|e| Failure::from(e).into())
 }
+
+fn grid_error(err: heif_core::ItemError) -> Error {
+    use heif_core::ItemError::Invalid;
+    match err {
+        Invalid("grid tile pixel depth") => crate::error(2, 132, c"Inconsistent grid pixel depth"),
+        Invalid("grid tile chroma format") => Failure::MixedGrid.into(),
+        Invalid("grid tile components") => crate::error(2, 118, c"Inconsistent grid components"),
+        _ => Failure::from(err).into(),
+    }
+}
+
 pub(crate) fn decode(
     h: &Handle,
     space: i32,
     chroma: i32,
     xy: Option<(u32, u32)>,
-    ignore_transformations: bool,
+    options: &super::Settings,
 ) -> Result<Image, Error> {
     if !h.info.coded {
-        let mut grid = unc::GridReader::parse(h.bytes()).map_err(Failure::from)?;
-        let raw = match xy {
-            Some((x, y)) => grid.decode_tile(x, y),
-            None => grid.decode(),
+        let mut grid = unc::GridReader::parse(h.bytes()).map_err(grid_error)?;
+        let (raw, missing, alpha_warning) = if let Some((x, y)) = xy {
+            (grid.decode_tile(x, y).map_err(grid_error)?, 0, false)
+        } else {
+            let out = grid
+                .decode_with_diagnostics(!options.strict)
+                .map_err(grid_error)?;
+            (out.image, out.missing.len(), out.alpha_without_opaque_value)
+        };
+        // Different calls may request the same RGB conversion. Compare the
+        // native components instead, and only commit a successful decode.
+        let layout = raw.layout.clone();
+        let mut image = from_raw(raw, space, chroma)?;
+        image
+            .warnings
+            .try_reserve(missing + usize::from(alpha_warning))
+            .map_err(|_| crate::ALLOCATION)?;
+        if missing != 0 {
+            image.warnings.resize(
+                missing,
+                crate::warnings::Warning::new(2, 100, "Short uncompressed grid tile".into()),
+            );
         }
-        .map_err(Failure::from)?;
-        return from_raw(raw, space, chroma);
+        if alpha_warning {
+            image.warnings.push(crate::warnings::Warning::new(
+                4,
+                3002,
+                "The alpha plane of the grid has no defined opaque value".into(),
+            ));
+        }
+        let mut notes = h.settings().notes();
+        if let Some(expected) = notes.unci_grids.get(&h.info.id) {
+            expected.check_grid_tile(&layout).map_err(grid_error)?;
+        } else {
+            notes.unci_grids.insert(h.info.id, layout);
+        }
+        return Ok(image);
     }
+    let ignore_transformations = options.ignore_transformations;
     let id = h.info.id;
     let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
     let item = index.resolve(id).map_err(Failure::from)?;

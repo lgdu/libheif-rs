@@ -245,6 +245,28 @@ impl Budget {
     pub(super) fn check_input(self: &Arc<Self>, data: &[u8]) -> Result<Option<Reservation>, Error> {
         let limits = self.snapshot();
         let bytes = limits.containers(data, *b"root", 0)?;
+        // Match Box_mini's payload charge before expanding a minimized
+        // image. The replacement file owns the sample bytes for the
+        // lifetime of the document. An open-ended final box uses EOF.
+        if let Some(b) = Boxes::new(data)
+            .nth(1)
+            .and_then(Result::ok)
+            .filter(|b| b.kind == *b"mini" && data.get(8..12) == Some(b"mif3"))
+        {
+            let err = error(6, 1000, c"Security limit exceeded in MinimizedImageBox");
+            let size = b.payload.len() as u64;
+            if exceeds(size, limits.max_memory_block_size) {
+                return Err(err);
+            }
+            return self
+                .reserve(
+                    bytes.checked_add(size).ok_or(err)?,
+                    0,
+                    limits.max_total_memory,
+                )
+                .map(Some)
+                .map_err(|_| err);
+        }
         let tables = (bytes != 0)
             .then(|| self.reserve(bytes, 0, limits.max_total_memory))
             .transpose()?;
@@ -622,6 +644,29 @@ impl Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mini_payload_charges_both_limits_and_releases_after_use() {
+        for len in [0u32, 20] {
+            let mut data = b"\0\0\0\x10ftypmif3avif".to_vec();
+            data.extend(len.to_be_bytes());
+            data.extend(b"mini0123456789ab");
+            for (block, total) in [(11, 0), (0, 11), (12, 12)] {
+                let mut budget = Budget::default();
+                budget.limits.get_mut().max_memory_block_size = block;
+                budget.limits.get_mut().max_total_memory = total;
+                let account = Arc::new(budget);
+                let held = account.check_input(&data);
+                assert_eq!(held.is_ok(), block == 12);
+                if held.is_ok() {
+                    assert_eq!(account.live.load(Ordering::Relaxed), 12);
+                    assert!(account.check_input(&data).is_err());
+                }
+                drop(held);
+                assert_eq!(account.live.load(Ordering::Relaxed), 0);
+            }
+        }
+    }
 
     #[test]
     fn concurrent_reservations_and_release_use_one_account() {

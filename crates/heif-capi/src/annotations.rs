@@ -42,7 +42,8 @@ pub(crate) struct Notes {
     added: BTreeMap<u32, Addition>,
     properties: BTreeMap<u32, ItemMetadata>,
     pub(crate) mini: bool,
-    pub(crate) unci: Option<heif_core::uncompressed::UnciEncoder>,
+    pub(crate) unci: Option<crate::image::unci::Draft>,
+    pub(crate) unci_grids: BTreeMap<u32, heif_core::uncompressed::Layout>,
 }
 impl Notes {
     // Reserve the same IDs in the regular still muxer before another image
@@ -94,7 +95,7 @@ impl Notes {
         let file = self
             .unci
             .as_ref()
-            .map(|v| v.snapshot())
+            .map(|v| v.encoder.snapshot())
             .transpose()
             .map_err(Failure::from)?;
         if self.added.is_empty() && self.properties.is_empty() {

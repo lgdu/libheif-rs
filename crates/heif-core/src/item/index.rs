@@ -321,6 +321,64 @@ impl<'a> ImageIndex<'a> {
         )
     }
 
+    /// Check ISO/IEC 23000-22 §7.3.11 for a selected image and its alpha
+    /// dependencies. Files without the compatible brand retain HEIF rules.
+    /// This checks ordering only, not the availability of coded samples.
+    pub fn validate_miaf_derivations(&self, id: u32) -> Result<()> {
+        if !crate::FileType::parse(self.file)
+            .map_err(|_| Error::Invalid("file type"))?
+            .compatible_brands()
+            .any(|b| &b == b"miaf")
+        {
+            return Ok(());
+        }
+        // One work item per (image, allowed layers, previous identity).
+        // A shared image may be legal as an overlay child but illegal as
+        // a grid child, so caching by ID alone would be incorrect.
+        let mut seen = [0u8; MAX_ITEMS];
+        let mut pending = Vec::new();
+        let mut enqueue = |id, layers: u8, identity, queue: &mut Vec<_>| -> Result<()> {
+            let pos = self.position(id).ok_or(Error::Missing("derived input"))?;
+            let bit = 1 << (layers * 2 + u8::from(identity));
+            if seen[pos] & bit == 0 {
+                seen[pos] |= bit;
+                queue.try_reserve(1).map_err(|_| Error::Limit)?;
+                queue.push((pos, layers, identity));
+            }
+            Ok(())
+        };
+        enqueue(id, 2, false, &mut pending)?;
+        while let Some((pos, layers, identity)) = pending.pop() {
+            let item = &self.items[pos];
+            let next = match &item.kind {
+                b"iden" if !identity => Some((layers, true)),
+                b"iovl" if layers == 2 => Some((1, false)),
+                b"grid" if layers >= 1 => Some((0, false)),
+                b"iden" | b"grid" | b"iovl" => return Err(Error::Invalid("MIAF derivation order")),
+                _ => None,
+            };
+            if let Some((layers, identity)) = next {
+                for group in self
+                    .groups
+                    .iter()
+                    .filter(|g| g.from == item.id && &g.kind == b"dimg")
+                {
+                    for edge in group.edges() {
+                        enqueue(edge.to, layers, identity, &mut pending)?;
+                    }
+                }
+            }
+            // An alpha plane starts an independent chain, including on
+            // a coded leaf. Other auxiliaries are not decoded with it.
+            for alpha in self.auxiliary_images(item.id) {
+                if self.auxiliary_type(alpha).is_ok_and(is_alpha_type) {
+                    enqueue(alpha, 2, false, &mut pending)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// All items, including metadata, in ascending item ID order.
     pub fn items(&self) -> &[ItemInfo] {
         &self.items

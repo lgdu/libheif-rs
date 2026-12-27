@@ -436,13 +436,7 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
         settings.budget = Some(h.limits().clone());
         if h.info.unci {
             h.limits().check_area(&h.info)?;
-            let image = crate::image::unci::decode(
-                h,
-                colorspace,
-                chroma,
-                Some((x, y)),
-                settings.ignore_transformations,
-            )?;
+            let image = crate::image::unci::decode(h, colorspace, chroma, Some((x, y)), &settings)?;
             // SAFETY: the non-null output slot receives one owned image.
             unsafe { out.write(crate::ffi::owned(image)) }
             return Ok(());

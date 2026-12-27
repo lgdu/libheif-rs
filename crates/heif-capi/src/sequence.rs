@@ -56,6 +56,7 @@ struct Entry {
     references: Vec<(u32, u32)>,
     aux_types: Vec<[u32; 2]>,
     samples: Vec<SampleMetadata>,
+    invalid_aux: bool,
     created: bool,
     defaults: write::Defaults,
     // Identity only, never dereferenced. Upstream binds an active
@@ -111,13 +112,16 @@ impl Movie {
             if matches!(handler, PICT | VIDE) {
                 self.default_id.get_or_insert(t.id);
             }
-            let auxiliary = t.auxiliary_types().unwrap_or_default();
+            let types = t.auxiliary_types();
+            let mut invalid_aux = types.is_err();
+            let auxiliary = types.unwrap_or_default();
             let meta = if auxiliary.is_empty() {
-                movie.track_header_metadata(t.id)
+                movie.track_header_metadata(t.id).unwrap_or_default()
             } else {
-                movie.track_metadata(t.id)
-            }
-            .unwrap_or_default();
+                let result = movie.track_metadata(t.id);
+                invalid_aux |= result.is_err();
+                result.unwrap_or_default()
+            };
             let entry = t.descriptions().first();
             let mut e = Entry {
                 id: t.id,
@@ -152,6 +156,7 @@ impl Movie {
                     .map(|(kind, n)| [u32::from_be_bytes(kind), n])
                     .collect(),
                 samples: meta.samples,
+                invalid_aux,
                 ..Default::default()
             };
             // Dimensions already come from tkhd. Only a related visual
@@ -194,6 +199,7 @@ struct Track {
     shared: Shared,
     slot: usize,
     limits: crate::limits::Limits,
+    budget: Option<Arc<crate::limits::Budget>>,
     cap: u32,
     clock: std::sync::OnceLock<Option<ClockInfo>>,
 }
@@ -206,6 +212,7 @@ impl Track {
             decoder: None,
             raw: None,
             limits: Default::default(),
+            budget: None,
             cap: u32::MAX,
             clock: Default::default(),
         }
@@ -301,6 +308,7 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
     }
     let mut track = Track::new(c.settings.clone(), i, m.input.clone());
     track.limits = c.limits.snapshot();
+    track.budget = Some(c.limits.clone());
     let cap = track.limits.max_sequence_frames;
     if cap != 0 {
         track.cap = cap;
@@ -410,6 +418,9 @@ extern "C" fn heif_track_get_urim_sample_entry_uri_of_first_cluster(
             if empty {
                 return Err(error(2, 0, c"No sample entry"));
             }
+            if e.uri.is_none() && e.entry == u32::from_be_bytes(*b"urim") {
+                return Err(error(2, 0, c"Missing metadata URI"));
+            }
             if e.uri.is_none() {
                 return Err(error(5, 0, c"Not a URI metadata sample entry"));
             }
@@ -489,6 +500,11 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
         let t = t.ok_or(NULL)?;
         let out = out.ok_or(NULL)?;
         *out = ptr::null_mut();
+        // Never silently return a packet stripped of invalid side data.
+        // This error is repeatable and does not advance either cursor.
+        if t.read(|e| e.invalid_aux) {
+            return Err(Failure::Invalid.into());
+        }
         let cursor = t.read(|e| e.cursor.clone());
         // A plugin may re-enter via a second handle. Avoid waiting on a
         // read that cannot complete until the callback returns.
@@ -502,7 +518,7 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             // for the lifetime of this Track. Its private raw iterator is
             // dropped before data. Only owned packet copies reach callers.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
-            let movie = SequenceMovie::parse(bytes).map_err(Failure::from)?;
+            let movie = SequenceMovie::parse_for_libheif(bytes).map_err(Failure::from)?;
             let samples = movie
                 .decode_packets(t.read(|e| e.id))
                 .map_err(Failure::from)?;
@@ -519,11 +535,23 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
         }
         let (_, samples) = t.raw.as_mut().ok_or(END)?;
         let (packet, delta) = samples.nth(i - (count - samples.len())).ok_or(END)?;
+        // Limits are mutable through the owning C context even after
+        // acquiring the track. A retry must start at the same packet.
+        if t.budget
+            .as_ref()
+            .is_some_and(|b| packet.len() > b.input_limit())
+        {
+            t.raw = None;
+            return Err(Failure::Limit.into());
+        }
+        let mut bytes = Vec::new();
+        if bytes.try_reserve_exact(packet.len()).is_err() {
+            t.raw = None;
+            return Err(crate::ALLOCATION);
+        }
+        bytes.extend_from_slice(packet);
         let extra = t.read(|e| ImageExtra::from_sample(delta, e.samples.get(i)));
-        *out = owned(Sample {
-            bytes: packet.to_vec(),
-            extra,
-        });
+        *out = owned(Sample { bytes, extra });
         *emitted += 1;
         Ok(())
     })

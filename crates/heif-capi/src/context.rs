@@ -487,6 +487,11 @@ impl Context {
                 heif_core::SequenceMovie::parse_with_limits(input.bytes(), limits)
                     .map_err(Failure::from)?,
             )
+        } else if has_movie && !still && input.bytes().get(8..12) == Some(b"msf1") {
+            Some(
+                heif_core::SequenceMovie::parse_for_libheif(input.bytes())
+                    .map_err(Failure::from)?,
+            )
         } else if has_movie {
             heif_core::SequenceMovie::parse(input.bytes()).ok()
         } else {

@@ -6,6 +6,7 @@ use super::{
 };
 
 mod fragments;
+mod legacy;
 pub(super) use fragments::FragmentSamples;
 pub use fragments::{
     FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow,
@@ -45,6 +46,7 @@ pub struct SequenceTrack<'a> {
     pub track_duration: u64,
     pub timescale: u32,
     pub duration: u64,
+    implicit_local: bool,
     pub(super) trak: &'a [u8],
     pub(super) table: &'a [u8],
     references: Vec<SequenceReference>,
@@ -181,12 +183,13 @@ impl<'a> SequenceTrack<'a> {
     }
     pub(super) fn local(&self) -> Result<()> {
         let minf = required(required(self.trak, b"mdia")?, b"minf")?;
-        // The upstream uncv fixtures omit dinf. Permit implicit local
-        // data only for this format. Description index 1 and complete
+        // Legacy single-track msf1 and uncv can omit dinf. An explicit
+        // data reference cannot be bypassed. Reference index 1 and complete
         // containment in a local mdat are still checked independently.
-        if self.primary()
-            && !self.entries.is_empty()
-            && self.entries.iter().all(|e| &e.kind == b"uncv")
+        if (self.implicit_local
+            || (self.primary()
+                && !self.entries.is_empty()
+                && self.entries.iter().all(|e| &e.kind == b"uncv")))
             && optional(minf, b"dinf")?.is_none()
         {
             return Ok(());
@@ -708,6 +711,15 @@ fn visual(e: &SequenceEntry<'_>) -> bool {
 
 fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
     let h = header(required(trak, b"tkhd")?, fragmented)?;
+    read_track_with_header(trak, fragmented, h, false)
+}
+
+fn read_track_with_header(
+    trak: &[u8],
+    fragmented: bool,
+    h: super::tracks::Header,
+    implicit_local: bool,
+) -> Result<SequenceTrack<'_>> {
     let mdia = required(trak, b"mdia")?;
     let mut handler = full(required(mdia, b"hdlr")?)?;
     handler.take(4)?;
@@ -752,6 +764,15 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
             if &handler != b"meta" {
                 return Err(Error::Invalid("metadata handler"));
             }
+            // A missing optional URI is exposed as an error at the C query.
+            // Any supplied payload still goes through the regular validation.
+            if implicit_local && data.0.is_empty() {
+                entries.push(SequenceEntry {
+                    kind: b.kind,
+                    uri: None,
+                });
+                continue;
+            }
             let bytes = full(required(data.0, b"uri ")?)?.0;
             let bytes = bytes
                 .strip_suffix(&[0])
@@ -778,7 +799,11 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
                 continue;
             }
             if n == 0 || !entries.get(n - 1).is_some_and(visual) {
-                return Err(Error::Unsupported("nonvisual sample description"));
+                return Err(if implicit_local {
+                    Error::Invalid("nonvisual sample description")
+                } else {
+                    Error::Unsupported("nonvisual sample description")
+                });
             }
         }
     }
@@ -812,7 +837,13 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
             }
         }
     }
-    if is_visual && pixels.0 != 0 && pixels.1 != 0 && h.width != 0 && h.height != 0 {
+    // Legacy writers can omit both presentation dimensions, leaving the
+    // sample descriptions as the only source of the coded canvas.
+    if is_visual
+        && pixels.0 != 0
+        && pixels.1 != 0
+        && ((h.width != 0 && h.height != 0) || (implicit_local && h.width == 0 && h.height == 0))
+    {
         dimensions = pixels;
     }
     Ok(SequenceTrack {
@@ -823,6 +854,7 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
         height: dimensions.1,
         display_size_16_16: (h.width, h.height),
         track_duration: h.length,
+        implicit_local,
         timescale,
         duration,
         trak,

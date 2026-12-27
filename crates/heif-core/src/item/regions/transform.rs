@@ -12,6 +12,7 @@ use crate::item::{
 pub(super) struct Properties<'a> {
     pub size: Size,
     mask_depth: Option<u8>,
+    unknown_essential: bool,
     ops: GridProperties<'a>,
     crop: Option<&'a [u8]>,
 }
@@ -203,9 +204,11 @@ impl<'a> ImageIndex<'a> {
                         props.ops.read(p)?;
                     }
                     b"pixi" => (),
+                    b"auxC" if image.is_auxiliary && &image.kind == b"grid" => (),
                     _ if essential && &image.kind == b"mski" => {
                         return Err(Error::Unsupported("essential mask property"));
                     }
+                    _ if essential => props.unknown_essential = true,
                     _ => (),
                 }
                 Ok(())
@@ -294,48 +297,216 @@ impl<'a> ImageIndex<'a> {
         props.transform(reference_size, true)
     }
 
-    /// Stored dimensions, displayed dimensions and mask depth without allocating pixels.
-    pub fn mask_geometry(&self, id: u32) -> Result<(Size, Size, u8)> {
-        if !self.item(id).is_some_and(|i| &i.kind == b"mski") {
-            return Err(Error::Unsupported("mask image codec"));
+    /// Probe the first declared input without loading pixels. This only
+    /// selects a decoder. Every input is independently checked at decode.
+    pub fn uses_mask_codec(&self, mut id: u32) -> bool {
+        for _ in 0..crate::item::MAX_DERIVED_DEPTH {
+            match self.item(id).map(|item| item.kind).as_ref() {
+                Some(b"mski") => return true,
+                Some(b"grid" | b"iden") => {
+                    let Some(edge) = self
+                        .references()
+                        .find(|e| e.from == id && &e.kind == b"dimg")
+                    else {
+                        return false;
+                    };
+                    id = edge.to;
+                }
+                _ => return false,
+            }
         }
-        let props = self.region_properties(id)?;
-        let bits = props.mask_depth.ok_or(Error::Missing("mskC"))?;
-        if !matches!(bits, 8 | 16) {
-            return Err(Error::Unsupported("mski depth"));
-        }
-        pixels(props.size)?;
-        Ok((props.size, props.transform(props.size, false)?.size, bits))
+        false
     }
 
-    /// Decode an uncompressed mask in its own display orientation. The mask
-    /// region's placement does not cause any resampling of this plane.
-    pub fn mask_image(&self, id: u32) -> Result<MaskImage> {
-        if !self.item(id).is_some_and(|i| &i.kind == b"mski") {
-            return Err(Error::Unsupported("mask image codec"));
+    /// Stored dimensions, displayed dimensions and inherited mask depth.
+    /// Bound the expanded tree, including duplicate inputs. A grid tile is
+    /// never allowed to pull the same master back in as its alpha plane.
+    pub fn mask_geometry(&self, id: u32) -> Result<(Size, Size, u8)> {
+        let mut left = crate::item::MAX_ITEMS;
+        self.mask_layout(id, &mut Vec::new(), &mut left)
+    }
+
+    fn mask_layout(
+        &self,
+        id: u32,
+        path: &mut Vec<u32>,
+        left: &mut usize,
+    ) -> Result<(Size, Size, u8)> {
+        if path.contains(&id) {
+            return Err(Error::Invalid("mask cycle"));
         }
-        let props = self.region_properties(id)?;
-        let bits = props.mask_depth.ok_or(Error::Missing("mskC"))?;
-        if !matches!(bits, 8 | 16) {
-            return Err(Error::Unsupported("mski depth"));
-        }
-        let step = usize::from(bits / 8);
-        let n = pixels(props.size)? * step;
-        if n > MAX_ITEM_BYTES {
+        if path.len() >= crate::item::MAX_DERIVED_DEPTH || *left == 0 {
             return Err(Error::Limit);
         }
-        let data = item_data(self.file, self.meta, id as usize, n)?;
-        if data.len() != n {
-            return Err(Error::Truncated);
+        *left -= 1;
+        let item = self.item(id).ok_or(Error::Missing("mask input"))?;
+        // Never resolve a nested auxiliary as an independent mask. Check
+        // the link before interpreting essential properties on its leaf.
+        if item.is_auxiliary && self.auxiliary_images(id).next().is_some() {
+            return Err(Error::Invalid("nested mask auxiliary"));
+        }
+        let props = self.region_properties(id)?;
+        if props.unknown_essential {
+            return Err(Error::Unsupported("essential mask property"));
+        }
+        pixels(props.size)?;
+        let display = props.transform(props.size, false)?.size;
+        path.push(id);
+        for aux in self.auxiliary_images(id) {
+            if path.contains(&aux)
+                || self.auxiliary_images(aux).any(|a| path.contains(&a))
+                || self.derived_inputs(aux)?.any(|i| path.contains(&i))
+            {
+                return Err(Error::Invalid("mask auxiliary cycle"));
+            }
+            if path.len() > 1 {
+                return Err(Error::Unsupported("mask tile auxiliary"));
+            }
+        }
+        let mut inputs = self.derived_inputs(id)?;
+        let bits = match &item.kind {
+            b"mski" => {
+                if inputs.next().is_some() {
+                    return Err(Error::Invalid("coded mask inputs"));
+                }
+                let bits = props.mask_depth.ok_or(Error::Missing("mskC"))?;
+                if !matches!(bits, 8 | 16) {
+                    return Err(Error::Unsupported("mski depth"));
+                }
+                bits
+            }
+            b"grid" | b"iden" => {
+                if props.mask_depth.is_some() {
+                    return Err(Error::Invalid("derived mskC"));
+                }
+                let first = inputs.next().ok_or(Error::Missing("mask input"))?;
+                let (_, _, bits) = self.mask_layout(first, path, left)?;
+                for child in inputs {
+                    if &item.kind == b"iden" || self.mask_layout(child, path, left)?.2 != bits {
+                        return Err(Error::Invalid("mask input format"));
+                    }
+                }
+                bits
+            }
+            _ => return Err(Error::Unsupported("mask image codec")),
+        };
+        path.pop();
+        Ok((props.size, display, bits))
+    }
+
+    /// Decode a mask, identity or grid in its own display orientation.
+    pub fn mask_image(&self, id: u32) -> Result<MaskImage> {
+        self.mask_plane(id, false)
+    }
+
+    /// Skip only the selected item's presentation transforms. Each input
+    /// retains its own crop and orientation in the parent's stored raster.
+    pub fn mask_plane(&self, id: u32, ignore_transformations: bool) -> Result<MaskImage> {
+        self.validate_miaf_derivations(id)?;
+        let bits = self.mask_geometry(id)?.2;
+        let mut budget = MAX_ITEM_BYTES;
+        self.render_mask(id, bits, ignore_transformations, &mut budget)
+    }
+
+    // The complete graph (including repetitions, depth and formats) was
+    // bounded by mask_geometry on this immutable index before rendering.
+    fn render_mask(
+        &self,
+        id: u32,
+        bits: u8,
+        ignore: bool,
+        budget: &mut usize,
+    ) -> Result<MaskImage> {
+        let props = self.region_properties(id)?;
+        let step = usize::from(bits / 8);
+        let n = pixels(props.size)? * step;
+        let item = self.item(id).ok_or(Error::Missing("mask item"))?;
+        let mut inputs = self.derived_inputs(id)?;
+        let data = match &item.kind {
+            b"mski" => {
+                *budget = budget.checked_sub(n).ok_or(Error::Limit)?;
+                let data = item_data(self.file, self.meta, id as usize, n)?;
+                if data.len() != n {
+                    return Err(Error::Truncated);
+                }
+                data
+            }
+            b"iden" => {
+                match self.raw_item_data(id, 1) {
+                    Ok(v) if v.is_empty() => (),
+                    Err(Error::Missing("primary item data")) => (),
+                    Err(e) => return Err(e),
+                    _ => return Err(Error::Invalid("identity payload")),
+                }
+                let input = self.render_mask(
+                    inputs.next().ok_or(Error::Missing("identity input"))?,
+                    bits,
+                    false,
+                    budget,
+                )?;
+                if (input.width, input.height) != props.size {
+                    return Err(Error::Invalid("identity mask dimensions"));
+                }
+                std::borrow::Cow::Owned(input.bytes)
+            }
+            b"grid" => {
+                let mut descriptor = crate::item::PrimaryItem::empty(id, item.kind);
+                descriptor.data = item_data(self.file, self.meta, id as usize, 12)?;
+                (descriptor.width, descriptor.height) = props.size;
+                let (rows, cols) = crate::item::grid::dimensions(&descriptor)?;
+                *budget = budget.checked_sub(n).ok_or(Error::Limit)?;
+                let (w, h) = props.size;
+                let mut canvas = Vec::new();
+                let mut tile_size = None;
+                for row in 0..rows {
+                    for col in 0..cols {
+                        let child = inputs.next().ok_or(Error::Missing("grid tile"))?;
+                        let tile = self.render_mask(child, bits, false, budget)?;
+                        let (tw, th) = (tile.width, tile.height);
+                        if let Some(size) = tile_size {
+                            if size != (tw, th) {
+                                return Err(Error::Invalid("inconsistent mask tiles"));
+                            }
+                        } else {
+                            if w.div_ceil(tw) != cols || h.div_ceil(th) != rows {
+                                return Err(Error::Invalid("mask grid coverage"));
+                            }
+                            canvas.try_reserve_exact(n).map_err(|_| Error::Limit)?;
+                            canvas.resize(n, 0);
+                            tile_size = Some((tw, th));
+                        }
+                        let (x, y) = (col * tw, row * th);
+                        let bytes = (w - x).min(tw) as usize * step;
+                        for j in 0..(h - y).min(th) {
+                            let src = (j * tw) as usize * step;
+                            let dst = ((y + j) * w + x) as usize * step;
+                            canvas[dst..dst + bytes].copy_from_slice(&tile.bytes[src..src + bytes]);
+                        }
+                    }
+                }
+                if inputs.next().is_some() {
+                    return Err(Error::Invalid("mask grid tile count"));
+                }
+                std::borrow::Cow::Owned(canvas)
+            }
+            _ => return Err(Error::Unsupported("mask image codec")),
+        };
+        if ignore || props.crop.is_none() && props.ops.orientation.is_empty() {
+            return Ok(MaskImage {
+                width: props.size.0,
+                height: props.size.1,
+                bits,
+                bytes: data.into_owned(),
+            });
         }
         let t = props.transform(props.size, false)?;
         let (width, height) = t.size;
-        let bytes = if props.crop.is_none() && props.ops.orientation.is_empty() {
-            data.into_owned()
-        } else {
+        let bytes = {
             // A unit-scale signed permutation has an inverse equal to its
             // transpose. Only visit output pixels inside the aperture.
-            let mut dst = vec![0; pixels(t.size)? * step];
+            let len = pixels(t.size)? * step;
+            *budget = budget.checked_sub(len).ok_or(Error::Limit)?;
+            let mut dst = vec![0; len];
             for (i, pixel) in dst.chunks_exact_mut(step).enumerate() {
                 let x = (i % width as usize) as f64 - t.x[2];
                 let y = (i / width as usize) as f64 - t.y[2];

@@ -239,7 +239,7 @@ impl Playback {
         // SAFETY: all fields referencing bytes are private, cannot outlive
         // this owner and drop before _file. The allocation never moves.
         let bytes = unsafe { std::slice::from_raw_parts(file.as_ptr(), file.len()) };
-        let movie = SequenceMovie::parse(bytes).map_err(Failure::from)?;
+        let movie = SequenceMovie::parse_for_libheif(bytes).map_err(Failure::from)?;
         let track = movie.media_track(id).map_err(Failure::from)?;
         // SAFETY: Lane copies the selection, never retaining options.
         let (color, alpha) = unsafe {
