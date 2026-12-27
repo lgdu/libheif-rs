@@ -173,6 +173,13 @@ struct Decoder {
     if (!ff) {
       vvdecParams params;
       vvdec_params_default(&params);
+#if defined(__aarch64__)
+      // VVdeC 3.3.0's ARM SIMD path disagrees with both its scalar path
+      // and FFmpeg on 8/10-bit VVC pictures. Keep other versions on auto.
+      if (std::strcmp(vvdec_get_version(), "3.3.0") == 0) {
+        params.simd = VVDEC_SIMD_SCALAR;
+      }
+#endif
       params.threads = threads;
       // The default parse delay grows with the worker count. Bound it
       // independently to keep 32-thread playback within the packet budget.

@@ -13,9 +13,9 @@ grep -m1 '^Features' /proc/cpuinfo
 for arch in auto scalar neon; do
   for ffmpeg in auto scalar; do
     cp stock.cc "$bridge"
-    if [[ $arch != auto ]]; then
-      sed -i "/vvdec_params_default(&params);/a\\      params.simd = VVDEC_SIMD_${arch^^};" "$bridge"
-    fi
+    mode=${arch^^}
+    if [[ $arch == auto ]]; then mode=DEFAULT; fi
+    sed -i "/params.threads = threads;/a\\      params.simd = VVDEC_SIMD_$mode;" "$bridge"
     if [[ $ffmpeg == scalar ]]; then
       sed -i '/#include <libavcodec\/avcodec.h>/a#include <libavutil/cpu.h>
               /return avcodec_open2(ctx, codec, nullptr)/i\      av_force_cpu_flags(0);' "$bridge"

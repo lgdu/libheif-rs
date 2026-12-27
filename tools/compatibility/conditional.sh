@@ -43,6 +43,18 @@ run parameters "${all[@]}" -- --ignored upstream_p1111 export_apple_fixtures was
 cmp docs/x264-parameters.csv "$X264_PARAMETER_CSV"
 LD_LIBRARY_PATH="$AV1_REFERENCE_LIB$base_libs" run av1 cargo test --locked --offline -p heif-avif \
     --all-features --test parameters -- --ignored upstream_av1_parameter_encodes
+# x265_api_get may dlopen the *unversioned* multilib as a fallback.
+# Keep that lookup in the isolated 8-bit directory even when the host
+# has a development symlink pointing at a high-depth system build.
+IFS=: read -ra codec_dirs <<< "$EIGHT_BIT_LIBS"
+for dir in "${codec_dirs[@]}"; do
+    if [[ -f $dir/libx265.so.215 && ! -e $dir/libx265.so ]]; then
+        mkdir "$work/eight"
+        ln -s "$(realpath "$dir/libx265.so.215")" "$work/eight/libx265.so"
+        EIGHT_BIT_LIBS="$work/eight:$EIGHT_BIT_LIBS"
+        break
+    fi
+done
 for codec in heic avif; do
     LD_LIBRARY_PATH="$EIGHT_BIT_LIBS$base_libs" run "eight-$codec" cargo test --locked --offline \
         -p "heif-$codec" --all-features --test encode -- --ignored eight_bit_only_backend
