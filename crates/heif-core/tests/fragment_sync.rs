@@ -317,3 +317,135 @@ fn cra_without_leading_pictures_is_a_restart_but_even_late_rasl_and_radl_veto_it
         assert_eq!(after, data);
     }
 }
+
+#[test]
+fn window_and_writer_share_cra_restart_and_dependency_checks() {
+    use heif_core::FragmentWindow;
+    let mut w = writer(1000);
+    for kind in [20, 1, 1, 21, 1, 1, 21, 1, 1] {
+        w.push_sample(&nal(kind), 10, kind >= 19).unwrap();
+    }
+    let file = w
+        .finish(SequenceConfig::Heic(&hevc_config()), None)
+        .unwrap();
+    let data = SequenceMovie::parse(&file)
+        .unwrap()
+        .to_sync_fragmented(1)
+        .unwrap();
+    assert_eq!(chunks(&data, 1), [0, 3, 6]);
+    let mut window = FragmentWindow::new(data.len());
+    let n = window.push(&data).unwrap();
+    // Raw and decoded reads cannot be mixed within a partially consumed
+    // group. A checkpoint after the last packet is valid before release.
+    for i in 0..3 {
+        assert_eq!(window.next_packet().unwrap().sample_index, i);
+        assert!(window.visual_group(0).is_err());
+        assert!(window.discard_group().is_err());
+    }
+    let boundary = window.checkpoint().unwrap();
+    assert_eq!(boundary.offset(), n as u64);
+    let m = window.push(&data[n..]).unwrap();
+    let (base, track) = window.visual_group(1).unwrap();
+    assert_eq!(base, 30);
+    assert_eq!(track.samples()[0].bytes, nal(21));
+    assert_eq!(track.samples()[2].pts, 20);
+    drop(track);
+    window.discard_group().unwrap();
+    window.push(&data[n + m..]).unwrap();
+    assert_eq!(window.visual_group(1).unwrap().0, 60);
+    window.restore(&boundary).unwrap();
+    assert_eq!(window.push(&data[n..]).unwrap(), m);
+    assert_eq!(window.visual_group(1).unwrap().0, 30);
+    assert_eq!(window.next_packet().unwrap().sample_index, 3);
+    assert!(window.visual_group(1).is_err());
+    // Keep PTS monotone but insert a late leading picture, or contradict
+    // the sync flag using trun.sample_depends_on. Neither is a clean cut.
+    for kind in [6, 8, 9, 0] {
+        let mut mutated = data.clone();
+        let second = &mut mutated[n..n + m];
+        if kind != 0 {
+            let pos = second.windows(4).position(|v| v == b"mdat").unwrap() + 4;
+            second[pos + 2 * 7 + 4] = kind << 1;
+        } else {
+            let pos = second.windows(4).position(|v| v == b"trun").unwrap();
+            second[pos + 24] = 1;
+        }
+        let mut w = FragmentWindow::new(data.len());
+        assert_eq!(w.push(&mutated).unwrap(), n);
+        w.discard_group().unwrap();
+        assert_eq!(w.push(&mutated[n..]).unwrap(), m);
+        assert!(w.visual_group(1).is_err());
+        assert_eq!(w.next_packet().unwrap().sample_index, 3);
+    }
+}
+
+#[test]
+fn vfr_cut_preserves_last_display_duration_across_hidden_packets_and_switches() {
+    use heif_core::FragmentWindow;
+    for switch in [false, true] {
+        let mut w = writer(1000);
+        w.push_sample(&nal(20), 10, true).unwrap();
+        w.push_non_output_sample(&nal(1), 5, false).unwrap();
+        for _ in 0..3 {
+            w.push_sample(&nal(20), 10, true).unwrap();
+        }
+        let c = hevc_config();
+        let mut other = c.clone();
+        other[1] = 2;
+        let file = if switch {
+            w.finish_with_descriptions(
+                SequenceDescriptions {
+                    configs: &[SequenceConfig::Heic(&c), SequenceConfig::Heic(&other)],
+                    indices: &[1, 1, 2, 2, 2],
+                },
+                None,
+                None,
+            )
+            .unwrap()
+        } else {
+            w.finish(SequenceConfig::Heic(&c), None).unwrap()
+        };
+        let mut fragments = SequenceMovie::parse(&file)
+            .unwrap()
+            .to_fragmented(100)
+            .unwrap();
+        let trun = fragments
+            .windows(4)
+            .enumerate()
+            .filter(|(_, b)| *b == b"trun")
+            .nth(usize::from(switch))
+            .unwrap()
+            .0;
+        let offset = trun + 28 + if switch { 0 } else { 32 };
+        // The first picture after the hidden packet has PTS 13, DTS 15.
+        // A cut at that DTS would incorrectly shorten frame 0 to 10 ticks.
+        assert_eq!(&fragments[offset..offset + 4], &(-5i32).to_be_bytes());
+        fragments[offset..offset + 4].copy_from_slice(&(-2i32).to_be_bytes());
+        let movie = SequenceMovie::parse(&fragments).unwrap();
+        let expected = movie.samples(1).unwrap();
+        assert_eq!(
+            expected.iter().map(|s| s.duration).collect::<Vec<_>>(),
+            [13, 0, 7, 10, 10]
+        );
+        let output = movie.to_sync_fragmented(1).unwrap();
+        let mut window = FragmentWindow::new(output.len());
+        let mut input = output.as_slice();
+        for (dts, n) in [(0, 3), (25, 1), (35, 1)] {
+            let used = window.push(input).unwrap();
+            input = &input[used..];
+            let (base, track) = window.visual_group(1).unwrap();
+            assert_eq!(base, dts);
+            assert_eq!(track.samples().len(), n);
+            for s in track.samples() {
+                let original = expected.iter().find(|p| p.dts == base + s.dts).unwrap();
+                assert_eq!(
+                    (s.duration, s.description_index),
+                    (original.duration, original.description_index)
+                );
+            }
+            drop(track);
+            window.discard_group().unwrap();
+        }
+        assert!(input.is_empty());
+    }
+}

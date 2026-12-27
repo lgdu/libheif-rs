@@ -41,6 +41,7 @@ pub struct FragmentWindow {
     reader: FragmentReader,
     limit: usize,
     read_in_group: bool,
+    extending: bool,
     owner: Arc<()>,
 }
 
@@ -57,6 +58,7 @@ impl FragmentWindow {
             reader: FragmentReader::with_limits(usize::MAX, limits),
             limit: max_window_bytes,
             read_in_group: false,
+            extending: false,
             owner: Arc::new(()),
         }
     }
@@ -96,7 +98,12 @@ impl FragmentWindow {
         if self.reader.sealed || self.reader.ready == 0 || self.read_in_group {
             return Err(Error::Invalid("no unread fragment group"));
         }
-        let result = self.append(chunk, self.reader.ready);
+        let already = self.reader.ready;
+        let result = self.append(chunk, already);
+        // A complete styp/free box is not the next media fragment.
+        if !chunk.is_empty() {
+            self.extending = self.reader.ready == already;
+        }
         self.reader.error = result.as_ref().err().copied();
         result
     }
@@ -164,9 +171,12 @@ impl FragmentWindow {
             r.index_bytes = 0;
             r.prefix.clear();
             self.read_in_group = false;
+            self.extending = false;
         }
     }
 
+    /// Start or continue a physical read. After consuming a packet the
+    /// group can only be drained as packets, even during an extension.
     pub fn next_packet(&mut self) -> Option<FragmentPacket<'_>> {
         if self.reader.ready == 0 {
             self.release();
@@ -193,6 +203,7 @@ impl FragmentWindow {
     pub fn group_ready(&self) -> bool {
         let r = &self.reader;
         !self.read_in_group
+            && !self.extending
             && r.error.is_none()
             && r.ready != 0
             && r.ready == r.queue.len()
@@ -304,6 +315,7 @@ impl FragmentWindow {
     pub fn finish(&mut self) -> Result<FragmentStatus> {
         self.reader.check_end()?;
         self.reader.sealed = true;
+        self.extending = false;
         self.release();
         self.status()
     }
@@ -359,6 +371,7 @@ impl FragmentWindow {
         r.error = None;
         r.sealed = false;
         self.read_in_group = false;
+        self.extending = false;
         Ok(())
     }
 }

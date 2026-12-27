@@ -32,15 +32,30 @@ jobs:
           cargo build --locked -p heif-webcodecs --target wasm32-unknown-unknown --release
           mkdir dist
           cp target/wasm32-unknown-unknown/release/heif_webcodecs.wasm crates/heif-webcodecs/webcodecs.mjs LICENSE COPYING dist/
-          export HEIC_WASM=dist/heif_webcodecs.wasm
+          # Cargo runs the bridge test in crates/heif-webcodecs. Use a native
+          # absolute path so its Node subprocess can open the staged file too.
+          export HEIC_WASM="$GITHUB_WORKSPACE/dist/heif_webcodecs.wasm"
+          test -s dist/heif_webcodecs.wasm
           cargo test --locked -p heif-webcodecs -- --ignored wasm_bridge
-          node --test crates/heif-webcodecs/webcodecs.test.mjs
+          # Run the Node suite against the staged JS, without packaging the tests.
+          cp crates/heif-webcodecs/webcodecs.test.mjs dist/
+          node --test dist/webcodecs.test.mjs
           git rev-parse HEAD >dist/COMMIT
-          (cd dist && sha256sum COPYING LICENSE COMMIT *.mjs *.wasm > SHA256SUMS && sha256sum -c SHA256SUMS)
+          cd dist
+          hash=(sha256sum)
+          if ! command -v sha256sum >/dev/null; then hash=(shasum -a 256); fi
+          "${hash[@]}" COPYING LICENSE COMMIT webcodecs.mjs heif_webcodecs.wasm > SHA256SUMS
+          "${hash[@]}" -c SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: matrix.os == 'ubuntu-24.04'
         with:
-          path: dist/
+          path: |
+            dist/COPYING
+            dist/LICENSE
+            dist/COMMIT
+            dist/webcodecs.mjs
+            dist/heif_webcodecs.wasm
+            dist/SHA256SUMS
           name: webcodecs-development
           if-no-files-found: error
           retention-days: 10

@@ -259,3 +259,36 @@ fn display_geometry_does_not_change_decoded_dimensions() {
         assert!(w.tracks().unwrap()[0].visual_description(1).is_err());
     }
 }
+
+#[test]
+fn group_waits_for_media_across_complete_intervening_boxes() {
+    let first = [init(false, &[]), segment(1)].concat();
+    let free = atom(b"free", &[]);
+    let next = segment(2);
+    let cap = first.len() + free.len() + next.len();
+    for end in [false, true] {
+        let mut w = FragmentWindow::new(cap);
+        assert_eq!(w.push(&first), Ok(first.len()));
+        assert!(w.group_ready());
+        assert_eq!(w.extend_group(&free), Ok(free.len()));
+        assert_eq!(w.extend_group(&[]), Ok(0));
+        assert!(!w.group_ready());
+        assert!(w.discard_group().is_err());
+        if end {
+            assert_eq!(w.finish(), Ok(Ready));
+        } else {
+            for b in &next {
+                assert!(!w.group_ready());
+                assert_eq!(w.extend_group(&[*b]), Ok(1));
+            }
+        }
+        assert!(w.group_ready());
+        assert_eq!(drain(&mut w).len(), if end { 2 } else { 4 });
+        assert_eq!(w.finish(), Ok(Finished));
+    }
+    let mut w = FragmentWindow::new(cap - 1);
+    w.push(&first).unwrap();
+    w.extend_group(&free).unwrap();
+    assert_eq!(w.extend_group(&next), Err(ItemError::Limit));
+    assert!(!w.group_ready());
+}

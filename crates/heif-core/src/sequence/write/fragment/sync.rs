@@ -187,6 +187,7 @@ fn visit_samples<'a>(
     let mut pending = None;
     let mut previous = 0;
     let mut display_end = 0;
+    let mut visible_ticks = 0;
     for sample in input {
         // Exclude both future pictures needing the previous fragment and
         // earlier pictures still waiting in the decoder's reorder queue.
@@ -205,32 +206,42 @@ fn visit_samples<'a>(
         let independent = dep & 0x50 == 0 && dependencies.peek().is_none_or(|d| d & 0x40 == 0);
         let required = sample.description_index != previous;
         let candidate = ordered && independent && sample.is_sync;
+        // A detached group derives its last display duration from the
+        // sum of visible decode deltas. At a VFR clock mismatch retain
+        // the next picture in this group, including a legal description
+        // switch. Decode-only HEVC samples never extend this clock.
+        let boundary = sample.pts == visible_ticks;
+        if sample.duration != 0 {
+            visible_ticks += u64::from(sample.decode_duration);
+        }
         let kind = if let VisualEntry::Hevc(e) = entry {
             Some(e.picture_nal_type(sample.bytes)?)
         } else {
             None
         };
         if required || matches!(kind, Some(16..=21)) {
-            if let Some((dts, _)) = pending.take() {
+            if let Some((dts, _, true)) = pending.take() {
                 accept(dts);
             }
         } else if (matches!(kind, Some(6..=9)) || dep & 0x40 != 0)
-            && matches!(pending.take(), Some((_, true)))
+            && matches!(pending.take(), Some((_, true, _)))
         {
             return Err(Error::Unsupported(
                 "leading pictures at visual fragment start",
             ));
         }
         if candidate && matches!(kind, Some(19..=21)) {
-            pending = Some((sample.dts, required));
+            pending = Some((sample.dts, required, boundary));
         } else if candidate && restart(entry, sample)? {
-            accept(sample.dts);
+            if boundary {
+                accept(sample.dts);
+            }
         } else if required {
             return Err(Error::Unsupported("dependent visual fragment start"));
         }
         previous = sample.description_index;
     }
-    if let Some((dts, _)) = pending {
+    if let Some((dts, _, true)) = pending {
         accept(dts);
     }
     Ok(())
