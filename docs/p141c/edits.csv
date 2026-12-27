@@ -1,0 +1,5 @@
+ffmpeg,video,movflags,moofs,video_timebase,audio_timebase,video_min_pts,video_first_dts,audio_min_pts,audio_first_dts,video_packets,audio_packets,ffprobe_default_video,ffprobe_default_audio,matching_bytes_sync_normalized_pts_dts
+7.1.5-0+deb13u1,hevc,+frag_keyframe,1,1/12288,1/48000,4096,0,0,0,12,95,12,79,107
+7.1.5-0+deb13u1,hevc,+frag_keyframe+delay_moov,2,1/12288,1/48000,4096,0,0,0,12,95,12,95,107
+7.1.5-0+deb13u1,av1,+frag_keyframe,1,1/12288,1/48000,0,0,0,0,12,95,7,48,107
+7.1.5-0+deb13u1,av1,+frag_keyframe+delay_moov,2,1/12288,1/48000,0,0,0,0,12,95,12,95,107

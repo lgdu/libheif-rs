@@ -1,0 +1,17 @@
+arch,case,policy,packets,frames,frame_seeks,timestamp_seeks,ffmpeg_frames,ffprobe_pts_dts,original_direct,original_after_export
+aarch64,hevc,rust,8,8,8,8,8,8,2/0,8
+aarch64,hevc,sync,8,8,8,8,8,8,2/0,8
+aarch64,av1,rust,8,8,8,8,8,8,2/0,8
+aarch64,av1,sync,8,8,8,8,8,8,2/0,8
+aarch64,hevc-pcm,rust,23,8,8,8,8,8,2/0,8
+aarch64,hevc-pcm,sync,23,8,8,8,8,8,2/0,8
+aarch64,av1-pcm,rust,23,8,8,8,8,8,2/0,8
+aarch64,av1-pcm,sync,23,8,8,8,8,8,2/0,8
+x86_64,hevc,rust,8,8,8,8,8,8,2/0,8
+x86_64,hevc,sync,8,8,8,8,8,8,2/0,8
+x86_64,av1,rust,8,8,8,8,8,8,2/0,8
+x86_64,av1,sync,8,8,8,8,8,8,2/0,8
+x86_64,hevc-pcm,rust,23,8,8,8,8,8,2/0,8
+x86_64,hevc-pcm,sync,23,8,8,8,8,8,2/0,8
+x86_64,av1-pcm,rust,23,8,8,8,8,8,2/0,8
+x86_64,av1-pcm,sync,23,8,8,8,8,8,2/0,8

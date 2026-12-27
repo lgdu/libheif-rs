@@ -1,0 +1,81 @@
+arch,writer,codec,layout,mode,timeline,frames,end,opened,freed
+aarch64,original,avif,single,delayed,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+aarch64,original,avif,single,drain,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+aarch64,original,avif,single,reorder,161.40.F1 160.41.F0 162.42.F2 161.40.F1 160.41.F0 162.42.F2 ,6,13/0,1,1
+aarch64,original,avif,single,once,160.40.F0 161.41.F1 162.42.F2 ,3,13/0,1,1
+aarch64,original,avif,single,resume,160.40.F0 161.41.F1 162.42.F2 pause 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,2,2
+aarch64,original,avif,mixed,delayed,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,original,avif,mixed,drain,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,original,avif,mixed,reorder,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,original,avif,mixed,once,160.40.F0 41.41.F1 162.42.F2 ,3,13/0,3,3
+aarch64,original,avif,mixed,resume,160.40.F0 41.41.F1 162.42.F2 pause 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,original,heic,single,delayed,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+aarch64,original,heic,single,drain,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+aarch64,original,heic,single,reorder,41.40.F1 40.41.F0 42.42.F2 41.40.F1 40.41.F0 42.42.F2 ,6,13/0,1,1
+aarch64,original,heic,single,once,40.40.F0 41.41.F1 42.42.F2 ,3,13/0,1,1
+aarch64,original,heic,single,resume,40.40.F0 41.41.F1 42.42.F2 pause 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,2,2
+aarch64,original,heic,mixed,delayed,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,original,heic,mixed,drain,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,original,heic,mixed,reorder,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,original,heic,mixed,once,40.40.F0 161.41.F1 42.42.F2 ,3,13/0,3,3
+aarch64,original,heic,mixed,resume,40.40.F0 161.41.F1 42.42.F2 pause 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,rust,avif,single,delayed,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+aarch64,rust,avif,single,drain,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+aarch64,rust,avif,single,reorder,161.40.F1 160.41.F0 162.42.F2 161.40.F1 160.41.F0 162.42.F2 ,6,13/0,1,1
+aarch64,rust,avif,single,once,160.40.F0 161.41.F1 162.42.F2 ,3,13/0,1,1
+aarch64,rust,avif,single,resume,160.40.F0 161.41.F1 162.42.F2 pause 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,2,2
+aarch64,rust,avif,mixed,delayed,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,rust,avif,mixed,drain,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,rust,avif,mixed,reorder,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,rust,avif,mixed,once,160.40.F0 41.41.F1 162.42.F2 ,3,13/0,3,3
+aarch64,rust,avif,mixed,resume,160.40.F0 41.41.F1 162.42.F2 pause 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+aarch64,rust,heic,single,delayed,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+aarch64,rust,heic,single,drain,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+aarch64,rust,heic,single,reorder,41.40.F1 40.41.F0 42.42.F2 41.40.F1 40.41.F0 42.42.F2 ,6,13/0,1,1
+aarch64,rust,heic,single,once,40.40.F0 41.41.F1 42.42.F2 ,3,13/0,1,1
+aarch64,rust,heic,single,resume,40.40.F0 41.41.F1 42.42.F2 pause 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,2,2
+aarch64,rust,heic,mixed,delayed,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,rust,heic,mixed,drain,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,rust,heic,mixed,reorder,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+aarch64,rust,heic,mixed,once,40.40.F0 161.41.F1 42.42.F2 ,3,13/0,3,3
+aarch64,rust,heic,mixed,resume,40.40.F0 161.41.F1 42.42.F2 pause 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,original,avif,single,delayed,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+x86_64,original,avif,single,drain,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+x86_64,original,avif,single,reorder,161.40.F1 160.41.F0 162.42.F2 161.40.F1 160.41.F0 162.42.F2 ,6,13/0,1,1
+x86_64,original,avif,single,once,160.40.F0 161.41.F1 162.42.F2 ,3,13/0,1,1
+x86_64,original,avif,single,resume,160.40.F0 161.41.F1 162.42.F2 pause 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,2,2
+x86_64,original,avif,mixed,delayed,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,original,avif,mixed,drain,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,original,avif,mixed,reorder,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,original,avif,mixed,once,160.40.F0 41.41.F1 162.42.F2 ,3,13/0,3,3
+x86_64,original,avif,mixed,resume,160.40.F0 41.41.F1 162.42.F2 pause 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,original,heic,single,delayed,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+x86_64,original,heic,single,drain,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+x86_64,original,heic,single,reorder,41.40.F1 40.41.F0 42.42.F2 41.40.F1 40.41.F0 42.42.F2 ,6,13/0,1,1
+x86_64,original,heic,single,once,40.40.F0 41.41.F1 42.42.F2 ,3,13/0,1,1
+x86_64,original,heic,single,resume,40.40.F0 41.41.F1 42.42.F2 pause 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,2,2
+x86_64,original,heic,mixed,delayed,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,original,heic,mixed,drain,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,original,heic,mixed,reorder,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,original,heic,mixed,once,40.40.F0 161.41.F1 42.42.F2 ,3,13/0,3,3
+x86_64,original,heic,mixed,resume,40.40.F0 161.41.F1 42.42.F2 pause 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,rust,avif,single,delayed,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+x86_64,rust,avif,single,drain,160.40.F0 161.41.F1 162.42.F2 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,1,1
+x86_64,rust,avif,single,reorder,161.40.F1 160.41.F0 162.42.F2 161.40.F1 160.41.F0 162.42.F2 ,6,13/0,1,1
+x86_64,rust,avif,single,once,160.40.F0 161.41.F1 162.42.F2 ,3,13/0,1,1
+x86_64,rust,avif,single,resume,160.40.F0 161.41.F1 162.42.F2 pause 160.40.F0 161.41.F1 162.42.F2 ,6,13/0,2,2
+x86_64,rust,avif,mixed,delayed,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,rust,avif,mixed,drain,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,rust,avif,mixed,reorder,160.40.F0 41.41.F1 162.42.F2 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,rust,avif,mixed,once,160.40.F0 41.41.F1 162.42.F2 ,3,13/0,3,3
+x86_64,rust,avif,mixed,resume,160.40.F0 41.41.F1 162.42.F2 pause 160.40.F0 41.41.F1 162.42.F2 ,6,13/0,6,6
+x86_64,rust,heic,single,delayed,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+x86_64,rust,heic,single,drain,40.40.F0 41.41.F1 42.42.F2 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,1,1
+x86_64,rust,heic,single,reorder,41.40.F1 40.41.F0 42.42.F2 41.40.F1 40.41.F0 42.42.F2 ,6,13/0,1,1
+x86_64,rust,heic,single,once,40.40.F0 41.41.F1 42.42.F2 ,3,13/0,1,1
+x86_64,rust,heic,single,resume,40.40.F0 41.41.F1 42.42.F2 pause 40.40.F0 41.41.F1 42.42.F2 ,6,13/0,2,2
+x86_64,rust,heic,mixed,delayed,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,rust,heic,mixed,drain,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,rust,heic,mixed,reorder,40.40.F0 161.41.F1 42.42.F2 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
+x86_64,rust,heic,mixed,once,40.40.F0 161.41.F1 42.42.F2 ,3,13/0,3,3
+x86_64,rust,heic,mixed,resume,40.40.F0 161.41.F1 42.42.F2 pause 40.40.F0 161.41.F1 42.42.F2 ,6,13/0,6,6
