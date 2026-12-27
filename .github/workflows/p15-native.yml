@@ -74,6 +74,7 @@ jobs:
           update: true
           install: >-
             curl
+            diffutils
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-rust
