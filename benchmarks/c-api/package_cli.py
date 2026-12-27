@@ -209,7 +209,7 @@ def compare(root, output):
                     require(len(rows) == 5 and {r['preset']: tuple(r[k] for k in columns)
                                                 for r in rows} == expected, (arch, key))
                 else:
-                    require(len({r['comparison'] for r in rows}) == len(rows) == (22 if key == 'commands' else 5) and
+                    require(len({r['comparison'] for r in rows}) == len(rows) == (25 if key == 'commands' else 5) and
                             all(r['result'] == 'equal' for r in rows), (arch, key))
                 if combined:
                     require([{**r, 'arch': arch} for r in combined] == rows, key)
@@ -250,6 +250,12 @@ def main():
             client.report(args.output / 'p13-metadata.csv')
             return
         client.options(rows, args.output / 'p13-options.csv')
+        # Compare only the common built-ins. The release install also has
+        # an additional libaom decoder provided by a loadable module.
+        for tool, flag in [('heif-dec', '--list-decoders'), ('heif-view', '--list-decoders'),
+                           ('heif-enc', '--list-encoders')]:
+            client.verify(f'{tool} {flag}', [client.run(p, client.bin / tool, flag, isolated=True)
+                                             for p in ('extra', 'rust')])
         for ext in ('heic', 'avif'):
             client.image(ext)
         # libheif 1.23.7 context.cc uses zlib bytes for XMP deflate and plain

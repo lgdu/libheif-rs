@@ -107,6 +107,7 @@ pub use backend::{
     available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,
 };
 pub use heif_core::{DecoderBackend, DecoderInfo};
+pub use native::dav1d_api_version;
 pub use native::sequence::{SequenceCursor, SequenceDecoder, SequenceFrame, SequenceOptions};
 #[cfg(feature = "encode")]
 mod parameters;

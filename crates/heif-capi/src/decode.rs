@@ -67,7 +67,7 @@ impl Info {
 
     pub fn decoder(&self) -> &'static str {
         if self.unci {
-            return "unci";
+            return "uncompressed";
         }
         match self.codec {
             Codec::Av1 => "dav1d",

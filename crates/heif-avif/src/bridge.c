@@ -3,11 +3,19 @@
 // callback finishes before either the picture or borrowed packet is released.
 #define _POSIX_C_SOURCE 200809L
 #include <dav1d/dav1d.h>
+#include <dav1d/version.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include "timing.h"
+
+#define STRINGIFY_VALUE(x) #x
+#define STRINGIFY(x) STRINGIFY_VALUE(x)
+const char *heif_rs_dav1d_api_version(void) {
+    return STRINGIFY(DAV1D_API_VERSION_MAJOR) "." STRINGIFY(DAV1D_API_VERSION_MINOR)
+           "." STRINGIFY(DAV1D_API_VERSION_PATCH);
+}
 
 typedef struct {
     const uint8_t *planes[3];

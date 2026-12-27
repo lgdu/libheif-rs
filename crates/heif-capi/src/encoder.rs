@@ -77,7 +77,7 @@ impl Descriptor {
             return v.as_ptr();
         }
         if self.format == 8 {
-            return c"Uncompressed".as_ptr();
+            return c"builtin".as_ptr();
         }
         if self.format == HEVC {
             return X265_NAME.as_ptr();

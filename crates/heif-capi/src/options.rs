@@ -379,7 +379,9 @@ impl Settings {
         if !decoder_bound && !o.decoder_id.is_null() {
             // SAFETY: C supplies a live NUL-terminated plugin identifier.
             let id = unsafe { CStr::from_ptr(o.decoder_id) };
-            if id.to_bytes() != decoder.as_bytes() {
+            // Older Rust builds advertised the item fourcc as the decoder ID.
+            if id.to_bytes() != decoder.as_bytes() && !(decoder == "uncompressed" && id == c"unci")
+            {
                 return Err(error(11, 0, c"No decoder with that ID found."));
             }
         }

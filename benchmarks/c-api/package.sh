@@ -112,6 +112,16 @@ for name in release release-noplugins develop testing fuzzing; do
         "$staged/bin/heif-info" --version | grep -Fx "plugin path: $dir"
         LD_LIBRARY_PATH="$staged/lib:${LD_LIBRARY_PATH:-}" LIBHEIF_PLUGIN_PATH="$staged/lib/codec-overrides" \
             "$probe" plugins "$staged/lib/codec-overrides"
+        # Reconfigure the same tree with just the two AV1 decoders.
+        # Install into a clean staging root to catch stale install rules.
+        cmake -S . -B "$build" -DWITH_EXAMPLES=OFF -DWITH_X265_PLUGIN=OFF \
+            -DWITH_LIBDE265_PLUGIN=OFF -DWITH_AOM_ENCODER_PLUGIN=OFF
+        cmake --build "$build" --parallel "${JOBS:-4}"
+        subset=$(mktemp -d "$base/subset.XXXXXXXX")
+        DESTDIR="$subset" cmake --install "$build"
+        [[ ! -e $subset$prefix/bin ]]
+        find "$subset$prefix/lib/codec-overrides" -type f -printf '%f\n' | sort | \
+            diff -u <(printf '%s\n' libheif-aomdec.so libheif-dav1d.so) -
         modules=5
     else
         if [[ $name == develop ]]; then

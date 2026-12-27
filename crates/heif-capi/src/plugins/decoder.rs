@@ -53,14 +53,25 @@ pub(super) struct Descriptor {
     scores: Vec<(i32, i32)>,
 }
 static BUILTIN: LazyLock<Vec<Descriptor>> = LazyLock::new(|| {
+    // libheif uses the libde265 runtime version and the dav1d header
+    // version. Keep descriptor strings alive until process exit.
+    let hevc = heif_heic::decoder_info(heif_heic::DecoderBackend::Libde265)
+        .ok()
+        .map(|info| format!("libde265 HEVC decoder, version {}", info.version))
+        .filter(|name| name.len() < 80)
+        .unwrap_or_else(|| "libde265 HEVC decoder".to_owned());
     [
-        (1, c"libde265", c"libde265 HEVC decoder"),
-        (4, c"dav1d", c"dav1d AV1 decoder"),
-        (8, c"unci", c"Uncompressed"),
+        (1, c"libde265", hevc),
+        (
+            4,
+            c"dav1d",
+            format!("dav1d v{}", heif_avif::dav1d_api_version()),
+        ),
+        (8, c"uncompressed", "builtin".to_owned()),
     ]
     .into_iter()
     .map(|(f, id, name)| Descriptor {
-        name: name.into(),
+        name: CString::new(name).expect("names from C strings and literals"),
         id: Some(id.into()),
         scores: vec![(f, 100)],
     })

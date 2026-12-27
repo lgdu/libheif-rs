@@ -44,6 +44,7 @@ unsafe extern "C" {
         timing: *mut Timing,
         target: *mut owned::Target,
     ) -> c_int;
+    fn heif_rs_dav1d_api_version() -> *const std::ffi::c_char;
     fn dav1d_version() -> *const std::ffi::c_char;
 }
 
@@ -58,6 +59,15 @@ pub(super) fn repeated_422p12_sequence(item: &PrimaryItem<'_>, obus: &[u8]) -> b
     // SAFETY: dav1d reads only this borrowed slice for the duration of
     // the call and stores the sequence header on the C stack.
     unsafe { heif_rs_still_422p12(obus.as_ptr(), obus.len(), item.width, item.height) != 0 }
+}
+
+/// Version of the dav1d API used to compile the bridge. This can differ
+/// from the package version returned by `decoder_info`.
+pub fn dav1d_api_version() -> &'static str {
+    // SAFETY: the C bridge returns a static NUL-terminated literal.
+    unsafe { std::ffi::CStr::from_ptr(heif_rs_dav1d_api_version()) }
+        .to_str()
+        .unwrap_or("unknown")
 }
 
 pub fn version() -> &'static str {
