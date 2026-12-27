@@ -9,6 +9,13 @@ class NativeReports(unittest.TestCase):
     def setUp(self):
         self.timings = read(DOCS/'p13-rgb8.csv')
 
+    def test_call_report_client_names(self):
+        from p134_calls import client_name
+        self.assertEqual(client_name("tmp123/relations"), "relation_cases/relations")
+        self.assertEqual(client_name("tmp456/consumer"), "relation_cases/consumer")
+        self.assertEqual(client_name("p134-tracks/cxx"), "p134-tracks/cxx")
+        self.assertEqual(client_name("tmp123/other"), "tmp123/other")
+
     def test_both_linux_panels_are_complete(self):
         self.assertEqual(len(self.timings), 32)
         for arch in ARCHES:

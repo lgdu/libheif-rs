@@ -1,0 +1,370 @@
+symbol,upstream,upstream_optional,rust
+heif_camera_extrinsic_matrix_get_rotation_matrix,annotations,,annotations
+heif_camera_extrinsic_matrix_release,annotations,,annotations
+heif_context_add_XMP_metadata,author author-cpp derived,,author author-cpp derived
+heif_context_add_XMP_metadata2,author,,author
+heif_context_add_compatible_brand,display display-cpp,,display display-cpp
+heif_context_add_empty_unci_image,,components,components
+heif_context_add_exif_metadata,author author-cpp derived,,author author-cpp derived
+heif_context_add_generic_metadata,author,,author
+heif_context_add_generic_uri_metadata,author,,author
+heif_context_add_grid_image,derived derived-cpp,,derived derived-cpp
+heif_context_add_image_tile,derived derived-cpp,components,components derived derived-cpp
+heif_context_add_item,author derived derived-cpp,,author derived derived-cpp
+heif_context_add_item_reference,author author-cpp derived,,author author-cpp derived
+heif_context_add_item_references,author derived derived-cpp,,author derived derived-cpp
+heif_context_add_mime_item,author,,author
+heif_context_add_overlay_image,derived derived-cpp,,derived derived-cpp
+heif_context_add_precompressed_mime_item,author,,author
+heif_context_add_uri_item,author,,author
+heif_context_add_uri_metadata_sequence_track,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_context_add_visual_sequence_track,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_context_assign_thumbnail,author author-cpp,,author author-cpp
+heif_context_debug_dump_boxes_to_file,annotations,,annotations
+heif_context_encode_grid,derived derived-cpp display,,derived derived-cpp display
+heif_context_encode_image,annotations author author-cpp derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters write_controls,aom-plugins/client p134-plugins/c p134-tracks/c,annotations aom-plugins/client author author-cpp derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters p134-plugins/c p134-tracks/c write_controls
+heif_context_encode_thumbnail,author author-cpp derived,,author author-cpp derived
+heif_context_get_encoder,encode-c encoders wrappers,aom-plugins/client p134-plugins/c plugins,aom-plugins/client encode-c encoders p134-plugins/c plugins wrappers
+heif_context_get_encoder_descriptors,encoders wrappers,,encoders wrappers
+heif_context_get_encoder_for_format,annotations author author-cpp derived derived-cpp display display-cpp encode-cpp encode_parameters encoders sequence write_controls,components p134-tracks/c sequence,annotations author author-cpp components derived derived-cpp display display-cpp encode-cpp encode_parameters encoders p134-tracks/c sequence write_controls
+heif_context_get_entity_groups,annotations,,annotations
+heif_context_get_image_handle,consumer contract display display-cpp encode-c encode-cpp p134-contract reader relation_cases/consumer,,consumer contract display display-cpp encode-c encode-cpp p134-contract reader relation_cases/consumer
+heif_context_get_item_references,consumer metadata,,consumer metadata
+heif_context_get_list_of_item_IDs,consumer metadata relation_cases/consumer,,consumer metadata relation_cases/consumer
+heif_context_get_list_of_top_level_image_IDs,consumer contract derived encode-c encode-cpp reader relation_cases/consumer,,consumer contract derived encode-c encode-cpp reader relation_cases/consumer
+heif_context_get_number_of_items,consumer metadata relation_cases/consumer,,author consumer metadata relation_cases/consumer
+heif_context_get_number_of_top_level_images,consumer contract derived encode-c encode-cpp relation_cases/consumer,,consumer contract derived encode-c encode-cpp relation_cases/consumer
+heif_context_get_primary_image_handle,annotations client consumer contract derived display encode-c encode-cpp encode_parameters limits metadata options p134-contract plugins profiles reader relation_cases/consumer relation_cases/relations relations stream warnings wrappers write_controls,aom-plugins/client components p134-plugins/c p134-plugins/cpp p134-tracks/cxx,annotations aom-plugins/client client components consumer contract derived display encode-c encode-cpp encode_parameters limits metadata options p134-contract p134-plugins/c p134-plugins/cpp p134-tracks/cxx plugins profiles reader relation_cases/consumer relation_cases/relations relations stream warnings wrappers write_controls
+heif_context_get_region_item,annotations,,annotations
+heif_context_get_sequence_duration,sequence,,sequence
+heif_context_get_sequence_timescale,sequence,,sequence
+heif_context_get_text_item,annotations,,annotations
+heif_context_get_track,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_context_get_track_ids,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_context_has_sequence,sequence,,sequence
+heif_context_is_top_level_image_ID,consumer contract derived relation_cases/consumer,,consumer contract derived relation_cases/consumer
+heif_context_number_of_sequence_tracks,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_context_read_from_file,annotations contract display encode-c encode-cpp metadata options p134-contract plugins profiles relation_cases/relations relations sequence warnings,aom-plugins/client components p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,annotations aom-plugins/client components contract display encode-c encode-cpp metadata options p134-contract p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx plugins profiles relation_cases/relations relations sequence warnings
+heif_context_read_from_memory,client options warnings wrappers,,client options warnings wrappers
+heif_context_read_from_memory_without_copy,client encode_parameters limits wrappers write_controls,,client encode_parameters limits wrappers write_controls
+heif_context_read_from_reader,consumer reader relation_cases/consumer stream,,consumer reader relation_cases/consumer stream
+heif_context_set_major_brand,display display-cpp,,display display-cpp
+heif_context_set_max_decoding_threads,client contract options profiles stream,,client contract options profiles stream
+heif_context_set_number_of_sequence_repetitions,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_context_set_primary_image,author derived derived-cpp encode-c encode-cpp,,author derived derived-cpp encode-c encode-cpp
+heif_context_set_sequence_timescale,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_context_set_unif,display display-cpp,p134-tracks/c,display display-cpp p134-tracks/c
+heif_context_set_write_mini_format,annotations,,annotations
+heif_context_write,encode-c encode-cpp encode_parameters write_controls,,encode-c encode-cpp encode_parameters write_controls
+heif_context_write_to_file,annotations author author-cpp derived derived-cpp display display-cpp encode-c encode-cpp sequence,aom-plugins/client components p134-plugins/c p134-tracks/c sequence,annotations aom-plugins/client author author-cpp components derived derived-cpp display display-cpp encode-c encode-cpp p134-plugins/c p134-tracks/c sequence
+heif_decode_image,annotations client consumer contract encode-c encode-cpp encode_parameters limits options plugins profiles reader relation_cases/consumer relation_cases/relations relations warnings write_controls,aom-plugins/client components p134-plugins/c p134-plugins/cpp,annotations aom-plugins/client client components consumer contract encode-c encode-cpp encode_parameters limits options p134-plugins/c p134-plugins/cpp plugins profiles reader relation_cases/consumer relation_cases/relations relations warnings write_controls
+heif_decoder_descriptor_get_id_name,plugins,,plugins
+heif_decoder_descriptor_get_name,plugins,,plugins
+heif_deinit,annotations areas author author-cpp client components consumer contract derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters encoders limits metadata options p134-contract plugins profiles reader relation_cases/consumer relation_cases/relations relations sequence stream warnings wrappers writable write_controls,aom-plugins/client components p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx plugins sequence,annotations aom-plugins/client areas author author-cpp client components consumer contract derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters encoders limits metadata options p134-contract p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx plugins profiles reader relation_cases/consumer relation_cases/relations relations sequence stream warnings wrappers writable write_controls
+heif_encoder_get_parameter,encoders wrappers,p134-plugins/c,encoders p134-plugins/c wrappers
+heif_encoder_get_parameter_boolean,encoders wrappers,p134-plugins/c,encoders p134-plugins/c wrappers
+heif_encoder_get_parameter_integer,encoders wrappers,p134-plugins/c,encoders p134-plugins/c wrappers
+heif_encoder_get_parameter_string,encoders wrappers,p134-plugins/c,encoders p134-plugins/c wrappers
+heif_encoder_set_parameter,author author-cpp derived derived-cpp display display-cpp encode-cpp encode_parameters encoders,p134-plugins/c,author author-cpp derived derived-cpp display display-cpp encode-cpp encode_parameters encoders p134-plugins/c
+heif_encoder_set_parameter_boolean,encoders wrappers,p134-plugins/c,encoders p134-plugins/c wrappers
+heif_encoder_set_parameter_integer,author-cpp derived-cpp display-cpp encode-c encode-cpp encode_parameters encoders wrappers write_controls,p134-plugins/c,author-cpp derived-cpp display-cpp encode-c encode-cpp encode_parameters encoders p134-plugins/c wrappers write_controls
+heif_encoder_set_parameter_string,encode-c encode-cpp encoders wrappers write_controls,p134-plugins/c,encode-c encode-cpp encoders p134-plugins/c wrappers write_controls
+heif_entity_groups_release,annotations,,annotations
+heif_free_plugin_directories,,plugins,plugins
+heif_get_decoder_descriptors,plugins,,plugins
+heif_get_encoder_descriptors,encode-c encoders,aom-plugins/client p134-plugins/c p134-plugins/cpp plugins,aom-plugins/client encode-c encoders p134-plugins/c p134-plugins/cpp plugins
+heif_get_plugin_directories,,plugins,plugins
+heif_have_decoder_for_format,client stream,,client stream
+heif_have_encoder_for_format,encoders,,encoders
+heif_image_add_bayer_component,components,,components
+heif_image_add_component,components,,components
+heif_image_add_decoding_warning,warnings,,warnings
+heif_image_add_plane,annotations areas author author-cpp derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters plugins sequence wrappers writable write_controls,aom-plugins/client components p134-plugins/c p134-tracks/c sequence,annotations aom-plugins/client areas author author-cpp components derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters p134-plugins/c p134-tracks/c plugins sequence wrappers writable write_controls
+heif_image_add_plane_safe,writable,p134-limits,p134-limits writable
+heif_image_add_polarization_pattern,components,,components
+heif_image_add_sensor_bad_pixels_map,components,,components
+heif_image_add_sensor_nuc,components,,components
+heif_image_create,annotations areas author author-cpp components derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters p134-contract plugins sequence wrappers writable write_controls,aom-plugins/client components p134-limits p134-plugins/c p134-tracks/c sequence,annotations aom-plugins/client areas author author-cpp components derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters p134-contract p134-limits p134-plugins/c p134-tracks/c plugins sequence wrappers writable write_controls
+heif_image_crop,areas display,,areas display
+heif_image_extend_padding_to_size,writable,,writable
+heif_image_extend_to_size_fill_with_zero,writable,,writable
+heif_image_extract_area,areas display,,areas display
+heif_image_get_ambient_viewing_environment,profiles writable,,profiles writable
+heif_image_get_bayer_pattern,components,,components
+heif_image_get_bayer_pattern_size,components,,components
+heif_image_get_bits_per_pixel,areas client contract options stream wrappers writable,p134-plugins/c p134-plugins/cpp,areas client contract options p134-plugins/c p134-plugins/cpp stream wrappers writable
+heif_image_get_bits_per_pixel_range,client contract encode-c encode-cpp encode_parameters options sequence stream writable write_controls,p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,client contract encode-c encode-cpp encode_parameters options p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx sequence stream writable write_controls
+heif_image_get_chroma_format,areas client p134-contract relation_cases/relations relations stream wrappers writable write_controls,p134-plugins/c p134-plugins/cpp,areas client p134-contract p134-plugins/c p134-plugins/cpp relation_cases/relations relations stream wrappers writable write_controls
+heif_image_get_color_profile_type,consumer profiles relation_cases/consumer writable,,consumer profiles relation_cases/consumer writable
+heif_image_get_colorspace,client p134-contract stream wrappers writable write_controls,p134-plugins/c p134-plugins/cpp,client p134-contract p134-plugins/c p134-plugins/cpp stream wrappers writable write_controls
+heif_image_get_component,components,,components
+heif_image_get_component_bits_per_pixel,components,,components
+heif_image_get_component_channel,components,,components
+heif_image_get_component_complex32,components,,components
+heif_image_get_component_complex32_readonly,components,,components
+heif_image_get_component_complex64,components,,components
+heif_image_get_component_complex64_readonly,components,,components
+heif_image_get_component_datatype,components,,components
+heif_image_get_component_float32,components,,components
+heif_image_get_component_float32_readonly,components,,components
+heif_image_get_component_float64,components,,components
+heif_image_get_component_float64_readonly,components,,components
+heif_image_get_component_height,components,,components
+heif_image_get_component_int16,components,,components
+heif_image_get_component_int16_readonly,components,,components
+heif_image_get_component_int32,components,,components
+heif_image_get_component_int32_readonly,components,,components
+heif_image_get_component_int64,components,,components
+heif_image_get_component_int64_readonly,components,,components
+heif_image_get_component_int8,components,,components
+heif_image_get_component_int8_readonly,components,,components
+heif_image_get_component_readonly,components,,components
+heif_image_get_component_type,components,,components
+heif_image_get_component_uint16,components,,components
+heif_image_get_component_uint16_readonly,components,,components
+heif_image_get_component_uint32,components,,components
+heif_image_get_component_uint32_readonly,components,,components
+heif_image_get_component_uint64,components,,components
+heif_image_get_component_uint64_readonly,components,,components
+heif_image_get_component_width,components,,components
+heif_image_get_content_light_level,areas profiles wrappers writable,,areas profiles wrappers writable
+heif_image_get_decoding_warnings,stream warnings,,stream warnings
+heif_image_get_duration,p134-contract sequence,p134-tracks/c p134-tracks/cxx,p134-contract p134-tracks/c p134-tracks/cxx sequence
+heif_image_get_gimi_sample_content_id,sequence,,sequence
+heif_image_get_height,areas client consumer contract encode-c encode-cpp encode_parameters options relation_cases/consumer sequence stream writable write_controls,aom-plugins/client p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,aom-plugins/client areas client consumer contract encode-c encode-cpp encode_parameters options p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx relation_cases/consumer sequence stream writable write_controls
+heif_image_get_mastering_display_colour_volume,profiles wrappers writable,,profiles wrappers writable
+heif_image_get_nclx_color_profile,areas consumer profiles relation_cases/consumer writable write_controls,,areas consumer profiles relation_cases/consumer writable write_controls
+heif_image_get_nominal_diffuse_white_luminance,profiles writable,,profiles writable
+heif_image_get_number_of_polarization_patterns,components,,components
+heif_image_get_number_of_sensor_bad_pixels_maps,components,,components
+heif_image_get_number_of_sensor_nucs,components,,components
+heif_image_get_number_of_used_components,components,,components
+heif_image_get_omaf_image_projection,sequence,sequence,sequence
+heif_image_get_pixel_aspect_ratio,areas profiles writable,,areas profiles writable
+heif_image_get_plane_readonly,annotations areas client consumer plugins reader relation_cases/consumer relation_cases/relations relations sequence stream,aom-plugins/client components,annotations aom-plugins/client areas client components consumer plugins reader relation_cases/consumer relation_cases/relations relations sequence stream
+heif_image_get_plane_readonly2,client contract encode-c encode-cpp encode_parameters options p134-contract stream writable write_controls,p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,client contract encode-c encode-cpp encode_parameters options p134-contract p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx stream writable write_controls
+heif_image_get_polarization_pattern_data,components,,components
+heif_image_get_polarization_pattern_index_for_component,components,,components
+heif_image_get_polarization_pattern_info,components,,components
+heif_image_get_primary_height,areas client contract limits options p134-contract relation_cases/relations relations stream writable write_controls,,areas client contract limits options p134-contract relation_cases/relations relations stream writable write_controls
+heif_image_get_primary_width,areas client contract limits options p134-contract relation_cases/relations relations stream writable write_controls,,areas client contract limits options p134-contract relation_cases/relations relations stream writable write_controls
+heif_image_get_raw_color_profile,consumer profiles relation_cases/consumer wrappers writable,,consumer profiles relation_cases/consumer wrappers writable
+heif_image_get_raw_color_profile_size,consumer profiles relation_cases/consumer wrappers writable,,consumer profiles relation_cases/consumer wrappers writable
+heif_image_get_sensor_bad_pixels_map_data,components,,components
+heif_image_get_sensor_bad_pixels_map_info,components,,components
+heif_image_get_sensor_nuc_data,components,,components
+heif_image_get_sensor_nuc_info,components,,components
+heif_image_get_tai_timestamp,sequence,,sequence
+heif_image_get_used_component_ids,components,,components
+heif_image_get_width,areas client consumer contract encode-c encode-cpp encode_parameters options relation_cases/consumer sequence stream wrappers writable write_controls,aom-plugins/client components p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,aom-plugins/client areas client components consumer contract encode-c encode-cpp encode_parameters options p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx relation_cases/consumer sequence stream wrappers writable write_controls
+heif_image_handle_add_region_item,annotations p134-contract,,annotations p134-contract
+heif_image_handle_add_text_item,annotations,,annotations
+heif_image_handle_decode_image_tile,relation_cases/relations relations,components,components relation_cases/relations relations
+heif_image_handle_get_ambient_viewing_environment,display display-cpp profiles write_controls,,display display-cpp profiles write_controls
+heif_image_handle_get_auxiliary_image_handle,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_auxiliary_type,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_camera_extrinsic_matrix,annotations,,annotations
+heif_image_handle_get_camera_intrinsic_matrix,annotations,,annotations
+heif_image_handle_get_chroma_bits_per_pixel,client stream wrappers,,client stream wrappers
+heif_image_handle_get_cmpd_component_type,,components,components
+heif_image_handle_get_cmpd_component_type_uri,,components,components
+heif_image_handle_get_color_profile_type,profiles write_controls,,profiles write_controls
+heif_image_handle_get_component_bits_per_pixel,,components,components
+heif_image_handle_get_component_datatype,,components,components
+heif_image_handle_get_component_type,,components,components
+heif_image_handle_get_content_light_level,display display-cpp profiles write_controls,,display display-cpp profiles write_controls
+heif_image_handle_get_context,author-cpp consumer derived-cpp display-cpp relation_cases/consumer,p134-tracks/cxx,author-cpp consumer derived-cpp display-cpp p134-tracks/cxx relation_cases/consumer
+heif_image_handle_get_depth_image_handle,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_get_depth_image_representation_info,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_get_gimi_component_content_id,,components,components
+heif_image_handle_get_gimi_content_id,annotations,,annotations
+heif_image_handle_get_grid_image_tile_id,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_get_height,annotations author-cpp client consumer encode-c encode-cpp reader relation_cases/consumer relation_cases/relations relations stream,,annotations author-cpp client consumer encode-c encode-cpp reader relation_cases/consumer relation_cases/relations relations stream
+heif_image_handle_get_image_tiling,relation_cases/relations relations,components,components relation_cases/relations relations
+heif_image_handle_get_ispe_height,client metadata stream wrappers,,client metadata stream wrappers
+heif_image_handle_get_ispe_width,client metadata stream wrappers,,client metadata stream wrappers
+heif_image_handle_get_list_of_auxiliary_image_IDs,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_list_of_depth_image_IDs,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_get_list_of_metadata_block_IDs,consumer metadata relation_cases/consumer,,consumer metadata relation_cases/consumer
+heif_image_handle_get_list_of_region_item_ids,annotations,,annotations
+heif_image_handle_get_list_of_text_item_ids,annotations,,annotations
+heif_image_handle_get_list_of_thumbnail_IDs,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_luma_bits_per_pixel,client relation_cases/relations relations stream wrappers,,client relation_cases/relations relations stream wrappers
+heif_image_handle_get_mastering_display_colour_volume,display display-cpp profiles write_controls,,display display-cpp profiles write_controls
+heif_image_handle_get_metadata,consumer metadata,,consumer metadata
+heif_image_handle_get_metadata_content_type,consumer metadata,,consumer metadata
+heif_image_handle_get_metadata_item_uri_type,metadata,,metadata
+heif_image_handle_get_metadata_size,consumer metadata,,consumer metadata
+heif_image_handle_get_metadata_type,consumer metadata,,consumer metadata
+heif_image_handle_get_nclx_color_profile,profiles write_controls,,profiles write_controls
+heif_image_handle_get_nominal_diffuse_white_luminance,display display-cpp profiles write_controls,,display display-cpp profiles write_controls
+heif_image_handle_get_number_of_auxiliary_images,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_number_of_cmpd_components,,components,components
+heif_image_handle_get_number_of_components,,components,components
+heif_image_handle_get_number_of_depth_images,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_get_number_of_metadata_blocks,consumer metadata relation_cases/consumer,,consumer metadata relation_cases/consumer
+heif_image_handle_get_number_of_region_items,annotations,,annotations
+heif_image_handle_get_number_of_text_items,annotations,,annotations
+heif_image_handle_get_number_of_thumbnails,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_omaf_image_projection,annotations,,annotations
+heif_image_handle_get_pixel_aspect_ratio,display display-cpp profiles write_controls,,display display-cpp profiles write_controls
+heif_image_handle_get_preferred_decoding_colorspace,client,,client
+heif_image_handle_get_raw_color_profile,profiles write_controls,,profiles write_controls
+heif_image_handle_get_raw_color_profile_size,profiles write_controls,,profiles write_controls
+heif_image_handle_get_thumbnail,consumer relation_cases/consumer relation_cases/relations relations,,consumer relation_cases/consumer relation_cases/relations relations
+heif_image_handle_get_used_component_ids,,components,components
+heif_image_handle_get_width,annotations author-cpp client consumer encode-c encode-cpp reader relation_cases/consumer relation_cases/relations relations stream,p134-tracks/cxx,annotations author-cpp client consumer encode-c encode-cpp p134-tracks/cxx reader relation_cases/consumer relation_cases/relations relations stream
+heif_image_handle_has_alpha_channel,client encode-c encode-cpp encode_parameters relation_cases/relations stream,p134-plugins/c p134-plugins/cpp,client encode-c encode-cpp encode_parameters p134-plugins/c p134-plugins/cpp relation_cases/relations stream
+heif_image_handle_has_ambient_viewing_environment,profiles,,profiles
+heif_image_handle_has_camera_extrinsic_matrix,annotations,,annotations
+heif_image_handle_has_camera_intrinsic_matrix,annotations,,annotations
+heif_image_handle_has_content_light_level,display-cpp profiles,,display-cpp profiles
+heif_image_handle_has_depth_image,relation_cases/relations relations,,relation_cases/relations relations
+heif_image_handle_has_gimi_component_content_ids,,components,components
+heif_image_handle_has_mastering_display_colour_volume,display-cpp profiles,,display-cpp profiles
+heif_image_handle_has_nominal_diffuse_white_luminance,display-cpp profiles write_controls,,display-cpp profiles write_controls
+heif_image_handle_is_premultiplied_alpha,client stream wrappers,,client stream wrappers
+heif_image_handle_set_ambient_viewing_environment,display display-cpp,,display display-cpp
+heif_image_handle_set_content_light_level,display display-cpp,,display display-cpp
+heif_image_handle_set_gimi_component_content_id,,components,components
+heif_image_handle_set_gimi_content_id,annotations,,annotations
+heif_image_handle_set_mastering_display_colour_volume,display display-cpp,,display display-cpp
+heif_image_handle_set_nominal_diffuse_white_luminance,display display-cpp,,display display-cpp
+heif_image_handle_set_omaf_image_projection,annotations,,annotations
+heif_image_handle_set_pixel_aspect_ratio,display display-cpp,,display display-cpp
+heif_image_has_ambient_viewing_environment,profiles writable,,profiles writable
+heif_image_has_channel,areas client contract options sequence stream wrappers writable,p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx,areas client contract options p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx sequence stream wrappers writable
+heif_image_has_content_light_level,profiles wrappers writable,,profiles wrappers writable
+heif_image_has_mastering_display_colour_volume,profiles wrappers writable,,profiles wrappers writable
+heif_image_has_nominal_diffuse_white_luminance,profiles writable,,profiles writable
+heif_image_is_premultiplied_alpha,areas client p134-contract stream wrappers writable,,areas client p134-contract stream wrappers writable
+heif_image_scale_image,author author-cpp wrappers,,author author-cpp wrappers
+heif_image_set_bayer_pattern,components,,components
+heif_image_set_duration,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_image_set_gimi_component_content_id,components,,components
+heif_image_set_gimi_sample_content_id,sequence,sequence,sequence
+heif_image_set_omaf_image_projection,sequence,sequence,sequence
+heif_image_set_tai_timestamp,sequence,sequence,sequence
+heif_init,annotations areas author author-cpp client components consumer contract derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters encoders limits metadata options p134-contract plugins profiles reader relation_cases/consumer relation_cases/relations relations sequence stream warnings wrappers writable write_controls,aom-plugins/client components p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx plugins sequence,annotations aom-plugins/client areas author author-cpp client components consumer contract derived derived-cpp display display-cpp encode-c encode-cpp encode_parameters encoders limits metadata options p134-contract p134-limits p134-plugins/c p134-plugins/cpp p134-tracks/c p134-tracks/cxx plugins profiles reader relation_cases/consumer relation_cases/relations relations sequence stream warnings wrappers writable write_controls
+heif_item_add_property_user_description,author author-cpp,,author author-cpp
+heif_item_add_raw_property,annotations author author-cpp derived derived-cpp,,annotations author author-cpp derived derived-cpp
+heif_item_get_item_data,consumer metadata,,consumer metadata
+heif_item_get_item_name,metadata,,metadata
+heif_item_get_item_type,consumer metadata relation_cases/consumer,,consumer metadata relation_cases/consumer
+heif_item_get_mime_item_content_encoding,metadata,,metadata
+heif_item_get_mime_item_content_type,metadata,,metadata
+heif_item_get_properties_of_type,display display-cpp metadata,,display display-cpp metadata
+heif_item_get_property_extended_language,metadata,,metadata
+heif_item_get_property_raw_data,metadata,,metadata
+heif_item_get_property_raw_size,metadata,,metadata
+heif_item_get_property_tai_clock_info,metadata,,metadata
+heif_item_get_property_tai_timestamp,metadata,,metadata
+heif_item_get_property_transform_crop_borders,metadata,,metadata
+heif_item_get_property_transform_mirror,metadata,,metadata
+heif_item_get_property_transform_rotation_ccw,metadata,,metadata
+heif_item_get_property_type,display display-cpp metadata,,display display-cpp metadata
+heif_item_get_property_user_description,metadata,,metadata
+heif_item_get_property_uuid_type,metadata,,metadata
+heif_item_get_transformation_properties,metadata,,metadata
+heif_item_get_uri_item_uri_type,metadata,,metadata
+heif_item_is_item_hidden,metadata,,metadata
+heif_item_set_item_name,author,,author
+heif_item_set_property_extended_language,author author-cpp,,author author-cpp
+heif_item_set_property_tai_clock_info,author author-cpp,,author author-cpp
+heif_item_set_property_tai_timestamp,author author-cpp,,author author-cpp
+heif_load_plugin,,aom-plugins/client p134-plugins/c p134-plugins/cpp plugins,aom-plugins/client p134-plugins/c p134-plugins/cpp plugins
+heif_load_plugins,,plugins,plugins
+heif_polarization_angle_is_no_filter,components p134-contract,,components p134-contract
+heif_polarization_angle_no_filter,components p134-contract,,components p134-contract
+heif_raw_sequence_sample_alloc,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_raw_sequence_sample_get_data,p134-contract sequence,,p134-contract sequence
+heif_raw_sequence_sample_get_data_size,p134-contract sequence,,p134-contract sequence
+heif_raw_sequence_sample_get_duration,p134-contract sequence,p134-tracks/c p134-tracks/cxx,p134-contract p134-tracks/c p134-tracks/cxx sequence
+heif_raw_sequence_sample_get_gimi_sample_content_id,sequence,,sequence
+heif_raw_sequence_sample_get_tai_timestamp,sequence,,sequence
+heif_raw_sequence_sample_has_tai_timestamp,sequence,,sequence
+heif_raw_sequence_sample_release,p134-contract sequence,p134-tracks/c p134-tracks/cxx sequence,p134-contract p134-tracks/c p134-tracks/cxx sequence
+heif_raw_sequence_sample_set_data,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_raw_sequence_sample_set_duration,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_raw_sequence_sample_set_gimi_sample_content_id,sequence,sequence,sequence
+heif_raw_sequence_sample_set_tai_timestamp,sequence,sequence,sequence
+heif_region_get_ellipse,annotations,,annotations
+heif_region_get_ellipse_transformed,annotations,,annotations
+heif_region_get_inline_mask_data,annotations p134-contract,,annotations p134-contract
+heif_region_get_inline_mask_data_len,annotations p134-contract,,annotations p134-contract
+heif_region_get_mask_image,annotations p134-contract,,annotations p134-contract
+heif_region_get_point,annotations p134-contract,,annotations p134-contract
+heif_region_get_point_transformed,annotations p134-contract,,annotations p134-contract
+heif_region_get_polygon_num_points,annotations p134-contract,,annotations p134-contract
+heif_region_get_polygon_points,annotations p134-contract,,annotations p134-contract
+heif_region_get_polygon_points_transformed,annotations,,annotations
+heif_region_get_polyline_num_points,annotations p134-contract,,annotations p134-contract
+heif_region_get_polyline_points,annotations p134-contract,,annotations p134-contract
+heif_region_get_polyline_points_transformed,annotations p134-contract,,annotations p134-contract
+heif_region_get_rectangle,annotations,,annotations
+heif_region_get_rectangle_transformed,annotations,,annotations
+heif_region_get_referenced_mask_ID,annotations p134-contract,,annotations p134-contract
+heif_region_get_type,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_ellipse,annotations,,annotations
+heif_region_item_add_region_inline_mask,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_inline_mask_data,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_point,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_polygon,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_polyline,annotations p134-contract,,annotations p134-contract
+heif_region_item_add_region_rectangle,annotations,,annotations
+heif_region_item_add_region_referenced_mask,annotations p134-contract,,annotations p134-contract
+heif_region_item_get_id,annotations p134-contract,,annotations p134-contract
+heif_region_item_get_list_of_regions,annotations p134-contract,,annotations p134-contract
+heif_region_item_get_number_of_regions,annotations p134-contract,,annotations p134-contract
+heif_region_item_get_reference_size,annotations p134-contract,,annotations p134-contract
+heif_region_item_release,annotations p134-contract,,annotations p134-contract
+heif_region_release,annotations p134-contract,,annotations p134-contract
+heif_region_release_many,annotations p134-contract,,annotations p134-contract
+heif_register_decoder,plugins,,plugins
+heif_register_decoder_plugin,plugins,,plugins
+heif_register_encoder_plugin,plugins,,plugins
+heif_sequence_encoding_options_alloc,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_sequence_encoding_options_copy,p134-contract sequence,sequence,p134-contract sequence
+heif_sequence_encoding_options_release,p134-contract sequence,p134-tracks/c sequence,p134-contract p134-tracks/c sequence
+heif_text_item_get_content,annotations,,annotations
+heif_text_item_get_id,annotations,,annotations
+heif_text_item_get_property_extended_language,annotations,,annotations
+heif_text_item_release,annotations,,annotations
+heif_text_item_set_extended_language,annotations,,annotations
+heif_track_add_raw_sequence_sample,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_add_reference_to_track,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_decode_next_image,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_encode_end_of_sequence,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_encode_sequence_image,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_find_referring_tracks,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_auxiliary_info_type,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_auxiliary_info_type_urn,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_gimi_track_content_id,sequence,,sequence
+heif_track_get_id,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_image_resolution,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_next_raw_sequence_sample,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_number_of_repetitions,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_number_of_sample_aux_infos,sequence,,sequence
+heif_track_get_number_of_track_reference_of_type,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_number_of_track_reference_types,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_references_from_track,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_sample_aux_info_types,sequence,,sequence
+heif_track_get_sample_entry_type_of_first_cluster,sequence,,sequence
+heif_track_get_tai_clock_info_of_first_cluster,sequence,,sequence
+heif_track_get_timescale,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_track_handler_type,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_track_reference_types,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_get_urim_sample_entry_uri_of_first_cluster,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_has_alpha_channel,sequence,p134-tracks/c p134-tracks/cxx,p134-tracks/c p134-tracks/cxx sequence
+heif_track_options_alloc,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_options_enable_sample_gimi_content_ids,sequence,sequence,sequence
+heif_track_options_enable_sample_tai_timestamps,sequence,sequence,sequence
+heif_track_options_release,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_options_set_gimi_track_id,sequence,sequence,sequence
+heif_track_options_set_interleaved_sample_aux_infos,sequence,sequence,sequence
+heif_track_options_set_timescale,sequence,p134-tracks/c sequence,p134-tracks/c sequence
+heif_track_release,sequence,p134-tracks/c p134-tracks/cxx sequence,p134-tracks/c p134-tracks/cxx sequence
+heif_unci_image_parameters_alloc,p134-contract,components,components p134-contract
+heif_unci_image_parameters_copy,p134-contract,components,components p134-contract
+heif_unci_image_parameters_release,p134-contract,components,components p134-contract
+heif_unload_plugin,,aom-plugins/client p134-plugins/c p134-plugins/cpp plugins,aom-plugins/client p134-plugins/c p134-plugins/cpp plugins

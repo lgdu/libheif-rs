@@ -109,6 +109,15 @@ exec {compiler} "$@"
     return str(path)
 
 
+def client_name(path):
+    # relation_cases.py rebuilds two clients in a random temporary directory.
+    # Identify these distinct runs by their suite and executable, on both sides.
+    parent, _, name = path.partition("/")
+    if parent.startswith("tmp") and name in {"relations", "consumer"}:
+        return "relation_cases/" + name
+    return path
+
+
 def main():
     names = [row["symbol"] for row in read(DOCS / "p134-imports.csv")]
     work = Path(os.getenv("C_API_WORK", "target/c-api")).resolve()
@@ -131,7 +140,7 @@ def main():
         calls = [defaultdict(set) for _ in libraries]
         for line in (folder / "reached.log").read_text().splitlines():
             provider, index, client = line.split()
-            calls[int(provider)][names[int(index)]].add(client)
+            calls[int(provider)][names[int(index)]].add(client_name(client))
         write(work / "p134-calls.csv", "symbol upstream upstream_optional rust",
               [(n, *(" ".join(sorted(c[n])) for c in calls)) for n in names])
         print(f"Compared direct calls on both providers for {check_calls(work)}/{len(names)} entries")

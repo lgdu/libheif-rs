@@ -74,10 +74,12 @@ def check_calls(folder):
     rows = read(folder / "p134-calls.csv")
     require([r["symbol"] for r in rows] == [r["symbol"] for r in read(DOCS / "p134-imports.csv")],
             "changed order, missing or duplicate call record")
+    permitted = set(CLIENTS) | {"aom-plugins/client", "relation_cases/consumer", "relation_cases/relations"}
     for row in rows:
         upstream = set(row["upstream"].split()) | set(row["upstream_optional"].split())
-        common = upstream & set(row["rust"].split())
-        require(common and common <= set(CLIENTS) | {"aom-plugins/client"},
+        rust = set(row["rust"].split())
+        require((upstream | rust) <= permitted, f"unknown client for {row['symbol']}")
+        require(upstream & rust,
                 f"no common client executed {row['symbol']}")
     return len(rows)
 
