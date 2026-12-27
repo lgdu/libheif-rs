@@ -166,6 +166,30 @@ def final_tests(folder):
     return raw, sync, window, decode, capture, capi, layout, legacy
 
 
+def verify_p15_plugins(arch, rows):
+    # P15 groups three contiguous HEVC samples into one chunk. Both readers
+    # now inject parameter sets at the chunk start and after a decoder reset.
+    # Only the two packet digests of the reviewed modes may change.
+    old = [{k: v for k, v in r.items() if k != "arch"}
+           for r in read(DOCS / "p141b/plugin.csv") if r["arch"] == arch]
+    edits = read(DOCS / "p15/plugin-changes.csv")
+    fields = ("writer", "format", "layout", "mode", "result")
+    changes = {tuple(r[k] for k in fields): r for r in edits}
+    assert len(old) == 144 and len(changes) == len(edits) == 12
+    for row in old:
+        change = changes.pop(tuple(row[k] for k in fields), None)
+        if change is None:
+            continue
+        assert row["writer"] == "rust" and row["format"] == "heic"
+        assert row["layout"] in ("single", "budget")
+        for reader in ("original", "rust"):
+            name = reader + "_packet_hash"
+            assert row[name] == change["p14_" + reader] != change["p15_" + reader]
+            row[name] = change["p15_" + reader]
+    assert not changes and rows == old, f"Review plugin results on {arch}"
+    check_capture("plugin", rows)
+
+
 def verify(root, capture=False, stream=False, window=False, final=False, baseline=None, p15=False):
     final = final or p15
     base = "p14" if p15 else "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
@@ -211,7 +235,9 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
             if final and baseline is not None:
                 original = baseline / panel / name
                 assert hashlib.sha256(original.read_bytes()).hexdigest() == before["sha256"], original
-            if final and key == ("linux-summary", "p13-native.csv"):
+            if p15 and name == "p141b-plugin.csv" and panel != "linux-summary":
+                verify_p15_plugins(panel.removeprefix("reports-"), rows)
+            elif final and key == ("linux-summary", "p13-native.csv"):
                 native = read(original) if baseline is not None else read(
                     DOCS / ("p14/native.csv" if p15 else "p13-native.csv"))
                 assert rows == [dict(row, rust_tests="123" if p15 else "47") for row in native], key

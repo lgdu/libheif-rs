@@ -1,0 +1,3 @@
+commit,arch,file,tar_sha256,library_sha256,stable_exports,checked_files,resolved_dependencies,needed
+ee9fe476d3c5e3fac025c69c5d9d4933f533790c,aarch64,libheif-rs-p13-linux-aarch64.tar.gz,b724e005b0b64ec0dd1f9dfc61550a6e0e025b0373970e1cc5e057df77358dca,9d0f7b847ac546515889e4fd4100cf1aecf12fa35991e47fd31eb65cc0a8981b,466,39,9,ld-linux-aarch64.so.1 libaom.so.3 libc.so.6 libdav1d.so.7 libde265.so.0 libgcc_s.so.1 libm.so.6 libx265.so.199
+ee9fe476d3c5e3fac025c69c5d9d4933f533790c,x86_64,libheif-rs-p13-linux-x86_64.tar.gz,337df3b5359f1d9419f5c03ba28376d6b6969cc8e21017df4a36bcea039b559f,d81545cc4d78b969d193e2350c98574aecdb67833fa293891b4ffb58bf484455,466,39,9,ld-linux-x86-64.so.2 libaom.so.3 libc.so.6 libdav1d.so.7 libde265.so.0 libgcc_s.so.1 libm.so.6 libx265.so.199

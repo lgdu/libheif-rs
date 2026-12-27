@@ -1,0 +1,76 @@
+group,crate,harness,test,result
+av1,heif_avif,tests/parameters.rs,upstream_av1_parameter_encodes,ok
+eight-avif,heif_avif,tests/encode.rs,eight_bit_only_backend,ok
+eight-heic,heif_heic,tests/encode.rs,eight_bit_only_backend,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_file_layout,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_ftyp_limit_is_not_missing,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_ftyp_zero_means_unlimited,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_meta_to_eof,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_mini_to_eof,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_moov_to_eof,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_oversized_clap,ok
+fixtures,heif,unittests src/lib.rs,context::upstream::upstream_profile_read_once,ok
+fixtures,heif_avc,tests/codec.rs,upstream_p1110_avc_coded_size,ok
+fixtures,heif_avif,tests/component_descriptions.rs,upstream_unc_avif_444,ok
+fixtures,heif_avif,tests/component_descriptions.rs,upstream_unc_avif_alpha,ok
+fixtures,heif_avif,tests/inband_size.rs,upstream_p1110_avif_inband_size,ok
+fixtures,heif_avif,tests/inband_size.rs,upstream_p1110_terminal_obu,ok
+fixtures,heif_avif,unittests src/lib.rs,unc_encode::tests::upstream_unc_mixed_chroma_depth_encode,ok
+fixtures,heif_core,tests/component_descriptions.rs,upstream_unc_cpat_rggb,ok
+fixtures,heif_core,tests/jpeg2000_upstream.rs,upstream_p1110_nested_j2kh,ok
+fixtures,heif_core,tests/local_corpus.rs,local_file_types,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_alpha_composite_depth,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_bayer_depth,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_chroma_depth,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_contract,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_tile_order,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_grid_wide_alpha,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_rgb_depth,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_samples,ok
+fixtures,heif_core,tests/uncompressed_upstream.rs,upstream_unc_mixed_yuv_conversion,ok
+fixtures,heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_alpha,ok
+fixtures,heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_heic,ok
+fixtures,heif_core,unittests src/lib.rs,mini::upstream::mini_upstream_metadata,ok
+fixtures,heif_core,unittests src/lib.rs,uncompressed::file::tiles_tests::upstream_unc_tiles,ok
+fixtures,heif_heic,tests/component_descriptions.rs,upstream_unc_heic_alpha,ok
+fixtures,heif_heic,tests/component_descriptions.rs,upstream_unc_lightning_hevc_420,ok
+fixtures,heif_heic,tests/component_descriptions.rs,upstream_unc_rainbow_heic_clap,ok
+fixtures,heif_heic,tests/inband_size.rs,upstream_p1110_heic_inband_size,ok
+fixtures,heif_heic,unittests src/lib.rs,unc_encode::tests::upstream_unc_mixed_chroma_depth_encode,ok
+fixtures,heif_j2k,tests/upstream.rs,upstream_p1110_encode_chart,ok
+fixtures,heif_j2k,tests/upstream.rs,upstream_p1110_grid,ok
+fixtures,heif_j2k,tests/upstream.rs,upstream_p1110_precision,ok
+fixtures,heif_j2k,tests/upstream.rs,upstream_p1110_signed,ok
+fixtures,heif_jpeg,tests/codec.rs,upstream_p1110_jpeg_coded_size,ok
+neon,heif_avif,unittests src/lib.rs,hdr::neon::tests::matrix_stages,ok
+neon,heif_heic,unittests src/lib.rs,hdr::neon::tests::matrix_stages,ok
+parameters,heif_avc,tests/parameters.rs,upstream_p1111_x264_encode,ok
+parameters,heif_heic,tests/hdr.rs,alpha::export_apple_fixtures,ok
+parameters,heif_j2k,tests/parameters.rs,upstream_p1111_j2k_encode,ok
+parameters,heif_j2k,tests/tile_parts.rs,upstream_p1111_openjph_tile_parts,ok
+parameters,heif_vvc,tests/parameters.rs,native::upstream_p1111_vvc_parameters,ok
+parameters,heif_webcodecs,unittests src/lib.rs,plan::tests::wasm_bridge,ok
+pinned,heif_avif,tests/alpha.rs,mixed_collection_matches_libheif,ok
+pinned,heif_avif,tests/alpha.rs,planar_alpha_matches_libheif,ok
+pinned,heif_avif,tests/alpha.rs,planar_collection_matches_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,assign_detach_and_rebind_thumbnails_match_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,libheif_reopens_a_thousand_images_with_primary_999,ok
+pinned,heif_avif,tests/multi_image.rs,linked::alpha_depth_and_thumbnail_links_match_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,rgba_and_premultiplication_match_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,rgba_encoding_matches_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,static_image_ids_primary_and_thumbnail_match_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,write_collection_and_thumbnail_match_libheif,ok
+pinned,heif_avif,tests/multi_image.rs,write_multiple_images_matches_libheif,ok
+pinned,heif_heic,tests/alpha.rs,mixed_collection_matches_libheif,ok
+pinned,heif_heic,tests/alpha.rs,planar_alpha_matches_libheif,ok
+pinned,heif_heic,tests/alpha.rs,planar_collection_matches_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,assign_detach_and_rebind_thumbnails_match_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,libheif_reopens_a_thousand_images_with_primary_999,ok
+pinned,heif_heic,tests/multi_image.rs,linked::alpha_depth_and_thumbnail_links_match_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,rgba_and_premultiplication_match_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,rgba_encoding_matches_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,static_image_ids_primary_and_thumbnail_match_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,write_collection_and_thumbnail_match_libheif,ok
+pinned,heif_heic,tests/multi_image.rs,write_multiple_images_matches_libheif,ok
+pinned,heif_pixels,tests/sampling.rs,compare_chroma_sampling_with_libheif,ok
+pinned,heif_pixels,tests/scale.rs,compare_libheif_scale_image,ok

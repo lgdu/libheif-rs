@@ -1,0 +1,13 @@
+writer,format,layout,mode,result,p14_original,p14_rust,p15_original,p15_rust
+rust,heic,single,immediate,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,delayed,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,drain,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,empty,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,flush-error,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,reorder,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,once,exact,5b2bbc72,5b2bbc72,6a9f7a92,6a9f7a92
+rust,heic,single,resume,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,v5,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,single,skip,raw-resync,770bec13,770bec13,03be8ecf,20d2913f
+rust,heic,single,fallback,exact,770bec13,770bec13,03be8ecf,03be8ecf
+rust,heic,budget,empty,exact,57109fc2,57109fc2,f771ed5e,f771ed5e
