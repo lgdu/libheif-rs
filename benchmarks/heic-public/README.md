@@ -383,7 +383,8 @@ Decoder and pixel intervals can overlap between threads. Adding them can
 exceed elapsed time. Only the production measurements determine the scores.
 
 To check the [first](../../docs/p14/initial/decode-summary.csv) and
-[final](../../docs/p14/decode-summary.csv) P14 scores offline, run
+[final](../../docs/p14/decode-summary.csv) P14 scores and the
+[P15 rerun](../../docs/p15/decode-summary.csv) offline, run
 `python3 -m unittest discover -s benchmarks/heic-public -p test_p14_archives.py`.
 The test checks cross-run RGB digests, recomputes scores from 1,680 readings
 per snapshot and independently verifies the worker CPU accounting.

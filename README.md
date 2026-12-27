@@ -9,6 +9,8 @@ the container, tile scheduling and pixel transforms. Codec libraries handle the 
 
 Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility matrix](docs/compatibility.zh-CN.md)
 
+[P15 acceptance](docs/p15.zh-CN.md) · [Optional HEIC still decoder for browsers](docs/p158-web.zh-CN.md) · [Long sequence results](docs/p157-sequences.zh-CN.md)
+
 [Bounded window decoding](docs/p141e.zh-CN.md) · [Independent playback and audio preroll](docs/p141-fragments.zh-CN.md) · [Capture metadata and image coordinates](docs/p141-capture.zh-CN.md)
 
 [Fragmented sequences and audio](docs/p141.zh-CN.md) · [Read packets incrementally or cut at common visual sync points](docs/p141c.zh-CN.md). [Bound compressed input with `FragmentWindow` or encode separate Alpha tracks with external plugins](docs/p141d.zh-CN.md). Mux PCM or pre-encoded audio. Export a flat movie for libheif 1.23.7 readers.
@@ -18,15 +20,17 @@ Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility mat
 We measured the time to decode HEIC and AVIF files from memory to complete RGB8 primary images on two self-hosted
 Linux machines. The HEIC baseline is **[libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) + [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3)**.
 
-### P14 results at [f47f946](https://github.com/lgdu/libheif-rs/tree/f47f946af14edf129ced9c5abe647258fb9f272b)
+### P15 results at [afbe120](https://github.com/lgdu/libheif-rs/tree/afbe1209cfe39ea89db559ff98fda3b382cab795)
 
 With [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2),
-**35/36 HEIC comparisons** reached both 2× speed and 30% lower process peak RSS.
-The only miss was the synthetic 1024² checkerboard on two x86-64 CPUs.
-It decoded 3.995× as fast with 29.932% lower peak RSS.
-Keeping libde265 1.1.3 on both sides reached both targets in 0/36 cases.
-Both AVIF implementations used dav1d 1.0.0. AVIF reached the speed target
-in 1/16 cases and the memory target in 16/16.
+**36/36 HEIC comparisons** reached both 2× speed and 30% lower process peak RSS.
+On two x86-64 CPUs the 1024² checkerboard improved from 29.93% lower RSS
+in P14 to 30.88% lower RSS, with a 3.72× speedup over upstream.
+
+The HEIC gains include the decoder change. Keeping libde265 1.1.3 on both
+sides reached both targets in **0/36** cases. With dav1d 1.0.0 on both
+sides, AVIF met the speed target in **1/16** cases and the memory target
+in **16/16**. On one CPU, dav1d accounted for 78–93% of Rust wall time.
 
 Each cell shows **speedup · peak RSS reduction** using geometric means of
 per-file ratios. We scored each file, host and CPU budget separately.
@@ -35,20 +39,22 @@ HEIC files ran on one CPU only.
 
 | Format | Host | One CPU | Two CPUs | Both targets |
 |---|---|---:|---:|---:|
-| HEIC | ARM64 | 3.188× · 36.22% | 3.526× · 34.94% | 18/18 |
-| HEIC | x86-64 | 2.822× · 33.39% | 3.534× · 32.64% | 17/18 |
-| AVIF | ARM64 | 1.298× · 41.15% | 1.519× · 50.54% | 0/8 |
-| AVIF | x86-64 | 1.483× · 37.32% | 1.726× · 46.87% | 1/8 |
+| HEIC | ARM64 | 3.184× · 36.13% | 3.487× · 34.69% | 18/18 |
+| HEIC | x86-64 | 2.835× · 33.50% | 3.527× · 32.79% | 18/18 |
+| AVIF | ARM64 | 1.305× · 41.06% | 1.533× · 50.60% | 0/8 |
+| AVIF | x86-64 | 1.480× · 37.24% | 1.720× · 46.84% | 1/8 |
 
 Time covers parsing, decoding and producing the full RGB8 image from memory.
 Peak RSS includes input, decoder, temporary storage and output. We used the
 median time and highest RSS of twelve independent processes after two warmups.
-The Linux development archives use the original libde265 dependency. The
-libde265-rs scores require the separate benchmark setup.
+The Linux development archives use the original libde265 dependency and
+require the Ubuntu 24.04 codec ABIs, including `libx265.so.199`. Check
+`NEEDED` before loading the library. The libde265-rs scores require the
+separate benchmark setup.
 
-[Per-file results](docs/p14/decode.csv) · [Raw trials](docs/p14/trials.csv)
-· [AVIF stages](docs/p14/stages.csv) · [Two-CPU profiles](docs/p14/parallel.csv)
-· [P14 report](docs/p14.zh-CN.md) · [Previous results](docs/p140.zh-CN.md)
+[Per-file results](docs/p15/decode.csv) · [Raw trials](docs/p15/trials.csv)
+· [AVIF stages](docs/p15/stages.csv) · [Two-CPU profiles](docs/p15/parallel.csv)
+· [P15 report](docs/p15.zh-CN.md) · [Previous results](docs/p14.zh-CN.md)
 
 ### Earlier HEIC comparison at 5e09f76
 
@@ -110,10 +116,12 @@ On Linux x86-64 and ARM64, [`heif-capi`](docs/c-api.zh-CN.md) exports all 466 pu
 of the libheif 1.23.7 reference build. [Behavioral coverage](docs/compatibility/api.csv)
 is scoped per function for all 466. The [final Linux review](docs/p13-final.zh-CN.md) adds
 [209 C and C++ comparisons](docs/p13-final-review.csv) to the preceding 257.
-[Known gaps](docs/p13-outstanding.csv) include optional builds, tools and unported tests.
-In [direct upstream tests](docs/p142.zh-CN.md), 205 of 303 cases passed on both
-providers. The [remaining 98 cases](docs/p142-gaps.csv) include input validation,
-pixel conversion and plugin differences. Use an isolated library path for evaluation.
+In the [P15 upstream comparison](docs/p15.zh-CN.md), the same test programs
+passed [303/303 active cases](docs/p15/cases.csv) with each provider, including
+25 cases run with optional plugins. Another 243 cases depend on internal C++
+classes and have separate Rust tests. Upstream disables two cases.
+[Known gaps](docs/p13-outstanding.csv) include optional builds and tools.
+Use an isolated library path for evaluation.
 The [P13 native checks](docs/release.zh-CN.md)
 cover both Linux targets and an opt-in `plugin-discovery` build. C clients can read HEIC
 and AVIF files, memory buffers or [callback streams](docs/c-stream.csv). Outputs include native YUV and monochrome
@@ -1229,6 +1237,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 [C 和 C++ 客户端对照](docs/c-catalog.csv)覆盖缩略图、辅助图、深度图、Grid、ICC/NCLX、属性与元数据枚举。[增益图测试](docs/c-gain-cases.csv)通过项目引用分别解码底图和增益图。
 
 [静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 与 ARM64 均已导出 466 / 466 个公开符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。[动画对照](docs/c-sequences-public.csv)逐帧核对 24 帧 HEIC 和 95 帧 AVIF。[插件互读](docs/c-plugins.csv)覆盖原版 libaom 插件。[P13 发布复核](docs/p13-final.zh-CN.md)补上了[最后 209 项对照](docs/p13-final-review.csv)。466 项均在各自行内范围通过验证，仍有[配置、工具与测试差距](docs/p13-outstanding.csv)，请勿全局替换系统库。
+
+[P15 验收](docs/p15.zh-CN.md)覆盖原版 303 个可直接对照的活跃用例，双方全部通过，其中 25 例使用可选插件。243 个依赖内部 C++ 类的用例已有对应 Rust 测试。两台自持机的 [RGB8 主图解码](docs/p15/decode-summary.csv)中，HEIC 搭配 libde265-rs v0.1.2 有 36/36 项同时达到两倍速度和峰值内存降低 30%。保留原版 libde265 时为 0/36。AVIF 使用相同 dav1d，速度达标 1/16，峰值达标 16/16。
 
 [P14 收尾验收](docs/p14.zh-CN.md)已复核 Linux 双架构的 357 份输入、119 帧动画和 58 组编码。原版 303 个直接对照用例中，205 例双方通过、98 例仍有差异。新增[窗口解码](docs/p141e.zh-CN.md)、[音频预卷](docs/p141-fragments.zh-CN.md)、[采集坐标转换](docs/p141-capture.zh-CN.md)和[三平台构建验证](docs/p143-portable.zh-CN.md)。[两台自持机复测](docs/p14/decode-summary.csv)中，HEIC 搭配 libde265-rs 有 35/36 项同时达标，AVIF 有 1/16 项同时达标。
 
