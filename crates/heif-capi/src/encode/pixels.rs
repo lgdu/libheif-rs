@@ -79,7 +79,15 @@ fn collect(
         format,
         source_color,
     };
-    plane.validate().map_err(|_| Failure::Conversion)?;
+    // All dimensions and row lengths were checked while packing. The
+    // remaining failure for a complete plane is an out-of-range sample.
+    plane.validate().map_err(|_| {
+        crate::error(
+            5,
+            2006,
+            c"Plane contains sample values that exceed its bit depth",
+        )
+    })?;
     Ok(plane)
 }
 
@@ -139,6 +147,7 @@ pub(crate) fn prepare(
     options: &EncodingOptions,
     profile: Option<Nclx>,
 ) -> Result<(PlanarImage, Option<PlanarImage>), Error> {
+    image.check_encoding_layout()?;
     let interleaved = image.colorspace == 1 && matches!(image.chroma, 10..=15);
     let target = match encoder.chroma {
         "420" => 1,

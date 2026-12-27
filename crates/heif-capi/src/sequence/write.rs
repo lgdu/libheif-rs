@@ -514,12 +514,17 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         }
         // The first picture supplies the actual geometry. Both native
         // backends reject resolution changes once encoding has started.
-        let size_error = error(2, 0, c"Invalid sequence frame dimensions");
+        let size_error = error(
+            2,
+            0,
+            c"All frames of a sequence must have the size of the first frame",
+        );
         let w = u16::try_from(image.width).map_err(|_| size_error)?;
         let h = u16::try_from(image.height).map_err(|_| size_error)?;
         if (!e.frames.is_empty() || e.external.is_some()) && (w, h) != (e.w, e.h) {
             return Err(size_error);
         }
+        crate::encode::check_hevc_input(image, enc)?;
         let d = if o.is_null() {
             e.defaults
         } else {
@@ -651,6 +656,19 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             .is_some_and(|f| f.format != enc.format || f.alpha.is_some() != alpha.is_some())
         {
             return Err(error(5, 0, c"Cannot change the sequence pixel layout"));
+        }
+        if e.frames.first().is_some_and(|f| {
+            f.image.format.bit_depth() != main.format.bit_depth()
+                || f.alpha
+                    .as_ref()
+                    .zip(alpha.as_ref())
+                    .is_some_and(|(a, b)| a.format.bit_depth() != b.format.bit_depth())
+        }) {
+            return Err(error(
+                8,
+                4000,
+                c"All frames of a sequence must have the bit depth of the first frame",
+            ));
         }
         let size = main.bytes.len() + alpha.as_ref().map_or(0, |a| a.bytes.len());
         if size.saturating_mul(e.frames.len() + 1) > 512 << 20 {

@@ -217,6 +217,12 @@ impl<'a> ImageIndex<'a> {
         Ok(props)
     }
 
+    /// Resolve integral display coordinates with the actual clipped aperture.
+    pub fn raster_transform(&self, id: u32) -> Result<crate::uncompressed::RasterTransform> {
+        let p = self.region_properties(id)?;
+        crate::uncompressed::RasterTransform::from_region(p.size, p.transform(p.size, false)?)
+    }
+
     /// Use only this item's own cmin, ispe and ordered clap/irot/imir properties.
     pub fn camera_projection(&self, id: u32) -> Result<Option<crate::CameraProjection>> {
         let Some(cam) = self.camera_intrinsics(id)? else {

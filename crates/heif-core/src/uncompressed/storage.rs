@@ -276,10 +276,9 @@ impl Layout {
         if data.len() != plan.size {
             return Err(Error::Invalid("uncompressed packet size"));
         }
-        let mut out = if tile.is_some() {
+        let mut out = if let Some((col, row)) = tile {
             let mut single = self.clone();
-            single.columns = 1;
-            single.rows = 1;
+            single.local_tile((width, height), col, row)?;
             single.blank(width / self.columns, height / self.rows)?
         } else {
             self.blank(width, height)?

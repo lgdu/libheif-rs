@@ -153,11 +153,8 @@ impl Image {
         tile.validate_pixels()?;
         let (cols, rows) = (self.layout.columns, self.layout.rows);
         let mut single = self.layout.clone();
-        single.columns = 1;
-        single.rows = 1;
-        if col >= cols
-            || row >= rows
-            || tile.layout != single
+        single.local_tile((self.width, self.height), col, row)?;
+        if tile.layout != single
             || tile.color != self.color
             || tile.width != self.width / cols
             || tile.height != self.height / rows

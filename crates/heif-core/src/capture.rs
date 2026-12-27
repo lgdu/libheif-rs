@@ -83,3 +83,106 @@ impl ImageIndex<'_> {
         CameraCalibration::from_properties(&self.associated_properties(id)?)
     }
 }
+
+impl CameraCalibration {
+    /// Re-express this calibration for a baked crop or orientation. Keep the
+    /// extrinsics and native/UUID aliases intact. Never round a parameter or
+    /// silently discard the lower-left entry of a rotated projection.
+    pub fn transformed(&self, t: crate::uncompressed::RasterTransform) -> Result<Self> {
+        self.rebased(t, t.display_size())
+    }
+
+    /// Adjust normalization when the encoder appends columns or rows on the
+    /// right or bottom. The visible pixel centres stay in the same positions.
+    pub fn padded(&self, source: (u32, u32), stored: (u32, u32)) -> Result<Self> {
+        if source.0 > stored.0 || source.1 > stored.1 {
+            return Err(Error::Invalid("calibration padding"));
+        }
+        self.rebased(
+            crate::uncompressed::RasterTransform::new(source, &[])?,
+            stored,
+        )
+    }
+
+    fn rebased(&self, t: crate::uncompressed::RasterTransform, size: (u32, u32)) -> Result<Self> {
+        let mut result = self.clone();
+        if !t.is_identity() || size != t.source_size() {
+            for (kind, payload) in &mut result.wire {
+                let property = BoxView {
+                    kind: *kind,
+                    payload,
+                    payload_offset: 0,
+                };
+                if let Some(data) = calibration_payload(property, *b"cmin") {
+                    let encoded = rebase_cmin(data, t, size)?;
+                    payload.truncate(payload.len() - data.len());
+                    payload.extend(encoded);
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+// Evaluate A*K with integer arithmetic in units of 2^-31 pixels. Even a
+// 32-bit raster times the largest signed coefficient fits in 95 bits.
+// Starting from decoded f64 is exact: each field was i32 / 2^shift.
+fn rebase_cmin(
+    data: &[u8],
+    t: crate::uncompressed::RasterTransform,
+    (dw, dh): (u32, u32),
+) -> Result<Vec<u8>> {
+    const UNSUPPORTED: Error = Error::Unsupported("unrepresentable display calibration");
+    const ONE: i128 = 1 << 31;
+    let (k, shift, skew_shift) = CameraIntrinsics::from_cmin_with_shifts(data)?;
+    let (w, h) = t.source_size();
+    let q = |v: f64| (v * ONE as f64) as i128;
+    let fx = q(k.focal_length_x) * i128::from(w);
+    let fy = k.focal_length_y.map_or(fx, |fy| q(fy) * i128::from(h));
+    let cx = q(k.principal_point_x) * i128::from(w);
+    let cy = q(k.principal_point_y) * i128::from(h);
+    let skew = q(k.skew);
+    let [a, b, x] = t.x.map(i128::from);
+    let [c, d, y] = t.y.map(i128::from);
+    if c * fx != 0 {
+        return Err(UNSUPPORTED);
+    }
+    let (new_fx, new_fy) = (a * fx, c * skew + d * fy);
+    let new_skew = a * skew + b * fy;
+    let full = new_fx != new_fy || new_skew != 0;
+    let normalized = |v: i128, n: u32| {
+        if v % i128::from(n) != 0 {
+            return Err(UNSUPPORTED);
+        }
+        Ok(v / i128::from(n))
+    };
+    let values = [
+        normalized(new_fx, dw)?,
+        normalized(a * cx + b * cy + x * ONE, dw)?,
+        normalized(c * cx + d * cy + y * ONE, dh)?,
+        if full { normalized(new_fy, dh)? } else { 0 },
+    ];
+    let precision = |values: &[i128], preferred| {
+        std::iter::once(preferred)
+            .chain((0..=31u8).rev())
+            .find(|bits| {
+                let scale = ONE >> bits;
+                values
+                    .iter()
+                    .all(|v| v % scale == 0 && i32::try_from(v / scale).is_ok())
+            })
+            .ok_or(UNSUPPORTED)
+    };
+    let bits = precision(&values, shift)?;
+    let skew_bits = precision(&[new_skew], skew_shift)?;
+    // Only values proven representable in the wire format reach this point.
+    let [fx, cx, cy, fy] = values.map(|v| v as f64 / ONE as f64);
+    CameraIntrinsics {
+        focal_length_x: fx,
+        principal_point_x: cx,
+        principal_point_y: cy,
+        focal_length_y: full.then_some(fy),
+        skew: new_skew as f64 / ONE as f64,
+    }
+    .to_cmin_with_shifts(bits, skew_bits)
+}

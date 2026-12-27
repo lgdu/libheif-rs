@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::*;
+mod display;
 mod portable;
 
 #[repr(C)]
@@ -437,6 +438,7 @@ impl Image {
         // even the color model. Bind it by type, like a compressed image.
         let by_kind = compressed || (self.colorspace == 1 && matches!(self.chroma, 10 | 11));
         let mut map: Vec<Vec<u32>> = Vec::new();
+        let mut definitions = Vec::new();
         if let Some(p) = props.iter().find(|p| &p.kind == b"cmpd") {
             if let Property::Definitions(v) = parse(*p)? {
                 if by_kind && (v.is_empty() || v.len() > self.count()) {
@@ -448,6 +450,7 @@ impl Image {
                     self.components.sensor = Sensor::stale();
                     return Ok(());
                 }
+                definitions = v;
             }
         }
         let mut bind = |index: usize, id: u32| -> Result<(), Error> {
@@ -471,16 +474,22 @@ impl Image {
                 .iter()
                 .find(|p| &p.kind == b"cpat")
                 .ok_or(Failure::Invalid)?;
-            for (record, site) in p
+            // A transformed Bayer pattern can start at a different site and
+            // enumerate its reference IDs in a new order. Bind by kind.
+            let mut ids = BTreeMap::new();
+            for site in &pat.sites {
+                ids.insert(self.component(site.id).ok_or(BAD)?.0.kind, site.id);
+            }
+            for record in p
                 .payload
                 .get(8..)
                 .ok_or(Failure::Truncated)?
                 .chunks_exact(8)
-                .zip(&pat.sites)
             {
                 let index =
                     u32::from_be_bytes(record[..4].try_into().map_err(|_| Failure::Truncated)?);
-                bind(index as usize, site.id)?;
+                let kind = definitions.get(index as usize).ok_or(BAD)?.kind;
+                bind(index as usize, *ids.get(&kind).ok_or(BAD)?)?;
             }
         }
         // Empty lists mean all *source* components. If the output adds a

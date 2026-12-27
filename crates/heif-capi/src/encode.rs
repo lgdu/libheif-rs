@@ -309,6 +309,9 @@ unsafe fn encode(
             return Ok(());
         }
         let mut collection = ctx.collection()?;
+        if thumbnail.is_none() {
+            check_hevc_input(image, encoder)?;
+        }
         ctx.limits.check_pixels(image.width, image.height)?;
         let id = collection.next_id();
         let primary = match collection.primary.load(Ordering::Relaxed) {
@@ -326,6 +329,7 @@ unsafe fn encode(
             let dimension =
                 |v: u32| ((u64::from(v) * u64::from(size) / u64::from(max)) as u32) & !1;
             scaled = image.scale(dimension(image.width), dimension(image.height))?;
+            check_hevc_input(&scaled, encoder)?;
             &scaled
         } else {
             image
@@ -402,6 +406,33 @@ unsafe fn output_profile(options: &EncodingOptions) -> Option<Nclx> {
     })
 }
 
+// hvcC stores bitDepthMinus8 in three bits. Reject unrepresentable
+// input before the conversion path can turn this into a layout error.
+pub(crate) fn check_hevc_input(image: &Image, encoder: &Encoder) -> Result<(), Error> {
+    if encoder.format != 1 {
+        return Ok(());
+    }
+    if [0, 1, 2, 3, 4, 5, 10]
+        .iter()
+        .any(|&c| image.plane(c).is_some_and(|p| p.2 > 15))
+    {
+        return Err(error(
+            4,
+            4000,
+            c"HEVC bit depth exceeds the 15-bit hvcC limit",
+        ));
+    }
+    // The built-in x265 adapter rounds up both dimensions before applying
+    // the HEVC Level 7.2 luma limit, including for monochrome input.
+    let rounded = |v: u32| (u64::from(v).max(64) + 1) & !1;
+    if encoder.session.is_none()
+        && rounded(image.width).saturating_mul(rounded(image.height)) > 142_606_336
+    {
+        return Err(error(9, 5002, c"Image too large for x265 (HEVC Level 7.2)"));
+    }
+    Ok(())
+}
+
 fn packets(
     id: u32,
     image: &Image,
@@ -435,11 +466,7 @@ fn packets(
         };
     }
     let mut properties = display(image, options, profile);
-    if encoder.preserve_capture {
-        properties.extend(crate::capture::properties(image)?);
-        image.write_compressed_sensors(&mut properties, alpha.is_some())?;
-    }
-    properties.extend_from_slice(&transforms);
+
     let encode = |plane, alpha| {
         if let Some(session) = &encoder.session {
             session.encode(plane, alpha, image, profile.is_some())
@@ -458,6 +485,12 @@ fn packets(
         }
     };
     let packet = encode(color, false)?;
+    if encoder.preserve_capture {
+        // Normalize against actual coded dimensions (including x265 padding).
+        properties.extend(crate::capture::properties(image, &packet)?);
+        image.write_compressed_sensors(&mut properties, alpha.is_some())?;
+    }
+    properties.extend_from_slice(&transforms);
     items.push(Arc::new(Item {
         id,
         packet,

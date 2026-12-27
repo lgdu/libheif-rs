@@ -26,8 +26,9 @@ impl Image {
         // to unrelated locations. Layout changes can invalidate component IDs.
         let old = &source.components.sensor;
         self.components.sensor = if old.incompatible
-            || source.components.pattern.is_some()
-            || (!old.empty() && (!identity || !source.components.extra.is_empty()))
+            || source.components.pattern.is_some() != self.components.pattern.is_some()
+            || (!old.empty()
+                && (!identity || source.components.extra.len() != self.components.extra.len()))
         {
             Sensor::stale()
         } else {
@@ -35,7 +36,7 @@ impl Image {
         };
     }
 
-    pub(in crate::image) fn invalidate_capture(&mut self) {
+    pub(crate) fn invalidate_capture(&mut self) {
         if let Some(camera) = &mut self.camera {
             camera.invalidate();
         }
@@ -67,7 +68,15 @@ impl Image {
         alpha: bool,
     ) -> Result<(), Error> {
         self.check_sensor_state()?;
-        if self.components.pattern.is_some() {
+        if self.components.pattern.is_some()
+            || self
+                .components
+                .extra
+                .iter()
+                .any(|c| !matches!(c.info.kind, 0..=7))
+        {
+            // A visual encoder can silently omit private data planes.
+            // An explicit capture copy must fail instead.
             return Err(crate::UNSUPPORTED);
         }
         if self.components.sensor.empty() {
@@ -114,11 +123,7 @@ impl Image {
         Ok(())
     }
 
-    pub(crate) fn attach_compressed_sensors(
-        &mut self,
-        props: &[BoxView<'_>],
-        ignore_transformations: bool,
-    ) {
+    pub(crate) fn attach_compressed_sensors(&mut self, props: &[BoxView<'_>]) {
         if !props
             .iter()
             .any(|p| matches!(&p.kind, b"splz" | b"sbpm" | b"snuc"))
@@ -128,10 +133,7 @@ impl Image {
         // An optional table that cannot be bound must not make a normally
         // decodable image unreadable. Fail explicitly at opt-in re-encode.
         if props.iter().filter(|p| &p.kind == b"cmpd").count() != 1
-            || props.iter().any(|p| {
-                matches!(&p.kind, b"uncC" | b"cpat")
-                    || (!ignore_transformations && matches!(&p.kind, b"irot" | b"imir" | b"clap"))
-            })
+            || props.iter().any(|p| matches!(&p.kind, b"uncC" | b"cpat"))
             || self.read_sensor_tables(props, true).is_err()
         {
             self.components.sensor = Sensor::stale();

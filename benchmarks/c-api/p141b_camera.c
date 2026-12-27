@@ -2,6 +2,7 @@
 // Run the same executable against original 1.23.7 and Rust. Only the
 // "convert" operation uses the Rust opt-in to transfer camera properties.
 #include "author.h"
+#include <libheif/heif_components.h>
 #include <arpa/inet.h>
 
 enum { width = 128, height = 64 };
@@ -20,6 +21,21 @@ static void set_camera(heif_context *ctx, heif_item_id id, unsigned variant) {
     static const uint8_t cmex[] = {
         0x43,0x63,0xe9,0x14,0x5b,0x7d,0x4a,0xab,0x97,0xae,0xbe,0xa6,0x98,0x03,0xb4,0x34
     };
+    if (variant >= 6) {
+        // Crop [32,96) x [16,48), then (optionally) rotate and mirror.
+        uint32_t clap[] = {64, 1, 32, 1, 0, 1, 0, 1};
+        uint32_t matrix[] = {0xc00, 4096, 2048, 2048};
+        const uint8_t pose[] = {0,0,0,1, 0,0,0,9};
+        const uint8_t one = 1;
+        for (int j = 0; j < 8; ++j) clap[j] = htonl(clap[j]);
+        for (int j = 0; j < 4; ++j) matrix[j] = htonl(matrix[j]);
+        add(ctx, id, TAG("cmin"), NULL, matrix, sizeof matrix);
+        add(ctx, id, TAG("cmex"), NULL, pose, sizeof pose);
+        add(ctx, id, TAG("clap"), NULL, clap, sizeof clap);
+        if (variant == 7) add(ctx, id, TAG("irot"), NULL, &one, 1);
+        add(ctx, id, TAG("imir"), NULL, &one, 1);
+        return;
+    }
     // Negative focal length, singular matrix, Q31 boundaries and an
     // isotropic calibration with unused skew precision, respectively.
     uint32_t intr[][6] = {
@@ -111,7 +127,38 @@ static void report(const heif_image_handle *h) {
     heif_camera_extrinsic_matrix_release(m);
 }
 
-enum view { metadata, raster, display };
+enum view { metadata, raster, display, bake, quarter, baked, pixels, turned };
+
+static void check_view(const heif_image *im, enum view mode) {
+    const int turn = mode == quarter || mode == turned;
+    const int w = turn ? 32 : 64, h = turn ? 64 : 32;
+    assert(heif_image_get_primary_width(im) == w && heif_image_get_primary_height(im) == h);
+    if (mode != baked) {
+        for (int c = heif_channel_R; c <= heif_channel_B; ++c) {
+            size_t stride;
+            const uint8_t *p = heif_image_get_plane_readonly2(im, c, &stride);
+            assert(p && stride >= (size_t)w);
+            for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+                int u = 95 - (turn ? y : x);
+                int v = turn ? 47 - x : 16 + y;
+                assert(p[y * stride + x] == (uint8_t)(u * 3 + v * 7));
+            }
+        }
+    }
+    if (mode == pixels || mode == turned) return;
+    uint32_t n, nr, nc, np, rows[3], cols[3];
+    heif_bad_pixel pos[2];
+    int applied;
+    assert(heif_image_get_number_of_sensor_bad_pixels_maps(im) == 1);
+    OK(heif_image_get_sensor_bad_pixels_map_info(im, 0, &n, &applied, &nr, &nc, &np));
+    assert(!n && applied && nr == (turn ? 3u : 2u) && nc == (turn ? 2u : 3u) && np == 2);
+    OK(heif_image_get_sensor_bad_pixels_map_data(im, 0, NULL, rows, cols, pos));
+    const uint32_t *u = turn ? rows : cols, *v = turn ? cols : rows;
+    assert(u[0] == 63 && u[1] == 51 && u[2] == 0);
+    assert(v[0] == (turn ? 31u : 0u) && v[1] == (turn ? 16u : 15u));
+    assert(pos[0].row == (turn ? 61u : 1u) && pos[0].column == (turn ? 30u : 61u));
+    assert(pos[1].row == (turn ? 0u : 31u) && pos[1].column == 0);
+}
 
 static heif_image *load(const char *path, enum view mode) {
     heif_context *ctx = heif_context_alloc();
@@ -124,8 +171,12 @@ static heif_image *load(const char *path, enum view mode) {
         options->ignore_transformations = mode == raster;
         OK(heif_decode_image(h, &im, heif_colorspace_RGB, heif_chroma_444, options));
         heif_decoding_options_free(options);
-        assert(heif_image_get_primary_width(im) == (mode == raster ? width : 44));
-        assert(heif_image_get_primary_height(im) == (mode == raster ? height : 59));
+        if (mode >= bake) {
+            check_view(im, mode);
+        } else {
+            assert(heif_image_get_primary_width(im) == (mode == raster ? width : 44));
+            assert(heif_image_get_primary_height(im) == (mode == raster ? height : 59));
+        }
     } else {
         report(h);
     }
@@ -140,14 +191,29 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[2], "read")) {
         assert(argc == 4);
         load(argv[3], metadata);
+    } else if (argc == 4) {
+        enum view mode = !strcmp(argv[2], "baked") ? baked : !strcmp(argv[2], "turned") ? turned : pixels;
+        heif_image_release(load(argv[3], mode));
     } else {
         assert(argc == 6);
         const char *op = argv[2], *fmt = argv[3], *in = argv[4], *out = argv[5];
         heif_image *im;
         if (!strcmp(op, "write")) {
-            assert(strlen(in) == 1 && in[0] >= '0' && in[0] <= '5');
+            assert(strlen(in) == 1 && in[0] >= '0' && in[0] <= '7');
             im = make_image();
+            if (in[0] >= '6') {
+                const uint32_t rows[] = {0, 16, 31, 63}, cols[] = {0, 32, 44, 95, 111};
+                const heif_bad_pixel positions[] = {{1,2}, {17,34}, {47,95}, {48,96}};
+                OK(heif_image_add_sensor_bad_pixels_map(im, 0, NULL, 1, 4, rows, 5, cols, 4, positions));
+            }
             save(out, fmt, in[0] - '0', im, no_copy);
+        } else if (!strcmp(op, "unpad")) {
+            im = load(in, baked);
+            save(out, fmt, -1, im, preserve);
+        } else if (!strcmp(op, "bake") || !strcmp(op, "quarter")) {
+            int turn = !strcmp(op, "quarter");
+            im = load(in, turn ? quarter : bake);
+            save(out, fmt, -1, im, turn ? expect_rejection : preserve);
         } else {
             im = load(in, !strcmp(op, "display") ? display : raster);
             if (!strcmp(op, "convert")) {

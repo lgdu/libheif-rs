@@ -22,6 +22,8 @@ pub(super) struct Extra {
     pub info: Info,
     pub id: u32,
     pub data: Vec<u128>,
+    pub uri: Option<String>,
+    pub _reservation: Option<crate::limits::Reservation>,
     pub stride: usize,
 }
 #[derive(Clone, Copy)]
@@ -130,6 +132,8 @@ impl Image {
         self.components.extra.push(Extra {
             id: n as u32 + 1,
             info,
+            uri: None,
+            _reservation: None,
             data,
             stride,
         });

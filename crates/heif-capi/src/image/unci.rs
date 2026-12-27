@@ -95,36 +95,42 @@ pub(crate) fn format(l: &Layout) -> (i32, i32) {
 pub(crate) fn convert(img: &Image) -> Result<unc::Image, Error> {
     let mut specs = Vec::new();
     let mut planes = Vec::new();
-    let mut take =
-        |data: &[u8], stride: usize, info: Info, step: usize, swap: bool| -> Result<(), Error> {
-            let mut c = unc::Component::unsigned(info.kind, info.bits as u16);
-            c.format = match info.format {
-                0 => SampleFormat::Unsigned,
-                1 => SampleFormat::Float,
-                2 => SampleFormat::Complex,
-                3 => SampleFormat::Signed,
-                _ => return Err(BAD),
-            };
-            let unit = c.bytes();
-            let mut dst = Vec::new();
-            if unit == 0 || step < unit {
-                return Err(BAD);
-            }
-            for y in 0..info.height as usize {
-                for x in 0..info.width as usize {
-                    let i = stride * y + step * x;
-                    dst.extend_from_slice(data.get(i..i + unit).ok_or(BAD)?);
-                }
-            }
-            if swap {
-                for v in dst.chunks_exact_mut(2) {
-                    v.swap(0, 1)
-                }
-            }
-            specs.push(c);
-            planes.push(dst);
-            Ok(())
+    let mut take = |data: &[u8],
+                    stride: usize,
+                    info: Info,
+                    step: usize,
+                    swap: bool,
+                    uri: Option<String>|
+     -> Result<(), Error> {
+        let mut c = unc::Component::unsigned(info.kind, info.bits as u16);
+        c.uri = uri;
+        c.format = match info.format {
+            0 => SampleFormat::Unsigned,
+            1 => SampleFormat::Float,
+            2 => SampleFormat::Complex,
+            3 => SampleFormat::Signed,
+            _ => return Err(BAD),
         };
+        let unit = c.bytes();
+        let mut dst = Vec::new();
+        if unit == 0 || step < unit {
+            return Err(BAD);
+        }
+        for y in 0..info.height as usize {
+            for x in 0..info.width as usize {
+                let i = stride * y + step * x;
+                dst.extend_from_slice(data.get(i..i + unit).ok_or(BAD)?);
+            }
+        }
+        if swap {
+            for v in dst.chunks_exact_mut(2) {
+                v.swap(0, 1)
+            }
+        }
+        specs.push(c);
+        planes.push(dst);
+        Ok(())
+    };
     for v in &img.channels {
         let p = &v.plane;
         let step = p.bits as usize / 8;
@@ -161,6 +167,7 @@ pub(crate) fn convert(img: &Image) -> Result<unc::Image, Error> {
                 },
                 step,
                 p.channel == 10 && matches!(img.chroma, 12 | 13),
+                None,
             )?;
         }
     }
@@ -172,6 +179,7 @@ pub(crate) fn convert(img: &Image) -> Result<unc::Image, Error> {
                 v.info,
                 (v.info.bits as usize).div_ceil(8).next_power_of_two(),
                 false,
+                v.uri.clone(),
             )?
         }
     }
@@ -323,49 +331,89 @@ pub(crate) fn decode(
     xy: Option<(u32, u32)>,
     ignore_transformations: bool,
 ) -> Result<Image, Error> {
-    let mut img = decode_pixels(h, space, chroma, xy, ignore_transformations)?;
-    if h.info.coded {
-        let props = ImageIndex::parse(h.bytes())
-            .and_then(|i| i.associated_properties(h.info.id))
+    if !h.info.coded {
+        let mut grid = unc::GridReader::parse(h.bytes()).map_err(Failure::from)?;
+        let raw = match xy {
+            Some((x, y)) => grid.decode_tile(x, y),
+            None => grid.decode(),
+        }
+        .map_err(Failure::from)?;
+        return from_raw(raw, space, chroma);
+    }
+    let id = h.info.id;
+    let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
+    let item = index.resolve(id).map_err(Failure::from)?;
+    let coded = item.coded_view();
+    let props = index.associated_properties(id).map_err(Failure::from)?;
+    let mut tile_capture = None;
+    let raw = if let Some((x, y)) = xy {
+        // The public tile lattice is oriented, but a clean aperture only
+        // offsets it. Tile contents never include the parent crop.
+        use heif_core::{GridTransform as Op, uncompressed::RasterTransform};
+        let mut ops = Vec::new();
+        if !ignore_transformations {
+            for p in &props {
+                match (&p.kind, p.payload) {
+                    (b"irot", [r]) => ops.push(Op::Rotate(*r & 3)),
+                    (b"imir", [m]) => ops.push(Op::Mirror(*m & 1)),
+                    _ => {}
+                }
+            }
+        }
+        let grid = coded.uncompressed_tiling().map_err(Failure::from)?;
+        let map = RasterTransform::new(grid, &ops).map_err(Failure::from)?;
+        if x >= map.display_size().0 || y >= map.display_size().1 {
+            return Err(BAD);
+        }
+        let (col, row) = map.original(x, y);
+        let tile = coded
+            .decode_uncompressed_tile(col as u32, row as u32)
             .map_err(Failure::from)?;
-        img.read_sensors(&props)?;
+        let local = RasterTransform::new((tile.width, tile.height), &ops).map_err(Failure::from)?;
+        ops.insert(
+            0,
+            Op::Crop {
+                left: col as u32 * tile.width,
+                top: row as u32 * tile.height,
+                width: tile.width,
+                height: tile.height,
+            },
+        );
+        let full = RasterTransform::new((item.width, item.height), &ops).map_err(Failure::from)?;
+        tile_capture = Some(full);
+        tile.into_display(local).map_err(Failure::from)?
+    } else {
+        let raw = coded.decode_uncompressed().map_err(Failure::from)?;
+        if item.has_transform && !ignore_transformations {
+            let t = index.raster_transform(id).map_err(Failure::from)?;
+            raw.into_display(t).map_err(Failure::from)?
+        } else {
+            raw
+        }
+    };
+    let mut img = from_raw(raw, space, chroma)?;
+    img.read_sensors(&props)?;
+    if let Some(t) = tile_capture {
+        crate::capture::attach(h, &mut img, true)?;
+        img.transform_capture(t);
     }
     Ok(img)
 }
 
-fn decode_pixels(
-    h: &Handle,
-    space: i32,
-    chroma: i32,
-    xy: Option<(u32, u32)>,
-    ignore_transformations: bool,
-) -> Result<Image, Error> {
-    let raw = if !h.info.coded {
-        let mut grid = unc::GridReader::parse(h.bytes()).map_err(Failure::from)?;
-        match xy {
-            Some((x, y)) => grid.decode_tile(x, y),
-            None => grid.decode(),
-        }
-    } else {
-        let item = ImageIndex::parse(h.bytes())
-            .and_then(|i| i.resolve(h.info.id))
-            .map_err(Failure::from)?;
-        // Do not silently return the stored pixels when the caller
-        // requested a presentation transform we cannot yet perform.
-        if item.has_transform && !ignore_transformations {
-            return Err(UNSUPPORTED);
-        }
-        let item = item.coded_view();
-        match xy {
-            Some((x, y)) => item.decode_uncompressed_tile(x, y),
-            None => item.decode_uncompressed(),
-        }
-    }
-    .map_err(Failure::from)?;
+pub(super) fn from_raw(raw: unc::Image, space: i32, chroma: i32) -> Result<Image, Error> {
     let (width, height) = (raw.width, raw.height);
     let (cs, ch) = format(&raw.layout);
     if space == 1 && matches!(chroma, 10 | 11) {
-        let mut bytes = if cs == 1 && raw.planes.len() == 3 {
+        let mut bytes = if cs == 4 {
+            let rgb = raw.demosaic_rgb(8).map_err(Failure::from)?;
+            if chroma == 10 {
+                rgb
+            } else {
+                rgb.chunks_exact(3)
+                    .flat_map(|p| [p[0], p[1], p[2], 255])
+                    .collect()
+            }
+        } else if cs == 1 && raw.planes.len() == 3 {
             let rgb = raw.to_sdr8().map_err(Failure::from)?;
             let step = if chroma == 10 { 3 } else { 4 };
             let mut data = vec![255; rgb.planes[0].len() * step];
@@ -378,7 +426,7 @@ fn decode_pixels(
         } else {
             raw.to_rgba8().map_err(Failure::from)?
         };
-        if chroma == 10 && raw.planes.len() != 3 {
+        if chroma == 10 && cs != 4 && raw.planes.len() != 3 {
             bytes = bytes
                 .chunks_exact(4)
                 .flat_map(|v| v[..3].iter().copied())
@@ -455,6 +503,7 @@ fn decode_pixels(
         })?;
         if let Some(data) = raw.planes.get(k) {
             let v = &mut img.components.extra[k];
+            v.uri = raw.layout.components[k].uri.clone();
             let stride = v.stride;
             let unit = raw.layout.components[k].bytes();
             for (src, dst) in data

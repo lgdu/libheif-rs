@@ -188,6 +188,7 @@ impl ImageIndex<'_> {
                 return Err(Error::Unsupported("external uncompressed alpha"));
             }
             return item
+                .coded_view()
                 .uncompressed_layout()?
                 .component_descriptions(item.width, item.height);
         }

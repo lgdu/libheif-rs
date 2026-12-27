@@ -159,13 +159,23 @@ impl Image {
 
     /// Bound the combined sizes of the complete uncompressed sample (including
     /// all row and tile padding) and the destination planes. The sample counts
-    /// even if borrowed. This does not account for input, metadata, allocator
+    /// even if borrowed. For display transforms also bound the sum of stored
+    /// and displayed planes. This does not account for input, metadata, allocator
     /// overhead or codec scratch memory. The separate hard limits still apply.
     pub fn decode_with_byte_budget(data: &[u8], max_bytes: usize) -> Result<Self> {
         let item = PrimaryItem::parse(data)?;
-        item.decode_unc(None, max_bytes, |range| {
+        let transform = if item.has_transform {
+            Some(crate::ImageIndex::parse(data)?.raster_transform(item.id)?)
+        } else {
+            None
+        };
+        let raw = item.coded_view().decode_unc(None, max_bytes, |range| {
             item.data.get(range).ok_or(Error::Truncated)
-        })
+        })?;
+        match transform {
+            Some(t) => raw.render(t, max_bytes),
+            None => Ok(raw),
+        }
     }
 }
 
@@ -245,11 +255,10 @@ impl PrimaryItem<'_> {
         let mut image = if let Some(dir) = index {
             let n = tile.map(|(x, y)| (y * layout.columns + x) as usize);
             let data = dir.expand(n, packet, read)?;
-            if !whole && tile.is_some() {
+            if let Some((col, row)) = tile.filter(|_| !whole) {
                 w /= layout.columns;
                 h /= layout.rows;
-                layout.columns = 1;
-                layout.rows = 1;
+                layout.local_tile((self.width, self.height), col, row)?;
             }
             if whole {
                 layout.decode_packet(w, h, &data)?

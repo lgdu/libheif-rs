@@ -148,6 +148,38 @@ impl Image {
             premultiplied: output.premultiplied,
         })
     }
+    /// Compressed encoders consume one visual plane set. Custom data with
+    /// no colour meaning may accompany it. Check every storage entry here,
+    /// since a lookup by channel alone cannot detect duplicate components.
+    pub(crate) fn check_encoding_layout(&self) -> Result<(), Error> {
+        let required: &[i32] = match (self.colorspace, self.chroma) {
+            (0, 1..=3) => &[0, 1, 2],
+            (RGB, 3) => &[3, 4, 5],
+            (RGB, 10..=15) => &[INTERLEAVED],
+            (0 | 2, 0) => &[0],
+            _ => return Err(Failure::Conversion.into()),
+        };
+        let invalid = crate::error(5, 2006, c"Invalid plane layout for this image format");
+        let mut seen = [false; 11];
+        let channels = self.channels.iter().map(|c| c.plane.channel);
+        let extra = self.components.extra.iter().map(|c| c.info.channel);
+        for channel in channels.chain(extra).filter(|&c| c != 65535) {
+            let alpha = channel == 6 && self.chroma < 10;
+            if (!alpha && !required.contains(&channel)) || seen[channel as usize] {
+                return Err(invalid);
+            }
+            seen[channel as usize] = true;
+            let (_, _, _, w, h) = self.plane(channel).ok_or(invalid)?;
+            if (w, h) != writable::subsampled(self.chroma, channel, self.width, self.height) {
+                return Err(invalid);
+            }
+        }
+        if required.iter().any(|&ch| !seen[ch as usize]) {
+            return Err(invalid);
+        }
+        Ok(())
+    }
+
     fn find(&self, channel: c_int) -> Option<&Channel> {
         self.channels.iter().find(|c| c.plane.channel == channel)
     }

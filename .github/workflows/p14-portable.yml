@@ -1,0 +1,46 @@
+name: P14 portable libraries
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Portable Rust and Wasm on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      RUSTUP_TOOLCHAIN: stable
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise core, pixel conversions and WebCodecs without system codecs
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustc -vV
+          cargo test --locked -p heif-core -p heif-pixels -p heif-webcodecs --all-features
+      - name: Load the packaged Wasm module and exercise the JS bridge
+        run: |
+          cargo build --locked -p heif-webcodecs --target wasm32-unknown-unknown --release
+          mkdir dist
+          cp target/wasm32-unknown-unknown/release/heif_webcodecs.wasm crates/heif-webcodecs/webcodecs.mjs LICENSE COPYING dist/
+          export HEIC_WASM=dist/heif_webcodecs.wasm
+          cargo test --locked -p heif-webcodecs -- --ignored wasm_bridge
+          node --test crates/heif-webcodecs/webcodecs.test.mjs
+          git rev-parse HEAD >dist/COMMIT
+          (cd dist && sha256sum COPYING LICENSE COMMIT *.mjs *.wasm > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          path: dist/
+          name: webcodecs-development
+          if-no-files-found: error
+          retention-days: 10

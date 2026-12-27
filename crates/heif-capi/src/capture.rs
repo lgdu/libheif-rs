@@ -19,26 +19,30 @@ pub(crate) fn attach(
     // No borrowed pointers into the source context escape this call.
     let props = crate::metadata::properties(h.bytes(), h.info.id);
     if h.info.coded && !h.info.unci && !h.info.mask {
-        img.attach_compressed_sensors(&props, ignore_transformations);
+        img.attach_compressed_sensors(&props);
     }
-    let mut calibration = CameraCalibration::from_properties(&props);
-    if calibration.as_ref().is_ok_and(|c| c.is_empty()) {
-        return Ok(());
+    let calibration = CameraCalibration::from_properties(&props);
+    if !calibration.as_ref().is_ok_and(|c| c.is_empty()) {
+        img.camera = Some(Camera {
+            calibration,
+            size: (h.info.ispe_width, h.info.ispe_height),
+        });
     }
-    // A rotated projection may no longer fit a five-coefficient cmin.
-    // Preserve pixel-only decoding, but make an explicit copy fail rather
-    // than silently applying the old calibration to a new raster.
     if !ignore_transformations
+        && (img.camera.is_some()
+            || props
+                .iter()
+                .any(|p| matches!(&p.kind, b"splz" | b"sbpm" | b"snuc")))
         && props
             .iter()
             .any(|p| matches!(&p.kind, b"clap" | b"irot" | b"imir"))
     {
-        calibration = Err(ItemError::Unsupported("transformed calibration"));
+        let t = ImageIndex::parse(h.bytes()).and_then(|i| i.raster_transform(h.info.id));
+        match t {
+            Ok(t) => img.transform_capture(t),
+            Err(_) => img.invalidate_capture(),
+        }
     }
-    img.camera = Some(Camera {
-        calibration,
-        size: (h.info.ispe_width, h.info.ispe_height),
-    });
     Ok(())
 }
 
@@ -53,8 +57,23 @@ fn checked(img: &Image) -> Result<Option<&CameraCalibration>, Error> {
         camera.calibration.as_ref().map_err(|e| Failure::from(*e))?,
     ))
 }
-pub(crate) fn properties(img: &Image) -> Result<Properties, Error> {
-    Ok(checked(img)?.map_or_else(Vec::new, |c| c.properties().to_vec()))
+pub(crate) fn properties(img: &Image, packet: &[u8]) -> Result<Properties, Error> {
+    let Some(calibration) = checked(img)? else {
+        return Ok(Vec::new());
+    };
+    let item = heif_core::PrimaryItem::parse(packet).map_err(Failure::from)?;
+    let stored = (item.width, item.height);
+    let visible = (img.width, img.height);
+    if let Some(clap) = item.clean_aperture {
+        let rect = heif_core::grid_crop(stored.0, stored.1, clap).map_err(Failure::from)?;
+        if rect != (0, 0, visible.0, visible.1) {
+            return Err(crate::UNSUPPORTED);
+        }
+    } else if stored != visible {
+        return Err(crate::UNSUPPORTED);
+    }
+    let adjusted = calibration.padded(visible, stored).map_err(Failure::from)?;
+    Ok(adjusted.properties().to_vec())
 }
 
 pub(crate) fn unci(file: Vec<u8>, img: &Image) -> Result<Vec<u8>, Error> {
@@ -71,6 +90,19 @@ pub(crate) fn unci(file: Vec<u8>, img: &Image) -> Result<Vec<u8>, Error> {
 }
 
 impl Camera {
+    pub(crate) fn transform(&mut self, t: heif_core::uncompressed::RasterTransform) {
+        if self.size != t.source_size() {
+            self.invalidate();
+            return;
+        }
+        self.calibration = self
+            .calibration
+            .as_ref()
+            .map_err(|e| *e)
+            .and_then(|c| c.transformed(t));
+        self.size = t.display_size();
+    }
+
     pub(crate) fn invalidate(&mut self) {
         self.calibration = Err(ItemError::Unsupported("transformed calibration"));
     }

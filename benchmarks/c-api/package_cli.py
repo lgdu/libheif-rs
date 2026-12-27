@@ -19,7 +19,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def png(depth):
+def png(depth, phase=0):
     # Use actual RGB16 input for 12-bit Bayer output, RGB8 for 8-bit.
     def chunk(tag, data):
         return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
@@ -29,7 +29,7 @@ def png(depth):
         pixels.append(0)
         for x in range(96):
             for v in (x * 7 + y, x + y * 5, x * 5 + y * 7):
-                pixels.extend([v % 256] * (depth // 8))
+                pixels.extend([(v + phase) % 256] * (depth // 8))
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 96, 64, depth, 2, 0, 0, 0))
             + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b''))
 

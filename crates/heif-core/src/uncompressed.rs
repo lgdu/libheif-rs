@@ -13,6 +13,8 @@ pub mod boxes;
 pub mod components;
 mod compression;
 mod convert;
+mod display;
+pub use display::RasterTransform;
 mod input;
 pub use input::RgbInput;
 mod grid;

@@ -157,10 +157,60 @@ impl Image {
             premultiplied: self.premultiplied,
             _reservation: None,
         };
-        out.copy_capture(
-            self,
-            x == 0 && y == 0 && w == self.width && h == self.height,
-        );
+        let rect = heif_core::GridTransform::Crop {
+            left: x,
+            top: y,
+            width: w,
+            height: h,
+        };
+        let t = heif_core::uncompressed::RasterTransform::new((self.width, self.height), &[rect]);
+        // Independently allocated components use power-of-two sample slots.
+        // Keep IDs stable even when planes and Bayer references were interleaved.
+        for extra in &self.components.extra {
+            let mut info = extra.info;
+            let mut reservation = None;
+            let step = (info.bits as usize).div_ceil(8).next_power_of_two();
+            if extra.stride > 0 {
+                if (info.width, info.height) != (self.width, self.height) {
+                    return Err(UNSUPPORTED);
+                }
+                (info.width, info.height) = (w, h);
+                // SAFETY: same versioned limits as the regular planes above.
+                let (_, size, hold) = unsafe { writable_layout(w, h, step as u64, limits) }?;
+                remaining = remaining.checked_sub(size).ok_or(Failure::Limit)?;
+                reservation = hold;
+            }
+            out.add_extra(info)?;
+            let dst = out.components.extra.last_mut().ok_or(INVALID)?;
+            dst.id = extra.id;
+            dst.uri = extra.uri.clone();
+            dst._reservation = reservation;
+            if extra.stride > 0 {
+                let n = w.min(self.width - x) as usize * step;
+                let stride = dst.stride;
+                for (dy, row) in dst
+                    .bytes_mut()
+                    .chunks_exact_mut(stride)
+                    .take(h.min(self.height - y) as usize)
+                    .enumerate()
+                {
+                    let at = (y as usize + dy) * extra.stride + x as usize * step;
+                    row[..n].copy_from_slice(&extra.bytes()[at..at + n]);
+                }
+            }
+        }
+        out.components.content = self.components.content.clone();
+        if let Some(p) = &self.components.pattern {
+            let (w, h, sites) = t
+                .map_err(Failure::from)?
+                .pattern(p.w, p.h, &p.sites)
+                .map_err(Failure::from)?;
+            out.components.pattern = Some(super::components::Pattern { w, h, sites });
+        }
+        out.copy_capture(self, t.is_ok());
+        if let Ok(t) = t {
+            out.transform_capture(t);
+        }
         Ok(out)
     }
 }
@@ -222,4 +272,50 @@ unsafe extern "C" fn heif_image_extract_area(
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    use heif_core::uncompressed::{BayerPattern, Component, Interleave, Layout, Site, kind};
+
+    #[test]
+    fn private_and_bayer_crop_survives_native_slots() {
+        let mut private = Component::unsigned(0x8001, 24);
+        private.uri = Some("urn:test:raw".into());
+        let mut layout = Layout::new(
+            vec![private, Component::unsigned(kind::FILTER_ARRAY, 12)],
+            Interleave::Component,
+        );
+        layout.pattern = Some(BayerPattern {
+            width: 2,
+            height: 2,
+            sites: [kind::RED, kind::GREEN, kind::GREEN, kind::BLUE]
+                .into_iter()
+                .map(|kind| Site {
+                    kind,
+                    gain_bits: 1f32.to_bits(),
+                })
+                .collect(),
+        });
+        let mut source = layout.blank(4, 4).unwrap();
+        for (i, v) in source.planes[0].iter_mut().enumerate() {
+            *v = i as u8;
+        }
+        let mut native = super::super::unci::from_raw(source.clone(), 99, 99)
+            .map_err(|e| e.code)
+            .unwrap();
+        assert_eq!(heif_image_crop(Some(&mut native), 1, 1, 1, 1).code, 0);
+        let back = super::super::unci::convert(&native)
+            .map_err(|e| e.code)
+            .unwrap();
+        let crop = heif_core::GridTransform::Crop {
+            left: 1,
+            top: 1,
+            width: 2,
+            height: 2,
+        };
+        let t = heif_core::uncompressed::RasterTransform::new((4, 4), &[crop]).unwrap();
+        assert_eq!(back, source.into_display(t).unwrap());
+    }
 }

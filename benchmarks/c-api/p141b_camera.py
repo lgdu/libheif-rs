@@ -77,9 +77,34 @@ def exercise(work, args):
             bad = work / f"malformed.{fmt}"
             bad.write_bytes(data.replace(marker, b"cmin\x01" + marker[5:]))
             run(client, libs["rust"], "malformed", dest, bad, default)
-        elif case == "transformed" and fmt != "unci":
+        elif case == "transformed":
             run(client, libs["rust"], "display", dest, src, default)
 
+    # Additional assertions do not change the historical camera CSV.
+    for writer, library in libs.items():
+        for variant, op in (("6", "bake"), ("7", "quarter")):
+            source = work / f"{writer}-{op}.unci"
+            run(client, library, "write", "unci", variant, source)
+            for reader in libs.values():
+                run(client, reader, "pixels" if variant == "6" else "turned", source)
+            for fmt in FORMATS:
+                target = work / f"{writer}-{op}-out.{fmt}"
+                run(client, libs["rust"], op, fmt, source, target)
+                if op == "quarter":
+                    require(not target.exists(), "unrepresentable matrix must fail atomically")
+                else:
+                    # The 1.23.7 getter uses nominal clap dimensions for the origin.
+                    # With 32 rows of x265 padding it adds 16 to cy. Check the
+                    # physical projection after re-decoding that same aperture.
+                    cy = 32. if fmt == "heic" else 16.
+                    require(read(target)[:5] == (-128., 128., 31., cy, 0.), "wrong camera getter")
+                    if fmt == "heic":
+                        restored = work / f"{writer}-padding.unci"
+                        run(client, libs["rust"], "unpad", "unci", target, restored)
+                        require(read(restored)[:5] == (-128., 128., 31., 16., 0.), "wrong physical camera")
+                    run(client, libs["rust"], "baked", target)
+                    if fmt == "unci":
+                        run(client, libs["upstream"], "baked", target)
     controls = {}
     for writer, library in libs.items():
         for fmt in FORMATS:
