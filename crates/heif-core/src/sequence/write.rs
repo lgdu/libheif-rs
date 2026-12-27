@@ -3,12 +3,14 @@
 //! a chunk so a delayed encoder can drain independently of its companion.
 mod annotations;
 mod audio;
+mod fragment;
 mod mux;
 use super::{
     Av1Entry, Error, HevcEntry, MAX_PACKET, MAX_SAMPLES, Nclx, Result, SampleEntry, SequencePlays,
 };
 use super::{SequenceEdit, SequenceReference};
 use crate::writer::Writer;
+pub use audio::{AudioDescription, AudioSample};
 pub(super) use audio::{AudioPlan, rescale};
 pub use mux::{MetadataSample, SequenceMuxer, VisualHandler};
 
@@ -365,6 +367,7 @@ impl SequenceConfig<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Chunk {
     start: u32,
     len: u32,
@@ -1016,11 +1019,21 @@ impl Movie<'_> {
 }
 
 fn timing_runs(out: &mut Writer, kind: &[u8; 4], version: u32, values: &[u32]) {
+    timing_by(out, kind, version, values, |v| *v);
+}
+
+fn timing_by<T>(
+    out: &mut Writer,
+    kind: &[u8; 4],
+    version: u32,
+    values: &[T],
+    value: impl Fn(&T) -> u32,
+) {
     let start = out.start(kind);
     words(out, &[version << 24, 0]);
     let mut runs = 0;
-    for run in values.chunk_by(|a, b| a == b) {
-        words(out, &[run.len() as u32, run[0]]);
+    for run in values.chunk_by(|a, b| value(a) == value(b)) {
+        words(out, &[run.len() as u32, value(&run[0])]);
         runs += 1;
     }
     out.patch(start + 12, runs);
@@ -1108,6 +1121,16 @@ fn composition_offsets(
 }
 
 fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) -> usize {
+    tables_by(out, chunks.iter().copied(), indices)
+}
+
+// The caller can synthesize chunk offsets as it walks borrowed packets.
+// Avoid a second, full-duration vector of offsets and sync flags.
+fn tables_by(
+    out: &mut Writer,
+    chunks: impl ExactSizeIterator<Item = Chunk> + Clone,
+    indices: &[u32],
+) -> usize {
     let n = chunks.len() as u32;
     let stsc = out.start(b"stsc");
     if indices.is_empty() {
@@ -1126,21 +1149,21 @@ fn sample_tables(out: &mut Writer, chunks: &[Chunk], indices: &[u32]) -> usize {
     out.end(stsc);
     let stsz = out.start(b"stsz");
     words(out, &[0, 0, n]);
-    for chunk in chunks {
+    for chunk in chunks.clone() {
         out.u32(chunk.len);
     }
     out.end(stsz);
     let stco = out.start(b"stco");
     words(out, &[0, n]);
-    for chunk in chunks {
+    for chunk in chunks.clone() {
         out.u32(chunk.start);
     }
     out.end(stco);
-    let count = chunks.iter().filter(|c| c.sync).count();
+    let count = chunks.clone().filter(|c| c.sync).count();
     if count != chunks.len() {
         let stss = out.start(b"stss");
         words(out, &[0, count as u32]);
-        for (i, chunk) in chunks.iter().enumerate() {
+        for (i, chunk) in chunks.enumerate() {
             if chunk.sync {
                 out.u32(i as u32 + 1);
             }

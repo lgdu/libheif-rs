@@ -5,6 +5,10 @@ use super::{
     optional, required, set, table_optional, table_required, tracks::header,
 };
 
+mod fragments;
+pub(super) use fragments::FragmentSamples;
+use std::sync::Arc;
+
 pub(super) const MAX_TRACKS: usize = 32;
 pub(super) const MAX_REFS: usize = 1024;
 
@@ -39,9 +43,16 @@ pub struct SequenceTrack<'a> {
     pub(super) table: &'a [u8],
     references: Vec<SequenceReference>,
     entries: Vec<SequenceEntry<'a>>,
+    runs: Arc<Vec<fragments::Run<'a>>>,
+    prefix_media: Option<usize>,
+    pub(super) fragment_end: Option<u64>,
+    offsets: bool,
 }
 
 impl<'a> SequenceTrack<'a> {
+    pub(super) fn forward(&self, file: &'a [u8]) -> Option<FragmentSamples<'a>> {
+        FragmentSamples::new(self, file)
+    }
     /// Repetition count exposed by the libheif 1.23 C API. Zero signals a
     /// fallback to the media timeline for an unrecognised edit list.
     pub fn libheif_repetitions(&self, movie_scale: u32, movie_duration: u64) -> Result<u32> {
@@ -201,7 +212,7 @@ impl SequenceLimits {
     }
 }
 
-/// Directory of a self-contained non-fragmented movie. Enumeration does not
+/// Directory of a self-contained movie, including complete fragmented input. Enumeration does not
 /// require an installed codec, and never decodes or fetches any media.
 #[derive(Debug)]
 pub struct SequenceMovie<'a> {
@@ -256,23 +267,38 @@ impl<'a> SequenceMovie<'a> {
         FileType::parse(file).map_err(|_| Error::Invalid("sequence ftyp"))?;
         let mut media = Vec::new();
         let mut movie = None;
+        let mut fragmented = false;
         for (i, entry) in Boxes::new(file).enumerate() {
             let b = entry?;
             match &b.kind {
                 b"moov" => set(&mut movie, b.payload)?,
                 b"mdat" => {
-                    if media.len() == 1024 {
+                    let limit = if fragmented {
+                        fragments::MAX_FRAGMENTS
+                    } else {
+                        1024
+                    };
+                    if media.len() >= limit {
                         return Err(Error::Limit);
                     }
                     media.push(b.payload_offset..b.payload_offset + b.payload.len());
                 }
-                b"moof" => return Err(Error::Unsupported("fragmented sequence")),
+                b"moof" => {
+                    if movie.is_none() || b.payload.is_empty() {
+                        return Err(Error::Unsupported("fragmented sequence"));
+                    }
+                    fragmented = true;
+                }
                 b"ftyp" if i != 0 => return Err(Error::Invalid("duplicate ftyp")),
                 _ => {}
             }
         }
         let moov = movie.ok_or(Error::Missing("moov"))?;
-        let (timescale, duration) = clock(required(moov, b"mvhd")?, true)?;
+        let extension = optional(moov, b"mvex")?;
+        if extension.is_some() != fragmented {
+            return Err(Error::Unsupported("incomplete fragmented sequence"));
+        }
+        let (timescale, mut duration) = clock(required(moov, b"mvhd")?, true, fragmented)?;
         let mut tracks = Vec::new();
         let mut total = 0;
         for b in Boxes::new(moov) {
@@ -283,12 +309,18 @@ impl<'a> SequenceMovie<'a> {
             if tracks.len() >= MAX_TRACKS {
                 return Err(Error::Limit);
             }
-            let t = read_track(b.payload)?;
-            limits.check(t.table, &mut total)?;
+            let t = read_track(b.payload, fragmented)?;
+            if !fragmented {
+                limits.check(t.table, &mut total)?;
+            }
             if tracks.iter().any(|old: &SequenceTrack<'_>| old.id == t.id) {
                 return Err(Error::Unsupported("duplicate sequence track ID"));
             }
             tracks.push(t);
+        }
+        if let Some(mvex) = extension {
+            duration =
+                fragments::read(file, &media, mvex, &mut tracks, timescale, duration, limits)?;
         }
         if tracks.iter().map(|t| t.track_duration).max() != Some(duration) {
             return Err(Error::Invalid("movie duration"));
@@ -301,6 +333,11 @@ impl<'a> SequenceMovie<'a> {
             tracks,
         })
     }
+    /// True when media is indexed by validated movie fragment runs.
+    pub fn is_fragmented(&self) -> bool {
+        self.tracks.iter().any(|t| !t.runs.is_empty())
+    }
+
     pub fn tracks(&self) -> &[SequenceTrack<'a>] {
         &self.tracks
     }
@@ -364,12 +401,24 @@ impl<'a> SequenceMovie<'a> {
     pub fn samples_with_limit(&self, id: u32, max_bytes: usize) -> Result<Vec<SequenceSample<'a>>> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
-        let mut samples = index(self.file, &self.media, t.table, t.entries.len())?;
+        self.sample_index(t, max_bytes).map(|(samples, _)| samples)
+    }
+
+    pub(super) fn sample_index(
+        &self,
+        t: &SequenceTrack<'a>,
+        max_bytes: usize,
+    ) -> Result<(Vec<SequenceSample<'a>>, super::composition::Composition)> {
+        let media = &self.media[..t.prefix_media.unwrap_or(self.media.len())];
+        if !t.runs.is_empty() {
+            return fragments::index(self.file, media, t, max_bytes);
+        }
+        let mut samples = index(self.file, media, t.table, t.entries.len())?;
         if max_bytes != 0 && samples.iter().any(|s| s.bytes.len() > max_bytes) {
             return Err(Error::Limit);
         }
-        super::composition::parse(t.table, &t.entries, &mut samples, t.duration)?;
-        Ok(samples)
+        let composition = super::composition::parse(t.table, &t.entries, &mut samples, t.duration)?;
+        Ok((samples, composition))
     }
 
     /// Return sample-accurate presentation intervals, skipping gaps and
@@ -542,15 +591,33 @@ impl<'a> SequenceMovie<'a> {
     }
 }
 
-fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
-    let h = header(required(trak, b"tkhd")?)?;
+fn visual(e: &SequenceEntry<'_>) -> bool {
+    matches!(
+        &e.kind,
+        b"av01"
+            | b"hvc1"
+            | b"hev1"
+            | b"vvc1"
+            | b"vvi1"
+            | b"avc1"
+            | b"avc3"
+            | b"jpeg"
+            | b"mjpg"
+            | b"j2ki"
+            | b"uncv"
+            | b"mski"
+    )
+}
+
+fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
+    let h = header(required(trak, b"tkhd")?, fragmented)?;
     let mdia = required(trak, b"mdia")?;
     let mut handler = full(required(mdia, b"hdlr")?)?;
     handler.take(4)?;
     let code = handler.fourcc()?;
     handler.take(12)?;
     let handler = code;
-    let (timescale, duration) = clock(required(mdia, b"mdhd")?, false)?;
+    let (timescale, duration) = clock(required(mdia, b"mdhd")?, false, fragmented)?;
     let table = required(required(mdia, b"minf")?, b"stbl")?;
     let mut stsd = full(table_required(table, b"stsd")?)?;
     let count = stsd.uint(4)?;
@@ -588,36 +655,17 @@ fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
     }
     // Unknown entries may be present but a visual chunk cannot select one
     // without a visual decoder. Do not reject dormant descriptions.
-    if matches!(&handler, b"pict" | b"vide" | b"auxv") {
-        let visual = |e: &SequenceEntry<'_>| {
-            matches!(
-                &e.kind,
-                b"av01"
-                    | b"hvc1"
-                    | b"hev1"
-                    | b"vvc1"
-                    | b"vvi1"
-                    | b"avc1"
-                    | b"avc3"
-                    | b"jpeg"
-                    | b"mjpg"
-                    | b"j2ki"
-                    | b"uncv"
-                    | b"mski"
-            )
-        };
-        if !entries.iter().all(visual) {
-            let mut runs = super::entries(table_required(table, b"stsc")?, 12)?;
-            while !runs.0.is_empty() {
-                let first = runs.uint(4)?;
-                runs.take(4)?;
-                let n = runs.uint(4)?;
-                if !runs.0.is_empty() && Reader(runs.0).uint(4)? == first {
-                    continue;
-                }
-                if n == 0 || !entries.get(n - 1).is_some_and(visual) {
-                    return Err(Error::Unsupported("nonvisual sample description"));
-                }
+    if matches!(&handler, b"pict" | b"vide" | b"auxv") && !entries.iter().all(visual) {
+        let mut runs = super::entries(table_required(table, b"stsc")?, 12)?;
+        while !runs.0.is_empty() {
+            let first = runs.uint(4)?;
+            runs.take(4)?;
+            let n = runs.uint(4)?;
+            if !runs.0.is_empty() && Reader(runs.0).uint(4)? == first {
+                continue;
+            }
+            if n == 0 || !entries.get(n - 1).is_some_and(visual) {
+                return Err(Error::Unsupported("nonvisual sample description"));
             }
         }
     }
@@ -664,5 +712,9 @@ fn read_track(trak: &[u8]) -> Result<SequenceTrack<'_>> {
         table,
         references,
         entries,
+        runs: Arc::default(),
+        prefix_media: None,
+        fragment_end: None,
+        offsets: false,
     })
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{Chunk, Writer, clock, matrix, sample_tables, timing_runs, words};
+use super::{Chunk, Writer, clock, matrix, tables_by, timing_by, words};
 use crate::sequence::{
     Error, MAX_PACKET, MAX_SAMPLES, Result, SequenceMovie, SequenceReference,
     movie::{MAX_REFS, MAX_TRACKS},
@@ -162,8 +162,7 @@ impl SequenceMuxer {
         if uri.len() > MAX_PACKET || samples.len() > MAX_SAMPLES {
             return Err(Error::Limit);
         }
-        let mut durations = Vec::with_capacity(samples.len());
-        let mut chunks = Vec::with_capacity(samples.len());
+        let mut duration = 0u64;
         let start = self
             .data
             .as_ref()
@@ -177,16 +176,9 @@ impl SequenceMuxer {
             if s.bytes.len() > MAX_PACKET || s.bytes.len() > u32::MAX as usize - end {
                 return Err(Error::Limit);
             }
-            chunks.push(Chunk {
-                start: end as u32,
-                len: s.bytes.len() as u32,
-                sync: true,
-                display: chunks.len() as u32,
-            });
-            durations.push(s.duration);
+            duration += u64::from(s.duration);
             end += s.bytes.len();
         }
-        let duration = durations.iter().map(|&d| u64::from(d)).sum();
         let pass = self.movie_ticks(duration, timescale)?;
         let length = match plays {
             super::SequencePlays::Finite(0) => return Err(Error::Invalid("zero plays")),
@@ -227,8 +219,19 @@ impl SequenceMuxer {
         for pos in [label, entry, stsd] {
             media.end(pos);
         }
-        timing_runs(&mut media, b"stts", 0, &durations);
-        let stco = sample_tables(&mut media, &chunks, &[]);
+        timing_by(&mut media, b"stts", 0, samples, |s| s.duration);
+        let mut offset = start as u32;
+        let chunks = samples.iter().enumerate().map(move |(i, s)| {
+            let chunk = Chunk {
+                start: offset,
+                len: s.bytes.len() as u32,
+                sync: true,
+                display: i as u32,
+            };
+            offset += chunk.len;
+            chunk
+        });
+        let stco = tables_by(&mut media, chunks, &[]);
         for pos in close {
             media.end(pos);
         }

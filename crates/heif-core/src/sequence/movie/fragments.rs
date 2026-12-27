@@ -1,0 +1,659 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Self-contained fragmented tracks. Retain trun slices rather than expanding
+//! every track into a second set of per-sample records during enumeration.
+use super::super::{
+    Boxes, Error, MAX_PACKET, MAX_SAMPLES, Reader, Result, SequenceLimits, SequenceSample,
+    SequenceTrack, composition, entries, full, optional, required, table_optional, table_required,
+    ticks,
+};
+use std::{ops::Range, sync::Arc};
+
+pub(super) const MAX_FRAGMENTS: usize = 65536;
+
+#[derive(Clone, Copy, Debug)]
+struct Defaults {
+    description: u32,
+    duration: u32,
+    size: u32,
+    flags: u32,
+}
+
+#[derive(Debug)]
+pub(super) struct Run<'a> {
+    records: &'a [u8],
+    defaults: Defaults,
+    start: usize,
+    count: usize,
+    fields: usize,
+    signed: bool,
+    first: Option<u32>,
+}
+
+fn field(r: &mut Reader<'_>, present: bool, default: u32) -> Result<u32> {
+    if present {
+        Ok(r.uint(4)? as u32)
+    } else {
+        Ok(default)
+    }
+}
+
+struct Record {
+    duration: u32,
+    size: usize,
+    sync: bool,
+    offset: i64,
+}
+
+impl Run<'_> {
+    // tfhd overrides trex, then per-sample fields override tfhd. The
+    // first-sample flag, when present, is local to one trun.
+    fn records(&self) -> impl Iterator<Item = Result<Record>> + '_ {
+        (0..self.count).map(|i| self.record(i))
+    }
+
+    fn record(&self, i: usize) -> Result<Record> {
+        let stride = (self.fields >> 8).count_ones() as usize * 4;
+        let mut r = Reader(&self.records[i * stride..]);
+        let d = self.defaults;
+        let duration = field(&mut r, self.fields & 0x100 != 0, d.duration)?;
+        let size = field(&mut r, self.fields & 0x200 != 0, d.size)? as usize;
+        let flags = field(&mut r, self.fields & 0x400 != 0, d.flags)?;
+        let flags = if i == 0 {
+            self.first.unwrap_or(flags)
+        } else {
+            flags
+        };
+        let raw = field(&mut r, self.fields & 0x800 != 0, 0)?;
+        let offset = if self.signed {
+            i64::from(raw as i32)
+        } else {
+            i64::from(raw)
+        };
+        Ok(Record {
+            duration,
+            size,
+            sync: flags & 0x10000 == 0,
+            offset,
+        })
+    }
+}
+
+impl Record {
+    fn sample<'a>(
+        &self,
+        file: &'a [u8],
+        pos: usize,
+        dts: u64,
+        description_index: u32,
+    ) -> SequenceSample<'a> {
+        SequenceSample {
+            bytes: &file[pos..pos + self.size],
+            dts,
+            decode_duration: self.duration,
+            duration: self.duration,
+            pts: dts,
+            is_sync: self.sync,
+            description_index,
+        }
+    }
+}
+
+/// Forward-only physical samples. All ranges and fields were checked in
+/// read(). Retain one shared descriptor per trun, even when replayed.
+#[derive(Clone)]
+pub(in crate::sequence) struct FragmentSamples<'a> {
+    file: &'a [u8],
+    runs: Arc<Vec<Run<'a>>>,
+    run: usize,
+    index: usize,
+    remaining: usize,
+    pos: usize,
+    dts: u64,
+}
+
+impl<'a> FragmentSamples<'a> {
+    pub(super) fn new(track: &SequenceTrack<'a>, file: &'a [u8]) -> Option<Self> {
+        if track.runs.is_empty() || track.prefix_media.is_some() || track.offsets {
+            return None;
+        }
+        Some(Self {
+            file,
+            runs: Arc::clone(&track.runs),
+            run: 0,
+            index: 0,
+            remaining: track.runs.iter().map(|r| r.count).sum(),
+            pos: 0,
+            dts: 0,
+        })
+    }
+}
+impl<'a> Iterator for FragmentSamples<'a> {
+    type Item = SequenceSample<'a>;
+    fn next(&mut self) -> Option<Self::Item> {
+        let run = self.runs.get(self.run)?;
+        if self.index == 0 {
+            self.pos = run.start;
+        }
+        let rec = run.record(self.index).expect("validated track run");
+        let sample = rec.sample(self.file, self.pos, self.dts, run.defaults.description);
+        self.dts += u64::from(rec.duration);
+        self.pos += rec.size;
+        self.index += 1;
+        self.remaining -= 1;
+        if self.index == run.count {
+            self.run += 1;
+            self.index = 0;
+        }
+        Some(sample)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+impl ExactSizeIterator for FragmentSamples<'_> {}
+impl std::iter::FusedIterator for FragmentSamples<'_> {}
+
+#[derive(Default)]
+struct State {
+    defaults: Option<Defaults>,
+    count: usize,
+    // The decode clock includes HEVC non-output samples. The media clock
+    // used for edits and presentation excludes them, as with stbl/ctts.
+    decode: u64,
+    visible: u64,
+    origin: Option<i64>,
+    prefix_duration: bool,
+}
+
+struct Budget<'a> {
+    limits: SequenceLimits,
+    bytes: u64,
+    media: &'a [Range<usize>],
+    extents: Vec<Range<usize>>,
+}
+
+impl Budget<'_> {
+    fn charge(&mut self, count: usize, total: usize) -> Result<()> {
+        let limits = self.limits;
+        if total > MAX_SAMPLES
+            || self.extents.len() >= MAX_SAMPLES
+            || (limits.max_sequence_frames != 0 && total > limits.max_sequence_frames as usize)
+        {
+            return Err(Error::Limit);
+        }
+        self.bytes += count as u64 * size_of::<SequenceSample>() as u64
+            + size_of::<Run>() as u64
+            + size_of::<Range<usize>>() as u64;
+        if limits.max_index_bytes != 0 && self.bytes > limits.max_index_bytes {
+            return Err(Error::Limit);
+        }
+        Ok(())
+    }
+}
+
+// With empty_moov only stsd is populated. A regular initial movie
+// can also precede the first fragment. Accumulate its decode clock from
+// stts without allocating one record per sample during enumeration.
+fn init(t: &SequenceTrack<'_>) -> Result<State> {
+    t.local()?;
+    for kind in [b"cslg", b"saio", b"saiz", b"senc"] {
+        if table_optional(t.table, kind)?.is_some() {
+            return Err(Error::Unsupported("fragment sample side data"));
+        }
+    }
+    let mut sizes = full(table_required(t.table, b"stsz")?)?;
+    sizes.take(4)?;
+    let count = sizes.uint(4)?;
+    if count != 0 {
+        let mut times = entries(table_required(t.table, b"stts")?, 8)?;
+        let mut remaining = count;
+        let mut decode = 0;
+        // FFmpeg can set mdhd to the end of the last composition
+        // interval, including a positive initial offset for B pictures.
+        let mut end = i64::MIN;
+        let mut composition = table_optional(t.table, b"ctts")?.map(Reader);
+        let mut signed = false;
+        if let Some(c) = &mut composition {
+            signed = c.full(1, 0)?.0 == 1;
+            let runs = c.uint(4)?;
+            if runs > count || c.0.len() != 8 * runs {
+                return Err(Error::Invalid("composition table size"));
+            }
+        }
+        let (mut left, mut offset) = (0, 0);
+        while !times.0.is_empty() {
+            let mut n = times.uint(4)?;
+            let duration = times.uint(4)?;
+            if n == 0 || n > remaining || duration == 0 {
+                return Err(Error::Invalid("time to sample"));
+            }
+            remaining -= n;
+            while n > 0 {
+                if left == 0 {
+                    if let Some(c) = &mut composition {
+                        left = c.uint(4)?;
+                        let raw = c.uint(4)? as u32;
+                        if left == 0 || left > count {
+                            return Err(Error::Invalid("composition run"));
+                        }
+                        offset = if signed {
+                            i64::from(raw as i32)
+                        } else {
+                            i64::from(raw)
+                        };
+                        if offset == i64::from(i32::MIN) {
+                            return Err(Error::Unsupported("non-output initial fragment table"));
+                        }
+                    } else {
+                        left = n;
+                    }
+                }
+                let consume = n.min(left);
+                decode += consume as u64 * duration as u64;
+                end = end.max(decode as i64 + offset);
+                n -= consume;
+                left -= consume;
+            }
+        }
+        if remaining != 0 || left != 0 || composition.is_some_and(|c| !c.0.is_empty()) {
+            return Err(Error::Invalid("media duration or sample count"));
+        }
+        return Ok(State {
+            count,
+            decode,
+            visible: decode,
+            prefix_duration: t.duration == decode || u64::try_from(end) == Ok(t.duration),
+            ..Default::default()
+        });
+    }
+    sizes.end()?;
+    let times = entries(table_required(t.table, b"stts")?, 8)?;
+    // FFmpeg can leave a single zero-count unit-delta run in the
+    // empty initialization table for constant-rate PCM. It contributes
+    // no decode time and is never used as a fragment default.
+    if &t.handler != b"soun" || times.0 != [0, 0, 0, 0, 0, 0, 0, 1] {
+        times.end()?;
+    }
+    entries(table_required(t.table, b"stsc")?, 12)?.end()?;
+    match (
+        table_optional(t.table, b"stco")?,
+        table_optional(t.table, b"co64")?,
+    ) {
+        (Some(d), None) => entries(d, 4)?.end()?,
+        (None, Some(d)) => entries(d, 8)?.end()?,
+        _ => return Err(Error::Invalid("chunk offset table")),
+    }
+    if let Some(sync) = table_optional(t.table, b"stss")? {
+        entries(sync, 4)?.end()?;
+    }
+    if let Some(times) = table_optional(t.table, b"ctts")? {
+        let mut r = Reader(times);
+        r.full(1, 0)?;
+        if r.uint(4)? != 0 {
+            return Err(Error::Invalid("fragment composition table"));
+        }
+        r.end()?;
+    }
+    Ok(State::default())
+}
+
+pub(super) fn read<'a>(
+    file: &'a [u8],
+    media: &[Range<usize>],
+    mvex: &[u8],
+    tracks: &mut [SequenceTrack<'a>],
+    scale: u32,
+    movie_duration: u64,
+    limits: SequenceLimits,
+) -> Result<u64> {
+    let mut states = Vec::with_capacity(tracks.len());
+    let mut bytes = 0;
+    for track in tracks.iter() {
+        limits.check(track.table, &mut bytes)?;
+        states.push(init(track)?);
+    }
+    let hybrid = states.iter().any(|s| s.count != 0);
+    let prefix_length = tracks.iter().map(|t| t.track_duration).max();
+    let mut declared = None;
+    for b in Boxes::new(mvex) {
+        let b = b?;
+        match &b.kind {
+            b"trex" => {
+                let mut r = full(b.payload)?;
+                let i = track_index(tracks, r.uint(4)? as u32)?;
+                let d = Defaults {
+                    description: r.uint(4)? as u32,
+                    duration: r.uint(4)? as u32,
+                    size: r.uint(4)? as u32,
+                    flags: r.uint(4)? as u32,
+                };
+                r.end()?;
+                if tracks[i].entry(d.description).is_none()
+                    || states[i].defaults.replace(d).is_some()
+                {
+                    return Err(Error::Invalid("fragment track defaults"));
+                }
+            }
+            b"mehd" => {
+                let mut r = Reader(b.payload);
+                let (version, _) = r.full(1, 0)?;
+                if declared.replace(ticks(&mut r, version)?).is_some() {
+                    return Err(Error::Invalid("duplicate fragment duration"));
+                }
+                r.end()?;
+            }
+            _ => {}
+        }
+    }
+    let mut budget = Budget {
+        limits,
+        bytes,
+        media,
+        extents: Vec::new(),
+    };
+    let (mut previous, mut fragments, mut offset) = (None, 0, 0);
+    for b in Boxes::new(file) {
+        let b = b?;
+        let start = offset;
+        offset = b.payload_offset + b.payload.len();
+        if &b.kind != b"moof" {
+            continue;
+        }
+        if hybrid && fragments == 0 {
+            // A hybrid's initial sample table can point only into leading
+            // mdat boxes. Runs use disjoint subsequent mdat boxes.
+            let n = media.partition_point(|m| m.end <= start);
+            if n == 0 {
+                return Err(Error::Invalid("missing initial media"));
+            }
+            for (t, state) in tracks.iter_mut().zip(&states) {
+                t.prefix_media = (state.count != 0).then_some(n);
+            }
+            budget.media = &media[n..];
+        }
+        fragments += 1;
+        if fragments > MAX_FRAGMENTS {
+            return Err(Error::Limit);
+        }
+        let mut header = full(required(b.payload, b"mfhd")?)?;
+        let number = header.uint(4)?;
+        header.end()?;
+        if previous.replace(number).is_some_and(|n| number <= n) {
+            return Err(Error::Invalid("fragment sequence number"));
+        }
+        let mut implicit = start;
+        let before = budget.extents.len();
+        for entry in Boxes::new(b.payload) {
+            let traf = entry?;
+            if &traf.kind == b"traf" {
+                implicit = track_fragment(
+                    traf.payload,
+                    start,
+                    implicit,
+                    tracks,
+                    &mut states,
+                    &mut budget,
+                )?;
+            }
+        }
+        if budget.extents.len() == before {
+            return Err(Error::Invalid("empty movie fragment"));
+        }
+    }
+    budget.extents.sort_unstable_by_key(|r| r.start);
+    if budget.extents.windows(2).any(|w| w[0].end > w[1].start) {
+        return Err(Error::Invalid("overlapping fragment runs"));
+    }
+    let mut longest = 0;
+    for (t, state) in tracks.iter_mut().zip(states) {
+        let extended = t.prefix_media.is_some() && !t.runs.is_empty();
+        if state.visible == 0
+            || (t.duration != 0
+                && t.duration != state.visible
+                && !(extended && state.prefix_duration))
+        {
+            return Err(Error::Invalid("fragment media duration"));
+        }
+        t.duration = state.visible;
+        if t.track_duration == 0 || extended {
+            // Round the full presentation once, never each fragment separately.
+            let length = (u128::from(state.visible) * u128::from(scale))
+                .div_ceil(u128::from(t.timescale))
+                .try_into()
+                .map_err(|_| Error::Limit)?;
+            t.track_duration = if let Some(edts) = optional(t.trak, b"edts")? {
+                if extended {
+                    return Err(Error::Unsupported("hybrid edit list"));
+                }
+                let (_, total, repeat, open) = super::super::edits::read_list(
+                    edts,
+                    state.origin.unwrap_or(0),
+                    t.duration,
+                    Some(length),
+                )?;
+                if repeat != 0 {
+                    return Err(Error::Unsupported("unspecified fragment repeat duration"));
+                }
+                t.fragment_end = open.then_some(length);
+                total
+            } else {
+                length
+            };
+        }
+        longest = longest.max(t.track_duration);
+    }
+    if declared.is_some_and(|n| n != 0 && n != longest)
+        || (movie_duration != 0
+            && movie_duration != longest
+            && !(hybrid && Some(movie_duration) == prefix_length))
+    {
+        return Err(Error::Invalid("fragment movie duration"));
+    }
+    Ok(longest)
+}
+
+fn track_index(tracks: &[SequenceTrack<'_>], id: u32) -> Result<usize> {
+    tracks
+        .iter()
+        .position(|t| t.id == id)
+        .ok_or(Error::Invalid("fragment track ID"))
+}
+
+fn track_fragment<'a>(
+    traf: &'a [u8],
+    moof: usize,
+    implicit: usize,
+    tracks: &mut [SequenceTrack<'a>],
+    states: &mut [State],
+    budget: &mut Budget<'_>,
+) -> Result<usize> {
+    let mut tfhd = Reader(required(traf, b"tfhd")?);
+    // Duration-is-empty would require a gap in the media timeline.
+    let (_, flags) = tfhd.full(0, 0x02003b)?;
+    let i = track_index(tracks, tfhd.uint(4)? as u32)?;
+    let (t, state) = (&mut tracks[i], &mut states[i]);
+    let base = if flags & 1 != 0 {
+        tfhd.uint(8)?
+    } else if flags & 0x020000 != 0 {
+        moof
+    } else {
+        implicit
+    };
+    let d = state.defaults.ok_or(Error::Missing("trex"))?;
+    let defaults = Defaults {
+        description: field(&mut tfhd, flags & 2 != 0, d.description)?,
+        duration: field(&mut tfhd, flags & 8 != 0, d.duration)?,
+        size: field(&mut tfhd, flags & 16 != 0, d.size)?,
+        flags: field(&mut tfhd, flags & 32 != 0, d.flags)?,
+    };
+    tfhd.end()?;
+    let entry = t
+        .entry(defaults.description)
+        .ok_or(Error::Invalid("fragment description index"))?;
+    if matches!(&t.handler, b"pict" | b"vide" | b"auxv") && !super::visual(&entry) {
+        return Err(Error::Unsupported("nonvisual sample description"));
+    }
+    if matches!(&entry.kind, b"encv" | b"enca") {
+        return Err(Error::Unsupported("encrypted sequence"));
+    }
+    if let Some(data) = optional(traf, b"tfdt")? {
+        let mut r = Reader(data);
+        let (version, _) = r.full(1, 0)?;
+        if ticks(&mut r, version)? != state.decode {
+            return Err(Error::Unsupported("discontinuous fragment decode time"));
+        }
+        r.end()?;
+    }
+    let mut next = base;
+    let before = state.count;
+    for b in Boxes::new(traf) {
+        let b = b?;
+        match &b.kind {
+            b"trun" => {}
+            b"saiz" | b"saio" | b"senc" => {
+                return Err(Error::Unsupported("fragment sample side data"));
+            }
+            _ => continue,
+        }
+        let mut r = Reader(b.payload);
+        let (version, fields) = r.full(1, 0xf05)?;
+        let count = r.uint(4)?;
+        if count == 0 || fields & 0x404 == 0x404 {
+            return Err(Error::Invalid("track run fields"));
+        }
+        if count > MAX_SAMPLES {
+            return Err(Error::Limit);
+        }
+        budget.charge(count, state.count + count)?;
+        let start = if fields & 1 != 0 {
+            base.checked_add_signed(r.uint(4)? as i32 as isize)
+                .ok_or(Error::Invalid("fragment data offset"))?
+        } else {
+            next
+        };
+        let first = if fields & 4 != 0 {
+            Some(r.uint(4)? as u32)
+        } else {
+            None
+        };
+        if r.0.len() != count * (fields >> 8).count_ones() as usize * 4 {
+            return Err(Error::Invalid("track run size"));
+        }
+        let run = Run {
+            records: r.0,
+            defaults,
+            start,
+            count,
+            fields,
+            first,
+            signed: version == 1,
+        };
+        let pos = budget.media.partition_point(|m| m.end <= start);
+        let mdat = budget
+            .media
+            .get(pos)
+            .filter(|m| m.contains(&start))
+            .ok_or(Error::Invalid("fragment outside mdat"))?;
+        next = start;
+        t.offsets |= fields & 0x800 != 0 && super::visual(&entry);
+        for record in run.records() {
+            let record = record?;
+            if record.size > MAX_PACKET {
+                return Err(Error::Limit);
+            }
+            if record.size == 0 || record.size > mdat.end - next || record.duration == 0 {
+                return Err(Error::Invalid("fragment sample extent or duration"));
+            }
+            if state.count == 0 && !record.sync {
+                return Err(Error::Unsupported("non-sync start"));
+            }
+            if record.offset != 0 && !super::visual(&entry) {
+                return Err(Error::Unsupported("non-visual composition timing"));
+            }
+            if record.offset == i64::from(i32::MIN) {
+                if &entry.kind != b"hvc1" {
+                    return Err(Error::Unsupported("non-output marker requires HEVC"));
+                }
+            } else {
+                let pts = state.decode as i64 + record.offset;
+                state.origin = Some(state.origin.map_or(pts, |old| old.min(pts)));
+                state.visible += u64::from(record.duration);
+            }
+            state.decode += u64::from(record.duration);
+            state.count += 1;
+            next += record.size;
+        }
+        budget.extents.try_reserve(1).map_err(|_| Error::Limit)?;
+        budget.extents.push(start..next);
+        let runs = Arc::get_mut(&mut t.runs).expect("private directory");
+        runs.try_reserve(1).map_err(|_| Error::Limit)?;
+        runs.push(run);
+    }
+    if state.count == before {
+        return Err(Error::Invalid("empty track fragment"));
+    }
+    Ok(next)
+}
+
+pub(super) fn index<'a>(
+    file: &'a [u8],
+    media: &[Range<usize>],
+    t: &SequenceTrack<'a>,
+    max_bytes: usize,
+) -> Result<(Vec<SequenceSample<'a>>, composition::Composition)> {
+    let count: usize = t.runs.iter().map(|r| r.count).sum();
+    let mut samples = Vec::new();
+    let mut times = Vec::new();
+    let (mut dts, mut hidden) = (0, 0);
+    if t.prefix_media.is_some() {
+        samples = super::super::index(file, media, t.table, t.entries.len())?;
+        if max_bytes != 0 && samples.iter().any(|s| s.bytes.len() > max_bytes) {
+            return Err(Error::Limit);
+        }
+        let last = samples
+            .last()
+            .ok_or(Error::Invalid("empty initial samples"))?;
+        dts = last.dts + u64::from(last.decode_duration);
+        if let Some(ctts) = table_optional(t.table, b"ctts")? {
+            if !t.entries.iter().all(super::visual) {
+                return Err(Error::Unsupported("non-visual composition timing"));
+            }
+            times = composition::offsets(ctts, &t.entries, &samples, dts)?.times;
+        }
+    }
+    samples.try_reserve_exact(count).map_err(|_| Error::Limit)?;
+    let reordered = t.offsets || !times.is_empty();
+    if reordered {
+        if times.is_empty() {
+            times.extend(samples.iter().map(|s| s.dts as i64));
+        }
+        times.try_reserve_exact(count).map_err(|_| Error::Limit)?;
+    }
+    for run in t.runs.iter() {
+        let mut pos = run.start;
+        for record in run.records() {
+            let record = record?;
+            if max_bytes != 0 && record.size > max_bytes {
+                return Err(Error::Limit);
+            }
+            let end = pos + record.size;
+            if reordered {
+                if record.offset == i64::from(i32::MIN) {
+                    hidden += 1;
+                    times.push(i64::MIN);
+                } else {
+                    times.push(dts as i64 + record.offset);
+                }
+            }
+            samples.push(record.sample(file, pos, dts, run.defaults.description));
+            pos = end;
+            dts += u64::from(record.duration);
+        }
+    }
+    let map = if times.is_empty() {
+        composition::Composition::default()
+    } else {
+        composition::resolve(&mut samples, t.duration, &times, hidden)?
+    };
+    Ok((samples, map))
+}

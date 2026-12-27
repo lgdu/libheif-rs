@@ -67,7 +67,7 @@ impl Limits {
                     continue;
                 }
                 b"j2kH" | b"iprp" | b"ipco" | b"grpl" | b"moov" | b"trak" | b"mdia" | b"minf"
-                | b"stbl" => {
+                | b"stbl" | b"moof" | b"traf" | b"mvex" => {
                     add(self.containers(b, entry.kind, depth + 1)?)?;
                     continue;
                 }

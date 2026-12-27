@@ -379,7 +379,8 @@ pub(super) fn read_list(
     edts: &[u8],
     origin: i64,
     duration: u64,
-) -> Result<(Vec<SequenceEdit>, u64, usize)> {
+    fragment_end: Option<u64>,
+) -> Result<(Vec<SequenceEdit>, u64, usize, bool)> {
     let mut r = Reader(required(edts, b"elst")?);
     let (v, repeat) = r.full(1, 1)?;
     let count = r.uint(4)?;
@@ -391,8 +392,9 @@ pub(super) fn read_list(
     }
     let mut edits = Vec::with_capacity(count);
     let mut total = 0u64;
-    for _ in 0..count {
-        let segment = ticks(&mut r, v)?;
+    let mut open = false;
+    for i in 0..count {
+        let mut segment = ticks(&mut r, v)?;
         let time = ticks(&mut r, v)?;
         let time = if v == 0 {
             i64::from(time as i32)
@@ -400,6 +402,19 @@ pub(super) fn read_list(
             time as i64
         };
         let rate = r.uint(4)? as u32;
+        // delay_moov can leave a final media edit open until all runs
+        // have arrived. Resolve only a normal-rate full play after gaps.
+        if segment == 0
+            && i + 1 == count
+            && repeat == 0
+            && rate == UNIT
+            && time >= 0
+            && time == origin
+            && edits.iter().all(|e: &SequenceEdit| e.media_time.is_none())
+        {
+            segment = fragment_end.ok_or(Error::Invalid("edit range"))?;
+            open = true;
+        }
         if segment == 0 || time < -1 {
             return Err(Error::Invalid("edit range"));
         }
@@ -426,18 +441,21 @@ pub(super) fn read_list(
             rate,
         });
     }
-    Ok((edits, total, repeat))
+    Ok((edits, total, repeat, open))
 }
 
 pub(super) fn playback(
-    trak: &[u8],
-    length: u64,
+    track: &super::SequenceTrack<'_>,
     movie_scale: u32,
-    scale: u32,
-    duration: u64,
     samples: &[SequenceSample<'_>],
     composition: &Composition,
 ) -> Result<(SequencePlays, Presentation)> {
+    let (trak, length, scale, duration) = (
+        track.trak,
+        track.track_duration,
+        track.timescale,
+        track.duration,
+    );
     let movie = u128::from(movie_scale);
     let media = u128::from(scale);
     let whole =
@@ -465,7 +483,8 @@ pub(super) fn playback(
         )?;
         return Ok((SequencePlays::Finite(1), timeline));
     };
-    let (edits, total, repeat) = read_list(edts, composition.origin, duration)?;
+    let (edits, total, repeat, open) =
+        read_list(edts, composition.origin, duration, track.fragment_end)?;
     let count = edits.len();
     let (plays, tail) = if repeat == 1 && length == u64::MAX {
         (SequencePlays::Infinite, 0)
@@ -503,7 +522,11 @@ pub(super) fn playback(
     };
     let tail = convert(tail)?;
     for mut e in edits {
-        e.duration = if rounded {
+        e.duration = if open && e.media_time.is_some() {
+            duration
+                .checked_mul(u64::from(timeline.scale / scale))
+                .ok_or(Error::Limit)?
+        } else if rounded {
             duration
         } else {
             convert(e.duration)?

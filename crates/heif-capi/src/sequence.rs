@@ -9,7 +9,7 @@ use crate::{
     image::Image,
     metadata::{ClockInfo, Timestamp},
 };
-use heif_core::{SampleMetadata, SequenceMovie, SequencePlays};
+use heif_core::{SampleMetadata, SequenceMovie, SequencePlays, SequenceSamples};
 use std::{
     ffi::{CString, c_char},
     ptr,
@@ -89,10 +89,7 @@ fn cs(s: &str) -> Option<CString> {
     CString::new(s).ok()
 }
 impl Movie {
-    pub(crate) fn load(&mut self, data: &[u8]) -> Result<(), Error> {
-        let Ok(movie) = SequenceMovie::parse(data) else {
-            return Ok(());
-        };
+    pub(crate) fn load(&mut self, movie: &SequenceMovie<'_>) -> Result<(), Error> {
         self.scale = movie.timescale;
         self.duration = movie.duration;
         for t in movie.tracks() {
@@ -105,7 +102,13 @@ impl Movie {
             if matches!(handler, PICT | VIDE) {
                 self.default_id.get_or_insert(t.id);
             }
-            let meta = movie.track_metadata(t.id).unwrap_or_default();
+            let auxiliary = t.auxiliary_types().unwrap_or_default();
+            let meta = if auxiliary.is_empty() {
+                movie.track_header_metadata(t.id)
+            } else {
+                movie.track_metadata(t.id)
+            }
+            .unwrap_or_default();
             let entry = t.descriptions().first();
             let mut e = Entry {
                 id: t.id,
@@ -135,20 +138,20 @@ impl Movie {
                     .iter()
                     .map(|r| (u32::from_be_bytes(r.kind), r.target))
                     .collect(),
-                aux_types: t
-                    .auxiliary_types()
-                    .unwrap_or_default()
+                aux_types: auxiliary
                     .into_iter()
                     .map(|(kind, n)| [u32::from_be_bytes(kind), n])
                     .collect(),
                 samples: meta.samples,
                 ..Default::default()
             };
-            if let Ok(v) = movie.media_track(t.id) {
-                e.w = v.width as u16;
-                e.h = v.height as u16;
-                e.alpha = v.alpha_track().is_some();
-                e.auxiliary = v.auxiliary_urn().and_then(cs);
+            // Dimensions already come from tkhd. Only a related visual
+            // group needs the full alignment and auxiliary type checks.
+            if handler == AUXV || movie.referring_tracks(t.id, *b"auxl").next().is_some() {
+                if let Ok(v) = movie.media_track(t.id) {
+                    e.alpha = v.alpha_track().is_some();
+                    e.auxiliary = v.auxiliary_urn().and_then(cs);
+                }
             }
             self.tracks.push(e)
         }
@@ -175,6 +178,9 @@ impl Movie {
 // releasing the last possible reference to its immutable, non-moving buffer.
 struct Track {
     decoder: Option<heif_sequence::SequenceDecoder<'static>>,
+    // The shared ordinal can advance on a different handle. Each reader
+    // catches up without rebuilding its index until an actual wraparound.
+    raw: Option<(usize, SequenceSamples<'static>)>,
     data: Option<Arc<[u8]>>,
     shared: Shared,
     slot: usize,
@@ -188,6 +194,7 @@ impl Track {
             slot,
             data,
             decoder: None,
+            raw: None,
             cap: u32::MAX,
             clock: Default::default(),
         }
@@ -469,16 +476,29 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
         let t = t.ok_or(NULL)?;
         let out = out.ok_or(NULL)?;
         *out = ptr::null_mut();
-        let data = t.data.as_deref().ok_or(END)?;
-        let movie = SequenceMovie::parse(data).map_err(Failure::from)?;
-        let id = t.read(|e| e.id);
-        let samples = movie
-            .samples_with_limit(id, 256 << 20)
-            .map_err(Failure::from)?;
         let cursor = t.read(|e| e.cursor.clone());
         let mut emitted = cursor.lock().unwrap_or_else(|e| e.into_inner());
-        let i = t.position(*emitted, samples.len(), false)?;
-        let s = samples.get(i).ok_or(END)?;
+        let open = |t: &Track| -> Result<_, Error> {
+            let data = t.data.as_deref().ok_or(END)?;
+            // SAFETY: the immutable, non-moving Arc allocation is retained
+            // for the lifetime of this Track. Its private raw iterator is
+            // dropped before data. Only owned packet copies reach callers.
+            let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
+            let movie = SequenceMovie::parse(bytes).map_err(Failure::from)?;
+            let samples = movie.sample_iter(t.read(|e| e.id)).map_err(Failure::from)?;
+            Ok((samples.len(), samples))
+        };
+        if t.raw.is_none() {
+            t.raw = Some(open(t)?);
+        }
+        let count = t.raw.as_ref().ok_or(END)?.0;
+        let i = t.position(*emitted, count, false)?;
+        if t.raw.as_ref().is_some_and(|(_, it)| count - it.len() > i) {
+            t.raw = None;
+            t.raw = Some(open(t)?);
+        }
+        let (_, samples) = t.raw.as_mut().ok_or(END)?;
+        let s = samples.nth(i - (count - samples.len())).ok_or(END)?;
         let extra = t.read(|e| ImageExtra::from_sample(s.decode_duration, e.samples.get(i)));
         *out = owned(Sample {
             bytes: s.bytes.to_vec(),

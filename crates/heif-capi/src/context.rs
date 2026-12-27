@@ -435,22 +435,42 @@ impl Context {
         } else {
             input
         };
+        let mut has_movie = false;
+        let mut fragmented = false;
+        let mut still = false;
+        for b in heif_core::Boxes::new(input.bytes()).map_while(Result::ok) {
+            match &b.kind {
+                b"moov" => has_movie = true,
+                b"moof" => fragmented = true,
+                b"meta" => still = true,
+                _ => {}
+            }
+        }
+        let parsed = if fragmented {
+            // trun counts accumulate across moofs. Check the combined index
+            // against the context budget before publishing even a still cover.
+            let limits = heif_core::SequenceLimits {
+                max_sequence_frames: self.limits.snapshot().max_sequence_frames,
+                max_index_bytes: self.limits.input_limit().max(1) as u64,
+            };
+            Some(
+                heif_core::SequenceMovie::parse_with_limits(input.bytes(), limits)
+                    .map_err(Failure::from)?,
+            )
+        } else if has_movie {
+            heif_core::SequenceMovie::parse(input.bytes()).ok()
+        } else {
+            None
+        };
         let (primary, ids, images) = match decode::inspect(input.bytes()) {
             Ok(info) => info,
             // A movie-only file needs no still primary. A broken picture
             // directory (e.g. a missing pitm) must retain its original error.
-            Err(_)
-                if !heif_core::Boxes::new(input.bytes())
-                    .flatten()
-                    .any(|b| &b.kind == b"meta")
-                    && heif_core::SequenceMovie::parse(input.bytes()).is_ok() =>
-            {
-                (
-                    Info::unfinished_grid(0, (0, 0), false),
-                    Vec::new(),
-                    Vec::new(),
-                )
-            }
+            Err(_) if !still && parsed.is_some() => (
+                Info::unfinished_grid(0, (0, 0), false),
+                Vec::new(),
+                Vec::new(),
+            ),
             Err(e) => return Err(e.into()),
         };
         // Publish the new document only after every fallible read succeeds.
@@ -458,7 +478,9 @@ impl Context {
         let settings = Arc::new(crate::container::Settings::default());
         {
             let mut movie = settings.movie();
-            movie.load(input.bytes())?;
+            if let Some(parsed) = parsed.as_ref() {
+                movie.load(parsed)?;
+            }
             movie._tables = tables;
         }
         self.pending = None;

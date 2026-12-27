@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    Error, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, descriptions, identity, index,
+    Error, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, descriptions, identity,
     table_required, ticks,
 };
 
@@ -37,7 +37,7 @@ pub(super) struct Header {
     pub(super) height: u32,
 }
 
-pub(super) fn header(data: &[u8]) -> Result<Header> {
+pub(super) fn header(data: &[u8], fragmented: bool) -> Result<Header> {
     let mut r = Reader(data);
     let (version, flags) = r.full(1, 7)?;
     r.take(if version == 1 { 16 } else { 8 })?;
@@ -52,7 +52,7 @@ pub(super) fn header(data: &[u8]) -> Result<Header> {
     let width = r.uint(4)? as u32;
     let height = r.uint(4)? as u32;
     r.end()?;
-    if length == 0 || (width | height) & 65535 != 0 {
+    if (length == 0 && !fragmented) || (width | height) & 65535 != 0 {
         return Err(Error::Invalid("track dimensions or duration"));
     }
     Ok(Header {
@@ -241,7 +241,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             return Err(Error::Invalid("visual track dimensions"));
         }
         let (timescale, duration, length) = (t.timescale, t.duration, t.track_duration);
-        let (trak, table) = (t.trak, t.table);
+        let table = t.table;
         t.local()?;
         let mut desc = descriptions::<E>(table_required(table, b"stsd")?, width, height)?;
         let codec = t.descriptions()[0].kind;
@@ -285,9 +285,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let mut samples = index(movie.file, &movie.media, table, desc.len())?;
-        let composition =
-            super::composition::parse(table, t.descriptions(), &mut samples, duration)?;
+        let (samples, composition) = movie.sample_index(t, 0)?;
         let initial = samples[0].description_index as usize - 1;
         desc[initial].entry.index_dependencies(table, samples.len());
         let mut switches = Vec::new();
@@ -313,15 +311,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                 super::edits::Presentation::plain(timescale, duration, &samples, &composition)?,
             )
         } else {
-            super::edits::playback(
-                trak,
-                length,
-                movie_timescale,
-                timescale,
-                duration,
-                &samples,
-                &composition,
-            )?
+            super::edits::playback(t, movie_timescale, &samples, &composition)?
         };
         *slot = Some(VisualTrack {
             id,

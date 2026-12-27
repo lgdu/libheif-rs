@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Packet-preserving MPEG-4 audio. Edits select presentation intervals, not
+//! Packet-preserving audio. Edits select presentation intervals, not
 //! byte ranges. Decoder preroll, description switches and tail padding stay
 //! on the original media clock, independent of the visual playback loop.
-use super::{
-    Chunk, Error, MAX_PACKET, Result, SequenceEditList, SequenceMuxer, Writer, mux, sample_tables,
-    timing_runs,
-};
+use super::{Error, MAX_PACKET, Result, SequenceEditList, SequenceMuxer, Writer, mux};
 use crate::sequence::{
-    Boxes, Reader, SequenceEdit, SequenceMovie, SequenceSample, SequenceTrack, edits, full,
-    optional, required, table_optional, table_required,
+    Boxes, Reader, SequenceEdit, SequenceMovie, SequenceSample, SequenceSamples, SequenceTrack,
+    edits, full, optional, table_optional, table_required,
 };
+
+mod description;
+mod tables;
+pub use description::AudioDescription;
+use tables::Layout;
 
 const NORMAL: u32 = 1 << 16;
 
@@ -62,7 +64,10 @@ impl SequenceMovie<'_> {
             }
             return Ok(Vec::new());
         };
-        let (list, total, repeat) = edits::read_list(edts, 0, t.duration)?;
+        let (list, total, repeat, open) = edits::read_list(edts, 0, t.duration, t.fragment_end)?;
+        if open && list.len() == 1 {
+            return Ok(Vec::new());
+        }
         if repeat != 0 {
             return Err(Error::Unsupported("audio edit loop"));
         }
@@ -109,12 +114,20 @@ fn rounded_end(t: &SequenceTrack<'_>, movie: u32, list: &[SequenceEdit]) -> bool
 
 // The physical access units stay in place, so roll recovery distances and
 // sample-group runs can be preserved verbatim after validating their indices.
-fn recovery(t: &SequenceTrack<'_>, count: usize) -> Result<Vec<u8>> {
-    let mut data = Writer(Vec::new());
+struct Recovery<'a> {
+    descriptions: &'a [u8],
+    runs: &'a [u8],
+}
+
+pub(super) fn validate_recovery(t: &SequenceTrack<'_>, count: usize) -> Result<()> {
+    recovery(t, count).map(drop)
+}
+
+fn recovery<'a>(t: &SequenceTrack<'a>, count: usize) -> Result<Option<Recovery<'a>>> {
     let desc = table_optional(t.table, b"sgpd")?;
     let map = table_optional(t.table, b"sbgp")?;
     match (desc, map) {
-        (None, None) => return Ok(data.0),
+        (None, None) => Ok(None),
         (Some(desc), Some(map)) => {
             let mut d = Reader(desc);
             let (version, _) = d.full(1, 0)?;
@@ -145,18 +158,84 @@ fn recovery(t: &SequenceTrack<'_>, count: usize) -> Result<Vec<u8>> {
             if left != 0 {
                 return Err(Error::Invalid("audio recovery coverage"));
             }
-            data.leaf(b"sgpd", desc);
-            data.leaf(b"sbgp", map);
+            Ok(Some(Recovery {
+                descriptions: desc,
+                runs: map,
+            }))
         }
-        _ => return Err(Error::Unsupported("incomplete audio recovery group")),
+        _ => Err(Error::Unsupported("incomplete audio recovery group")),
     }
-    Ok(data.0)
+}
+
+/// One audio access unit in decode order. The duration is in media ticks,
+/// before any edits. Each sample selects a one-based description index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioSample<'a> {
+    pub bytes: &'a [u8],
+    pub duration: u32,
+    pub description_index: u32,
+    pub is_sync: bool,
+}
+
+impl<'a> AudioSample<'a> {
+    /// An independently decodable packet using the first description.
+    pub const fn new(bytes: &'a [u8], duration: u32) -> Self {
+        Self {
+            bytes,
+            duration,
+            description_index: 1,
+            is_sync: true,
+        }
+    }
+}
+
+impl<'a> From<SequenceSample<'a>> for AudioSample<'a> {
+    fn from(sample: SequenceSample<'a>) -> Self {
+        Self {
+            bytes: sample.bytes,
+            duration: sample.decode_duration,
+            description_index: sample.description_index,
+            is_sync: sample.is_sync,
+        }
+    }
+}
+
+// Keep borrowed caller packets and parsed sample indexes in their original
+// representation. Both use the same chunk/timing writer without a second
+// full-length conversion buffer.
+enum Packets<'a> {
+    Source(Box<SequenceSamples<'a>>),
+    Input(&'a [AudioSample<'a>]),
+}
+
+impl<'a> Packets<'a> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Source(p) => p.len(),
+            Self::Input(p) => p.len(),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = AudioSample<'a>> {
+        let mut walk = match self {
+            Self::Source(p) => p.replay(),
+            Self::Input(_) => None,
+        };
+        (0..self.len()).map(move |i| match self {
+            Self::Source(p) => match &mut walk {
+                Some(cursor) => cursor.next().expect("validated table").into(),
+                None => p.indexed().expect("indexed track")[i].into(),
+            },
+            Self::Input(p) => p[i],
+        })
+    }
 }
 
 pub(crate) struct AudioPlan<'a> {
     stsd: &'a [u8],
-    samples: Vec<SequenceSample<'a>>,
-    groups: Vec<u8>,
+    samples: Packets<'a>,
+    layout: Layout,
+    groups: Option<Recovery<'a>>,
     timescale: u32,
     duration: u64,
     length: u64,
@@ -180,34 +259,11 @@ impl<'a> AudioPlan<'a> {
             return Err(Error::Unsupported("disabled or linked audio track"));
         }
         let stsd = table_required(t.table, b"stsd")?;
-        if stsd.len() > MAX_PACKET {
-            return Err(Error::Limit);
-        }
-        // Directory parsing already checked the entry count and local references.
-        for b in Boxes::new(&stsd[8..]) {
-            let b = b?;
-            let entry = b.payload;
-            if &b.kind != b"mp4a"
-                || entry.len() < 28
-                || entry[8..10] != [0, 0]
-                || entry[16..18] == [0, 0]
-                || entry[24..28] == [0; 4]
-                || full(required(&entry[28..], b"esds")?)?.0.is_empty()
-            {
-                return Err(Error::Unsupported("mp4a description"));
-            }
-        }
-        let samples = movie.samples(id)?;
+        let descriptions = movie.audio_descriptions(id)?;
+        let samples = movie.sample_iter(id)?;
         let groups = recovery(t, samples.len())?;
-        let mut bytes = 0usize;
-        let mut previous = None;
-        for sample in &samples {
-            if previous.is_some_and(|i| i != sample.description_index) && !sample.is_sync {
-                return Err(Error::Invalid("dependent audio description switch"));
-            }
-            previous = Some(sample.description_index);
-            bytes = bytes.checked_add(sample.bytes.len()).ok_or(Error::Limit)?;
-        }
+        let samples = Packets::Source(Box::new(samples));
+        let (bytes, _, layout) = validate_packets(&samples, &descriptions, t.timescale)?;
         let (mut list, clock) = movie.audio_program(id)?;
         for e in &mut list {
             e.duration = rescale(e.duration, clock, scale)?;
@@ -233,6 +289,7 @@ impl<'a> AudioPlan<'a> {
         Ok(Self {
             stsd,
             samples,
+            layout,
             groups,
             timescale: t.timescale,
             duration: t.duration,
@@ -305,8 +362,14 @@ impl<'a> AudioPlan<'a> {
         if let Some(list) = &self.edits {
             list.write(&mut header, 0, false)?;
         }
-        let bound =
-            512 + self.stsd.len() + header.0.len() + self.groups.len() + 32 * self.samples.len();
+        let bound = 512
+            + self.stsd.len()
+            + header.0.len()
+            + self
+                .groups
+                .as_ref()
+                .map_or(0, |g| 16 + g.descriptions.len() + g.runs.len())
+            + self.layout.table_bytes(self.samples.len());
         if start
             .checked_add(self.bytes)
             .and_then(|v| v.checked_add(bound))
@@ -314,34 +377,18 @@ impl<'a> AudioPlan<'a> {
         {
             return Err(Error::Limit);
         }
-        let mut chunks = Vec::with_capacity(self.samples.len());
-        let mut durations = Vec::with_capacity(self.samples.len());
-        let mut indices = Vec::with_capacity(self.samples.len());
-        let mut pos = start;
-        for s in &self.samples {
-            chunks.push(Chunk {
-                start: pos as u32,
-                len: s.bytes.len() as u32,
-                sync: s.is_sync,
-                display: chunks.len() as u32,
-            });
-            durations.push(s.decode_duration);
-            indices.push(s.description_index);
-            pos += s.bytes.len();
-        }
         let mut media = Writer(Vec::new());
         media.0.try_reserve_exact(bound).map_err(|_| Error::Limit)?;
         let close = mux::media_header(&mut media, b"soun", self.timescale, self.duration);
         media.leaf(b"stsd", self.stsd);
-        timing_runs(&mut media, b"stts", 0, &durations);
-        let stco = sample_tables(&mut media, &chunks, &indices);
-        media.0.extend_from_slice(&self.groups);
+        data.0.try_reserve(self.bytes).map_err(|_| Error::Limit)?;
+        let stco = self.layout.write(&mut media, data, &self.samples);
+        if let Some(groups) = self.groups {
+            media.leaf(b"sgpd", groups.descriptions);
+            media.leaf(b"sbgp", groups.runs);
+        }
         for end in close {
             media.end(end);
-        }
-        data.0.try_reserve(self.bytes).map_err(|_| Error::Limit)?;
-        for s in self.samples {
-            data.0.extend_from_slice(s.bytes);
         }
         mux.tracks.push(mux::Track {
             close,
@@ -358,10 +405,92 @@ impl<'a> AudioPlan<'a> {
     }
 }
 
+fn validate_packets(
+    packets: &Packets<'_>,
+    entries: &[AudioDescription<'_>],
+    timescale: u32,
+) -> Result<(usize, u64, Layout)> {
+    if packets.len() > super::MAX_SAMPLES {
+        return Err(Error::Limit);
+    }
+    if packets.len() == 0 || timescale == 0 {
+        return Err(Error::Invalid("audio track timing"));
+    }
+    let mut previous: Option<AudioSample<'_>> = None;
+    let mut layout = Layout::default();
+    let mut bytes = 0usize;
+    let mut duration = 0u64;
+    for s in packets.iter() {
+        if s.bytes.len() > MAX_PACKET {
+            return Err(Error::Limit);
+        }
+        if s.duration == 0 || s.bytes.is_empty() {
+            return Err(Error::Invalid("empty audio packet or duration"));
+        }
+        let entry = s
+            .description_index
+            .checked_sub(1)
+            .and_then(|i| entries.get(i as usize))
+            .ok_or(Error::Invalid("audio description index"))?;
+        if previous.is_none_or(|last| last.description_index != s.description_index) && !s.is_sync {
+            return Err(Error::Invalid("dependent audio description switch"));
+        }
+        layout.observe(previous, s);
+        previous = Some(s);
+        entry.check_packet(timescale, s.duration, s.bytes.len())?;
+        bytes = bytes.checked_add(s.bytes.len()).ok_or(Error::Limit)?;
+        duration += u64::from(s.duration);
+    }
+    Ok((bytes, duration, layout))
+}
+
 impl SequenceMuxer {
-    /// Copy a self-contained `soun/mp4a` track once, with its
-    /// original media clock, descriptions, roll recovery and normal-rate edits. Requires an existing
-    /// visual group. Playback repetitions of other tracks do not loop audio.
+    /// Append a local `soun` track. Pass one or more audio descriptions
+    /// and packets, in decode order, starting each description run at a
+    /// sync packet. Use after a visual group, or start an audio-only movie
+    /// with [Self::metadata_only]. No transcoding or resampling is performed.
+    pub fn add_audio_track(
+        &mut self,
+        timescale: u32,
+        descriptions: &[AudioDescription<'_>],
+        samples: &[AudioSample<'_>],
+    ) -> Result<u32> {
+        self.add_audio_track_with_edits(timescale, descriptions, samples, &[])
+    }
+
+    /// Write a local audio track with optional normal-speed trims and gaps.
+    /// Edit durations use the movie clock. Start offsets use the audio
+    /// clock and may include encoder delay. Empty edits play all packets.
+    pub fn add_audio_track_with_edits(
+        &mut self,
+        timescale: u32,
+        descriptions: &[AudioDescription<'_>],
+        samples: &[AudioSample<'_>],
+        edits: &[SequenceEdit],
+    ) -> Result<u32> {
+        let stsd = description::encode(descriptions)?;
+        let samples = Packets::Input(samples);
+        let (bytes, duration, layout) = validate_packets(&samples, descriptions, timescale)?;
+        let mut audio = AudioPlan {
+            stsd: &stsd,
+            samples,
+            layout,
+            groups: None,
+            timescale,
+            duration,
+            length: self.movie_ticks(duration, timescale)?,
+            edits: None,
+            bytes,
+        };
+        if !edits.is_empty() {
+            audio.set_edits(self.scale, edits)?;
+        }
+        audio.append(self)
+    }
+
+    /// Copy a self-contained version-zero audio track once, with its
+    /// original clock, descriptions, roll recovery and normal-rate edits.
+    /// Playback repetitions of other tracks do not loop audio.
     pub fn copy_audio_track(&mut self, movie: &SequenceMovie<'_>, id: u32) -> Result<u32> {
         AudioPlan::new(movie, id, self.scale)?.append(self)
     }

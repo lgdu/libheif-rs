@@ -91,6 +91,7 @@ impl<'a> Iterator for Boxes<'a> {
 
 impl std::iter::FusedIterator for Boxes<'_> {}
 
+#[derive(Clone)]
 pub(crate) struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {

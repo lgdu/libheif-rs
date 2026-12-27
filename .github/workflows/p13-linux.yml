@@ -53,6 +53,11 @@ jobs:
         run: bash benchmarks/c-api/native.sh clients
       - name: Check the uncompressed codec and original AV1 plugins
         run: bash benchmarks/c-api/native.sh optional
+      - name: Check fragmented sequences, audio and long sample cursors
+        run: |
+          set -o pipefail
+          cargo test --locked -p heif-core --test fragment_read --test fragment_write --test audio --test sample_cursor \
+            | tee target/c-api/p141-tests.txt
       - name: Check main images, animation frames and encoding quality
         if: inputs.public_samples
         env:
@@ -89,6 +94,7 @@ jobs:
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
             target/c-api/capi.txt
+            target/c-api/p141-tests.txt
             target/c-api/p13-*.csv
             target/c-api/p134-*.csv
             target/c-api/p135-*.csv

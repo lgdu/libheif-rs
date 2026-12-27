@@ -119,6 +119,36 @@ pub(super) fn parse(
         return Ok(Composition::default());
     };
 
+    let Offsets {
+        times,
+        min,
+        max,
+        hidden,
+    } = offsets(ctts, entries, samples, duration)?;
+    let map = resolve(samples, duration, &times, hidden)?;
+    if let Some(data) = cslg {
+        validate_bounds(data, min, max, map.origin, duration)?;
+    }
+    Ok(map)
+}
+
+pub(super) struct Offsets {
+    pub times: Vec<i64>,
+    min: i64,
+    max: i64,
+    pub hidden: usize,
+}
+
+// A hybrid movie may reorder a picture from its initial sample table
+// across the first fragment. Defer sorting until all times are known.
+pub(super) fn offsets(
+    ctts: &[u8],
+    entries: &[super::SequenceEntry<'_>],
+    samples: &[SequenceSample<'_>],
+    duration: u64,
+) -> Result<Offsets> {
+    let last = samples.last().ok_or(Error::Invalid("empty sample table"))?;
+    let decode_end = last.dts + u64::from(last.decode_duration);
     let mut r = Reader(ctts);
     let (version, _) = r.full(1, 0)?;
     let runs = r.uint(4)?;
@@ -169,6 +199,27 @@ pub(super) fn parse(
         return Err(Error::Invalid("composition count or duration"));
     }
 
+    Ok(Offsets {
+        times,
+        min,
+        max,
+        hidden,
+    })
+}
+
+// Both ctts and fragmented trun offsets feed the same presentation index.
+// The caller bounds decode times, verifies media duration and marks hidden
+// HEVC samples with i64::MIN before passing the physical times here.
+pub(super) fn resolve(
+    samples: &mut [SequenceSample<'_>],
+    duration: u64,
+    times: &[i64],
+    hidden: usize,
+) -> Result<Composition> {
+    let count = samples.len();
+    if times.len() != count || hidden >= count {
+        return Err(Error::Invalid("composition count or duration"));
+    }
     let mut map = Composition::default();
     for v in [&mut map.order, &mut map.inverse, &mut map.limits] {
         v.try_reserve_exact(count).map_err(|_| Error::Limit)?;
@@ -193,9 +244,6 @@ pub(super) fn parse(
     }
     map.inverse.resize(count, 0);
     map.origin = times[map.order[map.preroll]];
-    if let Some(data) = cslg {
-        validate_bounds(data, min, max, map.origin, duration)?;
-    }
     let mut limit = 0;
     let mut display = 0;
     for (rank, &i) in map.order.iter().enumerate() {

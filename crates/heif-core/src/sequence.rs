@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Non-fragmented AVIF and HEIC timelines. Only opt-in legacy Alpha binding needs the still-image meta box.
+//! Self-contained AVIF and HEIC timelines. Only opt-in legacy Alpha binding needs the still-image meta box.
 use crate::boxes::{ItemError as Error, Reader, Result};
 use crate::{Boxes, FileType, Nclx};
 use std::ops::Range;
 
 mod annotations;
+mod cursor;
 pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
+pub use cursor::SequenceSamples;
+use cursor::index_with_chunks;
 mod calibration;
 pub use calibration::{
     DepthCalibrationSample, DepthCalibrationTimeline, TIMED_DEPTH_CALIBRATION_URI,
@@ -37,8 +40,8 @@ pub use movie::{
 };
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{
-    CttsVersion, MetadataSample, SequenceConfig, SequenceDescriptions, SequenceEditList,
-    SequenceMuxer, SequenceWriter, VisualHandler,
+    AudioDescription, AudioSample, CttsVersion, MetadataSample, SequenceConfig,
+    SequenceDescriptions, SequenceEditList, SequenceMuxer, SequenceWriter, VisualHandler,
 };
 
 /// Playback settings for the compatibility constructors. Track zero
@@ -209,7 +212,7 @@ impl<'a> AvifTrack<'a> {
     }
 
     /// Select a track by its ID. Zero selects the first main visual track.
-    /// Also accepts non-fragmented MP4 with self-contained av01 samples.
+    /// Also accepts MP4 with self-contained av01 samples.
     pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
         tracks::select(&SequenceMovie::parse(file)?, Some(id))
     }
@@ -407,6 +410,11 @@ fn lookup<'a>(data: &'a [u8], kind: &[u8; 4], table: bool) -> Result<Option<&'a 
             b"ctts" | b"cslg" if !table => {
                 return Err(Error::Unsupported("misplaced composition box"));
             }
+            b"mvex" if matches!(kind, b"mvhd" | b"mvex") => {
+                if kind == b"mvex" {
+                    set(&mut found, b.payload)?;
+                }
+            }
             b"mvex" | b"stz2" | b"sinf" | b"senc" | b"clap" | b"irot" | b"imir" => {
                 return Err(Error::Unsupported("sequence transformation or dependency"));
             }
@@ -453,13 +461,13 @@ fn identity(r: &mut Reader<'_>) -> Result<()> {
     Ok(())
 }
 
-fn clock(data: &[u8], movie: bool) -> Result<(u32, u64)> {
+fn clock(data: &[u8], movie: bool, fragmented: bool) -> Result<(u32, u64)> {
     let mut r = Reader(data);
     let (version, _) = r.full(1, 0)?;
     r.take(if version == 1 { 16 } else { 8 })?;
     let scale = r.uint(4)? as u32;
     let duration = tracks::length(&mut r, version)?;
-    if scale == 0 || duration == 0 {
+    if scale == 0 || (duration == 0 && !fragmented) {
         return Err(Error::Invalid("sequence clock"));
     }
     if movie {
@@ -610,154 +618,6 @@ fn index<'a>(
     descriptions: usize,
 ) -> Result<Vec<SequenceSample<'a>>> {
     index_with_chunks(file, media, table, descriptions, |_| {})
-}
-
-fn index_with_chunks<'a>(
-    file: &'a [u8],
-    media: &[Range<usize>],
-    table: &[u8],
-    descriptions: usize,
-    mut chunk: impl FnMut(usize),
-) -> Result<Vec<SequenceSample<'a>>> {
-    let mut sizes = full(table_required(table, b"stsz")?)?;
-    let fixed = sizes.uint(4)?;
-    let count = sizes.uint(4)?;
-    if count > MAX_SAMPLES || count > file.len() {
-        return Err(Error::Limit);
-    }
-    if count == 0 || sizes.0.len() != if fixed == 0 { count * 4 } else { 0 } {
-        return Err(Error::Invalid("sample sizes"));
-    }
-    let (offsets, size) = match (
-        table_optional(table, b"stco")?,
-        table_optional(table, b"co64")?,
-    ) {
-        (Some(data), None) => (data, 4),
-        (None, Some(data)) => (data, 8),
-        _ => return Err(Error::Invalid("chunk offset table")),
-    };
-    let mut offsets = entries(offsets, size)?;
-    let chunks = offsets.0.len() / size;
-    let mut runs = entries(table_required(table, b"stsc")?, 12)?;
-    if chunks == 0 || chunks > count || runs.uint(4)? != 1 {
-        return Err(Error::Invalid("first chunk"));
-    }
-    let sync = table_optional(table, b"stss")?;
-    let mut samples = Vec::new();
-    samples.try_reserve_exact(count).map_err(|_| Error::Limit)?;
-    let mut first = 1;
-    let mut previous_end = 0;
-    let mut out_of_order = false;
-    while first <= chunks {
-        let per_chunk = runs.uint(4)?;
-        let description = runs.uint(4)?;
-        let next = if runs.0.is_empty() {
-            chunks + 1
-        } else {
-            runs.uint(4)?
-        };
-        // libheif uses upper_bound(first_chunk). Ties therefore describe
-        // an empty run, with the last entry effective for that chunk.
-        if next == first {
-            continue;
-        }
-        if !(1..=descriptions).contains(&description)
-            || per_chunk == 0
-            || next < first
-            || next > chunks + 1
-            || per_chunk > (count - samples.len()) / (next - first)
-        {
-            return Err(Error::Invalid("sample to chunk mapping"));
-        }
-        for _ in first..next {
-            chunk(samples.len());
-            let mut start = offsets.uint(size)?;
-            out_of_order |= start < previous_end;
-            let pos = media.partition_point(|m| m.end <= start);
-            let mdat = media
-                .get(pos)
-                .filter(|m| m.contains(&start))
-                .ok_or(Error::Invalid("chunk outside mdat"))?;
-            for _ in 0..per_chunk {
-                let len = if fixed == 0 { sizes.uint(4)? } else { fixed };
-                if len > MAX_PACKET {
-                    return Err(Error::Limit);
-                }
-                if len == 0 || len > mdat.end - start {
-                    return Err(Error::Invalid("sample extent"));
-                }
-                samples.push(SequenceSample {
-                    bytes: &file[start..start + len],
-                    dts: 0,
-                    decode_duration: 0,
-                    pts: 0,
-                    duration: 0,
-                    is_sync: sync.is_none(),
-                    description_index: description as u32,
-                });
-                start += len;
-            }
-            previous_end = start;
-        }
-        first = next;
-    }
-    runs.end()?;
-    if samples.len() != count {
-        return Err(Error::Invalid("sample count"));
-    }
-    if out_of_order {
-        // A later chunk can point back into an earlier mdat. Compare the
-        // actual byte ranges without reordering the decode timeline. All
-        // slices refer to this same file, with nonzero lengths checked above.
-        // Monotone files need no additional table or sort.
-        let mut order = Vec::new();
-        order.try_reserve_exact(count).map_err(|_| Error::Limit)?;
-        order.extend(0..count);
-        order.sort_unstable_by_key(|&i| samples[i].bytes.as_ptr());
-        for pair in order.windows(2) {
-            if samples[pair[0]].bytes.as_ptr_range().end > samples[pair[1]].bytes.as_ptr() {
-                return Err(Error::Invalid("overlapping chunks"));
-            }
-        }
-    }
-    if let Some(sync) = sync {
-        let mut numbers = entries(sync, 4)?;
-        let mut last = 0;
-        while !numbers.0.is_empty() {
-            let n = numbers.uint(4)?;
-            if n <= last || n > count {
-                return Err(Error::Invalid("sync sample index"));
-            }
-            samples[n - 1].is_sync = true;
-            last = n;
-        }
-        if !samples[0].is_sync {
-            return Err(Error::Unsupported("non-sync start"));
-        }
-    }
-    let mut times = entries(table_required(table, b"stts")?, 8)?;
-    let mut remaining = &mut samples[..];
-    let mut dts = 0u64;
-    while !times.0.is_empty() {
-        let n = times.uint(4)?;
-        let delta = times.uint(4)? as u32;
-        if n == 0 || delta == 0 || n > remaining.len() {
-            return Err(Error::Invalid("time to sample"));
-        }
-        let (run, rest) = remaining.split_at_mut(n);
-        for sample in run {
-            sample.dts = dts;
-            sample.decode_duration = delta;
-            sample.pts = dts;
-            sample.duration = delta;
-            dts += u64::from(delta); // At most MAX_SAMPLES × u32::MAX.
-        }
-        remaining = rest;
-    }
-    if !remaining.is_empty() {
-        return Err(Error::Invalid("media duration or sample count"));
-    }
-    Ok(samples)
 }
 
 #[cfg(test)]

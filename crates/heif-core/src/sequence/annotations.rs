@@ -102,9 +102,9 @@ impl super::SequenceTrack<'_> {
 }
 
 impl SequenceMovie<'_> {
-    /// Resolve track-level information independently of the image decoder.
-    /// Validates every nonempty auxiliary range against a local mdat.
-    pub fn track_metadata(&self, id: u32) -> Result<TrackMetadata> {
+    /// Read content identification and clocks without allocating a metadata
+    /// record for every physical sample. The two sample vectors remain empty.
+    pub fn track_header_metadata(&self, id: u32) -> Result<TrackMetadata> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
         let content_id = optional(t.trak, b"meta")?
@@ -128,12 +128,33 @@ impl SequenceMovie<'_> {
                     .transpose()?,
             );
         }
-        let mut chunks = Vec::new();
-        let n = index_with_chunks(self.file, &self.media, t.table, clocks.len(), |start| {
-            chunks.push(start)
-        })?
-        .len();
+        Ok(TrackMetadata {
+            content_id,
+            clocks,
+            ..Default::default()
+        })
+    }
+
+    /// Resolve track-level information independently of the image decoder.
+    /// Validates every nonempty auxiliary range against a local mdat.
+    pub fn track_metadata(&self, id: u32) -> Result<TrackMetadata> {
+        let TrackMetadata {
+            content_id, clocks, ..
+        } = self.track_header_metadata(id)?;
+        let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         let pairs = streams(t.table)?;
+        let mut chunks = Vec::new();
+        let n = if pairs.is_empty() {
+            self.sample_iter(id)?.len()
+        } else {
+            if self.is_fragmented() {
+                return Err(Error::Unsupported("fragment auxiliary offsets"));
+            }
+            index_with_chunks(self.file, &self.media, t.table, clocks.len(), |start| {
+                chunks.push(start)
+            })?
+            .len()
+        };
         if pairs.len() * n > MAX_CELLS {
             return Err(Error::Limit);
         }

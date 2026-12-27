@@ -1,0 +1,9 @@
+ffmpeg,codec,mode,reference,rate,channels,packets,priming_ticks,ffprobe_duration_ts,decoded_pcm_frames,pcm_bytes,pcm_sha256,packet_data_and_timing,pcm_bytes_match
+7.1.5-0+deb13u1,pcm_s16le,write,raw,48000,1,5,0,9600,9600,19200,d6c88ada41db1bba8d0ea1e95eed861bb5cfc241a2edc026c17555922b1d05f9,match,match
+7.1.5-0+deb13u1,pcm_s16le,fragment,raw,48000,1,5,0,9600,9600,19200,d6c88ada41db1bba8d0ea1e95eed861bb5cfc241a2edc026c17555922b1d05f9,match,match
+7.1.5-0+deb13u1,aac,write,ffmpeg-flat,48000,1,11,1024,9600,10240,20480,c019ffab57a0f515bb108ce5109e4bc2ec97b1f8b4f31c8dff799c39bb21ab60,match,match
+7.1.5-0+deb13u1,aac,copy,ffmpeg-flat,48000,1,11,1024,9600,10240,20480,c019ffab57a0f515bb108ce5109e4bc2ec97b1f8b4f31c8dff799c39bb21ab60,match,match
+7.1.5-0+deb13u1,aac,fragment,ffmpeg-fragment,48000,1,11,1024,10624,10240,20480,c019ffab57a0f515bb108ce5109e4bc2ec97b1f8b4f31c8dff799c39bb21ab60,match,match
+7.1.5-0+deb13u1,opus,write,ffmpeg-flat,48000,1,11,312,9600,10248,20496,8b1d11bfa90570ceb6888a2362b033c843ab45774d9a5fbdb73f32056692f0eb,match,match
+7.1.5-0+deb13u1,opus,copy,ffmpeg-flat,48000,1,11,312,9600,10248,20496,8b1d11bfa90570ceb6888a2362b033c843ab45774d9a5fbdb73f32056692f0eb,match,match
+7.1.5-0+deb13u1,opus,fragment,ffmpeg-fragment,48000,1,11,312,9912,10248,20496,8b1d11bfa90570ceb6888a2362b033c843ab45774d9a5fbdb73f32056692f0eb,match,match
