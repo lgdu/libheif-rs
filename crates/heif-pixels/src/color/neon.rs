@@ -2,15 +2,23 @@
 //! NEON RGB24 conversion for 8/10/12-bit YCbCr rows.
 use std::arch::aarch64::*;
 
-// Full-range 4:2:0. One chroma sample supplies the offsets of two pixels.
+// Full-range I420. Compute chroma offsets once per 2×2 block when
+// expanding staged Grid pairs. The ordinary row writer shares the kernel.
+#[inline]
 #[target_feature(enable = "neon")]
-pub(super) unsafe fn row(dst: &mut Vec<u8>, y: &[u8], u: &[u8], v: &[u8], coeff: [i32; 4]) {
-    let n = y.len() & !15;
+unsafe fn blocks<const ROWS: usize>(
+    rows: [(&[u8], *mut u8); ROWS],
+    n: usize,
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+) {
+    debug_assert!(n % 16 == 0);
     assert!(u.len() >= n / 2 && v.len() >= n / 2);
-    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
+    assert!(rows.iter().all(|(y, _)| y.len() >= n));
     let [r, gu, gv, b] = coeff.map(|c| c as i16);
-    // SAFETY: the caller checked NEON. Each iteration reads 16 Y samples
-    // and eight Cb and Cr samples, then writes 48 initialized bytes.
+    // SAFETY: each caller supplies 3*n writable bytes per output row.
+    // The checks above cover all 16 luma and eight chroma loads.
     unsafe {
         for x in (0..n).step_by(16) {
             let chroma = |p: &[u8]| {
@@ -27,17 +35,59 @@ pub(super) unsafe fn row(dst: &mut Vec<u8>, y: &[u8], u: &[u8], v: &[u8], coeff:
                 green(vget_low_s16(cb), vget_low_s16(cr)),
                 green(vget_high_s16(cb), vget_high_s16(cr)),
             );
-            let l = vld1q_u8(y.as_ptr().add(x));
-            let lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(l)));
-            let hi = vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(l)));
-            let add = |offset| {
-                vcombine_u8(
-                    vqmovun_s16(vaddq_s16(lo, vzip1q_s16(offset, offset))),
-                    vqmovun_s16(vaddq_s16(hi, vzip2q_s16(offset, offset))),
-                )
-            };
-            vst3q_u8(out.add(3 * x), uint8x16x3_t(add(dr), add(dg), add(db)));
+            for &(y, out) in &rows {
+                let l = vld1q_u8(y.as_ptr().add(x));
+                let lo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(l)));
+                let hi = vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(l)));
+                let add = |offset| {
+                    vcombine_u8(
+                        vqmovun_s16(vaddq_s16(lo, vzip1q_s16(offset, offset))),
+                        vqmovun_s16(vaddq_s16(hi, vzip2q_s16(offset, offset))),
+                    )
+                };
+                vst3q_u8(out.add(3 * x), uint8x16x3_t(add(dr), add(dg), add(db)));
+            }
         }
+    }
+}
+
+#[target_feature(enable = "neon")]
+pub(super) unsafe fn tile_pair(
+    dst: &mut [u8],
+    first: &[u8],
+    second: &[u8],
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+) {
+    let w = first.len();
+    let n = w & !15;
+    assert_eq!(second.len(), w);
+    let (top, bottom) = dst.split_at_mut(3 * w);
+    let bottom = &mut bottom[..3 * w];
+    // SAFETY: both output slices are disjoint, valid for 3*w bytes each,
+    // and n is the largest multiple of 16 not greater than w.
+    unsafe {
+        blocks(
+            [(first, top.as_mut_ptr()), (second, bottom.as_mut_ptr())],
+            n,
+            u,
+            v,
+            coeff,
+        );
+    }
+    for (y, out) in [(first, top), (second, bottom)] {
+        super::full_row::<0>(&mut out[3 * n..], &y[n..], &u[n / 2..], &v[n / 2..], coeff);
+    }
+}
+
+#[target_feature(enable = "neon")]
+pub(super) unsafe fn row(dst: &mut Vec<u8>, y: &[u8], u: &[u8], v: &[u8], coeff: [i32; 4]) {
+    let n = y.len() & !15;
+    let out = dst.spare_capacity_mut()[..3 * n].as_mut_ptr().cast::<u8>();
+    // SAFETY: the checked spare capacity covers all 3*n initialized bytes.
+    unsafe {
+        blocks([(y, out)], n, u, v, coeff);
         dst.set_len(dst.len() + 3 * n);
     }
     super::full_row::<0>(
@@ -147,6 +197,66 @@ mod tests {
         fn row(&self, plane: usize, row: usize) -> &[u8] {
             assert_eq!(row, 0);
             self.0[plane]
+        }
+    }
+
+    #[test]
+    fn neon_grid_pair_matches_scalar_with_unaligned_tails() {
+        if !std::arch::is_aarch64_feature_detected!("neon") {
+            return;
+        }
+        struct Pair([Vec<u8>; 4]);
+        impl Planes for Pair {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                &self.0[if plane == 0 { row } else { plane + 1 }][1..]
+            }
+        }
+        for width in (1usize..=33).chain([1018, 4096]) {
+            let samples =
+                |len: usize, seed: usize| (0..=len).map(|i| (i * seed + i / 19) as u8).collect();
+            let p = Pair([
+                samples(width, 71),
+                samples(width, 149),
+                samples(width.div_ceil(2), 33),
+                samples(width.div_ceil(2), 213),
+            ]);
+            for matrix in [1, 2, 4, 5, 6, 7, 9] {
+                let color = Nclx {
+                    primaries: 1,
+                    transfer: 13,
+                    matrix,
+                    full_range: true,
+                };
+                let view = crate::PlaneView::new(&p, width as u32, 2, color, Format::I420);
+                let coeff = coefficients(matrix)
+                    .unwrap()
+                    .map(|c| (c * 256.).round() as i32);
+                let stride = width * 3;
+                let mut expected = vec![0xab; stride * 2 + 2];
+                let mut actual = expected.clone();
+                for i in 0..2 {
+                    full_row::<0>(
+                        &mut expected[1 + i * stride..1 + (i + 1) * stride],
+                        p.row(0, i),
+                        p.row(1, 0),
+                        p.row(2, 0),
+                        coeff,
+                    );
+                }
+                assert!(view.try_write_rgb8_tile(&mut actual[1..], stride).unwrap());
+                assert_eq!(actual, expected);
+                assert!(view.try_write_rgb8_tile(&mut actual[3..], stride).is_err());
+                let limited = view.with_container_color(Some(Nclx {
+                    full_range: false,
+                    ..color
+                }));
+                assert!(
+                    !limited
+                        .try_write_rgb8_tile(&mut actual[1..], stride)
+                        .unwrap()
+                );
+                assert_eq!(actual, expected);
+            }
         }
     }
 

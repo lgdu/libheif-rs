@@ -277,6 +277,39 @@ impl crate::PlaneView<'_> {
     }
 }
 
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+impl crate::PlaneView<'_> {
+    /// Expand an unrotated pair of staged I420 rows directly into RGB24.
+    #[doc(hidden)]
+    pub fn try_write_rgb8_tile(&self, dst: &mut [u8], stride: usize) -> Result<bool, PixelError> {
+        let profile = self.source_color();
+        if self.format() != Format::I420
+            || !profile.full_range
+            || self.height() != 2
+            || stride != 3 * self.width() as usize
+            || !std::arch::is_aarch64_feature_detected!("neon")
+        {
+            return Ok(false);
+        }
+        let output = dst.get_mut(..2 * stride).ok_or(PixelError::Layout)?;
+        let fixed = coefficients(profile.matrix)?.map(|c| (c * 256.).round() as i32);
+        let plane = |i, r| self.row(i, r).ok_or(PixelError::Layout);
+        // SAFETY: NEON and contiguous output length checked above. PlaneView
+        // validates the visible widths of both luma rows and shared chroma.
+        unsafe {
+            neon::tile_pair(
+                output,
+                plane(0, 0)?,
+                plane(0, 1)?,
+                plane(1, 0)?,
+                plane(2, 0)?,
+                fixed,
+            );
+        }
+        Ok(true)
+    }
+}
+
 pub(super) fn rgb(
     planes: &impl Planes,
     w: usize,

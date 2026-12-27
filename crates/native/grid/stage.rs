@@ -97,7 +97,10 @@ fn expand_part(bytes: &mut [u8], width: usize, color: Nclx) -> Result<()> {
             // Expanding backwards means every destination except the first
             // pair lies beyond its source. The generic renderer handles the
             // overlapping pair and any unsupported SIMD or colour layout.
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(any(
+                target_arch = "x86_64",
+                all(target_arch = "aarch64", target_endian = "little")
+            ))]
             if i > 0 {
                 let (src, dst) = band.split_at_mut(2 * offset);
                 let pair = Pair(&src[offset..offset + stride], width);
