@@ -36,7 +36,7 @@ run() {
         return 1
     }
 }
-LD_LIBRARY_PATH="$prefix/lib$base_libs" run workspace "${all[@]}"
+LD_LIBRARY_PATH="$prefix/lib$base_libs" run workspace "${all[@]}" --no-fail-fast || incomplete=yes
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run pinned "${all[@]}" -- --ignored libheif
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run fixtures "${all[@]}" -- --ignored upstream_unc upstream_p1110 local_file_types
 run parameters "${all[@]}" -- --ignored upstream_p1111 export_apple_fixtures wasm_bridge --test-threads=1
@@ -49,4 +49,5 @@ for codec in heic avif; do
 done
 run "$simd" cargo test --release -p heif-heic -p heif-avif --lib --features bench \
     --locked --offline -- --ignored matrix_stages
+[[ -z ${incomplete:-} ]] || { echo "Regular tests failed" >&2; exit 1; }
 python3 tools/compatibility/conditional.py "$work" "$simd"

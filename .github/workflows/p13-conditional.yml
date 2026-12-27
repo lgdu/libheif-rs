@@ -117,6 +117,17 @@ jobs:
           key: trixie-arm64-oracles-${{ hashFiles('tools/compatibility/arm-*.sh', 'tools/compatibility/openjph_reference.py', 'benchmarks/sequence/*.*', 'benchmarks/libheif/build.sh') }}
       - name: Check regular and conditional tests by crate, harness and name
         run: bash tools/compatibility/arm-conditional.sh test
+      - name: Isolate VVC dispatch differences after a failed comparison
+        if: failure()
+        run: |
+          if grep -q 'vvenc_.*FAILED' target/conditional/run.*/workspace.log; then
+            deps=$PWD/target/conditional-deps
+            for dir in "$deps"/{vvdec,vvenc,uvg266}/deps; do
+              export LD_LIBRARY_PATH="$dir/lib:${LD_LIBRARY_PATH:-}"
+              export PKG_CONFIG_PATH="$dir/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+            done
+            bash tools/compatibility/vvc-control.sh
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         if: always()
         with:
