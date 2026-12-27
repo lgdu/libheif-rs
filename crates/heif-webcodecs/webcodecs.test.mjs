@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { createHeicReader, decodeSegments } from "./webcodecs.mjs";
+import { createHeicReader, createHeicStillDecoder, decodeSegments } from "./webcodecs.mjs";
 
 const noop = () => {};
 const blocked = () => new Promise(noop);
@@ -288,3 +288,40 @@ test("real Wasm reader rejects invalid files before probing or decoding",
       await assert.rejects(reader.decode(broken, { onFrame: noop }), failure("invalid"));
     }
   });
+
+if (process.env.HEIC_SOFTWARE_WASM) {
+  test("software decoder validates the input without requiring VideoDecoder", async t => {
+    const wasm = await readFile(process.env.HEIC_SOFTWARE_WASM);
+    replace(t, "VideoDecoder", undefined);
+    replace(t, "fetch", async url => {
+      assert.match(url.pathname, /\/heif_software\.wasm$/);
+      return new Response(wasm);
+    });
+    for (const source of [undefined, wasm, await WebAssembly.compile(wasm)]) {
+      const decode = await createHeicStillDecoder(source);
+      assert.throws(() => decode("not bytes"), TypeError);
+      assert.throws(() => decode(new Uint8Array()), failure("invalid"));
+      assert.throws(() => decode(Uint8Array.of(1, 2, 3)), failure("invalid"));
+    }
+  });
+
+  if (process.env.HEIC_SOFTWARE_FIXTURE) {
+    test("software decoder owns its RGBA after a crop, error and another decode", async () => {
+      const decode = await createHeicStillDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
+      const file = await readFile(process.env.HEIC_SOFTWARE_FIXTURE); // upstream clap_cropped.heic
+      const frame = decode(file);
+      assert.equal(frame.backend, "wasm");
+      assert.equal(frame.format, "RGBA");
+      assert.deepEqual([frame.width, frame.height], [64, 64]);
+      assert.deepEqual(frame.planes, [{ offset: 0, stride: 256 }]);
+      assert.equal(frame.data.length, 64 * 256);
+      const expected = frame.data.slice();
+      assert.throws(() => decode(file.subarray(0, 8)), failure("invalid"));
+      const again = decode(file);
+      assert.deepEqual(again.data, expected);
+      again.data.fill(0);
+      file.fill(0);
+      assert.deepEqual(frame.data, expected);
+    });
+  }
+}

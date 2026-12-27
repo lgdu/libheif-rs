@@ -221,3 +221,43 @@ export async function decodeSegments(segments, { onFrame, signal, timeoutMs = 30
     for (const frame of frames) release(frame);
   }
 }
+
+// Optional still-only CPU backend. Construct it explicitly in a worker when
+// VideoDecoder lacks a HEVC profile or the primary uses a derived layout.
+// No browser capability result is changed by enabling software decoding.
+export async function createHeicStillDecoder(source) {
+  if (source === undefined) {
+    const response = await fetch(new URL("./heif_software.wasm", import.meta.url));
+    if (!response.ok) throw error("load", "Unable to fetch the HEIC software decoder");
+    source = await response.arrayBuffer();
+  }
+  const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
+  return function decodeStill(input) {
+    if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
+    if (!input.length) throw error("invalid", "Empty HEIC file");
+    if (input.length > limit) throw error("limit", "File exceeds 256 MiB");
+    const wasm = new WebAssembly.Instance(module).exports;
+    const ptr = wasm.heif_input(input.length);
+    if (!ptr) throw error("limit", "Could not reserve HEIC input");
+    new Uint8Array(wasm.memory.buffer, ptr, input.length).set(input);
+    let status;
+    try {
+      status = wasm.heif_decode_still();
+    } catch (cause) {
+      throw error("decode", "HEVC software decoder stopped", cause);
+    }
+    const offset = wasm.heif_result(), length = wasm.heif_result_size();
+    const bytes = new Uint8Array(wasm.memory.buffer, offset, length);
+    if (status) {
+      throw error(["", "invalid", "unsupported-container", "limit"][status], text.decode(bytes));
+    }
+    const width = wasm.heif_width(), height = wasm.heif_height();
+    if (!width || !height || width * height * 4 !== length || length > limit) {
+      throw error("dimensions", "Unexpected HEVC software output size");
+    }
+    // Do not retain the input, temporary tile buffers or the Wasm heap.
+    return { width, height, timestamp: 0, duration: 0, format: "RGBA",
+      sourceFormat: "HEVC", backend: "wasm", data: bytes.slice(),
+      planes: [{ offset: 0, stride: width * 4 }] };
+  };
+}

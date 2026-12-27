@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recalculate both P14 snapshots from public CSVs without access to either runner."""
+"""Recalculate P14 and P15 snapshots from public CSVs without access to either runner."""
 from collections import defaultdict
 import csv
 from pathlib import Path
@@ -11,7 +11,8 @@ from perf import SDK_SHA256, SDK_VERSION
 
 RESULTS = Path(__file__).resolve().parents[2] / "docs" / "p14"
 SNAPSHOTS = {RESULTS / "initial": "0e469a0116eedec3de71d04bd14225aa32535671",
-             RESULTS: "f47f946af14edf129ced9c5abe647258fb9f272b"}
+             RESULTS: "f47f946af14edf129ced9c5abe647258fb9f272b",
+             RESULTS.parent / "p15": "afbe1209cfe39ea89db559ff98fda3b382cab795"}
 
 
 def records(folder, name):
