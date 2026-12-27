@@ -139,6 +139,10 @@ unsafe extern "C" fn heif_get_decoder_descriptors(
         .filter(|d| d.priority(f) > 0)
         .collect();
     found.sort_by_key(|d| std::cmp::Reverse(d.priority(f)));
+    if cfg!(feature = "bundled-plugins") {
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|d| d.id.as_ref().is_none_or(|id| seen.insert(id)));
+    }
     let pointers: Vec<_> = found.into_iter().map(ptr::from_ref).collect();
     // SAFETY: caller grants cap slots. Descriptors stay valid until deinit or unload.
     unsafe { list(out, cap.max(0) as usize, &pointers) as i32 }
@@ -253,27 +257,97 @@ impl Selected {
             if let Some(flush) = ext.and_then(|e| e.flush) {
                 check(flush(state))?
             }
-            if let Some(next) = ext.and_then(|e| e.next) {
-                let mut user = 0;
-                check(next(state, &mut img, &mut user, &limits))?
-            } else if v.version >= 4 && (*p.cast::<V4>()).next.is_some() {
-                check((*p.cast::<V4>()).next.ok_or(BAD)?(state, &mut img, &limits))?
-            } else {
-                check(v.decode.ok_or(UNSUPPORTED)?(state, &mut img))?
+            // Decoder::decode_single_frame (libheif 1.23.7) drains at most
+            // 50 times. dav1d can return success without a picture first.
+            for _ in 0..50 {
+                if let Some(next) = ext.and_then(|e| e.next) {
+                    let mut user = 0;
+                    check(next(state, &mut img, &mut user, &limits))?
+                } else if v.version >= 4 && (*p.cast::<V4>()).next.is_some() {
+                    check((*p.cast::<V4>()).next.ok_or(BAD)?(state, &mut img, &limits))?
+                } else {
+                    check(v.decode.ok_or(UNSUPPORTED)?(state, &mut img))?
+                }
+                if !img.is_null() {
+                    break;
+                }
             }
             if img.is_null() {
-                return Err(Failure::Decode.into());
+                return Err(error(7, 0, c"Decoder returned no picture"));
             }
             let result = *Box::from_raw(img);
             if (result.width, result.height) != (h.info.width, h.info.height) {
                 return Err(Failure::Invalid.into());
             }
             if ![99, result.colorspace].contains(&space) || ![99, result.chroma].contains(&chroma) {
-                return Err(UNSUPPORTED);
+                return render(&result, h, o, space, chroma);
             }
             Ok(result)
         }
     }
+}
+
+/// Borrow only the visible part of each plugin-owned plane. A plugin may
+/// supply padded rows, so a packed slice or a shared chroma stride is invalid.
+struct Rows<'a>([(&'a [u8], usize, usize); 3]);
+
+impl heif_pixels::Planes for Rows<'_> {
+    fn row(&self, plane: usize, row: usize) -> &[u8] {
+        let (data, stride, bytes) = self.0[plane];
+        &data[row * stride..][..bytes]
+    }
+}
+
+fn render(
+    img: &Image,
+    h: &Handle,
+    options: &crate::options::Settings,
+    space: i32,
+    chroma: i32,
+) -> Result<Image, Error> {
+    use crate::decode::output;
+    if !matches!((img.colorspace, img.chroma), (0, 1..=3) | (2, 0)) || h.info.alpha {
+        return Err(UNSUPPORTED);
+    }
+    let depth = img.plane(0).ok_or(BAD)?.2;
+    let fmt = output::format(img.chroma, u8::try_from(depth).map_err(|_| BAD)?)?;
+    heif_pixels::PlanarInfo::required_bytes(img.width, img.height, fmt).ok_or(BAD)?;
+    let mut rows = Rows([(&[], 0, 0); 3]);
+    let n = if img.chroma == 0 { 1 } else { 3 };
+    for (i, slot) in rows.0.iter_mut().enumerate().take(n) {
+        let (bytes, stride, bits, w, h) = img.plane(i as i32).ok_or(BAD)?;
+        let (dx, dy) = if i == 0 {
+            (1, 1)
+        } else {
+            (fmt.chroma_divisor(), fmt.chroma_divisor_y())
+        };
+        if bits != depth
+            || w != img.width.div_ceil(dx as u32)
+            || h != img.height.div_ceil(dy as u32)
+        {
+            return Err(BAD);
+        }
+        let visible = (w as usize)
+            .checked_mul(fmt.bytes_per_sample())
+            .ok_or(BAD)?;
+        if stride < visible
+            || stride
+                .checked_mul(h as usize - 1)
+                .and_then(|k| k.checked_add(visible))
+                .is_none_or(|end| end > bytes.len())
+        {
+            return Err(BAD);
+        }
+        *slot = (bytes, stride, visible);
+    }
+    let color = h
+        .info
+        .profile
+        .or(img.profiles.nclx)
+        .unwrap_or(heif_pixels::ENCODE_COLOR);
+    let view = heif_pixels::PlaneView::new(&rows, img.width, img.height, color, fmt);
+    let out = output::render(view, None, false, space, chroma, options, false)?;
+    Ok(Image::new(out)?)
 }
 
 #[cfg(all(

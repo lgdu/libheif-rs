@@ -98,7 +98,18 @@ pub(crate) type PlaneView<'a> = (&'a [u8], usize, i32, u32, u32);
 
 impl Image {
     pub(crate) fn plane(&self, channel: i32) -> Option<PlaneView<'_>> {
-        let c = self.find(channel)?;
+        let Some(c) = self.find(channel) else {
+            // heif_image_add_component can allocate a channel-backed plane,
+            // notably the filter array used by the upstream Bayer generator.
+            let e = self.components.extra.iter().find(|e| e.is_plane(channel))?;
+            return Some((
+                e.bytes(),
+                e.stride,
+                e.info.bits,
+                e.info.width,
+                e.info.height,
+            ));
+        };
         let p = &c.plane;
         Some((
             &p.pixels[c.offset..],
@@ -276,24 +287,45 @@ extern "C" fn heif_image_is_premultiplied_alpha(image: Option<&Image>) -> c_int 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_has_channel(image: *const Image, channel: c_int) -> c_int {
     // SAFETY: caller retains the image for this query.
-    i32::from(unsafe { image.as_ref() }.is_some_and(|i| i.find(channel).is_some()))
+    i32::from(unsafe { image.as_ref() }.is_some_and(|i| i.plane(channel).is_some()))
 }
 
 macro_rules! channel {
-    ($name:ident,$field:ident) => {
+    ($name:ident,$field:ident,$extra:expr) => {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $name(image: *const Image, channel: c_int) -> c_int {
             // SAFETY: a non-null image is live through this query.
             unsafe { image.as_ref() }
-                .and_then(|i| i.find(channel))
-                .map_or(-1, |c| c.plane.$field as i32)
+                .and_then(|i| {
+                    i.find(channel).map(|c| c.plane.$field as i32).or_else(|| {
+                        i.components
+                            .extra
+                            .iter()
+                            .find(|e| e.is_plane(channel))
+                            .map(|e| ($extra)(e.info))
+                    })
+                })
+                .unwrap_or(-1)
         }
     };
 }
-channel!(heif_image_get_width, width);
-channel!(heif_image_get_height, height);
-channel!(heif_image_get_bits_per_pixel, bits);
-channel!(heif_image_get_bits_per_pixel_range, range);
+channel!(heif_image_get_width, width, |i: components::Info| i.width
+    as i32);
+channel!(
+    heif_image_get_height,
+    height,
+    |i: components::Info| i.height as i32
+);
+channel!(
+    heif_image_get_bits_per_pixel,
+    bits,
+    |i: components::Info| (i.bits as u32).div_ceil(8).next_power_of_two() as i32 * 8
+);
+channel!(
+    heif_image_get_bits_per_pixel_range,
+    range,
+    |i: components::Info| i.bits
+);
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_get_plane_readonly(
@@ -305,14 +337,14 @@ unsafe extern "C" fn heif_image_get_plane_readonly(
         return ptr::null();
     }
     // SAFETY: caller retains image and supplies separate writable stride storage.
-    let Some(c) = unsafe { image.as_ref() }.and_then(|i| i.find(channel)) else {
+    let Some((bytes, step, ..)) = unsafe { image.as_ref() }.and_then(|i| i.plane(channel)) else {
         // SAFETY: stride is non-null and points to a caller-owned int.
         unsafe { stride.write(0) };
         return ptr::null();
     };
     // SAFETY: initialized channel stride always fits in an int.
-    unsafe { stride.write(c.stride) };
-    c.plane.pixels.as_ptr().wrapping_add(c.offset)
+    unsafe { stride.write(step as i32) };
+    bytes.as_ptr()
 }
 
 #[unsafe(no_mangle)]

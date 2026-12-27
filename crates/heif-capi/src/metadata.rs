@@ -148,6 +148,29 @@ impl<'a> Names<'a> {
     }
 }
 
+pub(crate) fn method(id: u32) -> Option<(heif_core::TextCompression, &'static [u8])> {
+    use heif_core::TextCompression as Method;
+    if !cfg!(feature = "header-compression") {
+        return None;
+    }
+    match id {
+        3 => Some((Method::Deflate, b"deflate")),
+        4 => Some((Method::Zlib, b"compress_zlib")),
+        5 => Some((Method::Brotli, b"br")),
+        _ => None,
+    }
+}
+
+fn unpack(id: u32, data: Vec<u8>, limit: usize) -> Result<Vec<u8>, Error> {
+    if id == 0 {
+        return Ok(data);
+    }
+    let (codec, _) = method(id).ok_or(COMPRESSION)?;
+    codec
+        .unpack(&data, limit.saturating_sub(data.len()))
+        .map_err(|e| Failure::from(e).into())
+}
+
 fn compression(data: &[u8], item: &ItemInfo) -> Result<u32, Error> {
     if item.protected {
         return Err(crate::UNSUPPORTED);

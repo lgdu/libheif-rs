@@ -115,6 +115,9 @@ impl Image {
     }
 }
 impl Extra {
+    pub(super) fn is_plane(&self, channel: i32) -> bool {
+        channel != 65535 && self.info.channel == channel && self.stride > 0 && !self.data.is_empty()
+    }
     pub(super) fn bytes(&self) -> &[u8] {
         // SAFETY: the initialized vector is byte-addressable for its full length.
         unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast(), self.data.len() * 8) }

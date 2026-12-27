@@ -183,6 +183,9 @@ unsafe extern "C" fn heif_load_plugin(
     out: Option<&mut *const PluginInfo>,
 ) -> Error {
     guarded(|| {
+        if !cfg!(feature = "plugin-loading") {
+            return Err(crate::UNSUPPORTED);
+        }
         // SAFETY: the caller supplies a null or terminated path.
         let name = unsafe { text(file) }.ok_or(NULL)?;
         let result = load(&name);
@@ -193,6 +196,9 @@ unsafe extern "C" fn heif_load_plugin(
 #[unsafe(no_mangle)]
 extern "C" fn heif_unload_plugin(p: *const PluginInfo) -> Error {
     guarded(|| {
+        if !cfg!(feature = "plugin-loading") {
+            return Err(crate::UNSUPPORTED);
+        }
         if p.is_null() {
             return Err(NULL);
         }
@@ -219,6 +225,10 @@ unsafe extern "C" fn heif_load_plugins(
     cap: i32,
 ) -> Error {
     guarded(|| {
+        if !cfg!(feature = "plugin-loading") {
+            put(n, 0);
+            return Err(crate::UNSUPPORTED);
+        }
         // SAFETY: path is null or terminated.
         let name = unsafe { text(dir) }.ok_or(NULL)?;
         let mut count = 0;
@@ -269,6 +279,9 @@ fn scan(
 }
 
 fn directories() -> Vec<CString> {
+    if !cfg!(feature = "plugin-loading") {
+        return Vec::new();
+    }
     let paths = std::env::var_os("LIBHEIF_PLUGIN_PATH")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {

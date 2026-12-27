@@ -3,9 +3,7 @@ use super::*;
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_metadata_compression_method_supported(method: u32) -> i32 {
-    // As in the pinned read-only reference build, no MIME decompressor
-    // is enabled. Compressed items remain available through the raw API.
-    i32::from(matches!(method, 0 | 1))
+    i32::from(matches!(method, 0 | 1) || super::method(method).is_some())
 }
 
 /// Metadata are non-image items referencing the selected image via cdsc.
@@ -120,12 +118,14 @@ extern "C" fn heif_image_handle_get_metadata_item_uri_type(
 
 fn load(image: &Handle, id: u32) -> Result<Vec<u8>, Error> {
     let i = block(image, id).ok_or(Failure::NoItem)?;
-    match compression(image.bytes(), &i)? {
+    let encoding = compression(image.bytes(), &i)?;
+    match encoding {
         0 => (),
+        id if method(id).is_some() => (),
         2 => return Err(error(4, 3000, c"Unsupported codec")),
         _ => return Err(error(4, 3005, c"Unsupported compression method")),
     }
-    image.item_data(id)
+    unpack(encoding, image.item_data(id)?, image.limits().input_limit())
 }
 
 #[unsafe(no_mangle)]

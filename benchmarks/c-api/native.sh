@@ -30,8 +30,8 @@ case "${1:-}" in
       cmake --install de265-build
     )
     ;;
-  clients|optional|public|rgb8) ;;
-  *) echo "Usage: bash $0 {reference|clients|optional|public|rgb8}" >&2; exit 2 ;;
+  clients|optional|public|rgb8|package) ;;
+  *) echo "Usage: bash $0 {reference|clients|optional|public|rgb8|package}" >&2; exit 2 ;;
 esac
 de="${DE265_PREFIX:-$work/de265}"
 export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
@@ -68,6 +68,9 @@ case "$1" in
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
+    ;;
+  package)
+    LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/package.sh
     ;;
   rgb8)
     "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -I"$prefix/include" \

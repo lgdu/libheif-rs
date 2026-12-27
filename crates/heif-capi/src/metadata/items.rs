@@ -171,7 +171,7 @@ unsafe extern "C" fn heif_item_get_item_data(
         let ctx = ctx.ok_or(NULL)?;
         let i = item(ctx, id).ok_or(Failure::NoItem)?;
         let encoding = compression(ctx.bytes(), &i)?;
-        if method.is_null() && encoding != 0 {
+        if method.is_null() && encoding != 0 && super::method(encoding).is_none() {
             return Err(COMPRESSION);
         }
         if encoding == 0 && !method.is_null() {
@@ -182,6 +182,11 @@ unsafe extern "C" fn heif_item_get_item_data(
             }
         }
         let data = ctx.item_data(id)?;
+        let data = if method.is_null() {
+            unpack(encoding, data, ctx.limits.input_limit())?
+        } else {
+            data
+        };
         // SAFETY: independently optional result pointers. This is the last
         // fallible operation, so an allocated array cannot leak on error.
         unsafe {

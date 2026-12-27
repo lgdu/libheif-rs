@@ -219,11 +219,19 @@ impl Block<'_> {
                 .reference(id, *b"cdsc", id, &[master])
                 .map_err(Failure::from)?;
         }
-        // The pinned build disables both zlib and Brotli. Auto selects plain
-        // storage. Already compressed bytes are an independent pass-through.
-        if !matches!(self.method, 0 | 1) {
-            return Err(error(4, 3005, c"Unsupported header compression method"));
-        }
+        // Auto selects plain storage. Already compressed MIME items have
+        // a supplied encoding name and must never be compressed twice.
+        let encoding = if matches!(self.method, 0 | 1) {
+            self.encoding
+        } else {
+            let (codec, name) = crate::metadata::method(self.method).ok_or(error(
+                4,
+                3005,
+                c"Unsupported header compression method",
+            ))?;
+            payload = codec.pack(&payload).map_err(Failure::from)?;
+            name
+        };
         if self.exif {
             let offset = payload
                 .windows(4)
@@ -239,7 +247,7 @@ impl Block<'_> {
             _ => {}
         }
         c.edits
-            .add_metadata(id, self.kind, self.label, self.encoding, payload)
+            .add_metadata(id, self.kind, self.label, encoding, payload)
             .map_err(Failure::from)?;
         c.commit(ctx)?;
         report(out, id);

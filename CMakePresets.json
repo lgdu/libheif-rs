@@ -1,0 +1,123 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "develop",
+      "binaryDir": "${sourceDir}/target/cmake/${presetName}",
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_SHARED_LIBS": "ON",
+        "BUILD_TESTING": "ON",
+        "ENABLE_PLUGIN_LOADING": "OFF",
+        "WITH_UNCOMPRESSED_CODEC": "ON",
+        "WITH_HEADER_COMPRESSION": "ON",
+        "WITH_EXAMPLES": "ON",
+        "BUILD_DEVELOPMENT_TOOLS": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "binaryDir": "${sourceDir}/target/cmake/${presetName}",
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_SHARED_LIBS": "ON",
+        "BUILD_TESTING": "OFF",
+        "ENABLE_PLUGIN_LOADING": "ON",
+        "WITH_UNCOMPRESSED_CODEC": "ON",
+        "WITH_HEADER_COMPRESSION": "ON",
+        "WITH_EXAMPLES": "ON",
+        "BUILD_DEVELOPMENT_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "release-noplugins",
+      "binaryDir": "${sourceDir}/target/cmake/${presetName}",
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_SHARED_LIBS": "ON",
+        "BUILD_TESTING": "OFF",
+        "ENABLE_PLUGIN_LOADING": "OFF",
+        "WITH_UNCOMPRESSED_CODEC": "OFF",
+        "WITH_HEADER_COMPRESSION": "OFF",
+        "WITH_EXAMPLES": "ON",
+        "BUILD_DEVELOPMENT_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "testing",
+      "binaryDir": "${sourceDir}/target/cmake/${presetName}",
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_SHARED_LIBS": "ON",
+        "BUILD_TESTING": "ON",
+        "ENABLE_PLUGIN_LOADING": "OFF",
+        "WITH_UNCOMPRESSED_CODEC": "ON",
+        "WITH_HEADER_COMPRESSION": "OFF",
+        "WITH_EXAMPLES": "ON",
+        "BUILD_DEVELOPMENT_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "fuzzing",
+      "binaryDir": "${sourceDir}/target/cmake/${presetName}",
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_SHARED_LIBS": "OFF",
+        "BUILD_TESTING": "OFF",
+        "ENABLE_PLUGIN_LOADING": "OFF",
+        "WITH_UNCOMPRESSED_CODEC": "ON",
+        "WITH_HEADER_COMPRESSION": "ON",
+        "WITH_EXAMPLES": "OFF",
+        "BUILD_DEVELOPMENT_TOOLS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "develop",
+      "configurePreset": "develop"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "release-noplugins",
+      "configurePreset": "release-noplugins"
+    },
+    {
+      "name": "testing",
+      "configurePreset": "testing"
+    },
+    {
+      "name": "fuzzing",
+      "configurePreset": "fuzzing"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "develop",
+      "configurePreset": "develop",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "testing",
+      "configurePreset": "testing",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

@@ -38,7 +38,8 @@ impl TextCompression {
             _ => Err(Error::Unsupported("text content encoding")),
         }
     }
-    pub(crate) fn pack(self, bytes: &[u8]) -> Result<Vec<u8>> {
+    /// Encode a metadata payload with this method's MIME framing.
+    pub fn pack(self, bytes: &[u8]) -> Result<Vec<u8>> {
         if self == Self::None {
             return Ok(bytes.to_vec());
         }
@@ -62,7 +63,9 @@ impl TextCompression {
         }
     }
 
-    pub(crate) fn unpack(self, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
+    /// Decode a metadata payload, rejecting output larger than `limit` bytes.
+    pub fn unpack(self, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
+        let limit = limit.min(isize::MAX as usize);
         if self == Self::None {
             return if bytes.len() <= limit {
                 Ok(bytes.to_vec())

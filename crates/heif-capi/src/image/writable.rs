@@ -172,15 +172,21 @@ unsafe extern "C" fn heif_image_get_plane(
     if stride.is_null() {
         return ptr::null_mut();
     }
-    let Some(c) = image.and_then(|i| i.channels.iter_mut().find(|c| c.plane.channel == channel))
-    else {
-        // SAFETY: the C caller supplies writable stride storage.
-        unsafe { stride.write(0) };
-        return ptr::null_mut();
-    };
-    // SAFETY: every allocated plane has a stride representable as int.
-    unsafe { stride.write(c.stride) };
-    c.plane.pixels.as_mut_ptr().wrapping_add(c.offset)
+    let plane = image.and_then(|i| {
+        if let Some(c) = i.channels.iter_mut().find(|c| c.plane.channel == channel) {
+            return Some((c.stride, c.plane.pixels.as_mut_ptr().wrapping_add(c.offset)));
+        }
+        let e = i
+            .components
+            .extra
+            .iter_mut()
+            .find(|e| e.is_plane(channel))?;
+        Some((i32::try_from(e.stride).ok()?, e.bytes_mut().as_mut_ptr()))
+    });
+    let (step, data) = plane.unwrap_or((0, ptr::null_mut()));
+    // SAFETY: the C caller supplies writable stride storage.
+    unsafe { stride.write(step) };
+    data
 }
 
 #[unsafe(no_mangle)]

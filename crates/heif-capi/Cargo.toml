@@ -12,9 +12,14 @@ name = "heif"
 crate-type = ["cdylib"]
 
 [features]
-# Scan trusted native plugin directories during initialization, as in
-# libheif built with ENABLE_PLUGIN_LOADING. Explicit loads always work.
-plugin-discovery = []
+# Keep explicit loading for existing Cargo clients. CMake no-plugins builds
+# disable both file loading and discovery, while retaining static registration.
+default = ["plugin-loading"]
+plugin-loading = []
+header-compression = []
+plugin-discovery = ["plugin-loading"]
+# The distribution installs native codecs which also have built-in adapters.
+bundled-plugins = ["plugin-discovery"]
 
 [dependencies]
 heif-sequence = { path = "../heif-sequence" }

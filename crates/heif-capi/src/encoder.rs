@@ -339,5 +339,11 @@ fn providers<'a>(
         .filter(|d| d.matches(format, name))
         .collect();
     v.sort_by_key(|d| std::cmp::Reverse(d.priority));
+    if cfg!(feature = "bundled-plugins") {
+        // Match the packaging profile's one entry per (codec, id). Stable
+        // priority ordering keeps the built-in adapter on ties.
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|d| seen.insert((d.format, d.id.as_ref())));
+    }
     v
 }

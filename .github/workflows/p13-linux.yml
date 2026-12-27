@@ -35,7 +35,8 @@ jobs:
           rustc -vV | grep -Fx "host: $EXPECT_ARCH-unknown-linux-gnu"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake pkg-config python3-pil python3-numpy ffmpeg \
-            libaom-dev libdav1d-dev libx265-dev libssl-dev libbrotli-dev zlib1g-dev
+            libaom-dev libdav1d-dev libx265-dev libssl-dev libbrotli-dev zlib1g-dev libnuma-dev \
+            libjpeg-dev libpng-dev libwebp-dev libtiff-dev libsdl2-dev
           python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
           echo "PYTHONPATH=$PWD/target/compat-tools" >> "$GITHUB_ENV"
           node_include="$(dirname "$(dirname "$(realpath "$(command -v node)")")")/include/node"
@@ -60,6 +61,8 @@ jobs:
       - name: Compare both providers with the same RGB8 client and native decoders
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh rgb8
+      - name: Install all five presets and exercise upstream tools and native modules
+        run: bash benchmarks/c-api/native.sh package
       - name: Collect only native comparison tables and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
@@ -71,6 +74,7 @@ jobs:
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
             target/c-api/capi.txt
+            target/c-api/p13-*.csv
 
   reconcile:
     name: Verify both public panels
@@ -87,7 +91,9 @@ jobs:
           pattern: reports-*
           path: target/reports
       - name: Reject missing, duplicate or incompatible observations
-        run: python3 benchmarks/c-api/release_report.py target/reports --output target/summary
+        run: |
+          python3 benchmarks/c-api/release_report.py target/reports --output target/summary
+          python3 benchmarks/c-api/package_cli.py --compare target/reports --output target/summary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         with:
           name: linux-summary
