@@ -252,6 +252,33 @@ mod optional {
 
     #[cfg(feature = "svt")]
     #[test]
+    fn svt_parallel_encoder_lifecycles() {
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for (format, y) in [(Format::I420, 64), (Format::I420p10, 160)] {
+                let start = &start;
+                scope.spawn(move || {
+                    let picture = image(64, 64, format, y);
+                    start.wait();
+                    for _ in 0..3 {
+                        let bytes = encode_planar_with_backend(
+                            &picture,
+                            MODE,
+                            1,
+                            EncoderBackend::Svt.into(),
+                        )
+                        .unwrap();
+                        let frame = decode_planar(&bytes).unwrap();
+                        assert_eq!(frame.format, format);
+                        check_plane(&frame.bytes, format.bit_depth(), y);
+                    }
+                });
+            }
+        });
+    }
+
+    #[cfg(feature = "svt")]
+    #[test]
     fn svt_requires_color_420_at_8_or_10_bits() {
         for format in [Format::I400, Format::I420p12, Format::I422, Format::I444] {
             let picture = image(64, 64, format, 75);

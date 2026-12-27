@@ -5,6 +5,19 @@
 
 #define SVT_43 (SVT_AV1_CHECK_VERSION(4, 3, 0) && !SVT_AV1_CHECK_VERSION(4, 4, 0))
 
+// Linux SVT 2.x shares a CPU topology table (lp_group) across handles.
+// Another handle's teardown can free it during setup. Protect the entire
+// setup including failure cleanup, but never hold the lock across frames.
+#if defined(__linux__) && !SVT_AV1_CHECK_VERSION(3, 0, 0)
+#include <pthread.h>
+static pthread_mutex_t lifecycle = PTHREAD_MUTEX_INITIALIZER;
+static void lock_lifecycle(void) { pthread_mutex_lock(&lifecycle); }
+static void unlock_lifecycle(void) { pthread_mutex_unlock(&lifecycle); }
+#else
+static void lock_lifecycle(void) {}
+static void unlock_lifecycle(void) {}
+#endif
+
 typedef struct {
     EbComponentType *ctx;
     EbBufferHeaderType *packet;
@@ -46,15 +59,15 @@ static void release_packet(SvtEncoder *e) {
 void heif_rs_svt_close(void *handle) {
     SvtEncoder *e = handle;
     release_packet(e);
+    lock_lifecycle();
     svt_av1_enc_deinit(e->ctx);
     svt_av1_enc_deinit_handle(e->ctx);
+    unlock_lifecycle();
     free(e);
 }
 
-void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header,
-                       int still, int speed, const Av1Parameters *p) {
+static SvtEncoder *open_encoder(const SequenceConfig *s, int still, int speed, const Av1Parameters *p) {
     if (!p) p = &default_params;
-    (void)header; // av1C is derived from the sequence header in the first packet.
     if (!valid_sequence(s) || (s->lossless && !SVT_AV1_CHECK_VERSION(3, 0, 0)) ||
         speed < -1 || speed > 13 ||
         s->chroma != 1 || s->depth == 12 || ((s->width | s->height) & 1) ||
@@ -152,6 +165,15 @@ void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header,
     }
     e->width = s->width;
     e->luma_bytes = s->width * s->height * (s->depth == 8 ? 1 : 2);
+    return e;
+}
+
+void *heif_rs_svt_open(const SequenceConfig *s, SequencePacket *header,
+                       int still, int speed, const Av1Parameters *p) {
+    (void)header; // av1C is derived from the sequence header in the first packet.
+    lock_lifecycle();
+    SvtEncoder *e = open_encoder(s, still, speed, p);
+    unlock_lifecycle();
     return e;
 }
 
