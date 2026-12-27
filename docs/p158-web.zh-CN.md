@@ -50,12 +50,20 @@ Linux x86-64，本机运行 Playwright，浏览器取样仅通过本地拦截路
 
 Rust 测试 10 项全部通过，包括实际加载容器 Wasm 的桥接测试。Node.js 24.22.3 的 17 项测试全部通过，含可选解码器的输入验证和跨调用像素所有权。Node.js 复核 105 份输入的状态、尺寸和像素摘要也均与两种浏览器一致。可用 `--node-only` 重跑，此模式无需安装浏览器或运行原生解码器。
 
+## 独立软件模块的构建
+
+在 Linux x86-64 上用 Rust 1.85.0 编译到 `wasm32-unknown-unknown`。[构建脚本](../benchmarks/sequence/build-web-software.sh)校验上游源包，按依赖顺序直接编译四个库和适配器。固定 crate 名称和相对路径，保留溢出检查，移除发布文件中的符号和临时目录名。核心 crate 继续由正常 Cargo 工作区构建。
+
+本次分别从工作树和单独解压的源码目录构建。两个模块逐字节相同，大小均为 771,134 字节，SHA-256 为 `bf7a6ad5d1a89e3c8231d012fc3910e0b934941d57bd5d904a054ce7a74e0581`。其他编译器或工具链版本可能产生不同的二进制。
+
 ## 本地复现
 
 按 [WebCodecs 说明](webcodecs.zh-CN.md#复现)准备上游源码与原生依赖、公开样本、9 组配置和浏览器。使用 [v0.1.2 正式发布包](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)提供的 `libde265-rs-0.1.2-source.tar.gz`。脚本校验与同版原生 SDK 的 `BUILD.txt` 相同的 SHA-256，离线构建独立模块。GitHub 自动生成的源码压缩包打包方式不同，不能用于此校验。
 
 ```sh
+export RUSTUP_TOOLCHAIN=1.85.0
 rustup target add wasm32-unknown-unknown
+mkdir -p target
 export WEB_WORK="$PWD/target/webcodecs"
 export DE265_RS_SOURCE_ARCHIVE="$PWD/target/libde265-rs-0.1.2-source.tar.gz"
 curl --fail --location --proto '=https' --proto-redir '=https' \
