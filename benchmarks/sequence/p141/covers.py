@@ -20,7 +20,7 @@ def compare(args, tmp):
         video(expected.decode().splitlines(), n)
         for policy in ("time", "sync"):
             out = tmp / "fragmented.mp4"
-            result = subprocess.check_output([args.work / "stream/interop", f"public-{policy}",
+            result = subprocess.check_output([args.work / "fragment-probes/interop", f"public-{policy}",
                                               source, out], text=True, timeout=90)
             chunks, packets, cover = map(int, result.split())
             assert chunks == (5 if policy == "time" else 1) and packets == n and cover > 0
