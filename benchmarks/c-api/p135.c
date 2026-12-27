@@ -46,12 +46,14 @@ static void store_file(const char *path, int mode, int avif) {
     uint32_t id = heif_image_handle_get_item_id(h);
     printf("cover %u\n", id);
     if (mode >= 4)
-        movie_data(tracks, enc, mode);
+        movie_data(c, tracks, enc, mode);
     else
         add_props(c, id, mode);
     heif_image_handle_release(h);
     heif_image_release(img);
     OK(heif_context_write_to_file(c, path));
+    if (mode >= 4)
+        author_state(c, "saved");
     heif_encoder_release(enc);
     heif_context_free(c);
 }

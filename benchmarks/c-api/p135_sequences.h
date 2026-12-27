@@ -78,7 +78,8 @@ static void references(heif_track *t, uint32_t id) {
 
 static void open_tracks(heif_context *c, int mode, heif_track **tracks) {
     heif_context_set_unif(c, 1);
-    heif_context_set_sequence_timescale(c, 1000);
+    if (mode != 6)
+        heif_context_set_sequence_timescale(c, 1000);
     heif_context_set_number_of_sequence_repetitions(c, mode == 5 ? 2 : 1);
     heif_track_options *o = heif_track_options_alloc();
     heif_track_options_set_interleaved_sample_aux_infos(o, mode == 5);
@@ -121,7 +122,43 @@ static void open_tracks(heif_context *c, int mode, heif_track **tracks) {
                heif_track_get_number_of_repetitions(tracks[j]));
     }
 }
-static void movie_data(heif_track **tracks, heif_encoder *enc, int mode) {
+
+// Query the writer's live track objects separately from the re-opened movie.
+static void author_state(heif_context *c, const char *when) {
+    uint32_t ids[4];
+    int n = heif_context_number_of_sequence_tracks(c);
+    assert(n == 3 || n == 4);
+    heif_context_get_track_ids(c, ids);
+    heif_track *first = heif_context_get_track(c, 0);
+    assert(first);
+    printf("state-%s %u %d %d %llu %u\n", when, heif_context_get_sequence_timescale(c),
+           heif_context_has_sequence(c), n, (unsigned long long)heif_context_get_sequence_duration(c),
+           heif_track_get_id(first));
+    heif_track_release(first);
+    for (int i = 0; i < n; ++i) {
+        heif_track *t = heif_context_get_track(c, ids[i]);
+        assert(t);
+        uint16_t w = 55, h = 44;
+        heif_error size = heif_track_get_image_resolution(t, &w, &h);
+        const heif_tai_clock_info *clock = heif_track_get_tai_clock_info_of_first_cluster(t);
+        printf("state-%s-%u %08x %08x %d %d %u clock=%u size=%d/%d.%u.%u", when, ids[i],
+               heif_track_get_track_handler_type(t), heif_track_get_sample_entry_type_of_first_cluster(t),
+               heif_track_get_number_of_sample_aux_infos(t), heif_track_has_alpha_channel(t),
+               heif_track_get_number_of_repetitions(t), clock ? clock->clock_resolution : 0,
+               size.code, size.subcode, w, h);
+        const char *text = NULL;
+        heif_error result = heif_track_get_urim_sample_entry_uri_of_first_cluster(t, &text);
+        printf(" uri=%d/%d", result.code, result.subcode);
+        string_result(text);
+        printf(" aux=%d", heif_track_get_auxiliary_info_type(t));
+        string_result(heif_track_get_auxiliary_info_type_urn(t));
+        puts("");
+        heif_track_release(t);
+    }
+}
+
+static void movie_data(heif_context *c, heif_track **tracks, heif_encoder *enc, int mode) {
+    author_state(c, "start");
     heif_sequence_encoding_options *o = heif_sequence_encoding_options_alloc();
     o->gop_structure = heif_sequence_gop_structure_intra_only;
     o->save_alpha_channel = 1;
@@ -139,13 +176,21 @@ static void movie_data(heif_track **tracks, heif_encoder *enc, int mode) {
             heif_raw_sequence_sample_set_gimi_sample_content_id(s, i ? "second" : "A");
         }
         heif_tai_timestamp_packet_release(ts);
+        if (i == 0)
+            RC("encode-metadata", heif_track_encode_sequence_image(tracks[1], im, enc, o));
         OK(heif_track_encode_sequence_image(tracks[0], im, enc, o));
         heif_image_release(im);
+        if (i == 0)
+            author_state(c, "first");
         OK(heif_track_add_raw_sequence_sample(tracks[1], s));
         OK(heif_track_add_raw_sequence_sample(tracks[2], s));
         heif_raw_sequence_sample_release(s);
     }
-    OK(heif_track_encode_end_of_sequence(tracks[0], enc));
+    RC("end-metadata", heif_track_encode_end_of_sequence(tracks[2], enc));
+    // Keep enc alive through write_to_file for the implicit drain.
+    if (mode != 6)
+        OK(heif_track_encode_end_of_sequence(tracks[0], enc));
+    author_state(c, mode == 6 ? "pending" : "end");
     heif_sequence_encoding_options_release(o);
     for (int j = 0; j < 3; j++)
         heif_track_release(tracks[j]);

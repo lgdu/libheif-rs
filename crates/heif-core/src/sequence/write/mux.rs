@@ -393,7 +393,14 @@ impl SequenceMuxer {
         self.finalize(Some(ids), unified)
     }
 
+    /// Duration that will be stored in mvhd, in movie ticks, including repetitions.
+    /// No duration is available until the first track has been added.
+    pub fn movie_duration(&self) -> Option<u64> {
+        self.tracks.iter().map(|t| t.length).max()
+    }
+
     fn finalize(mut self, ids: Option<&[u32]>, unified: bool) -> Result<Vec<u8>> {
+        let length = self.movie_duration();
         let (mut out, mdat) = self.data.ok_or(Error::Missing("visual track"))?;
         let brand = self.brand.ok_or(Error::Missing("sequence brand"))?;
         out.0[8..12].copy_from_slice(&brand);
@@ -418,13 +425,12 @@ impl SequenceMuxer {
             .map_err(|_| Error::Limit)?;
         let movie = out.start(b"moov");
         let mvhd = out.start(b"mvhd");
-        let length = self
-            .tracks
-            .iter()
-            .map(|t| t.length)
-            .max()
-            .ok_or(Error::Missing("tracks"))?;
-        clock(&mut out, None, self.scale, length);
+        clock(
+            &mut out,
+            None,
+            self.scale,
+            length.ok_or(Error::Missing("tracks"))?,
+        );
         words(&mut out, &[65536, 1 << 24, 0, 0]);
         matrix(&mut out);
         let last = ids

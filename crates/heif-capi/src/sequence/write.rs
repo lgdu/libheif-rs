@@ -69,7 +69,7 @@ impl Movie {
             .ok_or(BAD)
     }
 
-    pub(crate) fn finish(&self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
+    pub(crate) fn finish(&mut self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
         if !self.tracks.iter().any(|t| t.created) {
             return Ok(None);
         }
@@ -125,9 +125,9 @@ impl Movie {
                 .map_err(Failure::from)?
             } else {
                 let f = t.frames.first().ok_or(BAD)?;
-                if !t.ended {
-                    return Err(BAD);
-                }
+                // heif_track_encode_end_of_sequence is optional. We retain the
+                // prepared frames and encoder settings, so output can also
+                // drain a live track without borrowing the caller's encoder.
                 let handler = if t.handler == VIDE {
                     VisualHandler::Video
                 } else {
@@ -211,9 +211,17 @@ impl Movie {
                     .map_err(Failure::from)?;
             }
         }
-        mux.finish_with_track_ids(&ids, self.unified)
-            .map(Some)
-            .map_err(|e| Failure::from(e).into())
+        let duration = mux.movie_duration().ok_or(BAD)?;
+        let bytes = mux
+            .finish_with_track_ids(&ids, self.unified)
+            .map_err(Failure::from)?;
+        // Keep mvhd observable on the authoring context after finalization.
+        self.scale = scale;
+        self.duration = duration;
+        for track in &mut self.tracks {
+            track.ended = true;
+        }
+        Ok(Some(bytes))
     }
 }
 fn add(
@@ -444,6 +452,14 @@ extern "C" fn heif_track_encode_end_of_sequence(
             return Err(BAD);
         }
         e.ended = true;
+        if e.alpha {
+            let id = e.id;
+            for aux in &mut m.tracks {
+                if aux.handler == AUXV && aux.references.contains(&(AUXL, id)) {
+                    aux.ended = true;
+                }
+            }
+        }
         Ok(())
     })
 }

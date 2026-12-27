@@ -215,7 +215,7 @@ def verify(folder):
                     key = f"read-{fmt}-{mode}-{writer}-{origin}"
                     labels.add(key)
                     check_file(mode, "\n".join(observed[key]) + "\n")
-    require(observed.keys() == labels and len(values) == 2363, "unexpected panel size")
+    require(observed.keys() == labels and len(values) == 2477, "unexpected panel size")
     for r in calls:
         require(all(set(r[k].split()) <= labels and r[k] for k in LANGUAGES), r["symbol"])
     expected = [(g, s, n, digest) for g, s, n, _, digest in cases(SimpleNamespace(heic=TARGET, avif=TARGET))]

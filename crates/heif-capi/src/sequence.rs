@@ -55,6 +55,20 @@ struct Entry {
     packets: Vec<Sample>,
     ended: bool,
 }
+impl Entry {
+    fn first_description(&self) -> u32 {
+        // A new metadata track has no stsd until its first packet. The
+        // sequence AOM encoder buffers AV1 configuration until flush,
+        // whereas x265 exposes hvc1 with the first encoded frame.
+        if self.created
+            && ((self.handler == META && self.packets.is_empty())
+                || (self.entry == u32::from_be_bytes(*b"av01") && !self.ended))
+        {
+            return 0;
+        }
+        self.entry
+    }
+}
 type Shared = Arc<crate::container::Settings>;
 impl crate::container::Settings {
     pub(crate) fn movie(&self) -> MutexGuard<'_, Movie> {
@@ -307,13 +321,7 @@ get!(
     Track,
     u32,
     0,
-    |t| t.read(
-        |e| if e.created && e.handler == META && e.packets.is_empty() {
-            0
-        } else {
-            e.entry
-        }
-    )
+    |t| t.read(Entry::first_description)
 );
 get!(
     heif_track_get_number_of_sample_aux_infos,
@@ -336,7 +344,7 @@ get!(
     ptr::null_mut(),
     |t| t
         .clock
-        .get_or_init(|| t.read(|e| e.opts.clock))
+        .get_or_init(|| t.read(|e| if e.created { None } else { e.opts.clock }))
         .as_ref()
         .map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut())
 );
@@ -351,8 +359,9 @@ extern "C" fn heif_track_get_image_resolution(
             if !matches!(e.handler, PICT | VIDE | AUXV) {
                 return Err(BAD);
             }
-            put(w, e.w);
-            put(h, e.h);
+            let empty = e.created && e.handler != AUXV && e.frames.is_empty();
+            put(w, if empty { 0 } else { e.w });
+            put(h, if empty { 0 } else { e.h });
             Ok(())
         })
     })
@@ -364,7 +373,7 @@ extern "C" fn heif_track_get_urim_sample_entry_uri_of_first_cluster(
 ) -> Error {
     guarded(|| {
         t.ok_or(NULL)?.read(|e| {
-            let empty = e.created && e.frames.is_empty() && e.packets.is_empty();
+            let empty = e.first_description() == 0;
             if let Some(out) = out {
                 *out = if empty {
                     ptr::null()
