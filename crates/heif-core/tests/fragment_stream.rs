@@ -231,3 +231,69 @@ fn reordered_and_hidden_packets_retain_signed_physical_clocks() {
     }
     assert_eq!(r.finish().unwrap().duration, 30);
 }
+
+#[test]
+fn retry_between_fragments_with_only_movie_track_or_edit_timing() {
+    use fragments::{append, init, patch, words};
+
+    fn pair(mvhd: u32, mehd: u32, tkhd: u32, edits: &[u32]) -> (Vec<u8>, usize) {
+        let mut data = init(false, edits);
+        patch(&mut data, b"mvhd", 4, mvhd);
+        patch(&mut data, b"tkhd", 5, tkhd);
+        if mehd != 0 {
+            let box_data = words(b"mehd", &[0, mehd]);
+            // mvex is the last child of this fixture's moov.
+            for kind in [b"moov", b"mvex"] {
+                let start = data.windows(4).position(|w| w == kind).unwrap() - 4;
+                let len = (data.len() + box_data.len() - start) as u32;
+                data[start..start + 4].copy_from_slice(&len.to_be_bytes());
+            }
+            data.extend(box_data);
+        }
+        let run = [words(b"trun", &[5, 1, 0, 0])];
+        append(&mut data, 1, 0, &run, b"a");
+        let cut = data.len();
+        append(&mut data, 2, 3, &run, b"b");
+        (data, cut)
+    }
+
+    // Each fragment lasts 3/11 s. Only the complete track rounds to
+    // 546 movie ticks. mdhd is deliberately left unspecified throughout.
+    for (file, cut) in [
+        pair(0, 546, 0, &[]),
+        pair(546, 0, 0, &[]),
+        pair(546, 0, 546, &[]),
+        pair(0, 0, 0, &[0, 1, 100, 4, 65536]),
+        pair(0, 0, 0, &[0, 1, 200, 2, 65536]),
+    ] {
+        let complete = SequenceMovie::parse(&file).unwrap();
+        let mut reader = FragmentReader::new(file.len());
+        reader.push(&file[..cut]).unwrap();
+        assert_eq!(reader.next_packet().unwrap().bytes, b"a");
+        assert_eq!(reader.finish().unwrap_err(), Error::Truncated);
+        assert_eq!(reader.status(), Ok(Status::NeedMore));
+        assert_eq!(reader.push(&file[cut..]), Ok(Status::Ready));
+        let movie = reader.finish().unwrap();
+        assert_eq!(movie.duration, complete.duration);
+        assert_eq!(movie.avif_track(2).unwrap().samples().len(), 2);
+        assert_eq!(reader.next_packet().unwrap().bytes, b"b");
+        assert_eq!(reader.status(), Ok(Status::Finished));
+    }
+
+    // Longer input cannot fix incompatible declarations, a duration
+    // already exceeded, or a malformed edit following a future interval.
+    for (file, _) in [
+        pair(546, 600, 0, &[]),
+        pair(0, 545, 0, &[]),
+        pair(0, 0, 0, &[0, 2, 100, 8, 65536, 0, 2, 65536]),
+    ] {
+        let mut reader = FragmentReader::new(file.len() + 1024);
+        reader.push(&file).unwrap();
+        assert!(matches!(reader.finish(), Err(Error::Invalid(_))));
+        assert!(matches!(reader.status(), Err(Error::Invalid(_))));
+    }
+    let (file, _) = pair(0, 700, 0, &[]);
+    let mut reader = FragmentReader::new(file.len());
+    reader.push(&file).unwrap();
+    assert!(matches!(reader.finish(), Err(Error::Invalid(_))));
+}

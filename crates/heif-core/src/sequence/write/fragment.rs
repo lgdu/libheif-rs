@@ -450,10 +450,14 @@ fn cover_meta(w: &mut Writer, meta: &[u8], start: usize, end: usize) -> Result<u
         }
     }
     let b = iloc.ok_or(Error::Missing("cover locations"))?;
-    let mut loc = full(b.payload)?;
-    let base = match loc.uint(2)? {
-        0x4440 => true,
-        0x4400 => false,
+    let mut loc = Reader(b.payload);
+    let (version, _) = loc.full(1, 0)?;
+    // Some writers store the entire address in the 32-bit base field
+    // and omit extent_offset. Preserve the original iloc layout.
+    let (base, relative) = match loc.uint(2)? {
+        0x4440 => (true, true),
+        0x4400 => (false, true),
+        0x0440 => (true, false),
         _ => return Err(Error::Unsupported("fragment cover locations")),
     };
     let count = loc.uint(2)?;
@@ -467,6 +471,9 @@ fn cover_meta(w: &mut Writer, meta: &[u8], start: usize, end: usize) -> Result<u
     let mut offset = start;
     for _ in 0..count {
         loc.take(2)?;
+        if version == 1 && loc.uint(2)? != 0 {
+            return Err(Error::Unsupported("non-file cover construction"));
+        }
         if loc.uint(2)? != 0 {
             return Err(Error::Unsupported("external cover data"));
         }
@@ -474,7 +481,8 @@ fn cover_meta(w: &mut Writer, meta: &[u8], start: usize, end: usize) -> Result<u
         let origin = if base { loc.uint(4)? } else { 0 };
         let extents = loc.uint(2)?;
         let extent_at = loc_end - loc.0.len();
-        if extents != 1 || origin.checked_add(loc.uint(4)?) != Some(offset) {
+        let displacement = if relative { loc.uint(4)? } else { 0 };
+        if extents != 1 || origin.checked_add(displacement) != Some(offset) {
             return Err(Error::Unsupported("non-contiguous cover extents"));
         }
         let length = loc.uint(4)?;
@@ -484,7 +492,9 @@ fn cover_meta(w: &mut Writer, meta: &[u8], start: usize, end: usize) -> Result<u
         let target = new_start + (offset - start);
         if base {
             w.patch(base_at, target);
-            w.patch(extent_at, 0);
+            if relative {
+                w.patch(extent_at, 0);
+            }
         } else {
             w.patch(extent_at, target);
         }

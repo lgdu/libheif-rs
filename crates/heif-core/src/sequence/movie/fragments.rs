@@ -161,6 +161,7 @@ struct State {
     duration: u64,
     kinds: Vec<[u8; 4]>,
     defaults: Option<Defaults>,
+    initial_count: usize,
     count: usize,
     // The decode clock includes HEVC non-output samples. The media clock
     // used for edits and presentation excludes them, as with stbl/ctts.
@@ -280,6 +281,7 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
             return Err(Error::Invalid("media duration or sample count"));
         }
         return Ok(State {
+            initial_count: count,
             count,
             decode,
             visible: decode,

@@ -176,9 +176,42 @@ fn main() -> Result<()> {
         let fragmented = match mode.as_str() {
             "sync" => m.to_sync_fragmented(3840)?,
             "plugin" => m.to_fragmented(1)?,
+            "public-time" => m.to_fragmented((m.duration / 5).max(1))?,
+            "public-sync" => m.to_sync_fragmented((m.duration / 5).max(1))?,
             _ => return Err("unknown mode".into()),
         };
         stream::verify(&fragmented)?;
+        if mode.starts_with("public-") {
+            let original = heif_core::PrimaryItem::parse(&bytes)?;
+            let copy = heif_core::PrimaryItem::parse(&fragmented)?;
+            assert_eq!(original.data, copy.data);
+            assert_eq!(
+                (original.kind, original.width, original.height),
+                (copy.kind, copy.width, copy.height)
+            );
+            assert_eq!(original.hevc_config, copy.hevc_config);
+            assert_eq!(original.av1_config, copy.av1_config);
+            let movie = SequenceMovie::parse(&fragmented)?;
+            assert_eq!((movie.timescale, movie.duration), (m.timescale, m.duration));
+            assert_eq!(movie.tracks().len(), 1);
+            let id = movie.tracks()[0].id;
+            let a = m.sample_iter(id)?;
+            let b = movie.sample_iter(id)?;
+            assert_eq!(a.len(), b.len());
+            println!(
+                "{} {} {}",
+                movie.sample_chunk_starts(id)?.len(),
+                b.len(),
+                copy.data.len()
+            );
+            for (x, y) in a.zip(b) {
+                assert_eq!(x.bytes, y.bytes);
+                assert_eq!(
+                    (x.dts, x.decode_duration, x.pts, x.duration, x.is_sync),
+                    (y.dts, y.decode_duration, y.pts, y.duration, y.is_sync)
+                );
+            }
+        }
         fs::write(output, fragmented)?;
         return Ok(());
     }

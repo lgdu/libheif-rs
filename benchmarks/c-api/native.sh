@@ -108,6 +108,7 @@ case "$1" in
     fi
     python3 benchmarks/c-api/compare.py --work "$work" --original "$original" --rust "$rust" --check
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --public --check
+    python3 benchmarks/sequence/p141/covers.py --work "$work" --original "$original" --rust "$rust"
     python3 benchmarks/c-api/encode.py --work "$work" --prefix "$prefix" --rust "$rust" --public --check
     ;;
 esac

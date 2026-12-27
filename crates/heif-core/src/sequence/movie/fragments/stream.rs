@@ -6,6 +6,7 @@ use super::super::{
     Error, FileType, Range, Reader, Result, SequenceLimits, SequenceMovie, required,
 };
 use super::{Budget, MAX_FRAGMENTS, MAX_SAMPLES, State, disjoint, initialize, read_moof};
+use crate::sequence::{SequenceTrack, edits, optional};
 use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +98,8 @@ pub struct FragmentReader {
     limits: SequenceLimits,
     pos: usize,
     moov: Option<Range<usize>>,
+    declared: Option<u64>,
+    final_box: bool,
     prefix: Vec<Range<usize>>,
     states: Vec<State>,
     previous: Option<usize>,
@@ -123,6 +126,8 @@ impl FragmentReader {
             limits,
             pos: 0,
             moov: None,
+            declared: None,
+            final_box: false,
             prefix: Vec::new(),
             states: Vec::new(),
             previous: None,
@@ -195,15 +200,21 @@ impl FragmentReader {
         self.status()?;
         if !self.sealed {
             self.scan(true)?;
-            if self.pos != self.file.len()
-                || self.fragments == 0
-                || !self.pending.is_empty()
-                || self
-                    .states
-                    .iter()
-                    .any(|s| (!s.prefix_duration && s.visible < s.duration) || s.count == 0)
-            {
+            if self.pos != self.file.len() || self.fragments == 0 || !self.pending.is_empty() {
                 return Err(Error::Truncated);
+            }
+            let timing = self.awaiting_media().map_err(closed_error);
+            let err = match timing {
+                Ok(true) if self.file.len() < self.cap && !self.final_box => {
+                    return Err(Error::Truncated);
+                }
+                Ok(true) => Some(Error::Invalid("incomplete fragment timeline")),
+                Err(err) => Some(err),
+                Ok(false) => None,
+            };
+            if let Some(err) = err {
+                self.error = Some(err);
+                return Err(err);
             }
         }
         let result = SequenceMovie::parse_with_limits(&self.file, self.limits)
@@ -217,6 +228,43 @@ impl FragmentReader {
         self.error = result.as_ref().err().copied();
         self.sealed = result.is_ok();
         result
+    }
+
+    // At a complete moof/mdat boundary mdhd may be zero. Check the other
+    // clocks before sealing the stream, without reparsing the received runs.
+    fn awaiting_media(&self) -> Result<bool> {
+        let init = self.moov.clone().ok_or(Error::Missing("moov"))?;
+        let mut movie = SequenceMovie::initial(&self.file, &self.file[init], true, self.limits)?;
+        let prefix = self.states.iter().any(|s| s.initial_count != 0)
+            && movie.tracks().iter().map(|t| t.track_duration).max() == Some(movie.duration);
+        let mut target = if prefix { 0 } else { movie.duration };
+        if let Some(n) = self.declared.filter(|&n| n != 0) {
+            if target != 0 && target != n {
+                return Err(Error::Invalid("fragment movie duration"));
+            }
+            target = n;
+        }
+        let mut waiting = false;
+        let mut longest = 0;
+        let mut variable = false;
+        for (s, t) in self.states.iter().zip(&mut movie.tracks) {
+            if s.count == 0 || (!s.prefix_duration && s.visible < s.duration) {
+                waiting = true;
+                variable = true;
+                continue;
+            }
+            let (length, grows, short) = track_progress(s, t, movie.timescale)?;
+            longest = longest.max(length);
+            variable |= grows;
+            waiting |= short;
+        }
+        if target != 0 && longest != target {
+            if longest > target || !variable {
+                return Err(Error::Invalid("fragment movie duration"));
+            }
+            waiting = true;
+        }
+        Ok(waiting)
     }
 
     fn scan(&mut self, eof: bool) -> Result<()> {
@@ -242,6 +290,7 @@ impl FragmentReader {
                 self.error = Some(err);
                 return Err(err);
             }
+            self.final_box = self.file[start..start + 4] == [0; 4];
             self.pos = end;
         }
         Ok(())
@@ -265,7 +314,7 @@ impl FragmentReader {
                 let moov = &self.file[data.clone()];
                 let movie = SequenceMovie::initial(&self.file, moov, true, self.limits)?;
                 movie.check_links()?;
-                (self.states, self.index_bytes, _) =
+                (self.states, self.index_bytes, self.declared) =
                     initialize(movie.tracks(), required(moov, b"mvex")?, self.limits)?;
                 self.moov = Some(data);
             }
@@ -385,6 +434,87 @@ impl FragmentReader {
         self.pending = budget.extents.into();
         Ok(())
     }
+}
+
+// Current presentation length, whether it can grow, and whether this track
+// still needs packets. Only a media clock without a fixed end can grow.
+fn track_progress(s: &State, t: &mut SequenceTrack<'_>, scale: u32) -> Result<(u64, bool, bool)> {
+    let flexible = s.duration == 0 || s.prefix_duration;
+    let declared = t.track_duration != 0 && s.initial_count == 0;
+    if declared && !flexible {
+        return Ok((t.track_duration, false, false));
+    }
+    let Some(edts) = optional(t.trak, b"edts")? else {
+        let observed = t.movie_ticks(s.visible, scale)?;
+        return if declared {
+            Ok((t.track_duration, false, observed < t.track_duration))
+        } else {
+            Ok((observed, flexible, false))
+        };
+    };
+
+    let origin = s.origin.unwrap_or(0);
+    let clock = (!declared).then_some(scale);
+    t.duration = s.visible;
+    let mut list = edits::read_list(edts, origin, t, clock);
+    // A forward edit can start in a later fragment. Revalidate the entire
+    // list against a possible future end so a malformed edit stays terminal.
+    let max_end = s.visible + (MAX_SAMPLES - s.count) as u64 * u64::from(u32::MAX);
+    let mut short = false;
+    if flexible && list.is_err() {
+        t.duration = max_end;
+        if let Ok(future) = edits::read_list(edts, origin, t, clock) {
+            list = Ok(future);
+            short = true;
+        }
+    }
+    let (entries, total, repeat, open) = list?;
+    if repeat != 0 && t.track_duration == 0 {
+        return Err(Error::Unsupported("unspecified fragment repeat duration"));
+    }
+    let mut length = if declared || repeat != 0 {
+        t.track_duration
+    } else {
+        total
+    };
+    if !flexible {
+        return Ok((length, false, false));
+    }
+    for e in &entries {
+        let Some(start) = e.media_time else { continue };
+        if open {
+            // If priming is longer than the available media, only the
+            // preceding gaps have known durations so far.
+            if short {
+                length = total - e.duration;
+            }
+            continue;
+        }
+        let ticks = u128::from(e.duration)
+            * u128::from(s.timescale)
+            * u128::from(e.signed_rate().unsigned_abs());
+        let span = ticks.div_ceil(u128::from(scale) << 16);
+        if e.signed_rate() < 0 {
+            if span > u128::from(start) {
+                return Err(Error::Invalid("reverse edit outside media"));
+            }
+            continue;
+        }
+        // A single full-media entry can round up by part of a movie tick.
+        if entries.len() == 1
+            && e.rate == 65536
+            && (start == 0 || &s.handler == b"soun")
+            && e.duration <= t.movie_ticks(s.visible.saturating_sub(start), scale)?
+        {
+            continue;
+        }
+        let end = u128::from(start) + span.max(1);
+        if end > u128::from(max_end) {
+            return Err(Error::Invalid("edit outside media"));
+        }
+        short |= end > u128::from(s.visible);
+    }
+    Ok((length, open, short))
 }
 
 fn append_prefix(
