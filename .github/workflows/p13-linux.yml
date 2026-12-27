@@ -65,6 +65,8 @@ jobs:
         env:
           REPLAY_PUBLIC: ${{ inputs.public_samples }}
         run: bash benchmarks/c-api/native.sh package
+      - name: Check evaluated calls for the 369 reviewed C interfaces
+        run: python3 benchmarks/c-api/p134_calls.py
       - name: Collect only native comparison tables and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6

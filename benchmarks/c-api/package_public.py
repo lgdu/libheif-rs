@@ -13,16 +13,14 @@ import subprocess
 from compare import GOLDEN, TARGET, cases, require
 
 HEADER = ['arch', 'tool', 'set', 'attempted', 'exact', 'both_rejected', 'only_original', 'only_rust', 'extra_audio']
-# Only these six paths differ in availability or information output.
+# Both providers reject these headers. All successful header reports must match.
 INFO_REJECTED = {
     'broken-ftyp.heic', 'jpeg-with-heic-extension.heic',
     'android_jni/avifandroidjni/src/androidTest/assets/animated_avif/Chimera-AV1-10bit-480x270.avif',
 }
-AUDIO = (b"track 2\n  handler: 'soun' = unknown\n  repetitions: 1 (single playback)\n"
-         b"  sample entry type: mp4a\n  sample auxiliary information: ---\n")
 EXPECTED = [
     ['heif-info', 'HEIC', 106, 103, 2, 1, 0, 0],
-    ['heif-info', 'AVIF', 251, 249, 1, 0, 0, 1],
+    ['heif-info', 'AVIF', 251, 250, 1, 0, 0, 0],
     ['heif-test', 'HEIC', 103, 103, 0, 0, 0, 0],
     ['heif-test', 'AVIF', 248, 247, 0, 0, 1, 0],
 ]
@@ -44,8 +42,8 @@ def inspect(tool, path, name, environments):
         return 'only_original'
     require(old == new == 0 and before and after, 'header read')
     if path.name == 'colors-animated-8bpc-audio.avif':
-        require(after.count(AUDIO) == 1 and before == after.replace(AUDIO, b''), 'unexpected audio track text')
-        return 'extra_audio'
+        # The C track list omits audio even when the Rust native API can see it.
+        require(b"handler: 'soun'" not in after and b"handler: 'pict'" in after, 'track filtering')
     if path.name == 'stereo_pair.heic':
         for text in (b'camera intrinsic matrix:', b'camera extrinsic matrix:'):
             require(before.count(text) == 2, 'missing stereo calibration')

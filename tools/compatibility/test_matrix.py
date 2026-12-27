@@ -377,7 +377,7 @@ class MatrixTests(unittest.TestCase):
         columns = ("attempted", "exact", "both_rejected", "only_original", "only_rust", "extra_audio")
         expected = {
             ("heif-info", "HEIC"): (106, 103, 2, 1, 0, 0),
-            ("heif-info", "AVIF"): (251, 249, 1, 0, 0, 1),
+            ("heif-info", "AVIF"): (251, 250, 1, 0, 0, 0),
             ("heif-test", "HEIC"): (103, 103, 0, 0, 0, 0),
             ("heif-test", "AVIF"): (248, 247, 0, 0, 1, 0),
         }

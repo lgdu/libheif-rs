@@ -94,11 +94,11 @@ LIBHEIF_PLUGIN_PATH="$prefix/lib/codec-overrides" "$prefix/bin/heif-dec" --list-
 
 | 操作 | HEIC | AVIF |
 |---|---|---|
-| `heif-info` 比对完整信息文本 | 103 份相同，2 份共同拒读，1 份仅原版列出头信息 | 249 份相同，1 份共同拒读，1 份 Rust 多列一条音轨 |
+| `heif-info` 比对完整信息文本 | 103 份相同，2 份共同拒读，1 份仅原版列出头信息 | 250 份相同，1 份共同拒读 |
 | `heif-test --decode-img ID` 比对所有原生平面 | 103/103 逐字节一致 | 247/248 逐字节一致，1 份仅 Rust 输出像素 |
 
 - `stereo_pair.heic` 通过两个已知的 UUID 属性传递相机参数。Rust 将它们按 `cmin` 和 `cmex` 解析后，两幅图的内参和旋转矩阵都与原版相同。[改写测试](../crates/heif-core/tests/pair/relationships.rs)检查原样保留、删除、替换、无关 UUID 与重复属性。
-- `broken-truncated.heic` 的头信息在原版可见，Rust 在读取时即拒绝不完整文件。双方都不能解码该主图。`colors-animated-8bpc-audio.avif` 在 Rust 下多列一条 `soun/mp4a` 轨。只允许这一段额外文字，其他输出必须一致。
+- `broken-truncated.heic` 的头信息在原版可见，Rust 在读取时即拒绝不完整文件。双方都不能解码该主图。`colors-animated-8bpc-audio.avif` 在 P13.4 已对齐，C 客户端与原版均列出 `pict` 轨并忽略 `soun/mp4a` 轨。直接比对完整输出。Rust 原生接口仍可枚举音轨。
 - 六个双方拒读的文件无可用主图 ID，仅运行信息命令。其余 351 份按主图 ID 核对实际输出长度与 SHA-256。`quebec_3layer_op2.avif` 的原版命令退出码为 0 但输出为空，Rust 输出 98,280 字节。仅凭退出码会误判这项。
 
 ### ARM64 条件测试
