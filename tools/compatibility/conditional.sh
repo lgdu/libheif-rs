@@ -41,7 +41,7 @@ run() {
 }
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run workspace "${all[@]}" --no-fail-fast || incomplete=yes
 LD_LIBRARY_PATH="$prefix/lib$base_libs" run pinned "${all[@]}" -- --ignored libheif
-LD_LIBRARY_PATH="$prefix/lib$base_libs" run fixtures "${all[@]}" -- --ignored upstream_unc upstream_p1110 local_file_types
+LD_LIBRARY_PATH="$prefix/lib$base_libs" run fixtures "${all[@]}" -- --ignored upstream_unc upstream_p1110 local_file_types context::upstream:: mini::upstream::
 run parameters "${all[@]}" -- --ignored upstream_p1111 export_apple_fixtures wasm_bridge --test-threads=1
 cmp docs/x264-parameters.csv "$X264_PARAMETER_CSV"
 LD_LIBRARY_PATH="$AV1_REFERENCE_LIB$base_libs" run av1 cargo test --locked --offline -p heif-avif \
