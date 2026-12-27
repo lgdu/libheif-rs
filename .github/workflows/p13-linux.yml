@@ -71,6 +71,9 @@ jobs:
       - name: Verify the independently ported libheif cases
         run: |
           set -eo pipefail
+          export PKG_CONFIG_PATH="$PWD/target/c-api/de265/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib" LIBRARY_PATH="$PWD/target/c-api/de265/lib"
+          pkg-config --exact-version=1.1.3 libde265
           export LIBHEIF_TESTS="$PWD/target/libheif-bench/libheif-1.23.7/tests"
           cargo test --locked -p heif-core --features compression --lib -- --include-ignored --skip upstream_unc_tiles | tee target/c-api/p155-core.txt
           cargo test --locked -p heif-core --test hevc_brands | tee target/c-api/p155-brands.txt
