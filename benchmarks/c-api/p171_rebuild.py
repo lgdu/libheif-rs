@@ -41,6 +41,20 @@ def package(path):
     raise SystemExit('missing package owner for ' + path)
 
 
+def installed(arch):
+    """Ignore foreign architectures and removed packages with residual metadata."""
+    rows = output('dpkg-query', '-W', '-f=${binary:Package} ${Architecture} ${db:Status-Status} ${Version}\n')
+    result = {}
+    for line in rows.splitlines():
+        fields = line.split()
+        if len(fields) != 4 or fields[1] not in (arch, 'all') or fields[2] != 'installed':
+            continue
+        name, _, _, version = fields
+        for alias in (name, name.split(':')[0]):
+            result[alias] = (name, version)
+    return result
+
+
 def inputs(library):
     deps = set(TOOLS)
     for tool in ('cc', 'c++', 'ld', 'pkg-config'):
@@ -56,14 +70,19 @@ def inputs(library):
             else:
                 shared[name] = package(path)
                 deps.add(shared[name])
-    versions = output('dpkg-query', '-W', '-f=${binary:Package}=${Version} ${db:Status-Status}\n',
-                      *sorted(deps)).splitlines()
-    check(all(v.endswith(' installed') for v in versions), 'missing SDK development packages')
+    arch = output('dpkg', '--print-architecture')
+    database = installed(arch)
+    missing = deps - database.keys()
+    check(not missing, 'missing SDK packages on ' + arch + ' ' + ', '.join(sorted(missing)))
+    versions = {'='.join(database[name]) for name in deps}
+    for lib, name in shared.items():
+        if name not in ARCHIVES:
+            shared[lib] = database[name][0]
     release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
     return dict(os=release['ID'], version=release['VERSION_ID'].strip('"'),
-                arch=output('dpkg', '--print-architecture'), rustc=output('rustc', '-vV'),
+                arch=arch, rustc=output('rustc', '-vV'),
                 cargo=output('cargo', '-V'), cargo_lock=sha(Path('Cargo.lock')), archives=ARCHIVES,
-                apt=sorted({v.split()[0] for v in versions}), shared=shared)
+                apt=sorted(versions), shared=shared)
 
 
 def main():
