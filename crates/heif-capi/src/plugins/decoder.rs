@@ -236,10 +236,16 @@ impl Selected {
             }
             child.limits().check_area(&child.info)?;
             let mask = self.decode_one(&child, o, &index)?;
-            if (mask.width, mask.height) != (result.width, result.height) {
-                return Err(Failure::Invalid.into());
-            }
-            Some(mask)
+            // An independently transformed alpha item may have a different
+            // display size. Match the built-in decoders' nearest-neighbour
+            // coverage mapping after validating each coded size separately.
+            Some(
+                if (mask.width, mask.height) == (result.width, result.height) {
+                    mask
+                } else {
+                    mask.scale(result.width, result.height)?
+                },
+            )
         } else {
             None
         };
@@ -356,15 +362,32 @@ impl Selected {
                 return Err(error(7, 0, c"Decoder returned no picture"));
             }
             let result = *Box::from_raw(img);
-            let expected = if o.ignore_transformations {
-                (h.info.ispe_width, h.info.ispe_height)
-            } else {
-                (h.info.width, h.info.height)
-            };
-            if (result.width, result.height) != expected {
+            // A codec sees only the elementary stream. Check the raw
+            // dimensions before applying any container-level transforms.
+            if (result.width, result.height) != (item.width, item.height) {
                 return Err(Failure::Invalid.into());
             }
-            Ok(result)
+            if o.ignore_transformations || !item.has_transform {
+                return Ok(result);
+            }
+            let (rows, fmt) = borrow_rows(&result, false)?;
+            let signal = result.profiles.nclx.unwrap_or(heif_pixels::ENCODE_COLOR);
+            let view = heif_pixels::PlaneView::new(&rows, item.width, item.height, signal, fmt);
+            let plane = view.to_planar().map_err(Failure::from)?;
+            drop(result);
+            let display =
+                heif_heic::transform_plugin_plane(plane, index, &item).map_err(Failure::from)?;
+            if (display.width, display.height) != (h.info.width, h.info.height) {
+                return Err(Failure::Invalid.into());
+            }
+            // Keep samples and depth intact until color and coverage are
+            // combined. The final renderer alone handles output conversion.
+            let native = crate::decode::output::Native::new(display);
+            let mut raw = crate::options::Settings::read(ptr::null(), "", false, false)?;
+            raw.passthrough = true;
+            let frame =
+                crate::decode::output::render(native.view(), None, false, 99, 99, &raw, false)?;
+            Ok(Image::new(frame)?)
         }
     }
 }

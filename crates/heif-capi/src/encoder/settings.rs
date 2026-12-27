@@ -154,6 +154,9 @@ extern "C" fn heif_encoder_set_lossy_quality(e: Option<&mut Encoder>, quality: i
         if let Some(s) = &e.session {
             return s.set("quality", quality);
         }
+        if e.format == 9 {
+            return Ok(());
+        }
         e.set_integer("quality", quality)
     })
 }
@@ -164,6 +167,9 @@ extern "C" fn heif_encoder_set_lossless(e: Option<&mut Encoder>, enabled: i32) -
         let e = e.ok_or(NULL)?;
         if let Some(s) = &e.session {
             return s.set("lossless", enabled);
+        }
+        if e.format == 9 {
+            return Ok(());
         }
         e.set_boolean("lossless", enabled)
     })

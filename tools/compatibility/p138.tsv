@@ -1,0 +1,70 @@
+条目	验证状态	复核结论
+heif_context_add_XMP_metadata	已验证	写入原始 XMP，按 MIME 读回并逐字节核对，另测从文件读入后追加。
+heif_context_add_XMP_metadata2	已验证	核对自动压缩策略下的 XMP 内容，和不指定压缩接口同文件并存。
+heif_context_add_empty_unci_image	已验证	对照直接参数、选项内嵌参数、两者同时提供的优先级及同时缺失时的错误码。
+heif_context_add_exif_metadata	已验证	读回小端 TIFF 和 Exif 前缀，核对四字节偏移与完整数据。
+heif_context_add_generic_metadata	已验证	写入含 NUL 的二进制 MIME 元数据，核对同图多个 MIME 项的顺序、标签与内容。
+heif_context_add_generic_uri_metadata	已验证	对照 URI 元数据的项目编号和载荷。原版写端丢弃 URI 标签，Rust 保留，双端按实际文件读取。
+heif_context_add_grid_image	已验证	核对分步建立的 122×64 画布、两列一行及末块裁边。
+heif_context_add_image_tile	已验证	倒序写入两块不同内容的 AV1 图块，重读核对位置、编号与像素。
+heif_context_debug_dump_boxes_to_file	已验证	检查文件、借用内存和回调流读入后的文件描述符输出，不约束诊断文本的逐字节格式。
+heif_context_encode_grid	已验证	单次写入两个 64×64 图块，对照重读几何、图块顺序及原版参数次序。
+heif_context_get_entity_groups	已验证	核对 altr 与未注册分组共存、类型和成员过滤、空结果与成员数量预算。
+heif_context_get_image_handle	已验证	按枚举 ID 取句柄，核对不存在的 ID 返回 5/2000，并检查空句柄。
+heif_context_get_list_of_top_level_image_IDs	已验证	三种输入路径核对有效数量、首个 ID 和缓冲区哨兵。
+heif_context_get_number_of_top_level_images	已验证	文件、借用内存、回调流对照含隐藏元数据与文本时的顶层数量。
+heif_context_get_primary_image_handle	已验证	重读同一上下文并释放后，逐一使用旧主图句柄解码，核对编号与像素。
+heif_context_get_text_item	已验证	验证两条文本、未知 ID 的 5/2000、回调流按需取数及项目内容。
+heif_context_is_top_level_image_ID	已验证	对照实际主图 ID 和未知 ID 的可见性。
+heif_context_read_from_file	已验证	读入带时间戳、投影、文本和多种元数据的 AVIF，另用原版 C++ 包装打开。
+heif_context_read_from_memory	已验证	读取追加实体组的副本，在释放输入后继续按成员和类型查询。
+heif_context_read_from_memory_without_copy	已验证	复用已读上下文，验证输入存活期间的文本、元数据、句柄和实体组预算错误。
+heif_context_read_from_reader	已验证	对照 v1 回调输入中的标题和元数据，解码短读失败后恢复回调并重试。
+heif_context_set_max_decoding_threads	已验证	依次设置 0、1、2 线程后重读解码并核对像素，不据此断言并行度。
+heif_context_set_write_mini_format	已验证	切换 mini 开关后恢复普通封装，核对投影和时间戳，另见已有 mini 对照。
+heif_context_write	已验证	首个回调报告编码错误，第二次返回空成功消息，核对错误传播及后续保存。
+heif_context_write_to_file	已验证	写入整图、分步和整批 Grid、带注释 AVIF，重读并核对像素与属性。
+heif_decode_image	已验证	对照 RGB8 交错输出的有效字节、尺寸、时间戳、投影和流式失败重试。
+heif_decoder_descriptor_get_id_name	已验证	确认 AV1 解码器目录中 dav1d 的稳定 ID，逐项检查名称指针。
+heif_decoder_descriptor_get_name	已验证	检查 AV1 解码器名称非空，保留实现名和依赖版本差异。
+heif_deinit	已验证	嵌套初始化后释放一次仍可查询、加载和卸载模块，最后配平引用。
+heif_entity_groups_release	已验证	释放类型及成员过滤后的数组，覆盖零匹配时的非空返回值。
+heif_free_plugin_directories	已验证	获取并释放目录数组，配合插件单独和批量加载测试。
+heif_get_decoder_descriptors	已验证	枚举 AV1 解码器并验证 dav1d 可选，构建相关后端集合独立列示。
+heif_get_plugin_directories	已验证	读取并释放非空搜索目录列表，路径覆盖见插件发现对照。
+heif_have_decoder_for_format	已验证	验证当前构建支持 AV1，核对描述符列表及实际解码可用。
+heif_image_get_omaf_image_projection	已验证	对照编码前等距柱状投影与解码后的立方体投影。
+heif_image_get_tai_timestamp	已验证	核对独立释放的像素时间戳副本、版本降级与解码回读。
+heif_image_handle_add_text_item	已验证	同图添加两条 UTF-8 文本，一次取得写入句柄，一次省略，并验证已读上下文添加。
+heif_image_handle_decode_image_tile	已验证	逐块解码两个 AVIF Grid，核对交错通道、行距下限与首个像素。
+heif_image_handle_get_grid_image_tile_id	已验证	核对两种 Grid 的合法坐标、倒序编号和列越界错误。
+heif_image_handle_get_image_tiling	已验证	读取 128×64 与 122×64 画布的行列数、图块及画布尺寸。
+heif_image_handle_get_list_of_metadata_block_IDs	已验证	对照以 1 和 8 为容量的列表，核对类型过滤、项目顺序与截断。
+heif_image_handle_get_list_of_text_item_ids	已验证	核对容量一和三的枚举结果、文本顺序和未写入位置。
+heif_image_handle_get_metadata	已验证	对照 Exif、XMP、二进制和 URI 项的完整字节、输出边界、空缓冲和未知 ID。
+heif_image_handle_get_metadata_content_type	已验证	核对同文件普通 XMP、自动 XMP 和二进制的 MIME 名称及无 MIME 的空字符串。
+heif_image_handle_get_metadata_item_uri_type	已验证	两套读端对同一文件的 URI 标签一致，写端保留差异另列。
+heif_image_handle_get_metadata_size	已验证	比较五个元数据块读出长度和实际写入边界。
+heif_image_handle_get_metadata_type	已验证	逐 ID 核对 Exif、mime 和 URI 类型及不存在 ID 的空结果。
+heif_image_handle_get_number_of_metadata_blocks	已验证	验证无过滤、Exif、mime、URI 和未知类型计数，文本不误计入元数据。
+heif_image_handle_get_number_of_text_items	已验证	核对同一主图的两条文本与其他 MIME 元数据分离。
+heif_image_handle_get_omaf_image_projection	已验证	重读等距柱状与立方体投影，核对句柄和解码图像结果。
+heif_image_handle_set_omaf_image_projection	已验证	先设置立方体投影再追加时钟属性，核对序列化没有覆盖后续时间信息。
+heif_image_set_omaf_image_projection	已验证	像素图像设置等距柱状投影，与时间戳共存时编码并重读。
+heif_image_set_tai_timestamp	已验证	比较版本 0、1、2 的输入，版本化复制到独立的 v1 包，释放输入后保存。
+heif_init	已验证	测试嵌套初始化与配对释放后的插件及解码器可用性。
+heif_item_get_property_tai_clock_info	已验证	核对高位不确定度、时钟分辨率、负漂移及类型。
+heif_item_get_property_tai_timestamp	已验证	读回 64 位时间戳和三项状态，验证不存在项目的错误。
+heif_item_set_property_tai_clock_info	已验证	检查时钟属性关联、重复设置错误和重读后的数值。
+heif_item_set_property_tai_timestamp	已验证	检查重复时间戳、可选输出参数以及与投影、时钟共存。
+heif_load_plugin	已验证	加载指定受控编码模块，核对插件类别和卸载。
+heif_load_plugins	已验证	按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
+heif_register_decoder	已验证	以不支持的未来版本核对旧式注册接口与新接口一致的失败码。
+heif_register_decoder_plugin	已验证	核对未来版本拒绝，另见既有解码回调表注册、选择和调用对照。
+heif_register_encoder_plugin	已验证	核对未来版本拒绝及动态编码模块加载，第三方实现独立验收。
+heif_text_item_get_content	已验证	释放文本对象后继续读取并释放 UTF-8 内容副本。
+heif_text_item_get_id	已验证	对照新建文本的 ID 及重读后的逐条 ID。
+heif_text_item_get_property_extended_language	已验证	有语言时返回可释放副本，无语言时返回 2/116。
+heif_text_item_release	已验证	验证创建和查询取得的文本句柄独立释放，内容和语言副本独立存活。
+heif_text_item_set_extended_language	已验证	检查首次设定、重复写入、对已读取文件修改的错误码和原语言保留。
+heif_unload_plugin	已验证	核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。

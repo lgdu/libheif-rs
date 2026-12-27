@@ -1,0 +1,70 @@
+条目	验证状态	复核结论
+heif_context_add_compatible_brand	已验证	重复添加 geo1 并检查最终兼容品牌列表。
+heif_context_add_overlay_image	已验证	互读两个带负偏移的图层、背景色和 80×64 画布，比较叠加图 RGBA 摘要。
+heif_context_encode_image	已验证	互读 RGB、单色及透明图，验证两种编码格式、内外置 AOM、ICC 和 NCLX 同写及选项释放。
+heif_context_get_encoder	已验证	分别从内置描述符及动态加载前后的指针差集取得编码器，核对独立参数和图像写出。
+heif_context_get_encoder_descriptors	已验证	核对旧式上下文接口的格式和名称过滤结果与全局描述符对应。
+heif_context_get_encoder_for_format	已验证	按格式取得独立编码器，修改另一实例的质量后核对该实例默认值保持不变。
+heif_context_get_region_item	已验证	核对按 ID 查询两类区域项、内存新增项、非区域 ID 和未知 ID。失败返回 5/2000 且输出槽不变。
+heif_context_set_major_brand	已验证	指定 mif1 并核对写出后主品牌，覆盖 HEIC、AVIF 及外置 AOM。
+heif_context_set_primary_image	已验证	先选叠加图再选独立透明图，写出重读后核对主图 ID、显示尺寸和 Alpha。
+heif_context_set_unif	已验证	启用统一 ID 空间后对照 unif 品牌、图像及区域 ID。跨轨分配另见 P13.5。
+heif_encoder_get_parameter	已验证	核对类型化布尔设置后由通用接口改写和读取的文本表示。
+heif_encoder_get_parameter_boolean	已验证	内置与外置编码器均对照 lossless 布尔值读回。
+heif_encoder_get_parameter_integer	已验证	读回有效质量值，核对失败后原值及独立编码器的默认值。
+heif_encoder_get_parameter_string	已验证	无效采样值写入失败后读取 chroma，验证保留的字符串及终止符。
+heif_encoder_set_parameter	已验证	核对 lossless 文本切换、AOM 速度及线程、x265 预设和线程选项。
+heif_encoder_set_parameter_boolean	已验证	启用 lossless 并由通用接口关闭，核对类型化读回和最终编码结果。
+heif_encoder_set_parameter_integer	已验证	将 quality 设为 77，再写越界值 101，对照错误和旧值保留。
+heif_encoder_set_parameter_string	已验证	设 chroma 为 420 后传入无效枚举，检查错误及旧值保留。
+heif_get_encoder_descriptors	已验证	核对 x265、AOM 名称与格式过滤、无匹配项及同名外置 AOM 描述符的独立身份。
+heif_have_encoder_for_format	已验证	核对内置 HEVC、AV1 格式可用性，另在加载 AOM 外置模块后查询 AV1。
+heif_image_get_ambient_viewing_environment	已验证	核对解码图像的环境光在双侧读取中的原始值。
+heif_image_get_color_profile_type	已验证	解码图像核对 ICC 和 NCLX 共存时的 prof 类型优先级。
+heif_image_get_content_light_level	已验证	核对解码图像的内容光级在双侧读取中的原始值。
+heif_image_get_mastering_display_colour_volume	已验证	核对解码图像的母版色容积在双侧读取中的原始值。
+heif_image_get_nclx_color_profile	已验证	解码图像对照 YUV 透传的 NCLX 和 RGBA 转换后缺失时的 10/0。
+heif_image_get_nominal_diffuse_white_luminance	已验证	核对解码图像的标称漫反射白亮度在双侧读取中的原始值。
+heif_image_get_raw_color_profile	已验证	解码图像逐字节比较 ICC 载荷并检查输出缓冲区下一字节未改写。
+heif_image_get_raw_color_profile_size	已验证	解码图像读取二进制 ICC 测试载荷的精确字节数，含内部及结尾零字节。
+heif_image_handle_add_region_item	已验证	验证多区域项，允许省略返回句柄再按 ID 取回新项。
+heif_image_handle_get_ambient_viewing_environment	已验证	核对主图句柄的环境光原始字段与空输出查询。
+heif_image_handle_get_color_profile_type	已验证	主图句柄核对 ICC 和 NCLX 共存时的 prof 类型优先级。
+heif_image_handle_get_content_light_level	已验证	核对主图句柄的内容光级原始字段与空输出查询。
+heif_image_handle_get_list_of_region_item_ids	已验证	核对列表顺序、容量 1 截断、容量 3 剩余槽不变和新增区域 ID。
+heif_image_handle_get_mastering_display_colour_volume	已验证	核对主图句柄的母版色容积原始字段与空输出查询。
+heif_image_handle_get_nclx_color_profile	已验证	主图句柄检查源图 NCLX 三个色彩字段和全范围标记。
+heif_image_handle_get_nominal_diffuse_white_luminance	已验证	核对主图句柄的标称漫反射白亮度在双侧读取中的原始值。
+heif_image_handle_get_number_of_region_items	已验证	核对同一主图的两个区域项和内存新增的第三个区域项，分别读取形状、蒙版和短路径。
+heif_image_handle_get_raw_color_profile	已验证	主图句柄逐字节比较 ICC 载荷并检查输出缓冲区下一字节未改写。
+heif_image_handle_get_raw_color_profile_size	已验证	主图句柄读取二进制 ICC 测试载荷的精确字节数，含内部及结尾零字节。
+heif_image_handle_has_ambient_viewing_environment	已验证	核对主图句柄的环境光存在标记。
+heif_image_handle_has_content_light_level	已验证	核对主图句柄的内容光级存在标记。
+heif_image_handle_has_mastering_display_colour_volume	已验证	核对主图句柄的母版色容积存在标记。
+heif_image_handle_has_nominal_diffuse_white_luminance	已验证	核对主图句柄的标称漫反射白亮度存在标记。
+heif_image_handle_set_ambient_viewing_environment	已验证	重复写入两组不同的环境光，互读检查首组值及解码图像继承。
+heif_image_handle_set_content_light_level	已验证	重复写入两组不同的内容光级，互读检查首组值及解码图像继承。
+heif_image_handle_set_mastering_display_colour_volume	已验证	重复写入两组不同的母版色容积，互读检查首组值及解码图像继承。
+heif_image_handle_set_nominal_diffuse_white_luminance	已验证	重复写入两组不同的标称漫反射白亮度，互读检查首组值及解码图像继承。
+heif_image_has_ambient_viewing_environment	已验证	核对解码图像的环境光存在标记。
+heif_image_has_content_light_level	已验证	核对解码图像的内容光级存在标记。
+heif_image_has_mastering_display_colour_volume	已验证	核对解码图像的母版色容积存在标记。
+heif_image_has_nominal_diffuse_white_luminance	已验证	核对解码图像的标称漫反射白亮度存在标记。
+heif_region_get_ellipse	已验证	逐项核对椭圆中心与非等长两轴半径。
+heif_region_get_ellipse_transformed	已验证	核对非整数缩放、旋转镜像后的中心和半径，区分点和长度的换算。
+heif_region_get_mask_image	已验证	按行对照三种跨字节内联蒙版、压缩单色引用蒙版的尺寸、位置和可见像素摘要。
+heif_region_get_point_transformed	已验证	核对负坐标的非整数缩放、旋转镜像和缺失目标的单位变换。
+heif_region_get_polygon_points_transformed	已验证	逐点对照四顶点多边形映射，含负坐标与非整数缩放。
+heif_region_get_polyline_points_transformed	已验证	核对三顶点开放路径的坐标顺序、非整数缩放及尾部保留槽。
+heif_region_get_rectangle	已验证	检查带负原点的矩形尺寸，传入点对象对照 5/2006。
+heif_region_get_rectangle_transformed	已验证	对照非整数缩放、旋转镜像后的角点和有向宽高至小数点后六位。
+heif_region_item_add_region_ellipse	已验证	写入两轴不等的椭圆，读回中心和半径并对照变换。
+heif_region_item_add_region_inline_mask	已验证	验证 127 与 128 的二值化边界、6×3 输入向 5×2 裁剪及向 9×4 补零。
+heif_region_item_add_region_inline_mask_data	已验证	核对高位在前的 7×3 紧凑位图，过短、过长均返回 2/136。
+heif_region_item_add_region_point	已验证	写入负横坐标点并通过两侧区域读取接口核对变换结果。
+heif_region_item_add_region_polygon	已验证	互读正常多边形，覆盖负点数与内存中 0 至 2 个点。文件写出仍要求至少 3 个点。
+heif_region_item_add_region_polyline	已验证	互读开放路径，覆盖缺失坐标和内存中 0 至 2 个点。文件写出仍要求至少 2 个点。
+heif_region_item_add_region_rectangle	已验证	写入负纵坐标矩形，读回原始及变换后的角点与尺寸。
+heif_region_item_add_region_referenced_mask	已验证	对照有符号位移和 32×24 放置尺寸，实际引用 64×64 编码图像。
+heif_region_item_get_id	已验证	两组区域项目逐个比对取回的 ID 和列表中原 ID。
+heif_region_item_get_list_of_regions	已验证	核对只取首个形状和完整列表的数量、尾槽及先释放父项后读取形状。

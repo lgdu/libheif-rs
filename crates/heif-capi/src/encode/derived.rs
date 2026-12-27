@@ -92,6 +92,7 @@ pub(crate) struct GridDraft {
     filled: usize,
     format: Option<Format>,
     encoded: Vec<Arc<Item>>,
+    raw: Vec<Vec<u8>>,
     bytes: usize,
     extras: Properties,
 }
@@ -128,6 +129,7 @@ impl GridDraft {
             filled: 0,
             format: None,
             encoded: vec![],
+            raw: vec![],
             bytes: 0,
             extras: vec![],
         })
@@ -149,6 +151,39 @@ impl GridDraft {
             if samples == 0 || (extent - 1) / samples != n - 1 {
                 return Err(INVALID);
             }
+        }
+        if encoder.format == 8 {
+            if self.collection.next_id() != 1
+                || !self.encoded.is_empty()
+                || self.settings.orientation != 1
+            {
+                return Err(crate::UNSUPPORTED);
+            }
+            let tile = crate::image::unci::convert(img)?;
+            let file = tile.encode().map_err(Failure::from)?;
+            if let Some(first) = self.raw.first() {
+                let payloads = |data: &[u8]| {
+                    properties(data, 1)
+                        .into_iter()
+                        .map(|p| (p.kind, p.payload.to_vec()))
+                        .collect::<Vec<_>>()
+                };
+                if payloads(first) != payloads(&file) {
+                    return Err(INVALID);
+                }
+            }
+            let total = self.bytes.checked_add(file.len()).ok_or(Failure::Limit)?;
+            if total > 256 << 20 {
+                return Err(Failure::Limit.into());
+            }
+            self.bytes = total;
+            self.ids[slot] = self.filled as u32 + 1 + u32::from(self.incremental);
+            self.filled += 1;
+            self.raw.push(file);
+            return Ok(());
+        }
+        if !self.raw.is_empty() {
+            return Err(INVALID);
         }
         let id =
             self.collection.next_id() + self.encoded.len() as u32 + u32::from(self.incremental);
@@ -207,6 +242,9 @@ impl GridDraft {
     pub(crate) fn rollback(&mut self, x: u32, y: u32) {
         let slot = (y * self.columns + x) as usize;
         let id = std::mem::take(&mut self.ids[slot]);
+        if let Some(file) = self.raw.pop() {
+            self.bytes -= file.len();
+        }
         while self.encoded.last().is_some_and(|i| i.id >= id) {
             if let Some(item) = self.encoded.pop() {
                 self.bytes -= item.packet.len();
@@ -224,12 +262,33 @@ impl GridDraft {
             + if self.incremental {
                 0
             } else {
-                self.encoded.len() as u32
+                (self.encoded.len() + self.raw.len()) as u32
             };
         c.items.extend_from_slice(&self.encoded);
         c.edits
             .grid(id, self.size, self.columns, self.rows, &self.ids)
             .map_err(Failure::from)?;
+        if !self.raw.is_empty() {
+            for (tile, file) in ((1 + u32::from(self.incremental))..).zip(&self.raw) {
+                let index = ImageIndex::parse(file).map_err(Failure::from)?;
+                let data = index.raw_item_data(1, 256 << 20).map_err(Failure::from)?;
+                c.edits
+                    .add_metadata(tile, *b"unci", &[], &[], data.into_owned())
+                    .map_err(Failure::from)?;
+                for p in index.associated_properties(1).map_err(Failure::from)? {
+                    c.edits
+                        .property(
+                            tile,
+                            tile,
+                            p.kind,
+                            p.payload.to_vec(),
+                            !matches!(&p.kind, b"ispe" | b"colr"),
+                        )
+                        .map_err(Failure::from)?;
+                }
+            }
+            return ctx.install_single(c.edits.write_uncompressed_grid(id).map_err(Failure::from)?);
+        }
         let through = c.next_id() - 1;
         let pixi = &self.format.as_ref().ok_or(INVALID)?.pixi;
         c.edits

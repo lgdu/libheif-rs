@@ -140,6 +140,7 @@ pub struct RegionWriter<'a> {
     additions: Vec<Addition>,
     replacements: BTreeMap<u16, Addition>,
     imported: BTreeMap<u16, Imported>,
+    metadata_headers: BTreeMap<u16, Vec<u8>>,
     updates: BTreeMap<u32, Properties>,
     remaining: usize,
 }
@@ -185,6 +186,7 @@ impl<'a> RegionWriter<'a> {
             additions: Vec::new(),
             replacements: BTreeMap::new(),
             imported: BTreeMap::new(),
+            metadata_headers: BTreeMap::new(),
             updates: BTreeMap::new(),
             remaining,
         })
@@ -220,6 +222,56 @@ impl<'a> RegionWriter<'a> {
             .ok_or(Error::Limit)?;
         self.updates.insert(id, props);
         Ok(())
+    }
+
+    /// Append a hidden metadata item, optionally with a cdsc reference.
+    /// An image ID of zero denotes an independent item. Unlike captions,
+    /// a MIME metadata block need not contain UTF-8 text.
+    #[doc(hidden)]
+    pub fn add_metadata_block(
+        &mut self,
+        image_id: u32,
+        kind: [u8; 4],
+        label: &[u8],
+        encoding: &[u8],
+        data: Vec<u8>,
+    ) -> Result<u32> {
+        let targets = if image_id == 0 {
+            Vec::new()
+        } else {
+            self.targets(&[image_id])?
+        };
+        if data.is_empty() || label.contains(&0) || encoding.contains(&0) {
+            return Err(Error::Invalid("metadata block"));
+        }
+        let extra = label
+            .len()
+            .checked_add(encoding.len())
+            .ok_or(Error::Limit)?;
+        if extra > self.remaining || data.len() > self.remaining - extra {
+            return Err(Error::Limit);
+        }
+        let mut suffix = kind.to_vec();
+        suffix.push(0); // item_name
+        if matches!(&kind, b"mime" | b"uri ") {
+            suffix.extend_from_slice(label);
+            suffix.push(0);
+        }
+        if &kind == b"mime" {
+            suffix.extend_from_slice(encoding);
+            suffix.push(0);
+        }
+        let id = self.append(Addition {
+            id: 0,
+            mime: None,
+            mask: None,
+            targets,
+            refs: Vec::new(),
+            data,
+        })?;
+        self.remaining -= extra;
+        self.metadata_headers.insert(id as u16, suffix);
+        Ok(id)
     }
 
     /// Share one nonempty UTF-8 annotation between one or more existing images.
@@ -511,11 +563,55 @@ impl<'a> RegionWriter<'a> {
         self.write_with_track_metadata(&[])
     }
 
+    /// Append one item reference without changing the existing IDs or packets.
+    #[doc(hidden)]
+    pub fn write_with_reference(
+        &self,
+        kind: [u8; 4],
+        from: u32,
+        targets: &[u32],
+    ) -> Result<Vec<u8>> {
+        if self.index.item(from).is_none()
+            || targets.is_empty()
+            || targets
+                .iter()
+                .any(|&id| id == from || self.index.item(id).is_none())
+        {
+            return Err(Error::Invalid("item reference"));
+        }
+        if targets.len() > MAX_ITEMS || self.index.references().count() + targets.len() > MAX_ITEMS
+        {
+            return Err(Error::Limit);
+        }
+        self.write_edits(&[], Some((kind, from, targets)), None)
+    }
+
+    /// Replace a terminated infe name while retaining the type-specific suffix.
+    #[doc(hidden)]
+    pub fn write_with_name(&self, id: u32, name: &[u8]) -> Result<Vec<u8>> {
+        if self.index.item(id).is_none() || name.contains(&0) {
+            return Err(Error::Invalid("item name"));
+        }
+        if name.len() > self.remaining {
+            return Err(Error::Limit);
+        }
+        self.write_edits(&[], None, Some((id, name)))
+    }
+
     /// Also replace complete track annotations by real track ID. Repack all
     /// original media packets without decoding. Auxiliary streams become contiguous.
     pub fn write_with_track_metadata(
         &self,
         edits: &[(u32, &crate::TrackMetadata)],
+    ) -> Result<Vec<u8>> {
+        self.write_edits(edits, None, None)
+    }
+
+    fn write_edits(
+        &self,
+        edits: &[(u32, &crate::TrackMetadata)],
+        reference: Option<([u8; 4], u32, &[u32])>,
+        rename: Option<(u32, &[u8])>,
     ) -> Result<Vec<u8>> {
         let index = &self.index;
         let mut w = Writer(Vec::new());
@@ -537,7 +633,21 @@ impl<'a> RegionWriter<'a> {
             let mut r = Reader(b.payload);
             let (version, _) = r.full(3, 1)?;
             let id = r.uint(if version == 3 { 4 } else { 2 })? as u16;
-            if let Some((mime, encoding)) = self.replacements.get(&id).and_then(|a| a.mime.as_ref())
+            if let Some((_, name)) = rename.filter(|(target, _)| *target == u32::from(id)) {
+                if version < 2 || &b.kind != b"infe" {
+                    return Err(Error::Unsupported("item name layout"));
+                }
+                r.take(6)?;
+                let prefix = b.payload.len() - r.0.len();
+                crate::annotations::string(&mut r)?;
+                let start = w.start(b"infe");
+                w.0.extend_from_slice(&b.payload[..prefix]);
+                w.0.extend_from_slice(name);
+                w.0.push(0);
+                w.0.extend_from_slice(r.0);
+                w.end(start);
+            } else if let Some((mime, encoding)) =
+                self.replacements.get(&id).and_then(|a| a.mime.as_ref())
             {
                 r.take(6)?;
                 crate::annotations::string(&mut r)?;
@@ -555,7 +665,9 @@ impl<'a> RegionWriter<'a> {
             w.u32(0x02000001);
             w.u16(a.id);
             w.u16(0);
-            if let Some((mime, compression)) = &a.mime {
+            if let Some(header) = self.metadata_headers.get(&a.id) {
+                w.0.extend_from_slice(header);
+            } else if let Some((mime, compression)) = &a.mime {
                 w.0.extend_from_slice(b"mime\0");
                 w.0.extend_from_slice(mime.as_bytes());
                 w.0.push(0);
@@ -594,6 +706,15 @@ impl<'a> RegionWriter<'a> {
                 w.u32(u32::from(id))
             }
         };
+        if let Some((kind, from, targets)) = reference {
+            let entry = w.start(&kind);
+            id_field(&mut w, from as u16);
+            w.u16(targets.len() as u16);
+            for &id in targets {
+                id_field(&mut w, id as u16);
+            }
+            w.end(entry);
+        }
         for a in self.additions.iter().chain(self.replacements.values()) {
             for (kind, ids) in [
                 (if a.mime.is_some() { b"text" } else { b"cdsc" }, &a.targets),

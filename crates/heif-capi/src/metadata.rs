@@ -179,13 +179,17 @@ fn compression(data: &[u8], item: &ItemInfo) -> Result<u32, Error> {
         return Ok(0);
     }
     let names = Names::read(data, item).ok_or(Failure::Invalid)?;
-    Ok(match names.encoding {
+    Ok(compression_name(names.encoding))
+}
+
+fn compression_name(name: &[u8]) -> u32 {
+    match name {
         b"" | b"identity" => 0,
         b"compress_zlib" => 4,
         b"deflate" => 3,
         b"br" => 5,
         _ => 2,
-    })
+    }
 }
 
 fn index(ctx: &Context) -> Result<ImageIndex<'_>, Error> {

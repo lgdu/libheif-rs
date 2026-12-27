@@ -65,7 +65,30 @@ fn visit<T>(
             workers: events.workers().min(64),
             options,
         });
-    let index = alpha_index(data, threads)?;
+    let index = match alpha_index(data, threads) {
+        // libheif brands the file after the primary image. For explicit
+        // AV1 items inside HEIC (e.g. a thumbnail), validate the selected
+        // codec and the primary independently. Keep primary brand checks.
+        #[cfg(heif_av1)]
+        Err(Unsupported("brand")) if observer.is_some() => {
+            let ty = heif_core::FileType::parse(data).map_err(|_| Invalid("file type"))?;
+            if !matches!(&ty.major_brand, b"heic" | b"heix")
+                || !ty.compatible_brands().any(|b| &b == b"mif1")
+            {
+                return Err(Unsupported("brand"));
+            }
+            let index = ImageIndex::parse(data).map_err(Container)?;
+            if index
+                .item(index.primary_id())
+                .is_none_or(|i| &i.kind != b"hvc1")
+                || index.item(id).is_none_or(|i| &i.kind != b"av01")
+            {
+                return Err(Unsupported("brand"));
+            }
+            index
+        }
+        other => other?,
+    };
     let kind = index.item(id).ok_or(Invalid("image item"))?.kind;
     let process = !options.ignore_transformations;
     let primary = id == index.primary_id();

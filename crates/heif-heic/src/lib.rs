@@ -129,6 +129,20 @@ pub fn orient_tile(
     grid::planar::transform(image, ops, None, 0, profile)
 }
 
+/// Apply the ordered item properties to a planar frame returned by a
+/// decoder plugin. Both AV1 and HEVC use the same sample geometry.
+#[doc(hidden)]
+pub fn transform_plugin_plane(
+    image: heif_pixels::PlanarImage,
+    index: &heif_core::ImageIndex<'_>,
+    item: &heif_core::PrimaryItem<'_>,
+) -> Result<heif_pixels::PlanarImage, DecodeError> {
+    let (ops, at) = index
+        .coded_transforms(item.id)
+        .map_err(DecodeError::Container)?;
+    grid::planar::transform(image, &ops, item.clean_aperture, at, item.color)
+}
+
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;

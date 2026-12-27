@@ -220,6 +220,9 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         unsafe { out.write(ptr::null_mut()) };
         // SAFETY: the caller retains the handle and its input through this call.
         let h = unsafe { handle.as_ref() }.ok_or(NULL)?;
+        if !h.info.unci {
+            h.require_decoder()?;
+        }
         // SAFETY: the input options and its strings remain valid during plugin selection.
         let plugin = unsafe { crate::plugins::select(h, options) };
         // SAFETY: the declared options prefix and any callback payloads are
@@ -239,6 +242,27 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         let reservation = h.limits().reserve_decode(&h.info, chroma, &data)?;
         let mut img = if let Some(p) = plugin {
             p.decode(h, &o, colorspace, chroma)?
+        } else if h.info.mask {
+            if !matches!(colorspace, 2 | 99) || !matches!(chroma, 0 | 99) {
+                return Err(crate::UNSUPPORTED);
+            }
+            let mask = heif_core::ImageIndex::parse(&data)
+                .and_then(|index| index.mask_image(h.info.id))
+                .map_err(Failure::from)?;
+            Image::new(Output {
+                nclx: None,
+                colorspace: 2,
+                chroma: 0,
+                premultiplied: false,
+                planes: vec![Plane {
+                    channel: 0,
+                    width: mask.width,
+                    height: mask.height,
+                    bits: mask.bits.into(),
+                    range: mask.bits.into(),
+                    pixels: mask.bytes,
+                }],
+            })?
         } else if h.info.unci {
             unci::decode(h, colorspace, chroma, None)?
         } else {

@@ -158,6 +158,50 @@ impl StillEdits {
         )
     }
 
+    /// Borrow a staged generic item before there is a primary image to mux.
+    #[doc(hidden)]
+    pub fn metadata_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.items.keys().copied().map(u32::from)
+    }
+    #[doc(hidden)]
+    pub fn metadata_kind(&self, item: u32) -> Option<[u8; 4]> {
+        Some(self.items.get(&id(item).ok()?)?.kind)
+    }
+    #[doc(hidden)]
+    pub fn metadata_payload(&self, item: u32) -> Option<&[u8]> {
+        Some(&self.items.get(&id(item).ok()?)?.data)
+    }
+    #[doc(hidden)]
+    pub fn metadata_fields(&self, item: u32) -> Option<(&[u8], &[u8])> {
+        let key = id(item).ok()?;
+        let name = self.names.get(&key).map_or(&[][..], |n| n.as_ref());
+        Some((name, &self.items.get(&key)?.fields))
+    }
+    #[doc(hidden)]
+    pub fn metadata_properties(&self, item: u32) -> Vec<crate::BoxView<'_>> {
+        self.properties
+            .iter()
+            .filter(|p| u32::from(p.id) == item)
+            .map(|p| crate::BoxView {
+                kind: p.kind,
+                payload: &p.payload,
+                payload_offset: 0,
+            })
+            .collect()
+    }
+
+    #[doc(hidden)]
+    pub fn check_draft(&self, limit: usize) -> Result<()> {
+        let mut data = self
+            .items
+            .values()
+            .map(|m| m.fields.len() + m.data.len())
+            .chain(self.names.values().map(|s| s.len()))
+            .chain(self.properties.iter().map(|p| p.payload.len()));
+        data.try_fold(limit.min(MAX_BYTES), |n, size| n.checked_sub(size))
+            .ok_or(Limit)?;
+        Ok(())
+    }
     pub fn metadata_count(&self) -> usize {
         self.items.len()
     }

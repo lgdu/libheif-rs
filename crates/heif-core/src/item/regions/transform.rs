@@ -239,8 +239,30 @@ impl<'a> ImageIndex<'a> {
         image_id: u32,
         reference_size: Size,
     ) -> Result<RegionTransform> {
-        self.region_properties(image_id)?
-            .transform(reference_size, true)
+        // RegionCoordinateTransform::create starts with an identity map
+        // when the target ID does not exist or has no spatial extents.
+        let props = match self.region_properties(image_id) {
+            Err(Error::Missing("region target" | "region target dimensions")) => Properties {
+                size: reference_size,
+                ..Default::default()
+            },
+            other => other?,
+        };
+        props.transform(reference_size, true)
+    }
+
+    /// Stored dimensions, displayed dimensions and mask depth without allocating pixels.
+    pub fn mask_geometry(&self, id: u32) -> Result<(Size, Size, u8)> {
+        if !self.item(id).is_some_and(|i| &i.kind == b"mski") {
+            return Err(Error::Unsupported("mask image codec"));
+        }
+        let props = self.region_properties(id)?;
+        let bits = props.mask_depth.ok_or(Error::Missing("mskC"))?;
+        if !matches!(bits, 8 | 16) {
+            return Err(Error::Unsupported("mski depth"));
+        }
+        pixels(props.size)?;
+        Ok((props.size, props.transform(props.size, false)?.size, bits))
     }
 
     /// Decode an uncompressed mask in its own display orientation. The mask

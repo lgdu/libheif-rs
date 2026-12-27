@@ -1,0 +1,72 @@
+条目	验证状态	复核结论
+heif_context_add_item	已验证	新增私有类型项目，携带二进制零字节并与引用和语言属性组合。
+heif_context_add_item_reference	已验证	写入自定义关系，在重读后的静图上附加描述关联，保持已有关系。
+heif_context_add_item_references	已验证	新文件添加三目标关系，在已有静图追加两目标关系，逐个比较目标。
+heif_context_add_mime_item	已验证	写入未压缩 text/plain 并核对内容类型、编码与原始数据。
+heif_context_add_precompressed_mime_item	已验证	写入已压缩 deflate 数据，验证没有二次压缩，修改名称后仍可原样获取。
+heif_context_add_uri_item	已验证	添加 URI 标识和含零字节的数据，重新打开后附加单目标与多目标引用。
+heif_context_assign_thumbnail	已验证	验证新建和重新打开的自包含静图分配另一编码的缩略图，按原版实际顺序先传子图。
+heif_context_encode_thumbnail	已验证	从 96×96 透明主图生成 64×64 缩略图，比较两库读取同一缩略图的像素。
+heif_context_get_item_references	已验证	按引用组索引读取单目标、多目标和末尾，校验顺序及释放。
+heif_context_get_list_of_item_IDs	已验证	核对容量为一的截断输出与完整项目列表，检查截断不会改写后继槽。
+heif_context_get_number_of_items	已验证	核对含 15 个项目的文件在写出前、重读和关系编辑后的项目数量。
+heif_image_add_decoding_warning	已验证	连续追加两类输入警告，按索引读取第二条错误及子码。
+heif_image_add_plane	已验证	为 RGB 与 RGBA 图分配交错通道，写满可见行后用于混合编码。
+heif_image_add_plane_safe	已验证	在默认安全限额下依次追加 Y、Cb、Cr、Alpha，校验原平面地址。
+heif_image_create	已验证	创建奇数 4:2:0、RGB 和 RGBA 图，验证独立内存操作及后续编码。
+heif_image_crop	已验证	对 8、10、12 位 4:2:0 加 Alpha 的四个平面执行非对称裁剪，比较可见行和警告。
+heif_image_extend_padding_to_size	已验证	将物理范围扩展到 78×54 后对照裁剪、提取与缩放结果。
+heif_image_extend_to_size_fill_with_zero	已验证	将 33×25 的提取图扩展到 42×30，比较保留区域和新增区域的完整摘要。
+heif_image_extract_area	已验证	提取 33×25 子区域，释放源图后验证四平面数据和像素宽高比。
+heif_image_get_bits_per_pixel	已验证	比较 8 位、宽字和交错 RGBA 平面的存储位数。
+heif_image_get_bits_per_pixel_range	已验证	核对有效位深 8、10、12 与容器位宽的区别。
+heif_image_get_decoding_warnings	已验证	核对从第二条起取一条、越过末尾、仅查数量及裁剪后的警告。
+heif_image_get_height	已验证	核对奇数高度、色度子采样、裁剪、缩放、扩展和交错解码后的通道高度。
+heif_image_get_pixel_aspect_ratio	已验证	核对非方形像素在裁剪、区域提取、缩放及扩展后的宽高比。
+heif_image_get_plane_readonly	已验证	检查旧接口行距足以覆盖每行像素，验证与 size_t 接口返回同一地址。
+heif_image_get_plane_readonly2	已验证	对照两种行距接口和逐行摘要，验证追加其他平面后首地址仍有效。
+heif_image_get_width	已验证	核对奇数宽度、色度子采样、裁剪、缩放、扩展和交错解码后的通道宽度。
+heif_image_handle_get_auxiliary_image_handle	已验证	用三个不同角色的 ID 分别取得子句柄，释放主图后独立解码。
+heif_image_handle_get_auxiliary_type	已验证	逐个取得 HEVC、MPEG-B 及自定义辅助类型字符串，验证释放后的指针。
+heif_image_handle_get_chroma_bits_per_pixel	已验证	分别对照两个编码器生成图像的色度位深及独立 Alpha 的报告值。
+heif_image_handle_get_cmpd_component_type	已验证	核对标准、私有、越界分量和短式 ABGR 的逻辑顺序。
+heif_image_handle_get_cmpd_component_type_uri	已验证	对照有效私有 URI、空 URI、标准类型和越界索引的空指针。
+heif_image_handle_get_context	已验证	从主图获取独立上下文，重读并释放原上下文后查询项目、编辑关系及解码。
+heif_image_handle_get_depth_image_handle	已验证	由深度 ID 取得独立句柄，释放主图后按严格模式读出像素。
+heif_image_handle_get_depth_image_representation_info	已验证	无标定时核对返回零和空结果，带标定的四种模型另见 P12.4。
+heif_image_handle_get_gimi_component_content_id	已验证	检查稀疏 ID 表的空串、替换结果与越界空指针，验证写后重读。
+heif_image_handle_get_gimi_content_id	已验证	核对主图内容 ID 在写入时和重读后的值，使用原版释放接口。
+heif_image_handle_get_height	已验证	核对主图、缩略图、Alpha 与辅助图的显示高度，包括 HEVC 的裁剪。
+heif_image_handle_get_ispe_height	已验证	对照主图及所有子图原始高度，含 48 像素可见高度的 HEVC 补边图。
+heif_image_handle_get_ispe_width	已验证	对照主图及所有子图原始宽度，含 48 像素可见宽度的 HEVC 补边图。
+heif_image_handle_get_list_of_auxiliary_image_IDs	已验证	核对四种过滤组合下的成员、顺序及其与计数的一致性。
+heif_image_handle_get_list_of_depth_image_IDs	已验证	从混合编码的辅助集合提取唯一深度 ID，按此 ID 取得图像。
+heif_image_handle_get_list_of_thumbnail_IDs	已验证	对照两张缩略图的 ID 顺序并用每个 ID 取得子句柄。
+heif_image_handle_get_luma_bits_per_pixel	已验证	按句柄对照 HEVC、AV1 和单色 Alpha 的亮度位深。
+heif_image_handle_get_number_of_auxiliary_images	已验证	按四种过滤组合核对同时带普通辅助图、Alpha 和深度图时的计数。
+heif_image_handle_get_number_of_cmpd_components	已验证	验证显式 cmpd、短式 uncC 的隐式 ABGR 以及没有此属性时的分量数。
+heif_image_handle_get_number_of_depth_images	已验证	两种主图格式下独立核对深度图数量，排除 Alpha 与第三方辅助类型。
+heif_image_handle_get_number_of_thumbnails	已验证	读取两张缩略图，分别来自自动缩放和跨编码器手工指定。
+heif_image_handle_get_pixel_aspect_ratio	已验证	对照主图 12:11 与未声明该属性子图的默认值和存在标志。
+heif_image_handle_get_preferred_decoding_colorspace	已验证	检查不同编码图片和单色 Alpha 的首选颜色空间及采样组合。
+heif_image_handle_get_thumbnail	已验证	在释放父句柄后解码两张缩略图，对照透明通道和未应用裁剪的输出。
+heif_image_handle_get_width	已验证	核对主图、缩略图、Alpha 与辅助图的显示宽度，包括 HEVC 的裁剪。
+heif_image_handle_has_alpha_channel	已验证	区分透明主图、透明缩略图、普通辅助图和单独 Alpha 平面。
+heif_image_handle_has_depth_image	已验证	主图同时有关联 Alpha、普通辅助图和另一编码的深度图时，核对存在标志。
+heif_image_handle_has_gimi_component_content_ids	已验证	跨索引设置内容 ID，核对保留的间隔及空参数不扩容。
+heif_image_handle_is_premultiplied_alpha	已验证	核对非预乘透明主图和子图的标志，预乘图另见 P12 读回用例。
+heif_image_handle_set_gimi_component_content_id	已验证	先写第三项再补第一项并覆盖第三项，空内容指针保持原表。
+heif_image_handle_set_gimi_content_id	已验证	为透明主图设置内容 ID，与分量 ID 共存并写入两种格式。
+heif_image_handle_set_pixel_aspect_ratio	已验证	设置主图 12:11 的像素宽高比，写出后从两库重新查询。
+heif_image_has_channel	已验证	逐一查询裁剪、提取、缩放和扩展输出上的有效通道。
+heif_image_scale_image	已验证	把奇数尺寸 4:2:0 与 Alpha 同步缩到 31×27，释放源图后比较各平面。
+heif_item_get_item_data	已验证	对所有项目核对仅查长度与读取全部数据、原始压缩负载和释放，解压另按构建选项验证。
+heif_item_get_item_name	已验证	逐项读取名称，覆盖 UTF-8 名称、空名称以及已有 MIME 项目的更名。
+heif_item_get_item_type	已验证	验证交错排列的 HEVC、AV1、私有元数据、MIME 和 URI 四字符类型。
+heif_item_get_mime_item_content_encoding	已验证	核对空编码、deflate 和非 MIME 的差异，改名后保留原压缩方法。
+heif_item_get_mime_item_content_type	已验证	比较普通和预压缩 MIME 类型，检查非 MIME 项目返回空指针。
+heif_item_get_property_extended_language	已验证	从带私有类型的项目读取扩展语言并释放字符串。
+heif_item_get_uri_item_uri_type	已验证	核对 URI 项目与其他类型返回值，追加引用后保持原 URI。
+heif_item_is_item_hidden	已验证	逐项核对重读和关系编辑后的隐藏位，区分引用关系与隐藏标志。
+heif_item_set_item_name	已验证	新建项目多次改名，在已读取的自包含静图上修改 MIME 名称并查询。
+heif_item_set_property_extended_language	已验证	给私有项目添加 zh-Hans，省略可选属性编号并验证重读。

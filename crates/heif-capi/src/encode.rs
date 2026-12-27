@@ -117,7 +117,7 @@ impl Collection {
         } else {
             self.slot(primary)?
         };
-        let mut set = ImageCollection::new(&files, selected).map_err(|_| UNSUPPORTED)?;
+        let mut set = ImageCollection::for_encoding(&files, selected).map_err(|_| UNSUPPORTED)?;
         for (i, item) in (1..).zip(self.items.iter()) {
             if let Some((parent, premultiplied)) = item.alpha {
                 set.set_alpha(i, self.slot(parent)?, premultiplied)
@@ -258,6 +258,42 @@ unsafe fn encode(
         let mut options = EncodingOptions::default();
         // SAFETY: copies at most the caller's declared version.
         unsafe { options::heif_encoding_options_copy(&mut options, input) };
+        if encoder.format == 9 && encoder.session.is_none() {
+            if thumbnail.is_some() || image.colorspace != 2 || image.chroma != 0 {
+                return Err(crate::UNSUPPORTED);
+            }
+            let (pixels, stride, bits, width, height) = image.plane(0).ok_or(Failure::Invalid)?;
+            if bits != 8
+                || (width, height) != (image.width, image.height)
+                || stride < width as usize
+                || width == 0
+            {
+                return Err(crate::UNSUPPORTED);
+            }
+            ctx.limits.check_pixels(width, height)?;
+            let size = (width as usize)
+                .checked_mul(height as usize)
+                .ok_or(Failure::Limit)?;
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(size).map_err(|_| Failure::Limit)?;
+            for row in pixels.chunks(stride).take(height as usize) {
+                bytes.extend_from_slice(row.get(..width as usize).ok_or(Failure::Invalid)?);
+            }
+            let file = heif_core::MaskImage {
+                width,
+                height,
+                bits: 8,
+                bytes,
+            }
+            .encode_primary()
+            .map_err(Failure::from)?;
+            let handle = ctx.install_single(file)?;
+            if !out.is_null() {
+                // SAFETY: the caller provided a writable handle slot.
+                unsafe { out.write(crate::ffi::owned(handle)) }
+            }
+            return Ok(());
+        }
         if encoder.format == 8 {
             if thumbnail.is_some() {
                 return Err(crate::UNSUPPORTED);

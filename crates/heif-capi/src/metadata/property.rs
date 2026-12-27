@@ -5,6 +5,9 @@ use std::ffi::CString;
 // New display fields have typed accessors. Only their tags are needed
 // here, as they never satisfy raw() or the transform/text selectors.
 fn associated(ctx: &Context, id: u32) -> Vec<BoxView<'_>> {
+    if let Some(e) = ctx.early_items() {
+        return e.metadata_properties(id);
+    }
     let mut all = properties(ctx.bytes(), id);
     if !all.is_empty() {
         all.extend(ctx.settings.tags(id).into_iter().map(|kind| BoxView {

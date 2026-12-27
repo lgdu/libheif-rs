@@ -25,6 +25,7 @@ pub(super) struct Info {
     pub preferred: (i32, i32),
     pub coded: bool,
     pub unci: bool,
+    pub mask: bool,
     pub profile: Option<heif_core::Nclx>,
     overlay: bool,
     pub primary: bool,
@@ -56,6 +57,7 @@ impl Info {
             chroma: -1,
             coded: false,
             unci: false,
+            mask: false,
             overlay: false,
             preferred: (99, 99),
             profile: None,
@@ -66,6 +68,9 @@ impl Info {
     }
 
     pub fn decoder(&self) -> &'static str {
+        if self.mask {
+            return "mask";
+        }
         if self.unci {
             return "uncompressed";
         }
@@ -244,12 +249,39 @@ fn overlay_format(canvas: &OverlayImage<'_>) -> Result<(Codec, i32, i32, i32), F
 fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     let primary = id == index.primary_id();
     let kind = index.item(id).ok_or(Failure::NoItem)?.kind;
-    if &kind == b"unci" {
-        let item = index.resolve(id)?;
-        let layout = item.uncompressed_layout()?;
-        let mut info = Info::unfinished_grid(id, (item.width, item.height), primary);
-        info.unci = true;
+    if &kind == b"mski" {
+        let (stored, display, bits) = index.mask_geometry(id)?;
+        let mut info = Info::unfinished_grid(id, display, primary);
+        info.mask = true;
         info.coded = true;
+        (info.ispe_width, info.ispe_height) = stored;
+        info.preferred = (2, 0);
+        info.luma = bits.into();
+        return Ok(info);
+    }
+    let raw_grid = primary
+        && &kind == b"grid"
+        && index.references().any(|r| {
+            r.from == id
+                && &r.kind == b"dimg"
+                && index.item(r.to).is_some_and(|t| &t.kind == b"unci")
+        });
+    if &kind == b"unci" || raw_grid {
+        let (item, size) = if raw_grid {
+            let grid = index.uncompressed_grid()?;
+            (
+                grid.tiles.into_iter().next().ok_or(Failure::Invalid)?,
+                (grid.width, grid.height),
+            )
+        } else {
+            let item = index.resolve(id)?;
+            let size = (item.width, item.height);
+            (item, size)
+        };
+        let layout = item.uncompressed_layout()?;
+        let mut info = Info::unfinished_grid(id, size, primary);
+        info.unci = true;
+        info.coded = !raw_grid;
         info.profile = item.color;
         info.alpha = layout.components.iter().any(|v| v.kind == 7);
         info.preferred = crate::image::unci::format(&layout);
@@ -361,6 +393,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     Ok(Info {
         id,
         unci: false,
+        mask: false,
         coded: matches!(&kind, b"av01" | b"hvc1"),
         profile,
         primary,

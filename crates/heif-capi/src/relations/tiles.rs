@@ -424,6 +424,11 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
         }
         // SAFETY: caller retains the handle and optional versioned options.
         let h = unsafe { h.as_ref() }.ok_or(NULL)?;
+        // SAFETY: the output is a caller-supplied writable slot.
+        unsafe { out.write(std::ptr::null_mut()) };
+        if !h.info.unci {
+            h.require_decoder()?;
+        }
         // SAFETY: the optional input is readable through its declared version.
         let mut settings =
             unsafe { Settings::read(options, h.info.decoder(), h.info.alpha, h.decoder_bound()) }?;

@@ -109,6 +109,11 @@ fn transformed_points_follow_pixels_in_property_order() {
             legacy
         );
         assert!(index.region_transform(1, (0, 1)).is_err());
+        assert!(index.region_transform(u32::MAX, (32, 16)).is_err());
+        let identity = index.libheif_region_transform(u32::MAX, (32, 16)).unwrap();
+        assert_eq!(identity.point((-7, 4)), (-7., 4.));
+        assert_eq!(identity.extent((5, 28)), (5., 28.));
+        assert!(index.libheif_region_transform(u32::MAX, (0, 16)).is_err());
     }
 }
 
@@ -499,5 +504,59 @@ fn imported_mask_graph_remaps_shared_nodes_across_codecs() {
         assert_eq!(graph.node(3).unwrap().inputs, [4, 4]);
         assert_eq!(idx.top_level_images().count(), 1);
         assert!(idx.mask_codec(1).is_err());
+    }
+}
+
+#[test]
+fn metadata_blocks_keep_loaded_pictures_and_text_references() {
+    for av1 in [true, false] {
+        let source = single(av1, 1, 64, 64);
+        let mut initial = RegionWriter::new(&source).unwrap();
+        let text = heif_core::TextItem {
+            content_type: "text/plain".into(),
+            text: "你好".into(),
+            language: Some("zh".into()),
+        };
+        let caption = initial.add_text(&[1], &text).unwrap();
+        let with_caption = initial.write().unwrap();
+        let mut writer = RegionWriter::new(&with_caption).unwrap();
+        let payload = [0, 1, 255, 42, 0];
+        assert!(
+            writer
+                .add_metadata_block(caption, *b"mime", b"text/plain", b"", payload.to_vec())
+                .is_err()
+        );
+        assert!(
+            writer
+                .add_metadata_block(1, *b"mime", b"a\0b", b"", payload.to_vec())
+                .is_err()
+        );
+        let binary = writer
+            .add_metadata_block(
+                1,
+                *b"mime",
+                b"application/octet-stream",
+                b"",
+                payload.to_vec(),
+            )
+            .unwrap();
+        let uri = writer
+            .add_metadata_block(1, *b"uri ", b"urn:camera:descriptions", b"", vec![8])
+            .unwrap();
+        assert_eq!((caption, binary, uri), (2, 3, 4));
+        let file = writer.write().unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        compare_item(&index, 1, &source);
+        assert_eq!(index.text_item(caption).unwrap(), text);
+        assert_eq!(index.text_item_ids(1).collect::<Vec<_>>(), [caption]);
+        assert_eq!(index.raw_item_data(binary, 5).unwrap().as_ref(), payload);
+        assert_eq!(index.raw_item_data(uri, 1).unwrap().as_ref(), [8]);
+        for id in [binary, uri] {
+            assert!(
+                index
+                    .references()
+                    .any(|r| r.from == id && r.to == 1 && &r.kind == b"cdsc")
+            );
+        }
     }
 }

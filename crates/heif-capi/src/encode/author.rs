@@ -6,7 +6,7 @@ use super::{
     Ordering, encode, error, guarded,
 };
 use crate::metadata::{ClockInfo, Timestamp, UserDescription};
-use heif_core::ImageIndex;
+use heif_core::{ImageIndex, RegionWriter};
 use std::{
     ffi::{CStr, c_char, c_void},
     mem::MaybeUninit,
@@ -22,6 +22,9 @@ fn report(out: Slot<'_>, value: u32) {
 
 impl Collection {
     fn commit(self, ctx: &mut Context) -> Result<(), Error> {
+        if self.items.is_empty() {
+            return ctx.stage_items(self);
+        }
         let primary = self.primary.load(Ordering::Relaxed);
         self.publish(ctx, primary, primary)?;
         Ok(())
@@ -50,7 +53,6 @@ unsafe extern "C" fn heif_context_encode_thumbnail(
 }
 
 fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> Result<(), Error> {
-    let mut c = ctx.collection()?;
     if targets.is_empty() || targets.contains(&from) {
         return Err(INVALID);
     }
@@ -66,6 +68,30 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
             return Err(INVALID);
         }
     }
+    if ctx.imported_still() {
+        // Keep the existing derived graph, alpha pairing and mask indices
+        // immutable. Only attach independent pictures or descriptive items.
+        if matches!(&kind, b"dimg" | b"prem" | b"mask" | b"text")
+            || relation
+                && index
+                    .references()
+                    .any(|r| r.to == from && matches!(&r.kind, b"thmb" | b"auxl"))
+        {
+            return Err(INVALID);
+        }
+        let data = RegionWriter::new(ctx.bytes())
+            .and_then(|w| w.write_with_reference(kind, from, targets))
+            .map_err(Failure::from)?;
+        if &kind == b"auxl" {
+            let after = ImageIndex::parse(&data).map_err(Failure::from)?;
+            after.auxiliary_type(from).map_err(Failure::from)?;
+            after
+                .other_auxiliary_images(targets[0])
+                .map_err(Failure::from)?;
+        }
+        return ctx.replace_still(data);
+    }
+    let mut c = ctx.collection()?;
     if relation
         && index.references().any(|r| {
             r.to == from
@@ -91,6 +117,15 @@ extern "C" fn heif_context_assign_thumbnail(
 ) -> Error {
     guarded(|| {
         let ctx = ctx.ok_or(NULL)?;
+        if ctx.imported_still() {
+            let (child, owner) = (thumbnail.ok_or(NULL)?, master.ok_or(NULL)?);
+            if !ptr::eq(child.settings(), ctx.settings.as_ref())
+                || !ptr::eq(owner.settings(), ctx.settings.as_ref())
+            {
+                return Err(Failure::NoItem.into());
+            }
+            return references(ctx, *b"thmb", child.info.id, &[owner.info.id]);
+        }
         let c = ctx.collection()?;
         let from = c.check_handle(thumbnail.ok_or(NULL)?)?;
         let to = c.check_handle(master.ok_or(NULL)?)?;
@@ -171,6 +206,18 @@ unsafe extern "C" fn heif_item_set_item_name(
 ) -> Error {
     guarded(|| {
         let ctx = ctx.ok_or(NULL)?;
+        if ctx.imported_still() {
+            let index = ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?;
+            if index.item(id).is_none() {
+                return Err(error(1, 2000, c"Item does not exist"));
+            }
+            // SAFETY: the caller provides a terminated item name.
+            let name = unsafe { string(name) }?;
+            let data = RegionWriter::new(ctx.bytes())
+                .and_then(|w| w.write_with_name(id, &name))
+                .map_err(Failure::from)?;
+            return ctx.replace_still(data);
+        }
         let mut c = ctx.collection()?;
         if id == 0 || id >= c.next_id() {
             return Err(error(1, 2000, c"Item does not exist"));
@@ -208,17 +255,9 @@ impl Block<'_> {
         size: i32,
         out: Slot<'_>,
     ) -> Result<(), Error> {
-        let mut c = ctx.collection()?;
-        let id = c.next_id();
         let size = usize::try_from(size).map_err(|_| INVALID)?;
         // SAFETY: size was checked before converting the input to bytes.
         let mut payload = unsafe { copy_bytes(ctx, data.cast(), size) }?;
-        if let Some(handle) = parent {
-            let master = c.check_handle(handle)?;
-            c.edits
-                .reference(id, *b"cdsc", id, &[master])
-                .map_err(Failure::from)?;
-        }
         // Auto selects plain storage. Already compressed MIME items have
         // a supplied encoding name and must never be compressed twice.
         let encoding = if matches!(self.method, 0 | 1) {
@@ -245,6 +284,36 @@ impl Block<'_> {
             }
             b"iden" if !payload.is_empty() => return Err(INVALID),
             _ => {}
+        }
+        if ctx.imported_still() {
+            if parent.is_some_and(|h| !ptr::eq(h.settings(), ctx.settings.as_ref())) {
+                return Err(Failure::NoItem.into());
+            }
+            // Preserve IDs already assigned to pending captions and regions.
+            let staged = ctx.settings.notes().write(ctx.bytes())?;
+            let mut writer = RegionWriter::new(staged.as_deref().unwrap_or_else(|| ctx.bytes()))
+                .map_err(Failure::from)?;
+            let id = writer
+                .add_metadata_block(
+                    parent.map_or(0, |h| h.info.id),
+                    self.kind,
+                    self.label,
+                    encoding,
+                    payload,
+                )
+                .map_err(Failure::from)?;
+            ctx.replace_still(writer.write().map_err(Failure::from)?)?;
+            ctx.settings.notes().last = id;
+            report(out, id);
+            return Ok(());
+        }
+        let mut c = ctx.collection()?;
+        let id = c.next_id();
+        if let Some(handle) = parent {
+            let master = c.check_handle(handle)?;
+            c.edits
+                .reference(id, *b"cdsc", id, &[master])
+                .map_err(Failure::from)?;
         }
         c.edits
             .add_metadata(id, self.kind, self.label, encoding, payload)
@@ -435,7 +504,12 @@ fn associate(
     if id == 0 || id >= c.next_id() {
         return Err(error(1, 2006, c"Item does not exist"));
     }
-    let props = crate::metadata::properties(ctx.bytes(), id);
+    let props = if let Some(early) = ctx.early_items() {
+        early.metadata_kind(id).ok_or(Failure::NoItem)?;
+        early.metadata_properties(id)
+    } else {
+        crate::metadata::properties(ctx.bytes(), id)
+    };
     if matches!(&kind, b"elng" | b"taic" | b"itai" | b"auxC")
         && props.iter().any(|p| p.kind == kind)
     {

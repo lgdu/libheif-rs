@@ -38,6 +38,9 @@ pub(super) unsafe fn release<T>(slot: *mut *mut T) {
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_get_number_of_items(ctx: Option<&Context>) -> i32 {
     let Some(c) = ctx else { return 0 };
+    if let Some(e) = c.early_items() {
+        return e.metadata_count() as i32;
+    }
     index(c).map_or(0, |i| {
         (i.items().len()
             + c.settings
@@ -53,6 +56,10 @@ unsafe extern "C" fn heif_context_get_list_of_item_IDs(
     out: *mut u32,
     count: i32,
 ) -> i32 {
+    if let Some(e) = ctx.and_then(Context::early_items) {
+        // SAFETY: caller supplies count writable ID slots.
+        return unsafe { write_ids(out, count, e.metadata_ids()) };
+    }
     let Some(index) = ctx.and_then(|c| index(c).ok()) else {
         return 0;
     };
@@ -78,6 +85,9 @@ fn item(ctx: &Context, id: u32) -> Option<ItemInfo> {
 #[unsafe(no_mangle)]
 extern "C" fn heif_item_get_item_type(ctx: Option<&Context>, id: u32) -> u32 {
     ctx.and_then(|c| {
+        if let Some(e) = c.early_items() {
+            return e.metadata_kind(id).map(u32::from_be_bytes);
+        }
         item(c, id)
             .map(|i| u32::from_be_bytes(i.kind))
             .or_else(|| c.settings.notes().kind(id))
@@ -90,11 +100,32 @@ extern "C" fn heif_item_is_item_hidden(ctx: Option<&Context>, id: u32) -> i32 {
     ctx.and_then(|c| item(c, id)).is_none_or(|i| i.hidden) as i32
 }
 
+fn staged_names(e: &heif_core::StillEdits, id: u32) -> Option<Names<'_>> {
+    let (name, mut fields) = e.metadata_fields(id)?;
+    let mut result = Names {
+        name,
+        ..Default::default()
+    };
+    match &e.metadata_kind(id)? {
+        b"mime" => {
+            result.mime = field(&mut fields);
+            result.encoding = field(&mut fields);
+        }
+        b"uri " => result.uri = field(&mut fields),
+        _ => {}
+    }
+    Some(result)
+}
+
 macro_rules! name {
     ($api:ident, $field:ident $(, $kind:literal)?) => {
         #[unsafe(no_mangle)]
         extern "C" fn $api(ctx: Option<&Context>, id: u32) -> *const c_char {
             let Some(ctx) = ctx else { return ptr::null() };
+            if let Some(e) = ctx.early_items() {
+                $(if e.metadata_kind(id).as_ref() != Some($kind) { return ptr::null(); })?
+                return staged_names(e, id).map_or(ptr::null(), |s| ctx.string(s.$field));
+            }
             let Some(i) = item(ctx, id) else { return ptr::null() };
             $(if &i.kind != $kind { return ptr::null(); })?
             Names::read(ctx.bytes(), &i).map_or(ptr::null(), |s| ctx.string(s.$field))
@@ -169,8 +200,12 @@ unsafe extern "C" fn heif_item_get_item_data(
             }
         }
         let ctx = ctx.ok_or(NULL)?;
-        let i = item(ctx, id).ok_or(Failure::NoItem)?;
-        let encoding = compression(ctx.bytes(), &i)?;
+        let encoding = if let Some(e) = ctx.early_items() {
+            compression_name(staged_names(e, id).ok_or(Failure::NoItem)?.encoding)
+        } else {
+            let i = item(ctx, id).ok_or(Failure::NoItem)?;
+            compression(ctx.bytes(), &i)?
+        };
         if method.is_null() && encoding != 0 && super::method(encoding).is_none() {
             return Err(COMPRESSION);
         }

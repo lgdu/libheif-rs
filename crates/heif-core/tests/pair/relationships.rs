@@ -457,3 +457,37 @@ fn stereo_camera_uuid_properties_roundtrip_and_replace() {
             .is_err()
     );
 }
+
+#[test]
+fn author_mixed_thumbnail_then_edit_existing_item_without_reencoding() {
+    use heif_core::RegionWriter;
+    for av1 in [false, true] {
+        let main = single(av1, 1, 128, 96);
+        let thumbnail = single(!av1, 1, 48, 32);
+        let files = [main.as_slice(), thumbnail.as_slice()];
+        assert!(ImageCollection::new(&files, 1).is_err());
+        let set = ImageCollection::for_encoding(&files, 1).unwrap();
+        let before = set.write().unwrap();
+        let edit = RegionWriter::new(&before).unwrap();
+        assert!(edit.write_with_reference(*b"thmb", 2, &[2]).is_err());
+        assert!(edit.write_with_reference(*b"thmb", 2, &[3]).is_err());
+        assert!(edit.write_with_name(99, b"missing").is_err());
+        assert!(edit.write_with_name(1, b"embedded\0zero").is_err());
+        let named = edit.write_with_name(2, b"preview").unwrap();
+        let bytes = RegionWriter::new(&named)
+            .unwrap()
+            .write_with_reference(*b"thmb", 2, &[1])
+            .unwrap();
+        let index = ImageIndex::parse(&bytes).unwrap();
+        assert_eq!(index.primary_id(), 1);
+        assert!(index.thumbnails(1).eq([2]));
+        assert!(index.top_level_images().map(|i| i.id).eq([1]));
+        assert!(bytes.windows(8).any(|slice| slice == b"preview\0"));
+        for (id, file) in (1..).zip(files) {
+            let original = PrimaryItem::parse(file).unwrap();
+            let image = index.resolve(id).unwrap();
+            assert_eq!(image.kind, original.kind);
+            assert_eq!(image.data, original.data);
+        }
+    }
+}

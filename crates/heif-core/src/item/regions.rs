@@ -69,6 +69,42 @@ fn pixels((w, h): Size) -> Result<usize> {
 }
 
 impl MaskImage {
+    /// Write an 8-bit monochrome mask as the visible primary item of a mif1 file.
+    pub fn encode_primary(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        if self.bits != 8 {
+            return Err(Error::Unsupported("mski encoding depth"));
+        }
+        let mut w = crate::writer::Writer(Vec::new());
+        w.0.try_reserve_exact(self.bytes.len() + 512)
+            .map_err(|_| Error::Limit)?;
+        crate::FileType::new(*b"mif1", 0, &[*b"mif1", *b"miaf"])
+            .map_err(|_| Error::Invalid("mask brand"))?
+            .write_to(&mut w.0)
+            .map_err(|_| Error::Limit)?;
+        let (meta, iprp, ipco, offset) =
+            crate::single::start_item(&mut w, b"mski", self.bytes.len());
+        w.leaf(b"mskC", &[0, 0, 0, 0, self.bits]);
+        let ispe = w.start(b"ispe");
+        w.u32(0);
+        w.u32(self.width);
+        w.u32(self.height);
+        w.end(ispe);
+        w.leaf(b"pixi", &[0, 0, 0, 0, 1, self.bits]);
+        w.end(ipco);
+        let ipma = w.start(b"ipma");
+        w.u32(0);
+        w.u32(1);
+        w.u16(1);
+        w.0.extend_from_slice(&[3, 0x81, 2, 3]);
+        w.end(ipma);
+        w.end(iprp);
+        w.end(meta);
+        w.patch(offset, w.0.len() + 8);
+        w.leaf(b"mdat", &self.bytes);
+        Ok(w.0)
+    }
+
     fn validate(&self) -> Result<()> {
         if !matches!(self.bits, 8 | 16) {
             return Err(Error::Unsupported("mski depth"));
@@ -313,6 +349,25 @@ impl RegionItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn visible_mask_primary() {
+        let mut mask = MaskImage {
+            width: 13,
+            height: 7,
+            bits: 8,
+            bytes: (0..91).collect(),
+        };
+        let encoded = mask.encode_primary().unwrap();
+        let index = ImageIndex::parse(&encoded).unwrap();
+        assert_eq!(index.mask_geometry(1).unwrap(), ((13, 7), (13, 7), 8));
+        assert_eq!(index.mask_image(1).unwrap(), mask);
+        mask.bytes.pop();
+        assert!(mask.encode_primary().is_err());
+        mask.bits = 16;
+        mask.bytes.resize(182, 0);
+        assert!(mask.encode_primary().is_err());
+    }
+
     #[test]
     fn bounded_region_payloads_and_missing_refs() {
         let valid = [

@@ -109,15 +109,20 @@ get!(
     0,
     |s| s.extra.tai.is_some().into()
 );
+// The destination packet is always initialized at the supported version.
+// Only copy fields present in the source and destination.
+fn timestamp_v1(v: &Timestamp) -> Timestamp {
+    if v.version == 0 {
+        Timestamp::default()
+    } else {
+        Timestamp { version: 1, ..*v }
+    }
+}
 set!(
     heif_raw_sequence_sample_set_tai_timestamp,
     Sample,
     Option<&Timestamp>,
-    |s, v| s.extra.tai = v.map(|v| if v.version == 0 {
-        Timestamp::default()
-    } else {
-        Timestamp { version: 1, ..*v }
-    })
+    |s, v| s.extra.tai = v.map(timestamp_v1)
 );
 get!(heif_image_get_omaf_image_projection, Image, i32, 0, |s| s
     .extra
@@ -140,7 +145,7 @@ extern "C" fn heif_image_get_tai_timestamp(
 #[unsafe(no_mangle)]
 extern "C" fn heif_image_set_tai_timestamp(s: Option<&mut Image>, v: Option<&Timestamp>) -> Error {
     guarded(|| {
-        s.ok_or(NULL)?.extra.tai = v.copied();
+        s.ok_or(NULL)?.extra.tai = v.map(timestamp_v1);
         Ok(())
     })
 }

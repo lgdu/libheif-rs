@@ -485,7 +485,14 @@ extern "C" fn heif_image_handle_get_component_datatype(h: Option<&Handle>, id: u
 }
 fn cmpd(h: &Handle) -> Option<Vec<(u16, Option<CString>)>> {
     let props = crate::metadata::properties(h.bytes(), h.info.id);
-    let data = props.iter().find(|p| &p.kind == b"cmpd")?.payload;
+    let Some(prop) = props.iter().find(|p| &p.kind == b"cmpd") else {
+        // Short-form uncC synthesizes the component definition table from
+        // its profile. An explicit table always takes precedence.
+        let unc = props.iter().find(|p| &p.kind == b"uncC")?;
+        let layout = heif_core::uncompressed::Layout::parse(None, unc.payload).ok()?;
+        return Some(layout.components.iter().map(|c| (c.kind, None)).collect());
+    };
+    let data = prop.payload;
     let n = u32::from_be_bytes(data.get(..4)?.try_into().ok()?);
     if n > 65536 {
         return None;
@@ -498,7 +505,11 @@ fn cmpd(h: &Handle) -> Option<Vec<(u16, Option<CString>)>> {
             let uri = if kind >= 0x8000 {
                 let (v, r) = b.split_at_checked(b.iter().position(|&v| v == 0)? + 1)?;
                 b = r;
-                Some(CString::from_vec_with_nul(v.to_vec()).ok()?)
+                if v.len() > 1 {
+                    Some(CString::from_vec_with_nul(v.to_vec()).ok()?)
+                } else {
+                    None
+                }
             } else {
                 None
             };

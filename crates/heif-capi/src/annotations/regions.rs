@@ -47,18 +47,20 @@ extern "C" fn heif_context_get_region_item(
     guarded(|| {
         let c = c.ok_or(NULL)?;
         let out = out.ok_or(NULL)?;
-        *out = ptr::null_mut();
         let cell = if let Some(a) = c.settings.notes().added.get(&id) {
             let Kind::Region(r) = &a.kind else {
-                return Err(BAD);
+                return Err(Failure::NoItem.into());
             };
             r.clone()
         } else {
-            Arc::new(Mutex::new(
-                ImageIndex::parse(c.bytes())
-                    .and_then(|i| i.region_item(id))
-                    .map_err(Failure::from)?,
-            ))
+            if c.bytes().is_empty() {
+                return Err(Failure::NoItem.into());
+            }
+            let index = ImageIndex::parse(c.bytes()).map_err(Failure::from)?;
+            if !index.item(id).is_some_and(|item| &item.kind == b"rgan") {
+                return Err(Failure::NoItem.into());
+            }
+            Arc::new(Mutex::new(index.region_item(id).map_err(Failure::from)?))
         };
         *out = owned(Item {
             id,
@@ -77,8 +79,6 @@ extern "C" fn heif_image_handle_add_region_item(
 ) -> Error {
     guarded(|| {
         let h = h.ok_or(NULL)?;
-        let out = out.ok_or(NULL)?;
-        *out = ptr::null_mut();
         if w == 0 || b == 0 {
             return Err(BAD);
         }
@@ -87,11 +87,13 @@ extern "C" fn heif_image_handle_add_region_item(
             regions: vec![],
         }));
         let id = h.settings().notes().add(h, Kind::Region(cell.clone()))?;
-        *out = owned(Item {
-            id,
-            cell,
-            data: Arc::from(h.bytes()),
-        });
+        if let Some(out) = out {
+            *out = owned(Item {
+                id,
+                cell,
+                data: Arc::from(h.bytes()),
+            });
+        }
         Ok(())
     })
 }
@@ -290,7 +292,7 @@ rect!(
 );
 
 macro_rules! path {
-    ($kind:ident,$min:expr,$add:ident,$count:ident,$read:ident,$tr:ident) => {
+    ($kind:ident,$add:ident,$count:ident,$read:ident,$tr:ident) => {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $add(
             i: Option<&Item>,
@@ -305,7 +307,10 @@ macro_rules! path {
                 if n > 0 && points.is_null() {
                     return Err(NULL);
                 }
-                if !($min..=1_000_000).contains(&n) {
+                // heif_regions.cc accepts short paths in the authoring API.
+                // Keep RegionWriter's minimum for persisted geometry because
+                // region.cc rejects these shapes when reading a file.
+                if !(0..=1_000_000).contains(&n) {
                     return Err(BAD);
                 }
                 // SAFETY: each point contains two consecutive signed coordinates.
@@ -360,7 +365,6 @@ macro_rules! path {
 }
 path!(
     Polygon,
-    3,
     heif_region_item_add_region_polygon,
     heif_region_get_polygon_num_points,
     heif_region_get_polygon_points,
@@ -368,7 +372,6 @@ path!(
 );
 path!(
     Polyline,
-    2,
     heif_region_item_add_region_polyline,
     heif_region_get_polyline_num_points,
     heif_region_get_polyline_points,

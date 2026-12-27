@@ -122,13 +122,23 @@ struct Group {
     items: *mut u32,
     count: u32,
 }
+// These are the concrete Box_EntityToGroup types registered in libheif
+// 1.23.7. Generic children of grpl can have unrelated payload layouts.
+pub(crate) fn entity_group_type(kind: &[u8; 4]) -> bool {
+    matches!(kind, b"altr" | b"ster" | b"pymd")
+}
 fn groups(bytes: &[u8], ty: u32, item: u32) -> Option<Vec<Group>> {
     let meta = Boxes::new(bytes).flatten().find(|b| &b.kind == b"meta")?;
     let groups = Boxes::new(meta.payload.get(4..)?)
         .flatten()
         .find(|b| &b.kind == b"grpl")?;
     let mut out = vec![];
+    let mut has_child = false;
     for b in Boxes::new(groups.payload).flatten() {
+        has_child = true;
+        if !entity_group_type(&b.kind) {
+            continue;
+        }
         let kind = u32::from_be_bytes(b.kind);
         if ty != 0 && kind != ty {
             continue;
@@ -141,7 +151,7 @@ fn groups(bytes: &[u8], ty: u32, item: u32) -> Option<Vec<Group>> {
         let Some(raw) = b
             .payload
             .get(12..)
-            .and_then(|s| s.get(..count as usize * 4))
+            .and_then(|s| s.get(..(count as usize).checked_mul(4)?))
         else {
             continue;
         };
@@ -153,12 +163,16 @@ fn groups(bytes: &[u8], ty: u32, item: u32) -> Option<Vec<Group>> {
             out.push(Group {
                 id,
                 kind,
-                items: Box::into_raw(ids.into_boxed_slice()).cast(),
+                items: if ids.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    Box::into_raw(ids.into_boxed_slice()).cast()
+                },
                 count,
             })
         }
     }
-    Some(out)
+    has_child.then_some(out)
 }
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_get_entity_groups(
@@ -168,23 +182,25 @@ extern "C" fn heif_context_get_entity_groups(
     n: Option<&mut i32>,
 ) -> *mut Group {
     let Some(n) = n else { return ptr::null_mut() };
-    let v = c
-        .and_then(|c| groups(c.bytes(), ty, id))
-        .unwrap_or_default();
-    *n = v.len() as i32;
-    if v.is_empty() {
+    *n = 0;
+    let Some(v) = c.and_then(|c| groups(c.bytes(), ty, id)) else {
         return ptr::null_mut();
-    }
+    };
+    // A filtered-out array is non-null and releasable even with zero entries.
+    *n = v.len() as i32;
     Box::into_raw(v.into_boxed_slice()).cast()
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_entity_groups_release(p: *mut Group, n: i32) {
-    if p.is_null() || n <= 0 {
+    if p.is_null() || n < 0 {
         return;
     }
     // SAFETY: the pointer and count are the unmodified pair returned by get_entity_groups.
     let groups = unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(p, n as usize)) };
     for g in &groups {
+        if g.items.is_null() {
+            continue;
+        }
         // SAFETY: each group uniquely owns its boxed entity list.
         unsafe {
             drop(Box::from_raw(ptr::slice_from_raw_parts_mut(

@@ -41,6 +41,9 @@ impl Input {
 }
 
 struct Document {
+    // Internal packet previews keep dimensions available during encoding.
+    // They are not file readers and do not own a coded-image decoder.
+    writing: bool,
     settings: Arc<crate::container::Settings>,
     completion: Option<Arc<std::sync::OnceLock<HandleState>>>,
     authored: Option<crate::encode::Collection>,
@@ -63,7 +66,14 @@ struct Pending {
     preview: Arc<Document>,
 }
 
+#[derive(Default)]
+struct EarlyItems {
+    collection: crate::encode::Collection,
+    strings: Mutex<BTreeSet<CString>>,
+}
+
 pub(super) struct Context {
+    early: Option<Box<EarlyItems>>,
     pub(super) settings: Arc<crate::container::Settings>,
     pending: Option<Box<Pending>>,
     pub(super) limits: Arc<Budget>,
@@ -120,22 +130,38 @@ impl Document {
     // CString owns its allocation. The pointers survive tree rebalancing and
     // stay valid while any handle or context retains this document.
     fn string(&self, bytes: &[u8]) -> *const c_char {
-        let Ok(value) = CString::new(bytes) else {
-            return ptr::null();
-        };
-        let Ok(mut strings) = self.strings.lock() else {
-            return ptr::null();
-        };
-        if let Some(stored) = strings.get(&value) {
-            return stored.as_ptr();
-        }
-        let ptr = value.as_ptr();
-        strings.insert(value);
-        ptr
+        intern(&self.strings, bytes)
     }
 }
 
+fn intern(strings: &Mutex<BTreeSet<CString>>, bytes: &[u8]) -> *const c_char {
+    let Ok(value) = CString::new(bytes) else {
+        return ptr::null();
+    };
+    let Ok(mut strings) = strings.lock() else {
+        return ptr::null();
+    };
+    if let Some(stored) = strings.get(&value) {
+        return stored.as_ptr();
+    }
+    let ptr = value.as_ptr();
+    strings.insert(value);
+    ptr
+}
+
 impl Context {
+    pub(super) fn early_items(&self) -> Option<&heif_core::StillEdits> {
+        Some(&self.early.as_ref()?.collection.edits)
+    }
+
+    pub(super) fn stage_items(&mut self, c: crate::encode::Collection) -> Result<(), Error> {
+        c.edits
+            .check_draft(self.limits.input_limit())
+            .map_err(Failure::from)?;
+        self.early.get_or_insert_with(Default::default).collection = c;
+        Ok(())
+    }
+
     pub(super) fn begin_grid(
         &mut self,
         grid: crate::encode::GridDraft,
@@ -143,6 +169,7 @@ impl Context {
     ) -> Result<Handle, Error> {
         let id = info.id;
         let preview = Arc::new(Document {
+            writing: true,
             settings: self.settings.clone(),
             completion: Some(Arc::default()),
             authored: None,
@@ -189,13 +216,46 @@ impl Context {
         }
     }
 
+    pub(super) fn imported_still(&self) -> bool {
+        self.pending.is_none()
+            && self.doc.as_ref().is_some_and(|doc| {
+                !doc.writing
+                    && !matches!(doc.input, Input::Stream(_))
+                    && !heif_core::Boxes::new(doc.input.bytes())
+                        .flatten()
+                        .any(|b| &b.kind == b"moov")
+            })
+    }
+
+    pub(super) fn replace_still(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
+        // Validate on a temporary document. Preserve the identity used by
+        // handles, pending annotations and property edits on the same file.
+        let mut checked = Self {
+            settings: Arc::default(),
+            early: None,
+            pending: None,
+            limits: Arc::clone(&self.limits),
+            threads: self.threads(),
+            doc: None,
+        };
+        checked.read(Input::Owned(bytes))?;
+        let mut doc = checked.doc.ok_or(Failure::NoPrimary)?;
+        Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?.settings = self.settings.clone();
+        self.doc = Some(doc);
+        Ok(())
+    }
+
     pub(super) fn collection(&self) -> Result<crate::encode::Collection, Error> {
         if self.pending.is_some() {
             return Err(super::UNSUPPORTED);
         }
         let mut c = match &self.doc {
             Some(doc) => doc.authored.clone().ok_or(super::UNSUPPORTED)?,
-            None => crate::encode::Collection::default(),
+            None => self
+                .early
+                .as_ref()
+                .map(|e| e.collection.clone())
+                .unwrap_or_default(),
         };
         c.edits
             .set_property_limit(self.limits.snapshot().max_children_per_box);
@@ -215,6 +275,7 @@ impl Context {
     ) -> Result<Handle, Error> {
         let mut next = Self {
             settings: Arc::default(),
+            early: None,
             pending: None,
             limits: Arc::clone(&self.limits),
             threads: self.threads(),
@@ -224,6 +285,7 @@ impl Context {
         let mut doc = next.doc.ok_or(Failure::NoPrimary)?;
         let selection = collection.primary.clone();
         let current = Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?;
+        current.writing = true;
         current.settings = self.settings.clone();
         current.authored = Some(collection);
         let handle = doc.handle(id)?;
@@ -232,6 +294,7 @@ impl Context {
             .last()
             .map_or(0, |v| v.id);
         selection.store(primary, Ordering::Relaxed);
+        self.early = None;
         self.doc = Some(doc);
         Ok(handle)
     }
@@ -249,6 +312,9 @@ impl Context {
             return Err(super::error(5, 0, c"Missing grid tiles"));
         }
         if self.doc.is_none() {
+            if self.early.is_some() {
+                return Err(super::error(5, 0, c"Metadata alone is not an image"));
+            }
             let movie = self
                 .settings
                 .movie()
@@ -257,7 +323,7 @@ impl Context {
             return Ok(Snapshot(None, Some(movie)));
         }
         let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
-        if matches!(doc.input, Input::Stream(_)) {
+        if !doc.writing {
             return Err(super::UNSUPPORTED);
         }
         if doc.authored.is_some() {
@@ -305,11 +371,42 @@ impl Context {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
 
+    pub(crate) fn authored(&self) -> bool {
+        self.doc.as_ref().is_some_and(|doc| doc.writing)
+    }
+
+    pub(crate) fn text_item(&self, id: u32) -> Result<heif_core::TextItem, Error> {
+        let doc = self.doc.as_ref().ok_or(Failure::NoItem)?;
+        let limit = doc.limits.input_limit();
+        let index = decode::parse_index(doc.input.bytes())?;
+        if !index.item(id).is_some_and(|i| &i.kind == b"mime")
+            || !index
+                .references()
+                .any(|r| r.from == id && &r.kind == b"text")
+        {
+            return Err(Failure::NoItem.into());
+        }
+        let value = match &doc.input {
+            Input::Stream(s) => {
+                let data = s.load_item(id, limit as u64)?;
+                decode::parse_index(&data)?.text_item_with_limit(id, limit)
+            }
+            _ => index.text_item_with_limit(id, limit),
+        };
+        Ok(value.map_err(Failure::from)?)
+    }
+
     pub fn string(&self, bytes: &[u8]) -> *const c_char {
+        if let Some(e) = &self.early {
+            return intern(&e.strings, bytes);
+        }
         self.doc.as_ref().map_or(ptr::null(), |d| d.string(bytes))
     }
 
     pub fn item_data(&self, id: u32) -> Result<Vec<u8>, Error> {
+        if let Some(e) = self.early_items() {
+            return Ok(e.metadata_payload(id).ok_or(Failure::NoItem)?.to_vec());
+        }
         self.doc.as_ref().ok_or(Failure::NoItem)?.item_data(id)
     }
 
@@ -320,11 +417,12 @@ impl Context {
     }
 
     pub(crate) fn install_single(&mut self, data: Vec<u8>) -> Result<Handle, Error> {
-        if self.doc.is_some() || self.pending.is_some() {
+        if self.doc.is_some() || self.pending.is_some() || self.early.is_some() {
             return Err(super::UNSUPPORTED);
         }
         self.read(Input::Owned(data))?;
-        let doc = self.doc.as_ref().ok_or(Failure::NoPrimary)?;
+        let doc = self.doc.as_mut().ok_or(Failure::NoPrimary)?;
+        Arc::get_mut(doc).ok_or(Failure::Invalid)?.writing = true;
         doc.handle(doc.primary.id)
     }
 
@@ -364,8 +462,10 @@ impl Context {
             movie._tables = tables;
         }
         self.pending = None;
+        self.early = None;
         self.settings = settings;
         self.doc = Some(Arc::new(Document {
+            writing: false,
             settings: self.settings.clone(),
             completion: None,
             authored: None,
@@ -408,6 +508,16 @@ pub(super) struct HandleState {
 }
 
 impl Handle {
+    pub(super) fn writing(&self) -> bool {
+        self.doc.writing
+    }
+    pub(super) fn require_decoder(&self) -> Result<(), Error> {
+        if self.writing() && !self.info.mask {
+            return Err(super::error(5, 0, c"Encoded handle has no decoder"));
+        }
+        Ok(())
+    }
+
     pub(super) fn settings(&self) -> &crate::container::Settings {
         &self.doc.settings
     }
@@ -485,6 +595,7 @@ unsafe extern "C" fn heif_image_handle_get_preferred_decoding_colorspace(
         if colorspace.is_null() || chroma.is_null() {
             return Err(NULL);
         }
+        h.require_decoder()?;
         // SAFETY: caller supplies two separate enum output slots.
         unsafe {
             colorspace.write(h.info.preferred.0);
@@ -501,6 +612,7 @@ extern "C" fn heif_context_alloc() -> *mut Context {
     crate::plugins::ensure_initialized();
     Box::into_raw(Box::new(Context {
         settings: Arc::default(),
+        early: None,
         pending: None,
         doc: None,
         limits: Arc::default(),
@@ -740,6 +852,7 @@ unsafe extern "C" fn heif_image_handle_get_context(handle: *const Handle) -> *mu
     }
     Box::into_raw(Box::new(Context {
         settings: h.doc.settings.clone(),
+        early: None,
         pending: None,
         doc: Some(Arc::clone(&h.doc)),
         limits: Arc::clone(h.limits()),
@@ -831,11 +944,19 @@ query!(
     heif_image_handle_get_luma_bits_per_pixel,
     c_int,
     h,
-    h.info.luma
+    if h.require_decoder().is_ok() {
+        h.info.luma
+    } else {
+        -1
+    }
 );
 query!(
     heif_image_handle_get_chroma_bits_per_pixel,
     c_int,
     h,
-    h.info.chroma
+    if h.require_decoder().is_ok() {
+        h.info.chroma
+    } else {
+        -1
+    }
 );

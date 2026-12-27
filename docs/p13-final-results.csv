@@ -1,0 +1,1890 @@
+phase,case,line,value
+p136,write-heic,0,empty-context-region 5/2000
+p136,write-heic,1,invalid-quality 5/2006
+p136,write-heic,2,invalid-chroma 5/2006
+p136,write-heic,3,encoder x265 50 0
+p136,write-heic,4,overlay 3
+p136,write-heic,5,write-stopped 9/5000
+p136,write-heic,6,negative-points 5/2006
+p136,write-heic,7,missing-points 5/2001
+p136,write-heic,8,short-mask 2/136
+p136,write-heic,9,long-mask 2/136
+p136,read-heic-upstream-c,0,overlay-rgba f7e87c68f1d591ee
+p136,read-heic-upstream-c,1,primary 5 48x56 1
+p136,read-heic-upstream-c,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-upstream-c,3,missing-region 5/2000
+p136,read-heic-upstream-c,4,wrong-type 5/2006
+p136,read-heic-upstream-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-heic-upstream-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-heic-upstream-c,10,mask 7 3 d0a650b146f37260
+p136,read-heic-upstream-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,12,mask 5 2 c1249685aae058ee
+p136,read-heic-upstream-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-heic-upstream-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,16,mask 64 64 b1afff810172bfb5
+p136,read-heic-upstream-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-c,18,stored 440dfc8dfccce851
+p136,read-heic-upstream-c,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-upstream-c,20,planes 947b6f22f673ce29 371ff25ca30146ab 946683352a07c563 e4893b8c8e79d4cd
+p136,read-heic-upstream-c,21,unknown-region 5/2000
+p136,read-heic-upstream-c,22,short-paths 6
+p136,read-heic-upstream-c,23,converted-no-nclx 10/0
+p136,read-heic-upstream-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-heic-upstream-c,25,rgba 2e1d72ee487b5685
+p136,write-avif,0,empty-context-region 5/2000
+p136,write-avif,1,invalid-quality 5/2006
+p136,write-avif,2,invalid-chroma 5/2006
+p136,write-avif,3,encoder aom 50 0
+p136,write-avif,4,overlay 3
+p136,write-avif,5,write-stopped 9/5000
+p136,write-avif,6,negative-points 5/2006
+p136,write-avif,7,missing-points 5/2001
+p136,write-avif,8,short-mask 2/136
+p136,write-avif,9,long-mask 2/136
+p136,read-avif-upstream-c,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-avif-upstream-c,1,primary 5 48x56 1
+p136,read-avif-upstream-c,2,profile handle 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-upstream-c,3,missing-region 5/2000
+p136,read-avif-upstream-c,4,wrong-type 5/2006
+p136,read-avif-upstream-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-avif-upstream-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-avif-upstream-c,10,mask 7 3 d0a650b146f37260
+p136,read-avif-upstream-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,12,mask 5 2 c1249685aae058ee
+p136,read-avif-upstream-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-avif-upstream-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,16,mask 64 64 dc62bebe70a3068c
+p136,read-avif-upstream-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-c,18,stored c7d161180df97e20
+p136,read-avif-upstream-c,19,profile image 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-upstream-c,20,planes 2ac88e27dd7687aa 54645141459fa1b6 735f40fe3a0101b7 72fa3c648aa0b005
+p136,read-avif-upstream-c,21,unknown-region 5/2000
+p136,read-avif-upstream-c,22,short-paths 6
+p136,read-avif-upstream-c,23,converted-no-nclx 10/0
+p136,read-avif-upstream-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-avif-upstream-c,25,rgba 94947a86709c09c9
+p136,write-aom,0,empty-context-region 5/2000
+p136,write-aom,1,invalid-quality 5/2006
+p136,write-aom,2,invalid-chroma 5/2006
+p136,write-aom,3,encoder aom 50 0
+p136,write-aom,4,overlay 3
+p136,write-aom,5,write-stopped 9/5000
+p136,write-aom,6,negative-points 5/2006
+p136,write-aom,7,missing-points 5/2001
+p136,write-aom,8,short-mask 2/136
+p136,write-aom,9,long-mask 2/136
+p136,read-aom-upstream-c,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-aom-upstream-c,1,primary 5 48x56 1
+p136,read-aom-upstream-c,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-upstream-c,3,missing-region 5/2000
+p136,read-aom-upstream-c,4,wrong-type 5/2006
+p136,read-aom-upstream-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-aom-upstream-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-aom-upstream-c,10,mask 7 3 d0a650b146f37260
+p136,read-aom-upstream-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,12,mask 5 2 c1249685aae058ee
+p136,read-aom-upstream-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-aom-upstream-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,16,mask 64 64 24eb1a3b705ead25
+p136,read-aom-upstream-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-c,18,stored 576b304dcd621a57
+p136,read-aom-upstream-c,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-upstream-c,20,planes cf365bf401727326 c1f6eb0eefba74a1 28eebc146a0af415 72fa3c648aa0b005
+p136,read-aom-upstream-c,21,unknown-region 5/2000
+p136,read-aom-upstream-c,22,short-paths 6
+p136,read-aom-upstream-c,23,converted-no-nclx 10/0
+p136,read-aom-upstream-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-aom-upstream-c,25,rgba 9ed89df7e9857f9a
+p136,read-heic-rust-c,0,overlay-rgba f7e87c68f1d591ee
+p136,read-heic-rust-c,1,primary 5 48x56 1
+p136,read-heic-rust-c,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-rust-c,3,missing-region 5/2000
+p136,read-heic-rust-c,4,wrong-type 5/2006
+p136,read-heic-rust-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-heic-rust-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-heic-rust-c,10,mask 7 3 d0a650b146f37260
+p136,read-heic-rust-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,12,mask 5 2 c1249685aae058ee
+p136,read-heic-rust-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-heic-rust-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,16,mask 64 64 b1afff810172bfb5
+p136,read-heic-rust-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-c,18,stored 440dfc8dfccce851
+p136,read-heic-rust-c,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-rust-c,20,planes 947b6f22f673ce29 371ff25ca30146ab 946683352a07c563 e4893b8c8e79d4cd
+p136,read-heic-rust-c,21,unknown-region 5/2000
+p136,read-heic-rust-c,22,short-paths 6
+p136,read-heic-rust-c,23,converted-no-nclx 10/0
+p136,read-heic-rust-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-heic-rust-c,25,rgba 2e1d72ee487b5685
+p136,read-avif-rust-c,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-avif-rust-c,1,primary 5 48x56 1
+p136,read-avif-rust-c,2,profile handle 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-rust-c,3,missing-region 5/2000
+p136,read-avif-rust-c,4,wrong-type 5/2006
+p136,read-avif-rust-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-avif-rust-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-avif-rust-c,10,mask 7 3 d0a650b146f37260
+p136,read-avif-rust-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,12,mask 5 2 c1249685aae058ee
+p136,read-avif-rust-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-avif-rust-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,16,mask 64 64 dc62bebe70a3068c
+p136,read-avif-rust-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-c,18,stored c7d161180df97e20
+p136,read-avif-rust-c,19,profile image 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-rust-c,20,planes 2ac88e27dd7687aa 54645141459fa1b6 735f40fe3a0101b7 72fa3c648aa0b005
+p136,read-avif-rust-c,21,unknown-region 5/2000
+p136,read-avif-rust-c,22,short-paths 6
+p136,read-avif-rust-c,23,converted-no-nclx 10/0
+p136,read-avif-rust-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-avif-rust-c,25,rgba 94947a86709c09c9
+p136,read-aom-rust-c,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-aom-rust-c,1,primary 5 48x56 1
+p136,read-aom-rust-c,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-rust-c,3,missing-region 5/2000
+p136,read-aom-rust-c,4,wrong-type 5/2006
+p136,read-aom-rust-c,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-aom-rust-c,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-aom-rust-c,10,mask 7 3 d0a650b146f37260
+p136,read-aom-rust-c,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,12,mask 5 2 c1249685aae058ee
+p136,read-aom-rust-c,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,14,mask 9 4 c8a7943d009cbba7
+p136,read-aom-rust-c,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,16,mask 64 64 24eb1a3b705ead25
+p136,read-aom-rust-c,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-c,18,stored 709467aaa2d27ec6
+p136,read-aom-rust-c,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-rust-c,20,planes 05abd8d672e68efb c1f6eb0eefba74a1 28eebc146a0af415 72fa3c648aa0b005
+p136,read-aom-rust-c,21,unknown-region 5/2000
+p136,read-aom-rust-c,22,short-paths 6
+p136,read-aom-rust-c,23,converted-no-nclx 10/0
+p136,read-aom-rust-c,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-aom-rust-c,25,rgba 4c5d62f02c55ff7e
+p136,read-heic-upstream-cxx,0,overlay-rgba f7e87c68f1d591ee
+p136,read-heic-upstream-cxx,1,primary 5 48x56 1
+p136,read-heic-upstream-cxx,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-upstream-cxx,3,missing-region 5/2000
+p136,read-heic-upstream-cxx,4,wrong-type 5/2006
+p136,read-heic-upstream-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-heic-upstream-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-heic-upstream-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-heic-upstream-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-heic-upstream-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,16,mask 64 64 b1afff810172bfb5
+p136,read-heic-upstream-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-upstream-cxx,18,stored 440dfc8dfccce851
+p136,read-heic-upstream-cxx,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-upstream-cxx,20,planes 947b6f22f673ce29 371ff25ca30146ab 946683352a07c563 e4893b8c8e79d4cd
+p136,read-heic-upstream-cxx,21,unknown-region 5/2000
+p136,read-heic-upstream-cxx,22,short-paths 6
+p136,read-heic-upstream-cxx,23,converted-no-nclx 10/0
+p136,read-heic-upstream-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-heic-upstream-cxx,25,rgba 2e1d72ee487b5685
+p136,read-avif-upstream-cxx,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-avif-upstream-cxx,1,primary 5 48x56 1
+p136,read-avif-upstream-cxx,2,profile handle 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-upstream-cxx,3,missing-region 5/2000
+p136,read-avif-upstream-cxx,4,wrong-type 5/2006
+p136,read-avif-upstream-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-avif-upstream-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-avif-upstream-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-avif-upstream-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-avif-upstream-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,16,mask 64 64 dc62bebe70a3068c
+p136,read-avif-upstream-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-upstream-cxx,18,stored c7d161180df97e20
+p136,read-avif-upstream-cxx,19,profile image 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-upstream-cxx,20,planes 2ac88e27dd7687aa 54645141459fa1b6 735f40fe3a0101b7 72fa3c648aa0b005
+p136,read-avif-upstream-cxx,21,unknown-region 5/2000
+p136,read-avif-upstream-cxx,22,short-paths 6
+p136,read-avif-upstream-cxx,23,converted-no-nclx 10/0
+p136,read-avif-upstream-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-avif-upstream-cxx,25,rgba 94947a86709c09c9
+p136,read-aom-upstream-cxx,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-aom-upstream-cxx,1,primary 5 48x56 1
+p136,read-aom-upstream-cxx,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-upstream-cxx,3,missing-region 5/2000
+p136,read-aom-upstream-cxx,4,wrong-type 5/2006
+p136,read-aom-upstream-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-aom-upstream-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-aom-upstream-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-aom-upstream-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-aom-upstream-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,16,mask 64 64 24eb1a3b705ead25
+p136,read-aom-upstream-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-upstream-cxx,18,stored 576b304dcd621a57
+p136,read-aom-upstream-cxx,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-upstream-cxx,20,planes cf365bf401727326 c1f6eb0eefba74a1 28eebc146a0af415 72fa3c648aa0b005
+p136,read-aom-upstream-cxx,21,unknown-region 5/2000
+p136,read-aom-upstream-cxx,22,short-paths 6
+p136,read-aom-upstream-cxx,23,converted-no-nclx 10/0
+p136,read-aom-upstream-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-aom-upstream-cxx,25,rgba 9ed89df7e9857f9a
+p136,read-heic-rust-cxx,0,overlay-rgba f7e87c68f1d591ee
+p136,read-heic-rust-cxx,1,primary 5 48x56 1
+p136,read-heic-rust-cxx,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-rust-cxx,3,missing-region 5/2000
+p136,read-heic-rust-cxx,4,wrong-type 5/2006
+p136,read-heic-rust-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-heic-rust-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-heic-rust-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-heic-rust-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-heic-rust-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,16,mask 64 64 b1afff810172bfb5
+p136,read-heic-rust-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-heic-rust-cxx,18,stored 440dfc8dfccce851
+p136,read-heic-rust-cxx,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-heic-rust-cxx,20,planes 947b6f22f673ce29 371ff25ca30146ab 946683352a07c563 e4893b8c8e79d4cd
+p136,read-heic-rust-cxx,21,unknown-region 5/2000
+p136,read-heic-rust-cxx,22,short-paths 6
+p136,read-heic-rust-cxx,23,converted-no-nclx 10/0
+p136,read-heic-rust-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-heic-rust-cxx,25,rgba 2e1d72ee487b5685
+p136,read-avif-rust-cxx,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-avif-rust-cxx,1,primary 5 48x56 1
+p136,read-avif-rust-cxx,2,profile handle 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-rust-cxx,3,missing-region 5/2000
+p136,read-avif-rust-cxx,4,wrong-type 5/2006
+p136,read-avif-rust-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-avif-rust-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-avif-rust-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-avif-rust-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-avif-rust-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,16,mask 64 64 dc62bebe70a3068c
+p136,read-avif-rust-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-avif-rust-cxx,18,stored c7d161180df97e20
+p136,read-avif-rust-cxx,19,profile image 1/13/6/1 1111 10000000 100000 203
+p136,read-avif-rust-cxx,20,planes 2ac88e27dd7687aa 54645141459fa1b6 735f40fe3a0101b7 72fa3c648aa0b005
+p136,read-avif-rust-cxx,21,unknown-region 5/2000
+p136,read-avif-rust-cxx,22,short-paths 6
+p136,read-avif-rust-cxx,23,converted-no-nclx 10/0
+p136,read-avif-rust-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-avif-rust-cxx,25,rgba 94947a86709c09c9
+p136,read-aom-rust-cxx,0,overlay-rgba fbf6b4b5ef5370d7
+p136,read-aom-rust-cxx,1,primary 5 48x56 1
+p136,read-aom-rust-cxx,2,profile handle 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-rust-cxx,3,missing-region 5/2000
+p136,read-aom-rust-cxx,4,wrong-type 5/2006
+p136,read-aom-rust-cxx,5,region 0 0 0 0 0 -17.142857 -15.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,6,region 1 2 -8 9 13 -1.904762 -5.000000 39.619048 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,7,region 2 11 13 9 4 25.523810 13.000000 12.190476 18.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,8,region 3 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 -1.904762 -5.000000
+p136,read-aom-rust-cxx,9,region 6 0 0 0 0 0.000000 0.000000 0.000000 0.000000 -14.095238 -13.000000 4.190476 -1.000000 28.571429 15.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,10,mask 7 3 d0a650b146f37260
+p136,read-aom-rust-cxx,11,region 5 -3 4 7 3 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,12,mask 5 2 c1249685aae058ee
+p136,read-aom-rust-cxx,13,region 5 2 3 5 2 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,14,mask 9 4 c8a7943d009cbba7
+p136,read-aom-rust-cxx,15,region 5 4 9 9 4 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,16,mask 64 64 24eb1a3b705ead25
+p136,read-aom-rust-cxx,17,region 4 3 -2 32 24 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+p136,read-aom-rust-cxx,18,stored 709467aaa2d27ec6
+p136,read-aom-rust-cxx,19,profile image 1/13/6/0 1111 10000000 100000 203
+p136,read-aom-rust-cxx,20,planes 05abd8d672e68efb c1f6eb0eefba74a1 28eebc146a0af415 72fa3c648aa0b005
+p136,read-aom-rust-cxx,21,unknown-region 5/2000
+p136,read-aom-rust-cxx,22,short-paths 6
+p136,read-aom-rust-cxx,23,converted-no-nclx 10/0
+p136,read-aom-rust-cxx,24,profile image -1/-1/-1/-1 1111 10000000 100000 203
+p136,read-aom-rust-cxx,25,rgba 4c5d62f02c55ff7e
+p137,direct,0,crop 0 33x25 8/8 11/9 2 e2cd32a5
+p137,direct,1,crop 1 17x13 8/8 11/9 2 1508f621
+p137,direct,2,crop 2 17x13 8/8 11/9 2 19eb00ba
+p137,direct,3,crop 6 33x25 8/8 11/9 2 8d052050
+p137,direct,4,slice 0 33x25 8/8 11/9 0 e2cd32a5
+p137,direct,5,scale 0 31x27 8/8 1/1 0 85146c92
+p137,direct,6,slice 1 17x13 8/8 11/9 0 1508f621
+p137,direct,7,scale 1 16x14 8/8 1/1 0 02104c73
+p137,direct,8,slice 2 17x13 8/8 11/9 0 19eb00ba
+p137,direct,9,scale 2 16x14 8/8 1/1 0 aa27b83b
+p137,direct,10,slice 6 33x25 8/8 11/9 0 8d052050
+p137,direct,11,scale 6 31x27 8/8 1/1 0 dd889e75
+p137,direct,12,extend 0 42x30 8/8 11/9 0 7bbb270f
+p137,direct,13,extend 1 21x15 8/8 11/9 0 7e8319b9
+p137,direct,14,extend 2 21x15 8/8 11/9 0 f9de412a
+p137,direct,15,extend 6 42x30 8/8 11/9 0 1950d9c0
+p137,direct,16,crop 0 33x25 16/10 11/9 2 7722c786
+p137,direct,17,crop 1 17x13 16/10 11/9 2 45dd5feb
+p137,direct,18,crop 2 17x13 16/10 11/9 2 ef656ec6
+p137,direct,19,crop 6 33x25 16/10 11/9 2 09f148dc
+p137,direct,20,slice 0 33x25 16/10 11/9 0 7722c786
+p137,direct,21,scale 0 31x27 16/10 1/1 0 f56a876f
+p137,direct,22,slice 1 17x13 16/10 11/9 0 45dd5feb
+p137,direct,23,scale 1 16x14 16/10 1/1 0 48e7b82f
+p137,direct,24,slice 2 17x13 16/10 11/9 0 ef656ec6
+p137,direct,25,scale 2 16x14 16/10 1/1 0 fdf5a264
+p137,direct,26,slice 6 33x25 16/10 11/9 0 09f148dc
+p137,direct,27,scale 6 31x27 16/10 1/1 0 5cd017e6
+p137,direct,28,extend 0 42x30 16/10 11/9 0 eed832c6
+p137,direct,29,extend 1 21x15 16/10 11/9 0 f779e05b
+p137,direct,30,extend 2 21x15 16/10 11/9 0 516ce1e6
+p137,direct,31,extend 6 42x30 16/10 11/9 0 59fef65c
+p137,direct,32,crop 0 33x25 16/12 11/9 2 7722c786
+p137,direct,33,crop 1 17x13 16/12 11/9 2 45dd5feb
+p137,direct,34,crop 2 17x13 16/12 11/9 2 ef656ec6
+p137,direct,35,crop 6 33x25 16/12 11/9 2 09f148dc
+p137,direct,36,slice 0 33x25 16/12 11/9 0 7722c786
+p137,direct,37,scale 0 31x27 16/12 1/1 0 f56a876f
+p137,direct,38,slice 1 17x13 16/12 11/9 0 45dd5feb
+p137,direct,39,scale 1 16x14 16/12 1/1 0 48e7b82f
+p137,direct,40,slice 2 17x13 16/12 11/9 0 ef656ec6
+p137,direct,41,scale 2 16x14 16/12 1/1 0 fdf5a264
+p137,direct,42,slice 6 33x25 16/12 11/9 0 09f148dc
+p137,direct,43,scale 6 31x27 16/12 1/1 0 5cd017e6
+p137,direct,44,extend 0 42x30 16/12 11/9 0 eed832c6
+p137,direct,45,extend 1 21x15 16/12 11/9 0 f779e05b
+p137,direct,46,extend 2 21x15 16/12 11/9 0 516ce1e6
+p137,direct,47,extend 6 42x30 16/12 11/9 0 59fef65c
+p137,direct,48,staged 0 1 2 1 1 7
+p137,direct,49,staged 1 1 2 1 1 7
+p137,write-heic,0,name primary 3 [red] [] [blue-v2] [-]
+p137,write-heic,1,saved 15
+p137,read-heic-upstream-c,0,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,1,bytes 1 2 1782 61831d7d
+p137,read-heic-upstream-c,2,bytes 1 0 1782 61831d7d
+p137,read-heic-upstream-c,3,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,4,ref 2 6175786c 1
+p137,read-heic-upstream-c,5,bytes 2 2 754 6546e42e
+p137,read-heic-upstream-c,6,bytes 2 0 754 6546e42e
+p137,read-heic-upstream-c,7,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,8,ref 3 74686d62 1
+p137,read-heic-upstream-c,9,bytes 3 2 1104 3a09a44d
+p137,read-heic-upstream-c,10,bytes 3 0 1104 3a09a44d
+p137,read-heic-upstream-c,11,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,12,ref 4 6175786c 3
+p137,read-heic-upstream-c,13,bytes 4 2 511 51a78634
+p137,read-heic-upstream-c,14,bytes 4 0 511 51a78634
+p137,read-heic-upstream-c,15,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,16,ref 5 74686d62 1
+p137,read-heic-upstream-c,17,bytes 5 2 379 955a0d37
+p137,read-heic-upstream-c,18,bytes 5 0 379 955a0d37
+p137,read-heic-upstream-c,19,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,20,ref 6 6175786c 1
+p137,read-heic-upstream-c,21,bytes 6 2 379 955a0d37
+p137,read-heic-upstream-c,22,bytes 6 0 379 955a0d37
+p137,read-heic-upstream-c,23,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,24,ref 7 6175786c 1
+p137,read-heic-upstream-c,25,bytes 7 2 379 955a0d37
+p137,read-heic-upstream-c,26,bytes 7 0 379 955a0d37
+p137,read-heic-upstream-c,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-upstream-c,28,ref 8 72656c73 5 6 7
+p137,read-heic-upstream-c,29,ref 8 62617365 1
+p137,read-heic-upstream-c,30,bytes 8 2 7 48b360d5
+p137,read-heic-upstream-c,31,bytes 8 0 7 48b360d5
+p137,read-heic-upstream-c,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-upstream-c,33,bytes 9 2 37 1c90e5d5
+p137,read-heic-upstream-c,34,bytes 9 0 37 1c90e5d5
+p137,read-heic-upstream-c,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-heic-upstream-c,36,bytes 10 3 5 c5a3121e
+p137,read-heic-upstream-c,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-upstream-c,38,bytes 11 2 7 48b360d5
+p137,read-heic-upstream-c,39,bytes 11 0 7 48b360d5
+p137,read-heic-upstream-c,40,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,41,bytes 12 2 379 955a0d37
+p137,read-heic-upstream-c,42,bytes 12 0 379 955a0d37
+p137,read-heic-upstream-c,43,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-c,44,bytes 13 2 778 e8807d64
+p137,read-heic-upstream-c,45,bytes 13 0 778 e8807d64
+p137,read-heic-upstream-c,46,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-c,47,bytes 14 2 768 0f4e00ae
+p137,read-heic-upstream-c,48,bytes 14 0 768 0f4e00ae
+p137,read-heic-upstream-c,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,50,ref 15 64696d67 13 14
+p137,read-heic-upstream-c,51,bytes 15 2 22 44c063dd
+p137,read-heic-upstream-c,52,bytes 15 0 22 44c063dd
+p137,read-heic-upstream-c,53,overlay 10 88x64 32/8 1/1 0 5bd4c47c
+p137,read-heic-upstream-c,54,edited 63647363 1
+p137,read-heic-upstream-c,55,edited 74657374 2
+p137,read-heic-upstream-c,56,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,57,bytes 1 2 1782 61831d7d
+p137,read-heic-upstream-c,58,bytes 1 0 1782 61831d7d
+p137,read-heic-upstream-c,59,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,60,ref 2 6175786c 1
+p137,read-heic-upstream-c,61,bytes 2 2 754 6546e42e
+p137,read-heic-upstream-c,62,bytes 2 0 754 6546e42e
+p137,read-heic-upstream-c,63,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,64,ref 3 74686d62 1
+p137,read-heic-upstream-c,65,bytes 3 2 1104 3a09a44d
+p137,read-heic-upstream-c,66,bytes 3 0 1104 3a09a44d
+p137,read-heic-upstream-c,67,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,68,ref 4 6175786c 3
+p137,read-heic-upstream-c,69,bytes 4 2 511 51a78634
+p137,read-heic-upstream-c,70,bytes 4 0 511 51a78634
+p137,read-heic-upstream-c,71,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,72,ref 5 74686d62 1
+p137,read-heic-upstream-c,73,bytes 5 2 379 955a0d37
+p137,read-heic-upstream-c,74,bytes 5 0 379 955a0d37
+p137,read-heic-upstream-c,75,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,76,ref 6 6175786c 1
+p137,read-heic-upstream-c,77,bytes 6 2 379 955a0d37
+p137,read-heic-upstream-c,78,bytes 6 0 379 955a0d37
+p137,read-heic-upstream-c,79,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,80,ref 7 6175786c 1
+p137,read-heic-upstream-c,81,bytes 7 2 379 955a0d37
+p137,read-heic-upstream-c,82,bytes 7 0 379 955a0d37
+p137,read-heic-upstream-c,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-upstream-c,84,ref 8 72656c73 5 6 7
+p137,read-heic-upstream-c,85,ref 8 62617365 1
+p137,read-heic-upstream-c,86,bytes 8 2 7 48b360d5
+p137,read-heic-upstream-c,87,bytes 8 0 7 48b360d5
+p137,read-heic-upstream-c,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-upstream-c,89,bytes 9 2 37 1c90e5d5
+p137,read-heic-upstream-c,90,bytes 9 0 37 1c90e5d5
+p137,read-heic-upstream-c,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-heic-upstream-c,92,bytes 10 3 5 c5a3121e
+p137,read-heic-upstream-c,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-upstream-c,94,ref 11 63647363 1
+p137,read-heic-upstream-c,95,ref 11 74657374 1 3
+p137,read-heic-upstream-c,96,bytes 11 2 7 48b360d5
+p137,read-heic-upstream-c,97,bytes 11 0 7 48b360d5
+p137,read-heic-upstream-c,98,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,99,ref 12 74686d62 1
+p137,read-heic-upstream-c,100,bytes 12 2 379 955a0d37
+p137,read-heic-upstream-c,101,bytes 12 0 379 955a0d37
+p137,read-heic-upstream-c,102,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-c,103,bytes 13 2 778 e8807d64
+p137,read-heic-upstream-c,104,bytes 13 0 778 e8807d64
+p137,read-heic-upstream-c,105,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-c,106,bytes 14 2 768 0f4e00ae
+p137,read-heic-upstream-c,107,bytes 14 0 768 0f4e00ae
+p137,read-heic-upstream-c,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-upstream-c,109,ref 15 64696d67 13 14
+p137,read-heic-upstream-c,110,bytes 15 2 22 44c063dd
+p137,read-heic-upstream-c,111,bytes 15 0 22 44c063dd
+p137,read-heic-upstream-c,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-heic-upstream-c,113,cmpd 0 0[-]
+p137,read-heic-upstream-c,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-heic-upstream-c,115,filter 6 6
+p137,read-heic-upstream-c,116,filter 4 2 6
+p137,read-heic-upstream-c,117,filter 2 6 7
+p137,read-heic-upstream-c,118,filter 0 2 6 7
+p137,read-heic-upstream-c,119,type 2 urn:mpeg:hevc:2015:auxid:1
+p137,read-heic-upstream-c,120,type 6 urn:example:aux:test
+p137,read-heic-upstream-c,121,type 7 urn:mpeg:mpegB:cicp:systems:auxiliary:depth
+p137,read-heic-upstream-c,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-c,123,cmpd 0 0[-]
+p137,read-heic-upstream-c,124,decoded 10 64x64 32/8 1/1 0 b2d42f7c
+p137,read-heic-upstream-c,125,handle 5 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-c,126,cmpd 0 0[-]
+p137,read-heic-upstream-c,127,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-c,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-heic-upstream-c,129,cmpd 0 0[-]
+p137,read-heic-upstream-c,130,decoded 10 96x96 32/8 1/1 0 71fce05c
+p137,read-heic-upstream-c,131,handle 6 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-c,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-heic-upstream-c,133,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-c,134,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-c,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-upstream-c,136,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-c,137,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-c,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-upstream-c,139,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,write-avif,0,name primary 3 [red] [] [blue-v2] [-]
+p137,write-avif,1,saved 15
+p137,read-avif-upstream-c,0,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,1,bytes 1 2 1466 0388e85a
+p137,read-avif-upstream-c,2,bytes 1 0 1466 0388e85a
+p137,read-avif-upstream-c,3,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,4,ref 2 6175786c 1
+p137,read-avif-upstream-c,5,bytes 2 2 713 c223a311
+p137,read-avif-upstream-c,6,bytes 2 0 713 c223a311
+p137,read-avif-upstream-c,7,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,8,ref 3 74686d62 1
+p137,read-avif-upstream-c,9,bytes 3 2 988 18014234
+p137,read-avif-upstream-c,10,bytes 3 0 988 18014234
+p137,read-avif-upstream-c,11,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,12,ref 4 6175786c 3
+p137,read-avif-upstream-c,13,bytes 4 2 500 482f1079
+p137,read-avif-upstream-c,14,bytes 4 0 500 482f1079
+p137,read-avif-upstream-c,15,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,16,ref 5 74686d62 1
+p137,read-avif-upstream-c,17,bytes 5 2 463 73e0273d
+p137,read-avif-upstream-c,18,bytes 5 0 463 73e0273d
+p137,read-avif-upstream-c,19,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,20,ref 6 6175786c 1
+p137,read-avif-upstream-c,21,bytes 6 2 463 73e0273d
+p137,read-avif-upstream-c,22,bytes 6 0 463 73e0273d
+p137,read-avif-upstream-c,23,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,24,ref 7 6175786c 1
+p137,read-avif-upstream-c,25,bytes 7 2 463 73e0273d
+p137,read-avif-upstream-c,26,bytes 7 0 463 73e0273d
+p137,read-avif-upstream-c,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-upstream-c,28,ref 8 72656c73 5 6 7
+p137,read-avif-upstream-c,29,ref 8 62617365 1
+p137,read-avif-upstream-c,30,bytes 8 2 7 48b360d5
+p137,read-avif-upstream-c,31,bytes 8 0 7 48b360d5
+p137,read-avif-upstream-c,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-upstream-c,33,bytes 9 2 37 1c90e5d5
+p137,read-avif-upstream-c,34,bytes 9 0 37 1c90e5d5
+p137,read-avif-upstream-c,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-avif-upstream-c,36,bytes 10 3 5 c5a3121e
+p137,read-avif-upstream-c,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-upstream-c,38,bytes 11 2 7 48b360d5
+p137,read-avif-upstream-c,39,bytes 11 0 7 48b360d5
+p137,read-avif-upstream-c,40,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,41,bytes 12 2 463 73e0273d
+p137,read-avif-upstream-c,42,bytes 12 0 463 73e0273d
+p137,read-avif-upstream-c,43,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-c,44,bytes 13 2 687 2db07d5e
+p137,read-avif-upstream-c,45,bytes 13 0 687 2db07d5e
+p137,read-avif-upstream-c,46,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-c,47,bytes 14 2 640 517ec1f3
+p137,read-avif-upstream-c,48,bytes 14 0 640 517ec1f3
+p137,read-avif-upstream-c,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,50,ref 15 64696d67 13 14
+p137,read-avif-upstream-c,51,bytes 15 2 22 44c063dd
+p137,read-avif-upstream-c,52,bytes 15 0 22 44c063dd
+p137,read-avif-upstream-c,53,overlay 10 88x64 32/8 1/1 0 5ad121b2
+p137,read-avif-upstream-c,54,edited 63647363 1
+p137,read-avif-upstream-c,55,edited 74657374 2
+p137,read-avif-upstream-c,56,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,57,bytes 1 2 1466 0388e85a
+p137,read-avif-upstream-c,58,bytes 1 0 1466 0388e85a
+p137,read-avif-upstream-c,59,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,60,ref 2 6175786c 1
+p137,read-avif-upstream-c,61,bytes 2 2 713 c223a311
+p137,read-avif-upstream-c,62,bytes 2 0 713 c223a311
+p137,read-avif-upstream-c,63,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,64,ref 3 74686d62 1
+p137,read-avif-upstream-c,65,bytes 3 2 988 18014234
+p137,read-avif-upstream-c,66,bytes 3 0 988 18014234
+p137,read-avif-upstream-c,67,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,68,ref 4 6175786c 3
+p137,read-avif-upstream-c,69,bytes 4 2 500 482f1079
+p137,read-avif-upstream-c,70,bytes 4 0 500 482f1079
+p137,read-avif-upstream-c,71,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,72,ref 5 74686d62 1
+p137,read-avif-upstream-c,73,bytes 5 2 463 73e0273d
+p137,read-avif-upstream-c,74,bytes 5 0 463 73e0273d
+p137,read-avif-upstream-c,75,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,76,ref 6 6175786c 1
+p137,read-avif-upstream-c,77,bytes 6 2 463 73e0273d
+p137,read-avif-upstream-c,78,bytes 6 0 463 73e0273d
+p137,read-avif-upstream-c,79,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,80,ref 7 6175786c 1
+p137,read-avif-upstream-c,81,bytes 7 2 463 73e0273d
+p137,read-avif-upstream-c,82,bytes 7 0 463 73e0273d
+p137,read-avif-upstream-c,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-upstream-c,84,ref 8 72656c73 5 6 7
+p137,read-avif-upstream-c,85,ref 8 62617365 1
+p137,read-avif-upstream-c,86,bytes 8 2 7 48b360d5
+p137,read-avif-upstream-c,87,bytes 8 0 7 48b360d5
+p137,read-avif-upstream-c,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-upstream-c,89,bytes 9 2 37 1c90e5d5
+p137,read-avif-upstream-c,90,bytes 9 0 37 1c90e5d5
+p137,read-avif-upstream-c,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-avif-upstream-c,92,bytes 10 3 5 c5a3121e
+p137,read-avif-upstream-c,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-upstream-c,94,ref 11 63647363 1
+p137,read-avif-upstream-c,95,ref 11 74657374 1 3
+p137,read-avif-upstream-c,96,bytes 11 2 7 48b360d5
+p137,read-avif-upstream-c,97,bytes 11 0 7 48b360d5
+p137,read-avif-upstream-c,98,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,99,ref 12 74686d62 1
+p137,read-avif-upstream-c,100,bytes 12 2 463 73e0273d
+p137,read-avif-upstream-c,101,bytes 12 0 463 73e0273d
+p137,read-avif-upstream-c,102,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-c,103,bytes 13 2 687 2db07d5e
+p137,read-avif-upstream-c,104,bytes 13 0 687 2db07d5e
+p137,read-avif-upstream-c,105,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-c,106,bytes 14 2 640 517ec1f3
+p137,read-avif-upstream-c,107,bytes 14 0 640 517ec1f3
+p137,read-avif-upstream-c,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-upstream-c,109,ref 15 64696d67 13 14
+p137,read-avif-upstream-c,110,bytes 15 2 22 44c063dd
+p137,read-avif-upstream-c,111,bytes 15 0 22 44c063dd
+p137,read-avif-upstream-c,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-avif-upstream-c,113,cmpd 0 0[-]
+p137,read-avif-upstream-c,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-avif-upstream-c,115,filter 6 6
+p137,read-avif-upstream-c,116,filter 4 2 6
+p137,read-avif-upstream-c,117,filter 2 6 7
+p137,read-avif-upstream-c,118,filter 0 2 6 7
+p137,read-avif-upstream-c,119,type 2 urn:mpeg:mpegB:cicp:systems:auxiliary:alpha
+p137,read-avif-upstream-c,120,type 6 urn:example:aux:test
+p137,read-avif-upstream-c,121,type 7 urn:mpeg:hevc:2015:auxid:2
+p137,read-avif-upstream-c,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-c,123,cmpd 0 0[-]
+p137,read-avif-upstream-c,124,decoded 10 64x64 32/8 1/1 0 ecabb1e2
+p137,read-avif-upstream-c,125,handle 5 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-c,126,cmpd 0 0[-]
+p137,read-avif-upstream-c,127,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-upstream-c,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-avif-upstream-c,129,cmpd 0 0[-]
+p137,read-avif-upstream-c,130,decoded 10 96x96 32/8 1/1 0 16df3212
+p137,read-avif-upstream-c,131,handle 6 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-c,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-avif-upstream-c,133,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-upstream-c,134,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-c,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-upstream-c,136,decoded 10 48x48 32/8 1/1 0 57a73250
+p137,read-avif-upstream-c,137,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-c,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-upstream-c,139,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-heic-rust-c,0,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,1,bytes 1 2 1782 61831d7d
+p137,read-heic-rust-c,2,bytes 1 0 1782 61831d7d
+p137,read-heic-rust-c,3,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,4,ref 2 6175786c 1
+p137,read-heic-rust-c,5,bytes 2 2 754 6546e42e
+p137,read-heic-rust-c,6,bytes 2 0 754 6546e42e
+p137,read-heic-rust-c,7,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,8,ref 3 74686d62 1
+p137,read-heic-rust-c,9,bytes 3 2 1104 3a09a44d
+p137,read-heic-rust-c,10,bytes 3 0 1104 3a09a44d
+p137,read-heic-rust-c,11,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,12,ref 4 6175786c 3
+p137,read-heic-rust-c,13,bytes 4 2 511 51a78634
+p137,read-heic-rust-c,14,bytes 4 0 511 51a78634
+p137,read-heic-rust-c,15,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,16,ref 5 74686d62 1
+p137,read-heic-rust-c,17,bytes 5 2 379 955a0d37
+p137,read-heic-rust-c,18,bytes 5 0 379 955a0d37
+p137,read-heic-rust-c,19,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,20,ref 6 6175786c 1
+p137,read-heic-rust-c,21,bytes 6 2 379 955a0d37
+p137,read-heic-rust-c,22,bytes 6 0 379 955a0d37
+p137,read-heic-rust-c,23,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,24,ref 7 6175786c 1
+p137,read-heic-rust-c,25,bytes 7 2 379 955a0d37
+p137,read-heic-rust-c,26,bytes 7 0 379 955a0d37
+p137,read-heic-rust-c,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-rust-c,28,ref 8 72656c73 5 6 7
+p137,read-heic-rust-c,29,ref 8 62617365 1
+p137,read-heic-rust-c,30,bytes 8 2 7 48b360d5
+p137,read-heic-rust-c,31,bytes 8 0 7 48b360d5
+p137,read-heic-rust-c,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-rust-c,33,bytes 9 2 37 1c90e5d5
+p137,read-heic-rust-c,34,bytes 9 0 37 1c90e5d5
+p137,read-heic-rust-c,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-heic-rust-c,36,bytes 10 3 5 c5a3121e
+p137,read-heic-rust-c,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-rust-c,38,bytes 11 2 7 48b360d5
+p137,read-heic-rust-c,39,bytes 11 0 7 48b360d5
+p137,read-heic-rust-c,40,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,41,bytes 12 2 379 955a0d37
+p137,read-heic-rust-c,42,bytes 12 0 379 955a0d37
+p137,read-heic-rust-c,43,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-c,44,bytes 13 2 778 e8807d64
+p137,read-heic-rust-c,45,bytes 13 0 778 e8807d64
+p137,read-heic-rust-c,46,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-c,47,bytes 14 2 768 0f4e00ae
+p137,read-heic-rust-c,48,bytes 14 0 768 0f4e00ae
+p137,read-heic-rust-c,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-rust-c,50,ref 15 64696d67 13 14
+p137,read-heic-rust-c,51,bytes 15 2 22 44c063dd
+p137,read-heic-rust-c,52,bytes 15 0 22 44c063dd
+p137,read-heic-rust-c,53,overlay 10 88x64 32/8 1/1 0 5bd4c47c
+p137,read-heic-rust-c,54,edited 63647363 1
+p137,read-heic-rust-c,55,edited 74657374 2
+p137,read-heic-rust-c,56,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,57,bytes 1 2 1782 61831d7d
+p137,read-heic-rust-c,58,bytes 1 0 1782 61831d7d
+p137,read-heic-rust-c,59,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,60,ref 2 6175786c 1
+p137,read-heic-rust-c,61,bytes 2 2 754 6546e42e
+p137,read-heic-rust-c,62,bytes 2 0 754 6546e42e
+p137,read-heic-rust-c,63,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,64,ref 3 74686d62 1
+p137,read-heic-rust-c,65,bytes 3 2 1104 3a09a44d
+p137,read-heic-rust-c,66,bytes 3 0 1104 3a09a44d
+p137,read-heic-rust-c,67,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-c,68,ref 4 6175786c 3
+p137,read-heic-rust-c,69,bytes 4 2 511 51a78634
+p137,read-heic-rust-c,70,bytes 4 0 511 51a78634
+p137,read-heic-rust-c,71,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,72,ref 5 74686d62 1
+p137,read-heic-rust-c,73,bytes 5 2 379 955a0d37
+p137,read-heic-rust-c,74,bytes 5 0 379 955a0d37
+p137,read-heic-rust-c,75,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,76,ref 6 6175786c 1
+p137,read-heic-rust-c,77,bytes 6 2 379 955a0d37
+p137,read-heic-rust-c,78,bytes 6 0 379 955a0d37
+p137,read-heic-rust-c,79,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,80,ref 7 6175786c 1
+p137,read-heic-rust-c,81,bytes 7 2 379 955a0d37
+p137,read-heic-rust-c,82,bytes 7 0 379 955a0d37
+p137,read-heic-rust-c,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-rust-c,84,ref 8 72656c73 5 6 7
+p137,read-heic-rust-c,85,ref 8 62617365 1
+p137,read-heic-rust-c,86,bytes 8 2 7 48b360d5
+p137,read-heic-rust-c,87,bytes 8 0 7 48b360d5
+p137,read-heic-rust-c,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-rust-c,89,bytes 9 2 37 1c90e5d5
+p137,read-heic-rust-c,90,bytes 9 0 37 1c90e5d5
+p137,read-heic-rust-c,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-heic-rust-c,92,bytes 10 3 5 c5a3121e
+p137,read-heic-rust-c,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-rust-c,94,ref 11 63647363 1
+p137,read-heic-rust-c,95,ref 11 74657374 1 3
+p137,read-heic-rust-c,96,bytes 11 2 7 48b360d5
+p137,read-heic-rust-c,97,bytes 11 0 7 48b360d5
+p137,read-heic-rust-c,98,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-c,99,ref 12 74686d62 1
+p137,read-heic-rust-c,100,bytes 12 2 379 955a0d37
+p137,read-heic-rust-c,101,bytes 12 0 379 955a0d37
+p137,read-heic-rust-c,102,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-c,103,bytes 13 2 778 e8807d64
+p137,read-heic-rust-c,104,bytes 13 0 778 e8807d64
+p137,read-heic-rust-c,105,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-c,106,bytes 14 2 768 0f4e00ae
+p137,read-heic-rust-c,107,bytes 14 0 768 0f4e00ae
+p137,read-heic-rust-c,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-rust-c,109,ref 15 64696d67 13 14
+p137,read-heic-rust-c,110,bytes 15 2 22 44c063dd
+p137,read-heic-rust-c,111,bytes 15 0 22 44c063dd
+p137,read-heic-rust-c,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-heic-rust-c,113,cmpd 0 0[-]
+p137,read-heic-rust-c,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-heic-rust-c,115,filter 6 6
+p137,read-heic-rust-c,116,filter 4 2 6
+p137,read-heic-rust-c,117,filter 2 6 7
+p137,read-heic-rust-c,118,filter 0 2 6 7
+p137,read-heic-rust-c,119,type 2 urn:mpeg:hevc:2015:auxid:1
+p137,read-heic-rust-c,120,type 6 urn:example:aux:test
+p137,read-heic-rust-c,121,type 7 urn:mpeg:mpegB:cicp:systems:auxiliary:depth
+p137,read-heic-rust-c,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-heic-rust-c,123,cmpd 0 0[-]
+p137,read-heic-rust-c,124,decoded 10 64x64 32/8 1/1 0 b2d42f7c
+p137,read-heic-rust-c,125,handle 5 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-c,126,cmpd 0 0[-]
+p137,read-heic-rust-c,127,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-c,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-heic-rust-c,129,cmpd 0 0[-]
+p137,read-heic-rust-c,130,decoded 10 96x96 32/8 1/1 0 71fce05c
+p137,read-heic-rust-c,131,handle 6 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-c,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-heic-rust-c,133,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-c,134,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-c,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-rust-c,136,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-c,137,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-c,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-rust-c,139,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-avif-rust-c,0,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,1,bytes 1 2 1466 0388e85a
+p137,read-avif-rust-c,2,bytes 1 0 1466 0388e85a
+p137,read-avif-rust-c,3,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,4,ref 2 6175786c 1
+p137,read-avif-rust-c,5,bytes 2 2 713 c223a311
+p137,read-avif-rust-c,6,bytes 2 0 713 c223a311
+p137,read-avif-rust-c,7,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,8,ref 3 74686d62 1
+p137,read-avif-rust-c,9,bytes 3 2 988 18014234
+p137,read-avif-rust-c,10,bytes 3 0 988 18014234
+p137,read-avif-rust-c,11,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,12,ref 4 6175786c 3
+p137,read-avif-rust-c,13,bytes 4 2 500 482f1079
+p137,read-avif-rust-c,14,bytes 4 0 500 482f1079
+p137,read-avif-rust-c,15,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,16,ref 5 74686d62 1
+p137,read-avif-rust-c,17,bytes 5 2 463 73e0273d
+p137,read-avif-rust-c,18,bytes 5 0 463 73e0273d
+p137,read-avif-rust-c,19,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,20,ref 6 6175786c 1
+p137,read-avif-rust-c,21,bytes 6 2 463 73e0273d
+p137,read-avif-rust-c,22,bytes 6 0 463 73e0273d
+p137,read-avif-rust-c,23,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,24,ref 7 6175786c 1
+p137,read-avif-rust-c,25,bytes 7 2 463 73e0273d
+p137,read-avif-rust-c,26,bytes 7 0 463 73e0273d
+p137,read-avif-rust-c,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-rust-c,28,ref 8 72656c73 5 6 7
+p137,read-avif-rust-c,29,ref 8 62617365 1
+p137,read-avif-rust-c,30,bytes 8 2 7 48b360d5
+p137,read-avif-rust-c,31,bytes 8 0 7 48b360d5
+p137,read-avif-rust-c,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-rust-c,33,bytes 9 2 37 1c90e5d5
+p137,read-avif-rust-c,34,bytes 9 0 37 1c90e5d5
+p137,read-avif-rust-c,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-avif-rust-c,36,bytes 10 3 5 c5a3121e
+p137,read-avif-rust-c,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-rust-c,38,bytes 11 2 7 48b360d5
+p137,read-avif-rust-c,39,bytes 11 0 7 48b360d5
+p137,read-avif-rust-c,40,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,41,bytes 12 2 463 73e0273d
+p137,read-avif-rust-c,42,bytes 12 0 463 73e0273d
+p137,read-avif-rust-c,43,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-c,44,bytes 13 2 687 2db07d5e
+p137,read-avif-rust-c,45,bytes 13 0 687 2db07d5e
+p137,read-avif-rust-c,46,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-c,47,bytes 14 2 640 517ec1f3
+p137,read-avif-rust-c,48,bytes 14 0 640 517ec1f3
+p137,read-avif-rust-c,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-rust-c,50,ref 15 64696d67 13 14
+p137,read-avif-rust-c,51,bytes 15 2 22 44c063dd
+p137,read-avif-rust-c,52,bytes 15 0 22 44c063dd
+p137,read-avif-rust-c,53,overlay 10 88x64 32/8 1/1 0 5ad121b2
+p137,read-avif-rust-c,54,edited 63647363 1
+p137,read-avif-rust-c,55,edited 74657374 2
+p137,read-avif-rust-c,56,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,57,bytes 1 2 1466 0388e85a
+p137,read-avif-rust-c,58,bytes 1 0 1466 0388e85a
+p137,read-avif-rust-c,59,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,60,ref 2 6175786c 1
+p137,read-avif-rust-c,61,bytes 2 2 713 c223a311
+p137,read-avif-rust-c,62,bytes 2 0 713 c223a311
+p137,read-avif-rust-c,63,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,64,ref 3 74686d62 1
+p137,read-avif-rust-c,65,bytes 3 2 988 18014234
+p137,read-avif-rust-c,66,bytes 3 0 988 18014234
+p137,read-avif-rust-c,67,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-c,68,ref 4 6175786c 3
+p137,read-avif-rust-c,69,bytes 4 2 500 482f1079
+p137,read-avif-rust-c,70,bytes 4 0 500 482f1079
+p137,read-avif-rust-c,71,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,72,ref 5 74686d62 1
+p137,read-avif-rust-c,73,bytes 5 2 463 73e0273d
+p137,read-avif-rust-c,74,bytes 5 0 463 73e0273d
+p137,read-avif-rust-c,75,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,76,ref 6 6175786c 1
+p137,read-avif-rust-c,77,bytes 6 2 463 73e0273d
+p137,read-avif-rust-c,78,bytes 6 0 463 73e0273d
+p137,read-avif-rust-c,79,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,80,ref 7 6175786c 1
+p137,read-avif-rust-c,81,bytes 7 2 463 73e0273d
+p137,read-avif-rust-c,82,bytes 7 0 463 73e0273d
+p137,read-avif-rust-c,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-rust-c,84,ref 8 72656c73 5 6 7
+p137,read-avif-rust-c,85,ref 8 62617365 1
+p137,read-avif-rust-c,86,bytes 8 2 7 48b360d5
+p137,read-avif-rust-c,87,bytes 8 0 7 48b360d5
+p137,read-avif-rust-c,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-rust-c,89,bytes 9 2 37 1c90e5d5
+p137,read-avif-rust-c,90,bytes 9 0 37 1c90e5d5
+p137,read-avif-rust-c,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-avif-rust-c,92,bytes 10 3 5 c5a3121e
+p137,read-avif-rust-c,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-rust-c,94,ref 11 63647363 1
+p137,read-avif-rust-c,95,ref 11 74657374 1 3
+p137,read-avif-rust-c,96,bytes 11 2 7 48b360d5
+p137,read-avif-rust-c,97,bytes 11 0 7 48b360d5
+p137,read-avif-rust-c,98,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-c,99,ref 12 74686d62 1
+p137,read-avif-rust-c,100,bytes 12 2 463 73e0273d
+p137,read-avif-rust-c,101,bytes 12 0 463 73e0273d
+p137,read-avif-rust-c,102,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-c,103,bytes 13 2 687 2db07d5e
+p137,read-avif-rust-c,104,bytes 13 0 687 2db07d5e
+p137,read-avif-rust-c,105,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-c,106,bytes 14 2 640 517ec1f3
+p137,read-avif-rust-c,107,bytes 14 0 640 517ec1f3
+p137,read-avif-rust-c,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-rust-c,109,ref 15 64696d67 13 14
+p137,read-avif-rust-c,110,bytes 15 2 22 44c063dd
+p137,read-avif-rust-c,111,bytes 15 0 22 44c063dd
+p137,read-avif-rust-c,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-avif-rust-c,113,cmpd 0 0[-]
+p137,read-avif-rust-c,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-avif-rust-c,115,filter 6 6
+p137,read-avif-rust-c,116,filter 4 2 6
+p137,read-avif-rust-c,117,filter 2 6 7
+p137,read-avif-rust-c,118,filter 0 2 6 7
+p137,read-avif-rust-c,119,type 2 urn:mpeg:mpegB:cicp:systems:auxiliary:alpha
+p137,read-avif-rust-c,120,type 6 urn:example:aux:test
+p137,read-avif-rust-c,121,type 7 urn:mpeg:hevc:2015:auxid:2
+p137,read-avif-rust-c,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-avif-rust-c,123,cmpd 0 0[-]
+p137,read-avif-rust-c,124,decoded 10 64x64 32/8 1/1 0 ecabb1e2
+p137,read-avif-rust-c,125,handle 5 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-c,126,cmpd 0 0[-]
+p137,read-avif-rust-c,127,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-rust-c,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-avif-rust-c,129,cmpd 0 0[-]
+p137,read-avif-rust-c,130,decoded 10 96x96 32/8 1/1 0 16df3212
+p137,read-avif-rust-c,131,handle 6 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-c,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-avif-rust-c,133,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-rust-c,134,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-c,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-rust-c,136,decoded 10 48x48 32/8 1/1 0 57a73250
+p137,read-avif-rust-c,137,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-c,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-rust-c,139,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-heic-upstream-cxx,0,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,1,bytes 1 2 1782 61831d7d
+p137,read-heic-upstream-cxx,2,bytes 1 0 1782 61831d7d
+p137,read-heic-upstream-cxx,3,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,4,ref 2 6175786c 1
+p137,read-heic-upstream-cxx,5,bytes 2 2 754 6546e42e
+p137,read-heic-upstream-cxx,6,bytes 2 0 754 6546e42e
+p137,read-heic-upstream-cxx,7,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,8,ref 3 74686d62 1
+p137,read-heic-upstream-cxx,9,bytes 3 2 1104 3a09a44d
+p137,read-heic-upstream-cxx,10,bytes 3 0 1104 3a09a44d
+p137,read-heic-upstream-cxx,11,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,12,ref 4 6175786c 3
+p137,read-heic-upstream-cxx,13,bytes 4 2 511 51a78634
+p137,read-heic-upstream-cxx,14,bytes 4 0 511 51a78634
+p137,read-heic-upstream-cxx,15,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,16,ref 5 74686d62 1
+p137,read-heic-upstream-cxx,17,bytes 5 2 379 955a0d37
+p137,read-heic-upstream-cxx,18,bytes 5 0 379 955a0d37
+p137,read-heic-upstream-cxx,19,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,20,ref 6 6175786c 1
+p137,read-heic-upstream-cxx,21,bytes 6 2 379 955a0d37
+p137,read-heic-upstream-cxx,22,bytes 6 0 379 955a0d37
+p137,read-heic-upstream-cxx,23,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,24,ref 7 6175786c 1
+p137,read-heic-upstream-cxx,25,bytes 7 2 379 955a0d37
+p137,read-heic-upstream-cxx,26,bytes 7 0 379 955a0d37
+p137,read-heic-upstream-cxx,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-upstream-cxx,28,ref 8 72656c73 5 6 7
+p137,read-heic-upstream-cxx,29,ref 8 62617365 1
+p137,read-heic-upstream-cxx,30,bytes 8 2 7 48b360d5
+p137,read-heic-upstream-cxx,31,bytes 8 0 7 48b360d5
+p137,read-heic-upstream-cxx,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-upstream-cxx,33,bytes 9 2 37 1c90e5d5
+p137,read-heic-upstream-cxx,34,bytes 9 0 37 1c90e5d5
+p137,read-heic-upstream-cxx,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-heic-upstream-cxx,36,bytes 10 3 5 c5a3121e
+p137,read-heic-upstream-cxx,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-upstream-cxx,38,bytes 11 2 7 48b360d5
+p137,read-heic-upstream-cxx,39,bytes 11 0 7 48b360d5
+p137,read-heic-upstream-cxx,40,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,41,bytes 12 2 379 955a0d37
+p137,read-heic-upstream-cxx,42,bytes 12 0 379 955a0d37
+p137,read-heic-upstream-cxx,43,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,44,bytes 13 2 778 e8807d64
+p137,read-heic-upstream-cxx,45,bytes 13 0 778 e8807d64
+p137,read-heic-upstream-cxx,46,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,47,bytes 14 2 768 0f4e00ae
+p137,read-heic-upstream-cxx,48,bytes 14 0 768 0f4e00ae
+p137,read-heic-upstream-cxx,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,50,ref 15 64696d67 13 14
+p137,read-heic-upstream-cxx,51,bytes 15 2 22 44c063dd
+p137,read-heic-upstream-cxx,52,bytes 15 0 22 44c063dd
+p137,read-heic-upstream-cxx,53,overlay 10 88x64 32/8 1/1 0 5bd4c47c
+p137,read-heic-upstream-cxx,54,edited 63647363 1
+p137,read-heic-upstream-cxx,55,edited 74657374 2
+p137,read-heic-upstream-cxx,56,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,57,bytes 1 2 1782 61831d7d
+p137,read-heic-upstream-cxx,58,bytes 1 0 1782 61831d7d
+p137,read-heic-upstream-cxx,59,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,60,ref 2 6175786c 1
+p137,read-heic-upstream-cxx,61,bytes 2 2 754 6546e42e
+p137,read-heic-upstream-cxx,62,bytes 2 0 754 6546e42e
+p137,read-heic-upstream-cxx,63,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,64,ref 3 74686d62 1
+p137,read-heic-upstream-cxx,65,bytes 3 2 1104 3a09a44d
+p137,read-heic-upstream-cxx,66,bytes 3 0 1104 3a09a44d
+p137,read-heic-upstream-cxx,67,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,68,ref 4 6175786c 3
+p137,read-heic-upstream-cxx,69,bytes 4 2 511 51a78634
+p137,read-heic-upstream-cxx,70,bytes 4 0 511 51a78634
+p137,read-heic-upstream-cxx,71,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,72,ref 5 74686d62 1
+p137,read-heic-upstream-cxx,73,bytes 5 2 379 955a0d37
+p137,read-heic-upstream-cxx,74,bytes 5 0 379 955a0d37
+p137,read-heic-upstream-cxx,75,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,76,ref 6 6175786c 1
+p137,read-heic-upstream-cxx,77,bytes 6 2 379 955a0d37
+p137,read-heic-upstream-cxx,78,bytes 6 0 379 955a0d37
+p137,read-heic-upstream-cxx,79,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,80,ref 7 6175786c 1
+p137,read-heic-upstream-cxx,81,bytes 7 2 379 955a0d37
+p137,read-heic-upstream-cxx,82,bytes 7 0 379 955a0d37
+p137,read-heic-upstream-cxx,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-upstream-cxx,84,ref 8 72656c73 5 6 7
+p137,read-heic-upstream-cxx,85,ref 8 62617365 1
+p137,read-heic-upstream-cxx,86,bytes 8 2 7 48b360d5
+p137,read-heic-upstream-cxx,87,bytes 8 0 7 48b360d5
+p137,read-heic-upstream-cxx,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-upstream-cxx,89,bytes 9 2 37 1c90e5d5
+p137,read-heic-upstream-cxx,90,bytes 9 0 37 1c90e5d5
+p137,read-heic-upstream-cxx,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-heic-upstream-cxx,92,bytes 10 3 5 c5a3121e
+p137,read-heic-upstream-cxx,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-upstream-cxx,94,ref 11 63647363 1
+p137,read-heic-upstream-cxx,95,ref 11 74657374 1 3
+p137,read-heic-upstream-cxx,96,bytes 11 2 7 48b360d5
+p137,read-heic-upstream-cxx,97,bytes 11 0 7 48b360d5
+p137,read-heic-upstream-cxx,98,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,99,ref 12 74686d62 1
+p137,read-heic-upstream-cxx,100,bytes 12 2 379 955a0d37
+p137,read-heic-upstream-cxx,101,bytes 12 0 379 955a0d37
+p137,read-heic-upstream-cxx,102,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,103,bytes 13 2 778 e8807d64
+p137,read-heic-upstream-cxx,104,bytes 13 0 778 e8807d64
+p137,read-heic-upstream-cxx,105,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,106,bytes 14 2 768 0f4e00ae
+p137,read-heic-upstream-cxx,107,bytes 14 0 768 0f4e00ae
+p137,read-heic-upstream-cxx,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-upstream-cxx,109,ref 15 64696d67 13 14
+p137,read-heic-upstream-cxx,110,bytes 15 2 22 44c063dd
+p137,read-heic-upstream-cxx,111,bytes 15 0 22 44c063dd
+p137,read-heic-upstream-cxx,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-heic-upstream-cxx,113,cmpd 0 0[-]
+p137,read-heic-upstream-cxx,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-heic-upstream-cxx,115,filter 6 6
+p137,read-heic-upstream-cxx,116,filter 4 2 6
+p137,read-heic-upstream-cxx,117,filter 2 6 7
+p137,read-heic-upstream-cxx,118,filter 0 2 6 7
+p137,read-heic-upstream-cxx,119,type 2 urn:mpeg:hevc:2015:auxid:1
+p137,read-heic-upstream-cxx,120,type 6 urn:example:aux:test
+p137,read-heic-upstream-cxx,121,type 7 urn:mpeg:mpegB:cicp:systems:auxiliary:depth
+p137,read-heic-upstream-cxx,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-cxx,123,cmpd 0 0[-]
+p137,read-heic-upstream-cxx,124,decoded 10 64x64 32/8 1/1 0 b2d42f7c
+p137,read-heic-upstream-cxx,125,handle 5 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-cxx,126,cmpd 0 0[-]
+p137,read-heic-upstream-cxx,127,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-cxx,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-heic-upstream-cxx,129,cmpd 0 0[-]
+p137,read-heic-upstream-cxx,130,decoded 10 96x96 32/8 1/1 0 71fce05c
+p137,read-heic-upstream-cxx,131,handle 6 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-cxx,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-heic-upstream-cxx,133,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-cxx,134,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-cxx,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-upstream-cxx,136,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-upstream-cxx,137,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-upstream-cxx,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-upstream-cxx,139,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-avif-upstream-cxx,0,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,1,bytes 1 2 1466 0388e85a
+p137,read-avif-upstream-cxx,2,bytes 1 0 1466 0388e85a
+p137,read-avif-upstream-cxx,3,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,4,ref 2 6175786c 1
+p137,read-avif-upstream-cxx,5,bytes 2 2 713 c223a311
+p137,read-avif-upstream-cxx,6,bytes 2 0 713 c223a311
+p137,read-avif-upstream-cxx,7,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,8,ref 3 74686d62 1
+p137,read-avif-upstream-cxx,9,bytes 3 2 988 18014234
+p137,read-avif-upstream-cxx,10,bytes 3 0 988 18014234
+p137,read-avif-upstream-cxx,11,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,12,ref 4 6175786c 3
+p137,read-avif-upstream-cxx,13,bytes 4 2 500 482f1079
+p137,read-avif-upstream-cxx,14,bytes 4 0 500 482f1079
+p137,read-avif-upstream-cxx,15,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,16,ref 5 74686d62 1
+p137,read-avif-upstream-cxx,17,bytes 5 2 463 73e0273d
+p137,read-avif-upstream-cxx,18,bytes 5 0 463 73e0273d
+p137,read-avif-upstream-cxx,19,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,20,ref 6 6175786c 1
+p137,read-avif-upstream-cxx,21,bytes 6 2 463 73e0273d
+p137,read-avif-upstream-cxx,22,bytes 6 0 463 73e0273d
+p137,read-avif-upstream-cxx,23,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,24,ref 7 6175786c 1
+p137,read-avif-upstream-cxx,25,bytes 7 2 463 73e0273d
+p137,read-avif-upstream-cxx,26,bytes 7 0 463 73e0273d
+p137,read-avif-upstream-cxx,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-upstream-cxx,28,ref 8 72656c73 5 6 7
+p137,read-avif-upstream-cxx,29,ref 8 62617365 1
+p137,read-avif-upstream-cxx,30,bytes 8 2 7 48b360d5
+p137,read-avif-upstream-cxx,31,bytes 8 0 7 48b360d5
+p137,read-avif-upstream-cxx,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-upstream-cxx,33,bytes 9 2 37 1c90e5d5
+p137,read-avif-upstream-cxx,34,bytes 9 0 37 1c90e5d5
+p137,read-avif-upstream-cxx,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-avif-upstream-cxx,36,bytes 10 3 5 c5a3121e
+p137,read-avif-upstream-cxx,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-upstream-cxx,38,bytes 11 2 7 48b360d5
+p137,read-avif-upstream-cxx,39,bytes 11 0 7 48b360d5
+p137,read-avif-upstream-cxx,40,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,41,bytes 12 2 463 73e0273d
+p137,read-avif-upstream-cxx,42,bytes 12 0 463 73e0273d
+p137,read-avif-upstream-cxx,43,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,44,bytes 13 2 687 2db07d5e
+p137,read-avif-upstream-cxx,45,bytes 13 0 687 2db07d5e
+p137,read-avif-upstream-cxx,46,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,47,bytes 14 2 640 517ec1f3
+p137,read-avif-upstream-cxx,48,bytes 14 0 640 517ec1f3
+p137,read-avif-upstream-cxx,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,50,ref 15 64696d67 13 14
+p137,read-avif-upstream-cxx,51,bytes 15 2 22 44c063dd
+p137,read-avif-upstream-cxx,52,bytes 15 0 22 44c063dd
+p137,read-avif-upstream-cxx,53,overlay 10 88x64 32/8 1/1 0 5ad121b2
+p137,read-avif-upstream-cxx,54,edited 63647363 1
+p137,read-avif-upstream-cxx,55,edited 74657374 2
+p137,read-avif-upstream-cxx,56,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,57,bytes 1 2 1466 0388e85a
+p137,read-avif-upstream-cxx,58,bytes 1 0 1466 0388e85a
+p137,read-avif-upstream-cxx,59,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,60,ref 2 6175786c 1
+p137,read-avif-upstream-cxx,61,bytes 2 2 713 c223a311
+p137,read-avif-upstream-cxx,62,bytes 2 0 713 c223a311
+p137,read-avif-upstream-cxx,63,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,64,ref 3 74686d62 1
+p137,read-avif-upstream-cxx,65,bytes 3 2 988 18014234
+p137,read-avif-upstream-cxx,66,bytes 3 0 988 18014234
+p137,read-avif-upstream-cxx,67,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,68,ref 4 6175786c 3
+p137,read-avif-upstream-cxx,69,bytes 4 2 500 482f1079
+p137,read-avif-upstream-cxx,70,bytes 4 0 500 482f1079
+p137,read-avif-upstream-cxx,71,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,72,ref 5 74686d62 1
+p137,read-avif-upstream-cxx,73,bytes 5 2 463 73e0273d
+p137,read-avif-upstream-cxx,74,bytes 5 0 463 73e0273d
+p137,read-avif-upstream-cxx,75,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,76,ref 6 6175786c 1
+p137,read-avif-upstream-cxx,77,bytes 6 2 463 73e0273d
+p137,read-avif-upstream-cxx,78,bytes 6 0 463 73e0273d
+p137,read-avif-upstream-cxx,79,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,80,ref 7 6175786c 1
+p137,read-avif-upstream-cxx,81,bytes 7 2 463 73e0273d
+p137,read-avif-upstream-cxx,82,bytes 7 0 463 73e0273d
+p137,read-avif-upstream-cxx,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-upstream-cxx,84,ref 8 72656c73 5 6 7
+p137,read-avif-upstream-cxx,85,ref 8 62617365 1
+p137,read-avif-upstream-cxx,86,bytes 8 2 7 48b360d5
+p137,read-avif-upstream-cxx,87,bytes 8 0 7 48b360d5
+p137,read-avif-upstream-cxx,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-upstream-cxx,89,bytes 9 2 37 1c90e5d5
+p137,read-avif-upstream-cxx,90,bytes 9 0 37 1c90e5d5
+p137,read-avif-upstream-cxx,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-avif-upstream-cxx,92,bytes 10 3 5 c5a3121e
+p137,read-avif-upstream-cxx,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-upstream-cxx,94,ref 11 63647363 1
+p137,read-avif-upstream-cxx,95,ref 11 74657374 1 3
+p137,read-avif-upstream-cxx,96,bytes 11 2 7 48b360d5
+p137,read-avif-upstream-cxx,97,bytes 11 0 7 48b360d5
+p137,read-avif-upstream-cxx,98,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,99,ref 12 74686d62 1
+p137,read-avif-upstream-cxx,100,bytes 12 2 463 73e0273d
+p137,read-avif-upstream-cxx,101,bytes 12 0 463 73e0273d
+p137,read-avif-upstream-cxx,102,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,103,bytes 13 2 687 2db07d5e
+p137,read-avif-upstream-cxx,104,bytes 13 0 687 2db07d5e
+p137,read-avif-upstream-cxx,105,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,106,bytes 14 2 640 517ec1f3
+p137,read-avif-upstream-cxx,107,bytes 14 0 640 517ec1f3
+p137,read-avif-upstream-cxx,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-upstream-cxx,109,ref 15 64696d67 13 14
+p137,read-avif-upstream-cxx,110,bytes 15 2 22 44c063dd
+p137,read-avif-upstream-cxx,111,bytes 15 0 22 44c063dd
+p137,read-avif-upstream-cxx,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-avif-upstream-cxx,113,cmpd 0 0[-]
+p137,read-avif-upstream-cxx,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-avif-upstream-cxx,115,filter 6 6
+p137,read-avif-upstream-cxx,116,filter 4 2 6
+p137,read-avif-upstream-cxx,117,filter 2 6 7
+p137,read-avif-upstream-cxx,118,filter 0 2 6 7
+p137,read-avif-upstream-cxx,119,type 2 urn:mpeg:mpegB:cicp:systems:auxiliary:alpha
+p137,read-avif-upstream-cxx,120,type 6 urn:example:aux:test
+p137,read-avif-upstream-cxx,121,type 7 urn:mpeg:hevc:2015:auxid:2
+p137,read-avif-upstream-cxx,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-cxx,123,cmpd 0 0[-]
+p137,read-avif-upstream-cxx,124,decoded 10 64x64 32/8 1/1 0 ecabb1e2
+p137,read-avif-upstream-cxx,125,handle 5 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-cxx,126,cmpd 0 0[-]
+p137,read-avif-upstream-cxx,127,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-upstream-cxx,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-avif-upstream-cxx,129,cmpd 0 0[-]
+p137,read-avif-upstream-cxx,130,decoded 10 96x96 32/8 1/1 0 16df3212
+p137,read-avif-upstream-cxx,131,handle 6 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-cxx,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-avif-upstream-cxx,133,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-upstream-cxx,134,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-cxx,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-upstream-cxx,136,decoded 10 48x48 32/8 1/1 0 57a73250
+p137,read-avif-upstream-cxx,137,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-upstream-cxx,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-upstream-cxx,139,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-heic-rust-cxx,0,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,1,bytes 1 2 1782 61831d7d
+p137,read-heic-rust-cxx,2,bytes 1 0 1782 61831d7d
+p137,read-heic-rust-cxx,3,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,4,ref 2 6175786c 1
+p137,read-heic-rust-cxx,5,bytes 2 2 754 6546e42e
+p137,read-heic-rust-cxx,6,bytes 2 0 754 6546e42e
+p137,read-heic-rust-cxx,7,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,8,ref 3 74686d62 1
+p137,read-heic-rust-cxx,9,bytes 3 2 1104 3a09a44d
+p137,read-heic-rust-cxx,10,bytes 3 0 1104 3a09a44d
+p137,read-heic-rust-cxx,11,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,12,ref 4 6175786c 3
+p137,read-heic-rust-cxx,13,bytes 4 2 511 51a78634
+p137,read-heic-rust-cxx,14,bytes 4 0 511 51a78634
+p137,read-heic-rust-cxx,15,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,16,ref 5 74686d62 1
+p137,read-heic-rust-cxx,17,bytes 5 2 379 955a0d37
+p137,read-heic-rust-cxx,18,bytes 5 0 379 955a0d37
+p137,read-heic-rust-cxx,19,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,20,ref 6 6175786c 1
+p137,read-heic-rust-cxx,21,bytes 6 2 379 955a0d37
+p137,read-heic-rust-cxx,22,bytes 6 0 379 955a0d37
+p137,read-heic-rust-cxx,23,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,24,ref 7 6175786c 1
+p137,read-heic-rust-cxx,25,bytes 7 2 379 955a0d37
+p137,read-heic-rust-cxx,26,bytes 7 0 379 955a0d37
+p137,read-heic-rust-cxx,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-rust-cxx,28,ref 8 72656c73 5 6 7
+p137,read-heic-rust-cxx,29,ref 8 62617365 1
+p137,read-heic-rust-cxx,30,bytes 8 2 7 48b360d5
+p137,read-heic-rust-cxx,31,bytes 8 0 7 48b360d5
+p137,read-heic-rust-cxx,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-rust-cxx,33,bytes 9 2 37 1c90e5d5
+p137,read-heic-rust-cxx,34,bytes 9 0 37 1c90e5d5
+p137,read-heic-rust-cxx,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-heic-rust-cxx,36,bytes 10 3 5 c5a3121e
+p137,read-heic-rust-cxx,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-rust-cxx,38,bytes 11 2 7 48b360d5
+p137,read-heic-rust-cxx,39,bytes 11 0 7 48b360d5
+p137,read-heic-rust-cxx,40,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,41,bytes 12 2 379 955a0d37
+p137,read-heic-rust-cxx,42,bytes 12 0 379 955a0d37
+p137,read-heic-rust-cxx,43,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-cxx,44,bytes 13 2 778 e8807d64
+p137,read-heic-rust-cxx,45,bytes 13 0 778 e8807d64
+p137,read-heic-rust-cxx,46,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-cxx,47,bytes 14 2 768 0f4e00ae
+p137,read-heic-rust-cxx,48,bytes 14 0 768 0f4e00ae
+p137,read-heic-rust-cxx,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,50,ref 15 64696d67 13 14
+p137,read-heic-rust-cxx,51,bytes 15 2 22 44c063dd
+p137,read-heic-rust-cxx,52,bytes 15 0 22 44c063dd
+p137,read-heic-rust-cxx,53,overlay 10 88x64 32/8 1/1 0 5bd4c47c
+p137,read-heic-rust-cxx,54,edited 63647363 1
+p137,read-heic-rust-cxx,55,edited 74657374 2
+p137,read-heic-rust-cxx,56,item 1 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,57,bytes 1 2 1782 61831d7d
+p137,read-heic-rust-cxx,58,bytes 1 0 1782 61831d7d
+p137,read-heic-rust-cxx,59,item 2 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,60,ref 2 6175786c 1
+p137,read-heic-rust-cxx,61,bytes 2 2 754 6546e42e
+p137,read-heic-rust-cxx,62,bytes 2 0 754 6546e42e
+p137,read-heic-rust-cxx,63,item 3 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,64,ref 3 74686d62 1
+p137,read-heic-rust-cxx,65,bytes 3 2 1104 3a09a44d
+p137,read-heic-rust-cxx,66,bytes 3 0 1104 3a09a44d
+p137,read-heic-rust-cxx,67,item 4 68766331 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,68,ref 4 6175786c 3
+p137,read-heic-rust-cxx,69,bytes 4 2 511 51a78634
+p137,read-heic-rust-cxx,70,bytes 4 0 511 51a78634
+p137,read-heic-rust-cxx,71,item 5 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,72,ref 5 74686d62 1
+p137,read-heic-rust-cxx,73,bytes 5 2 379 955a0d37
+p137,read-heic-rust-cxx,74,bytes 5 0 379 955a0d37
+p137,read-heic-rust-cxx,75,item 6 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,76,ref 6 6175786c 1
+p137,read-heic-rust-cxx,77,bytes 6 2 379 955a0d37
+p137,read-heic-rust-cxx,78,bytes 6 0 379 955a0d37
+p137,read-heic-rust-cxx,79,item 7 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,80,ref 7 6175786c 1
+p137,read-heic-rust-cxx,81,bytes 7 2 379 955a0d37
+p137,read-heic-rust-cxx,82,bytes 7 0 379 955a0d37
+p137,read-heic-rust-cxx,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-heic-rust-cxx,84,ref 8 72656c73 5 6 7
+p137,read-heic-rust-cxx,85,ref 8 62617365 1
+p137,read-heic-rust-cxx,86,bytes 8 2 7 48b360d5
+p137,read-heic-rust-cxx,87,bytes 8 0 7 48b360d5
+p137,read-heic-rust-cxx,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-heic-rust-cxx,89,bytes 9 2 37 1c90e5d5
+p137,read-heic-rust-cxx,90,bytes 9 0 37 1c90e5d5
+p137,read-heic-rust-cxx,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-heic-rust-cxx,92,bytes 10 3 5 c5a3121e
+p137,read-heic-rust-cxx,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-heic-rust-cxx,94,ref 11 63647363 1
+p137,read-heic-rust-cxx,95,ref 11 74657374 1 3
+p137,read-heic-rust-cxx,96,bytes 11 2 7 48b360d5
+p137,read-heic-rust-cxx,97,bytes 11 0 7 48b360d5
+p137,read-heic-rust-cxx,98,item 12 61763031 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,99,ref 12 74686d62 1
+p137,read-heic-rust-cxx,100,bytes 12 2 379 955a0d37
+p137,read-heic-rust-cxx,101,bytes 12 0 379 955a0d37
+p137,read-heic-rust-cxx,102,item 13 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-cxx,103,bytes 13 2 778 e8807d64
+p137,read-heic-rust-cxx,104,bytes 13 0 778 e8807d64
+p137,read-heic-rust-cxx,105,item 14 68766331 1 [] [-] [-] [-]
+p137,read-heic-rust-cxx,106,bytes 14 2 768 0f4e00ae
+p137,read-heic-rust-cxx,107,bytes 14 0 768 0f4e00ae
+p137,read-heic-rust-cxx,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-heic-rust-cxx,109,ref 15 64696d67 13 14
+p137,read-heic-rust-cxx,110,bytes 15 2 22 44c063dd
+p137,read-heic-rust-cxx,111,bytes 15 0 22 44c063dd
+p137,read-heic-rust-cxx,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-heic-rust-cxx,113,cmpd 0 0[-]
+p137,read-heic-rust-cxx,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-heic-rust-cxx,115,filter 6 6
+p137,read-heic-rust-cxx,116,filter 4 2 6
+p137,read-heic-rust-cxx,117,filter 2 6 7
+p137,read-heic-rust-cxx,118,filter 0 2 6 7
+p137,read-heic-rust-cxx,119,type 2 urn:mpeg:hevc:2015:auxid:1
+p137,read-heic-rust-cxx,120,type 6 urn:example:aux:test
+p137,read-heic-rust-cxx,121,type 7 urn:mpeg:mpegB:cicp:systems:auxiliary:depth
+p137,read-heic-rust-cxx,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-heic-rust-cxx,123,cmpd 0 0[-]
+p137,read-heic-rust-cxx,124,decoded 10 64x64 32/8 1/1 0 b2d42f7c
+p137,read-heic-rust-cxx,125,handle 5 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-cxx,126,cmpd 0 0[-]
+p137,read-heic-rust-cxx,127,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-cxx,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-heic-rust-cxx,129,cmpd 0 0[-]
+p137,read-heic-rust-cxx,130,decoded 10 96x96 32/8 1/1 0 71fce05c
+p137,read-heic-rust-cxx,131,handle 6 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-cxx,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-heic-rust-cxx,133,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-cxx,134,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-cxx,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-rust-cxx,136,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-heic-rust-cxx,137,handle 7 48x48 48x48 0/0 8/8 0/1 0 1:1
+p137,read-heic-rust-cxx,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-heic-rust-cxx,139,decoded 10 48x48 32/8 1/1 0 36924c7e
+p137,read-avif-rust-cxx,0,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,1,bytes 1 2 1466 0388e85a
+p137,read-avif-rust-cxx,2,bytes 1 0 1466 0388e85a
+p137,read-avif-rust-cxx,3,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,4,ref 2 6175786c 1
+p137,read-avif-rust-cxx,5,bytes 2 2 713 c223a311
+p137,read-avif-rust-cxx,6,bytes 2 0 713 c223a311
+p137,read-avif-rust-cxx,7,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,8,ref 3 74686d62 1
+p137,read-avif-rust-cxx,9,bytes 3 2 988 18014234
+p137,read-avif-rust-cxx,10,bytes 3 0 988 18014234
+p137,read-avif-rust-cxx,11,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,12,ref 4 6175786c 3
+p137,read-avif-rust-cxx,13,bytes 4 2 500 482f1079
+p137,read-avif-rust-cxx,14,bytes 4 0 500 482f1079
+p137,read-avif-rust-cxx,15,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,16,ref 5 74686d62 1
+p137,read-avif-rust-cxx,17,bytes 5 2 463 73e0273d
+p137,read-avif-rust-cxx,18,bytes 5 0 463 73e0273d
+p137,read-avif-rust-cxx,19,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,20,ref 6 6175786c 1
+p137,read-avif-rust-cxx,21,bytes 6 2 463 73e0273d
+p137,read-avif-rust-cxx,22,bytes 6 0 463 73e0273d
+p137,read-avif-rust-cxx,23,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,24,ref 7 6175786c 1
+p137,read-avif-rust-cxx,25,bytes 7 2 463 73e0273d
+p137,read-avif-rust-cxx,26,bytes 7 0 463 73e0273d
+p137,read-avif-rust-cxx,27,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-rust-cxx,28,ref 8 72656c73 5 6 7
+p137,read-avif-rust-cxx,29,ref 8 62617365 1
+p137,read-avif-rust-cxx,30,bytes 8 2 7 48b360d5
+p137,read-avif-rust-cxx,31,bytes 8 0 7 48b360d5
+p137,read-avif-rust-cxx,32,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-rust-cxx,33,bytes 9 2 37 1c90e5d5
+p137,read-avif-rust-cxx,34,bytes 9 0 37 1c90e5d5
+p137,read-avif-rust-cxx,35,item 10 6d696d65 1 [] [text/plain] [deflate] [-]
+p137,read-avif-rust-cxx,36,bytes 10 3 5 c5a3121e
+p137,read-avif-rust-cxx,37,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-rust-cxx,38,bytes 11 2 7 48b360d5
+p137,read-avif-rust-cxx,39,bytes 11 0 7 48b360d5
+p137,read-avif-rust-cxx,40,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,41,bytes 12 2 463 73e0273d
+p137,read-avif-rust-cxx,42,bytes 12 0 463 73e0273d
+p137,read-avif-rust-cxx,43,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-cxx,44,bytes 13 2 687 2db07d5e
+p137,read-avif-rust-cxx,45,bytes 13 0 687 2db07d5e
+p137,read-avif-rust-cxx,46,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-cxx,47,bytes 14 2 640 517ec1f3
+p137,read-avif-rust-cxx,48,bytes 14 0 640 517ec1f3
+p137,read-avif-rust-cxx,49,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,50,ref 15 64696d67 13 14
+p137,read-avif-rust-cxx,51,bytes 15 2 22 44c063dd
+p137,read-avif-rust-cxx,52,bytes 15 0 22 44c063dd
+p137,read-avif-rust-cxx,53,overlay 10 88x64 32/8 1/1 0 5ad121b2
+p137,read-avif-rust-cxx,54,edited 63647363 1
+p137,read-avif-rust-cxx,55,edited 74657374 2
+p137,read-avif-rust-cxx,56,item 1 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,57,bytes 1 2 1466 0388e85a
+p137,read-avif-rust-cxx,58,bytes 1 0 1466 0388e85a
+p137,read-avif-rust-cxx,59,item 2 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,60,ref 2 6175786c 1
+p137,read-avif-rust-cxx,61,bytes 2 2 713 c223a311
+p137,read-avif-rust-cxx,62,bytes 2 0 713 c223a311
+p137,read-avif-rust-cxx,63,item 3 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,64,ref 3 74686d62 1
+p137,read-avif-rust-cxx,65,bytes 3 2 988 18014234
+p137,read-avif-rust-cxx,66,bytes 3 0 988 18014234
+p137,read-avif-rust-cxx,67,item 4 61763031 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,68,ref 4 6175786c 3
+p137,read-avif-rust-cxx,69,bytes 4 2 500 482f1079
+p137,read-avif-rust-cxx,70,bytes 4 0 500 482f1079
+p137,read-avif-rust-cxx,71,item 5 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,72,ref 5 74686d62 1
+p137,read-avif-rust-cxx,73,bytes 5 2 463 73e0273d
+p137,read-avif-rust-cxx,74,bytes 5 0 463 73e0273d
+p137,read-avif-rust-cxx,75,item 6 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,76,ref 6 6175786c 1
+p137,read-avif-rust-cxx,77,bytes 6 2 463 73e0273d
+p137,read-avif-rust-cxx,78,bytes 6 0 463 73e0273d
+p137,read-avif-rust-cxx,79,item 7 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,80,ref 7 6175786c 1
+p137,read-avif-rust-cxx,81,bytes 7 2 463 73e0273d
+p137,read-avif-rust-cxx,82,bytes 7 0 463 73e0273d
+p137,read-avif-rust-cxx,83,item 8 50313337 1 [关系] [-] [-] [-]
+p137,read-avif-rust-cxx,84,ref 8 72656c73 5 6 7
+p137,read-avif-rust-cxx,85,ref 8 62617365 1
+p137,read-avif-rust-cxx,86,bytes 8 2 7 48b360d5
+p137,read-avif-rust-cxx,87,bytes 8 0 7 48b360d5
+p137,read-avif-rust-cxx,88,item 9 6d696d65 1 [] [text/plain] [] [-]
+p137,read-avif-rust-cxx,89,bytes 9 2 37 1c90e5d5
+p137,read-avif-rust-cxx,90,bytes 9 0 37 1c90e5d5
+p137,read-avif-rust-cxx,91,item 10 6d696d65 1 [改名] [text/plain] [deflate] [-]
+p137,read-avif-rust-cxx,92,bytes 10 3 5 c5a3121e
+p137,read-avif-rust-cxx,93,item 11 75726920 1 [] [-] [-] [urn:example:libheif:fixture]
+p137,read-avif-rust-cxx,94,ref 11 63647363 1
+p137,read-avif-rust-cxx,95,ref 11 74657374 1 3
+p137,read-avif-rust-cxx,96,bytes 11 2 7 48b360d5
+p137,read-avif-rust-cxx,97,bytes 11 0 7 48b360d5
+p137,read-avif-rust-cxx,98,item 12 68766331 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,99,ref 12 74686d62 1
+p137,read-avif-rust-cxx,100,bytes 12 2 463 73e0273d
+p137,read-avif-rust-cxx,101,bytes 12 0 463 73e0273d
+p137,read-avif-rust-cxx,102,item 13 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-cxx,103,bytes 13 2 687 2db07d5e
+p137,read-avif-rust-cxx,104,bytes 13 0 687 2db07d5e
+p137,read-avif-rust-cxx,105,item 14 61763031 1 [] [-] [-] [-]
+p137,read-avif-rust-cxx,106,bytes 14 2 640 517ec1f3
+p137,read-avif-rust-cxx,107,bytes 14 0 640 517ec1f3
+p137,read-avif-rust-cxx,108,item 15 696f766c 0 [] [-] [-] [-]
+p137,read-avif-rust-cxx,109,ref 15 64696d67 13 14
+p137,read-avif-rust-cxx,110,bytes 15 2 22 44c063dd
+p137,read-avif-rust-cxx,111,bytes 15 0 22 44c063dd
+p137,read-avif-rust-cxx,112,handle 1 96x96 96x96 1/0 8/8 0/1 1 12:11
+p137,read-avif-rust-cxx,113,cmpd 0 0[-]
+p137,read-avif-rust-cxx,114,name primary 3 [red] [] [blue-v2] [-]
+p137,read-avif-rust-cxx,115,filter 6 6
+p137,read-avif-rust-cxx,116,filter 4 2 6
+p137,read-avif-rust-cxx,117,filter 2 6 7
+p137,read-avif-rust-cxx,118,filter 0 2 6 7
+p137,read-avif-rust-cxx,119,type 2 urn:mpeg:mpegB:cicp:systems:auxiliary:alpha
+p137,read-avif-rust-cxx,120,type 6 urn:example:aux:test
+p137,read-avif-rust-cxx,121,type 7 urn:mpeg:hevc:2015:auxid:2
+p137,read-avif-rust-cxx,122,handle 3 64x64 64x64 1/0 8/8 0/1 0 1:1
+p137,read-avif-rust-cxx,123,cmpd 0 0[-]
+p137,read-avif-rust-cxx,124,decoded 10 64x64 32/8 1/1 0 ecabb1e2
+p137,read-avif-rust-cxx,125,handle 5 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-cxx,126,cmpd 0 0[-]
+p137,read-avif-rust-cxx,127,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-rust-cxx,128,handle 2 96x96 96x96 0/0 8/8 2/0 0 1:1
+p137,read-avif-rust-cxx,129,cmpd 0 0[-]
+p137,read-avif-rust-cxx,130,decoded 10 96x96 32/8 1/1 0 16df3212
+p137,read-avif-rust-cxx,131,handle 6 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-cxx,132,cmpd 3 4[-] 32769[urn:x] 32770[-] 0[-]
+p137,read-avif-rust-cxx,133,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p137,read-avif-rust-cxx,134,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-cxx,135,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-rust-cxx,136,decoded 10 48x48 32/8 1/1 0 57a73250
+p137,read-avif-rust-cxx,137,handle 7 48x48 64x64 0/0 8/8 0/1 0 1:1
+p137,read-avif-rust-cxx,138,cmpd 4 7[-] 6[-] 5[-] 4[-] 0[-]
+p137,read-avif-rust-cxx,139,decoded 10 64x64 32/8 1/1 0 2cadc50a
+p138,direct,0,decoder-future 5/2003
+p138,direct,1,legacy-future 5/2003
+p138,direct,2,encoder-future 5/2003
+p138,direct,3,decoder-dav1d 1 module 1
+p138,direct,4,unci-missing 5/2006
+p138,direct,5,unci 16 x 16
+p138,direct,6,unci-missing 5/2006
+p138,direct,7,unci 32 x 16
+p138,direct,8,grid 2 1 64 64 128 64
+p138,direct,9,tile 1 3 21 41
+p138,direct,10,tile 2 71 71 71
+p138,direct,11,outside 5/0
+p138,direct,12,grid 2 1 64 64 122 64
+p138,direct,13,tile 3 3 21 41
+p138,direct,14,tile 2 71 71 71
+p138,direct,15,outside 5/0
+p138,direct,16,writer-retry 9/0
+p138,direct,17,retry projection 0 time 907
+p138,write-avif,0,projection 1
+p138,write-avif,1,stamp-v0 1 0
+p138,write-avif,2,stamp-v2 1 10986060915190587120
+p138,write-avif,3,duplicate-clock 5/2006
+p138,write-avif,4,duplicate-time 5/2006
+p138,write-avif,5,uri 6 caption 7 elng 1
+p138,write-avif,6,duplicate-language 5/0
+p138,read-avif-upstream-c,0,group-limit 2/1000
+p138,read-avif-upstream-c,1,groups 0 1 1 21/616c7472/1/2
+p138,read-avif-upstream-c,2,groups 1 1 1 21/616c7472/1/2
+p138,read-avif-upstream-c,3,groups 2 0 1
+p138,read-avif-upstream-c,4,groups 3 0 1
+p138,read-avif-upstream-c,5,groups 4 0 1
+p138,read-avif-upstream-c,6,source 0
+p138,read-avif-upstream-c,7,unknown-image 5/2000
+p138,read-avif-upstream-c,8,missing-text 5/2000
+p138,read-avif-upstream-c,9,language 0/0
+p138,read-avif-upstream-c,10,read-language 5/0
+p138,read-avif-upstream-c,11,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-c,12,language 2/116
+p138,read-avif-upstream-c,13,read-language 4/0
+p138,read-avif-upstream-c,14,caption 8 [second] []
+p138,read-avif-upstream-c,15,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-c,16,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-c,17,unknown-time 1/2006
+p138,read-avif-upstream-c,18,metadata 0 5 2
+p138,read-avif-upstream-c,19,metadata 1 1 2
+p138,read-avif-upstream-c,20,metadata 2 3 3
+p138,read-avif-upstream-c,21,metadata 3 1 6
+p138,read-avif-upstream-c,22,metadata 4 0 0
+p138,read-avif-upstream-c,23,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-c,24,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,25,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,26,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-c,27,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-c,28,unknown-block 5/2000
+p138,read-avif-upstream-c,29,missing-buffer 5/2001
+p138,read-avif-upstream-c,30,loaded-text 0/0
+p138,read-avif-upstream-c,31,loaded-xmp 0/0
+p138,read-avif-upstream-c,32,source 1
+p138,read-avif-upstream-c,33,unknown-image 5/2000
+p138,read-avif-upstream-c,34,missing-text 5/2000
+p138,read-avif-upstream-c,35,language 0/0
+p138,read-avif-upstream-c,36,read-language 5/0
+p138,read-avif-upstream-c,37,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-c,38,language 2/116
+p138,read-avif-upstream-c,39,read-language 4/0
+p138,read-avif-upstream-c,40,caption 8 [second] []
+p138,read-avif-upstream-c,41,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-c,42,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-c,43,unknown-time 1/2006
+p138,read-avif-upstream-c,44,metadata 0 5 2
+p138,read-avif-upstream-c,45,metadata 1 1 2
+p138,read-avif-upstream-c,46,metadata 2 3 3
+p138,read-avif-upstream-c,47,metadata 3 1 6
+p138,read-avif-upstream-c,48,metadata 4 0 0
+p138,read-avif-upstream-c,49,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-c,50,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,51,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,52,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-c,53,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-c,54,unknown-block 5/2000
+p138,read-avif-upstream-c,55,missing-buffer 5/2001
+p138,read-avif-upstream-c,56,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-c,57,rgb ccbc05b3a06fb482
+p138,read-avif-upstream-c,58,source 2
+p138,read-avif-upstream-c,59,unknown-image 5/2000
+p138,read-avif-upstream-c,60,missing-text 5/2000
+p138,read-avif-upstream-c,61,language 0/0
+p138,read-avif-upstream-c,62,read-language 5/0
+p138,read-avif-upstream-c,63,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-c,64,language 2/116
+p138,read-avif-upstream-c,65,read-language 4/0
+p138,read-avif-upstream-c,66,caption 8 [second] []
+p138,read-avif-upstream-c,67,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-c,68,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-c,69,unknown-time 1/2006
+p138,read-avif-upstream-c,70,metadata 0 5 2
+p138,read-avif-upstream-c,71,metadata 1 1 2
+p138,read-avif-upstream-c,72,metadata 2 3 3
+p138,read-avif-upstream-c,73,metadata 3 1 6
+p138,read-avif-upstream-c,74,metadata 4 0 0
+p138,read-avif-upstream-c,75,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-c,76,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,77,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-c,78,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-c,79,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-c,80,unknown-block 5/2000
+p138,read-avif-upstream-c,81,missing-buffer 5/2001
+p138,read-avif-upstream-c,82,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-c,83,rgb ccbc05b3a06fb482
+p138,read-avif-upstream-c,84,short-read 2/0
+p138,read-avif-upstream-c,85,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-c,86,rgb ccbc05b3a06fb482
+p138,read-avif-rust-c,0,group-limit 2/1000
+p138,read-avif-rust-c,1,groups 0 1 1 21/616c7472/1/2
+p138,read-avif-rust-c,2,groups 1 1 1 21/616c7472/1/2
+p138,read-avif-rust-c,3,groups 2 0 1
+p138,read-avif-rust-c,4,groups 3 0 1
+p138,read-avif-rust-c,5,groups 4 0 1
+p138,read-avif-rust-c,6,source 0
+p138,read-avif-rust-c,7,unknown-image 5/2000
+p138,read-avif-rust-c,8,missing-text 5/2000
+p138,read-avif-rust-c,9,language 0/0
+p138,read-avif-rust-c,10,read-language 5/0
+p138,read-avif-rust-c,11,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-c,12,language 2/116
+p138,read-avif-rust-c,13,read-language 4/0
+p138,read-avif-rust-c,14,caption 8 [second] []
+p138,read-avif-rust-c,15,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-c,16,time 10986060915190587120 1 1 1
+p138,read-avif-rust-c,17,unknown-time 1/2006
+p138,read-avif-rust-c,18,metadata 0 5 2
+p138,read-avif-rust-c,19,metadata 1 1 2
+p138,read-avif-rust-c,20,metadata 2 3 3
+p138,read-avif-rust-c,21,metadata 3 1 6
+p138,read-avif-rust-c,22,metadata 4 0 0
+p138,read-avif-rust-c,23,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-c,24,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,25,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,26,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-c,27,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-c,28,unknown-block 5/2000
+p138,read-avif-rust-c,29,missing-buffer 5/2001
+p138,read-avif-rust-c,30,loaded-text 0/0
+p138,read-avif-rust-c,31,loaded-xmp 0/0
+p138,read-avif-rust-c,32,source 1
+p138,read-avif-rust-c,33,unknown-image 5/2000
+p138,read-avif-rust-c,34,missing-text 5/2000
+p138,read-avif-rust-c,35,language 0/0
+p138,read-avif-rust-c,36,read-language 5/0
+p138,read-avif-rust-c,37,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-c,38,language 2/116
+p138,read-avif-rust-c,39,read-language 4/0
+p138,read-avif-rust-c,40,caption 8 [second] []
+p138,read-avif-rust-c,41,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-c,42,time 10986060915190587120 1 1 1
+p138,read-avif-rust-c,43,unknown-time 1/2006
+p138,read-avif-rust-c,44,metadata 0 5 2
+p138,read-avif-rust-c,45,metadata 1 1 2
+p138,read-avif-rust-c,46,metadata 2 3 3
+p138,read-avif-rust-c,47,metadata 3 1 6
+p138,read-avif-rust-c,48,metadata 4 0 0
+p138,read-avif-rust-c,49,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-c,50,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,51,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,52,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-c,53,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-c,54,unknown-block 5/2000
+p138,read-avif-rust-c,55,missing-buffer 5/2001
+p138,read-avif-rust-c,56,decoded 1 1 10986060915190587120
+p138,read-avif-rust-c,57,rgb ccbc05b3a06fb482
+p138,read-avif-rust-c,58,source 2
+p138,read-avif-rust-c,59,unknown-image 5/2000
+p138,read-avif-rust-c,60,missing-text 5/2000
+p138,read-avif-rust-c,61,language 0/0
+p138,read-avif-rust-c,62,read-language 5/0
+p138,read-avif-rust-c,63,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-c,64,language 2/116
+p138,read-avif-rust-c,65,read-language 4/0
+p138,read-avif-rust-c,66,caption 8 [second] []
+p138,read-avif-rust-c,67,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-c,68,time 10986060915190587120 1 1 1
+p138,read-avif-rust-c,69,unknown-time 1/2006
+p138,read-avif-rust-c,70,metadata 0 5 2
+p138,read-avif-rust-c,71,metadata 1 1 2
+p138,read-avif-rust-c,72,metadata 2 3 3
+p138,read-avif-rust-c,73,metadata 3 1 6
+p138,read-avif-rust-c,74,metadata 4 0 0
+p138,read-avif-rust-c,75,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-c,76,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,77,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-c,78,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-c,79,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-c,80,unknown-block 5/2000
+p138,read-avif-rust-c,81,missing-buffer 5/2001
+p138,read-avif-rust-c,82,decoded 1 1 10986060915190587120
+p138,read-avif-rust-c,83,rgb ccbc05b3a06fb482
+p138,read-avif-rust-c,84,short-read 2/0
+p138,read-avif-rust-c,85,decoded 1 1 10986060915190587120
+p138,read-avif-rust-c,86,rgb ccbc05b3a06fb482
+p138,read-avif-upstream-cxx,0,group-limit 2/1000
+p138,read-avif-upstream-cxx,1,groups 0 1 1 21/616c7472/1/2
+p138,read-avif-upstream-cxx,2,groups 1 1 1 21/616c7472/1/2
+p138,read-avif-upstream-cxx,3,groups 2 0 1
+p138,read-avif-upstream-cxx,4,groups 3 0 1
+p138,read-avif-upstream-cxx,5,groups 4 0 1
+p138,read-avif-upstream-cxx,6,source 0
+p138,read-avif-upstream-cxx,7,unknown-image 5/2000
+p138,read-avif-upstream-cxx,8,missing-text 5/2000
+p138,read-avif-upstream-cxx,9,language 0/0
+p138,read-avif-upstream-cxx,10,read-language 5/0
+p138,read-avif-upstream-cxx,11,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-cxx,12,language 2/116
+p138,read-avif-upstream-cxx,13,read-language 4/0
+p138,read-avif-upstream-cxx,14,caption 8 [second] []
+p138,read-avif-upstream-cxx,15,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-cxx,16,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-cxx,17,unknown-time 1/2006
+p138,read-avif-upstream-cxx,18,metadata 0 5 2
+p138,read-avif-upstream-cxx,19,metadata 1 1 2
+p138,read-avif-upstream-cxx,20,metadata 2 3 3
+p138,read-avif-upstream-cxx,21,metadata 3 1 6
+p138,read-avif-upstream-cxx,22,metadata 4 0 0
+p138,read-avif-upstream-cxx,23,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-cxx,24,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,25,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,26,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-cxx,27,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-cxx,28,unknown-block 5/2000
+p138,read-avif-upstream-cxx,29,missing-buffer 5/2001
+p138,read-avif-upstream-cxx,30,loaded-text 0/0
+p138,read-avif-upstream-cxx,31,loaded-xmp 0/0
+p138,read-avif-upstream-cxx,32,source 1
+p138,read-avif-upstream-cxx,33,unknown-image 5/2000
+p138,read-avif-upstream-cxx,34,missing-text 5/2000
+p138,read-avif-upstream-cxx,35,language 0/0
+p138,read-avif-upstream-cxx,36,read-language 5/0
+p138,read-avif-upstream-cxx,37,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-cxx,38,language 2/116
+p138,read-avif-upstream-cxx,39,read-language 4/0
+p138,read-avif-upstream-cxx,40,caption 8 [second] []
+p138,read-avif-upstream-cxx,41,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-cxx,42,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-cxx,43,unknown-time 1/2006
+p138,read-avif-upstream-cxx,44,metadata 0 5 2
+p138,read-avif-upstream-cxx,45,metadata 1 1 2
+p138,read-avif-upstream-cxx,46,metadata 2 3 3
+p138,read-avif-upstream-cxx,47,metadata 3 1 6
+p138,read-avif-upstream-cxx,48,metadata 4 0 0
+p138,read-avif-upstream-cxx,49,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-cxx,50,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,51,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,52,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-cxx,53,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-cxx,54,unknown-block 5/2000
+p138,read-avif-upstream-cxx,55,missing-buffer 5/2001
+p138,read-avif-upstream-cxx,56,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-cxx,57,rgb ccbc05b3a06fb482
+p138,read-avif-upstream-cxx,58,source 2
+p138,read-avif-upstream-cxx,59,unknown-image 5/2000
+p138,read-avif-upstream-cxx,60,missing-text 5/2000
+p138,read-avif-upstream-cxx,61,language 0/0
+p138,read-avif-upstream-cxx,62,read-language 5/0
+p138,read-avif-upstream-cxx,63,caption 7 [你好！] [zh-Hans]
+p138,read-avif-upstream-cxx,64,language 2/116
+p138,read-avif-upstream-cxx,65,read-language 4/0
+p138,read-avif-upstream-cxx,66,caption 8 [second] []
+p138,read-avif-upstream-cxx,67,clock 18379509157860828791 17 -451 3
+p138,read-avif-upstream-cxx,68,time 10986060915190587120 1 1 1
+p138,read-avif-upstream-cxx,69,unknown-time 1/2006
+p138,read-avif-upstream-cxx,70,metadata 0 5 2
+p138,read-avif-upstream-cxx,71,metadata 1 1 2
+p138,read-avif-upstream-cxx,72,metadata 2 3 3
+p138,read-avif-upstream-cxx,73,metadata 3 1 6
+p138,read-avif-upstream-cxx,74,metadata 4 0 0
+p138,read-avif-upstream-cxx,75,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-upstream-cxx,76,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,77,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-upstream-cxx,78,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-upstream-cxx,79,value 6 [uri ] [] [] 00010200feff00
+p138,read-avif-upstream-cxx,80,unknown-block 5/2000
+p138,read-avif-upstream-cxx,81,missing-buffer 5/2001
+p138,read-avif-upstream-cxx,82,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-cxx,83,rgb ccbc05b3a06fb482
+p138,read-avif-upstream-cxx,84,short-read 2/0
+p138,read-avif-upstream-cxx,85,decoded 1 1 10986060915190587120
+p138,read-avif-upstream-cxx,86,rgb ccbc05b3a06fb482
+p138,read-avif-rust-cxx,0,group-limit 2/1000
+p138,read-avif-rust-cxx,1,groups 0 1 1 21/616c7472/1/2
+p138,read-avif-rust-cxx,2,groups 1 1 1 21/616c7472/1/2
+p138,read-avif-rust-cxx,3,groups 2 0 1
+p138,read-avif-rust-cxx,4,groups 3 0 1
+p138,read-avif-rust-cxx,5,groups 4 0 1
+p138,read-avif-rust-cxx,6,source 0
+p138,read-avif-rust-cxx,7,unknown-image 5/2000
+p138,read-avif-rust-cxx,8,missing-text 5/2000
+p138,read-avif-rust-cxx,9,language 0/0
+p138,read-avif-rust-cxx,10,read-language 5/0
+p138,read-avif-rust-cxx,11,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-cxx,12,language 2/116
+p138,read-avif-rust-cxx,13,read-language 4/0
+p138,read-avif-rust-cxx,14,caption 8 [second] []
+p138,read-avif-rust-cxx,15,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-cxx,16,time 10986060915190587120 1 1 1
+p138,read-avif-rust-cxx,17,unknown-time 1/2006
+p138,read-avif-rust-cxx,18,metadata 0 5 2
+p138,read-avif-rust-cxx,19,metadata 1 1 2
+p138,read-avif-rust-cxx,20,metadata 2 3 3
+p138,read-avif-rust-cxx,21,metadata 3 1 6
+p138,read-avif-rust-cxx,22,metadata 4 0 0
+p138,read-avif-rust-cxx,23,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-cxx,24,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,25,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,26,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-cxx,27,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-cxx,28,unknown-block 5/2000
+p138,read-avif-rust-cxx,29,missing-buffer 5/2001
+p138,read-avif-rust-cxx,30,loaded-text 0/0
+p138,read-avif-rust-cxx,31,loaded-xmp 0/0
+p138,read-avif-rust-cxx,32,source 1
+p138,read-avif-rust-cxx,33,unknown-image 5/2000
+p138,read-avif-rust-cxx,34,missing-text 5/2000
+p138,read-avif-rust-cxx,35,language 0/0
+p138,read-avif-rust-cxx,36,read-language 5/0
+p138,read-avif-rust-cxx,37,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-cxx,38,language 2/116
+p138,read-avif-rust-cxx,39,read-language 4/0
+p138,read-avif-rust-cxx,40,caption 8 [second] []
+p138,read-avif-rust-cxx,41,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-cxx,42,time 10986060915190587120 1 1 1
+p138,read-avif-rust-cxx,43,unknown-time 1/2006
+p138,read-avif-rust-cxx,44,metadata 0 5 2
+p138,read-avif-rust-cxx,45,metadata 1 1 2
+p138,read-avif-rust-cxx,46,metadata 2 3 3
+p138,read-avif-rust-cxx,47,metadata 3 1 6
+p138,read-avif-rust-cxx,48,metadata 4 0 0
+p138,read-avif-rust-cxx,49,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-cxx,50,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,51,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,52,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-cxx,53,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-cxx,54,unknown-block 5/2000
+p138,read-avif-rust-cxx,55,missing-buffer 5/2001
+p138,read-avif-rust-cxx,56,decoded 1 1 10986060915190587120
+p138,read-avif-rust-cxx,57,rgb ccbc05b3a06fb482
+p138,read-avif-rust-cxx,58,source 2
+p138,read-avif-rust-cxx,59,unknown-image 5/2000
+p138,read-avif-rust-cxx,60,missing-text 5/2000
+p138,read-avif-rust-cxx,61,language 0/0
+p138,read-avif-rust-cxx,62,read-language 5/0
+p138,read-avif-rust-cxx,63,caption 7 [你好！] [zh-Hans]
+p138,read-avif-rust-cxx,64,language 2/116
+p138,read-avif-rust-cxx,65,read-language 4/0
+p138,read-avif-rust-cxx,66,caption 8 [second] []
+p138,read-avif-rust-cxx,67,clock 18379509157860828791 17 -451 3
+p138,read-avif-rust-cxx,68,time 10986060915190587120 1 1 1
+p138,read-avif-rust-cxx,69,unknown-time 1/2006
+p138,read-avif-rust-cxx,70,metadata 0 5 2
+p138,read-avif-rust-cxx,71,metadata 1 1 2
+p138,read-avif-rust-cxx,72,metadata 2 3 3
+p138,read-avif-rust-cxx,73,metadata 3 1 6
+p138,read-avif-rust-cxx,74,metadata 4 0 0
+p138,read-avif-rust-cxx,75,value 2 [Exif] [] [] 0000000645786966000049492a0008000000000000000000
+p138,read-avif-rust-cxx,76,value 3 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,77,value 4 [mime] [application/rdf+xml] [] 3c783a786d706d65746120786d6c6e733a783d2761646f62653a6e733a6d6574612f272f3e
+p138,read-avif-rust-cxx,78,value 5 [mime] [application/octet-stream] [] 00010200feff00
+p138,read-avif-rust-cxx,79,value 6 [uri ] [] [urn:example:libheif:fixture] 00010200feff00
+p138,read-avif-rust-cxx,80,unknown-block 5/2000
+p138,read-avif-rust-cxx,81,missing-buffer 5/2001
+p138,read-avif-rust-cxx,82,decoded 1 1 10986060915190587120
+p138,read-avif-rust-cxx,83,rgb ccbc05b3a06fb482
+p138,read-avif-rust-cxx,84,short-read 2/0
+p138,read-avif-rust-cxx,85,decoded 1 1 10986060915190587120
+p138,read-avif-rust-cxx,86,rgb ccbc05b3a06fb482

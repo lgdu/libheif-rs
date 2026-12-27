@@ -150,24 +150,40 @@ impl<'a> ImageCollection<'a> {
     /// Start from canonical independent images accepted by [`mux_images`].
     /// Limits on the combined property table and file size apply at write time.
     pub fn new(files: &[&'a [u8]], primary_id: u32) -> Result<Self> {
+        let set = Self::for_encoding(files, primary_id)?;
+        if set
+            .entries
+            .iter()
+            .any(|i| i.layout.av1 != set.entries[0].layout.av1)
+        {
+            return Err(Invalid("image collection codec"));
+        }
+        Ok(set)
+    }
+
+    /// The C API may select different encoders for each independent packet.
+    /// Preserve the homogeneous contract for new(), append() and reopening.
+    #[doc(hidden)]
+    pub fn for_encoding(files: &[&'a [u8]], primary_id: u32) -> Result<Self> {
         check_inputs(files, primary_id)?;
         let mut entries = Vec::new();
         entries.try_reserve_exact(files.len()).map_err(|_| Limit)?;
-        let first = Source::parse(files[0])?;
-        let kind = first.kind;
-        entries.push(first.into());
-        let mut collection = Self {
+        for file in files {
+            entries.push(Entry::from(Source::parse(file)?));
+        }
+        let kind = if entries[primary_id as usize - 1].layout.av1 {
+            *b"av01"
+        } else {
+            *b"hvc1"
+        };
+        Ok(Self {
             entries,
             kind,
             primary: primary_id as u16,
-        };
-        for file in &files[1..] {
-            collection.append(file)?;
-        }
-        Ok(collection)
+        })
     }
 
-    /// Replace the colour and display properties of an encoder-produced item.
+    /// Replace colour, display, projection and timestamp properties of an encoder-produced item.
     /// Transformations follow the codec's clean aperture, including for alpha.
     #[doc(hidden)]
     pub fn set_still_properties(
@@ -180,7 +196,16 @@ impl<'a> ImageCollection<'a> {
         for (kind, payload) in properties {
             if !matches!(
                 &kind,
-                b"colr" | b"pasp" | b"clli" | b"mdcv" | b"amve" | b"ndwt" | b"irot" | b"imir"
+                b"colr"
+                    | b"pasp"
+                    | b"clli"
+                    | b"mdcv"
+                    | b"amve"
+                    | b"ndwt"
+                    | b"irot"
+                    | b"imir"
+                    | b"prfr"
+                    | b"itai"
             ) {
                 return Err(Invalid("still image property"));
             }
@@ -294,11 +319,7 @@ impl<'a> ImageCollection<'a> {
             return Err(Invalid("not a depth image"));
         }
         entry.depth_aux = if let Some(info) = info {
-            let mut aux = entry
-                .role
-                .auxiliary(self.kind == *b"av01")
-                .unwrap()
-                .to_vec();
+            let mut aux = entry.role.auxiliary(entry.layout.av1).unwrap().to_vec();
             aux.extend_from_slice(&info.to_aux_subtype()?);
             Some(aux.into())
         } else {
@@ -435,17 +456,30 @@ impl<'a> ImageCollection<'a> {
         let mut slots = Vec::with_capacity(self.entries.len() + 1);
         slots.push(0);
         let mut entries = self.entries.iter();
+        // Extra C API properties use libheif's raw box class. Even a
+        // raw clap is descriptive during the ipma stable partition and
+        // precedes typed orientation properties supplied at encode time.
+        let mut typed_transforms = vec![
+            0u8;
+            if edits.properties.is_empty() {
+                0
+            } else {
+                count
+            }
+        ];
         let mut extras = edits.properties.iter().peekable();
         for id in 1..=count as u16 {
             if edits.tracks.contains(&id) {
                 // Keep references, delayed property edits and codec slots keyed
                 // by the public ID. write_images omits these empty slots.
                 images.push(Image {
+                    kind: [0; 4],
                     packet: &[],
                     associations: [0; N],
                 });
             } else if let Some(meta) = edits.items.get(&id) {
                 images.push(Image {
+                    kind: meta.kind,
                     packet: &meta.data,
                     associations: [0; N],
                 });
@@ -464,14 +498,23 @@ impl<'a> ImageCollection<'a> {
                 }
                 images.push(properties.add_calibrated::<N>(
                     image,
-                    self.kind == *b"av01",
+                    image.layout.av1,
                     image.depth_aux.as_deref(),
                     image.camera.as_deref(),
                     image.pose.as_deref(),
                 )?);
             }
-            // Keep ipco in creation order. In ipma the item's crop and
-            // orientation always follow its descriptive properties.
+            if !typed_transforms.is_empty() {
+                let a = &images[id as usize - 1].associations;
+                let n = a[0] as usize;
+                typed_transforms[id as usize - 1] = a[1..=n]
+                    .iter()
+                    .rev()
+                    .take_while(|&&v| {
+                        transform(&properties.ordered[usize::from(v & 0x7fff) - 1].kind)
+                    })
+                    .count() as u8;
+            }
             while let Some(prop) = extras.next_if(|p| p.through == id) {
                 let a = &mut images[prop.id as usize - 1].associations;
                 let code = properties.index(prop.kind, &prop.payload)?;
@@ -482,8 +525,9 @@ impl<'a> ImageCollection<'a> {
                 if a[1..=n].iter().any(|v| v & 0x7fff == code) {
                     return Err(Invalid("duplicate association"));
                 }
-                let pos = if transform(&prop.kind) {
-                    n
+                let typed = usize::from(typed_transforms[prop.id as usize - 1]);
+                let pos = if typed != 0 || transform(&prop.kind) {
+                    n - typed
                 } else {
                     a[1..=n]
                         .iter()
@@ -673,8 +717,56 @@ impl<'a> Properties<'a> {
         }
         associations[0] = n as u16;
         Ok(Image {
+            kind: if av1 { *b"av01" } else { *b"hvc1" },
             packet: entry.packet,
             associations,
         })
+    }
+}
+
+// Uncompressed tiles have no av1C/hvcC. The generic item directory and
+// property interning are shared with compressed grids, including idat offsets.
+impl StillEdits {
+    #[doc(hidden)]
+    pub fn write_uncompressed_grid(&self, primary: u32) -> Result<Vec<u8>> {
+        if !self.is_canvas(primary)
+            || self.metadata_kind(primary) != Some(*b"grid")
+            || self
+                .items
+                .values()
+                .any(|v| !matches!(&v.kind, b"grid" | b"unci"))
+        {
+            return Err(Invalid("uncompressed grid"));
+        }
+        let mut props = Properties::default();
+        let mut images = Vec::with_capacity(self.items.len());
+        for (&id, item) in &self.items {
+            if id as usize != images.len() + 1 {
+                return Err(Invalid("uncompressed grid id"));
+            }
+            let mut associations = [0; 16];
+            for p in self.properties.iter().filter(|p| p.id == id) {
+                let code = props.index(p.kind, &p.payload)?;
+                associations[0] += 1;
+                let i = associations[0] as usize;
+                *associations.get_mut(i).ok_or(Limit)? =
+                    code | if p.essential { 0x8000 } else { 0 };
+            }
+            images.push(Image {
+                kind: item.kind,
+                packet: &item.data,
+                associations,
+            });
+        }
+        props.write_table(
+            b"mif1\0\0\0\0mif1iso8",
+            ItemTable {
+                kind: b"unci",
+                primary: primary as u16,
+                refs: &[],
+                edits: self,
+            },
+            &images,
+        )
     }
 }

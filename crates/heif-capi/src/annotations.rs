@@ -104,7 +104,13 @@ impl Notes {
         let index = ImageIndex::parse(base).map_err(Failure::from)?;
         let mut w = RegionWriter::new(base).map_err(Failure::from)?;
         for (&id, v) in &self.properties {
-            w.set_item_metadata(id, v).map_err(Failure::from)?
+            // The image handle can predate a later taic/itai association.
+            // A projection or content ID edit must not discard that clock.
+            let current = index.item_metadata(id).map_err(Failure::from)?;
+            let mut merged = v.clone();
+            merged.clock = current.clock;
+            merged.timestamp = current.timestamp;
+            w.set_item_metadata(id, &merged).map_err(Failure::from)?
         }
         for (&id, a) in &self.added {
             if index.item(id).is_some() {
@@ -189,6 +195,7 @@ enumerate!(
 
 struct Text {
     id: u32,
+    writable: bool,
     cell: Shared<TextItem>,
 }
 release!(heif_text_item_release, Text);
@@ -215,17 +222,18 @@ extern "C" fn heif_context_get_text_item(
         *out = ptr::null_mut();
         let cell = if let Some(a) = c.settings.notes().added.get(&id) {
             let Kind::Text(t) = &a.kind else {
-                return Err(BAD);
+                return Err(Failure::NoItem.into());
             };
             t.clone()
         } else {
-            Arc::new(Mutex::new(
-                ImageIndex::parse(c.bytes())
-                    .and_then(|i| i.text_item(id))
-                    .map_err(Failure::from)?,
-            ))
+            let value = c.text_item(id)?;
+            Arc::new(Mutex::new(value))
         };
-        *out = owned(Text { id, cell });
+        *out = owned(Text {
+            id,
+            cell,
+            writable: c.authored(),
+        });
         Ok(())
     })
 }
@@ -256,7 +264,11 @@ unsafe extern "C" fn heif_image_handle_add_text_item(
         let cell = Arc::new(Mutex::new(t));
         let id = h.settings().notes().add(h, Kind::Text(cell.clone()))?;
         if let Some(o) = out {
-            *o = owned(Text { id, cell })
+            *o = owned(Text {
+                id,
+                cell,
+                writable: h.writing(),
+            })
         }
         Ok(())
     })
@@ -268,8 +280,17 @@ unsafe extern "C" fn heif_text_item_set_extended_language(
     out: Option<&mut u32>,
 ) -> Error {
     guarded(|| {
+        let t = t.ok_or(NULL)?;
         // SAFETY: non-null language is a terminated string.
-        lock(&t.ok_or(NULL)?.cell).language = Some(unsafe { utf(lang)? });
+        let language = unsafe { utf(lang)? };
+        let mut text = lock(&t.cell);
+        if text.language.is_some() {
+            return Err(crate::error(5, 0, c"Duplicate language"));
+        }
+        if !t.writable {
+            return Err(crate::UNSUPPORTED);
+        }
+        text.language = Some(language);
         put(out, 1);
         Ok(())
     })
@@ -280,11 +301,13 @@ extern "C" fn heif_text_item_get_property_extended_language(
     out: Option<&mut *mut c_char>,
 ) -> Error {
     guarded(|| {
-        let out = out.ok_or(NULL)?;
-        *out = lock(&t.ok_or(NULL)?.cell)
+        let out = out.ok_or(BAD)?;
+        let text = lock(&t.ok_or(BAD)?.cell);
+        let lang = text
             .language
             .as_deref()
-            .map_or(ptr::null_mut(), |s| copied(s).cast_mut());
+            .ok_or(crate::error(2, 116, c"No language property"))?;
+        *out = copied(lang).cast_mut();
         Ok(())
     })
 }
@@ -396,13 +419,10 @@ unsafe extern "C" fn heif_image_handle_set_gimi_component_content_id(
     s: *const c_char,
 ) {
     if let Some(h) = h.filter(|_| idx < 256) {
-        change(h, |m| {
-            let i = idx as usize;
-            if i >= m.component_ids.len() {
-                m.component_ids.resize(i + 1, String::new())
-            }
-            // SAFETY: any supplied input string is terminated.
-            m.component_ids[i] = unsafe { utf(s) }.unwrap_or_default()
-        })
+        // SAFETY: non-null input is a terminated string. A null pointer
+        // is a no-op and must not grow or erase the component ID table.
+        if let Ok(value) = unsafe { utf(s) } {
+            component_id(h, idx, value);
+        }
     }
 }

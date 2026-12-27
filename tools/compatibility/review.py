@@ -175,3 +175,92 @@ def render135(rows, data):
             w.writerow([r.group, r.name, r.origin, " ".join(upstream[r.name]), rust[r.name], *counts,
                         r.implementation, r.verification, r.gap.removeprefix("P13.5 ")])
     return buf.getvalue()
+
+
+def final_calls():
+    with (BASE / "p13-final-calls.csv").open() as f:
+        calls = list(csv.DictReader(f))
+    with (BASE / "p13-final-results.csv").open() as f:
+        results = list(csv.DictReader(f))
+    details = {(r["phase"], r["case"], int(r["line"])) for r in results}
+    if len(details) != len(results):
+        raise ValueError("Duplicate P13 observation")
+    cases = {(p, k) for p, k, i in details if i == 0}
+    for row in calls:
+        for lang in ("c", "cxx"):
+            if not row[lang] or any((row["phase"], case) not in cases for case in row[lang].split()):
+                raise ValueError(f"Missing observed paired call for {row['symbol']}")
+    if len(calls) != 209 or len({r["symbol"] for r in calls}) != 209:
+        raise ValueError("Expected 209 unique P13.6 through P13.8 contracts")
+    return {r["symbol"]: r for r in calls}
+
+
+def apply_final(rows):
+    calls = final_calls()
+    pending = {r.name: i for i, r in enumerate(rows) if r.kind == "C 函数" and r.implementation == "部分实现"}
+    if pending.keys() != calls.keys():
+        raise ValueError("Final client list differs from open P13.5 contracts")
+    for phase, size in (("p136", 69), ("p137", 71), ("p138", 69)):
+        decisions = decisions_for(phase)
+        if len(decisions) != size or decisions.keys() != {n for n, c in calls.items() if c["phase"] == phase}:
+            raise ValueError(f"Wrong client set in {phase}")
+        for name, (state, note) in decisions.items():
+            index = pending[name]
+            old = rows[index]
+            expected = ("p136" if old.group in {"color", "encoding", "regions"} else
+                        "p137" if old.group in {"image", "image_handle", "items", "aux_images"} else "p138")
+            if phase != expected or state not in ("已验证", "局部验证") or not note or old.group != calls[name]["module"]:
+                raise ValueError(f"Check {phase} decision for {name}")
+            evidence = [old.evidence, "docs/p13-final-calls.csv", "docs/p13-final-results.csv",
+                        "benchmarks/c-api/p13_final.py", f"benchmarks/c-api/{phase}.c", f"docs/{phase}.zh-CN.md"]
+            rows[index] = replace(old, implementation="已实现" if state == "已验证" else "部分实现",
+                                  verification=state, gap=f"P13.{phase[-1]} {note}", evidence=" ".join(evidence))
+
+
+def render_final(rows, data):
+    calls = final_calls()
+    upstream, rust = anchors(data, calls)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow("阶段 模块 符号 原版声明 原版实现 Rust实现 C双侧用例数 C++双侧用例数 实现状态 验证状态 复核范围与边界".split())
+    for r in rows:
+        if r.name in calls:
+            call = calls[r.name]
+            w.writerow([r.gap.split()[0], r.group, r.name, r.origin, " ".join(upstream[r.name]), rust[r.name],
+                        len(call["c"].split()), len(call["cxx"].split()), r.implementation, r.verification,
+                        r.gap.partition(" ")[2]])
+    return buf.getvalue()
+
+
+def outstanding(tables):
+    """Keep per-assertion gaps separate from the stable function census."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow("表 模块 条目 上游位置 实现状态 验证状态 范围与差距 已有证据".split())
+    for table in ("api", "config", "test-cases", "test-details", "cli"):
+        for r in tables[table]:
+            if r.verification not in ("已验证", "原版用例通过"):
+                w.writerow([table, r.group, r.name, r.origin, r.implementation, r.verification, r.gap, r.evidence])
+    return buf.getvalue()
+
+
+def upstream_cases(rows):
+    with (BASE / "p13-catch.csv").open() as f:
+        records = list(csv.DictReader(f))
+    pending = {(r["suite"], r["case"]) for r in records}
+    if len(records) != 26 or len(pending) != 26 or any(r["original"] != "pass" or r["rust"] != "pass"
+                                                       for r in records):
+        raise ValueError("Recheck the 26 unmodified Catch2 cases against both providers")
+    for i, r in enumerate(rows):
+        key = r.group, r.name
+        if key not in pending:
+            continue
+        pending.remove(key)
+        # Keep the independent Rust port inventory. Direct execution via
+        # the original binary also covers cases that have no Rust port.
+        state = "已验证" if r.implementation == "已移植" else "原版用例通过"
+        rows[i] = replace(r, verification=state,
+                          gap="P13.10 原版测试程序在两套动态库上通过。" + (r.gap if r.implementation != "未移植" else "未另写 Rust 测试。"),
+                          evidence=(r.evidence + " benchmarks/c-api/upstream_cases.py docs/p13-catch.csv").strip())
+    if pending:
+        raise ValueError(f"Missing upstream cases {pending}")

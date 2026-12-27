@@ -356,7 +356,8 @@ impl<'a> ImageIndex<'a> {
         Ok(grid)
     }
 
-    pub(crate) fn uncompressed_grid(&self) -> Result<Grid<'a>> {
+    #[doc(hidden)]
+    pub fn uncompressed_grid(&self) -> Result<Grid<'a>> {
         let id = self.primary_id();
         let info = self.item(id).ok_or(Error::Missing("primary item"))?;
         if &info.kind != b"grid" || info.protected || !info.is_top_level() {

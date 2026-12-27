@@ -44,7 +44,7 @@ pub(crate) struct Descriptor {
     pub(crate) lossless: bool,
 }
 
-static BUILTINS: [Descriptor; 3] = [
+static BUILTINS: [Descriptor; 4] = [
     Descriptor {
         id: std::borrow::Cow::Borrowed(c"x265"),
         external: None,
@@ -69,12 +69,23 @@ static BUILTINS: [Descriptor; 3] = [
         lossy: false,
         lossless: true,
     },
+    Descriptor {
+        id: std::borrow::Cow::Borrowed(c"mask"),
+        format: 9,
+        external: None,
+        priority: 60,
+        lossy: true,
+        lossless: true,
+    },
 ];
 
 impl Descriptor {
     fn label(&self) -> *const c_char {
         if let Some(v) = &self.external {
             return v.as_ptr();
+        }
+        if self.format == 9 {
+            return c"mask".as_ptr();
         }
         if self.format == 8 {
             return c"builtin".as_ptr();
@@ -170,7 +181,7 @@ impl Encoder {
     }
 
     fn table(&self) -> &'static Table {
-        if self.format == 8 || self.session.is_some() {
+        if matches!(self.format, 8 | 9) || self.session.is_some() {
             &parameters::UNCI
         } else if self.format == AV1 {
             &parameters::AOM

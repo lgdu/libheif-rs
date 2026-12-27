@@ -34,7 +34,9 @@ impl Limits {
                 return Err(EXCEEDED);
             }
             if &parent == b"grpl" {
-                if exceeds(count(b, 8, 4), self.max_size_entity_group) {
+                if crate::auxiliary::entity_group_type(&entry.kind)
+                    && exceeds(count(b, 8, 4), self.max_size_entity_group)
+                {
                     return Err(INVALID);
                 }
                 continue;

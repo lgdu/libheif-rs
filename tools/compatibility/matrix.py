@@ -33,7 +33,7 @@ TABLES = {
     "test-bindings": "C 编译、Go 与 JavaScript 测试",
 }
 IMPLEMENTATION = {"已实现", "部分实现", "未实现", "已移植", "部分移植", "未移植"}
-VERIFICATION = {"已验证", "局部验证", "差异复现", "仅源码核对", "未验证", "未在 Rust 运行", "上游停用"}
+VERIFICATION = {"已验证", "局部验证", "差异复现", "仅源码核对", "未验证", "未在 Rust 运行", "上游停用", "原版用例通过"}
 
 
 def assemble(data):
@@ -78,6 +78,11 @@ def apply_status(tables, path):
                           evidence=evidence, phase=phase)
     review.apply(tables["api"])
     review.apply135(tables["api"])
+    # Preserve the P13.5 snapshot for historical Rust/C boundary checks.
+    previous = tuple(tables["api"])
+    review.apply_final(tables["api"])
+    review.upstream_cases(tables["test-cases"])
+    return previous
 
 
 def validate(tables, data):
@@ -158,6 +163,8 @@ def main():
     files = outputs(tables)
     files[DEST.parent / "c-review.csv"] = review.render(tables["api"], data)
     files[DEST.parent / "p135-review.csv"] = review.render135(tables["api"], data)
+    files[DEST.parent / "p13-final-review.csv"] = review.render_final(tables["api"], data)
+    files[DEST.parent / "p13-outstanding.csv"] = review.outstanding(tables)
     if args.check:
         stale = [p for p, s in files.items() if not p.is_file() or p.read_bytes() != s.encode()]
         stale.extend(set(DEST.glob("*.csv")) - files.keys())

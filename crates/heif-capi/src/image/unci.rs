@@ -92,7 +92,7 @@ pub(crate) fn format(l: &Layout) -> (i32, i32) {
         _ => (3, 0),
     }
 }
-fn convert(img: &Image) -> Result<unc::Image, Error> {
+pub(crate) fn convert(img: &Image) -> Result<unc::Image, Error> {
     let mut specs = Vec::new();
     let mut planes = Vec::new();
     let mut take =
@@ -234,10 +234,16 @@ pub(crate) unsafe fn encode(
     direct: Option<&Parameters>,
 ) -> Result<Handle, Error> {
     c.limits.check_pixels(img.width, img.height)?;
-    // SAFETY: versioned options were copied to a full struct, preserving the nested borrow.
-    let nested = unsafe { o.unci_parameters.cast::<Parameters>().as_ref() }
-        .map(Parameters::read)
-        .transpose()?;
+    // Direct parameters take precedence, including over a nested value
+    // which would fail validation if it were actually selected.
+    let nested = if direct.is_some() {
+        None
+    } else {
+        // SAFETY: the versioned copy preserves the caller's live nested borrow.
+        unsafe { o.unci_parameters.cast::<Parameters>().as_ref() }
+    }
+    .map(Parameters::read)
+    .transpose()?;
     let options = UnciEncodingOptions {
         version: o.version,
         prefer_short_form: o.prefer_short != 0,
@@ -275,15 +281,11 @@ unsafe extern "C" fn heif_context_add_empty_unci_image(
         // SAFETY: only the versioned prefix and live nested parameters are read.
         unsafe {
             options::heif_encoding_options_copy(&mut opts, o);
+            let img = img.ok_or(NULL)?;
             let params = p
                 .or_else(|| opts.unci_parameters.cast::<Parameters>().as_ref())
-                .ok_or(NULL)?;
-            *out = owned(encode(
-                c.ok_or(NULL)?,
-                img.ok_or(NULL)?,
-                &opts,
-                Some(params),
-            )?)
+                .ok_or(BAD)?;
+            *out = owned(encode(c.ok_or(NULL)?, img, &opts, Some(params))?)
         }
         Ok(())
     })
@@ -304,19 +306,39 @@ pub(crate) fn decode(
     chroma: i32,
     xy: Option<(u32, u32)>,
 ) -> Result<Image, Error> {
-    let item = ImageIndex::parse(h.bytes())
-        .and_then(|i| i.resolve(h.info.id))
-        .map_err(Failure::from)?;
-    let raw = match xy {
-        Some((x, y)) => item.decode_uncompressed_tile(x, y),
-        None => item.decode_uncompressed(),
+    let raw = if !h.info.coded {
+        let mut grid = unc::GridReader::parse(h.bytes()).map_err(Failure::from)?;
+        match xy {
+            Some((x, y)) => grid.decode_tile(x, y),
+            None => grid.decode(),
+        }
+    } else {
+        let item = ImageIndex::parse(h.bytes())
+            .and_then(|i| i.resolve(h.info.id))
+            .map_err(Failure::from)?;
+        match xy {
+            Some((x, y)) => item.decode_uncompressed_tile(x, y),
+            None => item.decode_uncompressed(),
+        }
     }
     .map_err(Failure::from)?;
     let (width, height) = (raw.width, raw.height);
     let (cs, ch) = format(&raw.layout);
     if space == 1 && matches!(chroma, 10 | 11) {
-        let mut bytes = raw.to_rgba8().map_err(Failure::from)?;
-        if chroma == 10 {
+        let mut bytes = if cs == 1 && raw.planes.len() == 3 {
+            let rgb = raw.to_sdr8().map_err(Failure::from)?;
+            let step = if chroma == 10 { 3 } else { 4 };
+            let mut data = vec![255; rgb.planes[0].len() * step];
+            for (k, channel) in rgb.planes.iter().enumerate() {
+                for (pixel, sample) in data.chunks_exact_mut(step).zip(channel) {
+                    pixel[k] = *sample;
+                }
+            }
+            data
+        } else {
+            raw.to_rgba8().map_err(Failure::from)?
+        };
+        if chroma == 10 && raw.planes.len() != 3 {
             bytes = bytes
                 .chunks_exact(4)
                 .flat_map(|v| v[..3].iter().copied())

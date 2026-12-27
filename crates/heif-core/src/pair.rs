@@ -131,6 +131,7 @@ struct Fields<'a> {
 }
 
 struct Layout {
+    av1: bool,
     ftyp: &'static [u8],
     chroma: u8,
     depth: u8,
@@ -218,6 +219,7 @@ impl Fields<'_> {
         }
 
         Ok(Layout {
+            av1,
             ftyp,
             chroma,
             depth,
@@ -549,6 +551,7 @@ impl<'a> Extra<'a> {
 // A validated input has at most five associations. The alpha path replaces
 // the temporary colr with auxC, so the same storage works for every output.
 struct Image<'a, const N: usize = 6> {
+    kind: [u8; 4],
     packet: &'a [u8],
     associations: [u16; N],
 }
@@ -564,6 +567,7 @@ impl<'a> Image<'a> {
             *to = expand_association(value);
         }
         Self {
+            kind: source.kind,
             packet: source.packet,
             associations,
         }
@@ -630,6 +634,7 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
     let images = [
         Image::new(&first),
         Image {
+            kind: second.kind,
             packet: second.packet,
             associations: extra.associations.map(expand_association),
         },
@@ -929,7 +934,7 @@ fn write_images<const N: usize>(
                     out.extend_from_slice(&[2, 0, 0, u8::from(hidden)]);
                     out.extend_from_slice(&id.to_be_bytes());
                     out.extend_from_slice(&[0, 0]);
-                    out.extend_from_slice(extra.map_or(kind, |i| &i.kind));
+                    out.extend_from_slice(&images[id as usize - 1].kind);
                     if let Some(name) = edits.names.get(&id) {
                         out.extend_from_slice(name);
                     }
