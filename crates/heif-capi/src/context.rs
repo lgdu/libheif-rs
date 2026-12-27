@@ -333,8 +333,7 @@ impl Context {
             }
             let movie = self
                 .settings
-                .movie()
-                .finish(None)?
+                .finish_movie(None)?
                 .ok_or(Failure::NoPrimary)?;
             return Ok(Snapshot(None, Some(movie)));
         }
@@ -372,8 +371,7 @@ impl Context {
         let bytes = annotations.or(bytes);
         let movie = self
             .settings
-            .movie()
-            .finish(Some(bytes.as_deref().unwrap_or_else(|| doc.input.bytes())))?;
+            .finish_movie(Some(bytes.as_deref().unwrap_or_else(|| doc.input.bytes())))?;
         let bytes = movie.or(bytes);
         let compact = if self.settings.notes().mini {
             crate::auxiliary::minimize(bytes.as_deref().unwrap_or_else(|| doc.input.bytes()))

@@ -88,6 +88,8 @@ case "$1" in
     ;;
   package)
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/package.sh
+    python3 benchmarks/c-api/p141b_modules.py --prefix "$prefix" --original "$extra" --rust "$rust" \
+      --modules "$work/packages/release/lib/libheif" --output "$work/p141b-modules.csv"
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/p139.sh
     ;;
   rgb8)

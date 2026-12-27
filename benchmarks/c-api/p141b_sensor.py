@@ -14,10 +14,10 @@ FORMATS = ("unci", "heic", "avif")
 TAGS = (b"cmpd", b"splz", b"sbpm", b"snuc")
 
 
-def tables(data):
-    """Return bounded property ranges from the generated single-item fixture."""
+def tables(data, tags=TAGS, parents=(b"meta", b"iprp", b"ipco")):
+    """Return bounded payload ranges from a generated fixture."""
     lo, hi = 0, len(data)
-    for part in (b"meta", b"iprp", b"ipco", None):
+    for part in (*parents, None):
         while lo < hi:
             size = int.from_bytes(data[lo:lo + 4], "big")
             kind = data[lo + 4:lo + 8]
@@ -27,7 +27,7 @@ def tables(data):
                 hi = lo + size
                 lo += 12 if kind == b"meta" else 8
                 break
-            if not part and kind in TAGS:
+            if not part and kind in tags:
                 yield kind, lo + 8, lo + size
             lo += size
         else:
@@ -35,11 +35,29 @@ def tables(data):
                 raise ValueError(f"missing {part!r}")
 
 
-def payloads(path):
+def payloads(path, tags=TAGS):
     data = path.read_bytes()
     # Compare payloads even for HEIC and AVIF, where the original decoder
     # recognizes the associations but doesn't expose the typed table APIs.
-    return sorted((kind, data[start:end]) for kind, start, end in tables(data))
+    return sorted((kind, data[start:end]) for kind, start, end in tables(data, tags))
+
+
+def image_data(path):
+    data = path.read_bytes()
+    packet, = (data[start:end] for _, start, end in tables(data, (b"mdat",), ()))
+    return packet
+
+
+def rgba_tables(expected):
+    # Preserve the RGB scope of an empty list when the decoder adds alpha.
+    result = []
+    for tag, data in expected:
+        if tag == b"cmpd":
+            data = bytes.fromhex("00000004 0004 0005 0006 0007")
+        elif tag == b"sbpm":
+            data = data[:4] + bytes.fromhex("00000003 00000000 00000001 00000002") + data[8:]
+        result.append((tag, data))
+    return sorted(result)
 
 
 def variant(path, mode):
@@ -128,6 +146,33 @@ def probe(args, tmp):
             out = tmp / f"{source.name}.permuted.unci"
             invoke("rust", "copy", "unci", permuted, out)
             yield from verify(out, "permuted", source.name, "unci")
+
+
+    # Stage a GIMI update on an item with camera and sensor properties.
+    # The annotation writer must copy the original packet byte-for-byte.
+    camera = [(b"cmex", bytes.fromhex("00000001 00000001")),
+              (b"cmin", bytes.fromhex("00000c00 00001000 00000800 00000800"))]
+    gimi = bytes.fromhex("261ef3741d975bbaacbd9d2c8ea73522") + b"capture-test"
+    for fmt, dest in zip(FORMATS, ("heic", "avif", "unci")):
+        before, source = tmp / f"before.{fmt}", tmp / f"together.{fmt}"
+        invoke("rust", "annotate", fmt, before, source)
+        if (image_data(before) != image_data(source) or payloads(before) != expected
+                or payloads(source, (b"uuid",)) != [(b"uuid", gimi)]):
+            raise ValueError(f"GIMI edit changed an image or failed: {fmt}")
+        for path in (before, source):
+            if payloads(path, (b"cmin", b"cmex")) != camera:
+                raise ValueError(f"camera changed: {path.name}")
+        yield from verify(source, "annotate", before.name, fmt)
+
+        out = tmp / f"rgba.{dest}"
+        invoke("rust", "rgba-copy", dest, source, out)
+        if payloads(out) != rgba_tables(expected) or payloads(out, (b"cmin", b"cmex")) != camera:
+            raise ValueError(f"capture data changed across RGBA conversion: {dest}")
+        for reader in libs:
+            operation = "rgba-read" if reader == "rust" else "rgba-native" if dest == "unci" else "rgba-opaque"
+            invoke(reader, operation, dest, out)
+            scope = "opaque" if operation == "rgba-opaque" else "1+2+3"
+            yield "rgba", source.name, dest, reader, "RGB scope", f"camera=ok bad-map={scope}"
 
 
 if __name__ == "__main__":

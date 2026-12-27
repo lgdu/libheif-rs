@@ -97,7 +97,6 @@ pub(crate) fn encoders() -> Vec<Arc<Registration>> {
 }
 struct Instance {
     data: Void,
-    active: bool,
 }
 // SAFETY: the C plugin context can move between calls. Like the C track API,
 // this wrapper serializes access and never shares mutable state with another
@@ -106,6 +105,7 @@ unsafe impl Send for Instance {}
 pub(crate) struct Session {
     module: Arc<Registration>,
     state: Mutex<Instance>,
+    active: std::sync::atomic::AtomicBool,
     free: unsafe extern "C" fn(Void),
 }
 impl Drop for Session {
@@ -115,8 +115,10 @@ impl Drop for Session {
     }
 }
 impl Session {
-    fn state(&self) -> MutexGuard<'_, Instance> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    fn state(&self) -> Result<MutexGuard<'_, Instance>, Error> {
+        self.state
+            .try_lock()
+            .map_err(|_| error(5, 0, c"Encoder is busy"))
     }
     pub(crate) fn new(d: &Descriptor) -> Result<Arc<Self>, Error> {
         let module = encoders()
@@ -131,10 +133,8 @@ impl Session {
             check(t.new.ok_or(UNSUPPORTED)?(&mut state))?;
             Ok(Arc::new(Self {
                 module,
-                state: Mutex::new(Instance {
-                    data: state,
-                    active: false,
-                }),
+                active: Default::default(),
+                state: Mutex::new(Instance { data: state }),
                 free,
             }))
         }
@@ -152,10 +152,13 @@ impl Session {
         )
     }
     pub(crate) fn list(&self) -> *const *const c_void {
+        let Ok(state) = self.state() else {
+            return ptr::null();
+        };
         // SAFETY: borrowed descriptors remain plugin-owned.
         self.table()
             .list
-            .map_or(ptr::null(), |cb| unsafe { cb(self.state().data) })
+            .map_or(ptr::null(), |cb| unsafe { cb(state.data) })
     }
     pub(crate) fn set(&self, name: &str, n: i32) -> Result<(), Error> {
         let t = self.table();
@@ -166,7 +169,7 @@ impl Session {
             _ => None,
         };
         // SAFETY: this is the opaque state associated with the callback.
-        unsafe { check(f.ok_or(UNSUPPORTED)?(self.state().data, n)) }
+        unsafe { check(f.ok_or(UNSUPPORTED)?(self.state()?.data, n)) }
     }
     pub(crate) fn set_number(&self, name: &str, value: i32, boolean: bool) -> Result<(), Error> {
         let t = self.table();
@@ -179,7 +182,7 @@ impl Session {
         // SAFETY: the session pins both callback and state. The plugin borrows the name.
         unsafe {
             check(cb.ok_or(UNSUPPORTED)?(
-                self.state().data,
+                self.state()?.data,
                 name.as_ptr(),
                 value,
             ))
@@ -197,7 +200,7 @@ impl Session {
         // SAFETY: the session pins callback and state. The value slot is writable.
         unsafe {
             check(cb.ok_or(UNSUPPORTED)?(
-                self.state().data,
+                self.state()?.data,
                 name.as_ptr(),
                 &mut value,
             ))?;
@@ -210,7 +213,7 @@ impl Session {
         // SAFETY: the session pins callback and state. Both C strings live through this call.
         unsafe {
             check(self.table().set_string.ok_or(UNSUPPORTED)?(
-                self.state().data,
+                self.state()?.data,
                 name.as_ptr(),
                 value.as_ptr(),
             ))
@@ -229,7 +232,7 @@ impl Session {
         // SAFETY: the caller guarantees size writable bytes. The session pins the plugin.
         unsafe {
             check(self.table().get_string.ok_or(UNSUPPORTED)?(
-                self.state().data,
+                self.state()?.data,
                 name.as_ptr(),
                 out,
                 size,
@@ -244,7 +247,7 @@ impl Session {
         unsafe {
             if t.version >= 2 {
                 let cb = (*self.module.raw.cast::<V2>()).query2.ok_or(UNSUPPORTED)?;
-                cb(self.state().data, &mut space, &mut chroma)
+                cb(self.state()?.data, &mut space, &mut chroma)
             } else {
                 t.query.ok_or(UNSUPPORTED)?(&mut space, &mut chroma)
             }
@@ -305,8 +308,8 @@ impl Session {
         if !matches!(t.format, 1 | 4) {
             return Err(UNSUPPORTED);
         }
-        let state = self.state();
-        if state.active {
+        let state = self.state()?;
+        if self.active.load(std::sync::atomic::Ordering::Acquire) {
             return Err(BAD);
         }
         let mut parts = vec![];

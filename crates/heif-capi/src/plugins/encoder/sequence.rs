@@ -7,6 +7,7 @@ use heif_core::{
     Nclx, SequenceConfig, SequenceDescriptions, SequenceMuxer, SequencePlays, SequenceWriter,
     VisualHandler,
 };
+use std::sync::atomic::Ordering;
 
 struct Packet {
     display: usize,
@@ -59,8 +60,8 @@ impl Encoding {
     ) -> Result<Self, Error> {
         let table = session.callbacks()?;
         let layout = layout(image)?;
-        let mut state = session.state();
-        if state.active {
+        let state = session.state()?;
+        if session.active.load(Ordering::Acquire) {
             return Err(BAD);
         }
         // SAFETY: the options, including any profile, and image live for this callback.
@@ -74,7 +75,7 @@ impl Encoding {
                 opts,
             ))?;
         }
-        state.active = true;
+        session.active.store(true, Ordering::Release);
         Ok(Self {
             session: Some(session.clone()),
             av1: session.table().format == 4,
@@ -103,7 +104,7 @@ impl Encoding {
             return Err(Failure::Limit.into());
         }
         let table = session.callbacks()?;
-        let state = session.state();
+        let state = session.state()?;
         self.failed = true;
         let number = self.times.len();
         // SAFETY: serialized plugin state, and a temporary read-only C image.
@@ -124,7 +125,7 @@ impl Encoding {
             return Ok(());
         };
         let table = session.callbacks()?;
-        let mut state = session.state();
+        let state = session.state()?;
         self.failed = true;
         // The v4 interface can produce just one frame per end call. Require
         // progress until the first empty poll, including a final empty poll.
@@ -142,7 +143,7 @@ impl Encoding {
         {
             return Err(BAD);
         }
-        state.active = false;
+        session.active.store(false, Ordering::Release);
         self.session = None;
         self.failed = false;
         Ok(())
@@ -187,11 +188,11 @@ impl Encoding {
                 if bytes[0] >> 3 & 15 == 6 {
                     more = 0;
                 }
-                packet.sync |= if table.keys != 0 {
-                    key != 0
-                } else {
-                    number == 0
-                };
+                // Upstream libaom omits its key bit on packets returned
+                // from end_sequence_encoding. The first independent picture
+                // carries the sequence header checked at mux time.
+                packet.sync |=
+                    (table.keys != 0 && key != 0) || (number == 0 && self.packets.is_empty());
                 true
             } else {
                 if bytes.len() < 2 {
@@ -304,7 +305,7 @@ impl Encoding {
 impl Drop for Encoding {
     fn drop(&mut self) {
         if let Some(session) = &self.session {
-            session.state().active = false;
+            session.active.store(false, Ordering::Release);
         }
     }
 }

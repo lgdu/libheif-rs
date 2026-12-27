@@ -9,6 +9,10 @@ static unsigned starts, submitted, emitted, drains, frees, part, ready;
 static int hevc;
 static const char *mode;
 static FILE *input;
+static heif_track *callback_track;
+static void inspect_track(void) {
+    if (callback_track) assert(heif_track_get_id(callback_track) == 1);
+}
 static uint8_t data[65536];
 static const char *name(void) { return "P14.1 deferred encoder"; }
 static heif_error create(void **out) {
@@ -18,18 +22,21 @@ static heif_error create(void **out) {
 }
 static void destroy(void *p) { free(p); ++frees; }
 static void query(void *p, heif_colorspace *space, heif_chroma *chroma) {
+    inspect_track();
     assert(p);
     *space = heif_colorspace_YCbCr;
     *chroma = heif_chroma_420;
 }
 static heif_error start(void *p, const heif_image *im, heif_image_input_class cls,
                         uint32_t n, uint32_t d, const heif_sequence_encoding_options *opts) {
+    inspect_track();
     assert(p && im && cls == heif_image_input_class_normal && n == 40 && d == 1000);
     assert(opts && opts->gop_structure == (!strcmp(mode,"reorder") ? heif_sequence_gop_structure_unrestricted : heif_sequence_gop_structure_intra_only));
     ++starts;
     return heif_error_success;
 }
 static heif_error frame(void *p, const heif_image *im, uintptr_t nr) {
+    inspect_track();
     assert(p && im && starts == 1 && nr == submitted && !drains);
     assert(heif_image_get_duration(im) == 40 + nr && heif_image_get_chroma_format(im) == heif_chroma_420);
     ++submitted;
@@ -37,6 +44,7 @@ static heif_error frame(void *p, const heif_image *im, uintptr_t nr) {
     return heif_error_success;
 }
 static heif_error end(void *p) {
+    inspect_track();
     assert(p && starts == 1 && submitted == 4 && ++drains <= 4);
     if (!strcmp(mode, "error"))
         return (heif_error){heif_error_Encoder_plugin_error, heif_suberror_Unspecified, "drain failed"};
@@ -44,6 +52,7 @@ static heif_error end(void *p) {
     return heif_error_success;
 }
 static heif_error packet(void *p, uint8_t **bytes, int *size, uintptr_t *nr, int *key, int *more) {
+    inspect_track();
     assert(p && bytes && size && nr);
     if (!ready) {
         *bytes = NULL;
@@ -64,7 +73,7 @@ static heif_error packet(void *p, uint8_t **bytes, int *size, uintptr_t *nr, int
     if (!strcmp(mode, "duplicate") && emitted == 2) *nr = 0;
     if (!strcmp(mode, "range") && emitted == 2) *nr = 100;
     if (!strcmp(mode, "reorder") && (emitted == 1 || emitted == 2)) *nr = 3 - emitted;
-    if (key) *key = 1;
+    if (key) *key = strcmp(mode,"implicit") != 0;
     if (more) *more = part > 1;
     if (!--part) { ready = 0; ++emitted; }
     return heif_error_success;
@@ -89,6 +98,7 @@ static void encode(heif_context *ctx, const char *file) {
     so->gop_structure = !strcmp(mode,"reorder") ? heif_sequence_gop_structure_unrestricted : heif_sequence_gop_structure_intra_only;
     heif_track *t = NULL;
     OK(heif_context_add_visual_sequence_track(ctx, 64, 64, heif_track_type_image_sequence, o, so, &t));
+    if (!strcmp(mode, "implicit")) callback_track = t;
     heif_image *im = NULL;
     OK(heif_image_create(64, 64, heif_colorspace_RGB, heif_chroma_interleaved_RGB, &im));
     OK(heif_image_add_plane(im, heif_channel_interleaved, 64, 64, 8));
@@ -113,6 +123,7 @@ static void encode(heif_context *ctx, const char *file) {
         OK(heif_context_write_to_file(ctx, file));
         if (implicit) OK(heif_context_write_to_file(ctx, file));
     }
+    callback_track = NULL;
     if (!implicit) heif_encoder_release(enc);
     heif_track_release(t);
     heif_context_free(ctx);

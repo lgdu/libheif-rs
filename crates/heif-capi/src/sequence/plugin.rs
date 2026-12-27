@@ -74,6 +74,14 @@ impl Lane {
         })
     }
 
+    fn covers(&self, track: &MixedTrack) -> bool {
+        track.samples().iter().all(|sample| {
+            self.plugins
+                .get(sample.description_index as usize - 1)
+                .is_some_and(Option::is_some)
+        })
+    }
+
     fn output(
         &mut self,
         t: &MixedTrack,
@@ -243,6 +251,22 @@ impl Playback {
                     .transpose()?,
             )
         };
+        // Select one execution path for all *used* descriptions, including
+        // the alpha track, before handing any input to a delayed decoder.
+        // A high-priority plugin covering only part of a mixed track must
+        // not displace the integrated player halfway through playback.
+        if !color.covers(&track)
+            || alpha
+                .as_ref()
+                .zip(track.alpha_track())
+                .is_some_and(|(lane, mask)| !lane.covers(mask))
+        {
+            // SAFETY: decoder_id exists from options version 4 onwards.
+            if unsafe { !opts.is_null() && (*opts).version >= 4 && !(*opts).decoder_id.is_null() } {
+                return Err(MISSING);
+            }
+            return Ok(None);
+        }
         Ok(Some(Self {
             color,
             alpha,

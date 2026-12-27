@@ -11,7 +11,9 @@ typedef struct {
 static unsigned delay, created, released, pushed, polls, flushed, bad_flush, drop_all, reverse_pair;
 static unsigned bad_push, bad_poll;
 static unsigned hash = 2166136261u;
+static heif_compression_format only;
 static int supports(heif_compression_format f) {
+    if (only) return f == only ? 200 : 0;
     return f == heif_compression_AV1 || f == heif_compression_HEVC;
 }
 static int accepts(const heif_decoder_plugin_compressed_format_description *d) {
@@ -159,13 +161,19 @@ int main(int argc, char **argv) {
         plugin.push_data2 = NULL;
         plugin.decode_next_image2 = NULL;
     }
-    OK(heif_register_decoder_plugin(&plugin));
+    const int builtin = !strcmp(mode, "builtin");
+    const int automatic = !strcmp(mode, "auto");
+    if (automatic || !strcmp(mode, "partial")) {
+        assert(argc == 5);
+        only = !strcmp(argv[4], "heic") ? heif_compression_HEVC : heif_compression_AV1;
+    }
+    if (!builtin) OK(heif_register_decoder_plugin(&plugin));
     OK(heif_context_read_from_file(ctx, argv[3], NULL));
     heif_track *tracks[2] = {heif_context_get_track(ctx, 0), heif_context_get_track(ctx, 0)};
     assert(tracks[0] && tracks[1]);
     heif_context_free(ctx);
     heif_decoding_options *o = heif_decoding_options_alloc();
-    o->decoder_id = "p141b-delayed";
+    if (!builtin && !automatic) o->decoder_id = "p141b-delayed";
     o->strict_decoding = 1;
     o->num_codec_threads = 2;
     bad_push = !strcmp(mode, "push-error");
@@ -216,7 +224,9 @@ int main(int argc, char **argv) {
     heif_track_release(tracks[0]);
     heif_decoding_options_free(o);
     heif_deinit();
-    assert(end_code >= 0 && (created || !strcmp(mode, "v4")) && released == created);
+    assert(end_code >= 0 && released == created);
+    if (only || builtin) assert(!created);
+    else assert(created || !strcmp(mode, "v4"));
     printf(",%u,%d/%d,%u,%u,%u,%u,%u,%08x\n", frames, end_code, end_subcode, created, pushed, polls, flushed, released, hash);
     return 0;
 }

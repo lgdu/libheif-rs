@@ -63,6 +63,60 @@ pub(super) struct Frame {
     duration: u32,
 }
 const AUXL: u32 = u32::from_be_bytes(*b"auxl");
+impl crate::container::Settings {
+    // A callback can inspect the context or another handle of this track.
+    // Keep the entry visible, but reject a recursive write to the same slot.
+    fn with_plugin<'a>(
+        &'a self,
+        mut movie: MutexGuard<'a, Movie>,
+        slot: usize,
+        call: impl FnOnce(&mut Option<crate::plugins::Encoding>) -> Result<(), Error>,
+    ) -> Result<MutexGuard<'a, Movie>, Error> {
+        let entry = movie.tracks.get_mut(slot).ok_or(BAD)?;
+        if entry.encoding {
+            return Err(BAD);
+        }
+        entry.encoding = true;
+        let mut plugin = entry.external.take();
+        drop(movie);
+        let result = call(&mut plugin);
+        let mut movie = self.movie();
+        let entry = movie.tracks.get_mut(slot).ok_or(BAD)?;
+        entry.external = plugin;
+        entry.encoding = false;
+        result?;
+        Ok(movie)
+    }
+    fn drain<'a>(
+        &'a self,
+        movie: MutexGuard<'a, Movie>,
+        slot: usize,
+    ) -> Result<MutexGuard<'a, Movie>, Error> {
+        let mut movie = self.with_plugin(movie, slot, |p| p.as_mut().ok_or(BAD)?.finish())?;
+        movie.tracks[slot].ended = true;
+        Ok(movie)
+    }
+    pub(crate) fn finish_movie(&self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
+        let mut movie = self.movie();
+        for slot in 0..movie.tracks.len() {
+            let t = &movie.tracks[slot];
+            if t.encoding {
+                return Err(BAD);
+            }
+            if t.external.is_some() && !t.ended {
+                movie = self.drain(movie, slot)?;
+            }
+        }
+        if movie
+            .tracks
+            .iter()
+            .any(|e| e.encoding || (e.external.is_some() && !e.ended))
+        {
+            return Err(BAD);
+        }
+        movie.finish(cover)
+    }
+}
 impl Movie {
     pub(crate) fn reserve_item_ids(
         &self,
@@ -85,15 +139,9 @@ impl Movie {
             .ok_or(BAD)
     }
 
-    pub(crate) fn finish(&mut self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
+    fn finish(&mut self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
         if !self.tracks.iter().any(|t| t.created) {
             return Ok(None);
-        }
-        for t in &mut self.tracks {
-            if let Some(plugin) = &mut t.external {
-                plugin.finish()?;
-                t.ended = true;
-            }
         }
         let first = self.tracks.first().ok_or(BAD)?;
         let scale = if self.scale == 0 {
@@ -404,7 +452,12 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         let last_item = t.shared.notes().last;
         let mut m = t.shared.movie();
         let e = &m.tracks[t.slot];
-        if !e.created || !matches!(e.handler, PICT | VIDE) || e.ended || image.extra.duration == 0 {
+        if !e.created
+            || e.encoding
+            || !matches!(e.handler, PICT | VIDE)
+            || e.ended
+            || image.extra.duration == 0
+        {
             return Err(BAD);
         }
         let encoder_id = ptr::from_ref(enc).addr();
@@ -437,55 +490,67 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             if !e.frames.is_empty() {
                 return Err(BAD);
             }
-            let mut negotiated = enc.clone();
-            negotiated.chroma = session.input_chroma(image)?;
-            let (main, alpha) = pixels::prepare(image, &negotiated, &options, d.profile)?;
-            // A second plugin encoder is required to form an auxiliary stream.
-            if alpha.is_some() {
-                return Err(UNSUPPORTED);
-            }
-            let format = main.format;
             let extra = image.extra.metadata(&e.opts)?;
-            let img =
-                crate::plugins::Session::prepare_image(main, false, image, d.profile.is_some())?;
+            let (video, scale) = (e.handler == VIDE, e.opts.scale);
+            let first = e.external.is_none();
+            let mut m = t.shared.with_plugin(m, t.slot, |plugin| {
+                let mut negotiated = enc.clone();
+                negotiated.chroma = session.input_chroma(image)?;
+                let (main, alpha) = pixels::prepare(image, &negotiated, &options, d.profile)?;
+                // A second plugin encoder is required to form an auxiliary stream.
+                if alpha.is_some() {
+                    return Err(UNSUPPORTED);
+                }
+                let format = main.format;
+
+                let img = crate::plugins::Session::prepare_image(
+                    main,
+                    false,
+                    image,
+                    d.profile.is_some(),
+                )?;
+
+                if plugin.is_none() {
+                    let profile = d.profile.map(|p| crate::options::Profile {
+                        color_primaries: p.primaries.into(),
+                        transfer_characteristics: p.transfer.into(),
+                        matrix_coefficients: p.matrix.into(),
+                        full_range_flag: p.full_range.into(),
+                        ..Default::default()
+                    });
+                    let options = SequenceOptions {
+                        profile: profile.as_ref().map_or(ptr::null(), ptr::from_ref),
+                        conversion: options.color_conversion_options,
+                        gop: d.sequence.gop_structure as i32,
+                        min: d.sequence.keyframe_distance_min as i32,
+                        max: d.sequence.keyframe_distance_max as i32,
+                        alpha: d.alpha.into(),
+                        intent: match d.sequence.content_kind {
+                            SequenceContentKind::Auto if video => 2,
+                            SequenceContentKind::Auto => 1,
+                            other => other as i32,
+                        },
+                        ..Default::default()
+                    };
+                    *plugin = Some(crate::plugins::Encoding::start(
+                        session,
+                        &img,
+                        d.profile.or(image.profiles.nclx),
+                        format,
+                        scale,
+                        &options,
+                    )?);
+                }
+                plugin.as_mut().ok_or(BAD)?.push(session, &img)
+            })?;
             let e = &mut m.tracks[t.slot];
-            if e.external.is_none() {
-                let profile = d.profile.map(|p| crate::options::Profile {
-                    color_primaries: p.primaries.into(),
-                    transfer_characteristics: p.transfer.into(),
-                    matrix_coefficients: p.matrix.into(),
-                    full_range_flag: p.full_range.into(),
-                    ..Default::default()
-                });
-                let options = SequenceOptions {
-                    profile: profile.as_ref().map_or(ptr::null(), ptr::from_ref),
-                    conversion: options.color_conversion_options,
-                    gop: d.sequence.gop_structure as i32,
-                    min: d.sequence.keyframe_distance_min as i32,
-                    max: d.sequence.keyframe_distance_max as i32,
-                    alpha: d.alpha.into(),
-                    intent: match d.sequence.content_kind {
-                        SequenceContentKind::Auto if e.handler == VIDE => 2,
-                        SequenceContentKind::Auto => 1,
-                        other => other as i32,
-                    },
-                    ..Default::default()
-                };
-                e.external = Some(crate::plugins::Encoding::start(
-                    session,
-                    &img,
-                    d.profile.or(image.profiles.nclx),
-                    format,
-                    e.opts.scale,
-                    &options,
-                )?);
+            if first {
                 e.encoder_id = Some(encoder_id);
                 e.defaults = d;
                 e.w = w;
                 e.h = h;
                 e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });
             }
-            e.external.as_mut().ok_or(BAD)?.push(session, &img)?;
             e.samples.push(extra);
             return Ok(());
         }
@@ -562,13 +627,12 @@ extern "C" fn heif_track_encode_end_of_sequence(
         let t = t.ok_or(NULL)?;
         let mut m = t.shared.movie();
         let e = &mut m.tracks[t.slot];
-        if let Some(plugin) = &mut e.external {
+        if e.external.is_some() {
             let enc = encoder.ok_or(NULL)?;
             if e.encoder_id != Some(ptr::from_ref(enc).addr()) {
                 return Err(BAD);
             }
-            plugin.finish()?;
-            e.ended = true;
+            drop(t.shared.drain(m, t.slot)?);
             return Ok(());
         }
         if !e.created

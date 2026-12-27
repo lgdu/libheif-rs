@@ -483,7 +483,14 @@ impl Image {
                 bind(index as usize, site.id)?;
             }
         }
+        // Empty lists mean all *source* components. If the output adds a
+        // plane (notably opaque alpha), bind this wildcard to the original
+        // IDs. Keep the compact form when the set of channels is unchanged.
+        let narrow_all = by_kind && map.len() < self.count();
         let ids = |mut indices: Vec<u32>| -> Result<Vec<u32>, Error> {
+            if narrow_all && indices.is_empty() {
+                indices.extend(0..map.len() as u32);
+            }
             // Never expand a repeated index into the same group twice.
             indices.sort_unstable();
             indices.dedup();

@@ -63,6 +63,7 @@ struct Entry {
     encoder_id: Option<usize>,
     frames: Vec<write::Frame>,
     external: Option<crate::plugins::Encoding>,
+    encoding: bool,
     packets: Vec<Sample>,
     ended: bool,
 }

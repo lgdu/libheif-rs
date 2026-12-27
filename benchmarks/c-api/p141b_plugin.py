@@ -94,6 +94,13 @@ def exercise(args, tmp):
                 for mode in ("immediate", "delayed", "drain", "empty", "flush-error", "reorder",
                              "once", "resume", "v5", "skip"):
                     rows.append(compare(run, writer, fmt, layout, path, mode))
+                if layout == "mixed":
+                    # Rust-only checks outside the upstream callback comparisons.
+                    native = run("rust", "builtin", path)
+                    auto = run("rust", "auto", path, fmt)
+                    explicit = run("rust", "partial", path, fmt)
+                    require(auto == native and ",6,13/0,0," in auto, f"{writer}/{fmt} partial fallback: {auto}")
+                    require(explicit.startswith(",0,11/0,0,"), f"{writer}/{fmt} partial override: {explicit}")
             path.write_bytes(data)
             for mode in ("v4", "fallback", "push-error", "poll-error"):
                 rows.append(compare(run, writer, fmt, "single", path, mode))
