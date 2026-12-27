@@ -46,7 +46,20 @@ pub(super) struct Frame {
     mode: EncodeMode,
     duration: u32,
 }
+const AUXL: u32 = u32::from_be_bytes(*b"auxl");
 impl Movie {
+    fn next_id(&self, last_item: u32) -> Result<u32, Error> {
+        if self.tracks.len() >= 32 {
+            return Err(Failure::Limit.into());
+        }
+        let floor = if self.unified { last_item } else { 0 };
+        self.tracks
+            .last()
+            .map_or(floor, |t| t.id.max(floor))
+            .checked_add(1)
+            .ok_or(BAD)
+    }
+
     pub(crate) fn finish(&self, cover: Option<&[u8]>) -> Result<Option<Vec<u8>>, Error> {
         if !self.tracks.iter().any(|t| t.created) {
             return Ok(None);
@@ -57,7 +70,21 @@ impl Movie {
         } else {
             self.scale
         };
-        let mut mux = if first.handler == META {
+        if self.unified {
+            if let Some(data) = cover {
+                // Adding a still after allocating a conflicting track ID
+                // cannot silently change the handle's externally visible ID.
+                let index = crate::decode::parse_index(data)?;
+                if self.tracks.iter().any(|t| index.item(t.id).is_some()) {
+                    return Err(BAD);
+                }
+            }
+        }
+        let visual = self
+            .tracks
+            .iter()
+            .filter(|t| matches!(t.handler, PICT | VIDE));
+        let mut mux = if visual.clone().next().is_none() {
             SequenceMuxer::metadata_only(scale)
         } else {
             SequenceMuxer::new(scale)
@@ -68,7 +95,9 @@ impl Movie {
             n => SequencePlays::Finite(n.unwrap_or(1).into()),
         };
         let mut map = std::collections::BTreeMap::new();
-        for t in &self.tracks {
+        // The muxer accepts the cover only with its first visual track.
+        // Translate its private contiguous IDs back on final serialization.
+        for t in visual.chain(self.tracks.iter().filter(|t| t.handler == META)) {
             let id = if let Some(uri) = &t.uri {
                 let samples: Vec<_> = t
                     .packets
@@ -128,6 +157,14 @@ impl Movie {
                 }
             };
             map.insert(t.id, id);
+            if t.alpha {
+                let aux = self
+                    .tracks
+                    .iter()
+                    .find(|a| a.handler == AUXV && a.references.contains(&(AUXL, t.id)))
+                    .ok_or(BAD)?;
+                map.insert(aux.id, id + 1);
+            }
             let o = &t.opts;
             if o.content.is_some() || o.gimi != 0 || o.timestamps != 0 {
                 let meta = TrackMetadata {
@@ -153,13 +190,21 @@ impl Movie {
                 .map_err(Failure::from)?;
             }
         }
+        let mut ids = vec![0; self.tracks.len()];
         for t in &self.tracks {
+            let from = *map.get(&t.id).ok_or(BAD)?;
+            ids[from as usize - 1] = t.id;
             for &(kind, to) in &t.references {
-                mux.add_reference(map[&t.id], kind.to_be_bytes(), *map.get(&to).ok_or(BAD)?)
+                if t.handler == AUXV && kind == AUXL {
+                    continue; // the visual group already supplied this edge
+                }
+                mux.add_reference(from, kind.to_be_bytes(), *map.get(&to).ok_or(BAD)?)
                     .map_err(Failure::from)?;
             }
         }
-        mux.finish().map(Some).map_err(|e| Failure::from(e).into())
+        mux.finish_with_track_ids(&ids, self.unified)
+            .map(Some)
+            .map_err(|e| Failure::from(e).into())
     }
 }
 fn add(
@@ -175,14 +220,15 @@ fn add(
     if t.opts.scale == 0 {
         return Err(BAD);
     }
+    let last_item = c.settings.notes().last;
     let mut m = c.settings.movie();
-    if m.tracks.len() >= 256 || m.tracks.iter().any(|e| !e.created) {
+    if m.tracks.iter().any(|e| !e.created) {
         return Err(BAD);
     }
     let i = m.tracks.len();
-    t.id = i as u32 + 1;
+    t.id = m.next_id(last_item)?;
     t.created = true;
-    t.repeats = m.plays.unwrap_or(1);
+    t.passes = Some(1);
     m.tracks.push(t);
     *out = owned(Track::new(c.settings.clone(), i, None));
     Ok(())
@@ -251,7 +297,7 @@ extern "C" fn heif_track_add_reference_to_track(
             let mut m = t.shared.movie();
             let to = m.tracks[target.slot].id;
             let e = &mut m.tracks[t.slot];
-            if e.created && !e.references.contains(&(kind, to)) {
+            if e.created && e.references.len() < 1024 && !(kind == AUXL && e.handler == AUXV) {
                 e.references.push((kind, to))
             }
         }
@@ -287,9 +333,11 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         let t = t.ok_or(NULL)?;
         let image = image.ok_or(NULL)?;
         let enc = encoder.ok_or(NULL)?;
+        let last_item = t.shared.notes().last;
         let mut m = t.shared.movie();
-        let e = &mut m.tracks[t.slot];
+        let e = &m.tracks[t.slot];
         if !e.created
+            || !matches!(e.handler, PICT | VIDE)
             || e.ended
             || image.width != e.w as u32
             || image.height != e.h as u32
@@ -327,7 +375,27 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         if size.saturating_mul(e.frames.len() + 1) > 512 << 20 {
             return Err(Failure::Limit.into());
         }
-        e.samples.push(image.extra.metadata(&e.opts)?);
+        let extra = image.extra.metadata(&e.opts)?;
+        let aux = if e.frames.is_empty() && alpha.is_some() {
+            Some(Entry {
+                id: m.next_id(last_item)?,
+                handler: AUXV,
+                w: e.w,
+                h: e.h,
+                passes: Some(1),
+                created: true,
+                references: vec![(AUXL, e.id)],
+                opts: TrackOptions {
+                    scale: e.opts.scale,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        } else {
+            None
+        };
+        let e = &mut m.tracks[t.slot];
+        e.samples.push(extra);
         e.alpha = alpha.is_some();
         e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });
         e.frames.push(Frame {
@@ -338,6 +406,10 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             mode,
             duration: image.extra.duration,
         });
+        if let Some(mut aux) = aux {
+            aux.entry = e.entry;
+            m.tracks.push(aux);
+        }
         Ok(())
     })
 }

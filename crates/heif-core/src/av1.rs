@@ -135,6 +135,18 @@ fn scan(
     Ok(None)
 }
 
+/// Largest coded area declared by the combined AV1 configuration and
+/// sample headers. This checks dimensions independently of frame/layer
+/// availability so a container reader can apply its budget before decode.
+/// No sequence header yields zero. For non-default operating points this
+/// describes the whole sequence, not necessarily the selected layer.
+pub fn coded_pixels(config_obus: &[u8], sample: &[u8]) -> Result<u64> {
+    let mut headers = Headers::default();
+    scan(config_obus, true, 0, &mut headers)?;
+    scan(sample, false, 0, &mut headers)?;
+    Ok(u64::from(headers.width) * u64::from(headers.height))
+}
+
 /// Form the packet for an AVIF still from configOBUs (without the four
 /// av1C bytes) and the item payload. Check all sequence headers against
 /// the ispe-derived pixel budget and the caller's hard pixel limit.
@@ -223,6 +235,8 @@ mod tests {
     fn both_regions_count_and_dimensions_are_independent() {
         let a = reduced(512, 64);
         let b = reduced(64, 512);
+        assert_eq!(coded_pixels(&a, &b), Ok(512 * 512));
+        assert_eq!(coded_pixels(&[], &[]), Ok(0));
         assert!(matches!(
             still_packet(&[], &a, (64, 64), 0, 65536).unwrap(),
             Cow::Borrowed(_)

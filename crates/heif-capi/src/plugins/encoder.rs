@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::*;
+use crate::decode::output::{Native, render};
 use crate::encoder::Descriptor;
+use heif_pixels::PlanarImage;
 use std::rc::Rc;
 type Number = Option<unsafe extern "C" fn(Void, i32) -> Error>;
 type Callback = Option<unsafe extern "C" fn()>;
+type SetNumber = Option<unsafe extern "C" fn(Void, *const c_char, i32) -> Error>;
+type GetNumber = Option<unsafe extern "C" fn(Void, *const c_char, *mut i32) -> Error>;
 #[repr(C)]
 struct Table {
     version: i32,
@@ -24,15 +28,24 @@ struct Table {
     logging: Number,
     get_logging: Callback,
     list: Option<unsafe extern "C" fn(Void) -> *const *const c_void>,
-    parameters: [Callback; 6],
-    query: Callback,
+    set_integer: SetNumber,
+    get_integer: GetNumber,
+    set_boolean: SetNumber,
+    get_boolean: GetNumber,
+    set_string: Option<unsafe extern "C" fn(Void, *const c_char, *const c_char) -> Error>,
+    get_string: Option<unsafe extern "C" fn(Void, *const c_char, *mut c_char, i32) -> Error>,
+    query: Option<unsafe extern "C" fn(*mut i32, *mut i32)>,
     encode: Option<unsafe extern "C" fn(Void, *const Image, i32) -> Error>,
     packet: Option<unsafe extern "C" fn(Void, *mut *mut u8, *mut i32, *mut i32) -> Error>,
 }
 #[repr(C)]
-struct V4 {
+struct V2 {
     base: Table,
-    query2: Callback,
+    query2: Option<unsafe extern "C" fn(Void, *mut i32, *mut i32)>,
+}
+#[repr(C)]
+struct V4 {
+    v2: V2,
     size: Callback,
     min: u32,
 }
@@ -121,7 +134,123 @@ impl Session {
         // SAFETY: this is the opaque state associated with the callback.
         unsafe { check(f.ok_or(UNSUPPORTED)?(self.state, n)) }
     }
-    pub(crate) fn encode(&self, img: &Image) -> Result<Vec<u8>, Error> {
+    pub(crate) fn set_number(&self, name: &str, value: i32, boolean: bool) -> Result<(), Error> {
+        let t = self.table();
+        let cb = if boolean {
+            t.set_boolean
+        } else {
+            t.set_integer
+        };
+        let name = CString::new(name).map_err(|_| BAD)?;
+        // SAFETY: the session pins both callback and state. The plugin borrows the name.
+        unsafe { check(cb.ok_or(UNSUPPORTED)?(self.state, name.as_ptr(), value)) }
+    }
+    pub(crate) fn get_number(&self, name: &str, boolean: bool) -> Result<i32, Error> {
+        let t = self.table();
+        let cb = if boolean {
+            t.get_boolean
+        } else {
+            t.get_integer
+        };
+        let name = CString::new(name).map_err(|_| BAD)?;
+        let mut value = 0;
+        // SAFETY: the session pins callback and state. The value slot is writable.
+        unsafe {
+            check(cb.ok_or(UNSUPPORTED)?(
+                self.state,
+                name.as_ptr(),
+                &mut value,
+            ))?;
+        }
+        Ok(value)
+    }
+    pub(crate) fn set_string(&self, name: &str, value: &str) -> Result<(), Error> {
+        let name = CString::new(name).map_err(|_| BAD)?;
+        let value = CString::new(value).map_err(|_| BAD)?;
+        // SAFETY: the session pins callback and state. Both C strings live through this call.
+        unsafe {
+            check(self.table().set_string.ok_or(UNSUPPORTED)?(
+                self.state,
+                name.as_ptr(),
+                value.as_ptr(),
+            ))
+        }
+    }
+    pub(crate) unsafe fn get_string(
+        &self,
+        name: &str,
+        out: *mut c_char,
+        size: i32,
+    ) -> Result<(), Error> {
+        if size <= 0 || out.is_null() {
+            return Err(BAD);
+        }
+        let name = CString::new(name).map_err(|_| BAD)?;
+        // SAFETY: the caller guarantees size writable bytes. The session pins the plugin.
+        unsafe {
+            check(self.table().get_string.ok_or(UNSUPPORTED)?(
+                self.state,
+                name.as_ptr(),
+                out,
+                size,
+            ))
+        }
+    }
+    // v2 negotiates against this particular encoder's current parameters.
+    // Do not read fields beyond the v1 prefix for statically registered v1 plugins.
+    fn query(&self, mut space: i32, mut chroma: i32) -> Result<(i32, i32), Error> {
+        let t = self.table();
+        // SAFETY: the pinned immutable table contains the declared prefix.
+        unsafe {
+            if t.version >= 2 {
+                let cb = (*self.module.raw.cast::<V2>()).query2.ok_or(UNSUPPORTED)?;
+                cb(self.state, &mut space, &mut chroma)
+            } else {
+                t.query.ok_or(UNSUPPORTED)?(&mut space, &mut chroma)
+            }
+        }
+        Ok((space, chroma))
+    }
+    pub(crate) fn input_chroma(&self, source: &Image) -> Result<&'static str, Error> {
+        match self.query(source.colorspace, source.chroma)? {
+            (2, 0) if source.chroma == 0 => Ok("420"), // prepare keeps monochrome planes intact
+            (0, 1) if source.chroma != 0 => Ok("420"),
+            (0, 2) if source.chroma != 0 => Ok("422"),
+            (0, 3) if source.chroma != 0 => Ok("444"),
+            _ => Err(Failure::Conversion.into()),
+        }
+    }
+    pub(crate) fn encode(
+        &self,
+        plane: PlanarImage,
+        alpha: bool,
+        source: &Image,
+        explicit_profile: bool,
+    ) -> Result<Vec<u8>, Error> {
+        if alpha && self.query(2, 0)? != (2, 0) {
+            return Err(Failure::Conversion.into());
+        }
+        let native = Native::new(plane);
+        // Use the same endian handling and plane geometry as decoded C images.
+        // SAFETY: null options select defaults and borrow no user pointers.
+        let mut opts = unsafe { crate::options::Settings::read(ptr::null(), "", false, false)? };
+        opts.passthrough = true;
+        let mut out = render(native.view(), None, false, 99, 99, &opts, false)?;
+        if alpha
+            || (!explicit_profile
+                && source.profiles.nclx.is_none()
+                && (source.colorspace, source.chroma) == (out.colorspace, out.chroma))
+        {
+            out.nclx = None;
+        }
+        let mut img = Image::new(out)?;
+        if !alpha {
+            img.profiles.display = source.profiles.display;
+            img.premultiplied = source.premultiplied;
+        }
+        self.encode_packet(&img, if alpha { 2 } else { 1 })
+    }
+    fn encode_packet(&self, img: &Image, class: i32) -> Result<Vec<u8>, Error> {
         let t = self.table();
         if !matches!(t.format, 1 | 4) {
             return Err(UNSUPPORTED);
@@ -131,7 +260,7 @@ impl Session {
         // SAFETY: input image is lent for encode_image only. Copy each
         // temporary data buffer before asking the plugin for the next one.
         unsafe {
-            check(t.encode.ok_or(UNSUPPORTED)?(self.state, img, 1))?;
+            check(t.encode.ok_or(UNSUPPORTED)?(self.state, img, class))?;
             let get = t.packet.ok_or(UNSUPPORTED)?;
             loop {
                 let (mut p, mut size, mut ty) = (ptr::null_mut(), 0, 0);
@@ -230,33 +359,18 @@ fn c_layout() {
         keys: i32,
     }
     crate::layout::fields!("heif_encoder_plugin",Complete,
-        plugin_api_version=>prefix.base.version,compression_format=>prefix.base.format,id_name=>prefix.base.id,
-        priority=>prefix.base.priority,supports_lossy_compression=>prefix.base.lossy,supports_lossless_compression=>prefix.base.lossless,
-        get_plugin_name=>prefix.base.name,init_plugin=>prefix.base.init,cleanup_plugin=>prefix.base.cleanup,
-        new_encoder=>prefix.base.new,free_encoder=>prefix.base.free,set_parameter_quality=>prefix.base.quality,
-        get_parameter_quality=>prefix.base.get_quality,set_parameter_lossless=>prefix.base.set_lossless,
-        get_parameter_lossless=>prefix.base.get_lossless,set_parameter_logging_level=>prefix.base.logging,
-        get_parameter_logging_level=>prefix.base.get_logging,list_parameters=>prefix.base.list,
-        query_input_colorspace=>prefix.base.query,encode_image=>prefix.base.encode,get_compressed_data=>prefix.base.packet,
-        query_input_colorspace2=>prefix.query2,query_encoded_size=>prefix.size,minimum_required_libheif_version=>prefix.min,
+        plugin_api_version=>prefix.v2.base.version,compression_format=>prefix.v2.base.format,id_name=>prefix.v2.base.id,
+        priority=>prefix.v2.base.priority,supports_lossy_compression=>prefix.v2.base.lossy,supports_lossless_compression=>prefix.v2.base.lossless,
+        get_plugin_name=>prefix.v2.base.name,init_plugin=>prefix.v2.base.init,cleanup_plugin=>prefix.v2.base.cleanup,
+        new_encoder=>prefix.v2.base.new,free_encoder=>prefix.v2.base.free,set_parameter_quality=>prefix.v2.base.quality,
+        get_parameter_quality=>prefix.v2.base.get_quality,set_parameter_lossless=>prefix.v2.base.set_lossless,
+        get_parameter_lossless=>prefix.v2.base.get_lossless,set_parameter_logging_level=>prefix.v2.base.logging,
+        get_parameter_logging_level=>prefix.v2.base.get_logging,list_parameters=>prefix.v2.base.list,
+        set_parameter_integer=>prefix.v2.base.set_integer,get_parameter_integer=>prefix.v2.base.get_integer,
+        set_parameter_boolean=>prefix.v2.base.set_boolean,get_parameter_boolean=>prefix.v2.base.get_boolean,
+        set_parameter_string=>prefix.v2.base.set_string,get_parameter_string=>prefix.v2.base.get_string,
+        query_input_colorspace=>prefix.v2.base.query,encode_image=>prefix.v2.base.encode,get_compressed_data=>prefix.v2.base.packet,
+        query_input_colorspace2=>prefix.v2.query2,query_encoded_size=>prefix.size,minimum_required_libheif_version=>prefix.min,
         start_sequence_encoding=>start,encode_sequence_frame=>frame,end_sequence_encoding=>end,
         get_compressed_data2=>packet2,does_indicate_keyframes=>keys);
-    for (i, field) in [
-        "set_parameter_integer",
-        "get_parameter_integer",
-        "set_parameter_boolean",
-        "get_parameter_boolean",
-        "set_parameter_string",
-        "get_parameter_string",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        crate::layout::member(
-            &format!("heif_encoder_plugin.{field}"),
-            std::mem::offset_of!(Complete, prefix.base.parameters)
-                + i * std::mem::size_of::<Callback>(),
-            |v: &Table| &v.parameters[0],
-        );
-    }
 }

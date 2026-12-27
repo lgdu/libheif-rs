@@ -242,7 +242,9 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         } else if h.info.unci {
             unci::decode(h, colorspace, chroma, None)?
         } else {
-            Image::new(decode_image(&data, h, colorspace, chroma, &o)?)?
+            let decoded = decode_image(&data, h, colorspace, chroma, &o)
+                .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
+            Image::new(decoded)?
         };
         img._reservation = Some(reservation.into_image());
         img.warnings = super::warnings::collect(h, &o)?;

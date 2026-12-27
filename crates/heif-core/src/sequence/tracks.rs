@@ -114,7 +114,7 @@ pub(super) fn select<'a, E: SampleEntry<'a>>(
     movie: &SequenceMovie<'a>,
     requested: Option<u32>,
 ) -> Result<VisualTrack<'a, E>> {
-    select_inner(movie, requested, None)
+    select_inner(movie, requested, None, false)
 }
 
 // Older writers used pict+auxl for coverage without an auxi declaration.
@@ -144,7 +144,7 @@ pub(super) fn legacy_alpha<'a>(movie: &SequenceMovie<'a>) -> Result<super::AvifT
         return Err(Error::Invalid("legacy AVIF track references"));
     }
 
-    let picture: super::AvifTrack<'_> = select_inner(movie, Some(color.id), Some(mask.id))?;
+    let picture: super::AvifTrack<'_> = select_inner(movie, Some(color.id), Some(mask.id), false)?;
     let alpha = picture
         .alpha_track()
         .ok_or(Error::Missing("legacy AVIF Alpha"))?;
@@ -183,10 +183,27 @@ pub(super) fn legacy_alpha<'a>(movie: &SequenceMovie<'a>) -> Result<super::AvifT
     Ok(picture)
 }
 
+impl<'a> SequenceMovie<'a> {
+    /// Select physical media for the C API. Validate edit box structure
+    /// without constructing the Rust presentation graph first: the C API
+    /// ignores even a dwell-only or all-gap program and plays the media.
+    pub fn media_track(&self, id: u32) -> Result<super::MixedTrack<'a>> {
+        select_inner(self, Some(id), None, true)
+    }
+}
+
+impl<'a, E> VisualTrack<'a, E> {
+    /// Original auxiliary URN, including codec-specific alpha identifiers.
+    pub fn auxiliary_urn(&self) -> Option<&'a str> {
+        std::str::from_utf8(self.descriptions.first()?.aux_type?.strip_suffix(&[0])?).ok()
+    }
+}
+
 fn select_inner<'a, E: SampleEntry<'a>>(
     movie: &SequenceMovie<'a>,
     requested: Option<u32>,
     legacy: Option<u32>,
+    media: bool,
 ) -> Result<VisualTrack<'a, E>> {
     let selected = if let Some(id) = requested {
         movie.track(id).ok_or(Error::Missing("track ID"))?
@@ -289,15 +306,23 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                 switches.push(i + 1);
             }
         }
-        let (plays, presentation) = super::edits::playback(
-            trak,
-            length,
-            movie_timescale,
-            timescale,
-            duration,
-            &samples,
-            &composition,
-        )?;
+        let (plays, presentation) = if media {
+            t.libheif_passes(movie_timescale, movie_duration)?;
+            (
+                SequencePlays::Finite(1),
+                super::edits::Presentation::plain(timescale, duration, &samples, &composition)?,
+            )
+        } else {
+            super::edits::playback(
+                trak,
+                length,
+                movie_timescale,
+                timescale,
+                duration,
+                &samples,
+                &composition,
+            )?
+        };
         *slot = Some(VisualTrack {
             id,
             handler: t.handler,

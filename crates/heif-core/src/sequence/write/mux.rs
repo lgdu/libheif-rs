@@ -373,10 +373,35 @@ impl SequenceMuxer {
     }
 
     /// Write the movie header using the longest track, including metadata.
-    pub fn finish(mut self) -> Result<Vec<u8>> {
+    pub fn finish(self) -> Result<Vec<u8>> {
+        self.finalize(None, false)
+    }
+
+    /// Publish externally allocated track IDs in muxer insertion order.
+    /// The C writer allocates a coverage track when its first Alpha frame
+    /// arrives, potentially after several other tracks have been opened.
+    /// Its IDs therefore need not be contiguous within a visual group.
+    pub fn finish_with_track_ids(self, ids: &[u32], unified: bool) -> Result<Vec<u8>> {
+        if ids.len() != self.tracks.len()
+            || ids
+                .iter()
+                .enumerate()
+                .any(|(i, id)| *id == 0 || ids[..i].contains(id))
+        {
+            return Err(Error::Invalid("track ID map"));
+        }
+        self.finalize(Some(ids), unified)
+    }
+
+    fn finalize(mut self, ids: Option<&[u32]>, unified: bool) -> Result<Vec<u8>> {
         let (mut out, mdat) = self.data.ok_or(Error::Missing("visual track"))?;
         let brand = self.brand.ok_or(Error::Missing("sequence brand"))?;
         out.0[8..12].copy_from_slice(&brand);
+        if unified {
+            // Use the optional isom compatibility slot in both movie and
+            // cover prefixes. No item or chunk offsets change.
+            out.0[20..24].copy_from_slice(b"unif");
+        }
         out.0[24..28].copy_from_slice(if &brand == b"msf1" { b"iso6" } else { &brand });
         super::annotations::write(&mut out, &mut self.tracks)?;
         out.end(mdat);
@@ -402,14 +427,37 @@ impl SequenceMuxer {
         clock(&mut out, None, self.scale, length);
         words(&mut out, &[65536, 1 << 24, 0, 0]);
         matrix(&mut out);
-        words(&mut out, &[0, 0, 0, 0, 0, 0, self.tracks.len() as u32 + 1]);
+        let last = ids
+            .and_then(|v| v.iter().max().copied())
+            .unwrap_or(self.tracks.len() as u32);
+        words(&mut out, &[0, 0, 0, 0, 0, 0, last.saturating_add(1)]);
         out.end(mvhd);
-        for mut t in self.tracks {
+        for (i, mut t) in self.tracks.into_iter().enumerate() {
+            if let Some(ids) = ids {
+                // Every header starts with the tkhd emitted by track_header.
+                // Its two timestamp fields are 64-bit in version one.
+                let at = if t.header.0[8] == 1 { 28 } else { 20 };
+                t.header.0[at..at + 4].copy_from_slice(&ids[i].to_be_bytes());
+                for edge in &mut t.refs {
+                    edge.target = ids[edge.target as usize - 1];
+                }
+            }
             let trak = out.start(b"trak");
             out.0.extend_from_slice(&t.header.0);
             if !t.refs.is_empty() {
                 let tref = out.start(b"tref");
-                t.refs.sort_by_key(|edge| edge.kind);
+                if ids.is_some() {
+                    // Box_tref preserves insertion order for reference types
+                    // and for all targets (including duplicates) of a type.
+                    let mut order = std::collections::BTreeMap::new();
+                    for edge in &t.refs {
+                        let rank = order.len();
+                        order.entry(edge.kind).or_insert(rank);
+                    }
+                    t.refs.sort_by_key(|edge| order[&edge.kind]);
+                } else {
+                    t.refs.sort_by_key(|edge| edge.kind);
+                }
                 for group in t.refs.chunk_by(|a, b| a.kind == b.kind) {
                     let pos = out.start(&group[0].kind);
                     for edge in group {

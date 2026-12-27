@@ -273,9 +273,32 @@ extern "C" fn heif_encoder_parameter_get_type(p: Option<&Parameter>) -> i32 {
     p.map_or(0, |p| p.kind)
 }
 
-unsafe fn lookup(e: Option<&Encoder>, name: *const c_char) -> Option<&'static Parameter> {
+impl Encoder {
+    pub(super) fn parameter(&self, name: &str) -> Option<&Parameter> {
+        let Some(session) = &self.session else {
+            return self.table().find(name);
+        };
+        let mut list = session.list().cast::<*const Parameter>();
+        if list.is_null() {
+            return None;
+        }
+        // SAFETY: the plugin owns a null-terminated list of descriptors and
+        // names. A borrow of this encoder keeps its session and module live.
+        unsafe {
+            loop {
+                let p = (*list).as_ref()?;
+                if !p.name.is_null() && CStr::from_ptr(p.name).to_bytes() == name.as_bytes() {
+                    return Some(p);
+                }
+                list = list.add(1);
+            }
+        }
+    }
+}
+
+unsafe fn lookup(e: Option<&Encoder>, name: *const c_char) -> Option<&Parameter> {
     // SAFETY: incoming names must be terminated for the duration of this call.
-    e?.table().find(unsafe { text(name) }.ok()?)
+    e?.parameter(unsafe { text(name) }.ok()?)
 }
 
 #[unsafe(no_mangle)]

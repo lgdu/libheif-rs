@@ -327,7 +327,7 @@ impl Context {
     }
 
     fn read(&mut self, input: Input) -> Result<(), Error> {
-        self.limits.check_input(input.bytes())?;
+        let tables = self.limits.check_input(input.bytes())?;
         let input = if input.bytes().get(8..12) == Some(b"mif3")
             && input.bytes().get(20..24) == Some(b"mini")
         {
@@ -353,9 +353,16 @@ impl Context {
             }
             Err(e) => return Err(e.into()),
         };
+        // Publish the new document only after every fallible read succeeds.
+        // Track handles retain the settings and the table budget together.
+        let settings = Arc::new(crate::container::Settings::default());
+        {
+            let mut movie = settings.movie();
+            movie.load(input.bytes())?;
+            movie._tables = tables;
+        }
         self.pending = None;
-        self.settings = Arc::default();
-        self.settings.movie().load(input.bytes());
+        self.settings = settings;
         self.doc = Some(Arc::new(Document {
             settings: self.settings.clone(),
             completion: None,

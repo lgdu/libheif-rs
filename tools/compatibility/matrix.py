@@ -15,6 +15,7 @@ from catalog import (COLUMNS, DEST, DIGEST, ROOT, UPSTREAM, VERSION,
 from configuration import build_options, cli_options, codecs, encoder_parameters, extra_codecs
 from headers import bindings, headers, public_headers, verify_exports
 from report import report
+import review
 
 HERE = Path(__file__).resolve().parent
 TABLES = {
@@ -75,6 +76,7 @@ def apply_status(tables, path):
             raise ValueError(f"Upstream guards cannot be overridden {key}")
         rows[i] = replace(rows[i], implementation=impl, verification=check, gap=gap,
                           evidence=evidence, phase=phase)
+    review.apply(tables["api"])
 
 
 def validate(tables, data):
@@ -153,6 +155,7 @@ def main():
     if args.library:
         verify_exports(tables["api"], args.library)
     files = outputs(tables)
+    files[DEST.parent / "c-review.csv"] = review.render(tables["api"], data)
     if args.check:
         stale = [p for p, s in files.items() if not p.is_file() or p.read_bytes() != s.encode()]
         stale.extend(set(DEST.glob("*.csv")) - files.keys())

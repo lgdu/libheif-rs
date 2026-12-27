@@ -14,6 +14,8 @@ use std::{
     },
 };
 
+mod tables;
+
 const EXCEEDED: Error = error(6, 1000, c"Security limit exceeded");
 const INVALID: Error = error(2, 1000, c"Security limit exceeded");
 
@@ -240,15 +242,24 @@ impl Budget {
         usize::try_from(remaining.min(bound(limits.max_memory_block_size))).unwrap_or(usize::MAX)
     }
 
-    pub(super) fn check_input(&self, data: &[u8]) -> Result<(), Error> {
+    pub(super) fn check_input(self: &Arc<Self>, data: &[u8]) -> Result<Option<Reservation>, Error> {
         let limits = self.snapshot();
-        limits.containers(data, *b"root", 0)?;
+        let bytes = limits.containers(data, *b"root", 0)?;
+        let tables = (bytes != 0)
+            .then(|| self.reserve(bytes, 0, limits.max_total_memory))
+            .transpose()?;
         // The core parser always bounds each location to 32 extents.
         // Derived descriptors are read at open time, unlike coded images.
         let extents =
             (1..GLOBAL.max_iloc_extents_per_item).contains(&limits.max_iloc_extents_per_item);
         let blocks = (1..GLOBAL.max_memory_block_size).contains(&limits.max_memory_block_size);
-        if extents || blocks {
+        // A movie-only file has no item location table. Lowering its
+        // single-block budget must not force a still-image parse.
+        if (extents || blocks)
+            && Boxes::new(data)
+                .map_while(Result::ok)
+                .any(|b| b.kind == *b"meta")
+        {
             let index = ImageIndex::parse(data).map_err(crate::Failure::from)?;
             let mut descriptors = BTreeMap::<u32, u64>::new();
             index
@@ -268,7 +279,7 @@ impl Budget {
                 })
                 .map_err(crate::Failure::from)?;
         }
-        Ok(())
+        Ok(tables)
     }
 }
 
@@ -283,112 +294,6 @@ fn idat_length(data: &[u8]) -> usize {
                 .find(|b| &b.kind == b"idat")
         })
         .map_or(0, |b| b.payload.len())
-}
-
-fn count(data: &[u8], start: usize, width: usize) -> u64 {
-    let mut bytes = [0; 4];
-    if let Some(src) = data.get(start..start + width) {
-        bytes[4 - width..].copy_from_slice(src);
-    }
-    u64::from(u32::from_be_bytes(bytes))
-}
-
-impl Limits {
-    // Inspect declared counts without allocating tables. Syntax and
-    // truncation diagnostics remain the responsibility of the real parser.
-    fn containers(&self, data: &[u8], parent: [u8; 4], depth: u8) -> Result<(), Error> {
-        if depth > 16 {
-            return Err(EXCEEDED);
-        }
-        for (index, entry) in Boxes::new(data).map_while(Result::ok).enumerate() {
-            let b = entry.payload;
-            let version = b.first().copied().unwrap_or(0);
-            // For an unspecified count Box::read_children tests the number
-            // already appended before appending the next child.
-            if depth != 0 && exceeds(index as u64, self.max_children_per_box) {
-                return Err(EXCEEDED);
-            }
-            if &parent == b"grpl" {
-                if exceeds(count(b, 8, 4), self.max_size_entity_group) {
-                    return Err(INVALID);
-                }
-                continue;
-            }
-            let (n, limit) = match &entry.kind {
-                b"ftyp" => (
-                    b.len().saturating_sub(8) as u64 / 4,
-                    self.max_number_of_file_brands,
-                ),
-                b"iref" => {
-                    let offset = if version == 0 { 2 } else { 4 };
-                    for (index, entry) in Boxes::new(b.get(4..).unwrap_or_default())
-                        .map_while(Result::ok)
-                        .enumerate()
-                    {
-                        if exceeds(index as u64 + 1, self.max_items)
-                            || exceeds(count(entry.payload, offset, 2), self.max_items)
-                        {
-                            return Err(INVALID);
-                        }
-                    }
-                    continue;
-                }
-                b"meta" => {
-                    if let Some(children) = b.get(4..) {
-                        self.containers(children, entry.kind, depth + 1)?;
-                    }
-                    continue;
-                }
-                b"iprp" | b"ipco" | b"grpl" | b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => {
-                    self.containers(b, entry.kind, depth + 1)?;
-                    continue;
-                }
-                b"iloc" => (count(b, 6, if version < 2 { 2 } else { 4 }), self.max_items),
-                b"iinf" => (
-                    count(b, 4, if version == 0 { 2 } else { 4 }),
-                    self.max_items,
-                ),
-                b"ipma" if exceeds(count(b, 4, 4), self.max_items) => return Err(INVALID),
-                b"colr"
-                    if matches!(b.get(..4), Some(b"prof" | b"rICC"))
-                        && exceeds((b.len() - 4) as u64, self.max_color_profile_size) =>
-                {
-                    return Err(INVALID);
-                }
-                b"stsd" => (count(b, 4, 4), self.max_sample_description_box_entries),
-                b"sgpd" if b.get(4..8) == Some(b"refs") => (
-                    count(b, if version == 0 { 8 } else { 12 }, 4),
-                    self.max_sample_group_description_box_entries,
-                ),
-                b"stsz" => (count(b, 8, 4), self.max_sequence_frames),
-                b"stss" | b"stsc" => (count(b, 4, 4), self.max_sequence_frames),
-                b"stts" | b"ctts" if self.max_sequence_frames != 0 => {
-                    let entries = count(b, 4, 4);
-                    if entries > u64::from(self.max_sequence_frames) {
-                        return Err(EXCEEDED);
-                    }
-                    let mut samples = 0;
-                    for run in b
-                        .get(8..)
-                        .unwrap_or_default()
-                        .chunks_exact(8)
-                        .take(entries as usize)
-                    {
-                        samples += count(run, 0, 4);
-                        if samples > u64::from(self.max_sequence_frames) {
-                            return Err(EXCEEDED);
-                        }
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            if exceeds(n, limit) {
-                return Err(EXCEEDED);
-            }
-        }
-        Ok(())
-    }
 }
 
 /// A decode temporarily charges its working set. Only the image planes
@@ -621,6 +526,44 @@ impl Limits {
             .ok_or(EXCEEDED)
     }
 
+    fn av1_exceeds(&self, item: &heif_core::PrimaryItem<'_>) -> bool {
+        if &item.kind != b"av01" || item.av1_operating_point.unwrap_or_default() != 0 {
+            // A selected lower spatial layer can have a much smaller ispe.
+            // The AV1 decoder separately bounds the selected output surface.
+            return false;
+        }
+        let Some(obus) = item.av1_config.and_then(|c| c.get(4..)) else {
+            return false;
+        };
+        let upper = if self.max_image_size_pixels == 0 {
+            u64::MAX
+        } else {
+            self.max_image_size_pixels
+        };
+        let cap = heif_core::coded_pixel_limit((item.width, item.height), 128, upper);
+        heif_core::av1::coded_pixels(obus, &item.data).is_ok_and(|area| area > cap)
+    }
+
+    // libheif checks coded dimensions before testing whether all spatial
+    // layers were supplied. Preserve this error priority without rescanning
+    // successful decodes or changing the native Rust API's diagnostics.
+    pub(super) fn decode_failure(
+        &self,
+        failure: crate::Failure,
+        info: &Info,
+        data: &[u8],
+    ) -> crate::Failure {
+        if matches!(failure, crate::Failure::UnsupportedFeature)
+            && info.coded
+            && ImageIndex::parse(data)
+                .and_then(|index| index.resolve(info.id))
+                .is_ok_and(|item| self.av1_exceeds(&item))
+        {
+            return crate::Failure::Limit;
+        }
+        failure
+    }
+
     // Check the selected item, its auxiliary alpha and all derived inputs,
     // excluding unrelated top-level images. Count repeated tile IDs once.
     fn coded_inputs(&self, data: &[u8], info: &Info) -> Result<u64, Error> {
@@ -661,7 +604,7 @@ impl Limits {
             {
                 let item = index.resolve(id).map_err(crate::Failure::from)?;
                 let area = u64::from(item.width) * u64::from(item.height);
-                if exceeds(area, self.max_image_size_pixels) {
+                if exceeds(area, self.max_image_size_pixels) || self.av1_exceeds(&item) {
                     return Err(EXCEEDED);
                 }
                 if &item.kind == b"hvc1" {
@@ -732,6 +675,48 @@ mod tests {
 
     fn box_bytes(kind: &[u8; 4], bytes: &[u8]) -> Vec<u8> {
         [&(bytes.len() as u32 + 8).to_be_bytes()[..], kind, bytes].concat()
+    }
+
+    #[test]
+    fn presentation_tables_share_a_budget_across_tracks() {
+        let table = box_bytes(b"stsz", b"\0\0\0\0\0\0\0\x07\0\0\0\x03");
+        let track = box_bytes(b"trak", &box_bytes(b"stbl", &table));
+        let movie = box_bytes(b"moov", &[&track[..], &track].concat());
+        let mut account = Budget::default();
+        account.limits.get_mut().max_memory_block_size = 144;
+        account.limits.get_mut().max_total_memory = 384;
+        let budget = Arc::new(account);
+        let hold = budget.check_input(&movie).ok().unwrap();
+        assert_eq!(budget.live.load(Ordering::Relaxed), 384);
+        assert!(budget.check_input(&movie).is_err());
+        assert_eq!(budget.live.load(Ordering::Relaxed), 384);
+        drop(hold);
+        assert_eq!(budget.live.load(Ordering::Relaxed), 0);
+        assert!(budget.check_input(&movie).is_ok());
+    }
+
+    #[test]
+    fn sequence_aux_counts_and_description_properties() {
+        let limits = Limits {
+            max_sequence_frames: 2,
+            max_components: 2,
+            ..Limits::default()
+        };
+        for (kind, payload) in [
+            (b"saiz", &b"\0\0\0\x01stai\0\0\0\0\x09\0\0\0\x03"[..]),
+            (b"saio", b"\0\0\0\0\0\0\0\x03"),
+            (b"sdtp", b"\0\0\0\0abc"),
+        ] {
+            let err = limits
+                .containers(&box_bytes(kind, payload), *b"stbl", 1)
+                .unwrap_err();
+            assert_eq!((err.code, err.subcode), (6, 1000));
+        }
+        let property = box_bytes(b"cmpd", b"\0\0\0\x03\0\x04\0\x05\0\x06");
+        let entry = box_bytes(b"uncv", &[&[0; 78][..], &property].concat());
+        let stsd = box_bytes(b"stsd", &[&b"\0\0\0\0\0\0\0\x01"[..], &entry].concat());
+        let err = limits.containers(&stsd, *b"stbl", 1).unwrap_err();
+        assert_eq!((err.code, err.subcode), (2, 1000));
     }
 
     #[test]

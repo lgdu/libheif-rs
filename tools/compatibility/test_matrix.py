@@ -90,7 +90,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r["kind"] for r in excluded), {"extension": 17, "experimental": 4})
         self.assertEqual({r["name"] for r in excluded}, api.keys() - original.keys())
         self.assertEqual(set(rust), {k for k, row in api.items() if row.implementation != "未实现"})
-        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 97, "部分实现": 369})
+        self.assertEqual(Counter(api[k].implementation for k in rust), {"已实现": 134, "部分实现": 332})
         for k, row in rust.items():
             self.assertEqual(row["reference_signature"], original[k]["signature"])
             for field in ("elf_type", "binding", "visibility", "object_bytes"):
@@ -104,6 +104,23 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(api[name].implementation, "部分实现")
             self.assertEqual(api[name].verification, "局部验证")
 
+    def test_p134_scope_and_evidence(self):
+        rows = self.c_results("review")
+        self.assertEqual(len(rows), 369)
+        self.assertEqual(len({r["符号"] for r in rows}), 369)
+        self.assertEqual(Counter(r["验证状态"] for r in rows), {"已验证": 37, "局部验证": 332})
+        api = {r.name: r for r in self.tables["api"]}
+        for r in rows:
+            entry = api[r["符号"]]
+            self.assertEqual(entry.verification, r["验证状态"])
+            self.assertEqual(entry.implementation, r["实现状态"])
+            self.assertTrue(r["原版实现"] and r["Rust实现"] and r["客户端动态引用"])
+            self.assertIn(r["P13.4复核范围与边界"], entry.gap)
+            if entry.verification == "已验证":
+                self.assertIn("p134-", r["客户端动态引用"])
+        self.assertEqual(api["heif_track_decode_next_image"].verification, "局部验证")
+        self.assertEqual(api["heif_sequence_encoding_options_copy"].verification, "已验证")
+
     def test_p12_catalog_and_cpp_reads(self):
         rows = self.c_results("catalog")
         self.assertEqual(Counter(r["set"] for r in rows), {"HEIC": 106, "AVIF": 251})
@@ -111,9 +128,9 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(len(set(keys)), 357)
         self.assertEqual(keys, [(r["set"], r["source"], r["path"]) for r in self.c_results("read")])
         self.assertEqual(Counter(r["result"] for r in rows),
-                         {"exact": 350, "same-rejection": 4, "different-rejection": 2, "only-rust": 1})
+                         {"exact": 350, "same-rejection": 5, "different-rejection": 1, "only-rust": 1})
         self.assertEqual({Path(r["path"]).name for r in rows if r["differences"]},
-                         {"broken-truncated.heic", "truncated_elementary_stream.avif", "quebec_3layer_op2.avif"})
+                         {"broken-truncated.heic", "quebec_3layer_op2.avif"})
         both = [r for r in rows if r["original_read"] == r["rust_read"] == "0/0"]
         self.assertEqual(len(both), 353)
         for r in rows:
@@ -474,7 +491,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(r["original_matches_memory"], "1")
             truncated = r["path"] == "broken-truncated.heic"
             self.assertEqual(r["rust_matches_memory"], "0" if truncated else "1")
-            if r["result"] == "both-rejected" and not r["path"].endswith("truncated_elementary_stream.avif"):
+            if r["result"] == "both-rejected":
                 self.assertEqual(r["original"], r["rust"])
             self.assertEqual(r["original_warnings"], r["rust_warnings"])
         self.assertEqual(Counter(r["rust_warnings"] for r in rows), {"": 353, "2/152": 4})
@@ -1101,9 +1118,9 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(groups["蒙版"].implementation, "部分实现")
         apis = [r for r in self.tables["api"] if r.group == "regions"]
         self.assertEqual(len(apis), 36)
+        self.assertEqual(Counter(r.implementation for r in apis), {"已实现": 14, "部分实现": 22})
         for r in apis:
             self.assertIn("docs/regions.csv", r.evidence.split())
-            self.assertEqual(r.implementation, "部分实现")
             self.assertIn("benchmarks/c-api/annotations.c", r.evidence.split())
         cases = [r for r in self.tables["test-cases"] if r.group == "region"]
         self.assertEqual(len(cases), 9)
@@ -1741,7 +1758,8 @@ class MatrixTests(unittest.TestCase):
                      "heif_track_get_timescale", "heif_raw_sequence_sample_get_data",
                      "heif_track_get_number_of_repetitions", "heif_track_has_alpha_channel",
                      "heif_track_get_auxiliary_info_type", "heif_track_get_references_from_track"):
-            self.assertEqual(api[name].implementation, "部分实现")
+            state = "已实现" if name in {"heif_image_get_duration", "heif_raw_sequence_sample_get_data"} else "部分实现"
+            self.assertEqual(api[name].implementation, state)
             self.assertIn("docs/c-sequences.csv", api[name].evidence.split())
             self.assertIn("docs/avif-sequence.csv", api[name].evidence.split())
         cases = {r.origin:r for r in self.tables["test-cases"]}
@@ -2472,7 +2490,8 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_context_add_visual_sequence_track", "heif_image_set_duration",
                      "heif_track_encode_sequence_image", "heif_track_encode_end_of_sequence"):
-            self.assertEqual(api[name].implementation, "部分实现")
+            state = "已实现" if name == "heif_image_set_duration" else "部分实现"
+            self.assertEqual(api[name].implementation, state)
             self.assertIn("docs/c-sequences.csv", api[name].evidence.split())
             self.assertIn("docs/sequence-encode.csv", api[name].evidence.split())
         options = {r.name: r for r in self.tables["config"] if r.group == "heif_sequence_encoding_options"}
@@ -3131,7 +3150,8 @@ class MatrixTests(unittest.TestCase):
         api = {r.name: r for r in self.tables["api"]}
         for name in ("heif_track_decode_next_image", "heif_track_get_timescale",
                      "heif_image_get_duration", "heif_track_get_next_raw_sequence_sample"):
-            self.assertEqual(api[name].implementation, "部分实现")
+            state = "已实现" if name == "heif_image_get_duration" else "部分实现"
+            self.assertEqual(api[name].implementation, state)
             self.assertIn("docs/c-sequences.csv", api[name].evidence.split())
             self.assertIn("docs/heic-sequence.csv", api[name].evidence.split())
             self.assertIn("docs/heic-seek.csv", api[name].evidence.split())

@@ -45,23 +45,50 @@ impl<'a> SequenceTrack<'a> {
     /// Repetition count exposed by the libheif 1.23 C API. Zero signals a
     /// fallback to the media timeline for an unrecognised edit list.
     pub fn libheif_repetitions(&self, movie_scale: u32, movie_duration: u64) -> Result<u32> {
+        Ok(self
+            .libheif_passes(movie_scale, movie_duration)?
+            .unwrap_or(0))
+    }
+
+    /// libheif 1.23 only interprets a single, full-media repeating entry
+    /// with matching clocks. Other structurally valid lists play the media
+    /// once (None). A recognized repeat may have zero *complete* passes.
+    /// Rates do not participate in the C API's recognition rule.
+    pub fn libheif_passes(&self, movie_scale: u32, movie_duration: u64) -> Result<Option<u32>> {
         let Some(edts) = optional(self.trak, b"edts")? else {
-            return Ok(1);
+            return Ok(Some(1));
         };
-        let (edits, pass, repeat) = super::edits::read_list(edts, 0, self.duration)?;
+        let Some(elst) = optional(edts, b"elst")? else {
+            return Ok(Some(1));
+        };
+        let mut r = Reader(elst);
+        let (version, repeat) = r.full(1, 1)?;
+        let count = r.uint(4)?;
+        if count > 1024 {
+            return Err(Error::Limit);
+        }
+        if r.0.len() != count * if version == 1 { 20 } else { 12 } {
+            return Err(Error::Invalid("edit count"));
+        }
         if movie_scale != self.timescale
-            || edits.len() != 1
-            || edits[0].media_time != Some(0)
+            || count != 1
             || repeat == 0
-            || pass == 0
-            || pass != self.duration
+            || super::ticks(&mut r, version)? != self.duration
+            || super::ticks(&mut r, version)? != 0
         {
-            return Ok(0);
+            return Ok(None);
+        }
+        if self.duration == 0 {
+            return Err(Error::Invalid("zero repeat duration"));
         }
         if movie_duration == u64::MAX {
-            return Ok(u32::MAX);
+            return Ok(Some(u32::MAX));
         }
-        Ok((movie_duration / pass).try_into().unwrap_or(u32::MAX))
+        Ok(Some(
+            (movie_duration / self.duration)
+                .try_into()
+                .unwrap_or(u32::MAX),
+        ))
     }
 
     pub fn references(&self) -> &[SequenceReference] {

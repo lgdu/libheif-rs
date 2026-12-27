@@ -353,16 +353,16 @@ fn packets(
 ) -> Result<Vec<Arc<Item>>, Error> {
     let mut items = Vec::new();
     let transforms = orientation(options)?;
-    if let Some(session) = &encoder.session {
-        let mut properties = display(image, options, profile);
-        properties.extend(transforms);
-        return Ok(vec![Arc::new(Item {
-            id,
-            packet: session.encode(image)?,
-            properties,
-            alpha: None,
-        })]);
-    }
+    // The plugin negotiates a layout with each image, after its parameters
+    // have been applied. Keep validation, conversion and alpha muxing shared.
+    let mut negotiated;
+    let encoder = if let Some(session) = &encoder.session {
+        negotiated = encoder.clone();
+        negotiated.chroma = session.input_chroma(image)?;
+        &negotiated
+    } else {
+        encoder
+    };
     let (mut color, alpha) =
         pixels::prepare(image, encoder, options, profile.or(image.profiles.nclx))?;
     // With no colour profile, a monochrome plane passes through
@@ -378,13 +378,24 @@ fn packets(
     }
     let mut properties = display(image, options, profile);
     properties.extend_from_slice(&transforms);
-    let packet = codec::encode(
-        encoder,
-        &color,
-        false,
-        image.profiles.display.pasp,
-        untagged_mono,
-    )?;
+    let encode = |plane, alpha| {
+        if let Some(session) = &encoder.session {
+            session.encode(plane, alpha, image, profile.is_some())
+        } else {
+            codec::encode(
+                encoder,
+                &plane,
+                alpha,
+                if alpha {
+                    None
+                } else {
+                    image.profiles.display.pasp
+                },
+                !alpha && untagged_mono,
+            )
+        }
+    };
+    let packet = encode(color, false)?;
     items.push(Arc::new(Item {
         id,
         packet,
@@ -392,7 +403,7 @@ fn packets(
         alpha: None,
     }));
     if let Some(a) = alpha {
-        let packet = codec::encode(encoder, &a, true, None, false)?;
+        let packet = encode(a, true)?;
         items.push(Arc::new(Item {
             id: id + 1,
             packet,

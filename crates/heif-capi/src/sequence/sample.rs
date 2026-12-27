@@ -283,10 +283,12 @@ pub(super) unsafe extern "C" fn heif_sequence_encoding_options_copy(
     // SAFETY: only the common version of both C structures is addressable.
     unsafe {
         let n = (*src).version.min((*dst).version);
-        if n >= 1 {
-            (*dst).profile = (*src).profile;
-            (*dst).conversion = (*src).conversion;
+        // The upstream switch has no default for two unknown versions.
+        if !(1..=3).contains(&n) {
+            return;
         }
+        (*dst).profile = (*src).profile;
+        (*dst).conversion = (*src).conversion;
         if n >= 2 {
             (*dst).gop = (*src).gop;
             (*dst).min = (*src).min;

@@ -105,7 +105,7 @@ HEIC,imazen,testdata/features/thumb.heic,5752adf1b68ea3878f413a8a0fe34ad84ac4477
 HEIC,imazen,testdata/features/xmp.heic,d1ee2fac04aa7d2665300088397c3fe11576df947c59b711cb7a61bfa507cc72,exact,0/0,0/0,1+1,8x8,1,2201713c389e390d,3,17a6a2ab066ddee5
 HEIC,imazen,testdata/features/yuv422.heic,88758b6e9143c99592fb86f27860ad2c789e9b97c122c80eb4ffb7b141d88125,exact,0/0,0/0,1+1,8x8,2,9c6d97dfc41c32a4,3,e6c4fb5ae7ab731f
 HEIC,imazen,testdata/features/yuv422_10bit.heic,53792f49d1717c8818a44cd4158e63a4434657c9f6e1249923ec7198a7200fce,exact,0/0,0/0,1+1,8x8,2,f7e56566a08ab325,3,d540b105de4c0369
-AVIF,av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,831a1ca95606085d28fe226d953f3ec2d59cdbe1ae83a7da682a960f0a189355,both-rejected,6/1000,4/0,,,,,,
+AVIF,av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,831a1ca95606085d28fe226d953f3ec2d59cdbe1ae83a7da682a960f0a189355,both-rejected,6/1000,6/1000,,,,,,
 AVIF,av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/free_property.avif,6637b906aecc85228b61b6da3899370fdd46abe44cb91cc752ec2b7fbd9dc698,exact,0/0,0/0,1+1,8x8,1,f78ce45ebc4c4b3a,3,fdc5a76dcb363e5b
 AVIF,av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/unknown_nonessential_property.avif,5de42614c3142e1be4a14c0856d6db6e26cdf216f832398ea47167479e3ed8e7,exact,0/0,0/0,1+1,8x8,1,f78ce45ebc4c4b3a,3,fdc5a76dcb363e5b
 AVIF,av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_a1lx.avif,62edad3dffbdd094d91c729cf3c599efe60a15274d283a8604affb0e3b6abcc4,exact,0/0,0/0,1+1,8x8,1,95426ac199696e3c,3,b041264b37b4113a

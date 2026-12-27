@@ -172,6 +172,9 @@ extern "C" fn heif_region_get_point(
     y: Option<&mut i32>,
 ) -> Error {
     guarded(|| {
+        if x.is_none() || y.is_none() {
+            return Err(NULL);
+        }
         let Region::Point((a, b)) = s.ok_or(NULL)?.region else {
             return Err(BAD);
         };
@@ -189,6 +192,9 @@ extern "C" fn heif_region_get_point_transformed(
 ) -> Error {
     guarded(|| {
         let s = s.ok_or(NULL)?;
+        if x.is_none() || y.is_none() {
+            return Err(NULL);
+        }
         let Region::Point(p) = s.region else {
             return Err(BAD);
         };
@@ -290,9 +296,15 @@ macro_rules! path {
             i: Option<&Item>,
             points: *const i32,
             n: i32,
-            out: Out<'_>,
+            mut out: Out<'_>,
         ) -> Error {
             guarded(|| {
+                if let Some(o) = out.as_deref_mut() {
+                    *o = ptr::null_mut();
+                }
+                if n > 0 && points.is_null() {
+                    return Err(NULL);
+                }
                 if !($min..=1_000_000).contains(&n) {
                     return Err(BAD);
                 }
@@ -306,17 +318,17 @@ macro_rules! path {
             })
         }
         get!($count, Shape, i32, 0, |s| match &s.region {
-            Region::$kind(v) => v.len() as i32,
+            Region::Polygon(v) | Region::Polyline(v) => v.len() as i32,
             _ => 0,
         });
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $read(s: Option<&Shape>, out: *mut i32) -> Error {
             guarded(|| {
-                let Region::$kind(v) = &s.ok_or(NULL)?.region else {
+                let (Region::Polygon(v) | Region::Polyline(v)) = &s.ok_or(NULL)?.region else {
                     return Err(BAD);
                 };
                 if out.is_null() {
-                    return Err(NULL);
+                    return Err(BAD);
                 }
                 for (i, &(a, b)) in v.iter().enumerate() {
                     // SAFETY: caller reserves two coordinates per queried point.
@@ -329,11 +341,11 @@ macro_rules! path {
         unsafe extern "C" fn $tr(s: Option<&Shape>, id: u32, out: *mut f64) -> Error {
             guarded(|| {
                 let s = s.ok_or(NULL)?;
-                let Region::$kind(v) = &s.region else {
+                let (Region::Polygon(v) | Region::Polyline(v)) = &s.region else {
                     return Err(BAD);
                 };
                 if out.is_null() {
-                    return Err(NULL);
+                    return Err(BAD);
                 }
                 let t = s.transform(id)?;
                 for (i, &p) in v.iter().enumerate() {
@@ -395,6 +407,9 @@ extern "C" fn heif_region_get_referenced_mask_ID(
     id: Option<&mut u32>,
 ) -> Error {
     guarded(|| {
+        if x.is_none() || y.is_none() || w.is_none() || h.is_none() || id.is_none() {
+            return Err(NULL);
+        }
         let Region::ReferencedMask {
             origin: (a, b),
             size: (c, d),
@@ -420,11 +435,21 @@ unsafe extern "C" fn heif_region_item_add_region_inline_mask_data(
     h: u32,
     data: *const u8,
     n: usize,
-    out: Out<'_>,
+    mut out: Out<'_>,
 ) -> Error {
     guarded(|| {
+        if let Some(o) = out.as_deref_mut() {
+            *o = ptr::null_mut();
+        }
+        if data.is_null() {
+            return Err(NULL);
+        }
         if n == 0 || n as u64 != (u64::from(w) * u64::from(h)).div_ceil(8) {
-            return Err(BAD);
+            return Err(crate::error(
+                2,
+                136,
+                c"Invalid inline mask geometry or length",
+            ));
         }
         // SAFETY: n bytes of packed mask data are supplied for the call.
         let data = unsafe { array(data, n)? };
@@ -450,7 +475,11 @@ extern "C" fn heif_region_item_add_region_inline_mask(
     out: Out<'_>,
 ) -> Error {
     guarded(|| {
-        let (p, stride, bits, width, height) = img.ok_or(NULL)?.plane(0).ok_or(BAD)?;
+        let (p, stride, bits, width, height) = img.ok_or(NULL)?.plane(0).ok_or(crate::error(
+            5,
+            2002,
+            c"Inline mask image must have a Y channel",
+        ))?;
         let len = width as usize * if bits > 8 { 2 } else { 1 };
         let bytes = p
             .chunks_exact(stride)
@@ -490,6 +519,9 @@ unsafe extern "C" fn heif_region_get_inline_mask_data(
     out: *mut u8,
 ) -> Error {
     guarded(|| {
+        if x.is_none() || y.is_none() || w.is_none() || h.is_none() || out.is_null() {
+            return Err(NULL);
+        }
         let Region::InlineMask {
             origin: (a, b),
             size: (c, d),
@@ -522,7 +554,12 @@ extern "C" fn heif_region_get_mask_image(
         let s = s.ok_or(NULL)?;
         let (origin, size) = match s.region {
             Region::InlineMask { origin, size, .. }
-            | Region::ReferencedMask { origin, size, .. } => (origin, size),
+            | Region::ReferencedMask { origin, size, .. } => {
+                if x.is_none() || y.is_none() || w.is_none() || h.is_none() || out.is_none() {
+                    return Err(NULL);
+                }
+                (origin, size)
+            }
             _ => return Err(BAD),
         };
         put(x, origin.0);
@@ -531,8 +568,13 @@ extern "C" fn heif_region_get_mask_image(
         put(h, size.1);
         if let Some(out) = out {
             *out = ptr::null_mut();
-            let mask = heif_sequence::decode_region_mask(&s.data, &s.region)
-                .map_err(|_| Failure::Decode)?;
+            // Inline bits are self-contained even before the container is serialized.
+            let mask = if matches!(s.region, Region::InlineMask { .. }) {
+                s.region.expand_inline_mask().map_err(Failure::from)?
+            } else {
+                heif_sequence::decode_region_mask(&s.data, &s.region)
+                    .map_err(|_| Failure::Decode)?
+            };
             let plane = crate::decode::Plane {
                 channel: 0,
                 width: mask.width,

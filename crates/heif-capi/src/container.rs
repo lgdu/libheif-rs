@@ -145,10 +145,9 @@ extern "C" fn heif_context_add_compatible_brand(ctx: Option<&Context>, brand: u3
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_set_unif(ctx: Option<&Context>, flag: i32) {
-    // The still writer already uses one namespace: the generated altr
-    // group sits immediately after the final item. Tracks are not authored.
     if let Some(ctx) = ctx {
         ctx.settings.lock().unified = flag != 0;
+        ctx.settings.movie().unified = flag != 0;
     }
 }
 

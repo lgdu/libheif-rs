@@ -105,7 +105,7 @@ HEIC,imazen,testdata/features/thumb.heic,exact,ok,ok,1,1,,,89aead1b4c5f4aa4e8cc2
 HEIC,imazen,testdata/features/xmp.heic,exact,ok,ok,1,1,,,89aead1b4c5f4aa4e8cc2eb256fa35e637cc229db25c68d9bbec8c3605e76093,89aead1b4c5f4aa4e8cc2eb256fa35e637cc229db25c68d9bbec8c3605e76093
 HEIC,imazen,testdata/features/yuv422.heic,exact,ok,ok,1,1,,,93d3c3bb3ca32035e1f33e91533ca3a97ba0a8a1f4123810cdcfe1a7364971cc,93d3c3bb3ca32035e1f33e91533ca3a97ba0a8a1f4123810cdcfe1a7364971cc
 HEIC,imazen,testdata/features/yuv422_10bit.heic,exact,ok,ok,1,1,,,162f541b25da077e4fb5dba0a00f730baa403c93a2944edcffb13bdd24c79910,162f541b25da077e4fb5dba0a00f730baa403c93a2944edcffb13bdd24c79910
-AVIF,av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,both-rejected,decode/6/1000,decode/4/0,1,1,,,,
+AVIF,av1-avif,testFiles/Apple/edge_case_testing/non_compliant/truncated_elementary_stream.avif,both-rejected,decode/6/1000,decode/6/1000,1,1,,,,
 AVIF,av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/free_property.avif,exact,ok,ok,1,1,,,3255c0af709d7ab45af877da9e50f03bd94eca0e22c1017964cf49d3c993fc92,3255c0af709d7ab45af877da9e50f03bd94eca0e22c1017964cf49d3c993fc92
 AVIF,av1-avif,testFiles/Apple/edge_case_testing/unknown_properties/unknown_nonessential_property.avif,exact,ok,ok,1,1,,,3255c0af709d7ab45af877da9e50f03bd94eca0e22c1017964cf49d3c993fc92,3255c0af709d7ab45af877da9e50f03bd94eca0e22c1017964cf49d3c993fc92
 AVIF,av1-avif,testFiles/Apple/multilayer_examples/animals_00_multilayer_a1lx.avif,exact,ok,ok,1,1,,,978bca164f22f5bf6ef45904acf94a8421a4a8a8f8dad431eae219bee84738de,978bca164f22f5bf6ef45904acf94a8421a4a8a8f8dad431eae219bee84738de

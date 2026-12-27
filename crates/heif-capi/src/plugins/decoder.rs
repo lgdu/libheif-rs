@@ -223,9 +223,50 @@ impl Selected {
         space: i32,
         chroma: i32,
     ) -> Result<Image, Error> {
-        let item = ImageIndex::parse(h.bytes())
-            .and_then(|i| i.resolve(h.info.id))
-            .map_err(Failure::from)?;
+        let index = ImageIndex::parse(h.bytes()).map_err(Failure::from)?;
+        let result = self.decode_one(h, o, &index)?;
+        let mask = if h.info.alpha {
+            let id = index
+                .alpha_image_id(h.info.id)
+                .map_err(Failure::from)?
+                .ok_or(BAD)?;
+            let child = h.related(id)?;
+            if child.info.decoder() != h.info.decoder() || !child.info.coded || child.info.alpha {
+                return Err(UNSUPPORTED);
+            }
+            child.limits().check_area(&child.info)?;
+            let mask = self.decode_one(&child, o, &index)?;
+            if (mask.width, mask.height) != (result.width, result.height) {
+                return Err(Failure::Invalid.into());
+            }
+            Some(mask)
+        } else {
+            None
+        };
+        if mask.is_none()
+            && !o.convert_hdr_to_8bit
+            && o.profile.is_none()
+            && [99, result.colorspace].contains(&space)
+            && [99, result.chroma].contains(&chroma)
+        {
+            // A matching request can bypass the renderer, but malformed
+            // planes must not become valid just because no conversion ran.
+            if matches!(result.colorspace, 0 | 2) {
+                borrow_rows(&result, false)?;
+            }
+            return Ok(result);
+        }
+        render(&result, mask.as_ref(), h, o, space, chroma)
+    }
+    // Each auxiliary item has its own elementary stream. Never share decoder
+    // state or flush output between the colour and alpha packets.
+    fn decode_one(
+        &self,
+        h: &Handle,
+        o: &crate::options::Settings,
+        index: &ImageIndex<'_>,
+    ) -> Result<Image, Error> {
+        let item = index.resolve(h.info.id).map_err(Failure::from)?;
         let mut packet = vec![];
         if self.format == 1 {
             let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
@@ -252,6 +293,23 @@ impl Selected {
         // SAFETY: the selected module pins all callbacks and the version gates
         // each extension. Packet, options and limits outlive the decoder.
         unsafe {
+            // AOM and other plugins may store their last diagnostic in the
+            // decoder state. Intern it while that state is still alive so
+            // freeing the decoder never invalidates a returned heif_error.
+            let check = |mut status: Error| {
+                if status.code != 0 {
+                    let fallback = c"Decoder plugin error".as_ptr();
+                    status.message = if status.message.is_null() {
+                        fallback
+                    } else {
+                        // The callback returns a terminated message valid
+                        // through the next plugin call.
+                        let saved = h.string(CStr::from_ptr(status.message).to_bytes());
+                        if saved.is_null() { fallback } else { saved }
+                    };
+                }
+                super::check(status)
+            };
             let p = self.module.raw;
             let v = &*p.cast::<V1>();
             let free = v.free.ok_or(UNSUPPORTED)?;
@@ -298,11 +356,13 @@ impl Selected {
                 return Err(error(7, 0, c"Decoder returned no picture"));
             }
             let result = *Box::from_raw(img);
-            if (result.width, result.height) != (h.info.width, h.info.height) {
+            let expected = if o.ignore_transformations {
+                (h.info.ispe_width, h.info.ispe_height)
+            } else {
+                (h.info.width, h.info.height)
+            };
+            if (result.width, result.height) != expected {
                 return Err(Failure::Invalid.into());
-            }
-            if ![99, result.colorspace].contains(&space) || ![99, result.chroma].contains(&chroma) {
-                return render(&result, h, o, space, chroma);
             }
             Ok(result)
         }
@@ -320,22 +380,17 @@ impl heif_pixels::Planes for Rows<'_> {
     }
 }
 
-fn render(
-    img: &Image,
-    h: &Handle,
-    options: &crate::options::Settings,
-    space: i32,
-    chroma: i32,
-) -> Result<Image, Error> {
+fn borrow_rows(img: &Image, mask: bool) -> Result<(Rows<'_>, heif_pixels::Format), Error> {
     use crate::decode::output;
-    if !matches!((img.colorspace, img.chroma), (0, 1..=3) | (2, 0)) || h.info.alpha {
+    if !matches!((img.colorspace, img.chroma), (0, 1..=3) | (2, 0)) {
         return Err(UNSUPPORTED);
     }
+    let chroma = if mask { 0 } else { img.chroma };
     let depth = img.plane(0).ok_or(BAD)?.2;
-    let fmt = output::format(img.chroma, u8::try_from(depth).map_err(|_| BAD)?)?;
+    let fmt = output::format(chroma, u8::try_from(depth).map_err(|_| BAD)?)?;
     heif_pixels::PlanarInfo::required_bytes(img.width, img.height, fmt).ok_or(BAD)?;
     let mut rows = Rows([(&[], 0, 0); 3]);
-    let n = if img.chroma == 0 { 1 } else { 3 };
+    let n = if chroma == 0 { 1 } else { 3 };
     for (i, slot) in rows.0.iter_mut().enumerate().take(n) {
         let (bytes, stride, bits, w, h) = img.plane(i as i32).ok_or(BAD)?;
         let (dx, dy) = if i == 0 {
@@ -362,13 +417,34 @@ fn render(
         }
         *slot = (bytes, stride, visible);
     }
+    Ok((rows, fmt))
+}
+fn render(
+    img: &Image,
+    mask: Option<&Image>,
+    h: &Handle,
+    options: &crate::options::Settings,
+    space: i32,
+    chroma: i32,
+) -> Result<Image, Error> {
+    use crate::{decode::output, image::background};
+    let (rows, fmt) = borrow_rows(img, false)?;
+    let alpha = mask.map(|m| borrow_rows(m, true)).transpose()?;
+    let mask = alpha.as_ref().map(|(rows, fmt)| {
+        heif_pixels::PlaneView::new(rows, img.width, img.height, heif_pixels::ENCODE_COLOR, *fmt)
+    });
     let color = h
         .info
         .profile
         .or(img.profiles.nclx)
         .unwrap_or(heif_pixels::ENCODE_COLOR);
     let view = heif_pixels::PlaneView::new(&rows, img.width, img.height, color, fmt);
-    let out = output::render(view, None, false, space, chroma, options, false)?;
+    let prem = h.info.premultiplied;
+    let out = if let Some(bg) = background::requested(options, space, chroma)? {
+        background::render(view, mask, prem, chroma, bg, options)?
+    } else {
+        output::render(view, mask, prem, space, chroma, options, false)?
+    };
     Ok(Image::new(out)?)
 }
 

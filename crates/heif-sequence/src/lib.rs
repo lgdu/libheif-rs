@@ -319,8 +319,8 @@ impl<'a> SequenceDecoder<'a> {
     /// Decode the complete unedited media timeline once, including any
     /// associated auxiliary images, in composition order.
     pub fn media_once(file: &'a [u8], id: u32, threads: u32) -> Result<Self> {
-        let track = MixedTrack::parse_track(file, id)
-            .and_then(MixedTrack::without_edits)
+        let track = heif_core::SequenceMovie::parse(file)
+            .and_then(|movie| movie.media_track(id))
             .map_err(DecodeError::Container)?;
         Self::open(track, threads, 1, DecoderBackends::default())
     }

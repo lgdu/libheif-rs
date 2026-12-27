@@ -1,0 +1,370 @@
+条目	验证状态	复核结论
+heif_image_handle_has_depth_image	局部验证	核对深度关联和常用表示，多视角深度、重复关联与损坏标定待验。
+heif_image_handle_get_number_of_depth_images	局部验证	核对深度关联和常用表示，多视角深度、重复关联与损坏标定待验。
+heif_image_handle_get_list_of_depth_image_IDs	局部验证	核对深度关联和常用表示，多视角深度、重复关联与损坏标定待验。
+heif_image_handle_get_depth_image_handle	局部验证	核对深度关联和常用表示，多视角深度、重复关联与损坏标定待验。
+heif_image_handle_get_depth_image_representation_info	局部验证	核对深度关联和常用表示，多视角深度、重复关联与损坏标定待验。
+heif_image_handle_get_number_of_thumbnails	局部验证	覆盖缩略图枚举、写入与读取，多级引用和缩放边界待验。
+heif_image_handle_get_list_of_thumbnail_IDs	局部验证	覆盖缩略图枚举、写入与读取，多级引用和缩放边界待验。
+heif_image_handle_get_thumbnail	局部验证	覆盖缩略图枚举、写入与读取，多级引用和缩放边界待验。
+heif_context_encode_thumbnail	局部验证	覆盖缩略图枚举、写入与读取，多级引用和缩放边界待验。
+heif_context_assign_thumbnail	局部验证	覆盖缩略图枚举、写入与读取，多级引用和缩放边界待验。
+heif_image_handle_get_number_of_auxiliary_images	局部验证	核对常见辅助类型与过滤，未知 URN、多层关系及循环错误待验。
+heif_image_handle_get_list_of_auxiliary_image_IDs	局部验证	核对常见辅助类型与过滤，未知 URN、多层关系及循环错误待验。
+heif_image_handle_get_auxiliary_type	局部验证	核对常见辅助类型与过滤，未知 URN、多层关系及循环错误待验。
+heif_image_handle_get_auxiliary_image_handle	局部验证	核对常见辅助类型与过滤，未知 URN、多层关系及循环错误待验。
+heif_image_handle_get_color_profile_type	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_handle_get_raw_color_profile_size	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_handle_get_raw_color_profile	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_handle_get_nclx_color_profile	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_get_color_profile_type	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_get_raw_color_profile_size	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_get_raw_color_profile	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_get_nclx_color_profile	局部验证	核对 ICC 或 NCLX 读取，多配置共存、派生图覆盖与转换后继承待验。
+heif_image_has_content_light_level	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_has_content_light_level	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_get_content_light_level	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_get_content_light_level	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_set_content_light_level	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_has_mastering_display_colour_volume	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_has_mastering_display_colour_volume	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_get_mastering_display_colour_volume	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_get_mastering_display_colour_volume	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_set_mastering_display_colour_volume	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_has_ambient_viewing_environment	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_has_ambient_viewing_environment	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_get_ambient_viewing_environment	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_get_ambient_viewing_environment	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_set_ambient_viewing_environment	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_has_nominal_diffuse_white_luminance	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_get_nominal_diffuse_white_luminance	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_has_nominal_diffuse_white_luminance	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_get_nominal_diffuse_white_luminance	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_handle_set_nominal_diffuse_white_luminance	局部验证	核对静态 HDR 属性，重复属性、空输出及跨派生链传播待验。
+heif_image_get_number_of_used_components	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_used_component_ids	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_channel	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_width	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_height	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_bits_per_pixel	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_type	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_datatype	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_handle_get_number_of_components	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_handle_get_used_component_ids	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_handle_get_component_type	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_handle_get_component_bits_per_pixel	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_handle_get_component_datatype	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_add_component	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_readonly	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component	局部验证	核对组件索引、类型与常规分量边界，多重自定义通道及别名待验。
+heif_image_get_component_uint16_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_uint16	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_uint32_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_uint32	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_uint64_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_uint64	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int8_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int8	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int16_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int16	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int32_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int32	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int64_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_int64	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_float32_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_float32	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_float64_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_float64	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_complex32_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_complex32	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_complex64_readonly	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_get_component_complex64	局部验证	逐类型核对平面读写和元素行距，错类型、超大行距与异构分量组合待验。
+heif_image_set_gimi_component_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_context_read_from_file	局部验证	覆盖表项预算、未压缩分量和图案上限及拒读码，流式预读和跨盒累计内存仍有差异。
+heif_context_read_from_memory	局部验证	覆盖表项预算、未压缩分量和图案上限及拒读码，流式预读和跨盒累计内存仍有差异。
+heif_context_read_from_memory_without_copy	局部验证	覆盖表项预算、未压缩分量和图案上限及拒读码，流式预读和跨盒累计内存仍有差异。
+heif_context_read_from_reader	局部验证	覆盖表项预算、未压缩分量和图案上限及拒读码，流式预读和跨盒累计内存仍有差异。
+heif_context_get_number_of_top_level_images	局部验证	覆盖多静图、隐藏项及动画并存，特殊品牌与未知派生项的枚举待验。
+heif_context_is_top_level_image_ID	局部验证	覆盖多静图、隐藏项及动画并存，特殊品牌与未知派生项的枚举待验。
+heif_context_get_list_of_top_level_image_IDs	局部验证	覆盖多静图、隐藏项及动画并存，特殊品牌与未知派生项的枚举待验。
+heif_context_get_primary_image_handle	局部验证	对照主图、非主图与缺失 ID，损坏关系和其他编码格式待验。
+heif_context_get_image_handle	局部验证	对照主图、非主图与缺失 ID，损坏关系和其他编码格式待验。
+heif_context_debug_dump_boxes_to_file	局部验证	检查描述符写入，调试文本和完整盒树格式尚未对齐。
+heif_context_set_write_mini_format	局部验证	覆盖常规文件和回调写出，保留未知盒及复杂动画更新待验。
+heif_context_write_to_file	局部验证	覆盖常规文件和回调写出，保留未知盒及复杂动画更新待验。
+heif_context_write	局部验证	覆盖常规文件和回调写出，保留未知盒及复杂动画更新待验。
+heif_context_set_max_decoding_threads	局部验证	线程上限可设置，第三方插件是否遵守及并行取消待验。
+heif_have_decoder_for_format	局部验证	对照原生及外置 AOM 发现与名称，其他动态后端的优先级及卸载后生命周期待验。
+heif_get_decoder_descriptors	局部验证	对照原生及外置 AOM 发现与名称，其他动态后端的优先级及卸载后生命周期待验。
+heif_decoder_descriptor_get_name	局部验证	对照原生及外置 AOM 发现与名称，其他动态后端的优先级及卸载后生命周期待验。
+heif_decoder_descriptor_get_id_name	局部验证	对照原生及外置 AOM 发现与名称，其他动态后端的优先级及卸载后生命周期待验。
+heif_decode_image	局部验证	对齐截断 AVIF 尺寸错误优先级及 AOM 多布局转换，非默认层与派生图仍有差异。
+heif_have_encoder_for_format	局部验证	核对内置及外置 AOM 选择，默认 mask 编码器与其他插件的优先级未对齐。
+heif_get_encoder_descriptors	局部验证	核对内置及外置 AOM 选择，默认 mask 编码器与其他插件的优先级未对齐。
+heif_context_get_encoder	局部验证	核对内置及外置 AOM 选择，默认 mask 编码器与其他插件的优先级未对齐。
+heif_context_get_encoder_for_format	局部验证	核对内置及外置 AOM 选择，默认 mask 编码器与其他插件的优先级未对齐。
+heif_encoder_set_parameter_integer	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_get_parameter_integer	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_set_parameter_boolean	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_get_parameter_boolean	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_set_parameter_string	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_get_parameter_string	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_set_parameter	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_encoder_get_parameter	局部验证	覆盖 AOM 具名与通用参数读写，插件自定义枚举、范围及失败后的状态待验。
+heif_context_encode_image	局部验证	覆盖内置及外置 AOM 图片写出，派生图、混合插件 Alpha 与其他编码格式待验。
+heif_context_add_overlay_image	局部验证	覆盖内置及外置 AOM 图片写出，派生图、混合插件 Alpha 与其他编码格式待验。
+heif_context_set_primary_image	局部验证	覆盖内置及外置 AOM 图片写出，派生图、混合插件 Alpha 与其他编码格式待验。
+heif_context_set_major_brand	局部验证	核对品牌去重和偏移，特殊品牌与动画合并顺序待验。
+heif_context_add_compatible_brand	局部验证	核对品牌去重和偏移，特殊品牌与动画合并顺序待验。
+heif_context_set_unif	局部验证	覆盖先静图后轨道的共用 ID 分配，反向创建导致 ID 冲突仍拒写。
+heif_context_get_encoder_descriptors	局部验证	核对内置及外置 AOM 选择，默认 mask 编码器与其他插件的优先级未对齐。
+heif_context_get_entity_groups	局部验证	覆盖 altr 组，其他组类型与混合实体生命周期待验。
+heif_entity_groups_release	局部验证	覆盖 altr 组，其他组类型与混合实体生命周期待验。
+heif_image_get_colorspace	已验证	核对对象记录的颜色空间与色度枚举，含原生平面、单色、交错及插件输出。
+heif_image_get_chroma_format	已验证	核对对象记录的颜色空间与色度枚举，含原生平面、单色、交错及插件输出。
+heif_image_get_width	局部验证	核对可见通道与缺失通道，自定义分量的存储位宽与尺寸待验。
+heif_image_get_height	局部验证	核对可见通道与缺失通道，自定义分量的存储位宽与尺寸待验。
+heif_image_get_primary_width	已验证	核对主平面尺寸及无平面时的画布尺寸，含奇数尺寸和交错输出。
+heif_image_get_primary_height	已验证	核对主平面尺寸及无平面时的画布尺寸，含奇数尺寸和交错输出。
+heif_image_crop	局部验证	核对常规像素布局及边界错误，自定义分量与全部颜色配置待验。
+heif_image_extract_area	局部验证	核对常规像素布局及边界错误，自定义分量与全部颜色配置待验。
+heif_image_get_bits_per_pixel	局部验证	核对可见通道与缺失通道，自定义分量的存储位宽与尺寸待验。
+heif_image_get_bits_per_pixel_range	局部验证	核对可见通道与缺失通道，自定义分量的存储位宽与尺寸待验。
+heif_image_has_channel	局部验证	覆盖 AOM 单色、多平面及宽字输出，任意用户分量的行距与生命周期待验。
+heif_image_get_plane_readonly	局部验证	覆盖 AOM 单色、多平面及宽字输出，任意用户分量的行距与生命周期待验。
+heif_image_get_plane_readonly2	局部验证	覆盖 AOM 单色、多平面及宽字输出，任意用户分量的行距与生命周期待验。
+heif_image_scale_image	局部验证	核对常规像素布局及边界错误，自定义分量与全部颜色配置待验。
+heif_image_extend_to_size_fill_with_zero	局部验证	核对平面扩边，异构分量和超大分配边界待验。
+heif_image_get_decoding_warnings	局部验证	覆盖告警列表与消息读取，全部外部插件诊断及其所有权待验。
+heif_image_add_decoding_warning	局部验证	覆盖告警列表与消息读取，全部外部插件诊断及其所有权待验。
+heif_image_get_pixel_aspect_ratio	局部验证	覆盖非方形像素比，重复属性与变换后分数约简待验。
+heif_image_handle_set_pixel_aspect_ratio	局部验证	覆盖非方形像素比，重复属性与变换后分数约简待验。
+heif_image_create	局部验证	核对常规像素布局及边界错误，自定义分量与全部颜色配置待验。
+heif_image_add_plane	局部验证	覆盖 AOM 单色、多平面及宽字输出，任意用户分量的行距与生命周期待验。
+heif_image_add_plane_safe	局部验证	覆盖 AOM 单色、多平面及宽字输出，任意用户分量的行距与生命周期待验。
+heif_image_is_premultiplied_alpha	已验证	核对显式标志的双向切换及解码后预乘标志，标志本身不改像素。
+heif_image_extend_padding_to_size	局部验证	核对平面扩边，异构分量和超大分配边界待验。
+heif_image_handle_get_width	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_height	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_has_alpha_channel	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_is_premultiplied_alpha	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_luma_bits_per_pixel	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_chroma_bits_per_pixel	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_preferred_decoding_colorspace	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_ispe_width	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_ispe_height	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_pixel_aspect_ratio	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_context	局部验证	覆盖公开静图和常规关联，损坏属性及派生链的继承规则待验。
+heif_image_handle_get_gimi_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_handle_set_gimi_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_handle_get_number_of_cmpd_components	局部验证	覆盖标准分量声明，自定义 URI 类型及缺失分量错误待验。
+heif_image_handle_get_cmpd_component_type	局部验证	覆盖标准分量声明，自定义 URI 类型及缺失分量错误待验。
+heif_image_handle_get_cmpd_component_type_uri	局部验证	覆盖标准分量声明，自定义 URI 类型及缺失分量错误待验。
+heif_image_handle_has_gimi_component_content_ids	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_handle_get_gimi_component_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_handle_set_gimi_component_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_context_get_number_of_items	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_context_get_list_of_item_IDs	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_get_item_type	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_is_item_hidden	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_get_mime_item_content_type	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_item_get_mime_item_content_encoding	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_item_get_uri_item_uri_type	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_item_get_item_name	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_set_item_name	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_get_item_data	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_get_property_extended_language	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_item_set_property_extended_language	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_context_get_item_references	局部验证	覆盖静图引用读写，跨轨 ID 共享时的任意引用图待验。
+heif_context_add_item_reference	局部验证	覆盖静图引用读写，跨轨 ID 共享时的任意引用图待验。
+heif_context_add_item_references	局部验证	覆盖静图引用读写，跨轨 ID 共享时的任意引用图待验。
+heif_context_add_item	局部验证	覆盖普通项目录，外部数据引用、同名属性与分片载荷待验。
+heif_context_add_mime_item	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_context_add_precompressed_mime_item	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_context_add_uri_item	局部验证	核对 MIME 与 URI 项，未知压缩方法和空字段处理待验。
+heif_init	局部验证	核对嵌套初始化、Linux 动态模块与释放，跨线程卸载和其他平台待验。
+heif_deinit	局部验证	核对嵌套初始化、Linux 动态模块与释放，跨线程卸载和其他平台待验。
+heif_load_plugin	局部验证	核对嵌套初始化、Linux 动态模块与释放，跨线程卸载和其他平台待验。
+heif_load_plugins	局部验证	核对嵌套初始化、Linux 动态模块与释放，跨线程卸载和其他平台待验。
+heif_unload_plugin	局部验证	核对嵌套初始化、Linux 动态模块与释放，跨线程卸载和其他平台待验。
+heif_get_plugin_directories	局部验证	覆盖 Linux 搜索路径，跨平台默认目录及空路径配置待验。
+heif_free_plugin_directories	局部验证	覆盖 Linux 搜索路径，跨平台默认目录及空路径配置待验。
+heif_register_decoder_plugin	局部验证	核对静态表注册与旧入口，插件结构版本与重复回调待验。
+heif_register_encoder_plugin	局部验证	核对静态表注册与旧入口，插件结构版本与重复回调待验。
+heif_register_decoder	局部验证	核对静态表注册与旧入口，插件结构版本与重复回调待验。
+heif_image_handle_get_number_of_metadata_blocks	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_list_of_metadata_block_IDs	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_metadata_type	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_metadata_content_type	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_metadata_size	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_metadata	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_metadata_item_uri_type	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_context_add_exif_metadata	局部验证	覆盖 Exif 和 XMP 写入，非标准偏移、预压缩及超大载荷待验。
+heif_context_add_XMP_metadata	局部验证	覆盖 Exif 和 XMP 写入，非标准偏移、预压缩及超大载荷待验。
+heif_context_add_XMP_metadata2	局部验证	覆盖 Exif 和 XMP 写入，非标准偏移、预压缩及超大载荷待验。
+heif_context_add_generic_metadata	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_context_add_generic_uri_metadata	局部验证	核对常见元数据块，未知 URI、压缩数据以及多图共享元数据待验。
+heif_image_handle_get_omaf_image_projection	局部验证	核对常见投影，未知类型及多次覆盖待验。
+heif_image_handle_set_omaf_image_projection	局部验证	核对常见投影，未知类型及多次覆盖待验。
+heif_image_get_omaf_image_projection	局部验证	核对常见投影，未知类型及多次覆盖待验。
+heif_image_set_omaf_image_projection	局部验证	核对常见投影，未知类型及多次覆盖待验。
+heif_item_get_properties_of_type	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_transformation_properties	局部验证	核对单项变换与顺序，连续裁剪、镜像和旋转组合待验。
+heif_item_get_property_type	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_property_user_description	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_add_property_user_description	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_property_transform_mirror	局部验证	核对单项变换与顺序，连续裁剪、镜像和旋转组合待验。
+heif_item_get_property_transform_rotation_ccw	局部验证	核对单项变换与顺序，连续裁剪、镜像和旋转组合待验。
+heif_item_get_property_transform_crop_borders	局部验证	核对单项变换与顺序，连续裁剪、镜像和旋转组合待验。
+heif_item_add_raw_property	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_property_raw_size	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_property_raw_data	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_item_get_property_uuid_type	局部验证	核对属性关联、类型和原始载荷，长属性索引与未知必需属性待验。
+heif_image_set_bayer_pattern	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_add_bayer_component	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_bayer_pattern_size	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_bayer_pattern	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_polarization_angle_no_filter	已验证	按位验证 0xffffffff 无滤镜哨兵、相邻 NaN、无穷与正负零。
+heif_polarization_angle_is_no_filter	已验证	按位验证 0xffffffff 无滤镜哨兵、相邻 NaN、无穷与正负零。
+heif_image_add_polarization_pattern	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_number_of_polarization_patterns	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_polarization_pattern_info	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_polarization_pattern_data	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_polarization_pattern_index_for_component	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_add_sensor_bad_pixels_map	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_number_of_sensor_bad_pixels_maps	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_sensor_bad_pixels_map_info	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_sensor_bad_pixels_map_data	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_add_sensor_nuc	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_number_of_sensor_nucs	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_sensor_nuc_info	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_get_sensor_nuc_data	局部验证	核对传感器属性和图案上限，复合映射、浮点与重复组件待验。
+heif_image_handle_has_camera_intrinsic_matrix	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_image_handle_get_camera_intrinsic_matrix	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_image_handle_has_camera_extrinsic_matrix	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_image_handle_get_camera_extrinsic_matrix	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_camera_extrinsic_matrix_release	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_camera_extrinsic_matrix_get_rotation_matrix	局部验证	核对相机矩阵与旋转，动态标定和多层变换后的坐标仍待验。
+heif_image_handle_get_number_of_region_items	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_image_handle_get_list_of_region_item_ids	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_context_get_region_item	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_region_item_get_id	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_region_item_release	已验证	核对单个与批量释放，父区域项先释放后子句柄仍有效。
+heif_region_item_get_reference_size	已验证	逐形状核对区域类型、区域数与引用尺寸，宽高允许独立查询。
+heif_region_item_get_number_of_regions	已验证	逐形状核对区域类型、区域数与引用尺寸，宽高允许独立查询。
+heif_region_item_get_list_of_regions	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_region_release	已验证	核对单个与批量释放，父区域项先释放后子句柄仍有效。
+heif_region_release_many	已验证	核对单个与批量释放，父区域项先释放后子句柄仍有效。
+heif_region_get_type	已验证	逐形状核对区域类型、区域数与引用尺寸，宽高允许独立查询。
+heif_region_get_point	已验证	核对点坐标、错误图形与缺失输出参数的错误优先级。
+heif_region_get_point_transformed	局部验证	核对整数坐标映射，复杂裁剪旋转叠加及目标图缺失仍待验。
+heif_region_get_rectangle	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_region_get_rectangle_transformed	局部验证	核对整数坐标映射，复杂裁剪旋转叠加及目标图缺失仍待验。
+heif_region_get_ellipse	局部验证	核对区域枚举与形状读取，多父图关联、未知几何与截断列表待验。
+heif_region_get_ellipse_transformed	局部验证	核对整数坐标映射，复杂裁剪旋转叠加及目标图缺失仍待验。
+heif_region_get_polygon_num_points	已验证	多边形和折线共享点数组，交叉读取数量、坐标，核对空输出及非路径类型。
+heif_region_get_polygon_points	已验证	多边形和折线共享点数组，交叉读取数量、坐标，核对空输出及非路径类型。
+heif_region_get_polygon_points_transformed	局部验证	核对整数坐标映射，复杂裁剪旋转叠加及目标图缺失仍待验。
+heif_region_get_polyline_num_points	已验证	多边形和折线共享点数组，交叉读取数量、坐标，核对空输出及非路径类型。
+heif_region_get_polyline_points	已验证	多边形和折线共享点数组，交叉读取数量、坐标，核对空输出及非路径类型。
+heif_region_get_polyline_points_transformed	局部验证	核对整数坐标映射，复杂裁剪旋转叠加及目标图缺失仍待验。
+heif_region_get_referenced_mask_ID	已验证	核对引用 ID、坐标与尺寸及缺失必需输出参数的处理。
+heif_region_get_inline_mask_data_len	已验证	核对内联蒙版的字节数、逐位读回、非字节对齐行、错误形状及空坐标。
+heif_region_get_inline_mask_data	已验证	核对内联蒙版的字节数、逐位读回、非字节对齐行、错误形状及空坐标。
+heif_region_get_mask_image	局部验证	覆盖奇数位宽、空参数与错误码，压缩或跨编解码器引用蒙版及高位深输入待验。
+heif_image_handle_add_region_item	局部验证	核对常规几何写入，保留区域数量与尺寸限制。
+heif_region_item_add_region_point	局部验证	核对常规几何写入，保留区域数量与尺寸限制。
+heif_region_item_add_region_rectangle	局部验证	核对常规几何写入，保留区域数量与尺寸限制。
+heif_region_item_add_region_ellipse	局部验证	核对常规几何写入，保留区域数量与尺寸限制。
+heif_region_item_add_region_polygon	局部验证	错误时清空输出，仍限制退化路径与总点数。
+heif_region_item_add_region_polyline	局部验证	错误时清空输出，仍限制退化路径与总点数。
+heif_region_item_add_region_referenced_mask	局部验证	覆盖奇数位宽、空参数与错误码，压缩或跨编解码器引用蒙版及高位深输入待验。
+heif_region_item_add_region_inline_mask_data	局部验证	覆盖奇数位宽、空参数与错误码，压缩或跨编解码器引用蒙版及高位深输入待验。
+heif_region_item_add_region_inline_mask	局部验证	覆盖奇数位宽、空参数与错误码，压缩或跨编解码器引用蒙版及高位深输入待验。
+heif_context_has_sequence	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_context_get_sequence_timescale	局部验证	覆盖混合时间基与整轮计数，极值换算和多个时钟源待验。
+heif_context_get_sequence_duration	局部验证	核对 v0/v1 编辑、按调用切换、循环与无完整轮次，保留原版 C 的样本顺序，分片与音轨待验。
+heif_track_release	已验证	核对创建、重读、稀疏 32 位 ID 及多句柄释放，具体轨道类型的解析范围另计。
+heif_context_number_of_sequence_tracks	局部验证	核对文件顺序、默认视觉轨、稀疏 ID 和重读后类型，音轨及分片未覆盖。
+heif_context_get_track_ids	局部验证	核对文件顺序、默认视觉轨、稀疏 ID 和重读后类型，音轨及分片未覆盖。
+heif_track_get_id	已验证	核对创建、重读、稀疏 32 位 ID 及多句柄释放，具体轨道类型的解析范围另计。
+heif_context_get_track	局部验证	核对文件顺序、默认视觉轨、稀疏 ID 和重读后类型，音轨及分片未覆盖。
+heif_track_get_track_handler_type	局部验证	核对文件顺序、默认视觉轨、稀疏 ID 和重读后类型，音轨及分片未覆盖。
+heif_track_get_auxiliary_info_type	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_get_auxiliary_info_type_urn	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_has_alpha_channel	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_get_timescale	局部验证	覆盖混合时间基与整轮计数，极值换算和多个时钟源待验。
+heif_track_get_number_of_repetitions	局部验证	核对 v0/v1 编辑、按调用切换、循环与无完整轮次，保留原版 C 的样本顺序，分片与音轨待验。
+heif_track_get_image_resolution	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_decode_next_image	局部验证	核对 v0/v1 编辑、按调用切换、循环与无完整轮次，保留原版 C 的样本顺序，分片与音轨待验。
+heif_image_get_duration	已验证	逐个对象按 u32 原值读写 0、1、2³¹、最大时长，并用轨道样本核对读回。
+heif_track_get_sample_entry_type_of_first_cluster	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_get_urim_sample_entry_uri_of_first_cluster	局部验证	核对首描述 URI 与非 URI 错误 5/0，多描述 URI 切换待验。
+heif_track_get_next_raw_sequence_sample	局部验证	核对 v0/v1 编辑、按调用切换、循环与无完整轮次，保留原版 C 的样本顺序，分片与音轨待验。
+heif_raw_sequence_sample_release	已验证	验证空载荷、替换、含零字节、可选长度和对象释放，长度为零时不解引用数据指针。
+heif_raw_sequence_sample_get_data	已验证	验证空载荷、替换、含零字节、可选长度和对象释放，长度为零时不解引用数据指针。
+heif_raw_sequence_sample_get_data_size	已验证	验证空载荷、替换、含零字节、可选长度和对象释放，长度为零时不解引用数据指针。
+heif_raw_sequence_sample_get_duration	已验证	逐个对象按 u32 原值读写 0、1、2³¹、最大时长，并用轨道样本核对读回。
+heif_context_set_sequence_timescale	局部验证	覆盖混合时间基与整轮计数，极值换算和多个时钟源待验。
+heif_context_set_number_of_sequence_repetitions	局部验证	核对 v0/v1 编辑、按调用切换、循环与无完整轮次，保留原版 C 的样本顺序，分片与音轨待验。
+heif_track_options_alloc	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_track_options_release	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_track_options_set_timescale	局部验证	覆盖混合时间基与整轮计数，极值换算和多个时钟源待验。
+heif_track_options_set_interleaved_sample_aux_infos	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_track_options_enable_sample_tai_timestamps	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_track_options_enable_sample_gimi_content_ids	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_track_options_set_gimi_track_id	局部验证	核对常规配置写回，版本边界与未启用辅助数据的组合待验。
+heif_sequence_encoding_options_alloc	已验证	核对 v3 默认值、25 对版本组合、借用 NCLX、空源、自复制与释放。
+heif_sequence_encoding_options_copy	已验证	核对 v3 默认值、25 对版本组合、借用 NCLX、空源、自复制与释放。
+heif_sequence_encoding_options_release	已验证	核对 v3 默认值、25 对版本组合、借用 NCLX、空源、自复制与释放。
+heif_context_add_visual_sequence_track	局部验证	覆盖静图共存、首次透明帧与两条 URI 轨的 ID 分配，重排和跨格式写入未穷尽。
+heif_image_set_duration	已验证	逐个对象按 u32 原值读写 0、1、2³¹、最大时长，并用轨道样本核对读回。
+heif_track_encode_sequence_image	局部验证	覆盖静图共存、首次透明帧与两条 URI 轨的 ID 分配，重排和跨格式写入未穷尽。
+heif_track_encode_end_of_sequence	局部验证	覆盖静图共存、首次透明帧与两条 URI 轨的 ID 分配，重排和跨格式写入未穷尽。
+heif_context_add_uri_metadata_sequence_track	局部验证	覆盖静图共存、首次透明帧与两条 URI 轨的 ID 分配，重排和跨格式写入未穷尽。
+heif_raw_sequence_sample_alloc	已验证	验证空载荷、替换、含零字节、可选长度和对象释放，长度为零时不解引用数据指针。
+heif_raw_sequence_sample_set_data	局部验证	覆盖深复制、替换、清空，保留单次复制 256 MiB 上限。
+heif_raw_sequence_sample_set_duration	已验证	逐个对象按 u32 原值读写 0、1、2³¹、最大时长，并用轨道样本核对读回。
+heif_track_add_raw_sequence_sample	局部验证	核对两条 URI 轨样本，压缩音频包和密集辅助信息待验。
+heif_track_get_number_of_sample_aux_infos	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_get_sample_aux_info_types	局部验证	核对 HEIC 与 AVIF 视觉、辅助和 URI 轨，其他处理器、分片和多描述边界待验。
+heif_track_get_gimi_track_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_get_gimi_sample_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_raw_sequence_sample_get_gimi_sample_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_image_set_gimi_sample_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_raw_sequence_sample_set_gimi_sample_content_id	局部验证	覆盖常规内容标识，空值替换、重复声明和不同作用域冲突待验。
+heif_raw_sequence_sample_has_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_raw_sequence_sample_get_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_raw_sequence_sample_set_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_track_get_tai_clock_info_of_first_cluster	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_track_add_reference_to_track	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_track_get_number_of_track_reference_types	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_track_get_track_reference_types	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_track_get_number_of_track_reference_of_type	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_track_get_references_from_track	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_track_find_referring_tracks	局部验证	覆盖重复 cdsc、稀疏 ID、正向与反向限长枚举，复杂引用图及跨上下文写入未覆盖。
+heif_item_set_property_tai_clock_info	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_item_get_property_tai_clock_info	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_item_set_property_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_item_get_property_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_image_set_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_image_get_tai_timestamp	局部验证	核对时钟与样本时间戳，缺包、版本混用及重复写入待验。
+heif_image_handle_get_number_of_text_items	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_image_handle_get_list_of_text_item_ids	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_context_get_text_item	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_text_item_get_id	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_text_item_get_content	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_text_item_get_property_extended_language	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_image_handle_add_text_item	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_text_item_release	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_text_item_set_extended_language	局部验证	核对 UTF-8 文本与语言，压缩、已有动画更新和未知编码待验。
+heif_image_handle_get_image_tiling	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_image_handle_get_grid_image_tile_id	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_image_handle_decode_image_tile	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_context_encode_grid	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_context_add_grid_image	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_context_add_image_tile	局部验证	核对常规 Grid 和单块读写，混合尺寸、旋转块及插件输出组合待验。
+heif_unci_image_parameters_alloc	已验证	核对 v1 默认字段、9 对版本组合、空指针、自复制与释放。
+heif_unci_image_parameters_copy	已验证	核对 v1 默认字段、9 对版本组合、空指针、自复制与释放。
+heif_unci_image_parameters_release	已验证	核对 v1 默认字段、9 对版本组合、空指针、自复制与释放。
+heif_context_add_empty_unci_image	局部验证	覆盖常规未压缩图和资源限制，任意复合布局与分块更新待验。

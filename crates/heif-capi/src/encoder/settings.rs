@@ -6,12 +6,12 @@ use parameters::{BOOLEAN, INTEGER, STRING};
 
 impl Encoder {
     fn kind(&self, name: &str) -> Result<i32, Error> {
-        Ok(self.table().find(name).ok_or(UNKNOWN)?.kind)
+        Ok(self.parameter(name).ok_or(UNKNOWN)?.kind)
     }
 
     fn set_integer(&mut self, name: &str, value: i32) -> Result<(), Error> {
         if let Some(s) = &self.session {
-            return s.set(name, value);
+            return s.set_number(name, value, false);
         }
         let (min, max) = self.table().find(name).ok_or(UNKNOWN)?.range()?;
         if !(min..=max).contains(&value) {
@@ -43,7 +43,7 @@ impl Encoder {
 
     fn set_boolean(&mut self, name: &str, n: i32) -> Result<(), Error> {
         if let Some(s) = &self.session {
-            return s.set(name, n);
+            return s.set_number(name, n, true);
         }
         // The x265 plugin uses its integer callback as the boolean setter.
         if self.format == HEVC && name != "lossless" {
@@ -75,6 +75,9 @@ impl Encoder {
     }
 
     fn set_string(&mut self, name: &str, value: &str) -> Result<(), Error> {
+        if let Some(s) = &self.session {
+            return s.set_string(name, value);
+        }
         let prefix = if self.format == AV1 { "aom:" } else { "x265:" };
         if let Some(key) = name.strip_prefix(prefix) {
             // The native bridge validates backend options at encode time.
@@ -105,6 +108,9 @@ impl Encoder {
     }
 
     fn get_number(&self, name: &str, kind: i32) -> Result<i32, Error> {
+        if let Some(s) = &self.session {
+            return s.get_number(name, kind == BOOLEAN);
+        }
         let actual = self.kind(name)?;
         // Both plugins can read lossless via the integer callback.
         // x265 also aliases the boolean callback to the integer one.
@@ -143,12 +149,24 @@ impl Encoder {
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_encoder_set_lossy_quality(e: Option<&mut Encoder>, quality: i32) -> Error {
-    guarded(|| e.ok_or(NULL)?.set_integer("quality", quality))
+    guarded(|| {
+        let e = e.ok_or(NULL)?;
+        if let Some(s) = &e.session {
+            return s.set("quality", quality);
+        }
+        e.set_integer("quality", quality)
+    })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn heif_encoder_set_lossless(e: Option<&mut Encoder>, enabled: i32) -> Error {
-    guarded(|| e.ok_or(NULL)?.set_boolean("lossless", enabled))
+    guarded(|| {
+        let e = e.ok_or(NULL)?;
+        if let Some(s) = &e.session {
+            return s.set("lossless", enabled);
+        }
+        e.set_boolean("lossless", enabled)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -274,7 +292,14 @@ unsafe extern "C" fn heif_encoder_get_parameter_string(
 ) -> Error {
     guarded(|| {
         // SAFETY: name is terminated or null and out has size writable bytes.
-        unsafe { copy_value(e.ok_or(NULL)?.get_string(text(name)?)?, out, size, true) }
+        unsafe {
+            let e = e.ok_or(NULL)?;
+            let name = text(name)?;
+            if let Some(s) = &e.session {
+                return s.get_string(name, out, size);
+            }
+            copy_value(e.get_string(name)?, out, size, true)
+        }
     })
 }
 
@@ -293,6 +318,9 @@ unsafe extern "C" fn heif_encoder_get_parameter(
         // SAFETY: out has size writable bytes or is null.
         unsafe {
             if kind == STRING {
+                if let Some(s) = &e.session {
+                    return s.get_string(name, out, size);
+                }
                 copy_value(e.get_string(name)?, out, size, true)
             } else {
                 copy_value(&e.get_number(name, kind)?.to_string(), out, size, false)

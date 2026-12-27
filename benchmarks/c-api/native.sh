@@ -68,6 +68,10 @@ case "$1" in
     fi
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
+    for suite in contract tracks plugins limits; do
+      LIBHEIF_PREFIX="$prefix" LIBHEIF_EXTRA="$extra" bash "benchmarks/c-api/p134_$suite.sh"
+    done
+    python3 benchmarks/c-api/p134.py --work "$work"
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
     ;;
   package)
