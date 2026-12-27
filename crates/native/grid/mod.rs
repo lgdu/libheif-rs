@@ -868,19 +868,31 @@ fn render_grid(
         }
         std::thread::scope(|scope| {
             let mut handles = Vec::new();
+            #[cfg(all(heif_av1, feature = "bench"))]
+            let profiling = crate::stages::active();
             for id in 1..count {
                 handles.push(
                     std::thread::Builder::new()
-                        .spawn_scoped(scope, move || worker(id, None))
+                        .spawn_scoped(scope, move || {
+                            #[cfg(all(heif_av1, feature = "bench"))]
+                            {
+                                crate::stages::worker(profiling, || worker(id, None))
+                            }
+                            #[cfg(not(all(heif_av1, feature = "bench")))]
+                            worker(id, None)
+                        })
                         .map_err(|_| Limit)?,
                 );
             }
             let mut info = Some(worker(0, None)?);
             for handle in handles {
-                compatible(
-                    &mut info,
-                    handle.join().map_err(|_| Invalid("grid worker"))??,
-                )?;
+                let result = handle.join().map_err(|_| Invalid("grid worker"))?;
+                #[cfg(all(heif_av1, feature = "bench"))]
+                let result = {
+                    crate::stages::join(result.1);
+                    result.0
+                };
+                compatible(&mut info, result?)?;
             }
             info.ok_or(Invalid("empty grid"))
         })?

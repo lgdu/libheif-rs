@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from p14_report import stages
+from p14_report import parallel, stages
 from p13_report import AVIF
 from test_p13_report import synthetic
 
@@ -20,6 +20,19 @@ def measurements():
 
 
 class StageReport(unittest.TestCase):
+    def test_parallel_spans_may_overlap(self):
+        with TemporaryDirectory() as tmp:
+            r = measurements()
+            r["parallel"] = {k: [[100, 167, 86, 140, 28]]*12 for k in AVIF}
+            parallel([r], Path(tmp))
+            with (Path(tmp) / "parallel.csv").open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), len(AVIF))
+            self.assertTrue(all(float(v["helpers_ns"]) == 81 for v in rows))
+            r["parallel"]["pitm"][0] = [100, 167, 170, 140, 28]
+            with self.assertRaises(ValueError):
+                parallel([r], Path(tmp))
+
     def test_serial_diagnostics(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

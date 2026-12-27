@@ -82,7 +82,7 @@ pub(super) unsafe fn fixed_blocks<const SHIFT: i32, const RGBA: bool>(
     // SAFETY: the checked spare slice fits all complete blocks. The kernel
     // initializes them before we expose the additional bytes through Vec.
     unsafe {
-        write_blocks::<SHIFT, RGBA>(out, y, u, v, coeff, alpha);
+        write_blocks::<SHIFT, RGBA>(out, y, u, v, coeff, alpha, None);
         dst.set_len(dst.len() + len);
     }
     len / channels
@@ -99,11 +99,15 @@ unsafe fn write_blocks<const SHIFT: i32, const RGBA: bool>(
     v: &[u8],
     coeff: [i32; 4],
     alpha: Option<&[u8]>,
+    mut second: Option<(&[u8], &mut [u8])>,
 ) {
     let bytes = if SHIFT != 0 { 2 } else { 1 };
     let width = y.len() / bytes;
     let n = width / 32 * 32;
     assert!(alpha.is_none_or(|a| a.len() >= n));
+    if let Some((row, out)) = &second {
+        assert!(!RGBA && SHIFT == 0 && row.len() >= n && out.len() / 3 >= n);
+    }
     let chroma = width.div_ceil(2) * bytes;
     assert!(u.len() >= chroma && v.len() >= chroma);
     let [r, gu, gv, b] = coeff;
@@ -148,15 +152,24 @@ unsafe fn write_blocks<const SHIFT: i32, const RGBA: bool>(
                 green_offset(_mm256_unpacklo_epi16(cb, cr)),
                 green_offset(_mm256_unpackhi_epi16(cb, cr)),
             );
-            let lo = _mm256_unpacklo_epi8(y8, _mm256_setzero_si256());
-            let hi = _mm256_unpackhi_epi8(y8, _mm256_setzero_si256());
-            let channel = |d| {
-                _mm256_packus_epi16(
-                    _mm256_add_epi16(lo, _mm256_unpacklo_epi16(d, d)),
-                    _mm256_add_epi16(hi, _mm256_unpackhi_epi16(d, d)),
-                )
-            };
-            let (red, green, blue) = (channel(dr), channel(dg), channel(db));
+            // I420 chroma is shared by a vertical pair. Keep both luma
+            // expansions in this target-feature function so their offsets
+            // stay in registers and the arithmetic matches the row kernel.
+            macro_rules! channels {
+                ($luma:expr) => {{
+                    let y8 = $luma;
+                    let lo = _mm256_unpacklo_epi8(y8, _mm256_setzero_si256());
+                    let hi = _mm256_unpackhi_epi8(y8, _mm256_setzero_si256());
+                    let channel = |d| {
+                        _mm256_packus_epi16(
+                            _mm256_add_epi16(lo, _mm256_unpacklo_epi16(d, d)),
+                            _mm256_add_epi16(hi, _mm256_unpackhi_epi16(d, d)),
+                        )
+                    };
+                    (channel(dr), channel(dg), channel(db))
+                }};
+            }
+            let (red, green, blue) = channels!(y8);
             if RGBA {
                 let a = alpha.map_or_else(
                     || _mm256_set1_epi8(-1),
@@ -165,6 +178,10 @@ unsafe fn write_blocks<const SHIFT: i32, const RGBA: bool>(
                 store_rgba(out.add(4 * x), red, green, blue, a);
             } else {
                 store_rgb::<1>(out.add(3 * x), red, green, blue);
+                if let Some((row, dst)) = &mut second {
+                    let (r, g, b) = channels!(_mm256_loadu_si256(row.as_ptr().add(x).cast()));
+                    store_rgb::<1>(dst.as_mut_ptr().add(3 * x), r, g, b);
+                }
             }
         }
     }
@@ -177,8 +194,35 @@ pub(super) unsafe fn tile_row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coef
     let n = y.len() / 32 * 32;
     // SAFETY: the caller checked AVX2. The full row fits the destination,
     // and write_blocks checks the chroma extents before its first load.
-    unsafe { write_blocks::<0, false>(dst.as_mut_ptr(), y, u, v, coeff, None) };
+    unsafe { write_blocks::<0, false>(dst.as_mut_ptr(), y, u, v, coeff, None, None) };
     super::full_row::<0>(&mut dst[3 * n..], &y[n..], &u[n / 2..], &v[n / 2..], coeff);
+}
+
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn tile_pair(
+    dst: &mut [u8],
+    y: &[u8],
+    next: &[u8],
+    u: &[u8],
+    v: &[u8],
+    coeff: [i32; 4],
+) {
+    assert_eq!(y.len(), next.len());
+    let (a, b) = dst.split_at_mut(y.len() * 3);
+    assert_eq!(a.len(), b.len());
+    // SAFETY: Both destinations contain exactly three bytes per pixel.
+    // The caller checked AVX2 and write_blocks checks both chroma extents.
+    unsafe { write_blocks::<0, false>(a.as_mut_ptr(), y, u, v, coeff, None, Some((next, b))) };
+    let n = y.len() / 32 * 32;
+    for (row, plane) in [(a, y), (b, next)] {
+        super::full_row::<0>(
+            &mut row[n * 3..],
+            &plane[n..],
+            &u[n / 2..],
+            &v[n / 2..],
+            coeff,
+        );
+    }
 }
 
 // Safety: AVX2 must be available and out must have 128 writable bytes.

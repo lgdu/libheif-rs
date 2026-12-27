@@ -249,6 +249,22 @@ impl crate::PlaneView<'_> {
             return Err(PixelError::Layout);
         }
         let fixed = coefficients(profile.matrix)?.map(|c| (c * 256.0).round() as i32);
+        if height == 2 && stride == line {
+            let plane = |i, r| self.row(i, r).ok_or(PixelError::Layout);
+            // SAFETY: AVX2 and layout checked above. The two destination
+            // rows are contiguous and the view validates each source row.
+            unsafe {
+                avx2::tile_pair(
+                    &mut dst[..required],
+                    plane(0, 0)?,
+                    plane(0, 1)?,
+                    plane(1, 0)?,
+                    plane(2, 0)?,
+                    fixed,
+                );
+            }
+            return Ok(true);
+        }
         for (row, out) in dst[..required].chunks_mut(stride).enumerate() {
             let y = self.row(0, row).ok_or(PixelError::Layout)?;
             let u = self.row(1, row / 2).ok_or(PixelError::Layout)?;

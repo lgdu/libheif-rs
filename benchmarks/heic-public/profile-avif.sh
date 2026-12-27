@@ -17,7 +17,7 @@ old=$(mktemp -d "$work/p13.XXXXXXXX")
 git -C "$source_repo" archive "$p13" crates Cargo.toml Cargo.lock benchmarks/heic-public | tar -x -C "$old"
 # Backport just the clock entry point, re-export and separate CLI.
 cp crates/heif-avif/src/stages.rs "$old/crates/heif-avif/src/"
-sed -i 's/{Stages, profile_hdr}/{Stages, profile_hdr, profile_rgb8}/' "$old/crates/heif-avif/src/lib.rs"
+sed -i 's/{Stages, profile_hdr}/{Stages, profile_hdr, profile_rgb8, profile_rgb8_threads}/' "$old/crates/heif-avif/src/lib.rs"
 cp benchmarks/heic-public/{avif_stages.rs,Cargo.toml} "$old/benchmarks/heic-public/"
 mkdir -p "$work/bin"
 for version in p13 current; do

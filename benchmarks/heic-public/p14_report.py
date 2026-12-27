@@ -79,6 +79,25 @@ def stages(reports, output):
           "upstream_ns upstream_over_dav1d", summary)
 
 
+def parallel(reports, output):
+    """Separate CPU consumption from overlapping decoder and render spans."""
+    summary, trials = [], []
+    for report in sorted(reports, key=lambda r: r["arch"]):
+        require(set(report["parallel"]) == AVIF, "missing dual CPU profiles")
+        for label, values in sorted(report["parallel"].items()):
+            require(len(values) == 12, "expected 12 parallel profiles")
+            rows = []
+            for i, (wall, cpu, caller, codec, pixels) in enumerate(values, 1):
+                require(0 < caller <= cpu and min(wall, codec, pixels) > 0, "bad parallel timing")
+                row = [wall, cpu, caller, cpu - caller, codec, pixels, cpu / wall]
+                rows.append(row)
+                trials.append([report["arch"], label, i, *row])
+            summary.append([report["arch"], label, *map(median, zip(*rows))])
+    fields = "wall_ns cpu_ns caller_ns helpers_ns dav1d_sum_ns pixels_sum_ns cpu_over_wall"
+    write(output, "parallel", "arch sample " + fields, summary)
+    write(output, "parallel-raw", "arch sample trial " + fields, trials)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("files", type=Path, nargs=2)
@@ -88,3 +107,5 @@ if __name__ == "__main__":
     print(reduce_reports(reports, args.output, prefix=""))
     stages(reports, args.output)
     sensitivity(reports, args.output)
+    if any("parallel" in r for r in reports):
+        parallel(reports, args.output)

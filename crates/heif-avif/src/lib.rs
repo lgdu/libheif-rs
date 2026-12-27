@@ -655,7 +655,7 @@ pub mod bench {
         run as decode_rgba, run_borrowed as with_decoded_alpha_planes,
         run_planar as decode_planar_with_alpha, run_planar_into as decode_planar_with_alpha_into,
     };
-    pub use super::stages::{Stages, profile_hdr, profile_rgb8};
+    pub use super::stages::{Stages, profile_hdr, profile_rgb8, profile_rgb8_threads};
     use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;

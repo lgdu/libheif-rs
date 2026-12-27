@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Single-thread RGB8 and HDR diagnostics. Component spans are wall nanoseconds.
-//! The caller requests just one worker, so grid jobs run on this thread
-//! and dav1d receives one thread. No clocks or counters in production.
+//! RGB8 and HDR diagnostics. Component spans are wall nanoseconds.
+//! In parallel mode grid workers contribute overlapping spans. Never
+//! subtract these sums from elapsed time. No production counters.
 use std::{cell::Cell, time::Instant};
 
 use crate::{DecodeError, HdrPrimaries, IsoHdrOptions, native::Timing};
@@ -12,6 +12,9 @@ pub struct Stages {
     /// Whole-process CPU consumed during this call, zero if unavailable.
     /// This assumes an isolated worker and is not a component of wall_ns.
     pub cpu_ns: u64,
+    /// Initiating thread's CPU time on 64-bit Linux. Compare with cpu_ns
+    /// to observe work on other threads, including native codec workers.
+    pub caller_ns: u64,
     pub dav1d_ns: u64,
     /// Frame validation, colour/plane conversion and grid copies.
     pub pixels_ns: u64,
@@ -80,6 +83,59 @@ impl Drop for Span {
     }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "aarch64", target_arch = "x86_64"),
+    target_pointer_width = "64"
+))]
+fn caller_ns() -> u64 {
+    #[repr(C)]
+    struct Timespec {
+        sec: i64,
+        nsec: i64,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(id: i32, time: *mut Timespec) -> i32;
+    }
+    let mut ts = Timespec { sec: 0, nsec: 0 };
+    // SAFETY: Linux LP64 timespec and CLOCK_THREAD_CPUTIME_ID. The
+    // kernel writes to this local value only for the duration of the call.
+    if unsafe { clock_gettime(3, &mut ts) } == 0 {
+        ts.sec as u64 * 1_000_000_000 + ts.nsec as u64
+    } else {
+        0
+    }
+}
+
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "aarch64", target_arch = "x86_64"),
+    target_pointer_width = "64"
+)))]
+fn caller_ns() -> u64 {
+    0
+}
+
+/// Start fresh counters in a scoped grid worker. Do not leak profiling
+/// state to unrelated decodes or rely on global counters.
+pub(crate) fn worker<T>(enabled: bool, f: impl FnOnce() -> T) -> (T, Stages) {
+    if !enabled {
+        return (f(), Stages::default());
+    }
+    CURRENT.set(Some(Stages::default()));
+    let _reset = Reset;
+    (f(), CURRENT.get().unwrap_or_default())
+}
+pub(crate) fn join(worker: Stages) {
+    if let Some(mut s) = CURRENT.get() {
+        s.pictures += worker.pictures;
+        s.dav1d_ns += worker.dav1d_ns;
+        s.pixels_ns += worker.pixels_ns;
+        s.compose_ns += worker.compose_ns;
+        CURRENT.set(Some(s));
+    }
+}
+
 struct Reset;
 impl Drop for Reset {
     fn drop(&mut self) {
@@ -110,6 +166,15 @@ pub fn profile_rgb8(input: &[u8]) -> Result<(crate::Image, Stages), DecodeError>
     profile(|| crate::decode_with_threads(input, 1))
 }
 
+/// Diagnostic path for one or more workers. Only wall and CPU time
+/// represent the whole operation. Stage spans can overlap.
+pub fn profile_rgb8_threads(
+    input: &[u8],
+    threads: u32,
+) -> Result<(crate::Image, Stages), DecodeError> {
+    profile(|| crate::decode_with_threads(input, threads))
+}
+
 fn profile<T>(decode: impl FnOnce() -> Result<T, DecodeError>) -> Result<(T, Stages), DecodeError> {
     if active() {
         return Err(DecodeError::Invalid("nested decode profile"));
@@ -117,11 +182,15 @@ fn profile<T>(decode: impl FnOnce() -> Result<T, DecodeError>) -> Result<(T, Sta
     CURRENT.set(Some(Stages::default()));
     let _reset = Reset;
     let cpu = process_ns();
+    let caller = caller_ns();
     let start = Instant::now();
     let image = decode()?;
     let wall = start.elapsed().as_nanos() as u64;
     let mut counters = CURRENT.get().expect("profile is still active");
     counters.wall_ns = wall;
+    if caller > 0 {
+        counters.caller_ns = caller_ns().saturating_sub(caller);
+    }
     if cpu > 0 {
         counters.cpu_ns = process_ns().saturating_sub(cpu);
     }

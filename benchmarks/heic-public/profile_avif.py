@@ -53,6 +53,32 @@ def profile(data, report, work):
         report["stages"][label] = trials
         print(label, "single-CPU profiles verified")
 
+    # Production times were measured separately. Attribute process CPU to
+    # the initiating thread and all helper threads without adding overlapping
+    # codec and conversion spans or treating either as CPU consumption.
+    os.sched_setaffinity(0, report["cpus"])
+    report["parallel"] = {}
+    for label, path in inputs(data, False):
+        if path.suffix != ".avif":
+            continue
+        row, = (r for r in report["rows"] if r["label"] == label and r["cpus"] == 2)
+        trials = []
+        for i in range(-3, 12):
+            cmd = [workers["current"], path, "verify" if i == -3 else "time", "parallel"]
+            buf = subprocess.check_output(cmd, timeout=90, env=env)
+            header, rgb = buf.split(b"\n", 1)
+            caller, w, h, size, pictures, wall, cpu, codec, pixels = map(int, header.split())
+            require((w, h, size) == (row["width"], row["height"], w*h*3), "parallel RGB layout")
+            require(pictures == (4 if row["grid"] else 1) and 0 < caller <= cpu
+                    and min(codec, pixels, wall) > 0, "parallel profile")
+            if i == -3:
+                require(len(rgb) == size and sha256(rgb).hexdigest() == row["rgb_sha256"],
+                        f"{label} parallel diagnostic RGB mismatch")
+            elif i >= 0:
+                trials.append([wall, cpu, caller, codec, pixels])
+        report["parallel"][label] = trials
+        print(label, "dual-CPU profiles verified")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
