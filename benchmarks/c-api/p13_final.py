@@ -114,10 +114,35 @@ def panel(args):
     write(args.work / (stem + "-results.csv"), "phase case line value", details)
 
 
+def check_boundaries(panel, arch):
+    plugin = read(panel / "p13-plugin.csv")
+    expected = {(version, writer, reader, "full", "0/0", "match")
+                for version in ("v5", "v6") for writer in ("extra", "rust") for reader in ("extra", "rust")}
+    expected.update((version, "extra", reader, "dummy", "11/6003", "none")
+                    for version in ("v5", "v6") for reader in ("extra", "rust"))
+    require(len(plugin) == 12 and {tuple(r.values()) for r in plugin} == expected, "plugin drift")
+    probes = read(panel / "p13-boundaries.csv")
+    libs = ("original", "rust")
+    expected = {(group, case, writer, reader) for writer in libs for reader in libs
+                for group, cases in (("sequence", ("metadata-1024",)), ("sensor", ("sensor-avif", "sensor-heic", "sensor-unci")),
+                                     ("plugin", ("delay-48", "delay-49", "delay-50"))) for case in cases}
+    checks = {}
+    for row in probes:
+        key = (row["group"], row["case"], row["writer"], row["reader_or_test"])
+        value = row["observation"]
+        require(row["arch"] == arch and key in expected and value and
+                checks.setdefault(key[1], value) == value, f"unexpected observation {key}")
+        expected.remove(key)
+    require(not expected, "missing boundary probes")
+    return checks
+
+
 def reconcile(root, output):
     rows, fingerprints = [], {}
     for arch in ARCHES:
         panel = root / ("reports-" + arch)
+        checks = check_boundaries(panel, arch)
+        require(fingerprints.setdefault("boundaries", checks) == checks, "different boundary results")
         calls = read(panel / "p13-final-calls.csv")
         results = read(panel / "p13-final-results.csv")
         masks = read(panel / "p13-mask.csv")

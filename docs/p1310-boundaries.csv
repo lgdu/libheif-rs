@@ -1,0 +1,51 @@
+arch,group,case,writer,reader_or_test,observation
+x86_64,fragment,no_fallback_for_fragmented_edited_or_ambiguous_tracks,,rust,ok
+x86_64,audio,export::audio_clip_offsets_include_encoder_priming_only_once,,rust,ok
+x86_64,audio,export::audio_edit_validation_is_atomic,,rust,ok
+x86_64,audio,export::audio_description_switch_survives_rechunking,,rust,ok
+x86_64,audio,export::unsupported_audio_is_not_silently_removed,,rust,ok
+x86_64,audio,export::independent_audio_stays_on_its_own_clock_and_is_not_looped,,rust,ok
+x86_64,camera,camera_projection_keeps_skew_and_inverts_crop_in_association_order,,rust,ok
+x86_64,camera,relationships::stereo_camera_uuid_properties_roundtrip_and_replace,,rust,ok
+x86_64,camera,relationships::movie_collection_preserves_calibrations_and_relationships,,rust,ok
+x86_64,camera,export::timed_calibration_lookup_and_capped_export_use_edited_frame_clock,,rust,ok
+x86_64,camera,nonlinear_disparity_matches_whole_lut_for_four_depths,,rust,ok
+x86_64,sequence,config_is_sent_on_nonzero_restarts_and_long_loops_do_not_expand,,rust,ok
+x86_64,sequence,delayed_color_drains_short_edits_and_seeks_with_both_auxiliaries,,rust,ok
+x86_64,sequence,predictive_pictures_vfr_prefix_widths_and_terminal_drain,,rust,ok
+x86_64,sequence,native::sequence::codec::work::tests::bounded_repeated_submissions_and_delayed_output,,rust,ok
+x86_64,sequence,native::sequence::codec::work::tests::one_non_displayed_packet_per_picture,,rust,ok
+x86_64,sequence,native::sequence::codec::work::tests::persistent_non_output_exhausts_work,,rust,ok
+x86_64,sequence,native::sequence::codec::work::tests::extra_output_does_not_grant_credit,,rust,ok
+x86_64,sequence,sequence::work::tests::bounded_repeated_submissions_and_delayed_output,,rust,ok
+x86_64,sequence,sequence::work::tests::one_non_displayed_packet_per_picture,,rust,ok
+x86_64,sequence,sequence::work::tests::persistent_non_output_exhausts_work,,rust,ok
+x86_64,sequence,sequence::work::tests::extra_output_does_not_grant_credit,,rust,ok
+x86_64,sequence,metadata-1024,original,original,1024 packets bytes=ok durations=ok end=13
+x86_64,sequence,metadata-1024,original,rust,1024 packets bytes=ok durations=ok end=13
+x86_64,sequence,metadata-1024,rust,original,1024 packets bytes=ok durations=ok end=13
+x86_64,sequence,metadata-1024,rust,rust,1024 packets bytes=ok durations=ok end=13
+x86_64,sensor,sensor-heic,original,original,pol=0 bad=0 nuc=0
+x86_64,sensor,sensor-heic,original,rust,pol=0 bad=0 nuc=0
+x86_64,sensor,sensor-heic,rust,original,pol=0 bad=0 nuc=0
+x86_64,sensor,sensor-heic,rust,rust,pol=0 bad=0 nuc=0
+x86_64,sensor,sensor-avif,original,original,pol=0 bad=0 nuc=0
+x86_64,plugin,delay-48,original,original,0/0 polls=49 flush=1 free=1
+x86_64,plugin,delay-49,original,original,0/0 polls=50 flush=1 free=1
+x86_64,plugin,delay-50,original,original,7/0 polls=50 flush=1 free=1
+x86_64,sensor,sensor-avif,original,rust,pol=0 bad=0 nuc=0
+x86_64,plugin,delay-48,original,rust,0/0 polls=49 flush=1 free=1
+x86_64,plugin,delay-49,original,rust,0/0 polls=50 flush=1 free=1
+x86_64,plugin,delay-50,original,rust,7/0 polls=50 flush=1 free=1
+x86_64,sensor,sensor-avif,rust,original,pol=0 bad=0 nuc=0
+x86_64,plugin,delay-48,rust,original,0/0 polls=49 flush=1 free=1
+x86_64,plugin,delay-49,rust,original,0/0 polls=50 flush=1 free=1
+x86_64,plugin,delay-50,rust,original,7/0 polls=50 flush=1 free=1
+x86_64,sensor,sensor-avif,rust,rust,pol=0 bad=0 nuc=0
+x86_64,plugin,delay-48,rust,rust,0/0 polls=49 flush=1 free=1
+x86_64,plugin,delay-49,rust,rust,0/0 polls=50 flush=1 free=1
+x86_64,plugin,delay-50,rust,rust,7/0 polls=50 flush=1 free=1
+x86_64,sensor,sensor-unci,original,original,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,sensor,sensor-unci,original,rust,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,sensor,sensor-unci,rust,original,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,sensor,sensor-unci,rust,rust,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok

@@ -405,3 +405,97 @@ fn snuc() {
 fn snuc_bad_version() {
     bad_version(SNUC, "snuc");
 }
+
+#[test]
+fn sbpm_arrays_and_truncated_counts() {
+    // One component, corrected, one row, one column and one (row, column).
+    let bytes = b"\0\0\0\x31sbpm\0\0\0\0\0\0\0\x01\0\0\0\x02\x80\
+        \0\0\0\x01\0\0\0\x01\0\0\0\x01\0\0\0\x07\0\0\0\x0f\0\0\0\x03\0\0\0\x02";
+    let b = round_trip(
+        Property::BadPixels {
+            ids: vec![2],
+            applied: true,
+            rows: vec![7],
+            columns: vec![15],
+            pixels: vec![[3, 2]],
+        },
+        bytes,
+    );
+    assert!(b.to_string().contains("bad_pixel[0]: row=3, column=2"));
+    bad_version(bytes, "sbpm");
+    for pos in [21, 25, 29] {
+        let mut invalid = *bytes;
+        invalid[pos..pos + 4].fill(0xff);
+        assert_eq!(
+            UncompressedBox::parse(&invalid).unwrap_err(),
+            BoxError::Item(ItemError::Truncated)
+        );
+    }
+}
+
+#[test]
+fn unci_sensor_associations_survive_tile_updates() {
+    use heif_core::{
+        ImageIndex,
+        uncompressed::{Image, UnciEncodingOptions, UnciParameters},
+    };
+    let mut tile = Layout::rgb(8, false).blank(2, 2).unwrap();
+    let options = UnciEncodingOptions::default();
+    let tables = vec![
+        Property::Polarization {
+            ids: vec![0, 2],
+            width: 1,
+            height: 1,
+            angles: vec![u32::MAX],
+        },
+        Property::BadPixels {
+            ids: vec![],
+            applied: false,
+            rows: vec![],
+            columns: vec![],
+            pixels: vec![[0, 1]],
+        },
+        Property::NonUniformity {
+            ids: vec![1],
+            applied: true,
+            width: 1,
+            height: 1,
+            gains: vec![1f32.to_bits()],
+            offsets: vec![(-0.25f32).to_bits()],
+        },
+    ];
+    let verify = |bytes: &[u8]| {
+        let index = ImageIndex::parse(bytes).unwrap();
+        let properties = index.associated_properties(index.primary_id()).unwrap();
+        assert!(properties.iter().any(|p| &p.kind == b"cmpd"));
+        let decoded: Vec<_> = properties
+            .into_iter()
+            .filter(|p| matches!(&p.kind, b"splz" | b"sbpm" | b"snuc"))
+            .map(|p| UncompressedBox::from_property(p).unwrap())
+            .collect();
+        assert_eq!(decoded, tables);
+        Image::decode(bytes).unwrap()
+    };
+    let single = options.encode_with_sensors(&tile, &tables).unwrap();
+    assert_eq!(verify(&single).planes, tile.planes);
+    let mut draft = options
+        .add_empty(
+            Some(UnciParameters {
+                image_width: 4,
+                image_height: 2,
+                tile_width: 2,
+                tile_height: 2,
+                ..Default::default()
+            }),
+            &tile,
+        )
+        .unwrap();
+    draft.set_sensors(tables.clone());
+    assert_eq!(verify(&draft.snapshot().unwrap()).planes[0], [0; 8]);
+    tile.planes[0].fill(33);
+    draft.set_tile(1, 0, &tile).unwrap();
+    assert_eq!(
+        verify(&draft.finish().unwrap()).planes[0],
+        [0, 0, 33, 33, 0, 0, 33, 33]
+    );
+}

@@ -207,4 +207,4 @@ P13.8,tiling,heif_image_handle_decode_image_tile,libheif/api/libheif/heif_tiling
 P13.8,tiling,heif_context_encode_grid,libheif/api/libheif/heif_tiling.h#L116,libheif/api/libheif/heif_tiling.cc#L157,crates/heif-capi/src/encode/derived.rs#L314,1,1,已实现,已验证,单次写入两个 64×64 图块，对照重读几何、图块顺序及原版参数次序。
 P13.8,tiling,heif_context_add_grid_image,libheif/api/libheif/heif_tiling.h#L125,libheif/api/libheif/heif_tiling.cc#L231,crates/heif-capi/src/encode/derived.rs#L360,1,1,已实现,已验证,核对分步建立的 122×64 画布、两列一行及末块裁边。
 P13.8,tiling,heif_context_add_image_tile,libheif/api/libheif/heif_tiling.h#L139,libheif/api/libheif/heif_tiling.cc#L290,crates/heif-capi/src/encode/derived.rs#L388,1,1,已实现,已验证,倒序写入两块不同内容的 AV1 图块，重读核对位置、编号与像素。
-P13.8,uncompressed,heif_context_add_empty_unci_image,libheif/api/libheif/heif_uncompressed.h#L118,libheif/api/libheif/heif_uncompressed.cc#L89,crates/heif-capi/src/image/unci.rs#L270,1,1,已实现,已验证,对照直接参数、选项内嵌参数、两者同时提供的优先级及同时缺失时的错误码。
+P13.8,uncompressed,heif_context_add_empty_unci_image,libheif/api/libheif/heif_uncompressed.h#L118,libheif/api/libheif/heif_uncompressed.cc#L89,crates/heif-capi/src/image/unci.rs#L277,1,1,已实现,已验证,对照直接参数、选项内嵌参数、两者同时提供的优先级及同时缺失时的错误码。

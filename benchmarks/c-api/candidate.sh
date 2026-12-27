@@ -18,6 +18,23 @@ cp "$src/COPYING" "$sdk/COPYING.libheif"
 sed -i 's@^#define LIBHEIF_PLUGIN_DIRECTORY .*@#define LIBHEIF_PLUGIN_DIRECTORY "/usr/local/lib/libheif"@' "$sdk/include/libheif/heif_version.h"
 git rev-parse HEAD > "$sdk/COMMIT"
 readelf -d "$sdk/lib/libheif.so.1" | grep NEEDED > "$sdk/NEEDED"
+# Record the exact dynamically resolved dependencies without embedding build paths.
+{
+    rustc -Vv
+    cc -dumpfullversion
+    sha256sum Cargo.lock
+    for lib in aom dav1d x265; do
+        printf '%s %s\n' "$lib" "$(pkg-config --modversion "$lib")"
+    done
+    echo "libheif 1.23.7 headers, libde265 1.1.3"
+} > "$sdk/BUILD.txt"
+ldd "$sdk/lib/libheif.so.1" > "$stage/loaded"
+if grep -q 'not found' "$stage/loaded"; then cat "$stage/loaded" >&2; exit 1; fi
+while read -r soname path; do
+    hash=$(sha256sum "$path")
+    printf '%s  %s\n' "${hash%% *}" "$soname"
+done < <(awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' "$stage/loaded" | LC_ALL=C sort) > "$sdk/DEPENDENCIES.sha256"
+test -s "$sdk/DEPENDENCIES.sha256"
 cat > "$sdk/lib/pkgconfig/libheif.pc" <<'PC'
 prefix=${pcfiledir}/../..
 libdir=${prefix}/lib
@@ -35,7 +52,8 @@ cat > "$sdk/README.md" <<'DOC'
 
 This build targets the stable libheif 1.23.7 C ABI. It uses explicit plugin loading.
 See COMMIT for the Rust source revision and NEEDED for shared library dependencies.
-The codecs are separate. Use an isolated directory and check the dependencies with ldd.
+BUILD.txt lists the toolchain and codec versions. DEPENDENCIES.sha256 records the
+resolved runtime libraries on the build host for comparison. The codecs are separate. Use an isolated directory and check the dependencies with ldd.
 The upstream development headers include declarations outside the 466 supported symbols.
 See docs/c-abi-excluded.csv in the source tree for exclusions.
 

@@ -75,6 +75,8 @@ case "$1" in
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
     ;;
   review)
+    LIBHEIF_EXTRA="$extra" LIBHEIF_RUST="$rust" bash benchmarks/c-api/p139_plugin.sh
+    python3 benchmarks/c-api/p1310.py --prefix "$prefix" --extra "$extra" --rust "$rust" --output "$work/p13-boundaries.csv"
     python3 benchmarks/c-api/p135.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
     python3 benchmarks/c-api/p13_final.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
     python3 benchmarks/c-api/upstream_cases.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"

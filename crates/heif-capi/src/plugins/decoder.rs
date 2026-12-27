@@ -318,12 +318,19 @@ impl Selected {
             };
             let p = self.module.raw;
             let v = &*p.cast::<V1>();
+            // A null v1 factory marks an enumerable dummy plugin, even when
+            // new_decoder2 is present (libheif 1.23.7, codecs/decoder.cc).
+            let legacy = v.new.ok_or(error(
+                11,
+                6003,
+                c"Cannot decode with a dummy decoder plugin.",
+            ))?;
             let free = v.free.ok_or(UNSUPPORTED)?;
             let ext = (v.version >= 5).then(|| &*p.cast::<V5>());
             if let Some(create) = ext.and_then(|e| e.new) {
                 check(create(&mut state, &cfg))?
             } else {
-                check(v.new.ok_or(UNSUPPORTED)?(&mut state))?
+                check(legacy(&mut state))?
             }
             let _owner = State(state, free);
             if v.version >= 2 {

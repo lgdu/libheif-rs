@@ -131,13 +131,23 @@ impl UnciEncodingOptions {
     /// derives the box version from the layout. Use
     /// [Image::encode_with_short_form] to explicitly force a full header.
     pub fn encode(&self, image: &Image) -> Result<Vec<u8>> {
+        self.encode_with_sensors(image, &[])
+    }
+    #[doc(hidden)]
+    pub fn encode_with_sensors(
+        &self,
+        image: &Image,
+        sensors: &[boxes::Property],
+    ) -> Result<Vec<u8>> {
         if image.layout.columns != 1 || image.layout.rows != 1 {
             return Err(Error::Invalid("use the tiled unci encoder"));
         }
-        match self.nested().and_then(|p| p.compression) {
-            Some(method) => image.encode_compressed_profile(method, Units::Image, true),
-            None => image.encode(),
-        }
+        image.encode_configured(
+            self.nested().and_then(|p| p.compression),
+            Units::Image,
+            true,
+            sensors,
+        )
     }
 
     /// Direct parameters take precedence over the version-8 option. Reject
@@ -158,6 +168,7 @@ impl UnciEncodingOptions {
         Ok(UnciEncoder {
             image: prototype.blank_tiled(cols, rows)?,
             compression: p.compression,
+            sensors: Vec::new(),
         })
     }
 }
@@ -166,9 +177,14 @@ impl UnciEncodingOptions {
 pub struct UnciEncoder {
     image: Image,
     compression: Option<Compression>,
+    sensors: Vec<boxes::Property>,
 }
 
 impl UnciEncoder {
+    #[doc(hidden)]
+    pub fn set_sensors(&mut self, sensors: Vec<boxes::Property>) {
+        self.sensors = sensors;
+    }
     pub fn set_tile(&mut self, column: u32, row: u32, tile: &Image) -> Result<()> {
         self.image.set_tile(column, row, tile)
     }
@@ -179,11 +195,7 @@ impl UnciEncoder {
 
     /// Serialize without consuming the draft. Later tile writes remain possible.
     pub fn snapshot(&self) -> Result<Vec<u8>> {
-        match self.compression {
-            Some(method) => self
-                .image
-                .encode_compressed_profile(method, Units::Tile, true),
-            None => self.image.encode(),
-        }
+        self.image
+            .encode_configured(self.compression, Units::Tile, true, &self.sensors)
     }
 }

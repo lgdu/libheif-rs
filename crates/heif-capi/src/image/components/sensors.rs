@@ -327,6 +327,195 @@ data!(heif_image_get_polarization_pattern_data,polar,[angles],ids:u32,angles:f32
 data!(heif_image_get_sensor_bad_pixels_map_data,bad,[],ids:u32,rows:u32,cols:u32,pixels:[u32;2]);
 data!(heif_image_get_sensor_nuc_data,nuc,[],ids:u32,gains:f32,offsets:f32);
 
+// The C API uses one-based component IDs. On disk these tables refer to
+// zero-based cmpd definitions. uncC can reference a definition more than once.
+use heif_core::uncompressed::{
+    self as unc,
+    boxes::{Property, UncompressedBox},
+};
+
+impl Image {
+    pub(in crate::image) fn sensor_properties(
+        &self,
+        template: &unc::Image,
+    ) -> Result<Vec<Property>, Error> {
+        let tables = &self.components.sensor;
+        if tables.polar.is_empty() && tables.bad.is_empty() && tables.nuc.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Layout::write_properties puts data planes first, then Bayer reference
+        // kinds in first-use order. A reference can precede a plane in the API.
+        let mut map = BTreeMap::new();
+        for id in 1..=self.count() as u32 {
+            if self.component(id).is_some_and(|(_, _, stride)| stride != 0) {
+                map.insert(id, map.len() as u32);
+            }
+        }
+        if let Some(pat) = &self.components.pattern {
+            let desc = template.component_descriptions().map_err(Failure::from)?;
+            for (site, ref_id) in pat.sites.iter().zip(desc.site_ids) {
+                map.insert(site.id, ref_id - 1);
+            }
+        }
+        let ids = |src: &[u32]| -> Result<Vec<u32>, Error> {
+            let mut indices = src
+                .iter()
+                .map(|id| map.get(id).copied().ok_or(BAD))
+                .collect::<Result<Vec<_>, _>>()?;
+            indices.sort_unstable();
+            indices.dedup();
+            Ok(indices)
+        };
+        let bits = |src: &[f32]| src.iter().map(|v| v.to_bits()).collect();
+        let mut out = Vec::new();
+        for p in &tables.polar {
+            out.push(Property::Polarization {
+                ids: ids(&p.ids)?,
+                width: p.w,
+                height: p.h,
+                angles: bits(&p.angles),
+            });
+        }
+        for p in &tables.bad {
+            out.push(Property::BadPixels {
+                ids: ids(&p.ids)?,
+                applied: p.applied != 0,
+                rows: p.rows.clone(),
+                columns: p.cols.clone(),
+                pixels: p.pixels.clone(),
+            });
+        }
+        for p in &tables.nuc {
+            out.push(Property::NonUniformity {
+                ids: ids(&p.ids)?,
+                applied: p.applied != 0,
+                width: p.w,
+                height: p.h,
+                gains: bits(&p.gains),
+                offsets: bits(&p.offsets),
+            });
+        }
+        Ok(out)
+    }
+
+    pub(in crate::image) fn read_sensors(
+        &mut self,
+        props: &[heif_core::BoxView<'_>],
+    ) -> Result<(), Error> {
+        let mut sensors = props
+            .iter()
+            .filter(|p| matches!(&p.kind, b"splz" | b"sbpm" | b"snuc"))
+            .peekable();
+        if sensors.peek().is_none() {
+            return Ok(());
+        }
+        let parse = |p| {
+            UncompressedBox::from_property(p).map_err(|e| match e {
+                unc::boxes::BoxError::Item(e) => Failure::from(e),
+                _ => Failure::UnsupportedFeature,
+            })
+        };
+        let mut map: Vec<Vec<u32>> = Vec::new();
+        if let Some(p) = props.iter().find(|p| &p.kind == b"cmpd") {
+            if let Property::Definitions(v) = parse(*p)? {
+                map.resize_with(v.len(), Vec::new);
+            }
+        }
+        let mut bind = |index: usize, id: u32| -> Result<(), Error> {
+            let group = map.get_mut(index).ok_or(Failure::Invalid)?;
+            // Plane IDs arrive in increasing order. Repeated Bayer sites
+            // for one definition all refer to the same reference ID.
+            if group.last() != Some(&id) {
+                group.push(id);
+            }
+            Ok(())
+        };
+        if let Some(p) = props.iter().find(|p| &p.kind == b"uncC") {
+            if let Property::Configuration(c) = parse(*p)? {
+                for (id, channel) in (1..).zip(&c.components) {
+                    bind(channel.index as usize, id)?;
+                }
+            }
+        }
+        if let Some(pat) = &self.components.pattern {
+            let p = props
+                .iter()
+                .find(|p| &p.kind == b"cpat")
+                .ok_or(Failure::Invalid)?;
+            for (record, site) in p
+                .payload
+                .get(8..)
+                .ok_or(Failure::Truncated)?
+                .chunks_exact(8)
+                .zip(&pat.sites)
+            {
+                let index =
+                    u32::from_be_bytes(record[..4].try_into().map_err(|_| Failure::Truncated)?);
+                bind(index as usize, site.id)?;
+            }
+        }
+        let ids = |mut indices: Vec<u32>| -> Result<Vec<u32>, Error> {
+            // Never expand a repeated index into the same group twice.
+            indices.sort_unstable();
+            indices.dedup();
+            let mut ids = Vec::new();
+            for i in indices {
+                ids.extend_from_slice(map.get(i as usize).ok_or(Failure::Invalid)?);
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            Ok(ids)
+        };
+        let floats = |values: Vec<u32>| values.into_iter().map(f32::from_bits).collect();
+        let sensor = &mut self.components.sensor;
+        for &p in sensors {
+            match parse(p)? {
+                Property::Polarization {
+                    ids: idx,
+                    width: w,
+                    height: h,
+                    angles,
+                } => sensor.polar.push(Polar {
+                    ids: ids(idx)?,
+                    w,
+                    h,
+                    angles: floats(angles),
+                }),
+                Property::BadPixels {
+                    ids: idx,
+                    applied,
+                    rows,
+                    columns: cols,
+                    pixels,
+                } => sensor.bad.push(Bad {
+                    ids: ids(idx)?,
+                    applied: applied.into(),
+                    rows,
+                    cols,
+                    pixels,
+                }),
+                Property::NonUniformity {
+                    ids: idx,
+                    applied,
+                    width: w,
+                    height: h,
+                    gains,
+                    offsets,
+                } => sensor.nuc.push(Nuc {
+                    ids: ids(idx)?,
+                    applied: applied.into(),
+                    w,
+                    h,
+                    gains: floats(gains),
+                    offsets: floats(offsets),
+                }),
+                _ => return Err(Failure::Invalid.into()),
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(all(
     test,
     target_os = "linux",

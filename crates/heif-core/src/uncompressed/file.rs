@@ -32,26 +32,32 @@ impl Image {
     /// Apply an explicitly signalled generic compression method. Requires
     /// the compression feature. Units are independent streams.
     pub fn encode_compressed(&self, encoding: Compression, units: Units) -> Result<Vec<u8>> {
-        self.encode_compressed_profile(encoding, units, false)
+        self.encode_configured(Some(encoding), units, false, &[])
     }
 
-    pub(super) fn encode_compressed_profile(
+    pub(super) fn encode_configured(
         &self,
-        encoding: Compression,
+        encoding: Option<Compression>,
         units: Units,
         prefer_short: bool,
+        sensors: &[boxes::Property],
     ) -> Result<Vec<u8>> {
+        let profile = self.short_profile(prefer_short && sensors.is_empty());
+        let Some(encoding) = encoding else {
+            return self.file_with_sensors(&self.encode_packet()?, &[], 0, profile, sensors);
+        };
         let raw = if units == Units::Tile {
             self.encode_grouped()?
         } else {
             self.encode_packet()?
         };
         let (coded, props) = compression::pack(self, &raw, encoding, units)?;
-        self.file(
+        self.file_with_sensors(
             &coded,
             &props.0,
             if units == Units::Image { 1 } else { 2 },
-            self.short_profile(prefer_short),
+            profile,
+            sensors,
         )
     }
     fn file(
@@ -60,6 +66,16 @@ impl Image {
         extras: &[u8],
         extra_count: u8,
         profile: Option<[u8; 4]>,
+    ) -> Result<Vec<u8>> {
+        self.file_with_sensors(packet, extras, extra_count, profile, &[])
+    }
+    fn file_with_sensors(
+        &self,
+        packet: &[u8],
+        extras: &[u8],
+        extra_count: u8,
+        profile: Option<[u8; 4]>,
+        sensors: &[boxes::Property],
     ) -> Result<Vec<u8>> {
         let mut w = Writer(Vec::new());
         w.0.try_reserve_exact(packet.len() + self.layout.check()? + extras.len() + 512)
@@ -79,6 +95,24 @@ impl Image {
             self.layout.write_properties(&mut w);
             3 + u8::from(self.layout.pattern.is_some())
         };
+        // Sensor boxes are nonessential and require explicit cmpd indices.
+        if sensors.len()
+            + usize::from(first_size_property + extra_count + u8::from(self.color.is_some()))
+            > crate::item::MAX_PROPERTIES
+        {
+            return Err(Error::Limit);
+        }
+        for sensor in sensors {
+            if !matches!(&sensor.kind(), b"splz" | b"sbpm" | b"snuc") {
+                return Err(BAD);
+            }
+            let bytes = sensor.encode()?;
+            if w.0.len() + bytes.len() > MAX_BYTES {
+                return Err(Error::Limit);
+            }
+            w.0.try_reserve(bytes.len()).map_err(|_| Error::Limit)?;
+            w.0.extend_from_slice(&bytes);
+        }
         let ispe = w.start(b"ispe");
         w.u32(0);
         w.u32(self.width);
@@ -99,13 +133,13 @@ impl Image {
         w.u32(0);
         w.u32(1);
         w.u16(1);
-        let ispe = first_size_property;
+        let ispe = first_size_property + sensors.len() as u8;
         let last = ispe + u8::from(self.color.is_some());
         w.0.push(last + extra_count);
-        for i in 1..ispe {
+        for i in 1..first_size_property {
             w.0.push(0x80 | i)
         }
-        w.0.push(ispe);
+        w.0.extend(first_size_property..=ispe);
         if self.color.is_some() {
             w.0.push(last)
         }

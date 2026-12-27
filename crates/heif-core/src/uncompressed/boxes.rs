@@ -408,6 +408,13 @@ pub enum Property {
         height: u16,
         angles: Vec<u32>,
     },
+    BadPixels {
+        ids: Vec<u32>,
+        applied: bool,
+        rows: Vec<u32>,
+        columns: Vec<u32>,
+        pixels: Vec<[u32; 2]>,
+    },
     NonUniformity {
         ids: Vec<u32>,
         applied: bool,
@@ -427,6 +434,7 @@ impl Property {
             Self::Units(_) => b"icef",
             Self::ChromaLocation(_) => b"cloc",
             Self::Polarization { .. } => b"splz",
+            Self::BadPixels { .. } => b"sbpm",
             Self::NonUniformity { .. } => b"snuc",
         }
     }
@@ -510,13 +518,35 @@ impl UncompressedBox {
         bytes: &[u8],
         max_tiles: u64,
     ) -> std::result::Result<Self, BoxError> {
-        use Property::*;
         let mut boxes = Boxes::new(bytes);
         let view = boxes.next().ok_or(Error::Truncated)??;
         if boxes.next().is_some() {
             return Err(Error::Invalid("multiple property boxes").into());
         }
-        if bytes.len() > MAX_BYTES {
+        Self::read(view, bytes.len(), max_tiles)
+    }
+
+    /// Parse an item property without copying a potentially large correction table.
+    pub fn from_property(view: crate::BoxView<'_>) -> std::result::Result<Property, BoxError> {
+        let size = view.payload.len().saturating_add(8);
+        Ok(Self::read(
+            crate::BoxView {
+                payload_offset: 8,
+                ..view
+            },
+            size,
+            u64::MAX,
+        )?
+        .data)
+    }
+
+    fn read(
+        view: crate::BoxView<'_>,
+        size: usize,
+        max_tiles: u64,
+    ) -> std::result::Result<Self, BoxError> {
+        use Property::*;
+        if size > MAX_BYTES {
             return Err(Error::Limit.into());
         }
         let kind = view.kind;
@@ -577,6 +607,29 @@ impl UncompressedBox {
                     angles: words(&mut r, n)?,
                 }
             }
+            b"sbpm" => {
+                let ids = read_ids(&mut r)?;
+                let applied = r.uint(1)? & 0x80 != 0;
+                let (nr, nc, np) = (r.uint(4)?, r.uint(4)?, r.uint(4)?);
+                // Check all three lengths together before reserving any storage.
+                if nr as u64 + nc as u64 + 2 * np as u64 > (r.0.len() / 4) as u64 {
+                    return Err(Error::Truncated.into());
+                }
+                let rows = words(&mut r, nr)?;
+                let columns = words(&mut r, nc)?;
+                let mut pixels = Vec::new();
+                pixels.try_reserve_exact(np).map_err(|_| Error::Limit)?;
+                for _ in 0..np {
+                    pixels.push([r.uint(4)? as u32, r.uint(4)? as u32]);
+                }
+                BadPixels {
+                    ids,
+                    applied,
+                    rows,
+                    columns,
+                    pixels,
+                }
+            }
             b"snuc" => {
                 let ids = read_ids(&mut r)?;
                 let flags = r.uint(1)?;
@@ -603,7 +656,7 @@ impl UncompressedBox {
         r.end()?;
         Ok(Self {
             data,
-            size: bytes.len(),
+            size,
             header_size: view.payload_offset + usize::from(full) * 4,
         })
     }
@@ -611,13 +664,18 @@ impl UncompressedBox {
     /// Write a complete box. `icef` uses the shortest widths covering all
     /// entries and implicit offsets if the compressed units are contiguous.
     pub fn encode(&self) -> Result<Vec<u8>> {
+        self.data.encode()
+    }
+}
+impl Property {
+    pub(super) fn encode(&self) -> Result<Vec<u8>> {
         use Property::*;
         let mut w = Writer(Vec::new());
-        let start = w.start(&self.data.kind());
-        if let Some(version) = self.data.version() {
+        let start = w.start(&self.kind());
+        if let Some(version) = self.version() {
             w.u32(u32::from(version) << 24);
         }
-        match &self.data {
+        match self {
             Definitions(defs) => {
                 if !(1..=MAX_COMPONENTS).contains(&defs.len()) {
                     return Err(Error::Limit);
@@ -679,6 +737,28 @@ impl UncompressedBox {
                 w.u16(*height);
                 for &bits in angles {
                     w.u32(bits);
+                }
+            }
+            BadPixels {
+                ids,
+                applied,
+                rows,
+                columns,
+                pixels,
+            } => {
+                write_ids(&mut w, ids)?;
+                w.0.push(u8::from(*applied) << 7);
+                let n = rows.len() as u64 + columns.len() as u64 + 2 * pixels.len() as u64;
+                if n > ((MAX_BYTES - w.0.len() - 12) / 4) as u64 {
+                    return Err(Error::Limit);
+                }
+                w.0.try_reserve_exact(n as usize * 4 + 12)
+                    .map_err(|_| Error::Limit)?;
+                for count in [rows.len(), columns.len(), pixels.len()] {
+                    w.u32(count as u32);
+                }
+                for &value in rows.iter().chain(columns).chain(pixels.iter().flatten()) {
+                    w.u32(value);
                 }
             }
             NonUniformity {

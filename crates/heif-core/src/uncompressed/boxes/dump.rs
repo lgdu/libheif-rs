@@ -134,6 +134,26 @@ impl fmt::Display for UncompressedBox {
                     }
                 }
             }
+            BadPixels {
+                ids,
+                applied,
+                rows,
+                columns,
+                pixels,
+            } => {
+                sensor(f, ids)?;
+                writeln!(f, "correction_applied: {}", u8::from(*applied))?;
+                for (label, values) in [("row", rows), ("column", columns)] {
+                    writeln!(f, "num_bad_{label}s: {}", values.len())?;
+                    for (i, v) in values.iter().enumerate() {
+                        writeln!(f, "  bad_{label}[{i}]: {v}")?;
+                    }
+                }
+                writeln!(f, "num_bad_pixels: {}", pixels.len())?;
+                for (i, [row, col]) in pixels.iter().enumerate() {
+                    writeln!(f, "  bad_pixel[{i}]: row={row}, column={col}")?;
+                }
+            }
             NonUniformity {
                 ids,
                 applied,

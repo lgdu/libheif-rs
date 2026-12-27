@@ -1,0 +1,7 @@
+arch,phase,symbols,cases,observations
+aarch64,p136,69,15,342
+aarch64,p137,71,11,1174
+aarch64,p138,69,6,373
+x86_64,p136,69,15,342
+x86_64,p137,71,11,1174
+x86_64,p138,69,6,373

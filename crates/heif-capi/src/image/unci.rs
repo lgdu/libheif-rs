@@ -250,14 +250,21 @@ pub(crate) unsafe fn encode(
         unci_parameters: nested,
     };
     let template = convert(img)?;
+    let sensors = img.sensor_properties(&template)?;
     let (file, encoder) = if let Some(p) = direct {
         c.limits.check_pixels(p.w, p.h)?;
-        let e = options
+        let mut e = options
             .add_empty(Some(p.read()?), &template)
             .map_err(Failure::from)?;
+        e.set_sensors(sensors);
         (e.snapshot().map_err(Failure::from)?, Some(e))
     } else {
-        (options.encode(&template).map_err(Failure::from)?, None)
+        (
+            options
+                .encode_with_sensors(&template, &sensors)
+                .map_err(Failure::from)?,
+            None,
+        )
     };
     let handle = c.install_single(file)?;
     c.settings.notes().unci = encoder;
@@ -301,6 +308,22 @@ pub(crate) fn tile(c: &Context, x: u32, y: u32, img: &Image) -> Result<(), Error
         .map_err(|e| Failure::from(e).into())
 }
 pub(crate) fn decode(
+    h: &Handle,
+    space: i32,
+    chroma: i32,
+    xy: Option<(u32, u32)>,
+) -> Result<Image, Error> {
+    let mut img = decode_pixels(h, space, chroma, xy)?;
+    if h.info.coded {
+        let props = ImageIndex::parse(h.bytes())
+            .and_then(|i| i.associated_properties(h.info.id))
+            .map_err(Failure::from)?;
+        img.read_sensors(&props)?;
+    }
+    Ok(img)
+}
+
+fn decode_pixels(
     h: &Handle,
     space: i32,
     chroma: i32,

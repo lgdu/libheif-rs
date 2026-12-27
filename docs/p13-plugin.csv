@@ -1,0 +1,13 @@
+api,writer,reader,factory,error,visible_yuv
+v5,extra,extra,dummy,11/6003,none
+v5,extra,extra,full,0/0,match
+v5,rust,extra,full,0/0,match
+v5,extra,rust,dummy,11/6003,none
+v5,extra,rust,full,0/0,match
+v5,rust,rust,full,0/0,match
+v6,extra,extra,dummy,11/6003,none
+v6,extra,extra,full,0/0,match
+v6,rust,extra,full,0/0,match
+v6,extra,rust,dummy,11/6003,none
+v6,extra,rust,full,0/0,match
+v6,rust,rust,full,0/0,match
