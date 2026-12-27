@@ -1,6 +1,12 @@
 name: P15 native packaging
 on:
   workflow_dispatch:
+    inputs:
+      apple:
+        description: Apple ARM64 build image
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
   push:
     paths:
       - '.github/workflows/p15-native.yml'
@@ -12,12 +18,17 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
   framework:
-    runs-on: macos-15
+    runs-on: ${{ inputs.apple || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check platform, portable Rust, Wasm and the JavaScript bridge
+        run: |
+          sw_vers
+          test "$(uname -m)" = arm64
+          bash benchmarks/sequence/portable.sh
       - name: Install native codecs
         run: |
           export HOMEBREW_NO_AUTO_UPDATE=1
