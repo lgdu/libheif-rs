@@ -18,6 +18,7 @@ path = "main.rs"
 [features]
 avif = ["dep:heif-avif"]
 profile-avif = ["avif", "heif-avif/bench"]
+profile-heic = ["heif-heic/bench"]
 
 [dependencies.heif-avif]
 path = "../../crates/heif-avif"
@@ -32,3 +33,8 @@ required-features = ["avif"]
 name = "avif-stages"
 path = "avif_stages.rs"
 required-features = ["profile-avif"]
+
+[[bin]]
+name = "heic-grid-stages"
+path = "p185_grid.rs"
+required-features = ["profile-heic"]

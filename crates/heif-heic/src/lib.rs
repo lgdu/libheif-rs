@@ -92,15 +92,16 @@ pub use encoder::sequence_config as plugin_sequence_config;
 #[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
-    HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
-    SequenceEncodingOptions, StillControls, derive_iso_gain_map, encode, encode_controlled,
-    encode_grid, encode_grid_planar, encode_grid_planar_with_alpha, encode_grid_rgba,
-    encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_tiled,
-    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
-    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
-    encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
-    encode_planar_with_alpha_backends, encode_planar_with_backend, encode_planar_with_threads,
-    encode_with_threads, planar_input_capacity,
+    HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
+    SequenceEncoder, SequenceEncodingOptions, StillControls, derive_iso_gain_map, encode,
+    encode_controlled, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
+    encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_grids,
+    encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
+    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
+    encode_planar_in_place_with_threads, encode_planar_with_alpha_backends,
+    encode_planar_with_backend, encode_planar_with_threads, encode_tiled_planar,
+    encode_tiled_planar_with_alpha, encode_with_threads, planar_input_capacity,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
@@ -122,6 +123,8 @@ pub use thumbnail::encode_with_thumbnail;
 pub use unc_encode::encode_uncompressed_yuv;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
+#[cfg(feature = "bench")]
+mod stages;
 
 /// Apply the parent Grid orientation to one independently decoded tile.
 #[doc(hidden)]
@@ -564,6 +567,7 @@ pub mod bench {
         run as decode_rgba, run_borrowed as with_decoded_alpha_planes,
         run_planar as decode_planar_with_alpha, run_planar_into as decode_planar_with_alpha_into,
     };
+    pub use super::stages::{Stages, profile_grid_rgb8};
     use super::{DecodeError, PlanarInfo, PlaneView};
     #[cfg(feature = "encode")]
     pub use heif_pixels::i420_kernel;

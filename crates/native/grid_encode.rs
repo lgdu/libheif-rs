@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "grid_encode/planar.rs"]
 pub(crate) mod planar;
-pub use planar::{encode_grid_planar, encode_grid_planar_with_alpha};
+pub use planar::{
+    encode_grid_planar, encode_grid_planar_with_alpha, encode_tiled_planar,
+    encode_tiled_planar_with_alpha,
+};
 
 /// Settings for encoding a single-level, row-major image grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +107,7 @@ pub(crate) fn layout(
 
 // MIAF §7.3.11.4.2 requires both visible axes to be even for 4:2:0.
 // All colour tiles must make the same decision, including interior tiles.
-fn requires_444((width, height): (u32, u32)) -> bool {
+pub(super) fn requires_444((width, height): (u32, u32)) -> bool {
     cfg!(heif_av1) && (width | height) & 1 != 0
 }
 
@@ -186,7 +189,7 @@ pub(crate) fn pad_tile(
 
 // Append one packed tile or a single native plane to the reserved buffer.
 // One step spans a whole pixel for RGB(A) and a sample for a planar input.
-fn append_rect(
+pub(super) fn append_rect(
     buf: &mut Vec<u8>,
     pixels: &[u8],
     (width, height): (u32, u32),
@@ -256,6 +259,26 @@ pub(crate) fn assemble(
     premultiplied: Option<bool>,
 ) -> Result<Vec<u8>, EncodeError> {
     assemble_with_transforms(tiles, size, premultiplied, &[], &[])
+}
+
+pub(crate) fn assemble_tiled(
+    tiles: &[EncodedTile],
+    size: (u32, u32),
+    association: Option<bool>,
+    fields: heif_core::TiledFields,
+) -> Result<Vec<u8>, EncodeError> {
+    let color: Vec<_> = tiles.iter().map(|t| t.0.as_slice()).collect();
+    if let Some(prem) = association {
+        let masks: Vec<_> = tiles.iter().filter_map(|t| t.1.as_deref()).collect();
+        heif_core::mux_tiled_with_alpha(&color, &masks, size, fields, prem)
+    } else {
+        heif_core::mux_tiled(&color, size, fields)
+    }
+    .map_err(|error| match error {
+        heif_core::ItemError::Limit => Limit,
+        heif_core::ItemError::Invalid(what) => Invalid(what),
+        _ => EncodeError::Packet,
+    })
 }
 
 pub(crate) fn assemble_with_transforms(

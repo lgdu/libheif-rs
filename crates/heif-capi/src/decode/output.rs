@@ -131,10 +131,11 @@ pub(crate) fn render(
     } else {
         ENCODE_COLOR
     });
+    let (input_signal, output_signal) = yuv_profiles(view.source_color(), target, options);
     let preserve = source == colorspace
         && chroma == sampling
         && range == depth
-        && (options.passthrough || view.source_color() == target);
+        && (colorspace != YUV || input_signal == output_signal);
     let alpha = mask.as_ref().map(|m| {
         if preserve {
             m.format().bit_depth()
@@ -355,8 +356,7 @@ impl Output {
         if let Some(mask) = mask {
             // When no conversion is needed, the decoder's independent
             // alpha precision survives. Otherwise coverage follows color.
-            let untouched =
-                same_layout && range == depth && (options.passthrough || color == target_profile);
+            let untouched = same_layout && range == depth && owned.is_none();
             let bits = if untouched {
                 mask.format().bit_depth()
             } else {
@@ -493,13 +493,9 @@ fn to_rgb(
     )?)
 }
 
-fn to_yuv(
-    view: &PlaneView<'_>,
-    target: Format,
-    mut profile: Nclx,
-    options: &Settings,
-) -> Result<Option<PlanarImage>, Failure> {
-    let mut source = view.source_color();
+// Output validation and the converter must agree on whether the target
+// profile actually changes sample values, including unspecified NCLX tags.
+fn yuv_profiles(mut source: Nclx, mut profile: Nclx, options: &Settings) -> (Nclx, Nclx) {
     // Resolve unspecified input values first. Unspecified fields of an
     // explicit target inherit the resolved input. Transfer alone is ignored.
     if source.matrix == 2 {
@@ -525,6 +521,16 @@ fn to_yuv(
         };
     }
     source.transfer = profile.transfer;
+    (source, profile)
+}
+
+fn to_yuv(
+    view: &PlaneView<'_>,
+    target: Format,
+    profile: Nclx,
+    options: &Settings,
+) -> Result<Option<PlanarImage>, Failure> {
+    let (source, profile) = yuv_profiles(view.source_color(), profile, options);
     let input = view.format();
     if input == target && source == profile {
         return Ok(None);
@@ -731,6 +737,46 @@ mod tests {
             }
             assert_eq!(p.pixels, expected);
         }
+    }
+
+    #[test]
+    fn normalized_yuv_noop_preserves_independent_alpha() {
+        let unknown = Nclx {
+            primaries: 2,
+            matrix: 2,
+            transfer: 2,
+            full_range: true,
+        };
+        let color = test_frame(Format::I444p12, unknown, &[2048; 9]);
+        let mask = test_frame(Format::I400p10, unknown, &[0, 511, 1023]);
+        let mut opts = settings();
+        opts.passthrough = false;
+        // An explicit transfer-only change and resolving unspecified defaults
+        // both leave YUV data, source tags and the 10-bit mask intact.
+        for profile in [
+            None,
+            Some(Nclx {
+                transfer: 16,
+                ..ENCODE_COLOR
+            }),
+        ] {
+            opts.profile = profile;
+            let output =
+                render(color.view(), Some(mask.view()), false, YUV, 3, &opts, false).unwrap();
+            assert_eq!(output.nclx, Some(unknown));
+            let a = &output.planes[3];
+            assert_eq!(a.range, 10);
+            assert_eq!(
+                a.pixels,
+                [0u16, 511, 1023].map(u16::to_ne_bytes).as_flattened()
+            );
+        }
+        opts.profile = Some(Nclx {
+            full_range: false,
+            ..ENCODE_COLOR
+        });
+        let changed = render(color.view(), Some(mask.view()), false, YUV, 3, &opts, false).unwrap();
+        assert_eq!(changed.planes[3].range, 12);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Same executable source for both versions. One CPU and one decoder worker.
-use heif_core::{ImageIndex, SequenceConfig, SequenceMovie, SequencePlays, SequenceWriter};
+use heif_core::{
+    ImageIndex, SequenceConfig, SequenceDescriptions, SequenceMovie, SequencePlays, SequenceWriter,
+};
 use heif_heic::SequenceDecoder;
 use std::{env, fs, hint::black_box, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -13,13 +15,31 @@ fn main() -> Result<()> {
         let item = index.primary()?;
         assert_eq!((item.width, item.height), (64, 64));
         let config = SequenceConfig::Heic(item.hevc_config.ok_or("missing hvcC")?);
-        for count in [24, 21312, 106560] {
+        for (count, multi) in [(24, false), (21312, false), (106560, false), (106560, true)] {
+            if multi && !args.iter().any(|v| v == "--p18") {
+                continue;
+            }
             let mut writer =
                 SequenceWriter::with_optional_color(64, 64, 24000, SequencePlays::Finite(1), None)?;
             for _ in 0..count {
                 writer.push_sample(&item.data, 1000, true)?;
             }
-            fs::write(format!("{count}.heics"), writer.finish(config, None)?)?;
+            if multi {
+                // Two stsd entries with the same decoder configuration isolate
+                // changes in description indexing from bitstream differences.
+                let indices: Vec<_> = (0..count).map(|i| 1 + i / 48 % 2).collect();
+                let desc = SequenceDescriptions {
+                    configs: &[config, config],
+                    indices: &indices,
+                };
+                let movie = writer.finish_with_descriptions(desc, None, None)?;
+                let m = SequenceMovie::parse(&movie)?;
+                let t = m.visual_track(m.tracks()[0].id)?;
+                assert!(t.samples().iter().map(|s| s.description_index).eq(indices));
+                fs::write("multi.heics", movie)?;
+            } else {
+                fs::write(format!("{count}.heics"), writer.finish(config, None)?)?;
+            }
         }
         return Ok(());
     }
@@ -27,7 +47,7 @@ fn main() -> Result<()> {
     let begin = Instant::now();
     let count;
     match args[1].as_str() {
-        "first" => {
+        "first" | "multi-first" => {
             let mut dec = SequenceDecoder::new(&data)?;
             count = dec.frame_count();
             let frame = dec.next().ok_or("no first frame")??;
@@ -40,7 +60,21 @@ fn main() -> Result<()> {
             println!("{count} {digest:016x} {}", elapsed.as_nanos());
             return Ok(());
         }
-        "seek" => {
+        "multi-raw" => {
+            let m = SequenceMovie::parse(&data)?;
+            let t = m.visual_track(m.tracks()[0].id)?;
+            count = t.samples().len();
+            for s in t.samples() {
+                digest = digest
+                    .wrapping_mul(257)
+                    .wrapping_add(s.description_index as u64);
+                for &byte in s.bytes {
+                    digest = digest.wrapping_mul(257).wrapping_add(byte as u64);
+                }
+            }
+            black_box(&t);
+        }
+        "seek" | "multi-seek" => {
             let m = SequenceMovie::parse(&data)?;
             let t = m.visual_track(m.tracks()[0].id)?;
             count = t.samples().len();

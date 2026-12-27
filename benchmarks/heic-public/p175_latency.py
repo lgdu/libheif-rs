@@ -15,23 +15,37 @@ FIRST = '9a0818108b225000'
 ROUNDS = 36
 
 
+def workloads(p18):
+    cases = [(n, mode) for n in SEEK for mode in ('first', 'seek')]
+    if p18:
+        cases.extend((106560, 'multi-' + mode) for mode in ('first', 'seek', 'raw'))
+    return cases
+
+
+def checksum(frames, mode):
+    if mode == 'multi-raw':
+        return '51d3673fe69f5520'
+    return FIRST if mode.endswith('first') else SEEK[frames]
+
+
 def main():
     rng = random.Random(175)
     commits = {v: Path(v + '.sha').read_text().strip() for v in ('before', 'after')}
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     writer = csv.writer(sys.stdout, lineterminator='\n')
     writer.writerow('arch version commit frames mode trial order ns peak_kib digest'.split())
-    cases = [(n, mode) for n in SEEK for mode in ('first', 'seek')]
+    cases = workloads(sys.argv[1:] == ['--p18'])
     for trial in range(-1, ROUNDS + 1):
         rng.shuffle(cases)
         for frames, mode in cases:
             # Alternate order within each pair. Two complete warmup rounds are discarded.
             for order, version in enumerate(list(commits)[::1 if trial % 2 else -1]):
-                p = subprocess.run(['./rss', './' + version, mode, f'{frames}.heics'],
+                filename = 'multi.heics' if mode.startswith('multi-') else f'{frames}.heics'
+                p = subprocess.run(['./rss', './' + version, mode, filename],
                                    check=True, capture_output=True, text=True)
                 count, digest, ns = p.stdout.split()
                 rss = re.fullmatch(r'peak_kib (\d+)\s*', p.stderr)
-                expected = FIRST if mode == 'first' else SEEK[frames]
+                expected = checksum(frames, mode)
                 if int(count) != frames or digest != expected or not rss or min(int(ns), int(rss[1])) <= 0:
                     raise ValueError((version, frames, mode, p.stdout, p.stderr))
                 if trial > 0:

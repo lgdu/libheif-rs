@@ -193,7 +193,7 @@ impl SequenceProfile {
     }
 }
 
-fn nearest(image: &PlanarImage, format: Format) -> Result<PlanarImage, PixelError> {
+pub(super) fn nearest(image: &PlanarImage, format: Format) -> Result<PlanarImage, PixelError> {
     let (w, h) = (image.width as usize, image.height as usize);
     let b = format.bytes_per_sample();
     let mut bytes = reserve_pixels(

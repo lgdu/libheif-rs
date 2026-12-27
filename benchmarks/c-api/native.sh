@@ -19,8 +19,10 @@ case "${1:-}" in
     archive=libde265-1.1.3.tar.gz
     (
       cd "$work"
-      curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
-        "https://github.com/strukturag/libde265/releases/download/v1.1.3/$archive" -o "$archive"
+      if [[ ! -f $archive ]]; then
+        curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+          "https://github.com/strukturag/libde265/releases/download/v1.1.3/$archive" -o "$archive"
+      fi
       echo "554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905  $archive" | sha256sum -c -
       tar -xzf "$archive"
       cmake -S libde265-1.1.3 -B de265-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \

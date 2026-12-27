@@ -54,12 +54,12 @@ jobs:
             ./$exe 1111
             LIBHEIF_PLUGIN_PATH='/tmp/Plugins One::/tmp/Plugins Two:' ./$exe paths
           done
-      - name: Run upstream heif-info and compare the limited decoder
+      - name: Run upstream heif-info and heif-dec, then compare the limited decoder
         run: |
           set -euo pipefail
           curl --retry 3 -fsSL -o api.tar.gz https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
           echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | shasum -a 256 -c -
-          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples
+          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples libheif-1.23.7/heifio
           bash benchmarks/c-api/p161_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
           bash benchmarks/c-api/p171_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
 
@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           curl --retry 3 -fsSL -o api.tar.gz https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
           echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | sha256sum -c -
-          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples
+          tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples libheif-1.23.7/heifio
           api=libheif-1.23.7/libheif/api
           sed -e 's/@PROJECT_VERSION_MAJOR@/1/g' -e 's/@PROJECT_VERSION_MINOR@/23/g' \
             -e 's/@PROJECT_VERSION_PATCH@/7/g' -e 's/@PLUGIN_DIRECTORY@/plugins/g' \

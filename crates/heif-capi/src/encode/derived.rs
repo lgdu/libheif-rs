@@ -4,7 +4,7 @@ use super::{
     Collection, Context, Encoder, EncodingOptions, Error, Failure, Handle, INVALID, Image, Item,
     NULL, Nclx, Ordering, Properties, error, guarded, orientation, output_profile, packets,
 };
-use crate::{decode::Info, metadata::properties, options::Color};
+use crate::{decode::Info, limits::Budget, metadata::properties, options::Color};
 use heif_core::{ImageIndex, MAX_OVERLAY_LAYERS, OverlayLayer};
 use std::{mem::MaybeUninit, ptr, sync::Arc};
 
@@ -46,7 +46,7 @@ struct Format {
     codec: i32,
     chroma: &'static str,
     pixi: Vec<u8>,
-    alpha: Option<bool>,
+    alpha: Option<(bool, Vec<u8>)>,
     color: Option<Nclx>,
 }
 
@@ -95,6 +95,7 @@ pub(crate) struct GridDraft {
     columns: u32,
     rows: u32,
     incremental: bool,
+    orient_canvas: bool,
     #[cfg(feature = "experimental-images")]
     tiled: Option<TiledDraft>,
     settings: Settings,
@@ -135,6 +136,7 @@ impl GridDraft {
             rows,
             settings,
             incremental,
+            orient_canvas: incremental,
             #[cfg(feature = "experimental-images")]
             tiled: None,
             ids: vec![0; n],
@@ -182,6 +184,30 @@ impl GridDraft {
             axis(self.columns, self.size.0, x, img.width, size.map(|s| s.0))?,
             axis(self.rows, self.size.1, y, img.height, size.map(|s| s.1))?,
         ))
+    }
+
+    fn push_visible(
+        &mut self,
+        x: u32,
+        y: u32,
+        img: &Image,
+        enc: &Encoder,
+        limits: &Arc<Budget>,
+    ) -> Result<(), Error> {
+        let padded;
+        let mut input = img;
+        if matches!(enc.format, 1 | 4) {
+            let size = self.tile_size(x, y, img)?;
+            if size != (img.width, img.height) {
+                if size.0.max(size.1) > 65535 {
+                    return Err(Failure::Limit.into());
+                }
+                limits.check_pixels(size.0, size.1)?;
+                padded = img.padded_tile(size, limits)?;
+                input = &padded;
+            }
+        }
+        self.push(x, y, input, enc)
     }
 
     fn push(&mut self, x: u32, y: u32, img: &Image, encoder: &Encoder) -> Result<(), Error> {
@@ -248,7 +274,7 @@ impl GridDraft {
             save_both: s.both,
             no_nclx: s.no_nclx,
             color_conversion_options: s.conversion,
-            image_orientation: if self.incremental { 1 } else { s.orientation },
+            image_orientation: if self.orient_canvas { 1 } else { s.orientation },
             ..EncodingOptions::default()
         };
         let items = packets(id, img, encoder, &o, s.nclx)?;
@@ -260,7 +286,10 @@ impl GridDraft {
             codec: encoder.format,
             chroma: encoder.chroma,
             pixi: pixels(&items[0].packet, 1)?,
-            alpha: items.get(1).map(|_| img.premultiplied),
+            alpha: items
+                .get(1)
+                .map(|a| pixels(&a.packet, 1).map(|pixi| (img.premultiplied, pixi)))
+                .transpose()?,
             color: s.nclx.or(img.profiles.nclx),
         };
         if self.format.as_ref().is_some_and(|f| f != &format) {
@@ -280,7 +309,7 @@ impl GridDraft {
                 .filter(|(k, _)| !matches!(k, b"irot" | b"imir"))
                 .cloned()
                 .collect::<Properties>();
-            if self.incremental {
+            if self.orient_canvas {
                 o.image_orientation = s.orientation;
                 extras.extend(orientation(&o)?);
             }
@@ -328,7 +357,12 @@ impl GridDraft {
                     .collect::<Result<Vec<_>, Error>>()
             };
             let files = packets(2)?;
-            let data = if let Some(premultiplied) = self.format.as_ref().and_then(|f| f.alpha) {
+            let data = if let Some(premultiplied) = self
+                .format
+                .as_ref()
+                .and_then(|f| f.alpha.as_ref())
+                .map(|a| a.0)
+            {
                 // Each alpha packet immediately follows the colour packet.
                 let masks = packets(1)?;
                 heif_core::mux_tiled_alpha_with_properties(
@@ -494,11 +528,48 @@ unsafe extern "C" fn heif_context_encode_grid(
         let n = count(cols, rows)?;
         // SAFETY: the ABI requires rows*columns live image pointers.
         let tiles = unsafe { std::slice::from_raw_parts(tiles, n) };
-        // SAFETY: the first tile is live for the duration of encoding.
-        let first = unsafe { tiles[0].as_ref() }.ok_or(NULL)?;
+        let tiles = tiles
+            .iter()
+            .map(|p| {
+                // SAFETY: each non-null tile lives through encoding. Repeats are allowed.
+                unsafe { p.as_ref() }.ok_or(NULL)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let first = tiles[0];
+        let last = tiles[n - 1];
+        // No explicit canvas in this ABI. Only the last column and row
+        // can shrink, and every tile on the same edge must agree.
+        let clipped = (first.width, first.height) != (last.width, last.height);
+        if clipped && !matches!(encoder.format, 1 | 4)
+            || last.width > first.width
+            || last.height > first.height
+        {
+            return Err(INVALID);
+        }
+        for (pos, tile) in (0u32..).zip(&tiles) {
+            let width = if pos % cols == cols - 1 {
+                last.width
+            } else {
+                first.width
+            };
+            let height = if pos / cols == rows - 1 {
+                last.height
+            } else {
+                first.height
+            };
+            if width == 0 || height == 0 || (tile.width, tile.height) != (width, height) {
+                return Err(INVALID);
+            }
+            ctx.limits.check_pixels(width, height)?;
+        }
+        let extent = |full: u32, count: u32, edge: u32| {
+            full.checked_mul(count - 1)
+                .and_then(|n| n.checked_add(edge))
+                .ok_or(Failure::Limit)
+        };
         let size = (
-            first.width.checked_mul(cols).ok_or(Failure::Limit)?,
-            first.height.checked_mul(rows).ok_or(Failure::Limit)?,
+            extent(first.width, cols, last.width)?,
+            extent(first.height, rows, last.height)?,
         );
         // SAFETY: the optional versioned options remain live during this call.
         let mut settings = unsafe { Settings::copy(input) }?;
@@ -506,11 +577,11 @@ unsafe extern "C" fn heif_context_encode_grid(
             settings.nclx = first.profiles.nclx;
         }
         let mut grid = GridDraft::new(ctx, size, cols, rows, settings, false)?;
-        for (pos, ptr) in (0u32..).zip(tiles) {
-            // SAFETY: borrow each non-null tile synchronously, allowing repeats.
-            let image = unsafe { ptr.as_ref() }.ok_or(NULL)?;
-            ctx.limits.check_pixels(image.width, image.height)?;
-            grid.push(pos % cols, pos / cols, image, encoder)?;
+        // Preserve upstream per-tile orientation for uniform input.
+        // Visible edges must be clipped before orienting the assembled image.
+        grid.orient_canvas = clipped;
+        for (pos, image) in (0u32..).zip(tiles) {
+            grid.push_visible(pos % cols, pos / cols, image, encoder, &ctx.limits)?;
         }
         deliver(out, grid.finish(ctx)?);
         Ok(())
@@ -570,20 +641,7 @@ extern "C" fn heif_context_add_image_tile(
         }
         let limits = Arc::clone(&ctx.limits);
         let grid = ctx.draft(handle)?;
-        let padded;
-        let mut input = img;
-        if matches!(enc.format, 1 | 4) {
-            let size = grid.tile_size(x, y, img)?;
-            if size != (img.width, img.height) {
-                if size.0.max(size.1) > 65535 {
-                    return Err(Failure::Limit.into());
-                }
-                limits.check_pixels(size.0, size.1)?;
-                padded = img.padded_tile(size, &limits)?;
-                input = &padded;
-            }
-        }
-        grid.push(x, y, input, enc)?;
+        grid.push_visible(x, y, img, enc, &limits)?;
         if grid.filled == grid.ids.len() {
             ctx.complete_grid(x, y)?;
         }

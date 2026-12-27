@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Run after build-perf.sh and perf.py on a dedicated Linux worker.
 set -euo pipefail
-prior=$(realpath "${1:?provide a clean P16 checkout}")
+prior=$(realpath "${1:?provide a clean prior checkout}")
 cd "$(dirname "$0")/../.."
 root=$PWD
 stack=$PWD/target/heic-public/stack
@@ -29,5 +29,12 @@ build "$root" after
 cd "$dir"
 fixture=../heic-rs/tests/fixtures/flat-64.heic
 echo "832f19c74d689d7b9d235f5dfe6e81ed824d60900f0360d1953b413b736816ac  $fixture" | sha256sum -c -
-./before create "$fixture"
-python3 "$root/benchmarks/heic-public/p175_latency.py" >../latency.csv
+./before create "$fixture" "${@:2}"
+python3 "$root/benchmarks/heic-public/p175_latency.py" "${@:2}" >../latency.csv
+if [[ ${2:-} == --p18 ]]; then
+    cargo build --manifest-path "$root/benchmarks/heic-public/Cargo.toml" --bin heic-grid-stages \
+        --features profile-heic --release --locked --offline --target-dir "$dir/instrumented"
+    cp "$dir/instrumented/release/heic-grid-stages" grid
+    ldd ./grid | grep -F "libde265.so.0 => $native/lib/libde265.so.0 "
+    python3 "$root/benchmarks/heic-public/p185_grid.py" .. >../grid.csv
+fi

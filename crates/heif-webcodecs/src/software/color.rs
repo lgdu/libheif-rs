@@ -101,59 +101,81 @@ fn fixed(s: &[u8], pos: usize) -> Result<f64> {
 
 // ICC.1 curveType and parametricCurveType. Raw and parametric curves
 // describe device code to linear intensity, before the colorant matrix.
-fn curve(tag: &[u8]) -> Result<Curve> {
-    let mut values = [0.; 256];
-    match tag.get(..4) {
-        Some(b"curv") => {
-            let n = word(tag, 8)? as usize;
-            if n > 65536 || tag.len() < 12 + 2 * n {
-                return Err(BAD);
-            }
-            for (i, v) in values.iter_mut().enumerate() {
-                let x = i as f64 / 255.;
-                *v = match n {
-                    0 => x,
+enum Transfer<'a> {
+    Identity,
+    Table(&'a [u8]),
+    Power(usize, [f64; 7]),
+}
+
+impl<'a> Transfer<'a> {
+    // Return the exact element size. Embedded mAB curves are each padded
+    // to four bytes and do not carry an enclosing tag length.
+    fn parse(tag: &'a [u8]) -> Result<(Self, usize)> {
+        if tag.get(4..8) != Some(&[0; 4]) {
+            return Err(BAD);
+        }
+        match tag.get(..4) {
+            Some(b"curv") => {
+                let n = word(tag, 8)? as usize;
+                if n > 65536 || tag.len() < 12 + 2 * n {
+                    return Err(BAD);
+                }
+                let len = 12 + 2 * n;
+                let function = match n {
+                    0 => Self::Identity,
                     1 => {
                         let gamma = short(tag, 12)?;
                         if gamma == 0 {
                             return Err(BAD);
                         }
-                        x.powf(f64::from(gamma) / 256.)
+                        let mut p = [0.; 7];
+                        p[0] = f64::from(gamma) / 256.;
+                        Self::Power(0, p)
                     }
-                    _ => {
-                        let pos = i * (n - 1);
-                        let a = pos / 255;
-                        let b = (a + 1).min(n - 1);
-                        let frac = (pos % 255) as f64 / 255.;
-                        let read = |j| short(tag, 12 + 2 * j).map(|s| f64::from(s) / 65535.);
-                        read(a)? * (1. - frac) + read(b)? * frac
-                    }
+                    _ => Self::Table(&tag[12..len]),
                 };
+                Ok((function, len))
             }
+            Some(b"para") => {
+                let kind = short(tag, 8)? as usize;
+                let count = *[1, 3, 4, 5, 7].get(kind).ok_or(UNSUPPORTED)?;
+                let mut p = [0.; 7];
+                for (i, v) in p[..count].iter_mut().enumerate() {
+                    *v = fixed(tag, 12 + i * 4)?;
+                }
+                if short(tag, 10)? != 0 || p[0] <= 0. || (kind != 0 && p[1] <= 0.) {
+                    return Err(BAD);
+                }
+                Ok((Self::Power(kind, p), 12 + count * 4))
+            }
+            _ => Err(UNSUPPORTED),
         }
-        Some(b"para") => {
-            let kind = short(tag, 8)? as usize;
-            let count = *[1, 3, 4, 5, 7].get(kind).ok_or(UNSUPPORTED)?;
-            let mut p = [0.; 7];
-            for (i, v) in p[..count].iter_mut().enumerate() {
-                *v = fixed(tag, 12 + i * 4)?;
-            }
-            let [g, a, b, c, d, e, f] = p;
-            if g <= 0. || (kind != 0 && a <= 0.) {
-                return Err(BAD);
-            }
-            for (i, v) in values.iter_mut().enumerate() {
-                let x = i as f64 / 255.;
-                *v = match kind {
-                    0 => x.powf(g),
-                    1 | 2 => (a * x + b).max(0.).powf(g) + c,
-                    _ if x >= d => (a * x + b).powf(g) + e,
-                    _ => c * x + f,
-                };
-            }
-        }
-        _ => return Err(UNSUPPORTED),
     }
+
+    fn value(&self, x: f64) -> f64 {
+        let x = x.clamp(0., 1.);
+        match *self {
+            Self::Identity => x,
+            Self::Table(bytes) => {
+                let pos = x * (bytes.len() / 2 - 1) as f64;
+                let i = (pos as usize).min(bytes.len() / 2 - 2);
+                let read =
+                    |j: usize| f64::from(u16::from_be_bytes([bytes[j * 2], bytes[j * 2 + 1]]));
+                (read(i) + (read(i + 1) - read(i)) * (pos - i as f64)) / 65535.
+            }
+            Self::Power(kind, [g, a, b, c, d, e, f]) => match kind {
+                0 => x.powf(g),
+                1 | 2 => (a * x + b).max(0.).powf(g) + c,
+                _ if x >= d => (a * x + b).max(0.).powf(g) + e,
+                _ => c * x + f,
+            },
+        }
+    }
+}
+
+fn curve(tag: &[u8]) -> Result<Curve> {
+    let (transfer, _) = Transfer::parse(tag)?;
+    let values: Curve = std::array::from_fn(|i| transfer.value(i as f64 / 255.));
     if !values.iter().all(|x| (-0.01..=1.01).contains(x))
         || values.windows(2).any(|w| w[1] + 1e-5 < w[0])
     {
@@ -197,6 +219,9 @@ fn icc(bytes: &[u8], rgba: &mut [u8]) -> Result<()> {
     }
     let lab = &bytes[20..24] == b"Lab ";
     if let Some(tag) = found[7].or(found[6]) {
+        if tag.starts_with(b"mAB ") && bytes[8] != 4 {
+            return Err(BAD);
+        }
         return lut::convert(tag, lab, rgba);
     }
     if lab {

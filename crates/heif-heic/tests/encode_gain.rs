@@ -358,6 +358,17 @@ fn invalid_rendition_pairs_and_gain_inputs_fail() {
     let good = map.as_input();
     let opts = lossless();
     let check = |base, map, options| assert!(encode_iso_gain_map(base, map, options).is_err());
+    // A one-tile grid can now consist entirely of a visible edge.
+    let edge = encode_iso_gain_map(
+        valid,
+        good,
+        IsoEncodeOptions {
+            tile_size: Some((64, 64)),
+            ..opts
+        },
+    )
+    .unwrap();
+    assert_eq!(decode_iso_gain_map(&edge).unwrap().samples, good.samples);
     check(sdr(&rgb[1..], 8, 8), good, opts);
     check(sdr(&[], 0, 0), good, opts);
     check(sdr(&[], u32::MAX, 1), good, opts);
@@ -422,7 +433,7 @@ fn invalid_rendition_pairs_and_gain_inputs_fail() {
             ..opts
         },
         IsoEncodeOptions {
-            tile_size: Some((64, 64)),
+            tile_size: Some((64, 63)),
             ..opts
         },
         IsoEncodeOptions {

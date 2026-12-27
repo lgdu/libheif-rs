@@ -185,6 +185,19 @@ pub(super) fn legacy_alpha<'a>(movie: &SequenceMovie<'a>) -> Result<super::AvifT
 }
 
 impl<'a> SequenceMovie<'a> {
+    /// First-pass HEVC display with an independently sampled Alpha channel.
+    /// Keep the tracks separate so decoders expecting one-to-one samples
+    /// never receive an unaligned auxiliary. The caller must intersect the
+    /// two presentation timelines and check dimensions for each interval.
+    pub fn heic_display_tracks(
+        &self,
+        id: u32,
+    ) -> Result<(super::HeicTrack<'a>, Option<super::HeicTrack<'a>>)> {
+        let mut picture = select_inner(self, Some(id), None, Mode::Display)?;
+        let alpha = picture.alpha.take().map(|t| *t);
+        Ok((picture, alpha))
+    }
+
     /// Select physical media for the C API. Validate edit box structure
     /// without constructing the Rust presentation graph first: the C API
     /// ignores even a dwell-only or all-gap program and plays the media.
@@ -237,6 +250,7 @@ impl<'a, E> VisualTrack<'a, E> {
 #[derive(PartialEq)]
 enum Mode {
     Edited,
+    Display,
     Media,
     Plugin,
 }
@@ -351,7 +365,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                 switches.push(i + 1);
             }
         }
-        let (plays, presentation) = if mode != Mode::Edited {
+        let (plays, presentation) = if matches!(mode, Mode::Media | Mode::Plugin) {
             t.libheif_passes(movie_timescale, movie_duration)?;
             (
                 SequencePlays::Finite(1),
@@ -392,13 +406,24 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             SequenceTrackKind::Alpha { master } | SequenceTrackKind::Depth { master } => master,
             SequenceTrackKind::Picture => unreachable!(),
         };
+        let independent =
+            mode == Mode::Display && matches!(aux.kind, SequenceTrackKind::Alpha { .. });
+        let timing_ok = if independent {
+            picture.plays == aux.plays
+                && picture.track_duration == aux.track_duration
+                && u128::from(picture.pass_duration(0)) * u128::from(aux.presentation_timescale())
+                    == u128::from(aux.pass_duration(0))
+                        * u128::from(picture.presentation_timescale())
+        } else {
+            aligned_timing(&picture, aux)
+                && (0..picture.samples.len()).all(|i| {
+                    picture.sample_dimensions(picture.composition.physical(i))
+                        == aux.sample_dimensions(aux.composition.physical(i))
+                })
+        };
         if master != picture.id
             || (picture.width, picture.height) != (aux.width, aux.height)
-            || !aligned_timing(&picture, aux)
-            || !(0..picture.samples.len()).all(|i| {
-                picture.sample_dimensions(picture.composition.physical(i))
-                    == aux.sample_dimensions(aux.composition.physical(i))
-            })
+            || !timing_ok
         {
             return Err(Error::Invalid("auxiliary reference or timing"));
         }

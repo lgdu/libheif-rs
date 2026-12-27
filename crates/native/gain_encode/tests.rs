@@ -418,12 +418,227 @@ fn tiled_gain_checks_both_layouts_before_compression() {
         rgb: &buf,
     };
     let gain = gain(&buf[..128 * 128], 128, 128, false);
-    for bad in [(0, 64), (32, 64), (65, 64), (96, 128), (256, 128)] {
+    for bad in [(0, 64), (32, 64), (65, 64), (65536, 128), (65534, 65534)] {
         let bad_base = IsoEncodeOptions {
             tile_size: Some(bad),
             ..lossless()
         };
         assert!(encode_iso_gain_map_tiled(base, gain, None, bad_base, (64, 64), 1).is_err());
         assert!(encode_iso_gain_map_tiled(base, gain, None, lossless(), bad, 1).is_err());
+    }
+}
+
+fn p182_output(label: &str, packet: &[u8]) {
+    if let Some(dir) = std::env::var_os("HEIF_P18_GRID_OUTPUT") {
+        let codec = if cfg!(heif_av1) { "avif" } else { "heic" };
+        std::fs::write(
+            std::path::Path::new(&dir).join(format!("{label}.{codec}")),
+            packet,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn p182_independent_crop_and_rotation_match_flat_coverage() {
+    use GridTransform::{Crop, Rotate};
+    // Rotate the visible area into a separate packed raster independently
+    // of grid parsing, scaling or encoding. Left and top differ by image.
+    let rotate =
+        |src: &[u8], pitch: usize, left: usize, top: usize, w: usize, h: usize, step: usize| {
+            let mut out = Vec::new();
+            for x in (left..left + w).rev() {
+                for y in top..top + h {
+                    let at = (y * pitch + x) * step;
+                    out.extend_from_slice(&src[at..at + step]);
+                }
+            }
+            out
+        };
+    let rgb: Vec<_> = (0..185 * 125 * 3)
+        .map(|n| (n * 29 + n / 251) as u8)
+        .collect();
+    let samples: Vec<_> = (0..123 * 83 * 3)
+        .map(|n| (n * 11 + n / 151) as u8)
+        .collect();
+    let display = rotate(&rgb, 185, 3, 1, 180, 120, 3);
+    let texture = rotate(&samples, 123, 1, 2, 120, 80, 3);
+    let mut map = gain(&samples, 123, 83, false);
+    map.metadata.channels = 3;
+    map.metadata.use_base_colour_space = false;
+    let alt = Nclx {
+        primaries: 9,
+        ..lossless().alternate
+    };
+    let options = IsoEncodeOptions {
+        threads: 2,
+        alternate: alt,
+        ..lossless()
+    };
+    let base = IsoBase::Sdr {
+        width: 185,
+        height: 125,
+        rgb: &rgb,
+    };
+    let grids = IsoGridOptions {
+        gain_tile_size: (128, 64),
+        alpha_tile_size: Some((64, 128)),
+        base_transforms: &[
+            Crop {
+                left: 3,
+                top: 1,
+                width: 180,
+                height: 120,
+            },
+            Rotate(1),
+        ],
+        gain_transforms: &[
+            Crop {
+                left: 1,
+                top: 2,
+                width: 120,
+                height: 80,
+            },
+            Rotate(1),
+        ],
+    };
+    let tiled = IsoEncodeOptions {
+        tile_size: Some((96, 64)),
+        ..options
+    };
+    assert!(encode_iso_gain_map_grids(base, map, None, tiled, grids, 2).is_err());
+    for bits in [10, 12] {
+        let mask: Vec<_> = (0..185 * 125)
+            .flat_map(|i| ((i * 17 % (1 << bits)) as u16).to_le_bytes())
+            .collect();
+        let a = IsoAlphaInput {
+            samples: &mask,
+            bit_depth: bits,
+            mode: AlphaMode::Premultiplied,
+        };
+        for bad in [
+            IsoGridOptions {
+                alpha_tile_size: None,
+                ..grids
+            },
+            IsoGridOptions {
+                alpha_tile_size: Some((63, 64)),
+                ..grids
+            },
+            IsoGridOptions {
+                gain_transforms: &[],
+                ..grids
+            },
+            IsoGridOptions {
+                base_transforms: &[Rotate(1), Rotate(2)],
+                ..grids
+            },
+        ] {
+            assert!(encode_iso_gain_map_grids(base, map, Some(a), tiled, bad, 2).is_err());
+        }
+        let file = encode_iso_gain_map_grids(base, map, Some(a), tiled, grids, 2).unwrap();
+        p182_output(&format!("iso-rotate-{bits}"), &file);
+        let index = ImageIndex::parse(&file).unwrap();
+        let primary = index.primary_id();
+        let alpha = index.alpha_image_id(primary).unwrap().unwrap();
+        let children: Vec<_> = index
+            .references()
+            .filter(|r| &r.kind == b"dimg" && &index.item(r.from).unwrap().kind == b"tmap")
+            .map(|r| r.to)
+            .collect();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0], primary);
+        let grid = index.iso_primary_grid().unwrap();
+        assert_eq!((grid.rows, grid.columns), (2, 2));
+        for (id, rows, cols) in [(children[1], 2, 1), (alpha, 1, 3)] {
+            let (r, c, _) = index.grid_inputs(id).unwrap();
+            assert_eq!((r, c), (rows, cols));
+        }
+        let plane = rotate(&mask, 185, 3, 1, 180, 120, 2);
+        let flat = encode_iso_gain_map_with_alpha(
+            IsoBase::Sdr {
+                width: 120,
+                height: 180,
+                rgb: &display,
+            },
+            IsoGainInput {
+                width: 80,
+                height: 120,
+                samples: &texture,
+                ..map
+            },
+            IsoAlphaInput {
+                samples: &plane,
+                ..a
+            },
+            options,
+        )
+        .unwrap();
+        let decoded = crate::decode_planar_with_alpha(&file).unwrap();
+        assert_eq!(decoded.alpha_bit_depth, bits);
+        assert!(decoded.alpha == plane);
+        assert!(crate::decode_iso_gain_map_rgb(&file).unwrap().rgb == texture);
+        let expected = decode_iso_hdr_rgba(&flat).unwrap();
+        for threads in [1, 4] {
+            let actual = decode_iso_hdr_rgba_with_threads(&file, threads).unwrap();
+            assert!(actual.rgba16_le == expected.rgba16_le);
+        }
+    }
+}
+
+#[test]
+fn p182_pq_and_hlg_partial_tiles_match_flat() {
+    let (width, height) = (132, 130);
+    let n = (width * height) as usize;
+    let hdr = HdrImage {
+        width,
+        height,
+        headroom: 4.,
+        rgb16_le: (0..3 * n)
+            .flat_map(|n| ((n * 7 + n / 32) as u16).to_le_bytes())
+            .collect(),
+    };
+    let a: Vec<_> = (0..n)
+        .flat_map(|i| ((i % 4096) as u16).to_le_bytes())
+        .collect();
+    let mask = IsoAlphaInput {
+        samples: &a,
+        bit_depth: 12,
+        mode: AlphaMode::Premultiplied,
+    };
+    let bytes: Vec<_> = (0..n / 4).map(|i| (i * 13 + i / 45) as u8).collect();
+    let map = gain(&bytes, 66, 65, true);
+    let opts = IsoEncodeOptions {
+        threads: 2,
+        alternate: heif_pixels::ENCODE_COLOR,
+        ..lossless()
+    };
+    for (label, transfer) in [("pq", HdrTransfer::Pq), ("hlg", HdrTransfer::Hlg)] {
+        let base = IsoBase::Hdr {
+            image: &hdr,
+            source: HdrPrimaries::Bt2020,
+            transfer,
+        };
+        let file = encode_iso_gain_map_tiled(
+            base,
+            map,
+            Some(mask),
+            IsoEncodeOptions {
+                tile_size: Some((128, 128)),
+                ..opts
+            },
+            (64, 64),
+            2,
+        )
+        .unwrap();
+        p182_output(&format!("iso-{label}"), &file);
+        let flat = encode_iso_gain_map_with_alpha(base, map, mask, opts).unwrap();
+        assert!(decode_iso_gain_map(&file).unwrap().samples == bytes);
+        assert!(
+            decode_iso_hdr_rgba_with_threads(&file, 2)
+                .unwrap()
+                .rgba16_le
+                == decode_iso_hdr_rgba(&flat).unwrap().rgba16_le
+        );
     }
 }

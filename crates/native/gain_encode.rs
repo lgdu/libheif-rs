@@ -4,7 +4,7 @@ use super::{EncodeError, EncodeMode, Format, Input, encode_input, storage_dimens
 use crate::HdrImage;
 use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
-use heif_core::{IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
+use heif_core::{GridTransform, IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
 
 #[path = "gain_encode/tiled.rs"]
 mod tiled;
@@ -91,7 +91,7 @@ pub struct IsoEncodeOptions {
     pub gain: EncodeMode,
     pub threads: u32,
     /// Exact tile dimensions for a base grid. Both sides must be even,
-    /// at least 64, and divide the respective side of the base. A value
+    /// at least 64. Partial edge tiles repeat their last pixels. A value
     /// of None writes one coded AVIF image or a one-tile HEIC grid.
     pub tile_size: Option<(u32, u32)>,
     pub alternate: Nclx,
@@ -121,10 +121,12 @@ fn container_error(error: ItemError) -> EncodeError {
     }
 }
 
-fn check_scale((w, h): (u32, u32), gain: &IsoGainInput<'_>) -> Result<(), EncodeError> {
-    let (x, y) = (gain.width, gain.height);
-    storage_dimensions(x, y)?;
-    let count = u64::from(x) * u64::from(y) * u64::from(gain.metadata.channels);
+fn check_scale(
+    (w, h): (u32, u32),
+    (x, y): (u32, u32),
+    gain: &IsoGainInput<'_>,
+) -> Result<(), EncodeError> {
+    let count = u64::from(gain.width) * u64::from(gain.height) * u64::from(gain.metadata.channels);
     let scale = if gain.metadata.channels == 1 {
         [1, 2, 4].iter().any(|k| (k * x, k * y) == (w, h))
     } else {
@@ -144,35 +146,38 @@ fn compress_sdr(
     h: u32,
     opts: IsoEncodeOptions,
     tile_workers: u32,
-    extra_items: u32,
     associate: Option<IsoAlphaInput<'_>>,
 ) -> Result<Vec<Vec<u8>>, EncodeError> {
     if rgb.len() != 3 * w as usize * h as usize {
         return Err(Invalid("RGB8 buffer length"));
     }
-    let encode = |data: &[u8], tw, th, threads| {
-        encode_input(Input::Rgb(data), tw, th, opts.base, threads, None)
-    };
     let (tw, th) = opts.tile_size.unwrap_or((w, h));
-    if opts.tile_size.is_some()
-        && (tw < 64 || th < 64 || tw % 2 != 0 || th % 2 != 0 || w % tw != 0 || h % th != 0)
-    {
-        return Err(Invalid("ISO base tile size"));
-    }
-    let (cols, rows) = (w / tw, h / th);
-    if cols > 256 || rows > 256 || cols * rows > 997 - extra_items {
-        return Err(Limit);
-    }
+    let (cols, rows) = (w.div_ceil(tw), h.div_ceil(th));
+    let use_444 = opts.tile_size.is_some()
+        && super::grid::requires_444((w, h))
+        && matches!(opts.base, EncodeMode::Lossy(_));
     let stride = 3 * w as usize;
     let row = 3 * tw as usize;
     let tile_bytes = row * th as usize;
     let encode_tile = |id: usize, buf: &mut Vec<u8>, budget: u32| {
-        if cols == 1 && associate.is_none() {
-            return encode(&rgb[id * tile_bytes..(id + 1) * tile_bytes], tw, th, budget);
+        if w == tw && (id + 1) * th as usize <= h as usize && associate.is_none() && !use_444 {
+            return encode_input(
+                Input::Rgb(&rgb[id * tile_bytes..(id + 1) * tile_bytes]),
+                tw,
+                th,
+                opts.base,
+                budget,
+                None,
+            );
         }
         let first = (id / cols as usize) * stride * th as usize;
         let x = (id % cols as usize) * row;
-        if associate.is_none() && matches!(opts.base, EncodeMode::Lossy(_)) {
+        if associate.is_none()
+            && matches!(opts.base, EncodeMode::Lossy(_))
+            && !use_444
+            && x + row <= stride
+            && th as usize <= (rgb.len() - first) / stride
+        {
             // Convert directly from the interleaved source. The final
             // row need not be followed by any padding.
             let start = first + x;
@@ -190,17 +195,31 @@ fn compress_sdr(
         // and premultiplication. Coverage stays in full canvas coordinates.
         buf.clear();
         buf.try_reserve_exact(tile_bytes).map_err(|_| Limit)?;
+        let used = row.min(stride - x);
         for (y, line) in rgb[first..]
             .chunks_exact(stride)
             .take(th as usize)
             .enumerate()
         {
-            buf.extend_from_slice(&line[x..x + row]);
+            buf.extend_from_slice(&line[x..x + used]);
             if let Some(mask) = associate {
                 mask.associate::<false>((first + x + y * stride) / 3, &mut buf[y * row..]);
             }
+            for _ in (used..row).step_by(3) {
+                buf.extend_from_within(buf.len() - 3..);
+            }
         }
-        encode(buf, tw, th, budget)
+        while buf.len() < tile_bytes {
+            buf.extend_from_within(buf.len() - row..);
+        }
+        let planar;
+        let input = if use_444 {
+            planar = heif_pixels::packed_to_i444(buf, tw, th, false).map_err(|_| Limit)?;
+            Input::Planar(&planar, Format::I444)
+        } else {
+            Input::Rgb(buf)
+        };
+        encode_input(input, tw, th, opts.base, budget, None)
     };
     super::grid::schedule(cols * rows, opts.threads, tile_workers, encode_tile)
 }
@@ -269,7 +288,7 @@ pub fn encode_iso_gain_map_with_alpha_and_tile_workers(
 
 /// Encode an ISO 21496-1 image with an independently tiled gain texture.
 /// The optional base grid uses [IsoEncodeOptions::tile_size]. Both grids
-/// accept even tile sides of at least 64 that divide their own canvas.
+/// accept even tile sides of at least 64. Visible edges are padded per plane.
 /// SDR, PQ and HLG bases may use a single full-resolution alpha plane.
 /// The two grids are encoded in separate phases within the same budget.
 pub fn encode_iso_gain_map_tiled(
@@ -285,9 +304,42 @@ pub fn encode_iso_gain_map_tiled(
         gain,
         alpha,
         options,
-        Some(gain_tile_size),
+        Some(IsoGridOptions {
+            gain_tile_size,
+            alpha_tile_size: None,
+            base_transforms: &[],
+            gain_transforms: &[],
+        }),
         tile_workers,
     )
+}
+
+/// Independent grid layouts and ordered canvas properties for an ISO gain map.
+/// Coordinates refer to the full input rasters before the respective transforms.
+#[derive(Clone, Copy, Debug)]
+pub struct IsoGridOptions<'a> {
+    pub gain_tile_size: (u32, u32),
+    /// Independent lossless coverage tiles, or one full-resolution plane.
+    pub alpha_tile_size: Option<(u32, u32)>,
+    /// Applied identically to the base and coverage grids.
+    pub base_transforms: &'a [GridTransform],
+    pub gain_transforms: &'a [GridTransform],
+}
+
+/// Like [encode_iso_gain_map_tiled], with independent Alpha tile dimensions
+/// and ordered crop, rotation and mirror properties. The base tile size is
+/// set by [IsoEncodeOptions::tile_size]. A transformed base and its coverage
+/// must both be tiled. Gain scaling is checked on the displayed rasters.
+/// For AVIF, a tiled PQ or HLG base requires even stored canvas dimensions.
+pub fn encode_iso_gain_map_grids(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    grids: IsoGridOptions<'_>,
+    tile_workers: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_map(base, gain, alpha, options, Some(grids), tile_workers)
 }
 
 fn encode_map(
@@ -295,7 +347,7 @@ fn encode_map(
     gain: IsoGainInput<'_>,
     alpha: Option<IsoAlphaInput<'_>>,
     options: IsoEncodeOptions,
-    gain_tile_size: Option<(u32, u32)>,
+    grids: Option<IsoGridOptions<'_>>,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
     let m = gain.metadata;
@@ -317,9 +369,7 @@ fn encode_map(
         }
         IsoBase::Hdr { image, .. }
             if m.base_hdr_headroom > m.alternate_hdr_headroom
-                && (tile_workers == 1
-                    || options.tile_size.is_some()
-                    || gain_tile_size.is_some()) =>
+                && (tile_workers == 1 || options.tile_size.is_some() || grids.is_some()) =>
         {
             (image.width, image.height)
         }
@@ -335,7 +385,25 @@ fn encode_map(
         return Err(Invalid("gain range or alternate primaries"));
     }
     let stored = storage_dimensions(w, h)?;
-    check_scale((w, h), &gain)?;
+    let gain_size = (gain.width, gain.height);
+    let stored_gain = storage_dimensions(gain.width, gain.height)?;
+    let alpha_tile_size = grids.and_then(|g| g.alpha_tile_size);
+    let base_ops = grids.map_or(&[][..], |g| g.base_transforms);
+    let gain_ops = grids.map_or(&[][..], |g| g.gain_transforms);
+    if alpha_tile_size.is_some() && alpha.is_none()
+        || !base_ops.is_empty()
+            && (options.tile_size.is_none() || alpha.is_some() && alpha_tile_size.is_none())
+        || options.tile_size.is_some()
+            && matches!(base, IsoBase::Hdr { .. })
+            && super::grid::requires_444((w, h))
+    {
+        return Err(Invalid("ISO grid geometry"));
+    }
+    check_scale(
+        GridTransform::display_size((w, h), base_ops).map_err(container_error)?,
+        GridTransform::display_size(gain_size, gain_ops).map_err(container_error)?,
+        &gain,
+    )?;
     let mask = alpha
         .map(|a| {
             crate::encode_rgba::alpha_format(a.samples, (w * h) as usize, a.bit_depth)
@@ -343,35 +411,32 @@ fn encode_map(
         })
         .transpose()?;
     let associate = alpha.filter(|a| a.mode == AlphaMode::Premultiplied);
-    let gain_size = (gain.width, gain.height);
-    let extra_items = u32::from(storage_dimensions(gain.width, gain.height)? != gain_size)
-        + if alpha.is_some() {
-            1 + u32::from(stored != (w, h))
-        } else {
-            0
-        };
     let base_layout = options
         .tile_size
         .map(|s| tiled::Layout::new((w, h), s))
         .transpose()?;
-    let gain_layout = gain_tile_size
-        .map(|s| tiled::Layout::new(gain_size, s))
+    let gain_layout = grids
+        .map(|g| Ok((g, tiled::Layout::new(gain_size, g.gain_tile_size)?)))
         .transpose()?;
-    let gain_count = gain_layout.map_or(1, |layout| layout.count);
-    if base_layout.map_or(1, |layout| layout.count)
-        + gain_count
-        + extra_items
-        + u32::from(base_layout.is_some())
-        + u32::from(gain_layout.is_some())
-        + 1
-        > 1000
-    {
+    let alpha_layout = alpha_tile_size
+        .map(|s| tiled::Layout::new((w, h), s))
+        .transpose()?;
+    // One descriptor per grid and one tmap. Flat HEVC images with hidden
+    // padding may themselves need a single-tile grid.
+    let base_count = base_layout.map_or(1 + u32::from(!cfg!(heif_av1)), |l| 1 + l.count);
+    let gain_count = gain_layout.map_or(1 + u32::from(stored_gain != gain_size), |(_, l)| {
+        1 + l.count
+    });
+    let alpha_count = if mask.is_some() {
+        alpha_layout.map_or(1 + u32::from(stored != (w, h)), |l| 1 + l.count)
+    } else {
+        0
+    };
+    if base_count + gain_count + alpha_count + 1 > 1000 {
         return Err(Limit);
     }
     let tiles = match base {
-        IsoBase::Sdr { rgb, .. } => {
-            compress_sdr(rgb, w, h, options, tile_workers, extra_items, associate)?
-        }
+        IsoBase::Sdr { rgb, .. } => compress_sdr(rgb, w, h, options, tile_workers, associate)?,
         IsoBase::Hdr {
             image,
             source,
@@ -392,23 +457,28 @@ fn encode_map(
         }
     };
     let coverage = if let Some((alpha, format)) = mask {
-        Some(super::encode_alpha(
-            alpha.samples,
-            w,
-            h,
-            format,
-            AlphaOptions {
-                color: options.base,
-                alpha: EncodeMode::Lossless,
-                premultiplied: associate.is_some(),
-                threads: Some(options.threads),
-            },
-            None,
-        )?)
+        let opts = AlphaOptions {
+            color: options.base,
+            alpha: EncodeMode::Lossless,
+            premultiplied: associate.is_some(),
+            threads: Some(options.threads),
+        };
+        Some(if let Some(layout) = alpha_layout {
+            layout.coverage(alpha, format, opts, tile_workers)?
+        } else {
+            vec![super::encode_alpha(
+                alpha.samples,
+                w,
+                h,
+                format,
+                opts,
+                None,
+            )?]
+        })
     } else {
         None
     };
-    if let Some(layout) = gain_layout {
+    if let Some((grids, layout)) = gain_layout {
         let maps = layout.gain(gain, options, tile_workers)?;
         return tiled::mux(
             &tiles,
@@ -417,6 +487,7 @@ fn encode_map(
             gain,
             coverage.as_deref().map(|v| (v, associate.is_some())),
             options,
+            grids,
         );
     }
     let input = if m.channels == 1 {
@@ -434,10 +505,11 @@ fn encode_map(
     )?;
     let alternate = options.alternate;
     if let Some(coverage) = coverage {
+        let coverage = &coverage[0];
         let prem = associate.is_some();
         if options.tile_size.is_none() {
             return heif_core::mux_iso_gain_map_with_alpha(
-                &tiles[0], &packed, &coverage, prem, &m, alternate,
+                &tiles[0], &packed, coverage, prem, &m, alternate,
             )
             .map_err(container_error);
         }
@@ -446,7 +518,7 @@ fn encode_map(
             &views,
             (w, h),
             &packed,
-            &coverage,
+            coverage,
             prem,
             &m,
             alternate,

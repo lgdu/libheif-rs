@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! ICC.1 lut8Type and lut16Type, three device channels to the D50 PCS.
+//! ICC.1 lut8Type, lut16Type and lutAToBType, three device channels to the D50 PCS.
 //! The embedded 3×3 matrix only applies to XYZ input, never device RGB.
-use super::{BAD, Error, FROM_D50, Result, UNSUPPORTED, encode, short};
+use super::{BAD, Error, FROM_D50, Result, Transfer, UNSUPPORTED, encode, fixed, short, word};
 
 #[derive(Clone, Copy)]
 struct Table<'a> {
@@ -27,10 +27,11 @@ impl Table<'_> {
         a + (self.value(i + 1) - a) * (x - j as f64)
     }
     // Tetrahedral interpolation, blue coordinate varies fastest.
-    fn interpolate(self, n: usize, rgb: [f64; 3]) -> [f64; 3] {
+    fn interpolate(self, dims: [usize; 3], rgb: [f64; 3]) -> [f64; 3] {
         let mut index = 0;
         let mut edges = [(0., 0); 3];
-        for ((edge, x), stride) in edges.iter_mut().zip(rgb).zip([n * n, n, 1]) {
+        let [_, ny, nz] = dims;
+        for (((edge, x), n), stride) in edges.iter_mut().zip(rgb).zip(dims).zip([ny * nz, nz, 1]) {
             let p = x.clamp(0., 1.) * (n - 1) as f64;
             let i = (p as usize).min(n - 2);
             index += i * stride;
@@ -66,6 +67,7 @@ fn lab_xyz([l, a, b]: [f64; 3]) -> [f64; 3] {
 
 pub(super) fn convert(tag: &[u8], lab: bool, rgba: &mut [u8]) -> Result<()> {
     let (offset, input, output, word) = match tag.get(..4) {
+        Some(b"mAB ") => return mab(tag, lab, rgba),
         Some(b"mft1") => (48, 256, 256, false),
         Some(b"mft2") => (52, short(tag, 48)? as usize, short(tag, 50)? as usize, true),
         _ => return Err(UNSUPPORTED),
@@ -98,22 +100,132 @@ pub(super) fn convert(tag: &[u8], lab: bool, rgba: &mut [u8]) -> Result<()> {
     let out = encode();
     for p in rgba.chunks_exact_mut(4) {
         let device = std::array::from_fn(|i| inputs[i][p[i] as usize]);
-        let mapped = tables(clut).interpolate(n, device);
+        let mapped = tables(clut).interpolate([n; 3], device);
         let pcs = std::array::from_fn(|i| tables(post).curve(i, output, mapped[i]));
-        let [x, y, z] = if lab {
-            // Legacy 16-bit Lab in lut16Type uses 0xff00 as white.
-            lab_xyz(if word {
-                pcs.map(|v| v * 65535. / 65280.)
-            } else {
-                pcs
-            })
-        } else {
-            pcs.map(|v| v * if word { 65535. / 32768. } else { 255. / 128. })
+        // Legacy 16-bit Lab in lut16Type uses 0xff00 as white.
+        let scale = match (lab, word) {
+            (true, true) => 65535. / 65280.,
+            (true, false) => 1.,
+            (false, true) => 65535. / 32768.,
+            (false, false) => 255. / 128.,
         };
-        for (dst, m) in p.iter_mut().zip(FROM_D50) {
-            let v = m[0] * x + m[1] * y + m[2] * z;
-            *dst = out[(v.clamp(0., 1.) * 65535. + 0.5) as usize];
+        display(p, pcs.map(|v| v * scale), lab, out);
+    }
+    Ok(())
+}
+
+fn display(p: &mut [u8], pcs: [f64; 3], lab: bool, out: &[u8; 65536]) {
+    let [x, y, z] = if lab { lab_xyz(pcs) } else { pcs };
+    for (dst, m) in p.iter_mut().zip(FROM_D50) {
+        let v = m[0] * x + m[1] * y + m[2] * z;
+        *dst = out[(v.clamp(0., 1.) * 65535. + 0.5) as usize];
+    }
+}
+
+fn curves(mut segment: &[u8]) -> Result<[Transfer<'_>; 3]> {
+    let mut curves = [const { Transfer::Identity }; 3];
+    for curve in &mut curves {
+        let (transfer, len) = Transfer::parse(segment)?;
+        *curve = transfer;
+        segment = segment.get(len.next_multiple_of(4)..).ok_or(BAD)?;
+    }
+    Ok(curves)
+}
+
+fn grid(data: &[u8]) -> Result<(Table<'_>, [usize; 3])> {
+    if data.len() < 20 || data[3..16] != [0; 13] || data[17..20] != [0; 3] {
+        return Err(BAD);
+    }
+    let dims = std::array::from_fn(|i| data[i] as usize);
+    if dims.iter().any(|&n| n > 65) {
+        return Err(Error::Limit);
+    }
+    let precision = data[16] as usize;
+    if dims.iter().any(|&n| n < 2) || !matches!(precision, 1 | 2) {
+        return Err(BAD);
+    }
+    let len = 3 * precision * dims.iter().product::<usize>();
+    let bytes = data.get(20..20 + len).ok_or(BAD)?;
+    Ok((
+        Table {
+            bytes,
+            word: precision == 2,
+        },
+        dims,
+    ))
+}
+
+// ICC.1 lutAToBType: [A → CLUT] → [M → affine] → B. Stage offsets
+// are relative to the tag and need not follow processing order.
+fn mab(tag: &[u8], lab: bool, rgba: &mut [u8]) -> Result<()> {
+    if tag.len() < 32 || tag[4..8] != [0; 4] || tag[10..12] != [0; 2] {
+        return Err(BAD);
+    }
+    if tag[8..10] != [3, 3] {
+        return Err(UNSUPPORTED);
+    }
+    let mut offsets = [0; 5];
+    for (i, offset) in offsets.iter_mut().enumerate() {
+        *offset = word(tag, 12 + 4 * i)? as usize;
+        if *offset != 0 && (!(32..tag.len()).contains(offset) || *offset % 4 != 0) {
+            return Err(BAD);
         }
+    }
+    let [b, matrix, m, clut, a] = offsets;
+    if b == 0 || (matrix == 0) != (m == 0) || (clut == 0) != (a == 0) {
+        return Err(BAD);
+    }
+    // Channels can share a curve set. A matrix or CLUT cannot also
+    // serve as another stage with a different element type.
+    if [matrix, clut]
+        .into_iter()
+        .any(|pos| pos != 0 && offsets.iter().filter(|&&i| i == pos).count() != 1)
+    {
+        return Err(BAD);
+    }
+    let segment = |pos| {
+        let end = offsets
+            .into_iter()
+            .filter(|&i| i > pos)
+            .min()
+            .unwrap_or(tag.len());
+        &tag[pos..end]
+    };
+    let output = curves(segment(b))?;
+    let stage1 = if a == 0 {
+        None
+    } else {
+        let pre = curves(segment(a))?;
+        let inputs: [[f64; 256]; 3] =
+            std::array::from_fn(|c| std::array::from_fn(|i| pre[c].value(i as f64 / 255.)));
+        Some((inputs, grid(segment(clut))?))
+    };
+    let stage2 = if m == 0 {
+        None
+    } else {
+        let mut coeff = [0.; 12];
+        for (i, v) in coeff.iter_mut().enumerate() {
+            *v = fixed(segment(matrix), 4 * i)?;
+        }
+        Some((curves(segment(m))?, coeff))
+    };
+    let out = encode();
+    for p in rgba.chunks_exact_mut(4) {
+        let mut v = match &stage1 {
+            None => std::array::from_fn(|i| f64::from(p[i]) / 255.),
+            Some((inputs, (table, dims))) => {
+                table.interpolate(*dims, std::array::from_fn(|i| inputs[i][p[i] as usize]))
+            }
+        };
+        if let Some((middle, coeff)) = &stage2 {
+            let [x, y, z] = std::array::from_fn(|i| middle[i].value(v[i]));
+            v = std::array::from_fn(|i| {
+                coeff[3 * i] * x + coeff[3 * i + 1] * y + coeff[3 * i + 2] * z + coeff[9 + i]
+            });
+        }
+        let scale = if lab { 1. } else { 65535. / 32768. };
+        let pcs = std::array::from_fn(|i| output[i].value(v[i]).clamp(0., 1.) * scale);
+        display(p, pcs, lab, out);
     }
     Ok(())
 }
@@ -134,13 +246,43 @@ mod tests {
             for g in [0., 0.3, 0.5, 1.] {
                 for b in [0., 0.5, 0.7, 1.] {
                     let rgb = [r, g, b];
-                    for (x, y) in grid.interpolate(2, rgb).into_iter().zip(rgb) {
+                    for (x, y) in grid.interpolate([2; 3], rgb).into_iter().zip(rgb) {
                         assert!((x - y).abs() < 1e-12);
                     }
                 }
             }
         }
     }
+    #[test]
+    fn mab_requires_complete_paired_stages_and_bounded_offsets() {
+        let mut tag = vec![0; 32];
+        tag[..4].copy_from_slice(b"mAB ");
+        tag[8..10].copy_from_slice(&[3, 3]);
+        tag[15] = 32;
+        for _ in 0..3 {
+            tag.extend_from_slice(b"curv\0\0\0\0\0\0\0\0");
+        }
+        let mut rgba = [0, 0, 0, 77];
+        for end in 0..tag.len() {
+            assert!(convert(&tag[..end], false, &mut rgba).is_err());
+        }
+        convert(&tag, false, &mut rgba).unwrap();
+        assert_eq!(rgba, [0, 0, 0, 77]);
+        for (pos, value) in [
+            (12, 0),
+            (12, 33),
+            (12, u32::MAX),
+            (16, 32),
+            (20, 32),
+            (24, 32),
+            (28, 32),
+        ] {
+            let mut broken = tag.clone();
+            broken[pos..pos + 4].copy_from_slice(&value.to_be_bytes());
+            assert!(convert(&broken, false, &mut rgba).is_err());
+        }
+    }
+
     #[test]
     fn reject_incomplete_or_oversized_grid_before_conversion() {
         let mut buf = vec![0; 52 + 6 * (2 + 8 + 2)];

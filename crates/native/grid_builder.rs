@@ -284,6 +284,23 @@ impl GridEncoder {
         self.finish_with_transforms(&[], &[])
     }
 
+    /// Write an experimental two-dimensional `tili` directory instead of
+    /// a Grid. The same encoded tiles can be reused for both outputs.
+    /// Alpha gets a second, independently coded monochrome directory.
+    /// Every tile of each directory must have an identical codec template
+    /// and no codec-level aperture. Pixel padding is clipped by the canvas.
+    pub fn finish_tiled(&self, fields: heif_core::TiledFields) -> Result<Vec<u8>, EncodeError> {
+        if self.remaining != 0 {
+            return Err(Invalid("incomplete grid"));
+        }
+        crate::encoder::grid::assemble_tiled(
+            &self.tiles,
+            self.size,
+            self.input.association(),
+            fields,
+        )
+    }
+
     /// Assemble the coded tiles with ordered crop, rotation and mirror
     /// properties. Pass an empty child list or one slice per tile in
     /// row-major order, regardless of submission order. Child operations
@@ -418,5 +435,94 @@ mod tests {
         assert!(decoded.premultiplied);
         assert!(decoded.rgba == row.repeat(73 * 35));
         assert!(encode_grid_rgba(&decoded.rgba, 73, 35, true, options()).unwrap() == file);
+    }
+
+    #[test]
+    fn p182_tiled_and_grid_share_partial_independent_masks() {
+        let size = (123, 119);
+        for (format, bits) in [
+            (Format::I444, 10),
+            (Format::I444p10, 12),
+            (Format::I444p12, 10),
+        ] {
+            let mut grid =
+                GridEncoder::new_planar_with_alpha(size.0, size.1, format, bits, true, options())
+                    .unwrap();
+            assert!(grid.finish_tiled(Default::default()).is_err());
+            let source = |x: u32, y: u32| ((x * 23 + y * 11) % (1 << bits)) as u16;
+            let raster = |left: u32, top: u32, w: u32, h: u32| {
+                let mut image = AlphaImage {
+                    color: PlanarImage {
+                        width: w,
+                        height: h,
+                        format,
+                        source_color: heif_pixels::ENCODE_COLOR,
+                        bytes: vec![],
+                    },
+                    alpha: vec![],
+                    alpha_bit_depth: bits,
+                    premultiplied: true,
+                };
+                for c in 0..3 {
+                    for y in top..top + h {
+                        for x in left..left + w {
+                            let a = source(x, y);
+                            if c == 0 {
+                                image.alpha.extend(a.to_le_bytes());
+                            }
+                            let v = (((x * 9 + y * 3 + c * 55) % 256) << (format.bit_depth() - 8))
+                                as u16;
+                            image
+                                .color
+                                .bytes
+                                .extend_from_slice(&v.to_le_bytes()[..format.bytes_per_sample()]);
+                        }
+                    }
+                }
+                image
+            };
+            for (x, y) in [(1, 1), (0, 0), (1, 0), (0, 1)] {
+                let (w, h) = grid.tile_dimensions(x, y).unwrap();
+                grid.add_planar_tile_with_alpha(x, y, &raster(64 * x, 64 * y, w, h))
+                    .unwrap();
+            }
+            let file = grid.finish().unwrap();
+            let expected = raster(0, 0, size.0, size.1);
+            assert!(file == crate::encode_grid_planar_with_alpha(&expected, options()).unwrap());
+            let decoded = crate::decode_planar_with_alpha(&file).unwrap();
+            assert!(decoded.alpha == expected.alpha);
+            assert!(decoded.color.bytes == expected.color.bytes);
+            let tili = grid.finish_tiled(Default::default()).unwrap();
+            assert!(
+                tili == crate::encode_tiled_planar_with_alpha(
+                    &expected,
+                    GridEncodeOptions {
+                        threads: 2,
+                        tile_workers: 2,
+                        ..options()
+                    },
+                    Default::default()
+                )
+                .unwrap()
+            );
+            let opaque =
+                crate::encode_tiled_planar(&expected.color, options(), Default::default()).unwrap();
+            let opaque = heif_core::ImageIndex::parse(&opaque).unwrap();
+            assert_eq!(opaque.alpha_image_id(opaque.primary_id()).unwrap(), None);
+            let index = heif_core::ImageIndex::parse(&tili).unwrap();
+            let primary = index.primary_id();
+            let aux = index.alpha_image_id(primary).unwrap().unwrap();
+            for id in [primary, aux] {
+                let layout = index.tiled_layout(id).unwrap();
+                assert_eq!(layout.visible_tile_size(1, 1).unwrap(), (59, 55));
+            }
+            if let Some(dir) = std::env::var_os("HEIF_P18_GRID_OUTPUT") {
+                let codec = if cfg!(heif_av1) { "avif" } else { "heic" };
+                for (label, packet) in [("grid", file), ("tili", tili)] {
+                    let name = format!("{label}-{}-{bits}.{codec}", format.bit_depth());
+                    std::fs::write(std::path::Path::new(&dir).join(name), packet).unwrap();
+                }
+            }
+        }
     }
 }

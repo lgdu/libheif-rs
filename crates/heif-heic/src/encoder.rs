@@ -12,15 +12,16 @@ use std::{
 #[path = "../../native/gain_encode.rs"]
 mod gain;
 pub use gain::{
-    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode_iso_gain_map, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
+    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
+    derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids, encode_iso_gain_map_tiled,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_tile_workers,
 };
 #[path = "../../native/grid_encode.rs"]
 pub(crate) mod grid;
 pub use grid::{
     GridEncodeOptions, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
-    encode_grid_rgba,
+    encode_grid_rgba, encode_tiled_planar, encode_tiled_planar_with_alpha,
 };
 #[path = "../../native/hdr_encode.rs"]
 mod hdr;

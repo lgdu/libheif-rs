@@ -289,7 +289,12 @@ impl Canvas<'_> {
                         format,
                     };
                     let view = crate::PlaneView::new(&tile, w as u32, h as u32, color, format);
+                    #[cfg(feature = "bench")]
+                    let begin = crate::stages::start();
                     if view.try_write_rgb8_tile(&mut out[left * 3..], self.stride)? {
+                        #[cfg(feature = "bench")]
+                        crate::stages::rgb(begin, true);
+
                         return Ok(color);
                     }
                 }
@@ -344,6 +349,8 @@ impl Canvas<'_> {
                     format,
                 };
                 let planar_output = matches!(self.target, Target::Alpha | Target::Gain(_));
+                #[cfg(all(not(heif_av1), feature = "bench"))]
+                let begin = crate::stages::start();
                 let rgb = if let Some(layout) = wide {
                     let view = crate::PlaneView::new(&strip, w as u32, sh as u32, color, format);
                     let image = if matches!(self.target, Target::WideAlpha(_)) {
@@ -381,6 +388,10 @@ impl Canvas<'_> {
                         },
                     )?
                 };
+                #[cfg(all(not(heif_av1), feature = "bench"))]
+                crate::stages::rgb(begin, false);
+                #[cfg(all(not(heif_av1), feature = "bench"))]
+                let copy = crate::stages::start();
                 let band = &self.bands[band_index];
                 let mut out = band.bytes.lock().map_err(|_| Invalid("grid worker"))?;
                 match self.target {
@@ -476,6 +487,8 @@ impl Canvas<'_> {
                         }
                     }
                 }
+                #[cfg(all(not(heif_av1), feature = "bench"))]
+                crate::stages::copy(copy);
                 first += sh;
             }
             Ok(color)
@@ -824,6 +837,11 @@ fn render_grid(
         let mut info = None;
         #[cfg(heif_av1)]
         let mut surface = Vec::new();
+        #[cfg(all(not(heif_av1), feature = "bench"))]
+        let mut diagnostic = native::Timing::default();
+        #[cfg(all(not(heif_av1), feature = "bench"))]
+        let mut tiles = 0;
+
         while i < grid.tiles.len() {
             // Schedule distinct destination bands together. For unrotated
             // HDR the expensive blend would otherwise serialize one row.
@@ -844,11 +862,23 @@ fn render_grid(
                 i
             };
             let tile = &grid.tiles[slot];
+            #[cfg(all(not(heif_av1), feature = "bench"))]
+            let mut timer = {
+                tiles += 1;
+                if crate::stages::active() {
+                    Some(&mut diagnostic)
+                } else {
+                    timer.as_deref_mut()
+                }
+            };
+
             let result = if staged {
                 let left = (slot % cols) * tile.width as usize;
                 let top = (slot / cols) * tile.height as usize;
                 let w = (tile.width as usize).min(width - left);
                 let store = |view: crate::PlaneView<'_>| -> Result<Nclx> {
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
+                    let begin = crate::stages::start();
                     stage::store(
                         &canvas.bands,
                         width,
@@ -858,6 +888,8 @@ fn render_grid(
                         tile.height as usize,
                         &view,
                     )?;
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
+                    crate::stages::copy(begin);
                     Ok(heif_pixels::source_color(grid.color, view.source_color()))
                 };
                 #[cfg(heif_av1)]
@@ -876,6 +908,8 @@ fn render_grid(
             compatible(&mut info, result)?;
             i = next.fetch_add(1, Ordering::Relaxed);
         }
+        #[cfg(all(not(heif_av1), feature = "bench"))]
+        crate::stages::finish(diagnostic.ns, tiles);
         info.ok_or(Invalid("empty grid worker"))
     };
     let color = if count == 1 {
@@ -886,17 +920,17 @@ fn render_grid(
         }
         std::thread::scope(|scope| {
             let mut handles = Vec::new();
-            #[cfg(all(heif_av1, feature = "bench"))]
+            #[cfg(feature = "bench")]
             let profiling = crate::stages::active();
             for id in 1..count {
                 handles.push(
                     std::thread::Builder::new()
                         .spawn_scoped(scope, move || {
-                            #[cfg(all(heif_av1, feature = "bench"))]
+                            #[cfg(feature = "bench")]
                             {
                                 crate::stages::worker(profiling, || worker(id, None))
                             }
-                            #[cfg(not(all(heif_av1, feature = "bench")))]
+                            #[cfg(not(feature = "bench"))]
                             worker(id, None)
                         })
                         .map_err(|_| Limit)?,
@@ -905,7 +939,7 @@ fn render_grid(
             let mut info = Some(worker(0, None)?);
             for handle in handles {
                 let result = handle.join().map_err(|_| Invalid("grid worker"))?;
-                #[cfg(all(heif_av1, feature = "bench"))]
+                #[cfg(feature = "bench")]
                 let result = {
                     crate::stages::join(result.1);
                     result.0
@@ -918,7 +952,11 @@ fn render_grid(
     if staged {
         #[cfg(all(heif_av1, feature = "bench"))]
         let _pixels = crate::stages::pixels();
+        #[cfg(all(not(heif_av1), feature = "bench"))]
+        let begin = crate::stages::start();
         stage::expand(&mut bytes, width, color, count)?;
+        #[cfg(all(not(heif_av1), feature = "bench"))]
+        crate::stages::rgb(begin, false);
     }
     Ok(Output {
         width: width as u32,

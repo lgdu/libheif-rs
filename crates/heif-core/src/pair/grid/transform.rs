@@ -26,6 +26,13 @@ pub enum GridTransform {
 }
 
 impl GridTransform {
+    /// Validate the ordered operations and return the displayed dimensions.
+    /// This applies the same aperture rounding as the grid writer.
+    pub fn display_size(size: (u32, u32), ops: &[Self]) -> Result<(u32, u32)> {
+        super::check_size(size)?;
+        Chain::new(ops, size, 3).map(|(_, display, _)| display)
+    }
+
     /// The canonical rotation followed by mirror for an Exif orientation
     /// (1 through 8). For MIAF, place any crop before this sequence.
     pub fn from_exif_orientation(value: u8) -> Result<&'static [Self]> {

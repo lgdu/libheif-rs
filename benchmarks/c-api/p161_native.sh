@@ -35,3 +35,21 @@ done
 cat "$out/decoded.txt"
 tr -d '\r' < benchmarks/c-api/p161_expected.txt > "$out/expected.txt"
 diff -u "$out/expected.txt" "$out/decoded.txt"
+
+# Unmodified upstream command-line application and Y4M writer. Check both
+# images in the collection, odd-sized AVIF, and a four-tile HEIC.
+"${CXX:-c++}" -std=c++17 -DHAVE_UNISTD_H -I"$headers" -I"$source_tree/libheif/api" \
+  -I"$source_tree/libheif" -I"$source_tree" "$source_tree/examples/"{heif_dec,common}.cc \
+  "$source_tree/heifio/"{encoder,encoder_y4m}.cc "${flags[@]}" -o "$out/heif-dec"
+for file in "${inputs[@]}"; do
+  "$out/heif-dec" "$file" "$out/$(basename "$file").y4m"
+done
+(
+  cd "$out"
+  if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
+) <<'HASHES'
+d2a9400edb708cf5280f956b139d15562e30e1d541a85474495116b5a7008456  checker-1024.heic.y4m
+ebf8f12da009d8455053db25797082a314efaa29d3eec197c01b8fdcc1a57038  example.avif.y4m
+422e831ede08a9ed55c7331154b06e3380f754a9374f78ffe548499baaebac29  example.heic-1.y4m
+8f49af706ad3ca5fee2fd650c8cbe6b5980887bdedf26eef4f426e1bcb3cf4f0  example.heic-2.y4m
+HASHES

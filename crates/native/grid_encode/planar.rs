@@ -29,7 +29,7 @@ pub fn encode_grid_planar(
     image: &PlanarImage,
     options: GridEncodeOptions,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode(image, None, options)
+    encode(image, None, options, None)
 }
 
 /// Like [encode_grid_planar] with a matching grid of monochrome coverage.
@@ -46,6 +46,34 @@ pub fn encode_grid_planar_with_alpha(
         &image.color,
         Some((&image.alpha, image.alpha_bit_depth, image.premultiplied)),
         options,
+        None,
+    )
+}
+
+/// Encode a planar canvas as one experimental `tili` item. See
+/// [encode_grid_planar] for sample packing and [crate::GridEncoder::finish_tiled]
+/// for codec template restrictions.
+pub fn encode_tiled_planar(
+    image: &PlanarImage,
+    options: GridEncodeOptions,
+    fields: heif_core::TiledFields,
+) -> Result<Vec<u8>, EncodeError> {
+    encode(image, None, options, Some(fields))
+}
+
+/// Like [encode_tiled_planar] with a second, independently compressed
+/// monochrome directory. Both directories have the same tile geometry.
+/// See [encode_grid_planar_with_alpha] for sample depth and association.
+pub fn encode_tiled_planar_with_alpha(
+    image: &AlphaImage,
+    options: GridEncodeOptions,
+    fields: heif_core::TiledFields,
+) -> Result<Vec<u8>, EncodeError> {
+    encode(
+        &image.color,
+        Some((&image.alpha, image.alpha_bit_depth, image.premultiplied)),
+        options,
+        Some(fields),
     )
 }
 
@@ -53,7 +81,11 @@ fn encode(
     image: &PlanarImage,
     alpha: Option<(&[u8], u8, bool)>,
     options: GridEncodeOptions,
+    fields: Option<heif_core::TiledFields>,
 ) -> Result<Vec<u8>, EncodeError> {
+    if let Some(fields) = fields {
+        fields.validate().map_err(|_| Invalid("tili fields"))?;
+    }
     let size = (image.width, image.height);
     let (cols, rows) = layout(image.width, image.height, options, alpha.is_some())?;
     check_canvas(size, image.format)?;
@@ -74,7 +106,12 @@ fn encode(
             )
         },
     )?;
-    assemble(&tiles, size, mask.map(|a| a.premultiplied))
+    let association = mask.map(|a| a.premultiplied);
+    if let Some(fields) = fields {
+        super::assemble_tiled(&tiles, size, association, fields)
+    } else {
+        assemble(&tiles, size, association)
+    }
 }
 
 pub(crate) fn check_canvas((w, h): (u32, u32), format: Format) -> Result<(), EncodeError> {

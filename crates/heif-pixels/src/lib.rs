@@ -7,8 +7,10 @@ mod alpha;
 pub use alpha::{AlphaMode, Background, CompositeImage, CompositeMode, unpremultiply_sample};
 mod color;
 mod components;
+mod convert;
 pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
+pub use convert::{ColorConversionError, ColorLayout, ColorState};
 mod encode;
 mod uncompressed;
 pub use encode::{

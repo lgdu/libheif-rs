@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Independent port of tests/conversion.cc "All conversions" in libheif 1.23.7.
+use heif_pixels::{
+    ChromaDownsampling as Down, ChromaUpsampling as Up, ColorConversionError, ColorLayout::*,
+    ColorState, PixelError, SequenceColorOptions,
+};
+use std::io::{BufWriter, Write};
+
+fn states() -> Vec<ColorState> {
+    let mut result = Vec::new();
+    for layout in [
+        Ycbcr420, Ycbcr422, Ycbcr444, PlanarRgb, RgbLe, RgbBe, Monochrome,
+    ] {
+        for alpha in [false, true] {
+            for bit_depth in [8, 12] {
+                if layout == RgbBe && bit_depth == 8 {
+                    continue;
+                }
+                for (matrix, full_range) in
+                    [(6, true), (0, true), (0, false), (7, true), (7, false)]
+                {
+                    result.push(ColorState {
+                        layout,
+                        alpha,
+                        bit_depth,
+                        matrix,
+                        full_range,
+                    });
+                    if !matches!(layout, Ycbcr420 | Ycbcr422 | Ycbcr444) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
+fn key(s: ColorState) -> String {
+    let a = u8::from(s.alpha);
+    let (c, p) = match s.layout {
+        Ycbcr420 => (0, 1),
+        Ycbcr422 => (0, 2),
+        Ycbcr444 => (0, 3),
+        PlanarRgb => (1, 3),
+        RgbLe if s.bit_depth == 8 => (1, 10 + a),
+        RgbLe => (1, 14 + a),
+        RgbBe => (1, 12 + a),
+        Monochrome => (2, 0),
+    };
+    format!(
+        "{c}:{p}:{a}:{}:{}:{}",
+        s.bit_depth,
+        s.matrix,
+        u8::from(s.full_range)
+    )
+}
+
+// Deliberately independent of the implementation's layout/stride computation.
+fn planes(s: ColorState) -> Vec<(usize, usize)> {
+    let mut p = match s.layout {
+        Ycbcr420 => vec![(96, 1), (24, 1), (24, 1)],
+        Ycbcr422 => vec![(96, 1), (48, 1), (48, 1)],
+        Ycbcr444 | PlanarRgb => vec![(96, 1); 3],
+        Monochrome => vec![(96, 1)],
+        RgbLe | RgbBe => return vec![(96, 3 + usize::from(s.alpha))],
+    };
+    if s.alpha {
+        p.push((96, 1));
+    }
+    p
+}
+
+fn fixture(s: ColorState) -> Vec<u8> {
+    let mut data = vec![];
+    for (i, (n, count)) in planes(s).into_iter().enumerate() {
+        let value = (1u16 << (s.bit_depth - 1)) + 11 * i as u16;
+        let bytes = if s.layout == RgbBe {
+            value.to_be_bytes()
+        } else {
+            value.to_le_bytes()
+        };
+        for _ in 0..n * count {
+            data.extend_from_slice(&bytes[..if s.bit_depth == 8 { 1 } else { 2 }]);
+        }
+    }
+    data
+}
+
+fn components(s: ColorState, output: &[u8], opaque: bool) -> Vec<u16> {
+    let mut samples = output.chunks_exact(if s.bit_depth == 8 { 1 } else { 2 });
+    let mut result = Vec::new();
+    for (n, count) in planes(s) {
+        for i in 0..n * count {
+            let p = samples.next().unwrap();
+            let v = match (p.len(), s.layout) {
+                (1, _) => p[0] as u16,
+                (_, RgbBe) => u16::from_be_bytes([p[0], p[1]]),
+                _ => u16::from_le_bytes([p[0], p[1]]),
+            };
+            assert!(v < 1 << s.bit_depth);
+            if i < count {
+                result.push(v);
+            } else {
+                assert_eq!(v, result[result.len() - count + i % count]);
+            }
+        }
+    }
+    assert!(samples.next().is_none() && samples.remainder().is_empty());
+    if opaque && s.alpha {
+        assert_eq!(result.last(), Some(&((1 << s.bit_depth) - 1)));
+    }
+    result
+}
+
+fn psnr(s: ColorState, target: ColorState, original: &[u16], recovered: &[u16]) {
+    let rgb = |s: ColorState| matches!(s.layout, RgbLe | RgbBe | PlanarRgb);
+    let lossless = (s.layout == target.layout || rgb(s) && rgb(target))
+        && (s.bit_depth, s.matrix, s.full_range)
+            == (target.bit_depth, target.matrix, target.full_range);
+    let max = (1 << s.bit_depth) - 1;
+    let mut i = 0;
+    for (_, count) in planes(s) {
+        let mut mse = 0.;
+        for _ in 0..count {
+            let reference = if s.alpha && !target.alpha && i + 1 == original.len() {
+                max
+            } else {
+                original[i]
+            };
+            mse += f64::from(reference.abs_diff(recovered[i])).powi(2);
+            i += 1;
+        }
+        let psnr = 10. * (f64::from(max).powi(2) / mse).log10();
+        assert!(
+            psnr >= if lossless { 100. } else { 38. },
+            "{s:?} -> {target:?}: {original:?} vs {recovered:?} = {psnr} dB"
+        );
+    }
+}
+
+fn options(downsampling: Down, upsampling: Up, strict: bool) -> SequenceColorOptions {
+    SequenceColorOptions {
+        version: 1,
+        downsampling,
+        upsampling,
+        only_use_preferred_chroma_algorithm: strict,
+    }
+}
+
+#[test]
+fn all_conversions() {
+    let states = states();
+    assert_eq!(states.len(), 74);
+    let mut log = std::env::var_os("P181_COLOR_EVENTS")
+        .map(|p| BufWriter::new(std::fs::File::create(p).unwrap()));
+    let mut counts = Vec::new();
+    for (strict, d, u) in [
+        (false, Down::Nearest, Up::Nearest),
+        (true, Down::Nearest, Up::Nearest),
+        (true, Down::Nearest, Up::Bilinear),
+        (true, Down::Average, Up::Nearest),
+        (true, Down::Average, Up::Bilinear),
+        (true, Down::SharpYuv, Up::Nearest),
+        (true, Down::SharpYuv, Up::Bilinear),
+    ] {
+        let mut accepted = 0;
+        let mut roundtrips = 0;
+        let prefs = options(d, u, strict);
+        for &s in &states {
+            let data = fixture(s);
+            let original = components(s, &data, false);
+            for &target in &states {
+                if let Some(w) = &mut log {
+                    write!(
+                        w,
+                        "{},{},{},{},{}",
+                        u8::from(strict),
+                        d as u8,
+                        u as u8,
+                        key(s),
+                        key(target)
+                    )
+                    .unwrap();
+                }
+                match s.convert(12, 8, &data, target, prefs) {
+                    Ok(out) => {
+                        accepted += 1;
+                        let samples = components(target, &out, !s.alpha);
+                        if let Some(w) = &mut log {
+                            for v in samples {
+                                write!(w, ",{v}").unwrap();
+                            }
+                            writeln!(w).unwrap();
+                        }
+                        match target.convert(12, 8, &out, s, prefs) {
+                            Ok(back) => {
+                                roundtrips += 1;
+                                psnr(s, target, &original, &components(s, &back, !target.alpha));
+                            }
+                            Err(ColorConversionError::Pixels(e)) => panic!("{e:?}"),
+                            Err(_) => assert!(strict || s.layout == Monochrome),
+                        }
+                    }
+                    Err(ColorConversionError::Pixels(e)) => panic!("{e:?}"),
+                    Err(e) => {
+                        assert!(strict || target.layout == Monochrome);
+                        if let Some(w) = &mut log {
+                            writeln!(w, ",{e:?}").unwrap();
+                        }
+                    }
+                }
+            }
+        }
+        counts.push((accepted, roundtrips));
+    }
+    if let Some(w) = &mut log {
+        w.flush().unwrap();
+    }
+    // Upstream permits optional skips. Pin our actual supported set,
+    // including alpha-only extensions, so disappearing paths fail locally.
+    assert_eq!(
+        counts,
+        [
+            (5196, 4916),
+            (5196, 4916),
+            (4140, 2996),
+            (4076, 2996),
+            (3212, 2996),
+            (2396, 1076),
+            (1916, 1076)
+        ]
+    );
+}
+
+#[test]
+fn odd_chroma_filters_and_strict_fallbacks() {
+    let s = ColorState {
+        layout: Ycbcr420,
+        alpha: false,
+        bit_depth: 8,
+        matrix: 6,
+        full_range: true,
+    };
+    let t = ColorState {
+        layout: Ycbcr444,
+        ..s
+    };
+    let data = [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 40, 80, 120, 128, 128, 128, 128,
+    ];
+    let o = options(Down::Average, Up::Bilinear, true);
+    let out = s.convert(3, 3, &data, t, o).unwrap();
+    assert_eq!(&out[..9], &data[..9]);
+    assert_eq!(&out[9..18], &[0, 10, 30, 20, 30, 50, 60, 70, 90]);
+    assert_eq!(&out[18..], &[128; 9]);
+    let reduced = t.convert(3, 3, &out, s, o).unwrap();
+    assert_eq!(&reduced[9..13], &[15, 40, 65, 90]);
+    let sharp = options(Down::SharpYuv, Up::Bilinear, true);
+    assert!(matches!(
+        t.convert(3, 3, &out, s, sharp),
+        Err(ColorConversionError::Downsampling)
+    ));
+    let fallback = options(Down::SharpYuv, Up::Bilinear, false);
+    assert_eq!(t.convert(3, 3, &out, s, fallback).unwrap(), reduced);
+    let gbr = ColorState { matrix: 0, ..s };
+    assert!(matches!(
+        gbr.convert(3, 3, &data, t, o),
+        Err(ColorConversionError::Upsampling)
+    ));
+    let opaque = ColorState { alpha: true, ..gbr };
+    let appended = gbr.convert(3, 3, &data, opaque, sharp).unwrap();
+    assert_eq!(&appended[17..], &[255; 9]);
+    assert_eq!(opaque.convert(3, 3, &appended, gbr, sharp).unwrap(), data);
+}
+
+#[test]
+fn unassociated_rgba10_to_planar12_preserves_hidden_rgb_and_alpha() {
+    let s = ColorState {
+        layout: RgbBe,
+        alpha: true,
+        bit_depth: 10,
+        matrix: 6,
+        full_range: true,
+    };
+    let t = ColorState {
+        layout: PlanarRgb,
+        bit_depth: 12,
+        ..s
+    };
+    let data: Vec<_> = [1u16, 2, 3, 0, 1023, 511, 0, 1023, 128, 256, 512, 513]
+        .into_iter()
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    let o = SequenceColorOptions::default();
+    let expected: Vec<_> = [4u16, 4095, 512, 8, 2045, 1025, 12, 0, 2050, 0, 4095, 2054]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let out = s.convert(3, 1, &data, t, o).unwrap();
+    assert_eq!(out, expected);
+    assert_eq!(t.convert(3, 1, &out, s, o).unwrap(), data);
+    let rgb8 = ColorState {
+        layout: RgbLe,
+        bit_depth: 8,
+        alpha: false,
+        ..t
+    };
+    assert_eq!(
+        t.convert(3, 1, &out, rgb8, o).unwrap(),
+        [0, 0, 0, 255, 127, 0, 32, 64, 128]
+    );
+}
+
+#[test]
+fn malformed_layout_and_unsupported_state_rejection() {
+    use ColorConversionError::*;
+    let s = ColorState {
+        layout: RgbBe,
+        alpha: true,
+        bit_depth: 10,
+        matrix: 6,
+        full_range: true,
+    };
+    let t = ColorState {
+        layout: Ycbcr422,
+        alpha: false,
+        ..s
+    };
+    let o = SequenceColorOptions::default();
+    for data in [&[0u8; 7][..], &[0u8; 9], &[0, 0, 0, 0, 0, 0, 4, 0]] {
+        assert!(matches!(
+            s.convert(1, 1, data, t, o),
+            Err(Pixels(PixelError::Layout))
+        ));
+    }
+    let invalid = ColorState { bit_depth: 8, ..s };
+    assert!(matches!(invalid.byte_len(1, 1), Err(PixelError::Layout)));
+    assert!(matches!(s.byte_len(u32::MAX, 2), Err(PixelError::Limit)));
+    assert!(matches!(t.byte_len(0, 1), Err(PixelError::Limit)));
+    let invalid = ColorState { matrix: 14, ..t };
+    assert!(matches!(
+        s.convert(1, 1, &[0; 8], invalid, o),
+        Err(Pixels(PixelError::UnsupportedMatrix))
+    ));
+    let invalid = SequenceColorOptions { version: 2, ..o };
+    assert!(matches!(
+        s.convert(1, 1, &[0; 8], t, invalid),
+        Err(Pixels(PixelError::Layout))
+    ));
+    let mono = ColorState {
+        layout: Monochrome,
+        ..s
+    };
+    assert!(matches!(
+        s.convert(1, 1, &[0; 8], mono, o),
+        Err(MonochromeTarget)
+    ));
+}

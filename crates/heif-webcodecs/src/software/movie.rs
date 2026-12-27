@@ -61,6 +61,7 @@ pub(super) struct Movie {
     color: Channel,
     alpha: Option<Channel>,
     premultiplied: bool,
+    cursor: i64,
     pub(super) id: u32,
 }
 
@@ -84,50 +85,61 @@ impl Movie {
         if main.next().is_some() {
             return Err(Error::Unsupported("ambiguous HEVC animation, set trackId"));
         }
-        let track = movie.heic_track(id)?;
-        if track.samples().len() > max_frames {
+        let (track, coverage) = movie.heic_display_tracks(id)?;
+        if track.samples().len() > max_frames
+            || coverage
+                .as_ref()
+                .is_some_and(|t| t.samples().len() > max_frames)
+        {
             return Err(Error::Limit);
-        }
-        let mut bytes = max_total;
-        for i in 0..track.samples().len() {
-            let size = track.sample_dimensions(i).ok_or(BAD)?;
-            options.check_size(size)?;
-            bytes = bytes
-                .checked_sub(4 * area(size)? as u64)
-                .ok_or(Error::Limit)?;
         }
         let mut remaining = plan::MAX_INPUT;
         let color = Channel::open(file, &track, options, &mut remaining, false)?;
-        let alpha = track
-            .alpha_track()
+        let alpha = coverage
+            .as_ref()
             .map(|t| Channel::open(file, t, options, &mut remaining, true))
             .transpose()?;
+        check_intervals(&color, alpha.as_ref(), max_frames, max_total)?;
         Ok(Self {
             color,
             alpha,
             premultiplied: track.is_premultiplied(),
+            cursor: 0,
             id,
         })
     }
 
     pub(super) fn next(&mut self, file: &[u8]) -> Result<Option<(Raster, i64, u64)>> {
-        let base = self.color.next(file)?;
+        let timestamp = self.cursor;
+        let base = self.color.at(file, timestamp)?;
         let mask = match &mut self.alpha {
-            Some(a) => a.next(file)?,
+            Some(a) => a.at(file, timestamp)?,
             None => None,
         };
-        let Some((mut frame, timestamp, duration)) = base else {
+        let Some((mut frame, mut end)) = base else {
             if mask.is_some() {
                 return Err(BAD);
             }
             return Ok(None);
         };
-        if self.alpha.is_some() {
-            let (a, start, len) = mask.ok_or(Error::Missing("HEVC alpha frame"))?;
-            if (start, len, a.size) != (timestamp, duration, frame.size) {
+        if let Some(alpha) = &mut self.alpha {
+            let (a, until) = mask.ok_or(Error::Missing("HEVC alpha frame"))?;
+            if a.size != frame.size {
                 return Err(BAD);
             }
-            for (p, coverage) in frame.data.chunks_exact_mut(4).zip(a.data) {
+            // Keep unmodified source pixels only when the Alpha track
+            // changes within this picture. Never unpremultiply twice.
+            if until < end {
+                let mut data = Vec::new();
+                data.try_reserve_exact(frame.data.len())
+                    .map_err(|_| Error::Limit)?;
+                data.extend_from_slice(&frame.data);
+                let copy = Raster { data, ..frame };
+                self.color.pending = Some((frame, end));
+                frame = copy;
+                end = until;
+            }
+            for (p, &coverage) in frame.data.chunks_exact_mut(4).zip(&a.data) {
                 if self.premultiplied {
                     for v in &mut p[..3] {
                         let alpha = u32::from(coverage);
@@ -139,6 +151,9 @@ impl Movie {
                     }
                 }
                 p[3] = coverage;
+            }
+            if until > end {
+                alpha.pending = Some((a, until));
             }
         }
         if self.color.options.srgb {
@@ -152,11 +167,57 @@ impl Movie {
                 .map(|range| &file[range.clone()]);
             color::convert(&mut frame.data, profile, frame.color)?;
         }
-        Ok(Some((frame, timestamp, duration)))
+        self.cursor = end;
+        Ok(Some((frame, timestamp, (end - timestamp) as u64)))
     }
 }
 
+// Merge sorted presentation boundaries before the first decode. Checking
+// source frame counts alone would miss splits and their RGBA byte cost.
+fn check_intervals(
+    color: &Channel,
+    alpha: Option<&Channel>,
+    mut frames: usize,
+    mut bytes: u64,
+) -> Result<()> {
+    fn intervals(channel: &Channel) -> impl Iterator<Item = (i64, Size)> + '_ {
+        channel.runs.iter().flat_map(|run| {
+            run.ordered.iter().map(|&i| {
+                let packet = &run.packets[i];
+                (packet.timestamp + packet.duration as i64, run.size)
+            })
+        })
+    }
+    let mut masks = alpha.into_iter().flat_map(intervals).peekable();
+    for (end, size) in intervals(color) {
+        loop {
+            frames = frames.checked_sub(1).ok_or(Error::Limit)?;
+            bytes = bytes
+                .checked_sub(4 * area(size)? as u64)
+                .ok_or(Error::Limit)?;
+            if alpha.is_none() {
+                break;
+            }
+            let &(until, dimensions) = masks.peek().ok_or(BAD)?;
+            if dimensions != size {
+                return Err(BAD);
+            }
+            if until <= end {
+                masks.next();
+            }
+            if until >= end {
+                break;
+            }
+        }
+    }
+    if masks.next().is_some() {
+        return Err(BAD);
+    }
+    Ok(())
+}
+
 struct Channel {
+    pending: Option<(Raster, i64)>,
     alpha: bool,
     runs: VecDeque<Run>,
     options: Options,
@@ -238,6 +299,7 @@ impl Channel {
             return Err(BAD);
         }
         Ok(Self {
+            pending: None,
             alpha,
             runs,
             options,
@@ -250,13 +312,17 @@ impl Channel {
         })
     }
 
-    pub(super) fn next(&mut self, file: &[u8]) -> Result<Option<(Raster, i64, u64)>> {
+    fn at(&mut self, file: &[u8], timestamp: i64) -> Result<Option<(Raster, i64)>> {
+        if let Some((frame, end)) = self.pending.take() {
+            return Ok(Some((frame, end)));
+        }
         while let Some(run) = self.runs.front() {
             if let Some(output) = self.decoder.pop() {
                 let i = *run.ordered.get(self.shown).ok_or(BAD)?;
                 let packet = &run.packets[i];
                 let frame = output.frame;
-                if output.faulty
+                if packet.timestamp != timestamp
+                    || output.faulty
                     || output.tag.user_data != i
                     || output.tag.pts != packet.timestamp
                     || (frame.width, frame.height) != (run.size.0 as usize, run.size.1 as usize)
@@ -265,7 +331,7 @@ impl Channel {
                 }
                 let raster = Raster::render(Picture(frame), run.size, self.alpha, run.color)?;
                 self.shown += 1;
-                return Ok(Some((raster, packet.timestamp, packet.duration)));
+                return Ok(Some((raster, timestamp + packet.duration as i64)));
             }
             if self.drained {
                 if self.shown != run.packets.len() {

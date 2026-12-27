@@ -7,7 +7,7 @@ type Size = (u32, u32);
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
-    width: usize,
+    canvas: Size,
     cols: usize,
     pub count: u32,
     tile: Size,
@@ -15,15 +15,16 @@ pub(super) struct Layout {
 
 impl Layout {
     pub fn new((w, h): Size, (tw, th): Size) -> Result<Self, EncodeError> {
-        if tw < 64 || th < 64 || tw % 2 != 0 || th % 2 != 0 || w % tw != 0 || h % th != 0 {
+        if tw < 64 || th < 64 || tw % 2 != 0 || th % 2 != 0 {
             return Err(Invalid("ISO tile size"));
         }
-        let (cols, rows) = (w / tw, h / th);
+        storage_dimensions(tw, th)?;
+        let (cols, rows) = (w.div_ceil(tw), h.div_ceil(th));
         if cols > 256 || rows > 256 || cols * rows > 997 {
             return Err(Limit);
         }
         Ok(Self {
-            width: w as usize,
+            canvas: (w, h),
             cols: cols as usize,
             count: cols * rows,
             tile: (tw, th),
@@ -38,14 +39,41 @@ impl Layout {
         buf: &mut Vec<u8>,
     ) -> Result<(), EncodeError> {
         let (tw, th) = self.tile;
-        let n = tw as usize * bpp;
-        let start = id / self.cols * th as usize * self.width * bpp + id % self.cols * n;
+        let origin = ((id % self.cols) as u32 * tw, (id / self.cols) as u32 * th);
         buf.clear();
-        buf.try_reserve_exact(n * th as usize).map_err(|_| Limit)?;
-        for row in bytes[start..].chunks(self.width * bpp).take(th as usize) {
-            buf.extend_from_slice(&row[..n]);
-        }
+        buf.try_reserve_exact(tw as usize * th as usize * bpp)
+            .map_err(|_| Limit)?;
+        super::super::grid::append_rect(buf, bytes, self.canvas, origin, self.tile, bpp);
         Ok(())
+    }
+
+    pub fn coverage(
+        self,
+        input: IsoAlphaInput<'_>,
+        format: Format,
+        opts: AlphaOptions,
+        workers: u32,
+    ) -> Result<Vec<Vec<u8>>, EncodeError> {
+        let (w, h) = self.tile;
+        super::super::grid::schedule(
+            self.count,
+            opts.threads.unwrap_or(1),
+            workers,
+            |id, buf, budget| {
+                self.gather(id, input.samples, format.bytes_per_sample(), buf)?;
+                super::super::encode_alpha(
+                    buf,
+                    w,
+                    h,
+                    format,
+                    AlphaOptions {
+                        threads: Some(budget),
+                        ..opts
+                    },
+                    None,
+                )
+            },
+        )
     }
 
     pub fn hdr(
@@ -105,8 +133,14 @@ impl Layout {
         let (w, h) = self.tile;
         super::super::grid::schedule(self.count, opts.threads, workers, |id, buf, budget| {
             self.gather(id, input.samples, input.metadata.channels as usize, buf)?;
+            let planar;
             let tex = if input.metadata.channels == 1 {
                 Input::Planar(buf, Format::I400)
+            } else if super::super::grid::requires_444(self.canvas)
+                && matches!(opts.gain, EncodeMode::Lossy(_))
+            {
+                planar = heif_pixels::packed_to_i444(buf, w, h, false).map_err(|_| Limit)?;
+                Input::Planar(&planar, Format::I444)
             } else {
                 Input::Rgb(buf)
             };
@@ -119,14 +153,14 @@ fn graph<'a>(
     packets: &'a [Vec<u8>],
     ids: &'a [u32],
     size: Size,
-    tiled: bool,
+    transforms: Option<&'a [GridTransform]>,
 ) -> Vec<DerivedItem<'a>> {
     let mut graph = Vec::with_capacity(packets.len() + 1);
-    if tiled {
+    if let Some(transforms) = transforms {
         graph.push(DerivedItem::Grid {
             size,
             inputs: ids,
-            transforms: &[],
+            transforms,
         });
     }
     graph.extend(packets.iter().map(|p| DerivedItem::Coded(p)));
@@ -138,15 +172,37 @@ pub(super) fn mux(
     size: Size,
     gain: &[Vec<u8>],
     input: IsoGainInput<'_>,
-    alpha: Option<(&[u8], bool)>,
+    alpha: Option<(&[Vec<u8>], bool)>,
     opts: IsoEncodeOptions,
+    grids: IsoGridOptions<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
     let ids = |n: usize| (2..n as u32 + 2).collect::<Vec<_>>();
     let base_ids = ids(base.len());
     let gain_ids = ids(gain.len());
-    let base = graph(base, &base_ids, size, opts.tile_size.is_some());
-    let gain = graph(gain, &gain_ids, (input.width, input.height), true);
-    let alpha = alpha.map(|(bytes, prem)| ([DerivedItem::Coded(bytes)], prem));
+    let alpha_ids = ids(alpha.map_or(0, |(a, _)| a.len()));
+    let base = graph(
+        base,
+        &base_ids,
+        size,
+        opts.tile_size.map(|_| grids.base_transforms),
+    );
+    let gain = graph(
+        gain,
+        &gain_ids,
+        (input.width, input.height),
+        Some(grids.gain_transforms),
+    );
+    let alpha = alpha.map(|(bytes, prem)| {
+        (
+            graph(
+                bytes,
+                &alpha_ids,
+                size,
+                grids.alpha_tile_size.map(|_| grids.base_transforms),
+            ),
+            prem,
+        )
+    });
     mux_derived_with_graphs(
         &base,
         alpha

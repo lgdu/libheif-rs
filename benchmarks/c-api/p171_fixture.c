@@ -12,7 +12,12 @@ EXPORT int p171_quality(int n) { return n + 1; }
 #include <libheif/heif.h>
 #include <libheif/heif_plugin.h>
 #include <stdlib.h>
+#ifdef FIXTURE_ID
+static int p171_quality(int n) { return n + 1; }
+#else
+#define FIXTURE_ID "p171"
 extern int p171_quality(int);
+#endif
 
 static const char* name(void) { return "independent P17 encoder"; }
 static heif_error create(void** data) {
@@ -32,7 +37,7 @@ static const heif_encoder_parameter** parameters(void* data) {
 }
 static heif_encoder_plugin encoder = {
   .plugin_api_version = 4, .compression_format = heif_compression_AV1,
-  .id_name = "p171", .priority = 1, .supports_lossy_compression = 1,
+  .id_name = FIXTURE_ID, .priority = 1, .supports_lossy_compression = 1,
   .get_plugin_name = name, .new_encoder = create, .free_encoder = free,
   .set_parameter_quality = quality, .list_parameters = parameters
 };

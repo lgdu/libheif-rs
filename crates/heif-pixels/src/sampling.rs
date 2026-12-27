@@ -78,6 +78,17 @@ impl PlanarImage {
         target: Format,
         filter: ChromaFilter,
     ) -> Result<Self, PixelError> {
+        self.resample_channels(target, filter, false)
+    }
+
+    // The general converter also accepts legacy subsampled G/B/R. Only
+    // nearest-neighbour expansion is defined for that representation.
+    pub(super) fn resample_channels(
+        &self,
+        target: Format,
+        filter: ChromaFilter,
+        allow_gbr: bool,
+    ) -> Result<Self, PixelError> {
         use ChromaFilter::*;
         if self.format.bit_depth() != target.bit_depth()
             || !matches!(
@@ -87,7 +98,7 @@ impl PlanarImage {
         {
             return Err(PixelError::Layout);
         }
-        if self.source_color.matrix == 0 {
+        if self.source_color.matrix == 0 && !(allow_gbr && filter == Nearest) {
             return Err(PixelError::UnsupportedMatrix);
         }
         self.validate()?;

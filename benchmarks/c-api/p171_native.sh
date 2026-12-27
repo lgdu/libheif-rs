@@ -51,3 +51,15 @@ test "$status" = 2
 status=0
 "$tmp/select-decoder" dav1d "$tree/examples/example.heic" || status=$?
 test "$status" = 1
+
+module=(-shared)
+case "$ext" in
+  dylib) module=(-dynamiclib) ;;
+  so) module+=(-fPIC) ;;
+esac
+for key in a b; do
+  mkdir "$tmp/path $key"
+  "$cc" "${common[@]}" "${module[@]}" "-DFIXTURE_ID=\"paths-$key\"" "$fixture" -o "$tmp/path $key/module-$key.$ext"
+done
+"$cc" "${common[@]}" benchmarks/c-api/p183_paths.c "${link[@]}" -o "$tmp/path-test"
+"$tmp/path-test" "$tmp/path a" "$tmp/path b/../path a" "$tmp/path b" "$tmp/path a/module-a.$ext"
