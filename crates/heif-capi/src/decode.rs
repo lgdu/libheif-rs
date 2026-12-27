@@ -401,7 +401,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
                 (layout.width, layout.height),
                 layout.display_size,
                 coded_format(&layout.template)?,
-                false,
+                alpha_id.is_some(),
             )
         }
         b"av01" | b"hvc1" | b"avc1" | b"jpeg" | b"j2k1" => {

@@ -196,3 +196,81 @@ fn legacy_tiled_configuration_is_an_item_property() {
     assert_eq!(selected.av1_config, first.av1_config);
     assert_eq!(selected.data, first.data);
 }
+
+#[test]
+fn transparent_tiled_coordinates_and_matching_packets() {
+    use heif_core::mux_tiled_with_alpha;
+    let fields = TiledFields {
+        offset_bits: 48,
+        size_bits: 24,
+        sequential: false,
+    };
+    for av1 in [true, false] {
+        let first = single(av1, 1, 64, 64);
+        let mask = single(av1, 0, 64, 64);
+        let different = single(av1, 0, 48, 48);
+        let other = single(!av1, 0, 64, 64);
+        let files = [first.as_slice(); 4];
+        let masks = [mask.as_slice(); 4];
+        let size = (65, 95);
+        for prem in [true, false] {
+            let bytes = mux_tiled_with_alpha(&files, &masks, size, fields, prem).unwrap();
+            let index = ImageIndex::parse(&bytes).unwrap();
+            assert_eq!(index.alpha_image_id(1).unwrap(), Some(2));
+            assert_eq!(
+                index
+                    .references()
+                    .any(|r| r.from == 1 && r.to == 2 && &r.kind == b"prem"),
+                prem
+            );
+            for (id, file) in [(1, &first), (2, &mask)] {
+                let layout = index.tiled_layout(id).unwrap();
+                assert_eq!(layout.visible_tile_size(0, 0).unwrap(), (64, 64));
+                assert_eq!(layout.visible_tile_size(1, 0).unwrap(), (1, 64));
+                assert_eq!(layout.visible_tile_size(0, 1).unwrap(), (64, 31));
+                assert_eq!(layout.visible_tile_size(1, 1).unwrap(), (1, 31));
+                assert!(layout.visible_tile_size(u32::MAX, 0).is_err());
+                assert!(layout.visible_tile_size(1, 2).is_err());
+                assert_eq!(
+                    index.tiled_item(id, 1, 1).unwrap().data,
+                    PrimaryItem::parse(file).unwrap().data
+                );
+            }
+        }
+        for invalid in [
+            &files[..],
+            &masks[1..],
+            &[other.as_slice(); 4],
+            &[different.as_slice(); 4],
+        ] {
+            assert!(mux_tiled_with_alpha(&files, invalid, size, fields, false).is_err());
+        }
+    }
+}
+
+#[test]
+fn independently_select_layers_in_disjoint_pyramids() {
+    for av1 in [true, false] {
+        let large = single(av1, 1, 256, 256);
+        let medium = single(av1, 1, 128, 128);
+        let small = single(av1, 1, 64, 64);
+        let collection =
+            ImageCollection::new(&[&small, &large, &medium, &small, &large, &medium], 3).unwrap();
+        let bytes = collection
+            .write_pyramids(&[&[2, 3, 1], &[6, 4, 5]])
+            .unwrap();
+        let index = ImageIndex::parse(&bytes).unwrap();
+        assert_eq!(index.primary_id(), 3);
+        assert_eq!(index.pyramids().unwrap().len(), 2);
+        for (group, expected) in [(1, [1, 3, 2]), (2, [4, 6, 5])] {
+            for (size, id) in [64, 65, 257].into_iter().zip(expected) {
+                assert_eq!(
+                    index.select_pyramid_layer(group, (size, size)).unwrap().id,
+                    id
+                );
+            }
+        }
+        assert!(collection.write_pyramids(&[]).is_err());
+        assert!(collection.write_pyramids(&[&[1, 2], &[4, 2]]).is_err());
+    }
+}

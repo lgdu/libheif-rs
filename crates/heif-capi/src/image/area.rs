@@ -3,7 +3,7 @@
 use super::{Channel, Image, Plane, writable::subsampled};
 use crate::{
     Error, Failure, NULL, UNSUPPORTED, error, guarded,
-    limits::{Limits, writable_layout},
+    limits::{Budget, Limits, writable_layout},
 };
 use std::ptr;
 
@@ -60,6 +60,28 @@ fn interpolate(c: &Channel, x: u32, y: u32, vertical: bool, to: &mut [u8]) -> Re
 }
 
 impl Image {
+    /// Return a full tile without changing any plane or padding owned by the
+    /// caller. Chroma and alpha repeat their own final sample and scanline.
+    pub(crate) fn padded_tile(
+        &self,
+        (w, h): (u32, u32),
+        limits: &std::sync::Arc<Budget>,
+    ) -> Result<Self, Error> {
+        if w < self.width || h < self.height || !self.components.extra.is_empty() {
+            return Err(UNSUPPORTED);
+        }
+        // SAFETY: the shared budget lives through the copy.
+        let mut out =
+            unsafe { self.region(Region { x: 0, y: 0, w, h }, false, limits.as_limits()) }?;
+        for (src, dst) in self.channels.iter().zip(&mut out.channels) {
+            let full = (dst.plane.width, dst.plane.height);
+            (dst.plane.width, dst.plane.height) = (src.plane.width, src.plane.height);
+            dst.fill(full.0, full.1, true);
+            (dst.plane.width, dst.plane.height) = full;
+        }
+        Ok(out)
+    }
+
     /// SAFETY: limits is null or points to a live versioned table.
     unsafe fn region(
         &self,

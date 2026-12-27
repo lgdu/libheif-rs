@@ -41,6 +41,22 @@ fn flags(offset: u8, size: u8, sequential: bool) -> Result<u8> {
 }
 
 impl TiledLayout<'_> {
+    /// Visible width and height in storage coordinates. The coded packet
+    /// covers the entire tile, including right and bottom edge extension.
+    pub fn visible_tile_size(&self, column: u32, row: u32) -> Result<(u32, u32)> {
+        let axis = |extent: u32, tile: u32, i: u32| {
+            i.checked_mul(tile)
+                .and_then(|n| extent.checked_sub(n))
+                .map(|n| n.min(tile))
+                .filter(|&n| n > 0)
+                .ok_or(Error::Invalid("tili coordinates"))
+        };
+        Ok((
+            axis(self.width, self.template.width, column)?,
+            axis(self.height, self.template.height, row)?,
+        ))
+    }
+
     fn range(&self, data: &[u8], column: u32, row: u32) -> Result<std::ops::Range<usize>> {
         if column >= self.columns || row >= self.rows {
             return Err(Error::Invalid("tili coordinates"));
@@ -72,14 +88,57 @@ impl<'a> ImageIndex<'a> {
     /// Inspect an AV1 or HEVC tiled item without reading its offset table.
     /// Supports the 1.23.7 template format and version 1 legacy properties.
     pub fn tiled_layout(&self, id: u32) -> Result<TiledLayout<'a>> {
+        let layout = self.tile_plane(id)?;
+        let alpha = self.alpha_image_id(id)?;
+        if self.auxiliary_images(id).any(|child| Some(child) != alpha) {
+            return Err(Error::Unsupported("non-alpha tiled auxiliary"));
+        }
+        if let Some(child) = alpha {
+            // Read the single child directly, without recursing into its
+            // references. alpha_image_id already ruled out nested auxiliaries.
+            let mask = self.tile_plane(child)?;
+            let shape = |l: &TiledLayout<'_>| {
+                (
+                    l.width,
+                    l.height,
+                    l.template.kind,
+                    l.template.width,
+                    l.template.height,
+                )
+            };
+            let transforms = |entry| -> Result<Vec<_>> {
+                Ok(self
+                    .associated_properties(entry)?
+                    .into_iter()
+                    .filter(|p| matches!(&p.kind, b"irot" | b"imir" | b"clap"))
+                    .map(|p| (p.kind, p.payload))
+                    .collect())
+            };
+            let mono = match &mask.template.kind {
+                b"av01" => mask.template.av1_config.is_some_and(|v| v[2] & 0x10 != 0),
+                b"hvc1" => mask.template.hevc_config.is_some_and(|v| v[16] & 3 == 0),
+                _ => false,
+            };
+            if !mono
+                || mask.template.pixel_depths.is_some_and(|p| p.len() != 1)
+                || shape(&layout) != shape(&mask)
+                || transforms(id)? != transforms(child)?
+            {
+                return Err(Error::Invalid("tili alpha layout"));
+            }
+        }
+        Ok(layout)
+    }
+
+    fn tile_plane(&self, id: u32) -> Result<TiledLayout<'a>> {
         let info = self.item(id).ok_or(Error::Missing("tiled image"))?;
         if info.protected || &info.kind != b"tili" {
             return Err(Error::Unsupported("tiled item type"));
         }
-        if self.references().any(|edge| {
-            (edge.from == id && matches!(&edge.kind, b"base" | b"dimg" | b"prem"))
-                || (edge.to == id && &edge.kind == b"auxl")
-        }) {
+        if self
+            .references()
+            .any(|edge| edge.from == id && matches!(&edge.kind, b"base" | b"dimg"))
+        {
             return Err(Error::Unsupported("dependent tiled image"));
         }
         let mut outer = GridProperties::default();

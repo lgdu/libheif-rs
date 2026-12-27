@@ -114,7 +114,7 @@ impl Default for Budget {
 static ACCOUNTS: Mutex<BTreeMap<usize, Weak<Budget>>> = Mutex::new(BTreeMap::new());
 
 impl Budget {
-    fn as_limits(self: &Arc<Self>) -> *mut Limits {
+    pub(super) fn as_limits(self: &Arc<Self>) -> *mut Limits {
         let address = self.limits.get();
         self.registered.get_or_init(|| {
             ACCOUNTS

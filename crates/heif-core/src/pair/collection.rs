@@ -3,7 +3,9 @@ mod import;
 mod pyramid;
 mod tiled;
 mod transforms;
-pub use tiled::{mux_tiled, mux_tiled_with_properties};
+pub use tiled::{
+    mux_tiled, mux_tiled_alpha_with_properties, mux_tiled_with_alpha, mux_tiled_with_properties,
+};
 pub use transforms::{mux_calibrated_image, mux_image_with_transforms};
 
 use super::{ItemTable, StillEdits};

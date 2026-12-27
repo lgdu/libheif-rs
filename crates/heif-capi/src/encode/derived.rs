@@ -147,6 +147,43 @@ impl GridDraft {
         })
     }
 
+    // A normal grid has no declared tile size. If the first tile already
+    // covers the canvas when repeated, retain the full-packet interpretation.
+    // Otherwise only a final column/row can determine the missing dimension.
+    fn tile_size(&self, x: u32, y: u32, img: &Image) -> Result<(u32, u32), Error> {
+        let size = self.format.as_ref().map(|f| f.size);
+        #[cfg(feature = "experimental-images")]
+        let size = self.tiled.map(|t| t.size).or(size);
+        let axis = |n: u32, extent: u32, i: u32, samples: u32, expected: Option<u32>| {
+            if i >= n || samples == 0 {
+                return Err(INVALID);
+            }
+            let nominal = match expected {
+                Some(value) => value,
+                None if (extent - 1) / samples == n - 1 => samples,
+                None if n > 1
+                    && i == n - 1
+                    && samples < extent
+                    && (extent - samples) % (n - 1) == 0 =>
+                {
+                    (extent - samples) / (n - 1)
+                }
+                None => return Err(INVALID),
+            };
+            if nominal == 0
+                || (extent - 1) / nominal != n - 1
+                || (samples != nominal && samples != nominal.min(extent - i * nominal))
+            {
+                return Err(INVALID);
+            }
+            Ok(nominal)
+        };
+        Ok((
+            axis(self.columns, self.size.0, x, img.width, size.map(|s| s.0))?,
+            axis(self.rows, self.size.1, y, img.height, size.map(|s| s.1))?,
+        ))
+    }
+
     fn push(&mut self, x: u32, y: u32, img: &Image, encoder: &Encoder) -> Result<(), Error> {
         if x >= self.columns || y >= self.rows {
             return Err(INVALID);
@@ -215,10 +252,6 @@ impl GridDraft {
             ..EncodingOptions::default()
         };
         let items = packets(id, img, encoder, &o, s.nclx)?;
-        #[cfg(feature = "experimental-images")]
-        if self.tiled.is_some() && items.len() != 1 {
-            return Err(crate::UNSUPPORTED);
-        }
         if id as usize + items.len() - usize::from(self.incremental) > 1000 {
             return Err(Failure::Limit.into());
         }
@@ -283,22 +316,37 @@ impl GridDraft {
         if let Some(tile) = self.tiled {
             // The canvas is ID 1, drafts retain packets in arrival order.
             // Only the final offset table and packets are in row-major order.
-            let files = self
-                .ids
-                .iter()
-                .map(|id| {
-                    self.encoded
-                        .get(id.checked_sub(2).ok_or(INVALID)? as usize)
-                        .map(|i| i.packet.as_slice())
-                        .ok_or(INVALID)
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
-            let data = heif_core::mux_tiled_with_properties(
-                &files,
-                self.size,
-                tile.fields,
-                Some(&self.extras),
-            )
+            let packets = |base: u32| {
+                self.ids
+                    .iter()
+                    .map(|id| {
+                        self.encoded
+                            .get(id.checked_sub(base).ok_or(INVALID)? as usize)
+                            .map(|i| i.packet.as_slice())
+                            .ok_or(INVALID)
+                    })
+                    .collect::<Result<Vec<_>, Error>>()
+            };
+            let files = packets(2)?;
+            let data = if let Some(premultiplied) = self.format.as_ref().and_then(|f| f.alpha) {
+                // Each alpha packet immediately follows the colour packet.
+                let masks = packets(1)?;
+                heif_core::mux_tiled_alpha_with_properties(
+                    &files,
+                    &masks,
+                    self.size,
+                    tile.fields,
+                    premultiplied,
+                    &self.extras,
+                )
+            } else {
+                heif_core::mux_tiled_with_properties(
+                    &files,
+                    self.size,
+                    tile.fields,
+                    Some(&self.extras),
+                )
+            }
             .map_err(Failure::from)?;
             return ctx.install_single(data);
         }
@@ -520,8 +568,22 @@ extern "C" fn heif_context_add_image_tile(
             }
             return crate::image::unci::tile(ctx, x, y, img);
         }
+        let limits = Arc::clone(&ctx.limits);
         let grid = ctx.draft(handle)?;
-        grid.push(x, y, img, enc)?;
+        let padded;
+        let mut input = img;
+        if matches!(enc.format, 1 | 4) {
+            let size = grid.tile_size(x, y, img)?;
+            if size != (img.width, img.height) {
+                if size.0.max(size.1) > 65535 {
+                    return Err(Failure::Limit.into());
+                }
+                limits.check_pixels(size.0, size.1)?;
+                padded = img.padded_tile(size, &limits)?;
+                input = &padded;
+            }
+        }
+        grid.push(x, y, input, enc)?;
         if grid.filled == grid.ids.len() {
             ctx.complete_grid(x, y)?;
         }

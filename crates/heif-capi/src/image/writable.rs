@@ -278,7 +278,7 @@ impl Channel {
 
     // Padding repeats the final sample and row, preserving visible geometry.
     // Visible growth fills with black (neutral 128 on 8-bit chroma planes).
-    fn fill(&mut self, w: u32, h: u32, padding: bool) {
+    pub(super) fn fill(&mut self, w: u32, h: u32, padding: bool) {
         let p = &mut self.plane;
         let bytes = (p.bits / 8) as usize;
         let old = p.width as usize * bytes;

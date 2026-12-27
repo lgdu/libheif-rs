@@ -90,9 +90,23 @@ impl ImageCollection<'_> {
     /// Add one pyramid of up to 64 same-codec independent images. Layer
     /// order is inferred from the visible dimensions, irrespective of IDs.
     pub fn write_pyramid(&self, ids: &[u32]) -> Result<Vec<u8>> {
+        self.write_pyramids(&[ids])
+    }
+
+    /// Write disjoint pyramids in caller-supplied group order. Resolution
+    /// ordering, duplicate IDs and base links are checked within the same
+    /// transaction, without reserializing the collection for each group.
+    pub fn write_pyramids(&self, groups: &[&[u32]]) -> Result<Vec<u8>> {
+        if groups.is_empty() {
+            return Err(Invalid("missing pyramid groups"));
+        }
         let mut edits = StillEdits::default();
         let bytes = self.write()?;
-        edits.add_pyramid(&ImageIndex::parse(&bytes)?, ids)?;
+        let index = ImageIndex::parse(&bytes)?;
+        for &ids in groups {
+            edits.add_pyramid(&index, ids)?;
+        }
+        drop(index);
         drop(bytes);
         self.write_with_items(&edits)
     }
