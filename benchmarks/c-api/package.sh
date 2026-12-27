@@ -80,6 +80,28 @@ for name in release release-noplugins develop testing fuzzing; do
         LD_LIBRARY_PATH="$extra:${LD_LIBRARY_PATH:-}" LIBHEIF_PLUGIN_PATH="$dir" "$probe" plugins "$dir"
         python3 benchmarks/c-api/package_cli.py --prefix "$prefix" --original "$ref" \
             --extra "$extra" --probe "$probe" --output "$work"
+        # An explicit decoder on the independent discovery build really
+        # runs the external dav1d callbacks (including delayed output).
+        # Loading the same ID in the release package keeps the graph-aware
+        # builtin for layered images instead.
+        for provider in discovery original; do
+            path="$work/discovery"
+            if [[ $provider == original ]]; then path="$ref"; fi
+            LD_LIBRARY_PATH="$path:${LD_LIBRARY_PATH:-}" LIBHEIF_PLUGIN_PATH="$dir" \
+                "$prefix/bin/heif-dec" --decoder dav1d "$work/aom-plugins/rust.avif" "$base/$provider.png"
+        done
+        cmp "$base/discovery.png" "$base/original.png"
+        # Check the installed provider after automatic module discovery.
+        # Reuse only the upstream observations from this exact C binary.
+        if [[ ${REPLAY_PUBLIC:-false} == true ]]; then
+            replay=$base/public
+            mkdir -p "$replay"
+            cp "$work"/{client,original-client.sha256,original.csv} "$replay"
+            python3 benchmarks/c-api/compare.py --work "$replay" --original "$ref/libheif.so.1" \
+                --rust "$prefix/lib/libheif.so.1" --reuse-original --check
+            cmp "$replay/c-read.csv" "$work/c-read.csv"
+            cp "$replay/c-read.csv" "$work/p13-installed.csv"
+        fi
         # Reconfigure only the packaging destination. Verify a staged install
         # with a separate compiled search path and runtime override.
         cmake -S . -B "$build" -DPLUGIN_INSTALL_DIRECTORY=lib/codec-overrides
@@ -92,6 +114,10 @@ for name in release release-noplugins develop testing fuzzing; do
             "$probe" plugins "$staged/lib/codec-overrides"
         modules=5
     else
+        if [[ $name == develop ]]; then
+            python3 benchmarks/c-api/package_cli.py --development --prefix "$prefix" --original "$ref" \
+                --extra "$extra" --probe "$probe" --output "$work"
+        fi
         [[ ! -e $prefix/lib/libheif ]]
         LIBHEIF_PLUGIN_PATH="$base/release/lib/libheif" "$probe" plugins disabled
         "$prefix/bin/heif-info" --version | grep -Fx 'plugin path: plugins are disabled'

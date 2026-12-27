@@ -8,6 +8,7 @@
 #include <libheif/heif_items.h>
 #include <libheif/heif_metadata.h>
 #include <libheif/heif_properties.h>
+#include <libheif/heif_sequences.h>
 
 #define OK(expr) do { heif_error err = (expr); if (err.code) fprintf(stderr, "%s\n", err.message); assert(!err.code); } while (0)
 
@@ -100,6 +101,85 @@ static void metadata(const char *path, int write) {
     heif_context_free(ctx);
 }
 
+static void component_ids(const char *path) {
+    heif_context *ctx = heif_context_alloc();
+    heif_image_handle *handle = NULL;
+    OK(heif_context_read_from_file(ctx, path, NULL));
+    OK(heif_context_get_primary_image_handle(ctx, &handle));
+    assert(heif_image_handle_has_gimi_component_content_ids(handle) == 3);
+    const char *ids[3];
+    for (int k = 0; k < 3; ++k) {
+        ids[k] = heif_image_handle_get_gimi_component_content_id(handle, k);
+        assert(ids[k] && strlen(ids[k]) == 45 && !strncmp(ids[k], "urn:uuid:", 9));
+        for (int j = 0; j < k; ++j) assert(strcmp(ids[j], ids[k]));
+    }
+    for (int k = 0; k < 3; ++k) heif_string_release(ids[k]);
+    heif_image_handle_release(handle);
+    heif_context_free(ctx);
+}
+
+static void attachments(const char *path) {
+    heif_context *ctx = heif_context_alloc();
+    OK(heif_context_read_from_file(ctx, path, NULL));
+    heif_item_id ids[8];
+    int n = heif_context_get_list_of_item_IDs(ctx, ids, 8), mask = 0;
+    for (int k = 0; k < n; ++k) {
+        if (heif_item_get_item_type(ctx, ids[k]) != heif_item_type_mime) continue;
+        const char *mime = heif_item_get_mime_item_content_type(ctx, ids[k]);
+        uint8_t *data = NULL;
+        size_t length = 0;
+        OK(heif_item_get_item_data(ctx, ids[k], NULL, &data, &length));
+        const char *expected;
+        if (!strcmp(mime, "text/plain")) {
+            assert(!strcmp(heif_item_get_item_name(ctx, ids[k]), "caption"));
+            expected = "metadata from HEIF\n";
+            mask |= 1;
+        } else {
+            assert(!strcmp(mime, "text/turtle"));
+            expected = "<urn:photo> <urn:ref> <urn:test> .\n";
+            mask |= 2;
+        }
+        assert(length == strlen(expected) && !memcmp(data, expected, length));
+        heif_release_item_data(ctx, &data);
+    }
+    assert(mask == 3);
+    heif_context_free(ctx);
+}
+
+static void track(const char *path) {
+    heif_context *ctx = heif_context_alloc();
+    OK(heif_context_read_from_file(ctx, path, NULL));
+    assert(heif_context_number_of_sequence_tracks(ctx) == 2);
+    uint32_t ids[2];
+    heif_context_get_track_ids(ctx, ids);
+    int found = 0;
+    for (int k = 0; k < 2; ++k) {
+        heif_track *t = heif_context_get_track(ctx, ids[k]);
+        if (heif_track_get_track_handler_type(t) == heif_track_type_metadata) {
+            const char *uri = NULL;
+            OK(heif_track_get_urim_sample_entry_uri_of_first_cluster(t, &uri));
+            assert(!strcmp(uri, "urn:sample") && heif_track_get_timescale(t) == 1000);
+            heif_string_release(uri);
+            uint32_t ref = heif_fourcc('c','d','s','c'), target = 0;
+            assert(heif_track_get_number_of_track_reference_of_type(t, ref) == 1);
+            assert(heif_track_get_references_from_track(t, ref, &target) == 1 && target == ids[1-k]);
+            for (int i = 0; i < 2; ++i) {
+                heif_raw_sequence_sample *sample = NULL;
+                OK(heif_track_get_next_raw_sequence_sample(t, &sample));
+                size_t length = 0;
+                const uint8_t *data = heif_raw_sequence_sample_get_data(sample, &length);
+                assert(length == 4 && heif_raw_sequence_sample_get_duration(sample) == (i ? 1u : 40u));
+                for (int j = 0; j < 4; ++j) assert(data[j] == i * 4 + j + 1);
+                heif_raw_sequence_sample_release(sample);
+            }
+            ++found;
+        }
+        heif_track_release(t);
+    }
+    assert(found == 1);
+    heif_context_free(ctx);
+}
+
 static void plugins(const char *path) {
     const char *const *dirs = heif_get_plugin_directories();
     assert(dirs);
@@ -138,6 +218,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "write")) metadata(argv[2], 1);
     else if (!strcmp(argv[1], "xmp")) metadata(argv[2], 2);
     else if (!strcmp(argv[1], "read")) metadata(argv[2], 0);
+    else if (!strcmp(argv[1], "attachments")) attachments(argv[2]);
+    else if (!strcmp(argv[1], "track")) track(argv[2]);
+    else if (!strcmp(argv[1], "components")) component_ids(argv[2]);
     else return 2;
     heif_deinit();
     return 0;

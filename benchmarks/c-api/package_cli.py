@@ -60,6 +60,14 @@ class Client:
         require(values[0] and all(v == values[0] for v in values[1:]), name)
         self.checks.append(name)
 
+    def report(self, output):
+        with output.open('w', newline='') as f:
+            writer = csv.writer(f, lineterminator='\n')
+            writer.writerow(['arch', 'comparison', 'result'])
+            for check in self.checks:
+                writer.writerow([platform.machine(), check, 'equal'])
+        print('Verified', len(self.checks), 'command comparisons')
+
     def inventory(self, rows):
         tools = sorted({r[1] for r in rows})
         require(len(tools) == 7 and len(rows) == 168, 'unexpected upstream CLI inventory')
@@ -73,7 +81,7 @@ class Client:
             self.verify(tool + ' help', [self.run(p, self.bin / tool, '-h', check=False)
                                           for p in ('extra', 'rust')])
 
-    def options(self, rows, output):
+    def options(self, rows, output, development=False):
         # No input files: required arguments take the missing-argument path.
         # A trailing -h runs the parser without opening a window or encoding.
         with output.open('w', newline='') as f:
@@ -81,15 +89,46 @@ class Client:
             writer.writerow(['tool', 'option', 'source', 'reference_exit', 'rust_exit', 'parser', 'output'])
             for _, tool, opt, detail, *rest in rows:
                 tail = [] if detail.startswith(('required_argument', '需要参数')) else ['-h']
+                ref = 'original' if development and opt in ('-v', '--version') else 'extra'
                 original, rust = [self.run(p, self.bin / tool, opt, *tail, check=False, isolated=True)
-                                  for p in ('extra', 'rust')]
+                                  for p in (ref, 'rust')]
                 unknown = any(msg in original[2] for msg in (b'unrecognized option', b'invalid option --'))
                 status = 'unavailable' if unknown else 'recognized'
                 equal = 'equal' if original == rust else 'different'
                 writer.writerow([tool, opt, rest[-1], original[0], rust[0], status, equal])
                 require(original == rust, (tool, opt, original[0], rust[0]))
-                require(unknown == ('HEIF_ENABLE_EXPERIMENTAL_FEATURES' in detail), (tool, opt, status))
+                require(unknown == (not development and 'HEIF_ENABLE_EXPERIMENTAL_FEATURES' in detail), (tool, opt, status))
         self.checks.append('exit codes for all 168 spellings')
+
+    def metadata(self):
+        (self.work / 'caption.txt').write_text('metadata from HEIF\n')
+        (self.work / 'item.ttl').write_text('<urn:photo> <urn:ref> <urn:test> .\n')
+        for i in (1, 2):
+            (self.work / f'f{i}.png').write_bytes(png(8))
+        sources = [
+            ('attachments', 'items.avif', ['--add-mime-item', 'text/plain', '--mime-item-name', 'caption',
+                                          '--mime-item-file', 'caption.txt', '--turtle', 'item.ttl',
+                                          '--embed-turtle', 'input.png']),
+            ('components', 'ids.heif', ['-U', '--component-content-ids', 'input.png']),
+        ]
+        for name in ('binary', 'json'):
+            flags = ['--binary-metadata-track'] if name == 'binary' else []
+            cues = 'WEBVMT\n\n'
+            for start, payload in [(0, '01020304'), (40, '05060708')]:
+                if not flags:
+                    payload = '{"sync":{"type":"tag.hex","data":"' + payload + '"}}'
+                cues += f'00:00:00.{start:03} --> 00:00:00.{start+40:03}\n{payload}\n\n'
+            (self.work / f'{name}.vmt').write_text(cues)
+            sources.append(('track', name + '.avif', [
+                '-S', '--fps', '25', *flags, '--metadata-track-uri', 'urn:sample',
+                '--vmt-metadata', name + '.vmt', 'f1.png']))
+        for kind, filename, args in sources:
+            for writer in ('extra', 'rust'):
+                path = self.work / (writer + '-' + filename)
+                self.run(writer, self.bin / 'heif-enc', '-o', path, *args)
+                for reader in ('extra', 'rust'):
+                    self.run(reader, self.probe, kind, path)
+            self.checks.append(filename + ' cross-read')
 
     def image(self, ext):
         paths = []
@@ -138,17 +177,21 @@ def compare(root, output):
     arches = ('aarch64', 'x86_64')
     with (ROOT / 'docs/compatibility/cli.csv').open() as f:
         inventory = [(r[1], r[2], r[-1]) for r in list(csv.reader(f))[1:]]
-    for key in ('presets', 'commands', 'options'):
+    for arch in arches:
+        directory = root / f'reports-{arch}'
+        require((directory / 'p13-installed.csv').read_bytes() == (ROOT / 'docs/c-read.csv').read_bytes(),
+                f'{arch}: release module discovery changed the public results')
+    for key in ('presets', 'commands', 'options', 'development', 'metadata'):
         table = f'p13-{key}.csv'
         combined = []
         for arch in arches:
             with (root / f'reports-{arch}' / table).open() as f:
                 reader = csv.DictReader(f)
                 rows = list(reader)
-            if key == 'options':
+            if key in ('options', 'development'):
                 observed = [(r['tool'], r['option'], r['source']) for r in rows]
                 require(observed == inventory and len(rows) == 168, 'incomplete CLI inventory')
-                require(sum(r['parser'] == 'recognized' for r in rows) == 159, 'CLI coverage')
+                require(sum(r['parser'] == 'recognized' for r in rows) == (159 if key == 'options' else 168), 'CLI coverage')
                 require(all(r['output'] == 'equal' and r['reference_exit'] == r['rust_exit']
                             for r in rows), 'CLI output mismatch')
                 if combined:
@@ -166,7 +209,7 @@ def compare(root, output):
                     require(len(rows) == 5 and {r['preset']: tuple(r[k] for k in columns)
                                                 for r in rows} == expected, (arch, key))
                 else:
-                    require(len({r['comparison'] for r in rows}) == len(rows) == 22 and
+                    require(len({r['comparison'] for r in rows}) == len(rows) == (22 if key == 'commands' else 5) and
                             all(r['result'] == 'equal' for r in rows), (arch, key))
                 if combined:
                     require([{**r, 'arch': arch} for r in combined] == rows, key)
@@ -181,6 +224,7 @@ def compare(root, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--compare', type=Path)
+    parser.add_argument('--development', action='store_true')
     parser.add_argument('--output', type=Path, required=True)
     for arg in ('prefix', 'original', 'extra', 'probe'):
         parser.add_argument('--' + arg, type=Path)
@@ -199,6 +243,12 @@ def main():
         (work / 'wide.png').write_bytes(png(16))
         client = Client(args, work)
         client.inventory(rows)
+        if args.development:
+            client.checks.clear()
+            client.options(rows, args.output / 'p13-development.csv', development=True)
+            client.metadata()
+            client.report(args.output / 'p13-metadata.csv')
+            return
         client.options(rows, args.output / 'p13-options.csv')
         for ext in ('heic', 'avif'):
             client.image(ext)
@@ -212,12 +262,7 @@ def main():
         client.checks.append('deflate zlib Brotli XMP')
         for bits in (8, 12):
             client.bayer(bits)
-        with (args.output / 'p13-commands.csv').open('w', newline='') as f:
-            writer = csv.writer(f, lineterminator='\n')
-            writer.writerow(['arch', 'comparison', 'result'])
-            for check in client.checks:
-                writer.writerow([platform.machine(), check, 'equal'])
-        print('Verified', len(client.checks), 'command comparisons')
+        client.report(args.output / 'p13-commands.csv')
 
 
 if __name__ == '__main__':

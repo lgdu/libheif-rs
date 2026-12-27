@@ -62,6 +62,8 @@ jobs:
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh rgb8
       - name: Install all five presets and exercise upstream tools and native modules
+        env:
+          REPLAY_PUBLIC: ${{ inputs.public_samples }}
         run: bash benchmarks/c-api/native.sh package
       - name: Collect only native comparison tables and test results
         if: always()

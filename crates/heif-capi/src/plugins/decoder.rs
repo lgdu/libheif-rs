@@ -138,11 +138,13 @@ unsafe extern "C" fn heif_get_decoder_descriptors(
         .chain(regs.iter().filter_map(|p| p.decoder.as_ref()))
         .filter(|d| d.priority(f) > 0)
         .collect();
-    found.sort_by_key(|d| std::cmp::Reverse(d.priority(f)));
     if cfg!(feature = "bundled-plugins") {
+        // Registration order puts the integrated adapter first. It handles
+        // the entire image graph, while the module only decodes one packet.
         let mut seen = std::collections::HashSet::new();
         found.retain(|d| d.id.as_ref().is_none_or(|id| seen.insert(id)));
     }
+    found.sort_by_key(|d| std::cmp::Reverse(d.priority(f)));
     let pointers: Vec<_> = found.into_iter().map(ptr::from_ref).collect();
     // SAFETY: caller grants cap slots. Descriptors stay valid until deinit or unload.
     unsafe { list(out, cap.max(0) as usize, &pointers) as i32 }
@@ -173,6 +175,15 @@ pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selec
         .filter_map(|m| {
             let d = m.decoder.as_ref()?;
             let score = d.priority(format);
+            if cfg!(feature = "bundled-plugins")
+                && d.id
+                    .as_ref()
+                    .is_some_and(|id| id.as_bytes() == h.info.decoder().as_bytes())
+            {
+                // Same ID as the integrated codec. Keep selection consistent
+                // with enumeration for alpha, crops, rotations and layers.
+                return None;
+            }
             if score <= 0
                 || requested
                     .as_ref()
