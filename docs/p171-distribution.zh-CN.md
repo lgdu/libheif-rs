@@ -2,6 +2,8 @@
 
 Linux 开发包面向 Ubuntu 24.04 的 x86-64 和 ARM64。请使用独立目录，保留系统的 libheif。压缩包的文件名沿用 P13 约定，实际版本由 `COMMIT` 标识。默认导出 466 个稳定符号，实验图像接口单独构建。
 
+[两份归档](p17/candidates.csv)均来自 [4e608f3](https://github.com/lgdu/libheif-rs/tree/4e608f3a5b061d96e96a8f2e9be1ada1fc434a95)。独立检查每份归档内 42 个常规文件的摘要、动态链接信息、架构和符号表。各自记录 22 个直接使用或提供运行库的发行版软件包、9 个运行库的实际提供者和 Rust 1.101.0。两份清单都包含带 PPA 版本号的 Git，Ubuntu 默认软件源未必能提供完全相同的包，精确复建需准备对应的软件源或缓存。
+
 ## 选择解码器
 
 从解压后的目录编译[随包示例](../benchmarks/c-api/p171_select.c)。用进程局部搜索路径指定 SDK 和自行编译的原版 libde265 1.1.3。示例无参数时列出可用 ID，带参数时将 ID 写进 `heif_decoding_options.decoder_id`，输出尺寸和有效 RGBA8 像素摘要。
@@ -40,3 +42,15 @@ python3 "$SDK/p171_rebuild.py" build
 [客户端](../benchmarks/c-api/p171_plugins.c)从带空格的目录装载[独立 AV1 编码测试模块](../benchmarks/c-api/p171_fixture.c)及相邻依赖。依赖缺失时确认四次报错 11/6000，三轮卸载和重新加载保持已有编码会话有效，四次 AVIF 解码检查内置后端。Windows 使用绝对路径装载时从 DLL 所在目录解析相邻依赖。macOS 和 Linux 的测试模块分别通过 `@loader_path` 和 `$ORIGIN` 解析依赖。
 
 [原版 heif-info 与像素客户端](../benchmarks/c-api/p161_native.sh)分别检查 HEIC、AVIF 和 Grid 的主图与盒结构。[后端选择与插件测试](../benchmarks/c-api/p171_native.sh)另核对 libde265 1280×854 的 `9563ad71245621e0` 与 dav1d 800×533 的 `fa6ee36f0fba9dfd`，不存在的后端返回退出码 2，使用 dav1d 读取 HEIC 返回 1。Windows UCRT64 与 macOS ARM64 的[首轮验证](https://github.com/lgdu/libheif-rs/actions/runs/52122865570)通过。该范围仅覆盖指定模块及客户端，未覆盖任意第三方插件组合。
+
+## 开发包与应用交叉复核
+
+[最终原生客户端](https://github.com/lgdu/libheif-rs/actions/runs/52125716757)在 macOS 26 ARM64 和 Windows 2025 UCRT64 通过。[Linux 两种架构](https://github.com/lgdu/libheif-rs/actions/runs/52125716394)均按上文核对依赖并执行相同的独立模块和解码器选择测试。两个架构在各自的工作区中使用新的 Cargo 构建目录复编，重建的动态库与对应归档逐字节相同。x86-64 额外用 [P16 的应用与固定输入](p161.zh-CN.md)更换动态库，逐进程验证实际加载路径。
+
+在[同版本写入测试](../benchmarks/c-api/p161_write.py)中，默认模式继续要求原版和 Rust 的文件、两端回读的像素逐字节一致。使用打包的 3.8.2 头文件构建时，可另跑以下对照。仅 libvips 生成的 AVIF 容许码流不同，两款应用的像素摘要仍须一致。[结果](p17/sdk-write.csv)同时记录原版和开发包的字节数、文件摘要以及两个应用各自的输出摘要。
+
+```sh
+python3 benchmarks/c-api/p161_write.py --original "$ORIGINAL_DIR" --rust "$SDK/lib" \
+  --sdk-comparison --grid "$HEIC_DATA/heic-rs/tests/fixtures/checker-1024.heic" \
+  --output "$WORK/sdk-write.csv"
+```
