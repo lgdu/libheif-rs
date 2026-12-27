@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recalculate P14 and P15 snapshots from public CSVs without access to either runner."""
+"""Recalculate P14–P17 snapshots from public CSVs without access to either runner."""
 from collections import defaultdict
 import csv
 from pathlib import Path
 from statistics import geometric_mean, median
+from tempfile import TemporaryDirectory
 import unittest
+
+import p175_report
 
 from p13_report import AVIF, INPUTS, LABELS, SINGLE
 from perf import SDK_SHA256, SDK_VERSION
@@ -12,7 +15,9 @@ from perf import SDK_SHA256, SDK_VERSION
 RESULTS = Path(__file__).resolve().parents[2] / "docs" / "p14"
 SNAPSHOTS = {RESULTS / "initial": "0e469a0116eedec3de71d04bd14225aa32535671",
              RESULTS: "f47f946af14edf129ced9c5abe647258fb9f272b",
-             RESULTS.parent / "p15": "afbe1209cfe39ea89db559ff98fda3b382cab795"}
+             RESULTS.parent / "p15": "afbe1209cfe39ea89db559ff98fda3b382cab795",
+             RESULTS.parent / "p16": "9d89b256792248cae60a8b6ab99a76a29b9f35f8",
+             RESULTS.parent / "p17": "cf574041586b26b6df52bedfc3a16c4df4e5f78d"}
 
 
 def records(folder, name):
@@ -87,3 +92,26 @@ class PublishedScores(unittest.TestCase):
                 for field in set(r) - {"arch", "sample"}:
                     self.assertEqual(float(r[field]), median(float(p[field]) for p in rows))
             self.assertFalse(groups)
+
+    def test_p17_latency_and_control_groups(self):
+        folder = RESULTS.parent / "p17"
+        rows = records(folder, "latency-trials")
+        self.assertEqual(len(rows), 864)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = []
+            for arch in p175_report.ARCHES:
+                files.append(root / (arch + ".csv"))
+                with files[-1].open("w") as f:
+                    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+                    writer.writeheader()
+                    writer.writerows(r for r in rows if r["arch"] == arch)
+            p175_report.latency(files, root, SNAPSHOTS[folder])
+            (root / "decode.csv").write_bytes((folder / "decode.csv").read_bytes())
+            p175_report.controls(root)
+            for table in ("latency", "native-paths"):
+                self.assertEqual(records(root, table), records(folder, table))
+            with self.assertRaises(ValueError):
+                p175_report.latency([files[0], files[0]], root, SNAPSHOTS[folder])
+            with self.assertRaises(ValueError):
+                p175_report.latency(files, root, "0" * 40)

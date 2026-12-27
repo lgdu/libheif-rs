@@ -37,6 +37,6 @@ python3 "$SDK/p171_rebuild.py" build
 
 ## 跨系统测试
 
-[客户端](../benchmarks/c-api/p171_plugins.c)从带空格的目录装载[独立测试模块](../benchmarks/c-api/p171_fixture.c)及相邻依赖。依赖缺失时确认四次报错 11/6000，三轮卸载和重新加载保持已有会话有效，四次 AVIF 解码检查内置后端。Windows 使用绝对路径装载时从 DLL 所在目录解析相邻依赖。macOS 和 Linux 的测试模块分别通过 `@loader_path` 和 `$ORIGIN` 解析依赖。
+[客户端](../benchmarks/c-api/p171_plugins.c)从带空格的目录装载[独立 AV1 编码测试模块](../benchmarks/c-api/p171_fixture.c)及相邻依赖。依赖缺失时确认四次报错 11/6000，三轮卸载和重新加载保持已有编码会话有效，四次 AVIF 解码检查内置后端。Windows 使用绝对路径装载时从 DLL 所在目录解析相邻依赖。macOS 和 Linux 的测试模块分别通过 `@loader_path` 和 `$ORIGIN` 解析依赖。
 
 [原版 heif-info 与像素客户端](../benchmarks/c-api/p161_native.sh)分别检查 HEIC、AVIF 和 Grid 的主图与盒结构。[后端选择与插件测试](../benchmarks/c-api/p171_native.sh)另核对 libde265 1280×854 的 `9563ad71245621e0` 与 dav1d 800×533 的 `fa6ee36f0fba9dfd`，不存在的后端返回退出码 2，使用 dav1d 读取 HEIC 返回 1。Windows UCRT64 与 macOS ARM64 的[首轮验证](https://github.com/lgdu/libheif-rs/actions/runs/52122865570)通过。该范围仅覆盖指定模块及客户端，未覆盖任意第三方插件组合。

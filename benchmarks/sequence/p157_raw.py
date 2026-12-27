@@ -29,7 +29,7 @@ def measure(work, library, name, count):
     return elapsed, peak, fields
 
 
-def diagnose(work, libs, cpu, previous, current, trials):
+def diagnose(work, libs, cpu, previous, current, trials, focus=None):
     # This driver runs no other children, so the RUSAGE_CHILDREN delta
     # includes just the rss launcher and its waited-for probe. Check the
     # previous full run's digest to guard against accidental workload drift.
@@ -38,6 +38,10 @@ def diagnose(work, libs, cpu, previous, current, trials):
                 if r["provider"] in (previous, current) and r["mode"] in ("index", "seek", "raw", "first")]
     if len(rows) != 32:
         raise ValueError("Expected 32 window results")
+    if focus:
+        rows = [r for r in rows if [r["path"], r["mode"]] == focus]
+        if len(rows) != 2 or {r["provider"] for r in rows} != {previous, current}:
+            raise ValueError("Select one file and mode present in both window runs")
     data = []
     for trial in range(trials + 1):
         for row in (rows if trial % 2 == 0 else reversed(rows)):
@@ -66,7 +70,7 @@ def diagnose(work, libs, cpu, previous, current, trials):
                 raise ValueError((path, mode, key, count, digest))
             if trial:
                 data.append((platform.machine(), cpu, path, mode, key, trial, wall, used, peak, count, digest))
-    with (work / "cpu.csv").open("w", newline="") as f:
+    with (work / ("cpu-focus.csv" if focus else "cpu.csv")).open("w", newline="") as f:
         out = csv.writer(f, lineterminator="\n")
         out.writerow("arch cpu path mode provider trial elapsed_ms cpu_ms peak_kib count digest".split())
         out.writerows(data)
@@ -74,26 +78,35 @@ def diagnose(work, libs, cpu, previous, current, trials):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("work", type=Path, help="P15 or P16 window.sh run directory with old and new builds")
+    cli.add_argument("work", type=Path, help="P15, P16 or P17 window.sh run directory with old and new builds")
     cli.add_argument("p141d", type=Path, nargs="?", help="directory containing the a946062 libheif.so.1")
     cli.add_argument("--cpu", action="store_true", help="record user plus system time for both P15 probes instead")
-    cli.add_argument("--p16", action="store_true", help="diagnose P15 versus P16 after window.sh --p16")
+    versions = cli.add_mutually_exclusive_group()
+    versions.add_argument("--p17", action="store_true", help="diagnose P16 versus P17 after window.sh --p17")
+    versions.add_argument("--p16", action="store_true", help="diagnose P15 versus P16 after window.sh --p16")
     cli.add_argument("--trials", type=int, default=7, help="number of measured rounds in CPU mode")
+    cli.add_argument("--focus", nargs=2, metavar=("FILE", "MODE"),
+                     help="repeat one paired scenario from window.csv and keep cpu.csv unchanged")
     args = cli.parse_args()
-    if args.trials < 1 or (args.trials != 7 and not (args.cpu or args.p16)):
-        cli.error("use a positive trial count with --cpu or --p16")
-    if args.p16 == (args.p141d is not None):
-        cli.error("provide the a946062 library directory or use --p16")
+    recent = args.p16 or args.p17
+    if args.focus and not (args.cpu or recent):
+        cli.error("--focus requires CPU diagnostics")
+    if args.trials < 1 or (args.trials != 7 and not (args.cpu or recent)):
+        cli.error("use a positive trial count with --cpu, --p16 or --p17")
+    if recent == (args.p141d is not None):
+        cli.error("provide the a946062 library directory or use --p16 or --p17")
     work = args.work.resolve()
     previous, current = ("42705ca", "P16.4") if args.p16 else ("f47f946", "P15.7")
-    libs = {} if args.p16 else {"a946062": args.p141d.resolve()}
+    if args.p17:
+        previous, current = "cca9a34", "P17.5"
+    libs = {} if recent else {"a946062": args.p141d.resolve()}
     libs.update({previous: work / "old/release", current: work / "new/release"})
     if len({(v / "libheif.so.1").resolve(strict=True) for v in libs.values()}) != len(libs):
         raise ValueError("Distinct library builds required")
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
-    if args.cpu or args.p16:
-        diagnose(work, libs, cpu, previous, current, args.trials)
+    if args.cpu or recent:
+        diagnose(work, libs, cpu, previous, current, args.trials, args.focus)
         return
     cases = [(f, n, key) for f, n in [("b.mp4", 21312), ("multi.mp4", 106560)] for key in libs]
     reference = {}

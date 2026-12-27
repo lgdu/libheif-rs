@@ -388,3 +388,32 @@ To check the [first](../../docs/p14/initial/decode-summary.csv) and
 `python3 -m unittest discover -s benchmarks/heic-public -p test_p14_archives.py`.
 The test checks cross-run RGB digests, recomputes scores from 1,680 readings
 per snapshot and independently verifies the worker CPU accounting.
+
+### P17 sequence latency and paired grid controls
+
+Use the same Linux host and separate clean checkouts at the P17 benchmark
+commit and P16 (`cca9a34`). Run the RGB8 setup first. Keep `WORK` set to the
+absolute public fixture directory containing `heic-rs/tests/fixtures/flat-64.heic`.
+The following command builds both probes with the same Rust compiler,
+checks the resolved native libde265 1.1.3, generates three sequences locally
+and runs 36 fresh processes per case and revision after two warmups.
+
+```sh
+bash benchmarks/heic-public/p175_latency.sh ../prior
+```
+
+After collecting both architectures and running `p14_report.py`, combine the
+two exported latency files with the corresponding RGB8 build records.
+
+```sh
+python3 benchmarks/heic-public/p175_report.py results/{ARM64,X64}/latency.csv --output docs/p17
+python3 -m unittest discover -s benchmarks/heic-public -p test_p14_archives.py
+```
+
+The [paired groups](../../docs/p17/native-paths.csv) use only the same eight
+HEIC grids for one-to-two CPU scaling. The two untiled files have a separate
+single-CPU entry. The [sequence results](../../docs/p17/latency.csv) include
+index creation and either decoding the first frame or making 4,096 timestamp
+and sync-point queries. All samples in this synthetic input are sync samples.
+Peak RSS includes the input. The probe timer excludes file I/O and process
+startup. A pinned logical CPU does not by itself imply OS-level isolation.

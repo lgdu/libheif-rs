@@ -1,0 +1,7 @@
+arch,path,cpus,n,speedup,saved_percent,upstream_1_to_2,rust_1_to_2
+aarch64,untiled,1,2,1.5047,19.06,,
+aarch64,grid,1,8,1.1888,30.99,,
+aarch64,grid,2,8,1.3853,30.2,1.5869,1.8492
+x86_64,untiled,1,2,1.7004,16.26,,
+x86_64,grid,1,8,1.3497,29.83,,
+x86_64,grid,2,8,1.7041,29.29,1.5358,1.9391
