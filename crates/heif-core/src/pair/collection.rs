@@ -419,13 +419,16 @@ impl<'a> ImageCollection<'a> {
 
     #[doc(hidden)]
     pub fn write_with_items(&self, edits: &StillEdits) -> Result<Vec<u8>> {
-        self.serialize::<{ MAX_PROPERTIES + 1 }>(edits)
+        self.serialize::<256>(edits)
     }
 
     fn serialize<const N: usize>(&self, edits: &StillEdits) -> Result<Vec<u8>> {
         let ftyp = self.entries[self.primary as usize - 1].layout.ftyp;
-        let mut properties = Properties::default();
-        let count = self.entries.len() + edits.metadata_count();
+        let mut properties = Properties {
+            limit: edits.property_limit,
+            ..Default::default()
+        };
+        let count = self.entries.len() + edits.metadata_count() + edits.reserved_tracks();
         edits.check(count, &[])?;
         let mut images = Vec::<Image<'_, N>>::with_capacity(count);
         let mut refs = Vec::new();
@@ -434,7 +437,14 @@ impl<'a> ImageCollection<'a> {
         let mut entries = self.entries.iter();
         let mut extras = edits.properties.iter().peekable();
         for id in 1..=count as u16 {
-            if let Some(meta) = edits.items.get(&id) {
+            if edits.tracks.contains(&id) {
+                // Keep references, delayed property edits and codec slots keyed
+                // by the public ID. write_images omits these empty slots.
+                images.push(Image {
+                    packet: &[],
+                    associations: [0; N],
+                });
+            } else if let Some(meta) = edits.items.get(&id) {
                 images.push(Image {
                     packet: &meta.data,
                     associations: [0; N],
@@ -464,12 +474,12 @@ impl<'a> ImageCollection<'a> {
             // orientation always follow its descriptive properties.
             while let Some(prop) = extras.next_if(|p| p.through == id) {
                 let a = &mut images[prop.id as usize - 1].associations;
-                let code = properties.field(prop.kind, &prop.payload)?;
+                let code = properties.index(prop.kind, &prop.payload)?;
                 let n = a[0] as usize;
                 if n + 1 >= N {
                     return Err(Limit);
                 }
-                if a[1..=n].iter().any(|v| v & 127 == code) {
+                if a[1..=n].iter().any(|v| v & 0x7fff == code) {
                     return Err(Invalid("duplicate association"));
                 }
                 let pos = if transform(&prop.kind) {
@@ -477,11 +487,13 @@ impl<'a> ImageCollection<'a> {
                 } else {
                     a[1..=n]
                         .iter()
-                        .position(|v| transform(&properties.ordered[usize::from(v & 127) - 1].kind))
+                        .position(|v| {
+                            transform(&properties.ordered[usize::from(v & 0x7fff) - 1].kind)
+                        })
                         .unwrap_or(n)
                 };
                 a.copy_within(pos + 1..n + 1, pos + 2);
-                a[pos + 1] = code | if prop.essential { 128 } else { 0 };
+                a[pos + 1] = code | if prop.essential { 0x8000 } else { 0 };
                 a[0] += 1;
             }
         }
@@ -529,22 +541,23 @@ fn transform(kind: &[u8; 4]) -> bool {
 #[derive(Default)]
 pub(super) struct Properties<'a> {
     ordered: Vec<BoxView<'a>>,
-    indices: HashMap<([u8; 4], &'a [u8]), u8>,
+    indices: HashMap<([u8; 4], &'a [u8]), u16>,
+    limit: Option<usize>,
 }
 
 impl<'a> Properties<'a> {
-    fn intern(&mut self, property: BoxView<'a>) -> Result<u8> {
+    fn intern(&mut self, property: BoxView<'a>) -> Result<u16> {
         let key = (property.kind, property.payload);
         if let Some(&id) = self.indices.get(&key) {
             return Ok(id);
         }
-        if self.ordered.len() == MAX_PROPERTIES {
+        if self.ordered.len() >= self.limit.unwrap_or(MAX_PROPERTIES) {
             return Err(Limit);
         }
         self.ordered.try_reserve(1).map_err(|_| Limit)?;
         self.indices.try_reserve(1).map_err(|_| Limit)?;
         self.ordered.push(property);
-        let id = self.ordered.len() as u8;
+        let id = self.ordered.len() as u16;
         self.indices.insert(key, id);
         Ok(id)
     }
@@ -554,6 +567,10 @@ impl<'a> Properties<'a> {
     }
 
     pub(super) fn field(&mut self, kind: [u8; 4], payload: &'a [u8]) -> Result<u8> {
+        self.index(kind, payload)
+            .and_then(|id| if id <= 127 { Ok(id as u8) } else { Err(Limit) })
+    }
+    fn index(&mut self, kind: [u8; 4], payload: &'a [u8]) -> Result<u16> {
         self.intern(BoxView {
             kind,
             payload,
@@ -616,9 +633,9 @@ impl<'a> Properties<'a> {
             *associations.get_mut(n).ok_or(Limit)? = value;
             Ok(())
         };
-        push(0x80 | self.field(if av1 { *b"av1C" } else { *b"hvcC" }, fields.config)?)?;
+        push(0x8000 | self.index(if av1 { *b"av1C" } else { *b"hvcC" }, fields.config)?)?;
         if let Some(colr) = fields.colr.filter(|_| aux.is_none()) {
-            push(self.field(*b"colr", colr)?)?;
+            push(self.index(*b"colr", colr)?)?;
         }
         // Match libheif's association and interning order even when both
         // ICC and NCLX are present. Alpha does not carry colour boxes.
@@ -627,10 +644,10 @@ impl<'a> Properties<'a> {
                 push(self.intern(prop)?)?;
             }
         }
-        push(self.field(*b"ispe", fields.ispe)?)?;
+        push(self.index(*b"ispe", fields.ispe)?)?;
         // The clean aperture precedes pixi in ipco but is associated last.
-        let clap = fields.clap.map(|v| self.field(*b"clap", v)).transpose()?;
-        push(self.field(*b"pixi", fields.pixi)?)?;
+        let clap = fields.clap.map(|v| self.index(*b"clap", v)).transpose()?;
+        push(self.index(*b"pixi", fields.pixi)?)?;
         let transform = |p: &&BoxView<'_>| matches!(&p.kind, b"irot" | b"imir");
         for &prop in entry
             .extras
@@ -640,21 +657,21 @@ impl<'a> Properties<'a> {
             push(self.intern(prop)?)?;
         }
         if let Some(camera) = camera {
-            push(self.field(*b"cmin", camera)?)?;
+            push(self.index(*b"cmin", camera)?)?;
         }
         if let Some(pose) = pose {
-            push(self.field(*b"cmex", pose)?)?;
+            push(self.index(*b"cmex", pose)?)?;
         }
         if let Some(aux) = aux {
-            push(0x80 | self.field(*b"auxC", aux)?)?;
+            push(0x8000 | self.index(*b"auxC", aux)?)?;
         }
         if let Some(clap) = clap {
-            push(0x80 | clap)?;
+            push(0x8000 | clap)?;
         }
         for &prop in entry.extras.iter().filter(transform) {
-            push(0x80 | self.intern(prop)?)?;
+            push(0x8000 | self.intern(prop)?)?;
         }
-        associations[0] = n as u8;
+        associations[0] = n as u16;
         Ok(Image {
             packet: entry.packet,
             associations,

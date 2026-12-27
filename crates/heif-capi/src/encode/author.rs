@@ -454,7 +454,20 @@ fn associate(
     c.edits
         .property(c.next_id() - 1, id, kind, payload, essential)
         .map_err(Failure::from)?;
-    c.commit(ctx)?;
+    if essential {
+        // Retry only an authored unknown essential property. Neither the
+        // input parser nor any existing essential bit is relaxed.
+        if let Err(err) = c.clone().commit(ctx) {
+            if (err.code, err.subcode) != (4, 3007) {
+                return Err(err);
+            }
+            c.essential_at_write
+                .push(c.edits.set_last_essential(false).map_err(Failure::from)?);
+            c.commit(ctx)?;
+        }
+    } else {
+        c.commit(ctx)?;
+    }
     report(out, number);
     Ok(())
 }

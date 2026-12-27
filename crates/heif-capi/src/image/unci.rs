@@ -175,13 +175,33 @@ fn convert(img: &Image) -> Result<unc::Image, Error> {
             )?
         }
     }
+    // The plane and custom allocations are stored separately. Restore
+    // insertion order before emitting cmpd/uncC and the component IDs.
+    let mut tail = specs.len()
+        - img
+            .components
+            .extra
+            .iter()
+            .filter(|v| v.stride != 0)
+            .count();
+    let mut references = 0;
+    for extra in &img.components.extra {
+        if extra.stride == 0 {
+            references += 1;
+            continue;
+        }
+        let at = extra.id as usize - 1 - references;
+        specs[at..=tail].rotate_right(1);
+        planes[at..=tail].rotate_right(1);
+        tail += 1;
+    }
     let mut layout = Layout::new(specs, unc::Interleave::Component);
     layout.sampling = match img.chroma {
         1 => Sampling::Yuv420,
         2 => Sampling::Yuv422,
         _ => Sampling::Full,
     };
-    if let Some(p) = img.components.patterns.values().next() {
+    if let Some(p) = &img.components.pattern {
         let sites = p
             .sites
             .iter()
@@ -368,7 +388,7 @@ pub(crate) fn decode(
             bits: d.depth.into(),
             width: d.width,
             height: d.height,
-            format: d.format as i32,
+            format: if d.depth == 0 { 255 } else { d.format as i32 },
         })?;
         if let Some(data) = raw.planes.get(k) {
             let v = &mut img.components.extra[k];
@@ -397,20 +417,11 @@ pub(crate) fn decode(
                 gain: f32::from_bits(s.gain_bits),
             })
             .collect();
-        let id = descriptions
-            .entries
-            .iter()
-            .find(|e| e.kind == 11)
-            .ok_or(BAD)?
-            .id;
-        img.components.patterns.insert(
-            id,
-            Pattern {
-                w: b.width,
-                h: b.height,
-                sites,
-            },
-        );
+        img.components.pattern = Some(Pattern {
+            w: b.width,
+            h: b.height,
+            sites,
+        });
     }
     Ok(img)
 }

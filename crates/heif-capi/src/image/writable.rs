@@ -12,7 +12,7 @@ use std::{
 };
 
 const INVALID: Error = error(5, 2006, c"Invalid parameter value");
-const BAD_PLANE: Error = error(5, 0, c"Invalid image plane");
+pub(super) const BAD_PLANE: Error = error(5, 0, c"Invalid image plane");
 const CB: i32 = 1;
 const CR: i32 = 2;
 const ALPHA: i32 = 6;

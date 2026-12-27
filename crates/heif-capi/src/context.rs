@@ -87,6 +87,7 @@ impl Document {
             slot,
             info,
             profile_cache: Default::default(),
+            component_cache: Default::default(),
         }))
     }
 
@@ -192,14 +193,15 @@ impl Context {
         if self.pending.is_some() {
             return Err(super::UNSUPPORTED);
         }
-        match &self.doc {
-            Some(doc) => {
-                let mut c = doc.authored.clone().ok_or(super::UNSUPPORTED)?;
-                c.reserve(&self.settings.notes())?;
-                Ok(c)
-            }
-            None => Ok(Default::default()),
-        }
+        let mut c = match &self.doc {
+            Some(doc) => doc.authored.clone().ok_or(super::UNSUPPORTED)?,
+            None => crate::encode::Collection::default(),
+        };
+        c.edits
+            .set_property_limit(self.limits.snapshot().max_children_per_box);
+        self.settings.movie().reserve_item_ids(&mut c)?;
+        c.reserve(&self.settings.notes())?;
+        Ok(c)
     }
 
     // Validate the complete new snapshot before publishing it. Handles returned
@@ -400,6 +402,7 @@ pub(super) struct HandleState {
     doc: Arc<Document>,
     slot: usize,
     pub info: Info,
+    pub(crate) component_cache: std::sync::OnceLock<Vec<crate::image::components::Field>>,
     pub(crate) profile_cache:
         std::sync::OnceLock<crate::profiles::Profiles<std::ops::Range<usize>>>,
 }

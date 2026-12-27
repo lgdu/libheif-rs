@@ -48,6 +48,15 @@ pub(super) struct Frame {
 }
 const AUXL: u32 = u32::from_be_bytes(*b"auxl");
 impl Movie {
+    pub(crate) fn reserve_item_ids(
+        &self,
+        items: &mut crate::encode::Collection,
+    ) -> Result<(), Error> {
+        if self.unified {
+            items.reserve_tracks(self.tracks.iter().filter(|t| t.created).map(|t| t.id))?;
+        }
+        Ok(())
+    }
     fn next_id(&self, last_item: u32) -> Result<u32, Error> {
         if self.tracks.len() >= 32 {
             return Err(Failure::Limit.into());
@@ -214,9 +223,10 @@ fn add(
     out: Option<&mut *mut Track>,
 ) -> Result<(), Error> {
     let c = c.ok_or(NULL)?;
-    let out = out.ok_or(NULL)?;
-    *out = ptr::null_mut();
+    let mut out = out;
+    put(out.as_deref_mut(), ptr::null_mut());
     t.opts = o.cloned().unwrap_or_default();
+    t.opts.content = t.opts.content.filter(|s| !s.is_empty());
     if t.opts.scale == 0 {
         return Err(BAD);
     }
@@ -230,7 +240,9 @@ fn add(
     t.created = true;
     t.passes = Some(1);
     m.tracks.push(t);
-    *out = owned(Track::new(c.settings.clone(), i, None));
+    if let Some(out) = out {
+        *out = owned(Track::new(c.settings.clone(), i, None));
+    }
     Ok(())
 }
 #[unsafe(no_mangle)]
@@ -293,9 +305,11 @@ extern "C" fn heif_track_add_reference_to_track(
     target: Option<&Track>,
 ) {
     if let (Some(t), Some(target)) = (t, target) {
-        if t.slot != target.slot && Arc::ptr_eq(&t.shared, &target.shared) {
-            let mut m = t.shared.movie();
-            let to = m.tracks[target.slot].id;
+        // The reference carries a numeric ID only. Resolve the other handle
+        // before locking this movie, including for cross-context calls.
+        let to = target.read(|e| e.id);
+        let mut m = t.shared.movie();
+        if m.tracks[t.slot].id != to && m.tracks.iter().any(|e| e.id == to) {
             let e = &mut m.tracks[t.slot];
             if e.created && e.references.len() < 1024 && !(kind == AUXL && e.handler == AUXV) {
                 e.references.push((kind, to))

@@ -550,13 +550,19 @@ impl<'a> Extra<'a> {
 // the temporary colr with auxC, so the same storage works for every output.
 struct Image<'a, const N: usize = 6> {
     packet: &'a [u8],
-    associations: [u8; N],
+    associations: [u16; N],
+}
+
+fn expand_association(id: u8) -> u16 {
+    u16::from(id & 127) | (u16::from(id & 128) << 8)
 }
 
 impl<'a> Image<'a> {
     fn new(source: &Source<'a>) -> Self {
         let mut associations = [0; 6];
-        associations[..source.associations.len()].copy_from_slice(source.associations);
+        for (to, &value) in associations.iter_mut().zip(source.associations) {
+            *to = expand_association(value);
+        }
         Self {
             packet: source.packet,
             associations,
@@ -565,8 +571,8 @@ impl<'a> Image<'a> {
 }
 
 impl<const N: usize> Image<'_, N> {
-    fn associations(&self) -> &[u8] {
-        &self.associations[..=self.associations[0] as usize]
+    fn associations(&self) -> &[u16] {
+        &self.associations[1..=self.associations[0] as usize]
     }
 }
 
@@ -625,7 +631,7 @@ fn mux_pair(first: Source<'_>, second: Source<'_>, pair: Relation) -> Result<Vec
         Image::new(&first),
         Image {
             packet: second.packet,
-            associations: extra.associations,
+            associations: extra.associations.map(expand_association),
         },
     ];
     let refs: &[Reference] = match pair {
@@ -828,7 +834,14 @@ fn write_images<const N: usize>(
                 .map(|g| 12 + 2 * g.to.len())
                 .sum::<usize>()
     };
-    let count = u16::try_from(images.len()).map_err(|_| Limit)?;
+    let last = u16::try_from(images.len()).map_err(|_| Limit)?;
+    let item_ids = || (1..=last).filter(|id| !edits.tracks.contains(id));
+    let entries = || {
+        (1..=last)
+            .zip(images)
+            .filter(|(id, _)| !edits.tracks.contains(id))
+    };
+    let count = last - edits.reserved_tracks() as u16;
     // At most 100 properties (each hvcC has three u16-length parameter
     // sets) and 1000 short item records. Only packet sums can exceed u32.
     // libheif stores Grid and overlay descriptors inside meta/idat. Their
@@ -839,16 +852,20 @@ fn write_images<const N: usize>(
         .map(|id| edits.items[id].data.len())
         .sum::<usize>();
     let has_idat = idat_size != 0;
-    let iloc = 16 + (18 + 2 * usize::from(has_idat)) * images.len();
+    let iloc = 16 + (18 + 2 * usize::from(has_idat)) * usize::from(count);
     let iinf = 14
-        + 21 * images.len()
+        + 21 * usize::from(count)
         + edits.names.values().map(|n| n.len()).sum::<usize>()
         + edits.items.values().map(|i| i.fields.len()).sum::<usize>();
+    let wide = images
+        .iter()
+        .flat_map(|i| i.associations())
+        .any(|&v| v & 0x7fff > 127);
     let ipma = 16
         + images
             .iter()
             .filter(|i| i.associations[0] != 0)
-            .map(|i| 2 + i.associations().len())
+            .map(|i| 3 + i.associations().len() * (1 + usize::from(wide)))
             .sum::<usize>();
     let iprp = 8 + 8 + properties_size + ipma;
     let meta = 12
@@ -885,7 +902,7 @@ fn write_images<const N: usize>(
             out.extend_from_slice(&[u8::from(has_idat), 0, 0, 0, 0x44, 0x40]);
             out.extend_from_slice(&count.to_be_bytes());
             let mut offsets = [start, 0];
-            for (id, image) in (1..=count).zip(images) {
+            for (id, image) in entries() {
                 let packet = image.packet;
                 let method = usize::from(edits.canvases.contains(&id));
                 out.extend_from_slice(&id.to_be_bytes());
@@ -902,7 +919,7 @@ fn write_images<const N: usize>(
         atom(out, b"iinf", |out| {
             out.extend_from_slice(&[0; 4]);
             out.extend_from_slice(&count.to_be_bytes());
-            for id in 1..=count {
+            for id in item_ids() {
                 atom(out, b"infe", |out| {
                     let extra = edits.items.get(&id);
                     let hidden = edits.hidden.contains(&id)
@@ -930,15 +947,22 @@ fn write_images<const N: usize>(
         atom(out, b"iprp", |out| {
             atom(out, b"ipco", write_properties);
             atom(out, b"ipma", |out| {
-                out.extend_from_slice(&[0; 4]);
+                out.extend_from_slice(&[0, 0, 0, u8::from(wide)]);
                 let active = images.iter().filter(|i| i.associations[0] != 0).count() as u32;
                 out.extend_from_slice(&active.to_be_bytes());
-                for (id, image) in (1..=count).zip(images) {
+                for (id, image) in entries() {
                     if image.associations[0] == 0 {
                         continue;
                     }
                     out.extend_from_slice(&id.to_be_bytes());
-                    out.extend_from_slice(image.associations());
+                    out.push(image.associations[0] as u8);
+                    for &field in image.associations() {
+                        if wide {
+                            out.extend_from_slice(&field.to_be_bytes());
+                        } else {
+                            out.push((field | ((field & 0x8000) >> 8)) as u8);
+                        }
+                    }
                 }
             });
         });
@@ -971,13 +995,7 @@ fn write_images<const N: usize>(
         if let Some(id) = alternative {
             atom(out, b"grpl", |out| {
                 atom(out, b"altr", |out| {
-                    for value in [
-                        0,
-                        u32::from(count) + 1,
-                        2,
-                        u32::from(id),
-                        u32::from(primary),
-                    ] {
+                    for value in [0, u32::from(last) + 1, 2, u32::from(id), u32::from(primary)] {
                         out.extend_from_slice(&value.to_be_bytes());
                     }
                 })
@@ -985,7 +1003,7 @@ fn write_images<const N: usize>(
         }
     });
     atom(&mut out, b"mdat", |out| {
-        for (id, image) in (1..=count).zip(images) {
+        for (id, image) in entries() {
             if !edits.canvases.contains(&id) {
                 out.extend_from_slice(image.packet);
             }

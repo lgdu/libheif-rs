@@ -78,7 +78,11 @@ impl Settings {
         if edits.overflow {
             return Err(Failure::Limit.into());
         }
-        if edits.compatible.is_empty() && !edits.unified && edits.fields.is_empty() {
+        if edits.compatible.is_empty()
+            && !edits.unified
+            && edits.fields.is_empty()
+            && source.is_none_or(|c| c.essential_at_write.is_empty())
+        {
             return Ok(None);
         }
         let source = source.ok_or(UNSUPPORTED)?;

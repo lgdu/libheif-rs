@@ -118,7 +118,7 @@ fn mux<'a>(
             .filter(|&id| id != 0)
         {
             let n = image.associations[0] + 1;
-            image.associations[usize::from(n)] = id;
+            image.associations[usize::from(n)] = super::super::expand_association(id);
             image.associations[0] = n;
         }
         Ok(image)

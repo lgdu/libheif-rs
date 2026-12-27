@@ -43,30 +43,34 @@ pub(super) struct Sensor {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_set_bayer_pattern(
     img: Option<&mut Image>,
-    id: u32,
+    _id: u32,
     w: u16,
     h: u16,
     p: *const Site,
 ) -> Error {
     guarded(|| {
+        if p.is_null() {
+            return Err(NULL);
+        }
         let i = img.ok_or(NULL)?;
         if w == 0 || h == 0 {
             return Err(BAD);
         }
         // SAFETY: the pattern contains w*h consecutive C records.
         let sites = unsafe { array(p, w as usize * h as usize)? };
-        i.components.patterns.insert(id, Pattern { w, h, sites });
+        // libheif 1.23.7 has one pattern per image, independent of the lookup ID.
+        i.components.pattern = Some(Pattern { w, h, sites });
         Ok(())
     })
 }
 #[unsafe(no_mangle)]
 extern "C" fn heif_image_get_bayer_pattern_size(
     i: Option<&Image>,
-    id: u32,
+    _id: u32,
     w: Option<&mut u16>,
     h: Option<&mut u16>,
 ) -> i32 {
-    let p = i.and_then(|i| i.components.patterns.get(&id));
+    let p = i.and_then(|i| i.components.pattern.as_ref());
     put(w, p.map_or(0, |v| v.w));
     put(h, p.map_or(0, |v| v.h));
     p.is_some().into()
@@ -74,14 +78,14 @@ extern "C" fn heif_image_get_bayer_pattern_size(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_get_bayer_pattern(
     i: Option<&Image>,
-    id: u32,
+    _id: u32,
     out: *mut Site,
 ) -> Error {
     guarded(|| {
         if out.is_null() {
             return Err(NULL);
         }
-        let v = i.ok_or(NULL)?.components.patterns.get(&id).ok_or(BAD)?;
+        let v = i.ok_or(NULL)?.components.pattern.as_ref().ok_or(BAD)?;
         // SAFETY: caller has queried the pattern size.
         unsafe {
             list(out, v.sites.len(), &v.sites);
@@ -107,6 +111,10 @@ unsafe extern "C" fn heif_image_add_polarization_pattern(
     p: *const f32,
 ) -> Error {
     guarded(|| {
+        if p.is_null() || (n > 0 && ids.is_null()) {
+            return Err(NULL);
+        }
+        let i = i.ok_or(NULL)?;
         if w == 0 || h == 0 {
             return Err(BAD);
         }
@@ -119,7 +127,7 @@ unsafe extern "C" fn heif_image_add_polarization_pattern(
                 angles: array(p, w as usize * h as usize)?,
             }
         };
-        i.ok_or(NULL)?.components.sensor.polar.push(v);
+        i.components.sensor.polar.push(v);
         Ok(())
     })
 }
@@ -194,17 +202,25 @@ unsafe extern "C" fn heif_image_add_sensor_bad_pixels_map(
     p: *const [u32; 2],
 ) -> Error {
     guarded(|| {
+        if (n > 0 && ids.is_null())
+            || (nr > 0 && r.is_null())
+            || (nc > 0 && c.is_null())
+            || (np > 0 && p.is_null())
+        {
+            return Err(NULL);
+        }
+        let i = i.ok_or(NULL)?;
         // SAFETY: each independent pointer is paired with the preceding count.
         let v = unsafe {
             Bad {
                 ids: array(ids, n as usize)?,
-                applied,
+                applied: (applied != 0).into(),
                 rows: array(r, nr as usize)?,
                 cols: array(c, nc as usize)?,
                 pixels: array(p, np as usize)?,
             }
         };
-        i.ok_or(NULL)?.components.sensor.bad.push(v);
+        i.components.sensor.bad.push(v);
         Ok(())
     })
 }
@@ -246,6 +262,10 @@ unsafe extern "C" fn heif_image_add_sensor_nuc(
     o: *const f32,
 ) -> Error {
     guarded(|| {
+        if g.is_null() || o.is_null() || (n > 0 && ids.is_null()) {
+            return Err(NULL);
+        }
+        let i = i.ok_or(NULL)?;
         if w == 0 || h == 0 {
             return Err(BAD);
         }
@@ -254,14 +274,14 @@ unsafe extern "C" fn heif_image_add_sensor_nuc(
         let v = unsafe {
             Nuc {
                 ids: array(ids, n as usize)?,
-                applied,
+                applied: (applied != 0).into(),
                 w,
                 h,
                 gains: array(g, size)?,
                 offsets: array(o, size)?,
             }
         };
-        i.ok_or(NULL)?.components.sensor.nuc.push(v);
+        i.components.sensor.nuc.push(v);
         Ok(())
     })
 }
@@ -290,10 +310,11 @@ extern "C" fn heif_image_get_sensor_nuc_info(
     })
 }
 macro_rules! data{
-    ($name:ident,$group:ident,$($field:ident:$ty:ty),+)=>{
+    ($name:ident,$group:ident,[$($required:ident),*],$($field:ident:$ty:ty),+)=>{
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $name(i:Option<&Image>,k:i32,$($field:*mut $ty),+)->Error{
             guarded(||{
+                $(if $required.is_null() {return Err(NULL);})*
                 let v=i.ok_or(NULL)?.components.sensor.$group.get(k as usize).ok_or(BAD)?;
                 // SAFETY: each optional destination has the capacity returned by its info query.
                 unsafe{$(list($field,v.$field.len(),&v.$field);)+}
@@ -302,9 +323,9 @@ macro_rules! data{
         }
     }
 }
-data!(heif_image_get_polarization_pattern_data,polar,ids:u32,angles:f32);
-data!(heif_image_get_sensor_bad_pixels_map_data,bad,ids:u32,rows:u32,cols:u32,pixels:[u32;2]);
-data!(heif_image_get_sensor_nuc_data,nuc,ids:u32,gains:f32,offsets:f32);
+data!(heif_image_get_polarization_pattern_data,polar,[angles],ids:u32,angles:f32);
+data!(heif_image_get_sensor_bad_pixels_map_data,bad,[],ids:u32,rows:u32,cols:u32,pixels:[u32;2]);
+data!(heif_image_get_sensor_nuc_data,nuc,[],ids:u32,gains:f32,offsets:f32);
 
 #[cfg(all(
     test,

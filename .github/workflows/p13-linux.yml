@@ -58,6 +58,9 @@ jobs:
         env:
           DOWNLOAD_PUBLIC: '1'
         run: bash benchmarks/c-api/native.sh public
+      - name: Compare sequence, component and property calls in C and C++
+        if: inputs.public_samples
+        run: bash benchmarks/c-api/native.sh review
       - name: Compare both providers with the same RGB8 client and native decoders
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh rgb8
@@ -80,6 +83,7 @@ jobs:
             target/c-api/capi.txt
             target/c-api/p13-*.csv
             target/c-api/p134-*.csv
+            target/c-api/p135-*.csv
 
   reconcile:
     name: Verify both public panels
@@ -100,6 +104,7 @@ jobs:
           python3 benchmarks/c-api/release_report.py target/reports --output target/summary
           python3 benchmarks/c-api/package_cli.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p134.py --compare target/reports --output target/summary
+          python3 benchmarks/c-api/p135.py --compare target/reports --output target/summary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         with:
           name: linux-summary

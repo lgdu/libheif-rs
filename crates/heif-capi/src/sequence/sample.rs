@@ -42,7 +42,7 @@ impl ImageExtra {
                 });
         if (opts.timestamps == 2 && timestamp.is_none()) || (opts.gimi == 2 && content_id.is_none())
         {
-            return Err(BAD);
+            return Err(error(9, 0, c"Missing mandatory sample metadata"));
         }
         Ok(SampleMetadata {
             content_id,
@@ -93,7 +93,7 @@ get!(
     Image,
     *const c_char,
     ptr::null(),
-    |s| crate::metadata::copy_string(s.extra.content.as_ref())
+    |s| crate::metadata::copy_string(s.extra.content.as_ref().filter(|id| !id.is_empty()))
 );
 get!(
     heif_raw_sequence_sample_get_tai_timestamp,
@@ -113,7 +113,11 @@ set!(
     heif_raw_sequence_sample_set_tai_timestamp,
     Sample,
     Option<&Timestamp>,
-    |s, v| s.extra.tai = v.copied()
+    |s, v| s.extra.tai = v.map(|v| if v.version == 0 {
+        Timestamp::default()
+    } else {
+        Timestamp { version: 1, ..*v }
+    })
 );
 get!(heif_image_get_omaf_image_projection, Image, i32, 0, |s| s
     .extra
@@ -238,7 +242,13 @@ extern "C" fn heif_track_options_enable_sample_tai_timestamps(
         if !(0..=2).contains(&v) {
             return Err(BAD);
         }
-        o.clock = c.copied();
+        o.clock = c.map(|v| {
+            if v.version == 0 {
+                ClockInfo::default()
+            } else {
+                ClockInfo { version: 1, ..*v }
+            }
+        });
         o.timestamps = v;
         Ok(())
     })

@@ -2,7 +2,7 @@
 //! Components are one-based. Packed RGB components share their plane and stride.
 use super::{Handle, Image};
 use crate::{Error, Failure, NULL, ffi::*, guarded};
-use heif_core::{ImageIndex, uncompressed::components::Description};
+use heif_core::ImageIndex;
 use std::{
     collections::BTreeMap,
     ffi::{CString, c_char},
@@ -14,13 +14,14 @@ pub(super) use sensors::{Pattern, Site};
 #[derive(Default)]
 pub(crate) struct Store {
     pub(super) extra: Vec<Extra>,
-    pub(super) patterns: BTreeMap<u32, Pattern>,
+    pub(super) pattern: Option<Pattern>,
     pub(super) content: BTreeMap<u32, String>,
     sensor: sensors::Sensor,
 }
 pub(super) struct Extra {
     pub info: Info,
-    pub data: Vec<u64>,
+    pub id: u32,
+    pub data: Vec<u128>,
     pub stride: usize,
 }
 #[derive(Clone, Copy)]
@@ -58,7 +59,14 @@ impl Image {
     }
     // Locate a plane or an independently allocated custom component.
     pub(super) fn component(&self, id: u32) -> Option<(Info, usize, usize)> {
-        let mut n = id.checked_sub(1)? as usize;
+        // Extra components can precede planes added later. Their IDs must
+        // stay fixed, including when a packed plane consumes 3 or 4 IDs.
+        let extra = &self.components.extra;
+        let before = extra.partition_point(|c| c.id < id);
+        if let Some(c) = extra.get(before).filter(|c| c.id == id) {
+            return Some((c.info, self.channels.len() + before, c.stride));
+        }
+        let mut n = (id.checked_sub(1)? as usize).checked_sub(before)?;
         for (i, c) in self.channels.iter().enumerate() {
             let p = &c.plane;
             let count = match (p.channel, self.chroma) {
@@ -90,27 +98,41 @@ impl Image {
             }
             n -= count;
         }
-        self.components
-            .extra
-            .get(n)
-            .map(|c| (c.info, n + self.channels.len(), c.stride))
+        None
     }
     pub(super) fn add_extra(&mut self, info: Info) -> Result<u32, Error> {
         let n = self.count();
-        if n >= 256 || !(0..=3).contains(&info.format) || !(0..=128).contains(&info.bits) {
+        if n >= 256 {
+            return Err(Failure::Limit.into());
+        }
+        if !(0..=128).contains(&info.bits) {
             return Err(BAD);
         }
         let unit = (info.bits as usize).div_ceil(8).next_power_of_two();
-        let stride = (info.width as usize * unit).next_multiple_of(16);
+        let stride: usize = if info.bits == 0 {
+            0
+        } else {
+            // Match the writable plane ABI without padding invisible rows.
+            crate::limits::DISABLED
+                .plane_layout(info.width, info.height, unit as u64)?
+                .0
+                .try_into()
+                .map_err(|_| Failure::Limit)?
+        };
         let len = stride
             .checked_mul(info.height as usize)
             .filter(|&v| v <= 256 << 20)
             .ok_or(Failure::Limit)?;
         let mut data = Vec::new();
-        data.try_reserve_exact(len / 8)
+        data.try_reserve_exact(len / 16)
             .map_err(|_| Failure::Memory)?;
-        data.resize(len / 8, 0);
-        self.components.extra.push(Extra { info, data, stride });
+        data.resize(len / 16, 0);
+        self.components.extra.push(Extra {
+            id: n as u32 + 1,
+            info,
+            data,
+            stride,
+        });
         Ok(n as u32 + 1)
     }
 }
@@ -120,12 +142,12 @@ impl Extra {
     }
     pub(super) fn bytes(&self) -> &[u8] {
         // SAFETY: the initialized vector is byte-addressable for its full length.
-        unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast(), self.data.len() * 8) }
+        unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast(), self.data.len() * 16) }
     }
     pub(super) fn bytes_mut(&mut self) -> &mut [u8] {
         // SAFETY: every bit pattern is valid for u64 and we have exclusive access.
         unsafe {
-            std::slice::from_raw_parts_mut(self.data.as_mut_ptr().cast(), self.data.len() * 8)
+            std::slice::from_raw_parts_mut(self.data.as_mut_ptr().cast(), self.data.len() * 16)
         }
     }
 }
@@ -140,12 +162,16 @@ extern "C" fn heif_image_add_component(
     out: Option<&mut u32>,
 ) -> Error {
     guarded(|| {
-        if w <= 0 || h <= 0 || bits <= 0 {
-            return Err(BAD);
+        let img = img.ok_or(NULL)?;
+        if w == 0 || h == 0 || !(1..=128).contains(&bits) {
+            return Err(super::writable::BAD_PLANE);
+        }
+        if w < 0 || h < 0 {
+            return Err(Failure::Limit.into());
         }
         put(
             out,
-            img.ok_or(NULL)?.add_extra(Info {
+            img.add_extra(Info {
                 width: w as u32,
                 height: h as u32,
                 kind,
@@ -164,17 +190,15 @@ extern "C" fn heif_image_add_bayer_component(
     out: Option<&mut u32>,
 ) -> Error {
     guarded(|| {
-        put(
-            out,
-            img.ok_or(NULL)?.add_extra(Info {
-                width: 0,
-                height: 0,
-                kind,
-                format: 0,
-                bits: 0,
-                channel: channel(kind),
-            })?,
-        );
+        let out = out.ok_or(NULL)?;
+        *out = img.ok_or(NULL)?.add_extra(Info {
+            width: 0,
+            height: 0,
+            kind,
+            format: 255,
+            bits: 0,
+            channel: channel(kind),
+        })?;
         Ok(())
     })
 }
@@ -186,6 +210,9 @@ unsafe extern "C" fn heif_image_set_gimi_component_content_id(
 ) -> Error {
     guarded(|| {
         let img = img.ok_or(NULL)?;
+        if p.is_null() {
+            return Err(NULL);
+        }
         img.component(id).ok_or(BAD)?;
         // SAFETY: the input ID is a terminated string.
         let id_text = unsafe { text(p) }
@@ -221,10 +248,13 @@ macro_rules! field {
         }
     };
 }
-field!(heif_image_get_component_channel, i32, 65535, channel);
+field!(heif_image_get_component_channel, i32, 0, channel);
 field!(heif_image_get_component_width, u32, 0, width);
 field!(heif_image_get_component_height, u32, 0, height);
-field!(heif_image_get_component_type, u16, 0, kind);
+#[unsafe(no_mangle)]
+extern "C" fn heif_image_get_component_type(img: Option<&Image>, id: u32) -> u16 {
+    img.map_or(0, |i| i.component(id).map_or(0x7fff, |(d, _, _)| d.kind))
+}
 field!(heif_image_get_component_datatype, i32, 255, format);
 field!(heif_image_get_component_bits_per_pixel, i32, 0, bits);
 
@@ -339,10 +369,88 @@ typed!(
     [f64; 2]
 );
 
-fn descriptions(h: &Handle) -> Vec<Description> {
-    ImageIndex::parse(h.bytes())
-        .and_then(|i| i.component_descriptions(h.info.id))
-        .map_or_else(|_| vec![], |v| v.entries)
+#[derive(Clone, Copy)]
+pub(crate) struct Field {
+    kind: u16,
+    bits: i32,
+    format: i32,
+}
+
+// A handle describes the composed image, even when no pixels have been
+// requested. The first dimg child defines the grid's native layout. Do
+// not decode tiles or lose a separate Alpha plane on a derived item.
+fn fields(h: &Handle) -> Option<Vec<Field>> {
+    let i = ImageIndex::parse(h.bytes()).ok()?;
+    let info = &h.info;
+    let leaf = |mut id| {
+        for _ in 0..32 {
+            if !matches!(&i.item(id)?.kind, b"grid" | b"iden") {
+                return Some(id);
+            }
+            id = i
+                .references()
+                .find(|r| r.from == id && &r.kind == b"dimg")?
+                .to;
+        }
+        None
+    };
+    let id = leaf(info.id)?;
+    let unsigned = |kind| Field {
+        kind,
+        bits: info.luma,
+        format: 0,
+    };
+    // The reference populates iden before its child's display dimensions
+    // are available. Its handle then has no inherited descriptions.
+    let mut fields: Vec<_> = if &i.item(info.id)?.kind == b"iden" {
+        Vec::new()
+    } else if &i.item(id)?.kind == b"iovl" {
+        (4..=6).map(unsigned).collect()
+    } else if let Ok(comps) = i.component_descriptions(id) {
+        comps
+            .entries
+            .iter()
+            .map(|d| Field {
+                kind: d.kind,
+                bits: d.depth.into(),
+                format: if d.depth == 0 { 255 } else { d.format as i32 },
+            })
+            .collect()
+    } else if info.luma > 0 && !info.unci {
+        if info.preferred.0 == 2 {
+            vec![unsigned(0)]
+        } else {
+            (1..=3).map(unsigned).collect()
+        }
+    } else {
+        return None;
+    };
+    // Child auxl is resolved only after a grid inherits the tile's
+    // descriptors. Tile-only transparency is not a canvas component.
+    if id != info.id && i.alpha_image_id(id).ok().flatten().is_some() {
+        fields.retain(|f| f.kind != 7);
+    }
+    if let Some(aux) = i
+        .alpha_image_id(info.id)
+        .ok()
+        .flatten()
+        .filter(|_| !fields.iter().any(|f| f.kind == 7))
+    {
+        let alpha = leaf(aux)
+            .and_then(|a| i.component_descriptions(a).ok())
+            .and_then(|c| c.entries.first().map(|d| d.depth.into()))
+            .unwrap_or(8);
+        fields.push(Field {
+            kind: 7,
+            bits: alpha,
+            format: 0,
+        });
+    }
+    Some(fields)
+}
+fn descriptions(h: &Handle) -> &[Field] {
+    h.component_cache
+        .get_or_init(|| fields(h).unwrap_or_default())
 }
 get!(
     heif_image_handle_get_number_of_components,
@@ -354,14 +462,14 @@ get!(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn heif_image_handle_get_used_component_ids(h: Option<&Handle>, out: *mut u32) {
     if let Some(h) = h.filter(|_| !out.is_null()) {
-        for (pos, d) in descriptions(h).iter().enumerate() {
+        for pos in 0..descriptions(h).len() {
             // SAFETY: caller reserves one slot per component.
-            unsafe { out.add(pos).write(d.id) }
+            unsafe { out.add(pos).write(pos as u32 + 1) }
         }
     }
 }
-fn desc(h: Option<&Handle>, id: u32) -> Option<Description> {
-    descriptions(h?).into_iter().find(|d| d.id == id)
+fn desc(h: Option<&Handle>, id: u32) -> Option<Field> {
+    descriptions(h?).get(id.checked_sub(1)? as usize).copied()
 }
 #[unsafe(no_mangle)]
 extern "C" fn heif_image_handle_get_component_type(h: Option<&Handle>, id: u32) -> u16 {
@@ -369,11 +477,11 @@ extern "C" fn heif_image_handle_get_component_type(h: Option<&Handle>, id: u32) 
 }
 #[unsafe(no_mangle)]
 extern "C" fn heif_image_handle_get_component_bits_per_pixel(h: Option<&Handle>, id: u32) -> i32 {
-    desc(h, id).map_or(0, |d| d.depth.into())
+    desc(h, id).map_or(-1, |d| d.bits)
 }
 #[unsafe(no_mangle)]
 extern "C" fn heif_image_handle_get_component_datatype(h: Option<&Handle>, id: u32) -> i32 {
-    desc(h, id).map_or(255, |d| d.format as i32)
+    desc(h, id).map_or(255, |d| d.format)
 }
 fn cmpd(h: &Handle) -> Option<Vec<(u16, Option<CString>)>> {
     let props = crate::metadata::properties(h.bytes(), h.info.id);

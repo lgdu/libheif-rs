@@ -28,8 +28,8 @@ def write(path, header, rows):
 
 
 def imports(work):
-    rows = read(DOCS / "compatibility/api.csv")
-    names = sorted(r["条目"] for r in rows if r["Rust 对应或差距"].startswith("P13.4 "))
+    with (DOCS.parent / "tools/compatibility/p134.tsv").open() as f:
+        names = sorted(r["条目"] for r in csv.DictReader(f, delimiter="\t"))
     digest = hashlib.sha256("\n".join(names).encode()).hexdigest()
     require(len(set(names)) == 369 and digest == SCOPE, "review cohort changed")
     used = defaultdict(list)

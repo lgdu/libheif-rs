@@ -670,15 +670,30 @@ fn visit_associations<'a>(
     iprp: &'a [u8],
     mut visit: impl FnMut(u32, &Associations<'a, '_>) -> Result<()>,
 ) -> Result<()> {
-    let mut props = [None; MAX_PROPERTIES];
+    // Keep the usual property table on the stack. A caller admitting
+    // more children can use long ipma indexes up to the bounded box scan.
+    let mut inline = [None; MAX_PROPERTIES];
+    let mut extended = Vec::new();
     for (i, prop) in children(required(iprp, b"ipco")?).enumerate() {
-        let entry = props.get_mut(i).ok_or(Error::Limit)?;
         let prop = prop?;
         if &prop.kind == b"j2kH" {
             crate::jpeg2000::validate_palettes(prop.payload)?;
         }
-        *entry = Some(prop);
+        if let Some(slot) = inline.get_mut(i) {
+            *slot = Some(prop);
+        } else {
+            if extended.is_empty() {
+                extended.try_reserve(MAX_ITEMS).map_err(|_| Error::Limit)?;
+                extended.extend_from_slice(&inline);
+            }
+            extended.push(Some(prop));
+        }
     }
+    let props: &[_] = if extended.is_empty() {
+        &inline
+    } else {
+        &extended
+    };
     // A valid item has at most one association entry across all ipma
     // boxes. Bound the whole table, including when classifying auxiliaries.
     let mut remaining = MAX_ITEMS;
@@ -698,7 +713,7 @@ fn visit_associations<'a>(
             visit(
                 id,
                 &Associations {
-                    props: &props,
+                    props,
                     fields: r.take(num * bytes)?,
                     bytes,
                 },
@@ -716,7 +731,7 @@ impl<'a> Associations<'a, '_> {
         &self,
         mut visit: impl FnMut(crate::BoxView<'a>, bool) -> Result<()>,
     ) -> Result<()> {
-        let mut seen = [false; MAX_PROPERTIES];
+        let mut seen = [0u64; MAX_ITEMS.div_ceil(64)];
         let mut fields = Reader(self.fields);
         let mask = 1 << (self.bytes * 8 - 1);
         while !fields.0.is_empty() {
@@ -733,9 +748,11 @@ impl<'a> Associations<'a, '_> {
                 .get(index)
                 .and_then(|v| *v)
                 .ok_or(Error::Invalid("property index"))?;
-            if std::mem::replace(&mut seen[index], true) {
+            let bit = 1u64 << (index % 64);
+            if seen[index / 64] & bit != 0 {
                 return Err(Error::Invalid("property index"));
             }
+            seen[index / 64] |= bit;
             visit(p, essential)?;
         }
         Ok(())

@@ -81,6 +81,7 @@ impl From<ItemError> for Failure {
         match err {
             ItemError::Limit => Self::Limit,
             ItemError::Truncated => Self::Truncated,
+            ItemError::Unsupported("essential property") => Self::EssentialProperty,
             ItemError::Unsupported(_) => Self::UnsupportedFeature,
             ItemError::Missing("primary item entry") => Self::NoPrimary,
             ItemError::Missing(_) | ItemError::Invalid(_) => Self::Invalid,

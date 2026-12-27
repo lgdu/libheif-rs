@@ -36,6 +36,9 @@ pub(super) struct Property {
 #[doc(hidden)]
 pub struct StillEdits {
     pub(super) file_type: Option<Vec<u8>>,
+    // In a unif file tracks occupy IDs, never infe or iloc records.
+    pub(super) tracks: BTreeSet<u16>,
+    pub(super) property_limit: Option<usize>,
     // A derived canvas occupies a file ID but never consumes a codec slot.
     pub(super) canvases: BTreeSet<u16>,
     pub(super) hidden: BTreeSet<u16>,
@@ -158,6 +161,20 @@ impl StillEdits {
     pub fn metadata_count(&self) -> usize {
         self.items.len()
     }
+    pub fn reserved_tracks(&self) -> usize {
+        self.tracks.len()
+    }
+    pub fn set_property_limit(&mut self, limit: u32) {
+        self.property_limit = Some(if limit == 0 {
+            MAX_ITEMS
+        } else {
+            (limit as usize).saturating_add(1).min(MAX_ITEMS)
+        });
+    }
+    pub fn reserve_track(&mut self, track: u32) -> Result<()> {
+        self.tracks.insert(id(track)?);
+        Ok(())
+    }
     pub fn add_metadata(
         &mut self,
         item: u32,
@@ -197,6 +214,20 @@ impl StillEdits {
             return Err(Invalid("item name"));
         }
         self.names.insert(id(item)?, name.into());
+        Ok(())
+    }
+    pub fn set_last_essential(&mut self, essential: bool) -> Result<usize> {
+        let last = self.properties.last_mut().ok_or(Invalid("property"))?;
+        last.essential = essential;
+        Ok(self.properties.len() - 1)
+    }
+    pub fn restore_essential(&mut self, positions: &[usize]) -> Result<()> {
+        for &pos in positions {
+            self.properties
+                .get_mut(pos)
+                .ok_or(Invalid("property"))?
+                .essential = true;
+        }
         Ok(())
     }
     pub fn property(
@@ -257,17 +288,18 @@ impl StillEdits {
         if count > MAX_ITEMS || self.refs.len() + base.len() > MAX_ITEMS {
             return Err(Limit);
         }
-        let missing = |&i: &u16| i as usize > count;
-        if self.items.keys().any(missing)
+        let missing = |i: &u16| *i as usize > count || self.tracks.contains(i);
+        if self.tracks.iter().any(|&id| id as usize > count)
+            || self.items.keys().any(missing)
             || self.names.keys().any(missing)
             || self
                 .refs
                 .iter()
-                .any(|g| missing(&g.through) || missing(&g.from) || g.to.iter().any(missing))
+                .any(|g| g.through as usize > count || missing(&g.from) || g.to.iter().any(missing))
             || self
                 .properties
                 .iter()
-                .any(|p| missing(&p.through) || p.id > p.through)
+                .any(|p| p.through as usize > count || missing(&p.id) || p.id > p.through)
         {
             return Err(Invalid("missing target item"));
         }

@@ -270,7 +270,7 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
 }
 get!(heif_track_get_id, Track, u32, 0, |t| t.read(|e| e.id));
 get!(heif_track_get_track_handler_type, Track, u32, 0, |t| t
-    .read(|e| e.handler));
+    .read(|e| if e.created { 0 } else { e.handler }));
 get!(heif_track_has_alpha_channel, Track, i32, 0, |t| t
     .read(|e| e.alpha.into()));
 get!(heif_track_get_number_of_repetitions, Track, u32, 0, |t| t
@@ -307,7 +307,13 @@ get!(
     Track,
     u32,
     0,
-    |t| t.read(|e| e.entry)
+    |t| t.read(
+        |e| if e.created && e.handler == META && e.packets.is_empty() {
+            0
+        } else {
+            e.entry
+        }
+    )
 );
 get!(
     heif_track_get_number_of_sample_aux_infos,
@@ -358,8 +364,16 @@ extern "C" fn heif_track_get_urim_sample_entry_uri_of_first_cluster(
 ) -> Error {
     guarded(|| {
         t.ok_or(NULL)?.read(|e| {
+            let empty = e.created && e.frames.is_empty() && e.packets.is_empty();
             if let Some(out) = out {
-                *out = crate::metadata::copy_string(e.uri.as_ref());
+                *out = if empty {
+                    ptr::null()
+                } else {
+                    crate::metadata::copy_string(e.uri.as_ref())
+                };
+            }
+            if empty {
+                return Err(error(2, 0, c"No sample entry"));
             }
             if e.uri.is_none() {
                 return Err(error(5, 0, c"Not a URI metadata sample entry"));

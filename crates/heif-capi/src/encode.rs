@@ -40,15 +40,29 @@ struct Item {
 pub(crate) struct Collection {
     pub(crate) primary: Arc<AtomicU32>,
     items: Vec<Arc<Item>>,
-    edits: heif_core::StillEdits,
+    // Unknown essential fields can be authored, but must remain
+    // undecodable when read back. Keep only the writer preview optional.
+    pub(super) essential_at_write: Vec<usize>,
+    pub(crate) edits: heif_core::StillEdits,
 }
 
 impl Collection {
     pub(crate) fn reserve(&mut self, notes: &crate::annotations::Notes) -> Result<(), Error> {
         notes.reserve(self.next_id() - 1, &mut self.edits)
     }
+    pub(crate) fn reserve_tracks(
+        &mut self,
+        tracks: impl Iterator<Item = u32>,
+    ) -> Result<(), Error> {
+        for id in tracks {
+            if id >= self.next_id() {
+                self.edits.reserve_track(id).map_err(Failure::from)?;
+            }
+        }
+        Ok(())
+    }
     fn next_id(&self) -> u32 {
-        (self.items.len() + self.edits.metadata_count()) as u32 + 1
+        (self.items.len() + self.edits.metadata_count() + self.edits.reserved_tracks()) as u32 + 1
     }
     fn slot(&self, id: u32) -> Result<u32, Error> {
         self.items
@@ -80,6 +94,9 @@ impl Collection {
         fields: &[(u32, [u8; 4], Vec<u8>)],
     ) -> Result<Vec<u8>, Error> {
         let mut copy = self.clone();
+        copy.edits
+            .restore_essential(&self.essential_at_write)
+            .map_err(Failure::from)?;
         copy.edits.set_file_type(ty).map_err(Failure::from)?;
         let last = copy.next_id() - 1;
         for (id, kind, data) in fields {
@@ -256,7 +273,10 @@ unsafe fn encode(
         let mut collection = ctx.collection()?;
         ctx.limits.check_pixels(image.width, image.height)?;
         let id = collection.next_id();
-        let primary = collection.primary.load(Ordering::Relaxed).max(1);
+        let primary = match collection.primary.load(Ordering::Relaxed) {
+            0 => id,
+            old => old,
+        };
         let scaled;
         let image = if let Some((owner, size)) = thumbnail {
             collection.check_handle(owner)?;

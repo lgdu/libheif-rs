@@ -70,7 +70,7 @@ static GLOBAL: Limits = Limits {
     max_iso23001_17_pixel_size_bytes: 256,
     parent: ptr::null(),
 };
-static DISABLED: Limits = Limits {
+pub(crate) static DISABLED: Limits = Limits {
     version: 4,
     // SAFETY: all other fields are integers or nullable raw pointers.
     ..unsafe { std::mem::zeroed() }
@@ -495,7 +495,7 @@ impl Limits {
     // heif v1.23.7 pixelimage.cc budgets even dimensions, a minimum
     // 64x64 plane, aligned rows (plus one line on 512-byte multiples)
     // and 15 bytes to align the start. Decoded output stays compact.
-    fn plane_layout(&self, w: u32, h: u32, bytes: u64) -> Result<(u64, u64), Error> {
+    pub(crate) fn plane_layout(&self, w: u32, h: u32, bytes: u64) -> Result<(u64, u64), Error> {
         let round = |n: u32| u64::from(n.max(64)).next_multiple_of(2);
         let mut stride = (round(w) * bytes).next_multiple_of(16);
         if stride % 512 == 0 {
