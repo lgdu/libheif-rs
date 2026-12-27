@@ -218,7 +218,7 @@ pub(super) struct Playback {
     alpha: Option<Lane>,
     track: MixedTrack<'static>,
     // Drop all borrows before releasing the non-moving file allocation.
-    _file: Arc<[u8]>,
+    _file: Arc<Vec<u8>>,
 }
 
 impl Playback {

@@ -11,7 +11,7 @@ import re
 
 DOCS = Path(__file__).resolve().parents[3] / "docs"
 CAPTURE = {"plugin": 144, "encoder": 16, "modules": 36, "sensor": 62, "camera": 108}
-WINDOW = {"alpha": 30, "nal": 15}
+WINDOW = {"alpha": 30, "nal": 15, "modules": 20}
 STREAM = {"stream": 8, "drain": 40, "covers": 4}
 PANELS = ("linux-summary", "reports-aarch64", "reports-x86_64")
 TIMING = {"original_median_ns", "original_peak_kib", "rust_median_ns", "rust_peak_kib"}
@@ -100,6 +100,14 @@ def check_window(suite, rows):
                 assert "0 83 39 123" in (r["color_pts"], r["alpha_pts"])
             if r["writer"] == "rust" and r["mode"] in ("color-b", "alpha-b"):
                 assert {r["color_pts"], r["alpha_pts"]} == {"0 81 40 123", "0 40 81 123"}
+    elif suite == "modules":
+        assert outcomes["exact"] == 12 and outcomes["reference"] + outcomes["upstream-pts-skew"] == 8
+        for r in rows:
+            assert r["color_bytes"] == "24576" and r["alpha_bytes"] == "16384"
+            assert (r["result"] == "exact") == (r["writer"] == "rust")
+            if r["mode"] == "pair":
+                assert int(r["color_id"]) + int(r["alpha_id"]) == 5
+            assert (r["has_alpha"] == "0") == (r["handler"] == "video" and r["writer"] == "original")
     else:
         assert outcomes == {"exact": 3, "normalized": 8, "headers-only": 4}, outcomes
         for layout, codec in {("still", "hevc"), ("sequence", "hevc"), ("sequence", "avc"), ("sequence", "vvc")}:

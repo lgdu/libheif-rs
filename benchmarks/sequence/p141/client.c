@@ -23,7 +23,9 @@ int main(int argc, char **argv) {
     heif_track *track = heif_context_get_track(ctx, ids[0]);
     free(ids);
     if (!track) goto done;
-    int yuv = !strcmp(argv[2], "yuv");
+    int first = !strcmp(argv[2], "first");
+    if (first) limit = 1;
+    int yuv = first || !strcmp(argv[2], "yuv");
     while (limit == 0 || count < limit) {
         if (yuv) {
             heif_image *im = NULL;
@@ -32,13 +34,14 @@ int main(int argc, char **argv) {
             ticks += heif_image_get_duration(im);
             fprintf(stderr, "%u ", heif_image_get_duration(im));
             for (int i = 0; i < 3; i++) {
-                int size = i == 0 ? 64 : 32;
+                int width = (first ? 192 : 64) >> (i != 0);
+                int height = (first ? 80 : 64) >> (i != 0);
                 size_t stride = 0;
                 const uint8_t *data = heif_image_get_plane_readonly2(im, (enum heif_channel)i, &stride);
-                if (!data || heif_image_get_width(im, (enum heif_channel)i) != size ||
-                    heif_image_get_height(im, (enum heif_channel)i) != size) return 3;
-                for (int j = 0; j < size; j++)
-                    if (fwrite(data + j * stride, 1, size, stdout) != (size_t)size) return 4;
+                if (!data || heif_image_get_width(im, (enum heif_channel)i) != width ||
+                    heif_image_get_height(im, (enum heif_channel)i) != height) return 3;
+                for (int j = 0; j < height; j++)
+                    if (fwrite(data + j * stride, 1, width, stdout) != (size_t)width) return 4;
             }
             heif_image_release(im);
         } else {

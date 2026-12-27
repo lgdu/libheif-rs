@@ -18,6 +18,9 @@ use std::sync::{
 
 enum Input {
     Owned(Vec<u8>),
+    // Keep the original Vec allocation, even if a track survives its context.
+    // Converting a Vec directly to Arc<[u8]> would copy the whole movie.
+    Movie(Arc<Vec<u8>>),
     Stream(Stream),
     Borrowed(*const u8, usize),
 }
@@ -33,6 +36,7 @@ impl Input {
     fn bytes(&self) -> &[u8] {
         match self {
             Self::Owned(v) => v,
+            Self::Movie(v) => v,
             Self::Stream(s) => s.metadata(),
             // SAFETY: construction checks null and length; see the no-copy contract.
             Self::Borrowed(p, n) => unsafe { std::slice::from_raw_parts(*p, *n) },
@@ -385,6 +389,14 @@ impl Context {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
 
+    pub(crate) fn track_input(&self) -> Arc<Vec<u8>> {
+        match self.doc.as_ref().map(|doc| &doc.input) {
+            Some(Input::Movie(data)) => Arc::clone(data),
+            // Preserve snapshot semantics for borrowed and callback input.
+            _ => Arc::new(self.bytes().to_vec()),
+        }
+    }
+
     pub(crate) fn authored(&self) -> bool {
         self.doc.as_ref().is_some_and(|doc| doc.writing)
     }
@@ -460,6 +472,10 @@ impl Context {
                 _ => {}
             }
         }
+        let input = match input {
+            Input::Owned(data) if has_movie => Input::Movie(Arc::new(data)),
+            other => other,
+        };
         let parsed = if fragmented {
             // trun counts accumulate across moofs. Check the combined index
             // against the context budget before publishing even a still cover.
@@ -996,3 +1012,41 @@ query!(
         -1
     }
 );
+
+#[test]
+fn track_input_reuses_owned_movie_and_survives_document_replacement() {
+    use heif_core::{MetadataSample, SequenceMuxer};
+    let mut mux = SequenceMuxer::metadata_only(1000).unwrap();
+    mux.add_uri_track(
+        "urn:track",
+        1000,
+        &[MetadataSample {
+            duration: 1,
+            bytes: b"packet",
+        }],
+    )
+    .unwrap();
+    let bytes = mux.finish().unwrap();
+    let original = bytes.as_ptr();
+    // SAFETY: take sole ownership of a newly allocated context.
+    let mut ctx = unsafe { Box::from_raw(heif_context_alloc()) };
+    assert!(ctx.read(Input::Owned(bytes)).is_ok());
+    let data = ctx.track_input();
+    assert_eq!(original, data.as_ptr());
+    assert!(Arc::ptr_eq(&data, &ctx.track_input()));
+    let other = data.as_slice().to_vec();
+    assert!(
+        ctx.read(Input::Borrowed(other.as_ptr(), other.len()))
+            .is_ok()
+    );
+    let snapshot = ctx.track_input();
+    assert_ne!(other.as_ptr(), snapshot.as_ptr());
+    drop(ctx);
+    drop(other);
+    assert_eq!(data, snapshot);
+    let movie = heif_core::SequenceMovie::parse(&data).unwrap();
+    assert_eq!(
+        movie.samples(movie.tracks()[0].id).unwrap()[0].bytes,
+        b"packet"
+    );
+}

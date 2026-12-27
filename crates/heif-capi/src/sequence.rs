@@ -31,7 +31,7 @@ pub(crate) struct Movie {
     duration: u64,
     plays: Option<u32>,
     tracks: Vec<Entry>,
-    input: Option<Arc<[u8]>>,
+    input: Option<Arc<Vec<u8>>>,
 }
 #[derive(Default)]
 struct Cursor {
@@ -190,7 +190,7 @@ struct Track {
     // The shared ordinal can advance on a different handle. Each reader
     // catches up without rebuilding its index until an actual wraparound.
     raw: Option<(usize, SequenceSamples<'static>)>,
-    data: Option<Arc<[u8]>>,
+    data: Option<Arc<Vec<u8>>>,
     shared: Shared,
     slot: usize,
     limits: crate::limits::Limits,
@@ -198,7 +198,7 @@ struct Track {
     clock: std::sync::OnceLock<Option<ClockInfo>>,
 }
 impl Track {
-    fn new(shared: Shared, slot: usize, data: Option<Arc<[u8]>>) -> Self {
+    fn new(shared: Shared, slot: usize, data: Option<Arc<Vec<u8>>>) -> Self {
         Self {
             shared,
             slot,
@@ -297,7 +297,7 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
         return ptr::null_mut();
     };
     if !m.tracks[i].created && !c.bytes().is_empty() {
-        m.input.get_or_insert_with(|| Arc::from(c.bytes()));
+        m.input.get_or_insert_with(|| c.track_input());
     }
     let mut track = Track::new(c.settings.clone(), i, m.input.clone());
     track.limits = c.limits.snapshot();
