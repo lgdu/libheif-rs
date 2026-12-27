@@ -295,3 +295,135 @@ fn lossy_colour_does_not_quantize_the_mask() {
         );
     }
 }
+
+#[test]
+fn tiled_base_and_gain_match_flat_hdr_and_sdr() {
+    let (width, height) = (256u32, 128u32);
+    let n = (width * height) as usize;
+    let rgb: Vec<_> = (0..n * 3).map(|i| (i * 71 + i / 95) as u8).collect();
+    let hdr = HdrImage {
+        width,
+        height,
+        headroom: 4.,
+        rgb16_le: rgb
+            .iter()
+            .flat_map(|v| (u16::from(*v) * 211).to_le_bytes())
+            .collect(),
+    };
+    let a: Vec<_> = (0..n)
+        .flat_map(|i| (512 + (i % 512) as u16).to_le_bytes())
+        .collect();
+    let coverage = IsoAlphaInput {
+        samples: &a,
+        bit_depth: 10,
+        mode: AlphaMode::Premultiplied,
+    };
+    for (name, base, reverse) in [
+        (
+            "sdr",
+            IsoBase::Sdr {
+                width,
+                height,
+                rgb: &rgb,
+            },
+            false,
+        ),
+        (
+            "pq",
+            IsoBase::Hdr {
+                image: &hdr,
+                source: HdrPrimaries::Bt2020,
+                transfer: HdrTransfer::Pq,
+            },
+            true,
+        ),
+        (
+            "hlg",
+            IsoBase::Hdr {
+                image: &hdr,
+                source: HdrPrimaries::Bt2020,
+                transfer: HdrTransfer::Hlg,
+            },
+            true,
+        ),
+    ] {
+        let mut opts = IsoEncodeOptions {
+            threads: 2,
+            ..lossless()
+        };
+        if reverse {
+            opts.alternate = heif_pixels::ENCODE_COLOR;
+        }
+        let grid = IsoEncodeOptions {
+            tile_size: Some((128, 64)),
+            ..opts
+        };
+        for channels in [1u8, 3] {
+            let samples = (0..n / 4 * channels as usize)
+                .map(|i| (i * 29 + i / 131) as u8)
+                .collect::<Vec<_>>();
+            let mut map = gain(&samples, 128, 64, reverse);
+            map.metadata.channels = channels;
+            let flat = encode_iso_gain_map(base, map, opts).unwrap();
+            let tiled = encode_iso_gain_map_tiled(base, map, None, grid, (64, 64), 2).unwrap();
+            let index = ImageIndex::parse(&tiled).unwrap();
+            assert_eq!(index.iso_primary_grid().unwrap().tiles.len(), 4);
+            if channels == 1 {
+                assert_eq!(decode_iso_gain_map(&tiled).unwrap().samples, samples);
+            } else {
+                assert_eq!(crate::decode_iso_gain_map_rgb(&tiled).unwrap().rgb, samples);
+            }
+            let expected = decode_iso_hdr(&flat).unwrap();
+            let actual = crate::decode_iso_hdr_with_threads(&tiled, 2).unwrap();
+            assert_eq!(
+                (actual.width, actual.height, actual.headroom),
+                (width, height, expected.headroom)
+            );
+            assert!(
+                actual.rgb16_le == expected.rgb16_le,
+                "{name} {channels} gain"
+            );
+            let flat_alpha = encode_iso_gain_map_with_alpha(base, map, coverage, opts).unwrap();
+            let tiled_alpha =
+                encode_iso_gain_map_tiled(base, map, Some(coverage), grid, (64, 64), 2).unwrap();
+            let expected = decode_iso_hdr_rgba(&flat_alpha).unwrap();
+            let actual = decode_iso_hdr_rgba_with_threads(&tiled_alpha, 2).unwrap();
+            assert!(
+                actual.rgba16_le == expected.rgba16_le,
+                "{name} {channels} alpha"
+            );
+            if let Some(dir) = std::env::var_os("HEIF_P16_OUTPUT") {
+                let dir = std::path::Path::new(&dir);
+                let codec = if cfg!(heif_av1) { "avif" } else { "heic" };
+                for (tag, packet) in [
+                    ("flat", flat),
+                    ("grid", tiled),
+                    ("flat-a", flat_alpha),
+                    ("grid-a", tiled_alpha),
+                ] {
+                    std::fs::write(dir.join(format!("{name}-{channels}-{tag}.{codec}")), packet)
+                        .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tiled_gain_checks_both_layouts_before_compression() {
+    let buf = vec![50; 128 * 128 * 3];
+    let base = IsoBase::Sdr {
+        width: 128,
+        height: 128,
+        rgb: &buf,
+    };
+    let gain = gain(&buf[..128 * 128], 128, 128, false);
+    for bad in [(0, 64), (32, 64), (65, 64), (96, 128), (256, 128)] {
+        let bad_base = IsoEncodeOptions {
+            tile_size: Some(bad),
+            ..lossless()
+        };
+        assert!(encode_iso_gain_map_tiled(base, gain, None, bad_base, (64, 64), 1).is_err());
+        assert!(encode_iso_gain_map_tiled(base, gain, None, lossless(), bad, 1).is_err());
+    }
+}

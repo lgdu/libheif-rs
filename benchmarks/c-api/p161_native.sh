@@ -33,4 +33,5 @@ for file in "${inputs[@]}"; do
 done
 "$out/pixels" "${inputs[@]}" | tr -d '\r' > "$out/decoded.txt"
 cat "$out/decoded.txt"
-diff -u benchmarks/c-api/p161_expected.txt "$out/decoded.txt"
+tr -d '\r' < benchmarks/c-api/p161_expected.txt > "$out/expected.txt"
+diff -u "$out/expected.txt" "$out/decoded.txt"

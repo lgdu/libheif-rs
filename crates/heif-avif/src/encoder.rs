@@ -13,7 +13,7 @@ use Source as Input;
 use encode_frame as encode_input;
 pub use gain::{
     DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, derive_iso_gain_map,
-    encode_iso_gain_map, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
     encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
 };
 fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {

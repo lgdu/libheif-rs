@@ -6,6 +6,9 @@ use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
 use heif_core::{IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
 
+#[path = "gain_encode/tiled.rs"]
+mod tiled;
+
 /// Base rendition in display order, without alpha.
 #[derive(Clone, Copy, Debug)]
 pub enum IsoBase<'a> {
@@ -87,7 +90,7 @@ pub struct IsoEncodeOptions {
     pub base: EncodeMode,
     pub gain: EncodeMode,
     pub threads: u32,
-    /// Exact tile dimensions for an SDR grid. Both sides must be even,
+    /// Exact tile dimensions for a base grid. Both sides must be even,
     /// at least 64, and divide the respective side of the base. A value
     /// of None writes one coded AVIF image or a one-tile HEIC grid.
     pub tile_size: Option<(u32, u32)>,
@@ -219,10 +222,10 @@ pub fn encode_iso_gain_map(
     encode_iso_gain_map_with_tile_workers(base, gain, options, 1)
 }
 
-/// Like [encode_iso_gain_map], with explicit SDR tile concurrency.
+/// Like [encode_iso_gain_map], with explicit base tile concurrency.
 /// Choose 1 through 4 workers including the caller, up to
 /// [IsoEncodeOptions::threads]. The cap bounds simultaneous codec frame
-/// allocations. HDR bases require 1 tile worker.
+/// allocations.
 ///
 /// Each active encoder receives the total thread budget divided by the
 /// number of active tile workers, rounded down. A single primary and
@@ -234,7 +237,7 @@ pub fn encode_iso_gain_map_with_tile_workers(
     options: IsoEncodeOptions,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_map(base, gain, None, options, tile_workers)
+    encode_map(base, gain, None, options, None, tile_workers)
 }
 
 /// Encode a straight base and a separate lossless alpha plane with an ISO
@@ -251,7 +254,7 @@ pub fn encode_iso_gain_map_with_alpha(
     encode_iso_gain_map_with_alpha_and_tile_workers(base, gain, alpha, options, 1)
 }
 
-/// Like [`encode_iso_gain_map_with_alpha`] with the SDR tile worker limits
+/// Like [`encode_iso_gain_map_with_alpha`] with the same tile worker limits
 /// of [`encode_iso_gain_map_with_tile_workers`]. Alpha is a single image
 /// spanning the entire visible base, including when the base is tiled.
 pub fn encode_iso_gain_map_with_alpha_and_tile_workers(
@@ -261,7 +264,30 @@ pub fn encode_iso_gain_map_with_alpha_and_tile_workers(
     options: IsoEncodeOptions,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
-    encode_map(base, gain, Some(alpha), options, tile_workers)
+    encode_map(base, gain, Some(alpha), options, None, tile_workers)
+}
+
+/// Encode an ISO 21496-1 image with an independently tiled gain texture.
+/// The optional base grid uses [IsoEncodeOptions::tile_size]. Both grids
+/// accept even tile sides of at least 64 that divide their own canvas.
+/// SDR, PQ and HLG bases may use a single full-resolution alpha plane.
+/// The two grids are encoded in separate phases within the same budget.
+pub fn encode_iso_gain_map_tiled(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    gain_tile_size: (u32, u32),
+    tile_workers: u32,
+) -> Result<Vec<u8>, EncodeError> {
+    encode_map(
+        base,
+        gain,
+        alpha,
+        options,
+        Some(gain_tile_size),
+        tile_workers,
+    )
 }
 
 fn encode_map(
@@ -269,6 +295,7 @@ fn encode_map(
     gain: IsoGainInput<'_>,
     alpha: Option<IsoAlphaInput<'_>>,
     options: IsoEncodeOptions,
+    gain_tile_size: Option<(u32, u32)>,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
     let m = gain.metadata;
@@ -288,11 +315,7 @@ fn encode_map(
         {
             (width, height)
         }
-        IsoBase::Hdr { image, .. }
-            if m.base_hdr_headroom > m.alternate_hdr_headroom
-                && options.tile_size.is_none()
-                && tile_workers == 1 =>
-        {
+        IsoBase::Hdr { image, .. } if m.base_hdr_headroom > m.alternate_hdr_headroom => {
             (image.width, image.height)
         }
         _ => return Err(Invalid("base rendition or tile layout")),
@@ -322,6 +345,24 @@ fn encode_map(
         } else {
             0
         };
+    let base_layout = options
+        .tile_size
+        .map(|s| tiled::Layout::new((w, h), s))
+        .transpose()?;
+    let gain_layout = gain_tile_size
+        .map(|s| tiled::Layout::new(gain_size, s))
+        .transpose()?;
+    let gain_count = gain_layout.map_or(1, |layout| layout.count);
+    if base_layout.map_or(1, |layout| layout.count)
+        + gain_count
+        + extra_items
+        + u32::from(base_layout.is_some())
+        + u32::from(gain_layout.is_some())
+        + 1
+        > 1000
+    {
+        return Err(Limit);
+    }
     let tiles = match base {
         IsoBase::Sdr { rgb, .. } => {
             compress_sdr(rgb, w, h, options, tile_workers, extra_items, associate)?
@@ -330,15 +371,49 @@ fn encode_map(
             image,
             source,
             transfer,
-        } => vec![encode_input(
-            Input::Hdr(image, source, transfer, associate),
+        } => {
+            if let Some(layout) = base_layout {
+                layout.hdr(image, (source, transfer), associate, options, tile_workers)?
+            } else {
+                vec![encode_input(
+                    Input::Hdr(image, source, transfer, associate),
+                    w,
+                    h,
+                    options.base,
+                    options.threads,
+                    None,
+                )?]
+            }
+        }
+    };
+    let coverage = if let Some((alpha, format)) = mask {
+        Some(super::encode_alpha(
+            alpha.samples,
             w,
             h,
-            options.base,
-            options.threads,
+            format,
+            AlphaOptions {
+                color: options.base,
+                alpha: EncodeMode::Lossless,
+                premultiplied: associate.is_some(),
+                threads: Some(options.threads),
+            },
             None,
-        )?],
+        )?)
+    } else {
+        None
     };
+    if let Some(layout) = gain_layout {
+        let maps = layout.gain(gain, options, tile_workers)?;
+        return tiled::mux(
+            &tiles,
+            (w, h),
+            &maps,
+            gain,
+            coverage.as_deref().map(|v| (v, associate.is_some())),
+            options,
+        );
+    }
     let input = if m.channels == 1 {
         Input::Planar(gain.samples, Format::I400)
     } else {
@@ -353,21 +428,8 @@ fn encode_map(
         None,
     )?;
     let alternate = options.alternate;
-    if let Some((alpha, format)) = mask {
+    if let Some(coverage) = coverage {
         let prem = associate.is_some();
-        let coverage = super::encode_alpha(
-            alpha.samples,
-            w,
-            h,
-            format,
-            AlphaOptions {
-                color: options.base,
-                alpha: EncodeMode::Lossless,
-                premultiplied: prem,
-                threads: Some(options.threads),
-            },
-            None,
-        )?;
         if options.tile_size.is_none() {
             return heif_core::mux_iso_gain_map_with_alpha(
                 &tiles[0], &packed, &coverage, prem, &m, alternate,
