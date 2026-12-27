@@ -174,7 +174,9 @@ static void write_image(heif_context *ctx, const char *fmt, const char *path) {
     heif_image_release(im);
 }
 
-enum { packets = 1024 };
+// One visual sample spans the metadata track. Keep its time base at 1/1
+// for libaom versions requiring numerator <= denominator.
+enum { packets = 1024, timescale = packets * 3 / 2 };
 static size_t payload(uint32_t i, uint8_t *p) {
     size_t len = 16 + i % 257;
     for (size_t j = 0; j < len; ++j)
@@ -186,9 +188,9 @@ static size_t payload(uint32_t i, uint8_t *p) {
 static void write_track(heif_context *ctx, const char *file) {
     heif_encoder *enc = NULL;
     OK(heif_context_get_encoder_for_format(ctx, heif_compression_AV1, &enc));
-    heif_context_set_sequence_timescale(ctx, 1000);
+    heif_context_set_sequence_timescale(ctx, timescale);
     heif_track_options *opts = heif_track_options_alloc();
-    heif_track_options_set_timescale(opts, 1000);
+    heif_track_options_set_timescale(opts, timescale);
     heif_sequence_encoding_options *so = heif_sequence_encoding_options_alloc();
     so->gop_structure = heif_sequence_gop_structure_intra_only;
     heif_track *v = NULL, *m = NULL;
@@ -201,7 +203,7 @@ static void write_track(heif_context *ctx, const char *file) {
     size_t stride;
     uint8_t *data = heif_image_get_plane2(im, heif_channel_interleaved, &stride);
     fill(data, stride, 64, 64, 3);
-    heif_image_set_duration(im, 3 * packets / 2);
+    heif_image_set_duration(im, timescale);
     OK(heif_track_encode_sequence_image(v, im, enc, so));
     heif_image_release(im);
     uint8_t bytes[272];
