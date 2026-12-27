@@ -8,6 +8,11 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+mod fragment;
+mod recovery;
+pub(super) use fragment::FragmentAux;
+pub(super) use recovery::Recovery;
+
 pub(super) struct Pending {
     header: Writer,
     description: Option<Writer>,

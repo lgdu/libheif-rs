@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Incremental input. Offsets survive Vec growth. A complete moof can be
+//! validated before the media arrives, but its packets stay private until
+//! all referenced bytes (including side data) are in closed mdat boxes.
+use super::super::{
+    Error, FileType, Range, Reader, Result, SequenceLimits, SequenceMovie, required,
+};
+use super::{Budget, MAX_FRAGMENTS, MAX_SAMPLES, State, disjoint, initialize, read_moof};
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FragmentStatus {
+    /// A header, payload, or the next fragment is still expected.
+    NeedMore,
+    /// At least one packet can be taken now.
+    Ready,
+    /// End of input was confirmed and all packets were taken.
+    Finished,
+}
+
+/// A physical packet in track decode order. Clocks are in that track's
+/// media ticks before applying edits. The first presentation time can
+/// be negative or nonzero. For normalized presentation times and display
+/// durations use the finalized movie's sample iterator.
+#[derive(Debug, Clone, Copy)]
+pub struct FragmentPacket<'a> {
+    pub track_id: u32,
+    pub timescale: u32,
+    /// None for a sample in the initial, non-fragmented sample table.
+    pub fragment: Option<u32>,
+    /// Zero-based, counts decode-only samples too.
+    pub sample_index: usize,
+    pub description_index: u32,
+    pub bytes: &'a [u8],
+    pub dts: u64,
+    /// None denotes a decode-only HEVC packet.
+    pub pts: Option<i64>,
+    pub decode_duration: u32,
+    pub is_sync: bool,
+}
+
+// Store a cursor per trun rather than one entry per compressed packet.
+// A prefix sample uses a one-record cursor with constant defaults.
+struct Cursor {
+    id: u32,
+    scale: u32,
+    fragment: Option<u32>,
+    sample: usize,
+    dts: u64,
+    offset: usize,
+    index: usize,
+    records: Range<usize>,
+    run: super::Run<'static>,
+    prefix_pts: i64,
+}
+
+impl Cursor {
+    fn next<'a>(&mut self, file: &'a [u8]) -> FragmentPacket<'a> {
+        let run = super::Run {
+            records: &file[self.records.clone()],
+            ..self.run
+        };
+        let r = run.record(self.index).expect("validated fragment record");
+        let packet = FragmentPacket {
+            track_id: self.id,
+            timescale: self.scale,
+            fragment: self.fragment,
+            sample_index: self.sample + self.index,
+            description_index: run.defaults.description,
+            bytes: &file[self.offset..self.offset + r.size],
+            dts: self.dts,
+            pts: if self.fragment.is_none() {
+                Some(self.prefix_pts)
+            } else if r.offset == i64::from(i32::MIN) {
+                None
+            } else {
+                Some(self.dts as i64 + r.offset)
+            },
+            decode_duration: r.duration,
+            is_sync: r.sync,
+        };
+        self.offset += r.size;
+        self.dts += u64::from(r.duration);
+        self.index += 1;
+        packet
+    }
+}
+
+/// Incrementally demux an initialization movie and successive moof/mdat
+/// segments. A fragment may reference multiple following media boxes, but
+/// must finish before the next moof. No backward references between segments.
+/// Input is retained up to the caller's byte limit so a finished movie can
+/// be replayed or sought without copying the compressed payloads.
+pub struct FragmentReader {
+    file: Vec<u8>,
+    cap: usize,
+    limits: SequenceLimits,
+    pos: usize,
+    moov: Option<Range<usize>>,
+    prefix: Vec<Range<usize>>,
+    states: Vec<State>,
+    previous: Option<usize>,
+    fragments: usize,
+    media: usize,
+    extents: usize,
+    index_bytes: u64,
+    pending: VecDeque<Range<usize>>,
+    queue: VecDeque<Cursor>,
+    ready: usize,
+    error: Option<Error>,
+    sealed: bool,
+}
+
+impl FragmentReader {
+    pub fn new(max_input_bytes: usize) -> Self {
+        Self::with_limits(max_input_bytes, SequenceLimits::default())
+    }
+
+    pub fn with_limits(max_input_bytes: usize, limits: SequenceLimits) -> Self {
+        Self {
+            file: Vec::new(),
+            cap: max_input_bytes,
+            limits,
+            pos: 0,
+            moov: None,
+            prefix: Vec::new(),
+            states: Vec::new(),
+            previous: None,
+            fragments: 0,
+            media: 0,
+            extents: 0,
+            index_bytes: 0,
+            pending: VecDeque::new(),
+            queue: VecDeque::new(),
+            ready: 0,
+            error: None,
+            sealed: false,
+        }
+    }
+
+    /// Bytes received so far. After successful finish these can be passed
+    /// directly to a sequence decoder, including for random access.
+    pub fn bytes(&self) -> &[u8] {
+        &self.file
+    }
+
+    pub fn status(&self) -> Result<FragmentStatus> {
+        if let Some(err) = self.error {
+            return Err(err);
+        }
+        Ok(if self.ready != 0 {
+            FragmentStatus::Ready
+        } else if self.sealed {
+            FragmentStatus::Finished
+        } else {
+            FragmentStatus::NeedMore
+        })
+    }
+
+    /// Append exactly the next bytes, with no overlap. Malformed closed
+    /// boxes and resource limit errors are terminal. A short read is not.
+    pub fn push(&mut self, chunk: &[u8]) -> Result<FragmentStatus> {
+        self.status()?;
+        if self.sealed {
+            return Err(Error::Invalid("closed fragment stream"));
+        }
+        if chunk.len() > self.cap - self.file.len() || self.file.try_reserve(chunk.len()).is_err() {
+            self.error = Some(Error::Limit);
+            return Err(Error::Limit);
+        }
+        self.file.extend_from_slice(chunk);
+        self.scan(false)?;
+        self.status()
+    }
+
+    /// Returns None when more input is needed, after EOF or on error.
+    /// Packet order across tracks is unspecified.
+    pub fn next_packet(&mut self) -> Option<FragmentPacket<'_>> {
+        if self.ready == 0 || self.error.is_some() {
+            return None;
+        }
+        let cursor = self.queue.front_mut()?;
+        let packet = cursor.next(&self.file);
+        if cursor.index == cursor.run.count {
+            self.ready -= 1;
+            self.queue.pop_front();
+        }
+        Some(packet)
+    }
+
+    /// Mark end of input. Truncated means more bytes can be appended and
+    /// finish retried. With unspecified durations, a whole-fragment boundary
+    /// is also a valid EOF, so signal EOF only when the transport ends.
+    pub fn finish(&mut self) -> Result<SequenceMovie<'_>> {
+        self.status()?;
+        if !self.sealed {
+            self.scan(true)?;
+            if self.pos != self.file.len()
+                || self.fragments == 0
+                || !self.pending.is_empty()
+                || self
+                    .states
+                    .iter()
+                    .any(|s| (!s.prefix_duration && s.visible < s.duration) || s.count == 0)
+            {
+                return Err(Error::Truncated);
+            }
+        }
+        let result = SequenceMovie::parse_with_limits(&self.file, self.limits)
+            .and_then(|movie| {
+                for track in movie.tracks() {
+                    movie.sample_iter(track.id)?;
+                }
+                Ok(movie)
+            })
+            .map_err(closed_error);
+        self.error = result.as_ref().err().copied();
+        self.sealed = result.is_ok();
+        result
+    }
+
+    fn scan(&mut self, eof: bool) -> Result<()> {
+        while self.pos < self.file.len() {
+            let start = self.pos;
+            let (kind, data) = match header(&self.file[start..], start, self.cap, eof) {
+                Ok(v) => v,
+                Err(Error::Truncated) => break,
+                Err(err) => {
+                    self.error = Some(err);
+                    return Err(err);
+                }
+            };
+            // An open-ended mdat can still grow after a premature finish.
+            if self.file[start..start + 4] == [0; 4]
+                && &kind == b"mdat"
+                && self.pending.back().is_some_and(|r| r.end > data.end)
+            {
+                break;
+            }
+            let end = data.end;
+            if let Err(err) = self.consume(kind, data).map_err(closed_error) {
+                self.error = Some(err);
+                return Err(err);
+            }
+            self.pos = end;
+        }
+        Ok(())
+    }
+
+    fn consume(&mut self, kind: [u8; 4], data: Range<usize>) -> Result<()> {
+        if (self.pos == 0) != (&kind == b"ftyp") {
+            return Err(Error::Invalid("sequence ftyp"));
+        }
+        if &kind != b"mdat" && self.pending.front().is_some_and(|r| r.start < data.end) {
+            return Err(Error::Invalid("fragment outside mdat"));
+        }
+        match &kind {
+            b"ftyp" => {
+                FileType::parse(&self.file).map_err(|_| Error::Invalid("sequence ftyp"))?;
+            }
+            b"moov" => {
+                if self.moov.is_some() {
+                    return Err(Error::Invalid("duplicate moov"));
+                }
+                let moov = &self.file[data.clone()];
+                let movie = SequenceMovie::initial(&self.file, moov, true, self.limits)?;
+                movie.check_links()?;
+                (self.states, self.index_bytes, _) =
+                    initialize(movie.tracks(), required(moov, b"mvex")?, self.limits)?;
+                self.moov = Some(data);
+            }
+            b"moof" => self.fragment(data)?,
+            b"mdat" => {
+                self.media += 1;
+                if self.media > MAX_FRAGMENTS {
+                    return Err(Error::Limit);
+                }
+                if self.fragments == 0 {
+                    if self.media > 1024 {
+                        return Err(Error::Limit);
+                    }
+                    self.prefix.push(data);
+                    return Ok(());
+                }
+                while let Some(span) = self.pending.front() {
+                    if span.start >= data.end {
+                        break;
+                    }
+                    if span.start < data.start || span.end > data.end {
+                        return Err(Error::Invalid("fragment outside mdat"));
+                    }
+                    self.pending.pop_front();
+                }
+                if self.pending.is_empty() {
+                    self.ready = self.queue.len();
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn fragment(&mut self, data: Range<usize>) -> Result<()> {
+        if !self.pending.is_empty() {
+            return Err(Error::Invalid("unfinished fragment media"));
+        }
+        self.fragments += 1;
+        if self.fragments > MAX_FRAGMENTS {
+            return Err(Error::Limit);
+        }
+        let init = self.moov.clone().ok_or(Error::Missing("moov"))?;
+        let mut tables: Vec<_> = self
+            .states
+            .iter()
+            .map(|_| super::Tables::default())
+            .collect();
+        let future = data.end..usize::MAX;
+        let mut budget = Budget {
+            limits: self.limits,
+            bytes: self.index_bytes,
+            // Validate the run layout now. Match against actual mdat
+            // boundaries separately before making any packets available.
+            media: std::slice::from_ref(&future),
+            extents: Vec::new(),
+        };
+        if self.fragments == 1 && self.states.iter().any(|s| s.count != 0) {
+            let movie = SequenceMovie::initial(&self.file, &self.file[init], true, self.limits)?;
+            for (t, s) in movie.tracks().iter().zip(&self.states) {
+                if s.count > 0 {
+                    let extra = size_of::<Cursor>() - size_of::<super::SequenceSample>();
+                    budget.reserve(s.count * extra)?;
+                    append_prefix(&mut self.queue, &self.file, &self.prefix, t, s)?;
+                }
+            }
+            self.ready = self.queue.len();
+        }
+        let before: Vec<_> = self.states.iter().map(|s| (s.count, s.decode)).collect();
+        read_moof(
+            &self.file[data],
+            self.pos,
+            &mut self.previous,
+            &mut tables,
+            &mut self.states,
+            &mut budget,
+        )?;
+        disjoint(&mut budget.extents)?;
+        self.extents += budget.extents.len();
+        if self.extents > MAX_SAMPLES || budget.extents.last().is_some_and(|r| r.end > self.cap) {
+            return Err(Error::Limit);
+        }
+        for ((t, (mut sample, mut dts)), state) in tables.iter().zip(before).zip(&self.states) {
+            let duration = state.duration;
+            if duration != 0 && !state.prefix_duration && state.visible > duration {
+                return Err(Error::Invalid("fragment media duration"));
+            }
+            self.queue
+                .try_reserve(t.runs.len())
+                .map_err(|_| Error::Limit)?;
+            for run in t.runs.iter() {
+                let begin = run.records.as_ptr().addr() - self.file.as_ptr().addr();
+                self.queue.push_back(Cursor {
+                    id: state.id,
+                    scale: state.timescale,
+                    fragment: self.previous.map(|n| n as u32),
+                    sample,
+                    dts,
+                    offset: run.start,
+                    index: 0,
+                    records: begin..begin + run.records.len(),
+                    run: super::Run {
+                        records: &[],
+                        ..*run
+                    },
+                    prefix_pts: 0,
+                });
+                sample += run.count;
+                if sample < state.count {
+                    for r in run.records() {
+                        dts += u64::from(r?.duration);
+                    }
+                }
+            }
+        }
+        self.index_bytes = budget.bytes;
+        self.pending = budget.extents.into();
+        Ok(())
+    }
+}
+
+fn append_prefix(
+    queue: &mut VecDeque<Cursor>,
+    file: &[u8],
+    media: &[Range<usize>],
+    t: &super::SequenceTrack<'_>,
+    state: &State,
+) -> Result<()> {
+    super::validate_initial_auxiliary(file, media, t)?;
+    let samples = super::super::super::index(file, media, t.table, t.entries.len())?;
+    let times = super::table_optional(t.table, b"ctts")?
+        .map(|ctts| super::composition::offsets(ctts, &t.entries, &samples, state.decode))
+        .transpose()?;
+    queue.try_reserve(samples.len()).map_err(|_| Error::Limit)?;
+    for (i, s) in samples.iter().enumerate() {
+        let offset = s.bytes.as_ptr().addr() - file.as_ptr().addr();
+        queue.push_back(Cursor {
+            id: t.id,
+            scale: t.timescale,
+            fragment: None,
+            sample: i,
+            dts: s.dts,
+            offset,
+            index: 0,
+            records: 0..0,
+            run: super::Run {
+                records: &[],
+                defaults: super::Defaults {
+                    description: s.description_index,
+                    duration: s.decode_duration,
+                    size: s.bytes.len() as u32,
+                    flags: if s.is_sync { 0 } else { 0x10000 },
+                },
+                start: offset,
+                count: 1,
+                fields: 0,
+                signed: false,
+                first: None,
+            },
+            prefix_pts: times.as_ref().map_or(s.dts as i64, |v| v.times[i]),
+        });
+    }
+    Ok(())
+}
+
+fn closed_error(err: Error) -> Error {
+    if err == Error::Truncated {
+        Error::Invalid("short field inside closed box")
+    } else {
+        err
+    }
+}
+
+fn header(data: &[u8], start: usize, cap: usize, eof: bool) -> Result<([u8; 4], Range<usize>)> {
+    let mut r = Reader(data);
+    let size = r.uint(4)?;
+    let kind = r.fourcc()?;
+    let size = match size {
+        0 if eof => data.len(),
+        0 => return Err(Error::Truncated),
+        1 => r.uint(8)?,
+        n => n,
+    };
+    let header = data.len() - r.0.len();
+    if size < header {
+        return Err(Error::Invalid("box size"));
+    }
+    if size > cap - start {
+        return Err(Error::Limit);
+    }
+    if size > data.len() {
+        return Err(Error::Truncated);
+    }
+    Ok((kind, start + header..start + size))
+}

@@ -76,6 +76,10 @@ impl<'a> HevcEntry<'a> {
     /// BLA, IDR and CRA are IRAP pictures. This checks framing and slice
     /// boundaries, not the slice payload or dependencies of leading pictures.
     pub fn is_irap(&self, packet: &[u8]) -> Result<bool> {
+        Ok(self.picture_nal_type(packet)? >= 16)
+    }
+
+    pub(super) fn picture_nal_type(&self, packet: &[u8]) -> Result<u8> {
         let mut picture = None;
         crate::nal::scan(packet, self.nal_length_size, |unit| {
             let kind = nal_type(unit)?;
@@ -100,7 +104,7 @@ impl<'a> HevcEntry<'a> {
             }
             Ok(())
         })?;
-        Ok(picture.ok_or(Error::Missing("HEVC slice"))?.0 >= 16)
+        Ok(picture.ok_or(Error::Missing("HEVC slice"))?.0)
     }
 
     /// Parameter sets and optional SEI, in record order, without length prefixes.

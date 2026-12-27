@@ -105,10 +105,11 @@ pub use encoder::{
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
     CameraProjection, DepthCalibration, DepthCalibrationSample, DepthCalibrationTimeline,
-    DepthRepresentation, DepthType, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
-    SequenceDecodingOptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceLimits,
-    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceTrack,
-    StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem, TrackMetadata, VisualHandler,
+    DepthRepresentation, DepthType, FragmentPacket, FragmentReader, FragmentStatus, ItemMetadata,
+    MetadataSample, OmafProjection, SampleMetadata, SequenceDecodingOptions, SequenceEdit,
+    SequenceEditList, SequenceEntry, SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays,
+    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
+    TrackMetadata, VisualHandler,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{

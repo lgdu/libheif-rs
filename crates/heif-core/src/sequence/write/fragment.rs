@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Forward-only fragment export. Keep descriptions and edits in the init
 //! segment, put physical samples in decode-time windows on each media clock.
+use super::annotations::FragmentAux;
 use super::{Error, MAX_PACKET, MAX_SAMPLES, Result, SequenceMuxer, Writer, audio, words};
 use crate::sequence::{
     Boxes, Reader, SequenceMovie, SequenceSamples, SequenceTrack, full, optional, required,
     table_optional,
 };
 use std::{io, iter::Peekable};
+
+mod sync;
 
 // Bound the current moof even when a very long target duration was requested.
 // With one traf per packet in the worst case the signed trun offsets still fit.
@@ -21,6 +24,13 @@ impl SequenceMuxer {
         let file = self.finish()?;
         SequenceMovie::parse(&file)?.to_fragmented(duration)
     }
+
+    /// Finish and split at verified common visual restart points.
+    /// See [SequenceMovie::to_sync_fragmented].
+    pub fn finish_sync_fragmented(self, duration: u64) -> Result<Vec<u8>> {
+        let file = self.finish()?;
+        SequenceMovie::parse(&file)?.to_sync_fragmented(duration)
+    }
 }
 
 impl SequenceMovie<'_> {
@@ -30,11 +40,31 @@ impl SequenceMovie<'_> {
     /// Description changes start a fresh traf. Large fragments can split
     /// earlier, at 65,536 packets or 1 GiB of media. Preserves canonical
     /// still covers, edits, references, compositions and audio roll groups.
+    /// Sample dependency bytes are preserved in the fragment sample flags.
+    /// Auxiliary packets are repacked into one span per stream per traf.
     /// Audio entries must satisfy [Self::audio_descriptions]. External data
-    /// and offset-based sample annotations are unsupported.
+    /// is unsupported.
     pub fn to_fragmented(&self, duration: u64) -> Result<Vec<u8>> {
+        self.collect_fragments(duration, false)
+    }
+
+    /// Like [Self::to_fragmented], waiting at least `duration` movie ticks
+    /// between cuts. All active visual tracks, including Alpha and depth,
+    /// must share a declared, independently decodable start at the same
+    /// decode time. This checks packet headers and presentation order, not
+    /// full decoder validity. A cut never splits off leading pictures.
+    ///
+    /// Requires a visual track. Missing common points merge windows. An
+    /// unsafe first sample or description switch, or a window exceeding
+    /// the packet or byte budget, fails instead of making a dependent cut.
+    /// Audio and metadata follow decode time and may still need preroll.
+    pub fn to_sync_fragmented(&self, duration: u64) -> Result<Vec<u8>> {
+        self.collect_fragments(duration, true)
+    }
+
+    fn collect_fragments(&self, duration: u64, sync: bool) -> Result<Vec<u8>> {
         let mut output = Vec::new();
-        let mut fragments = Fragments::new(self, duration)?;
+        let mut fragments = Fragments::new(self, duration, sync)?;
         loop {
             output
                 .try_reserve(fragments.header.0.len() + fragments.bytes)
@@ -52,9 +82,24 @@ impl SequenceMovie<'_> {
     /// Payloads are borrowed from the input. The caller handles flushing and
     /// must discard partial output after an error. Container errors have kind
     /// [io::ErrorKind::InvalidData] and preserve the underlying item error.
-    pub fn write_fragmented(&self, duration: u64, mut out: impl io::Write) -> io::Result<()> {
+    pub fn write_fragmented(&self, duration: u64, out: impl io::Write) -> io::Result<()> {
+        self.write_fragments(duration, false, out)
+    }
+
+    /// Write [Self::to_sync_fragmented] to a non-seekable destination.
+    /// As with [Self::write_fragmented], discard partial output on error.
+    pub fn write_sync_fragmented(&self, duration: u64, out: impl io::Write) -> io::Result<()> {
+        self.write_fragments(duration, true, out)
+    }
+
+    fn write_fragments(
+        &self,
+        duration: u64,
+        sync: bool,
+        mut out: impl io::Write,
+    ) -> io::Result<()> {
         let invalid = |e| io::Error::new(io::ErrorKind::InvalidData, e);
-        let mut fragments = Fragments::new(self, duration).map_err(invalid)?;
+        let mut fragments = Fragments::new(self, duration, sync).map_err(invalid)?;
         loop {
             for part in fragments.parts() {
                 out.write_all(part)?;
@@ -97,16 +142,41 @@ impl<'a> Runs<'a> {
     }
 }
 
+// A dependency byte maps directly to bits 27..20 of trun.sample_flags.
+// Three is reserved in all fields except the top two bits (is_leading).
+fn dependencies<'a>(t: &SequenceTrack<'a>, count: usize) -> Result<&'a [u8]> {
+    let Some(table) = table_optional(t.table, b"sdtp")? else {
+        return Ok(&[]);
+    };
+    let data = full(table)?.0;
+    if data.len() != count
+        || data
+            .iter()
+            .any(|v| v & 0x30 == 0x30 || v & 12 == 12 || v & 3 == 3)
+    {
+        return Err(Error::Invalid("sample dependency table"));
+    }
+    Ok(data)
+}
+
 struct Track<'a> {
     id: u32,
+    timescale: u32,
     units: u128,
     samples: Peekable<SequenceSamples<'a>>,
+    dependencies: std::slice::Iter<'a, u8>,
     composition: Option<(u8, Runs<'a>)>,
     recovery: Option<([u8; 4], Runs<'a>)>,
+    aux: FragmentAux<'a>,
 }
 
 impl<'a> Track<'a> {
-    fn new(movie: &SequenceMovie<'a>, t: &SequenceTrack<'a>, duration: u64) -> Result<Self> {
+    fn new(
+        movie: &SequenceMovie<'a>,
+        t: &SequenceTrack<'a>,
+        duration: u64,
+        samples: SequenceSamples<'a>,
+    ) -> Result<Self> {
         if t.descriptions()
             .iter()
             .any(|e| matches!(&e.kind, b"enca" | b"encv"))
@@ -116,7 +186,6 @@ impl<'a> Track<'a> {
         if &t.handler == b"soun" {
             movie.audio_descriptions(t.id)?;
         }
-        let samples = movie.sample_iter(t.id)?;
         let composition = if let Some(bytes) = table_optional(t.table, b"ctts")? {
             // Already validated by the physical sample index.
             let mut data = Reader(bytes);
@@ -143,10 +212,13 @@ impl<'a> Track<'a> {
         };
         Ok(Self {
             id: t.id,
+            timescale: t.timescale,
             units: u128::from(duration) * u128::from(t.timescale),
+            dependencies: dependencies(t, samples.len())?.iter(),
             samples: samples.peekable(),
             composition,
             recovery,
+            aux: FragmentAux::new(movie, t)?,
         })
     }
 
@@ -156,12 +228,33 @@ impl<'a> Track<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Window {
+    Bucket(u128),
+    Sync { end: Option<u64>, timescale: u32 },
+}
+
+impl Window {
+    fn contains(self, track: &mut Track<'_>, scale: u32) -> bool {
+        match self {
+            Self::Bucket(bucket) => track.bucket(scale) == Some(bucket),
+            Self::Sync { end, timescale } => track.samples.peek().is_some_and(|s| {
+                end.is_none_or(|dts| {
+                    u128::from(s.dts) * u128::from(timescale)
+                        < u128::from(dts) * u128::from(track.timescale)
+                })
+            }),
+        }
+    }
+}
+
 struct Fragments<'a> {
     header: Writer,
     payload_at: usize,
     packets: Vec<&'a [u8]>,
     bytes: usize,
     tracks: Vec<Track<'a>>,
+    sync: Option<sync::Plan>,
     scale: u32,
     number: usize,
     max_fragments: usize,
@@ -170,17 +263,26 @@ struct Fragments<'a> {
 }
 
 impl<'a> Fragments<'a> {
-    fn new(movie: &SequenceMovie<'a>, duration: u64) -> Result<Self> {
+    fn new(movie: &SequenceMovie<'a>, duration: u64, sync: bool) -> Result<Self> {
         if duration == 0 {
             return Err(Error::Invalid("fragment duration"));
         }
         let mut header = Writer(Vec::new());
         let cover = init(movie, &mut header)?;
+        let samples = movie
+            .tracks()
+            .iter()
+            .map(|t| movie.sample_iter(t.id))
+            .collect::<Result<Vec<_>>>()?;
+        let sync = sync
+            .then(|| sync::plan(movie, &samples, duration))
+            .transpose()?;
         let mut tracks = Vec::new();
-        for t in movie.tracks() {
-            tracks.push(Track::new(movie, t, duration)?);
+        for (t, iter) in movie.tracks().iter().zip(samples) {
+            tracks.push(Track::new(movie, t, duration, iter)?);
         }
         Ok(Self {
+            sync,
             payload_at: cover.map_or(header.0.len(), |(at, _)| at),
             header,
             tracks,
@@ -212,6 +314,13 @@ impl<'a> Fragments<'a> {
         else {
             return Ok(false);
         };
+        let window = match &self.sync {
+            Some(plan) => Window::Sync {
+                end: plan.cuts.get(self.number).copied(),
+                timescale: plan.timescale,
+            },
+            None => Window::Bucket(bucket),
+        };
         if self.number >= self.max_fragments {
             return Err(Error::Limit);
         }
@@ -219,6 +328,7 @@ impl<'a> Fragments<'a> {
         self.packets.clear();
         self.patches.clear();
         self.bytes = 0;
+        let mut records = 0;
         let w = &mut self.header;
         w.0.clear();
         let moof = w.start(b"moof");
@@ -226,11 +336,11 @@ impl<'a> Fragments<'a> {
         words(w, &[0, self.number as u32]);
         w.end(mfhd);
         for t in &mut self.tracks {
-            while t.bucket(self.scale) == Some(bucket)
-                && self.packets.len() < MAX_RECORDS
+            while window.contains(t, self.scale)
+                && records < MAX_RECORDS
                 && t.samples
                     .peek()
-                    .is_some_and(|s| s.bytes.len() <= MAX_PAYLOAD - self.bytes)
+                    .is_some_and(|s| s.bytes.len() + t.aux.next_bytes() <= MAX_PAYLOAD - self.bytes)
             {
                 self.runs += 1;
                 if self.runs > MAX_SAMPLES {
@@ -255,24 +365,36 @@ impl<'a> Fragments<'a> {
                 words(w, &[0x701 | timing, 0, 0]);
                 self.patches.push((trun + 16, self.bytes));
                 let before = self.packets.len();
-                while t.bucket(self.scale) == Some(bucket) && self.packets.len() < MAX_RECORDS {
+                while window.contains(t, self.scale) && records < MAX_RECORDS {
                     let Some(s) = t.samples.next_if(|s| {
                         s.description_index == first.description_index
-                            && s.bytes.len() <= MAX_PAYLOAD - self.bytes
+                            && s.bytes.len() + t.aux.next_bytes() <= MAX_PAYLOAD - self.bytes
                     }) else {
                         break;
                     };
-                    let flags = if s.is_sync { 0x0200_0000 } else { 0x0101_0000 };
+                    let dependency = t.dependencies.next().copied().unwrap_or(if s.is_sync {
+                        0x20
+                    } else {
+                        0x10
+                    });
+                    let flags = (u32::from(dependency) << 20) | (u32::from(!s.is_sync) << 16);
                     words(w, &[s.decode_duration, s.bytes.len() as u32, flags]);
                     if let Some((_, offsets)) = &mut t.composition {
                         w.u32(offsets.take(1)?.1);
                     }
                     self.packets.push(s.bytes);
-                    self.bytes += s.bytes.len();
+                    records += 1;
+                    self.bytes += s.bytes.len() + t.aux.advance();
                 }
                 let mut count = self.packets.len() - before;
                 w.patch(trun + 12, count);
                 w.end(trun);
+                self.runs +=
+                    t.aux
+                        .emit(count, w, &mut self.packets, &mut self.patches, self.bytes)?;
+                if self.runs > MAX_SAMPLES {
+                    return Err(Error::Limit);
+                }
                 if let Some((kind, runs)) = &mut t.recovery {
                     let map = w.start(b"sbgp");
                     w.u32(0);
@@ -294,6 +416,10 @@ impl<'a> Fragments<'a> {
                     w.end(map);
                 }
                 w.end(traf);
+            }
+            if self.sync.is_some() && window.contains(t, self.scale) {
+                // Never turn a budget split into an unverified restart.
+                return Err(Error::Limit);
             }
         }
         w.end(moof);
@@ -412,7 +538,7 @@ fn init<'a>(movie: &SequenceMovie<'a>, w: &mut Writer) -> Result<Option<(usize, 
         return Err(Error::Limit);
     }
     let moov = w.start(b"moov");
-    init_children(w, movie_data, &[b"trak", b"mdia", b"minf", b"stbl"])?;
+    init_children(file, w, movie_data, &[b"trak", b"mdia", b"minf", b"stbl"])?;
     let mvex = w.start(b"mvex");
     for t in movie.tracks() {
         let trex = w.start(b"trex");
@@ -426,14 +552,14 @@ fn init<'a>(movie: &SequenceMovie<'a>, w: &mut Writer) -> Result<Option<(usize, 
 
 // The path has a fixed depth. Exclude stale offsets and per-sample tables
 // even when nested alongside an otherwise valid sample description.
-fn init_children(w: &mut Writer, bytes: &[u8], path: &[&[u8; 4]]) -> Result<()> {
+fn init_children(file: &[u8], w: &mut Writer, bytes: &[u8], path: &[&[u8; 4]]) -> Result<()> {
     let Some((&target, rest)) = path.split_first() else {
         for entry in Boxes::new(bytes) {
             let b = entry?;
             match &b.kind {
                 b"stsd" | b"sgpd" => w.leaf(&b.kind, b.payload),
                 b"stts" | b"stsc" | b"stsz" | b"stco" | b"co64" | b"stss" | b"ctts" | b"cslg"
-                | b"sbgp" | b"free" => {}
+                | b"sbgp" | b"sdtp" | b"saiz" | b"saio" | b"free" => {}
                 _ => return Err(Error::Unsupported("fragment sample table extension")),
             }
         }
@@ -447,13 +573,23 @@ fn init_children(w: &mut Writer, bytes: &[u8], path: &[&[u8; 4]]) -> Result<()> 
         let b = entry?;
         if &b.kind == target {
             let start = w.start(&b.kind);
-            init_children(w, b.payload, rest)?;
+            init_children(file, w, b.payload, rest)?;
             w.end(start);
         } else {
             match &b.kind {
                 b"mvhd" | b"tkhd" | b"edts" | b"mdhd" | b"hdlr" | b"tref" | b"vmhd" | b"smhd"
                 | b"nmhd" | b"dinf" | b"udta" | b"iods" | b"tapt" => {
                     w.leaf(&b.kind, b.payload);
+                }
+                b"meta" if target == b"mdia" => {
+                    // Even a track-level GIMI ID can point into the old mdat.
+                    // Repack local items into idat before removing that mdat.
+                    use crate::item::annotations::{repack_track, track_id};
+                    let id = track_id(file, b.payload)?;
+                    repack_track(file, b.payload, id.as_deref(), w)?;
+                    if w.0.len() > MAX_PACKET {
+                        return Err(Error::Limit);
+                    }
                 }
                 b"free" => {}
                 _ => return Err(Error::Unsupported("fragment movie extension")),

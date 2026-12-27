@@ -77,7 +77,7 @@ impl HeicTrack<'_> {
     }
 }
 
-trait PlayerEntry<'a> {
+pub(super) trait PlayerEntry<'a> {
     fn config(&self) -> SequenceConfig<'a>;
     fn restart(&self, bytes: &[u8]) -> bool;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Dump the Rust physical index for comparison with ffprobe on the same file.
+mod stream;
 use heif_core::{Boxes, SequenceMovie};
 use std::{env, fs};
 
@@ -7,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = fs::read(env::args_os().nth(1).ok_or("missing path")?)?;
     let movie = SequenceMovie::parse(&bytes)?;
     assert!(movie.is_fragmented());
+    stream::verify(&bytes)?;
     let [video, audio] = movie.tracks() else {
         return Err("expected video and AAC".into());
     };
@@ -15,10 +17,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(movie.audio_descriptions(audio.id)?[0].kind, *b"mp4a");
     let visual = movie.visual_track(video.id)?;
     assert_eq!(visual.frame_count(), movie.sample_iter(video.id)?.len());
-    assert_eq!(
-        movie.audio_windows(audio.id)?.len(),
-        movie.sample_iter(audio.id)?.len()
-    );
+    let windows = movie.audio_windows(audio.id)?;
+    let physical = movie.sample_iter(audio.id)?.len();
+    if env::args().nth(2).as_deref() == Some("priming") {
+        assert_eq!(windows[0].sample_index, 1);
+        assert_eq!(windows.len(), physical - 1);
+        assert_eq!(windows.iter().map(|w| w.duration).sum::<u32>(), 96_000);
+        assert_eq!(windows.last().unwrap().duration, 768);
+    } else {
+        assert_eq!(windows.len(), physical);
+    }
     let moofs = Boxes::new(&bytes)
         .map(Result::unwrap)
         .filter(|b| &b.kind == b"moof")

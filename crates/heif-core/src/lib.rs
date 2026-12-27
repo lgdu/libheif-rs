@@ -69,13 +69,13 @@ pub use pair::{
 pub use sequence::{
     AudioDescription, AudioSample, AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry,
     AvcTrack, AvifTrack, CttsVersion, DecoderRun, DepthCalibrationSample, DepthCalibrationTimeline,
-    HeicTrack, HevcEntry, Jpeg2000Entry, Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample,
-    MixedTrack, PlayerExport, PlayerExportOptions, SampleMetadata, SequenceConfig,
-    SequenceDecodingOptions, SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry,
-    SequenceFrameTiming, SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceSample, SequenceSamples, SequenceTrack, SequenceTrackKind,
-    SequenceWriter, TIMED_DEPTH_CALIBRATION_URI, TrackMetadata, VisualEntry, VisualHandler,
-    VisualTrack, VvcTrack,
+    FragmentPacket, FragmentReader, FragmentStatus, HeicTrack, HevcEntry, Jpeg2000Entry,
+    Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack, PlayerExport,
+    PlayerExportOptions, SampleMetadata, SequenceConfig, SequenceDecodingOptions,
+    SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
+    SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample,
+    SequenceSamples, SequenceTrack, SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI,
+    TrackMetadata, VisualEntry, VisualHandler, VisualTrack, VvcTrack,
 };
 pub use sequence::{
     SequenceCodec, SequenceDecodeBudget, SequenceFrameTiming as AvifFrameTiming,

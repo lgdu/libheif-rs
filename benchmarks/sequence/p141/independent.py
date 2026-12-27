@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Check sync-aligned Rust fragments in separate FFmpeg decoder processes.
+
+Run python3 benchmarks/sequence/p141/independent.py with FFmpeg, ffprobe,
+libx265, libaom and the Rust toolchain. Inputs are generated in a tempdir.
+"""
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from reverse import ROOT, run
+
+FIELDS = ("ffmpeg codec gop target_ms source_keys b_frames moofs starts "
+          "matching_packet_pts_dts_sync complete_frames independent_frames "
+          "matching_interior_seeks")
+FFMPEG = ("ffmpeg", "-v", "error", "-xerror", "-nostdin")
+FRAMES = 30
+FPS = 12
+FRAME_BYTES = 128 * 96 * 3 // 2
+TARGET_MS = 250
+X265 = ("-c:v", "libx265", "-tag:v", "hvc1", "-preset", "superfast", "-x265-params")
+PARAMS = ("pools=none:frame-threads=1:bframes=3:b-adapt=0:scenecut=0:"
+          "keyint=8:min-keyint=8:log-level=error:open-gop=")
+CASES = [
+    ("hevc", "closed", (*X265, PARAMS + "0")),
+    ("hevc", "open", (*X265, PARAMS + "1")),
+    ("av1", "variable", ("-c:v", "libaom-av1", "-cpu-used", "8", "-threads", "1",
+                         "-g", "99", "-force_key_frames", "expr:eq(n,0)+eq(n,5)+eq(n,14)+eq(n,21)")),
+]
+
+
+def build(work):
+    target = os.environ.get("CARGO_TARGET_DIR", work / "build")
+    lines = run(ROOT, "cargo", "build", "--locked", "--offline", "-p", "heif-core",
+                "--target-dir", target, "--message-format=json-render-diagnostics",
+                CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
+    lib, = [Path(path) for record in map(json.loads, lines.splitlines())
+            if record["reason"] == "compiler-artifact" and record["target"]["name"] == "heif_core"
+            for path in record["filenames"] if path.endswith(".rlib")]
+    program = work / "independent-probe"
+    run(ROOT, "rustc", "--edition=2024", Path(__file__).resolve().with_suffix(".rs"),
+        "-L", f"dependency={lib.parent}", "--extern", f"heif_core={lib}", "-o", program)
+    return program
+
+
+def packets(folder, name):
+    rows = json.loads(run(folder, "ffprobe", "-v", "error", "-of", "json", "-show_entries",
+                          "packet=pts,dts,flags", name))["packets"]
+    return [(p["pts"], p["dts"], "K" in p["flags"]) for p in rows]
+
+
+def decode(folder, name, seek=None):
+    before, after = (), ()
+    if seek is not None:
+        before = ("-ss", f"{seek / FPS:.9f}")
+        after = ("-frames:v", "1")
+    return run(folder, *FFMPEG, "-threads", "1", *before, "-i", name, *after,
+               "-fps_mode", "passthrough", "-c:v", "rawvideo", "-threads:v", "1",
+               "-pix_fmt", "yuv420p", "-f", "rawvideo", "-")
+
+
+def exercise(folder, program, version, codec, gop, options):
+    run(folder, *FFMPEG, "-f", "lavfi", "-i", f"testsrc2=size=128x96:rate={FPS}",
+        "-frames:v", str(FRAMES), *options, "source.mp4")
+    src = packets(folder, "source.mp4")
+    keys = [i for i, (_, _, key) in enumerate(src) if key]
+    frames = run(folder, "ffprobe", "-v", "error", "-of", "csv=p=0",
+                 "-show_entries", "frame=pict_type", "source.mp4").splitlines()
+    frames = [line[:1] for line in frames if line[:1] in (b"I", b"P", b"B")]
+    if len(frames) != FRAMES:
+        raise ValueError(f"{gop}: missing picture types")
+    b_frames = frames.count(b"B")
+    original = decode(folder, "source.mp4")
+    if len(original) != FRAMES * FRAME_BYTES or len(src) != FRAMES or len(keys) < 3:
+        raise ValueError(f"{gop}: expected {FRAMES} frames and multiple key frames")
+    if codec == "hevc" and not b_frames:
+        raise ValueError(f"{gop}: no B frames")
+    cuts = list(map(int, run(folder, program, str(TARGET_MS)).splitlines()))
+    if gop == "open":
+        # The later sync flags describe CRAs with leading pictures.
+        expected = [0]
+    else:
+        expected = [0]
+        for frame in keys[1:]:
+            if (frame - expected[-1]) * 1000 >= TARGET_MS * FPS:
+                expected.append(frame)
+        if gop == "variable" and len({b - a for a, b in zip(expected, expected[1:])}) < 2:
+            raise ValueError("missing variable GOP intervals")
+    if cuts != expected:
+        raise ValueError(f"{gop}: unexpected cuts {cuts} != {expected}")
+    if packets(folder, "complete.mp4") != src or decode(folder, "complete.mp4") != original:
+        raise ValueError(f"{gop}: whole movie differs")
+    seeks = 0
+    for i, (start, end) in enumerate(zip(cuts, cuts[1:] + [FRAMES])):
+        unit = f"unit-{i}.mp4"
+        # A fresh demuxer sees no preceding mdat or decoder state. Compare
+        # the original packet clocks as well as every decoded Y, U and V byte.
+        if packets(folder, unit) != src[start:end]:
+            raise ValueError(f"{gop}: unit {i} packet timestamps or sync differ")
+        if decode(folder, unit) != original[start * FRAME_BYTES:end * FRAME_BYTES]:
+            raise ValueError(f"{gop}: unit {i} pixels differ")
+        if end - start > 1:
+            # Seeking into a fragment must decode the necessary preroll.
+            target = next((j for j in range(start + 1, end) if frames[j] != b"I"), None)
+            if target is None:
+                raise ValueError(f"{gop}: no inter picture in unit {i}")
+            frame = decode(folder, "complete.mp4", target)
+            if frame != original[target * FRAME_BYTES:(target + 1) * FRAME_BYTES]:
+                raise ValueError(f"{gop}: seek to frame {target} differs")
+            seeks += 1
+    return [version, codec, gop, TARGET_MS, len(keys), b_frames, len(cuts),
+            " ".join(map(str, cuts)), len(src), FRAMES, FRAMES, seeks]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work", type=Path, default=ROOT / "target/p141c")
+    parser.add_argument("--check", type=Path, help="compare the resulting CSV with this file")
+    args = parser.parse_args()
+    work = args.work.resolve() / "independent"
+    work.mkdir(parents=True, exist_ok=True)
+    program = build(work)
+    version = run(work, "ffmpeg", "-version").decode().split()[2]
+    rows = []
+    for case in CASES:
+        with TemporaryDirectory(dir=work) as tmp:
+            rows.append(exercise(Path(tmp), program, version, *case))
+    output = work.parent / "independent.csv"
+    with output.open("w", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(FIELDS.split())
+        writer.writerows(rows)
+    if args.check and output.read_bytes() != args.check.read_bytes():
+        raise ValueError(f"results differ from {args.check}")
+    print(f"{output}: {sum(row[-2] for row in rows)} matching independent frames")
+
+
+if __name__ == "__main__":
+    main()

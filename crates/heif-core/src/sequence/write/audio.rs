@@ -4,8 +4,8 @@
 //! on the original media clock, independent of the visual playback loop.
 use super::{Error, MAX_PACKET, Result, SequenceEditList, SequenceMuxer, Writer, mux};
 use crate::sequence::{
-    Boxes, Reader, SequenceEdit, SequenceMovie, SequenceSample, SequenceSamples, SequenceTrack,
-    edits, full, optional, table_optional, table_required,
+    Boxes, SequenceEdit, SequenceMovie, SequenceSample, SequenceSamples, SequenceTrack, edits,
+    full, optional, table_required,
 };
 
 mod description;
@@ -50,6 +50,8 @@ impl SequenceMovie<'_> {
     /// Read a non-repeating, normal-rate audio edit list. Durations use the
     /// movie clock, offsets use the original audio clock. An empty list means
     /// the whole track. A first offset can include both priming and a trim.
+    /// An open fragment edit is rounded up once to movie ticks. Use
+    /// [Self::audio_windows] for the exact end on the media clock.
     pub fn audio_edits(&self, id: u32) -> Result<Vec<SequenceEdit>> {
         let t = self.track(id).ok_or(Error::Missing("audio track"))?;
         if self.timescale == 0 || &t.handler != b"soun" {
@@ -64,9 +66,13 @@ impl SequenceMovie<'_> {
             }
             return Ok(Vec::new());
         };
-        let (list, total, repeat, open) = edits::read_list(edts, 0, t.duration, t.fragment_end)?;
-        if open && list.len() == 1 {
-            return Ok(Vec::new());
+        let (list, total, repeat, open) =
+            edits::read_list(edts, 0, t, t.open_edit.then_some(self.timescale))?;
+        if open {
+            if list.len() == 1 && list[0].media_time == Some(0) {
+                return Ok(Vec::new());
+            }
+            return Ok(list);
         }
         if repeat != 0 {
             return Err(Error::Unsupported("audio edit loop"));
@@ -83,6 +89,20 @@ impl SequenceMovie<'_> {
     pub(crate) fn audio_program(&self, id: u32) -> Result<(Vec<SequenceEdit>, u32)> {
         let mut list = self.audio_edits(id)?;
         let t = self.track(id).ok_or(Error::Missing("audio track"))?;
+        if let (true, Some((last, gaps))) = (t.open_edit, list.split_last_mut()) {
+            // Keep the final interval sample-exact even if it does not
+            // contain an integral number of movie ticks.
+            let mut clock = t.timescale;
+            for gap in gaps.iter() {
+                edits::include(&mut clock, gap.duration, u64::from(self.timescale))?;
+            }
+            for gap in gaps {
+                gap.duration = rescale(gap.duration, self.timescale, clock)?;
+            }
+            let start = last.media_time.ok_or(Error::Invalid("audio edit range"))?;
+            last.duration = rescale(t.duration - start, t.timescale, clock)?;
+            return Ok((list, clock));
+        }
         if rounded_end(t, self.timescale, &list) {
             list[0].duration = t.duration - list[0].media_time.unwrap();
             return Ok((list, t.timescale));
@@ -112,59 +132,10 @@ fn rounded_end(t: &SequenceTrack<'_>, movie: u32, list: &[SequenceEdit]) -> bool
         && u128::from(*duration) == (ticks + hz / 2) / hz
 }
 
-// The physical access units stay in place, so roll recovery distances and
-// sample-group runs can be preserved verbatim after validating their indices.
-struct Recovery<'a> {
-    descriptions: &'a [u8],
-    runs: &'a [u8],
-}
+use super::annotations::Recovery;
 
 pub(super) fn validate_recovery(t: &SequenceTrack<'_>, count: usize) -> Result<()> {
-    recovery(t, count).map(drop)
-}
-
-fn recovery<'a>(t: &SequenceTrack<'a>, count: usize) -> Result<Option<Recovery<'a>>> {
-    let desc = table_optional(t.table, b"sgpd")?;
-    let map = table_optional(t.table, b"sbgp")?;
-    match (desc, map) {
-        (None, None) => Ok(None),
-        (Some(desc), Some(map)) => {
-            let mut d = Reader(desc);
-            let (version, _) = d.full(1, 0)?;
-            let kind = d.fourcc()?;
-            if !matches!(&kind, b"roll" | b"prol") || (version == 1 && d.uint(4)? != 2) {
-                return Err(Error::Unsupported("audio sample group"));
-            }
-            let n = d.uint(4)?;
-            if n == 0 || n > super::MAX_SAMPLES || d.0.len() != n * 2 {
-                return Err(Error::Invalid("audio recovery descriptions"));
-            }
-            let mut m = full(map)?;
-            if m.fourcc()? != kind {
-                return Err(Error::Invalid("audio recovery type"));
-            }
-            let runs = m.uint(4)?;
-            if runs > count || m.0.len() != runs * 8 {
-                return Err(Error::Invalid("audio recovery runs"));
-            }
-            let mut left = count;
-            for _ in 0..runs {
-                let len = m.uint(4)?;
-                if len == 0 || len > left || m.uint(4)? > n {
-                    return Err(Error::Invalid("audio recovery index"));
-                }
-                left -= len;
-            }
-            if left != 0 {
-                return Err(Error::Invalid("audio recovery coverage"));
-            }
-            Ok(Some(Recovery {
-                descriptions: desc,
-                runs: map,
-            }))
-        }
-        _ => Err(Error::Unsupported("incomplete audio recovery group")),
-    }
+    crate::sequence::annotations::RecoveryGroup::flat(t.table, count).map(drop)
 }
 
 /// One audio access unit in decode order. The duration is in media ticks,
@@ -261,7 +232,7 @@ impl<'a> AudioPlan<'a> {
         let stsd = table_required(t.table, b"stsd")?;
         let descriptions = movie.audio_descriptions(id)?;
         let samples = movie.sample_iter(id)?;
-        let groups = recovery(t, samples.len())?;
+        let groups = Recovery::copy(t, samples.len(), movie.is_fragmented())?;
         let samples = Packets::Source(Box::new(samples));
         let (bytes, _, layout) = validate_packets(&samples, &descriptions, t.timescale)?;
         let (mut list, clock) = movie.audio_program(id)?;
@@ -384,8 +355,8 @@ impl<'a> AudioPlan<'a> {
         data.0.try_reserve(self.bytes).map_err(|_| Error::Limit)?;
         let stco = self.layout.write(&mut media, data, &self.samples);
         if let Some(groups) = self.groups {
-            media.leaf(b"sgpd", groups.descriptions);
-            media.leaf(b"sbgp", groups.runs);
+            media.leaf(b"sgpd", &groups.descriptions);
+            media.leaf(b"sbgp", &groups.runs);
         }
         for end in close {
             media.end(end);

@@ -7,6 +7,7 @@ use super::{
 
 mod fragments;
 pub(super) use fragments::FragmentSamples;
+pub use fragments::{FragmentPacket, FragmentReader, FragmentStatus};
 use std::sync::Arc;
 
 pub(super) const MAX_TRACKS: usize = 32;
@@ -44,12 +45,21 @@ pub struct SequenceTrack<'a> {
     references: Vec<SequenceReference>,
     entries: Vec<SequenceEntry<'a>>,
     runs: Arc<Vec<fragments::Run<'a>>>,
+    pub(super) side: Vec<super::annotations::Section<'a>>,
     prefix_media: Option<usize>,
-    pub(super) fragment_end: Option<u64>,
+    // A zero-duration final elst entry resolved against the complete set of runs.
+    pub(super) open_edit: bool,
     offsets: bool,
 }
 
 impl<'a> SequenceTrack<'a> {
+    pub(super) fn movie_ticks(&self, duration: u64, movie_scale: u32) -> Result<u64> {
+        (u128::from(duration) * u128::from(movie_scale))
+            .div_ceil(u128::from(self.timescale))
+            .try_into()
+            .map_err(|_| Error::Limit)
+    }
+
     pub(super) fn forward(&self, file: &'a [u8]) -> Option<FragmentSamples<'a>> {
         FragmentSamples::new(self, file)
     }
@@ -298,7 +308,32 @@ impl<'a> SequenceMovie<'a> {
         if extension.is_some() != fragmented {
             return Err(Error::Unsupported("incomplete fragmented sequence"));
         }
-        let (timescale, mut duration) = clock(required(moov, b"mvhd")?, true, fragmented)?;
+        let mut movie = Self::initial(file, moov, fragmented, limits)?;
+        if let Some(mvex) = extension {
+            movie.duration = fragments::read(
+                file,
+                &media,
+                mvex,
+                &mut movie.tracks,
+                movie.timescale,
+                movie.duration,
+                limits,
+            )?;
+        }
+        if movie.tracks.iter().map(|t| t.track_duration).max() != Some(movie.duration) {
+            return Err(Error::Invalid("movie duration"));
+        }
+        movie.media = media;
+        Ok(movie)
+    }
+
+    fn initial(
+        file: &'a [u8],
+        moov: &'a [u8],
+        fragmented: bool,
+        limits: SequenceLimits,
+    ) -> Result<Self> {
+        let (timescale, duration) = clock(required(moov, b"mvhd")?, true, fragmented)?;
         let mut tracks = Vec::new();
         let mut total = 0;
         for b in Boxes::new(moov) {
@@ -318,21 +353,15 @@ impl<'a> SequenceMovie<'a> {
             }
             tracks.push(t);
         }
-        if let Some(mvex) = extension {
-            duration =
-                fragments::read(file, &media, mvex, &mut tracks, timescale, duration, limits)?;
-        }
-        if tracks.iter().map(|t| t.track_duration).max() != Some(duration) {
-            return Err(Error::Invalid("movie duration"));
-        }
         Ok(Self {
             timescale,
             duration,
             file,
-            media,
+            media: Vec::new(),
             tracks,
         })
     }
+
     /// True when media is indexed by validated movie fragment runs.
     pub fn is_fragmented(&self) -> bool {
         self.tracks.iter().any(|t| !t.runs.is_empty())
@@ -734,8 +763,9 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
         references,
         entries,
         runs: Arc::default(),
+        side: Vec::new(),
         prefix_media: None,
-        fragment_end: None,
+        open_edit: false,
         offsets: false,
     })
 }

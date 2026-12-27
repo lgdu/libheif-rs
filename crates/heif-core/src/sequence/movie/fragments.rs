@@ -155,6 +155,11 @@ impl std::iter::FusedIterator for FragmentSamples<'_> {}
 
 #[derive(Default)]
 struct State {
+    id: u32,
+    handler: [u8; 4],
+    timescale: u32,
+    duration: u64,
+    kinds: Vec<[u8; 4]>,
     defaults: Option<Defaults>,
     count: usize,
     // The decode clock includes HEVC non-output samples. The media clock
@@ -163,6 +168,15 @@ struct State {
     visible: u64,
     origin: Option<i64>,
     prefix_duration: bool,
+}
+
+// Separate borrowed run tables from owned clocks and descriptions. A reader
+// can discard a fragment's tables without parsing moov again on every moof.
+#[derive(Default)]
+struct Tables<'a> {
+    runs: Vec<Run<'a>>,
+    side: Vec<super::super::annotations::Section<'a>>,
+    offsets: bool,
 }
 
 struct Budget<'a> {
@@ -181,9 +195,14 @@ impl Budget<'_> {
         {
             return Err(Error::Limit);
         }
-        self.bytes += count as u64 * size_of::<SequenceSample>() as u64
-            + size_of::<Run>() as u64
-            + size_of::<Range<usize>>() as u64;
+        self.reserve(
+            count * size_of::<SequenceSample>() + size_of::<Run>() + size_of::<Range<usize>>(),
+        )
+    }
+
+    fn reserve(&mut self, size: usize) -> Result<()> {
+        let limits = self.limits;
+        self.bytes = self.bytes.checked_add(size as u64).ok_or(Error::Limit)?;
         if limits.max_index_bytes != 0 && self.bytes > limits.max_index_bytes {
             return Err(Error::Limit);
         }
@@ -196,7 +215,7 @@ impl Budget<'_> {
 // stts without allocating one record per sample during enumeration.
 fn init(t: &SequenceTrack<'_>) -> Result<State> {
     t.local()?;
-    for kind in [b"cslg", b"saio", b"saiz", b"senc"] {
+    for kind in [b"cslg", b"senc"] {
         if table_optional(t.table, kind)?.is_some() {
             return Err(Error::Unsupported("fragment sample side data"));
         }
@@ -211,6 +230,7 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
         // FFmpeg can set mdhd to the end of the last composition
         // interval, including a positive initial offset for B pictures.
         let mut end = i64::MIN;
+        let mut origin = i64::MAX;
         let mut composition = table_optional(t.table, b"ctts")?.map(Reader);
         let mut signed = false;
         if let Some(c) = &mut composition {
@@ -249,6 +269,7 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
                     }
                 }
                 let consume = n.min(left);
+                origin = origin.min(decode as i64 + offset);
                 decode += consume as u64 * duration as u64;
                 end = end.max(decode as i64 + offset);
                 n -= consume;
@@ -262,6 +283,7 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
             count,
             decode,
             visible: decode,
+            origin: Some(origin),
             prefix_duration: t.duration == decode || u64::try_from(end) == Ok(t.duration),
             ..Default::default()
         });
@@ -297,30 +319,33 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
     Ok(State::default())
 }
 
-pub(super) fn read<'a>(
-    file: &'a [u8],
-    media: &[Range<usize>],
+mod stream;
+pub use stream::{FragmentPacket, FragmentReader, FragmentStatus};
+
+fn initialize(
+    tracks: &[SequenceTrack<'_>],
     mvex: &[u8],
-    tracks: &mut [SequenceTrack<'a>],
-    scale: u32,
-    movie_duration: u64,
     limits: SequenceLimits,
-) -> Result<u64> {
+) -> Result<(Vec<State>, u64, Option<u64>)> {
     let mut states = Vec::with_capacity(tracks.len());
     let mut bytes = 0;
     for track in tracks.iter() {
         limits.check(track.table, &mut bytes)?;
-        states.push(init(track)?);
+        let mut state = init(track)?;
+        state.id = track.id;
+        state.handler = track.handler;
+        state.duration = track.duration;
+        state.timescale = track.timescale;
+        state.kinds = track.descriptions().iter().map(|e| e.kind).collect();
+        states.push(state);
     }
-    let hybrid = states.iter().any(|s| s.count != 0);
-    let prefix_length = tracks.iter().map(|t| t.track_duration).max();
     let mut declared = None;
     for b in Boxes::new(mvex) {
         let b = b?;
         match &b.kind {
             b"trex" => {
                 let mut r = full(b.payload)?;
-                let i = track_index(tracks, r.uint(4)? as u32)?;
+                let i = track_index(&states, r.uint(4)? as u32)?;
                 let d = Defaults {
                     description: r.uint(4)? as u32,
                     duration: r.uint(4)? as u32,
@@ -345,6 +370,69 @@ pub(super) fn read<'a>(
             _ => {}
         }
     }
+    Ok((states, bytes, declared))
+}
+
+fn read_moof<'a>(
+    payload: &'a [u8],
+    start: usize,
+    previous: &mut Option<usize>,
+    tracks: &mut [Tables<'a>],
+    states: &mut [State],
+    budget: &mut Budget<'_>,
+) -> Result<()> {
+    let mut header = full(required(payload, b"mfhd")?)?;
+    let number = header.uint(4)?;
+    header.end()?;
+    if previous.replace(number).is_some_and(|n| number <= n) {
+        return Err(Error::Invalid("fragment sequence number"));
+    }
+    let mut implicit = start;
+    let before = budget.extents.len();
+    for entry in Boxes::new(payload) {
+        let traf = entry?;
+        if &traf.kind == b"traf" {
+            implicit = track_fragment(traf.payload, start, implicit, tracks, states, budget)?;
+        }
+    }
+    if budget.extents.len() == before {
+        return Err(Error::Invalid("empty movie fragment"));
+    }
+    Ok(())
+}
+
+fn disjoint(extents: &mut [Range<usize>]) -> Result<()> {
+    extents.sort_unstable_by_key(|r| r.start);
+    if extents.windows(2).any(|w| w[0].end > w[1].start) {
+        return Err(Error::Invalid("overlapping fragment runs"));
+    }
+    Ok(())
+}
+
+fn validate_initial_auxiliary(
+    file: &[u8],
+    media: &[Range<usize>],
+    t: &SequenceTrack<'_>,
+) -> Result<()> {
+    if let Some(initial) = super::super::annotations::Section::initial(file, t)? {
+        initial.validate(media, |_| Ok(()))?;
+    }
+    Ok(())
+}
+
+pub(super) fn read<'a>(
+    file: &'a [u8],
+    media: &[Range<usize>],
+    mvex: &[u8],
+    tracks: &mut [SequenceTrack<'a>],
+    scale: u32,
+    movie_duration: u64,
+    limits: SequenceLimits,
+) -> Result<u64> {
+    let (mut states, bytes, declared) = initialize(tracks, mvex, limits)?;
+    let mut tables: Vec<_> = tracks.iter().map(|_| Tables::default()).collect();
+    let hybrid = states.iter().any(|s| s.count != 0);
+    let prefix_length = tracks.iter().map(|t| t.track_duration).max();
     let mut budget = Budget {
         limits,
         bytes,
@@ -368,6 +456,9 @@ pub(super) fn read<'a>(
             }
             for (t, state) in tracks.iter_mut().zip(&states) {
                 t.prefix_media = (state.count != 0).then_some(n);
+                if state.count != 0 {
+                    validate_initial_auxiliary(file, &media[..n], t)?;
+                }
             }
             budget.media = &media[n..];
         }
@@ -375,71 +466,22 @@ pub(super) fn read<'a>(
         if fragments > MAX_FRAGMENTS {
             return Err(Error::Limit);
         }
-        let mut header = full(required(b.payload, b"mfhd")?)?;
-        let number = header.uint(4)?;
-        header.end()?;
-        if previous.replace(number).is_some_and(|n| number <= n) {
-            return Err(Error::Invalid("fragment sequence number"));
-        }
-        let mut implicit = start;
-        let before = budget.extents.len();
-        for entry in Boxes::new(b.payload) {
-            let traf = entry?;
-            if &traf.kind == b"traf" {
-                implicit = track_fragment(
-                    traf.payload,
-                    start,
-                    implicit,
-                    tracks,
-                    &mut states,
-                    &mut budget,
-                )?;
-            }
-        }
-        if budget.extents.len() == before {
-            return Err(Error::Invalid("empty movie fragment"));
-        }
+        read_moof(
+            b.payload,
+            start,
+            &mut previous,
+            &mut tables,
+            &mut states,
+            &mut budget,
+        )?;
     }
-    budget.extents.sort_unstable_by_key(|r| r.start);
-    if budget.extents.windows(2).any(|w| w[0].end > w[1].start) {
-        return Err(Error::Invalid("overlapping fragment runs"));
-    }
+    disjoint(&mut budget.extents)?;
     let mut longest = 0;
-    for (t, state) in tracks.iter_mut().zip(states) {
-        let extended = t.prefix_media.is_some() && !t.runs.is_empty();
-        if state.visible == 0
-            || (t.duration != 0
-                && t.duration != state.visible
-                && !(extended && state.prefix_duration))
-        {
-            return Err(Error::Invalid("fragment media duration"));
-        }
-        t.duration = state.visible;
-        if t.track_duration == 0 || extended {
-            // Round the full presentation once, never each fragment separately.
-            let length = (u128::from(state.visible) * u128::from(scale))
-                .div_ceil(u128::from(t.timescale))
-                .try_into()
-                .map_err(|_| Error::Limit)?;
-            t.track_duration = if let Some(edts) = optional(t.trak, b"edts")? {
-                if extended {
-                    return Err(Error::Unsupported("hybrid edit list"));
-                }
-                let (_, total, repeat, open) = super::super::edits::read_list(
-                    edts,
-                    state.origin.unwrap_or(0),
-                    t.duration,
-                    Some(length),
-                )?;
-                if repeat != 0 {
-                    return Err(Error::Unsupported("unspecified fragment repeat duration"));
-                }
-                t.fragment_end = open.then_some(length);
-                total
-            } else {
-                length
-            };
-        }
+    for ((t, state), table) in tracks.iter_mut().zip(states).zip(tables) {
+        t.runs = Arc::new(table.runs);
+        t.side = table.side;
+        t.offsets = table.offsets;
+        finish_track(t, &state, scale)?;
         longest = longest.max(t.track_duration);
     }
     if declared.is_some_and(|n| n != 0 && n != longest)
@@ -452,7 +494,61 @@ pub(super) fn read<'a>(
     Ok(longest)
 }
 
-fn track_index(tracks: &[SequenceTrack<'_>], id: u32) -> Result<usize> {
+fn finish_track(t: &mut SequenceTrack<'_>, state: &State, scale: u32) -> Result<()> {
+    let extended = t.prefix_media.is_some() && !t.runs.is_empty();
+    if state.visible == 0
+        || (t.duration != 0 && t.duration != state.visible && !(extended && state.prefix_duration))
+    {
+        return Err(Error::Invalid("fragment media duration"));
+    }
+    let prefix_duration = t.duration;
+    t.duration = state.visible;
+    if !extended && t.track_duration != 0 {
+        return Ok(());
+    }
+    let Some(edts) = optional(t.trak, b"edts")? else {
+        // Round once on the complete track, never once per fragment.
+        t.track_duration = t.movie_ticks(t.duration, scale)?;
+        return Ok(());
+    };
+    let (list, total, repeat, open) =
+        super::super::edits::read_list(edts, state.origin.unwrap_or(0), t, Some(scale))?;
+    if repeat != 0 {
+        if t.track_duration == 0 {
+            return Err(Error::Unsupported("unspecified fragment repeat duration"));
+        }
+        return Ok(());
+    }
+
+    // Only an open final media edit grows with later runs. A bounded cut
+    // stays bounded, even at the end of the initial table. FFmpeg's hybrid
+    // tkhd describes that table, including delays and excluding priming.
+    if t.track_duration != 0 && t.track_duration != total {
+        if !open || !state.prefix_duration {
+            return Err(Error::Invalid("fragment edit duration"));
+        }
+        let last = list.last().ok_or(Error::Invalid("edit count"))?;
+        let prefix = prefix_duration.saturating_sub(last.media_time.unwrap_or(0));
+        let gap = total - last.duration;
+        let expected = t.movie_ticks(prefix, scale)?;
+        let actual = t.track_duration.checked_sub(gap);
+        // FFmpeg rounds a positive start delay down for elst but rounds
+        // the combined end up for tkhd. The lost fraction of a movie tick
+        // can put tkhd one tick beyond gap + ceil(initial media span).
+        let delayed = list.len() == 2
+            && last.media_time == Some(0)
+            && t.timescale > scale
+            && actual.and_then(|n| n.checked_sub(1)) == Some(expected);
+        if actual != Some(expected) && !delayed {
+            return Err(Error::Invalid("fragment edit duration"));
+        }
+    }
+    t.open_edit = open;
+    t.track_duration = total;
+    Ok(())
+}
+
+fn track_index(tracks: &[State], id: u32) -> Result<usize> {
     tracks
         .iter()
         .position(|t| t.id == id)
@@ -463,14 +559,14 @@ fn track_fragment<'a>(
     traf: &'a [u8],
     moof: usize,
     implicit: usize,
-    tracks: &mut [SequenceTrack<'a>],
+    tracks: &mut [Tables<'a>],
     states: &mut [State],
     budget: &mut Budget<'_>,
 ) -> Result<usize> {
     let mut tfhd = Reader(required(traf, b"tfhd")?);
     // Duration-is-empty would require a gap in the media timeline.
     let (_, flags) = tfhd.full(0, 0x02003b)?;
-    let i = track_index(tracks, tfhd.uint(4)? as u32)?;
+    let i = track_index(states, tfhd.uint(4)? as u32)?;
     let (t, state) = (&mut tracks[i], &mut states[i]);
     let base = if flags & 1 != 0 {
         tfhd.uint(8)?
@@ -487,10 +583,12 @@ fn track_fragment<'a>(
         flags: field(&mut tfhd, flags & 32 != 0, d.flags)?,
     };
     tfhd.end()?;
-    let entry = t
-        .entry(defaults.description)
+    let &kind = state
+        .kinds
+        .get(defaults.description.wrapping_sub(1) as usize)
         .ok_or(Error::Invalid("fragment description index"))?;
-    if matches!(&t.handler, b"pict" | b"vide" | b"auxv") && !super::visual(&entry) {
+    let entry = super::SequenceEntry { kind, uri: None };
+    if matches!(&state.handler, b"pict" | b"vide" | b"auxv") && !super::visual(&entry) {
         return Err(Error::Unsupported("nonvisual sample description"));
     }
     if matches!(&entry.kind, b"encv" | b"enca") {
@@ -506,11 +604,22 @@ fn track_fragment<'a>(
     }
     let mut next = base;
     let before = state.count;
+    let run_start = t.runs.len();
+    let mut auxiliary = false;
+    let mut groups = false;
     for b in Boxes::new(traf) {
         let b = b?;
         match &b.kind {
             b"trun" => {}
-            b"saiz" | b"saio" | b"senc" => {
+            b"saiz" | b"saio" => {
+                auxiliary = true;
+                continue;
+            }
+            b"sgpd" | b"sbgp" => {
+                groups = true;
+                continue;
+            }
+            b"senc" => {
                 return Err(Error::Unsupported("fragment sample side data"));
             }
             _ => continue,
@@ -585,12 +694,47 @@ fn track_fragment<'a>(
         }
         budget.extents.try_reserve(1).map_err(|_| Error::Limit)?;
         budget.extents.push(start..next);
-        let runs = Arc::get_mut(&mut t.runs).expect("private directory");
+        let runs = &mut t.runs;
         runs.try_reserve(1).map_err(|_| Error::Limit)?;
         runs.push(run);
     }
     if state.count == before {
         return Err(Error::Invalid("empty track fragment"));
+    }
+    if auxiliary || groups {
+        use super::super::annotations::Section;
+        let runs = &t.runs[run_start..];
+        let n = if auxiliary { runs.len() } else { 0 };
+        budget.reserve(size_of::<Section>() + n * size_of::<usize>())?;
+        let mut section = Section {
+            table: traf,
+            first: before,
+            count: state.count - before,
+            base,
+            chunks: Vec::new(),
+        };
+        if auxiliary {
+            section
+                .chunks
+                .try_reserve_exact(n)
+                .map_err(|_| Error::Limit)?;
+            let mut index = 0;
+            for run in runs {
+                section.chunks.push(index);
+                index += run.count;
+            }
+            section.validate(budget.media, |span| {
+                if budget.extents.len() >= MAX_SAMPLES {
+                    return Err(Error::Limit);
+                }
+                budget.reserve(size_of::<Range<usize>>())?;
+                budget.extents.try_reserve(1).map_err(|_| Error::Limit)?;
+                budget.extents.push(span);
+                Ok(())
+            })?;
+        }
+        t.side.try_reserve(1).map_err(|_| Error::Limit)?;
+        t.side.push(section);
     }
     Ok(next)
 }

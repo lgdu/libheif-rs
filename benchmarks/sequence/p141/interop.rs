@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+mod stream;
 use heif_core::{
     AudioDescription, AudioSample, SequenceMovie, SequenceMuxer, SequencePlays, VisualHandler,
 };
@@ -100,6 +101,7 @@ fn verify(stem: &str, path: &str) -> Result<()> {
         }
     }
     if m.is_fragmented() {
+        stream::verify(&bytes)?;
         let opts = heif_core::PlayerExportOptions {
             handler: VisualHandler::Video,
             ..Default::default()
@@ -168,6 +170,18 @@ fn long_video() -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if let [_, mode, input, output] = args.as_slice() {
+        let bytes = fs::read(input)?;
+        let m = SequenceMovie::parse(&bytes)?;
+        let fragmented = match mode.as_str() {
+            "sync" => m.to_sync_fragmented(3840)?,
+            "plugin" => m.to_fragmented(1)?,
+            _ => return Err("unknown mode".into()),
+        };
+        stream::verify(&fragmented)?;
+        fs::write(output, fragmented)?;
+        return Ok(());
+    }
     if args.get(1).map(String::as_str) == Some("long") {
         return long_video();
     }

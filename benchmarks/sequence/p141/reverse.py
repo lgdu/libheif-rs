@@ -46,12 +46,20 @@ def build(work):
     return program
 
 
-def compare(folder, name, codec, program):
-    report = json.loads(run(folder, "ffprobe", "-v", "error", "-of", "json", "-show_entries",
-                            "stream=codec_name,time_base:packet=stream_index,pts,dts,pos,size,flags",
-                            name))
+def compare(folder, name, codec, program, priming=False):
+    def packets(*options):
+        return json.loads(run(folder, "ffprobe", "-v", "error", "-of", "json", "-show_entries",
+                              "stream=codec_name,time_base:packet=stream_index,pts,dts,pos,size,flags",
+                              *options, name))
+    # elst changes FFmpeg's packet selection. Keep its default view in the
+    # report too, but only compare physical samples to a physical demux.
+    report = packets("-ignore_editlist", "1") if priming else packets()
+    extra = []
+    if priming:
+        default = packets()["packets"]
+        extra = [sum(p["stream_index"] == i for p in default) for i in (0, 1)]
     streams = report["streams"]
-    lines = run(folder, program, name).splitlines()
+    lines = run(folder, program, name, "priming" if priming else "physical").splitlines()
     moofs, video_hz, audio_hz = map(int, lines[0].split())
     if moofs < 1 or [s["codec_name"] for s in streams] != [codec, "aac"]:
         raise ValueError(f"{name}: unexpected fragments or streams")
@@ -78,10 +86,10 @@ def compare(folder, name, codec, program):
                         int("K" in p["flags"])]
             if row != expected:
                 raise ValueError(f"{name}: packet {i}/{j}: {row} != {expected}")
-    return [moofs, *(s["time_base"] for s in streams), *origins, *counts, len(rows)]
+    return [moofs, *(s["time_base"] for s in streams), *origins, *counts, *extra, len(rows)]
 
 
-def exercise(folder, program):
+def exercise(folder, program, edits=False):
     version = run(folder, "ffmpeg", "-version").decode().split()[2]
     ffmpeg = ["ffmpeg", "-v", "error", "-xerror", "-nostdin"]
     for codec, options in ENCODERS.items():
@@ -91,6 +99,14 @@ def exercise(folder, program):
         run(folder, *ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=6",
             "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2",
             *options, "-g", "6", "-c:a", "aac", "-movflags", LAYOUTS[0], src)
+        if edits:
+            for flags in LAYOUTS[:2]:
+                name = f"{codec}-edit-{flags}.mp4"
+                run(folder, *ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=6",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2",
+                    *options, "-g", "6", "-c:a", "aac", "-movflags", flags, "-use_editlist", "1", name)
+                yield [version, codec, flags, *compare(folder, name, codec, program, True)]
+            continue
         for i, flags in enumerate(LAYOUTS):
             name = f"{codec}-{i}.mp4"
             if i:
@@ -102,18 +118,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, default=ROOT / "target/p141/reverse")
     parser.add_argument("--check", action="store_true", help="compare with docs/p141/reverse.csv")
+    parser.add_argument("--edits", action="store_true", help="explicit edits with AAC priming")
     args = parser.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     program = build(work)
     with TemporaryDirectory(dir=work) as tmp:
-        rows = list(exercise(Path(tmp), program))
-    output = work / "reverse.csv"
+        rows = list(exercise(Path(tmp), program, args.edits))
+    output = work / ("edits.csv" if args.edits else "reverse.csv")
     with output.open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(FIELDS.split())
+        fields = FIELDS.split()
+        if args.edits:
+            fields[-1:-1] = ["ffprobe_default_video", "ffprobe_default_audio"]
+        writer.writerow(fields)
         writer.writerows(rows)
-    if args.check and output.read_bytes() != (ROOT / "docs/p141/reverse.csv").read_bytes():
+    if args.check and output.read_bytes() != (ROOT / ("docs/p141c/edits.csv" if args.edits else "docs/p141/reverse.csv")).read_bytes():
         raise ValueError("results differ from docs/p141/reverse.csv")
     print(f"{output}: {sum(row[-1] for row in rows)} matching packets")
 

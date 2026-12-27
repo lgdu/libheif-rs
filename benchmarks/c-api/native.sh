@@ -30,8 +30,8 @@ case "${1:-}" in
       cmake --install de265-build
     )
     ;;
-  clients|optional|public|review|rgb8|package) ;;
-  *) echo "Usage: bash $0 {reference|clients|optional|public|review|rgb8|package}" >&2; exit 2 ;;
+  clients|optional|stream|public|review|rgb8|package) ;;
+  *) echo "Usage: bash $0 {reference|clients|optional|stream|public|review|rgb8|package}" >&2; exit 2 ;;
 esac
 de="${DE265_PREFIX:-$work/de265}"
 export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
@@ -73,6 +73,9 @@ case "$1" in
     done
     python3 benchmarks/c-api/p134.py --work "$work"
     python3 benchmarks/c-api/extended.py --work "$work" --original "$original" --rust "$rust" --extra "$extra" --check
+    ;;
+  stream)
+    bash benchmarks/sequence/p141/stream.sh
     ;;
   review)
     LIBHEIF_EXTRA="$extra" LIBHEIF_RUST="$rust" bash benchmarks/c-api/p139_plugin.sh

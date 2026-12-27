@@ -378,9 +378,10 @@ impl<E> VisualTrack<'_, E> {
 pub(super) fn read_list(
     edts: &[u8],
     origin: i64,
-    duration: u64,
-    fragment_end: Option<u64>,
+    track: &super::SequenceTrack<'_>,
+    fragment_clock: Option<u32>,
 ) -> Result<(Vec<SequenceEdit>, u64, usize, bool)> {
+    let duration = track.duration;
     let mut r = Reader(required(edts, b"elst")?);
     let (v, repeat) = r.full(1, 1)?;
     let count = r.uint(4)?;
@@ -402,20 +403,7 @@ pub(super) fn read_list(
             time as i64
         };
         let rate = r.uint(4)? as u32;
-        // delay_moov can leave a final media edit open until all runs
-        // have arrived. Resolve only a normal-rate full play after gaps.
-        if segment == 0
-            && i + 1 == count
-            && repeat == 0
-            && rate == UNIT
-            && time >= 0
-            && time == origin
-            && edits.iter().all(|e: &SequenceEdit| e.media_time.is_none())
-        {
-            segment = fragment_end.ok_or(Error::Invalid("edit range"))?;
-            open = true;
-        }
-        if segment == 0 || time < -1 {
+        if time < -1 {
             return Err(Error::Invalid("edit range"));
         }
         let media_time = if time == -1 {
@@ -434,6 +422,25 @@ pub(super) fn read_list(
                     .ok_or(Error::Invalid("edit outside media"))?,
             )
         };
+        // FFmpeg leaves the last edit open in both populated and delayed
+        // moov layouts. Video starts at the earliest composition timestamp.
+        // Audio may skip encoder priming on its own media clock.
+        if segment == 0 {
+            let clock = fragment_clock.ok_or(Error::Invalid("edit range"))?;
+            let start = media_time.ok_or(Error::Invalid("edit range"))?;
+            if i + 1 != count
+                || repeat != 0
+                || rate != UNIT
+                || (start != 0 && &track.handler != b"soun")
+                || edits
+                    .iter()
+                    .any(|e: &SequenceEdit| e.media_time.is_some() || e.rate != UNIT)
+            {
+                return Err(Error::Invalid("edit range"));
+            }
+            segment = track.movie_ticks(duration - start, clock)?;
+            open = true;
+        }
         total = total.checked_add(segment).ok_or(Error::Limit)?;
         edits.push(SequenceEdit {
             duration: segment,
@@ -483,8 +490,12 @@ pub(super) fn playback(
         )?;
         return Ok((SequencePlays::Finite(1), timeline));
     };
-    let (edits, total, repeat, open) =
-        read_list(edts, composition.origin, duration, track.fragment_end)?;
+    let (edits, total, repeat, open) = read_list(
+        edts,
+        composition.origin,
+        track,
+        track.open_edit.then_some(movie_scale),
+    )?;
     let count = edits.len();
     let (plays, tail) = if repeat == 1 && length == u64::MAX {
         (SequencePlays::Infinite, 0)
@@ -506,7 +517,11 @@ pub(super) fn playback(
         && whole(total);
     if !rounded {
         for e in &edits {
-            include(&mut timeline.scale, e.duration, u64::from(movie_scale))?;
+            // The open segment ends exactly on a media tick. Its rounded
+            // header duration must not inflate the presentation clock.
+            if !open || e.media_time.is_none() {
+                include(&mut timeline.scale, e.duration, u64::from(movie_scale))?;
+            }
             if e.media_time.is_some() && e.rate != 0 {
                 include(
                     &mut timeline.scale,
