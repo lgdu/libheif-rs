@@ -101,6 +101,7 @@ for name in release release-noplugins develop testing fuzzing; do
                 --rust "$prefix/lib/libheif.so.1" --reuse-original --check
             cmp "$replay/c-read.csv" "$work/c-read.csv"
             cp "$replay/c-read.csv" "$work/p13-installed.csv"
+            python3 benchmarks/c-api/package_public.py --prefix "$prefix" --original "$ref" --work "$work"
         fi
         # Reconfigure only the packaging destination. Verify a staged install
         # with a separate compiled search path and runtime override.

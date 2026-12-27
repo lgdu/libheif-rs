@@ -177,10 +177,19 @@ def compare(root, output):
     arches = ('aarch64', 'x86_64')
     with (ROOT / 'docs/compatibility/cli.csv').open() as f:
         inventory = [(r[1], r[2], r[-1]) for r in list(csv.reader(f))[1:]]
+    from package_public import EXPECTED, HEADER
+    public = [HEADER]
     for arch in arches:
         directory = root / f'reports-{arch}'
+        with (directory / 'p13-cli-public.csv').open() as stream:
+            header, *data = csv.reader(stream)
+            require(header == HEADER and data == [[arch, *map(str, row)] for row in EXPECTED],
+                    f'{arch}: missing or different public CLI results')
+            public.extend(data)
         require((directory / 'p13-installed.csv').read_bytes() == (ROOT / 'docs/c-read.csv').read_bytes(),
                 f'{arch}: release module discovery changed the public results')
+    with (output / 'p13-cli-public.csv').open('w') as stream:
+        csv.writer(stream, lineterminator='\n').writerows(public)
     for key in ('presets', 'commands', 'options', 'development', 'metadata'):
         table = f'p13-{key}.csv'
         combined = []

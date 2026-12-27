@@ -6,6 +6,24 @@ use crate::{
     boxes::{Reader, Result},
 };
 
+/// Older stereo files store the same full boxes under the two UUIDs
+/// recognized by libheif 1.23.7. Match the entire user type, and retain
+/// the original box for raw property enumeration and unedited round trips.
+pub(crate) fn calibration_payload(property: crate::BoxView<'_>, kind: [u8; 4]) -> Option<&[u8]> {
+    if property.kind == kind {
+        return Some(property.payload);
+    }
+    if &property.kind != b"uuid" {
+        return None;
+    }
+    let user_type = match &kind {
+        b"cmin" => 0x22cc04c7_d6d9_4e07_9d90_4eb6ecbaf3a3_u128,
+        b"cmex" => 0x4363e914_5b7d_4aab_97ae_bea69803b434_u128,
+        _ => return None,
+    };
+    property.payload.strip_prefix(&user_type.to_be_bytes())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum DepthType {

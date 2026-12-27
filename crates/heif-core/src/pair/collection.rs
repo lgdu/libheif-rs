@@ -316,7 +316,9 @@ impl<'a> ImageCollection<'a> {
         let i = self.index(id)?;
         let data = camera.map(crate::CameraIntrinsics::to_cmin).transpose()?;
         let entry = &mut self.entries[i];
-        entry.extras.retain(|p| &p.kind != b"cmin");
+        entry
+            .extras
+            .retain(|p| crate::depth::calibration_payload(*p, *b"cmin").is_none());
         entry.camera = data;
         Ok(())
     }
@@ -330,7 +332,9 @@ impl<'a> ImageCollection<'a> {
         let i = self.index(id)?;
         let data = pose.map(crate::CameraExtrinsics::to_cmex).transpose()?;
         let entry = &mut self.entries[i];
-        entry.extras.retain(|p| &p.kind != b"cmex");
+        entry
+            .extras
+            .retain(|p| crate::depth::calibration_payload(*p, *b"cmex").is_none());
         entry.pose = data;
         Ok(())
     }

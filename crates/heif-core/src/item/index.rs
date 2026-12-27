@@ -467,8 +467,10 @@ impl<'a> ImageIndex<'a> {
         super::visit_associations(required(self.meta, b"iprp")?, |current, associations| {
             if current == id {
                 associations.for_each(|p, _| {
-                    if p.kind == kind && found.replace(p.payload).is_some() {
-                        return Err(Error::Invalid("duplicate calibration property"));
+                    if let Some(payload) = crate::depth::calibration_payload(p, kind) {
+                        if found.replace(payload).is_some() {
+                            return Err(Error::Invalid("duplicate calibration property"));
+                        }
                     }
                     Ok(())
                 })?;

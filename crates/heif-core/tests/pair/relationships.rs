@@ -396,3 +396,64 @@ fn movie_collection_preserves_calibrations_and_relationships() {
         assert!(SequenceCover::parse(&bad).is_err());
     }
 }
+
+#[test]
+fn stereo_camera_uuid_properties_roundtrip_and_replace() {
+    use heif_core::{CameraExtrinsics, CameraIntrinsics, StillEdits};
+    let first = single(false, 1, 64, 64);
+    let second = single(false, 1, 64, 64);
+    let input = ImageCollection::new(&[&first, &second], 1).unwrap();
+    let camera = CameraIntrinsics {
+        focal_length_x: 1.,
+        focal_length_y: None,
+        principal_point_x: 0.5,
+        principal_point_y: 0.5,
+        skew: 0.,
+    };
+    let pose = CameraExtrinsics {
+        position: [Some(64000), None, None],
+        large_orientation: true,
+        ..Default::default()
+    };
+    let mut edits = StillEdits::default();
+    let intrinsic = 0x22cc04c7_d6d9_4e07_9d90_4eb6ecbaf3a3_u128.to_be_bytes();
+    let extrinsic = 0x4363e914_5b7d_4aab_97ae_bea69803b434_u128.to_be_bytes();
+    for (id, bytes) in [
+        (intrinsic, camera.to_cmin().unwrap()),
+        (extrinsic, pose.to_cmex().unwrap()),
+    ] {
+        edits
+            .property(2, 2, *b"uuid", [&id[..], &bytes].concat(), false)
+            .unwrap();
+    }
+    let mut unrelated = intrinsic;
+    unrelated[15] ^= 1;
+    edits
+        .property(2, 2, *b"uuid", unrelated.to_vec(), false)
+        .unwrap();
+    let file = input.write_with_items(&edits).unwrap();
+    let index = ImageIndex::parse(&file).unwrap();
+    assert_eq!(index.camera_intrinsics(1).unwrap(), None);
+    assert_eq!(index.camera_intrinsics(2).unwrap(), Some(camera));
+    assert_eq!(index.camera_extrinsics(2).unwrap(), Some(pose));
+    let mut reopened = ImageCollection::from_file(&file).unwrap();
+    assert_eq!(reopened.write().unwrap(), file);
+    reopened.set_camera_intrinsics(2, None).unwrap();
+    let new_pose = CameraExtrinsics::default();
+    reopened.set_camera_extrinsics(2, Some(&new_pose)).unwrap();
+    let changed = reopened.write().unwrap();
+    let index = ImageIndex::parse(&changed).unwrap();
+    assert_eq!(index.camera_intrinsics(2).unwrap(), None);
+    assert_eq!(index.camera_extrinsics(2).unwrap(), Some(new_pose));
+    assert!(changed.windows(16).any(|b| b == unrelated));
+    edits
+        .property(2, 2, *b"cmin", camera.to_cmin().unwrap(), false)
+        .unwrap();
+    let duplicate = input.write_with_items(&edits).unwrap();
+    assert!(
+        ImageIndex::parse(&duplicate)
+            .unwrap()
+            .camera_intrinsics(2)
+            .is_err()
+    );
+}
