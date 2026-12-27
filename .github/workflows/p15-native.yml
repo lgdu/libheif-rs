@@ -11,6 +11,7 @@ on:
     paths:
       - '.github/workflows/p15-native.yml'
       - 'cmake/Info.plist.in'
+      - 'benchmarks/c-api/p161_native.sh'
 permissions:
   contents: read
 env:

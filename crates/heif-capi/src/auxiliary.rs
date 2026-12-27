@@ -168,7 +168,7 @@ unsafe extern "C" fn heif_entity_groups_release(p: *mut Group, n: i32) {
         }
     }
 }
-#[cfg(any(unix, test))]
+#[cfg(any(unix, windows, test))]
 fn dump(
     data: &[u8],
     depth: usize,
@@ -247,14 +247,42 @@ fn upstream_bounded_dependency_dump() {
     let long = output(true);
     assert!(long.len() > 50000 && !long.contains("more") && long.contains("[49999]"));
 }
-#[cfg(unix)]
+// libheif accepts a C runtime file descriptor. On Windows it is not
+// a HANDLE. Write through the same CRT without taking ownership of it.
+#[cfg(windows)]
+struct Descriptor(i32);
+
+#[cfg(windows)]
+impl std::io::Write for Descriptor {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        unsafe extern "C" {
+            fn _write(fd: i32, bytes: *const u8, len: u32) -> i32;
+        }
+        let len = buf.len().min(i32::MAX as usize) as u32;
+        // SAFETY: the caller lends a live CRT descriptor and the slice
+        // covers the complete prefix until this synchronous call returns.
+        let n = unsafe { _write(self.0, buf.as_ptr(), len) };
+        usize::try_from(n).map_err(|_| std::io::Error::other("box dump write failed"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(any(unix, windows))]
 #[unsafe(no_mangle)]
 extern "C" fn heif_context_debug_dump_boxes_to_file(c: Option<&Context>, fd: i32) {
-    use std::os::fd::FromRawFd;
     if let Some(c) = c.filter(|_| fd >= 0) {
-        // SAFETY: caller lends an open file descriptor. The wrapper never closes it.
-        let mut out = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
-        let _ = dump(c.bytes(), 0, false, &mut *out);
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: caller lends an open file descriptor. The wrapper never closes it.
+            let mut out = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
+            let _ = dump(c.bytes(), 0, false, &mut *out);
+        }
+        #[cfg(windows)]
+        let _ = dump(c.bytes(), 0, false, &mut Descriptor(fd));
     }
 }
 set!(heif_context_set_write_mini_format, Context, i32, |c, v| c

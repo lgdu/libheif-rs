@@ -27,6 +27,8 @@ esac
 inputs=("$source_tree/examples/example.heic" "$source_tree/examples/example.avif" "$grid")
 for file in "${inputs[@]}"; do
   "$out/info" "$file" > "$out/$(basename "$file").txt"
+  "$out/info" -d "$file" > "$out/$(basename "$file").boxes"
+  grep -q ftyp "$out/$(basename "$file").boxes"
   grep -E 'image: .+primary' "$out/$(basename "$file").txt"
 done
 "$out/pixels" "${inputs[@]}" | tr -d '\r' > "$out/decoded.txt"
