@@ -21,6 +21,9 @@ root=$(realpath -m "${CONDITIONAL_WORK:-target/conditional}")
 mkdir -p "$root"
 work=$(mktemp -d "$root/run.XXXXXXXX")
 echo "Conditional logs: $work"
+if [[ $simd == neon && -n ${VVC_SCALAR_REFERENCE:-} ]]; then
+    export VVC_COMPARISON="$work/vvc-arm64.csv"
+fi
 export P1110_OUTPUT="$work/images" HEIF_APPLE_FIXTURE_DIR="$work/apple" X264_PARAMETER_CSV="$work/x264.csv"
 mkdir "$P1110_OUTPUT" "$HEIF_APPLE_FIXTURE_DIR"
 export HEIF_CORPUS="${HEIF_CORPUS:-$PWD/target/avif-iso/official/av1-avif/testFiles/Link-U}"

@@ -150,6 +150,24 @@ mod native {
         let _guard = LOCK.lock().unwrap();
         let reference =
             fs::canonicalize(env::var_os("VVC_REFERENCE").expect("VVC_REFERENCE")).unwrap();
+        let scalar = if cfg!(target_arch = "aarch64")
+            && heif_vvc::decoder_info(DecoderBackend::Vvdec)
+                .unwrap()
+                .version
+                == "3.3.0"
+        {
+            Some(
+                fs::canonicalize(
+                    env::var_os("VVC_SCALAR_REFERENCE")
+                        .expect("VVdeC 3.3.0 on ARM64 requires a scalar control"),
+                )
+                .unwrap(),
+            )
+        } else {
+            None
+        };
+        let mut comparison =
+            String::from("encoder,quality,bytes,different_from_default,max_delta,scalar,ffmpeg\n");
         let work = env::temp_dir().join(format!("vvc-parameters-{}", process::id()));
         fs::create_dir(&work).unwrap();
         let invoke = |args: &[&str]| {
@@ -221,7 +239,41 @@ mod native {
                         (pixels.width, pixels.height, pixels.format),
                         (128, 128, Format::I420)
                     );
-                    assert!(pixels.bytes == raw[20..]);
+                    if let Some(control) = scalar.as_ref().filter(|_| id == "vvdec") {
+                        // On ARM64, compare against both libheif dispatches.
+                        // Require two independent exact pixel matches. Report
+                        // stock SIMD discrepancies instead of masking them.
+                        let args = ["decode", "still", "vvdec", "rust", "scalar"];
+                        assert!(
+                            Command::new(control)
+                                .current_dir(&work)
+                                .args(args)
+                                .status()
+                                .unwrap()
+                                .success()
+                        );
+                        let ff = invoke(&["decode", "still", "ffmpeg", "rust", "ffmpeg"]);
+                        assert!(ff.status.success());
+                        for path in ["scalar", "ffmpeg"] {
+                            let data = fs::read(work.join(path)).unwrap();
+                            assert_eq!(&data[..20], &raw[..20]);
+                            assert!(pixels.bytes == data[20..], "{name} {value} {path}");
+                        }
+                        assert_eq!(pixels.bytes.len(), raw.len() - 20);
+                        let diffs = pixels
+                            .bytes
+                            .iter()
+                            .zip(&raw[20..])
+                            .map(|(a, b)| a.abs_diff(*b));
+                        let count = diffs.clone().filter(|&d| d != 0).count();
+                        let max = diffs.max().unwrap();
+                        comparison.push_str(&format!(
+                            "{name},{value},{},{count},{max},exact,exact\n",
+                            pixels.bytes.len()
+                        ));
+                    } else {
+                        assert!(pixels.bytes == raw[20..], "{name} {value} {id}");
+                    }
                     let delta = pixels
                         .bytes
                         .iter()
@@ -238,6 +290,10 @@ mod native {
                     );
                 }
             }
+        }
+        if let Some(csv) = env::var_os("VVC_COMPARISON") {
+            assert_eq!(comparison.lines().count(), 10); // uvg266 lossless is rejected
+            fs::write(csv, comparison).unwrap();
         }
         fs::remove_dir_all(work).unwrap();
     }

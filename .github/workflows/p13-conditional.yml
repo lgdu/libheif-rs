@@ -139,3 +139,4 @@ jobs:
             target/conditional/run.*/*.log
             target/conditional/run.*/*.err
             target/conditional/run.*/x264.csv
+            target/conditional/run.*/vvc-arm64.csv

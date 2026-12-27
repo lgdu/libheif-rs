@@ -37,10 +37,13 @@ if [[ $1 == fixtures ]]; then
         reference "$kind" "$b/libheif" "$w/$kind-reference"
     done
     reference j2k "$w/extra" "$w/extra/j2k-reference"
+    python3 tools/compatibility/openjph_reference.py "$b" "$w/scalar" scalar
+    reference vvc "$w/scalar" "$w/scalar/vvc-reference"
 elif [[ $1 == test ]]; then
     export LIBHEIF_TESTS=$src/tests HEIF_CORPUS=$src/examples
     export P1110_FIXTURES=$w/fixtures UNC_FIXTURES=$w/fixtures
     export J2K_REFERENCE=$w/j2k-reference J2K_EXTENDED_REFERENCE=$w/extra/j2k-reference
+    export VVC_SCALAR_REFERENCE=$w/scalar/vvc-reference
     export VVC_REFERENCE=$w/vvc-reference AV1_PARAMETERS_REFERENCE=$w/av1_parameters-reference
     export AV1_REFERENCE_LIB=$b/libheif HEIC_WASM=$PWD/target/webcodecs/heif_webcodecs.wasm
     cargo fetch --locked
