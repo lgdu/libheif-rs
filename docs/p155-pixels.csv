@@ -1,0 +1,52 @@
+suite,source,case,test_path,evidence
+conversion,tests/conversion.cc#L503,All conversions,crates/heif-capi/src/decode/output/contracts.rs,color_matrix_roundtrips
+conversion,tests/conversion.cc#L553,Unsupported matrices,crates/heif-capi/src/decode/output/contracts.rs,reject_unsupported_matrices
+conversion,tests/conversion.cc#L594,Sharp yuv conversion,crates/heif-capi/src/encode/pixels/operators.rs,sharp_yuv_formats_and_policy
+conversion,tests/conversion.cc#L661,Sharp yuv refuses sample values above the bit depth,crates/heif-capi/src/encode/pixels/operators.rs,sharp_yuv_rejects_out_of_range_samples
+conversion,tests/conversion.cc#L1000,RGB 5-6-5 to RGB,crates/heif-core/src/uncompressed/precision_tests.rs,expand_rgb565_planes
+conversion,tests/conversion.cc#L1042,Mismatched alpha bit depth - pipeline construction,crates/heif-capi/src/decode/output/contracts.rs,plan_independent_alpha_depths
+conversion,tests/conversion.cc#L1092,Mismatched alpha bit depth - conversion correctness,crates/heif-capi/src/decode/output/contracts.rs,convert_independent_alpha_depths
+conversion,tests/conversion.cc#L1238,Conversion operators decline planes wider than 16 bits,crates/heif-core/src/uncompressed/precision_tests.rs,refuse_components_wider_than_words
+conversion,tests/conversion.cc#L1280,Op_to_hdr_planes rejects out-of-range output bit depth,crates/heif-core/src/uncompressed/precision_tests.rs,hdr_precision_is_bounded_before_shift
+conversion,tests/conversion.cc#L1343,RGB24 to YCbCr conversion with planes larger than 2 GB,crates/heif-capi/src/decode/output/contracts.rs,rgb24_large_row_offset
+conversion,tests/conversion.cc#L1465,Alpha compositing into a YCbCr or monochrome target,crates/heif-capi/src/decode/output/contracts.rs,composite_luma_and_checkerboard
+conversion,tests/conversion.cc#L1712,ColorState uniform bit depth accessors,crates/heif-core/src/uncompressed/precision_tests.rs,uniform_and_maximum_channel_depths
+conversion,tests/conversion.cc#L1795,Op_to_sdr_planes equalizes mixed colour depths,crates/heif-core/src/uncompressed/precision_tests.rs,mixed_depth_sdr_converts_each_plane
+conversion,tests/conversion.cc#L1865,bytes_per_sample_for_bit_depth,crates/heif-capi/src/image/writable/contracts.rs,bytes_per_sample_for_all_depths
+conversion_operator_contract,tests/conversion_operator_contract.cc#L439,conversion operators return the image that they declared,crates/heif-capi/src/decode/output/contracts.rs,declared_plane_shapes_match_operator_results
+conversion_operator_contract,tests/conversion_operator_contract.cc#L518,Op_RGB_to_YCbCr only declares planar YCbCr chroma formats,crates/heif-capi/src/decode/output/contracts.rs,rgb_to_yuv_only_planar_targets
+conversion_operator_contract,tests/conversion_operator_contract.cc#L559,the pipeline refuses an operator result that contradicts the declared state,crates/heif-capi/src/decode/output/contracts.rs,reject_contradictory_output_states
+conversion_operator_contract,tests/conversion_operator_contract.cc#L642,a successful color conversion returns the requested format,crates/heif-capi/src/decode/output/contracts.rs,every_success_returns_requested_format
+plane_layout,tests/plane_layout.cc#L82,check_plane_layout accepts the canonical layouts,crates/heif-capi/src/image/writable/contracts.rs,canonical_visual_layouts
+plane_layout,tests/plane_layout.cc#L130,check_plane_layout rejects non-canonical layouts,crates/heif-capi/src/image/writable/contracts.rs,noncanonical_visual_layouts
+plane_layout,tests/plane_layout.cc#L217,convert_colorspace refuses images with a non-canonical plane layout,crates/heif-capi/src/image/writable/contracts.rs,conversions_validate_source_before_no_op
+plane_layout,tests/plane_layout.cc#L270,check_sample_value_ranges,crates/heif-capi/src/image/writable/contracts.rs,unsigned_sample_limits_and_byte_order
+fill_channel,tests/fill_channel.cc#L36,fill_channel for all plane widths,crates/heif-capi/src/image/writable/contracts.rs,fill_native_words_and_interleaved_components
+duplicate_alpha_channel,tests/duplicate_alpha_channel.cc#L32,transfer_channel_from_image_as rejects a duplicate destination channel,crates/heif-capi/src/composite/tests.rs,duplicate_alpha_does_not_consume_source
+duplicate_alpha_channel,tests/duplicate_alpha_channel.cc#L67,overlay rejects an Alpha plane whose size does not match the other channels,crates/heif-capi/src/composite/tests.rs,overlay_mono_rejects_short_alpha
+duplicate_alpha_channel,tests/duplicate_alpha_channel.cc#L87,overlay blends normally when the Alpha plane size matches,crates/heif-capi/src/composite/tests.rs,overlay_mono_opaque
+scale_plane_checks,tests/scale_plane_checks.cc#L51,scale_nearest_neighbor rejects a duplicate color channel,crates/heif-capi/src/image/writable/contracts.rs,scale_rejects_duplicate_channel
+scale_plane_checks,tests/scale_plane_checks.cc#L69,scale_nearest_neighbor rejects an Alpha plane whose size differs from the color planes,crates/heif-capi/src/image/writable/contracts.rs,scale_rejects_short_alpha
+scale_plane_checks,tests/scale_plane_checks.cc#L82,scale_nearest_neighbor rejects a single color channel whose size doesn't match the image,crates/heif-capi/src/image/writable/contracts.rs,scale_rejects_short_luma
+scale_plane_checks,tests/scale_plane_checks.cc#L117,scale_nearest_neighbor scales a well-formed image with matching Alpha correctly,crates/heif-capi/src/image/writable/contracts.rs,nearest_alpha_and_luma
+crop_plane_checks,tests/crop_plane_checks.cc#L42,crop rejects a plane smaller than the image's declared size,crates/heif-capi/src/image/writable/contracts.rs,crop_rejects_short_plane
+crop_plane_checks,tests/crop_plane_checks.cc#L57,crop crops a well-formed monochrome image correctly,crates/heif-capi/src/image/writable/contracts.rs,crop_center_pixels
+crop_plane_checks,tests/crop_plane_checks.cc#L87,crop crops a well-formed YCbCr 4:2:0 image correctly,crates/heif-capi/src/image/writable/contracts.rs,crop_chroma_dimensions
+extract_area_plane_checks,tests/extract_area_plane_checks.cc#L47,extract_image_area rejects a plane smaller than the image's declared size,crates/heif-capi/src/image/writable/contracts.rs,extract_rejects_short_plane
+extend_to_size_checks,tests/extend_to_size_checks.cc#L42,extend_to_size_with_zero rejects a smaller width,crates/heif-capi/src/image/writable/contracts.rs,reject_visible_width_shrink
+extend_to_size_checks,tests/extend_to_size_checks.cc#L59,extend_to_size_with_zero rejects a smaller height,crates/heif-capi/src/image/writable/contracts.rs,reject_visible_height_shrink
+extend_to_size_checks,tests/extend_to_size_checks.cc#L74,extend_to_size_with_zero still grows an image,crates/heif-capi/src/image/writable/contracts.rs,grow_and_zero_new_pixels
+extend_to_size_checks,tests/extend_to_size_checks.cc#L107,extend_to_size_with_zero accepts an unchanged size,crates/heif-capi/src/image/writable/contracts.rs,unchanged_extent_is_valid
+extend_to_size_checks,tests/extend_to_size_checks.cc#L144,extend_padding_to_size rejects a smaller height even when the width grows,crates/heif-capi/src/image/writable/contracts.rs,padding_cannot_shrink_height
+extend_to_size_checks,tests/extend_to_size_checks.cc#L149,extend_padding_to_size rejects a smaller width even when the height grows,crates/heif-capi/src/image/writable/contracts.rs,padding_cannot_shrink_width
+extend_to_size_checks,tests/extend_to_size_checks.cc#L154,heif_image_extend_padding_to_size rejects negative dimensions,crates/heif-capi/src/image/writable/contracts.rs,padding_rejects_negative_dimensions
+extend_to_size_checks,tests/extend_to_size_checks.cc#L167,extend_padding_to_size grows padding without changing the visible plane,crates/heif-capi/src/image/writable/contracts.rs,extend_padding_preserves_visible_plane
+pixelimage_overlay,tests/pixelimage_overlay.cc#L273,overlay refuses an image whose planes do not have the size of the image,crates/heif-capi/src/composite/tests.rs,overlay_checks_every_plane_before_blending
+pixelimage_overlay,tests/pixelimage_overlay.cc#L484,overlay of images with more than 8 bits per sample,crates/heif-capi/src/composite/tests.rs,overlay_independent_alpha_precision_and_clipping
+pixelimage_overlay,tests/pixelimage_overlay.cc#L507,overlay limits alpha samples to the range of their bit depth,crates/heif-capi/src/composite/tests.rs,overlay_clamps_alpha
+pixelimage_overlay,tests/pixelimage_overlay.cc#L534,overlay refuses sample formats that it cannot compose,crates/heif-capi/src/composite/tests.rs,overlay_rejects_incompatible_storage
+add_channel_checks,tests/add_channel_checks.cc#L40,add_channel rejects an oversized Cb plane (GHSA-j2rv-58fh-w8pw),crates/heif-capi/src/image/writable/contracts.rs,reject_oversized_cb
+add_channel_checks,tests/add_channel_checks.cc#L53,add_channel rejects an undersized (round-down) chroma plane,crates/heif-capi/src/image/writable/contracts.rs,reject_rounded_down_chroma
+add_channel_checks,tests/add_channel_checks.cc#L66,add_channel accepts correctly-subsampled chroma planes,crates/heif-capi/src/image/writable/contracts.rs,ceil_subsampled_planes
+add_channel_checks,tests/add_channel_checks.cc#L102,add_channel does not constrain non-chroma auxiliary planes,crates/heif-capi/src/image/writable/contracts.rs,independent_depth_plane_dimensions
+add_channel_checks,tests/add_channel_checks.cc#L122,add_channel checks the bit depth of interleaved formats,crates/heif-capi/src/image/writable/contracts.rs,packed_component_depth_contract

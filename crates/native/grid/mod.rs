@@ -24,7 +24,6 @@ pub(crate) mod planar;
 pub(crate) mod progress;
 pub use access::{GridDecoder, GridTiling};
 mod rotate;
-#[cfg(heif_av1)]
 mod stage;
 use rotate::Rotated420;
 
@@ -720,12 +719,22 @@ fn render_grid(
         && grid.columns > 1
         && first.height % 2 == 0;
     let band_height = if striped { HDR_STRIPE } else { band_height };
-    // A horizontal strip of large AV1 tiles can make almost the entire
-    // output resident while the last decoder surfaces are still live.
-    #[cfg(heif_av1)]
-    let staged = matches!(target, Target::Rgb)
+    // A horizontal AV1 strip can fault in the whole RGB allocation
+    // before the last decoder closes. The same happens with a few HEVC
+    // rows processed concurrently. Keep HEVC direct writers for large
+    // canvases and when the number of workers cannot cover all rows.
+    let overlap = if cfg!(heif_av1) {
+        grid.rows == 1
+    } else {
+        cfg!(target_arch = "x86_64")
+            && threads > 1
+            && grid.rows <= threads
+            && first.height as usize % stage::ROWS == 0
+            && pixels <= 4 * 1024 * 1024
+    };
+    let staged = overlap
+        && matches!(target, Target::Rgb)
         && format == Format::I420
-        && grid.rows == 1
         && cols > 1
         && !layout.transpose
         && !layout.flip_x
@@ -735,15 +744,12 @@ fn render_grid(
         && width <= 8192
         && height <= 8192
         && tile_pixels >= 256 * 1024;
-    #[cfg(heif_av1)]
     let band_height = if staged { stage::ROWS } else { band_height };
     // A large page spans many adjacent tile columns. If every band is
     // active simultaneously the first column can fault in the entire
     // output before the other columns have released any gain samples.
     let huge = !progressive || height.div_ceil(band_height) > threads as usize;
     let len = pixels as usize * bpp;
-    #[cfg(not(heif_av1))]
-    let staged = false;
     let mut bytes = if staged {
         crate::rgba::zeroed_storage(len).ok_or(Limit)?
     } else {
@@ -838,22 +844,34 @@ fn render_grid(
                 i
             };
             let tile = &grid.tiles[slot];
-            let mut render = || canvas.tile(tile, slot % cols, slot / cols, timer.as_deref_mut());
-            #[cfg(not(heif_av1))]
-            let result = render()?;
-            #[cfg(heif_av1)]
             let result = if staged {
                 let left = (slot % cols) * tile.width as usize;
+                let top = (slot / cols) * tile.height as usize;
                 let w = (tile.width as usize).min(width - left);
-                native::owned::tile(&mut surface, tile, timer.as_deref_mut(), |picture| {
-                    stage::store(&canvas.bands, width, left, w, picture)?;
-                    Ok::<_, DecodeError>(heif_pixels::source_color(
-                        grid.color,
-                        picture.view().source_color(),
-                    ))
-                })??
+                let store = |view: crate::PlaneView<'_>| -> Result<Nclx> {
+                    stage::store(
+                        &canvas.bands,
+                        width,
+                        left,
+                        w,
+                        top,
+                        tile.height as usize,
+                        &view,
+                    )?;
+                    Ok(heif_pixels::source_color(grid.color, view.source_color()))
+                };
+                #[cfg(heif_av1)]
+                let stored =
+                    native::owned::tile(&mut surface, tile, timer.as_deref_mut(), |picture| {
+                        store(picture.view())
+                    });
+                #[cfg(not(heif_av1))]
+                let stored = with_tile(tile, 1, timer.as_deref_mut(), |picture| {
+                    store(picture.view())
+                });
+                stored??
             } else {
-                render()?
+                canvas.tile(tile, slot % cols, slot / cols, timer.as_deref_mut())?
             };
             compatible(&mut info, result)?;
             i = next.fetch_add(1, Ordering::Relaxed);
@@ -897,9 +915,8 @@ fn render_grid(
             info.ok_or(Invalid("empty grid"))
         })?
     };
-    #[cfg(heif_av1)]
     if staged {
-        #[cfg(feature = "bench")]
+        #[cfg(all(heif_av1, feature = "bench"))]
         let _pixels = crate::stages::pixels();
         stage::expand(&mut bytes, width, color, count)?;
     }
