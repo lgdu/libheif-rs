@@ -9,6 +9,8 @@ import argparse
 import csv
 import json
 import os
+import re
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -124,8 +126,45 @@ def exercise(folder, program, version, codec, gop, options):
             " ".join(map(str, cuts)), len(src), FRAMES, FRAMES, seeks]
 
 
+CLIENT_FIELDS = ("ffmpeg codec gop packets raw_bytes raw_checksum raw_end "
+                 "direct_fragment_end matching_yuv_frames yuv_end ffmpeg_frames")
+
+
+def ordinary(client, folder, program, version, codec, gop, options):
+    # The upstream sequence C client expects 64x64 4:2:0 in YUV mode.
+    run(folder, *FFMPEG, "-f", "lavfi", "-i", f"testsrc2=size=64x64:rate={FPS}",
+        "-frames:v", str(FRAMES), *options, "source.mp4")
+    run(folder, program, str(TARGET_MS), "export")
+
+    def read(name, mode):
+        result = subprocess.run([client, name, mode], cwd=folder, capture_output=True,
+                                check=True, timeout=90)
+        # libde265 can print plugin warnings before the client summary.
+        status = result.stderr.decode().strip().splitlines()[-1]
+        return dict(re.findall(r"(\w+)=(\S+)", status)), result.stdout
+
+    raw, _ = read("source.mp4", "raw")
+    direct, _ = read("complete.mp4", "raw")
+    if raw["count"] != str(FRAMES) or raw["end"] != "13/0" or direct["end"] != "2/0":
+        raise ValueError(f"{gop}: unexpected original parser behavior")
+    if read("export.mp4", "raw") != (raw, b""):
+        raise ValueError(f"{gop}: packet transcript differs after ordinary export")
+    expected, pixels = read("source.mp4", "yuv")
+    count = int(expected["count"])
+    if count <= 0 or len(pixels) != count * 64 * 64 * 3 // 2:
+        raise ValueError(f"{gop}: no valid upstream pixels")
+    if read("export.mp4", "yuv") != (expected, pixels):
+        raise ValueError(f"{gop}: original source/export output differs")
+    full = decode(folder, "source.mp4")
+    if len(full) != FRAMES * 64 * 64 * 3 // 2 or decode(folder, "export.mp4") != full:
+        raise ValueError(f"{gop}: FFmpeg source/export output differs")
+    return [version, codec, gop, FRAMES, raw["bytes"], raw["checksum"], raw["end"],
+            direct["end"], count, expected["end"], FRAMES]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client", type=Path, help="run ordinary export checks using the original libheif C client")
     parser.add_argument("--cra", action="store_true", help="also test open GOP without leading pictures")
     parser.add_argument("--work", type=Path, default=ROOT / "target/p141c")
     parser.add_argument("--check", type=Path, help="compare the resulting CSV with this file")
@@ -138,17 +177,22 @@ def main():
     cases = list(CASES)
     if args.cra:
         cases.append(("hevc", "cra", (*X265, PARAMS.replace("bframes=3", "bframes=0") + "1")))
+    check = ordinary if args.client else exercise
+    prefix = [args.client.resolve()] if args.client else []
     for case in cases:
         with TemporaryDirectory(dir=work) as tmp:
-            rows.append(exercise(Path(tmp), program, version, *case))
-    output = work.parent / "independent.csv"
+            rows.append(check(*prefix, Path(tmp), program, version, *case))
+    output = work.parent / ("ordinary.csv" if args.client else "independent.csv")
     with output.open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(FIELDS.split())
+        writer.writerow((CLIENT_FIELDS if args.client else FIELDS).split())
         writer.writerows(rows)
     if args.check and output.read_bytes() != args.check.read_bytes():
         raise ValueError(f"results differ from {args.check}")
-    print(f"{output}: {sum(row[-2] for row in rows)} matching independent frames")
+    if args.client:
+        print(f"{output}: {sum(row[-3] for row in rows)} matching original source/export frames")
+    else:
+        print(f"{output}: {sum(row[-2] for row in rows)} matching independent frames")
 
 
 if __name__ == "__main__":

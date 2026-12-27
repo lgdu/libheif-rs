@@ -264,3 +264,167 @@ def upstream_cases(rows):
                           evidence=(r.evidence + " benchmarks/c-api/upstream_cases.py docs/p13-catch.csv").strip())
     if pending:
         raise ValueError(f"Missing upstream cases {pending}")
+
+
+def p14(tables):
+    """Overlay direct executions, without inferring independent Rust ports."""
+    def load(panel):
+        with (BASE / f"p142-{panel}.csv").open() as stream:
+            return list(csv.DictReader(stream))
+
+    def by_location(panel, expected):
+        records = load(panel)
+        result = {(r["suite"], r["source"]): r for r in records}
+        if len(records) != expected or len(result) != expected:
+            raise ValueError(f"Duplicate or missing Catch2 locations in {panel}")
+        return result
+
+    cases = by_location("cases", 303)
+    modules = by_location("conditional", 25)
+    if any(key not in cases or cases[key]["case"] != row["case"] for key, row in modules.items()):
+        raise ValueError("Unexpected conditional case")
+    cases.update(modules)
+    failures = {(r["suite"], r["source"]) for r in load("gaps")}
+    if failures != {key for key, row in cases.items() if row["rust"] == "fail"}:
+        raise ValueError("Upstream assertion differences have changed")
+    suites = {}
+    for i, r in enumerate(tables["test-cases"]):
+        key = r.group, r.origin
+        result = cases.pop(key, None)
+        if not result:
+            continue
+        if (result["original"] != "pass" or result["rust"] not in {"pass", "fail"}
+                or r.verification == "上游停用" or result["case"].strip() != r.name.strip()):
+            raise ValueError(f"Review test conditions for {key}")
+        passed = key not in failures
+        evidence = "benchmarks/c-api/p142_cases.py docs/p142-cases.csv"
+        if key in modules:
+            evidence += " docs/p142-conditional.csv"
+        if not passed:
+            evidence += " docs/p142-gaps.csv"
+        suites.setdefault(r.group, []).append(passed)
+        state = ("已验证" if r.implementation == "已移植" else "原版用例通过") if passed else "差异复现"
+        verdict = "两端通过" if passed else "原版通过，Rust 首次未通过的断言见差异表"
+        scope = "含上游 heifio 前端，" if r.group in {"exif_ifd_loop", "pngdecode", "tiffdecode"} else ""
+        note = "未另写 Rust 用例。" if r.implementation == "未移植" else "此前移植范围见下文。" + r.gap
+        tables["test-cases"][i] = replace(
+            r, verification=state, gap=f"P14.2 {scope}{verdict}。{note}",
+            evidence=(r.evidence + " " + evidence).strip())
+    if cases or len(suites) != 85:
+        raise ValueError("Unmapped upstream programs")
+    for i, r in enumerate(tables["test-targets"]):
+        results = suites.pop(r.name, None)
+        if results is not None:
+            passed = sum(results)
+            state = ("已验证" if r.implementation == "已移植" else "原版用例通过") if all(results) else "差异复现"
+            tables["test-targets"][i] = replace(
+                r, verification=state, gap=f"P14.2 原版程序直接对照 {passed}/{len(results)} 例两端通过。" + r.gap,
+                evidence=(r.evidence + " docs/p142-cases.csv docs/p142-conditional.csv docs/p142.zh-CN.md").strip())
+    if suites:
+        raise ValueError("Unmapped CTest targets")
+
+    # These translation units cannot be linked to a stable C provider.
+    # An upstream-only success must not upgrade the Rust result.
+    internal = by_location("scope", 243)
+    private = {k[0] for k in internal}
+    if len(private) != 41:
+        raise ValueError("Recheck private C++ suite boundaries")
+    for i, r in enumerate(tables["test-cases"]):
+        item = internal.pop((r.group, r.origin), None)
+        if item is None:
+            continue
+        if (item["original"] != "pass" or item["abi"] != "private-cpp" or not item["missing_symbol"]
+                or r.implementation != item["port"] or "docs/p142-cases.csv" in r.evidence):
+            raise ValueError(f"Unexpected internal test at {r.origin}")
+        tables["test-cases"][i] = replace(r,
+            gap=f"P14.2 原版通过，依赖非公开 C++ 符号，Rust 状态仅指独立移植。" + r.gap,
+            evidence=(r.evidence + " docs/p142-scope.csv benchmarks/c-api/p142_scope.py").strip())
+    for i, r in enumerate(tables["test-targets"]):
+        if r.name in private:
+            private.remove(r.name)
+            tables["test-targets"][i] = replace(r,
+                gap="P14.2 依赖原版内部 C++ 符号，不能直接链接稳定 ABI。" + r.gap,
+                evidence=(r.evidence + " docs/p142-scope.csv benchmarks/c-api/p142_scope.py").strip())
+    if private or internal:
+        raise ValueError("Unmapped internal C++ tests")
+
+    branches = by_location("sections", 60)
+    for i, r in enumerate(tables["test-details"]):
+        item = branches.pop((r.group, r.origin), None)
+        if item is None:
+            continue
+        if r.kind not in ("DYNAMIC_SECTION", "SECTION"):
+            raise ValueError(f"Branch kind changed at {r.origin}")
+        state, label = {
+            "pass": ("已验证" if r.implementation == "已移植" else "原版用例通过", "两端均通过"),
+            "fail": ("差异复现", "Rust 分支断言失败"),
+            "not-reached": ("局部验证", "Rust 未到达该分支，保留独立移植记录"),
+            "partial": ("局部验证", "两端执行次数不同"),
+        }[item["result"]]
+        tables["test-details"][i] = replace(
+            r, verification=state, gap=f"P14.2 {label}。" + r.gap,
+            evidence=(r.evidence + " docs/p142-sections.csv benchmarks/c-api/p142_sections.py").strip())
+    if branches:
+        raise ValueError("Unmapped upstream sections")
+
+    installs = load("modules")
+    plugins = {f"WITH_{m['backend']}_PLUGIN" for m in installs if m["test"] == "module"
+               and m["mode"] == "isolated+combined" and int(m["matches"]) > 0}
+    if len(plugins) != 14 or sum(int(m["matches"]) for m in installs if m["test"] == "SDL") != 36:
+        raise ValueError("Review optional module and viewer coverage")
+    for i, r in enumerate(tables["config"]):
+        if r.group == "CMakeLists.txt" and r.name in plugins:
+            plugins.remove(r.name)
+            tables["config"][i] = replace(
+                r, implementation="部分实现", verification="局部验证",
+                gap="P14.2 Linux x86-64 可选独立模块，单独加载和联合安装均核对描述符。未覆盖所有编解码组合。",
+                evidence="CMakeLists.txt cmake/Plugins.cmake benchmarks/c-api/p142_modules.py docs/p142-modules.csv")
+    if plugins:
+        raise ValueError(f"Unknown optional switches {plugins}")
+    settings = {(m["entry"], m["source"]): m for m in load("options")}
+    if len(settings) != 34:
+        raise ValueError("Review remaining configuration entries")
+    for i, r in enumerate(tables["config"]):
+        setting = settings.pop((r.name, r.origin), None)
+        if not setting:
+            continue
+        impl, check, gap = {
+            "ignored": ("未实现", "差异复现", "Linux CMake 未使用该设置。未安装依赖的上游工具只核对配置期行为。"),
+            "platform-unverified": ("未实现", "未验证", "此平台的原生库和分发方式尚未验收。"),
+            "module-only": ("部分实现", "差异复现", "影响可选模块安装，无法同步关闭 Cargo 内置后端。"),
+            "rejected": ("未实现", "差异复现", "启用后主动报告配置错误，未生成上游目标。"),
+            "same-plan": ("部分实现", "局部验证", "两端均启用 GeoTIFF 编译定义与链接。未对照输出文件。"),
+            "project-relative": ("部分实现", "局部验证", "两端均读取配置，从各自项目根目录寻找依赖。本轮缺少内置 PNG 目录。"),
+            "upstream-disabled": (r.implementation, "上游停用", "SVT 两端枚举均无此参数。"),
+            "same-initial-limits": ("已实现", "已验证", "8 个 C 上下文核对 19 个默认字段。仅 off 和 OFF 关闭限制，环境更改只影响新上下文。"),
+            "missing-ABI": ("未实现", "局部验证", "原版实验构建核对写入字段，Rust 未导出实验接口，不能写入。"),
+        }[setting["result"]]
+        tables["config"][i] = replace(r, implementation=impl, verification=check,
+            gap=(r.gap + " " if check == "上游停用" else "") + "P14.2 " + gap, evidence=(r.evidence + " docs/p142-options.csv benchmarks/c-api/p142_options.py").strip())
+    if settings:
+        raise ValueError(f"Unmapped configuration observations {settings}")
+
+    options = {"heif-view": {"-d", "--speedup", "--show-frame-duration", "--show-track-metadata", "--ignore-editlist"},
+               "heif-enc": {"-S", "--fps", "--max-frames", "--repetitions"}}
+    for i, r in enumerate(tables["cli"]):
+        if r.name in options.get(r.group, ()):
+            options[r.group].remove(r.name)
+            tables["cli"][i] = replace(
+                r, gap="P14.2 HEIC、AVIF 三帧和两轮播放，交叉核对 SDL 软件渲染与输出。其他组合待验。",
+                evidence=r.evidence + " benchmarks/c-api/p142_sdl.cc benchmarks/c-api/p142_modules.py docs/p142-modules.csv")
+    if any(options.values()):
+        raise ValueError("Unexpected CLI options")
+    symbols = {r["probe"]: r for r in load("experimental") if r["probe"].startswith("heif_")}
+    if len(symbols) != 21:
+        raise ValueError("Unexpected experimental ABI")
+    for i, r in enumerate(tables["api"]):
+        if r.name in symbols:
+            entry = symbols.pop(r.name)
+            if (entry["rust"], entry["upstream_stable"]) != ("absent", "absent"):
+                raise ValueError(f"Review export status for {r.name}")
+            status = "实验构建导出此函数。" if entry["upstream_experimental"] == "export" else "实验构建也未导出。"
+            tables["api"][i] = replace(r, verification="局部验证",
+                gap="P14.2 双方稳定构建均未导出。" + status + r.gap,
+                evidence=(r.evidence + " docs/p142-experimental.csv benchmarks/c-api/p142_experimental.py").strip())
+    if symbols:
+        raise ValueError(f"Unmapped extension declarations {symbols}")

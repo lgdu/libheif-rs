@@ -23,6 +23,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(recut, output);
     fs::write("complete.mp4", &recut)?;
     let after = SequenceMovie::parse(&output)?;
+    if env::args().nth(2).as_deref() == Some("export") {
+        let opts = heif_core::PlayerExportOptions {
+            handler: heif_core::VisualHandler::Video,
+            allow_edits: true,
+            ..Default::default()
+        };
+        let export = if &track.descriptions()[0].kind == b"hvc1" {
+            after.heic_track(0)?.export_for_player(opts)?
+        } else {
+            after.avif_track(0)?.export_for_player(opts)?
+        };
+        fs::write("export.mp4", export.bytes)?;
+    }
     let src = movie.samples(track.id)?;
     let dst = after.samples(track.id)?;
     assert_eq!(src.len(), dst.len());

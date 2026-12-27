@@ -252,22 +252,13 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-// The two controlled HEVC fixtures have 48-frame closed GOPs and their
-// hvcC records are in the first 16 KiB. Export only complete packet data
+// The two controlled HEVC fixtures have 48-frame closed GOPs and may switch
+// hvcC records. Export only complete packet data
 // from the first GOP and from a checkpoint after descriptor changes.
 #[cfg(current)]
 fn recover(path: &str) -> Result<()> {
     use std::io::{Seek, SeekFrom, Write};
     let mut input = fs::File::open(path)?;
-    let mut buf = [0; 16384];
-    input.read_exact(&mut buf)?;
-    let mut entries = Vec::new();
-    for (i, w) in buf.windows(4).enumerate() {
-        if w == b"hvcC" {
-            let size = u32::from_be_bytes(buf[i - 4..i].try_into()?) as usize;
-            entries.push(heif_core::HevcEntry::parse(&buf[i + 4..i + size - 4])?);
-        }
-    }
     let mut r = heif_core::FragmentWindow::new(256 * 1024);
     let mut buf = [0u8; 16384];
     let mut mark = None;
@@ -283,6 +274,21 @@ fn recover(path: &str) -> Result<()> {
             input.seek(SeekFrom::Start(pos))?;
             let n = input.read(&mut buf)?;
             assert!(n > 0 && r.push(&buf[..n])? > 0);
+            if r.status()? != heif_core::FragmentStatus::Ready {
+                continue;
+            }
+            let tracks = r.tracks()?;
+            let entries = tracks[0].descriptions().len();
+            let configs = (1..=entries as u32)
+                .map(|i| match tracks[0].visual_description(i)?.entry {
+                    heif_core::VisualEntry::Hevc(e) => Ok(e.hevc_config.to_vec()),
+                    _ => Err(heif_core::ItemError::Invalid("HEVC description")),
+                })
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let entries = configs
+                .iter()
+                .map(|v| heif_core::HevcEntry::parse(v))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
             while let Some(p) = r.next_packet() {
                 if p.sample_index < target * 48 {
                     continue;

@@ -54,7 +54,7 @@ def assemble(data):
     return tables
 
 
-def apply_status(tables, path):
+def apply_status(tables, path, *, direct=True):
     lookup = {}
     for table, rows in tables.items():
         for i, r in enumerate(rows):
@@ -82,6 +82,8 @@ def apply_status(tables, path):
     previous = tuple(tables["api"])
     review.apply_final(tables["api"])
     review.upstream_cases(tables["test-cases"])
+    if direct:
+        review.p14(tables)
     return previous
 
 

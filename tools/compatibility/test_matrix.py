@@ -19,7 +19,76 @@ class MatrixTests(unittest.TestCase):
     def setUpClass(cls):
         cls.data = source_files(ROOT / f"target/libheif-bench/libheif-{VERSION}.tar.gz")
         cls.tables = assemble(cls.data)
-        cls.api_at_p135 = apply_status(cls.tables, HERE / "status.tsv")
+        cls.api_at_p135 = apply_status(cls.tables, HERE / "status.tsv", direct=False)
+        # The P10–P13 tests below check the original independent Rust
+        # ports. C++ Catch2 execution against the ABI is a separate claim.
+        cls.ports = cls.tables
+        cls.tables = assemble(cls.data)
+        apply_status(cls.tables, HERE / "status.tsv")
+
+    def test_p14_execution_overrides_do_not_change_rust_port_counts(self):
+        def panel(name):
+            with (ROOT / "docs" / f"p142-{name}.csv").open() as f:
+                return {(r["suite"], r["source"]): r for r in csv.DictReader(f)}
+        cases = panel("cases")
+        supplemented = panel("conditional")
+        self.assertEqual((len(cases), len(supplemented)), (303, 25))
+        self.assertLessEqual(supplemented.keys(), cases.keys())
+        cases.update(supplemented)
+        failed = panel("gaps")
+        self.assertEqual(failed.keys(), {k for k, v in cases.items() if v["rust"] == "fail"})
+        targets = {r.name: r for r in self.tables["test-targets"]}
+        self.assertEqual(len({k[0] for k in cases}), 85)
+        for name in {k[0] for k in cases}:
+            self.assertEqual(targets[name].verification == "差异复现", any(k[0] == name for k in failed))
+        for old, new in zip(self.ports["test-cases"], self.tables["test-cases"], strict=True):
+            self.assertEqual(old.implementation, new.implementation)
+            key = (new.group, new.origin)
+            result = cases.pop(key, None)
+            if result is None:
+                if old.verification == "上游停用":
+                    self.assertEqual(old, new)
+                else:
+                    self.assertEqual(old.verification, new.verification)
+                    self.assertIn("docs/p142-scope.csv", new.evidence)
+            else:
+                self.assertIn("docs/p142-cases.csv", new.evidence)
+                if key in failed:
+                    self.assertEqual(new.verification, "差异复现")
+                    self.assertIn("docs/p142-gaps.csv", new.evidence)
+                else:
+                    self.assertIn(new.verification, ("已验证", "原版用例通过"))
+        self.assertFalse(cases)
+        private = panel("scope")
+        self.assertEqual(len(private), 243)
+        self.assertEqual(len({k[0] for k in private}), 41)
+        self.assertTrue(all(r["abi"] == "private-cpp" and r["missing_symbol"] for r in private.values()))
+        initial = panel("initial-gaps")
+        self.assertEqual((len(initial), len(failed)), (135, 98))
+        self.assertTrue(failed.keys() < initial.keys())
+        self.assertFalse(any(row["category"] == "accepted" for row in failed.values()))
+        sections = panel("sections")
+        self.assertEqual(Counter(r["result"] for r in sections.values()), {"pass": 44, "fail": 14, "not-reached": 2})
+        for r in self.tables["test-details"]:
+            if "docs/p142-sections.csv" in r.evidence:
+                result = sections.pop((r.group, r.origin))["result"]
+                self.assertEqual(r.verification == "差异复现", result == "fail")
+        self.assertFalse(sections)
+        self.assertEqual(sum("docs/p142-modules.csv" in r.evidence for r in self.tables["config"]), 14)
+        self.assertEqual(sum("docs/p142-modules.csv" in r.evidence for r in self.tables["cli"]), 9)
+        self.assertEqual(sum("docs/p142-experimental.csv" in r.evidence for r in self.tables["api"]), 21)
+
+    def test_p14_remaining_configuration_dispositions(self):
+        settings = {(r.name, r.origin): r for r in self.tables["config"] if "docs/p142-options.csv" in r.evidence}
+        self.assertEqual(len(settings), 34)
+        self.assertEqual(Counter(r.verification for r in settings.values()), {
+            "未验证": 2, "局部验证": 13, "差异复现": 17, "已验证": 1, "上游停用": 1})
+        self.assertEqual({r.name for r in self.tables["config"] if r.verification == "未验证"},
+                         {"BUILD_FRAMEWORK", "LIBHEIF_PLUGIN_PATH"})
+        self.assertEqual(next(r for r in settings.values() if r.name == "LIBHEIF_SECURITY_LIMITS").verification, "已验证")
+        for r in settings.values():
+            if r.name in {"WITH_LIBDE265", "WITH_X265", "WITH_DAV1D", "WITH_AOM_ENCODER"}:
+                self.assertEqual((r.implementation, r.verification), ("部分实现", "差异复现"))
 
     def test_untrusted_archive_is_rejected_before_parsing(self):
         with self.assertRaisesRegex(ValueError, "checksum"):
@@ -108,7 +177,7 @@ class MatrixTests(unittest.TestCase):
         from review import final_calls
 
         prior = {r.name: r for r in self.api_at_p135 if r.implementation == "部分实现"}
-        current = {r.name: r for r in self.tables["api"]}
+        current = {r.name: r for r in self.ports["api"]}
         calls = final_calls()
         self.assertEqual(set(calls), set(prior))
         self.assertEqual(Counter(r["phase"] for r in calls.values()), {"p136": 69, "p137": 71, "p138": 69})
@@ -525,7 +594,7 @@ class MatrixTests(unittest.TestCase):
 
         archs = {"aarch64", "x86_64"}
         presets = rows("presets")
-        names = {r.name for r in self.tables["config"] if r.kind == "构建预设"}
+        names = {r.name for r in self.ports["config"] if r.kind == "构建预设"}
         self.assertEqual(len(names), 5)
         self.assertEqual(Counter((r["arch"], r["preset"]) for r in presets),
                          Counter(product(archs, names)))
@@ -533,7 +602,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(row["modules"], "5" if row["preset"] == "release" else "0")
             self.assertEqual(row["library"], "static" if row["preset"] == "fuzzing" else "shared")
             self.assertEqual(row["ctest"], "passed" if row["preset"] in {"develop", "testing"} else "off")
-        switches = {r.name for r in self.tables["config"] if r.name.endswith("_PLUGIN")
+        switches = {r.name for r in self.ports["config"] if r.name.endswith("_PLUGIN")
                     and "cmake/Plugins.cmake" in r.evidence.split()}
         self.assertEqual(switches, {f"WITH_{k}_PLUGIN" for k in
                          ("AOM_DECODER", "AOM_ENCODER", "LIBDE265", "DAV1D", "X265")})
@@ -544,7 +613,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(Counter((r["arch"], r["comparison"]) for r in records),
                              Counter(product(archs, labels)))
             self.assertTrue(all(r["result"] == "equal" for r in records))
-        cli = self.tables["cli"]
+        cli = self.ports["cli"]
         self.assertEqual(len({r.group for r in cli}), 7)
         self.assertEqual(Counter(r.kind for r in cli), {"长选项": 125, "短选项": 43})
         for table, recognized in (("options", 159), ("development", 168)):
@@ -857,7 +926,7 @@ class MatrixTests(unittest.TestCase):
         cases = {r.name: r for r in self.tables["test-cases"]}
         self.assertEqual(cases["HEVC ispe odd size"].implementation, "部分移植")
         self.assertEqual(cases["AVIF ispe odd size"].implementation, "部分移植")
-        self.assertEqual(cases["x265 rejects oversized images"].verification, "局部验证")
+        self.assertEqual(cases["x265 rejects oversized images"].verification, "原版用例通过")
 
     def test_native_rows_do_not_imply_general_conversion_or_c_abi_support(self):
         entries = {r.name: r for r in self.tables["features"]}
@@ -1852,7 +1921,7 @@ class MatrixTests(unittest.TestCase):
         self.assertNotIn("docs/avif-selection.csv", features["逐帧解码"].evidence.split())
 
     def test_avif_sequence_evidence_and_boundaries(self):
-        features = {r.name: r for r in self.tables["features"]}
+        features = {r.name: r for r in self.ports["features"]}
         for name in ("轨道和时基", "原始样本", "逐帧解码", "轨道引用"):
             row = features[name]
             self.assertEqual((row.implementation, row.verification), ("部分实现", "局部验证"))
@@ -1871,7 +1940,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("nearest_sync_sample", features["轨道引用"].gap)
         self.assertIn("tref/auxl", features["轨道引用"].gap)
         self.assertIn("315 个颜色样本", features["原始样本"].gap)
-        options = {r.name: r for r in self.tables["config"] if r.group == "heif_decoding_options"}
+        options = {r.name: r for r in self.ports["config"] if r.group == "heif_decoding_options"}
         edits = options["ignore_sequence_editlist"]
         self.assertEqual((edits.implementation, edits.verification), ("部分实现", "局部验证"))
         self.assertIn("with_playback", edits.gap)
@@ -1881,7 +1950,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("sample_index", features["原始样本"].gap)
         self.assertIn("空白区间", features["轨道引用"].gap)
         self.assertEqual(features["元数据轨道"].implementation, "部分实现")
-        api = {r.name: r for r in self.tables["api"]}
+        api = {r.name: r for r in self.ports["api"]}
         for name in ("heif_track_decode_next_image", "heif_image_get_duration",
                      "heif_track_get_timescale", "heif_raw_sequence_sample_get_data",
                      "heif_track_get_number_of_repetitions", "heif_track_has_alpha_channel",
@@ -1889,7 +1958,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((api[name].implementation, api[name].verification), ("已实现", "已验证"))
             self.assertIn("docs/c-sequences.csv", api[name].evidence.split())
             self.assertIn("docs/avif-sequence.csv", api[name].evidence.split())
-        cases = {r.origin:r for r in self.tables["test-cases"]}
+        cases = {r.origin:r for r in self.ports["test-cases"]}
         for suite, lines in (("sequence_no_decoder_output", (277, 371, 493)),
                              ("sequence_timing_overflow", (53, 116, 166))):
             for line in lines:
@@ -1950,7 +2019,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(r["rust"], "same" if r["writer"] == "rust" else "rejected-order")
 
         upstream = read("upstream")
-        cases = {r.origin: r for r in self.tables["test-cases"]}
+        cases = {r.origin: r for r in self.ports["test-cases"]}
         keys = {f"tests/{r['suite']}.cc#L{r['line']}" for r in upstream}
         self.assertEqual(len(keys), 45)
         self.assertEqual(keys, {k for k, r in cases.items() if "P10.26" in r.gap})
@@ -2041,9 +2110,9 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(len(r["inputs_sha256"]), 64 if int(r["reader_calls"]) else 0)
         for table, key, expected in (("test-targets", None, 44), ("test-cases", "roots", 211),
                                      ("test-details", "details", 81)):
-            p11 = [r for r in self.tables[table] if r.phase == "P11"]
+            p11 = [r for r in self.ports[table] if r.phase == "P11"]
             self.assertEqual(len(p11), expected)
-            relevant = [r for r in self.tables[table] if (r.group if key else r.name) in names]
+            relevant = [r for r in self.ports[table] if (r.group if key else r.name) in names]
             self.assertEqual(Counter(r.group if key else r.name for r in relevant),
                              Counter({s["suite"]: int(s[key]) if key else 1 for s in suites}))
             for r in p11 + relevant:
@@ -2501,7 +2570,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(r["libheif_encode_vs_input"], "different" if r["file"] in changed else "exact")
             self.assertEqual((r["rust_encode_vs_input"], r["libheif_reads_rust"]), ("exact", "exact"))
         for table, count in (("test-targets", 34), ("test-cases", 147), ("test-details", 62)):
-            covered = [r for r in self.tables[table] if (r.name if table == "test-targets" else r.group) in names]
+            covered = [r for r in self.ports[table] if (r.name if table == "test-targets" else r.group) in names]
             self.assertEqual(len(covered), count)
             for r in covered:
                 self.assertEqual((r.implementation, r.verification), ("已移植", "已验证"))
@@ -2549,7 +2618,7 @@ class MatrixTests(unittest.TestCase):
                              ("44", "40", "80"))
             self.assertEqual(row["libheif_sha256"],
                              keys["movie-switch", row["decoder"], row["requested_threads"]]["frames_sha256"])
-        cases = {r.origin:r for r in self.tables["test-cases"]}
+        cases = {r.origin:r for r in self.ports["test-cases"]}
         for name, lines in (("sequence_no_decoder_output", [321, 345]), ("jpeg_coded_size", [53, 64])):
             for line in lines:
                 case = cases[f"tests/{name}.cc#L{line}"]

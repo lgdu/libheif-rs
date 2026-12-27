@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Reconcile production trials and independent one-CPU AVIF diagnostics."""
+"""Reconcile production trials and independent one- and two-CPU AVIF diagnostics."""
 import argparse
 import csv
 import json

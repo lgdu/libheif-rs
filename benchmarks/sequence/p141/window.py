@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""P14.1d Linux long-sequence checks. Use window.sh to prepare the inputs and binaries."""
+"""P14.1e Linux long-sequence checks. Use window.sh to prepare the inputs and binaries."""
 import argparse
 import csv
 import hashlib
@@ -19,8 +19,8 @@ for key in ("work", "original", "rust"):
 args = cli.parse_args()
 if not __debug__:
     cli.error("Assertions must be enabled")
-libs = {"libheif-1.23.7": args.original.resolve(), "c4ecea2": args.work.resolve() / "old/release",
-        "P14.1d": args.rust.resolve()}
+libs = {"libheif-1.23.7": args.original.resolve(), "a946062": args.work.resolve() / "old/release",
+        "P14.1e": args.rust.resolve()}
 os.chdir(args.work)
 cpu = min(os.sched_getaffinity(0))
 os.sched_setaffinity(0, {cpu})
@@ -44,13 +44,13 @@ def save(path, header, rows):
         writer.writerows(rows)
 
 
-def pixels(path, frame):
+def pixels(path, frame, frames=48):
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "1"]
     if frame:
         cmd += ["-ss", "446"]
-    cmd += ["-i", path, "-frames:v", "48", "-pix_fmt", "+", "-f", "rawvideo", "-"]
+    cmd += ["-i", path, "-frames:v", str(frames), "-pix_fmt", "+", "-f", "rawvideo", "-"]
     data = run(cmd).stdout
-    assert len(data) == 48 * 23040
+    assert len(data) == frames * 23040
     return data
 
 
@@ -78,6 +78,52 @@ def ffprobe(path, count):
         offset += size
     assert offset == len(raw)
     return [path, count, *shifts, hashlib.sha256(raw).hexdigest()]
+
+
+def playback():
+    """Compare physical window output and presentation-oriented C cursors separately."""
+    rows = []
+    size = 23040
+    for stem in sources:
+        flat, frag = stem + ".mp4", stem + ".frag.mp4"
+        block = pixels(flat, 0, 96)
+        resumed = pixels(flat, 10704)
+        decoded = run(["./window-decode", frag])
+        assert decoded.stdout == block + resumed + resumed
+        first = next(i for i in range(96) if max(block[size*i:size*i+15360]) > 16)
+        trace = [list(map(int, line.split())) for line in decoded.stderr.decode().splitlines()]
+        assert [r[0] for r in trace] == [0, 1, 223, 224] and first == 69
+        assert [r[2] for r in trace] == ([1]*4 if stem == "b" else [1, 2, 2, 2])
+        for i, (n, base, desc, held) in enumerate(trace):
+            group = decoded.stdout[i*48*size:(i+1)*48*size]
+            rows.append([frag, "P14.1e", "FFmpeg", base, desc, held, 48, 0, 0, hashlib.sha256(group).hexdigest()])
+        # The C API expands limited range. FFmpeg's rounding differs by
+        # one. The original C decoder may present B frames in another order.
+        full = run(["ffmpeg", "-v", "error", "-i", flat, "-frames:v", "96",
+                    "-vf", "scale=in_range=tv:out_range=full", "-pix_fmt", "yuv420p",
+                    "-f", "rawvideo", "-"]).stdout
+        assert len(full) == len(block)
+        raw = None
+        for name in libs:
+            seq = run(["./client", flat, "sintel", "96"], name)
+            mix = run(["./client", flat, "mix", "96"], name)
+            for report in [seq, mix]:
+                v = fields(report)
+                assert (v["count"], v["ticks"], v["end"]) == ("96", "96000", "0/0")
+            if raw is None:
+                raw = fields(mix)
+            assert fields(mix) == raw
+            selected = b"".join(seq.stdout[i*size:(i+1)*size] for i in range(96) if i % 3 != 1)
+            for mode, data, ref, bound in [("FFmpeg-full", seq.stdout, full, 1),
+                                            ("own-sequential", mix.stdout, selected, 0)]:
+                assert len(data) == len(ref)
+                changed = sum(data[i:i+size] != ref[i:i+size] for i in range(0, len(data), size))
+                diff = max(abs(x-y) for x, y in zip(data, ref))
+                if name != "libheif-1.23.7":
+                    assert diff <= bound, (flat, name, mode, diff)
+                rows.append([flat, name, mode, 0, "", "", len(data)//size, changed, diff,
+                             hashlib.sha256(data).hexdigest()])
+    save("playback.csv", "source reader compared_to base_dts description held_bytes frames different_frames max_delta sha256", rows)
 
 
 def interoperability():
@@ -136,11 +182,11 @@ def benchmark():
         for suffix in ["", ".frag"]:
             path = stem + suffix + ".mp4"
             for mode in ("open", "index", "seek"):
-                for label, exe in [("c4ecea2", "old"), ("P14.1d", "new")]:
+                for label, exe in [("a946062", "old"), ("P14.1e", "new")]:
                     cases.append((path, mode, label, [f"./{exe}-probe", mode, path]))
             if suffix:
-                for label, exe, mode in [("c4ecea2", "old", "retain"), ("P14.1d", "new", "retain"),
-                                         ("P14.1d", "new", "window")]:
+                for label, exe, mode in [("a946062", "old", "retain"), ("P14.1e", "new", "retain"),
+                                         ("P14.1e", "new", "window")]:
                     cases.append((path, mode, label, [f"./{exe}-probe", mode, path]))
             for provider in libs:
                 if suffix and provider == "libheif-1.23.7":
@@ -184,5 +230,6 @@ def benchmark():
     save("window.csv", "arch cpu path mode provider trials median_ms median_peak_kib min_kib max_kib " + data, summary)
 
 
+playback()
 interoperability()
 benchmark()

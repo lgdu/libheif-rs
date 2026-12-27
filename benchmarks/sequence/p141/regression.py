@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 from pathlib import Path
+import math
 import re
 
 DOCS = Path(__file__).resolve().parents[3] / "docs"
@@ -118,8 +119,49 @@ def check_window(suite, rows):
             assert bool(cases[0]["ffmpeg_y_sha256"]) == (codec != "vvc")
 
 
-def verify(root, capture=False, stream=False, window=False):
-    base = "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
+def final_tests(folder):
+    # Require all test groups and identical names on both platforms.
+    def passed(name, groups, filtered=0):
+        text = (folder / name).read_text()
+        totals = sorted(map(int, re.findall(
+            rf"^test result: ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured; {filtered} filtered out;",
+            text, re.M)))
+        names = re.findall(r"^test (.+) \.\.\. ok$", text, re.M)
+        assert totals in groups and sum(totals) == len(names) == len(set(names)), (folder, name, totals)
+        assert text.count("test result:") == len(totals), (folder, name)
+        return set(names)
+
+    raw = passed("p141-tests.txt", [[4, 6, 8, 11]])
+    sync = passed("p141c-tests.txt", [[7, 7, 7, 12]])
+    window = passed("p141d-tests.txt", [[9]])
+    decode = passed("p141e-tests.txt", [[2]])
+    capture = passed("p141e-capture.txt", [[6]])
+    capi = passed("capi.txt", [[47]])
+    layout = passed("p142-layout.txt", [[2, 6]])
+    legacy = passed("p142-legacy.txt", [[2]], 28)
+    assert {"mask_grid_rejects_cycles_wrong_identity_and_incomplete_coverage",
+            "canvas_prototype_keeps_subsampled_tile_offsets_and_rejects_bad_layouts"} <= layout
+    assert any(n.endswith("legacy_read_requires_an_unambiguous_local_single_track") for n in legacy)
+    assert any(n.endswith("mini_payload_charges_both_limits_and_releases_after_use") for n in capi)
+    assert {"physical_iteration_checks_reordered_timing_before_emitting",
+            "multi_extent_cover_gathers_only_referenced_bytes_across_media_boxes"} <= raw
+    assert {"cra_without_leading_pictures_is_a_restart_but_even_late_rasl_and_radl_veto_it",
+            "combined_roll_and_prol_keep_separate_namespaces_and_require_the_longer_preroll",
+            "joint_fragmentation_merges_visual_cuts_requiring_audio_preroll"} <= sync
+    assert "display_geometry_does_not_change_decoded_dimensions" in window
+    assert decode == {"window_restart_and_auxiliary_output", "dependent_fragments_join_only_within_the_budget"}
+    assert {"incremental_bayer_and_custom_component_snapshots", "odd_storage_tile_requires_local_bayer_phase"} <= capture
+    assert {"private_and_bayer_crop_survives_native_slots",
+            "crop_rephases_polarization_and_gathers_native_nuc_values"} <= {n.split("::")[-1] for n in capi}
+    extra = {"group_waits_for_media_across_complete_intervening_boxes",
+             "window_and_writer_share_cra_restart_and_dependency_checks",
+             "vfr_cut_preserves_last_display_duration_across_hidden_packets_and_switches"}
+    assert (len(sync), len(window), len(extra & (sync | window))) == (33, 9, 3)
+    return raw, sync, window, decode, capture, capi, layout, legacy
+
+
+def verify(root, capture=False, stream=False, window=False, final=False, baseline=None):
+    base = "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
     suites = WINDOW if window else STREAM if stream else CAPTURE if capture else {}
     prefix = "p141d-" if window else "p141c-" if stream else "p141b-"
     previous = {(r["panel"], r["file"]): r for r in read(DOCS / base / "regression.csv")}
@@ -129,6 +171,8 @@ def verify(root, capture=False, stream=False, window=False):
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["panel", "file", "rows", "sha256", f"identical_to_{base}"])
     seen = set()
+    checks = None
+    changed = []
     for panel in PANELS:
         folder = root / panel
         for path in sorted(folder.rglob("*.csv")):
@@ -145,20 +189,35 @@ def verify(root, capture=False, stream=False, window=False):
                 merged[suite].extend({"arch": arch, **row} for row in rows)
                 writer.writerow([panel, name, len(rows), digest, "new"])
                 continue
+            assert key in previous, f"Review new table {key}"
             before = previous[key]
             assert len(rows) == int(before["rows"]), key
             same = digest == before["sha256"]
-            if window and key == ("linux-summary", "p13-native.csv"):
+            if not same:
+                changed.append(key)
+            if final and baseline is not None:
+                original = baseline / panel / name
+                assert hashlib.sha256(original.read_bytes()).hexdigest() == before["sha256"], original
+            if final and key == ("linux-summary", "p13-native.csv"):
+                # New C API tests cover sensor transforms and minimized images.
+                native = read(original) if baseline is not None else read(DOCS / "p13-native.csv")
+                assert rows == [dict(row, rust_tests="47") for row in native], key
+            elif window and key == ("linux-summary", "p13-native.csv"):
                 # Two NAL tests, independent Alpha ordering and a retained
                 # input lifetime check are new. Pin every other cell.
-                baseline = read(DOCS / "p13-native.csv")
-                assert all(row["rust_tests"] == "40" for row in baseline)
-                assert rows == [dict(row, rust_tests="44") for row in baseline]
+                native = read(DOCS / "p13-native.csv")
+                assert all(row["rust_tests"] == "40" for row in native)
+                assert rows == [dict(row, rust_tests="44") for row in native]
             elif name in {"p13-rgb8.csv", "c-rgb8.csv"}:
-                baseline = rgb if panel == "linux-summary" else [
+                rgb_rows = rgb if panel == "linux-summary" else [
                     r for r in rgb if panel == "reports-" + r["arch"]
                 ]
-                assert functional(rows) == functional(baseline), key
+                assert functional(rows) == functional(rgb_rows), key
+                if final:
+                    assert all(TIMING <= set(row) and all(0 < float(row[k]) < math.inf for k in TIMING)
+                               for row in rows), key
+                    if baseline is not None:
+                        assert functional(rows) == functional(read(original)), key
             else:
                 assert same, f"Review new results for {key}"
             writer.writerow([panel, name, len(rows), digest, int(same)])
@@ -173,9 +232,14 @@ def verify(root, capture=False, stream=False, window=False):
             }, (panel, name, states)
         frames = Counter((r["codec"], r["comparison"]) for r in read(folder / "c-sequences-public.csv"))
         assert frames == {("HEIC", "exact"): 24, ("AVIF", "exact"): 95}
-        tests = (folder / "p141-tests.txt").read_text()
-        totals = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", tests)
-        assert sorted(map(int, totals)) == [3, 6, 8, 10], (panel, totals)
+        if final:
+            current = final_tests(folder)
+            assert checks is None or checks == current, "Native test names differ across platforms"
+            checks = current
+        else:
+            tests = (folder / "p141-tests.txt").read_text()
+            totals = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", tests)
+            assert sorted(map(int, totals)) == [3, 6, 8, 10], (panel, totals)
         encoded = read(folder / "c-encode.csv") + read(folder / "c-encode-public.csv")
         assert len(encoded) == 58 and all(r["same_file"] == r["same_pixels"] == "1" for r in encoded)
         if stream or window:
@@ -186,9 +250,18 @@ def verify(root, capture=False, stream=False, window=False):
             assert "test result: ok. 44 passed; 0 failed; 0 ignored;" in (folder / "capi.txt").read_text()
             tests = (folder / "p141d-tests.txt").read_text()
             assert "test result: ok. 7 passed; 0 failed; 0 ignored;" in tests
-        print(panel, "357 inputs, 119 frames, 58 encodes,", 62 if window else 55 if stream else 27, "sequence tests")
+        if final:
+            print(panel, "357 inputs, 119 frames, 58 encodes,", sum(map(len, checks[:4])),
+                  "sequence tests,", len(checks[4]), "capture tests,", len(checks[5]), "C API tests,",
+                  len(checks[6]) + len(checks[7]), "layout and legacy tests")
+        else:
+            print(panel, "357 inputs, 119 frames, 58 encodes,", 62 if window else 55 if stream else 27, "sequence tests")
     assert seen == set(previous), set(previous) - seen
+    if final:
+        print(f"{len(seen) - len(changed)}/{len(seen)} reports identical to P14.1d. Reviewed changes", changed)
     results = {"regression.csv": output.getvalue()}
+    if final:
+        results["native.csv"] = (root / "linux-summary/p13-native.csv").read_text()
     for name, rows in merged.items():
         assert len(rows) == 2 * suites[name]
         left, right = ([{k: v for k, v in r.items() if k != "arch"}
@@ -206,15 +279,19 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Contains " + ", ".join(PANELS))
     parser.add_argument("--check", action="store_true", help="Compare the exact archived run, including timings")
+    parser.add_argument("--baseline", type=Path, help="Also check all raw P14.1d CSV files against the archived hashes")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--final", action="store_true", help="P14 final against P14.1d, including window and capture tests")
     group.add_argument("--window", action="store_true", help="P14.1 batch four, bounded packets, Alpha and NAL")
     group.add_argument("--stream", action="store_true", help="P14.1 batch three, segmented input and drain")
     group.add_argument("--capture", action="store_true", help="P14.1 batch two, including five plugin/capture reports")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Assertions must be enabled")
-    folder = DOCS / ("p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
-    for name, data in verify(args.root, args.capture, args.stream, args.window).items():
+    if args.baseline is not None and not args.final:
+        parser.error("--baseline requires --final")
+    folder = DOCS / ("p14" if args.final else "p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
+    for name, data in verify(args.root, args.capture, args.stream, args.window, args.final, args.baseline).items():
         path = folder / name
         if args.check:
             if data != path.read_text():

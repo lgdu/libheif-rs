@@ -1,0 +1,136 @@
+suite,source,category,first_failure,expression,observed
+entity_groups,tests/entity_groups.cc#L99,read,tests/entity_groups.cc#L107,err.code == heif_error_Ok,4 == 0
+zero_length_memcpy,tests/zero_length_memcpy.cc#L109,read,tests/zero_length_memcpy.cc#L118,err.code == heif_error_Ok,4 == 0
+grid_tile_missing,tests/grid_tile_missing.cc#L398,read,tests/grid_tile_missing.cc#L406,err.code == heif_error_Ok,2 == 0
+grid_tile_missing,tests/grid_tile_missing.cc#L433,read,tests/grid_tile_missing.cc#L443,err.code == heif_error_Ok,2 == 0
+grid_tile_missing,tests/grid_tile_missing.cc#L471,read,tests/grid_tile_missing.cc#L479,err.code == heif_error_Ok,2 == 0
+grid_tile_missing,tests/grid_tile_missing.cc#L527,read,tests/grid_tile_missing.cc#L541,err.code == heif_error_Ok,2 == 0
+grid_tile_missing,tests/grid_tile_missing.cc#L571,read,tests/grid_tile_missing.cc#L579,err.code == heif_error_Ok,2 == 0
+iden_declared_size,tests/iden_declared_size.cc#L171,read,tests/iden_declared_size.cc#L180,err.code == heif_error_Ok,4 == 0
+iden_declared_size,tests/iden_declared_size.cc#L200,read,tests/iden_declared_size.cc#L208,err.code == heif_error_Ok,4 == 0
+inband_coded_size_limit,tests/inband_coded_size_limit.cc#L215,read,tests/inband_coded_size_limit.cc#L87,err.code == heif_error_Ok,4 == 0
+inband_coded_size_limit,tests/inband_coded_size_limit.cc#L219,read,tests/inband_coded_size_limit.cc#L87,err.code == heif_error_Ok,4 == 0
+jpeg2000_openjpeg_grid_limit,tests/jpeg2000_openjpeg_grid_limit.cc#L268,read,tests/jpeg2000_openjpeg_grid_limit.cc#L280,err.code == heif_error_Ok,4 == 0
+jpeg2000_openjpeg_grid_limit,tests/jpeg2000_openjpeg_grid_limit.cc#L319,read,tests/jpeg2000_openjpeg_grid_limit.cc#L241,err.code == heif_error_Ok,4 == 0
+jpeg2000_openjpeg_grid_limit,tests/jpeg2000_openjpeg_grid_limit.cc#L366,read,tests/jpeg2000_openjpeg_grid_limit.cc#L241,err.code == heif_error_Ok,4 == 0
+jpeg2000_signed_components,tests/jpeg2000_signed_components.cc#L195,plugin-encode,tests/jpeg2000_signed_components.cc#L88,err.code == heif_error_Ok,4 == 0
+overlay_amplification,tests/overlay_amplification.cc#L324,read,tests/overlay_amplification.cc#L330,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L362,read,tests/overlay_amplification.cc#L374,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L380,read,tests/overlay_amplification.cc#L391,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L397,read,tests/overlay_amplification.cc#L403,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L408,read,tests/overlay_amplification.cc#L414,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L420,read,tests/overlay_amplification.cc#L430,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L439,read,tests/overlay_amplification.cc#L445,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L451,read,tests/overlay_amplification.cc#L457,read_ok,false
+overlay_amplification,tests/overlay_amplification.cc#L462,read,tests/overlay_amplification.cc#L472,read_ok,false
+overlay_offsets,tests/overlay_offsets.cc#L431,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L438,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L444,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L449,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L456,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L462,read,tests/overlay_offsets.cc#L405,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L471,overlay-write,tests/overlay_offsets.cc#L498,"heif_context_add_overlay_image(ctx, 8, 8, 2, ids, offsets, background, &iovl_handle).code == heif_error_Ok",4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L624,read,tests/overlay_offsets.cc#L638,err.code == heif_error_Ok,4 == 0
+overlay_offsets,tests/overlay_offsets.cc#L682,read,tests/overlay_offsets.cc#L690,err.code == heif_error_Ok,4 == 0
+transformation_amplification,tests/transformation_amplification.cc#L219,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,4 == 0
+transformation_amplification,tests/transformation_amplification.cc#L226,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,6 == 0
+transformation_amplification,tests/transformation_amplification.cc#L231,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,2 == 0
+transformation_amplification,tests/transformation_amplification.cc#L265,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,4 == 0
+transformation_amplification,tests/transformation_amplification.cc#L273,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,6 == 0
+transformation_amplification,tests/transformation_amplification.cc#L278,read,tests/transformation_amplification.cc#L191,err.code == heif_error_Ok,6 == 0
+derived_images_shared_input_threads,tests/derived_images_shared_input_threads.cc#L265,plugin-encode,tests/derived_images_shared_input_threads.cc#L86,err.code == heif_error_Ok,4 == 0
+alpha_cycle_deadlock,tests/alpha_cycle_deadlock.cc#L270,error-code,tests/alpha_cycle_deadlock.cc#L285,err.code == heif_error_Invalid_input,4 == 2
+alpha_cycle_deadlock,tests/alpha_cycle_deadlock.cc#L291,item-result,tests/alpha_cycle_deadlock.cc#L303,err.code == heif_error_Ok,4 == 0
+alpha_composite_decode,tests/alpha_composite_decode.cc#L105,decode,tests/alpha_composite_decode.cc#L83,err.code == heif_error_Ok,4 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L299,error-code,tests/parallel_grid_deadlock.cc#L313,err.code == heif_error_Invalid_input,4 == 2
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L345,error-code,tests/parallel_grid_deadlock.cc#L360,err.code == heif_error_Invalid_input,4 == 2
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L367,error-code,tests/parallel_grid_deadlock.cc#L380,err.code == heif_error_Invalid_input,4 == 2
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L385,item-result,tests/parallel_grid_deadlock.cc#L398,err.code == heif_error_Ok,4 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L404,read,tests/parallel_grid_deadlock.cc#L421,err.code == heif_error_Ok,2 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L443,read,tests/parallel_grid_deadlock.cc#L456,err.code == heif_error_Ok,2 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L481,item-result,tests/parallel_grid_deadlock.cc#L498,err_valid.code == heif_error_Ok,2 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L522,error-code,tests/parallel_grid_deadlock.cc#L529,err.code == heif_error_Invalid_input,4 == 2
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L536,item-result,tests/parallel_grid_deadlock.cc#L543,err.code == heif_error_Ok,4 == 0
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L566,accepted,tests/parallel_grid_deadlock.cc#L574,err.code == heif_error_Invalid_input,0 == 2
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L592,error-code,tests/parallel_grid_deadlock.cc#L607,err.code == heif_error_Invalid_input,4 == 2
+region,tests/region.cc#L233,mask-encode,tests/region.cc#L278,err.code == heif_error_Ok,4 == 0
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L53,read,tests/sequence_timing_overflow.cc#L80,err.code == heif_error_Ok,3 == 0
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L116,read,tests/sequence_timing_overflow.cc#L139,err.code == heif_error_Ok,3 == 0
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L166,read,tests/sequence_timing_overflow.cc#L186,err.code == heif_error_Ok,3 == 0
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L212,read,tests/sequence_timing_overflow.cc#L237,err.code == heif_error_Ok,3 == 0
+sequence_vfr_durations,tests/sequence_vfr_durations.cc#L219,fixture-moov,tests/sequence_vfr_durations.cc#L190,"seqfile::rewrite_moov_keeping_offsets(file, [&](const std::vector<uint8_t>& moov) { return seqfile::split_first_sample_into_own_chunk(moov, different_descriptions); })",false
+sequence_vfr_durations,tests/sequence_vfr_durations.cc#L240,fixture-moov,tests/sequence_vfr_durations.cc#L190,"seqfile::rewrite_moov_keeping_offsets(file, [&](const std::vector<uint8_t>& moov) { return seqfile::split_first_sample_into_own_chunk(moov, different_descriptions); })",false
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L120,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L131,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L142,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L157,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L168,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L216,read,tests/sequence_raw_sample_errors.cc#L97,err.code == heif_error_Ok,3 == 0
+sequence_short_aux_info,tests/sequence_short_aux_info.cc#L84,read,tests/sequence_short_aux_info.cc#L65,err.code == heif_error_Ok,3 == 0
+sequence_nonvisual_sample_entry,tests/sequence_nonvisual_sample_entry.cc#L245,error-code,tests/sequence_nonvisual_sample_entry.cc#L253,err.code == heif_error_Invalid_input,3 == 2
+sequence_nonvisual_sample_entry,tests/sequence_nonvisual_sample_entry.cc#L264,read,tests/sequence_nonvisual_sample_entry.cc#L271,err.code == heif_error_Ok,3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L277,read,tests/sequence_no_decoder_output.cc#L291,err.code == heif_error_Ok,3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L321,read,tests/sequence_no_decoder_output.cc#L328,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L345,read,tests/sequence_no_decoder_output.cc#L352,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L371,read,tests/sequence_no_decoder_output.cc#L382,err.code == heif_error_Ok,3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L401,read,tests/sequence_no_decoder_output.cc#L408,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L427,read,tests/sequence_no_decoder_output.cc#L434,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L453,read,tests/sequence_no_decoder_output.cc#L460,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L493,read,tests/sequence_no_decoder_output.cc#L500,"heif_context_read_from_memory(ctx, file.data(), file.size(), nullptr).code == heif_error_Ok",3 == 0
+sequence_urim_missing_uri,tests/sequence_urim_missing_uri.cc#L106,read,tests/sequence_urim_missing_uri.cc#L96,err.code == heif_error_Ok,3 == 0
+sequence_urim_missing_uri,tests/sequence_urim_missing_uri.cc#L126,read,tests/sequence_urim_missing_uri.cc#L96,err.code == heif_error_Ok,3 == 0
+sequence_stsc_lookup,tests/sequence_stsc_lookup.cc#L110,read,tests/sequence_stsc_lookup.cc#L114,"read(c, build_sequence_file(params_for({{1, 1, 1}, {3, 2, 1}}, 5, 8))).code == heif_error_Ok",3 == 0
+sequence_stsc_lookup,tests/sequence_stsc_lookup.cc#L119,read,tests/sequence_stsc_lookup.cc#L133,"read(c, build_sequence_file(params_for(entries, 1000, num_samples))).code == heif_error_Ok",3 == 0
+sequence_stsc_lookup,tests/sequence_stsc_lookup.cc#L138,read,tests/sequence_stsc_lookup.cc#L142,"read(c, build_sequence_file(params_for({{1, 1, 1}, {3, 5, 1}, {3, 2, 1}}, 5, 8))).code == heif_error_Ok",3 == 0
+sequence_stsc_lookup,tests/sequence_stsc_lookup.cc#L147,error-code,tests/sequence_stsc_lookup.cc#L153,err.code == heif_error_Invalid_input,3 == 2
+sequence_vvc_decoder_latency,tests/sequence_vvc_decoder_latency.cc#L126,plugin-encode,tests/sequence_vvc_decoder_latency.cc#L105,err.code == heif_error_Ok,4 == 0
+ffmpeg_decode_bitdepth,tests/ffmpeg_decode_bitdepth.cc#L182,plugin-encode,tests/ffmpeg_decode_bitdepth.cc#L143,err.code == heif_error_Ok,4 == 0
+ffmpeg_decode_bitdepth,tests/ffmpeg_decode_bitdepth.cc#L208,plugin-encode,tests/ffmpeg_decode_bitdepth.cc#L143,err.code == heif_error_Ok,4 == 0
+encode_htj2k,tests/encode_htj2k.cc#L75,plugin-encode,tests/encode_htj2k.cc#L63,err.code == heif_error_Ok,4 == 0
+encode_htj2k,tests/encode_htj2k.cc#L81,plugin-encode,tests/encode_htj2k.cc#L63,err.code == heif_error_Ok,4 == 0
+encode_jpeg2000,tests/encode_jpeg2000.cc#L76,plugin-encode,tests/encode_jpeg2000.cc#L63,err.code == heif_error_Ok,4 == 0
+encode_jpeg2000,tests/encode_jpeg2000.cc#L82,plugin-encode,tests/encode_jpeg2000.cc#L63,err.code == heif_error_Ok,4 == 0
+mini_security_limits,tests/mini_security_limits.cc#L87,accepted,tests/mini_security_limits.cc#L96,err.code == heif_error_Memory_allocation_error,0 == 6
+mini_security_limits,tests/mini_security_limits.cc#L104,accepted,tests/mini_security_limits.cc#L113,err.code == heif_error_Memory_allocation_error,0 == 6
+uncompressed_decode,tests/uncompressed_decode.cc#L199,decode,tests/uncompressed_decode.cc#L184,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_mono,tests/uncompressed_decode_mono.cc#L192,stride,tests/uncompressed_decode_mono.cc#L91,stride == 64,30 == 64
+uncompressed_decode_rgb,tests/uncompressed_decode_rgb.cc#L89,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_rgb,tests/uncompressed_decode_rgb.cc#L401,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_rgb16,tests/uncompressed_decode_rgb16.cc#L90,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_rgb16,tests/uncompressed_decode_rgb16.cc#L447,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr,tests/uncompressed_decode_ycbcr.cc#L393,stride,tests/uncompressed_decode_ycbcr.cc#L98,stride == 64,30 == 64
+uncompressed_decode_ycbcr420,tests/uncompressed_decode_ycbcr420.cc#L84,decode,tests/test_utils.cc#L84,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr420,tests/uncompressed_decode_ycbcr420.cc#L449,decode,tests/test_utils.cc#L84,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr420,tests/uncompressed_decode_ycbcr420.cc#L685,stride,tests/uncompressed_decode_ycbcr420.cc#L464,stride == 128,64 == 128
+uncompressed_decode_ycbcr420,tests/uncompressed_decode_ycbcr420.cc#L741,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr422,tests/uncompressed_decode_ycbcr422.cc#L83,decode,tests/test_utils.cc#L84,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr422,tests/uncompressed_decode_ycbcr422.cc#L447,decode,tests/test_utils.cc#L84,err.code == heif_error_Ok,4 == 0
+uncompressed_decode_ycbcr422,tests/uncompressed_decode_ycbcr422.cc#L682,stride,tests/uncompressed_decode_ycbcr422.cc#L463,stride == 128,64 == 128
+uncompressed_decode_ycbcr422,tests/uncompressed_decode_ycbcr422.cc#L739,decode,tests/test_utils.cc#L66,err.code == heif_error_Ok,4 == 0
+uncompressed_sequence_tiles,tests/uncompressed_sequence_tiles.cc#L337,read,tests/uncompressed_sequence_tiles.cc#L358,err.code == heif_error_Ok,2 == 0
+uncompressed_grid_wide_alpha,tests/uncompressed_grid_wide_alpha.cc#L326,decode,tests/uncompressed_grid_wide_alpha.cc#L378,d.code == heif_error_Ok,2 == 0
+uncompressed_grid_tile_mismatch,tests/uncompressed_grid_tile_mismatch.cc#L403,subcode,tests/uncompressed_grid_tile_mismatch.cc#L411,outcome.subcode == heif_suberror_Wrong_tile_image_pixel_depth,0 == 132
+uncompressed_grid_tile_mismatch,tests/uncompressed_grid_tile_mismatch.cc#L434,subcode,tests/uncompressed_grid_tile_mismatch.cc#L442,outcome.subcode == heif_suberror_Wrong_tile_image_chroma_format,0 == 127
+uncompressed_grid_tile_mismatch,tests/uncompressed_grid_tile_mismatch.cc#L446,subcode,tests/uncompressed_grid_tile_mismatch.cc#L456,outcome.subcode == heif_suberror_Invalid_grid_data,0 == 118
+uncompressed_grid_tile_mismatch,tests/uncompressed_grid_tile_mismatch.cc#L507,accepted,tests/uncompressed_grid_tile_mismatch.cc#L528,tiles[1].code == heif_error_Invalid_input,0 == 2
+uncompressed_mixed_chroma_depth_colorconv,tests/uncompressed_mixed_chroma_depth_colorconv.cc#L224,subcode,tests/uncompressed_mixed_chroma_depth_colorconv.cc#L254,err.subcode == heif_suberror_Unsupported_color_conversion,0 == 3003
+uncompressed_alpha_composite_depth_mismatch,tests/uncompressed_alpha_composite_depth_mismatch.cc#L217,subcode,tests/uncompressed_alpha_composite_depth_mismatch.cc#L271,err.subcode == heif_suberror_Unsupported_color_conversion,0 == 3003
+uncompressed_mixed_rgb_depth_to_sdr,tests/uncompressed_mixed_rgb_depth_to_sdr.cc#L128,sdr-depth,tests/uncompressed_mixed_rgb_depth_to_sdr.cc#L173,"heif_image_get_bits_per_pixel_range(img, CHANNELS[i]) == 8",12 == 8
+uncompressed_bayer_depth_conversion,tests/uncompressed_bayer_depth_conversion.cc#L139,decode,tests/uncompressed_bayer_depth_conversion.cc#L120,err.code == heif_error_Ok,4 == 0
+uncompressed_wide_component_colorconv,tests/uncompressed_wide_component_colorconv.cc#L186,subcode,tests/uncompressed_wide_component_colorconv.cc#L231,(err.subcode == heif_suberror_Unsupported_color_conversion || err.subcode == heif_suberror_Unsupported_bit_depth),false
+uncompressed_encode,tests/uncompressed_encode.cc#L900,unci-create,tests/uncompressed_encode.cc#L929,err.code == heif_error_Ok,2 == 0
+uncompressed_encode,tests/uncompressed_encode.cc#L1095,accepted,tests/uncompressed_encode.cc#L1192,"add_tile(prototype, tile).code != heif_error_Ok",0 != 0
+tiling_combined_images,tests/tiling_combined_images.cc#L790,read,tests/tiling_combined_images.cc#L696,err.code == heif_error_Ok,4 == 0
+tiling_combined_images,tests/tiling_combined_images.cc#L839,read,tests/tiling_combined_images.cc#L696,err.code == heif_error_Ok,4 == 0
+tiling_combined_images,tests/tiling_combined_images.cc#L899,read,tests/tiling_combined_images.cc#L696,err.code == heif_error_Ok,4 == 0
+tiling_combined_images,tests/tiling_combined_images.cc#L934,read,tests/tiling_combined_images.cc#L696,err.code == heif_error_Ok,4 == 0
+tiling_combined_images,tests/tiling_combined_images.cc#L964,tiling-query,tests/tiling_combined_images.cc#L716,err.code == heif_error_Ok,4 == 0
+tiling_combined_images,tests/tiling_combined_images.cc#L999,read,tests/tiling_combined_images.cc#L696,err.code == heif_error_Ok,4 == 0
+uncompressed_tile_range_overflow,tests/uncompressed_tile_range_overflow.cc#L232,read,tests/uncompressed_tile_range_overflow.cc#L219,err.code == heif_error_Ok,2 == 0
+uncompressed_tile_range_overflow,tests/uncompressed_tile_range_overflow.cc#L259,read,tests/uncompressed_tile_range_overflow.cc#L219,err.code == heif_error_Ok,2 == 0
+uncompressed_tile_data_fetch,tests/uncompressed_tile_data_fetch.cc#L344,reader-count,tests/uncompressed_tile_data_fetch.cc#L383,counting_reader.watched_bytes_read == spec.item_data.size(),0 == 17
+uncompressed_tile_data_fetch,tests/uncompressed_tile_data_fetch.cc#L410,subcode,tests/uncompressed_tile_data_fetch.cc#L419,err.subcode == heif_suberror_Decompression_invalid_data,0 == 150
+uncompressed_generic_compression_tiles,tests/uncompressed_generic_compression_tiles.cc#L502,reader-count,tests/uncompressed_generic_compression_tiles.cc#L576,image.item_bytes_read() == file.item_size,0 == 53
+uncompressed_generic_compression_tiles,tests/uncompressed_generic_compression_tiles.cc#L609,reader-count,tests/uncompressed_generic_compression_tiles.cc#L677,image.item_bytes_read() == tile_units_size,0 == 22
+uncompressed_generic_compression_tiles,tests/uncompressed_generic_compression_tiles.cc#L703,subcode,tests/uncompressed_generic_compression_tiles.cc#L725,err.subcode == heif_suberror_Decompression_invalid_data,0 == 150
+uncompressed_generic_compression_tiles,tests/uncompressed_generic_compression_tiles.cc#L749,subcode,tests/uncompressed_generic_compression_tiles.cc#L773,err.subcode == heif_suberror_Decompression_invalid_data,0 == 150

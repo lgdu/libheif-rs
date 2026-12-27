@@ -1,0 +1,35 @@
+entry,source,scope,upstream,rust,result
+BUILD_DOCUMENTATION,CMakeLists.txt#L621,configure,probe only / Doxygen missing,unused,ignored
+BUILD_FRAMEWORK,CMakeLists.txt#L32,Linux only,Apple packaging not tested,unused on Linux,platform-unverified
+ENABLE_COVERAGE,CMakeLists.txt#L646,configure,requires LCOV,unused,ignored
+ENABLE_MULTITHREADING_SUPPORT,CMakeLists.txt#L599,compile-plan,definition follows switch,unused,ignored
+ENABLE_PARALLEL_TILE_DECODING,CMakeLists.txt#L600,compile-plan,definition follows switch,unused,ignored
+FUZZING_COMPILE_OPTIONS,CMakeLists.txt#L677,generated rules,-DHEIF_OPTION_PROBE=1,unused when OFF / WITH_FUZZERS=ON rejected,ignored
+FUZZING_CXX_COMPILER,CMakeLists.txt#L676,generated rules,/usr/bin/g++,unused when OFF / WITH_FUZZERS=ON rejected,ignored
+FUZZING_C_COMPILER,CMakeLists.txt#L675,CMake assignment,/usr/bin/gcc,unused when OFF / WITH_FUZZERS=ON rejected,ignored
+FUZZING_LINKER_OPTIONS,CMakeLists.txt#L678,generated rules,"-Wl,--as-needed",unused when OFF / WITH_FUZZERS=ON rejected,ignored
+LIBHEIF_PLUGIN_PATH,libheif/plugins_windows.cc#L29,Windows declaration,Windows not run,Linux colon split only / cross rejected,platform-unverified
+LIBHEIF_SECURITY_LIMITS,libheif/context.cc#L148,C ABI / 8 contexts,off + OFF only,off + OFF only,same-initial-limits
+WITH_AOM_ENCODER,CMakeLists.txt#L237,module-plan+installed,ON builtin or plugin / OFF disabled,gates libheif-aomenc.so only / Cargo unchanged,module-only
+WITH_DAV1D,CMakeLists.txt#L229,module-plan+installed,ON builtin or plugin / OFF disabled,gates libheif-dav1d.so only / Cargo unchanged,module-only
+WITH_FUZZERS,CMakeLists.txt#L674,configure,api_fuzzer target generated,fatal error when ON,rejected
+WITH_GDK_PIXBUF,CMakeLists.txt#L591,install-plan,probe only / dependency missing,unused,ignored
+WITH_GEOTIFF,heifio/CMakeLists.txt#L38,heifio,HAVE_GEOTIFF + link,HAVE_GEOTIFF + link,same-plan
+WITH_LIBDE265,CMakeLists.txt#L136,module-plan+installed,ON builtin or plugin / OFF disabled,gates libheif-libde265.so only / Cargo unchanged,module-only
+WITH_LIBPNG_INTERNAL,heifio/CMakeLists.txt#L84,heifio,upstream root / missing include,Rust root / missing include,project-relative
+WITH_LIBSHARPYUV,CMakeLists.txt#L468,compile-plan,sets HAVE_LIBSHARPYUV with internal library,unused,ignored
+WITH_LIBSHARPYUV_INTERNAL,CMakeLists.txt#L469,link-plan,references third-party/libwebp/build/libsharpyuv.a,unused,ignored
+WITH_REDUCED_VISIBILITY,CMakeLists.txt#L596,compile-plan,hidden / default,unused,ignored
+WITH_X265,CMakeLists.txt#L143,module-plan+installed,ON builtin or plugin / OFF disabled,gates libheif-x265.so only / Cargo unchanged,module-only
+chroma,libheif/plugins/encoder_svt.cc#L269,svt / parameter list,chroma absent from 9 SVT plugin parameters,chroma absent from 9 SVT plugin parameters,upstream-disabled
+compression_format_fourcc,libheif/api/libheif/heif_experimental.h#L132,experimental tiling,test replaced by av01,writer export absent,missing-ABI
+extra_dimensions,libheif/api/libheif/heif_experimental.h#L138,experimental tiling,1x1 accepted / 1x0 rejected 3/0,writer export absent,missing-ABI
+image_height,libheif/api/libheif/heif_experimental.h#L127,experimental tiling,64 / 192,writer export absent,missing-ABI
+image_width,libheif/api/libheif/heif_experimental.h#L126,experimental tiling,128 / 96,writer export absent,missing-ABI
+number_of_extra_dimensions,libheif/api/libheif/heif_experimental.h#L137,experimental tiling,0 / 2,writer export absent,missing-ABI
+offset_field_length,libheif/api/libheif/heif_experimental.h#L134,experimental tiling,40 / 48,writer export absent,missing-ABI
+size_field_length,libheif/api/libheif/heif_experimental.h#L135,experimental tiling,24 / 32,writer export absent,missing-ABI
+tile_height,libheif/api/libheif/heif_experimental.h#L130,experimental tiling,64 / 96,writer export absent,missing-ABI
+tile_width,libheif/api/libheif/heif_experimental.h#L129,experimental tiling,64 / 96,writer export absent,missing-ABI
+tiles_are_sequential,libheif/api/libheif/heif_experimental.h#L141,experimental tiling,1 / 0,writer export absent,missing-ABI
+version,libheif/api/libheif/heif_experimental.h#L122,experimental tiling,1 accepted / tilC box version 0,writer export absent,missing-ABI

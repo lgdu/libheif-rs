@@ -1,0 +1,304 @@
+suite,case,source,original,original_lines,rust,rust_lines
+clap_decode,decode cropped image within default security limits,tests/clap_decode.cc#L42,pass,,pass,
+clap_decode,decode image with coded frame much larger than ispe,tests/clap_decode.cc#L116,pass,,pass,
+encode,HEVC ispe odd size,tests/encode.cc#L145,pass,,pass,
+encode,AVIF ispe odd size,tests/encode.cc#L157,pass,,pass,
+encode,x265 rejects oversized images,tests/encode.cc#L170,pass,,pass,
+encode,kvazaar encodes monochrome images,tests/encode.cc#L211,skip,,skip,
+encode,thumbnail of an image fitting the bounding box returns a null handle,tests/encode.cc#L259,pass,,pass,
+encode_grid,heif_context_encode_grid roundtrip - uncompressed,tests/encode_grid.cc#L237,pass,,pass,
+encode_grid,heif_context_encode_grid roundtrip - HEVC,tests/encode_grid.cc#L249,pass,,pass,
+encode_grid,heif_context_encode_grid roundtrip - AV1,tests/encode_grid.cc#L260,pass,,pass,
+encode_grid,heif_context_encode_grid roundtrip - uncompressed YCbCr 4:2:0 planar,tests/encode_grid.cc#L324,pass,,pass,
+encode_grid,grid encoding tile-by-tile - uncompressed YCbCr 4:2:0 (extract_area edge padding),tests/encode_grid.cc#L380,pass,,pass,
+encode_hevc_bitdepth,HEVC images with 16 bits per sample are refused,tests/encode_hevc_bitdepth.cc#L148,pass,,pass,
+sequence_mixed_frame_size,encoders configured from the first frame reject mixed frame sizes,tests/sequence_mixed_frame_size.cc#L70,pass,,pass,
+entity_groups,entity_groups: unknown grpl child does not crash,tests/entity_groups.cc#L99,pass,,fail,107
+extended_type,make extended type,tests/extended_type.cc#L37,pass,,pass,
+zero_length_memcpy,zero-length box payload and item data do not pass NULL to memcpy,tests/zero_length_memcpy.cc#L109,pass,,fail,118
+zero_length_memcpy,reading an empty memory buffer does not pass NULL to memcpy,tests/zero_length_memcpy.cc#L134,pass,,pass,
+grid_tile_missing,grid: missing tile reference returns error instead of crashing,tests/grid_tile_missing.cc#L398,pass,,fail,406
+grid_tile_missing,grid: out-of-range tile coordinate returns error instead of OOB,tests/grid_tile_missing.cc#L433,pass,,fail,443
+grid_tile_missing,grid: rotated grid rejects tile coord beyond displayed bounds,tests/grid_tile_missing.cc#L471,pass,,fail,479
+grid_tile_missing,grid: real error is reported when all tiles fail to decode,tests/grid_tile_missing.cc#L527,pass,,fail,541
+grid_tile_missing,grid: missing decoder for tiles is reported instead of generic error,tests/grid_tile_missing.cc#L571,pass,,fail,579
+iden_declared_size,iden: declared ispe not matching the referenced item's decoded size is rejected,tests/iden_declared_size.cc#L171,pass,,pass,
+iden_declared_size,iden: declared ispe matching the referenced item's decoded size decodes normally,tests/iden_declared_size.cc#L200,pass,,pass,
+inband_coded_size_limit,avif: reject in-band AV1 sequence header exceeding the security limit,tests/inband_coded_size_limit.cc#L203,pass,,pass,
+inband_coded_size_limit,avif: terminal unsized OBU prevents decoder resynchronization,tests/inband_coded_size_limit.cc#L207,pass,,pass,
+inband_coded_size_limit,hevc: reject in-band SPS exceeding the security limit,tests/inband_coded_size_limit.cc#L211,pass,,pass,
+inband_coded_size_limit,avc: reject in-band SPS exceeding the security limit,tests/inband_coded_size_limit.cc#L215,skip,,skip,
+inband_coded_size_limit,jpeg: reject oversized SOF exceeding the security limit,tests/inband_coded_size_limit.cc#L219,skip,,skip,
+jpeg2000_openjpeg_grid_limit,jpeg2000: OpenJPEG plugin rejects huge reference-grid coordinates with a tiny window,tests/jpeg2000_openjpeg_grid_limit.cc#L268,skip,,skip,
+jpeg2000_openjpeg_grid_limit,jpeg2000: OpenJPEG plugin checks the number of tiles before it reads the header,tests/jpeg2000_openjpeg_grid_limit.cc#L319,skip,,skip,
+jpeg2000_openjpeg_grid_limit,jpeg2000: codestream with data between SOC and SIZ is not passed to the decoder,tests/jpeg2000_openjpeg_grid_limit.cc#L366,skip,,skip,
+jpeg2000_signed_components,JPEG 2000 codestreams with signed components are refused,tests/jpeg2000_signed_components.cc#L195,skip,,skip,
+item_properties,property id round trip with several items,tests/item_properties.cc#L42,pass,,pass,
+item_properties,property id round trip with thumbnail,tests/item_properties.cc#L120,pass,,pass,
+item_properties,adding a property to a loaded context is refused,tests/item_properties.cc#L179,pass,,pass,
+item_writing,generic item writers return the allocated item IDs,tests/item_writing.cc#L61,pass,,pass,
+item_writing,item writers reject invalid arguments without adding an item,tests/item_writing.cc#L117,pass,,pass,
+item_writing,item data can be read back from a context that is being written,tests/item_writing.cc#L172,pass,,pass,
+item_writing,items added to a loaded file get fresh IDs,tests/item_writing.cc#L225,pass,,pass,
+item_writing,items survive a round trip through a written file,tests/item_writing.cc#L283,pass,,pass,
+item_writing,a context without images or sequences cannot be written,tests/item_writing.cc#L377,pass,,pass,
+overlay_amplification,"overlay amplification: deeply nested overlays are rejected, not decoded",tests/overlay_amplification.cc#L324,pass,,fail,330
+overlay_amplification,overlay amplification: overlay with too many input images is rejected,tests/overlay_amplification.cc#L338,pass,,pass,
+overlay_amplification,overlay amplification: a shallow legitimate overlay still decodes,tests/overlay_amplification.cc#L362,pass,,fail,374
+overlay_amplification,overlay amplification: large image decoded again for each small grid tile is rejected,tests/overlay_amplification.cc#L380,pass,,fail,391
+overlay_amplification,overlay amplification: small image decoded again for each grid tile still decodes,tests/overlay_amplification.cc#L397,pass,,fail,403
+overlay_amplification,overlay amplification: large image cropped to a single grid tile still decodes,tests/overlay_amplification.cc#L408,pass,,fail,414
+overlay_amplification,overlay amplification: grid that repeats one tile still decodes,tests/overlay_amplification.cc#L420,pass,,pass,
+overlay_amplification,overlay amplification: single tile cropped from a large image is rejected,tests/overlay_amplification.cc#L439,pass,,fail,445
+overlay_amplification,overlay amplification: single tile cropped from a small image still decodes,tests/overlay_amplification.cc#L451,pass,,fail,457
+overlay_amplification,overlay amplification: single tile of a large grid still decodes,tests/overlay_amplification.cc#L462,pass,,fail,473
+overlay_offsets,overlay offsets: negative offset of at least half the image size,tests/overlay_offsets.cc#L431,pass,,fail,405
+overlay_offsets,overlay offsets: small negative offset,tests/overlay_offsets.cc#L438,pass,,fail,405
+overlay_offsets,overlay offsets: positive offset partially outside the canvas,tests/overlay_offsets.cc#L444,pass,,fail,405
+overlay_offsets,overlay offsets: input image completely outside the canvas,tests/overlay_offsets.cc#L449,pass,,fail,405
+overlay_offsets,overlay offsets: canvas smaller than the input image,tests/overlay_offsets.cc#L456,pass,,fail,405
+overlay_offsets,overlay offsets: the same input image placed twice (C021 structure),tests/overlay_offsets.cc#L462,pass,,fail,405
+overlay_offsets,overlay offsets: overlay written through the API may reference one image twice,tests/overlay_offsets.cc#L471,pass,,fail,498
+overlay_offsets,overlay offsets: input image with 16 bits per sample,tests/overlay_offsets.cc#L624,pass,,fail,638
+overlay_offsets,overlay offsets: input images with different bit depths,tests/overlay_offsets.cc#L682,pass,,fail,690 721 755
+transformation_amplification,one transformation per item decodes normally,tests/transformation_amplification.cc#L219,pass,,pass,
+transformation_amplification,a long 'iden' chain without transformations decodes normally,tests/transformation_amplification.cc#L226,pass,,fail,191 227
+transformation_amplification,a transformative property associated twice with one item is rejected,tests/transformation_amplification.cc#L231,pass,,fail,191
+transformation_amplification,the transformations of the items on an 'iden' chain add up,tests/transformation_amplification.cc#L265,pass,,fail,191
+transformation_amplification,transformations that are not applied are not counted,tests/transformation_amplification.cc#L273,pass,,fail,191 274
+transformation_amplification,no transformation limit when the security limits are disabled,tests/transformation_amplification.cc#L278,pass,,fail,191 279
+derived_images_shared_input_threads,derived images on grid tile threads share a JPEG 2000 input image,tests/derived_images_shared_input_threads.cc#L265,skip,,skip,
+error_item_decode,error item: getting the handle of an unsupported depth aux fails early,tests/error_item_decode.cc#L183,pass,,pass,
+error_item_decode,error item: decoding a primary with an unsupported alpha aux does not crash,tests/error_item_decode.cc#L213,pass,,pass,
+alpha_cycle_deadlock,alpha cycle: cyclic alpha auxl references do not deadlock,tests/alpha_cycle_deadlock.cc#L270,pass,,fail,285
+alpha_cycle_deadlock,alpha cycle: a normal alpha aux image still decodes,tests/alpha_cycle_deadlock.cc#L291,pass,,fail,303
+alpha_composite_decode,decode with alpha compositing into a YCbCr target,tests/alpha_composite_decode.cc#L105,pass,,fail,83
+encode_plane_layout,encoding refuses images with a non-canonical plane layout,tests/encode_plane_layout.cc#L119,pass,,pass,
+encode_plane_layout,encoding refuses images with sample values above their bit depth,tests/encode_plane_layout.cc#L200,pass,,pass,
+encode_handle_queries,queries and decoding on the handle of an encoded image fail without crashing,tests/encode_handle_queries.cc#L86,pass,,pass,
+decoded_bit_depth_mismatch,an image whose decoded bit depth contradicts the image handle is refused,tests/decoded_bit_depth_mismatch.cc#L178,pass,,pass,
+write_to_file,heif_context_write_to_file writes the file,tests/write_to_file.cc#L114,pass,,pass,
+write_to_file,heif_context_write_to_file reports a file that cannot be opened,tests/write_to_file.cc#L135,pass,,pass,
+write_to_file,heif_context_write_to_file reports a failed write,tests/write_to_file.cc#L159,pass,,pass,
+parallel_grid_deadlock,parallel grid: mutual alpha between grid tiles does not deadlock,tests/parallel_grid_deadlock.cc#L299,pass,,pass,
+parallel_grid_deadlock,parallel grid: mutual dimg between sub-grids does not deadlock,tests/parallel_grid_deadlock.cc#L322,pass,,pass,
+parallel_grid_deadlock,parallel grid: an alpha reference cycle through indirection is rejected,tests/parallel_grid_deadlock.cc#L345,pass,,pass,
+parallel_grid_deadlock,parallel grid: an alpha that references a grid referencing back is rejected,tests/parallel_grid_deadlock.cc#L367,pass,,pass,
+parallel_grid_deadlock,parallel grid: a normal two-tile grid still decodes,tests/parallel_grid_deadlock.cc#L385,pass,,pass,
+parallel_grid_deadlock,parallel grid: a skipped tile does not decode item 0,tests/parallel_grid_deadlock.cc#L404,pass,,fail,421
+parallel_grid_deadlock,parallel grid: an explicitly referenced item 0 is decoded,tests/parallel_grid_deadlock.cc#L443,pass,,fail,456
+parallel_grid_deadlock,parallel grid: a cyclic primary does not make valid sibling items undecodable,tests/parallel_grid_deadlock.cc#L481,pass,,fail,498
+parallel_grid_deadlock,MIAF: a nested grid is rejected when the file has the 'miaf' brand,tests/parallel_grid_deadlock.cc#L522,pass,,pass,
+parallel_grid_deadlock,MIAF: without the 'miaf' brand a nested grid is not structurally rejected,tests/parallel_grid_deadlock.cc#L536,pass,,pass,
+parallel_grid_deadlock,MIAF: an invalid auxiliary chain on a coded primary is rejected with the 'miaf' brand,tests/parallel_grid_deadlock.cc#L566,pass,,pass,
+parallel_grid_deadlock,MIAF: without the 'miaf' brand an invalid auxiliary chain on a coded primary is accepted,tests/parallel_grid_deadlock.cc#L579,pass,,pass,
+parallel_grid_deadlock,MIAF: an invalid auxiliary chain on a grid primary is rejected with the 'miaf' brand,tests/parallel_grid_deadlock.cc#L592,pass,,pass,
+region,no regions,tests/region.cc#L37,pass,,pass,
+region,create regions,tests/region.cc#L51,pass,,pass,
+region,create mask region,tests/region.cc#L233,pass,,fail,278
+region,create inline mask region from data,tests/region.cc#L358,pass,,pass,
+region,inline mask region followed by another region,tests/region.cc#L453,pass,,pass,
+region,create inline mask region from image,tests/region.cc#L582,pass,,pass,
+region,inline mask region from oversized image is cropped,tests/region.cc#L720,pass,,pass,
+region,inline mask region data length must match region geometry,tests/region.cc#L803,pass,,pass,
+region,polygon and polyline point arguments are validated,tests/region.cc#L979,pass,,pass,
+sequence_mixed_bit_depth,a sequence frame must carry the bit depth of the first frame,tests/sequence_mixed_bit_depth.cc#L189,pass,,pass,
+sequence_mixed_bit_depth,a sequence of frames with one bit depth still encodes,tests/sequence_mixed_bit_depth.cc#L217,pass,,pass,
+sequence_no_track,get_track on context without sequence returns nullptr,tests/sequence_no_track.cc#L64,pass,,pass,
+sequence_no_track,get_track on a still-image file returns nullptr,tests/sequence_no_track.cc#L75,pass,,pass,
+sequence_null_options,sequence encoding accepts NULL options,tests/sequence_null_options.cc#L147,pass,,pass,
+sequence_null_options,"NULL sequence options mean the documented defaults, not zeroed fields",tests/sequence_null_options.cc#L165,pass,,pass,
+sequence_timing_overflow,repeat edit list with indefinite duration terminates,tests/sequence_timing_overflow.cc#L53,pass,,pass,
+sequence_timing_overflow,repeat edit list with finite over-uint32 multiplier terminates,tests/sequence_timing_overflow.cc#L116,pass,,pass,
+sequence_timing_overflow,multi-entry stts yields correct per-sample durations,tests/sequence_timing_overflow.cc#L166,pass,,fail,186
+sequence_timing_overflow,per-track timeline/chunk memory is bounded by max_total_memory,tests/sequence_timing_overflow.cc#L212,pass,,pass,
+sequence_vfr_durations,variable frame rate sequence reports the per-frame durations,tests/sequence_vfr_durations.cc#L197,pass,,pass,
+sequence_vfr_durations,sequence decoding drains all frames across chunk decoder changes,tests/sequence_vfr_durations.cc#L219,pass,,fail,190
+sequence_vfr_durations,sequence decoding drains pending FFmpeg packets and recreates flushed decoders,tests/sequence_vfr_durations.cc#L240,skip,,skip,
+track_reference_duplicates,a track reference type box may list the same track twice,tests/track_reference_duplicates.cc#L77,pass,,pass,
+sequence_raw_sample_errors,raw sample with non-terminated 'suid' content ID fails cleanly,tests/sequence_raw_sample_errors.cc#L120,pass,,pass,
+sequence_raw_sample_errors,raw sample with embedded NUL in 'suid' content ID fails cleanly,tests/sequence_raw_sample_errors.cc#L131,pass,,pass,
+sequence_raw_sample_errors,raw sample with 'saio' offset past end of file fails cleanly,tests/sequence_raw_sample_errors.cc#L142,pass,,pass,
+sequence_raw_sample_errors,raw sample with wrong-sized 'stai' TAI timestamp fails cleanly,tests/sequence_raw_sample_errors.cc#L157,pass,,pass,
+sequence_raw_sample_errors,raw sample with well-formed 'suid' and 'stai' aux info succeeds,tests/sequence_raw_sample_errors.cc#L168,pass,,pass,
+sequence_raw_sample_errors,oversized raw sample is rejected with a heif_error,tests/sequence_raw_sample_errors.cc#L216,pass,,pass,
+sequence_short_aux_info,samples beyond a short constant-size 'saiz' carry no content ID,tests/sequence_short_aux_info.cc#L84,pass,,pass,
+sequence_nonvisual_sample_entry,sequence with non-visual sample entry in chunk is rejected,tests/sequence_nonvisual_sample_entry.cc#L245,pass,,pass,
+sequence_nonvisual_sample_entry,sequence that maps every chunk to the visual entry still loads,tests/sequence_nonvisual_sample_entry.cc#L264,pass,,pass,
+sequence_no_decoder_output,repeated samples without decoder output are not pushed endlessly,tests/sequence_no_decoder_output.cc#L277,pass,,fail,302
+sequence_no_decoder_output,JPEG sequence stops after one sample without output,tests/sequence_no_decoder_output.cc#L321,pass,,pass,
+sequence_no_decoder_output,HEVC debt does not exhaust the JPEG budget at a codec change,tests/sequence_no_decoder_output.cc#L345,pass,,fail,360
+sequence_no_decoder_output,decoder latency may exceed the length of the repeated segment,tests/sequence_no_decoder_output.cc#L371,pass,,fail,391
+sequence_no_decoder_output,one non-displayed sample per decoded frame stays within the work budget,tests/sequence_no_decoder_output.cc#L401,pass,,fail,416
+sequence_no_decoder_output,extra output frames do not create credit for future samples,tests/sequence_no_decoder_output.cc#L427,pass,,fail,442
+sequence_no_decoder_output,more than one non-displayed sample per frame eventually exhausts the work budget,tests/sequence_no_decoder_output.cc#L453,pass,,fail,478
+sequence_no_decoder_output,ignoring an edit list stops at the physical sample count,tests/sequence_no_decoder_output.cc#L493,pass,,fail,511
+sequence_urim_missing_uri,'urim' without 'uri' box returns an error and a NULL URI,tests/sequence_urim_missing_uri.cc#L106,pass,,pass,
+sequence_urim_missing_uri,'urim' with 'uri' box returns the URI,tests/sequence_urim_missing_uri.cc#L126,pass,,pass,
+sequence_stsc_lookup,'stsc' runs map chunks to the entry they start in,tests/sequence_stsc_lookup.cc#L110,pass,,fail,114
+sequence_stsc_lookup,'stsc' with one entry per chunk,tests/sequence_stsc_lookup.cc#L119,pass,,fail,133
+sequence_stsc_lookup,'stsc' entries with equal first_chunk: the last one of the run applies,tests/sequence_stsc_lookup.cc#L138,pass,,fail,142
+sequence_stsc_lookup,'stsc' with decreasing first_chunk is rejected,tests/sequence_stsc_lookup.cc#L147,pass,,pass,
+sequence_vvc_decoder_latency,VVC sequence decodes with 32 vvdec threads,tests/sequence_vvc_decoder_latency.cc#L126,skip,,skip,
+tai,image-tai,tests/tai.cc#L32,pass,,pass,
+tai,image-tai-encode-keeps-timestamp,tests/tai.cc#L180,pass,,pass,
+text,no text,tests/text.cc#L39,pass,,pass,
+text,create text item,tests/text.cc#L53,pass,,pass,
+cxx_wrapper,C++ object copy (ColorProfile_nclx),tests/cxx_wrapper.cc#L32,pass,,pass,
+component_descriptions,unci with cpat: handle and decoded image agree on component IDs,tests/component_descriptions.cc#L102,pass,,pass,
+component_descriptions,HEVC YUV 4:2:0 component IDs match between handle and decoded image,tests/component_descriptions.cc#L221,pass,,pass,
+component_descriptions,AVIF YUV 4:4:4 component IDs match between handle and decoded image,tests/component_descriptions.cc#L256,pass,,pass,
+component_descriptions,HEIC YUV 4:2:0 (rainbow-451x461) component IDs match,tests/component_descriptions.cc#L287,pass,,pass,
+component_descriptions,HEIC YUV 4:2:0 with alpha: handle exposes alpha as the 4th component,tests/component_descriptions.cc#L357,pass,,pass,
+component_descriptions,AVIF with alpha: handle exposes alpha as the 4th component,tests/component_descriptions.cc#L368,pass,,pass,
+ffmpeg_decode_bitdepth,ffmpeg decodes high bit depth monochrome JPEG 2000 at the coded bit depth,tests/ffmpeg_decode_bitdepth.cc#L182,skip,,skip,
+ffmpeg_decode_bitdepth,ffmpeg decodes high bit depth YCbCr 4:4:4 JPEG 2000 at the coded bit depth,tests/ffmpeg_decode_bitdepth.cc#L208,skip,,skip,
+encode_htj2k,Encode High Throughput JPEG2000 lossy,tests/encode_htj2k.cc#L75,fail,53,fail,53
+encode_htj2k,Encode High Throughput JPEG2000 lossless,tests/encode_htj2k.cc#L81,fail,53,fail,53
+encode_jpeg2000,Encode JPEG2000 lossy,tests/encode_jpeg2000.cc#L76,fail,53,fail,53
+encode_jpeg2000,Encode JPEG2000 lossless,tests/encode_jpeg2000.cc#L82,fail,53,fail,53
+mini_decode,check image handle size,tests/mini_decode.cc#L51,pass,,pass,
+mini_decode,check image size HEIF mini,tests/mini_decode.cc#L109,pass,,pass,
+mini_security_limits,mini payload is rejected by a tightened max_memory_block_size,tests/mini_security_limits.cc#L87,pass,,pass,
+mini_security_limits,mini payload is rejected by a tightened max_total_memory,tests/mini_security_limits.cc#L104,pass,,pass,
+mini_security_limits,mini file is accepted when the tightened limits cover the payload,tests/mini_security_limits.cc#L121,pass,,pass,
+omaf,Encode OMAF HEIC,tests/omaf.cc#L140,pass,,pass,
+omaf,Encode OMAF HEIC Cubemap,tests/omaf.cc#L146,pass,,pass,
+omaf,Encode OMAF HEIC via heif_image,tests/omaf.cc#L152,pass,,pass,
+omaf,Encode OMAF HEIC Cubemap via heif_image,tests/omaf.cc#L158,pass,,pass,
+uncompressed_decode,check image handle size,tests/uncompressed_decode.cc#L50,pass,,pass,
+uncompressed_decode,check image handle size subsampled,tests/uncompressed_decode.cc#L73,pass,,pass,
+uncompressed_decode,check image handle alpha channel,tests/uncompressed_decode.cc#L81,pass,,pass,
+uncompressed_decode,check image handle no depth images,tests/uncompressed_decode.cc#L106,pass,,pass,
+uncompressed_decode,check image handle no thumbnails,tests/uncompressed_decode.cc#L123,pass,,pass,
+uncompressed_decode,check image handle no auxiliary images,tests/uncompressed_decode.cc#L140,pass,,pass,
+uncompressed_decode,check image handle no metadata blocks,tests/uncompressed_decode.cc#L158,pass,,pass,
+uncompressed_decode,decode individual tiles RGB,tests/uncompressed_decode.cc#L199,pass,,fail,184
+uncompressed_decode,decode individual tiles mono,tests/uncompressed_decode.cc#L207,pass,,pass,
+uncompressed_decode,decode individual tiles YUV,tests/uncompressed_decode.cc#L215,pass,,pass,
+uncompressed_decode,check uncompressed is advertised,tests/uncompressed_decode.cc#L223,pass,,pass,
+uncompressed_decode_mono,check image size mono,tests/uncompressed_decode_mono.cc#L74,pass,,pass,
+uncompressed_decode_mono,check image content mono,tests/uncompressed_decode_mono.cc#L192,pass,,fail,91
+uncompressed_decode_rgb,check image size,tests/uncompressed_decode_rgb.cc#L89,pass,,fail,test_utils.cc#L66
+uncompressed_decode_rgb,check image content,tests/uncompressed_decode_rgb.cc#L401,pass,,fail,106 test_utils.cc#L66
+uncompressed_decode_rgb16,check image size 16 bit RGB,tests/uncompressed_decode_rgb16.cc#L90,pass,,fail,test_utils.cc#L66
+uncompressed_decode_rgb16,check image content 16 bit RGB,tests/uncompressed_decode_rgb16.cc#L447,pass,,fail,test_utils.cc#L66
+uncompressed_decode_rgb565,check image size 5-6-5 bit RGB,tests/uncompressed_decode_rgb565.cc#L90,pass,,pass,
+uncompressed_decode_rgb565,check image content 5-6-5 bit RGB,tests/uncompressed_decode_rgb565.cc#L401,pass,,pass,
+uncompressed_decode_rgb7,check image size 7 bit RGB,tests/uncompressed_decode_rgb7.cc#L90,pass,,pass,
+uncompressed_decode_rgb7,check image content 7 bit RGB,tests/uncompressed_decode_rgb7.cc#L401,pass,,pass,
+uncompressed_decode_ycbcr,check image size YCbCr,tests/uncompressed_decode_ycbcr.cc#L82,pass,,pass,
+uncompressed_decode_ycbcr,check image content YCbCr,tests/uncompressed_decode_ycbcr.cc#L393,pass,,fail,98
+uncompressed_decode_ycbcr420,check image size YCbCr 4:2:0,tests/uncompressed_decode_ycbcr420.cc#L84,pass,,fail,test_utils.cc#L84
+uncompressed_decode_ycbcr420,check image size YCbCr 4:2:0 16 bit,tests/uncompressed_decode_ycbcr420.cc#L139,pass,,pass,
+uncompressed_decode_ycbcr420,check image content YCbCr 4:2:0,tests/uncompressed_decode_ycbcr420.cc#L449,pass,,fail,154 test_utils.cc#L84
+uncompressed_decode_ycbcr420,check image content YCbCr 4:2:0 16 bit,tests/uncompressed_decode_ycbcr420.cc#L685,pass,,fail,464
+uncompressed_decode_ycbcr420,check RGB conversion YCbCr 4:2:0 16 bit,tests/uncompressed_decode_ycbcr420.cc#L741,pass,,fail,test_utils.cc#L66
+uncompressed_decode_ycbcr422,check image size YCbCr 4:2:2,tests/uncompressed_decode_ycbcr422.cc#L83,pass,,fail,test_utils.cc#L84
+uncompressed_decode_ycbcr422,check image size YCbCr 4:2:2 16 bit,tests/uncompressed_decode_ycbcr422.cc#L137,pass,,pass,
+uncompressed_decode_ycbcr422,check image content YCbCr 4:2:2,tests/uncompressed_decode_ycbcr422.cc#L447,pass,,fail,152 test_utils.cc#L84
+uncompressed_decode_ycbcr422,check image content YCbCr 4:2:2 16 bit,tests/uncompressed_decode_ycbcr422.cc#L682,pass,,fail,463
+uncompressed_decode_ycbcr422,check RGB conversion YCbCr 4:2:2 16 bit,tests/uncompressed_decode_ycbcr422.cc#L739,pass,,fail,test_utils.cc#L66
+uncompressed_sequence_odd_chroma,uncv 4:2:0 sequence with odd luma height decodes without OOB,tests/uncompressed_sequence_odd_chroma.cc#L309,pass,,pass,
+uncompressed_sequence_tiles,uncv sequence frame with tiles decodes each tile from its own data,tests/uncompressed_sequence_tiles.cc#L337,pass,,fail,358
+uncompressed_mixed_chroma_depth_overflow,unci mixed-interleave with mismatched Cb/Cr bit depths decodes without heap overflow,tests/uncompressed_mixed_chroma_depth_overflow.cc#L208,pass,,pass,
+uncompressed_mixed_interleave_bit_depth,unci mixed interleave reads chroma samples with their component bit depth,tests/uncompressed_mixed_interleave_bit_depth.cc#L396,pass,,pass,
+uncompressed_grid_wide_alpha,grid of unci tiles with alpha planes of all sample types,tests/uncompressed_grid_wide_alpha.cc#L326,pass,,pass,
+uncompressed_grid_tile_mismatch,grid with tiles of the same format,tests/uncompressed_grid_tile_mismatch.cc#L391,pass,,pass,
+uncompressed_grid_tile_mismatch,grid with tiles of different bit depths is refused,tests/uncompressed_grid_tile_mismatch.cc#L403,pass,,pass,
+uncompressed_grid_tile_mismatch,grid with tiles of different colorspaces is refused,tests/uncompressed_grid_tile_mismatch.cc#L434,pass,,pass,
+uncompressed_grid_tile_mismatch,grid with tiles that differ in their components is refused,tests/uncompressed_grid_tile_mismatch.cc#L446,pass,,pass,
+uncompressed_grid_tile_mismatch,grid with a tile completely outside of the image,tests/uncompressed_grid_tile_mismatch.cc#L481,pass,,pass,
+uncompressed_grid_tile_mismatch,a grid tile completely outside of the image is not decoded,tests/uncompressed_grid_tile_mismatch.cc#L494,pass,,pass,
+uncompressed_grid_tile_mismatch,decoding single grid tiles refuses a tile that does not have the format of the other tiles,tests/uncompressed_grid_tile_mismatch.cc#L507,pass,,pass,
+uncompressed_mixed_chroma_depth_colorconv,unci YCbCr with mismatched luma/chroma bit depths converts without heap overread,tests/uncompressed_mixed_chroma_depth_colorconv.cc#L224,pass,,fail,254
+uncompressed_alpha_composite_depth_mismatch,unci RGBA with mismatched colour bit depths refuses alpha compositing without heap overread,tests/uncompressed_alpha_composite_depth_mismatch.cc#L217,pass,,fail,271
+uncompressed_mixed_rgb_depth_to_sdr,unci RGB with mixed plane depths decodes to 8 bits in any plane order,tests/uncompressed_mixed_rgb_depth_to_sdr.cc#L128,pass,,fail,173 177 178
+uncompressed_bayer_depth_conversion,Bayer unci depth conversion goes through the Bayer operator,tests/uncompressed_bayer_depth_conversion.cc#L139,pass,,fail,120
+uncompressed_mixed_chroma_depth_encode,unci YCbCr with mismatched luma/chroma bit depths is refused by the encoders,tests/uncompressed_mixed_chroma_depth_encode.cc#L317,pass,,pass,
+uncompressed_wide_component_colorconv,unci with a 64-bit component refuses color conversion instead of shifting out of range,tests/uncompressed_wide_component_colorconv.cc#L186,pass,,fail,231
+uncompressed_block_pixel_overpacked,unci block-pixel overpacked layout is rejected on the tile path,tests/uncompressed_block_pixel_overpacked.cc#L199,pass,,pass,
+uncompressed_idat_tiled,unci multi-tile image stored in idat decodes correctly,tests/uncompressed_idat_tiled.cc#L188,pass,,pass,
+uncompressed_encode,check have uncompressed,tests/uncompressed_encode.cc#L36,pass,,pass,
+uncompressed_encode,Encode RGB,tests/uncompressed_encode.cc#L638,pass,,pass,
+uncompressed_encode,Encode Mono,tests/uncompressed_encode.cc#L645,pass,,pass,
+uncompressed_encode,Encode RGB Version1,tests/uncompressed_encode.cc#L651,pass,,pass,
+uncompressed_encode,Encode Mono with alpha,tests/uncompressed_encode.cc#L657,pass,,pass,
+uncompressed_encode,Encode YCBCr,tests/uncompressed_encode.cc#L664,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_LE 10 bit,tests/uncompressed_encode.cc#L672,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_BE 10 bit,tests/uncompressed_encode.cc#L679,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_LE 12 bit,tests/uncompressed_encode.cc#L686,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_BE 12 bit,tests/uncompressed_encode.cc#L693,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_LE 16 bit,tests/uncompressed_encode.cc#L700,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_BE 16 bit,tests/uncompressed_encode.cc#L707,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_LE 9 bit,tests/uncompressed_encode.cc#L718,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_BE 9 bit,tests/uncompressed_encode.cc#L725,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_LE 13 bit,tests/uncompressed_encode.cc#L732,pass,,pass,
+uncompressed_encode,Encode RRRGGBB_BE 13 bit,tests/uncompressed_encode.cc#L739,pass,,pass,
+uncompressed_encode,Reject <=8 bit 16-bit-interleaved channels,tests/uncompressed_encode.cc#L749,pass,,pass,
+uncompressed_encode,Encode RGBA,tests/uncompressed_encode.cc#L781,pass,,pass,
+uncompressed_encode,Encode RGBA Version 1,tests/uncompressed_encode.cc#L787,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_LE 10 bit,tests/uncompressed_encode.cc#L794,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_BE 10 bit,tests/uncompressed_encode.cc#L801,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_LE 12 bit,tests/uncompressed_encode.cc#L808,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_BE 12 bit,tests/uncompressed_encode.cc#L815,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_LE 16 bit,tests/uncompressed_encode.cc#L822,pass,,pass,
+uncompressed_encode,Encode RRRGGBBAA_BE 16 bit,tests/uncompressed_encode.cc#L829,pass,,pass,
+uncompressed_encode,Encode RGB planar,tests/uncompressed_encode.cc#L836,pass,,pass,
+uncompressed_encode,Encode RGBA planar,tests/uncompressed_encode.cc#L843,pass,,pass,
+uncompressed_encode,Encode tiled YCbCr 4:2:0 unci - chroma placement round-trip,tests/uncompressed_encode.cc#L900,pass,,pass,
+uncompressed_encode,Encode rejects oversized component plane,tests/uncompressed_encode.cc#L1035,pass,,pass,
+uncompressed_encode,Add tile rejects images that do not match the unci configuration,tests/uncompressed_encode.cc#L1095,pass,,pass,
+uncompressed_encode,Encoder rejects images without pixel planes,tests/uncompressed_encode.cc#L1246,pass,,pass,
+uncompressed_interleaved_alpha_plane,heif_image_add_plane rejects a separate alpha plane on an interleaved image,tests/uncompressed_interleaved_alpha_plane.cc#L123,pass,,pass,
+uncompressed_interleaved_alpha_plane,heif_image_add_plane rejects a separate alpha plane before the interleaved plane,tests/uncompressed_interleaved_alpha_plane.cc#L150,pass,,pass,
+uncompressed_interleaved_alpha_plane,Planar RGB images still accept a separate alpha plane,tests/uncompressed_interleaved_alpha_plane.cc#L167,pass,,pass,
+tiling_combined_images,tiles of an image with an alpha image in the same tiling,tests/tiling_combined_images.cc#L790,pass,,fail,696
+tiling_combined_images,image with an alpha image in a different tiling is a single tile,tests/tiling_combined_images.cc#L839,pass,,fail,696
+tiling_combined_images,single tile of an image with an alpha image in a different tiling is not cropped,tests/tiling_combined_images.cc#L899,pass,,fail,696
+tiling_combined_images,single tile of an 'iden' image derived from an image with tiles,tests/tiling_combined_images.cc#L934,pass,,fail,696
+tiling_combined_images,tiles of a grid image with an alpha image for each tile,tests/tiling_combined_images.cc#L964,pass,,fail,716
+tiling_combined_images,overlay of images with tiles is a single tile,tests/tiling_combined_images.cc#L999,pass,,fail,696
+uncompressed_encode_multicomponent,Multi-mono uint8,tests/uncompressed_encode_multicomponent.cc#L383,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono uint16,tests/uncompressed_encode_multicomponent.cc#L388,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono uint12,tests/uncompressed_encode_multicomponent.cc#L393,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono uint32,tests/uncompressed_encode_multicomponent.cc#L398,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono int8,tests/uncompressed_encode_multicomponent.cc#L403,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono int16,tests/uncompressed_encode_multicomponent.cc#L408,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono int32,tests/uncompressed_encode_multicomponent.cc#L413,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono float32,tests/uncompressed_encode_multicomponent.cc#L418,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono float64,tests/uncompressed_encode_multicomponent.cc#L423,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono complex32,tests/uncompressed_encode_multicomponent.cc#L428,pass,,pass,
+uncompressed_encode_multicomponent,Multi-mono complex64,tests/uncompressed_encode_multicomponent.cc#L433,pass,,pass,
+uncompressed_encode_multicomponent,Mixed bpp: 16-bit and 14-bit components,tests/uncompressed_encode_multicomponent.cc#L443,pass,,pass,
+uncompressed_decode_generic_compression,check image size,tests/uncompressed_decode_generic_compression.cc#L83,pass,,pass,
+uncompressed_decode_generic_compression,check image content,tests/uncompressed_decode_generic_compression.cc#L210,pass,,pass,
+uncompressed_tile_range_overflow,unci tile range overflow returns error instead of crashing,tests/uncompressed_tile_range_overflow.cc#L232,pass,,fail,219
+uncompressed_tile_range_overflow,unci tile range overflow with full_item compression returns error instead of crashing,tests/uncompressed_tile_range_overflow.cc#L259,pass,,fail,219
+uncompressed_tile_data_fetch,unci image_tile compressed unit is fetched once for tile-component interleave,tests/uncompressed_tile_data_fetch.cc#L344,pass,,fail,383
+uncompressed_tile_data_fetch,unci image_tile compressed unit larger than the tile is rejected,tests/uncompressed_tile_data_fetch.cc#L410,pass,,fail,419
+uncompressed_tile_data_fetch,unci image_tile compressed unit smaller than the tile is rejected,tests/uncompressed_tile_data_fetch.cc#L423,pass,,pass,
+uncompressed_tile_data_fetch,unci tile data is charged to the memory budget,tests/uncompressed_tile_data_fetch.cc#L436,pass,,pass,
+uncompressed_generic_compression_tiles,unci image with compressed units spanning several tiles is decompressed once,tests/uncompressed_generic_compression_tiles.cc#L502,pass,,fail,576
+uncompressed_generic_compression_tiles,unci image with compressed units that are parts of a tile keeps its tiles,tests/uncompressed_generic_compression_tiles.cc#L609,pass,,fail,677
+uncompressed_generic_compression_tiles,unci item that is decompressed as a whole must have the size of the image data,tests/uncompressed_generic_compression_tiles.cc#L703,pass,,fail,725
+uncompressed_generic_compression_tiles,unci compressed units of a tile must have the size of the tile,tests/uncompressed_generic_compression_tiles.cc#L749,pass,,fail,773
+exif_ifd_loop,exif IFD entries that point back to their own IFD,tests/exif_ifd_loop.cc#L68,pass,,pass,
+exif_ifd_loop,empty exif IFD whose next pointer points to itself,tests/exif_ifd_loop.cc#L87,pass,,pass,
+exif_ifd_loop,exif orientation after a cyclic IFD pointer is still found,tests/exif_ifd_loop.cc#L97,pass,,pass,
+exif_ifd_loop,exif orientation beyond five IFDs is found,tests/exif_ifd_loop.cc#L109,pass,,pass,
+exif_ifd_loop,deep cyclic exif IFD pointer does not exhaust the call stack,tests/exif_ifd_loop.cc#L124,pass,,pass,
+exif_ifd_loop,exif orientation in IFD0 is found,tests/exif_ifd_loop.cc#L136,pass,,pass,
+exif_ifd_loop,exif tag in the Exif IFD is found,tests/exif_ifd_loop.cc#L153,pass,,pass,
+tiffdecode,mono8,tests/tiffdecode.cc#L55,pass,,pass,
+tiffdecode,mono8planar,tests/tiffdecode.cc#L63,pass,,pass,
+tiffdecode,rgb,tests/tiffdecode.cc#L90,pass,,pass,
+tiffdecode,rgb_planar,tests/tiffdecode.cc#L98,pass,,pass,
+tiffdecode,rgba,tests/tiffdecode.cc#L126,pass,,pass,
+tiffdecode,rgba_planar,tests/tiffdecode.cc#L134,pass,,pass,
+pngdecode,Grayscale+alpha 16 bit,tests/pngdecode.cc#L56,pass,,pass,
+pngdecode,RGB 8 bit with tRNS color key,tests/pngdecode.cc#L85,pass,,pass,
+pngdecode,RGB 16 bit with tRNS color key,tests/pngdecode.cc#L99,pass,,pass,
+pngdecode,Grayscale 8 bit with tRNS color key,tests/pngdecode.cc#L114,pass,,pass,
+pngdecode,Grayscale 16 bit with tRNS color key,tests/pngdecode.cc#L129,pass,,pass,
+pngdecode,Palette with tRNS alpha entries,tests/pngdecode.cc#L145,pass,,pass,

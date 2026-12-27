@@ -1,0 +1,5 @@
+ffmpeg,codec,gop,packets,raw_bytes,raw_checksum,raw_end,direct_fragment_end,matching_yuv_frames,yuv_end,ffmpeg_frames
+7.1.5-0+deb13u1,hevc,closed,30,11608,5a2e5055fec5b44,13/0,2/0,26,7/0,30
+7.1.5-0+deb13u1,hevc,open,30,11298,d971e6d6382068fb,13/0,2/0,29,7/0,30
+7.1.5-0+deb13u1,av1,variable,30,11400,7710f19596c98aa7,13/0,2/0,30,13/0,30
+7.1.5-0+deb13u1,hevc,cra,30,13264,bb1eeb7073dc51dc,13/0,2/0,30,13/0,30

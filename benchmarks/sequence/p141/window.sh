@@ -6,7 +6,7 @@ src="$PWD/benchmarks/sequence/p141"
 work=$(realpath -m "${P141_WORK:-target/p141-window}")
 prefix=$(realpath "${LIBHEIF_PREFIX:-target/libheif-bench/install}")
 input=$(realpath "${1:?Pass Shaka Sintel v-0144p-0100k-libx264.mp4}")
-before=c4ecea2e5454ab6167a51f920812327e460eeb1c
+before=a9460624de63a164397535c64d2ec40ddf053ab6
 mkdir -p "$work"
 echo "f9e973f44570fffeb32651bd08c85a14377dca5013a95cb3d91929e7a3a25ae9  $input" | sha256sum -c -
 old=$(mktemp -d "$work/base-XXXXXX")
@@ -18,12 +18,16 @@ for version in old new; do
         manifest="$old/Cargo.toml"
         opts=()
     fi
-    cargo build --release --locked --manifest-path "$manifest" --target-dir "$work/$version" -p heif-core -p heif-capi
+    cargo build --release --locked --manifest-path "$manifest" --target-dir "$work/$version" -p heif-core -p heif-sequence -p heif-capi
     lib="$work/$version/release"
     ln -sfn libheif.so "$lib/libheif.so.1"
     rustc --edition=2024 -O "${opts[@]}" --extern heif_core="$lib/libheif_core.rlib" \
         -L dependency="$lib/deps" "$src/window.rs" -o "$work/$version-probe"
 done
+rustc --edition=2024 -O --extern heif_core="$lib/libheif_core.rlib" \
+    --extern heif_sequence="$lib/libheif_sequence.rlib" -L dependency="$lib/deps" \
+    -L native="$(pkg-config --variable=libdir libde265)" -L native="$(pkg-config --variable=libdir dav1d)" \
+    "$src/window_decode.rs" -o "$work/window-decode"
 cc -O2 benchmarks/heic-iso/src/rss.c -o "$work/rss"
 cc -std=c11 -O2 -Wall -I"$prefix/include" "$src/client.c" -L"$prefix/lib" \
     -Wl,-rpath-link,"$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" -lheif -o "$work/client"

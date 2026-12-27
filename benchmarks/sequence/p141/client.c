@@ -25,17 +25,18 @@ int main(int argc, char **argv) {
     if (!track) goto done;
     int first = !strcmp(argv[2], "first");
     if (first) limit = 1;
-    int yuv = first || !strcmp(argv[2], "yuv");
+    int sintel = !strcmp(argv[2], "sintel") || !strcmp(argv[2], "mix");
+    int yuv = first || sintel || !strcmp(argv[2], "yuv");
     while (limit == 0 || count < limit) {
-        if (yuv) {
+        if (yuv && (strcmp(argv[2], "mix") || count % 3 != 1)) {
             heif_image *im = NULL;
             e = heif_track_decode_next_image(track, &im, heif_colorspace_YCbCr, heif_chroma_420, NULL);
             if (e.code || !im) break;
             ticks += heif_image_get_duration(im);
             fprintf(stderr, "%u ", heif_image_get_duration(im));
             for (int i = 0; i < 3; i++) {
-                int width = (first ? 192 : 64) >> (i != 0);
-                int height = (first ? 80 : 64) >> (i != 0);
+                int width = ((first || sintel) ? 192 : 64) >> (i != 0);
+                int height = ((first || sintel) ? 80 : 64) >> (i != 0);
                 size_t stride = 0;
                 const uint8_t *data = heif_image_get_plane_readonly2(im, (enum heif_channel)i, &stride);
                 if (!data || heif_image_get_width(im, (enum heif_channel)i) != width ||

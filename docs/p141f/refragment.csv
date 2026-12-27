@@ -1,0 +1,7 @@
+ffmpeg,codec,source_layout,video_packets,aac_packets,pcm_bytes,independent_aac_restarts
+7.1.5-0+deb13u1,hevc,flat,12,95,194560,5
+7.1.5-0+deb13u1,hevc,+frag_keyframe,12,95,194560,1
+7.1.5-0+deb13u1,hevc,+frag_keyframe+delay_moov,12,95,194560,0
+7.1.5-0+deb13u1,av1,flat,12,95,194560,5
+7.1.5-0+deb13u1,av1,+frag_keyframe,12,95,194560,2
+7.1.5-0+deb13u1,av1,+frag_keyframe+delay_moov,12,95,194560,0

@@ -373,3 +373,17 @@ It does not predict parallel speed or guarantee a fixed cost for future versions
 omitting one matched round at a time. The range checks whether a single
 round could change a near-threshold result within this batch. It is not
 a confidence interval. All official scores retain all twelve trials.
+
+The [P14 acceptance report](../../docs/p14.zh-CN.md) adds two-CPU profiles.
+The current worker runs a separate verification and two warmups, then
+records twelve trials per image. In `parallel.csv`, `caller_ns` counts the
+calling thread and `helpers_ns` counts all other threads in the process.
+`cpu_over_wall` is the median of per-trial CPU time divided by wall time.
+Decoder and pixel intervals can overlap between threads. Adding them can
+exceed elapsed time. Only the production measurements determine the scores.
+
+To check the [first](../../docs/p14/initial/decode-summary.csv) and
+[final](../../docs/p14/decode-summary.csv) P14 scores offline, run
+`python3 -m unittest discover -s benchmarks/heic-public -p test_p14_archives.py`.
+The test checks cross-run RGB digests, recomputes scores from 1,680 readings
+per snapshot and independently verifies the worker CPU accounting.

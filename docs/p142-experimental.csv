@@ -1,0 +1,24 @@
+probe,upstream_stable,upstream_experimental,rust
+heif_item_get_property_camera_intrinsic_matrix,absent,absent,absent
+heif_property_camera_intrinsic_matrix_release,absent,absent,absent
+heif_property_camera_intrinsic_matrix_get_focal_length,absent,absent,absent
+heif_property_camera_intrinsic_matrix_get_principal_point,absent,absent,absent
+heif_property_camera_intrinsic_matrix_get_skew,absent,absent,absent
+heif_property_camera_intrinsic_matrix_alloc,absent,absent,absent
+heif_property_camera_intrinsic_matrix_set_simple,absent,absent,absent
+heif_property_camera_intrinsic_matrix_set_full,absent,absent,absent
+heif_item_add_property_camera_intrinsic_matrix,absent,absent,absent
+heif_item_get_property_camera_extrinsic_matrix,absent,absent,absent
+heif_property_camera_extrinsic_matrix_release,absent,absent,absent
+heif_property_camera_extrinsic_matrix_get_rotation_matrix,absent,absent,absent
+heif_property_camera_extrinsic_matrix_get_position_vector,absent,absent,absent
+heif_property_camera_extrinsic_matrix_get_world_coordinate_system_id,absent,absent,absent
+heif_context_add_tiled_image,absent,export,absent
+heif_context_add_pyramid_entity_group,absent,export,absent
+heif_context_get_pyramid_entity_group_info,absent,export,absent
+heif_pyramid_layer_info_release,absent,export,absent
+heif_error_ok,absent,absent,absent
+heif_error_unsupported_parameter,absent,absent,absent
+heif_error_invalid_parameter_value,absent,absent,absent
+pymd read,layer 0 item 2 64x64 Y=532480 | layer 1 item 1 128x128 Y=819200,layer 0 item 2 64x64 Y=532480 | layer 1 item 1 128x128 Y=819200,layer 0 item 2 64x64 Y=532480 | layer 1 item 1 128x128 Y=819200
+tili read,2/2000,tile 0 64x64 Y=204800 | tile 1 64x64 Y=532480,4/0

@@ -1,0 +1,26 @@
+suite,case,source,original,original_lines,rust,rust_lines
+encode,HEVC ispe odd size,tests/encode.cc#L145,pass,,pass,
+encode,AVIF ispe odd size,tests/encode.cc#L157,pass,,pass,
+encode,x265 rejects oversized images,tests/encode.cc#L170,pass,,pass,
+encode,kvazaar encodes monochrome images,tests/encode.cc#L211,pass,,pass,
+encode,thumbnail of an image fitting the bounding box returns a null handle,tests/encode.cc#L259,pass,,pass,
+inband_coded_size_limit,avif: reject in-band AV1 sequence header exceeding the security limit,tests/inband_coded_size_limit.cc#L203,pass,,pass,
+inband_coded_size_limit,avif: terminal unsized OBU prevents decoder resynchronization,tests/inband_coded_size_limit.cc#L207,pass,,pass,
+inband_coded_size_limit,hevc: reject in-band SPS exceeding the security limit,tests/inband_coded_size_limit.cc#L211,pass,,pass,
+inband_coded_size_limit,avc: reject in-band SPS exceeding the security limit,tests/inband_coded_size_limit.cc#L215,pass,,fail,87
+inband_coded_size_limit,jpeg: reject oversized SOF exceeding the security limit,tests/inband_coded_size_limit.cc#L219,pass,,fail,87
+jpeg2000_openjpeg_grid_limit,jpeg2000: OpenJPEG plugin rejects huge reference-grid coordinates with a tiny window,tests/jpeg2000_openjpeg_grid_limit.cc#L268,pass,,fail,280
+jpeg2000_openjpeg_grid_limit,jpeg2000: OpenJPEG plugin checks the number of tiles before it reads the header,tests/jpeg2000_openjpeg_grid_limit.cc#L319,pass,,fail,241
+jpeg2000_openjpeg_grid_limit,jpeg2000: codestream with data between SOC and SIZ is not passed to the decoder,tests/jpeg2000_openjpeg_grid_limit.cc#L366,pass,,fail,241
+jpeg2000_signed_components,JPEG 2000 codestreams with signed components are refused,tests/jpeg2000_signed_components.cc#L195,pass,,fail,88
+encode_htj2k,Encode High Throughput JPEG2000 lossy,tests/encode_htj2k.cc#L75,pass,,fail,63
+encode_htj2k,Encode High Throughput JPEG2000 lossless,tests/encode_htj2k.cc#L81,pass,,fail,63
+encode_jpeg2000,Encode JPEG2000 lossy,tests/encode_jpeg2000.cc#L76,pass,,fail,63
+encode_jpeg2000,Encode JPEG2000 lossless,tests/encode_jpeg2000.cc#L82,pass,,fail,63
+ffmpeg_decode_bitdepth,ffmpeg decodes high bit depth monochrome JPEG 2000 at the coded bit depth,tests/ffmpeg_decode_bitdepth.cc#L182,pass,,fail,143
+ffmpeg_decode_bitdepth,ffmpeg decodes high bit depth YCbCr 4:4:4 JPEG 2000 at the coded bit depth,tests/ffmpeg_decode_bitdepth.cc#L208,pass,,fail,143
+derived_images_shared_input_threads,derived images on grid tile threads share a JPEG 2000 input image,tests/derived_images_shared_input_threads.cc#L265,pass,,fail,86
+sequence_vfr_durations,variable frame rate sequence reports the per-frame durations,tests/sequence_vfr_durations.cc#L197,pass,,pass,
+sequence_vfr_durations,sequence decoding drains all frames across chunk decoder changes,tests/sequence_vfr_durations.cc#L219,pass,,fail,190
+sequence_vfr_durations,sequence decoding drains pending FFmpeg packets and recreates flushed decoders,tests/sequence_vfr_durations.cc#L240,pass,,fail,190
+sequence_vvc_decoder_latency,VVC sequence decodes with 32 vvdec threads,tests/sequence_vvc_decoder_latency.cc#L126,pass,,fail,105

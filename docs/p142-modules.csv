@@ -1,0 +1,23 @@
+test,backend,mode,writer,matches,version_or_rgb_sha256
+module,JPEG_DECODER,isolated+combined,,1,- jpeg = libjpeg-turbo 2.1.5 (libjpeg 6.2)
+module,JPEG_ENCODER,isolated+combined,,1,- jpeg = libjpeg-turbo 2.1.5 (libjpeg 6.2)
+module,OpenJPEG_DECODER,isolated+combined,,2,- openjpeg = OpenJPEG 2.5.3
+module,OpenJPEG_ENCODER,isolated+combined,,1,- openjpeg = OpenJPEG 2.5.3
+module,FFMPEG_DECODER,isolated+combined,,7,- ffmpeg = FFmpeg decoder 7.1.5-0+deb13u1
+module,X264,isolated+combined,,1,- x264 = x264 AVC encoder ( r3108 31e19f9)
+module,OpenH264_DECODER,isolated+combined,,1,- openh264 = OpenH264 2.6.0
+module,RAV1E,isolated+combined,,1,- rav1e = Rav1e encoder v0.7.1
+module,SvtEnc,isolated+combined,,1,- svt = SVT-AV1 encoder v2.3.0
+module,KVAZAAR,isolated+combined,,1,- kvazaar = kvazaar HEVC encoder
+module,OPENJPH_ENCODER,isolated+combined,,1,- openjph = OpenJPH 0.21.2
+module,VVENC,isolated+combined,,1,- vvenc = vvenc VVC encoder
+module,VVDEC,isolated+combined,,1,- vvdec = VVCDEC decoder (3.3.0)
+module,UVG266,isolated+combined,,1,- uvg266 = uvg266 VVC encoder
+SDL,avif,loop,original,6,d7cb5ba94dc40a9b5561e870400c84da5098e718a13f41b5ce5c6580436a8811
+SDL,avif,raw,original,3,e803820af8747321becfadee57dde7a5d2b0fdb157a32ee55f33f4058987dce9
+SDL,avif,loop,rust,6,d7cb5ba94dc40a9b5561e870400c84da5098e718a13f41b5ce5c6580436a8811
+SDL,avif,raw,rust,3,e803820af8747321becfadee57dde7a5d2b0fdb157a32ee55f33f4058987dce9
+SDL,heic,loop,original,6,e0f8cc8ea091533b4feb19490c4da6f511a417dd62769163ed25fd0bf1ec1380
+SDL,heic,raw,original,3,1ca3cb4c15828e7a64d7a8422b29f0540d400e7d3d331fda106a8503fbdfd1a9
+SDL,heic,loop,rust,6,5606ba790d6757bffbe8a44ff37a91cbfc1737b032d95adb5564875c0a3929d4
+SDL,heic,raw,rust,3,c30ad8bdaae48070474756d5a8b3bf670e148d7e8ce0e277415eba6769077a89
