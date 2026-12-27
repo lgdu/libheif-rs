@@ -50,7 +50,7 @@ unsafe extern "C" {
 #[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn LoadLibraryW(file: *const u16) -> Void;
+    fn LoadLibraryExW(file: *const u16, reserved: Void, flags: u32) -> Void;
     fn FreeLibrary(handle: Void) -> i32;
     fn GetProcAddress(handle: Void, name: *const c_char) -> Void;
 }
@@ -181,13 +181,24 @@ fn load(path: &CStr) -> Result<*const PluginInfo, Error> {
         let handle = dlopen(path.as_ptr(), 2);
         #[cfg(windows)]
         let handle = {
-            let file: Vec<_> = path
-                .to_str()
-                .map_err(|_| BAD)?
-                .encode_utf16()
-                .chain([0])
-                .collect();
-            LoadLibraryW(file.as_ptr())
+            use std::os::windows::ffi::OsStrExt;
+            use std::path::{Path, absolute};
+
+            const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 8;
+            let path = Path::new(path.to_str().map_err(|_| BAD)?);
+            // Keep the system search for a bare DLL name. For a path, search
+            // the codec's own directory for dependent DLLs first. The flag
+            // requires an absolute path and does not change process-wide PATH.
+            let (path, flags) = if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+                (
+                    absolute(path).map_err(|_| LOAD)?,
+                    LOAD_WITH_ALTERED_SEARCH_PATH,
+                )
+            } else {
+                (path.to_owned(), 0)
+            };
+            let file: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+            LoadLibraryExW(file.as_ptr(), ptr::null_mut(), flags)
         };
         if handle.is_null() {
             return Err(LOAD);

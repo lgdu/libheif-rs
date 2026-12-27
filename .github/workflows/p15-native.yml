@@ -12,6 +12,7 @@ on:
       - '.github/workflows/p15-native.yml'
       - 'cmake/Info.plist.in'
       - 'benchmarks/c-api/p161_native.sh'
+      - 'benchmarks/c-api/p171_*'
 permissions:
   contents: read
 env:
@@ -60,6 +61,7 @@ jobs:
           echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  api.tar.gz' | shasum -a 256 -c -
           tar -xzf api.tar.gz libheif-1.23.7/libheif libheif-1.23.7/examples
           bash benchmarks/c-api/p161_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
+          bash benchmarks/c-api/p171_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
 
   windows:
     runs-on: windows-2025
@@ -99,3 +101,4 @@ jobs:
           target/debug/client.exe 1111
           MSYS2_ENV_CONV_EXCL=LIBHEIF_PLUGIN_PATH LIBHEIF_PLUGIN_PATH='C:\Plugins One;;D:\Plugins Two;' target/debug/client.exe paths
           bash benchmarks/c-api/p161_native.sh libheif-1.23.7 "$api" "$PWD/target/debug/heif.dll" target/apps
+          bash benchmarks/c-api/p171_native.sh libheif-1.23.7 "$api" "$PWD/target/debug/heif.dll" target/apps
