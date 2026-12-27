@@ -3,6 +3,7 @@ use super::*;
 use crate::limits::Limits;
 use heif_core::{HevcEntry, ImageIndex};
 use std::sync::LazyLock;
+pub(crate) mod packet;
 pub(crate) mod stream;
 #[repr(C)]
 struct V1 {
@@ -277,21 +278,20 @@ impl Selected {
         index: &ImageIndex<'_>,
     ) -> Result<Image, Error> {
         let item = index.resolve(h.info.id).map_err(Failure::from)?;
-        let mut packet = vec![];
-        if self.format == 1 {
-            let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
-            if cfg.nal_length_size != 4 {
-                return Err(UNSUPPORTED);
-            }
-            for v in cfg.config_nals() {
-                packet.extend((v.len() as u32).to_be_bytes());
-                packet.extend(*v)
-            }
-        } else if let Some(v) = item.av1_config.and_then(|v| v.get(4..)) {
-            packet.extend(v)
-        }
-        packet.extend(item.data.as_ref());
         let limits = h.limits().snapshot();
+        let packet = if self.format == 1 {
+            let cfg = HevcEntry::parse(item.hevc_config.ok_or(BAD)?).map_err(Failure::from)?;
+            frame_packet(
+                cfg.config_nals(),
+                &[],
+                &item.data,
+                cfg.nal_length_size,
+                &limits,
+            )?
+        } else {
+            let prefix = item.av1_config.and_then(|v| v.get(4..)).unwrap_or_default();
+            frame_packet(&[], prefix, &item.data, 4, &limits)?
+        };
         let cfg = Config {
             format: self.format,
             strict: o.strict.into(),

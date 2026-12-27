@@ -36,8 +36,8 @@ mod write;
 pub use edits::{SequenceEdit, SequenceFrameTiming};
 pub use hevc::{HeicTrack, HevcEntry};
 pub use movie::{
-    AudioWindow, FragmentPacket, FragmentReader, FragmentStatus, SequenceEntry, SequenceLimits,
-    SequenceMovie, SequenceReference, SequenceTrack,
+    AudioWindow, FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus,
+    FragmentWindow, SequenceEntry, SequenceLimits, SequenceMovie, SequenceReference, SequenceTrack,
 };
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{

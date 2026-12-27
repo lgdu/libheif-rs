@@ -18,6 +18,10 @@ def packets(fmt, b_frames=False):
     data = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                                     "testsrc2=size=64x64:rate=5", "-frames:v", "4",
                                     *options, "-g", "4" if b_frames else "1", "-threads", "1", "-"], timeout=45)
+    return split_packets(data, av1)
+
+
+def split_packets(data, av1):
     groups = []
     if av1:
         pos = 32

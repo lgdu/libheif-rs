@@ -105,11 +105,11 @@ pub use encoder::{
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
     CameraProjection, DepthCalibration, DepthCalibrationSample, DepthCalibrationTimeline,
-    DepthRepresentation, DepthType, FragmentPacket, FragmentReader, FragmentStatus, ItemMetadata,
-    MetadataSample, OmafProjection, SampleMetadata, SequenceDecodingOptions, SequenceEdit,
-    SequenceEditList, SequenceEntry, SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays,
-    SequenceReference, SequenceTrack, StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem,
-    TrackMetadata, VisualHandler,
+    DepthRepresentation, DepthType, FragmentCheckpoint, FragmentPacket, FragmentReader,
+    FragmentStatus, FragmentWindow, ItemMetadata, MetadataSample, OmafProjection, SampleMetadata,
+    SequenceDecodingOptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceLimits,
+    SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceTrack,
+    StereoCalibration, TaiClockInfo, TaiTimestamp, TextItem, TrackMetadata, VisualHandler,
 };
 #[cfg(feature = "encode")]
 pub use heif_pixels::{
@@ -172,7 +172,7 @@ pub use hdr::{
 mod backend;
 mod hevc;
 #[doc(hidden)]
-pub use hevc::{coded_pixels, sequence_coded_pixels};
+pub use hevc::{coded_pixels, sequence_coded_pixels, sequence_packet_pixels};
 mod native;
 pub use backend::{
     available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,

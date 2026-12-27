@@ -6,10 +6,11 @@
 #include <libheif/heif_sequences.h>
 
 typedef struct {
-    unsigned format, count, drained, fed, queue[64];
+    unsigned format, count, drained, fed, queue[64], alpha;
 } buffer;
 static unsigned delay, created, released, pushed, polls, flushed, bad_flush, drop_all, reverse_pair;
 static unsigned bad_push, bad_poll;
+static unsigned paired, alpha_delay, bad_alpha_flush;
 static unsigned hash = 2166136261u;
 static heif_compression_format only;
 static int supports(heif_compression_format f) {
@@ -30,6 +31,7 @@ static heif_error open_stream(void **out, const heif_decoder_plugin_options *opt
     buffer *b = calloc(1, sizeof(*b));
     assert(b);
     b->format = opts->format;
+    b->alpha = paired && (created % 2);
     *out = b;
     created++;
     return heif_error_success;
@@ -51,7 +53,7 @@ static heif_error flush(void *state) {
     assert(!b->drained);
     b->drained = 1;
     flushed++;
-    if (bad_flush)
+    if (bad_flush || (bad_alpha_flush && b->alpha))
         return (heif_error){heif_error_Decoder_plugin_error, heif_suberror_Unspecified, "test drain error"};
     return heif_error_success;
 }
@@ -65,7 +67,7 @@ static heif_error poll_stream(void *p, heif_image **out, uintptr_t *user, const 
     polls++;
     if (bad_poll)
         return (heif_error){heif_error_Decoder_plugin_error, heif_suberror_Unspecified, "test poll error"};
-    if (drop_all || !b->count || (!b->drained && b->count <= delay))
+    if (drop_all || !b->count || (!b->drained && b->count <= (b->alpha ? alpha_delay : delay)))
         return heif_error_success;
     unsigned slot = reverse_pair && b->count >= 2 && (b->queue[0] % 2 == 0) &&
                     b->queue[1] == b->queue[0] + 1 ? 1 : 0;
@@ -77,7 +79,7 @@ static heif_error poll_stream(void *p, heif_image **out, uintptr_t *user, const 
     uint8_t *y = heif_image_get_plane2(*out, heif_channel_Y, &stride);
     assert(y && stride >= 64);
     for (int j = 0; j < 64; j++)
-        memset(y + j * stride, (int)(b->format * 40 + *user), 64);
+        memset(y + j * stride, (int)(b->format * 40 + *user + b->alpha * 30), 64);
     return heif_error_success;
 }
 
@@ -182,6 +184,12 @@ int main(int argc, char **argv) {
     drop_all = !strcmp(mode, "empty");
     reverse_pair = !strcmp(mode, "reorder");
     delay = !strcmp(mode, "immediate") ? 0 : !strcmp(mode, "drain") ? 64 : 1;
+    bad_alpha_flush = !strcmp(mode, "alpha-error");
+    paired = !strcmp(mode, "color-late") || !strcmp(mode, "alpha-late") || bad_alpha_flush;
+    if (paired) {
+        delay = !strcmp(mode, "color-late") ? 6 : 0;
+        alpha_delay = delay ? 0 : 6;
+    }
     unsigned frames = 0;
     int end_code = -1, end_subcode = -1;
     for (int i = 0; i < 75; i++) {
@@ -210,9 +218,9 @@ int main(int argc, char **argv) {
         int stride;
         const uint8_t *y = heif_image_get_plane_readonly(im, heif_channel_Y, &stride);
         assert(y && stride >= 64);
-        if (!strcmp(mode, "alpha")) {
+        if (paired || !strcmp(mode, "alpha")) {
             const uint8_t *a = heif_image_get_plane_readonly(im, heif_channel_Alpha, &stride);
-            assert(a && stride >= 64 && a[0] == y[0]);
+            assert(a && stride >= 64 && a[0] == y[0] + (paired ? 30 : 0));
         }
         const char *label = heif_image_get_gimi_sample_content_id(im);
         printf("%d.%u.%s ", y[0], heif_image_get_duration(im), label ? label : "-");

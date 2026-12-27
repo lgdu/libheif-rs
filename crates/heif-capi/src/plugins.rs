@@ -19,6 +19,7 @@ mod decoder;
 mod lifecycle;
 pub(crate) use lifecycle::{deinitialize, ensure_initialized, initialize};
 mod encoder;
+pub(crate) use decoder::packet::frame_packet;
 pub(crate) use decoder::stream::Stream;
 pub(crate) use decoder::{Selected, available, render_frame, select, select_format};
 pub(crate) use encoder::{Session, encoders, sequence::Encoding};

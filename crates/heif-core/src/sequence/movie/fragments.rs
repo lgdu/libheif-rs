@@ -153,7 +153,7 @@ impl<'a> Iterator for FragmentSamples<'a> {
 impl ExactSizeIterator for FragmentSamples<'_> {}
 impl std::iter::FusedIterator for FragmentSamples<'_> {}
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct State {
     id: u32,
     handler: [u8; 4],
@@ -322,7 +322,9 @@ fn init(t: &SequenceTrack<'_>) -> Result<State> {
 }
 
 mod stream;
-pub use stream::{FragmentPacket, FragmentReader, FragmentStatus};
+pub use stream::{
+    FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow,
+};
 
 fn initialize(
     tracks: &[SequenceTrack<'_>],
@@ -746,10 +748,11 @@ pub(super) fn index<'a>(
     media: &[Range<usize>],
     t: &SequenceTrack<'a>,
     max_bytes: usize,
+    keep: bool,
 ) -> Result<(Vec<SequenceSample<'a>>, composition::Composition)> {
     let count: usize = t.runs.iter().map(|r| r.count).sum();
     let mut samples = Vec::new();
-    let mut times = Vec::new();
+    let mut reordered = t.offsets;
     let (mut dts, mut hidden) = (0, 0);
     if t.prefix_media.is_some() {
         samples = super::super::index(file, media, t.table, t.entries.len())?;
@@ -764,17 +767,11 @@ pub(super) fn index<'a>(
             if !t.entries.iter().all(super::visual) {
                 return Err(Error::Unsupported("non-visual composition timing"));
             }
-            times = composition::offsets(ctts, &t.entries, &samples, dts)?.times;
+            hidden = composition::offsets(ctts, &t.entries, &mut samples, dts)?.hidden;
+            reordered = true;
         }
     }
     samples.try_reserve_exact(count).map_err(|_| Error::Limit)?;
-    let reordered = t.offsets || !times.is_empty();
-    if reordered {
-        if times.is_empty() {
-            times.extend(samples.iter().map(|s| s.dts as i64));
-        }
-        times.try_reserve_exact(count).map_err(|_| Error::Limit)?;
-    }
     for run in t.runs.iter() {
         let mut pos = run.start;
         for record in run.records() {
@@ -783,23 +780,24 @@ pub(super) fn index<'a>(
                 return Err(Error::Limit);
             }
             let end = pos + record.size;
+            let mut sample = record.sample(file, pos, dts, run.defaults.description);
             if reordered {
                 if record.offset == i64::from(i32::MIN) {
                     hidden += 1;
-                    times.push(i64::MIN);
+                    sample.pts = i64::MIN as u64;
                 } else {
-                    times.push(dts as i64 + record.offset);
+                    sample.pts = (dts as i64 + record.offset) as u64;
                 }
             }
-            samples.push(record.sample(file, pos, dts, run.defaults.description));
+            samples.push(sample);
             pos = end;
             dts += u64::from(record.duration);
         }
     }
-    let map = if times.is_empty() {
+    let map = if !reordered {
         composition::Composition::default()
     } else {
-        composition::resolve(&mut samples, t.duration, &times, hidden)?
+        composition::resolve(&mut samples, t.duration, hidden, keep)?
     };
     Ok((samples, map))
 }

@@ -5,6 +5,7 @@ use crate::encoder::Descriptor;
 use heif_pixels::PlanarImage;
 pub(crate) mod sequence;
 type Number = Option<unsafe extern "C" fn(Void, i32) -> Error>;
+type Get = Option<unsafe extern "C" fn(Void, *mut i32) -> Error>;
 type Callback = Option<unsafe extern "C" fn()>;
 type SetNumber = Option<unsafe extern "C" fn(Void, *const c_char, i32) -> Error>;
 type GetNumber = Option<unsafe extern "C" fn(Void, *const c_char, *mut i32) -> Error>;
@@ -22,11 +23,11 @@ struct Table {
     new: New,
     free: Free,
     quality: Number,
-    get_quality: Callback,
+    get_quality: Get,
     set_lossless: Number,
-    get_lossless: Callback,
+    get_lossless: Get,
     logging: Number,
-    get_logging: Callback,
+    get_logging: Get,
     list: Option<unsafe extern "C" fn(Void) -> *const *const c_void>,
     set_integer: SetNumber,
     get_integer: GetNumber,
@@ -125,6 +126,9 @@ impl Session {
             .into_iter()
             .find(|r| r.encoder.as_ref().is_some_and(|e| ptr::eq(e, d)))
             .ok_or(LOAD)?;
+        Self::allocate(module)
+    }
+    fn allocate(module: Arc<Registration>) -> Result<Arc<Self>, Error> {
         // SAFETY: module ownership pins the immutable table during allocation.
         unsafe {
             let t = &*module.raw.cast::<Table>();
@@ -138,6 +142,76 @@ impl Session {
                 free,
             }))
         }
+    }
+    // A v4 alpha stream needs its own encoder state, including lookahead.
+    // Use the pinned module even if the caller has unregistered the plugin.
+    fn auxiliary(&self) -> Result<Arc<Self>, Error> {
+        use crate::encoder::parameters::{BOOLEAN, INTEGER, Parameter, STRING};
+        let aux = Self::allocate(self.module.clone())?;
+        {
+            let src = self.state()?;
+            let dst = aux.state()?;
+            let t = self.table();
+            // SAFETY: both instances belong to the same module. Parameter
+            // descriptors and names are borrowed from its null-terminated list.
+            unsafe {
+                for (get, set) in [
+                    (t.get_quality, t.quality),
+                    (t.get_lossless, t.set_lossless),
+                    (t.get_logging, t.logging),
+                ]
+                .into_iter()
+                .filter_map(|(get, set)| get.zip(set))
+                {
+                    // x265 reports an initial logging level of -1 but only
+                    // accepts 0..=4. Keep an already matching default intact.
+                    let (mut v, mut current) = (0, 0);
+                    if get(src.data, &mut v).code == 0
+                        && (get(dst.data, &mut current).code != 0 || current != v)
+                    {
+                        check(set(dst.data, v))?;
+                    }
+                }
+                let mut list = t.list.map_or(ptr::null(), |cb| cb(src.data));
+                while !list.is_null() && !(*list).is_null() {
+                    let param = &*(*list).cast::<Parameter>();
+                    let name = param.name;
+                    if name.is_null() {
+                        return Err(BAD);
+                    }
+                    match param.kind {
+                        INTEGER | BOOLEAN => {
+                            let pair = if param.kind == INTEGER {
+                                (t.get_integer, t.set_integer)
+                            } else {
+                                (t.get_boolean, t.set_boolean)
+                            };
+                            if let (Some(get), Some(set)) = pair {
+                                let mut v = 0;
+                                if get(src.data, name, &mut v).code == 0 {
+                                    check(set(dst.data, name, v))?;
+                                }
+                            }
+                        }
+                        STRING => {
+                            if let (Some(get), Some(set)) = (t.get_string, t.set_string) {
+                                let mut v = [0; 256];
+                                if get(src.data, name, v.as_mut_ptr(), v.len() as i32).code == 0 {
+                                    v[255] = 0;
+                                    check(set(dst.data, name, v.as_ptr()))?;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    list = list.add(1);
+                }
+            }
+        }
+        if aux.query(2, 0)? != (2, 0) {
+            return Err(Failure::Conversion.into());
+        }
+        Ok(aux)
     }
     fn table(&self) -> &Table {
         // SAFETY: every live session retains its module and immutable table.

@@ -13,11 +13,8 @@ pub(crate) fn length_size(size: usize) -> Result<()> {
     }
 }
 
-pub(crate) fn scan(
-    packet: &[u8],
-    size: usize,
-    mut visit: impl FnMut(&[u8]) -> Result<()>,
-) -> Result<()> {
+/// Traverse length-prefixed NAL units without copying their contents.
+pub fn scan(packet: &[u8], size: usize, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
     length_size(size)?;
     if packet.len() > MAX_PACKET {
         return Err(Error::Limit);

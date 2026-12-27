@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Built-in still encoders. Descriptors and parameter lists are immutable;
 //! only the encoder object owns the current values.
-mod parameters;
+pub(crate) mod parameters;
 mod settings;
 
 use crate::{Error, Failure, NULL, context::Context, error, guarded};

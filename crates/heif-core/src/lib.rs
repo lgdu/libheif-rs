@@ -19,6 +19,8 @@ pub mod vvc;
 pub use vvc::VvcEntry;
 mod backend;
 mod nal;
+#[doc(hidden)]
+pub use nal::scan as scan_nal_units;
 pub mod parameters;
 pub use backend::{DecoderBackend, DecoderInfo, coded_pixel_limit};
 
@@ -69,9 +71,9 @@ pub use pair::{
 pub use sequence::{
     AudioDescription, AudioSample, AudioWindow, AuxiliaryOptions, AuxiliaryStream, Av1Entry,
     AvcTrack, AvifTrack, CttsVersion, DecoderRun, DepthCalibrationSample, DepthCalibrationTimeline,
-    FragmentPacket, FragmentReader, FragmentStatus, HeicTrack, HevcEntry, Jpeg2000Entry,
-    Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack, PlayerExport,
-    PlayerExportOptions, SampleMetadata, SequenceConfig, SequenceDecodingOptions,
+    FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow, HeicTrack,
+    HevcEntry, Jpeg2000Entry, Jpeg2000Track, JpegEntry, JpegTrack, MetadataSample, MixedTrack,
+    PlayerExport, PlayerExportOptions, SampleMetadata, SequenceConfig, SequenceDecodingOptions,
     SequenceDescriptions, SequenceEdit, SequenceEditList, SequenceEntry, SequenceFrameTiming,
     SequenceLimits, SequenceMovie, SequenceMuxer, SequencePlays, SequenceReference, SequenceSample,
     SequenceSamples, SequenceTrack, SequenceTrackKind, SequenceWriter, TIMED_DEPTH_CALIBRATION_URI,

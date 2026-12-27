@@ -285,7 +285,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         {
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
-        let (samples, composition) = movie.sample_index(t, 0)?;
+        let (samples, composition) = movie.sample_index(t, 0, true)?;
         let initial = samples[0].description_index as usize - 1;
         desc[initial].entry.index_dependencies(table, samples.len());
         let mut switches = Vec::new();

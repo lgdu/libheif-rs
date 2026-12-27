@@ -11,6 +11,7 @@ import re
 
 DOCS = Path(__file__).resolve().parents[3] / "docs"
 CAPTURE = {"plugin": 144, "encoder": 16, "modules": 36, "sensor": 62, "camera": 108}
+WINDOW = {"alpha": 30, "nal": 15}
 STREAM = {"stream": 8, "drain": 40, "covers": 4}
 PANELS = ("linux-summary", "reports-aarch64", "reports-x86_64")
 TIMING = {"original_median_ns", "original_peak_kib", "rust_median_ns", "rust_peak_kib"}
@@ -85,10 +86,34 @@ def check_stream(suite, rows):
             assert ("pause" in r["timeline"]) == (r["mode"] == "resume")
 
 
-def verify(root, capture=False, stream=False):
-    base = "p141b" if stream else "p141" if capture else "p140"
-    suites = STREAM if stream else CAPTURE if capture else {}
-    prefix = "p141c-" if stream else "p141b-"
+def check_window(suite, rows):
+    assert len(rows) == WINDOW[suite], (suite, len(rows))
+    outcomes = Counter(r["result"] for r in rows)
+    if suite == "alpha":
+        assert outcomes == {"exact": 16, "rejected": 12, "upstream-pts-skew": 2}, outcomes
+        assert sum(int(r["plugin_comparisons"]) for r in rows) == 12
+        assert sum(int(r["ffmpeg_frame_pairs"]) for r in rows) == 72
+        for r in rows:
+            assert r["original_frames"] == r["rust_frames"] == ("8" if r["result"] == "exact" else "0")
+            if r["result"] == "upstream-pts-skew":
+                assert (r["format"], r["writer"]) == ("heic", "original")
+                assert "0 83 39 123" in (r["color_pts"], r["alpha_pts"])
+            if r["writer"] == "rust" and r["mode"] in ("color-b", "alpha-b"):
+                assert {r["color_pts"], r["alpha_pts"]} == {"0 81 40 123", "0 40 81 123"}
+    else:
+        assert outcomes == {"exact": 3, "normalized": 8, "headers-only": 4}, outcomes
+        for layout, codec in {("still", "hevc"), ("sequence", "hevc"), ("sequence", "avc"), ("sequence", "vvc")}:
+            cases = [r for r in rows if (r["layout"], r["codec"]) == (layout, codec)]
+            assert len(cases) == (3 if layout == "still" else 4)
+            assert len({r["plugin_sha256"] for r in cases}) == 1
+            assert len({r["ffmpeg_y_sha256"] for r in cases}) == 1
+            assert bool(cases[0]["ffmpeg_y_sha256"]) == (codec != "vvc")
+
+
+def verify(root, capture=False, stream=False, window=False):
+    base = "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
+    suites = WINDOW if window else STREAM if stream else CAPTURE if capture else {}
+    prefix = "p141d-" if window else "p141c-" if stream else "p141b-"
     previous = {(r["panel"], r["file"]): r for r in read(DOCS / base / "regression.csv")}
     merged = {name: [] for name in suites}
     rgb = read(DOCS / "p13-rgb8.csv")
@@ -107,7 +132,7 @@ def verify(root, capture=False, stream=False):
                 arch = panel.removeprefix("reports-")
                 suite = path.stem.removeprefix(prefix)
                 assert arch in ("aarch64", "x86_64") and suite in merged
-                (check_stream if stream else check_capture)(suite, rows)
+                (check_window if window else check_stream if stream else check_capture)(suite, rows)
                 assert all(row.get("arch", arch) == arch for row in rows)
                 merged[suite].extend({"arch": arch, **row} for row in rows)
                 writer.writerow([panel, name, len(rows), digest, "new"])
@@ -139,11 +164,14 @@ def verify(root, capture=False, stream=False):
         assert sorted(map(int, totals)) == [3, 6, 8, 10], (panel, totals)
         encoded = read(folder / "c-encode.csv") + read(folder / "c-encode-public.csv")
         assert len(encoded) == 58 and all(r["same_file"] == r["same_pixels"] == "1" for r in encoded)
-        if stream:
+        if stream or window:
             tests = (folder / "p141c-tests.txt").read_text()
             totals = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", tests)
             assert sorted(map(int, totals)) == [5, 7, 7, 9], (panel, totals)
-        print(panel, "357 inputs, 119 frames, 58 encodes,", 55 if stream else 27, "sequence tests")
+        if window:
+            tests = (folder / "p141d-tests.txt").read_text()
+            assert "test result: ok. 7 passed; 0 failed; 0 ignored;" in tests
+        print(panel, "357 inputs, 119 frames, 58 encodes,", 62 if window else 55 if stream else 27, "sequence tests")
     assert seen == set(previous), set(previous) - seen
     results = {"regression.csv": output.getvalue()}
     for name, rows in merged.items():
@@ -164,13 +192,14 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path, help="Contains " + ", ".join(PANELS))
     parser.add_argument("--check", action="store_true", help="Compare the exact archived run, including timings")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--window", action="store_true", help="P14.1 batch four, bounded packets, Alpha and NAL")
     group.add_argument("--stream", action="store_true", help="P14.1 batch three, segmented input and drain")
     group.add_argument("--capture", action="store_true", help="P14.1 batch two, including five plugin/capture reports")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Assertions must be enabled")
-    folder = DOCS / ("p141c" if args.stream else "p141b" if args.capture else "p141")
-    for name, data in verify(args.root, args.capture, args.stream).items():
+    folder = DOCS / ("p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
+    for name, data in verify(args.root, args.capture, args.stream, args.window).items():
         path = folder / name
         if args.check:
             if data != path.read_text():

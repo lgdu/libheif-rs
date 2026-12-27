@@ -9,6 +9,9 @@ use super::{Budget, MAX_FRAGMENTS, MAX_SAMPLES, State, disjoint, initialize, rea
 use crate::sequence::{SequenceTrack, edits, optional};
 use std::collections::VecDeque;
 
+mod window;
+pub use window::{FragmentCheckpoint, FragmentWindow};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FragmentStatus {
     /// A header, payload, or the next fragment is still expected.
@@ -96,6 +99,9 @@ pub struct FragmentReader {
     file: Vec<u8>,
     cap: usize,
     limits: SequenceLimits,
+    // Logical file position = discarded + local offset for the live
+    // segment. The immutable initialization prefix stays at file[0..].
+    discarded: usize,
     pos: usize,
     moov: Option<Range<usize>>,
     declared: Option<u64>,
@@ -124,6 +130,7 @@ impl FragmentReader {
             file: Vec::new(),
             cap: max_input_bytes,
             limits,
+            discarded: 0,
             pos: 0,
             moov: None,
             declared: None,
@@ -174,7 +181,7 @@ impl FragmentReader {
             return Err(Error::Limit);
         }
         self.file.extend_from_slice(chunk);
-        self.scan(false)?;
+        self.scan(false, self.cap)?;
         self.status()
     }
 
@@ -197,9 +204,24 @@ impl FragmentReader {
     /// finish retried. With unspecified durations, a whole-fragment boundary
     /// is also a valid EOF, so signal EOF only when the transport ends.
     pub fn finish(&mut self) -> Result<SequenceMovie<'_>> {
+        self.check_end()?;
+        let result = SequenceMovie::parse_with_limits(&self.file, self.limits)
+            .and_then(|movie| {
+                for track in movie.tracks() {
+                    movie.sample_iter(track.id)?;
+                }
+                Ok(movie)
+            })
+            .map_err(closed_error);
+        self.error = result.as_ref().err().copied();
+        self.sealed = result.is_ok();
+        result
+    }
+
+    fn check_end(&mut self) -> Result<()> {
         self.status()?;
         if !self.sealed {
-            self.scan(true)?;
+            self.scan(true, self.cap)?;
             if self.pos != self.file.len() || self.fragments == 0 || !self.pending.is_empty() {
                 return Err(Error::Truncated);
             }
@@ -217,17 +239,7 @@ impl FragmentReader {
                 return Err(err);
             }
         }
-        let result = SequenceMovie::parse_with_limits(&self.file, self.limits)
-            .and_then(|movie| {
-                for track in movie.tracks() {
-                    movie.sample_iter(track.id)?;
-                }
-                Ok(movie)
-            })
-            .map_err(closed_error);
-        self.error = result.as_ref().err().copied();
-        self.sealed = result.is_ok();
-        result
+        Ok(())
     }
 
     // At a complete moof/mdat boundary mdhd may be zero. Check the other
@@ -248,7 +260,7 @@ impl FragmentReader {
         let mut longest = 0;
         let mut variable = false;
         for (s, t) in self.states.iter().zip(&mut movie.tracks) {
-            if s.count == 0 || (!s.prefix_duration && s.visible < s.duration) {
+            if s.visible == 0 || (!s.prefix_duration && s.visible < s.duration) {
                 waiting = true;
                 variable = true;
                 continue;
@@ -267,10 +279,11 @@ impl FragmentReader {
         Ok(waiting)
     }
 
-    fn scan(&mut self, eof: bool) -> Result<()> {
+    fn scan(&mut self, eof: bool, cap: usize) -> Result<()> {
         while self.pos < self.file.len() {
             let start = self.pos;
-            let (kind, data) = match header(&self.file[start..], start, self.cap, eof) {
+            let (kind, data) = match header(&self.file[start..], start, cap, eof) {
+                Ok((_, ref data)) if data.end > self.file.len() => break,
                 Ok(v) => v,
                 Err(Error::Truncated) => break,
                 Err(err) => {
@@ -281,7 +294,10 @@ impl FragmentReader {
             // An open-ended mdat can still grow after a premature finish.
             if self.file[start..start + 4] == [0; 4]
                 && &kind == b"mdat"
-                && self.pending.back().is_some_and(|r| r.end > data.end)
+                && self
+                    .pending
+                    .back()
+                    .is_some_and(|r| r.end > self.discarded + data.end)
             {
                 break;
             }
@@ -300,7 +316,8 @@ impl FragmentReader {
         if (self.pos == 0) != (&kind == b"ftyp") {
             return Err(Error::Invalid("sequence ftyp"));
         }
-        if &kind != b"mdat" && self.pending.front().is_some_and(|r| r.start < data.end) {
+        let absolute = self.discarded + data.start..self.discarded + data.end;
+        if &kind != b"mdat" && self.pending.front().is_some_and(|r| r.start < absolute.end) {
             return Err(Error::Invalid("fragment outside mdat"));
         }
         match &kind {
@@ -332,10 +349,10 @@ impl FragmentReader {
                     return Ok(());
                 }
                 while let Some(span) = self.pending.front() {
-                    if span.start >= data.end {
+                    if span.start >= absolute.end {
                         break;
                     }
-                    if span.start < data.start || span.end > data.end {
+                    if span.start < absolute.start || span.end > absolute.end {
                         return Err(Error::Invalid("fragment outside mdat"));
                     }
                     self.pending.pop_front();
@@ -363,7 +380,7 @@ impl FragmentReader {
             .iter()
             .map(|_| super::Tables::default())
             .collect();
-        let future = data.end..usize::MAX;
+        let future = (self.discarded + data.end)..usize::MAX;
         let mut budget = Budget {
             limits: self.limits,
             bytes: self.index_bytes,
@@ -386,7 +403,7 @@ impl FragmentReader {
         let before: Vec<_> = self.states.iter().map(|s| (s.count, s.decode)).collect();
         read_moof(
             &self.file[data],
-            self.pos,
+            self.discarded + self.pos,
             &mut self.previous,
             &mut tables,
             &mut self.states,
@@ -413,7 +430,7 @@ impl FragmentReader {
                     fragment: self.previous.map(|n| n as u32),
                     sample,
                     dts,
-                    offset: run.start,
+                    offset: run.start - self.discarded,
                     index: 0,
                     records: begin..begin + run.records.len(),
                     run: super::Run {
@@ -525,10 +542,10 @@ fn append_prefix(
     state: &State,
 ) -> Result<()> {
     super::validate_initial_auxiliary(file, media, t)?;
-    let samples = super::super::super::index(file, media, t.table, t.entries.len())?;
-    let times = super::table_optional(t.table, b"ctts")?
-        .map(|ctts| super::composition::offsets(ctts, &t.entries, &samples, state.decode))
-        .transpose()?;
+    let mut samples = super::super::super::index(file, media, t.table, t.entries.len())?;
+    if let Some(ctts) = super::table_optional(t.table, b"ctts")? {
+        super::composition::offsets(ctts, &t.entries, &mut samples, state.decode)?;
+    }
     queue.try_reserve(samples.len()).map_err(|_| Error::Limit)?;
     for (i, s) in samples.iter().enumerate() {
         let offset = s.bytes.as_ptr().addr() - file.as_ptr().addr();
@@ -555,7 +572,7 @@ fn append_prefix(
                 signed: false,
                 first: None,
             },
-            prefix_pts: times.as_ref().map_or(s.dts as i64, |v| v.times[i]),
+            prefix_pts: s.pts as i64,
         });
     }
     Ok(())
@@ -585,9 +602,6 @@ fn header(data: &[u8], start: usize, cap: usize, eof: bool) -> Result<([u8; 4], 
     }
     if size > cap - start {
         return Err(Error::Limit);
-    }
-    if size > data.len() {
-        return Err(Error::Truncated);
     }
     Ok((kind, start + header..start + size))
 }

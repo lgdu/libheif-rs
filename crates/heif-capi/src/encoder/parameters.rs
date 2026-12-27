@@ -3,15 +3,15 @@
 //! defaults and list order observable by clients using that header.
 use super::*;
 
-pub(super) const INTEGER: i32 = 1;
-pub(super) const BOOLEAN: i32 = 2;
-pub(super) const STRING: i32 = 3;
+pub(crate) const INTEGER: i32 = 1;
+pub(crate) const BOOLEAN: i32 = 2;
+pub(crate) const STRING: i32 = 3;
 
 #[repr(C)]
-pub(super) struct Parameter {
+pub(crate) struct Parameter {
     version: i32,
-    name: *const c_char,
-    pub(super) kind: i32,
+    pub(crate) name: *const c_char,
+    pub(crate) kind: i32,
     data: Data,
     has_default: i32,
 }

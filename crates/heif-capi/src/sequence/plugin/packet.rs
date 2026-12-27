@@ -34,45 +34,15 @@ pub(super) fn assemble<'a>(
         VisualEntry::Jpeg2000(_) => {}
         VisualEntry::Uncompressed(_) => return Err(UNSUPPORTED),
     }
-    if length != 4 {
-        return Err(UNSUPPORTED);
+    if !first {
+        nals = &[];
+        prefix = &[];
     }
-    let extra = if first {
-        nals.iter()
-            .try_fold(prefix.len(), |n, unit| {
-                n.checked_add(4)?.checked_add(unit.len())
-            })
-            .ok_or(EXCEEDED)?
-    } else {
-        0
-    };
-    let len = extra.checked_add(sample.len()).ok_or(EXCEEDED)?;
-    if len > 256 << 20
-        || [limits.max_memory_block_size, limits.max_total_memory]
-            .iter()
-            .any(|&cap| cap != 0 && len as u64 > cap)
-    {
-        return Err(Failure::Limit.into());
-    }
-    let data = if extra == 0 {
-        Cow::Borrowed(sample)
-    } else {
-        let mut data = Vec::new();
-        data.try_reserve_exact(len).map_err(|_| Failure::Memory)?;
-        for nal in nals {
-            data.extend_from_slice(&(nal.len() as u32).to_be_bytes());
-            data.extend_from_slice(nal);
-        }
-        data.extend_from_slice(prefix);
-        data.extend_from_slice(sample);
-        Cow::Owned(data)
-    };
+    let data = plugins::frame_packet(nals, prefix, sample, length, limits)?;
     let (area, pictures) = match entry {
-        VisualEntry::Av1(_) => {
-            heif_core::av1::coded_work(&data[..extra], sample).map_err(Failure::from)?
-        }
+        VisualEntry::Av1(_) => heif_core::av1::coded_work(prefix, sample).map_err(Failure::from)?,
         VisualEntry::Hevc(v) => (
-            heif_heic::sequence_coded_pixels(v, &data, dimensions).map_err(Failure::from)?,
+            heif_heic::sequence_packet_pixels(v, &data, 4, dimensions).map_err(Failure::from)?,
             heif_core::HevcEntry::picture_count(&data, 4).map_err(Failure::from)?,
         ),
         VisualEntry::Avc(_) => (

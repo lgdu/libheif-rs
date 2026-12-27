@@ -7,7 +7,9 @@ use super::{
 
 mod fragments;
 pub(super) use fragments::FragmentSamples;
-pub use fragments::{FragmentPacket, FragmentReader, FragmentStatus};
+pub use fragments::{
+    FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus, FragmentWindow,
+};
 use std::sync::Arc;
 
 pub(super) const MAX_TRACKS: usize = 32;
@@ -451,23 +453,26 @@ impl<'a> SequenceMovie<'a> {
     pub fn samples_with_limit(&self, id: u32, max_bytes: usize) -> Result<Vec<SequenceSample<'a>>> {
         let t = self.track(id).ok_or(Error::Missing("track ID"))?;
         t.local()?;
-        self.sample_index(t, max_bytes).map(|(samples, _)| samples)
+        self.sample_index(t, max_bytes, false)
+            .map(|(samples, _)| samples)
     }
 
     pub(super) fn sample_index(
         &self,
         t: &SequenceTrack<'a>,
         max_bytes: usize,
+        keep: bool,
     ) -> Result<(Vec<SequenceSample<'a>>, super::composition::Composition)> {
         let media = &self.media[..t.prefix_media.unwrap_or(self.media.len())];
         if !t.runs.is_empty() {
-            return fragments::index(self.file, media, t, max_bytes);
+            return fragments::index(self.file, media, t, max_bytes, keep);
         }
         let mut samples = index(self.file, media, t.table, t.entries.len())?;
         if max_bytes != 0 && samples.iter().any(|s| s.bytes.len() > max_bytes) {
             return Err(Error::Limit);
         }
-        let composition = super::composition::parse(t.table, &t.entries, &mut samples, t.duration)?;
+        let composition =
+            super::composition::parse(t.table, &t.entries, &mut samples, t.duration, keep)?;
         Ok((samples, composition))
     }
 

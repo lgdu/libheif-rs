@@ -45,6 +45,40 @@ pub fn verify(data: &[u8]) -> Result<(), ItemError> {
     }
     let movie = streamed.finish()?;
     assert_eq!(movie.duration, full.duration);
+    // Compare physical packets before composition normalization with an
+    // independently chunked, recycling reader. Check actual payload bytes
+    // because addresses and offsets change at every compaction.
+    let mut window = heif_core::FragmentWindow::new(data.len());
+    let mut counts = vec![0; full.tracks().len()];
+    while (window.position() as usize) < data.len() {
+        let begin = window.position() as usize;
+        let n = window.push(&data[begin..(begin + 4093).min(data.len())])?;
+        assert_ne!(n, 0);
+        while let Some(p) = window.next_packet() {
+            let i = full
+                .tracks()
+                .iter()
+                .position(|t| t.id == p.track_id)
+                .unwrap();
+            let (pts, dts, duration, sync, description, offset, len) = pts[i][counts[i]];
+            assert_eq!(counts[i], p.sample_index);
+            assert_eq!(p.timescale, full.tracks()[i].timescale);
+            assert_eq!(
+                (
+                    p.pts,
+                    p.dts,
+                    p.decode_duration,
+                    p.is_sync,
+                    p.description_index
+                ),
+                (pts, dts, duration, sync, description)
+            );
+            assert_eq!(p.bytes, &data[offset..offset + len]);
+            counts[i] += 1;
+        }
+    }
+    assert_eq!(window.finish()?, FragmentStatus::Finished);
+    assert!(counts.iter().zip(&pts).all(|(n, track)| *n == track.len()));
     for (track, raw) in full.tracks().iter().zip(pts) {
         let reference = full.sample_iter(track.id)?;
         let output = movie.sample_iter(track.id)?;

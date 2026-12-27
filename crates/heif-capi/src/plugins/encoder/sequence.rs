@@ -10,22 +10,30 @@ use heif_core::{
 use std::sync::atomic::Ordering;
 
 struct Packet {
-    display: usize,
+    display: u32,
     sync: bool,
-    bytes: Vec<u8>,
+    bytes: Box<[u8]>,
 }
 
 pub(crate) struct Encoding {
-    session: Option<Arc<Session>>,
-    av1: bool,
+    main: Lane,
+    alpha: Option<Lane>,
     color: Option<Nclx>,
-    format: heif_pixels::Format,
-    layout: (u8, u8),
-    params: [Vec<u8>; 3],
-    times: Vec<(u32, bool)>,
-    packets: Vec<Packet>,
+    premultiplied: bool,
+    durations: Vec<u32>,
     total: usize,
     failed: bool,
+}
+
+// A plugin can buffer different numbers of pictures for the two tracks,
+// and it can return them in different decoding orders.
+struct Lane {
+    session: Option<Arc<Session>>,
+    av1: bool,
+    format: heif_pixels::Format,
+    params: [Vec<u8>; 3],
+    seen: Vec<bool>,
+    packets: Vec<Packet>,
 }
 
 impl Session {
@@ -45,88 +53,61 @@ impl Session {
         Ok(table)
     }
 }
-fn layout(image: &Image) -> Result<(u8, u8), Error> {
-    let bits = image.plane(0).ok_or(BAD)?.2 as u8;
-    Ok((bits, image.chroma as u8))
-}
-impl Encoding {
-    pub(crate) fn start(
-        session: &Arc<Session>,
-        image: &Image,
-        color: Option<Nclx>,
-        format: heif_pixels::Format,
-        scale: u32,
-        opts: &SequenceOptions,
-    ) -> Result<Self, Error> {
-        let table = session.callbacks()?;
-        let layout = layout(image)?;
-        let state = session.state()?;
-        if session.active.load(Ordering::Acquire) {
+impl Lane {
+    fn new(session: &Arc<Session>, format: heif_pixels::Format) -> Result<Self, Error> {
+        session.callbacks()?;
+        let _state = session.state()?;
+        if session.active.swap(true, Ordering::AcqRel) {
             return Err(BAD);
         }
-        // SAFETY: the options, including any profile, and image live for this callback.
-        unsafe {
-            check(table.start.ok_or(UNSUPPORTED)?(
-                state.data,
-                image,
-                1,
-                image.extra.duration,
-                scale,
-                opts,
-            ))?;
-        }
-        session.active.store(true, Ordering::Release);
         Ok(Self {
             session: Some(session.clone()),
             av1: session.table().format == 4,
-            color,
             format,
-            layout,
             params: Default::default(),
-            times: vec![],
+            seen: vec![],
             packets: vec![],
-            total: 0,
-            failed: false,
         })
     }
 
-    pub(crate) fn push(&mut self, session: &Arc<Session>, image: &Image) -> Result<(), Error> {
-        if self.failed
-            || !self
-                .session
-                .as_ref()
-                .is_some_and(|a| Arc::ptr_eq(a, session))
-            || self.layout != layout(image)?
-        {
-            return Err(BAD);
-        }
-        if self.times.len() >= 1_000_000 {
-            return Err(Failure::Limit.into());
-        }
+    fn push(
+        &mut self,
+        image: &Image,
+        class: i32,
+        scale: u32,
+        opts: &SequenceOptions,
+        total: &mut usize,
+    ) -> Result<(), Error> {
+        let session = self.session.clone().ok_or(BAD)?;
         let table = session.callbacks()?;
         let state = session.state()?;
-        self.failed = true;
-        let number = self.times.len();
-        // SAFETY: serialized plugin state, and a temporary read-only C image.
+        let number = self.seen.len();
+        // SAFETY: serialized plugin state. The options, profile and image live
+        // through the callbacks, including the first image of each track.
         unsafe {
+            if number == 0 {
+                check(table.start.ok_or(UNSUPPORTED)?(
+                    state.data,
+                    image,
+                    class,
+                    image.extra.duration,
+                    scale,
+                    opts,
+                ))?;
+            }
             check(table.frame.ok_or(UNSUPPORTED)?(state.data, image, number))?;
         }
-        self.times.push((image.extra.duration, false));
-        self.receive(table, state.data)?;
-        self.failed = false;
+        self.seen.push(false);
+        self.receive(table, state.data, total)?;
         Ok(())
     }
 
-    pub(crate) fn finish(&mut self) -> Result<(), Error> {
-        if self.failed {
-            return Err(BAD);
-        }
+    fn finish(&mut self, total: &mut usize) -> Result<(), Error> {
         let Some(session) = self.session.clone() else {
             return Ok(());
         };
         let table = session.callbacks()?;
         let state = session.state()?;
-        self.failed = true;
         // The v4 interface can produce just one frame per end call. Require
         // progress until the first empty poll, including a final empty poll.
         loop {
@@ -134,28 +115,26 @@ impl Encoding {
             unsafe {
                 check(table.end.ok_or(UNSUPPORTED)?(state.data))?;
             }
-            if !self.receive(table, state.data)? {
+            if !self.receive(table, state.data, total)? {
                 break;
             }
         }
-        if self.packets.len() != self.times.len()
+        if self.packets.len() != self.seen.len()
             || (!self.av1 && self.params.iter().any(Vec::is_empty))
         {
             return Err(BAD);
         }
         session.active.store(false, Ordering::Release);
         self.session = None;
-        self.failed = false;
+        self.seen = vec![];
         Ok(())
     }
 
-    fn receive(&mut self, table: &Complete, state: Void) -> Result<bool, Error> {
+    fn receive(&mut self, table: &Complete, state: Void, total: &mut usize) -> Result<bool, Error> {
         let get = table.packet2.ok_or(UNSUPPORTED)?;
-        let mut packet = Packet {
-            display: usize::MAX,
-            sync: false,
-            bytes: vec![],
-        };
+        let mut display = None;
+        let mut sync = false;
+        let mut payload = vec![];
         for count in 0..=4096 {
             let (mut data, mut size, mut number, mut key, mut more) =
                 (ptr::null_mut(), 0, usize::MAX, 0, 1);
@@ -174,25 +153,24 @@ impl Encoding {
             if data.is_null() {
                 break;
             }
-            if size <= 0 || count == 4096 || size as usize + packet.bytes.len() > 256 << 20 {
+            if size <= 0 || count == 4096 || size as usize + payload.len() > 256 << 20 {
                 return Err(BAD);
             }
-            self.total += size as usize + 4;
-            if self.total > 512 << 20 {
+            *total += size as usize + 4;
+            if *total > 512 << 20 {
                 return Err(Failure::Limit.into());
             }
             // SAFETY: non-null data points at size readable bytes per plugin ABI.
             let bytes = unsafe { std::slice::from_raw_parts(data, size as usize) };
             let picture = if self.av1 {
-                packet.bytes.extend_from_slice(bytes);
+                payload.extend_from_slice(bytes);
                 if bytes[0] >> 3 & 15 == 6 {
                     more = 0;
                 }
                 // Upstream libaom omits its key bit on packets returned
                 // from end_sequence_encoding. The first independent picture
                 // carries the sequence header checked at mux time.
-                packet.sync |=
-                    (table.keys != 0 && key != 0) || (number == 0 && self.packets.is_empty());
+                sync |= (table.keys != 0 && key != 0) || (number == 0 && self.packets.is_empty());
                 true
             } else {
                 if bytes.len() < 2 {
@@ -208,38 +186,152 @@ impl Encoding {
                         dst.extend_from_slice(bytes);
                     }
                 } else {
-                    packet.bytes.extend_from_slice(&size.to_be_bytes());
-                    packet.bytes.extend_from_slice(bytes);
-                    packet.sync |= matches!(kind, 16..=21);
+                    payload.extend_from_slice(&size.to_be_bytes());
+                    payload.extend_from_slice(bytes);
+                    sync |= matches!(kind, 16..=21);
                 }
                 kind <= 31
             };
             if picture {
-                if number >= self.times.len()
-                    || (packet.display != usize::MAX && packet.display != number)
-                {
+                if number >= self.seen.len() || display.is_some_and(|i| i != number) {
                     return Err(BAD);
                 }
-                packet.display = number;
+                display = Some(number);
             }
             if more == 0 {
                 break;
             }
         }
-        if packet.bytes.is_empty() {
+        if payload.is_empty() {
             return Ok(false);
         }
-        let (_, seen) = self.times.get_mut(packet.display).ok_or(BAD)?;
+        let display = display.ok_or(BAD)?;
+        let seen = self.seen.get_mut(display).ok_or(BAD)?;
         if *seen {
             return Err(BAD);
         }
         *seen = true;
-        self.packets.push(packet);
+        // Discard spare capacity after assembling a multi-part packet. A
+        // display index fits u32 because the input is capped at 1M frames.
+        self.packets.push(Packet {
+            display: display as u32,
+            sync,
+            bytes: payload.into_boxed_slice(),
+        });
         Ok(true)
     }
 
+    // Derive the declared profile, tier, level and raster for each track
+    // from the plugin bitstream with the native muxers' checks.
+    fn config(&self, dimensions: (u16, u16)) -> Result<Vec<u8>, Error> {
+        if self.av1 {
+            heif_avif::plugin_sequence_config(&self.packets.first().ok_or(BAD)?.bytes, self.format)
+                .map_err(|_| BAD)
+        } else {
+            let mut headers = vec![];
+            for p in &self.params {
+                headers.extend_from_slice(&(p.len() as u32).to_be_bytes());
+                headers.extend_from_slice(p);
+            }
+            heif_heic::plugin_sequence_config(
+                &headers,
+                (dimensions.0.into(), dimensions.1.into()),
+                self.format,
+            )
+            .map_err(|_| BAD)
+        }
+    }
+    fn description<'a>(&self, config: &'a [u8]) -> SequenceConfig<'a> {
+        if self.av1 {
+            SequenceConfig::Avif(config)
+        } else {
+            SequenceConfig::Heic(config)
+        }
+    }
+}
+impl Drop for Lane {
+    fn drop(&mut self) {
+        if let Some(session) = &self.session {
+            session.active.store(false, Ordering::Release);
+        }
+    }
+}
+
+impl Encoding {
+    pub(crate) fn submit(
+        current: &mut Option<Self>,
+        session: &Arc<Session>,
+        main: (&Image, heif_pixels::Format),
+        alpha: Option<(&Image, heif_pixels::Format)>,
+        color: Option<Nclx>,
+        scale: u32,
+        opts: &SequenceOptions,
+    ) -> Result<(), Error> {
+        let premultiplied = alpha.is_some() && main.0.premultiplied;
+        if current.is_none() {
+            *current = Some(Self {
+                main: Lane::new(session, main.1)?,
+                alpha: alpha
+                    .map(|(_, format)| Lane::new(&session.auxiliary()?, format))
+                    .transpose()?,
+                color,
+                premultiplied,
+                durations: vec![],
+                total: 0,
+                failed: false,
+            });
+        }
+        let this = current.as_mut().ok_or(BAD)?;
+        if this.failed
+            || this
+                .main
+                .session
+                .as_ref()
+                .is_none_or(|s| !Arc::ptr_eq(s, session))
+            || this.main.format != main.1
+            || this.alpha.as_ref().map(|a| a.format) != alpha.map(|(_, f)| f)
+            || this.premultiplied != premultiplied
+        {
+            return Err(BAD);
+        }
+        if this.durations.len() >= 1_000_000 {
+            return Err(Failure::Limit.into());
+        }
+        // Once a callback advances either side, a failure cannot safely be
+        // retried. Never emit a movie containing just the surviving track.
+        this.failed = true;
+        this.main.push(main.0, 1, scale, opts, &mut this.total)?;
+        if let (Some(lane), Some((image, _))) = (&mut this.alpha, alpha) {
+            lane.push(image, 2, scale, opts, &mut this.total)?;
+        }
+        this.durations.push(main.0.extra.duration);
+        this.failed = false;
+        Ok(())
+    }
+
+    pub(crate) fn is_failed(&self) -> bool {
+        self.failed
+    }
+
+    pub(crate) fn has_alpha(&self) -> bool {
+        self.alpha.is_some()
+    }
+
+    pub(crate) fn finish(&mut self) -> Result<(), Error> {
+        if self.failed {
+            return Err(BAD);
+        }
+        self.failed = true;
+        self.main.finish(&mut self.total)?;
+        if let Some(alpha) = &mut self.alpha {
+            alpha.finish(&mut self.total)?;
+        }
+        self.failed = false;
+        Ok(())
+    }
+
     pub(crate) fn order(&self) -> impl Iterator<Item = usize> + '_ {
-        self.packets.iter().map(|p| p.display)
+        self.main.packets.iter().map(|p| p.display as usize)
     }
 
     pub(crate) fn write(
@@ -262,50 +354,105 @@ impl Encoding {
         if let Some(bytes) = cover {
             writer.set_cover(bytes).map_err(Failure::from)?;
         }
-        for p in &self.packets {
+        for p in &self.main.packets {
             writer
-                .push_sample_at(&p.bytes, self.times[p.display].0, p.sync, p.display)
+                .push_sample_at(
+                    &p.bytes,
+                    self.durations[p.display as usize],
+                    p.sync,
+                    p.display as usize,
+                )
                 .map_err(Failure::from)?;
         }
-        // Derive the declared profile, tier, level and raster from the
-        // plugin bitstream through the same checks used by the native muxers.
-        let config;
-        let description = if self.av1 {
-            config = heif_avif::plugin_sequence_config(
-                &self.packets.first().ok_or(BAD)?.bytes,
-                self.format,
-            )
-            .map_err(|_| BAD)?;
-            SequenceConfig::Avif(&config)
-        } else {
-            let mut headers = vec![];
-            for p in &self.params {
-                headers.extend_from_slice(&(p.len() as u32).to_be_bytes());
-                headers.extend_from_slice(p);
+        writer.set_premultiplied(self.premultiplied);
+        let config = self.main.config(dimensions)?;
+        let description = self.main.description(&config);
+        let aux_config;
+        let alpha_description = if let Some(alpha) = &self.alpha {
+            for p in &alpha.packets {
+                writer
+                    .push_alpha_at(&p.bytes, p.sync, p.display as usize)
+                    .map_err(Failure::from)?;
             }
-            config = heif_heic::plugin_sequence_config(
-                &headers,
-                (dimensions.0.into(), dimensions.1.into()),
-                self.format,
-            )
-            .map_err(|_| BAD)?;
-            SequenceConfig::Heic(&config)
+            aux_config = alpha.config(dimensions)?;
+            Some(alpha.description(&aux_config))
+        } else {
+            None
         };
         Ok(writer
             .finish_into(
                 mux,
                 handler,
                 SequenceDescriptions::single(&description),
-                None,
+                alpha_description.as_ref().map(SequenceDescriptions::single),
                 None,
             )
             .map_err(Failure::from)?)
     }
 }
-impl Drop for Encoding {
-    fn drop(&mut self) {
-        if let Some(session) = &self.session {
-            session.active.store(false, Ordering::Release);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heif_core::SequenceMovie;
+    use heif_pixels::Format;
+
+    fn track(format: Format, order: [usize; 4]) -> Lane {
+        Lane {
+            session: None,
+            av1: true,
+            format,
+            params: Default::default(),
+            seen: vec![],
+            packets: order
+                .into_iter()
+                .map(|display| Packet {
+                    display: display as u32,
+                    sync: display == 0,
+                    // Sequence header prefix for the av1C builder and a frame marker.
+                    bytes: vec![0x0a, 4, 0, 0, 0, 0, 0x32, 1, display as u8].into(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn independent_orders_share_presentation_intervals() {
+        let color = [0, 3, 1, 2];
+        let alpha = [0, 2, 1, 3];
+        let encoder = Encoding {
+            main: track(Format::I420, color),
+            alpha: Some(track(Format::I400p10, alpha)),
+            color: None,
+            premultiplied: true,
+            durations: (40..44).collect(),
+            total: 0,
+            failed: false,
+        };
+        assert!(encoder.order().eq(color));
+        let mut mux = SequenceMuxer::new(1000).unwrap();
+        let id = encoder
+            .write(
+                &mut mux,
+                (64, 64),
+                1000,
+                SequencePlays::Finite(2),
+                VisualHandler::Picture,
+                None,
+            )
+            .map_err(|e| e.code)
+            .unwrap();
+        let file = mux.finish().unwrap();
+        let movie = SequenceMovie::parse(&file).unwrap();
+        assert!(movie.visual_track(id).unwrap().is_premultiplied());
+        for (track, order) in [(id, color), (id + 1, alpha)] {
+            let samples = movie.samples(track).unwrap();
+            assert_eq!(samples.len(), order.len());
+            for (sample, display) in samples.iter().zip(order) {
+                assert_eq!(sample.bytes.last(), Some(&(display as u8)));
+                assert_eq!(sample.pts, [0, 40, 81, 123][display]);
+                assert_eq!(sample.duration, 40 + display as u32);
+            }
         }
     }
 }

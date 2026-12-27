@@ -60,6 +60,7 @@ jobs:
             | tee target/c-api/p141-tests.txt
           cargo test --locked -p heif-core --test fragment_edits --test fragment_metadata --test fragment_sync --test fragment_stream \
             | tee target/c-api/p141c-tests.txt
+          cargo test --locked -p heif-core --test fragment_window | tee target/c-api/p141d-tests.txt
       - name: Compare segmented packets, plugin drain and seeks with flat-file clients
         run: bash benchmarks/c-api/native.sh stream
       - name: Check main images, animation frames and encoding quality
@@ -102,6 +103,8 @@ jobs:
             target/c-api/p141b-*.csv
             target/c-api/p141c-tests.txt
             target/c-api/p141c-*.csv
+            target/c-api/p141d-tests.txt
+            target/c-api/p141d-*.csv
             target/c-api/p13-*.csv
             target/c-api/p134-*.csv
             target/c-api/p135-*.csv

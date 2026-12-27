@@ -215,10 +215,21 @@ fn nal_type(nal: &[u8]) -> Result<u8> {
 #[doc(hidden)]
 pub fn sequence_coded_pixels(
     entry: &heif_core::HevcEntry<'_>,
+    packet: &[u8],
+    dimensions: (u32, u32),
+) -> Result<u64> {
+    sequence_packet_pixels(entry, packet, entry.nal_length_size, dimensions)
+}
+
+/// As above, after reframing samples for a decoder with a fixed prefix width.
+#[doc(hidden)]
+pub fn sequence_packet_pixels(
+    entry: &heif_core::HevcEntry<'_>,
     mut packet: &[u8],
+    length_size: usize,
     (width, height): (u32, u32),
 ) -> Result<u64> {
-    if !matches!(entry.nal_length_size, 1 | 2 | 4) || entry.hevc_config.len() < 23 {
+    if !matches!(length_size, 1 | 2 | 4) || entry.hevc_config.len() < 23 {
         return Err(Invalid("HEVC sequence configuration"));
     }
     let format = pixel_format(entry.hevc_config)?;
@@ -229,7 +240,7 @@ pub fn sequence_coded_pixels(
         if count > MAX_NALS {
             return Err(Limit);
         }
-        let n = length(&mut packet, entry.nal_length_size)?;
+        let n = length(&mut packet, length_size)?;
         let unit = take(&mut packet, n)?;
         if nal_type(unit)? == 33 {
             let (_, size) = checked_profile(&unit[2..], width, height, format)?;

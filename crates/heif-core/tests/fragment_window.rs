@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+use heif_core::{FragmentStatus::*, FragmentWindow, ItemError, SequenceLimits};
+
+#[path = "sequence/fragments.rs"]
+mod fragments;
+use fragments::{append, atom, init, patch, words};
+
+fn segment(n: u32) -> Vec<u8> {
+    let mut out = vec![];
+    append(
+        &mut out,
+        n,
+        (n - 1) * 6,
+        &[words(b"trun", &[5, 2, 0, 0x0200_0000])],
+        b"xy",
+    );
+    out
+}
+
+fn drain(w: &mut FragmentWindow) -> Vec<(usize, u64, Option<i64>, Vec<u8>)> {
+    let mut packets = Vec::new();
+    while let Some(p) = w.next_packet() {
+        packets.push((p.sample_index, p.dts, p.pts, p.bytes.to_vec()));
+    }
+    packets
+}
+
+#[test]
+fn exact_fit_backpressure_and_constant_storage() {
+    let mut file = init(false, &[]);
+    let prefix = file.len();
+    let cap = prefix + segment(1).len();
+    for n in 1..=2000 {
+        file.extend(segment(n));
+    }
+    let mut w = FragmentWindow::with_limits(
+        cap,
+        SequenceLimits {
+            max_index_bytes: 512,
+            ..Default::default()
+        },
+    );
+    let mut tail = &file[..];
+    for i in 0..2000 {
+        let used = w.push(tail).unwrap();
+        tail = &tail[used..];
+        assert_eq!(w.buffered_bytes(), cap);
+        assert_eq!(w.status(), Ok(Ready));
+        assert_eq!(w.push(tail), Ok(0));
+        assert!(w.checkpoint().is_err());
+        let a = w.next_packet().unwrap();
+        assert_eq!(
+            (a.sample_index, a.dts, a.is_sync, a.bytes),
+            (i * 2, i as u64 * 6, true, &b"x"[..])
+        );
+        assert_eq!(w.push(tail), Ok(0));
+        let b = w.next_packet().unwrap();
+        assert_eq!(
+            (b.sample_index, b.pts, b.is_sync, b.bytes),
+            (i * 2 + 1, Some(i as i64 * 6 + 3), false, &b"y"[..])
+        );
+        assert!(w.next_packet().is_none());
+        assert_eq!(w.buffered_bytes(), prefix);
+        assert_eq!(w.position() as usize, file.len() - tail.len());
+    }
+    assert!(tail.is_empty());
+    assert_eq!(w.finish(), Ok(Finished));
+    assert_eq!(w.finish(), Ok(Finished));
+    assert!(w.push(b"x").is_err());
+    let mut short = FragmentWindow::new(cap - 1);
+    assert_eq!(short.push(&file), Err(ItemError::Limit));
+    assert_eq!(short.status(), Err(ItemError::Limit));
+    assert!(short.next_packet().is_none());
+}
+
+#[test]
+fn checkpoint_retries_bad_suffix_and_preserves_global_budgets() {
+    let first = [init(false, &[]), segment(1)].concat();
+    let mut w = FragmentWindow::with_limits(
+        first.len(),
+        SequenceLimits {
+            max_sequence_frames: 4,
+            ..Default::default()
+        },
+    );
+    assert!(w.checkpoint().is_err());
+    for b in &first {
+        assert_eq!(w.push(&[*b]), Ok(1));
+    }
+    assert_eq!(drain(&mut w).len(), 2);
+    let cp = w.checkpoint().unwrap();
+    assert_eq!(cp.offset() as usize, first.len());
+    assert!(FragmentWindow::new(first.len()).restore(&cp).is_err());
+    let second = segment(2);
+    let mut bad = second.clone();
+    patch(&mut bad, b"mfhd", 1, 1);
+    assert!(w.push(&bad).is_err());
+    w.restore(&cp).unwrap();
+    w.push(&second[..7]).unwrap();
+    assert!(w.checkpoint().is_err());
+    assert_eq!(w.finish(), Err(ItemError::Truncated));
+    w.push(&second[7..]).unwrap();
+    let expected = drain(&mut w);
+    assert_eq!(expected[0], (2, 6, Some(6), b"x".to_vec()));
+    assert_eq!(w.push(&segment(3)), Err(ItemError::Limit));
+    for _ in 0..2 {
+        w.restore(&cp).unwrap();
+        assert_eq!(w.position(), cp.offset());
+        w.push(&second).unwrap();
+        assert_eq!(drain(&mut w), expected);
+        assert_eq!(w.finish(), Ok(Finished));
+    }
+}
+
+#[test]
+fn absolute_offsets_after_compaction_and_split_extended_header() {
+    let mut file = [init(false, &[]), segment(1)].concat();
+    let mut w = FragmentWindow::new(file.len() + 64);
+    let traf = [
+        words(b"tfhd", &[0x39, 2, 0, 0, 7, 2, 0x0200_0000]),
+        words(b"trun", &[1, 2, (-3i32) as u32]),
+    ]
+    .concat();
+    let mut moof = atom(
+        b"moof",
+        &[words(b"mfhd", &[0, 2]), atom(b"traf", &traf)].concat(),
+    );
+    let end = (file.len() + moof.len() + 16 + 3) as u32;
+    patch(&mut moof, b"tfhd", 3, end);
+    file.extend(moof);
+    file.extend(words(b"mdat", &[0, 20]));
+    let size = file.len() - 16;
+    file[size..size + 4].copy_from_slice(&1u32.to_be_bytes());
+    file.extend(b"abcd");
+    let mut packets = vec![];
+    for b in file {
+        assert_eq!(w.push(&[b]), Ok(1));
+        packets.extend(drain(&mut w));
+    }
+    assert_eq!(
+        packets[2..],
+        [
+            (2, 6, Some(6), b"ab".to_vec()),
+            (3, 13, Some(13), b"cd".to_vec())
+        ]
+    );
+    assert_eq!(w.finish(), Ok(Finished));
+}
+
+#[test]
+fn hybrid_initial_samples_and_signed_offsets() {
+    let mut file = init(true, &[]);
+    append(
+        &mut file,
+        1,
+        11,
+        &[words(b"trun", &[0x0100_0801, 2, 0, (-5i32) as u32, 0])],
+        b"de",
+    );
+    let mut w = FragmentWindow::new(file.len());
+    let n = w.push(&file).unwrap();
+    assert_eq!(n, file.len() - 10);
+    let mut packets = drain(&mut w);
+    assert!(w.checkpoint().is_err());
+    assert_eq!(w.push(&file[n..]), Ok(10));
+    packets.extend(drain(&mut w));
+    assert_eq!(packets.iter().map(|p| p.3[0]).collect::<Vec<_>>(), b"abcde");
+    assert_eq!(packets[3].2, Some(6));
+    assert_eq!(w.finish(), Ok(Finished));
+}
+
+#[test]
+fn open_ended_media_waits_for_eof_and_can_grow() {
+    let mut file = [init(false, &[]), segment(1)].concat();
+    let n = file.len();
+    file[n - 10..n - 6].fill(0);
+    let mut w = FragmentWindow::new(n);
+    w.push(&file[..n - 1]).unwrap();
+    assert_eq!(w.finish(), Err(ItemError::Truncated));
+    w.push(&file[n - 1..]).unwrap();
+    assert_eq!(w.status(), Ok(NeedMore));
+    assert_eq!(w.finish(), Ok(Ready));
+    assert_eq!(drain(&mut w).len(), 2);
+    assert_eq!(w.status(), Ok(Finished));
+}
+
+#[test]
+fn oversized_headers_are_rejected_before_payload() {
+    let mut w = FragmentWindow::new(256);
+    assert_eq!(
+        w.push(&[0, 0, 1, 1, b'f', b't', b'y', b'p']),
+        Err(ItemError::Limit)
+    );
+    let mut w = FragmentWindow::new(256);
+    assert_eq!(w.push(&[0, 0, 0, 1, b'f', b't', b'y', b'p']), Ok(8));
+    assert_eq!(w.push(&257u64.to_be_bytes()), Err(ItemError::Limit));
+}
+
+#[test]
+fn preroll_alone_does_not_complete_an_undeclared_track() {
+    let mut file = init(false, &[]);
+    let i = file.windows(4).position(|s| s == b"av01").unwrap();
+    file[i..i + 4].copy_from_slice(b"hvc1");
+    append(
+        &mut file,
+        1,
+        0,
+        &[words(
+            b"trun",
+            &[0x0100_0805, 1, 0, 0x0200_0000, 0x8000_0000],
+        )],
+        b"x",
+    );
+    let mut w = FragmentWindow::new(file.len());
+    w.push(&file).unwrap();
+    assert_eq!(drain(&mut w)[0].2, None);
+    assert_eq!(w.finish(), Err(ItemError::Truncated));
+    let mut second = vec![];
+    append(
+        &mut second,
+        2,
+        3,
+        &[words(b"trun", &[5, 1, 0, 0x0200_0000])],
+        b"y",
+    );
+    w.push(&second).unwrap();
+    assert_eq!(drain(&mut w)[0].2, Some(3));
+    assert_eq!(w.finish(), Ok(Finished));
+}
