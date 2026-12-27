@@ -41,6 +41,7 @@ struct Record {
     duration: u32,
     size: usize,
     sync: bool,
+    flags: u32,
     offset: i64,
 }
 
@@ -73,7 +74,31 @@ impl Run<'_> {
             duration,
             size,
             sync: flags & 0x10000 == 0,
+            flags,
             offset,
+        })
+    }
+}
+
+impl<'a> SequenceTrack<'a> {
+    // Preserve resolved tfhd/trex/first_sample_flags and the original
+    // composition bits. Normalized PTS cannot recover a nonzero origin.
+    pub(in crate::sequence) fn fragment_headers(
+        &self,
+    ) -> impl Iterator<Item = (u32, Option<(u8, u32)>)> + 'a {
+        let runs = Arc::clone(&self.runs);
+        let (mut run, mut index) = (0, 0);
+        std::iter::from_fn(move || {
+            let r = runs.get(run)?;
+            let record = r.record(index).expect("validated track run");
+            let timing =
+                (r.fields & 0x800 != 0).then_some((u8::from(r.signed), record.offset as u32));
+            index += 1;
+            if index == r.count {
+                run += 1;
+                index = 0;
+            }
+            Some((record.flags, timing))
         })
     }
 }

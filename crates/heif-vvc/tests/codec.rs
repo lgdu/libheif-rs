@@ -525,3 +525,73 @@ fn native_colour_without_colr_and_explicit_override() {
         }),
     );
 }
+
+#[cfg(all(feature = "vvenc", any(feature = "vvdec", feature = "ffmpeg")))]
+#[test]
+fn short_prefix_sequence_switch_decodes_real_slices() {
+    use heif_core::{SequenceConfig, SequenceDescriptions, SequenceWriter, vvc};
+    let mut encoder = SequenceEncoder::new(
+        64,
+        64,
+        1000,
+        SequencePlays::Finite(1),
+        ENCODE_COLOR,
+        EncoderOptions {
+            backend: EncoderBackend::Vvenc,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut plane = image(Format::I420, 64, 64, 0);
+    plane.bytes.fill(128);
+    plane.bytes[..64 * 64].fill(76);
+    encoder.push_frame(&plane, 40).unwrap();
+    let file = encoder.finish().unwrap();
+    let track = VvcTrack::parse(&file).unwrap();
+    let entry = track.sample_entry(0).unwrap();
+    let mut packet = track.samples()[0].bytes;
+    let mut units = Vec::new();
+    while !packet.is_empty() {
+        let length = u32::from_be_bytes(packet[..4].try_into().unwrap()) as usize;
+        let unit = &packet[4..4 + length];
+        // Discard only optional encoder-identification SEI. The actual
+        // coded slices, picture headers and parameter sets stay intact.
+        if !matches!(unit[1] >> 3, 23 | 24) {
+            units.push(unit);
+        }
+        packet = &packet[4 + length..];
+    }
+    let sizes = [1, 2, 4];
+    let configs = sizes.map(|n| vvc::configuration(entry.config_nals(), n).unwrap());
+    let entries = configs.each_ref().map(|c| SequenceConfig::Vvc(c));
+    let mut mux =
+        SequenceWriter::new(64, 64, 1000, SequencePlays::Finite(1), ENCODE_COLOR).unwrap();
+    let indices = [1, 2, 3, 1];
+    for &i in &indices {
+        let packet = vvc::pack(&units, sizes[i as usize - 1]).unwrap();
+        mux.push_sample(&packet, 40, true).unwrap();
+    }
+    let output = mux
+        .finish_with_descriptions(
+            SequenceDescriptions {
+                configs: &entries,
+                indices: &indices,
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    for info in available_decoders() {
+        let mut reference = SequenceDecoder::with_backend(&file, 1, 1, info.backend).unwrap();
+        let expected = reference.next().unwrap().unwrap();
+        let frames = SequenceDecoder::with_backend(&output, 1, 1, info.backend)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(frames.len(), 4);
+        for (i, f) in frames.iter().enumerate() {
+            assert_eq!((f.pts, f.duration), (40 * i as u64, 40));
+            assert_eq!(f.image.bytes, expected.image.bytes);
+        }
+    }
+}

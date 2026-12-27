@@ -342,6 +342,20 @@ impl<'a> SequenceDecoder<'a> {
         )
     }
 
+    /// Decode a complete, independently startable group from a bounded
+    /// fragment window. PTS and sample indices are local to this group.
+    /// The returned base is in media ticks. Add it to the track's signed
+    /// composition_time to recover timestamps before edit lists.
+    pub fn from_window(
+        window: &'a heif_core::FragmentWindow,
+        id: u32,
+        threads: u32,
+        selection: DecoderBackends,
+    ) -> Result<(u64, Self)> {
+        let (base, track) = window.visual_group(id).map_err(DecodeError::Container)?;
+        Ok((base, Self::open(track, threads, 1, selection)?))
+    }
+
     fn open(
         track: MixedTrack<'a>,
         threads: u32,

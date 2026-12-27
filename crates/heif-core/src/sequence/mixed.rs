@@ -261,23 +261,40 @@ impl<'a> MixedTrack<'a> {
         let range = self
             .description_range(index)
             .ok_or(Error::Invalid("sample index"))?;
-        let composition = self.composition.window(range.clone())?;
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(range.len())
-            .map_err(|_| Error::Limit)?;
-        samples.extend_from_slice(&self.samples[range.clone()]);
-        let dts = samples[0].dts;
-        let pts = samples[composition.physical(composition.slot(0))].pts;
-        let mut duration = 0;
-        for s in &mut samples {
-            s.dts -= dts;
-            if s.duration != 0 {
-                s.pts -= pts;
-            }
-            s.description_index = 1;
-            duration += u64::from(s.duration);
-        }
+        // The common single-description case already has exactly the
+        // decoder's sample numbers and zero-based clock. Keep one immutable
+        // index even while a decoder retains the outer presentation.
+        let (samples, composition, duration) =
+            if range == (0..self.samples.len()) && self.samples[0].description_index == 1 {
+                (
+                    self.samples.clone(),
+                    self.composition.clone(),
+                    self.duration,
+                )
+            } else {
+                let composition = self.composition.window(range.clone())?;
+                let mut samples = Vec::new();
+                samples
+                    .try_reserve_exact(range.len())
+                    .map_err(|_| Error::Limit)?;
+                samples.extend_from_slice(&self.samples[range.clone()]);
+                let dts = samples[0].dts;
+                let pts = samples[composition.physical(composition.slot(0))].pts;
+                let mut duration = 0;
+                for s in &mut samples {
+                    s.dts -= dts;
+                    if s.duration != 0 {
+                        s.pts -= pts;
+                    }
+                    s.description_index = 1;
+                    duration += u64::from(s.duration);
+                }
+                (
+                    std::sync::Arc::new(samples),
+                    std::sync::Arc::new(composition),
+                    duration,
+                )
+            };
         let presentation = Presentation::plain(self.timescale, duration, &samples, &composition)?;
         let d = &self.descriptions[self.samples[index].description_index as usize - 1];
         Ok(VisualTrack {
@@ -294,6 +311,7 @@ impl<'a> MixedTrack<'a> {
             duration,
             color: d.color,
             descriptions: vec![Description {
+                pixel_aspect_ratio: d.pixel_aspect_ratio,
                 entry,
                 width: d.width,
                 height: d.height,

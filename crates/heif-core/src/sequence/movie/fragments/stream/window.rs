@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Bounded, forward-only demuxer. Keep initialization bytes and at most
-//! one live fragment. Never make absolute tfhd offsets local to a segment.
+//! one live fragment group. Never make absolute tfhd offsets local to a segment.
 use super::{Error, FragmentPacket, FragmentReader, FragmentStatus, Result, SequenceLimits, State};
+use crate::sequence::{MixedTrack, SequenceMovie, SequenceTrack};
 use std::sync::Arc;
 
 /// A packet boundary captured after draining a complete fragment. Holds
@@ -39,6 +40,7 @@ impl FragmentCheckpoint {
 pub struct FragmentWindow {
     reader: FragmentReader,
     limit: usize,
+    read_in_group: bool,
     owner: Arc<()>,
 }
 
@@ -54,6 +56,7 @@ impl FragmentWindow {
         Self {
             reader: FragmentReader::with_limits(usize::MAX, limits),
             limit: max_window_bytes,
+            read_in_group: false,
             owner: Arc::new(()),
         }
     }
@@ -78,14 +81,29 @@ impl FragmentWindow {
         if self.reader.sealed {
             return Err(Error::Invalid("closed fragment stream"));
         }
-        let result = self.append(chunk);
+        let result = self.append(chunk, 0);
         self.reader.error = result.as_ref().err().copied();
         result
     }
 
-    fn append(&mut self, chunk: &[u8]) -> Result<usize> {
+    /// Keep the current, unread packets while appending one more fragment
+    /// within the same input and index limits. Use when a closed GOP or its
+    /// synchronized auxiliary samples span several fragments. Repeat with
+    /// the remaining input until the next complete fragment has arrived.
+    /// Check [Self::group_ready] before opening the group.
+    pub fn extend_group(&mut self, chunk: &[u8]) -> Result<usize> {
+        self.status()?;
+        if self.reader.sealed || self.reader.ready == 0 || self.read_in_group {
+            return Err(Error::Invalid("no unread fragment group"));
+        }
+        let result = self.append(chunk, self.reader.ready);
+        self.reader.error = result.as_ref().err().copied();
+        result
+    }
+
+    fn append(&mut self, chunk: &[u8], already: usize) -> Result<usize> {
         let mut used = 0;
-        while used < chunk.len() && self.reader.ready == 0 {
+        while used < chunk.len() && self.reader.ready == already {
             self.release();
             let r = &mut self.reader;
             let tail = &r.file[r.pos..];
@@ -145,6 +163,7 @@ impl FragmentWindow {
             r.file.truncate(keep);
             r.index_bytes = 0;
             r.prefix.clear();
+            self.read_in_group = false;
         }
     }
 
@@ -153,7 +172,131 @@ impl FragmentWindow {
             self.release();
             return None;
         }
+        self.read_in_group = true;
         self.reader.next_packet()
+    }
+
+    fn directory(&self) -> Result<SequenceMovie<'_>> {
+        self.status()?;
+        let r = &self.reader;
+        let init = r.moov.clone().ok_or(Error::Truncated)?;
+        SequenceMovie::initial(&r.file, &r.file[init], true, r.limits)
+    }
+
+    /// Inspect track IDs, references and codec configurations after moov.
+    /// No sample tables or media data are copied.
+    pub fn tracks(&self) -> Result<Vec<SequenceTrack<'_>>> {
+        Ok(self.directory()?.tracks)
+    }
+
+    /// True for a complete group that has not been partially read.
+    pub fn group_ready(&self) -> bool {
+        let r = &self.reader;
+        !self.read_in_group
+            && r.error.is_none()
+            && r.ready != 0
+            && r.ready == r.queue.len()
+            && r.pending.is_empty()
+            && r.pos == r.file.len()
+    }
+
+    /// Open the unread media as one independently decodable group. The
+    /// returned timestamps are group-local, before edits. The first tuple
+    /// element is the absolute decode timestamp of the first color packet.
+    /// Add that base to composition_time for the signed physical PTS.
+    ///
+    /// All requested picture and auxiliary tracks must start on a common
+    /// random access boundary. Close the decoder before [Self::discard_group].
+    /// For unaligned cuts append more fragments from an earlier checkpoint.
+    pub fn visual_group(&self, id: u32) -> Result<(u64, MixedTrack<'_>)> {
+        if !self.group_ready() {
+            return Err(Error::Invalid(
+                "incomplete or partially read fragment group",
+            ));
+        }
+        let r = &self.reader;
+        let mut movie = self.directory()?;
+        let main = movie.track(id).ok_or(Error::Missing("track ID"))?;
+        if !main.primary() {
+            return Err(Error::Unsupported("window requires primary picture track"));
+        }
+        let (id, scale) = (main.id, main.timescale);
+        let base = r
+            .queue
+            .iter()
+            .find(|q| q.id == id)
+            .ok_or(Error::Missing("picture packets"))?
+            .dts;
+        for t in &mut movie.tracks {
+            if t.id != id
+                && !t
+                    .references()
+                    .iter()
+                    .any(|e| e.target == id && matches!(&e.kind, b"auxl" | b"thmb"))
+            {
+                continue;
+            }
+            t.duration = 0;
+            let mut runs = Vec::new();
+            for q in r.queue.iter().filter(|q| q.id == t.id) {
+                if q.fragment.is_none() || q.index != 0 {
+                    return Err(Error::Unsupported("initial or partial sample table"));
+                }
+                if runs.is_empty()
+                    && u128::from(q.dts) * u128::from(scale)
+                        != u128::from(base) * u128::from(t.timescale)
+                {
+                    return Err(Error::Invalid("unaligned fragment clocks"));
+                }
+                let run = super::super::Run {
+                    records: &r.file[q.records.clone()],
+                    start: q.offset,
+                    ..q.run
+                };
+                t.offsets |= run.fields & 0x800 != 0;
+                for rec in run.records() {
+                    let rec = rec?;
+                    if rec.offset != i64::from(i32::MIN) {
+                        t.duration += u64::from(rec.duration);
+                    }
+                }
+                runs.try_reserve(1).map_err(|_| Error::Limit)?;
+                runs.push(run);
+            }
+            if runs.is_empty() {
+                return Err(Error::Missing("auxiliary fragment packets"));
+            }
+            t.runs = Arc::new(runs);
+            t.track_duration = t.movie_ticks(t.duration, movie.timescale)?;
+        }
+        let track = movie.media_track(id)?;
+        for t in [
+            Some(&track),
+            track.alpha_track(),
+            track.depth_track(),
+            track.thumbnail_track(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            movie
+                .track(t.id)
+                .ok_or(Error::Missing("track ID"))?
+                .check_fragment_starts(t.samples())?;
+        }
+        Ok((base, track))
+    }
+
+    /// Release a complete group including any unselected tracks. A partial
+    /// read must be drained normally so that a checkpoint cannot hide it.
+    pub fn discard_group(&mut self) -> Result<()> {
+        if !self.group_ready() {
+            return Err(Error::Invalid("no complete fragment group"));
+        }
+        self.reader.queue.clear();
+        self.reader.ready = 0;
+        self.release();
+        Ok(())
     }
 
     /// Confirm physical end of input. On [Error::Truncated] append more
@@ -215,6 +358,7 @@ impl FragmentWindow {
         r.final_box = false;
         r.error = None;
         r.sealed = false;
+        self.read_in_group = false;
         Ok(())
     }
 }

@@ -16,7 +16,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut output = Vec::new();
     movie.write_sync_fragmented(target, &mut output)?;
     assert_eq!(movie.to_sync_fragmented(target)?, output);
-    fs::write("complete.mp4", &output)?;
+    // Deliberately cut through dependent pictures, then recover the
+    // exact original packet fields and verified cuts from those fragments.
+    let provisional = movie.to_fragmented(125)?;
+    let recut = SequenceMovie::parse(&provisional)?.to_sync_fragmented(target)?;
+    assert_eq!(recut, output);
+    fs::write("complete.mp4", &recut)?;
     let after = SequenceMovie::parse(&output)?;
     let src = movie.samples(track.id)?;
     let dst = after.samples(track.id)?;

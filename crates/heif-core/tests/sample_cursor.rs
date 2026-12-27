@@ -97,3 +97,35 @@ fn reversed_chunk_layout_preserves_decode_order_but_overlap_fails() {
     let m = SequenceMovie::parse(&data).unwrap();
     assert!(m.sample_iter(m.tracks()[0].id).is_err());
 }
+
+#[test]
+fn physical_iteration_checks_reordered_timing_before_emitting() {
+    use heif_core::{SequenceConfig, SequencePlays, SequenceWriter};
+    let mut w =
+        SequenceWriter::with_optional_color(16, 16, 1000, SequencePlays::Finite(1), None).unwrap();
+    for i in [0, 2, 1] {
+        w.push_sample_at(&[i as u8], 30, i == 0, i).unwrap();
+    }
+    let data = w
+        .finish(SequenceConfig::Avif(&[0x81, 0, 12, 0]), None)
+        .unwrap();
+    let movie = SequenceMovie::parse(&data).unwrap();
+    let raw = movie.decode_packets(0).unwrap().collect::<Vec<_>>();
+    assert_eq!(
+        raw,
+        movie
+            .samples(0)
+            .unwrap()
+            .iter()
+            .map(|s| (s.bytes, s.decode_duration))
+            .collect::<Vec<_>>()
+    );
+    let mut bad = data;
+    // Last packet now duplicates the second packet's presentation time.
+    let runs = column(&mut bad, b"ctts", 12);
+    let first = u32::from_be_bytes(runs[4..8].try_into().unwrap());
+    runs[20..24].copy_from_slice(&first.to_be_bytes());
+    let movie = SequenceMovie::parse(&bad).unwrap();
+    assert!(movie.samples(0).is_err());
+    assert!(movie.decode_packets(0).is_err());
+}

@@ -51,6 +51,21 @@ fn open_edit_resolves_once_after_gap_across_composition_reordering() {
     }
     assert!(input.next_packet().is_none());
     let movie = input.finish().unwrap();
+    let recut = movie.to_fragmented(800).unwrap();
+    let after = SequenceMovie::parse(&recut).unwrap();
+    assert_eq!(after.duration, movie.duration);
+    let track = after.avif_track(2).unwrap();
+    assert_eq!(
+        track.presentation_duration(),
+        movie.avif_track(2).unwrap().presentation_duration()
+    );
+    for (i, a) in movie.samples(2).unwrap().iter().enumerate() {
+        let b = &track.samples()[i];
+        assert_eq!(
+            (a.bytes, a.dts, a.pts, a.duration, a.is_sync),
+            (b.bytes, b.dts, b.pts, b.duration, b.is_sync)
+        );
+    }
     assert_eq!(movie.duration, 1796); // 250 + ceil(17 * 1000 / 11)
     let track = movie.avif_track(2).unwrap();
     assert_eq!(track.frame_count(), 5);

@@ -52,15 +52,15 @@ pub(super) fn header(data: &[u8], fragmented: bool) -> Result<Header> {
     let width = r.uint(4)? as u32;
     let height = r.uint(4)? as u32;
     r.end()?;
-    if (length == 0 && !fragmented) || (width | height) & 65535 != 0 {
+    if length == 0 && !fragmented {
         return Err(Error::Invalid("track dimensions or duration"));
     }
     Ok(Header {
         enabled: flags & 1 != 0,
         id,
         length,
-        width: width >> 16,
-        height: height >> 16,
+        width,
+        height,
     })
 }
 
@@ -328,9 +328,9 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             color: desc[initial].color,
             descriptions: desc,
             switches,
-            samples,
+            samples: std::sync::Arc::new(samples),
             presentation,
-            composition,
+            composition: std::sync::Arc::new(composition),
             alpha: None,
             depth: None,
             premultiplied: false,

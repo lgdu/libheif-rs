@@ -33,7 +33,7 @@ CASES = [
 ]
 
 
-def build(work):
+def build(work, source=Path(__file__).resolve().with_suffix(".rs")):
     target = os.environ.get("CARGO_TARGET_DIR", work / "build")
     lines = run(ROOT, "cargo", "build", "--locked", "--offline", "-p", "heif-core",
                 "--target-dir", target, "--message-format=json-render-diagnostics",
@@ -41,8 +41,8 @@ def build(work):
     lib, = [Path(path) for record in map(json.loads, lines.splitlines())
             if record["reason"] == "compiler-artifact" and record["target"]["name"] == "heif_core"
             for path in record["filenames"] if path.endswith(".rlib")]
-    program = work / "independent-probe"
-    run(ROOT, "rustc", "--edition=2024", Path(__file__).resolve().with_suffix(".rs"),
+    program = work / f"{source.stem}-probe"
+    run(ROOT, "rustc", "--edition=2024", source,
         "-L", f"dependency={lib.parent}", "--extern", f"heif_core={lib}", "-o", program)
     return program
 
@@ -77,7 +77,15 @@ def exercise(folder, program, version, codec, gop, options):
     original = decode(folder, "source.mp4")
     if len(original) != FRAMES * FRAME_BYTES or len(src) != FRAMES or len(keys) < 3:
         raise ValueError(f"{gop}: expected {FRAMES} frames and multiple key frames")
-    if codec == "hevc" and not b_frames:
+    if gop == "cra":
+        # Identify actual first-slice NAL units, independently of sync flags.
+        data = (folder / "source.mp4").read_bytes()
+        ranges = json.loads(run(folder, "ffprobe", "-v", "error", "-of", "json",
+                                "-show_entries", "packet=pos", "source.mp4"))["packets"]
+        types = [data[int(ranges[i]["pos"]) + 4] >> 1 for i in keys]
+        if b_frames or types[1:] != [21] * (len(keys) - 1):
+            raise ValueError(f"missing CRA sequence: {types}")
+    elif codec == "hevc" and not b_frames:
         raise ValueError(f"{gop}: no B frames")
     cuts = list(map(int, run(folder, program, str(TARGET_MS)).splitlines()))
     if gop == "open":
@@ -118,6 +126,7 @@ def exercise(folder, program, version, codec, gop, options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cra", action="store_true", help="also test open GOP without leading pictures")
     parser.add_argument("--work", type=Path, default=ROOT / "target/p141c")
     parser.add_argument("--check", type=Path, help="compare the resulting CSV with this file")
     args = parser.parse_args()
@@ -126,7 +135,10 @@ def main():
     program = build(work)
     version = run(work, "ffmpeg", "-version").decode().split()[2]
     rows = []
-    for case in CASES:
+    cases = list(CASES)
+    if args.cra:
+        cases.append(("hevc", "cra", (*X265, PARAMS.replace("bframes=3", "bframes=0") + "1")))
+    for case in cases:
         with TemporaryDirectory(dir=work) as tmp:
             rows.append(exercise(Path(tmp), program, version, *case))
     output = work.parent / "independent.csv"

@@ -9,7 +9,7 @@ use crate::{
     image::Image,
     metadata::{ClockInfo, Timestamp},
 };
-use heif_core::{SampleMetadata, SequenceMovie, SequencePlays, SequenceSamples};
+use heif_core::{DecodePackets, SampleMetadata, SequenceMovie, SequencePlays};
 use std::{
     ffi::{CString, c_char},
     ptr,
@@ -189,7 +189,7 @@ struct Track {
     decoder: Option<heif_sequence::SequenceDecoder<'static>>,
     // The shared ordinal can advance on a different handle. Each reader
     // catches up without rebuilding its index until an actual wraparound.
-    raw: Option<(usize, SequenceSamples<'static>)>,
+    raw: Option<(usize, DecodePackets<'static>)>,
     data: Option<Arc<Vec<u8>>>,
     shared: Shared,
     slot: usize,
@@ -503,7 +503,9 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             // dropped before data. Only owned packet copies reach callers.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
             let movie = SequenceMovie::parse(bytes).map_err(Failure::from)?;
-            let samples = movie.sample_iter(t.read(|e| e.id)).map_err(Failure::from)?;
+            let samples = movie
+                .decode_packets(t.read(|e| e.id))
+                .map_err(Failure::from)?;
             Ok((samples.len(), samples))
         };
         if t.raw.is_none() {
@@ -516,10 +518,10 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             t.raw = Some(open(t)?);
         }
         let (_, samples) = t.raw.as_mut().ok_or(END)?;
-        let s = samples.nth(i - (count - samples.len())).ok_or(END)?;
-        let extra = t.read(|e| ImageExtra::from_sample(s.decode_duration, e.samples.get(i)));
+        let (packet, delta) = samples.nth(i - (count - samples.len())).ok_or(END)?;
+        let extra = t.read(|e| ImageExtra::from_sample(delta, e.samples.get(i)));
         *out = owned(Sample {
-            bytes: s.bytes.to_vec(),
+            bytes: packet.to_vec(),
             extra,
         });
         *emitted += 1;

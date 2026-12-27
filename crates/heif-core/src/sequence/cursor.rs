@@ -375,3 +375,106 @@ pub(super) fn index_with_chunks<'a>(
     }
     Ok(samples)
 }
+
+/// Compressed bytes and decode duration only, suitable for raw C clients.
+/// Presentation timestamps are intentionally unavailable through this view.
+pub struct DecodePackets<'a>(SequenceSamples<'a>);
+
+impl<'a> Iterator for DecodePackets<'a> {
+    type Item = (&'a [u8], u32);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|s| (s.bytes, s.decode_duration))
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+impl ExactSizeIterator for DecodePackets<'_> {}
+impl std::iter::FusedIterator for DecodePackets<'_> {}
+
+impl<'a> SequenceMovie<'a> {
+    /// Validate all composition times before returning a raw packet, but
+    /// retain only the table cursor for linear flat tracks. Complex layouts
+    /// fall back to the same full validation as [Self::sample_iter].
+    pub fn decode_packets(&self, id: u32) -> Result<DecodePackets<'a>> {
+        let track = self.track(id).ok_or(Error::Missing("track ID"))?;
+        track.local()?;
+        if !self.is_fragmented()
+            && track.descriptions().iter().all(|e| {
+                matches!(
+                    &e.kind,
+                    b"hvc1" | b"av01" | b"avc1" | b"vvc1" | b"mjpg" | b"j2ki" | b"uncv"
+                )
+            })
+            && table_optional(track.table, b"cslg")?.is_none()
+        {
+            if let Some(ctts) = table_optional(track.table, b"ctts")? {
+                let open = || Flat::new(self.file, track.table, track.descriptions().len());
+                if open()?.check_composition(&self.media, ctts, track.duration)? {
+                    return Ok(DecodePackets(SequenceSamples {
+                        source: Source::Table(open()?),
+                    }));
+                }
+            }
+        }
+        self.sample_iter(id).map(DecodePackets)
+    }
+}
+
+impl Flat<'_, '_> {
+    // Validate the same positive display deltas as composition::resolve.
+    // Only a signed timestamp per sample is live during this check. Hidden
+    // pictures and out-of-order chunk offsets require the general path.
+    fn check_composition(
+        mut self,
+        media: &[Range<usize>],
+        ctts: &[u8],
+        duration: u64,
+    ) -> Result<bool> {
+        let mut r = Reader(ctts);
+        let (version, _) = r.full(1, 0)?;
+        let runs = r.uint(4)?;
+        if runs > self.count || r.0.len() != runs * 8 {
+            return Err(Error::Invalid("composition table size"));
+        }
+        let mut pts = Vec::new();
+        pts.try_reserve_exact(self.count)
+            .map_err(|_| Error::Limit)?;
+        for _ in 0..runs {
+            let n = r.uint(4)?;
+            let raw = r.uint(4)? as u32;
+            if n == 0 || n > self.remaining {
+                return Err(Error::Invalid("composition run"));
+            }
+            let offset = if version == 0 {
+                i64::from(raw)
+            } else {
+                i64::from(raw as i32)
+            };
+            if offset == i64::from(i32::MIN) {
+                return Ok(false);
+            }
+            for _ in 0..n {
+                let s = self.step(Some(media))?;
+                if self.unordered {
+                    return Ok(false);
+                }
+                pts.push(s.dts as i64 + offset);
+            }
+        }
+        self.finish()?;
+        if self.remaining != 0 || self.dts != duration {
+            return Err(Error::Invalid("composition count or duration"));
+        }
+        pts.sort_unstable();
+        let end = pts[0] + duration as i64;
+        let mut next = end;
+        for stamp in pts.into_iter().rev() {
+            if !(1..=i64::from(u32::MAX)).contains(&(next - stamp)) {
+                return Err(Error::Invalid("duplicate or out-of-range composition time"));
+            }
+            next = stamp;
+        }
+        Ok(true)
+    }
+}

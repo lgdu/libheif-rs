@@ -134,10 +134,6 @@ fn rounded_end(t: &SequenceTrack<'_>, movie: u32, list: &[SequenceEdit]) -> bool
 
 use super::annotations::Recovery;
 
-pub(super) fn validate_recovery(t: &SequenceTrack<'_>, count: usize) -> Result<()> {
-    crate::sequence::annotations::RecoveryGroup::flat(t.table, count).map(drop)
-}
-
 /// One audio access unit in decode order. The duration is in media ticks,
 /// before any edits. Each sample selects a one-based description index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +202,7 @@ pub(crate) struct AudioPlan<'a> {
     stsd: &'a [u8],
     samples: Packets<'a>,
     layout: Layout,
-    groups: Option<Recovery<'a>>,
+    groups: Vec<Recovery<'a>>,
     timescale: u32,
     duration: u64,
     length: u64,
@@ -338,8 +334,9 @@ impl<'a> AudioPlan<'a> {
             + header.0.len()
             + self
                 .groups
-                .as_ref()
-                .map_or(0, |g| 16 + g.descriptions.len() + g.runs.len())
+                .iter()
+                .map(|g| 16 + g.descriptions.len() + g.runs.len())
+                .sum::<usize>()
             + self.layout.table_bytes(self.samples.len());
         if start
             .checked_add(self.bytes)
@@ -354,7 +351,7 @@ impl<'a> AudioPlan<'a> {
         media.leaf(b"stsd", self.stsd);
         data.0.try_reserve(self.bytes).map_err(|_| Error::Limit)?;
         let stco = self.layout.write(&mut media, data, &self.samples);
-        if let Some(groups) = self.groups {
+        for groups in self.groups {
             media.leaf(b"sgpd", &groups.descriptions);
             media.leaf(b"sbgp", &groups.runs);
         }
@@ -446,7 +443,7 @@ impl SequenceMuxer {
             stsd: &stsd,
             samples,
             layout,
-            groups: None,
+            groups: Vec::new(),
             timescale,
             duration,
             length: self.movie_ticks(duration, timescale)?,

@@ -26,6 +26,7 @@ fn roundtrip(file: &[u8], duration: u64, count: usize) -> Vec<u8> {
     assert_eq!(fragments, count);
     let after = SequenceMovie::parse(&bytes).unwrap();
     assert!(after.is_fragmented());
+    assert_eq!(after.to_fragmented(duration).unwrap(), bytes);
     assert_eq!(before.timescale, after.timescale);
     assert_eq!(before.duration, after.duration);
     assert_eq!(before.tracks().len(), after.tracks().len());
@@ -201,10 +202,9 @@ fn invalid_targets_and_stream_errors_are_distinct() {
     );
     let bytes = movie.to_fragmented(1).unwrap();
     let fragmented = SequenceMovie::parse(&bytes).unwrap();
-    assert!(matches!(
-        fragmented.to_fragmented(1),
-        Err(ItemError::Unsupported(_))
-    ));
+    assert_eq!(fragmented.to_fragmented(1).unwrap(), bytes);
+    let merged = roundtrip(&bytes, 3, 1);
+    assert_eq!(merged, movie.to_fragmented(3).unwrap());
 }
 
 #[test]
@@ -395,4 +395,59 @@ fn explicit_identity_composition_is_distinct_from_no_timing_map() {
     assert!(AvifTrack::parse(&file).unwrap().has_composition_offsets());
     let bytes = roundtrip(&file, 10, 2);
     assert!(AvifTrack::parse(&bytes).unwrap().has_composition_offsets());
+}
+
+#[test]
+fn multi_extent_cover_gathers_only_referenced_bytes_across_media_boxes() {
+    let cover = SingleImage::Avif {
+        config: [0x81, 0, 12, 0],
+        packet: b"covXX",
+    }
+    .mux(16, 16)
+    .unwrap();
+    let mut w = writer();
+    w.set_cover(&cover).unwrap();
+    w.push_sample(b"movie", 20, true).unwrap();
+    let mut file = w.finish(AV1, None).unwrap();
+    let pos = |data: &[u8], kind: &[u8; 4]| data.windows(4).position(|b| b == kind).unwrap();
+    let get =
+        |data: &[u8], i: usize| u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+    let put = |data: &mut [u8], i: usize, n: usize| {
+        data[i..i + 4].copy_from_slice(&(n as u32).to_be_bytes())
+    };
+    let iloc = pos(&file, b"iloc");
+    let base = file[iloc + 9] == 0x40;
+    let count = iloc + 16 + 4 * usize::from(base);
+    let offset = if base { count - 4 } else { count + 2 };
+    let first = get(&file, offset) + 8;
+    let mut second = file.len() + 8 + 8;
+    if base {
+        second -= first;
+    }
+    let stco = pos(&file, b"stco") + 12;
+    for i in [iloc - 4, pos(&file, b"meta") - 4, offset, stco] {
+        let n = get(&file, i);
+        put(&mut file, i, n + 8);
+    }
+    file[count + 1] = 2;
+    put(&mut file, count + 6, 3);
+    file.splice(
+        count + 10..count + 10,
+        [second as u32, 2].into_iter().flat_map(u32::to_be_bytes),
+    );
+    file.extend(b"\0\0\0\x0amdater");
+    let bytes = roundtrip(&file, 1, 1);
+    assert_eq!(PrimaryItem::parse(&bytes).unwrap().data.as_ref(), b"cover");
+    assert!(!bytes.windows(2).any(|v| v == b"XX"));
+    assert_eq!(
+        SequenceMovie::parse(&bytes).unwrap().samples(1).unwrap()[0].bytes,
+        b"movie"
+    );
+    put(&mut file, count + 14, 3);
+    assert!(
+        SequenceMovie::parse(&file)
+            .unwrap()
+            .to_fragmented(1)
+            .is_err()
+    );
 }

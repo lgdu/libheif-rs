@@ -85,6 +85,17 @@ fn fragment_relocates_all_auxiliary_streams_and_retains_absences() {
         assert!(pos(&out, b"saiz") > pos(&out, b"moof"));
         let movie = SequenceMovie::parse(&out).unwrap();
         assert_eq!(movie.track_metadata(1).unwrap(), expected);
+        for duration in [10, 30, 50] {
+            let recut = movie.to_fragmented(duration).unwrap();
+            assert_eq!(recut, initial.to_fragmented(duration).unwrap());
+            assert_eq!(
+                SequenceMovie::parse(&recut)
+                    .unwrap()
+                    .track_metadata(1)
+                    .unwrap(),
+                expected
+            );
+        }
         assert_eq!(
             movie.track(1).unwrap().auxiliary_types().unwrap(),
             [(*b"stai", 0), (*b"suid", 0), (*b"test", 7)]
@@ -199,6 +210,12 @@ fn flatten_global_and_local_recovery_runs_without_losing_zero_or_absent_values()
         let movie = SequenceMovie::parse(&fragments).unwrap();
         let expected = Some((*kind, vec![Some(0), Some(0), Some(-2), None, None]));
         assert_eq!(movie.recovery_distances(1).unwrap(), expected);
+        let recut = movie.to_fragmented(30).unwrap();
+        let after = SequenceMovie::parse(&recut).unwrap();
+        assert_eq!(after.recovery_distances(1).unwrap(), expected);
+        assert_eq!(after.audio_preroll(1, 1).unwrap(), Some(1..1));
+        assert_eq!(after.audio_preroll(1, 2).unwrap(), Some(0..2));
+        assert_eq!(after.audio_preroll(1, 3).unwrap(), None);
         let mut mux = SequenceMuxer::metadata_only(1000).unwrap();
         mux.copy_audio_track(&movie, 1).unwrap();
         let copied = mux.finish().unwrap();
@@ -275,6 +292,15 @@ fn wide_offsets_follow_each_trun_in_interleaved_fragment_media() {
     assert_eq!(movie.track_metadata(1).unwrap().extra, fields.extra);
     assert_eq!(movie.sample_chunk_starts(1).unwrap(), [0, 1]);
     assert_eq!(movie.samples(1).unwrap()[1].bytes, b"B");
+    let recut = movie.to_fragmented(10).unwrap();
+    assert_eq!(
+        SequenceMovie::parse(&recut)
+            .unwrap()
+            .track_metadata(1)
+            .unwrap()
+            .extra,
+        fields.extra
+    );
 
     put(&mut f, saio + 28, u32::MAX);
     assert!(SequenceMovie::parse(&f).is_err());
@@ -305,9 +331,98 @@ fn hybrid_auxiliary_offsets_cannot_escape_their_address_space() {
     assert_eq!(result.samples[5..], expected.samples);
     assert_eq!(result.extra[0].samples[5..], expected.extra[0].samples);
 
+    let recut = SequenceMovie::parse(&prefix)
+        .unwrap()
+        .to_fragmented(70)
+        .unwrap();
+    let after = SequenceMovie::parse(&recut).unwrap();
+    assert_eq!(after.track_metadata(1).unwrap(), result);
+    assert_eq!(after.sample_chunk_starts(1).unwrap(), [0, 7]);
+
     let saio = pos(&prefix, b"saio");
     let moof = pos(&prefix, b"moof");
     let next_media = moof + pos(&prefix[moof..], b"mdat") + 4;
     put(&mut prefix, saio + 20, next_media as u32);
     assert!(SequenceMovie::parse(&prefix).is_err());
+}
+
+#[test]
+fn combined_roll_and_prol_keep_separate_namespaces_and_require_the_longer_preroll() {
+    let mut file = grouped_audio(b"roll");
+    let other = grouped_audio(b"prol");
+    let mut group = other[pos(&other, b"sgpd") - 4..].to_vec();
+    group[24..26].copy_from_slice(&(-1i16).to_be_bytes());
+    for kind in [b"moov", b"trak", b"mdia", b"minf", b"stbl"] {
+        grow(&mut file, kind, group.len() as u32);
+    }
+    file.extend(group);
+    let flat = SequenceMovie::parse(&file).unwrap();
+    let expected = vec![
+        (*b"prol", vec![Some(-1), Some(-1), Some(-1), None, None]),
+        (*b"roll", vec![Some(-2), Some(-2), Some(-2), None, None]),
+    ];
+    assert_eq!(flat.recovery_groups(1).unwrap(), expected);
+    assert!(flat.recovery_distances(1).is_err());
+    assert!(flat.audio_preroll(1, 1).is_err());
+    assert!(flat.audio_preroll(1, 5).is_err());
+    let first = flat.to_fragmented(10).unwrap();
+    let recut = SequenceMovie::parse(&first)
+        .unwrap()
+        .to_fragmented(20)
+        .unwrap();
+    let after = SequenceMovie::parse(&recut).unwrap();
+    assert_eq!(after.recovery_groups(1).unwrap(), expected);
+    assert_eq!(after.audio_preroll(1, 2).unwrap(), Some(0..2));
+    let mut mux = SequenceMuxer::metadata_only(1000).unwrap();
+    mux.copy_audio_track(&after, 1).unwrap();
+    let copied = mux.finish().unwrap();
+    assert_eq!(
+        SequenceMovie::parse(&copied)
+            .unwrap()
+            .recovery_groups(1)
+            .unwrap(),
+        expected
+    );
+    let i = pos(&file, b"prol");
+    file[i..i + 4].copy_from_slice(b"roll");
+    let bad = SequenceMovie::parse(&file).unwrap();
+    assert!(bad.to_fragmented(10).is_err());
+}
+
+#[test]
+fn joint_fragmentation_merges_visual_cuts_requiring_audio_preroll() {
+    use heif_core::{
+        SequenceConfig, SequenceDescriptions, SequencePlays, SequenceWriter, VisualHandler,
+    };
+    let grouped = grouped_audio(b"roll");
+    let audio = SequenceMovie::parse(&grouped).unwrap();
+    let mut video =
+        SequenceWriter::with_optional_color(48, 36, 1000, SequencePlays::Finite(1), None).unwrap();
+    for _ in 0..5 {
+        video
+            .push_sample(&[0x0a, 1, 0, 0x32, 1, 0x10], 10, true)
+            .unwrap();
+    }
+    let mut mux = SequenceMuxer::new(1000).unwrap();
+    video
+        .finish_into(
+            &mut mux,
+            VisualHandler::Video,
+            SequenceDescriptions::single(&SequenceConfig::Avif(&[0x81, 0, 12, 0])),
+            None,
+            None,
+        )
+        .unwrap();
+    mux.copy_audio_track(&audio, 1).unwrap();
+    let file = mux.finish().unwrap();
+    let source = SequenceMovie::parse(&file).unwrap();
+    let visual = source.to_sync_fragmented(1).unwrap();
+    let after = SequenceMovie::parse(&visual).unwrap();
+    assert_eq!(after.sample_chunk_starts(1).unwrap(), [0, 1, 2, 3, 4]);
+    let joint = after.to_joint_sync_fragmented(1).unwrap();
+    let movie = SequenceMovie::parse(&joint).unwrap();
+    // First three PCM packets are explicitly grouped, even though PCM
+    // by itself does not require decoder history.
+    assert_eq!(movie.sample_chunk_starts(1).unwrap(), [0, 3, 4]);
+    assert_eq!(movie.sample_chunk_starts(2).unwrap(), [0, 3, 4]);
 }

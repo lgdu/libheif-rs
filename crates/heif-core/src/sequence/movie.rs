@@ -37,8 +37,11 @@ pub struct SequenceTrack<'a> {
     pub id: u32,
     pub handler: [u8; 4],
     pub enabled: bool,
+    /// Coded canvas in pixels. Display scaling never enlarges decode buffers.
     pub width: u32,
     pub height: u32,
+    /// Original tkhd display dimensions as unsigned 16.16 fixed-point values.
+    pub display_size_16_16: (u32, u32),
     pub track_duration: u64,
     pub timescale: u32,
     pub duration: u64,
@@ -54,7 +57,46 @@ pub struct SequenceTrack<'a> {
     offsets: bool,
 }
 
+/// Decoder parameters for one visual sample description, independent of
+/// any sample index or complete file. Spacing is horizontal to vertical.
+#[derive(Debug)]
+pub struct VisualDescription<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub pixel_aspect_ratio: (u32, u32),
+    pub color: Option<crate::Nclx>,
+    pub entry: super::VisualEntry<'a>,
+    pub auxiliary_type: Option<&'a [u8]>,
+}
+
 impl<'a> SequenceTrack<'a> {
+    /// Read one local stsd entry by its one-based packet description index.
+    pub fn visual_description(&self, index: u32) -> Result<VisualDescription<'a>> {
+        if self.entry(index).is_none() || !matches!(&self.handler, b"pict" | b"vide" | b"auxv") {
+            return Err(Error::Invalid("visual description index"));
+        }
+        self.local()?;
+        let mut table = full(table_required(self.table, b"stsd")?)?;
+        table.take(4)?;
+        let b = Boxes::new(table.0)
+            .nth(index as usize - 1)
+            .ok_or(Error::Missing("sample entry"))??;
+        let d = super::description(
+            b.kind,
+            b.payload,
+            (self.width, self.height),
+            self.entries.len() > 1,
+        )?;
+        Ok(VisualDescription {
+            width: d.width,
+            height: d.height,
+            pixel_aspect_ratio: d.pixel_aspect_ratio,
+            color: d.color,
+            entry: d.entry,
+            auxiliary_type: d.aux_type,
+        })
+    }
+
     pub(super) fn movie_ticks(&self, duration: u64, movie_scale: u32) -> Result<u64> {
         (u128::from(duration) * u128::from(movie_scale))
             .div_ceil(u128::from(self.timescale))
@@ -680,6 +722,9 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
         return Err(Error::Limit);
     }
     let mut entries = Vec::with_capacity(count);
+    let mut dimensions = (h.width >> 16, h.height >> 16);
+    let mut pixels = (0, 0);
+    let is_visual = matches!(&handler, b"vide" | b"pict" | b"auxv");
     for b in Boxes::new(stsd.0) {
         let b = b?;
         if entries.len() >= count {
@@ -689,6 +734,19 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
         data.take(6)?;
         if data.uint(2)? != 1 {
             return Err(Error::Invalid("data reference index"));
+        }
+        // The width/height fields of a VisualSampleEntry are integral
+        // pixels. tkhd describes the presentation after aspect correction.
+        if is_visual
+            && b.payload.len() >= 78
+            && visual(&SequenceEntry {
+                kind: b.kind,
+                uri: None,
+            })
+        {
+            let mut raw = Reader(&b.payload[24..]);
+            pixels.0 = pixels.0.max(raw.uint(2)? as u32);
+            pixels.1 = pixels.1.max(raw.uint(2)? as u32);
         }
         let uri = if &b.kind == b"urim" {
             if &handler != b"meta" {
@@ -754,12 +812,16 @@ fn read_track(trak: &[u8], fragmented: bool) -> Result<SequenceTrack<'_>> {
             }
         }
     }
+    if is_visual && pixels.0 != 0 && pixels.1 != 0 && h.width != 0 && h.height != 0 {
+        dimensions = pixels;
+    }
     Ok(SequenceTrack {
         id: h.id,
         handler,
         enabled: h.enabled,
-        width: h.width,
-        height: h.height,
+        width: dimensions.0,
+        height: dimensions.1,
+        display_size_16_16: (h.width, h.height),
         track_duration: h.length,
         timescale,
         duration,

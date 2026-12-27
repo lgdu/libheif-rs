@@ -7,8 +7,8 @@ use std::ops::Range;
 mod annotations;
 mod cursor;
 pub use annotations::{AuxiliaryOptions, AuxiliaryStream, SampleMetadata, TrackMetadata};
-pub use cursor::SequenceSamples;
 use cursor::index_with_chunks;
+pub use cursor::{DecodePackets, SequenceSamples};
 mod calibration;
 pub use calibration::{
     DepthCalibrationSample, DepthCalibrationTimeline, TIMED_DEPTH_CALIBRATION_URI,
@@ -38,6 +38,7 @@ pub use hevc::{HeicTrack, HevcEntry};
 pub use movie::{
     AudioWindow, FragmentCheckpoint, FragmentPacket, FragmentReader, FragmentStatus,
     FragmentWindow, SequenceEntry, SequenceLimits, SequenceMovie, SequenceReference, SequenceTrack,
+    VisualDescription,
 };
 pub use tracks::{SequencePlays, SequenceTrackKind};
 pub use write::{
@@ -124,8 +125,8 @@ pub struct VisualTrack<'a, Entry> {
     switches: Vec<usize>,
     pub color: Option<Nclx>,
     presentation: edits::Presentation,
-    composition: composition::Composition,
-    samples: Vec<SequenceSample<'a>>,
+    composition: std::sync::Arc<composition::Composition>,
+    samples: std::sync::Arc<Vec<SequenceSample<'a>>>,
     alpha: Option<Box<Self>>,
     depth: Option<Box<Self>>,
     premultiplied: bool,
@@ -487,6 +488,7 @@ fn clock(data: &[u8], movie: bool, fragmented: bool) -> Result<(u32, u64)> {
 
 #[derive(Debug)]
 struct Description<'a, E> {
+    pixel_aspect_ratio: (u32, u32),
     width: u32,
     height: u32,
     entry: E,
@@ -551,14 +553,17 @@ fn description<'a, E: SampleEntry<'a>>(
     entry.take(36)?;
     let description = E::parse_entry(kind, entry.0)?;
     description.check_dimensions((width, height))?;
-    if let Some(pasp) = optional(entry.0, b"pasp")? {
+    let pixel_aspect_ratio = if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);
-        let x = r.uint(4)?;
-        if x == 0 || r.uint(4)? != x {
-            return Err(Error::Unsupported("non-square pixels"));
-        }
+        let ratio = (r.uint(4)? as u32, r.uint(4)? as u32);
         r.end()?;
-    }
+        if ratio.0 == 0 || ratio.1 == 0 {
+            return Err(Error::Invalid("zero pixel aspect ratio"));
+        }
+        ratio
+    } else {
+        (1, 1)
+    };
     let color = if let Some(colr) = optional(entry.0, b"colr")? {
         let mut r = Reader(colr);
         if &r.fourcc()? != b"nclx" {
@@ -580,6 +585,7 @@ fn description<'a, E: SampleEntry<'a>>(
         .transpose()?
         .map(|r| r.0);
     Ok(Description {
+        pixel_aspect_ratio,
         width,
         height,
         entry: description,

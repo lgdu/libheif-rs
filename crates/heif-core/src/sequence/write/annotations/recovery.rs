@@ -11,9 +11,10 @@ pub(in crate::sequence::write) struct Recovery<'a> {
 }
 
 impl<'a> Recovery<'a> {
-    pub fn copy(t: &SequenceTrack<'a>, count: usize, fragmented: bool) -> Result<Option<Self>> {
+    pub fn copy(t: &SequenceTrack<'a>, count: usize, fragmented: bool) -> Result<Vec<Self>> {
         if !fragmented {
             return RecoveryGroup::flat(t.table, count)?
+                .into_iter()
                 .map(|g| {
                     Ok(Self {
                         descriptions: Cow::Borrowed(
@@ -22,11 +23,15 @@ impl<'a> Recovery<'a> {
                         runs: Cow::Borrowed(g.runs.ok_or(Error::Missing("recovery sbgp"))?),
                     })
                 })
-                .transpose();
+                .collect();
         }
-        let Some((kind, distances)) = t.recovery(count)? else {
-            return Ok(None);
-        };
+        t.recovery(count)?
+            .into_iter()
+            .map(|(kind, distances)| Self::from_distances(kind, &distances))
+            .collect()
+    }
+
+    fn from_distances(kind: [u8; 4], distances: &[Option<i16>]) -> Result<Self> {
         let mut desc = Writer(Vec::new());
         desc.u32(1 << 24);
         desc.0.extend(kind);
@@ -51,13 +56,15 @@ impl<'a> Recovery<'a> {
             map.u32(index);
         }
         if ids.is_empty() {
-            return Ok(None);
+            // Retain an all-ungrouped map using an unreferenced zero
+            // description, distinct from a map referencing distance 0.
+            desc.0.extend(0i16.to_be_bytes());
         }
-        desc.patch(12, ids.len());
+        desc.patch(12, ids.len().max(1));
         map.patch(8, (map.0.len() - 12) / 8);
-        Ok(Some(Self {
+        Ok(Self {
             descriptions: Cow::Owned(desc.0),
             runs: Cow::Owned(map.0),
-        }))
+        })
     }
 }

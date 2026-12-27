@@ -113,7 +113,7 @@ fn idr_cuts_exclude_leading_and_pending_pictures_on_both_composition_clocks() {
             .unwrap()
             .to_sync_fragmented(10)
             .unwrap();
-        assert_eq!(chunks(&data, 1), [0, 4, 6]);
+        assert_eq!(chunks(&data, 1), [0, 4, 5, 6]);
         let before = HeicTrack::parse(&file).unwrap();
         let after = HeicTrack::parse(&data).unwrap();
         for i in 0..7 {
@@ -186,6 +186,17 @@ fn common_cuts_use_exact_media_clocks_until_each_visual_track_ends() {
     }
     assert_eq!(chunks(&file, 4), [0, 8, 10]);
     assert_eq!(chunks(&file, 5), [0, 7, 9, 10, 12, 14]);
+    // The 30 Hz and 50 Hz clocks intersect only at multiples of 100ms.
+    // Frame 3 was already vetoed by track 4.
+    let source = SequenceMovie::parse(&file).unwrap();
+    let joint = source.to_joint_sync_fragmented(33).unwrap();
+    let mut streamed = Vec::new();
+    source
+        .write_joint_sync_fragmented(33, &mut streamed)
+        .unwrap();
+    assert_eq!(joint, streamed);
+    assert_eq!(chunks(&joint, 1), [0, 6]);
+    assert_eq!(chunks(&joint, 5), [0, 10]);
     let track = AvifTrack::parse_track(&file, 1).unwrap();
     for i in chunks(&file, 1) {
         assert_eq!(track.nearest_sync_sample(i), Some(i));
@@ -271,6 +282,11 @@ fn sdtp_preserves_dependency_bits_and_vetoes_unsafe_starts() {
         }
     }
     assert_eq!(got, values.map(u32::from));
+    let recut = SequenceMovie::parse(&data)
+        .unwrap()
+        .to_sync_fragmented(1)
+        .unwrap();
+    assert_eq!(recut, data);
     file[pos + 9] = 0x30;
     assert!(
         SequenceMovie::parse(&file)
@@ -278,4 +294,26 @@ fn sdtp_preserves_dependency_bits_and_vetoes_unsafe_starts() {
             .to_fragmented(1)
             .is_err()
     );
+}
+
+#[test]
+fn cra_without_leading_pictures_is_a_restart_but_even_late_rasl_and_radl_veto_it() {
+    for leading in 6..=9 {
+        let mut w = writer(1000);
+        for kind in [20, 1, 21, 1, leading, 21, 1, 21] {
+            w.push_sample(&nal(kind), 10, kind >= 19).unwrap();
+        }
+        let file = w
+            .finish(SequenceConfig::Heic(&hevc_config()), None)
+            .unwrap();
+        let movie = SequenceMovie::parse(&file).unwrap();
+        let data = movie.to_sync_fragmented(1).unwrap();
+        assert_eq!(chunks(&data, 1), [0, 5, 7]);
+        let raw = movie.to_fragmented(20).unwrap();
+        let after = SequenceMovie::parse(&raw)
+            .unwrap()
+            .to_sync_fragmented(1)
+            .unwrap();
+        assert_eq!(after, data);
+    }
 }

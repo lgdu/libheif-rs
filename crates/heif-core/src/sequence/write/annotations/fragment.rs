@@ -1,46 +1,117 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Relocate auxiliary data from file offsets to a moof-relative address
-//! space. Interleaved input is packed as one contiguous span per stream.
-use super::{Result, Stream, Writer};
+//! space. A new traf can span several old trafs, each with its own saio
+//! base, interleaving and set of streams.
+use super::{Error, MAX_CELLS, MAX_STREAMS, Result, Stream, Writer};
 use crate::sequence::{
     SequenceMovie, SequenceTrack,
     annotations::{Cursor, Layout, Section},
 };
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
+
+struct Source<'a> {
+    first: usize,
+    end: usize,
+    chunks: Arc<Vec<usize>>,
+    layout: Layout<'a>,
+    cursor: Cursor,
+}
+
+#[derive(Default)]
+struct Sources<'a> {
+    pending: VecDeque<Source<'a>>,
+    // Size lookahead runs ahead of packet emission by at most one traf.
+    ahead: usize,
+}
+
+impl Sources<'_> {
+    fn size(&self, index: usize) -> usize {
+        self.pending
+            .get(self.ahead)
+            .filter(|s| index >= s.first)
+            .map_or(0, |s| s.layout.size(index - s.first))
+    }
+
+    fn advance(&mut self, index: usize) {
+        if self.pending.get(self.ahead).is_some_and(|s| s.end == index) {
+            self.ahead += 1;
+        }
+    }
+
+    fn packet<'a>(&mut self, file: &'a [u8], index: usize) -> Result<&'a [u8]> {
+        let Some(s) = self.pending.front_mut().filter(|s| index >= s.first) else {
+            return Ok(&[]);
+        };
+        let packet = s
+            .layout
+            .packet(file, &s.chunks, &mut s.cursor, index - s.first)?;
+        if index + 1 == s.end {
+            self.pending.pop_front();
+            self.ahead -= 1;
+        }
+        Ok(packet)
+    }
+}
 
 pub(in crate::sequence::write) struct FragmentAux<'a> {
     file: &'a [u8],
-    chunks: Vec<usize>,
-    streams: Vec<(Layout<'a>, Cursor)>,
+    streams: BTreeMap<([u8; 4], u32), Sources<'a>>,
     index: usize,
     pending: usize,
 }
 
 impl<'a> FragmentAux<'a> {
-    pub fn new(movie: &SequenceMovie<'a>, track: &SequenceTrack<'a>) -> Result<Self> {
+    pub fn new(movie: &SequenceMovie<'a>, track: &SequenceTrack<'a>, count: usize) -> Result<Self> {
         let mut out = Self {
             file: movie.file,
-            chunks: Vec::new(),
-            streams: Vec::new(),
+            streams: BTreeMap::new(),
             index: 0,
             pending: 0,
         };
-        if let Some(initial) = Section::initial(movie.file, track)? {
+        let initial = Section::initial(movie.file, track)?;
+        if let Some(initial) = &initial {
             initial.validate(&movie.media, |_| Ok(()))?;
-            for layout in initial.layouts()? {
-                out.streams.push((layout, Cursor::default()));
+        }
+        // Fragment sections were range-checked against their original
+        // media at parse time. Keep their payloads borrowed while merging.
+        for section in initial.iter().chain(&track.side) {
+            if section.chunks.is_empty() {
+                continue;
             }
-            out.chunks = initial.chunks;
+            let chunks = Arc::new(section.chunks.clone());
+            for layout in section.layouts()? {
+                out.streams
+                    .entry(layout.key)
+                    .or_default()
+                    .pending
+                    .push_back(Source {
+                        first: section.first,
+                        end: section.first + section.count,
+                        chunks: Arc::clone(&chunks),
+                        layout,
+                        cursor: Cursor::default(),
+                    });
+                if out.streams.len() > MAX_STREAMS || out.streams.len() * count > MAX_CELLS {
+                    return Err(Error::Limit);
+                }
+            }
         }
         Ok(out)
     }
 
     pub fn next_bytes(&self) -> usize {
-        self.streams.iter().map(|(l, _)| l.size(self.index)).sum()
+        self.streams.values().map(|s| s.size(self.index)).sum()
     }
 
     pub fn advance(&mut self) -> usize {
         let bytes = self.next_bytes();
         self.index += 1;
+        for sources in self.streams.values_mut() {
+            sources.advance(self.index);
+        }
         self.pending += bytes;
         bytes
     }
@@ -57,12 +128,12 @@ impl<'a> FragmentAux<'a> {
     ) -> Result<usize> {
         let mut spans = 0;
         let mut offset = bytes - self.pending;
-        for (layout, cursor) in &mut self.streams {
-            let mut stream = Stream::new(layout.key.0, layout.key.1);
+        for (&(kind, parameter), sources) in &mut self.streams {
+            let mut stream = Stream::new(kind, parameter);
             stream.offsets.push(0);
             let start = offset;
             for i in self.index - count..self.index {
-                let data = layout.packet(self.file, &self.chunks, cursor, i)?;
+                let data = sources.packet(self.file, i)?;
                 stream.sizes.push(data.len() as u8);
                 if !data.is_empty() {
                     packets.push(data);

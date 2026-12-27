@@ -227,3 +227,35 @@ fn preroll_alone_does_not_complete_an_undeclared_track() {
     assert_eq!(drain(&mut w)[0].2, Some(3));
     assert_eq!(w.finish(), Ok(Finished));
 }
+
+#[test]
+fn display_geometry_does_not_change_decoded_dimensions() {
+    let mut file = init(false, &[]);
+    patch(&mut file, b"tkhd", 19, (21 << 16) + 21845);
+    let at = file.windows(4).position(|b| b == b"colr").unwrap();
+    // Replace the existing colour extension by pasp and adjust ancestor sizes.
+    let size = u32::from_be_bytes(file[at - 4..at].try_into().unwrap()) as usize;
+    let spacing = words(b"pasp", &[4, 3]);
+    for name in [
+        b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd", b"av01",
+    ] {
+        let i = file.windows(4).position(|b| b == name).unwrap();
+        let old = u32::from_be_bytes(file[i - 4..i].try_into().unwrap());
+        file[i - 4..i].copy_from_slice(&(old - size as u32 + 16).to_be_bytes());
+    }
+    file.splice(at - 4..at - 4 + size, spacing);
+    let mut w = FragmentWindow::new(file.len());
+    w.push(&file).unwrap();
+    let tracks = w.tracks().unwrap();
+    let t = &tracks[0];
+    assert_eq!(t.display_size_16_16, ((21 << 16) + 21845, 16 << 16));
+    assert_eq!((t.width, t.height), (16, 16));
+    assert_eq!(t.visual_description(1).unwrap().pixel_aspect_ratio, (4, 3));
+    for i in [0, 1] {
+        let mut invalid = file.clone();
+        patch(&mut invalid, b"pasp", i, 0);
+        let mut w = FragmentWindow::new(file.len());
+        w.push(&invalid).unwrap();
+        assert!(w.tracks().unwrap()[0].visual_description(1).is_err());
+    }
+}
