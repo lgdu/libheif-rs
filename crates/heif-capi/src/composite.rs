@@ -36,7 +36,7 @@ pub(super) fn directory(index: &ImageIndex<'_>, id: u32, err: Failure) -> Result
             rgb = true;
             index
                 .resolve(child)?
-                .coded_view()
+                .uncompressed_raster()
                 .uncompressed_channels()?
                 .0
                 .first()
@@ -100,7 +100,8 @@ fn check(
         u64::from(limits.max_items) * 2
     } else {
         u64::MAX
-    };
+    }
+    .min(1 << 20);
     let mut pixels = if restricted && limits.max_image_size_pixels != 0 {
         limits.max_image_size_pixels / tiles
     } else {
@@ -515,6 +516,18 @@ impl Renderer<'_> {
                 .map_err(map)?;
         };
         let (size, _, bits) = self.index.directory_geometry(id).map_err(map)?;
+        // The outer reservation covers the root's source and destination.
+        // Intermediate canvases must share its context budget. Sibling
+        // placements are processed sequentially and release their charge.
+        let _work = if depth != 0 {
+            Some(self.h.limits().reserve_raster(
+                size,
+                bits,
+                self.index.auxiliary_images(id).next().is_some(),
+            )?)
+        } else {
+            None
+        };
         let mut raster = match &kind {
             b"mski" => {
                 let bits = bits
@@ -541,7 +554,7 @@ impl Renderer<'_> {
             }
             b"unci" => {
                 let item = self.index.resolve(id).map_err(map)?;
-                let coded = item.coded_view();
+                let coded = item.uncompressed_raster();
                 let image = match tile {
                     Some((x, y)) => coded.decode_uncompressed_tile(x, y),
                     None => coded.decode_uncompressed(),

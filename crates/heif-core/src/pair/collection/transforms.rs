@@ -100,7 +100,11 @@ fn mux<'a>(
             transforms,
             [GridTransform::Mirror(_), GridTransform::Rotate(_)]
         ) {
-        &color.layout.ftyp[..16]
+        color
+            .layout
+            .ftyp
+            .strip_suffix(b"miaf")
+            .unwrap_or(color.layout.ftyp)
     } else {
         color.layout.ftyp
     };

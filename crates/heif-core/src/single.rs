@@ -383,7 +383,7 @@ impl SingleImageWriter<'_> {
                         size.checked_add(4)?.checked_add(nal.len())
                     })
                     .ok_or(Limit)?;
-                let profile = crate::hevc_brand::Profile::read(&config);
+                let profile = crate::hevc_brand::Profile::for_image(&config);
                 let brand = profile.image;
                 miaf_profile = profile.miaf;
                 (b"hvc1", brand, padded_size, config_len, payload_len)

@@ -308,8 +308,22 @@ impl PrimaryItem<'_> {
         Ok(image)
     }
 
+    /// A single coded raster for a caller that resolves the auxiliary
+    /// graph independently. Keep normal uncompressed image reads strict.
+    #[doc(hidden)]
+    pub fn uncompressed_raster(&self) -> PrimaryItem<'_> {
+        let mut raster = self.coded_view();
+        raster.has_auxiliary = false;
+        raster.auxiliary_type = None;
+        raster
+    }
+
     fn unc_config(&self) -> Result<&[u8]> {
-        if &self.kind != b"unci" || self.has_transform {
+        if &self.kind != b"unci"
+            || self.has_transform
+            || self.has_auxiliary
+            || self.auxiliary_type.is_some()
+        {
             return Err(Error::Unsupported("uncompressed primary item"));
         }
         if self.hevc_config.is_some() || self.av1_config.is_some() {

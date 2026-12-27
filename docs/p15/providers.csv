@@ -1,0 +1,7 @@
+LIBDE265,X265,DAV1D,AOM_ENCODER,have,descriptors,get_encoder
+0,0,0,0,pass,pass,pass
+0,1,1,1,pass,pass,pass
+1,0,1,1,pass,pass,pass
+1,1,0,1,pass,pass,pass
+1,1,1,0,pass,pass,pass
+1,1,1,1,pass,pass,pass

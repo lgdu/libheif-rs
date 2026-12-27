@@ -453,6 +453,20 @@ mod tests {
     use heif_pixels::Format;
 
     fn track(format: Format, order: [usize; 4]) -> Lane {
+        // libaom 64x64 black frames, stripped of the temporal delimiter.
+        // A padding OBU carries the display ordinal outside the coded frame.
+        let frame: &[u8] = match format {
+            Format::I420 => &[
+                10, 10, 0, 0, 0, 2, 175, 255, 155, 95, 48, 8, 50, 14, 16, 0, 192, 0, 0, 2, 128, 0,
+                0, 10, 5, 119, 100, 128,
+            ],
+            Format::I400p10 => &[
+                10, 10, 0, 0, 0, 2, 175, 255, 155, 95, 61, 64, 50, 12, 16, 0, 192, 0, 0, 10, 0, 0,
+                14, 82, 187, 13,
+            ],
+            _ => unreachable!(),
+        };
+        assert_eq!(heif_core::av1::coded_pixels(&[], frame).unwrap(), 64 * 64);
         Lane {
             session: None,
             codec: Codec::Av1,
@@ -464,11 +478,17 @@ mod tests {
                 .map(|display| Packet {
                     display: display as u32,
                     sync: display == 0,
-                    // Sequence header prefix for the av1C builder and a frame marker.
-                    bytes: vec![0x0a, 4, 0, 0, 0, 0, 0x32, 1, display as u8].into(),
+                    bytes: [frame, &[0x7a, 1, display as u8]].concat().into(),
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn incomplete_sequence_dimensions_are_rejected() {
+        let mut lane = track(Format::I420, [0, 3, 1, 2]);
+        lane.packets[0].bytes = vec![0x0a, 4, 0, 0, 0, 0, 0x32, 1, 0].into();
+        assert!(lane.config((64, 64)).is_err());
     }
 
     #[test]

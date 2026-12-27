@@ -3,6 +3,15 @@
 //! overlapping edits. No extra arrays for ordinary tracks without offsets.
 use super::{Error, Reader, Result, SequenceSample, table_optional, ticks};
 
+// Most reordered videos have only a few frames of latency. Relative
+// displacements also stay valid when slicing at a description boundary.
+#[derive(Clone, Copy, Debug)]
+struct Relative {
+    physical: i8,
+    rank: i8,
+    extra: u8,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Composition {
     pub origin: i64,
@@ -12,6 +21,7 @@ pub(super) struct Composition {
     // All indices are bounded by the per-track MAX_SAMPLES ceiling.
     // An explicitly timed but monotone track needs no permutation.
     timed: bool,
+    relative: Vec<Relative>,
     visible: Vec<u32>,
     order: Vec<u32>,
     inverse: Vec<u32>,
@@ -21,6 +31,18 @@ pub(super) struct Composition {
 impl Composition {
     // A description boundary is also an output boundary, verified by select().
     pub fn window(&self, range: std::ops::Range<usize>) -> Result<Self> {
+        if !self.relative.is_empty() {
+            let mut relative = Vec::new();
+            relative
+                .try_reserve_exact(range.len())
+                .map_err(|_| Error::Limit)?;
+            relative.extend_from_slice(&self.relative[range]);
+            return Ok(Self {
+                timed: true,
+                relative,
+                ..Default::default()
+            });
+        }
         if self.order.is_empty() {
             return Ok(Self {
                 timed: self.timed,
@@ -64,10 +86,16 @@ impl Composition {
     }
 
     pub fn physical(&self, rank: usize) -> usize {
+        if let Some(v) = self.relative.get(rank) {
+            return rank.wrapping_add_signed(v.physical.into());
+        }
         self.order.get(rank).map(|&i| i as usize).unwrap_or(rank)
     }
 
     pub fn rank(&self, physical: usize) -> usize {
+        if let Some(v) = self.relative.get(physical) {
+            return physical.wrapping_add_signed(v.rank.into());
+        }
         self.inverse
             .get(physical)
             .map(|&i| i as usize)
@@ -76,6 +104,9 @@ impl Composition {
 
     // An edit ending on a B picture may also need a later reference picture.
     pub fn input_end(&self, last_rank: usize) -> usize {
+        if let Some(v) = self.relative.get(last_rank) {
+            return last_rank + 1 + usize::from(v.extra);
+        }
         self.limits
             .get(last_rank)
             .map(|&i| i as usize)
@@ -105,6 +136,17 @@ impl Composition {
         if !self.visible.is_empty() {
             self.visible
                 .partition_point(|&rank| pred(&samples[self.order[rank as usize] as usize]))
+        } else if !self.relative.is_empty() {
+            let (mut lo, mut hi) = (0, self.relative.len());
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if pred(&samples[self.physical(mid)]) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            lo
         } else if self.order.is_empty() {
             samples.partition_point(pred)
         } else {
@@ -223,6 +265,79 @@ pub(super) fn offsets(
     Ok(Offsets { min, max, hidden })
 }
 
+// A uniform display clock permits direct rank lookup. Validate a complete
+// permutation before publishing a single normalized timestamp. For callers
+// requesting only samples, the not-yet-published duration doubles as a
+// visited flag, eliminating the sort and the temporary order vector.
+fn uniform(
+    samples: &mut [SequenceSample<'_>],
+    duration: u64,
+    keep: bool,
+) -> Result<Option<Composition>> {
+    let count = samples.len();
+    let step = duration / count as u64;
+    if step == 0 || step > u64::from(u32::MAX) || step * count as u64 != duration {
+        return Ok(None);
+    }
+    let origin = samples
+        .iter()
+        .map(|s| s.pts as i64)
+        .min()
+        .ok_or(Error::Invalid("empty sequence"))?;
+    let rank = |stamp: u64| (stamp.wrapping_sub(origin as u64) / step) as usize;
+    for (i, s) in samples.iter().enumerate() {
+        let delta = s.pts.wrapping_sub(origin as u64);
+        if delta >= duration
+            || delta % step != 0
+            || (keep && i.abs_diff(rank(s.pts)) > 127)
+            || (!keep && s.duration == 0)
+        {
+            return Ok(None);
+        }
+    }
+    let mut map = Composition {
+        origin,
+        timed: true,
+        ..Default::default()
+    };
+    if keep {
+        map.relative
+            .try_reserve_exact(count)
+            .map_err(|_| Error::Limit)?;
+        map.relative.resize(
+            count,
+            Relative {
+                physical: i8::MIN,
+                rank: 0,
+                extra: 0,
+            },
+        );
+    }
+    for i in 0..count {
+        let r = rank(samples[i].pts);
+        if keep {
+            if map.relative[r].physical != i8::MIN {
+                return Err(Error::Invalid("duplicate or out-of-range composition time"));
+            }
+            let delta = (i as isize - r as isize) as i8;
+            map.relative[r].physical = delta;
+            map.relative[i].rank = -delta;
+        } else if std::mem::replace(&mut samples[r].duration, 0) == 0 {
+            return Err(Error::Invalid("duplicate or out-of-range composition time"));
+        }
+    }
+    let mut extra = 0u8;
+    for v in &mut map.relative {
+        extra = extra.saturating_sub(1).max(v.physical.max(0) as u8);
+        v.extra = extra;
+    }
+    for s in samples {
+        s.pts = s.pts.wrapping_sub(origin as u64);
+        s.duration = step as u32;
+    }
+    Ok(Some(map))
+}
+
 // Both ctts and fragmented trun offsets feed the same presentation index.
 // The caller bounds decode times, verifies media duration and marks hidden
 // HEVC samples with i64::MIN before passing the physical times here.
@@ -244,6 +359,11 @@ pub(super) fn resolve(
         && samples
             .windows(2)
             .all(|w| (w[0].pts as i64) < w[1].pts as i64);
+    if !ordered && hidden == 0 {
+        if let Some(index) = uniform(samples, duration, keep)? {
+            return Ok(index);
+        }
+    }
     let mut order = Vec::new();
     if !ordered {
         order

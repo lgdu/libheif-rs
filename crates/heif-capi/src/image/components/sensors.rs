@@ -2,6 +2,8 @@
 use super::*;
 mod display;
 mod portable;
+#[cfg(test)]
+mod upstream;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -9,6 +11,7 @@ pub(crate) struct Site {
     pub id: u32,
     pub gain: f32,
 }
+#[derive(Clone)]
 pub(crate) struct Pattern {
     pub w: u16,
     pub h: u16,

@@ -184,7 +184,7 @@ pub fn mux_grid_with_transforms(
             .ordered()
             .iter()
             .filter(|p| &p.kind == b"hvcC")
-            .map(|p| crate::hevc_brand::Profile::read(p.payload))
+            .map(|p| crate::hevc_brand::Profile::for_image(p.payload))
             .reduce(crate::hevc_brand::Profile::combine)
             .ok_or(Invalid("missing grid hvcC"))?
             .ftyp(miaf_grid)

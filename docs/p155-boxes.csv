@@ -1,0 +1,50 @@
+suite,source,case,test_path,evidence
+box_equals,tests/box_equals.cc#L30,box equals,crates/heif-core/src/pair/collection.rs,box_equals
+box_equals,tests/box_equals.cc#L51,add_box,crates/heif-core/src/pair/collection.rs,box_intern_once
+clap_zero_size,tests/clap_zero_size.cc#L102,image tiling with clap and oversized ispe,crates/heif-capi/src/context/upstream.rs,upstream_oversized_clap
+fraction,tests/fraction.cc#L35,Fraction::from_unsigned,crates/heif-core/src/item/grid/aperture.rs,unsigned_fraction_range
+fraction,tests/fraction.cc#L49,Fraction::from_signed,crates/heif-core/src/item/grid/aperture.rs,signed_fraction_range
+id_creator,tests/id_creator.cc#L35,IDCreator hands out unique increasing ids,crates/heif-capi/src/ids.rs,unique_increasing_ids
+id_creator,tests/id_creator.cc#L45,IDCreator never re-hands a marked id,crates/heif-capi/src/ids.rs,reserved_ids_never_reused
+id_creator,tests/id_creator.cc#L67,IDCreator namespaces are independent,crates/heif-capi/src/ids.rs,independent_namespaces
+id_creator,tests/id_creator.cc#L85,IDCreator exhausts cleanly at UINT32_MAX-1,crates/heif-capi/src/ids.rs,allocate_last_id_once
+id_creator,tests/id_creator.cc#L100,IDCreator marking UINT32_MAX exhausts the namespace (no overflow),crates/heif-capi/src/ids.rs,exhausted_id_stays_exhausted
+id_creator,tests/id_creator.cc#L117,IDCreator unif mode shares one id space across namespaces,crates/heif-capi/src/ids.rs,unified_namespaces
+idat,tests/idat.cc#L32,idat bad,crates/heif-core/src/boxes.rs,upstream_idat_zero_size_terminates
+box_dump_limit,tests/box_dump_limit.cc#L89,box dump: verbose boxes are bounded unless full_log is set,crates/heif-capi/src/auxiliary.rs,upstream_bounded_dependency_dump
+overlay_spec_parse,tests/overlay_spec_parse.cc#L170,overlay spec: write() and parse() round trip with automatic field size,crates/heif-core/src/item/overlay.rs,upstream_overlay_automatic_width
+file_layout,tests/file_layout.cc#L40,parse file layout,crates/heif-capi/src/context/upstream.rs,upstream_file_layout
+file_layout,tests/file_layout.cc#L51,"ftyp box parse error is returned, not masked as missing ftyp",crates/heif-capi/src/context/upstream.rs,upstream_ftyp_limit_is_not_missing
+file_layout,tests/file_layout.cc#L71,disabled security limits accept any number of ftyp brands,crates/heif-capi/src/context/upstream.rs,upstream_ftyp_zero_means_unlimited
+file_layout,tests/file_layout.cc#L86,meta box with size 0 (extends to end of file),crates/heif-capi/src/context/upstream.rs,upstream_meta_to_eof
+file_layout,tests/file_layout.cc#L112,mini box with size 0 (extends to end of file),crates/heif-capi/src/context/upstream.rs,upstream_mini_to_eof
+file_layout,tests/file_layout.cc#L133,moov box with size 0 (extends to end of file),crates/heif-capi/src/context/upstream.rs,upstream_moov_to_eof
+image_description_metadata,tests/image_description_metadata.cc#L240,rotate_ccw 90 preserves metadata and components,crates/heif-capi/src/image/components/sensors/upstream.rs,upstream_rotate_description
+image_description_metadata,tests/image_description_metadata.cc#L257,crop preserves metadata and components,crates/heif-capi/src/image/components/sensors/upstream.rs,upstream_crop_description
+image_description_metadata,tests/image_description_metadata.cc#L275,create_clone_image_at_new_size preserves metadata and components,crates/heif-capi/src/image/components/sensors/upstream.rs,upstream_clone_description
+image_description_metadata,tests/image_description_metadata.cc#L410,sequence sample-entry colour metadata is applied to every decoded frame,crates/heif-capi/src/sequence/profile.rs,upstream_sequence_color_per_frame
+read_color_profile_properties,tests/read_color_profile_properties.cc#L41,reading a file does not add color profile properties,crates/heif-capi/src/context/upstream.rs,upstream_profile_read_once
+read_color_profile_properties,tests/read_color_profile_properties.cc#L59,setting an item profile does not add a property,crates/heif-capi/src/context/upstream.rs,upstream_profile_setting_is_not_an_association
+read_color_profile_properties,tests/read_color_profile_properties.cc#L88,encoding writes an explicit color profile property,crates/heif-capi/src/context/upstream.rs,upstream_encode_explicit_profile
+exception_guard,tests/exception_guard.cc#L40,exception_guard passes through the body result unchanged,crates/heif-capi/src/guard_tests.rs,guard_passthrough
+exception_guard,tests/exception_guard.cc#L53,exception_guard converts std::bad_alloc to a memory-allocation error,crates/heif-capi/src/guard_tests.rs,guard_allocation_error
+exception_guard,tests/exception_guard.cc#L63,exception_guard converts std::length_error to a memory-allocation error,crates/heif-capi/src/guard_tests.rs,guard_length_error
+exception_guard,tests/exception_guard.cc#L72,exception_guard converts other std::exceptions to an internal error,crates/heif-capi/src/guard_tests.rs,guard_unexpected_error
+exception_guard,tests/exception_guard.cc#L80,exception_guard converts non-std exceptions to an internal error,crates/heif-capi/src/guard_tests.rs,guard_non_string_payload
+decompression_bomb,tests/decompression_bomb.cc#L185,unreferenced compressed mime item is not decompressed during file open,crates/heif-capi/src/metadata/upstream.rs,upstream_unreferenced_metadata_is_lazy
+decompression_bomb,tests/decompression_bomb.cc#L207,metadata decompression work is cumulative across item reads,crates/heif-capi/src/metadata/upstream.rs,upstream_metadata_work_is_cumulative
+decompression_bomb,tests/decompression_bomb.cc#L238,brotli mime metadata decompression bomb is bounded by security limits,crates/heif-capi/src/metadata/upstream.rs,upstream_metadata_expansion_limited_on_read
+text_internal,tests/text_internal.cc#L36,retained text data remains charged to the memory budget,crates/heif-capi/src/annotations.rs,upstream_retained_text_budget
+mini_box,tests/mini_box.cc#L41,mini,crates/heif-core/src/mini/upstream.rs,mini_file
+mini_box,tests/mini_box.cc#L125,mini write round-trip from scratch,crates/heif-core/src/mini/upstream.rs,mini_write
+mini_box,tests/mini_box.cc#L189,mini write round-trip with alpha and ICC from scratch,crates/heif-core/src/mini/upstream.rs,mini_alpha_icc
+mini_box,tests/mini_box.cc#L261,mini write round-trip with exif and xmp from scratch,crates/heif-core/src/mini/upstream.rs,mini_exif_xmp
+mini_box,tests/mini_box.cc#L334,mini write round-trip small dimensions,crates/heif-core/src/mini/upstream.rs,mini_small_orientation
+mini_box,tests/mini_box.cc#L384,check mini+alpha version,crates/heif-core/src/mini/upstream.rs,mini_upstream_alpha
+mini_box,tests/mini_box.cc#L436,check mini+exif+xmp version,crates/heif-core/src/mini/upstream.rs,mini_upstream_metadata
+mini_box,tests/mini_box.cc#L488,check heif mini,crates/heif-core/src/mini/upstream.rs,mini_upstream_heic
+mini_box,tests/mini_box.cc#L569,Box_mini::compute_orientation_from_properties — single boxes,crates/heif-core/src/mini/upstream.rs,mini_single_transform
+mini_box,tests/mini_box.cc#L591,Box_mini::compute_orientation_from_properties — irot followed by imir,crates/heif-core/src/mini/upstream.rs,mini_rotate_then_mirror
+mini_box,tests/mini_box.cc#L620,Box_mini::compute_orientation_from_properties — imir followed by irot,crates/heif-core/src/mini/upstream.rs,mini_mirror_then_rotate
+mini_box,tests/mini_box.cc#L653,Box_mini::compute_orientation_from_properties — mixed with non-transform properties,crates/heif-core/src/mini/upstream.rs,mini_unrelated_properties
+omaf_boxes,tests/omaf_boxes.cc#L35,prfr,crates/heif-core/src/item/annotations.rs,upstream_omaf_cubemap

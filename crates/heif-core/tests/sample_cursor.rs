@@ -129,3 +129,45 @@ fn physical_iteration_checks_reordered_timing_before_emitting() {
     assert!(movie.samples(0).is_err());
     assert!(movie.decode_packets(0).is_err());
 }
+
+#[test]
+fn compact_and_wide_order_preserve_interval_edges_and_packet_order() {
+    use heif_core::{SequenceConfig, SequencePlays, SequenceWriter};
+    // The second packet moves 127 or 128 slots forward in presentation
+    // order. Both clocks also cross the 64-bit bitmap word boundary.
+    for (n, variable) in [(129, false), (130, false), (129, true)] {
+        let mut writer =
+            SequenceWriter::with_optional_color(16, 16, 1000, SequencePlays::Finite(1), None)
+                .unwrap();
+        let duration = |i: usize| 30 + u32::from(variable && i % 2 == 1);
+        let order: Vec<_> = [0, n - 1].into_iter().chain(1..n - 1).collect();
+        for &i in &order {
+            writer
+                .push_sample_at(&[i as u8], duration(i), i == 0, i)
+                .unwrap();
+        }
+        let data = writer
+            .finish(SequenceConfig::Avif(&[0x81, 0, 12, 0]), None)
+            .unwrap();
+        let movie = SequenceMovie::parse(&data).unwrap();
+        let packets: Vec<_> = movie.decode_packets(0).unwrap().collect();
+        let full = movie.samples(0).unwrap();
+        let track = movie.visual_track(0).unwrap();
+        assert_eq!(packets.len(), n);
+        assert_eq!(full.len(), n);
+        let mut tick = 0u64;
+        for rank in 0..n {
+            let physical = order.iter().position(|&i| i == rank).unwrap();
+            let delta = duration(rank);
+            assert_eq!(packets[physical].0, [rank as u8]);
+            assert_eq!(packets[physical].1, full[physical].decode_duration);
+            assert_eq!((full[physical].pts, full[physical].duration), (tick, delta));
+            assert_eq!(track.sample_in_output_order(rank), Some(physical));
+            assert_eq!(track.output_index(physical), Some(rank));
+            assert_eq!(track.sample_at_pts(tick), Some(physical));
+            tick += u64::from(delta);
+            assert_eq!(track.sample_at_pts(tick - 1), Some(physical));
+        }
+        assert_eq!(track.sample_at_pts(tick), None);
+    }
+}

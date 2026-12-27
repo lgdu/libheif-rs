@@ -1,0 +1,20 @@
+entry,source,implementation,verification,scope,evidence
+BUILD_DOCUMENTATION,CMakeLists.txt#L621,部分实现,局部验证,Doxygen 1.9.8 实测可以从上游公开头文件生成 HTML。未逐页比较排版。,cmake/ProviderOptions.cmake
+BUILD_FRAMEWORK,CMakeLists.txt#L32,部分实现,局部验证,macOS 15 ARM64 在安装后分别链接 Framework 与 dylib，C 客户端核对版本号、后端和插件路径。未验证 iOS、签名分发和独立安装的第三方插件。,CMakeLists.txt cmake/Info.plist.in .github/workflows/p15-native.yml
+ENABLE_COVERAGE,CMakeLists.txt#L646,部分实现,局部验证,启用 Rust LLVM 覆盖率插桩与原生 C/C++ 覆盖率参数。输出格式与原版 LCOV 目标不同。,cmake/ProviderOptions.cmake
+ENABLE_MULTITHREADING_SUPPORT,CMakeLists.txt#L599,部分实现,局部验证,关闭时 C 接口限制上下文线程数和静图解码线程，不覆盖外部插件自行创建的线程。,crates/heif-capi/src/context.rs cmake/ProviderOptions.cmake
+ENABLE_PARALLEL_TILE_DECODING,CMakeLists.txt#L600,部分实现,局部验证,关闭后将 C 接口的 Grid 线程预算设为零。该开关不控制 Rust 原生 API 和编解码器内部线程。,crates/heif-capi/src/context.rs cmake/ProviderOptions.cmake
+FUZZING_COMPILE_OPTIONS,CMakeLists.txt#L677,未实现,差异复现,原版 C++ 专用目标没有接入 Rust 构建。主开关开启时显式报错，附属工具链参数不生效。,CMakeLists.txt docs/p142-options.csv
+FUZZING_CXX_COMPILER,CMakeLists.txt#L676,未实现,差异复现,原版 C++ 专用目标没有接入 Rust 构建。主开关开启时显式报错，附属工具链参数不生效。,CMakeLists.txt docs/p142-options.csv
+FUZZING_C_COMPILER,CMakeLists.txt#L675,未实现,差异复现,原版 C++ 专用目标没有接入 Rust 构建。主开关开启时显式报错，附属工具链参数不生效。,CMakeLists.txt docs/p142-options.csv
+FUZZING_LINKER_OPTIONS,CMakeLists.txt#L678,未实现,差异复现,原版 C++ 专用目标没有接入 Rust 构建。主开关开启时显式报错，附属工具链参数不生效。,CMakeLists.txt docs/p142-options.csv
+LIBHEIF_PLUGIN_PATH,libheif/plugins_windows.cc#L29,部分实现,局部验证,Windows 2025 UCRT64 C 客户端验证分号、盘符、路径内空格、连续分隔符及尾分隔符。未验证所有模块的装载与卸载。,crates/heif-capi/src/plugins.rs .github/workflows/p15-native.yml benchmarks/c-api/p156_provider.c
+WITH_AOM_ENCODER,CMakeLists.txt#L237,部分实现,局部验证,实测 C 端四种内建后端的全开、全关和四组单项关闭。能力查询与枚举同步变化。Rust 原生依赖仍参与链接，未移除底层库。,docs/p15/providers.csv benchmarks/c-api/p156_provider.py crates/heif-capi/build.rs
+WITH_DAV1D,CMakeLists.txt#L229,部分实现,局部验证,实测 C 端四种内建后端的全开、全关和四组单项关闭。能力查询与枚举同步变化。Rust 原生依赖仍参与链接，未移除底层库。,docs/p15/providers.csv benchmarks/c-api/p156_provider.py crates/heif-capi/build.rs
+WITH_FUZZERS,CMakeLists.txt#L674,未实现,差异复现,原版 C++ 专用目标没有接入 Rust 构建。主开关开启时显式报错，附属工具链参数不生效。,CMakeLists.txt docs/p142-options.csv
+WITH_GDK_PIXBUF,CMakeLists.txt#L591,部分实现,局部验证,2.42.12 加载与 Rust 链接的原版模块，同一模块切换两套库。三份裁剪和奇数尺寸静图的每行可见字节相同。,CMakeLists.txt benchmarks/c-api/p156_pixbuf.c docs/p15/pixbuf.csv
+WITH_LIBDE265,CMakeLists.txt#L136,部分实现,局部验证,实测 C 端四种内建后端的全开、全关和四组单项关闭。能力查询与枚举同步变化。Rust 原生依赖仍参与链接，未移除底层库。,docs/p15/providers.csv benchmarks/c-api/p156_provider.py crates/heif-capi/build.rs
+WITH_LIBSHARPYUV,CMakeLists.txt#L468,部分实现,局部验证,经 pkg-config 发现 1.5.0，核对动态依赖和 8 位 RGB 转换。未覆盖全部色彩矩阵。,cmake/ProviderOptions.cmake crates/heif-capi/src/encode/pixels/sharp.rs
+WITH_LIBSHARPYUV_INTERNAL,CMakeLists.txt#L469,部分实现,局部验证,指定已有 libsharpyuv.a 编译，验证运行时无该动态依赖。未在源树内构建 libwebp。,cmake/ProviderOptions.cmake
+WITH_REDUCED_VISIBILITY,CMakeLists.txt#L596,部分实现,局部验证,控制原生模块和工具的 C、C++ 可见性。关闭时仍仅导出 Rust 公共 ABI，内部 C++ 符号不在库内。,cmake/ProviderOptions.cmake
+WITH_X265,CMakeLists.txt#L143,部分实现,局部验证,实测 C 端四种内建后端的全开、全关和四组单项关闭。能力查询与枚举同步变化。Rust 原生依赖仍参与链接，未移除底层库。,docs/p15/providers.csv benchmarks/c-api/p156_provider.py crates/heif-capi/build.rs

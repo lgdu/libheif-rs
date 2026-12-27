@@ -44,7 +44,7 @@ impl Grid {
         if &kind == b"unci" {
             let (cols, rows) = index
                 .resolve(id)
-                .and_then(|i| i.coded_view().uncompressed_tiling())
+                .and_then(|i| i.uncompressed_raster().uncompressed_tiling())
                 .map_err(Failure::from)?;
             layout.num_columns = cols;
             layout.num_rows = rows;

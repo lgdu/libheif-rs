@@ -520,7 +520,8 @@ impl<'a> SequenceMovie<'a> {
 
 impl Flat<'_, '_> {
     // Validate the same positive display deltas as composition::resolve.
-    // Only a signed timestamp per sample is live during this check. Hidden
+    // Use a single bit per packet on a regular clock. For variable-rate
+    // input, keep only a temporary signed timestamp per packet. Hidden
     // pictures and out-of-order chunk offsets require the general path.
     fn check_composition(
         mut self,
@@ -534,34 +535,91 @@ impl Flat<'_, '_> {
         if runs > self.count || r.0.len() != runs * 8 {
             return Err(Error::Invalid("composition table size"));
         }
-        let mut pts = Vec::new();
-        pts.try_reserve_exact(self.count)
-            .map_err(|_| Error::Limit)?;
-        for _ in 0..runs {
-            let n = r.uint(4)?;
-            let raw = r.uint(4)? as u32;
-            if n == 0 || n > self.remaining {
-                return Err(Error::Invalid("composition run"));
-            }
-            let offset = if version == 0 {
+        let offset = |raw: u32| {
+            if version == 0 {
                 i64::from(raw)
             } else {
                 i64::from(raw as i32)
-            };
-            if offset == i64::from(i32::MIN) {
+            }
+        };
+        // If stts has one run and all offsets agree modulo its delta,
+        // the display period is regular iff every rank occurs once.
+        // Validate run lengths before multiplication, then walk the packet
+        // extents as usual, even when no sorting is needed.
+        let mut regular = None;
+        if self.times.0.len() == 8 {
+            let mut time = Reader(self.times.0);
+            let count = time.uint(4)?;
+            let delta = time.uint(4)? as i64;
+            if count == self.count && delta != 0 && count as u64 * delta as u64 == duration {
+                let mut times = Reader(r.0);
+                let mut start = 0;
+                let mut origin = i64::MAX;
+                let mut aligned = true;
+                for _ in 0..runs {
+                    let n = times.uint(4)?;
+                    let value = offset(times.uint(4)? as u32);
+                    if n == 0 || n > count - start {
+                        return Err(Error::Invalid("composition run"));
+                    }
+                    if value == i64::from(i32::MIN) {
+                        return Ok(false);
+                    }
+                    if start != 0 && (value - origin) % delta != 0 {
+                        aligned = false;
+                        break;
+                    }
+                    origin = origin.min(start as i64 * delta + value);
+                    start += n;
+                }
+                if aligned && start == count {
+                    regular = Some((origin, delta));
+                }
+            }
+        }
+        let mut pts = Vec::new();
+        let mut seen = Vec::new();
+        if regular.is_some() {
+            let words = self.count.div_ceil(64);
+            seen.try_reserve_exact(words).map_err(|_| Error::Limit)?;
+            seen.resize(words, 0u64);
+        } else {
+            pts.try_reserve_exact(self.count)
+                .map_err(|_| Error::Limit)?;
+        }
+        for _ in 0..runs {
+            let n = r.uint(4)?;
+            let value = offset(r.uint(4)? as u32);
+            if n == 0 || n > self.remaining {
+                return Err(Error::Invalid("composition run"));
+            }
+            if value == i64::from(i32::MIN) {
                 return Ok(false);
             }
             for _ in 0..n {
-                let s = self.step(Some(media))?;
+                let stamp = self.dts as i64 + value;
+                self.next_extent(Some(media))?;
                 if self.unordered {
                     return Ok(false);
                 }
-                pts.push(s.dts as i64 + offset);
+                if let Some((origin, delta)) = regular {
+                    let rank = ((stamp - origin) / delta) as usize;
+                    let mask = 1u64 << (rank % 64);
+                    if rank >= self.count || seen[rank / 64] & mask != 0 {
+                        return Err(Error::Invalid("duplicate or out-of-range composition time"));
+                    }
+                    seen[rank / 64] |= mask;
+                } else {
+                    pts.push(stamp);
+                }
             }
         }
         self.finish()?;
         if self.remaining != 0 || self.dts != duration {
             return Err(Error::Invalid("composition count or duration"));
+        }
+        if regular.is_some() {
+            return Ok(true);
         }
         pts.sort_unstable();
         let end = pts[0] + duration as i64;

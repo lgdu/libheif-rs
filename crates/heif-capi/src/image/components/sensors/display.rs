@@ -102,6 +102,19 @@ impl Image {
             camera.transform(t);
         }
         let sensor = &mut self.components.sensor;
+        // Preserve capture-space metadata as a unit when calibration
+        // cannot be resampled (e.g. sub-resolution NUC). It stays readable
+        // but may not be serialized as corrected display coordinates.
+        if !t.is_identity()
+            && (sensor.nuc.iter().any(|n| (n.w, n.h) != t.source_size())
+                || (!sensor.polar.is_empty() && {
+                    let (x, y) = t.display(0, 0);
+                    t.swaps_axes() || t.display(1, 1) != (x + 1, y + 1)
+                }))
+        {
+            sensor.incompatible = true;
+            return;
+        }
         if sensor.transform(t).is_err() {
             *sensor = Sensor::stale();
         }

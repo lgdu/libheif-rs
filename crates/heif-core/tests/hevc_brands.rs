@@ -134,3 +134,12 @@ fn sequence_brands_follow_hvcc() {
         }
     }
 }
+
+#[test]
+fn keep_structural_brand_across_image_transforms() {
+    use heif_core::{GridTransform::*, mux_image_with_transforms};
+    let file =
+        mux_image_with_transforms(&tile(9, 0b111110001), None, false, &[Mirror(1), Rotate(2)])
+            .unwrap();
+    check_image(&file, b"mif1", false);
+}

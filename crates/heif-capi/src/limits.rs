@@ -383,7 +383,8 @@ impl Budget {
     }
 
     #[cfg(test)]
-    pub(crate) fn test_update(&self, modify: impl FnOnce(&mut Limits)) {
+    /// SAFETY: no concurrent access or live references to the C limits table.
+    pub(crate) unsafe fn test_update(&self, modify: impl FnOnce(&mut Limits)) {
         // SAFETY: tests mutate a newly constructed, thread-local context.
         unsafe { modify(&mut *self.limits.get()) }
     }
@@ -408,6 +409,18 @@ impl Budget {
             return Err(EXCEEDED);
         }
         Ok(())
+    }
+
+    pub(super) fn reserve_raster(
+        self: &Arc<Self>,
+        (w, h): (u32, u32),
+        mask_bits: Option<u8>,
+        alpha: bool,
+    ) -> Result<Reservation, Error> {
+        let limits = self.snapshot();
+        let channels = if mask_bits.is_some() { 0 } else { 3 };
+        let size = limits.planar(w, h, channels, i32::from(mask_bits.unwrap_or(16)), alpha)?;
+        self.reserve(0, size, limits.max_total_memory)
     }
 
     pub(super) fn reserve_rgb_scratch(

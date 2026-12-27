@@ -45,7 +45,8 @@ case "$1" in
     HEIF_SEPARATE_ROUNDING=1 bash benchmarks/libheif/build.sh
     ;;
   clients)
-    cargo test --locked -p heif-capi | tee "$work/capi.txt"
+    export LIBHEIF_TESTS="$src/tests"
+    cargo test --locked -p heif-capi --features header-compression --lib -- --include-ignored | tee "$work/capi.txt"
     [[ $(grep -Ec '^test (layout::.*|.*::(c_layout|public_parameter_layout)) \.\.\. ok$' "$work/capi.txt") -ge 12 ]]
     grep -F '0 failed; 0 ignored;' "$work/capi.txt"
     bash benchmarks/c-api/check.sh

@@ -439,7 +439,7 @@ pub(crate) fn decode_data(
     let id = h.info.id;
     let index = ImageIndex::parse(data).map_err(Failure::from)?;
     let item = index.resolve(id).map_err(Failure::from)?;
-    let coded = item.coded_view();
+    let coded = item.uncompressed_raster();
     let props = index.associated_properties(id).map_err(Failure::from)?;
     let mut tile_capture = None;
     let raw = if let Some((x, y)) = xy {

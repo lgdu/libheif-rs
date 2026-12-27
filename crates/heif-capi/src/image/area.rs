@@ -138,6 +138,33 @@ impl Image {
             }
             channels.push(out);
         }
+        // SAFETY: caller keeps the limits live for both plane families.
+        let mut out = unsafe { self.clone_at_size((w, h), channels, chroma, remaining, limits) }?;
+        if !crop {
+            out.warnings.clear();
+        }
+        let rect = heif_core::GridTransform::Crop {
+            left: x,
+            top: y,
+            width: w,
+            height: h,
+        };
+        let t = heif_core::uncompressed::RasterTransform::new((self.width, self.height), &[rect]);
+        out.copy_component_area(self, (x, y), t.ok())?;
+        Ok(out)
+    }
+
+    /// Clone the complete description, keeping independently allocated
+    /// components separate even when they represent the same channel.
+    /// SAFETY: limits is null or points to a live versioned table.
+    pub(super) unsafe fn clone_at_size(
+        &self,
+        (w, h): (u32, u32),
+        channels: Vec<Channel>,
+        chroma: i32,
+        mut remaining: usize,
+        limits: *const Limits,
+    ) -> Result<Self, Error> {
         let mut out = Self {
             camera: None,
             components: Default::default(),
@@ -149,21 +176,10 @@ impl Image {
             colorspace: self.colorspace,
             chroma_location: self.chroma_location,
             profiles: self.profiles.clone(),
-            warnings: if crop {
-                self.warnings.clone()
-            } else {
-                Vec::new()
-            },
+            warnings: self.warnings.clone(),
             premultiplied: self.premultiplied,
             _reservation: None,
         };
-        let rect = heif_core::GridTransform::Crop {
-            left: x,
-            top: y,
-            width: w,
-            height: h,
-        };
-        let t = heif_core::uncompressed::RasterTransform::new((self.width, self.height), &[rect]);
         // Independently allocated components use power-of-two sample slots.
         // Keep IDs stable even when planes and Bayer references were interleaved.
         for extra in &self.components.extra {
@@ -185,13 +201,48 @@ impl Image {
             dst.id = extra.id;
             dst.uri = extra.uri.clone();
             dst._reservation = reservation;
+        }
+        out.components.content = self.components.content.clone();
+        out.components.pattern = self.components.pattern.clone();
+        out.copy_capture(self, true);
+        Ok(out)
+    }
+
+    pub(super) fn copy_component_area(
+        &mut self,
+        source: &Image,
+        (x, y): (u32, u32),
+        transform: Option<heif_core::uncompressed::RasterTransform>,
+    ) -> Result<(), Error> {
+        let (w, h) = (self.width, self.height);
+        for (extra, dst) in source
+            .components
+            .extra
+            .iter()
+            .zip(&mut self.components.extra)
+        {
             if extra.stride > 0 {
-                let n = w.min(self.width - x) as usize * step;
+                let step = (extra.info.bits as usize).div_ceil(8).next_power_of_two();
+                if let Some(t) = transform
+                    .filter(|t| t.swaps_axes() || t.original(0, 0) != (i64::from(x), i64::from(y)))
+                {
+                    for v in 0..h {
+                        for u in 0..w {
+                            let (sx, sy) = t.original(u, v);
+                            let at = sy as usize * extra.stride + sx as usize * step;
+                            let out = v as usize * dst.stride + u as usize * step;
+                            dst.bytes_mut()[out..out + step]
+                                .copy_from_slice(&extra.bytes()[at..at + step]);
+                        }
+                    }
+                    continue;
+                }
+                let n = w.min(source.width - x) as usize * step;
                 let stride = dst.stride;
                 for (dy, row) in dst
                     .bytes_mut()
                     .chunks_exact_mut(stride)
-                    .take(h.min(self.height - y) as usize)
+                    .take(h.min(source.height - y) as usize)
                     .enumerate()
                 {
                     let at = (y as usize + dy) * extra.stride + x as usize * step;
@@ -199,19 +250,19 @@ impl Image {
                 }
             }
         }
-        out.components.content = self.components.content.clone();
-        if let Some(p) = &self.components.pattern {
-            let (w, h, sites) = t
-                .map_err(Failure::from)?
+        if let Some(p) = &source.components.pattern {
+            let (w, h, sites) = transform
+                .ok_or(INVALID)?
                 .pattern(p.w, p.h, &p.sites)
                 .map_err(Failure::from)?;
-            out.components.pattern = Some(super::components::Pattern { w, h, sites });
+            self.components.pattern = Some(super::components::Pattern { w, h, sites });
         }
-        out.copy_capture(self, t.is_ok());
-        if let Ok(t) = t {
-            out.transform_capture(t);
+        if let Some(t) = transform {
+            self.transform_capture(t);
+        } else {
+            self.invalidate_capture();
         }
-        Ok(out)
+        Ok(())
     }
 }
 

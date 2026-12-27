@@ -358,7 +358,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
         };
         // Storage layout describes the ispe raster. A clean aperture or
         // orientation changes only its presentation, not the uncC packet.
-        let (components, sampling) = item.coded_view().uncompressed_channels()?;
+        let (components, sampling) = item.uncompressed_raster().uncompressed_channels()?;
         let mut info = Info::unfinished_grid(id, size, primary);
         if !raw_grid && item.has_transform {
             (info.width, info.height) = index.region_transform(id, size)?.display_size();

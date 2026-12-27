@@ -12,6 +12,23 @@ impl Profile {
         image: *b"mif1",
         miaf: false,
     };
+    // Legacy still muxer inputs can omit both the general profile and
+    // level. Keep their original chroma/depth-based brands. Only use
+    // this fallback for unlabelled stills, never a declared profile.
+    pub(crate) fn for_image(hvcc: &[u8]) -> Self {
+        if let Some(h) = hvcc.first_chunk::<19>().filter(|h| h[1] == 0 && h[12] == 0) {
+            return Self {
+                image: if (h[16] & 3, h[17] & 7) == (1, 0) {
+                    *b"heic"
+                } else {
+                    *b"heix"
+                },
+                miaf: h[17] & 7 <= 2,
+            };
+        }
+        Self::read(hvcc)
+    }
+
     pub(crate) fn read(hvcc: &[u8]) -> Self {
         let Some(header) = hvcc.first_chunk::<12>() else {
             return Self::STRUCTURAL;

@@ -226,7 +226,15 @@ impl Track {
         f(&self.shared.movie().tracks[self.slot])
     }
     fn position(&self, emitted: u32, count: usize, once: bool) -> Result<usize, Error> {
-        let passes = self.read(|e| e.passes.unwrap_or(1));
+        self.position_with_passes(emitted, count, once, self.read(|e| e.passes.unwrap_or(1)))
+    }
+    fn position_with_passes(
+        &self,
+        emitted: u32,
+        count: usize,
+        once: bool,
+        passes: u32,
+    ) -> Result<usize, Error> {
         if count == 0
             || emitted >= self.cap
             || emitted as usize / count >= (if once { passes.min(1) } else { passes }) as usize
@@ -509,10 +517,18 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
         *out = ptr::null_mut();
         // Never silently return a packet stripped of invalid side data.
         // This error is repeatable and does not advance either cursor.
-        if t.read(|e| e.invalid_aux) {
+        let (invalid, cursor, id, passes, side) = t.read(|e| {
+            (
+                e.invalid_aux,
+                e.cursor.clone(),
+                e.id,
+                e.passes.unwrap_or(1),
+                !e.samples.is_empty(),
+            )
+        });
+        if invalid {
             return Err(Failure::Invalid.into());
         }
-        let cursor = t.read(|e| e.cursor.clone());
         // A plugin may re-enter via a second handle. Avoid waiting on a
         // read that cannot complete until the callback returns.
         let mut locked = cursor
@@ -532,16 +548,14 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             // dropped before data. Only owned packet copies reach callers.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
             let movie = SequenceMovie::parse_for_libheif(bytes).map_err(Failure::from)?;
-            let samples = movie
-                .decode_packets(t.read(|e| e.id))
-                .map_err(Failure::from)?;
+            let samples = movie.decode_packets(id).map_err(Failure::from)?;
             Ok((samples.len(), samples))
         };
         if t.raw.is_none() {
             t.raw = Some(open(t)?);
         }
         let count = t.raw.as_ref().ok_or(END)?.0;
-        let i = t.position(*emitted, count, false)?;
+        let i = t.position_with_passes(*emitted, count, false, passes)?;
         if t.raw.as_ref().is_some_and(|(_, it)| count - it.len() > i) {
             t.raw = None;
             t.raw = Some(open(t)?);
@@ -563,7 +577,11 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
             return Err(crate::ALLOCATION);
         }
         bytes.extend_from_slice(packet);
-        let extra = t.read(|e| ImageExtra::from_sample(delta, e.samples.get(i)));
+        let extra = if side {
+            t.read(|e| ImageExtra::from_sample(delta, e.samples.get(i)))
+        } else {
+            ImageExtra::from_sample(delta, None)
+        };
         *out = owned(Sample { bytes, extra });
         *emitted += 1;
         Ok(())

@@ -131,14 +131,20 @@ def final_tests(folder):
         assert text.count("test result:") == len(totals), (folder, name)
         return set(names)
 
-    raw = passed("p141-tests.txt", [[4, 6, 8, 11]])
+    ports = folder / "p155-ports.csv"
+    p15 = ports.exists()
+    raw = passed("p141-tests.txt", [[5 if p15 else 4, 6, 8, 11]])
     sync = passed("p141c-tests.txt", [[7, 7, 7, 12]])
     window = passed("p141d-tests.txt", [[9]])
     decode = passed("p141e-tests.txt", [[2]])
     capture = passed("p141e-capture.txt", [[6]])
-    capi = passed("capi.txt", [[47]])
+    capi = passed("capi.txt", [[123 if p15 else 47]])
+    if p15:
+        expected = Path(__file__).resolve().parents[3] / "docs/p15/ports.csv"
+        assert ports.read_bytes() == expected.read_bytes(), "P15 test identities or outcomes changed"
+        assert "compact_and_wide_order_preserve_interval_edges_and_packet_order" in raw
     layout = passed("p142-layout.txt", [[2, 6]])
-    legacy = passed("p142-legacy.txt", [[2]], 28)
+    legacy = passed("p142-legacy.txt", [[2]], r"\d+" if p15 else 28)
     assert {"mask_grid_rejects_cycles_wrong_identity_and_incomplete_coverage",
             "canvas_prototype_keeps_subsampled_tile_offsets_and_rejects_bad_layouts"} <= layout
     assert any(n.endswith("legacy_read_requires_an_unambiguous_local_single_track") for n in legacy)

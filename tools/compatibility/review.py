@@ -428,3 +428,103 @@ def p14(tables):
                 evidence=(r.evidence + " docs/p142-experimental.csv benchmarks/c-api/p142_experimental.py").strip())
     if symbols:
         raise ValueError(f"Unmapped extension declarations {symbols}")
+
+
+def p15(tables):
+    """Keep upstream program passes independent of the Rust test-port count."""
+    def keyed(name, n):
+        with (BASE / "p15" / f"{name}.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        keys = {(row["suite"], row["source"]): row for row in rows}
+        if len(keys) != n or len(rows) != n:
+            raise ValueError(f"Expected {n} distinct {name} results")
+        return keys
+
+    public = keyed("cases", 303)
+    sections = keyed("sections", 60)
+    executed = keyed("ports", 144)
+    with (BASE / "p142-scope.csv").open() as f:
+        private = {(r["suite"], r["source"]): r for r in csv.DictReader(f)}
+    with (BASE / "p142-gaps.csv").open() as f:
+        gaps = {(r["suite"], r["source"]): r["category"] for r in csv.DictReader(f)}
+    if ({k: r["category"] for k, r in public.items() if r["prior"] == "fail"} != gaps
+            or sum(r["mode"] == "modules" for r in public.values()) != 25):
+        raise ValueError("P15 base or conditional programs changed")
+    links = {}
+    for group in ("codec", "pixels", "boxes"):
+        filename = f"p155-{group}.csv"
+        with (BASE / filename).open() as f:
+            for item in csv.DictReader(f):
+                key = item["suite"], item["source"]
+                row = executed.pop(key)
+                if (row["result"] != "pass" or row["path"] != item["test_path"]
+                        or row["test"].split("::")[-1] != item["evidence"].split("::")[-1]
+                        or private[key]["case"] != item["case"]):
+                    raise ValueError(f"Unverified Rust port at {key}")
+                links[key] = f"docs/{filename} docs/p15/ports.csv {row['path']}"
+    if executed or sum(v["port"] != "已移植" and k in links for k, v in private.items()) != 143:
+        raise ValueError("Missing Rust port")
+    targets = {}
+    for i, r in enumerate(tables["test-cases"]):
+        key = r.group, r.origin
+        if key in public:
+            row = public.pop(key)
+            if (row["case"].strip() != r.name.strip() or row["original"] != "pass" or row["rust"] != "pass"
+                    or (row["prior"] == "fail") != (r.verification == "差异复现")):
+                raise ValueError(f"Verify program at {key}")
+            targets.setdefault(r.group, []).append("public")
+            mode = "加载原版插件后" if row["mode"] == "modules" else ""
+            tables["test-cases"][i] = replace(
+                r, verification="已验证" if r.implementation == "已移植" else "原版用例通过",
+                gap=f"P15 {mode}同一测试程序在两端通过。独立 Rust 移植另计。",
+                evidence=(r.evidence + " docs/p15/cases.csv benchmarks/c-api/p15_compare.py").strip())
+        elif key in private:
+            prior = private.pop(key)
+            targets.setdefault(r.group, []).append("private")
+            if key in links:
+                tables["test-cases"][i] = replace(
+                    r, implementation="已移植", verification="已验证",
+                    gap="P15.5 原版内部程序通过，Rust 独立核对对应行为。分支与参数组合另计。",
+                    evidence=(r.evidence + " " + links[key]).strip())
+            elif prior["port"] != "已移植":
+                raise ValueError(f"Unhandled private case {key}")
+    if private or public or len(targets) != 126:
+        raise ValueError("Unexpected test program inventory")
+    for i, r in enumerate(tables["test-targets"]):
+        records = targets.pop(r.name, None)
+        if not records:
+            continue
+        direct = records[0] == "public"
+        if len(set(records)) != 1:
+            raise ValueError(f"Ambiguous test target {r.name}")
+        implementation = r.implementation if direct else "已移植"
+        tables["test-targets"][i] = replace(
+            r, implementation=implementation,
+            verification="已验证" if implementation == "已移植" else "原版用例通过",
+            gap=(f"P15 原版程序直接对照 {len(records)} 例，两端均通过。" if direct else
+                 f"P15 对照 {len(records)} 项独立移植。原测试依赖非公开 C++ 接口。"),
+            evidence=(r.evidence + (" docs/p15/cases.csv" if direct else " docs/p15/ports.csv")).strip())
+    for i, r in enumerate(tables["test-details"]):
+        row = sections.pop((r.group, r.origin), None)
+        if row is None:
+            continue
+        if row["result"] != "pass" or int(row["rust_fail"]) or row["rust_runs"] != row["original_runs"]:
+            raise ValueError(f"Branch not verified at {r.origin}")
+        tables["test-details"][i] = replace(
+            r, verification="已验证" if r.implementation == "已移植" else "原版用例通过",
+            gap=f"P15 两端各执行 {row['rust_runs']} 次，断言均通过。",
+            evidence=(r.evidence + " docs/p15/sections.csv").strip())
+    if sections or targets:
+        raise ValueError("Unmatched targets or branches")
+    with (BASE / "p15/options.csv").open() as f:
+        options = {(o["entry"], o["source"]): o for o in csv.DictReader(f)}
+    if len(options) != 19:
+        raise ValueError("Review P15 options")
+    for i, r in enumerate(tables["config"]):
+        option = options.pop((r.name, r.origin), None)
+        if option:
+            tables["config"][i] = replace(
+                r, implementation=option["implementation"], verification=option["verification"],
+                gap="P15.6 " + option["scope"], evidence=(r.evidence + " docs/p15/options.csv " + option["evidence"]).strip())
+    if options:
+        raise ValueError("Unmatched settings")

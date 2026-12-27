@@ -68,6 +68,20 @@ jobs:
           cargo test --locked -p heif-core --features compression --test capture_display | tee target/c-api/p141e-capture.txt
           cargo test --locked -p heif-core --features compression --test mask_grid --test unci_parameters | tee target/c-api/p142-layout.txt
           cargo test --locked -p heif-core --lib sequence::movie::legacy | tee target/c-api/p142-legacy.txt
+      - name: Verify the independently ported libheif cases
+        run: |
+          set -eo pipefail
+          export LIBHEIF_TESTS="$PWD/target/libheif-bench/libheif-1.23.7/tests"
+          cargo test --locked -p heif-core --features compression --lib -- --include-ignored --skip upstream_unc_tiles | tee target/c-api/p155-core.txt
+          cargo test --locked -p heif-core --test hevc_brands | tee target/c-api/p155-brands.txt
+          cargo test --locked -p heif-heic --features encode --lib hevc::hevc_sps:: | tee target/c-api/p155-heic.txt
+          if ! pkg-config --exists libsharpyuv; then
+            sudo apt-get install -y --no-install-recommends libsharpyuv-dev
+          fi
+          sharp="$(pkg-config --variable=libdir libsharpyuv)"
+          test -f "$sharp/libsharpyuv.so"
+          HEIF_RS_SHARPYUV_DIR="$sharp" cargo test --locked -p heif-capi --lib encode::pixels::operators:: | tee target/c-api/p155-sharp.txt
+          python3 benchmarks/c-api/p155_ports.py target/c-api --output target/c-api/p155-ports.csv
       - name: Compare segmented packets, plugin drain and seeks with flat-file clients
         run: bash benchmarks/c-api/native.sh stream
       - name: Check main images, animation frames and encoding quality
@@ -106,6 +120,8 @@ jobs:
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
             target/c-api/capi.txt
+            target/c-api/p155-*.txt
+            target/c-api/p155-ports.csv
             target/c-api/p141-tests.txt
             target/c-api/p141b-*.csv
             target/c-api/p141c-tests.txt

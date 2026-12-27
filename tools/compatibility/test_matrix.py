@@ -24,7 +24,21 @@ class MatrixTests(unittest.TestCase):
         # ports. C++ Catch2 execution against the ABI is a separate claim.
         cls.ports = cls.tables
         cls.tables = assemble(cls.data)
-        apply_status(cls.tables, HERE / "status.tsv")
+        apply_status(cls.tables, HERE / "status.tsv", latest=False)
+        cls.latest = assemble(cls.data)
+        apply_status(cls.latest, HERE / "status.tsv")
+
+    def test_p15_distinguishes_public_programs_from_private_ports(self):
+        rows = self.latest["test-cases"]
+        direct = [r for r in rows if "docs/p15/cases.csv" in r.evidence]
+        internal = [r for r in rows if "docs/p142-scope.csv" in r.evidence]
+        self.assertEqual((len(direct), len(internal)), (303, 243))
+        self.assertTrue(all(r.verification in {"已验证", "原版用例通过"} for r in direct))
+        self.assertEqual(sum(r.implementation == "已移植" for r in internal), 243)
+        self.assertEqual(sum("docs/p15/ports.csv" in r.evidence for r in internal), 144)
+        self.assertEqual(sum("docs/p15/sections.csv" in r.evidence for r in self.latest["test-details"]), 60)
+        self.assertEqual(sum("docs/p15/options.csv" in r.evidence for r in self.latest["config"]), 19)
+        self.assertEqual(sum(r.verification == "上游停用" for r in rows), 2)
 
     def test_p14_execution_overrides_do_not_change_rust_port_counts(self):
         def panel(name):

@@ -198,7 +198,7 @@ impl Fields<'_> {
                 2 => w & 1 == 0,
                 _ => true,
             };
-            crate::hevc_brand::Profile::read(self.config).ftyp(depth <= 10 && aligned)
+            crate::hevc_brand::Profile::for_image(self.config).ftyp(depth <= 10 && aligned)
         };
         let depths: &[u8] = if chroma == 0 {
             &[0, 0, 0, 0, 1, depth]

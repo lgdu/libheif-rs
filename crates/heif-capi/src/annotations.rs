@@ -458,7 +458,8 @@ fn upstream_retained_text_budget() {
         .unwrap();
     }
     let c = Context::test_open(w.write().unwrap(), 0);
-    c.limits.test_update(|l| l.max_total_memory = 48);
+    // SAFETY: no concurrent users of this private test context.
+    unsafe { c.limits.test_update(|l| l.max_total_memory = 48) };
     let read = |id| {
         let mut text = ptr::null_mut();
         let e = heif_context_get_text_item(Some(&c), id, Some(&mut text));

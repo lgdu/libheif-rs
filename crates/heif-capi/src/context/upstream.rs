@@ -13,7 +13,8 @@ impl Context {
     pub(crate) fn test_open(file: Vec<u8>, max: u64) -> Box<Self> {
         let mut c = Self::test_empty();
         if max != 0 {
-            c.limits.test_update(|l| l.max_total_memory = max);
+            // SAFETY: no concurrent users of this private test context.
+            unsafe { c.limits.test_update(|l| l.max_total_memory = max) };
         }
         c.read(Input::Owned(file))
             .unwrap_or_else(|e| panic!("read {} {}", e.code, e.subcode));
@@ -43,7 +44,8 @@ fn upstream_file_layout() {
 #[ignore = "requires LIBHEIF_TESTS from 1.23.7"]
 fn upstream_ftyp_limit_is_not_missing() {
     let mut c = Context::test_empty();
-    c.limits.test_update(|l| l.max_number_of_file_brands = 1);
+    // SAFETY: no concurrent users of this private test context.
+    unsafe { c.limits.test_update(|l| l.max_number_of_file_brands = 1) };
     let e = c
         .read(Input::Owned(data("uncompressed_comp_ABGR.heif")))
         .unwrap_err();
@@ -53,7 +55,8 @@ fn upstream_ftyp_limit_is_not_missing() {
 #[ignore = "requires LIBHEIF_TESTS from 1.23.7"]
 fn upstream_ftyp_zero_means_unlimited() {
     let mut c = Context::test_empty();
-    c.limits.test_update(|l| l.max_number_of_file_brands = 0);
+    // SAFETY: no concurrent users of this private test context.
+    unsafe { c.limits.test_update(|l| l.max_number_of_file_brands = 0) };
     assert!(
         c.read(Input::Owned(data("uncompressed_comp_ABGR.heif")))
             .is_ok()
@@ -115,7 +118,8 @@ fn upstream_oversized_clap() {
             (err.code, err.subcode)
         };
         assert_eq!(tiling(), (6, 1000), "{name}");
-        c.limits.test_update(|l| l.max_image_size_pixels = 0);
+        // SAFETY: no concurrent users of this private test context.
+        unsafe { c.limits.test_update(|l| l.max_image_size_pixels = 0) };
         assert_eq!(tiling(), (2, 120), "{name}");
         let [mut a, mut b, mut d, mut e] = [-1; 4];
         // SAFETY: four output slots are distinct, caller owns both context and handle.
@@ -166,9 +170,13 @@ fn rgb_image() -> crate::image::Image {
 
 #[test]
 fn upstream_profile_setting_is_not_an_association() {
-    let raw = Layout::rgb(8, false).blank(8, 8).unwrap().encode().unwrap();
-    let id = ImageIndex::parse(&raw).unwrap().primary_id();
     let mut image = rgb_image();
+    // Only an explicit write associates the image profile with an item.
+    let raw = unci::convert(&image)
+        .unwrap_or_else(|e| panic!("convert {}", e.code))
+        .encode()
+        .unwrap();
+    let id = ImageIndex::parse(&raw).unwrap().primary_id();
     image.profiles.nclx = Some(heif_core::Nclx {
         primaries: 1,
         transfer: 13,
