@@ -73,7 +73,7 @@ P13.6,encoding,heif_encoder_get_parameter_string,libheif/api/libheif/heif_encodi
 P13.6,encoding,heif_encoder_set_parameter,libheif/api/libheif/heif_encoding.h#L246,libheif/api/libheif/heif_encoding.cc#L470,crates/heif-capi/src/encoder/settings.rs#L280,3,3,已实现,已验证,核对 lossless 文本切换、AOM 速度及线程、x265 预设和线程选项。
 P13.6,encoding,heif_encoder_get_parameter,libheif/api/libheif/heif_encoding.h#L253,libheif/api/libheif/heif_encoding.cc#L500,crates/heif-capi/src/encoder/settings.rs#L345,3,3,已实现,已验证,核对类型化布尔设置后由通用接口改写和读取的文本表示。
 P13.6,encoding,heif_context_encode_image,libheif/api/libheif/heif_encoding.h#L355,libheif/api/libheif/heif_encoding.cc#L677,crates/heif-capi/src/encode.rs#L230,3,3,已实现,已验证,互读 RGB、单色及透明图，验证两种编码格式、内外置 AOM、ICC 和 NCLX 同写及选项释放。
-P13.6,encoding,heif_context_add_overlay_image,libheif/api/libheif/heif_encoding.h#L364,libheif/api/libheif/heif_encoding.cc#L737,crates/heif-capi/src/encode/derived.rs#L533,3,3,已实现,已验证,互读两个带负偏移的图层、背景色和 80×64 画布，比较叠加图 RGBA 摘要。
+P13.6,encoding,heif_context_add_overlay_image,libheif/api/libheif/heif_encoding.h#L364,libheif/api/libheif/heif_encoding.cc#L737,crates/heif-capi/src/encode/derived.rs#L595,3,3,已实现,已验证,互读两个带负偏移的图层、背景色和 80×64 画布，比较叠加图 RGBA 摘要。
 P13.6,encoding,heif_context_set_primary_image,libheif/api/libheif/heif_encoding.h#L374,libheif/api/libheif/heif_encoding.cc#L790,crates/heif-capi/src/encode.rs#L378,3,3,已实现,已验证,先选叠加图再选独立透明图，写出重读后核对主图 ID、显示尺寸和 Alpha。
 P13.6,encoding,heif_context_set_major_brand,libheif/api/libheif/heif_encoding.h#L381,libheif/api/libheif/heif_encoding.cc#L799,crates/heif-capi/src/container.rs#L140,3,3,已实现,已验证,指定 mif1 并核对写出后主品牌，覆盖 HEIC、AVIF 及外置 AOM。
 P13.6,encoding,heif_context_add_compatible_brand,libheif/api/libheif/heif_encoding.h#L386,libheif/api/libheif/heif_encoding.cc#L808,crates/heif-capi/src/container.rs#L147,3,3,已实现,已验证,重复添加 geo1 并检查最终兼容品牌列表。
@@ -83,8 +83,8 @@ P13.8,entity_groups,heif_context_get_entity_groups,libheif/api/libheif/heif_enti
 P13.8,entity_groups,heif_entity_groups_release,libheif/api/libheif/heif_entity_groups.h#L214,libheif/api/libheif/heif_entity_groups.cc#L93,crates/heif-capi/src/auxiliary.rs#L152,4,4,已实现,已验证,释放类型及成员过滤后的数组，覆盖零匹配时的非空返回值。
 P13.7,image,heif_image_get_width,libheif/api/libheif/heif_image.h#L164,libheif/api/libheif/heif_image.cc#L57,crates/heif-capi/src/image.rs#L375,9,9,已实现,已验证,核对奇数宽度、色度子采样、裁剪、缩放、扩展和交错解码后的通道宽度。
 P13.7,image,heif_image_get_height,libheif/api/libheif/heif_image.h#L174,libheif/api/libheif/heif_image.cc#L63,crates/heif-capi/src/image.rs#L378,9,9,已实现,已验证,核对奇数高度、色度子采样、裁剪、缩放、扩展和交错解码后的通道高度。
-P13.7,image,heif_image_crop,libheif/api/libheif/heif_image.h#L222,libheif/api/libheif/heif_image.cc#L81,crates/heif-capi/src/image/area.rs#L270,1,1,已实现,已验证,对 8、10、12 位 4:2:0 加 Alpha 的四个平面执行非对称裁剪，比较可见行和警告。
-P13.7,image,heif_image_extract_area,libheif/api/libheif/heif_image.h#L226,libheif/api/libheif/heif_image.cc#L111,crates/heif-capi/src/image/area.rs#L303,1,1,已实现,已验证,提取 33×25 子区域，释放源图后验证四平面数据和像素宽高比。
+P13.7,image,heif_image_crop,libheif/api/libheif/heif_image.h#L222,libheif/api/libheif/heif_image.cc#L81,crates/heif-capi/src/image/area.rs#L292,1,1,已实现,已验证,对 8、10、12 位 4:2:0 加 Alpha 的四个平面执行非对称裁剪，比较可见行和警告。
+P13.7,image,heif_image_extract_area,libheif/api/libheif/heif_image.h#L226,libheif/api/libheif/heif_image.cc#L111,crates/heif-capi/src/image/area.rs#L325,1,1,已实现,已验证,提取 33×25 子区域，释放源图后验证四平面数据和像素宽高比。
 P13.7,image,heif_image_get_bits_per_pixel,libheif/api/libheif/heif_image.h#L238,libheif/api/libheif/heif_image.cc#L130,crates/heif-capi/src/image.rs#L383,9,9,已实现,已验证,比较 8 位、宽字和交错 RGBA 平面的存储位数。
 P13.7,image,heif_image_get_bits_per_pixel_range,libheif/api/libheif/heif_image.h#L247,libheif/api/libheif/heif_image.cc#L139,crates/heif-capi/src/image.rs#L388,9,9,已实现,已验证,核对有效位深 8、10、12 与容器位宽的区别。
 P13.7,image,heif_image_has_channel,libheif/api/libheif/heif_image.h#L250,libheif/api/libheif/heif_image.cc#L148,crates/heif-capi/src/image.rs#L351,9,9,已实现,已验证,逐一查询裁剪、提取、缩放和扩展输出上的有效通道。
@@ -140,11 +140,11 @@ P13.7,items,heif_context_add_precompressed_mime_item,libheif/api/libheif/heif_it
 P13.7,items,heif_context_add_uri_item,libheif/api/libheif/heif_items.h#L319,libheif/api/libheif/heif_items.cc#L409,crates/heif-capi/src/encode/author.rs#L434,3,3,已实现,已验证,添加 URI 标识和含零字节的数据，重新打开后附加单目标与多目标引用。
 P13.8,library,heif_init,libheif/api/libheif/heif_library.h#L133,libheif/init.cc#L108,crates/heif-capi/src/lib.rs#L163,6,6,已实现,已验证,测试嵌套初始化与配对释放后的插件及解码器可用性。
 P13.8,library,heif_deinit,libheif/api/libheif/heif_library.h#L148,libheif/init.cc#L145,crates/heif-capi/src/lib.rs#L168,6,6,已实现,已验证,嵌套初始化后释放一次仍可查询、加载和卸载模块，最后配平引用。
-P13.8,library,heif_load_plugin,libheif/api/libheif/heif_library.h#L170,libheif/init.cc#L214 libheif/init.cc#L396,crates/heif-capi/src/plugins.rs#L208,1,1,已实现,已验证,加载指定受控编码模块，核对插件类别和卸载。
-P13.8,library,heif_load_plugins,libheif/api/libheif/heif_library.h#L173,libheif/init.cc#L349 libheif/init.cc#L410,crates/heif-capi/src/plugins.rs#L248,1,1,已实现,已验证,按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
-P13.8,library,heif_unload_plugin,libheif/api/libheif/heif_library.h#L179,libheif/init.cc#L304 libheif/init.cc#L402,crates/heif-capi/src/plugins.rs#L224,1,1,已实现,已验证,核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。
-P13.8,library,heif_get_plugin_directories,libheif/api/libheif/heif_library.h#L185,libheif/init.cc#L425,crates/heif-capi/src/plugins.rs#L347,1,1,已实现,已验证,读取并释放非空搜索目录列表，路径覆盖见插件发现对照。
-P13.8,library,heif_free_plugin_directories,libheif/api/libheif/heif_library.h#L188,libheif/init.cc#L442,crates/heif-capi/src/plugins.rs#L353,1,1,已实现,已验证,获取并释放目录数组，配合插件单独和批量加载测试。
+P13.8,library,heif_load_plugin,libheif/api/libheif/heif_library.h#L170,libheif/init.cc#L214 libheif/init.cc#L396,crates/heif-capi/src/plugins.rs#L219,1,1,已实现,已验证,加载指定受控编码模块，核对插件类别和卸载。
+P13.8,library,heif_load_plugins,libheif/api/libheif/heif_library.h#L173,libheif/init.cc#L349 libheif/init.cc#L410,crates/heif-capi/src/plugins.rs#L259,1,1,已实现,已验证,按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
+P13.8,library,heif_unload_plugin,libheif/api/libheif/heif_library.h#L179,libheif/init.cc#L304 libheif/init.cc#L402,crates/heif-capi/src/plugins.rs#L235,1,1,已实现,已验证,核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。
+P13.8,library,heif_get_plugin_directories,libheif/api/libheif/heif_library.h#L185,libheif/init.cc#L425,crates/heif-capi/src/plugins.rs#L358,1,1,已实现,已验证,读取并释放非空搜索目录列表，路径覆盖见插件发现对照。
+P13.8,library,heif_free_plugin_directories,libheif/api/libheif/heif_library.h#L188,libheif/init.cc#L442,crates/heif-capi/src/plugins.rs#L364,1,1,已实现,已验证,获取并释放目录数组，配合插件单独和批量加载测试。
 P13.8,library,heif_register_decoder_plugin,libheif/api/libheif/heif_library.h#L197,libheif/api/libheif/heif_library.cc#L70,crates/heif-capi/src/plugins.rs#L169,1,1,已实现,已验证,核对未来版本拒绝，另见既有解码回调表注册、选择和调用对照。
 P13.8,library,heif_register_encoder_plugin,libheif/api/libheif/heif_library.h#L200,libheif/api/libheif/heif_library.cc#L83,crates/heif-capi/src/plugins.rs#L170,1,1,已实现,已验证,核对未来版本拒绝及动态编码模块加载，第三方实现独立验收。
 P13.8,library,heif_register_decoder,libheif/api/libheif/heif_library.h#L205,libheif/api/libheif/heif_library.cc#L104,crates/heif-capi/src/plugins.rs#L172,1,1,已实现,已验证,以不支持的未来版本核对旧式注册接口与新接口一致的失败码。
@@ -204,7 +204,7 @@ P13.8,text,heif_text_item_set_extended_language,libheif/api/libheif/heif_text.h#
 P13.8,tiling,heif_image_handle_get_image_tiling,libheif/api/libheif/heif_tiling.h#L70,libheif/api/libheif/heif_tiling.cc#L37,crates/heif-capi/src/relations/tiles.rs#L251,1,1,已实现,已验证,读取 128×64 与 122×64 画布的行列数、图块及画布尺寸。
 P13.8,tiling,heif_image_handle_get_grid_image_tile_id,libheif/api/libheif/heif_tiling.h#L77,libheif/api/libheif/heif_tiling.cc#L71,crates/heif-capi/src/relations/tiles.rs#L284,1,1,已实现,已验证,核对两种 Grid 的合法坐标、倒序编号和列越界错误。
 P13.8,tiling,heif_image_handle_decode_image_tile,libheif/api/libheif/heif_tiling.h#L89,libheif/api/libheif/heif_tiling.cc#L115,crates/heif-capi/src/relations/tiles.rs#L455,1,1,已实现,已验证,逐块解码两个 AVIF Grid，核对交错通道、行距下限与首个像素。
-P13.8,tiling,heif_context_encode_grid,libheif/api/libheif/heif_tiling.h#L116,libheif/api/libheif/heif_tiling.cc#L157,crates/heif-capi/src/encode/derived.rs#L427,1,1,已实现,已验证,单次写入两个 64×64 图块，对照重读几何、图块顺序及原版参数次序。
-P13.8,tiling,heif_context_add_grid_image,libheif/api/libheif/heif_tiling.h#L125,libheif/api/libheif/heif_tiling.cc#L231,crates/heif-capi/src/encode/derived.rs#L473,1,1,已实现,已验证,核对分步建立的 122×64 画布、两列一行及末块裁边。
-P13.8,tiling,heif_context_add_image_tile,libheif/api/libheif/heif_tiling.h#L139,libheif/api/libheif/heif_tiling.cc#L290,crates/heif-capi/src/encode/derived.rs#L501,1,1,已实现,已验证,倒序写入两块不同内容的 AV1 图块，重读核对位置、编号与像素。
+P13.8,tiling,heif_context_encode_grid,libheif/api/libheif/heif_tiling.h#L116,libheif/api/libheif/heif_tiling.cc#L157,crates/heif-capi/src/encode/derived.rs#L475,1,1,已实现,已验证,单次写入两个 64×64 图块，对照重读几何、图块顺序及原版参数次序。
+P13.8,tiling,heif_context_add_grid_image,libheif/api/libheif/heif_tiling.h#L125,libheif/api/libheif/heif_tiling.cc#L231,crates/heif-capi/src/encode/derived.rs#L521,1,1,已实现,已验证,核对分步建立的 122×64 画布、两列一行及末块裁边。
+P13.8,tiling,heif_context_add_image_tile,libheif/api/libheif/heif_tiling.h#L139,libheif/api/libheif/heif_tiling.cc#L290,crates/heif-capi/src/encode/derived.rs#L549,1,1,已实现,已验证,倒序写入两块不同内容的 AV1 图块，重读核对位置、编号与像素。
 P13.8,uncompressed,heif_context_add_empty_unci_image,libheif/api/libheif/heif_uncompressed.h#L118,libheif/api/libheif/heif_uncompressed.cc#L89,crates/heif-capi/src/image/unci.rs#L332,1,1,已实现,已验证,对照直接参数、选项内嵌参数、两者同时提供的优先级及同时缺失时的错误码。

@@ -17,13 +17,13 @@ static auto own(T* p, Free release) {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 3) throw std::runtime_error("expected sequence path and frame count");
+    if (argc != 3 && argc != 4) throw std::runtime_error("expected sequence path, frame count and optional track ID");
     const int count = std::stoi(argv[2]);
     check(heif_init(nullptr));
     {
         auto ctx = own(heif_context_alloc(),heif_context_free);
         check(heif_context_read_from_file(ctx.get(),argv[1],nullptr));
-        auto track = own(heif_context_get_track(ctx.get(),0), heif_track_release);
+        auto track = own(heif_context_get_track(ctx.get(),argc == 4 ? std::stoul(argv[3]) : 0), heif_track_release);
         auto options = own(heif_decoding_options_alloc(),heif_decoding_options_free);
         options->convert_hdr_to_8bit = 1;
         options->strict_decoding = 1;

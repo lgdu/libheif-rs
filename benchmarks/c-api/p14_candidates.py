@@ -5,6 +5,7 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -47,7 +48,7 @@ def inspect_elf(data, linked):
     return len(seen)
 
 
-def verify(path, arch, commit):
+def verify(path, arch, commit, p17=False):
     base = f"libheif-rs-p13-linux-{arch}"
     files = {}
     links = {}
@@ -84,6 +85,20 @@ def verify(path, arch, commit):
     missing = {x for x in linked - present if not x.startswith("ld-linux-")}
     require(not missing and {"libde265", "libx265", "libdav1d", "libaom"} <=
             {name.split(".so")[0] for name in linked}, f"dynamic dependencies {missing or linked}")
+    if p17:
+        lock = json.loads(files['packages.lock'])
+        require(lock['arch'] == {'aarch64': 'arm64', 'x86_64': 'amd64'}[arch], 'package architecture')
+        require(set(lock['shared']) == present and lock['shared']['libde265.so.0'] ==
+                'libde265-1.1.3.tar.gz', 'missing library provider')
+        pins = dict(line.split('=', 1) for line in lock['apt'])
+        require(all(pins.get(owner) or owner in lock['archives'] for owner in lock['shared'].values()),
+                'unversioned provider')
+        require(len(pins) == len(lock['apt']) and all(pins.values()) and
+                {'libx265-dev', 'libaom-dev', 'libdav1d-dev'} <= {p.split(':')[0] for p in pins},
+                'missing development packages')
+        require(lock['cargo_lock'].encode() in files['BUILD.txt'] and
+                lock['rustc'].encode() in files['BUILD.txt'] and files['p171_rebuild.py'] and
+                files['p171_select.c'], 'incomplete SDK')
     return [commit, arch, path.name, digest(path.read_bytes()), digest(so), exports, len(files),
             len(deps), " ".join(sorted(linked))]
 
@@ -94,13 +109,14 @@ if __name__ == "__main__":
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--p17", action="store_true", help="require the dependency lock and decoder example")
     opts = parser.parse_args()
     require(re.fullmatch("[0-9a-f]{40}", opts.commit), "expected a full commit ID")
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow("commit arch file tar_sha256 library_sha256 stable_exports checked_files resolved_dependencies needed".split())
     for arch in ("aarch64", "x86_64"):
-        writer.writerow(verify(opts.directory / f"libheif-rs-p13-linux-{arch}.tar.gz", arch, opts.commit))
+        writer.writerow(verify(opts.directory / f"libheif-rs-p13-linux-{arch}.tar.gz", arch, opts.commit, opts.p17))
     if opts.check:
         require(opts.output.read_bytes() == out.getvalue().encode(), "archived candidate checks changed")
     else:

@@ -13,7 +13,7 @@ mkdir -p "$sdk/lib/pkgconfig" "$sdk/include"
 cp -R "$prefix/include/libheif" "$sdk/include/"
 cp -L "$work/rust/libheif.so.1" "$sdk/lib/"
 ln -s libheif.so.1 "$sdk/lib/libheif.so"
-cp LICENSE COPYING benchmarks/c-api/p139.c "$sdk/"
+cp LICENSE COPYING benchmarks/c-api/{p139.c,p171_select.c,p171_rebuild.py} "$sdk/"
 cp "$src/COPYING" "$sdk/COPYING.libheif"
 sed -i 's@^#define LIBHEIF_PLUGIN_DIRECTORY .*@#define LIBHEIF_PLUGIN_DIRECTORY "/usr/local/lib/libheif"@' "$sdk/include/libheif/heif_version.h"
 git rev-parse HEAD > "$sdk/COMMIT"
@@ -35,6 +35,8 @@ while read -r soname path; do
     printf '%s  %s\n' "${hash%% *}" "$soname"
 done < <(awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' "$stage/loaded" | LC_ALL=C sort) > "$sdk/DEPENDENCIES.sha256"
 test -s "$sdk/DEPENDENCIES.sha256"
+python3 "$sdk/p171_rebuild.py" record
+python3 "$sdk/p171_rebuild.py" replay
 cat > "$sdk/lib/pkgconfig/libheif.pc" <<'PC'
 prefix=${pcfiledir}/../..
 libdir=${prefix}/lib
@@ -63,7 +65,23 @@ export LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"
 cc -std=c11 p139.c $(pkg-config --libs --cflags libheif) -o sample
 ./sample write mask.heif
 ./sample read mask.heif
+cc -std=c11 p171_select.c $(pkg-config --libs --cflags libheif) -o select-decoder
+./select-decoder
+./select-decoder libde265 example.heic
+./select-decoder dav1d example.avif
 ```
+
+Supply your own images. The decoder ID selects a registered plugin. This SDK
+uses native libde265 1.1.3. The separate RGB8 benchmark also tests libde265-rs.
+
+To rebuild, start in an isolated Ubuntu environment of the same version and
+architecture as packages.lock. Set SDK to the extracted absolute path. Run
+`python3 "$SDK/p171_rebuild.py" apt` to print the exact install command. Use a
+matching package snapshot and the Rust release in BUILD.txt. From a fresh
+checkout at COMMIT, run `python3 "$SDK/p171_rebuild.py" build`. This builds
+the pinned upstream dependencies under target, checks the package versions,
+rebuilds the Rust library and tests it with the relocated headers. It never
+installs packages. Archive availability and byte equality are separate checks.
 DOC
 (
     cd "$sdk"
@@ -73,6 +91,7 @@ tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --for
     -czf "$work/$name.tar.gz" -C "$stage" "$name"
 dest=$(mktemp -d "$work/moved.XXXXXXXX")
 tar xf "$work/$name.tar.gz" -C "$dest"
+bash benchmarks/c-api/p171_native.sh "$src" "$dest/$name/include" "$dest/$name/lib/libheif.so.1" "$work"
 cd "$dest/$name"
 sha256sum -c SHA256SUMS
 export PKG_CONFIG_PATH="$PWD/lib/pkgconfig" LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"

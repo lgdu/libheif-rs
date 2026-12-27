@@ -1,11 +1,25 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // A local-only Worker → ImageData → Canvas consumer. Acknowledge each frame
 // before the worker asks for another one, including reordered pictures.
-async function decode(api, module, input, { movie, options }, onFrame) {
+async function decode(api, module, input, { movie, options, measureUsage, ids }, onFrame) {
   try {
     if (movie) {
       const play = await api.createHeicAnimationDecoder(module);
-      return { frames: await play(input, { ...options, onFrame }) };
+      if (ids) {
+        const available = play.listTracks(input, options).map(t => t.trackId);
+        if (available.join(",") !== ids.join(",")) throw Error("wrong HEVC track directory");
+      }
+      let buffers = 0;
+      const seen = new WeakSet();
+      const frames = await play(input, { ...options, onFrame(frame, i) {
+        if (ids && frame.trackId !== (options.trackId || ids[0])) throw Error("wrong HEVC track");
+        if (!seen.has(frame.data.buffer)) {
+          seen.add(frame.data.buffer);
+          buffers++;
+        }
+        return onFrame(frame, i);
+      } });
+      return measureUsage ? { frames, buffers } : { frames };
     }
     const still = await api.createHeicStillDecoder(module);
     await onFrame(still(input, options));
@@ -27,7 +41,10 @@ async function measure(frame, task, index, read, canvas) {
     const context = canvas.getContext("2d", { willReadFrequently: true });
     context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer), width, height), 0, 0);
     const pixels = context.getImageData(0, 0, width, height).data;
-    if (data.some((b, i) => b !== pixels[i])) throw Error("opaque canvas round-trip");
+    // Transparent Canvas readback includes premultiplication round-off. Check
+    // coverage after Canvas, all straight RGBA bytes against libheif below.
+    if (data.some((b, i) => (!task.transparent || i % 4 === 3) && b !== pixels[i]))
+      throw Error("canvas round-trip");
   }
   const digest = await crypto.subtle.digest("SHA-256", data);
   const sha = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
@@ -66,12 +83,14 @@ export async function run(task) {
     self.onmessage = async ({ data: { module, input, task } }) => {
       const onFrame = frame => new Promise(done => {
         self.onmessage = done;
-        self.postMessage({ frame }, [frame.data.buffer]);
+        self.postMessage({ frame }, task.options.reuseOutput ? [] : [frame.data.buffer]);
       });
       const status = await decode(api, module, input, task, onFrame);
       self.postMessage(status);
     };
   `);
+  const start = performance.now();
+  let firstMs;
   const worker = new Worker(entry, { type: "module" });
   const frames = [];
   const canvas = document.createElement("canvas");
@@ -83,10 +102,12 @@ export async function run(task) {
       worker.onmessage = async ({ data }) => {
         try {
           if (data.frame) {
+            firstMs ??= performance.now() - start;
             frames.push(await measure(data.frame, task, frames.length, readAsset, canvas));
             worker.postMessage("next");
           } else {
             clearTimeout(timer);
+            if (task.measureUsage && frames.length) data.firstMs = firstMs;
             resolve({ status: data, frames });
           }
         } catch (e) {
@@ -106,8 +127,12 @@ export async function run(task) {
 export async function direct(api, module, task, read) {
   const frames = [];
   const input = await read(task.file);
+  const start = performance.now();
+  let firstMs;
   const status = await decode(api, module, input, task, async frame => {
+    firstMs ??= performance.now() - start;
     frames.push(await measure(frame, task, frames.length, read));
   });
+  if (task.measureUsage && frames.length) status.firstMs = firstMs;
   return { status, frames };
 }

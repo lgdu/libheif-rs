@@ -3,6 +3,8 @@
 //! levels of each channel, then use a bounded table for the sRGB encoding.
 use heif_core::{BoxView, ItemError as Error, Nclx};
 
+#[path = "lut.rs"]
+mod lut;
 type Result<T> = std::result::Result<T, Error>;
 
 type Matrix = [[f64; 3]; 3];
@@ -160,24 +162,26 @@ fn curve(tag: &[u8]) -> Result<Curve> {
     Ok(values)
 }
 
-fn icc(bytes: &[u8]) -> Result<(Matrix, [Curve; 3])> {
+fn icc(bytes: &[u8], rgba: &mut [u8]) -> Result<()> {
     if word(bytes, 0)? as usize != bytes.len() || bytes.get(36..40) != Some(b"acsp") {
         return Err(BAD);
     }
-    if &bytes[16..24] != b"RGB XYZ "
+    if !matches!(&bytes[16..24], b"RGB XYZ " | b"RGB Lab ")
         || !matches!(&bytes[12..16], b"mntr" | b"scnr" | b"spac")
         || !matches!(bytes[8], 2 | 4)
     {
         return Err(UNSUPPORTED);
     }
-    let tags = [b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC"];
-    let mut found = [None; 6];
+    let tags = [
+        b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC", b"A2B0", b"A2B1",
+    ];
+    let mut found = [None; 8];
     let n = word(bytes, 128)? as usize;
     if n > 4096 || bytes.len() < 132 + 12 * n {
         return Err(BAD);
     }
     for record in bytes[132..132 + 12 * n].chunks_exact(12) {
-        if matches!(&record[..3], b"A2B" | b"D2B") {
+        if &record[..3] == b"D2B" {
             return Err(UNSUPPORTED);
         }
         if let Some(i) = tags.iter().position(|&name| name == &record[..4]) {
@@ -190,6 +194,13 @@ fn icc(bytes: &[u8]) -> Result<(Matrix, [Curve; 3])> {
                 return Err(BAD);
             }
         }
+    }
+    let lab = &bytes[20..24] == b"Lab ";
+    if let Some(tag) = found[7].or(found[6]) {
+        return lut::convert(tag, lab, rgba);
+    }
+    if lab {
+        return Err(UNSUPPORTED);
     }
     let mut rgb = [[0.; 3]; 3];
     let mut curves = [[0.; 256]; 3];
@@ -206,12 +217,13 @@ fn icc(bytes: &[u8]) -> Result<(Matrix, [Curve; 3])> {
         }
         curves[i] = curve(found[i + 3].ok_or(UNSUPPORTED)?)?;
     }
-    Ok((rgb, curves))
+    matrix_convert(rgba, rgb, curves);
+    Ok(())
 }
 
 pub(super) fn convert(rgba: &mut [u8], profile: Option<&[u8]>, source: Option<Nclx>) -> Result<()> {
     let (matrix, curves) = match profile {
-        Some(profile) => icc(profile)?,
+        Some(profile) => return icc(profile, rgba),
         None => {
             let color = source.ok_or(Error::Unsupported("missing HEIC color profile"))?;
             if color.primaries == 1 && color.transfer == 13 {
@@ -220,14 +232,27 @@ pub(super) fn convert(rgba: &mut [u8], profile: Option<&[u8]>, source: Option<Nc
             nclx(color)?
         }
     };
-    let mut out = [0; 65536];
-    let mut start = 0;
-    for code in 0..255u8 {
-        let end = (65535. * srgb((f64::from(code) + 0.5) / 255.)).ceil() as usize;
-        out[start..end].fill(code);
-        start = end;
-    }
-    out[start..].fill(255);
+    matrix_convert(rgba, matrix, curves);
+    Ok(())
+}
+
+fn encode() -> &'static [u8; 65536] {
+    static TABLE: std::sync::OnceLock<[u8; 65536]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut out = [0; 65536];
+        let mut start = 0;
+        for code in 0..255u8 {
+            let end = (65535. * srgb((f64::from(code) + 0.5) / 255.)).ceil() as usize;
+            out[start..end].fill(code);
+            start = end;
+        }
+        out[start..].fill(255);
+        out
+    })
+}
+
+fn matrix_convert(rgba: &mut [u8], matrix: Matrix, curves: [Curve; 3]) {
+    let out = encode();
     for p in rgba.chunks_exact_mut(4) {
         let [r, g, b] = std::array::from_fn(|i| curves[i][p[i] as usize]);
         for (dst, m) in p.iter_mut().zip(matrix) {
@@ -235,7 +260,6 @@ pub(super) fn convert(rgba: &mut [u8], profile: Option<&[u8]>, source: Option<Nc
             *dst = out[(v.clamp(0., 1.) * 65535. + 0.5) as usize];
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

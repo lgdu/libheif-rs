@@ -233,12 +233,15 @@ async function softwareModule(source) {
   }
   const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
   if (!WebAssembly.Module.imports(module).some(i => i.module === "env" && i.name === "memory" &&
-      i.kind === "memory")) throw error("load", "Use the matching HEIC software module");
+      i.kind === "memory") || !WebAssembly.Module.exports(module).some(i =>
+      i.name === "heif_movie_tracks" && i.kind === "function"))
+    throw error("load", "Use the matching HEIC software module");
   return module;
 }
 
 function softwareFile(module, input, {
   maxMemoryBytes = 1024 ** 3, maxOutputBytes = limit, colorSpace = "source",
+  trackId = 0, maxFrames = 100000, maxTotalOutputBytes = Number.MAX_SAFE_INTEGER, reuseOutput = false,
 } = {}) {
   if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
   if (!input.length) throw error("invalid", "Empty HEIC file");
@@ -247,6 +250,13 @@ function softwareFile(module, input, {
   if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > limit)
     throw new RangeError("Invalid frame byte budget");
   if (!["source", "srgb"].includes(colorSpace)) throw new RangeError("Invalid output color space");
+  if (!Number.isSafeInteger(trackId) || trackId < 0 || trackId > 0xffffffff)
+    throw new RangeError("Invalid HEVC track ID");
+  if (!Number.isSafeInteger(maxFrames) || maxFrames < 1 || maxFrames > 100000)
+    throw new RangeError("Invalid HEVC frame count budget");
+  if (!Number.isSafeInteger(maxTotalOutputBytes) || maxTotalOutputBytes < 1)
+    throw new RangeError("Invalid HEVC total output budget");
+  if (typeof reuseOutput !== "boolean") throw new TypeError("Expected boolean reuseOutput");
   // Leave room for the Rust stack and the static data segment.
   const maximum = Math.floor(maxMemoryBytes / 65536);
   if (input.length > limit || input.length > (maximum - 32) * 65536)
@@ -272,15 +282,19 @@ function softwareFile(module, input, {
     return status;
   }
 
+  let reusable;
   function frame() {
     const length = wasm.heif_result_size();
     const width = wasm.heif_width(), height = wasm.heif_height();
     if (!width || !height || width * height * 4 !== length || length > maxOutputBytes)
       throw error("dimensions", "Unexpected HEVC software output size");
     const bytes = new Uint8Array(memory.buffer, wasm.heif_result(), length);
-    return { width, height, timestamp: Number(wasm.heif_timestamp()),
+    // A transferred buffer becomes detached between callbacks.
+    if (reuseOutput && reusable?.byteLength !== length) reusable = new Uint8Array(length);
+    if (reuseOutput) reusable.set(bytes);
+    return { width, height, trackId: wasm.heif_movie_track_id(), timestamp: Number(wasm.heif_timestamp()),
       duration: Number(wasm.heif_duration()), format: "RGBA", colorSpace,
-      sourceFormat: "HEVC", backend: "wasm", data: bytes.slice(),
+      sourceFormat: "HEVC", backend: "wasm", data: reusable ?? bytes.slice(),
       memoryBytes: memory.buffer.byteLength, planes: [{ offset: 0, stride: width * 4 }] };
   }
 
@@ -289,7 +303,15 @@ function softwareFile(module, input, {
   const args = [Number(colorSpace === "srgb"), Math.min(maxOutputBytes, maximum * 65536 - input.length)];
   return {
     still() { call(wasm.heif_decode_still, ...args); return frame(); },
-    begin() { call(wasm.heif_begin_movie, ...args); },
+    tracks() {
+      call(wasm.heif_movie_tracks);
+      const view = new DataView(memory.buffer, wasm.heif_result(), wasm.heif_result_size());
+      return Array.from({length: view.byteLength / 16}, (_, i) => ({
+        trackId: view.getUint32(16 * i, true), width: view.getUint32(16 * i + 4, true),
+        height: view.getUint32(16 * i + 8, true), handler: view.getUint32(16 * i + 12, true) ? "vide" : "pict",
+      }));
+    },
+    begin() { call(wasm.heif_begin_movie, ...args, trackId, maxFrames, BigInt(maxTotalOutputBytes)); },
     next() { return call(wasm.heif_next_frame) === 4 ? null : frame(); },
   };
 }
@@ -303,7 +325,7 @@ export async function createHeicStillDecoder(source) {
 // control of pacing and avoids accumulating decoded surfaces in JS.
 export async function createHeicAnimationDecoder(source) {
   const module = await softwareModule(source);
-  return async function decodeAnimation(input, { onFrame, signal, ...options } = {}) {
+  async function decodeAnimation(input, { onFrame, signal, ...options } = {}) {
     if (typeof onFrame !== "function") throw new TypeError("Expected onFrame");
     signal?.throwIfAborted();
     const file = softwareFile(module, input, options);
@@ -314,5 +336,7 @@ export async function createHeicAnimationDecoder(source) {
       if (!frame) return count;
       await onFrame(frame, count);
     }
-  };
+  }
+  decodeAnimation.listTracks = (input, options) => softwareFile(module, input, options).tracks();
+  return decodeAnimation;
 }

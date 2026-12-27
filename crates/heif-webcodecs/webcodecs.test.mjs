@@ -399,4 +399,37 @@ if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
     assert.equal(calls, 1);
     await assert.rejects(decode(file, { onFrame() { throw cause; } }), e => e === cause);
   });
+
+  test("software track selection and total output preflight", async () => {
+    const decode = await decoder();
+    const input = await readFile(process.env.HEIC_SOFTWARE_ANIMATION);
+    const tracks = decode.listTracks(input);
+    assert.equal(tracks.length, 1);
+    const [{ trackId, width, height, handler }] = tracks;
+    assert.ok(trackId > 0 && ["pict", "vide"].includes(handler));
+    assert.deepEqual([width, height], [640, 480]);
+    const maxTotalOutputBytes = width * height * 4 * 24;
+    for (const options of [{ trackId: -1 }, { trackId: 2 ** 32 }, { trackId: 1.1 },
+      { maxFrames: 0 }, { maxFrames: 100001 }, { maxFrames: NaN },
+      { maxTotalOutputBytes: 2 ** 53 }, { maxTotalOutputBytes: 0 }]) {
+      await assert.rejects(decode(input, { ...options, onFrame: noop }), RangeError);
+    }
+    await assert.rejects(decode(input, { reuseOutput: 1, onFrame: noop }), TypeError);
+    await assert.rejects(decode(input, { trackId: 0xffffffff, onFrame: noop }), failure("invalid"));
+    for (const options of [{ maxFrames: 23 }, { maxTotalOutputBytes: maxTotalOutputBytes - 1 }]) {
+      await assert.rejects(decode(input, { ...options, onFrame() { assert.fail("early output"); } }),
+        failure("limit"));
+    }
+    let previous;
+    assert.equal(await decode(input, {
+      trackId, maxTotalOutputBytes, maxFrames: 24, reuseOutput: true,
+      onFrame(frame, i) {
+        assert.equal(frame.trackId, trackId);
+        if (i === 1) assert.notEqual(frame.data.buffer, previous);
+        if (i > 1) assert.equal(frame.data.buffer, previous);
+        previous = frame.data.buffer;
+        if (!i) structuredClone(previous, { transfer: [previous] });
+      },
+    }), 24);
+  });
 }

@@ -44,7 +44,7 @@ use ItemError::{Invalid, Limit, Missing, Unsupported};
 
 // Also count repeated/overlapping extents and configurations against this
 // budget. The JS consumer may copy each one into a separate browser buffer.
-const MAX_INPUT: usize = 256 << 20;
+pub(crate) const MAX_INPUT: usize = 256 << 20;
 pub(crate) const LIMITS: SequenceLimits = SequenceLimits {
     max_sequence_frames: 100_000,
     max_index_bytes: 16 << 20,
@@ -198,12 +198,18 @@ pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
     if track.alpha_track().is_some() || track.depth_track().is_some() {
         return Err(Unsupported("HEVC auxiliary track"));
     }
+    let mut remaining = MAX_INPUT;
+    channel(track, &mut remaining)
+}
+
+// The standalone software backend also plans the validated coverage track.
+// Repeated descriptions and samples of both streams share a byte budget.
+pub(crate) fn channel<'a>(track: &HeicTrack<'a>, remaining: &mut usize) -> Result<Plan<'a>> {
     let samples = track.samples();
     if track.pass_frame_count(0) != samples.len() {
         return Err(Unsupported("HEVC edits or decode-only samples"));
     }
     let mut segments = Vec::new();
-    let mut remaining = MAX_INPUT;
     let mut start = 0;
     while start < samples.len() {
         let range = track.description_range(start).ok_or(Missing("HEVC run"))?;
@@ -211,13 +217,13 @@ pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
         let size = track
             .sample_dimensions(start)
             .ok_or(Missing("HEVC dimensions"))?;
-        remaining = remaining
+        *remaining = remaining
             .checked_sub(entry.hevc_config.len())
             .ok_or(Limit)?;
         let mut segment = Segment::new(entry, size, range.len())?;
         for i in range.clone() {
             let sample = samples[i];
-            remaining = remaining.checked_sub(sample.bytes.len()).ok_or(Limit)?;
+            *remaining = remaining.checked_sub(sample.bytes.len()).ok_or(Limit)?;
             // stss can be absent or inaccurate. Classify every access unit
             // by its actual slices before asking WebCodecs for a fresh start.
             let key = entry.is_irap(sample.bytes)?;

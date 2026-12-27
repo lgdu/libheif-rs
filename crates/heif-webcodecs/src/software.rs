@@ -462,12 +462,45 @@ pub extern "C" fn heif_decode_still(srgb: bool, max_output: usize) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn heif_begin_movie(srgb: bool, max_output: usize) -> u32 {
+pub extern "C" fn heif_movie_tracks() -> u32 {
     STATE.with_borrow_mut(|s| {
         if !s.output.is_empty() || s.movie.is_some() {
             return 1;
         }
-        match movie::Movie::open(&s.input, Options { srgb, max_output }) {
+        match movie::tracks(&s.input) {
+            Ok(data) => {
+                s.output = data;
+                0
+            }
+            Err(e) => s.fail(e),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_movie_track_id() -> u32 {
+    STATE.with_borrow(|s| s.movie.as_ref().map_or(0, |movie| movie.id))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_begin_movie(
+    srgb: bool,
+    max_output: usize,
+    id: u32,
+    max_frames: usize,
+    max_total: u64,
+) -> u32 {
+    STATE.with_borrow_mut(|s| {
+        if !s.output.is_empty() || s.movie.is_some() {
+            return 1;
+        }
+        match movie::Movie::open(
+            &s.input,
+            Options { srgb, max_output },
+            id,
+            max_frames,
+            max_total,
+        ) {
             Ok(movie) => {
                 s.movie = Some(movie);
                 0
