@@ -1,6 +1,6 @@
 # P13 Linux 发布前验收
 
-本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。范围对应 [P13.0 至 P13.4](roadmap.zh-CN.md)，尚未发布正式版本。[接口矩阵](compatibility/api.csv)中 134 个稳定符号按表内范围验证，332 个仍为部分实现。见 [P13.4 接口复核](p134-review.zh-CN.md)。未导出的 17 项扩展声明和 4 项实验声明另列。
+本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。范围对应 [P13.0 至 P13.5](roadmap.zh-CN.md)，尚未发布正式版本。[接口矩阵](compatibility/api.csv)中 257 个稳定符号按表内范围验证，209 个仍为部分实现。见 [P13.4 首轮复核](p134-review.zh-CN.md)和 [P13.5 序列、分量及属性复核](p135-review.zh-CN.md)。未导出的 17 项扩展声明和 4 项实验声明另列。
 
 ## 构建与安装
 
@@ -80,11 +80,13 @@ LIBHEIF_PLUGIN_DIRECTORY=/opt/heif/plugins cargo build --locked --release -p hei
 
 ## 复跑与证据
 
-1. [手动工作流](../.github/workflows/p13-linux.yml)启用 `public_samples` 时在两种架构分别运行 `reference`、`clients`、`optional`、`public`、`rgb8`、`package`。只上传测试输出与 CSV。下载同一成功运行的两个 `reports-*` 目录后运行以下命令。脚本拒绝缺失表项、重复样本、错误架构或像素变化。
+1. [手动工作流](../.github/workflows/p13-linux.yml)启用 `public_samples` 时在两种架构分别运行 `reference`、`clients`、`optional`、`public`、`review`、`rgb8`、`package`。只上传测试输出与 CSV。下载同一成功运行的两个 `reports-*` 目录后运行以下命令。脚本拒绝缺失表项、重复样本、错误架构或像素变化。
 
 ```sh
 python3 benchmarks/c-api/release_report.py target/reports --output target/summary
 python3 benchmarks/c-api/package_cli.py --compare target/reports --output target/summary
+python3 benchmarks/c-api/p134.py --compare target/reports --output target/summary
+python3 benchmarks/c-api/p135.py --compare target/reports --output target/summary
 ```
 
 2. 本地可按工作流准备依赖，在仓库根目录按顺序执行 `bash benchmarks/c-api/native.sh 阶段名`。默认复用已校验的公开样本缓存，首次取样在 `public` 阶段设置 `DOWNLOAD_PUBLIC=1`。在 `package` 阶段设置 `REPLAY_PUBLIC=true` 以核对安装版。`rgb8` 的 x86-64 舍入对照需要 FMA 指令。自持机 HEIC 的独立构建和测量命令见[专用说明](../benchmarks/heic-public/README.md)。

@@ -77,6 +77,7 @@ def apply_status(tables, path):
         rows[i] = replace(rows[i], implementation=impl, verification=check, gap=gap,
                           evidence=evidence, phase=phase)
     review.apply(tables["api"])
+    review.apply135(tables["api"])
 
 
 def validate(tables, data):
@@ -156,6 +157,7 @@ def main():
         verify_exports(tables["api"], args.library)
     files = outputs(tables)
     files[DEST.parent / "c-review.csv"] = review.render(tables["api"], data)
+    files[DEST.parent / "p135-review.csv"] = review.render135(tables["api"], data)
     if args.check:
         stale = [p for p, s in files.items() if not p.is_file() or p.read_bytes() != s.encode()]
         stale.extend(set(DEST.glob("*.csv")) - files.keys())

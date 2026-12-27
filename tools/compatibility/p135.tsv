@@ -1,0 +1,124 @@
+条目	验证状态	复核结论
+heif_camera_extrinsic_matrix_get_rotation_matrix	已验证	对照 cmex 导出的九个旋转矩阵元素和空参数错误码，数值比较至小数点后七位。
+heif_camera_extrinsic_matrix_release	已验证	验证读取并使用相机外参后的独立释放，覆盖 HEIC 和 AVIF。
+heif_context_add_uri_metadata_sequence_track	已验证	写入两条不同 URI 的元数据轨，核对释放选项后持有的副本、统一 ID 和可省略的返回句柄。
+heif_context_add_visual_sequence_track	已验证	创建 pict 和 vide，验证非法 auxv、可省略的输出、零尺寸占位、静图及透明轨的 ID。
+heif_context_get_sequence_duration	已验证	比较空上下文、写出前后与重读后的 mvhd 总时长，含 123、246 和混合时基。
+heif_context_get_sequence_timescale	已验证	比较未设值、UINT32_MAX、显式及由第一条轨道推导的电影时基。
+heif_context_get_track	已验证	核对 0 取文件中首个视觉轨、稀疏 ID、缺失 ID 及同轨多句柄。
+heif_context_get_track_ids	已验证	按数值列出三轨、透明四轨、统一命名空间空档和重排的稀疏 ID。
+heif_context_has_sequence	已验证	区分空上下文、静图、有轨道但尚未编码、已写出及重新打开的序列。
+heif_context_number_of_sequence_tracks	已验证	视觉轨和两个 URI 轨共三条，首次透明帧后四条，独立封面不计入轨道。
+heif_context_set_number_of_sequence_repetitions	已验证	核对单次、双次与无限循环设置，分开比较电影时长、读取轮数和终止码。
+heif_context_set_sequence_timescale	已验证	核对显式 1000、最大无符号值和未显式设置时采用首轨时基的路径。
+heif_image_add_bayer_component	已验证	新增 R 和 B 两个不带像素存储的分量，核对 ID、类型、行距和必需输出参数。
+heif_image_add_component	已验证	在常规平面前后插入自定义分量，核对同类型重复分配、零和负尺寸、位深范围及行对齐。最多 256 个分量，单次分配上限 256 MiB。
+heif_image_add_polarization_pattern	已验证	覆盖重复分量、零分量、无偏振哨兵、空角度数组和非法尺寸。
+heif_image_add_sensor_bad_pixels_map	已验证	连续添加含坏行和离散点的映射及空映射，核对重复分量和非零应用标志。
+heif_image_add_sensor_nuc	已验证	添加两组增益和偏移表，核对重复分量、零分量、无效尺寸与应用状态。
+heif_image_get_bayer_pattern	已验证	比较未设置的错误码及替换后的三个采样点和浮点值，验证跨分量访问同一图案。
+heif_image_get_bayer_pattern_size	已验证	未设置时清零尺寸，覆盖写入后通过另一分量查询得到 3×1。
+heif_image_get_component	已验证	返回可写字节地址和行距，验证末行写入、混排后指针稳定及 Bayer 无数据平面。
+heif_image_get_component_bits_per_pixel	已验证	区分 7、10、11、24、55 和 128 等有效位数与存储容器宽度。
+heif_image_get_component_channel	已验证	核对 RGB、RGBA 交错通道、重复私有类型和空图像的通道分类。
+heif_image_get_component_complex32	已验证	complex32 可写访问，64 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_complex32_readonly	已验证	complex32 只读访问，回查 64 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_complex64	已验证	complex64 可写访问，128 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_complex64_readonly	已验证	complex64 只读访问，回查 128 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_datatype	已验证	比较整数、有符号整数、浮点、复数及非平面 Bayer 分量的类型值。
+heif_image_get_component_float32	已验证	float32 可写访问，32 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_float32_readonly	已验证	float32 只读访问，回查 32 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_float64	已验证	float64 可写访问，64 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_float64_readonly	已验证	float64 只读访问，回查 64 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_height	已验证	同一图像内比较 7、3、5 行分量及没有独立存储的滤色阵列组件。
+heif_image_get_component_int16	已验证	int16 可写访问，16 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_int16_readonly	已验证	int16 只读访问，回查 16 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_int32	已验证	int32 可写访问，32 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_int32_readonly	已验证	int32 只读访问，回查 32 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_int64	已验证	int64 可写访问，64 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_int64_readonly	已验证	int64 只读访问，回查 64 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_int8	已验证	int8 可写访问，8 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_int8_readonly	已验证	int8 只读访问，回查 8 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_readonly	已验证	核对只读与写入字节地址一致、可省略行距、末行数据以及追加常规平面后的稳定性。
+heif_image_get_component_type	已验证	核对混合插入后的编号、重复私有类型、交错 RGBA 和缺失 ID 的返回值。
+heif_image_get_component_uint16	已验证	uint16 可写访问，10 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_uint16_readonly	已验证	uint16 只读访问，回查 10 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_uint32	已验证	uint32 可写访问，24 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_uint32_readonly	已验证	uint32 只读访问，回查 24 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_uint64	已验证	uint64 可写访问，55 位、512 列分量末行末元素写入，验证元素行距、错误类型别名与无效 ID。
+heif_image_get_component_uint64_readonly	已验证	uint64 只读访问，回查 55 位分量末行数据及与可写地址和行距的一致性，检查空图像的输出。
+heif_image_get_component_width	已验证	比较 513、512、13 列的不同分量及没有独立平面的 Bayer 分量宽度。
+heif_image_get_gimi_sample_content_id	已验证	区分未设置与空串，核对解码后逐帧 one、缺失、third 及重复读取，释放返回字符串。
+heif_image_get_number_of_polarization_patterns	已验证	核对两个偏振图案，零分量条目仍计入。
+heif_image_get_number_of_sensor_bad_pixels_maps	已验证	核对坏点映射数量，空映射也作为独立条目计数。
+heif_image_get_number_of_sensor_nucs	已验证	核对两个独立非均匀校正表的数量，校验越界查询。
+heif_image_get_number_of_used_components	已验证	混排的 15 个分量和交错 RGBA 的 4 个逻辑分量分别计数。
+heif_image_get_polarization_pattern_data	已验证	逐字节核对重复分量及角度数组，覆盖负零、无滤镜哨兵和空目标指针。
+heif_image_get_polarization_pattern_index_for_component	已验证	比较已关联分量与未关联分量索引，覆盖重复组件。
+heif_image_get_polarization_pattern_info	已验证	对照分量个数、图案尺寸以及负数索引。
+heif_image_get_sensor_bad_pixels_map_data	已验证	按原顺序复制分量、坏行及离散坏点，坏列为空，逐点比较坐标。
+heif_image_get_sensor_bad_pixels_map_info	已验证	核对分量数、已应用标志的布尔化、坏行列数及离散点数。
+heif_image_get_sensor_nuc_data	已验证	按原顺序比较重复分量、增益和偏移数组，检查两组浮点量不互换。
+heif_image_get_sensor_nuc_info	已验证	比较已应用状态、分量数、宽高和越界索引。
+heif_image_get_used_component_ids	已验证	逐个核对插入顺序、常规平面与私有类型共存时的 ID，按返回 ID 查询分量字段。
+heif_image_handle_get_camera_extrinsic_matrix	已验证	对含 cmex 的静图取得外参并还原旋转，核对缺失时的 5/139。
+heif_image_handle_get_camera_intrinsic_matrix	已验证	C 句柄按原版处理 clap、irot、imir 组合后的焦距、主点和斜切，缺失时返回 5/138。
+heif_image_handle_get_component_bits_per_pixel	已验证	在 357 份公开样本逐项比较有效位宽，含高位深、Grid、Alpha、无效 ID 和空句柄。
+heif_image_handle_get_component_datatype	已验证	对比可取得主图句柄的原生类型、派生图继承及缺失分量的 255。
+heif_image_handle_get_component_type	已验证	逐项比较 Grid 首个数据源、叠加图、单色和 Alpha 类型，对缺失分量返回 0。
+heif_image_handle_get_number_of_components	已验证	核对派生图与整图 Alpha 计数，避免将图块的 Alpha 重复计入 Grid。
+heif_image_handle_get_used_component_ids	已验证	根据句柄计数列出各分量，逐个回查类型、位宽和数据类型，对比整组结果。
+heif_image_handle_has_camera_extrinsic_matrix	已验证	比较无标定与含 cmex 属性的静图存在标志，与实际取得矩阵的结果核对。
+heif_image_handle_has_camera_intrinsic_matrix	已验证	比较无标定和带 cmin 的主图存在标志，含三步几何变换。
+heif_image_set_bayer_pattern	已验证	先写入 1×1 再替换为 3×1，按原版使用图像级图案。
+heif_image_set_gimi_component_content_id	已验证	同一分量依次设置不同标识和空串，验证无效 ID、空指针与非压缩分量写入。
+heif_image_set_gimi_sample_content_id	已验证	同一图像重复写入、设空和清除，验证独立于原始样本及轨道 ID。
+heif_item_add_property_user_description	已验证	为同一图像写入两个描述，核对 UTF-8、空字段、语言与标签以及返回的属性 ID。
+heif_item_add_raw_property	已验证	写入 UUID、内含零字节的私有属性及未知必需属性。后者保留必需位，两端重读均报告 4/3007。
+heif_item_get_properties_of_type	已验证	对照只计数、限定容量、类型过滤和超过 127 的宽索引，显式提高容器子项预算后返回 138 个关联。
+heif_item_get_property_raw_data	已验证	对比二进制私有属性和 UUID 载荷，不含 16 字节类型，逐字节检查 132 个附加属性。
+heif_item_get_property_raw_size	已验证	比较私有载荷、UUID 的大小及已知结构、错误编号、项目不存在时的错误码和输出保留。
+heif_item_get_property_transform_crop_borders	已验证	以给定图像尺寸读取带偏移的 clap 四边，核对组合变换的更新顺序。
+heif_item_get_property_transform_mirror	已验证	验证裁剪及逆时针 90 度旋转后的镜像方向，以及查询其他属性时的哨兵。
+heif_item_get_property_transform_rotation_ccw	已验证	比较变换序列中逆时针旋转度数，区分非旋转属性。
+heif_item_get_property_type	已验证	核对 1 起始编号、越界值、UUID、描述与私有属性的四字符类型。
+heif_item_get_property_user_description	已验证	对照两组描述的版本、语言、名称、文本及标签，释放读回副本。
+heif_item_get_property_uuid_type	已验证	核对 16 字节 UUID 与原始数据分离，组合检查缺失类型的错误。
+heif_item_get_transformation_properties	已验证	在三步变换前混入非变换属性，验证过滤后顺序、计数和单项限制。
+heif_raw_sequence_sample_get_gimi_sample_content_id	已验证	区分样本分配后空值和空字符串，核对打包、交错及循环读回的元数据标识。
+heif_raw_sequence_sample_get_tai_timestamp	已验证	验证返回的副本、版本 0 至 2 归一及交错和独立 TAI 样本的读取。
+heif_raw_sequence_sample_has_tai_timestamp	已验证	检查空样本、写入后和逐包缺失时间戳的存在标志。
+heif_raw_sequence_sample_set_data	已验证	复制二进制数据，替换为短载荷再清空，修改源数组不影响副本。单次复制受 256 MiB 预算约束。
+heif_raw_sequence_sample_set_gimi_sample_content_id	已验证	同一样本替换、置空串与清除，验证声明与未声明 GIMI 的两条元数据轨。
+heif_raw_sequence_sample_set_tai_timestamp	已验证	多次写入 v0、v1、v2 时间戳并修改源对象，核对数值和修改标志。
+heif_track_add_raw_sequence_sample	已验证	两个 URI 轨共享同一输入后立即释放，核对可选与必需的辅助信息、错误处理和不同包长。
+heif_track_add_reference_to_track	已验证	同库及跨上下文按已有数字 ID 建立 cdsc 和 hint，保留重复目标。拒绝自引及悬空引用。
+heif_track_decode_next_image	已验证	在 HEIC、AVIF 轨核对原生、RGB、RGBA 帧、两种换码方向、非顺序物理块、时长、共享游标和结束码。范围限无轨道缩放的内建解码路径。
+heif_track_encode_end_of_sequence	已验证	主轨和 Alpha 轨显式排空，或在写文件时自动排空。检查前后样本描述、重新打开的帧数、结束状态及元数据轨错误码。
+heif_track_encode_sequence_image	已验证	核对 x265、AOM 帧内及低延迟序列、视频内容类型、关键帧间距和独立 Alpha。中途换编码器或增加透明度返回 5/0，改变尺寸返回 2/0。
+heif_track_find_referring_tracks	已验证	限长为 0、1、2 时按源轨去重枚举，覆盖同类型多条边和跨上下文匹配。
+heif_track_get_auxiliary_info_type	已验证	比较刚创建与重读后的 Alpha 辅助轨分类、普通视觉轨和 URI 轨的无类型值。
+heif_track_get_auxiliary_info_type_urn	已验证	区分空 URN 与重新打开的 Alpha 标识，验证返回副本释放。
+heif_track_get_gimi_track_content_id	已验证	对照 film、meta、空值和同轨样本 ID，核对设置选项释放后的所有权。
+heif_track_get_image_resolution	已验证	视觉轨首帧前返回 0×0，随后按实际帧返回宽高。元数据轨错误 5/2006 保留输出。
+heif_track_get_next_raw_sequence_sample	已验证	对照两条 URI 轨和视觉轨的样本顺序、包长、时长、GIMI、TAI、循环及 13/0 结束码。
+heif_track_get_number_of_repetitions	已验证	覆盖创建时默认单轮、混合时基、完整与不完整重复、空编辑、复杂列表和无限循环。
+heif_track_get_number_of_sample_aux_infos	已验证	比较空轨、仅写入的轨及重读后带 stai 和 suid 的两条轨道，区分未启用情形。
+heif_track_get_number_of_track_reference_of_type	已验证	对照单一、重复及多种引用，逐类统计目标数，保留重复边。
+heif_track_get_number_of_track_reference_types	已验证	对照无引用、单种 cdsc、同时含 cdsc 与 hint 及透明轨 auxl。
+heif_track_get_references_from_track	已验证	逐项比较重复 cdsc 目标 1、2、1 和 hint 目标 2，另查 Alpha 及稀疏编号。
+heif_track_get_sample_aux_info_types	已验证	按顺序列举 stai、suid 及参数，区分无声明、交错与独立存储。
+heif_track_get_sample_entry_type_of_first_cluster	已验证	观察三帧短片首帧、排空与重读前后的 hvc1、av01、urim，验证两个 stsd 项的首项语义。
+heif_track_get_tai_clock_info_of_first_cluster	已验证	新建轨道不报告解码时钟，重读后按首个描述返回时钟分辨率，未启用时为空。
+heif_track_get_timescale	已验证	区分 1000 的电影时基和 48000 的媒体时基，检查配置、创建和重读结果。
+heif_track_get_track_handler_type	已验证	新建轨道返回零，重读后按原版报告 pict、meta 和 auxv，另对照视频轨。
+heif_track_get_track_reference_types	已验证	核对同类引用只列一次，按原版顺序输出 cdsc、hint 和 auxl。
+heif_track_get_urim_sample_entry_uri_of_first_cluster	已验证	无样本描述时返回 2/0，非 URI 返回 5/0。首块选第二项时仍读取 stsd 的第一项。
+heif_track_has_alpha_channel	已验证	从首次带 Alpha 的视觉帧开始为真，辅助轨和元数据轨自身为假。
+heif_track_options_alloc	已验证	核对默认选项、显式时基与每轨复制，空选项也可创建轨道。
+heif_track_options_enable_sample_gimi_content_ids	已验证	核对禁用、可选逐包缺失和必需数据缺失的处理，测试同一组选项重复设置。
+heif_track_options_enable_sample_tai_timestamps	已验证	核对必需与可选时钟、缺少时钟的 5/0、关闭和必需样本缺失的 9/0。
+heif_track_options_release	已验证	在帧和元数据写入前释放配置，验证三个已创建轨道各自的选项副本。
+heif_track_options_set_gimi_track_id	已验证	验证 old 替换成 film、设置独立 meta、清除和空串，重读时不混用样本 ID。
+heif_track_options_set_interleaved_sample_aux_infos	已验证	交错与分离两种辅助信息布局均分别写入并交叉读取，比较时间戳与内容标识。
+heif_track_options_set_timescale	已验证	同一配置先后设置 1000 和 48000，核对写出后的媒体时间戳及取样间隔。

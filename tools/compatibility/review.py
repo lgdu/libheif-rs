@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Attach P13.4 review decisions to the original 369-entry cohort only."""
+"""Apply each stable C interface review to its pinned cohort in chronological order."""
 import csv
 from dataclasses import replace
 import hashlib
@@ -99,6 +99,8 @@ def anchors(data, names):
 
 
 def render(rows, data):
+    # Keep the previous verdicts stable when a later review changes the live matrix.
+    prior = decisions_for("p134")
     clients = imports()
     calls = executed(clients)
     upstream, rust = anchors(data, clients)
@@ -107,7 +109,69 @@ def render(rows, data):
     w.writerow("模块 符号 原版声明 原版实现 Rust实现 客户端动态引用 双侧实际调用客户端 实现状态 验证状态 P13.4复核范围与边界".split())
     for r in rows:
         if r.name in clients:
+            state, note = prior[r.name]
+            implementation = "已实现" if state == "已验证" else "部分实现"
             w.writerow([r.group, r.name, r.origin, " ".join(upstream[r.name]), rust[r.name],
-                        clients[r.name], calls[r.name], r.implementation, r.verification,
-                        r.gap.removeprefix("P13.4 ").split("。")[0]])
+                        clients[r.name], calls[r.name], implementation, state, note.split("。")[0]])
+    return buf.getvalue()
+
+
+SCOPE135 = "66686964c6e6eda7eb1c8bcce48de0152e43badaa37439b8178b00ded15f6667"
+
+
+def decisions_for(phase):
+    with Path(__file__).with_name(phase + ".tsv").open() as f:
+        rows = list(csv.reader(f, delimiter="\t"))[1:]
+    decisions = {name: (state, note) for name, state, note in rows}
+    if len(rows) != len(decisions):
+        raise ValueError(f"Duplicate symbol in {phase}")
+    return decisions
+
+
+def execution135():
+    with (BASE / "p135-calls.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    by_name = {r["symbol"]: r for r in rows}
+    digest = hashlib.sha256("\n".join(sorted(by_name)).encode()).hexdigest()
+    if len(rows) != 123 or digest != SCOPE135 or list(by_name) != sorted(by_name):
+        raise ValueError("Expected the 123 P13.5 symbols in order")
+    for name, entry in by_name.items():
+        if not all(entry[k].strip() for k in ("c", "cxx")):
+            raise ValueError(f"Missing C or C++ execution for {name}")
+    return by_name
+
+
+def apply135(rows):
+    calls = execution135()
+    decisions = decisions_for("p135")
+    selected = {r.name for r in rows if r.group in {"sequences", "components", "properties"}
+                and r.kind == "C 函数" and r.implementation == "部分实现"}
+    if selected != calls.keys() or selected != decisions.keys():
+        raise ValueError("P13.5 scope or evidence differs from the original 49 + 39 + 35")
+    for i, r in enumerate(rows):
+        if r.name not in selected:
+            continue
+        state, note = decisions[r.name]
+        if r.group != calls[r.name]["module"] or not note or state not in ("已验证", "局部验证"):
+            raise ValueError(f"Invalid P13.5 decision for {r.name}")
+        sources = [r.evidence, "docs/p135-calls.csv", "docs/p135-public.csv", "docs/p135-review.zh-CN.md",
+                   "docs/p13-interfaces.csv", "docs/p135-observations.csv",
+                   "benchmarks/c-api/p135.py", "benchmarks/c-api/p135.c", f"benchmarks/c-api/p135_{r.group}.h"]
+        if r.group == "properties":
+            sources.append("benchmarks/c-api/p135_components.h")
+        rows[i] = replace(r, implementation="已实现" if state == "已验证" else "部分实现",
+                          verification=state, gap="P13.5 " + note, evidence=" ".join(sources))
+
+
+def render135(rows, data):
+    calls = execution135()
+    upstream, rust = anchors(data, calls)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow("模块 符号 原版声明 原版实现 Rust实现 C双侧用例数 C++双侧用例数 实现状态 验证状态 P13.5复核范围与边界".split())
+    for r in rows:
+        if r.name in calls:
+            counts = [len(set(calls[r.name][k].split())) for k in ("c", "cxx")]
+            w.writerow([r.group, r.name, r.origin, " ".join(upstream[r.name]), rust[r.name], *counts,
+                        r.implementation, r.verification, r.gap.removeprefix("P13.5 ")])
     return buf.getvalue()
