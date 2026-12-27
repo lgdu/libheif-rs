@@ -78,25 +78,28 @@ def diagnose(work, libs, cpu, previous, current, trials, focus=None):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("work", type=Path, help="P15, P16 or P17 window.sh run directory with old and new builds")
+    cli.add_argument("work", type=Path, help="P15 to P18 window.sh run directory with old and new builds")
     cli.add_argument("p141d", type=Path, nargs="?", help="directory containing the a946062 libheif.so.1")
     cli.add_argument("--cpu", action="store_true", help="record user plus system time for both P15 probes instead")
     versions = cli.add_mutually_exclusive_group()
+    versions.add_argument("--p18", action="store_true", help="diagnose P17 versus P18 after window.sh --p18")
     versions.add_argument("--p17", action="store_true", help="diagnose P16 versus P17 after window.sh --p17")
     versions.add_argument("--p16", action="store_true", help="diagnose P15 versus P16 after window.sh --p16")
     cli.add_argument("--trials", type=int, default=7, help="number of measured rounds in CPU mode")
     cli.add_argument("--focus", nargs=2, metavar=("FILE", "MODE"),
                      help="repeat one paired scenario from window.csv and keep cpu.csv unchanged")
     args = cli.parse_args()
-    recent = args.p16 or args.p17
+    recent = args.p16 or args.p17 or args.p18
     if args.focus and not (args.cpu or recent):
         cli.error("--focus requires CPU diagnostics")
     if args.trials < 1 or (args.trials != 7 and not (args.cpu or recent)):
-        cli.error("use a positive trial count with --cpu, --p16 or --p17")
+        cli.error("use a positive trial count with --cpu, --p16, --p17 or --p18")
     if recent == (args.p141d is not None):
-        cli.error("provide the a946062 library directory or use --p16 or --p17")
+        cli.error("provide the a946062 library directory or use --p16, --p17 or --p18")
     work = args.work.resolve()
     previous, current = ("42705ca", "P16.4") if args.p16 else ("f47f946", "P15.7")
+    if args.p18:
+        previous, current = "4197282", "P18.5"
     if args.p17:
         previous, current = "cca9a34", "P17.5"
     libs = {} if recent else {"a946062": args.p141d.resolve()}

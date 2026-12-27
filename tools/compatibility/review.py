@@ -629,6 +629,7 @@ def p162(tables):
     if branches:
         raise ValueError(f"Unmatched P16.2 branches {branches}")
     p173(tables, by_source, details)
+    p181(tables)
 
 
 def p173(tables, p16_cases, p16_details):
@@ -727,6 +728,43 @@ def p173(tables, p16_cases, p16_details):
             verification="已验证" if scope == "rust" else "局部验证")
     if prior or mapping:
         raise ValueError("Unmatched P17.3 branch records")
+
+
+def p181(tables):
+    """Only close the two generation axes after the paired conversion replay."""
+    with (BASE / "p18/color.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    prefs = [(int(r["strict"]), int(r["down"]), int(r["up"])) for r in rows]
+    if prefs != [(0, 1, 1)] + [(1, d, u) for d in range(1, 4) for u in (1, 2)]:
+        raise ValueError("Review P18.1 filter preferences")
+    for r in rows:
+        total = int(r["rust"]) + sum(int(r[k]) for k in ("MonochromeTarget", "Upsampling", "Downsampling"))
+        if (total != 74 * 74 or total != int(r["pairs"]) or int(r["alpha_delta"])
+                or int(r["rust"]) != int(r["original"]) + int(r["mono_alpha"]) + int(r["sampled_alpha"])
+                or not 0 < int(r["roundtrips"]) <= int(r["rust"])
+                or not 0 < int(r["exact"]) <= int(r["original"])
+                or int(r["max8"]) > 2 or int(r["max12"]) > 21
+                or not re.fullmatch("[0-9a-f]{64}", r["sha256"])):
+            raise ValueError("Review P18.1 color results")
+    if [sum(int(r[k]) for r in rows) for k in ("original", "rust", "exact", "roundtrips")] != [
+            25976, 26132, 20839, 20972]:
+        raise ValueError("Review P18.1 conversion coverage")
+    pending = {f"tests/conversion.cc#L{line}" for line in (526, 528)}
+    for i, r in enumerate(tables["test-details"]):
+        if r.origin not in pending:
+            continue
+        if r.kind != "GENERATE" or r.phase != "P17" or r.verification != "局部验证":
+            raise ValueError(f"Review P17.3 color subset at {r.origin}")
+        pending.remove(r.origin)
+        tables["test-details"][i] = replace(
+            r, phase="P18", implementation="已移植", verification="已验证",
+            gap="P18.1 两个生成器共同验证 74 × 74 × 7 组。原版成功的 25,976 组全部支持，"
+                "Alpha 全同，8/12 位颜色最大差 2/21。另支持 156 组补不透明 Alpha。",
+            evidence=r.evidence + " docs/p181-color.zh-CN.md docs/p18/color.csv "
+                     "benchmarks/c-api/p181_color.py benchmarks/c-api/p181_color.inc "
+                     "crates/heif-pixels/src/convert.rs crates/heif-pixels/tests/color_state.rs")
+    if pending:
+        raise ValueError("Missing P18.1 conversion generators")
 
 
 def experimental_images(tables):

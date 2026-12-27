@@ -107,17 +107,29 @@ class MatrixTests(unittest.TestCase):
         for r in rows:
             self.assertIn("benchmarks/c-api/p162/import.rs", r.evidence)
 
-    def test_p173_branch_inventory_distinguishes_execution_and_partial_scopes(self):
+    def test_p181_completes_both_p173_partial_generators(self):
         with (ROOT / "docs/p17/ports-details.csv").open() as stream:
             data = {item["source"]: item for item in csv.DictReader(stream)}
         rows = self.latest["test-details"]
         self.assertEqual(set(data), {r.origin for r in rows})
-        self.assertEqual(Counter(r.verification for r in rows), {"已验证": 208, "局部验证": 2})
+        self.assertEqual(Counter(r.verification for r in rows), {"已验证": 210})
         self.assertEqual(Counter(r["scope"] for r in data.values()),
                          {"prior": 93, "dual-port": 28, "rust": 87, "matrix-subset": 2})
-        self.assertEqual({r.origin for r in rows if r.verification == "局部验证"},
-                         {f"tests/conversion.cc#L{i}" for i in (526, 528)})
-        rerun = [data[r.origin] for r in rows if r.phase == "P17"]
+        full = [r for r in rows if r.phase == "P18"]
+        self.assertEqual({r.origin for r in full}, {f"tests/conversion.cc#L{i}" for i in (526, 528)})
+        for r in full:
+            self.assertEqual(data[r.origin]["scope"], "matrix-subset")
+            self.assertIn("docs/p18/color.csv", r.evidence)
+            self.assertIn("crates/heif-pixels/tests/color_state.rs", r.evidence)
+        with (ROOT / "docs/p18/color.csv").open() as stream:
+            results = list(csv.DictReader(stream))
+        self.assertEqual([int(r["pairs"]) for r in results], [74 * 74] * 7)
+        self.assertEqual([int(r["original"]) for r in results], [5192, 5192, 4120, 4056, 3192, 2352, 1872])
+        self.assertEqual([int(r["rust"]) for r in results], [5196, 5196, 4140, 4076, 3212, 2396, 1916])
+        self.assertEqual(sum(int(r["mono_alpha"]) for r in results), 28)
+        self.assertEqual(sum(int(r["sampled_alpha"]) for r in results), 128)
+        self.assertEqual(len({r["sha256"] for r in results}), 7)
+        rerun = [data[r.origin] for r in rows if r.phase in ("P17", "P18")]
         self.assertEqual((len(rerun), len({test for r in rerun for test in r["test"].split("|")})), (89, 22))
         self.assertTrue(all("docs/p17/ports-details.csv" in r.evidence for r in rows))
         self.assertEqual(data["tests/conversion.cc#L1186"]["values"], "sharp-64x64")
@@ -1586,7 +1598,7 @@ class MatrixTests(unittest.TestCase):
         for name in ("网格解码", "旋转", "镜像", "图块并发"):
             with self.subTest(feature=name):
                 row = features[name]
-                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", {"网格解码": "P17", "图块并发": "P16"}.get(name, "P8")))
+                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", {"网格解码": "P18", "图块并发": "P18"}.get(name, "P8")))
                 self.assertIn("HEIC Grid 主图", row.gap)
                 self.assertIn("Alpha", row.gap)
                 self.assertIn("crates/heif-heic/tests/hdr/alpha.rs", row.evidence.split())
@@ -3554,7 +3566,7 @@ class MatrixTests(unittest.TestCase):
         features = {r.name: r for r in self.tables["features"]}
         grid = features["网格编码"]
         self.assertEqual((grid.implementation, grid.verification, grid.phase),
-                         ("部分实现", "局部验证", "P17"))
+                         ("部分实现", "局部验证", "P18"))
         self.assertIn("docs/p16/gain.csv", grid.evidence.split())
         for term in ("HEIC", "ISO 21496-1", "encode_iso_gain_map", "derive_iso_gain_map",
                      "mux_iso_gain_map_grid", "逐块追加", "AVIF"):

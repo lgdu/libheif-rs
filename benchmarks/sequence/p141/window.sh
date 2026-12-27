@@ -14,11 +14,15 @@ case "${2:-}" in
         before=42705ca3dae8f90e3b9d28fd6fe41d47d0ff6a1a
         labels=(--p16)
         ;;
+    --p18)
+        before=41972823842ab1368ab9c5a68b15a0486103f1b1
+        labels=(--p18)
+        ;;
     --p17)
         before=cca9a34d0e4a9ac5bee4eef26cd1f5e467476311
         labels=(--p17)
         ;;
-    *) echo "Expected a source file and optionally --p16 or --p17" >&2; exit 2 ;;
+    *) echo "Expected a source file and optionally --p16, --p17 or --p18" >&2; exit 2 ;;
 esac
 mkdir -p "$work"
 echo "f9e973f44570fffeb32651bd08c85a14377dca5013a95cb3d91929e7a3a25ae9  $input" | sha256sum -c -

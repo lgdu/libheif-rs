@@ -1,0 +1,9 @@
+file,base_size,base_bits,base_fnv64,gain_size,gain_bits,gain_fnv64
+iso-hlg.avif,132x130,10,49d9bccd1c18b1c8,66x65,10,1360ce39f427edaf
+iso-hlg.heic,132x130,10,49d9bccd1c18b1c8,66x65,10,1360ce39f427edaf
+iso-pq.avif,132x130,10,8e223f12c1fa579c,66x65,10,1360ce39f427edaf
+iso-pq.heic,132x130,10,8e223f12c1fa579c,66x65,10,1360ce39f427edaf
+iso-rotate-10.avif,120x180,10,ed0f83b95521eb19,80x120,10,0a27c802eca6de61
+iso-rotate-10.heic,120x180,10,ed0f83b95521eb19,80x120,10,0a27c802eca6de61
+iso-rotate-12.avif,120x180,10,a5b57e0fa1d78441,80x120,10,0a27c802eca6de61
+iso-rotate-12.heic,120x180,10,a5b57e0fa1d78441,80x120,10,0a27c802eca6de61

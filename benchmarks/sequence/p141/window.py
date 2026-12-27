@@ -17,10 +17,13 @@ cli = argparse.ArgumentParser(description=__doc__)
 for key in ("work", "original", "rust"):
     cli.add_argument("--" + key, type=Path, required=True)
 compare = cli.add_mutually_exclusive_group()
+compare.add_argument("--p18", action="store_true", help="Compare P17 with P18")
 compare.add_argument("--p17", action="store_true", help="Compare P16 with P17")
 compare.add_argument("--p16", action="store_true", help="Compare the P15 baseline with P16")
 args = cli.parse_args()
 previous, current = ("42705ca", "P16.4") if args.p16 else ("a946062", "P14.1e")
+if args.p18:
+    previous, current = "4197282", "P18.5"
 if args.p17:
     previous, current = "cca9a34", "P17.5"
 if not __debug__:

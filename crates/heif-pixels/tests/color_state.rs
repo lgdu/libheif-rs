@@ -357,3 +357,87 @@ fn malformed_layout_and_unsupported_state_rejection() {
         Err(MonochromeTarget)
     ));
 }
+
+#[test]
+fn primaries_use_the_requested_matrix_even_under_transparent_pixels() {
+    let src = ColorState {
+        layout: RgbLe,
+        bit_depth: 8,
+        alpha: true,
+        matrix: 6,
+        full_range: true,
+    };
+    let rgba = [255, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255];
+    // Full-range Y, Cb and Cr codes for red, green and blue. Matrix 2
+    // resolves to BT.601. Hidden red must not be premultiplied away.
+    let bt601 = [76, 150, 29, 85, 44, 255, 255, 21, 107];
+    for (matrix, expected) in [
+        (1, [54, 182, 18, 99, 30, 255, 255, 12, 116]),
+        (2, bt601),
+        (6, bt601),
+        (7, [54, 179, 22, 98, 30, 255, 255, 15, 114]),
+        (9, [67, 173, 15, 92, 36, 255, 255, 11, 118]),
+    ] {
+        let target = ColorState {
+            layout: Ycbcr444,
+            matrix,
+            ..src
+        };
+        let out = src
+            .convert(3, 1, &rgba, target, SequenceColorOptions::default())
+            .unwrap();
+        assert_eq!(&out[..9], &expected, "matrix {matrix}");
+        assert_eq!(&out[9..], &[0, 128, 255]);
+    }
+}
+
+#[test]
+fn one_pixel_axes_keep_subsampled_gbr_edges_and_unscaled_coverage() {
+    let gbr = ColorState {
+        layout: Ycbcr420,
+        bit_depth: 8,
+        alpha: false,
+        matrix: 0,
+        full_range: true,
+    };
+    let rgb = ColorState {
+        layout: RgbLe,
+        alpha: true,
+        ..gbr
+    };
+    let nearest = options(Down::Nearest, Up::Nearest, true);
+    for (w, h) in [(3, 1), (1, 3)] {
+        let data = [20, 21, 22, 10, 13, 30, 33];
+        let out = gbr.convert(w, h, &data, rgb, nearest).unwrap();
+        assert_eq!(out, [30, 20, 10, 255, 30, 21, 10, 255, 33, 22, 13, 255]);
+        assert_eq!(rgb.convert(w, h, &out, gbr, nearest).unwrap(), data);
+    }
+    let limited = ColorState {
+        layout: Ycbcr422,
+        matrix: 9,
+        full_range: false,
+        ..rgb
+    };
+    let wide = ColorState {
+        layout: RgbBe,
+        bit_depth: 10,
+        ..rgb
+    };
+    let data = [16, 126, 235, 128, 128, 128, 128, 128, 128, 0, 100, 255];
+    let out = limited
+        .convert(1, 3, &data, wide, SequenceColorOptions::default())
+        .unwrap();
+    let expected =
+        [0u16, 0, 0, 0, 518, 518, 518, 401, 1023, 1023, 1023, 1023].map(u16::to_be_bytes);
+    assert_eq!(out, expected.as_flattened());
+    let limit = heif_pixels::MAX_PIXELS;
+    assert_eq!(wide.byte_len(1, limit).unwrap(), 8 * limit as usize);
+    assert!(matches!(
+        wide.byte_len(limit + 1, 1),
+        Err(PixelError::Limit)
+    ));
+    assert!(matches!(
+        wide.convert(65536, 65536, &[], gbr, nearest),
+        Err(ColorConversionError::Pixels(PixelError::Limit))
+    ));
+}

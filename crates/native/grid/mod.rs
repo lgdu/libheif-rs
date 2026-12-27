@@ -862,13 +862,14 @@ fn render_grid(
                 i
             };
             let tile = &grid.tiles[slot];
+            let timer = timer.as_deref_mut();
             #[cfg(all(not(heif_av1), feature = "bench"))]
-            let mut timer = {
+            let timer = {
                 tiles += 1;
                 if crate::stages::active() {
                     Some(&mut diagnostic)
                 } else {
-                    timer.as_deref_mut()
+                    timer
                 }
             };
 
@@ -894,16 +895,12 @@ fn render_grid(
                 };
                 #[cfg(heif_av1)]
                 let stored =
-                    native::owned::tile(&mut surface, tile, timer.as_deref_mut(), |picture| {
-                        store(picture.view())
-                    });
+                    native::owned::tile(&mut surface, tile, timer, |picture| store(picture.view()));
                 #[cfg(not(heif_av1))]
-                let stored = with_tile(tile, 1, timer.as_deref_mut(), |picture| {
-                    store(picture.view())
-                });
+                let stored = with_tile(tile, 1, timer, |picture| store(picture.view()));
                 stored??
             } else {
-                canvas.tile(tile, slot % cols, slot / cols, timer.as_deref_mut())?
+                canvas.tile(tile, slot % cols, slot / cols, timer)?
             };
             compatible(&mut info, result)?;
             i = next.fetch_add(1, Ordering::Relaxed);

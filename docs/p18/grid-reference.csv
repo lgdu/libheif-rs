@@ -1,0 +1,11 @@
+format,width,height,depth,alpha,orientation,libheif_write,libheif_decode,rust_open
+avif,123,119,8,10,1,ok,2/118,2/0
+avif,123,119,10,12,6,ok,2/118,2/0
+avif,123,119,12,10,1,ok,2/118,2/0
+avif,123,119,10,10,1,ok,2/118,2/0
+avif,65,65,10,10,1,ok,2/118,2/0
+heic,123,119,8,10,1,ok,2/118,2/0
+heic,123,119,10,12,6,ok,2/118,2/0
+heic,123,119,12,10,1,ok,2/118,2/0
+heic,123,119,10,10,1,ok,2/118,2/0
+heic,65,65,10,10,1,ok,2/118,2/0
