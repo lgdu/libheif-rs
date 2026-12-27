@@ -87,6 +87,7 @@ def apply_status(tables, path, *, direct=True, latest=True):
         if latest:
             review.p15(tables)
             review.p162(tables)
+            review.experimental_images(tables)
     return previous
 
 
@@ -111,7 +112,7 @@ def validate(tables, data):
                 raise ValueError(f"Bad upstream location {r.origin}")
             if not all([r.kind, r.group, r.name, r.detail, r.gap]) or \
                     r.implementation not in IMPLEMENTATION or r.verification not in VERIFICATION or \
-                    not re.fullmatch(r"P(?:[1-9]|1[0-3])(?: → P12)?", r.phase):
+                    not re.fullmatch(r"P(?:[1-9]|1[0-6])(?: → P12)?", r.phase):
                 raise ValueError(f"Incomplete status in {key}: {r}")
             if r.verification in {"已验证", "局部验证", "仅源码核对", "差异复现"} or \
                     r.implementation not in {"未实现", "未移植"}:

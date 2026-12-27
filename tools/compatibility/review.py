@@ -600,3 +600,56 @@ def p162(tables):
             evidence=r.evidence + evidence)
     if targets:
         raise ValueError(f"Unmatched public test targets {targets}")
+
+    # A passing parent alone cannot upgrade a SECTION or GENERATE row.
+    # Link only the values observed after the corresponding assertions.
+    by_source = {r["source"]: r for r in ports}
+    details = read("port-details")
+    branches = {(r["suite"], r["source"]): r for r in details}
+    if len(branches) != 28 or len(details) != 28:
+        raise ValueError("Review P16.2 branch inventory")
+    for i, r in enumerate(tables["test-details"]):
+        row = branches.pop((r.group, r.origin), None)
+        if row is None:
+            continue
+        case = by_source[row["case_source"]]
+        if (row["kind"] != r.kind or row["test"] != case["test"] or case["suite"] != r.group
+                or not r.detail.startswith(case["case"].strip() + " / ")
+                or r.implementation == "已移植" or r.verification == "上游停用"):
+            raise ValueError(f"Unexpected parent for branch {r.origin}")
+        values = row["values"].split("|")
+        expected = {"derived_images_shared_input_threads": 3, "mini_security_limits": 4,
+                    "mini_decode": 2, "overlay_amplification": 2, "sequence_mixed_bit_depth": 2}
+        if len(set(values)) != len(values) or not all(values) or len(values) != expected.get(r.group, 1):
+            raise ValueError(f"Review branch values for {r.origin}")
+        tables["test-details"][i] = replace(
+            r, implementation="已移植", verification="已验证",
+            gap=f"P16.2 独立 Rust 用例记录断言结果，两端各通过 {len(values)} 组。",
+            evidence=(r.evidence + " docs/p16/port-details.csv benchmarks/c-api/p162/ports.py " + case["path"]).strip())
+    if branches:
+        raise ValueError(f"Unmatched P16.2 branches {branches}")
+
+
+def experimental_images(tables):
+    """Track optional image functions separately from the stable ABI inventory."""
+    for table, count in (("api", 4), ("types", 6), ("config", 11)):
+        found = 0
+        for i, r in enumerate(tables[table]):
+            if not (r.kind == "实验函数" or r.group == "heif_tiled_image_parameters" or
+                    (r.group == "experimental" and r.name.startswith(("heif_pyramid_layer_info", "heif_tiled_image_parameters")))):
+                continue
+            found += 1
+            note = ("二维同配置 AV1 或 HEVC，额外维度仅允许为零。"
+                    if "tiled" in r.name or "tiled" in r.group else
+                    "独立图层双向验证，Grid 层仅 Rust 写出并由双方读取。")
+            tables[table][i] = replace(
+                r, implementation="部分实现", verification="局部验证", phase="P16",
+                gap="P16.2 WITH_EXPERIMENTAL_IMAGE_API 单独启用。默认 466 个稳定符号保持不变。" + note,
+                evidence="docs/p162-layers.zh-CN.md benchmarks/c-api/p162_layers.cc docs/p16/layers.csv docs/p16/layers-stable.csv")
+        if found != count:
+            raise ValueError(f"Review experimental {table} coverage")
+    for i, r in enumerate(tables["config"]):
+        if r.name == "ENABLE_EXPERIMENTAL_FEATURES":
+            tables["config"][i] = replace(r, phase="P16",
+                gap="控制 heif-enc 实验元数据选项。四个实验函数和头文件由 WITH_EXPERIMENTAL_IMAGE_API 单独启用。",
+                evidence=r.evidence + " CMakeLists.txt docs/p162-layers.zh-CN.md")

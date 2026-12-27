@@ -37,6 +37,18 @@ unsafe extern "C" {
     fn mock_count() -> i32;
 }
 
+// Record only completed assertions. The runner checks the exact source lines
+// and parameter values, separately on each provider, before publishing a row.
+fn detail(line: usize, value: impl std::fmt::Display) {
+    use std::io::Write;
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("branches.tsv")
+        .unwrap();
+    writeln!(log, "{line}\t{value}").unwrap();
+}
+
 #[track_caller]
 fn check(err: heif_error) {
     if err.code != 0 {
@@ -345,7 +357,9 @@ impl Image {
             (heif_channel_Cb, 2),
             (heif_channel_Cr, 2),
         ] {
-            i.add(c, (w + s - 1) / s, (h + s - 1) / s, bits, |_, _| 128);
+            i.add(c, (w + s - 1) / s, (h + s - 1) / s, bits, |_, _| {
+                1 << (bits - 1)
+            });
         }
         i
     }

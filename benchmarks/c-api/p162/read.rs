@@ -123,6 +123,7 @@ fn derived_images_shared_input_threads_265_jpeg2000() {
         // SAFETY: borrowed live handle.
         assert_eq!(unsafe { heif_image_handle_get_luma_bits_per_pixel(h.0) }, 8);
         assert_eq!(h.decode(NATIVE, None, None).unwrap().size(), (512, 512));
+        detail(271, ["iovl", "iden", "grid"][kind as usize]);
     }
 }
 
@@ -366,17 +367,18 @@ fn transformation_amplification_226_identical() {
 }
 #[test]
 fn transformation_amplification_231_duplicate() {
-    for (n, per, base, kind, disabled) in [
-        (0, 0, 2, 0, false),
-        (1, 2, 0, 0, false),
-        (0, 0, 2, 1, false),
-        (0, 0, 2, 2, false),
-        (0, 0, 2, 0, true),
+    for (line, n, per, base, kind, disabled) in [
+        (232, 0, 0, 2, 0, false),
+        (238, 1, 2, 0, 0, false),
+        (244, 0, 0, 2, 1, false),
+        (250, 0, 0, 2, 2, false),
+        (256, 0, 0, 2, 0, true),
     ] {
         assert_eq!(
             transforms(n, per, base, kind, false, disabled),
             (heif_error_Invalid_input, heif_suberror_Invalid_property)
         );
+        detail(line, "reject");
     }
 }
 #[test]
@@ -415,6 +417,7 @@ fn mini_decode_51_handle() {
                 (256, 256)
             );
         }
+        detail(56, name);
     }
 }
 #[test]
@@ -441,7 +444,7 @@ fn mini_decode_109_planes() {
         }
     }
 }
-fn mini_limits(block: u64, total: u64, ok: bool) {
+fn mini_limits(line: usize, block: u64, total: u64, ok: bool) {
     for name in [
         "lightning_mini.heif",
         "simple_osm_tile_meta.avif",
@@ -474,17 +477,18 @@ fn mini_limits(block: u64, total: u64, ok: bool) {
             );
             assert!(message(e).contains("MinimizedImageBox"));
         }
+        detail(line, name);
     }
 }
 #[test]
 fn mini_security_limits_87_block() {
-    mini_limits(1024, 0, false)
+    mini_limits(89, 1024, 0, false)
 }
 #[test]
 fn mini_security_limits_104_total() {
-    mini_limits(0, 1024, false)
+    mini_limits(106, 0, 1024, false)
 }
 #[test]
 fn mini_security_limits_121_sufficient() {
-    mini_limits(65536, 262144, true)
+    mini_limits(123, 65536, 262144, true)
 }

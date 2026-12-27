@@ -39,7 +39,8 @@ fn overlay_amplification_362_shallow() {
 #[test]
 fn overlay_amplification_380_crop() {
     for strict in [false, true] {
-        budget(380, strict, None, false)
+        budget(380, strict, None, false);
+        detail(385, strict);
     }
 }
 #[test]
@@ -249,12 +250,14 @@ fn overlay_offsets_682_mixed() {
                 (false, false) => (255 - 2 * i) * 257,
             }
         });
+        detail(if reverse { 712 } else { 683 }, "promote");
     }
     let c = offset(8, 8, positions, false, 8, 16, false);
     assert_eq!(
         c.primary().decode(RGB, None, None).unwrap_err().code,
         heif_error_Unsupported_feature
     );
+    detail(748, "reject");
 }
 
 fn tiled(line: i32, rotate: bool, variant: bool) -> Context {

@@ -293,7 +293,7 @@ fn sequence_no_decoder_output_493_physical() {
 
 #[test]
 fn sequence_mixed_bit_depth_189_unequal() {
-    for format in [heif_compression_AV1, heif_compression_HEVC] {
+    for (line, format) in [(191, heif_compression_AV1), (206, heif_compression_HEVC)] {
         for (a, b) in [(8, 10), (10, 8)] {
             let c = Context::new();
             let enc = c.encoder(format);
@@ -304,6 +304,7 @@ fn sequence_mixed_bit_depth_189_unequal() {
             if e.code == heif_error_Encoder_plugin_error {
                 assert_eq!(e.subcode, heif_suberror_Unsupported_bit_depth);
             }
+            detail(line, format_args!("{a}-to-{b}"));
         }
     }
 }

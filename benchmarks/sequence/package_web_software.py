@@ -41,6 +41,8 @@ def main():
     parser.add_argument('--verified', required=True, type=Path, help='tested Wasm and JS directory')
     parser.add_argument('--de265', type=Path, required=True, help='v0.1.2 release source tarball')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--guide', type=Path,
+                        help='standalone usage guide when packaging a build preceding its report')
     args = parser.parse_args()
 
     def git(*cmd):
@@ -73,10 +75,14 @@ def main():
             if files[name] != (args.verified / name).read_bytes():
                 raise ValueError(f'committed {name} differs from the tested module')
     base = f'https://github.com/lgdu/libheif-rs/blob/{ref}/'
-    readme = git('show', ref + ':docs/p163-web.zh-CN.md').decode()
-    files['README.zh-CN.md'] = (readme.replace('](../', '](' + base)
-                                .replace('](p16/', '](' + base + 'docs/p16/')
-                                .replace('](p158-', '](' + base + 'docs/p158-')).encode()
+    if args.guide:
+        files['README.zh-CN.md'] = args.guide.read_bytes()
+    else:
+        readme = git('show', ref + ':docs/p163-web.zh-CN.md').decode()
+        files['README.zh-CN.md'] = (readme.replace('](../', '](' + base)
+                                    .replace('](p16/', '](' + base + 'docs/p16/')
+                                    .replace('](p15/', '](' + base + 'docs/p15/')
+                                    .replace('](p158-', '](' + base + 'docs/p158-')).encode()
     files['SHA256SUMS'] = ''.join(f'{sha256(v).hexdigest()}  {k}\n'
                                  for k, v in sorted(files.items())).encode()
     with zipfile.ZipFile(args.output, 'w') as out:

@@ -190,9 +190,9 @@ def verify_p15_plugins(arch, rows):
     check_capture("plugin", rows)
 
 
-def verify(root, capture=False, stream=False, window=False, final=False, baseline=None, p15=False):
-    final = final or p15
-    base = "p14" if p15 else "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
+def verify(root, capture=False, stream=False, window=False, final=False, baseline=None, p15=False, p16=False):
+    final = final or p15 or p16
+    base = "p15" if p16 else "p14" if p15 else "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
     suites = WINDOW if window else STREAM if stream else CAPTURE if capture else {}
     prefix = "p141d-" if window else "p141c-" if stream else "p141b-"
     previous = {(r["panel"], r["file"]): r for r in read(DOCS / base / "regression.csv")}
@@ -206,7 +206,7 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
     changed = []
     for panel in PANELS:
         folder = root / panel
-        if p15 and panel != "linux-summary":
+        if (p15 or p16) and panel != "linux-summary":
             assert (folder / "p155-ports.csv").is_file(), f"Missing P15 results for {panel}"
         for path in sorted(folder.rglob("*.csv")):
             name = str(path.relative_to(folder))
@@ -237,7 +237,7 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
                 assert hashlib.sha256(original.read_bytes()).hexdigest() == before["sha256"], original
             if p15 and name == "p141b-plugin.csv" and panel != "linux-summary":
                 verify_p15_plugins(panel.removeprefix("reports-"), rows)
-            elif final and key == ("linux-summary", "p13-native.csv"):
+            elif final and not p16 and key == ("linux-summary", "p13-native.csv"):
                 native = read(original) if baseline is not None else read(
                     DOCS / ("p14/native.csv" if p15 else "p13-native.csv"))
                 assert rows == [dict(row, rust_tests="123" if p15 else "47") for row in native], key
@@ -320,6 +320,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true", help="Compare the exact archived run, including timings")
     parser.add_argument("--baseline", type=Path, help="Also check raw CSV files from the previous stage against the archived hashes")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--p16", action="store_true", help="P16 against P15, including independent Rust ports")
     group.add_argument("--p15", action="store_true", help="P15 against P14, including independent Rust ports")
     group.add_argument("--final", action="store_true", help="P14 final against P14.1d, including window and capture tests")
     group.add_argument("--window", action="store_true", help="P14.1 batch four, bounded packets, Alpha and NAL")
@@ -328,10 +329,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("Assertions must be enabled")
-    if args.baseline is not None and not (args.final or args.p15):
-        parser.error("--baseline requires --final or --p15")
-    folder = DOCS / ("p15" if args.p15 else "p14" if args.final else "p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
-    for name, data in verify(args.root, args.capture, args.stream, args.window, args.final, args.baseline, args.p15).items():
+    if args.baseline is not None and not (args.final or args.p15 or args.p16):
+        parser.error("--baseline requires --final, --p15 or --p16")
+    folder = DOCS / ("p16" if args.p16 else "p15" if args.p15 else "p14" if args.final else "p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
+    for name, data in verify(args.root, args.capture, args.stream, args.window, args.final, args.baseline, args.p15, args.p16).items():
         path = folder / name
         if args.check:
             if data != path.read_text():

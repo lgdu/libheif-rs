@@ -38,7 +38,7 @@ def build(a):
     ffi = a.work / "api.rs"
     include = "-I" + str(a.prefix / "include")
     builtin = subprocess.check_output([os.getenv("CC", "cc"), "-print-file-name=include"], text=True).strip()
-    subprocess.run(["bindgen", "--no-layout-tests", "--no-prepend-enum-name", "--no-doc-comments",
+    subprocess.run(["bindgen", "--formatter=none", "--no-layout-tests", "--no-prepend-enum-name", "--no-doc-comments",
                     "--allowlist-item", "heif_.*", "--with-derive-default", headers, "-o", ffi,
                     "--", include, "-I" + builtin], check=True)
     generate(tests, a.work / "builders.inc")
@@ -113,6 +113,63 @@ def verify_mux(path, encoder):
         raise ValueError(f"Wrong decoded size or pixels in {output}")
 
 
+def branch_log(work, test):
+    path = work / test / "branches.tsv"
+    values = {}
+    if path.exists():
+        for row in path.read_text().splitlines():
+            line, value = row.split("\t")
+            values.setdefault(int(line), []).append(value)
+    return values
+
+
+def verify_details(a, cases):
+    # Scope follows the active TEST_CASE. In particular, do not claim the
+    # two later uniform-depth sections already ported before this batch.
+    data = []
+    for test, (suite, source, *_) in cases.items():
+        line = int(source.split("#L")[-1])
+        text = (a.source / "tests" / f"{suite}.cc").read_text().splitlines()
+        expected = {}
+        for index, code in enumerate(text[line:], start=line + 1):
+            if code.startswith("TEST_CASE("):
+                break
+            mark = re.search(r"\b(SECTION|GENERATE)\(", code)
+            if mark:
+                expected[index] = mark.group(1)
+        left, right = (branch_log(a.work / provider, test) for provider in PROVIDERS)
+        if left != right or left.keys() != expected.keys():
+            raise ValueError(f"Branch mismatch in {test}: {left}, {right}, expected {expected}")
+        for number, kind in expected.items():
+            values = left[number]
+            if kind == "GENERATE":
+                names = {
+                    "derived_images_shared_input_threads": ["iovl", "iden", "grid"],
+                    "mini_decode": ["simple_osm_tile_alpha.avif", "simple_osm_tile_meta.avif"],
+                    "mini_security_limits": ["lightning_mini.heif", "simple_osm_tile_meta.avif",
+                                             "simple_osm_tile_alpha.avif", "mini_size_zero.avif"],
+                    "overlay_amplification": ["false", "true"],
+                }
+                valid = names[suite]
+            elif suite == "sequence_mixed_bit_depth":
+                valid = ["8-to-10", "10-to-8"]
+            else:
+                valid = [values[0]]
+            if values != valid:
+                raise ValueError(f"Branch values for {suite}:{number}: {values}, expected {valid}")
+            data.append([suite, f"tests/{suite}.cc#L{number}", kind, source, test,
+                         "|".join(values), "pass", "pass"])
+    if len(data) != 28 or sum(len(row[5].split("|")) for row in data) != 43:
+        raise ValueError("Review P16.2 section and generator inventory")
+    path = a.work / "port-details.csv"
+    with path.open("w") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["suite", "source", "kind", "case_source", "test", "values", *PROVIDERS])
+        writer.writerows(data)
+    if a.check and path.read_bytes() != (ROOT / "docs/p16" / path.name).read_bytes():
+        raise ValueError(f"Review changed details in {path}")
+
+
 def run(a):
     if a.rust.samefile(a.original) or not any(a.modules.glob("*.so")):
         raise ValueError("Use distinct providers and a populated trusted plugin directory")
@@ -166,7 +223,8 @@ def run(a):
             raise ValueError(f"Review changed results in {out}")
     if set(results.values()) != {"pass"}:
         raise RuntimeError(f"See per-process logs in {a.work}")
-    print(f"Verified {len(cases)} public ports and {len(ENCODERS)} encoder reruns on both providers")
+    verify_details(a, cases)
+    print(f"Verified {len(cases)} public ports, 28 branch records and {len(ENCODERS)} encoder reruns on both providers")
 
 
 if __name__ == "__main__":

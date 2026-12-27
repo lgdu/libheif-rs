@@ -29,20 +29,20 @@ def measure(work, library, name, count):
     return elapsed, peak, fields
 
 
-def diagnose(work, libs, cpu):
+def diagnose(work, libs, cpu, previous, current, trials):
     # This driver runs no other children, so the RUSAGE_CHILDREN delta
     # includes just the rss launcher and its waited-for probe. Check the
     # previous full run's digest to guard against accidental workload drift.
     with (work / "window.csv").open() as f:
         rows = [r for r in csv.DictReader(f)
-                if r["provider"] in ("f47f946", "P15.7") and r["mode"] in ("index", "seek", "raw", "first")]
+                if r["provider"] in (previous, current) and r["mode"] in ("index", "seek", "raw", "first")]
     if len(rows) != 32:
-        raise ValueError("Expected 32 P15 window results")
+        raise ValueError("Expected 32 window results")
     data = []
-    for trial in range(8):
+    for trial in range(trials + 1):
         for row in (rows if trial % 2 == 0 else reversed(rows)):
             path, mode, key = row["path"], row["mode"], row["provider"]
-            exe = "old" if key == "f47f946" else "new"
+            exe = "old" if key == previous else "new"
             native = mode in ("raw", "first")
             cmd = ["./client", path, mode] if native else [f"./{exe}-probe", mode, path]
             env = os.environ.copy()
@@ -74,18 +74,26 @@ def diagnose(work, libs, cpu):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("work", type=Path, help="P15 window.sh run directory with old and new builds")
-    cli.add_argument("p141d", type=Path, help="directory containing the a946062 libheif.so.1")
+    cli.add_argument("work", type=Path, help="P15 or P16 window.sh run directory with old and new builds")
+    cli.add_argument("p141d", type=Path, nargs="?", help="directory containing the a946062 libheif.so.1")
     cli.add_argument("--cpu", action="store_true", help="record user plus system time for both P15 probes instead")
+    cli.add_argument("--p16", action="store_true", help="diagnose P15 versus P16 after window.sh --p16")
+    cli.add_argument("--trials", type=int, default=7, help="number of measured rounds in CPU mode")
     args = cli.parse_args()
+    if args.trials < 1 or (args.trials != 7 and not (args.cpu or args.p16)):
+        cli.error("use a positive trial count with --cpu or --p16")
+    if args.p16 == (args.p141d is not None):
+        cli.error("provide the a946062 library directory or use --p16")
     work = args.work.resolve()
-    libs = {"a946062": args.p141d.resolve(), "f47f946": work / "old/release", "P15.7": work / "new/release"}
+    previous, current = ("42705ca", "P16.4") if args.p16 else ("f47f946", "P15.7")
+    libs = {} if args.p16 else {"a946062": args.p141d.resolve()}
+    libs.update({previous: work / "old/release", current: work / "new/release"})
     if len({(v / "libheif.so.1").resolve(strict=True) for v in libs.values()}) != len(libs):
         raise ValueError("Distinct library builds required")
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
-    if args.cpu:
-        diagnose(work, libs, cpu)
+    if args.cpu or args.p16:
+        diagnose(work, libs, cpu, previous, current, args.trials)
         return
     cases = [(f, n, key) for f, n in [("b.mp4", 21312), ("multi.mp4", 106560)] for key in libs]
     reference = {}

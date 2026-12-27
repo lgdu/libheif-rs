@@ -16,11 +16,13 @@ import time
 cli = argparse.ArgumentParser(description=__doc__)
 for key in ("work", "original", "rust"):
     cli.add_argument("--" + key, type=Path, required=True)
+cli.add_argument("--p16", action="store_true", help="Compare the P15 baseline with P16")
 args = cli.parse_args()
+previous, current = ("42705ca", "P16.4") if args.p16 else ("a946062", "P14.1e")
 if not __debug__:
     cli.error("Assertions must be enabled")
-libs = {"libheif-1.23.7": args.original.resolve(), "a946062": args.work.resolve() / "old/release",
-        "P14.1e": args.rust.resolve()}
+libs = {"libheif-1.23.7": args.original.resolve(), previous: args.work.resolve() / "old/release",
+        current: args.rust.resolve()}
 os.chdir(args.work)
 cpu = min(os.sched_getaffinity(0))
 os.sched_setaffinity(0, {cpu})
@@ -96,7 +98,7 @@ def playback():
         assert [r[2] for r in trace] == ([1]*4 if stem == "b" else [1, 2, 2, 2])
         for i, (n, base, desc, held) in enumerate(trace):
             group = decoded.stdout[i*48*size:(i+1)*48*size]
-            rows.append([frag, "P14.1e", "FFmpeg", base, desc, held, 48, 0, 0, hashlib.sha256(group).hexdigest()])
+            rows.append([frag, current, "FFmpeg", base, desc, held, 48, 0, 0, hashlib.sha256(group).hexdigest()])
         # The C API expands limited range. FFmpeg's rounding differs by
         # one. The original C decoder may present B frames in another order.
         full = run(["ffmpeg", "-v", "error", "-i", flat, "-frames:v", "96",
@@ -182,11 +184,11 @@ def benchmark():
         for suffix in ["", ".frag"]:
             path = stem + suffix + ".mp4"
             for mode in ("open", "index", "seek"):
-                for label, exe in [("a946062", "old"), ("P14.1e", "new")]:
+                for label, exe in [(previous, "old"), (current, "new")]:
                     cases.append((path, mode, label, [f"./{exe}-probe", mode, path]))
             if suffix:
-                for label, exe, mode in [("a946062", "old", "retain"), ("P14.1e", "new", "retain"),
-                                         ("P14.1e", "new", "window")]:
+                for label, exe, mode in [(previous, "old", "retain"), (current, "new", "retain"),
+                                         (current, "new", "window")]:
                     cases.append((path, mode, label, [f"./{exe}-probe", mode, path]))
             for provider in libs:
                 if suffix and provider == "libheif-1.23.7":

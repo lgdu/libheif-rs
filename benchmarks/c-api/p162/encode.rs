@@ -288,7 +288,7 @@ fn encode_handle_queries_86_written_image() {
             continue;
         }
         let c = Context::new();
-        let i = solid(64, PLANAR, 8, &CHANNELS, 128);
+        let i = solid(64, PLANAR, 8, &CHANNELS, 64);
         let enc = c.encoder(fmt);
         let mut out = null_mut();
         // SAFETY: queries only on a successfully encoded, live handle.
@@ -344,11 +344,12 @@ const YCC: [u32; 3] = [heif_channel_Y, heif_channel_Cb, heif_channel_Cr];
 #[test]
 fn encode_hevc_bitdepth_148_range() {
     assert_eq!(admit(Image::yuv(64, 64, 8), false).0, 0);
-    for (layout, channels, seq) in [
-        (MONO, &YCC[..1], false),
-        (YUV, &YCC[..], false),
-        (PLANAR, &CHANNELS[..], false),
-        (YUV, &YCC[..], true),
+    detail(154, "control");
+    for (line, layout, channels, seq) in [
+        (162, YUV, &YCC[..], false),
+        (168, MONO, &YCC[..1], false),
+        (174, PLANAR, &CHANNELS[..], false),
+        (180, YUV, &YCC[..], true),
     ] {
         let (code, sub, msg) = admit(solid(64, layout, 16, channels, 128), seq);
         assert_eq!(
@@ -359,23 +360,26 @@ fn encode_hevc_bitdepth_148_range() {
             )
         );
         assert!(msg.contains("hvcC"));
+        detail(line, "16-bit");
     }
 }
 #[test]
 fn encode_plane_layout_119_channels() {
     assert_eq!(admit(solid(32, PLANAR, 8, &CHANNELS, 128), false).0, 0);
+    detail(126, "control");
     let [r, g, b] = CHANNELS;
-    for (layout, channels) in [
-        (PLANAR, &CHANNELS[..2]),
-        (YUV, &YCC[..2]),
-        (PLANAR, &[r, g, b, heif_channel_depth]),
-        (MONO, &YCC[..2]),
-        (PLANAR, &[r, r, g, b]),
+    for (line, layout, channels) in [
+        (137, PLANAR, &CHANNELS[..2]),
+        (144, YUV, &YCC[..2]),
+        (151, PLANAR, &[r, g, b, heif_channel_depth]),
+        (159, MONO, &YCC[..2]),
+        (166, PLANAR, &[r, r, g, b]),
     ] {
         assert_eq!(
             admit(solid(32, layout, 8, channels, 128), false).0,
             heif_error_Usage_error
         );
+        detail(line, "reject");
     }
     let i = solid(32, PLANAR, 8, &CHANNELS, 128);
     let mut id = 0;
@@ -392,6 +396,7 @@ fn encode_plane_layout_119_channels() {
         )
     });
     assert_eq!(admit(i, false).0, 0);
+    detail(176, "accept");
 }
 #[test]
 fn encode_plane_layout_200_depth() {
