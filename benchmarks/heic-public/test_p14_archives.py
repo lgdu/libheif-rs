@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recalculate P14–P17 snapshots from public CSVs without access to either runner."""
+"""Recalculate P14–P18 snapshots from public CSVs without access to either runner."""
 from collections import defaultdict
 import csv
 from pathlib import Path
@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import p175_report
+import p185_report
 
 from p13_report import AVIF, INPUTS, LABELS, SINGLE
 from perf import SDK_SHA256, SDK_VERSION
@@ -17,7 +18,8 @@ SNAPSHOTS = {RESULTS / "initial": "0e469a0116eedec3de71d04bd14225aa32535671",
              RESULTS: "f47f946af14edf129ced9c5abe647258fb9f272b",
              RESULTS.parent / "p15": "afbe1209cfe39ea89db559ff98fda3b382cab795",
              RESULTS.parent / "p16": "9d89b256792248cae60a8b6ab99a76a29b9f35f8",
-             RESULTS.parent / "p17": "cf574041586b26b6df52bedfc3a16c4df4e5f78d"}
+             RESULTS.parent / "p17": "cf574041586b26b6df52bedfc3a16c4df4e5f78d",
+             RESULTS.parent / "p18": "a7ed5365054ffe8af2c448f411e3424ba3d4e781"}
 
 
 def records(folder, name):
@@ -94,24 +96,52 @@ class PublishedScores(unittest.TestCase):
             self.assertFalse(groups)
 
     def test_p17_latency_and_control_groups(self):
-        folder = RESULTS.parent / "p17"
+        self.verify_latency(RESULTS.parent / "p17", False)
+
+    def test_p18_latency_and_control_groups(self):
+        self.verify_latency(RESULTS.parent / "p18", True)
+
+    def verify_latency(self, folder, p18):
         rows = records(folder, "latency-trials")
-        self.assertEqual(len(rows), 864)
+        self.assertEqual(len(rows), 1296 if p18 else 864)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            files = []
-            for arch in p175_report.ARCHES:
-                files.append(root / (arch + ".csv"))
-                with files[-1].open("w") as f:
-                    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-                    writer.writeheader()
-                    writer.writerows(r for r in rows if r["arch"] == arch)
-            p175_report.latency(files, root, SNAPSHOTS[folder])
+            files = self.per_arch(root, rows)
+            p175_report.latency(files, root, SNAPSHOTS[folder], p18)
             (root / "decode.csv").write_bytes((folder / "decode.csv").read_bytes())
             p175_report.controls(root)
             for table in ("latency", "native-paths"):
                 self.assertEqual(records(root, table), records(folder, table))
             with self.assertRaises(ValueError):
-                p175_report.latency([files[0], files[0]], root, SNAPSHOTS[folder])
+                p175_report.latency([files[0], files[0]], root, SNAPSHOTS[folder], p18)
             with self.assertRaises(ValueError):
-                p175_report.latency(files, root, "0" * 40)
+                p175_report.latency(files, root, "0" * 40, p18)
+
+    @staticmethod
+    def per_arch(root, rows):
+        files = []
+        for arch in p175_report.ARCHES:
+            files.append(root / (arch + ".csv"))
+            with files[-1].open("w") as f:
+                writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(r for r in rows if r["arch"] == arch)
+        return files
+
+    def test_p18_grid_diagnostics(self):
+        folder = RESULTS.parent / "p18"
+        rows = records(folder, "grid-trials")
+        self.assertEqual(len(rows), 192)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("decode.csv", "builds.csv"):
+                (root / name).write_bytes((folder / name).read_bytes())
+            files = self.per_arch(root, rows)
+            p185_report.summarize(files, root)
+            for name in ("grid-trials", "grid-stages"):
+                self.assertEqual(records(folder, name), records(root, name))
+            with self.assertRaises(ValueError):
+                p185_report.summarize([files[0], files[0]], root)
+            rows[0]["rgb_sha256"] = "0" * 64
+            with self.assertRaises(ValueError):
+                p185_report.summarize(self.per_arch(root, rows), root)

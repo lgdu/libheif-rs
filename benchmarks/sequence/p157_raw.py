@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recheck the P14.1e full C packet read regression against both P14 revisions."""
+"""Compare packet traversal and long sequence probes with a prior checkout."""
 import argparse
 import csv
 import hashlib

@@ -28,6 +28,78 @@ class MatrixTests(unittest.TestCase):
         cls.latest = assemble(cls.data)
         apply_status(cls.latest, HERE / "status.tsv")
 
+    def test_p183_snapshot_and_remaining_scope(self):
+        folder = ROOT / "docs/p18"
+        with (folder / "gaps.csv").open() as f:
+            gaps = list(csv.DictReader(f))
+        self.assertEqual([(r["模块"], r["条目"]) for r in gaps],
+                         [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"])
+        self.assertTrue(all((ROOT / r["证据路径"]).is_file() and r["下一项测试"] for r in gaps))
+        with (folder / "offline.csv").open() as f:
+            runs = list(csv.DictReader(f))
+        with (folder / "candidates.csv").open() as f:
+            sdks = {row["arch"]: row for row in csv.DictReader(f)}
+        self.assertEqual(sorted(r["arch"] for r in runs), ["aarch64", "x86_64"])
+        for row in runs:
+            arch = row["arch"]
+            self.assertEqual(row["commit"], sdks[arch]["commit"])
+            self.assertEqual(row["stable_exports"], "466")
+            for name, field in (("packages.lock", "lock"), ("inputs.sha256", "inputs"), ("installed.txt", "installed")):
+                data = (folder / (arch + "-" + name)).read_bytes()
+                self.assertEqual(sha256(data).hexdigest(), row[field + "_sha256"])
+            lock = json.loads((folder / (arch + "-packages.lock")).read_text())
+            lines = (folder / (arch + "-installed.txt")).read_text().splitlines()
+            pins = {"=".join(line.split()[:2]) for line in lines}
+            self.assertEqual(len(pins), int(row["installed"]))
+            self.assertEqual(len(lock["apt"]), int(row["pins"]))
+            self.assertTrue(set(lock["apt"]) <= pins)
+            files = (folder / (arch + "-inputs.sha256")).read_text().splitlines()
+            self.assertEqual(sum(line.endswith(".deb") for line in files), int(row["debs"]))
+            self.assertTrue(all(f"{h}  {n}" in files for n, h in lock["archives"].items()))
+
+    def test_p182_native_and_tiled_alpha(self):
+        with (ROOT / "docs/p18/grid.csv").open() as f:
+            grids = list(csv.DictReader(f))
+        self.assertEqual(len(grids), 46)
+        self.assertEqual(Counter(r["format"] for r in grids), {"heic": 23, "avif": 23})
+        for r in grids:
+            self.assertEqual((r["threads_1"], r["threads_4"]), ("same", "same"))
+            self.assertEqual(r["stored_alpha"], "0" if r["writer"].startswith("libheif_tili") else r["input_alpha"])
+        def keys(writer):
+            return Counter((r["format"], r["depth"], r["input_alpha"], r["planes_sha256"])
+                           for r in grids if r["writer"] == writer)
+        self.assertEqual(sum(keys("rust_batch").values()), 10)
+        for writer in ("rust_incremental", "libheif_incremental"):
+            self.assertEqual(keys(writer), keys("rust_batch"))
+        with (ROOT / "docs/p18/grid-gain.csv").open() as f:
+            self.assertEqual(len({r["file"] for r in csv.DictReader(f)}), 8)
+        with (ROOT / "docs/p18/grid-reference.csv").open() as f:
+            self.assertEqual(Counter((r["libheif_write"], r["libheif_decode"], r["rust_open"])
+                                     for r in csv.DictReader(f)), {("ok", "2/118", "2/0"): 10})
+
+    def test_p184_browser_output_and_measurement_scope(self):
+        def rows(name):
+            with (ROOT / f"docs/p18/web-{name}.csv").open() as f:
+                return list(csv.DictReader(f))
+        cases, frames, memory = rows("cases"), rows("intervals"), rows("memory")
+        for runtime in ("chromium", "firefox", "node"):
+            data = [r for r in cases if r["runtime"] == runtime]
+            self.assertEqual(Counter(r["status"] for r in data), {"decoded": 22, "limit": 4, "invalid": 2})
+            detail = [r for r in frames if r["runtime"] == runtime]
+            self.assertEqual(len(detail), 193)
+            self.assertEqual(Counter(r["case"] for r in detail),
+                             {r["case"]: int(r["frames"]) for r in data if r["status"] == "decoded"})
+            for row in detail:
+                if row["case"].startswith("mab"):
+                    self.assertLessEqual(int(row["max_error"]), 1)
+                else:
+                    self.assertEqual(row["sha256"], row["reference_sha256"])
+            if runtime != "node":
+                grid = [r for r in memory if r["runtime"] == runtime and r["case"] == "grid48"]
+                self.assertEqual(len(grid), 1)
+                for metric in ("linear_bytes", "largest_process_hwm_bytes", "sampled_tree_peak_bytes"):
+                    self.assertGreater(int(grid[0][metric]), 0)
+
     def test_p17_partial_feature_boundaries_and_image_results(self):
         with (ROOT / "docs/p17/gaps.csv").open() as stream:
             gaps = list(csv.DictReader(stream))

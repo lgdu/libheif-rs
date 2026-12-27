@@ -119,7 +119,7 @@ def check_window(suite, rows):
             assert bool(cases[0]["ffmpeg_y_sha256"]) == (codec != "vvc")
 
 
-def final_tests(folder):
+def final_tests(folder, p18=False):
     # Require all test groups and identical names on both platforms.
     def passed(name, groups, filtered=0):
         text = (folder / name).read_text()
@@ -138,7 +138,9 @@ def final_tests(folder):
     window = passed("p141d-tests.txt", [[9]])
     decode = passed("p141e-tests.txt", [[2]])
     capture = passed("p141e-capture.txt", [[6]])
-    capi = passed("capi.txt", [[123 if p15 else 47]])
+    capi = passed("capi.txt", [[124 if p18 else 123 if p15 else 47]])
+    if p18:
+        assert sum(n.endswith("::normalized_yuv_noop_preserves_independent_alpha") for n in capi) == 1
     if p15:
         expected = Path(__file__).resolve().parents[3] / "docs/p15/ports.csv"
         assert ports.read_bytes() == expected.read_bytes(), "P15 test identities or outcomes changed"
@@ -237,6 +239,10 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
                 assert hashlib.sha256(original.read_bytes()).hexdigest() == before["sha256"], original
             if p15 and name == "p141b-plugin.csv" and panel != "linux-summary":
                 verify_p15_plugins(panel.removeprefix("reports-"), rows)
+            elif p18 and key == ("linux-summary", "p13-native.csv"):
+                native = read(original) if baseline is not None else read(DOCS / "p17/native.csv")
+                assert all(r["rust_tests"] == "123" for r in native), key
+                assert rows == [dict(r, rust_tests="124") for r in native], key
             elif final and not (p16 or p17 or p18) and key == ("linux-summary", "p13-native.csv"):
                 native = read(original) if baseline is not None else read(
                     DOCS / ("p14/native.csv" if p15 else "p13-native.csv"))
@@ -272,7 +278,11 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
         frames = Counter((r["codec"], r["comparison"]) for r in read(folder / "c-sequences-public.csv"))
         assert frames == {("HEIC", "exact"): 24, ("AVIF", "exact"): 95}
         if final:
-            current = final_tests(folder)
+            current = final_tests(folder, p18)
+            if p18 and baseline is not None:
+                prior = final_tests(baseline / panel)
+                assert all(old == new for i, (old, new) in enumerate(zip(prior, current)) if i != 5)
+                assert prior[5] < current[5] and len(current[5] - prior[5]) == 1
             assert checks is None or checks == current, "Native test names differ across platforms"
             checks = current
         else:

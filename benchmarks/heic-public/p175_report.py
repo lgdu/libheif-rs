@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Reconcile P17 paired sequence timings and HEIC RGB8 control paths."""
+"""Reconcile paired P17 and P18 sequence timings and HEIC RGB8 control paths."""
 import argparse
 import csv
 from collections import defaultdict

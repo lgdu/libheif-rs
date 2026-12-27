@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Paired time to first HEIC frame and timestamp lookup, including index creation."""
+"""Paired HEIC first-frame, timestamp lookup and packet traversal, including indexing."""
 import csv
 import os
 import platform

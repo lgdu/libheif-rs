@@ -417,3 +417,39 @@ index creation and either decoding the first frame or making 4,096 timestamp
 and sync-point queries. All samples in this synthetic input are sync samples.
 Peak RSS includes the input. The probe timer excludes file I/O and process
 startup. A pinned logical CPU does not by itself imply OS-level isolation.
+
+### P18 sample description changes and HEIC Grid diagnostics
+
+Run the existing RGB8 suite on each Linux host first, including the six standard
+HEIC inputs. Use the P18 worker checkout at `a7ed536` and a clean P17 checkout
+at `41972823842ab1368ab9c5a68b15a0486103f1b1`. Keep the input directory in
+`WORK` and the preceding score file at `$WORK/measurements.json`. The latter
+must record the full P18 commit, CPU IDs and verified RGB digests. Use a fresh
+work directory per run. The script builds two normal probes from the same Rust
+file and a third diagnostic executable with the optional benchmark feature.
+
+```sh
+bash benchmarks/heic-public/p175_latency.sh ../prior --p18
+```
+
+The added movie contains 106,560 independent 64×64 HEVC samples. The description
+index changes every 48 frames between two identical hvcC records. This isolates
+table handling while holding the decoder configuration fixed. It does not time
+midstream codec reinitialization. Reading packets includes index construction,
+traversal and a rolling digest over each description index and all payload bytes.
+Each task alternates process order and discards two warmups before 36 measured
+pairs. The nearest-rank P95 uses observation 35.
+
+Use the current reporting scripts after copying the three per-host files into
+`results/ARM64` and `results/X64`. The Grid diagnostic measures four inputs,
+two CPU budgets and twelve repetitions after two warmups. Its CPU affinity and
+pixel hashes must match the scored runs. Worker times may overlap. Direct RGB
+stores count toward conversion, separate canvas transfers include band lock
+waits. These diagnostic spans are excluded from speed and RSS scoring.
+
+```sh
+python3 benchmarks/heic-public/p14_report.py results/{ARM64,X64}/measurements.json --output docs/p18
+python3 benchmarks/heic-public/p175_report.py results/{ARM64,X64}/latency.csv --output docs/p18 --p18
+python3 benchmarks/heic-public/p185_report.py results/{ARM64,X64}/grid.csv --output docs/p18
+python3 -m unittest discover -s benchmarks/heic-public -p test_p14_archives.py
+```
