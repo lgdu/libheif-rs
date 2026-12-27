@@ -1,0 +1,33 @@
+arch,format,writer,mode,starts,frames,packets,drains,frees,error,original,rust
+aarch64,avif,original,explicit,1,4,4,4,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+aarch64,avif,rust,explicit,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+aarch64,avif,rust,implicit,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+aarch64,avif,rust,reorder,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.13d669b4 42.5d196157 43.f92880ce
+aarch64,avif,rust,short,1,4,2,1,1,5/2006,,
+aarch64,avif,rust,error,1,4,2,1,1,8/0,,
+aarch64,avif,rust,range,1,4,3,1,1,5/2006,,
+aarch64,avif,rust,duplicate,1,4,3,1,1,5/2006,,
+aarch64,heic,original,explicit,1,4,4,4,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+aarch64,heic,rust,explicit,1,4,4,3,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+aarch64,heic,rust,implicit,1,4,4,3,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+aarch64,heic,rust,reorder,1,4,4,3,1,0/0,40.7e39abd8 41.21fa7518 42.9af8957d 43.5da403f2,40.7e39abd8 41.21fa7518 42.9af8957d 43.5da403f2
+aarch64,heic,rust,short,1,4,2,1,1,5/2006,,
+aarch64,heic,rust,error,1,4,2,1,1,8/0,,
+aarch64,heic,rust,range,1,4,3,1,1,5/2006,,
+aarch64,heic,rust,duplicate,1,4,3,1,1,5/2006,,
+x86_64,avif,original,explicit,1,4,4,4,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+x86_64,avif,rust,explicit,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+x86_64,avif,rust,implicit,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce
+x86_64,avif,rust,reorder,1,4,4,3,1,0/0,40.24bbef6b 41.5d196157 42.13d669b4 43.f92880ce,40.24bbef6b 41.13d669b4 42.5d196157 43.f92880ce
+x86_64,avif,rust,short,1,4,2,1,1,5/2006,,
+x86_64,avif,rust,error,1,4,2,1,1,8/0,,
+x86_64,avif,rust,range,1,4,3,1,1,5/2006,,
+x86_64,avif,rust,duplicate,1,4,3,1,1,5/2006,,
+x86_64,heic,original,explicit,1,4,4,4,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+x86_64,heic,rust,explicit,1,4,4,3,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+x86_64,heic,rust,implicit,1,4,4,3,1,0/0,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938,40.88c9000b 41.2c1391db 42.e6665e95 43.8a6c7938
+x86_64,heic,rust,reorder,1,4,4,3,1,0/0,40.7e39abd8 41.21fa7518 42.9af8957d 43.5da403f2,40.7e39abd8 41.21fa7518 42.9af8957d 43.5da403f2
+x86_64,heic,rust,short,1,4,2,1,1,5/2006,,
+x86_64,heic,rust,error,1,4,2,1,1,8/0,,
+x86_64,heic,rust,range,1,4,3,1,1,5/2006,,
+x86_64,heic,rust,duplicate,1,4,3,1,1,5/2006,,

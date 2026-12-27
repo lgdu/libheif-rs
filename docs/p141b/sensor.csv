@@ -1,0 +1,125 @@
+arch,case,source,output,reader,payloads,observation
+aarch64,direct,original.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,direct,original.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,original.unci,heic,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,original.unci,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,original.unci,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,original.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,packed,original.unci,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,packed,original.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,resize,original.unci,unci,rust,,rejected 4/0
+aarch64,crop,original.unci,unci,rust,,rejected 4/0
+aarch64,direct,rust.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,direct,rust.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.unci,heic,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,rust.unci,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.unci,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,rust.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,packed,rust.unci,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,packed,rust.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,resize,rust.unci,unci,rust,,rejected 4/0
+aarch64,crop,rust.unci,unci,rust,,rejected 4/0
+aarch64,direct,rust.heic,heic,original,exact,pol=0 bad=0 nuc=0
+aarch64,direct,rust.heic,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.heic,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.heic,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.heic,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,rust.heic,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,packed,rust.heic,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,packed,rust.heic,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,resize,rust.heic,heic,rust,,rejected 4/0
+aarch64,crop,rust.heic,heic,rust,,rejected 4/0
+aarch64,mismatch,rust.heic,heic,rust,,rejected 4/0
+aarch64,malformed,duplicate.heic,heic,rust,,rejected 4/0
+aarch64,malformed,bad-index.heic,heic,rust,,rejected 4/0
+aarch64,permuted,rust.heic,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,permuted,rust.heic,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,direct,rust.avif,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,direct,rust.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.avif,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.avif,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,copy,rust.avif,heic,original,exact,pol=0 bad=0 nuc=0
+aarch64,copy,rust.avif,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,packed,rust.avif,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,packed,rust.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,resize,rust.avif,avif,rust,,rejected 4/0
+aarch64,crop,rust.avif,avif,rust,,rejected 4/0
+aarch64,mismatch,rust.avif,avif,rust,,rejected 4/0
+aarch64,malformed,duplicate.avif,avif,rust,,rejected 4/0
+aarch64,malformed,bad-index.avif,avif,rust,,rejected 4/0
+aarch64,permuted,rust.avif,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,permuted,rust.avif,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,annotate,before.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,annotate,before.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,rgba,together.unci,heic,original,RGB scope,camera=ok bad-map=opaque
+aarch64,rgba,together.unci,heic,rust,RGB scope,camera=ok bad-map=1+2+3
+aarch64,annotate,before.heic,heic,original,exact,pol=0 bad=0 nuc=0
+aarch64,annotate,before.heic,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,rgba,together.heic,avif,original,RGB scope,camera=ok bad-map=opaque
+aarch64,rgba,together.heic,avif,rust,RGB scope,camera=ok bad-map=1+2+3
+aarch64,annotate,before.avif,avif,original,exact,pol=0 bad=0 nuc=0
+aarch64,annotate,before.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+aarch64,rgba,together.avif,unci,original,RGB scope,camera=ok bad-map=1+2+3
+aarch64,rgba,together.avif,unci,rust,RGB scope,camera=ok bad-map=1+2+3
+x86_64,direct,original.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,direct,original.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,original.unci,heic,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,original.unci,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,original.unci,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,original.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,packed,original.unci,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,packed,original.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,resize,original.unci,unci,rust,,rejected 4/0
+x86_64,crop,original.unci,unci,rust,,rejected 4/0
+x86_64,direct,rust.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,direct,rust.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.unci,heic,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,rust.unci,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.unci,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,rust.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,packed,rust.unci,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,packed,rust.unci,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,resize,rust.unci,unci,rust,,rejected 4/0
+x86_64,crop,rust.unci,unci,rust,,rejected 4/0
+x86_64,direct,rust.heic,heic,original,exact,pol=0 bad=0 nuc=0
+x86_64,direct,rust.heic,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.heic,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.heic,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.heic,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,rust.heic,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,packed,rust.heic,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,packed,rust.heic,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,resize,rust.heic,heic,rust,,rejected 4/0
+x86_64,crop,rust.heic,heic,rust,,rejected 4/0
+x86_64,mismatch,rust.heic,heic,rust,,rejected 4/0
+x86_64,malformed,duplicate.heic,heic,rust,,rejected 4/0
+x86_64,malformed,bad-index.heic,heic,rust,,rejected 4/0
+x86_64,permuted,rust.heic,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,permuted,rust.heic,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,direct,rust.avif,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,direct,rust.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.avif,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.avif,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,copy,rust.avif,heic,original,exact,pol=0 bad=0 nuc=0
+x86_64,copy,rust.avif,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,packed,rust.avif,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,packed,rust.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,resize,rust.avif,avif,rust,,rejected 4/0
+x86_64,crop,rust.avif,avif,rust,,rejected 4/0
+x86_64,mismatch,rust.avif,avif,rust,,rejected 4/0
+x86_64,malformed,duplicate.avif,avif,rust,,rejected 4/0
+x86_64,malformed,bad-index.avif,avif,rust,,rejected 4/0
+x86_64,permuted,rust.avif,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,permuted,rust.avif,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,annotate,before.unci,unci,original,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,annotate,before.unci,unci,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,rgba,together.unci,heic,original,RGB scope,camera=ok bad-map=opaque
+x86_64,rgba,together.unci,heic,rust,RGB scope,camera=ok bad-map=1+2+3
+x86_64,annotate,before.heic,heic,original,exact,pol=0 bad=0 nuc=0
+x86_64,annotate,before.heic,heic,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,rgba,together.heic,avif,original,RGB scope,camera=ok bad-map=opaque
+x86_64,rgba,together.heic,avif,rust,RGB scope,camera=ok bad-map=1+2+3
+x86_64,annotate,before.avif,avif,original,exact,pol=0 bad=0 nuc=0
+x86_64,annotate,before.avif,avif,rust,exact,pol=2 bad=1 nuc=1 ids=1+3/2/all/1+3 angles=ok defects=ok gains=ok offsets=ok
+x86_64,rgba,together.avif,unci,original,RGB scope,camera=ok bad-map=1+2+3
+x86_64,rgba,together.avif,unci,rust,RGB scope,camera=ok bad-map=1+2+3
