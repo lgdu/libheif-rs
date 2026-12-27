@@ -58,12 +58,23 @@ cmake --install de265-build
 export CMAKE_PREFIX_PATH="$base/native" PKG_CONFIG_PATH="$base/native/lib/pkgconfig"
 export LD_LIBRARY_PATH="$base/native/lib" LIBRARY_PATH="$base/native/lib"
 pkg-config --exact-version=1.1.3 libde265
+dav=(-DWITH_DAV1D=OFF)
+if [[ ${P13_AVIF:-0} == 1 ]]; then
+  bash "$root/benchmarks/heic-public/dav1d.sh" "$base/native"
+  dav=(-DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF -DCMAKE_CXX_FLAGS=-ffp-contract=off)
+fi
 cmake -S libheif-1.23.7 -B heif-build "${common[@]}" \
   -DBUILD_TESTING=OFF -DBUILD_DOCUMENTATION=OFF -DWITH_EXAMPLES=OFF -DWITH_GDK_PIXBUF=OFF \
   -DENABLE_PLUGIN_LOADING=OFF -DENABLE_MULTITHREADING_SUPPORT=ON -DENABLE_PARALLEL_TILE_DECODING=ON \
-  -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF -DWITH_X265=OFF -DWITH_DAV1D=OFF \
+  -DWITH_LIBDE265=ON -DWITH_LIBDE265_PLUGIN=OFF -DWITH_X265=OFF "${dav[@]}" \
   -DWITH_AOM_ENCODER=OFF -DWITH_AOM_DECODER=OFF -DWITH_LIBSHARPYUV=OFF
 cmake --build heif-build --parallel "$jobs"
 cmake --install heif-build
 pkg-config --exact-version=1.23.7 libheif
 HEIF_PREFIX="$base/native" bash "$root/benchmarks/heic-public/build.sh"
+if [[ ${P13_AVIF:-0} == 1 ]]; then
+  cd "$root"
+  cargo build --manifest-path benchmarks/heic-public/Cargo.toml --release --offline --locked \
+      --target-dir target/heic-public --features avif --bin avif-rgb
+  cp target/heic-public/release/avif-rgb target/heic-public/bin/
+fi

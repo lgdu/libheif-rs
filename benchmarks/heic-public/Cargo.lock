@@ -6,8 +6,17 @@ version = 4
 name = "heic-public"
 version = "0.1.0"
 dependencies = [
+ "heif-avif",
  "heif-core",
  "heif-heic",
+]
+
+[[package]]
+name = "heif-avif"
+version = "0.1.0-dev"
+dependencies = [
+ "heif-core",
+ "heif-pixels",
 ]
 
 [[package]]

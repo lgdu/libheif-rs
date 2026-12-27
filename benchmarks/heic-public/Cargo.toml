@@ -14,3 +14,15 @@ heif-heic = { path = "../../crates/heif-heic" }
 [[bin]]
 name = "heic-public"
 path = "main.rs"
+
+[features]
+avif = ["dep:heif-avif"]
+
+[dependencies.heif-avif]
+path = "../../crates/heif-avif"
+optional = true
+
+[[bin]]
+name = "avif-rgb"
+path = "avif_rgb.rs"
+required-features = ["avif"]

@@ -151,6 +151,20 @@ class Client:
                     opts = ['-p', '-s', '48'] if command == 'heif-thumbnailer' else ['--strict']
                     self.run(reader, self.bin / command, *opts, path, out)
                     (thumbs if command == 'heif-thumbnailer' else pngs).append(out.read_bytes())
+        # Exercise combined parser paths with real input on both providers.
+        decoder = "libde265" if ext == "heic" else "dav1d"
+        for n in (1, 2):
+            for level in (0, 9):
+                images = []
+                for path in paths:
+                    for reader in ("original", "rust"):
+                        out = self.work / f"{reader}-{ext}-{n}-{level}-{path.stem}.png"
+                        self.run(reader, self.bin / "heif-dec", "--strict", "--decoder", decoder,
+                                 "--codec-threads", str(n), "--tile-threads", str(n),
+                                 "--png-compression-level", str(level), path, out)
+                        images.append(out.read_bytes())
+                require(images[0].startswith(b"\x89PNG") and len(set(images)) == 1,
+                        (ext, n, level, "combined decoder and PNG flags"))
         for codec in (['libde265'] if ext == 'heic' else ['dav1d', 'aom']):
             out = self.work / (codec + '.png')
             self.run('rust', self.bin / 'heif-dec', '--decoder', codec, paths[0], out)

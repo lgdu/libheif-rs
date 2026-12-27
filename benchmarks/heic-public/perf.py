@@ -89,9 +89,9 @@ def check_pixels(tools, path, threads, width, height):
     return h.hexdigest()
 
 
-def measure(worker, path, threads, width, height):
+def measure(worker, path, threads, width, height, mode='time-rgb8'):
     exe, env = worker
-    proc = subprocess.run([BIN/'rss', exe, path, str(threads), 'time-rgb8'], check=True,
+    proc = subprocess.run([BIN/'rss', exe, path, str(threads), mode], check=True,
                           capture_output=True, timeout=120, env=env, text=True)
     w, h, size, ns = map(int, proc.stdout.split())
     peak = re.fullmatch(r'peak_kib (\d+)\n', proc.stderr)

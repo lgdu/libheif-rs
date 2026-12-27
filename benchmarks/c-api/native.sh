@@ -76,9 +76,12 @@ case "$1" in
     ;;
   review)
     python3 benchmarks/c-api/p135.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
+    python3 benchmarks/c-api/p13_final.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
+    python3 benchmarks/c-api/upstream_cases.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
     ;;
   package)
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/package.sh
+    LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/p139.sh
     ;;
   rgb8)
     "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -I"$prefix/include" \
