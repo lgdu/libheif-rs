@@ -1,5 +1,7 @@
 # P10.13　HEIC 和 AVIF 多轨读写
 
+> [P14.1 分片读取](p141.zh-CN.md)　支持完整的自包含分片文件。使用 `sample_iter` 按解码顺序借用样本，普通单调表无需为每个样本保留索引。
+
 **48 份 Rust 与 libheif 双向互读文件，加上 6 份 FFmpeg 双视频轨重封装，504 帧的原生 YUV 和帧时长全部一致。** 逐轨核对 144 个独立元数据样本、120 条引用和 2,016 次随机定位。FFmpeg 生成的非循环编辑列表在两端的重复计数字段有差异，实际都播放一轮。
 
 [逐文件结果](sequence-tracks.csv) · [互读程序](../benchmarks/sequence/tracks.py) · [目录实现](../crates/heif-core/src/sequence/movie.rs) · [封装实现](../crates/heif-core/src/sequence/write/mux.rs) · [兼容性矩阵](compatibility.zh-CN.md)
@@ -72,7 +74,7 @@ let file = mux.finish()?;
 
 [106 份公开 HEIC 清单](heic-public.zh-CN.md)和 [251 条官方 AVIF 路径](avif-sequence.zh-CN.md)重跑，12 张结果表与 P10.12 逐字节一致。HEIC 的 101 份静图、202 项输出均一致，另有 5 份控制输入。AVIF 主图 247 条一致、1 条仅 Rust 可读、3 条双方拒读。动画另验 HEIC 的 550 个定位位置、118 个重排位置，以及 AVIF 的 11 条路径、314 帧和 330 个定位位置。公开回归用于发现既有行为变化，上表中的多轨组合来自合成输入。
 
-当前面向自包含、非分片文件。最多 32 条轨道，每轨至多 1,024 条引用、256 个样本描述、1,000,000 个物理样本，每个样本最多 256 MiB，写入使用 32 位偏移。目录可见不代表该轨可解码。只对支持的 `hvc1` 和 `av01` 视觉轨解码。轨道矩阵须为单位矩阵，显示宽高须为整数。[P10.14](sequence-dynamic.zh-CN.md) 另支持 AV1 与 HEVC 混合编码电影。[P10.17](annotations.zh-CN.md) 支持连续及交错附加信息、GIMI 和 TAI。仍不处理音频编解码、外部数据源和任意 MP4 编辑。这里验证 Rust 接口行为，未提供上游 C ABI。
+P10.13 的测试面向自包含、非分片文件。最多 32 条轨道，每轨至多 1,024 条引用、256 个样本描述、1,000,000 个物理样本，每个样本最多 256 MiB，写入使用 32 位偏移。目录可见不代表该轨可解码。只对支持的 `hvc1` 和 `av01` 视觉轨解码。轨道矩阵须为单位矩阵，显示宽高须为整数。[P10.14](sequence-dynamic.zh-CN.md) 另支持 AV1 与 HEVC 混合编码电影。[P10.17](annotations.zh-CN.md) 支持连续及交错附加信息、GIMI 和 TAI。仍不处理音频编解码、外部数据源和任意 MP4 编辑。这里验证 Rust 接口行为，未提供上游 C ABI。
 
 ## 复跑
 

@@ -1,5 +1,7 @@
 # P10.8　HEIC 和 AVIF 动画编码与封装
 
+> [P14.1 分片封装](p141.zh-CN.md)　支持按电影时钟分窗写出。给原版 libheif 1.23.7 使用时保留普通文件，或将支持的分片视觉组通过 `export_for_player` 导出。
+
 Rust 写入的 HEIC、AVIF 动画均可由 libheif 1.23.7 逐帧读回，原版写入的两种格式也可由 Rust 读取。验证分为[合成文件双向互读](sequence-encode.csv)和[公开动画无损重编码](sequence-reencode.csv)。两组都比较显示时间和原生平面。没有把两种编码器生成的文件字节相等作为要求。
 
 ## 双向互读

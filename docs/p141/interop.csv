@@ -1,0 +1,13 @@
+case,layout,bytes,original_frames,original_end,rust_c_frames,rust_frames,ffmpeg_frames,pcm_frames,frame_seeks,timestamp_seeks,ffprobe_pts_dts,ffprobe_matching_durations,ffprobe_durations,rust_c_raw_hash,limit_7,upstream_ticks_after_rust_export,upstream_ticks_after_ffmpeg_export
+hevc,flat,36190,8,13/0,8,8,8,0,8,8,8,8,20 40 60 40 20 60 40 40,ffdbacf0bd80ebbe,6/1000,,
+hevc,rust,36590,0,2/0,8,8,8,0,8,8,8,2,20 20 20 20 20 20 20 20,ffdbacf0bd80ebbe,6/1000,320,300
+hevc,ff,37315,0,2/0,8,8,8,0,8,8,8,2,20 20 20 20 20 20 20 20,ffdbacf0bd80ebbe,6/1000,320,300
+hevc-pcm,flat,67411,8,13/0,8,8,8,15360,8,8,8,8,20 40 60 40 20 60 40 40,ffdbacf0bd80ebbe,6/1000,,
+hevc-pcm,rust,68155,0,2/0,8,8,8,15360,8,8,8,2,20 20 20 20 20 20 20 20,ffdbacf0bd80ebbe,6/1000,320,300
+hevc-pcm,ff,69266,0,2/0,8,8,8,15360,8,8,8,2,20 20 20 20 20 20 20 20,ffdbacf0bd80ebbe,6/1000,320,300
+av1,flat,25747,8,13/0,8,8,8,0,8,8,8,8,20 40 60 40 20 60 40 40,6c2e3040cd8961eb,6/1000,,
+av1,rust,26147,0,2/0,8,8,8,0,8,8,8,0,- - - - - - - -,6c2e3040cd8961eb,6/1000,320,320
+av1,ff,26876,0,2/0,8,8,8,0,8,8,8,0,- - - - - - - -,58a56ae9f2f0973,6/1000,320,320
+av1-pcm,flat,56968,8,13/0,8,8,8,15360,8,8,8,8,20 40 60 40 20 60 40 40,6c2e3040cd8961eb,6/1000,,
+av1-pcm,rust,57712,0,2/0,8,8,8,15360,8,8,8,0,- - - - - - - -,6c2e3040cd8961eb,6/1000,320,320
+av1-pcm,ff,58827,0,2/0,8,8,8,15360,8,8,8,0,- - - - - - - -,58a56ae9f2f0973,6/1000,320,320
