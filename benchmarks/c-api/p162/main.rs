@@ -11,11 +11,15 @@ mod api {
     include!(env!("P162_BINDINGS"));
 }
 use api::*;
-use std::ffi::{c_char, c_void, CStr, CString};
+#[cfg(oracle_io)]
+use std::ffi::c_void;
+use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::slice;
 mod encode;
+#[cfg(not(oracle_io))]
+mod import;
 mod io;
 mod items;
 mod properties;
@@ -26,12 +30,14 @@ mod tile;
 unsafe extern "C" {
     fn make_fixture(family: *const c_char, args: *const i32, n: *mut usize) -> *const u8;
     fn copied_matrix() -> i32;
+    #[cfg(oracle_io)]
     fn load_io(
         filename: *const c_char,
         bits: i32,
         png: bool,
         image: *mut *mut heif_image,
     ) -> *mut c_void;
+    #[cfg(oracle_io)]
     fn free_io(input: *mut c_void);
     fn mock_start(latency: i32, divisor: i32, multiplier: i32);
     fn mock_count() -> i32;
@@ -324,6 +330,7 @@ impl Handle {
         unsafe { heif_image_handle_get_item_id(self.0) }
     }
 }
+#[cfg(oracle_io)]
 owned!(Input, c_void, free_io);
 impl Image {
     fn rgb() -> Self {

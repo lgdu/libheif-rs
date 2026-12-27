@@ -83,9 +83,11 @@ fn overlay_checks_every_plane_before_blending() {
         canvas.overlay(&layer, 0, 0)
     };
     blend(&mut canvas, 4, 4).ok().unwrap();
-    for (color, alpha) in [(64, 4), (64, 0), (4, 2), (4, 64)] {
+    eprintln!("p173 276=4x4");
+    for (line, color, alpha) in [(281, 64, 4), (289, 64, 0), (295, 4, 2), (301, 4, 64)] {
         assert_eq!(blend(&mut canvas, color, alpha).err().unwrap().code, 4);
         assert!(canvas.planes.iter().flatten().all(|v| *v == 100));
+        eprintln!("p173 {line}=color{color}-alpha{alpha}");
     }
 }
 
@@ -215,16 +217,25 @@ fn overlay_clamps_alpha() {
 
 #[test]
 fn overlay_rejects_incompatible_storage() {
-    for (canvas, bits, ab) in [(8, 10, 0), (8, 16, 0), (16, 8, 0), (16, 8, 8), (12, 10, 0)] {
+    for (line, canvas, bits, ab) in [
+        (535, 8, 10, 0),
+        (535, 8, 16, 0),
+        (544, 16, 8, 0),
+        (544, 16, 8, 8),
+        (553, 12, 10, 0),
+    ] {
         let mut dst = blank(8, canvas, 3);
         assert_eq!(dst.overlay(&source(bits, ab), 0, 0).err().unwrap().code, 4);
         assert!(dst.planes.iter().flatten().all(|v| *v == 0));
+        eprintln!("p173 {line}=dst{canvas}-src{bits}-alpha{ab}");
     }
     assert_eq!(Raster::blank((8, 8), 32, 3).err().unwrap().code, 4);
+    eprintln!("p173 560=32");
     assert_eq!(
         Raster::blank_depths((5, 4), 8, 4, 32).err().unwrap().code,
         4
     );
+    eprintln!("p173 566=32");
     for ch in [0, 3] {
         use heif_core::uncompressed::{Layout, SampleFormat};
         let mut layout = Layout::rgb(16, true);
@@ -232,5 +243,6 @@ fn overlay_rejects_incompatible_storage() {
         let raw = layout.blank(5, 4).unwrap();
         let image = crate::image::unci::from_raw(raw, 99, 99).ok().unwrap();
         assert_eq!(Raster::from_image(image).err().unwrap().code, 4);
+        eprintln!("p173 573=signed{ch}");
     }
 }

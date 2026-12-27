@@ -82,17 +82,18 @@ fn reject_rounded_down_chroma() {
 
 #[test]
 fn ceil_subsampled_planes() {
-    for (ch, w, h, cw, chh) in [
-        (1, 12, 8, 6, 4),
-        (1, 13, 9, 7, 5),
-        (2, 12, 8, 6, 8),
-        (3, 12, 8, 12, 8),
+    for (line, ch, w, h, cw, chh) in [
+        (69, 1, 12, 8, 6, 4),
+        (77, 1, 13, 9, 7, 5),
+        (85, 2, 12, 8, 6, 8),
+        (93, 3, 12, 8, 12, 8),
     ] {
         let mut img = empty(0, ch, w, h);
         add(&mut img, 0, w, h, 8);
         for c in [1, 2] {
             add(&mut img, c, cw, chh, 8);
         }
+        eprintln!("p173 {line}={w}x{h}->{cw}x{chh}");
     }
 }
 
@@ -125,10 +126,28 @@ fn packed_component_depth_contract() {
             let mut img = empty(1, ch, 16, 16);
             invalid(heif_image_add_plane(Some(&mut img), 10, 16, 16, depth));
         }
+        let line = if wide { 159 } else { 135 };
+        eprintln!("p173 {line}=chroma{ch}");
     }
+    let mut custom = empty(3, 0, 16, 16);
+    custom
+        .add_extra(Info {
+            channel: 0,
+            width: 16,
+            height: 16,
+            kind: 0,
+            format: 2,
+            bits: 128,
+        })
+        .ok()
+        .unwrap();
+    assert_eq!(custom.components.extra[0].info.bits, 128);
     let img = image(3, 0, 128, &[0]);
     assert_eq!(img.find(0).unwrap().plane.bits, 128);
+    eprintln!("p173 183=complex128");
+    let img = empty(1, 10, 16, 16);
     assert!(img.find(10).is_none());
+    eprintln!("p173 190=absent");
 }
 
 #[test]
@@ -353,8 +372,10 @@ fn fill_native_words_and_interleaved_components() {
         assert!(fill_channel(Some(row), 8, 0x7f).is_ok());
         assert_eq!(row, &[0x7f; 15]);
     });
+    eprintln!("p173 74=RGB");
     assert!(fill_channel(Some(&mut [0; 16]), 128, 0).is_err());
     assert!(fill_channel(None, 8, 0).is_err());
+    eprintln!("p173 88=128-missing");
 }
 
 #[test]
@@ -402,6 +423,7 @@ fn canonical_visual_layouts() {
     }
     let img = image(1, 3, 8, &[3, 4, 5, 65535, 65535]);
     assert!(img.check_plane_layout().is_ok());
+    eprintln!("p173 122=unknown");
 }
 
 #[test]
@@ -415,17 +437,21 @@ fn noncanonical_visual_layouts() {
         (4, 0, &[11, 6], ""),
         (3, 0, &[0, 0, 0], "no defined plane layout"),
     ];
-    for &(cs, ch, channels, text) in cases {
+    for (line, &(cs, ch, channels, text)) in
+        [132, 140, 147, 154, 161, 190, 203].into_iter().zip(cases)
+    {
         let img = image(cs, ch, 8, channels);
         let e = img.check_plane_layout().err().unwrap();
         invalid(e);
         mentions(e, text);
+        eprintln!("p173 {line}=cs{cs}-ch{ch}");
     }
     for (cs, ch) in [(1, 1), (0, 10)] {
         let mut img = image(1, 3, 8, &[3, 4, 5]);
         img.colorspace = cs;
         img.chroma = ch;
         assert!(img.check_plane_layout().is_err());
+        eprintln!("p173 195=cs{cs}-ch{ch}");
     }
     let mut img = image(0, 1, 8, &[0]);
     invalid(heif_image_add_plane(Some(&mut img), 1, 16, 8, 8));
@@ -433,17 +459,19 @@ fn noncanonical_visual_layouts() {
         add(&mut img, c, 8, 4, 8);
     }
     assert!(img.check_plane_layout().is_ok());
+    eprintln!("p173 171=8x4");
 }
 
 #[test]
 fn conversions_validate_source_before_no_op() {
-    for img in [
-        image(1, 3, 8, &[3, 4]),
-        image(0, 1, 8, &[0, 1]),
-        image(3, 0, 8, &[0]),
+    for (line, img) in [
+        (221, image(1, 3, 8, &[3, 4])),
+        (231, image(0, 1, 8, &[0, 1])),
+        (240, image(3, 0, 8, &[0])),
     ] {
-        let e = img.check_conversion_layout().err().unwrap();
+        let e = img.scale(16, 8).err().unwrap();
         assert_eq!((e.code, e.subcode), (4, 3001));
+        eprintln!("p173 {line}=4/3001");
     }
     let img = image(1, 3, 8, &[3, 4, 5, 65535, 65535]);
     assert!(img.check_conversion_layout().is_ok());
@@ -452,6 +480,26 @@ fn conversions_validate_source_before_no_op() {
     for ch in [3, 4, 5] {
         assert!(out.find(ch).is_some());
     }
+    let input = crate::encode::pixels::collect(
+        &img,
+        &[4, 5, 3],
+        3,
+        heif_core::Nclx {
+            matrix: 0,
+            ..heif_pixels::ENCODE_COLOR
+        },
+    )
+    .ok()
+    .unwrap();
+    let native = crate::decode::output::Native::new(input);
+    // SAFETY: null requests default settings.
+    let opt = unsafe { crate::options::Settings::read(ptr::null(), "dav1d", true, false) }
+        .ok()
+        .unwrap();
+    let rgb = crate::decode::output::render(native.view(), None, false, 1, 10, &opt, true).unwrap();
+    assert_eq!(rgb.planes.len(), 1);
+    assert_eq!(rgb.planes[0].channel, 10);
+    eprintln!("p173 252=unknown");
 }
 
 #[test]
@@ -472,6 +520,7 @@ fn unsigned_sample_limits_and_byte_order() {
         let e = img.check_sample_value_ranges().err().unwrap();
         invalid(e);
         mentions(e, "Cr");
+        eprintln!("p173 279={bits}");
     }
     for depth in [8, 16] {
         let mut img = image(1, 3, depth, &[3, 4, 5]);
@@ -479,11 +528,13 @@ fn unsigned_sample_limits_and_byte_order() {
             rows(&mut img, c, |_, r| r.fill(255));
         }
         assert!(img.check_sample_value_ranges().is_ok());
+        eprintln!("p173 300={depth}");
     }
     let mut img = image(2, 0, 4, &[0]);
     for v in [15, 16] {
         rows(&mut img, 0, |_, r| r.fill(v));
         assert_eq!(img.check_sample_value_ranges().is_ok(), v == 15);
+        eprintln!("p173 311={v}");
     }
     let mut img = image(1, 3, 10, &[3, 4, 5, 6]);
     for c in 3..=6 {
@@ -496,6 +547,7 @@ fn unsigned_sample_limits_and_byte_order() {
         r[..2].copy_from_slice(&1024u16.to_ne_bytes())
     });
     mentions(img.check_sample_value_ranges().err().unwrap(), "alpha");
+    eprintln!("p173 319=1024");
     for ch in 12..=15 {
         let mut img = image(1, ch, 10, &[10]);
         let word = |v: u16| {
@@ -517,6 +569,7 @@ fn unsigned_sample_limits_and_byte_order() {
                 .copy_from_slice(&word(1024))
         });
         assert!(img.check_sample_value_ranges().is_err());
+        eprintln!("p173 332=chroma{ch}");
     }
     let mut img = empty(3, 0, 16, 8);
     for format in [3, 0] {
@@ -537,5 +590,6 @@ fn unsigned_sample_limits_and_byte_order() {
             .bytes_mut()
             .fill(255);
         assert_eq!(img.check_sample_value_ranges().is_ok(), format == 3);
+        eprintln!("p173 364=format{format}");
     }
 }

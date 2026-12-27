@@ -28,6 +28,21 @@ class MatrixTests(unittest.TestCase):
         cls.latest = assemble(cls.data)
         apply_status(cls.latest, HERE / "status.tsv")
 
+    def test_p17_partial_feature_boundaries_and_image_results(self):
+        with (ROOT / "docs/p17/gaps.csv").open() as stream:
+            gaps = list(csv.DictReader(stream))
+        partial = [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"]
+        self.assertEqual([(r["模块"], r["条目"]) for r in gaps], partial)
+        self.assertEqual(len(set(partial)), 96)
+        for r in gaps:
+            self.assertTrue(r["验收缺口"] and r["下一项测试"] and (ROOT / r["证据路径"]).is_file())
+        with (ROOT / "docs/p17/images.csv").open() as stream:
+            images = list(csv.DictReader(stream))
+        self.assertEqual(len(images), 44)
+        self.assertTrue(all(r["experimental_read"] == "same" for r in images))
+        self.assertEqual(sum(r["stable_read"] == "same" for r in images), 40)
+        self.assertEqual(sum(r["control"] == "padded_bytes_same" for r in images), 24)
+
     def test_p15_distinguishes_public_programs_from_private_ports(self):
         rows = self.latest["test-cases"]
         direct = [r for r in rows if "docs/p15/cases.csv" in r.evidence]
@@ -77,6 +92,48 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(r["values"], "iovl|iden|grid")
             if r["suite"] == "overlay_amplification":
                 self.assertEqual(r["values"], "false|true")
+
+    def test_p173_imports_have_actual_pixel_and_exif_results(self):
+        with (ROOT / "docs/p17/ports-io.csv").open() as stream:
+            io = list(csv.DictReader(stream))
+        with (ROOT / "docs/p17/ports.csv").open() as stream:
+            cases = list(csv.DictReader(stream))
+        self.assertEqual(Counter(r["api"] for r in cases), {"C": 122, "C++": 1, "Rust": 7, "Rust+C": 12})
+        self.assertEqual(Counter(r["suite"] for r in io), {"exif_ifd_loop": 7, "pngdecode": 6, "tiffdecode": 6})
+        rows = [r for r in self.latest["test-cases"] if "docs/p17/ports-io.csv" in r.evidence]
+        self.assertEqual({r.origin for r in rows}, {item["source"] for item in io})
+        self.assertEqual(sum("docs/p17/ports.csv" in r.evidence for r in self.latest["test-cases"]), 142)
+        self.assertEqual(sum("docs/p17/ports-io.csv" in r.evidence for r in self.latest["test-targets"]), 3)
+        for r in rows:
+            self.assertIn("benchmarks/c-api/p162/import.rs", r.evidence)
+
+    def test_p173_branch_inventory_distinguishes_execution_and_partial_scopes(self):
+        with (ROOT / "docs/p17/ports-details.csv").open() as stream:
+            data = {item["source"]: item for item in csv.DictReader(stream)}
+        rows = self.latest["test-details"]
+        self.assertEqual(set(data), {r.origin for r in rows})
+        self.assertEqual(Counter(r.verification for r in rows), {"已验证": 208, "局部验证": 2})
+        self.assertEqual(Counter(r["scope"] for r in data.values()),
+                         {"prior": 93, "dual-port": 28, "rust": 87, "matrix-subset": 2})
+        self.assertEqual({r.origin for r in rows if r.verification == "局部验证"},
+                         {f"tests/conversion.cc#L{i}" for i in (526, 528)})
+        rerun = [data[r.origin] for r in rows if r.phase == "P17"]
+        self.assertEqual((len(rerun), len({test for r in rerun for test in r["test"].split("|")})), (89, 22))
+        self.assertTrue(all("docs/p17/ports-details.csv" in r.evidence for r in rows))
+        self.assertEqual(data["tests/conversion.cc#L1186"]["values"], "sharp-64x64")
+        self.assertEqual(data["tests/conversion.cc#L1682"]["values"], "BT601-red")
+        self.assertEqual(len(data["tests/conversion.cc#L1838"]["test"].split("|")), 2)
+        self.assertEqual(data["tests/av1_coded_size.cc#L118"]["values"], "21|31")
+
+        def values(suite, *lines):
+            return list(zip(*(data[f"tests/{suite}.cc#L{n}"]["values"].split("|") for n in lines), strict=True))
+        self.assertEqual(values("image_description_metadata", 417, 422, 423),
+                         list(product("012", ("false", "true"), ("false", "true"))))
+        for base in (504, 554):
+            self.assertEqual(values("conversion", base), [("false",)] + [("true",)] * 6)
+            self.assertEqual(values("conversion", base + 6, base + 9), list(product("123", "12")))
+        self.assertEqual(values("conversion", 526, 528), [("182", "182")] * 5 + [("38", "38")] * 2)
+        self.assertEqual(values("conversion", 576, 578), [("1728", "1728")] * 7)
 
     def test_p14_execution_overrides_do_not_change_rust_port_counts(self):
         def panel(name):
@@ -1529,7 +1586,7 @@ class MatrixTests(unittest.TestCase):
         for name in ("网格解码", "旋转", "镜像", "图块并发"):
             with self.subTest(feature=name):
                 row = features[name]
-                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", "P16" if name in ("网格解码", "图块并发") else "P8"))
+                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", {"网格解码": "P17", "图块并发": "P16"}.get(name, "P8")))
                 self.assertIn("HEIC Grid 主图", row.gap)
                 self.assertIn("Alpha", row.gap)
                 self.assertIn("crates/heif-heic/tests/hdr/alpha.rs", row.evidence.split())
@@ -3497,7 +3554,7 @@ class MatrixTests(unittest.TestCase):
         features = {r.name: r for r in self.tables["features"]}
         grid = features["网格编码"]
         self.assertEqual((grid.implementation, grid.verification, grid.phase),
-                         ("部分实现", "局部验证", "P16"))
+                         ("部分实现", "局部验证", "P17"))
         self.assertIn("docs/p16/gain.csv", grid.evidence.split())
         for term in ("HEIC", "ISO 21496-1", "encode_iso_gain_map", "derive_iso_gain_map",
                      "mux_iso_gain_map_grid", "逐块追加", "AVIF"):

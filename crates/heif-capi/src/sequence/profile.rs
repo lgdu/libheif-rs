@@ -270,6 +270,7 @@ mod upstream {
                             (10000000, 50)
                         );
                     }
+                    eprintln!("p173 417={n} 422={rgb} 423={correct}");
                 }
             }
         }

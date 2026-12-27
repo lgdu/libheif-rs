@@ -1,0 +1,143 @@
+suite,source,case,path,test,api,mode,original,rust
+encode,tests/encode.cc#L145,HEVC ispe odd size,benchmarks/c-api/p162/encode.rs,encode::encode_145_hevc,C,default,pass,pass
+encode,tests/encode.cc#L157,AVIF ispe odd size,benchmarks/c-api/p162/encode.rs,encode::encode_157_av1,C,default,pass,pass
+encode,tests/encode.cc#L170,x265 rejects oversized images,benchmarks/c-api/p162/encode.rs,encode::encode_170_oversize,C,default,pass,pass
+encode,tests/encode.cc#L259,thumbnail of an image fitting the bounding box returns a null handle,benchmarks/c-api/p162/encode.rs,encode::encode_259_thumbnail_bounds,C,default,pass,pass
+encode_grid,tests/encode_grid.cc#L237,heif_context_encode_grid roundtrip - uncompressed,benchmarks/c-api/p162/encode.rs,encode::encode_grid_237_rgb,C,default,pass,pass
+encode_grid,tests/encode_grid.cc#L249,heif_context_encode_grid roundtrip - HEVC,benchmarks/c-api/p162/encode.rs,encode::encode_grid_249_hevc,C,default,pass,pass
+encode_grid,tests/encode_grid.cc#L260,heif_context_encode_grid roundtrip - AV1,benchmarks/c-api/p162/encode.rs,encode::encode_grid_260_av1,C,default,pass,pass
+encode_grid,tests/encode_grid.cc#L324,heif_context_encode_grid roundtrip - uncompressed YCbCr 4:2:0 planar,benchmarks/c-api/p162/encode.rs,encode::encode_grid_324_yuv,C,default,pass,pass
+encode_grid,tests/encode_grid.cc#L380,grid encoding tile-by-tile - uncompressed YCbCr 4:2:0 (extract_area edge padding),benchmarks/c-api/p162/encode.rs,encode::encode_grid_380_edge_padding,C,default,pass,pass
+encode_handle_queries,tests/encode_handle_queries.cc#L86,queries and decoding on the handle of an encoded image fail without crashing,benchmarks/c-api/p162/encode.rs,encode::encode_handle_queries_86_written_image,C,default,pass,pass
+encode_hevc_bitdepth,tests/encode_hevc_bitdepth.cc#L148,HEVC images with 16 bits per sample are refused,benchmarks/c-api/p162/encode.rs,encode::encode_hevc_bitdepth_148_range,C,default,pass,pass
+encode_plane_layout,tests/encode_plane_layout.cc#L119,encoding refuses images with a non-canonical plane layout,benchmarks/c-api/p162/encode.rs,encode::encode_plane_layout_119_channels,C,default,pass,pass
+encode_plane_layout,tests/encode_plane_layout.cc#L200,encoding refuses images with sample values above their bit depth,benchmarks/c-api/p162/encode.rs,encode::encode_plane_layout_200_depth,C,default,pass,pass
+cxx_wrapper,tests/cxx_wrapper.cc#L32,C++ object copy (ColorProfile_nclx),benchmarks/c-api/p162/io.rs,io::cxx_wrapper_32_copy_matrix,C++,default,pass,pass
+entity_groups,tests/entity_groups.cc#L99,entity_groups: unknown grpl child does not crash,benchmarks/c-api/p162/io.rs,io::entity_groups_99_unknown,C,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L109,exif orientation beyond five IFDs is found,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_109_many,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L124,deep cyclic exif IFD pointer does not exhaust the call stack,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_124_deep,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L136,exif orientation in IFD0 is found,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_136_first,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L153,exif tag in the Exif IFD is found,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_153_nested,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L68,exif IFD entries that point back to their own IFD,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_68_repeated,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L87,empty exif IFD whose next pointer points to itself,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_87_empty,Rust,default,pass,pass
+exif_ifd_loop,tests/exif_ifd_loop.cc#L97,exif orientation after a cyclic IFD pointer is still found,benchmarks/c-api/p162/io.rs,io::exif_ifd_loop_97_after_cycle,Rust,default,pass,pass
+pngdecode,tests/pngdecode.cc#L114,Grayscale 8 bit with tRNS color key,benchmarks/c-api/p162/io.rs,io::pngdecode_114_gray,Rust+C,default,pass,pass
+pngdecode,tests/pngdecode.cc#L129,Grayscale 16 bit with tRNS color key,benchmarks/c-api/p162/io.rs,io::pngdecode_129_gray16,Rust+C,default,pass,pass
+pngdecode,tests/pngdecode.cc#L145,Palette with tRNS alpha entries,benchmarks/c-api/p162/io.rs,io::pngdecode_145_palette,Rust+C,default,pass,pass
+pngdecode,tests/pngdecode.cc#L56,Grayscale+alpha 16 bit,benchmarks/c-api/p162/io.rs,io::pngdecode_56_gray_alpha_16,Rust+C,default,pass,pass
+pngdecode,tests/pngdecode.cc#L85,RGB 8 bit with tRNS color key,benchmarks/c-api/p162/io.rs,io::pngdecode_85_rgb,Rust+C,default,pass,pass
+pngdecode,tests/pngdecode.cc#L99,RGB 16 bit with tRNS color key,benchmarks/c-api/p162/io.rs,io::pngdecode_99_rgb16,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L126,rgba,benchmarks/c-api/p162/io.rs,io::tiffdecode_126_rgba,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L134,rgba_planar,benchmarks/c-api/p162/io.rs,io::tiffdecode_134_rgba_planar,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L55,mono8,benchmarks/c-api/p162/io.rs,io::tiffdecode_55_mono,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L63,mono8planar,benchmarks/c-api/p162/io.rs,io::tiffdecode_63_mono_planar,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L90,rgb,benchmarks/c-api/p162/io.rs,io::tiffdecode_90_rgb,Rust+C,default,pass,pass
+tiffdecode,tests/tiffdecode.cc#L98,rgb_planar,benchmarks/c-api/p162/io.rs,io::tiffdecode_98_rgb_planar,Rust+C,default,pass,pass
+write_to_file,tests/write_to_file.cc#L114,heif_context_write_to_file writes the file,benchmarks/c-api/p162/io.rs,io::write_to_file_114_success,C,default,pass,pass
+write_to_file,tests/write_to_file.cc#L135,heif_context_write_to_file reports a file that cannot be opened,benchmarks/c-api/p162/io.rs,io::write_to_file_135_missing_directory,C,default,pass,pass
+write_to_file,tests/write_to_file.cc#L159,heif_context_write_to_file reports a failed write,benchmarks/c-api/p162/io.rs,io::write_to_file_159_failed_write,C,default,pass,pass
+zero_length_memcpy,tests/zero_length_memcpy.cc#L109,zero-length box payload and item data do not pass NULL to memcpy,benchmarks/c-api/p162/io.rs,io::zero_length_memcpy_109_empty_item,C,default,pass,pass
+zero_length_memcpy,tests/zero_length_memcpy.cc#L134,reading an empty memory buffer does not pass NULL to memcpy,benchmarks/c-api/p162/io.rs,io::zero_length_memcpy_134_empty_buffer,C,default,pass,pass
+extended_type,tests/extended_type.cc#L37,make extended type,benchmarks/c-api/p162/items.rs,items::extended_type_37_uuid,C,default,pass,pass
+item_properties,tests/item_properties.cc#L120,property id round trip with thumbnail,benchmarks/c-api/p162/items.rs,items::item_properties_120_thumb,C,default,pass,pass
+item_properties,tests/item_properties.cc#L179,adding a property to a loaded context is refused,benchmarks/c-api/p162/items.rs,items::item_properties_179_readonly,C,default,pass,pass
+item_properties,tests/item_properties.cc#L42,property id round trip with several items,benchmarks/c-api/p162/items.rs,items::item_properties_42_independent_ids,C,default,pass,pass
+item_writing,tests/item_writing.cc#L117,item writers reject invalid arguments without adding an item,benchmarks/c-api/p162/items.rs,items::item_writing_117_arguments,C,default,pass,pass
+item_writing,tests/item_writing.cc#L172,item data can be read back from a context that is being written,benchmarks/c-api/p162/items.rs,items::item_writing_172_read_back,C,default,pass,pass
+item_writing,tests/item_writing.cc#L225,items added to a loaded file get fresh IDs,benchmarks/c-api/p162/items.rs,items::item_writing_225_add_to_loaded,C,default,pass,pass
+item_writing,tests/item_writing.cc#L283,items survive a round trip through a written file,benchmarks/c-api/p162/items.rs,items::item_writing_283_serialize,C,default,pass,pass
+item_writing,tests/item_writing.cc#L377,a context without images or sequences cannot be written,benchmarks/c-api/p162/items.rs,items::item_writing_377_no_image,C,default,pass,pass
+item_writing,tests/item_writing.cc#L61,generic item writers return the allocated item IDs,benchmarks/c-api/p162/items.rs,items::item_writing_61_ids,C,default,pass,pass
+omaf,tests/omaf.cc#L140,Encode OMAF HEIC,benchmarks/c-api/p162/properties.rs,properties::omaf_140_handle,C,default,pass,pass
+omaf,tests/omaf.cc#L146,Encode OMAF HEIC Cubemap,benchmarks/c-api/p162/properties.rs,properties::omaf_146_cube_handle,C,default,pass,pass
+omaf,tests/omaf.cc#L152,Encode OMAF HEIC via heif_image,benchmarks/c-api/p162/properties.rs,properties::omaf_152_image,C,default,pass,pass
+omaf,tests/omaf.cc#L158,Encode OMAF HEIC Cubemap via heif_image,benchmarks/c-api/p162/properties.rs,properties::omaf_158_cube_image,C,default,pass,pass
+region,tests/region.cc#L37,no regions,benchmarks/c-api/p162/properties.rs,properties::region_37_absent,C,default,pass,pass
+region,tests/region.cc#L803,inline mask region data length must match region geometry,benchmarks/c-api/p162/properties.rs,properties::region_803_extent,C,default,pass,pass
+region,tests/region.cc#L979,polygon and polyline point arguments are validated,benchmarks/c-api/p162/properties.rs,properties::region_979_points,C,default,pass,pass
+tai,tests/tai.cc#L180,image-tai-encode-keeps-timestamp,benchmarks/c-api/p162/properties.rs,properties::tai_180_transcode,C,default,pass,pass
+tai,tests/tai.cc#L32,image-tai,benchmarks/c-api/p162/properties.rs,properties::tai_32_clock_and_time,C,default,pass,pass
+text,tests/text.cc#L53,create text item,benchmarks/c-api/p162/properties.rs,properties::text_53_languages,C,default,pass,pass
+alpha_composite_decode,tests/alpha_composite_decode.cc#L105,decode with alpha compositing into a YCbCr target,benchmarks/c-api/p162/read.rs,read::alpha_composite_decode_105_yuv_and_rgb,C,default,pass,pass
+alpha_cycle_deadlock,tests/alpha_cycle_deadlock.cc#L270,alpha cycle: cyclic alpha auxl references do not deadlock,benchmarks/c-api/p162/read.rs,read::alpha_cycle_deadlock_270_cycle,C,default,pass,pass
+alpha_cycle_deadlock,tests/alpha_cycle_deadlock.cc#L291,alpha cycle: a normal alpha aux image still decodes,benchmarks/c-api/p162/read.rs,read::alpha_cycle_deadlock_291_no_cycle,C,default,pass,pass
+clap_decode,tests/clap_decode.cc#L116,decode image with coded frame much larger than ispe,benchmarks/c-api/p162/read.rs,read::clap_decode_116_conformance_window,C,default,pass,pass
+clap_decode,tests/clap_decode.cc#L42,decode cropped image within default security limits,benchmarks/c-api/p162/read.rs,read::clap_decode_42_crop_and_uncropped,C,default,pass,pass
+decoded_bit_depth_mismatch,tests/decoded_bit_depth_mismatch.cc#L178,an image whose decoded bit depth contradicts the image handle is refused,benchmarks/c-api/p162/read.rs,read::decoded_bit_depth_mismatch_178_native_and_rgb,C,default,pass,pass
+derived_images_shared_input_threads,tests/derived_images_shared_input_threads.cc#L265,derived images on grid tile threads share a JPEG 2000 input image,benchmarks/c-api/p162/read.rs,read::derived_images_shared_input_threads_265_jpeg2000,C,modules,pass,pass
+error_item_decode,tests/error_item_decode.cc#L183,error item: getting the handle of an unsupported depth aux fails early,benchmarks/c-api/p162/read.rs,read::error_item_decode_183_unavailable_depth,C,default,pass,pass
+error_item_decode,tests/error_item_decode.cc#L213,error item: decoding a primary with an unsupported alpha aux does not crash,benchmarks/c-api/p162/read.rs,read::error_item_decode_213_unavailable_alpha,C,default,pass,pass
+grid_tile_missing,tests/grid_tile_missing.cc#L398,grid: missing tile reference returns error instead of crashing,benchmarks/c-api/p162/read.rs,read::grid_tile_missing_398_absent,C,default,pass,pass
+grid_tile_missing,tests/grid_tile_missing.cc#L433,grid: out-of-range tile coordinate returns error instead of OOB,benchmarks/c-api/p162/read.rs,read::grid_tile_missing_433_coordinate,C,default,pass,pass
+grid_tile_missing,tests/grid_tile_missing.cc#L471,grid: rotated grid rejects tile coord beyond displayed bounds,benchmarks/c-api/p162/read.rs,read::grid_tile_missing_471_rotation,C,default,pass,pass
+grid_tile_missing,tests/grid_tile_missing.cc#L527,grid: real error is reported when all tiles fail to decode,benchmarks/c-api/p162/read.rs,read::grid_tile_missing_527_underlying_error,C,default,pass,pass
+grid_tile_missing,tests/grid_tile_missing.cc#L571,grid: missing decoder for tiles is reported instead of generic error,benchmarks/c-api/p162/read.rs,read::grid_tile_missing_571_missing_decoder,C,default,pass,pass
+iden_declared_size,tests/iden_declared_size.cc#L171,iden: declared ispe not matching the referenced item's decoded size is rejected,benchmarks/c-api/p162/read.rs,read::iden_declared_size_171_mismatch,C,default,pass,pass
+iden_declared_size,tests/iden_declared_size.cc#L200,iden: declared ispe matching the referenced item's decoded size decodes normally,benchmarks/c-api/p162/read.rs,read::iden_declared_size_200_equal,C,default,pass,pass
+mini_decode,tests/mini_decode.cc#L109,check image size HEIF mini,benchmarks/c-api/p162/read.rs,read::mini_decode_109_planes,C,default,pass,pass
+mini_decode,tests/mini_decode.cc#L51,check image handle size,benchmarks/c-api/p162/read.rs,read::mini_decode_51_handle,C,default,pass,pass
+mini_security_limits,tests/mini_security_limits.cc#L104,mini payload is rejected by a tightened max_total_memory,benchmarks/c-api/p162/read.rs,read::mini_security_limits_104_total,C,default,pass,pass
+mini_security_limits,tests/mini_security_limits.cc#L121,mini file is accepted when the tightened limits cover the payload,benchmarks/c-api/p162/read.rs,read::mini_security_limits_121_sufficient,C,default,pass,pass
+mini_security_limits,tests/mini_security_limits.cc#L87,mini payload is rejected by a tightened max_memory_block_size,benchmarks/c-api/p162/read.rs,read::mini_security_limits_87_block,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L299,parallel grid: mutual alpha between grid tiles does not deadlock,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_299_mutual_alpha,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L322,parallel grid: mutual dimg between sub-grids does not deadlock,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_322_mutual_grid,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L345,parallel grid: an alpha reference cycle through indirection is rejected,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_345_indirect,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L367,parallel grid: an alpha that references a grid referencing back is rejected,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_367_reverse,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L385,parallel grid: a normal two-tile grid still decodes,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_385_two_tiles,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L404,parallel grid: a skipped tile does not decode item 0,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_404_skipped,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L443,parallel grid: an explicitly referenced item 0 is decoded,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_443_id_zero,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L481,parallel grid: a cyclic primary does not make valid sibling items undecodable,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_481_sibling,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L522,MIAF: a nested grid is rejected when the file has the 'miaf' brand,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_522_nested_miaf,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L536,MIAF: without the 'miaf' brand a nested grid is not structurally rejected,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_536_nested,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L566,MIAF: an invalid auxiliary chain on a coded primary is rejected with the 'miaf' brand,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_566_aux_miaf,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L579,MIAF: without the 'miaf' brand an invalid auxiliary chain on a coded primary is accepted,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_579_aux,C,default,pass,pass
+parallel_grid_deadlock,tests/parallel_grid_deadlock.cc#L592,MIAF: an invalid auxiliary chain on a grid primary is rejected with the 'miaf' brand,benchmarks/c-api/p162/read.rs,read::parallel_grid_deadlock_592_aux_grid,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L219,one transformation per item decodes normally,benchmarks/c-api/p162/read.rs,read::transformation_amplification_219_once,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L226,a long 'iden' chain without transformations decodes normally,benchmarks/c-api/p162/read.rs,read::transformation_amplification_226_identical,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L231,a transformative property associated twice with one item is rejected,benchmarks/c-api/p162/read.rs,read::transformation_amplification_231_duplicate,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L265,the transformations of the items on an 'iden' chain add up,benchmarks/c-api/p162/read.rs,read::transformation_amplification_265_sum,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L273,transformations that are not applied are not counted,benchmarks/c-api/p162/read.rs,read::transformation_amplification_273_ignored,C,default,pass,pass
+transformation_amplification,tests/transformation_amplification.cc#L278,no transformation limit when the security limits are disabled,benchmarks/c-api/p162/read.rs,read::transformation_amplification_278_unlimited,C,default,pass,pass
+sequence_mixed_bit_depth,tests/sequence_mixed_bit_depth.cc#L189,a sequence frame must carry the bit depth of the first frame,benchmarks/c-api/p162/sequence.rs,sequence::sequence_mixed_bit_depth_189_unequal,C,default,pass,pass
+sequence_mixed_frame_size,tests/sequence_mixed_frame_size.cc#L70,encoders configured from the first frame reject mixed frame sizes,benchmarks/c-api/p162/sequence.rs,sequence::sequence_mixed_frame_size_70_restore,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L277,repeated samples without decoder output are not pushed endlessly,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_277_no_output,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L371,decoder latency may exceed the length of the repeated segment,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_371_latency,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L401,one non-displayed sample per decoded frame stays within the work budget,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_401_every_two,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L427,extra output frames do not create credit for future samples,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_427_two_per_push,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L453,more than one non-displayed sample per frame eventually exhausts the work budget,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_453_every_three,C,default,pass,pass
+sequence_no_decoder_output,tests/sequence_no_decoder_output.cc#L493,ignoring an edit list stops at the physical sample count,benchmarks/c-api/p162/sequence.rs,sequence::sequence_no_decoder_output_493_physical,C,default,pass,pass
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L120,raw sample with non-terminated 'suid' content ID fails cleanly,benchmarks/c-api/p162/sequence.rs,sequence::sequence_raw_sample_errors_120_unterminated,C,default,pass,pass
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L131,raw sample with embedded NUL in 'suid' content ID fails cleanly,benchmarks/c-api/p162/sequence.rs,sequence::sequence_raw_sample_errors_131_nul,C,default,pass,pass
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L142,raw sample with 'saio' offset past end of file fails cleanly,benchmarks/c-api/p162/sequence.rs,sequence::sequence_raw_sample_errors_142_offset,C,default,pass,pass
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L157,raw sample with wrong-sized 'stai' TAI timestamp fails cleanly,benchmarks/c-api/p162/sequence.rs,sequence::sequence_raw_sample_errors_157_tai_length,C,default,pass,pass
+sequence_raw_sample_errors,tests/sequence_raw_sample_errors.cc#L168,raw sample with well-formed 'suid' and 'stai' aux info succeeds,benchmarks/c-api/p162/sequence.rs,sequence::sequence_raw_sample_errors_168_metadata,C,default,pass,pass
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L116,repeat edit list with finite over-uint32 multiplier terminates,benchmarks/c-api/p162/sequence.rs,sequence::sequence_timing_overflow_116_large,C,default,pass,pass
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L166,multi-entry stts yields correct per-sample durations,benchmarks/c-api/p162/sequence.rs,sequence::sequence_timing_overflow_166_durations,C,default,pass,pass
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L212,per-track timeline/chunk memory is bounded by max_total_memory,benchmarks/c-api/p162/sequence.rs,sequence::sequence_timing_overflow_212_budget,C,default,pass,pass
+sequence_timing_overflow,tests/sequence_timing_overflow.cc#L53,repeat edit list with indefinite duration terminates,benchmarks/c-api/p162/sequence.rs,sequence::sequence_timing_overflow_53_indefinite,C,default,pass,pass
+sequence_urim_missing_uri,tests/sequence_urim_missing_uri.cc#L106,'urim' without 'uri' box returns an error and a NULL URI,benchmarks/c-api/p162/sequence.rs,sequence::sequence_urim_missing_uri_106_output,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L324,"overlay amplification: deeply nested overlays are rejected, not decoded",benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_324_depth,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L338,overlay amplification: overlay with too many input images is rejected,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_338_inputs,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L362,overlay amplification: a shallow legitimate overlay still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_362_shallow,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L380,overlay amplification: large image decoded again for each small grid tile is rejected,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_380_crop,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L397,overlay amplification: small image decoded again for each grid tile still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_397_small,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L408,overlay amplification: large image cropped to a single grid tile still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_408_one,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L420,overlay amplification: grid that repeats one tile still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_420_repeat,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L439,overlay amplification: single tile cropped from a large image is rejected,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_439_big_tile,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L451,overlay amplification: single tile cropped from a small image still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_451_small_tile,C,default,pass,pass
+overlay_amplification,tests/overlay_amplification.cc#L462,overlay amplification: single tile of a large grid still decodes,benchmarks/c-api/p162/tile.rs,tile::overlay_amplification_462_last_tile,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L431,overlay offsets: negative offset of at least half the image size,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_431_half,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L438,overlay offsets: small negative offset,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_438_small,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L444,overlay offsets: positive offset partially outside the canvas,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_444_positive,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L449,overlay offsets: input image completely outside the canvas,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_449_outside,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L456,overlay offsets: canvas smaller than the input image,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_456_smaller,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L462,overlay offsets: the same input image placed twice (C021 structure),benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_462_reuse,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L471,overlay offsets: overlay written through the API may reference one image twice,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_471_write_twice,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L624,overlay offsets: input image with 16 bits per sample,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_624_wide,C,default,pass,pass
+overlay_offsets,tests/overlay_offsets.cc#L682,overlay offsets: input images with different bit depths,benchmarks/c-api/p162/tile.rs,tile::overlay_offsets_682_mixed,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L790,tiles of an image with an alpha image in the same tiling,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_790_same,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L839,image with an alpha image in a different tiling is a single tile,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_839_different,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L899,single tile of an image with an alpha image in a different tiling is not cropped,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_899_clap,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L934,single tile of an 'iden' image derived from an image with tiles,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_934_iden,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L964,tiles of a grid image with an alpha image for each tile,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_964_grid,C,default,pass,pass
+tiling_combined_images,tests/tiling_combined_images.cc#L999,overlay of images with tiles is a single tile,benchmarks/c-api/p162/tile.rs,tile::tiling_combined_images_999_overlay,C,default,pass,pass

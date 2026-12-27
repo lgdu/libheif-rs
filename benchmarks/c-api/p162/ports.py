@@ -3,6 +3,7 @@
 """Build one Rust client, run each named test once per installed .so.1."""
 import argparse
 import csv
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 
 from fixture import generate
 
@@ -32,6 +34,19 @@ def build(a):
     for name, text in canonical.items():
         if name.startswith("tests/") and name.endswith((".cc", ".h")) and (a.source / name).read_text() != text:
             raise ValueError(f"Changed fixture source: {name}")
+    # These readers intentionally support only the twelve release fixtures.
+    # Check their bytes too. source_files() authenticates the archive and
+    # indexes source text, excluding binary files.
+    with tarfile.open(a.archive, "r:gz") as tar:
+        images = [m for m in tar if m.isfile() and
+                  m.name.startswith(f"libheif-{VERSION}/tests/data/heifio/") and
+                  m.name.endswith((".png", ".tif"))]
+        if len(images) != 12:
+            raise ValueError("Review PNG/TIFF fixture inventory")
+        for image in images:
+            path = tests / "data/heifio" / Path(image.name).name
+            if path.read_bytes() != tar.extractfile(image).read():
+                raise ValueError(f"Changed image fixture: {path}")
     headers = a.work / "api.h"
     headers.write_text("".join(f"#include <libheif/{'heif_' if name != 'heif' else ''}{name}.h>\n"
                                for name in ABI_HEADERS.split()))
@@ -45,11 +60,12 @@ def build(a):
     obj = a.work / "fixture.o"
     subprocess.run([os.getenv("CXX", "c++"), "-std=c++20", "-O0", "-g0", include, f"-I{tests}",
                     f"-I{a.source}/libheif/api", f"-I{a.source}/libheif", f"-I{a.source}",
-                    f"-I{a.work}", "-c", HERE / "lib.cc", "-o", obj], check=True)
+                    f"-I{a.work}", *(["-DP162_ORACLE_IO"] if a.heifio else []), "-c", HERE / "lib.cc", "-o", obj], check=True)
     exe = a.work / "ports"
+    oracle = [a.heifio, "-ltiff", "-lpng"] if a.heifio else []
     subprocess.run(["rustc", "--edition=2021", "--test", "-Dwarnings", HERE / "main.rs",
-                    "-o", exe, "-L", a.prefix / "lib",
-                    *[f"-Clink-arg={x}" for x in (obj, a.heifio, "-ltiff", "-lpng", "-lz", "-lstdc++", "-lheif")]],
+                    *(["--cfg", "oracle_io"] if a.heifio else []), "-o", exe, "-L", a.prefix / "lib",
+                    *[f"-Clink-arg={x}" for x in (obj, *oracle, "-lz", "-lstdc++", "-lheif")]],
                    check=True, env=dict(os.environ, P162_BINDINGS=str(ffi)))
     return exe
 
@@ -72,7 +88,7 @@ def environment(a, name, exe):
     return env
 
 
-def inventory(exe, env):
+def inventory(exe, env, oracle=False):
     with (ROOT / "docs/p15/cases.csv").open() as f:
         public = {(r["suite"], r["source"]): r["case"] for r in csv.DictReader(f)}
     tests = subprocess.check_output([exe, "--list"], env=env, text=True)
@@ -83,6 +99,8 @@ def inventory(exe, env):
         case = public.pop((suite, source))
         api = {"pngdecode": "heifio", "tiffdecode": "heifio", "exif_ifd_loop": "heifio",
                "cxx_wrapper": "C++"}.get(suite, "C")
+        if api == "heifio" and not oracle:
+            api = "Rust" if suite == "exif_ifd_loop" else "Rust+C"
         scope = "modules" if suite == "derived_images_shared_input_threads" else "default"
         path = str((HERE / f"{unit}.rs").relative_to(ROOT))
         cases[test] = [suite, source, case, path, test, api, scope]
@@ -177,7 +195,7 @@ def run(a):
     (a.work / "empty").mkdir()
     exe = build(a)
     envs = {p: environment(a, p, exe) for p in PROVIDERS}
-    cases = inventory(exe, envs["rust"])
+    cases = inventory(exe, envs["rust"], bool(a.heifio))
     jobs = [(k, None) for k in cases] + [(MIXED, x) for x in ENCODERS]
 
     def single(job):
@@ -219,17 +237,37 @@ def run(a):
             for test, enc in selected:
                 fields = cases[test] if enc is None else [enc, test]
                 writer.writerow(fields + [results[p, (test, enc)] for p in PROVIDERS])
-        if a.check and out.read_bytes() != (ROOT / "docs/p16" / out.name).read_bytes():
+        folder = "p17" if name == "ports" and not a.heifio else "p16"
+        if a.check and out.read_bytes() != (ROOT / "docs" / folder / out.name).read_bytes():
             raise ValueError(f"Review changed results in {out}")
     if set(results.values()) != {"pass"}:
         raise RuntimeError(f"See per-process logs in {a.work}")
     verify_details(a, cases)
-    print(f"Verified {len(cases)} public ports, 28 branch records and {len(ENCODERS)} encoder reruns on both providers")
+    io = []
+    for test, (suite, source, *_rest) in cases.items():
+        if suite not in {"pngdecode", "tiffdecode", "exif_ifd_loop"}:
+            continue
+        left, right = ((a.work / p / test / "io.bin").read_bytes() for p in PROVIDERS)
+        if left != right or not left:
+            raise ValueError(f"Output mismatch at {source}")
+        io.append([suite, source, test, len(left), hashlib.sha256(left).hexdigest()])
+    if len(io) != 19:
+        raise ValueError("Review PNG, TIFF and Exif inventory")
+    path = a.work / "ports-io.csv"
+    with path.open("w") as stream:
+        out = csv.writer(stream, lineterminator="\n")
+        out.writerow(["suite", "source", "test", "bytes", "sha256"])
+        out.writerows(io)
+    if a.check and path.read_bytes() != (ROOT / "docs/p17" / path.name).read_bytes():
+        raise ValueError(f"Review P17.3 import digests at {path}")
+    print(f"Verified {len(cases)} public ports, 28 branch records, {len(ENCODERS)} encoder reruns and {len(io)} import digests on both providers")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("source", "prefix", "original", "rust", "modules", "heifio", "work"):
+    parser.add_argument("--heifio", type=lambda s: Path(s).absolute(),
+                        help="run the upstream heifio reference instead of the independent Rust readers")
+    for key in ("source", "prefix", "original", "rust", "modules", "work"):
         parser.add_argument("--" + key, type=lambda s: Path(s).absolute(), required=True)
     parser.add_argument("--archive", type=Path,
                         default=ROOT / f"target/libheif-bench/libheif-{VERSION}.tar.gz")

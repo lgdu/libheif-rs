@@ -14,10 +14,12 @@
 #include <libheif/heif_sequences.h>
 #include "test_utils.h"
 #include "sequence_file_builder.h"
+#ifdef P162_ORACLE_IO
 #include "heifio/decoder.h"
 #include "heifio/decoder_png.h"
 #include "heifio/decoder_tiff.h"
 #include "heifio/exif.h"
+#endif
 
 using Bytes = std::vector<uint8_t>;
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "fixture error %d %s\n", __LINE__, #x); std::abort(); }; } while (false)
@@ -115,6 +117,7 @@ extern "C" int copied_matrix() {
         return b.get_matrix_coefficients();
     } catch (...) { return -1; }
 }
+#ifdef P162_ORACLE_IO
 extern "C" InputImage* load_io(const char* filename, int bits, bool png, heif_image** image) {
     auto input = std::make_unique<InputImage>();
     auto err = png ? loadPNG(filename, bits, input.get()) : loadTIFF(filename, bits, input.get());
@@ -133,3 +136,4 @@ extern "C" void set_orientation(uint8_t* v, uint32_t n, uint16_t orientation) {
 extern "C" void set_size(uint8_t* v, uint32_t n) {
     overwrite_exif_image_size_if_it_exists(v, n, 100, 200);
 }
+#endif

@@ -51,9 +51,11 @@ fn hdr_precision_is_bounded_before_shift() {
         for p in out.planes {
             assert_eq!(p, expected.to_le_bytes().repeat(16));
         }
+        eprintln!("p173 1299={depth}");
     }
     for depth in [0, 17, 20, 24, 32] {
         assert!(img.to_bit_depth(depth).is_err());
+        eprintln!("p173 1318={depth}");
     }
 }
 
@@ -68,21 +70,26 @@ fn uniform_and_maximum_channel_depths() {
         for alpha in [false, true] {
             assert_eq!(l.component_depths(alpha), (Some(depth), depth));
         }
+        eprintln!("p173 1714={depth}");
     }
     for bits in MIXED {
         for alpha in [false, true] {
             assert_eq!(rgb(bits).component_depths(alpha), (None, 16));
         }
+        eprintln!("p173 1730={bits:?}");
     }
     let mut ycc = Layout::yuv(8, Sampling::Yuv420);
     ycc.components[1].depth = 12;
     assert_eq!(ycc.component_depths(false), (None, 12));
+    eprintln!("p173 1730=YCbCr");
     let mut l = Layout::rgb(8, true);
     l.components[3].depth = 16;
     assert_eq!(l.component_depths(false), (Some(8), 8));
     assert_eq!(l.component_depths(true), (None, 16));
+    eprintln!("p173 1752=alpha16");
     l.components.clear();
     assert_eq!(l.component_depths(false), (None, 0));
+    eprintln!("p173 1763=empty");
 }
 
 #[test]
@@ -97,8 +104,15 @@ fn mixed_depth_sdr_converts_each_plane() {
             }
         }
         assert_eq!(img.to_rgb8_interleaved().unwrap(), vec![100; 96]);
+        eprintln!("p173 1801={bits:?}");
         let out = img.to_sdr8().unwrap();
         assert_eq!(out.layout.component_depths(true), (Some(8), 8));
         assert_eq!(out.planes, vec![vec![100; 32]; 3]);
+        eprintln!("p173 1821={bits:?}");
+        // The Rust converter has no conversion graph. Check the observable
+        // difference between converting mixed depths and uniform SDR input.
+        assert_eq!(img.layout.component_depths(false), (None, 16));
+        assert_eq!(out.to_sdr8().unwrap().planes, out.planes);
+        eprintln!("p173 1838={bits:?}");
     }
 }

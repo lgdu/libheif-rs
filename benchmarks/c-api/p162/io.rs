@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::*;
 
+#[cfg(oracle_io)]
 unsafe extern "C" {
     fn input_orientation(input: *mut c_void) -> i32;
     fn read_orientation(p: *const u8, n: u32) -> i32;
@@ -15,23 +16,58 @@ fn raster(
     check_pixels: impl Fn(&Image),
 ) {
     let png = name.ends_with(".png");
-    // SAFETY: the helper owns the shared_ptr. ManuallyDrop prevents double
-    // release of its borrowed image. Input remains live across all queries.
-    unsafe {
-        let mut p = null_mut();
-        let raw = load_io(file(&format!("heifio/{name}")).as_ptr(), bits, png, &mut p);
-        assert!(!raw.is_null() && !p.is_null(), "{name}");
-        let owner = Input(raw);
-        let img = std::mem::ManuallyDrop::new(Image(p));
-        assert_eq!(heif_image_get_colorspace(p), layout.0);
-        assert_eq!(heif_image_get_chroma_format(p), layout.1);
-        if png {
-            assert_eq!(img.size(), (8, 4));
-        } else {
-            assert_eq!(input_orientation(owner.0), heif_orientation_normal as i32);
+    let filename = file(&format!("heifio/{name}"));
+    #[cfg(oracle_io)]
+    let (_owner, img, rotation) = {
+        // SAFETY: Input owns the returned image. Keep that owner alive while
+        // all planes are inspected and avoid dropping its borrowed pointer.
+        unsafe {
+            let mut p = null_mut();
+            let raw = load_io(filename.as_ptr(), bits, png, &mut p);
+            assert!(!raw.is_null() && !p.is_null(), "{name}");
+            (
+                Input(raw),
+                std::mem::ManuallyDrop::new(Image(p)),
+                input_orientation(raw),
+            )
         }
-        check_pixels(&img);
+    };
+    #[cfg(not(oracle_io))]
+    let (img, rotation) = {
+        use std::os::unix::ffi::OsStrExt;
+        let data = std::fs::read(std::ffi::OsStr::from_bytes(filename.to_bytes())).unwrap();
+        if png {
+            (import::png(&data, bits), 1)
+        } else {
+            (import::tiff(&data), import::orientation(&data))
+        }
+    };
+    // SAFETY: the owned or borrowed image is live throughout the queries.
+    unsafe {
+        assert_eq!(heif_image_get_colorspace(img.0), layout.0);
+        assert_eq!(heif_image_get_chroma_format(img.0), layout.1);
     }
+    if png {
+        assert_eq!(img.size(), (8, 4));
+    } else {
+        assert_eq!(rotation, heif_orientation_normal as i32);
+    }
+    check_pixels(&img);
+    // Persist only active samples, in Y + A or packed channel order. The
+    // driver compares digests to an independent upstream heifio replay.
+    let (w, h) = img.size();
+    let mut pixels = vec![];
+    for c in [heif_channel_Y, heif_channel_Alpha, heif_channel_interleaved] {
+        // SAFETY: read-only calls on the same live image.
+        unsafe {
+            if heif_image_has_channel(img.0, c) != 0 {
+                let bytes = heif_image_get_bits_per_pixel(img.0, c) as usize / 8;
+                assert!((1..=8).contains(&bytes));
+                pixels.extend(img.plane(c, w as usize, h as usize, bytes));
+            }
+        }
+    }
+    std::fs::write("io.bin", pixels).unwrap();
 }
 
 #[test]
@@ -131,7 +167,7 @@ fn tiff(name: &str, samples: i32) {
         ),
     };
     raster(name, 10, layout, |img| {
-        // SAFETY: read-only queries while the heifio owner lives.
+        // SAFETY: read-only queries while the image owner lives.
         unsafe {
             assert_eq!(heif_image_get_bits_per_pixel(img.0, c), samples * 8);
             assert_eq!(heif_image_get_bits_per_pixel_range(img.0, c), 8);
@@ -191,8 +227,37 @@ fn ifd(data: &mut Vec<u8>, entries: &[(u16, u32)], next: u32) {
     data.extend_from_slice(&next.to_be_bytes());
 }
 fn orientation(data: &[u8]) -> i32 {
+    #[cfg(oracle_io)]
     // SAFETY: byte slice remains valid for the entire call.
-    unsafe { read_orientation(data.as_ptr(), data.len() as u32) }
+    let n = unsafe { read_orientation(data.as_ptr(), data.len() as u32) };
+    #[cfg(not(oracle_io))]
+    let n = import::orientation(data);
+    log(data, n);
+    n
+}
+fn log(data: &[u8], n: i32) {
+    use std::io::Write;
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("io.bin")
+        .unwrap();
+    out.write_all(&n.to_le_bytes()).unwrap();
+    out.write_all(&(data.len() as u32).to_le_bytes()).unwrap();
+    out.write_all(data).unwrap();
+}
+fn modify(data: &mut [u8], value: u16, resize: bool) {
+    #[cfg(oracle_io)]
+    // SAFETY: exclusive, same-size updates to the test's TIFF buffer.
+    unsafe {
+        set_orientation(data.as_mut_ptr(), data.len() as u32, value);
+        if resize {
+            set_size(data.as_mut_ptr(), data.len() as u32);
+        }
+    }
+    #[cfg(not(oracle_io))]
+    import::edit(data, value, resize);
+    log(data, -1);
 }
 #[test]
 fn exif_ifd_loop_68_repeated() {
@@ -200,11 +265,7 @@ fn exif_ifd_loop_68_repeated() {
     ifd(&mut data, &vec![(0x8769, 8); 2000], 0);
     assert_eq!(orientation(&data), 1);
     let original = data.clone();
-    // SAFETY: exclusive, same-size updates to the test's TIFF buffer.
-    unsafe {
-        set_orientation(data.as_mut_ptr(), data.len() as u32, 3);
-        set_size(data.as_mut_ptr(), data.len() as u32);
-    }
+    modify(&mut data, 3, true);
     assert_eq!(data, original);
 }
 #[test]
@@ -249,8 +310,7 @@ fn exif_ifd_loop_153_nested() {
     let i = d.len() + 10;
     ifd(&mut d, &[(0x112, 8)], 0);
     assert_eq!(orientation(&d), 8);
-    // SAFETY: in-place edit of the nested tag.
-    unsafe { set_orientation(d.as_mut_ptr(), d.len() as u32, 1) };
+    modify(&mut d, 1, false);
     assert_eq!(&d[i..i + 2], &[0, 1]);
     assert_eq!(orientation(&d), 1);
 }

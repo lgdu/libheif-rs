@@ -55,7 +55,7 @@ fn code(plane: &Plane, i: usize) -> u16 {
 #[test]
 fn plan_independent_alpha_depths() {
     let opt = settings();
-    for (depth, alpha, chroma) in [(10, 8, 11), (8, 10, 11), (10, 8, 3)] {
+    for (line, depth, alpha, chroma) in [(1050, 10, 8, 11), (1063, 8, 10, 11), (1076, 10, 8, 3)] {
         let source = frame((8, 4), 3, depth, 0, [64, 192, 128]);
         let mask = frame((8, 4), 0, alpha, 6, [200; 3]);
         let out = render(
@@ -69,13 +69,55 @@ fn plan_independent_alpha_depths() {
         )
         .unwrap();
         assert_eq!((out.colorspace, out.chroma), (RGB, chroma));
+        eprintln!("p173 {line}=color{depth}-alpha{alpha}-chroma{chroma}");
+    }
+    sdr_selection();
+}
+
+// conversion.cc:1838. The public decode path selects SDR reduction only
+// if a component exceeds 8 bits. In addition to checking RGB bytes, pass
+// signed components as a witness: to_sdr8 explicitly rejects them, so the
+// uniform signed input can only succeed if the converter is bypassed.
+fn sdr_selection() {
+    use crate::image::unci::with_settings;
+    use heif_core::uncompressed::{Layout, SampleFormat};
+    let mut opt = settings();
+    opt.convert_hdr_to_8bit = true;
+    let mut layout = Layout::rgb(8, false);
+    for bits in [16, 8] {
+        layout.components[2].depth = bits;
+        let mut raw = layout.blank(8, 4).unwrap();
+        raw.planes[0].fill(42);
+        raw.planes[1].fill(97);
+        raw.planes[2] = if bits == 16 {
+            0x6405u16.to_le_bytes().repeat(32)
+        } else {
+            vec![100; 32]
+        };
+        let out = with_settings(raw, RGB, 3, &opt).ok().unwrap();
+        for (c, expected) in [(3, 42), (4, 97), (5, 100)] {
+            let (data, stride, range, w, h) = out.plane(c).unwrap();
+            assert_eq!((range, w, h), (8, 8, 4));
+            for y in 0..4 {
+                assert_eq!(&data[y * stride..y * stride + 8], &[expected; 8]);
+            }
+        }
+        eprintln!("p173 1838=RGB-8-8-{bits}");
+    }
+    layout.components[2].format = SampleFormat::Signed;
+    for bits in [8, 16] {
+        layout.components[2].depth = bits;
+        let raw = layout.blank(8, 4).unwrap();
+        assert!(raw.to_sdr8().is_err());
+        assert_eq!(with_settings(raw, RGB, 3, &opt).is_ok(), bits == 8);
+        eprintln!("p173 1838=signed-{bits}");
     }
 }
 
 #[test]
 fn convert_independent_alpha_depths() {
     let opt = settings();
-    for (depth, alpha) in [(10, 8), (8, 10)] {
+    for (line, depth, alpha) in [(1095, 10, 8), (1134, 8, 10)] {
         let factor = 1 << (depth - 8);
         let source = frame(
             (8, 4),
@@ -87,6 +129,7 @@ fn convert_independent_alpha_depths() {
         let mask = frame((8, 4), 0, alpha, 6, [200 << (alpha - 8); 3]);
         let out = render(source.view(), Some(mask.view()), false, RGB, 11, &opt, true).unwrap();
         assert_eq!(out.planes[0].pixels, [128, 64, 192, 200].repeat(32));
+        eprintln!("p173 {line}=color{depth}-alpha{alpha}");
         if depth == 10 {
             let yuv = render(source.view(), Some(mask.view()), false, YUV, 1, &opt, true).unwrap();
             assert_eq!(yuv.planes[3].range, 10);
@@ -95,20 +138,70 @@ fn convert_independent_alpha_depths() {
             }
         }
     }
+    #[cfg(heif_sharpyuv)]
+    {
+        use crate::{
+            encode::{options::EncodingOptions, pixels::prepare},
+            encoder::Encoder,
+        };
+        // Use the real SharpYUV encoder conversion path. It widens alpha
+        // independently of the RGB planes and does not depend on a decoder.
+        let planes = [(3, 512u16), (4, 256), (5, 768), (6, 200)].map(|(channel, value)| {
+            let alpha = channel == 6;
+            Plane {
+                channel,
+                width: 64,
+                height: 64,
+                range: if alpha { 8 } else { 10 },
+                bits: if alpha { 8 } else { 16 },
+                pixels: if alpha {
+                    vec![value as u8; 4096]
+                } else {
+                    value.to_ne_bytes().repeat(4096)
+                },
+            }
+        });
+        let image = crate::image::Image::new(Output {
+            colorspace: RGB,
+            chroma: 3,
+            nclx: None,
+            premultiplied: false,
+            planes: planes.into(),
+        })
+        .unwrap();
+        let mut options = EncodingOptions::default();
+        options.color_conversion_options.down = 3;
+        options.color_conversion_options.up = 2;
+        options.color_conversion_options.only_preferred = 1;
+        let mut encoder = Encoder::new(1);
+        encoder.chroma = "420";
+        let (color, alpha) = prepare(&image, &encoder, &options, None).ok().unwrap();
+        let alpha = alpha.unwrap();
+        assert_eq!(
+            (
+                color.format.chroma_id(),
+                color.format.bit_depth(),
+                alpha.format.bit_depth()
+            ),
+            (1, 10, 10)
+        );
+        assert_eq!(alpha.bytes, 803u16.to_le_bytes().repeat(4096));
+        eprintln!("p173 1186=sharp-64x64");
+    }
 }
 
 #[test]
 fn composite_luma_and_checkerboard() {
     let opt = settings();
-    for (source, target, depth, checker) in [
-        (1, 1, 8, false),
-        (1, 1, 10, false),
-        (3, 3, 8, true),
-        (1, 10, 8, false),
-        (0, 0, 8, false),
-        (0, 0, 10, false),
-        (0, 10, 8, false),
-        (0, 0, 8, true),
+    for (line, source, target, depth, checker) in [
+        (1483, 1, 1, 8, false),
+        (1507, 1, 1, 10, false),
+        (1531, 3, 3, 8, true),
+        (1563, 1, 10, 8, false),
+        (1588, 0, 0, 8, false),
+        (1611, 0, 0, 10, false),
+        (1634, 0, 10, 8, false),
+        (1656, 0, 0, 8, true),
     ] {
         let mid = 1 << (depth - 1);
         let y = 100 << (depth - 8);
@@ -154,7 +247,21 @@ fn composite_luma_and_checkerboard() {
                 assert!(code(p, n * i + j).abs_diff(expected) <= tolerance);
             }
         }
+        eprintln!("p173 {line}=src{source}-dst{target}-depth{depth}-checker{checker}");
     }
+    let src = frame((16, 8), 0, 8, 6, [100; 3]);
+    let mask = frame((16, 8), 0, 8, 6, [0; 3]);
+    let result = background::render(
+        src.view(),
+        Some(mask.view()),
+        false,
+        0,
+        Background::Solid([65535, 0, 0]),
+        &opt,
+    )
+    .unwrap();
+    assert_eq!(result.planes[0].pixels, [((76 * 255u16) >> 8) as u8; 128]);
+    eprintln!("p173 1682=BT601-red");
 }
 
 #[test]
@@ -172,22 +279,34 @@ fn reject_contradictory_output_states() {
     let mut good = render(src.view(), None, false, YUV, 1, &opt, false).unwrap();
     let extra = render(src.view(), Some(mask.view()), false, YUV, 1, &opt, false).unwrap();
     assert!(spec.check(Some(&good)).is_ok());
+    eprintln!("p173 583=valid");
     assert!(spec.check(None).is_err());
+    eprintln!("p173 587=none");
+    spec.chroma = 0;
+    good.chroma = 0;
+    assert!(spec.check(Some(&good)).is_err());
+    eprintln!("p173 591=mono-with-chroma");
+    spec.chroma = 1;
+    good.chroma = 1;
     assert!(spec.check(Some(&extra)).is_err());
     spec.alpha = Some(8);
     assert!(spec.check(Some(&extra)).is_ok());
+    eprintln!("p173 604=extra");
     assert!(spec.check(Some(&good)).is_err());
+    eprintln!("p173 611=missing");
     spec.alpha = None;
     spec.range = 10;
     assert!(spec.check(Some(&good)).is_err());
     good.planes[0].range = 10;
     assert!(spec.check(Some(&good)).is_err());
+    eprintln!("p173 615=mixed");
     good.planes[0].range = 8;
     spec.range = 8;
     for (cs, ch) in [(YUV, 2), (RGB, 3), (YUV, 0)] {
         spec.colorspace = cs;
         spec.chroma = ch;
         assert!(spec.check(Some(&good)).is_err());
+        eprintln!("p173 624=cs{cs}-ch{ch}");
     }
     let mut rgb = render(src.view(), None, false, RGB, 3, &opt, false).unwrap();
     rgb.planes[2].width *= 2;
@@ -195,6 +314,7 @@ fn reject_contradictory_output_states() {
     spec.colorspace = RGB;
     spec.chroma = 3;
     assert!(spec.check(Some(&rgb)).is_err());
+    eprintln!("p173 629=larger");
 }
 
 #[test]
@@ -312,35 +432,106 @@ fn declared_plane_shapes_match_operator_results() {
     assert!(routes.len() >= 25 && count >= 2000);
 }
 
+// conversion.cc enumerates the algorithms only when the strict flag is set.
+fn conversion_preferences() -> impl Iterator<Item = Settings> {
+    [
+        (false, 1, 1),
+        (true, 1, 1),
+        (true, 1, 2),
+        (true, 2, 1),
+        (true, 2, 2),
+        (true, 3, 1),
+        (true, 3, 2),
+    ]
+    .into_iter()
+    .map(|(only, down, up)| {
+        let mut opt = settings();
+        opt.only_preferred = only;
+        opt.downsampling = down;
+        opt.upsampling = up;
+        opt
+    })
+}
+
 #[test]
 fn reject_unsupported_matrices() {
-    let mut opt = settings();
-    for input in [11, 14] {
-        for output in [11, 14] {
-            for full in [false, true] {
-                if input == output && full == ENCODE_COLOR.full_range {
-                    continue;
-                }
-                opt.profile = Some(Nclx {
-                    matrix: output,
-                    full_range: full,
-                    ..ENCODE_COLOR
-                });
-                for src in 1..=3 {
-                    let image = frame((12, 8), src, 8, input, [128; 3]);
-                    for dst in 1..=3 {
-                        assert!(render(image.view(), None, false, YUV, dst, &opt, false).is_err());
+    for mut opt in conversion_preferences() {
+        let count = unsupported_cases(&mut opt);
+        assert_eq!(count, 1728);
+        eprintln!("p173 554={} 576={count} 578={count}", opt.only_preferred);
+        if opt.only_preferred {
+            eprintln!("p173 560={} 563={}", opt.downsampling, opt.upsampling);
+        }
+    }
+}
+
+// conversion.cc:576–585 eliminates RGB/mono, default profiles, and
+// equal (matrix, range) pairs. Each side has 3 × 2 × 2 × 2 × 2 states.
+fn unsupported_cases(opt: &mut Settings) -> usize {
+    let mut states = Vec::new();
+    for ch in 1..=3 {
+        for alpha in [false, true] {
+            for depth in [8, 12] {
+                for matrix in [11, 14] {
+                    for full_range in [true, false] {
+                        let profile = Nclx {
+                            primaries: 1,
+                            transfer: 7,
+                            matrix,
+                            full_range,
+                        };
+                        states.push((ch, alpha, depth, profile));
                     }
                 }
             }
         }
     }
+    assert_eq!(states.len(), 48);
+    let mut count = 0;
+    for &(src, has_alpha, depth, from) in &states {
+        let mid = 1 << (depth - 1);
+        let mut image = frame((12, 8), src, depth, from.matrix, [mid, mid + 11, mid + 22]);
+        image.0.source_color = from;
+        let alpha = has_alpha.then(|| frame((12, 8), 0, depth, 6, [mid + 33; 3]));
+        let opaque = frame((12, 8), 0, depth, 6, [2 * mid - 1; 3]);
+        for &(dst, want_alpha, bits, to) in &states {
+            if from == to {
+                continue;
+            }
+            opt.profile = Some(to);
+            opt.convert_hdr_to_8bit = bits == 8 && depth > 8;
+            // The renderer takes a separate alpha view, supplied only for
+            // targets with alpha. Test the requested color depth directly
+            // too, including 8 -> 12, which render() cannot request.
+            let mask = want_alpha.then(|| alpha.as_ref().unwrap_or(&opaque).view());
+            let target = format(dst, bits).unwrap();
+            assert!(to_yuv(&image.view(), target, to, opt).is_err());
+            assert!(matches!(
+                render(image.view(), mask, false, YUV, dst, opt, false),
+                Err(Failure::Conversion | Failure::UnsupportedFeature)
+            ));
+            count += 1;
+        }
+    }
+    count
 }
 
 // 12x8 test image from conversion.cc. A constant plane has the same
 // per-sample error and RMSE. 20 log10(max / RMSE) >= 38.
 #[test]
 fn color_matrix_roundtrips() {
+    for mut opt in conversion_preferences() {
+        let count = roundtrip_cases(&mut opt);
+        assert_eq!(count, if opt.downsampling == 3 { 38 } else { 182 });
+        eprintln!("p173 504={} 526={count} 528={count}", opt.only_preferred);
+        if opt.only_preferred {
+            eprintln!("p173 510={} 513={}", opt.downsampling, opt.upsampling);
+        }
+    }
+}
+
+fn roundtrip_cases(opt: &mut Settings) -> usize {
+    let mut count = 0;
     for depth in [8u8, 12] {
         let mid = 1u16 << (depth - 1);
         let codes = [mid, mid + 11, mid + 22];
@@ -362,7 +553,7 @@ fn color_matrix_roundtrips() {
                             if output == 0 && dst != 3 {
                                 continue;
                             }
-                            let mut opt = settings();
+
                             opt.profile = Some(Nclx {
                                 matrix: output,
                                 ..ENCODE_COLOR
@@ -374,10 +565,17 @@ fn color_matrix_roundtrips() {
                                 false,
                                 cs,
                                 dst,
-                                &opt,
+                                opt,
                                 matrix == 0,
-                            )
-                            .unwrap();
+                            );
+                            if dst != 3
+                                && opt.downsampling == 3
+                                && (src != dst || image.0.source_color != opt.profile.unwrap())
+                            {
+                                assert!(converted.is_err());
+                                continue;
+                            }
+                            let converted = converted.unwrap();
                             let a = &converted.planes[3];
                             assert_eq!(a.channel, 6);
                             assert!((0..96).all(|i| code(a, i) == mid + 33));
@@ -393,6 +591,7 @@ fn color_matrix_roundtrips() {
                                 .ok()
                                 .unwrap(),
                             );
+                            let back_color = opt.profile.unwrap();
                             opt.profile = Some(image.0.source_color);
                             let back = render(
                                 back.view(),
@@ -400,10 +599,18 @@ fn color_matrix_roundtrips() {
                                 false,
                                 if matrix == 0 { RGB } else { YUV },
                                 src,
-                                &opt,
+                                opt,
                                 output == 0,
-                            )
-                            .unwrap();
+                            );
+                            if src != 3
+                                && opt.downsampling == 3
+                                && (src != dst || image.0.source_color != back_color)
+                            {
+                                assert!(back.is_err());
+                                continue;
+                            }
+                            let back = back.unwrap();
+                            count += 1;
                             for p in back.planes {
                                 let i = if matrix == 0 {
                                     [2, 0, 1][(p.channel - 3) as usize]
@@ -433,6 +640,7 @@ fn color_matrix_roundtrips() {
             }
         }
     }
+    count
 }
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]

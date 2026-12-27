@@ -76,6 +76,7 @@ fn uvlc_21_and_31() {
         let obu = timed(zeros);
         assert_eq!(size(&obu), Ok((8192, 4096)));
         assert_eq!(sequence_config(&obu[2..], 0, 12), Ok([0x81, 16, 12, 0]));
+        eprintln!("p173 118={zeros}");
     }
 }
 
@@ -104,6 +105,7 @@ fn unsized_configuration() {
             size(&data),
             Err(Error::Invalid("unsized AV1 configuration OBU"))
         );
+        eprintln!("p173 167={header:#04x}");
     }
 }
 
@@ -116,6 +118,7 @@ fn size_terminal_obu() {
         let out = normalize(&data).unwrap();
         assert_eq!(&out[pos..], &[header | 2, 2, 0xaa, 0xbb]);
         assert_eq!(size(&out), Ok((64, 48)));
+        eprintln!("p173 184={header:#04x}");
     }
 }
 

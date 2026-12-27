@@ -628,6 +628,105 @@ def p162(tables):
             evidence=(r.evidence + " docs/p16/port-details.csv benchmarks/c-api/p162/ports.py " + case["path"]).strip())
     if branches:
         raise ValueError(f"Unmatched P16.2 branches {branches}")
+    p173(tables, by_source, details)
+
+
+def p173(tables, p16_cases, p16_details):
+    """Check assertion output separately from the active TEST_CASE inventory."""
+    def read(name, count):
+        with (BASE / f"{name}.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        indexed = {row["source"]: row for row in rows}
+        if len(rows) != len(indexed) or len(indexed) != count:
+            raise ValueError(f"Review {name} inventory")
+        return indexed
+
+    public = read("p17/ports", 142)
+    digests = read("p17/ports-io", 19)
+    readers = {"pngdecode": "Rust+C", "tiffdecode": "Rust+C", "exif_ifd_loop": "Rust"}
+    evidence = " docs/p17/ports-io.csv benchmarks/c-api/p162/import.rs"
+    for i, r in enumerate(tables["test-cases"]):
+        if r.origin not in p16_cases:
+            continue
+        previous = p16_cases[r.origin]
+        current = public.pop(r.origin)
+        if current != dict(previous, api=readers.get(r.group, previous["api"])):
+            raise ValueError(f"Review P17.3 public client results at {r.origin}")
+        gap = r.gap
+        extra = " docs/p17/ports.csv"
+        if r.group in readers:
+            digest = digests.pop(r.origin)
+            if (previous["api"] != "heifio" or digest["suite"] != r.group
+                    or digest["test"] != current["test"] or int(digest["bytes"]) <= 0
+                    or not re.fullmatch(r"[a-f0-9]{64}", digest["sha256"])):
+                raise ValueError(f"Review independent fixture import at {r.origin}")
+            extra += evidence
+            gap = ("P17.3 测试用 Rust Exif 辅助函数与上游 heifio 的查询、编辑结果一致。未调用解码器。"
+                   if r.group == "exif_ifd_loop" else
+                   "P17.3 测试用 Rust 导入器写入两端 C 图像，有效像素与 heifio 对照结果一致。")
+        tables["test-cases"][i] = replace(r, gap=gap, evidence=r.evidence + extra)
+    if public or digests:
+        raise ValueError("Unmatched P17.3 public test results")
+    for i, r in enumerate(tables["test-targets"]):
+        if r.name in readers:
+            tables["test-targets"][i] = replace(
+                r, gap=r.gap + " P17.3 默认独立读取固定测试数据，heifio 仅作对照。",
+                evidence=r.evidence + evidence)
+
+    with (BASE / "p15/ports.csv").open() as stream:
+        private = {row["source"]: row for row in csv.DictReader(stream)}
+    prior = {row["source"]: row for row in p16_details}
+    mapping = read("p17/ports-details", 210)
+    cases = {r.origin: r for r in tables["test-cases"]}
+    for i, r in enumerate(tables["test-details"]):
+        row = mapping.pop(r.origin)
+        parent = cases[row["case_source"]]
+        if (row["kind"] != r.kind or r.group != row["suite"] or parent.group != r.group
+                or parent.verification != "已验证" or not r.detail.startswith(parent.name + " / ")):
+            raise ValueError(f"Review P17.3 branch parent for {r.origin}")
+        scope = row["scope"]
+        extra = "docs/p17/ports-details.csv benchmarks/c-api/p173/details.py"
+        if r.verification == "已验证":
+            if old := prior.pop(r.origin, None):
+                if (scope != "dual-port" or row["evidence"] != "docs/p16/port-details.csv"
+                        or any(row[k] != old[k] for k in ("test", "case_source", "values"))):
+                    raise ValueError(f"Review P16.2 dual replay at {r.origin}")
+            elif (scope != "prior" or not row["evidence"] or row["evidence"] not in r.evidence
+                  or row["test"] or row["values"]):
+                raise ValueError(f"Review prior assertion evidence at {r.origin}")
+            tables["test-details"][i] = replace(r, evidence=r.evidence + " " + extra)
+            continue
+        port = private[parent.origin]
+        values = row["values"].split("|")
+        test, path = port["test"], port["path"]
+        if r.origin == "tests/conversion.cc#L1838":
+            companion = private["tests/conversion.cc#L1042"]
+            test += "|" + companion["test"]
+            path += " " + companion["path"]
+            if values[-4:] != ["RGB-8-8-16", "RGB-8-8-8", "signed-8", "signed-16"]:
+                raise ValueError("Missing mixed depth or bypass assertions")
+        if (r.verification != "未在 Rust 运行" or row["test"] != test
+                or row["evidence"] != path or not all(values)):
+            raise ValueError(f"Review P17.3 assertion record for {r.origin}")
+        expected = "rust"
+        gap = f"P17.3 独立 Rust 测试通过，记录 {len(values)} 次分支断言结果。"
+        if r.group == "conversion" and r.origin.split("#L")[1] in ("526", "528"):
+            expected = "matrix-subset"
+            gap = "P17.3 已验证七组采样偏好下的代表性转换，未遍历全部颜色状态组合。"
+        if r.origin == "tests/conversion.cc#L1838":
+            gap = "P17.3 通过实际解码适配层核对混合位深转 SDR 和统一 8 位输入跳过降位。"
+        if r.origin in ("tests/conversion.cc#L576", "tests/conversion.cc#L578"):
+            if values != ["1728"] * 7:
+                raise ValueError("Review unsupported conversion state counts")
+            gap = "P17.3 去除上游跳过的状态对后，七组偏好各验证 1,728 次拒绝。"
+        if scope != expected:
+            raise ValueError(f"Review P17.3 branch scope at {r.origin}")
+        tables["test-details"][i] = replace(
+            r, phase="P17", gap=gap, evidence=f"{extra} docs/p15/ports.csv {path}",
+            implementation="已移植" if scope == "rust" else "部分移植",
+            verification="已验证" if scope == "rust" else "局部验证")
+    if prior or mapping:
+        raise ValueError("Unmatched P17.3 branch records")
 
 
 def experimental_images(tables):
@@ -639,13 +738,13 @@ def experimental_images(tables):
                     (r.group == "experimental" and r.name.startswith(("heif_pyramid_layer_info", "heif_tiled_image_parameters")))):
                 continue
             found += 1
-            note = ("二维同配置 AV1 或 HEVC，额外维度仅允许为零。"
+            note = ("二维同配置 AV1 或 HEVC。已测可见尾块与独立透明图块，额外维度仅允许为零。"
                     if "tiled" in r.name or "tiled" in r.group else
-                    "独立图层双向验证，Grid 层仅 Rust 写出并由双方读取。")
+                    "一份文件两组各三层，独立图层双向验证，Grid 层仅 Rust 写出并由双方读取。")
             tables[table][i] = replace(
-                r, implementation="部分实现", verification="局部验证", phase="P16",
-                gap="P16.2 WITH_EXPERIMENTAL_IMAGE_API 单独启用。默认 466 个稳定符号保持不变。" + note,
-                evidence="docs/p162-layers.zh-CN.md benchmarks/c-api/p162_layers.cc docs/p16/layers.csv docs/p16/layers-stable.csv")
+                r, implementation="部分实现", verification="局部验证", phase="P17",
+                gap="P17.2 WITH_EXPERIMENTAL_IMAGE_API 单独启用。默认 466 个稳定符号保持不变。" + note,
+                evidence="docs/p162-layers.zh-CN.md benchmarks/c-api/p162_layers.cc docs/p16/layers.csv docs/p16/layers-stable.csv docs/p17/images.csv docs/p172-images.zh-CN.md")
         if found != count:
             raise ValueError(f"Review experimental {table} coverage")
     for i, r in enumerate(tables["config"]):
