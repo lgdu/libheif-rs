@@ -331,6 +331,93 @@ class MatrixTests(unittest.TestCase):
             "eight-heic": 1, "eight-avif": 1, "avx2": 2})
         self.assertEqual({r["result"] for r in cases}, {"ok"})
 
+    def test_p13_arm_conditional_coverage(self):
+        def inventory(name):
+            with (ROOT / "docs" / f"p13-{name}.csv").open() as stream:
+                return list(csv.DictReader(stream))
+
+        expected = [tuple(v.replace("avx2", "neon") for v in row.values())
+                    for row in inventory("conditional")]
+        arm = inventory("conditional-arm64")
+        self.assertCountEqual(expected, [tuple(row.values()) for row in arm])
+        self.assertEqual({row["crate"] for row in arm if row["group"] == "neon"},
+                         {"heif_avif", "heif_heic"})
+        observations = inventory("vvc-arm64")
+        valid = set(product(["vvenc", "uvg266"], ["default", "0", "70", "100", "lossless"]))
+        valid.remove(("uvg266", "lossless"))
+        self.assertCountEqual(valid, [(r["encoder"], r["quality"]) for r in observations])
+        self.assertEqual(sum(int(r["different_from_default"]) > 0 for r in observations), 6)
+        self.assertEqual(max(int(r["max_delta"]) for r in observations), 254)
+        for row in observations:
+            self.assertEqual((row["scalar"], row["ffmpeg"]), ("exact", "exact"))
+            self.assertEqual(int(row["bytes"]), 128 * 128 * 3 // 2)
+            self.assertLessEqual(int(row["different_from_default"]), int(row["bytes"]))
+            self.assertEqual(int(row["different_from_default"]) == 0, int(row["max_delta"]) == 0)
+
+    def test_p13_installed_public_commands(self):
+        with (ROOT / "docs/p13-cli-public.csv").open() as stream:
+            entries = list(csv.DictReader(stream))
+        columns = ("attempted", "exact", "both_rejected", "only_original", "only_rust", "extra_audio")
+        expected = {
+            ("heif-info", "HEIC"): (106, 103, 2, 1, 0, 0),
+            ("heif-info", "AVIF"): (251, 249, 1, 0, 0, 1),
+            ("heif-test", "HEIC"): (103, 103, 0, 0, 0, 0),
+            ("heif-test", "AVIF"): (248, 247, 0, 0, 1, 0),
+        }
+        self.assertEqual(len(entries), 8)
+        for arch in ("x86_64", "aarch64"):
+            result = {(r["tool"], r["set"]): tuple(int(r[k]) for k in columns)
+                      for r in entries if r["arch"] == arch}
+            self.assertEqual(result, expected)
+        files = self.c_results("read")
+        for kind in ("HEIC", "AVIF"):
+            decoded = expected["heif-test", kind]
+            subset = [r for r in files if r["set"] == kind]
+            self.assertEqual(sum(bool(r["original_id"] or r["rust_id"]) for r in subset), decoded[0])
+            self.assertEqual(sum(r["result"] == "exact" for r in subset), decoded[1])
+
+    def test_p13_package_coverage(self):
+        def rows(name):
+            with (ROOT / "docs" / f"p13-{name}.csv").open() as stream:
+                return list(csv.DictReader(stream))
+
+        archs = {"aarch64", "x86_64"}
+        presets = rows("presets")
+        names = {r.name for r in self.tables["config"] if r.kind == "构建预设"}
+        self.assertEqual(len(names), 5)
+        self.assertEqual(Counter((r["arch"], r["preset"]) for r in presets),
+                         Counter(product(archs, names)))
+        for row in presets:
+            self.assertEqual(row["modules"], "5" if row["preset"] == "release" else "0")
+            self.assertEqual(row["library"], "static" if row["preset"] == "fuzzing" else "shared")
+            self.assertEqual(row["ctest"], "passed" if row["preset"] in {"develop", "testing"} else "off")
+        switches = {r.name for r in self.tables["config"] if r.name.endswith("_PLUGIN")
+                    and "cmake/Plugins.cmake" in r.evidence.split()}
+        self.assertEqual(switches, {f"WITH_{k}_PLUGIN" for k in
+                         ("AOM_DECODER", "AOM_ENCODER", "LIBDE265", "DAV1D", "X265")})
+        for table, total in (("commands", 25), ("metadata", 5)):
+            records = rows(table)
+            labels = {r["comparison"] for r in records}
+            self.assertEqual(len(labels), total)
+            self.assertEqual(Counter((r["arch"], r["comparison"]) for r in records),
+                             Counter(product(archs, labels)))
+            self.assertTrue(all(r["result"] == "equal" for r in records))
+        cli = self.tables["cli"]
+        self.assertEqual(len({r.group for r in cli}), 7)
+        self.assertEqual(Counter(r.kind for r in cli), {"长选项": 125, "短选项": 43})
+        for table, recognized in (("options", 159), ("development", 168)):
+            records = rows(table)
+            self.assertEqual(sum(r["parser"] == "recognized" for r in records), recognized)
+            for row, probe in zip(cli, records, strict=True):
+                self.assertEqual((row.group, row.name, row.origin),
+                                 (probe["tool"], probe["option"], probe["source"]))
+                self.assertEqual(probe["reference_exit"], probe["rust_exit"])
+                self.assertEqual(probe["output"], "equal")
+                guarded = "HEIF_ENABLE_EXPERIMENTAL_FEATURES" in row.detail
+                self.assertEqual(probe["parser"], "unavailable" if guarded and table == "options" else "recognized")
+                self.assertEqual(row.verification == "已验证", row.name in {"--help", "-h", "--version", "-v"})
+                self.assertIn(f"docs/p13-{table}.csv", row.evidence.split())
+
     def test_p12_c_layout_inventory(self):
         layout = self.c_results("abi-layout")
         self.assertEqual(Counter(r["kind"] for r in layout), {

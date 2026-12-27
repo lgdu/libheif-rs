@@ -1,0 +1,11 @@
+arch,preset,profile,library,ctest,modules,tools
+aarch64,release,Release,shared,off,5,7
+aarch64,release-noplugins,Release,shared,off,0,6
+aarch64,develop,Debug,shared,passed,0,7
+aarch64,testing,Debug,shared,passed,0,6
+aarch64,fuzzing,Debug,static,off,0,0
+x86_64,release,Release,shared,off,5,7
+x86_64,release-noplugins,Release,shared,off,0,6
+x86_64,develop,Debug,shared,passed,0,7
+x86_64,testing,Debug,shared,passed,0,6
+x86_64,fuzzing,Debug,static,off,0,0

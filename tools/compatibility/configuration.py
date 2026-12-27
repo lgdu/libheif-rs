@@ -393,7 +393,8 @@ def codecs(data):
                         impl, check = "部分实现", "局部验证"
                         note = "已接入。P11.6 支持 vvc1 静图、动画及混合轨，校验参数集、长度与图像尺寸。"
                         if backend == "vvdec":
-                            note += "默认优先选择已编译的 vvdec，核对 32 线程延迟、排空与结束状态"
+                            note += "默认优先选择已编译的 vvdec，核对 32 线程延迟、排空与结束状态。ARM64 的 3.3.0 使用标量，九组均与 FFmpeg 一致，六组与默认分派有差异"
+                            evidence += " crates/heif-vvc/bridge.cc docs/p13-vvc-arm64.csv"
                         elif backend == "ffmpeg":
                             note += "需有 VVC 解码器的 FFmpeg，核对原生平面、循环、跳转及描述切换"
                         elif backend == "uvg266":
@@ -512,6 +513,47 @@ def extra_codecs(data):
                   note, evidence, phase, anchor(data, "libheif/" + path + ".cc", symbol))
 
 
+def cli_option(kind, tool, name, detail, origin):
+    # package_cli.py checks the entire spelling + source location inventory.
+    # Only short, self-contained actions are fully covered by parser probes.
+    evidence = ("CMakeLists.txt benchmarks/c-api/package_cli.py docs/p13-options.csv "
+                "docs/p13-development.csv docs/p13-commands.csv")
+    state = "部分实现", "局部验证"
+    if name in {"-h", "--help", "-v", "--version"}:
+        note = "上游工具链接 Rust ABI。双架构核对退出码、标准输出和错误输出，版本检查使用隔离插件目录。"
+        state = "已实现", "已验证"
+    elif "HEIF_ENABLE_EXPERIMENTAL_FEATURES" in detail:
+        note = "release 和原版稳定构建均拒绝。develop 经稳定 ABI 启用并交叉读回"
+        if name == "--component-content-ids":
+            note += "三个非压缩分量的 GIMI 标识。"
+        elif name in {"--vmt-metadata", "--binary-metadata-track", "--metadata-track-uri"}:
+            note += "动画轨关联的 WebVMT  JSON 和二进制元数据样本。"
+        else:
+            note += "命名 MIME 与内嵌 Turtle 附件。"
+        evidence += " cmake/MetadataCLI.cmake benchmarks/c-api/package.c docs/p13-metadata.csv"
+    elif name in {"--list-encoders", "--list-decoders"}:
+        note = "隔离外部模块后核对内置后端 ID、名称、版本和列表顺序。第三方模块组合待验。"
+    elif name in {"--add-pyramid-group", "--tiling-method"}:
+        note = "选项解析与上游一致。未接入实验性 tili 和金字塔组写入。"
+    elif tool == "heif-test" and name == "--decode-img":
+        note = "双平台按主图 ID 直读 351 份公开样本，350 份原生平面一致，1 份仅 Rust 输出像素。其他 ID 待验。"
+        evidence += " benchmarks/c-api/package_public.py docs/p13-cli-public.csv"
+    elif (tool, name) in {
+            ("heif-enc", "-q"), ("heif-enc", "-o"), ("heif-dec", "--strict"),
+            ("heif-dec", "--decoder"),
+            ("heif-thumbnailer", "-s"), ("heif-thumbnailer", "-p")}:
+        note = "核对选项解析并在 96×64 HEIC、AVIF 的编码、解码或缩略图流程实测。其他参数值及组合待验。"
+    elif tool == "heif-enc" and name in {"-U", "-S", "--fps"}:
+        note = "核对选项解析。开发构建实测非压缩分量标识或 25 fps 动画元数据轨，其他配置待验。"
+        evidence += " benchmarks/c-api/package.c docs/p13-metadata.csv"
+    elif tool == "heif-gen-bayer" and name in {"--bit-depth", "-p"}:
+        note = "核对选项解析和 8、12 位 RGGB 平面双向互读，其他布局待验。"
+        evidence += " benchmarks/c-api/package.c"
+    else:
+        note = "上游工具链接 Rust ABI。两种预设核对选项识别与输出，实际操作及参数组合待验。"
+    return Row(kind, tool, name, detail, *state, note, evidence, "P13", origin)
+
+
 def cli_options(data):
     for file, raw in sorted(data.items()):
         if not file.startswith("examples/") or not file.endswith(".cc"):
@@ -525,8 +567,7 @@ def cli_options(data):
                 detail = long[2] + " / " + compact(long[3])
                 if guards[i]:
                     detail += " / " + " && ".join(guards[i])
-                yield Row("长选项", tool, "--" + long[1], detail, "未实现", "未验证",
-                          "缺少兼容命令行工具", "", "P13", loc(file, i))
+                yield cli_option("长选项", tool, "--" + long[1], detail, loc(file, i))
         short = re.search(r'getopt(?:_long)?\(argc, argv,\s*("[^,)]*)', body)
         if short:
             for m in re.finditer(r'"(\w[\w:]*)"', short[1]):
@@ -535,5 +576,4 @@ def cli_options(data):
                     detail = "需要参数" if arg else "无参数"
                     if guards[line]:
                         detail += " / " + " && ".join(guards[line])
-                    yield Row("短选项", tool, "-" + key, detail, "未实现", "未验证",
-                              "缺少兼容命令行工具", "", "P13", loc(file, line))
+                    yield cli_option("短选项", tool, "-" + key, detail, loc(file, line))

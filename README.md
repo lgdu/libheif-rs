@@ -108,6 +108,35 @@ option, codec combination and test case. [Generate a searchable offline view](CO
 
 [功能兼容性矩阵](docs/compatibility.zh-CN.md) · [中文开发计划](docs/roadmap.zh-CN.md) · [性能验收方法](docs/benchmarks.zh-CN.md) · [本地素材与自托管 runner](docs/corpus.zh-CN.md)
 
+## Install the Linux library and tools
+
+Use a private prefix to keep the experimental `libheif.so.1` separate from the
+system library. The [Linux packaging guide](docs/p13-packaging.zh-CN.md)
+lists dependencies, offline inputs and plugin paths. CMake 3.21+ builds the
+Rust provider and uses the pinned libheif 1.23.7 sources for headers, C++
+command-line tools and loadable codec modules.
+
+```sh
+prefix="$PWD/target/install/release"
+cmake --preset release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build --preset release --parallel 4
+cmake --install target/cmake/release
+"$prefix/bin/heif-info" --version
+"$prefix/bin/heif-dec" --list-decoders
+```
+
+`release` installs five modules and scans trusted plugin directories on startup.
+Use `release-noplugins` to disable dynamic loading. `develop` adds the Bayer
+generator and metadata options. Both `develop` and `testing` support CTest.
+`fuzzing` builds the static library only. [Command comparisons](docs/p13-commands.csv)
+cover HEIC and AVIF cross-reads, codec listings, thumbnails, metadata and Bayer
+planes. The [option inventory](docs/compatibility/cli.csv) distinguishes parser
+checks from complete operations. [Installed CLI checks](docs/p13-cli-public.csv)
+compare 357 `heif-info` reports and the native planes of 351 primary image IDs
+on each architecture. Both libraries return identical plane bytes for 350 images.
+For `quebec_3layer_op2.avif`, the original `heif-test` exits successfully with
+empty output. The Rust library produces 98,280 bytes.
+
 ## Try it
 
 Use Rust 1.85 or later. The default workspace member `heif-core` needs no native libraries or external Cargo dependencies.
@@ -148,7 +177,7 @@ fn load(data: &[u8]) -> Result<heif_avif::PlanarImage, heif_avif::DecodeError> {
 
 The optional backends support opaque stills and animation tracks including Alpha and depth. For standalone transparent images, HDR composition or AV1 spatial layer selection, use the existing specialized APIs. [Plugin comparisons](docs/decoder-interop.csv) cover 114 cases including delayed output, looping and sample description changes. [Public track tests](docs/decoder-tracks.csv) compare 46 playback runs to the defaults.
 
-The Linux decoders link directly to their respective native libraries. The upstream libheif build is only needed for comparison. Use Rust 1.85 or later and libde265 1.x from 1.0.7 onwards for HEIC.
+The Linux decoders link directly to their respective native libraries. The Rust decoders run without the original libheif shared library. Use Rust 1.85 or later and libde265 1.x from 1.0.7 onwards for HEIC.
 
 ```sh
 sudo apt-get install -y build-essential pkg-config libde265-dev libdav1d-dev libjpeg-dev libopenjp2-7-dev libopenh264-dev libx265-dev libaom-dev

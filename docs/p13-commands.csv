@@ -1,0 +1,51 @@
+arch,comparison,result
+aarch64,heif-dec help,equal
+aarch64,heif-enc help,equal
+aarch64,heif-gen-bayer help,equal
+aarch64,heif-info help,equal
+aarch64,heif-test help,equal
+aarch64,heif-thumbnailer help,equal
+aarch64,heif-view help,equal
+aarch64,heif-convert help,equal
+aarch64,exit codes for all 168 spellings,equal
+aarch64,heif-dec --list-decoders,equal
+aarch64,heif-view --list-decoders,equal
+aarch64,heif-enc --list-encoders,equal
+aarch64,heic file size,equal
+aarch64,heic info,equal
+aarch64,heic YUV,equal
+aarch64,heic PNG,equal
+aarch64,heic thumbnail,equal
+aarch64,avif file size,equal
+aarch64,avif info,equal
+aarch64,avif YUV,equal
+aarch64,avif PNG,equal
+aarch64,avif thumbnail,equal
+aarch64,deflate zlib Brotli XMP,equal
+aarch64,Bayer 8 RGGB,equal
+aarch64,Bayer 12 RGGB,equal
+x86_64,heif-dec help,equal
+x86_64,heif-enc help,equal
+x86_64,heif-gen-bayer help,equal
+x86_64,heif-info help,equal
+x86_64,heif-test help,equal
+x86_64,heif-thumbnailer help,equal
+x86_64,heif-view help,equal
+x86_64,heif-convert help,equal
+x86_64,exit codes for all 168 spellings,equal
+x86_64,heif-dec --list-decoders,equal
+x86_64,heif-view --list-decoders,equal
+x86_64,heif-enc --list-encoders,equal
+x86_64,heic file size,equal
+x86_64,heic info,equal
+x86_64,heic YUV,equal
+x86_64,heic PNG,equal
+x86_64,heic thumbnail,equal
+x86_64,avif file size,equal
+x86_64,avif info,equal
+x86_64,avif YUV,equal
+x86_64,avif PNG,equal
+x86_64,avif thumbnail,equal
+x86_64,deflate zlib Brotli XMP,equal
+x86_64,Bayer 8 RGGB,equal
+x86_64,Bayer 12 RGGB,equal

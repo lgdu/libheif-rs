@@ -1,0 +1,10 @@
+encoder,quality,bytes,different_from_default,max_delta,scalar,ffmpeg
+vvenc,default,24576,7417,104,exact,exact
+vvenc,0,24576,0,0,exact,exact
+vvenc,70,24576,9047,128,exact,exact
+vvenc,100,24576,9126,254,exact,exact
+vvenc,lossless,24576,7417,104,exact,exact
+uvg266,default,24576,380,37,exact,exact
+uvg266,0,24576,0,0,exact,exact
+uvg266,70,24576,0,0,exact,exact
+uvg266,100,24576,624,36,exact,exact

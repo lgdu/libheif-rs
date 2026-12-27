@@ -1,0 +1,9 @@
+arch,tool,set,attempted,exact,both_rejected,only_original,only_rust,extra_audio
+aarch64,heif-info,HEIC,106,103,2,1,0,0
+aarch64,heif-info,AVIF,251,249,1,0,0,1
+aarch64,heif-test,HEIC,103,103,0,0,0,0
+aarch64,heif-test,AVIF,248,247,0,0,1,0
+x86_64,heif-info,HEIC,106,103,2,1,0,0
+x86_64,heif-info,AVIF,251,249,1,0,0,1
+x86_64,heif-test,HEIC,103,103,0,0,0,0
+x86_64,heif-test,AVIF,248,247,0,0,1,0

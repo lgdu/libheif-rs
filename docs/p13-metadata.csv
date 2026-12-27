@@ -1,0 +1,11 @@
+arch,comparison,result
+aarch64,exit codes for all 168 spellings,equal
+aarch64,items.avif cross-read,equal
+aarch64,ids.heif cross-read,equal
+aarch64,binary.avif cross-read,equal
+aarch64,json.avif cross-read,equal
+x86_64,exit codes for all 168 spellings,equal
+x86_64,items.avif cross-read,equal
+x86_64,ids.heif cross-read,equal
+x86_64,binary.avif cross-read,equal
+x86_64,json.avif cross-read,equal
