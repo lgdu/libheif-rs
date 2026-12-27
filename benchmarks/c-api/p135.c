@@ -15,19 +15,23 @@
 
 #include "p135_properties.h"
 
-static heif_image *picture(int alpha, int i) {
+static heif_image *sized_picture(int alpha, int i, int width) {
     heif_image *img = NULL;
-    OK(heif_image_create(64, 64, heif_colorspace_RGB,
+    OK(heif_image_create(width, 64, heif_colorspace_RGB,
                          alpha ? heif_chroma_interleaved_RGBA : heif_chroma_interleaved_RGB, &img));
-    OK(heif_image_add_plane(img, heif_channel_interleaved, 64, 64, 8));
+    OK(heif_image_add_plane(img, heif_channel_interleaved, width, 64, 8));
     size_t stride;
     uint8_t *p = heif_image_get_plane2(img, heif_channel_interleaved, &stride);
-    fill(p, stride, 64, 64, 3 + alpha);
+    fill(p, stride, width, 64, 3 + alpha);
     for (int y = 0; y < 64; y++)
-        for (int x = 0; x < 64; x++)
+        for (int x = 0; x < width; x++)
             p[y * stride + (3 + alpha) * x] = (uint8_t)(85 * i);
     heif_image_set_duration(img, 40 + i);
     return img;
+}
+
+static heif_image *picture(int alpha, int i) {
+    return sized_picture(alpha, i, 64);
 }
 
 #include "p135_sequences.h"
@@ -102,7 +106,7 @@ static void load_file(const char *path, int mode) {
                heif_context_number_of_sequence_tracks(c), heif_context_get_sequence_timescale(c),
                (unsigned long long)heif_context_get_sequence_duration(c));
     } else if (mode >= 4)
-        read_movie(c);
+        read_movie(c, mode);
     else
         read_props(c, h);
     heif_image_handle_release(h);
@@ -112,7 +116,9 @@ static void load_file(const char *path, int mode) {
 int main(int argc, char **argv) {
     assert(argc >= 3);
     init(argv[1]);
-    if (!strcmp(argv[2], "components"))
+    if (!strcmp(argv[2], "changes"))
+        encoder_changes();
+    else if (!strcmp(argv[2], "components"))
         components();
     else if (!strcmp(argv[2], "sensors"))
         sensors();

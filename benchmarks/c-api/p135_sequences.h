@@ -100,7 +100,8 @@ static void open_tracks(heif_context *c, int mode, heif_track **tracks) {
     heif_sequence_encoding_options *so = heif_sequence_encoding_options_alloc();
     so->gop_structure = heif_sequence_gop_structure_intra_only;
     so->save_alpha_channel = 1;
-    OK(heif_context_add_visual_sequence_track(c, 64, 64, heif_track_type_image_sequence, o, so, &tracks[0]));
+    heif_track_type handler = mode == 4 ? heif_track_type_video : heif_track_type_image_sequence;
+    OK(heif_context_add_visual_sequence_track(c, 64, 64, handler, o, so, &tracks[0]));
     heif_sequence_encoding_options_release(so);
     heif_track_options_set_gimi_track_id(o, "meta");
     heif_track_options_set_timescale(o, mode == 4 ? 48000 : 1000);
@@ -160,7 +161,12 @@ static void author_state(heif_context *c, const char *when) {
 static void movie_data(heif_context *c, heif_track **tracks, heif_encoder *enc, int mode) {
     author_state(c, "start");
     heif_sequence_encoding_options *o = heif_sequence_encoding_options_alloc();
-    o->gop_structure = heif_sequence_gop_structure_intra_only;
+    o->gop_structure = mode == 4 ? heif_sequence_gop_structure_lowdelay : heif_sequence_gop_structure_intra_only;
+    if (mode == 4) {
+        o->content_kind = heif_sequence_content_kind_video;
+        o->keyframe_distance_min = 1;
+        o->keyframe_distance_max = 2;
+    }
     o->save_alpha_channel = 1;
     for (int i = 0; i < 3; i++) {
         heif_image *im = picture(mode == 5, i);
@@ -195,7 +201,7 @@ static void movie_data(heif_context *c, heif_track **tracks, heif_encoder *enc, 
     for (int j = 0; j < 3; j++)
         heif_track_release(tracks[j]);
 }
-static void read_movie(heif_context *c) {
+static void read_movie(heif_context *c, int mode) {
     uint32_t ids[16];
     int n = heif_context_number_of_sequence_tracks(c);
     assert(n > 0 && n <= 16 && heif_context_has_sequence(c));
@@ -254,8 +260,11 @@ static void read_movie(heif_context *c) {
         } else if (type != heif_track_type_auxiliary) {
             for (int i = 0; i < 8; i++) {
                 heif_image *im = NULL;
-                e = heif_track_decode_next_image(t, &im, heif_colorspace_undefined, heif_chroma_undefined,
-                                                 NULL);
+                int packed = mode == 10 ? 3 : mode == 11 ? 4 : 0;
+                heif_chroma layout = packed == 3 ? heif_chroma_interleaved_RGB :
+                                      packed == 4 ? heif_chroma_interleaved_RGBA : heif_chroma_undefined;
+                e = heif_track_decode_next_image(t, &im, packed ? heif_colorspace_RGB : heif_colorspace_undefined,
+                                                 layout, NULL);
                 if (e.code) {
                     printf("end-%u %d %d/%d\n", id, i, e.code, e.subcode);
                     break;
@@ -263,15 +272,17 @@ static void read_movie(heif_context *c) {
                 heif_tai_timestamp_packet *ts = NULL;
                 OK(heif_image_get_tai_timestamp(im, &ts));
                 uint32_t hash = 2166136261u;
-                for (int ch = 0; ch <= 6; ch++) {
-                    heif_channel plane = (heif_channel)ch;
+                if (packed)
+                    assert(heif_image_get_chroma_format(im) == layout && heif_image_has_channel(im, heif_channel_interleaved));
+                for (int ch = 0; ch <= (packed ? 0 : 6); ch++) {
+                    heif_channel plane = packed ? heif_channel_interleaved : (heif_channel)ch;
                     if (!heif_image_has_channel(im, plane))
                         continue;
                     size_t stride;
                     const uint8_t *p = heif_image_get_plane_readonly2(im, plane, &stride);
                     assert(p && heif_image_get_bits_per_pixel_range(im, plane) == 8);
                     for (int y = 0; y < heif_image_get_height(im, plane); y++)
-                        for (int x = 0; x < heif_image_get_width(im, plane); x++)
+                        for (int x = 0; x < heif_image_get_width(im, plane) * (packed ? packed : 1); x++)
                             hash = (hash ^ p[y * stride + x]) * 16777619u;
                 }
                 printf("frame-%u-%d %u %08x %llu", id, i, heif_image_get_duration(im), hash,
@@ -331,4 +342,43 @@ static void track_edges(void) {
     heif_track_release(other);
     heif_context_free(foreign);
     heif_context_free(c);
+}
+
+// A visual track binds to one encoder instance, even when two instances
+// advertise the same format. A fresh context isolates each rejected change.
+static void encoder_changes(void) {
+    for (int avif = 0; avif < 2; ++avif) {
+        for (int change = 0; change < 4; ++change) {
+            heif_context *c = heif_context_alloc();
+            heif_track *t = NULL;
+            heif_encoder *enc = NULL, *other = NULL;
+            heif_compression_format codec = avif ? heif_compression_AV1 : heif_compression_HEVC;
+            OK(heif_context_get_encoder_for_format(c, codec, &enc));
+            if (change == 1)
+                codec = avif ? heif_compression_HEVC : heif_compression_AV1;
+            if (change < 2)
+                OK(heif_context_get_encoder_for_format(c, codec, &other));
+            heif_sequence_encoding_options *opts = heif_sequence_encoding_options_alloc();
+            opts->gop_structure = heif_sequence_gop_structure_intra_only;
+            opts->save_alpha_channel = 1;
+            OK(heif_context_add_visual_sequence_track(c, 0, 0, heif_track_type_image_sequence, NULL, opts, &t));
+            heif_image *one = picture(0, 0);
+            OK(heif_track_encode_sequence_image(t, one, enc, opts));
+            heif_image_release(one);
+            uint16_t w, h;
+            OK(heif_track_get_image_resolution(t, &w, &h));
+            assert(w == 64 && h == 64);
+            heif_image *two = sized_picture(change == 3, 1, change == 2 ? 96 : 64);
+            heif_error e = heif_track_encode_sequence_image(t, two, other ? other : enc, opts);
+            printf("change-%d-%d %d/%d\n", avif, change, e.code, e.subcode);
+            assert((int)e.code == (change == 2 ? 2 : 5) && !e.subcode);
+            heif_image_release(two);
+            heif_sequence_encoding_options_release(opts);
+            heif_track_release(t);
+            heif_context_free(c);
+            if (other)
+                heif_encoder_release(other);
+            heif_encoder_release(enc);
+        }
+    }
 }

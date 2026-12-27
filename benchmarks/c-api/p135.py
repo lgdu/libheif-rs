@@ -7,6 +7,7 @@ import difflib
 import hashlib
 import os
 from pathlib import Path
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from p134_tracks import box, boxes, word
 from release_report import ARCHES, DOCS, read
 
 SCOPE = "66686964c6e6eda7eb1c8bcce48de0152e43badaa37439b8178b00ded15f6667"
-DIRECT = ("components", "sensors", "samples", "edges")
+DIRECT = ("components", "sensors", "samples", "edges", "changes")
 LANGUAGES = ("c", "cxx")
 FORMATS = ("heic", "avif")
 PROVIDERS = ("upstream", "rust")
@@ -84,6 +85,65 @@ def alternate_entry(src):
     return prefix + box(b"moov", movie)
 
 
+def switch_codec(src, other, append_only):
+    """Replace frame 1 by a sync sample from the opposite codec. Keep the cover and both URI tracks."""
+    def tables(data):
+        for key in (b"moov", b"trak", b"mdia", b"minf", b"stbl"):
+            data = next(v for k, v in boxes(data) if k == key and (key != b"trak" or b"pict" in v))
+        return dict(boxes(data))
+
+    def numbers(values):
+        return b"".join(word(v) for v in values)
+
+    def offsets(data):
+        sizes = list(struct.unpack(">3I", data[b"stsz"][12:]))
+        view = data[b"stco"][8:]
+        require(len(view) in (4, 12) and all(sizes), "expected three sync frames")
+        if len(view) == 4:
+            start = int.from_bytes(view, "big")
+            return [start, start + sizes[0], start + sizes[0] + sizes[1]], sizes
+        return list(struct.unpack(">3I", view)), sizes
+
+    one, two = tables(src), tables(other)
+    pos, lengths = offsets(one)
+    src_pos, src_lengths = offsets(two)
+    replacement = other[src_pos[0]:src_pos[0] + src_lengths[0]]
+    lengths[1] = len(replacement)
+    if append_only:
+        # Logical order 0,1,2 with physical order 0,2,1 across two mdats.
+        pos[1] = len(src) + 8
+        payloads = [replacement]
+    else:
+        payloads = [src[pos[0]:pos[0] + lengths[0]], replacement, src[pos[2]:pos[2] + lengths[2]]]
+        pos[0] = len(src) + 8
+        pos[1] = pos[0] + lengths[0]
+        pos[2] = pos[1] + lengths[1]
+    changed = {
+        b"stsd": numbers([0, 2]) + one[b"stsd"][8:] + two[b"stsd"][8:],
+        b"stsc": numbers([0, 3, 1, 1, 1, 2, 1, 2, 3, 1, 1]),
+        b"stsz": numbers([0, 0, 3, *lengths]),
+        b"stco": numbers([0, 3, *pos]),
+    }
+
+    def convert(kind, data):
+        if kind == b"trak" and b"pict" not in data:
+            return box(kind, data)
+        if kind in (b"trak", b"mdia", b"minf", b"stbl"):
+            data = b"".join(convert(k, v) for k, v in boxes(data))
+        return box(kind, changed.get(kind, data))
+
+    body = bytearray()
+    movie = None
+    for k, v in boxes(src):
+        if k == b"moov":
+            movie = b"".join(convert(*p) for p in boxes(v))
+            body += box(b"free", bytes(len(v)))
+        else:
+            body += box(k, v)
+    require(movie, "missing movie")
+    return body + box(b"mdat", b"".join(payloads)) + box(b"moov", movie)
+
+
 def check_file(mode, text):
     if mode == 3:
         require(text == "read 4/3007\n", "unknown essential property accepted")
@@ -91,7 +151,7 @@ def check_file(mode, text):
         expected = ("text-4 1 [zh-CN]", "properties 1 138 138 0", "transform-count 3 3")
         require(expected[mode] in text, "missing property observations")
     else:
-        n = 6 if mode == 5 else 3
+        n = 6 if mode in (5, 11) else 3
         require(text.count("frame-") == n and text.count("packet-") == n * 2 and
                 text.count(f" {n} 13/0\n") == 3 and "[urn:example:libheif:fixture]" in text, "movie read")
 
@@ -122,8 +182,6 @@ def exercise(d, programs, libraries, traced=None):
             for case in DIRECT:
                 test(lang, provider, case, case)
             for fmt in FORMATS:
-                if traced is not None and fmt != "avif":
-                    continue
                 for mode in range(7):
                     name = f"{fmt}-{mode}"
                     path = d / f"{name}-{provider}-{lang}"
@@ -134,15 +192,19 @@ def exercise(d, programs, libraries, traced=None):
     for lang in programs:
         for provider in libraries:
             for fmt in FORMATS:
-                if traced is not None and fmt != "avif":
-                    continue
-                for mode in range(8):
+                for mode in range(12):
                     for writer in PROVIDERS:
                         for origin in LANGUAGES:
                             path = d / f"{fmt}-{mode}-{writer}-{origin}"
                             if mode == 7:
                                 src = d / f"{fmt}-6-{writer}-{origin}"
                                 path.write_bytes(alternate_entry(src.read_bytes()))
+                            elif mode in (8, 9):
+                                src = d / f"{fmt}-6-{writer}-{origin}"
+                                alt = d / f"{'avif' if fmt == 'heic' else 'heic'}-6-{writer}-{origin}"
+                                path.write_bytes(switch_codec(src.read_bytes(), alt.read_bytes(), mode == 9))
+                            elif mode >= 10:
+                                path = d / f"{fmt}-{6 if mode == 10 else 5}-{writer}-{origin}"
                             label = f"read-{fmt}-{mode}-{writer}-{origin}"
                             text = test(lang, provider, label, "read", path, str(mode))
                             check_file(mode, text)
@@ -211,11 +273,20 @@ def verify(folder):
         labels.update(f"write-{fmt}-{mode}" for mode in range(7))
         for writer in PROVIDERS:
             for origin in LANGUAGES:
-                for mode in range(8):
+                for mode in range(12):
                     key = f"read-{fmt}-{mode}-{writer}-{origin}"
                     labels.add(key)
                     check_file(mode, "\n".join(observed[key]) + "\n")
-    require(observed.keys() == labels and len(values) == 2477, "unexpected panel size")
+                    if mode in (8, 9):
+                        # Prove the decoder actually switched and switched back,
+                        # even if the two providers were to fail identically.
+                        def pixels(codec, index, which):
+                            lines = observed[f"read-{codec}-{which}-{writer}-{origin}"]
+                            return next(x.split()[2] for x in lines if x.startswith(f"frame-1-{index} "))
+                        other = "avif" if fmt == "heic" else "heic"
+                        require([pixels(fmt, i, mode) for i in range(3)] ==
+                                [pixels(fmt, 0, 6), pixels(other, 0, 6), pixels(fmt, 2, 6)], key)
+    require(observed.keys() == labels and len(values) == 3181, "unexpected panel size")
     for r in calls:
         require(all(set(r[k].split()) <= labels and r[k] for k in LANGUAGES), r["symbol"])
     expected = [(g, s, n, digest) for g, s, n, _, digest in cases(SimpleNamespace(heic=TARGET, avif=TARGET))]

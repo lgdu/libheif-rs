@@ -51,22 +51,28 @@ struct Entry {
     samples: Vec<SampleMetadata>,
     created: bool,
     defaults: write::Defaults,
+    // Identity only, never dereferenced. Upstream binds an active
+    // sequence to one encoder instance until the track is drained.
+    encoder_id: Option<usize>,
     frames: Vec<write::Frame>,
     packets: Vec<Sample>,
     ended: bool,
 }
 impl Entry {
     fn first_description(&self) -> u32 {
-        // A new metadata track has no stsd until its first packet. The
-        // sequence AOM encoder buffers AV1 configuration until flush,
-        // whereas x265 exposes hvc1 with the first encoded frame.
-        if self.created
-            && ((self.handler == META && self.packets.is_empty())
-                || (self.entry == u32::from_be_bytes(*b"av01") && !self.ended))
-        {
-            return 0;
+        if !self.created {
+            return self.entry;
         }
-        self.entry
+        // Only all-intra x265 has a description immediately on the first
+        // frame. Buffered encoders publish theirs when the track drains.
+        let pending = if self.handler == META {
+            self.packets.is_empty()
+        } else {
+            !self.ended
+                && (self.entry == u32::from_be_bytes(*b"av01")
+                    || self.defaults.sequence.gop_structure != heif_pixels::SequenceGop::IntraOnly)
+        };
+        if pending { 0 } else { self.entry }
     }
 }
 type Shared = Arc<crate::container::Settings>;

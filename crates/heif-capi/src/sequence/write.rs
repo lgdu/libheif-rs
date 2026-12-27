@@ -5,14 +5,14 @@ use crate::{
     encoder::Encoder,
 };
 use heif_core::{AuxiliaryOptions, MetadataSample, SequenceMuxer, TrackMetadata, VisualHandler};
-use heif_pixels::{EncodeMode, PlanarImage};
+use heif_pixels::{EncodeMode, PlanarImage, SequenceContentKind, SequenceGop, SequenceProfile};
 
 const ENCODE: Error = error(8, 0, c"Sequence encoding failed");
 #[derive(Clone, Copy, Default)]
 pub(super) struct Defaults {
     profile: Option<heif_core::Nclx>,
     alpha: bool,
-    interval: u32,
+    pub(super) sequence: SequenceProfile,
     conversion: Option<crate::options::Color>,
 }
 impl Defaults {
@@ -20,19 +20,35 @@ impl Defaults {
         let mut o = SequenceOptions::default();
         // SAFETY: copy only supported fields, and resolve the borrowed profile immediately.
         unsafe { sample::heif_sequence_encoding_options_copy(&mut o, p) }
-        if !(0..=2).contains(&o.gop) || o.min < 0 || o.max < 0 || o.max != 0 && o.min > o.max {
+        if !(0..=1_000_000).contains(&o.min)
+            || !(0..=1_000_000).contains(&o.max)
+            || o.max != 0 && o.min > o.max
+        {
             return Err(BAD);
         }
         Ok(Self {
             // SAFETY: the encoding profile is readable for this call.
             profile: unsafe { crate::options::output_profile(o.profile)? },
             alpha: o.alpha != 0,
-            interval: if o.gop == 0 {
-                1
-            } else if o.max == 0 {
-                30
-            } else {
-                o.max as u32
+            // pixels::prepare applies NCLX and subsampling before the native
+            // encoder consumes the already converted planar frames.
+            sequence: SequenceProfile {
+                gop_structure: match o.gop {
+                    0 => SequenceGop::IntraOnly,
+                    1 => SequenceGop::LowDelay,
+                    2 => SequenceGop::Unrestricted,
+                    _ => return Err(BAD),
+                },
+                keyframe_distance_min: o.min as u32,
+                keyframe_distance_max: o.max as u32,
+                save_alpha_channel: o.alpha != 0,
+                content_kind: match o.intent {
+                    0 => SequenceContentKind::Auto,
+                    1 => SequenceContentKind::ImageSequence,
+                    2 => SequenceContentKind::Video,
+                    _ => return Err(BAD),
+                },
+                ..Default::default()
             },
             conversion: Some(o.conversion),
         })
@@ -140,10 +156,16 @@ impl Movie {
                             plays,
                             color: f.mode,
                             alpha: EncodeMode::Lossless,
-                            keyframe_interval: t.defaults.interval,
+                            // with_profile applies the resolved GOP parameters.
+                            keyframe_interval: 1,
                             threads: 1,
                         };
-                        let mut enc = $codec::SequenceEncoder::new(opts).map_err(|_| ENCODE)?;
+                        let mut enc = $codec::SequenceEncoder::with_profile(
+                            opts,
+                            handler,
+                            Some(&t.defaults.sequence),
+                        )
+                        .map_err(|_| ENCODE)?;
                         if map.is_empty() {
                             if let Some(file) = cover {
                                 enc.set_encoded_cover(file).map_err(|_| ENCODE)?
@@ -287,7 +309,7 @@ unsafe extern "C" fn heif_context_add_visual_sequence_track(
     out: Option<&mut *mut Track>,
 ) -> Error {
     guarded(|| {
-        if w == 0 || h == 0 || !matches!(handler, PICT | VIDE) {
+        if !matches!(handler, PICT | VIDE) {
             return Err(BAD);
         }
         // SAFETY: the caller supplies null or a valid versioned options prefix.
@@ -358,17 +380,23 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         let last_item = t.shared.notes().last;
         let mut m = t.shared.movie();
         let e = &m.tracks[t.slot];
-        if !e.created
-            || !matches!(e.handler, PICT | VIDE)
-            || e.ended
-            || image.width != e.w as u32
-            || image.height != e.h as u32
-            || image.extra.duration == 0
-        {
+        if !e.created || !matches!(e.handler, PICT | VIDE) || e.ended || image.extra.duration == 0 {
             return Err(BAD);
+        }
+        let encoder_id = ptr::from_ref(enc).addr();
+        if e.encoder_id.is_some_and(|id| id != encoder_id) {
+            return Err(error(5, 0, c"Cannot change encoder during a sequence"));
         }
         if !matches!(enc.format, 1 | 4) {
             return Err(UNSUPPORTED);
+        }
+        // The first picture supplies the actual geometry. Both native
+        // backends reject resolution changes once encoding has started.
+        let size_error = error(2, 0, c"Invalid sequence frame dimensions");
+        let w = u16::try_from(image.width).map_err(|_| size_error)?;
+        let h = u16::try_from(image.height).map_err(|_| size_error)?;
+        if !e.frames.is_empty() && (w, h) != (e.w, e.h) {
+            return Err(size_error);
         }
         let d = if o.is_null() {
             e.defaults
@@ -391,7 +419,7 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             .first()
             .is_some_and(|f| f.format != enc.format || f.alpha.is_some() != alpha.is_some())
         {
-            return Err(BAD);
+            return Err(error(5, 0, c"Cannot change the sequence pixel layout"));
         }
         let size = main.bytes.len() + alpha.as_ref().map_or(0, |a| a.bytes.len());
         if size.saturating_mul(e.frames.len() + 1) > 512 << 20 {
@@ -402,8 +430,9 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             Some(Entry {
                 id: m.next_id(last_item)?,
                 handler: AUXV,
-                w: e.w,
-                h: e.h,
+                defaults: d,
+                w,
+                h,
                 passes: Some(1),
                 created: true,
                 references: vec![(AUXL, e.id)],
@@ -417,6 +446,12 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             None
         };
         let e = &mut m.tracks[t.slot];
+        if e.frames.is_empty() {
+            e.defaults = d;
+        }
+        e.encoder_id = Some(encoder_id);
+        e.w = w;
+        e.h = h;
         e.samples.push(extra);
         e.alpha = alpha.is_some();
         e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });

@@ -647,6 +647,7 @@ fn index_with_chunks<'a>(
     samples.try_reserve_exact(count).map_err(|_| Error::Limit)?;
     let mut first = 1;
     let mut previous_end = 0;
+    let mut out_of_order = false;
     while first <= chunks {
         let per_chunk = runs.uint(4)?;
         let description = runs.uint(4)?;
@@ -671,9 +672,7 @@ fn index_with_chunks<'a>(
         for _ in first..next {
             chunk(samples.len());
             let mut start = offsets.uint(size)?;
-            if start < previous_end {
-                return Err(Error::Unsupported("overlapping or reordered chunks"));
-            }
+            out_of_order |= start < previous_end;
             let pos = media.partition_point(|m| m.end <= start);
             let mdat = media
                 .get(pos)
@@ -705,6 +704,21 @@ fn index_with_chunks<'a>(
     runs.end()?;
     if samples.len() != count {
         return Err(Error::Invalid("sample count"));
+    }
+    if out_of_order {
+        // A later chunk can point back into an earlier mdat. Compare the
+        // actual byte ranges without reordering the decode timeline. All
+        // slices refer to this same file, with nonzero lengths checked above.
+        // Monotone files need no additional table or sort.
+        let mut order = Vec::new();
+        order.try_reserve_exact(count).map_err(|_| Error::Limit)?;
+        order.extend(0..count);
+        order.sort_unstable_by_key(|&i| samples[i].bytes.as_ptr());
+        for pair in order.windows(2) {
+            if samples[pair[0]].bytes.as_ptr_range().end > samples[pair[1]].bytes.as_ptr() {
+                return Err(Error::Invalid("overlapping chunks"));
+            }
+        }
     }
     if let Some(sync) = sync {
         let mut numbers = entries(sync, 4)?;
@@ -744,4 +758,45 @@ fn index_with_chunks<'a>(
         return Err(Error::Invalid("media duration or sample count"));
     }
     Ok(samples)
+}
+
+#[cfg(test)]
+mod chunk_order_tests {
+    use super::*;
+
+    fn table(offsets: [u32; 3]) -> Vec<u8> {
+        let mut table = Vec::new();
+        let mut push = |kind: &[u8; 4], words: &[u32]| {
+            table.extend_from_slice(&(12u32 + 4 * words.len() as u32).to_be_bytes());
+            table.extend_from_slice(kind);
+            table.extend_from_slice(&[0; 4]);
+            for word in words {
+                table.extend_from_slice(&word.to_be_bytes());
+            }
+        };
+        push(b"stsz", &[2, 3]);
+        push(b"stco", &[3, offsets[0], offsets[1], offsets[2]]);
+        push(b"stsc", &[1, 1, 1, 1]);
+        push(b"stts", &[1, 3, 10]);
+        table
+    }
+
+    #[test]
+    fn physical_order_is_independent_of_decode_order_but_ranges_must_be_disjoint() {
+        let bytes = b"aaCC....bb";
+        let media = [0..4, 8..10];
+        let valid = index(bytes, &media, &table([0, 8, 2]), 1).unwrap();
+        assert_eq!(valid[1].bytes, b"bb");
+        assert_eq!(valid[2].bytes, b"CC");
+        assert_eq!(valid[2].dts, 20);
+        for offsets in [[0, 8, 0], [0, 8, 1], [2, 8, 1]] {
+            assert!(matches!(
+                index(bytes, &media, &table(offsets), 1),
+                Err(Error::Invalid("overlapping chunks"))
+            ));
+        }
+        for offsets in [[0, 8, 3], [0, 8, 4], [0, 9, 2]] {
+            assert!(index(bytes, &media, &table(offsets), 1).is_err());
+        }
+    }
 }
