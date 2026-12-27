@@ -46,7 +46,7 @@ LD_LIBRARY_PATH="$PWD/target/c-api/rust" target/c-api/contract "$sample"
 
 [探针](../benchmarks/c-api/abi.py)用 libclang 读取已安装的头文件，生成 C 断言并用 GCC 编译，另检查 84 个公开宏在原版头文件中的可见性。对每个符号强制产生动态引用，检查 SONAME、实际装载地址所属文件的设备号和 inode。表中的函数签名来自原版头文件，ELF 只提供名称和类型等信息。Rust 的实际调用约定与行为还需真实 C 调用核验。版本查询返回目标 ABI 版本 1.23.7，不能用版本号推断 466 个入口都已可用。
 
-[公开接口矩阵](compatibility/api.csv)将 257 项标为按表列范围已实现并验证，209 项标为部分实现。[P13.4 复核表](c-review.csv)保留原始结论。[P13.5](p135-review.zh-CN.md)列出 123 个函数的[源码位置和复核范围](p135-review.csv)、[双侧调用](p135-calls.csv)及[双平台汇总](p13-interfaces.csv)。尚未覆盖所有参数、错误、后端和生命周期组合。21 项实验及扩展声明在分母外。
+[公开接口矩阵](compatibility/api.csv)记录 466 项稳定符号各自通过验证的范围。[P13 发布复核](p13-final.zh-CN.md)补齐[最后 209 项](p13-final-review.csv)的颜色、区域、编码、图像关系、上下文和元数据等对照。见[实际调用](p13-final-calls.csv)与[双架构结果](p13-final.csv)。[P13.4 复核表](c-review.csv)保留原始结论。[P13.9](p139-plugins.zh-CN.md)覆盖独立外置插件和[单独蒙版读写](p13-mask.csv)。[P13.10](p1310-boundaries.zh-CN.md)覆盖非压缩传感器表、解码排空和 1,024 个变长元数据样本。[P13.5](p135-review.zh-CN.md)列出 123 个函数的[源码位置和复核范围](p135-review.csv)、[双侧调用](p135-calls.csv)及[双平台汇总](p13-interfaces.csv)。尚未覆盖所有参数、错误、后端和生命周期组合。21 项实验及扩展声明在分母外。
 
 ## P12.1　所有权和行为
 
@@ -206,7 +206,7 @@ done
 ### C 与 C++ 客户端的调用顺序
 
 1. 用 `heif_image_create` 建图。对 Y、Cb、Cr 或 RGB 各通道调用 `heif_image_add_plane`，需要限额时用 `heif_image_add_plane_safe`。交错 RGB(A) 只添加 `heif_channel_interleaved`。通过 `heif_image_get_plane2` 取得可写首地址和以字节计的行步长，只填可见部分。图像扩展后重新取得指针，释放后禁止继续使用。
-2. 内置 HEVC 和 AV1 编码器分别为 x265 和 libaom。可用 `heif_get_encoder_descriptors` 按格式与名称过滤，然后调用 `heif_context_get_encoder`，也可用 `heif_context_get_encoder_for_format`。描述符和参数表由库持有，用完编码器须调用 `heif_encoder_release`。不加过滤时，默认原版构建还列出 `mask`，Rust 列出 `uncompressed`。Rust 暂未提供 `mask` 编码器。
+2. 内置 HEVC 和 AV1 编码器分别为 x265 和 libaom。可用 `heif_get_encoder_descriptors` 按格式与名称过滤，然后调用 `heif_context_get_encoder`，也可用 `heif_context_get_encoder_for_format`。描述符和参数表由库持有，用完编码器须调用 `heif_encoder_release`。Rust 还提供 `uncompressed` 与 `mask`。显式选择 `heif_compression_mask` 可写[独立 8 位单色蒙版](../benchmarks/c-api/p139.c)，可用编码器的集合和顺序取决于构建与插件。
 3. 用 `heif_encoder_set_lossy_quality` 或 `heif_encoder_set_lossless` 设置编码模式。指定 RGB 无损时还需设置 `chroma=444` 和全范围恒等矩阵 1/13/0，否则色度抽样或矩阵转换可能先损失原始 RGB 精度。已设置预乘标记的输入应由调用者提供预乘后的颜色值。
 4. 用 `heif_encoding_options_alloc` 取得 v8 默认值。默认保存 Alpha。颜色、像素宽高比、静态 HDR 和方向在写出时进入对应属性，旋转与镜像在编码补边的裁剪之后应用。输出 NCLX 的指针由调用者持有，只在编码调用期间借用。输入选项为空时，源 NCLX 可进入码流，容器不自动增加 `colr`。显式传入默认选项时则继承源图的 NCLX。ICC 默认优先，双 `colr` 开关允许同时保存 ICC 和 NCLX，抑制 NCLX 开关的优先级更高。
 5. `heif_context_encode_image` 在同一新建上下文内可追加同编码格式的独立静图。返回句柄可选，编码成功后可释放源像素和编码器。第一张图默认是主图，`heif_context_set_primary_image` 可以重新选择。每次发布前先验证整个新文件，已有句柄继续持有自己的快照。

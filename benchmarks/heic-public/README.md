@@ -291,3 +291,44 @@ python3 benchmarks/heic-public/perf_report.py --profile "$profile/run.json"
 When refreshing the published comparison, apply the same two reviewed labels
 to the profile and save it as `benchmarks/heic-public/rgb8-x86.csv` before
 running `--write`. The renderer also checks the Chinese diagnostic table.
+
+## P13 acceptance
+
+The [Linux review](../../docs/p13-final.zh-CN.md) adds two HEIC grids and four AVIF inputs
+to the earlier HEIC panel. Both AVIF workers resolve the same dav1d library.
+The reference build disables floating-point contraction for pixel comparisons.
+See [the exact extra inputs](holdout.py) and [the measured trials](../../docs/p13-trials.csv).
+
+Use a fresh checkout of the candidate on each Linux host with two available logical CPUs.
+Follow the build requirements above and set `PHONE24` and `PHONE48` to the two local phone
+inputs described above. The two phone images are not distributed with the project.
+For a different corpus, keep your measurements separate from the published results.
+
+```sh
+P13_AVIF=1 JOBS=2 bash benchmarks/heic-public/build-perf.sh
+data="$PWD/target/heic-public/data"
+mkdir -p "$data"
+python3 benchmarks/heic-public/holdout.py "$data"
+python3 benchmarks/heic-public/perf.py --data "$data" --download \
+  --extra "$PHONE24" "$PHONE48" "$data/pug.heic" "$data/image_large.heic" \
+  --output "$data/measurements.json"
+python3 benchmarks/heic-public/holdout.py "$data" --append "$data/measurements.json"
+python3 - "$data/measurements.json" <<'PY'
+import json, pathlib, subprocess, sys
+p = pathlib.Path(sys.argv[1])
+result = json.loads(p.read_text())
+result["commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+p.write_text(json.dumps(result, indent=2))
+PY
+```
+
+Keep both JSON files locally. Pass them to the [paired report script](p13_report.py).
+
+```sh
+python3 benchmarks/heic-public/p13_report.py \
+  "$ARM64_REPORT" "$X86_64_REPORT" --output target/paired
+```
+
+The report requires both architectures, the same commit, official HEVC SDK digests,
+matching image geometry and RGB digests, and 12 samples for every worker and CPU budget.
+The original `perf_report.py` renders the earlier HEIC-only figures.

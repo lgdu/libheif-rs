@@ -1,6 +1,6 @@
 # P13 Linux 发布前验收
 
-本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。范围对应 [P13.0 至 P13.5](roadmap.zh-CN.md)，尚未发布正式版本。[接口矩阵](compatibility/api.csv)中 257 个稳定符号按表内范围验证，209 个仍为部分实现。见 [P13.4 首轮复核](p134-review.zh-CN.md)和 [P13.5 序列、分量及属性复核](p135-review.zh-CN.md)。未导出的 17 项扩展声明和 4 项实验声明另列。
+本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。[P13.6 至 P13.12 候选验收](p13-final.zh-CN.md)汇总最新双平台结果、保留集和发布限制，尚未发布正式版本。[接口矩阵](compatibility/api.csv)按表内范围验证了 466 个稳定符号。下文保留早期基线和 [P13.4](p134-review.zh-CN.md)、[P13.5](p135-review.zh-CN.md) 的历史测量。未导出的 17 项扩展声明和 4 项实验声明另列。
 
 ## 构建与安装
 
@@ -80,19 +80,20 @@ LIBHEIF_PLUGIN_DIRECTORY=/opt/heif/plugins cargo build --locked --release -p hei
 
 ## 复跑与证据
 
-1. [手动工作流](../.github/workflows/p13-linux.yml)启用 `public_samples` 时在两种架构分别运行 `reference`、`clients`、`optional`、`public`、`review`、`rgb8`、`package`。只上传测试输出与 CSV。下载同一成功运行的两个 `reports-*` 目录后运行以下命令。脚本拒绝缺失表项、重复样本、错误架构或像素变化。
+1. [手动工作流](../.github/workflows/p13-linux.yml)启用 `public_samples` 时在两种架构分别运行 `reference`、`clients`、`optional`、`public`、`review`、`rgb8`、`package`。上传测试输出、CSV 和[候选开发包](p13-candidates.csv)。下载同一成功运行的两个 `reports-*` 目录后运行以下命令。脚本拒绝缺失表项、重复样本、错误架构或像素变化。
 
 ```sh
 python3 benchmarks/c-api/release_report.py target/reports --output target/summary
 python3 benchmarks/c-api/package_cli.py --compare target/reports --output target/summary
 python3 benchmarks/c-api/p134.py --compare target/reports --output target/summary
 python3 benchmarks/c-api/p135.py --compare target/reports --output target/summary
+python3 benchmarks/c-api/p13_final.py --compare target/reports --output target/summary
 ```
 
 2. 本地可按工作流准备依赖，在仓库根目录按顺序执行 `bash benchmarks/c-api/native.sh 阶段名`。默认复用已校验的公开样本缓存，首次取样在 `public` 阶段设置 `DOWNLOAD_PUBLIC=1`。在 `package` 阶段设置 `REPLAY_PUBLIC=true` 以核对安装版。`rgb8` 的 x86-64 舍入对照需要 FMA 指令。自持机 HEIC 的独立构建和测量命令见[专用说明](../benchmarks/heic-public/README.md)。
-3. [本地 x86-64](p13-conditional.csv)和[原生 ARM64](p13-conditional-arm64.csv)分别通过 1,075 和 1,077 项常规测试，并各自跑通 64 项条件测试。[ARM64 工作流](https://github.com/lgdu/libheif-rs/actions/runs/52035967722)另外保留 [VVdeC 3.3.0 默认分派差异](p13-vvc-arm64.csv)，验证方法见[条件测试说明](p13-packaging.zh-CN.md#arm64-条件测试)。按 crate、测试程序及用例名称逐项匹配，区分同名的 AVIF 和 HEIC 测试。这里的 64 项是 Rust 工作区的条件用例。上游 548 个用例仍按[各自验证状态](compatibility/test-cases.csv)统计。
+3. P13.3 当时的[本地 x86-64](p13-conditional.csv)和[原生 ARM64](p13-conditional-arm64.csv)分别通过 1,075 和 1,077 项常规测试，并各自跑通 64 项条件测试。[ARM64 工作流](https://github.com/lgdu/libheif-rs/actions/runs/52035967722)另外保留 [VVdeC 3.3.0 默认分派差异](p13-vvc-arm64.csv)，验证方法见[条件测试说明](p13-packaging.zh-CN.md#arm64-条件测试)。按 crate、测试程序及用例名称逐项匹配，区分同名的 AVIF 和 HEIC 测试。这里的 64 项是 Rust 工作区的条件用例。上游 548 个用例仍按[各自验证状态](compatibility/test-cases.csv)统计。
 
-[条件脚本](../tools/compatibility/conditional.sh)要求 Linux x86-64 AVX2 或 ARM64 NEON、Node、完整原生依赖、已缓存 Cargo 依赖及下列绝对路径。本地默认 `HEIF_CORPUS` 采用官方 Link-U 正常图片目录，ARM64 条件组使用 libheif 的 examples 目录。两者的完整公开回归由上面的原生工作流独立执行。`heic.fyi` 中的 `broken-ftyp.heic` 是故意破坏的文件头，仍在 357 份公开样本中按负例验收。真实保留集未参与本轮。
+[条件脚本](../tools/compatibility/conditional.sh)要求 Linux x86-64 AVX2 或 ARM64 NEON、Node、完整原生依赖、已缓存 Cargo 依赖及下列绝对路径。本地默认 `HEIF_CORPUS` 采用官方 Link-U 正常图片目录，ARM64 条件组使用 libheif 的 examples 目录。两者的完整公开回归由上面的原生工作流独立执行。`heic.fyi` 中的 `broken-ftyp.heic` 是故意破坏的文件头，仍在 357 份公开样本中按负例验收。此处的早期批次未测保留集。[P13.11](p13-final.zh-CN.md)新增保留输入，最新条件测试数也见该文。
 
 | 输入 | 用途 |
 |---|---|

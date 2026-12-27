@@ -1,0 +1,13 @@
+arch,codec,cpus,n,speedup,saved_percent,time_ok,memory_ok,both_ok
+aarch64,HEIC,1,10,3.178,36.37,10,10,10
+aarch64,HEIC,2,8,3.524,35.00,8,8,8
+x86_64,HEIC,1,10,2.879,33.52,10,10,10
+x86_64,HEIC,2,8,3.434,32.62,8,7,7
+aarch64,HEIC-control,1,10,1.245,28.97,0,6,0
+aarch64,HEIC-control,2,8,1.381,30.17,1,6,0
+x86_64,HEIC-control,1,10,1.436,27.70,1,6,0
+x86_64,HEIC-control,2,8,1.658,28.52,1,5,0
+aarch64,AVIF,1,4,1.231,36.92,0,3,0
+aarch64,AVIF,2,4,1.399,44.13,0,3,0
+x86_64,AVIF,1,4,0.852,34.16,0,3,0
+x86_64,AVIF,2,4,0.912,41.55,0,3,0
