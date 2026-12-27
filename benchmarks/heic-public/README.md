@@ -332,3 +332,44 @@ python3 benchmarks/heic-public/p13_report.py \
 The report requires both architectures, the same commit, official HEVC SDK digests,
 matching image geometry and RGB digests, and 12 samples for every worker and CPU budget.
 The original `perf_report.py` renders the earlier HEIC-only figures.
+
+## P14.0 RGB8 profiling
+
+Use the P13 acceptance commands through the step that records the candidate
+commit. On each host, keep the working tree clean and use a Git checkout
+containing the P13 revision `7cdefee1071654bf7db9c9ca3e81dc5323ccdd28`.
+A second checkout at that revision can be supplied as the first argument
+of `profile-avif.sh` when the candidate checkout is shallow.
+
+```sh
+bash benchmarks/heic-public/profile-avif.sh
+python3 benchmarks/heic-public/profile_avif.py "$data" --append "$data/measurements.json"
+```
+
+The old tree is extracted below the work directory. Only the timing entry
+point, its export and the diagnostic CLI are backported. The two profiling
+builds have their own target directories and the production workers remain
+untouched. The diagnostic rechecks the dav1d library and each RGB digest,
+then alternates both versions on the first CPU. Two warmups precede twelve
+recorded processes for each file and version.
+
+On a machine with the two completed reports, run
+
+```sh
+python3 benchmarks/heic-public/p14_report.py \
+  "$ARM64_REPORT" "$X86_64_REPORT" --output target/p140-results
+python3 -m unittest discover -s benchmarks/heic-public
+```
+
+The [published tables](../../docs/p140.zh-CN.md) distinguish process peak RSS
+and elapsed time from the serial breakdown. The latter times native calls,
+pixel work (including validation, conversion, grid copies and output stores)
+and the remaining wall time. CPU time is reported separately. Each component
+uses its own median. The upstream median divided by the measured dav1d median
+estimates how far removing all other work could go at unchanged codec cost.
+It does not predict parallel speed or guarantee a fixed cost for future versions.
+
+`sensitivity.csv` recomputes speed and RSS twelve times per comparison,
+omitting one matched round at a time. The range checks whether a single
+round could change a near-threshold result within this batch. It is not
+a confidence interval. All official scores retain all twelve trials.

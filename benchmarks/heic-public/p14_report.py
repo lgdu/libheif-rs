@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from p13_report import AVIF, digest, reduce_reports
+from p13_report import AVIF, LABELS, digest, reduce_reports
 from perf import require
 from profile_avif import VERSIONS
 
@@ -17,6 +17,32 @@ def write(output, name, fields, rows):
         table = csv.writer(f, lineterminator="\n")
         table.writerow(fields.split())
         table.writerows(rows)
+
+
+def sensitivity(reports, output):
+    """Leave out one paired trial at a time. Never change the official 12-run scores."""
+    checks = []
+    for r in sorted(reports, key=lambda a: a["arch"]):
+        for row in r["rows"]:
+            name = row["label"]
+            trials = row["trials_ns_kib"]
+            ref = trials["upstream"]
+            for worker, values in trials.items():
+                if worker == "upstream":
+                    continue
+                require(len(ref) == len(values) == 12, "incomplete pair")
+                codec = ("AVIF" if name in AVIF else "HEIC") if worker == "rust" else "HEIC-control"
+                speed, saved = [], []
+                for i in range(12):
+                    x = ref[:i] + ref[i+1:]
+                    y = values[:i] + values[i+1:]
+                    speed.append(median(t for t, _ in x) / median(t for t, _ in y))
+                    saved.append(100 * (1 - max(m for _, m in y) / max(m for _, m in x)))
+                checks.append([r["arch"], codec, LABELS.get(name, name), row["cpus"],
+                               f"{min(speed):.5f}", f"{max(speed):.5f}",
+                               f"{min(saved):.4f}", f"{max(saved):.4f}"])
+    write(output, "sensitivity", "arch codec sample cpus min_speedup max_speedup "
+          "min_saved_percent max_saved_percent", checks)
 
 
 def stages(reports, output):
@@ -61,3 +87,4 @@ if __name__ == "__main__":
     reports = [json.loads(f.read_text()) for f in args.files]
     print(reduce_reports(reports, args.output, prefix=""))
     stages(reports, args.output)
+    sensitivity(reports, args.output)

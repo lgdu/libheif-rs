@@ -58,7 +58,7 @@ class P13Report(unittest.TestCase):
 
 
 class PublishedMeasurements(unittest.TestCase):
-    """Recompute both public panels from the anonymous tables, offline."""
+    """Recompute all published panels from the anonymous tables, offline."""
 
     @staticmethod
     def read(path):
@@ -74,9 +74,13 @@ class PublishedMeasurements(unittest.TestCase):
         self.assertEqual(len(metadata), 4)
         labels = {v: k for k, v in LABELS.items()}
         originals = {}
-        for directory, revision in [(docs / "p13-first", "6bd87cd"), (docs, "7cdefee")]:
+        from p14_report import sensitivity, stages
+        latest = self.read(docs / "p140/builds.csv")
+        self.assertEqual(len(latest), 2)
+        for directory, revision, prefix in [(docs / "p13-first", "6bd87cd", "p13-"),
+                                            (docs, "7cdefee", "p13-"), (docs / "p140", "d272ebf", "")]:
             reports = {}
-            for build in metadata:
+            for build in (metadata if prefix else latest):
                 if not build["commit"].startswith(revision):
                     continue
                 links = {key: {"decoder": build[field]} for key, field in (
@@ -84,16 +88,23 @@ class PublishedMeasurements(unittest.TestCase):
                 reports[build["arch"]] = dict(arch=build["arch"], commit=build["commit"], runs=12,
                                               warmups=2, cpus=[0, 1], sdk=build["sdk"], links=links,
                                               dav1d=build["dav1d"], rows=[])
+                if not prefix:
+                    links["upstream"].update(container=build["upstream_heif"], worker=build["reference_worker"])
+                    links["rust"]["worker"] = build["heic_rust_worker"]
+                    reports[build["arch"]].update(
+                        date=build["date"], avif_worker=build["avif_worker"],
+                        profile_workers={v: build[v+"_profile"] for v in ("p13", "current")},
+                        stages=defaultdict(lambda: defaultdict(list)))
             trials = defaultdict(lambda: defaultdict(list))
 
             def key(row):
                 return tuple(row[k] for k in ("arch", "codec", "sample", "cpus"))
 
-            for record in self.read(directory / "p13-trials.csv"):
+            for record in self.read(directory / f"{prefix}trials.csv"):
                 group = trials[key(record)][record["worker"]]
                 self.assertEqual(int(record["trial"]), len(group) + 1)
                 group.append((int(record["ns"]), int(record["kib"])))
-            for record in self.read(directory / "p13-decode.csv"):
+            for record in self.read(directory / f"{prefix}decode.csv"):
                 if record["codec"] == "HEIC-control":
                     continue
                 name = record["sample"]
@@ -104,7 +115,15 @@ class PublishedMeasurements(unittest.TestCase):
                     **{k: int(record[k]) for k in ("cpus", "width", "height", "bits")}))
             self.assertFalse(trials)
             with TemporaryDirectory() as tmp:
-                reduce_reports(list(reports.values()), Path(tmp))
-                for stem in ("decode", "decode-summary"):
-                    filename = f"p13-{stem}.csv"
+                reduce_reports(list(reports.values()), Path(tmp), prefix)
+                filenames = [f"{prefix}{stem}.csv" for stem in ("decode", "decode-summary", "trials")]
+                if not prefix:
+                    for r in self.read(directory / "stages-raw.csv"):
+                        group = reports[r["arch"]]["stages"][r["sample"]][r["version"]]
+                        self.assertEqual(int(r["trial"]), len(group)+1)
+                        group.append([int(r[k+"_ns"]) for k in ("wall", "cpu", "dav1d", "pixels")])
+                    stages(list(reports.values()), Path(tmp))
+                    sensitivity(list(reports.values()), Path(tmp))
+                    filenames.extend(["builds.csv", "stages.csv", "stages-raw.csv", "sensitivity.csv"])
+                for filename in filenames:
                     self.assertEqual((Path(tmp) / filename).read_bytes(), (directory / filename).read_bytes())

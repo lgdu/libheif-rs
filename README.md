@@ -11,27 +11,30 @@ Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility mat
 
 ## HEIC decode performance
 
-We timed HEIC files from memory to a complete RGB8 primary image on two self-hosted
-Linux machines. The baseline is **[libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) + [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3)**.
+We measured the time to decode HEIC and AVIF files from memory to complete RGB8 primary images on two self-hosted
+Linux machines. The HEIC baseline is **[libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) + [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3)**.
 
-### P13 candidate results
+### P14.0 results at [d272ebf](https://github.com/lgdu/libheif-rs/tree/d272ebf95bec11c4f05d56b8ffeb05d55820900b)
 
 We compared ten HEIC files using libde265-rs v0.1.2 against the baseline above.
-For four AVIF files, both libheif 1.23.7 and libheif-rs used dav1d 1.0.0. Each cell shows **speedup · peak RSS reduction**.
+For four AVIF files, both libheif 1.23.7 and libheif-rs used dav1d 1.0.0.
+Each cell shows **speedup · peak RSS reduction** as geometric means of per-file ratios.
 Pass counts require at least 2× speed and 30% lower whole-process peak RSS per file
 and CPU budget. The two untiled HEIC files ran on one CPU only.
 
 | Format | Host | One CPU | Two CPUs | Both targets |
 |---|---|---:|---:|---:|
-| HEIC | ARM64 | 3.18× · 36.4% | 3.52× · 35.0% | 18/18 |
-| HEIC | x86-64 | 2.88× · 33.5% | 3.43× · 32.6% | 17/18 |
-| AVIF | ARM64 | 1.23× · 36.9% | 1.40× · 44.1% | 0/8 |
-| AVIF | x86-64 | 0.85× · 34.2% | 0.91× · 41.5% | 0/8 |
+| HEIC | ARM64 | 3.200× · 36.35% | 3.541× · 35.00% | 18/18 |
+| HEIC | x86-64 | 2.833× · 33.65% | 3.555× · 32.84% | 18/18 |
+| AVIF | ARM64 | 1.297× · 40.59% | 1.521× · 50.45% | 0/8 |
+| AVIF | x86-64 | 1.474× · 37.61% | 1.698× · 47.16% | 1/8 |
 
 Keeping libde265 1.1.3 on both sides met both targets in 0/36 HEIC cases.
-AVIF met the RSS target in 12/16 cases. These results include parsing,
-decoding, pixel conversion and the RGB8 output. [Per-file measurements](docs/p13-decode.csv)
-· [Raw trials](docs/p13-trials.csv) · [Builds and scope](docs/p13-final.zh-CN.md)
+AVIF met the speed target in 1/16 cases and the memory target in 16/16.
+These measurements include parsing, decoding, pixel conversion and the full RGB8 output.
+[Per-file results](docs/p140/decode.csv) · [Raw trials](docs/p140/trials.csv)
+· [AVIF stages](docs/p140/stages.csv) · [Analysis](docs/p140.zh-CN.md)
+· [Previous results](docs/p13-final.zh-CN.md)
 
 ### Earlier HEIC comparison at 5e09f76
 
@@ -1211,7 +1214,7 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 与 ARM64 均已导出 466 / 466 个公开符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。[动画对照](docs/c-sequences-public.csv)逐帧核对 24 帧 HEIC 和 95 帧 AVIF。[插件互读](docs/c-plugins.csv)覆盖原版 libaom 插件。[P13 发布复核](docs/p13-final.zh-CN.md)补上了[最后 209 项对照](docs/p13-final-review.csv)。466 项均在各自行内范围通过验证，仍有[配置、工具与测试差距](docs/p13-outstanding.csv)，请勿全局替换系统库。
 
-[P13 候选复测](docs/p13-final.zh-CN.md)加入新的 HEIC 和 AVIF 保留输入。HEIC 搭配 libde265-rs 有 35/36 项同时达标，保留原版 libde265 为 0/36 项。AVIF 两端均使用 dav1d，12/16 项达到峰值降幅目标，0/16 项同时达标。下方保留早期批次结果。
+[P14.0 双平台复测](docs/p140.zh-CN.md)沿用上轮 10 张 HEIC 和 4 张 AVIF。HEIC 搭配 libde265-rs 有 36/36 项同时达标，保留原版 libde265 为 0/36 项。AVIF 的速度达标 1/16，峰值达标 16/16，两项同时达标 1/16。[单核分段记录](docs/p140/stages.csv)列出 dav1d、像素处理和其他耗时。下方保留早期批次结果。
 
 <!-- heic-zh:start -->
 **6 张 HEIC 网格图双核解码** · libheif-rs + libde265-rs v0.1.2
