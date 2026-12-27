@@ -4,22 +4,27 @@
 
 ## 构建与安装
 
-[P13.3 使用说明和对照范围](p13-packaging.zh-CN.md)列出[五个预设](p13-presets.csv)的依赖和安装命令。[双平台运行](https://github.com/lgdu/libheif-rs/actions/runs/52035964731)将 C 客户端接到安装并自动加载模块的 release 版，再验 357 份主图。安装结果与下表相同。[命令行回归](p13-cli-public.csv)另验 357 份头信息和 351 份原生平面输出。工具的稳定预设与开发预设分别有 [25 组](p13-commands.csv)和 [5 组](p13-metadata.csv)对照。两套配置的选项识别和完整操作分开记账。下列性能表保留 P13.1 的测量环境和数值。
+[P13.3 使用说明和对照范围](p13-packaging.zh-CN.md)列出[五个预设](p13-presets.csv)的依赖和安装命令。[P13.4 双平台复测](https://github.com/lgdu/libheif-rs/actions/runs/52043694973)将 C 客户端接到安装并自动加载模块的 release 版，再验 357 份主图。安装结果与下表相同。[命令行回归](p13-cli-public.csv)另验 357 份头信息和 351 份原生平面输出。工具的稳定预设与开发预设分别有 [25 组](p13-commands.csv)和 [5 组](p13-metadata.csv)对照。两套配置的选项识别和完整操作分开记账。下列性能表保留 P13.1 的测量环境和数值。
 
 ## 原生客户端
 
-[GitHub Actions 原生双平台运行](https://github.com/lgdu/libheif-rs/actions/runs/52026935149)使用提交 [f5f80ce](https://github.com/lgdu/libheif-rs/tree/f5f80ce25a9282946ca70121bd233dd504e9e5c6)、Ubuntu 24.04、libheif 1.23.7 和 libde265 1.1.3。在每个平台用上游头文件编译一次客户端，再逐进程切换动态库。[结果表](p13-native.csv)只汇总本轮执行的检查。
+[GitHub Actions 原生双平台运行](https://github.com/lgdu/libheif-rs/actions/runs/52043694973)使用提交 [a3eb145](https://github.com/lgdu/libheif-rs/tree/a3eb145b2d566944f91ae1a93ad6fcfdc8c70d74)、Ubuntu 24.04、libheif 1.23.7 和 libde265 1.1.3。在每个平台用上游头文件编译一次客户端，再逐进程切换动态库。[结果表](p13-native.csv)只汇总本轮执行的检查。
 
 | 每个平台分别验收 | ARM64 | x86-64 |
 |---|---:|---:|
 | 匹配的公开符号 | 466 / 466 | 466 / 466 |
-| C 接口 Rust 单元测试 | 38 / 38 | 38 / 38 |
+| C 接口 Rust 单元测试 | 40 / 40 | 40 / 40 |
 | 其中结构布局检查 | 12 | 12 |
 | HEIC 主图像素一致 / 总数 | 103 / 106 | 103 / 106 |
 | AVIF 主图像素一致 / 总数 | 247 / 251 | 247 / 251 |
 | 双方拒读 | 6 | 6 |
 | 仅 Rust 可读 | 1 | 1 |
 | 公开动画帧的 YUV 和时长一致 | 119 / 119 | 119 / 119 |
+| [C 接口复核](p13-review.csv)两套库均被同一客户端调用 | 369 / 369 | 369 / 369 |
+| 轨道和编辑列表 | 96 组，512 帧 | 96 组，512 帧 |
+| 外置 AOM 颜色转换 | 272 / 272 | 272 / 272 |
+| 资源边界 | 46 / 46 | 46 / 46 |
+| C++ 参数及错误处理观察值 | 78 / 78 | 78 / 78 |
 
 - [ABI 探针](../benchmarks/c-api/abi.py)先检查 ELF64、小端、机器类型与 SONAME，再核对 465 个函数和 1 个数据符号的名称、类型、绑定、可见性及数据大小。C 编译器和 libclang 交叉检查[布局](c-abi-layout.csv)。两边缺项、多项或加载了错误的动态库都会失败。
 - [主图明细](c-read.csv)沿用 6 个 HEIC 公开来源及两个 AOMediaCodec 仓库的摘要清单。双方共同读出的 350 份主图全部一致，包含 3 份 HEIC、3 份 AVIF 的共同拒读另计。仅 Rust 解码的文件为 `quebec_3layer_op2.avif`。[119 帧](c-sequences-public.csv)和主图分开统计。

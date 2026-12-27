@@ -78,7 +78,7 @@ LIBHEIF_PLUGIN_PATH="$prefix/lib/codec-overrides" "$prefix/bin/heif-dec" --list-
 
 ## 双架构回归
 
-[Linux 对照任务](https://github.com/lgdu/libheif-rs/actions/runs/52035964731)基于 [6162f8f](https://github.com/lgdu/libheif-rs/tree/6162f8f3c61b6e12e0df19fbf5136e0bd2992421)，使用 GitHub 托管的 Ubuntu 24.04 原生机器。两种架构分别构建 libheif 1.23.7 与 libde265 1.1.3。切换提供库时复用同一个 C 客户端，读取样本前校验摘要。普通库与安装版均验主图，安装版只复用同一客户端生成的原版对照数据。动画回归、质量与大小检查用普通库执行。归档仅包含报告和测试输出。
+[P13.4 复测](https://github.com/lgdu/libheif-rs/actions/runs/52043694973)基于 [a3eb145](https://github.com/lgdu/libheif-rs/tree/a3eb145b2d566944f91ae1a93ad6fcfdc8c70d74)，与 [P13.3 首次验收](https://github.com/lgdu/libheif-rs/actions/runs/52035964731)一样使用 GitHub 托管的 Ubuntu 24.04 原生机器。两种架构分别构建 libheif 1.23.7 与 libde265 1.1.3。切换提供库时复用同一个 C 客户端，读取样本前校验摘要。普通库与安装版均验主图，安装版只复用同一客户端生成的原版对照数据。动画回归、质量与大小检查用普通库执行。归档仅包含报告和测试输出。
 
 | 每种架构的[主图记录](c-read.csv) | 路径数 | 像素完全相同 | 双方拒读 | 仅 Rust 读出 | 仅原版读出 |
 |---|---:|---:|---:|---:|---:|

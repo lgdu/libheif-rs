@@ -117,9 +117,58 @@ class MatrixTests(unittest.TestCase):
             self.assertTrue(r["原版实现"] and r["Rust实现"] and r["客户端动态引用"])
             self.assertIn(r["P13.4复核范围与边界"], entry.gap)
             if entry.verification == "已验证":
-                self.assertIn("p134-", r["客户端动态引用"])
+                self.assertIn("p134-", r["双侧实际调用客户端"])
+            self.assertTrue(r["双侧实际调用客户端"])
         self.assertEqual(api["heif_track_decode_next_image"].verification, "局部验证")
         self.assertEqual(api["heif_sequence_encoding_options_copy"].verification, "已验证")
+
+    def test_p134_linux_reports(self):
+        def load(name):
+            with (ROOT / "docs" / (name + ".csv")).open() as f:
+                return list(csv.DictReader(f))
+
+        reports = load("p13-review")
+        self.assertEqual([r["arch"] for r in reports], ["aarch64", "x86_64"])
+        for r in reports:
+            fields = "imports tracks contract limits frames plugins called".split()
+            self.assertEqual([int(r[k]) for k in fields], [369, 96, 78, 46, 512, 272, 369])
+        tracks = load("p134-tracks")
+        cases = {r["case"] for r in tracks}
+        self.assertEqual(len(cases), 12)
+        self.assertEqual(len(tracks), 96)
+        self.assertEqual({(r["codec"], r["alpha"], r["writer"], r["case"]) for r in tracks},
+                         set(product(["avif", "heic"], ["0", "1"], ["libheif", "rust"], cases)))
+        self.assertEqual(sum(int(r["frames"]) for r in tracks), 512)
+        self.assertEqual({r["result"] for r in tracks}, {"equal"})
+        self.assertEqual(Counter(r["client"] for r in tracks), {"c": 72, "cxx": 24})
+
+        plugins = load("p134-plugins")
+        groups = {}
+        for row in plugins:
+            group = row["writer"], row["reader"], row["client"]
+            key = row["input"], int(row["mode"])
+            values = groups.setdefault(group, {})
+            self.assertNotIn(key, values)
+            self.assertRegex(row["layout_pixels_sha256"], "^[0-9a-f]{64}$")
+            values[key] = (row["colorspace"], row["chroma"], row["layout_pixels_sha256"])
+        self.assertEqual(set(groups), set(product(["rust", "extra"], ["rust", "extra"], ["c", "cpp"])))
+        inputs = {"rgb", "rgb444", "rgba", "discard-alpha", "gray", "yuv422", "rgb10", "yuv10"}
+        expected = set(product(inputs, range(4))) | {("rgb10", 4), ("yuv10", 4)}
+        for values in groups.values():
+            self.assertEqual(set(values), expected)
+            self.assertEqual(values, groups["extra", "extra", "c"])
+
+        errors = load("p134-contract")
+        self.assertEqual(len(errors), 78)
+        self.assertEqual(len({(r["group"], r["case"]) for r in errors}), 78)
+        for group, versions in (("sequence-options", 5), ("unci-options", 3)):
+            self.assertEqual({r["case"] for r in errors if r["group"] == group},
+                             {f"{a}-{b}" for a, b in product(range(versions), repeat=2)})
+        limits = load("p134-limits")
+        self.assertEqual(len(limits), 46)
+        self.assertEqual(len({(r["input"], r["limit"], r["value"]) for r in limits}), 46)
+        self.assertEqual({(r["code"], r["subcode"]) for r in limits},
+                         {("0", "0"), ("2", "0"), ("2", "1000"), ("6", "1000")})
 
     def test_p12_catalog_and_cpp_reads(self):
         rows = self.c_results("catalog")

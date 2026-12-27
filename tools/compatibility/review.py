@@ -14,7 +14,7 @@ BASE = ROOT / "docs"
 EVIDENCE = {
     "contract": "benchmarks/c-api/p134_contract.cc docs/p134-contract.csv",
     "limits": "benchmarks/c-api/p134_limits.c docs/p134-limits.csv",
-    "plugins": "benchmarks/c-api/p134_plugins.c benchmarks/c-api/p134_plugins.sh",
+    "plugins": "benchmarks/c-api/p134_plugins.c benchmarks/c-api/p134_plugins.sh docs/p134-plugins.csv",
     "tracks": "benchmarks/c-api/p134_tracks.c benchmarks/c-api/p134_tracks.py docs/p134-tracks.csv",
 }
 
@@ -28,8 +28,25 @@ def imports():
     return by_name
 
 
+def executed(clients):
+    with (BASE / "p134-calls.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    if [r["symbol"] for r in rows] != list(clients):
+        raise ValueError("Executed symbols must match the reviewed cohort in order")
+    paired = {}
+    for row in rows:
+        name = row["symbol"]
+        upstream = set(row["upstream"].split()) | set(row["upstream_optional"].split())
+        common = upstream & set(row["rust"].split())
+        if not common:
+            raise ValueError(f"Missing paired execution for {name}")
+        paired[name] = " ".join(sorted(common))
+    return paired
+
+
 def apply(rows):
     clients = imports()
+    calls = executed(clients)
     with Path(__file__).with_name("p134.tsv").open() as f:
         decisions = list(csv.reader(f, delimiter="\t"))[1:]
     by_name = {r.name: i for i, r in enumerate(rows) if r.kind == "C 函数"}
@@ -41,10 +58,10 @@ def apply(rows):
         if old.implementation != "部分实现" or not note:
             raise ValueError(f"Review scope mismatch for {name}")
         closed = status == "已验证"
-        extra = [paths for test, paths in EVIDENCE.items() if "p134-" + test in clients[name]]
+        extra = [paths for test, paths in EVIDENCE.items() if "p134-" + test in calls[name]]
         if not clients[name] or (closed and not extra) or status not in ("已验证", "局部验证"):
             raise ValueError(f"No client evidence for {name}")
-        evidence = [old.evidence, "docs/c-review.csv docs/p134-imports.csv", *extra]
+        evidence = [old.evidence, "docs/c-review.csv docs/p134-imports.csv docs/p134-calls.csv", *extra]
         rows[i] = replace(old, implementation="已实现" if closed else old.implementation,
                           verification=status, gap="P13.4 " + note + (" " + old.gap if not closed else ""),
                           evidence=" ".join(evidence))
@@ -83,12 +100,14 @@ def anchors(data, names):
 
 def render(rows, data):
     clients = imports()
+    calls = executed(clients)
     upstream, rust = anchors(data, clients)
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow("模块 符号 原版声明 原版实现 Rust实现 客户端动态引用 实现状态 验证状态 P13.4复核范围与边界".split())
+    w.writerow("模块 符号 原版声明 原版实现 Rust实现 客户端动态引用 双侧实际调用客户端 实现状态 验证状态 P13.4复核范围与边界".split())
     for r in rows:
         if r.name in clients:
             w.writerow([r.group, r.name, r.origin, " ".join(upstream[r.name]), rust[r.name],
-                        clients[r.name], r.implementation, r.verification, r.gap[6:].split("。")[0]])
+                        clients[r.name], calls[r.name], r.implementation, r.verification,
+                        r.gap.removeprefix("P13.4 ").split("。")[0]])
     return buf.getvalue()
