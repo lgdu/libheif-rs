@@ -9,7 +9,7 @@ the container, tile scheduling and pixel transforms. Codec libraries handle the 
 
 Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility matrix](docs/compatibility.zh-CN.md)
 
-[Fragmented sequences and audio](docs/p141.zh-CN.md) · [Read packets incrementally or cut at common visual sync points](docs/p141c.zh-CN.md). Mux PCM or pre-encoded audio. Export a flat movie for libheif 1.23.7 readers.
+[Fragmented sequences and audio](docs/p141.zh-CN.md) · [Read packets incrementally or cut at common visual sync points](docs/p141c.zh-CN.md). [Bound compressed input with `FragmentWindow` or encode separate Alpha tracks with external plugins](docs/p141d.zh-CN.md). Mux PCM or pre-encoded audio. Export a flat movie for libheif 1.23.7 readers.
 
 ## HEIC decode performance
 
@@ -1216,7 +1216,9 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 [静图读写 C 接口](docs/c-api.zh-CN.md)可用原版 libheif 1.23.7 的头文件编译客户端。Linux x86-64 与 ARM64 均已导出 466 / 466 个公开符号，支持从文件、复制或借用内存和 [v1/v2 回调流](docs/c-stream.csv)读取 HEIC、AVIF，交付 8/10/12 位原生 YUV 和单色平面、RGB8/RGBA8、大小端宽字 RGB(A)。[357 份样本对照](docs/c-planes.csv)逐通道比较可见像素。另有 [资源限制](docs/c-limits.csv)、[解码警告](docs/c-warnings.csv)和 [Grid 回调及取消](docs/c-progress.csv)对照。[原版 C 和 C++ 客户端](docs/c-encode.csv)还可创建并填充图像，选择 x265 或 libaom、设置参数并写出 HEIC 和 AVIF 文件或回调流。另见[公开样本重编码对照](docs/c-encode-public.csv)。[32 组双向互读](docs/c-author.csv)覆盖缩略图、辅助图、深度图、Exif、XMP、通用元数据和属性关联写入，详见[差异说明](docs/c-api.zh-CN.md)。[派生图互读](docs/c-derived.csv)覆盖整张和逐块 Grid、叠加图、身份派生图及增益图封装。[区域操作](docs/c-areas.csv)覆盖 14 种布局，[显示属性与品牌写入](docs/c-display.csv)对照 HEIC 和 AVIF 两种格式。[动画对照](docs/c-sequences-public.csv)逐帧核对 24 帧 HEIC 和 95 帧 AVIF。[插件互读](docs/c-plugins.csv)覆盖原版 libaom 插件。[P13 发布复核](docs/p13-final.zh-CN.md)补上了[最后 209 项对照](docs/p13-final-review.csv)。466 项均在各自行内范围通过验证，仍有[配置、工具与测试差距](docs/p13-outstanding.csv)，请勿全局替换系统库。
 
-[P14.1 增量读包与同步分片](docs/p141c.zh-CN.md)支持按字节追加、截断后补齐，以及在主图、透明和深度轨的共同同步点切片。两份公开动画按时间和按同步点重封装后，各有 119 帧与原版读取源文件的像素、时长一致。增量入口保留输入，需要调用方设置字节上限。
+[P14.1 有界输入与独立 Alpha](docs/p141d.zh-CN.md)新增 `FragmentWindow`。取完当前分片的包即可回收输入空间，调用方可保存分片边界并重新定位数据源。106,560 帧的多描述 HEVC 压力测试中，最多保留 39,021 字节输入。此数字只统计压缩输入，完整索引和 C 客户端的进程峰值见[分项实测](docs/p141d/window.csv)。外部 HEVC 和 AV1 编码器可以分别排空颜色和透明轨。
+
+[P14.1 增量读包与同步分片](docs/p141c.zh-CN.md)支持按字节追加、截断后补齐，以及在主图、透明和深度轨的共同同步点切片。两份公开动画按时间和按同步点重封装后，各有 119 帧与原版读取源文件的像素、时长一致。`FragmentReader` 保留全部输入，需要调用方设置字节上限。
 
 [P14.1 插件与采集参数](docs/p141b.zh-CN.md)支持 HEIC、AVIF 序列插件延迟输出和排空。静图重新编码时，显式开启 `libheif-rs:preserve-capture` 可在 HEIC、AVIF 和 `unci` 之间迁移相机参数与传感器表。原版 libheif 在压缩图上可以枚举这些属性，传感器专用接口仍返回空。
 

@@ -1,0 +1,3 @@
+path,matching_packets,ffprobe_minus_window_pts,ffprobe_minus_window_dts,transcript_sha256
+b.frag.mp4,21312,0,0,f9f00a8475b3309d0c816a8fe6fbd7c8746947dcaf708e0e53df7761a474a5f1
+multi.frag.mp4,106560,2000,0,07fa4f58a551ec9341bcb4fd912db945feb952b63505a39a7c0603aa6900b84f

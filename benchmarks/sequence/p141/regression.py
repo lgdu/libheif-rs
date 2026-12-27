@@ -148,7 +148,13 @@ def verify(root, capture=False, stream=False, window=False):
             before = previous[key]
             assert len(rows) == int(before["rows"]), key
             same = digest == before["sha256"]
-            if name in {"p13-rgb8.csv", "c-rgb8.csv"}:
+            if window and key == ("linux-summary", "p13-native.csv"):
+                # Two NAL tests, independent Alpha ordering and a retained
+                # input lifetime check are new. Pin every other cell.
+                baseline = read(DOCS / "p13-native.csv")
+                assert all(row["rust_tests"] == "40" for row in baseline)
+                assert rows == [dict(row, rust_tests="44") for row in baseline]
+            elif name in {"p13-rgb8.csv", "c-rgb8.csv"}:
                 baseline = rgb if panel == "linux-summary" else [
                     r for r in rgb if panel == "reports-" + r["arch"]
                 ]
@@ -177,6 +183,7 @@ def verify(root, capture=False, stream=False, window=False):
             totals = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", tests)
             assert sorted(map(int, totals)) == [5, 7, 7, 9], (panel, totals)
         if window:
+            assert "test result: ok. 44 passed; 0 failed; 0 ignored;" in (folder / "capi.txt").read_text()
             tests = (folder / "p141d-tests.txt").read_text()
             assert "test result: ok. 7 passed; 0 failed; 0 ignored;" in tests
         print(panel, "357 inputs, 119 frames, 58 encodes,", 62 if window else 55 if stream else 27, "sequence tests")
