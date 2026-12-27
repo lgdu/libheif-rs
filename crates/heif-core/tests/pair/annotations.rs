@@ -209,3 +209,93 @@ fn disabled_compression_cannot_mislabel_plain_captions() {
     );
     assert_eq!(w.add_text(&[1], &caption()).unwrap(), 2);
 }
+
+#[test]
+fn camera_transfer_updates_just_the_selected_item_across_codecs() {
+    use heif_core::{CameraCalibration, CameraExtrinsics, CameraIntrinsics};
+    let pose = CameraExtrinsics {
+        position: [Some(i32::MIN), None, Some(0)],
+        world_coordinate_system_id: Some(u32::MAX),
+        ..Default::default()
+    };
+    let model = CameraIntrinsics {
+        focal_length_x: -0.5,
+        focal_length_y: Some(0.0),
+        principal_point_x: 1.25,
+        principal_point_y: -0.5,
+        skew: 0.25,
+    };
+    let camera = CameraCalibration::new(Some(&model), Some(&pose)).unwrap();
+    let partial = CameraCalibration::new(None, Some(&pose)).unwrap();
+    for av1 in [true, false] {
+        let transfer = {
+            let src = single(av1, 1, 64, 64);
+            let mut w = AnnotationWriter::new(&src).unwrap();
+            w.set_camera_calibration(1, &camera).unwrap();
+            let bytes = w.write().unwrap();
+            ImageIndex::parse(&bytes)
+                .unwrap()
+                .camera_calibration(1)
+                .unwrap()
+        };
+        let dst = single(!av1, 1, 64, 64);
+        let mut file = mux_images(&[&dst, &dst], 1).unwrap();
+        for next in [&transfer, &partial, &CameraCalibration::default()] {
+            let mut w = AnnotationWriter::new(&file).unwrap();
+            assert!(w.set_camera_calibration(3, next).is_err());
+            w.set_item_metadata(1, &fields()).unwrap();
+            w.set_camera_calibration(1, next).unwrap();
+            w.set_camera_calibration(2, &transfer).unwrap();
+            file = w.write().unwrap();
+            let idx = ImageIndex::parse(&file).unwrap();
+            assert_eq!(idx.camera_calibration(1).unwrap(), *next);
+            assert_eq!(idx.camera_calibration(2).unwrap(), camera);
+            assert_eq!(idx.item_metadata(1).unwrap(), fields());
+            compare_item(&idx, 1, &dst);
+            compare_item(&idx, 2, &dst);
+        }
+    }
+}
+
+#[test]
+fn camera_preserves_alias_bytes_and_rejects_ambiguous_models() {
+    use heif_core::{BoxView, CameraCalibration};
+    let mut data = 0x22cc04c7_d6d9_4e07_9d90_4eb6ecbaf3a3_u128
+        .to_be_bytes()
+        .to_vec();
+    data.extend_from_slice(&[0, 0, 31, 0]);
+    for v in [i32::MIN, 0, i32::MAX] {
+        data.extend_from_slice(&v.to_be_bytes());
+    }
+    let uuid = BoxView {
+        kind: *b"uuid",
+        payload_offset: 0,
+        payload: &data,
+    };
+    let bare = BoxView {
+        kind: *b"cmin",
+        payload: &data[16..],
+        ..uuid
+    };
+    assert!(CameraCalibration::from_properties(&[uuid, bare]).is_err());
+    assert!(
+        CameraCalibration::from_properties(&[BoxView {
+            payload: &data[..17],
+            ..uuid
+        }])
+        .is_err()
+    );
+    let alias = CameraCalibration::from_properties(&[uuid]).unwrap();
+    assert_eq!(alias.properties(), &[(*b"uuid", data)]);
+    let dst = single(true, 1, 64, 64);
+    let mut w = AnnotationWriter::new(&dst).unwrap();
+    w.set_camera_calibration(1, &alias).unwrap();
+    let file = w.write().unwrap();
+    assert_eq!(
+        ImageIndex::parse(&file)
+            .unwrap()
+            .camera_calibration(1)
+            .unwrap(),
+        alias
+    );
+}

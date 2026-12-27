@@ -10,52 +10,10 @@ use crate::{
 use heif_core::{Boxes, CameraExtrinsics, ImageIndex, mini::MiniImage};
 use std::ptr;
 fn intrinsic(h: &Handle) -> Option<[f64; 5]> {
-    // v1.23.7 exposes five calibration parameters. Unlike the Rust
-    // projection matrix, irot swaps dimensions only. clap uses the new
-    // rounded dimensions when computing the principal point correction.
-    let index = ImageIndex::parse(h.bytes()).ok()?;
-    let m = index.camera_intrinsics(h.info.id).ok()??;
-    let (mut w, mut height) = (f64::from(h.info.ispe_width), f64::from(h.info.ispe_height));
-    let mut fx = m.focal_length_x * w;
-    let mut fy = m.focal_length_y.map_or(fx, |v| v * height);
-    let mut cx = m.principal_point_x * w;
-    let mut cy = m.principal_point_y * height;
-    let mut skew = m.skew;
-    for b in index.associated_properties(h.info.id).ok()? {
-        match &b.kind {
-            b"clap" => {
-                let mut words = b.payload.chunks_exact(4);
-                let mut word = || Some(u32::from_be_bytes(words.next()?.try_into().ok()?));
-                let mut rational = |signed| {
-                    let n = word()?;
-                    let d = word()?;
-                    let n = if signed {
-                        f64::from(n as i32)
-                    } else {
-                        f64::from(n)
-                    };
-                    (d != 0).then(|| n / f64::from(d))
-                };
-                let (cw, ch) = (rational(false)?, rational(false)?);
-                w = cw.round();
-                height = ch.round();
-                cx -= (w - cw) * 0.5 + rational(true)?;
-                cy -= (height - ch) * 0.5 + rational(true)?;
-            }
-            b"irot" if b.payload.first()? & 1 != 0 => std::mem::swap(&mut w, &mut height),
-            b"imir" if b.payload.first()? & 1 != 0 => {
-                fx = -fx;
-                skew = -skew;
-                cx = w - 1. - cx;
-            }
-            b"imir" => {
-                fy = -fy;
-                cy = height - 1. - cy;
-            }
-            _ => {}
-        }
-    }
-    Some([fx, fy, cx, cy, skew])
+    ImageIndex::parse(h.bytes())
+        .ok()?
+        .libheif_camera_intrinsics(h.info.id)
+        .ok()?
 }
 fn extrinsic(h: &Handle) -> Option<CameraExtrinsics> {
     ImageIndex::parse(h.bytes())

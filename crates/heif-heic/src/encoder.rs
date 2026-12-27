@@ -26,6 +26,7 @@ pub use grid::{
 mod hdr;
 mod in_place;
 mod mux;
+pub use mux::sequence_config;
 #[path = "../../native/sequence_encode.rs"]
 mod sequence_encode;
 pub use sequence_encode::{

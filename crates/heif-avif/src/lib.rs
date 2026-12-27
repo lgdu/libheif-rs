@@ -121,6 +121,9 @@ mod transform;
 #[path = "../../native/unc_encode.rs"]
 mod unc_encode;
 #[cfg(feature = "encode")]
+#[doc(hidden)]
+pub use encoder::sequence_config as plugin_sequence_config;
+#[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
     IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,

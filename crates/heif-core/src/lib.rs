@@ -28,6 +28,8 @@ pub use item::annotations::{ItemMetadata, OmafProjection, TextItem};
 /// Repack a still image or movie cover with text, image properties, regions and masks.
 pub type AnnotationWriter<'a> = RegionWriter<'a>;
 mod boxes;
+mod capture;
+pub use capture::CameraCalibration;
 mod compression;
 pub use compression::{MaskCompression, TextCompression};
 mod depth;

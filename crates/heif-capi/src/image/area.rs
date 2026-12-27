@@ -138,7 +138,8 @@ impl Image {
             }
             channels.push(out);
         }
-        Ok(Self {
+        let mut out = Self {
+            camera: None,
             components: Default::default(),
             extra: self.extra.clone(),
             width: w,
@@ -155,7 +156,12 @@ impl Image {
             },
             premultiplied: self.premultiplied,
             _reservation: None,
-        })
+        };
+        out.copy_capture(
+            self,
+            x == 0 && y == 0 && w == self.width && h == self.height,
+        );
+        Ok(out)
     }
 }
 

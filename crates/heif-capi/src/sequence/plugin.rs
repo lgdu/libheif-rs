@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//! Sequence plugins have two clocks: the next input packet, and the next
+//! visible output. Poll the decoder that received the data, including during
+//! a description change. An empty poll is not an end-of-sequence marker.
+use super::*;
+use crate::{
+    limits::Limits,
+    options::{Options, Settings},
+    plugins::{self, Selected, Stream},
+};
+use heif_core::MixedTrack;
+mod packet;
+
+const MISSING: Error = error(11, 0, c"No decoder with that ID found.");
+const INCOMPLETE: Error = error(7, 0, c"Did not decode all frames");
+const EXCEEDED: Error = error(2, 1000, c"Sequence decoder work limit exceeded");
+
+fn format(kind: [u8; 4]) -> Option<usize> {
+    Some(match &kind {
+        b"hvc1" => 1,
+        b"avc1" => 2,
+        b"mjpg" => 3,
+        b"av01" => 4,
+        b"vvc1" => 5,
+        b"j2ki" => 7,
+        _ => return None,
+    })
+}
+
+struct Active {
+    stream: Stream,
+    description: u32,
+    format: usize,
+    flushed: bool,
+}
+
+struct Lane {
+    chunks: Vec<usize>,
+    split: bool,
+    plugins: Vec<Option<(usize, Selected)>>,
+    active: Option<Active>,
+    // Work is charged per codec, across changes of description and loops.
+    debt: [u8; 8],
+    input: u64,
+    output: u64,
+}
+
+impl Lane {
+    unsafe fn new(
+        movie: &SequenceMovie,
+        t: &MixedTrack,
+        options: *const Options,
+    ) -> Result<Self, Error> {
+        let track = movie.track(t.id).ok_or(BAD)?;
+        let mut plugins = Vec::new();
+        for desc in track.descriptions() {
+            plugins.push(format(desc.kind).and_then(|fmt| {
+                // SAFETY: the options are only borrowed while opening the session.
+                unsafe { plugins::select_format(fmt as i32, options) }.map(|p| (fmt, p))
+            }));
+        }
+        let chunks = movie.sample_chunk_starts(t.id).map_err(Failure::from)?;
+        Ok(Self {
+            plugins,
+            chunks,
+            split: t
+                .samples()
+                .windows(2)
+                .any(|w| w[0].description_index != w[1].description_index),
+            active: None,
+            debt: [0; 8],
+            input: 0,
+            output: 0,
+        })
+    }
+
+    fn output(
+        &mut self,
+        t: &MixedTrack,
+        target: u64,
+        passes: u64,
+        settings: &Settings,
+        limits: Limits,
+    ) -> Result<(Image, usize), Error> {
+        let n = t.samples().len() as u64;
+        let frames = t.frame_count() as u64;
+        if frames == 0 || target >= frames * passes {
+            return Err(END);
+        }
+        // Raw reads through an alias advance the public cursor without feeding
+        // this plugin. Restart at the previous sync point, never in the middle
+        // of a dependency chain. A flushed instance cannot receive more data.
+        if self.output != target {
+            let jump = if t.has_composition_offsets() {
+                0
+            } else {
+                t.nearest_sync_sample((target % frames) as usize)
+                    .unwrap_or(0) as u64
+            };
+            self.active = None;
+            self.input = (target / frames) * n + jump;
+            self.output = (target / frames) * frames + jump;
+        }
+        loop {
+            let (mut image, user) = self.pull(t, n * passes, settings, limits)?;
+            let physical = t
+                .frame_timing((self.output % frames) as usize)
+                .ok_or(BAD)?
+                .sample_index;
+            let dimensions = t.sample_dimensions(physical).ok_or(BAD)?;
+            if (image.width, image.height) != dimensions || user >= t.samples().len() {
+                return Err(Failure::Invalid.into());
+            }
+            self.output += 1;
+            if self.output > target {
+                image.profiles.nclx = t.sample_color(physical).or(image.profiles.nclx);
+                return Ok((image, user));
+            }
+        }
+    }
+
+    fn pull(
+        &mut self,
+        t: &MixedTrack,
+        end: u64,
+        settings: &Settings,
+        limits: Limits,
+    ) -> Result<(Image, usize), Error> {
+        loop {
+            let index = (self.input % t.samples().len() as u64) as usize;
+            let sample = &t.samples()[index];
+            let done = self.input >= end;
+            if let Some(a) = &mut self.active {
+                if let Some(frame) = a.stream.poll()? {
+                    self.debt[a.format] = self.debt[a.format].saturating_sub(2);
+                    return Ok(frame);
+                }
+                // Upstream creates one decoder per contiguous run of a
+                // description. A-B-A wraps to a different decoder even though
+                // the last and first description numbers are equal.
+                let switching =
+                    sample.description_index != a.description || (index == 0 && self.split);
+                if !a.flushed && (done || switching) {
+                    a.stream.flush()?;
+                    a.flushed = true;
+                    continue;
+                }
+                if a.flushed {
+                    if done {
+                        return Err(INCOMPLETE);
+                    }
+                    // Delayed output has been exhausted. Free the old instance
+                    // before invoking the factory of the next description.
+                    self.active = None;
+                }
+            }
+            if done {
+                return Err(INCOMPLETE);
+            }
+            let (fmt, plugin) = self
+                .plugins
+                .get(sample.description_index as usize - 1)
+                .and_then(Option::as_ref)
+                .ok_or(MISSING)?;
+            let max = match fmt {
+                3 | 7 => 1,
+                5 => 64,
+                _ => 32,
+            };
+            if self.debt[*fmt] >= max {
+                return Err(EXCEEDED);
+            }
+            let (w, h) = t.sample_dimensions(index).ok_or(BAD)?;
+            if limits.max_image_size_pixels != 0
+                && u64::from(w) * u64::from(h) > limits.max_image_size_pixels
+            {
+                return Err(Failure::Limit.into());
+            }
+            let first = self.active.is_none() || self.chunks.binary_search(&index).is_ok();
+            let bytes = packet::assemble(
+                t.sample_entry(index).ok_or(BAD)?,
+                sample.bytes,
+                (w, h),
+                first,
+                &limits,
+            )?;
+            if self.active.is_none() {
+                self.active = Some(Active {
+                    stream: Stream::open(plugin.clone(), settings, limits)?,
+                    description: sample.description_index,
+                    format: *fmt,
+                    flushed: false,
+                });
+            }
+            self.active
+                .as_mut()
+                .ok_or(BAD)?
+                .stream
+                .push(&bytes, index)?;
+            self.input += 1;
+            self.debt[*fmt] += 1;
+        }
+    }
+}
+
+// One shared decode session per C track. An alias can continue draining
+// delayed output after another handle or even the original context is freed.
+pub(super) struct Playback {
+    color: Lane,
+    alpha: Option<Lane>,
+    track: MixedTrack<'static>,
+    // Drop all borrows before releasing the non-moving file allocation.
+    _file: Arc<[u8]>,
+}
+
+impl Playback {
+    pub(super) unsafe fn select(
+        t: &Track,
+        id: u32,
+        entry: u32,
+        opts: *const Options,
+    ) -> Result<Option<Self>, Error> {
+        let Some(fmt) = format(entry.to_be_bytes()) else {
+            return Ok(None);
+        };
+        // SAFETY: borrowed options follow the declared version.
+        if unsafe { plugins::select_format(fmt as i32, opts) }.is_none() {
+            return Ok(None);
+        }
+        let file = t.data.clone().ok_or(END)?;
+        // SAFETY: all fields referencing bytes are private, cannot outlive
+        // this owner and drop before _file. The allocation never moves.
+        let bytes = unsafe { std::slice::from_raw_parts(file.as_ptr(), file.len()) };
+        let movie = SequenceMovie::parse(bytes).map_err(Failure::from)?;
+        let track = movie.media_track(id).map_err(Failure::from)?;
+        // SAFETY: Lane copies the selection, never retaining options.
+        let (color, alpha) = unsafe {
+            (
+                Lane::new(&movie, &track, opts)?,
+                track
+                    .alpha_track()
+                    .map(|a| Lane::new(&movie, a, opts))
+                    .transpose()?,
+            )
+        };
+        Ok(Some(Self {
+            color,
+            alpha,
+            track,
+            _file: file,
+        }))
+    }
+
+    pub(super) fn decode(
+        &mut self,
+        t: &Track,
+        emitted: u32,
+        once: bool,
+        settings: &Settings,
+    ) -> Result<(Image, Option<Image>, bool), Error> {
+        let index = t.position(emitted, self.track.frame_count(), once)?;
+        let passes = t.read(|e| e.passes.unwrap_or(1));
+        let passes = u64::from(if once { passes.min(1) } else { passes });
+        let (mut image, user) =
+            self.color
+                .output(&self.track, u64::from(emitted), passes, settings, t.limits)?;
+        let mask = if let Some(lane) = &mut self.alpha {
+            let alpha = self.track.alpha_track().ok_or(BAD)?;
+            let (mask, _) = lane.output(alpha, u64::from(emitted), passes, settings, t.limits)?;
+            Some(
+                if (image.width, image.height) == (mask.width, mask.height) {
+                    mask
+                } else {
+                    mask.scale(image.width, image.height)?
+                },
+            )
+        } else {
+            None
+        };
+        let duration = self.track.samples()[index].decode_duration;
+        image.extra = t.read(|e| ImageExtra::from_sample(duration, e.samples.get(user)));
+        Ok((image, mask, self.track.is_premultiplied()))
+    }
+}

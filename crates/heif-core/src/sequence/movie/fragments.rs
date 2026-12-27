@@ -23,7 +23,7 @@ pub(super) struct Run<'a> {
     records: &'a [u8],
     defaults: Defaults,
     start: usize,
-    count: usize,
+    pub(super) count: usize,
     fields: usize,
     signed: bool,
     first: Option<u32>,

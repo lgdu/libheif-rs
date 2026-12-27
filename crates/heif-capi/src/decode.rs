@@ -278,8 +278,13 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
             let size = (item.width, item.height);
             (item, size)
         };
-        let layout = item.uncompressed_layout()?;
+        // Storage layout describes the ispe raster. A clean aperture or
+        // orientation changes only its presentation, not the uncC packet.
+        let layout = item.coded_view().uncompressed_layout()?;
         let mut info = Info::unfinished_grid(id, size, primary);
+        if !raw_grid && item.has_transform {
+            (info.width, info.height) = index.region_transform(id, size)?.display_size();
+        }
         info.unci = true;
         info.coded = !raw_grid;
         info.profile = item.color;

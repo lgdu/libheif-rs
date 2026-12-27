@@ -114,8 +114,9 @@ impl Descriptor {
 // Values are snapshots, independent of the heif_context and other encoders.
 #[derive(Clone)]
 pub(crate) struct Encoder {
-    pub(crate) session: Option<std::rc::Rc<crate::plugins::Session>>,
+    pub(crate) session: Option<std::sync::Arc<crate::plugins::Session>>,
     pub(crate) format: i32,
+    pub(crate) preserve_capture: bool,
     pub(crate) quality: u8,
     pub(crate) lossless: bool,
     pub(crate) chroma: &'static str,
@@ -148,6 +149,7 @@ impl Encoder {
         Self {
             session: None,
             format,
+            preserve_capture: false,
             quality: 50,
             lossless: false,
             chroma: "420",

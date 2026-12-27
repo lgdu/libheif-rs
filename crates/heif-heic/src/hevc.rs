@@ -210,6 +210,35 @@ fn nal_type(nal: &[u8]) -> Result<u8> {
     Ok(kind)
 }
 
+/// Inspect all SPS units in a length-prefixed sequence packet (including
+/// any submitted configuration). Non-sync packets may contain no SPS.
+#[doc(hidden)]
+pub fn sequence_coded_pixels(
+    entry: &heif_core::HevcEntry<'_>,
+    mut packet: &[u8],
+    (width, height): (u32, u32),
+) -> Result<u64> {
+    if !matches!(entry.nal_length_size, 1 | 2 | 4) || entry.hevc_config.len() < 23 {
+        return Err(Invalid("HEVC sequence configuration"));
+    }
+    let format = pixel_format(entry.hevc_config)?;
+    let mut area = 0;
+    let mut count = 0;
+    while !packet.is_empty() {
+        count += 1;
+        if count > MAX_NALS {
+            return Err(Limit);
+        }
+        let n = length(&mut packet, entry.nal_length_size)?;
+        let unit = take(&mut packet, n)?;
+        if nal_type(unit)? == 33 {
+            let (_, size) = checked_profile(&unit[2..], width, height, format)?;
+            area = area.max(size);
+        }
+    }
+    Ok(area)
+}
+
 /// Largest coded SPS area before conformance cropping, including in-band parameter sets.
 #[doc(hidden)]
 pub fn coded_pixels(item: &PrimaryItem<'_>) -> Result<u64> {

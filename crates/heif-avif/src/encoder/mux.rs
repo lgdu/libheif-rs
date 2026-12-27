@@ -65,7 +65,7 @@ fn profile_flags(format: Format) -> Result<(u8, u8), EncodeError> {
 /// Single operating point with in-band sequence header, no timing model or
 /// initial display delay. A normal sequence has a different level bit offset
 /// from a reduced still picture header.
-pub(super) fn sequence_config(bytes: &[u8], format: Format) -> Result<Vec<u8>, EncodeError> {
+pub fn sequence_config(bytes: &[u8], format: Format) -> Result<Vec<u8>, EncodeError> {
     use EncodeError::Packet;
     let (profile, mut flags) = profile_flags(format)?;
     let [a, b, c, d, ..] = *sequence_header(bytes).ok_or(Packet)? else {

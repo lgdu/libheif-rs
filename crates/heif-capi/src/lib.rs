@@ -13,6 +13,7 @@
 mod annotations;
 mod auxiliary;
 mod brands;
+mod capture;
 mod container;
 mod context;
 mod decode;

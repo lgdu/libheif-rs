@@ -57,6 +57,7 @@ impl Image {
         })?;
         result.width = w;
         result.height = h;
+        result.copy_capture(self, w == self.width && h == self.height);
         Ok(result)
     }
 }

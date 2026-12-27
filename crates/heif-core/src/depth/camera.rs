@@ -208,6 +208,9 @@ impl CameraProjection {
     pub fn unproject(&self, pixel: (f64, f64), z: f64) -> Result<[f64; 3]> {
         positive(z)?;
         let k = self.intrinsic;
+        if k[0] == 0. || k[4] == 0. {
+            return Err(Error::Invalid("singular camera intrinsics"));
+        }
         let (u, v) = self.to_original(pixel);
         let y = (v - k[5]) / k[4];
         let x = (u - k[2] - k[1] * y) / k[0];

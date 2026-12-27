@@ -119,6 +119,13 @@ impl RegionItem {
     }
 }
 
+struct PropertyAddition<'a> {
+    id: u32,
+    kind: [u8; 4],
+    payload: &'a [u8],
+    essential: bool,
+}
+
 struct Addition {
     id: u16,
     data: Vec<u8>,
@@ -142,6 +149,7 @@ pub struct RegionWriter<'a> {
     imported: BTreeMap<u16, Imported>,
     metadata_headers: BTreeMap<u16, Vec<u8>>,
     updates: BTreeMap<u32, Properties>,
+    cameras: BTreeMap<u32, Properties>,
     remaining: usize,
 }
 
@@ -188,6 +196,7 @@ impl<'a> RegionWriter<'a> {
             imported: BTreeMap::new(),
             metadata_headers: BTreeMap::new(),
             updates: BTreeMap::new(),
+            cameras: BTreeMap::new(),
             remaining,
         })
     }
@@ -206,6 +215,27 @@ impl<'a> RegionWriter<'a> {
             .ok_or(Error::Limit)?;
         self.additions.push(entry);
         Ok(id)
+    }
+
+    /// Replace the item's camera parameters without changing the other
+    /// properties. An empty calibration clears both. The caller must use
+    /// the same pre-transform pixel coordinate system as the source.
+    pub fn set_camera_calibration(
+        &mut self,
+        id: u32,
+        calibration: &crate::CameraCalibration,
+    ) -> Result<()> {
+        self.index
+            .item(id)
+            .filter(|i| i.is_image)
+            .ok_or(Error::Missing("image"))?;
+        let size = |p: &Properties| p.iter().map(|(_, d)| d.len()).sum::<usize>();
+        let props = calibration.properties().to_vec();
+        self.remaining = (self.remaining + self.cameras.get(&id).map_or(0, size))
+            .checked_sub(size(&props))
+            .ok_or(Error::Limit)?;
+        self.cameras.insert(id, props);
+        Ok(())
     }
 
     /// Replace the TAI, GIMI and projection properties together. Shared
@@ -456,7 +486,7 @@ impl<'a> RegionWriter<'a> {
         })
     }
 
-    fn properties(&self, w: &mut Writer) -> Result<()> {
+    fn properties(&self, w: &mut Writer, extra: Option<PropertyAddition<'_>>) -> Result<()> {
         let iprp = required(self.index.meta, b"iprp")?;
         let ip = w.start(b"iprp");
         for b in children(iprp) {
@@ -481,6 +511,9 @@ impl<'a> RegionWriter<'a> {
                 }
                 let idx = value & (flag - 1);
                 let prop = a.props[idx - 1].ok_or(Error::Invalid("property"))?;
+                if self.cameras.contains_key(&id) && crate::capture::camera_property(prop) {
+                    continue;
+                }
                 if self.updates.contains_key(&id)
                     && (if self.replacements.contains_key(&(id as u16)) {
                         &prop.kind == b"elng"
@@ -504,7 +537,11 @@ impl<'a> RegionWriter<'a> {
             if i >= MAX_PROPERTIES {
                 return Err(Error::Limit);
             }
-            if (managed(b) || &b.kind == b"elng") && !retained.contains(&(i + 1)) {
+            if (managed(b)
+                || &b.kind == b"elng"
+                || (!self.cameras.is_empty() && crate::capture::camera_property(b)))
+                && !retained.contains(&(i + 1))
+            {
                 continue;
             }
             n += 1;
@@ -516,7 +553,7 @@ impl<'a> RegionWriter<'a> {
                 *value = (*value & 128) | mapping[(*value & 127) as usize];
             }
         }
-        for (&id, props) in &self.updates {
+        for (&id, props) in self.updates.iter().chain(&self.cameras) {
             for (kind, bytes) in props {
                 n += 1;
                 if n > MAX_PROPERTIES {
@@ -525,6 +562,15 @@ impl<'a> RegionWriter<'a> {
                 w.leaf(kind, bytes);
                 links.entry(id).or_default().push(n as u8);
             }
+        }
+        if let Some(prop) = extra {
+            n += 1;
+            if n > MAX_PROPERTIES {
+                return Err(Error::Limit);
+            }
+            w.leaf(&prop.kind, prop.payload);
+            let index = n as u8 | if prop.essential { 128 } else { 0 };
+            links.entry(prop.id).or_default().push(index);
         }
         for a in &self.additions {
             if let Some((width, height, bits)) = a.mask {
@@ -563,6 +609,31 @@ impl<'a> RegionWriter<'a> {
         self.write_with_track_metadata(&[])
     }
 
+    /// Append one raw property to an existing item, preserving all earlier
+    /// associations. The payload includes the user type for UUID properties.
+    #[doc(hidden)]
+    pub fn write_with_property(
+        &self,
+        id: u32,
+        kind: [u8; 4],
+        payload: &[u8],
+        essential: bool,
+    ) -> Result<Vec<u8>> {
+        if self.index.item(id).is_none() {
+            return Err(Error::Missing("item"));
+        }
+        if payload.len() > self.remaining {
+            return Err(Error::Limit);
+        }
+        let prop = PropertyAddition {
+            id,
+            kind,
+            payload,
+            essential,
+        };
+        self.write_edits(&[], None, None, Some(prop))
+    }
+
     /// Append one item reference without changing the existing IDs or packets.
     #[doc(hidden)]
     pub fn write_with_reference(
@@ -583,7 +654,7 @@ impl<'a> RegionWriter<'a> {
         {
             return Err(Error::Limit);
         }
-        self.write_edits(&[], Some((kind, from, targets)), None)
+        self.write_edits(&[], Some((kind, from, targets)), None, None)
     }
 
     /// Replace a terminated infe name while retaining the type-specific suffix.
@@ -595,7 +666,7 @@ impl<'a> RegionWriter<'a> {
         if name.len() > self.remaining {
             return Err(Error::Limit);
         }
-        self.write_edits(&[], None, Some((id, name)))
+        self.write_edits(&[], None, Some((id, name)), None)
     }
 
     /// Also replace complete track annotations by real track ID. Repack all
@@ -604,7 +675,7 @@ impl<'a> RegionWriter<'a> {
         &self,
         edits: &[(u32, &crate::TrackMetadata)],
     ) -> Result<Vec<u8>> {
-        self.write_edits(edits, None, None)
+        self.write_edits(edits, None, None, None)
     }
 
     fn write_edits(
@@ -612,6 +683,7 @@ impl<'a> RegionWriter<'a> {
         edits: &[(u32, &crate::TrackMetadata)],
         reference: Option<([u8; 4], u32, &[u32])>,
         rename: Option<(u32, &[u8])>,
+        extra: Option<PropertyAddition<'_>>,
     ) -> Result<Vec<u8>> {
         let index = &self.index;
         let mut w = Writer(Vec::new());
@@ -683,7 +755,7 @@ impl<'a> RegionWriter<'a> {
             w.end(pos);
         }
         w.end(ii);
-        self.properties(&mut w)?;
+        self.properties(&mut w, extra)?;
         let ir = w.start(b"iref");
         let mut old = Reader(unique(index.meta, b"iref")?.unwrap_or(&[0; 4]));
         let (v, _) = old.full(1, 0)?;

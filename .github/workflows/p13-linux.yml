@@ -51,7 +51,7 @@ jobs:
         run: bash benchmarks/c-api/native.sh reference
       - name: Check ABI, C, C++, Go and Node-API clients
         run: bash benchmarks/c-api/native.sh clients
-      - name: Check the uncompressed codec and original AV1 plugins
+      - name: Check uncompressed support, plugin drain and capture metadata
         run: bash benchmarks/c-api/native.sh optional
       - name: Check fragmented sequences, audio and long sample cursors
         run: |
@@ -95,6 +95,7 @@ jobs:
             target/c-api/c-*.csv
             target/c-api/capi.txt
             target/c-api/p141-tests.txt
+            target/c-api/p141b-*.csv
             target/c-api/p13-*.csv
             target/c-api/p134-*.csv
             target/c-api/p135-*.csv

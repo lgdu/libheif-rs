@@ -261,7 +261,7 @@ extern "C" fn heif_track_options_enable_sample_tai_timestamps(
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(super) struct SequenceOptions {
+pub(crate) struct SequenceOptions {
     pub version: u8,
     pub profile: *const crate::options::Profile,
     pub conversion: crate::options::Color,

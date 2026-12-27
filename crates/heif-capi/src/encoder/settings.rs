@@ -4,12 +4,26 @@ use super::*;
 use heif_core::parameters as parse;
 use parameters::{BOOLEAN, INTEGER, STRING};
 
+// Container-only C extension. Keep the original codec parameter lists and
+// ABI unchanged and never forward this switch to a third-party plugin.
+const CAPTURE: &str = "libheif-rs:preserve-capture";
+
 impl Encoder {
+    fn capture_option(&self, name: &str) -> bool {
+        name == CAPTURE && matches!(self.format, HEVC | AV1 | 8)
+    }
+
     fn kind(&self, name: &str) -> Result<i32, Error> {
+        if self.capture_option(name) {
+            return Ok(BOOLEAN);
+        }
         Ok(self.parameter(name).ok_or(UNKNOWN)?.kind)
     }
 
     fn set_integer(&mut self, name: &str, value: i32) -> Result<(), Error> {
+        if self.capture_option(name) {
+            return Err(UNKNOWN);
+        }
         if let Some(s) = &self.session {
             return s.set_number(name, value, false);
         }
@@ -42,6 +56,10 @@ impl Encoder {
     }
 
     fn set_boolean(&mut self, name: &str, n: i32) -> Result<(), Error> {
+        if self.capture_option(name) {
+            self.preserve_capture = n != 0;
+            return Ok(());
+        }
         if let Some(s) = &self.session {
             return s.set_number(name, n, true);
         }
@@ -75,6 +93,9 @@ impl Encoder {
     }
 
     fn set_string(&mut self, name: &str, value: &str) -> Result<(), Error> {
+        if self.capture_option(name) {
+            return Err(UNKNOWN);
+        }
         if let Some(s) = &self.session {
             return s.set_string(name, value);
         }
@@ -108,6 +129,11 @@ impl Encoder {
     }
 
     fn get_number(&self, name: &str, kind: i32) -> Result<i32, Error> {
+        if self.capture_option(name) {
+            return (kind == BOOLEAN)
+                .then_some(i32::from(self.preserve_capture))
+                .ok_or(UNKNOWN);
+        }
         if let Some(s) = &self.session {
             return s.get_number(name, kind == BOOLEAN);
         }
@@ -260,6 +286,9 @@ unsafe extern "C" fn heif_encoder_set_parameter(
         let e = e.ok_or(NULL)?;
         // SAFETY: both inputs are terminated for this call or null.
         let (name, value) = unsafe { (text(name)?, text(value)?) };
+        if e.capture_option(name) && !matches!(value, "true" | "1" | "false" | "0") {
+            return Err(INVALID);
+        }
         match e.kind(name) {
             Ok(INTEGER) => e.set_integer(name, parse::integer(value).ok_or(INVALID)?),
             Ok(BOOLEAN) => e.set_boolean(name, i32::from(parse::boolean(value))),
@@ -301,6 +330,9 @@ unsafe extern "C" fn heif_encoder_get_parameter_string(
         unsafe {
             let e = e.ok_or(NULL)?;
             let name = text(name)?;
+            if e.capture_option(name) {
+                return Err(UNKNOWN);
+            }
             if let Some(s) = &e.session {
                 return s.get_string(name, out, size);
             }

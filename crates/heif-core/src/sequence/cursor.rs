@@ -48,6 +48,30 @@ impl<'a> Iterator for SequenceSamples<'a> {
 impl ExactSizeIterator for SequenceSamples<'_> {}
 impl std::iter::FusedIterator for SequenceSamples<'_> {}
 
+/// Read only chunk boundaries from an already validated sample table.
+/// No second sample vector is needed to attach codec configuration.
+pub(super) fn flat_starts(
+    file: &[u8],
+    table: &[u8],
+    descriptions: usize,
+    out: &mut Vec<usize>,
+) -> Result<usize> {
+    let mut f = Flat::new(file, table, descriptions)?;
+    out.try_reserve_exact(f.chunks).map_err(|_| Error::Limit)?;
+    while f.remaining != 0 {
+        f.begin_chunk(None)?;
+        out.push(f.count - f.remaining);
+        f.remaining = f
+            .remaining
+            .checked_sub(f.in_chunk)
+            .ok_or(Error::Invalid("sample count"))?;
+    }
+    if f.chunk != f.chunks || !f.runs.0.is_empty() {
+        return Err(Error::Invalid("sample count"));
+    }
+    Ok(f.count)
+}
+
 impl<'a> SequenceMovie<'a> {
     /// Validate the whole track before returning its first packet. This
     /// preserves the errors and physical order of [Self::samples] without

@@ -390,6 +390,27 @@ impl<'a> SequenceMovie<'a> {
             .filter(move |t| t.targets(kind).any(|id| id == target))
             .map(|t| t.id)
     }
+    /// First physical sample of each chunk, numbered from zero. Each
+    /// fragmented run is one chunk. This only reads the container mapping,
+    /// use [Self::samples] or [Self::sample_iter] to validate packet data.
+    pub fn sample_chunk_starts(&self, id: u32) -> Result<Vec<usize>> {
+        let t = self.track(id).ok_or(Error::Missing("track ID"))?;
+        t.local()?;
+        let mut out = Vec::new();
+        let mut position = if t.runs.is_empty() || t.prefix_media.is_some() {
+            super::cursor::flat_starts(self.file, t.table, t.entries.len(), &mut out)?
+        } else {
+            0
+        };
+        out.try_reserve_exact(t.runs.len())
+            .map_err(|_| Error::Limit)?;
+        for run in t.runs.iter() {
+            out.push(position);
+            position += run.count;
+        }
+        Ok(out)
+    }
+
     /// Read a track's physical samples. Payloads borrow the input. Media
     /// timestamps do not include edits, gaps or additional playback passes.
     pub fn samples(&self, id: u32) -> Result<Vec<SequenceSample<'a>>> {

@@ -79,6 +79,7 @@ impl TryFrom<Plane> for Channel {
 }
 
 pub(super) struct Image {
+    pub(crate) camera: Option<crate::capture::Camera>,
     pub(crate) components: components::Store,
     pub(crate) extra: crate::sequence::ImageExtra,
     pub(super) warnings: Vec<super::warnings::Warning>,
@@ -125,6 +126,7 @@ impl Image {
             return Err(Failure::Decode);
         }
         Ok(Self {
+            camera: None,
             components: Default::default(),
             extra: Default::default(),
             warnings: Vec::new(),
@@ -264,7 +266,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
                 }],
             })?
         } else if h.info.unci {
-            unci::decode(h, colorspace, chroma, None)?
+            unci::decode(h, colorspace, chroma, None, o.ignore_transformations)?
         } else {
             let decoded = decode_image(&data, h, colorspace, chroma, &o)
                 .map_err(|e| h.limits().snapshot().decode_failure(e, &h.info, &data))?;
@@ -273,6 +275,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         img._reservation = Some(reservation.into_image());
         img.warnings = super::warnings::collect(h, &o)?;
         img.set_profiles(h)?;
+        crate::capture::attach(h, &mut img, o.ignore_transformations)?;
         crate::annotations::attach(h, &mut img);
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.

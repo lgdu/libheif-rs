@@ -3,7 +3,7 @@ use super::*;
 use crate::decode::output::{Native, render};
 use crate::encoder::Descriptor;
 use heif_pixels::PlanarImage;
-use std::rc::Rc;
+pub(crate) mod sequence;
 type Number = Option<unsafe extern "C" fn(Void, i32) -> Error>;
 type Callback = Option<unsafe extern "C" fn()>;
 type SetNumber = Option<unsafe extern "C" fn(Void, *const c_char, i32) -> Error>;
@@ -49,6 +49,26 @@ struct V4 {
     size: Callback,
     min: u32,
 }
+#[repr(C)]
+struct Complete {
+    prefix: V4,
+    start: Option<
+        unsafe extern "C" fn(
+            Void,
+            *const Image,
+            i32,
+            u32,
+            u32,
+            *const crate::sequence::SequenceOptions,
+        ) -> Error,
+    >,
+    frame: Option<unsafe extern "C" fn(Void, *const Image, usize) -> Error>,
+    end: Option<unsafe extern "C" fn(Void) -> Error>,
+    packet2: Option<
+        unsafe extern "C" fn(Void, *mut *mut u8, *mut i32, *mut usize, *mut i32, *mut i32) -> Error,
+    >,
+    keys: i32,
+}
 pub(super) unsafe fn configure(r: &mut Registration, v: i32, dynamic: bool) -> Result<Hook, Error> {
     // SAFETY: version 1 is the common table prefix. min is version 4 only.
     unsafe {
@@ -75,19 +95,30 @@ pub(crate) fn encoders() -> Vec<Arc<Registration>> {
         .filter(|r| r.encoder.is_some())
         .collect()
 }
+struct Instance {
+    data: Void,
+    active: bool,
+}
+// SAFETY: the C plugin context can move between calls. Like the C track API,
+// this wrapper serializes access and never shares mutable state with another
+// callback. The owning registration keeps the module loaded through free().
+unsafe impl Send for Instance {}
 pub(crate) struct Session {
     module: Arc<Registration>,
-    state: Void,
+    state: Mutex<Instance>,
     free: unsafe extern "C" fn(Void),
 }
 impl Drop for Session {
     fn drop(&mut self) {
         // SAFETY: one successful plugin allocation owned by this session.
-        unsafe { (self.free)(self.state) }
+        unsafe { (self.free)(self.state.get_mut().unwrap_or_else(|p| p.into_inner()).data) }
     }
 }
 impl Session {
-    pub(crate) fn new(d: &Descriptor) -> Result<Rc<Self>, Error> {
+    fn state(&self) -> MutexGuard<'_, Instance> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub(crate) fn new(d: &Descriptor) -> Result<Arc<Self>, Error> {
         let module = encoders()
             .into_iter()
             .find(|r| r.encoder.as_ref().is_some_and(|e| ptr::eq(e, d)))
@@ -98,9 +129,12 @@ impl Session {
             let free = t.free.ok_or(UNSUPPORTED)?;
             let mut state = ptr::null_mut();
             check(t.new.ok_or(UNSUPPORTED)?(&mut state))?;
-            Ok(Rc::new(Self {
+            Ok(Arc::new(Self {
                 module,
-                state,
+                state: Mutex::new(Instance {
+                    data: state,
+                    active: false,
+                }),
                 free,
             }))
         }
@@ -121,7 +155,7 @@ impl Session {
         // SAFETY: borrowed descriptors remain plugin-owned.
         self.table()
             .list
-            .map_or(ptr::null(), |cb| unsafe { cb(self.state) })
+            .map_or(ptr::null(), |cb| unsafe { cb(self.state().data) })
     }
     pub(crate) fn set(&self, name: &str, n: i32) -> Result<(), Error> {
         let t = self.table();
@@ -132,7 +166,7 @@ impl Session {
             _ => None,
         };
         // SAFETY: this is the opaque state associated with the callback.
-        unsafe { check(f.ok_or(UNSUPPORTED)?(self.state, n)) }
+        unsafe { check(f.ok_or(UNSUPPORTED)?(self.state().data, n)) }
     }
     pub(crate) fn set_number(&self, name: &str, value: i32, boolean: bool) -> Result<(), Error> {
         let t = self.table();
@@ -143,7 +177,13 @@ impl Session {
         };
         let name = CString::new(name).map_err(|_| BAD)?;
         // SAFETY: the session pins both callback and state. The plugin borrows the name.
-        unsafe { check(cb.ok_or(UNSUPPORTED)?(self.state, name.as_ptr(), value)) }
+        unsafe {
+            check(cb.ok_or(UNSUPPORTED)?(
+                self.state().data,
+                name.as_ptr(),
+                value,
+            ))
+        }
     }
     pub(crate) fn get_number(&self, name: &str, boolean: bool) -> Result<i32, Error> {
         let t = self.table();
@@ -157,7 +197,7 @@ impl Session {
         // SAFETY: the session pins callback and state. The value slot is writable.
         unsafe {
             check(cb.ok_or(UNSUPPORTED)?(
-                self.state,
+                self.state().data,
                 name.as_ptr(),
                 &mut value,
             ))?;
@@ -170,7 +210,7 @@ impl Session {
         // SAFETY: the session pins callback and state. Both C strings live through this call.
         unsafe {
             check(self.table().set_string.ok_or(UNSUPPORTED)?(
-                self.state,
+                self.state().data,
                 name.as_ptr(),
                 value.as_ptr(),
             ))
@@ -189,7 +229,7 @@ impl Session {
         // SAFETY: the caller guarantees size writable bytes. The session pins the plugin.
         unsafe {
             check(self.table().get_string.ok_or(UNSUPPORTED)?(
-                self.state,
+                self.state().data,
                 name.as_ptr(),
                 out,
                 size,
@@ -204,7 +244,7 @@ impl Session {
         unsafe {
             if t.version >= 2 {
                 let cb = (*self.module.raw.cast::<V2>()).query2.ok_or(UNSUPPORTED)?;
-                cb(self.state, &mut space, &mut chroma)
+                cb(self.state().data, &mut space, &mut chroma)
             } else {
                 t.query.ok_or(UNSUPPORTED)?(&mut space, &mut chroma)
             }
@@ -230,6 +270,15 @@ impl Session {
         if alpha && self.query(2, 0)? != (2, 0) {
             return Err(Failure::Conversion.into());
         }
+        let img = Self::prepare_image(plane, alpha, source, explicit_profile)?;
+        self.encode_packet(&img, if alpha { 2 } else { 1 })
+    }
+    pub(crate) fn prepare_image(
+        plane: PlanarImage,
+        alpha: bool,
+        source: &Image,
+        explicit_profile: bool,
+    ) -> Result<Image, Error> {
         let native = Native::new(plane);
         // Use the same endian handling and plane geometry as decoded C images.
         // SAFETY: null options select defaults and borrow no user pointers.
@@ -248,23 +297,28 @@ impl Session {
             img.profiles.display = source.profiles.display;
             img.premultiplied = source.premultiplied;
         }
-        self.encode_packet(&img, if alpha { 2 } else { 1 })
+        img.extra.duration = source.extra.duration;
+        Ok(img)
     }
     fn encode_packet(&self, img: &Image, class: i32) -> Result<Vec<u8>, Error> {
         let t = self.table();
         if !matches!(t.format, 1 | 4) {
             return Err(UNSUPPORTED);
         }
+        let state = self.state();
+        if state.active {
+            return Err(BAD);
+        }
         let mut parts = vec![];
         let mut total = 0;
         // SAFETY: input image is lent for encode_image only. Copy each
         // temporary data buffer before asking the plugin for the next one.
         unsafe {
-            check(t.encode.ok_or(UNSUPPORTED)?(self.state, img, class))?;
+            check(t.encode.ok_or(UNSUPPORTED)?(state.data, img, class))?;
             let get = t.packet.ok_or(UNSUPPORTED)?;
             loop {
                 let (mut p, mut size, mut ty) = (ptr::null_mut(), 0, 0);
-                check(get(self.state, &mut p, &mut size, &mut ty))?;
+                check(get(state.data, &mut p, &mut size, &mut ty))?;
                 if p.is_null() {
                     break;
                 }
@@ -348,16 +402,6 @@ impl Session {
 ))]
 #[test]
 fn c_layout() {
-    // The still-image adapter consumes the prefix through minimum_required_libheif_version.
-    #[repr(C)]
-    struct Complete {
-        prefix: V4,
-        start: Callback,
-        frame: Callback,
-        end: Callback,
-        packet2: Callback,
-        keys: i32,
-    }
     crate::layout::fields!("heif_encoder_plugin",Complete,
         plugin_api_version=>prefix.v2.base.version,compression_format=>prefix.v2.base.format,id_name=>prefix.v2.base.id,
         priority=>prefix.v2.base.priority,supports_lossy_compression=>prefix.v2.base.lossy,supports_lossless_compression=>prefix.v2.base.lossless,

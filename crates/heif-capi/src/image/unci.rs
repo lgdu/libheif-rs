@@ -232,6 +232,7 @@ pub(crate) unsafe fn encode(
     img: &Image,
     o: &EncodingOptions,
     direct: Option<&Parameters>,
+    preserve_capture: bool,
 ) -> Result<Handle, Error> {
     c.limits.check_pixels(img.width, img.height)?;
     // Direct parameters take precedence, including over a nested value
@@ -249,6 +250,9 @@ pub(crate) unsafe fn encode(
         prefer_short_form: o.prefer_short != 0,
         unci_parameters: nested,
     };
+    if preserve_capture {
+        img.check_sensor_state()?;
+    }
     let template = convert(img)?;
     let sensors = img.sensor_properties(&template)?;
     let (file, encoder) = if let Some(p) = direct {
@@ -265,6 +269,11 @@ pub(crate) unsafe fn encode(
                 .map_err(Failure::from)?,
             None,
         )
+    };
+    let file = if preserve_capture {
+        crate::capture::unci(file, img)?
+    } else {
+        file
     };
     let handle = c.install_single(file)?;
     c.settings.notes().unci = encoder;
@@ -292,7 +301,7 @@ unsafe extern "C" fn heif_context_add_empty_unci_image(
             let params = p
                 .or_else(|| opts.unci_parameters.cast::<Parameters>().as_ref())
                 .ok_or(BAD)?;
-            *out = owned(encode(c.ok_or(NULL)?, img, &opts, Some(params))?)
+            *out = owned(encode(c.ok_or(NULL)?, img, &opts, Some(params), false)?)
         }
         Ok(())
     })
@@ -312,8 +321,9 @@ pub(crate) fn decode(
     space: i32,
     chroma: i32,
     xy: Option<(u32, u32)>,
+    ignore_transformations: bool,
 ) -> Result<Image, Error> {
-    let mut img = decode_pixels(h, space, chroma, xy)?;
+    let mut img = decode_pixels(h, space, chroma, xy, ignore_transformations)?;
     if h.info.coded {
         let props = ImageIndex::parse(h.bytes())
             .and_then(|i| i.associated_properties(h.info.id))
@@ -328,6 +338,7 @@ fn decode_pixels(
     space: i32,
     chroma: i32,
     xy: Option<(u32, u32)>,
+    ignore_transformations: bool,
 ) -> Result<Image, Error> {
     let raw = if !h.info.coded {
         let mut grid = unc::GridReader::parse(h.bytes()).map_err(Failure::from)?;
@@ -339,6 +350,12 @@ fn decode_pixels(
         let item = ImageIndex::parse(h.bytes())
             .and_then(|i| i.resolve(h.info.id))
             .map_err(Failure::from)?;
+        // Do not silently return the stored pixels when the caller
+        // requested a presentation transform we cannot yet perform.
+        if item.has_transform && !ignore_transformations {
+            return Err(UNSUPPORTED);
+        }
+        let item = item.coded_view();
         match xy {
             Some((x, y)) => item.decode_uncompressed_tile(x, y),
             None => item.decode_uncompressed(),
@@ -418,6 +435,7 @@ fn decode_pixels(
         colorspace: cs,
         chroma: ch,
         extra: Default::default(),
+        camera: None,
         components: Default::default(),
         profiles: Default::default(),
         _reservation: None,

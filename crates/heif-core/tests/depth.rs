@@ -322,3 +322,111 @@ fn nonlinear_disparity_matches_whole_lut_for_four_depths() {
         }
     }
 }
+
+#[test]
+fn retain_signed_cmin_and_both_fractional_bit_counts() {
+    // Same Q formats and edge values as the 1.23.7 C interoperability client.
+    for fields in [
+        &[0x0c00i32, -2048, -512, 6144][..],
+        &[0x1f1001, 0, 32768, -16384, -81920, -1073741824],
+        &[0x1f1f01, i32::MAX, i32::MIN, 1073741824, 1, -1],
+        &[0x1f0c00, 4096, 2048, 2048],
+    ] {
+        let bytes: Vec<_> = fields.iter().copied().flat_map(i32::to_be_bytes).collect();
+        let (k, shift, skew_shift) = CameraIntrinsics::from_cmin_with_shifts(&bytes).unwrap();
+        assert_eq!(k.to_cmin_with_shifts(shift, skew_shift).unwrap(), bytes);
+        assert_eq!(
+            CameraIntrinsics::from_cmin(&k.to_cmin().unwrap()).unwrap(),
+            k
+        );
+        for n in 0..bytes.len() {
+            assert!(CameraIntrinsics::from_cmin(&bytes[..n]).is_err());
+        }
+        let mut reserved = bytes;
+        reserved[3] |= 2;
+        assert!(CameraIntrinsics::from_cmin(&reserved).is_err());
+    }
+    let mut c = camera();
+    for bits in [(32, 0), (0, 32), (31, 1)] {
+        assert!(c.to_cmin_with_shifts(bits.0, bits.1).is_err());
+    }
+    c.focal_length_y = Some(0.25);
+    assert!(c.to_cmin_with_shifts(0, 1).is_err());
+    c.focal_length_x = f64::MIN_POSITIVE;
+    assert!(c.to_cmin().is_err());
+}
+
+#[test]
+fn singular_camera_metadata_roundtrips_but_cannot_back_project() {
+    for c in [
+        CameraIntrinsics {
+            focal_length_x: 0.,
+            ..camera()
+        },
+        CameraIntrinsics {
+            focal_length_y: Some(0.),
+            ..camera()
+        },
+    ] {
+        assert_eq!(
+            CameraIntrinsics::from_cmin(&c.to_cmin().unwrap()).unwrap(),
+            c
+        );
+        assert!(c.range((128, 64), (1., 2.), 3.).is_err());
+        let p = c.projection((128, 64), &[]).unwrap();
+        assert!(p.unproject((1., 2.), 3.).is_err());
+        assert!(p.range((1., 2.), 3.).is_err());
+    }
+    let signed = CameraIntrinsics {
+        focal_length_x: -0.75,
+        ..camera()
+    };
+    assert_eq!(signed.range((128, 64), (-8., 32.), 4.), Ok(5.));
+}
+
+#[test]
+fn libheif_intrinsics_after_fractional_aperture_rotation_and_mirror() {
+    use heif_core::{GridTransform::*, ImageIndex, SingleImage, mux_calibrated_image};
+    let image = SingleImage::Avif {
+        config: [0x81, 0, 12, 0],
+        packet: b"camera",
+    }
+    .mux(128, 64)
+    .unwrap();
+    assert_eq!(
+        ImageIndex::parse(&image)
+            .unwrap()
+            .libheif_camera_intrinsics(1),
+        Ok(None)
+    );
+    let camera = CameraIntrinsics {
+        focal_length_x: 0.,
+        focal_length_y: Some(-1.25),
+        principal_point_x: 0.5,
+        principal_point_y: -0.25,
+        skew: -0.5,
+    };
+    let mut aperture = [0; 32];
+    for (part, v) in aperture
+        .chunks_exact_mut(4)
+        .zip([117u32, 2, 87, 2, 33333, 99999, 3, 4])
+    {
+        part.copy_from_slice(&v.to_be_bytes());
+    }
+    // Values exposed by libheif 1.23.7, including Fraction's reduction
+    // of 33333/99999 to 16666/49999 and the rounded 59×44 display size.
+    for (mirror, expected) in [
+        (1, [0., -80., -20.4166733334667, -17., 0.5]),
+        (0, [0., 80., 63.4166733334667, 75., -0.5]),
+    ] {
+        let ops = [CleanAperture(aperture), Rotate(1), Mirror(mirror)];
+        let out = mux_calibrated_image(&image, &camera, None, &ops).unwrap();
+        let index = ImageIndex::parse(&out).unwrap();
+        let id = index.primary_id();
+        assert_eq!(index.camera_intrinsics(id), Ok(Some(camera)));
+        let observed = index.libheif_camera_intrinsics(id).unwrap().unwrap();
+        for (x, y) in observed.into_iter().zip(expected) {
+            assert!((x - y).abs() <= 1e-12, "{observed:?} versus {expected:?}");
+        }
+    }
+}

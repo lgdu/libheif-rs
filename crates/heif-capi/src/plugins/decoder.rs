@@ -3,6 +3,7 @@ use super::*;
 use crate::limits::Limits;
 use heif_core::{HevcEntry, ImageIndex};
 use std::sync::LazyLock;
+pub(crate) mod stream;
 #[repr(C)]
 struct V1 {
     version: i32,
@@ -160,6 +161,7 @@ unsafe extern "C" fn heif_get_decoder_descriptors(
     // SAFETY: caller grants cap slots. Descriptors stay valid until deinit or unload.
     unsafe { list(out, cap.max(0) as usize, &pointers) as i32 }
 }
+#[derive(Clone)]
 pub(crate) struct Selected {
     module: Arc<Registration>,
     format: i32,
@@ -168,12 +170,17 @@ pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selec
     if !h.info.coded || h.info.unci {
         return None;
     }
+    let format = if h.info.decoder() == "dav1d" { 4 } else { 1 };
+    // SAFETY: options are null or valid through their declared version.
+    unsafe { select_format(format, options) }
+}
+
+pub(crate) unsafe fn select_format(format: i32, options: *const Options) -> Option<Selected> {
     let regs = snapshot();
     if regs.is_empty() {
         return None;
     }
-    let format = if h.info.decoder() == "dav1d" { 4 } else { 1 };
-    // SAFETY: only read the decoder_id slot in a compatible version.
+    // SAFETY: version 4 introduced decoder_id. Copy it before any callback.
     let requested = unsafe {
         if !options.is_null() && (*options).version >= 4 {
             text((*options).decoder_id)
@@ -187,9 +194,11 @@ pub(crate) unsafe fn select(h: &Handle, options: *const Options) -> Option<Selec
             let d = m.decoder.as_ref()?;
             let score = d.priority(format);
             if cfg!(feature = "bundled-plugins")
-                && d.id
-                    .as_ref()
-                    .is_some_and(|id| id.as_bytes() == h.info.decoder().as_bytes())
+                && d.id.as_ref().is_some_and(|id| {
+                    BUILTIN
+                        .iter()
+                        .any(|b| b.priority(format) > 0 && b.id.as_ref() == Some(id))
+                })
             {
                 // Same ID as the integrated codec. Keep selection consistent
                 // with enumeration for alpha, crops, rotations and layers.
@@ -249,20 +258,15 @@ impl Selected {
         } else {
             None
         };
-        if mask.is_none()
-            && !o.convert_hdr_to_8bit
-            && o.profile.is_none()
-            && [99, result.colorspace].contains(&space)
-            && [99, result.chroma].contains(&chroma)
-        {
-            // A matching request can bypass the renderer, but malformed
-            // planes must not become valid just because no conversion ran.
-            if matches!(result.colorspace, 0 | 2) {
-                borrow_rows(&result, false)?;
-            }
-            return Ok(result);
-        }
-        render(&result, mask.as_ref(), h, o, space, chroma)
+        render_frame(
+            result,
+            mask,
+            h.info.profile,
+            h.info.premultiplied,
+            o,
+            space,
+            chroma,
+        )
     }
     // Each auxiliary item has its own elementary stream. Never share decoder
     // state or flush output between the colour and alpha packets.
@@ -449,27 +453,38 @@ fn borrow_rows(img: &Image, mask: bool) -> Result<(Rows<'_>, heif_pixels::Format
     }
     Ok((rows, fmt))
 }
-fn render(
-    img: &Image,
-    mask: Option<&Image>,
-    h: &Handle,
+pub(crate) fn render_frame(
+    img: Image,
+    mask: Option<Image>,
+    profile: Option<heif_core::Nclx>,
+    prem: bool,
     options: &crate::options::Settings,
     space: i32,
     chroma: i32,
 ) -> Result<Image, Error> {
     use crate::{decode::output, image::background};
-    let (rows, fmt) = borrow_rows(img, false)?;
-    let alpha = mask.map(|m| borrow_rows(m, true)).transpose()?;
+    if mask.is_none()
+        && !options.convert_hdr_to_8bit
+        && options.profile.is_none()
+        && [99, img.colorspace].contains(&space)
+        && [99, img.chroma].contains(&chroma)
+    {
+        // A matching request can bypass the renderer, but malformed
+        // planes must not become valid just because no conversion ran.
+        if matches!(img.colorspace, 0 | 2) {
+            borrow_rows(&img, false)?;
+        }
+        return Ok(img);
+    }
+    let (rows, fmt) = borrow_rows(&img, false)?;
+    let alpha = mask.as_ref().map(|m| borrow_rows(m, true)).transpose()?;
     let mask = alpha.as_ref().map(|(rows, fmt)| {
         heif_pixels::PlaneView::new(rows, img.width, img.height, heif_pixels::ENCODE_COLOR, *fmt)
     });
-    let color = h
-        .info
-        .profile
+    let color = profile
         .or(img.profiles.nclx)
         .unwrap_or(heif_pixels::ENCODE_COLOR);
     let view = heif_pixels::PlaneView::new(&rows, img.width, img.height, color, fmt);
-    let prem = h.info.premultiplied;
     let out = if let Some(bg) = background::requested(options, space, chroma)? {
         background::render(view, mask, prem, chroma, bg, options)?
     } else {

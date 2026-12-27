@@ -15,10 +15,12 @@ use std::{
     ptr,
     sync::{Arc, Mutex, MutexGuard},
 };
+mod plugin;
 mod sample;
 mod write;
 pub(crate) use sample::ImageExtra;
-use sample::{Sample, SequenceOptions, TrackOptions};
+pub(crate) use sample::SequenceOptions;
+use sample::{Sample, TrackOptions};
 
 #[derive(Default)]
 pub(crate) struct Movie {
@@ -32,6 +34,11 @@ pub(crate) struct Movie {
     input: Option<Arc<[u8]>>,
 }
 #[derive(Default)]
+struct Cursor {
+    emitted: u32,
+    plugin: Option<Box<plugin::Playback>>,
+}
+#[derive(Default)]
 struct Entry {
     id: u32,
     handler: u32,
@@ -41,7 +48,7 @@ struct Entry {
     passes: Option<u32>,
     // Handles for the same track share one read position, including raw
     // samples. The per-handle decoder can resume from an absolute index.
-    cursor: Arc<Mutex<u32>>,
+    cursor: Arc<Mutex<Cursor>>,
     alpha: bool,
     auxiliary: Option<CString>,
     uri: Option<CString>,
@@ -55,6 +62,7 @@ struct Entry {
     // sequence to one encoder instance until the track is drained.
     encoder_id: Option<usize>,
     frames: Vec<write::Frame>,
+    external: Option<crate::plugins::Encoding>,
     packets: Vec<Sample>,
     ended: bool,
 }
@@ -184,6 +192,7 @@ struct Track {
     data: Option<Arc<[u8]>>,
     shared: Shared,
     slot: usize,
+    limits: crate::limits::Limits,
     cap: u32,
     clock: std::sync::OnceLock<Option<ClockInfo>>,
 }
@@ -195,6 +204,7 @@ impl Track {
             data,
             decoder: None,
             raw: None,
+            limits: Default::default(),
             cap: u32::MAX,
             clock: Default::default(),
         }
@@ -289,7 +299,8 @@ extern "C" fn heif_context_get_track(ctx: Option<&Context>, id: u32) -> *mut Tra
         m.input.get_or_insert_with(|| Arc::from(c.bytes()));
     }
     let mut track = Track::new(c.settings.clone(), i, m.input.clone());
-    let cap = c.limits.snapshot().max_sequence_frames;
+    track.limits = c.limits.snapshot();
+    let cap = track.limits.max_sequence_frames;
     if cap != 0 {
         track.cap = cap;
     }
@@ -372,7 +383,8 @@ extern "C" fn heif_track_get_image_resolution(
             if !matches!(e.handler, PICT | VIDE | AUXV) {
                 return Err(BAD);
             }
-            let empty = e.created && e.handler != AUXV && e.frames.is_empty();
+            let empty =
+                e.created && e.handler != AUXV && e.frames.is_empty() && e.external.is_none();
             put(w, if empty { 0 } else { e.w });
             put(h, if empty { 0 } else { e.h });
             Ok(())
@@ -477,7 +489,12 @@ extern "C" fn heif_track_get_next_raw_sequence_sample(
         let out = out.ok_or(NULL)?;
         *out = ptr::null_mut();
         let cursor = t.read(|e| e.cursor.clone());
-        let mut emitted = cursor.lock().unwrap_or_else(|e| e.into_inner());
+        // A plugin may re-enter via a second handle. Avoid waiting on a
+        // read that cannot complete until the callback returns.
+        let mut locked = cursor
+            .try_lock()
+            .map_err(|_| error(5, 0, c"Track is busy"))?;
+        let emitted = &mut locked.emitted;
         let open = |t: &Track| -> Result<_, Error> {
             let data = t.data.as_deref().ok_or(END)?;
             // SAFETY: the immutable, non-moving Arc allocation is retained
@@ -521,24 +538,45 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let t = t.ok_or(NULL)?;
         let out = out.ok_or(NULL)?;
         *out = ptr::null_mut();
-        let (id, av1, alpha) = t.read(|e| (e.id, e.entry == u32::from_be_bytes(*b"av01"), e.alpha));
-        // SAFETY: versioned options and any nested pointers are valid for this call.
-        let settings = unsafe {
-            crate::options::Settings::read(
-                opts,
-                if av1 { "dav1d" } else { "libde265" },
-                alpha,
-                false,
-            )?
+        let (id, entry, alpha, cursor) = t.read(|e| (e.id, e.entry, e.alpha, e.cursor.clone()));
+        let mut locked = cursor
+            .try_lock()
+            .map_err(|_| error(5, 0, c"Track is busy"))?;
+        let Cursor {
+            emitted,
+            plugin: playback,
+        } = &mut *locked;
+        if *emitted >= t.cap {
+            return Err(END);
+        }
+        if playback.is_none() {
+            // SAFETY: selection copies descriptor IDs only for supported option versions.
+            *playback = unsafe { plugin::Playback::select(t, id, entry, opts) }?.map(Box::new);
+        }
+        let decoder = if playback.is_some() {
+            ""
+        } else if entry == u32::from_be_bytes(*b"av01") {
+            "dav1d"
+        } else {
+            "libde265"
         };
+        // SAFETY: versioned options and any nested pointers are valid for this call.
+        let settings =
+            unsafe { crate::options::Settings::read(opts, decoder, alpha, playback.is_some())? };
         // SAFETY: v8 introduced this field. Read only the common prefix.
         let once = unsafe {
             !opts.is_null() && (*opts).version >= 8 && (*opts).ignore_sequence_editlist != 0
         };
-        let cursor = t.read(|e| e.cursor.clone());
-        let mut emitted = cursor.lock().unwrap_or_else(|e| e.into_inner());
-        if *emitted >= t.cap {
-            return Err(END);
+        if let Some(state) = playback.as_mut() {
+            let (image, mask, prem) = state.decode(t, *emitted, once, &settings)?;
+            *emitted += 1;
+            drop(locked);
+            let extra = image.extra.clone();
+            let mut image =
+                crate::plugins::render_frame(image, mask, None, prem, &settings, space, chroma)?;
+            image.extra = extra;
+            *out = owned(image);
+            return Ok(());
         }
         if t.decoder.is_none() {
             if !t.read(|e| matches!(e.handler, PICT | VIDE | AUXV)) {
@@ -560,11 +598,14 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let dec = t.decoder.as_mut().ok_or(END)?;
         let f = dec.seek_frame(index as u64).map_err(|_| Failure::Decode)?;
         *emitted += 1;
-        drop(emitted);
+        drop(locked);
+        // Like Track_Visual::decode_next_image, advance stts by the
+        // output slot. The returned picture ID selects auxiliary metadata,
+        // not the duration of an earlier/later decode slot for B frames.
         let duration = dec
             .track()
             .samples()
-            .get(f.sample_index)
+            .get(index)
             .map_or(f.duration, |s| s.decode_duration);
         let main = Native::new(f.image);
         let mask = f.alpha.map(Native::new);

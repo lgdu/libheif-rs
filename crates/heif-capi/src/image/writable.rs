@@ -40,6 +40,7 @@ unsafe extern "C" fn heif_image_create(
             _ => return Err(INVALID),
         };
         let image = Box::new(Image {
+            camera: None,
             components: Default::default(),
             extra: Default::default(),
             warnings: Vec::new(),
@@ -357,6 +358,9 @@ impl Image {
             c.fill(x, y, padding);
         }
         if !padding {
+            if (w, h) != (self.width, self.height) {
+                self.invalidate_capture();
+            }
             self.width = w;
             self.height = h;
         }

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::item::{
     Orientation,
-    grid::{GridProperties, region_crop},
+    grid::{GridProperties, camera_crop, region_crop},
     required, visit_associations,
 };
 
@@ -224,6 +224,43 @@ impl<'a> ImageIndex<'a> {
         };
         let p = self.region_properties(id)?;
         cam.projected(p.size, p.transform(p.size, false)?).map(Some)
+    }
+
+    /// Return [fx, fy, cx, cy, skew] in the five-parameter convention of
+    /// libheif 1.23.7. A quarter-turn swaps the dimensions for subsequent
+    /// operations but leaves the five values unchanged. For the full
+    /// displayed 3×3 matrix use [Self::camera_projection].
+    pub fn libheif_camera_intrinsics(&self, id: u32) -> Result<Option<[f64; 5]>> {
+        let Some(cam) = self.camera_intrinsics(id)? else {
+            return Ok(None);
+        };
+        let p = self.region_properties(id)?;
+        let (mut w, mut h) = p.size;
+        let [mut fx, mut skew, mut cx, _, mut fy, mut cy, ..] = cam.pixel_matrix(w, h)?;
+        for i in 0..=p.ops.orientation.len() {
+            if i == p.ops.crop_index {
+                if let Some(clap) = p.crop {
+                    let (left, top, cw, ch) = camera_crop(clap)?;
+                    (w, h) = (cw, ch);
+                    cx -= left;
+                    cy -= top;
+                }
+            }
+            match p.ops.orientation.get(i) {
+                Some(Orientation::Rotate(1 | 3)) => std::mem::swap(&mut w, &mut h),
+                Some(Orientation::Mirror(1)) => {
+                    fx = -fx;
+                    skew = -skew;
+                    cx = f64::from(w - 1) - cx;
+                }
+                Some(Orientation::Mirror(0)) => {
+                    fy = -fy;
+                    cy = f64::from(h - 1) - cy;
+                }
+                _ => {}
+            }
+        }
+        Ok(Some([fx, fy, cx, cy, skew]))
     }
 
     /// Scale to ispe, then apply clap, imir and irot in association order.

@@ -87,6 +87,9 @@ mod thumbnail;
 #[path = "../../native/unc_encode.rs"]
 mod unc_encode;
 #[cfg(feature = "encode")]
+#[doc(hidden)]
+pub use encoder::sequence_config as plugin_sequence_config;
+#[cfg(feature = "encode")]
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
     HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, SequenceEncoder,
@@ -168,7 +171,7 @@ pub use hdr::{
 mod backend;
 mod hevc;
 #[doc(hidden)]
-pub use hevc::coded_pixels;
+pub use hevc::{coded_pixels, sequence_coded_pixels};
 mod native;
 pub use backend::{
     available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,

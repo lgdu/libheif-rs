@@ -206,7 +206,17 @@ impl<'a> ImageCollection<'a> {
                     | b"imir"
                     | b"prfr"
                     | b"itai"
-            ) {
+                    | b"cmin"
+                    | b"cmex"
+                    | b"cmpd"
+                    | b"splz"
+                    | b"sbpm"
+                    | b"snuc"
+            ) && !crate::capture::camera_property(BoxView {
+                kind,
+                payload,
+                payload_offset: 0,
+            }) {
                 return Err(Invalid("still image property"));
             }
             if extras.len() >= MAX_PROPERTIES {

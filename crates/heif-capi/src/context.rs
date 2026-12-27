@@ -227,6 +227,20 @@ impl Context {
             })
     }
 
+    // A completed unci still has an owned file, but no packet collection.
+    // Incremental encoders snapshot their own tile table at write time and
+    // cannot accept edits on the temporary preview.
+    pub(super) fn authored_unci(&self) -> Option<u32> {
+        let doc = self.doc.as_ref()?;
+        (doc.writing
+            && doc.authored.is_none()
+            && doc.primary.unci
+            && doc.primary.coded
+            && self.pending.is_none()
+            && self.settings.notes().unci.is_none())
+        .then_some(doc.primary.id)
+    }
+
     pub(super) fn replace_still(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
         // Validate on a temporary document. Preserve the identity used by
         // handles, pending annotations and property edits on the same file.
@@ -240,7 +254,9 @@ impl Context {
         };
         checked.read(Input::Owned(bytes))?;
         let mut doc = checked.doc.ok_or(Failure::NoPrimary)?;
-        Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?.settings = self.settings.clone();
+        let next = Arc::get_mut(&mut doc).ok_or(Failure::Invalid)?;
+        next.settings = self.settings.clone();
+        next.writing = self.authored();
         self.doc = Some(doc);
         Ok(())
     }

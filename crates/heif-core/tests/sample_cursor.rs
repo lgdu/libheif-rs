@@ -29,6 +29,23 @@ fn validated_iterators_outlive_directory_and_exhaust_exactly() {
     for input in [&bytes, &fragmented] {
         let mut it = {
             let movie = SequenceMovie::parse(input).unwrap();
+            let id = movie.tracks()[0].id;
+            let chunks = movie.sample_chunk_starts(id).unwrap();
+            assert_eq!(chunks.first(), Some(&0));
+            assert!(chunks.windows(2).all(|p| p[0] < p[1]));
+            if std::ptr::eq(input, &fragmented) {
+                // A window is 1000 ticks, not 1000 variable-duration packets.
+                let mut expected = Vec::new();
+                let mut ticks = 0;
+                for i in 0..40_001 {
+                    if ticks >= expected.len() * 1000 {
+                        expected.push(i);
+                    }
+                    ticks += 1 + i % 3;
+                }
+                assert_eq!(chunks, expected);
+            }
+            assert!(movie.sample_chunk_starts(u32::MAX).is_err());
             movie.sample_iter(movie.tracks()[0].id).unwrap()
         };
         let mut pts = 0;

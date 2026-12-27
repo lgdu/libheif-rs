@@ -299,7 +299,9 @@ unsafe fn encode(
                 return Err(crate::UNSUPPORTED);
             }
             // SAFETY: any nested unci parameters remain readable during encoding.
-            let handle = unsafe { crate::image::unci::encode(ctx, image, &options, None)? };
+            let handle = unsafe {
+                crate::image::unci::encode(ctx, image, &options, None, encoder.preserve_capture)?
+            };
             if !out.is_null() {
                 // SAFETY: out is writable and receives a single owned handle.
                 unsafe { out.write(crate::ffi::owned(handle)) }
@@ -433,6 +435,10 @@ fn packets(
         };
     }
     let mut properties = display(image, options, profile);
+    if encoder.preserve_capture {
+        properties.extend(crate::capture::properties(image)?);
+        image.write_compressed_sensors(&mut properties, alpha.is_some())?;
+    }
     properties.extend_from_slice(&transforms);
     let encode = |plane, alpha| {
         if let Some(session) = &encoder.session {

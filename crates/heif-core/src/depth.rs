@@ -64,7 +64,9 @@ pub struct DepthCalibration {
 
 /// `cmin` in the original item coordinate system. Horizontal coordinates
 /// are relative to width, vertical coordinates to height. An absent fy
-/// denotes equal focal lengths in pixels and zero skew.
+/// denotes equal focal lengths in pixels and zero skew. The file stores
+/// signed parameters. Zero focal lengths can be preserved as metadata,
+/// but such a singular matrix cannot be used for back-projection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraIntrinsics {
     pub focal_length_x: f64,
@@ -77,10 +79,7 @@ pub struct CameraIntrinsics {
 impl CameraIntrinsics {
     fn check(&self) -> Result<()> {
         if !self.focal_length_x.is_finite()
-            || self.focal_length_x <= 0.
-            || self
-                .focal_length_y
-                .is_some_and(|f| !f.is_finite() || f <= 0.)
+            || self.focal_length_y.is_some_and(|f| !f.is_finite())
             || !self.principal_point_x.is_finite()
             || !self.principal_point_y.is_finite()
             || !self.skew.is_finite()
@@ -117,6 +116,9 @@ impl CameraIntrinsics {
     /// Convert an axial Z to the straight-line camera distance for a pixel.
     pub fn range(&self, size: (u32, u32), xy: (f64, f64), z: f64) -> Result<f64> {
         let k = self.pixel_matrix(size.0, size.1)?;
+        if k[0] == 0. || k[4] == 0. {
+            return Err(Error::Invalid("singular camera intrinsics"));
+        }
         let y = (xy.1 - k[5]) / k[4];
         let x = (xy.0 - k[2] - k[1] * y) / k[0];
         positive(z * x.hypot(y).hypot(1.))
@@ -124,67 +126,99 @@ impl CameraIntrinsics {
 
     /// Read the full box payload, excluding box length and FourCC.
     pub fn from_cmin(bytes: &[u8]) -> Result<Self> {
+        Ok(Self::from_cmin_with_shifts(bytes)?.0)
+    }
+
+    /// Read the matrix and both fractional bit counts. Retain the skew
+    /// shift even for an isotropic matrix where it has no numeric effect.
+    /// [Self::to_cmin_with_shifts] can then reproduce the original payload.
+    pub fn from_cmin_with_shifts(bytes: &[u8]) -> Result<(Self, u8, u8)> {
         let mut r = Reader(bytes);
         let flags = r.uint(4)?;
-        let full = flags & 1 != 0;
-        if flags & !(if full { 0x1f1f01 } else { 0x1f00 }) != 0 {
+        if flags & !0x1f1f01 != 0 {
             return Err(Error::Unsupported("cmin version or flags"));
         }
-        let mut fixed = |shift: usize| -> Result<f64> {
-            Ok(f64::from(r.uint(4)? as i32) / f64::from(1u32 << ((flags >> shift) & 31)))
+        let full = flags & 1 != 0;
+        let shift = ((flags >> 8) & 31) as u8;
+        let skew_shift = ((flags >> 16) & 31) as u8;
+        let mut fixed = |bits: u8| -> Result<f64> {
+            Ok(f64::from(r.uint(4)? as i32) / f64::from(1u32 << bits))
         };
         let v = Self {
-            focal_length_x: fixed(8)?,
-            principal_point_x: fixed(8)?,
-            principal_point_y: fixed(8)?,
-            focal_length_y: if full { Some(fixed(8)?) } else { None },
-            skew: if full { fixed(16)? } else { 0. },
+            focal_length_x: fixed(shift)?,
+            principal_point_x: fixed(shift)?,
+            principal_point_y: fixed(shift)?,
+            focal_length_y: if full { Some(fixed(shift)?) } else { None },
+            skew: if full { fixed(skew_shift)? } else { 0. },
         };
         r.end()?;
-        v.check()?;
-        Ok(v)
+        Ok((v, shift, skew_shift))
     }
 
     /// Encode signed fixed point, choosing the finest common denominator.
     pub fn to_cmin(&self) -> Result<Vec<u8>> {
         self.check()?;
-        let mut fields = vec![
+        let fields = [
             self.focal_length_x,
             self.principal_point_x,
             self.principal_point_y,
+            self.focal_length_y.unwrap_or_default(),
         ];
-        if let Some(fy) = self.focal_length_y {
-            fields.push(fy);
-        }
         let shift = |values: &[f64]| {
-            (0..=31u32)
+            (0..=31u8)
                 .rev()
-                .find(|&e| {
-                    values.iter().all(|&v| {
-                        (f64::from(i32::MIN)..=f64::from(i32::MAX))
-                            .contains(&(v * f64::from(1u32 << e)).round())
-                    })
-                })
+                .find(|&e| values.iter().all(|&v| fixed_camera_field(v, e).is_ok()))
                 .ok_or(Error::Limit)
         };
-        let a = shift(&fields)?;
-        let b = if self.focal_length_y.is_some() {
+        let skew_shift = if self.focal_length_y.is_some() {
             shift(&[self.skew])?
         } else {
             0
         };
-        let flags = (a << 8) | (b << 16) | u32::from(self.focal_length_y.is_some());
-        let mut data = flags.to_be_bytes().to_vec();
-        for (v, e) in fields
-            .into_iter()
-            .map(|v| (v, a))
-            .chain(self.focal_length_y.map(|_| (self.skew, b)))
-        {
-            data.extend_from_slice(&((v * f64::from(1u32 << e)).round() as i32).to_be_bytes());
+        self.to_cmin_with_shifts(shift(&fields)?, skew_shift)
+    }
+
+    /// Encode a v0 intrinsic matrix with caller-specified fractional bit
+    /// counts (0 to 31). Round to nearest and reject overflow or rounding
+    /// a nonzero focal length to zero.
+    pub fn to_cmin_with_shifts(&self, shift: u8, skew_shift: u8) -> Result<Vec<u8>> {
+        self.check()?;
+        if shift > 31 || skew_shift > 31 {
+            return Err(Error::Invalid("cmin fractional bits"));
         }
-        Self::from_cmin(&data)?;
+        let flags = (u32::from(shift) << 8)
+            | (u32::from(skew_shift) << 16)
+            | u32::from(self.focal_length_y.is_some());
+        let mut data = Vec::with_capacity(if self.focal_length_y.is_some() {
+            24
+        } else {
+            16
+        });
+        data.extend(flags.to_be_bytes());
+        let focal = |v| {
+            let n = fixed_camera_field(v, shift)?;
+            if v != 0. && n == 0 {
+                return Err(Error::Invalid("cmin focal length precision"));
+            }
+            Ok(n.to_be_bytes())
+        };
+        data.extend(focal(self.focal_length_x)?);
+        data.extend(fixed_camera_field(self.principal_point_x, shift)?.to_be_bytes());
+        data.extend(fixed_camera_field(self.principal_point_y, shift)?.to_be_bytes());
+        if let Some(fy) = self.focal_length_y {
+            data.extend(focal(fy)?);
+            data.extend(fixed_camera_field(self.skew, skew_shift)?.to_be_bytes());
+        }
         Ok(data)
     }
+}
+
+fn fixed_camera_field(value: f64, shift: u8) -> Result<i32> {
+    let n = (value * f64::from(1u32 << shift)).round();
+    if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) {
+        return Err(Error::Limit);
+    }
+    Ok(n as i32)
 }
 
 fn positive(x: f64) -> Result<f64> {

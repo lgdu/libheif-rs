@@ -17,6 +17,7 @@ struct Headers {
     height: u32,
     required_layers: u8,
     frame_layers: u8,
+    pictures: usize,
 }
 
 fn dimensions(payload: &[u8], point: u8, headers: &mut Headers) -> Result<()> {
@@ -113,7 +114,11 @@ fn scan(
             data.len()
         };
         let (payload, rest) = data.split_at_checked(n).ok_or(Error::Truncated)?;
-        match (header >> 3) & 15 {
+        let kind = (header >> 3) & 15;
+        if matches!(kind, 3 | 6) {
+            headers.pictures += 1;
+        }
+        match kind {
             1 => dimensions(payload, point, headers)?,
             // Frame header or complete frame. The extension byte, when
             // present, was already bounds checked above.
@@ -141,10 +146,19 @@ fn scan(
 /// No sequence header yields zero. For non-default operating points this
 /// describes the whole sequence, not necessarily the selected layer.
 pub fn coded_pixels(config_obus: &[u8], sample: &[u8]) -> Result<u64> {
+    Ok(coded_work(config_obus, sample)?.0)
+}
+
+/// Largest uncropped area and number of frame headers / complete frames in
+/// both regions of a single AV1 submission. Tile group OBUs add no pictures.
+pub fn coded_work(config_obus: &[u8], sample: &[u8]) -> Result<(u64, usize)> {
     let mut headers = Headers::default();
     scan(config_obus, true, 0, &mut headers)?;
     scan(sample, false, 0, &mut headers)?;
-    Ok(u64::from(headers.width) * u64::from(headers.height))
+    Ok((
+        u64::from(headers.width) * u64::from(headers.height),
+        headers.pictures,
+    ))
 }
 
 /// Form the packet for an AVIF still from configOBUs (without the four
@@ -237,6 +251,10 @@ mod tests {
         let b = reduced(64, 512);
         assert_eq!(coded_pixels(&a, &b), Ok(512 * 512));
         assert_eq!(coded_pixels(&[], &[]), Ok(0));
+        assert_eq!(
+            coded_work(&[0x1a, 0], &[0x22, 1, 0, 0x32, 1, 0]),
+            Ok((0, 2))
+        );
         assert!(matches!(
             still_packet(&[], &a, (64, 64), 0, 65536).unwrap(),
             Cow::Borrowed(_)

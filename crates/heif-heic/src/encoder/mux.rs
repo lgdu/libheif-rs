@@ -93,7 +93,8 @@ fn configuration(
         // Kvazaar declares Main for 8-bit monochrome. check_sps already
         // required chroma_format_idc == 0 and matching bit depth.
         Format::I400 => compatible(1) || compatible(4),
-        Format::I420 => compatible(1) || compatible(3),
+        // x265 also emits RExt Main Intra for all-intra 8-bit sequences.
+        Format::I420 => compatible(1) || compatible(3) || (compatible(4) && profile[6] & 0x20 != 0),
         Format::I420p10 => compatible(2) || compatible(4),
         _ => compatible(4),
     };
@@ -122,7 +123,7 @@ fn configuration(
 
 /// x265_encoder_headers with bAnnexB disabled. Keep the original escaped
 /// NALs in hvcC, but derive its profile fields from the unescaped SPS.
-pub(super) fn sequence_config(
+pub fn sequence_config(
     mut data: &[u8],
     size: (u32, u32),
     format: Format,

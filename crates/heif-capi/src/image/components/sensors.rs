@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::*;
+mod portable;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -12,12 +13,14 @@ pub(crate) struct Pattern {
     pub h: u16,
     pub sites: Vec<Site>,
 }
+#[derive(Clone)]
 struct Polar {
     ids: Vec<u32>,
     w: u16,
     h: u16,
     angles: Vec<f32>,
 }
+#[derive(Clone)]
 struct Bad {
     ids: Vec<u32>,
     applied: i32,
@@ -25,6 +28,7 @@ struct Bad {
     cols: Vec<u32>,
     pixels: Vec<[u32; 2]>,
 }
+#[derive(Clone)]
 struct Nuc {
     ids: Vec<u32>,
     applied: i32,
@@ -33,8 +37,9 @@ struct Nuc {
     gains: Vec<f32>,
     offsets: Vec<f32>,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Sensor {
+    incompatible: bool,
     polar: Vec<Polar>,
     bad: Vec<Bad>,
     nuc: Vec<Nuc>,
@@ -357,6 +362,11 @@ impl Image {
                 map.insert(site.id, ref_id - 1);
             }
         }
+        self.sensor_boxes(&map)
+    }
+
+    fn sensor_boxes(&self, map: &BTreeMap<u32, u32>) -> Result<Vec<Property>, Error> {
+        let tables = &self.components.sensor;
         let ids = |src: &[u32]| -> Result<Vec<u32>, Error> {
             let mut indices = src
                 .iter()
@@ -402,6 +412,14 @@ impl Image {
         &mut self,
         props: &[heif_core::BoxView<'_>],
     ) -> Result<(), Error> {
+        self.read_sensor_tables(props, false)
+    }
+
+    fn read_sensor_tables(
+        &mut self,
+        props: &[heif_core::BoxView<'_>],
+        compressed: bool,
+    ) -> Result<(), Error> {
         let mut sensors = props
             .iter()
             .filter(|p| matches!(&p.kind, b"splz" | b"sbpm" | b"snuc"))
@@ -415,10 +433,21 @@ impl Image {
                 _ => Failure::UnsupportedFeature,
             })
         };
+        // Packed RGB from unci can replace the source component order or
+        // even the color model. Bind it by type, like a compressed image.
+        let by_kind = compressed || (self.colorspace == 1 && matches!(self.chroma, 10 | 11));
         let mut map: Vec<Vec<u32>> = Vec::new();
         if let Some(p) = props.iter().find(|p| &p.kind == b"cmpd") {
             if let Property::Definitions(v) = parse(*p)? {
+                if by_kind && (v.is_empty() || v.len() > self.count()) {
+                    self.components.sensor = Sensor::stale();
+                    return Ok(());
+                }
                 map.resize_with(v.len(), Vec::new);
+                if by_kind && self.bind_sensor_channels(&v, &mut map).is_err() {
+                    self.components.sensor = Sensor::stale();
+                    return Ok(());
+                }
             }
         }
         let mut bind = |index: usize, id: u32| -> Result<(), Error> {
@@ -430,7 +459,7 @@ impl Image {
             }
             Ok(())
         };
-        if let Some(p) = props.iter().find(|p| &p.kind == b"uncC") {
+        if let Some(p) = props.iter().find(|p| !by_kind && &p.kind == b"uncC") {
             if let Property::Configuration(c) = parse(*p)? {
                 for (id, channel) in (1..).zip(&c.components) {
                     bind(channel.index as usize, id)?;

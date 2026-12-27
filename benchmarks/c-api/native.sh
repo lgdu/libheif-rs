@@ -77,6 +77,11 @@ case "$1" in
   review)
     LIBHEIF_EXTRA="$extra" LIBHEIF_RUST="$rust" bash benchmarks/c-api/p139_plugin.sh
     python3 benchmarks/c-api/p1310.py --prefix "$prefix" --extra "$extra" --rust "$rust" --output "$work/p13-boundaries.csv"
+    for suite in plugin encoder sensor camera; do
+      provider="$extra"
+      if [[ $suite == plugin || $suite == encoder ]]; then provider="$original"; fi
+      python3 "benchmarks/c-api/p141b_$suite.py" --prefix "$prefix" --original "$provider" --rust "$rust" --output "$work/p141b-$suite.csv"
+    done
     python3 benchmarks/c-api/p135.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
     python3 benchmarks/c-api/p13_final.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"
     python3 benchmarks/c-api/upstream_cases.py --work "$work" --prefix "$prefix" --extra "$extra" --rust "$rust"

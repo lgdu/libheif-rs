@@ -41,6 +41,16 @@ impl Fraction {
     }
 }
 
+fn origin_and_span(frame: u32, size: Fraction, offset: Fraction) -> Result<(Fraction, Fraction)> {
+    if frame == 0 || frame > 1 << 31 || size.round() <= 0 {
+        return Err(Error::Invalid("clap dimensions"));
+    }
+    let center = offset.add(Fraction::read(i64::from(frame - 1), 2)?);
+    let span = Fraction::reduced(size.0 - size.1, size.1);
+    let origin = center.add(Fraction::reduced(-span.0, span.1 * 2));
+    Ok((origin, span))
+}
+
 fn axis(
     frame: u32,
     size: Fraction,
@@ -48,12 +58,7 @@ fn axis(
     vertical: bool,
     clip: bool,
 ) -> Result<(i64, u32)> {
-    if frame == 0 || frame > 1 << 31 || size.round() <= 0 {
-        return Err(Error::Invalid("clap dimensions"));
-    }
-    let center = offset.add(Fraction::read(i64::from(frame - 1), 2)?);
-    let span = Fraction::reduced(size.0 - size.1, size.1);
-    let origin = center.add(Fraction::reduced(-span.0, span.1 * 2));
+    let (origin, span) = origin_and_span(frame, size, offset)?;
     // The horizontal origin truncates toward zero. The vertical origin
     // and both inclusive end points use the reference's nearest rounding.
     let first = if vertical {
@@ -92,13 +97,32 @@ pub(in crate::item) fn region_crop(
     clap: &[u8],
     clip: bool,
 ) -> Result<(i64, i64, u32, u32)> {
+    let [w, h, x, y] = fractions(clap)?;
+    let (left, w) = axis(width, w, x, false, clip)?;
+    let (top, h) = axis(height, h, y, true, clip)?;
+    Ok((left, top, w, h))
+}
+
+// Camera getters use the rounded output dimensions as the frame size,
+// then subtract the fractional aperture origin, without clipping.
+pub(in crate::item) fn camera_crop(clap: &[u8]) -> Result<(f64, f64, u32, u32)> {
+    let [w, h, x, y] = fractions(clap)?;
+    let axis = |size: Fraction, offset| -> Result<(f64, u32)> {
+        let frame = size.round() as u32;
+        let (origin, _) = origin_and_span(frame, size, offset)?;
+        Ok((origin.0 as f64 / origin.1 as f64, frame))
+    };
+    let (left, w) = axis(w, x)?;
+    let (top, h) = axis(h, y)?;
+    Ok((left, top, w, h))
+}
+
+fn fractions(clap: &[u8]) -> Result<[Fraction; 4]> {
     if clap.len() != 32 {
         return Err(Error::Invalid("clap size"));
     }
     let word = |i: usize| u32::from_be_bytes(clap[i..i + 4].try_into().unwrap());
     let size = |i| Fraction::read(i64::from(word(i)), i64::from(word(i + 4)));
     let offset = |i| Fraction::read(i64::from(word(i) as i32), i64::from(word(i + 4)));
-    let (left, w) = axis(width, size(0)?, offset(16)?, false, clip)?;
-    let (top, h) = axis(height, size(8)?, offset(24)?, true, clip)?;
-    Ok((left, top, w, h))
+    Ok([size(0)?, size(8)?, offset(16)?, offset(24)?])
 }

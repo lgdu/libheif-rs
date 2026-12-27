@@ -44,7 +44,7 @@ impl Grid {
         if &kind == b"unci" {
             let (cols, rows) = index
                 .resolve(id)
-                .and_then(|i| i.uncompressed_tiling())
+                .and_then(|i| i.coded_view().uncompressed_tiling())
                 .map_err(Failure::from)?;
             layout.num_columns = cols;
             layout.num_rows = rows;
@@ -436,7 +436,13 @@ unsafe extern "C" fn heif_image_handle_decode_image_tile(
         settings.budget = Some(h.limits().clone());
         if h.info.unci {
             h.limits().check_area(&h.info)?;
-            let image = crate::image::unci::decode(h, colorspace, chroma, Some((x, y)))?;
+            let image = crate::image::unci::decode(
+                h,
+                colorspace,
+                chroma,
+                Some((x, y)),
+                settings.ignore_transformations,
+            )?;
             // SAFETY: the non-null output slot receives one owned image.
             unsafe { out.write(crate::ffi::owned(image)) }
             return Ok(());

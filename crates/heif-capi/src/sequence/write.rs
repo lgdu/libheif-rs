@@ -89,6 +89,12 @@ impl Movie {
         if !self.tracks.iter().any(|t| t.created) {
             return Ok(None);
         }
+        for t in &mut self.tracks {
+            if let Some(plugin) = &mut t.external {
+                plugin.finish()?;
+                t.ended = true;
+            }
+        }
         let first = self.tracks.first().ok_or(BAD)?;
         let scale = if self.scale == 0 {
             first.opts.scale
@@ -139,6 +145,20 @@ impl Movie {
                     plays,
                 )
                 .map_err(Failure::from)?
+            } else if let Some(plugin) = &t.external {
+                let handler = if t.handler == VIDE {
+                    VisualHandler::Video
+                } else {
+                    VisualHandler::Picture
+                };
+                plugin.write(
+                    &mut mux,
+                    (t.w, t.h),
+                    t.opts.scale,
+                    plays,
+                    handler,
+                    if map.is_empty() { cover } else { None },
+                )?
             } else {
                 let f = t.frames.first().ok_or(BAD)?;
                 // heif_track_encode_end_of_sequence is optional. We retain the
@@ -206,7 +226,11 @@ impl Movie {
                         clock_drift_rate: c.clock_drift_rate,
                         clock_type: c.clock_type,
                     })],
-                    samples: t.samples.clone(),
+                    samples: if let Some(plugin) = &t.external {
+                        plugin.order().map(|i| t.samples[i].clone()).collect()
+                    } else {
+                        t.samples.clone()
+                    },
                     extra: Vec::new(),
                 };
                 mux.set_track_metadata(
@@ -395,7 +419,7 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
         let size_error = error(2, 0, c"Invalid sequence frame dimensions");
         let w = u16::try_from(image.width).map_err(|_| size_error)?;
         let h = u16::try_from(image.height).map_err(|_| size_error)?;
-        if !e.frames.is_empty() && (w, h) != (e.w, e.h) {
+        if (!e.frames.is_empty() || e.external.is_some()) && (w, h) != (e.w, e.h) {
             return Err(size_error);
         }
         let d = if o.is_null() {
@@ -409,6 +433,65 @@ unsafe extern "C" fn heif_track_encode_sequence_image(
             color_conversion_options: d.conversion.unwrap_or(crate::options::COLOR),
             ..Default::default()
         };
+        if let Some(session) = &enc.session {
+            if !e.frames.is_empty() {
+                return Err(BAD);
+            }
+            let mut negotiated = enc.clone();
+            negotiated.chroma = session.input_chroma(image)?;
+            let (main, alpha) = pixels::prepare(image, &negotiated, &options, d.profile)?;
+            // A second plugin encoder is required to form an auxiliary stream.
+            if alpha.is_some() {
+                return Err(UNSUPPORTED);
+            }
+            let format = main.format;
+            let extra = image.extra.metadata(&e.opts)?;
+            let img =
+                crate::plugins::Session::prepare_image(main, false, image, d.profile.is_some())?;
+            let e = &mut m.tracks[t.slot];
+            if e.external.is_none() {
+                let profile = d.profile.map(|p| crate::options::Profile {
+                    color_primaries: p.primaries.into(),
+                    transfer_characteristics: p.transfer.into(),
+                    matrix_coefficients: p.matrix.into(),
+                    full_range_flag: p.full_range.into(),
+                    ..Default::default()
+                });
+                let options = SequenceOptions {
+                    profile: profile.as_ref().map_or(ptr::null(), ptr::from_ref),
+                    conversion: options.color_conversion_options,
+                    gop: d.sequence.gop_structure as i32,
+                    min: d.sequence.keyframe_distance_min as i32,
+                    max: d.sequence.keyframe_distance_max as i32,
+                    alpha: d.alpha.into(),
+                    intent: match d.sequence.content_kind {
+                        SequenceContentKind::Auto if e.handler == VIDE => 2,
+                        SequenceContentKind::Auto => 1,
+                        other => other as i32,
+                    },
+                    ..Default::default()
+                };
+                e.external = Some(crate::plugins::Encoding::start(
+                    session,
+                    &img,
+                    d.profile.or(image.profiles.nclx),
+                    format,
+                    e.opts.scale,
+                    &options,
+                )?);
+                e.encoder_id = Some(encoder_id);
+                e.defaults = d;
+                e.w = w;
+                e.h = h;
+                e.entry = u32::from_be_bytes(if enc.format == 1 { *b"hvc1" } else { *b"av01" });
+            }
+            e.external.as_mut().ok_or(BAD)?.push(session, &img)?;
+            e.samples.push(extra);
+            return Ok(());
+        }
+        if e.external.is_some() {
+            return Err(BAD);
+        }
         let (main, alpha) = pixels::prepare(image, enc, &options, d.profile)?;
         let mode = if enc.lossless {
             EncodeMode::Lossless
@@ -479,6 +562,15 @@ extern "C" fn heif_track_encode_end_of_sequence(
         let t = t.ok_or(NULL)?;
         let mut m = t.shared.movie();
         let e = &mut m.tracks[t.slot];
+        if let Some(plugin) = &mut e.external {
+            let enc = encoder.ok_or(NULL)?;
+            if e.encoder_id != Some(ptr::from_ref(enc).addr()) {
+                return Err(BAD);
+            }
+            plugin.finish()?;
+            e.ended = true;
+            return Ok(());
+        }
         if !e.created
             || e.frames
                 .first()

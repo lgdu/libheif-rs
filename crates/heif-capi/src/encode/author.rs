@@ -500,8 +500,12 @@ fn associate(
     essential: bool,
     out: Slot<'_>,
 ) -> Result<(), Error> {
-    let mut c = ctx.collection()?;
-    if id == 0 || id >= c.next_id() {
+    let single = ctx.authored_unci();
+    let collection = single.is_none().then(|| ctx.collection()).transpose()?;
+    if id == 0
+        || single.is_some_and(|primary| id != primary)
+        || collection.as_ref().is_some_and(|c| id >= c.next_id())
+    {
         return Err(error(1, 2006, c"Item does not exist"));
     }
     let props = if let Some(early) = ctx.early_items() {
@@ -525,6 +529,14 @@ fn associate(
         return Err(INVALID);
     }
     let number = props.len() as u32 + 1;
+    let Some(mut c) = collection else {
+        let data = RegionWriter::new(ctx.bytes())
+            .and_then(|w| w.write_with_property(id, kind, &payload, essential))
+            .map_err(Failure::from)?;
+        ctx.replace_still(data)?;
+        report(out, number);
+        return Ok(());
+    };
     c.edits
         .property(c.next_id() - 1, id, kind, payload, essential)
         .map_err(Failure::from)?;
