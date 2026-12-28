@@ -30,6 +30,12 @@ required.
 This SDK includes the LGPL-3.0-or-later library, upstream headers,
 the unchanged decoder SDK with its notices, and its corresponding source
 archive. See LICENSE, COPYING, COPYING.libheif and libde265-rs/NOTICE.
+The `rust-dependencies` directory contains the six locked Rust dependencies
+and their license texts. Both alloc-stdlib and alloc-no-stdlib use the
+Dropbox BSD-3-Clause license
+in `rust-dependencies/alloc-no-stdlib-2.0.4/LICENSE`. See also the Rust
+toolchain notices in `libde265-rs/toolchain-notices/rust`.
+
 To rebuild from the same GitHub release, install Rust 1.85, Python 3.11+,
 build-essential, curl, binutils, pkg-config, libx265-dev, libaom-dev,
 libdav1d-dev, zlib1g-dev and libbrotli-dev. From the extracted project source,

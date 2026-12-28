@@ -62,6 +62,10 @@ test "$(realpath "$(pkg-config --variable=libdir libde265)")" = "$decoder/lib"
 # DT_RUNPATH selects the companion library without changing process-wide paths.
 cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
+# Preserve the sources and license texts of statically linked Rust dependencies.
+# The release build has already fetched everything in this workspace lockfile.
+cargo vendor --locked --offline --versioned-dirs "$sdk/rust-dependencies" >/dev/null
+test -s "$sdk/rust-dependencies/alloc-no-stdlib-2.0.4/LICENSE"
 cp "$work/build/release/libheif.so" "$sdk/lib/libheif.so.1"
 ln -s libheif.so.1 "$sdk/lib/libheif.so"
 cp LICENSE COPYING "$sdk/"
