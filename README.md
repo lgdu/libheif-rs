@@ -9,6 +9,12 @@ the container, tile scheduling and pixel transforms. Codec libraries handle the 
 
 Experimental · Rust 1.85+ · [LGPL-3.0-or-later](LICENSE) · [Compatibility matrix](docs/compatibility.zh-CN.md)
 
+**[Download v0.1.0 for Linux](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0)** · x86-64 and ARM64 · Ubuntu 24.04
+C/C++ SDKs include **[libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2)** as the default HEIC decoder.
+Extract the whole directory and run `bash verify-sdk.sh` inside it to check the loaded library.
+The decoder ID remains `libde265`. [Dependencies, example and rebuild instructions](tools/release/README.md).
+Direct Cargo and CMake builds still use the libde265 provider selected by pkg-config.
+
 [P18 acceptance](docs/p18.zh-CN.md) · [Color conversion](docs/p181-color.zh-CN.md) · [Grid writing](docs/p182-grid.zh-CN.md) · [Offline SDK builds](docs/p183-distribution.zh-CN.md) · [Browser playback](docs/p184-web.zh-CN.md) · [Remaining coverage](docs/p18/gaps.csv)
 
 [P17 acceptance](docs/p17.zh-CN.md) · [SDK and external plugins](docs/p171-distribution.zh-CN.md) · [Tiled alpha and pyramid groups](docs/p172-images.zh-CN.md) · [Upstream branches](docs/p173-ports.zh-CN.md) · [Browser playback and ICC](docs/p174-web.zh-CN.md)
@@ -54,10 +60,10 @@ HEIC files ran on one CPU only.
 Time covers parsing, decoding and producing the full RGB8 image from memory.
 Peak RSS includes input, decoder, temporary storage and output. We used the
 median time and highest RSS of twelve independent processes after two warmups.
-The Linux development archives use the original libde265 dependency and
-require the Ubuntu 24.04 codec ABIs, including `libx265.so.199`. Check
-`NEEDED` before loading the library. The libde265-rs scores require the
-separate benchmark setup. The packages use libaom 3.8.2 headers, so
+The P18 comparison used separate builds for the two HEIC decoders. The
+v0.1.0 Linux SDK defaults to the libde265-rs version measured here.
+It requires Ubuntu 24.04 codec ABIs, including `libx265.so.199`. Check
+`NEEDED` before loading the library. The packages use libaom 3.8.2 headers, so
 [`auto-tiles`](docs/p161.zh-CN.md#最终开发包与-av1-瓦片) has no effect on the AV1 bitstream.
 
 [Per-file results](docs/p18/decode.csv) · [Raw trials](docs/p18/trials.csv)
@@ -1250,6 +1256,8 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 - Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.
 
 ## 中文入门
+
+[下载 v0.1.0 Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0) 支持 Ubuntu 24.04 x86-64 和 ARM64。HEIC 默认使用随包的 **libde265-rs v0.1.2**，C 接口的解码器 ID 仍为 `libde265`。安装 `libx265-199 libdav1d7 libaom3 binutils` 后，完整解压并在 SDK 目录执行 `bash verify-sdk.sh`，核对文件和实际加载路径。建议按应用单独使用。直接从源码运行 Cargo 或 CMake 时，仍可通过 pkg-config 选用原版 libde265。[示例与重建说明](tools/release/README.md)。
 
 [C 和 C++ 客户端对照](docs/c-catalog.csv)覆盖缩略图、辅助图、深度图、Grid、ICC/NCLX、属性与元数据枚举。[增益图测试](docs/c-gain-cases.csv)通过项目引用分别解码底图和增益图。
 

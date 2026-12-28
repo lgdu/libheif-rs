@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Compare the unpacked binary to a separate upstream installation.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LC_ALL=C
+archive=${1:?path to the built Linux SDK}
+original=$(realpath "${DE265_PREFIX:-target/c-api/de265}")
+tree="$PWD/target/libheif-bench/libheif-1.23.7"
+work=$(mktemp -d "$PWD/target/check-sdk.XXXXXXXX")
+mkdir "$work/moved sdk"
+tar -xzf "$archive" -C "$work/moved sdk"
+sdk="$work/moved sdk/$(basename "$archive" .tar.gz)"
+library="$sdk/lib/libheif.so.1"
+test "$(cat "$sdk/COMMIT")" = "${HEIF_REVISION:-$(git rev-parse HEAD)}"
+bash "$sdk/verify-sdk.sh"
+PYTHONPATH=benchmarks/c-api:benchmarks/heic-public python3 - "$sdk" <<'PY'
+import platform
+import re
+import sys
+from pathlib import Path
+from p14_candidates import inspect_elf, require, digest
+from perf import SDK_SHA256, SDK_VERSION
+sdk = Path(sys.argv[1])
+decoder = (sdk/'libde265-rs/lib/libde265.so.0').read_bytes()
+require(digest(decoder) == SDK_SHA256[platform.machine()], f'wrong decoder {SDK_VERSION}')
+linked = set(re.findall(r'\[([^]]+)\]', (sdk/'NEEDED').read_text()))
+require('libde265.so.0' in linked and 'libheif.so.1' not in linked, 'wrong dependencies')
+print('Stable libheif symbols:', inspect_elf((sdk/'lib/libheif.so.1').read_bytes(), linked))
+PY
+# Test the override in a fresh process. Both providers have the same SONAME.
+if LD_LIBRARY_PATH="$original/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    bash "$sdk/verify-sdk.sh" > "$work/shadow.log" 2>&1; then
+    echo 'Decoder override went undetected' >&2
+    exit 1
+fi
+grep -F "Unexpected HEIC decoder: $original/lib/libde265.so.0." "$work/shadow.log"
+# Reuse the authenticated public fixture, avoiding another download.
+cp target/heic-public/data/heic-rs/tests/fixtures/checker-1024.heic "$work/"
+bash benchmarks/c-api/p161_native.sh "$tree" "$sdk/include" "$library" "$work"
+bash benchmarks/c-api/p171_native.sh "$tree" "$sdk/include" "$library" "$work"
+python3 benchmarks/c-api/rs_decoder_compare.py --sdk "$sdk" --de265 "$original" --work "$work/public" --synthetic

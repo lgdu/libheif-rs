@@ -1,6 +1,8 @@
 # P13 Linux 发布前验收
 
-本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。[P13.6 至 P13.12 候选验收](p13-final.zh-CN.md)汇总最新双平台结果、保留集和发布限制，尚未发布正式版本。[接口矩阵](compatibility/api.csv)按表内范围验证了 466 个稳定符号。下文保留早期基线和 [P13.4](p134-review.zh-CN.md)、[P13.5](p135-review.zh-CN.md) 的历史测量。未导出的 17 项扩展声明和 4 项实验声明另列。
+[v0.1.0 Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0) 已改为默认随包加载 libde265-rs v0.1.2。[安装与校验](../tools/release/README.md)说明了与系统库的优先顺序。以下保留 P13 使用原版 libde265 的历史记录。
+
+本轮覆盖 Linux x86-64 和 ARM64 的 C 接口、可选插件、构建安装、命令行工具、公开样本和 Rust 条件测试。[P13.6 至 P13.12 候选验收](p13-final.zh-CN.md)汇总最新双平台结果、保留集和发布限制，当时尚未发布正式版本。[接口矩阵](compatibility/api.csv)按表内范围验证了 466 个稳定符号。下文保留早期基线和 [P13.4](p134-review.zh-CN.md)、[P13.5](p135-review.zh-CN.md) 的历史测量。未导出的 17 项扩展声明和 4 项实验声明另列。
 
 ## 构建与安装
 
