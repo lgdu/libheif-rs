@@ -1,0 +1,90 @@
+name: Attach Linux SDKs to a draft
+on:
+  workflow_dispatch:
+    inputs:
+      sdk_run:
+        description: Successful Linux release SDKs run ID on main
+        type: string
+        required: true
+      draft_id:
+        description: Empty draft release ID targeting that exact commit
+        type: string
+        required: true
+permissions: {}
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RUN_ID: ${{ inputs.sdk_run }}
+      DRAFT_ID: ${{ inputs.draft_id }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Require a successful build and an empty draft for the same revision
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e '.path == ".github/workflows/release-sdk.yml" and
+                 .event == "workflow_dispatch" and .head_branch == "main" and
+                 .head_repository.full_name == env.GH_REPO and .conclusion == "success"' run.json
+          sha=$(jq -r .head_sha run.json)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GH_REPO/releases/$DRAFT_ID" > draft.json
+          jq -e --arg sha "$sha" '.draft and .target_commitish == $sha and (.assets | length == 0)' draft.json
+          tag=$(jq -r .tag_name draft.json)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.check.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.sdk_run }}
+          pattern: sdk-*
+          path: packages
+      - name: Match source revisions, architecture and decoder sources
+        env:
+          SHA: ${{ steps.check.outputs.sha }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SHA"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("source/Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          test "v$version" = "$TAG"
+          name="libheif-rs-$version"
+          mkdir dist
+          git -C source archive --format=tar --prefix="$name/" "$SHA" | gzip -n > "dist/$name-source.tar.gz"
+          decoder=libde265-rs-0.1.2-source.tar.gz
+          for arch in x86_64 aarch64; do
+            sdk="$name-linux-$arch-gnu-sdk"
+            file="packages/sdk-$arch/$sdk.tar.gz"
+            test -f "$file" && test ! -L "$file" || exit 1
+            test "$(tar -xOzf "$file" "$sdk/COMMIT")" = "$SHA"
+            tar -xOzf "$file" "$sdk/BUILD.txt" | grep -Fx "libheif-rs $version Linux $arch GNU"
+            tar -xOzf "$file" "$sdk/$decoder" > "dist/$decoder"
+            echo "a41c473ed8d1bc76129a64f41fc9068251f5974214fe7a77a97cf99e0cc0bd4c  dist/$decoder" | sha256sum -c -
+            cp "$file" dist/
+          done
+          cd dist
+          sha256sum *.tar.gz | tee SHA256SUMS
+      - name: Upload to the existing draft without overwriting or publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/releases/$DRAFT_ID" | jq -e '.draft and .tag_name == env.TAG and (.assets | length == 0)'
+          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS
