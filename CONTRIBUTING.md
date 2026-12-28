@@ -16,7 +16,7 @@ cargo doc --workspace --all-features --no-deps --locked
 
 ## Compatibility inventory
 
-The [matrix](docs/compatibility.zh-CN.md) uses the same release archive and SHA-256 as the benchmark. On Linux x86-64, install the [reference dependencies](README.md#benchmark-upstream-libheif-on-linux), GCC/G++, binutils, Python 3.10+ with pip and NumPy, and FFmpeg with AVIF, libaom and HEVC support. The pinned libclang wheel is a documentation tool only. These commands do not need a photo directory.
+The [matrix](docs/compatibility.zh-CN.md) uses the same release archive and SHA-256 as the benchmark. On Linux x86-64, install the [reference dependencies](docs/guide/performance.md#benchmark-upstream-libheif-on-linux), GCC/G++, binutils, Python 3.10+ with pip and NumPy, and FFmpeg with AVIF, libaom and HEVC support. The pinned libclang wheel is a documentation tool only. These commands do not need a photo directory.
 
 ```sh
 benchmarks/libheif/build.sh

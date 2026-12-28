@@ -47,7 +47,7 @@ heic.fyi 归档中的 `LICENSE.txt` 明确将样本和内嵌 P3 ICC 以 CC0 1.0 
 
 ## 复跑
 
-在 Linux 小端机器安装 [原版构建依赖](../README.md#benchmark-upstream-libheif-on-linux)及 Rust 1.85 或更新版本。首次运行从仓库根目录执行，建议预留 1 GiB 临时空间用于最大一张图的逐次比对。
+在 Linux 小端机器安装 [原版构建依赖](guide/performance.md#benchmark-upstream-libheif-on-linux)及 Rust 1.85 或更新版本。首次运行从仓库根目录执行，建议预留 1 GiB 临时空间用于最大一张图的逐次比对。
 
 ```sh
 bash benchmarks/libheif/build.sh

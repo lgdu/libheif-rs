@@ -102,7 +102,7 @@ wide.convert_alpha(stored.into(), AlphaMode::Premultiplied)?;
 
 ## 复测
 
-先按[原版构建说明](../README.md#benchmark-upstream-libheif-on-linux)构建完整 libheif，并按[AVIF 增益图基准](../benchmarks/avif-gain/README.md)构建两个 AVIF 读取程序及合成样本生成器。CI 在完整原版构建完成后运行 [check.sh](../benchmarks/alpha/check.sh)，仅使用合成数据。以下命令还使用已缓存的官方样本，首次取样在 official.py 命令中追加 `--download`。
+先按[原版构建说明](guide/performance.md#benchmark-upstream-libheif-on-linux)构建完整 libheif，并按[AVIF 增益图基准](../benchmarks/avif-gain/README.md)构建两个 AVIF 读取程序及合成样本生成器。CI 在完整原版构建完成后运行 [check.sh](../benchmarks/alpha/check.sh)，仅使用合成数据。以下命令还使用已缓存的官方样本，首次取样在 official.py 命令中追加 `--download`。
 
 ```bash
 python3 benchmarks/alpha/run.py --output target/alpha-depth.csv

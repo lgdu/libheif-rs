@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Reduce private trials, then render the README from anonymous RGB8 summaries."""
+"""Render the historical HEIC tables and charts from anonymous RGB8 summaries."""
 import argparse
 import csv
 from html import escape
@@ -280,10 +280,10 @@ def section(src, name, block):
 def rendered():
     rows = read_table()
     intro, chinese = highlights(rows)
-    root, full = ROOT/'README.md', HERE/'README.md'
-    src = section(root.read_text(encoding='utf-8'), 'highlight', intro)
+    overview, full = ROOT/'docs/guide/performance.md', HERE/'README.md'
+    src = section(overview.read_text(encoding='utf-8'), 'highlight', intro)
     src = section(src, 'zh', chinese)
-    yield root, section(src, 'rgb8', summary(rows))
+    yield overview, section(src, 'rgb8', summary(rows))
     src = section(full.read_text(encoding='utf-8'), 'targets', targets(rows))
     yield full, section(src, 'rgb8', details(rows))
     report = ROOT/'docs/heic-rgb8-x86.zh-CN.md'

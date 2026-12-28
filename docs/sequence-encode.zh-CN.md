@@ -41,7 +41,7 @@ Rust 写入的 HEIC、AVIF 动画均可由 libheif 1.23.7 逐帧读回，原版�
 
 以下默认值适用于 `SequenceEncoder::new`。需要 libheif v1–v3 的默认值、复制、轨道类型或色度配置时，使用 [P10.26 的 with_profile](sequence-options.zh-CN.md)。
 
-两个格式的 crate 启用 `encode` 后均提供 `SequenceEncoder`、`SequenceEncodingOptions` 和 `SequencePlays`。[README 示例](../README.md#encode-a-heic-or-avif-animation)展示逐帧写入。每条轨道复用独立的原生编码器，容器由 Rust 写入。
+两个格式的 crate 启用 `encode` 后均提供 `SequenceEncoder`、`SequenceEncodingOptions` 和 `SequencePlays`。[动画编码示例](guide/animation.md#encode-a-heic-or-avif-animation)展示逐帧写入。每条轨道复用独立的原生编码器，容器由 Rust 写入。
 
 1. `new` 校验时基、总播放次数、关键帧间隔、线程和质量。默认每秒 1,000 刻度、一次播放、间隔 30、主画面质量 80、Alpha 无损，每个编码器 1 线程。
 2. `push_frame` 接收紧密排列的 `PlanarImage`、可选的非预乘单色 Alpha 和正整数时长。支持 I400、I420、I422、I444 各 8、10、12 位，高位深为小端 16 位字。HEVC 每边至少 16 像素且色度组须完整。首帧决定布局，Alpha 可有独立位深。送帧前验证两轨，错误布局可以纠正后重试。原生编码失败后需要重新创建编码器。

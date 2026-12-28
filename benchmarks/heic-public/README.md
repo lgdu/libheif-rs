@@ -1,6 +1,7 @@
 # HEIC to RGB8 on ARM64 and x86-64
 
-This is the end-to-end decode comparison in the [project README](../../README.md#heic-decode-performance).
+The first tables cover the [earlier HEIC comparison](../../docs/guide/performance.md#earlier-heic-comparison-at-5e09f76).
+See the [latest results and methodology](../../docs/guide/performance.md#heic-decode-performance) for the measurements on the project home page.
 The [public compatibility suite](../../docs/heic-public.zh-CN.md), [animation seeks](../../docs/heic-seek.zh-CN.md),
 [B-picture and edit checks](../../docs/heic-reorder.zh-CN.md)
 and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate questions.
@@ -88,13 +89,13 @@ contiguous RGB. No gain map, HDR composition, thumbnail or animation is requeste
   It counts input, libraries, decoder, working buffers and final pixels. The small
   launcher keeps the Python driver's memory out of the measured process.
 - Speedup is baseline time divided by candidate time. RSS change is candidate
-  peak divided by baseline peak, minus one. The README groups use geometric
+  peak divided by baseline peak, minus one. The summary tables use geometric
   means of the individual ratios before subtracting one for RSS. A negative
   percentage indicates a reduction. Results describe these inputs and machines.
 
 ## How many files met both targets?
 
-We applied the [project targets](../../README.md#direction) to each file using
+We applied the [project targets](../../docs/guide/performance.md#direction) to each file using
 unrounded measurements. The last column counts files where the same build took
 at most half the baseline time and used at most 70% of the baseline peak RSS.
 Single-CPU and two-CPU rows overlap because both include the six grids.
@@ -252,7 +253,7 @@ To refresh the report, pass the two JSON paths together to `--summarize`. Verify
 that the additional files are P01 and P09 in that order and that the RGB digests
 match across hosts. Replace `extra-1` and `extra-2` in the summary with
 `iPhone 24 MP` and `iPhone 48 MP`, then save the reviewed CSV as
-`benchmarks/heic-public/rgb8.csv`. Rebuild the README highlights, tables and
+`benchmarks/heic-public/rgb8.csv`. Rebuild the historical highlights, tables and
 charts from this file and verify them offline.
 
 ```sh

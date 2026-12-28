@@ -54,7 +54,7 @@ fn read_animation(data: &[u8]) -> Result<(), heif_heic::DecodeError> {
 
 ## 复跑
 
-按[原版构建说明](../README.md#benchmark-upstream-libheif-on-linux)准备 Rust 和原生库。需要能枚举封面和动画两个流的 ffprobe、FFmpeg，以下步骤用 7.1.5 验证。首次运行可用 `--download` 获取并校验清单内的公开样本。已有缓存时去掉该参数，或以 `--data` 指向包含 `heic.fyi` 的目录。
+按[原版构建说明](guide/performance.md#benchmark-upstream-libheif-on-linux)准备 Rust 和原生库。需要能枚举封面和动画两个流的 ffprobe、FFmpeg，以下步骤用 7.1.5 验证。首次运行可用 `--download` 获取并校验清单内的公开样本。已有缓存时去掉该参数，或以 `--data` 指向包含 `heic.fyi` 的目录。
 
 ```sh
 bash benchmarks/libheif/build.sh
