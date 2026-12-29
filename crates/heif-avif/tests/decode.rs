@@ -6,6 +6,9 @@ use heif_avif::{
 use heif_core::{Nclx, PrimaryItem};
 use std::borrow::Cow;
 
+#[path = "../../native/item_planes_tests.rs"]
+mod item_planes;
+
 // Generated solely from run.py's 5x3 synthetic-v1 gradient, libheif
 // v1.23.7, libaom 3.12.1 at quality 80. Expected pixels from the
 // uninstrumented RGB8 reference worker with dav1d 1.5.1.

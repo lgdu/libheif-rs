@@ -157,23 +157,37 @@ fn visit<T>(
             );
         }
         let (color, alpha, prem) = alpha_items(&index, Some(id))?;
-        let decode = |item: &PrimaryItem<'_>| {
-            let (ops, crop) = if process {
-                index.coded_transforms(item.id).map_err(Container)?
+        let transforms = |item: &PrimaryItem<'_>| {
+            if process {
+                index.coded_transforms(item.id).map_err(Container)
             } else {
-                (Vec::new(), 0)
-            };
-            decode_child(
-                item,
-                threads,
-                &ops,
-                crop,
-                options,
-                observer.filter(|_| item.id == id),
-            )
+                Ok((Vec::new(), 0))
+            }
         };
-        let color = decode(&color)?;
-        let mut mask = alpha.as_ref().map(decode).transpose()?;
+        let (ops, crop) = transforms(&color)?;
+        // Strict VUI checks need the original signal, not an owned copy of
+        // every plane. Keep the decoder alive only through the callback.
+        // Validate associations above even when they describe an identity.
+        if alpha.is_none() && ops.is_empty() && borrowable(&color, process) {
+            let mut raw = color.coded_view();
+            raw.color = None;
+            if process {
+                raw.clean_aperture = color.clean_aperture;
+            }
+            return with_tile(&raw, threads, None, |pic| {
+                let view = pic.view();
+                let profile = checked_profile(&color, view.source_color(), options, observer)?;
+                Ok(consume(view.with_container_color(profile), None, prem))
+            })?;
+        }
+        let color = decode_child(&color, threads, &ops, crop, options, observer)?;
+        let mut mask = alpha
+            .as_ref()
+            .map(|item| {
+                let (ops, crop) = transforms(item)?;
+                decode_child(item, threads, &ops, crop, options, None)
+            })
+            .transpose()?;
         if let Some(a) = mask.take() {
             mask = Some(if (a.width, a.height) != (color.width, color.height) {
                 a.scale(color.width, color.height)?
@@ -219,6 +233,18 @@ pub fn decode_tiled_packet(
     decode_child(item, threads, &[], 0, options, Some(observer))
 }
 
+fn borrowable(item: &PrimaryItem<'_>, process: bool) -> bool {
+    if !process || item.clean_aperture.is_none() {
+        return true;
+    }
+    #[cfg(heif_av1)]
+    return false;
+    // An origin aligned to 4:2:0 is also valid for 4:2:2 and 4:4:4.
+    // Unaligned or fractional apertures retain planar crop semantics.
+    #[cfg(not(heif_av1))]
+    crate::aperture::Area::from_item(item, crate::Format::I420).is_ok()
+}
+
 fn decode_child(
     item: &PrimaryItem<'_>,
     threads: u32,
@@ -229,10 +255,33 @@ fn decode_child(
 ) -> Result<PlanarImage> {
     let mut raw = item.coded_view();
     raw.color = None;
-    let image = with_tile(&raw, threads, None, |pic| pic.view().to_planar())??;
+    let aperture = if !options.ignore_transformations {
+        item.clean_aperture
+    } else {
+        None
+    };
+    let (image, transposed) = with_tile(&raw, threads, None, |pic| -> Result<_> {
+        let view = pic.view();
+        if aperture.is_none() {
+            if let Some(turned) = crate::grid::chroma::transpose_420(pic, &view, ops)? {
+                return Ok((turned, true));
+            }
+        }
+        Ok((view.to_planar()?, false))
+    })??;
+    let profile = checked_profile(item, image.source_color, options, observer)?;
+    let remaining = if transposed { &[][..] } else { ops };
+    planar::transform(image, remaining, aperture, crop, profile)
+}
+
+fn checked_profile(
+    item: &PrimaryItem<'_>,
+    signal: heif_core::Nclx,
+    options: ItemPlaneOptions,
+    observer: Option<&dyn GridProgress>,
+) -> Result<Option<heif_core::Nclx>> {
     // The libde265 plugin checks the VUI *before* a colr property can
     // override it. The dav1d new_decoder2 path does not enforce this check.
-    let signal = image.source_color;
     if let Some(events) = observer {
         events.color_signal(signal);
     }
@@ -248,17 +297,12 @@ fn decode_child(
         }
     }
     let mut profile = item.color;
-    if options.autocorrect && image.source_color.full_range {
+    if options.autocorrect && signal.full_range {
         if let Some(p) = &mut profile {
             p.full_range = true;
         }
     }
-    let aperture = if !options.ignore_transformations {
-        item.clean_aperture
-    } else {
-        None
-    };
-    planar::transform(image, ops, aperture, crop, profile)
+    Ok(profile)
 }
 
 fn grid_pair(

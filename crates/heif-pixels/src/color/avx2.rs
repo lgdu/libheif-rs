@@ -200,6 +200,7 @@ pub(super) unsafe fn tile_row(dst: &mut [u8], y: &[u8], u: &[u8], v: &[u8], coef
 
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn tile_pair(
+    stride: usize,
     dst: &mut [u8],
     y: &[u8],
     next: &[u8],
@@ -208,8 +209,9 @@ pub(super) unsafe fn tile_pair(
     coeff: [i32; 4],
 ) {
     assert_eq!(y.len(), next.len());
-    let (a, b) = dst.split_at_mut(y.len() * 3);
-    assert_eq!(a.len(), b.len());
+    let (a, b) = dst.split_at_mut(stride);
+    let line = y.len() * 3;
+    let (a, b) = (&mut a[..line], &mut b[..line]);
     // SAFETY: Both destinations contain exactly three bytes per pixel.
     // The caller checked AVX2 and write_blocks checks both chroma extents.
     unsafe { write_blocks::<0, false>(a.as_mut_ptr(), y, u, v, coeff, None, Some((next, b))) };

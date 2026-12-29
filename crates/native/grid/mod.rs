@@ -299,6 +299,27 @@ impl Canvas<'_> {
                 }
             }
             let color = heif_pixels::source_color(self.color, picture.view().source_color());
+            if self.layout.transpose
+                && matches!(self.target, Target::Alpha | Target::Gain(_))
+                && format.bit_depth() == 8
+            {
+                if let Ok(mut out) = self.bands[band].bytes.try_lock() {
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
+                    let begin = crate::stages::start();
+                    rotate::transpose_plane(
+                        &mut out,
+                        self.stride,
+                        left,
+                        h,
+                        self.layout.flip_x,
+                        self.layout.flip_y,
+                        |r| picture.row(0, r),
+                    );
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
+                    crate::stages::rgb(begin, true);
+                    return Ok(color);
+                }
+            }
             // Write an unrotated tile straight from the live planes. If a
             // neighbour owns this band, convert outside the lock in strips
             // instead of waiting for it to finish. HDR needs the in-between
@@ -364,10 +385,15 @@ impl Canvas<'_> {
                 _ => None,
             };
             let hdr_columns = self.layout.transpose && matches!(self.target, Target::Hdr(_));
+            let rgb_columns =
+                self.layout.transpose && matches!(self.target, Target::Rgb | Target::RgbGain);
             // Every 8x8 chroma block corresponds to a full 16x16 luma
             // block. Bound the packed scratch to 384 KiB on this path.
-            let planar = hdr_columns && format == Format::I420 && w % 16 == 0 && w <= 8192;
-            let rows = if planar {
+            let planar =
+                (hdr_columns || rgb_columns) && format == Format::I420 && w % 16 == 0 && w <= 8192;
+            let rows = if planar && rgb_columns {
+                (64 * 1024 / w).clamp(16, 128) & !15
+            } else if planar {
                 (384 * 1024 / (w * 3)).min(256) & !15
             } else if self.layout.transpose {
                 let capacity = if hdr_columns {
@@ -385,6 +411,7 @@ impl Canvas<'_> {
                 (32 * 1024 / (w * 3)).clamp(2, 32) & !1
             };
             let mut first = 0;
+            let mut planes = Rotated420::default();
             while first < h {
                 let mut remaining = (h - first).min(rows);
                 // Short HDR grids have fewer tile rows than workers.
@@ -410,6 +437,10 @@ impl Canvas<'_> {
                 let planar_output = matches!(self.target, Target::Alpha | Target::Gain(_));
                 #[cfg(all(not(heif_av1), feature = "bench"))]
                 let begin = crate::stages::start();
+                // The transposed strip spans exactly one destination band.
+                // Reverse both axes while unpacking 8×8 blocks so a direct
+                // RGB writer can advance contiguously across each row.
+                let mut destination = (self.layout, left, first);
                 let rgb = if let Some(layout) = wide {
                     let view = crate::PlaneView::new(&strip, w as u32, sh as u32, color, format);
                     let image = if matches!(self.target, Target::WideAlpha(_)) {
@@ -425,7 +456,37 @@ impl Canvas<'_> {
                         format,
                     }
                 } else if rotated {
-                    let planes = Rotated420::new(&strip, w, sh, self.layout.flip_x)?;
+                    planes.load(
+                        &strip,
+                        w,
+                        sh,
+                        self.layout.flip_x,
+                        rgb_columns && self.layout.flip_y,
+                    )?;
+                    if rgb_columns {
+                        let x = if self.layout.flip_x {
+                            self.stride / 3 - left - first - sh
+                        } else {
+                            left + first
+                        };
+                        #[cfg(any(
+                            target_arch = "x86_64",
+                            all(target_arch = "aarch64", target_endian = "little")
+                        ))]
+                        if let Ok(mut out) = self.bands[band_index].bytes.try_lock() {
+                            let view =
+                                crate::PlaneView::new(&planes, sh as u32, w as u32, color, format);
+                            if view.try_write_rgb8_tile(&mut out[x * 3..], self.stride)? {
+                                #[cfg(all(not(heif_av1), feature = "bench"))]
+                                crate::stages::rgb(begin, true);
+                                first += sh;
+                                continue;
+                            }
+                        }
+                        // A neighbouring tile owns the band or direct writes
+                        // are unsupported. Convert outside the critical section.
+                        destination = (Transform::default(), x, 0);
+                    }
                     heif_pixels::render_format(&planes, sh as u32, w as u32, color, false, format)?
                 } else {
                     heif_pixels::render_format(
@@ -455,8 +516,8 @@ impl Canvas<'_> {
                 let mut out = band.bytes.lock().map_err(|_| Invalid("grid worker"))?;
                 match self.target {
                     Target::Rgb | Target::RgbGain => {
-                        self.layout
-                            .blit::<3>(&mut out, self.stride, left, first, &rgb)
+                        let (layout, x, y) = destination;
+                        layout.blit::<3>(&mut out, self.stride, x, y, &rgb)
                     }
                     Target::Wide(f) | Target::WideAlpha(f) => {
                         if f.bytes_per_pixel() == 6 {

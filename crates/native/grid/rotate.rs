@@ -3,11 +3,12 @@ use super::{Planes, Result};
 
 // In nearest-neighbour 4:2:0, transposing complete 2x2 luma blocks and
 // their chroma before colour conversion is equivalent to transposing RGB.
-// Work on short strips; no full-frame temporary is needed.
+// RGB writers use short strips. Planar callers keep the result directly.
+#[derive(Default)]
 pub(super) struct Rotated420 {
     width: usize,
     height: usize,
-    data: Vec<u8>,
+    pub(super) data: Vec<u8>,
 }
 
 impl Planes for Rotated420 {
@@ -24,42 +25,113 @@ impl Planes for Rotated420 {
 }
 
 impl Rotated420 {
-    pub(super) fn new(src: &impl Planes, w: usize, h: usize, reverse: bool) -> Result<Self> {
+    pub(super) fn oriented(
+        src: &impl Planes,
+        w: usize,
+        h: usize,
+        reverse: bool,
+        up: bool,
+    ) -> Result<Self> {
+        let mut result = Self::default();
+        result.load(src, w, h, reverse, up)?;
+        Ok(result)
+    }
+
+    pub(super) fn load(
+        &mut self,
+        src: &impl Planes,
+        w: usize,
+        h: usize,
+        reverse: bool,
+        up: bool,
+    ) -> Result<()> {
         debug_assert!(w % 16 == 0 && h % 16 == 0);
         let area = w * h;
-        let mut data = heif_pixels::reserve_pixels(area + area / 2)?;
-        data.resize(area + area / 2, 0);
-        let (y, c) = data.split_at_mut(area);
+        let len = area + area / 2;
+        if self.data.capacity() < len {
+            self.data = heif_pixels::reserve_pixels(len)?;
+        }
+        self.data.resize(len, 0);
+        self.width = h;
+        self.height = w;
+        let (y, c) = self.data.split_at_mut(area);
         let (u, v) = c.split_at_mut(area / 4);
         for (plane, out) in [y, u, v].into_iter().enumerate() {
             let stride = if plane == 0 { h } else { h / 2 };
-            for first in (0..stride).step_by(8) {
-                let rows: [&[u8]; 8] = std::array::from_fn(|k| {
-                    let sy = if reverse {
-                        stride - 1 - first - k
-                    } else {
-                        first + k
-                    };
-                    src.row(plane, sy)
-                });
-                transpose8(rows, out, stride, first);
-            }
+            transpose_plane(out, stride, 0, stride, reverse, up, |row| {
+                src.row(plane, row)
+            });
         }
-        Ok(Self {
-            width: h,
-            height: w,
-            data,
-        })
+        Ok(())
+    }
+}
+
+/// Write one transposed plane directly into a band. Input rows can have
+/// padding or pixels past the visible edge. The output band has one row
+/// per visible input column.
+pub(super) fn transpose_plane<'a>(
+    out: &mut [u8],
+    stride: usize,
+    left: usize,
+    h: usize,
+    reverse: bool,
+    up: bool,
+    row: impl Fn(usize) -> &'a [u8],
+) {
+    let w = out.len() / stride;
+    let x = if reverse { stride - left - h } else { left };
+    let source_row = |i| row(if reverse { h - 1 - i } else { i });
+    let source_x = |i| if up { w - 1 - i } else { i };
+    for first in (0..h & !7).step_by(8) {
+        let rows = std::array::from_fn(|k| &source_row(first + k)[..w]);
+        if up {
+            transpose8::<true>(rows, out, stride, x + first);
+        } else {
+            transpose8::<false>(rows, out, stride, x + first);
+        }
+        for j in w & !7..w {
+            let start = j * stride + x + first;
+            let column = rows.map(|r| r[source_x(j)]);
+            out[start..start + 8].copy_from_slice(&column);
+        }
+    }
+    for i in h & !7..h {
+        let src = source_row(i);
+        for (j, dst) in out.chunks_exact_mut(stride).enumerate() {
+            dst[x + i] = src[source_x(j)];
+        }
     }
 }
 
 #[inline]
-fn transpose8(rows: [&[u8]; 8], out: &mut [u8], stride: usize, x: usize) {
-    for (i, block) in out.chunks_exact_mut(8 * stride).enumerate() {
-        let r = std::array::from_fn(|k| <[u8; 8]>::try_from(&rows[k][8 * i..8 * i + 8]).unwrap());
-        let columns = transpose_block(r);
-        for (dst, col) in block.chunks_exact_mut(stride).zip(columns) {
-            dst[x..x + 8].copy_from_slice(&col);
+fn transpose8<const UP: bool>(rows: [&[u8]; 8], out: &mut [u8], stride: usize, x: usize) {
+    // One size check per eight input rows. A column in the source
+    // corresponds to exactly one row in the output plane.
+    assert!(stride >= 8 && x <= stride - 8);
+    let width = out.len() / stride;
+    assert!(rows.iter().all(|row| row.len() == width));
+    let block_size = stride.checked_mul(8).expect("eight rows fit");
+    for (i, block) in out.chunks_exact_mut(block_size).enumerate() {
+        let start = if UP { width - 8 * (i + 1) } else { 8 * i };
+        let r = rows.map(|row| {
+            // SAFETY: each block covers eight whole strides, hence
+            // 8*(i+1) <= width. [u8; 8] has alignment one.
+            unsafe { row.as_ptr().add(start).cast::<[u8; 8]>().read() }
+        });
+        let mut columns = transpose_block(r);
+        if UP {
+            columns.reverse();
+        }
+        for (j, col) in columns.into_iter().enumerate() {
+            // SAFETY: j < 8, x+8 <= stride, and the block is exactly
+            // eight strides. Adjacent iterations write distinct rows.
+            unsafe {
+                block
+                    .as_mut_ptr()
+                    .add(j * stride + x)
+                    .cast::<[u8; 8]>()
+                    .write(col)
+            };
         }
     }
 }
@@ -158,8 +230,8 @@ mod tests {
                 .collect()
         }));
         for h in [16, 32, 176, 256] {
-            for flip in [false, true] {
-                let out = Rotated420::new(&src, 48, h, flip).unwrap();
+            for (flip, up) in [(false, false), (true, false), (false, true), (true, true)] {
+                let out = Rotated420::oriented(&src, 48, h, flip, up).unwrap();
                 for p in 0..3 {
                     let div = if p == 0 { 1 } else { 2 };
                     let n = h / div;
@@ -168,8 +240,82 @@ mod tests {
                         assert_eq!(row.len(), n);
                         for (x, &actual) in row.iter().enumerate() {
                             let sy = if flip { n - 1 - x } else { x };
-                            assert_eq!(actual, src.row(p, sy)[y]);
+                            let sx = if up { 48 / div - 1 - y } else { y };
+                            assert_eq!(actual, src.row(p, sy)[sx]);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn luma_band_clips_padding_and_keeps_both_neighbors() {
+        // Every residue modulo the SIMD block size, including axes
+        // shorter than one block and reversed partial trailing blocks.
+        for w in 1..=17 {
+            for h in 1..=17 {
+                let stride = h + 11;
+                let source: Vec<_> = (0..(w + 3) * h).map(|n| (n * 23 + n / 9) as u8).collect();
+                let row = |r: usize| &source[r * (w + 3)..(r + 1) * (w + 3)];
+                for (reverse, up) in [(true, false), (false, true), (true, true), (false, false)] {
+                    let mut out = vec![0x79; w * stride];
+                    transpose_plane(&mut out, stride, 4, h, reverse, up, row);
+                    let mut expected = vec![0x79; w * stride];
+                    for sy in 0..h {
+                        for sx in 0..w {
+                            let dx = if reverse { stride - 5 - sy } else { 4 + sy };
+                            let dy = if up { w - 1 - sx } else { sx };
+                            expected[dy * stride + dx] = row(sy)[sx];
+                        }
+                    }
+                    assert_eq!(out, expected, "{w}×{h} reverse={reverse} up={up}");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "encode")]
+    #[test]
+    fn transposed_rgb_strips_cover_both_flips_and_partial_edges() {
+        use super::super::{Grid, Nclx, Orientation, Target, render_grid};
+        // Multiple strips in the top row, a clipped right column and
+        // a partial 16-row block in the last row.
+        let (w, h) = (240, 410);
+        let pixels: Vec<_> = (0..w * h)
+            .flat_map(|i| [(i / w) as u8, (i % w) as u8, (i / 11) as u8])
+            .collect();
+        let options = crate::GridEncodeOptions {
+            tile_size: (128, 320),
+            ..Default::default()
+        };
+        let file = crate::encode_grid(&pixels, w, h, options).unwrap();
+        let mut grid = Grid::parse(&file).unwrap();
+        let (w, h) = (w as usize, h as usize);
+        for full_range in [false, true] {
+            grid.color = Some(Nclx {
+                primaries: 1,
+                transfer: 13,
+                matrix: 1,
+                full_range,
+            });
+            grid.orientation.clear();
+            let source = render_grid(&grid, 1, None, Target::Rgb).unwrap();
+            assert_eq!(source.format, super::super::Format::I420);
+            for turn in [1, 3] {
+                for mirror in [false, true] {
+                    grid.orientation = vec![Orientation::Rotate(turn)];
+                    if mirror {
+                        grid.orientation.push(Orientation::Mirror(1));
+                    }
+                    let out = render_grid(&grid, 4, None, Target::Rgb).unwrap();
+                    assert_eq!((out.width as usize, out.height as usize), (h, w));
+                    for (i, rgb) in out.bytes.chunks_exact(3).enumerate() {
+                        let (x, y) = (i % h, i / h);
+                        let sx = if turn == 1 { w - 1 - y } else { y };
+                        let sy = if (turn == 3) ^ mirror { h - 1 - x } else { x };
+                        let start = 3 * (sy * w + sx);
+                        assert_eq!(rgb, &source.bytes[start..start + 3], "pixel {x},{y}");
                     }
                 }
             }

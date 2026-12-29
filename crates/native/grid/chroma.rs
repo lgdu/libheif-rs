@@ -42,6 +42,31 @@ pub(super) fn geometry(img: &PlanarImage, plane: usize) -> (usize, usize, usize)
     )
 }
 
+/// Transpose directly from padded decoder rows into final planar storage.
+/// Complete 16×16 luma blocks guarantee 8×8 chroma blocks on both axes.
+pub(crate) fn transpose_420(
+    src: &impl Planes,
+    view: &PlaneView<'_>,
+    ops: &[Orientation],
+) -> Result<Option<PlanarImage>> {
+    let (w, h) = (view.width(), view.height());
+    if ops.is_empty() || view.format() != Format::I420 || (w | h) & 15 != 0 {
+        return Ok(None);
+    }
+    let t = Transform::new(ops);
+    if !t.transpose {
+        return Ok(None);
+    }
+    let transposed = super::Rotated420::oriented(src, w as usize, h as usize, t.flip_x, t.flip_y)?;
+    Ok(Some(PlanarImage {
+        width: h,
+        height: w,
+        format: view.format(),
+        source_color: view.source_color(),
+        bytes: transposed.data,
+    }))
+}
+
 pub(crate) fn orient(mut image: PlanarImage, ops: &[Orientation]) -> Result<PlanarImage> {
     if ops.is_empty() {
         return Ok(image);
