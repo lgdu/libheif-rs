@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 heif-core = { path = "../heif-core" }
+sharpyuv = { package = "sharpyuv-rs", git = "https://github.com/lgdu/sharpyuv-rs.git", rev = "3cd5f96d67e7a560e0f00bd73621c4e7042e58da" }
 
 [features]
 prefault = []

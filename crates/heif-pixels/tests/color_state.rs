@@ -6,13 +6,20 @@ use heif_pixels::{
 };
 use std::io::{BufWriter, Write};
 
+#[path = "color_state/edges.rs"]
+mod edges;
+
 fn states() -> Vec<ColorState> {
+    states_at(&[8, 12])
+}
+
+fn states_at(depths: &[u8]) -> Vec<ColorState> {
     let mut result = Vec::new();
     for layout in [
         Ycbcr420, Ycbcr422, Ycbcr444, PlanarRgb, RgbLe, RgbBe, Monochrome,
     ] {
         for alpha in [false, true] {
-            for bit_depth in [8, 12] {
+            for &bit_depth in depths {
                 if layout == RgbBe && bit_depth == 8 {
                     continue;
                 }

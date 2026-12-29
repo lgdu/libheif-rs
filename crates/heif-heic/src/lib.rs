@@ -101,7 +101,8 @@ pub use encoder::{
     encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
     encode_planar_in_place_with_threads, encode_planar_with_alpha_backends,
     encode_planar_with_backend, encode_planar_with_threads, encode_tiled_planar,
-    encode_tiled_planar_with_alpha, encode_with_threads, planar_input_capacity,
+    encode_tiled_planar_with_alpha, encode_with_downsampling, encode_with_threads,
+    planar_input_capacity,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,

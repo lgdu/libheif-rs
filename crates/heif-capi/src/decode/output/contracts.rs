@@ -522,7 +522,14 @@ fn unsupported_cases(opt: &mut Settings) -> usize {
 fn color_matrix_roundtrips() {
     for mut opt in conversion_preferences() {
         let count = roundtrip_cases(&mut opt);
-        assert_eq!(count, if opt.downsampling == 3 { 38 } else { 182 });
+        assert_eq!(
+            count,
+            match opt.downsampling {
+                3 if cfg!(heif_sharpyuv) => 94,
+                3 => 38,
+                _ => 182,
+            }
+        );
         eprintln!("p173 504={} 526={count} 528={count}", opt.only_preferred);
         if opt.only_preferred {
             eprintln!("p173 510={} 513={}", opt.downsampling, opt.upsampling);
@@ -569,6 +576,7 @@ fn roundtrip_cases(opt: &mut Settings) -> usize {
                                 matrix == 0,
                             );
                             if dst != 3
+                                && !(cfg!(heif_sharpyuv) && dst == 1)
                                 && opt.downsampling == 3
                                 && (src != dst || image.0.source_color != opt.profile.unwrap())
                             {
@@ -603,6 +611,7 @@ fn roundtrip_cases(opt: &mut Settings) -> usize {
                                 output == 0,
                             );
                             if src != 3
+                                && !(cfg!(heif_sharpyuv) && src == 1)
                                 && opt.downsampling == 3
                                 && (src != dst || image.0.source_color != back_color)
                             {

@@ -14,7 +14,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def oracle(source, build, work, sharp=False):
+def load_source(source, build, sharp):
     tests = build / "tests"
     flags = tests / "CMakeFiles/conversion.dir/flags.make"
     opts = [v for line in flags.read_text().splitlines()
@@ -25,22 +25,11 @@ def oracle(source, build, work, sharp=False):
         raise ValueError("Expected v1.23.7 tests/conversion.cc")
     if ("WITH_LIBSHARPYUV:BOOL=" + ("ON" if sharp else "OFF")) not in (build / "CMakeCache.txt").read_text().splitlines():
         raise ValueError("Wrong libsharpyuv reference build")
-    report = Path(__file__).with_suffix(".inc").read_text()
-    for old, new in [
-        ("void TestConversion(", report + "\nvoid TestConversion("),
-        ("if (!supported) return;", """if (!supported) {
-    record_conversion(options, input_state, target_state, nullptr);
-    return;
-  }"""),
-        ("auto out_image_result = pipeline.convert_image(in_image, nullptr);",
-         "if (pattern) fill_pattern(input_state, in_image.get());\n  "
-         "auto out_image_result = pipeline.convert_image(in_image, nullptr);"),
-        ("// Convert back in the other direction (if supported).",
-         "record_conversion(options, input_state, target_state, out_image.get()); if (pattern) return;")
-    ]:
-        if text.count(old) != 1:
-            raise ValueError(f"Unexpected conversion.cc: {old}")
-        text = text.replace(old, new)
+    return text, opts
+
+
+def build_oracle(source, build, work, sharp, text, opts):
+    tests = build / "tests"
     copy = work / "conversion.cc"
     copy.write_text(text)
     exe = work / "original"
@@ -57,6 +46,28 @@ def oracle(source, build, work, sharp=False):
     flags = (lib / "CMakeFiles/heif.dir/flags.make").read_text()
     if ("-DHAVE_LIBSHARPYUV=1" in flags) != sharp:
         raise ValueError("Unexpected SharpYUV linkage")
+    return exe, env
+
+
+def oracle(source, build, work, sharp=False):
+    text, opts = load_source(source, build, sharp)
+    report = Path(__file__).with_suffix(".inc").read_text()
+    for old, new in [
+        ("void TestConversion(", report + "\nvoid TestConversion("),
+        ("if (!supported) return;", """if (!supported) {
+    record_conversion(options, input_state, target_state, nullptr);
+    return;
+  }"""),
+        ("auto out_image_result = pipeline.convert_image(in_image, nullptr);",
+         "if (pattern) fill_pattern(input_state, in_image.get());\n  "
+         "auto out_image_result = pipeline.convert_image(in_image, nullptr);"),
+        ("// Convert back in the other direction (if supported).",
+         "record_conversion(options, input_state, target_state, out_image.get()); if (pattern) return;")
+    ]:
+        if text.count(old) != 1:
+            raise ValueError(f"Unexpected conversion.cc: {old}")
+        text = text.replace(old, new)
+    exe, env = build_oracle(source, build, work, sharp, text, opts)
     for pattern in ("", "gradient", "line"):
         dest = work / pattern
         dest.mkdir(exist_ok=True)
@@ -161,14 +172,19 @@ def main():
     args = parser.parse_args()
     work = args.work
     work.mkdir(parents=True, exist_ok=True)
-    if bool(os.getenv("HEIF_RS_SHARPYUV_DIR")) != args.sharp:
-        raise ValueError("Set HEIF_RS_SHARPYUV_DIR only for --sharp")
+    disabled = set(filter(None, os.getenv("HEIF_RS_DISABLED", "").split(",")))
+    if args.sharp:
+        if "sharpyuv" in disabled:
+            raise ValueError("--sharp conflicts with HEIF_RS_DISABLED=sharpyuv")
+    else:
+        disabled.add("sharpyuv")
     if args.native_arm and (platform.machine() != "aarch64" or
                             "-ffp-contract=off" in (args.build / "libheif/CMakeFiles/heif.dir/flags.make").read_text()):
         raise ValueError("Use the compiler-default ARM64 build for --native-arm")
     oracle(args.source, args.build, work, args.sharp)
     for pattern in ("", "gradient", "line"):
         env = dict(os.environ, P181_COLOR_EVENTS=str(work / pattern / "rust.csv"))
+        env["HEIF_RS_DISABLED"] = ",".join(sorted(disabled))
         env.pop("P19_PATTERN", None)
         env.pop("P19_OPAQUE_EVENTS", None)
         if pattern:

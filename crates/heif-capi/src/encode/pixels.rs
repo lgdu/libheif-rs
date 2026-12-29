@@ -246,24 +246,22 @@ pub(crate) fn prepare(
         }
     }
     color.source_color = dst;
-    let alpha = if options.save_alpha == 0 {
+    let alpha_channel = if options.save_alpha == 0 {
         None
     } else if interleaved && image.chroma & 1 != 0 {
-        Some(collect(image, &[10], 0, ENCODE_COLOR)?)
-    } else if image.plane(6).is_some() {
-        Some(collect(image, &[6], 0, ENCODE_COLOR)?)
+        Some(10)
     } else {
-        None
+        image.plane(6).map(|_| 6)
     };
-    #[cfg(heif_sharpyuv)]
-    let alpha =
-        if options.color_conversion_options.down == 3 && target == 1 && image.colorspace == 1 {
-            alpha
-                .map(|a| sharp::match_alpha(a, color.format.bit_depth()))
-                .transpose()?
-        } else {
-            alpha
-        };
+    let alpha = alpha_channel
+        .map(|channel| {
+            #[cfg(heif_sharpyuv)]
+            if options.color_conversion_options.down == 3 && target == 1 && image.colorspace == 1 {
+                return sharp::alpha(image, channel, color.format.bit_depth());
+            }
+            collect(image, &[channel], 0, ENCODE_COLOR)
+        })
+        .transpose()?;
     Ok((color, alpha))
 }
 

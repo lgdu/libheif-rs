@@ -26,4 +26,10 @@ name = "heif-pixels"
 version = "0.1.0"
 dependencies = [
  "heif-core",
+ "sharpyuv-rs",
 ]
+
+[[package]]
+name = "sharpyuv-rs"
+version = "0.1.0"
+source = "git+https://github.com/lgdu/sharpyuv-rs.git?rev=3cd5f96d67e7a560e0f00bd73621c4e7042e58da#3cd5f96d67e7a560e0f00bd73621c4e7042e58da"

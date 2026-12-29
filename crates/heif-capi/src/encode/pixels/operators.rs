@@ -61,6 +61,9 @@ fn sharp_yuv_formats_and_policy() {
         (3, true, 8),
         (3, false, 10),
         (3, true, 10),
+        (3, true, 16),
+        (13, true, 16),
+        (15, true, 16),
     ] {
         let mid = 1 << (bits - 1);
         let img = rgb(ch, alpha, bits, mid, true);
@@ -75,19 +78,45 @@ fn sharp_yuv_formats_and_policy() {
             let (color, mask) = result.ok().unwrap();
             color.validate().unwrap();
             assert_eq!(color.format.chroma_id(), 1);
-            assert_eq!(i32::from(color.format.bit_depth()), bits);
+            let output_bits = bits.min(12);
+            assert_eq!(i32::from(color.format.bit_depth()), output_bits);
             assert_eq!(mask.is_some(), alpha);
             for plane in std::iter::once(color).chain(mask) {
+                assert_eq!(i32::from(plane.format.bit_depth()), output_bits);
                 for p in plane.bytes.chunks_exact(plane.format.bytes_per_sample()) {
                     let code = if bits == 8 {
                         u16::from(p[0])
                     } else {
                         u16::from_le_bytes([p[0], p[1]])
                     };
-                    assert!(code.abs_diff(mid) <= 2, "{ch} {bits} {code}");
+                    assert!(
+                        code.abs_diff(1 << (output_bits - 1)) <= 2,
+                        "{ch} {bits} {code}"
+                    );
                 }
             }
         }
+    }
+}
+
+#[cfg(heif_sharpyuv)]
+#[test]
+fn sharp_reduces_original_alpha_without_treating_it_as_color() {
+    let mut enc = Encoder::new(1);
+    enc.chroma = "420";
+    let mut opt = EncodingOptions::default();
+    opt.color_conversion_options.down = 3;
+    opt.color_conversion_options.only_preferred = 1;
+    for chroma in [3, 13, 15] {
+        let image = rgb(chroma, true, 16, 0xabcd, true);
+        let (_, mask) = prepare(&image, &enc, &opt, None).ok().unwrap();
+        let mask = mask.unwrap();
+        assert_eq!(mask.format.bit_depth(), 12);
+        assert!(
+            mask.bytes
+                .chunks_exact(2)
+                .all(|p| p == 0xabcu16.to_le_bytes())
+        );
     }
 }
 

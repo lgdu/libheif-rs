@@ -1,38 +1,237 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! libsharpyuv's RGB to YCbCr 4:2:0 operator. Input and output strides
-//! in this ABI are in bytes. Wide samples use native byte order.
+//! Shared SharpYUV adapter. Keep the original RGB storage borrowed whenever
+//! the three channels have a common stride and are native-endian samples.
 use super::*;
+use sharpyuv::{Rgb, Sample, Yuv420};
 
-#[repr(C)]
-struct ColorSpace {
-    kr: f32,
-    kb: f32,
-    depth: i32,
-    range: i32,
+#[cfg(heif_native_sharpyuv)]
+mod native;
+
+/// Views start at the first R, G and B sample. Strides and step are in bytes.
+/// The caller owns alpha, which never enters the conversion.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct SharpRgb<'a> {
+    pub channels: [&'a [u8]; 3],
+    pub strides: [usize; 3],
+    pub step: usize,
+    pub depth: u8,
+    pub little_endian: bool,
 }
 
-type Matrix = [[i32; 4]; 3];
+impl SharpRgb<'_> {
+    pub fn convert(
+        self,
+        width: u32,
+        height: u32,
+        format: Format,
+        profile: Nclx,
+    ) -> Result<PlanarImage, PixelError> {
+        self.convert_reserved(width, height, format, profile, 0)
+    }
 
-unsafe extern "C" {
-    fn SharpYuvComputeConversionMatrix(space: *const ColorSpace, matrix: *mut Matrix);
-    fn SharpYuvConvert(
-        r: *const u8,
-        g: *const u8,
-        b: *const u8,
-        step: i32,
-        stride: i32,
-        input_depth: i32,
-        y: *mut u8,
-        y_stride: i32,
-        u: *mut u8,
-        u_stride: i32,
-        v: *mut u8,
-        v_stride: i32,
-        output_depth: i32,
-        width: i32,
-        height: i32,
-        matrix: *const Matrix,
-    ) -> i32;
+    pub(super) fn convert_reserved(
+        self,
+        width: u32,
+        height: u32,
+        format: Format,
+        profile: Nclx,
+        capacity: usize,
+    ) -> Result<PlanarImage, PixelError> {
+        if format.chroma_id() != 1 || !matches!(self.depth, 8 | 10 | 12 | 16) {
+            return Err(PixelError::Layout);
+        }
+        let size = PlanarInfo::required_bytes(width, height, format).ok_or(PixelError::Limit)?;
+        let (w, h) = (width as usize, height as usize);
+        let unit = if self.depth == 8 { 1 } else { 2 };
+        let row = (w - 1)
+            .checked_mul(self.step)
+            .and_then(|n| n.checked_add(unit))
+            .ok_or(PixelError::Layout)?;
+        if self.step < unit
+            || self.channels.iter().zip(self.strides).any(|(p, stride)| {
+                stride < row || p.len() < row || (p.len() - row) / stride < h - 1
+            })
+        {
+            return Err(PixelError::Layout);
+        }
+        let common = self.strides.iter().all(|&s| s == self.strides[0]);
+        let stride = self.strides[0];
+        let depth = self.depth;
+        let weights = match profile.matrix {
+            1 => (0.2126, 0.0722),
+            4 => (0.30, 0.11),
+            2 | 5 | 6 => (0.299, 0.114),
+            7 => (0.212, 0.087),
+            9 => (0.2627, 0.0593),
+            _ => return Err(PixelError::UnsupportedMatrix),
+        };
+        let target = Target {
+            format,
+            profile,
+            weights,
+            size,
+            capacity,
+        };
+        if common && unit == 1 {
+            return target.render(Rgb {
+                channels: self.channels,
+                width: w,
+                height: h,
+                depth,
+                step: self.step,
+                stride,
+            });
+        }
+        if common
+            && unit == 2
+            && self.little_endian == cfg!(target_endian = "little")
+            && self.step % 2 == 0
+            && stride % 2 == 0
+            && self
+                .channels
+                .iter()
+                .all(|p| p.as_ptr().cast::<u16>().is_aligned())
+        {
+            let channels = self.channels.map(|bytes| {
+                // SAFETY: the checked alignment leaves no prefix. All u16 bit
+                // patterns are valid and an odd trailing pad byte is unused.
+                unsafe { bytes.align_to::<u16>().1 }
+            });
+            return target.render(Rgb {
+                channels,
+                width: w,
+                height: h,
+                depth,
+                step: self.step / 2,
+                stride: stride / 2,
+            });
+        }
+        // Rare cases: swapped byte order, unaligned words or unequal strides.
+        // Copy only visible samples. Do not include padding or alpha.
+        if unit == 1 {
+            self.repack(w, h, target, |p| p[0])
+        } else {
+            self.repack(w, h, target, |p| {
+                if self.little_endian {
+                    u16::from_le_bytes([p[0], p[1]])
+                } else {
+                    u16::from_be_bytes([p[0], p[1]])
+                }
+            })
+        }
+    }
+
+    fn repack<T: Sample>(
+        self,
+        w: usize,
+        h: usize,
+        target: Target,
+        read: impl Fn(&[u8]) -> T,
+    ) -> Result<PlanarImage, PixelError> {
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(w * h * 3)
+            .map_err(|_| PixelError::Limit)?;
+        for (plane, stride) in self.channels.into_iter().zip(self.strides) {
+            for y in 0..h {
+                let row = &plane[y * stride..];
+                pixels.extend((0..w).map(|x| read(&row[x * self.step..])));
+            }
+        }
+        let (r, gb) = pixels.split_at(w * h);
+        let (g, b) = gb.split_at(w * h);
+        target.render(Rgb::planar(r, g, b, w, h, self.depth))
+    }
+}
+
+struct Target {
+    format: Format,
+    profile: Nclx,
+    weights: (f32, f32),
+    size: usize,
+    capacity: usize,
+}
+
+impl Target {
+    fn render<I: Sample>(&self, rgb: Rgb<'_, I>) -> Result<PlanarImage, PixelError> {
+        let mut bytes = reserve_pixels(self.size.max(self.capacity))?;
+        bytes.resize(self.size, 0);
+        if self.format.bit_depth() == 8 {
+            self.write(rgb, &mut bytes)?;
+        } else {
+            // SAFETY: exclusive access to initialized bytes. Every u16 value
+            // is valid. The allocation stays a Vec<u8> with its original layout.
+            let (prefix, words, suffix) = unsafe { bytes.align_to_mut::<u16>() };
+            if prefix.is_empty() && suffix.is_empty() {
+                self.write(rgb, words)?;
+                if cfg!(target_endian = "big") {
+                    for word in words {
+                        *word = word.to_le();
+                    }
+                }
+            } else {
+                // A byte allocator need not guarantee word alignment.
+                let mut tmp = Vec::new();
+                tmp.try_reserve_exact(self.size / 2)
+                    .map_err(|_| PixelError::Limit)?;
+                tmp.resize(self.size / 2, 0u16);
+                self.write(rgb, &mut tmp)?;
+                for (p, word) in bytes.chunks_exact_mut(2).zip(tmp) {
+                    p.copy_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+        Ok(PlanarImage {
+            width: rgb.width as u32,
+            height: rgb.height as u32,
+            format: self.format,
+            source_color: self.profile,
+            bytes,
+        })
+    }
+
+    fn write<I: Sample, O: Sample>(
+        &self,
+        rgb: Rgb<'_, I>,
+        samples: &mut [O],
+    ) -> Result<(), PixelError> {
+        let (y, uv) = samples.split_at_mut(rgb.width * rgb.height);
+        let (u, v) = uv.split_at_mut(uv.len() / 2);
+        let out = Yuv420::planar(y, u, v, rgb.width, self.format.bit_depth());
+        run(rgb, out, self.weights, self.profile.full_range)
+    }
+}
+
+#[cfg(heif_native_sharpyuv)]
+use native::run;
+
+#[cfg(not(heif_native_sharpyuv))]
+fn run<I: Sample, O: Sample>(
+    rgb: Rgb<'_, I>,
+    out: Yuv420<'_, O>,
+    (kr, kb): (f32, f32),
+    full: bool,
+) -> Result<(), PixelError> {
+    use sharpyuv::{Error, Matrix, Options, Range};
+    let range = if full { Range::Full } else { Range::Limited };
+    let matrix =
+        Matrix::from_kr_kb(kr, kb, out.depth, range).map_err(|_| PixelError::UnsupportedMatrix)?;
+    // SharpYuvConvert uses sRGB refinement irrespective of NCLX transfer.
+    // Keep the CPU's native rounding and automatic SIMD selection.
+    sharpyuv::convert(
+        rgb,
+        out,
+        Options {
+            matrix,
+            ..Options::default()
+        },
+    )
+    .map(|_| ())
+    .map_err(|e| match e {
+        Error::Allocation | Error::Dimensions => PixelError::Limit,
+        _ => PixelError::Layout,
+    })
 }
 
 pub(crate) fn convert(
@@ -57,7 +256,6 @@ pub(crate) fn convert(
 }
 
 /// Convert tightly packed little-endian G, B, R planes to I420.
-/// Shared with the C encoder, which additionally accepts 16-bit input.
 #[doc(hidden)]
 pub fn sharp_gbr(
     gbr: &[u8],
@@ -67,101 +265,24 @@ pub fn sharp_gbr(
     format: Format,
     profile: Nclx,
 ) -> Result<PlanarImage, PixelError> {
-    if format.chroma_id() != 1 || !matches!(depth, 8 | 10 | 12 | 16) {
-        return Err(PixelError::Layout);
-    }
-    let size = PlanarInfo::required_bytes(width, height, format).ok_or(PixelError::Limit)?;
-    let (w, h) = (width as usize, height as usize);
     let unit = if depth == 8 { 1 } else { 2 };
-    let plane = w * h * unit;
-    if gbr.len() != 3 * plane
-        || (depth == 10 || depth == 12)
-            && gbr
-                .chunks_exact(2)
-                .any(|p| u16::from_le_bytes([p[0], p[1]]) >= 1u16 << depth)
-    {
+    let stride = (width as usize)
+        .checked_mul(unit)
+        .ok_or(PixelError::Limit)?;
+    let plane = stride
+        .checked_mul(height as usize)
+        .ok_or(PixelError::Limit)?;
+    if plane.checked_mul(3) != Some(gbr.len()) {
         return Err(PixelError::Layout);
     }
-    let mut native = Vec::new();
-    let rgb = if cfg!(target_endian = "big") && unit == 2 {
-        native
-            .try_reserve_exact(gbr.len())
-            .map_err(|_| PixelError::Limit)?;
-        for p in gbr.chunks_exact(2) {
-            native.extend_from_slice(&[p[1], p[0]]);
-        }
-        &native[..]
-    } else {
-        gbr
-    };
-    let output_depth = format.bit_depth();
-    let (kr, kb) = match profile.matrix {
-        1 => (0.2126, 0.0722),
-        4 => (0.30, 0.11),
-        2 | 5 | 6 => (0.299, 0.114),
-        7 => (0.212, 0.087),
-        9 => (0.2627, 0.0593),
-        _ => return Err(PixelError::UnsupportedMatrix),
-    };
-    let mut bytes = reserve_pixels(size)?;
-    bytes.resize(size, 0);
-    let out = format.bytes_per_sample();
-    let stride = w * out;
-    let chroma = w.div_ceil(2) * out;
-    let u = stride * h;
-    let v = u + chroma * h.div_ceil(2);
-    if v + chroma * h.div_ceil(2) != size
-        || (out == 2 && !bytes.as_ptr().cast::<u16>().is_aligned())
-        || (unit == 2 && !rgb.as_ptr().cast::<u16>().is_aligned())
-    {
-        return Err(PixelError::Layout);
+    let (g, br) = gbr.split_at(plane);
+    let (b, r) = br.split_at(plane);
+    SharpRgb {
+        channels: [r, g, b],
+        strides: [stride; 3],
+        step: unit,
+        depth,
+        little_endian: true,
     }
-    let space = ColorSpace {
-        kr,
-        kb,
-        depth: i32::from(output_depth),
-        range: i32::from(!profile.full_range),
-    };
-    let mut matrix = [[0; 4]; 3];
-    let src = rgb.as_ptr();
-    let dst = bytes.as_mut_ptr();
-    // SAFETY: the allocation cap bounds every signed C dimension and stride.
-    // The three RGB views share a checked read-only buffer. Destination
-    // ranges are disjoint, aligned, and cover exactly the required I420 size.
-    let ok = unsafe {
-        SharpYuvComputeConversionMatrix(&space, &mut matrix);
-        SharpYuvConvert(
-            src.add(2 * plane),
-            src,
-            src.add(plane),
-            unit as i32,
-            (unit * w) as i32,
-            i32::from(depth),
-            dst,
-            stride as i32,
-            dst.add(u),
-            chroma as i32,
-            dst.add(v),
-            chroma as i32,
-            space.depth,
-            width as i32,
-            height as i32,
-            &matrix,
-        )
-    };
-    if ok == 0 {
-        return Err(PixelError::Layout);
-    }
-    if out == 2 && cfg!(target_endian = "big") {
-        for v in bytes.chunks_exact_mut(2) {
-            v.swap(0, 1);
-        }
-    }
-    Ok(PlanarImage {
-        width,
-        height,
-        format,
-        source_color: profile,
-        bytes,
-    })
+    .convert(width, height, format, profile)
 }

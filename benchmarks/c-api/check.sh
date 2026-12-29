@@ -10,8 +10,12 @@ build=$(realpath -m "${CARGO_TARGET_DIR:-target}")
 example="$PWD/target/libheif-bench/libheif-1.23.7/examples/example.heic"
 mkdir -p "$work/rust"
 
-cargo build --release --locked -p heif-capi --target-dir "$build"
+# Match benchmarks/libheif/build.sh. The standalone color initializer depends
+# on this switch (the nested decode/encode defaults do not).
+HEIF_RS_DISABLED="${HEIF_RS_DISABLED:+$HEIF_RS_DISABLED,}sharpyuv" \
+    cargo build --release --locked -p heif-capi --target-dir "$build"
 install -m755 "$build/release/libheif.so" "$work/rust/libheif.so.1"
+install -m644 "$build/release/libheif.a" "$work/rust/libheif.a"
 ln -sfn libheif.so.1 "$work/rust/libheif.so"
 python3 benchmarks/c-api/abi.py --prefix "$prefix" --work "$work/abi" \
     --rust-library "$work/rust/libheif.so.1" --check

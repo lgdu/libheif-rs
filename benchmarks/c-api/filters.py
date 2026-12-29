@@ -70,13 +70,17 @@ def main():
     parser.add_argument('--original', type=Path, default=LIB / 'install/lib/libheif.so.1')
     parser.add_argument('--rust', type=Path, required=True)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--sharp', action='store_true', help='check a pair of SharpYUV-enabled providers')
     parser.add_argument('--reuse-original', action='store_true')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
     require(not args.rust.samefile(args.original), 'expected two distinct libraries')
     rows = run(args)
-    output = args.work / 'c-filters.csv'
-    golden = ROOT / 'docs' / output.name
+    output = args.work / ('c-filters-sharp.csv' if args.sharp else 'c-filters.csv')
+    golden = ROOT / 'docs' / ('p20' if args.sharp else '') / output.name
+    if args.sharp:
+        active = [r for r in rows if r[3] == '420' and r[5] == 'sharp-yuv']
+        require(len(active) == 36 and all(r[8] == 'exact' for r in active), 'SharpYUV 4:2:0 differs')
     require(output.resolve() != golden.resolve(), 'do not overwrite the baseline')
     with output.open('w', newline='') as stream:
         writer = csv.writer(stream, lineterminator='\n')

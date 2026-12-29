@@ -1,4 +1,4 @@
-name: P19 color conversion oracle
+name: P19 and P20 color conversion oracle
 on: workflow_dispatch
 permissions:
   contents: read
@@ -9,10 +9,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         sharp: ['ON', 'OFF']
-        rounding: [separate]
-        include:
-          - { runner: ubuntu-24.04-arm, sharp: 'ON', rounding: native }
-          - { runner: ubuntu-24.04-arm, sharp: 'OFF', rounding: native }
+        rounding: [separate, native]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
@@ -47,21 +44,29 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$ROUNDING" == native ]]; then
-            args=(--native-arm)
+            edges=(--native)
+            args=()
+            if [[ "$(uname -m)" == aarch64 ]]; then args+=(--native-arm); fi
           else
+            edges=(--check)
             args=(--check)
           fi
           if [[ "$SHARP" == ON ]]; then
-            export HEIF_RS_SHARPYUV_DIR="$(pkg-config --variable=libdir libsharpyuv)"
             args+=(--sharp)
+            edges+=(--sharp)
+          else
+            export HEIF_RS_DISABLED=sharpyuv
           fi
           python3 benchmarks/c-api/p181_color.py --source libheif-1.23.7 --build oracle --work results "${args[@]}"
-          cargo test --locked -p heif-pixels --test sequence --lib
+          python3 benchmarks/c-api/p201_color.py --source libheif-1.23.7 --build oracle --work results/p20 "${edges[@]}"
+          cargo test --locked -p heif-pixels --test sequence --test sharp --lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: color-${{ matrix.runner }}-${{ matrix.sharp }}-${{ matrix.rounding }}
           path: |
             results/color*.csv
             results/patterns*.csv
+            results/p20/edges*.csv
+            results/p20/differences.log
           if-no-files-found: error
           retention-days: 10

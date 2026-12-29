@@ -28,6 +28,9 @@ unsafe extern "C" fn heif_color_conversion_options_set_defaults(out: *mut Color)
         // SAFETY: a non-null output points to a writable standalone v1 struct.
         unsafe {
             out.write(Color {
+                // Only the standalone initializer follows HAVE_LIBSHARPYUV.
+                // Nested encoding and decoding defaults still use average.
+                down: if cfg!(heif_sharpyuv) { 3 } else { 2 },
                 only_preferred: 1,
                 ..COLOR
             })

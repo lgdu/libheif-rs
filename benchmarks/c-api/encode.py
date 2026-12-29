@@ -32,6 +32,8 @@ KEYS = 'codec source path format width height quality input_sha256'.split()
 def compile_clients(args):
     flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations', '-fPIC',
              '-I' + str(args.prefix / 'include'), '-L' + str(args.prefix / 'lib')]
+    if getattr(args, 'sharp', False):
+        flags.append('-DHEIF_TEST_SHARP')
     clients = []
     for driver, flag, ext, name in [('CC', 'c11', 'c', 'c'), ('CXX', 'c++17', 'cc', 'cpp')]:
         program = args.work / ('encode-' + name)
@@ -125,6 +127,11 @@ def inputs(args, client):
                              75, path, Path(folder)/'source.rgb')
             require(sha256(raw).hexdigest() == r['original_sha256'], f'changed reference decode {path}')
             yield source, key, 'rgb', w, h, 75, raw
+    elif args.sharp:
+        for layout in ('rgb', 'rgba'):
+            for w, h in [(128, 96), (127, 95), (17, 13)]:
+                for quality in (35, 75, 95):
+                    yield 'synthetic', f'sharp-{w}x{h}', layout, w, h, quality, fixture(layout, w, h)
     else:
         for layout in ('rgb', 'rgba', '420p8', '420p10'):
             raw = fixture(layout, 128, 96)
@@ -191,7 +198,7 @@ def run(args, clients, case):
 
 
 def check(rows, path):
-    with (DOCS / path.name).open() as stream:
+    with (DOCS / ("p20" if path.name.endswith("-sharp.csv") else "") / path.name).open() as stream:
         golden = list(csv.DictReader(stream))
     for a, b in zip(golden, rows, strict=True):
         for field in KEYS + ['c_cross_read', 'cpp_cross_read', 'callback']:
@@ -211,6 +218,7 @@ def main():
     parser.add_argument('--prefix', type=Path, default=LIB/'install')
     parser.add_argument('--rust', type=Path)
     parser.add_argument('--compile-only', action='store_true')
+    parser.add_argument('--sharp', action='store_true', help='require standalone SharpYUV defaults in both writers')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--public', action='store_true', help='eight public RGB sources instead of synthetic controls')
     parser.add_argument('--heic', type=Path, default=TARGET/'heic-public/data')
@@ -229,6 +237,8 @@ def main():
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         rows = list(pool.map(lambda case: run(args, clients, case), items))
     path = args.work/('c-encode-public.csv' if args.public else 'c-encode.csv')
+    if args.sharp:
+        path = path.with_name(path.stem + '-sharp.csv')
     with path.open('w', newline='') as output:
         writer = csv.DictWriter(output, fieldnames=list(rows[0]), lineterminator='\n')
         writer.writeheader()

@@ -89,6 +89,14 @@ static int identity(struct Job j) {
 }
 
 static struct heif_color_profile_nclx *profile(struct Job j, struct heif_encoding_options *o) {
+#ifdef HEIF_TEST_SHARP
+    assert(j.frame.space == heif_colorspace_RGB && !identity(j));
+    heif_color_conversion_options_set_defaults(&o->color_conversion_options);
+    assert(o->color_conversion_options.version == 1);
+    assert(o->color_conversion_options.preferred_chroma_downsampling_algorithm == heif_chroma_downsampling_sharp_yuv);
+    assert(o->color_conversion_options.preferred_chroma_upsampling_algorithm == heif_chroma_upsampling_bilinear);
+    assert(o->color_conversion_options.only_use_preferred_chroma_algorithm);
+#endif
     o->save_alpha_channel = !j.drop_alpha;
     if (j.rotate) o->image_orientation = heif_orientation_rotate_90_cw;
     if (j.frame.space == heif_colorspace_RGB && !identity(j)) return NULL;

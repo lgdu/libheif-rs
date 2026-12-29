@@ -599,6 +599,31 @@ fn to_yuv(
                     converted.resample_chroma(output_format, ChromaFilter::Average)?,
                 ));
             }
+            #[cfg(heif_sharpyuv)]
+            3 if target.chroma_id() == 1 && profile.matrix != 0 => {
+                // Keep the decoded depth through RGB. SharpYUV quantizes
+                // directly to the requested YUV depth, including HDR→8.
+                let gbr = if image.format == full && source.matrix == 0 && source.full_range {
+                    image
+                } else {
+                    image.convert_via_rgb(
+                        full,
+                        Nclx {
+                            matrix: 0,
+                            full_range: true,
+                            ..profile
+                        },
+                    )?
+                };
+                return Ok(Some(heif_pixels::sharp_gbr(
+                    &gbr.bytes,
+                    gbr.width,
+                    gbr.height,
+                    input.bit_depth(),
+                    output_format,
+                    profile,
+                )?));
+            }
             _ => return Err(Failure::Conversion),
         }
     }

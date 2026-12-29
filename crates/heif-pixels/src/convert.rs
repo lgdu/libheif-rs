@@ -130,7 +130,7 @@ impl ColorState {
     ///
     /// Uses version 1 of the sequence filter preferences. Strict selection
     /// rejects unavailable filters only if resampling is actually needed.
-    /// Set HEIF_RS_SHARPYUV_DIR at build time to enable SharpYUV for 4:2:0.
+    /// SharpYUV uses the single-threaded Rust backend for 4:2:0 by default.
     /// Subsampled GBR requires nearest sampling.
     /// When the only change is adding opaque alpha, the original colour
     /// planes are preserved. See [Self::convert_libheif] for the upstream
@@ -147,9 +147,10 @@ impl ColorState {
     }
 
     /// Reproduce libheif 1.23.7's chosen operators even when only adding
-    /// opaque alpha to YCbCr. The RGB intermediate may clip or resample
-    /// colour. For states where libheif has no such route, retain the
-    /// lossless extension provided by [Self::convert].
+    /// opaque alpha to YCbCr or changing 10↔12 bits via SharpYUV. The RGB
+    /// intermediate may clip or resample colour. This includes the original
+    /// SharpYUV operator's 10→12 alpha replication. For states where libheif
+    /// has no route, keep the extension provided by [Self::convert].
     pub fn convert_libheif(
         self,
         width: u32,
@@ -168,7 +169,7 @@ impl ColorState {
         input: &[u8],
         target: Self,
         options: SequenceColorOptions,
-        match_opaque_route: bool,
+        match_libheif: bool,
     ) -> Result<Vec<u8>, ColorConversionError> {
         use ColorConversionError::*;
         let source = self.format()?;
@@ -199,7 +200,7 @@ impl ColorState {
         if direct
             && self.layout == target.layout
             && self.bit_depth == target.bit_depth
-            && !(match_opaque_route && add_yuv_alpha)
+            && !(match_libheif && add_yuv_alpha)
         {
             // A planar alpha plane is a suffix, so attaching or removing it
             // can use a single output allocation even for subsampled GBR.
@@ -230,6 +231,88 @@ impl ColorState {
             return Err(Downsampling);
         }
 
+        // The route determines where quantization occurs. Layout steps
+        // need no temporary image: RGB stays in G/B/R planes until export.
+        let mut prefs = options;
+        if sharp && !sharp_available && !strict {
+            prefs.downsampling = ChromaDownsampling::Average;
+            prefs.only_use_preferred_chroma_algorithm = true;
+        }
+        // libheif's plane depth operators require one 8-bit endpoint.
+        // Only SharpYUV can change directly between two wide depths. Find
+        // that route before considering the extra Rust depth operator.
+        let wide_sharp = match_libheif
+            && sharp_available
+            && (!strict || sharp)
+            && self.bit_depth != target.bit_depth
+            && self.bit_depth > 8
+            && target.bit_depth > 8;
+        let path = if wide_sharp {
+            route::plan(self, target, prefs, false)
+        } else {
+            None
+        };
+        let path = if let Some(path) = path {
+            path
+        } else if !direct || add_yuv_alpha {
+            match route::plan(self, target, prefs, true) {
+                Some(path) => path,
+                None if direct => Vec::new(),
+                None => return Err(Downsampling),
+            }
+        } else {
+            Vec::new()
+        };
+        #[cfg(heif_sharpyuv)]
+        let sharp_alpha = match_libheif
+            && self.bit_depth == 10
+            && target.bit_depth == 12
+            && matches!(path.last(), Some((route::Step::Sharp, _)));
+        let alpha_code = |v: u16| {
+            // rgb2yuv_sharp.cc::Shift uses 8 - shift, even for 10-bit input.
+            #[cfg(heif_sharpyuv)]
+            if sharp_alpha {
+                return (v << 2) | (v >> 6);
+            }
+            source.rescale_alpha(v, dest)
+        };
+        // A pure layout change does not affect sample values. Hand the
+        // original storage directly to SharpYUV, including packed RGBA.
+        // Never bypass a depth change or any other quantizing operation.
+        #[cfg(heif_sharpyuv)]
+        if self.rgb()
+            && matches!(path.split_last(), Some(((route::Step::Sharp, _), prefix))
+            if prefix.iter().all(|(step, _)| *step == route::Step::Layout))
+        {
+            let step = if self.layout == ColorLayout::PlanarRgb {
+                b
+            } else {
+                (3 + usize::from(self.alpha)) * b
+            };
+            let mut bytes = sharp::SharpRgb {
+                channels: [0, 1, 2].map(|c| &input[self.rgb_index(0, c, n) * b..]),
+                strides: [width as usize * step; 3],
+                step,
+                depth: self.bit_depth,
+                little_endian: self.layout != ColorLayout::RgbBe,
+            }
+            .convert_reserved(width, height, dest, to, out_len)?
+            .bytes;
+            if target.alpha {
+                for i in 0..n {
+                    let value = if self.alpha {
+                        read(self.rgb_index(i, 3, n))
+                    } else {
+                        (1 << self.bit_depth) - 1
+                    };
+                    bytes.extend_from_slice(
+                        &alpha_code(value).to_le_bytes()[..dest.bytes_per_sample()],
+                    );
+                }
+            }
+            return Ok(bytes);
+        }
+
         // Normalize RGB to planar GBR. Alpha stays in the borrowed input
         // until the final write, never passing through the colour matrix.
         let color_len = input.len() - usize::from(self.alpha) * n * b;
@@ -251,25 +334,13 @@ impl ColorState {
             format: source,
             bytes,
         };
-        // The route determines where quantization occurs. Layout steps
-        // need no temporary image: RGB stays in G/B/R planes until export.
-        let mut prefs = options;
-        if sharp && !sharp_available && !strict {
-            prefs.downsampling = ChromaDownsampling::Average;
-            prefs.only_use_preferred_chroma_algorithm = true;
+        let mut state = self;
+        for (op, next) in path {
+            image = apply(image, state, op, next)?;
+            state = next;
         }
-        if !direct || add_yuv_alpha {
-            match route::plan(self, target, prefs) {
-                Some(path) => {
-                    let mut state = self;
-                    for (op, next) in path {
-                        image = apply(image, state, op, next)?;
-                        state = next;
-                    }
-                }
-                None if direct => {}
-                None => return Err(Downsampling),
-            }
+        if !target.rgb() && !target.alpha && image.format == dest {
+            return Ok(image.bytes);
         }
         let converted = image.format;
         let original_step = b;
@@ -312,7 +383,7 @@ impl ColorState {
                 } else {
                     image.bytes.len() / b + i
                 };
-                put(offset, source.rescale_alpha(value, dest));
+                put(offset, alpha_code(value));
             }
         }
         Ok(output)

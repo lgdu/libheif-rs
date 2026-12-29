@@ -28,8 +28,8 @@ pub enum ChromaDownsampling {
     Nearest = 1,
     #[default]
     Average = 2,
-    /// Use SharpYUV for 4:2:0 when built with HEIF_RS_SHARPYUV_DIR.
-    /// Otherwise fall back to Average unless strict selection is requested.
+    /// Use SharpYUV for 4:2:0. The default build uses sharpyuv-rs.
+    /// When disabled, fall back to Average unless strict selection is requested.
     SharpYuv = 3,
 }
 

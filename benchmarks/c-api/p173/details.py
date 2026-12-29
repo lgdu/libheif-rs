@@ -64,7 +64,7 @@ def run_tests(work, ports):
         print(f"{package}: {len(tests)} named Rust tests passed")
     by_source = {src: v for (src, _), v in records.items()}
     if "tests/conversion.cc#L1186" not in by_source:
-        raise ValueError("Set HEIF_RS_SHARPYUV_DIR to run conversion.cc:1186 with libsharpyuv")
+        raise ValueError("Enable SharpYUV to run conversion.cc:1186")
     validate_combinations(by_source)
     return records
 

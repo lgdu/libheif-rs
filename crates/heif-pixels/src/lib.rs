@@ -10,9 +10,12 @@ mod components;
 mod convert;
 pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
+/// Whether this build accepts strict SharpYUV downsampling requests.
+pub const SHARP_YUV_AVAILABLE: bool = cfg!(heif_sharpyuv);
+
 #[cfg(heif_sharpyuv)]
 #[doc(hidden)]
-pub use convert::sharp::sharp_gbr;
+pub use convert::sharp::{SharpRgb, sharp_gbr};
 pub use convert::{ColorConversionError, ColorLayout, ColorState};
 mod encode;
 mod uncompressed;

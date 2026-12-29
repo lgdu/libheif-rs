@@ -28,6 +28,9 @@ mod hdr;
 mod in_place;
 mod mux;
 pub use mux::sequence_config;
+#[path = "../../native/rgb_encode.rs"]
+mod rgb_encode;
+pub use rgb_encode::encode_with_downsampling;
 #[path = "../../native/sequence_encode.rs"]
 mod sequence_encode;
 pub use sequence_encode::{

@@ -42,6 +42,7 @@ pub(super) fn plan(
     src: State,
     dst: State,
     opts: SequenceColorOptions,
+    allow_wide_depth: bool,
 ) -> Option<Vec<(Step, State)>> {
     let dst = canonical(dst);
     let mut queue = vec![Node {
@@ -66,6 +67,13 @@ pub(super) fn plan(
         let idx = done.len();
         done.push(current);
         edges(current.state, dst, opts, |state, step, cost| {
+            if !allow_wide_depth
+                && step == Step::Depth
+                && current.state.bit_depth > 8
+                && state.bit_depth > 8
+            {
+                return;
+            }
             if done.iter().any(|v| v.state == state) {
                 return;
             }
