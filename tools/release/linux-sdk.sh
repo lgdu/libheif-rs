@@ -65,7 +65,11 @@ cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
 # Preserve the sources and license texts of statically linked Rust dependencies.
 # The release build has already fetched everything in this workspace lockfile.
-cargo vendor --locked --offline --versioned-dirs "$sdk/rust-dependencies" >/dev/null
+if [[ -n "${HEIF_SDK_VENDOR:-}" ]]; then
+    python3 tools/release/offline-vendor.py "$HEIF_SDK_VENDOR" "$sdk/rust-dependencies"
+else
+    cargo vendor --locked --offline --versioned-dirs "$sdk/rust-dependencies" >/dev/null
+fi
 test -s "$sdk/rust-dependencies/alloc-no-stdlib-2.0.4/LICENSE"
 for notice in LICENSE NOTICE PATENTS; do
     test -s "$sdk/rust-dependencies/sharpyuv-rs-0.1.0/$notice"

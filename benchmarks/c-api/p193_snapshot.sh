@@ -55,6 +55,10 @@ case "$1" in
     cp target/c-api/p193-plugins.csv /result/
     # Keep this opt-in build separate from the packaged default library.
     sha256sum target/release/libheif.so > /result/discovery.sha256
+    if [[ -d /snapshot/release ]]; then
+        bash benchmarks/c-api/p204_sdk.sh /result/release /snapshot/release /snapshot/vendor
+        cmp /result/p193-plugins.csv /result/release/plugins.csv
+    fi
     ;;
   *) exit 2 ;;
 esac
