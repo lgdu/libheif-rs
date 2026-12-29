@@ -19,6 +19,9 @@
 #ifdef HEIF_AVIF_METER
 extern "C" void avif_meter_begin();
 extern "C" void avif_meter_finish();
+#elif defined(HEIF_HEIC_METER)
+extern "C" void heic_meter_begin();
+extern "C" void heic_meter_finish();
 #endif
 
 struct Rejected : std::runtime_error {
@@ -151,6 +154,8 @@ static void run(const char* file, int threads, std::string_view mode) {
     const auto start = Clock::now();
 #ifdef HEIF_AVIF_METER
     avif_meter_begin();
+#elif defined(HEIF_HEIC_METER)
+    heic_meter_begin();
 #endif
     auto ctx = own(heif_context_alloc(), heif_context_free);
     heif_context_set_max_decoding_threads(ctx.get(), threads == 1 ? 0 : threads);
@@ -194,6 +199,8 @@ static void run(const char* file, int threads, std::string_view mode) {
     const auto* plane = heif_image_get_plane_readonly2(img, channel, &stride);
 #ifdef HEIF_AVIF_METER
     avif_meter_finish();
+#elif defined(HEIF_HEIC_METER)
+    heic_meter_finish();
 #endif
     const auto elapsed = Clock::now() - start;
     const bool wide = mode == "wide" || mode == "wide-alpha";

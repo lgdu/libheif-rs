@@ -44,9 +44,9 @@ def build(native, cmake, cargo, work, headers):
     deps = cargo / "release/deps"
     adapter, = deps.glob("libheif_avif-*.rlib")
     link = [str(obj), *flags, f"-L{native}/lib", "-ldav1d"]
-    subprocess.run(["rustc", "--edition=2024", "-O", HERE / "avif_self.rs",
+    subprocess.run(["rustc", "--edition=2024", "-O", HERE / "rgb_self.rs",
                     "-L", f"dependency={deps}", "-L", f"native={native}/lib",
-                    "--extern", f"heif_avif={adapter}", *[f"-Clink-arg={arg}" for arg in link],
+                    "--extern", f"adapter={adapter}", *[f"-Clink-arg={arg}" for arg in link],
                     "-o", work / "rust-self"], check=True)
 
 

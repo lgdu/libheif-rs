@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Relink the existing, uninstrumented Rust adapter with the dav1d API clock.
+//! Relink the existing, uninstrumented Rust adapter with an API clock.
 use std::{
     env, fs,
     hint::black_box,
@@ -7,8 +7,12 @@ use std::{
 };
 
 unsafe extern "C" {
-    fn avif_meter_begin();
-    fn avif_meter_finish();
+    #[cfg_attr(heic, link_name = "heic_meter_begin")]
+    #[cfg_attr(not(heic), link_name = "avif_meter_begin")]
+    fn meter_begin();
+    #[cfg_attr(heic, link_name = "heic_meter_finish")]
+    #[cfg_attr(not(heic), link_name = "avif_meter_finish")]
+    fn meter_finish();
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -17,10 +21,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let threads = args.next().ok_or("threads")?.parse()?;
     let mode = args.next().ok_or("mode")?;
     // SAFETY: the meter is used in one process for one synchronous decode.
-    unsafe { avif_meter_begin() };
-    let image = heif_avif::decode_with_threads(&bytes, threads)?;
+    unsafe { meter_begin() };
+    let image = adapter::decode_with_threads(&bytes, threads)?;
     // SAFETY: decode joins all of its picture workers before returning.
-    unsafe { avif_meter_finish() };
+    unsafe { meter_finish() };
     let (w, h) = (image.width, image.height);
     if mode == "rgb8" {
         println!("{w} {h} 8");
