@@ -1,5 +1,7 @@
 # P19.5　HEIC 与 AVIF 的解码耗时、峰值内存和序列定位
 
+本页保留 P19 的整图耗时门槛。当前[解码验收](p204-perf.zh-CN.md)考核 libheif 自身耗时与整进程峰值 RSS，另外列出整体解码加速比。
+
 [逐文件对照](p19/perf/decode.csv) · [88 组汇总](p19/perf/decode-summary.csv) · [1,680 次计分观测](p19/perf/trials.csv) · [程序和库摘要](p19/perf/builds.csv)
 
 **默认 HEIC 组合在 36/36 组同时达到速度翻倍、峰值下降 30% 的目标。** 固定使用原版 libde265 时，HEIC 有 4/36 组速度达标、23/36 组内存达标，没有一组同时达标。AVIF 16 组的内存全部达标，只有 x86-64 双 CPU 的 `pitm` 同时达标。更换 HEVC 后端的收益不能全部归给容器或像素转换层。

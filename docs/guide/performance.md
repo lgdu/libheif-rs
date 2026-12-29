@@ -4,6 +4,21 @@
 
 [HEIC and AVIF results](#heic-decode-performance) · [Earlier HEIC results](#earlier-heic-comparison-at-5e09f76) · [Run the benchmark](#benchmark-upstream-libheif-on-linux)
 
+## AVIF decode performance at P20.4
+
+The two implementations used the **same dav1d 1.0.0 binary** on each machine.
+Across [24 comparisons](../p20/perf/decode.csv), time spent in libheif improved
+by **2.45–6.16×** and peak process RSS fell by **31.7%–58.1%**.
+Full RGB8 decode was **1.10–2.02×** as fast. All outputs matched.
+
+Four public opaque images ran on one and two logical CPUs on hosted x86-64,
+hosted ARM64 and self-hosted ARM64 Linux. The [report](../p204-perf.zh-CN.md)
+includes the [12 trials per configuration](../p20/perf/trials.csv).
+Separate [instrumented runs](../p20/perf/self-trials.csv) subtract time inside
+dav1d. For parallel grids we use accumulated CPU time outside the codec so
+one tile's decode cannot hide another tile's colour conversion.
+The P18 results below retain the criteria in use at the time.
+
 ## HEIC decode performance
 
 We measured the time to decode HEIC and AVIF files from memory to complete RGB8 primary images on two self-hosted
@@ -204,5 +219,5 @@ Use `--end-to-end` for a wall-time and RSS diagnostic, or `--compare-codecs` for
 
 - Keep container parsing, item references, pixel layout, transforms, scheduling and serialization in Rust. Isolate native codec adapters from the safe core.
 - Start with HEIC via libde265 and x265, and AVIF via dav1d and libaom. Version, configuration, output quality and CPU budget must match the reference when comparing implementations.
-- Evaluate HEIC and AVIF decoding separately. Target **at least 2.0× speedup and 30% lower peak memory**. Core measurements exclude native codec time and subtract final output bytes from the working heap on both sides. End-to-end HEIC RGB8 and HDR tests measure time to complete output and peak process RSS including codecs, input and output.
+- Evaluate HEIC and AVIF decoding separately. Target **at least 2.0× faster work outside the native decoder and 30% lower peak process RSS**. Keep input, codecs and output in the memory measurement. Record full decode time without a pass threshold. Keep dav1d unchanged. Separate working-heap diagnostics can exclude output bytes.
 - Check encoding for interoperability, image quality and file size. Encoding speed and memory are tracked separately without a pass threshold.

@@ -828,7 +828,9 @@ def p20(tables):
     linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
                "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
                "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
-               "docs/p13-packaging.zh-CN.md docs/p20/offline.csv")
+               "docs/p13-packaging.zh-CN.md docs/p20/offline.csv benchmarks/c-api/p204_sdk.sh "
+               "benchmarks/c-api/p204_snapshot.py docs/p20/distribution/offline.csv "
+               "docs/p20/distribution/default-sdk.csv")
     web = ("crates/heif-webcodecs/webcodecs.mjs crates/heif-webcodecs/webcodecs.test.mjs "
            "crates/heif-webcodecs/src/software/movie.rs crates/heif-webcodecs/src/software/edits.rs "
            "benchmarks/sequence/web_monochrome.py benchmarks/sequence/web_passes.py "
@@ -858,6 +860,27 @@ def p20(tables):
             elif table == "api" and row.name == "heif_color_conversion_options_set_defaults":
                 gap = ("独立初始化随 SharpYUV 构建状态选择严格 SharpYUV 或平均采样。内嵌默认值单独核对。")
                 evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
+            elif table == "features" and row.name == "AVIF 解码":
+                gap = gap.replace("。。", "。")
+                gap += (" P20 固定 dav1d 1.0.0，四份不透明静图单、双 CPU 在三台机器共 24 组，"
+                        "库自身加速 2.45–6.16 倍，整进程峰值 RSS 下降 31.7%–58.1%。"
+                        "整体解码加速 1.10–2.02 倍，仅作记录。")
+                evidence = ("crates/heif-pixels/src/color.rs benchmarks/heic-public/avif_meter.c "
+                            "benchmarks/heic-public/p204_avif.py benchmarks/heic-public/p204_report.py "
+                            "docs/p204-perf.zh-CN.md docs/p20/perf/decode.csv docs/p20/perf/trials.csv "
+                            "docs/p20/perf/self-trials.csv")
+            elif table == "features" and row.name == "AVIF ISO 增益图封装":
+                gap += (" P20 HEIC 和 AVIF 各 8 份核对 altr、两套 ICC 与 clli、mdcv 关联及两个输入的 RGBA10。"
+                        "严格 libavif 按顺序选择基图或连同增益图解码。手机自动显示亮度未验证。")
+                evidence = ("crates/heif-core/src/pair/presentation.rs crates/heif-core/src/item/iso.rs "
+                            "crates/native/gain_encode.rs crates/native/gain_encode/presentation.rs "
+                            "benchmarks/c-api/p20_presentation.c benchmarks/c-api/p20_presentation.py "
+                            "docs/p20/presentation.csv")
+            elif table == "features" and row.name == "动态插件":
+                gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，显式与自动发现各验 16 轮、"
+                        "8 个工作线程、32 次初始化与清理、64 次会话。")
+                evidence = (linkage + " benchmarks/c-api/p203_plugins.sh docs/p20/distribution/plugins.csv "
+                            "docs/p20/distribution/x86_64-discovery.sha256 docs/p20/distribution/aarch64-discovery.sha256")
             elif table == "features" and row.name == "色度转换选项":
                 gap += (" P20 默认启用 sharpyuv-rs，新增 10 位、奇数宽高与单像素轴。按开关各验证 1,229,312 组，"
                         "关闭浮点乘加收缩后双平台原版已定义的分量全部一致。ARM64 默认编译时最大差 17 个 12 位码值，"

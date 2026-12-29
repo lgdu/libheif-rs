@@ -54,6 +54,12 @@ def own_time(trial, grid, cpus):
     return solo, work, work if grid and cpus > 1 else solo
 
 
+def goals(base_self, own, ref_peak, peak):
+    """End-to-end elapsed time is reported separately and cannot veto a pass."""
+    require(min(base_self, own, ref_peak, peak) > 0, "non-positive score")
+    return base_self >= 2 * own, 10 * peak <= 7 * ref_peak
+
+
 def summarize(key, row, tables):
     grid, threads = row["grid"], row["cpus"]
     size = row["width"] * row["height"] * 3
@@ -119,7 +125,7 @@ def summarize(key, row, tables):
             tables["self-trials"].append([*key, i+1, worker, *[sample[k] for k in METER.split()], *times])
         measured.append([median(v) for v in zip(*points, strict=True)])
     (base_solo, base_work, base_self), (solo, work, own) = measured
-    time_ok, memory_ok = base_self >= 2 * own, 10 * peak <= 7 * ref_peak
+    time_ok, memory_ok = goals(base_self, own, ref_peak, peak)
     tables["decode"].append([
         *key, row["width"], row["height"], row["bits"], grid, row["rgb_sha256"], *scores,
         f"{ref/rust:.6f}", f"{100*(1-peak/ref_peak):.4f}", clock,

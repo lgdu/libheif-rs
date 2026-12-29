@@ -78,11 +78,48 @@ class MatrixTests(unittest.TestCase):
                          {("aarch64", "466"), ("x86_64", "466")})
         for table, name in (("features", "色度转换选项"), ("features", "独立图块"),
                             ("features", "ICC 配置"), ("features", "叠加图"),
+                            ("features", "动态插件"), ("features", "AVIF ISO 增益图封装"),
+                            ("features", "AVIF 解码"),
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
             self.assertEqual(row.phase, "P20")
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
+
+    def test_p20_renditions_and_repeat_builds(self):
+        def read(name):
+            with (ROOT / "docs/p20" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        files = read("presentation.csv")
+        self.assertEqual(len(files), 16)
+        self.assertEqual(len({r["file"] for r in files}), 16)
+        for a, b in zip(files[:8], files[8:], strict=True):
+            name = a.pop("file").removesuffix(".avif")
+            self.assertEqual(b.pop("file"), name + ".heic")
+            self.assertEqual(a.pop("strict_libavif"), "base" if name.endswith("-base") else "base+gain")
+            self.assertEqual(b.pop("strict_libavif"), "")
+            # A padded HEVC primary carries an extra Grid item for its visible area.
+            if name.startswith("flat-"):
+                self.assertEqual((a.pop("tone_id"), b.pop("tone_id")), ("3", "4"))
+            self.assertEqual(a, b)
+            self.assertEqual(a["preferred"], "base" if name.endswith("-base") else "alternate")
+            self.assertEqual(a["icc"], "alternate" if name in ("pq", "hlg") else "base")
+            self.assertEqual({a["icc"], a["clli_mdcv"]}, {"base", "alternate"})
+        sets = [read(name) for name in ("offline.csv", "distribution/offline.csv", "distribution/default-sdk.csv")]
+        for panel in sets:
+            self.assertEqual([r["arch"] for r in panel], ["aarch64", "x86_64"])
+        for old, current, release in zip(*sets, strict=True):
+            self.assertEqual(current["commit"], release["commit"])
+            self.assertNotEqual(old["commit"], current["commit"])
+            for key in ("inputs_sha256", "installed_sha256", "lock_sha256", "image_id", "stable_exports"):
+                self.assertEqual(old[key], current[key])
+            self.assertNotEqual(release["archive"], current["tar_sha256"])
+            self.assertNotEqual(release["shared"], current["library_sha256"])
+            for key in ("archive", "shared", "static", "decoder", "discovery", "inputs", "manifest"):
+                self.assertRegex(release[key], r"^[0-9a-f]{64}$")
+        self.assertEqual([tuple(map(int, r.values())) for r in read("distribution/plugins.csv")],
+                         [(i, 16, 8, 32, 32, 64) for i in (0, 1)])
 
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
