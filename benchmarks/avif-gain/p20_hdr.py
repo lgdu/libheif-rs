@@ -31,7 +31,8 @@ HEIC = {
           "9fb344a1ef42f0b1c7954c174e2f4cae5241fc4e/tests/data/heic/"
           "yuv420_image_with_yuv400_gainmap.heic",
           "55691231e86dbdcab254d26887174779dc2c612876c4ddb8e7ef72f7c11844b5"),
-    "T": ("https://raw.githubusercontent.com/openharmony/applications_app_samples/HEAD/"
+    "T": ("https://raw.githubusercontent.com/openharmony/applications_app_samples/"
+          "a826ab0e75fe51d028c1c5af58188e908736b53b/"
           "code/BasicFeature/Media/Image/photomodify/src/main/resources/rawfile/"
           "HEIFISOMultiChannelBaseColor0512V12.heic",
           "ccd4695f68adc5350100eb9023a99d66416bda3693df078672ff334aaaaeec6a"),
