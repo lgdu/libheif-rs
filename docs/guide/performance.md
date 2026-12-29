@@ -13,8 +13,8 @@ fixed-bitstream AVIF HDR tests separate from the three main panels.
 
 The two implementations used the **same dav1d 1.0.0 binary** on each machine.
 Across [24 comparisons](../p20/perf/decode.csv), time spent in libheif improved
-by **2.45–6.16×** and peak process RSS fell by **31.7%–58.1%**.
-Full RGB8 decode was **1.10–2.02×** as fast. All outputs matched.
+by **2.88–6.80×** and peak process RSS fell by **31.9%–58.3%**.
+Full RGB8 decode was **1.13–1.93×** as fast. All outputs matched.
 
 Four public opaque images ran on one and two logical CPUs on hosted x86-64,
 hosted ARM64 and self-hosted ARM64 Linux. The [report](../p204-perf.zh-CN.md)
@@ -27,17 +27,19 @@ one tile's decode cannot hide another tile's colour conversion.
 
 All [102 layer comparisons](../p20/perf/hdr-decode.csv) passed both targets.
 With the same dav1d 1.5.1 library in each pair, the work outside the codec was
-**2.55–6.45× faster** and peak RSS was **31.92–52.77% lower**. Full decode and
-composition ran at **1.02–3.03×** the reference speed. The reference combines
+**2.30–7.01× faster** and peak RSS was **32.93–52.65% lower**. Full decode and
+composition ran at **0.99–3.18×** the reference speed. The reference combines
 libheif 1.23.7 with an external display mapper. The independent library timer
 stops after the base, alpha when present, and gain layers are available.
 The [report](../p204-hdr.zh-CN.md) covers 14 public inputs and three generated
 grids. The [18 extra comparisons](../p20/perf/hdr-grid-cross.csv) exchange the
-CPU budgets to compare identical grid bitstreams.
+CPU budgets to compare identical grid bitstreams. The slowest full decode in
+the primary set was the synthetic grid on hosted ARM64 with two CPUs. Its
+median rose from 5.876 to 5.935 ms while peak RSS fell by 34.52%.
 
 ## HEIC decode performance
 
-### P20.4 results at [80799f0](https://github.com/lgdu/libheif-rs/tree/80799f0e9d5b7424d0d3345ac5b0da36bcb77dfe)
+### P20.4 results at [c209be3](https://github.com/lgdu/libheif-rs/tree/c209be3ba6461f1efb997b89726829b174e2d77c)
 
 We compared libheif 1.23.7 and libde265 1.1.3 with the same Rust executable
 loading either the official libde265-rs v0.1.2 shared library or libde265 1.1.3.
@@ -47,8 +49,8 @@ one CPU. All 54 full RGB8 outputs matched, including the two phone photos.
 
 | Rust HEIC decoder | Time outside the decoder | Peak RSS reduction | Full decode speedup | Both targets |
 |---|---:|---:|---:|---:|
-| libde265-rs v0.1.2 | 3.13–6.67× faster | 32.12–39.81% | 2.21–4.46× | 54/54 |
-| libde265 1.1.3 | 2.95–6.31× faster | 16.46–33.66% | 1.10–2.35× | 35/54 |
+| libde265-rs v0.1.2 | 3.11–10.84× faster | 31.48–39.60% | 2.22–5.28× | 54/54 |
+| libde265 1.1.3 | 2.95–10.82× faster | 15.57–33.63% | 1.10–2.32× | 35/54 |
 
 The targets are 2× faster work outside the decoder and 30% lower peak
 process RSS. Full decode speed is reported separately. The Linux SDK

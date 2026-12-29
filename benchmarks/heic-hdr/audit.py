@@ -60,9 +60,12 @@ def audit(folder):
             assert median(peaks) / 1024 == float(row[key+'_median_mib'])
         assert float(row['D_speedup']) == float(row['A_ms']) / float(row['D_ms'])
         assert float(row['D_reduction']) == 1 - float(row['D_mib']) / float(row['A_mib'])
-        both = (2 * float(row['D_ms']) <= float(row['A_ms']) and
-                10 * float(row['D_mib']) <= 7 * float(row['A_mib']))
-        assert row['D_both'] == str(both)
+        memory = 10 * float(row['D_mib']) <= 7 * float(row['A_mib'])
+        if 'D_memory_ok' in row:
+            assert row['D_memory_ok'] == str(memory)
+        else:
+            # Archived pre-P20 results used a threshold on full display time.
+            assert row['D_both'] == str(memory and 2 * float(row['D_ms']) <= float(row['A_ms']))
     print(folder.name, f"{len(summary)}/{len(checks)} Y8, RGB8 and HDR16 equal, {len(trials)} trials checked")
     report('all', summary)
 
@@ -77,10 +80,9 @@ def report(name, summary):
     print(f"  {name} n={len(summary)}, sum {ms[0]:.2f}→{ms[1]:.2f} ms, "
           f"max {mib[0]:.2f}→{mib[1]:.2f} MiB ({1-mib[1]/mib[0]:.2%} lower), "
           f"geo {geometric_mean(speeds):.4f}x ({min(speeds):.3f}–{max(speeds):.3f}) RSS {reduction:.3%} lower, "
-          f"time/mem/both {sum(v>=2 for v in speeds)}/{sum(v>=0.3 for v in col('D_reduction'))}/"
-          f"{sum(r['D_both']=='True' for r in summary)}")
+          f"peak passes {sum(10*d<=7*a for a,d in zip(col('A_mib'), col('D_mib')))}/{len(summary)}")
     for r in summary:
-        if r['D_both'] != 'True':
+        if 10*float(r['D_mib']) > 7*float(r['A_mib']):
             print(f"    miss {r['name']} {float(r['D_speedup']):.4f}x {float(r['D_reduction']):.2%}")
 
 

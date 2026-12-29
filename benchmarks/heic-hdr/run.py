@@ -68,6 +68,8 @@ def main():
     parser.add_argument('--sdk', type=Path, default=HERE.parents[2]/'libde265-rs/target/de265/lib')
     parser.add_argument('--runs', type=int, default=12)
     parser.add_argument('--verify-only', action='store_true')
+    parser.add_argument('--ram-check', action='store_true',
+                        help='use Linux memfd for untimed pixel comparisons')
     args = parser.parse_args()
     os.umask(0o077)
     cpus = sorted({int(i) for i in (args.cpu or ('0,1,3,4' if args.parallel else '4')).split(',')})
@@ -120,8 +122,15 @@ def main():
 
     def verify(name, path):
         result = dict(name=name, mode='hdr', primary='grid', depth=8)
+        layers = hashlib.sha256()
+
+        def storage():
+            if args.ram_check:
+                return os.fdopen(os.memfd_create('hdr-check'), 'w+b')
+            return TemporaryFile()
+
         for mode in ['map', 'rgb', 'hdr']:
-            with TemporaryFile() as a, TemporaryFile() as d:
+            with storage() as a, storage() as d:
                 ai = one('A',path,mode,a)
                 di = one('D',path,mode,d)
                 if mode == 'map':
@@ -134,13 +143,18 @@ def main():
                     raise ValueError(f'{mode} size mismatch')
                 a.seek(0)
                 d.seek(0)
+                pixels = hashlib.sha256()
                 for i in range(0,size,1<<20):
                     aa,dd = a.read(1<<20),d.read(1<<20)
                     if aa!=dd:
                         first = i + next(j for j,p in enumerate(zip(aa,dd)) if p[0]!=p[1])
                         raise ValueError(f'{mode} mismatch at byte {first}')
+                    pixels.update(aa)
+                    if mode != 'hdr':
+                        layers.update(aa)
                 result[mode+'_equal']=True
-        return dict(result,verified=True,different_pixels=0)
+                result[mode+'_sha256']=pixels.hexdigest()
+        return dict(result,verified=True,different_pixels=0,layers_sha256=layers.hexdigest())
 
     save()
     checks, trials, summary = [], [], []
@@ -178,7 +192,8 @@ def main():
                 row[k+'_median_mib']=median(x[1] for x in v)/1024
             row['D_speedup']=row['A_ms']/row['D_ms']
             row['D_reduction']=1-row['D_mib']/row['A_mib']
-            row['D_both']=row['A_ms']>=2*row['D_ms'] and 7*row['A_mib']>=10*row['D_mib']
+            # Only the separate layer probes can score libheif's own time.
+            row['D_memory_ok']=7*row['A_mib']>=10*row['D_mib']
             summary.append(row)
             write(out/'trials.csv',trials)
             write(out/'summary.csv',summary)

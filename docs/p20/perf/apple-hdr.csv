@@ -1,0 +1,3 @@
+cpus,samples,self_speedup_min,self_speedup_max,self_speedup_geomean,saved_percent_min,saved_percent_max,saved_percent_geomean,overall_speedup_min,overall_speedup_max,overall_speedup_geomean,reference_max_kib,rust_max_kib,self_ok,memory_ok,both_ok
+1,15,2.815334,9.815564,5.724729,33.0995,36.8998,33.969434,1.775112,3.17761,2.280819,468288,309736,15,15,15
+4,15,1.822318,6.386175,3.773284,35.1193,36.9897,35.931332,2.330581,4.664132,3.410616,491920,314840,13,15,13

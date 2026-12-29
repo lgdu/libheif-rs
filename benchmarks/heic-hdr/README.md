@@ -16,13 +16,18 @@
 
 ```bash
 set -eu
-git clone https://github.com/lgdu/libde265-rs.git ../libde265-rs
-git -C ../libde265-rs checkout --detach 89767a9ef380b480f34fd1abb15bbbe7db4f7ecd
-unset CARGO_TARGET_DIR
-(cd ../libde265-rs && sh tools/build-c-api.sh)
+export RUSTUP_TOOLCHAIN=1.85.0
+root=$PWD
 mkdir -p target/hdr-stack target/de265-compare
+sdk=libde265-rs-0.1.2-linux-x86_64-gnu-sdk.tar.gz
+curl -fsSL --retry 3 "https://github.com/lgdu/libde265-rs/releases/download/v0.1.2/$sdk" \
+  -o "target/$sdk"
+echo "dcfaee946db0e0bc428300e990da009edb6b81cccef76c3a73b21a01ccfd5233  target/$sdk" | sha256sum -c -
+mkdir -p target/hdr-stack/sdk
+tar -xzf "target/$sdk" -C target/hdr-stack/sdk --strip-components=1
 cp -R benchmarks/heic-hdr/upstream target/de265-compare/
 cp -R benchmarks/heic-hdr/src benchmarks/heic-hdr/*.cc benchmarks/heic-hdr/*.sh benchmarks/heic-hdr/*.py target/hdr-stack/
+cargo fetch --locked --manifest-path target/hdr-stack/src/Cargo.toml
 (
   cd target/de265-compare/upstream
   git clone https://github.com/lgdu/libheif-rs.git checkout
@@ -33,7 +38,11 @@ cp -R benchmarks/heic-hdr/src benchmarks/heic-hdr/*.cc benchmarks/heic-hdr/*.sh 
   python3 check-release.py
 )
 cd target/hdr-stack
+export UPSTREAM="$root/target/de265-compare/upstream"
 bash build.sh
+bench="$UPSTREAM/checkout/target/libheif-bench"
+python3 "$root/benchmarks/heic-public/heic_meter.py" "$UPSTREAM/de265-install" \
+  "$bench/build" "$PWD/cargo" "$PWD/meter" --apple --headers "$bench/install/include"
 ```
 
 ## 复测
@@ -43,12 +52,23 @@ bash build.sh
 ```bash
 taskset -pc $$
 photos=(/path/to/photos/*.heic)
-python3 run.py --cpu 4 --output single --photos "${photos[@]}"
-python3 run.py --parallel --cpu 0,1,3,4 --output parallel --photos "${photos[@]}"
-python3 audit.py single parallel
+common=(--photos "${photos[@]}" --sdk "$PWD/sdk/lib" --upstream "$UPSTREAM")
+python3 run.py "${common[@]}" --cpu 4 --output full-1
+python3 run.py "${common[@]}" --parallel --cpu 0,1,3,4 --output full-4
+for n in 1 4; do
+  python3 "$root/benchmarks/heic-hdr/p20_layers.py" "${common[@]}" \
+    --work "$PWD" --full "full-$n" --output "layers-$n"
+done
+python3 "$root/benchmarks/heic-hdr/p20_report.py" --work "$PWD" --output report
 ```
 
-若有不匹配，脚本跳过该图的计时，对其余图完成测试后返回非零退出码。pixels.csv 记录验证状态，trials.csv 存储每轮时间 ns 与峰值 KiB。summary.csv 记录各图耗时中位数 ms、峰值最大值 MiB、加速比和内存降幅。达到 2× 加速和 30% 降幅须同一张图两项同时通过。失败日志有可能包含错误环境信息，请在本地复核再分享。
+若有不匹配，脚本跳过该图的计时，对其余图完成测试后返回非零退出码。`pixels.csv` 记录验证状态，`trials.csv` 存储每轮时间 ns 与峰值 KiB。`summary.csv` 记录各图耗时中位数 ms、峰值最大值 MiB、加速比和内存降幅。可为 `run.py` 添加 `--ram-check`，仅在校验像素时使用内存临时文件。校验进程不参与峰值统计。
+
+## 分开验收库自身和完整显示
+
+P20 的两个门槛为库自身至少 2 倍加速和**完整显示进程**峰值至少降低 30%，逐张图同时判定。整体耗时只记录。独立探针对两端读取底图 RGB8 与增益图 Y8 的过程计时，核对两层像素和正式进程一致。两侧都不含 XMP 光照信息提取和外部 HDR 合成。单 CPU 从墙钟时间扣除 libde265 调用区间并集，四 CPU 从进程 CPU 时间扣除解码器 API 和其内部工作线程 CPU 时间。Rust 两次调用公开接口产生的重复解析计入自身耗时。解码器使用相同的未插桩发布文件。
+
+`p20_report.py` 复核两种线程数的构建摘要、图层、HDR 像素和每轮顺序。`report/aggregate.csv` 只含分组统计，`report/decode.csv` 和 `report/trials.csv` 另含图号、尺寸及诊断值。内存的几何平均降幅为 1 减去各图峰值比的几何平均数。原图、像素摘要、环境和失败日志保留在本地。
 
 ## 计时外附加校验
 
@@ -58,5 +78,5 @@ python3 audit.py single parallel
 ref=$PWD/../de265-compare/upstream
 LD_LIBRARY_PATH="$ref/de265-install/lib:$ref/checkout/target/libheif-bench/install/lib" \
   python3 check-reference.py "${photos[@]}"
-python3 highlights.py --pixels single/pixels.csv "${photos[@]}" > highlights.csv
+python3 highlights.py --pixels full-1/pixels.csv "${photos[@]}" > highlights.csv
 ```

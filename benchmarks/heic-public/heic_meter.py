@@ -20,7 +20,7 @@ def run(*cmd, **opts):
     subprocess.run(cmd, check=True, **opts)
 
 
-def build(native, cmake, cargo, work, headers):
+def build(native, cmake, cargo, work, headers, *, apple=False):
     work.mkdir(exist_ok=True, parents=True)
     clock = work / "libheic_meter.so"
     lib = work / "libheif.so.1"
@@ -29,8 +29,9 @@ def build(native, cmake, cargo, work, headers):
         "-I", native / "include", HERE / "heic_meter.c", "-L", native / "lib", "-lde265",
         "-pthread", "-ldl", "-o", clock)
     covered = symbols(clock, "__wrap_de265_", True)
-    reference = symbols(native / "lib/libheif.so.1")
-    rust = symbols(cargo / "release/heic-public")
+    source = HERE.parent / "heic-hdr" if apple else HERE
+    reference = symbols((headers.parent if apple else native) / "lib/libheif.so.1")
+    rust = symbols(cargo / ("release/rust" if apple else "release/heic-public"))
     if not reference or not rust or (reference | rust) - covered:
         raise ValueError(f"unexpected HEVC surface: {(reference | rust) - covered}")
     flags = [f"-Wl,--wrap=de265_{name}" for name in sorted(covered)]
@@ -38,13 +39,14 @@ def build(native, cmake, cargo, work, headers):
     command = [arg for arg in shlex.split(entry.read_text()) if not arg.startswith("-Wl,--dependency-file")]
     command[command.index("-o") + 1] = lib
     run(*command, *flags, clock, cwd=cmake / "libheif")
-    run(os.getenv("CXX", "c++"), "-std=c++17", "-O2", "-DHEIF_HEIC_METER",
-        "-I", headers, HERE / "reference.cc", clock, lib, f"-Wl,-rpath-link,{native}/lib",
+    options = ["-O3", "-ffp-contract=off", "-DNDEBUG", "-pthread"] if apple else ["-O2"]
+    run(os.getenv("CXX", "c++"), "-std=c++17", *options, "-DHEIF_HEIC_METER",
+        "-I", headers, source / "reference.cc", clock, lib, f"-Wl,-rpath-link,{native}/lib",
         "-o", work / "reference-self")
     deps = cargo / "release/deps"
     adapter, = deps.glob("libheif_heic-*.rlib")
     link = [*flags, f"-L{native}/lib", "-lde265"]
-    run("rustc", "--edition=2024", "--cfg", "heic", "-O", HERE / "rgb_self.rs",
+    run("rustc", "--edition=2024", "--cfg", "heic", "-O", source / ("layers.rs" if apple else "rgb_self.rs"),
         "-L", f"dependency={deps}", "-L", f"native={native}/lib", "--extern", f"adapter={adapter}",
         "-L", f"native={work}", "-l", "dylib=heic_meter",
         *[f"-Clink-arg={s}" for s in link], "-o", work / "rust-self")
@@ -60,6 +62,7 @@ if __name__ == "__main__":
     for name in ("native", "cmake", "cargo", "work"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--headers", type=Path)
+    parser.add_argument("--apple", action="store_true", help="separate RGB8 and Apple Y8 layers")
     a = parser.parse_args()
     build(a.native.resolve(), a.cmake.resolve(), a.cargo.resolve(), a.work.resolve(),
-          a.headers or a.native / "include")
+          (a.headers or a.native / "include").resolve(), apple=a.apple)

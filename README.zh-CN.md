@@ -11,10 +11,10 @@
 
 | Linux 平台 | libheif | libheif-rs | 峰值内存 |
 |---|---:|---:|---:|
-| 托管 x86-64 | 568 ms | **196 ms** (2.90×) | 228 → **153 MiB** |
-| 自持 ARM64 | 1,430 ms | **352 ms** (4.06×) | 227 → **152 MiB** |
+| 托管 x86-64 | 531 ms | **160 ms** (3.32×) | 228 → **153 MiB** |
+| 自持 ARM64 | 1,428 ms | **354 ms** (4.04×) | 228 → **152 MiB** |
 
-与 libheif 1.23.7 + libde265 1.1.3 相比，libheif-rs + libde265-rs 在 [54 组 HEIC 测试](docs/p204-heic.zh-CN.md)中，整图解码加速 **2.21–4.46 倍**，进程峰值内存降低 **32%–40%**。另见[固定 dav1d 的 AVIF 实测](docs/p204-perf.zh-CN.md)。
+与 libheif 1.23.7 + libde265 1.1.3 相比，libheif-rs + libde265-rs 在 [54 组 HEIC 测试](docs/p204-heic.zh-CN.md)中，整图解码加速 **2.22–5.28 倍**，进程峰值内存降低 **31%–40%**。另见[固定 dav1d 的 AVIF 实测](docs/p204-perf.zh-CN.md)。
 
 ## Linux SDK（C/C++）
 

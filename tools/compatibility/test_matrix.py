@@ -174,6 +174,10 @@ class MatrixTests(unittest.TestCase):
         with (ROOT / "docs/p20/distribution/native.csv").open() as f:
             builds = list(csv.DictReader(f))
         self.assertEqual(sorted(r["platform"] for r in builds), ["macos-arm64", "windows-x86_64-gnu"])
+        with (ROOT / "docs/p20/distribution/linux.csv").open() as f:
+            linux = list(csv.DictReader(f))
+        self.assertEqual(sorted(r["arch"] for r in linux), ["aarch64", "x86_64"])
+        builds.extend(linux)
         self.assertEqual(len({r["commit"] for r in builds}), 1)
         for build in builds:
             self.assertRegex(build["commit"], r"^[0-9a-f]{40}$")
@@ -207,6 +211,35 @@ class MatrixTests(unittest.TestCase):
             self.assertNotIn("仅支持独立等大增益图", features[name].gap)
             self.assertNotIn("缺逐块追加", features[name].gap)
             self.assertIn("docs/p20/rgb10.csv", features[name].evidence.split())
+
+    def test_p20_hdr_performance_separates_controls_and_full_decode(self):
+        def read(name):
+            with (ROOT / "docs/p20/perf" / f"hdr-{name}.csv").open() as f:
+                return list(csv.DictReader(f))
+
+        primary, cross = read("decode"), read("grid-cross")
+        self.assertEqual((len(primary), len(cross)), (102, 18))
+        with (ROOT / "benchmarks/avif-gain/p20_hdr_controls.csv").open() as f:
+            signatures = {r["file_sha256"]: (r["layers_sha256"], r["full_sha256"]) for r in csv.DictReader(f)}
+        self.assertEqual(len(signatures), 20)
+        groups = Counter()
+        for row in primary + cross:
+            key = (row["runner"], row["arch"], row["file_sha256"], row["cpus"])
+            groups[key] += 1
+            self.assertEqual(signatures[row["file_sha256"]], (row["layers_sha256"], row["full_sha256"]))
+            self.assertGreaterEqual(float(row["reference_self_ns"]), 2 * float(row["rust_self_ns"]))
+            self.assertGreaterEqual(7 * int(row["reference_kib"]), 10 * int(row["rust_kib"]))
+            self.assertEqual([row[k] for k in ("self_ok", "memory_ok", "both_ok")], ["1"] * 3)
+        self.assertEqual(groups, Counter(
+            (runner, arch, digest, cpus)
+            for runner, arch in (("hosted", "x86_64"), ("hosted", "aarch64"), ("self-hosted", "aarch64"))
+            for digest in signatures for cpus in ("1", "4" if arch == "x86_64" else "2")))
+        self.assertTrue(any(float(r["overall_speedup"]) < 2 for r in primary))
+        features = {row.name: row for row in self.latest["features"]}
+        for name in ("AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
+            for table in ("decode", "grid-cross", "builds", "trials"):
+                self.assertIn(f"docs/p20/perf/hdr-{table}.csv", features[name].evidence.split())
+        self.assertIn("decode_preferred_iso_rgba", features["AVIF ISO 增益图封装"].gap)
 
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
@@ -302,6 +335,78 @@ class MatrixTests(unittest.TestCase):
             else:
                 self.assertEqual(r["reference_sha256"], r["sha256"])
         self.assertEqual(Counter(r["outcome"] for r in read("web-native-memory.csv")), {"decoded": 1, "probe-only": 2})
+
+    def test_p20_public_panels(self):
+        folder = ROOT / "docs/p20"
+        with (folder / "regression.csv").open() as f:
+            reports = list(csv.DictReader(f))
+        with (ROOT / "docs/p19/regression.csv").open() as f:
+            previous = {(r["panel"], r["file"]): r for r in csv.DictReader(f)}
+        extra = {"apple": 19, "c-encode-public-sharp": 16, "c-encode-sharp": 36,
+                 "c-filters-sharp": 576, "layers": 15, "p202-grid": 36,
+                 "p202-icc": 8, "pq": 48, "presentation": 16, "rgb10": 45}
+        additions = {(f"reports-{arch}", f"p20/{key}.csv"): n
+                     for arch in ("aarch64", "x86_64") for key, n in extra.items()}
+        self.assertEqual(len(reports), 155)
+        self.assertEqual({(r["panel"], r["file"]) for r in reports}, previous.keys() | additions.keys())
+        for r in reports:
+            key = r["panel"], r["file"]
+            self.assertRegex(r["sha256"], r"^[0-9a-f]{64}$")
+            if key in additions:
+                self.assertEqual(r["identical_to_p19"], "")
+                self.assertEqual(int(r["rows"]), additions[key])
+                continue
+            self.assertEqual(r["rows"], previous[key]["rows"])
+            same = r["sha256"] == previous[key]["sha256"]
+            self.assertEqual(r["identical_to_p19"], str(int(same)))
+            if r["file"] == "p13-native.csv":
+                self.assertEqual(r["sha256"], sha256((folder / "native.csv").read_bytes()).hexdigest())
+            elif r["file"] == "p13-rgb8.csv":
+                self.assertEqual(r["sha256"], sha256((folder / "c-rgb8.csv").read_bytes()).hexdigest())
+            elif r["file"] != "c-rgb8.csv":
+                self.assertTrue(same, key)
+        with (folder / "native.csv").open() as f:
+            panels = list(csv.DictReader(f))
+        self.assertEqual(sorted(r["arch"] for r in panels), ["aarch64", "x86_64"])
+        for r in panels:
+            self.assertEqual([int(r[k]) for k in ("exports", "rust_tests", "layouts", "heic", "avif",
+                                                   "exact", "both_rejected", "only_rust", "frames")],
+                             [466, 126, 12, 106, 251, 350, 6, 1, 119])
+
+    def test_p20_additional_decode_panels(self):
+        folder = ROOT / "docs/p20"
+        def table(name):
+            with (folder / name).open() as f:
+                return list(csv.DictReader(f))
+
+        photos = table("perf/apple-hdr.csv")
+        self.assertEqual([r["cpus"] for r in photos], ["1", "4"])
+        for r in photos:
+            self.assertEqual((int(r["samples"]), int(r["memory_ok"])), (15, 15))
+            self.assertGreaterEqual(float(r["saved_percent_min"]), 30)
+            self.assertEqual(r["self_ok"], r["both_ok"])
+            self.assertEqual(float(r["self_speedup_min"]) >= 2, r["both_ok"] == "15")
+        records = table("perf/c-decode.csv")
+        scores = table("c-rgb8.csv")
+        stages = table("perf/c-stages.csv")
+        raw = table("perf/c-trials.csv")
+        self.assertEqual((len(records), len(scores), len(stages), len(raw)), (32, 32, 384, 768))
+        counts = Counter()
+        for r, score in zip(records, scores, strict=True):
+            self.assertLessEqual(score.items(), r.items())
+            time = float(r["original_self_ns"]) >= 2 * float(r["rust_self_ns"])
+            memory = 7 * int(r["original_peak_kib"]) >= 10 * int(r["rust_peak_kib"])
+            self.assertEqual([int(r[k]) for k in ("self_ok", "memory_ok", "both_ok")],
+                             [int(time), int(memory), int(time and memory)])
+            counts[(r["codec"], r["arch"], r["cpus"])] += 1
+        self.assertEqual(counts, Counter({key: 4 for key in product(
+            ("HEIC", "AVIF"), ("aarch64", "x86_64"), ("1", "2"))}))
+        report = {(r["panel"], r["file"]): r["sha256"] for r in table("regression.csv")}
+        for build in table("perf/c-builds.csv"):
+            self.assertEqual(build["full"], report[("reports-" + build["arch"], "c-rgb8.csv")])
+        for r in stages:
+            self.assertEqual(int(r["total_kib"]), sum(int(r[k+"_kib"]) for k in
+                             ("anonymous", "heif", "decoders", "encoders", "other")))
 
     def test_p19_public_panels(self):
         folder = ROOT / "docs/p19"

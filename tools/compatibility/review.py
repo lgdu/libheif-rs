@@ -830,7 +830,8 @@ def p20(tables):
                "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
                "docs/p13-packaging.zh-CN.md docs/p20/offline.csv benchmarks/c-api/p204_sdk.sh "
                "benchmarks/c-api/p204_snapshot.py docs/p20/distribution/offline.csv "
-               "docs/p20/distribution/default-sdk.csv docs/p20/distribution/native.csv")
+               "docs/p20/distribution/default-sdk.csv docs/p20/distribution/native.csv "
+               "docs/p20/distribution/linux.csv docs/p20/regression.csv docs/p20/native.csv")
     layers = ("crates/heif-core/src/item/iso.rs crates/heif-core/src/item/derived.rs "
               "crates/native/grid/derived.rs crates/native/grid_builder/layer.rs "
               "crates/native/grid_builder.rs crates/native/grid_encode/planar.rs "
@@ -839,11 +840,22 @@ def p20(tables):
             "crates/native/gain_encode.rs crates/native/gain_encode/wide.rs crates/native/gain_encode/tiled.rs "
             "crates/heif-pixels/src/encode.rs crates/heif-avif/tests/gain.rs "
             "benchmarks/c-api/p20_rgb10.py benchmarks/c-api/p20_rgb10.c docs/p20/rgb10.csv")
+    hdr_perf = ("benchmarks/avif-gain/p20_hdr.sh benchmarks/avif-gain/p20_hdr.py "
+                "benchmarks/avif-gain/layers-self.cc benchmarks/avif-gain/layers_self.rs "
+                "benchmarks/avif-gain/p20_hdr_controls.csv benchmarks/avif-gain/p20_hdr_report.py "
+                "benchmarks/avif-gain/test_p20_hdr.py benchmarks/heic-public/p20_goals.py "
+                "benchmarks/heic-public/view_p20.py docs/p204-hdr.zh-CN.md "
+                "docs/p20/perf/hdr-builds.csv docs/p20/perf/hdr-decode.csv "
+                "docs/p20/perf/hdr-grid-cross.csv docs/p20/perf/hdr-trials.csv")
     web = ("crates/heif-webcodecs/webcodecs.mjs crates/heif-webcodecs/webcodecs.test.mjs "
            "crates/heif-webcodecs/src/software/movie.rs crates/heif-webcodecs/src/software/edits.rs "
            "benchmarks/sequence/web_monochrome.py benchmarks/sequence/web_passes.py "
            "benchmarks/sequence/web_intervals.py docs/p20/web-passes.csv "
            "docs/p20/web-monochrome.csv docs/p20/web-linear.csv")
+    client = (" benchmarks/c-api/p20_dynamic.py benchmarks/c-api/p20_dynamic_build.py "
+              "benchmarks/c-api/p20_dynamic_report.py benchmarks/c-api/test_p20_dynamic.py "
+              "docs/p20/c-rgb8.csv docs/p20/perf/c-builds.csv docs/p20/perf/c-decode.csv "
+              "docs/p20/perf/c-trials.csv docs/p20/perf/c-stages.csv")
     profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
     for table in ("config", "features", "api", "test-details"):
         for i, row in enumerate(tables[table]):
@@ -870,30 +882,34 @@ def p20(tables):
                 gap = ("独立初始化随 SharpYUV 构建状态选择严格 SharpYUV 或平均采样。内嵌默认值单独核对。")
                 evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
             elif table == "features" and row.name == "HEIC 解码":
-                gap += (" P20 十份静图在三台机器共 54 组。libde265-rs v0.1.2 组合库自身加速 3.13–6.67 倍，"
-                        "整进程峰值 RSS 下降 32.1%–39.8%，整图实测加速 2.21–4.46 倍。"
-                        "同用 libde265 1.1.3 的对照组库自身 54/54、峰值 35/54 达标。")
+                gap += (" P20 十份静图在三台机器共 54 组。libde265-rs v0.1.2 组合库自身加速 3.11–10.84 倍，"
+                        "整进程峰值 RSS 下降 31.5%–39.6%，整图实测加速 2.22–5.28 倍。"
+                        "同用 libde265 1.1.3 的对照组库自身 54/54、峰值 35/54 达标。"
+                        "独立动态 C 客户端用原版解码器，库自身 4/16、峰值 0/16 达标。")
                 evidence = ("benchmarks/heic-public/heic_meter.c benchmarks/heic-public/heic_meter.py "
                             "benchmarks/heic-public/p20_heic.py benchmarks/heic-public/p20_heic_report.py "
                             "benchmarks/heic-public/test_p20_heic.py docs/p204-heic.zh-CN.md "
                             "docs/p20/perf/heic-decode.csv docs/p20/perf/heic-trials.csv "
-                            "docs/p20/perf/heic-self-trials.csv docs/p20/perf/heic-builds.csv")
+                            "docs/p20/perf/heic-self-trials.csv docs/p20/perf/heic-builds.csv") + client
             elif table == "features" and row.name == "AVIF 解码":
                 gap = gap.replace("。。", "。")
                 gap += (" P20 固定 dav1d 1.0.0，四份不透明静图单、双 CPU 在三台机器共 24 组，"
-                        "库自身加速 2.45–6.16 倍，整进程峰值 RSS 下降 31.7%–58.1%。"
-                        "整体解码加速 1.10–2.02 倍，仅作记录。")
+                        "库自身加速 2.88–6.80 倍，整进程峰值 RSS 下降 31.9%–58.3%。"
+                        "整体解码加速 1.13–1.93 倍，仅作记录。"
+                        "独立动态 C 客户端库自身 13/16、峰值 0/16 达标。")
                 evidence = ("crates/heif-pixels/src/color.rs benchmarks/heic-public/avif_meter.c "
                             "benchmarks/heic-public/p204_avif.py benchmarks/heic-public/p204_report.py "
                             "docs/p204-perf.zh-CN.md docs/p20/perf/decode.csv docs/p20/perf/trials.csv "
-                            "docs/p20/perf/self-trials.csv")
+                            "docs/p20/perf/self-trials.csv") + client
             elif table == "features" and row.name == "AVIF ISO 增益图封装":
                 gap = gap.replace("缺逐块追加及分块增益图编码。", "")
                 gap = gap.replace("支持 Y8、RGB8、10 位 PQ", "支持 Y8、RGB8、RGB10、10 位 PQ")
                 gap += (" P20 HEIC 和 AVIF 各 8 份核对 altr、两套 ICC 与 clli、mdcv 关联及两个输入的 RGBA10。"
                         "严格 libavif 按顺序选择基图或连同增益图解码。手机自动显示亮度未验证。"
+                        "decode_preferred_iso_rgba 在一次解析后返回原传递函数的底图或线性 RGBA16 备用图。"
                         "GridLayer 支持分块写入。encode_iso_gain_map_rgb10 对增益使用无损 4:4:4 恒等矩阵。")
                 evidence = ("crates/heif-core/src/pair/presentation.rs crates/heif-core/src/item/iso.rs "
+                            "crates/native/hdr/alpha.rs crates/native/rgba.rs docs/guide/hdr.md "
                             "crates/native/gain_encode.rs crates/native/gain_encode/presentation.rs "
                             "benchmarks/c-api/p20_presentation.c benchmarks/c-api/p20_presentation.py "
                             "docs/p20/presentation.csv " + layers + " " + wide)
@@ -902,10 +918,13 @@ def p20(tables):
                 gap = gap.replace("缺通用 XMP 读取、压缩与写入。", "未覆盖所有 XMP 压缩方式。")
                 gap += (" P20 mux_derived_with_apple_gain_map 为 8 位 HEIC 底图关联独立 Y8 增益图和 XMP，"
                         "支持多层 Grid、iden 与 8/10/12 位 Alpha。19 份文件在两个库共 76 次读取一致。"
-                        "独立合成 RGB16 最大差 1，Alpha16 一致。手机相册自动显示未验证。")
+                        "独立合成 RGB16 最大差 1，Alpha16 一致。手机相册自动显示未验证。"
+                        "15 张本地实拍的主图、增益图、HDR16 逐字节一致，库自身 28/30、峰值 30/30 达标。")
                 evidence = ("crates/heif-core/src/pair/grid/derived.rs crates/heif-core/src/item/derived.rs "
                             "crates/native/hdr/apple_graphs.rs crates/native/hdr/alpha.rs "
-                            "benchmarks/c-api/p20_apple.c benchmarks/c-api/p20_apple.py docs/p20/apple.csv")
+                            "benchmarks/c-api/p20_apple.c benchmarks/c-api/p20_apple.py docs/p20/apple.csv "
+                            "benchmarks/heic-hdr/p20_layers.py benchmarks/heic-hdr/p20_report.py "
+                            "benchmarks/heic-hdr/layers.rs benchmarks/heic-hdr/README.md docs/p20/perf/apple-hdr.csv")
             elif table == "features" and row.name in ("AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
                 gap = gap.replace("保留独立 AV1 增益图的 10 位码值", "保留独立、网格和身份派生增益图的 10 位码值")
                 gap = gap.replace("三通道 RGB8 宽高可分别为底图的 1/8 至 2 倍，RGB10 仅支持独立等大增益图。",
@@ -913,15 +932,21 @@ def p20(tables):
                 gap += (" P20 PQ 路径对底图、覆盖与增益子块分别按显示坐标处理，显式 "
                         "AvifTileTransforms::Stored 可复现 libavif 5fe987bb 的编码坐标。"
                         "两种口径各核对 48 组。该兼容模式子块变换后增益仍须为 4:2:0。"
-                        "独立 RGB10 路径另核对 45 份 HEIC 与 AVIF，17 份严格 AVIF 核对原始平面。")
+                        "独立 RGB10 路径另核对 45 份 HEIC 与 AVIF，17 份严格 AVIF 核对原始平面。"
+                        "固定 dav1d 1.5.1 验证 17 个输入，三台机器的 102 组和额外 18 组网格交叉复测均通过。"
+                        "库自身计时止于底图、Alpha 和增益图就绪。整体峰值保留完整线性输出，整体耗时单列。")
                 evidence = ("crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs "
                             "crates/heif-avif/tests/alpha_gain/pq_tiles.rs crates/native/alpha_grid.rs "
-                            "benchmarks/c-api/p20_pq.py benchmarks/c-api/p20_pq.c docs/p20/pq.csv " + wide)
+                            "crates/heif-avif/src/native/owned.rs crates/native/hdr/alpha.rs "
+                            "benchmarks/c-api/p20_pq.py benchmarks/c-api/p20_pq.c docs/p20/pq.csv "
+                            + wide + " " + hdr_perf)
             elif table == "features" and row.name == "网格解码":
                 gap += (" P20 标记明确的 Samsung 和 HDR Vivid 标量增益网格支持有序裁剪和方向。"
-                        "Vivid 按原始 4:2:0 平面检查所有可见色度，覆盖奇数边界。")
+                        "Vivid 按原始 4:2:0 平面检查所有可见色度，覆盖奇数边界。"
+                        "AVIF 宽字和透明层按带行距的目标行写入。三组生成网格各两份码流在单核和并行下输出相同。")
                 evidence = ("crates/native/grid/scalar.rs crates/native/hdr/transformed.rs "
-                            "crates/heif-heic/tests/huawei.rs crates/native/grid/mod.rs")
+                            "crates/heif-heic/tests/huawei.rs crates/native/grid/mod.rs "
+                            "docs/p20/perf/hdr-grid-cross.csv docs/p204-hdr.zh-CN.md")
             elif table == "features" and row.name == "动态插件":
                 gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，另验证 macOS ARM64 和 Windows GNU x86-64。"
                         "显式与自动发现各验 16 轮、"

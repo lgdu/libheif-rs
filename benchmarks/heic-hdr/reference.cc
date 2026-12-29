@@ -19,6 +19,11 @@
 #include <unistd.h>
 #include <vector>
 
+#ifdef HEIF_HEIC_METER
+extern "C" void heic_meter_begin();
+extern "C" void heic_meter_finish();
+#endif
+
 namespace {
 using Clock = std::chrono::steady_clock;
 using Error = std::runtime_error;
@@ -207,7 +212,11 @@ void emit(const void* data, size_t bytes) {
 
 void run(int workers, std::string_view mode) {
     auto input = input_file();
+#ifdef HEIF_HEIC_METER
+    heic_meter_begin();
+#else
     const auto start = Clock::now();
+#endif
     auto context = own(heif_context_alloc(), heif_context_free);
     if (workers == 1) heif_context_set_max_decoding_threads(context.get(), 0);
     check(heif_context_read_from_memory_without_copy(context.get(), input.data(),
@@ -225,6 +234,17 @@ void run(int workers, std::string_view mode) {
     }
 
     auto aux = gain_map(raw);
+#ifdef HEIF_HEIC_METER
+    // No application-side XML processing or HDR mapping in the library
+    // comparison. Validate the same visible layers outside the timed span.
+    auto rgb = decode(raw, false);
+    auto map = decode(aux.get(), true);
+    heic_meter_finish();
+    if (mode == "hdr") {
+        for (int y = 0; y < map.h; ++y) emit(map.row(y), map.w);
+        for (int y = 0; y < rgb.h; ++y) emit(rgb.row(y), 3 * rgb.w);
+    } else if (mode != "time") throw Error("expected hdr|time for layer checks");
+#else
     float range = headroom(aux.get());
     if (mode == "map") {
         auto map = decode(aux.get(), true);
@@ -243,6 +263,7 @@ void run(int workers, std::string_view mode) {
         auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start).count();
         std::cout << rgb.w << ' ' << rgb.h << ' ' << bytes << ' ' << ns << '\n';
     }
+#endif
 }
 } // namespace
 
