@@ -13,17 +13,14 @@ import re
 import select
 from statistics import median
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
-from compare import BENCH, TARGET, cases, require
+from compare import TARGET, cases, require
 from encode import PUBLIC
 from p20_dynamic_build import REFERENCE, build
 from release_report import read, verify_rgb
-from release_rgb import check_providers, provider
-
-sys.path.append(str(BENCH / "heic-public"))
-from p20_goals import TRIALS, goals
+from release_rgb import TRIALS, check_providers, provider
+from p20_goals import goals
 
 STAGES = dict(zip(b"ELIRHP", ("entry", "init", "input", "read", "handle", "pixels"), strict=True))
 BUCKETS = ("anonymous", "heif", "decoders", "encoders", "other")

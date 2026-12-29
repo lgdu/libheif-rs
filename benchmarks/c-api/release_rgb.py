@@ -17,7 +17,8 @@ import sys
 from compare import BENCH, LIB, TARGET, cases, require
 from encode import PUBLIC
 
-sys.path.append(str(BENCH / 'heic-public'))
+# Ubuntu runners also have a system module called perf (Linux tools).
+sys.path.insert(0, str(BENCH / 'heic-public'))
 from p20_goals import TRIALS
 from perf import SDK_SHA256, SDK_VERSION, digest
 
