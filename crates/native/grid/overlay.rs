@@ -57,7 +57,7 @@ impl<'a> OverlayDecoder<'a> {
         Self::from_image(index.overlay_image(id).map_err(Container)?, true).map(Some)
     }
 
-    fn from_image(mut image: OverlayImage<'a>, process: bool) -> Result<Self> {
+    pub(crate) fn from_image(mut image: OverlayImage<'a>, process: bool) -> Result<Self> {
         let codec = if cfg!(heif_av1) { b"av01" } else { b"hvc1" };
         if &image.codec() != codec {
             return Err(Unsupported("overlay codec"));

@@ -118,8 +118,10 @@ impl<'a> OverlayDecoder<'a> {
     /// The output is straight linear RGBA16 in `target`. A headroom ratio of
     /// 1 represents SDR white at 65535. Use up to 128 for HDR highlights.
     /// RGB is clipped only when writing the final output. An untagged
-    /// background uses the first layer's profile. Unknown primaries or
-    /// transfers are rejected. The original libheif arithmetic remains
+    /// background uses the first layer's profile. RGB ICC inputs support
+    /// matrix/TRC profiles and A2B0 mft1/mft2 transforms. An A2B0 transform
+    /// requires unspecified NCLX primaries and transfer. Unknown primaries
+    /// or transfers are rejected. The original libheif arithmetic remains
     /// available via [Self::decode_rgb] and [Self::decode_wide].
     pub fn compose_linear(
         &self,

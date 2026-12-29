@@ -321,6 +321,25 @@ impl<'a> ImageIndex<'a> {
         Ok(self.derived_graph(id, MAX_ITEM_BYTES, role)?.0)
     }
 
+    /// Select a derived layer by ID for the C API. A hidden layer may have
+    /// its own alpha graph. Resolve both with the same limits and checks
+    /// used when the surrounding overlay is rendered.
+    #[doc(hidden)]
+    pub fn selected_derived_graphs(
+        &self,
+        id: u32,
+    ) -> Result<(DerivedImage<'a>, Option<DerivedImage<'a>>, bool)> {
+        let item = self.item(id).ok_or(Error::Missing("derived image"))?;
+        if !matches!(&item.kind, b"grid" | b"iden") {
+            return Err(Error::Unsupported("derived image root"));
+        }
+        if item.is_auxiliary || self.alpha_image_id(id)?.is_none() {
+            return Ok((self.selected_derived_image(id)?, None, false));
+        }
+        let graphs = self.layer_graphs(id, MAX_ITEM_BYTES, None)?;
+        Ok((graphs.base, graphs.alpha, graphs.premultiplied))
+    }
+
     fn derived_graph(
         &self,
         id: u32,

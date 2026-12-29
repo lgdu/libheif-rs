@@ -461,7 +461,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             )
         }
         b"iovl" => {
-            let canvas = index.overlay_image(id)?;
+            let canvas = index.selected_overlay_image(id)?;
             (
                 (canvas.item.width, canvas.item.height),
                 canvas.display_size,
@@ -470,11 +470,10 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
             )
         }
         b"grid" | b"iden" => {
-            let (graph, alpha) = if primary {
-                let (graph, mask, _) = index.derived_primary_graphs()?;
-                (graph, mask.is_some())
+            let (graph, mask, _) = if primary {
+                index.derived_primary_graphs()?
             } else {
-                (index.selected_derived_image(id)?, alpha_id.is_some())
+                index.selected_derived_graphs(id)?
             };
             let root = graph.root();
             identity = root.item.color.is_some_and(|c| c.matrix == 0);
@@ -483,7 +482,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
                 (root.item.width, root.item.height),
                 root.display_size,
                 coded_format(&first.item)?,
-                alpha,
+                mask.is_some(),
             )
         }
         _ => return Err(Failure::UnsupportedFeature),

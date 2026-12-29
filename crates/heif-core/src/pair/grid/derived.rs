@@ -69,7 +69,7 @@ pub(super) struct Builder<'a> {
 #[derive(Clone, Copy)]
 enum Role {
     Image,
-    Overlay,
+    Overlay { icc: bool },
     ToneMapInput,
     Alpha,
 }
@@ -77,7 +77,7 @@ enum Role {
 impl Role {
     fn parse(self, file: &[u8]) -> Result<Source<'_>> {
         match self {
-            Self::Overlay => Source::parse_overlay(file),
+            Self::Overlay { icc } => Source::parse_overlay_with_icc(file, icc),
             Self::Alpha => Source::parse(file),
             _ => Source::parse_for(file, true),
         }
@@ -92,11 +92,11 @@ impl<'a> Builder<'a> {
         Self::graph(items, Role::Image)
     }
 
-    pub(super) fn overlay(items: &'a [DerivedItem<'a>]) -> Result<Self> {
+    pub(super) fn overlay(items: &'a [DerivedItem<'a>], icc: bool) -> Result<Self> {
         if matches!(items.first(), None | Some(DerivedItem::Coded(_))) {
             return Err(Invalid("expected a derived overlay input"));
         }
-        Self::graph(items, Role::Overlay)
+        Self::graph(items, Role::Overlay { icc })
     }
 
     pub(super) fn alpha(&self, items: &'a [DerivedItem<'a>]) -> Result<Self> {
@@ -286,7 +286,7 @@ impl<'a> Builder<'a> {
             }
         };
         let colr = match self.role {
-            Role::Image | Role::Overlay => first.fields.colr,
+            Role::Image | Role::Overlay { .. } => first.fields.colr,
             Role::ToneMapInput => Some(first.fields.colr.unwrap_or(PLANAR)),
             Role::Alpha => None,
         };
@@ -332,6 +332,7 @@ impl<'a> Builder<'a> {
                 kind,
                 packet,
                 props,
+                icc: 0,
                 transforms: plan.chain.ids(properties)?,
             });
         }

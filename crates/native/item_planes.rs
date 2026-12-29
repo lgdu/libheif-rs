@@ -103,11 +103,21 @@ fn visit<T>(
         return Err(Unsupported("derived image decode options"));
     }
     let (color, mask, prem) = if &kind == b"iovl" {
-        let image =
-            OverlayDecoder::for_item(data, id, process)?.run_observed(threads, None, observed)?;
+        let canvas = if !primary && observer.is_some() {
+            index.selected_overlay_image(id)
+        } else {
+            index.overlay_image(id)
+        };
+        let image = OverlayDecoder::from_image(canvas.map_err(Container)?, process)?
+            .run_observed(threads, None, observed)?;
         (image, None, false)
-    } else if nested {
-        let (color, alpha, prem) = index.derived_primary_graphs().map_err(Container)?;
+    } else if nested || (!primary && observer.is_some() && !flat_grid && graph) {
+        let (color, alpha, prem) = if primary {
+            index.derived_primary_graphs()
+        } else {
+            index.selected_derived_graphs(id)
+        }
+        .map_err(Container)?;
         let decode = |graph| {
             DerivedDecoder::from_graph(graph, process)?.run_observed(threads, None, observed)
         };

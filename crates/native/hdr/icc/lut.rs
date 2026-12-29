@@ -29,7 +29,7 @@ impl IccLut {
             return Err(Unsupported("ICC display profile"));
         }
         let tag = *profile
-            .tags
+            .tags()
             .get(b"A2B0")
             .ok_or(Unsupported("missing ICC A2B0"))?;
         let (bytes, start, input_len, output_len) = match &tag[..4] {
@@ -182,6 +182,12 @@ impl IccLut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl IccLut {
+        pub(crate) fn identity_profile(wide: bool) -> Vec<u8> {
+            profile(wide, false)
+        }
+    }
 
     fn profile(wide: bool, products: bool) -> Vec<u8> {
         let mut tag = vec![0; 48];

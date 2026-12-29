@@ -77,6 +77,7 @@ fn coded<'a>(image: &Source<'a>, properties: &mut Properties<'a>, mask: bool) ->
         kind: if av1 { b"av01" } else { b"hvc1" },
         packet: image.packet,
         props: [size, depth, codec, signal],
+        icc: 0,
         transforms: [crop, 0, 0],
     })
 }
@@ -164,6 +165,7 @@ struct Builder<'a> {
     items: &'a [OverlayItem<'a>],
     plans: Vec<Option<Plan<'a>>>,
     masks: &'a [(u32, &'a [DerivedItem<'a>], bool)],
+    profiled: Vec<bool>,
     path: Vec<u32>,
     kind: Option<[u8; 4]>,
     main: bool,
@@ -207,7 +209,7 @@ impl Builder<'_> {
                 let (color, mask) = match self.plans[pos].take() {
                     Some(Plan::Derived { color, mask }) => (color, mask),
                     _ => {
-                        let color = Box::new(DerivedBuilder::overlay(items)?);
+                        let color = Box::new(DerivedBuilder::overlay(items, self.profiled[pos])?);
                         let mask = if let Some(&(_, alpha, prem)) =
                             self.masks.iter().find(|m| m.0 == id)
                         {
@@ -231,7 +233,7 @@ impl Builder<'_> {
                 (Plan::Derived { color, mask }, depth)
             }
             OverlayItem::Coded(source) => {
-                let color = Source::parse_overlay(source.color)?;
+                let color = Source::parse_overlay_with_icc(source.color, self.profiled[pos])?;
                 let mask = source.alpha.map(Source::parse).transpose()?;
                 if let Some(mask) = &mask {
                     if mask.layout.chroma != 0 || mask.layout.visible != color.layout.visible {
@@ -321,7 +323,25 @@ pub fn mux_overlay_graph_with_alpha(
     items: &[OverlayItem<'_>],
     masks: &[(u32, &[DerivedItem<'_>], bool)],
 ) -> Result<Vec<u8>> {
-    if items.len() > MAX_ITEMS || masks.len() > MAX_ITEMS {
+    mux_overlay_graph_with_icc(items, masks, &[])
+}
+
+/// Write an overlay with optional, independent RGB ICC profiles on canvases,
+/// coded inputs and the roots of derived inputs. The first item has ID 1.
+/// Each profile is the complete ICC file, without a HEIF `prof` prefix. It
+/// describes the RGB values after decoding the item's YCbCr matrix. An
+/// existing NCLX property is preserved. Use unspecified transfer (2) for
+/// a custom ICC curve. Mask items cannot be targeted.
+///
+/// Validates the RGB profile directory without interpreting rendering intent.
+/// A renderer can reject unsupported tags or conflicts with NCLX. Identical
+/// profiles share one property. Distinct canvases retain their own signals.
+pub fn mux_overlay_graph_with_icc(
+    items: &[OverlayItem<'_>],
+    masks: &[(u32, &[DerivedItem<'_>], bool)],
+    profiles: &[(u32, &[u8])],
+) -> Result<Vec<u8>> {
+    if items.len() > MAX_ITEMS || masks.len() > MAX_ITEMS || profiles.len() > MAX_ITEMS {
         return Err(Limit);
     }
     for (pos, &(id, _, _)) in masks.iter().enumerate() {
@@ -335,8 +355,16 @@ pub fn mux_overlay_graph_with_alpha(
     if !matches!(items.first(), Some(OverlayItem::Canvas { .. })) {
         return Err(Invalid("expected an overlay primary"));
     }
+    let mut profiled = vec![false; items.len()];
+    for &(id, _) in profiles {
+        let slot = id.wrapping_sub(1) as usize;
+        if slot >= items.len() || std::mem::replace(&mut profiled[slot], true) {
+            return Err(Invalid("overlay ICC target"));
+        }
+    }
     let mut builder = Builder {
         items,
+        profiled,
         masks,
         plans: (0..items.len()).map(|_| None).collect(),
         path: Vec::with_capacity(OverlayImage::MAX_NESTING),
@@ -347,6 +375,19 @@ pub fn mux_overlay_graph_with_alpha(
         bytes: 0,
     };
     builder.visit(1, 0)?;
+    let mut payloads = std::collections::HashMap::new();
+    for &(_, profile) in profiles {
+        let size = profile.len().checked_add(4).ok_or(Limit)?;
+        builder.charge(0, 0, size)?;
+        if let std::collections::hash_map::Entry::Vacant(entry) = payloads.entry(profile) {
+            crate::RgbIccProfile::parse(profile).ok_or(Invalid("overlay ICC profile"))?;
+            let mut payload = Vec::new();
+            payload.try_reserve_exact(size).map_err(|_| Limit)?;
+            payload.extend_from_slice(b"prof");
+            payload.extend_from_slice(profile);
+            entry.insert(payload);
+        }
+    }
     let mut props = Properties::default();
     let mut output = Vec::with_capacity(items.len());
     let mut children = Vec::new();
@@ -383,11 +424,15 @@ pub fn mux_overlay_graph_with_alpha(
                         0,
                         0,
                     ],
+                    icc: 0,
                     transforms: chain.ids(&mut props)?,
                 }
             }
         };
         output.push(item);
+    }
+    for &(id, profile) in profiles {
+        output[id as usize - 1].icc = props.field(*b"colr", &payloads[profile])?;
     }
     output.append(&mut children);
     for (id, plan) in (1u16..).zip(&builder.plans) {

@@ -252,6 +252,7 @@ fn mux(
     let base_depth = properties.field(*b"pixi", first.fields.pixi)?;
     if !direct {
         items.push(Item {
+            icc: 0,
             transforms: [0; 3],
             kind: b"grid",
             packet: &base_grid,
@@ -397,6 +398,7 @@ impl ToneMap {
             &[0, 0, 0, 0, 3, 10, 10, 10]
         };
         Ok(Item {
+            icc: 0,
             transforms: [0; 3],
             kind: b"tmap",
             packet: &self.tmap,
@@ -499,6 +501,7 @@ impl<'a> Auxiliaries<'a> {
             let gain_colour = properties.field(*b"colr", gain.fields.colr.unwrap_or(PLANAR))?;
             let gain_depth = properties.field(*b"pixi", gain.fields.pixi)?;
             items.push(Item {
+                icc: 0,
                 transforms: [0; 3],
                 kind: codec,
                 packet: gain.packet,
@@ -512,6 +515,7 @@ impl<'a> Auxiliaries<'a> {
             items.push(map.tone.item(display_size, properties)?);
             if wrapped {
                 items.push(Item {
+                    icc: 0,
                     transforms: [0; 3],
                     kind: b"grid",
                     packet: &map.grid,
@@ -542,6 +546,7 @@ impl<'a> Auxiliaries<'a> {
             // Drop the temporary colour profile. Attach essential auxC to
             // the displayed alpha image, never to its padded source tile.
             items.push(Item {
+                icc: 0,
                 transforms: [0; 3],
                 kind: codec,
                 packet: mask.packet,
@@ -554,6 +559,7 @@ impl<'a> Auxiliaries<'a> {
             });
             if padded {
                 items.push(Item {
+                    icc: 0,
                     transforms: [0; 3],
                     kind: b"grid",
                     packet: &self.alpha_grid,

@@ -17,60 +17,7 @@ pub(super) fn fixed(b: &[u8]) -> f64 {
     f64::from(i32::from_be_bytes(b[..4].try_into().unwrap())) / 65536.
 }
 
-struct Profile<'a> {
-    tags: std::collections::BTreeMap<[u8; 4], &'a [u8]>,
-}
-impl<'a> Profile<'a> {
-    fn parse(data: &'a [u8]) -> Option<Self> {
-        if data.len() < 132
-            || word(data) != data.len()
-            || &data[36..40] != b"acsp"
-            || &data[16..20] != b"RGB "
-        {
-            return None;
-        }
-        let count = word(&data[128..]);
-        if count > 1024 || count > (data.len() - 132) / 12 {
-            return None;
-        }
-        let mut tags = std::collections::BTreeMap::new();
-        let mut ranges = Vec::with_capacity(count);
-        for entry in data[132..].chunks_exact(12).take(count) {
-            let start = word(&entry[4..]);
-            let len = word(&entry[8..]);
-            let end = start.checked_add(len)?;
-            if start < 132 + count * 12 || start % 4 != 0 || len < 8 {
-                return None;
-            }
-            let tag = data.get(start..end)?;
-            if tags.insert(entry[..4].try_into().ok()?, tag).is_some() {
-                return None;
-            }
-            ranges.push((start, end));
-        }
-        ranges.sort_unstable();
-        if ranges.windows(2).any(|p| p[0] != p[1] && p[0].1 > p[1].0) {
-            return None;
-        }
-        Some(Self { tags })
-    }
-
-    fn curves(&self) -> Option<[&'a [u8]; 3]> {
-        if self.tags.keys().any(|k| {
-            matches!(
-                k,
-                b"A2B0" | b"A2B1" | b"A2B2" | b"D2B0" | b"D2B1" | b"D2B2" | b"D2B3"
-            )
-        }) {
-            return None;
-        }
-        Some([
-            self.tags.get(b"rTRC")?,
-            self.tags.get(b"gTRC")?,
-            self.tags.get(b"bTRC")?,
-        ])
-    }
-}
+use heif_core::RgbIccProfile as Profile;
 
 // Apple Display P3 uses the canonical sRGB curve up to fixed-point
 // rounding. Keep its existing transfer and fast paths.
@@ -109,71 +56,125 @@ pub(super) fn transfer(color: Option<heif_core::Nclx>, icc: Option<&[u8]>) -> u1
     }
 }
 
-fn curve(tag: &[u8], levels: usize) -> Option<Vec<f64>> {
-    if tag.len() < 12 || tag[4..8] != [0; 4] {
-        return None;
-    }
-    let codes = (0..levels).map(|i| i as f64 / (levels - 1) as f64);
-    let values: Vec<f64> = match &tag[..4] {
-        b"curv" => {
-            let n = word(&tag[8..]);
-            if n > 65536 || tag.len() != 12 + 2 * n {
-                return None;
-            }
-            let k = |i| f64::from(short(&tag[12 + 2 * i..]));
-            match n {
-                0 => codes.collect(),
-                1 if k(0) > 0. => codes.map(|x| x.powf(k(0) / 256.)).collect(),
-                1 => return None,
-                _ => {
-                    if (1..n).any(|i| k(i) < k(i - 1)) {
-                        return None;
+// A premultiplied overlay can land between any two integer codes after
+// division by alpha. Evaluate ICC knots and piecewise thresholds at that
+// position rather than interpolating an already resampled 12-bit table.
+pub(super) enum Curve<'a> {
+    Linear,
+    Gamma(f64),
+    Samples(&'a [u8]),
+    Parametric(usize, [f64; 7]),
+}
+
+impl<'a> Curve<'a> {
+    fn parse(tag: &'a [u8]) -> Option<Self> {
+        if tag.len() < 12 || tag[4..8] != [0; 4] {
+            return None;
+        }
+        let curve = match &tag[..4] {
+            b"curv" => {
+                let n = word(&tag[8..]);
+                if n > 65536 || tag.len() != 12 + 2 * n {
+                    return None;
+                }
+                match n {
+                    0 => Self::Linear,
+                    1 => {
+                        let gamma = short(&tag[12..]);
+                        if gamma == 0 {
+                            return None;
+                        }
+                        Self::Gamma(f64::from(gamma) / 256.)
                     }
-                    codes
-                        .map(|x| {
-                            let pos = x * (n - 1) as f64;
-                            let i = (pos as usize).min(n - 2);
-                            (k(i) + (k(i + 1) - k(i)) * (pos - i as f64)) / 65535.
-                        })
-                        .collect()
+                    _ => {
+                        let samples = &tag[12..];
+                        if (1..n).any(|i| short(&samples[2 * i..]) < short(&samples[2 * (i - 1)..]))
+                        {
+                            return None;
+                        }
+                        Self::Samples(samples)
+                    }
                 }
             }
+            b"para" => {
+                let kind = short(&tag[8..]) as usize;
+                let n = *[1, 3, 4, 5, 7].get(kind)?;
+                if tag[10..12] != [0; 2] || tag.len() != 12 + 4 * n {
+                    return None;
+                }
+                let mut params = [1., 1., 0., 0., 0., 0., 0.];
+                for (out, b) in params.iter_mut().zip(tag[12..].chunks_exact(4)) {
+                    *out = fixed(b);
+                }
+                let [g, a, b, c, d, e, f] = params;
+                if g <= 0.
+                    || a <= 0.
+                    || (kind >= 3
+                        && (!(0. ..=1.).contains(&d)
+                            || c < 0.
+                            || a * d + b < 0.
+                            || (d > 0. && c * d + f > (a * d + b).powf(g) + e + 0.0001)))
+                {
+                    return None;
+                }
+                Self::Parametric(kind, params)
+            }
+            _ => return None,
+        };
+        // Allow the rounding error of the fixed-point parameters at white.
+        if [0., 1.]
+            .iter()
+            .any(|&x| !(-0.0001..=1.0001).contains(&curve.evaluate(x)))
+        {
+            return None;
         }
-        b"para" => {
-            let kind = short(&tag[8..]) as usize;
-            let n = *[1, 3, 4, 5, 7].get(kind)?;
-            if tag[10..12] != [0; 2] || tag.len() != 12 + 4 * n {
-                return None;
+        Some(curve)
+    }
+
+    fn evaluate(&self, x: f64) -> f64 {
+        match *self {
+            Self::Linear => x,
+            Self::Gamma(g) => x.powf(g),
+            Self::Samples(samples) => {
+                let n = samples.len() / 2;
+                let pos = x * (n - 1) as f64;
+                let i = (pos as usize).min(n - 2);
+                let a = f64::from(short(&samples[2 * i..]));
+                let b = f64::from(short(&samples[2 * (i + 1)..]));
+                (a + (b - a) * (pos - i as f64)) / 65535.
             }
-            let mut params = [1., 1., 0., 0., 0., 0., 0.];
-            for (out, b) in params.iter_mut().zip(tag[12..].chunks_exact(4)) {
-                *out = fixed(b);
-            }
-            let [g, a, b, c, d, e, f] = params;
-            if g <= 0.
-                || a <= 0.
-                || (kind >= 3 && (!(0. ..=1.).contains(&d) || c < 0. || a * d + b < 0.))
-            {
-                return None;
-            }
-            codes
-                .map(|x| match kind {
-                    0 => x.powf(g),
-                    1 | 2 => (a * x + b).max(0.).powf(g) + c,
-                    _ if x >= d => (a * x + b).powf(g) + e,
-                    _ => c * x + f,
-                })
-                .collect()
+            Self::Parametric(kind, [g, a, b, c, d, e, f]) => match kind {
+                0 => x.powf(g),
+                1 | 2 => (a * x + b).max(0.).powf(g) + c,
+                _ if x >= d => (a * x + b).powf(g) + e,
+                _ => c * x + f,
+            },
         }
-        _ => return None,
-    };
-    // Allow the rounding error of the fixed-point parameters at white.
-    if values.iter().any(|x| !(-0.0001..=1.0001).contains(x))
-        || values.windows(2).any(|v| v[0] > v[1])
-    {
+    }
+
+    pub(super) fn linear(&self, x: f64) -> f64 {
+        self.evaluate(x.clamp(0., 1.)).clamp(0., 1.)
+    }
+}
+
+pub(super) fn curves(profile: &[u8]) -> Result<[Curve<'_>; 3]> {
+    let error = Unsupported("ICC tone reproduction curves");
+    let tags = Profile::parse(profile)
+        .and_then(|p| p.curves())
+        .ok_or(error)?;
+    let [r, g, b] = tags.map(Curve::parse);
+    Ok([r.ok_or(error)?, g.ok_or(error)?, b.ok_or(error)?])
+}
+
+fn curve(tag: &[u8], levels: usize) -> Option<Vec<f64>> {
+    let transfer = Curve::parse(tag)?;
+    let values: Vec<_> = (0..levels)
+        .map(|i| transfer.linear(i as f64 / (levels - 1) as f64))
+        .collect();
+    if values.windows(2).any(|v| v[0] > v[1]) {
         return None;
     }
-    Some(values.into_iter().map(|x| x.clamp(0., 1.)).collect())
+    Some(values)
 }
 
 pub(super) fn tables(profile: &[u8], depth: u8) -> Result<[Vec<f64>; 3]> {

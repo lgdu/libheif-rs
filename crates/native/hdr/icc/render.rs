@@ -26,14 +26,14 @@ fn display_profile(data: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     }
     let profile = Profile::parse(icc)?;
     profile.curves()?;
-    let white = *profile.tags.get(b"wtpt")?;
-    let chad = *profile.tags.get(b"chad")?;
+    let white = *profile.tags().get(b"wtpt")?;
+    let chad = *profile.tags().get(b"chad")?;
     if white.len() != 20
         || &white[..8] != b"XYZ \0\0\0\0"
         || chad.len() != 44
         || &chad[..8] != b"sf32\0\0\0\0"
         || profile
-            .tags
+            .tags()
             .values()
             .filter(|tag| tag.as_ptr() == white.as_ptr())
             .count()
@@ -94,7 +94,7 @@ pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrIm
     let data = normalized.as_ref();
     grid.icc_profile = Some(data);
     let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
-    let input = if profile.tags.contains_key(b"A2B0") {
+    let input = if profile.tags().contains_key(b"A2B0") {
         // A LUT describes the complete transform. Do not infer a set of
         // RGB primaries from its matrix fallback.
         if grid

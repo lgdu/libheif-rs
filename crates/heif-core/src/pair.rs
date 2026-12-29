@@ -22,6 +22,7 @@ pub use grid::{
     DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
     mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
     mux_grid_with_transforms, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
+    mux_overlay_graph_with_icc,
 };
 pub use items::StillEdits;
 
@@ -146,7 +147,7 @@ struct Layout {
 enum Profiles {
     Standard,
     Hdr10,
-    Overlay,
+    Overlay { icc: bool },
 }
 
 impl Fields<'_> {
@@ -173,14 +174,16 @@ impl Fields<'_> {
                     b'l',
                     b'x',
                     0,
-                    primary @ (1 | 9 | 12),
+                    primary @ (1 | 2 | 9 | 12),
                     0,
-                    trc @ (1 | 8 | 13 | 14 | 15 | 16 | 18),
+                    trc @ (1 | 2 | 8 | 13 | 14 | 15 | 16 | 18),
                     0,
                     matrix @ (0 | 1 | 5 | 6 | 9),
                     0 | 128,
                 ],
-            ) if profiles == Profiles::Overlay
+            ) if matches!(profiles, Profiles::Overlay { .. })
+                && ((*primary != 2 && *trc != 2)
+                    || matches!(profiles, Profiles::Overlay { icc: true }))
                 && (*matrix != 0 || chroma == 3)
                 && (*trc != 18 || *primary == 9) =>
             {
@@ -359,7 +362,11 @@ impl<'a> Source<'a> {
     }
 
     fn parse_overlay(file: &'a [u8]) -> Result<Self> {
-        Self::parse_profiles(file, Profiles::Overlay)
+        Self::parse_overlay_with_icc(file, false)
+    }
+
+    fn parse_overlay_with_icc(file: &'a [u8], icc: bool) -> Result<Self> {
+        Self::parse_profiles(file, Profiles::Overlay { icc })
     }
 
     fn parse_profiles(file: &'a [u8], profiles: Profiles) -> Result<Self> {

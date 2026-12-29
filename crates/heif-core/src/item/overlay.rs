@@ -222,7 +222,19 @@ impl<'a> ImageIndex<'a> {
     /// a direct input of another overlay (ISO/IEC 23000-22, 7.3.11).
     pub fn overlay_image(&self, id: u32) -> Result<OverlayImage<'a>> {
         let info = self.item(id).ok_or(Error::Missing("overlay item"))?;
-        if &info.kind != b"iovl" || !(info.is_top_level() || info.is_mask) {
+        if !(info.is_top_level() || info.is_mask) {
+            return Err(Error::Unsupported("overlay root"));
+        }
+        self.selected_overlay_image(id)
+    }
+
+    /// Select an overlay by explicit C handle, including a hidden child
+    /// canvas. Visibility is the only exemption at the root. The subtree
+    /// still checks role, protection, cycles, transforms and work limits.
+    #[doc(hidden)]
+    pub fn selected_overlay_image(&self, id: u32) -> Result<OverlayImage<'a>> {
+        let info = self.item(id).ok_or(Error::Missing("overlay item"))?;
+        if &info.kind != b"iovl" {
             return Err(Error::Unsupported("overlay root"));
         }
         let mut path = Vec::new();

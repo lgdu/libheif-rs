@@ -379,7 +379,7 @@ fn invalid_options_and_unsupported_signals_fail_before_blending() {
 }
 
 // Small display profile with D50-adapted sRGB colourants and a shared
-// identity curve. The overlay writer intentionally emits no canvas ICC.
+// identity curve. Specific tests can supply distinct TRCs in each channel.
 fn linear_profile() -> [u8; 308] {
     let mut data = [0u8; 308];
     data[..4].copy_from_slice(&308u32.to_be_bytes());
@@ -417,19 +417,23 @@ fn linear_profile() -> [u8; 308] {
 fn canvas_icc_is_independent_of_the_first_layers_nclx() {
     let mut tile = encode(Format::I444, 8, vec![0; 192]);
     tag(&mut tile, 12, 13, 0, true);
-    let file = mux_overlay_graph(&[
-        Canvas {
-            size: (8, 8),
-            background: [0, 32768, 0, 65535],
-            layers: &[layer(2, i32::MAX, i32::MIN)],
-            transforms: &[],
-        },
-        single(&tile),
-    ])
-    .unwrap();
     let icc = linear_profile();
+    let file = heif_core::mux_overlay_graph_with_icc(
+        &[
+            Canvas {
+                size: (8, 8),
+                background: [0, 32768, 0, 65535],
+                layers: &[layer(2, i32::MAX, i32::MIN)],
+                transforms: &[],
+            },
+            single(&tile),
+        ],
+        &[],
+        &[(1, &icc)],
+    )
+    .unwrap();
     let mut decoder = OverlayDecoder::new(&file, true).unwrap();
-    decoder.image.icc_profile = Some(&icc);
+    assert_eq!(decoder.image.icc_profile, Some(icc.as_slice()));
     let out = decoder.compose_linear(HdrPrimaries::Srgb, 1., 1).unwrap();
     check(&out, 0, 0, [0., 32768. / 65535., 0., 1.]);
     for (primaries, transfer) in [(12, 2), (1, 13)] {
@@ -445,3 +449,5 @@ fn canvas_icc_is_independent_of_the_first_layers_nclx() {
         ));
     }
 }
+
+mod profiles;

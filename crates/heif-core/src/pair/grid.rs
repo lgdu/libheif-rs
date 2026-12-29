@@ -14,6 +14,7 @@ pub use derived::{
 };
 pub use overlay::{
     OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
+    mux_overlay_graph_with_icc,
 };
 pub use transform::GridTransform;
 pub(super) use transform::{Chain, Transforms};
@@ -146,6 +147,7 @@ pub fn mux_grid_with_transforms(
     let profile = properties.field(*b"colr", color.first.fields.colr.unwrap_or(PLANAR))?;
     let depth = properties.field(*b"pixi", color.first.fields.pixi)?;
     items.push(Item {
+        icc: 0,
         transforms: [0; 3],
         kind: b"grid",
         packet: &descriptor,
@@ -169,6 +171,7 @@ pub fn mux_grid_with_transforms(
         let depth = properties.field(*b"pixi", mask.first.fields.pixi)?;
         let aux = 0x80 | properties.field(*b"auxC", if av1 { AV1_ALPHA } else { HEVC_ALPHA })?;
         items.push(Item {
+            icc: 0,
             transforms: [0; 3],
             kind: b"grid",
             packet: &descriptor,
@@ -280,6 +283,7 @@ impl<'a> Tiles<'a> {
 
             let codec_prop = 0x80 | properties.field(*config, tile.fields.config)?;
             items.push(Item {
+                icc: 0,
                 transforms: [0; 3],
                 kind: codec,
                 packet: tile.packet,
@@ -330,6 +334,8 @@ pub(super) struct Item<'a> {
     pub(super) kind: &'static [u8; 4],
     pub(super) packet: &'a [u8],
     pub(super) props: [u8; 4],
+    // An RGB profile may coexist with the NCLX coding description.
+    pub(super) icc: u8,
     pub(super) transforms: [u8; 3],
 }
 
@@ -337,6 +343,7 @@ impl Item<'_> {
     fn associations(&self) -> impl Iterator<Item = u8> {
         self.props
             .into_iter()
+            .chain([self.icc])
             .chain(self.transforms)
             .filter(|&v| v != 0)
     }
