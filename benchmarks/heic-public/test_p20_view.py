@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 import csv
 import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from view_p20 import DATA, collect, render, summary
+from view_p20 import DATA, collect, local_photos, render, summary
 
 
 class P20Dashboard(unittest.TestCase):
@@ -11,7 +13,11 @@ class P20Dashboard(unittest.TestCase):
         rows = collect()
         main = [r for r in rows if r["group"] in ("heic", "avif", "hdr")]
         self.assertEqual(len(main), 180)
-        self.assertEqual(len(rows) - len(main), 54 + 18)
+        self.assertEqual(len(rows) - len(main), 54 + 18 + 32)
+        client = [r for r in rows if r["group"].startswith("c-")]
+        self.assertEqual(len(client), 32)
+        self.assertEqual({r["host"] for r in client}, {"x86", "arm"})
+        self.assertFalse(any(r["group"] == "apple" for r in rows))
         self.assertTrue(all(r["speed"] and r["memory"] for r in main))
         self.assertTrue(any(r["src"][2] < 2 * r["dst"][2] for r in main))
         for host in ("x86", "arm", "private"):
@@ -28,3 +34,24 @@ class P20Dashboard(unittest.TestCase):
                        {"rust_kib": "NaN"}, {"rust_self_ns": "-1"}, {"case": "</script>"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 summary({**row, **change}, "hdr", "example")
+
+    def test_optional_photo_scores_require_pairs_and_omit_unrelated_fields(self):
+        with (DATA / "hdr-decode.csv").open() as f:
+            row = next(csv.DictReader(f))
+        row.update(sample="P01", private_data="exclude-this-value")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decode.csv"
+            def pack(name, cpus):
+                with path.open("w", newline="") as f:
+                    writer = csv.DictWriter(f, list(row))
+                    writer.writeheader()
+                    for n in cpus:
+                        writer.writerow(dict(row, sample=name, cpus=n))
+            pack("P01", [1, 4])
+            result = local_photos(path, "a"*40)
+            self.assertEqual([x["cpus"] for x in result], [1, 4])
+            self.assertNotIn("exclude-this-value", render(result))
+            for name, cpus in [("file", [1, 4]), ("P01", [1]), ("P01", [1, 4, 4])]:
+                pack(name, cpus)
+                with self.assertRaises(ValueError):
+                    local_photos(path, "a"*40)

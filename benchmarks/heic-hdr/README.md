@@ -70,6 +70,13 @@ P20 的两个门槛为库自身至少 2 倍加速和**完整显示进程**峰值
 
 `p20_report.py` 复核两种线程数的构建摘要、图层、HDR 像素和每轮顺序。`report/aggregate.csv` 只含分组统计，`report/decode.csv` 和 `report/trials.csv` 另含图号、尺寸及诊断值。内存的几何平均降幅为 1 减去各图峰值比的几何平均数。原图、像素摘要、环境和失败日志保留在本地。
 
+在同一源码版本生成本地离线图表。只给 `--photos` 传入汇总后的 `decode.csv`，生成的 HTML 会包含图号、尺寸与测试数字，不读取原图。
+
+```bash
+python3 "$root/benchmarks/heic-public/view_p20.py" --photos report/decode.csv \
+  --photo-revision "$(git -C "$root" rev-parse HEAD)" --output report/performance.html
+```
+
 ## 计时外附加校验
 
 第一条命令独立抽检参考程序，按归一化坐标在浮点域直接求双线性权重，涵盖四边。第二条命令统计合成结果中至少一个通道超过 SDR 参考白的像素。此处的峰值为最大通道强度，不能直接当成显示亮度。

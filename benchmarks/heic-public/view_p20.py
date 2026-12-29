@@ -26,16 +26,16 @@ def read(path):
 
 
 def summary(row, group, rev):
-    machine = MACHINES[row["runner"], row["arch"]]
+    machine = "local" if group == "apple" else MACHINES[row["runner"], row["arch"]]
     if group == "heic":
         require(row["worker"] in ("rust", "same_codec"), "HEIC stack")
         if row["worker"] == "same_codec":
             group = "original"
-    hdr = group in ("hdr", "grid")
+    hdr = group in ("hdr", "grid", "apple")
     cpus = int(row["cpus"])
-    require(cpus in (1, 4 if hdr and machine == "x86" else 2), "CPU budget")
-    name = row["case" if hdr else "sample"]
-    require(re.fullmatch("[a-zA-Z0-9_-]+", name), name)
+    require(cpus in (1, 4 if hdr and machine in ("x86", "local") else 2), "CPU budget")
+    name = row["case" if group in ("hdr", "grid") else "sample"]
+    require(re.fullmatch("[a-zA-Z0-9_.-]+", name), name)
     pair = []
     for tag in ("reference" if hdr else "upstream", "rust"):
         nums = [float(row[f"{tag}_{k}"]) for k in ("self_ns", "kib", "ns")]
@@ -54,7 +54,39 @@ def summary(row, group, rev):
                 clock=clock, src=pair[0], dst=pair[1], speed=time_ok, memory=memory_ok)
 
 
-def collect(path=DATA):
+def clients(path):
+    builds = read(path/"c-builds.csv")
+    rev, = {r["revision"] for r in builds}
+    require(re.fullmatch("[0-9a-f]{40}", rev), "C revision")
+    require(sorted(r["arch"] for r in builds) == ["aarch64", "x86_64"], "C platforms")
+    rows = []
+    for record in read(path/"c-decode.csv"):
+        row = dict(record, runner="hosted", sample=Path(record["path"]).name,
+                   self_clock=record["clock"])
+        for k, tag in (("original", "upstream"), ("rust", "rust")):
+            for field, src in (("self_ns", "self_ns"), ("kib", "peak_kib"), ("ns", "median_ns")):
+                row[tag+"_"+field] = record[k+"_"+src]
+        group = {"HEIC": "c-heic", "AVIF": "c-avif"}[record["codec"]]
+        rows.append(summary(row, group, rev))
+    require(Counter((r["group"], r["host"], r["cpus"]) for r in rows) ==
+            {(g, h, n): 4 for g in ("c-heic", "c-avif") for h in ("x86", "arm") for n in (1, 2)},
+            "C scores")
+    return rows
+
+
+def local_photos(path, rev):
+    require(re.fullmatch("[0-9a-f]{40}", rev), "Apple revision")
+    rows = []
+    for r in read(path):
+        require(re.fullmatch("P[0-9]{2,}", r["sample"]), "only anonymous photo numbers")
+        rows.append(summary(r, "apple", rev))
+    names = {r["name"] for r in rows}
+    require(Counter((r["name"], r["cpus"]) for r in rows) ==
+            {(name, n): 1 for name in names for n in (1, 4)}, "incomplete Apple pairs")
+    return rows
+
+
+def collect(path=DATA, photos=None, revision=None):
     rows = []
     for prefix, table, group in PANELS:
         builds = read(path / f"{prefix}builds.csv")
@@ -64,6 +96,9 @@ def collect(path=DATA):
         rows.extend(summary(r, group, rev) for r in read(path / f"{prefix}{table}.csv"))
     require(Counter((r["group"], r["host"]) for r in rows)
             == {(p, h): n for p, n in PER_MACHINE.items() for h in MACHINES.values()}, "panel sizes")
+    rows.extend(clients(path))
+    if photos is not None:
+        rows.extend(local_photos(photos, revision or ""))
     require(len({(r["group"], r["host"], r["name"], r["cpus"]) for r in rows}) == len(rows),
             "duplicate score")
     return rows
@@ -80,11 +115,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--data", type=Path, default=DATA)
+    parser.add_argument("--photos", type=Path, help="optional local heic-hdr report/decode.csv")
+    parser.add_argument("--photo-revision", help="full commit ID used for the local Apple panel")
     args = parser.parse_args()
-    rows = collect(args.data)
+    rows = collect(args.data, args.photos, args.photo_revision)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     args.output.write_text(render(rows), encoding="utf-8")
-    for p in PER_MACHINE:
+    for p in dict.fromkeys(r["group"] for r in rows):
         group = [r for r in rows if r["group"] == p]
         print(p, sum(r["speed"] and r["memory"] for r in group), "/", len(group))
 

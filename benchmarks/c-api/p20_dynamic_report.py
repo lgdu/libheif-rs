@@ -76,12 +76,15 @@ def verify(arch, folder, full):
     return {"builds": [builds], "decode": results, "trials": raw, "stages": stages}
 
 
-def collect(root, output):
+def collect(root, output, revision):
+    require(re.fullmatch("[0-9a-f]{40}", revision), "expected the full project revision")
     panels = [verify(arch, root/("dynamic-"+arch), root/("reports-"+arch)/"c-rgb8.csv")
               for arch in ARCHES]
     output.mkdir(exist_ok=True, parents=True)
     for table in panels[0]:
         rows = [row for panel in panels for row in panel[table]]
+        if table == "builds":
+            rows = [dict(revision=revision, **r) for r in rows]
         write(output/f"c-{table}.csv", rows)
     for panel in panels:
         data = panel["decode"]
@@ -93,5 +96,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="directory with dynamic-ARCH and reports-ARCH artifacts")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--revision", required=True, help="full commit ID of the workflow run")
     args = parser.parse_args()
-    collect(args.root, args.output)
+    collect(args.root, args.output, args.revision)
