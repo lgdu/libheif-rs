@@ -55,7 +55,7 @@ The parser expects a leading `ftyp` box, borrows the compatible brand list and a
 
 ## Install the Linux library and tools
 
-Use a private prefix to keep the experimental `libheif.so.1` separate from the
+Use a private prefix to keep the project's `libheif.so.1` separate from the
 system library. The [Linux packaging guide](../p13-packaging.zh-CN.md)
 lists dependencies, offline inputs and plugin paths. CMake 3.21+ builds the
 Rust provider and uses the pinned libheif 1.23.7 sources for headers, C++
@@ -69,6 +69,26 @@ cmake --install target/cmake/release
 "$prefix/bin/heif-info" --version
 "$prefix/bin/heif-dec" --list-decoders
 ```
+
+The current branch builds both `libheif.so.1` and `libheif.a` by default.
+The v0.1.0 download contains the shared provider only. To use a local build
+in a C or C++ project, select one provider explicitly.
+
+```sh
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+cc app.c $(pkg-config --cflags --libs libheif) -Wl,-rpath,"$prefix/lib" -o app
+cc app.c $(pkg-config --cflags --libs libheif-static) -o app-static
+```
+
+With CMake, set `CMAKE_PREFIX_PATH` to the install prefix and use
+`find_package(libheif 1.23.7 CONFIG REQUIRED)`. Link to `libheif::heif`
+or `libheif::heif_static`. The latter includes the Rust core and sharpyuv-rs.
+Install development packages for the external codecs too. To omit the
+archive, set `-DBUILD_STATIC_LIBS=OFF`. For an archive alone, configure a
+fresh build with `-DBUILD_SHARED_LIBS=OFF` and leave tools and plugin loading
+disabled. `cargo build --release --locked -p heif-capi` generates both forms
+without installing headers or package metadata. For manual linking, get
+the native libraries with `cargo rustc --release --locked -p heif-capi --lib -- --print native-static-libs`.
 
 `release` installs five modules and scans trusted plugin directories on startup.
 Use `release-noplugins` to disable dynamic loading. `develop` adds the Bayer

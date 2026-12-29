@@ -815,3 +815,57 @@ def experimental_images(tables):
             tables["config"][i] = replace(r, phase="P16",
                 gap="控制 heif-enc 实验元数据选项。四个实验函数和头文件由 WITH_EXPERIMENTAL_IMAGE_API 单独启用。",
                 evidence=r.evidence + " CMakeLists.txt docs/p162-layers.zh-CN.md")
+
+
+def p20(tables):
+    """Keep older snapshots intact while tying live rows to P20 evidence."""
+    sharp = ("crates/heif-pixels/src/convert/sharp.rs crates/heif-pixels/tests/sharp.rs "
+             "crates/native/rgb_encode.rs benchmarks/c-api/p201_sharp.sh "
+             "docs/p20/c-filters-sharp.csv docs/p20/c-encode-sharp.csv docs/p20/c-encode-public-sharp.csv")
+    edges = ("benchmarks/c-api/p201_color.py benchmarks/c-api/p201_color.inc "
+             "crates/heif-pixels/tests/color_state/edges.rs docs/p20/edges.csv docs/p20/edges-sharp.csv")
+    linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
+               "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
+               "tools/release/linux-sdk.sh docs/p13-packaging.zh-CN.md")
+    profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
+    for table in ("config", "features", "api", "test-details"):
+        for i, row in enumerate(tables[table]):
+            gap = row.gap
+            phase = "P20"
+            if table == "config" and row.name == "BUILD_SHARED_LIBS":
+                gap = ("默认同时安装动态库和静态库。BUILD_STATIC_LIBS 可独立关闭。C 和 C++ 客户端分别经 "
+                       "pkg-config 与 CMake 链接。单独构建静态库时关闭工具及动态插件。外部编解码器独立链接。")
+                evidence = linkage
+            elif table == "config" and row.name in ("WITH_LIBSHARPYUV", "WITH_LIBSHARPYUV_INTERNAL"):
+                gap = ("WITH_LIBSHARPYUV 默认开启，使用 sharpyuv-rs。SYSTEM 模式用系统 C 库，"
+                       "INTERNAL 使用已有 C 静态库，未在源树内构建 libwebp。")
+                evidence = "cmake/ProviderOptions.cmake " + sharp
+            elif table == "config" and row.group == "heif_color_conversion_options" and row.name in profiles:
+                gap = ("平均、最近邻和 SharpYUV 选择与强制标记分别传递。4:2:0 的 36 组强制 SharpYUV 输出一致。"
+                       "4:2:2 的 32 组不可用组合与原版同时拒绝。仍需逐项覆盖其他后端。")
+                evidence = sharp
+            elif table == "config" and row.name == "color_conversion_options":
+                gap = gap.replace("缺 SharpYUV，非严格回退平均", "支持 SharpYUV 输出 420，关闭时非严格回退平均")
+                gap += " P20 静图编码及解码支持显式 SharpYUV，内嵌默认值仍为平均下采样。"
+                evidence = sharp
+            elif table == "api" and row.name == "heif_color_conversion_options_set_defaults":
+                gap = ("独立初始化随 SharpYUV 构建状态选择严格 SharpYUV 或平均采样。内嵌默认值单独核对。")
+                evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
+            elif table == "features" and row.name == "色度转换选项":
+                gap += (" P20 默认启用 sharpyuv-rs，新增 10 位、奇数宽高与单像素轴。按开关各验证 1,229,312 组，"
+                        "兼容模式只对照原版定义的分量。公开样本强制滤波 544 组一致，32 组共同拒绝。")
+                evidence = sharp + " " + edges
+            elif table == "features" and row.name == "网格编码":
+                gap += " P20 原生 AVIF 品牌、同位深透明尾块 36 组，严格 libavif 及两端 C 客户端 180 次逐码值吻合。"
+                evidence = "benchmarks/c-api/p202_grid.py benchmarks/c-api/p192_avif.c docs/p20/p202-grid.csv"
+            elif table == "features" and row.name == "独立图块":
+                gap += " P20 decode_visible_tile_interpolated 按采样方向读取相邻色度，验证跨块插值、方向及透明度。"
+                evidence = "crates/native/grid/access/neighbors.rs crates/native/grid/access/tests/neighbors.rs"
+            elif table == "test-details" and row.phase == "P19":
+                phase = row.phase
+                gap += " P20 另用 112 个状态和 7 组尺寸，覆盖 10 位及奇数边界。"
+                evidence = edges
+            else:
+                continue
+            paths = dict.fromkeys((row.evidence + " " + evidence + " docs/p20.zh-CN.md").split())
+            tables[table][i] = replace(row, gap=gap, evidence=" ".join(paths), phase=phase)

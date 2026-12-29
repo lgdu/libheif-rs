@@ -42,6 +42,13 @@ The optional backends support opaque stills and animation tracks including Alpha
 
 ### Grids and overlays
 
+For a single tile with the same bilinear chroma as the full canvas, use
+`GridDecoder::decode_visible_tile_interpolated(x, y)` or
+`decode_visible_tile_interpolated_with_alpha(x, y)`. Both return the original
+bit depth in 4:4:4 or monochrome. A 4:2:0 tile can need up to eight neighbours
+and 4:2:2 up to two. An independently tiled alpha mask uses a single whole
+image request. For native, unfiltered planes, use `decode_visible_tile_planar`.
+
 Both decoders support single-level grids in [HEIC](../heic-grid.zh-CN.md) and [AVIF](../avif-gain.zh-CN.md). For RGB8, call `decode`, `decode_with_threads` or `decode_item` with the primary ID. Inspect the layout with `heif_core::Grid::parse(&file)`. Use `heif_heic::decode_with_threads(&file, 4)` to request up to four independent tiles at a time. The decoder clips partial edge tiles and applies primary grid rotation and mirroring in association order. Use `decode_wide_with_threads` for packed RGB or RGBA words and `grid_format` to check the sample format across tiles. For HEIC and AVIF, `decode_rgba` and `decode_wide_rgba` also support an independently tiled alpha plane or one alpha item per colour tile. Grid and child apertures, rotations and mirrors are applied in property order.
 
 For [nested grids and identity images](../grid-derived.zh-CN.md), both codecs
@@ -346,6 +353,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Use `encode_with_threads(rgb, width, height, quality, threads)` to set the thread budget. Quality ranges from 0 through 100. Chroma subsampling can change RGB pixels even at 100.
+
+### Select SharpYUV
+
+The current branch includes [sharpyuv-rs](https://github.com/lgdu/sharpyuv-rs)
+by default. Choose it for RGB8 to 4:2:0 encoding with either codec's
+`encode` feature enabled. The existing `encode` function keeps averaging.
+
+```rust
+let avif = heif_avif::encode_with_downsampling(
+    &rgb, width, height, 80, heif_avif::ChromaDownsampling::SharpYuv,
+)?;
+```
+
+For HEIC, replace `heif_avif` with `heif_heic`. This explicit request returns an
+error if SharpYUV is disabled. The Rust implementation selects AVX2 or NEON
+when available. It requires no system libsharpyuv. To match a reference build
+without the filter, set `HEIF_RS_DISABLED=sharpyuv` at build time or configure
+CMake with `-DWITH_LIBSHARPYUV=OFF`.
 
 ## Choose a planar encoder
 

@@ -35,7 +35,7 @@ def option_field(group, owner, name, text, origin):
     if owner == "heif_color_conversion_options" and name.startswith("preferred_chroma_"):
         note = {
             "preferred_chroma_upsampling_algorithm": "4:2:0 或 4:2:2 到 4:4:4 可选近邻或双线性。默认 RGB 解码仍用近邻",
-            "preferred_chroma_downsampling_algorithm": "4:4:4 到 4:2:0 或 4:2:2 可选平均，未接入 SharpYUV。"
+            "preferred_chroma_downsampling_algorithm": "4:4:4 到 4:2:0 或 4:2:2 可选平均。向 4:2:0 下采样可用 sharpyuv-rs。"
                                                        "4:2:2 奇数宽末列单独验证 Rust 边界值",
         }[name]
         note = "PlanarImage::resample_chroma 显式转换 8/10/12 位平面，" + note + "，无全局算法偏好设置"
@@ -58,7 +58,7 @@ def option_field(group, owner, name, text, origin):
         fields = {
             "version": "默认 3。SequenceProfile.copy_from 按共同版本覆盖且保留目标版本，空源不写。目标 0–4 与空源或源 0–4 共 30 组与原版一致",
             "output_nclx_profile": "默认沿用输入。支持平面同原色同传递函数的范围与 GBR、601、709、2020 非恒亮度矩阵转换。有限范围两端读取一致，和原版写入的像素不同。未覆盖任意 ICC 或传递函数转换",
-            "color_conversion_options": "默认 v1、平均下采样、双线性上采样。支持最近邻和严格选择。平均 444→420 与原版一致，最近邻写入像素有差异。缺 SharpYUV，非严格回退平均",
+            "color_conversion_options": "默认 v1、平均下采样、双线性上采样。支持最近邻和严格选择。平均 444→420 与原版一致，最近邻写入像素有差异。可选 SharpYUV 输出 420，禁用时非严格请求回退平均",
             "gop_structure": "支持全帧内、默认低延迟和不受限。x265 不受限最多 1 个 B 帧，libaom 零延迟。HEIC 的 with_b_frames 可指定连续 B 帧数，with_gop 支持开放 GOP 与分层 B 帧。原版 HEIC 重排变帧率出现时长错配，Rust 拒绝矛盾的顺序",
             "keyframe_distance_min": "v2 起传入 AOM kf_min_dist 和 x265 keyframeMin。0 保留后端默认。验证 2–4 及固定 3。未验证所有场景切换策略",
             "keyframe_distance_max": "v2 起 0 沿用原版插件配置，HEIC 10/12 位默认全帧内。1 强制独立帧，间隔上限 1,000,000。低延迟 2–4 同步点一致。HEIC 8 位不受限的同步位置有差异，写实际编码结果",

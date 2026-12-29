@@ -28,6 +28,43 @@ class MatrixTests(unittest.TestCase):
         cls.latest = assemble(cls.data)
         apply_status(cls.latest, HERE / "status.tsv")
 
+    def test_p20_sharp_linkage_and_transparent_grids(self):
+        def read(name):
+            with (ROOT / "docs/p20" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        for suffix, accepted, samples in (("", 642250, 121544792), ("-sharp", 697270, 128889128)):
+            rows = read(f"edges{suffix}.csv")
+            keys = ("width", "height", "pattern", "strict", "up", "down", "bits")
+            self.assertEqual(len(rows), 7 * 2 * 7 * 3)
+            self.assertEqual(len({tuple(row[k] for k in keys) for row in rows}), len(rows))
+            self.assertEqual({int(r["bits"]) for r in rows}, {8, 10, 12})
+            self.assertEqual([sum(int(r[k]) for r in rows) for k in
+                              ("pairs", "common", "partial", "samples", "different")],
+                             [112 * 112 * 7 * 14, accepted, 26580, samples, 0])
+            self.assertTrue(all(r["common"] == r["exact"] and int(r["partial"]) <= int(r["common"])
+                                and r["alpha_delta"] == r["max_delta"] == "0" for r in rows))
+        filters = read("c-filters-sharp.csv")
+        self.assertEqual(Counter(r["result"] for r in filters), {"exact": 544, "both-rejected": 32})
+        self.assertTrue(all(r["original_sha256"] == r["rust_sha256"] for r in filters
+                            if r["result"] == "exact"))
+        for filename, size in (("c-encode-sharp.csv", 36), ("c-encode-public-sharp.csv", 16)):
+            rows = read(filename)
+            self.assertEqual(Counter(r["codec"] for r in rows), {"heic": size // 2, "avif": size // 2})
+            for row in rows:
+                self.assertEqual(row["original_file_sha256"], row["rust_file_sha256"])
+                self.assertEqual(row["original_decoded_sha256"], row["rust_decoded_sha256"])
+                self.assertEqual(row["original_bytes"], row["rust_bytes"])
+        grids = read("p202-grid.csv")
+        self.assertEqual(len({row["sample"] for row in grids}), 36)
+        self.assertEqual(sum(int(row["identical_reads"]) for row in grids), 180)
+        for table, name in (("features", "色度转换选项"), ("features", "独立图块"),
+                            ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
+                            ("api", "heif_color_conversion_options_set_defaults")):
+            row, = [r for r in self.latest[table] if r.name == name]
+            self.assertEqual(row.phase, "P20")
+            self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
+
     def test_p19_coverage_and_replay(self):
         def read(name):
             with (ROOT / "docs/p19" / name).open() as f:

@@ -22,6 +22,8 @@
 
 SDK 默认使用随包的 [libde265-rs](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) 解码 HEIC。将 SDK 完整解压到应用目录，在 SDK 目录内运行 `bash verify-sdk.sh` 即可核对实际加载的解码器。
 
+需要静态库时，[从 main 分支构建](docs/p13-packaging.zh-CN.md)可同时生成 `libheif.so` 和 `libheif.a`。
+
 ## 用 Rust 把 HEIC 转成 AVIF
 
 以下示例需要 Rust 1.85 或更高版本。在 Ubuntu 上，进入 Rust 项目目录后运行以下命令。

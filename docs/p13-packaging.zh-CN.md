@@ -1,6 +1,6 @@
 # P13.3 Linux 构建、安装与命令行兼容性
 
-适用范围是 Linux x86-64 和 ARM64 原生构建，目标 ABI 为 libheif 1.23.7。Rust `heif-capi` 提供 `libheif.so.1` 或 `libheif.a`。安装头文件、命令行前端、heifio 和五个可装载模块复用该版本的上游源码。构建不会链接上游 C++ 核心库。用原版客户端切换动态库，能直接检查调用约定、参数和文件结果。工具前端本身仍是 C++。
+适用范围是 Linux x86-64 和 ARM64 原生构建，目标 ABI 为 libheif 1.23.7。Rust `heif-capi` 默认同时提供 `libheif.so.1` 和 `libheif.a`。安装头文件、命令行前端、heifio 和五个可装载模块复用该版本的上游源码。构建不会链接上游 C++ 核心库。用原版客户端切换动态库，能直接检查调用约定、参数和文件结果。工具前端本身仍是 C++。
 
 ## 在隔离目录试用
 
@@ -20,7 +20,28 @@ PKG_CONFIG_PATH="$prefix/lib/pkgconfig" pkg-config --modversion libheif
 
 - 首次配置会下载并核验固定归档的 SHA-256。可用 `-DLIBHEIF_SOURCE=/absolute/path/libheif-1.23.7` 指向可信的已展开源码。离线时还需预先缓存 Cargo.lock 中的依赖。若使用现有基准缓存，路径是 `$PWD/target/libheif-bench/libheif-1.23.7`。
 - 库与系统原版使用同一 SONAME。给每个预设使用独立安装前缀，避免混入其他版本的模块。前缀在配置时确定。安装好的工具用相对 RPATH 查找同一目录树中的库。可用 `ldd "$prefix/bin/heif-info"` 复核，外部设置的 `LD_LIBRARY_PATH` 也会影响选择。
-- 对于 `develop`、`testing`，在构建后运行 `ctest --preset develop` 或 `ctest --preset testing`。静态库的消费者可使用 `pkg-config --static --libs --cflags libheif`，仍需安装编解码器依赖。分发原生编解码器或工具时须单独核对其许可证。
+- 对于 `develop`、`testing`，在构建后运行 `ctest --preset develop` 或 `ctest --preset testing`。静态链接 libheif 时仍需安装各编解码器的开发包。分发原生编解码器或工具时须单独核对其许可证。
+
+## 同时导出动态库和静态库
+
+在 main 分支执行 `cargo build --release --locked -p heif-capi`，即可在 `target/release` 中得到两个文件。Linux 对应 `libheif.so` 和 `libheif.a`，macOS 对应 `libheif.dylib` 和 `libheif.a`，Windows GNU 对应 `heif.dll` 和 `libheif.a`。Windows 的 `libheif.dll.a` 是动态库的导入库。手动链接静态库时，使用 `cargo rustc --release --locked -p heif-capi --lib -- --print native-static-libs` 查看本平台还需要的库。
+
+建议 C/C++ 客户端使用上面的 CMake 安装步骤，取得版本头文件、Linux SONAME 链接和包配置。安装后可以把整个目录移至目标路径，再链接应用。
+
+```sh
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+cc app.c $(pkg-config --cflags --libs libheif) -Wl,-rpath,"$prefix/lib" -o app
+cc app.c $(pkg-config --cflags --libs libheif-static) -o app-static
+ldd ./app-static
+```
+
+- `pkg-config --static libheif` 会补充依赖，同时存在两种库时，链接器仍可能优先选择共享库。`libheif-static` 直接指定归档路径。路径含空格时推荐使用 CMake，避免 shell 单词拆分。
+- 为使用方设置 `CMAKE_PREFIX_PATH`，运行 `find_package(libheif 1.23.7 CONFIG REQUIRED)` 后，选择 `target_link_libraries(app PRIVATE libheif::heif)` 或 `target_link_libraries(app PRIVATE libheif::heif_static)`。
+- `BUILD_SHARED_LIBS` 和 `BUILD_STATIC_LIBS` 默认均为 `ON`。单独生成动态库可设 `-DBUILD_STATIC_LIBS=OFF`。单独生成静态库时，在新目录配置 `-DBUILD_SHARED_LIBS=OFF`，保持工具和动态插件关闭。若使用预设，也可直接选 `fuzzing`。
+- `libheif.a` 包含 Rust 核心和默认的 sharpyuv-rs。使用外部编解码器，应用可以继续动态链接 libde265、x265、dav1d、libaom 等。默认 Linux SDK 的静态链接入口将随包 libde265-rs 的目录写入应用运行时搜索路径。移动已链接的应用时需检查该路径。分发静态链接的应用前请核对 [LGPL 重新链接要求](../LICENSE)及各编解码器的许可。
+- `WITH_LIBSHARPYUV=ON` 默认选择纯 Rust。`WITH_LIBSHARPYUV_SYSTEM=ON` 显式链接系统 C 库。`WITH_LIBSHARPYUV_INTERNAL=ON` 可通过 `SHARPYUV_INTERNAL_DIR` 指定已构建的 C 静态库。后两项互斥。设置 `WITH_LIBSHARPYUV=OFF` 可与关闭该功能的原版对照。
+
+[安装验收](../benchmarks/c-api/p201_linkage.py)检查每个库的 466 个稳定 C 符号，分别通过 pkg-config 和 CMake 编译 C 和 C++ 客户端，并校验 HEIC、AVIF 的像素和实际加载的依赖。旧版 v0.1.0 下载包仅包含共享库。
 
 ## 五个预设
 

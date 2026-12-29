@@ -45,9 +45,9 @@ P18 的 5,137 组差异中，5,079 组涉及位深变化。以 12 位颜色转�
 ```sh
 env -u HEIF_RS_SHARPYUV_DIR python3 benchmarks/c-api/p181_color.py \
   --source "$src" --build "$off" --work target/color-off --check
-HEIF_RS_SHARPYUV_DIR="$(pkg-config --variable=libdir libsharpyuv)" \
+env -u HEIF_RS_SHARPYUV_DIR \
   python3 benchmarks/c-api/p181_color.py --sharp \
   --source "$src" --build "$on" --work target/color-on --check
 ```
 
-`HEIF_RS_SHARPYUV_DIR` 是编译时选项。默认构建无需安装 SharpYUV。启用后，静图颜色转换、序列平面转换和 C 编码共用[同一个边界检查及转换实现](../crates/heif-pixels/src/convert/sharp.rs)。SharpYUV 只输出 4:2:0，不接受 GBR 矩阵作为目标。实际需要下采样时，严格选择会拒绝不可用的路径。ARM64 默认优化诊断另使用不带 `-ffp-contract=off` 的原版构建，并传入 `--native-arm`。
+P19 使用原生 C SharpYUV。从 P20 起，main 默认启用 [sharpyuv-rs](https://github.com/lgdu/sharpyuv-rs)，Rust 侧无需安装 C SharpYUV。通过 `HEIF_RS_SHARPYUV_DIR` 可显式指定系统 C 库路径，`HEIF_RS_DISABLED=sharpyuv` 可关闭此功能。静图颜色转换、序列平面转换和 C 编码共用[同一个边界检查及转换实现](../crates/heif-pixels/src/convert/sharp.rs)。SharpYUV 只输出 4:2:0，不接受 GBR 矩阵作为目标。实际需要下采样时，严格选择会拒绝不可用的路径。ARM64 默认优化诊断另使用不带 `-ffp-contract=off` 的原版构建，并传入 `--native-arm`。

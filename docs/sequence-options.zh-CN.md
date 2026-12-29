@@ -52,7 +52,7 @@ fn round_trip(frame: &PlanarImage) -> Result<Vec<u8>, Box<dyn std::error::Error>
 |---|---|---|
 | `version` | 3 | `copy_from` 按双方较低版本复制，目标版本和未覆盖的尾部字段不变。空源、共同版本 0 或未知共同版本不写入。测试目标 0–4 与源为空或 0–4。 |
 | `output_nclx_profile` | 空 | v1 起沿用输入，显式配置按值保存。支持同位深、同原色与传递函数的范围和 GBR、BT.601、BT.709、BT.2020 非恒亮度矩阵转换。拒绝隐式更换原色或传递函数。 |
-| `color_conversion_options` | v1、平均下采样、双线性上采样、非严格 | 也可选最近邻。需降采样且请求 SharpYUV 时，严格模式报错，非严格回退平均。对照 4:4:4 → 4:2:0，另测奇数尺寸。 |
+| `color_conversion_options` | v1、平均下采样、双线性上采样、非严格 | 也可选最近邻。4:4:4 → 4:2:0 可显式选择 SharpYUV，默认用 sharpyuv-rs。禁用或目标不适用时，需降采样的严格请求报错，非严格请求回退平均。 |
 | `gop_structure` | 低延迟 | v2 起支持全帧内、低延迟和不受限。x265 不受限时启用 1 个 B 帧，间隔不足 3 时退为无 B 帧。AOM 按上游零延迟配置。更复杂的 HEVC 结构仍用 `with_gop`。 |
 | `keyframe_distance_min` | 0 | v2 起非零值传入插件。测试 2–4 和固定 3。全帧内优先。未穷举场景切换。 |
 | `keyframe_distance_max` | 0 | v2 起 0 沿用原版插件配置。HEIC 10/12 位默认全帧内。1 请求独立帧。非零最大值不得小于最小值，两项均限 1,000,000。同步点取真实编码输出。 |

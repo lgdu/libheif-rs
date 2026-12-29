@@ -41,7 +41,10 @@ The [branch review](../p181-color.zh-CN.md) covers all 210 branches.
 state pairs without SharpYUV and 27,488 with it. By default, adding opaque
 alpha preserves the existing color planes. Use `ColorState::convert_libheif`
 to reproduce the upstream round trip through RGB. Compiler-default ARM64
-rounding is tracked separately for 12-bit gradients. The PNG, TIFF and Exif fixture readers now
+rounding is tracked separately for 12-bit gradients. The [P20 comparison](../p20.zh-CN.md)
+adds 10-bit samples, odd and single-pixel dimensions, 36 transparent AVIF grids
+and the shared and static C providers. The main branch uses sharpyuv-rs by
+default. The PNG, TIFF and Exif fixture readers now
 run independently of the upstream import tools. One test uses the C++ wrapper.
 [ImageMagick and libvips](../p161.zh-CN.md) each read every file that worked with upstream
 in a panel of 357 public inputs, with matching output bytes.

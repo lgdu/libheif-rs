@@ -22,6 +22,8 @@ In all [36 HEIC comparisons](docs/guide/performance.md#heic-decode-performance),
 
 The SDK bundles [libde265-rs](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) as the default HEIC decoder. Unpack it alongside your application and run `bash verify-sdk.sh` inside the SDK directory.
 
+Need a static library? [Build from main](docs/guide/README.md#install-the-linux-library-and-tools) to get both `libheif.so` and `libheif.a`.
+
 ## Convert HEIC to AVIF in Rust
 
 In a Rust 1.85+ project on Ubuntu, install the codecs and add both crates.
