@@ -38,6 +38,13 @@ def check_symbols(library, static):
             continue  # private Rust-to-codec bridge objects in the archive
         if name in found:
             raise ValueError(f"Duplicate definition of {name} in {library}")
+        # Darwin nm reports a constant with a relocated pointer in the
+        # Mach-O __const section as S. Only this one C data symbol is valid.
+        if APPLE and name == "heif_error_success" and kind == "S":
+            sections = output("nm", "-gmU", library)
+            if not re.search(r"\(__[A-Z_]+,__const\).*\s_heif_error_success$", sections, re.M):
+                raise ValueError(f"Unexpected heif_error_success section in {library}")
+            kind = "R"
         found[name] = "FUNC" if kind == "T" else "OBJECT" if kind in "DBR" else kind
     if expected != found:
         raise ValueError(f"{library}: ABI difference {set(expected.items()) ^ set(found.items())}")
