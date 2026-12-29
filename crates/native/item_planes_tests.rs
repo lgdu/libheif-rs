@@ -124,6 +124,104 @@ fn explicit_zero_turn_does_not_hide_a_mirror_or_invalid_rotation() {
     assert!(visit(&zero).is_err());
 }
 
+#[cfg(not(heif_av1))]
+#[test]
+fn compact_rgb8_preserves_strict_signals_and_uses_display_coordinates() {
+    use heif_core::{GridTransform::*, ImageIndex, mux_image_with_transforms};
+    let (width, height) = (512, 384);
+    let rgb = (0..3 * width * height)
+        .map(|i| (i * 17 + i / 23) as u8)
+        .collect::<Vec<_>>();
+    let source = adapter::encode(&rgb, width, height, 85).unwrap();
+    let crop = Crop {
+        left: 12,
+        top: 8,
+        width: 451,
+        height: 257,
+    };
+    let strict = ItemPlaneOptions {
+        strict: true,
+        ..Default::default()
+    };
+    for operations in [
+        vec![Rotate(1)],
+        vec![Rotate(3)],
+        vec![Rotate(1), Mirror(0)],
+        vec![Rotate(3), Mirror(0)],
+        vec![crop],
+        vec![Rotate(0), crop],
+    ] {
+        let file = mux_image_with_transforms(&source, None, false, &operations).unwrap();
+        let id = ImageIndex::parse(&file).unwrap().primary_id();
+        let signals = Signals::default();
+        let expected = adapter::with_item_planes_observed(
+            &file,
+            id,
+            1,
+            strict,
+            &signals,
+            |view, mask, prem| {
+                assert!(mask.is_none() && !prem);
+                view.to_avif_rgb8().unwrap()
+            },
+        )
+        .unwrap();
+        for threads in [1, 2] {
+            let image =
+                adapter::decode_transformed_rgb8_observed(&file, id, threads, strict, &signals)
+                    .unwrap()
+                    .expect("compact path");
+            assert_eq!(
+                (image.width, image.height),
+                (expected.width, expected.height)
+            );
+            assert!(
+                image.rgb == expected.rgb,
+                "{operations:?} at {threads} threads"
+            );
+            let rust = adapter::decode_with_threads(&file, threads).unwrap();
+            assert!(
+                rust.rgb == expected.rgb,
+                "{operations:?} at {threads} threads"
+            );
+        }
+        let raw = ItemPlaneOptions {
+            ignore_transformations: true,
+            ..strict
+        };
+        assert!(
+            adapter::decode_transformed_rgb8_observed(&file, id, 1, raw, &signals)
+                .unwrap()
+                .is_none()
+        );
+        let observed = signals.0.into_inner().unwrap();
+        assert_eq!(observed.len(), 3);
+        assert!(observed.iter().all(|signal| signal == &observed[0]));
+    }
+    // Crops through a chroma sample, an intermediate crop, and a half
+    // turn all have their own planar rules.
+    for operations in [
+        vec![Crop {
+            left: 1,
+            top: 0,
+            width: 451,
+            height: 257,
+        }],
+        vec![crop, Rotate(1)],
+        vec![Rotate(2)],
+    ] {
+        let file = mux_image_with_transforms(&source, None, false, &operations).unwrap();
+        let id = ImageIndex::parse(&file).unwrap().primary_id();
+        let signals = Signals::default();
+        assert!(
+            adapter::decode_transformed_rgb8_observed(&file, id, 1, strict, &signals)
+                .unwrap()
+                .is_none()
+        );
+        assert!(signals.0.into_inner().unwrap().is_empty());
+    }
+}
+
 #[test]
 fn strict_direct_grid_matches_plane_visitor_and_defers_chroma_phase_changes() {
     use heif_core::{GridTransform, GridView, ImageIndex, mux_grid_with_transforms};

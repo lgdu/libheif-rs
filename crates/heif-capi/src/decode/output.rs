@@ -43,6 +43,52 @@ pub(crate) fn planes(
         return Err(Failure::MixedGrid);
     }
     let progress = options.progress_observer();
+    if matches!(info.codec, Codec::Hevc)
+        && info.primary
+        && info.coded
+        && !info.alpha
+        && info.luma == 8
+        && (info.width, info.height) != (info.ispe_width, info.ispe_height)
+        && (colorspace, chroma) == (RGB, 10)
+        && !options.only_preferred
+        && !options.ignore_transformations
+        && !options.has_callbacks()
+    {
+        if let Some(image) = heif_heic::decode_transformed_rgb8_observed(
+            data,
+            info.id,
+            threads,
+            options.plane_options(),
+            &progress,
+        )? {
+            if (image.width, image.height) != (info.width, info.height) {
+                return Err(Failure::Invalid);
+            }
+            let result = Output {
+                nclx: None,
+                colorspace,
+                chroma,
+                premultiplied: false,
+                planes: vec![Plane {
+                    channel: 10,
+                    width: image.width,
+                    height: image.height,
+                    bits: 24,
+                    range: 8,
+                    pixels: image.rgb,
+                }],
+            };
+            OutputSpec {
+                colorspace,
+                chroma,
+                size: (info.width, info.height),
+                range: 8,
+                alpha: None,
+            }
+            .check(Some(&result))?;
+            return Ok(result);
+        }
+    }
     let render = |view: PlaneView<'_>, mask: Option<PlaneView<'_>>, prem| {
         let size = if options.ignore_transformations {
             (info.ispe_width, info.ispe_height)

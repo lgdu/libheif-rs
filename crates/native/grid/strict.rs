@@ -93,6 +93,29 @@ pub fn decode_strict_grid_rgb8(data: &[u8], id: u32, threads: u32) -> Result<Opt
 mod tests {
     use super::*;
 
+    #[cfg(not(heif_av1))]
+    #[test]
+    fn strict_opaque_validation_rejects_each_unknown_vui_field() {
+        let signal = heif_pixels::ENCODE_COLOR;
+        assert!(validate_signal(signal).is_ok());
+        for bad in [
+            Nclx {
+                primaries: 255,
+                ..signal
+            },
+            Nclx {
+                transfer: 255,
+                ..signal
+            },
+            Nclx {
+                matrix: 255,
+                ..signal
+            },
+        ] {
+            assert!(matches!(validate_signal(bad), Err(Invalid(_))));
+        }
+    }
+
     #[test]
     fn reject_mixed_children_even_if_a_canvas_profile_would_hide_them() {
         let signals = Signals::default();

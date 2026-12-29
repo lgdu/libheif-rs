@@ -233,6 +233,59 @@ pub fn decode_tiled_packet(
     decode_child(item, threads, &[], 0, options, Some(observer))
 }
 
+/// Like the observed plane visitor, retain strict VUI checks and record the
+/// original colour signal. Only a transformed, opaque primary can use this
+/// path. All other requests stay with the ordinary item visitor.
+#[cfg(not(heif_av1))]
+#[doc(hidden)]
+pub fn decode_transformed_rgb8_observed(
+    data: &[u8],
+    id: u32,
+    threads: u32,
+    options: ItemPlaneOptions,
+    observer: &dyn GridProgress,
+) -> Result<Option<heif_pixels::Image>> {
+    use crate::grid::{Transform, still};
+    if options.ignore_transformations || observer.has_progress() {
+        return Ok(None);
+    }
+    let index = alpha_index(data, threads)?;
+    if id != index.primary_id()
+        || index.item(id).is_none_or(|i| &i.kind != b"hvc1")
+        || index.has_derived_alpha()
+    {
+        return Ok(None);
+    }
+    let (color, alpha, prem) = alpha_items(&index, Some(id))?;
+    if alpha.is_some() || prem {
+        return Ok(None);
+    }
+    let (ops, _) = index.coded_transforms(id).map_err(Container)?;
+    let mut raw = color.coded_view();
+    raw.color = None;
+    let layout = if let Some(layout) = still::quarter_turn(&color, &ops)? {
+        layout
+    } else if crate::transform::identity(&ops) && still::compact_crop(&color)? {
+        raw.clean_aperture = color.clean_aperture;
+        Transform::default()
+    } else {
+        return Ok(None);
+    };
+    let staged = with_tile(&raw, threads, None, |pic| -> Result<_> {
+        let view = pic.view();
+        let signal = view.source_color();
+        let profile = checked_profile(&color, signal, options, Some(observer))?;
+        still::Staged::new(
+            pic,
+            view.width() as usize,
+            view.height() as usize,
+            layout,
+            heif_pixels::source_color(profile, signal),
+        )
+    })??;
+    Ok(Some(staged.expand(true)?.into_rgb()))
+}
+
 fn borrowable(item: &PrimaryItem<'_>, process: bool) -> bool {
     if !process || item.clean_aperture.is_none() {
         return true;

@@ -208,10 +208,10 @@ pub use rgba::{
     decode_planar_with_alpha_into_and_threads, decode_planar_with_native_alpha_into,
     decode_planar_with_native_alpha_into_and_threads, decode_region_mask, decode_rgba,
     decode_rgba_with_precision, decode_rgba_with_threads, decode_rgba_with_threads_and_precision,
-    decode_tile_canvas, decode_tiled_packet, decode_wide_rgba, decode_wide_rgba_with_precision,
-    decode_wide_rgba_with_threads, decode_wide_rgba_with_threads_and_precision,
-    with_decoded_alpha_planes, with_decoded_alpha_planes_with_threads, with_item_planes,
-    with_item_planes_observed,
+    decode_tile_canvas, decode_tiled_packet, decode_transformed_rgb8_observed, decode_wide_rgba,
+    decode_wide_rgba_with_precision, decode_wide_rgba_with_threads,
+    decode_wide_rgba_with_threads_and_precision, with_decoded_alpha_planes,
+    with_decoded_alpha_planes_with_threads, with_item_planes, with_item_planes_observed,
 };
 
 pub use heif_pixels::{
@@ -433,6 +433,9 @@ fn rgb(
         let (ops, crop) = index
             .coded_transforms(item.id)
             .map_err(DecodeError::Container)?;
+        if let Some(layout) = grid::still::quarter_turn(&item, &ops)? {
+            return grid::still::decode(item.coded_view(), layout, threads, timing);
+        }
         if item.clean_aperture.is_some() || !transform::identity(&ops) {
             let image = transform::decode_ordered(item, &ops, crop, threads, timing)?;
             return grid::planar::render(image, grid::Target::Rgb);
@@ -441,6 +444,9 @@ fn rgb(
     } else {
         item
     };
+    if grid::still::compact_crop(&item)? {
+        return grid::still::decode(item, grid::Transform::default(), threads, timing);
+    }
     #[cfg(all(target_arch = "x86_64", target_os = "linux", feature = "prefault"))]
     {
         enum Render<F> {

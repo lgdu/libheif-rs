@@ -62,7 +62,7 @@ pub(super) fn store(
 // Batch the writable faults on large strips. Only complete pages of
 // this half-band may be touched. Populating the entire canvas up front
 // would make its final RGB pages compete with live decoder surfaces.
-fn populate(_half: &mut [u8]) {
+pub(super) fn populate(_half: &mut [u8]) {
     #[cfg(all(
         feature = "prefault",
         target_os = "linux",

@@ -67,6 +67,7 @@ SECTIONS {
       .text.*heif6decode6output6planes .text.*with_tile*heif6decode6output*
       .text.*with_packet*heif6decode6output* .text.*heif*6decode*6output*6render*
       .text.*heif*6decode*6output*6packed* .text.*heif*6decode*6output*Plane*try_from*
+      .text.*heif*6decode*6output*OutputSpec*check*
       .text.*heif_heic*4hevc*4Bits* .text.*heif_heic*4hevc*check*
       .text.*heif_avif*3av1* .text.*heif*aperture*
       .text.*heif*check_brand* .text.*heif*prepare_coded*
@@ -81,6 +82,13 @@ SECTIONS {
       .text.*heif_pixels*5color*full_row* .text.*heif_pixels*5color*rgb_with_profile*
       .text.*heif_pixels*PlaneView*color* .text.*heif_pixels*PlaneView*to_avif_rgb8*
       .text.*heif_pixels*PlanarInfo* .text.*heif_pixels*source_color*)
+    /* Plane validation, quarter turns and odd clean apertures use the
+       ordinary reader but do not need the tiled-image worker code. */
+    *(.text.*heif_heic*4grid*5still* .text.*heif_heic*item_planes*decode_transformed_rgb8*
+      .text.*core*array*drain*heif_heic*4grid*6rotate*
+      .text.*heif_pixels*5color*tile_row* .text.*heif_pixels*PlaneView*tile*
+      .text.*heif_pixels*5color*tile_pair* .text.*core*slice*index_mut*heif_pixels*
+      .text.__udivti3)
     /* Rust runtime support and common drop glue. */
     *(.text.*__rust*alloc* .text.*__rdl*alloc* .text.*alloc*exchange_malloc*
       .text.*raw_vec*finish_grow* .text.*raw_vec*grow_one*heif_core*
@@ -130,8 +138,7 @@ SECTIONS {
       .text.*heif_*6native*4Nclx*
       .text.*heif_*4grid*4Band* .text.*core*ptr*drop*4grid*6Canvas*
       .text.*core*ptr*drop*heif*6native*owned* .text.*std*Mutex*try_lock*
-      .text.*heif_pixels*PlaneView*tile* .text.*heif_pixels*complete_page_range*
-      .text.*heif_pixels*5color*tile_pair*
+      .text.*heif_pixels*complete_page_range*
       .text.*btree*SetValZST*insert* .text.*btree*SetValZST*dying_next*
       .text.*btree*Entry*or_default* .text.*btree*IntoItermy*dying_next*)
     /* Keep callback input and the additional transformed and auxiliary

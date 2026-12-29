@@ -8,6 +8,8 @@ use heif_core::{ImageIndex, PrimaryItem};
 
 #[path = "item_planes.rs"]
 mod item_planes;
+#[cfg(not(heif_av1))]
+pub use item_planes::decode_transformed_rgb8_observed;
 pub use item_planes::{
     decode_tile_canvas, decode_tiled_packet, with_item_planes, with_item_planes_observed,
 };

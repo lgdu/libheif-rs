@@ -26,6 +26,8 @@ pub use access::{GridDecoder, GridTiling};
 mod rotate;
 mod scalar;
 mod stage;
+#[cfg(not(heif_av1))]
+pub(crate) mod still;
 mod strict;
 use rotate::Rotated420;
 pub use strict::decode_strict_grid_rgb8;
