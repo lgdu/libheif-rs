@@ -159,17 +159,15 @@ impl PlaneView<'_> {
         let dst = output
             .get_mut(..required)
             .ok_or(PixelError::OutputTooSmall { required })?;
+        #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+        let simd = std::arch::is_aarch64_feature_detected!("neon");
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+        let simd = super::vectorized();
         match format {
-            WideFormat::RgbLe => {
-                #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-                let simd = std::arch::is_aarch64_feature_detected!("neon");
-                #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
-                let simd = super::vectorized();
-                render::<6, true>(self, dst, simd, mode)
-            }
-            WideFormat::RgbBe => render::<6, false>(self, dst, super::vectorized(), mode),
-            WideFormat::RgbaLe => render::<8, true>(self, dst, super::vectorized(), mode),
-            WideFormat::RgbaBe => render::<8, false>(self, dst, super::vectorized(), mode),
+            WideFormat::RgbLe => render::<6, true>(self, dst, simd, mode),
+            WideFormat::RgbBe => render::<6, false>(self, dst, simd, mode),
+            WideFormat::RgbaLe => render::<8, true>(self, dst, simd, mode),
+            WideFormat::RgbaBe => render::<8, false>(self, dst, simd, mode),
         }?;
         Ok(self.format().bit_depth().max(10))
     }
@@ -342,10 +340,10 @@ fn render<const B: usize, const LE: bool>(
             continue;
         }
         #[cfg(target_arch = "x86_64")]
-        let start = if _simd && fmt.bit_depth() > 8 && !gbr {
+        let start = if _simd && fmt.bit_depth() > 8 && (!gbr || full) {
             // SAFETY: runtime detection checked AVX2. The row lengths
             // were validated by PlaneView, and SIMD handles whole blocks.
-            unsafe { avx2::blocks::<B, LE>(row, [y, u, v], fmt, coeffs, full) }
+            unsafe { avx2::blocks::<B, LE>(row, [y, u, v], fmt, coeffs, full, gbr) }
         } else {
             0
         };
@@ -354,6 +352,10 @@ fn render<const B: usize, const LE: bool>(
             // SAFETY: write_wide checked NEON for RGB LE. The kernel
             // validates the complete blocks and returns the scalar tail.
             unsafe { neon::limited_420(row, y, u, v, coeffs) }
+        } else if _simd && full && matches!(fmt, Format::I444p10 | Format::I444p12) {
+            // SAFETY: little-endian NEON. All planes have equal width.
+            // Only upstream's RGB10 LE BT.601 path contracts the products.
+            unsafe { neon::full_444::<B, LE>(row, [y, u, v], coeffs, max, gbr, arm_full_444) }
         } else {
             0
         };
@@ -558,6 +560,64 @@ mod tests {
                 .unwrap();
             assert_eq!(dst[1..=width * 6], expected, "width {width}");
             assert_eq!((dst[0], dst[width * 6 + 1]), (0xac, 0xac));
+        }
+    }
+
+    #[test]
+    fn full_444_vector_and_scalar_match_for_gbr_and_both_float_roundings() {
+        for fmt in [Format::I444p10, Format::I444p12] {
+            let mask = (1 << fmt.bit_depth()) - 1;
+            for matrix in [0, 1, 2, 6, 9] {
+                let color = Nclx {
+                    matrix,
+                    full_range: true,
+                    ..ENCODE_COLOR
+                };
+                for width in [7, 8, 9, 15, 16, 17, 63, 128, 4097] {
+                    let planes = Row(std::array::from_fn(|p| {
+                        (0..width)
+                            .flat_map(|i| {
+                                let v = if i % 13 == 0 {
+                                    [256, 359, 445][p]
+                                } else {
+                                    ((i * (251 + p * 6) + p * 1757) as u16) & mask
+                                };
+                                v.to_ne_bytes()
+                            })
+                            .collect()
+                    }));
+                    let view = PlaneView::new(&planes, width as u32, 1, color, fmt);
+                    let compare = |format: WideFormat| {
+                        let mut out = vec![0xaa; 2 + width * format.bytes_per_pixel()];
+                        let expected = &mut out[1..1 + width * format.bytes_per_pixel()];
+                        match format {
+                            WideFormat::RgbLe => {
+                                render::<6, true>(&view, expected, false, RenderMode::Avif)
+                            }
+                            WideFormat::RgbBe => {
+                                render::<6, false>(&view, expected, false, RenderMode::Avif)
+                            }
+                            WideFormat::RgbaLe => {
+                                render::<8, true>(&view, expected, false, RenderMode::Avif)
+                            }
+                            WideFormat::RgbaBe => {
+                                render::<8, false>(&view, expected, false, RenderMode::Avif)
+                            }
+                        }
+                        .unwrap();
+                        let image = view.to_avif_wide_rgb(format).unwrap();
+                        assert_eq!(image.bytes, expected, "{fmt:?} {width} {matrix} {format:?}");
+                    };
+                    for format in [
+                        WideFormat::RgbLe,
+                        WideFormat::RgbBe,
+                        WideFormat::RgbaLe,
+                        WideFormat::RgbaBe,
+                    ] {
+                        compare(format);
+                    }
+                }
+            }
         }
     }
 

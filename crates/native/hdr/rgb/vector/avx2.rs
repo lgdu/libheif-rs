@@ -38,22 +38,25 @@ impl Strip<'_> {
                 } else {
                     let a = _mm_loadu_si128(top.cast());
                     let b = _mm_loadu_si128(self.bottom.as_ptr().add(at).cast());
-                    [0, 1, 2].map(|c| {
-                        let offsets = _mm_add_epi8(lanes, _mm_set1_epi8(c));
-                        let row = |v| _mm_maddubs_epi16(_mm_shuffle_epi8(v, offsets), wx);
-                        let sum = _mm_add_epi16(
-                            _mm_mullo_epi16(row(a), wy0),
-                            _mm_mullo_epi16(row(b), wy1),
-                        );
-                        _mm256_cvtepu16_epi32(sum)
-                    })
+                    let mut taps = [_mm256_setzero_si256(); 3];
+                    for (c, index) in taps.iter_mut().enumerate() {
+                        let offsets = _mm_add_epi8(lanes, _mm_set1_epi8(c as i8));
+                        let upper = _mm_maddubs_epi16(_mm_shuffle_epi8(a, offsets), wx);
+                        let lower = _mm_maddubs_epi16(_mm_shuffle_epi8(b, offsets), wx);
+                        let sum =
+                            _mm_add_epi16(_mm_mullo_epi16(upper, wy0), _mm_mullo_epi16(lower, wy1));
+                        *index = _mm256_cvtepu16_epi32(sum);
+                    }
+                    taps
                 };
-                let linear = [0, 1, 2].map(|c| {
+                let mut linear = [_mm256_setzero_ps(); 3];
+                for c in 0..3 {
                     let curve = &self.curves[c];
                     let base = _mm256_i32gather_ps::<4>(curve.base.as_ptr(), rgb[c]);
                     let gain = _mm256_i32gather_ps::<4>(curve.factor.as_ptr(), idx[c]);
-                    _mm256_add_ps(_mm256_mul_ps(base, gain), _mm256_set1_ps(curve.bias - 0.5))
-                });
+                    linear[c] =
+                        _mm256_add_ps(_mm256_mul_ps(base, gain), _mm256_set1_ps(curve.bias - 0.5));
+                }
                 write_rgb(self.matrix, linear, out);
             }
         }

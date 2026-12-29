@@ -176,7 +176,11 @@ pub(super) unsafe fn unpack(s: *const u8, flip: bool) -> [__m256i; 3] {
         let b = _mm_shuffle_epi8(hi, shift);
         let rg = _mm_unpacklo_epi32(a, b);
 
-        [rg, _mm_srli_si128::<8>(rg), _mm_unpackhi_epi32(a, b)].map(|v| _mm256_cvtepu8_epi32(v))
+        [
+            _mm256_cvtepu8_epi32(rg),
+            _mm256_cvtepu8_epi32(_mm_srli_si128::<8>(rg)),
+            _mm256_cvtepu8_epi32(_mm_unpackhi_epi32(a, b)),
+        ]
     }
 }
 
@@ -187,13 +191,16 @@ pub(super) unsafe fn write_rgb(matrix: &Matrix, [r, g, b]: [__m256; 3], dst: &mu
     assert!(dst.len() >= 48);
     // SAFETY: two 16+8 byte stores cover exactly the first 48 bytes.
     unsafe {
-        let code = |[x, y, z]: [f32; 3]| {
-            let mul = |v, c| _mm256_mul_ps(v, _mm256_set1_ps(c));
-            let sum = _mm256_add_ps(_mm256_add_ps(mul(r, x), mul(g, y)), mul(b, z));
+        let mut codes = [_mm256_setzero_si256(); 3];
+        for (code, [x, y, z]) in codes.iter_mut().zip(matrix.0) {
+            let red = _mm256_mul_ps(r, _mm256_set1_ps(x));
+            let green = _mm256_mul_ps(g, _mm256_set1_ps(y));
+            let blue = _mm256_mul_ps(b, _mm256_set1_ps(z));
+            let sum = _mm256_add_ps(_mm256_add_ps(red, green), blue);
             let rounded = _mm256_add_ps(sum, _mm256_set1_ps(0.5));
-            _mm256_cvttps_epi32(_mm256_min_ps(rounded, _mm256_set1_ps(65535.)))
-        };
-        store_codes(matrix.0.map(code), dst);
+            *code = _mm256_cvttps_epi32(_mm256_min_ps(rounded, _mm256_set1_ps(65535.)));
+        }
+        store_codes(codes, dst);
     }
 }
 
@@ -258,10 +265,17 @@ pub(super) unsafe fn unpack16(src: &[u8]) -> [__m256i; 3] {
     assert!(src.len() >= 48);
     // SAFETY: all three loads and the shuffle masks are exactly 16 bytes.
     unsafe {
-        let input = [0, 1, 2].map(|k| _mm_loadu_si128(src.as_ptr().add(16 * k).cast()));
-        MASKS.map(|m| {
-            let part = |k: usize| _mm_shuffle_epi8(input[k], _mm_loadu_si128(m[k].as_ptr().cast()));
-            _mm256_cvtepu16_epi32(_mm_or_si128(_mm_or_si128(part(0), part(1)), part(2)))
-        })
+        let ptr = src.as_ptr();
+        let a = _mm_loadu_si128(ptr.cast());
+        let b = _mm_loadu_si128(ptr.add(16).cast());
+        let c = _mm_loadu_si128(ptr.add(32).cast());
+        let mut channels = [_mm256_setzero_si256(); 3];
+        for (dst, m) in channels.iter_mut().zip(&MASKS) {
+            let x = _mm_shuffle_epi8(a, _mm_loadu_si128(m[0].as_ptr().cast()));
+            let y = _mm_shuffle_epi8(b, _mm_loadu_si128(m[1].as_ptr().cast()));
+            let z = _mm_shuffle_epi8(c, _mm_loadu_si128(m[2].as_ptr().cast()));
+            *dst = _mm256_cvtepu16_epi32(_mm_or_si128(_mm_or_si128(x, y), z));
+        }
+        channels
     }
 }
