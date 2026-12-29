@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recalculate P14–P18 snapshots from public CSVs without access to either runner."""
+"""Recalculate P14–P19 snapshots from public CSVs without access to either runner."""
 from collections import defaultdict
 import csv
 from pathlib import Path
@@ -14,12 +14,14 @@ from p13_report import AVIF, INPUTS, LABELS, SINGLE
 from perf import SDK_SHA256, SDK_VERSION
 
 RESULTS = Path(__file__).resolve().parents[2] / "docs" / "p14"
+P19 = RESULTS.parent / "p19" / "perf"
 SNAPSHOTS = {RESULTS / "initial": "0e469a0116eedec3de71d04bd14225aa32535671",
              RESULTS: "f47f946af14edf129ced9c5abe647258fb9f272b",
              RESULTS.parent / "p15": "afbe1209cfe39ea89db559ff98fda3b382cab795",
              RESULTS.parent / "p16": "9d89b256792248cae60a8b6ab99a76a29b9f35f8",
              RESULTS.parent / "p17": "cf574041586b26b6df52bedfc3a16c4df4e5f78d",
-             RESULTS.parent / "p18": "a7ed5365054ffe8af2c448f411e3424ba3d4e781"}
+             RESULTS.parent / "p18": "a7ed5365054ffe8af2c448f411e3424ba3d4e781",
+             P19: "845a78e24b471170880407c582eb818a9d723b9f"}
 
 
 def records(folder, name):
@@ -101,27 +103,37 @@ class PublishedScores(unittest.TestCase):
     def test_p18_latency_and_control_groups(self):
         self.verify_latency(RESULTS.parent / "p18", True)
 
-    def verify_latency(self, folder, p18):
+    def test_p19_latency_and_control_groups(self):
+        self.verify_latency(P19, False, p19=True)
+
+    def verify_latency(self, folder, p18, p19=False):
         rows = records(folder, "latency-trials")
-        self.assertEqual(len(rows), 1296 if p18 else 864)
+        self.assertEqual(len(rows), 1296 if p18 or p19 else 864)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            files = self.per_arch(root, rows)
-            p175_report.latency(files, root, SNAPSHOTS[folder], p18)
+            files = self.per_arch(root, rows, "latency")
+            if p19:
+                split = records(folder, "split-trials")
+                self.assertEqual(len(split), 800)
+                self.per_arch(root, split, "split")
+            p175_report.latency(files, root, SNAPSHOTS[folder], p18, p19)
             (root / "decode.csv").write_bytes((folder / "decode.csv").read_bytes())
             p175_report.controls(root)
+            if p19:
+                self.assertEqual(records(root, "split"), records(folder, "split"))
             for table in ("latency", "native-paths"):
                 self.assertEqual(records(root, table), records(folder, table))
             with self.assertRaises(ValueError):
-                p175_report.latency([files[0], files[0]], root, SNAPSHOTS[folder], p18)
+                p175_report.latency([files[0], files[0]], root, SNAPSHOTS[folder], p18, p19)
             with self.assertRaises(ValueError):
-                p175_report.latency(files, root, "0" * 40, p18)
+                p175_report.latency(files, root, "0" * 40, p18, p19)
 
     @staticmethod
-    def per_arch(root, rows):
+    def per_arch(root, rows, name="grid"):
         files = []
         for arch in p175_report.ARCHES:
-            files.append(root / (arch + ".csv"))
+            (root / arch).mkdir(exist_ok=True)
+            files.append(root / arch / (name + ".csv"))
             with files[-1].open("w") as f:
                 writer = csv.DictWriter(f, fieldnames=list(rows[0]))
                 writer.writeheader()
@@ -129,7 +141,12 @@ class PublishedScores(unittest.TestCase):
         return files
 
     def test_p18_grid_diagnostics(self):
-        folder = RESULTS.parent / "p18"
+        self.verify_grid(RESULTS.parent / "p18")
+
+    def test_p19_grid_diagnostics(self):
+        self.verify_grid(P19)
+
+    def verify_grid(self, folder):
         rows = records(folder, "grid-trials")
         self.assertEqual(len(rows), 192)
         with TemporaryDirectory() as tmp:
