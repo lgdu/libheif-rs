@@ -295,7 +295,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         o.budget = Some(h.limits().clone());
         h.limits().check_area(&h.info)?;
         let data = h.decode_data()?;
-        let reservation = h.limits().reserve_decode(&h.info, chroma, &data)?;
+        let (reservation, index) = h.limits().reserve_indexed(&h.info, chroma, &data)?;
         let mut img = if let Some(p) = plugin {
             p.decode(h, &data, &o, colorspace, chroma)?
         } else if h.info.plugin_format().is_some()
@@ -315,7 +315,10 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         };
         img._reservation = Some(reservation.into_image());
         img.warnings.extend(super::warnings::collect(h, &o)?);
-        crate::metadata::attach_decoded(h, &mut img, o.ignore_transformations)?;
+        // A stream builds an item-specific file. Its ICC offsets cannot be
+        // used with the original document stored in the handle.
+        let index = index.filter(|_| matches!(data, std::borrow::Cow::Borrowed(_)));
+        crate::metadata::attach_decoded(h, &mut img, o.ignore_transformations, index)?;
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };

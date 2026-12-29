@@ -14,8 +14,8 @@
 #define STRINGIFY(x) #x
 #define STR(x) STRINGIFY(x)
 
-static int loaded(void) {
-    void *handle = dlopen("libx265.so." STR(X265_BUILD), RTLD_NOLOAD | RTLD_NOW);
+static int loaded(const char *name) {
+    void *handle = dlopen(name, RTLD_NOLOAD | RTLD_NOW);
     if (!handle) return 0;
     dlclose(handle);
     return 1;
@@ -29,11 +29,12 @@ static void check(heif_error err) {
 }
 
 static pthread_barrier_t start;
+static enum heif_compression_format format;
 
 static void *query(void *available) {
     int rc = pthread_barrier_wait(&start);
     assert(rc == 0 || rc == PTHREAD_BARRIER_SERIAL_THREAD);
-    assert(heif_have_encoder_for_format(heif_compression_HEVC) == *(const int *)available);
+    assert(heif_have_encoder_for_format(format) == *(const int *)available);
     return NULL;
 }
 
@@ -68,40 +69,55 @@ static void decode(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3);
+    assert(argc == 5 || argc == 6);
+    const int hevc = !strcmp(argv[2], "x265");
+    assert(hevc || !strcmp(argv[2], "aom"));
+    const char *x265 = "libx265.so." STR(X265_BUILD);
+    const char *encoder_lib = hevc ? x265 : argv[4];
+    const char *other_lib = hevc ? argv[4] : x265;
+    format = hevc ? heif_compression_HEVC : heif_compression_AV1;
+    const enum heif_compression_format other = hevc ? heif_compression_AV1 : heif_compression_HEVC;
     int direct = !strcmp(argv[1], "static");
     int available = strcmp(argv[1], "missing") != 0;
     assert(direct || !available || !strcmp(argv[1], "shared"));
-    assert(loaded() == direct);
+    assert(loaded(encoder_lib) == direct && loaded(other_lib) == direct);
     check(heif_init(NULL));
-    assert(heif_have_encoder_for_format(heif_compression_AV1));
-    assert(heif_have_decoder_for_format(heif_compression_HEVC));
-    assert(heif_get_encoder_descriptors(heif_compression_undefined, "aom", NULL, 0) == 1);
-    if (!available) decode(argv[2]);
-    assert(loaded() == direct);
+    assert(heif_have_decoder_for_format(format));
+    assert(heif_have_decoder_for_format(other));
+    if (!available) decode(argv[3]);
+    assert(loaded(encoder_lib) == direct && loaded(other_lib) == direct);
 
     pthread_t threads[4];
     assert(!pthread_barrier_init(&start, NULL, 4));
     for (int i = 0; i < 4; ++i) assert(!pthread_create(&threads[i], NULL, query, &available));
     for (int i = 0; i < 4; ++i) assert(!pthread_join(threads[i], NULL));
     assert(!pthread_barrier_destroy(&start));
-    assert(loaded() == available);
-    assert(heif_get_encoder_descriptors(heif_compression_HEVC, "x265", NULL, 0) == available);
+    assert(loaded(encoder_lib) == available && loaded(other_lib) == direct);
+    assert(heif_get_encoder_descriptors(heif_compression_undefined, argv[2], NULL, 0) == available);
+    assert(heif_get_encoder_descriptors(format, argv[2], NULL, 0) == available);
     heif_context *ctx = heif_context_alloc();
     assert(ctx);
     heif_encoder *encoder = NULL;
-    heif_error err = heif_context_get_encoder_for_format(ctx, heif_compression_HEVC, &encoder);
+    heif_error err = heif_context_get_encoder_for_format(ctx, format, &encoder);
     if (available) {
         check(err);
-        assert(encoder && strstr(heif_encoder_get_name(encoder), "x265"));
-        encode(ctx, encoder, argv[2]);
+        assert(encoder && strstr(heif_encoder_get_name(encoder), hevc ? "x265" : "AV1"));
+        if (!hevc) {
+            check(heif_encoder_set_parameter_integer(encoder, "threads", 2));
+            if (argc == 6) {
+                assert(!strcmp(argv[5], "lossless"));
+                check(heif_encoder_set_lossless(encoder, 1));
+            }
+        }
+        encode(ctx, encoder, argv[3]);
         heif_encoder_release(encoder);
     } else {
         assert(err.code != heif_error_Ok && !encoder);
-        assert(heif_have_encoder_for_format(heif_compression_AV1));
     }
     heif_context_free(ctx);
-    decode(argv[2]);
+    decode(argv[3]);
+    assert(loaded(encoder_lib) == available && loaded(other_lib) == direct);
+    assert(heif_have_encoder_for_format(other) && loaded(other_lib));
     heif_deinit();
     return 0;
 }

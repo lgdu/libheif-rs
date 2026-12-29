@@ -6,11 +6,25 @@
  * in Rust v0 path components are identifier lengths. No compiler hashes
  * or image-dependent ordering files are required.
  */
+/* Put the reader's constant vectors and jump tables next to the dynamic
+   linker's read-only tables. Leave exception data in its normal section. */
+SECTIONS {
+  .rodata.heif_still : {
+    *(.rodata.cst* .rodata.*heif*6limits* .rodata.*heif*4item*
+      .rodata.*heif*5color* .rodata.*heif*4hevc* .rodata.*heif*6decode*)
+  }
+}
+INSERT AFTER .rela.plt;
+
 SECTIONS {
   .text.heif_still : {
+    /* The ELF loader calls frame_dummy and Rust's process-argument hook
+       on every load. Keep them near .init instead of faulting a page near
+       the end of the library just for the argument hook. */
+    *crtbegin*.o(.text)
+    *(.text.*ARGV_INIT_ARRAY*init_wrapper* .text.heif_get_version* .text.heif_init .text.heif_deinit)
     /* Lifetime, input, directory and image access. */
-    *(.text.heif_init .text.heif_deinit .text.heif_get_version*
-      .text.heif_context_alloc .text.heif_context_free .text.heif_context_read*
+    *(.text.heif_context_alloc .text.heif_context_free .text.heif_context_read*
       .text.heif_context_get_primary* .text.heif_context_get_image_handle
       .text.heif_context_set_max_decoding_threads .text.heif_item_get_item_type
       .text.heif_image_handle_get_width .text.heif_image_handle_get_height

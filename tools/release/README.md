@@ -1,20 +1,23 @@
 # libheif-rs Linux SDK
 
 This guide describes the current build on main. The published v0.1.0 archives
-contain the shared provider only. For the archive and CMake targets, build the
-SDK from main using the instructions below.
+contain the shared provider only and require all four runtime libraries.
+For the static archive, on-demand encoders and CMake targets, build the SDK
+from main using the instructions below.
 
 The HEIC decoder is the bundled **libde265-rs v0.1.2**. Keep the SDK directory
 intact. Use a fresh process and an application-local path. The binary implements
 the stable libheif 1.23.7 C ABI on 64-bit Linux with glibc. See BUILD.txt for
 the SDK version and COMMIT for the libheif-rs source revision.
 
-On Ubuntu 24.04 install `libdav1d7` and `libaom3` for decoding. The shared
-provider loads `libx265-199` only when you request or enumerate HEVC encoders.
-Without a compatible x265 the built-in HEVC encoder is unavailable. Install
-it before starting the process if you need HEVC encoding. The static archive
-links x265 directly. See NEEDED for startup dependencies and BUILD.txt for
-the exact x265 SONAME. The Ubuntu builds use packed relative relocations
+On Ubuntu 24.04 install `libdav1d7` for decoding. The shared library loads
+`libaom3` for AVIF encoding and `libx265-199` for HEIC encoding on the first
+request for each encoder. Listing all encoders requests both. Install the
+encoders you need before starting the process. An absent or incompatible
+runtime leaves that encoder unavailable for the lifetime of this library
+instance. Both decoders and the other encoder remain usable. The static
+archive links both encoders directly. See NEEDED for startup dependencies
+and BUILD.txt for the exact SONAMEs. Ubuntu builds use packed relative relocations
 and require a glibc loader with RELR support (2.36 or later).
 With the rustup toolchain, LLD groups common still-image functions on adjacent
 pages in the shared library to reduce first-use page faults. BUILD.txt records

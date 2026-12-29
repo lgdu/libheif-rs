@@ -36,7 +36,7 @@ def build(root, rust):
     exports = root / "exports.map"
     exports.write_text("{ global:\n" + "".join(f"  {s};\n" for s in sorted(stable)) + "local: *; };\n")
     # Reproduce SDK-only link choices when reconstructing the timing DSO
-    # from its static archive. A standard CMake build still links x265.
+    # from its static archive. A standard CMake build links both encoders.
     shared_flags = []
     dynamic = subprocess.check_output(["readelf", "-dW", rust], text=True)
     sections = subprocess.check_output(["readelf", "-SW", rust], text=True)
@@ -54,6 +54,11 @@ def build(root, rust):
         entry = subprocess.check_output(
             ["bash", BENCH.parent/"tools/release/x265-runtime.sh", wrapper], text=True).strip()
         shared_flags.extend([wrapper, "-Wl,--wrap=" + entry])
+    if "libaom.so." not in dynamic:
+        wrapper = root / "aom-runtime.o"
+        aom_wrap = subprocess.check_output(
+            ["bash", BENCH.parent/"tools/release/aom-runtime.sh", wrapper], text=True).strip()
+        shared_flags.extend([wrapper, "-Wl," + aom_wrap])
     if "(RELR)" in dynamic:
         shared_flags.append("-Wl,-z,pack-relative-relocs")
     for fmt, prefix, lib in (("HEIC", "de265_", "-lde265"), ("AVIF", "dav1d_", "-ldav1d")):
@@ -94,8 +99,9 @@ def build(root, rust):
                 rebuilt = subprocess.check_output(["readelf", "-SW", measured], text=True)
                 require((".text.heif_still " in rebuilt) == layout, "shared SDK layout changed")
                 require(("BIND_NOW" in linked) == ("BIND_NOW" in dynamic), "binding mode changed")
-                require(("libx265.so." in dynamic) == ("libx265.so." in linked),
-                        "HEVC encoder linkage changed")
+                for encoder in ("libx265.so.", "libaom.so."):
+                    require((encoder in dynamic) == (encoder in linked),
+                            f"{encoder} linkage changed")
             require(symbols(measured, "heif_", True) == stable, "diagnostic ABI changed")
             require(not symbols(measured, prefix) and
                     symbols(measured, "__wrap_"+prefix) == {"__wrap_"+s for s in native},

@@ -24,6 +24,8 @@ PKG_CONFIG_PATH="$prefix/lib/pkgconfig" pkg-config --modversion libheif
 
 ## 同时导出动态库和静态库
 
+从 main 生成的 [Linux SDK](../tools/release/README.md) 在 Ubuntu 24.04 上用随包的 libde265-rs 和系统 `libdav1d7` 解码。`libheif.so.1` 在首次查询对应编码器时才加载 `libx265-199` 或 `libaom3`。列举全部编码器会查询两者。若某个运行库不兼容或未安装，该编码器在此库实例中不可用，另一编码器和解码仍可用。重新启动应用前装好所需的运行库。`libheif.a`、普通 Cargo 及 CMake 构建继续直接链接编解码器。已发布的 v0.1.0 归档保持原有依赖。
+
 在 main 分支执行 `cargo build --release --locked -p heif-capi`，即可在 `target/release` 中得到两个文件。Linux 对应 `libheif.so` 和 `libheif.a`，macOS 对应 `libheif.dylib` 和 `libheif.a`，Windows GNU 对应 `heif.dll` 和 `libheif.a`。Windows 的 `libheif.dll.a` 是动态库的导入库。手动链接静态库时，使用 `cargo rustc --release --locked -p heif-capi --lib -- --print native-static-libs` 查看本平台还需要的库。
 
 建议 C/C++ 客户端使用上面的 CMake 安装步骤，取得版本头文件、Linux SONAME 链接和包配置。安装后可以把整个目录移至目标路径，再链接应用。

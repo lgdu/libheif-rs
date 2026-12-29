@@ -472,6 +472,15 @@ impl Budget {
         chroma: i32,
         data: &[u8],
     ) -> Result<Reservation, Error> {
+        self.reserve_indexed(info, chroma, data).map(|(r, _)| r)
+    }
+
+    pub(super) fn reserve_indexed<'a>(
+        self: &Arc<Self>,
+        info: &Info,
+        chroma: i32,
+        data: &'a [u8],
+    ) -> Result<(Reservation, Option<ImageIndex<'a>>), Error> {
         self.check_area(info)?;
         let limits = self.snapshot();
         // Use the larger of stored and displayed allocations, including a
@@ -502,7 +511,7 @@ impl Budget {
             ),
         };
         let out = output(info.width, info.height)?.max(output(info.ispe_width, info.ispe_height)?);
-        let coded = limits.coded_inputs(data, info)?;
+        let (coded, index) = limits.coded_inputs(data, info)?;
         // Account for planar RGB in the reference conversion before packing.
         // The native backend's own internal allocations remain independent.
         let intermediate = if (10..=15).contains(&chroma) {
@@ -514,7 +523,7 @@ impl Budget {
             .checked_add(coded)
             .and_then(|size| size.checked_add(intermediate))
             .ok_or(EXCEEDED)?;
-        self.reserve(out, scratch, limits.max_total_memory)
+        Ok((self.reserve(out, scratch, limits.max_total_memory)?, index))
     }
 }
 
@@ -644,8 +653,21 @@ impl Limits {
 
     // Check the selected item, its auxiliary alpha and all derived inputs,
     // excluding unrelated top-level images. Count repeated tile IDs once.
-    fn coded_inputs(&self, data: &[u8], info: &Info) -> Result<u64, Error> {
-        let index = ImageIndex::parse_for_libheif(data).map_err(crate::Failure::from)?;
+    fn coded_inputs<'a>(
+        &self,
+        data: &'a [u8],
+        info: &Info,
+    ) -> Result<(u64, Option<ImageIndex<'a>>), Error> {
+        // For a single coded item we can reuse the budget scan for metadata
+        // after decoding. Never treat a permissive C directory as a strict
+        // one, or retain a second large grid directory across pixel output.
+        let (index, strict) = match info.coded.then(|| ImageIndex::parse(data)) {
+            Some(Ok(i)) => (i, true),
+            _ => (
+                ImageIndex::parse_for_libheif(data).map_err(crate::Failure::from)?,
+                false,
+            ),
+        };
         let mut idat_size = None;
         let mut add = |size: &mut u64, method, start, n| {
             // Zero length extends to the end of the containing resource.
@@ -681,7 +703,8 @@ impl Limits {
             if exceeds(size, self.max_memory_block_size) {
                 return Err(EXCEEDED);
             }
-            return Ok(size);
+            let reusable = strict && index.items().len() == 1;
+            return Ok((size, reusable.then_some(index)));
         }
         let selected = crate::reader::selected_inputs(&index, info.id)?;
         let mut lengths = BTreeMap::<u32, u64>::new();
@@ -731,7 +754,7 @@ impl Limits {
                 }
             }
         }
-        Ok(total)
+        Ok((total, None))
     }
 }
 
@@ -752,7 +775,9 @@ mod tests {
         let h = ctx.test_primary();
         assert!(h.info.coded);
         assert_eq!(ctx.primary_entry().unwrap().kind, *b"av01");
-        assert_eq!(GLOBAL.coded_inputs(&rgb, &h.info).ok(), Some(5));
+        let (bytes, index) = GLOBAL.coded_inputs(&rgb, &h.info).ok().unwrap();
+        assert_eq!(bytes, 5);
+        assert_eq!(index.unwrap().primary_id(), h.info.id);
         let mut limits = GLOBAL;
         limits.max_image_size_pixels = 255;
         assert!(limits.coded_inputs(&rgb, &h.info).is_err());
@@ -769,7 +794,9 @@ mod tests {
         split[loc + 20..loc + 22].copy_from_slice(&2u16.to_be_bytes());
         split[loc + 26..loc + 30].copy_from_slice(&2u32.to_be_bytes());
         split.splice(loc + 30..loc + 30, [0, 0, 0, 2, 0, 0, 0, 0]);
-        assert_eq!(GLOBAL.coded_inputs(&split, &h.info).ok(), Some(5));
+        let (bytes, index) = GLOBAL.coded_inputs(&split, &h.info).ok().unwrap();
+        assert_eq!(bytes, 5);
+        assert_eq!(index.unwrap().primary_id(), h.info.id);
         limits = GLOBAL;
         limits.max_memory_block_size = 4;
         assert!(limits.coded_inputs(&split, &h.info).is_err());
@@ -781,7 +808,9 @@ mod tests {
         .unwrap();
         let pair = mux_alpha(&rgb, &alpha, false).unwrap();
         let master = Context::test_open(pair.clone(), 0).test_primary();
-        assert_eq!(GLOBAL.coded_inputs(&pair, &master.info).ok(), Some(13));
+        let (bytes, index) = GLOBAL.coded_inputs(&pair, &master.info).ok().unwrap();
+        assert_eq!(bytes, 13);
+        assert!(index.is_none());
         limits.max_memory_block_size = 7;
         assert!(limits.coded_inputs(&pair, &master.info).is_err());
     }

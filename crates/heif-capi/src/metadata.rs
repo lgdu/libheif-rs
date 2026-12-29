@@ -19,8 +19,9 @@ pub(crate) fn attach_decoded(
     h: &crate::context::Handle,
     img: &mut crate::image::Image,
     ignore_transformations: bool,
+    index: Option<ImageIndex<'_>>,
 ) -> Result<(), crate::Error> {
-    let index = ImageIndex::parse(h.bytes()).ok();
+    let index = index.or_else(|| ImageIndex::parse(h.bytes()).ok());
     let props = match &index {
         Some(i) => i.associated_properties(h.info.id).unwrap_or_default(),
         // Capture has always accepted incomplete grids. Profiles and

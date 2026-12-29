@@ -349,13 +349,16 @@ fn providers<'a>(
 ) -> Vec<&'a Descriptor> {
     let mut v: Vec<_> = BUILTINS
         .iter()
-        // Do not load an optional HEVC encoder when only AV1 was requested.
+        // Query only the matched encoders. The Linux SDK resolves each
+        // runtime independently on first use.
         .filter(|d| d.matches(format, name))
         .filter(|d| match d.format {
             // SAFETY: the bridge serializes access to the x265 API. This
             // probe takes no pointers and returns no borrowed data.
             HEVC => !cfg!(heif_no_x265) && unsafe { heif_rs_x265_available() != 0 },
-            AV1 => !cfg!(heif_no_aom_encoder),
+            // SAFETY: libaom returns a process-owned interface. The Linux
+            // SDK returns null if the matching runtime is unavailable.
+            AV1 => !cfg!(heif_no_aom_encoder) && unsafe { !aom_codec_av1_cx().is_null() },
             _ => true,
         })
         .chain(
