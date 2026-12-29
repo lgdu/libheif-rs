@@ -51,7 +51,10 @@ def oracle(source, build, work, sharp=False):
     linked = subprocess.check_output(["ldd", exe], env=env, text=True)
     if f"libheif.so.1 => {lib}/libheif.so.1 " not in linked:
         raise ValueError("Unexpected libheif provider")
-    if ("libsharpyuv.so" in linked) != sharp:
+    # Other linked codecs may load libsharpyuv transitively. Check the
+    # reference operator itself, independent of other shared libraries.
+    flags = (lib / "CMakeFiles/heif.dir/flags.make").read_text()
+    if ("-DHAVE_LIBSHARPYUV=1" in flags) != sharp:
         raise ValueError("Unexpected SharpYUV linkage")
     for pattern in ("", "gradient", "line"):
         dest = work / pattern

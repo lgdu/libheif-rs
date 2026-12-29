@@ -192,9 +192,9 @@ def verify_p15_plugins(arch, rows):
     check_capture("plugin", rows)
 
 
-def verify(root, capture=False, stream=False, window=False, final=False, baseline=None, p15=False, p16=False, p17=False, p18=False):
-    final = final or p15 or p16 or p17 or p18
-    base = "p17" if p18 else "p16" if p17 else "p15" if p16 else "p14" if p15 else "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
+def verify(root, capture=False, stream=False, window=False, final=False, baseline=None, p15=False, p16=False, p17=False, p18=False, p19=False):
+    final = final or p15 or p16 or p17 or p18 or p19
+    base = "p18" if p19 else "p17" if p18 else "p16" if p17 else "p15" if p16 else "p14" if p15 else "p141d" if final else "p141c" if window else "p141b" if stream else "p141" if capture else "p140"
     suites = WINDOW if window else STREAM if stream else CAPTURE if capture else {}
     prefix = "p141d-" if window else "p141c-" if stream else "p141b-"
     previous = {(r["panel"], r["file"]): r for r in read(DOCS / base / "regression.csv")}
@@ -208,7 +208,7 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
     changed = []
     for panel in PANELS:
         folder = root / panel
-        if (p15 or p16 or p17 or p18) and panel != "linux-summary":
+        if (p15 or p16 or p17 or p18 or p19) and panel != "linux-summary":
             assert (folder / "p155-ports.csv").is_file(), f"Missing P15 results for {panel}"
         for path in sorted(folder.rglob("*.csv")):
             name = str(path.relative_to(folder))
@@ -243,7 +243,7 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
                 native = read(original) if baseline is not None else read(DOCS / "p17/native.csv")
                 assert all(r["rust_tests"] == "123" for r in native), key
                 assert rows == [dict(r, rust_tests="124") for r in native], key
-            elif final and not (p16 or p17 or p18) and key == ("linux-summary", "p13-native.csv"):
+            elif final and not (p16 or p17 or p18 or p19) and key == ("linux-summary", "p13-native.csv"):
                 native = read(original) if baseline is not None else read(
                     DOCS / ("p14/native.csv" if p15 else "p13-native.csv"))
                 assert rows == [dict(row, rust_tests="123" if p15 else "47") for row in native], key
@@ -278,7 +278,9 @@ def verify(root, capture=False, stream=False, window=False, final=False, baselin
         frames = Counter((r["codec"], r["comparison"]) for r in read(folder / "c-sequences-public.csv"))
         assert frames == {("HEIC", "exact"): 24, ("AVIF", "exact"): 95}
         if final:
-            current = final_tests(folder, p18)
+            current = final_tests(folder, p18 or p19)
+            if p19 and baseline is not None:
+                assert current == final_tests(baseline / panel, True), "Native test identities changed"
             if p18 and baseline is not None:
                 prior = final_tests(baseline / panel)
                 assert all(old == new for i, (old, new) in enumerate(zip(prior, current)) if i != 5)
@@ -330,6 +332,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true", help="Compare the exact archived run, including timings")
     parser.add_argument("--baseline", type=Path, help="Also check raw CSV files from the previous stage against the archived hashes")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--p19", action="store_true", help="P19 against P18, including unchanged native test identities")
     group.add_argument("--p18", action="store_true", help="P18 against P17 with identical functional checks")
     group.add_argument("--p17", action="store_true", help="P17 against P16 with identical functional checks")
     group.add_argument("--p16", action="store_true", help="P16 against P15, including independent Rust ports")
@@ -341,10 +344,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("Assertions must be enabled")
-    if args.baseline is not None and not (args.final or args.p15 or args.p16 or args.p17 or args.p18):
-        parser.error("--baseline requires --final, --p15, --p16, --p17 or --p18")
-    folder = DOCS / ("p18" if args.p18 else "p17" if args.p17 else "p16" if args.p16 else "p15" if args.p15 else "p14" if args.final else "p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
-    for name, data in verify(args.root, args.capture, args.stream, args.window, args.final, args.baseline, args.p15, args.p16, args.p17, args.p18).items():
+    if args.baseline is not None and not (args.final or args.p15 or args.p16 or args.p17 or args.p18 or args.p19):
+        parser.error("--baseline requires --final, --p15, --p16, --p17, --p18 or --p19")
+    folder = DOCS / ("p19" if args.p19 else "p18" if args.p18 else "p17" if args.p17 else "p16" if args.p16 else "p15" if args.p15 else "p14" if args.final else "p141d" if args.window else "p141c" if args.stream else "p141b" if args.capture else "p141")
+    for name, data in verify(args.root, args.capture, args.stream, args.window, args.final, args.baseline, args.p15, args.p16, args.p17, args.p18, args.p19).items():
         path = folder / name
         if args.check:
             if data != path.read_text():

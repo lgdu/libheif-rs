@@ -1,0 +1,55 @@
+name: P19 color conversion oracle
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  color:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        sharp: ['ON', 'OFF']
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      SHARP: ${{ matrix.sharp }}
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the pinned color oracle
+        run: |
+          set -euo pipefail
+          if [[ "$SHARP" == ON ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libsharpyuv-dev
+            pkg-config --modversion libsharpyuv
+          fi
+          curl --retry 3 -fsSL https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz -o upstream.tar.gz
+          echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  upstream.tar.gz' | sha256sum -c -
+          tar -xzf upstream.tar.gz
+          cmake -S libheif-1.23.7 -B oracle -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DWITH_EXAMPLES=OFF -DWITH_REDUCED_VISIBILITY=OFF \
+            -DWITH_LIBSHARPYUV="$SHARP" -DWITH_LIBDE265=OFF -DWITH_X265=OFF \
+            -DWITH_AOM_DECODER=OFF -DWITH_AOM_ENCODER=OFF -DWITH_DAV1D=OFF
+          cmake --build oracle --target conversion --parallel 4
+      - name: Compare constants, gradients and thin lines against the same native build
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$SHARP" == ON ]]; then
+            export HEIF_RS_SHARPYUV_DIR="$(pkg-config --variable=libdir libsharpyuv)"
+            args+=(--sharp)
+          fi
+          python3 benchmarks/c-api/p181_color.py --source libheif-1.23.7 --build oracle --work results "${args[@]}"
+          cargo test --locked -p heif-pixels --test sequence --lib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: color-${{ matrix.runner }}-${{ matrix.sharp }}
+          path: |
+            results/color*.csv
+            results/patterns*.csv
+          if-no-files-found: error
+          retention-days: 10
