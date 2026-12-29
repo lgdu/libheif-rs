@@ -529,7 +529,11 @@ fn rgb_at_depth<const SHIFT: i32>(
             // Wait for a valid first row before touching the RGB allocation.
             #[cfg(all(feature = "prefault", target_os = "linux"))]
             if growing && row == 0 && w >= 32 {
-                super::prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
+                let target = &mut output.spare_capacity_mut()[..w * h * 3];
+                #[cfg(target_arch = "x86_64")]
+                super::populate_pages(target);
+                #[cfg(target_arch = "aarch64")]
+                super::prepare_pages(target);
             }
             if paired && row + 1 < h {
                 let next = planes.row(0, row + 1);

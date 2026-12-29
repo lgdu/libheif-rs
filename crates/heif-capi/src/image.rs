@@ -211,16 +211,23 @@ fn decode_image(
         && h.info.primary
         && colorspace == RGB
         && matches!(chroma, RGB8 | RGBA8)
+        && (!o.strict || chroma == RGB8)
         && !o.ignore_transformations
         && !o.only_preferred
-        && !o.strict
         && !o.autocorrect
         && !o.has_callbacks()
         && o.profile.is_none()
         && !o.passthrough
     {
         let alpha = chroma == RGBA8;
-        let pixels = decode::rgb(data, &h.info, alpha, threads)?;
+        let pixels = if o.strict {
+            let Some(rgb) = decode::strict_grid(data, &h.info, o.grid_threads)? else {
+                return decode::planes(data, &h.info, colorspace, chroma, o, threads);
+            };
+            rgb
+        } else {
+            decode::rgb(data, &h.info, alpha, threads)?
+        };
         return Ok(packed(
             chroma,
             Plane {

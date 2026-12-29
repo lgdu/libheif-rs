@@ -659,7 +659,7 @@ pub(super) fn wide_rgba_indexed(
     with_alpha(index, id, threads, None, convert)
 }
 
-fn alpha_index(data: &[u8], threads: u32) -> Result<ImageIndex<'_>, DecodeError> {
+pub(crate) fn alpha_index(data: &[u8], threads: u32) -> Result<ImageIndex<'_>, DecodeError> {
     if !(1..=64).contains(&threads) {
         return Err(DecodeError::Invalid("thread count"));
     }

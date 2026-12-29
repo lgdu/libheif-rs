@@ -306,6 +306,7 @@ impl<'a> Plane<'a> {
                 bytes: Mutex::new(&mut bytes),
             }],
             color: self.grid.color,
+            strict: None,
             width: w,
             height: h,
         }

@@ -13,6 +13,12 @@ use heif_pixels::Output;
 
 type Result<T> = std::result::Result<T, DecodeError>;
 
+/// Only skip an explicit zero turn after validating the complete association
+/// list. A following mirror still changes the samples, even on a square image.
+pub(super) fn identity(ops: &[heif_core::Orientation]) -> bool {
+    matches!(ops, [] | [heif_core::Orientation::Rotate(0)])
+}
+
 pub(super) fn required(item: &PrimaryItem<'_>) -> bool {
     #[cfg(heif_av1)]
     {

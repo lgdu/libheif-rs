@@ -533,6 +533,31 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     })
 }
 
+/// Try strict tile-to-RGB output only for a primary without coverage. The
+/// grid worker limit is independent of the per-codec thread setting.
+pub(super) fn strict_grid(
+    data: &[u8],
+    info: &Info,
+    grid_threads: u32,
+) -> Result<Option<Vec<u8>>, Failure> {
+    if info.alpha || info.overlay || info.mixed_grid || info.luma != 8 {
+        return Ok(None);
+    }
+    let workers = grid_threads.max(1);
+    let image = match info.codec {
+        Codec::Plugin(_) => return Ok(None),
+        Codec::Av1 => heif_avif::decode_strict_grid_rgb8(data, info.id, workers)?,
+        Codec::Hevc => heif_heic::decode_strict_grid_rgb8(data, info.id, workers)?,
+    };
+    let Some(image) = image else {
+        return Ok(None);
+    };
+    if (image.width, image.height) != (info.width, info.height) {
+        return Err(Failure::Invalid);
+    }
+    Ok(Some(image.rgb))
+}
+
 pub(super) fn rgb(data: &[u8], info: &Info, alpha: bool, threads: u32) -> Result<Vec<u8>, Failure> {
     use Codec::*;
     if info.mixed_grid {

@@ -26,7 +26,10 @@ pub use access::{GridDecoder, GridTiling};
 mod rotate;
 mod scalar;
 mod stage;
+mod strict;
 use rotate::Rotated420;
+pub use strict::decode_strict_grid_rgb8;
+pub(crate) use strict::validate_signal;
 
 type Result<T> = std::result::Result<T, DecodeError>;
 
@@ -269,6 +272,7 @@ struct Canvas<'a> {
     stride: usize,
     bands: Vec<Band<'a>>,
     color: Option<Nclx>,
+    strict: Option<strict::Signals>,
     width: usize,
     height: usize,
 }
@@ -290,7 +294,9 @@ impl Canvas<'_> {
         } else {
             (x, row)
         };
-        with_tile(item, self.codec_threads, timer, |picture| {
+        let raw = self.strict.as_ref().map(|_| strict::coded(item));
+        let packet = raw.as_ref().unwrap_or(item);
+        with_tile(packet, self.codec_threads, timer, |picture| {
             let format = picture.view().format();
             if let Target::Gain(Luma::Vivid(layout)) = self.target {
                 if format == Format::I420 {
@@ -298,7 +304,7 @@ impl Canvas<'_> {
                     check_neutral(&picture.view(), w, h, tolerance)?;
                 }
             }
-            let color = heif_pixels::source_color(self.color, picture.view().source_color());
+            let color = self.tile_color(item, picture.view().source_color())?;
             if self.layout.transpose
                 && matches!(self.target, Target::Alpha | Target::Gain(_))
                 && format.bit_depth() == 8
@@ -857,6 +863,16 @@ fn render_grid(
     timing: Option<&mut native::Timing>,
     target: Target<'_>,
 ) -> Result<Output> {
+    render_grid_checked(grid, threads, timing, target, None)
+}
+
+fn render_grid_checked(
+    grid: &Grid<'_>,
+    threads: u32,
+    timing: Option<&mut native::Timing>,
+    target: Target<'_>,
+    strict: Option<strict::Signals>,
+) -> Result<Output> {
     if grid.has_alpha {
         return Err(Unsupported("auxiliary alpha image"));
     }
@@ -1043,6 +1059,7 @@ fn render_grid(
         stride,
         bands,
         color: grid.color,
+        strict,
         width: grid.width as usize,
         height: grid.height as usize,
     };
@@ -1115,6 +1132,7 @@ fn render_grid(
                 let top = (slot / cols) * tile.height as usize;
                 let w = (tile.width as usize).min(width - left);
                 let store = |view: crate::PlaneView<'_>| -> Result<Nclx> {
+                    let color = canvas.tile_color(tile, view.source_color())?;
                     #[cfg(all(not(heif_av1), feature = "bench"))]
                     let begin = crate::stages::start();
                     stage::store(
@@ -1128,8 +1146,10 @@ fn render_grid(
                     )?;
                     #[cfg(all(not(heif_av1), feature = "bench"))]
                     crate::stages::copy(begin);
-                    Ok(heif_pixels::source_color(grid.color, view.source_color()))
+                    Ok(color)
                 };
+                let raw = canvas.strict.as_ref().map(|_| strict::coded(tile));
+                let tile = raw.as_ref().unwrap_or(tile);
                 #[cfg(heif_av1)]
                 let stored =
                     native::owned::tile(&mut surface, tile, timer, |picture| store(picture.view()));

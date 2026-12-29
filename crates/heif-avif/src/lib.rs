@@ -91,6 +91,8 @@ mod grid;
 #[cfg(all(test, feature = "encode"))]
 #[path = "../../native/icc_fixture.rs"]
 mod icc_fixture;
+#[doc(hidden)]
+pub use grid::decode_strict_grid_rgb8;
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;

@@ -168,7 +168,7 @@ fn visit<T>(
         // Strict VUI checks need the original signal, not an owned copy of
         // every plane. Keep the decoder alive only through the callback.
         // Validate associations above even when they describe an identity.
-        if alpha.is_none() && ops.is_empty() && borrowable(&color, process) {
+        if alpha.is_none() && crate::transform::identity(&ops) && borrowable(&color, process) {
             let mut raw = color.coded_view();
             raw.color = None;
             if process {
@@ -285,16 +285,8 @@ fn checked_profile(
     if let Some(events) = observer {
         events.color_signal(signal);
     }
-    if !cfg!(heif_av1) && options.strict {
-        if !ItemPlaneOptions::valid_primaries(signal.primaries) {
-            return Err(Invalid("unknown primaries"));
-        }
-        if !ItemPlaneOptions::valid_transfer(signal.transfer) {
-            return Err(Invalid("unknown transfer"));
-        }
-        if !ItemPlaneOptions::valid_matrix(signal.matrix) {
-            return Err(Invalid("unknown matrix"));
-        }
+    if options.strict {
+        crate::grid::validate_signal(signal)?;
     }
     let mut profile = item.color;
     if options.autocorrect && signal.full_range {

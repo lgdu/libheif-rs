@@ -154,6 +154,8 @@ pub fn transform_plugin_plane(
     grid::planar::transform(image, &ops, item.clean_aperture, at, item.color)
 }
 
+#[doc(hidden)]
+pub use grid::decode_strict_grid_rgb8;
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
@@ -431,11 +433,7 @@ fn rgb(
         let (ops, crop) = index
             .coded_transforms(item.id)
             .map_err(DecodeError::Container)?;
-        if item.clean_aperture.is_some()
-            || ops
-                .iter()
-                .any(|op| *op != heif_core::Orientation::Rotate(0))
-        {
+        if item.clean_aperture.is_some() || !transform::identity(&ops) {
             let image = transform::decode_ordered(item, &ops, crop, threads, timing)?;
             return grid::planar::render(image, grid::Target::Rgb);
         }

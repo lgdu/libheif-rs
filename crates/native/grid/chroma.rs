@@ -68,7 +68,7 @@ pub(crate) fn transpose_420(
 }
 
 pub(crate) fn orient(mut image: PlanarImage, ops: &[Orientation]) -> Result<PlanarImage> {
-    if ops.is_empty() {
+    if crate::transform::identity(ops) {
         return Ok(image);
     }
     if needs_full_chroma(image.width, image.height, image.format, ops) {
