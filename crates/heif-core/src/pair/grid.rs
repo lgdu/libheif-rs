@@ -12,7 +12,9 @@ mod transform;
 pub use derived::{
     DerivedItem, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs,
 };
-pub use overlay::{OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph};
+pub use overlay::{
+    OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
+};
 pub use transform::GridTransform;
 pub(super) use transform::{Chain, Transforms};
 

@@ -124,7 +124,8 @@ pub fn mux_overlay(
 pub enum OverlayItem<'a> {
     /// Independent compressed image with optional monochrome alpha.
     Coded(OverlayInput<'a>),
-    /// Opaque grid or identity graph as in [super::mux_derived]. Each
+    /// Grid or identity graph as in [super::mux_derived]. Use
+    /// [mux_overlay_graph_with_alpha] for independent coverage. Each
     /// graph has its own local, one-based IDs. Place its root repeatedly
     /// using this entry's overlay ID, including from different canvases.
     Derived(&'a [DerivedItem<'a>]),
@@ -141,7 +142,10 @@ pub enum OverlayItem<'a> {
 }
 
 enum Plan<'a> {
-    Derived(Box<DerivedBuilder<'a>>),
+    Derived {
+        color: Box<DerivedBuilder<'a>>,
+        mask: Option<(Box<DerivedBuilder<'a>>, bool)>,
+    },
     Coded {
         color: Source<'a>,
         mask: Option<Box<Source<'a>>>,
@@ -159,6 +163,7 @@ enum Plan<'a> {
 struct Builder<'a> {
     items: &'a [OverlayItem<'a>],
     plans: Vec<Option<Plan<'a>>>,
+    masks: &'a [(u32, &'a [DerivedItem<'a>], bool)],
     path: Vec<u32>,
     kind: Option<[u8; 4]>,
     main: bool,
@@ -199,19 +204,31 @@ impl Builder<'_> {
         let pos = id as usize - 1;
         let (plan, depth) = match self.items[pos] {
             OverlayItem::Derived(items) => {
-                let graph = match self.plans[pos].take() {
-                    Some(Plan::Derived(graph)) => graph,
-                    _ => Box::new(DerivedBuilder::overlay(items)?),
+                let (color, mask) = match self.plans[pos].take() {
+                    Some(Plan::Derived { color, mask }) => (color, mask),
+                    _ => {
+                        let color = Box::new(DerivedBuilder::overlay(items)?);
+                        let mask = if let Some(&(_, alpha, prem)) =
+                            self.masks.iter().find(|m| m.0 == id)
+                        {
+                            Some((Box::new(color.alpha(alpha)?), prem))
+                        } else {
+                            None
+                        };
+                        (color, mask)
+                    }
                 };
-                if graph.depth + self.path.len() > MAX_DERIVED_DEPTH
-                    || graph.transforms + ops > MAX_DERIVED_TRANSFORMS
-                {
-                    return Err(Limit);
+                for graph in std::iter::once(&color).chain(mask.iter().map(|(m, _)| m)) {
+                    if graph.depth + self.path.len() > MAX_DERIVED_DEPTH
+                        || graph.transforms + ops > MAX_DERIVED_TRANSFORMS
+                    {
+                        return Err(Limit);
+                    }
+                    self.codec(&graph.first)?;
+                    self.charge(graph.visits, graph.pixels, graph.bytes)?;
                 }
-                self.codec(&graph.first)?;
-                self.charge(graph.visits, graph.pixels, graph.bytes)?;
-                let depth = graph.first.layout.depth;
-                (Plan::Derived(graph), depth)
+                let depth = color.first.layout.depth;
+                (Plan::Derived { color, mask }, depth)
             }
             OverlayItem::Coded(source) => {
                 let color = Source::parse_overlay(source.color)?;
@@ -291,14 +308,36 @@ impl Builder<'_> {
 /// description within each graph. The 32-level and 32-transform limits
 /// include the enclosing canvases. Other requirements are as in [mux_overlay].
 pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
-    if items.len() > MAX_ITEMS {
+    mux_overlay_graph_with_alpha(items, &[])
+}
+
+/// Like [mux_overlay_graph], with independent monochrome alpha graphs for
+/// [OverlayItem::Derived] layers. Each tuple gives the one-based overlay
+/// input ID, a graph of locally numbered mask items, and whether the colour
+/// samples are already premultiplied. The two displayed sizes must agree.
+/// A mask applies once per placement, after both graphs' transforms. Both
+/// graphs count towards the expanded work limits on every placement.
+pub fn mux_overlay_graph_with_alpha(
+    items: &[OverlayItem<'_>],
+    masks: &[(u32, &[DerivedItem<'_>], bool)],
+) -> Result<Vec<u8>> {
+    if items.len() > MAX_ITEMS || masks.len() > MAX_ITEMS {
         return Err(Limit);
+    }
+    for (pos, &(id, _, _)) in masks.iter().enumerate() {
+        if id == 0
+            || !matches!(items.get(id as usize - 1), Some(OverlayItem::Derived(_)))
+            || masks[..pos].iter().any(|m| m.0 == id)
+        {
+            return Err(Invalid("overlay alpha target"));
+        }
     }
     if !matches!(items.first(), Some(OverlayItem::Canvas { .. })) {
         return Err(Invalid("expected an overlay primary"));
     }
     let mut builder = Builder {
         items,
+        masks,
         plans: (0..items.len()).map(|_| None).collect(),
         path: Vec::with_capacity(OverlayImage::MAX_NESTING),
         kind: None,
@@ -315,7 +354,7 @@ pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
     for (id, plan) in (1u16..).zip(&builder.plans) {
         let item = match plan.as_ref().ok_or(Invalid("unused overlay source"))? {
             Plan::Coded { color, .. } => coded(color, &mut props, false)?,
-            Plan::Derived(graph) => {
+            Plan::Derived { color: graph, .. } => {
                 let first_child = (items.len() + children.len() + 1) as u16;
                 let mut root = None;
                 graph.emit(id, first_child, &mut props, &mut refs, |item| {
@@ -352,15 +391,28 @@ pub fn mux_overlay_graph(items: &[OverlayItem<'_>]) -> Result<Vec<u8>> {
     }
     output.append(&mut children);
     for (id, plan) in (1u16..).zip(&builder.plans) {
-        if let Some(Plan::Coded {
-            mask: Some(mask),
-            premultiplied,
-            ..
-        }) = plan
-        {
-            output.push(coded(mask, &mut props, true)?);
-            refs.alpha_for(id, output.len() as u16, *premultiplied);
-        }
+        let mask_id = output.len() as u16 + 1;
+        let prem = match plan {
+            Some(Plan::Coded {
+                mask: Some(mask),
+                premultiplied,
+                ..
+            }) => {
+                output.push(coded(mask, &mut props, true)?);
+                *premultiplied
+            }
+            Some(Plan::Derived {
+                mask: Some((mask, premultiplied)),
+                ..
+            }) => {
+                mask.emit(mask_id, mask_id + 1, &mut props, &mut refs, |item| {
+                    output.push(item)
+                })?;
+                *premultiplied
+            }
+            _ => continue,
+        };
+        refs.alpha_for(id, mask_id, prem);
     }
     write(
         &output,

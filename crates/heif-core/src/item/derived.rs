@@ -71,7 +71,9 @@ enum Role {
         mask: Option<u32>,
         apple: Option<u32>,
     },
-    Alpha,
+    Alpha {
+        master: u32,
+    },
     AppleGain,
     // Only an explicitly requested root may itself be a thumbnail or auxiliary.
     Selected {
@@ -79,11 +81,11 @@ enum Role {
     },
 }
 
-struct Graphs<'a> {
-    base: DerivedImage<'a>,
-    alpha: Option<DerivedImage<'a>>,
-    premultiplied: bool,
-    work: Work,
+pub(super) struct Graphs<'a> {
+    pub(super) base: DerivedImage<'a>,
+    pub(super) alpha: Option<DerivedImage<'a>>,
+    pub(super) premultiplied: bool,
+    pub(super) work: Work,
 }
 
 impl<'a> ImageIndex<'a> {
@@ -167,11 +169,23 @@ impl<'a> ImageIndex<'a> {
         if !root.is_top_level() {
             return Err(Error::Unsupported("derived image root"));
         }
+        self.layer_graphs(id, MAX_ITEM_BYTES, apple)
+    }
+
+    // A hidden overlay input can carry its own independent coverage graph.
+    // Reserve the expanded cost of the colour layer before loading the mask.
+    pub(super) fn layer_graphs(
+        &self,
+        id: u32,
+        bytes: usize,
+        apple: Option<u32>,
+    ) -> Result<Graphs<'a>> {
         let mask = self.alpha_image_id(id)?;
         let role = Role::Primary { mask, apple };
-        let (base, mut work) = self.derived_graph(id, MAX_ITEM_BYTES, role)?;
+        let (base, mut work) = self.derived_graph(id, bytes, role)?;
         let alpha = if let Some(mask) = mask {
-            let (graph, cost) = self.derived_graph(mask, work.remaining_bytes(), Role::Alpha)?;
+            let left = bytes.checked_sub(work.bytes as usize).ok_or(Error::Limit)?;
+            let (graph, cost) = self.derived_graph(mask, left, Role::Alpha { master: id })?;
             if base.root().display_size != graph.root().display_size {
                 return Err(Error::Invalid("derived alpha dimensions"));
             }
@@ -289,7 +303,7 @@ impl<'a> ImageIndex<'a> {
         if !(root.is_top_level() || root.is_mask) || !matches!(&root.kind, b"grid" | b"iden") {
             return Err(Error::Unsupported("derived image root"));
         }
-        Ok(self.derived_subtree(id, MAX_ITEM_BYTES)?.0)
+        Ok(self.derived_graph(id, MAX_ITEM_BYTES, Role::Image)?.0)
     }
 
     /// Resolve a single Grid or identity selected explicitly by its item ID.
@@ -305,16 +319,6 @@ impl<'a> ImageIndex<'a> {
             auxiliary: item.is_auxiliary,
         };
         Ok(self.derived_graph(id, MAX_ITEM_BYTES, role)?.0)
-    }
-
-    // An overlay may use a hidden grid or identity as a direct input.
-    // Its parent still needs the full expanded cost, including shared inputs.
-    pub(super) fn derived_subtree(
-        &self,
-        id: u32,
-        bytes: usize,
-    ) -> Result<(DerivedImage<'a>, Work)> {
-        self.derived_graph(id, bytes, Role::Image)
     }
 
     fn derived_graph(
@@ -356,7 +360,7 @@ impl<'a> ImageIndex<'a> {
                             && &edge.kind == b"prem"
                             && self.auxiliary_images(edge.from).any(|child| child == id)
                     }
-                    Role::Alpha => &edge.kind == b"prem" && edge.from == self.primary_id(),
+                    Role::Alpha { master } => &edge.kind == b"prem" && edge.from == master,
                 }
             {
                 continue;
@@ -378,7 +382,7 @@ impl<'a> ImageIndex<'a> {
                 if item.auxiliary_type.is_some()
                     && !(matches!(
                         role,
-                        Role::Alpha | Role::AppleGain | Role::Selected { auxiliary: true }
+                        Role::Alpha { .. } | Role::AppleGain | Role::Selected { auxiliary: true }
                     ) && root == id)
                 {
                     return Err(Error::Unsupported("auxiliary as derived input"));
@@ -434,7 +438,7 @@ impl<'a> ImageIndex<'a> {
             || info.is_auxiliary
                 != matches!(
                     role,
-                    Role::Alpha | Role::AppleGain | Role::Selected { auxiliary: true }
+                    Role::Alpha { .. } | Role::AppleGain | Role::Selected { auxiliary: true }
                 )
         {
             return Err(Error::Unsupported("derived image role"));

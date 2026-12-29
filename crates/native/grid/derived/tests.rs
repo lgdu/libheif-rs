@@ -203,3 +203,106 @@ fn deepest_supported_grid_chain_decodes_as_one_visible_picture() {
         expected.bytes
     );
 }
+
+#[test]
+fn p192_odd_aperture_interpolates_422_across_child_boundaries() {
+    use crate::{EncodeMode, Format, encode_planar};
+    for format in [Format::I422, Format::I422p10, Format::I422p12] {
+        let bits = format.bit_depth();
+        let step = format.bytes_per_sample();
+        let sample = |p: u32, x: u32, y: u32| (p * 373 + x * 105 + y * 67) % (1 << bits);
+        let mut bytes = Vec::new();
+        for plane in 0..3 {
+            for y in 0..64 {
+                for x in 0..if plane == 0 { 64 } else { 32 } {
+                    bytes.extend_from_slice(&sample(plane, x, y).to_le_bytes()[..step]);
+                }
+            }
+        }
+        let tile = encode_planar(
+            &PlanarImage {
+                width: 64,
+                height: 64,
+                format,
+                source_color: heif_pixels::ENCODE_COLOR,
+                bytes,
+            },
+            EncodeMode::Lossless,
+        )
+        .unwrap();
+        let crop = [Crop {
+            left: 3,
+            top: 5,
+            width: 121,
+            height: 119,
+        }];
+        let direct = heif_core::mux_grid_with_transforms(
+            &[&tile, &tile, &tile, &tile],
+            heif_core::GridView {
+                size: (128, 128),
+                canvas: &crop,
+                tiles: &[&[Rotate(2)], &[], &[], &[Rotate(2)]],
+            },
+            None,
+        )
+        .unwrap();
+        let file = mux_derived(&[
+            Grid {
+                size: (128, 128),
+                inputs: &[2, 3, 3, 2],
+                transforms: &crop,
+            },
+            Identity {
+                input: 3,
+                transforms: &[Rotate(2)],
+            },
+            Coded(&tile),
+        ])
+        .unwrap();
+        // Map each centre and its neighbour independently. At 63/64 they
+        // belong to different oriented children, never to replicated edges.
+        let mut expected = Vec::new();
+        for plane in 0..3 {
+            let width = if plane == 0 { 64 } else { 32 };
+            let fetch = |x: u32, y: u32| {
+                let flip = x / width == y / 64;
+                let (x, y) = (x % width, y % 64);
+                if flip {
+                    sample(plane, width - 1 - x, 63 - y)
+                } else {
+                    sample(plane, x, y)
+                }
+            };
+            for y in 5..124 {
+                for x in 3..124 {
+                    let v = if plane == 0 {
+                        fetch(x, y)
+                    } else {
+                        let adjacent = if x % 2 == 0 { x / 2 - 1 } else { x / 2 + 1 };
+                        (3 * fetch(x / 2, y) + fetch(adjacent, y) + 2) / 4
+                    };
+                    expected.extend_from_slice(&v.to_le_bytes()[..step]);
+                }
+            }
+        }
+        let decoder = DerivedDecoder::new(&file, true).unwrap();
+        for threads in [1, 4] {
+            let actual = decoder.decode_planar_with_threads(threads).unwrap();
+            let flat = crate::decode_planar_with_threads(&direct, threads).unwrap();
+            assert!(flat.bytes == expected);
+            assert_eq!((actual.width, actual.height), (121, 119));
+            assert!(actual.bytes == expected);
+        }
+        if let Some(path) = std::env::var_os("HEIF_P19_GRID_OUTPUT") {
+            let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+            let name = std::path::Path::new(&path).join(format!("odd422-{bits}.{ext}"));
+            std::fs::write(
+                name.with_file_name(format!("direct422-{bits}.{ext}")),
+                direct,
+            )
+            .unwrap();
+            std::fs::write(&name, file).unwrap();
+            std::fs::write(name.with_extension(format!("{ext}.yuv")), expected).unwrap();
+        }
+    }
+}

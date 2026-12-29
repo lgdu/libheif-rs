@@ -21,7 +21,7 @@ pub use gain::{
 pub use grid::{
     DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
     mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
-    mux_grid_with_transforms, mux_overlay, mux_overlay_graph,
+    mux_grid_with_transforms, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
 };
 pub use items::StillEdits;
 

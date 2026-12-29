@@ -22,9 +22,9 @@ pub struct OverlayLayer {
 }
 
 /// An HEIF `iovl` item. Images are placed in reference order.
-/// Direct coded inputs may have their own alpha auxiliary. Grid and
-/// identity inputs must be opaque. An overlay path may contain up to
-/// three canvases, including the root.
+/// Coded inputs may have their own alpha auxiliary. Each Grid or identity
+/// input may also carry an independent coverage graph on its root. An
+/// overlay path may contain up to three canvases, including the root.
 #[derive(Debug)]
 pub struct OverlayImage<'a> {
     /// Stored canvas dimensions, properties and raw overlay descriptor.
@@ -45,7 +45,9 @@ pub struct OverlayImage<'a> {
 struct Inputs<'a> {
     coded: Vec<DerivedNode<'a>>,
     alpha: Vec<Alpha>,
+    // Work includes both the colour and the optional coverage graph.
     derived: Vec<(DerivedImage<'a>, Work)>,
+    masks: Vec<DerivedImage<'a>>,
     nested: Vec<(OverlayImage<'a>, Work)>,
 }
 
@@ -83,11 +85,13 @@ impl<'a> OverlayImage<'a> {
                 self.inputs
                     .derived
                     .iter()
-                    .find_map(|(graph, _)| graph.node(id))
+                    .map(|(graph, _)| graph)
+                    .chain(&self.inputs.masks)
+                    .find_map(|graph| graph.node(id))
             })
     }
 
-    /// Direct alpha auxiliary of a coded layer.
+    /// Alpha auxiliary of a coded or derived layer.
     pub fn alpha_id(&self, id: u32) -> Option<u32> {
         self.inputs
             .alpha
@@ -96,7 +100,7 @@ impl<'a> OverlayImage<'a> {
             .map(|a| a.mask)
     }
 
-    /// Whether the coded layer has a validated `prem` link to its own mask.
+    /// Whether the layer has a validated `prem` link to its own mask.
     pub fn premultiplied(&self, id: u32) -> bool {
         self.inputs
             .alpha
@@ -124,24 +128,30 @@ impl<'a> OverlayImage<'a> {
         Some(self.inputs.nested.swap_remove(pos).0)
     }
 
-    /// An opaque grid or identity input selected by direct layer ID.
+    /// A grid or identity input, or its independent mask, selected by ID.
     pub fn derived(&self, id: u32) -> Option<&DerivedImage<'a>> {
         self.inputs
             .derived
             .iter()
-            .find(|(g, _)| g.root().item.id == id)
             .map(|(g, _)| g)
+            .chain(&self.inputs.masks)
+            .find(|g| g.root().item.id == id)
     }
 
     /// Move the graph into a decoder once, even if it is placed repeatedly.
     /// Subsequent lookups on this overlay no longer visit the removed graph.
     pub fn take_derived(&mut self, id: u32) -> Option<DerivedImage<'a>> {
-        let pos = self
+        if let Some(pos) = self
             .inputs
             .derived
             .iter()
-            .position(|(g, _)| g.root().item.id == id)?;
-        Some(self.inputs.derived.swap_remove(pos).0)
+            .position(|(g, _)| g.root().item.id == id)
+        {
+            return Some(self.inputs.derived.swap_remove(pos).0);
+        }
+        let masks = &mut self.inputs.masks;
+        let pos = masks.iter().position(|g| g.root().item.id == id)?;
+        Some(masks.swap_remove(pos))
     }
 }
 
@@ -361,8 +371,21 @@ impl<'a> Inputs<'a> {
                     Some(entry) => entry,
                     None => {
                         self.derived.try_reserve(1).map_err(|_| Error::Limit)?;
-                        self.derived
-                            .push(index.derived_subtree(id, work.remaining)?);
+                        let layer = index.layer_graphs(id, work.remaining, None)?;
+                        if let Some(mask) = layer.alpha {
+                            let mask_id = mask.root().item.id;
+                            self.alpha.try_reserve(1).map_err(|_| Error::Limit)?;
+                            self.alpha.push(Alpha {
+                                color: id,
+                                mask: mask_id,
+                                premultiplied: layer.premultiplied,
+                            });
+                            if !self.masks.iter().any(|g| g.root().item.id == mask_id) {
+                                self.masks.try_reserve(1).map_err(|_| Error::Limit)?;
+                                self.masks.push(mask);
+                            }
+                        }
+                        self.derived.push((layer.base, layer.work));
                         self.derived.last().unwrap()
                     }
                 };

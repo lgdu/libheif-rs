@@ -99,6 +99,17 @@ impl<'a> Builder<'a> {
         Self::graph(items, Role::Overlay)
     }
 
+    pub(super) fn alpha(&self, items: &'a [DerivedItem<'a>]) -> Result<Self> {
+        let mask = Self::graph(items, Role::Alpha)?;
+        if mask.first.kind != self.first.kind
+            || mask.first.layout.chroma != 0
+            || mask.display != self.display
+        {
+            return Err(Invalid("derived alpha layout"));
+        }
+        Ok(mask)
+    }
+
     fn graph(items: &'a [DerivedItem<'a>], role: Role) -> Result<Self> {
         if items.len() > MAX_ITEMS {
             return Err(Limit);
@@ -418,14 +429,7 @@ pub fn mux_derived_with_graphs(
         None
     };
     let coverage = if let Some((items, prem)) = alpha {
-        let mask = Builder::graph(items, Role::Alpha)?;
-        if mask.first.kind != base.first.kind
-            || mask.first.layout.chroma != 0
-            || mask.display != base.display
-        {
-            return Err(Invalid("derived alpha layout"));
-        }
-        Some((mask, prem))
+        Some((base.alpha(items)?, prem))
     } else {
         None
     };

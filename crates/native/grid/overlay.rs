@@ -70,6 +70,11 @@ impl<'a> OverlayDecoder<'a> {
                 nested.insert(id, Self::from_image(child, process)?);
             } else if let Some(graph) = image.take_derived(id) {
                 derived.insert(id, DerivedDecoder::from_graph(graph, process)?);
+                if let Some(mask) = image.alpha_id(id) {
+                    if let Some(graph) = image.take_derived(mask) {
+                        derived.insert(mask, DerivedDecoder::from_graph(graph, process)?);
+                    }
+                }
             }
         }
         Ok(Self {

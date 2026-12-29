@@ -330,3 +330,116 @@ fn nested_coverage_is_straight_and_transformed_before_reuse() {
         assert_eq!(composed.color.bytes, multi.color.bytes);
     }
 }
+
+#[test]
+fn p192_derived_mask_applies_once_per_placement() {
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        OverlayItem::{Canvas, Derived},
+        mux_overlay_graph_with_alpha,
+    };
+
+    let layers = [
+        OverlayLayer {
+            id: 2,
+            x: -7,
+            y: -3,
+        },
+        OverlayLayer {
+            id: 2,
+            x: 56,
+            y: 28,
+        },
+    ];
+    let canvas = Canvas {
+        size: (157, 82),
+        background: [0; 4],
+        layers: &layers,
+        transforms: &[],
+    };
+    let crop = [Crop {
+        left: 3,
+        top: 1,
+        width: 120,
+        height: 60,
+    }];
+    let opacity = |i: u32| (i * 17 % 256) as u16;
+    let tile_index = |i: u32| (i / 120 + 1) * 64 + (i % 120 + 3) % 64;
+    let alpha = mono(64, 64, 8, opacity);
+    let flat_alpha = mono(120, 60, 8, |i| opacity(tile_index(i)));
+    let mask = [
+        Grid {
+            size: (128, 64),
+            inputs: &[2, 2],
+            transforms: &crop,
+        },
+        Identity {
+            input: 3,
+            transforms: &[],
+        },
+        Coded(&alpha),
+    ];
+    for premultiplied in [false, true] {
+        let luma = |i| if premultiplied { opacity(i) / 2 } else { 128 };
+        let color = mono(64, 64, 8, luma);
+        let flat_color = mono(120, 60, 8, |i| luma(tile_index(i)));
+        let graph = [
+            Identity {
+                input: 2,
+                transforms: &crop,
+            },
+            Grid {
+                size: (128, 64),
+                inputs: &[3, 3],
+                transforms: &[],
+            },
+            Coded(&color),
+        ];
+        let items = [canvas, Derived(&graph)];
+        let pair = (2, &mask[..], premultiplied);
+        let file = mux_overlay_graph_with_alpha(&items, &[pair]).unwrap();
+        let flat = mux_overlay(
+            (157, 82),
+            [0; 4],
+            &[OverlayInput {
+                color: &flat_color,
+                alpha: Some(&flat_alpha),
+                premultiplied,
+            }],
+            &layers,
+            &[],
+        )
+        .unwrap();
+        let decoder = OverlayDecoder::new(&file, true).unwrap();
+        let expected = OverlayDecoder::new(&flat, true)
+            .unwrap()
+            .compose(1)
+            .unwrap();
+        for threads in [1, 4] {
+            let actual = decoder.compose(threads).unwrap();
+            assert!(actual.alpha == expected.alpha);
+            assert!(actual.color.bytes == expected.color.bytes);
+        }
+        assert!(mux_overlay_graph_with_alpha(&items, &[pair, pair]).is_err());
+        assert!(mux_overlay_graph_with_alpha(&items, &[(1, &mask, true)]).is_err());
+        assert!(mux_overlay_graph_with_alpha(&items, &[(2, &[Coded(&alpha)], true)]).is_err());
+        if let Some(path) = std::env::var_os("HEIF_P19_GRID_OUTPUT") {
+            let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+            let root = std::path::Path::new(&path);
+            std::fs::write(root.join(format!("overlay-{premultiplied}.{ext}")), file).unwrap();
+            std::fs::write(root.join(format!("flat-{premultiplied}.{ext}")), flat).unwrap();
+        }
+    }
+    // Each 16x16 grid is legal, but twice placing a pair expands to over
+    // 1,000 item visits, even when most of the overlay lies off canvas.
+    let many = [
+        Grid {
+            size: (1024, 1024),
+            inputs: &[2; 256],
+            transforms: &[],
+        },
+        Coded(&alpha),
+    ];
+    assert!(mux_overlay_graph_with_alpha(&[canvas, Derived(&many)], &[]).is_ok());
+    assert!(mux_overlay_graph_with_alpha(&[canvas, Derived(&many)], &[(2, &many, false)]).is_err());
+}

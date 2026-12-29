@@ -642,3 +642,138 @@ fn p182_pq_and_hlg_partial_tiles_match_flat() {
         );
     }
 }
+
+#[test]
+fn p192_nested_alpha_and_three_channel_gain_have_separate_coordinates() {
+    use crate::{PlanarImage, encode_lossless, encode_planar};
+    use heif_core::{
+        DerivedItem::{Coded, Grid, Identity},
+        GridTransform::{Crop, Rotate},
+        mux_derived_with_graphs,
+    };
+
+    // A 2x2 grid rotates its top and bottom halves by 180 degrees as
+    // separate 2x1 grids. The outer identity crops a different aperture
+    // on each layer. Generate the flat oracle directly from coordinates.
+    let raster = |side: u32, origin: Option<(u32, u32)>, sample: fn(u32) -> Vec<u8>| {
+        (0..side * side)
+            .flat_map(|i| {
+                let j = if let Some((x, y)) = origin {
+                    (63 - (i / side + y) % 64) * 64 + 63 - (i % side + x) % 64
+                } else {
+                    i
+                };
+                sample(j)
+            })
+            .collect::<Vec<_>>()
+    };
+    let color = |i: u32| vec![(i % 128) as u8, (i * 17 % 128) as u8, (i / 97) as u8];
+    let alpha = |i: u32| (2048 + (i * 317 % 2048) as u16).to_le_bytes().to_vec();
+    let gain_rgb = |i: u32| vec![(i * 11) as u8, (i * 31) as u8, (i / 13) as u8];
+    let mono = |width, bytes| {
+        encode_planar(
+            &PlanarImage {
+                width,
+                height: width,
+                format: Format::I400p12,
+                source_color: heif_pixels::ENCODE_COLOR,
+                bytes,
+            },
+            EncodeMode::Lossless,
+        )
+        .unwrap()
+    };
+    let c = encode_lossless(&raster(64, None, color), 64, 64).unwrap();
+    let a = mono(64, raster(64, None, alpha));
+    let g = encode_lossless(&raster(64, None, gain_rgb), 64, 64).unwrap();
+    let rgb = raster(120, Some((3, 5)), color);
+    let mask = raster(120, Some((1, 7)), alpha);
+    let texture = raster(80, Some((17, 11)), gain_rgb);
+    let flat_c = encode_lossless(&rgb, 120, 120).unwrap();
+    let flat_a = mono(120, mask.clone());
+    let flat_g = encode_lossless(&texture, 80, 80).unwrap();
+    let mut metadata = gain(&texture, 80, 80, false).metadata;
+    metadata.channels = 3;
+    metadata.gain_map_max = [1.0, 1.5, 2.0];
+    metadata.use_base_colour_space = false;
+    let alt = Nclx {
+        primaries: 9,
+        ..lossless().alternate
+    };
+    fn graph<'a>(
+        leaf: &'a [u8],
+        transforms: &'a [GridTransform],
+    ) -> [heif_core::DerivedItem<'a>; 4] {
+        [
+            Identity {
+                input: 2,
+                transforms,
+            },
+            Grid {
+                size: (128, 128),
+                inputs: &[3, 3],
+                transforms: &[],
+            },
+            Grid {
+                size: (128, 64),
+                inputs: &[4, 4],
+                transforms: &[Rotate(2)],
+            },
+            Coded(leaf),
+        ]
+    }
+    let base = graph(
+        &c,
+        &[Crop {
+            left: 3,
+            top: 5,
+            width: 120,
+            height: 120,
+        }],
+    );
+    let opacity = graph(
+        &a,
+        &[Crop {
+            left: 1,
+            top: 7,
+            width: 120,
+            height: 120,
+        }],
+    );
+    let map = graph(
+        &g,
+        &[Crop {
+            left: 17,
+            top: 11,
+            width: 80,
+            height: 80,
+        }],
+    );
+    for prem in [false, true] {
+        let file =
+            mux_derived_with_graphs(&base, Some((&opacity, prem)), Some((&map, &metadata, alt)))
+                .unwrap();
+        let flat = mux_derived_with_graphs(
+            &[Coded(&flat_c)],
+            Some((&[Coded(&flat_a)], prem)),
+            Some((&[Coded(&flat_g)], &metadata, alt)),
+        )
+        .unwrap();
+        let result = crate::decode_planar_with_alpha(&file).unwrap();
+        assert_eq!(result.alpha_bit_depth, 12);
+        assert_eq!(result.premultiplied, prem);
+        assert!(result.alpha == mask);
+        assert!(crate::decode_iso_gain_map_rgb(&file).unwrap().rgb == texture);
+        let expected = decode_iso_hdr_rgba(&flat).unwrap();
+        for threads in [1, 4] {
+            let actual = decode_iso_hdr_rgba_with_threads(&file, threads).unwrap();
+            assert!(actual.rgba16_le == expected.rgba16_le);
+        }
+        if let Some(path) = std::env::var_os("HEIF_P19_GRID_OUTPUT") {
+            let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+            let root = std::path::Path::new(&path);
+            std::fs::write(root.join(format!("gain-{prem}.{ext}")), file).unwrap();
+            std::fs::write(root.join(format!("refgain-{prem}.{ext}")), flat).unwrap();
+        }
+    }
+}
