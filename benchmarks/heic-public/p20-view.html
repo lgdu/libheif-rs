@@ -33,6 +33,19 @@ svg{display:block;width:100%;font:12px system-ui,sans-serif;max-height:345px}
 #point{min-height:2em;font-size:14px}
 .legend{font-size:13px}
 .legend span{margin-right:10px}
+#inspect{display:block;margin-top:16px;padding:14px 18px;background:#fff;border:1px solid #dce4e4;border-radius:12px}
+#inspect h2{overflow-wrap:anywhere}
+#inspect select{display:inline-block}
+#inspect small{display:block}
+.bars{margin:12px 0}
+.bar{display:grid;grid-template-columns:38px 1fr 92px;align-items:center;gap:6px;font-size:13px}
+.bar>div{height:16px;display:flex;border-radius:4px;overflow:hidden;background:#f4f6f6}
+.bar>strong{text-align:right}
+#parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:6px;font-size:13px}
+#parts span{display:block}
+#parts b{margin-right:4px}
+#parts strong{font-weight:550}
+.inspectButton{font-size:12px;padding:1px 6px;margin-top:4px}
 .results{margin:16px 0;overflow:hidden}
 .scroll{overflow:auto;max-height:620px}
 .results .meta{padding:14px 16px}
@@ -53,6 +66,7 @@ footer{font-size:13px}
   figure,aside{margin-top:8px;padding:12px}svg{font-size:18px}
   select,input{width:100%;min-width:0}label{flex:1 1 135px;min-width:0}
   nav label:first-child{flex-basis:100%}.meta{gap:4px}
+  #inspect{padding:12px}#inspect select{width:auto}
   td:first-child{white-space:normal;max-width:38vw;overflow-wrap:anywhere}
   th,td{padding:8px;font-size:13px}
 }
@@ -95,6 +109,16 @@ footer{font-size:13px}
 <p>浅绿色区域表示同时达到两项要求。每个点代表一个样本、一个 CPU 配置和一台机器的组合。点选可定位表格中的原始数字。</p>
 <p>每种配置预热 2 次，测量 12 次。时间取中位数，峰值取最高值。卡片显示所选分组的最小值到最大值，判定以未舍入值为准。</p>
 </aside>
+</section>
+<section id="inspect" hidden aria-label="动态库内存快照" tabindex="-1">
+<div class="meta"><h2 id="selection"></h2>
+<label>采样时点 <select id="stage">
+<option>程序入口</option><option>初始化后</option><option>取得输入</option>
+<option>读取容器后</option><option>取得主图句柄</option><option selected>像素就绪</option></select></label></div>
+<small id="scorePeak"></small>
+<div class="bars" id="bars"></div><div id="parts" aria-live="polite"></div>
+<p>条形图按同一刻度显示独立诊断进程的驻留内存，数值依次为原版和 Rust，单位为 KiB。匿名内存含堆栈和像素缓冲区，文件映射按所属库归类。各时点单独采样，验收只看上方列出的整进程实测峰值。</p>
+<small>点击散点或下表的“内存明细”可切换样本。默认显示排序后的第一组。</small>
 </section>
 <div class="results">
 <div class="meta"><h2 id="count"></h2>
@@ -152,6 +176,32 @@ if(data.some(r=>r.group==="apple")){
 }
 const ratio=v=>v.toFixed(2)+"×", percent=v=>v.toFixed(1)+"%", ms=v=>(v/1e6).toFixed(3);
 const locationText=r=>labels[r.group]+" · "+r.name+" · "+hosts[r.host]+" · "+r.cpus+" CPU";
+const kib=n=>n.toLocaleString("en-US");
+const buckets=[["匿名内存","#317c73"],["libheif","#185bac"],["解码器","#8d48a4"],
+  ["编码器","#aa480f"],["客户端及其他映射","#657580"]];
+function snapshots(r){
+  $("inspect").hidden=!r?.snapshots;
+  if(!r?.snapshots)return;
+  const stage=$("stage").selectedIndex;
+  const a=r.snapshots.original[stage],b=r.snapshots.rust[stage];
+  const total=xs=>xs.reduce((x,y)=>x+y,0),max=Math.max(total(a),total(b));
+  $("selection").textContent=locationText(r);
+  $("scorePeak").textContent="实测峰值 "+kib(r.src[1])+" → "+kib(r.dst[1])
+    +" KiB · 目标 ≤ "+kib(Math.floor(r.src[1]*7/10))+" KiB · "+(r.memory?"峰值达标":shortfall(r,1));
+  $("bars").innerHTML=[a,b].map((xs,i)=>'<div class="bar">'+(i?"Rust":"原版")+"<div>"
+    +xs.map((n,j)=>'<span style="background:'+buckets[j][1]+';width:'+100*n/max+'%" title="'
+      +buckets[j][0]+' '+kib(n)+' KiB"></span>').join("")+"</div><strong>"+kib(total(xs))+" KiB</strong></div>").join("");
+  $("parts").innerHTML=buckets.map(([title,color],i)=>'<div><span><b style="color:'
+    +color+'">■</b>'+title+"</span><strong>"+kib(a[i])+" → "+kib(b[i])+"</strong></div>").join("");
+  $("stage").onchange=()=>snapshots(r);
+}
+function choose(r){
+  document.querySelector("tr.mark")?.classList.remove("mark");
+  const tr=$("r"+r.id);tr.classList.add("mark");
+  snapshots(r);
+  if(r.snapshots)$("inspect").focus({preventScroll:true});
+  (r.snapshots?$("inspect"):tr).scrollIntoView({block:"center"});
+}
 function shortfall(r,field){
   if(field===1)return "还需减少 "+r.gap.toLocaleString("en-US")+" KiB";
   const us=(r.dst[0]-r.src[0]/2)/1000;
@@ -195,10 +245,7 @@ function draw(rows){
       +(r.memory?"":" · "+shortfall(r,1));
     dot.onpointerenter=()=>{$("point").textContent=info};
     dot.onpointerleave=()=>{$("point").textContent=hint};
-    dot.onclick=()=>{
-      document.querySelector("tr.mark")?.classList.remove("mark");
-      const tr=$("r"+r.id);tr.classList.add("mark");tr.scrollIntoView({block:"center"});
-    };
+    dot.onclick=()=>choose(r);
   }
 }
 function show(){
@@ -226,21 +273,30 @@ function show(){
     +'<small>'+fmt(r.src[field])+" → "+fmt(r.dst[field])+"</small>"
     +(failed?'<small class="gap">'+shortfall(r,field)+'</small>':"")+"</td>";
   $("rows").innerHTML=rows.map(r=>'<tr id="r'+r.id+'"><td>'+r.name+" · "+labels[r.group]
-    +'<small>'+r.w+" × "+r.h+(r.enc?" · 编码 "+r.enc+" CPU":"")+"</small></td><td>"+hosts[r.host]
+    +'<small>'+r.w+" × "+r.h+(r.enc?" · 编码 "+r.enc+" CPU":"")+"</small>"
+    +(r.snapshots?'<button type="button" class="inspectButton" data-id="'+r.id+'" aria-controls="inspect">内存明细</button>':"")
+    +"</td><td>"+hosts[r.host]
     +'</td><td>'+r.cpus+'<small>'+(r.clock==="wall"?"墙钟":"进程 CPU")+"</small></td>"
     +cell(r,0,ratio(r.own),ms,!r.speed)+cell(r,1,percent(r.rss),String,!r.memory)
     +cell(r,2,ratio(r.full),ms,false)+'<td class="'+(r.ok?"good":"bad")+'">'
     +(r.ok?"达标":(!r.speed&&!r.memory?"两项未达标":!r.speed?"自身未达标":"峰值未达标"))+"</td></tr>").join("");
   document.querySelector(".scroll").scrollTop=0;
   document.querySelector(".scroll").scrollLeft=0;
+  snapshots(rows[0]);
+  if(rows[0]?.snapshots)$("r"+rows[0].id).classList.add("mark");
   draw(rows);
 }
+$("rows").onclick=e=>{
+  const button=e.target.closest(".inspectButton");
+  if(button)choose(data[Number(button.dataset.id)]);
+};
 $("panel").addEventListener("input",()=>{
   const host=$("host").value, group=$("panel").value;
   if(host && !data.some(r=>r.host===host && groupsFor(group).includes(r.group))) $("host").value="";
 });
 fields.forEach(id=>$(id).addEventListener("input",show));
-$("reset").onclick=()=>{for(const id of fields){if(id==="search")$(id).value="";else $(id).selectedIndex=0}show()};
+$("reset").onclick=()=>{for(const id of fields){if(id==="search")$(id).value="";else $(id).selectedIndex=0}
+  $("stage").selectedIndex=5;show()};
 show();
 </script>
 </html>

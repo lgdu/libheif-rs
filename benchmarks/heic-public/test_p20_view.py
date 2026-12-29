@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from view_p20 import DATA, collect, local_photos, render, summary
+from p20_residency import ENGINES, SIZES, STAGES, check_stages
 
 
 class P20Dashboard(unittest.TestCase):
@@ -35,6 +36,29 @@ class P20Dashboard(unittest.TestCase):
         self.assertNotIn("@P20_DATA@", html)
         dataset = html.split('id="data">')[1].split("</script>")[0]
         self.assertEqual(json.loads(dataset), rows)
+
+    def test_residency_is_paired_and_kept_out_of_scores(self):
+        panels = collect()
+        clients = [r for r in panels if "snapshots" in r]
+        self.assertEqual(len(clients), 116)
+        self.assertTrue(all(r["group"].startswith(("installed-", "sdk-", "c-")) for r in clients))
+        with (DATA / "sdk-images-stages.csv").open() as f:
+            data = list(csv.DictReader(f))[:12]
+        with (DATA / "sdk-images-decode.csv").open() as f:
+            row = next(csv.DictReader(f))
+        view = next(r for r in clients if r["group"].startswith("installed-"))
+        self.assertEqual(view["snapshots"], check_stages(row, data))
+        for i, engine in enumerate(ENGINES):
+            for j, step in enumerate(STAGES.values()):
+                original = data[i*6+j]
+                self.assertEqual((original["stage"], original["engine"]), (step, engine))
+                self.assertEqual(view["snapshots"][engine][j], [int(original[k]) for k in SIZES])
+        self.assertEqual([view["src"][1], view["dst"][1]],
+                         [int(row[k+"_peak_kib"]) for k in ENGINES])
+        for changes in (data[:-1], data[::-1], [dict(data[0], path="other"), *data[1:]],
+                        [dict(data[0], other_kib="-4"), *data[1:]]):
+            with self.assertRaises(ValueError):
+                check_stages(row, changes)
 
     def test_table_cannot_hide_a_failed_threshold_or_change_a_ratio(self):
         with (DATA / "hdr-decode.csv").open() as f:

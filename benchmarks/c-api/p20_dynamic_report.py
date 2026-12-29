@@ -12,34 +12,18 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 from p20_dynamic import (
-    BUCKETS, DETAILS, ENGINES, FIELDS, STAGES, TAGS, TRIALS,
+    DETAILS, ENGINES, FIELDS, STAGES, TAGS, TRIALS,
     account, read, require, summarize, verify_rgb, write,
 )
+from p20_residency import KEY, check_stages
 from release_report import ARCHES
 from release_rgb import SDK_SHA256
 
-KEY = ("arch", "codec", "source", "path", "cpus")
-SIZES = [key+"_kib" for key in BUCKETS]
 FULL = ("arch codec source path width height cpus rgb_sha256 original_median_ns "
         "original_peak_kib rust_median_ns rust_peak_kib").split()
 DIGESTS = {*ENGINES, "libde265", "dav1d", "resident", "full"} | {
     fmt+"_"+part for fmt in TAGS for part in (*ENGINES, "client", "meter")
 }
-
-
-def check_stages(row, data):
-    """Six checkpoints per engine, in the order in which the client stops."""
-    expected = [(engine, step) for engine in ENGINES for step in STAGES.values()]
-    require(len(data) == len(expected), "incomplete residency snapshots")
-    for snapshot, (engine, step) in zip(data, expected, strict=True):
-        require(all(snapshot[k] == row[k] for k in KEY)
-                and snapshot["engine"] == engine and snapshot["stage"] == step,
-                "unexpected residency checkpoint")
-        require(snapshot.keys() == {*KEY, *SIZES, "engine", "stage", "total_kib"}
-                and all(int(snapshot[k]) >= 0 for k in SIZES)
-                and min(int(snapshot[k]) for k in ("heif_kib", "anonymous_kib")) > 0
-                and sum(int(snapshot[k]) for k in SIZES) == int(snapshot["total_kib"]),
-                "inconsistent mapping sizes")
 
 
 def check_times(idx, row, data):

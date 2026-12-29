@@ -91,6 +91,17 @@ class MatrixTests(unittest.TestCase):
             with (ROOT / "docs/p20" / name).open() as f:
                 return list(csv.DictReader(f))
 
+        cards = read("display-cards.csv")
+        self.assertEqual(len(cards), 6)
+        self.assertEqual({r["file"] for r in cards}, {f"card-{name}.{ext}" for ext in ("heic", "avif")
+                                                     for name in ("zero", "base", "active")})
+        for r in cards:
+            base = r["file"].startswith("card-base.")
+            self.assertEqual(r["preferred"], "base" if base else "alternate")
+            self.assertEqual(r["strict_libavif"], ("base" if base else "base+gain")
+                             if r["file"].endswith(".avif") else "")
+            self.assertEqual((r["base"], r["gain"]), ("768x512", "384x256"))
+            self.assertEqual((r["base_vs_libheif"], r["gain_vs_libheif"]), ("equal", "equal"))
         files = read("presentation.csv")
         self.assertEqual(len(files), 16)
         self.assertEqual(len({r["file"] for r in files}), 16)
@@ -429,6 +440,13 @@ class MatrixTests(unittest.TestCase):
             builds = table(f"perf/{prefix}-builds.csv")
             self.assertEqual({r["arch"]: r["revision"] for r in builds}, packages)
             self.assertEqual({r["arch"]: r["sdk_revision"] for r in builds}, packages)
+            # The C++ client only requests decoders. Neither optional
+            # encoder should have resident pages in the installed SDK.
+            cold = [r for r in table(f"perf/{prefix}-stages.csv") if r["engine"] == "rust"]
+            n = len(table(f"perf/{prefix}-decode.csv"))
+            self.assertEqual(Counter(r["stage"] for r in cold), {
+                stage: n for stage in ("entry", "init", "input", "read", "handle", "pixels")})
+            self.assertEqual({int(r["encoders_kib"]) for r in cold}, {0})
 
     def test_p19_public_panels(self):
         folder = ROOT / "docs/p19"

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from p20_goals import goals, require
+from p20_residency import ENGINES, STAGES, check_stages
 from perf import SDK_SHA256
 
 HERE = Path(__file__).resolve().parent
@@ -75,7 +76,11 @@ def clients(path, prefix="c"):
                 if r["runner"] == "hosted" and r.get("worker", "rust") == "rust":
                     controls[codec, r["arch"], r["cpus"], r["sample"]] = r
         require(len(controls) == 52, "incomplete Rust RGB8 panel")
-    for record in read(path/f"{prefix}-decode.csv"):
+    records = read(path/f"{prefix}-decode.csv")
+    stages = read(path/f"{prefix}-stages.csv")
+    step = len(ENGINES)*len(STAGES)
+    require(len(stages) == len(records)*step, "C residency panel")
+    for i, record in enumerate(records):
         row = dict(record, runner="hosted", sample=Path(record["path"]).name,
                    self_clock=record["clock"])
         for k, tag in (("original", "upstream"), ("rust", "rust")):
@@ -87,7 +92,8 @@ def clients(path, prefix="c"):
                     all(ref[k] == record[k] for k in ("width", "height", "rgb_sha256")),
                     "SDK and Rust RGB8 inputs or pixels differ")
         group = ("installed" if prefix == "sdk-images" else prefix)+"-"+record["codec"].lower()
-        rows.append(summary(row, group, rev))
+        snapshots = check_stages(record, stages[i*step:(i+1)*step])
+        rows.append(dict(summary(row, group, rev), snapshots=snapshots))
     if prefix == "sdk-images":
         require(not controls, "missing SDK RGB8 measurements")
     else:

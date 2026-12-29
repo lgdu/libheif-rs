@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from p20_dynamic import ENGINES, STAGES, TRIALS, account, occupancy, summarize
+from p20_residency import SIZES
 from p20_dynamic_report import (
-    DIGESTS, SIZES, check_builds, check_full_times, check_stages, check_times,
+    DIGESTS, check_builds, check_full_times, check_stages, check_times,
     verify_package, verify_snapshot,
 )
 from p20_sdk_images import ROOT, controls, verify_images

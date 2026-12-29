@@ -20,16 +20,14 @@ from p20_dynamic_build import REFERENCE, build
 from release_report import read, verify_rgb
 from release_rgb import TRIALS, check_providers, provider, public_inputs
 from p20_goals import goals
+from p20_residency import BUCKETS, ENGINES, STAGES
 
-STAGES = dict(zip(b"ELIRHP", ("entry", "init", "input", "read", "handle", "pixels"), strict=True))
-BUCKETS = ("anonymous", "heif", "decoders", "encoders", "other")
 FIELDS = ("wall_ns process_ns caller_ns native_sum_ns native_union_ns native_api_cpu_ns").split()
 DETAILS = {
     "HEIC": "child_ns calls contexts requested children packets planes".split(),
     "AVIF": "calls callbacks contexts max_threads pools children child_ns".split(),
 }
 TAGS = {"HEIC": b"HEIC_SELF", "AVIF": b"AVIF_LAYERS"}
-ENGINES = ("original", "rust")
 
 
 def occupancy(text):

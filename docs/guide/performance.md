@@ -71,18 +71,18 @@ all 12 phone comparisons.
 
 ## Linux shared library
 
-The [SDK build](https://github.com/lgdu/libheif-rs/actions/runs/52625886791) at [`e56f8f6`](https://github.com/lgdu/libheif-rs/tree/e56f8f6a6db1db87c8703972d0fc5f4379976ae5)
+The [SDK build](https://github.com/lgdu/libheif-rs/actions/runs/52629890410) at [`ae88b8d`](https://github.com/lgdu/libheif-rs/tree/ae88b8d50ec3e18fe95beb3546995b2358994283)
 also ran through the stable C ABI. Each pair used the same [C++ executable](../../benchmarks/heic-public/reference.cc)
 built with libheif 1.23.7 headers on hosted x86-64 and ARM64 Linux.
 All visible RGB8 bytes matched. Each AVIF pair used the same dav1d binary.
 The SDK used the bundled libde265-rs v0.1.2 for HEIC. The third row kept
-libde265 1.1.3 for both implementations in a [separate build](https://github.com/lgdu/libheif-rs/actions/runs/52625891189).
+libde265 1.1.3 for both implementations in a [separate build](https://github.com/lgdu/libheif-rs/actions/runs/52629894439).
 
 | Inputs | Outside codec | Peak RSS reduction | Full speed ratio | ≥2× outside codec | ≥30% less RSS | Both |
 |---|---:|---:|---:|---:|---:|---:|
-| [Default SDK · 14 RGB8 images](../p20/perf/sdk-images-decode.csv) | 2.11–14.10× | 18.33%–50.44% | 1.14–4.20× | 52/52 | 32/52 | 32/52 |
-| [Default SDK · 8 small images](../p20/perf/sdk-decode.csv) | 2.38–5.19× | 5.41%–35.93% | 1.15–3.04× | 32/32 | 4/32 | 4/32 |
-| [Original codecs · 8 small images](../p20/perf/c-decode.csv) | 2.55–7.83× | -13.05%–27.15% | 1.07–1.77× | 32/32 | 0/32 | 0/32 |
+| [Default SDK · 14 RGB8 images](../p20/perf/sdk-images-decode.csv) | 2.57–12.80× | 22.71%–51.21% | 1.15–4.26× | 52/52 | 36/52 | 36/52 |
+| [Default SDK · 8 small images](../p20/perf/sdk-decode.csv) | 2.39–4.91× | 9.79%–38.36% | 1.21–3.12× | 32/32 | 8/32 | 8/32 |
+| [Original codecs · 8 small images](../p20/perf/c-decode.csv) | 2.39–4.96× | -12.24%–27.15% | 1.13–1.77× | 32/32 | 0/32 | 0/32 |
 
 The first row matches the ten HEIC and four AVIF inputs from the Rust
 benchmarks on the same CPU budgets. The two smaller sets overlap with
@@ -96,7 +96,9 @@ The [measurements](../p20.zh-CN.md#同一个-c-客户端替换动态库) use
 We time work outside the codec in separate runs. Only this time and
 full-process RSS determine a pass. The [replay tool](../../benchmarks/c-api/p20_dynamic_report.py)
 checks the raw trials and can match the downloaded SDK archives to the
-binaries used for measurement.
+binaries used for measurement. The [offline viewer](../../benchmarks/heic-public/README.md#inspect-the-p20-comparisons)
+shows the gap to each target and compares resident mappings at six checkpoints
+in separate diagnostic processes.
 
 ```sh
 python3 benchmarks/c-api/p20_dynamic_report.py docs/p20/perf --snapshot

@@ -896,6 +896,8 @@ def p20(tables):
            "benchmarks/sequence/web_intervals.py docs/p20/web-passes.csv "
            "docs/p20/web-monochrome.csv docs/p20/web-linear.csv")
     client = (" benchmarks/c-api/p20_dynamic.py benchmarks/c-api/p20_dynamic_build.py "
+              "benchmarks/heic-public/p20_residency.py benchmarks/heic-public/p20-view.html "
+              "benchmarks/heic-public/test_p20_view.py "
               "benchmarks/c-api/p20_dynamic_report.py benchmarks/c-api/test_p20_dynamic.py "
               "benchmarks/c-api/p20_sdk_images.py benchmarks/c-api/release_rgb.py "
               "crates/native/grid/strict.rs crates/native/item_planes_tests.rs crates/native/transform.rs "
@@ -913,7 +915,7 @@ def p20(tables):
             if table == "config" and row.name == "BUILD_SHARED_LIBS":
                 gap = ("默认同时安装动态库和静态库。BUILD_STATIC_LIBS 可独立关闭。C 和 C++ 客户端分别经 "
                        "pkg-config 与 CMake 链接。Linux 双架构、macOS ARM64、Windows GNU x86-64 均验证两种库。"
-                       "单独构建静态库时关闭工具及动态插件。Linux SDK 的动态库按需加载指定 ABI 的 x265，"
+                       "单独构建静态库时关闭工具及动态插件。Linux SDK 的动态库按需加载指定 ABI 的 x265 和 libaom，"
                        "静态归档直接引用编码器。两种库编码结果相同，缺少匹配的编码器时仍可解码。")
                 evidence = linkage
             elif table == "config" and row.name in ("WITH_LIBSHARPYUV", "WITH_LIBSHARPYUV_INTERNAL"):
@@ -949,14 +951,17 @@ def p20(tables):
                 gap = gap.replace("缺逐块追加及分块增益图编码。", "")
                 gap = gap.replace("支持 Y8、RGB8、10 位 PQ", "支持 Y8、RGB8、RGB10、10 位 PQ")
                 gap += (" P20 HEIC 和 AVIF 各 8 份核对 altr、两套 ICC 与 clli、mdcv 关联及两个输入的 RGBA10。"
-                        "严格 libavif 按顺序选择基图或连同增益图解码。手机自动显示亮度未验证。"
+                        "严格 libavif 按顺序选择基图或连同增益图解码。另验 6 张灰阶卡的优先顺序、"
+                        "底图和增益像素及 0、1、2 档线性输出。手机自动显示亮度未验证。"
                         "decode_preferred_iso_rgba 在一次解析后返回原传递函数的底图或线性 RGBA16 备用图。"
                         "GridLayer 支持分块写入。encode_iso_gain_map_rgb10 对增益使用无损 4:4:4 恒等矩阵。")
                 evidence = ("crates/heif-core/src/pair/presentation.rs crates/heif-core/src/item/iso.rs "
                             "crates/native/hdr/alpha.rs crates/native/rgba.rs docs/guide/hdr.md "
                             "crates/native/gain_encode.rs crates/native/gain_encode/presentation.rs "
                             "benchmarks/c-api/p20_presentation.c benchmarks/c-api/p20_presentation.py "
-                            "docs/p20/presentation.csv " + layers + " " + wide)
+                            "crates/native/gain_encode/display_card.rs benchmarks/c-api/test_p20_presentation.py "
+                            "docs/p20-display.zh-CN.md docs/p20/display-cards.csv docs/p20/presentation.csv "
+                            + layers + " " + wide)
             elif table == "features" and row.name in ("HEIC Apple 增益图解码", "XMP"):
                 gap = gap.replace("未写入 Apple XMP 增益图。", "")
                 gap = gap.replace("缺通用 XMP 读取、压缩与写入。", "未覆盖所有 XMP 压缩方式。")

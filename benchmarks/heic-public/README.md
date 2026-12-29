@@ -23,6 +23,12 @@ and AVIF HDR. Separate views cover the same-decoder HEIC control, the
 fixed-bitstream HDR cross-check and the unmodified client calling the C ABI.
 The client runs both the 8-image small control and the same 14 opaque images
 used in the Rust tests. The latter view uses the installed Linux SDK.
+Sort by the peak shortfall to see the extra KiB each group would need to
+save. Select a point or use the memory button in a C client row to compare
+the two processes at six checkpoints from entry to pixel availability.
+These snapshots come from separate diagnostic runs. The bars show RSS by
+mapping, including all heap and stack pages in the anonymous category.
+The pass counts use only the measured full-process peaks.
 Use the following command to verify the archived client measurements,
 including the raw SDK timing pairs, before exploring them.
 
