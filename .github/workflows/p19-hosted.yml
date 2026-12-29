@@ -1,0 +1,108 @@
+name: Hosted x86-64 RGB8 and sequence measurements
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.0'
+      CARGO_INCREMENTAL: '0'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Prepare hosted benchmark VM
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          grep -qw avx2 /proc/cpuinfo
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          echo "WORK=$(mktemp -d "$RUNNER_TEMP/rgb8.XXXXXXXX")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: lgdu/libheif-rs
+          ref: 845a78e24b471170880407c582eb818a9d723b9f
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: lgdu/libheif-rs
+          ref: 7cdefee1071654bf7db9c9ca3e81dc5323ccdd28
+          path: p13
+          persist-credentials: false
+      - name: Verify two public GitHub test fixtures and six synthetic controls
+        working-directory: project
+        run: |
+          set -euo pipefail
+          fetch_blob() {
+            curl --retry 3 -fsSL -H 'Accept: application/vnd.github.raw+json' \
+              "https://api.github.com/repos/$1/git/blobs/$2" -o "$WORK/$3.heic"
+            echo "$4  $WORK/$3.heic" | sha256sum -c -
+          }
+          fetch_blob keeratita/heic-converter e66f537c85b825d9e48e8e7e6b009a8905d76b54 P01 89fb47c50bd9d283bd316fc32e600f71b6efd6c49418693482f0c149265cfe2a
+          fetch_blob LingXiFox/LingXiStyle cbe998b8ec9378acac987089e9db3a56fe276cc2 P09 7edf1625cc05836dadb1749ad92860abc04ebb21e4848d587cf39cf345c5c2db
+          PYTHONPATH=benchmarks/heic-public python3 - <<'PY'
+          import os, perf
+          from pathlib import Path
+          from types import SimpleNamespace
+          root = Path(os.environ['WORK'])
+          assert len(os.sched_getaffinity(0)) >= 2
+          assert len(list(perf.inputs(SimpleNamespace(extra=[], data=root, download=True)))) == 6
+          PY
+      - name: Build upstream and Rust workers and verify the official libde265-rs v0.1.2 SDK
+        working-directory: project
+        run: |
+          set -euo pipefail
+          rustc -vV
+          c++ --version
+          if ! P13_AVIF=1 JOBS=2 bash benchmarks/heic-public/build-perf.sh >"$WORK/build.log" 2>&1; then
+            grep -Ei 'error:|failed|not found' "$WORK/build.log" | tail -10 || true
+            tail -30 "$WORK/build.log"
+            exit 1
+          fi
+      - name: Compare in-memory RGB8 and process peak RSS on one and two CPUs
+        working-directory: project
+        run: |
+          set -euo pipefail
+          python3 benchmarks/heic-public/holdout.py "$WORK"
+          python3 benchmarks/heic-public/perf.py --data "$WORK" --extra "$WORK/P01.heic" "$WORK/P09.heic" "$WORK/pug.heic" "$WORK/image_large.heic" --output "$WORK/measurements.json"
+          python3 benchmarks/heic-public/holdout.py "$WORK" --append "$WORK/measurements.json"
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          path = Path(os.environ['WORK'])/'measurements.json'
+          result = json.loads(path.read_text())
+          result['commit'] = subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          result['rustc'] = subprocess.check_output(['rustc','--version'],text=True).strip()
+          result['cxx'] = subprocess.check_output(['c++','-dumpfullversion'],text=True).strip()
+          if len(result['rows']) != 26:
+              raise SystemExit('unexpected workload count')
+          path.write_text(json.dumps(result,indent=2)+'\n')
+          PY
+      - name: Compare AVIF stages and dual-CPU worker costs
+        working-directory: project
+        run: |
+          set -euo pipefail
+          bash benchmarks/heic-public/profile-avif.sh ../p13
+          python3 benchmarks/heic-public/profile_avif.py "$WORK" --append "$WORK/measurements.json"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: lgdu/libheif-rs
+          ref: 08e392dd734302442934a0175ac2fe786a5b9802
+          path: prior
+          persist-credentials: false
+      - name: Check P18 and current sequence latency on one pinned CPU
+        working-directory: project
+        run: bash benchmarks/heic-public/p175_latency.sh ../prior --p18
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rgb8-X64
+          path: |
+            ${{ env.WORK }}/measurements.json
+            ${{ env.WORK }}/latency.csv
+            ${{ env.WORK }}/grid.csv
+            ${{ env.WORK }}/split.csv
+          if-no-files-found: error
+          retention-days: 5
