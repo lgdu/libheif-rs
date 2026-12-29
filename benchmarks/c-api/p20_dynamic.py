@@ -140,13 +140,13 @@ def write(path, rows):
         writer.writerows(rows)
 
 
-def execute(args, work, cpus, inputs=None, validate=verify_rgb):
+def execute(args, work, cpus, inputs=None, validate=verify_rgb, *, plain_c=False):
     rows = read(args.full)
     validate(platform.machine(), rows)
     if inputs is None:
         inputs = public_inputs(args)
     files = {(s, p): (f, sha) for _, s, p, f, sha, _ in inputs}
-    build(work, args.rust)
+    build(work, args.rust, plain_c=plain_c)
     codecs_by_engine = {}
     resident, metered, builds = {}, {}, {}
 
@@ -161,6 +161,14 @@ def execute(args, work, cpus, inputs=None, validate=verify_rgb):
         return sha256(p.read_bytes()).hexdigest()
 
     for tag, library in zip(ENGINES, (REFERENCE, args.rust), strict=True):
+        if plain_c:
+            # Verify the full worker too. Both providers must use the same
+            # C executable and only the upstream DSO should bring in C++.
+            full_env = env(tag, args.work, library)
+            linked = subprocess.check_output(["ldd", args.work/"rgb8"], env=full_env, text=True)
+            require(("libstdc++.so." in linked) == (tag == "original"),
+                    "unexpected C++ runtime in plain C comparison")
+            builds["c11_client"] = digest(args.work/"rgb8")
         resident[tag] = env(tag, work, library, executable="resident")
         builds[tag] = digest(library)
         for fmt in TAGS:

@@ -66,9 +66,12 @@ def check_full_times(row, data):
                 "changed full-process summary")
 
 
-def check_builds(arch, builds, sdk_revision=None):
+def check_builds(arch, builds, sdk_revision=None, *, plain_c=False):
     digests = DIGESTS
     fields = {"arch"}
+    if plain_c:
+        require(sdk_revision is not None, "C11 control requires the Linux SDK")
+        digests = digests | {"c11_client"}
     if sdk_revision is not None:
         fields.add("sdk_revision")
         digests = digests | {"libde265_rs", "archive", "full_trials"}
@@ -81,9 +84,9 @@ def check_builds(arch, builds, sdk_revision=None):
             all(builds[f+"_original"] != builds[f+"_rust"] for f in TAGS), "identical providers")
 
 
-def verify(arch, folder, full, sdk_revision=None, *, images=False):
+def verify(arch, folder, full, sdk_revision=None, *, images=False, plain_c=False):
     builds = json.loads((folder / "builds.json").read_text())
-    check_builds(arch, builds, sdk_revision)
+    check_builds(arch, builds, sdk_revision, plain_c=plain_c)
     require(builds["full"] == sha256(full.read_bytes()).hexdigest(), "wrong full-process table")
     rows = read(full)
     if images:
@@ -113,13 +116,17 @@ def verify(arch, folder, full, sdk_revision=None, *, images=False):
     return panel
 
 
-def collect(root, output, revision, sdk=False, *, images=False):
+def collect(root, output, revision, sdk=False, *, images=False, plain_c=False):
     require(re.fullmatch("[0-9a-f]{40}", revision), "expected the full project revision")
     if sdk:
         panels = []
         for arch in ARCHES:
-            folder = root / (("sdk-images-" if images else "sdk-client-") + arch)
-            panels.append(verify(arch, folder, folder/"c-rgb8.csv", revision, images=images))
+            if plain_c:
+                folder = root / ("sdk-c11-" + arch) / ("images" if images else "small")
+            else:
+                folder = root / (("sdk-images-" if images else "sdk-client-") + arch)
+            panels.append(verify(arch, folder, folder/"c-rgb8.csv", revision,
+                                 images=images, plain_c=plain_c))
     else:
         panels = [verify(arch, root/("dynamic-"+arch), root/("reports-"+arch)/"c-rgb8.csv")
                   for arch in ARCHES]
@@ -128,7 +135,9 @@ def collect(root, output, revision, sdk=False, *, images=False):
         rows = [row for panel in panels for row in panel[table]]
         if table == "builds":
             rows = [dict(revision=revision, **r) for r in rows]
-        prefix = "sdk-images" if images else "sdk" if sdk else "c"
+        prefix = "sdk-c11" if plain_c else "sdk" if sdk else "c"
+        if images:
+            prefix += "-images"
         write(output/f"{prefix}-{table}.csv", rows)
     for panel in panels:
         data = panel["decode"]
@@ -168,7 +177,7 @@ def verify_package(path, build, package):
 
 def verify_snapshot(root, prefix):
     """Reconstruct the workflow inputs and recheck every archived AB/BA pair."""
-    require(prefix in ("c", "sdk", "sdk-images"), "unexpected client panel")
+    require(prefix in ("c", "sdk", "sdk-images", "sdk-c11", "sdk-c11-images"), "unexpected client panel")
     sdk = prefix != "c"
     names = ["decode", "stages", "trials"]
     if sdk:
@@ -191,8 +200,19 @@ def verify_snapshot(root, prefix):
             full = work/"c-rgb8.csv"
             write(full, [{key: r[key] for key in FULL}
                          for r in data["decode"] if r["arch"] == arch])
-            verify(arch, work, full, revision if sdk else None, images=prefix == "sdk-images")
+            verify(arch, work, full, revision if sdk else None,
+                   images=prefix.endswith("-images"), plain_c=prefix.startswith("sdk-c11"))
     return builds
+
+
+def compare_hosts(cxx, c11):
+    """A new harness commit is OK only when all measured providers match."""
+    fields = ("arch", "rust", "archive", "original", "libde265", "libde265_rs", "dav1d")
+    for a, b in zip(cxx, c11, strict=True):
+        require(all(a[k] == b[k] for k in fields), "C and C++ loaded different libraries")
+        require("c11_client" in b and "c11_client" not in a and
+                all(a[k] != b[k] for k in ("resident", "HEIC_client", "AVIF_client")),
+                "C and C++ clients not distinct")
 
 
 if __name__ == "__main__":
@@ -201,22 +221,29 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sdk", action="store_true", help="combine sdk-client-ARCH directories")
     mode.add_argument("--check-sdk", action="store_true", help="check a single native SDK report")
-    mode.add_argument("--snapshot", action="store_true", help="recheck all three aggregated panels")
+    mode.add_argument("--snapshot", action="store_true", help="recheck the aggregated panels")
     parser.add_argument("--images", action="store_true", help="use the public P20 RGB8 image set")
+    parser.add_argument("--plain-c", action="store_true", help="verify the separate C11 client")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--packages", type=Path, help="compare the snapshot to both Linux SDK tarballs")
     parser.add_argument("--revision", help="full commit ID of the workflow run")
     args = parser.parse_args()
-    if args.images and not (args.sdk or args.check_sdk):
-        parser.error("--images needs --sdk or --check-sdk")
+    if (args.images or args.plain_c) and not (args.sdk or args.check_sdk):
+        parser.error("--images and --plain-c need --sdk or --check-sdk")
     if args.packages and not args.snapshot:
         parser.error("--packages needs --snapshot")
     if args.snapshot:
         if args.revision or args.output:
             parser.error("--snapshot reads the archived revisions and writes no files")
         packages = read(args.root.parent/"distribution/linux.csv") if args.packages else []
+        c11 = any(args.root.glob("sdk-c11-*.csv"))
         for prefix in ("c", "sdk", "sdk-images"):
             records = verify_snapshot(args.root, prefix)
+            if c11 and prefix != "c":
+                label = prefix.replace("sdk", "sdk-c11")
+                other = verify_snapshot(args.root, label)
+                compare_hosts(records, other)
+                print(label, other[0]["revision"], "OK")
             if args.packages and prefix != "c":
                 for row in records:
                     arch = row["arch"]
@@ -228,8 +255,9 @@ if __name__ == "__main__":
         parser.error("--revision is required to verify workflow artifacts")
     elif args.check_sdk:
         require(re.fullmatch("[0-9a-f]{40}", args.revision), "expected full revision")
-        verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision, images=args.images)
+        verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision,
+               images=args.images, plain_c=args.plain_c)
     else:
         if not args.output:
             parser.error("--output is required to collect reports")
-        collect(args.root, args.output, args.revision, args.sdk, images=args.images)
+        collect(args.root, args.output, args.revision, args.sdk, images=args.images, plain_c=args.plain_c)

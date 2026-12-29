@@ -10,6 +10,10 @@ on:
         description: Also replay all 14 public P20 RGB8 images with that SDK client
         type: boolean
         default: false
+      profile_c11:
+        description: Measure both RGB8 panels with a separate plain C11 application
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -53,11 +57,19 @@ jobs:
         env:
           PROFILE_SDK_CLIENT: ${{ inputs.profile_client }}
           PROFILE_SDK_IMAGES: ${{ inputs.profile_images }}
+          PROFILE_SDK_C11: ${{ inputs.profile_c11 }}
         run: bash tools/release/check-linux.sh target/dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sdk-linkage-${{ matrix.arch }}
           path: target/sdk-linkage-${{ matrix.arch }}/*.csv
+          if-no-files-found: error
+          retention-days: 10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.profile_c11
+        with:
+          name: sdk-c11-${{ matrix.arch }}
+          path: target/sdk-c11-${{ matrix.arch }}/
           if-no-files-found: error
           retention-days: 10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

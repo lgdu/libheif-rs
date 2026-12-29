@@ -70,3 +70,20 @@ if [[ ${PROFILE_SDK_CLIENT:-false} == true || ${PROFILE_SDK_IMAGES:-false} == tr
             --revision "$(cat "$sdk/COMMIT")"
     fi
 fi
+if [[ ${PROFILE_SDK_C11:-false} == true ]]; then
+    # The C and C++ comparisons are independent. Never mix their timings,
+    # process peaks, or client binaries in a single panel.
+    export PKG_CONFIG_PATH="$original/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+    export LD_LIBRARY_PATH="$original/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LIBRARY_PATH="$original/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+    for panel in small images; do
+        out="$PWD/target/sdk-c11-$(uname -m)/$panel"
+        inputs=()
+        report=()
+        if [[ $panel == small ]]; then inputs=(--small); else report=(--images); fi
+        python3 benchmarks/c-api/p20_sdk_images.py --plain-c "${inputs[@]}" \
+            --work "$work/c11-$panel" --sdk "$sdk" --data "$work/inputs" --output "$out" --download
+        python3 benchmarks/c-api/p20_dynamic_report.py --check-sdk "$out" --plain-c \
+            "${report[@]}" --revision "$(cat "$sdk/COMMIT")"
+    done
+fi

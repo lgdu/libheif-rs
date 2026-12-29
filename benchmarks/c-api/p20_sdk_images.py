@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Replay the 14 public P20 RGB8 inputs in the relocated Linux SDK client."""
+"""Replay the 14 P20 images or the small input controls with one relocated SDK."""
 import argparse
 from collections import Counter
 import os
@@ -11,8 +11,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from compare import ROOT, TARGET, require
-from p20_dynamic import REFERENCE, execute, read
-from release_rgb import benchmark
+from p20_dynamic import REFERENCE, execute, read, verify_rgb
+from p20_dynamic_build import C11, PUBLIC, run as compile_client
+from release_rgb import benchmark, public_inputs
 from holdout import inputs as avif_inputs
 from p13_report import LABELS
 from p20_heic import extras
@@ -59,14 +60,19 @@ def images(heic, data, download):
 def run(args):
     allowed = sorted(os.sched_getaffinity(0))
     require(len(allowed) >= 2, "two CPUs required")
-    inputs = list(images(args.heic, args.data, args.download))
+    if args.plain_c:
+        args.work.mkdir(parents=True, exist_ok=True)
+        compile_client(*C11, PUBLIC/"reference_rgb.c", REFERENCE, "-o", args.work/"rgb8")
+        compile_client(*C11, ROOT/"benchmarks/heic-iso/src/rss.c", "-o", args.work/"rss")
+    inputs = list(public_inputs(args) if args.small else images(args.heic, args.data, args.download))
     args.rust = args.sdk / "lib/libheif.so.1"
     args.original = REFERENCE
     args.full = args.work / "c-rgb8.csv"
     try:
         benchmark(args, args.work, allowed, inputs)
         with TemporaryDirectory() as directory:
-            execute(args, Path(directory).resolve(), allowed, inputs, verify_images)
+            execute(args, Path(directory).resolve(), allowed, inputs,
+                    verify_rgb if args.small else verify_images, plain_c=args.plain_c)
         for file in ("c-rgb8.csv", "c-full-trials.csv"):
             copyfile(args.work / file, args.output / file)
     finally:
@@ -78,5 +84,8 @@ if __name__ == "__main__":
     for option in ("work", "sdk", "data", "output"):
         parser.add_argument("--"+option, type=Path, required=True)
     parser.add_argument("--heic", type=Path, default=TARGET/"heic-public/data")
+    parser.add_argument("--avif", type=Path, default=TARGET/"avif-iso/official")
+    parser.add_argument("--small", action="store_true", help="use the eight small P13 controls")
+    parser.add_argument("--plain-c", action="store_true", help="compile a C11 client independent of libstdc++")
     parser.add_argument("--download", action="store_true")
     run(parser.parse_args())

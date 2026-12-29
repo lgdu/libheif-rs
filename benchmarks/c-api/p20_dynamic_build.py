@@ -11,6 +11,7 @@ PUBLIC = BENCH / "heic-public"
 CXX = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
        "-I", LIB / "install/include"]
 CC = os.environ.get("CC", "cc")
+C11 = [CC, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", LIB / "install/include"]
 REFERENCE = LIB / "install/lib/libheif.so.1"
 
 
@@ -25,12 +26,13 @@ def run(*cmd, **kwargs):
     subprocess.run(cmd, check=True, **kwargs)
 
 
-def build(root, rust):
+def build(root, rust, *, plain_c=False):
+    compiler, client = (C11, PUBLIC / "reference_rgb.c") if plain_c else (CXX, PUBLIC / "reference.cc")
     headers = shlex.split(subprocess.check_output(
         ["pkg-config", "--cflags", "libde265", "dav1d"], text=True))
     libs = shlex.split(subprocess.check_output(
         ["pkg-config", "--libs", "libde265", "dav1d", "aom", "x265"], text=True))
-    run(*CXX, "-DHEIF_MEMORY_CHECKPOINTS", PUBLIC / "reference.cc", REFERENCE, "-o", root / "resident")
+    run(*compiler, "-DHEIF_MEMORY_CHECKPOINTS", client, REFERENCE, "-o", root / "resident")
     stable = symbols(rust, "heif_", True)
     require(len(stable) == 466 and stable == symbols(REFERENCE, "heif_", True), "unexpected API")
     exports = root / "exports.map"
@@ -106,5 +108,5 @@ def build(root, rust):
             require(not symbols(measured, prefix) and
                     symbols(measured, "__wrap_"+prefix) == {"__wrap_"+s for s in native},
                     f"{fmt} {tag} unaccounted API calls")
-        run(*CXX, f"-DHEIF_{fmt}_METER", PUBLIC / "reference.cc", clock, original,
+        run(*compiler, f"-DHEIF_{fmt}_METER", client, clock, original,
             "-o", folder / "rgb8")

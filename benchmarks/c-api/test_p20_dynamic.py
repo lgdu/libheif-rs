@@ -12,7 +12,7 @@ from unittest.mock import patch
 from p20_dynamic import ENGINES, STAGES, TRIALS, account, occupancy, summarize
 from p20_residency import SIZES
 from p20_dynamic_report import (
-    DIGESTS, check_builds, check_full_times, check_stages, check_times,
+    DIGESTS, check_builds, check_full_times, check_stages, check_times, compare_hosts,
     verify_package, verify_snapshot,
 )
 from p20_sdk_images import ROOT, controls, verify_images
@@ -111,6 +111,20 @@ class DynamicClient(unittest.TestCase):
                    archive="a"*64, full_trials="b"*64)
         check_builds(arch, native)
         check_builds(arch, sdk, rev)
+        plain = dict(sdk, c11_client="c"*64, HEIC_client="d"*64, AVIF_client="e"*64,
+                     resident="f"*64)
+        check_builds(arch, plain, rev, plain_c=True)
+        compare_hosts([sdk], [plain])
+        for k in ("rust", "original", "libde265", "libde265_rs", "arch", "dav1d", "archive"):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                compare_hosts([sdk], [{**plain, k: "5"*64}])
+        for k in ("HEIC_client", "AVIF_client", "resident"):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                compare_hosts([sdk], [{**plain, k: sdk[k]}])
+        with self.assertRaises(ValueError):
+            check_builds(arch, sdk, rev, plain_c=True)
+        with self.assertRaises(ValueError):
+            check_builds(arch, plain, rev)
         for values, revision in ((native, rev), (sdk, None), (sdk, "0"*40),
                                  (dict(sdk, libde265=SDK_SHA256[arch]), rev),
                                  (dict(sdk, libde265_rs=SDK_SHA256["x86_64"]), rev)):
