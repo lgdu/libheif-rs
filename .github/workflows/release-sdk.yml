@@ -6,6 +6,10 @@ on:
         description: Measure a stock RGB8 client with the relocated SDK and bundled HEVC decoder
         type: boolean
         default: false
+      profile_images:
+        description: Also replay all 14 public P20 RGB8 images with that SDK client
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -18,7 +22,7 @@ jobs:
           - { runner: ubuntu-24.04, arch: x86_64 }
           - { runner: ubuntu-24.04-arm, arch: aarch64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: "1.85.0"
       JOBS: "4"
@@ -48,12 +52,20 @@ jobs:
       - name: Verify the relocated SDK, stock clients, 357 images and sequences
         env:
           PROFILE_SDK_CLIENT: ${{ inputs.profile_client }}
+          PROFILE_SDK_IMAGES: ${{ inputs.profile_images }}
         run: bash tools/release/check-linux.sh target/dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: inputs.profile_client
+        if: inputs.profile_client || inputs.profile_images
         with:
           name: sdk-client-${{ matrix.arch }}
           path: target/sdk-client-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.profile_images
+        with:
+          name: sdk-images-${{ matrix.arch }}
+          path: target/sdk-images-${{ matrix.arch }}/
           if-no-files-found: error
           retention-days: 10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

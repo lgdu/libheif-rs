@@ -106,23 +106,30 @@ def rounding(work, path, reference):
     print(f'FMA control: {len(delta)} of {len(a[2])} channel values changed, max {max(delta, default=0)}')
 
 
-def benchmark(args, work, cpus):
+def public_inputs(args):
+    sources = {(src, name): (codec, path, digest) for codec, src, name, path, digest in cases(args)}
+    for src, name in PUBLIC:
+        codec, path, digest = sources[src, name]
+        yield codec, src, name, path, digest, (1, 2)
+
+
+def benchmark(args, work, cpus, inputs=None):
     require(not args.original.samefile(args.rust), 'choose distinct libraries')
     original = provider(work, args.original)
     rust = provider(work, args.rust, sdk=args.sdk)
     check_providers(original[1], rust[1], args.rust, args.sdk)
-    sources = {(src, name): (codec, file, digest) for codec, src, name, file, digest in cases(args)}
     providers = [original[0], rust[0]]
     rows = []
     raw = []
-    for src, name in PUBLIC:
-        codec, path, digest = sources[src, name]
+    if inputs is None:
+        inputs = public_inputs(args)
+    for codec, src, name, path, digest, budgets in inputs:
         require(sha256(path.read_bytes()).hexdigest() == digest, 'input changed')
         if name == 'examples/example.heic':
             rounding(work, path, original)
         fmt = 'avif-rgb8' if codec == 'AVIF' else 'rgb8'
         prior = None
-        for n in (1, 2):
+        for n in budgets:
             os.sched_setaffinity(0, cpus[:n])
             image = pixels(work, providers[0], path, n, fmt)
             require(image == pixels(work, providers[1], path, n, fmt), f'{path}: RGB8 differs')

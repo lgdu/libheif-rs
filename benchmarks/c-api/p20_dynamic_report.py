@@ -93,12 +93,17 @@ def check_builds(arch, builds, sdk_revision=None):
             all(builds[f+"_original"] != builds[f+"_rust"] for f in TAGS), "identical providers")
 
 
-def verify(arch, folder, full, sdk_revision=None):
+def verify(arch, folder, full, sdk_revision=None, *, images=False):
     builds = json.loads((folder / "builds.json").read_text())
     check_builds(arch, builds, sdk_revision)
     require(builds["full"] == sha256(full.read_bytes()).hexdigest(), "wrong full-process table")
     rows = read(full)
-    verify_rgb(arch, rows)
+    if images:
+        from p20_sdk_images import verify_images
+        require(sdk_revision is not None, "SDK inputs require the matching SDK")
+        verify_images(arch, rows)
+    else:
+        verify_rgb(arch, rows)
     results, raw, stages = (read(folder / f"c-{name}.csv") for name in ("decode", "trials", "stages"))
     nr = len(ENGINES) * TRIALS
     ns = len(ENGINES) * len(STAGES)
@@ -120,11 +125,13 @@ def verify(arch, folder, full, sdk_revision=None):
     return panel
 
 
-def collect(root, output, revision, sdk=False):
+def collect(root, output, revision, sdk=False, *, images=False):
     require(re.fullmatch("[0-9a-f]{40}", revision), "expected the full project revision")
     if sdk:
-        panels = [verify(arch, folder, folder/"c-rgb8.csv", revision)
-                  for arch in ARCHES for folder in [root/("sdk-client-"+arch)]]
+        panels = []
+        for arch in ARCHES:
+            folder = root / (("sdk-images-" if images else "sdk-client-") + arch)
+            panels.append(verify(arch, folder, folder/"c-rgb8.csv", revision, images=images))
     else:
         panels = [verify(arch, root/("dynamic-"+arch), root/("reports-"+arch)/"c-rgb8.csv")
                   for arch in ARCHES]
@@ -133,7 +140,7 @@ def collect(root, output, revision, sdk=False):
         rows = [row for panel in panels for row in panel[table]]
         if table == "builds":
             rows = [dict(revision=revision, **r) for r in rows]
-        prefix = "sdk" if sdk else "c"
+        prefix = "sdk-images" if images else "sdk" if sdk else "c"
         write(output/f"{prefix}-{table}.csv", rows)
     for panel in panels:
         data = panel["decode"]
@@ -147,13 +154,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sdk", action="store_true", help="combine sdk-client-ARCH directories")
     mode.add_argument("--check-sdk", action="store_true", help="check a single native SDK report")
+    parser.add_argument("--images", action="store_true", help="use the public P20 RGB8 image set")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--revision", required=True, help="full commit ID of the workflow run")
     args = parser.parse_args()
+    if args.images and not (args.sdk or args.check_sdk):
+        parser.error("--images needs --sdk or --check-sdk")
     if args.check_sdk:
         require(re.fullmatch("[0-9a-f]{40}", args.revision), "expected full revision")
-        verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision)
+        verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision, images=args.images)
     else:
         if not args.output:
             parser.error("--output is required to collect reports")
-        collect(args.root, args.output, args.revision, args.sdk)
+        collect(args.root, args.output, args.revision, args.sdk, images=args.images)

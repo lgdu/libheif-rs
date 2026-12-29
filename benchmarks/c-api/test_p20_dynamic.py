@@ -9,10 +9,29 @@ from p20_dynamic import ENGINES, STAGES, TRIALS, account, occupancy, summarize
 from p20_dynamic_report import (
     DIGESTS, SIZES, check_builds, check_full_times, check_stages, check_times,
 )
+from p20_sdk_images import controls, verify_images
 from release_rgb import SDK_SHA256, check_providers
 
 
 class DynamicClient(unittest.TestCase):
+    def test_sdk_images_require_the_complete_reference_panel(self):
+        for arch in ("aarch64", "x86_64"):
+            rows = [dict(ref, source="P20", path=name,
+                         original_median_ns="130.5", rust_median_ns="100",
+                         original_peak_kib="149", rust_peak_kib="100")
+                    for (name, _), ref in controls(arch).items()]
+            self.assertEqual(len(rows), 26)
+            self.assertEqual(len({row["path"] for row in rows}), 14)
+            verify_images(arch, rows)
+            for change in (dict(codec="wrong"), dict(arch="wrong"), dict(source="other"),
+                           dict(cpus="4"), dict(rgb_sha256="a"*64), dict(width="1"),
+                           dict(rust_median_ns="nan"), dict(original_peak_kib="0")):
+                with self.subTest(arch=arch, change=change), self.assertRaises(ValueError):
+                    verify_images(arch, [dict(rows[0], **change), *rows[1:]])
+            for invalid in (rows[1:], [rows[-1], *rows[1:]]):
+                with self.assertRaises(ValueError):
+                    verify_images(arch, invalid)
+
     def test_sdk_provider_requires_bundled_decoder_and_identical_av1(self):
         with TemporaryDirectory(prefix="moved sdk ") as directory:
             root = Path(directory)

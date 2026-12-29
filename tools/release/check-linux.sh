@@ -41,7 +41,7 @@ cp target/heic-public/data/heic-rs/tests/fixtures/checker-1024.heic "$work/"
 bash benchmarks/c-api/p161_native.sh "$tree" "$sdk/include" "$library" "$work"
 bash benchmarks/c-api/p171_native.sh "$tree" "$sdk/include" "$library" "$work"
 python3 benchmarks/c-api/rs_decoder_compare.py --sdk "$sdk" --de265 "$original" --work "$work/public" --synthetic
-if [[ ${PROFILE_SDK_CLIENT:-false} == true ]]; then
+if [[ ${PROFILE_SDK_CLIENT:-false} == true || ${PROFILE_SDK_IMAGES:-false} == true ]]; then
     export C_API_WORK="$work/client" P20_SDK="$sdk" DE265_PREFIX="$original"
     bash benchmarks/c-api/native.sh rgb8
     bash benchmarks/c-api/native.sh profile
@@ -50,4 +50,18 @@ if [[ ${PROFILE_SDK_CLIENT:-false} == true ]]; then
     cp "$C_API_WORK"/c-{rgb8,full-trials}.csv "$C_API_WORK"/dynamic/{builds.json,c-*.csv} "$out/"
     python3 benchmarks/c-api/p20_dynamic_report.py --check-sdk "$out" \
         --revision "$(cat "$sdk/COMMIT")"
+    if [[ ${PROFILE_SDK_IMAGES:-false} == true ]]; then
+        # Keep the original binary, codec environment and SDK. Use separate
+        # outputs so the small P13 controls can never enter the P20 totals.
+        out="$PWD/target/sdk-images-$(uname -m)"
+        export PKG_CONFIG_PATH="$original/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+        export LD_LIBRARY_PATH="$original/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LIBRARY_PATH="$original/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+        mkdir "$work/images"
+        cp "$C_API_WORK"/{rgb8,rss} "$work/images/"
+        python3 benchmarks/c-api/p20_sdk_images.py --work "$work/images" --sdk "$sdk" \
+            --data "$work/inputs" --output "$out" --download
+        python3 benchmarks/c-api/p20_dynamic_report.py --check-sdk "$out" --images \
+            --revision "$(cat "$sdk/COMMIT")"
+    fi
 fi

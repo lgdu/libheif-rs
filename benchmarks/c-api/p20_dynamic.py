@@ -15,11 +15,10 @@ from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 
-from compare import TARGET, cases, require
-from encode import PUBLIC
+from compare import TARGET, require
 from p20_dynamic_build import REFERENCE, build
 from release_report import read, verify_rgb
-from release_rgb import TRIALS, check_providers, provider
+from release_rgb import TRIALS, check_providers, provider, public_inputs
 from p20_goals import goals
 
 STAGES = dict(zip(b"ELIRHP", ("entry", "init", "input", "read", "handle", "pixels"), strict=True))
@@ -143,10 +142,12 @@ def write(path, rows):
         writer.writerows(rows)
 
 
-def execute(args, work, cpus):
+def execute(args, work, cpus, inputs=None, validate=verify_rgb):
     rows = read(args.full)
-    verify_rgb(platform.machine(), rows)
-    files = {(s, p): (f, sha) for _, s, p, f, sha in cases(args) if (s, p) in PUBLIC}
+    validate(platform.machine(), rows)
+    if inputs is None:
+        inputs = public_inputs(args)
+    files = {(s, p): (f, sha) for _, s, p, f, sha, _ in inputs}
     build(work, args.rust)
     codecs_by_engine = {}
     resident, metered, builds = {}, {}, {}
