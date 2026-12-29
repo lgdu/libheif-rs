@@ -5,6 +5,58 @@ use crate::{AlphaMode, PixelError, WideFormat, alpha_grid};
 use heif_core::{Grid, ImageIndex};
 use heif_pixels::{Output, unpremultiply_sample};
 
+/// The image selected by the file's ISO presentation metadata. The variants
+/// distinguish encoded base samples from a rendered linear-light image.
+#[derive(Debug)]
+pub enum IsoRgbaRendition {
+    /// Primary image in its original transfer function and association.
+    /// Channels use little-endian words at the wide decoder's output depth.
+    Base {
+        image: heif_pixels::WideImage,
+        premultiplied: bool,
+    },
+    /// Straight linear RGBA16. A reverse gain map can select SDR here.
+    Alternate(HdrRgbaImage),
+}
+
+/// Decode the file's preferred ISO rendition. A missing preference, a
+/// hidden tone map or a missing tmap brand selects the primary image.
+/// No gain image is decoded unless the alternate is selected.
+pub fn decode_preferred_iso_rgba(data: &[u8]) -> Result<IsoRgbaRendition> {
+    decode_preferred_iso_rgba_with_options(data, IsoHdrOptions::default())
+}
+
+/// Like [`decode_preferred_iso_rgba`], with a shared thread budget. Only
+/// the alternate uses the display headroom and target primaries. Base
+/// samples follow [`crate::decode_wide_rgba`], including the default alpha
+/// precision policy. Invalid preferences and errors decoding a selected
+/// alternate are returned to the caller. Use [`crate::decode_wide_rgba`]
+/// explicitly to request the primary image unconditionally.
+pub fn decode_preferred_iso_rgba_with_options(
+    data: &[u8],
+    options: IsoHdrOptions,
+) -> Result<IsoRgbaRendition> {
+    let index = index(data, options.threads)?;
+    match index.preferred_iso_rendition().map_err(super::Container)? {
+        heif_core::IsoRendition::Base => {
+            let (image, premultiplied) = crate::rgba::wide_rgba_indexed(
+                index,
+                None,
+                WideFormat::RgbaLe,
+                options.threads,
+                heif_pixels::AlphaPrecision::Preserve,
+            )?;
+            Ok(IsoRgbaRendition::Base {
+                image,
+                premultiplied,
+            })
+        }
+        heif_core::IsoRendition::Alternate => {
+            render_indexed(index, options).map(IsoRgbaRendition::Alternate)
+        }
+    }
+}
+
 /// Linear RGB16 plus straight alpha, packed as little-endian RGBA words.
 /// RGB uses the [`super::HdrImage`] headroom convention. Coverage uses
 /// 0 for fully transparent and 65535 for fully opaque, independent of HDR.
@@ -76,7 +128,10 @@ pub fn decode_iso_hdr_rgba_with_options(
     data: &[u8],
     options: IsoHdrOptions,
 ) -> Result<HdrRgbaImage> {
-    let index = index(data, options.threads)?;
+    render_indexed(index(data, options.threads)?, options)
+}
+
+fn render_indexed(index: ImageIndex<'_>, options: IsoHdrOptions) -> Result<HdrRgbaImage> {
     if let Some((nested, item)) = super::nested_iso(&index, options.threads, true)? {
         return render_nested(nested, options.threads, |base| {
             render_iso(&index, base, item, options)

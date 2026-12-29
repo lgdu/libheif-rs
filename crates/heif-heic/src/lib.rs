@@ -168,13 +168,14 @@ pub use hdr::oppo::{
 };
 pub use hdr::{
     GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions,
-    Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer, decode_gain_map,
+    IsoRgbaRendition, Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer, decode_gain_map,
     decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba, decode_hdr_rgba_with_threads,
     decode_hdr_with_threads, decode_icc_bt2020_with_threads, decode_iso_gain_map,
     decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
     decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
     decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
-    decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
+    decode_iso_hdr_with_options, decode_iso_hdr_with_threads, decode_preferred_iso_rgba,
+    decode_preferred_iso_rgba_with_options,
 };
 #[path = "../../native/backend.rs"]
 mod backend;

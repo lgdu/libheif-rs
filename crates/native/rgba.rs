@@ -622,6 +622,18 @@ fn wide_rgba(
         return Err(DecodeError::Invalid("wide RGBA format"));
     }
     let index = alpha_index(data, threads)?;
+    wide_rgba_indexed(index, id, format, threads, precision)
+}
+
+// The ISO presentation reader has checked the brand and thread budget
+// and parsed all associations before choosing the base rendition.
+pub(super) fn wide_rgba_indexed(
+    index: ImageIndex<'_>,
+    id: Option<u32>,
+    format: WideFormat,
+    threads: u32,
+    precision: AlphaPrecision,
+) -> Result<(WideImage, bool), DecodeError> {
     if let Some(d) = crate::OverlayDecoder::selected(&index, id.unwrap_or(index.primary_id()))? {
         return Ok((d.decode_wide_with_threads(format, threads)?, false));
     }

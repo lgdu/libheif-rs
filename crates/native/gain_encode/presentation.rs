@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Render the two independently tagged renditions, including partial grid tiles.
 use super::*;
+use crate::{
+    IsoHdrOptions, IsoRgbaRendition, decode_preferred_iso_rgba,
+    decode_preferred_iso_rgba_with_options,
+};
 use heif_core::{
     Boxes, ContentLightLevel, HdrMetadata,
     IsoRendition::{Alternate, Base},
@@ -56,6 +60,49 @@ fn save(label: &str, data: &[u8]) {
             data,
         )
         .unwrap();
+    }
+}
+
+fn check_selected(file: &[u8], choice: heif_core::IsoRendition) {
+    for threads in [1, 4] {
+        let options = IsoHdrOptions {
+            threads,
+            display_headroom_stops: (threads == 4).then_some(1.0),
+            ..Default::default()
+        };
+        let decoded = if threads == 1 {
+            decode_preferred_iso_rgba(file)
+        } else {
+            decode_preferred_iso_rgba_with_options(file, options)
+        }
+        .unwrap();
+        match decoded {
+            IsoRgbaRendition::Base {
+                image,
+                premultiplied,
+            } => {
+                assert_eq!(choice, Base);
+                let (reference, prem) = decode_wide_rgba(file, WideFormat::RgbaLe).unwrap();
+                assert_eq!(premultiplied, prem);
+                assert_eq!(image.bit_depth, reference.bit_depth);
+                assert_eq!(image.source_color, reference.source_color);
+                assert_eq!(
+                    (image.width, image.height),
+                    (reference.width, reference.height)
+                );
+                assert!(image.bytes == reference.bytes);
+            }
+            IsoRgbaRendition::Alternate(image) => {
+                assert_eq!(choice, Alternate);
+                let reference = crate::decode_iso_hdr_rgba_with_options(file, options).unwrap();
+                assert_eq!(image.headroom, reference.headroom);
+                assert_eq!(
+                    (image.width, image.height),
+                    (reference.width, reference.height)
+                );
+                assert!(image.rgba16_le == reference.rgba16_le);
+            }
+        }
     }
 }
 
@@ -133,6 +180,7 @@ fn display_choice_does_not_change_any_packets_or_coverage() {
             let idx = ImageIndex::parse(&out).unwrap();
             assert_eq!(idx.primary_id(), index.primary_id());
             assert_eq!(idx.preferred_iso_rendition().unwrap(), choice);
+            check_selected(&out, choice);
             assert_eq!(idx.iso_presentation().unwrap(), Some(info));
             let map = idx.iso_gain_map().unwrap().unwrap();
             assert_eq!(map.alternate_color, Some(opts.alternate));
@@ -208,6 +256,7 @@ fn reverse_maps_put_the_profile_on_the_alternate() {
             encode_iso_gain_map_with_presentation(base, input, None, options, Some(grids), 2, info)
                 .unwrap();
         save(name, &file);
+        check_selected(&file, Alternate);
         let index = ImageIndex::parse(&file).unwrap();
         let map = index.iso_gain_map().unwrap().unwrap();
         assert_eq!(index.iso_presentation().unwrap(), Some(info));
@@ -255,6 +304,7 @@ fn duplicate_profiles_reuse_one_box_and_bad_preferences_are_not_guessed() {
     let mut bad = out.clone();
     let group = bad.windows(4).position(|v| v == b"altr").unwrap();
     bad[group + 16..group + 20].copy_from_slice(&idx.primary_id().to_be_bytes());
+    assert!(decode_preferred_iso_rgba(&bad).is_err());
     assert!(
         ImageIndex::parse(&bad)
             .unwrap()
@@ -271,6 +321,7 @@ fn duplicate_profiles_reuse_one_box_and_bad_preferences_are_not_guessed() {
     bad = out;
     let brand = bad.windows(4).position(|v| v == b"tmap").unwrap();
     bad[brand..brand + 4].copy_from_slice(b"mif1");
+    check_selected(&bad, Base);
     assert_eq!(
         ImageIndex::parse(&bad)
             .unwrap()
@@ -278,4 +329,39 @@ fn duplicate_profiles_reuse_one_box_and_bad_preferences_are_not_guessed() {
             .unwrap(),
         Base
     );
+}
+
+#[test]
+fn choice_handles_plain_stills_and_does_not_mask_alternate_errors() {
+    let rgb = [91; 64 * 64 * 3];
+    let plain = crate::encode_lossless(&rgb, 64, 64).unwrap();
+    check_selected(&plain, Base);
+    let options = IsoHdrOptions {
+        threads: 0,
+        ..Default::default()
+    };
+    assert!(decode_preferred_iso_rgba_with_options(&plain, options).is_err());
+    let file = encode_iso_gain_map_with_presentation(
+        IsoBase::Sdr {
+            width: 64,
+            height: 64,
+            rgb: &rgb,
+        },
+        gain(&[0; 64 * 64], 64, 64, false),
+        None,
+        lossless(),
+        None,
+        1,
+        IsoPresentation {
+            preferred: Some(Alternate),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let options = IsoHdrOptions {
+        display_headroom_stops: Some(f64::NAN),
+        ..Default::default()
+    };
+    assert!(decode_preferred_iso_rgba_with_options(&file, options).is_err());
+    assert!(decode_wide_rgba(&file, WideFormat::RgbaLe).is_ok());
 }

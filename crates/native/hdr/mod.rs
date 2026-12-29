@@ -48,8 +48,9 @@ mod precise;
 mod rgb;
 mod rgb10;
 pub use alpha::{
-    HdrRgbaImage, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options,
-    decode_iso_hdr_rgba_with_threads,
+    HdrRgbaImage, IsoRgbaRendition, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options,
+    decode_iso_hdr_rgba_with_threads, decode_preferred_iso_rgba,
+    decode_preferred_iso_rgba_with_options,
 };
 #[cfg(not(heif_av1))]
 pub use alpha::{decode_hdr_rgba, decode_hdr_rgba_with_threads};

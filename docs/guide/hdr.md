@@ -2,9 +2,42 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
-For an SDR rendition, [decode the base image](images.md#decode-a-heic-or-avif-image). To render the additional highlight detail, choose the gain map format below.
+To keep the stored primary image, [decode the base](images.md#decode-a-heic-or-avif-image).
+For a file that declares a preferred ISO rendition, use the selection API below.
+The primary image may itself use PQ or HLG.
 
 [Apple HEIC](#apple-heic-gain-maps-and-hdr) · [ISO HEIC](#iso-21496-1-gain-maps-in-heic) · [ISO AVIF](#iso-21496-1-gain-maps-in-avif) · [Encoding](#encode-an-iso-gain-map) · [PQ and HLG](#export-pq-and-hlg)
+
+## Follow the preferred ISO rendition
+
+`decode_preferred_iso_rgba` is available in both `heif_heic` and `heif_avif`.
+The decoder parses the index once. A visible `tmap` with the appropriate
+file brand and an alternate-first `altr` group selects gain processing.
+Absent a usable preference the reader decodes just the primary. An
+invalid group or a failure in the selected alternate returns an error.
+
+```rust
+use heif_avif::{IsoRgbaRendition, decode_preferred_iso_rgba};
+
+fn inspect(file: &[u8]) -> Result<(), heif_avif::DecodeError> {
+    match decode_preferred_iso_rgba(file)? {
+        IsoRgbaRendition::Base { image, premultiplied } => {
+            println!("{} bits per channel, premultiplied={premultiplied}", image.bit_depth);
+        }
+        IsoRgbaRendition::Alternate(image) => {
+            println!("Linear RGBA16, headroom {:.2}×", image.headroom);
+        }
+    }
+    Ok(())
+}
+```
+
+The base keeps its transfer function and alpha association in little-endian
+RGBA words. The alternate has straight alpha and linear RGB. Reverse maps
+can produce SDR. Use `decode_preferred_iso_rgba_with_options` to set the
+worker budget for either choice. Headroom and output primaries apply only
+when rendering the alternate. To inspect the file's preference without
+decoding pixels, use `ImageIndex::preferred_iso_rendition`.
 
 ## Apple HEIC gain maps and HDR
 
