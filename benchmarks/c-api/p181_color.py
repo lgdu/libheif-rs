@@ -6,6 +6,7 @@ import csv
 from hashlib import sha256
 from itertools import product
 import os
+import platform
 from pathlib import Path
 import shlex
 import subprocess
@@ -154,12 +155,17 @@ def main():
     for arg in ("source", "build", "work"):
         parser.add_argument("--" + arg, type=lambda s: Path(s).resolve(), required=True)
     parser.add_argument("--sharp", action="store_true")
+    parser.add_argument("--native-arm", action="store_true",
+                        help="additional ARM64 compiler-default rounding diagnostic")
     parser.add_argument("--check", action="store_true", help="compare with docs/p19")
     args = parser.parse_args()
     work = args.work
     work.mkdir(parents=True, exist_ok=True)
     if bool(os.getenv("HEIF_RS_SHARPYUV_DIR")) != args.sharp:
         raise ValueError("Set HEIF_RS_SHARPYUV_DIR only for --sharp")
+    if args.native_arm and (platform.machine() != "aarch64" or
+                            "-ffp-contract=off" in (args.build / "libheif/CMakeFiles/heif.dir/flags.make").read_text()):
+        raise ValueError("Use the compiler-default ARM64 build for --native-arm")
     oracle(args.source, args.build, work, args.sharp)
     for pattern in ("", "gradient", "line"):
         env = dict(os.environ, P181_COLOR_EVENTS=str(work / pattern / "rust.csv"))
@@ -173,7 +179,8 @@ def main():
     suffix = "-sharp" if args.sharp else ""
     save(work / f"color{suffix}.csv", list(compare(work, args.sharp)), args.check)
     from p191_patterns import patterns
-    save(work / f"patterns{suffix}.csv", list(patterns(work)), args.check)
+    variant = "-native-arm" if args.native_arm else ""
+    save(work / f"patterns{variant}{suffix}.csv", list(patterns(work, args.native_arm)), args.check)
 
 
 def save(output, rows, check):

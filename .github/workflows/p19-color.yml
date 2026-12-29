@@ -9,9 +9,14 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         sharp: ['ON', 'OFF']
+        rounding: [separate]
+        include:
+          - { runner: ubuntu-24.04-arm, sharp: 'ON', rounding: native }
+          - { runner: ubuntu-24.04-arm, sharp: 'OFF', rounding: native }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
+      ROUNDING: ${{ matrix.rounding }}
       SHARP: ${{ matrix.sharp }}
       CARGO_PROFILE_TEST_OPT_LEVEL: '1'
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -30,6 +35,9 @@ jobs:
           curl --retry 3 -fsSL https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz -o upstream.tar.gz
           echo 'f7483e818503ea6224c8863e4a56ac02c7089021a98472c811c12aa19faf2475  upstream.tar.gz' | sha256sum -c -
           tar -xzf upstream.tar.gz
+          if [[ "$ROUNDING" == separate ]]; then
+            export CXXFLAGS=-ffp-contract=off
+          fi
           cmake -S libheif-1.23.7 -B oracle -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=ON -DWITH_EXAMPLES=OFF -DWITH_REDUCED_VISIBILITY=OFF \
             -DWITH_LIBSHARPYUV="$SHARP" -DWITH_LIBDE265=OFF -DWITH_X265=OFF \
@@ -38,7 +46,11 @@ jobs:
       - name: Compare constants, gradients and thin lines against the same native build
         run: |
           set -euo pipefail
-          args=()
+          if [[ "$ROUNDING" == native ]]; then
+            args=(--native-arm)
+          else
+            args=(--check)
+          fi
           if [[ "$SHARP" == ON ]]; then
             export HEIF_RS_SHARPYUV_DIR="$(pkg-config --variable=libdir libsharpyuv)"
             args+=(--sharp)
@@ -47,7 +59,7 @@ jobs:
           cargo test --locked -p heif-pixels --test sequence --lib
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: color-${{ matrix.runner }}-${{ matrix.sharp }}
+          name: color-${{ matrix.runner }}-${{ matrix.sharp }}-${{ matrix.rounding }}
           path: |
             results/color*.csv
             results/patterns*.csv

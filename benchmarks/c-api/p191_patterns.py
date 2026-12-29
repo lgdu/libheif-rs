@@ -39,7 +39,7 @@ def planes(values, dst):
     return values[:n], values[n:]
 
 
-def patterns(work):
+def patterns(work, native_arm=False):
     common = read(work / 'original.csv')
     ours = read(work / 'rust.csv')
     for label in ('gradient', 'line'):
@@ -76,5 +76,12 @@ def patterns(work):
         for group in sorted(totals):
             row = dict(**totals[group], sha256=hashes[group].hexdigest())
             if row['pairs'] != row['exact'] or row['different']:
-                raise ValueError(f'Pattern differs from libheif: {row}')
+                # The primary oracle requires identical samples. Only the
+                # separate GCC/ARM64 diagnostic permits single-code changes
+                # on the affected 12-bit gradient paths. Always report them.
+                if not (native_arm and label == 'gradient' and row['bits'] == 12
+                        and row['operation'] in ('matrix', 'matrix+sampling', 'rgb-yuv')
+                        and row['max_delta'] == 1):
+                    raise ValueError(f'Pattern differs from libheif: {row}')
+                print('Native ARM64 rounding', row)
             yield row
