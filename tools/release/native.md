@@ -13,4 +13,6 @@ The static target supplies `LIBHEIF_STATIC_BUILD` and links native dependencies.
 
 For pkg-config, add the package's `lib/pkgconfig` directory to `PKG_CONFIG_PATH`. Select `libheif` or `libheif-static` explicitly. The Windows import library is used only by shared clients. The Windows build targets the MinGW GNU ABI.
 
+Static clients find the four codec libraries in the consumer's environment. Install their development packages and keep the corresponding `.pc` files discoverable with `pkg-config`. For a custom prefix, add its `lib/pkgconfig` to `PKG_CONFIG_PATH` before configuring the application. CMake can also link from the toolchain's normal library search path. Shared clients do not need codec development headers to compile.
+
 Check files with `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` in MSYS2. For redistribution, review the LGPL relinking and source requirements, the bundled Rust notices and the licenses of the codecs you distribute.

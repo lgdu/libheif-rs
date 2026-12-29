@@ -95,6 +95,13 @@ def linked(binary, static, lib, decoder, env):
 
 def check(args, work):
     lib = args.prefix.resolve() / args.libdir
+    # A producer's pkg-config directories can be reachable in a relocated
+    # smoke test on that same machine. Also inspect the shipped metadata.
+    config = lib / "cmake/libheif/libheif-config.cmake"
+    for meta in (config, *sorted((lib / "pkgconfig").glob("libheif*.pc"))):
+        if re.search(r'(?:\s-L|INTERFACE_LINK_DIRECTORIES\s+")(?:/|[A-Za-z]:[/\\])',
+                     meta.read_text(encoding="utf-8")):
+            raise ValueError(f"Build-machine link directory in {meta}")
     decoder = args.prefix / "libde265-rs/lib/libde265.so.0"
     env = os.environ.copy()
     env["PKG_CONFIG_PATH"] = os.pathsep.join([str(lib / "pkgconfig"), env.get("PKG_CONFIG_PATH", "")])
@@ -120,6 +127,15 @@ def check(args, work):
         flags = shlex.split(output("pkg-config", "--cflags", "--libs", module, env=env))
         if static and "-DLIBHEIF_STATIC_BUILD" not in flags:
             raise ValueError("Missing static build definition")
+        if static and args.mode == "static":
+            default = shlex.split(output("pkg-config", "--cflags", "--libs", "libheif", env=env))
+            if flags != default:
+                raise ValueError("Default package differs from the only installed provider")
+        if not static:
+            # A shared-only consumer should not need any codec .pc files.
+            isolated = dict(env, PKG_CONFIG_PATH="", PKG_CONFIG_LIBDIR=str(lib / "pkgconfig"))
+            if flags != shlex.split(output("pkg-config", "--cflags", "--libs", module, env=isolated)):
+                raise ValueError("Shared C flags depend on external codec metadata")
         c_client = work / f"c-{kind}{suffix}"
         subprocess.run(["cc", "-std=c11", HERE / "p171_select.c", *flags, "-o", c_client], check=True)
         clients.append((c_client, static))
