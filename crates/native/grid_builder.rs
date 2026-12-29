@@ -8,10 +8,15 @@ use crate::{
 };
 use heif_core::{GridTransform, Nclx};
 
+#[path = "grid_builder/layer.rs"]
+mod layer;
+pub use layer::GridLayer;
+
 #[derive(Clone, Copy)]
 enum GridInput {
     Rgb,
     Rgba(bool),
+    Coverage(Format),
     Planar {
         format: Format,
         color: Option<Nclx>,
@@ -67,6 +72,24 @@ impl GridEncoder {
         options: GridEncodeOptions,
     ) -> Result<Self, EncodeError> {
         Self::create(width, height, GridInput::Rgba(premultiplied), options)
+    }
+
+    /// Encode an independent alpha grid for [GridLayer::finish_with_alpha]
+    /// or [GridLayer::finish_iso]. Use [Self::add_tile] with one full-range
+    /// byte (8 bits) or one little-endian word (10 or 12 bits) per pixel.
+    /// `options.alpha` selects compression. Set `options.color` to the base
+    /// mode for the same AV1 signalling as a paired colour and alpha writer.
+    pub fn new_alpha(
+        width: u32,
+        height: u32,
+        bit_depth: u8,
+        options: GridEncodeOptions,
+    ) -> Result<Self, EncodeError> {
+        let format = crate::encode_rgba::alpha_format(&[], 0, bit_depth)?;
+        if matches!(options.alpha, crate::EncodeMode::Lossy(101..)) {
+            return Err(Invalid("grid encoder options"));
+        }
+        Self::create(width, height, GridInput::Coverage(format), options)
     }
 
     /// Start a monochrome or YUV grid with the sampling and bit depth
@@ -247,6 +270,17 @@ impl GridEncoder {
             return Err(Invalid("expected planar grid tile"));
         }
         let (id, visible) = self.slot(x, y)?;
+        if let GridInput::Coverage(format) = self.input {
+            let (w, h) = self.options.tile_size;
+            let size = if pixels.len() == (w * h) as usize * format.bytes_per_sample() {
+                (w, h)
+            } else {
+                visible
+            };
+            let mask = planar::mask(pixels, size, format.bit_depth(), false)?;
+            let packet = planar::encode_mask(mask, size, (0, 0), &mut Vec::new(), self.options)?;
+            return self.store(id, (packet, None));
+        }
         let alpha = self.input.association().is_some();
         let len = |(w, h): (u32, u32)| w as usize * h as usize * if alpha { 4 } else { 3 };
         let tile = self.options.tile_size;

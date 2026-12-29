@@ -18,7 +18,7 @@ pub use pyramid::{Pyramid, PyramidLayer};
 mod tiled;
 pub use tiled::{TiledFields, TiledLayout};
 pub(crate) mod regions;
-pub use derived::{DerivedImage, DerivedNode};
+pub use derived::{DerivedComponents, DerivedImage, DerivedNode};
 pub use diagnostics::{IsoGainMapDiagnostics, VividGainMapDiagnostics, VividLayout};
 pub use embedded::OppoGainMap;
 pub use gain::{AppleGainMap, DerivedAppleGainMap};

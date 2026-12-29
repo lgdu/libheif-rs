@@ -161,12 +161,21 @@ pub(crate) fn check_pixels<'a>(
     let Some((samples, depth, premultiplied)) = alpha else {
         return Ok(None);
     };
-    let format = alpha_format(samples, (image.width * image.height) as usize, depth)?;
-    Ok(Some(Mask {
+    mask(samples, (image.width, image.height), depth, premultiplied).map(Some)
+}
+
+pub(crate) fn mask(
+    samples: &[u8],
+    (w, h): (u32, u32),
+    depth: u8,
+    premultiplied: bool,
+) -> Result<Mask<'_>, EncodeError> {
+    let format = alpha_format(samples, (w * h) as usize, depth)?;
+    Ok(Mask {
         samples,
         format,
         premultiplied,
-    }))
+    })
 }
 
 // Both entry points have checked the buffer, geometry and colour profile.
@@ -197,14 +206,25 @@ pub(crate) fn encode_tile(
     let Some(mask) = mask else {
         return Ok((color, None));
     };
+    // The colour codec has released its borrow. Reuse its scratch space.
+    let alpha = encode_mask(mask, size, origin, buf, options)?;
+    Ok((color, Some(alpha)))
+}
+
+pub(crate) fn encode_mask(
+    mask: Mask<'_>,
+    size: (u32, u32),
+    origin: (u32, u32),
+    buf: &mut Vec<u8>,
+    options: GridEncodeOptions,
+) -> Result<Vec<u8>, EncodeError> {
+    let (w, h) = options.tile_size;
     let opts = AlphaOptions {
         color: options.color,
         alpha: options.alpha,
         threads: Some(options.threads),
         premultiplied: mask.premultiplied,
     };
-    // The colour codec has released its borrow. Reuse the same
-    // scratch space for the independently sampled alpha plane.
     let samples = tile_bytes(
         mask.samples,
         size,
@@ -213,8 +233,7 @@ pub(crate) fn encode_tile(
         options.tile_size,
         buf,
     )?;
-    let alpha = encode_alpha(samples, w, h, mask.format, opts, None)?;
-    Ok((color, Some(alpha)))
+    encode_alpha(samples, w, h, mask.format, opts, None)
 }
 
 fn tile_bytes<'a>(

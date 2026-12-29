@@ -81,6 +81,17 @@ enum Role {
     },
 }
 
+/// Independently addressable images in a primary rendition. Each image
+/// retains its own item IDs, tiling, crop and orientation. The gain image
+/// is the texture itself, before scaling or application to the base.
+#[derive(Debug)]
+pub struct DerivedComponents<T> {
+    pub base: T,
+    pub alpha: Option<T>,
+    pub gain: Option<T>,
+    pub premultiplied: bool,
+}
+
 pub(super) struct Graphs<'a> {
     pub(super) base: DerivedImage<'a>,
     pub(super) alpha: Option<DerivedImage<'a>>,
@@ -169,7 +180,7 @@ impl<'a> ImageIndex<'a> {
         Ok((graphs.base, graphs.alpha, graphs.premultiplied))
     }
 
-    fn primary_graphs(&self, apple: Option<u32>) -> Result<Graphs<'a>> {
+    pub(super) fn primary_graphs(&self, apple: Option<u32>) -> Result<Graphs<'a>> {
         let id = self.primary_id();
         let root = self.item(id).ok_or(Error::Missing("derived image root"))?;
         if !root.is_top_level() {
@@ -222,7 +233,7 @@ impl<'a> ImageIndex<'a> {
         self.graphs_with_gain(id, tmap_bytes).map(|(_, gain)| gain)
     }
 
-    fn graphs_with_gain(
+    pub(super) fn graphs_with_gain(
         &self,
         id: u32,
         tmap_bytes: Option<usize>,
@@ -431,12 +442,18 @@ impl<'a> ImageIndex<'a> {
                 node.orientation = props.orientation;
                 node.crop_index = props.crop_index;
                 let item = &node.item;
-                if item.auxiliary_type.is_some()
-                    && !(matches!(
+                // libavif repeats the alpha auxC property on the coded
+                // leaves of a coverage grid. The leaves must still be
+                // independent (no auxl), and cannot label colour or gain.
+                let repeated_mask_type = matches!(role, Role::Alpha { .. })
+                    && node.inputs.is_empty()
+                    && item.auxiliary_type.is_some_and(super::is_alpha_type);
+                let auxiliary_root = root == id
+                    && matches!(
                         role,
                         Role::Alpha { .. } | Role::AppleGain | Role::Selected { auxiliary: true }
-                    ) && root == id)
-                {
+                    );
+                if item.auxiliary_type.is_some() && !auxiliary_root && !repeated_mask_type {
                     return Err(Error::Unsupported("auxiliary as derived input"));
                 }
                 if u64::from(item.width) * u64::from(item.height) > MAX_DERIVED_PIXELS {

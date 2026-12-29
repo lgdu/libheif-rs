@@ -12,15 +12,17 @@
 
 static void decode(heif_image_handle *h, int gain) {
     heif_image *image = NULL;
-    const int size = gain ? 64 : 128;
+    const int width = heif_image_handle_get_width(h);
+    const int height = heif_image_handle_get_height(h);
+    EXPECT(width > 0 && height > 0);
     CHECK(heif_decode_image(h, &image, gain ? heif_colorspace_monochrome : heif_colorspace_RGB,
                             gain ? heif_chroma_monochrome : heif_chroma_interleaved_RGBA, NULL));
     heif_channel c = gain ? heif_channel_Y : heif_channel_interleaved;
-    EXPECT(heif_image_get_width(image, c) == size && heif_image_get_height(image, c) == size);
-    size_t stride = 0, bytes = (size_t)size * (gain ? 1 : 4);
+    EXPECT(heif_image_get_width(image, c) == width && heif_image_get_height(image, c) == height);
+    size_t stride = 0, bytes = (size_t)width * (gain ? 1 : 4);
     const uint8_t *p = heif_image_get_plane_readonly2(image, c, &stride);
     EXPECT(p && stride >= bytes && heif_image_get_bits_per_pixel_range(image, c) == 8);
-    for (int i = 0; i < size; ++i) EXPECT(fwrite(p + i * stride, 1, bytes, stdout) == bytes);
+    for (int i = 0; i < height; ++i) EXPECT(fwrite(p + i * stride, 1, bytes, stdout) == bytes);
     heif_image_release(image);
 }
 

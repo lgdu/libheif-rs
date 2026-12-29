@@ -154,6 +154,37 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(features[name].phase, "P20")
             self.assertIn(proof, features[name].evidence.split())
 
+    def test_p20_layer_grids_and_native_abis(self):
+        with (ROOT / "docs/p20/layers.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 15)
+        self.assertEqual(len({r["file"] for r in rows}), 15)
+        self.assertEqual(sum(r["source"] == "libavif corpus" for r in rows), 4)
+        for label in ("edge", "rotate", "crop", "inline"):
+            pair = [r for r in rows if r["file"] in (label + ".heic", label + ".avif")]
+            self.assertEqual(len(pair), 2)
+            self.assertEqual({r["map"] for r in pair}, {"ISO"})
+            self.assertEqual(len({(r["base"], r["gain"]) for r in pair}), 1)
+        self.assertEqual({r["file"] for r in rows if r["map"] == "Apple"},
+                         {"apple-edge.heic", "apple-crop.heic", "apple-rotate.heic"})
+        for row in rows:
+            width = 64 if row["map"] == "Apple" else 16
+            for key in ("base", "gain"):
+                self.assertRegex(row[key], r"^[0-9a-f]{%d}$" % width)
+        with (ROOT / "docs/p20/distribution/native.csv").open() as f:
+            builds = list(csv.DictReader(f))
+        self.assertEqual(sorted(r["platform"] for r in builds), ["macos-arm64", "windows-x86_64-gnu"])
+        self.assertEqual(len({r["commit"] for r in builds}), 1)
+        for build in builds:
+            self.assertRegex(build["commit"], r"^[0-9a-f]{40}$")
+            self.assertRegex(build["sha256"], r"^[0-9a-f]{64}$")
+            for k in ("files", "shared_bytes", "static_bytes"):
+                self.assertGreater(int(build[k]), 0)
+        features = {row.name: row for row in self.latest["features"]}
+        for name in ("网格编码", "独立图块"):
+            self.assertIn("docs/p20/layers.csv", features[name].evidence.split())
+        self.assertIn("docs/p20/distribution/native.csv", features["动态插件"].evidence.split())
+
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
             with (ROOT / "docs/p20" / name).open() as f:

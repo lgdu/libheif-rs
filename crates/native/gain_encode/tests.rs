@@ -10,6 +10,9 @@ use heif_core::ImageIndex;
 #[path = "presentation.rs"]
 mod presentation;
 
+#[path = "layers.rs"]
+mod layers;
+
 fn gain(samples: &[u8], width: u32, height: u32, reverse: bool) -> IsoGainInput<'_> {
     IsoGainInput {
         width,

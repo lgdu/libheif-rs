@@ -58,8 +58,8 @@ pub use file_type::{Brand, FileType, MAX_BRANDS, MAX_FTYP_BYTES, ParseError};
 pub use item::regions::{MaskImage, Region, RegionItem, RegionTransform, RegionWriter};
 pub use item::{
     AppleGainMap, ContentLightLevel, DecodedMasteringDisplayColourVolume, DerivedAppleGainMap,
-    DerivedImage, DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex, IsoGainMap,
-    IsoGainMapDiagnostics, IsoGainMapMetadata, IsoRendition, ItemInfo, ItemReference,
+    DerivedComponents, DerivedImage, DerivedNode, Grid, HdrMetadata, HuaweiGainMap, ImageIndex,
+    IsoGainMap, IsoGainMapDiagnostics, IsoGainMapMetadata, IsoRendition, ItemInfo, ItemReference,
     MAX_OVERLAY_LAYERS, MasteringDisplayColourVolume, Nclx, OppoGainMap, Orientation, OverlayImage,
     OverlayLayer, PrimaryImage, PrimaryItem, Pyramid, PyramidLayer, TiledFields, TiledLayout,
     VividGainMapDiagnostics, VividLayout, grid_crop,

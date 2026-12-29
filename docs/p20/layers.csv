@@ -1,0 +1,16 @@
+file,source,map,base_size,gain_size,planes,hash,base,gain
+edge.avif,tile,ISO,132x130,66x65,"RGBA10,RGBA10",fnv64,bd71352614adfe4d,6aea86076cc2a271
+edge.heic,tile,ISO,132x130,66x65,"RGBA10,RGBA10",fnv64,bd71352614adfe4d,6aea86076cc2a271
+crop.avif,tile,ISO,128x126,64x63,"RGBA10,RGBA10",fnv64,f556ef4f7cab0f03,dc234d0aea84cceb
+crop.heic,tile,ISO,128x126,64x63,"RGBA10,RGBA10",fnv64,f556ef4f7cab0f03,dc234d0aea84cceb
+rotate.avif,tile,ISO,130x132,65x66,"RGBA10,RGBA10",fnv64,2e2886966b37401d,aac6276c838deb49
+rotate.heic,tile,ISO,130x132,65x66,"RGBA10,RGBA10",fnv64,2e2886966b37401d,aac6276c838deb49
+inline.avif,tile,ISO,128x128,64x64,"RGBA10,RGBA10",fnv64,1735e7796588a325,ca54da960f4d0525
+inline.heic,tile,ISO,128x128,64x64,"RGBA10,RGBA10",fnv64,1735e7796588a325,ca54da960f4d0525
+color_grid_alpha_grid_gainmap_nogrid.avif,libavif corpus,ISO,512x600,64x80,"RGBA10,RGBA10",fnv64,26725ef7ec5686dd,6e62dec425757d83
+color_grid_gainmap_different_grid.avif,libavif corpus,ISO,512x600,128x160,"RGBA10,RGBA10",fnv64,26725ef7ec5686dd,8e951761e85a79cd
+color_nogrid_alpha_nogrid_gainmap_grid.avif,libavif corpus,ISO,128x200,128x160,"RGBA10,RGBA10",fnv64,75c7ec9acac4fd78,8e951761e85a79cd
+unsupported_gainmap_writer_version_with_extra_bytes.avif,libavif corpus,ISO,100x100,50x50,"RGBA10,RGBA10",fnv64,bac7e18ac0f25e07,0c42209e59b59867
+apple-edge.heic,tile,Apple,132x130,66x65,"RGBA8,Y8",sha256,619bc0d6eb1ba67f6c0101d8e331a525c1a03bcf464a783da4a8ca2d73945eaf,b7b034000283723e9fbbc96c13b4389549af0082b49270f203e9841da1317390
+apple-crop.heic,tile,Apple,128x126,64x63,"RGBA8,Y8",sha256,b9a942c47b2c80f52adcfc4679681d248e141fce3c53edc506a733930ddb32ae,eebc8e37056986761b0bdd77607439552758c7a24e8977ad92364aff4078c27b
+apple-rotate.heic,tile,Apple,130x132,65x66,"RGBA8,Y8",sha256,33da0ac4aaddba2c5660292a5737376a0731bfb3f8f814e05785028ef4497290,60fd498c219488e8898ed9716aa2de43fd20522e92594a524067717153d9ed53

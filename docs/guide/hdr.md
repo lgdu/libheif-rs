@@ -172,6 +172,63 @@ afterwards. Different worker counts can change the compressed bytes.
 See [HEIC interoperability](../heic-gain-encode.zh-CN.md) and the
 [decoder linkage and tile tests](../heic-gain-fast.zh-CN.md).
 
+## Read or supply one layer at a time
+
+Use `DerivedDecoder::components` for independently coded, Grid or identity
+base images, alpha masks and ISO or Apple gain textures. The index resolves
+the graphs together and checks their combined work budget. Pixels are
+decoded on demand. Each layer has its own tile coordinates. With transforms
+enabled, check `visible_rect` because a crop may hide an entire tile.
+
+```rust
+use heif_avif::{DecodeError, DerivedDecoder, PlanarImage};
+
+fn gain_tile(file: &[u8], x: u32, y: u32) -> Result<Option<PlanarImage>, DecodeError> {
+    let layers = DerivedDecoder::components(file, true)?;
+    let Some(gain) = layers.gain else { return Ok(None) };
+    if gain.tiling().visible_rect(x, y).is_none() {
+        return Ok(None);
+    }
+    gain.decode_visible_tile_planar(x, y).map(Some)
+}
+```
+
+For HEIC, use the same calls from `heif_heic`. Pass `false` to inspect
+stored coordinates before orientation and aperture changes. Use
+`tile_id` and `decode_item_planar` on the same component to inspect
+an input without its parent transforms. A coded root has no child ID.
+Gain samples have their original scale. Use the HDR renderer to apply
+them. The independent reader requires disjoint graphs and a single
+coverage root. For masks attached directly to individual colour tiles
+use `GridDecoder::decode_tile_planar_with_alpha`.
+
+With `encode` enabled, create one `GridEncoder` per canvas. Feed visible
+rectangles in any order. `new_alpha` accepts packed 8-bit bytes or
+little-endian 10/12-bit words through `add_tile`. Set its `color` option
+to match the base and `alpha` to the mask compression mode. Use
+`new_planar` with `Format::I400` for a scalar gain or `new` for RGB8.
+Different layers may use different tile sizes. Reuse the compressed
+tiles for additional output files or different display transforms.
+
+```rust
+use heif_avif::{EncodeError, GridEncoder, IsoEncodeOptions};
+use heif_core::{IsoGainMapMetadata, IsoPresentation};
+
+fn assemble(base: &GridEncoder, alpha: &GridEncoder, gain: &GridEncoder,
+            metadata: &IsoGainMapMetadata) -> Result<Vec<u8>, EncodeError> {
+    base.layer(&[]).finish_iso(
+        gain.layer(&[]), Some((alpha.layer(&[]), false)), metadata,
+        IsoEncodeOptions::default().alternate, IsoPresentation::default(),
+    )
+}
+```
+
+The flag describes the stored colour. Set it to `true` only for already
+premultiplied samples. A base created with `new_rgba` or
+`new_planar_with_alpha` already has coverage, so pass `None` for the
+separate mask. `finish_with_alpha` writes an SDR pair without a gain
+texture. `finish_apple` is available for HEIC with a half-size Y8 map.
+
 ## ISO display targets and static HDR metadata
 
 For a linear BT.2020 image on a display with twice the SDR white level, use

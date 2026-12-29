@@ -5,7 +5,7 @@ use super::{
     DecodeError::Container, GridTiling, Invalid, Result, Target, Transform, Unsupported, planar,
 };
 use crate::{Image, PlanarImage, WideFormat, WideImage, check_brand, native::Timing};
-use heif_core::{DerivedImage, DerivedNode, ImageIndex};
+use heif_core::{DerivedComponents, DerivedImage, DerivedNode, ImageIndex};
 use heif_pixels::Output;
 use std::collections::BTreeMap;
 
@@ -25,10 +25,41 @@ pub struct DerivedDecoder<'a> {
     graph: DerivedImage<'a>,
     layouts: BTreeMap<u32, Layout>,
     process: bool,
+    coverage: bool,
     backend: crate::DecoderBackend,
 }
 
 impl<'a> DerivedDecoder<'a> {
+    /// Open primary, alpha and gain images as independent random-access
+    /// decoders. No coded picture is decoded until requested. Each component
+    /// has its own item IDs and tile lattice. A coded image is a single leaf.
+    /// Use the component's own tiling even if alpha matches the display size.
+    ///
+    /// Supports disjoint coded, Grid and identity graphs with one independent
+    /// mask and at most one ISO or Apple gain texture. Raw gain samples are
+    /// returned without scaling, tone mapping or alpha association changes.
+    pub fn components(
+        data: &'a [u8],
+        process_transformations: bool,
+    ) -> Result<DerivedComponents<Self>> {
+        check_brand(data)?;
+        let index = ImageIndex::parse(data).map_err(Container)?;
+        let parts = index.derived_components().map_err(Container)?;
+        let open = |graph| Self::from_graph(graph, process_transformations);
+        // The index checks equality in display coordinates. In stored
+        // coordinates a rotated mask can have different dimensions.
+        let mut alpha = parts.alpha.map(open).transpose()?;
+        if let Some(mask) = &mut alpha {
+            mask.coverage = true;
+        }
+        Ok(DerivedComponents {
+            base: open(parts.base)?,
+            alpha,
+            gain: parts.gain.map(open).transpose()?,
+            premultiplied: parts.premultiplied,
+        })
+    }
+
     /// Parse a primary derived image. Disabling transformations omits them
     /// at every level. In that mode stored tile sizes must still cover each grid.
     pub fn new(data: &'a [u8], process_transformations: bool) -> Result<Self> {
@@ -126,6 +157,7 @@ impl<'a> DerivedDecoder<'a> {
             graph,
             layouts,
             process,
+            coverage: false,
             backend: crate::backend::DEFAULT,
         })
     }
@@ -218,6 +250,9 @@ impl<'a> DerivedDecoder<'a> {
             )?,
             _ => planar::coded(n, self.process, threads, timing, self.backend)?,
         };
+        if self.coverage && image.format.plane_count() != 1 {
+            return Err(Invalid("derived alpha is not monochrome"));
+        }
         if item.pixel_depths.is_some_and(|d| {
             d.len() != image.format.plane_count()
                 || d.iter().any(|&depth| depth != image.format.bit_depth())

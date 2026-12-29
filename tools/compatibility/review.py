@@ -830,7 +830,11 @@ def p20(tables):
                "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
                "docs/p13-packaging.zh-CN.md docs/p20/offline.csv benchmarks/c-api/p204_sdk.sh "
                "benchmarks/c-api/p204_snapshot.py docs/p20/distribution/offline.csv "
-               "docs/p20/distribution/default-sdk.csv")
+               "docs/p20/distribution/default-sdk.csv docs/p20/distribution/native.csv")
+    layers = ("crates/heif-core/src/item/iso.rs crates/heif-core/src/item/derived.rs "
+              "crates/native/grid/derived.rs crates/native/grid_builder/layer.rs "
+              "crates/native/grid_builder.rs crates/native/grid_encode/planar.rs "
+              "crates/native/gain_encode/layers.rs benchmarks/c-api/p20_layers.py docs/p20/layers.csv")
     web = ("crates/heif-webcodecs/webcodecs.mjs crates/heif-webcodecs/webcodecs.test.mjs "
            "crates/heif-webcodecs/src/software/movie.rs crates/heif-webcodecs/src/software/edits.rs "
            "benchmarks/sequence/web_monochrome.py benchmarks/sequence/web_passes.py "
@@ -843,7 +847,8 @@ def p20(tables):
             phase = "P20"
             if table == "config" and row.name == "BUILD_SHARED_LIBS":
                 gap = ("默认同时安装动态库和静态库。BUILD_STATIC_LIBS 可独立关闭。C 和 C++ 客户端分别经 "
-                       "pkg-config 与 CMake 链接。单独构建静态库时关闭工具及动态插件。外部编解码器独立链接。")
+                       "pkg-config 与 CMake 链接。Linux 双架构、macOS ARM64、Windows GNU x86-64 均验证两种库。"
+                       "单独构建静态库时关闭工具及动态插件。外部编解码器独立链接。")
                 evidence = linkage
             elif table == "config" and row.name in ("WITH_LIBSHARPYUV", "WITH_LIBSHARPYUV_INTERNAL"):
                 gap = ("WITH_LIBSHARPYUV 默认开启，使用 sharpyuv-rs。SYSTEM 模式用系统 C 库，"
@@ -907,7 +912,8 @@ def p20(tables):
                 evidence = ("crates/native/grid/scalar.rs crates/native/hdr/transformed.rs "
                             "crates/heif-heic/tests/huawei.rs crates/native/grid/mod.rs")
             elif table == "features" and row.name == "动态插件":
-                gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，显式与自动发现各验 16 轮、"
+                gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，另验证 macOS ARM64 和 Windows GNU x86-64。"
+                        "显式与自动发现各验 16 轮、"
                         "8 个工作线程、32 次初始化与清理、64 次会话。")
                 evidence = (linkage + " benchmarks/c-api/p203_plugins.sh docs/p20/distribution/plugins.csv "
                             "docs/p20/distribution/x86_64-discovery.sha256 docs/p20/distribution/aarch64-discovery.sha256")
@@ -923,11 +929,15 @@ def p20(tables):
                             "crates/native/hdr/overlay.rs crates/native/grid/overlay/linear_tests/profiles.rs "
                             "benchmarks/c-api/p202_icc.c benchmarks/c-api/p202_icc.py docs/p20/p202-icc.csv")
             elif table == "features" and row.name == "网格编码":
-                gap += " P20 原生 AVIF 品牌、同位深透明尾块 36 组，严格 libavif 及两端 C 客户端 180 次逐码值吻合。"
-                evidence = "benchmarks/c-api/p202_grid.py benchmarks/c-api/p192_avif.c docs/p20/p202-grid.csv"
+                gap += (" P20 原生 AVIF 品牌、同位深透明尾块 36 组，严格 libavif 及两端 C 客户端 180 次逐码值吻合。"
+                        "GridLayer 复用像素块压缩包，允许分开提交底图、8/10/12 位 Alpha 与 ISO 或 Apple 增益图。"
+                        "6 份 10 位 Alpha ISO 文件和整图输入逐字节相同。")
+                evidence = "benchmarks/c-api/p202_grid.py benchmarks/c-api/p192_avif.c docs/p20/p202-grid.csv " + layers
             elif table == "features" and row.name == "独立图块":
-                gap += " P20 decode_visible_tile_interpolated 按采样方向读取相邻色度，验证跨块插值、方向及透明度。"
-                evidence = "crates/native/grid/access/neighbors.rs crates/native/grid/access/tests/neighbors.rs"
+                gap += (" P20 decode_visible_tile_interpolated 按采样方向读取相邻色度，验证跨块插值、方向及透明度。"
+                        "DerivedDecoder::components 按层读取独立图块。15 份文件对照原版，包含 libavif 的 4 份。"
+                        "颜色块直接关联掩码时使用 GridDecoder。")
+                evidence = "crates/native/grid/access/neighbors.rs crates/native/grid/access/tests/neighbors.rs " + layers
             elif table == "features" and row.name == "WebCodecs":
                 gap += (" P20 分开验证配置和解码，单色静图 72 次显式回退与原版一致。"
                         "软件动画按块接收后完整索引，支持有限轮、非完整末轮和无限循环上限。"

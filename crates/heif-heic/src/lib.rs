@@ -77,7 +77,7 @@ pub use encode_rgba::{
     encode_with_orientation, encode_with_transforms,
 };
 #[cfg(feature = "encode")]
-pub use grid_builder::GridEncoder;
+pub use grid_builder::{GridEncoder, GridLayer};
 #[cfg(feature = "encode")]
 pub use heif_core::{CttsVersion, GridTransform};
 #[cfg(feature = "encode")]

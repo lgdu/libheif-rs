@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ISO 21496-1 gain-map metadata in a HEIF tone-mapped image item.
 use super::{
-    DerivedImage, Error, Grid, ImageIndex, MAX_ITEM_BYTES, Orientation, PrimaryImage, PrimaryItem,
-    Reader, Result, grid::GridProperties, item_data, required, visit_associations,
+    DerivedComponents, DerivedImage, Error, Grid, ImageIndex, MAX_ITEM_BYTES, Orientation,
+    PrimaryImage, PrimaryItem, Reader, Result, grid::GridProperties, item_data, required,
+    visit_associations,
 };
 
 // One version byte, two version words, flags, two headrooms and at
@@ -433,6 +434,43 @@ impl<'a> ImageIndex<'a> {
                     image: PrimaryImage::Coded(item),
                 })
             }
+        })
+    }
+
+    /// Resolve the primary and its independent alpha and ISO or Apple gain
+    /// texture under one expanded work budget. Coded, Grid and identity roots
+    /// are supported. The graphs must be disjoint. An ambiguous gain source,
+    /// an unrelated auxiliary or a per-tile alpha association is an error.
+    /// This resolves the stored image inputs without decoding pixels. Use
+    /// the typed gain-map methods to read the corresponding calibration.
+    pub fn derived_components(&self) -> Result<DerivedComponents<DerivedImage<'a>>> {
+        let apple = self.apple_gain_id()?;
+        let iso = self.iso_map(|id, _, bytes| {
+            if apple.is_some() {
+                return Err(Error::Unsupported("multiple gain map profiles"));
+            }
+            let (graphs, gain) = self.graphs_with_gain(id, Some(bytes))?;
+            Ok(Texture {
+                codec: gain.nodes()[0].item.kind,
+                orientation: gain.root().orientation.clone(),
+                crop_index: gain.root().crop_index,
+                image: (graphs, gain),
+            })
+        })?;
+        let (graphs, gain) = if let Some(map) = iso {
+            let (graphs, gain) = map.image;
+            (graphs, Some(gain))
+        } else if let Some(id) = apple {
+            let (graphs, gain) = self.graphs_with_gain(id, None)?;
+            (graphs, Some(gain))
+        } else {
+            (self.primary_graphs(None)?, None)
+        };
+        Ok(DerivedComponents {
+            base: graphs.base,
+            alpha: graphs.alpha,
+            gain,
+            premultiplied: graphs.premultiplied,
         })
     }
 
