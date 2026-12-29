@@ -106,16 +106,30 @@ impl HdrMetadata {
     }
 }
 
-impl ImageIndex<'_> {
+impl<'a> ImageIndex<'a> {
     /// Read the `clli` and `mdcv` properties associated with one unprotected
     /// image or `tmap` item. This does not resolve pixel data, follow references
     /// or merge metadata from tiles, gain maps or codec bitstreams.
     pub fn hdr_metadata(&self, id: u32) -> Result<HdrMetadata> {
+        Ok(self.read_display_properties(id, false)?.hdr)
+    }
+
+    /// Borrow the ICC data and read the static HDR properties of exactly
+    /// one item. This neither inherits metadata nor evaluates an ICC curve.
+    pub fn rendition_properties(&self, id: u32) -> Result<crate::IsoRenditionProperties<'a>> {
+        self.read_display_properties(id, true)
+    }
+
+    fn read_display_properties(
+        &self,
+        id: u32,
+        icc: bool,
+    ) -> Result<crate::IsoRenditionProperties<'a>> {
         let item = self.item(id).ok_or(Error::Missing("image item"))?;
         if item.protected || (!item.is_image && &item.kind != b"tmap") {
             return Err(Error::Unsupported("non-image or protected item"));
         }
-        let mut metadata = HdrMetadata::default();
+        let mut metadata = crate::IsoRenditionProperties::default();
         let mut seen = false;
         visit_associations(required(self.meta, b"iprp")?, |current, associations| {
             if current != id {
@@ -125,8 +139,33 @@ impl ImageIndex<'_> {
                 return Err(Error::Invalid("duplicate primary association"));
             }
             seen = true;
-            associations.for_each(|p, _| metadata.read(p))
+            associations.for_each(|p, _| {
+                if icc
+                    && &p.kind == b"colr"
+                    && (p.payload.starts_with(b"prof") || p.payload.starts_with(b"rICC"))
+                {
+                    let profile = &p.payload[4..];
+                    if profile.is_empty() || metadata.icc_profile.replace(profile).is_some() {
+                        return Err(Error::Invalid("ICC profile"));
+                    }
+                }
+                metadata.hdr.read(p)
+            })
         })?;
         Ok(metadata)
+    }
+
+    /// Return the primary and alternate properties in one typed view.
+    /// The preference is the first rendition in their altr group, if any.
+    /// Use [Self::preferred_iso_rendition] to also check visibility and brands.
+    pub fn iso_presentation(&self) -> Result<Option<crate::IsoPresentation<'a>>> {
+        let Some((tmap, _)) = self.tmap_pair()? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::IsoPresentation {
+            base: self.rendition_properties(self.primary_id())?,
+            alternate: self.rendition_properties(tmap)?,
+            preferred: self.iso_rendition_order()?.map(|order| order[0]),
+        }))
     }
 }

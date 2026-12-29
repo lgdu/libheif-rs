@@ -97,12 +97,12 @@ pub use encoder::{
     encode_controlled, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
     encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_grids,
     encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar, encode_planar_in_place,
-    encode_planar_in_place_with_threads, encode_planar_with_alpha_backends,
-    encode_planar_with_backend, encode_planar_with_threads, encode_tiled_planar,
-    encode_tiled_planar_with_alpha, encode_with_downsampling, encode_with_threads,
-    planar_input_capacity,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
+    encode_planar_with_alpha_backends, encode_planar_with_backend, encode_planar_with_threads,
+    encode_tiled_planar, encode_tiled_planar_with_alpha, encode_with_downsampling,
+    encode_with_threads, planar_input_capacity,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,
@@ -124,6 +124,9 @@ pub use thumbnail::encode_with_thumbnail;
 pub use unc_encode::encode_uncompressed_yuv;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
+#[cfg(all(test, feature = "encode"))]
+#[path = "../../native/icc_fixture.rs"]
+mod icc_fixture;
 #[cfg(feature = "bench")]
 mod stages;
 
@@ -181,7 +184,10 @@ mod native;
 pub use backend::{
     available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,
 };
-pub use heif_core::{DecoderBackend, DecoderInfo};
+pub use heif_core::{
+    ContentLightLevel, DecoderBackend, DecoderInfo, HdrMetadata, IsoPresentation, IsoRendition,
+    IsoRenditionProperties, MasteringDisplayColourVolume,
+};
 mod sequence;
 pub use sequence::{SequenceCursor, SequenceDecoder, SequenceFrame};
 #[path = "../../native/rgba.rs"]

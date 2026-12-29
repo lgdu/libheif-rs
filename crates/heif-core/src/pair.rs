@@ -10,6 +10,7 @@ mod grid;
 #[cfg(test)]
 pub(crate) use grid::overlay::descriptor as write_overlay;
 mod items;
+mod presentation;
 pub use collection::{
     ImageCollection, mux_calibrated_image, mux_image_with_transforms, mux_images, mux_tiled,
     mux_tiled_alpha_with_properties, mux_tiled_with_alpha, mux_tiled_with_properties,
@@ -17,14 +18,16 @@ pub use collection::{
 pub use gain::{
     mux_iso_gain_map, mux_iso_gain_map_grid, mux_iso_gain_map_grid_with_alpha,
     mux_iso_gain_map_grid_with_transforms, mux_iso_gain_map_with_alpha,
+    mux_iso_gain_map_with_presentation,
 };
 pub use grid::{
     DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
-    mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_grid, mux_grid_with_alpha,
-    mux_grid_with_transforms, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
-    mux_overlay_graph_with_icc,
+    mux_derived_with_auxiliaries, mux_derived_with_graphs, mux_derived_with_presentation, mux_grid,
+    mux_grid_with_alpha, mux_grid_with_transforms, mux_overlay, mux_overlay_graph,
+    mux_overlay_graph_with_alpha, mux_overlay_graph_with_icc,
 };
 pub use items::StillEdits;
+pub use presentation::{IsoPresentation, IsoRenditionProperties};
 
 const MAX_BYTES: usize = 256 << 20;
 const HANDLER: &[u8] = b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0";

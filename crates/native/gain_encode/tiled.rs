@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Independent base and gain grids. Each worker gathers just its current tile.
 use super::*;
-use heif_core::{DerivedItem, mux_derived_with_graphs};
+use heif_core::{DerivedItem, mux_derived_with_presentation};
 
 type Size = (u32, u32);
 
@@ -173,8 +173,8 @@ pub(super) fn mux(
     gain: &[Vec<u8>],
     input: IsoGainInput<'_>,
     alpha: Option<(&[Vec<u8>], bool)>,
-    opts: IsoEncodeOptions,
-    grids: IsoGridOptions<'_>,
+    (opts, grids): (IsoEncodeOptions, IsoGridOptions<'_>),
+    presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
     let ids = |n: usize| (2..n as u32 + 2).collect::<Vec<_>>();
     let base_ids = ids(base.len());
@@ -203,12 +203,13 @@ pub(super) fn mux(
             prem,
         )
     });
-    mux_derived_with_graphs(
+    mux_derived_with_presentation(
         &base,
         alpha
             .as_ref()
             .map(|(items, prem)| (items.as_slice(), *prem)),
-        Some((&gain, &input.metadata, opts.alternate)),
+        (&gain, &input.metadata, opts.alternate),
+        presentation,
     )
     .map_err(container_error)
 }

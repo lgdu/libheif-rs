@@ -11,7 +11,7 @@ use super::{
     Size, Source, aligned, check_size, descriptor, dimensions, ispe, write,
 };
 use crate::item::{MAX_DERIVED_DEPTH, MAX_DERIVED_TRANSFORMS, MAX_DERIVED_WORK};
-use crate::{IsoGainMapMetadata, Nclx};
+use crate::{IsoGainMapMetadata, IsoPresentation, Nclx};
 
 /// One entry of a [mux_derived] graph. IDs are one-based indices in the
 /// supplied slice. Both forward references and repeated inputs are allowed.
@@ -387,7 +387,14 @@ pub fn mux_derived_with_auxiliaries(
     let mut refs = References::default();
     builder.emit(1, 2, &mut properties, &mut refs, |item| output.push(item))?;
     let tmap = extra.append(&mut output, &mut properties, &mut refs)?;
-    write(&output, properties, refs, av1, extra.main, tmap)
+    write(
+        &output,
+        properties,
+        refs,
+        av1,
+        extra.main,
+        tmap.map(|id| (id, IsoPresentation::default())),
+    )
 }
 
 /// Assemble a primary, optional independent alpha and optional ISO 21496-1
@@ -405,6 +412,26 @@ pub fn mux_derived_with_graphs(
     items: &[DerivedItem<'_>],
     alpha: Option<(&[DerivedItem<'_>], bool)>,
     gain: Option<(&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx)>,
+) -> Result<Vec<u8>> {
+    mux_graphs(items, alpha, gain, IsoPresentation::default())
+}
+
+/// Write independent base, gain and optional alpha graphs as in
+/// [mux_derived_with_graphs], with display properties on the two renditions.
+pub fn mux_derived_with_presentation(
+    items: &[DerivedItem<'_>],
+    alpha: Option<(&[DerivedItem<'_>], bool)>,
+    gain: (&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx),
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>> {
+    mux_graphs(items, alpha, Some(gain), presentation)
+}
+
+fn mux_graphs(
+    items: &[DerivedItem<'_>],
+    alpha: Option<(&[DerivedItem<'_>], bool)>,
+    gain: Option<(&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx)>,
+    presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>> {
     let role = if gain.is_some() {
         Role::ToneMapInput
@@ -480,5 +507,12 @@ pub fn mux_derived_with_graphs(
         refs.alpha(mask_id, *prem);
     }
     debug_assert_eq!(output.len(), count);
-    write(&output, properties, refs, av1, main, tmap)
+    write(
+        &output,
+        properties,
+        refs,
+        av1,
+        main,
+        tmap.map(|id| (id, presentation)),
+    )
 }

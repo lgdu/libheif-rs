@@ -54,3 +54,6 @@ python3 benchmarks/c-api/p202_grid.py --prefix "$reference" --rust "$lib" --avif
 cmp "$stage/p202-grid.csv" docs/p20/p202-grid.csv
 python3 benchmarks/c-api/p202_icc.py --prefix "$reference" --rust "$lib" --output "$stage/p202-icc.csv"
 cmp "$stage/p202-icc.csv" docs/p20/p202-icc.csv
+python3 benchmarks/c-api/p20_presentation.py --prefix "$reference" --rust "$lib" --avif "$third" \
+  --output "$stage/presentation.csv"
+cmp "$stage/presentation.csv" docs/p20/presentation.csv

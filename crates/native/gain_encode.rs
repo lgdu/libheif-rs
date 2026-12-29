@@ -4,7 +4,7 @@ use super::{EncodeError, EncodeMode, Format, Input, encode_input, storage_dimens
 use crate::HdrImage;
 use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
-use heif_core::{GridTransform, IsoGainMapMetadata, ItemError, Nclx, mux_iso_gain_map_grid};
+use heif_core::{GridTransform, GridView, IsoGainMapMetadata, IsoPresentation, ItemError, Nclx};
 
 #[path = "gain_encode/tiled.rs"]
 mod tiled;
@@ -350,6 +350,36 @@ fn encode_map(
     grids: Option<IsoGridOptions<'_>>,
     tile_workers: u32,
 ) -> Result<Vec<u8>, EncodeError> {
+    encode_iso_gain_map_with_presentation(
+        base,
+        gain,
+        alpha,
+        options,
+        grids,
+        tile_workers,
+        IsoPresentation::default(),
+    )
+}
+
+/// Encode a primary and an ISO 21496-1 alternate with independent ICC,
+/// content light level and mastering display properties. The original NCLX
+/// descriptions are retained. Supply profiles that describe the stored and
+/// rendered colours. They do not change the pixel conversion or gain values.
+///
+/// Pass no grids for one coded gain texture, or use [IsoGridOptions] for
+/// independent tiles, partial edges and display transforms. The base and
+/// its full-resolution alpha retain the same displayed size. A preference
+/// controls the altr group without changing the primary image ID.
+pub fn encode_iso_gain_map_with_presentation(
+    base: IsoBase<'_>,
+    gain: IsoGainInput<'_>,
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    grids: Option<IsoGridOptions<'_>>,
+    tile_workers: u32,
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>, EncodeError> {
+    presentation.validate().map_err(container_error)?;
     let m = gain.metadata;
     m.to_tmap().map_err(container_error)?;
     if !(1..=64).contains(&options.threads)
@@ -486,8 +516,8 @@ fn encode_map(
             &maps,
             gain,
             coverage.as_deref().map(|v| (v, associate.is_some())),
-            options,
-            grids,
+            (options, grids),
+            presentation,
         );
     }
     let input = if m.channels == 1 {
@@ -503,34 +533,19 @@ fn encode_map(
         options.threads,
         None,
     )?;
-    let alternate = options.alternate;
-    if let Some(coverage) = coverage {
-        let coverage = &coverage[0];
-        let prem = associate.is_some();
-        if options.tile_size.is_none() {
-            return heif_core::mux_iso_gain_map_with_alpha(
-                &tiles[0], &packed, coverage, prem, &m, alternate,
-            )
-            .map_err(container_error);
-        }
-        let views = tiles.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        return heif_core::mux_iso_gain_map_grid_with_alpha(
-            &views,
-            (w, h),
-            &packed,
-            coverage,
-            prem,
-            &m,
-            alternate,
-        )
-        .map_err(container_error);
-    }
-    if options.tile_size.is_none() {
-        return heif_core::mux_iso_gain_map(&tiles[0], &packed, &m, alternate)
-            .map_err(container_error);
-    }
     let views = tiles.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    mux_iso_gain_map_grid(&views, (w, h), &packed, &m, alternate).map_err(container_error)
+    heif_core::mux_iso_gain_map_with_presentation(
+        &views,
+        options.tile_size.map(|_| GridView::new((w, h))),
+        &packed,
+        coverage
+            .as_ref()
+            .map(|items| (items[0].as_slice(), associate.is_some())),
+        &m,
+        options.alternate,
+        presentation,
+    )
+    .map_err(container_error)
 }
 
 /// A generated map ready for compression and use with its sRGB base.

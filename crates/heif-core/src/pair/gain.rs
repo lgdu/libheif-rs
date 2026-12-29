@@ -9,7 +9,7 @@ use super::{
         GridView, Item, References, Size, Tiles, Transforms, check_size, descriptor, ispe, write,
     },
 };
-use crate::{IsoGainMapMetadata, Nclx, item::MAX_ITEMS};
+use crate::{IsoGainMapMetadata, IsoPresentation, Nclx, item::MAX_ITEMS};
 
 // Continued-fraction convergents recover common ratios such as 1/3,
 // 1/64 and 1/1000000. Never silently turn a small positive gamma into 0.
@@ -221,6 +221,33 @@ fn mux(
     metadata: &IsoGainMapMetadata,
     alternate: Nclx,
 ) -> Result<Vec<u8>> {
+    mux_iso_gain_map_with_presentation(
+        base_tiles,
+        grid,
+        gain,
+        alpha,
+        metadata,
+        alternate,
+        IsoPresentation::default(),
+    )
+}
+
+/// Write the base and alternate display properties in the same operation
+/// as the tone map. With no grid supply exactly one base file. A grid uses
+/// the same tile, transform and coverage rules as
+/// [mux_iso_gain_map_grid_with_transforms].
+pub fn mux_iso_gain_map_with_presentation(
+    base_tiles: &[&[u8]],
+    grid: Option<GridView<'_>>,
+    gain: &[u8],
+    alpha: Option<(&[u8], bool)>,
+    metadata: &IsoGainMapMetadata,
+    alternate: Nclx,
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>> {
+    if grid.is_none() && base_tiles.len() != 1 {
+        return Err(Invalid("expected one base image"));
+    }
     if base_tiles.is_empty() || base_tiles.len() > MAX_ITEMS - 3 {
         return Err(Limit);
     }
@@ -275,7 +302,14 @@ fn mux(
     }
     let tmap = extra.append(&mut items, &mut properties, &mut refs)?;
     debug_assert_eq!(items.len(), count);
-    write(&items, properties, refs, av1, extra.main, tmap)
+    write(
+        &items,
+        properties,
+        refs,
+        av1,
+        extra.main,
+        tmap.map(|id| (id, presentation)),
+    )
 }
 
 // Plain grids and nested derived images share the same auxiliary layout.

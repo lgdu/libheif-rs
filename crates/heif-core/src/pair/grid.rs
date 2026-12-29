@@ -6,11 +6,13 @@ use super::{
     dimensions,
 };
 use crate::item::{MAX_DERIVED_PIXELS, MAX_ITEMS};
+use crate::{IsoPresentation, IsoRendition};
 mod derived;
 pub(super) mod overlay;
 mod transform;
 pub use derived::{
     DerivedItem, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs,
+    mux_derived_with_presentation,
 };
 pub use overlay::{
     OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
@@ -340,10 +342,11 @@ pub(super) struct Item<'a> {
 }
 
 impl Item<'_> {
-    fn associations(&self) -> impl Iterator<Item = u8> {
+    fn associations(&self, display: [u8; 3]) -> impl Iterator<Item = u8> {
         self.props
             .into_iter()
             .chain([self.icc])
+            .chain(display)
             .chain(self.transforms)
             .filter(|&v| v != 0)
     }
@@ -355,7 +358,7 @@ pub(super) fn write(
     refs: References,
     av1: bool,
     main: bool,
-    tmap: Option<u16>,
+    tmap: Option<(u16, IsoPresentation<'_>)>,
 ) -> Result<Vec<u8>> {
     let ftyp: &[u8] = if av1 {
         b"avif\0\0\0\0mif1aviftmap"
@@ -374,9 +377,22 @@ fn write_with_ftyp(
     refs: References,
     av1: bool,
     ftyp: &[u8],
-    tmap: Option<u16>,
+    tmap: Option<(u16, IsoPresentation<'_>)>,
 ) -> Result<Vec<u8>> {
     let count = items.len() as u16;
+    let (tone_id, presentation) = tmap.unwrap_or_default();
+    let order = presentation
+        .preferred
+        .or_else(|| (av1 && tmap.is_some()).then_some(IsoRendition::Alternate));
+    let [base, alternate] = presentation.encode()?;
+    let mut properties = properties;
+    let base = base.attach(&mut properties)?;
+    let alternate = alternate.attach(&mut properties)?;
+    let display = |id| match id {
+        1 => base,
+        _ if id == tone_id => alternate,
+        _ => [0; 3],
+    };
     let properties = properties.ordered();
     let mut out = Vec::new();
     let mut total = 0usize;
@@ -399,11 +415,11 @@ fn write_with_ftyp(
         sum.checked_add(8 + p.payload.len()).ok_or(Limit)
     })?;
     let ipma = 16
-        + items
-            .iter()
-            .map(|i| 3 + i.associations().count())
+        + (1u16..)
+            .zip(items)
+            .map(|(id, i)| 3 + i.associations(display(id)).count())
             .sum::<usize>();
-    let grpl = 36 * usize::from(av1 && tmap.is_some());
+    let grpl = 36 * usize::from(order.is_some());
     let meta = 12 + 8 + HANDLER.len() + 14 + iloc + iinf + iref + 8 + ipco + ipma + grpl;
     let length = (8 + ftyp.len() + meta + 8)
         .checked_add(total)
@@ -432,7 +448,7 @@ fn write_with_ftyp(
             out.extend(count.to_be_bytes());
             for (id, item) in (1u16..).zip(items) {
                 atom(out, b"infe", |out| {
-                    let hidden = id != 1 && !(av1 && item.kind == b"tmap");
+                    let hidden = id != 1 && !(order.is_some() && id == tone_id);
                     out.extend([2, 0, 0, u8::from(hidden)]);
                     out.extend(id.to_be_bytes());
                     out.extend([0, 0]);
@@ -456,17 +472,20 @@ fn write_with_ftyp(
                 out.extend(u32::from(count).to_be_bytes());
                 for (id, item) in (1u16..).zip(items) {
                     out.extend(id.to_be_bytes());
-                    out.push(item.associations().count() as u8);
-                    out.extend(item.associations());
+                    out.push(item.associations(display(id)).count() as u8);
+                    out.extend(item.associations(display(id)));
                 }
             });
         });
-        if let Some(id) = tmap.filter(|_| av1) {
-            // AVIF readers can select the tone-mapped rendition first
-            // and fall back to the independent primary.
+        if let Some(choice) = order {
+            let id = u32::from(tone_id);
+            let [first, second] = match choice {
+                IsoRendition::Base => [1, id],
+                IsoRendition::Alternate => [id, 1],
+            };
             atom(out, b"grpl", |out| {
                 atom(out, b"altr", |out| {
-                    for v in [0, u32::from(count) + 1, 2, u32::from(id), 1] {
+                    for v in [0, u32::from(count) + 1, 2, first, second] {
                         out.extend(v.to_be_bytes());
                     }
                 });

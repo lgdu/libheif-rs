@@ -28,7 +28,7 @@ pub use hdr::{
     MasteringDisplayColourVolume,
 };
 pub use index::{HuaweiGainMap, ImageIndex, ItemInfo, ItemReference};
-pub use iso::{IsoGainMap, IsoGainMapMetadata};
+pub use iso::{IsoGainMap, IsoGainMapMetadata, IsoRendition};
 pub use overlay::{MAX_OVERLAY_LAYERS, OverlayImage, OverlayLayer};
 
 pub(crate) const MAX_ITEMS: usize = 1000;

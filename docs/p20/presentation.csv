@@ -1,0 +1,17 @@
+file,primary_id,tone_id,preferred,icc,clli_mdcv,strict_libavif,base_rgba10_fnv64,gain_rgba10_fnv64
+flat-base.avif,1,3,base,base,alternate,base,c3ad9e3f354aa6dd,fd57023360b9d1c3
+flat-alternate.avif,1,3,alternate,base,alternate,base+gain,c3ad9e3f354aa6dd,fd57023360b9d1c3
+grid-base.avif,1,7,base,base,alternate,base,c3ad9e3f354aa6dd,fd57023360b9d1c3
+grid-alternate.avif,1,7,alternate,base,alternate,base+gain,c3ad9e3f354aa6dd,fd57023360b9d1c3
+covered-base.avif,1,11,base,base,alternate,base,d4921f6c2f19ec9d,fd57023360b9d1c3
+covered-alternate.avif,1,11,alternate,base,alternate,base+gain,d4921f6c2f19ec9d,fd57023360b9d1c3
+pq.avif,1,11,alternate,alternate,base,base+gain,ecfd6f4f7f0a9dc3,f47fb7afa5ecf753
+hlg.avif,1,11,alternate,alternate,base,base+gain,fe1ad38c1b47a501,f47fb7afa5ecf753
+flat-base.heic,1,4,base,base,alternate,,c3ad9e3f354aa6dd,fd57023360b9d1c3
+flat-alternate.heic,1,4,alternate,base,alternate,,c3ad9e3f354aa6dd,fd57023360b9d1c3
+grid-base.heic,1,7,base,base,alternate,,c3ad9e3f354aa6dd,fd57023360b9d1c3
+grid-alternate.heic,1,7,alternate,base,alternate,,c3ad9e3f354aa6dd,fd57023360b9d1c3
+covered-base.heic,1,11,base,base,alternate,,d4921f6c2f19ec9d,fd57023360b9d1c3
+covered-alternate.heic,1,11,alternate,base,alternate,,d4921f6c2f19ec9d,fd57023360b9d1c3
+pq.heic,1,11,alternate,alternate,base,,ecfd6f4f7f0a9dc3,f47fb7afa5ecf753
+hlg.heic,1,11,alternate,alternate,base,,fe1ad38c1b47a501,f47fb7afa5ecf753

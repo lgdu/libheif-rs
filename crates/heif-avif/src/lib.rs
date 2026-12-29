@@ -88,6 +88,9 @@ mod thumbnail;
 pub use thumbnail::encode_with_thumbnail;
 #[path = "../../native/grid/mod.rs"]
 mod grid;
+#[cfg(all(test, feature = "encode"))]
+#[path = "../../native/icc_fixture.rs"]
+mod icc_fixture;
 pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_format};
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
@@ -106,7 +109,10 @@ mod native;
 pub use backend::{
     available_decoders, decode_planar_with_backend, decode_with_backend, decoder_info,
 };
-pub use heif_core::{DecoderBackend, DecoderInfo};
+pub use heif_core::{
+    ContentLightLevel, DecoderBackend, DecoderInfo, HdrMetadata, IsoPresentation, IsoRendition,
+    IsoRenditionProperties, MasteringDisplayColourVolume,
+};
 pub use native::dav1d_api_version;
 pub use native::sequence::{SequenceCursor, SequenceDecoder, SequenceFrame, SequenceOptions};
 #[cfg(feature = "encode")]
@@ -131,11 +137,11 @@ pub use encoder::{
     encode_grid, encode_grid_planar, encode_grid_planar_with_alpha, encode_grid_rgba,
     encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_grids,
     encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_tile_workers,
-    encode_lossless, encode_lossless_with_threads, encode_planar,
-    encode_planar_with_alpha_backends, encode_planar_with_backend, encode_planar_with_threads,
-    encode_tiled_planar, encode_tiled_planar_with_alpha, encode_with_downsampling,
-    encode_with_threads,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
+    encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
+    encode_planar, encode_planar_with_alpha_backends, encode_planar_with_backend,
+    encode_planar_with_threads, encode_tiled_planar, encode_tiled_planar_with_alpha,
+    encode_with_downsampling, encode_with_threads,
 };
 pub use heif_core::{
     AnnotationWriter, AuxiliaryOptions, AuxiliaryStream, CameraExtrinsics, CameraIntrinsics,

@@ -12,6 +12,84 @@ pub(super) const MAX_TMAP_BYTES: usize = 6 + (2 + 3 * 5) * 8;
 // Cap even fragmented payloads before allocating storage for the extents.
 const MAX_EXTENSIBLE_TMAP_BYTES: usize = 64 * 1024;
 
+/// A display rendition of the primary image. The gain texture itself is
+/// data for rendering and is never a display choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsoRendition {
+    Base,
+    Alternate,
+}
+
+impl ImageIndex<'_> {
+    /// Read the relative order of the primary and its ISO tone map in an
+    /// `altr` entity group. Other members (including tracks) are ignored.
+    /// None means no explicit preference. This does not decode either image.
+    pub fn iso_rendition_order(&self) -> Result<Option<[IsoRendition; 2]>> {
+        use IsoRendition::{Alternate, Base};
+        let Some((tmap, _)) = self.tmap_pair()? else {
+            return Ok(None);
+        };
+        let Some(groups) = super::unique(self.meta, b"grpl")? else {
+            return Ok(None);
+        };
+        let mut order = None;
+        let mut remaining = super::MAX_ITEMS;
+        for group in super::children(groups) {
+            let group = group?;
+            if &group.kind != b"altr" {
+                continue;
+            }
+            let mut r = Reader(group.payload);
+            r.full(0, 0)?;
+            let _group_id = r.uint(4)?;
+            let count = r.uint(4)?;
+            remaining = remaining.checked_sub(count).ok_or(Error::Limit)?;
+            let (mut base_at, mut alt_at) = (None, None);
+            for pos in 0..count {
+                let id = r.uint(4)? as u32;
+                if (id == self.primary_id() && base_at.replace(pos).is_some())
+                    || (id == tmap && alt_at.replace(pos).is_some())
+                {
+                    return Err(Error::Invalid("duplicate ISO alternative"));
+                }
+            }
+            r.end()?;
+            if let (Some(base), Some(alt)) = (base_at, alt_at) {
+                let current = if alt < base {
+                    [Alternate, Base]
+                } else {
+                    [Base, Alternate]
+                };
+                if order.is_some_and(|old| old != current) {
+                    return Err(Error::Invalid("conflicting ISO alternatives"));
+                }
+                order = Some(current);
+            }
+        }
+        Ok(order)
+    }
+
+    /// Select the signalled rendition for a reader capable of tone mapping.
+    /// A hidden tone map, missing `tmap` brand or missing `altr` pair selects
+    /// the base. This metadata query does not imply a supported gain codec or
+    /// validate the pixel payload. Explicit gain readers remain independent.
+    pub fn preferred_iso_rendition(&self) -> Result<IsoRendition> {
+        let ty = crate::FileType::parse(self.file).map_err(|_| Error::Invalid("file type"))?;
+        if ty.major_brand != *b"tmap" && !ty.compatible_brands().any(|b| b == *b"tmap") {
+            return Ok(IsoRendition::Base);
+        }
+        let Some((tmap, _)) = self.tmap_pair()? else {
+            return Ok(IsoRendition::Base);
+        };
+        if self.item(tmap).is_none_or(|i| i.hidden) {
+            return Ok(IsoRendition::Base);
+        }
+        Ok(self
+            .iso_rendition_order()?
+            .map_or(IsoRendition::Base, |pair| pair[0]))
+    }
+}
+
 /// ISO 21496-1 metadata. Headroom and gain limits are log2 values.
 /// For a single parameter set each array repeats the same value for R, G and B.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -7,6 +7,9 @@ use crate::{
 };
 use heif_core::ImageIndex;
 
+#[path = "presentation.rs"]
+mod presentation;
+
 fn gain(samples: &[u8], width: u32, height: u32, reverse: bool) -> IsoGainInput<'_> {
     IsoGainInput {
         width,
