@@ -63,6 +63,9 @@ fn save(label: &str, data: &[u8]) {
     }
 }
 
+#[path = "display_card.rs"]
+mod display_card;
+
 fn check_selected(file: &[u8], choice: heif_core::IsoRendition) {
     for threads in [1, 4] {
         let options = IsoHdrOptions {

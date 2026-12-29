@@ -1,0 +1,7 @@
+file,preferred,strict_libavif,base,gain,base_vs_libheif,gain_vs_libheif
+card-base.avif,base,base,768x512,384x256,equal,equal
+card-active.avif,alternate,base+gain,768x512,384x256,equal,equal
+card-zero.avif,alternate,base+gain,768x512,384x256,equal,equal
+card-base.heic,base,,768x512,384x256,equal,equal
+card-active.heic,alternate,,768x512,384x256,equal,equal
+card-zero.heic,alternate,,768x512,384x256,equal,equal

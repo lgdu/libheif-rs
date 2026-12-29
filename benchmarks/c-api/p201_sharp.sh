@@ -55,8 +55,9 @@ cmp "$stage/p202-grid.csv" docs/p20/p202-grid.csv
 python3 benchmarks/c-api/p202_icc.py --prefix "$reference" --rust "$lib" --output "$stage/p202-icc.csv"
 cmp "$stage/p202-icc.csv" docs/p20/p202-icc.csv
 python3 benchmarks/c-api/p20_presentation.py --prefix "$reference" --rust "$lib" --avif "$third" \
-  --output "$stage/presentation.csv"
+  --output "$stage/presentation.csv" --cards "$stage/display-cards.csv"
 cmp "$stage/presentation.csv" docs/p20/presentation.csv
+cmp "$stage/display-cards.csv" docs/p20/display-cards.csv
 python3 benchmarks/c-api/p20_apple.py --prefix "$reference" --rust "$lib" --output "$stage/apple.csv"
 cmp "$stage/apple.csv" docs/p20/apple.csv
 python3 benchmarks/c-api/p20_pq.py --prefix "$reference" --rust "$lib" --avif "$third" \
