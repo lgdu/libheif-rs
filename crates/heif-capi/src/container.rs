@@ -9,7 +9,7 @@ use crate::{
     profiles::{Ambient, ContentLight, Display, Mastering},
 };
 use heif_core::{Brand, FileType};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock, atomic::AtomicU64};
 
 const MAX_BRANDS: usize = 1000;
 
@@ -23,17 +23,19 @@ struct Changes {
 }
 
 #[derive(Default)]
-pub(super) struct Settings(
-    Mutex<Changes>,
-    pub(crate) Mutex<crate::sequence::Movie>,
-    pub(crate) Mutex<crate::annotations::Notes>,
+pub(super) struct Settings {
+    changes: Mutex<Changes>,
+    // A plain still reader has no movie tables or pending annotation edits.
+    // Keep these out of both the allocation and drop path in that case.
+    pub(crate) tracks: OnceLock<Box<Mutex<crate::sequence::Movie>>>,
+    pub(crate) edits: OnceLock<Box<Mutex<crate::annotations::Notes>>>,
     // Decoded metadata bytes are cumulative work, independent of the
     // live memory held by images or C buffers. A re-read gets new Settings.
-    pub(crate) std::sync::atomic::AtomicU64,
-);
+    pub(crate) metadata_work: AtomicU64,
+}
 impl Settings {
     fn lock(&self) -> MutexGuard<'_, Changes> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.changes.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn brand(&self, value: u32, major: bool) {

@@ -70,9 +70,25 @@ link=(-C "link-arg=$work/x265-runtime.o" -C "link-arg=-Wl,--wrap=$encoder")
 if [[ $(getconf GNU_LIBC_VERSION) =~ ^glibc\ 2\.([0-9]+)$ ]] && (( BASH_REMATCH[1] >= 36 )); then
     link+=(-C link-arg=-Wl,-z,pack-relative-relocs)
 fi
+# Keep the still reader on adjacent executable pages in the shared SDK.
+# rustup ships the same LLD with both supported host toolchains. Use the
+# normal system linker and layout for distributions that omit it.
+layout=default
+lld="$(rustc --print target-libdir)/../bin/gcc-ld"
+if [[ -x "$lld/ld.lld" ]]; then
+    layout=still
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Csymbol-mangling-version=v0"
+    # One codegen unit for the C adapter reduces duplicated glue code. The
+    # pixel kernels and codec dependencies retain their normal profiles.
+    link+=(-C codegen-units=1 -C "link-arg=-B$lld" -C link-arg=-fuse-ld=lld
+           -C "link-arg=-T$PWD/tools/release/still.ld")
+fi
 cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
     "${link[@]}" \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
+if [[ $layout == still ]]; then
+    readelf -SW "$work/build/release/libheif.so" | grep -F '.text.heif_still ' >/dev/null
+fi
 # Preserve the sources and license texts of statically linked Rust dependencies.
 # The release build has already fetched everything in this workspace lockfile.
 if [[ -n "${HEIF_SDK_VENDOR:-}" ]]; then
@@ -106,6 +122,7 @@ fi
 {
     echo "libheif-rs $version Linux $arch GNU"
     echo "libheif 1.23.7 headers and C ABI"
+    echo "Shared library page layout: $layout"
     echo "HEIC: libde265-rs v0.1.2 (libde265.so.0, ABI 1.1.3)"
     echo "HEVC encoding: libx265.so.${encoder#x265_api_get_} (on demand in libheif.so.1)"
     grep -F 'git+https://github.com/lgdu/sharpyuv-rs.git' Cargo.lock

@@ -16,6 +16,9 @@ it before starting the process if you need HEVC encoding. The static archive
 links x265 directly. See NEEDED for startup dependencies and BUILD.txt for
 the exact x265 SONAME. The Ubuntu builds use packed relative relocations
 and require a glibc loader with RELR support (2.36 or later).
+With the rustup toolchain, LLD groups common still-image functions on adjacent
+pages in the shared library to reduce first-use page faults. BUILD.txt records
+this as `still`. The static archive leaves placement to the application linker.
 For the example, install a C compiler, pkg-config and binutils too.
 Run these commands in the extracted SDK directory.
 

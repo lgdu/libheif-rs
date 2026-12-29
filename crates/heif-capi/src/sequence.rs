@@ -91,7 +91,10 @@ impl Entry {
 type Shared = Arc<crate::container::Settings>;
 impl crate::container::Settings {
     pub(crate) fn movie(&self) -> MutexGuard<'_, Movie> {
-        self.1.lock().unwrap_or_else(|e| e.into_inner())
+        self.tracks
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 }
 const PICT: u32 = u32::from_be_bytes(*b"pict");

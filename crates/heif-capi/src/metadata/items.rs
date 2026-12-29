@@ -79,7 +79,9 @@ unsafe extern "C" fn heif_context_get_list_of_item_IDs(
 }
 
 fn item(ctx: &Context, id: u32) -> Option<ItemInfo> {
-    index(ctx).ok()?.item(id).copied()
+    ctx.primary_entry()
+        .filter(|entry| entry.id == id)
+        .or_else(|| index(ctx).ok()?.item(id).copied())
 }
 
 #[unsafe(no_mangle)]

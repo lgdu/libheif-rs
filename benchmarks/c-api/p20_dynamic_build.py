@@ -39,6 +39,16 @@ def build(root, rust):
     # from its static archive. A standard CMake build still links x265.
     shared_flags = []
     dynamic = subprocess.check_output(["readelf", "-dW", rust], text=True)
+    sections = subprocess.check_output(["readelf", "-SW", rust], text=True)
+    layout = ".text.heif_still " in sections
+    if layout:
+        libdir = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
+        lld = Path(libdir).parent / "bin/gcc-ld"
+        require((lld / "ld.lld").is_file(), "missing Rust LLD for the shared SDK")
+        script = BENCH.parent / "tools/release/still.ld"
+        shared_flags.extend([f"-B{lld}", "-fuse-ld=lld", f"-T{script}"])
+    if "BIND_NOW" in dynamic:
+        shared_flags.append("-Wl,-z,now")
     if "libx265.so." not in dynamic:
         wrapper = root / "x265-runtime.o"
         entry = subprocess.check_output(
@@ -81,6 +91,9 @@ def build(root, rust):
             measured = folder / tag / "libheif.so.1"
             if tag == "rust":
                 linked = subprocess.check_output(["readelf", "-dW", measured], text=True)
+                rebuilt = subprocess.check_output(["readelf", "-SW", measured], text=True)
+                require((".text.heif_still " in rebuilt) == layout, "shared SDK layout changed")
+                require(("BIND_NOW" in linked) == ("BIND_NOW" in dynamic), "binding mode changed")
                 require(("libx265.so." in dynamic) == ("libx265.so." in linked),
                         "HEVC encoder linkage changed")
             require(symbols(measured, "heif_", True) == stable, "diagnostic ABI changed")

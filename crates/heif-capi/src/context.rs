@@ -392,6 +392,10 @@ impl Context {
         self.doc.as_ref().map_or(&[], |d| d.input.bytes())
     }
 
+    pub(super) fn primary_entry(&self) -> Option<heif_core::ItemInfo> {
+        self.doc.as_ref()?.primary.entry
+    }
+
     pub(crate) fn track_reader(&self) -> Option<Arc<Stream>> {
         match &self.doc.as_ref()?.input {
             Input::Stream(s) if s.movie.is_some() => Some(Arc::clone(s)),
@@ -521,7 +525,7 @@ impl Context {
         // Publish the new document only after every fallible read succeeds.
         // Track handles retain the settings and the table budget together.
         let settings = Arc::new(crate::container::Settings::default());
-        {
+        if parsed.is_some() || tables.is_some() {
             let mut movie = settings.movie();
             if let Some(parsed) = parsed.as_ref() {
                 movie.load(parsed)?;

@@ -13,6 +13,9 @@ pub(super) use output::{Output, Plane, planes};
 #[derive(Clone, Debug)]
 pub(super) struct Info {
     pub id: u32,
+    // Copied from the validated input directory. Previews and movie-only
+    // documents have no corresponding entry.
+    pub entry: Option<heif_core::ItemInfo>,
     pub width: u32,
     pub height: u32,
     pub inherited_size: bool,
@@ -49,6 +52,7 @@ impl Info {
     pub(super) fn unfinished_grid(id: u32, (width, height): (u32, u32), primary: bool) -> Self {
         Self {
             id,
+            entry: None,
             width,
             height,
             primary,
@@ -318,6 +322,7 @@ fn resolve(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure> {
     // Like the reference, allow metadata access to individual images.
     // Enforce derivation order at decode, independently of plugin choice.
     info.invalid_derivation = index.validate_miaf_derivations(id).is_err();
+    info.entry = index.item(id).copied();
     Ok(info)
 }
 
@@ -500,6 +505,7 @@ pub(super) fn describe(index: &ImageIndex<'_>, id: u32) -> Result<Info, Failure>
     };
     Ok(Info {
         id,
+        entry: None,
         tiled: &kind == b"tili",
         unci: false,
         composite: false,

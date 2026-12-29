@@ -216,7 +216,7 @@ fn unpack(
     }
     let (codec, _) = method(id).ok_or(COMPRESSION)?;
     let total = budget.snapshot().max_total_memory;
-    let work = &settings.3;
+    let work = &settings.metadata_work;
     let mut limit = budget.input_limit().saturating_sub(data.len());
     if total != 0 {
         let left = total.saturating_sub(work.load(Ordering::Relaxed));

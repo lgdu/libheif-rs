@@ -22,7 +22,7 @@ fn lock<T>(p: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 impl crate::container::Settings {
     pub(crate) fn notes(&self) -> MutexGuard<'_, Notes> {
-        lock(&self.2)
+        lock(self.edits.get_or_init(Default::default))
     }
 }
 
@@ -329,7 +329,10 @@ fn metadata(h: &Handle) -> ItemMetadata {
         .unwrap_or_default()
 }
 fn pending(h: &Handle) -> Option<ItemMetadata> {
-    h.settings().notes().properties.get(&h.info.id).cloned()
+    lock(h.settings().edits.get()?)
+        .properties
+        .get(&h.info.id)
+        .cloned()
 }
 fn read(h: &Handle) -> ItemMetadata {
     pending(h).unwrap_or_else(|| metadata(h))
@@ -436,6 +439,26 @@ unsafe extern "C" fn heif_image_handle_set_gimi_component_content_id(
             component_id(h, idx, value);
         }
     }
+}
+
+#[test]
+fn still_edits_are_lazy_and_shared_after_context_release() {
+    let raw = heif_core::uncompressed::Layout::mono(8)
+        .blank(8, 8)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let c = Context::test_open(raw, 0);
+    let first = c.test_primary();
+    let second = c.test_primary();
+    assert!(read(&first).component_ids.is_empty());
+    assert!(c.settings.tracks.get().is_none());
+    assert!(c.settings.edits.get().is_none());
+    drop(c);
+    component_id(&first, 0, "luma".to_owned());
+    drop(first);
+    assert_eq!(read(&second).component_ids, ["luma"]);
+    assert!(second.settings().tracks.get().is_none());
 }
 
 #[test]

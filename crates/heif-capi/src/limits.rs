@@ -646,27 +646,50 @@ impl Limits {
     // excluding unrelated top-level images. Count repeated tile IDs once.
     fn coded_inputs(&self, data: &[u8], info: &Info) -> Result<u64, Error> {
         let index = ImageIndex::parse_for_libheif(data).map_err(crate::Failure::from)?;
+        let mut idat_size = None;
+        let mut add = |size: &mut u64, method, start, n| {
+            // Zero length extends to the end of the containing resource.
+            let bytes = if n != 0 {
+                n
+            } else {
+                let end = match method {
+                    0 => data.len(),
+                    1 => *idat_size.get_or_insert_with(|| idat_length(data)),
+                    _ => return Err(ItemError::Unsupported("item construction method")),
+                };
+                end.checked_sub(start).ok_or(ItemError::Truncated)?
+            };
+            *size = size.checked_add(bytes as u64).ok_or(ItemError::Limit)?;
+            Ok(())
+        };
+        // A standalone packet needs neither the dependency graph nor a map
+        // of lengths. Still visit every extent and sum all parts of this
+        // packet. Tighter application pixel limits require the full checks.
+        let check_dimensions = !info.tiled
+            && self.max_image_size_pixels != 0
+            && self.max_image_size_pixels < GLOBAL.max_image_size_pixels;
+        if !check_dimensions && info.coded && index.references().next().is_none() {
+            let mut size = 0;
+            index
+                .visit_extents(|id, _, method, start, n, _, _| {
+                    if id == info.id {
+                        add(&mut size, method, start, n)?;
+                    }
+                    Ok(())
+                })
+                .map_err(crate::Failure::from)?;
+            if exceeds(size, self.max_memory_block_size) {
+                return Err(EXCEEDED);
+            }
+            return Ok(size);
+        }
         let selected = crate::reader::selected_inputs(&index, info.id)?;
         let mut lengths = BTreeMap::<u32, u64>::new();
-        let mut idat_size = None;
         index
             .visit_extents(|id, _, method, start, n, _, _| {
-                if !selected.contains(&id) {
-                    return Ok(());
+                if selected.contains(&id) {
+                    add(lengths.entry(id).or_default(), method, start, n)?;
                 }
-                let size = lengths.entry(id).or_default();
-                // Zero length extends to the end of the containing resource.
-                let bytes = if n != 0 {
-                    n
-                } else {
-                    let end = match method {
-                        0 => data.len(),
-                        1 => *idat_size.get_or_insert_with(|| idat_length(data)),
-                        _ => return Err(ItemError::Unsupported("item construction method")),
-                    };
-                    end.checked_sub(start).ok_or(ItemError::Truncated)?
-                };
-                *size = size.checked_add(bytes as u64).ok_or(ItemError::Limit)?;
                 Ok(())
             })
             .map_err(crate::Failure::from)?;
@@ -678,10 +701,7 @@ impl Limits {
             }
             total = total.checked_add(len).ok_or(EXCEEDED)?;
             // Tiled items are checked against the selected packet, not the canvas.
-            if !info.tiled
-                && self.max_image_size_pixels != 0
-                && self.max_image_size_pixels < GLOBAL.max_image_size_pixels
-            {
+            if check_dimensions {
                 // ImageMagick and libvips set a tighter context limit. A
                 // derived image has a canvas, not a standalone coded packet.
                 // Its dimg children are checked individually by this loop.
@@ -718,6 +738,53 @@ impl Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_and_referenced_packet_charges_keep_all_extents_and_limits() {
+        use heif_core::{SingleImage, mux_alpha};
+        let rgb = SingleImage::Avif {
+            config: [0x81, 0, 12, 0],
+            packet: b"image",
+        }
+        .mux(16, 16)
+        .unwrap();
+        let ctx = Context::test_open(rgb.clone(), 0);
+        let h = ctx.test_primary();
+        assert!(h.info.coded);
+        assert_eq!(ctx.primary_entry().unwrap().kind, *b"av01");
+        assert_eq!(GLOBAL.coded_inputs(&rgb, &h.info).ok(), Some(5));
+        let mut limits = GLOBAL;
+        limits.max_image_size_pixels = 255;
+        assert!(limits.coded_inputs(&rgb, &h.info).is_err());
+
+        // Split the packet at byte two and let the second part run to EOF.
+        let mut split = rgb.clone();
+        let pos = |tag: &[u8]| rgb.windows(4).position(|s| s == tag).unwrap();
+        let loc = pos(b"iloc");
+        for offset in [pos(b"meta") - 4, loc - 4, loc + 16] {
+            let field = &mut split[offset..offset + 4];
+            let n = u32::from_be_bytes(field[..].try_into().unwrap());
+            field.copy_from_slice(&(n + 8).to_be_bytes());
+        }
+        split[loc + 20..loc + 22].copy_from_slice(&2u16.to_be_bytes());
+        split[loc + 26..loc + 30].copy_from_slice(&2u32.to_be_bytes());
+        split.splice(loc + 30..loc + 30, [0, 0, 0, 2, 0, 0, 0, 0]);
+        assert_eq!(GLOBAL.coded_inputs(&split, &h.info).ok(), Some(5));
+        limits = GLOBAL;
+        limits.max_memory_block_size = 4;
+        assert!(limits.coded_inputs(&split, &h.info).is_err());
+        let alpha = SingleImage::Avif {
+            config: [0x81, 0, 28, 0],
+            packet: b"coverage",
+        }
+        .mux_planar(16, 16, 8, 0)
+        .unwrap();
+        let pair = mux_alpha(&rgb, &alpha, false).unwrap();
+        let master = Context::test_open(pair.clone(), 0).test_primary();
+        assert_eq!(GLOBAL.coded_inputs(&pair, &master.info).ok(), Some(13));
+        limits.max_memory_block_size = 7;
+        assert!(limits.coded_inputs(&pair, &master.info).is_err());
+    }
 
     #[test]
     fn mini_payload_charges_both_limits_and_releases_after_use() {
