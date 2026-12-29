@@ -26,6 +26,26 @@ cargo run --release --locked -p heif-heic --example decode-heic -- /path/to/phot
 cargo run --release --locked -p heif-avif --example decode -- /path/to/photo.avif > avif.ppm
 ```
 
+### Reuse an AVIF RGB8 buffer
+
+For batches of opaque AVIF pictures, keep a `Vec<u8>` across requests. The
+writer replaces its contents and grows the allocation only when needed.
+Use the bytes after the outer decode and the inner conversion both succeed.
+
+```rust
+fn read_into(data: &[u8], rgb: &mut Vec<u8>) -> Result<(u32, u32), Box<dyn std::error::Error>> {
+    let (width, height, converted) = heif_avif::with_decoded_planes(data, |view| {
+        (view.width(), view.height(), view.write_avif_rgb8(rgb))
+    })?;
+    converted?;
+    Ok((width, height))
+}
+```
+
+For a single coded image the callback borrows the decoded planes. Grids
+require a planar canvas for this API. Prefer `decode_with_threads` for a
+one-off RGB8 grid so the decoder can stage tiles directly in the output.
+
 ### Decoder backends
 
 The default decoders are libde265 for HEIC and dav1d for AVIF. Enable `libaom-decoder` for AVIF or `ffmpeg` for either format to [select another decoder](../decoder-backends.zh-CN.md). Install `libaom-dev` or `libavcodec-dev libavutil-dev` for the corresponding feature. `available_decoders()` reports the registered implementations. Explicit selections never fall back. The FFmpeg AV1 decoder in our Linux build uses libdav1d.

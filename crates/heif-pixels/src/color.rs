@@ -336,28 +336,46 @@ pub(super) fn rgb(
     profile: Nclx,
     format: Format,
 ) -> Result<Vec<u8>, PixelError> {
-    rgb_with_profile(planes, w, h, profile, format, false)
+    let mut output = Vec::new();
+    rgb_with_profile(planes, w, h, profile, format, false, &mut output)?;
+    Ok(output)
 }
 
 impl crate::PlaneView<'_> {
+    /// Convert visible YUV samples to packed RGB8 with libheif's AVIF
+    /// matrix policy. Retain the vector's allocation across calls. A
+    /// successful write replaces its contents, including when the frame
+    /// dimensions change. On error the vector is empty.
+    ///
+    /// This operates on the planes in this view only. It does not apply
+    /// a separate alpha track, an ICC transform or an HDR gain map.
+    pub fn write_avif_rgb8(&self, output: &mut Vec<u8>) -> Result<(), PixelError> {
+        output.clear();
+        let result = rgb_with_profile(
+            self.planes,
+            self.width() as usize,
+            self.height() as usize,
+            self.source_color(),
+            self.format(),
+            true,
+            output,
+        );
+        if result.is_err() {
+            output.clear();
+        }
+        result
+    }
+
     /// Like to_avif_wide_rgb, use libheif 1.23.7's AVIF matrix policy. Full
     /// range 4:2:0 uses the RGB24 kernel, with no intermediate wide RGB image.
     #[doc(hidden)]
     pub fn to_avif_rgb8(&self) -> Result<crate::Image, PixelError> {
-        let (width, height) = (self.width(), self.height());
-        let source_color = self.source_color();
-        let rgb = rgb_with_profile(
-            self.planes,
-            width as usize,
-            height as usize,
-            source_color,
-            self.format(),
-            true,
-        )?;
+        let mut rgb = Vec::new();
+        self.write_avif_rgb8(&mut rgb)?;
         Ok(crate::Image {
-            width,
-            height,
-            source_color,
+            width: self.width(),
+            height: self.height(),
+            source_color: self.source_color(),
             rgb,
         })
     }
@@ -370,7 +388,8 @@ fn rgb_with_profile(
     profile: Nclx,
     format: Format,
     avif: bool,
-) -> Result<Vec<u8>, PixelError> {
+    output: &mut Vec<u8>,
+) -> Result<(), PixelError> {
     let coeffs = if format.plane_count() == 1 || (format.chroma_id() == 3 && profile.matrix == 0) {
         [0.; 4]
     } else if avif {
@@ -379,9 +398,9 @@ fn rgb_with_profile(
         coefficients(profile.matrix)?
     };
     match format.bit_depth() {
-        8 => rgb_at_depth::<0>(planes, w, h, profile, format, coeffs),
-        10 => rgb_at_depth::<2>(planes, w, h, profile, format, coeffs),
-        12 => rgb_at_depth::<4>(planes, w, h, profile, format, coeffs),
+        8 => rgb_at_depth::<0>(planes, w, h, profile, format, coeffs, output),
+        10 => rgb_at_depth::<2>(planes, w, h, profile, format, coeffs, output),
+        12 => rgb_at_depth::<4>(planes, w, h, profile, format, coeffs, output),
         _ => Err(PixelError::Layout),
     }
 }
@@ -395,11 +414,14 @@ fn rgb_at_depth<const SHIFT: i32>(
     profile: Nclx,
     format: Format,
     coeffs: [f32; 4],
-) -> Result<Vec<u8>, PixelError> {
+    output: &mut Vec<u8>,
+) -> Result<(), PixelError> {
     let mono = format.plane_count() == 1;
     let gbr = format.chroma_id() == 3 && profile.matrix == 0;
     let fixed = coeffs.map(|c| (c * 256.0).round() as i32);
-    let mut output = Vec::new();
+    debug_assert!(output.is_empty());
+    #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+    let growing = output.capacity() < w * h * 3;
     output
         .try_reserve_exact(w * h * 3)
         .map_err(|_| PixelError::Limit)?;
@@ -427,26 +449,26 @@ fn rgb_at_depth<const SHIFT: i32>(
             return Err(PixelError::Layout);
         }
         if gbr {
-            gbr_row::<SHIFT>(scalar_buffer(&mut output, w), y, u, v, full);
+            gbr_row::<SHIFT>(scalar_buffer(output, w), y, u, v, full);
             continue;
         }
         #[cfg(target_arch = "x86_64")]
         if avx2 {
             // Wait for a valid first row before touching the RGB allocation.
             #[cfg(all(feature = "prefault", target_os = "linux"))]
-            if row == 0 && w >= 32 {
+            if growing && row == 0 && w >= 32 {
                 super::prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
             }
             // SAFETY: runtime detection above, all kernels check row bounds.
             unsafe {
                 if mono {
-                    avx2::mono::<SHIFT>(&mut output, y);
+                    avx2::mono::<SHIFT>(output, y);
                 } else if div_y == 2 && full {
-                    avx2::row::<SHIFT>(&mut output, y, u, v, fixed);
+                    avx2::row::<SHIFT>(output, y, u, v, fixed);
                 } else if div == 2 {
-                    avx2::float::<SHIFT, true>(&mut output, y, u, v, coeffs, full);
+                    avx2::float::<SHIFT, true>(output, y, u, v, coeffs, full);
                 } else {
-                    avx2::float::<SHIFT, false>(&mut output, y, u, v, coeffs, full);
+                    avx2::float::<SHIFT, false>(output, y, u, v, coeffs, full);
                 }
             }
             continue;
@@ -457,16 +479,16 @@ fn rgb_at_depth<const SHIFT: i32>(
             // before accessing complete blocks and handles tails in scalar.
             unsafe {
                 if div_y == 2 && full {
-                    neon::row(&mut output, y, u, v, fixed);
+                    neon::row(output, y, u, v, fixed);
                 } else if div == 2 {
-                    neon::float::<SHIFT, true>(&mut output, y, u, v, coeffs, full);
+                    neon::float::<SHIFT, true>(output, y, u, v, coeffs, full);
                 } else {
-                    neon::float::<SHIFT, false>(&mut output, y, u, v, coeffs, full);
+                    neon::float::<SHIFT, false>(output, y, u, v, coeffs, full);
                 }
             }
             continue;
         }
-        let dst = scalar_buffer(&mut output, w);
+        let dst = scalar_buffer(output, w);
         if mono {
             mono_row::<SHIFT>(dst, y);
         } else if div_y == 2 && full {
@@ -477,7 +499,7 @@ fn rgb_at_depth<const SHIFT: i32>(
             float_row::<SHIFT, false>(dst, y, u, v, coeffs, full);
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -605,6 +627,72 @@ mod tests {
                 assert_eq!(&actual[stride - 6..], &[0xa5; 6]);
             }
         }
+    }
+
+    #[test]
+    fn avif_rgb8_reuses_capacity_and_clears_partial_frames() {
+        struct Rows(usize, Format, bool);
+        impl Planes for Rows {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                if self.2 && row == 2 && plane == 0 {
+                    return &[];
+                }
+                let div = if plane == 0 {
+                    1
+                } else {
+                    self.1.chroma_divisor()
+                };
+                let n = self.0.div_ceil(div) * self.1.bytes_per_sample();
+                let bytes: &[u8] = if plane == 0 && row % 2 == 0 {
+                    &[1; 160]
+                } else {
+                    &[2; 160]
+                };
+                &bytes[..n]
+            }
+        }
+        let mut buf = vec![0xa5; 65 * 3 * 3];
+        let addr = buf.as_ptr();
+        for (format, width) in [
+            (Format::I420, 65),
+            (Format::I444p12, 3),
+            (Format::I422p10, 33),
+            (Format::I400, 1),
+        ] {
+            for broken in [false, true] {
+                let rows = Rows(width, format, broken);
+                let view =
+                    crate::PlaneView::new(&rows, width as u32, 3, crate::ENCODE_COLOR, format);
+                let written = view.write_avif_rgb8(&mut buf);
+                if broken {
+                    assert!(matches!(written, Err(PixelError::Layout)));
+                    assert!(buf.is_empty());
+                } else {
+                    written.unwrap();
+                    assert_eq!(
+                        buf,
+                        rgb(&rows, width, 3, crate::ENCODE_COLOR, format).unwrap()
+                    );
+                }
+                assert_eq!(buf.as_ptr(), addr);
+            }
+        }
+        let rows = Rows(47, Format::I444, false);
+        let mut profile = crate::ENCODE_COLOR;
+        profile.matrix = 12;
+        profile.primaries = 12;
+        let view = crate::PlaneView::new(&rows, 47, 3, profile, Format::I444);
+        let mut fresh = Vec::new();
+        view.write_avif_rgb8(&mut fresh).unwrap();
+        assert_eq!(fresh.len(), 47 * 3 * 3);
+        assert_eq!(fresh, view.to_avif_rgb8().unwrap().rgb);
+        profile.primaries = 1;
+        let unsupported = crate::PlaneView::new(&rows, 47, 3, profile, Format::I444);
+        assert!(matches!(
+            unsupported.write_avif_rgb8(&mut fresh),
+            Err(PixelError::UnsupportedMatrix)
+        ));
+        assert!(fresh.is_empty());
     }
 
     #[test]

@@ -34,6 +34,10 @@ name = "avif-index-worker"
 required-features = ["bench", "encode"]
 
 [[example]]
+name = "avif-output"
+required-features = ["bench"]
+
+[[example]]
 name = "avif-worker"
 # Run the common Rust heap meter tests once during workspace tests.
 test = true

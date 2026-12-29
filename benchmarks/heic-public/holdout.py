@@ -3,6 +3,7 @@
 """Pinned extra public inputs and the AVIF arm of the P13 RGB8 benchmark."""
 import argparse
 from hashlib import sha256
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -30,9 +31,11 @@ FILES = {
 }
 
 
-def inputs(root, download):
+def inputs(root, download, *, avif_only=False):
     for label, (relative, expected) in FILES.items():
         path = root / Path(relative).name
+        if avif_only and path.suffix != ".avif":
+            continue
         if download:
             subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3",
                             "https://raw.githubusercontent.com/" + relative, "-o", path], check=True)
@@ -40,21 +43,24 @@ def inputs(root, download):
         yield label, path
 
 
-def avif(data, report):
+def avif(data, report, *, previous=None):
     native = STACK / "native/lib"
     env = dict(os.environ, LD_LIBRARY_PATH=str(native), LD_BIND_NOW="1")
     workers = {"upstream": BIN / "reference", "rust": BIN / "avif-rgb"}
+    if previous is not None:
+        workers["previous"] = previous
+    order = list(permutations(workers))
     for key, exe in workers.items():
         listing = subprocess.check_output(["ldd", exe], text=True, env=env)
-        match = re.search(r"libdav1d.so.6 => (\S+)", listing)
+        match = re.search(r"libdav1d\.so\.6 => (.*?) \(", listing)
         require(match and (native / "libdav1d.so.6").samefile(match[1]), "wrong decoder")
         require(("libheif.so" in listing) == (key == "upstream"), "wrong provider")
     require(platform.machine() == report["arch"] and len(report["cpus"]) == 2, "hardware mismatch")
     report["dav1d"] = digest(native / "libdav1d.so.6")
     report["avif_worker"] = digest(workers["rust"])
-    for label, path in inputs(data, False):
-        if path.suffix != ".avif":
-            continue
+    if previous is not None:
+        report["previous_worker"] = digest(previous)
+    for label, path in inputs(data, False, avif_only=True):
         info = subprocess.check_output([workers["upstream"], path, "1", "info"], env=env)
         w, h, bits, alpha, _, grid = map(int, info.split())
         require(not alpha and w * h > 0, "not opaque")
@@ -71,7 +77,7 @@ def avif(data, report):
                 expected = current
             trials = {k: [] for k in workers}
             for i in range(14):
-                for key in (list(workers) if i % 2 == 0 else list(reversed(workers))):
+                for key in order[(1 - i) % len(order)]:
                     mode = "time-avif-rgb8" if key == "upstream" else "time-rgb8"
                     value = measure((workers[key], env), path, n, w, h, mode)
                     if i >= 2:
