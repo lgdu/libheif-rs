@@ -11,6 +11,8 @@ use heif_core::{IsoGainMapMetadata, Nclx, PrimaryItem};
 
 #[path = "common/alpha.rs"]
 mod alpha;
+#[path = "alpha_gain/pq_tiles.rs"]
+mod pq_tiles;
 use alpha::{Item, assemble, atom, document, fixtures, fixtures_with_transfer, mask};
 
 #[test]

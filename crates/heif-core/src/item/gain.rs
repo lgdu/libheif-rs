@@ -35,7 +35,7 @@ pub struct DerivedAppleGainMap<'a> {
 }
 
 impl<'a> ImageIndex<'a> {
-    fn apple_gain_id(&self) -> Result<Option<u32>> {
+    pub(super) fn apple_gain_id(&self) -> Result<Option<u32>> {
         let base = self.primary_id();
         if !self.item(base).is_some_and(|item| item.is_top_level()) {
             return Err(Error::Unsupported("gain map primary"));
@@ -66,9 +66,6 @@ impl<'a> ImageIndex<'a> {
         }
         let headroom = self.gain_headroom(id)?;
         let image = self.derived_gain_graph(id, None)?;
-        if &image.nodes()[0].item.kind != b"hvc1" {
-            return Err(Error::Unsupported("gain map tile codec"));
-        }
         Ok(Some(DerivedAppleGainMap { image, headroom }))
     }
 

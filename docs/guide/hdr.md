@@ -8,7 +8,7 @@ For an SDR rendition, [decode the base image](images.md#decode-a-heic-or-avif-im
 
 ## Apple HEIC gain maps and HDR
 
-For an 8-bit HEVC grid with sRGB transfer (including Apple Display P3), a half-size monochrome gain map and explicit Apple XMP headroom, use the [HDR decoder](../heic-hdr.zh-CN.md). The result preserves the original primaries. Each channel is a little-endian 16-bit unsigned sample. Multiply its value by `headroom / 65535` to recover the linear intensity relative to SDR white.
+For an 8-bit HEVC image with sRGB transfer (including Apple Display P3), a half-size monochrome gain map and explicit Apple XMP headroom, use the [HDR decoder](../heic-hdr.zh-CN.md). The result preserves the original primaries. Each channel is a little-endian 16-bit unsigned sample. Multiply its value by `headroom / 65535` to recover the linear intensity relative to SDR white.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,6 +20,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Use `heif_heic::decode_gain_map(&file)` to read the oriented Y8 map alone, or `heif_core::ImageIndex::parse(&file)?.apple_gain_map()?` to inspect it without decoding pixels. The map can be a grid or an independent HEVC image with its own rotation and mirroring. Apple XMP version 0.2.0.0 is supported for this path. ISO-only gain maps, general ICC conversion and display tone mapping are outside this subset.
+
+For a nested Grid or identity map, inspect `index.derived_apple_gain_map()?`.
+`heif_core::mux_derived_with_apple_gain_map` packages three independent
+graphs of coded images, grids and identities. Supply one-based references
+local to each graph, a linear headroom in `1..=128`, and optional full-size
+8/10/12-bit monochrome coverage. The gain map must be half the width and
+height of the base **after** each graph's transforms. Set the premultiplied
+flag only if the colour samples already include coverage.
+
+```rust
+use heif_core::{DerivedItem::Coded, mux_derived_with_apple_gain_map};
+
+fn pack(base: &[u8], alpha: &[u8], gain: &[u8]) -> Result<Vec<u8>, heif_core::ItemError> {
+    mux_derived_with_apple_gain_map(
+        &[Coded(base)], Some((&[Coded(alpha)], false)), &[Coded(gain)], 4.5,
+    )
+}
+```
+
+Inputs are complete single-image HEIC files in the supported writer
+profiles. The [round-trip tests](../p20/apple.csv) cover the auxiliary
+link, the XMP packet and HDR pixels. Automatic HDR playback on a phone
+depends on its gallery and display.
 
 ## ISO 21496-1 gain maps in HEIC
 
@@ -42,7 +65,9 @@ With three sets, use
 separate R, G and B curves, including when the input is monochrome. The gain
 map may be full, half or quarter size along each axis. Three sets also
 support proportional scales between 1× and 4× after orientation. A labelled Samsung
-4:2:0 gain grid with one parameter set contributes its Y plane. The result
+4:2:0 gain grid with one parameter set contributes its Y plane. Supported
+HDR Vivid layouts check the original chroma samples that contribute to the
+visible region, including samples shared across an odd crop boundary. The result
 has the same linear RGB16 layout as the Apple decoder. See the
 [scalar camera tests](../heic-iso.zh-CN.md),
 [RGB support and limits](../heic-iso-rgb.zh-CN.md),
@@ -83,6 +108,15 @@ This opt-in profile scales an 8-bit 4:2:0 gain texture in YUV before applying
 it to a full-range 10-bit 4:4:4 PQ base. Output uses BT.2020 primaries and
 clips at SDR white (`headroom == 1.0`). The default renderer preserves the
 extended display range. See [results on both platforms](../avif-hdr.zh-CN.md).
+
+For transformed grid tiles, this renderer assembles the base, coverage
+and gain planes in display coordinates. To reproduce the coded tiles used
+by libavif 5fe987bb, call `decode_iso_hdr_rgba_libavif_with_tiles` with
+`AvifTileTransforms::Stored` as the fourth argument. This can reveal margins
+normally hidden by the crop. [Comparison fixtures](../p20/pq.csv) include
+straight and associated alpha at three display headrooms. This PQ path
+requires a 4:2:0 gain texture after the transforms. It rejects crops that
+would require 4:4:4 resampling.
 
 See the [public AVIF samples and interoperability results](../avif-gain.zh-CN.md)
 and [reproduction instructions](../../benchmarks/avif-gain/README.md).

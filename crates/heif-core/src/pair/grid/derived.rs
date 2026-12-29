@@ -72,13 +72,14 @@ enum Role {
     Overlay { icc: bool },
     ToneMapInput,
     Alpha,
+    AppleGain,
 }
 
 impl Role {
     fn parse(self, file: &[u8]) -> Result<Source<'_>> {
         match self {
             Self::Overlay { icc } => Source::parse_overlay_with_icc(file, icc),
-            Self::Alpha => Source::parse(file),
+            Self::Alpha | Self::AppleGain => Source::parse(file),
             _ => Source::parse_for(file, true),
         }
     }
@@ -288,7 +289,7 @@ impl<'a> Builder<'a> {
         let colr = match self.role {
             Role::Image | Role::Overlay { .. } => first.fields.colr,
             Role::ToneMapInput => Some(first.fields.colr.unwrap_or(PLANAR)),
-            Role::Alpha => None,
+            Role::Alpha | Role::AppleGain => None,
         };
         let profile = match colr {
             Some(colr) => properties.field(*b"colr", colr)?,
@@ -302,11 +303,13 @@ impl<'a> Builder<'a> {
                 .ok_or(Invalid("unreachable derived image item"))?;
             let size = properties.field(*b"ispe", &plan.size)?;
             let mut props = [size, profile, depth, 0];
-            if local == 1 && matches!(self.role, Role::Alpha) {
+            if local == 1 && matches!(self.role, Role::Alpha | Role::AppleGain) {
                 props[1] = 0x80
                     | properties.field(
                         *b"auxC",
-                        if av1 {
+                        if matches!(self.role, Role::AppleGain) {
+                            b"\0\0\0\0urn:com:apple:photo:2020:aux:hdrgainmap\0"
+                        } else if av1 {
                             super::AV1_ALPHA
                         } else {
                             super::HEVC_ALPHA
@@ -461,20 +464,11 @@ fn mux_graphs(
     } else {
         None
     };
-    let mut count = base.items.len() + usize::from(map.is_some());
-    for graph in map
-        .iter()
-        .map(|(g, _)| g)
-        .chain(coverage.iter().map(|(g, _)| g))
-    {
-        count += graph.items.len();
-        base.visits += graph.visits;
-        base.bytes += graph.bytes;
-        base.pixels += graph.pixels;
-    }
-    if base.visits > MAX_ITEMS || base.pixels > MAX_DERIVED_WORK || base.bytes > MAX_BYTES {
-        return Err(Limit);
-    }
+    let count = check_work(
+        &base,
+        map.as_ref().map(|(g, _)| g),
+        coverage.as_ref().map(|(g, _)| g),
+    )?;
     let main = base.first.layout.chroma == 1
         && base.first.layout.depth == 8
         && map
@@ -515,4 +509,96 @@ fn mux_graphs(
         main,
         tmap.map(|id| (id, presentation)),
     )
+}
+
+// One metadata or tone-map item accompanies a gain graph. Its byte and
+// visit costs are charged on the parent before summing the three graphs.
+fn check_work(
+    base: &Builder<'_>,
+    map: Option<&Builder<'_>>,
+    alpha: Option<&Builder<'_>>,
+) -> Result<usize> {
+    let mut count = base.items.len() + usize::from(map.is_some());
+    let (mut visits, mut bytes, mut pixels) = (base.visits, base.bytes, base.pixels);
+    for graph in map.into_iter().chain(alpha) {
+        count += graph.items.len();
+        visits += graph.visits;
+        bytes = bytes.checked_add(graph.bytes).ok_or(Limit)?;
+        pixels += graph.pixels;
+    }
+    if visits > MAX_ITEMS || pixels > MAX_DERIVED_WORK || bytes > MAX_BYTES {
+        return Err(Limit);
+    }
+    Ok(count)
+}
+
+/// Assemble an HEVC SDR rendition and a half-resolution Apple Y8 gain map.
+/// Every slice uses local, one-based input IDs. Crops and rotations precede
+/// the size comparison. A supplied coverage graph must contain monochrome
+/// 8/10/12-bit samples. Set the flag only for already associated colour.
+///
+/// The headroom is the linear ratio of peak to SDR white, in 1..=128.
+/// Only the gain root carries the auxiliary type and its XMP reference.
+/// This emits no ISO tone map and makes no claim about device playback.
+pub fn mux_derived_with_apple_gain_map(
+    items: &[DerivedItem<'_>],
+    alpha: Option<(&[DerivedItem<'_>], bool)>,
+    gain: &[DerivedItem<'_>],
+    headroom: f32,
+) -> Result<Vec<u8>> {
+    if !(1.0..=128.0).contains(&headroom) {
+        return Err(Invalid("Apple gain map headroom"));
+    }
+    let mut base = Builder::graph(items, Role::ToneMapInput)?;
+    let map = Builder::graph(gain, Role::AppleGain)?;
+    if base.first.kind != *b"hvc1"
+        || base.first.layout.depth != 8
+        || base.first.layout.chroma == 0
+        || map.first.kind != *b"hvc1"
+        || map.first.layout.depth != 8
+        || map.first.layout.chroma != 0
+        || (map.display.0 * 2, map.display.1 * 2) != base.display
+    {
+        return Err(Invalid("Apple gain map layout"));
+    }
+    let coverage = match alpha {
+        Some((mask, prem)) => Some((base.alpha(mask)?, prem)),
+        None => None,
+    };
+    let xmp = format!(
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\
+         <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
+         <rdf:Description xmlns:HDRGainMap=\"http://ns.apple.com/HDRGainMap/1.0/\" \
+         HDRGainMap:HDRGainMapVersion=\"131072\" HDRGainMap:HDRGainMapHeadroom=\"{headroom}\"/>\
+         </rdf:RDF></x:xmpmeta>"
+    );
+    base.charge((0, 0), xmp.len())?;
+    base.visits += 1;
+    let count = check_work(&base, Some(&map), coverage.as_ref().map(|(g, _)| g))?;
+    let mut properties = Properties::default();
+    let mut refs = References::default();
+    let mut output = Vec::with_capacity(count);
+    base.emit(1, 2, &mut properties, &mut refs, |item| output.push(item))?;
+    let gain_id = output.len() as u16 + 1;
+    map.emit(gain_id, gain_id + 1, &mut properties, &mut refs, |item| {
+        output.push(item)
+    })?;
+    refs.link(b"auxl", gain_id, 1);
+    if let Some((mask, prem)) = &coverage {
+        let id = output.len() as u16 + 1;
+        mask.emit(id, id + 1, &mut properties, &mut refs, |item| {
+            output.push(item)
+        })?;
+        refs.alpha(id, *prem);
+    }
+    output.push(Item {
+        kind: b"mime",
+        packet: xmp.as_bytes(),
+        props: [0; 4],
+        icc: 0,
+        transforms: [0; 3],
+    });
+    debug_assert_eq!(count, output.len());
+    refs.link(b"cdsc", count as u16, gain_id);
+    write(&output, properties, refs, false, false, None)
 }

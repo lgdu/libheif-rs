@@ -159,7 +159,13 @@ impl<'a> ImageIndex<'a> {
     pub fn derived_primary_graphs(
         &self,
     ) -> Result<(DerivedImage<'a>, Option<DerivedImage<'a>>, bool)> {
-        let graphs = self.primary_graphs(None)?;
+        // The gain texture is independent of coverage. Check all three
+        // graphs together even if this caller only consumes the SDR pair.
+        let graphs = if let Some(id) = self.apple_gain_id()? {
+            self.graphs_with_gain(id, None)?.0
+        } else {
+            self.primary_graphs(None)?
+        };
         Ok((graphs.base, graphs.alpha, graphs.premultiplied))
     }
 
@@ -213,12 +219,18 @@ impl<'a> ImageIndex<'a> {
         id: u32,
         tmap_bytes: Option<usize>,
     ) -> Result<DerivedImage<'a>> {
+        self.graphs_with_gain(id, tmap_bytes).map(|(_, gain)| gain)
+    }
+
+    fn graphs_with_gain(
+        &self,
+        id: u32,
+        tmap_bytes: Option<usize>,
+    ) -> Result<(Graphs<'a>, DerivedImage<'a>)> {
+        let mut graphs = self.primary_graphs(tmap_bytes.is_none().then_some(id))?;
         let Graphs {
-            base,
-            alpha,
-            mut work,
-            ..
-        } = self.primary_graphs(tmap_bytes.is_none().then_some(id))?;
+            base, alpha, work, ..
+        } = &mut graphs;
         let role = if let Some(bytes) = tmap_bytes {
             let (w, h) = base.root().display_size;
             work.combine(Work {
@@ -233,12 +245,17 @@ impl<'a> ImageIndex<'a> {
             Role::AppleGain
         };
         let (gain, cost) = self.derived_graph(id, work.remaining_bytes(), role)?;
+        if tmap_bytes.is_none()
+            && (base.nodes()[0].item.kind != *b"hvc1" || gain.nodes()[0].item.kind != *b"hvc1")
+        {
+            return Err(Error::Unsupported("Apple gain map codec"));
+        }
         base.check_independent(&gain)?;
         if let Some(mask) = alpha {
             mask.check_independent(&gain)?;
         }
         work.combine(cost)?;
-        Ok(gain)
+        Ok((graphs, gain))
     }
 
     /// Resolve a primary grid or identity plus its optional independent
@@ -303,7 +320,20 @@ impl<'a> ImageIndex<'a> {
         if !(root.is_top_level() || root.is_mask) || !matches!(&root.kind, b"grid" | b"iden") {
             return Err(Error::Unsupported("derived image root"));
         }
-        Ok(self.derived_graph(id, MAX_ITEM_BYTES, Role::Image)?.0)
+        self.single_graph(id, Role::Image)
+    }
+
+    fn single_graph(&self, id: u32, role: Role) -> Result<DerivedImage<'a>> {
+        if id == self.primary_id() && self.auxiliary_images(id).next().is_some() {
+            if let Some(gain) = self.apple_gain_id()? {
+                let (graphs, _) = self.graphs_with_gain(gain, None)?;
+                if graphs.alpha.is_some() {
+                    return Err(Error::Unsupported("derived image auxiliary"));
+                }
+                return Ok(graphs.base);
+            }
+        }
+        Ok(self.derived_graph(id, MAX_ITEM_BYTES, role)?.0)
     }
 
     /// Resolve a single Grid or identity selected explicitly by its item ID.
@@ -318,7 +348,7 @@ impl<'a> ImageIndex<'a> {
         let role = Role::Selected {
             auxiliary: item.is_auxiliary,
         };
-        Ok(self.derived_graph(id, MAX_ITEM_BYTES, role)?.0)
+        self.single_graph(id, role)
     }
 
     /// Select a derived layer by ID for the C API. A hidden layer may have
@@ -335,6 +365,9 @@ impl<'a> ImageIndex<'a> {
         }
         if item.is_auxiliary || self.alpha_image_id(id)?.is_none() {
             return Ok((self.selected_derived_image(id)?, None, false));
+        }
+        if id == self.primary_id() {
+            return self.derived_primary_graphs();
         }
         let graphs = self.layer_graphs(id, MAX_ITEM_BYTES, None)?;
         Ok((graphs.base, graphs.alpha, graphs.premultiplied))

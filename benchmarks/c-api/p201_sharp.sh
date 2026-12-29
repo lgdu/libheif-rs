@@ -42,7 +42,7 @@ rev=$(python3 -c 'import json; print(json.load(open("benchmarks/avif-gain/offici
 curl --retry 3 -fsSL "https://codeload.github.com/AOMediaCodec/libavif/tar.gz/$rev" -o "$third/source.tar.gz"
 echo "c6b112db24b7df758b9cdfee53c96a38c528d5023dc8064b91be4ed4ce7a9e0a  $third/source.tar.gz" | sha256sum -c -
 tar xzf "$third/source.tar.gz" --strip-components=1 -C "$third/source"
-cmake -S "$third/source" -B "$third/build" -DCMAKE_BUILD_TYPE=Release \
+cmake -S "$third/source" -B "$third/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-ffp-contract=off \
   -DBUILD_SHARED_LIBS=OFF -DAVIF_LIBYUV=OFF -DAVIF_CODEC_AOM=OFF -DAVIF_CODEC_DAV1D=SYSTEM \
   -DAVIF_BUILD_APPS=OFF -DAVIF_BUILD_TESTS=OFF
 # With shared libraries off this revision names the public archive target
@@ -57,3 +57,8 @@ cmp "$stage/p202-icc.csv" docs/p20/p202-icc.csv
 python3 benchmarks/c-api/p20_presentation.py --prefix "$reference" --rust "$lib" --avif "$third" \
   --output "$stage/presentation.csv"
 cmp "$stage/presentation.csv" docs/p20/presentation.csv
+python3 benchmarks/c-api/p20_apple.py --prefix "$reference" --rust "$lib" --output "$stage/apple.csv"
+cmp "$stage/apple.csv" docs/p20/apple.csv
+python3 benchmarks/c-api/p20_pq.py --prefix "$reference" --rust "$lib" --avif "$third" \
+  --output "$stage/pq.csv"
+cmp "$stage/pq.csv" docs/p20/pq.csv

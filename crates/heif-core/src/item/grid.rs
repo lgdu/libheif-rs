@@ -119,10 +119,18 @@ impl<'a> Grid<'a> {
     /// fail when the coded tiles would no longer cover the grid uniformly.
     /// On error the original display transforms are retained.
     pub fn ignore_transformations(&mut self) -> Result<()> {
-        self.validate_tiles(true)?;
+        self.ignore_tile_transformations()?;
         self.orientation.clear();
         self.crop_index = 0;
         self.clean_aperture = None;
+        Ok(())
+    }
+
+    /// Clear only properties on the inputs, retaining the grid's own
+    /// crop and orientation. The stored tiles must still have a common
+    /// size and cover the same grid. On failure the grid is unchanged.
+    pub fn ignore_tile_transformations(&mut self) -> Result<()> {
+        self.validate_tiles(true)?;
         self.tile_transforms.clear();
         for tile in &mut self.tiles {
             tile.has_orientation = false;

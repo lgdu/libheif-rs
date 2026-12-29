@@ -42,8 +42,10 @@ pub fn decode_hdr_rgba(data: &[u8]) -> Result<HdrRgbaImage> {
 #[cfg(not(heif_av1))]
 pub fn decode_hdr_rgba_with_threads(data: &[u8], threads: u32) -> Result<HdrRgbaImage> {
     let index = index(data, threads)?;
-    let grid = index.grid().map_err(super::Container)?;
-    render(&index, grid, threads, |base| {
+    if let Some(nested) = alpha_grid::Nested::decode(&index, None, threads, None)? {
+        return render_nested(nested, threads, |base| super::render_apple(&index, base));
+    }
+    render(&index, crate::iso_base(&index)?, threads, |base| {
         super::render_apple(&index, base)
     })
 }
@@ -76,19 +78,29 @@ pub fn decode_iso_hdr_rgba_with_options(
 ) -> Result<HdrRgbaImage> {
     let index = index(data, options.threads)?;
     if let Some((nested, item)) = super::nested_iso(&index, options.threads, true)? {
-        let icc = nested.icc_profile;
-        let (image, alpha, prem) = nested.coverage();
-        let mut base = Base::planar(image, icc, options.threads);
-        if prem {
-            base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
-        }
-        let rgb = render_iso(&index, base, item, options)?;
-        return pack(rgb, alpha, prem);
+        return render_nested(nested, options.threads, |base| {
+            render_iso(&index, base, item, options)
+        });
     }
     let grid = crate::iso_base(&index)?;
     render(&index, grid, options.threads, |base| {
         render_iso(&index, base, super::Rendition::resolve(&index)?, options)
     })
+}
+
+fn render_nested(
+    nested: alpha_grid::Nested<'_>,
+    threads: u32,
+    compose: impl FnOnce(Base<'_>) -> Result<super::HdrImage>,
+) -> Result<HdrRgbaImage> {
+    let icc = nested.icc_profile;
+    let (image, alpha, prem) = nested.coverage();
+    let mut base = Base::planar(image, icc, threads);
+    if prem {
+        base.premultiplied = Some(alpha.as_ref().ok_or(Invalid("missing prem alpha"))?);
+    }
+    let rgb = compose(base)?;
+    pack(rgb, alpha, prem)
 }
 
 fn render(

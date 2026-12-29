@@ -11,8 +11,8 @@ mod derived;
 pub(super) mod overlay;
 mod transform;
 pub use derived::{
-    DerivedItem, mux_derived, mux_derived_with_auxiliaries, mux_derived_with_graphs,
-    mux_derived_with_presentation,
+    DerivedItem, mux_derived, mux_derived_with_apple_gain_map, mux_derived_with_auxiliaries,
+    mux_derived_with_graphs, mux_derived_with_presentation,
 };
 pub use overlay::{
     OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
@@ -318,17 +318,18 @@ impl References {
     }
 
     fn alpha_for(&mut self, color: u16, id: u16, premultiplied: bool) {
-        let mut link = |ty, from: u16, to: u16| {
-            atom(&mut self.0, ty, |out| {
-                out.extend(from.to_be_bytes());
-                out.extend(1u16.to_be_bytes());
-                out.extend(to.to_be_bytes());
-            });
-        };
-        link(b"auxl", id, color);
+        self.link(b"auxl", id, color);
         if premultiplied {
-            link(b"prem", color, id);
+            self.link(b"prem", color, id);
         }
+    }
+
+    fn link(&mut self, ty: &[u8; 4], from: u16, to: u16) {
+        atom(&mut self.0, ty, |out| {
+            out.extend(from.to_be_bytes());
+            out.extend(1u16.to_be_bytes());
+            out.extend(to.to_be_bytes());
+        });
     }
 }
 
@@ -409,14 +410,17 @@ fn write_with_ftyp(
     let located = || (1u16..).zip(items).filter(|(_, item)| item.kind != b"iden");
     let locations = located().count();
     let iloc = 16 + 14 * locations;
-    let iinf = 14 + 21 * n;
+    // The only metadata emitted by this writer is Apple gain-map XMP.
+    const XMP_TYPE: &[u8] = b"application/rdf+xml\0\0";
+    let images = || (1u16..).zip(items).filter(|(_, item)| item.kind != b"mime");
+    let image_count = images().count();
+    let iinf = 14 + 21 * n + (n - image_count) * XMP_TYPE.len();
     let iref = 12 + refs.0.len();
     let ipco = properties.iter().try_fold(8usize, |sum, p| {
         sum.checked_add(8 + p.payload.len()).ok_or(Limit)
     })?;
     let ipma = 16
-        + (1u16..)
-            .zip(items)
+        + images()
             .map(|(id, i)| 3 + i.associations(display(id)).count())
             .sum::<usize>();
     let grpl = 36 * usize::from(order.is_some());
@@ -454,6 +458,9 @@ fn write_with_ftyp(
                     out.extend([0, 0]);
                     out.extend(item.kind);
                     out.push(0);
+                    if item.kind == b"mime" {
+                        out.extend(XMP_TYPE);
+                    }
                 });
             }
         });
@@ -469,8 +476,8 @@ fn write_with_ftyp(
             });
             atom(out, b"ipma", |out| {
                 out.extend([0; 4]);
-                out.extend(u32::from(count).to_be_bytes());
-                for (id, item) in (1u16..).zip(items) {
+                out.extend((image_count as u32).to_be_bytes());
+                for (id, item) in images() {
                     out.extend(id.to_be_bytes());
                     out.push(item.associations(display(id)).count() as u8);
                     out.extend(item.associations(display(id)));

@@ -24,6 +24,7 @@ pub(crate) mod planar;
 pub(crate) mod progress;
 pub use access::{GridDecoder, GridTiling};
 mod rotate;
+mod scalar;
 mod stage;
 use rotate::Rotated420;
 
@@ -185,14 +186,26 @@ pub(super) fn check_neutral(
     h: usize,
     tolerance: u8,
 ) -> Result<()> {
+    check_neutral_region(view, (0, 0, w, h), tolerance)
+}
+
+fn check_neutral_region(
+    view: &crate::PlaneView<'_>,
+    (left, top, w, h): (usize, usize, usize, usize),
+    tolerance: u8,
+) -> Result<()> {
     if view.format() != Format::I420 {
         return Err(Unsupported("expected 8-bit 4:2:0 gain map"));
     }
+    // The first visible sample can share a chroma value with a sample
+    // outside the crop. Round the origin down and the far edge up.
+    let right = (left + w).div_ceil(2);
+    let bottom = (top + h).div_ceil(2);
     for c in 1..=2 {
-        for y in 0..h.div_ceil(2) {
+        for y in top / 2..bottom {
             let row = view
                 .row(c, y)
-                .and_then(|r| r.get(..w.div_ceil(2)))
+                .and_then(|r| r.get(left / 2..right))
                 .ok_or(Invalid("gain chroma extent"))?;
             if row.iter().any(|v| v.abs_diff(128) > tolerance) {
                 return Err(Unsupported("non-neutral gain chroma"));
@@ -658,6 +671,11 @@ fn render_grid(
         return Err(Unsupported("auxiliary alpha image"));
     }
     if grid.clean_aperture.is_some() || grid.tiles.iter().any(|t| t.has_transform) {
+        if let Target::Gain(luma @ (Luma::Samsung | Luma::Vivid(_))) = target {
+            if grid_format(grid)? == Format::I420 {
+                return scalar::render(grid, threads, timing, luma);
+            }
+        }
         return planar::render(planar::assemble(grid, threads, timing)?, target);
     }
     let pixels = grid.width.checked_mul(grid.height).ok_or(Limit)?;

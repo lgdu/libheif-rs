@@ -67,6 +67,17 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
     {
         return Err(Unsupported("gain map grid layout"));
     }
+    let color = signal(grid.color);
+    check_format(Format::I420, color)?;
+    if grid.tiles.iter().any(|tile| tile.has_transform) {
+        // Assemble in display coordinates before scaling any plane. Odd
+        // child crops can promote 420 to 444. Such a texture cannot go
+        // through the 420 scaler without an extra quantization step.
+        let mut image = crate::grid::planar::assemble(&grid, threads, None)?;
+        check_format(image.format, color)?;
+        image.source_color = color;
+        return Ok(image);
+    }
     // The grid parser validates tile count, uniform shape and full coverage.
     // Internal edges must be chroma-aligned; the canvas may end on odd samples.
     let first = grid.tiles.first().ok_or(Invalid("empty grid"))?;
@@ -78,8 +89,6 @@ pub(crate) fn decode(image: PrimaryImage<'_>, threads: u32) -> Result<PlanarImag
     bytes.resize(len, 0);
     let canvas = (grid.width as usize, grid.height as usize);
     let cols = grid.columns as usize;
-    let color = signal(grid.color);
-    check_format(Format::I420, color)?;
     let mut tile_color = None;
     for (i, tile) in grid.tiles.iter().enumerate() {
         let origin = (

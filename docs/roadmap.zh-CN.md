@@ -396,4 +396,4 @@ P1 已完成容器解析与主图定位，P2 和 P3 已完成 8 位 4:2:0 静态
 - [ ] P8 支持带辅助图的逐项读取、高层分块像素输入，并补充其他写入器生成的多层文件。
 - [x] P8 [独立 HEIC 和 AVIF 方向写入与有序裁剪](orientation.csv)覆盖 Exif 1–8、压缩包复用和异位深 Alpha。
 - [x] P8/P9 [独立增益图的有序裁剪](gain-crop.csv)覆盖 ISO 和 Apple，另核对嵌套 Apple Y8 的合成。
-- [ ] P8/P9 继续补齐嵌套 Apple 主图与多层 Alpha 组合、带变换的 YUV 标量增益网格，以及 libavif 专用 PQ 合成路径的子块变换。
+- [x] P8/P9 [嵌套 Apple 主图与多层 Alpha](p20/apple.csv)支持关联 XMP、独立 Y8 增益图和预乘。Samsung 与 HDR Vivid 标量网格支持有序变换。[AVIF PQ 渲染](p20/pq.csv)支持底图、增益图和 Alpha 的独立子块变换，并可显式复现 libavif 的存储坐标。

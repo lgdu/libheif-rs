@@ -876,6 +876,27 @@ def p20(tables):
                             "crates/native/gain_encode.rs crates/native/gain_encode/presentation.rs "
                             "benchmarks/c-api/p20_presentation.c benchmarks/c-api/p20_presentation.py "
                             "docs/p20/presentation.csv")
+            elif table == "features" and row.name in ("HEIC Apple 增益图解码", "XMP"):
+                gap = gap.replace("未写入 Apple XMP 增益图。", "")
+                gap = gap.replace("缺通用 XMP 读取、压缩与写入。", "未覆盖所有 XMP 压缩方式。")
+                gap += (" P20 mux_derived_with_apple_gain_map 为 8 位 HEIC 底图关联独立 Y8 增益图和 XMP，"
+                        "支持多层 Grid、iden 与 8/10/12 位 Alpha。19 份文件在两个库共 76 次读取一致。"
+                        "独立合成 RGB16 最大差 1，Alpha16 一致。手机相册自动显示未验证。")
+                evidence = ("crates/heif-core/src/pair/grid/derived.rs crates/heif-core/src/item/derived.rs "
+                            "crates/native/hdr/apple_graphs.rs crates/native/hdr/alpha.rs "
+                            "benchmarks/c-api/p20_apple.c benchmarks/c-api/p20_apple.py docs/p20/apple.csv")
+            elif table == "features" and row.name in ("AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
+                gap += (" P20 PQ 路径对底图、覆盖与增益子块分别按显示坐标处理，显式 "
+                        "AvifTileTransforms::Stored 可复现 libavif 5fe987bb 的编码坐标。"
+                        "两种口径各核对 48 组。子块变换后增益仍须为 4:2:0。")
+                evidence = ("crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs "
+                            "crates/heif-avif/tests/alpha_gain/pq_tiles.rs crates/native/alpha_grid.rs "
+                            "benchmarks/c-api/p20_pq.py benchmarks/c-api/p20_pq.c docs/p20/pq.csv")
+            elif table == "features" and row.name == "网格解码":
+                gap += (" P20 标记明确的 Samsung 和 HDR Vivid 标量增益网格支持有序裁剪和方向。"
+                        "Vivid 按原始 4:2:0 平面检查所有可见色度，覆盖奇数边界。")
+                evidence = ("crates/native/grid/scalar.rs crates/native/hdr/transformed.rs "
+                            "crates/heif-heic/tests/huawei.rs crates/native/grid/mod.rs")
             elif table == "features" and row.name == "动态插件":
                 gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，显式与自动发现各验 16 轮、"
                         "8 个工作线程、32 次初始化与清理、64 次会话。")

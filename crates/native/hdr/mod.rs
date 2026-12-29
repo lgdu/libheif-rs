@@ -34,14 +34,18 @@ mod output;
 mod scalar;
 pub use output::{HdrTransfer, SdrToneMap};
 mod alpha;
+#[cfg(all(test, feature = "encode", not(heif_av1)))]
+mod apple_graphs;
 #[cfg(heif_av1)]
 mod libavif;
 #[cfg(all(test, feature = "encode"))]
 mod transformed;
 #[cfg(heif_av1)]
-pub use libavif::decode_iso_hdr_rgba_libavif;
-#[cfg(heif_av1)]
 pub(crate) use libavif::full_alpha;
+#[cfg(heif_av1)]
+pub use libavif::{
+    AvifTileTransforms, decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_libavif_with_tiles,
+};
 mod precise;
 mod rgb;
 #[cfg(heif_av1)]
@@ -200,7 +204,7 @@ fn gain_pixels<const N: usize>(
 }
 
 /// Apply the Apple gain map at full file headroom, in the base primaries.
-/// Supports an opaque HEVC grid with 8-bit sRGB transfer (including
+/// Supports an opaque HEVC base, grid or identity with 8-bit sRGB transfer (including
 /// Display P3) and a half-width, half-height Apple Y8 auxiliary with
 /// explicit XMP headroom. ISO-only maps are not interpreted as Apple maps.
 #[cfg(not(heif_av1))]
@@ -215,7 +219,19 @@ pub fn decode_hdr(data: &[u8]) -> Result<HdrImage> {
 #[cfg(not(heif_av1))]
 pub fn decode_hdr_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
     let index = index(data, threads)?;
-    let base = Base::new(index.grid().map_err(Container)?, threads);
+    if index
+        .alpha_image_id(index.primary_id())
+        .map_err(Container)?
+        .is_some()
+    {
+        return Err(Unsupported("auxiliary alpha image"));
+    }
+    let base = if let Some(nested) = crate::alpha_grid::Nested::decode(&index, None, threads, None)?
+    {
+        Base::planar(nested.color, nested.icc_profile, threads)
+    } else {
+        Base::new(crate::iso_base(&index)?, threads)
+    };
     render_apple(&index, base)
 }
 

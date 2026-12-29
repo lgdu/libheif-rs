@@ -121,6 +121,39 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual([tuple(map(int, r.values())) for r in read("distribution/plugins.csv")],
                          [(i, 16, 8, 32, 32, 64) for i in (0, 1)])
 
+    def test_p20_hdr_display_and_stored_coordinates(self):
+        def read(name):
+            with (ROOT / "docs/p20" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        apple = read("apple.csv")
+        self.assertEqual(len(apple), 19)
+        self.assertEqual(apple[0]["layout"], "opaque")
+        self.assertEqual({r["layout"] for r in apple[1:]},
+                         {f"{t}-{d}-{p}" for t, d, p in product(
+                             ("all", "coded-base", "coded-gain"), (8, 10, 12), (0, 1))})
+        self.assertTrue(all(r["headroom"] == "4.5" and int(r["max_rgb16_delta"]) <= 1 for r in apple))
+        self.assertEqual(len({r["gain_y8_sha256"] for r in apple}), 1)
+        for group in zip(apple[1:7], apple[7:13], apple[13:], strict=True):
+            self.assertEqual(len({(r["rgba8_sha256"], r["alpha_depth"], r["prem"]) for r in group}), 1)
+        pq = read("pq.csv")
+        layouts = ("flat", "base", "gain", "base+gain", "alpha", "base+alpha", "gain+alpha", "all")
+        self.assertEqual([(r["alpha"], r["transformed"], r["stops"]) for r in pq],
+                         list(product(("straight", "prem"), layouts, ("0", "1", "3"))))
+        self.assertEqual(len({(r["base_rgba10"], r["gain_rgba10"]) for r in pq}), 1)
+        for r in pq:
+            differs = r["transformed"] != "flat" and (r["transformed"], r["stops"]) != ("gain", "3")
+            self.assertEqual(int(r["different_renders"]), int(differs))
+            for mode in ("display", "stored"):
+                self.assertEqual(r[mode + "_alpha_max"], "0")
+                self.assertLessEqual(int(r[mode + "_rgb_max"]), 1)
+        features = {row.name: row for row in self.latest["features"]}
+        for name, proof in (("HEIC Apple 增益图解码", "docs/p20/apple.csv"),
+                            ("AVIF ISO HDR 合成", "docs/p20/pq.csv"),
+                            ("网格解码", "crates/native/grid/scalar.rs")):
+            self.assertEqual(features[name].phase, "P20")
+            self.assertIn(proof, features[name].evidence.split())
+
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
             with (ROOT / "docs/p20" / name).open() as f:

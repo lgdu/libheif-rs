@@ -367,8 +367,8 @@ pub(super) fn assemble_tiles(
 pub(crate) fn render(mut image: PlanarImage, target: Target<'_>) -> Result<Output> {
     let (width, height, format, color) =
         (image.width, image.height, image.format, image.source_color);
-    // Vendor-specific luma interpretations need the source chroma
-    // checked before any upsampling, so reject transformed YUV gain maps.
+    // Vendor-specific grids must have been checked and reduced to Y8
+    // before transformation. Never infer a scalar texture from RGB/YUV.
     if matches!(target, Target::Gain(_)) && format != crate::Format::I400 {
         return Err(Unsupported("transformed gain map must be monochrome 8-bit"));
     }

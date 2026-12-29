@@ -56,6 +56,105 @@ fn original(x: u32, y: u32, gain: bool) -> (u32, u32) {
     }
 }
 
+#[cfg(not(heif_av1))]
+#[test]
+fn scalar_grid_checks_chroma_only_where_visible_before_filtering() {
+    use heif_core::VividLayout::{MatchingCurve, MetadataOnly};
+
+    // 80x96 -> rotate, crop and mirror -> 80x64. Displayed (x,y) in
+    // a child reads stored (9+y,5+x). The parent sees x=103..=213
+    // and y=3..=57 before its own quarter turn, crop and mirror.
+    let child = [
+        Rotate(1),
+        Crop {
+            left: 5,
+            top: 7,
+            width: 80,
+            height: 64,
+        },
+        Mirror(0),
+    ];
+    let parent = [
+        Rotate(1),
+        Crop {
+            left: 3,
+            top: 1,
+            width: 55,
+            height: 111,
+        },
+        Mirror(1),
+    ];
+    let y8 = |n: usize, x: usize, y: usize| (43 * n + 17 * x + 27 * y) as u8;
+    let tile = |n, chroma| {
+        let mut bytes = (0..80 * 96)
+            .map(|i| y8(n, i % 80, i / 80))
+            .collect::<Vec<_>>();
+        bytes.extend(vec![if n == 0 { 201 } else { 128 }; 40 * 48 * 2]);
+        // Non-neutral padding to the left of the retained luma and
+        // beyond the right and bottom edges must be ignored.
+        for (x, y) in [(5, 9), (34, 16), (6, 43)] {
+            bytes[80 * 96 + 40 * y + x] = 235;
+        }
+        if n == 2 {
+            bytes[80 * 96 + 40 + 6] = 192;
+            // Cr at x=6,y=2 spans the first visible row, even though
+            // its top-left luma sample is outside an odd crop.
+            bytes[80 * 96 + 40 * 48 + 2 * 40 + 6] = chroma;
+        }
+        encode_planar(
+            &PlanarImage {
+                width: 80,
+                height: 96,
+                source_color: heif_pixels::ENCODE_COLOR,
+                format: Format::I420,
+                bytes,
+            },
+            Lossless,
+        )
+        .unwrap()
+    };
+    let hidden = tile(0, 128);
+    let middle = tile(1, 128);
+    let expected = (0..55 * 111)
+        .map(|i| {
+            let x = 213 - i / 55;
+            let y = 57 - i % 55;
+            y8(x / 80, y + 9, x % 80 + 5)
+        })
+        .collect::<Vec<_>>();
+    for chroma in [128, 129, 126] {
+        let last = tile(2, chroma);
+        let file = mux_grid_with_transforms(
+            &[&hidden, &middle, &last],
+            heif_core::GridView {
+                size: (215, 61),
+                canvas: &parent,
+                tiles: &[&child, &child, &child],
+            },
+            None,
+        )
+        .unwrap();
+        for (profile, accept) in [
+            (Luma::Samsung, true),
+            (Luma::Vivid(MatchingCurve), chroma.abs_diff(128) <= 1),
+            (Luma::Vivid(MetadataOnly), chroma == 128),
+            (Luma::Mono, false),
+        ] {
+            for threads in [1, 4] {
+                let grid = ImageIndex::parse(&file).unwrap().grid().unwrap();
+                let result = grid::render(grid, threads, None, Target::Gain(profile));
+                if accept {
+                    let out = result.unwrap();
+                    assert_eq!((out.width, out.height, out.format), (55, 111, Format::I400));
+                    assert_eq!(out.bytes, expected);
+                } else {
+                    assert!(matches!(result, Err(Unsupported(_))));
+                }
+            }
+        }
+    }
+}
+
 fn raster(tile: Option<u32>, gain: bool, channels: usize) -> Vec<u8> {
     let height = if tile.is_some() { 96 } else { 48 };
     (0..80 * height)

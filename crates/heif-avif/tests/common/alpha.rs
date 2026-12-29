@@ -29,6 +29,15 @@ pub fn document(items: &[Item<'_>], ipco: &[u8], prem: bool) -> Vec<u8> {
 }
 
 pub fn assemble(items: &[Item<'_>], ipco: &[u8], refs: &[u8]) -> Vec<u8> {
+    assemble_with_groups(items, ipco, refs, &[])
+}
+
+pub(super) fn assemble_with_groups(
+    items: &[Item<'_>],
+    ipco: &[u8],
+    refs: &[u8],
+    groups: &[u8],
+) -> Vec<u8> {
     let count = items.len() as u8;
     let mut iinf = vec![0, 0, 0, 0, 0, count];
     let mut iloc = vec![1, 0, 0, 0, 0x44, 0, 0, count];
@@ -57,6 +66,7 @@ pub fn assemble(items: &[Item<'_>], ipco: &[u8], refs: &[u8]) -> Vec<u8> {
             &atom(b"iloc", &[&iloc]),
             &atom(b"iref", &[&[0; 4], refs]),
             &atom(b"iprp", &[ipco, &atom(b"ipma", &[&ipma])]),
+            groups,
             &atom(b"idat", &[&idat]),
         ],
     );

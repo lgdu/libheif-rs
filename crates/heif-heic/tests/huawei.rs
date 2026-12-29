@@ -48,6 +48,17 @@ fn build(
     side: u8,
     shared: bool,
 ) -> (Vec<u8>, Vec<u8>) {
+    build_oriented(chroma, auxiliaries, layout, side, shared, false)
+}
+
+fn build_oriented(
+    chroma: u8,
+    auxiliaries: bool,
+    layout: Option<VividLayout>,
+    side: u8,
+    shared: bool,
+    oriented: bool,
+) -> (Vec<u8>, Vec<u8>) {
     let pura = layout == Some(VividLayout::MetadataOnly);
     let mate = layout == Some(VividLayout::MatchingCurve);
     let mut rgb = Vec::new();
@@ -101,7 +112,7 @@ fn build(
             &[&[0; 4], b"urn:com:huawei:photo:5:0:0:aux:", label, &[0]],
         )
     };
-    let ipco = [
+    let mut ipco = [
         ispe(u32::from(side)),
         ispe(64),
         atom(b"hvcC", &[tile.hevc_config.unwrap()]),
@@ -121,6 +132,11 @@ fn build(
         atom(b"colr", &[b"nclx\0\x02\0\x02\0\x06\x80"]),
     ]
     .concat();
+    if oriented {
+        assert!(mate);
+        ipco.extend(atom(b"irot", &[&[1]]));
+        ipco.extend(atom(b"imir", &[&[1]]));
+    }
     let mut info = vec![0, 0, 0, 0, 0, 9];
     let mut loc = vec![1, 0, 0, 0, 0x44, 0, 0, 9];
     let mut assoc = vec![0, 0, 0, 0, 0, 0, 0, 8];
@@ -169,7 +185,16 @@ fn build(
         &[1, 5, 8, 0x8f],
     );
     item(2, b"hvc1", b"\0", &tile.data, &[2, 0x83]);
-    if mate {
+    if oriented {
+        item(
+            3,
+            b"grid",
+            b"\0",
+            &[0, 0, 0, 0, 0, 64, 0, 64],
+            &[2, 6, 8, 0x93],
+        );
+        item(10, b"hvc1", b"\0", &gain.data, &[2, 0x84, 0x92]);
+    } else if mate {
         item(3, b"grid", b"\0", &[0, 0, 0, 0, 0, 64, 0, 64], &[2, 6, 8]);
         item(10, b"hvc1", b"\0", &gain.data, &[2, 0x84]);
     } else {
@@ -215,6 +240,29 @@ fn build(
     ]
     .concat();
     (file, decode(&encoded).unwrap().rgb)
+}
+
+#[test]
+fn vivid_profile_retains_raw_luma_through_independent_tile_and_grid_transforms() {
+    let profile = Some(VividLayout::MatchingCurve);
+    let (file, _) = build_oriented(129, false, profile, 128, false, true);
+    assert_eq!(
+        ImageIndex::parse(&file).unwrap().vivid_layout().unwrap(),
+        profile
+    );
+    let gain = decode_iso_gain_map(&file).unwrap();
+    assert_eq!((gain.width, gain.height), (64, 64));
+    for (i, &code) in gain.samples.iter().enumerate() {
+        assert_eq!(code, luma(63 - i / 64, 63 - i % 64));
+    }
+    let hdr = decode_iso_hdr(&file).unwrap();
+    assert_eq!(
+        hdr.rgb16_le,
+        decode_iso_hdr_with_threads(&file, 4).unwrap().rgb16_le
+    );
+    let (invalid, _) = build_oriented(130, false, profile, 128, false, true);
+    assert!(decode_iso_gain_map(&invalid).is_err());
+    assert!(decode_iso_hdr(&invalid).is_err());
 }
 
 const CURVE: HuaweiGainCurve = HuaweiGainCurve {

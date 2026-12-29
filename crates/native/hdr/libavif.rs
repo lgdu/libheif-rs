@@ -4,8 +4,20 @@
 use super::{
     DecodeError, HdrRgbaImage, IsoGainMapMetadata, Result, Unsupported, alpha, index, iso_item,
 };
-use crate::{Format, alpha_grid, gain_scale, grid_format, iso_base, with_tile};
+use crate::{Format, alpha_grid, gain_scale, grid, grid_format, iso_base, with_tile};
 use heif_pixels::{Output, PlaneView, reserve_pixels, unpremultiply_sample};
+
+/// How to assemble grid inputs for the integer PQ renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AvifTileTransforms {
+    /// Apply each child's ordered clap, irot and imir before assembly.
+    #[default]
+    Apply,
+    /// Match libavif 5fe987bb's grid decoder by using the coded tile
+    /// rasters. This can expose normally cropped margins. Only choose it
+    /// to reproduce an existing libavif rendering.
+    Stored,
+}
 
 /// Render a PQ AVIF like libavif's integer linear BT.2020 output, using
 /// 1..=64 workers and a nonnegative display headroom in stops. The display
@@ -19,7 +31,9 @@ use heif_pixels::{Output, PlaneView, reserve_pixels, unpremultiply_sample};
 /// base primaries. Scale factors on each axis
 /// must be between 1/2 and 8. The gain texture is scaled in YUV before
 /// conversion to RGB8. Neither rendition may have an ICC profile. The
-/// base cannot have a crop or orientation. Both headrooms are limited
+/// base and gain canvases cannot have a crop or orientation. Individual
+/// tiles may be transformed before assembly if the resulting sampling
+/// remains 4:4:4 and 4:2:0 respectively. Both headrooms are limited
 /// to 7 stops. A legacy limited-range alpha plane is expanded first.
 /// A `prem` base is unassociated at RGB10 before PQ linearisation using
 /// native alpha precision. Like libavif, zero associated coverage clears
@@ -30,28 +44,53 @@ pub fn decode_iso_hdr_rgba_libavif(
     threads: u32,
     display_headroom_stops: f64,
 ) -> Result<HdrRgbaImage> {
+    decode_iso_hdr_rgba_libavif_with_tiles(
+        data,
+        threads,
+        display_headroom_stops,
+        AvifTileTransforms::Apply,
+    )
+}
+
+/// Like [decode_iso_hdr_rgba_libavif], with explicit grid tile handling
+/// for the base, alpha and gain rasters. The parent properties and all
+/// normal layout checks are retained, including grid coverage.
+pub fn decode_iso_hdr_rgba_libavif_with_tiles(
+    data: &[u8],
+    threads: u32,
+    display_headroom_stops: f64,
+    tiles: AvifTileTransforms,
+) -> Result<HdrRgbaImage> {
     let index = index(data, threads)?;
     let mut base = iso_base(&index)?;
-    let item = iso_item(&index)?;
+    let mut item = iso_item(&index)?;
     if !item.orientation.is_empty()
         || !item.metadata.use_base_colour_space
         || base.icc_profile.is_some()
         || item.alternate_icc_profile.is_some()
         || !base.orientation.is_empty()
         || base.clean_aperture.is_some()
-        || base.tiles.iter().any(|t| t.has_transform)
-        || matches!(&item.image, heif_core::PrimaryImage::Grid(g) if g.tiles.iter().any(|t| t.has_transform))
         || grid_format(&base)? != Format::I444p10
     {
         return Err(Unsupported("libavif PQ gain map layout"));
     }
+    let stored = tiles == AvifTileTransforms::Stored;
+    if stored {
+        base.ignore_tile_transformations()
+            .map_err(DecodeError::Container)?;
+        if let heif_core::PrimaryImage::Grid(gain) = &mut item.image {
+            gain.ignore_tile_transformations()
+                .map_err(DecodeError::Container)?;
+        }
+    }
     let (width, height) = (base.width, base.height);
+    let (tw, th) = base.tile_dimensions().map_err(DecodeError::Container)?;
     let size = width
         .checked_mul(height)
         .filter(|&n| n != 0 && n <= heif_pixels::MAX_PIXELS)
         .ok_or(DecodeError::Limit)? as usize;
     let tables = Tables::new(&item.metadata, display_headroom_stops)?;
-    let alpha = alpha_grid::coded_coverage(&index, &mut base, threads)?;
+    let alpha = alpha_grid::coded_coverage(&index, &mut base, threads, stored)?;
     let premultiplied = alpha_grid::premultiplied(&index);
     if premultiplied && alpha.is_none() {
         return Err(DecodeError::Invalid("missing prem alpha"));
@@ -61,7 +100,7 @@ pub fn decode_iso_hdr_rgba_libavif(
     rgba16_le.resize(8 * size, 0);
     let cols = base.columns as usize;
     let stride = width as usize;
-    let band = stride * (base.tiles[0].height.min(height) as usize) * 8;
+    let band = stride * (th.min(height) as usize) * 8;
     // Tile rows occupy disjoint parts of the destination. A single coded
     // picture can instead use dav1d's own thread pool.
     let workers = threads.min(base.rows) as usize;
@@ -73,8 +112,10 @@ pub fn decode_iso_hdr_rgba_libavif(
             let row = first + r;
             let start = row * band / 8;
             for (col, tile) in base.tiles[row * cols..(row + 1) * cols].iter().enumerate() {
-                with_tile(tile, codec_threads, None, |pic| {
-                    let view = pic.view();
+                let mut compose = |view: PlaneView<'_>| -> Result<()> {
+                    if (view.width(), view.height(), view.format()) != (tw, th, Format::I444p10) {
+                        return Err(DecodeError::Invalid("PQ tile layout"));
+                    }
                     let nclx = base.color.unwrap_or_else(|| view.source_color());
                     if !nclx.full_range
                         || nclx.transfer != 16
@@ -83,8 +124,8 @@ pub fn decode_iso_hdr_rgba_libavif(
                     {
                         return Err(Unsupported("libavif PQ base colour"));
                     }
-                    let x = col * tile.width as usize;
-                    let w = (stride - x).min(tile.width as usize);
+                    let x = col * tw as usize;
+                    let w = (stride - x).min(tw as usize);
                     for (y, line) in dst.chunks_exact_mut(8 * stride).enumerate() {
                         let out = &mut line[8 * x..8 * (x + w)];
                         let i = start + y * stride + x;
@@ -103,7 +144,15 @@ pub fn decode_iso_hdr_rgba_libavif(
                         );
                     }
                     Ok(())
-                })??;
+                };
+                if tile.has_transform {
+                    // Keep only the transformed tile in this worker. The
+                    // parent grid can be much larger than the live surface.
+                    let image = grid::planar::child(&base, row * cols + col, None)?;
+                    compose(grid::chroma::Native::new(image).view())?;
+                } else {
+                    with_tile(tile, codec_threads, None, |pic| compose(pic.view()))??;
+                }
             }
         }
         Ok(())
