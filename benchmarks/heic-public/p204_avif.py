@@ -18,6 +18,63 @@ TRIALS = 12
 STAGE = 'pictures wall_ns cpu_ns caller_ns dav1d_ns pixels_ns'
 HEAP = 'peak_bytes allocs scratch_bytes rgb_bytes'
 REPLAY = 'chroma_id bits matrix full page_bytes reserve_ns touch_ns write_ns'
+METER = ('wall_ns process_ns caller_ns dav1d_sum_ns dav1d_union_ns dav1d_cpu_ns '
+         'calls callbacks contexts codec_threads')
+
+
+def self_trial(binary, env, row, path, original, verify):
+    """Clock the same decode boundary. RGB bytes and driver I/O are outside it."""
+    mode = ('check-avif-rgb8' if verify else 'time-avif-rgb8') if original else (
+        'rgb8' if verify else 'time-rgb8')
+    result = subprocess.run([binary, path, str(row['cpus']), mode], env=env,
+                            capture_output=True, check=True, timeout=120)
+    header, rgb = result.stdout.split(b'\n', 1)
+    w, h = row['width'], row['height']
+    if verify:
+        require(header == f'{w} {h} 8'.encode() and len(rgb) == w*h*3
+                and sha256(rgb).hexdigest() == row['rgb_sha256'], 'self worker RGB8')
+    else:
+        require(not rgb and header.startswith(f'{w} {h} {w*h*3} '.encode()), 'self output layout')
+    line, = [s for s in result.stderr.splitlines() if s.startswith(b'AVIF_SELF ')]
+    observed = dict(zip(METER.split(), map(int, line.split()[1:]), strict=True))
+    grid = row['grid']
+    require(observed['contexts'] == (4 if grid else 1) and
+            observed['codec_threads'] == (1 if grid else row['cpus']), 'unexpected dav1d workers')
+    require(0 < observed['dav1d_union_ns'] < observed['wall_ns']
+            and observed['dav1d_sum_ns'] >= observed['dav1d_union_ns'], 'API interval union')
+    if not grid or row['cpus'] == 1:
+        require(observed['dav1d_sum_ns'] == observed['dav1d_union_ns'], 'overlapping adapter calls')
+    cpu = observed['process_ns' if grid else 'caller_ns']
+    require(0 < observed['dav1d_cpu_ns'] < cpu, 'invalid CPU attribution')
+    require(observed['calls'] >= 6 * observed['contexts'], 'incomplete instrumentation')
+    return observed
+
+
+def measure_self(data, report, meter):
+    native = holdout.STACK / 'native/lib'
+    env = dict(os.environ, LD_LIBRARY_PATH=f'{meter}:{native}', LD_BIND_NOW='1')
+    binaries = {'upstream': meter / 'reference-self', 'rust': meter / 'rust-self'}
+    report['meter'] = {'libheif': digest(meter / 'libheif.so.1')}
+    for key, binary in binaries.items():
+        linked = subprocess.check_output(['ldd', binary], env=env, text=True)
+        match = re.search(r'libdav1d\.so\.6 => (.*?) \(', linked)
+        require(match and (native/'libdav1d.so.6').samefile(match[1]), 'wrong measured dav1d')
+        match = re.search(r'libheif\.so\.1 => (.*?) \(', linked)
+        require((match and (meter/'libheif.so.1').samefile(match[1])) if key == 'upstream'
+                else not match, 'wrong measured libheif')
+        report['meter'][key] = digest(binary)
+    samples = dict(holdout.inputs(data, False, avif_only=True))
+    for row in report['rows']:
+        os.sched_setaffinity(0, report['cpus'][:row['cpus']])
+        path = samples[row['label']]
+        observed = {key: [] for key in binaries}
+        for trial in range(-3, TRIALS):
+            for key in list(binaries)[::1 if trial % 2 == 0 else -1]:
+                sample = self_trial(binaries[key], env, row, path, key == 'upstream', trial == -3)
+                if trial >= 0:
+                    observed[key].append(sample)
+        row['self'] = observed
+        print(row['label'], row['cpus'], 'verified paired self times', flush=True)
 
 
 def diagnostic(exe, env, row, path, mode, verify):
@@ -104,7 +161,7 @@ def profile(data, report):
         print(row['label'], row['cpus'], 'verified output, heap and isolated replay', flush=True)
 
 
-def run(data, revision):
+def run(data, revision, meter):
     require(re.fullmatch('[a-f0-9]{40}', revision), 'expected a pinned revision')
     cpus = sorted(os.sched_getaffinity(0))
     require(len(cpus) >= 2, 'two logical CPUs required')
@@ -112,6 +169,7 @@ def run(data, revision):
                   rustc=subprocess.check_output(['rustc', '-V'], text=True).strip(), rows=[])
     try:
         holdout.avif(data, report, previous=holdout.BIN/'p203')
+        measure_self(data, report, meter)
         profile(data, report)
     finally:
         os.sched_setaffinity(0, cpus)
@@ -123,11 +181,12 @@ def main():
     parser.add_argument('--data', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--download', action='store_true')
+    parser.add_argument('--meter', type=Path, required=True)
     args = parser.parse_args()
     args.data.mkdir(exist_ok=True, parents=True)
     list(holdout.inputs(args.data, args.download, avif_only=True))
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-    report = run(args.data, revision)
+    report = run(args.data, revision, args.meter.resolve())
     args.output.write_text(json.dumps(report, separators=(',', ':')) + '\n')
 
 

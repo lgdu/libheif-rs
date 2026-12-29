@@ -11,6 +11,7 @@ base=$root/target/heic-public
 git diff --quiet HEAD -- crates benchmarks/heic-public
 git -C "$previous" diff --quiet HEAD -- crates benchmarks/heic-public
 export CARGO_BUILD_JOBS=${JOBS:-2} CARGO_INCREMENTAL=0 PYTHONDONTWRITEBYTECODE=1
+export CMAKE_GENERATOR="Unix Makefiles"
 unset LD_PRELOAD LD_AUDIT CARGO_BUILD_TARGET RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 manifest=benchmarks/heic-public/Cargo.toml
 cargo fetch --locked --manifest-path "$manifest"
@@ -25,6 +26,7 @@ export PKG_CONFIG_PATH="$native/lib/pkgconfig" LD_LIBRARY_PATH="$native/lib" LIB
 if [[ -x "$base/stack/pkgconf/bin/pkg-config" ]]; then export PATH="$base/stack/pkgconf/bin:$PATH"; fi
 pkg-config --exact-version=1.0.0 dav1d
 pkg-config --exact-version=1.23.7 libheif
+python3 benchmarks/heic-public/avif_meter.py "$native" "$base/stack/heif-build" "$base" "$work/meter"
 cargo build --manifest-path "$previous/$manifest" --target-dir "$work/previous" \
     --release --locked --offline --features avif --bin avif-rgb
 cp "$work/previous/release/avif-rgb" "$base/bin/p203"
@@ -34,5 +36,5 @@ cp "$work/previous/release/avif-stages" "$base/bin/p203-stages"
 cargo build --target-dir "$work/instrumented" -p heif-avif \
     --release --locked --offline --features bench --example avif-output
 cp "$work/instrumented/release/examples/avif-output" "$base/bin/"
-python3 -u benchmarks/heic-public/p204_avif.py --data "$work/inputs" --download \
+python3 -u benchmarks/heic-public/p204_avif.py --data "$work/inputs" --download --meter "$work/meter" \
     --output "$work/avif-$(uname -m).json"
