@@ -16,29 +16,28 @@ from perf import ORDER, STACK, digest, inputs, require, workers
 FIELDS = ("wall_ns process_ns caller_ns native_sum_ns native_union_ns native_api_cpu_ns "
           "native_child_cpu_ns calls contexts requested children packets planes").split()
 PHOTOS = {
-    "P01.heic": ("keeratita/heic-converter", "e66f537c85b825d9e48e8e7e6b009a8905d76b54",
+    # Fetch immutable raw paths. Anonymous GitHub API quotas are shared
+    # with unrelated jobs on hosted runners. Keep the exact P19 bytes.
+    "P01.heic": ("keeratita/heic-converter/20dbf6faa912e05ef4ad21fd9ad23b0bd34a343b/"
+                 "test/fixtures/iphone17-pro-max-udr.heic",
                  "89fb47c50bd9d283bd316fc32e600f71b6efd6c49418693482f0c149265cfe2a"),
-    "P09.heic": ("LingXiFox/LingXiStyle", "cbe998b8ec9378acac987089e9db3a56fe276cc2",
+    "P09.heic": ("LingXiFox/LingXiStyle/2edfb2dd99932b2f4234f48ac61c99986204ec66/"
+                 "Tests/Fixtures/IMG_5296.HEIC",
                  "7edf1625cc05836dadb1749ad92860abc04ebb21e4848d587cf39cf345c5c2db")
 }
 
 
 def extras(data, download=False):
-    for name, (repo, blob, expected) in PHOTOS.items():
-        path = data / name
-        if download:
-            subprocess.run(["curl", "--retry", "3", "-fsSL", "--proto", "=https",
-                            "-H", "Accept: application/vnd.github.raw+json",
-                            f"https://api.github.com/repos/{repo}/git/blobs/{blob}", "-o", path], check=True)
-        require(digest(path) == expected, "unexpected public photo")
-        yield path
+    sources = PHOTOS.copy()
     for label in ("extra-3", "extra-4"):
         relative, expected = FILES[label]
-        path = data / Path(relative).name
+        sources[Path(relative).name] = (relative, expected)
+    for name, (relative, expected) in sources.items():
+        path = data / name
         if download:
-            subprocess.run(["curl", "--retry", "3", "-fsSL", "--proto", "=https",
+            subprocess.run(["curl", "--retry", "3", "--max-time", "180", "-fsSL", "--proto", "=https",
                             "https://raw.githubusercontent.com/" + relative, "-o", path], check=True)
-        require(digest(path) == expected, label)
+        require(digest(path) == expected, name)
         yield path
 
 
