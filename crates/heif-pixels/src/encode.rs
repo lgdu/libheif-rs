@@ -230,6 +230,42 @@ pub fn rgb_to_gbr(
     packed_to_gbr::<3>(rgb, width, height, padded_width, padded_height)
 }
 
+/// Split packed little-endian RGB10 into native-endian 4:4:4 identity
+/// planes. Each 16-bit word must be in 0..=1023. Extend the last pixel
+/// and row independently on each plane before feeding the codec.
+#[doc(hidden)]
+pub fn rgb10_to_gbr(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    padded_width: u32,
+    padded_height: u32,
+) -> Result<Vec<u8>, PixelError> {
+    let (w, h, stride, rows) = geometry(width, height, padded_width, padded_height)?;
+    if rgb.len() != w * h * 6 || !valid_ten(rgb) {
+        return Err(PixelError::Layout);
+    }
+    let mut data = reserve(stride * rows * 6)?;
+    if data.as_ptr().align_offset(2) != 0 {
+        return Err(PixelError::Layout);
+    }
+    for channel in [2, 4, 0] {
+        for row in rgb.chunks_exact(w * 6) {
+            for pixel in row.chunks_exact(6) {
+                let code = u16::from_le_bytes([pixel[channel], pixel[channel + 1]]);
+                data.extend_from_slice(&code.to_ne_bytes());
+            }
+            for _ in w..stride {
+                data.extend_from_within(data.len() - 2..);
+            }
+        }
+        for _ in h..rows {
+            data.extend_from_within(data.len() - 2 * stride..);
+        }
+    }
+    Ok(data)
+}
+
 /// Split packed RGBA8 into G, B and R planes without staging RGB triples.
 #[doc(hidden)]
 pub fn rgba_to_gbr(

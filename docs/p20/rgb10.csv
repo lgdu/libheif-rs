@@ -1,0 +1,46 @@
+file,base,alpha_depth,gain,base_rgba10_fnv64,gain_rgba10_fnv64,libavif
+equal-flat.heic,144x132,10,144x132,d671d32cb5f51591,375a3fdd62200af3,
+equal-grid.heic,144x132,10,144x132,d671d32cb5f51591,375a3fdd62200af3,
+half-flat.heic,144x132,10,72x66,d671d32cb5f51591,46fd729c4cd2aca3,
+half-grid.heic,144x132,10,72x66,d671d32cb5f51591,46fd729c4cd2aca3,
+quarter-flat.heic,144x132,10,36x33,d671d32cb5f51591,adce87820ee782ea,
+quarter-grid.heic,144x132,10,36x33,d671d32cb5f51591,adce87820ee782ea,
+three-halves-flat.heic,144x132,10,96x88,d671d32cb5f51591,ab7fa9520aa70471,
+three-halves-grid.heic,144x132,10,96x88,d671d32cb5f51591,ab7fa9520aa70471,
+fraction-flat.heic,144x132,10,60x55,d671d32cb5f51591,4792999d383dc8b0,
+fraction-grid.heic,144x132,10,60x55,d671d32cb5f51591,4792999d383dc8b0,
+rotated.heic,128x128,0,80x80,c43e191ad67da325,3707df5fa00e569d,
+equal-flat.avif,144x132,10,144x132,d671d32cb5f51591,375a3fdd62200af3,alpha depth differs
+equal-grid.avif,144x132,10,144x132,d671d32cb5f51591,375a3fdd62200af3,alpha depth differs
+half-flat.avif,144x132,10,72x66,d671d32cb5f51591,46fd729c4cd2aca3,alpha depth differs
+half-grid.avif,144x132,10,72x66,d671d32cb5f51591,46fd729c4cd2aca3,alpha depth differs
+quarter-flat.avif,144x132,10,36x33,d671d32cb5f51591,adce87820ee782ea,alpha depth differs
+quarter-grid.avif,144x132,10,36x33,d671d32cb5f51591,adce87820ee782ea,alpha depth differs
+three-halves-flat.avif,144x132,10,96x88,d671d32cb5f51591,ab7fa9520aa70471,alpha depth differs
+three-halves-grid.avif,144x132,10,96x88,d671d32cb5f51591,ab7fa9520aa70471,alpha depth differs
+fraction-flat.avif,144x132,10,60x55,d671d32cb5f51591,4792999d383dc8b0,alpha depth differs
+fraction-grid.avif,144x132,10,60x55,d671d32cb5f51591,4792999d383dc8b0,alpha depth differs
+larger-flat.avif,144x132,10,192x176,d671d32cb5f51591,bd72008a61753185,alpha depth differs
+larger-grid.avif,144x132,10,192x176,d671d32cb5f51591,bd72008a61753185,alpha depth differs
+two-axes-flat.avif,144x132,10,18x264,d671d32cb5f51591,46fd729c4cd2aca3,alpha depth differs
+two-axes-grid.avif,144x132,10,18x264,d671d32cb5f51591,46fd729c4cd2aca3,alpha depth differs
+edge-ratios-flat.avif,144x132,10,288x17,d671d32cb5f51591,a577178a8da7bf5f,alpha depth differs
+edge-ratios-grid.avif,144x132,10,288x17,d671d32cb5f51591,a577178a8da7bf5f,alpha depth differs
+rotated.avif,128x128,0,80x80,c43e191ad67da325,3707df5fa00e569d,rotation differs
+strict-equal-flat.avif,144x132,8,144x132,8ac279aae779fc65,375a3fdd62200af3,planes exact
+strict-equal-grid.avif,144x132,8,144x132,8ac279aae779fc65,375a3fdd62200af3,planes exact
+strict-half-flat.avif,144x132,8,72x66,8ac279aae779fc65,46fd729c4cd2aca3,planes exact
+strict-half-grid.avif,144x132,8,72x66,8ac279aae779fc65,46fd729c4cd2aca3,planes exact
+strict-quarter-flat.avif,144x132,8,36x33,8ac279aae779fc65,adce87820ee782ea,planes exact
+strict-quarter-grid.avif,144x132,8,36x33,8ac279aae779fc65,adce87820ee782ea,planes exact
+strict-three-halves-flat.avif,144x132,8,96x88,8ac279aae779fc65,ab7fa9520aa70471,planes exact
+strict-three-halves-grid.avif,144x132,8,96x88,8ac279aae779fc65,ab7fa9520aa70471,planes exact
+strict-fraction-flat.avif,144x132,8,60x55,8ac279aae779fc65,4792999d383dc8b0,planes exact
+strict-fraction-grid.avif,144x132,8,60x55,8ac279aae779fc65,4792999d383dc8b0,planes exact
+strict-larger-flat.avif,144x132,8,192x176,8ac279aae779fc65,bd72008a61753185,planes exact
+strict-larger-grid.avif,144x132,8,192x176,8ac279aae779fc65,bd72008a61753185,planes exact
+strict-two-axes-flat.avif,144x132,8,18x264,8ac279aae779fc65,46fd729c4cd2aca3,planes exact
+strict-two-axes-grid.avif,144x132,8,18x264,8ac279aae779fc65,46fd729c4cd2aca3,planes exact
+strict-edge-ratios-flat.avif,144x132,8,288x17,8ac279aae779fc65,a577178a8da7bf5f,planes exact
+strict-edge-ratios-grid.avif,144x132,8,288x17,8ac279aae779fc65,a577178a8da7bf5f,planes exact
+strict-rotated.avif,128x128,0,80x80,c43e191ad67da325,3707df5fa00e569d,planes exact

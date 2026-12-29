@@ -37,6 +37,18 @@ pub struct IsoGainInput<'a> {
     pub metadata: IsoGainMapMetadata,
 }
 
+/// Full-range RGB10 data for [encode_iso_gain_map_rgb10]. The texture
+/// contains three independent gain channels, not display-referred colour.
+#[derive(Clone, Copy, Debug)]
+pub struct IsoRgb10Input<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// Packed little-endian RGB words in 0..=1023, six bytes per pixel.
+    pub rgb10_le: &'a [u8],
+    /// Must contain three parameter sets.
+    pub metadata: IsoGainMapMetadata,
+}
+
 /// Full-resolution, display-oriented coverage for an ISO gain-map base.
 /// The input base is always straight. `mode` selects how it is stored.
 /// Coverage is encoded losslessly, independently of the two colour settings.
@@ -125,16 +137,16 @@ fn check_scale(
     (w, h): (u32, u32),
     (x, y): (u32, u32),
     gain: &IsoGainInput<'_>,
+    wide: bool,
 ) -> Result<(), EncodeError> {
-    let count = u64::from(gain.width) * u64::from(gain.height) * u64::from(gain.metadata.channels);
-    let scale = if gain.metadata.channels == 1 {
-        [1, 2, 4].iter().any(|k| (k * x, k * y) == (w, h))
-    } else {
-        x <= w * crate::hdr::MAX_RGB_GAIN_RATIO as u32
-            && w <= 4 * x
-            && u64::from(w) * u64::from(y) == u64::from(h) * u64::from(x)
-    };
-    if !scale || count != gain.samples.len() as u64 {
+    let count = u64::from(gain.width)
+        * u64::from(gain.height)
+        * u64::from(gain.metadata.channels)
+        * if wide { 2 } else { 1 };
+    let codec = if cfg!(heif_av1) { *b"av01" } else { *b"hvc1" };
+    if !gain.metadata.supports_dimensions(codec, (w, h), (x, y))
+        || count != gain.samples.len() as u64
+    {
         return Err(Invalid("gain raster"));
     }
     Ok(())
@@ -379,6 +391,60 @@ pub fn encode_iso_gain_map_with_presentation(
     tile_workers: u32,
     presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
+    encode_texture(
+        base,
+        (gain, false),
+        alpha,
+        options,
+        grids,
+        tile_workers,
+        presentation,
+    )
+}
+
+/// Encode an ISO pair using a full-range RGB10 gain texture. All three
+/// channels retain their exact code values through lossless 4:4:4 identity
+/// coding. Set `options.gain` to [EncodeMode::Lossless]. The base and
+/// optional mask have their own formats and may use different tile sizes.
+/// See [encode_iso_gain_map_with_presentation] for geometry and metadata.
+pub fn encode_iso_gain_map_rgb10(
+    base: IsoBase<'_>,
+    gain: IsoRgb10Input<'_>,
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    grids: Option<IsoGridOptions<'_>>,
+    tile_workers: u32,
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>, EncodeError> {
+    if gain.metadata.channels != 3 || options.gain != EncodeMode::Lossless {
+        return Err(Invalid("RGB10 gain format or mode"));
+    }
+    let input = IsoGainInput {
+        width: gain.width,
+        height: gain.height,
+        samples: gain.rgb10_le,
+        metadata: gain.metadata,
+    };
+    encode_texture(
+        base,
+        (input, true),
+        alpha,
+        options,
+        grids,
+        tile_workers,
+        presentation,
+    )
+}
+
+fn encode_texture(
+    base: IsoBase<'_>,
+    (gain, wide): (IsoGainInput<'_>, bool),
+    alpha: Option<IsoAlphaInput<'_>>,
+    options: IsoEncodeOptions,
+    grids: Option<IsoGridOptions<'_>>,
+    tile_workers: u32,
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>, EncodeError> {
     presentation.validate().map_err(container_error)?;
     let m = gain.metadata;
     m.to_tmap().map_err(container_error)?;
@@ -433,7 +499,11 @@ pub fn encode_iso_gain_map_with_presentation(
         GridTransform::display_size((w, h), base_ops).map_err(container_error)?,
         GridTransform::display_size(gain_size, gain_ops).map_err(container_error)?,
         &gain,
+        wide,
     )?;
+    if wide && !heif_pixels::valid_ten(gain.samples) {
+        return Err(Invalid("RGB10 samples"));
+    }
     let mask = alpha
         .map(|a| {
             crate::encode_rgba::alpha_format(a.samples, (w * h) as usize, a.bit_depth)
@@ -509,7 +579,7 @@ pub fn encode_iso_gain_map_with_presentation(
         None
     };
     if let Some((grids, layout)) = gain_layout {
-        let maps = layout.gain(gain, options, tile_workers)?;
+        let maps = layout.gain(gain, wide, options, tile_workers)?;
         return tiled::mux(
             &tiles,
             (w, h),
@@ -520,7 +590,9 @@ pub fn encode_iso_gain_map_with_presentation(
             presentation,
         );
     }
-    let input = if m.channels == 1 {
+    let input = if wide {
+        Input::Rgb10(gain.samples)
+    } else if m.channels == 1 {
         Input::Planar(gain.samples, Format::I400)
     } else {
         Input::Rgb(gain.samples)

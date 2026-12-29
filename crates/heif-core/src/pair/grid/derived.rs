@@ -71,6 +71,7 @@ enum Role {
     Image,
     Overlay { icc: bool },
     ToneMapInput,
+    IsoGain,
     Alpha,
     AppleGain,
 }
@@ -79,7 +80,9 @@ impl Role {
     fn parse(self, file: &[u8]) -> Result<Source<'_>> {
         match self {
             Self::Overlay { icc } => Source::parse_overlay_with_icc(file, icc),
-            Self::Alpha | Self::AppleGain => Source::parse(file),
+            // Match the single-texture writer. PQ/HLG are transfer
+            // functions for a reverse mapping's base, not gain samples.
+            Self::Alpha | Self::AppleGain | Self::IsoGain => Source::parse(file),
             _ => Source::parse_for(file, true),
         }
     }
@@ -288,7 +291,7 @@ impl<'a> Builder<'a> {
         };
         let colr = match self.role {
             Role::Image | Role::Overlay { .. } => first.fields.colr,
-            Role::ToneMapInput => Some(first.fields.colr.unwrap_or(PLANAR)),
+            Role::ToneMapInput | Role::IsoGain => Some(first.fields.colr.unwrap_or(PLANAR)),
             Role::Alpha | Role::AppleGain => None,
         };
         let profile = match colr {
@@ -444,7 +447,7 @@ fn mux_graphs(
     let mut base = Builder::graph(items, role)?;
     let av1 = base.first.kind == *b"av01";
     let map = if let Some((items, metadata, alt)) = gain {
-        let texture = Builder::graph(items, Role::ToneMapInput)?;
+        let texture = Builder::graph(items, Role::IsoGain)?;
         let tone = ToneMap::new(
             &base.first,
             base.display,

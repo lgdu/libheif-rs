@@ -190,7 +190,6 @@ impl Plan {
             false,
         )
     }
-    #[cfg(heif_av1)]
     pub(super) fn rgb10(self, base: Base<'_>, map: super::Rgb10GainMap) -> Result<HdrImage> {
         self.render::<3>(
             base,
@@ -295,22 +294,17 @@ impl<'a, const N: usize> Applied<'a, N> {
             .into_iter()
             .find(|s| (s * w, s * h) == plan.size)
             .unwrap_or(0);
-        if wide && (N != 3 || scale != 1) {
-            return Err(Unsupported("RGB10 gain map scale"));
+        if wide && N != 3 {
+            return Err(Unsupported("RGB10 gain map channels"));
         }
+        let codec = if cfg!(heif_av1) { *b"av01" } else { *b"hvc1" };
         if scale == 0
             && (N != 3
-                || w > width * super::MAX_RGB_GAIN_RATIO
-                || h > height * super::MAX_RGB_GAIN_RATIO
-                // AVIF maps may have a different aspect ratio and grid.
-                // Bound each axis separately. Row and column projections
-                // already use independent, clamped pixel-centre coordinates.
-                || if cfg!(heif_av1) {
-                    8 * w < width || 8 * h < height
-                } else {
-                    4 * w < width || 4 * h < height
-                        || w as u64 * height as u64 != h as u64 * width as u64
-                })
+                || !plan.metadata.supports_dimensions(
+                    codec,
+                    (width as u32, height as u32),
+                    (w as u32, h as u32),
+                ))
         {
             return Err(Unsupported("RGB gain map scale"));
         }
@@ -319,31 +313,35 @@ impl<'a, const N: usize> Applied<'a, N> {
         } else {
             (w, 1)
         };
+        let max = if wide { 1023 } else { 255 };
         let (dx, dy, last) = match scale {
             0 => (
                 2 * (width / divisor_x) as u64,
                 2 * (height / divisor_y) as u64,
                 16320,
             ),
-            1 if wide => (2, 2, 1023),
-            1 => (2, 2, 255),
-            s => (2 * s as u64, 2 * s as u64, 255 * 4 * s * s),
+            1 => (2, 2, max),
+            s => (2 * s as u64, 2 * s as u64, max * 4 * s * s),
         };
         // If the reduced denominator divides 64, every unit-gamma
         // lookup already lands on an exact table entry. A compact table
         // indexed by the integer numerator is also exact for nonlinear
         // channels, which would otherwise evaluate powf per pixel.
-        // When every channel requires direct evaluation, no interpolated
-        // unit-gamma result needs preserving. Cap both cases at 16322 entries.
-        let compact = cfg!(heif_av1)
-            && scale == 0
-            && dx * dy <= 64
-            && (64 % (dx * dy) == 0
-                || super::precise::needed(&plan.metadata)
-                || plan.metadata.gamma.iter().all(|g| *g != 1.));
-        let fractional = scale == 0 && !compact;
+        // At 10 bits keep at most 1023 * 16 + 2 entries per channel.
+        // Larger denominators use the full integer numerator directly.
+        let compact = scale == 0
+            && if wide {
+                dx * dy <= 16
+            } else {
+                cfg!(heif_av1)
+                    && dx * dy <= 64
+                    && (64 % (dx * dy) == 0
+                        || super::precise::needed(&plan.metadata)
+                        || plan.metadata.gamma.iter().all(|g| *g != 1.))
+            };
+        let fractional = scale == 0 && !compact || wide && scale == 4;
         let last = if compact {
-            (255 * dx * dy) as usize
+            max * (dx * dy) as usize
         } else {
             last
         };
@@ -359,7 +357,7 @@ impl<'a, const N: usize> Applied<'a, N> {
         let quant = 65535. / plan.headroom;
         let lut = std::array::from_fn(|c| {
             if fractional
-                && (plan.metadata.gamma[c] != 1. || super::precise::needed(&plan.metadata))
+                && (wide || plan.metadata.gamma[c] != 1. || super::precise::needed(&plan.metadata))
             {
                 return Vec::new();
             }
@@ -373,7 +371,7 @@ impl<'a, const N: usize> Applied<'a, N> {
             divisor_x,
             divisor_y,
             #[cfg(target_arch = "x86_64")]
-            blocks: if N == 3 && matches!(scale, 0 | 2) && dx <= 127 && dy <= 127 {
+            blocks: if !wide && N == 3 && matches!(scale, 0 | 2) && dx <= 127 && dy <= 127 {
                 avx2::blocks(&columns, dx, w * 3)
             } else {
                 Vec::new()
@@ -398,7 +396,8 @@ impl<'a, const N: usize> Applied<'a, N> {
         }
         let den = (self.dx * self.dy) as f64;
         if table.is_empty() {
-            return factor(&self.plan, c, sum as f64 / (den * 255.));
+            let max = if self.wide { 1023. } else { 255. };
+            return factor(&self.plan, c, sum as f64 / (den * max));
         }
         // Interpolate factors only for unit gamma. Preserve the original
         // integer bilinear numerator up to this point (<= 1020*MAX_PIXELS).
@@ -451,19 +450,24 @@ impl<'a, const N: usize> Applied<'a, N> {
                 let gains: [f64; N] = std::array::from_fn(|c| {
                     let l = col.left + c;
                     let r = col.right + c;
-                    let mix = |row: &[u8]| {
-                        (self.dx - col.frac) * u64::from(row[l]) + col.frac * u64::from(row[r])
+                    let sample = |row: &[u8], pos: usize| {
+                        if self.wide {
+                            u64::from(u16::from_le_bytes([row[2 * pos], row[2 * pos + 1]]))
+                        } else {
+                            u64::from(row[pos])
+                        }
                     };
-                    let sum = if self.wide {
-                        // Full-size RGB10 gain stores one little-endian
-                        // word per channel. No RGB8 intermediate or scaling.
-                        u64::from(u16::from_le_bytes([a[2 * l], a[2 * l + 1]]))
-                    } else if self.scale == 1 {
-                        u64::from(a[l])
+                    let sum = if self.scale == 1 {
+                        sample(a, l)
                     } else {
+                        // Unrounded pixel-centre interpolation. The numerator
+                        // is bounded by 4 * MAX_PIXELS * 1023 in either depth.
+                        let mix = |row: &[u8]| {
+                            (self.dx - col.frac) * sample(row, l) + col.frac * sample(row, r)
+                        };
                         (self.dy - dy) * mix(a) + dy * mix(b)
                     };
-                    if cfg!(heif_av1) && FRACTIONAL && self.lut[c].is_empty() {
+                    if (cfg!(heif_av1) || self.wide) && FRACTIONAL && self.lut[c].is_empty() {
                         // High bits of the multiplicative hash spread out
                         // even numerators. A collision simply replaces a slot.
                         let index = sum.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 57;
@@ -522,9 +526,10 @@ impl<const N: usize> Applied<'_, N> {
         let step = self.plan.step();
         assert_eq!(src.len(), n * step);
         let mut end = 0;
-        let direct = cfg!(heif_av1) && self.scale == 1 && x + n <= self.width;
+        let direct = (cfg!(heif_av1) || self.wide) && self.scale == 1 && x + n <= self.width;
         // The bilinear shuffles can advance by at most one gain texel.
-        let filtered = self.width <= self.plan.size.0
+        let filtered = !self.wide
+            && self.width <= self.plan.size.0
             && matches!(self.scale, 0 | 2)
             && self.columns.len() >= x + n
             && self.dx * self.dy * 255 <= i32::MAX as u64;

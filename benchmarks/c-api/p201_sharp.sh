@@ -65,3 +65,6 @@ cmp "$stage/pq.csv" docs/p20/pq.csv
 python3 benchmarks/c-api/p20_layers.py --prefix "$reference" --rust "$lib" --avif "$third" \
   --output "$stage/layers.csv"
 cmp "$stage/layers.csv" docs/p20/layers.csv
+python3 benchmarks/c-api/p20_rgb10.py --prefix "$reference" --rust "$lib" --avif "$third" \
+  --output "$stage/rgb10.csv"
+cmp "$stage/rgb10.csv" docs/p20/rgb10.csv

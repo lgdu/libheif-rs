@@ -835,6 +835,10 @@ def p20(tables):
               "crates/native/grid/derived.rs crates/native/grid_builder/layer.rs "
               "crates/native/grid_builder.rs crates/native/grid_encode/planar.rs "
               "crates/native/gain_encode/layers.rs benchmarks/c-api/p20_layers.py docs/p20/layers.csv")
+    wide = ("crates/heif-core/src/pair/gain.rs crates/native/hdr/rgb10.rs crates/native/hdr/applied.rs "
+            "crates/native/gain_encode.rs crates/native/gain_encode/wide.rs crates/native/gain_encode/tiled.rs "
+            "crates/heif-pixels/src/encode.rs crates/heif-avif/tests/gain.rs "
+            "benchmarks/c-api/p20_rgb10.py benchmarks/c-api/p20_rgb10.c docs/p20/rgb10.csv")
     web = ("crates/heif-webcodecs/webcodecs.mjs crates/heif-webcodecs/webcodecs.test.mjs "
            "crates/heif-webcodecs/src/software/movie.rs crates/heif-webcodecs/src/software/edits.rs "
            "benchmarks/sequence/web_monochrome.py benchmarks/sequence/web_passes.py "
@@ -884,12 +888,15 @@ def p20(tables):
                             "docs/p204-perf.zh-CN.md docs/p20/perf/decode.csv docs/p20/perf/trials.csv "
                             "docs/p20/perf/self-trials.csv")
             elif table == "features" and row.name == "AVIF ISO 增益图封装":
+                gap = gap.replace("缺逐块追加及分块增益图编码。", "")
+                gap = gap.replace("支持 Y8、RGB8、10 位 PQ", "支持 Y8、RGB8、RGB10、10 位 PQ")
                 gap += (" P20 HEIC 和 AVIF 各 8 份核对 altr、两套 ICC 与 clli、mdcv 关联及两个输入的 RGBA10。"
-                        "严格 libavif 按顺序选择基图或连同增益图解码。手机自动显示亮度未验证。")
+                        "严格 libavif 按顺序选择基图或连同增益图解码。手机自动显示亮度未验证。"
+                        "GridLayer 支持分块写入。encode_iso_gain_map_rgb10 对增益使用无损 4:4:4 恒等矩阵。")
                 evidence = ("crates/heif-core/src/pair/presentation.rs crates/heif-core/src/item/iso.rs "
                             "crates/native/gain_encode.rs crates/native/gain_encode/presentation.rs "
                             "benchmarks/c-api/p20_presentation.c benchmarks/c-api/p20_presentation.py "
-                            "docs/p20/presentation.csv")
+                            "docs/p20/presentation.csv " + layers + " " + wide)
             elif table == "features" and row.name in ("HEIC Apple 增益图解码", "XMP"):
                 gap = gap.replace("未写入 Apple XMP 增益图。", "")
                 gap = gap.replace("缺通用 XMP 读取、压缩与写入。", "未覆盖所有 XMP 压缩方式。")
@@ -900,12 +907,16 @@ def p20(tables):
                             "crates/native/hdr/apple_graphs.rs crates/native/hdr/alpha.rs "
                             "benchmarks/c-api/p20_apple.c benchmarks/c-api/p20_apple.py docs/p20/apple.csv")
             elif table == "features" and row.name in ("AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
+                gap = gap.replace("保留独立 AV1 增益图的 10 位码值", "保留独立、网格和身份派生增益图的 10 位码值")
+                gap = gap.replace("三通道 RGB8 宽高可分别为底图的 1/8 至 2 倍，RGB10 仅支持独立等大增益图。",
+                                  "三通道 RGB8 和 RGB10 宽高可分别为底图的 1/8 至 2 倍。")
                 gap += (" P20 PQ 路径对底图、覆盖与增益子块分别按显示坐标处理，显式 "
                         "AvifTileTransforms::Stored 可复现 libavif 5fe987bb 的编码坐标。"
-                        "两种口径各核对 48 组。子块变换后增益仍须为 4:2:0。")
+                        "两种口径各核对 48 组。该兼容模式子块变换后增益仍须为 4:2:0。"
+                        "独立 RGB10 路径另核对 45 份 HEIC 与 AVIF，17 份严格 AVIF 核对原始平面。")
                 evidence = ("crates/native/hdr/libavif.rs crates/heif-avif/src/gain_scale.rs "
                             "crates/heif-avif/tests/alpha_gain/pq_tiles.rs crates/native/alpha_grid.rs "
-                            "benchmarks/c-api/p20_pq.py benchmarks/c-api/p20_pq.c docs/p20/pq.csv")
+                            "benchmarks/c-api/p20_pq.py benchmarks/c-api/p20_pq.c docs/p20/pq.csv " + wide)
             elif table == "features" and row.name == "网格解码":
                 gap += (" P20 标记明确的 Samsung 和 HDR Vivid 标量增益网格支持有序裁剪和方向。"
                         "Vivid 按原始 4:2:0 平面检查所有可见色度，覆盖奇数边界。")

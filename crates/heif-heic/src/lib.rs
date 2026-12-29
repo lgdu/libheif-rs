@@ -93,10 +93,10 @@ pub use encoder::sequence_config as plugin_sequence_config;
 pub use encoder::{
     DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
     HevcGopOptions, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
-    SequenceEncoder, SequenceEncodingOptions, StillControls, derive_iso_gain_map, encode,
-    encode_controlled, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
+    IsoRgb10Input, SequenceEncoder, SequenceEncodingOptions, StillControls, derive_iso_gain_map,
+    encode, encode_controlled, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,
     encode_grid_rgba, encode_hdr_with_threads, encode_iso_gain_map, encode_iso_gain_map_grids,
-    encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
     encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
     encode_iso_gain_map_with_tile_workers, encode_lossless, encode_lossless_with_threads,
     encode_planar, encode_planar_in_place, encode_planar_in_place_with_threads,
@@ -167,11 +167,12 @@ pub use hdr::oppo::{
     decode_oppo_hdr_with_threads,
 };
 pub use hdr::{
-    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions, RgbGainMap,
-    SdrToneMap, base_transfer, decode_gain_map, decode_gain_map_with_threads, decode_hdr,
-    decode_hdr_rgba, decode_hdr_rgba_with_threads, decode_hdr_with_threads,
-    decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
-    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut, IsoHdrOptions,
+    Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer, decode_gain_map,
+    decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba, decode_hdr_rgba_with_threads,
+    decode_hdr_with_threads, decode_icc_bt2020_with_threads, decode_iso_gain_map,
+    decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
+    decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
     decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
     decode_iso_hdr_with_options, decode_iso_hdr_with_threads,
 };

@@ -13,9 +13,10 @@ use Source as Input;
 use encode_frame as encode_input;
 pub use gain::{
     DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
-    derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids, encode_iso_gain_map_tiled,
-    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
-    encode_iso_gain_map_with_presentation, encode_iso_gain_map_with_tile_workers,
+    IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids,
+    encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
+    encode_iso_gain_map_with_tile_workers,
 };
 fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
     if w == 0 || h == 0 {
@@ -189,7 +190,7 @@ pub fn version() -> &'static str {
 enum Encoding {
     Hdr(u16),
     RgbLossy,
-    Gbr,
+    Gbr(Format),
     Planar(Format),
 }
 
@@ -198,8 +199,7 @@ impl Encoding {
         match self {
             Self::RgbLossy => Format::I420,
             Self::Hdr(_) => Format::I420p10,
-            Self::Gbr => Format::I444,
-            Self::Planar(format) => format,
+            Self::Gbr(format) | Self::Planar(format) => format,
         }
     }
 }
@@ -232,6 +232,7 @@ enum Source<'a> {
     ),
     RgbStrided(&'a [u8], usize),
     Rgb(&'a [u8]),
+    Rgb10(&'a [u8]),
     Rgba(&'a [u8]),
     Alpha(&'a [u8], Format, bool),
     Planar(&'a [u8], Format),
@@ -421,7 +422,7 @@ fn encode_configured(
         Source::Rgba(rgba) if mode == EncodeMode::Lossless => {
             let gbr =
                 heif_pixels::rgba_to_gbr(rgba, width, height, width, height).map_err(rgb_error)?;
-            (Cow::Owned(gbr), Encoding::Gbr)
+            (Cow::Owned(gbr), Encoding::Gbr(Format::I444))
         }
         Source::Rgba(rgba) => {
             let yuv = heif_pixels::rgba_to_i420(rgba, width, height).map_err(rgb_error)?;
@@ -429,7 +430,19 @@ fn encode_configured(
         }
         Source::Rgb(rgb) if mode == EncodeMode::Lossless => {
             let gbr = rgb_to_gbr(rgb, width, height, width, height).map_err(rgb_error)?;
-            (Cow::Owned(gbr), Encoding::Gbr)
+            (Cow::Owned(gbr), Encoding::Gbr(Format::I444))
+        }
+        Source::Rgb10(rgb) => {
+            if mode != EncodeMode::Lossless {
+                return Err(Invalid("RGB10 requires lossless coding"));
+            }
+            let gbr = heif_pixels::rgb10_to_gbr(rgb, width, height, width, height).map_err(
+                |e| match e {
+                    PixelError::Limit => Limit,
+                    _ => Invalid("RGB10 samples"),
+                },
+            )?;
+            (Cow::Owned(gbr), Encoding::Gbr(Format::I444p10))
         }
         Source::Hdr(image, source, transfer, coverage) => {
             let pixels = hdr::convert(
@@ -500,7 +513,7 @@ fn encode_configured(
             } else {
                 0
             },
-            c_int::from(matches!(encoding, Encoding::Gbr)),
+            c_int::from(matches!(encoding, Encoding::Gbr(_))),
             alpha,
             c_int::from(mode == EncodeMode::Lossless),
             controls.map_or(ptr::null(), ptr::from_ref),

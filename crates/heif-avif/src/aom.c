@@ -97,7 +97,7 @@ int heif_rs_av1(const uint8_t *pixels, size_t size, unsigned w, unsigned h, unsi
     if (hdr_transfer && (alpha || identity || chroma != I420 || depth != 10 ||
                          (hdr_transfer != 16 && hdr_transfer != 18))) return -1;
     if ((alpha && chroma != MONO) || chroma > I444 || (!high && depth != 8) ||
-        (identity && (chroma != I444 || high || !lossless)) ||
+        (identity && (chroma != I444 || depth == 12 || !lossless)) ||
         (high && (uintptr_t)pixels % _Alignof(uint16_t))) return -1;
     int version;
     NATIVE(version = aom_codec_version());

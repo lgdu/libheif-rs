@@ -185,6 +185,29 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("docs/p20/layers.csv", features[name].evidence.split())
         self.assertIn("docs/p20/distribution/native.csv", features["动态插件"].evidence.split())
 
+    def test_p20_rgb10_gain_textures(self):
+        with (ROOT / "docs/p20/rgb10.csv").open() as f:
+            rows = {row["file"]: row for row in csv.DictReader(f)}
+        self.assertEqual(len(rows), 45)
+        self.assertEqual(sum(k.endswith(".heic") for k in rows), 11)
+        self.assertEqual(sum(r["libavif"] == "planes exact" for r in rows.values()), 17)
+        self.assertEqual(sum(r["libavif"] == "rotation differs" for r in rows.values()), 1)
+        self.assertEqual(sum(r["libavif"] == "alpha depth differs" for r in rows.values()), 16)
+        self.assertEqual(rows["strict-two-axes-grid.avif"]["gain"], "18x264")
+        self.assertEqual(rows["strict-edge-ratios-flat.avif"]["gain"], "288x17")
+        for name, row in rows.items():
+            digest = row["gain_rgba10_fnv64"]
+            self.assertRegex(digest, r"^[0-9a-f]{16}$")
+            if "-grid." in name:
+                self.assertEqual(digest, rows[name.replace("-grid.", "-flat.")]["gain_rgba10_fnv64"])
+            if name.startswith("strict-"):
+                self.assertEqual(digest, rows[name.removeprefix("strict-")]["gain_rgba10_fnv64"])
+        features = {row.name: row for row in self.latest["features"]}
+        for name in ("AVIF ISO 增益图封装", "AVIF ISO 增益图解码", "AVIF ISO HDR 合成"):
+            self.assertNotIn("仅支持独立等大增益图", features[name].gap)
+            self.assertNotIn("缺逐块追加", features[name].gap)
+            self.assertIn("docs/p20/rgb10.csv", features[name].evidence.split())
+
     def test_p20_web_monochrome_and_bounded_repetition(self):
         def read(name):
             with (ROOT / "docs/p20" / name).open() as f:

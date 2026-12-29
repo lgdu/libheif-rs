@@ -42,7 +42,7 @@ impl GridLayer<'_> {
 
     /// Write an ISO 21496-1 image from a completed base and a separately
     /// tiled gain texture. A scalar gain uses Y8, a three-channel gain
-    /// uses 8-bit colour. Base profiles and scale constraints are the same
+    /// uses 8- or 10-bit colour. Base profiles and scale constraints are the same
     /// as [heif_core::mux_derived_with_presentation].
     ///
     /// An RGBA or planar-with-alpha base supplies its own coverage.

@@ -13,9 +13,10 @@ use std::{
 mod gain;
 pub use gain::{
     DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
-    derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids, encode_iso_gain_map_tiled,
-    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
-    encode_iso_gain_map_with_presentation, encode_iso_gain_map_with_tile_workers,
+    IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids,
+    encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
+    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
+    encode_iso_gain_map_with_tile_workers,
 };
 #[path = "../../native/grid_encode.rs"]
 pub(crate) mod grid;
@@ -344,6 +345,7 @@ fn storage_dimensions(width: u32, height: u32) -> Result<(u32, u32), EncodeError
 
 enum Input<'a> {
     Rgb(&'a [u8]),
+    Rgb10(&'a [u8]),
     RgbStrided(&'a [u8], usize),
     Hdr(
         &'a crate::HdrImage,
@@ -548,7 +550,7 @@ fn encode_configured(
     let (w, h) = storage_dimensions(width, height)?;
     let depth = match &input {
         Input::Rgb(_) | Input::RgbStrided(..) | Input::Rgba(_) => 8,
-        Input::Hdr(..) | Input::HdrPlanar(..) => 10,
+        Input::Hdr(..) | Input::HdrPlanar(..) | Input::Rgb10(_) => 10,
         Input::Planar(_, format) | Input::InPlace(_, format) | Input::Alpha(_, format) => {
             format.bit_depth()
         }
@@ -628,6 +630,16 @@ fn encode_configured(
             Color::Identity,
             rgb_to_gbr(data, width, height, w, h).map(Cow::Owned),
         ),
+        Input::Rgb10(data) => {
+            if !lossless {
+                return Err(Invalid("RGB10 requires lossless coding"));
+            }
+            (
+                Format::I444p10,
+                Color::Identity,
+                heif_pixels::rgb10_to_gbr(data, width, height, w, h).map(Cow::Owned),
+            )
+        }
         Input::Rgb(data) => (
             Format::I420,
             Color::Implicit,
@@ -638,6 +650,7 @@ fn encode_configured(
     let input_error = |err| match err {
         PixelError::Limit => Limit,
         _ if color == Color::Planar => Invalid("planar samples"),
+        _ if color == Color::Identity && depth == 10 => Invalid("RGB10 samples"),
         _ => Invalid("RGB8 buffer length"),
     };
     let pixels = pixels.map_err(input_error)?;

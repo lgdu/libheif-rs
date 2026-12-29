@@ -61,6 +61,28 @@ fn fraction(value: f64, signed: bool) -> Result<[u8; 8]> {
 }
 
 impl IsoGainMapMetadata {
+    /// Check the two displayed dimensions before allocating or encoding
+    /// a texture. A scalar map is full, half or quarter size. Three-channel
+    /// HEVC maps preserve aspect ratio in 1:4..=1:1. AV1 colour maps have
+    /// independent 1:8..=2:1 bounds on each axis.
+    pub fn supports_dimensions(
+        &self,
+        codec: [u8; 4],
+        base: (u32, u32),
+        texture: (u32, u32),
+    ) -> bool {
+        let [w, h, x, y] = [base.0, base.1, texture.0, texture.1].map(u64::from);
+        if [w, h, x, y].contains(&0) || !matches!(&codec, b"av01" | b"hvc1") {
+            return false;
+        }
+        match self.channels {
+            1 => [1, 2, 4].into_iter().any(|s| (w, h) == (s * x, s * y)),
+            3 if &codec == b"av01" => x <= 2 * w && y <= 2 * h && w <= 8 * x && h <= 8 * y,
+            3 => x <= w && w <= 4 * x && w * y == h * x,
+            _ => false,
+        }
+    }
+
     /// Encode the complete version-zero `tmap` payload including the item
     /// version. Ratios use 32-bit numerators and unsigned denominators.
     /// Reject non-finite values and ratios that cannot be represented to
@@ -129,7 +151,7 @@ pub fn mux_iso_gain_map(
 /// 8-bit SDR base or a 10-bit PQ/HLG base for reverse mapping.
 /// Multi-tile AVIF requires tiles of at least 64×64 pixels aligned to
 /// chroma subsampling. Gains are 8-bit monochrome for
-/// one parameter set or 8-bit colour for three sets. The alternate NCLX
+/// one parameter set or 8/10-bit colour for three sets. The alternate NCLX
 /// describes the rendered variant, not the data texture. The primary
 /// remains visible to readers without tone-map support. The writer checks
 /// container properties, not the contents of compressed slices. Output
@@ -367,7 +389,6 @@ impl ToneMap {
         metadata: &IsoGainMapMetadata,
         alternate: Nclx,
     ) -> Result<Self> {
-        let av1 = &first.kind == b"av01";
         let tmap = metadata.to_tmap()?;
         let (b, a) = (metadata.base_hdr_headroom, metadata.alternate_hdr_headroom);
         if a == b
@@ -397,21 +418,14 @@ impl ToneMap {
         if gain.kind != first.kind
             || first.layout.chroma == 0
             || first.layout.depth != if b > a { 10 } else { 8 }
-            || first.layout.depth == 10 && first.layout.planar
-            || gain.layout.depth != 8
+            || first.layout.depth == 10 && (first.layout.planar || first.layout.chroma != 1)
+            || !(gain.layout.depth == 8 || gain.layout.depth == 10 && metadata.channels == 3)
             || (gain.layout.chroma == 0) != (metadata.channels == 1)
         {
             return Err(Unsupported("tmap image format"));
         }
         check_size(dimensions(gain.fields.ispe, None)?)?;
-        let (w, h) = display;
-        let (gw, gh) = gain_display;
-        let max_gain_ratio = if av1 { 2 } else { 1 };
-        if w * gh != h * gw
-            || gw > w * max_gain_ratio
-            || w > gw * 4
-            || metadata.channels == 1 && ![1, 2, 4].into_iter().any(|s| w == s * gw)
-        {
+        if !metadata.supports_dimensions(first.kind, display, gain_display) {
             return Err(Unsupported("tone map scale"));
         }
         Ok(Self {

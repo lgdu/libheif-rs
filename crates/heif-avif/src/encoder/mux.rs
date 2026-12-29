@@ -91,7 +91,7 @@ pub(super) fn avif(
     match encoding {
         Encoding::RgbLossy => image.mux(w, h),
         Encoding::Hdr(transfer) => image.mux_hdr10(w, h, transfer),
-        Encoding::Gbr => image.mux_with_color(w, h, 8, 0),
+        Encoding::Gbr(format) => image.mux_with_color(w, h, format.bit_depth(), 0),
         Encoding::Planar(format) => image.mux_planar(w, h, format.bit_depth(), format.chroma_id()),
     }
     .map_err(|err| match err {

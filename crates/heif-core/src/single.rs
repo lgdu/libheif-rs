@@ -190,7 +190,7 @@ impl<'a> SingleImage<'a> {
     }
 
     /// Add an explicit full-range NCLX profile (BT.709 primaries, sRGB
-    /// transfer). Matrix 6 denotes 4:2:0 YUV, matrix 0 denotes 8-bit GBR.
+    /// transfer). Matrix 6 denotes 4:2:0 YUV, matrix 0 denotes 8/10-bit GBR.
     pub fn mux_with_color(
         self,
         width: u32,
@@ -256,7 +256,7 @@ impl SingleImageWriter<'_> {
         depth: u8,
         matrix: u16,
     ) -> Result<Vec<u8>, ItemError> {
-        if !matches!((depth, matrix), (8 | 10 | 12, 6) | (8, 0)) {
+        if !matches!((depth, matrix), (8 | 10 | 12, 6) | (8 | 10, 0)) {
             return Err(ItemError::Invalid("unsupported encoding profile"));
         }
         self.write(

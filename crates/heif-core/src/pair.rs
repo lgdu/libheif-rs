@@ -167,7 +167,7 @@ impl Fields<'_> {
             {
                 false
             }
-            Some(b"nclx\0\x01\0\x0d\0\0\x80") if (chroma, depth) == (3, 8) => false,
+            Some(b"nclx\0\x01\0\x0d\0\0\x80") if chroma == 3 && matches!(depth, 8 | 10) => false,
             // Overlay layers carry their own NCLX. Keep the restricted
             // collection, grid and gain-map writers on their existing lists.
             Some(

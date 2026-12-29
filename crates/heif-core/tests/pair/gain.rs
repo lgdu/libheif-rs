@@ -171,6 +171,26 @@ fn one_tile_round_trip_preserves_both_hevc_payloads_and_clips_padding() {
 }
 
 #[test]
+fn gain_dimensions_have_independent_bounds_for_av1_colour_only() {
+    let size = (144, 132);
+    for valid in [(18, 264), (288, 17), (23, 64), (22, 120)] {
+        assert!(THREE.supports_dimensions(*b"av01", size, valid));
+        assert!(!THREE.supports_dimensions(*b"hvc1", size, valid));
+        assert!(!ONE.supports_dimensions(*b"av01", size, valid));
+    }
+    for invalid in [(0, 0), (17, 132), (144, 16), (144, 265), (289, 132)] {
+        assert!(!THREE.supports_dimensions(*b"av01", size, invalid));
+    }
+    for codec in [*b"av01", *b"hvc1"] {
+        assert!(THREE.supports_dimensions(codec, size, (60, 55)));
+        assert!(ONE.supports_dimensions(codec, size, (36, 33)));
+        assert!(!THREE.supports_dimensions(codec, (0, 1), (1, 1)));
+        assert!(!THREE.supports_dimensions(codec, (1, 1), (u32::MAX, u32::MAX)));
+    }
+    assert!(!THREE.supports_dimensions(*b"jpeg", size, size));
+}
+
+#[test]
 fn colour_gain_can_use_noninteger_scale_across_tile_boundaries() {
     let mut tiles: Vec<_> = (0..6).map(|_| picture(false, 1, 64, 96, 8, true)).collect();
     for (i, tile) in tiles.iter_mut().enumerate() {
@@ -914,6 +934,40 @@ fn nested_gain_and_alpha_follow_the_root_display_in_both_graph_orders() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn direct_and_derived_rgb10_gain_require_a_data_profile() {
+    use heif_core::{
+        DerivedItem::{Coded, Identity},
+        mux_derived_with_graphs,
+    };
+    let base = single(false, 3, 128, 128);
+    let mux = |gain: &[u8]| {
+        mux_derived_with_graphs(
+            &[Coded(&base)],
+            None,
+            Some((
+                &[
+                    Identity {
+                        input: 2,
+                        transforms: &[],
+                    },
+                    Coded(gain),
+                ],
+                &THREE,
+                HDR,
+            )),
+        )
+    };
+    let texture = picture(false, 1, 128, 128, 10, true);
+    assert!(mux_iso_gain_map(&base, &texture, &THREE, HDR).is_ok());
+    assert!(mux(&texture).is_ok());
+    for transfer in [16, 18] {
+        let hdr = hdr10(transfer);
+        assert!(mux_iso_gain_map(&base, &hdr, &THREE, HDR).is_err());
+        assert!(mux(&hdr).is_err());
     }
 }
 

@@ -127,14 +127,22 @@ impl Layout {
     pub fn gain(
         self,
         input: IsoGainInput<'_>,
+        wide: bool,
         opts: IsoEncodeOptions,
         workers: u32,
     ) -> Result<Vec<Vec<u8>>, EncodeError> {
         let (w, h) = self.tile;
         super::super::grid::schedule(self.count, opts.threads, workers, |id, buf, budget| {
-            self.gather(id, input.samples, input.metadata.channels as usize, buf)?;
+            let bpp = if wide {
+                6
+            } else {
+                input.metadata.channels as usize
+            };
+            self.gather(id, input.samples, bpp, buf)?;
             let planar;
-            let tex = if input.metadata.channels == 1 {
+            let tex = if wide {
+                Input::Rgb10(buf)
+            } else if input.metadata.channels == 1 {
                 Input::Planar(buf, Format::I400)
             } else if super::super::grid::requires_444(self.canvas)
                 && matches!(opts.gain, EncodeMode::Lossy(_))

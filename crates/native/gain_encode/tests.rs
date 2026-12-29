@@ -13,6 +13,9 @@ mod presentation;
 #[path = "layers.rs"]
 mod layers;
 
+#[path = "wide.rs"]
+mod wide;
+
 fn gain(samples: &[u8], width: u32, height: u32, reverse: bool) -> IsoGainInput<'_> {
     IsoGainInput {
         width,
@@ -532,7 +535,14 @@ fn p182_independent_crop_and_rotation_match_flat_coverage() {
                 ..grids
             },
             IsoGridOptions {
-                gain_transforms: &[],
+                // Even AVIF's independent axes must cover at least 1/8
+                // of the displayed base width (120 / 8 = 15).
+                gain_transforms: &[Crop {
+                    left: 0,
+                    top: 0,
+                    width: 14,
+                    height: 80,
+                }],
                 ..grids
             },
             IsoGridOptions {
@@ -541,6 +551,22 @@ fn p182_independent_crop_and_rotation_match_flat_coverage() {
             },
         ] {
             assert!(encode_iso_gain_map_grids(base, map, Some(a), tiled, bad, 2).is_err());
+        }
+        let independent = IsoGridOptions {
+            gain_transforms: &[],
+            ..grids
+        };
+        let result = encode_iso_gain_map_grids(base, map, Some(a), tiled, independent, 2);
+        if cfg!(heif_av1) {
+            let file = result.unwrap();
+            let raw = crate::decode_iso_gain_map_rgb(&file).unwrap();
+            assert_eq!((raw.width, raw.height), (123, 83));
+            assert_eq!(raw.rgb, samples);
+            let output = decode_iso_hdr_rgba(&file).unwrap();
+            assert_eq!((output.width, output.height), (120, 180));
+        } else {
+            // HEIC still requires the same aspect ratio.
+            assert!(result.is_err());
         }
         let file = encode_iso_gain_map_grids(base, map, Some(a), tiled, grids, 2).unwrap();
         p182_output(&format!("iso-rotate-{bits}"), &file);

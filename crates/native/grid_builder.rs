@@ -15,6 +15,7 @@ pub use layer::GridLayer;
 #[derive(Clone, Copy)]
 enum GridInput {
     Rgb,
+    Rgb10,
     Rgba(bool),
     Coverage(Format),
     Planar {
@@ -60,6 +61,20 @@ impl GridEncoder {
     /// Start an RGB8 grid for the given visible canvas.
     pub fn new(width: u32, height: u32, options: GridEncodeOptions) -> Result<Self, EncodeError> {
         Self::create(width, height, GridInput::Rgb, options)
+    }
+
+    /// Start a lossless full-range RGB10 grid, for instance the three
+    /// channels of an ISO gain texture. Supply packed little-endian words
+    /// (six bytes per pixel) through [Self::add_tile]. Use lossless colour.
+    pub fn new_rgb10(
+        width: u32,
+        height: u32,
+        options: GridEncodeOptions,
+    ) -> Result<Self, EncodeError> {
+        if options.color != crate::EncodeMode::Lossless {
+            return Err(Invalid("RGB10 requires lossless coding"));
+        }
+        Self::create(width, height, GridInput::Rgb10, options)
     }
 
     /// Start an RGBA8 grid. The flag describes the supplied colour
@@ -270,6 +285,10 @@ impl GridEncoder {
             return Err(Invalid("expected planar grid tile"));
         }
         let (id, visible) = self.slot(x, y)?;
+        if let GridInput::Rgb10 = self.input {
+            let packet = crate::encoder::grid::encode_rgb10_tile(pixels, visible, self.options)?;
+            return self.store(id, (packet, None));
+        }
         if let GridInput::Coverage(format) = self.input {
             let (w, h) = self.options.tile_size;
             let size = if pixels.len() == (w * h) as usize * format.bytes_per_sample() {

@@ -21,7 +21,7 @@ mod encode;
 mod uncompressed;
 pub use encode::{
     AlphaOptions, ENCODE_COLOR, EncodeMode, pad_luma, prepare_420, prepare_planar, rgb_to_gbr,
-    rgba_to_alpha, rgba_to_gbr, valid_ten, valid_twelve,
+    rgb10_to_gbr, rgba_to_alpha, rgba_to_gbr, valid_ten, valid_twelve,
 };
 mod i420;
 mod overlay;

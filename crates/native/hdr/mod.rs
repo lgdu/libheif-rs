@@ -9,8 +9,6 @@ use crate::{
 };
 use heif_core::{ImageIndex, IsoGainMapMetadata, Orientation, PrimaryImage, VividLayout};
 
-// An AVIF gain image can be larger than the base rendition.
-pub(crate) const MAX_RGB_GAIN_RATIO: usize = if cfg!(heif_av1) { 2 } else { 1 };
 mod applied;
 #[cfg(target_arch = "x86_64")]
 mod avx2;
@@ -48,7 +46,6 @@ pub use libavif::{
 };
 mod precise;
 mod rgb;
-#[cfg(heif_av1)]
 mod rgb10;
 pub use alpha::{
     HdrRgbaImage, decode_iso_hdr_rgba, decode_iso_hdr_rgba_with_options,
@@ -57,7 +54,6 @@ pub use alpha::{
 #[cfg(not(heif_av1))]
 pub use alpha::{decode_hdr_rgba, decode_hdr_rgba_with_threads};
 pub use rgb::{RgbGainMap, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads};
-#[cfg(heif_av1)]
 pub use rgb10::{Rgb10GainMap, decode_iso_gain_map_rgb10_with_threads};
 
 type Result<T> = std::result::Result<T, DecodeError>;
@@ -345,11 +341,12 @@ fn iso_gain(
 /// ISO 21496-1 tone map. Supports 8-bit sRGB grids and coded bases,
 /// reverse mapping from 8/10-bit PQ and 10-bit BT.2020 HLG. PQ and HLG
 /// use 203 cd/m² reference white. HLG uses a 1000 cd/m² reference display.
-/// AVIF also supports 10-bit sRGB-transfer bases and full-resolution
-/// 10-bit coded colour gain maps with three parameter sets.
-/// Three-parameter 8-bit HEIC maps support proportional scaling from 1:4
+/// AVIF also supports 10-bit sRGB-transfer bases. Both formats accept
+/// 8- and 10-bit colour gain textures with three parameter sets.
+/// Three-parameter HEIC maps support proportional scaling from 1:4
 /// through 1:1. AVIF accepts independent horizontal and vertical scales
-/// from 1:8 through 2:1. One parameter set uses Y8. Three sets on an 8-bit map use RGB8, repeating Y for a monochrome map.
+/// from 1:8 through 2:1. One parameter set uses Y8. Three sets on an
+/// 8-bit map use RGB8, repeating Y for a monochrome map.
 /// The output stays in the base primaries.
 /// Coded and grid apertures and child transforms are resolved before sampling the
 /// gain in display coordinates. These layouts and orientations requiring
@@ -429,14 +426,10 @@ fn render_iso(
     {
         return Err(Invalid("conflicting ICC and NCLX transfer"));
     }
-    #[cfg(heif_av1)]
-    let item = match item {
-        Rendition::Direct(map) if rgb10::matches(&map) => {
-            let plan = applied::Plan::new(&base, &map, options)?;
-            return plan.rgb10(base, rgb10::decode(map, threads)?);
-        }
-        other => other,
-    };
+    if rgb10::matches(&item) {
+        let plan = item.plan(&base, options)?;
+        return plan.rgb10(base, rgb10::decode(item, threads)?);
+    }
     if m.base_hdr_headroom != 0.
         || !m.use_base_colour_space
         || (cfg!(heif_av1) && base.depth()? == 10)

@@ -588,7 +588,7 @@ fn ten_bit_sdr_and_rgb_gain_preserve_low_bits_in_linear_composition() {
 }
 
 #[test]
-fn ten_bit_sdr_with_mono_gain_keeps_its_precision_and_rejects_scaled_rgb10() {
+fn ten_bit_sdr_with_mono_gain_keeps_its_precision() {
     let (file, base, gain) = wide_pair(true, 1);
     assert_eq!(decode_iso_gain_map(&file).unwrap().samples, gain);
     assert!(heif_avif::decode_iso_gain_map_rgb10_with_threads(&file, 1).is_err());
@@ -603,6 +603,35 @@ fn ten_bit_sdr_with_mono_gain_keeps_its_precision_and_rejects_scaled_rgb10() {
         let expected = (linear * (127f64 / 255.).exp2() * 65535. / 4.).round() as u16;
         assert_eq!(got, expected);
     }
-    let (scaled, _, _) = wide_pair(false, 2);
-    assert!(decode_iso_hdr(&scaled).is_err());
+}
+
+#[test]
+fn half_size_rgb10_gain_preserves_low_bits_through_interpolation() {
+    let (file, base, gain) = wide_pair(false, 2);
+    let map = heif_avif::decode_iso_gain_map_rgb10_with_threads(&file, 2).unwrap();
+    assert_eq!((map.width, map.height), (33, 17));
+    assert_eq!(map.rgb10_le, gain);
+    let codes = words(&gain).map(f64::from).collect::<Vec<_>>();
+    let output = decode_iso_hdr(&file).unwrap();
+    for (i, (base, actual)) in words(&base).zip(words(&output.rgb16_le)).enumerate() {
+        let c = i % 3;
+        let u = ((i / 3 % 66) as f64 * 0.5 - 0.25).clamp(0., 32.);
+        let v = ((i / (3 * 66)) as f64 * 0.5 - 0.25).clamp(0., 16.);
+        let x = u as usize;
+        let y = v as usize;
+        let row = |j| {
+            let sample = |k: usize| codes[(j * 33 + k) * 3 + c];
+            sample(x) * (1. - u.fract()) + sample((x + 1).min(32)) * u.fract()
+        };
+        let sample = row(y) * (1. - v.fract()) + row((y + 1).min(16)) * v.fract();
+        let s = f64::from(base) / 1023.;
+        let l = if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        };
+        let factor = ([2., 1., 0.5][c] * sample / 1023.).exp2();
+        let expected = (l * factor * 65535. / 4.).round() as u16;
+        assert_eq!(actual, expected, "sample {i}");
+    }
 }

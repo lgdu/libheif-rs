@@ -125,7 +125,7 @@ int heif_rs_x265(const x265_api *api, const uint8_t *y, size_t y_size,
         (options->alpha && options->chroma) ||
         (hdr && ((hdr != 16 && hdr != 18) || options->chroma != 1 || depth != 10)) ||
         options->identity > 1 || (options->identity &&
-        (options->chroma != 3 || depth != 8 || !options->lossless))) return -1;
+        (options->chroma != 3 || (depth != 8 && depth != 10) || !options->lossless))) return -1;
     // libheif rounds both axes even before x265, even for monochrome and
     // 4:4:4. Rust replicates the last visible row and column in each plane.
     unsigned width = w < 64 ? 64 : (w + 1u) & ~1u;

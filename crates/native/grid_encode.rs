@@ -214,6 +214,33 @@ pub(super) fn append_rect(
     }
 }
 
+pub(crate) fn encode_rgb10_tile(
+    pixels: &[u8],
+    visible: (u32, u32),
+    options: GridEncodeOptions,
+) -> Result<Vec<u8>, EncodeError> {
+    let (w, h) = options.tile_size;
+    let full = (w * h) as usize * 6;
+    let mut padded = Vec::new();
+    let data = if pixels.len() == full {
+        pixels
+    } else if pixels.len() == (visible.0 * visible.1) as usize * 6 {
+        padded.try_reserve_exact(full).map_err(|_| Limit)?;
+        append_rect(&mut padded, pixels, visible, (0, 0), (w, h), 6);
+        &padded
+    } else {
+        return Err(Invalid("RGB10 buffer length"));
+    };
+    encode_input(
+        Input::Rgb10(data),
+        w,
+        h,
+        options.color,
+        options.threads,
+        None,
+    )
+}
+
 pub(crate) fn encode_one(
     pixels: &[u8],
     options: GridEncodeOptions,
