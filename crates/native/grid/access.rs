@@ -11,6 +11,8 @@ use heif_core::{Grid, ImageIndex, PrimaryItem};
 use heif_pixels::Output;
 use std::sync::Mutex;
 
+mod neighbors;
+
 /// Tile and image sizes in the coordinate system selected when opening a
 /// [`GridDecoder`]. Indices start at (0, 0) in the top left. For placement
 /// use [`Self::visible_rect`] and [`Self::visible_crop`].

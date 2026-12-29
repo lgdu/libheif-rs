@@ -224,6 +224,73 @@ fn plane_fixture(w: u32, h: u32, format: Format) -> crate::PlanarImage {
     }
 }
 
+/// Emit the original, unmodified AVIF files for the three-reader comparison.
+#[cfg(heif_av1)]
+#[test]
+#[ignore = "run with benchmarks/c-api/p202_grid.py"]
+fn p202_strict_transparent_tail_tiles() {
+    use crate::{AlphaImage, decode_planar_with_alpha_and_threads};
+    let dir = std::path::PathBuf::from(std::env::var_os("HEIF_P20_GRID_OUTPUT").unwrap());
+    for (sampling, formats, sizes) in [
+        (
+            420,
+            [Format::I420, Format::I420p10, Format::I420p12],
+            [(66, 66), (126, 122)],
+        ),
+        (
+            422,
+            [Format::I422, Format::I422p10, Format::I422p12],
+            [(66, 65), (126, 121)],
+        ),
+        (
+            444,
+            [Format::I444, Format::I444p10, Format::I444p12],
+            [(65, 65), (125, 121)],
+        ),
+    ] {
+        for format in formats {
+            let bits = format.bit_depth();
+            for (w, h) in sizes {
+                for premultiplied in [false, true] {
+                    let alpha = (0..w * h)
+                        .flat_map(|i| {
+                            (((i * 317 + 71) & ((1 << bits) - 1)) as u16)
+                                .to_le_bytes()
+                                .into_iter()
+                                .take(format.bytes_per_sample())
+                        })
+                        .collect();
+                    let image = AlphaImage {
+                        color: plane_fixture(w, h, format),
+                        alpha,
+                        alpha_bit_depth: bits,
+                        premultiplied,
+                    };
+                    let file = encode_grid_planar_with_alpha(
+                        &image,
+                        GridEncodeOptions {
+                            tile_size: (64, 64),
+                            threads: 2,
+                            tile_workers: 2,
+                            ..options()
+                        },
+                    )
+                    .unwrap();
+                    let prem = u8::from(premultiplied);
+                    let name = format!("grid-{sampling}-{bits}-{w}x{h}-{prem}.avif");
+                    std::fs::write(dir.join(&name), &file).unwrap();
+                    let got = decode_planar_with_alpha_and_threads(&file, 2).unwrap();
+                    assert_eq!(got.color.format, format);
+                    assert_eq!(got.alpha_bit_depth, bits);
+                    assert_eq!(got.premultiplied, premultiplied);
+                    assert!(got.color.bytes == image.color.bytes, "{name}: color");
+                    assert!(got.alpha == image.alpha, "{name}: alpha");
+                }
+            }
+        }
+    }
+}
+
 fn hdr_color(transfer: u16) -> heif_core::Nclx {
     heif_core::Nclx {
         primaries: 9,

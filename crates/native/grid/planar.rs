@@ -145,6 +145,17 @@ pub(super) fn paste(
     left: usize,
     top: usize,
 ) -> Result<()> {
+    paste_region(canvas, tile, (left, top), (0, 0))
+}
+
+// The canvas and tile may have different origins in the stored grid.
+// Copy the intersection without allocating a second, cropped tile.
+pub(super) fn paste_region(
+    canvas: &mut PlanarImage,
+    tile: &PlanarImage,
+    (left, top): (usize, usize),
+    (skip_x, skip_y): (usize, usize),
+) -> Result<()> {
     let fmt = canvas.format;
     if fmt != tile.format {
         return Err(Unsupported("mixed grid formats after tile transform"));
@@ -160,14 +171,15 @@ pub(super) fn paste(
             (fmt.chroma_divisor(), fmt.chroma_divisor_y())
         };
         let (x, y) = (left / dx, top / dy);
+        let (sx, sy) = (skip_x / dx, skip_y / dy);
         let (base, pitch, rows) = chroma::geometry(canvas, p);
         let (start, w, h) = chroma::geometry(tile, p);
-        if x >= pitch || y >= rows {
+        if x >= pitch || y >= rows || sx >= w || sy >= h {
             return Err(Invalid("grid tile origin"));
         }
-        let len = w.min(pitch - x) * unit;
-        for row in 0..h.min(rows - y) {
-            let src = start + row * w * unit;
+        let len = (w - sx).min(pitch - x) * unit;
+        for row in 0..(h - sy).min(rows - y) {
+            let src = start + ((sy + row) * w + sx) * unit;
             let dst = base + ((y + row) * pitch + x) * unit;
             canvas.bytes[dst..dst + len].copy_from_slice(&tile.bytes[src..src + len]);
         }

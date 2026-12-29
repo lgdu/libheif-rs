@@ -11,6 +11,8 @@ use heif_core::{
     mux_grid_with_alpha,
 };
 
+mod neighbors;
+
 const W: u32 = 159;
 const H: u32 = 93;
 

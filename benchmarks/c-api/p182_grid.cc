@@ -106,7 +106,7 @@ static void dump(heif_image* image) {
     heif_image_release(image);
 }
 
-static void read_grid(heif_context* ctx, const char* name, bool tiled, bool sub, int threads) {
+static void read_grid(heif_context* ctx, const char* name, bool tiled, int sub, int threads) {
     OK(heif_context_read_from_file(ctx,name,nullptr));
     heif_context_set_max_decoding_threads(ctx,threads);
     heif_image_handle* handle = nullptr;
@@ -114,7 +114,7 @@ static void read_grid(heif_context* ctx, const char* name, bool tiled, bool sub,
     std::printf("%d,%d,%d,%d\n", heif_image_handle_get_width(handle), heif_image_handle_get_height(handle),
                 !!heif_image_handle_has_alpha_channel(handle), !!heif_image_handle_is_premultiplied_alpha(handle));
     heif_image* frame = nullptr;
-    auto chroma = sub ? heif_chroma_420 : heif_chroma_444;
+    auto chroma = sub == 2 ? heif_chroma_422 : sub ? heif_chroma_420 : heif_chroma_444;
     if (tiled) {
         for (int i : {3,0,2,1,3}) {
             OK(heif_image_handle_decode_image_tile(handle,&frame,heif_colorspace_YCbCr,chroma,nullptr,i%2,i/2));
