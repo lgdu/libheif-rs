@@ -16,6 +16,20 @@
 #include <string_view>
 #include <vector>
 
+#ifdef HEIF_MEMORY_CHECKPOINTS
+#include <unistd.h>
+// This worker is separate from both timing runs. Block so its parent can
+// inspect residency without allocating a parser inside the image process.
+static void checkpoint(char mark) {
+    char answer = 0;
+    if (write(STDERR_FILENO, &mark, 1) != 1 || read(STDIN_FILENO, &answer, 1) != 1 ||
+        answer != mark)
+        throw std::runtime_error("RSS checkpoint failed");
+}
+#else
+#define checkpoint(mark) ((void)0)
+#endif
+
 #ifdef HEIF_AVIF_METER
 extern "C" void avif_meter_begin();
 extern "C" void avif_meter_finish();
@@ -151,6 +165,7 @@ static void run(const char* file, int threads, std::string_view mode) {
         if (!input.seekg(0).read(bytes.data(), length)) throw std::runtime_error("short input");
     }
     using Clock = std::chrono::steady_clock;
+    checkpoint('I');
     const auto start = Clock::now();
 #ifdef HEIF_AVIF_METER
     avif_meter_begin();
@@ -161,6 +176,7 @@ static void run(const char* file, int threads, std::string_view mode) {
     heif_context_set_max_decoding_threads(ctx.get(), threads == 1 ? 0 : threads);
     if (bytes.empty()) check(heif_context_read_from_file(ctx.get(), file, nullptr));
     else check(heif_context_read_from_memory_without_copy(ctx.get(), bytes.data(), bytes.size(), nullptr));
+    checkpoint('R');
     if (animation) return sequence(ctx.get(), threads, mode == "packets", mode == "edited");
     heif_image_handle* handle = nullptr;
     check(heif_context_get_primary_image_handle(ctx.get(), &handle));
@@ -192,6 +208,7 @@ static void run(const char* file, int threads, std::string_view mode) {
     opts->strict_decoding = 1;
     opts->num_codec_threads = grid ? 1 : threads;
     heif_image* img = nullptr;
+    checkpoint('H');
     check(heif_decode_image(handle, &img, heif_colorspace_RGB, chroma, opts.get()));
     auto decoded = own(img, heif_image_release);
     const auto channel = heif_channel_interleaved;
@@ -203,6 +220,7 @@ static void run(const char* file, int threads, std::string_view mode) {
     heic_meter_finish();
 #endif
     const auto elapsed = Clock::now() - start;
+    checkpoint('P');
     const bool wide = mode == "wide" || mode == "wide-alpha";
     const int channels = (mode == "rgba8" || mode == "wide-alpha") ? 4 : 3;
     const size_t row = size_t(w) * channels * (wide ? 2 : 1);
@@ -222,6 +240,7 @@ static void run(const char* file, int threads, std::string_view mode) {
 }
 
 int main(int argc, char** argv) try {
+    checkpoint('E');
     if (argc != 4 || (std::strcmp(argv[2], "1") && std::strcmp(argv[2], "2") && std::strcmp(argv[2], "4")))
         throw std::runtime_error("expected file, threads (1, 2 or 4), mode");
     if (std::strcmp(heif_get_version(), "1.23.7") || heif_get_version_number() != LIBHEIF_NUMERIC_VERSION)
@@ -229,6 +248,7 @@ int main(int argc, char** argv) try {
     if (heif_init(nullptr).code != heif_error_Ok)
         throw std::runtime_error("cannot initialize libheif");
     struct Cleanup { ~Cleanup() { heif_deinit(); } } cleanup;
+    checkpoint('L');
 #ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);
 #endif

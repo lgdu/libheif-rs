@@ -32,8 +32,8 @@ case "${1:-}" in
       cmake --install de265-build
     )
     ;;
-  clients|candidate|optional|stream|public|review|rgb8|package|p20) ;;
-  *) echo "Usage: bash $0 {reference|clients|candidate|optional|stream|public|review|rgb8|package|p20}" >&2; exit 2 ;;
+  clients|candidate|optional|stream|public|review|rgb8|profile|package|p20) ;;
+  *) echo "Usage: bash $0 {reference|clients|candidate|optional|stream|public|review|rgb8|profile|package|p20}" >&2; exit 2 ;;
 esac
 de="${DE265_PREFIX:-$work/de265}"
 export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
@@ -115,6 +115,9 @@ case "$1" in
         benchmarks/heic-public/reference.cc -L"$prefix/lib" -lheif -o "$work/rgb8"
     "${CC:-cc}" -O2 -Wall -Wextra -Werror benchmarks/heic-iso/src/rss.c -o "$work/rss"
     python3 benchmarks/c-api/release_rgb.py --work "$work" --original "$original" --rust "$rust"
+    ;;
+  profile)
+    python3 benchmarks/c-api/p20_dynamic.py --full "$work/c-rgb8.csv" --rust "$rust" --output "$work/dynamic"
     ;;
   public)
     if [[ ${DOWNLOAD_PUBLIC:-0} == 1 ]]; then

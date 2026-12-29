@@ -17,11 +17,16 @@ from compare import LIB, TARGET, cases, require
 from encode import PUBLIC
 
 
-def provider(work, library):
+def provider(work, library, *, executable="rgb8", meter=None):
     env = dict(os.environ, LD_BIND_NOW='1')
-    env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, [str(library.parent), env.get('LD_LIBRARY_PATH')]))
-    listing = subprocess.check_output(['ldd', work / 'rgb8'], env=env, text=True)
-    paths = dict(re.findall(r'^\s*(\S+) => (\S+) \(', listing, re.M))
+    env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, [str(library.parent),
+        str(meter.parent) if meter else '', env.get('LD_LIBRARY_PATH')]))
+    listing = subprocess.check_output(['ldd', work / executable], env=env, text=True)
+    paths = dict(re.findall(r'^\s*(\S+) => (.*?) \(', listing, re.M))
+    require('not found' not in listing, 'unresolved dependency')
+    if meter:
+        require(meter.samefile(paths[meter.name]) and listing.index(meter.name) < listing.index('libc.so.6'),
+                'wrong diagnostic clock or unable to observe worker creation')
     require(Path(paths['libheif.so.1']).samefile(library), 'wrong libheif provider')
     dav1d, = [name for name in paths if name.startswith('libdav1d.so.')]
     return env, [Path(paths[so]).resolve() for so in ('libde265.so.0', dav1d)]

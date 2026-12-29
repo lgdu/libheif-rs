@@ -151,6 +151,11 @@ VALUE(send_data, int, (Dav1dContext *c, Dav1dData *d), (c, d))
 DROP(picture_unref, Dav1dPicture *)
 DROP(data_unref, Dav1dData *)
 DROP(close, Dav1dContext **)
+#ifdef HEIF_DYNAMIC_CLIENT
+// The full C ABI exports version queries and sequence decode as well.
+VALUE(version, const char *, (void), ())
+DROP(flush, Dav1dContext *)
+#endif
 
 void avif_meter_begin(void) {
 #ifdef HEIF_AVIF_LAYERS

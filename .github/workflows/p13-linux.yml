@@ -6,6 +6,10 @@ on:
         description: Verify the 106 HEIC and 251 AVIF public samples
         type: boolean
         default: true
+      profile_client:
+        description: Measure time outside native codecs and inspect RSS for the public C client
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -106,6 +110,16 @@ jobs:
       - name: Compare both providers with the same RGB8 client and native decoders
         if: inputs.public_samples
         run: bash benchmarks/c-api/native.sh rgb8
+      - name: Measure C ABI layer clocks and resident mappings separately
+        if: inputs.public_samples && inputs.profile_client
+        run: bash benchmarks/c-api/native.sh profile
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.public_samples && inputs.profile_client
+        with:
+          name: dynamic-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 10
+          path: target/c-api/dynamic/
       - name: Install all five presets and exercise upstream tools and native modules
         env:
           REPLAY_PUBLIC: ${{ inputs.public_samples }}
