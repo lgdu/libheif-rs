@@ -31,7 +31,8 @@ test -s "$prefix/lib/libheif.a"
 test -s "$prefix/include/libheif/heif.h"
 test -s "$prefix/lib/pkgconfig/libheif-static.pc"
 test -s "$prefix/lib/cmake/libheif/libheif-config.cmake"
-revision=$(git rev-parse HEAD)
+revision=${GITHUB_SHA:-$(git rev-parse HEAD)}
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 name="libheif-rs-${revision:0:12}-$platform"
 stage=$(mktemp -d "$out/native.XXXXXXXX")
 sdk=$stage/$name
