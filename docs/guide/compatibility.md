@@ -9,7 +9,7 @@ targets Ubuntu 24.04 on x86-64 and ARM64. The [release checks](https://github.co
 ran upstream clients against the unpacked SDK on both platforms. Of 357 public
 images, 350 decoded with identical pixels and compared metadata, six were
 rejected by both libraries and one AVIF decoded only with Rust. The SDK is
-intended for application-local use. Check the [remaining gaps](../p18/gaps.csv)
+intended for application-local use. Check the [remaining gaps](../p19/gaps.csv)
 for your workflow.
 
 ## Rust crates and codecs
@@ -36,8 +36,12 @@ passed [303/303 active cases](../p15/cases.csv) with each provider, including
 25 cases run with optional plugins. Another 243 cases depend on internal C++
 classes and have separate Rust tests. Upstream disables two cases.
 [All 546 active cases](../p162-ports.zh-CN.md) have named Rust tests.
-The [branch review](../p181-color.zh-CN.md) now covers all 210 branches. The color
-probe supports every successful upstream state pair, with some rounding differences. The PNG, TIFF and Exif fixture readers now
+The [branch review](../p181-color.zh-CN.md) covers all 210 branches.
+[Color conversion on main](../p191-color.zh-CN.md) supports all 25,976 successful
+state pairs without SharpYUV and 27,488 with it. By default, adding opaque
+alpha preserves the existing color planes. Use `ColorState::convert_libheif`
+to reproduce the upstream round trip through RGB. Compiler-default ARM64
+rounding is tracked separately for 12-bit gradients. The PNG, TIFF and Exif fixture readers now
 run independently of the upstream import tools. One test uses the C++ wrapper.
 [ImageMagick and libvips](../p161.zh-CN.md) each read every file that worked with upstream
 in a panel of 357 public inputs, with matching output bytes.
@@ -72,7 +76,7 @@ properties, pixel aspect ratios and file brands on HEIC and AVIF output.
 metadata. All [119 public animation frames](../c-sequences-public.csv) match the reference
 in duration and visible YUV bytes. The [plugin test](../c-plugins.csv) loads the original
 libaom encoder and decoder. [Go](../../bindings/go/check.sh) and [Node](../../bindings/node/check.sh)
-clients exercise both providers. See the [browser playback tests](../p184-web.zh-CN.md) for WebAssembly coverage.
+clients exercise both providers. See the [browser playback tests](../p194-web.zh-CN.md) for WebAssembly coverage.
 
 Build the shared library with the x265 and libaom development packages alongside
 dav1d and libde265. Memory budgets cover a subset of allocations. Keep the
@@ -83,6 +87,8 @@ option, codec combination and test case. [Generate a searchable offline view](..
 [功能兼容性矩阵](../compatibility.zh-CN.md) · [中文开发计划](../roadmap.zh-CN.md) · [性能验收方法](../benchmarks.zh-CN.md) · [本地素材与自托管 runner](../corpus.zh-CN.md)
 
 ## Verification reports
+
+[P19 acceptance](../p19.zh-CN.md) · [Color precision](../p191-color.zh-CN.md) · [Grid and overlay](../p192-grid.zh-CN.md) · [Plugins and SDKs](../p193-distribution.zh-CN.md) · [Browser playback](../p194-web.zh-CN.md) · [Decoding and seeking](../p195-perf.zh-CN.md) · [Remaining coverage](../p19/gaps.csv)
 
 [P18 acceptance](../p18.zh-CN.md) · [Color conversion](../p181-color.zh-CN.md) · [Grid writing](../p182-grid.zh-CN.md) · [Offline SDK builds](../p183-distribution.zh-CN.md) · [Browser playback](../p184-web.zh-CN.md) · [Remaining coverage](../p18/gaps.csv)
 

@@ -28,6 +28,105 @@ class MatrixTests(unittest.TestCase):
         cls.latest = assemble(cls.data)
         apply_status(cls.latest, HERE / "status.tsv")
 
+    def test_p19_coverage_and_replay(self):
+        def read(name):
+            with (ROOT / "docs/p19" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        gaps = read("gaps.csv")
+        self.assertEqual([(r["模块"], r["条目"]) for r in gaps],
+                         [(r.group, r.name) for r in self.latest["features"] if r.implementation == "部分实现"])
+        self.assertTrue(all((ROOT / r["证据路径"]).is_file() and r["下一项测试"] for r in gaps))
+        for suffix, total in (("", 14578560), ("-sharp", 15161472)):
+            probes = read(f"patterns{suffix}.csv")
+            self.assertEqual(sum(int(r["samples"]) for r in probes), total)
+            self.assertEqual(len({(r["pattern"], r["operation"], r["bits"]) for r in probes}), 28)
+            self.assertTrue(all(r["operation"] == "layout" or r["preserved"] == "0" for r in probes))
+        for suffix, states, samples in (("", 216, 624), ("-sharp", 214, 618)):
+            separate = read(f"patterns{suffix}.csv")
+            native = read(f"patterns-native-arm{suffix}.csv")
+            self.assertEqual(len(native), len(separate))
+            self.assertEqual(sum(int(r["pairs"]) - int(r["exact"]) for r in native), states)
+            self.assertEqual(sum(int(r["different"]) for r in native), samples)
+            for ref, r in zip(separate, native, strict=True):
+                if ref == r:
+                    continue
+                for k in ("pattern", "bits", "operation", "pairs", "samples", "preserved"):
+                    self.assertEqual(ref[k], r[k])
+                self.assertEqual((r["pattern"], r["bits"], r["max_delta"], r["alpha_delta"]),
+                                 ("gradient", "12", "1", "0"))
+                self.assertIn(r["operation"], ("matrix", "matrix+sampling", "rgb-yuv"))
+        grid = read("grid.csv")
+        self.assertEqual(Counter(r["format"] for r in grid), {"heic": 16, "avif": 16})
+        self.assertTrue(all(r["libheif_vs_rust"] == "same" for r in grid))
+        self.assertEqual(Counter(r["writer"] for r in read("grid-third.csv")), {"libheif": 10, "rust": 10})
+        for r in read("distribution/offline.csv"):
+            self.assertEqual(r["stable_exports"], "466")
+            arch = r["arch"]
+            rows = read(f"distribution/{arch}-plugins.csv")
+            self.assertEqual([v["discovery"] for v in rows], ["0", "1"])
+            for v in rows:
+                self.assertEqual((v["init"], v["cleanup"], v["sessions"], v["workers"]), ("32", "32", "64", "8"))
+            for name, column in (("packages.lock", "lock"), ("inputs.sha256", "inputs"), ("installed.txt", "installed")):
+                data = (ROOT / f"docs/p19/distribution/{arch}-{name}").read_bytes()
+                self.assertEqual(sha256(data).hexdigest(), r[column + "_sha256"])
+        frames = read("web-intervals.csv")
+        self.assertEqual(Counter(r["runtime"] for r in frames), {"node": 208, "chromium": 208, "firefox": 208})
+        for r in frames:
+            if r["case"].startswith("mpet-"):
+                self.assertLessEqual(int(r["max_error"]), 1)
+            else:
+                self.assertEqual(r["reference_sha256"], r["sha256"])
+        self.assertEqual(Counter(r["outcome"] for r in read("web-native-memory.csv")), {"decoded": 1, "probe-only": 2})
+
+    def test_p19_public_panels(self):
+        folder = ROOT / "docs/p19"
+        with (folder / "regression.csv").open() as f:
+            reports = list(csv.DictReader(f))
+        with (ROOT / "docs/p18/regression.csv").open() as f:
+            previous = {(r["panel"], r["file"]): r for r in csv.DictReader(f)}
+        self.assertEqual(len(reports), len(previous))
+        self.assertEqual({(r["panel"], r["file"]) for r in reports}, set(previous))
+        for r in reports:
+            key = r["panel"], r["file"]
+            old = previous[key]
+            self.assertEqual(r["rows"], old["rows"])
+            self.assertEqual(r["identical_to_p18"], str(int(r["sha256"] == old["sha256"])))
+            if r["file"] not in ("c-rgb8.csv", "p13-rgb8.csv"):
+                self.assertEqual(r["sha256"], old["sha256"])
+            for name in ("native", "quality"):
+                if key == ("linux-summary", f"p13-{name}.csv"):
+                    self.assertEqual(sha256((folder / f"{name}.csv").read_bytes()).hexdigest(), r["sha256"])
+
+    def test_p19_performance_panels(self):
+        def read(name):
+            with (ROOT / "docs/p19" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        sdk = {v["arch"]: v["libde265_rs_sha256"] for v in read("sdk.csv")}
+        self.assertEqual(set(sdk), {"aarch64", "x86_64"})
+        for v in read("perf/builds.csv"):
+            self.assertEqual(v["rust_de265"], sdk[v["arch"]])
+        scores = read("perf/decode.csv")
+        self.assertEqual(len(scores), 88)
+        self.assertEqual(len({(v["arch"], v["codec"], v["cpus"], v["sample"]) for v in scores}), 88)
+        for row in scores:
+            speed = float(row["rust_ns"]) * 2 <= float(row["upstream_ns"])
+            rss = int(row["rust_kib"]) * 10 <= int(row["upstream_kib"]) * 7
+            self.assertEqual([int(row[k]) for k in ("time_ok", "memory_ok", "both_ok")],
+                             [speed, rss, speed and rss])
+        for codec, expected in (("HEIC", (36, 36, 36, 36)), ("HEIC-control", (36, 4, 23, 0)),
+                                ("AVIF", (16, 1, 16, 1))):
+            panel = [v for v in scores if v["codec"] == codec]
+            self.assertEqual([len(panel)] + [sum(int(v[k]) for v in panel)
+                                             for k in ("time_ok", "memory_ok", "both_ok")], list(expected))
+        self.assertEqual(len(read("perf/split-trials.csv")), 800)
+        self.assertEqual(len(read("perf/latency-trials.csv")), 1296)
+        for arch in sdk:
+            rows = read(f"conditional-{arch}.csv")
+            self.assertEqual(len(rows), 75)
+            self.assertTrue(all(v["result"] == "ok" for v in rows))
+
     def test_p183_snapshot_and_remaining_scope(self):
         folder = ROOT / "docs/p18"
         with (folder / "gaps.csv").open() as f:
@@ -187,7 +286,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(Counter(r.verification for r in rows), {"已验证": 210})
         self.assertEqual(Counter(r["scope"] for r in data.values()),
                          {"prior": 93, "dual-port": 28, "rust": 87, "matrix-subset": 2})
-        full = [r for r in rows if r.phase == "P18"]
+        full = [r for r in rows if r.phase == "P19"]
         self.assertEqual({r.origin for r in full}, {f"tests/conversion.cc#L{i}" for i in (526, 528)})
         for r in full:
             self.assertEqual(data[r.origin]["scope"], "matrix-subset")
@@ -201,7 +300,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sum(int(r["mono_alpha"]) for r in results), 28)
         self.assertEqual(sum(int(r["sampled_alpha"]) for r in results), 128)
         self.assertEqual(len({r["sha256"] for r in results}), 7)
-        rerun = [data[r.origin] for r in rows if r.phase in ("P17", "P18")]
+        rerun = [data[r.origin] for r in rows if r.phase in ("P17", "P18", "P19")]
         self.assertEqual((len(rerun), len({test for r in rerun for test in r["test"].split("|")})), (89, 22))
         self.assertTrue(all("docs/p17/ports-details.csv" in r.evidence for r in rows))
         self.assertEqual(data["tests/conversion.cc#L1186"]["values"], "sharp-64x64")
@@ -1670,7 +1769,7 @@ class MatrixTests(unittest.TestCase):
         for name in ("网格解码", "旋转", "镜像", "图块并发"):
             with self.subTest(feature=name):
                 row = features[name]
-                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", {"网格解码": "P18", "图块并发": "P18"}.get(name, "P8")))
+                self.assertEqual((row.implementation, row.verification, row.phase), ("部分实现", "局部验证", {"网格解码": "P19", "图块并发": "P19"}.get(name, "P8")))
                 self.assertIn("HEIC Grid 主图", row.gap)
                 self.assertIn("Alpha", row.gap)
                 self.assertIn("crates/heif-heic/tests/hdr/alpha.rs", row.evidence.split())
@@ -1903,7 +2002,7 @@ class MatrixTests(unittest.TestCase):
     def test_overlay_cross_read(self):
         feature = next(r for r in self.tables["features"] if r.name == "叠加图")
         self.assertEqual((feature.implementation, feature.verification, feature.phase),
-                         ("部分实现", "局部验证", "P8"))
+                         ("部分实现", "局部验证", "P19"))
         api = {r.name: r for r in self.api_at_p135}
         for row, term in ((feature, "SourceOver"), (api["heif_decode_image"], "OverlayDecoder"),
                           (api["heif_context_add_overlay_image"], "mux_overlay")):
@@ -3638,7 +3737,7 @@ class MatrixTests(unittest.TestCase):
         features = {r.name: r for r in self.tables["features"]}
         grid = features["网格编码"]
         self.assertEqual((grid.implementation, grid.verification, grid.phase),
-                         ("部分实现", "局部验证", "P18"))
+                         ("部分实现", "局部验证", "P19"))
         self.assertIn("docs/p16/gain.csv", grid.evidence.split())
         for term in ("HEIC", "ISO 21496-1", "encode_iso_gain_map", "derive_iso_gain_map",
                      "mux_iso_gain_map_grid", "逐块追加", "AVIF"):

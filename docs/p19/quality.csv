@@ -1,0 +1,9 @@
+arch,codec,sources,cases,equal_files,equal_pixels,equal_mdat,original_bytes,rust_bytes
+aarch64,heic,synthetic,21,21,21,21,155423,155423
+aarch64,avif,synthetic,21,21,21,21,94297,94297
+aarch64,heic,public,8,8,8,8,1120548,1120548
+aarch64,avif,public,8,8,8,8,503601,503601
+x86_64,heic,synthetic,21,21,21,21,155423,155423
+x86_64,avif,synthetic,21,21,21,21,94297,94297
+x86_64,heic,public,8,8,8,8,1120548,1120548
+x86_64,avif,public,8,8,8,8,503601,503601

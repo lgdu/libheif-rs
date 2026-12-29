@@ -749,6 +749,28 @@ def p181(tables):
     if [sum(int(r[k]) for r in rows) for k in ("original", "rust", "exact", "roundtrips")] != [
             25976, 26132, 20839, 20972]:
         raise ValueError("Review P18.1 conversion coverage")
+    for suffix, accepted, added, keep in [("", 25976, 156, 124), ("-sharp", 27488, 132, 136)]:
+        with (BASE / f"p19/color{suffix}.csv").open() as f:
+            states = list(csv.DictReader(f))
+        with (BASE / f"p19/patterns{suffix}.csv").open() as f:
+            probes = list(csv.DictReader(f))
+        if [(int(r["strict"]), int(r["down"]), int(r["up"])) for r in states] != prefs:
+            raise ValueError("Review P19.1 filter inventory")
+        if sum(int(r["original"]) for r in states) != accepted or sum(int(r["rust"]) for r in states) != accepted + added:
+            raise ValueError("Review P19.1 route coverage")
+        for r in states:
+            rejected = sum(int(r[k]) for k in ("MonochromeTarget", "Upsampling", "Downsampling"))
+            if (int(r["pairs"]) != 74 * 74 or int(r["rust"]) + rejected != int(r["pairs"])
+                    or int(r["original"]) + int(r["mono_alpha"]) + int(r["sampled_alpha"]) != int(r["rust"])
+                    or r["exact"] != r["original"] or any(int(r[k]) for k in ("alpha_delta", "max8", "max12"))):
+                raise ValueError("Review P19.1 constant inputs")
+        for pattern in ("gradient", "line"):
+            series = [r for r in probes if r["pattern"] == pattern]
+            if (len(series) != 14 or sum(int(r["pairs"]) for r in series) != accepted
+                    or sum(int(r["preserved"]) for r in series) != keep
+                    or any(r["exact"] != r["pairs"] or int(r["different"]) or int(r["max_delta"])
+                           or int(r["alpha_delta"]) for r in series)):
+                raise ValueError("Review P19.1 patterned inputs")
     pending = {f"tests/conversion.cc#L{line}" for line in (526, 528)}
     for i, r in enumerate(tables["test-details"]):
         if r.origin not in pending:
@@ -757,14 +779,17 @@ def p181(tables):
             raise ValueError(f"Review P17.3 color subset at {r.origin}")
         pending.remove(r.origin)
         tables["test-details"][i] = replace(
-            r, phase="P18", implementation="已移植", verification="已验证",
-            gap="P18.1 两个生成器共同验证 74 × 74 × 7 组。原版成功的 25,976 组全部支持，"
-                "Alpha 全同，8/12 位颜色最大差 2/21。另支持 156 组补不透明 Alpha。",
-            evidence=r.evidence + " docs/p181-color.zh-CN.md docs/p18/color.csv "
+            r, phase="P19", implementation="已移植", verification="已验证",
+            gap="P19.1 两个生成器共同验证 74 × 74 × 7 组。SharpYUV 关闭和开启时，原版成功的 "
+                "25,976 和 27,488 组在分步舍入的兼容模式逐码值相同。ARM64 默认优化的 12 位渐变最大差 1。默认仅补 Alpha 时保留颜色。",
+            evidence=r.evidence + " docs/p181-color.zh-CN.md docs/p18/color.csv docs/p191-color.zh-CN.md "
+                     "docs/p19/color.csv docs/p19/color-sharp.csv docs/p19/patterns.csv docs/p19/patterns-sharp.csv "
+                     "docs/p19/patterns-native-arm.csv docs/p19/patterns-native-arm-sharp.csv "
+                     "benchmarks/c-api/p191_patterns.py crates/heif-pixels/src/convert/route.rs "
                      "benchmarks/c-api/p181_color.py benchmarks/c-api/p181_color.inc "
                      "crates/heif-pixels/src/convert.rs crates/heif-pixels/tests/color_state.rs")
     if pending:
-        raise ValueError("Missing P18.1 conversion generators")
+        raise ValueError("Missing P19.1 conversion generators")
 
 
 def experimental_images(tables):
