@@ -140,14 +140,14 @@ P13.7,items,heif_context_add_precompressed_mime_item,libheif/api/libheif/heif_it
 P13.7,items,heif_context_add_uri_item,libheif/api/libheif/heif_items.h#L319,libheif/api/libheif/heif_items.cc#L409,crates/heif-capi/src/encode/author.rs#L434,3,3,已实现,已验证,添加 URI 标识和含零字节的数据，重新打开后附加单目标与多目标引用。
 P13.8,library,heif_init,libheif/api/libheif/heif_library.h#L133,libheif/init.cc#L108,crates/heif-capi/src/lib.rs#L163,6,6,已实现,已验证,测试嵌套初始化与配对释放后的插件及解码器可用性。
 P13.8,library,heif_deinit,libheif/api/libheif/heif_library.h#L148,libheif/init.cc#L145,crates/heif-capi/src/lib.rs#L168,6,6,已实现,已验证,嵌套初始化后释放一次仍可查询、加载和卸载模块，最后配平引用。
-P13.8,library,heif_load_plugin,libheif/api/libheif/heif_library.h#L170,libheif/init.cc#L214 libheif/init.cc#L396,crates/heif-capi/src/plugins.rs#L219,1,1,已实现,已验证,加载指定受控编码模块，核对插件类别和卸载。
-P13.8,library,heif_load_plugins,libheif/api/libheif/heif_library.h#L173,libheif/init.cc#L349 libheif/init.cc#L410,crates/heif-capi/src/plugins.rs#L259,1,1,已实现,已验证,按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
-P13.8,library,heif_unload_plugin,libheif/api/libheif/heif_library.h#L179,libheif/init.cc#L304 libheif/init.cc#L402,crates/heif-capi/src/plugins.rs#L235,1,1,已实现,已验证,核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。
-P13.8,library,heif_get_plugin_directories,libheif/api/libheif/heif_library.h#L185,libheif/init.cc#L425,crates/heif-capi/src/plugins.rs#L358,1,1,已实现,已验证,读取并释放非空搜索目录列表，路径覆盖见插件发现对照。
-P13.8,library,heif_free_plugin_directories,libheif/api/libheif/heif_library.h#L188,libheif/init.cc#L442,crates/heif-capi/src/plugins.rs#L364,1,1,已实现,已验证,获取并释放目录数组，配合插件单独和批量加载测试。
-P13.8,library,heif_register_decoder_plugin,libheif/api/libheif/heif_library.h#L197,libheif/api/libheif/heif_library.cc#L70,crates/heif-capi/src/plugins.rs#L169,1,1,已实现,已验证,核对未来版本拒绝，另见既有解码回调表注册、选择和调用对照。
-P13.8,library,heif_register_encoder_plugin,libheif/api/libheif/heif_library.h#L200,libheif/api/libheif/heif_library.cc#L83,crates/heif-capi/src/plugins.rs#L170,1,1,已实现,已验证,核对未来版本拒绝及动态编码模块加载，第三方实现独立验收。
-P13.8,library,heif_register_decoder,libheif/api/libheif/heif_library.h#L205,libheif/api/libheif/heif_library.cc#L104,crates/heif-capi/src/plugins.rs#L172,1,1,已实现,已验证,以不支持的未来版本核对旧式注册接口与新接口一致的失败码。
+P13.8,library,heif_load_plugin,libheif/api/libheif/heif_library.h#L170,libheif/init.cc#L214 libheif/init.cc#L396,crates/heif-capi/src/plugins.rs#L188,1,1,已实现,已验证,加载指定受控编码模块，核对插件类别和卸载。
+P13.8,library,heif_load_plugins,libheif/api/libheif/heif_library.h#L173,libheif/init.cc#L349 libheif/init.cc#L410,crates/heif-capi/src/plugins.rs#L216,1,1,已实现,已验证,按目录扫描同一模块，核对返回数量、有效指针和终止哨兵。
+P13.8,library,heif_unload_plugin,libheif/api/libheif/heif_library.h#L179,libheif/init.cc#L304 libheif/init.cc#L402,crates/heif-capi/src/plugins.rs#L204,1,1,已实现,已验证,核对独立加载及目录批量加载后逐项卸载，客户端持有额外动态库引用。
+P13.8,library,heif_get_plugin_directories,libheif/api/libheif/heif_library.h#L185,libheif/init.cc#L425,crates/heif-capi/src/plugins.rs#L315,1,1,已实现,已验证,读取并释放非空搜索目录列表，路径覆盖见插件发现对照。
+P13.8,library,heif_free_plugin_directories,libheif/api/libheif/heif_library.h#L188,libheif/init.cc#L442,crates/heif-capi/src/plugins.rs#L321,1,1,已实现,已验证,获取并释放目录数组，配合插件单独和批量加载测试。
+P13.8,library,heif_register_decoder_plugin,libheif/api/libheif/heif_library.h#L197,libheif/api/libheif/heif_library.cc#L70,crates/heif-capi/src/plugins.rs#L138,1,1,已实现,已验证,核对未来版本拒绝，另见既有解码回调表注册、选择和调用对照。
+P13.8,library,heif_register_encoder_plugin,libheif/api/libheif/heif_library.h#L200,libheif/api/libheif/heif_library.cc#L83,crates/heif-capi/src/plugins.rs#L139,1,1,已实现,已验证,核对未来版本拒绝及动态编码模块加载，第三方实现独立验收。
+P13.8,library,heif_register_decoder,libheif/api/libheif/heif_library.h#L205,libheif/api/libheif/heif_library.cc#L104,crates/heif-capi/src/plugins.rs#L141,1,1,已实现,已验证,以不支持的未来版本核对旧式注册接口与新接口一致的失败码。
 P13.8,metadata,heif_image_handle_get_number_of_metadata_blocks,libheif/api/libheif/heif_metadata.h#L49,libheif/api/libheif/heif_metadata.cc#L61,crates/heif-capi/src/metadata/blocks.rs#L42,4,4,已实现,已验证,验证无过滤、Exif、mime、URI 和未知类型计数，文本不误计入元数据。
 P13.8,metadata,heif_image_handle_get_list_of_metadata_block_IDs,libheif/api/libheif/heif_metadata.h#L55,libheif/api/libheif/heif_metadata.cc#L76,crates/heif-capi/src/metadata/blocks.rs#L58,4,4,已实现,已验证,对照以 1 和 8 为容量的列表，核对类型过滤、项目顺序与截断。
 P13.8,metadata,heif_image_handle_get_metadata_type,libheif/api/libheif/heif_metadata.h#L64,libheif/api/libheif/heif_metadata.cc#L98,crates/heif-capi/src/metadata/blocks.rs#L83,4,4,已实现,已验证,逐 ID 核对 Exif、mime 和 URI 类型及不存在 ID 的空结果。
