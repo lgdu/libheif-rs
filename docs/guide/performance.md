@@ -2,7 +2,7 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
-[HEIC and AVIF results](#heic-decode-performance) · [Earlier HEIC results](#earlier-heic-comparison-at-5e09f76) · [Run the benchmark](#benchmark-upstream-libheif-on-linux)
+[HEIC](#heic-decode-performance) · [AVIF](#avif-decode-performance-at-p204) · [Earlier HEIC results](#earlier-heic-comparison-at-5e09f76) · [Run the benchmark](#benchmark-upstream-libheif-on-linux)
 
 ## AVIF decode performance at P20.4
 
@@ -17,20 +17,47 @@ includes the [12 trials per configuration](../p20/perf/trials.csv).
 Separate [instrumented runs](../p20/perf/self-trials.csv) subtract time inside
 dav1d. For parallel grids we use accumulated CPU time outside the codec so
 one tile's decode cannot hide another tile's colour conversion.
-The P18 results below retain the criteria in use at the time.
 
 ## HEIC decode performance
+
+### P20.4 results at [80799f0](https://github.com/lgdu/libheif-rs/tree/80799f0e9d5b7424d0d3345ac5b0da36bcb77dfe)
+
+We compared libheif 1.23.7 and libde265 1.1.3 with the same Rust executable
+loading either the official libde265-rs v0.1.2 shared library or libde265 1.1.3.
+Ten images ran on hosted x86-64, hosted ARM64 and self-hosted ARM64 Linux.
+The eight grids ran on one and two logical CPUs. Two untiled images ran on
+one CPU. All 54 full RGB8 outputs matched, including the two phone photos.
+
+| Rust HEIC decoder | Time outside the decoder | Peak RSS reduction | Full decode speedup | Both targets |
+|---|---:|---:|---:|---:|
+| libde265-rs v0.1.2 | 3.13–6.67× faster | 32.12–39.81% | 2.21–4.46× | 54/54 |
+| libde265 1.1.3 | 2.95–6.31× faster | 16.46–33.66% | 1.10–2.35× | 35/54 |
+
+The targets are 2× faster work outside the decoder and 30% lower peak
+process RSS. Full decode speed is reported separately. The Linux SDK
+uses libde265-rs. The [project home page](../../README.md#heic-decode-performance)
+shows the two-CPU `phone-48mp` rows for hosted x86-64 and self-hosted ARM64.
+The [per-image report](../p20/perf/heic-decode.csv) lists all three machines.
+
+We used two warmups and 12 fresh processes per configuration. The
+[uninstrumented runs](../p20/perf/heic-trials.csv) measure median elapsed time
+from resident input to complete RGB8 and maximum RSS including the input,
+decoder and output. [Separate runs](../p20/perf/heic-self-trials.csv) subtract
+the union of decoder calls from elapsed time on one CPU. On two CPUs we
+subtract decoder API and worker CPU time from process CPU time to retain
+overlapping conversion work. The [measurement notes](../p204-heic.zh-CN.md)
+detail the 19 RSS misses with the original decoder. Both configurations passed
+all 12 phone comparisons.
+
+### P18 results at [a7ed536](https://github.com/lgdu/libheif-rs/tree/a7ed5365054ffe8af2c448f411e3424ba3d4e781)
 
 We measured the time to decode HEIC and AVIF files from memory to complete RGB8 primary images on two self-hosted
 Linux machines. The HEIC baseline is **[libheif 1.23.7](https://github.com/strukturag/libheif/releases/tag/v1.23.7) + [libde265 1.1.3](https://github.com/strukturag/libde265/releases/tag/v1.1.3)**.
 
-### P18 results at [a7ed536](https://github.com/lgdu/libheif-rs/tree/a7ed5365054ffe8af2c448f411e3424ba3d4e781)
-
 With [libde265-rs v0.1.2](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2),
 **36/36 HEIC comparisons** reached both 2× speed and 30% lower process peak RSS.
 The 24 MP and 48 MP phone photos met both targets in 8/8 comparisons.
-The [project home page](../../README.md#heic-decode-performance) shows the
-`phone-48mp` rows for two logical CPUs in the [per-file results](../p18/decode.csv).
+The [P18 per-file results](../p18/decode.csv) use the original end-to-end time target.
 Times and peak RSS are rounded to whole milliseconds and MiB. Speedups use the
 unrounded times.
 On two x86-64 CPUs the 1024² checkerboard used 8,984 KiB compared with

@@ -860,6 +860,15 @@ def p20(tables):
             elif table == "api" and row.name == "heif_color_conversion_options_set_defaults":
                 gap = ("独立初始化随 SharpYUV 构建状态选择严格 SharpYUV 或平均采样。内嵌默认值单独核对。")
                 evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
+            elif table == "features" and row.name == "HEIC 解码":
+                gap += (" P20 十份静图在三台机器共 54 组。libde265-rs v0.1.2 组合库自身加速 3.13–6.67 倍，"
+                        "整进程峰值 RSS 下降 32.1%–39.8%，整图实测加速 2.21–4.46 倍。"
+                        "同用 libde265 1.1.3 的对照组库自身 54/54、峰值 35/54 达标。")
+                evidence = ("benchmarks/heic-public/heic_meter.c benchmarks/heic-public/heic_meter.py "
+                            "benchmarks/heic-public/p20_heic.py benchmarks/heic-public/p20_heic_report.py "
+                            "benchmarks/heic-public/test_p20_heic.py docs/p204-heic.zh-CN.md "
+                            "docs/p20/perf/heic-decode.csv docs/p20/perf/heic-trials.csv "
+                            "docs/p20/perf/heic-self-trials.csv docs/p20/perf/heic-builds.csv")
             elif table == "features" and row.name == "AVIF 解码":
                 gap = gap.replace("。。", "。")
                 gap += (" P20 固定 dav1d 1.0.0，四份不透明静图单、双 CPU 在三台机器共 24 组，"

@@ -79,7 +79,7 @@ class MatrixTests(unittest.TestCase):
         for table, name in (("features", "色度转换选项"), ("features", "独立图块"),
                             ("features", "ICC 配置"), ("features", "叠加图"),
                             ("features", "动态插件"), ("features", "AVIF ISO 增益图封装"),
-                            ("features", "AVIF 解码"),
+                            ("features", "AVIF 解码"), ("features", "HEIC 解码"),
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
