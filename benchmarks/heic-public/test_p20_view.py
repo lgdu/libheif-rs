@@ -14,7 +14,7 @@ class P20Dashboard(unittest.TestCase):
         rows = collect()
         main = [r for r in rows if r["group"] in ("heic", "avif", "hdr")]
         self.assertEqual(len(main), 180)
-        self.assertEqual(len(rows) - len(main), 54 + 18 + 32 + 32 + 52)
+        self.assertEqual(len(rows) - len(main), 54 + 18 + 32 + 2 * (32 + 52))
         client = [r for r in rows if r["group"].startswith("c-")]
         sdk = [r for r in rows if r["group"].startswith("sdk-")]
         self.assertEqual(len(client), 32)
@@ -24,6 +24,10 @@ class P20Dashboard(unittest.TestCase):
         self.assertEqual(keys(client), keys(sdk))
         installed = [r for r in rows if r["group"].startswith("installed-")]
         self.assertEqual(len(installed), 52)
+        for pair, peer in [(installed, "plain-"), (sdk, "smallc-")]:
+            plain = [r for r in rows if r["group"].startswith(peer)]
+            self.assertEqual(len(pair), len(plain))
+            self.assertEqual(keys(pair), keys(plain))
         self.assertEqual(keys(installed), keys(r for r in main if r["host"] != "private"
                                               and r["group"] in ("heic", "avif")))
         self.assertEqual({r["host"] for r in client}, {"x86", "arm"})
@@ -40,8 +44,9 @@ class P20Dashboard(unittest.TestCase):
     def test_residency_is_paired_and_kept_out_of_scores(self):
         panels = collect()
         clients = [r for r in panels if "snapshots" in r]
-        self.assertEqual(len(clients), 116)
-        self.assertTrue(all(r["group"].startswith(("installed-", "sdk-", "c-")) for r in clients))
+        self.assertEqual(len(clients), 200)
+        self.assertTrue(all(r["group"].startswith(("installed-", "sdk-", "c-", "smallc-", "plain-"))
+                            for r in clients))
         with (DATA / "sdk-images-stages.csv").open() as f:
             data = list(csv.DictReader(f))[:12]
         with (DATA / "sdk-images-decode.csv").open() as f:

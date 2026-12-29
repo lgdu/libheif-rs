@@ -14,7 +14,7 @@ The Rust API decoded a **48 MP iPhone photo** on two logical CPUs. Its RGB8 outp
 | x86-64 · hosted | 621 ms | **195 ms** (3.19×) | 228 → **153 MiB** |
 | ARM64 · self-hosted | 1,422 ms | **353 ms** (4.03×) | 228 → **152 MiB** |
 
-Across [54 HEIC comparisons](docs/guide/performance.md#heic-decode-performance), libheif-rs with libde265-rs decoded images **2.21–5.07× as fast** as libheif 1.23.7 with libde265 1.1.3 and used **31.5–41.9% less peak memory**. See also [AVIF with the same dav1d](docs/guide/performance.md#avif-decode-performance-at-p204) and [C++ with the Linux SDK](docs/guide/performance.md#linux-shared-library).
+Across [54 HEIC comparisons](docs/guide/performance.md#heic-decode-performance), libheif-rs with libde265-rs decoded images **2.21–5.07× as fast** as libheif 1.23.7 with libde265 1.1.3 and used **31.5–41.9% less peak memory**. See also [AVIF with the same dav1d](docs/guide/performance.md#avif-decode-performance-at-p204) and [C and C++ with the Linux SDK](docs/guide/performance.md#linux-shared-library).
 
 ## Linux SDK for C and C++
 

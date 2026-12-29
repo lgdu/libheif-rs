@@ -4,6 +4,7 @@ from collections import Counter
 import csv
 from dataclasses import astuple, replace
 from hashlib import sha256
+from io import StringIO
 from itertools import product
 import json
 from pathlib import Path
@@ -195,7 +196,19 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(sorted(r["arch"] for r in linux), ["aarch64", "x86_64"])
         builds.extend(linux)
         self.assertEqual(len({r["commit"] for r in builds}), 1)
+        with (ROOT / "docs/p20/distribution/abi.csv").open() as f:
+            providers = list(csv.DictReader(f))
+        self.assertEqual(len(providers), 8)
         for build in builds:
+            name = build.get("platform") or f"linux-{build['arch']}-gnu"
+            pair = [r for r in providers if name in r["package"]]
+            self.assertEqual(sorted(r["linkage"] for r in pair), ["shared", "static"])
+            for r in pair:
+                self.assertEqual(r["public_symbols"], "466")
+                self.assertEqual(r["bytes"], build[r["linkage"] + "_bytes"])
+                self.assertRegex(r["sha256"], r"^[0-9a-f]{64}$")
+                if r["linkage"] == "static":
+                    self.assertEqual(r["file"], "lib/libheif.a")
             self.assertRegex(build["commit"], r"^[0-9a-f]{40}$")
             self.assertRegex(build["sha256"], r"^[0-9a-f]{64}$")
             for k in ("files", "shared_bytes", "static_bytes"):
@@ -359,11 +372,11 @@ class MatrixTests(unittest.TestCase):
         with (ROOT / "docs/p19/regression.csv").open() as f:
             previous = {(r["panel"], r["file"]): r for r in csv.DictReader(f)}
         extra = {"apple": 19, "c-encode-public-sharp": 16, "c-encode-sharp": 36,
-                 "c-filters-sharp": 576, "layers": 15, "p202-grid": 36,
+                 "c-filters-sharp": 576, "display-cards": 6, "layers": 15, "p202-grid": 36,
                  "p202-icc": 8, "pq": 48, "presentation": 16, "rgb10": 45}
         additions = {(f"reports-{arch}", f"p20/{key}.csv"): n
                      for arch in ("aarch64", "x86_64") for key, n in extra.items()}
-        self.assertEqual(len(reports), 155)
+        self.assertEqual(len(reports), 157)
         self.assertEqual({(r["panel"], r["file"]) for r in reports}, previous.keys() | additions.keys())
         for r in reports:
             key = r["panel"], r["file"]
@@ -371,6 +384,11 @@ class MatrixTests(unittest.TestCase):
             if key in additions:
                 self.assertEqual(r["identical_to_p19"], "")
                 self.assertEqual(int(r["rows"]), additions[key])
+                # Bitstreams can depend on the native encoder build. All
+                # remaining P20 records must match the local transcript.
+                if not r["file"].startswith("p20/c-encode-"):
+                    actual = (ROOT / "docs" / r["file"]).read_bytes()
+                    self.assertEqual(r["sha256"], sha256(actual).hexdigest())
                 continue
             self.assertEqual(r["rows"], previous[key]["rows"])
             same = r["sha256"] == previous[key]["sha256"]
@@ -388,6 +406,54 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual([int(r[k]) for k in ("exports", "rust_tests", "layouts", "heic", "avif",
                                                    "exact", "both_rejected", "only_rust", "frames")],
                              [466, 128, 12, 106, 251, 350, 6, 1, 119])
+
+    def test_p20_relocated_static_and_shared_clients(self):
+        docs = ROOT / "docs"
+        out = docs / "p20/distribution"
+
+        def table(path):
+            with path.open() as f:
+                return list(csv.DictReader(f))
+
+        # Reconstruct exactly what the static SDK client must emit, including
+        # errors, properties, ownership controls and all 351 pixel hashes.
+        source = table(docs / "c-read.csv")
+        fields = [k for k in source[0] if k.startswith("rust_")]
+        keys = ["set", "source", "path", "input"]
+        buf = StringIO()
+        csv_out = csv.writer(buf, lineterminator="\n")
+        csv_out.writerow(keys + [k.removeprefix("rust_") for k in fields])
+        csv_out.writerows([r[k] for k in keys + fields] for r in source)
+        self.assertEqual(len(source), 357)
+        self.assertEqual(sum(r["rust_stage"] == "ok" for r in source), 351)
+        records = table(out / "linkage.csv")
+        self.assertEqual([r["arch"] for r in records], ["aarch64", "x86_64"])
+        for r in records:
+            self.assertRegex(r["commit"], r"^[a-f0-9]{40}$")
+            self.assertRegex(r["run"], r"^[0-9]+$")
+            self.assertEqual(r["public_sha256"], sha256(buf.getvalue().encode()).hexdigest())
+            for field, file in (("wide", out / "c-heic-wide.csv"),
+                                ("frames", docs / "c-sequences-public.csv"),
+                                ("static_sequences", out / "c-static-sequences.csv")):
+                self.assertEqual(r[field + "_sha256"], sha256(file.read_bytes()).hexdigest())
+            for panel in ("sdk", "sdk-images", "sdk-c11", "sdk-c11-images"):
+                build, = [x for x in table(docs / f"p20/perf/{panel}-builds.csv") if x["arch"] == r["arch"]]
+                for key, field in (("shared", "rust"), ("static", "archive"), ("decoder", "libde265_rs")):
+                    self.assertEqual(r[key + "_sha256"], build[field])
+            for file in table(out / "abi.csv"):
+                if f"linux-{r['arch']}-gnu" in file["package"]:
+                    self.assertEqual(file["sha256"], r[file["linkage"] + "_sha256"])
+        wide = table(out / "c-heic-wide.csv")
+        self.assertEqual(Counter((r["source"], r["path"], r["bits"], r["format"]) for r in wide),
+                         Counter((r["source"], r["path"], r["original_luma"], fmt)
+                                 for r in source if r["set"] == "HEIC" and r["original_luma"] in ("10", "12")
+                                 for fmt in ("native", "rgba-le", "rgba-be")))
+        self.assertEqual(len(wide), 87)
+        self.assertTrue(all(",ok," in r["matched_record"] for r in wide))
+        animated = table(out / "c-static-sequences.csv")
+        self.assertEqual(len(animated), 8)
+        self.assertEqual(animated, [dict(r, writer="static") for r in table(docs / "c-sequences.csv")
+                                    if r["writer"] == "rust"])
 
     def test_p20_additional_decode_panels(self):
         folder = ROOT / "docs/p20"
@@ -435,12 +501,20 @@ class MatrixTests(unittest.TestCase):
                    if r["runner"] == "hosted" and r.get("worker", "rust") == "rust"]
         self.assertEqual(len(primary), 52)
         self.assertEqual(pixels(primary), pixels(table("perf/sdk-images-decode.csv")))
+        self.assertEqual(pixels(primary), pixels(table("perf/sdk-c11-images-decode.csv")))
+        self.assertEqual(pixels(scores), pixels(table("perf/sdk-c11-decode.csv")))
         packages = {r["arch"]: r["commit"] for r in table("distribution/linux.csv")}
-        for prefix in ("sdk", "sdk-images"):
+        for prefix in ("sdk", "sdk-images", "sdk-c11", "sdk-c11-images"):
             builds = table(f"perf/{prefix}-builds.csv")
-            self.assertEqual({r["arch"]: r["revision"] for r in builds}, packages)
-            self.assertEqual({r["arch"]: r["sdk_revision"] for r in builds}, packages)
-            # The C++ client only requests decoders. Neither optional
+            if "c11" in prefix:
+                self.assertEqual({r["arch"] for r in builds}, set(packages))
+                for r in builds:
+                    self.assertEqual(r["sdk_revision"], r["revision"])
+                    self.assertRegex(r["c11_client"], r"^[0-9a-f]{64}$")
+            else:
+                self.assertEqual({r["arch"]: r["revision"] for r in builds}, packages)
+                self.assertEqual({r["arch"]: r["sdk_revision"] for r in builds}, packages)
+            # The clients only request decoders. Neither optional
             # encoder should have resident pages in the installed SDK.
             cold = [r for r in table(f"perf/{prefix}-stages.csv") if r["engine"] == "rust"]
             n = len(table(f"perf/{prefix}-decode.csv"))

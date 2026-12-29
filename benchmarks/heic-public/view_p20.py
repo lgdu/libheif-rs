@@ -57,19 +57,23 @@ def summary(row, group, rev):
 
 
 def clients(path, prefix="c"):
+    images = prefix.endswith("-images")
+    plain = prefix.startswith("sdk-c11")
+    label = {"sdk-images": "installed", "sdk-c11": "smallc", "sdk-c11-images": "plain"}.get(prefix, prefix)
     builds = read(path/f"{prefix}-builds.csv")
     rev, = {r["revision"] for r in builds}
     require(re.fullmatch("[0-9a-f]{40}", rev), "C revision")
     require(sorted(r["arch"] for r in builds) == ["aarch64", "x86_64"], "C platforms")
     for build in builds:
-        if prefix in ("sdk", "sdk-images"):
+        if prefix != "c":
             require(build["sdk_revision"] == rev and build["libde265_rs"] ==
                     SDK_SHA256[build["arch"]] != build["libde265"], "SDK decoder")
+            require(("c11_client" in build) == plain, "unexpected SDK client")
         else:
             require("libde265_rs" not in build, "unexpected SDK in native control")
     rows = []
     controls = {}
-    if prefix == "sdk-images":
+    if images:
         for codec in ("HEIC", "AVIF"):
             source = read(path / ("heic-decode.csv" if codec == "HEIC" else "decode.csv"))
             for r in source:
@@ -77,6 +81,17 @@ def clients(path, prefix="c"):
                     controls[codec, r["arch"], r["cpus"], r["sample"]] = r
         require(len(controls) == 52, "incomplete Rust RGB8 panel")
     records = read(path/f"{prefix}-decode.csv")
+    if plain:
+        other = prefix.replace("-c11", "")
+        peers = read(path/f"{other}-builds.csv")
+        for a, b in zip(builds, peers, strict=True):
+            require(all(a[k] == b[k] for k in
+                        ("arch", "rust", "original", "dav1d", "archive", "libde265", "libde265_rs")),
+                    "C11 and C++ providers differ")
+        for a, b in zip(records, read(path/f"{other}-decode.csv"), strict=True):
+            require(all(a[k] == b[k] for k in
+                        ("arch", "codec", "source", "path", "cpus", "width", "height", "rgb_sha256")),
+                    "C11 and C++ inputs or pixels differ")
     stages = read(path/f"{prefix}-stages.csv")
     step = len(ENGINES)*len(STAGES)
     require(len(stages) == len(records)*step, "C residency panel")
@@ -86,19 +101,19 @@ def clients(path, prefix="c"):
         for k, tag in (("original", "upstream"), ("rust", "rust")):
             for field, src in (("self_ns", "self_ns"), ("kib", "peak_kib"), ("ns", "median_ns")):
                 row[tag+"_"+field] = record[k+"_"+src]
-        if prefix == "sdk-images":
+        if images:
             ref = controls.pop(tuple(record[k] for k in ("codec", "arch", "cpus", "path")), None)
             require(ref and record["source"] == "P20" and
                     all(ref[k] == record[k] for k in ("width", "height", "rgb_sha256")),
                     "SDK and Rust RGB8 inputs or pixels differ")
-        group = ("installed" if prefix == "sdk-images" else prefix)+"-"+record["codec"].lower()
+        group = label+"-"+record["codec"].lower()
         snapshots = check_stages(record, stages[i*step:(i+1)*step])
         rows.append(dict(summary(row, group, rev), snapshots=snapshots))
-    if prefix == "sdk-images":
+    if images:
         require(not controls, "missing SDK RGB8 measurements")
     else:
         require(Counter((r["group"], r["host"], r["cpus"]) for r in rows) ==
-                {(prefix+"-"+g, h, n): 4 for g in ("heic", "avif") for h in ("x86", "arm") for n in (1, 2)},
+                {(label+"-"+g, h, n): 4 for g in ("heic", "avif") for h in ("x86", "arm") for n in (1, 2)},
                 "C scores")
     return rows
 
@@ -126,7 +141,7 @@ def collect(path=DATA, photos=None, revision=None):
     require(Counter((r["group"], r["host"]) for r in rows)
             == {(p, h): n for p, n in PER_MACHINE.items() for h in MACHINES.values()}, "panel sizes")
     rows.extend(clients(path))
-    for prefix in ("sdk", "sdk-images"):
+    for prefix in ("sdk", "sdk-images", "sdk-c11", "sdk-c11-images"):
         if (path/f"{prefix}-builds.csv").exists() or (path/f"{prefix}-decode.csv").exists():
             rows.extend(clients(path, prefix))
     if photos is not None:

@@ -71,25 +71,35 @@ all 12 phone comparisons.
 
 ## Linux shared library
 
-The [SDK build](https://github.com/lgdu/libheif-rs/actions/runs/52629890410) at [`ae88b8d`](https://github.com/lgdu/libheif-rs/tree/ae88b8d50ec3e18fe95beb3546995b2358994283)
-also ran through the stable C ABI. Each pair used the same [C++ executable](../../benchmarks/heic-public/reference.cc)
-built with libheif 1.23.7 headers on hosted x86-64 and ARM64 Linux.
-All visible RGB8 bytes matched. Each AVIF pair used the same dav1d binary.
-The SDK used the bundled libde265-rs v0.1.2 for HEIC. The third row kept
-libde265 1.1.3 for both implementations in a [separate build](https://github.com/lgdu/libheif-rs/actions/runs/52629894439).
+We measured a [C11 program](https://github.com/lgdu/libheif-rs/actions/runs/52635161448) and a [C++ program](https://github.com/lgdu/libheif-rs/actions/runs/52633316832)
+using the same C ABI. Within each panel one executable loaded either the original
+libheif 1.23.7 or the Rust library in a fresh process. Both panels used identical
+library binaries on each Linux architecture. The SDK used libde265-rs v0.1.2
+for HEIC. The [original codec control](https://github.com/lgdu/libheif-rs/actions/runs/52633321106) kept libde265 1.1.3 on both
+sides. Each AVIF pair used the same dav1d. All visible RGB8 bytes matched.
 
 | Inputs | Outside codec | Peak RSS reduction | Full speed ratio | ≥2× outside codec | ≥30% less RSS | Both |
 |---|---:|---:|---:|---:|---:|---:|
-| [Default SDK · 14 RGB8 images](../p20/perf/sdk-images-decode.csv) | 2.57–12.80× | 22.71%–51.21% | 1.15–4.26× | 52/52 | 36/52 | 36/52 |
-| [Default SDK · 8 small images](../p20/perf/sdk-decode.csv) | 2.39–4.91× | 9.79%–38.36% | 1.21–3.12× | 32/32 | 8/32 | 8/32 |
-| [Original codecs · 8 small images](../p20/perf/c-decode.csv) | 2.39–4.96× | -12.24%–27.15% | 1.13–1.77× | 32/32 | 0/32 | 0/32 |
+| [C11 · 14 RGB8 images](../p20/perf/sdk-c11-images-decode.csv) | 2.56–12.54× | 32.98%–56.09% | 1.16–4.21× | 52/52 | 52/52 | 52/52 |
+| [C++ · 14 RGB8 images](../p20/perf/sdk-images-decode.csv) | 2.55–13.10× | 23.69%–51.59% | 1.15–3.93× | 52/52 | 36/52 | 36/52 |
+| [C11 · 8 small images](../p20/perf/sdk-c11-decode.csv) | 2.36–5.04× | 23.58%–49.42% | 1.21–3.03× | 32/32 | 28/32 | 28/32 |
+| [C++ · 8 small images](../p20/perf/sdk-decode.csv) | 2.47–5.24× | 10.03%–39.14% | 1.20–3.11× | 32/32 | 10/32 | 10/32 |
+| [C++ · original codecs · 8 small images](../p20/perf/c-decode.csv) | 2.41–7.29× | -12.29%–27.15% | 1.06–1.81× | 32/32 | 0/32 | 0/32 |
 
-The first row matches the ten HEIC and four AVIF inputs from the Rust
-benchmarks on the same CPU budgets. The two smaller sets overlap with
-those inputs. Read the rows separately. Negative reductions mean higher
-RSS. On a 64 × 64 image, RGB8 output takes just 12 KiB. The executable,
-runtime libraries and resident decoder pages make a large contribution
-to peak memory. All remain in the score.
+The first two rows cover the same ten HEIC and four AVIF inputs as the Rust
+RGB8 benchmarks on the same CPU budgets. The smaller sets overlap with these
+images. Read each row separately. Negative reductions indicate higher RSS.
+
+The [C11 client](../../benchmarks/heic-public/reference_rgb.c) loads libstdc++
+only when using the original library. The [C++ client](../../benchmarks/heic-public/reference.cc)
+uses that runtime with both providers. For a 64 × 64 image, the RGB8 output
+takes just 12 KiB. Application and library pages can account for much of the
+peak. We keep them in the score and compare each client with its own baseline.
+
+The [static SDK checks](https://github.com/lgdu/libheif-rs/actions/runs/52634391225) matched 357 public inputs, 87 high-depth
+outputs and 119 animation frames between both Rust library forms. See the
+[SDK binary digests](../p20/distribution/linkage.csv) and [symbol counts](../p20/distribution/abi.csv).
+We measured the shared library for the performance tables.
 
 The [measurements](../p20.zh-CN.md#同一个-c-客户端替换动态库) use
 12 fresh processes per configuration, median elapsed time and maximum RSS.

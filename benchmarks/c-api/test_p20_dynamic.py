@@ -58,6 +58,11 @@ class DynamicClient(unittest.TestCase):
         verify_snapshot(folder, "c")
         small = verify_snapshot(folder, "sdk")
         images = verify_snapshot(folder, "sdk-images")
+        plain = verify_snapshot(folder, "sdk-c11")
+        plain_images = verify_snapshot(folder, "sdk-c11-images")
+        compare_hosts(small, plain)
+        compare_hosts(images, plain_images)
+        self.assertEqual([r["c11_client"] for r in plain], [r["c11_client"] for r in plain_images])
         for a, b in zip(small, images, strict=True):
             for key in ("arch", "revision", "original", "rust", "libde265", "libde265_rs",
                         "dav1d", "archive"):

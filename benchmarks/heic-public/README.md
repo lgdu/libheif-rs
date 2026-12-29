@@ -20,9 +20,13 @@ the input, decoder and complete output for the RSS measurement.
 
 The default view shows the Rust API for HEIC with libde265-rs, opaque AVIF
 and AVIF HDR. Separate views cover the same-decoder HEIC control, the
-fixed-bitstream HDR cross-check and the unmodified client calling the C ABI.
-The client runs both the 8-image small control and the same 14 opaque images
-used in the Rust tests. The latter view uses the installed Linux SDK.
+fixed-bitstream HDR cross-check and applications calling the C ABI.
+The [C11](reference_rgb.c) and [C++](reference.cc) clients each run an
+eight-image control and the 14 opaque images from the Rust tests. Select
+an SDK row to see how the other application performed on the same input.
+Both applications use the same library binaries and CPU budgets. Each
+process keeps its actual dependencies, including the C++ runtime when
+loaded. The two applications have separate scores.
 Sort by the peak shortfall to see the extra KiB each group would need to
 save. Select a point or use the memory button in a C client row to compare
 the two processes at six checkpoints from entry to pixel availability.
@@ -35,6 +39,16 @@ including the raw SDK timing pairs, before exploring them.
 ```sh
 python3 benchmarks/c-api/p20_dynamic_report.py docs/p20/perf --snapshot
 ```
+
+The [Linux SDK workflow](../../.github/workflows/release-sdk.yml) accepts
+`profile_images` for both C++ input sets and `profile_c11` for the C11 sets.
+Both switches default to off. On a local Ubuntu 24.04 build, prepare the
+reference and public inputs as in the workflow, then run
+`PROFILE_SDK_IMAGES=true PROFILE_SDK_C11=true bash tools/release/check-linux.sh "$archive"`.
+The C11 worker checks that only the upstream provider loads libstdc++.
+All clients verify the input digest, decoded dimensions and visible RGB8
+bytes. Snapshot verification compares both providers, both HEVC binaries,
+the static archive and dav1d by SHA-256 across the application types.
 
 For your own [Apple HDR report](../heic-hdr/README.md), add
 `--photos /path/to/report/decode.csv --photo-revision "$commit"` to the

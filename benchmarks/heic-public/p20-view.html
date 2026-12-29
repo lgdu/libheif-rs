@@ -79,8 +79,8 @@ footer{font-size:13px}
 <option value="main">Rust 接口 · 三组汇总</option><option value="heic">HEIC · RGB8</option>
 <option value="avif">AVIF · RGB8</option><option value="hdr">AVIF · HDR</option>
 <option value="original">对照 · HEIC 同解码器</option><option value="grid">对照 · HDR 固定网格码流</option>
-<option value="client">C 同解码器 · 全部</option>
-<option value="c-heic">C 同解码器 · HEIC</option><option value="c-avif">C 同解码器 · AVIF</option>
+<option value="client">C++ 同解码器 · 全部</option>
+<option value="c-heic">C++ 同解码器 · HEIC</option><option value="c-avif">C++ 同解码器 · AVIF</option>
 </select></label>
 <label>运行环境<select id="host"><option value="">所有机器</option><option value="x86">托管 x86-64</option>
 <option value="arm">托管 ARM64</option><option value="private">自持 ARM64</option></select></label>
@@ -116,6 +116,7 @@ footer{font-size:13px}
 <option>程序入口</option><option>初始化后</option><option>取得输入</option>
 <option>读取容器后</option><option>取得主图句柄</option><option selected>像素就绪</option></select></label></div>
 <small id="scorePeak"></small>
+<p id="peerPeak" hidden></p>
 <div class="bars" id="bars"></div><div id="parts" aria-live="polite"></div>
 <p>条形图按同一刻度显示独立诊断进程的驻留内存，数值依次为原版和 Rust，单位为 KiB。匿名内存含堆栈和像素缓冲区，文件映射按所属库归类。各时点单独采样，验收只看上方列出的整进程实测峰值。</p>
 <small>点击散点或下表的“内存明细”可切换样本。默认显示排序后的第一组。</small>
@@ -138,10 +139,13 @@ footer{font-size:13px}
 const $=id=>document.getElementById(id);
 const hosts={x86:"托管 x86-64",arm:"托管 ARM64",private:"自持 ARM64",local:"本地 x86-64"};
 const labels={heic:"HEIC",avif:"AVIF",hdr:"AVIF HDR",original:"HEIC 同后端",grid:"HDR 交叉",
-  "c-heic":"C · HEIC","c-avif":"C · AVIF","sdk-heic":"SDK · HEIC","sdk-avif":"SDK · AVIF",
-  "installed-heic":"SDK · HEIC","installed-avif":"SDK · AVIF",apple:"iPhone HDR"};
+  "c-heic":"C++ · HEIC","c-avif":"C++ · AVIF","sdk-heic":"C++ SDK · HEIC","sdk-avif":"C++ SDK · AVIF",
+  "smallc-heic":"C11 SDK · HEIC","smallc-avif":"C11 SDK · AVIF",
+  "plain-heic":"C11 SDK · HEIC","plain-avif":"C11 SDK · AVIF",
+  "installed-heic":"C++ SDK · HEIC","installed-avif":"C++ SDK · AVIF",apple:"iPhone HDR"};
 const colors={heic:"#185bac",avif:"#8d48a4",hdr:"#047668",original:"#185bac",grid:"#047668",
   "c-heic":"#185bac","c-avif":"#8d48a4","sdk-heic":"#185bac","sdk-avif":"#8d48a4",
+  "plain-heic":"#185bac","plain-avif":"#8d48a4","smallc-heic":"#185bac","smallc-avif":"#8d48a4",
   "installed-heic":"#185bac","installed-avif":"#8d48a4",apple:"#047668"};
 const notes={
   main:"主测试覆盖 Rust 接口的 HEIC、AVIF 和 AVIF HDR。HEIC 使用 libde265-rs v0.1.2，对照原版 libde265 1.1.3。每组 AVIF 两端共用同一份 dav1d。动态 C 客户端和其他对照单独列出。",
@@ -153,22 +157,22 @@ const notes={
   client:"同一个 C++ 程序通过 C 接口分别加载两个 libheif 动态库。两端使用相同的原生解码器，核对 RGB8 输出。峰值包含加载共享库的开销。",
   sdk:"8 份小图使用同一个 C++ 程序，对比原版和解压安装后的 Linux SDK。HEIC 使用随包的 libde265-rs v0.1.2，AVIF 两端共用 dav1d。峰值包含加载共享库的开销。",
   installed:"C++ 程序通过已安装的 Linux SDK 解码主测试的 14 份公开 RGB8 输入。尺寸、CPU 预算和像素逐项对齐。峰值包括全部依赖和输出。HEIC 使用随包的 libde265-rs v0.1.2，AVIF 两端共用 dav1d。",
+  plain:"C11 程序通过 C 接口读取 14 份公开主图。原版动态库依赖 libstdc++，Rust SDK 在这个程序中无需加载它。两组独立测量，使用与 C++ 程序相同的库、输入和 CPU 预算。",
+  smallc:"C11 程序读取 8 份小图。原版动态库加载 libstdc++，Rust 动态库不依赖它。峰值包含进程的全部驻留内存。该组与 C++ 小图对照单独计分。",
   apple:"本地 iPhone 原图。单核和四核分别核对 Y8、RGB8 和 HDR16。库自身计时到两层像素可用为止，整图和峰值包含线性 RGB16 合成。"
 };
 const data=JSON.parse($("data").textContent).map((r,id)=>({...r,id,
   gap:Math.max(0,r.dst[1]-Math.floor(7*r.src[1]/10)),
   own:r.src[0]/r.dst[0],rss:100*(1-r.dst[1]/r.src[1]),full:r.src[2]/r.dst[2],ok:r.speed&&r.memory}));
 const panels={main:["heic","avif","hdr"],client:["c-heic","c-avif"],sdk:["sdk-heic","sdk-avif"],
-  installed:["installed-heic","installed-avif"]};
+  installed:["installed-heic","installed-avif"],smallc:["smallc-heic","smallc-avif"],plain:["plain-heic","plain-avif"]};
 const groupsFor=id=>panels[id]??[id];
 const fields=["panel","host","cpu","status","search","order"];
-if(data.some(r=>r.group==="sdk-heic")){
-  $("panel").add(new Option("C 默认 SDK · 8 份小图","sdk"));
-  for(const id of panels.sdk) $("panel").add(new Option("小图 "+labels[id],id));
-}
-if(data.some(r=>r.group==="installed-heic")){
-  $("panel").add(new Option("C 默认 SDK · 14 份主图","installed"));
-  for(const id of panels.installed) $("panel").add(new Option("主图 "+labels[id],id));
+for(const [id,lang,panel] of [["installed","C++","主图"],["plain","C11","主图"],
+                              ["sdk","C++","小图"],["smallc","C11","小图"]]){
+  if(!data.some(r=>r.group===id+"-heic"))continue;
+  $("panel").add(new Option(lang+" SDK · "+(panel==="主图"?"14 份":"8 份")+panel,id));
+  for(const part of panels[id]) $("panel").add(new Option(panel+" "+labels[part],part));
 }
 if(data.some(r=>r.group==="apple")){
   $("panel").add(new Option("本地实拍 · iPhone HDR","apple"));
@@ -188,6 +192,13 @@ function snapshots(r){
   $("selection").textContent=locationText(r);
   $("scorePeak").textContent="实测峰值 "+kib(r.src[1])+" → "+kib(r.dst[1])
     +" KiB · 目标 ≤ "+kib(Math.floor(r.src[1]*7/10))+" KiB · "+(r.memory?"峰值达标":shortfall(r,1));
+  const [id,codec]=r.group.split("-");
+  const peer={installed:"plain",plain:"installed",sdk:"smallc",smallc:"sdk"}[id];
+  const other=peer&&data.find(v=>v.group===peer+"-"+codec && v.name===r.name &&
+    v.host===r.host && v.cpus===r.cpus && v.w===r.w && v.h===r.h);
+  $("peerPeak").hidden=!other;
+  if(other)$("peerPeak").textContent="相同库与输入在 "+labels[other.group].split(" ")[0]+" 程序中的峰值为 "
+    +kib(other.src[1])+" → "+kib(other.dst[1])+" KiB，降幅 "+percent(other.rss)+"。两种程序单独计分。";
   $("bars").innerHTML=[a,b].map((xs,i)=>'<div class="bar">'+(i?"Rust":"原版")+"<div>"
     +xs.map((n,j)=>'<span style="background:'+buckets[j][1]+';width:'+100*n/max+'%" title="'
       +buckets[j][0]+' '+kib(n)+' KiB"></span>').join("")+"</div><strong>"+kib(total(xs))+" KiB</strong></div>").join("");

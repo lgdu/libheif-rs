@@ -1,0 +1,9 @@
+package,file,linkage,public_symbols,bytes,sha256
+libheif-rs-0.1.0-linux-aarch64-gnu-sdk.tar.gz,lib/libheif.a,static,466,38921184,7c669c84d2cf399370ffabcec3a4e34c4f52698f51d3cef5bfb08ca3631c5e1b
+libheif-rs-0.1.0-linux-aarch64-gnu-sdk.tar.gz,lib/libheif.so.1,shared,466,6036968,8d790e9fe23b236dc11c4d15806cf5e9af3e2e9d3c0246a070019ad1f4c94b4f
+libheif-rs-0.1.0-linux-x86_64-gnu-sdk.tar.gz,lib/libheif.a,static,466,37836252,6f0f0879440de5857b95f177c8bdea667b229ec9d1a4765e9af7a257f05a15c4
+libheif-rs-0.1.0-linux-x86_64-gnu-sdk.tar.gz,lib/libheif.so.1,shared,466,6466784,fb48c37dd7485af4d6454230945508fc83edf692c49c430704acbefcc1817cb0
+libheif-rs-e29f40a8a2b4-macos-arm64.tar.gz,lib/libheif.dylib,shared,466,5738672,8a538b31ee135f9dbc7ff98c3b09f313997befd534e3167397143df2883e02d8
+libheif-rs-e29f40a8a2b4-macos-arm64.tar.gz,lib/libheif.a,static,466,32150808,235640016a8493433040306584d4802f30f377944c008b68569a76ff429b0abf
+libheif-rs-e29f40a8a2b4-windows-x86_64-gnu.tar.gz,bin/heif.dll,shared,466,10389380,1eabf6676c846709f234ded654d6a1d8f8cd43546ba73f4e1c45058ad1c67d77
+libheif-rs-e29f40a8a2b4-windows-x86_64-gnu.tar.gz,lib/libheif.a,static,466,21078660,d589a71788bf309f7fb0463974f7bbde43f54c21f99a25946d437d4d03bb7acb

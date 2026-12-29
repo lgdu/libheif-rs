@@ -845,9 +845,11 @@ def p20_decode_results():
         if codec == "HEIC":
             text += "同用 libde265 1.1.3 的对照组" + totals(native, 54)
         for panel, description, count in (
-            ("c", "小图 C 客户端同解码器", 16),
-            ("sdk", "小图 C 客户端默认 SDK", 16),
-            ("sdk-images", "主测试同图 C 客户端默认 SDK", 36 if codec == "HEIC" else 16),
+            ("sdk-c11-images", "主图 C11 默认 SDK", 36 if codec == "HEIC" else 16),
+            ("sdk-images", "主图 C++ 默认 SDK", 36 if codec == "HEIC" else 16),
+            ("sdk-c11", "小图 C11 默认 SDK", 16),
+            ("sdk", "小图 C++ 默认 SDK", 16),
+            ("c", "小图 C++ 同解码器", 16),
         ):
             subset = [r for r in read(panel + "-decode") if r["codec"] == codec]
             text += description + "，" + totals(subset, count)
@@ -866,6 +868,7 @@ def p20(tables):
              "docs/p20/edges-native-aarch64.csv docs/p20/edges-sharp-native-aarch64.csv")
     linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
                "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
+               "examples/cmake/CMakeLists.txt examples/cmake/compare.cmake tools/release/check-linux.sh "
                "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
                "tools/release/x265-runtime.c tools/release/x265-runtime.sh tools/release/check-encoders.sh "
                "tools/release/aom-runtime.c tools/release/aom-runtime.sh "
@@ -874,6 +877,9 @@ def p20(tables):
                "docs/p13-packaging.zh-CN.md docs/p20/offline.csv benchmarks/c-api/p204_sdk.sh "
                "benchmarks/c-api/p204_snapshot.py docs/p20/distribution/offline.csv "
                "docs/p20/distribution/default-sdk.csv docs/p20/distribution/native.csv "
+               "benchmarks/c-api/rs_decoder_compare.py benchmarks/c-api/extended.py benchmarks/c-api/test_release.py "
+               "docs/p20/distribution/linkage.csv docs/p20/distribution/c-heic-wide.csv "
+               "docs/p20/distribution/c-static-sequences.csv docs/p20/distribution/abi.csv "
                "docs/p20/distribution/linux.csv docs/p20/regression.csv docs/p20/native.csv")
     layers = ("crates/heif-core/src/item/iso.rs crates/heif-core/src/item/derived.rs "
               "crates/native/grid/derived.rs crates/native/grid_builder/layer.rs "
@@ -905,7 +911,9 @@ def p20(tables):
               "crates/heif-capi/src/image.rs tools/release/check-linux.sh .github/workflows/release-sdk.yml "
               "docs/p20/c-rgb8.csv docs/p20/perf/c-builds.csv docs/p20/perf/c-decode.csv "
               "docs/p20/perf/c-trials.csv docs/p20/perf/c-stages.csv")
-    client += "".join(f" docs/p20/perf/{name}-{part}.csv" for name in ("sdk", "sdk-images")
+    client += " benchmarks/heic-public/reference_rgb.c benchmarks/heic-public/reference.cc"
+    client += "".join(f" docs/p20/perf/{name}-{part}.csv"
+                      for name in ("sdk", "sdk-images", "sdk-c11", "sdk-c11-images")
                       for part in ("builds", "decode", "trials", "full-trials", "stages"))
     profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
     for table in ("config", "features", "api", "test-details"):
@@ -915,8 +923,9 @@ def p20(tables):
             if table == "config" and row.name == "BUILD_SHARED_LIBS":
                 gap = ("默认同时安装动态库和静态库。BUILD_STATIC_LIBS 可独立关闭。C 和 C++ 客户端分别经 "
                        "pkg-config 与 CMake 链接。Linux 双架构、macOS ARM64、Windows GNU x86-64 均验证两种库。"
+                       "Linux 双架构各以两种库核对 357 份公开样本、87 组高位深输出、119 帧动画及 8 组静态客户端写入的序列。"
                        "单独构建静态库时关闭工具及动态插件。Linux SDK 的动态库按需加载指定 ABI 的 x265 和 libaom，"
-                       "静态归档直接引用编码器。两种库编码结果相同，缺少匹配的编码器时仍可解码。")
+                       "缺少匹配编码器时仍可解码。静态归档直接引用编码器，须链接相应依赖。")
                 evidence = linkage
             elif table == "config" and row.name in ("WITH_LIBSHARPYUV", "WITH_LIBSHARPYUV_INTERNAL"):
                 gap = ("WITH_LIBSHARPYUV 默认开启，使用 sharpyuv-rs。SYSTEM 模式用系统 C 库，"
