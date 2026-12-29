@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
+from collections import defaultdict
+import csv
+from pathlib import Path
+from statistics import median
 import unittest
 
 from p20_hdr import CLOCK, CONTEXTS, GRID, check_meter, summarize, values
-from p20_hdr_report import LINKS, TRIALS, check_build, controls, panel_keys, verify_row
+from p20_hdr_report import (DETAIL, LINKS, PREFIX, RUNNERS, TRIALS, check_build,
+                            controls, panel_keys, verify_row)
 
 
 def trial(own=100, ns=200, peak=100, contexts=2):
@@ -98,3 +103,74 @@ class HdrClocks(unittest.TestCase):
         links["layers_rust"]["dav1d"] = digest(7)
         with self.assertRaises(ValueError):
             check_build(panel, "aarch64", 2)
+
+
+class HdrRecord(unittest.TestCase):
+    def test_replay_all_hdr_pairs_including_fixed_grid_bitstreams(self):
+        def read(name):
+            path = Path(__file__).resolve().parents[2] / f"docs/p20/perf/hdr-{name}.csv"
+            with path.open() as f:
+                return list(csv.DictReader(f))
+
+        def identity(r):
+            return tuple(r[k] for k in PREFIX.split())
+
+        builds = read("builds")
+        self.assertEqual([(b["runner"], b["arch"]) for b in builds], [m[:2] for m in RUNNERS])
+        self.assertEqual(len({b["revision"] for b in builds}), 1)
+        for b, (_, _, n) in zip(builds, RUNNERS, strict=True):
+            self.assertEqual((b["warmups"], b["trials"]), ("2", "12"))
+            self.assertEqual(len(set(b["cpus"].split("+"))), n)
+            self.assertNotEqual(b["libheif"], b["meter_libheif"])
+        for name in ("dav1d", "aom"):
+            self.assertEqual(builds[1][name], builds[2][name])
+            self.assertNotEqual(builds[0][name], builds[1][name])
+        raw = defaultdict(list)
+        for t in read("trials"):
+            raw[identity(t), t["engine"]].append(t)
+        known = controls()
+        for cross, name in enumerate(("decode", "grid-cross")):
+            rows = read(name)
+            expected = {(host, arch, case, str(n), str(enc))
+                        for host, arch, limit in RUNNERS
+                        for case, n, enc in panel_keys(limit, cross)}
+            self.assertEqual(len(rows), (102, 18)[cross])
+            self.assertEqual({identity(r) for r in rows}, expected)
+            for row in rows:
+                key = identity(row)
+                with self.subTest(case=key):
+                    _, _, case, cpus, enc = key
+                    variant = {"0": "public", "1": "single"}.get(enc, "parallel")
+                    expected = known[case, variant]
+                    for k in DETAIL.split():
+                        self.assertEqual(row[k], expected[k])
+                    parallel_grid = case in GRID and cpus != "1"
+                    self.assertEqual(row["clock"], "process" if parallel_grid else "wall")
+                    measurements = []
+                    for engine in ("reference", "rust"):
+                        trials = raw.pop((key, engine))
+                        self.assertEqual([int(t["trial"]) for t in trials], list(range(1, TRIALS + 1)))
+                        for t in trials:
+                            # Recompute from the recorded boundaries, independently
+                            # of the JSON-to-CSV report and scoring functions.
+                            solo = int(t["wall_ns"]) - int(t["dav1d_union_ns"])
+                            work = int(t["process_ns"]) - int(t["dav1d_cpu_ns"]) - int(t["child_ns"])
+                            self.assertGreater(min(solo, work), 0)
+                            self.assertEqual((solo, work, work if parallel_grid else solo),
+                                             tuple(int(t[k]) for k in ("solo_ns", "cpu_ns", "self_ns")))
+                            self.assertEqual(int(t["contexts"]), CONTEXTS[case])
+                            self.assertLessEqual(int(t["max_threads"]), 1 if engine == "reference" else int(cpus))
+                        m = [median(int(t[k]) for t in trials)
+                             for k in ("self_ns", "solo_ns", "cpu_ns", "ns")]
+                        m.append(max(int(t["kib"]) for t in trials))
+                        self.assertEqual((m[0], m[3], m[4]), tuple(
+                            float(row[f"{engine}_{k}"]) for k in ("self_ns", "ns", "kib")))
+                        measurements.append(m)
+                    base, rust = measurements
+                    for i, k in enumerate(("self", "solo", "cpu", "overall")):
+                        self.assertEqual(row[k + "_speedup"], f"{base[i]/rust[i]:.6f}")
+                    self.assertEqual(row["saved_percent"], f"{100*(1-rust[4]/base[4]):.4f}")
+                    speed, memory = base[0] >= 2*rust[0], 10*rust[4] <= 7*base[4]
+                    self.assertEqual(tuple(int(row[f]) for f in ("self_ok", "memory_ok", "both_ok")),
+                                     (speed, memory, speed and memory))
+        self.assertFalse(raw)

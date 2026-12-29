@@ -320,7 +320,41 @@ four straight PQ fixtures. A separate in-memory check covers 1024×1024
 premultiplied luma and coverage pairs and two base offsets. This distinguishes
 the native float rounding from the default integer coverage conversion.
 
+## P20 layer time and full HDR memory
+
+Use the [native workflow](../../.github/workflows/p20-hdr.yml) on Linux
+x86-64 with AVX2 and four logical CPUs or ARM64 with NEON and two CPUs.
+Use Rust 1.85.0, Python 3.11 or newer, NumPy, CMake and a native C++ compiler.
+The two readers share the installed dav1d 1.5.1 binary from a pinned package.
+The [report](../../docs/p204-hdr.zh-CN.md) describes how the independent
+diagnostic programs subtract decoder time when multiple tiles overlap.
+The reference uses libheif for layer decoding and a separate display mapper
+for full HDR. Only the latter comparison measures end-to-end time and RSS.
+
+```sh
+work=$(mktemp -d)
+RUSTUP_TOOLCHAIN=1.85.0 bash benchmarks/avif-gain/p20_hdr.sh "$work"
+```
+
+Collect one JSON from each machine, in hosted x86-64, hosted ARM64 and
+self-hosted ARM64 order. Check file, layer and final pixel digests for the
+14 public inputs and both encodings of each of the three generated grids.
+The six extra rows per machine let you compare one and multiple decoder CPUs
+on each identical compressed grid. They remain separate from the 34 primary
+rows per machine.
+
+```sh
+python3 benchmarks/avif-gain/p20_hdr_report.py x86.json arm.json private.json --output target/hdr-report
+python3 -m unittest discover -s benchmarks/avif-gain -p test_p20_hdr.py
+python3 benchmarks/heic-public/view_p20.py --output target/p20.html
+```
+
+The final two commands independently replay the committed records and
+render an offline report without fetching any samples.
+
 ## View the published results offline
+
+For the earlier end-to-end comparison, run the command below.
 
 ```bash
 python3 benchmarks/avif-gain/view_hdr.py --output target/avif-hdr.html

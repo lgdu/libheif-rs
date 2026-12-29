@@ -6,6 +6,23 @@ The [public compatibility suite](../../docs/heic-public.zh-CN.md), [animation se
 [B-picture and edit checks](../../docs/heic-reorder.zh-CN.md)
 and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate questions.
 
+## Inspect the P20 comparisons
+
+```sh
+python3 benchmarks/heic-public/view_p20.py --output target/p20.html
+```
+
+Open the resulting HTML locally. The file embeds the recorded scores and
+needs no network connection. Select a platform, CPU budget or sample to
+compare time outside the codec, peak process RSS and full decode time.
+The default panel includes HEIC with libde265-rs, opaque AVIF and AVIF HDR.
+The same-decoder HEIC control and the fixed-bitstream HDR cross-check have
+their own views. Only library time and peak RSS determine the verdict.
+
+See [HEIC](../../docs/p204-heic.zh-CN.md), [opaque AVIF](../../docs/p204-perf.zh-CN.md)
+and [AVIF HDR](../../docs/p204-hdr.zh-CN.md) for the precise timing boundaries
+and how to reproduce a panel.
+
 Run `cargo fetch --locked --manifest-path benchmarks/heic-public/Cargo.toml`
 from the repository root before the first offline benchmark build. This also
 caches the pinned sharpyuv-rs source. Existing offline snapshots vendor it.

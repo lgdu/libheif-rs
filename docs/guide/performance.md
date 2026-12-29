@@ -2,7 +2,12 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
-[HEIC](#heic-decode-performance) · [AVIF](#avif-decode-performance-at-p204) · [Earlier HEIC results](#earlier-heic-comparison-at-5e09f76) · [Run the benchmark](#benchmark-upstream-libheif-on-linux)
+[HEIC](#heic-decode-performance) · [AVIF](#avif-decode-performance-at-p204) · [AVIF HDR](#avif-hdr) · [Earlier HEIC results](#earlier-heic-comparison-at-5e09f76) · [Run the benchmark](#benchmark-upstream-libheif-on-linux)
+
+To explore the measured pairs offline, run
+`python3 benchmarks/heic-public/view_p20.py --output target/p20.html`.
+The dashboard keeps HEIC with the original decoder and the additional
+fixed-bitstream AVIF HDR tests separate from the three main panels.
 
 ## AVIF decode performance at P20.4
 
@@ -17,6 +22,18 @@ includes the [12 trials per configuration](../p20/perf/trials.csv).
 Separate [instrumented runs](../p20/perf/self-trials.csv) subtract time inside
 dav1d. For parallel grids we use accumulated CPU time outside the codec so
 one tile's decode cannot hide another tile's colour conversion.
+
+### AVIF HDR
+
+All [102 layer comparisons](../p20/perf/hdr-decode.csv) passed both targets.
+With the same dav1d 1.5.1 library in each pair, the work outside the codec was
+**2.55–6.45× faster** and peak RSS was **31.92–52.77% lower**. Full decode and
+composition ran at **1.02–3.03×** the reference speed. The reference combines
+libheif 1.23.7 with an external display mapper. The independent library timer
+stops after the base, alpha when present, and gain layers are available.
+The [report](../p204-hdr.zh-CN.md) covers 14 public inputs and three generated
+grids. The [18 extra comparisons](../p20/perf/hdr-grid-cross.csv) exchange the
+CPU budgets to compare identical grid bitstreams.
 
 ## HEIC decode performance
 
