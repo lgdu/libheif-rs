@@ -280,6 +280,35 @@ def browser_runs(args, tasks, paths, memory):
             yield name, version, [results[t['name']] for t in tasks]
 
 
+def legacy_node(args, usage, details):
+    """Keep the P18 contract and separately pin P19's exact per-frame memory observations."""
+    output = []
+    for table, kind, data in [('web-cases', 'case', usage), ('web-intervals', 'frame', details)]:
+        with (ROOT/'docs/p18'/f'{table}.csv').open(encoding='utf-8', newline='') as f:
+            reader = csv.DictReader(f)
+            fields = reader.fieldnames
+            baseline = [row for row in reader if row['runtime'] == 'node']
+        for old, values in zip(baseline, data, strict=True):
+            new = dict(zip(fields, map(str, values), strict=True))
+            for key in fields:
+                if key not in ('first_ms', 'version', 'linear_bytes'):
+                    require(new[key] == old[key], f"{table} {old['case']} {old.get('frame', '')} {key}")
+            before, after = old['linear_bytes'], new['linear_bytes']
+            require(bool(before) == bool(after), 'missing linear memory observation')
+            delta = int(after) - int(before) if before else ''
+            output.append([kind, *(new.get(k, '') for k in (
+                'case', 'status', 'frames', 'frame', 'width', 'height', 'timestamp_us',
+                'duration_us', 'sha256', 'reference_sha256', 'changed_bytes', 'max_error')),
+                before, after, delta])
+    save(args.work, 'web-legacy-node', 'kind case status frames frame width height timestamp_us '
+         'duration_us sha256 reference_sha256 changed_bytes max_error p18_linear_bytes '
+         'linear_bytes delta_bytes', output, False)
+    if args.check:
+        file = 'web-legacy-node.csv'
+        require((args.work/file).read_bytes() == (ROOT/'docs/p19'/file).read_bytes(),
+                'P19 Node regression changed, including exact per-frame and peak memory')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, default=ROOT / 'target/webcodecs')
@@ -291,7 +320,9 @@ def main():
     parser.add_argument('--data', type=Path, default=WORK / 'data')
     parser.add_argument('--chromium', default=os.getenv('CHROMIUM'))
     parser.add_argument('--check', action='store_true')
-    parser.add_argument('--edited', action='store_true', help='P19 edited and ICC D2B cases')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--edited', action='store_true', help='P19 edited and ICC D2B cases')
+    mode.add_argument('--legacy-node', action='store_true', help='P18 Node cases against P19 memory')
     args = parser.parse_args()
     args.fixtures = args.fixtures or args.work / 'fixtures'
     args.fragment = args.fragment or args.work / 'web_fragment'
@@ -317,6 +348,8 @@ def main():
         record(name, version, tasks, results, details, usage)
         baseline = [r['frames'] for r in results]
         print(name, len(tasks), 'cases', sum(map(len, baseline)), 'frames', flush=True)
+        if args.legacy_node:
+            return legacy_node(args, usage, details)
         for name, version, results in browser_runs(args, tasks, paths, memory):
             record(name, version, tasks, results, details, usage)
             require([r['frames'] for r in results] == baseline, name+' differs from Node.js')

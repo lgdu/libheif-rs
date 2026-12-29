@@ -1,0 +1,21 @@
+format,writer,w,h,bits,alpha,orientation,420,ffprobe_coded/display,libavif,libavif_brand_copy
+avif,libheif,123,119,8,10,1,0,123x119/128x128,Invalid ftyp,Invalid image grid: Grid image contains mismatched tiles
+avif,rust,123,119,8,10,1,0,128x128/123x119,Invalid ftyp,Invalid image grid: Alpha plane dimensions do not match color plane dimensions
+avif,libheif,123,119,10,12,6,0,123x119/128x128,Invalid ftyp,Invalid image grid: Grid image contains mismatched tiles
+avif,rust,123,119,10,12,6,0,128x128/123x119,Invalid ftyp,Invalid image grid: Alpha plane dimensions do not match color plane dimensions
+avif,libheif,123,119,12,10,1,0,123x119/128x128,Invalid ftyp,Invalid image grid: Grid image contains mismatched tiles
+avif,rust,123,119,12,10,1,0,128x128/123x119,Invalid ftyp,Invalid image grid: Alpha plane dimensions do not match color plane dimensions
+avif,libheif,123,119,10,10,1,0,123x119/128x128,Invalid ftyp,Invalid image grid: Grid image contains mismatched tiles
+avif,rust,123,119,10,10,1,0,128x128/123x119,Invalid ftyp,"123x119,10,1,0"
+avif,libheif,65,65,10,10,1,1,65x65/128x128,Invalid ftyp,Invalid image grid: Grid image contains mismatched tiles
+avif,rust,65,65,10,10,1,1,128x128/65x65,Invalid ftyp,"Invalid image grid: Grid image width (65) or height (65) or tile width (64) or height (64) shall be even if chroma is subsampled in that dimension. See MIAF (ISO/IEC 23000-22:2019), Section 7.3.11.4.2"
+heic,libheif,123,119,8,10,1,0,header rejected,,
+heic,rust,123,119,8,10,1,0,128x128/123x119,,
+heic,libheif,123,119,10,12,6,0,header rejected,,
+heic,rust,123,119,10,12,6,0,128x128/123x119,,
+heic,libheif,123,119,12,10,1,0,header rejected,,
+heic,rust,123,119,12,10,1,0,128x128/123x119,,
+heic,libheif,123,119,10,10,1,0,header rejected,,
+heic,rust,123,119,10,10,1,0,128x128/123x119,,
+heic,libheif,65,65,10,10,1,1,header rejected,,
+heic,rust,65,65,10,10,1,1,128x128/65x65,,
