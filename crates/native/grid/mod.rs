@@ -247,6 +247,20 @@ fn stripe_workers(jobs: usize, limit: usize, tile_pixels: usize) -> usize {
     jobs.div_ceil(jobs.div_ceil(active))
 }
 
+// A fresh thread, decoder surface and allocator arena for each small AV1
+// tile can cost more than blending the tile. Budget sub-megapixel work by
+// output area. Small 2-D HDR canvases also benefit from completing entire
+// tile rows before starting another column in a live band.
+#[cfg(heif_av1)]
+fn layer_workers(limit: usize, pixels: usize, bands: usize, hdr: bool) -> usize {
+    let workers = limit.min(pixels.div_ceil(128 * 1024));
+    if hdr && pixels <= 2 * 1024 * 1024 {
+        workers.min(bands.max(2))
+    } else {
+        workers
+    }
+}
+
 struct Canvas<'a> {
     codec_threads: u32,
     striped: bool,
@@ -285,17 +299,11 @@ impl Canvas<'_> {
                 }
             }
             let color = heif_pixels::source_color(self.color, picture.view().source_color());
-            // For an unrotated HEIC tile write RGB directly from the live
-            // planes. If a neighbour owns this band, convert outside the
-            // lock in the usual strips instead of waiting for the full tile.
-            #[cfg(all(
-                not(heif_av1),
-                any(
-                    target_arch = "x86_64",
-                    all(target_arch = "aarch64", target_endian = "little")
-                )
-            ))]
-            if matches!(self.target, Target::Rgb)
+            // Write an unrotated tile straight from the live planes. If a
+            // neighbour owns this band, convert outside the lock in strips
+            // instead of waiting for it to finish. HDR needs the in-between
+            // RGB strip for blending and can have shorter, shared bands.
+            if !matches!(self.target, Target::Hdr(_))
                 && !self.layout.transpose
                 && !self.layout.flip_x
                 && !self.layout.flip_y
@@ -308,12 +316,44 @@ impl Canvas<'_> {
                         format,
                     };
                     let view = crate::PlaneView::new(&tile, w as u32, h as u32, color, format);
-                    #[cfg(feature = "bench")]
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
                     let begin = crate::stages::start();
-                    if view.try_write_rgb8_tile(&mut out[left * 3..], self.stride)? {
-                        #[cfg(feature = "bench")]
+                    let written = match self.target {
+                        Target::Wide(f) | Target::WideAlpha(f) => {
+                            view.write_wide_tile(
+                                f,
+                                &mut out[left * f.bytes_per_pixel()..],
+                                self.stride,
+                                matches!(self.target, Target::WideAlpha(_)),
+                            )?;
+                            true
+                        }
+                        Target::Alpha | Target::Gain(_)
+                            if cfg!(target_endian = "little") || format.bit_depth() == 8 =>
+                        {
+                            let step = format.bytes_per_sample();
+                            for (i, dst) in out[left * step..]
+                                .chunks_mut(self.stride)
+                                .take(h)
+                                .enumerate()
+                            {
+                                let src = view.row(0, i).ok_or(Invalid("grid plane"))?;
+                                dst[..w * step].copy_from_slice(src);
+                            }
+                            true
+                        }
+                        #[cfg(any(
+                            target_arch = "x86_64",
+                            all(target_arch = "aarch64", target_endian = "little")
+                        ))]
+                        Target::Rgb | Target::RgbGain => {
+                            view.try_write_rgb8_tile(&mut out[left * 3..], self.stride)?
+                        }
+                        _ => false,
+                    };
+                    if written {
+                        #[cfg(all(not(heif_av1), feature = "bench"))]
                         crate::stages::rgb(begin, true);
-
                         return Ok(color);
                     }
                 }
@@ -725,6 +765,27 @@ fn render_grid(
     };
     let stride = width * bpp;
     let progressive = matches!(target, Target::Hdr(hdr) if hdr.progressive());
+    // Bound all jobs by the available tiles and 16 megapixels of live
+    // decoder surfaces, with a minimum of one complete tile.
+    let count = (threads as usize)
+        .min(grid.tiles.len())
+        .min(((16 << 20) / tile_pixels).max(1) as usize);
+    #[cfg(heif_av1)]
+    let count = if !matches!(target, Target::Rgb) {
+        let bands = if layout.transpose {
+            cols
+        } else {
+            grid.rows as usize
+        };
+        layer_workers(
+            count,
+            pixels as usize,
+            bands,
+            matches!(target, Target::Hdr(_)),
+        )
+    } else {
+        count
+    };
     // Keep whole-band ownership for oriented output and for compositors
     // that release consumed map rows. The first tile starts on an even
     // scanline and each stripe boundary is also chroma aligned.
@@ -733,7 +794,7 @@ fn render_grid(
         && !layout.transpose
         && !layout.flip_y
         && height <= 8192
-        && grid.rows < threads
+        && (grid.rows as usize) < count
         && grid.columns > 1
         && first.height % 2 == 0;
     let band_height = if striped { HDR_STRIPE } else { band_height };
@@ -766,7 +827,7 @@ fn render_grid(
     // A large page spans many adjacent tile columns. If every band is
     // active simultaneously the first column can fault in the entire
     // output before the other columns have released any gain samples.
-    let huge = !progressive || height.div_ceil(band_height) > threads as usize;
+    let huge = !progressive || height.div_ceil(band_height) > count;
     let len = pixels as usize * bpp;
     let mut bytes = if staged {
         crate::rgba::zeroed_storage(len).ok_or(Limit)?
@@ -816,11 +877,6 @@ fn render_grid(
         width: grid.width as usize,
         height: grid.height as usize,
     };
-    // Keep at most 16 megapixels of tile surfaces in flight, with a minimum
-    // of one tile. Each grid job uses its own codec context.
-    let count = (threads as usize)
-        .min(grid.tiles.len())
-        .min(((16 << 20) / tile_pixels).max(1) as usize);
     let count = if striped {
         stripe_workers(grid.tiles.len(), count, tile_pixels as usize)
     } else {
@@ -829,14 +885,16 @@ fn render_grid(
     // Within each group of up to one tile row per worker, give direct writers
     // different bands first. Adjacent jobs in one band contend on its
     // try_lock and require a scratch strip instead of writing in place.
-    let separate_bands = cfg!(all(
-        not(heif_av1),
-        any(
-            target_arch = "x86_64",
-            all(target_arch = "aarch64", target_endian = "little")
-        )
-    )) && matches!(target, Target::Rgb)
-        && format == Format::I420
+    let direct_rgb = cfg!(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    )) && matches!(target, Target::Rgb | Target::RgbGain)
+        && format == Format::I420;
+    let separate_bands = (direct_rgb
+        || matches!(
+            target,
+            Target::Wide(_) | Target::WideAlpha(_) | Target::Alpha | Target::Gain(_)
+        ))
         && !layout.flip_x
         && !layout.flip_y
         && !staged;
@@ -977,6 +1035,19 @@ fn render_grid(
 #[cfg(test)]
 mod tests {
     use super::stripe_workers;
+
+    #[cfg(heif_av1)]
+    #[test]
+    fn avoid_excess_decoder_surfaces_for_small_auxiliaries() {
+        use super::layer_workers;
+        let k = 1024;
+        assert_eq!(layer_workers(4, 64 * k, 2, false), 1);
+        assert_eq!(layer_workers(4, 192 * k, 2, true), 2);
+        assert_eq!(layer_workers(4, 2 * k * k, 2, true), 2);
+        assert_eq!(layer_workers(4, 4 * k * k, 2, true), 4);
+        assert_eq!(layer_workers(4, 2 * k * k, 2, false), 4);
+        assert_eq!(layer_workers(1, 2 * k * k, 2, true), 1);
+    }
 
     #[test]
     fn short_grid_decoder_budget_respects_tile_size_and_wave_limit() {

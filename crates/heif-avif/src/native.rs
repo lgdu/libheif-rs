@@ -182,7 +182,7 @@ where
         req.result = panic::catch_unwind(AssertUnwindSafe(|| {
             #[cfg(feature = "bench")]
             let _pixels = crate::stages::pixels();
-            checked_planes(f, req).map(consume)
+            checked_planes(f, req.width, req.height, req.color, req.expected).map(consume)
         }));
     }
 }
@@ -245,9 +245,15 @@ impl heif_pixels::Planes for Planes<'_> {
     }
 }
 
-fn checked_planes<'a, F, T>(f: &'a Frame, req: &Request<F, T>) -> Result<Planes<'a>, DecodeError> {
-    if f.width <= 0 || f.height <= 0 || f.width as u32 != req.width || f.height as u32 != req.height
-    {
+// Keep the full frame validation shared by the different consumers.
+fn checked_planes(
+    f: &Frame,
+    width: u32,
+    height: u32,
+    color: Option<Nclx>,
+    expected: Av1Config,
+) -> Result<Planes<'_>, DecodeError> {
+    if f.width <= 0 || f.height <= 0 || f.width as u32 != width || f.height as u32 != height {
         return Err(DecodeError::Invalid("coded dimensions"));
     }
     let format = match (f.depth, f.layout) {
@@ -265,21 +271,20 @@ fn checked_planes<'a, F, T>(f: &'a Frame, req: &Request<F, T>) -> Result<Planes<
         (12, 444) => Format::I444p12,
         _ => return Err(DecodeError::Unsupported("AV1 picture layout")),
     };
-    if req
-        .expected
+    if expected
         .spatial_layer
         .is_some_and(|layer| f.spatial_id != i32::from(layer))
     {
         return Err(DecodeError::Unsupported("AV1 spatial layer"));
     }
     // AV1 only signals chroma_sample_position for subsampled 4:2:0.
-    if f.profile != i32::from(req.expected.profile)
-        || format != req.expected.format
-        || (f.layout == 420 && f.chroma_position != i32::from(req.expected.chroma_position))
+    if f.profile != i32::from(expected.profile)
+        || format != expected.format
+        || (f.layout == 420 && f.chroma_position != i32::from(expected.chroma_position))
     {
         return Err(DecodeError::Invalid("av1C and coded format"));
     }
-    let (w, h) = (req.width as usize, req.height as usize);
+    let (w, h) = (width as usize, height as usize);
     let bytes = format.bytes_per_sample();
     // Zero chroma rows keep row() from ever borrowing a missing plane.
     let mut row_bytes = [w * bytes, 0];
@@ -298,7 +303,7 @@ fn checked_planes<'a, F, T>(f: &'a Frame, req: &Request<F, T>) -> Result<Planes<
         return Err(DecodeError::Invalid("plane layout"));
     }
     let color = heif_pixels::source_color(
-        req.color,
+        color,
         Nclx {
             primaries: f.primaries as u16,
             transfer: f.transfer as u16,

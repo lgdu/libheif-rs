@@ -381,8 +381,11 @@ impl crate::PlaneView<'_> {
     }
 }
 
+// The row provider varies between a native picture, a grid strip and
+// assembled storage. Dispatch once per source row so they share the
+// same large set of RGB kernels in statically linked applications.
 fn rgb_with_profile(
-    planes: &(impl Planes + ?Sized),
+    planes: &dyn Planes,
     w: usize,
     h: usize,
     profile: Nclx,
@@ -455,7 +458,7 @@ unsafe fn limited_pair<const SHIFT: i32>(
 // SHIFT is the number of low bits discarded when reducing a sample to 8 bits.
 // Specialize once per frame so scalar and SIMD code use the same constants.
 fn rgb_at_depth<const SHIFT: i32>(
-    planes: &(impl Planes + ?Sized),
+    planes: &dyn Planes,
     w: usize,
     h: usize,
     profile: Nclx,

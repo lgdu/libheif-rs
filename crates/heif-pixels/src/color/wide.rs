@@ -153,8 +153,50 @@ impl PlaneView<'_> {
         output: &mut [u8],
         mode: RenderMode,
     ) -> Result<u8, PixelError> {
-        let required = format
-            .required_bytes(self.width(), self.height())
+        self.write_strided(
+            format,
+            output,
+            self.width() as usize * format.bytes_per_pixel(),
+            mode,
+        )
+    }
+
+    /// Write one visible tile without allocating a packed intermediate.
+    /// The slice starts at this tile's first pixel. Other columns and all
+    /// padding, including any bytes after the last pixel, stay unchanged.
+    #[doc(hidden)]
+    pub fn write_wide_tile(
+        &self,
+        format: WideFormat,
+        output: &mut [u8],
+        stride: usize,
+        stored_alpha: bool,
+    ) -> Result<u8, PixelError> {
+        let mode = if stored_alpha {
+            if !matches!(format, WideFormat::RgbaLe | WideFormat::RgbaBe) {
+                return Err(PixelError::Layout);
+            }
+            RenderMode::StoredAlpha
+        } else {
+            RenderMode::Opaque
+        };
+        self.write_strided(format, output, stride, mode)
+    }
+
+    fn write_strided(
+        &self,
+        format: WideFormat,
+        output: &mut [u8],
+        stride: usize,
+        mode: RenderMode,
+    ) -> Result<u8, PixelError> {
+        let line = self.width() as usize * format.bytes_per_pixel();
+        if stride < line {
+            return Err(PixelError::Layout);
+        }
+        let required = stride
+            .checked_mul(self.height() as usize - 1)
+            .and_then(|len| len.checked_add(line))
             .ok_or(PixelError::Limit)?;
         let dst = output
             .get_mut(..required)
@@ -164,10 +206,10 @@ impl PlaneView<'_> {
         #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
         let simd = super::vectorized();
         match format {
-            WideFormat::RgbLe => render::<6, true>(self, dst, simd, mode),
-            WideFormat::RgbBe => render::<6, false>(self, dst, simd, mode),
-            WideFormat::RgbaLe => render::<8, true>(self, dst, simd, mode),
-            WideFormat::RgbaBe => render::<8, false>(self, dst, simd, mode),
+            WideFormat::RgbLe => render_strided::<6, true>(self, dst, stride, simd, mode),
+            WideFormat::RgbBe => render_strided::<6, false>(self, dst, stride, simd, mode),
+            WideFormat::RgbaLe => render_strided::<8, true>(self, dst, stride, simd, mode),
+            WideFormat::RgbaBe => render_strided::<8, false>(self, dst, stride, simd, mode),
         }?;
         Ok(self.format().bit_depth().max(10))
     }
@@ -200,6 +242,14 @@ impl AlphaPrecision {
             Self::Libheif => rgb_depth,
         };
         let word = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        // The two precision policies coincide when both inputs already
+        // have the wide output depth. Leave all three colour words alone.
+        if mask.bit_depth() == color.bit_depth() && mask.bit_depth() == depth {
+            for (pixel, sample) in output.chunks_exact_mut(8).zip(samples) {
+                pixel[6..].copy_from_slice(&word(sample));
+            }
+            return Ok(depth);
+        }
         for (pixel, sample) in output.chunks_exact_mut(8).zip(samples) {
             if depth != rgb_depth {
                 for channel in pixel[..6].chunks_exact_mut(2) {
@@ -254,9 +304,20 @@ fn pack<const B: usize, const LE: bool>(pixel: &mut [u8], [r, g, b]: [u16; 3], a
     }
 }
 
+#[cfg(test)]
 fn render<const B: usize, const LE: bool>(
     view: &PlaneView<'_>,
     dst: &mut [u8],
+    simd: bool,
+    mode: RenderMode,
+) -> Result<(), PixelError> {
+    render_strided::<B, LE>(view, dst, view.width() as usize * B, simd, mode)
+}
+
+fn render_strided<const B: usize, const LE: bool>(
+    view: &PlaneView<'_>,
+    dst: &mut [u8],
+    stride: usize,
     _simd: bool,
     mode: RenderMode,
 ) -> Result<(), PixelError> {
@@ -308,7 +369,8 @@ fn render<const B: usize, const LE: bool>(
         && fmt == Format::I444p10
         && full
         && profile.matrix == 6;
-    for (iy, row) in dst.chunks_exact_mut(view.width() as usize * B).enumerate() {
+    for (iy, padded) in dst.chunks_mut(stride).enumerate() {
+        let row = &mut padded[..view.width() as usize * B];
         let y = view.row(0, iy).ok_or(PixelError::Layout)?;
         let cy = iy / fmt.chroma_divisor_y();
         let (u, v): (&[u8], &[u8]) = if mono {
@@ -437,6 +499,67 @@ mod tests {
     impl Planes for Row {
         fn row(&self, plane: usize, _y: usize) -> &[u8] {
             &self.0[plane]
+        }
+    }
+
+    #[test]
+    fn strided_wide_tiles_only_write_visible_words() {
+        for w in [1usize, 15, 16, 17, 129] {
+            for f in [Format::I420, Format::I444p10, Format::I422p12] {
+                let planes = Row(std::array::from_fn(|i| {
+                    let n = if i == 0 {
+                        w
+                    } else {
+                        w.div_ceil(f.chroma_divisor())
+                    };
+                    (0..n)
+                        .flat_map(|x| {
+                            let v = ((x * 81 + 22 * i) & 255) as u16;
+                            v.to_ne_bytes().into_iter().take(f.bytes_per_sample())
+                        })
+                        .collect()
+                }));
+                let view = PlaneView::new(&planes, w as u32, 3, ENCODE_COLOR, f);
+                use WideFormat::*;
+                for layout in [RgbLe, RgbBe, RgbaLe, RgbaBe] {
+                    for stored in [false, true] {
+                        let row = w * layout.bytes_per_pixel();
+                        let stride = row + 27;
+                        let need = stride * 2 + row;
+                        let mut bytes = vec![0xd7; need + 9];
+                        assert!(
+                            view.write_wide_tile(layout, &mut bytes[..need - 1], stride, stored)
+                                .is_err()
+                        );
+                        assert!(
+                            view.write_wide_tile(layout, &mut bytes, row - 1, stored)
+                                .is_err()
+                        );
+                        assert!(
+                            view.write_wide_tile(layout, &mut bytes, usize::MAX, stored)
+                                .is_err()
+                        );
+                        assert!(bytes.iter().all(|&v| v == 0xd7));
+                        let result = view.write_wide_tile(layout, &mut bytes, stride, stored);
+                        if stored && layout.bytes_per_pixel() == 6 {
+                            assert!(matches!(result, Err(PixelError::Layout)));
+                            assert!(bytes.iter().all(|&v| v == 0xd7));
+                            continue;
+                        }
+                        let packed = if stored {
+                            view.to_wide_rgba_color(layout)
+                        } else {
+                            view.to_wide_rgb(layout)
+                        }
+                        .unwrap();
+                        assert_eq!(result.unwrap(), packed.bit_depth);
+                        for (y, line) in bytes.chunks(stride).enumerate() {
+                            assert_eq!(&line[..row], &packed.bytes[y * row..(y + 1) * row]);
+                            assert!(line[row..].iter().all(|&v| v == 0xd7));
+                        }
+                    }
+                }
+            }
         }
     }
 
