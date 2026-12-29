@@ -174,6 +174,25 @@ impl SequenceProfile {
             };
             frame = Some(input.resample_chroma(full, filter)?);
         }
+        #[cfg(heif_sharpyuv)]
+        if options.downsampling == ChromaDownsampling::SharpYuv && output.chroma_id() == 1 {
+            let current = frame.as_ref().unwrap_or(input);
+            if current.format.chroma_id() == 3 {
+                let rgb = Nclx {
+                    matrix: 0,
+                    full_range: true,
+                    ..to
+                };
+                let gbr;
+                let view = if current.source_color == rgb {
+                    current
+                } else {
+                    gbr = current.convert_via_rgb(current.format, rgb)?;
+                    &gbr
+                };
+                return crate::convert::sharp::convert(view, output, to).map(Some);
+            }
+        }
         if from != to {
             frame = Some(recode(frame.as_ref().unwrap_or(input), to)?);
         }

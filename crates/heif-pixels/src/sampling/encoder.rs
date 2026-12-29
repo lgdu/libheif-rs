@@ -24,6 +24,17 @@ impl PlanarImage {
     /// the output matrix, matching Op_to_sdr_planes in libheif 1.23.7.
     #[doc(hidden)]
     pub fn convert_via_rgb(&self, target: Format, profile: Nclx) -> Result<Self, PixelError> {
+        self.rgb_route(target, profile, false, false)
+    }
+
+    // Packed RGB8 uses a fixed-point inverse and integer chroma averaging.
+    pub(crate) fn rgb_route(
+        &self,
+        target: Format,
+        profile: Nclx,
+        packed_input: bool,
+        packed_output: bool,
+    ) -> Result<Self, PixelError> {
         let image = self;
         if (target.bit_depth() != self.format.bit_depth() && target.bit_depth() != 8)
             || target.plane_count() != 3
@@ -87,6 +98,7 @@ impl PlanarImage {
                 u16::from_le_bytes([image.bytes[2 * i], image.bytes[2 * i + 1]]) as f32
             }
         };
+        let fixed = [r_cr, g_cb, g_cr, b_cb].map(|k| (k * 256.).round() as i32);
         let rgb = |x: usize, y: usize| {
             let mut l = read(y * w + x);
             if mono {
@@ -107,6 +119,12 @@ impl PlanarImage {
             }
             let mut u = read(uv) - input_mid;
             let mut v = read(uv + src_plane) - input_mid;
+            if packed_output {
+                let [r, gu, gv, b] = fixed;
+                let (u, v) = (u as i32, v as i32);
+                return [r * v, gu * u + gv * v, b * u]
+                    .map(|c| quantize(l + ((c + 128) >> 8) as f32));
+            }
             if !image.source_color.full_range {
                 l = (l - input_black) * 1.1689;
                 u *= 1.1429;
@@ -147,7 +165,16 @@ impl PlanarImage {
                     for i in x..(x + dst_dx).min(w) {
                         let [r, g, b] = rgb(i, j);
                         let l = r * kr + g * y_g + b * kb;
-                        put(j * w + i, if full { l } else { l * 219.0 / 256.0 + black });
+                        put(
+                            j * w + i,
+                            if full {
+                                l
+                            } else if packed_input {
+                                (l * 0.85547).round() + black
+                            } else {
+                                l * 219.0 / 256.0 + black
+                            },
+                        );
                         if i == x || dst_dy == 2 {
                             sum[0] += r;
                             sum[1] += g;
@@ -156,7 +183,13 @@ impl PlanarImage {
                         }
                     }
                 }
-                let [r, g, b] = sum.map(|v| v / count);
+                let [r, g, b] = sum.map(|v| {
+                    if packed_input {
+                        (v / count).floor()
+                    } else {
+                        v / count
+                    }
+                });
                 let cb = r * cb_r + g * cb_g + b * 0.5;
                 let cr = r * 0.5 + g * cr_g + b * cr_b;
                 let uv = w * h + y / dst_dy * cw + x / dst_dx;

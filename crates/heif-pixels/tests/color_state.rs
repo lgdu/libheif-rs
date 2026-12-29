@@ -148,12 +148,54 @@ fn options(downsampling: Down, upsampling: Up, strict: bool) -> SequenceColorOpt
     }
 }
 
+// Full-range ramp, and a single-pixel pulse with a different position
+// in every component. These exercise filter phases and clipped endpoints.
+fn patterned(s: ColorState, line: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    let max = (1usize << s.bit_depth) - 1;
+    for (i, (area, count)) in planes(s).into_iter().enumerate() {
+        let width = if area == 96 { 12 } else { 6 };
+        for j in 0..area * count {
+            let (x, y, k) = (j / count % width, j / count / width, i + j % count);
+            let code = if line {
+                if x == k + 1 || y == k + 2 { max } else { 0 }
+            } else {
+                ((x * 17 + y * 29 + k * 73) % 256) * max / 255
+            } as u16;
+            let bytes = if s.layout == RgbBe {
+                code.to_be_bytes()
+            } else {
+                code.to_le_bytes()
+            };
+            out.extend_from_slice(&bytes[..if s.bit_depth == 8 { 1 } else { 2 }]);
+        }
+    }
+    out
+}
+
+fn record_pattern(w: &mut impl Write, s: ColorState, out: &[u8]) {
+    let wide = s.bit_depth > 8;
+    for b in out.chunks_exact(if wide { 2 } else { 1 }) {
+        let v = if !wide {
+            u16::from(b[0])
+        } else if s.layout == RgbBe {
+            u16::from_be_bytes([b[0], b[1]])
+        } else {
+            u16::from_le_bytes([b[0], b[1]])
+        };
+        assert!(v < (1 << s.bit_depth));
+        write!(w, ",{}", v).unwrap();
+    }
+    writeln!(w).unwrap();
+}
+
 #[test]
 fn all_conversions() {
     let states = states();
     assert_eq!(states.len(), 74);
     let mut log = std::env::var_os("P181_COLOR_EVENTS")
         .map(|p| BufWriter::new(std::fs::File::create(p).unwrap()));
+    let pattern = std::env::var("P19_PATTERN").ok();
     let mut counts = Vec::new();
     for (strict, d, u) in [
         (false, Down::Nearest, Up::Nearest),
@@ -168,8 +210,14 @@ fn all_conversions() {
         let mut roundtrips = 0;
         let prefs = options(d, u, strict);
         for &s in &states {
-            let data = fixture(s);
-            let original = components(s, &data, false);
+            let data = pattern
+                .as_ref()
+                .map_or_else(|| fixture(s), |name| patterned(s, name == "line"));
+            let original = if pattern.is_none() {
+                components(s, &data, false)
+            } else {
+                Vec::new()
+            };
             for &target in &states {
                 if let Some(w) = &mut log {
                     write!(
@@ -186,6 +234,10 @@ fn all_conversions() {
                 match s.convert(12, 8, &data, target, prefs) {
                     Ok(out) => {
                         accepted += 1;
+                        if pattern.is_some() {
+                            record_pattern(log.as_mut().unwrap(), target, &out);
+                            continue;
+                        }
                         let samples = components(target, &out, !s.alpha);
                         if let Some(w) = &mut log {
                             for v in samples {
@@ -217,6 +269,9 @@ fn all_conversions() {
     if let Some(w) = &mut log {
         w.flush().unwrap();
     }
+    if pattern.is_some() {
+        return;
+    }
     // Upstream permits optional skips. Pin our actual supported set,
     // including alpha-only extensions, so disappearing paths fail locally.
     assert_eq!(
@@ -227,8 +282,16 @@ fn all_conversions() {
             (4140, 2996),
             (4076, 2996),
             (3212, 2996),
-            (2396, 1076),
-            (1916, 1076)
+            if cfg!(heif_sharpyuv) {
+                (3236, 1892)
+            } else {
+                (2396, 1076)
+            },
+            if cfg!(heif_sharpyuv) {
+                (2564, 1892)
+            } else {
+                (1916, 1076)
+            }
         ]
     );
 }
@@ -257,12 +320,17 @@ fn odd_chroma_filters_and_strict_fallbacks() {
     let reduced = t.convert(3, 3, &out, s, o).unwrap();
     assert_eq!(&reduced[9..13], &[15, 40, 65, 90]);
     let sharp = options(Down::SharpYuv, Up::Bilinear, true);
-    assert!(matches!(
-        t.convert(3, 3, &out, s, sharp),
-        Err(ColorConversionError::Downsampling)
-    ));
-    let fallback = options(Down::SharpYuv, Up::Bilinear, false);
-    assert_eq!(t.convert(3, 3, &out, s, fallback).unwrap(), reduced);
+    #[cfg(heif_sharpyuv)]
+    assert_eq!(t.convert(3, 3, &out, s, sharp).unwrap().len(), data.len());
+    #[cfg(not(heif_sharpyuv))]
+    {
+        assert!(matches!(
+            t.convert(3, 3, &out, s, sharp),
+            Err(ColorConversionError::Downsampling)
+        ));
+        let fallback = options(Down::SharpYuv, Up::Bilinear, false);
+        assert_eq!(t.convert(3, 3, &out, s, fallback).unwrap(), reduced);
+    }
     let gbr = ColorState { matrix: 0, ..s };
     assert!(matches!(
         gbr.convert(3, 3, &data, t, o),

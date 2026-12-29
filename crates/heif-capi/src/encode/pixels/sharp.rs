@@ -1,39 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! libsharpyuv's RGB to YCbCr 4:2:0 operator. Input and output strides
-//! in this ABI are in bytes. Wide samples use native byte order.
+//! in this ABI are in bytes. Normalize wide samples to little endian for heif-pixels.
 use super::*;
-
-#[repr(C)]
-struct ColorSpace {
-    kr: f32,
-    kb: f32,
-    depth: i32,
-    range: i32,
-}
-
-type Matrix = [[i32; 4]; 3];
-
-unsafe extern "C" {
-    fn SharpYuvComputeConversionMatrix(space: *const ColorSpace, matrix: *mut Matrix);
-    fn SharpYuvConvert(
-        r: *const u8,
-        g: *const u8,
-        b: *const u8,
-        step: i32,
-        stride: i32,
-        input_depth: i32,
-        y: *mut u8,
-        y_stride: i32,
-        u: *mut u8,
-        u_stride: i32,
-        v: *mut u8,
-        v_stride: i32,
-        output_depth: i32,
-        width: i32,
-        height: i32,
-        matrix: *const Matrix,
-    ) -> i32;
-}
 
 pub(super) fn convert(
     image: &Image,
@@ -54,18 +22,10 @@ pub(super) fn convert(
         10 | 12 | 16 => 2,
         _ => return Err(Failure::Conversion.into()),
     };
-    let (kr, kb) = match profile.matrix {
-        1 => (0.2126, 0.0722),
-        4 => (0.30, 0.11),
-        2 | 5 | 6 => (0.299, 0.114),
-        7 => (0.212, 0.087),
-        9 => (0.2627, 0.0593),
-        _ => return Err(Failure::Conversion.into()),
-    };
     let (width, height) = (image.width, image.height);
     let (w, h) = (width as usize, height as usize);
     let format = format(1, output_depth)?;
-    let size = PlanarInfo::required_bytes(width, height, format).ok_or(Failure::Limit)?;
+    PlanarInfo::required_bytes(width, height, format).ok_or(Failure::Limit)?;
     let input_size = w
         .checked_mul(h)
         .and_then(|n| n.checked_mul(3 * unit))
@@ -94,7 +54,7 @@ pub(super) fn convert(
                 .ok_or(Failure::Invalid)?;
             let start = if packed { c * unit } else { 0 };
             for (x, pixel) in src.chunks_exact(unit * components).enumerate() {
-                let dst = ((y * w + x) * 3 + c) * unit;
+                let dst = (((c + 2) % 3) * w * h + y * w + x) * unit;
                 if unit == 1 {
                     rgb[dst] = pixel[start];
                     continue;
@@ -108,70 +68,13 @@ pub(super) fn convert(
                 if u32::from(value) >= 1u32 << depth {
                     return Err(Failure::Invalid.into());
                 }
-                rgb[dst..dst + 2].copy_from_slice(&value.to_ne_bytes());
+                rgb[dst..dst + 2].copy_from_slice(&value.to_le_bytes());
             }
         }
     }
-    let mut bytes = reserve_pixels(size).map_err(|_| ALLOCATION)?;
-    bytes.resize(size, 0);
-    let out = format.bytes_per_sample();
-    let stride = w * out;
-    let chroma = w.div_ceil(2) * out;
-    let u = stride * h;
-    let v = u + chroma * h.div_ceil(2);
-    if v + chroma * h.div_ceil(2) != size
-        || (out == 2 && !bytes.as_ptr().cast::<u16>().is_aligned())
-        || (unit == 2 && !rgb.as_ptr().cast::<u16>().is_aligned())
-    {
-        return Err(Failure::Invalid.into());
-    }
-    let space = ColorSpace {
-        kr,
-        kb,
-        depth: i32::from(output_depth),
-        range: i32::from(!profile.full_range),
-    };
-    let mut matrix = [[0; 4]; 3];
-    let src = rgb.as_ptr();
-    let dst = bytes.as_mut_ptr();
-    // SAFETY: the allocation cap bounds every signed C dimension and stride.
-    // The three RGB views share a checked read-only buffer. Destination
-    // ranges are disjoint, aligned, and cover exactly the required I420 size.
-    let ok = unsafe {
-        SharpYuvComputeConversionMatrix(&space, &mut matrix);
-        SharpYuvConvert(
-            src,
-            src.add(unit),
-            src.add(unit * 2),
-            (unit * 3) as i32,
-            (unit * 3 * w) as i32,
-            depth,
-            dst,
-            stride as i32,
-            dst.add(u),
-            chroma as i32,
-            dst.add(v),
-            chroma as i32,
-            space.depth,
-            width as i32,
-            height as i32,
-            &matrix,
-        )
-    };
-    if ok == 0 {
-        return Err(Failure::Conversion.into());
-    }
-    if out == 2 && cfg!(target_endian = "big") {
-        for v in bytes.chunks_exact_mut(2) {
-            v.swap(0, 1);
-        }
-    }
-    Ok(PlanarImage {
-        width,
-        height,
-        format,
-        source_color: profile,
-        bytes,
+    heif_pixels::sharp_gbr(&rgb, width, height, depth as u8, format, profile).map_err(|e| match e {
+        heif_pixels::PixelError::Limit => ALLOCATION,
+        _ => Failure::Conversion.into(),
     })
 }
 

@@ -126,20 +126,28 @@ fn odd_extent_strict_and_fallback() {
     let expanded = p.convert(&small, Format::I444).unwrap().unwrap();
     assert_eq!(&expanded.bytes[9..18], &[9, 9, 11, 9, 9, 11, 15, 15, 17]);
     p.color_conversion_options.downsampling = ChromaDownsampling::SharpYuv;
-    assert!(matches!(
-        p.convert(&img, Format::I420),
-        Err(PixelError::Layout)
-    ));
-    p.color_conversion_options
-        .only_use_preferred_chroma_algorithm = false;
+    #[cfg(heif_sharpyuv)]
     assert_eq!(
-        p.convert(&img, Format::I420).unwrap().unwrap().bytes,
-        SequenceProfile::default()
-            .convert(&img, Format::I420)
-            .unwrap()
-            .unwrap()
-            .bytes
+        p.convert(&img, Format::I420).unwrap().unwrap().bytes.len(),
+        small.bytes.len()
     );
+    #[cfg(not(heif_sharpyuv))]
+    {
+        assert!(matches!(
+            p.convert(&img, Format::I420),
+            Err(PixelError::Layout)
+        ));
+        p.color_conversion_options
+            .only_use_preferred_chroma_algorithm = false;
+        assert_eq!(
+            p.convert(&img, Format::I420).unwrap().unwrap().bytes,
+            SequenceProfile::default()
+                .convert(&img, Format::I420)
+                .unwrap()
+                .unwrap()
+                .bytes
+        );
+    }
     p.output_nclx_profile = Some(Nclx {
         transfer: 16,
         ..ENCODE_COLOR

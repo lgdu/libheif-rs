@@ -10,6 +10,9 @@ mod components;
 mod convert;
 pub use color::rgba::{AlphaPrecision, RgbaImage};
 pub use color::wide::{WideFormat, WideImage};
+#[cfg(heif_sharpyuv)]
+#[doc(hidden)]
+pub use convert::sharp::sharp_gbr;
 pub use convert::{ColorConversionError, ColorLayout, ColorState};
 mod encode;
 mod uncompressed;

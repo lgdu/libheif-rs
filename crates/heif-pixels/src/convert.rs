@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Independent source and target formats for unassociated pixel data.
+mod route;
+#[cfg(heif_sharpyuv)]
+pub(crate) mod sharp;
 use crate::{
     ChromaDownsampling, ChromaFilter, ChromaUpsampling, Format, Nclx, PixelError, PlanarImage,
     PlanarInfo, SequenceColorOptions, reserve_pixels,
@@ -127,7 +130,8 @@ impl ColorState {
     ///
     /// Uses version 1 of the sequence filter preferences. Strict selection
     /// rejects unavailable filters only if resampling is actually needed.
-    /// SharpYUV is unavailable here. Subsampled GBR requires nearest sampling.
+    /// Set HEIF_RS_SHARPYUV_DIR at build time to enable SharpYUV for 4:2:0.
+    /// Subsampled GBR requires nearest sampling.
     pub fn convert(
         self,
         width: u32,
@@ -184,10 +188,10 @@ impl ColorState {
         if up && strict && from.matrix == 0 && bilinear {
             return Err(Upsampling);
         }
-        if down
-            && strict
-            && (options.downsampling == ChromaDownsampling::SharpYuv || to.matrix == 0 && !nearest)
-        {
+        let sharp = options.downsampling == ChromaDownsampling::SharpYuv;
+        let sharp_available =
+            cfg!(heif_sharpyuv) && target.layout == ColorLayout::Ycbcr420 && to.matrix != 0;
+        if down && strict && ((sharp && !sharp_available) || to.matrix == 0 && !nearest) {
             return Err(Downsampling);
         }
 
@@ -212,40 +216,38 @@ impl ColorState {
             format: source,
             bytes,
         };
-        let full = match self.bit_depth {
-            8 => Format::I444,
-            10 => Format::I444p10,
-            _ => Format::I444p12,
-        };
-        if up {
-            let filter = if bilinear && from.matrix != 0 {
-                ChromaFilter::Bilinear
-            } else {
-                ChromaFilter::Nearest
-            };
-            image = image.resample_channels(full, filter, true)?;
+        // The route determines where quantization occurs. Layout steps
+        // need no temporary image: RGB stays in G/B/R planes until export.
+        let mut prefs = options;
+        if sharp && !sharp_available && !strict {
+            prefs.downsampling = ChromaDownsampling::Average;
+            prefs.only_use_preferred_chroma_algorithm = true;
         }
-        if from != to || mono && dest.plane_count() > 1 {
-            image = image.convert_via_rgb(full, to)?;
-        }
-        if down {
-            let reduced = Self {
-                bit_depth: self.bit_depth,
-                ..target
+        if !direct
+            || (!self.alpha
+                && target.alpha
+                && self.layout != ColorLayout::Monochrome
+                && !self.rgb())
+        {
+            match route::plan(self, target, prefs) {
+                Some(path) => {
+                    let mut state = self;
+                    for (op, next) in path {
+                        image = apply(image, state, op, next)?;
+                        state = next;
+                    }
+                }
+                None if direct => {}
+                None => return Err(Downsampling),
             }
-            .format()?;
-            image = if nearest || to.matrix == 0 {
-                crate::sequence::nearest(&image, reduced)?
-            } else {
-                image.resample_chroma(reduced, ChromaFilter::Average)?
-            };
         }
-
+        let converted = image.format;
+        let original_step = b;
+        let b = converted.bytes_per_sample();
         let mut output = reserve_pixels(out_len)?;
         output.resize(out_len, 0);
         let step = dest.bytes_per_sample();
         let mut put = |i: usize, value: u16| {
-            let value = source.rescale_alpha(value, dest);
             let encoded = if target.layout == ColorLayout::RgbBe {
                 value.to_be_bytes()
             } else {
@@ -264,7 +266,7 @@ impl ColorState {
             } else {
                 i
             };
-            put(offset, value);
+            put(offset, converted.rescale_alpha(value, dest));
         }
         if target.alpha {
             for i in 0..n {
@@ -273,14 +275,14 @@ impl ColorState {
                 } else if self.rgb() {
                     read(self.rgb_index(i, 3, n))
                 } else {
-                    read(color_len / b + i)
+                    read(color_len / original_step + i)
                 };
                 let offset = if target.rgb() {
                     target.rgb_index(i, 3, n)
                 } else {
                     image.bytes.len() / b + i
                 };
-                put(offset, value);
+                put(offset, source.rescale_alpha(value, dest));
             }
         }
         Ok(output)
@@ -292,5 +294,85 @@ impl ColorState {
         } else {
             (3 + usize::from(self.alpha)) * i + channel
         }
+    }
+}
+
+fn apply(
+    mut image: PlanarImage,
+    src: ColorState,
+    op: route::Step,
+    dst: ColorState,
+) -> Result<PlanarImage, PixelError> {
+    use route::Step::*;
+    let format = dst.format()?;
+    let signal = dst.signal()?;
+    let full = ColorState {
+        layout: ColorLayout::Ycbcr444,
+        ..src
+    }
+    .format()?;
+    match op {
+        Layout => Ok(image),
+        Depth => {
+            let mut bytes = reserve_pixels(
+                PlanarInfo::required_bytes(image.width, image.height, format)
+                    .ok_or(PixelError::Limit)?,
+            )?;
+            for part in image.bytes.chunks_exact(image.format.bytes_per_sample()) {
+                let n = u16::from_le_bytes([part[0], part.get(1).copied().unwrap_or(0)]);
+                bytes.extend_from_slice(
+                    &image.format.rescale_alpha(n, format).to_le_bytes()
+                        [..format.bytes_per_sample()],
+                );
+            }
+            Ok(PlanarImage {
+                format,
+                bytes,
+                ..image
+            })
+        }
+        Bilinear => image.resample_chroma(format, ChromaFilter::Bilinear),
+        Average => image.resample_chroma(format, ChromaFilter::Average),
+        Gray420 => {
+            let size = PlanarInfo::required_bytes(image.width, image.height, format)
+                .ok_or(PixelError::Limit)?;
+            let mut bytes = reserve_pixels(size)?;
+            bytes.extend_from_slice(&image.bytes);
+            let mid = (1u16 << (dst.bit_depth - 1)).to_le_bytes();
+            while bytes.len() < size {
+                bytes.extend_from_slice(&mid[..format.bytes_per_sample()]);
+            }
+            Ok(PlanarImage {
+                format,
+                source_color: signal,
+                bytes,
+                ..image
+            })
+        }
+        ToRgb => {
+            if src.matrix == 0
+                && matches!(src.layout, ColorLayout::Ycbcr420 | ColorLayout::Ycbcr422)
+            {
+                image = image.resample_channels(full, ChromaFilter::Nearest, true)?;
+            }
+            let fixed = dst.layout == ColorLayout::RgbLe
+                && dst.bit_depth == 8
+                && src.layout == ColorLayout::Ycbcr420;
+            image.rgb_route(format, signal, false, fixed)
+        }
+        FromRgb => {
+            if signal.matrix == 0 && format != full {
+                let gbr = image.convert_via_rgb(full, signal)?;
+                return crate::sequence::nearest(&gbr, format);
+            }
+            image.rgb_route(
+                format,
+                signal,
+                src.layout == ColorLayout::RgbLe && src.bit_depth == 8,
+                false,
+            )
+        }
+        #[cfg(heif_sharpyuv)]
+        Sharp => sharp::convert(&image, format, signal),
     }
 }

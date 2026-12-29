@@ -2,6 +2,30 @@
 // Inserted in a temporary copy of v1.23.7/tests/conversion.cc. Leave the
 // original generators, shape assertions and reverse PSNR checks in charge.
 #include <fstream>
+#include <cstdlib>
+
+static const char* pattern = std::getenv("P19_PATTERN");
+
+static void fill_pattern(const ColorState& state, HeifPixelImage* image) {
+  int i = 0;
+  for (const Plane& p : GetPlanes(state, 12, 8)) {
+    size_t stride;
+    auto data = image->get_channel_memory(p.channel, &stride);
+    int count = num_interleaved_components_per_plane(state.chroma);
+    int peak = (1 << p.bit_depth) - 1;
+    for (int y = 0; y < p.height; ++y) {
+      auto row = data + y * stride;
+      for (int j = 0; j < p.width * count; ++j) {
+        int x = j / count, k = i + j % count;
+        int code = *pattern == 'l' ? ((x == k + 1 || y == k + 2) ? peak : 0)
+                                   : ((17*x + 29*y + 73*k) % 256) * peak / 255;
+        if (p.bit_depth <= 8) row[j] = static_cast<uint8_t>(code);
+        else reinterpret_cast<uint16_t*>(row)[j] = SwapBytesIfNeeded(code, state.chroma);
+      }
+    }
+    ++i;
+  }
+}
 
 static void record_conversion(const heif_color_conversion_options& opts,
                               const ColorState& in, const ColorState& out,
@@ -28,6 +52,12 @@ static void record_conversion(const heif_color_conversion_options& opts,
         return p.bit_depth <= 8 ? int(row[i])
             : int(SwapBytesIfNeeded(reinterpret_cast<const uint16_t*>(row)[i], out.chroma));
       };
+      if (pattern) {
+        for (int y = 0; y < p.height; ++y)
+          for (int x = 0; x < p.width * count; ++x)
+            log << ',' << at(x, y);
+        continue;
+      }
       for (int k = 0; k < count; k++) {
         int value = at(k, 0);
         for (int y = 0; y < p.height; y++)
