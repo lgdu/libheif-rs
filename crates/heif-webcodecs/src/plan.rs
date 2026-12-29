@@ -161,7 +161,7 @@ fn still(item: PrimaryItem<'_>) -> Result<Plan<'_>> {
     })
 }
 
-fn micros(ticks: u64, scale: u32) -> Result<u64> {
+pub(crate) fn micros(ticks: u64, scale: u32) -> Result<u64> {
     let scale = u128::from(scale);
     let us = (u128::from(ticks) * 1_000_000 + scale / 2) / scale;
     if us > (1 << 53) - 1 {
@@ -199,12 +199,8 @@ pub(crate) fn sequence<'a>(track: &HeicTrack<'a>) -> Result<Plan<'a>> {
         return Err(Unsupported("HEVC auxiliary track"));
     }
     let mut remaining = MAX_INPUT;
-    channel(track, &mut remaining)
-}
-
-// The standalone software backend also plans the validated coverage track.
-// Repeated descriptions and samples of both streams share a byte budget.
-pub(crate) fn channel<'a>(track: &HeicTrack<'a>, remaining: &mut usize) -> Result<Plan<'a>> {
+    // The native bridge exposes every submitted sample to the caller.
+    // Only the software backend can discard pre-roll outside an edit.
     let samples = track.samples();
     if track.pass_frame_count(0) != samples.len() {
         return Err(Unsupported("HEVC edits or decode-only samples"));
@@ -217,13 +213,13 @@ pub(crate) fn channel<'a>(track: &HeicTrack<'a>, remaining: &mut usize) -> Resul
         let size = track
             .sample_dimensions(start)
             .ok_or(Missing("HEVC dimensions"))?;
-        *remaining = remaining
+        remaining = remaining
             .checked_sub(entry.hevc_config.len())
             .ok_or(Limit)?;
         let mut segment = Segment::new(entry, size, range.len())?;
         for i in range.clone() {
             let sample = samples[i];
-            *remaining = remaining.checked_sub(sample.bytes.len()).ok_or(Limit)?;
+            remaining = remaining.checked_sub(sample.bytes.len()).ok_or(Limit)?;
             // stss can be absent or inaccurate. Classify every access unit
             // by its actual slices before asking WebCodecs for a fresh start.
             let key = entry.is_irap(sample.bytes)?;

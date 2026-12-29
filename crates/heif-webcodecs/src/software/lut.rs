@@ -3,6 +3,9 @@
 //! The embedded 3×3 matrix only applies to XYZ input, never device RGB.
 use super::{BAD, Error, FROM_D50, Result, Transfer, UNSUPPORTED, encode, fixed, short, word};
 
+#[path = "mpet.rs"]
+pub(super) mod mpet;
+
 #[derive(Clone, Copy)]
 struct Table<'a> {
     bytes: &'a [u8],
@@ -26,27 +29,28 @@ impl Table<'_> {
         let a = self.value(i);
         a + (self.value(i + 1) - a) * (x - j as f64)
     }
-    // Tetrahedral interpolation, blue coordinate varies fastest.
     fn interpolate(self, dims: [usize; 3], rgb: [f64; 3]) -> [f64; 3] {
-        let mut index = 0;
-        let mut edges = [(0., 0); 3];
-        let [_, ny, nz] = dims;
-        for (((edge, x), n), stride) in edges.iter_mut().zip(rgb).zip(dims).zip([ny * nz, nz, 1]) {
-            let p = x.clamp(0., 1.) * (n - 1) as f64;
-            let i = (p as usize).min(n - 2);
-            index += i * stride;
-            *edge = (p - i as f64, stride);
-        }
-        edges.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        let [(x, i), (y, j), (z, k)] = edges;
-        std::array::from_fn(|c| {
-            let sample = |a| self.value(3 * (index + a) + c);
-            sample(0) * (1. - x)
-                + sample(i) * (x - y)
-                + sample(i + j) * (y - z)
-                + sample(i + j + k) * z
-        })
+        interpolate(dims, rgb, |i| self.value(i))
     }
+}
+
+// Tetrahedral interpolation, blue coordinate varies fastest.
+fn interpolate(dims: [usize; 3], rgb: [f64; 3], read: impl Fn(usize) -> f64) -> [f64; 3] {
+    let mut index = 0;
+    let mut edges = [(0., 0); 3];
+    let [_, ny, nz] = dims;
+    for (((edge, x), n), stride) in edges.iter_mut().zip(rgb).zip(dims).zip([ny * nz, nz, 1]) {
+        let p = x.clamp(0., 1.) * (n - 1) as f64;
+        let i = (p as usize).min(n - 2);
+        index += i * stride;
+        *edge = (p - i as f64, stride);
+    }
+    edges.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    let [(x, i), (y, j), (z, k)] = edges;
+    std::array::from_fn(|c| {
+        let sample = |a| read(3 * (index + a) + c);
+        sample(0) * (1. - x) + sample(i) * (x - y) + sample(i + j) * (y - z) + sample(i + j + k) * z
+    })
 }
 
 fn lab_xyz([l, a, b]: [f64; 3]) -> [f64; 3] {

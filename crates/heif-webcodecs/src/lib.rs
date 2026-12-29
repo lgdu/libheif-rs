@@ -10,3 +10,6 @@ mod wasm;
 #[cfg(test)]
 #[path = "software/color.rs"]
 mod color;
+#[cfg(test)]
+#[path = "software/edits.rs"]
+mod edits;

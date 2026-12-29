@@ -154,11 +154,17 @@ def mab(bits, lab, affine):
 
 
 def profiles(args, temp):
-    tasks, paths = [], {}
+    cases = {}
     for bits, lab, affine in product((8, 16), (False, True), (False, True)):
         name = f"mab{bits}-{'lab' if lab else 'xyz'}" + ('-affine' if affine else '')
+        cases[name] = mab(bits, lab, affine)
+    return profile_tasks(args, temp, cases)
+
+
+def profile_tasks(args, temp, cases):
+    tasks, paths = [], {}
+    for name, profile in cases.items():
         path = temp / (name+'.heic')
-        profile = mab(bits, lab, affine)
         path.write_bytes(set_profile((args.fixtures/'vfr8.heic').read_bytes(), profile))
         w, h, raw = reference(args.reference, path)
         managed = managed_icc(path, w, h, raw)
@@ -171,7 +177,7 @@ def profiles(args, temp):
     return tasks, paths
 
 
-def measure(page, task, browser_process):
+def measure(page, task, browser_process, callback=None):
     """Linux sampled RSS, excluding the harness and Playwright driver.
 
     VmHWM is a per-process lifetime maximum. RSS sums are simultaneous
@@ -213,7 +219,7 @@ def measure(page, task, browser_process):
     thread = Thread(target=sampler)
     thread.start()
     try:
-        result = evaluate(page, task)
+        result = (callback or evaluate)(page, task)
     finally:
         stop.set()
         thread.join()
@@ -238,6 +244,8 @@ def browser_runs(args, tasks, paths, memory):
               'heif_software.wasm': args.work / 'heif_software.wasm',
               'webcodecs.mjs': args.work / 'webcodecs.mjs', **paths}
     isolated = {'grid48', 'sequence24-source', 'mab16-lab-affine', 'split10-fragmented'}
+    if args.edited:
+        isolated.update(('switch-fragmented', 'edits-prem-fragmented', 'mpet-lab-clut'))
     with sync_playwright() as pw:
         for name in ('chromium', 'firefox'):
             def launch():
@@ -283,6 +291,7 @@ def main():
     parser.add_argument('--data', type=Path, default=WORK / 'data')
     parser.add_argument('--chromium', default=os.getenv('CHROMIUM'))
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--edited', action='store_true', help='P19 edited and ICC D2B cases')
     args = parser.parse_args()
     args.fixtures = args.fixtures or args.work / 'fixtures'
     args.fragment = args.fragment or args.work / 'web_fragment'
@@ -290,11 +299,17 @@ def main():
     memory, details, usage = [], [], []
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         temp = Path(directory)
-        tasks, paths = animation(args, temp)
-        for generator in (profiles, prepare_tasks):
+        if args.edited:
+            from web_edited import edited_tasks, color_tasks, public_animation
+            tasks, paths = edited_tasks(args, temp)
+            generators = (color_tasks, public_animation)
+        else:
+            tasks, paths = animation(args, temp)
+            generators = (profiles, prepare_tasks)
+        for generator in generators:
             extra, files = generator(args, temp)
             paths.update(files)
-            tasks.extend(t for t in extra if generator == profiles or
+            tasks.extend(t for t in extra if generator != prepare_tasks or
                          t['name'] in ('grid48', 'sequence24-source'))
         for task in tasks:
             task.update(trial=1, measureUsage=True)
@@ -321,7 +336,7 @@ def main():
                 with (root / file).open(encoding='utf-8', newline='') as stream:
                     return [{k: v for k, v in row.items() if k not in ('first_ms', 'version')}
                             for row in csv.DictReader(stream)]
-            require(stable_rows(args.work) == stable_rows(ROOT/'docs/p18'), file+' changed')
+            require(stable_rows(args.work) == stable_rows(ROOT/('docs/p19' if args.edited else 'docs/p18')), file+' changed')
 
 
 if __name__ == '__main__':

@@ -17,6 +17,8 @@ use std::cell::RefCell;
 
 #[path = "software/color.rs"]
 mod color;
+#[path = "software/edits.rs"]
+mod edits;
 #[path = "software/movie.rs"]
 mod movie;
 #[allow(dead_code)]

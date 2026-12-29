@@ -195,17 +195,14 @@ fn icc(bytes: &[u8], rgba: &mut [u8]) -> Result<()> {
         return Err(UNSUPPORTED);
     }
     let tags = [
-        b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC", b"A2B0", b"A2B1",
+        b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC", b"A2B0", b"A2B1", b"D2B0", b"D2B1",
     ];
-    let mut found = [None; 8];
+    let mut found = [None; 10];
     let n = word(bytes, 128)? as usize;
     if n > 4096 || bytes.len() < 132 + 12 * n {
         return Err(BAD);
     }
     for record in bytes[132..132 + 12 * n].chunks_exact(12) {
-        if &record[..3] == b"D2B" {
-            return Err(UNSUPPORTED);
-        }
         if let Some(i) = tags.iter().position(|&name| name == &record[..4]) {
             let offset = word(record, 4)? as usize;
             let size = word(record, 8)? as usize;
@@ -218,6 +215,14 @@ fn icc(bytes: &[u8], rgba: &mut [u8]) -> Result<()> {
         }
     }
     let lab = &bytes[20..24] == b"Lab ";
+    // Prefer the relative-colorimetric intent over a perceptual
+    // fallback, and floating point over the integer LUT of the same intent.
+    if let Some(tag) = found[9].or_else(|| found[8].filter(|_| found[7].is_none())) {
+        if bytes[8] != 4 || !tag.starts_with(b"mpet") {
+            return Err(BAD);
+        }
+        return lut::mpet::convert(tag, lab, rgba);
+    }
     if let Some(tag) = found[7].or(found[6]) {
         if tag.starts_with(b"mAB ") && bytes[8] != 4 {
             return Err(BAD);

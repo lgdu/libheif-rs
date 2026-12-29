@@ -104,6 +104,7 @@ def main():
     parser.add_argument('--data', type=Path, default=WORK / 'data')
     parser.add_argument('--chromium', default=os.getenv('CHROMIUM'))
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--memory-only', action='store_true', help='probe and measure a fresh native session')
     args = parser.parse_args()
     assets = {
         '': '<!doctype html><title>Local HEIC conformance</title>',
@@ -123,6 +124,15 @@ def main():
             assets[key] = fixtures / key
     rows = []
     with sync_playwright() as pw:
+        if args.memory_only:
+            from web_edited import native_usage
+            case = next(c for c in cases if c['name'] == 'sequence24')
+            usage = [native_usage(pw, profile, assets, args, case) for profile in PROFILES]
+            save(args.work, 'web-native-memory',
+                 'runtime version case status outcome frames format initial_tree_rss_bytes '
+                 'browser_parent_hwm_bytes largest_process_hwm_bytes sampled_tree_peak_bytes observations',
+                 usage, False)
+            return
         for profile in PROFILES:
             if profile == 'chromium':
                 browser = pw.chromium.launch(executable_path=args.chromium)
