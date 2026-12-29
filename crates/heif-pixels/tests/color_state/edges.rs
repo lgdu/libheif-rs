@@ -22,6 +22,45 @@ struct Totals {
     alpha_delta: u16,
 }
 
+// ARM64 1.23.7 with floating-point contraction enabled rounds this matrix
+// transition to 111. Separate operations round to 112 on both architectures.
+// The later bit replication maps the one-code difference to 4 or 17.
+#[test]
+fn bilinear_matrix_transition_rounds_before_depth_expansion() {
+    let src = ColorState {
+        layout: Ycbcr420,
+        alpha: true,
+        bit_depth: 8,
+        matrix: 7,
+        full_range: true,
+    };
+    let mut samples = Vec::new();
+    for c in 0..4 {
+        let (w, h) = if matches!(c, 1 | 2) { (7, 5) } else { (13, 9) };
+        for y in 0..h {
+            for x in 0..w {
+                samples.push((17 + 191 * x + 131 * y + 13 * x * y + 523 * c) as u8);
+            }
+        }
+    }
+    for (bit_depth, expected) in [(8, 112), (10, 449), (12, 1799)] {
+        let dst = ColorState {
+            layout: Ycbcr444,
+            alpha: false,
+            bit_depth,
+            matrix: 6,
+            full_range: true,
+        };
+        let unit = if bit_depth == 8 { 1 } else { 2 };
+        for down in [Down::Nearest, Down::Average, Down::SharpYuv] {
+            let result = src
+                .convert_libheif(13, 9, &samples, dst, options(down, Up::Bilinear, true))
+                .unwrap();
+            assert_eq!(value(&result[99 * unit..100 * unit], dst.layout), expected);
+        }
+    }
+}
+
 // The C operator does not set the final Cb and Cr samples for odd 4:2:2
 // widths. Verify every column independently, including that unpaired column.
 #[test]

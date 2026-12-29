@@ -823,10 +823,11 @@ def p20(tables):
              "crates/native/rgb_encode.rs benchmarks/c-api/p201_sharp.sh "
              "docs/p20/c-filters-sharp.csv docs/p20/c-encode-sharp.csv docs/p20/c-encode-public-sharp.csv")
     edges = ("benchmarks/c-api/p201_color.py benchmarks/c-api/p201_color.inc "
-             "crates/heif-pixels/tests/color_state/edges.rs docs/p20/edges.csv docs/p20/edges-sharp.csv")
+             "crates/heif-pixels/tests/color_state/edges.rs docs/p20/edges.csv docs/p20/edges-sharp.csv "
+             "docs/p20/edges-native-aarch64.csv docs/p20/edges-sharp-native-aarch64.csv")
     linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
                "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
-               "tools/release/linux-sdk.sh docs/p13-packaging.zh-CN.md")
+               "tools/release/linux-sdk.sh docs/p13-packaging.zh-CN.md docs/p20/offline.csv")
     profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
     for table in ("config", "features", "api", "test-details"):
         for i, row in enumerate(tables[table]):
@@ -853,8 +854,15 @@ def p20(tables):
                 evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
             elif table == "features" and row.name == "色度转换选项":
                 gap += (" P20 默认启用 sharpyuv-rs，新增 10 位、奇数宽高与单像素轴。按开关各验证 1,229,312 组，"
-                        "兼容模式只对照原版定义的分量。公开样本强制滤波 544 组一致，32 组共同拒绝。")
+                        "关闭浮点乘加收缩后双平台原版已定义的分量全部一致。ARM64 默认编译时最大差 17 个 12 位码值，"
+                        "Alpha 一致。公开样本强制滤波 544 组一致，32 组共同拒绝。")
                 evidence = sharp + " " + edges
+            elif table == "features" and row.name in ("叠加图", "ICC 配置"):
+                gap += (" P20 支持为各层单独写入 RGB ICC，线性合成支持采样与参数曲线、A2B0 mft1/mft2。"
+                        "HEIC 和 AVIF 共 8 项原版 C 客户端的配置、透明标志与可见 RGBA 一致。")
+                evidence = ("crates/heif-core/src/icc.rs crates/heif-core/src/pair/grid/overlay.rs "
+                            "crates/native/hdr/overlay.rs crates/native/grid/overlay/linear_tests/profiles.rs "
+                            "benchmarks/c-api/p202_icc.c benchmarks/c-api/p202_icc.py docs/p20/p202-icc.csv")
             elif table == "features" and row.name == "网格编码":
                 gap += " P20 原生 AVIF 品牌、同位深透明尾块 36 组，严格 libavif 及两端 C 客户端 180 次逐码值吻合。"
                 evidence = "benchmarks/c-api/p202_grid.py benchmarks/c-api/p192_avif.c docs/p20/p202-grid.csv"

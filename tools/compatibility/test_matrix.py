@@ -44,6 +44,14 @@ class MatrixTests(unittest.TestCase):
                              [112 * 112 * 7 * 14, accepted, 26580, samples, 0])
             self.assertTrue(all(r["common"] == r["exact"] and int(r["partial"]) <= int(r["common"])
                                 and r["alpha_delta"] == r["max_delta"] == "0" for r in rows))
+            native = read(f"edges{suffix}-native-aarch64.csv")
+            for ref, arm in zip(rows, native, strict=True):
+                fields = (*keys, "pairs", "common", "partial", "extensions", "samples", "alpha_delta")
+                self.assertEqual([ref[k] for k in fields], [arm[k] for k in fields])
+                self.assertLessEqual(int(arm["max_delta"]), {"8": 1, "10": 4, "12": 17}[arm["bits"]])
+            self.assertEqual((sum(int(r["common"]) - int(r["exact"]) for r in native),
+                              sum(int(r["different"]) for r in native)),
+                             (1272, 2872) if suffix else (1306, 2981))
         filters = read("c-filters-sharp.csv")
         self.assertEqual(Counter(r["result"] for r in filters), {"exact": 544, "both-rejected": 32})
         self.assertTrue(all(r["original_sha256"] == r["rust_sha256"] for r in filters
@@ -58,7 +66,18 @@ class MatrixTests(unittest.TestCase):
         grids = read("p202-grid.csv")
         self.assertEqual(len({row["sample"] for row in grids}), 36)
         self.assertEqual(sum(int(row["identical_reads"]) for row in grids), 180)
+        icc = read("p202-icc.csv")
+        self.assertEqual(len(icc), 8)
+        self.assertEqual(len({r["icc_sha256"] for r in icc}), 2)
+        self.assertEqual(len({r["rgba_sha256"] for r in icc}), 4)
+        for a, b in zip(icc[:4], icc[4:], strict=True):
+            self.assertEqual((a.pop("format"), b.pop("format")), ("avif", "heic"))
+            self.assertEqual(a, b)
+        self.assertEqual([r["kind"] for r in icc[:4]], ["iovl", "iovl", "coded", "iden"])
+        self.assertEqual({(r["arch"], r["stable_exports"]) for r in read("offline.csv")},
+                         {("aarch64", "466"), ("x86_64", "466")})
         for table, name in (("features", "色度转换选项"), ("features", "独立图块"),
+                            ("features", "ICC 配置"), ("features", "叠加图"),
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
