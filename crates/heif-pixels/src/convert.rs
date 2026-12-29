@@ -132,6 +132,9 @@ impl ColorState {
     /// rejects unavailable filters only if resampling is actually needed.
     /// Set HEIF_RS_SHARPYUV_DIR at build time to enable SharpYUV for 4:2:0.
     /// Subsampled GBR requires nearest sampling.
+    /// When the only change is adding opaque alpha, the original colour
+    /// planes are preserved. See [Self::convert_libheif] for the upstream
+    /// RGB round trip on that operation.
     pub fn convert(
         self,
         width: u32,
@@ -139,6 +142,33 @@ impl ColorState {
         input: &[u8],
         target: Self,
         options: SequenceColorOptions,
+    ) -> Result<Vec<u8>, ColorConversionError> {
+        self.convert_impl(width, height, input, target, options, false)
+    }
+
+    /// Reproduce libheif 1.23.7's chosen operators even when only adding
+    /// opaque alpha to YCbCr. The RGB intermediate may clip or resample
+    /// colour. For states where libheif has no such route, retain the
+    /// lossless extension provided by [Self::convert].
+    pub fn convert_libheif(
+        self,
+        width: u32,
+        height: u32,
+        input: &[u8],
+        target: Self,
+        options: SequenceColorOptions,
+    ) -> Result<Vec<u8>, ColorConversionError> {
+        self.convert_impl(width, height, input, target, options, true)
+    }
+
+    fn convert_impl(
+        self,
+        width: u32,
+        height: u32,
+        input: &[u8],
+        target: Self,
+        options: SequenceColorOptions,
+        match_opaque_route: bool,
     ) -> Result<Vec<u8>, ColorConversionError> {
         use ColorConversionError::*;
         let source = self.format()?;
@@ -165,7 +195,12 @@ impl ColorState {
         }
         // Layout, depth and alpha changes alone need no resampling.
         let direct = source.chroma_id() == dest.chroma_id() && from == to;
-        if direct && self.layout == target.layout && self.bit_depth == target.bit_depth {
+        let add_yuv_alpha = !self.alpha && target.alpha && !mono && !self.rgb();
+        if direct
+            && self.layout == target.layout
+            && self.bit_depth == target.bit_depth
+            && !(match_opaque_route && add_yuv_alpha)
+        {
             // A planar alpha plane is a suffix, so attaching or removing it
             // can use a single output allocation even for subsampled GBR.
             if self.alpha == target.alpha
@@ -223,12 +258,7 @@ impl ColorState {
             prefs.downsampling = ChromaDownsampling::Average;
             prefs.only_use_preferred_chroma_algorithm = true;
         }
-        if !direct
-            || (!self.alpha
-                && target.alpha
-                && self.layout != ColorLayout::Monochrome
-                && !self.rgb())
-        {
+        if !direct || add_yuv_alpha {
             match route::plan(self, target, prefs) {
                 Some(path) => {
                     let mut state = self;

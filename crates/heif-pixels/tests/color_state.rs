@@ -196,6 +196,8 @@ fn all_conversions() {
     let mut log = std::env::var_os("P181_COLOR_EVENTS")
         .map(|p| BufWriter::new(std::fs::File::create(p).unwrap()));
     let pattern = std::env::var("P19_PATTERN").ok();
+    let mut unchanged = std::env::var_os("P19_OPAQUE_EVENTS")
+        .map(|p| BufWriter::new(std::fs::File::create(p).unwrap()));
     let mut counts = Vec::new();
     for (strict, d, u) in [
         (false, Down::Nearest, Up::Nearest),
@@ -234,10 +236,38 @@ fn all_conversions() {
                 match s.convert(12, 8, &data, target, prefs) {
                     Ok(out) => {
                         accepted += 1;
+                        let add_opaque = matches!(s.layout, Ycbcr420 | Ycbcr422 | Ycbcr444)
+                            && !s.alpha
+                            && target == ColorState { alpha: true, ..s };
+                        let compatible = if add_opaque {
+                            assert_eq!(&out[..data.len()], data);
+                            let result = s.convert_libheif(12, 8, &data, target, prefs).unwrap();
+                            assert_eq!(&result[data.len()..], &out[data.len()..]);
+                            if pattern.is_none() {
+                                assert_eq!(result, out);
+                            }
+                            if let Some(w) = &mut unchanged {
+                                write!(
+                                    w,
+                                    "{},{},{},{},{}",
+                                    u8::from(strict),
+                                    d as u8,
+                                    u as u8,
+                                    key(s),
+                                    key(target)
+                                )
+                                .unwrap();
+                                record_pattern(w, target, &out);
+                            }
+                            result
+                        } else {
+                            out
+                        };
                         if pattern.is_some() {
-                            record_pattern(log.as_mut().unwrap(), target, &out);
+                            record_pattern(log.as_mut().unwrap(), target, &compatible);
                             continue;
                         }
+                        let out = compatible;
                         let samples = components(target, &out, !s.alpha);
                         if let Some(w) = &mut log {
                             for v in samples {
@@ -267,6 +297,9 @@ fn all_conversions() {
         counts.push((accepted, roundtrips));
     }
     if let Some(w) = &mut log {
+        w.flush().unwrap();
+    }
+    if let Some(w) = &mut unchanged {
         w.flush().unwrap();
     }
     if pattern.is_some() {

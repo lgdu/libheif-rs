@@ -4,7 +4,7 @@ from collections import defaultdict
 from hashlib import sha256
 
 
-def read(path):
+def read(path, expected=74 * 74 * 7):
     rows = {}
     with path.open('rb') as stream:
         for line in stream:
@@ -13,7 +13,7 @@ def read(path):
             if key in rows or not raw:
                 raise ValueError((path, key))
             rows[key] = raw
-    if len(rows) != 74 * 74 * 7:
+    if len(rows) != expected:
         raise ValueError(path)
     return rows
 
@@ -46,6 +46,9 @@ def patterns(work):
         reference, results = (read(work / label / f'{name}.csv') for name in ('original', 'rust'))
         if common.keys() != reference.keys() or common.keys() != results.keys():
             raise ValueError('Different color inventories')
+        opaque = read(work / label / 'opaque.csv', 30 * 7)
+        if not opaque.keys() <= common.keys():
+            raise ValueError('Unexpected opaque test')
         totals, hashes = {}, defaultdict(sha256)
         for key, c in sorted(common.items()):
             a, b = reference[key], results[key]
@@ -56,11 +59,12 @@ def patterns(work):
             src, dst = [tuple(map(int, v.split(':'))) for v in key[-2:]]
             group = (category(src, dst), dst[3])
             row = totals.setdefault(group, dict(pattern=label, operation=group[0], bits=dst[3],
-                                                 pairs=0, exact=0, samples=0, different=0,
+                                                 pairs=0, exact=0, preserved=0, samples=0, different=0,
                                                  max_delta=0, alpha_delta=0))
             hashes[group].update((','.join(key) + ',').encode() + a + b'|' + b + b'\n')
             row['pairs'] += 1
             row['exact'] += a == b
+            row['preserved'] += key in opaque and opaque[key] != b
             row['samples'] += a.count(b',') + 1
             if a != b:
                 (x, alpha), (y, mask) = [planes(list(map(int, raw.split(b','))), dst) for raw in (a, b)]
@@ -70,4 +74,7 @@ def patterns(work):
                 row['different'] += sum(d != 0 for d in delta)
                 row['max_delta'] = max(row['max_delta'], max(delta))
         for group in sorted(totals):
-            yield dict(**totals[group], sha256=hashes[group].hexdigest())
+            row = dict(**totals[group], sha256=hashes[group].hexdigest())
+            if row['pairs'] != row['exact'] or row['different']:
+                raise ValueError(f'Pattern differs from libheif: {row}')
+            yield row

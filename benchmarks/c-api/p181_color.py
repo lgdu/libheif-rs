@@ -164,8 +164,10 @@ def main():
     for pattern in ("", "gradient", "line"):
         env = dict(os.environ, P181_COLOR_EVENTS=str(work / pattern / "rust.csv"))
         env.pop("P19_PATTERN", None)
+        env.pop("P19_OPAQUE_EVENTS", None)
         if pattern:
             env["P19_PATTERN"] = pattern
+            env["P19_OPAQUE_EVENTS"] = str(work / pattern / "opaque.csv")
         subprocess.run(["cargo", "test", "--locked", "-p", "heif-pixels", "--test", "color_state"],
                        cwd=ROOT, env=env, check=True)
     suffix = "-sharp" if args.sharp else ""
