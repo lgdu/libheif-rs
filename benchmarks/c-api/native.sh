@@ -40,6 +40,12 @@ export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PAT
 export LD_LIBRARY_PATH="$de/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LIBRARY_PATH="$de/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 pkg-config --exact-version=1.1.3 libde265
 extra="${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}"
+client_args=()
+if [[ -n "${P20_SDK:-}" && ( $1 == rgb8 || $1 == profile ) ]]; then
+  sdk=$(realpath "$P20_SDK")
+  client_args=(--sdk "$sdk")
+  rust="$sdk/lib/libheif.so.1"
+fi
 case "$1" in
   candidate)
     # Static clients require the link-time path to the isolated libde265.
@@ -114,10 +120,10 @@ case "$1" in
     "${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -I"$prefix/include" \
         benchmarks/heic-public/reference.cc -L"$prefix/lib" -lheif -o "$work/rgb8"
     "${CC:-cc}" -O2 -Wall -Wextra -Werror benchmarks/heic-iso/src/rss.c -o "$work/rss"
-    python3 benchmarks/c-api/release_rgb.py --work "$work" --original "$original" --rust "$rust"
+    python3 benchmarks/c-api/release_rgb.py --work "$work" --original "$original" --rust "$rust" "${client_args[@]}"
     ;;
   profile)
-    python3 benchmarks/c-api/p20_dynamic.py --full "$work/c-rgb8.csv" --rust "$rust" --output "$work/dynamic"
+    python3 benchmarks/c-api/p20_dynamic.py --full "$work/c-rgb8.csv" --rust "$rust" --output "$work/dynamic" "${client_args[@]}"
     ;;
   public)
     if [[ ${DOWNLOAD_PUBLIC:-0} == 1 ]]; then

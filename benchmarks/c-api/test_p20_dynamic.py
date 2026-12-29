@@ -1,11 +1,70 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 import unittest
+from pathlib import Path
+import platform
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from p20_dynamic import ENGINES, STAGES, TRIALS, account, occupancy, summarize
-from p20_dynamic_report import SIZES, check_stages, check_times
+from p20_dynamic_report import (
+    DIGESTS, SIZES, check_builds, check_full_times, check_stages, check_times,
+)
+from release_rgb import SDK_SHA256, check_providers
 
 
 class DynamicClient(unittest.TestCase):
+    def test_sdk_provider_requires_bundled_decoder_and_identical_av1(self):
+        with TemporaryDirectory(prefix="moved sdk ") as directory:
+            root = Path(directory)
+            heif = root / "lib/libheif.so.1"
+            original = root / "native/libde265.so.0"
+            decoder = root / "libde265-rs/lib/libde265.so.0"
+            av1 = root / "libdav1d.so.7"
+            for p in (heif, original, decoder, av1):
+                p.parent.mkdir(exist_ok=True, parents=True)
+                p.write_bytes(b"placeholder")
+            baseline, sdk = (original, av1), (decoder, av1)
+            check_providers(baseline, baseline, heif, None)
+            for other, packaged in ((sdk, None), (baseline, root), (sdk, root)):
+                with self.assertRaises(ValueError):
+                    check_providers(baseline, other, heif, packaged)
+            with patch("release_rgb.digest", side_effect=lambda p: SDK_SHA256["x86_64"]
+                       if p == decoder else "0"*64), patch.object(platform, "machine", return_value="x86_64"):
+                check_providers(baseline, sdk, heif, root)
+                with self.assertRaises(ValueError):
+                    check_providers(baseline, (decoder, root/"libdav1d.so.6"), heif, root)
+                with self.assertRaises(ValueError):
+                    check_providers(baseline, sdk, original, root)
+
+    def test_do_not_mix_sdk_and_native_controls(self):
+        arch, rev = "aarch64", "1"*40
+        native = dict(arch=arch, **{k: f"{i:064x}" for i, k in enumerate(sorted(DIGESTS))})
+        sdk = dict(native, libde265_rs=SDK_SHA256[arch], sdk_revision=rev,
+                   archive="a"*64, full_trials="b"*64)
+        check_builds(arch, native)
+        check_builds(arch, sdk, rev)
+        for values, revision in ((native, rev), (sdk, None), (sdk, "0"*40),
+                                 (dict(sdk, libde265=SDK_SHA256[arch]), rev),
+                                 (dict(sdk, libde265_rs=SDK_SHA256["x86_64"]), rev)):
+            with self.assertRaises(ValueError):
+                check_builds(arch, values, revision)
+
+    def test_full_pairs_have_independent_median_and_peak(self):
+        key = dict(arch="aarch64", codec="AVIF", source="source", path="file", cpus="1")
+        row = dict(key, original_median_ns="105.5", rust_median_ns="85.5",
+                   original_peak_kib="131", rust_peak_kib="111")
+        trials = [dict(key, trial=str(i+1), engine=tag, ns=str(i+n), peak_kib=str(31+n-i))
+                  for i in range(TRIALS)
+                  for tag, n in [(e, 100 if e == "original" else 80)
+                                 for e in (reversed(ENGINES) if i%2 else ENGINES)]]
+        check_full_times(row, trials)
+        for change in (dict(trial="2"), dict(engine="rust"), dict(peak_kib="130"),
+                       dict(ns="-1"), dict(ns="300"), dict(cpus="2")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_full_times(row, [dict(trials[0], **change), *trials[1:]])
+        with self.assertRaises(ValueError):
+            check_full_times(row, trials[:-1])
+
     def test_report_rebuilds_each_pair_and_rejects_substitutions(self):
         key = dict(arch="aarch64", codec="AVIF", source="source", path="file", cpus="2")
         row = dict(key, original_median_ns="1000", rust_median_ns="1300",

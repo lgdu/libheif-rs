@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Recompute both dynamic-client panels from the P13 reports and diagnostic files."""
+"""Recompute dynamic-client panels. Keep the P13 control and release SDK separate."""
 import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import platform
 import re
+from statistics import median
 
 from p20_dynamic import (
     BUCKETS, DETAILS, ENGINES, FIELDS, STAGES, TAGS, TRIALS,
     account, read, require, summarize, verify_rgb, write,
 )
 from release_report import ARCHES
+from release_rgb import SDK_SHA256
 
 KEY = ("arch", "codec", "source", "path", "cpus")
 SIZES = [key+"_kib" for key in BUCKETS]
@@ -56,13 +59,44 @@ def check_times(idx, row, data):
     return {k: str(v) for k, v in summarize(row, checked).items()}
 
 
-def verify(arch, folder, full):
-    builds = json.loads((folder / "builds.json").read_text())
-    require(builds.keys() == {"arch", *DIGESTS} and builds["arch"] == arch and
-            all(re.fullmatch("[0-9a-f]{64}", builds[k]) for k in DIGESTS), "invalid build record")
-    require(builds["full"] == sha256(full.read_bytes()).hexdigest(), "wrong full-process table")
+def check_full_times(row, data):
+    """Rebuild uninstrumented wall medians and worst peaks from complete pairs."""
+    require(len(data) == TRIALS * 2, "incomplete full-process measurements")
+    measured = {engine: [] for engine in ENGINES}
+    for step, values in enumerate(data):
+        rnd, pos = divmod(step, 2)
+        engine = ENGINES[(rnd + pos) % 2]
+        ns, peak = int(values["ns"]), int(values["peak_kib"])
+        require(values.keys() == {*KEY, "trial", "engine", "ns", "peak_kib"}
+                and all(values[k] == row[k] for k in KEY)
+                and values["trial"] == str(rnd+1) and values["engine"] == engine
+                and min(ns, peak) > 0, "unexpected full-process pair")
+        measured[engine].append((ns, peak))
+    for engine, trials in measured.items():
+        require(median(t for t, _ in trials) == float(row[engine+"_median_ns"])
+                and max(k for _, k in trials) == int(row[engine+"_peak_kib"]),
+                "changed full-process summary")
+
+
+def check_builds(arch, builds, sdk_revision=None):
+    digests = DIGESTS
+    fields = {"arch"}
+    if sdk_revision is not None:
+        fields.add("sdk_revision")
+        digests = digests | {"libde265_rs", "archive", "full_trials"}
+        require(builds.get("sdk_revision") == sdk_revision and
+                builds.get("libde265_rs") == SDK_SHA256[arch] != builds.get("libde265"),
+                "wrong SDK revision or decoder")
+    require(builds.keys() == fields | digests and builds["arch"] == arch and
+            all(re.fullmatch("[0-9a-f]{64}", builds[k]) for k in digests), "invalid build record")
     require(builds["original"] != builds["rust"] and
             all(builds[f+"_original"] != builds[f+"_rust"] for f in TAGS), "identical providers")
+
+
+def verify(arch, folder, full, sdk_revision=None):
+    builds = json.loads((folder / "builds.json").read_text())
+    check_builds(arch, builds, sdk_revision)
+    require(builds["full"] == sha256(full.read_bytes()).hexdigest(), "wrong full-process table")
     rows = read(full)
     verify_rgb(arch, rows)
     results, raw, stages = (read(folder / f"c-{name}.csv") for name in ("decode", "trials", "stages"))
@@ -73,19 +107,34 @@ def verify(arch, folder, full):
     for i, row in enumerate(rows):
         check_stages(row, stages[i*ns:(i+1)*ns])
         require(check_times(i, row, raw[i*nr:(i+1)*nr]) == results[i], "changed summary")
-    return {"builds": [builds], "decode": results, "trials": raw, "stages": stages}
+    panel = {"builds": [builds], "decode": results, "trials": raw, "stages": stages}
+    if sdk_revision is not None:
+        source = folder / "c-full-trials.csv"
+        require(builds["full_trials"] == sha256(source.read_bytes()).hexdigest(),
+                "wrong full-process trials")
+        full_data = read(source)
+        require(len(full_data) == len(rows)*nr, "unexpected full-process sample count")
+        for i, row in enumerate(rows):
+            check_full_times(row, full_data[i*nr:(i+1)*nr])
+        panel["full-trials"] = full_data
+    return panel
 
 
-def collect(root, output, revision):
+def collect(root, output, revision, sdk=False):
     require(re.fullmatch("[0-9a-f]{40}", revision), "expected the full project revision")
-    panels = [verify(arch, root/("dynamic-"+arch), root/("reports-"+arch)/"c-rgb8.csv")
-              for arch in ARCHES]
+    if sdk:
+        panels = [verify(arch, folder, folder/"c-rgb8.csv", revision)
+                  for arch in ARCHES for folder in [root/("sdk-client-"+arch)]]
+    else:
+        panels = [verify(arch, root/("dynamic-"+arch), root/("reports-"+arch)/"c-rgb8.csv")
+                  for arch in ARCHES]
     output.mkdir(exist_ok=True, parents=True)
     for table in panels[0]:
         rows = [row for panel in panels for row in panel[table]]
         if table == "builds":
             rows = [dict(revision=revision, **r) for r in rows]
-        write(output/f"c-{table}.csv", rows)
+        prefix = "sdk" if sdk else "c"
+        write(output/f"{prefix}-{table}.csv", rows)
     for panel in panels:
         data = panel["decode"]
         counts = [sum(int(r[k+"_ok"]) for r in data) for k in ("self", "memory", "both")]
@@ -94,8 +143,17 @@ def collect(root, output, revision):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, help="directory with dynamic-ARCH and reports-ARCH artifacts")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("root", type=Path, help="directory with extracted artifacts")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sdk", action="store_true", help="combine sdk-client-ARCH directories")
+    mode.add_argument("--check-sdk", action="store_true", help="check a single native SDK report")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--revision", required=True, help="full commit ID of the workflow run")
     args = parser.parse_args()
-    collect(args.root, args.output, args.revision)
+    if args.check_sdk:
+        require(re.fullmatch("[0-9a-f]{40}", args.revision), "expected full revision")
+        verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision)
+    else:
+        if not args.output:
+            parser.error("--output is required to collect reports")
+        collect(args.root, args.output, args.revision, args.sdk)

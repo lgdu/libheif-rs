@@ -20,7 +20,7 @@ from compare import BENCH, TARGET, cases, require
 from encode import PUBLIC
 from p20_dynamic_build import REFERENCE, build
 from release_report import read, verify_rgb
-from release_rgb import provider
+from release_rgb import check_providers, provider
 
 sys.path.append(str(BENCH / "heic-public"))
 from p20_goals import TRIALS, goals
@@ -151,32 +151,39 @@ def execute(args, work, cpus):
     verify_rgb(platform.machine(), rows)
     files = {(s, p): (f, sha) for _, s, p, f, sha in cases(args) if (s, p) in PUBLIC}
     build(work, args.rust)
-    codec_sets = set()
+    codecs_by_engine = {}
     resident, metered, builds = {}, {}, {}
 
-    def env(folder, library, *, executable="rgb8", meter=None):
-        e, codecs = provider(folder, library, executable=executable, meter=meter)
-        codec_sets.add(tuple(codecs))
+    def env(tag, folder, library, *, executable="rgb8", meter=None):
+        e, codecs = provider(folder, library, executable=executable, meter=meter,
+                             sdk=args.sdk if tag == "rust" else None)
+        require(codecs_by_engine.setdefault(tag, codecs) == codecs,
+                "instrumentation changed the resolved decoders")
         return e
 
     def digest(p):
         return sha256(p.read_bytes()).hexdigest()
 
     for tag, library in zip(ENGINES, (REFERENCE, args.rust), strict=True):
-        resident[tag] = env(work, library, executable="resident")
+        resident[tag] = env(tag, work, library, executable="resident")
         builds[tag] = digest(library)
         for fmt in TAGS:
             folder = work / fmt
             clock = folder / ("lib"+fmt.lower()+"_meter.so")
             probe = folder / tag / "libheif.so.1"
-            metered[fmt, tag] = env(folder, probe, meter=clock)
+            metered[fmt, tag] = env(tag, folder, probe, meter=clock)
             builds[fmt+"_"+tag] = digest(probe)
             builds[fmt+"_meter"] = digest(clock)
             builds[fmt+"_client"] = digest(folder / "rgb8")
-    hevc, av1 = next(iter(codec_sets))
-    require(len(codec_sets) == 1, "different native decoders")
+    check_providers(codecs_by_engine["original"], codecs_by_engine["rust"], args.rust, args.sdk)
+    hevc, av1 = codecs_by_engine["original"]
     builds.update(libde265=digest(hevc), dav1d=digest(av1), resident=digest(work / "resident"),
                   full=digest(args.full), arch=platform.machine())
+    if args.sdk:
+        builds.update(libde265_rs=digest(codecs_by_engine["rust"][0]),
+                      archive=digest(args.rust.with_name("libheif.a")),
+                      sdk_revision=(args.sdk/"COMMIT").read_text().strip(),
+                      full_trials=digest(args.full.with_name("c-full-trials.csv")))
     results, occupancy_rows, raw = [], [], []
     for idx, row in enumerate(rows):
         fmt, n = row["codec"], int(row["cpus"])
@@ -213,6 +220,7 @@ if __name__ == "__main__":
         parser.add_argument("--"+arg, type=Path, required=True)
     parser.add_argument("--heic", type=Path, default=TARGET/"heic-public/data")
     parser.add_argument("--avif", type=Path, default=TARGET/"avif-iso/official")
+    parser.add_argument("--sdk", type=Path, help="measure the pinned HEVC decoder in this SDK")
     options = parser.parse_args()
     allowed = sorted(os.sched_getaffinity(0))
     require(len(allowed) >= 2, "two CPUs required")

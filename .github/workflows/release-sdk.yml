@@ -1,5 +1,11 @@
 name: Linux release SDKs
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      profile_client:
+        description: Measure a stock RGB8 client with the relocated SDK and bundled HEVC decoder
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -40,7 +46,16 @@ jobs:
           PYTHONPATH=benchmarks/heic-public python3 -c 'import corpus; corpus.prepare(corpus.manifest(), corpus.WORK/"data", True)'
           PYTHONPATH=benchmarks/avif-gain python3 -c 'from official import samples; from pathlib import Path; print(len(list(samples(Path("target/avif-iso/official"), True))))'
       - name: Verify the relocated SDK, stock clients, 357 images and sequences
+        env:
+          PROFILE_SDK_CLIENT: ${{ inputs.profile_client }}
         run: bash tools/release/check-linux.sh target/dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.profile_client
+        with:
+          name: sdk-client-${{ matrix.arch }}
+          path: target/sdk-client-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sdk-${{ matrix.arch }}

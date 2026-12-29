@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Public release controls. One original-header executable, both providers, identical decoders."""
+"""One original-header client. Use matching codecs unless explicitly testing a pinned SDK."""
 import argparse
 import csv
 from hashlib import sha256
@@ -12,15 +12,23 @@ import re
 import shlex
 from statistics import median
 import subprocess
+import sys
 
-from compare import LIB, TARGET, cases, require
+from compare import BENCH, LIB, TARGET, cases, require
 from encode import PUBLIC
 
+sys.path.append(str(BENCH / 'heic-public'))
+from p20_goals import TRIALS
+from perf import SDK_SHA256, SDK_VERSION, digest
 
-def provider(work, library, *, executable="rgb8", meter=None):
+
+def provider(work, library, *, executable="rgb8", meter=None, sdk=None):
     env = dict(os.environ, LD_BIND_NOW='1')
+    for var in ('LD_PRELOAD', 'LD_AUDIT'):
+        env.pop(var, None)
     env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, [str(library.parent),
-        str(meter.parent) if meter else '', env.get('LD_LIBRARY_PATH')]))
+        str(meter.parent) if meter else '', str(sdk/'libde265-rs/lib') if sdk else '',
+        env.get('LD_LIBRARY_PATH')]))
     listing = subprocess.check_output(['ldd', work / executable], env=env, text=True)
     paths = dict(re.findall(r'^\s*(\S+) => (.*?) \(', listing, re.M))
     require('not found' not in listing, 'unresolved dependency')
@@ -30,6 +38,19 @@ def provider(work, library, *, executable="rgb8", meter=None):
     require(Path(paths['libheif.so.1']).samefile(library), 'wrong libheif provider')
     dav1d, = [name for name in paths if name.startswith('libdav1d.so.')]
     return env, [Path(paths[so]).resolve() for so in ('libde265.so.0', dav1d)]
+
+
+def check_providers(original, candidate, rust, sdk):
+    hevc, av1 = original
+    other, av1_other = candidate
+    require(av1 == av1_other, 'dav1d changed')
+    if sdk is None:
+        require(hevc == other, 'native decoders differ')
+        return
+    require(rust.samefile(sdk/'lib/libheif.so.1'), 'wrong SDK library')
+    require(other.samefile(sdk/'libde265-rs/lib/libde265.so.0')
+            and digest(other) == SDK_SHA256[platform.machine()] and digest(hevc) != digest(other),
+            f'expected isolated libde265 and the official libde265-rs {SDK_VERSION} SDK')
 
 
 def pixels(work, env, path, n, fmt):
@@ -86,11 +107,13 @@ def rounding(work, path, reference):
 
 def benchmark(args, work, cpus):
     require(not args.original.samefile(args.rust), 'choose distinct libraries')
-    original, rust = [provider(work, lib) for lib in (args.original, args.rust)]
-    require(original[1] == rust[1], 'native decoders differ')
+    original = provider(work, args.original)
+    rust = provider(work, args.rust, sdk=args.sdk)
+    check_providers(original[1], rust[1], args.rust, args.sdk)
     sources = {(src, name): (codec, file, digest) for codec, src, name, file, digest in cases(args)}
     providers = [original[0], rust[0]]
     rows = []
+    raw = []
     for src, name in PUBLIC:
         codec, path, digest = sources[src, name]
         require(sha256(path.read_bytes()).hexdigest() == digest, 'input changed')
@@ -105,11 +128,13 @@ def benchmark(args, work, cpus):
             require(prior is None or prior == image, f'{path}: parallel RGB8 differs')
             prior = image
             trials = [[], []]
-            for run in range(-2, 12):
+            for run in range(-2, TRIALS):
                 for i in ((0, 1) if run % 2 == 0 else (1, 0)):
                     trial = measure(work, providers[i], path, n, fmt, image[:2])
                     if run >= 0:
                         trials[i].append(trial)
+                        raw.append([platform.machine(), codec, src, name, n, run+1,
+                                    ('original', 'rust')[i], *trial])
             row = [platform.machine(), codec, src, name, *image[:2], n, sha256(image[2]).hexdigest()]
             for values in trials:
                 row.extend([median(t for t, _ in values), max(m for _, m in values)])
@@ -120,6 +145,11 @@ def benchmark(args, work, cpus):
         writer.writerow('arch codec source path width height cpus rgb_sha256 original_median_ns '
                         'original_peak_kib rust_median_ns rust_peak_kib'.split())
         writer.writerows(rows)
+    if args.sdk:
+        with (work/'c-full-trials.csv').open('w', newline='') as f:
+            writer = csv.writer(f, lineterminator='\n')
+            writer.writerow('arch codec source path cpus trial engine ns peak_kib'.split())
+            writer.writerows(raw)
 
 
 def main():
@@ -127,6 +157,7 @@ def main():
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--original', type=Path, required=True)
     parser.add_argument('--rust', type=Path, required=True)
+    parser.add_argument('--sdk', type=Path, help='test the relocated SDK with its own HEVC decoder')
     parser.add_argument('--heic', type=Path, default=TARGET/'heic-public/data')
     parser.add_argument('--avif', type=Path, default=TARGET/'avif-iso/official')
     args = parser.parse_args()
