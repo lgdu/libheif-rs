@@ -7,14 +7,14 @@
 
 ## HEIC 解码性能
 
-使用两个逻辑 CPU 解码同一张 **4800 万像素的 iPhone 实拍照片**，两套实现输出的 RGB8 像素完全一致。
+使用 Rust 接口和两个逻辑 CPU 解码一张 **4800 万像素的 iPhone 实拍照片**，RGB8 输出与原版逐像素一致。
 
 | Linux 平台 | libheif | libheif-rs | 峰值内存 |
 |---|---:|---:|---:|
-| 托管 x86-64 | 531 ms | **160 ms** (3.32×) | 228 → **153 MiB** |
-| 自持 ARM64 | 1,428 ms | **354 ms** (4.04×) | 228 → **152 MiB** |
+| 托管 x86-64 | 621 ms | **195 ms** (3.19×) | 228 → **153 MiB** |
+| 自持 ARM64 | 1,422 ms | **353 ms** (4.03×) | 228 → **152 MiB** |
 
-与 libheif 1.23.7 + libde265 1.1.3 相比，libheif-rs + libde265-rs 在 [54 组 HEIC 测试](docs/p204-heic.zh-CN.md)中，整图解码加速 **2.22–5.28 倍**，进程峰值内存降低 **31%–40%**。另见[固定 dav1d 的 AVIF 实测](docs/p204-perf.zh-CN.md)。
+与 libheif 1.23.7 + libde265 1.1.3 相比，libheif-rs + libde265-rs 在 [54 组 HEIC 测试](docs/p204-heic.zh-CN.md)中，整图解码加速 **2.21–5.07 倍**，进程峰值内存降低 **31.5%–41.9%**。另见[固定 dav1d 的 AVIF 实测](docs/p204-perf.zh-CN.md)和 [C++ 客户端实测](docs/p20.zh-CN.md#同一个-c-客户端替换动态库)。
 
 ## Linux SDK（C/C++）
 

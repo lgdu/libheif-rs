@@ -118,6 +118,11 @@ class MatrixTests(unittest.TestCase):
             self.assertNotEqual(release["shared"], current["library_sha256"])
             for key in ("archive", "shared", "static", "decoder", "discovery", "inputs", "manifest"):
                 self.assertRegex(release[key], r"^[0-9a-f]{64}$")
+            record = ROOT / "docs/p20/distribution" / f"{release['arch']}-discovery.sha256"
+            self.assertEqual(record.read_text().split(), [release["discovery"], "target/release/libheif.so"])
+        for name in ("linux", "native"):
+            self.assertEqual({r["commit"] for r in read(f"distribution/{name}.csv")},
+                             {r["commit"] for r in sets[2]})
         self.assertEqual([tuple(map(int, r.values())) for r in read("distribution/plugins.csv")],
                          [(i, 16, 8, 32, 32, 64) for i in (0, 1)])
 
@@ -371,7 +376,7 @@ class MatrixTests(unittest.TestCase):
         for r in panels:
             self.assertEqual([int(r[k]) for k in ("exports", "rust_tests", "layouts", "heic", "avif",
                                                    "exact", "both_rejected", "only_rust", "frames")],
-                             [466, 126, 12, 106, 251, 350, 6, 1, 119])
+                             [466, 128, 12, 106, 251, 350, 6, 1, 119])
 
     def test_p20_additional_decode_panels(self):
         folder = ROOT / "docs/p20"
@@ -407,6 +412,23 @@ class MatrixTests(unittest.TestCase):
         for r in stages:
             self.assertEqual(int(r["total_kib"]), sum(int(r[k+"_kib"]) for k in
                              ("anonymous", "heif", "decoders", "encoders", "other")))
+
+        def pixels(rows):
+            return Counter((r["arch"], r["codec"], r["cpus"], r["source"], r["path"],
+                            r["width"], r["height"], r["rgb_sha256"]) for r in rows)
+
+        self.assertEqual(pixels(scores), pixels(table("perf/sdk-decode.csv")))
+        primary = [dict(r, codec=codec, source="P20", path=r["sample"])
+                   for name, codec in (("heic-decode", "HEIC"), ("decode", "AVIF"))
+                   for r in table(f"perf/{name}.csv")
+                   if r["runner"] == "hosted" and r.get("worker", "rust") == "rust"]
+        self.assertEqual(len(primary), 52)
+        self.assertEqual(pixels(primary), pixels(table("perf/sdk-images-decode.csv")))
+        packages = {r["arch"]: r["commit"] for r in table("distribution/linux.csv")}
+        for prefix in ("sdk", "sdk-images"):
+            builds = table(f"perf/{prefix}-builds.csv")
+            self.assertEqual({r["arch"]: r["revision"] for r in builds}, packages)
+            self.assertEqual({r["arch"]: r["sdk_revision"] for r in builds}, packages)
 
     def test_p19_public_panels(self):
         folder = ROOT / "docs/p19"

@@ -51,6 +51,9 @@ def main():
         row, = read(args.root / f"{arch}-default-sdk.csv")
         if row["arch"] != arch:
             raise ValueError("Wrong architecture")
+        recorded = (args.root / f"{arch}-discovery.sha256").read_text().split()
+        if recorded != [row["discovery"], "target/release/libheif.so"]:
+            raise ValueError(f"{arch} plugin discovery hash differs from the SDK record")
         rows.append(row)
     check_snapshot(read(BASELINE), read(args.root / "offline.csv"), rows, args.commit)
     with (args.root / "default-sdk.csv").open("w") as out:

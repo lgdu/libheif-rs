@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Recompute dynamic-client panels. Keep the P13 control and release SDK separate."""
 import argparse
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 import platform
 import re
 from statistics import median
+import tarfile
+from tempfile import TemporaryDirectory
 
 from p20_dynamic import (
     BUCKETS, DETAILS, ENGINES, FIELDS, STAGES, TAGS, TRIALS,
@@ -18,6 +20,8 @@ from release_rgb import SDK_SHA256
 
 KEY = ("arch", "codec", "source", "path", "cpus")
 SIZES = [key+"_kib" for key in BUCKETS]
+FULL = ("arch codec source path width height cpus rgb_sha256 original_median_ns "
+        "original_peak_kib rust_median_ns rust_peak_kib").split()
 DIGESTS = {*ENGINES, "libde265", "dav1d", "resident", "full"} | {
     fmt+"_"+part for fmt in TAGS for part in (*ENGINES, "client", "meter")
 }
@@ -148,19 +152,97 @@ def collect(root, output, revision, sdk=False, *, images=False):
         print(data[0]["arch"], len(data), "cases, self/RSS/both:", *counts)
 
 
+def verify_package(path, build, package):
+    """Tie the pristine DSO, the timing probe's archive and HEVC runtime to one download."""
+    require(build["arch"] == package["arch"] and build["revision"] == package["commit"],
+            "unexpected SDK platform or revision")
+    with path.open("rb") as data:
+        require(file_digest(data, "sha256").hexdigest() == package["sha256"], "changed SDK tarball")
+    expected = {"lib/libheif.so.1": ("rust", "shared_bytes"),
+                "lib/libheif.a": ("archive", "static_bytes"),
+                "libde265-rs/lib/libde265.so.0": ("libde265_rs", None)}
+    pending = set(expected)
+    prefix = path.name.removesuffix(".tar.gz") + "/"
+    commit = None
+    with tarfile.open(path, "r:gz") as tar:
+        for member in tar:
+            if member.name == prefix + "COMMIT":
+                require(commit is None and member.isfile() and member.size == 41, "invalid commit file")
+                commit = tar.extractfile(member).read().decode("ascii").strip()
+            elif member.name.startswith(prefix) and member.name[len(prefix):] in expected:
+                name = member.name[len(prefix):]
+                require(name in pending, f"duplicate SDK member {name}")
+                pending.remove(name)
+                key, size = expected[name]
+                require(member.isfile() and (not size or member.size == int(package[size])),
+                        f"unexpected SDK member {name}")
+                stream = tar.extractfile(member)
+                require(file_digest(stream, "sha256").hexdigest() == build[key],
+                        f"SDK binary differs from measurement: {name}")
+    require(not pending and commit == build["revision"], "incomplete or wrong SDK archive")
+
+
+def verify_snapshot(root, prefix):
+    """Reconstruct the workflow inputs and recheck every archived AB/BA pair."""
+    require(prefix in ("c", "sdk", "sdk-images"), "unexpected client panel")
+    sdk = prefix != "c"
+    names = ["decode", "stages", "trials"]
+    if sdk:
+        names.append("full-trials")
+    data = {name: read(root/f"{prefix}-{name}.csv") for name in names}
+    builds = read(root/f"{prefix}-builds.csv")
+    revision, = {r["revision"] for r in builds}
+    require(re.fullmatch("[0-9a-f]{40}", revision) and
+            [r["arch"] for r in builds] == list(ARCHES), "unexpected archived builds")
+    require(all({r["arch"] for r in rows} == set(ARCHES) for rows in data.values()),
+            "unexpected archived platforms")
+    for record in builds:
+        arch = record["arch"]
+        build = {k: v for k, v in record.items() if k != "revision"}
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work/"builds.json").write_text(json.dumps(build))
+            for name, rows in data.items():
+                write(work/f"c-{name}.csv", [r for r in rows if r["arch"] == arch])
+            full = work/"c-rgb8.csv"
+            write(full, [{key: r[key] for key in FULL}
+                         for r in data["decode"] if r["arch"] == arch])
+            verify(arch, work, full, revision if sdk else None, images=prefix == "sdk-images")
+    return builds
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="directory with extracted artifacts")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sdk", action="store_true", help="combine sdk-client-ARCH directories")
     mode.add_argument("--check-sdk", action="store_true", help="check a single native SDK report")
+    mode.add_argument("--snapshot", action="store_true", help="recheck all three aggregated panels")
     parser.add_argument("--images", action="store_true", help="use the public P20 RGB8 image set")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--revision", required=True, help="full commit ID of the workflow run")
+    parser.add_argument("--packages", type=Path, help="compare the snapshot to both Linux SDK tarballs")
+    parser.add_argument("--revision", help="full commit ID of the workflow run")
     args = parser.parse_args()
     if args.images and not (args.sdk or args.check_sdk):
         parser.error("--images needs --sdk or --check-sdk")
-    if args.check_sdk:
+    if args.packages and not args.snapshot:
+        parser.error("--packages needs --snapshot")
+    if args.snapshot:
+        if args.revision or args.output:
+            parser.error("--snapshot reads the archived revisions and writes no files")
+        packages = read(args.root.parent/"distribution/linux.csv") if args.packages else []
+        for prefix in ("c", "sdk", "sdk-images"):
+            records = verify_snapshot(args.root, prefix)
+            if args.packages and prefix != "c":
+                for row in records:
+                    arch = row["arch"]
+                    package, = (p for p in packages if p["arch"] == arch)
+                    path, = args.packages.glob(f"libheif-rs-*-linux-{arch}-gnu-sdk.tar.gz")
+                    verify_package(path, row, package)
+            print(prefix, records[0]["revision"], "OK")
+    elif args.revision is None:
+        parser.error("--revision is required to verify workflow artifacts")
+    elif args.check_sdk:
         require(re.fullmatch("[0-9a-f]{40}", args.revision), "expected full revision")
         verify(platform.machine(), args.root, args.root/"c-rgb8.csv", args.revision, images=args.images)
     else:

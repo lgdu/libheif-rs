@@ -1,19 +1,67 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
-import unittest
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 import platform
+import re
+import tarfile
 from tempfile import TemporaryDirectory
+import unittest
 from unittest.mock import patch
 
 from p20_dynamic import ENGINES, STAGES, TRIALS, account, occupancy, summarize
 from p20_dynamic_report import (
     DIGESTS, SIZES, check_builds, check_full_times, check_stages, check_times,
+    verify_package, verify_snapshot,
 )
-from p20_sdk_images import controls, verify_images
+from p20_sdk_images import ROOT, controls, verify_images
 from release_rgb import SDK_SHA256, check_providers
 
 
 class DynamicClient(unittest.TestCase):
+    def test_shared_sdk_forwards_the_encoder_bridges_typed_controls(self):
+        bridge = (ROOT / "crates/heif-avif/src/aom.c").read_text()
+        runtime = (ROOT / "tools/release/aom-runtime.c").read_text()
+        controls = set(re.findall(
+            r"(?:\bCONTROL\(|\baom_codec_control\([^,]+,\s*)([A-Z0-9_]+)\s*,", bridge))
+        self.assertIn("AOME_SET_TUNING", controls)
+        self.assertIn("AV1E_SET_LOSSLESS", controls)
+        self.assertEqual(controls, set(re.findall(r"\bPASS\(([A-Z0-9_]+)\)", runtime)))
+
+    def test_linux_package_contains_the_measured_pair_and_decoder(self):
+        with TemporaryDirectory(prefix="SDK downloads ") as d:
+            path = Path(d) / "sdk.tar.gz"
+            revision = "c"*40
+            contents = {"COMMIT": (revision+"\n").encode(), "lib/libheif.a": b"static",
+                        "lib/libheif.so.1": b"DSO", "libde265-rs/lib/libde265.so.0": b"HEVC"}
+            with tarfile.open(path, "w:gz") as archive:
+                for name, data in contents.items():
+                    item = tarfile.TarInfo("sdk/" + name)
+                    item.size = len(data)
+                    archive.addfile(item, BytesIO(data))
+            build = dict(arch="aarch64", revision=revision, rust=sha256(b"DSO").hexdigest(),
+                         archive=sha256(b"static").hexdigest(), libde265_rs=sha256(b"HEVC").hexdigest())
+            package = dict(arch="aarch64", commit=revision, sha256=sha256(path.read_bytes()).hexdigest(),
+                           shared_bytes="3", static_bytes="6")
+            verify_package(path, build, package)
+            for field in ("rust", "archive", "libde265_rs"):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    verify_package(path, {**build, field: "a"*64}, package)
+            for change in ({"commit": "b"*40}, {"arch": "x86_64"}, {"static_bytes": "5"},
+                           {"shared_bytes": "6"}, {"sha256": "f"*64}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    verify_package(path, build, {**package, **change})
+
+    def test_recorded_clients_replay_and_share_installed_artifacts(self):
+        folder = ROOT / "docs/p20/perf"
+        verify_snapshot(folder, "c")
+        small = verify_snapshot(folder, "sdk")
+        images = verify_snapshot(folder, "sdk-images")
+        for a, b in zip(small, images, strict=True):
+            for key in ("arch", "revision", "original", "rust", "libde265", "libde265_rs",
+                        "dav1d", "archive"):
+                self.assertEqual(a[key], b[key], key)
+
     def test_sdk_images_require_the_complete_reference_panel(self):
         for arch in ("aarch64", "x86_64"):
             rows = [dict(ref, source="P20", path=name,

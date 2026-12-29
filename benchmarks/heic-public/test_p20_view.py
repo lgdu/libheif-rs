@@ -13,9 +13,18 @@ class P20Dashboard(unittest.TestCase):
         rows = collect()
         main = [r for r in rows if r["group"] in ("heic", "avif", "hdr")]
         self.assertEqual(len(main), 180)
-        self.assertEqual(len(rows) - len(main), 54 + 18 + 32)
+        self.assertEqual(len(rows) - len(main), 54 + 18 + 32 + 32 + 52)
         client = [r for r in rows if r["group"].startswith("c-")]
+        sdk = [r for r in rows if r["group"].startswith("sdk-")]
         self.assertEqual(len(client), 32)
+        self.assertEqual(len(sdk), 32)
+        def keys(values):
+            return {(r["host"], r["cpus"], r["name"], r["w"], r["h"]) for r in values}
+        self.assertEqual(keys(client), keys(sdk))
+        installed = [r for r in rows if r["group"].startswith("installed-")]
+        self.assertEqual(len(installed), 52)
+        self.assertEqual(keys(installed), keys(r for r in main if r["host"] != "private"
+                                              and r["group"] in ("heic", "avif")))
         self.assertEqual({r["host"] for r in client}, {"x86", "arm"})
         self.assertFalse(any(r["group"] == "apple" for r in rows))
         self.assertTrue(all(r["speed"] and r["memory"] for r in main))

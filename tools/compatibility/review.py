@@ -817,8 +817,47 @@ def experimental_images(tables):
                 evidence=r.evidence + " CMakeLists.txt docs/p162-layers.zh-CN.md")
 
 
+def p20_decode_results():
+    """Keep the RGB8 workloads and the two C library combinations distinct."""
+    def read(name):
+        with (BASE / "p20/perf" / (name + ".csv")).open(encoding="utf-8") as source:
+            return list(csv.DictReader(source))
+
+    def bounds(rows, key, digits=2, unit=""):
+        values = [float(r[key]) for r in rows]
+        return "–".join(f"{f(values):.{digits}f}{unit}" for f in (min, max))
+
+    def totals(rows, count):
+        if not rows or sum(int(r.get("samples", "1")) for r in rows) != count:
+            raise ValueError("Incomplete P20 performance panel")
+        times = sum(int(r["self_ok"]) for r in rows)
+        peaks = sum(int(r["memory_ok"]) for r in rows)
+        return f"库自身 {times}/{count}、峰值 {peaks}/{count} 达标。"
+
+    heic = read("heic-decode")
+    native = [r for r in heic if r["worker"] == "same_codec"]
+    results = {"apple": totals(read("apple-hdr"), 30)}
+    for codec, rows, expected in (("HEIC", [r for r in heic if r["worker"] == "rust"], 54),
+                                  ("AVIF", read("decode"), 24)):
+        text = (f"Rust 接口{totals(rows, expected)}库自身加速 {bounds(rows, 'self_speedup')} 倍，"
+                f"整进程峰值 RSS 下降 {bounds(rows, 'saved_percent', 1, '%')}。"
+                f"整图速度为原版的 {bounds(rows, 'overall_speedup')} 倍，仅作记录。")
+        if codec == "HEIC":
+            text += "同用 libde265 1.1.3 的对照组" + totals(native, 54)
+        for panel, description, count in (
+            ("c", "小图 C 客户端同解码器", 16),
+            ("sdk", "小图 C 客户端默认 SDK", 16),
+            ("sdk-images", "主测试同图 C 客户端默认 SDK", 36 if codec == "HEIC" else 16),
+        ):
+            subset = [r for r in read(panel + "-decode") if r["codec"] == codec]
+            text += description + "，" + totals(subset, count)
+        results[codec] = text
+    return results
+
+
 def p20(tables):
     """Keep older snapshots intact while tying live rows to P20 evidence."""
+    results = p20_decode_results()
     sharp = ("crates/heif-pixels/src/convert/sharp.rs crates/heif-pixels/tests/sharp.rs "
              "crates/native/rgb_encode.rs benchmarks/c-api/p201_sharp.sh "
              "docs/p20/c-filters-sharp.csv docs/p20/c-encode-sharp.csv docs/p20/c-encode-public-sharp.csv")
@@ -828,6 +867,10 @@ def p20(tables):
     linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
                "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
                "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
+               "tools/release/x265-runtime.c tools/release/x265-runtime.sh tools/release/check-encoders.sh "
+               "tools/release/aom-runtime.c tools/release/aom-runtime.sh "
+               "tools/release/still.ld "
+               "benchmarks/c-api/p20_encoders.c crates/heif-capi/src/encoder.rs crates/heif-heic/src/x265.c "
                "docs/p13-packaging.zh-CN.md docs/p20/offline.csv benchmarks/c-api/p204_sdk.sh "
                "benchmarks/c-api/p204_snapshot.py docs/p20/distribution/offline.csv "
                "docs/p20/distribution/default-sdk.csv docs/p20/distribution/native.csv "
@@ -854,8 +897,14 @@ def p20(tables):
            "docs/p20/web-monochrome.csv docs/p20/web-linear.csv")
     client = (" benchmarks/c-api/p20_dynamic.py benchmarks/c-api/p20_dynamic_build.py "
               "benchmarks/c-api/p20_dynamic_report.py benchmarks/c-api/test_p20_dynamic.py "
+              "benchmarks/c-api/p20_sdk_images.py benchmarks/c-api/release_rgb.py "
+              "crates/native/grid/strict.rs crates/native/item_planes_tests.rs crates/native/transform.rs "
+              "crates/native/grid/rotate.rs crates/heif-capi/src/limits.rs crates/heif-capi/src/metadata/items.rs "
+              "crates/heif-capi/src/image.rs tools/release/check-linux.sh .github/workflows/release-sdk.yml "
               "docs/p20/c-rgb8.csv docs/p20/perf/c-builds.csv docs/p20/perf/c-decode.csv "
               "docs/p20/perf/c-trials.csv docs/p20/perf/c-stages.csv")
+    client += "".join(f" docs/p20/perf/{name}-{part}.csv" for name in ("sdk", "sdk-images")
+                      for part in ("builds", "decode", "trials", "full-trials", "stages"))
     profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
     for table in ("config", "features", "api", "test-details"):
         for i, row in enumerate(tables[table]):
@@ -864,7 +913,8 @@ def p20(tables):
             if table == "config" and row.name == "BUILD_SHARED_LIBS":
                 gap = ("默认同时安装动态库和静态库。BUILD_STATIC_LIBS 可独立关闭。C 和 C++ 客户端分别经 "
                        "pkg-config 与 CMake 链接。Linux 双架构、macOS ARM64、Windows GNU x86-64 均验证两种库。"
-                       "单独构建静态库时关闭工具及动态插件。外部编解码器独立链接。")
+                       "单独构建静态库时关闭工具及动态插件。Linux SDK 的动态库按需加载指定 ABI 的 x265，"
+                       "静态归档直接引用编码器。两种库编码结果相同，缺少匹配的编码器时仍可解码。")
                 evidence = linkage
             elif table == "config" and row.name in ("WITH_LIBSHARPYUV", "WITH_LIBSHARPYUV_INTERNAL"):
                 gap = ("WITH_LIBSHARPYUV 默认开启，使用 sharpyuv-rs。SYSTEM 模式用系统 C 库，"
@@ -882,10 +932,7 @@ def p20(tables):
                 gap = ("独立初始化随 SharpYUV 构建状态选择严格 SharpYUV 或平均采样。内嵌默认值单独核对。")
                 evidence = sharp + " benchmarks/c-api/encode.h crates/heif-capi/src/options.rs"
             elif table == "features" and row.name == "HEIC 解码":
-                gap += (" P20 十份静图在三台机器共 54 组。libde265-rs v0.1.2 组合库自身加速 3.11–10.84 倍，"
-                        "整进程峰值 RSS 下降 31.5%–39.6%，整图实测加速 2.22–5.28 倍。"
-                        "同用 libde265 1.1.3 的对照组库自身 54/54、峰值 35/54 达标。"
-                        "独立动态 C 客户端用原版解码器，库自身 4/16、峰值 0/16 达标。")
+                gap += " P20 十份静图在三台机器共 54 组，默认使用 libde265-rs v0.1.2。" + results["HEIC"]
                 evidence = ("benchmarks/heic-public/heic_meter.c benchmarks/heic-public/heic_meter.py "
                             "benchmarks/heic-public/p20_heic.py benchmarks/heic-public/p20_heic_report.py "
                             "benchmarks/heic-public/test_p20_heic.py docs/p204-heic.zh-CN.md "
@@ -893,10 +940,7 @@ def p20(tables):
                             "docs/p20/perf/heic-self-trials.csv docs/p20/perf/heic-builds.csv") + client
             elif table == "features" and row.name == "AVIF 解码":
                 gap = gap.replace("。。", "。")
-                gap += (" P20 固定 dav1d 1.0.0，四份不透明静图单、双 CPU 在三台机器共 24 组，"
-                        "库自身加速 2.88–6.80 倍，整进程峰值 RSS 下降 31.9%–58.3%。"
-                        "整体解码加速 1.13–1.93 倍，仅作记录。"
-                        "独立动态 C 客户端库自身 13/16、峰值 0/16 达标。")
+                gap += " P20 固定 dav1d 1.0.0，四份不透明静图单、双 CPU 在三台机器共 24 组。" + results["AVIF"]
                 evidence = ("crates/heif-pixels/src/color.rs benchmarks/heic-public/avif_meter.c "
                             "benchmarks/heic-public/p204_avif.py benchmarks/heic-public/p204_report.py "
                             "docs/p204-perf.zh-CN.md docs/p20/perf/decode.csv docs/p20/perf/trials.csv "
@@ -919,7 +963,7 @@ def p20(tables):
                 gap += (" P20 mux_derived_with_apple_gain_map 为 8 位 HEIC 底图关联独立 Y8 增益图和 XMP，"
                         "支持多层 Grid、iden 与 8/10/12 位 Alpha。19 份文件在两个库共 76 次读取一致。"
                         "独立合成 RGB16 最大差 1，Alpha16 一致。手机相册自动显示未验证。"
-                        "15 张本地实拍的主图、增益图、HDR16 逐字节一致，库自身 28/30、峰值 30/30 达标。")
+                        "15 张本地实拍的主图、增益图、HDR16 逐字节一致，" + results["apple"])
                 evidence = ("crates/heif-core/src/pair/grid/derived.rs crates/heif-core/src/item/derived.rs "
                             "crates/native/hdr/apple_graphs.rs crates/native/hdr/alpha.rs "
                             "benchmarks/c-api/p20_apple.c benchmarks/c-api/p20_apple.py docs/p20/apple.csv "
@@ -949,6 +993,7 @@ def p20(tables):
                             "docs/p20/perf/hdr-grid-cross.csv docs/p204-hdr.zh-CN.md")
             elif table == "features" and row.name == "动态插件":
                 gap += (" P20 两种 HEVC 组合分别在 Linux 双平台离线复建，另验证 macOS ARM64 和 Windows GNU x86-64。"
+                        "Linux SDK 动态库按需查询 x265 与 libaom，静态归档直接链接。"
                         "显式与自动发现各验 16 轮、"
                         "8 个工作线程、32 次初始化与清理、64 次会话。")
                 evidence = (linkage + " benchmarks/c-api/p203_plugins.sh docs/p20/distribution/plugins.csv "

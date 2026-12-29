@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from p20_goals import goals, require
+from perf import SDK_SHA256
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parents[1] / "docs/p20/perf"
@@ -54,23 +55,45 @@ def summary(row, group, rev):
                 clock=clock, src=pair[0], dst=pair[1], speed=time_ok, memory=memory_ok)
 
 
-def clients(path):
-    builds = read(path/"c-builds.csv")
+def clients(path, prefix="c"):
+    builds = read(path/f"{prefix}-builds.csv")
     rev, = {r["revision"] for r in builds}
     require(re.fullmatch("[0-9a-f]{40}", rev), "C revision")
     require(sorted(r["arch"] for r in builds) == ["aarch64", "x86_64"], "C platforms")
+    for build in builds:
+        if prefix in ("sdk", "sdk-images"):
+            require(build["sdk_revision"] == rev and build["libde265_rs"] ==
+                    SDK_SHA256[build["arch"]] != build["libde265"], "SDK decoder")
+        else:
+            require("libde265_rs" not in build, "unexpected SDK in native control")
     rows = []
-    for record in read(path/"c-decode.csv"):
+    controls = {}
+    if prefix == "sdk-images":
+        for codec in ("HEIC", "AVIF"):
+            source = read(path / ("heic-decode.csv" if codec == "HEIC" else "decode.csv"))
+            for r in source:
+                if r["runner"] == "hosted" and r.get("worker", "rust") == "rust":
+                    controls[codec, r["arch"], r["cpus"], r["sample"]] = r
+        require(len(controls) == 52, "incomplete Rust RGB8 panel")
+    for record in read(path/f"{prefix}-decode.csv"):
         row = dict(record, runner="hosted", sample=Path(record["path"]).name,
                    self_clock=record["clock"])
         for k, tag in (("original", "upstream"), ("rust", "rust")):
             for field, src in (("self_ns", "self_ns"), ("kib", "peak_kib"), ("ns", "median_ns")):
                 row[tag+"_"+field] = record[k+"_"+src]
-        group = {"HEIC": "c-heic", "AVIF": "c-avif"}[record["codec"]]
+        if prefix == "sdk-images":
+            ref = controls.pop(tuple(record[k] for k in ("codec", "arch", "cpus", "path")), None)
+            require(ref and record["source"] == "P20" and
+                    all(ref[k] == record[k] for k in ("width", "height", "rgb_sha256")),
+                    "SDK and Rust RGB8 inputs or pixels differ")
+        group = ("installed" if prefix == "sdk-images" else prefix)+"-"+record["codec"].lower()
         rows.append(summary(row, group, rev))
-    require(Counter((r["group"], r["host"], r["cpus"]) for r in rows) ==
-            {(g, h, n): 4 for g in ("c-heic", "c-avif") for h in ("x86", "arm") for n in (1, 2)},
-            "C scores")
+    if prefix == "sdk-images":
+        require(not controls, "missing SDK RGB8 measurements")
+    else:
+        require(Counter((r["group"], r["host"], r["cpus"]) for r in rows) ==
+                {(prefix+"-"+g, h, n): 4 for g in ("heic", "avif") for h in ("x86", "arm") for n in (1, 2)},
+                "C scores")
     return rows
 
 
@@ -97,6 +120,9 @@ def collect(path=DATA, photos=None, revision=None):
     require(Counter((r["group"], r["host"]) for r in rows)
             == {(p, h): n for p, n in PER_MACHINE.items() for h in MACHINES.values()}, "panel sizes")
     rows.extend(clients(path))
+    for prefix in ("sdk", "sdk-images"):
+        if (path/f"{prefix}-builds.csv").exists() or (path/f"{prefix}-decode.csv").exists():
+            rows.extend(clients(path, prefix))
     if photos is not None:
         rows.extend(local_photos(photos, revision or ""))
     require(len({(r["group"], r["host"], r["name"], r["cpus"]) for r in rows}) == len(rows),

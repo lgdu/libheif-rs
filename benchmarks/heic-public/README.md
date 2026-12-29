@@ -15,9 +15,25 @@ python3 benchmarks/heic-public/view_p20.py --output target/p20.html
 Open the resulting HTML locally. The file embeds the recorded scores and
 needs no network connection. Select a platform, CPU budget or sample to
 compare time outside the codec, peak process RSS and full decode time.
-The default panel includes HEIC with libde265-rs, opaque AVIF and AVIF HDR.
-The same-decoder HEIC control and the fixed-bitstream HDR cross-check have
-their own views. Only library time and peak RSS determine the verdict.
+Only library time and peak RSS determine the verdict. The process retains
+the input, decoder and complete output for the RSS measurement.
+
+The default view shows the Rust API for HEIC with libde265-rs, opaque AVIF
+and AVIF HDR. Separate views cover the same-decoder HEIC control, the
+fixed-bitstream HDR cross-check and the unmodified client calling the C ABI.
+The client runs both the 8-image small control and the same 14 opaque images
+used in the Rust tests. The latter view uses the installed Linux SDK.
+Use the following command to verify the archived client measurements,
+including the raw SDK timing pairs, before exploring them.
+
+```sh
+python3 benchmarks/c-api/p20_dynamic_report.py docs/p20/perf --snapshot
+```
+
+For your own [Apple HDR report](../heic-hdr/README.md), add
+`--photos /path/to/report/decode.csv --photo-revision "$commit"` to the
+viewer command. Use the full 40-character Git revision that built the workers.
+The local view displays the anonymous photo IDs alongside the measurements.
 
 See [HEIC](../../docs/p204-heic.zh-CN.md), [opaque AVIF](../../docs/p204-perf.zh-CN.md)
 and [AVIF HDR](../../docs/p204-hdr.zh-CN.md) for the precise timing boundaries
