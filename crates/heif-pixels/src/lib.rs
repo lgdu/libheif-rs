@@ -196,10 +196,14 @@ impl Format {
 // This advice changes neither the mapping policy nor the initialized length.
 // On older kernels, unsupported mappings or errors, ordinary stores fault in
 // any pages still needed. Small outputs use the ordinary path throughout.
-#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "prefault",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
     if bytes.len() >= 1024 * 1024 {
-        populate_pages(bytes);
+        populate_writable_pages(bytes);
     }
 }
 
@@ -212,24 +216,57 @@ fn populate_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
     }
 }
 
-#[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+/// Extent of complete Linux pages strictly inside a byte buffer. Used by
+/// the grid adapters as well as packed RGB8. Never advise adjacent storage.
+#[cfg(all(
+    feature = "prefault",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[doc(hidden)]
+pub fn complete_page_range(ptr: *const u8, size: usize) -> Option<std::ops::Range<usize>> {
+    #[cfg(target_arch = "x86_64")]
+    let page = 4096usize;
+    #[cfg(target_arch = "aarch64")]
+    let page = {
+        use std::sync::OnceLock;
+        static PAGE: OnceLock<usize> = OnceLock::new();
+        *PAGE.get_or_init(|| {
+            unsafe extern "C" {
+                fn getpagesize() -> std::ffi::c_int;
+            }
+            // SAFETY: getpagesize has no arguments or preconditions.
+            usize::try_from(unsafe { getpagesize() }).unwrap_or(0)
+        })
+    };
+    if !page.is_power_of_two() {
+        return None;
+    }
+    let start = ptr.align_offset(page);
+    let length = size.checked_sub(start)? / page * page;
+    (length > 0).then_some(start..start + length)
+}
+
+#[cfg(all(
+    feature = "prefault",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn populate_writable_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
     }
     const MADV_POPULATE_WRITE: c_int = 23;
-    const PAGE: usize = 4096; // Linux x86-64 base page size
-    let skip = bytes.as_ptr().align_offset(PAGE);
-    let Some(pages) = bytes.get_mut(skip..) else {
+    let Some(range) = complete_page_range(bytes.as_ptr().cast(), bytes.len()) else {
         return;
     };
-    let len = pages.len() / PAGE * PAGE;
+    let pages = &mut bytes[range];
     // SAFETY: the page-aligned span lies wholly in the exclusive allocation.
     // No allocator metadata or neighbouring objects share the advised pages.
     // We still initialize every output byte before exposing it to the caller.
     unsafe {
-        madvise(pages.as_mut_ptr().cast(), len, MADV_POPULATE_WRITE);
+        madvise(pages.as_mut_ptr().cast(), pages.len(), MADV_POPULATE_WRITE);
     }
 }
 
@@ -675,6 +712,31 @@ pub fn color_kernel() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(all(
+        feature = "prefault",
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    fn page_advice_excludes_partial_pages() {
+        let data = vec![0u8; 512 * 1024];
+        let ptr = data.as_ptr();
+        let page = crate::complete_page_range(ptr, data.len()).unwrap();
+        let aligned = ptr.wrapping_add(page.start);
+        let len = (1usize..=16)
+            .map(|bits| 1 << bits)
+            .find(|&n| crate::complete_page_range(aligned, n).is_some())
+            .unwrap();
+        assert!(crate::complete_page_range(aligned, len - 1).is_none());
+        assert_eq!(crate::complete_page_range(aligned, len), Some(0..len));
+        let start = aligned.wrapping_add(1);
+        assert!(crate::complete_page_range(start, 2 * len - 2).is_none());
+        assert_eq!(
+            crate::complete_page_range(start, 3 * len - 2),
+            Some(len - 1..2 * len - 1)
+        );
+    }
 
     #[test]
     fn packed_lengths_use_visible_dimensions_and_round_chroma_up() {

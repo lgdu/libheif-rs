@@ -405,6 +405,53 @@ fn rgb_with_profile(
     }
 }
 
+// Two luma rows share one chroma row. Finish the small right edges in
+// initialized storage before making either complete output row visible.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
+unsafe fn limited_pair<const SHIFT: i32>(
+    output: &mut Vec<u8>,
+    rows: [&[u8]; 2],
+    u: &[u8],
+    v: &[u8],
+    coeffs: [f32; 4],
+) {
+    #[cfg(target_arch = "x86_64")]
+    use avx2::limited_blocks;
+    #[cfg(target_arch = "aarch64")]
+    use neon::limited_blocks;
+    let bytes = if SHIFT == 0 { 1 } else { 2 };
+    let width = rows[0].len() / bytes;
+    let n = width / 16 * 16;
+    let start = output.len();
+    let dst = &mut output.spare_capacity_mut()[..6 * width];
+    // SAFETY: the caller checked the CPU feature. The kernel verifies
+    // all slice lengths and initializes the first 3*n bytes of each row.
+    unsafe { limited_blocks::<SHIFT>(dst, rows, u, v, coeffs) };
+    if width > n {
+        let mut tail = [0; 15 * 3];
+        let tail = &mut tail[..3 * (width - n)];
+        for (row, dest) in rows.iter().zip(dst.chunks_exact_mut(3 * width)) {
+            float_row::<SHIFT, true>(
+                tail,
+                &row[n * bytes..],
+                &u[n / 2 * bytes..],
+                &v[n / 2 * bytes..],
+                coeffs,
+                false,
+            );
+            for (d, &c) in dest[3 * n..].iter_mut().zip(tail.iter()) {
+                d.write(c);
+            }
+        }
+    }
+    // SAFETY: the spare slice above covers exactly two complete rows.
+    // The vector kernel and scalar tails initialized all their bytes.
+    unsafe { output.set_len(start + 6 * width) };
+}
+
 // SHIFT is the number of low bits discarded when reducing a sample to 8 bits.
 // Specialize once per frame so scalar and SIMD code use the same constants.
 fn rgb_at_depth<const SHIFT: i32>(
@@ -420,7 +467,14 @@ fn rgb_at_depth<const SHIFT: i32>(
     let gbr = format.chroma_id() == 3 && profile.matrix == 0;
     let fixed = coeffs.map(|c| (c * 256.0).round() as i32);
     debug_assert!(output.is_empty());
-    #[cfg(all(feature = "prefault", target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(
+        feature = "prefault",
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        )
+    ))]
     let growing = output.capacity() < w * h * 3;
     output
         .try_reserve_exact(w * h * 3)
@@ -430,12 +484,18 @@ fn rgb_at_depth<const SHIFT: i32>(
     let bytes = format.bytes_per_sample();
     let full = profile.full_range;
     #[cfg(target_arch = "x86_64")]
-    let avx2 = vectorized();
+    let simd = vectorized();
     #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-    let neon = !mono
+    let simd = !mono
         && (SHIFT == 0 || div_y != 2 || !full)
         && std::arch::is_aarch64_feature_detected!("neon");
-    for row in 0..h {
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    )))]
+    let simd = false;
+    let paired = simd && !full && div_y == 2 && w >= 16;
+    for row in (0..h).step_by(if paired { 2 } else { 1 }) {
         let y = planes.row(0, row);
         if y.len() != w * bytes {
             return Err(PixelError::Layout);
@@ -452,13 +512,29 @@ fn rgb_at_depth<const SHIFT: i32>(
             gbr_row::<SHIFT>(scalar_buffer(output, w), y, u, v, full);
             continue;
         }
-        #[cfg(target_arch = "x86_64")]
-        if avx2 {
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        ))]
+        if simd {
             // Wait for a valid first row before touching the RGB allocation.
             #[cfg(all(feature = "prefault", target_os = "linux"))]
             if growing && row == 0 && w >= 32 {
                 super::prepare_pages(&mut output.spare_capacity_mut()[..w * h * 3]);
             }
+            if paired && row + 1 < h {
+                let next = planes.row(0, row + 1);
+                if next.len() != y.len() {
+                    return Err(PixelError::Layout);
+                }
+                // SAFETY: AVX2 or NEON detected above. Both luma rows
+                // and both shared chroma lengths have been validated.
+                unsafe { limited_pair::<SHIFT>(output, [y, next], u, v, coeffs) };
+                continue;
+            }
+        }
+        #[cfg(target_arch = "x86_64")]
+        if simd {
             // SAFETY: runtime detection above, all kernels check row bounds.
             unsafe {
                 if mono {
@@ -474,7 +550,7 @@ fn rgb_at_depth<const SHIFT: i32>(
             continue;
         }
         #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-        if neon {
+        if simd {
             // SAFETY: NEON detected above. Each kernel checks the lengths
             // before accessing complete blocks and handles tails in scalar.
             unsafe {
@@ -630,11 +706,86 @@ mod tests {
     }
 
     #[test]
-    fn avif_rgb8_reuses_capacity_and_clears_partial_frames() {
-        struct Rows(usize, Format, bool);
+    fn limited_420_rgb8_matches_scalar_across_row_pairs_and_tails() {
+        struct Rows([Vec<u8>; 3], usize, usize);
         impl Planes for Rows {
             fn row(&self, plane: usize, row: usize) -> &[u8] {
-                if self.2 && row == 2 && plane == 0 {
+                let w = if plane == 0 {
+                    self.1
+                } else {
+                    self.1.div_ceil(2)
+                };
+                let size = w * self.2;
+                &self.0[plane][1 + row * size..1 + (row + 1) * size]
+            }
+        }
+        fn compare<const SHIFT: i32>(format: Format) {
+            let bytes = format.bytes_per_sample();
+            let make = |plane: usize, count: usize| {
+                let mut out = vec![0x89];
+                for i in 0..count {
+                    let n = match plane {
+                        0 => (i * 71 + i / 135 + i / 249) % 256,
+                        1 => i % 256,
+                        _ => i / 256 % 256,
+                    };
+                    if SHIFT == 0 {
+                        out.push(n as u8);
+                    } else {
+                        let low = (i * 5 + i / 7) % (1 << SHIFT);
+                        let word = ((n << SHIFT) | low) as u16;
+                        out.extend_from_slice(&word.to_ne_bytes());
+                    }
+                }
+                out
+            };
+            let h = 3;
+            let mut output = Vec::new();
+            for w in (1usize..=65).chain([131072]) {
+                let count = w.div_ceil(2) * 2;
+                let rows = Rows([make(0, h * w), make(1, count), make(2, count)], w, bytes);
+                for matrix in [1, 2, 4, 5, 6, 7, 9, 12] {
+                    let profile = Nclx {
+                        matrix,
+                        full_range: false,
+                        primaries: 12,
+                        transfer: 13,
+                    };
+                    let coeff = avif_coefficients(profile).unwrap();
+                    let view = crate::PlaneView::new(&rows, w as u32, h as u32, profile, format);
+                    view.write_avif_rgb8(&mut output).unwrap();
+                    assert_eq!(output.len(), 3 * w * h);
+                    let mut expected = vec![0; 3 * w];
+                    for (y, actual) in output.chunks_exact(w * 3).enumerate() {
+                        float_row::<SHIFT, true>(
+                            &mut expected,
+                            rows.row(0, y),
+                            rows.row(1, y / 2),
+                            rows.row(2, y / 2),
+                            coeff,
+                            false,
+                        );
+                        if let Some(i) = expected.iter().zip(actual).position(|(a, b)| a != b) {
+                            panic!(
+                                "{format:?} matrix {matrix} width {w} row {y} byte {i}: {} vs {}",
+                                expected[i], actual[i]
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        compare::<0>(Format::I420);
+        compare::<2>(Format::I420p10);
+        compare::<4>(Format::I420p12);
+    }
+
+    #[test]
+    fn avif_rgb8_reuses_capacity_and_clears_partial_frames() {
+        struct Rows(usize, Format, Option<usize>);
+        impl Planes for Rows {
+            fn row(&self, plane: usize, row: usize) -> &[u8] {
+                if self.2 == Some(row) && plane == 0 {
                     return &[];
                 }
                 let div = if plane == 0 {
@@ -659,12 +810,15 @@ mod tests {
             (Format::I422p10, 33),
             (Format::I400, 1),
         ] {
-            for broken in [false, true] {
+            for (broken, full_range) in [(None, true), (Some(1), false), (Some(2), false)] {
                 let rows = Rows(width, format, broken);
-                let view =
-                    crate::PlaneView::new(&rows, width as u32, 3, crate::ENCODE_COLOR, format);
+                let profile = Nclx {
+                    full_range,
+                    ..crate::ENCODE_COLOR
+                };
+                let view = crate::PlaneView::new(&rows, width as u32, 3, profile, format);
                 let written = view.write_avif_rgb8(&mut buf);
-                if broken {
+                if broken.is_some() {
                     assert!(matches!(written, Err(PixelError::Layout)));
                     assert!(buf.is_empty());
                 } else {
@@ -677,7 +831,7 @@ mod tests {
                 assert_eq!(buf.as_ptr(), addr);
             }
         }
-        let rows = Rows(47, Format::I444, false);
+        let rows = Rows(47, Format::I444, None);
         let mut profile = crate::ENCODE_COLOR;
         profile.matrix = 12;
         profile.primaries = 12;

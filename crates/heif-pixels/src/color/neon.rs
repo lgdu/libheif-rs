@@ -101,6 +101,88 @@ pub(super) unsafe fn row(dst: &mut Vec<u8>, y: &[u8], u: &[u8], v: &[u8], coeff:
     );
 }
 
+// Limited I420. Each chroma sample contributes to four luma samples.
+// Compute the four independent products once and add green in two steps.
+#[target_feature(enable = "neon")]
+pub(super) unsafe fn limited_blocks<const SHIFT: i32>(
+    dst: &mut [std::mem::MaybeUninit<u8>],
+    rows: [&[u8]; 2],
+    u: &[u8],
+    v: &[u8],
+    [r, gu, gv, b]: [f32; 4],
+) {
+    let bytes = if SHIFT == 0 { 1 } else { 2 };
+    let width = rows[0].len() / bytes;
+    let n = width / 16 * 16;
+    assert!(rows[1].len() >= n * bytes && dst.len() >= 6 * width);
+    assert!(u.len() >= n / 2 * bytes && v.len() >= n / 2 * bytes);
+    let out = dst.as_mut_ptr().cast::<u8>();
+    // SAFETY: NEON is enabled. Each iteration reads eight Cb/Cr and
+    // sixteen luma per row using byte loads. It writes 48 bytes per row
+    // into the checked destination without touching the final tail.
+    unsafe {
+        let load = |p: *const u8| {
+            if SHIFT == 0 {
+                vmovl_u8(vld1_u8(p))
+            } else {
+                vreinterpretq_u16_u8(vld1q_u8(p))
+            }
+        };
+        let offsets = |cb, cr| {
+            let chroma = |c| {
+                let d = vsubl_u16(c, vdup_n_u16(128 << SHIFT));
+                vmulq_n_f32(vcvtq_f32_s32(vreinterpretq_s32_u32(d)), 1.1429)
+            };
+            let (cb, cr) = (chroma(cb), chroma(cr));
+            [
+                vmulq_n_f32(cr, r),
+                vmulq_n_f32(cb, gu),
+                vmulq_n_f32(cr, gv),
+                vmulq_n_f32(cb, b),
+            ]
+        };
+        let convert = |l, [dr, cbu, crv, db]: [float32x4_t; 4]| {
+            let y = vcvtq_f32_u32(vmovl_u16(l));
+            let y = vmulq_n_f32(vsubq_f32(y, vdupq_n_f32((16 << SHIFT) as f32)), 1.1689);
+            let quant = |c| vqmovn_u32(vcvtq_u32_f32(vaddq_f32(c, vdupq_n_f32(0.5))));
+            [
+                quant(vaddq_f32(y, dr)),
+                quant(vaddq_f32(vaddq_f32(y, cbu), crv)),
+                quant(vaddq_f32(y, db)),
+            ]
+        };
+        for x in (0..n).step_by(16) {
+            let cb = load(u.as_ptr().add(x / 2 * bytes));
+            let cr = load(v.as_ptr().add(x / 2 * bytes));
+            let lo = offsets(vget_low_u16(cb), vget_low_u16(cr));
+            let hi = offsets(vget_high_u16(cb), vget_high_u16(cr));
+            for (j, row) in rows.iter().enumerate() {
+                let p = row.as_ptr().add(x * bytes);
+                let (a, b) = (load(p), load(p.add(8 * bytes)));
+                let side = |l| {
+                    let first = convert(vget_low_u16(l), lo);
+                    let last = convert(vget_high_u16(l), hi);
+                    let channel = |c: usize| {
+                        let pair = vcombine_u16(first[c], last[c]);
+                        vqmovn_u16(vshlq_u16(pair, vdupq_n_s16(-(SHIFT as i16))))
+                    };
+                    [channel(0), channel(1), channel(2)]
+                };
+                let even = side(vuzp1q_u16(a, b));
+                let odd = side(vuzp2q_u16(a, b));
+                let pack = |c: usize| {
+                    let halves = vzip_u8(even[c], odd[c]);
+                    vcombine_u8(halves.0, halves.1)
+                };
+                vst3q_u8(
+                    out.add((j * width + x) * 3),
+                    uint8x16x3_t(pack(0), pack(1), pack(2)),
+                );
+            }
+        }
+    }
+}
+
 // Limited 4:2:0, and both ranges of 4:2:2 and 4:4:4. Preserve the scalar
 // operation order, in particular the two separate green additions.
 #[target_feature(enable = "neon")]

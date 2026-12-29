@@ -510,27 +510,8 @@ impl Canvas<'_> {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub(super) fn complete_pages(bytes: &mut [u8]) -> Option<&mut [u8]> {
-    #[cfg(target_arch = "x86_64")]
-    let page: usize = 4096;
-    #[cfg(target_arch = "aarch64")]
-    let page = {
-        use std::sync::OnceLock;
-        static PAGE: OnceLock<usize> = OnceLock::new();
-        *PAGE.get_or_init(|| {
-            unsafe extern "C" {
-                fn getpagesize() -> std::ffi::c_int;
-            }
-            // SAFETY: getpagesize has no arguments or preconditions.
-            usize::try_from(unsafe { getpagesize() }).unwrap_or(0)
-        })
-    };
-    if !page.is_power_of_two() {
-        return None;
-    }
-    let start = bytes.as_ptr().align_offset(page);
-    let aligned = bytes.get_mut(start..)?;
-    let len = aligned.len() / page * page;
-    (len > 0).then(|| &mut aligned[..len])
+    let range = heif_pixels::complete_page_range(bytes.as_ptr(), bytes.len())?;
+    Some(&mut bytes[range])
 }
 
 // A large RGB image is written in its entirety, often by multiple

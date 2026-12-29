@@ -293,6 +293,104 @@ pub(super) unsafe fn store_rgb<const WORD: usize>(
     }
 }
 
+// 16 limited-range I420 pixels in each of two rows. One lane of chroma
+// contributes to four pixels. Keep the two green additions in source order.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn limited_blocks<const SHIFT: i32>(
+    dst: &mut [std::mem::MaybeUninit<u8>],
+    rows: [&[u8]; 2],
+    u: &[u8],
+    v: &[u8],
+    [r, gu, gv, b]: [f32; 4],
+) {
+    let bytes = if SHIFT == 0 { 1 } else { 2 };
+    let width = rows[0].len() / bytes;
+    let n = width / 16 * 16;
+    assert!(rows[1].len() >= n * bytes && dst.len() >= 6 * width);
+    assert!(u.len() >= n / 2 * bytes && v.len() >= n / 2 * bytes);
+    let out = dst.as_mut_ptr().cast::<u8>();
+    // SAFETY: called only on AVX2. Every group consumes 16 luma samples
+    // per row and 8 Cb/Cr samples. The six unaligned stores initialize
+    // exactly 48 bytes in each row, leaving any final tail for scalar code.
+    unsafe {
+        let scale = (1 << SHIFT) as f32;
+        let offsets = |p: *const u8| {
+            let samples = if SHIFT == 0 {
+                _mm256_cvtepu8_epi32(_mm_loadl_epi64(p.cast()))
+            } else {
+                _mm256_cvtepu16_epi32(_mm_loadu_si128(p.cast()))
+            };
+            let centered = _mm256_sub_ps(_mm256_cvtepi32_ps(samples), _mm256_set1_ps(128. * scale));
+            _mm256_mul_ps(centered, _mm256_set1_ps(1.1429))
+        };
+        let order = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+            0, 4, 1, 5, 2, 6, 3, 7, 8, 12, 9, 13, 10, 14, 11, 15,
+        ));
+        for x in (0..n).step_by(16) {
+            let cb = offsets(u.as_ptr().add(x / 2 * bytes));
+            let cr = offsets(v.as_ptr().add(x / 2 * bytes));
+            let red = _mm256_mul_ps(cr, _mm256_set1_ps(r));
+            let green_u = _mm256_mul_ps(cb, _mm256_set1_ps(gu));
+            let green_v = _mm256_mul_ps(cr, _mm256_set1_ps(gv));
+            let blue = _mm256_mul_ps(cb, _mm256_set1_ps(b));
+            let mut packed = [[_mm256_setzero_si256(); 3]; 2];
+            for (row, result) in rows.iter().zip(&mut packed) {
+                let p = row.as_ptr().add(x * bytes);
+                let (even, odd) = if SHIFT == 0 {
+                    let pairs = _mm256_cvtepu16_epi32(_mm_loadu_si128(p.cast()));
+                    (
+                        _mm256_and_si256(pairs, _mm256_set1_epi32(255)),
+                        _mm256_srli_epi32::<8>(pairs),
+                    )
+                } else {
+                    let pairs = _mm256_loadu_si256(p.cast());
+                    (
+                        _mm256_and_si256(pairs, _mm256_set1_epi32(65535)),
+                        _mm256_srli_epi32::<16>(pairs),
+                    )
+                };
+                let mut sides = [[_mm256_setzero_si256(); 3]; 2];
+                for (y, side) in [even, odd].into_iter().zip(&mut sides) {
+                    let l = _mm256_sub_ps(_mm256_cvtepi32_ps(y), _mm256_set1_ps(16. * scale));
+                    let l = _mm256_mul_ps(l, _mm256_set1_ps(1.1689));
+                    let round = |c| {
+                        let value = _mm256_cvttps_epi32(_mm256_add_ps(c, _mm256_set1_ps(0.5)));
+                        _mm256_srai_epi32::<SHIFT>(value)
+                    };
+                    *side = [
+                        round(_mm256_add_ps(l, red)),
+                        round(_mm256_add_ps(_mm256_add_ps(l, green_u), green_v)),
+                        round(_mm256_add_ps(l, blue)),
+                    ];
+                }
+                for c in 0..3 {
+                    result[c] = _mm256_packs_epi32(sides[0][c], sides[1][c]);
+                }
+            }
+            // One 128-bit lane per row, in pixel order after undoing
+            // both the 64-bit lane interleave and the even/odd split.
+            let rgb = |c: usize| {
+                let bytes = _mm256_packus_epi16(packed[0][c], packed[1][c]);
+                _mm256_shuffle_epi8(_mm256_permute4x64_epi64::<0xd8>(bytes), order)
+            };
+            let (r, g, b) = (rgb(0), rgb(1), rgb(2));
+            let chunks = [
+                interleave::<1, 0>(r, g, b),
+                interleave::<1, 1>(r, g, b),
+                interleave::<1, 2>(r, g, b),
+            ];
+            for (i, block) in chunks.into_iter().enumerate() {
+                let p = out.add(x * 3 + 16 * i);
+                _mm_storeu_si128(p.cast(), _mm256_castsi256_si128(block));
+                _mm_storeu_si128(
+                    p.add(3 * width).cast(),
+                    _mm256_extracti128_si256::<1>(block),
+                );
+            }
+        }
+    }
+}
+
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
     dst: &mut Vec<u8>,
