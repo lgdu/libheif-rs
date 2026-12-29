@@ -61,6 +61,7 @@ if ! command -v pkg-config >/dev/null; then
     tar xf pkgconf-2.3.0.tar.xz
     (cd pkgconf-2.3.0 && ./configure --prefix="$UPSTREAM/pkgconf" --disable-shared --enable-static \
         && make -j"$CARGO_BUILD_JOBS" && make install)
+    ln -s pkgconf "$UPSTREAM/pkgconf/bin/pkg-config"
     export PATH="$UPSTREAM/pkgconf/bin:$PATH"
 fi
 export PKG_CONFIG_PATH="$lib/pkgconfig" LD_LIBRARY_PATH="$lib" LIBRARY_PATH="$lib"

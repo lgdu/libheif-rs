@@ -2,6 +2,7 @@
 import unittest
 
 from p20_hdr import CLOCK, CONTEXTS, GRID, check_meter, summarize, values
+from p20_hdr_report import LINKS, TRIALS, check_build, controls, panel_keys, verify_row
 
 
 def trial(own=100, ns=200, peak=100, contexts=2):
@@ -55,3 +56,45 @@ class HdrClocks(unittest.TestCase):
         self.assertEqual(GRID, {"A1", "A2", "A3", "P", "S", "T"})
         self.assertEqual(CONTEXTS["A1"], 25)
         self.assertEqual(CONTEXTS["A2"], 28)
+
+    def test_q90_grid_variants_use_disjoint_decoding_budgets(self):
+        expected = controls()
+        self.assertEqual(len(expected), 20)
+        for n in (2, 4):
+            main, extra = panel_keys(n, False), panel_keys(n, True)
+            self.assertEqual((len(main), len(extra)), (34, 6))
+            self.assertFalse(main & extra)
+            for case in ("S", "P", "T"):
+                self.assertEqual({(d, e) for c, d, e in main | extra if c == case},
+                                 {(1, n), (n, 1), (1, 1), (n, n)})
+                self.assertNotEqual(expected[case, "single"]["file_sha256"],
+                                    expected[case, "parallel"]["file_sha256"])
+
+    def test_legacy_pixel_hashes_and_all_trials_are_required(self):
+        c = controls()["L1", "public"]
+        row = dict(c, cpus=1, trials={"reference": [trial(200)] * TRIALS,
+                                     "rust": [trial(100, peak=70)] * TRIALS})
+        self.assertTrue(verify_row(row, c)["both_ok"])
+        for k in ("file_sha256", "full_sha256", "layers_sha256", "width", "gain_depth"):
+            with self.assertRaises(ValueError):
+                verify_row(dict(row, **{k: "other"}), c)
+        row["trials"]["rust"].pop()
+        with self.assertRaises(ValueError):
+            verify_row(row, c)
+
+    def test_measurement_workers_share_dav1d_and_isolate_the_meter(self):
+        def digest(n):
+            return f"{n:064x}"
+        links = {k: {name: digest({"dav1d": 1, "aom": 2, "avif_meter": 3}.get(
+            name, i + (10 if name == "worker" else 20))) for name in names}
+                 for i, (k, names) in enumerate(LINKS.items())}
+        panel = dict(arch="aarch64", commit="1"*40, rustc="rustc 1.85.0 (test)",
+                     pool=[0, 1], warmups=2, rounds=12, links=links)
+        check_build(panel, "aarch64", 2)
+        links["full_rust"]["avif_meter"] = digest(3)
+        with self.assertRaises(ValueError):
+            check_build(panel, "aarch64", 2)
+        del links["full_rust"]["avif_meter"]
+        links["layers_rust"]["dav1d"] = digest(7)
+        with self.assertRaises(ValueError):
+            check_build(panel, "aarch64", 2)
