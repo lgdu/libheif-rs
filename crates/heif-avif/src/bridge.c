@@ -124,14 +124,14 @@ static int picture_layout(const Dav1dPicture *picture) {
     }
 }
 
-// Optional backing for one 4:2:0 still. Rust owns and sizes all three
+// Optional backing for one 4:2:0 or 4:4:4 still. Rust owns and sizes all three
 // regions before entering dav1d. Only the codec writes to them until close.
 typedef struct {
     uint8_t *planes[3];
     ptrdiff_t stride[2];
     int width, height, depth, used;
     uint64_t callback_ns;
-    int timed;
+    int timed, chroma;
 } Target;
 
 static int supply(Dav1dPicture *pic, void *cookie) {
@@ -140,7 +140,9 @@ static int supply(Dav1dPicture *pic, void *cookie) {
     const uint64_t start = t->timed ? now() : 0;
 #endif
     int result = DAV1D_ERR(ENOMEM);
-    if (!t->used && pic->p.layout == DAV1D_PIXEL_LAYOUT_I420 &&
+    const int layout_ok = (t->chroma == 420 && pic->p.layout == DAV1D_PIXEL_LAYOUT_I420) ||
+                          (t->chroma == 444 && pic->p.layout == DAV1D_PIXEL_LAYOUT_I444);
+    if (!t->used && layout_ok &&
         pic->p.w == t->width && pic->p.h == t->height && pic->p.bpc == t->depth) {
         for (int c = 0; c < 3; ++c) pic->data[c] = t->planes[c];
         pic->stride[0] = t->stride[0];

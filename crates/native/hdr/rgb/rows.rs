@@ -155,33 +155,7 @@ impl<'a> Rows<'a> {
         }
         body.remaining -= count;
         if body.remaining == 0 {
-            discard(body.rows);
-        }
-    }
-}
-
-// Release physical pages as soon as all output spans using them have
-// completed. The allocation stays intact. This is only a memory hint.
-fn discard(_bytes: &mut [u8]) {
-    #[cfg(all(
-        feature = "prefault",
-        target_os = "linux",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    ))]
-    {
-        use std::ffi::{c_int, c_void};
-        unsafe extern "C" {
-            fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
-        }
-        const MADV_DONTNEED: c_int = 4;
-        if let Some(pages) = crate::grid::complete_pages(_bytes) {
-            // SAFETY: these complete pages are exclusively borrowed
-            // initialized u8 storage, never used for another pixel.
-            // Only the private body is covered. Adjacent rows, live
-            // allocation metadata and all other bands are excluded.
-            unsafe {
-                madvise(pages.as_mut_ptr().cast(), pages.len(), MADV_DONTNEED);
-            }
+            crate::grid::discard_pages(body.rows);
         }
     }
 }

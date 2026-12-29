@@ -610,6 +610,36 @@ fn zeroed_canvas(len: usize, huge: bool) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+// Release physical pages as soon as all output spans using them have
+// completed. The allocation stays intact. This is only a memory hint.
+// Return the end of the last advised page, relative to this slice.
+pub(super) fn discard_pages(_bytes: &mut [u8]) -> usize {
+    #[cfg(all(
+        feature = "prefault",
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    {
+        use std::ffi::{c_int, c_void};
+        unsafe extern "C" {
+            fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
+        }
+        const MADV_DONTNEED: c_int = 4;
+        if let Some(range) = heif_pixels::complete_page_range(_bytes.as_ptr(), _bytes.len()) {
+            let pages = &mut _bytes[range.clone()];
+            // SAFETY: these complete pages are exclusively borrowed
+            // initialized u8 storage, never used for another pixel.
+            // Only the private body is covered. Adjacent rows, live
+            // allocation metadata and all other bands are excluded.
+            unsafe {
+                madvise(pages.as_mut_ptr().cast(), pages.len(), MADV_DONTNEED);
+            }
+            return range.end;
+        }
+    }
+    0
+}
+
 fn canvas_bytes(_target: Target<'_>, len: usize, _huge: bool) -> Result<Vec<u8>> {
     // Avoid faulting in and then clearing the entire HEIC canvas on the
     // caller thread. The tile writers can populate demand-zero pages.
@@ -701,6 +731,65 @@ pub(super) fn render(
     render_grid(&grid, threads, timing, target)
 }
 
+// For a medium-sized single 4:4:4 base the three live planes can be as
+// large as the final RGB16 raster. Render from our owned backing after
+// close, releasing a band of the source on each pass. Access neither
+// decoder-owned pages nor pages containing an adjacent live band.
+#[cfg(heif_av1)]
+fn render_surface(
+    grid: &Grid<'_>,
+    mut picture: native::owned::Surface444,
+    format: Format,
+    hdr: &dyn Compose,
+) -> Result<Output> {
+    let (w, h) = (grid.width as usize, grid.height as usize);
+    let color = heif_pixels::source_color(grid.color, picture.color);
+    let mut bytes = crate::rgba::zeroed_storage(w * h * 6).ok_or(Limit)?;
+    let step = 3 * format.bytes_per_sample();
+    // Keep at most 32 KiB of intermediate RGB for ordinary widths.
+    let rows = (32 * 1024 / (w * step)).clamp(1, 32);
+    let mut words = if step == 6 {
+        crate::rgba::zeroed_storage(w * step * rows).ok_or(Limit)?
+    } else {
+        Vec::new()
+    };
+    #[cfg(feature = "bench")]
+    let _pixels = crate::stages::pixels();
+    for first in (0..h).step_by(rows) {
+        let n = rows.min(h - first);
+        let strip = Strip {
+            picture: &picture,
+            first,
+            width: w,
+            format,
+        };
+        let packed;
+        let rgb = if step == 6 {
+            let view = crate::PlaneView::new(&strip, grid.width, n as u32, color, format);
+            view.write_wide_rgb(crate::WideFormat::RgbLe, &mut words)?;
+            &words[..n * w * step]
+        } else {
+            packed =
+                heif_pixels::render_format(&strip, grid.width, n as u32, color, false, format)?;
+            &packed.bytes[..]
+        };
+        picture.retire(first + n);
+        #[cfg(feature = "bench")]
+        let _compose = crate::stages::compose();
+        for (j, src) in rgb.chunks_exact(w * step).enumerate() {
+            let y = first + j;
+            hdr.row(0, y, src, &mut bytes[y * w * 6..(y + 1) * w * 6], false);
+        }
+    }
+    Ok(Output {
+        width: grid.width,
+        height: grid.height,
+        bytes,
+        color,
+        format,
+    })
+}
+
 fn render_grid(
     grid: &Grid<'_>,
     threads: u32,
@@ -763,6 +852,27 @@ fn render_grid(
             6
         }
     };
+    #[cfg(heif_av1)]
+    let mut timing = timing;
+    #[cfg(heif_av1)]
+    if let Target::Hdr(hdr) = target {
+        // These single-tile bases already use one decoder thread.
+        // Preserve the ordinary parallel codec path on larger images.
+        if cfg!(all(
+            feature = "prefault",
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )) && grid.tiles.len() == 1
+            && grid.orientation.is_empty()
+            && (first.width, first.height) == (grid.width, grid.height)
+            && tile_pixels < 1024 * 1024
+            && matches!(format, Format::I444 | Format::I444p10)
+        {
+            if let Some(picture) = native::owned::hdr_surface(first, timing.as_deref_mut())? {
+                return render_surface(grid, picture, format, hdr);
+            }
+        }
+    }
     let stride = width * bpp;
     let progressive = matches!(target, Target::Hdr(hdr) if hdr.progressive());
     // Bound all jobs by the available tiles and 16 megapixels of live
@@ -771,7 +881,7 @@ fn render_grid(
         .min(grid.tiles.len())
         .min(((16 << 20) / tile_pixels).max(1) as usize);
     #[cfg(heif_av1)]
-    let count = if !matches!(target, Target::Rgb) {
+    let count = {
         let bands = if layout.transpose {
             cols
         } else {
@@ -783,8 +893,6 @@ fn render_grid(
             bands,
             matches!(target, Target::Hdr(_)),
         )
-    } else {
-        count
     };
     // Keep whole-band ownership for oriented output and for compositors
     // that release consumed map rows. The first tile starts on an even
@@ -1035,6 +1143,66 @@ fn render_grid(
 #[cfg(test)]
 mod tests {
     use super::stripe_workers;
+
+    #[cfg(all(heif_av1, feature = "encode"))]
+    #[test]
+    fn owned_hdr_surface_keeps_unaligned_444_planes_and_last_partial_band() {
+        use super::*;
+        use crate::{EncodeMode, PlanarImage, encode_planar};
+
+        struct CopyRgb(usize, u8);
+        impl Compose for CopyRgb {
+            fn size(&self) -> (usize, usize) {
+                (self.0, 259)
+            }
+            fn base_depth(&self) -> u8 {
+                self.1
+            }
+            fn row(&self, x: usize, y: usize, src: &[u8], dst: &mut [u8], flip: bool) {
+                assert!(x == 0 && y < 259 && !flip);
+                if self.1 == 10 {
+                    dst.copy_from_slice(src);
+                } else {
+                    for (word, v) in dst.chunks_exact_mut(2).zip(src) {
+                        word.fill(*v);
+                    }
+                }
+            }
+        }
+        for (width, format) in [(131, Format::I444), (401, Format::I444p10)] {
+            let compositor = CopyRgb(width, format.bit_depth());
+            let image = PlanarImage {
+                width: width as u32,
+                height: 259,
+                source_color: heif_pixels::ENCODE_COLOR,
+                format,
+                bytes: (0..3 * width * 259)
+                    .flat_map(|i| {
+                        let sample = ((i * 5 + i / 41) % (1 << format.bit_depth())) as u16;
+                        sample
+                            .to_le_bytes()
+                            .into_iter()
+                            .take(format.bytes_per_sample())
+                    })
+                    .collect(),
+            };
+            let file = encode_planar(&image, EncodeMode::Lossless).unwrap();
+            let mut grid = heif_core::ImageIndex::parse(&file)
+                .unwrap()
+                .iso_primary_grid()
+                .unwrap();
+            let owned = native::owned::hdr_surface(&grid.tiles[0], None)
+                .unwrap()
+                .unwrap();
+            let output = render_surface(&grid, owned, format, &compositor).unwrap();
+            // An explicit identity orientation uses the ordinary renderer.
+            grid.orientation.push(Orientation::Rotate(0));
+            let reference = render(grid, 1, None, Target::Hdr(&compositor)).unwrap();
+            assert_eq!(output.color, reference.color);
+            assert_eq!(output.bytes.len(), reference.bytes.len());
+            assert!(output.bytes == reference.bytes);
+        }
+    }
 
     #[cfg(heif_av1)]
     #[test]

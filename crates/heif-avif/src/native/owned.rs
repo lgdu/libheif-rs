@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Rust-owned AV1 surfaces for single-threaded tiles and alpha pictures.
+//! Rust-owned AV1 surfaces for single-threaded tiles, alpha and HDR pictures.
 //! For alpha, the first picture's aligned luma fits in color and both chroma
 //! planes fit in the future alpha buffer. Pack visible samples after close,
 //! then overwrite that buffer with alpha.
@@ -9,6 +9,39 @@ use crate::{Format, PlanarImage, PlanarInfo};
 use std::ffi::c_int;
 
 const ALIGN: usize = 64;
+
+// Only use this layout for a single untransformed HDR base. Its RGB16
+// destination would otherwise be live alongside all three source planes.
+// After the callback and close, no native reference remains. The owner
+// can then retire complete rows of all three planes as the output grows.
+pub(crate) struct Surface444 {
+    bytes: Vec<u8>,
+    starts: [usize; 3],
+    pending: [usize; 3],
+    stride: usize,
+    line: usize,
+    pub(crate) color: heif_core::Nclx,
+}
+
+impl heif_pixels::Planes for Surface444 {
+    fn row(&self, plane: usize, row: usize) -> &[u8] {
+        let offset = self.starts[plane] + row * self.stride;
+        &self.bytes[offset..offset + self.line]
+    }
+}
+
+impl Surface444 {
+    pub(crate) fn retire(&mut self, end: usize) {
+        for (ptr, start) in self.pending.iter_mut().zip(self.starts) {
+            // Carry an incomplete page across bands. Some arm64 kernels
+            // use 64 KiB pages, larger than the entire working strip.
+            let end = start + end * self.stride;
+            if end - *ptr >= 16 * 1024 {
+                *ptr += crate::grid::discard_pages(&mut self.bytes[*ptr..end]);
+            }
+        }
+    }
+}
 
 #[repr(C)]
 pub(crate) struct Target {
@@ -20,6 +53,64 @@ pub(crate) struct Target {
     used: c_int,
     callback_ns: u64,
     timed: c_int,
+    chroma: c_int,
+}
+
+pub(crate) fn hdr_surface(
+    item: &PrimaryItem<'_>,
+    timing: Option<&mut Timing>,
+) -> Result<Option<Surface444>, DecodeError> {
+    crate::with_packet(
+        item,
+        crate::DecoderBackend::Dav1d,
+        |packet, item, config| {
+            if !matches!(config.format, Format::I444 | Format::I444p10) {
+                return Ok(None);
+            }
+            let (w, h) = (item.width as usize, item.height as usize);
+            // Bound all padded products on 32-bit targets too.
+            if !(128..=4096).contains(&w) || !(128..=4096).contains(&h) {
+                return Ok(None);
+            }
+            let step = config.format.bytes_per_sample();
+            let stride = w.next_multiple_of(128) * step;
+            let region = stride * h.next_multiple_of(128) + ALIGN;
+            let mut bytes = zeroed_storage(3 * region + ALIGN).ok_or(DecodeError::Limit)?;
+            let ptr = bytes.as_mut_ptr();
+            let start = ptr.align_offset(ALIGN);
+            let starts = [start, start + region, start + 2 * region];
+            let mut target = Target {
+                planes: starts.map(|s| ptr.wrapping_add(s)),
+                stride: [stride as isize; 2],
+                width: item.width as c_int,
+                height: item.height as c_int,
+                depth: config.format.bit_depth().into(),
+                used: 0,
+                callback_ns: 0,
+                timed: timing.is_some().into(),
+                chroma: 444,
+            };
+            // Each plane is a separate padded 128x128 multiple with its
+            // own SIMD guard. Only copy the validated colour signal out of
+            // the live callback. All storage stays exclusive until close.
+            let result = decode(packet, item, config, 1, timing, Some(&mut target), |pic| {
+                pic.color
+            });
+            if target.used < 0 {
+                // Additional pictures need independent surfaces. The
+                // ordinary path retries only after all storage is dropped.
+                return Ok(None);
+            }
+            Ok(Some(Surface444 {
+                bytes,
+                starts,
+                pending: starts,
+                stride,
+                line: w * step,
+                color: result?,
+            }))
+        },
+    )
 }
 
 // Keep a single surface per grid worker for its entire batch. Repeatedly
@@ -67,6 +158,7 @@ pub(crate) fn tile<T>(
                     used: 0,
                     callback_ns: 0,
                     timed: timing.is_some().into(),
+                    chroma: 420,
                 };
                 let result = decode(
                     packet,
@@ -168,6 +260,7 @@ pub(crate) fn color(
                 used: 0,
                 callback_ns: 0,
                 timed: timing.is_some().into(),
+                chroma: 420,
             };
             let result = decode(
                 packet,
