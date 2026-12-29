@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Validate the installed Linux providers, including after relocation."""
+"""Validate installed shared and static C providers, including after relocation."""
 import argparse
 import csv
 import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+APPLE = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
 
 
 def output(*command, env=None):
@@ -24,22 +27,41 @@ def check_symbols(library, static):
     if len(expected) != 466:
         raise ValueError("Unexpected ABI baseline")
     command = ["nm", "-g", "--defined-only", library]
-    if not static:
+    if APPLE:
+        command = ["nm", "-gU", library]
+    elif not static and not WINDOWS:
         command.insert(1, "-D")
     result = subprocess.run(command, check=True, text=True, capture_output=True)
     found = {}
-    for kind, name in re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+(heif_\w+)$", result.stdout, re.M):
-        if static and name.startswith("heif_rs_"):
+    for kind, name in re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+_?(heif_\w+)$", result.stdout, re.M):
+        if (static or WINDOWS) and name.startswith("heif_rs_"):
             continue  # private Rust-to-codec bridge objects in the archive
         if name in found:
             raise ValueError(f"Duplicate definition of {name} in {library}")
         found[name] = "FUNC" if kind == "T" else "OBJECT" if kind in "DBR" else kind
     if expected != found:
         raise ValueError(f"{library}: ABI difference {set(expected.items()) ^ set(found.items())}")
+    if WINDOWS and not static:
+        # nm can include non-exported definitions on PE. Inspect the actual
+        # DLL export directory as well as the definition type in each object.
+        pe = output("objdump", "-p", library)
+        public = set(re.findall(r"^\s*\[\s*\d+\].*?\b(heif_\w+)$", pe, re.M))
+        if public != set(expected):
+            raise ValueError(f"{library}: DLL exports differ: {public ^ set(expected)}")
     print(f"{library.name}: {len(found)} stable C symbols")
 
 
 def linked(binary, static, lib, decoder, env):
+    if APPLE or WINDOWS:
+        if APPLE:
+            depend = output("otool", "-L", binary)
+            shared = "libheif.dylib" in depend or "heif.framework/" in depend
+        else:
+            depend = output("objdump", "-p", binary)
+            shared = bool(re.search(r"DLL Name:\s*(?:lib)?heif\.dll\b", depend, re.I))
+        if static == shared:
+            raise ValueError(f"Unexpected shared dependency for {binary}: {shared}")
+        return
     entries = dict(re.findall(r"^\s*(\S+) => (.+?) \(0x[0-9a-f]+\)", output("ldd", binary, env=env), re.M))
     providers = [path for key, path in entries.items() if key.startswith("libheif.so")]
     if static and providers or not static and (len(providers) != 1 or not lib.samefile(providers[0])):
@@ -53,7 +75,11 @@ def check(args, work):
     decoder = args.prefix / "libde265-rs/lib/libde265.so.0"
     env = os.environ.copy()
     env["PKG_CONFIG_PATH"] = os.pathsep.join([str(lib / "pkgconfig"), env.get("PKG_CONFIG_PATH", "")])
-    env["LD_LIBRARY_PATH"] = os.pathsep.join([str(lib), env.get("LD_LIBRARY_PATH", "")]).rstrip(":")
+    search = "PATH" if WINDOWS else "DYLD_LIBRARY_PATH" if APPLE else "LD_LIBRARY_PATH"
+    directory = args.prefix.resolve() / "bin" if WINDOWS else lib
+    env[search] = os.pathsep.join([str(directory), env.get(search, "")]).rstrip(os.pathsep)
+    shared = directory / ("heif.dll" if WINDOWS else "libheif.dylib" if APPLE else "libheif.so.1")
+    suffix = ".exe" if WINDOWS else ""
     inputs = [("libde265", args.source / "examples/example.heic"),
               ("dav1d", args.source / "tests/data/clap_cropped_irot_imir.avif")]
     clients = []
@@ -61,7 +87,7 @@ def check(args, work):
                "find_package(libheif 1.23.7 EXACT CONFIG REQUIRED NO_DEFAULT_PATH PATHS \"${SDK}\")"]
     for static in (False, True):
         kind = "static" if static else "shared"
-        file = lib / ("libheif.a" if static else "libheif.so.1")
+        file = lib / "libheif.a" if static else shared
         if args.mode not in (kind, "both"):
             if file.exists():
                 raise ValueError(f"Unexpected {file}")
@@ -71,7 +97,7 @@ def check(args, work):
         flags = shlex.split(output("pkg-config", "--cflags", "--libs", module, env=env))
         if static and "-DLIBHEIF_STATIC_BUILD" not in flags:
             raise ValueError("Missing static build definition")
-        c_client = work / f"c-{kind}"
+        c_client = work / f"c-{kind}{suffix}"
         subprocess.run(["cc", "-std=c11", HERE / "p171_select.c", *flags, "-o", c_client], check=True)
         clients.append((c_client, static))
         name = f"cpp-{kind}"
@@ -83,14 +109,14 @@ def check(args, work):
             project.append(f"target_compile_definitions({name} PRIVATE EXPECT_STATIC)")
         if args.sharp is not None:
             project.append(f"target_compile_definitions({name} PRIVATE EXPECT_SHARP={int(args.sharp)})")
-        clients.append((work / "build" / name, static))
+        clients.append((work / "build" / (name + suffix), static))
     (work / "CMakeLists.txt").write_text("\n".join(project) + "\n")
-    subprocess.run(["cmake", "-S", work, "-B", work / "build", f"-DSDK={lib}/cmake/libheif",
-                    f"-DCLIENT={HERE}/p201_linkage.cc"], check=True)
+    subprocess.run(["cmake", "-S", work, "-B", work / "build", f"-DSDK={lib.as_posix()}/cmake/libheif",
+                    f"-DCLIENT={HERE.as_posix()}/p201_linkage.cc"], check=True)
     subprocess.run(["cmake", "--build", work / "build"], check=True)
     results = {}
     for binary, static in clients:
-        linked(binary, static, lib / "libheif.so.1", decoder, env)
+        linked(binary, static, shared, decoder, env)
         results[binary.name] = [output(binary, codec, path, env=env) for codec, path in inputs]
     if len(set(map(tuple, results.values()))) != 1:
         raise ValueError(results)

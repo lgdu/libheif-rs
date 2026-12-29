@@ -1,0 +1,16 @@
+# libheif-rs native development package
+
+The package supplies libheif 1.23.7 headers and the Rust C ABI. See `BUILD` for the exact source revision, platform, compiler and codec versions. Install the matching libde265, x265, dav1d and libaom packages through Homebrew on Apple Silicon or MSYS2 UCRT64 on Windows. The Linux release SDK uses its own bundled HEVC decoder.
+
+Set `CMAKE_PREFIX_PATH` to the extracted directory. With CMake 3.21 or newer use `find_package(libheif 1.23.7 CONFIG REQUIRED)` and link one target per application.
+
+| Target | macOS arm64 | Windows x86-64 GNU |
+| --- | --- | --- |
+| `libheif::heif` | `lib/libheif.dylib` | `bin/heif.dll` via `lib/libheif.dll.a` |
+| `libheif::heif_static` | `lib/libheif.a` | `lib/libheif.a` |
+
+The static target supplies `LIBHEIF_STATIC_BUILD` and links native dependencies. Codecs can still be shared libraries. Keep the DLL beside the executable or add the SDK's `bin` directory to `PATH`. The macOS package also includes an ad hoc signed `Frameworks/heif.framework`. Configure your application's run path for its dylib or framework and sign it for distribution.
+
+For pkg-config, add the package's `lib/pkgconfig` directory to `PKG_CONFIG_PATH`. Select `libheif` or `libheif-static` explicitly. The Windows import library is used only by shared clients. The Windows build targets the MinGW GNU ABI.
+
+Check files with `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` in MSYS2. For redistribution, review the LGPL relinking and source requirements, the bundled Rust notices and the licenses of the codecs you distribute.

@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-// Linux. Build this file as two modules and as one C client. The counters
-// belong to the application so they survive dlclose without pinning the DSO.
+// Build this file as two modules and as one C client. Counters belong to
+// the application so they survive unloading without pinning the modules.
 #define _GNU_SOURCE
 #include <assert.h>
+#ifdef _WIN32
+#include <windows.h>
+#define EXPORTED __declspec(dllexport)
+#else
 #include <dlfcn.h>
+#define EXPORTED
+#endif
 #include <libheif/heif.h>
 #include <libheif/heif_plugin.h>
 #include <pthread.h>
@@ -17,18 +23,33 @@
 struct events {
   atomic_int starts, stops, active, sessions;
 };
-extern struct events events[2];
 static const char* const ids[] = {"p193-a", "p193-b"};
 
 #ifdef MODULE
+#ifdef _WIN32
+static struct events* logs;
+#else
+extern struct events events[2];
 static struct events* const logs = &events[MODULE];
+#endif
 static void start(void) {
+#ifdef _WIN32
+  // Resolve the client's counters on each load, with no import library
+  // or extra dependency holding the DLL open.
+  struct events* all = (struct events*)(void*)GetProcAddress(GetModuleHandleW(NULL), "events");
+  assert(all);
+  logs = all + MODULE;
+#endif
   assert(!atomic_exchange(&logs->active, 1));
   ++logs->starts;
   // Exercise callback re-entry. The registering module is not visible yet.
   assert(!heif_get_encoder_descriptors(heif_compression_AV1, ids[MODULE], NULL, 0));
   // Enlarge the first-load race window, without relying on sleep for ordering.
+#ifdef _WIN32
+  Sleep(1);
+#else
   nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+#endif
 }
 static void stop(void) {
   assert(!logs->sessions);
@@ -66,12 +87,28 @@ static heif_encoder_plugin encoder = {
   .new_encoder = create, .free_encoder = release,
   .set_parameter_quality = set, .get_parameter_integer = get
 };
-heif_plugin_info plugin_info = {1, heif_plugin_type_encoder, &encoder, NULL};
+EXPORTED heif_plugin_info plugin_info = {1, heif_plugin_type_encoder, &encoder, NULL};
 
 #else
-struct events events[2];
+EXPORTED struct events events[2];
 enum { workers = 8, rounds = 16 };
-static pthread_barrier_t gate;
+// macOS has pthread condition variables but no pthread_barrier_t. Keep
+// arrivals in separate generations even when the next wave starts early.
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
+static int waiting, generation;
+static void barrier(void) {
+  assert(!pthread_mutex_lock(&mutex));
+  const int current = generation;
+  if (++waiting == workers + 1) {
+    waiting = 0;
+    ++generation;
+    assert(!pthread_cond_broadcast(&cond));
+  } else {
+    while (generation == current) assert(!pthread_cond_wait(&cond, &mutex));
+  }
+  assert(!pthread_mutex_unlock(&mutex));
+}
 struct request {
   const char* path;
   int scan;
@@ -94,7 +131,7 @@ static void check(heif_encoder* enc, int quality) {
 }
 static void* run(void* arg) {
   struct request* r = arg;
-  pthread_barrier_wait(&gate);
+  barrier();
   if (r->scan) {
     const heif_plugin_info* list[2] = {NULL, NULL};
     int n = 0;
@@ -104,22 +141,29 @@ static void* run(void* arg) {
   } else {
     assert(!heif_load_plugin(r->path, &r->info).code && r->info);
   }
-  pthread_barrier_wait(&gate);
-  pthread_barrier_wait(&gate);
+  barrier();
+  barrier();
   assert(!heif_unload_plugin(r->info).code);
   return NULL;
 }
 int main(int argc, char** argv) {
   assert(argc == 10);
+#ifdef _WIN32
+  HMODULE owner = GetModuleHandleW(L"heif.dll");
+  char actual[MAX_PATH], expected[MAX_PATH];
+  assert(owner && GetModuleFileNameA(owner, actual, MAX_PATH) < MAX_PATH);
+  assert(_fullpath(expected, argv[1], MAX_PATH) && !_stricmp(actual, expected));
+  assert(SetEnvironmentVariableA("LIBHEIF_PLUGIN_PATH", argv[9]));
+#else
   Dl_info owner;
   struct stat a, b;
   assert(dladdr((void*)heif_init, &owner));
   assert(!stat(owner.dli_fname, &a) && !stat(argv[1], &b));
   assert(a.st_dev == b.st_dev && a.st_ino == b.st_ino);
+  assert(!setenv("LIBHEIF_PLUGIN_PATH", argv[9], 1));
+#endif
   int discovery = atoi(argv[2]);
   char** dirs = argv + 3;
-  assert(!setenv("LIBHEIF_PLUGIN_PATH", argv[9], 1));
-  assert(!pthread_barrier_init(&gate, NULL, workers + 1));
   for (int j = 1; j <= rounds; ++j) {
     assert(!heif_init(NULL).code && !heif_init(NULL).code);
     heif_deinit();
@@ -133,8 +177,8 @@ int main(int argc, char** argv) {
       req[k] = (struct request){dirs[k < 4 ? k : 4 + k % 2], k < 4, NULL};
       assert(!pthread_create(&threads[k], NULL, run, &req[k]));
     }
-    pthread_barrier_wait(&gate);
-    pthread_barrier_wait(&gate);
+    barrier();
+    barrier();
     heif_encoder* old[2];
     for (int i = 0; i < 2; ++i) {
       for (int k = i; k < workers; k += 2) assert(req[k].info == req[i].info);
@@ -142,7 +186,7 @@ int main(int argc, char** argv) {
       if (discovery) assert(!heif_unload_plugin(req[i].info).code);
       old[i] = open_session(ctx, i);
     }
-    pthread_barrier_wait(&gate);
+    barrier();
     for (int i = 0; i < 2; ++i) check(old[i], j);
     for (int k = 0; k < workers; ++k) assert(!pthread_join(threads[k], NULL));
     for (int k = 0; k < 2; ++k) {
@@ -164,12 +208,17 @@ int main(int argc, char** argv) {
       check(fresh, 90);
       heif_encoder_release(fresh);
       assert(events[i].stops == j && !events[i].active);
+#ifdef _WIN32
+      assert(!GetModuleHandleW(i ? L"p193-b.dll" : L"p193-a.dll"));
+#else
       assert(!dlopen(dirs[4+i], RTLD_NOW | RTLD_NOLOAD));
+#endif
     }
     heif_context_free(ctx);
     heif_deinit();
   }
-  assert(!pthread_barrier_destroy(&gate));
+  assert(!pthread_cond_destroy(&cond));
+  assert(!pthread_mutex_destroy(&mutex));
   printf("%d,%d,%d,%d,%d,%d\n", discovery, rounds, workers, events[0].starts + events[1].starts,
          events[0].stops + events[1].stops, rounds * 4);
 }

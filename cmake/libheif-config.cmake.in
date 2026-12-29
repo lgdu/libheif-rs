@@ -6,6 +6,9 @@ if(@BUILD_SHARED_LIBS@ AND NOT TARGET libheif::heif)
   set_target_properties(libheif::heif PROPERTIES
     IMPORTED_LOCATION "${_heif_lib}/@shared_name@"
     INTERFACE_INCLUDE_DIRECTORIES "${_heif_inc}")
+  if(NOT "@shared_import@" STREQUAL "")
+    set_property(TARGET libheif::heif PROPERTY IMPORTED_IMPLIB "${_heif_lib}/@shared_import@")
+  endif()
 endif()
 if(@BUILD_STATIC_LIBS@ AND NOT TARGET libheif::heif_static)
   add_library(libheif::heif_static STATIC IMPORTED)
