@@ -309,6 +309,18 @@ def legacy_node(args, usage, details):
                 'P19 Node regression changed, including exact per-frame and peak memory')
 
 
+def apply_linear_changes(rows):
+    # A change in when Wasm grows by one page. Per-case peaks are unchanged.
+    indexed = {(r['runtime'], r['case'], r['frame']): r for r in rows}
+    require(len(indexed) == len(rows), 'duplicate frame identity in P19 baseline')
+    with (ROOT / 'docs/p20/web-linear.csv').open(encoding='utf-8', newline='') as stream:
+        for entry in csv.DictReader(stream):
+            key = entry['runtime'], entry['case'], entry['frame']
+            before = indexed.pop(key)
+            require(before['linear_bytes'] == entry['p19_linear_bytes'], f'stale memory change {key}')
+            before['linear_bytes'] = entry['linear_bytes']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, default=ROOT / 'target/webcodecs')
@@ -369,7 +381,10 @@ def main():
                 with (root / file).open(encoding='utf-8', newline='') as stream:
                     return [{k: v for k, v in row.items() if k not in ('first_ms', 'version')}
                             for row in csv.DictReader(stream)]
-            require(stable_rows(args.work) == stable_rows(ROOT/('docs/p19' if args.edited else 'docs/p18')), file+' changed')
+            baseline = stable_rows(ROOT/('docs/p19' if args.edited else 'docs/p18'))
+            if args.edited and file == 'web-intervals.csv':
+                apply_linear_changes(baseline)
+            require(stable_rows(args.work) == baseline, file+' changed')
 
 
 if __name__ == '__main__':

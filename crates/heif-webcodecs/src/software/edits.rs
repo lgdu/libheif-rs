@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! First-pass presentation windows for the pull decoder. The native bridge
+//! Bounded presentation windows for the pull decoder. The native bridge
 //! cannot hide decoder output and retains its stricter one-to-one contract.
 use crate::plan::LIMITS;
 use heif_core::{HeicTrack, ItemError};
@@ -7,6 +7,7 @@ use std::ops::Range;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Window {
+    pub pass: u32,
     pub input: Range<usize>,
     pub display: Range<usize>,
 }
@@ -15,24 +16,51 @@ pub(crate) struct Window {
 /// Start at the decoder configuration boundary, which the caller checks
 /// for an actual IRAP. Never trust an arbitrary sample's stss flag. A
 /// reverse edit replays a bounded prefix per frame instead of caching a GOP.
-pub(crate) fn windows(track: &HeicTrack<'_>) -> Result<Vec<Window>, ItemError> {
-    let bad = ItemError::Invalid("HEVC edit range");
+pub(crate) fn windows(
+    track: &HeicTrack<'_>,
+    max_passes: u32,
+    mut max_frames: usize,
+) -> Result<Vec<Window>, ItemError> {
+    if !(1..=LIMITS.max_sequence_frames).contains(&max_passes) {
+        return Err(ItemError::Limit);
+    }
     let mut result = Vec::new();
     let mut remaining = LIMITS.max_sequence_frames as usize;
+    for pass in 0..max_passes {
+        if track.pass_duration(pass.into()) == 0 {
+            break;
+        }
+        let count = track.pass_frame_count(pass.into());
+        max_frames = max_frames.checked_sub(count).ok_or(ItemError::Limit)?;
+        append_pass(track, pass, count, &mut remaining, &mut result)?;
+    }
+    Ok(result)
+}
+
+fn append_pass(
+    track: &HeicTrack<'_>,
+    pass: u32,
+    count: usize,
+    remaining: &mut usize,
+    result: &mut Vec<Window>,
+) -> Result<(), ItemError> {
+    let bad = ItemError::Invalid("HEVC edit range");
     let mut first = 0;
-    let count = track.pass_frame_count(0);
     while first < count {
-        let frame = track.frame_timing(first).ok_or(bad)?;
+        let frame = track.pass_frame_timing(pass.into(), first).ok_or(bad)?;
         let range = track.description_range(frame.sample_index).ok_or(bad)?;
         let input = range.start..range.end.min(frame.sample_end);
         if !input.contains(&frame.sample_index) {
             return Err(bad);
         }
-        remaining = remaining.checked_sub(input.len()).ok_or(ItemError::Limit)?;
+        *remaining = remaining.checked_sub(input.len()).ok_or(ItemError::Limit)?;
         let mut next = first + 1;
         if !track.frame_is_reverse(first) {
             while next < count && !track.frame_ends_edit(next - 1) {
-                let i = track.frame_timing(next).ok_or(bad)?.sample_index;
+                let i = track
+                    .pass_frame_timing(pass.into(), next)
+                    .ok_or(bad)?
+                    .sample_index;
                 if !input.contains(&i) {
                     break;
                 }
@@ -41,12 +69,13 @@ pub(crate) fn windows(track: &HeicTrack<'_>) -> Result<Vec<Window>, ItemError> {
         }
         result.try_reserve(1).map_err(|_| ItemError::Limit)?;
         result.push(Window {
+            pass,
             input,
             display: first..next,
         });
         first = next;
     }
-    Ok(result)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -106,21 +135,25 @@ mod tests {
         let data = writer.finish(SequenceConfig::Heic(cfg), None).unwrap();
         let track = HeicTrack::parse(&data).unwrap();
         assert_eq!(
-            windows(&track).unwrap(),
+            windows(&track, 3, 4).unwrap(),
             [
                 Window {
+                    pass: 0,
                     input: 0..3,
                     display: 0..1
                 },
                 Window {
+                    pass: 0,
                     input: 0..1,
                     display: 1..2
                 },
                 Window {
+                    pass: 0,
                     input: 0..3,
                     display: 2..3
                 },
                 Window {
+                    pass: 0,
                     input: 0..3,
                     display: 3..4
                 }

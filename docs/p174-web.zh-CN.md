@@ -4,6 +4,8 @@
 
 本轮扩展独立软件解码器。编译后的模块可以跨请求复用，每次读取文件都会建立独立的 Wasm 实例和线性内存。请成对更新 `webcodecs.mjs` 与 `heif_software.wasm`。浏览器原生 WebCodecs 桥 `createHeicReader()` 仍不支持辅助轨。
 
+后续版本增加了[异步 Alpha 和编辑列表](p194-web.zh-CN.md)以及[分段输入、重复播放和原生单色解码失败后的可选回退](p20.zh-CN.md#p203浏览器分段输入和重复播放)。下文的单轮约束描述 P17.4 的测试范围。
+
 ## 在 Worker 中选轨
 
 ```js

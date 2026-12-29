@@ -1,17 +1,27 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // A local-only Worker → ImageData → Canvas consumer. Acknowledge each frame
 // before the worker asks for another one, including reordered pictures.
-async function decode(api, module, input, { movie, options, measureUsage, ids }, onFrame) {
+async function decode(api, module, input, { movie, options, measureUsage, ids, chunks }, onFrame) {
   try {
     if (movie) {
       const play = await api.createHeicAnimationDecoder(module);
-      if (ids) {
+      if (ids && !chunks) {
         const available = play.listTracks(input, options).map(t => t.trackId);
         if (available.join(",") !== ids.join(",")) throw Error("wrong HEVC track directory");
       }
       let buffers = 0;
       const seen = new WeakSet();
-      const frames = await play(input, { ...options, onFrame(frame, i) {
+      async function* pieces() {
+        // Split box headers and media payloads at unrelated boundaries.
+        let offset = 0, part = 0;
+        while (offset < input.length) {
+          const n = chunks[part++ % chunks.length];
+          yield input.subarray(offset, offset + n);
+          offset += n;
+        }
+      }
+      const submit = chunks ? play.decodeFragments : play;
+      const frames = await submit(chunks ? pieces() : input, { ...options, onFrame(frame, i) {
         if (ids && frame.trackId !== (options.trackId || ids[0])) throw Error("wrong HEVC track");
         if (!seen.has(frame.data.buffer)) {
           seen.add(frame.data.buffer);

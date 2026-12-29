@@ -13,10 +13,18 @@ const text = new TextDecoder();
 const limit = 256 * 1024 * 1024;
 const error = (code, message, cause) => new HeicError(code, message, cause);
 
-function demux(module, input, { movie = false, hardwareAcceleration = "prefer-hardware" } = {}) {
+function byteLimit(value, kind) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > limit)
+    throw new RangeError("Invalid HEIC " + kind + " budget");
+}
+
+function demux(module, input, {
+  movie = false, hardwareAcceleration = "prefer-hardware", maxInputBytes = limit,
+} = {}) {
+  byteLimit(maxInputBytes, "input");
   if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
   if (!input.length) throw error("invalid", "Empty HEIC file");
-  if (input.length > limit) throw error("limit", "File exceeds 256 MiB");
+  if (input.length > maxInputBytes) throw error("limit", "File exceeds HEIC input budget");
   const wasm = new WebAssembly.Instance(module).exports;
   const ptr = wasm.heif_input(input.length);
   if (!ptr) throw error("limit", "Could not reserve HEIC input");
@@ -76,6 +84,48 @@ export async function createHeicReader(source) {
       }
       return results;
     },
+    // isConfigSupported says nothing about the bitstream (notably
+    // monochrome HEVC). Verify actual decoded surfaces without publishing
+    // partial frames, or silently switching to a different backend.
+    async probeDecode(input, options = {}) {
+      options.signal?.throwIfAborted();
+      const segments = parse(input, options);
+      const formats = new Set();
+      let frames = 0;
+      try {
+        await decodeSegments(segments, { ...options, onFrame(frame) {
+          formats.add(frame.format);
+          frames++;
+        } });
+        return { status: "decoded", frames, formats: [...formats] };
+      } catch (cause) {
+        options.signal?.throwIfAborted();
+        if (!(cause instanceof HeicError)) throw cause;
+        return { status: cause.code, frames, formats: [...formats] };
+      }
+    },
+    // The caller opts into a separate software module. Only a still has
+    // a single atomic result that can be retried without duplicate output.
+    async decodeStill(input, { softwareFallback, ...options } = {}) {
+      if (softwareFallback !== undefined && typeof softwareFallback !== "function")
+        throw new TypeError("Expected a software still decoder");
+      options.signal?.throwIfAborted();
+      let frame;
+      try {
+        const segments = parse(input, { ...options, movie: false });
+        await decodeSegments(segments, { ...options, onFrame(value) { frame = value; } });
+        return { ...frame, backend: "webcodecs" };
+      } catch (cause) {
+        options.signal?.throwIfAborted();
+        if (!softwareFallback || !(cause instanceof HeicError) ||
+            !["unsupported-container", "unavailable", "unsupported", "config", "decode",
+              "missing", "copy", "surface"].includes(cause.code))
+          throw cause;
+        const result = await softwareFallback(input, options);
+        options.signal?.throwIfAborted();
+        return { ...result, nativeFailure: cause.code };
+      }
+    },
     async decode(input, options) {
       options?.signal?.throwIfAborted();
       return decodeSegments(parse(input, options), options);
@@ -85,7 +135,7 @@ export async function createHeicReader(source) {
 
 const nativeYuv = /^(I4(20|22|44)(P10|P12)?|NV12)$/;
 
-async function copyFrame(frame, segment, duration) {
+async function copyFrame(frame, segment, duration, maxOutputBytes) {
   const { config, crop } = segment;
   const { x, y, width, height } = frame.visibleRect;
   if (width !== config.codedWidth || height !== config.codedHeight) {
@@ -98,7 +148,9 @@ async function copyFrame(frame, segment, duration) {
   };
   if (!frame.format) {
     // An opaque GPU surface may only support drawing to a canvas.
-    if (!globalThis.OffscreenCanvas || rect.width * rect.height > limit / 4) {
+    if (rect.width * rect.height > maxOutputBytes / 4)
+      throw error("limit", "Opaque surface exceeds HEIC output budget");
+    if (!globalThis.OffscreenCanvas) {
       throw error("surface", "Cannot read opaque video surface");
     }
     const ctx = new OffscreenCanvas(rect.width, rect.height).getContext("2d");
@@ -112,7 +164,7 @@ async function copyFrame(frame, segment, duration) {
   const format = planar ? frame.format : "RGBA";
   const options = planar ? { rect } : { rect, format, colorSpace: "srgb" };
   const size = frame.allocationSize(options);
-  if (size <= 0 || size > limit) throw error("limit", "Invalid WebCodecs frame size");
+  if (size <= 0 || size > maxOutputBytes) throw error("limit", "Invalid WebCodecs frame size");
   const data = new Uint8Array(size);
   const planes = await frame.copyTo(data, options);
   return { ...info, format, data, planes };
@@ -120,8 +172,11 @@ async function copyFrame(frame, segment, duration) {
 
 // Consume a demuxed file in display order. A fresh decoder for each description
 // also isolates delayed pictures at a parameter-set or resolution change.
-export async function decodeSegments(segments, { onFrame, signal, timeoutMs = 30000 } = {}) {
+export async function decodeSegments(segments, {
+  onFrame, signal, timeoutMs = 30000, maxOutputBytes = limit,
+} = {}) {
   if (typeof onFrame !== "function") throw new TypeError("Expected onFrame");
+  byteLimit(maxOutputBytes, "output");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
     throw new RangeError("Invalid decode timeout");
   signal?.throwIfAborted();
@@ -165,7 +220,7 @@ export async function decodeSegments(segments, { onFrame, signal, timeoutMs = 30
           if (stopped) return;
           let pixels;
           try {
-            pixels = await copyFrame(frame, segment, expected.duration);
+            pixels = await copyFrame(frame, segment, expected.duration, maxOutputBytes);
           } catch (cause) {
             throw cause instanceof HeicError ? cause : error("copy", "VideoFrame read failed", cause);
           } finally {
@@ -242,30 +297,44 @@ async function softwareModule(source) {
 function softwareFile(module, input, {
   maxMemoryBytes = 1024 ** 3, maxOutputBytes = limit, colorSpace = "source",
   trackId = 0, maxFrames = 100000, maxTotalOutputBytes = Number.MAX_SAFE_INTEGER, reuseOutput = false,
-} = {}) {
-  if (!(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
-  if (!input.length) throw error("invalid", "Empty HEIC file");
+  maxPasses = 1, maxInputBytes = limit,
+} = {}, fragmented = false) {
+  if (!fragmented && !(input instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array");
+  if (!fragmented && !input.length) throw error("invalid", "Empty HEIC file");
   if (!Number.isSafeInteger(maxMemoryBytes) || maxMemoryBytes < 4 * 1024 ** 2 ||
       maxMemoryBytes > 2 * 1024 ** 3) throw new RangeError("Invalid Wasm memory budget");
-  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > limit)
-    throw new RangeError("Invalid frame byte budget");
+  byteLimit(maxOutputBytes, "output");
   if (!["source", "srgb"].includes(colorSpace)) throw new RangeError("Invalid output color space");
   if (!Number.isSafeInteger(trackId) || trackId < 0 || trackId > 0xffffffff)
     throw new RangeError("Invalid HEVC track ID");
   if (!Number.isSafeInteger(maxFrames) || maxFrames < 1 || maxFrames > 100000)
     throw new RangeError("Invalid HEVC frame count budget");
+  if (!Number.isSafeInteger(maxPasses) || maxPasses < 1 || maxPasses > 100000)
+    throw new RangeError("Invalid HEVC pass count budget");
+  byteLimit(maxInputBytes, "input");
   if (!Number.isSafeInteger(maxTotalOutputBytes) || maxTotalOutputBytes < 1)
     throw new RangeError("Invalid HEVC total output budget");
   if (typeof reuseOutput !== "boolean") throw new TypeError("Expected boolean reuseOutput");
   // Leave room for the Rust stack and the static data segment.
   const maximum = Math.floor(maxMemoryBytes / 65536);
-  if (input.length > limit || input.length > (maximum - 32) * 65536)
+  const inputBudget = Math.min(maxInputBytes, (maximum - 32) * 65536);
+  if (!fragmented && input.length > inputBudget)
     throw error("limit", "File exceeds HEIC input budget");
   const memory = new WebAssembly.Memory({ initial: 64, maximum });
   const wasm = new WebAssembly.Instance(module, { env: { memory } }).exports;
-  const ptr = wasm.heif_input(input.length);
-  if (!ptr) throw error("limit", "Could not reserve HEIC input");
-  new Uint8Array(memory.buffer, ptr, input.length).set(input);
+  if ((fragmented && !wasm.heif_append_input) || (maxPasses > 1 && !wasm.heif_begin_movie_passes))
+    throw error("load", "Update the HEIC software module for fragments and repeated playback");
+  let received = 0;
+  function append(bytes) {
+    if (!(bytes instanceof Uint8Array)) throw new TypeError("Expected a Uint8Array fragment");
+    if (!bytes.length) return;
+    if (bytes.length > inputBudget - received) throw error("limit", "File exceeds HEIC input budget");
+    const ptr = (fragmented ? wasm.heif_append_input : wasm.heif_input)(bytes.length);
+    if (!ptr) throw error("limit", "Could not reserve HEIC input");
+    new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
+    received += bytes.length;
+  }
+  if (!fragmented) append(input);
 
   function call(fn, ...args) {
     let status;
@@ -300,9 +369,10 @@ function softwareFile(module, input, {
 
   // The JS copy is outside the Wasm memory budget. Check the Wasm-side
   // visible image size before ever entering the HEVC decoder.
-  const args = [Number(colorSpace === "srgb"), Math.min(maxOutputBytes, maximum * 65536 - input.length)];
+  const args = () => [Number(colorSpace === "srgb"), Math.min(maxOutputBytes, maximum * 65536 - received)];
   return {
-    still() { call(wasm.heif_decode_still, ...args); return frame(); },
+    append,
+    still() { call(wasm.heif_decode_still, ...args()); return frame(); },
     tracks() {
       call(wasm.heif_movie_tracks);
       const view = new DataView(memory.buffer, wasm.heif_result(), wasm.heif_result_size());
@@ -311,7 +381,11 @@ function softwareFile(module, input, {
         height: view.getUint32(16 * i + 8, true), handler: view.getUint32(16 * i + 12, true) ? "vide" : "pict",
       }));
     },
-    begin() { call(wasm.heif_begin_movie, ...args, trackId, maxFrames, BigInt(maxTotalOutputBytes)); },
+    begin() {
+      if (!received) throw error("invalid", "Empty HEIC file");
+      call(wasm.heif_begin_movie_passes ?? wasm.heif_begin_movie, ...args(), trackId, maxFrames,
+        BigInt(maxTotalOutputBytes), maxPasses);
+    },
     next() { return call(wasm.heif_next_frame) === 4 ? null : frame(); },
   };
 }
@@ -321,14 +395,56 @@ export async function createHeicStillDecoder(source) {
   return (input, options) => softwareFile(module, input, options).still();
 }
 
-// Decode one presentation pass. Awaiting each callback puts the consumer in
-// control of pacing and avoids accumulating decoded surfaces in JS.
+async function appendFragments(input, file, signal) {
+  if (!signal || !input[Symbol.asyncIterator]) {
+    for await (const bytes of input) {
+      signal?.throwIfAborted();
+      file.append(bytes);
+    }
+    return;
+  }
+  // A network reader can remain blocked in next(). Request iterator cleanup
+  // without delaying cancellation until the next network packet arrives.
+  const reader = input[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      let cancel;
+      const aborted = new Promise((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener("abort", cancel, { once: true });
+      });
+      let chunk;
+      try {
+        chunk = await Promise.race([reader.next(), aborted]);
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+      signal.throwIfAborted();
+      if (chunk.done) return;
+      file.append(chunk.value);
+    }
+  } catch (cause) {
+    const close = Promise.resolve().then(() => reader.return?.()).catch(() => {});
+    if (!signal.aborted) await close;
+    throw cause;
+  }
+}
+
+// Decode one presentation pass by default. maxPasses only caps declared
+// repetitions. Await callbacks so JS need not accumulate decoded surfaces.
 export async function createHeicAnimationDecoder(source) {
   const module = await softwareModule(source);
-  async function decodeAnimation(input, { onFrame, signal, ...options } = {}) {
+  async function play(input, fragmented, { onFrame, signal, ...options } = {}) {
     if (typeof onFrame !== "function") throw new TypeError("Expected onFrame");
     signal?.throwIfAborted();
-    const file = softwareFile(module, input, options);
+    const file = softwareFile(module, input, options, fragmented);
+    if (fragmented) {
+      // Copy each chunk once into this file's memory. Offsets, edit lists
+      // and joint output budgets are validated only after the final chunk.
+      await appendFragments(input, file, signal);
+      signal?.throwIfAborted();
+    }
     file.begin();
     for (let count = 0; ; count++) {
       signal?.throwIfAborted();
@@ -337,6 +453,8 @@ export async function createHeicAnimationDecoder(source) {
       await onFrame(frame, count);
     }
   }
+  const decodeAnimation = (input, options) => play(input, false, options);
+  decodeAnimation.decodeFragments = (chunks, options) => play(chunks, true, options);
   decodeAnimation.listTracks = (input, options) => softwareFile(module, input, options).tracks();
   return decodeAnimation;
 }

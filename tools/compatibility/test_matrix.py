@@ -84,6 +84,50 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(row.phase, "P20")
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
+    def test_p20_web_monochrome_and_bounded_repetition(self):
+        def read(name):
+            with (ROOT / "docs/p20" / name).open() as f:
+                return list(csv.DictReader(f))
+
+        feature, = [r for r in self.latest["features"] if r.name == "WebCodecs"]
+        self.assertEqual(feature.phase, "P20")
+        self.assertIn("docs/p20/web-passes.csv", feature.evidence.split())
+        cases = read("web-monochrome.csv")
+        self.assertEqual(len(cases), 81)
+        self.assertEqual(len({(r["runtime"], r["source"], r["path"], r["preference"]) for r in cases}), 81)
+        self.assertEqual(Counter((r["claim"], r["actual"]) for r in cases if r["chroma"] == "400"),
+                         {("unsupported", "unsupported"): 48, ("supported", "decode"): 24})
+        self.assertEqual(Counter(r["backend"] for r in cases), {"wasm": 78, "webcodecs": 3})
+        for r in cases:
+            if r["backend"] == "wasm":
+                self.assertEqual((r["format"], r["frames"]), ("RGBA", "0"))
+                self.assertEqual(r["output_sha256"], r["reference_rgba_sha256"])
+            else:
+                self.assertEqual((r["chroma"], r["actual"], r["frames"]), ("420", "decoded", "1"))
+        results = read("web-passes.csv")
+        changes = read("web-linear.csv")
+        self.assertEqual((len(results), len(changes)), (204, 24))
+        by_case = {}
+        for runtime in ("node", "chromium", "firefox"):
+            memory = [r for r in changes if r["runtime"] == runtime]
+            self.assertEqual({(r["case"], int(r["frame"])) for r in memory},
+                             {(c, i) for c in ("switch", "switch-prem-fragmented") for i in (12, 13)}
+                             | {("edits-prem", i) for i in range(17, 21)})
+            self.assertTrue(all(int(r["p19_linear_bytes"]) - int(r["linear_bytes"]) == 65536
+                                for r in memory))
+            rows = {r["case"]: (r["status"], int(r["frames"]), r["timeline_and_rgba_sha256"])
+                    for r in results if r["runtime"] == runtime}
+            self.assertEqual(Counter(v[0] for v in rows.values()), {"decoded": 56, "limit": 12})
+            self.assertEqual(sum(v[1] for v in rows.values()), 2400)
+            for name, outcome in rows.items():
+                if outcome[0] == "limit":
+                    self.assertEqual(outcome[1:], (0, sha256(b"").hexdigest()))
+                elif not name.endswith("-chunks"):
+                    self.assertEqual(outcome, rows[name+"-chunks"])
+            if by_case:
+                self.assertEqual(rows, by_case)
+            by_case = rows
+
     def test_p19_coverage_and_replay(self):
         def read(name):
             with (ROOT / "docs/p19" / name).open() as f:

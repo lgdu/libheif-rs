@@ -71,6 +71,7 @@ impl Movie {
         requested: u32,
         max_frames: usize,
         max_total: u64,
+        max_passes: u32,
     ) -> Result<Self> {
         if !(1..=plan::LIMITS.max_sequence_frames as usize).contains(&max_frames) {
             return Err(Error::Limit);
@@ -85,19 +86,13 @@ impl Movie {
             return Err(Error::Unsupported("ambiguous HEVC animation, set trackId"));
         }
         let (track, coverage) = movie.heic_display_tracks(id)?;
-        if track.pass_frame_count(0) > max_frames
-            || coverage
-                .as_ref()
-                .is_some_and(|t| t.pass_frame_count(0) > max_frames)
-        {
-            return Err(Error::Limit);
-        }
         let mut remaining = plan::MAX_INPUT;
-        let color = Channel::open(file, &track, options, &mut remaining, false)?;
-        let alpha = coverage
-            .as_ref()
-            .map(|t| Channel::open(file, t, options, &mut remaining, true))
-            .transpose()?;
+        let mut open = |t: &HeicTrack<'_>, alpha| {
+            let windows = edits::windows(t, max_passes, max_frames)?;
+            Channel::open(file, t, options, &mut remaining, alpha, windows)
+        };
+        let color = open(&track, false)?;
+        let alpha = coverage.as_ref().map(|t| open(t, true)).transpose()?;
         check_intervals(&color, alpha.as_ref(), max_frames, max_total)?;
         Ok(Self {
             color,
@@ -241,6 +236,7 @@ impl Channel {
         options: Options,
         remaining: &mut usize,
         alpha: bool,
+        windows: Vec<edits::Window>,
     ) -> Result<Self> {
         let span = |bytes: &[u8]| -> Result<Range<usize>> {
             let pos = (bytes.as_ptr() as usize)
@@ -254,7 +250,14 @@ impl Channel {
         };
         let mut runs = VecDeque::new();
         let mut endpoint = 0;
-        for window in edits::windows(track)? {
+        for window in windows {
+            let pass = u64::from(window.pass);
+            // Offset in presentation ticks before rounding to microseconds.
+            // Rounding each pass separately would accumulate clock drift.
+            let offset = track
+                .presentation_duration()
+                .checked_mul(pass)
+                .ok_or(Error::Limit)?;
             let start = window.input.start;
             let size = track.sample_dimensions(start).ok_or(BAD)?;
             let entry = track.sample_entry(start).ok_or(BAD)?;
@@ -291,15 +294,14 @@ impl Channel {
             }
             let scale = track.presentation_timescale();
             for display in window.display {
-                let frame = track.frame_timing(display).ok_or(BAD)?;
+                let frame = track.pass_frame_timing(pass, display).ok_or(BAD)?;
                 let packet = packets
                     .get_mut(frame.sample_index.checked_sub(start).ok_or(BAD)?)
                     .ok_or(BAD)?;
-                let begin = plan::micros(frame.pts, scale)? as i64;
+                let pts = offset.checked_add(frame.pts).ok_or(Error::Limit)?;
+                let begin = plan::micros(pts, scale)? as i64;
                 let end = plan::micros(
-                    frame
-                        .pts
-                        .checked_add(u64::from(frame.duration))
+                    pts.checked_add(u64::from(frame.duration))
                         .ok_or(Error::Limit)?,
                     scale,
                 )? as i64;

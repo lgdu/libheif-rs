@@ -285,6 +285,10 @@ test("real Wasm reader rejects invalid files before probing or decoding",
       assert.throws(() => reader.demux(new Uint8Array()), failure("invalid"));
       assert.throws(() => reader.demux(broken), failure("invalid"));
       await assert.rejects(reader.probe(broken, { movie: true }), failure("invalid"));
+      await assert.rejects(reader.probeDecode(broken), failure("invalid"));
+      await assert.rejects(reader.decodeStill(broken, {
+        softwareFallback: () => assert.fail("invalid input must not be retried"),
+      }), failure("invalid"));
       await assert.rejects(reader.decode(broken, { onFrame: noop }), failure("invalid"));
     }
   });
@@ -306,6 +310,20 @@ if (process.env.HEIC_SOFTWARE_WASM) {
   });
 
   if (process.env.HEIC_SOFTWARE_FIXTURE) {
+    test("explicit software recovery also handles a shifted still crop",
+      { skip: !process.env.HEIC_WASM }, async () => {
+        const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+        const still = await createHeicStillDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
+        const input = await readFile(process.env.HEIC_SOFTWARE_FIXTURE);
+        await assert.rejects(reader.decodeStill(input), failure("unsupported-container"));
+        const frame = await reader.decodeStill(input, { softwareFallback: still });
+        assert.equal(frame.nativeFailure, "unsupported-container");
+        assert.deepEqual(frame.data, still(input).data);
+        await assert.rejects(reader.decodeStill(input, {
+          softwareFallback: still, maxOutputBytes: frame.data.length - 1,
+        }), failure("limit"));
+      });
+
     test("software decoder owns its RGBA after a crop, error and another decode", async () => {
       const decode = await createHeicStillDecoder(await readFile(process.env.HEIC_SOFTWARE_WASM));
       const file = await readFile(process.env.HEIC_SOFTWARE_FIXTURE); // upstream clap_cropped.heic
@@ -411,6 +429,8 @@ if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
     const maxTotalOutputBytes = width * height * 4 * 24;
     for (const options of [{ trackId: -1 }, { trackId: 2 ** 32 }, { trackId: 1.1 },
       { maxFrames: 0 }, { maxFrames: 100001 }, { maxFrames: NaN },
+      { maxPasses: 0 }, { maxPasses: 100001 }, { maxPasses: 1.5 },
+      { maxInputBytes: 0 }, { maxInputBytes: 256 * 1024 ** 2 + 1 },
       { maxTotalOutputBytes: 2 ** 53 }, { maxTotalOutputBytes: 0 }]) {
       await assert.rejects(decode(input, { ...options, onFrame: noop }), RangeError);
     }
@@ -431,5 +451,98 @@ if (process.env.HEIC_SOFTWARE_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
         if (!i) structuredClone(previous, { transfer: [previous] });
       },
     }), 24);
+  });
+
+  test("fragment input consumes independent chunks once and stops on abort", async () => {
+    const decode = await decoder();
+    const file = await readFile(process.env.HEIC_SOFTWARE_ANIMATION);
+    const noFrame = () => assert.fail("no partial output");
+    await assert.rejects(decode.decodeFragments([], { onFrame: noFrame }), failure("invalid"));
+    await assert.rejects(decode.decodeFragments([file, {}], { onFrame: noFrame }), TypeError);
+    await assert.rejects(decode.decodeFragments([file.subarray(0, -1), file.subarray(-1)], {
+      maxInputBytes: file.length - 1, onFrame: noFrame,
+    }), failure("limit"));
+    const controller = new AbortController();
+    const reason = new Error("cancelled while reading");
+    let closed = false;
+    async function* cancelled() {
+      try {
+        yield file.subarray(0, 17);
+        controller.abort(reason);
+        yield file.subarray(17);
+        assert.fail("read after abort");
+      } finally { closed = true; }
+    }
+    await assert.rejects(decode.decodeFragments(cancelled(), {
+      signal: controller.signal, onFrame: noFrame,
+    }), e => e === reason);
+    assert.equal(closed, true);
+    const stalled = new AbortController();
+    let released = false;
+    const pending = decode.decodeFragments({
+      [Symbol.asyncIterator]() { return this; },
+      next: blocked,
+      return() { released = true; return blocked(); },
+    }, { signal: stalled.signal, onFrame: noFrame });
+    await turn();
+    stalled.abort(reason);
+    await assert.rejects(pending, e => e === reason);
+    assert.equal(released, true);
+    async function* pieces() {
+      const data = new Uint8Array(71);
+      yield new Uint8Array();
+      for (let i = 0; i < file.length; i += data.length) {
+        const part = file.subarray(i, i + data.length);
+        data.set(part);
+        yield data.subarray(0, part.length);
+        data.fill(0);
+      }
+    }
+    const actual = [];
+    assert.equal(await decode.decodeFragments(pieces(), { maxInputBytes: file.length,
+      onFrame(f) { actual.push([f.timestamp, f.duration, f.data]); },
+    }), 24);
+    await decode(file, { onFrame(f, i) {
+      assert.deepEqual(actual[i], [f.timestamp, f.duration, f.data]);
+    } });
+  });
+}
+
+if (process.env.HEIC_WASM && process.env.HEIC_NATIVE_FIXTURE) {
+  test("native still limits, timeout and cancellation never retry", async t => {
+    const input = await readFile(process.env.HEIC_NATIVE_FIXTURE);
+    const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+    const softwareFallback = () => assert.fail("unexpected retry");
+    const hooks = { flush: blocked };
+    browser(t, hooks);
+    await assert.rejects(reader.decodeStill(input, {
+      maxInputBytes: input.length - 1, softwareFallback,
+    }), failure("limit"));
+    await assert.rejects(reader.decodeStill(input, { timeoutMs: 5, softwareFallback }), failure("timeout"));
+    const cancel = new AbortController();
+    const pending = reader.decodeStill(input, { signal: cancel.signal, softwareFallback });
+    await turn();
+    cancel.abort(new Error("stop"));
+    await assert.rejects(pending, e => e === cancel.signal.reason);
+    hooks.flush = decoder => decoder.emit(0, {
+      visibleRect: { x: 0, y: 0, width: decoder.config.codedWidth, height: decoder.config.codedHeight },
+    });
+    await assert.rejects(reader.decodeStill(input, { maxOutputBytes: 1, softwareFallback }), failure("limit"));
+    const frame = await reader.decodeStill(input, { softwareFallback });
+    assert.equal(frame.backend, "webcodecs");
+    assert.equal(frame.format, "I420");
+  });
+}
+
+if (process.env.HEIC_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
+  test("the bitstream probe distinguishes configuration support from decoded output", async t => {
+    const file = await readFile(process.env.HEIC_SOFTWARE_ANIMATION);
+    const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+    const options = { movie: true, onFrame: () => assert.fail("probe must not publish frames") };
+    browser(t, { submit() { throw new Error("unsupported picture"); } });
+    assert.equal((await reader.probe(file, options))[0].status, "supported");
+    assert.deepEqual(await reader.probeDecode(file, options), { status: "decode", frames: 0, formats: [] });
+    const reason = new Error("cancelled");
+    await assert.rejects(reader.probeDecode(file, { signal: AbortSignal.abort(reason) }), e => e === reason);
   });
 }

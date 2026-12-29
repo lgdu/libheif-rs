@@ -827,7 +827,13 @@ def p20(tables):
              "docs/p20/edges-native-aarch64.csv docs/p20/edges-sharp-native-aarch64.csv")
     linkage = ("crates/heif-capi/Cargo.toml cmake/ProviderPackage.cmake cmake/libheif-config.cmake.in "
                "cmake/libheif.pc.in benchmarks/c-api/p201_linkage.py benchmarks/c-api/p201_linkage.cc "
-               "tools/release/linux-sdk.sh docs/p13-packaging.zh-CN.md docs/p20/offline.csv")
+               "tools/release/linux-sdk.sh tools/release/native-sdk.sh .github/workflows/p15-native.yml "
+               "docs/p13-packaging.zh-CN.md docs/p20/offline.csv")
+    web = ("crates/heif-webcodecs/webcodecs.mjs crates/heif-webcodecs/webcodecs.test.mjs "
+           "crates/heif-webcodecs/src/software/movie.rs crates/heif-webcodecs/src/software/edits.rs "
+           "benchmarks/sequence/web_monochrome.py benchmarks/sequence/web_passes.py "
+           "benchmarks/sequence/web_intervals.py docs/p20/web-passes.csv "
+           "docs/p20/web-monochrome.csv docs/p20/web-linear.csv")
     profiles = {"preferred_chroma_downsampling_algorithm", "only_use_preferred_chroma_algorithm"}
     for table in ("config", "features", "api", "test-details"):
         for i, row in enumerate(tables[table]):
@@ -869,6 +875,11 @@ def p20(tables):
             elif table == "features" and row.name == "独立图块":
                 gap += " P20 decode_visible_tile_interpolated 按采样方向读取相邻色度，验证跨块插值、方向及透明度。"
                 evidence = "crates/native/grid/access/neighbors.rs crates/native/grid/access/tests/neighbors.rs"
+            elif table == "features" and row.name == "WebCodecs":
+                gap += (" P20 分开验证配置和解码，单色静图 72 次显式回退与原版一致。"
+                        "软件动画按块接收后完整索引，支持有限轮、非完整末轮和无限循环上限。"
+                        "三个环境各 68 组，共 7200 帧。原生单色支持和显示色彩依浏览器而异。")
+                evidence = web
             elif table == "test-details" and row.phase == "P19":
                 phase = row.phase
                 gap += " P20 另用 112 个状态和 7 组尺寸，覆盖 10 位及奇数边界。"

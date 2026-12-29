@@ -450,6 +450,25 @@ pub extern "C" fn heif_input(size: usize) -> *mut u8 {
         s.input.as_mut_ptr()
     })
 }
+
+/// Append a fragment before parsing. Each returned span is filled by JS
+/// immediately. No pointer into the previous allocation survives a growth.
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_append_input(size: usize) -> *mut u8 {
+    STATE.with_borrow_mut(|s| {
+        let start = s.input.len();
+        if size == 0
+            || size > plan::MAX_INPUT.saturating_sub(start)
+            || !s.output.is_empty()
+            || s.movie.is_some()
+            || (s.input.try_reserve(size).is_err() && s.input.try_reserve_exact(size).is_err())
+        {
+            return std::ptr::null_mut();
+        }
+        s.input.resize(start + size, 0);
+        s.input[start..].as_mut_ptr()
+    })
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn heif_decode_still(srgb: bool, max_output: usize) -> u32 {
     STATE.with_borrow_mut(|s| {
@@ -492,6 +511,18 @@ pub extern "C" fn heif_begin_movie(
     max_frames: usize,
     max_total: u64,
 ) -> u32 {
+    heif_begin_movie_passes(srgb, max_output, id, max_frames, max_total, 1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn heif_begin_movie_passes(
+    srgb: bool,
+    max_output: usize,
+    id: u32,
+    max_frames: usize,
+    max_total: u64,
+    max_passes: u32,
+) -> u32 {
     STATE.with_borrow_mut(|s| {
         if !s.output.is_empty() || s.movie.is_some() {
             return 1;
@@ -502,6 +533,7 @@ pub extern "C" fn heif_begin_movie(
             id,
             max_frames,
             max_total,
+            max_passes,
         ) {
             Ok(movie) => {
                 s.movie = Some(movie);
