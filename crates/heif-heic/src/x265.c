@@ -34,6 +34,15 @@ typedef struct {
     uint32_t depth, chroma, lossless, identity, alpha, hdr_transfer;
 } Options;
 
+// A depth of zero asks for the linked library's native bit depth. In the
+// Linux SDK the encoder may be absent on a decode-only installation.
+int heif_rs_x265_available(void) {
+    lock_setup();
+    const x265_api *api = x265_api_get(0);
+    unlock_setup();
+    return api != NULL;
+}
+
 const char *heif_rs_x265_version(void) {
     lock_setup();
     const x265_api *api = x265_api_get(8);

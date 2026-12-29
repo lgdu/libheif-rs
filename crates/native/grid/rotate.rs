@@ -45,7 +45,7 @@ impl Rotated420 {
         reverse: bool,
         up: bool,
     ) -> Result<()> {
-        debug_assert!(w % 16 == 0 && h % 16 == 0);
+        debug_assert!(w % 2 == 0 && h % 2 == 0);
         let area = w * h;
         let len = area + area / 2;
         if self.data.capacity() < len {
@@ -64,6 +64,66 @@ impl Rotated420 {
         }
         Ok(())
     }
+}
+
+/// Work along the output rows, so the SIMD writer visits each line of
+/// the tile once. Each window starts on a complete 4:2:0 chroma pair.
+/// The last window can be shorter than a SIMD block on a cropped edge.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little")
+))]
+pub(super) fn write_rgb_band(
+    src: &impl Planes,
+    (w, h): (usize, usize),
+    layout: super::Transform,
+    color: super::Nclx,
+    out: &mut [u8],
+    stride: usize,
+    left: usize,
+) -> Result<bool> {
+    struct Columns<'a, P> {
+        picture: &'a P,
+        start: usize,
+        width: usize,
+    }
+    impl<P: Planes> Planes for Columns<'_, P> {
+        fn row(&self, plane: usize, row: usize) -> &[u8] {
+            let sub = if plane == 0 { 1 } else { 2 };
+            let x = self.start / sub;
+            &self.picture.row(plane, row)[x..x + self.width / sub]
+        }
+    }
+
+    debug_assert!(layout.transpose && h <= 4096 && w % 2 == 0 && h % 2 == 0);
+    let x = if layout.flip_x {
+        stride / 3 - left - h
+    } else {
+        left
+    };
+    // A maximum of 64 KiB of luma and two 16 KiB chroma planes per worker.
+    let rows = (64 * 1024 / h).clamp(16, 128) & !15;
+    let mut scratch = Rotated420::default();
+    for start in (0..w).step_by(rows) {
+        let width = (w - start).min(rows);
+        let window = Columns {
+            picture: src,
+            start,
+            width,
+        };
+        scratch.load(&window, width, h, layout.flip_x, layout.flip_y)?;
+        let view =
+            crate::PlaneView::new(&scratch, h as u32, width as u32, color, super::Format::I420);
+        let y = if layout.flip_y {
+            w - start - width
+        } else {
+            start
+        };
+        if !view.try_write_rgb8_tile(&mut out[y * stride + x * 3..], stride)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Write one transposed plane directly into a band. Input rows can have
@@ -271,6 +331,55 @@ mod tests {
                     }
                     assert_eq!(out, expected, "{w}×{h} reverse={reverse} up={up}");
                 }
+            }
+        }
+    }
+
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    ))]
+    #[test]
+    fn rotated_rgb_windows_preserve_reversed_edges_and_neighbouring_columns() {
+        use super::super::{Format, Transform};
+        let src = Picture(std::array::from_fn(|p| {
+            (0..53 * 4096)
+                .map(|i| (i * 83 + p * 59 + i / 13) as u8)
+                .collect()
+        }));
+        let color = super::super::Nclx {
+            matrix: 6,
+            full_range: true,
+            ..heif_pixels::ENCODE_COLOR
+        };
+        for (w, h) in [(2, 64), (46, 70), (48, 896), (46, 1602), (48, 4096)] {
+            let rgb =
+                heif_pixels::render_format(&src, 48, h as u32, color, false, Format::I420).unwrap();
+            let stride = (h + 9) * 3;
+            for (flip_x, flip_y) in [(false, false), (false, true), (true, false), (true, true)] {
+                let layout = Transform {
+                    transpose: true,
+                    flip_x,
+                    flip_y,
+                };
+                let mut out = vec![0x79; w * stride];
+                let mut expected = out.clone();
+                let wrote =
+                    write_rgb_band(&src, (w, h), layout, color, &mut out, stride, 4).unwrap();
+                assert_eq!(wrote, heif_pixels::color_kernel() != "scalar");
+                if wrote {
+                    for i in 0..w {
+                        for j in 0..h {
+                            let x = if flip_x { 5 + h - 1 - j } else { 4 + j };
+                            let y = if flip_y { w - 1 - i } else { i };
+                            let start = y * stride + x * 3;
+                            let offset = (j * 48 + i) * 3;
+                            expected[start..start + 3]
+                                .copy_from_slice(&rgb.bytes[offset..offset + 3]);
+                        }
+                    }
+                }
+                assert!(out == expected, "{w}×{h} {flip_x} {flip_y}");
             }
         }
     }

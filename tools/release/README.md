@@ -9,9 +9,14 @@ intact. Use a fresh process and an application-local path. The binary implements
 the stable libheif 1.23.7 C ABI on 64-bit Linux with glibc. See BUILD.txt for
 the SDK version and COMMIT for the libheif-rs source revision.
 
-On Ubuntu 24.04 install the other runtime libraries with
-`sudo apt-get install libx265-199 libdav1d7 libaom3`. Check NEEDED for the exact
-SONAMEs. For the example, install a C compiler, pkg-config and binutils too.
+On Ubuntu 24.04 install `libdav1d7` and `libaom3` for decoding. The shared
+provider loads `libx265-199` only when you request or enumerate HEVC encoders.
+Without a compatible x265 the built-in HEVC encoder is unavailable. Install
+it before starting the process if you need HEVC encoding. The static archive
+links x265 directly. See NEEDED for startup dependencies and BUILD.txt for
+the exact x265 SONAME. The Ubuntu builds use packed relative relocations
+and require a glibc loader with RELR support (2.36 or later).
+For the example, install a C compiler, pkg-config and binutils too.
 Run these commands in the extracted SDK directory.
 
 ```sh

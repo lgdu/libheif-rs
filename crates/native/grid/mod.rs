@@ -326,6 +326,38 @@ impl Canvas<'_> {
                     return Ok(color);
                 }
             }
+            // Write complete destination rows while the transposed tile
+            // owns its band. A busy band still uses the strip path below.
+            #[cfg(any(
+                target_arch = "x86_64",
+                all(target_arch = "aarch64", target_endian = "little")
+            ))]
+            if self.layout.transpose
+                && matches!(self.target, Target::Rgb | Target::RgbGain)
+                && format == Format::I420
+                && color.full_range
+                && (64..=4096).contains(&h)
+                && w % 2 == 0
+                && h % 2 == 0
+            {
+                if let Ok(mut out) = self.bands[band].bytes.try_lock() {
+                    #[cfg(all(not(heif_av1), feature = "bench"))]
+                    let begin = crate::stages::start();
+                    if rotate::write_rgb_band(
+                        picture,
+                        (w, h),
+                        self.layout,
+                        color,
+                        &mut out,
+                        self.stride,
+                        left,
+                    )? {
+                        #[cfg(all(not(heif_av1), feature = "bench"))]
+                        crate::stages::rgb(begin, true);
+                        return Ok(color);
+                    }
+                }
+            }
             // Write an unrotated tile straight from the live planes. If a
             // neighbour owns this band, convert outside the lock in strips
             // instead of waiting for it to finish. HDR needs the in-between
@@ -484,7 +516,7 @@ impl Canvas<'_> {
                                 crate::PlaneView::new(&planes, sh as u32, w as u32, color, format);
                             if view.try_write_rgb8_tile(&mut out[x * 3..], self.stride)? {
                                 #[cfg(all(not(heif_av1), feature = "bench"))]
-                                crate::stages::rgb(begin, true);
+                                crate::stages::rgb(begin, first == 0);
                                 first += sh;
                                 continue;
                             }

@@ -22,6 +22,7 @@ unsafe extern "C" {
     fn aom_codec_iface_name(iface: *const c_void) -> *const c_char;
     fn aom_codec_version() -> i32;
     fn heif_rs_aom_has_iq() -> i32;
+    fn heif_rs_x265_available() -> i32;
 }
 
 static X265_NAME: LazyLock<CString> = LazyLock::new(|| {
@@ -348,13 +349,21 @@ fn providers<'a>(
 ) -> Vec<&'a Descriptor> {
     let mut v: Vec<_> = BUILTINS
         .iter()
+        // Do not load an optional HEVC encoder when only AV1 was requested.
+        .filter(|d| d.matches(format, name))
         .filter(|d| match d.format {
-            HEVC => !cfg!(heif_no_x265),
+            // SAFETY: the bridge serializes access to the x265 API. This
+            // probe takes no pointers and returns no borrowed data.
+            HEVC => !cfg!(heif_no_x265) && unsafe { heif_rs_x265_available() != 0 },
             AV1 => !cfg!(heif_no_aom_encoder),
             _ => true,
         })
-        .chain(modules.iter().filter_map(|m| m.encoder.as_ref()))
-        .filter(|d| d.matches(format, name))
+        .chain(
+            modules
+                .iter()
+                .filter_map(|m| m.encoder.as_ref())
+                .filter(|d| d.matches(format, name)),
+        )
         .collect();
     v.sort_by_key(|d| std::cmp::Reverse(d.priority));
     if cfg!(feature = "bundled-plugins") {

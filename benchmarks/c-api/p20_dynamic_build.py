@@ -35,6 +35,17 @@ def build(root, rust):
     require(len(stable) == 466 and stable == symbols(REFERENCE, "heif_", True), "unexpected API")
     exports = root / "exports.map"
     exports.write_text("{ global:\n" + "".join(f"  {s};\n" for s in sorted(stable)) + "local: *; };\n")
+    # Reproduce SDK-only link choices when reconstructing the timing DSO
+    # from its static archive. A standard CMake build still links x265.
+    shared_flags = []
+    dynamic = subprocess.check_output(["readelf", "-dW", rust], text=True)
+    if "libx265.so." not in dynamic:
+        wrapper = root / "x265-runtime.o"
+        entry = subprocess.check_output(
+            ["bash", BENCH.parent/"tools/release/x265-runtime.sh", wrapper], text=True).strip()
+        shared_flags.extend([wrapper, "-Wl,--wrap=" + entry])
+    if "(RELR)" in dynamic:
+        shared_flags.append("-Wl,-z,pack-relative-relocs")
     for fmt, prefix, lib in (("HEIC", "de265_", "-lde265"), ("AVIF", "dav1d_", "-ldav1d")):
         folder = root / fmt
         for tag in ("original", "rust"):
@@ -64,10 +75,14 @@ def build(root, rust):
         # instrumented DSOs are excluded from full timing and all RSS scores.
         run(CC, "-shared", "-Wl,-soname,libheif.so.1", "-Wl,-z,defs", "-Wl,--gc-sections",
             f"-Wl,--version-script={exports}", "-Wl,--whole-archive", rust.with_name("libheif.a"),
-            "-Wl,--no-whole-archive", *flags, clock, *libs, "-lgcc_s", "-lm", "-lpthread", "-ldl",
+            "-Wl,--no-whole-archive", *flags, clock, *shared_flags, *libs, "-lgcc_s", "-lm", "-lpthread", "-ldl",
             "-o", folder / "rust/libheif.so.1")
         for tag, native in apis.items():
             measured = folder / tag / "libheif.so.1"
+            if tag == "rust":
+                linked = subprocess.check_output(["readelf", "-dW", measured], text=True)
+                require(("libx265.so." in dynamic) == ("libx265.so." in linked),
+                        "HEVC encoder linkage changed")
             require(symbols(measured, "heif_", True) == stable, "diagnostic ABI changed")
             require(not symbols(measured, prefix) and
                     symbols(measured, "__wrap_"+prefix) == {"__wrap_"+s for s in native},

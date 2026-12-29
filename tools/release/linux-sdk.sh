@@ -61,7 +61,17 @@ test "$(realpath "$(pkg-config --variable=libdir libde265)")" = "$decoder/lib"
 # A private target directory keeps native search paths from previous builds out.
 # DT_RUNPATH selects the companion library without changing process-wide paths.
 unset HEIF_RS_DISABLED HEIF_RS_SHARPYUV_DIR HEIF_RS_STATIC_SHARPYUV
+# Defer the versioned x265 library until an HEVC encoder is requested.
+# Link arguments apply to the final ELF shared library, never to libheif.a.
+encoder=$(bash tools/release/x265-runtime.sh "$work/x265-runtime.o")
+link=(-C "link-arg=$work/x265-runtime.o" -C "link-arg=-Wl,--wrap=$encoder")
+# Ubuntu 24.04 supports packed relative relocations. Retain the standard
+# format on older GNU systems whose dynamic loader does not support RELR.
+if [[ $(getconf GNU_LIBC_VERSION) =~ ^glibc\ 2\.([0-9]+)$ ]] && (( BASH_REMATCH[1] >= 36 )); then
+    link+=(-C link-arg=-Wl,-z,pack-relative-relocs)
+fi
 cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
+    "${link[@]}" \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
 # Preserve the sources and license texts of statically linked Rust dependencies.
 # The release build has already fetched everything in this workspace lockfile.
@@ -84,6 +94,11 @@ cp "$work/build/release/libheif.a" "$sdk/lib/"
 cmake -DHEIF_SDK="$sdk" -DHEIF_BUNDLED_DE265=ON -P cmake/ProviderPackage.cmake
 echo "$revision" > "$sdk/COMMIT"
 readelf -dW "$sdk/lib/libheif.so.1" | grep NEEDED > "$sdk/NEEDED"
+if grep -q libx265 "$sdk/NEEDED"; then
+    echo "The HEVC encoder was linked eagerly" >&2
+    exit 1
+fi
+nm -gu "$sdk/lib/libheif.a" 2>/dev/null | grep -w "$encoder" >/dev/null
 if grep -qi libsharpyuv "$sdk/NEEDED"; then
     echo "Unexpected native SharpYUV dependency" >&2
     exit 1
@@ -92,6 +107,7 @@ fi
     echo "libheif-rs $version Linux $arch GNU"
     echo "libheif 1.23.7 headers and C ABI"
     echo "HEIC: libde265-rs v0.1.2 (libde265.so.0, ABI 1.1.3)"
+    echo "HEVC encoding: libx265.so.${encoder#x265_api_get_} (on demand in libheif.so.1)"
     grep -F 'git+https://github.com/lgdu/sharpyuv-rs.git' Cargo.lock
     rustc -Vv
     cc -dumpfullversion
