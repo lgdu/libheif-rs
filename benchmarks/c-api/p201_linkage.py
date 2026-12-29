@@ -89,7 +89,7 @@ def linked(binary, static, lib, decoder, env):
     providers = [path for key, path in entries.items() if key.startswith("libheif.so")]
     if static and providers or not static and (len(providers) != 1 or not lib.samefile(providers[0])):
         raise ValueError(f"Unexpected libheif resolution for {binary}: {providers}")
-    if decoder.exists() and not decoder.samefile(entries["libde265.so.0"]):
+    if decoder.exists() and ("libde265.so.0" not in entries or not decoder.samefile(entries["libde265.so.0"])):
         raise ValueError(f"Wrong libde265 provider for {binary}")
 
 

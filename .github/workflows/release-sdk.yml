@@ -55,6 +55,12 @@ jobs:
           PROFILE_SDK_IMAGES: ${{ inputs.profile_images }}
         run: bash tools/release/check-linux.sh target/dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sdk-linkage-${{ matrix.arch }}
+          path: target/sdk-linkage-${{ matrix.arch }}/*.csv
+          if-no-files-found: error
+          retention-days: 10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: inputs.profile_client || inputs.profile_images
         with:
           name: sdk-client-${{ matrix.arch }}

@@ -5,14 +5,18 @@
 import argparse
 from collections import Counter
 import csv
+from hashlib import sha256
 import os
 from pathlib import Path
+import platform
 import re
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 
 import compare
 import extended
+import p201_linkage
 from author import run
 from compare import LIB, TARGET, require
 
@@ -30,7 +34,48 @@ def check_decoder(args, library, expected):
     print('libde265.so.0:', expected.resolve(), flush=True)
 
 
-def wide(args):
+def static_clients(args, bundled, directory):
+    # Build the same C sources against the relocated SDK's pkg-config
+    # metadata. The client's inode check accepts only its own executable.
+    lib = args.sdk.resolve()/'lib'
+    env = dict(os.environ, PKG_CONFIG_PATH=str(lib/'pkgconfig'))
+    flags = shlex.split(subprocess.check_output(
+        ['pkg-config', '--cflags', '--libs', 'libheif-static'], text=True, env=env))
+    require('-DLIBHEIF_STATIC_BUILD' in flags and
+            any(Path(f).is_file() and Path(f).samefile(lib/'libheif.a') for f in flags if f.endswith('.a')),
+            'expected the installed static archive')
+    static = argparse.Namespace(**vars(args))
+    static.work = directory
+    for name in ('client', 'sequence'):
+        exe = directory/name
+        subprocess.run(['cc', '-O2', '-std=c11', '-Wno-deprecated-declarations',
+                        Path(__file__).with_name(name+'.c'), *flags, '-lcrypto', '-o', exe], check=True)
+        search = os.pathsep.join(filter(None, [str(directory), os.getenv('LD_LIBRARY_PATH')]))
+        p201_linkage.linked(exe, True, args.rust, bundled,
+                            dict(os.environ, LD_LIBRARY_PATH=search, LD_BIND_NOW='1'))
+    require(run(directory/'sequence', directory/'sequence', 'de265-version', '-', '-').strip() == b'1.1.3',
+            'wrong static decoder ABI')
+    compare.run(static, directory/'client', 'static')
+    require((directory/'static.csv').read_bytes() == (args.work/'rust.csv').read_bytes(),
+            'static and shared public decode reports differ')
+
+
+def static_report(args):
+    files = [args.rust, args.rust.with_name('libheif.a'), args.sdk/'libde265-rs/lib/libde265.so.0']
+    files += [args.work/(r+'.csv') for r in ('rust', 'c-heic-wide', 'c-sequences-public')]
+    commit = (args.sdk/'COMMIT').read_text().strip()
+    require(re.fullmatch('[a-f0-9]{40}', commit), 'missing SDK commit')
+    synthetic = sha256((args.work/'c-static-sequences.csv').read_bytes()).hexdigest() if args.synthetic else ''
+    with (args.work/'sdk-linkage.csv').open('w', newline='') as stream:
+        writer = csv.writer(stream, lineterminator='\n')
+        writer.writerow(['arch', 'commit', 'shared_sha256', 'static_sha256', 'decoder_sha256',
+                         'public_sha256', 'wide_sha256', 'frames_sha256', 'static_sequences_sha256'])
+        values = [sha256(f.read_bytes()).hexdigest() for f in files]
+        writer.writerow([platform.machine(), commit, *values, synthetic])
+    print('Shared/static match: public decodes, high-depth planes and animation transcripts', flush=True)
+
+
+def wide(args, *, static=None):
     with (args.work/'c-read.csv').open() as stream:
         bits = {(r['source'], r['path']): r['original_luma'] for r in csv.DictReader(stream)
                 if r['set'] == 'HEIC' and r['original_luma'] in ('10', '12')}
@@ -41,8 +86,10 @@ def wide(args):
         if kind != 'HEIC' or not depth:
             continue
         for fmt, storage in [('native', 16), ('rgba-le', 64), ('rgba-be', 64)]:
-            record = extended.same(args.work/'client', [args.original, args.rust],
-                                   path, 'borrow', fmt).decode().strip()
+            data = extended.same(args.work/'client', [args.original, args.rust], path, 'borrow', fmt)
+            if static:
+                require(run(static, static, path, 'borrow', fmt) == data, (path, fmt, 'static'))
+            record = data.decode().strip()
             require(',ok,' in record and f':{storage}/{depth}:' in record, (path, fmt, record))
             rows.append([source, name, depth, fmt, record])
     require(len(rows) == 87, 'incomplete high depth checks')
@@ -60,6 +107,7 @@ def main():
     parser.add_argument('--de265', type=Path, default=TARGET/'c-api/de265', help='original libde265 prefix')
     parser.add_argument('--work', type=Path, default=TARGET/'rs-decoder-compare')
     parser.add_argument('--synthetic', action='store_true', help='also run synthetic sequences with FFmpeg')
+    parser.add_argument('--static', action='store_true', help='also link and check the installed libheif.a')
     parser.set_defaults(check=True, heic=TARGET/'heic-public/data', avif=TARGET/'avif-iso/official')
     args = parser.parse_args()
     args.work = args.work.resolve()
@@ -87,10 +135,17 @@ def main():
         compare.run(args, args.original, 'original')
         compare.run(args, args.rust, 'rust')
         compare.compare(args)
-        extended.public(args)
-        wide(args)
+        static = temp/'static'
+        if args.static:
+            static.mkdir()
+            static_clients(args, bundled, static)
+        player = static/'sequence' if args.static else None
+        extended.public(args, static=player)
+        wide(args, static=static/'client' if args.static else None)
         if args.synthetic:
-            extended.sequences(args, temp, {'original': args.original, 'rust': args.rust})
+            extended.sequences(args, temp, {'original': args.original, 'rust': args.rust}, static=player)
+        if args.static:
+            static_report(args)
 
 
 if __name__ == '__main__':

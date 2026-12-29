@@ -41,7 +41,11 @@ grep -F "Unexpected HEIC decoder: $original/lib/libde265.so.0." "$work/shadow.lo
 cp target/heic-public/data/heic-rs/tests/fixtures/checker-1024.heic "$work/"
 bash benchmarks/c-api/p161_native.sh "$tree" "$sdk/include" "$library" "$work"
 bash benchmarks/c-api/p171_native.sh "$tree" "$sdk/include" "$library" "$work"
-python3 benchmarks/c-api/rs_decoder_compare.py --sdk "$sdk" --de265 "$original" --work "$work/public" --synthetic
+python3 benchmarks/c-api/rs_decoder_compare.py --sdk "$sdk" --de265 "$original" --work "$work/public" \
+    --synthetic --static
+links="$PWD/target/sdk-linkage-$(uname -m)"
+mkdir -p "$links"
+cp "$work/public"/{sdk-linkage,rust,c-read,c-heic-wide,c-sequences-public,c-sequences,c-static-sequences}.csv "$links/"
 if [[ ${PROFILE_SDK_CLIENT:-false} == true || ${PROFILE_SDK_IMAGES:-false} == true ]]; then
     export C_API_WORK="$work/client" P20_SDK="$sdk" DE265_PREFIX="$original"
     bash benchmarks/c-api/native.sh rgb8

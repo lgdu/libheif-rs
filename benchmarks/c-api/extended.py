@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Exercise additional libheif 1.23 clients against both providers."""
 import argparse
+import csv
 import os
 import struct
 import subprocess
@@ -109,18 +110,29 @@ def ffmpeg(path):
     return [sha256(b[i:i+size]).hexdigest() for i in range(0, len(b), size)]
 
 
-def sequences(args, tmp, writers):
+def sequences(args, tmp, writers, *, static=None):
     client = args.work / 'sequence'
+    providers = {name: (client, lib) for name, lib in writers.items()}
+    if static:
+        # dladdr must resolve the API to the executable itself for this client.
+        providers['static'] = (static, static)
+
+    def read_all(path):
+        outputs = [run(exe, lib, 'read', path, '6') for exe, lib in providers.values()]
+        if static:
+            archived = outputs.pop()
+            require(archived == outputs[1], f'static sequence reader mismatch: {path}')
+        return [out.decode().splitlines() for out in outputs]
+
     rows = []
     report = 'sequences'
     for codec, name in CODECS.items():
-        for writer, lib in writers.items():
+        for writer, (exe, lib) in providers.items():
             for gop in ['lowdelay', 'intra']:
                 path = tmp/'sequence'
                 with patch.dict(os.environ, {'HEIF_TEST_INTRA': '1'} if gop == 'intra' else {}):
-                    run(client, lib, 'write', path, str(codec))
-                outputs = [run(client, reader, 'read', path, '6').decode().splitlines()
-                           for reader in writers.values()]
+                    run(exe, lib, 'write', path, str(codec))
+                outputs = read_all(path)
                 a, b = [video(o, 6) for o in outputs]
                 # Only the decoded pixel hashes can differ. Check the entire
                 # transcript, including the raw samples, references, TAI and EOF.
@@ -149,19 +161,35 @@ def sequences(args, tmp, writers):
                 if gop == 'intra':
                     for mode, n in [('ONCE', 3), ('CAP', 4)]:
                         with patch.dict(os.environ, {'HEIF_TEST_'+mode: '1'}):
-                            result = same(client, list(writers.values()), 'read', path, '6').decode().splitlines()
+                            reference, result = read_all(path)
+                        require(reference == result, (reference, result))
                         require(video(result, n) == b[:n], result)
                         packets = 4 if mode == 'CAP' else 6
                         require(result[-1].count(' data=7.') == packets, result)
                         rows.append([name, writer, gop, mode.lower(), n, packets, 'exact', n, '-'])
-    save(args, report, 'codec writer gop case frames raw timing_metadata equal_pixels ffmpeg'.split(), rows)
+    header = 'codec writer gop case frames raw timing_metadata equal_pixels ffmpeg'.split()
+    if static:
+        # Keep the upstream two-writer golden file stable. Check the third
+        # writer against every Rust case, including partial playback.
+        def records(writer):
+            return [row[:1] + row[2:] for row in rows if row[1] == writer]
+        require(records('static') == records('rust'), 'static sequence writer mismatch')
+        with (args.work/'c-static-sequences.csv').open('w', newline='') as stream:
+            out = csv.writer(stream, lineterminator='\n')
+            out.writerow(header)
+            out.writerows(row for row in rows if row[1] == 'static')
+        rows = [row for row in rows if row[1] != 'static']
+    save(args, report, header, rows)
 
 
-def public(args):
+def public(args, *, static=None):
     rows = []
     for codec, (relpath, n) in ANIMATIONS.items():
         path = ROOT/'target'/relpath
         result = same(args.work/'sequence', [args.original, args.rust], 'read', path, str(n))
+        if static:
+            require(run(static, static, 'read', path, str(n)) == result,
+                    f'static animation transcript mismatch: {path}')
         lines = result.decode().splitlines()
         for _, index, duration, digest, *_ in video(lines, n):
             rows.append([codec, path.name, lines[1].split()[4], lines[2].split('=')[1],

@@ -1,8 +1,40 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+import extended
+import p201_linkage
 from release_report import ARCHES, DOCS, read, verify_rgb
+
+
+class StaticClients(unittest.TestCase):
+    def test_static_excludes_shared_provider_and_requires_bundled_decoder(self):
+        with TemporaryDirectory() as folder:
+            sdk = Path(folder)
+            decoder, wrong, shared = [sdk / f for f in ('libde265.so.0', 'other.so.0', 'libheif.so.1')]
+            for file in (decoder, wrong, shared):
+                file.touch()
+            good = f'libde265.so.0 => {decoder} (0x1)\n'
+            with patch.multiple(p201_linkage, APPLE=False, WINDOWS=False):
+                with patch.object(p201_linkage, 'output', return_value=good):
+                    p201_linkage.linked(sdk/'client', True, shared, decoder, {})
+                for listing in ['', good + f'libheif.so.1 => {shared} (0x2)\n', f'libde265.so.0 => {wrong} (0x1)\n']:
+                    with self.subTest(listing=listing), patch.object(p201_linkage, 'output', return_value=listing):
+                        with self.assertRaises(ValueError):
+                            p201_linkage.linked(sdk/'client', True, shared, decoder, {})
+
+    def test_static_must_match_entire_animation_transcript(self):
+        args = SimpleNamespace(work=Path('.'), original=Path('upstream'), rust=Path('shared'))
+        player = Path('static/sequence')
+        with patch.object(extended, 'run', side_effect=[b'frame 0 40 hash', b'frame 0 40 hash',
+                                                        b'frame 0 41 hash']) as run:
+            with self.assertRaisesRegex(ValueError, 'static animation transcript'):
+                extended.public(args, static=player)
+        self.assertEqual(run.call_args.args[:2], (player, player))
 
 
 class NativeReports(unittest.TestCase):
