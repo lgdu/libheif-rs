@@ -12,6 +12,47 @@ pub(crate) fn properties(data: &[u8], id: u32) -> Vec<BoxView<'_>> {
         .unwrap_or_default()
 }
 
+/// Resolve profiles, sensor metadata and annotations from the same immutable
+/// document. A streamed decode may have read just one item into a new packet.
+/// ICC ranges in the handle must still refer to the original document.
+pub(crate) fn attach_decoded(
+    h: &crate::context::Handle,
+    img: &mut crate::image::Image,
+    ignore_transformations: bool,
+) -> Result<(), crate::Error> {
+    let index = ImageIndex::parse(h.bytes()).ok();
+    let props = match &index {
+        Some(i) => i.associated_properties(h.info.id).unwrap_or_default(),
+        // Capture has always accepted incomplete grids. Profiles and
+        // annotations still require a valid strict index.
+        None => properties(h.bytes(), h.info.id),
+    };
+    h.profile_cache.get_or_init(|| {
+        index
+            .as_ref()
+            .map(|i| h.parse_profiles(i, &props))
+            .unwrap_or_default()
+    });
+    img.set_profiles(h)?;
+    if img.camera.is_some()
+        || props.iter().any(|p| {
+            matches!(
+                &p.kind,
+                b"cmin" | b"cmex" | b"uuid" | b"splz" | b"sbpm" | b"snuc"
+            )
+        })
+    {
+        crate::capture::attach(h, img, ignore_transformations, index.as_ref(), &props);
+    }
+    let notes = index.as_ref().filter(|_| {
+        props
+            .iter()
+            .any(|p| matches!(&p.kind, b"taic" | b"itai" | b"prfr" | b"uuid"))
+    });
+    crate::annotations::attach(h, img, notes);
+    Ok(())
+}
+
 #[repr(C)]
 pub(crate) struct UserDescription {
     pub(crate) version: i32,

@@ -6,7 +6,7 @@ use crate::{
     ALLOCATION, Error, Failure, NULL, context::Handle, error, guarded, image::Image,
     options::Profile,
 };
-use heif_core::{ImageIndex, Nclx};
+use heif_core::{BoxView, ImageIndex, Nclx};
 use heif_pixels::ItemPlaneOptions;
 use std::{
     ffi::{c_int, c_void},
@@ -137,12 +137,10 @@ impl<'a> Profiles<&'a [u8]> {
         }
     }
 
-    fn associated(index: &ImageIndex<'a>, id: u32) -> Self {
+    fn associated(properties: &[BoxView<'a>]) -> Self {
         let mut tags = Self::default();
-        if let Ok(properties) = index.associated_properties(id) {
-            for prop in properties {
-                tags.read(&prop.kind, prop.payload);
-            }
+        for prop in properties {
+            tags.read(&prop.kind, prop.payload);
         }
         tags
     }
@@ -160,7 +158,15 @@ impl<'a> Profiles<&'a [u8]> {
 
 impl Handle {
     pub(crate) fn profiles(&self) -> Profiles<&[u8]> {
-        let cached = self.profile_cache.get_or_init(|| self.parse_profiles());
+        let cached = self.profile_cache.get_or_init(|| {
+            let Ok(index) = ImageIndex::parse(self.bytes()) else {
+                return Profiles::default();
+            };
+            let properties = index
+                .associated_properties(self.info.id)
+                .unwrap_or_default();
+            self.parse_profiles(&index, &properties)
+        });
         Profiles {
             display: self.settings().display(self.info.id, cached.display),
             nclx: cached.nclx,
@@ -170,13 +176,14 @@ impl Handle {
         }
     }
 
-    fn parse_profiles(&self) -> Profiles<Range<usize>> {
+    pub(crate) fn parse_profiles<'a>(
+        &self,
+        index: &ImageIndex<'a>,
+        properties: &[BoxView<'a>],
+    ) -> Profiles<Range<usize>> {
         let data = self.bytes();
-        let Ok(index) = ImageIndex::parse(data) else {
-            return Profiles::default();
-        };
         let id = self.info.id;
-        let mut props = Profiles::associated(&index, id);
+        let mut props = Profiles::associated(properties);
         // libheif context.cc inherits only missing color profiles from
         // the first tile. An ICC and an NCLX may coexist on the result.
         if index.item(id).is_some_and(|item| &item.kind == b"grid")
@@ -186,7 +193,8 @@ impl Handle {
                 .references()
                 .find(|r| r.from == id && &r.kind == b"dimg")
             {
-                let fallback = Profiles::associated(&index, tile.to);
+                let fallback =
+                    Profiles::associated(&index.associated_properties(tile.to).unwrap_or_default());
                 props.nclx = props.nclx.or(fallback.nclx);
                 props.icc = props.icc.or(fallback.icc);
             }

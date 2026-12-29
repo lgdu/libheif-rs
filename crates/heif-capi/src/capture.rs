@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Explicit transfer of calibration through a decoded C image.
 use crate::{Error, Failure, context::Handle, image::Image};
-use heif_core::{AnnotationWriter, CameraCalibration, ImageIndex, ItemError};
+use heif_core::{AnnotationWriter, BoxView, CameraCalibration, ImageIndex, ItemError};
 
 type Properties = Vec<([u8; 4], Vec<u8>)>;
 
@@ -15,13 +15,14 @@ pub(crate) fn attach(
     h: &Handle,
     img: &mut Image,
     ignore_transformations: bool,
-) -> Result<(), Error> {
+    index: Option<&ImageIndex<'_>>,
+    props: &[BoxView<'_>],
+) {
     // No borrowed pointers into the source context escape this call.
-    let props = crate::metadata::properties(h.bytes(), h.info.id);
     if h.info.coded && !h.info.unci && !h.info.mask {
-        img.attach_compressed_sensors(&props);
+        img.attach_compressed_sensors(props);
     }
-    let calibration = CameraCalibration::from_properties(&props);
+    let calibration = CameraCalibration::from_properties(props);
     if !calibration.as_ref().is_ok_and(|c| c.is_empty()) {
         img.camera = Some(Camera {
             calibration,
@@ -37,13 +38,12 @@ pub(crate) fn attach(
             .iter()
             .any(|p| matches!(&p.kind, b"clap" | b"irot" | b"imir"))
     {
-        let t = ImageIndex::parse(h.bytes()).and_then(|i| i.raster_transform(h.info.id));
+        let t = index.and_then(|i| i.raster_transform(h.info.id).ok());
         match t {
-            Ok(t) => img.transform_capture(t),
-            Err(_) => img.invalidate_capture(),
+            Some(t) => img.transform_capture(t),
+            None => img.invalidate_capture(),
         }
     }
-    Ok(())
 }
 
 fn checked(img: &Image) -> Result<Option<&CameraCalibration>, Error> {

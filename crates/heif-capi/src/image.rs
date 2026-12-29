@@ -308,9 +308,7 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         };
         img._reservation = Some(reservation.into_image());
         img.warnings.extend(super::warnings::collect(h, &o)?);
-        img.set_profiles(h)?;
-        crate::capture::attach(h, &mut img, o.ignore_transformations)?;
-        crate::annotations::attach(h, &mut img);
+        crate::metadata::attach_decoded(h, &mut img, o.ignore_transformations)?;
         h.bind_decoder();
         // SAFETY: publish one independent, fully initialized image on success.
         unsafe { out.write(Box::into_raw(Box::new(img))) };

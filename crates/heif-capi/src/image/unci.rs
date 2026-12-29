@@ -490,7 +490,7 @@ pub(crate) fn decode_data(
     let mut img = with_settings(raw, space, chroma, options)?;
     img.read_sensors(&props)?;
     if let Some(t) = tile_capture {
-        crate::capture::attach(h, &mut img, true)?;
+        crate::capture::attach(h, &mut img, true, Some(&index), &props);
         img.transform_capture(t);
     }
     Ok(img)

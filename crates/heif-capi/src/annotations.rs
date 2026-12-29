@@ -328,13 +328,11 @@ fn metadata(h: &Handle) -> ItemMetadata {
         .and_then(|i| i.item_metadata(h.info.id))
         .unwrap_or_default()
 }
+fn pending(h: &Handle) -> Option<ItemMetadata> {
+    h.settings().notes().properties.get(&h.info.id).cloned()
+}
 fn read(h: &Handle) -> ItemMetadata {
-    h.settings()
-        .notes()
-        .properties
-        .get(&h.info.id)
-        .cloned()
-        .unwrap_or_else(|| metadata(h))
+    pending(h).unwrap_or_else(|| metadata(h))
 }
 fn change(h: &Handle, f: impl FnOnce(&mut ItemMetadata)) {
     f(h.settings()
@@ -360,8 +358,10 @@ fn projection(v: OmafProjection) -> i32 {
         OmafProjection::Reserved(n) => n.into(),
     }
 }
-pub(crate) fn attach(h: &Handle, img: &mut Image) {
-    let m = read(h);
+pub(crate) fn attach(h: &Handle, img: &mut Image, index: Option<&ImageIndex<'_>>) {
+    let m = pending(h)
+        .or_else(|| index?.item_metadata(h.info.id).ok())
+        .unwrap_or_default();
     img.extra.projection = Some(projection(m.projection));
     img.extra.content = m.content_id.and_then(|s| CString::new(s).ok());
     img.extra.tai = m.timestamp.map(|v| crate::metadata::Timestamp {
