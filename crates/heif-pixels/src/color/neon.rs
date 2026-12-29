@@ -185,6 +185,43 @@ pub(super) unsafe fn limited_blocks<const SHIFT: i32>(
 
 // Limited 4:2:0, and both ranges of 4:2:2 and 4:4:4. Preserve the scalar
 // operation order, in particular the two separate green additions.
+// Full-range BT.601 and the unspecified-matrix fallback have identical
+// red and blue coefficients. With integer luma their rounded offsets fit
+// Q14 for all 8-bit samples, except the positive tie 125 * 1.772 = 221.5.
+// Correct that tie explicitly. Green has two products, and their rounding
+// can depend on luma. Retain the original order and both f32 roundings.
+#[target_feature(enable = "neon")]
+unsafe fn full_601(dst: *mut u8, y: &[u8], u: &[u8], v: &[u8], gu: f32, gv: f32) {
+    let n = y.len() / 8 * 8;
+    debug_assert!(u.len() >= n && v.len() >= n);
+    // SAFETY: float() validated the chroma lengths and reserved 3*n
+    // bytes. The last incomplete vector is still handled by float_row.
+    unsafe {
+        for x in (0..n).step_by(8) {
+            let load = |p: &[u8]| vld1_u8(p.as_ptr().add(x));
+            let center = |p| vreinterpretq_s16_u16(vsubl_u8(load(p), vdup_n_u8(128)));
+            let l = vreinterpretq_s16_u16(vmovl_u8(load(y)));
+            let cb = center(u);
+            let cr = center(v);
+            let dr = vqrdmulhq_n_s16(vaddq_s16(cr, cr), 22970);
+            let db = vqrdmulhq_n_s16(vaddq_s16(cb, cb), 29032);
+            let tie = vreinterpretq_s16_u16(vceqq_s16(cb, vdupq_n_s16(125)));
+            let red = vqmovun_s16(vaddq_s16(l, dr));
+            let blue = vqmovun_s16(vaddq_s16(l, vsubq_s16(db, tie)));
+            let green = |y, u, v| {
+                let expand = |val| vcvtq_f32_s32(vmovl_s16(val));
+                let a = vaddq_f32(expand(y), vmulq_n_f32(expand(u), gu));
+                let g = vaddq_f32(a, vmulq_n_f32(expand(v), gv));
+                vmovn_u32(vcvtq_u32_f32(vaddq_f32(g, vdupq_n_f32(0.5))))
+            };
+            let lo = green(vget_low_s16(l), vget_low_s16(cb), vget_low_s16(cr));
+            let hi = green(vget_high_s16(l), vget_high_s16(cb), vget_high_s16(cr));
+            let rgb = uint8x8x3_t(red, vqmovn_u16(vcombine_u16(lo, hi)), blue);
+            vst3_u8(dst.add(3 * x), rgb);
+        }
+    }
+}
+
 #[target_feature(enable = "neon")]
 pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
     dst: &mut Vec<u8>,
@@ -238,26 +275,30 @@ pub(super) unsafe fn float<const SHIFT: i32, const SUB: bool>(
                 quant(vaddq_f32(l, vmulq_n_f32(cb, b))),
             ]
         };
-        for i in (0..n / div).step_by(8) {
-            let cb = load(u, i);
-            let cr = load(v, i);
-            let store = |x, a, b| {
-                let l = load(y, x);
-                let lo = convert(vget_low_u16(l), vget_low_u16(a), vget_low_u16(b));
-                let hi = convert(vget_high_u16(l), vget_high_u16(a), vget_high_u16(b));
-                let pack = |c: usize| {
-                    // Round to source depth first. A negative NEON shift
-                    // discards the low bits before saturating to RGB8.
-                    let words = vcombine_u16(lo[c], hi[c]);
-                    vqmovn_u16(vshlq_u16(words, vdupq_n_s16(-(SHIFT as i16))))
+        if SHIFT == 0 && !SUB && full && r == 1.402 && b == 1.772 {
+            full_601(out, y, u, v, gu, gv);
+        } else {
+            for i in (0..n / div).step_by(8) {
+                let cb = load(u, i);
+                let cr = load(v, i);
+                let store = |x, a, b| {
+                    let l = load(y, x);
+                    let lo = convert(vget_low_u16(l), vget_low_u16(a), vget_low_u16(b));
+                    let hi = convert(vget_high_u16(l), vget_high_u16(a), vget_high_u16(b));
+                    let pack = |c: usize| {
+                        // Round to source depth first. A negative NEON shift
+                        // discards the low bits before saturating to RGB8.
+                        let words = vcombine_u16(lo[c], hi[c]);
+                        vqmovn_u16(vshlq_u16(words, vdupq_n_s16(-(SHIFT as i16))))
+                    };
+                    vst3_u8(out.add(3 * x), uint8x8x3_t(pack(0), pack(1), pack(2)));
                 };
-                vst3_u8(out.add(3 * x), uint8x8x3_t(pack(0), pack(1), pack(2)));
-            };
-            if SUB {
-                store(2 * i, vzip1q_u16(cb, cb), vzip1q_u16(cr, cr));
-                store(2 * i + 8, vzip2q_u16(cb, cb), vzip2q_u16(cr, cr));
-            } else {
-                store(i, cb, cr);
+                if SUB {
+                    store(2 * i, vzip1q_u16(cb, cb), vzip1q_u16(cr, cr));
+                    store(2 * i + 8, vzip2q_u16(cb, cb), vzip2q_u16(cr, cr));
+                } else {
+                    store(i, cb, cr);
+                }
             }
         }
         dst.set_len(dst.len() + 3 * n);
@@ -340,6 +381,34 @@ mod tests {
                         .unwrap()
                 );
                 assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn full_range_601_all_byte_values_match_float() {
+        // Every Y/Cb/Cr triplet for both coefficient sets in release.
+        let u: Vec<_> = (0..65536).map(|i| i as u8).collect();
+        let v: Vec<_> = (0..65536).map(|i| (i >> 8) as u8).collect();
+        let mut expected = vec![0; 3 * u.len()];
+        for matrix in [2, 6] {
+            let mut profile = crate::ENCODE_COLOR;
+            profile.matrix = matrix;
+            profile.full_range = true;
+            let coeff = coefficients(matrix).unwrap();
+            let step = if cfg!(debug_assertions) { 31 } else { 1 };
+            for y in (0..=255).step_by(step) {
+                let l = vec![y; u.len()];
+                float_row::<0, false>(&mut expected, &l, &u, &v, coeff, true);
+                let actual = rgb(&Row([&l, &u, &v]), u.len(), 1, profile, Format::I444).unwrap();
+                if let Some(i) = expected.iter().zip(&actual).position(|(a, b)| a != b) {
+                    panic!(
+                        "matrix={matrix}, y={y}, u={}, v={}, channel={}",
+                        u[i / 3],
+                        v[i / 3],
+                        i % 3
+                    );
+                }
             }
         }
     }

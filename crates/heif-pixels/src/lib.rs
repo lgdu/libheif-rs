@@ -202,7 +202,15 @@ impl Format {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 fn prepare_pages(bytes: &mut [std::mem::MaybeUninit<u8>]) {
-    if bytes.len() >= 1024 * 1024 {
+    // On ARM this path is used by the RGB8 writer only. A pair of
+    // medium-sized 4:4:4 layers otherwise faults hundreds of pages in
+    // the middle of the vector loops.
+    let minimum = if cfg!(target_arch = "aarch64") {
+        256
+    } else {
+        1024
+    };
+    if bytes.len() >= minimum * 1024 {
         populate_writable_pages(bytes);
     }
 }
