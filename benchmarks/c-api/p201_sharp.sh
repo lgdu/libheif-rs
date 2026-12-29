@@ -45,7 +45,10 @@ tar xzf "$third/source.tar.gz" --strip-components=1 -C "$third/source"
 cmake -S "$third/source" -B "$third/build" -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_SHARED_LIBS=OFF -DAVIF_LIBYUV=OFF -DAVIF_CODEC_AOM=OFF -DAVIF_CODEC_DAV1D=SYSTEM \
   -DAVIF_BUILD_APPS=OFF -DAVIF_BUILD_TESTS=OFF
-cmake --build "$third/build" --target avif --parallel "${JOBS:-4}"
+# With shared libraries off this revision names the public archive target
+# avif_static. Building only avif leaves just libavif_internal.a.
+cmake --build "$third/build" --target avif_static --parallel "${JOBS:-4}"
+test -s "$third/build/libavif.a"
 python3 benchmarks/c-api/p202_grid.py --prefix "$reference" --rust "$lib" --avif "$third" \
   --output "$stage/p202-grid.csv"
 cmp "$stage/p202-grid.csv" docs/p20/p202-grid.csv
