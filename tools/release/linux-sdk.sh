@@ -60,36 +60,35 @@ pkg-config --exact-version=1.1.3 libde265
 test "$(realpath "$(pkg-config --variable=libdir libde265)")" = "$decoder/lib"
 # A private target directory keeps native search paths from previous builds out.
 # DT_RUNPATH selects the companion library without changing process-wide paths.
+unset HEIF_RS_DISABLED HEIF_RS_SHARPYUV_DIR HEIF_RS_STATIC_SHARPYUV
 cargo rustc --release --locked -p heif-capi --target-dir "$work/build" -- \
     -C 'link-arg=-Wl,--enable-new-dtags,-rpath,$ORIGIN/../libde265-rs/lib'
 # Preserve the sources and license texts of statically linked Rust dependencies.
 # The release build has already fetched everything in this workspace lockfile.
 cargo vendor --locked --offline --versioned-dirs "$sdk/rust-dependencies" >/dev/null
 test -s "$sdk/rust-dependencies/alloc-no-stdlib-2.0.4/LICENSE"
+for notice in LICENSE NOTICE PATENTS; do
+    test -s "$sdk/rust-dependencies/sharpyuv-rs-0.1.0/$notice"
+done
 cp "$work/build/release/libheif.so" "$sdk/lib/libheif.so.1"
 ln -s libheif.so.1 "$sdk/lib/libheif.so"
 cp LICENSE COPYING "$sdk/"
 cp "$upstream/COPYING" "$sdk/COPYING.libheif"
 cp benchmarks/c-api/p171_select.c "$sdk/select-decoder.c"
 cp tools/release/README.md tools/release/verify-sdk.sh "$sdk/"
-cat > "$sdk/lib/pkgconfig/libheif.pc" <<'PC'
-prefix=${pcfiledir}/../..
-libdir=${prefix}/lib
-includedir=${prefix}/include
-
-Name: libheif
-Description: libheif-rs C ABI with bundled libde265-rs
-URL: https://github.com/lgdu/libheif-rs
-Version: 1.23.7
-Libs: -L${libdir} -lheif
-Cflags: -I${includedir}
-PC
+cp "$work/build/release/libheif.a" "$sdk/lib/"
+cmake -DHEIF_SDK="$sdk" -DHEIF_BUNDLED_DE265=ON -P cmake/ProviderPackage.cmake
 echo "$revision" > "$sdk/COMMIT"
 readelf -dW "$sdk/lib/libheif.so.1" | grep NEEDED > "$sdk/NEEDED"
+if grep -qi libsharpyuv "$sdk/NEEDED"; then
+    echo "Unexpected native SharpYUV dependency" >&2
+    exit 1
+fi
 {
     echo "libheif-rs $version Linux $arch GNU"
     echo "libheif 1.23.7 headers and C ABI"
     echo "HEIC: libde265-rs v0.1.2 (libde265.so.0, ABI 1.1.3)"
+    grep -F 'git+https://github.com/lgdu/sharpyuv-rs.git' Cargo.lock
     rustc -Vv
     cc -dumpfullversion
     sha256sum Cargo.lock

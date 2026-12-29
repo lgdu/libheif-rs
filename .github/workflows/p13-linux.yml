@@ -19,7 +19,7 @@ jobs:
           - { runner: ubuntu-24.04, arch: x86_64 }
           - { runner: ubuntu-24.04-arm, arch: aarch64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       EXPECT_ARCH: ${{ matrix.arch }}
       RUSTUP_TOOLCHAIN: stable
@@ -112,6 +112,9 @@ jobs:
         run: bash benchmarks/c-api/native.sh package
       - name: Check evaluated calls for the 369 reviewed C interfaces
         run: python3 benchmarks/c-api/p134_calls.py
+      - name: Verify both providers, SharpYUV and strict transparent AVIF grids
+        if: inputs.public_samples
+        run: bash benchmarks/c-api/native.sh p20
       - name: Collect only native comparison tables and test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
@@ -122,6 +125,7 @@ jobs:
           path: |
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
+            target/c-api/p20/*.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv

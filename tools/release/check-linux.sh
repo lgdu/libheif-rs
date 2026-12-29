@@ -14,6 +14,7 @@ sdk="$work/moved sdk/$(basename "$archive" .tar.gz)"
 library="$sdk/lib/libheif.so.1"
 test "$(cat "$sdk/COMMIT")" = "${HEIF_REVISION:-$(git rev-parse HEAD)}"
 bash "$sdk/verify-sdk.sh"
+python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --source "$tree" --sharp
 PYTHONPATH=benchmarks/c-api:benchmarks/heic-public python3 - "$sdk" <<'PY'
 import platform
 import re

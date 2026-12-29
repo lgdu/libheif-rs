@@ -6,6 +6,10 @@ cd "$(dirname "$0")"
 export LC_ALL=C
 decoder="$PWD/libde265-rs/lib/libde265.so.0"
 test "$(readlink lib/libheif.so)" = libheif.so.1
+test -s lib/libheif.a
+test -s lib/pkgconfig/libheif-static.pc
+test -s lib/cmake/libheif/libheif-config.cmake
+ar t lib/libheif.a > /dev/null
 test "$(readlink libde265-rs/lib/libde265.so)" = libde265.so.0
 sha256sum --check --quiet SHA256SUMS
 readelf -dW lib/libheif.so.1 | grep -F '(RUNPATH)' | grep -F '[$ORIGIN/../libde265-rs/lib]'

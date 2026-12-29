@@ -40,6 +40,7 @@ case "$1" in
     export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib" LIBRARY_PATH="$PWD/target/c-api/de265/lib"
     cargo build --offline --release --locked -p heif-capi
     cp target/release/libheif.so target/c-api/rust/libheif.so.1
+    cp target/release/libheif.a target/c-api/rust/
     bash benchmarks/c-api/candidate.sh
     cp target/c-api/libheif-rs-*.tar.gz /result/
     cp target/c-api/stage.*/libheif-rs-*/packages.lock /result/

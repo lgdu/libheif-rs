@@ -32,8 +32,8 @@ case "${1:-}" in
       cmake --install de265-build
     )
     ;;
-  clients|optional|stream|public|review|rgb8|package) ;;
-  *) echo "Usage: bash $0 {reference|clients|optional|stream|public|review|rgb8|package}" >&2; exit 2 ;;
+  clients|optional|stream|public|review|rgb8|package|p20) ;;
+  *) echo "Usage: bash $0 {reference|clients|optional|stream|public|review|rgb8|package|p20}" >&2; exit 2 ;;
 esac
 de="${DE265_PREFIX:-$work/de265}"
 export PKG_CONFIG_PATH="$de/lib/pkgconfig:${PKG_CONFIG_PATH:-}" CMAKE_PREFIX_PATH="$de:${CMAKE_PREFIX_PATH:-}"
@@ -41,6 +41,9 @@ export LD_LIBRARY_PATH="$de/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LIBRARY_PA
 pkg-config --exact-version=1.1.3 libde265
 extra="${LIBHEIF_EXTRA:-$work/extra/libheif/libheif.so.1}"
 case "$1" in
+  p20)
+    bash benchmarks/c-api/p201_sharp.sh
+    ;;
   reference)
     # Match Rust's separate multiply and add in exact-pixel comparisons.
     # rgb8 also measures the effect of native fused operations independently.

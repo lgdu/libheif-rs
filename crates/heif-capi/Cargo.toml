@@ -9,7 +9,7 @@ publish = false
 
 [lib]
 name = "heif"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "staticlib"]
 
 [features]
 # Keep explicit loading for existing Cargo clients. CMake no-plugins builds

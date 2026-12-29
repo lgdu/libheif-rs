@@ -36,7 +36,7 @@ jobs:
           export HOMEBREW_NO_AUTO_UPDATE=1
           brew install pkgconf aom dav1d libde265 x265
           pkg-config --modversion aom dav1d libde265 x265
-      - name: Build and install both macOS library forms
+      - name: Build and install the framework, dylib and archive
         run: |
           cmake -S . -B native -DCMAKE_BUILD_TYPE=Debug -DBUILD_FRAMEWORK=ON \
             -DENABLE_PLUGIN_LOADING=ON -DWITH_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$PWD/install"
@@ -44,13 +44,16 @@ jobs:
           cmake --install native
           codesign --verify --strict install/Frameworks/heif.framework
           otool -L install/Frameworks/heif.framework/heif
-      - name: Link the same client against both installed forms
+      - name: Link the same client against all three installed forms
         run: |
           cc -Iinstall/include benchmarks/c-api/p156_provider.c -Finstall/Frameworks -framework heif \
             -Wl,-rpath,"$PWD/install/Frameworks" -o framework-client
           cc -Iinstall/include benchmarks/c-api/p156_provider.c -Linstall/lib -lheif \
             -Wl,-rpath,"$PWD/install/lib" -o dylib-client
-          for exe in framework-client dylib-client; do
+          export PKG_CONFIG_PATH="$PWD/install/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          cc benchmarks/c-api/p156_provider.c $(pkg-config --cflags --libs libheif-static) -o static-client
+          if otool -L static-client | grep -E 'libheif\.dylib|heif\.framework'; then exit 1; fi
+          for exe in framework-client dylib-client static-client; do
             ./$exe 1111
             LIBHEIF_PLUGIN_PATH='/tmp/Plugins One::/tmp/Plugins Two:' ./$exe paths
           done
@@ -96,7 +99,13 @@ jobs:
             -e 's/@PROJECT_VERSION_PATCH@/7/g' -e 's/@PLUGIN_DIRECTORY@/plugins/g' \
             "$api/libheif/heif_version.h.in" >"$api/libheif/heif_version.h"
           pkg-config --modversion aom dav1d libde265 x265
-          cargo build --locked -p heif-capi
+          cargo rustc --locked -p heif-capi --lib -- --print native-static-libs 2>&1 | tee target-libs.log
+          read -ra libs <<< "$(sed -n 's/^note: native-static-libs: //p' target-libs.log)"
+          test "${#libs[@]}" -gt 0
+          gcc -DLIBHEIF_STATIC_BUILD -I"$api" benchmarks/c-api/p156_provider.c target/debug/libheif.a \
+            "${libs[@]}" -o target/debug/static-client.exe
+          if objdump -p target/debug/static-client.exe | grep -i 'DLL Name: heif\.dll'; then exit 1; fi
+          target/debug/static-client.exe 1111
           gcc -I"$api" benchmarks/c-api/p156_provider.c target/debug/heif.dll -o target/debug/client.exe
           target/debug/client.exe 1111
           MSYS2_ENV_CONV_EXCL=LIBHEIF_PLUGIN_PATH LIBHEIF_PLUGIN_PATH='C:\Plugins One;;D:\Plugins Two;' target/debug/client.exe paths

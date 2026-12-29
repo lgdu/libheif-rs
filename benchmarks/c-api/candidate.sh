@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Pack the exact shared library used by the main comparison and test a relocated C client.
+# Pack both outputs from the same comparison build and test them after relocation.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(realpath "${C_API_WORK:-target/c-api}")
@@ -37,18 +37,8 @@ done < <(awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' "$stage/loaded" | LC_ALL=
 test -s "$sdk/DEPENDENCIES.sha256"
 python3 "$sdk/p171_rebuild.py" record
 python3 "$sdk/p171_rebuild.py" replay
-cat > "$sdk/lib/pkgconfig/libheif.pc" <<'PC'
-prefix=${pcfiledir}/../..
-libdir=${prefix}/lib
-includedir=${prefix}/include
-
-Name: libheif
-Description: libheif-rs Linux development candidate, explicit plugins
-URL: https://github.com/lgdu/libheif-rs
-Version: 1.23.7
-Libs: -L${libdir} -lheif
-Cflags: -I${includedir}
-PC
+cp "$work/rust/libheif.a" "$sdk/lib/"
+cmake -DHEIF_SDK="$sdk" -P cmake/ProviderPackage.cmake
 cat > "$sdk/README.md" <<'DOC'
 # libheif-rs Linux development candidate
 
@@ -63,6 +53,7 @@ See docs/c-abi-excluded.csv in the source tree for exclusions.
 export PKG_CONFIG_PATH="$PWD/lib/pkgconfig"
 export LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"
 cc -std=c11 p139.c $(pkg-config --libs --cflags libheif) -o sample
+cc -std=c11 p139.c $(pkg-config --libs --cflags libheif-static) -o sample-static
 ./sample write mask.heif
 ./sample read mask.heif
 cc -std=c11 p171_select.c $(pkg-config --libs --cflags libheif) -o select-decoder
@@ -91,6 +82,7 @@ tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --for
     -czf "$work/$name.tar.gz" -C "$stage" "$name"
 dest=$(mktemp -d "$work/moved.XXXXXXXX")
 tar xf "$work/$name.tar.gz" -C "$dest"
+python3 benchmarks/c-api/p201_linkage.py --prefix "$dest/$name" --source "$src"
 bash benchmarks/c-api/p171_native.sh "$src" "$dest/$name/include" "$dest/$name/lib/libheif.so.1" "$work"
 cd "$dest/$name"
 sha256sum -c SHA256SUMS

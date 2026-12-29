@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@pc_prefix@
+libdir=${pcfiledir}/..
+includedir=${pcfiledir}/@pc_include@
+
+Name: @name@
+Description: libheif-rs C ABI
+URL: https://github.com/lgdu/libheif-rs
+Version: @PROJECT_VERSION@
+Libs: @pc_libs@
+Cflags: @pc_cflags@
