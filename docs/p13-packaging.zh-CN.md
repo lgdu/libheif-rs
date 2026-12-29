@@ -39,6 +39,7 @@ ldd ./app-static
 
 - `pkg-config --static libheif` 会补充依赖，同时存在两种库时，链接器仍可能优先选择共享库。`libheif-static` 直接指定归档路径。路径含空格时推荐使用 CMake，避免 shell 单词拆分。
 - 为使用方设置 `CMAKE_PREFIX_PATH`，运行 `find_package(libheif 1.23.7 CONFIG REQUIRED)` 后，选择 `target_link_libraries(app PRIVATE libheif::heif)` 或 `target_link_libraries(app PRIVATE libheif::heif_static)`。
+- [Linux SDK 示例](../examples/cmake)用同一份 C 源码生成两个程序。CTest 先用 `ldd` 校验实际加载的 libheif 和 HEVC 解码器路径，再比较 HEIC 和 AVIF 的 RGBA8 尺寸与像素摘要。静态程序也会核对没有加载 `libheif.so`。示例显式设置 `BUILD_RPATH`，避免当 SDK 目录已在编译器默认搜索路径中时，运行程序却加载了同名的系统库。部署时请另外检查安装路径与 `LD_LIBRARY_PATH`。
 - 从 CMake 安装的静态库以及 macOS、Windows 开发包会在使用方查找外部编解码器。编译应用前安装对应开发包，非标准路径可将其 `lib/pkgconfig` 加入 `PKG_CONFIG_PATH`。CMake 也能使用工具链的常规库目录。共享库客户无需编解码器的头文件，运行时要能加载对应动态库。Linux 预构建 SDK 保留随包解码器的相对位置。
 - `BUILD_SHARED_LIBS` 和 `BUILD_STATIC_LIBS` 默认均为 `ON`。单独生成动态库可设 `-DBUILD_STATIC_LIBS=OFF`。单独生成静态库时，在新目录配置 `-DBUILD_SHARED_LIBS=OFF`，保持工具和动态插件关闭。若使用预设，也可直接选 `fuzzing`。
 - `libheif.a` 包含 Rust 核心和默认的 sharpyuv-rs。使用外部编解码器，应用可以继续动态链接 libde265、x265、dav1d、libaom 等。默认 Linux SDK 的静态链接入口将随包 libde265-rs 的目录写入应用运行时搜索路径。移动已链接的应用时需检查该路径。分发静态链接的应用前请核对 [LGPL 重新链接要求](../LICENSE)及各编解码器的许可。

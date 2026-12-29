@@ -90,6 +90,10 @@ disabled. `cargo build --release --locked -p heif-capi` generates both forms
 without installing headers or package metadata. For manual linking, get
 the native libraries with `cargo rustc --release --locked -p heif-capi --lib -- --print native-static-libs`.
 
+The [Linux SDK example](../../examples/cmake) builds the same C source twice.
+CTest checks the paths of the loaded libraries and compares the RGBA8 output
+for HEIC and AVIF. Use an SDK built from main that includes `libheif.a`.
+
 `release` installs five modules and scans trusted plugin directories on startup.
 Use `release-noplugins` to disable dynamic loading. `develop` adds the Bayer
 generator and metadata options. Both `develop` and `testing` support CTest.

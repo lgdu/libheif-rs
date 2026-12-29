@@ -16,6 +16,17 @@ test "$(cat "$sdk/COMMIT")" = "${HEIF_REVISION:-$(git rev-parse HEAD)}"
 bash "$sdk/verify-sdk.sh"
 bash tools/release/check-encoders.sh "$sdk" "$work/encoders"
 python3 benchmarks/c-api/p201_linkage.py --prefix "$sdk" --source "$tree" --sharp
+cmake -S examples/cmake -B "$work/cmake clients" -DCMAKE_BUILD_TYPE=Release \
+    -DHEIF_SDK="$sdk" -DHEIC_SAMPLE="$tree/examples/example.heic" \
+    -DAVIF_SAMPLE="$tree/tests/data/clap_cropped_irot_imir.avif"
+cmake --build "$work/cmake clients" --parallel 2
+ctest --test-dir "$work/cmake clients" --output-on-failure -V
+if LD_LIBRARY_PATH="$original/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    ctest --test-dir "$work/cmake clients" -R compare-HEIC -V >"$work/override.log" 2>&1; then
+    echo 'CMake clients missed the HEVC decoder override' >&2
+    exit 1
+fi
+grep -Fq 'libde265.so.0' "$work/override.log"
 PYTHONPATH=benchmarks/c-api:benchmarks/heic-public python3 - "$sdk" <<'PY'
 import platform
 import re
