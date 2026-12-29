@@ -22,7 +22,8 @@ fn state() -> Option<MutexGuard<'static, State>> {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     while let Some(owner) = state.changing {
         // A plugin can call back into descriptor lookup from its init hook.
-        if owner == thread::current().id() {
+        // Concurrent discovery can itself be blocked on the re-entering hook.
+        if owner == thread::current().id() || super::registry::in_callback() {
             return None;
         }
         state = READY.wait(state).unwrap_or_else(|e| e.into_inner());

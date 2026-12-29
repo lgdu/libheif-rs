@@ -1,0 +1,90 @@
+name: P19 dated Ubuntu SDK rebuild
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [first, second]
+        platform:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    name: ${{ matrix.platform.arch }} / ${{ matrix.replica }}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 35
+    env:
+      RUSTUP_TOOLCHAIN: "1.85.0"
+      ARCH: ${{ matrix.platform.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve the fixed historical snapshot on this VM
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          snap="$RUNNER_TEMP/snapshot"
+          mkdir "$snap"
+          git clone --quiet --no-hardlinks "$PWD" "$snap/source"
+          test "$(git -C "$snap/source" rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          cargo vendor --locked --versioned-dirs "$snap/vendor" | sed "s|$snap/vendor|/snapshot/vendor|g" > "$snap/vendor.toml"
+          cp /etc/ssl/certs/ca-certificates.crt "$snap/"
+          cd "$snap"
+          curl --retry 3 -fsSLO https://github.com/strukturag/libde265/releases/download/v1.1.3/libde265-1.1.3.tar.gz
+          curl --retry 3 -fsSLO https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
+          image=ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull "$image"
+          echo "BASE=$image" >> "$GITHUB_ENV"
+          docker image inspect --format "$image {{.Id}} {{.Architecture}}" "$image" > base.txt
+          docker run --rm -v "$snap:/snapshot" "$image" bash /snapshot/source/benchmarks/c-api/p193_snapshot.sh resolve
+      - name: Rebuild the SDK, then verify explicit loading and opt-in discovery offline
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/out"
+          docker run --rm --network none -v "$RUNNER_TEMP/snapshot:/snapshot:ro" \
+            -v "$(rustc --print sysroot):/toolchain:ro" -v "$RUNNER_TEMP/out:/result" \
+            "$BASE" bash /snapshot/source/benchmarks/c-api/p193_snapshot.sh build
+          cd "$RUNNER_TEMP/out"
+          sha256sum --check --strict SDK.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.replica }}-sdk-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 10
+
+  compare:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: target/rebuild
+      - name: Check both independent builds and validate the packaged ABI
+        run: |
+          set -euo pipefail
+          mkdir target/checked target/report
+          for arch in x86_64 aarch64; do
+            first="target/rebuild/first-sdk-$arch"
+            diff -qr "$first" "target/rebuild/second-sdk-$arch"
+            mv "$first" "target/checked/offline-sdk-$arch"
+            cp "target/checked/offline-sdk-$arch/p193-plugins.csv" "target/report/$arch-plugins.csv"
+            cp "target/checked/offline-sdk-$arch/discovery.sha256" "target/report/$arch-discovery.sha256"
+          done
+          cmp target/report/{x86_64,aarch64}-plugins.csv
+          python3 benchmarks/c-api/p183_report.py target/checked --commit "$GITHUB_SHA" --output target/report
+          cat target/report/offline.csv target/report/x86_64-plugins.csv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: p193-summary
+          path: target/report
+          if-no-files-found: error
+          retention-days: 10

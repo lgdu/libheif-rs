@@ -17,7 +17,9 @@ use std::{
 };
 mod decoder;
 mod lifecycle;
+mod registry;
 pub(crate) use lifecycle::{deinitialize, ensure_initialized, initialize};
+use registry::{clear, snapshot};
 mod encoder;
 pub(crate) use decoder::packet::{frame_packet, jpeg_area, jpeg_format};
 pub(crate) use decoder::stream::Stream;
@@ -79,30 +81,6 @@ pub(crate) struct Registration {
 unsafe impl Send for Registration {}
 // SAFETY: plugin metadata queries are shared; mutations use the registry mutex.
 unsafe impl Sync for Registration {}
-impl Drop for Registration {
-    fn drop(&mut self) {
-        if let Some(f) = self.cleanup {
-            // SAFETY: this is the last user, with module still loaded.
-            unsafe { f() }
-        }
-    }
-}
-struct Entry {
-    reg: Arc<Registration>,
-    count: usize,
-}
-static PLUGINS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-fn registry() -> MutexGuard<'static, Vec<Entry>> {
-    PLUGINS.lock().unwrap_or_else(|e| e.into_inner())
-}
-fn snapshot() -> Vec<Arc<Registration>> {
-    ensure_initialized();
-    registry().iter().map(|e| e.reg.clone()).collect()
-}
-fn clear() {
-    let old = std::mem::take(&mut *registry());
-    drop(old)
-}
 unsafe fn label(cb: Name) -> Result<CString, Error> {
     // SAFETY: callback returns a plugin-owned terminated name.
     unsafe { text(cb.ok_or(BAD)?()) }.ok_or(BAD)
@@ -116,13 +94,7 @@ unsafe fn register(
     if p.is_null() {
         return Err(NULL);
     }
-    if let Some(existing) = registry()
-        .iter_mut()
-        .find(|e| e.reg.raw == p && e.reg.info == info)
-    {
-        if module.is_some() {
-            existing.count += 1
-        }
+    if !registry::reserve(p, info)? {
         return Ok(());
     }
     // SAFETY: every supported table starts with an integer version.
@@ -151,10 +123,7 @@ unsafe fn register(
         // SAFETY: the module is pinned and the version checked.
         unsafe { f() }
     }
-    registry().push(Entry {
-        reg: Arc::new(r),
-        count: 1,
-    });
+    r.publish();
     Ok(())
 }
 macro_rules! registration {
@@ -240,19 +209,7 @@ extern "C" fn heif_unload_plugin(p: *const PluginInfo) -> Error {
         if p.is_null() {
             return Err(NULL);
         }
-        let mut entries = registry();
-        let k = entries.iter().position(|e| e.reg.info == p).ok_or(error(
-            11,
-            6001,
-            c"Plugin is not loaded",
-        ))?;
-        entries[k].count -= 1;
-        if entries[k].count == 0 {
-            let entry = entries.remove(k);
-            drop(entries);
-            drop(entry);
-        }
-        Ok(())
+        registry::unload(p)
     })
 }
 #[unsafe(no_mangle)]
