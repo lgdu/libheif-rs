@@ -41,6 +41,7 @@ PUBLIC = {r["case"]: r for r in json.loads((HERE / "public.json").read_text()) i
 CONTEXTS = {**dict.fromkeys(PUBLIC, 2), **dict.fromkeys(CROPS, 5),
             "A1": 25, "A2": 28, "A3": 6, "A4": 3}
 GRID = {"A1", "A2", "A3", *CROPS}
+WARMUPS = 2
 
 
 def digest(path):
@@ -167,8 +168,6 @@ def check_meter(message, key, n):
 
 
 def measure(work, programs, envs, key, source, w, h, n, rounds):
-    if key in CROPS:
-        source = make_grid(work, source, key, n)
     alpha = key.startswith("A")
     expected = w * h * (8 if alpha else 6)
     mode = "display-rgba" if alpha else "display-hdr"
@@ -202,7 +201,7 @@ def measure(work, programs, envs, key, source, w, h, n, rounds):
         require(hashes[0] == hashes[1], f"{key} {kind} pixel mismatch")
         info[kind + "_sha256"] = hashes[0]
     for kind in ("full", "layers"):
-        for index in range(-2, rounds):
+        for index in range(-WARMUPS, rounds):
             for tag in ENGINES if index % 2 == 0 else reversed(ENGINES):
                 binary = programs[kind][tag]
                 if kind == "full":
@@ -248,23 +247,49 @@ def main():
     envs = {"full": dict(os.environ),
             "layers": dict(os.environ, LD_LIBRARY_PATH=f"{work}/meter:" + os.environ["LD_LIBRARY_PATH"],
                            LD_BIND_NOW="1")}
-    report = {"arch": arch, "pool": pool, "rounds": args.rounds, "rows": [],
+    report = {"arch": arch, "pool": pool, "rounds": args.rounds, "warmups": WARMUPS,
+              "rows": [], "grid_cross": [],
+              "rustc": subprocess.check_output(["rustc", "-V"], text=True).strip(),
               "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "links": linkage(work, programs, envs)}
     files = prepare(work, args.public or work / "public", args.official or work / "official",
                     args.raw, args.download)
+    encoded = {}
+    pixels = {}
+
+    def record(case, cpus, cross=False):
+        os.sched_setaffinity(0, cpus)
+        path, width, height = files[case]
+        encoder = 0
+        if case in CROPS:
+            encoder = (parallel if len(cpus) == 1 else 1) if cross else len(cpus)
+            if not cross:
+                encoded[case, encoder] = make_grid(work, path, case, encoder)
+            path = encoded[case, encoder]
+        row = measure(work, programs, envs, case, path, width, height, len(cpus), args.rounds)
+        row["encoder_cpus"] = encoder
+        hashes = tuple(row[k] for k in ("file_sha256", "layers_sha256", "full_sha256"))
+        require(pixels.setdefault((case, encoder), hashes) == hashes,
+                f"{case} decoder CPU budgets disagree")
+        report["grid_cross" if cross else "rows"].append(row)
+        score = summarize(row)
+        print(f"{case:>3} {len(cpus)} CPU  layers {score['self_speedup']:.3f}x  "
+              f"RSS {score['reference_kib']} -> {score['rust_kib']} KiB  "
+              f"{score['saving']:.2%}  full {score['overall_speedup']:.3f}x  "
+              f"both={score['both_ok']}  encoder={encoder}", flush=True)
+        args.output.write_text(json.dumps(report, separators=(",", ":")) + "\n")
+
     for case in args.case or ("L1", "L2", "L3", "L4", "L5", "C", "A1", "A2", "A3", "A4",
                               "S", "P", "T", "K", "Y", "E08", "E06"):
         for cpus in ([pool[-1]], pool):
-            os.sched_setaffinity(0, cpus)
-            row = measure(work, programs, envs, case, *files[case], len(cpus), args.rounds)
-            report["rows"].append(row)
-            score = summarize(row)
-            print(f"{case:>3} {len(cpus)} CPU  layers {score['self_speedup']:.3f}x  "
-                  f"RSS {score['reference_kib']} -> {score['rust_kib']} KiB  "
-                  f"{score['saving']:.2%}  full {score['overall_speedup']:.3f}x  "
-                  f"both={score['both_ok']}", flush=True)
-            args.output.write_text(json.dumps(report, separators=(",", ":")) + "\n")
+            record(case, cpus)
+    # Q90 libaom output depends on the encoder's CPU budget. Keep the
+    # historical cases intact, then decode each exact grid bitstream
+    # again with the opposite CPU budget. Never add these to the panel.
+    for case in CROPS:
+        if (case, 1) in encoded:
+            for cpus in ([pool[-1]], pool):
+                record(case, cpus, cross=True)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,11 @@ The two measurements use different programs.
 Each program runs twice for warmup and 12 times in alternating order.
 Only library time (at least 2×) and full-process RSS (at least 30% lower)
 determine acceptance. Full elapsed time is reported for every case.
+For the three locally generated Q90 grids, the historical encoder and
+decoder CPU budgets match. The one-CPU bitstream can differ from the
+parallel one. A separate `grid_cross` section decodes both bitstreams
+again with the opposite budget and verifies their input and pixel hashes.
+Keep these controls separate from the 17-case panel.
 The older study below retained its original end-to-end timing criterion.
 
 ## Original interoperability and quality study
