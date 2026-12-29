@@ -6,6 +6,10 @@ The [public compatibility suite](../../docs/heic-public.zh-CN.md), [animation se
 [B-picture and edit checks](../../docs/heic-reorder.zh-CN.md)
 and [core-only measurements](../../docs/benchmarks.zh-CN.md) answer separate questions.
 
+Run `cargo fetch --locked --manifest-path benchmarks/heic-public/Cargo.toml`
+from the repository root before the first offline benchmark build. This also
+caches the pinned sharpyuv-rs source. Existing offline snapshots vendor it.
+
 ## What changed between the three builds?
 
 | Name in the tables | Container, scheduling and pixels | HEVC decoder |

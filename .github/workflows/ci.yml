@@ -94,6 +94,8 @@ jobs:
             libaom-dev libdav1d-dev libde265-dev libx265-dev libssl-dev
       - name: Build the pinned libheif reference
         run: benchmarks/libheif/build.sh
+      - name: Cache locked Rust sources before offline benchmark builds
+        run: cargo fetch --locked
       - name: Check public HEIC samples against the pinned upstream release
         run: |
           bash benchmarks/heic-public/build.sh

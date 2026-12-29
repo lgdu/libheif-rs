@@ -52,7 +52,7 @@ jobs:
       - name: Check ABI, C, C++, Go and Node-API clients
         run: bash benchmarks/c-api/native.sh clients
       - name: Verify relocation of the exact candidate library
-        run: LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib" bash benchmarks/c-api/candidate.sh
+        run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: candidate-${{ matrix.arch }}

@@ -57,6 +57,7 @@ jobs:
           set -euo pipefail
           rustc -vV
           c++ --version
+          cargo fetch --locked --manifest-path benchmarks/heic-public/Cargo.toml
           if ! P13_AVIF=1 JOBS=2 bash benchmarks/heic-public/build-perf.sh >"$WORK/build.log" 2>&1; then
             grep -Ei 'error:|failed|not found' "$WORK/build.log" | tail -10 || true
             tail -30 "$WORK/build.log"
