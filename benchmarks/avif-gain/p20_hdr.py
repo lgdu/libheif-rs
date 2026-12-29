@@ -15,7 +15,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent / "heic-public"))
-from p204_report import TRIALS, goals, require
+from p20_goals import TRIALS, goals, require
 
 ENGINES = ("reference", "rust")
 CLOCK = ("wall_ns process_ns caller_ns dav1d_sum_ns dav1d_union_ns dav1d_cpu_ns calls "

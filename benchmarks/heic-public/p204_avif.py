@@ -12,9 +12,9 @@ import subprocess
 
 import holdout
 from perf import digest, require
+from p20_goals import TRIALS
 
 PREVIOUS = '2ffd7bd254170891ae62cdb0e3b2344f2e2a5cb9'
-TRIALS = 12
 STAGE = 'pictures wall_ns cpu_ns caller_ns dav1d_ns pixels_ns'
 HEAP = 'peak_bytes allocs scratch_bytes rgb_bytes'
 REPLAY = 'chroma_id bits matrix full page_bytes reserve_ns touch_ns write_ns'

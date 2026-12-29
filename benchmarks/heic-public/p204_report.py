@@ -9,6 +9,7 @@ import re
 from statistics import median
 
 from p204_avif import HEAP, METER, PREVIOUS, REPLAY, STAGE, TRIALS
+from p20_goals import goals, require
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ("pitm", "cosmos", "fox-10", "fox-8")
@@ -21,11 +22,6 @@ RUNNERS = (("hosted", "x86_64"), ("hosted", "aarch64"), ("self-hosted", "aarch64
 SCORES = " ".join(f"{w}_ns {w}_kib" for w in WORKERS)
 TIMERS = " ".join(f"{mode}_{name}" for mode in STAGES for name in STAGE.split())
 BUFFERS = " ".join(f"{mode}_{name}" for mode in REPLAYS for name in REPLAY.split()[5:])
-
-
-def require(condition, key):
-    if not condition:
-        raise ValueError(key)
 
 
 def reference():
@@ -52,12 +48,6 @@ def own_time(trial, grid, cpus):
     # there. The uncovered wall interval alone would miss concurrent work.
     solo, work = wall - busy, cpu - native
     return solo, work, work if grid and cpus > 1 else solo
-
-
-def goals(base_self, own, ref_peak, peak):
-    """End-to-end elapsed time is reported separately and cannot veto a pass."""
-    require(min(base_self, own, ref_peak, peak) > 0, "non-positive score")
-    return base_self >= 2 * own, 10 * peak <= 7 * ref_peak
 
 
 def summarize(key, row, tables):
