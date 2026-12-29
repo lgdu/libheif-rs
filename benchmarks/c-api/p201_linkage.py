@@ -21,19 +21,35 @@ def output(*command, env=None):
     return subprocess.check_output(command, env=env, text=True).strip()
 
 
+def symbols(library, static, *, sections=False):
+    if APPLE:
+        # A Rust staticlib includes the toolchain's standard library. Xcode's
+        # nm may not understand the embedded LLVM bitcode in these members.
+        # Use the Rust toolchain's matching reader when available.
+        tool = Path(output("rustc", "--print", "target-libdir")).parent / "bin/llvm-nm"
+        if tool.is_file():
+            fmt = "darwin" if sections else "bsd"
+            command = [tool, "--extern-only", "--defined-only", "--format=" + fmt, library]
+        else:
+            command = ["nm", "-gmU" if sections else "-gU", library]
+    else:
+        command = ["nm", "-g", "--defined-only", library]
+        if not static and not WINDOWS:
+            command.insert(1, "-D")
+    result = subprocess.run(command, text=True, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f"{command[0]} failed on {library}: {result.stderr[:2000]}")
+    return result.stdout
+
+
 def check_symbols(library, static):
     with (ROOT / "docs/c-abi-rust.csv").open() as file:
         expected = {row["name"]: row["elf_type"] for row in csv.DictReader(file)}
     if len(expected) != 466:
         raise ValueError("Unexpected ABI baseline")
-    command = ["nm", "-g", "--defined-only", library]
-    if APPLE:
-        command = ["nm", "-gU", library]
-    elif not static and not WINDOWS:
-        command.insert(1, "-D")
-    result = subprocess.run(command, check=True, text=True, capture_output=True)
+    definitions = symbols(library, static)
     found = {}
-    for kind, name in re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+_?(heif_\w+)$", result.stdout, re.M):
+    for kind, name in re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+_?(heif_\w+)$", definitions, re.M):
         if (static or WINDOWS) and name.startswith("heif_rs_"):
             continue  # private Rust-to-codec bridge objects in the archive
         if name in found:
@@ -41,7 +57,7 @@ def check_symbols(library, static):
         # Darwin nm reports a constant with a relocated pointer in the
         # Mach-O __const section as S. Only this one C data symbol is valid.
         if APPLE and name == "heif_error_success" and kind == "S":
-            sections = output("nm", "-gmU", library)
+            sections = symbols(library, static, sections=True)
             if not re.search(r"\(__[A-Z_]+,__const\).*\s_heif_error_success$", sections, re.M):
                 raise ValueError(f"Unexpected heif_error_success section in {library}")
             kind = "R"
