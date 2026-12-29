@@ -275,7 +275,13 @@ impl Canvas<'_> {
             // For an unrotated HEIC tile write RGB directly from the live
             // planes. If a neighbour owns this band, convert outside the
             // lock in the usual strips instead of waiting for the full tile.
-            #[cfg(all(not(heif_av1), target_arch = "x86_64"))]
+            #[cfg(all(
+                not(heif_av1),
+                any(
+                    target_arch = "x86_64",
+                    all(target_arch = "aarch64", target_endian = "little")
+                )
+            ))]
             if matches!(self.target, Target::Rgb)
                 && !self.layout.transpose
                 && !self.layout.flip_x
@@ -821,15 +827,20 @@ fn render_grid(
     } else {
         count
     };
-    // With at most one tile row per worker, give HEVC direct writers
+    // Within each group of up to one tile row per worker, give direct writers
     // different bands first. Adjacent jobs in one band contend on its
     // try_lock and require a scratch strip instead of writing in place.
-    let separate_bands = cfg!(all(not(heif_av1), target_arch = "x86_64"))
-        && matches!(target, Target::Rgb)
+    let separate_bands = cfg!(all(
+        not(heif_av1),
+        any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little")
+        )
+    )) && matches!(target, Target::Rgb)
         && format == Format::I420
         && !layout.flip_x
         && !layout.flip_y
-        && grid.rows as usize <= count;
+        && !staged;
     let column_first =
         (separate_bands || matches!(target, Target::Hdr(_))) && !layout.transpose && count > 1;
     let next = AtomicUsize::new(count);
@@ -847,7 +858,7 @@ fn render_grid(
             // HDR the expensive blend would otherwise serialize one row.
             let slot = if column_first {
                 let rows = grid.rows as usize;
-                if progressive {
+                if progressive || separate_bands {
                     // Process only one group of output bands at a time.
                     // Completing all columns in a group allows the gain
                     // rows it used to be released before the next group.

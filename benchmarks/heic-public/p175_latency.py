@@ -34,8 +34,9 @@ def main():
     os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     writer = csv.writer(sys.stdout, lineterminator='\n')
     writer.writerow('arch version commit frames mode trial order ns peak_kib digest'.split())
-    cases = workloads(sys.argv[1:] == ['--p18'])
-    for trial in range(-1, ROUNDS + 1):
+    split = sys.argv[1:] == ['--split']
+    cases = [(21312, 'split')] if split else workloads(sys.argv[1:] == ['--p18'])
+    for trial in range(-1, (100 if split else ROUNDS) + 1):
         rng.shuffle(cases)
         for frames, mode in cases:
             # Alternate order within each pair. Two complete warmup rounds are discarded.
@@ -43,14 +44,16 @@ def main():
                 filename = 'multi.heics' if mode.startswith('multi-') else f'{frames}.heics'
                 p = subprocess.run(['./rss', './' + version, mode, filename],
                                    check=True, capture_output=True, text=True)
-                count, digest, ns = p.stdout.split()
+                count, digest, *times = p.stdout.split()
+                labels = ['index', 'lookup'] if split else [mode]
                 rss = re.fullmatch(r'peak_kib (\d+)\s*', p.stderr)
                 expected = checksum(frames, mode)
-                if int(count) != frames or digest != expected or not rss or min(int(ns), int(rss[1])) <= 0:
+                if int(count) != frames or digest != expected or not rss or min(*map(int, times), int(rss[1])) <= 0:
                     raise ValueError((version, frames, mode, p.stdout, p.stderr))
                 if trial > 0:
-                    writer.writerow([platform.machine(), version, commits[version], frames, mode,
-                                     trial, order, ns, rss[1], digest])
+                    for label, ns in zip(labels, times, strict=True):
+                        writer.writerow([platform.machine(), version, commits[version], frames, label,
+                                         trial, order, ns, rss[1], digest])
 
 
 if __name__ == '__main__':

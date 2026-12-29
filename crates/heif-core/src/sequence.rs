@@ -309,6 +309,19 @@ impl<'a, E> VisualTrack<'a, E> {
         if pts >= self.duration {
             return None;
         }
+        // Constant-rate, presentation-ordered tracks need just one probe.
+        // Check the actual half-open interval so a duration change or a
+        // sliced track with a nonzero origin falls back to the index.
+        if !self.composition.reordered() {
+            let step = u64::from(self.samples.first()?.duration);
+            if let Some(index) = pts.checked_div(step).and_then(|n| usize::try_from(n).ok()) {
+                if let Some(sample) = self.samples.get(index) {
+                    if sample.pts <= pts && pts - sample.pts < u64::from(sample.duration) {
+                        return Some(index);
+                    }
+                }
+            }
+        }
         let rank = self.composition.partition(&self.samples, |s| s.pts <= pts);
         Some(
             self.composition
@@ -385,6 +398,9 @@ impl<'a, E> VisualTrack<'a, E> {
     /// physical sample `index`. Both argument and result address this track's
     /// physical samples. A declaration alone does not guarantee a safe restart.
     pub fn nearest_sync_sample(&self, index: usize) -> Option<usize> {
+        if self.alpha.is_none() && self.depth.is_none() && self.samples.get(index)?.is_sync {
+            return Some(index);
+        }
         let rank = self.output_index(index)?;
         (0..=rank).rev().find_map(|i| {
             [Some(self), self.alpha_track(), self.depth_track()]

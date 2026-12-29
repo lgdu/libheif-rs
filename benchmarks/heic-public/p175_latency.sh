@@ -32,6 +32,7 @@ echo "832f19c74d689d7b9d235f5dfe6e81ed824d60900f0360d1953b413b736816ac  $fixture
 ./before create "$fixture" "${@:2}"
 python3 "$root/benchmarks/heic-public/p175_latency.py" "${@:2}" >../latency.csv
 if [[ ${2:-} == --p18 ]]; then
+    python3 "$root/benchmarks/heic-public/p175_latency.py" --split >../split.csv
     cargo build --manifest-path "$root/benchmarks/heic-public/Cargo.toml" --bin heic-grid-stages \
         --features profile-heic --release --locked --offline --target-dir "$dir/instrumented"
     cp "$dir/instrumented/release/heic-grid-stages" grid

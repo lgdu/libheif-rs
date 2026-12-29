@@ -74,10 +74,11 @@ fn main() -> Result<()> {
             }
             black_box(&t);
         }
-        "seek" | "multi-seek" => {
+        "seek" | "multi-seek" | "split" => {
             let m = SequenceMovie::parse(&data)?;
             let t = m.visual_track(m.tracks()[0].id)?;
             count = t.samples().len();
+            let lookup = Instant::now();
             let mut state = 1u64;
             for _ in 0..4096 {
                 state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -89,6 +90,12 @@ fn main() -> Result<()> {
                 digest = digest.wrapping_mul(257).wrapping_add(sync as u64);
             }
             black_box(&t);
+            if args[1] == "split" {
+                let queries = lookup.elapsed().as_nanos();
+                let index = lookup.duration_since(begin).as_nanos();
+                println!("{count} {digest:016x} {index} {queries}");
+                return Ok(());
+            }
         }
         _ => return Err("unexpected command".into()),
     }

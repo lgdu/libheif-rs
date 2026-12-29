@@ -279,30 +279,49 @@ impl crate::PlaneView<'_> {
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 impl crate::PlaneView<'_> {
-    /// Expand an unrotated pair of staged I420 rows directly into RGB24.
+    /// Expand full-range I420 into a strided RGB24 band, sharing chroma between rows.
     #[doc(hidden)]
     pub fn try_write_rgb8_tile(&self, dst: &mut [u8], stride: usize) -> Result<bool, PixelError> {
         let profile = self.source_color();
         if self.format() != Format::I420
             || !profile.full_range
-            || self.height() != 2
-            || stride != 3 * self.width() as usize
             || !std::arch::is_aarch64_feature_detected!("neon")
         {
             return Ok(false);
         }
-        let output = dst.get_mut(..2 * stride).ok_or(PixelError::Layout)?;
+        let line = 3 * self.width() as usize;
+        let height = self.height() as usize;
+        let required = (height - 1)
+            .checked_mul(stride)
+            .and_then(|n| n.checked_add(line))
+            .ok_or(PixelError::Limit)?;
+        if stride < line || dst.len() < required {
+            return Err(PixelError::Layout);
+        }
         let fixed = coefficients(profile.matrix)?.map(|c| (c * 256.).round() as i32);
         let plane = |i, r| self.row(i, r).ok_or(PixelError::Layout);
-        // SAFETY: NEON and contiguous output length checked above. PlaneView
-        // validates the visible widths of both luma rows and shared chroma.
-        unsafe {
-            neon::tile_pair(
-                output,
-                plane(0, 0)?,
-                plane(0, 1)?,
-                plane(1, 0)?,
-                plane(2, 0)?,
+        for row in (0..height - 1).step_by(2) {
+            // SAFETY: NEON checked above. The two rows have at least
+            // line bytes each and disjoint destinations, including tails.
+            unsafe {
+                neon::tile_pair(
+                    stride,
+                    &mut dst[row * stride..],
+                    plane(0, row)?,
+                    plane(0, row + 1)?,
+                    plane(1, row / 2)?,
+                    plane(2, row / 2)?,
+                    fixed,
+                );
+            }
+        }
+        if height % 2 != 0 {
+            let row = height - 1;
+            full_row::<0>(
+                &mut dst[row * stride..required],
+                plane(0, row)?,
+                plane(1, row / 2)?,
+                plane(2, row / 2)?,
                 fixed,
             );
         }
@@ -465,9 +484,15 @@ fn rgb_at_depth<const SHIFT: i32>(
 mod tests {
     use super::*;
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    ))]
     struct Tile([Vec<u8>; 3], usize);
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    ))]
     impl Planes for Tile {
         fn row(&self, plane: usize, row: usize) -> &[u8] {
             let w = if plane == 0 {
@@ -519,7 +544,10 @@ mod tests {
         }
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little")
+    ))]
     #[test]
     fn rgb8_tile_matches_packed_output_and_preserves_other_columns() {
         let color = Nclx {
@@ -549,7 +577,11 @@ mod tests {
                 .try_write_rgb8_tile(dst, stride)
                 .unwrap()
             );
-            if !vectorized() {
+            #[cfg(target_arch = "x86_64")]
+            let supported = vectorized();
+            #[cfg(target_arch = "aarch64")]
+            let supported = std::arch::is_aarch64_feature_detected!("neon");
+            if !supported {
                 assert!(!view(color).try_write_rgb8_tile(dst, stride).unwrap());
                 assert!(dst.iter().all(|&b| b == 0xa5));
                 continue;

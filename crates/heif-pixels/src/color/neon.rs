@@ -53,6 +53,7 @@ unsafe fn blocks<const ROWS: usize>(
 
 #[target_feature(enable = "neon")]
 pub(super) unsafe fn tile_pair(
+    stride: usize,
     dst: &mut [u8],
     first: &[u8],
     second: &[u8],
@@ -63,7 +64,8 @@ pub(super) unsafe fn tile_pair(
     let w = first.len();
     let n = w & !15;
     assert_eq!(second.len(), w);
-    let (top, bottom) = dst.split_at_mut(3 * w);
+    let (top, bottom) = dst.split_at_mut(stride);
+    let top = &mut top[..3 * w];
     let bottom = &mut bottom[..3 * w];
     // SAFETY: both output slices are disjoint, valid for 3*w bytes each,
     // and n is the largest multiple of 16 not greater than w.
