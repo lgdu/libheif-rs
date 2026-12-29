@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Diagnostic link only. Both front ends wrap exactly the dav1d ABI calls
 // made by their own objects. The installed dav1d DSO is unchanged.
+#ifdef HEIF_AVIF_LAYERS
+#define _GNU_SOURCE
+#include "codec_workers.h"
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <dav1d/dav1d.h>
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -96,9 +101,17 @@ int __wrap_dav1d_open(Dav1dContext **ctx, const Dav1dSettings *settings) {
         allocators[i] = config.allocator;
         config.allocator = (Dav1dPicAllocator){&allocators[i], allocate, release};
     }
+    // dav1d creates its task pool when opening a decoder. Distinguish
+    // those threads from grid jobs started by the adapter.
+#ifdef HEIF_AVIF_LAYERS
+    in_decoder = 1;
+#endif
     struct stamp t = start();
     int rc = __real_dav1d_open(ctx, &config);
     record(t, 1);
+#ifdef HEIF_AVIF_LAYERS
+    in_decoder = 0;
+#endif
     return rc;
 }
 int __wrap_dav1d_data_wrap(Dav1dData *data, const uint8_t *buf, size_t sz,
@@ -140,6 +153,9 @@ DROP(data_unref, Dav1dData *)
 DROP(close, Dav1dContext **)
 
 void avif_meter_begin(void) {
+#ifdef HEIF_AVIF_LAYERS
+    pthread_once(&resolved, resolve);
+#endif
     Dav1dSettings config;
     __real_dav1d_default_settings(&config);
     standard = config.allocator;
@@ -161,8 +177,20 @@ void avif_meter_finish(void) {
     measuring = 0;
     unsigned count = used, contexts = opened, calls = 0;
     if (!contexts || !count || threads[0] <= 0 || contexts != pictures) abort();
+#ifdef HEIF_AVIF_LAYERS
+    int maximum = 1;
+    unsigned pools = 0;
+    for (unsigned i = 0; i < contexts; ++i) {
+        if (threads[i] <= 0) abort();
+        if (threads[i] > maximum) maximum = threads[i];
+        if (threads[i] > 1) ++pools;
+    }
+    uint64_t worker = decoder_worker_cpu();
+    if (!!pools != !!started || started < pools) abort();
+#else
     for (unsigned i = 1; i < contexts; ++i)
         if (threads[i] != threads[0] || threads[i] != 1) abort();
+#endif
     struct point edges[2 * CAP];
     int64_t cpu = 0, sum = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -184,7 +212,14 @@ void avif_meter_finish(void) {
         last = edges[i].wall;
     }
     if (depth || cpu <= 0 || sum < (int64_t)busy || !busy) abort();
+#ifdef HEIF_AVIF_LAYERS
+    fprintf(stderr, "AVIF_LAYERS %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRId64
+            " %" PRIu64 " %" PRId64 " %u %u %u %d %u %u %" PRIu64 "\n",
+            end-begin.wall, process, caller, sum, busy, cpu, calls, count-calls,
+            contexts, maximum, pools, started, worker);
+#else
     fprintf(stderr, "AVIF_SELF %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRId64
             " %" PRIu64 " %" PRId64 " %u %u %u %d\n", end-begin.wall, process,
             caller, sum, busy, cpu, calls, count-calls, contexts, threads[0]);
+#endif
 }

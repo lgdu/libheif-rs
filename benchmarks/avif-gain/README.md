@@ -1,5 +1,43 @@
 # AVIF gain map benchmark
 
+## P20 library time and whole-process memory
+
+On a clean Linux machine with Rust 1.85, a C/C++ toolchain, CMake,
+Python 3.11+, NumPy, curl and dpkg-deb, run
+
+```sh
+bash benchmarks/avif-gain/p20_hdr.sh "$(mktemp -d)"
+```
+
+The [manual comparison](../../.github/workflows/p20-hdr.yml) uses the same
+17 inputs as the [HDR study](../../docs/avif-hdr.zh-CN.md) with one and
+four CPUs on x86-64, one and two on ARM64. The fixed Debian dav1d 1.5.1
+library is identical on both paths on each host. Each comparison verifies
+the decoded layers and the complete display output before measuring them.
+The two measurements use different programs.
+
+* **Library time** covers opening an in-memory file, decoding the base
+  with any alpha and reading the separate gain image at its own depth.
+  Both programs receive the same untimed metadata. Rust resolves the gain
+  through its public API. The reference can use the ID directly. Neither
+  program runs the external C++ tone mapper. The diagnostic link retains
+  the original object files and times calls at the dav1d API boundary.
+  For serial calls subtract the union of codec intervals from wall time.
+  For parallel grids subtract caller and native child CPU from process CPU.
+  Callbacks count towards the library. Save both clocks.
+* **Full decode** uses the ordinary display workers without any meter.
+  This includes composition to linear BT.2020 RGB16 or RGBA16 at one stop
+  of headroom. The reference uses libheif plus its separate C++ compositor.
+  Record median elapsed time and maximum process RSS including inputs,
+  temporary memory, decoder, libraries and final pixels.
+
+Each program runs twice for warmup and 12 times in alternating order.
+Only library time (at least 2×) and full-process RSS (at least 30% lower)
+determine acceptance. Full elapsed time is reported for every case.
+The older study below retained its original end-to-end timing criterion.
+
+## Original interoperability and quality study
+
 `run.py` checks ISO 21496-1 interoperability, file size and quality at Q80 and Q90. Performance scores cover **Q90 decoding and HDR composition only**.
 
 - **A** uses libheif 1.23.7 for AVIF grids, item access and image coding. The C++ reference writes and reads `tmap` through generic item APIs and implements HDR composition independently.

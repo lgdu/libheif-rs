@@ -1,0 +1,44 @@
+name: AVIF HDR layer and display comparison
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native GitHub-hosted Linux runner
+        type: choice
+        default: both
+        options: [both, x86_64, aarch64]
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.platform == 'both' && '["x86_64","aarch64"]' || inputs.platform == 'x86_64' && '["x86_64"]' || '["aarch64"]') }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: "1.85.0"
+      JOBS: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the platform and prepare the fixture tools
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          work=$(mktemp -d "$RUNNER_TEMP/hdr.XXXXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          python3 -m pip install --only-binary=:all: --no-deps --target "$work/deps" numpy==2.3.5
+          echo "PYTHONPATH=$work/deps" >> "$GITHUB_ENV"
+      - name: Compare the decoded layers and the complete HDR output
+        run: bash benchmarks/avif-gain/p20_hdr.sh "$WORK"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hdr-${{ matrix.arch }}
+          path: ${{ env.WORK }}/hdr-${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 10

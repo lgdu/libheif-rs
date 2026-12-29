@@ -2,7 +2,7 @@
 // Diagnostic workers only. Link adapter references through --wrap. The two
 // unmodified decoder DSOs keep their original calls, memory and threading.
 #define _GNU_SOURCE
-#include <dlfcn.h>
+#include "codec_workers.h"
 #include <inttypes.h>
 #include <libde265/de265.h>
 #include <pthread.h>
@@ -18,14 +18,10 @@
 typedef uint64_t ns;
 typedef de265_decoder_context *Context;
 typedef const de265_image *Image;
-typedef void *(*Run)(void *);
-enum { MAX_CALLS = 32768, MAX_THREADS = 1024 };
+enum { MAX_CALLS = 32768 };
 struct sample { ns start, end, cpu; };
-struct worker { Run fn; void *arg; ns cpu; };
 static struct sample spans[MAX_CALLS], outer;
-static struct worker children[MAX_THREADS];
-static atomic_uint used, opened, freed, pushes, planes, started, joined, requested;
-static _Thread_local int in_decoder;
+static atomic_uint used, opened, freed, pushes, planes, requested;
 static int measuring;
 static ns process_start;
 
@@ -33,34 +29,6 @@ static ns clock_ns(clockid_t clock) {
     struct timespec t;
     if (clock_gettime(clock, &t)) abort();
     return (ns)t.tv_sec * 1000000000 + (ns)t.tv_nsec;
-}
-
-// libde265 1.1.3 may create a pool even with num_codec_threads=1. Count
-// CPU on those threads separately from the thread invoking the decoder.
-// A grid worker launched by the container stays outside this branch.
-static void *decoder_worker(void *opaque) {
-    struct worker *w = opaque;
-    in_decoder = 1;
-    void *result = w->fn(w->arg);
-    w->cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
-    atomic_fetch_add(&joined, 1);
-    return result;
-}
-
-static int (*create_thread)(pthread_t *, const pthread_attr_t *, Run, void *);
-static pthread_once_t resolved = PTHREAD_ONCE_INIT;
-static void resolve(void) {
-    create_thread = dlsym(RTLD_NEXT, "pthread_create");
-    if (!create_thread) abort();
-}
-
-int pthread_create(pthread_t *id, const pthread_attr_t *attr, Run fn, void *arg) {
-    pthread_once(&resolved, resolve);
-    if (!in_decoder) return create_thread(id, attr, fn, arg);
-    unsigned i = atomic_fetch_add(&started, 1);
-    if (i >= MAX_THREADS) abort();
-    children[i] = (struct worker){fn, arg, 0};
-    return create_thread(id, attr, decoder_worker, &children[i]);
 }
 
 static struct sample enter(void) {
@@ -147,8 +115,7 @@ void heic_meter_finish(void) {
     measuring = 0;
     ENSURE(opened && opened == freed);
     ENSURE(pushes && planes);
-    ENSURE(started == joined);
-    ns last = outer.start, total = 0, busy = 0, cpu = 0, worker = 0;
+    ns last = outer.start, total = 0, busy = 0, cpu = 0, worker = decoder_worker_cpu();
     qsort(spans, used, sizeof(spans[0]), compare);
     for (unsigned i = 0; i < used; ++i) {
         struct sample s = spans[i];
@@ -160,7 +127,6 @@ void heic_meter_finish(void) {
             last = s.end;
         }
     }
-    for (unsigned i = 0; i < started; ++i) worker += children[i].cpu;
     fprintf(stderr, "HEIC_SELF %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
             " %" PRIu64 " %" PRIu64 " %" PRIu64 " %u %u %u %u %u %u\n",
             outer.end - outer.start, process, caller, total, busy, cpu, worker, used,
