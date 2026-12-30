@@ -345,6 +345,8 @@ pub(super) struct Settings {
     pub codec_threads: i32,
     pub grid_threads: u32,
     pub budget: Option<std::sync::Arc<crate::limits::Budget>>,
+    /// Bitstream range and matrix are known only once native planes arrive.
+    pub defer_rgb8_scratch: bool,
     pub grid_warnings: std::sync::atomic::AtomicUsize,
     pub color_signal: std::sync::Mutex<Option<Nclx>>,
     pub ignore_transformations: bool,
@@ -406,6 +408,7 @@ impl Settings {
             codec_threads: o.num_codec_threads,
             grid_threads: 0,
             budget: None,
+            defer_rgb8_scratch: false,
             grid_warnings: std::sync::atomic::AtomicUsize::new(0),
             color_signal: std::sync::Mutex::new(None),
             ignore_transformations: o.ignore_transformations != 0,

@@ -178,6 +178,9 @@ impl Lane {
                 return Err(EXCEEDED);
             }
             let (w, h) = t.sample_dimensions(index).ok_or(BAD)?;
+            if let Some(budget) = &settings.budget {
+                budget.check_pixels(w, h)?;
+            }
             if limits.max_image_size_pixels != 0
                 && u64::from(w) * u64::from(h) > limits.max_image_size_pixels
             {

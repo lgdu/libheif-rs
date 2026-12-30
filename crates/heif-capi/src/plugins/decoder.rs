@@ -276,8 +276,8 @@ impl Selected {
             h.info.profile,
             h.info.premultiplied,
             o,
-            space,
-            chroma,
+            (space, chroma),
+            None,
         )
     }
     // Each auxiliary item has its own elementary stream. Never share decoder
@@ -467,15 +467,23 @@ fn borrow_rows(img: &Image, mask: bool) -> Result<(Rows<'_>, heif_pixels::Format
     Ok((rows, fmt))
 }
 pub(crate) fn render_frame(
-    img: Image,
-    mask: Option<Image>,
+    mut img: Image,
+    mut mask: Option<Image>,
     profile: Option<heif_core::Nclx>,
     prem: bool,
     options: &crate::options::Settings,
-    space: i32,
-    chroma: i32,
+    (space, chroma): (i32, i32),
+    frame_budget: Option<&std::sync::Arc<crate::limits::Budget>>,
 ) -> Result<Image, Error> {
     use crate::{decode::output, image::background};
+    // Still images already have a decode reservation. Sequence callbacks
+    // can return an arbitrary valid layout, including pre-charged planes.
+    if let Some(budget) = frame_budget {
+        img.retain_frame(budget)?;
+        if let Some(mask) = &mut mask {
+            mask.retain_frame(budget)?;
+        }
+    }
     if mask.is_none()
         && !options.convert_hdr_to_8bit
         && options.profile.is_none()
@@ -507,7 +515,11 @@ pub(crate) fn render_frame(
     } else {
         output::render(view, mask, prem, space, chroma, options, false)?
     };
-    Ok(Image::new(out)?)
+    let mut image = Image::new(out)?;
+    if let Some(budget) = frame_budget {
+        image.retain_frame(budget)?;
+    }
+    Ok(image)
 }
 
 #[cfg(all(

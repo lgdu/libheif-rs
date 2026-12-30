@@ -10,6 +10,8 @@ pub(crate) struct Stream {
     state: State,
     selected: Selected,
     limits: Box<Limits>,
+    // Derived limits may point at the registered root until free_decoder.
+    _account: Option<std::sync::Arc<crate::limits::Budget>>,
 }
 
 // SAFETY: the C plugin ABI permits calls from library worker threads. The
@@ -32,7 +34,10 @@ fn status(result: Error) -> Result<(), Error> {
 
 impl Stream {
     pub(crate) fn open(selected: Selected, o: &Settings, limits: Limits) -> Result<Self, Error> {
-        let limits = Box::new(limits);
+        let mut limits = Box::new(limits);
+        if let Some(budget) = &o.budget {
+            limits.parent = budget.as_limits();
+        }
         let cfg = Config {
             format: selected.format,
             strict: o.strict.into(),
@@ -62,6 +67,7 @@ impl Stream {
                 state: State(state, free),
                 selected,
                 limits,
+                _account: o.budget.clone(),
             })
         }
     }

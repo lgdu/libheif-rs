@@ -102,6 +102,43 @@ pub(super) struct Image {
 pub(crate) type PlaneView<'a> = (&'a [u8], usize, i32, u32, u32);
 
 impl Image {
+    /// Keep a decoded frame charged across C calls. A v6 plugin using
+    /// heif_image_add_plane_safe may already hold per-plane reservations
+    /// against the same context. Never count those a second time.
+    pub(crate) fn retain_frame(
+        &mut self,
+        budget: &std::sync::Arc<crate::limits::Budget>,
+    ) -> Result<(), Error> {
+        budget.check_pixels(self.width, self.height)?;
+        let charged = |r: &Option<crate::limits::Reservation>| {
+            r.as_ref().is_some_and(|r| r.belongs_to(budget))
+        };
+        if charged(&self._reservation) {
+            return Ok(());
+        }
+        let limits = budget.snapshot();
+        let channels = self
+            .channels
+            .iter()
+            .filter(|c| !charged(&c._reservation))
+            .map(|c| {
+                let p = &c.plane;
+                let bytes = u64::try_from(p.bits)
+                    .map_err(|_| Failure::Limit)?
+                    .div_ceil(8);
+                let (_, padded) = limits.plane_layout(p.width, p.height, bytes)?;
+                Ok(padded.max(p.pixels.len() as u64))
+            });
+        let extra = self
+            .components
+            .extra
+            .iter()
+            .filter(|e| !charged(&e._reservation))
+            .map(|e| Ok(std::mem::size_of_val(e.data.as_slice()) as u64));
+        self._reservation = Some(budget.retain_frame(channels.chain(extra))?);
+        Ok(())
+    }
+
     pub(crate) fn plane(&self, channel: i32) -> Option<PlaneView<'_>> {
         let Some(c) = self.find(channel) else {
             // heif_image_add_component can allocate a channel-backed plane,
@@ -295,7 +332,21 @@ pub(crate) unsafe extern "C" fn heif_decode_image(
         o.budget = Some(h.limits().clone());
         h.limits().check_area(&h.info)?;
         let data = h.decode_data()?;
-        let (reservation, index) = h.limits().reserve_indexed(&h.info, chroma, &data)?;
+        // The direct full-range 4:2:0 -> RGB24 path has no planar RGB
+        // intermediate. Defer this part until the actual signal is known.
+        o.defer_rgb8_scratch = plugin.is_none()
+            && h.info.plugin_format().is_none()
+            && h.info.coded
+            && !h.info.unci
+            && !h.info.alpha
+            && h.info.luma == 8
+            && h.info.preferred == (0, 1)
+            && (colorspace, chroma) == (RGB, RGB8)
+            && (h.info.width, h.info.height) == (h.info.ispe_width, h.info.ispe_height)
+            && !(o.only_preferred && o.upsampling != 1);
+        let (reservation, index) =
+            h.limits()
+                .reserve_indexed(&h.info, chroma, &data, o.defer_rgb8_scratch)?;
         let mut img = if let Some(p) = plugin {
             p.decode(h, &data, &o, colorspace, chroma)?
         } else if h.info.plugin_format().is_some()

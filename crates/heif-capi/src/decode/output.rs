@@ -102,6 +102,22 @@ pub(crate) fn planes(
         {
             return Err(Failure::Invalid);
         }
+        let _intermediate = if options.defer_rgb8_scratch {
+            let signal = view.source_color();
+            let direct = view.format() == Format::I420
+                && mask.is_none()
+                && signal.full_range
+                && !matches!(signal.matrix, 0 | 8 | 11 | 14);
+            options
+                .budget
+                .as_ref()
+                .filter(|_| !direct)
+                .map(|b| b.reserve_rgb_scratch(size.0, size.1, view.format().bit_depth()))
+                .transpose()
+                .map_err(|_| Failure::Limit)?
+        } else {
+            None
+        };
         render(view, mask, prem, colorspace, chroma, options, info.overlay)
     };
     match info.codec {

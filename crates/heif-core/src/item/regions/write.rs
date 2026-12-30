@@ -14,6 +14,45 @@ use crate::{
 use crate::{MaskCompression, TextCompression, writer::Writer};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy)]
+enum ReferenceEdit<'a> {
+    Add([u8; 4], u32, &'a [u32]),
+    Remove([u8; 4], u32, u32),
+}
+
+// The parsed index validated each group and the requested edge is unique.
+// Copy original 16- or 32-bit target words without reordering the others.
+fn remove_master(
+    w: &mut Writer,
+    kind: &[u8; 4],
+    payload: &[u8],
+    version: u8,
+    child: u32,
+    master: u32,
+) -> Result<bool> {
+    let width = if version == 0 { 2 } else { 4 };
+    let mut r = Reader(payload);
+    if r.uint(width)? as u32 != child {
+        return Ok(false);
+    }
+    let count = r.uint(2)?;
+    for i in 0..count {
+        if r.uint(width)? as u32 != master {
+            continue;
+        }
+        if count > 1 {
+            let start = w.start(kind);
+            w.0.extend_from_slice(&payload[..width]);
+            w.u16((count - 1) as u16);
+            w.0.extend_from_slice(&payload[width + 2..width + 2 + i * width]);
+            w.0.extend_from_slice(r.0);
+            w.end(start);
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 impl RegionItem {
     fn encode(&self, budget: usize, compression: MaskCompression) -> Result<(Vec<u8>, Vec<u16>)> {
         let size = self.reference_size;
@@ -712,7 +751,50 @@ impl<'a> RegionWriter<'a> {
         {
             return Err(Error::Limit);
         }
-        self.write_edits(&[], Some((kind, from, targets)), None, None)
+        self.write_edits(
+            &[],
+            Some(ReferenceEdit::Add(kind, from, targets)),
+            None,
+            None,
+        )
+    }
+
+    /// Remove one thumbnail (`thmb`) or auxiliary (`auxl`) association.
+    /// Other owners, item IDs, hidden flags and compressed media are
+    /// preserved. A formerly visible child with no remaining parents can
+    /// become a top-level image. A premultiplied master requires a pixel
+    /// conversion before removing its coverage, so this edit is rejected.
+    pub fn write_without_image_reference(
+        &self,
+        kind: [u8; 4],
+        child: u32,
+        master: u32,
+    ) -> Result<Vec<u8>> {
+        if !matches!(&kind, b"auxl" | b"thmb")
+            || !self.index.item(child).is_some_and(|i| i.is_image)
+            || !self.index.item(master).is_some_and(|i| i.is_image)
+        {
+            return Err(Error::Invalid("image reference"));
+        }
+        let mut matches = 0;
+        for edge in self.index.references() {
+            if edge.kind == kind && edge.from == child && edge.to == master {
+                matches += 1;
+            }
+            if &kind == b"auxl" && &edge.kind == b"prem" && edge.from == master && edge.to == child
+            {
+                return Err(Error::Unsupported("premultiplied auxiliary removal"));
+            }
+        }
+        if matches != 1 {
+            return Err(Error::Invalid("missing or duplicate image reference"));
+        }
+        self.write_edits(
+            &[],
+            Some(ReferenceEdit::Remove(kind, child, master)),
+            None,
+            None,
+        )
     }
 
     /// Replace a terminated infe name while retaining the type-specific suffix.
@@ -739,7 +821,7 @@ impl<'a> RegionWriter<'a> {
     fn write_edits(
         &self,
         edits: &[(u32, &crate::TrackMetadata)],
-        reference: Option<([u8; 4], u32, &[u32])>,
+        reference: Option<ReferenceEdit<'_>>,
         rename: Option<(u32, &[u8])>,
         extra: Option<PropertyAddition<'_>>,
     ) -> Result<Vec<u8>> {
@@ -835,6 +917,11 @@ impl<'a> RegionWriter<'a> {
             {
                 continue;
             }
+            if let Some(ReferenceEdit::Remove(kind, child, master)) = reference {
+                if b.kind == kind && remove_master(&mut w, &kind, b.payload, v, child, master)? {
+                    continue;
+                }
+            }
             w.leaf(&b.kind, b.payload);
         }
         let id_field = |w: &mut Writer, id: u16| {
@@ -844,7 +931,7 @@ impl<'a> RegionWriter<'a> {
                 w.u32(u32::from(id))
             }
         };
-        if let Some((kind, from, targets)) = reference {
+        if let Some(ReferenceEdit::Add(kind, from, targets)) = reference {
             let entry = w.start(&kind);
             id_field(&mut w, from as u16);
             w.u16(targets.len() as u16);

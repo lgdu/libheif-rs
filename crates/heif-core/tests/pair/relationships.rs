@@ -491,3 +491,72 @@ fn author_mixed_thumbnail_then_edit_existing_item_without_reencoding() {
         }
     }
 }
+
+#[test]
+fn detach_one_master_preserves_other_edges_and_media() {
+    use heif_core::RegionWriter;
+    for av1 in [true, false] {
+        let photos = [
+            picture(av1, 3, 128, 96, 8, true),
+            picture(av1, 1, 128, 96, 8, true),
+            picture(av1, 3, 128, 96, 8, true),
+            picture(av1, 0, 64, 48, 8, true),
+            picture(av1, 0, 128, 96, 8, true),
+            single(av1, 1, 64, 48),
+        ];
+        let files = photos.each_ref().map(Vec::as_slice);
+        let mut collection = ImageCollection::new(&files, 1).unwrap();
+        collection.set_depth(4, 1).unwrap();
+        collection.set_alpha(5, 1, true).unwrap();
+        let mut data = collection.write().unwrap();
+        for (kind, child, owners) in [(*b"thmb", 6, &[1, 2, 3][..]), (*b"auxl", 4, &[2, 3][..])] {
+            data = RegionWriter::new(&data)
+                .unwrap()
+                .write_with_reference(kind, child, owners)
+                .unwrap();
+        }
+        for master in 1..=3 {
+            let source = RegionWriter::new(&data).unwrap();
+            assert!(
+                source
+                    .write_without_image_reference(*b"dimg", 4, master)
+                    .is_err()
+            );
+            assert!(
+                source
+                    .write_without_image_reference(*b"auxl", 5, 1)
+                    .is_err()
+            );
+            let a = source
+                .write_without_image_reference(*b"auxl", 4, master)
+                .unwrap();
+            let edit = RegionWriter::new(&a).unwrap();
+            assert!(
+                edit.write_without_image_reference(*b"auxl", 4, master)
+                    .is_err()
+            );
+            let b = edit
+                .write_without_image_reference(*b"thmb", 6, master)
+                .unwrap();
+            let index = ImageIndex::parse(&b).unwrap();
+            assert_eq!(index.primary_id(), 1);
+            assert!(index.top_level_images().map(|i| i.id).eq(1..=3));
+            assert_eq!(index.alpha_image_id(1).unwrap(), Some(5));
+            for id in 1..=3 {
+                assert_eq!(
+                    index.depth_image_id(id).unwrap(),
+                    (id != master).then_some(4)
+                );
+                assert!(index.thumbnails(id).eq((id != master).then_some(6)));
+            }
+            let remaining: Vec<_> = (1..=3).filter(|&i| i != master).collect();
+            assert!(index.reference_groups(6).eq([(*b"thmb", remaining)]));
+            for (i, file) in files.iter().enumerate() {
+                assert_eq!(
+                    index.resolve(i as u32 + 1).unwrap().data,
+                    PrimaryItem::parse(file).unwrap().data
+                );
+            }
+        }
+    }
+}

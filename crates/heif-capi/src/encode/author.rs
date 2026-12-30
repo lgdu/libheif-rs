@@ -59,8 +59,31 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
     let index = ImageIndex::parse(ctx.bytes()).map_err(Failure::from)?;
     let child = index.item(from).ok_or(Failure::NoItem)?;
     let relation = matches!(&kind, b"thmb" | b"auxl");
-    if relation && (!child.is_top_level() || from == index.primary_id() || targets.len() != 1) {
-        return Err(INVALID);
+    if relation {
+        let same_role = match &kind {
+            b"thmb" => child.is_thumbnail && !child.is_auxiliary,
+            b"auxl" => child.is_auxiliary && !child.is_thumbnail,
+            _ => false,
+        };
+        if (!child.is_top_level() && !same_role)
+            || child.is_mask
+            || from == index.primary_id()
+            || targets.len() > 1000
+        {
+            return Err(INVALID);
+        }
+        // A child may have multiple masters, including across consecutive
+        // calls. Reject the entire batch if any edge is a duplicate.
+        let mut owners = std::collections::BTreeSet::new();
+        for r in index
+            .references()
+            .filter(|r| r.from == from && r.kind == kind)
+        {
+            owners.insert(r.to);
+        }
+        if targets.iter().any(|&id| !owners.insert(id)) {
+            return Err(INVALID);
+        }
     }
     for &to in targets {
         let parent = index.item(to).ok_or(Failure::NoItem)?;
@@ -68,6 +91,16 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
             return Err(INVALID);
         }
     }
+    let check_auxiliaries = |data: &[u8]| -> Result<(), Error> {
+        let after = ImageIndex::parse(data).map_err(Failure::from)?;
+        after.auxiliary_type(from).map_err(Failure::from)?;
+        for &id in targets {
+            // Validate depth, alpha and prem pairing for every owner,
+            // including owners other than the current primary.
+            after.other_auxiliary_images(id).map_err(Failure::from)?;
+        }
+        Ok(())
+    };
     if ctx.imported_still() {
         // Keep the existing derived graph, alpha pairing and mask indices
         // immutable. Only attach independent pictures or descriptive items.
@@ -83,11 +116,7 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
             .and_then(|w| w.write_with_reference(kind, from, targets))
             .map_err(Failure::from)?;
         if &kind == b"auxl" {
-            let after = ImageIndex::parse(&data).map_err(Failure::from)?;
-            after.auxiliary_type(from).map_err(Failure::from)?;
-            after
-                .other_auxiliary_images(targets[0])
-                .map_err(Failure::from)?;
+            check_auxiliaries(&data)?;
         }
         return ctx.replace_still(data);
     }
@@ -104,6 +133,13 @@ fn references(ctx: &mut Context, kind: [u8; 4], from: u32, targets: &[u32]) -> R
     c.edits
         .reference(c.next_id() - 1, kind, from, targets)
         .map_err(Failure::from)?;
+    if &kind == b"auxl" {
+        let primary = c.primary.load(Ordering::Relaxed);
+        let data = c.serialize(primary)?;
+        check_auxiliaries(&data)?;
+        ctx.publish(c, data, primary, primary)?;
+        return Ok(());
+    }
     c.commit(ctx)
 }
 

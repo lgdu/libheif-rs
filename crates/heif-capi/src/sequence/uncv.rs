@@ -104,28 +104,25 @@ impl Track {
             return Err(Failure::Limit.into());
         }
         let (sample, _) = self.reader_packet(emitted, once)?;
-        let mut available = budget
-            .input_limit()
-            .checked_sub(sample.bytes.len())
-            .ok_or(Failure::Limit)?;
+        let mut planes = Vec::with_capacity(layout.components.len() + 1);
+        planes.push(Ok(sample.bytes.len() as u64));
         for (i, c) in layout.components.iter().enumerate() {
             let (w, h) = layout
                 .dimensions(i, track.width, track.height)
                 .map_err(Failure::from)?;
-            available = available
-                .checked_sub(
-                    (w as usize)
-                        .checked_mul(h as usize)
-                        .and_then(|n| n.checked_mul(c.bytes()))
-                        .ok_or(Failure::Limit)?,
-                )
+            let bytes = (w as usize)
+                .checked_mul(h as usize)
+                .and_then(|n| n.checked_mul(c.bytes()))
                 .ok_or(Failure::Limit)?;
+            planes.push(Ok(bytes as u64));
         }
+        let _inputs = budget.retain_frame(planes.into_iter())?;
         let mut raw = layout
             .decode_packet(track.width, track.height, &sample.bytes)
             .map_err(Failure::from)?;
         raw.color = track.color;
         let mut image = crate::image::unci::with_settings(raw, space, chroma, settings)?;
+        image.retain_frame(budget)?;
         image.extra = sample.extra;
         Ok(image)
     }

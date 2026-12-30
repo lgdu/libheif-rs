@@ -327,6 +327,10 @@ pub(super) struct Reservation {
 }
 
 impl Reservation {
+    pub(super) fn belongs_to(&self, budget: &Arc<Budget>) -> bool {
+        Arc::ptr_eq(&self.account, budget)
+    }
+
     pub(super) fn into_image(mut self) -> Self {
         self.account
             .live
@@ -372,6 +376,21 @@ impl Budget {
             held,
             output,
         })
+    }
+
+    pub(super) fn retain_frame(
+        self: &Arc<Self>,
+        mut blocks: impl Iterator<Item = Result<u64, Error>>,
+    ) -> Result<Reservation, Error> {
+        let limits = self.snapshot();
+        let bytes = blocks.try_fold(0u64, |sum, block| {
+            let bytes = block?;
+            if exceeds(bytes, limits.max_memory_block_size) {
+                return Err(EXCEEDED);
+            }
+            sum.checked_add(bytes).ok_or(EXCEEDED)
+        })?;
+        self.reserve(bytes, 0, limits.max_total_memory)
     }
 
     pub(super) fn retain(self: &Arc<Self>, bytes: usize) -> Result<Reservation, Error> {
@@ -472,7 +491,8 @@ impl Budget {
         chroma: i32,
         data: &[u8],
     ) -> Result<Reservation, Error> {
-        self.reserve_indexed(info, chroma, data).map(|(r, _)| r)
+        self.reserve_indexed(info, chroma, data, false)
+            .map(|(r, _)| r)
     }
 
     pub(super) fn reserve_indexed<'a>(
@@ -480,6 +500,7 @@ impl Budget {
         info: &Info,
         chroma: i32,
         data: &'a [u8],
+        defer_rgb8_scratch: bool,
     ) -> Result<(Reservation, Option<ImageIndex<'a>>), Error> {
         self.check_area(info)?;
         let limits = self.snapshot();
@@ -514,7 +535,7 @@ impl Budget {
         let (coded, index) = limits.coded_inputs(data, info)?;
         // Account for planar RGB in the reference conversion before packing.
         // The native backend's own internal allocations remain independent.
-        let intermediate = if (10..=15).contains(&chroma) {
+        let intermediate = if (10..=15).contains(&chroma) && !defer_rgb8_scratch {
             limits.planar(info.width, info.height, 3, info.luma, false)?
         } else {
             0
@@ -890,6 +911,31 @@ mod tests {
 
     fn box_bytes(kind: &[u8; 4], bytes: &[u8]) -> Vec<u8> {
         [&(bytes.len() as u32 + 8).to_be_bytes()[..], kind, bytes].concat()
+    }
+
+    #[test]
+    fn retained_frame_blocks_are_atomic_and_reusable() {
+        let mut account = Budget::default();
+        account.limits.get_mut().max_memory_block_size = 512;
+        account.limits.get_mut().max_total_memory = 1024;
+        let account = Arc::new(account);
+        let hold = account
+            .retain_frame([Ok(512), Ok(128)].into_iter())
+            .ok()
+            .unwrap();
+        assert!(hold.belongs_to(&account));
+        assert!(!hold.belongs_to(&Arc::new(Budget::default())));
+        for blocks in [[Ok(1), Ok(384)], [Ok(1), Ok(513)], [Ok(1), Err(EXCEEDED)]] {
+            assert!(account.retain_frame(blocks.into_iter()).is_err());
+            assert_eq!(account.live.load(Ordering::Relaxed), 640);
+        }
+        let full = account.retain_frame([Ok(384)].into_iter()).ok().unwrap();
+        assert_eq!(account.live.load(Ordering::Relaxed), 1024);
+        drop(hold);
+        drop(full);
+        assert!(account.retain_frame([Ok(513)].into_iter()).is_err());
+        assert!(account.retain_frame([Ok(512), Ok(512)].into_iter()).is_ok());
+        assert_eq!(account.live.load(Ordering::Relaxed), 0);
     }
 
     #[test]

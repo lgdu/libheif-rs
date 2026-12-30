@@ -626,8 +626,9 @@ unsafe extern "C" fn heif_track_decode_next_image(
             "libde265"
         };
         // SAFETY: versioned options and any nested pointers are valid for this call.
-        let settings =
+        let mut settings =
             unsafe { crate::options::Settings::read(opts, decoder, alpha, playback.is_some())? };
+        settings.budget = t.budget.clone();
         // SAFETY: v8 introduced this field. Read only the common prefix.
         let once = unsafe {
             !opts.is_null() && (*opts).version >= 8 && (*opts).ignore_sequence_editlist != 0
@@ -640,14 +641,22 @@ unsafe extern "C" fn heif_track_decode_next_image(
         }
         if let Some(state) = playback.as_mut() {
             let (image, mask, prem, profile) = state.decode(t, *emitted, once, &settings)?;
-            *emitted += 1;
-            drop(locked);
             let extra = image.extra.clone();
-            let mut image =
-                crate::plugins::render_frame(image, mask, None, prem, &settings, space, chroma)?;
+            let mut image = crate::plugins::render_frame(
+                image,
+                mask,
+                None,
+                prem,
+                &settings,
+                (space, chroma),
+                t.budget.as_ref(),
+            )?;
             image.extra = extra;
             profile.apply(&mut image);
+            // A failed budget check leaves the public ordinal intact.
+            // The lane can re-seek on a retry through either alias.
             *out = owned(image);
+            *emitted += 1;
             return Ok(());
         }
         if t.decoder.is_none() {
@@ -668,9 +677,18 @@ unsafe extern "C" fn heif_track_decode_next_image(
         let count = t.decoder.as_ref().ok_or(END)?.track().frame_count();
         let index = t.position(*emitted, count, once)?;
         let dec = t.decoder.as_mut().ok_or(END)?;
+        let budget = t.budget.as_ref().ok_or(BAD)?;
+        let physical = dec.track().frame_timing(index).ok_or(BAD)?.sample_index;
+        let (w, h) = dec.track().sample_dimensions(physical).ok_or(BAD)?;
+        budget.check_pixels(w, h)?;
         let mut f = dec.seek_frame(index as u64).map_err(|_| Failure::Decode)?;
-        *emitted += 1;
-        drop(locked);
+        // Plane buffers owned by this layer stay live while rendering.
+        // Decoder-private memory is not visible to the C context.
+        let _inputs = budget.retain_frame(
+            std::iter::once(&f.image)
+                .chain(f.alpha.as_ref())
+                .map(|p| Ok(p.bytes.len() as u64)),
+        )?;
         // Like Track_Visual::decode_next_image, advance stts by the
         // output slot. The returned picture ID selects auxiliary metadata,
         // not the duration of an earlier/later decode slot for B frames.
@@ -702,7 +720,9 @@ unsafe extern "C" fn heif_track_decode_next_image(
         )?)?;
         image.extra = t.read(|e| ImageExtra::from_sample(duration, e.samples.get(f.sample_index)));
         profile.apply(&mut image);
+        image.retain_frame(budget)?;
         *out = owned(image);
+        *emitted += 1;
         Ok(())
     })
 }

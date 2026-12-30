@@ -66,6 +66,7 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           bash benchmarks/c-api/p222_native.sh target/libheif-bench/libheif-1.23.7 \
             target/libheif-bench/install/include "$PWD/target/c-api/rust/libheif.so.1" target/c-api/p22
+          bash benchmarks/c-api/p222_cases.sh
       - name: Check external multi-description and long-GOP playback
         if: inputs.public_samples
         env:
