@@ -1,0 +1,157 @@
+name: Verify and attach mobile SDKs
+on:
+  workflow_dispatch:
+    inputs:
+      android_run:
+        description: Successful Android AAR run ID
+        type: string
+        required: true
+      ios_run:
+        description: Successful iOS XCFramework run ID
+        type: string
+        required: true
+      manifest_sha256:
+        description: Leave empty to verify only. Enter the SHA256SUMS-mobile digest from verification to publish.
+        type: string
+        required: false
+permissions: {}
+env:
+  GH_REPO: ${{ github.repository }}
+  CORE: 01c85ceff4198390a5a6677d9bde9c36bb3ab548
+  TAG: v0.2.0
+  EXPECTED: ${{ inputs.manifest_sha256 }}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.0'
+      MOBILE_WORK: ${{ github.workspace }}/target/mobile
+      PYTHONDONTWRITEBYTECODE: '1'
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require successful builds of this source and the released core
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID: ${{ inputs.android_run }}
+          IOS: ${{ inputs.ios_run }}
+        run: |
+          set -euo pipefail
+          [[ -z "$EXPECTED" || "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse "$TAG^{commit}")" = "$CORE"
+          for platform in android ios; do
+            run=$ANDROID; other=ios
+            if [[ "$platform" == ios ]]; then run=$IOS; other=android; fi
+            [[ "$run" =~ ^[0-9]+$ ]]
+            gh api "repos/$GH_REPO/actions/runs/$run" > run.json
+            jq -e --arg path ".github/workflows/mobile-$platform.yml" '
+              .path == $path and .head_repository.full_name == env.GH_REPO and
+              (.event == "push" or .event == "workflow_dispatch") and
+              (.head_branch == "sdk/mobile-0.2.0" or .head_branch == "main") and
+              .conclusion == "success"' run.json
+            revision=$(jq -r .head_sha run.json)
+            git merge-base --is-ancestor "$CORE" "$revision"
+            git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+            git diff --exit-code "$revision" "$GITHUB_SHA" -- ".github/workflows/mobile-$platform.yml" \
+              tools/release/mobile ":(exclude)tools/release/mobile/$other/**" \
+              ':(exclude)tools/release/mobile/README*.md' ':(exclude)tools/release/mobile/distribution.py'
+          done
+          gh release download "$TAG" -p 'libheif-rs-0.2.0-source.tar.gz'
+          sha256sum -c tools/release/mobile/core.sha256
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.android_run }}
+          name: mobile-android
+          path: packages/android
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ios_run }}
+          name: mobile-ios
+          path: packages/ios
+      - name: Verify both formats and package the dependencies, sources and examples
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          bash tools/release/mobile/prepare.sh
+          test "$(cat "$MOBILE_WORK/COMMIT")" = "$CORE"
+          python3 tools/release/mobile/notices.py "$MOBILE_WORK"
+          python3 tools/release/stage-mobile.py "$MOBILE_WORK" packages dist
+          python3 tools/release/mobile/distribution.py "$MOBILE_WORK" . dist
+          check=$(mktemp -d)
+          tar -xzf dist/*-mobile-source.tar.gz -C "$check"
+          (
+            cd "$check/libheif-rs-0.2.0-mobile-source"
+            CARGO_HOME="$check/empty" MOBILE_WORK="$check/rebuild" CARGO_NET_OFFLINE=true bash prepare.sh
+            python3 notices.py "$check/rebuild"
+          )
+          cmp "$MOBILE_WORK/wrapper/Cargo.lock" "$check/rebuild/wrapper/Cargo.lock"
+          diff -qr "$MOBILE_WORK/notices" "$check/rebuild/notices"
+          diff -qr "$MOBILE_WORK/headers" "$check/rebuild/headers"
+          unzip -tq dist/*-mobile-examples.zip
+      - name: Compute mobile manifest
+        id: hash
+        run: |
+          set -euo pipefail
+          cd dist
+          LC_ALL=C sha256sum libheif-rs-* | tee SHA256SUMS-mobile
+          test "$(wc -l < SHA256SUMS-mobile)" = 5
+          digest=$(sha256sum SHA256SUMS-mobile | cut -d' ' -f1)
+          echo "digest=$digest" | tee -a "$GITHUB_OUTPUT"
+          { echo '~~~'; cat SHA256SUMS-mobile; sha256sum SHA256SUMS-mobile; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          [[ -z "$EXPECTED" || "$EXPECTED" == "$digest" ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.manifest_sha256 != ''
+        with:
+          name: mobile-bundle
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+  attach:
+    needs: verify
+    if: inputs.manifest_sha256 != '' && needs.verify.outputs.digest == inputs.manifest_sha256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mobile-bundle
+          path: dist
+      - name: Attach only the verified files without changing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          echo "$EXPECTED  SHA256SUMS-mobile" | sha256sum -c -
+          sha256sum --strict -c SHA256SUMS-mobile
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > ../release.json
+          jq -e '.tag_name == env.TAG and .target_commitish == env.CORE and
+            (.draft == false) and (.prerelease == false) and
+            any(.assets[]; .name=="SHA256SUMS")' ../release.json
+          files=()
+          for file in libheif-rs-0.2.0-android.aar libheif-rs-0.2.0-ios-{dynamic,static}.xcframework.zip \
+              libheif-rs-0.2.0-mobile-examples.zip libheif-rs-0.2.0-mobile-source.tar.gz SHA256SUMS-mobile; do
+            test -s "$file"
+            if [[ $file != SHA256SUMS-mobile ]]; then grep -Fqx "$(sha256sum "$file")" SHA256SUMS-mobile; fi
+            if jq -e --arg f "$file" 'any(.assets[]; .name==$f)' ../release.json >/dev/null; then
+              digest=sha256:$(sha256sum "$file" | cut -d' ' -f1)
+              jq -e --arg f "$file" --arg d "$digest" 'any(.assets[]; .name==$f and .digest==$d)' ../release.json
+            else
+              files+=("$file")
+            fi
+          done
+          if (( ${#files[@]} )); then gh release upload "$TAG" "${files[@]}"; fi
