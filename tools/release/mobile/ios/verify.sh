@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Build consumers using only the extracted XCFrameworks, including Swift's Clang importer.
+source "$(dirname "$0")/../env.sh"
+verify=$work/consumer
+mkdir -p "$verify"
+export DEVELOPER_DIR=$(xcode-select -p)
+unset CC CXX AR SDKROOT
+for form in dynamic static; do
+    unzip -q "$out/$sdk-ios-$form.xcframework.zip" -d "$verify/$form"
+done
+for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
+    source "$here/target.sh" "$target"
+    slice=ios-arm64
+    if [[ $platform == iphonesimulator ]]; then slice=ios-arm64_x86_64-simulator; fi
+    for form in static dynamic; do
+        folder=$verify/$form/libheif.xcframework/$slice
+        dest=$verify/$form/$target
+        mkdir -p "$dest"
+        if [[ $form == dynamic ]]; then
+            codesign --verify --strict "$folder/libheif.framework"
+            args=(-F "$folder" -framework libheif -Wl,-rpath,"$folder")
+            swift=(-F "$folder" -framework libheif -Xlinker -rpath -Xlinker "$folder")
+        else
+            args=(-DLIBHEIF_STATIC_BUILD -I"$folder/Headers" "$folder/libheif.a"
+                -framework Security -framework CoreFoundation -liconv -lresolv)
+            swift=(-Xcc -DLIBHEIF_STATIC_BUILD -I "$folder/Headers" "$folder/libheif.a"
+                -framework Security -framework CoreFoundation -liconv -lresolv)
+        fi
+        "$CC" -std=c11 "$src/benchmarks/c-api/p171_select.c" "${args[@]}" -o "$dest/c"
+        "$CXX" -std=c++17 "$src/benchmarks/c-api/p201_linkage.cc" "${args[@]}" -o "$dest/cpp"
+        "$CC" -std=c11 "$here/roundtrip.c" "${args[@]}" -o "$dest/roundtrip"
+        xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
+            "$here/ios/HeifReader.swift" "$here/ios/Smoke.swift" "${swift[@]}" -o "$dest/swift"
+        for app in c cpp roundtrip swift; do
+            codesign --force --sign - --timestamp=none "$dest/$app"
+            if [[ $form == static ]]; then
+                if otool -L "$dest/$app" | grep -q 'libheif.framework'; then exit 1; fi
+            else
+                otool -L "$dest/$app" | grep -F '@rpath/libheif.framework/libheif'
+            fi
+        done
+        echo "$form $target C / C++ / Swift clients linked"
+    done
+done
+udid=$(xcrun simctl list devices available -j | python3 -c '
+import json,sys
+devices = json.load(sys.stdin)["devices"]
+print(next(d["udid"] for k in sorted(devices, reverse=True) if "iOS-" in k
+           for d in devices[k] if d["name"].startswith("iPhone") and d["isAvailable"]))')
+xcrun simctl bootstatus "$udid" -b
+trap 'xcrun simctl shutdown "$udid" || true' EXIT
+heic=$upstream/examples/example.heic
+avif=$upstream/tests/data/clap_cropped_irot_imir.avif
+for form in dynamic static; do
+    dest=$verify/$form/aarch64-apple-ios-sim
+    for mode in c cpp; do
+        xcrun simctl spawn "$udid" "$dest/$mode" libde265 "$heic" |grep -Fx 'libde265 1280x854 9563ad71245621e0'
+        xcrun simctl spawn "$udid" "$dest/$mode" dav1d "$avif" |grep -Fx 'dav1d 64x64 9a67e30862ebb142'
+    done
+    xcrun simctl spawn "$udid" "$dest/roundtrip" "$dest/test.avif"
+    xcrun simctl spawn "$udid" "$dest/swift" "$heic" "$avif" | tee "$dest/swift.log"
+    grep -F 'Swift reader passed' "$dest/swift.log"
+    echo "iOS simulator $form passed"
+done
+cmp "$verify/dynamic/aarch64-apple-ios-sim/test.avif" "$verify/static/aarch64-apple-ios-sim/test.avif"
