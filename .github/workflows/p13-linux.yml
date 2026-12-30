@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential binutils cmake pkg-config curl git python3 python3-pil python3-numpy ffmpeg \
             libaom-dev libdav1d-dev libx265-dev libssl-dev libbrotli-dev zlib1g-dev libnuma-dev \
-            libjpeg-dev libpng-dev libwebp-dev libtiff-dev libsdl2-dev
+            libjpeg-dev libpng-dev liblcms2-2 libwebp-dev libtiff-dev libsdl2-dev
           python3 -m pip install --no-deps --require-hashes --target target/compat-tools -r tools/compatibility/requirements.txt
           echo "PYTHONPATH=$PWD/target/compat-tools" >> "$GITHUB_ENV"
           node_include="$(dirname "$(dirname "$(realpath "$(command -v node)")")")/include/node"
@@ -55,6 +55,12 @@ jobs:
         run: bash benchmarks/c-api/native.sh reference
       - name: Check ABI, C, C++, Go and Node-API clients
         run: bash benchmarks/c-api/native.sh clients
+      - name: Compare mixed collections, live handles, tile edits and ICC transforms
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: bash benchmarks/c-api/p21.sh
       - name: Verify relocation of the exact candidate library
         run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -140,6 +146,7 @@ jobs:
             target/c-api/abi/c-*.csv
             target/c-api/c-*.csv
             target/c-api/p20/*.csv
+            target/c-api/p21/*.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv
@@ -177,9 +184,10 @@ jobs:
           python3 benchmarks/c-api/p134.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p135.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p13_final.py --compare target/reports --output target/summary
+          python3 benchmarks/c-api/p21_report.py target/reports --summary target/summary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         with:
           name: linux-summary
           if-no-files-found: error
           retention-days: 10
-          path: target/summary/p13-*.csv
+          path: target/summary/*.csv
