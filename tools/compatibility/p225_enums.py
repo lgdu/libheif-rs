@@ -5,6 +5,7 @@
 import argparse
 import csv
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -145,6 +146,12 @@ def main():
             missing = [i + 1 for i, k in enumerate(sorted(items)) if k in diff]
             compile_client(args.work / "candidate", source, label, missing)
     compile_client(args.work / "candidate", client(replaced), "upgrade")
+    # Exercise the published migration example, not only generated patterns.
+    guide = Path(__file__).resolve().parents[2] / "docs/upgrading-0.3.md"
+    [example] = re.findall(r"^```rust\n(.*?)^```", guide.read_text(), re.M | re.S)
+    require("use heif_heic::IccIntent;" in example, "missing upgrade example")
+    for crate in ("heif_heic", "heif_avif"):
+        compile_client(args.work / "candidate", example.replace("heif_heic::", crate + "::"), crate)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     with args.output.open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")

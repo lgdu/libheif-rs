@@ -51,7 +51,9 @@ class P21Review(unittest.TestCase):
                     for arch in ARCHES:
                         self.assertIn((f"reports-{arch}", proof), reports)
                 if record["复核方式"] in ("新增对照", "Rust 专测"):
-                    self.assertEqual(row["计划"], "P21")
+                    advanced = {"多图与主图选择", "Alpha 通道", "预乘 Alpha", "网格解码",
+                                "资源限制", "进度与取消", "JavaScript 绑定"}
+                    self.assertEqual(row["计划"], "P22" if row["条目"] in advanced else "P21")
                     self.assertIn(record["本次核验范围"], row["Rust 对应或差距"])
 
     def test_native_regression(self):

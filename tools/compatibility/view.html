@@ -54,7 +54,7 @@ header a{white-space:nowrap}
 </style>
 <header>
 <h1>libheif-rs　功能兼容性矩阵</h1>
-<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p219.zh-CN.md">P21 验收</a></p>
+<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p22.zh-CN.md">P22 验收</a></p>
 </header>
 <main>
 <div id="cards"></div>
@@ -197,7 +197,7 @@ function render() {
       if (key === "api" && calls.has(r[2])) {
         node(details,"strong","两端均实际调用的客户端");
         for (const [arch, clients] of calls.get(r[2])) node(details,"div",arch+" · "+clients);
-        link(details,"P21.9 调用清单","https://github.com/lgdu/libheif-rs/blob/main/docs/p219/direct.csv");
+        link(details,"双平台调用清单","https://github.com/lgdu/libheif-rs/blob/main/docs/p219/direct.csv");
       }
       if (key === "api" && r[2] === "heif_error_success") {
         node(details,"div","公开数据对象。C 客户端读取错误码、子码和消息指针。");

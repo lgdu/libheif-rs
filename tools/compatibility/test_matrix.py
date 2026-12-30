@@ -97,7 +97,8 @@ class MatrixTests(unittest.TestCase):
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
-            self.assertEqual(row.phase, "P21" if name in ("独立图块", "ICC 配置") else "P20")
+            expected = {"独立图块": "P21", "ICC 配置": "P21", "AVIF ISO 增益图封装": "P22"}
+            self.assertEqual(row.phase, expected.get(name, "P20"))
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
     def test_p20_renditions_and_repeat_builds(self):
@@ -181,7 +182,7 @@ class MatrixTests(unittest.TestCase):
         for name, proof in (("HEIC Apple 增益图解码", "docs/p20/apple.csv"),
                             ("AVIF ISO HDR 合成", "docs/p20/pq.csv"),
                             ("网格解码", "crates/native/grid/scalar.rs")):
-            self.assertEqual(features[name].phase, "P21" if name == "网格解码" else "P20")
+            self.assertEqual(features[name].phase, "P20" if name == "HEIC Apple 增益图解码" else "P22")
             self.assertIn(proof, features[name].evidence.split())
 
     def test_p20_layer_grids_and_native_abis(self):
@@ -289,7 +290,7 @@ class MatrixTests(unittest.TestCase):
                 return list(csv.DictReader(f))
 
         feature, = [r for r in self.latest["features"] if r.name == "WebCodecs"]
-        self.assertEqual(feature.phase, "P21")
+        self.assertEqual(feature.phase, "P22")
         self.assertIn("docs/p20/web-passes.csv", feature.evidence.split())
         self.assertIn("docs/p219/display.csv", feature.evidence.split())
         cases = read("web-monochrome.csv")
@@ -4416,7 +4417,8 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(list(self.tables), list(embedded["rows"]))
             self.assertEqual(len(embedded["audit"]), 96)
             self.assertEqual(Counter(r["批次"] for r in embedded["audit"]),
-                             {"P21.5": 7, "P21.6": 8, "P21.7": 10, "P21.8": 16, "P21.9": 55})
+                             {"P21.5": 1, "P21.6": 3, "P21.7": 3, "P21.8": 8, "P21.9": 43,
+                              "P22.1": 9, "P22.2": 12, "P22.3": 13, "P22.4": 3, "P22.5": 1})
             with (ROOT / "docs/p219/direct.csv").open(newline="") as stream:
                 self.assertEqual(embedded["calls"], list(csv.DictReader(stream)))
             with (ROOT / "docs/c-abi-rust.csv").open(newline="") as stream:

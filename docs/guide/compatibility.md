@@ -2,6 +2,15 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
+## Testing the 0.3.0 candidate
+
+The [upgrade guide](../upgrading-0.3.md) covers Rust enum matching, C reader lifetimes
+and mobile cancellation. The [P22 comparison](../p22.zh-CN.md) uses the same
+libheif 1.23.7 reference on Linux x86-64 and ARM64. Check the [96 partially
+implemented features](../p22/review.csv) for the tested behavior and outstanding
+differences. Android and iOS results currently cover [simulators and link tests](../p22/mobile.csv).
+Physical device testing is pending.
+
 ## C and C++ SDKs
 
 The [v0.2.0 release](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0)
@@ -87,8 +96,8 @@ libaom encoder and decoder. [Go](../../bindings/go/check.sh) and [Node](../../bi
 clients exercise both providers. See the [browser playback tests](../p194-web.zh-CN.md) for WebAssembly coverage.
 
 Build the shared library with the x265 and libaom development packages alongside
-dav1d and libde265. Memory budgets cover a subset of allocations. Keep the
-experimental library in a separate directory. The [compatibility inventory](../compatibility.zh-CN.md) tracks
+dav1d and libde265. Memory budgets cover a subset of allocations. Use an application-local
+installation while testing a replacement. The [compatibility inventory](../compatibility.zh-CN.md) tracks
 implementation and verification separately for each upstream declaration, behavior,
 option, codec combination and test case. [Generate a searchable offline view](../../CONTRIBUTING.md#compatibility-inventory).
 

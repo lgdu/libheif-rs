@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
+"""Verify original workflow ZIPs locally, before extraction. No credentials or network required."""
+
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import re
+from zipfile import ZipFile
+
+from p219_report import ARCHES, DOCS, read, require
+
+
+def digest(stream):
+    h = sha256()
+    while data := stream.read(1024 * 1024):
+        h.update(data)
+    return h.hexdigest()
+
+
+def locate(roots, row):
+    run, name = row["run_id"], row["artifact"]
+    require(
+        run.isdecimal() and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name),
+        "invalid artifact identifier",
+    )
+    matches = [
+        root / run / (name + ".zip") for root in roots if (root / run / (name + ".zip")).is_file()
+    ]
+    require(len(matches) == 1, f"need one archive for {run}/{name}")
+    path = matches[0]
+    require(path.stat().st_size == int(row["bytes"]), f"size changed: {name}")
+    with path.open("rb") as source:
+        require(digest(source) == row["sha256"], f"SHA-256 mismatch: {name}")
+    return path
+
+
+def members(path):
+    hashes = {}
+    with ZipFile(path) as archive:
+        for item in archive.infolist():
+            require(item.filename not in hashes, f"repeated member: {item.filename}")
+            with archive.open(item) as stream:
+                hashes[item.filename] = digest(stream)
+    return hashes
+
+
+def verify(roots, reports):
+    runs = read(reports / "workflows.csv")
+    owners = {r["run_id"]: r["purpose"] for r in runs if r["conclusion"] == "success"}
+    require(
+        len(owners) == len(runs) and len({r["revision"] for r in runs}) == 1,
+        "inconsistent workflow runs",
+    )
+    packages = read(reports / "sdks.csv")
+    require({p["commit"] for p in packages} == {runs[0]["revision"]}, "SDK commit differs from workflow")
+    inventory = {}
+    for row in read(reports / "artifacts.csv"):
+        name = row["artifact"]
+        purpose = owners[row["run_id"]]
+        key = purpose, name
+        require(key not in inventory, f"ambiguous artifact name: {name}")
+        inventory[key] = locate(roots, row)
+    require(
+        {owner for owner, _ in inventory} == set(owners.values()) - {"ci"},
+        "missing workflow output",
+    )
+
+    # An archive upload may use different ZIP timestamps or entry order.
+    for arch in ARCHES:
+        first, second = (
+            members(inventory["offline-sdk", f"{prefix}-sdk-{arch}"]) for prefix in ("first", "second")
+        )
+        require(first == second and len(first) == 12, f"offline build changed: {arch}")
+        (release,) = [
+            v for k, v in first.items() if k.startswith("release/") and k.endswith("-sdk.tar.gz")
+        ]
+        (row,) = [r for r in read(reports / "default-sdk.csv") if r["arch"] == arch]
+        require(
+            release == row["archive"] and row["commit"] == runs[0]["revision"], "offline SDK mismatch"
+        )
+
+    bundles = {}
+    control = {}
+    for (owner, _), path in inventory.items():
+        if owner in ("linux-sdk", "desktop-sdk", "desktop-control", "android", "ios"):
+            target = control if owner == "desktop-control" else bundles
+            for name, checksum in members(path).items():
+                if name.endswith(("-sdk.tar.gz", ".aar", ".xcframework.zip")):
+                    require(name not in target, f"duplicate package: {name}")
+                    target[name] = checksum
+    if "desktop-control" in owners.values():
+        second = read(reports / "sdk-control.csv")
+        require(
+            len(control) == 2
+            and control.keys() <= bundles.keys()
+            and set(control.values()) == {r["package_sha256"] for r in second}
+            and {r["commit"] for r in second} == {runs[0]["revision"]},
+            "desktop control build differs from tested binaries",
+        )
+    require(
+        len(bundles) == 7 and set(bundles.values()) == {r["package_sha256"] for r in packages},
+        "package set differs from tested binaries",
+    )
+    print(
+        len(inventory),
+        "archives,",
+        len(bundles),
+        "packages, two identical offline rebuilds per architecture",
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("roots", nargs="+", type=Path, help="parents of <run id>/<artifact>.zip")
+    parser.add_argument("--reports", type=Path, default=DOCS / "p22")
+    args = parser.parse_args()
+    verify(args.roots, args.reports)

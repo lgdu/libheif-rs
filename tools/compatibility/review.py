@@ -1219,3 +1219,90 @@ def p219(tables):
                 gap = gap.replace("未覆盖索引色渲染和有符号像素交付", "未覆盖有符号像素交付")
                 gap = gap.rstrip("。") + "。P21.6 " + note
         tables["codecs"][i] = replace(row, gap=gap, evidence=" ".join(dict.fromkeys(paths)))
+
+
+def p22_audit():
+    """The latest scoped observation for each partial feature, with its original date."""
+    with (BASE / "p22/review.csv").open(newline="") as f:
+        entries = list(csv.DictReader(f))
+    previous = {(r["模块"], r["条目"]): r for r in p219_audit()}
+    if len(entries) != len(previous) or set(previous) != {(r["模块"], r["条目"]) for r in entries}:
+        raise ValueError("P22 must retain every partial feature exactly once")
+    for row in entries:
+        old = previous[row["模块"], row["条目"]]
+        if not all(row.values()) or row["上游位置"] != old["上游位置"]:
+            raise ValueError(f"Missing or stale P22 audit for {row['条目']}")
+        if row == old:
+            continue
+        links = row["对应报告或仓库路径"].split()
+        if not re.fullmatch(r"P22\.[1-5]", row["批次"]) or not links or any(
+            not re.fullmatch(r"docs/p22/[a-z0-9_-]+\.csv", path) or not (ROOT / path).is_file()
+            for path in links
+        ):
+            raise ValueError(f"Missing P22 report for {row['条目']}")
+    return entries
+
+
+def p22(tables):
+    audit = {(r["模块"], r["条目"]): r for r in p22_audit()}
+    # Replaying a test on another host does not change implementation history.
+    updated = {
+        "HEVC 配置", "图像引用", "任意辅助图", "缩略图", "深度图", "多图与主图选择",
+        "Alpha 通道", "预乘 Alpha", "AVIF ISO 增益图封装", "AVIF ISO 增益图解码", "AVIF ISO HDR 合成",
+        "网格解码", "网格编码", "逐帧解码", "流式输入", "资源限制", "插件 ABI", "进度与取消",
+        "VVC", "AVC", "JPEG", "JPEG 2000", "WebCodecs", "JavaScript 绑定", "随附工具与集成",
+    }
+    proofs = {}
+    for i, row in enumerate(tables["features"]):
+        if row.implementation != "部分实现":
+            continue
+        record = audit[row.group, row.name]
+        phase = row.phase
+        paths = row.evidence.split() + ["docs/p22/review.csv"]
+        gap = row.gap
+        if record["批次"].startswith("P22."):
+            proofs[row.name] = record["对应报告或仓库路径"].split()
+            paths.extend(["docs/p22.zh-CN.md", *proofs[row.name]])
+            gap = gap.rstrip("。") + f'。 {record["批次"]} {record["本次核验范围"]}。'
+            if row.name in updated:
+                phase = "P22"
+        tables["features"][i] = replace(
+            row, phase=phase, gap=gap, evidence=" ".join(dict.fromkeys(paths))
+        )
+    if missing := updated - proofs.keys():
+        raise ValueError(f"Missing P22 feature evidence {missing}")
+
+    backends = {
+        ("AVC", "ffmpeg"): ("AVC", "完整帧可报告逐行、上场优先和下场优先。分离场仍拒绝。"),
+        ("JPEG", "libjpeg(-turbo)"): ("JPEG", "5 份外部 CMYK 与 YCCK 输出与 Pillow 一致。"),
+        ("JPEG", "ffmpeg"): ("JPEG", "支持不透明 GBRAP 和四分量 YCCK 的 YUVA444P 输出。未应用印刷设备 ICC。"),
+        ("JPEG2000", "OpenJPEG"): ("JPEG 2000", "索引图支持直通透明度与调色板预乘 Alpha。"),
+        ("JPEG2000", "ffmpeg"): ("JPEG 2000", "索引图支持直通透明度与调色板预乘 Alpha。"),
+        ("VVC", "ffmpeg"): ("VVC", "9 组设置产生 8 份不同的码流，FFmpeg 与两版 VVdeC 标量输出逐平面一致。"),
+        ("VVC", "vvdec"): ("VVC", "在 ARM64 上对 3.3.0 与 3.4.0-dev 使用标量。单独复核 SIMDe 分派和编译选项。"),
+    }
+    for i, row in enumerate(tables["codecs"]):
+        if row.kind != "解码" or (row.group, row.name) not in backends:
+            continue
+        feature, note = backends[row.group, row.name]
+        gap = row.gap.replace("，YCCK 明确拒绝", "").rstrip("。") + "。P22 " + note
+        paths = row.evidence.split() + proofs[feature]
+        tables["codecs"][i] = replace(row, gap=gap, evidence=" ".join(dict.fromkeys(paths)))
+
+    api = {
+        "heif_context_read_from_reader": "通用上下文",
+        "heif_context_get_image_handle": "通用上下文",
+        "heif_context_get_security_limits": "资源限制",
+        "heif_decode_image": "公开 C ABI",
+        "heif_register_decoder_plugin": "插件 ABI",
+        "heif_track_decode_next_image": "插件 ABI",
+        "heif_context_add_item_reference": "图像引用",
+        "heif_context_add_item_references": "图像引用",
+        "heif_context_get_item_references": "图像引用",
+    }
+    for i, row in enumerate(tables["api"]):
+        if row.name in api:
+            paths = row.evidence.split() + proofs[api.pop(row.name)]
+            tables["api"][i] = replace(row, evidence=" ".join(dict.fromkeys(paths)))
+    if api:
+        raise ValueError(f"Unknown C calls in P22 {sorted(api)}")
