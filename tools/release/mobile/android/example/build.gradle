@@ -3,7 +3,11 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.1.20'
 }
 
+def heifAar = fileTree(dir: 'libs', include: 'libheif-rs-*-android.aar').singleFile
+def published020 = heifAar.name == 'libheif-rs-0.2.0-android.aar'
+
 android {
+    sourceSets.main.java.srcDir(published020 ? 'src/v020/java' : 'src/cancellable/java')
     namespace 'io.github.lgdu.heif.example'
     compileSdk 35
     ndkVersion '28.2.13676358'
@@ -26,6 +30,5 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
-    def sdk = fileTree(dir: 'libs', include: 'libheif-rs-*-android.aar')
-    implementation files(sdk.singleFile)
+    implementation files(heifAar)
 }

@@ -40,3 +40,21 @@ for abi in arm64-v8a x86_64; do
         grep -Fx "lib/$abi/$so.so" apk-contents
     done
 done
+
+# A user following the README can pair this source tree with the last
+# published AAR. Build a second app against that exact binary in candidate CI.
+if [[ ${MOBILE_TEST_V020:-0} == 1 ]]; then
+    cp -R "$here/android/example" "$work/legacy"
+    mkdir -p "$work/legacy/libs" "$work/legacy/src/debug"
+    cp -R "$work/app/src/debug/assets" "$work/legacy/src/debug/assets"
+    aar=libheif-rs-0.2.0-android.aar
+    dest="$work/legacy/libs/$aar"
+    curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+        "https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/$aar" -o "$dest"
+    echo "ae8a5c4c04f15b802355154e19acf72d76b67f16d529ebaa85bb1e10cb859919  $dest" | sha256sum -c -
+    "$work/$gradle/bin/gradle" -p "$work/legacy" -I "$work/mirror.gradle" \
+        --offline --no-daemon --max-workers "$jobs" assembleDebug
+    apks=(legacy/build/outputs/apk/debug/*.apk)
+    [[ ${#apks[@]} == 1 && -s ${apks[0]} ]]
+    cp "${apks[0]}" "$work/legacy.apk"
+fi

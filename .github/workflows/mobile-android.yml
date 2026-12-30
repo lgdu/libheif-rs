@@ -22,6 +22,7 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.85.0'
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
       MOBILE_CORE: ${{ inputs.candidate && 'checkout' || 'release' }}
+      MOBILE_TEST_V020: ${{ inputs.candidate && '1' || '0' }}
       MOBILE_WORK: ${{ github.workspace }}/target/mobile-android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

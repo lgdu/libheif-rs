@@ -86,7 +86,7 @@ def planes(data, reference):
     require(offset == len(data), "trailing bytes")
 
 
-def compare(out):
+def compare(out, aliasing=False):
     base = Path(os.environ["VVC_VECTOR_DIR"])
     ref = Path(os.environ["VVC_REFERENCE"])
     scalar = Path(os.environ["VVC_SCALAR_REFERENCE"])
@@ -102,6 +102,13 @@ def compare(out):
     vectors = sorted(base.glob("*.266"))
     require(len(vectors) == 9, "expected all nine decodable cases")
     for deps, version in [(stable, "3.3.0"), (head, "3.4.0-dev")]:
+        if aliasing:
+            checked = head / "aliasing" / version
+            require(
+                not (checked / "lib/libvvdec.so.3").samefile(deps / "lib/libvvdec.so.3"),
+                "expected separate rebuild",
+            )
+            deps = checked
         env = os.environ.copy()
         env.pop("LD_PRELOAD", None)
         env["LD_LIBRARY_PATH"] = str(deps / "lib") + ":" + env["LD_LIBRARY_PATH"]
@@ -149,11 +156,12 @@ def compare(out):
                     ]
 
 
-def main():
+def main(aliasing=False):
     root = Path(os.environ["VVC_VECTOR_DIR"]).parent
+    file = "vvc-aliasing.csv" if aliasing else "vvc-dispatch.csv"
     with tempfile.TemporaryDirectory(dir=root) as tmp:
-        rows = list(compare(Path(tmp) / "decoded.yuv"))
-    with (root / "vvc-dispatch.csv").open("w", newline="") as f:
+        rows = list(compare(Path(tmp) / "decoded.yuv", aliasing))
+    with (root / file).open("w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         writer.writerow(
             "version dispatch encoder quality packet_sha256 plane bytes different first_x first_y max_delta direct_sha256 ffmpeg_sha256 effective".split()
@@ -172,6 +180,18 @@ def main():
             "maximum",
         )
 
+    if aliasing:
+        require(all(r[7] == 0 for r in rows), "check residuals with -fno-strict-aliasing")
+        with (root / "vvc-dispatch.csv").open() as f:
+            clean = list(csv.reader(f))[1:]
+        for current, reference in zip(rows, clean, strict=True):
+            require(
+                current[:6] == reference[:6] and current[-2:] == reference[-2:],
+                "dispatch, input or reference changed",
+            )
+
 
 if __name__ == "__main__":
     main()
+    if platform.machine() == "aarch64":
+        main(aliasing=True)

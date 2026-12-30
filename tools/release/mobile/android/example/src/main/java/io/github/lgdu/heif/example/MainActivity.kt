@@ -112,7 +112,7 @@ class MainActivity : Activity() {
             try {
                 val encoded = reader(signal)
                 signal.throwIfCanceled()
-                val image = Heif.decode(encoded, signal)
+                val image = readWithSignal(encoded, signal)
                 // Keep large originals out of the UI's GPU texture cache.
                 val side = maxOf(image.width, image.height)
                 bitmap = if (side <= 2048) image else {
@@ -191,8 +191,8 @@ class MainActivity : Activity() {
         }
         val cancelled = CancellationSignal().apply { cancel() }
         val small = assets.open("test.avif").use { it.readBytes() }
-        check(runCatching { Heif.decode(small, cancelled) }.exceptionOrNull() is OperationCanceledException)
-        val retry = Heif.decode(small, CancellationSignal())
+        check(runCatching { readWithSignal(small, cancelled) }.exceptionOrNull() is OperationCanceledException)
+        val retry = readWithSignal(small, CancellationSignal())
         check(retry.width == 64 && retry.height == 64)
         retry.recycle()
         marker("Kotlin, JNI and both Prefab providers passed")
@@ -200,7 +200,7 @@ class MainActivity : Activity() {
         // Debug-only public fixture. Hashes of all pixels are checked by
         // the C and C++ consumers. Check several Bitmap coordinates too.
         val data = assets.open("large.heic").use { it.readBytes() }
-        val full = Heif.decode(data, CancellationSignal())
+        val full = readWithSignal(data, CancellationSignal())
         check(full.width == 8064 && full.height == 6048)
         check(full.getPixel(0, 0) == Color.rgb(255, 208, 11))
         check(full.getPixel(4032, 3024) == Color.rgb(128, 0, 0))
