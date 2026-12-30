@@ -1,0 +1,7 @@
+reader,api,cap,retained,result,retry,retry_pixel,retry_duration
+upstream,0,42000,3,6/1000,0/0,116,16
+upstream,5,10000,7,0/0,13/0,-1,0
+upstream,6,10000,2,6/1000,0/0,99,55
+rust,0,42000,2,6/1000,0/0,74,55
+rust,5,10000,2,6/1000,0/0,83,55
+rust,6,10000,2,6/1000,0/0,99,55

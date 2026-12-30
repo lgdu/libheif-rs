@@ -203,7 +203,15 @@ jobs:
           python3 benchmarks/c-api/p13_final.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p21_report.py target/reports --summary target/summary
           python3 -m unittest discover -s benchmarks/c-api -p 'test_p219_*.py'
+          python3 -m unittest discover -s benchmarks/c-api -p 'test_p22_*.py'
           python3 benchmarks/c-api/p219_report.py target/reports --summary target/summary --output target/p219-pair
+          python3 benchmarks/c-api/p22_report.py target/reports --output target/p22-pair
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: p22-summary
+          if-no-files-found: error
+          retention-days: 10
+          path: target/p22-pair/*.csv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         with:
           name: p219-summary

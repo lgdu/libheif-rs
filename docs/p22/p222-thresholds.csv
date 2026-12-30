@@ -1,0 +1,5 @@
+codec,reader,packet_a,packet_b,first_cold,first_warm,both_warm,retry_warm
+heic,upstream,33,33,77932,77965,127132,73854
+heic,rust,33,33,77932,77932,127099,73821
+avif,upstream,36,36,77935,77971,127138,73860
+avif,rust,36,36,77935,77935,127102,73824
