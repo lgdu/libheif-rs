@@ -48,7 +48,7 @@ elif [[ $1 == test ]]; then
     export AV1_REFERENCE_LIB=$b/libheif HEIC_WASM=$PWD/target/webcodecs/heif_webcodecs.wasm
     cargo fetch --locked
     bash benchmarks/sequence/build-webcodecs.sh
-    bash tools/compatibility/conditional.sh
+    CONDITIONAL_FETCH=1 bash tools/compatibility/conditional.sh
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
 else
     exit 2

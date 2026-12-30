@@ -58,7 +58,7 @@ def cases(work, group, result):
 def main(work, simd='avx2'):
     expected = Counter(cases(work, 'workspace', 'ignored'))
     rows = []
-    for group in ['pinned', 'fixtures', 'parameters', 'av1', 'eight-avif', 'eight-heic', simd]:
+    for group in ['pinned', 'fixtures', 'parameters', 'av1', 'eight-avif', 'eight-heic', simd, 'modern']:
         rows.extend((group, *case, 'ok') for case in cases(work, group, 'ok'))
     if Counter(row[1] for row in rows if row[0] == simd and row[3] == f'hdr::{simd}::tests::matrix_stages') != Counter(['heif_heic', 'heif_avif']):
         raise ValueError(f'missing {simd} diagnostics')
