@@ -264,6 +264,18 @@ mod native {
                             assert!(pixels.bytes == data[20..], "{name} {value} {path}");
                         }
                         assert_eq!(pixels.bytes.len(), raw.len() - 20);
+                        // Export only synthetic inputs. The optional standalone
+                        // decoder audit must run on these very same NAL units.
+                        if let Some(dir) = env::var_os("VVC_VECTOR_DIR") {
+                            let dir = std::path::Path::new(&dir);
+                            let stem = dir.join(format!("{name}-{value}"));
+                            let entry =
+                                heif_vvc::VvcEntry::parse(item.vvc_config.unwrap()).unwrap();
+                            let packet = entry.annex_b(&item.data, true).unwrap();
+                            fs::write(stem.with_extension("266"), packet).unwrap();
+                            fs::write(stem.with_extension("heif"), &rust).unwrap();
+                            fs::write(stem.with_extension("yuv"), &pixels.bytes).unwrap();
+                        }
                         let mut start = 0;
                         for (name_plane, width) in [("Y", 128), ("Cb", 64), ("Cr", 64)] {
                             let end = start + width * width;

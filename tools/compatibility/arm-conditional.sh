@@ -48,7 +48,14 @@ elif [[ $1 == test ]]; then
     export AV1_REFERENCE_LIB=$b/libheif HEIC_WASM=$PWD/target/webcodecs/heif_webcodecs.wasm
     cargo fetch --locked
     bash benchmarks/sequence/build-webcodecs.sh
+    if [[ -x "$deps/preview/deps/bin/vvdecapp" ]]; then
+        export VVC_PREVIEW="$deps/preview" VVC_VECTOR_DIR="$PWD/target/conditional/p224/vectors"
+        mkdir -p "$VVC_VECTOR_DIR"
+    fi
     CONDITIONAL_FETCH=1 bash tools/compatibility/conditional.sh
+    if [[ -n ${VVC_PREVIEW:-} ]]; then
+        python3 tools/compatibility/vvc_dispatch.py
+    fi
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
     P223_REPORT=target/conditional/p223 bash benchmarks/sequence/p223/run.sh --fetch
 else
