@@ -146,6 +146,7 @@ static void* run(void* arg) {
   assert(!heif_unload_plugin(r->info).code);
   return NULL;
 }
+#include "p217_lifecycle.h"
 int main(int argc, char** argv) {
   assert(argc == 10);
 #ifdef _WIN32
@@ -217,9 +218,11 @@ int main(int argc, char** argv) {
     heif_context_free(ctx);
     heif_deinit();
   }
+  int starts = events[0].starts + events[1].starts;
+  int stops = events[0].stops + events[1].stops;
+  across_shutdown(discovery, dirs);
   assert(!pthread_cond_destroy(&cond));
   assert(!pthread_mutex_destroy(&mutex));
-  printf("%d,%d,%d,%d,%d,%d\n", discovery, rounds, workers, events[0].starts + events[1].starts,
-         events[0].stops + events[1].stops, rounds * 4);
+  printf("%d,%d,%d,%d,%d,%d\n", discovery, rounds, workers, starts, stops, rounds * 4);
 }
 #endif

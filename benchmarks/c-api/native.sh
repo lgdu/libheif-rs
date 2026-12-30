@@ -85,6 +85,16 @@ case "$1" in
     fi
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/plugins.sh
     LIBHEIF_EXTRA="$extra" bash benchmarks/c-api/discovery.sh
+    mkdir -p "$work/p219" "$work/registries"
+    for discovery in 0 1; do
+      provider=$rust
+      if [[ $discovery == 1 ]]; then provider=$work/discovery/libheif.so.1; fi
+      bash benchmarks/c-api/p203_plugins.sh "$prefix/include" "$provider" "$discovery" "$work/registries"
+    done
+    {
+      echo 'discovery,rounds,workers,init,cleanup,sessions'
+      cat "$work/registries/plugins-"{0,1}.csv
+    } >"$work/p219/plugin_cycles.csv"
     for suite in contract tracks plugins limits; do
       LIBHEIF_PREFIX="$prefix" LIBHEIF_EXTRA="$extra" bash "benchmarks/c-api/p134_$suite.sh"
     done

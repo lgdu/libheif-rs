@@ -80,6 +80,8 @@ for name in release release-noplugins develop testing fuzzing; do
         LD_LIBRARY_PATH="$extra:${LD_LIBRARY_PATH:-}" LIBHEIF_PLUGIN_PATH="$dir" "$probe" plugins "$dir"
         python3 benchmarks/c-api/package_cli.py --prefix "$prefix" --original "$ref" \
             --extra "$extra" --probe "$probe" --output "$work"
+        python3 benchmarks/c-api/p217_commands.py --tools "$prefix/bin" --source "$src" \
+            --original "$ref" --rust "$prefix/lib" --output "$work/p219"
         # An explicit decoder on the independent discovery build really
         # runs the external dav1d callbacks (including delayed output).
         # Loading the same ID in the release package keeps the graph-aware

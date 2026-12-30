@@ -133,7 +133,7 @@ def check(args, work):
     suffix = ".exe" if WINDOWS else ""
     inputs = [("libde265", args.source / "examples/example.heic"),
               ("dav1d", args.source / "tests/data/clap_cropped_irot_imir.avif")]
-    clients = []
+    clients, prefixes = [], []
     project = ["cmake_minimum_required(VERSION 3.21)", "project(check CXX)",
                "find_package(libheif 1.23.7 EXACT CONFIG REQUIRED NO_DEFAULT_PATH PATHS \"${SDK}\")"]
     for static in (False, True):
@@ -162,6 +162,9 @@ def check(args, work):
         c_client = work / f"c-{kind}{suffix}"
         subprocess.run(["cc", "-std=c11", HERE / "p171_select.c", *flags, "-o", c_client], check=True)
         clients.append((c_client, static))
+        old = work / f"legacy-{kind}{suffix}"
+        subprocess.run(["cc", "-std=c11", HERE / "p217_prefix.c", *flags, "-o", old], check=True)
+        prefixes.append((old, static))
         name = f"cpp-{kind}"
         target = "libheif::heif_static" if static and args.mode == "both" else "libheif::heif"
         project += [f'add_executable({name} "${{CLIENT}}")',
@@ -183,6 +186,13 @@ def check(args, work):
     if len(set(map(tuple, results.values()))) != 1:
         raise ValueError(results)
     print(f"{len(results)} clients agree: {next(iter(results.values()))}")
+    legacy = {}
+    for binary, static in prefixes:
+        linked(binary, static, shared, decoder, env)
+        legacy[binary.name] = tuple(output(binary, codec, path, env=env) for codec, path in inputs)
+    if len(set(legacy.values())) != 1 or any(len(row.splitlines()) != 13 for row in next(iter(legacy.values()))):
+        raise ValueError(f"v1 to v4 decoding clients disagree {legacy}")
+    print(f"{len(prefixes)} library forms passed 26 legacy option checks each")
 
 
 if __name__ == "__main__":
