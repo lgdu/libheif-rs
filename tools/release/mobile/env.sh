@@ -42,3 +42,14 @@ case $(uname -s) in
     Linux) digest=(sha256sum);;
     *) echo "Build on Linux or macOS" >&2; exit 1;;
 esac
+
+# Offline source kits may supply the pinned external fixture explicitly.
+# Keep the file out of the products and of the example project archives.
+prepare_large_grid() {
+    local dest=$1
+    if [[ -n ${MOBILE_LARGE_HEIC:-} ]]; then
+        python3 "$here/large.py" "$dest" --file "$MOBILE_LARGE_HEIC"
+    elif [[ ${MOBILE_CORE:-release} == checkout ]]; then
+        python3 "$here/large.py" "$dest" --source "$src" --data "$work/public" --fetch
+    fi
+}

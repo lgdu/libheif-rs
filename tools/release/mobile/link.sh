@@ -25,6 +25,8 @@ if [[ $system == android ]]; then
             -llog -ldl -lm -Wl,-z,max-page-size=16384 -o "c-$mode"
         "$CXX" -std=c++17 -static-libstdc++ -I"$work/headers" "$src/benchmarks/c-api/p201_linkage.cc" \
             "${libs[@]}" -llog -ldl -lm -Wl,-z,max-page-size=16384 -o "cpp-$mode"
+        "$CC" -std=c11 -O2 -I"$work/headers" "$here/cancel.c" "${libs[@]}" \
+            -llog -ldl -lm -Wl,-z,max-page-size=16384 -o "cancel-$mode"
         "$CC" -std=c11 -I"$work/headers" "$here/roundtrip.c" "${libs[@]}" \
             -llog -ldl -lm -Wl,-z,max-page-size=16384 -o "roundtrip-$mode"
     done

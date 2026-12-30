@@ -3,9 +3,12 @@ package io.github.lgdu.heif.example
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import android.util.Log
 import android.widget.Button
 import android.widget.ImageView
@@ -13,12 +16,22 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import io.github.lgdu.heif.Heif
 import java.io.ByteArrayOutputStream
-import kotlin.concurrent.thread
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private external fun sharedAvailable(): Boolean
     private external fun staticAvailable(): Boolean
     private lateinit var photo: ImageView
+    // Only the UI thread changes the current request. Serialize worker jobs so
+    // a late codec call never overlaps a second large decoded bitmap.
+    private val worker = Executors.newSingleThreadExecutor()
+    private var foreground = false
+    private var pending: ((CancellationSignal) -> ByteArray)? = null
+    private var current: CancellationSignal? = null
+    private var debugGate: CountDownLatch? = null
+    private var verifyPreview = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -44,7 +57,7 @@ class MainActivity : Activity() {
             addView(photo, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         if (intent.getBooleanExtra("verify", false) && assets.list("")?.contains("test.heic") == true) {
-            thread { checkPackagedImages() }
+            worker.execute { checkPackagedImages() }
         }
     }
 
@@ -52,23 +65,97 @@ class MainActivity : Activity() {
     override fun onActivityResult(request: Int, result: Int, value: Intent?) {
         super.onActivityResult(request, result, value)
         if (request == 1 && result == RESULT_OK) value?.data?.let { uri ->
-            thread {
-                val decoded = runCatching { Heif.decode(readImage(uri)) }
-                runOnUiThread {
-                    if (!isDestroyed && !isFinishing) {
-                        decoded.onSuccess { photo.setImageBitmap(it) }
-                            .onFailure { Toast.makeText(this, "Cannot decode image", Toast.LENGTH_LONG).show() }
+            verifyPreview = false
+            select { signal -> readImage(uri, signal) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        foreground = true
+        startPending()
+    }
+
+    override fun onStop() {
+        foreground = false
+        current?.cancel()
+        current = null
+        debugGate?.let {
+            debugGate = null
+            it.countDown()
+            marker("Background cancelled request")
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        current?.cancel()
+        pending = null
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun select(reader: (CancellationSignal) -> ByteArray) {
+        current?.cancel()
+        current = null
+        pending = reader
+        startPending()
+    }
+
+    private fun startPending() {
+        val reader = pending ?: return
+        if (!foreground || current != null) return
+        val signal = CancellationSignal()
+        current = signal
+        worker.execute {
+            var bitmap: Bitmap? = null
+            try {
+                val encoded = reader(signal)
+                signal.throwIfCanceled()
+                val image = Heif.decode(encoded, signal)
+                // Keep large originals out of the UI's GPU texture cache.
+                val side = maxOf(image.width, image.height)
+                bitmap = if (side <= 2048) image else {
+                    try {
+                        fun scaled(n: Int) = maxOf(1, (n.toLong() * 2048 / side).toInt())
+                        Bitmap.createScaledBitmap(image, scaled(image.width), scaled(image.height), true)
+                    } finally {
+                        image.recycle()
+                    }
+                }
+            } catch (_: OperationCanceledException) {
+                // onStart restarts the retained input, unless a new selection replaced it.
+            } catch (error: Exception) {
+                if (!signal.isCanceled) Log.w("HeifExample", "Decode failed", error)
+            }
+            val result = bitmap
+            runOnUiThread {
+                if (current !== signal || !foreground || signal.isCanceled || isDestroyed || isFinishing) {
+                    result?.recycle()
+                } else {
+                    pending = null
+                    current = null
+                    if (result != null) {
+                        photo.setImageBitmap(result)
+                        if (verifyPreview) {
+                            verifyPreview = false
+                            check(result.width == 2048 && result.height == 1536)
+                            marker("Resumed grid displayed")
+                        }
+                    } else {
+                        Toast.makeText(this, "Cannot decode image", Toast.LENGTH_LONG).show()
                     }
                 }
             }
         }
     }
 
-    private fun readImage(uri: Uri): ByteArray {
+    private fun readImage(uri: Uri, signal: CancellationSignal): ByteArray {
         val out = ByteArrayOutputStream()
         requireNotNull(contentResolver.openInputStream(uri)).use { input ->
             val buf = ByteArray(32768)
             while (true) {
+                signal.throwIfCanceled()
                 val n = input.read(buf)
                 if (n < 0) break
                 require(out.size() + n <= 128 * 1024 * 1024)
@@ -79,6 +166,11 @@ class MainActivity : Activity() {
     }
 
     // Debug fixtures are added by the SDK tests only.
+    private fun marker(text: String) {
+        val id = intent.getStringExtra("run")?.takeIf { it.matches(Regex("[0-9a-f]{32}")) } ?: "local"
+        Log.i("HeifExample", "$id $text")
+    }
+
     private fun checkPackagedImages() {
         for ((name, w, h) in listOf(Triple("test.heic", 1280, 854), Triple("test.avif", 64, 64))) {
             val image = Heif.decode(assets.open(name).use { it.readBytes() })
@@ -97,6 +189,40 @@ class MainActivity : Activity() {
         for (bad in listOf(byteArrayOf(), byteArrayOf(1, 2, 3))) {
             check(runCatching { Heif.decode(bad) }.exceptionOrNull() is IllegalArgumentException)
         }
-        Log.i("HeifExample", "Kotlin, JNI and both Prefab providers passed")
+        val cancelled = CancellationSignal().apply { cancel() }
+        val small = assets.open("test.avif").use { it.readBytes() }
+        check(runCatching { Heif.decode(small, cancelled) }.exceptionOrNull() is OperationCanceledException)
+        val retry = Heif.decode(small, CancellationSignal())
+        check(retry.width == 64 && retry.height == 64)
+        retry.recycle()
+        marker("Kotlin, JNI and both Prefab providers passed")
+        if (assets.list("")?.contains("large.heic") != true) return
+        // Debug-only public fixture. Hashes of all pixels are checked by
+        // the C and C++ consumers. Check several Bitmap coordinates too.
+        val data = assets.open("large.heic").use { it.readBytes() }
+        val full = Heif.decode(data, CancellationSignal())
+        check(full.width == 8064 && full.height == 6048)
+        check(full.getPixel(0, 0) == Color.rgb(255, 208, 11))
+        check(full.getPixel(4032, 3024) == Color.rgb(128, 0, 0))
+        check(full.getPixel(8063, 6047) == Color.rgb(255, 122, 27))
+        full.recycle()
+        // Pause only the first read so the test can deterministically put
+        // the actual Activity in the background before publishing an image.
+        val gate = CountDownLatch(1)
+        var first = true
+        runOnUiThread {
+            if (!isDestroyed && !isFinishing) {
+                verifyPreview = true
+                debugGate = gate
+                select { signal ->
+                    if (first) {
+                        first = false
+                        marker("Grid ready for background")
+                        check(gate.await(90, TimeUnit.SECONDS) && signal.isCanceled)
+                    }
+                    data
+                }
+            }
+        }
     }
 }

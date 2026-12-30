@@ -9,6 +9,7 @@ cp "$out/$sdk-android.aar" app/libs/
 cp "$upstream/examples/example.heic" app/src/debug/assets/test.heic
 cp "$upstream/tests/data/clap_cropped_irot_imir.avif" app/src/debug/assets/test.avif
 cp "$upstream/tests/data/with-alpha-512x512.heic" app/src/debug/assets/alpha.heic
+prepare_large_grid "$work/app/src/debug/assets/large.heic"
 gradle=gradle-8.11.1
 curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
     "https://services.gradle.org/distributions/$gradle-bin.zip" -o gradle.zip
