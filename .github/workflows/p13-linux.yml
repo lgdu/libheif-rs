@@ -81,6 +81,9 @@ jobs:
             | tee target/c-api/p141-tests.txt
           cargo test --locked -p heif-core --test fragment_edits --test fragment_metadata --test fragment_sync --test fragment_stream \
             | tee target/c-api/p141c-tests.txt
+          cargo test --locked -p heif-core --features compression --test uncompressed_pair
+          cargo test --locked -p heif-core --test sequence_writer
+          cargo test --locked -p heif-sequence --lib
           cargo test --locked -p heif-core --test fragment_window | tee target/c-api/p141d-tests.txt
           cargo test --locked -p heif-sequence --test window | tee target/c-api/p141e-tests.txt
           cargo test --locked -p heif-core --features compression --test capture_display | tee target/c-api/p141e-capture.txt

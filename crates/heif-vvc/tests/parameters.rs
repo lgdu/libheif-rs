@@ -150,7 +150,8 @@ mod native {
         let _guard = LOCK.lock().unwrap();
         let reference =
             fs::canonicalize(env::var_os("VVC_REFERENCE").expect("VVC_REFERENCE")).unwrap();
-        let scalar = if cfg!(target_arch = "aarch64")
+        let scalar = if (cfg!(target_arch = "aarch64")
+            || env::var_os("VVC_PLANE_COMPARISON").is_some())
             && heif_vvc::decoder_info(DecoderBackend::Vvdec)
                 .unwrap()
                 .version
@@ -166,6 +167,9 @@ mod native {
         } else {
             None
         };
+        let mut planes = String::from(
+            "encoder,quality,plane,bytes,different,first_x,first_y,max_delta,scalar,ffmpeg\n",
+        );
         let mut comparison =
             String::from("encoder,quality,bytes,different_from_default,max_delta,scalar,ffmpeg\n");
         let work = env::temp_dir().join(format!("vvc-parameters-{}", process::id()));
@@ -260,6 +264,24 @@ mod native {
                             assert!(pixels.bytes == data[20..], "{name} {value} {path}");
                         }
                         assert_eq!(pixels.bytes.len(), raw.len() - 20);
+                        let mut start = 0;
+                        for (name_plane, width) in [("Y", 128), ("Cb", 64), ("Cr", 64)] {
+                            let end = start + width * width;
+                            let diffs = pixels.bytes[start..end]
+                                .iter()
+                                .zip(&raw[20 + start..20 + end])
+                                .map(|(a, b)| a.abs_diff(*b));
+                            let changed = diffs.clone().filter(|&d| d != 0).count();
+                            let first = diffs
+                                .clone()
+                                .position(|d| d != 0)
+                                .map(|i| format!("{},{}", i % width, i / width))
+                                .unwrap_or_else(|| ",".into());
+                            let peak = diffs.max().unwrap();
+                            planes.push_str(&format!("{name},{value},{name_plane},{},{changed},{first},{peak},exact,exact\n",end-start));
+                            start = end;
+                        }
+                        assert_eq!(start, pixels.bytes.len());
                         let diffs = pixels
                             .bytes
                             .iter()
@@ -290,6 +312,10 @@ mod native {
                     );
                 }
             }
+        }
+        if let Some(csv) = env::var_os("VVC_PLANE_COMPARISON") {
+            assert_eq!(planes.lines().count(), 28);
+            fs::write(csv, planes).unwrap();
         }
         if let Some(csv) = env::var_os("VVC_COMPARISON") {
             assert_eq!(comparison.lines().count(), 10); // uvg266 lossless is rejected

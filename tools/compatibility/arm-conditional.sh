@@ -8,7 +8,7 @@ deps=$PWD/target/conditional-deps
 src=$PWD/target/libheif-bench/libheif-1.23.7
 w=$PWD/target/conditional-oracles
 b=$w/oracle
-export J2K_WORK=$w AVC_WORK=$w CODEC_TEST_WORK=$w UNCOMPRESSED_WORK=$w
+export JPEG_WORK=$w J2K_WORK=$w AVC_WORK=$w CODEC_TEST_WORK=$w UNCOMPRESSED_WORK=$w
 export EIGHT_BIT_LIBS="$deps/x265/deps/lib:$deps/aom/deps/lib"
 for dir in "$deps"/{vvdec,vvenc,uvg266}/deps "$PWD/target/c-api/de265"; do
     export LD_LIBRARY_PATH="$dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -21,7 +21,7 @@ pkg-config --print-errors --exists libvvdec libvvenc uvg266 openjph 'libavcodec 
 if [[ $1 == fixtures ]]; then
     bash benchmarks/sequence/configure-decoders.sh "$src" "$b" \
         -DENABLE_EXPERIMENTAL_FEATURES=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG -ffp-contract=off" \
-        -DWITH_X264=ON -DWITH_OpenH264_DECODER=ON \
+        -DWITH_X264=ON -DWITH_OpenH264_DECODER=ON -DWITH_JPEG_DECODER=ON \
         -DWITH_OpenJPEG_DECODER=ON -DWITH_OpenJPEG_ENCODER=ON -DWITH_OPENJPH_ENCODER=ON \
         -DWITH_VVDEC=ON -DWITH_VVENC=ON -DWITH_UVG266=ON \
         -DWITH_RAV1E=ON -DWITH_KVAZAAR=ON -DWITH_SvtEnc=ON
@@ -49,6 +49,7 @@ elif [[ $1 == test ]]; then
     cargo fetch --locked
     bash benchmarks/sequence/build-webcodecs.sh
     bash tools/compatibility/conditional.sh
+    bash benchmarks/sequence/p216/run.sh target/conditional/p216
 else
     exit 2
 fi
