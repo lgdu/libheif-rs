@@ -14,7 +14,21 @@ curl -q -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
     "https://services.gradle.org/distributions/$gradle-bin.zip" -o gradle.zip
 echo "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  gradle.zip" | sha256sum -c -
 unzip -q gradle.zip
-"$work/$gradle/bin/gradle" -p "$work/app" --no-daemon --max-workers "$jobs" assembleDebug
+# Hosted runners share IP addresses. Use Google's Maven Central mirror as the
+# first Central repository for the test project, retaining its standard fallback.
+cat > "$work/mirror.gradle" <<'EOF'
+beforeSettings { s ->
+    s.pluginManagement.repositories {
+        google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+    }
+    s.dependencyResolutionManagement.repositories {
+        google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+    }
+}
+EOF
+"$work/$gradle/bin/gradle" -p "$work/app" -I "$work/mirror.gradle" --no-daemon --max-workers "$jobs" assembleDebug
 apks=(app/build/outputs/apk/debug/*.apk)
 [[ ${#apks[@]} == 1 && -s ${apks[0]} ]]
 cp "${apks[0]}" test.apk

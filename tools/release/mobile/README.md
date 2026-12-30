@@ -81,7 +81,7 @@ Include `<libheif/heif.h>» in C or `<libheif/heif_cxx.h>» in C++17. See [round
 
 ## Rebuild
 
-The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. Install the platform tools and Rust targets shown in `workflows/» first. When building from Git, start in `tools/release/mobile/» of a full clone with the release commit available. The first Git build downloads and checks the inputs.
+The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. The Intel iOS simulator build also uses Yasm. Install the platform tools and Rust targets shown in `workflows/» first. When building from Git, start in `tools/release/mobile/» of a full clone with the release commit available. The first Git build downloads and checks the inputs.
 
 ```sh
 export RUSTUP_TOOLCHAIN=1.85.0
