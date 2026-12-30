@@ -84,13 +84,15 @@ def header(directory, names, libraries):
 def driver(directory, compiler):
     # Scope the extra include to this project's executable comparison clients.
     # Leave the ABI probe, plugin DSOs and discovery's independently built
-    # fourth library out of this three-provider census.
+    # fourth library out of this three-provider census. The lifecycle
+    # executable also runs against the fourth library and unloads modules;
+    # it has its own counters and must not inherit the census destructor.
     path = directory / compiler
     compiler = shlex.quote(os.environ.get(compiler, "cc" if compiler == "CC" else "c++"))
     path.write_text(f"""#!/usr/bin/env bash
 set -eu
 case " $* " in
-  *" -shared "*|*benchmarks/c-api/discovery.c*) ;;
+  *" -shared "*|*benchmarks/c-api/discovery.c*|*benchmarks/c-api/p193_plugins.c*) ;;
   *benchmarks/c-api/*)
     for ((i=1; i<$#; i++)); do
         if [[ ${{!i}} == -o ]]; then
@@ -118,8 +120,23 @@ def client_name(path):
     return path
 
 
+def validate_direct(functions, calls):
+    """Every function must be reached from a common executable on both sides."""
+    if len(set(functions)) != 465 or len(functions) != 465:
+        raise ValueError("expected 465 distinct function names")
+    base, extra, rust = calls
+    for name in functions:
+        if not (base[name] | extra[name]) & rust[name]:
+            raise ValueError(f"No shared calling client for {name}")
+
+
 def main():
     names = [row["symbol"] for row in read(DOCS / "p134-imports.csv")]
+    # Keep the historical 369-symbol table stable. Record the remaining
+    # direct function calls separately. heif_error_success is a data object.
+    functions = [r["name"] for r in read(DOCS / "c-abi-rust.csv") if r["elf_type"] == "FUNC"]
+    if len(functions) != 465 or not set(names) <= set(functions):
+        raise ValueError("unexpected ABI inventory")
     work = Path(os.getenv("C_API_WORK", "target/c-api")).resolve()
     src = Path("target/libheif-bench/install").resolve()
     extra = Path(os.getenv("LIBHEIF_EXTRA", work / "extra/libheif/libheif.so.1")).absolute()
@@ -130,7 +147,7 @@ def main():
         folder = Path(temp)
         libraries = {"P134_BASE": src / "lib/libheif.so.1", "P134_EXTRA": extra,
                      "P134_RUST": folder / "rust/libheif.so.1"}
-        header(folder, names, libraries)
+        header(folder, functions, libraries)
         env = dict(os.environ, CC=driver(folder, "CC"), CXX=driver(folder, "CXX"),
                    C_API_WORK=temp, LIBHEIF_PREFIX=str(src), LIBHEIF_EXTRA=str(extra), DE265_PREFIX=str(de))
         for k, d in (("PKG_CONFIG_PATH", "lib/pkgconfig"), ("LIBRARY_PATH", "lib"), ("LD_LIBRARY_PATH", "lib")):
@@ -140,10 +157,14 @@ def main():
         calls = [defaultdict(set) for _ in libraries]
         for line in (folder / "reached.log").read_text().splitlines():
             provider, index, client = line.split()
-            calls[int(provider)][names[int(index)]].add(client_name(client))
+            calls[int(provider)][functions[int(index)]].add(client_name(client))
         write(work / "p134-calls.csv", "symbol upstream upstream_optional rust",
               [(n, *(" ".join(sorted(c[n])) for c in calls)) for n in names])
-        print(f"Compared direct calls on both providers for {check_calls(work)}/{len(names)} entries")
+        validate_direct(functions, calls)
+        (work / "p219").mkdir(exist_ok=True)
+        write(work / "p219/direct.csv", "symbol upstream upstream_optional rust",
+              [(n, *(" ".join(sorted(c[n])) for c in calls)) for n in functions])
+        print(f"Compared {len(functions)} functions including {check_calls(work)}/{len(names)} P13.4 entries")
 
 
 if __name__ == "__main__":
