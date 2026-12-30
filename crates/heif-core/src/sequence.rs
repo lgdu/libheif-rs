@@ -154,6 +154,9 @@ trait SampleEntry<'a>: Sized {
     fn av1_420(&self) -> bool {
         false
     }
+    fn hevc(&self) -> Option<&HevcEntry<'a>> {
+        None
+    }
     fn check_dimensions(&self, _size: (u32, u32)) -> Result<()> {
         Ok(())
     }
@@ -532,12 +535,10 @@ struct Description<'a, E> {
 }
 
 fn descriptions<'a, E: SampleEntry<'a>>(
-    data: &'a [u8],
-    width: u32,
-    height: u32,
+    track: &SequenceTrack<'a>,
     plugin: bool,
 ) -> Result<Vec<Description<'a, E>>> {
-    let mut r = full(data)?;
+    let mut r = full(table_required(track.table, b"stsd")?)?;
     let count = r.uint(4)?;
     if count == 0 || count > 256 {
         return Err(Error::Limit);
@@ -548,13 +549,7 @@ fn descriptions<'a, E: SampleEntry<'a>>(
         if result.len() >= count {
             return Err(Error::Unsupported("sample description type"));
         }
-        result.push(description::<E>(
-            b.kind,
-            b.payload,
-            (width, height),
-            count > 1,
-            plugin,
-        )?);
+        result.push(description::<E>(b.kind, b.payload, track, plugin)?);
     }
     if result.len() != count {
         return Err(Error::Invalid("sample description count"));
@@ -565,10 +560,14 @@ fn descriptions<'a, E: SampleEntry<'a>>(
 fn description<'a, E: SampleEntry<'a>>(
     kind: [u8; 4],
     data: &'a [u8],
-    canvas: (u32, u32),
-    dynamic: bool,
+    track: &SequenceTrack<'a>,
     plugin: bool,
 ) -> Result<Description<'a, E>> {
+    if &kind == b"hev1" && &track.handler != b"vide" {
+        return Err(Error::Unsupported("hev1 outside video track"));
+    }
+    let canvas = (track.width, track.height);
+    let dynamic = track.descriptions().len() > 1;
     let mut entry = Reader(data);
     entry.take(6)?;
     if entry.uint(2)? != 1 {
@@ -594,6 +593,15 @@ fn description<'a, E: SampleEntry<'a>>(
     } else {
         E::parse_entry(kind, entry.0)?
     };
+    let (width, height) =
+        if !plugin && dynamic && &track.handler == b"vide" && (width, height) == canvas {
+            // An MP4 muxer may store the maximum canvas in all entries.
+            description
+                .hevc()
+                .map_or(Ok(canvas), |e| e.video_size(canvas))?
+        } else {
+            (width, height)
+        };
     description.check_dimensions((width, height))?;
     let pixel_aspect_ratio = if let Some(pasp) = optional(entry.0, b"pasp")? {
         let mut r = Reader(pasp);

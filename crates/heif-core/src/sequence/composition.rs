@@ -168,7 +168,7 @@ pub(super) fn parse(
         && entries.iter().any(|e| {
             !matches!(
                 &e.kind,
-                b"hvc1" | b"avc1" | b"vvc1" | b"av01" | b"mjpg" | b"j2ki" | b"uncv"
+                b"hvc1" | b"hev1" | b"avc1" | b"vvc1" | b"av01" | b"mjpg" | b"j2ki" | b"uncv"
             )
         })
     {
@@ -237,10 +237,12 @@ pub(super) fn offsets(
         // ISO/IEC 14496-15 8.4.9. INT_MIN is a non-output marker only
         // in v1. It consumes decode time but has no composition time.
         if offset == i64::from(i32::MIN) {
-            if samples[pos..pos + n]
-                .iter()
-                .any(|s| &entries[s.description_index as usize - 1].kind != b"hvc1")
-            {
+            if samples[pos..pos + n].iter().any(|s| {
+                !matches!(
+                    &entries[s.description_index as usize - 1].kind,
+                    b"hvc1" | b"hev1"
+                )
+            }) {
                 return Err(Error::Unsupported("non-output marker requires HEVC"));
             }
             hidden += n;

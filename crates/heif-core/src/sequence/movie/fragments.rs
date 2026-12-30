@@ -507,6 +507,14 @@ pub(super) fn read<'a>(
     disjoint(&mut budget.extents)?;
     let mut longest = 0;
     for ((t, state), table) in tracks.iter_mut().zip(states).zip(tables) {
+        if fragments == 0 {
+            // mvex is also valid for a complete initial movie. Require
+            // defaults and a self-contained, non-empty sample table.
+            if state.defaults.is_none() || state.count == 0 || media.is_empty() {
+                return Err(Error::Invalid("incomplete initial movie"));
+            }
+            validate_initial_auxiliary(file, media, t)?;
+        }
         t.runs = Arc::new(table.runs);
         t.side = table.side;
         t.offsets = table.offsets;
@@ -709,7 +717,7 @@ fn track_fragment<'a>(
                 return Err(Error::Unsupported("non-visual composition timing"));
             }
             if record.offset == i64::from(i32::MIN) {
-                if &entry.kind != b"hvc1" {
+                if !matches!(&entry.kind, b"hvc1" | b"hev1") {
                     return Err(Error::Unsupported("non-output marker requires HEVC"));
                 }
             } else {

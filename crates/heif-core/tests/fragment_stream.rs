@@ -297,3 +297,67 @@ fn retry_between_fragments_with_only_movie_track_or_edit_timing() {
     reader.push(&file).unwrap();
     assert!(matches!(reader.finish(), Err(Error::Invalid(_))));
 }
+
+#[test]
+fn complete_initial_movie_may_end_before_the_first_moof() {
+    use fragments::{atom, init, patch, words};
+    let mut file = init(true, &[]);
+    let pos = file.windows(4).position(|w| w == b"ctts").unwrap();
+    file[pos..pos + 4].copy_from_slice(b"free");
+    for (kind, index) in [(b"mdhd", 4), (b"mvhd", 4), (b"tkhd", 5)] {
+        patch(&mut file, kind, index, 11);
+    }
+    file.extend(atom(b"mfra", &words(b"mfro", &[0, 24])));
+    let mut reader = FragmentReader::new(file.len());
+    assert_eq!(
+        reader.push(&file[..file.len() - 1]).unwrap(),
+        Status::NeedMore
+    );
+    assert!(matches!(reader.finish(), Err(Error::Truncated)));
+    reader.push(&file[file.len() - 1..]).unwrap();
+    assert!(reader.next_packet().is_none());
+    let movie = reader.finish().unwrap();
+    assert!(!movie.is_fragmented());
+    let remuxed = movie.to_fragmented(6).unwrap();
+    let packets = SequenceMovie::parse(&remuxed).unwrap().samples(2).unwrap();
+    assert_eq!(packets.len(), 3);
+    for (i, b) in b"abc".iter().enumerate() {
+        assert_eq!(packets[i].bytes, &[*b]);
+        let p = reader.next_packet().unwrap();
+        assert_eq!(p.fragment, None);
+        assert_eq!(p.sample_index, i);
+        assert_eq!(p.dts, packets[i].dts);
+        assert_eq!(p.bytes, packets[i].bytes);
+    }
+    reader.finish().unwrap();
+    assert_eq!(reader.status().unwrap(), Status::Finished);
+    let limits = SequenceLimits {
+        max_sequence_frames: 2,
+        ..Default::default()
+    };
+    assert!(matches!(
+        SequenceMovie::parse_with_limits(&file, limits),
+        Err(Error::Limit)
+    ));
+    assert!(matches!(
+        FragmentReader::with_limits(file.len(), limits).push(&file),
+        Err(Error::Limit)
+    ));
+    let empty = init(false, &[]);
+    let mut missing = FragmentReader::new(8192);
+    missing.push(&empty).unwrap();
+    assert!(matches!(missing.finish(), Err(Error::Truncated)));
+    assert!(SequenceMovie::parse(&empty).is_err());
+    for (kind, index, n) in [(b"mdhd", 4, 12), (b"trex", 2, 5)] {
+        let mut malformed = file.clone();
+        patch(&mut malformed, kind, index, n);
+        assert!(SequenceMovie::parse(&malformed).is_err());
+    }
+    patch(&mut file, b"mfro", 1, 44);
+    assert!(
+        SequenceMovie::parse(&file)
+            .unwrap()
+            .to_fragmented(6)
+            .is_err()
+    );
+}

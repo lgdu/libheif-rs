@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 use super::{
-    Error, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, descriptions, identity,
-    table_required, ticks,
+    Error, Reader, Result, SampleEntry, SequenceMovie, VisualTrack, descriptions, identity, ticks,
 };
 
 /// Track role after resolving the sample entry and track references.
@@ -299,12 +298,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
         let (timescale, duration, length) = (t.timescale, t.duration, t.track_duration);
         let table = t.table;
         t.local()?;
-        let mut desc = descriptions::<E>(
-            table_required(table, b"stsd")?,
-            width,
-            height,
-            mode == Mode::Plugin,
-        )?;
+        let mut desc = descriptions::<E>(t, mode == Mode::Plugin)?;
         let codec = t.descriptions()[0].kind;
         let kind = if legacy == Some(id) {
             if desc[0].aux_type.is_some() {
@@ -347,6 +341,20 @@ fn select_inner<'a, E: SampleEntry<'a>>(
             return Err(Error::Unsupported("non-monochrome auxiliary track"));
         }
         let (samples, composition) = movie.sample_index(t, 0, true)?;
+        // The player writer produces hvc1. Never relabel an hev1 access
+        // unit carrying a parameter-set change as a self-contained sample.
+        if t.descriptions().iter().any(|e| &e.kind == b"hev1") {
+            for sample in &samples {
+                let index = sample.description_index as usize - 1;
+                if &t.descriptions()[index].kind == b"hev1" {
+                    desc[index]
+                        .entry
+                        .hevc()
+                        .ok_or(Error::Missing("HEVC entry"))?
+                        .picture_nal_type(sample.bytes)?;
+                }
+            }
+        }
         let initial = samples[0].description_index as usize - 1;
         desc[initial].entry.index_dependencies(table, samples.len());
         let mut switches = Vec::new();
@@ -357,7 +365,7 @@ fn select_inner<'a, E: SampleEntry<'a>>(
                     || composition.input_end(i) != i + 1
                     || (matches!(
                         &t.descriptions()[w[1].description_index as usize - 1].kind,
-                        b"hvc1" | b"avc1"
+                        b"hvc1" | b"hev1" | b"avc1"
                     ) && composition.rank(i + 1) != i + 1)
                 {
                     return Err(Error::Invalid("dependent sample description switch"));

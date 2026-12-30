@@ -86,13 +86,7 @@ impl<'a> SequenceTrack<'a> {
         let b = Boxes::new(table.0)
             .nth(index as usize - 1)
             .ok_or(Error::Missing("sample entry"))??;
-        let d = super::description(
-            b.kind,
-            b.payload,
-            (self.width, self.height),
-            self.entries.len() > 1,
-            false,
-        )?;
+        let d = super::description(b.kind, b.payload, self, false)?;
         Ok(VisualDescription {
             width: d.width,
             height: d.height,
@@ -356,10 +350,13 @@ impl<'a> SequenceMovie<'a> {
         }
         let moov = movie.ok_or(Error::Missing("moov"))?;
         let extension = optional(moov, b"mvex")?;
-        if extension.is_some() != fragmented {
+        if extension.is_none() && fragmented {
             return Err(Error::Unsupported("incomplete fragmented sequence"));
         }
-        let mut movie = Self::initial(file, moov, fragmented, limits)?;
+        // FFmpeg may declare mvex and keep a short, complete movie in
+        // the initial sample tables, without emitting a subsequent moof.
+        // Run the fragment checks even then, including trex and duration.
+        let mut movie = Self::initial(file, moov, extension.is_some(), limits)?;
         if let Some(mvex) = extension {
             movie.duration = fragments::read(
                 file,

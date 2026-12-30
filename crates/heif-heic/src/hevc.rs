@@ -29,51 +29,6 @@ fn length(src: &mut &[u8], width: usize) -> Result<usize> {
     Ok(u32::from_be_bytes(n) as usize)
 }
 
-// Read just the SPS prefix required for size, conformance window and format
-// validation. Removing escape bytes on demand avoids a full RBSP allocation.
-#[derive(Default)]
-struct Bits<'a> {
-    src: &'a [u8],
-    byte: u8,
-    left: u8,
-    zeros: u8,
-}
-
-impl Bits<'_> {
-    fn read(&mut self, count: u32) -> Result<u32> {
-        let mut value = 0;
-        for _ in 0..count {
-            if self.left == 0 {
-                let mut b = take(&mut self.src, 1)?[0];
-                if self.zeros == 2 && b == 3 {
-                    b = take(&mut self.src, 1)?[0];
-                    if b > 3 {
-                        return Err(Invalid("SPS escape"));
-                    }
-                    self.zeros = 0;
-                }
-                self.zeros = if b == 0 { (self.zeros + 1).min(2) } else { 0 };
-                self.byte = b;
-                self.left = 8;
-            }
-            self.left -= 1;
-            value = (value << 1) | u32::from((self.byte >> self.left) & 1);
-        }
-        Ok(value)
-    }
-
-    fn ue(&mut self) -> Result<u32> {
-        let mut zeroes = 0;
-        while self.read(1)? == 0 {
-            zeroes += 1;
-            if zeroes > 31 {
-                return Err(Invalid("SPS code length"));
-            }
-        }
-        Ok((1u32 << zeroes) - 1 + self.read(zeroes)?)
-    }
-}
-
 // libheif 1.23.7, tighten_image_size_limit_for_ispe: a hardware encoder
 // can pad a tiny image far beyond one CTU along one axis. Limit the area
 // of the entire coded frame, before submitting it to the decoder. The
@@ -111,84 +66,29 @@ fn checked_profile(
     Ok((profile, u64::from(w) * u64::from(h)))
 }
 
+fn header_error(e: heif_core::ItemError) -> DecodeError {
+    use heif_core::ItemError;
+    match e {
+        ItemError::Limit => Limit,
+        ItemError::Invalid(reason) => Invalid(reason),
+        ItemError::Unsupported(reason) => Unsupported(reason),
+        _ => Invalid("HEVC header"),
+    }
+}
+
 fn checked_sps(
     payload: &[u8],
     width: u32,
     height: u32,
     format: Format,
 ) -> Result<([u8; 12], (u32, u32))> {
-    let mut bits = Bits {
-        src: payload,
-        ..Bits::default()
-    };
-    bits.read(4)?; // sps_video_parameter_set_id
-    let layers = bits.read(3)? as usize;
-    if layers > 6 {
-        return Err(Invalid("SPS sublayers"));
-    }
-    bits.read(1)?; // sps_temporal_id_nesting_flag
-    let mut profile = [0; 12];
-    for byte in &mut profile {
-        *byte = bits.read(8)? as u8;
-    }
-    if layers != 0 {
-        let mut flags = [0; 6];
-        for flag in &mut flags[..layers] {
-            *flag = bits.read(2)?;
-        }
-        bits.read(2 * (8 - layers as u32))?;
-        for flag in &flags[..layers] {
-            if flag & 2 != 0 {
-                bits.read(88)?;
-            }
-            if flag & 1 != 0 {
-                bits.read(8)?;
-            }
-        }
-    }
-    if bits.ue()? > 15 {
-        return Err(Invalid("SPS id"));
-    }
-    let chroma = bits.ue()?;
-    if chroma > 3 {
-        return Err(Invalid("SPS chroma_format_idc"));
-    }
-    if chroma != u32::from(format.chroma_id()) {
-        return Err(Invalid("SPS and hvcC chroma format"));
-    }
-    // Only 4:4:4 carries separate_colour_plane_flag. Independent coded
-    // pictures for each color plane are outside our single-picture model.
-    if chroma == 3 && bits.read(1)? != 0 {
-        return Err(Unsupported("separate HEVC color planes"));
-    }
-    let w = bits.ue()?;
-    let h = bits.ue()?;
-    check_coded_size((w, h), (width, height))?;
-    let mut visible = [w, h];
-    if bits.read(1)? != 0 {
-        // Conformance offsets are in units of SubWidthC and SubHeightC,
-        // respectively. Both are one for a monochrome picture.
-        let units = [format.chroma_divisor(), format.chroma_divisor_y()];
-        for (dim, unit) in visible.iter_mut().zip(units) {
-            let a = bits.ue()?;
-            let b = bits.ue()?;
-            let trim = a
-                .checked_add(b)
-                .and_then(|n| n.checked_mul(unit as u32))
-                .ok_or(Limit)?;
-            *dim = dim
-                .checked_sub(trim)
-                .ok_or(Invalid("SPS conformance window"))?;
-        }
-    }
-    if visible != [width, height] {
+    let sps = heif_core::HevcSps::parse(payload, format.chroma_id(), format.bit_depth() - 8)
+        .map_err(header_error)?;
+    check_coded_size(sps.coded, (width, height))?;
+    if sps.visible != (width, height) {
         return Err(Invalid("SPS and ispe dimensions"));
     }
-    let depth_minus_8 = u32::from(format.bit_depth()) - 8;
-    if bits.ue()? != depth_minus_8 || bits.ue()? != depth_minus_8 {
-        return Err(Invalid("SPS and hvcC bit depth"));
-    }
-    Ok((profile, (w, h)))
+    Ok((sps.profile, sps.coded))
 }
 
 fn pixel_format(header: &[u8]) -> Result<Format> {

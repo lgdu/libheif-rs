@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Find common visual restart points without rounding media times to movie ticks.
 use super::{Error, MAX_FRAGMENTS, Result, SequenceMovie, SequenceSamples, SequenceTrack};
-use crate::sequence::{
-    SequenceSample, VisualEntry, descriptions, export::PlayerEntry, table_required,
-};
+use crate::sequence::{SequenceSample, VisualEntry, descriptions, export::PlayerEntry};
 
 pub(super) struct Plan {
     pub timescale: u32,
@@ -167,12 +165,7 @@ fn visit_samples<'a>(
     dependencies: impl Iterator<Item = u8>,
     mut accept: impl FnMut(u64),
 ) -> Result<()> {
-    let entries = descriptions::<VisualEntry<'_>>(
-        table_required(t.table, b"stsd")?,
-        t.width,
-        t.height,
-        false,
-    )?;
+    let entries = descriptions::<VisualEntry<'_>>(t, false)?;
     let mut leading = Vec::new();
     leading
         .try_reserve_exact(index.len())

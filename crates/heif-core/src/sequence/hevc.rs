@@ -6,7 +6,9 @@ use super::{
     required, tracks,
 };
 
-/// One enabled HEVC image sequence with `hvc1` descriptions.
+/// One enabled HEVC image sequence with self-contained `hvc1` or `hev1` descriptions.
+/// `hev1` must supply complete configuration in hvcC. In-band parameter
+/// replacement is not supported.
 pub type HeicTrack<'a> = VisualTrack<'a, HevcEntry<'a>>;
 
 /// An HEVC decoder configuration record. All returned data borrows the file.
@@ -38,7 +40,7 @@ impl<'a> HeicTrack<'a> {
     }
 
     /// Select by track ID, or zero for the first main visual track. Also
-    /// accepts non-fragmented MP4 with self-contained hvc1 samples.
+    /// accepts MP4 with self-contained hvc1 or hev1 samples.
     pub fn parse_track(file: &'a [u8], id: u32) -> Result<Self> {
         tracks::select(&SequenceMovie::parse(file)?, Some(id))
     }
@@ -166,7 +168,7 @@ impl<'a> HevcEntry<'a> {
 
 impl<'a> SampleEntry<'a> for HevcEntry<'a> {
     fn parse_entry(kind: [u8; 4], boxes: &'a [u8]) -> Result<Self> {
-        if &kind != b"hvc1" {
+        if !matches!(&kind, b"hvc1" | b"hev1") {
             return Err(Error::Unsupported("sample description type"));
         }
         if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
@@ -182,6 +184,10 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
         Self::configuration(required(boxes, b"hvcC")?, true)
     }
 
+    fn hevc(&self) -> Option<&HevcEntry<'a>> {
+        Some(self)
+    }
+
     fn index_dependencies(&mut self, table: &[u8], count: usize) {
         // Optional hints never relax the checks on ordinary sequential input.
         self.independent = groups::starts(table, count).unwrap_or_default();
@@ -189,5 +195,29 @@ impl<'a> SampleEntry<'a> for HevcEntry<'a> {
 
     fn monochrome(&self) -> bool {
         self.hevc_config[16] & 3 == 0
+    }
+}
+
+impl HevcEntry<'_> {
+    pub(super) fn video_size(&self, canvas: (u32, u32)) -> Result<(u32, u32)> {
+        // The sample entry is a maximum for multi-description video,
+        // never permission to allocate a picture larger than the canvas.
+        let mut dimensions = None;
+        for nal in self.config_nals().iter().filter(|unit| unit[0] >> 1 == 33) {
+            let header = self.hevc_config;
+            let sps = crate::HevcSps::parse(&nal[2..], header[16] & 3, header[17] & 7)?;
+            if sps.visible.0 > canvas.0 || sps.visible.1 > canvas.1 {
+                return Err(Error::Invalid("SPS exceeds video canvas"));
+            }
+            if dimensions
+                .replace(sps.visible)
+                .is_some_and(|old| old != sps.visible)
+            {
+                return Err(Error::Unsupported(
+                    "variable dimensions within HEVC description",
+                ));
+            }
+        }
+        dimensions.ok_or(Error::Missing("video SPS"))
     }
 }

@@ -123,8 +123,10 @@ export async function createHeicReader(source) {
     },
     // The caller opts into a separate software module. Only a still has
     // a single atomic result that can be retried without duplicate output.
-    async decodeStill(input, { softwareFallback, ...options } = {}) {
-      if (softwareFallback !== undefined && typeof softwareFallback !== "function")
+    async decodeStill(input, { softwareFallback, preferSoftwareMonochrome = false, ...options } = {}) {
+      if (typeof preferSoftwareMonochrome !== "boolean")
+        throw new TypeError("Expected a boolean monochrome preference");
+      if ((preferSoftwareMonochrome || softwareFallback !== undefined) && typeof softwareFallback !== "function")
         throw new TypeError("Expected a software still decoder");
       options.signal?.throwIfAborted();
       if (softwareFallback) {
@@ -133,21 +135,32 @@ export async function createHeicReader(source) {
         checkInput(input, options.maxInputBytes);
         input = new Uint8Array(input);
       }
-      let frame;
+      let frame, nativeFailure;
       try {
         const segments = parse(input, { ...options, movie: false });
-        await decodeSegments(segments, { ...options, onFrame(value) { frame = value; } });
-        return { ...frame, backend: "webcodecs" };
+        // The demuxer validated hvcC. Inspect chromaFormatIdc, not the
+        // codec string, which can be identical for mono and color HEVC.
+        const header = segments[0]?.config.description;
+        if (preferSoftwareMonochrome && segments.length === 1 && header?.length >= 23 &&
+            (header[16] & 3) === 0) {
+          validateDecodeLimits(options);
+        } else {
+          await decodeSegments(segments, { ...options, onFrame(value) { frame = value; } });
+          return { ...frame, backend: "webcodecs" };
+        }
       } catch (cause) {
         options.signal?.throwIfAborted();
         if (!softwareFallback || !(cause instanceof HeicError) ||
             !["unsupported-container", "unavailable", "unsupported", "config", "decode",
               "missing", "copy", "surface"].includes(cause.code))
           throw cause;
-        const result = await abortable(options.signal, () => softwareFallback(input, options));
-        options.signal?.throwIfAborted();
-        return { ...result, nativeFailure: cause.code };
+        nativeFailure = cause.code;
       }
+      // Run user code outside the catch. A failed software decode must
+      // never trigger a second attempt or fabricate a native error.
+      const result = await abortable(options.signal, () => softwareFallback(input, options));
+      options.signal?.throwIfAborted();
+      return nativeFailure ? { ...result, nativeFailure } : result;
     },
     async decode(input, options) {
       options?.signal?.throwIfAborted();
@@ -195,13 +208,17 @@ async function copyFrame(frame, segment, duration, maxOutputBytes) {
 
 // Consume a demuxed file in display order. A fresh decoder for each description
 // also isolates delayed pictures at a parameter-set or resolution change.
+function validateDecodeLimits({ timeoutMs = 30000, maxOutputBytes = limit }) {
+  byteLimit(maxOutputBytes, "output");
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+    throw new RangeError("Invalid decode timeout");
+}
+
 export async function decodeSegments(segments, {
   onFrame, signal, timeoutMs = 30000, maxOutputBytes = limit,
 } = {}) {
   if (typeof onFrame !== "function") throw new TypeError("Expected onFrame");
-  byteLimit(maxOutputBytes, "output");
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
-    throw new RangeError("Invalid decode timeout");
+  validateDecodeLimits({ timeoutMs, maxOutputBytes });
   signal?.throwIfAborted();
   let stopped = false, decoder, reject, wake, count = 0;
   const failure = new Promise((_, fail) => { reject = fail; });

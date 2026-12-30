@@ -222,7 +222,11 @@ impl FragmentReader {
         self.status()?;
         if !self.sealed {
             self.scan(true, self.cap)?;
-            if self.pos != self.file.len() || self.fragments == 0 || !self.pending.is_empty() {
+            if self.pos != self.file.len()
+                || !self.pending.is_empty()
+                || (self.fragments == 0
+                    && (self.prefix.is_empty() || !self.states.iter().any(|s| s.count > 0)))
+            {
                 return Err(Error::Truncated);
             }
             let timing = self.awaiting_media().map_err(closed_error);
@@ -232,6 +236,9 @@ impl FragmentReader {
                 }
                 Ok(true) => Some(Error::Invalid("incomplete fragment timeline")),
                 Err(err) => Some(err),
+                // A short file may end after the initial mdat. Only publish
+                // its packets at confirmed EOF or when the first moof arrives.
+                Ok(false) if self.fragments == 0 => self.finish_prefix().err().map(closed_error),
                 Ok(false) => None,
             };
             if let Some(err) = err {
@@ -366,6 +373,31 @@ impl FragmentReader {
         Ok(())
     }
 
+    fn finish_prefix(&mut self) -> Result<()> {
+        SequenceMovie::parse_with_limits(&self.file, self.limits)?;
+        let mut budget = Budget {
+            limits: self.limits,
+            bytes: self.index_bytes,
+            media: &[],
+            extents: Vec::new(),
+        };
+        self.queue_prefix(&mut budget)
+    }
+
+    fn queue_prefix(&mut self, budget: &mut Budget<'_>) -> Result<()> {
+        let init = self.moov.clone().ok_or(Error::Missing("moov"))?;
+        let movie = SequenceMovie::initial(&self.file, &self.file[init], true, self.limits)?;
+        for (t, s) in movie.tracks().iter().zip(&self.states) {
+            if s.count > 0 {
+                let extra = size_of::<Cursor>() - size_of::<super::SequenceSample>();
+                budget.reserve(s.count * extra)?;
+                append_prefix(&mut self.queue, &self.file, &self.prefix, t, s)?;
+            }
+        }
+        self.ready = self.queue.len();
+        Ok(())
+    }
+
     fn fragment(&mut self, data: Range<usize>) -> Result<()> {
         if !self.pending.is_empty() {
             return Err(Error::Invalid("unfinished fragment media"));
@@ -374,7 +406,9 @@ impl FragmentReader {
         if self.fragments > MAX_FRAGMENTS {
             return Err(Error::Limit);
         }
-        let init = self.moov.clone().ok_or(Error::Missing("moov"))?;
+        if self.moov.is_none() {
+            return Err(Error::Missing("moov"));
+        }
         let mut tables: Vec<_> = self
             .states
             .iter()
@@ -390,15 +424,7 @@ impl FragmentReader {
             extents: Vec::new(),
         };
         if self.fragments == 1 && self.states.iter().any(|s| s.count != 0) {
-            let movie = SequenceMovie::initial(&self.file, &self.file[init], true, self.limits)?;
-            for (t, s) in movie.tracks().iter().zip(&self.states) {
-                if s.count > 0 {
-                    let extra = size_of::<Cursor>() - size_of::<super::SequenceSample>();
-                    budget.reserve(s.count * extra)?;
-                    append_prefix(&mut self.queue, &self.file, &self.prefix, t, s)?;
-                }
-            }
-            self.ready = self.queue.len();
+            self.queue_prefix(&mut budget)?;
         }
         let before: Vec<_> = self.states.iter().map(|s| (s.count, s.decode)).collect();
         read_moof(

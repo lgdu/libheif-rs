@@ -184,6 +184,27 @@ fn edits_preroll_from_idr_clip_at_both_ends_and_restart_per_pass() {
 }
 
 #[test]
+fn hev1_video_requires_complete_configuration_without_in_band_replacement() {
+    let make = |packets, config: &[u8]| {
+        let mut file = movie(packets, config);
+        change(&mut file, b"hvc1", b"hev1");
+        change(&mut file, b"pict", b"vide");
+        file
+    };
+    let file = make(COLOR, COLOR_CONFIG);
+    let mut decoder = SequenceDecoder::with_track(&file, 2, 1, 1).unwrap();
+    for _ in 0..3 {
+        decoder.next().unwrap().unwrap();
+    }
+    assert!(decoder.next().is_none());
+    assert!(HeicTrack::parse_track(&make(COLOR, &COLOR_CONFIG[..23]), 2).is_err());
+    let with_sps = [&[0, 0, 0, 3, 66, 1, 128][..], COLOR[1]].concat();
+    assert!(
+        HeicTrack::parse_track(&make([COLOR[0], &with_sps, COLOR[2]], COLOR_CONFIG), 2).is_err()
+    );
+}
+
+#[test]
 fn malformed_or_ambiguous_sample_entries_are_rejected() {
     let original = movie(COLOR, COLOR_CONFIG);
     for (from, to) in [

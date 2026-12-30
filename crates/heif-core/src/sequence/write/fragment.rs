@@ -648,12 +648,17 @@ fn check_moof(payload: &[u8]) -> Result<()> {
 
 fn init<'a>(movie: &SequenceMovie<'a>, w: &mut Writer, tracks: &[Track<'_>]) -> Result<Cover<'a>> {
     let file = movie.file;
+    let movie_data = required(file, b"moov")?;
+    let extends = optional(movie_data, b"mvex")?.is_some();
     for b in Boxes::new(file) {
         let b = b?;
         match &b.kind {
             b"ftyp" | b"moov" | b"meta" | b"mdat" | b"free" | b"skip" | b"wide" => (),
             b"moof" => check_moof(b.payload)?,
             b"sidx" | b"mfra" | b"styp" if movie.is_fragmented() => (),
+            // With mvex but no subsequent fragments, FFmpeg may close the
+            // file with an empty mfra. Do not silently drop nonempty indices.
+            b"mfra" if extends && b.payload == b"\0\0\0\x10mfro\0\0\0\0\0\0\0\x18" => (),
             _ => return Err(Error::Unsupported("fragment file layout")),
         }
     }
@@ -677,7 +682,6 @@ fn init<'a>(movie: &SequenceMovie<'a>, w: &mut Writer, tracks: &[Track<'_>]) -> 
             parts: Vec::new(),
         }
     };
-    let movie_data = required(file, b"moov")?;
     if movie_data.len() > MAX_PACKET {
         return Err(Error::Limit);
     }

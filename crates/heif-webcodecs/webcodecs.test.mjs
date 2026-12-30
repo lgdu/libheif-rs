@@ -594,3 +594,38 @@ if (process.env.HEIC_WASM && process.env.HEIC_SOFTWARE_ANIMATION) {
     await assert.rejects(reader.probeDecode(file, { signal: AbortSignal.abort(reason) }), e => e === reason);
   });
 }
+
+if (process.env.HEIC_WASM && process.env.HEIC_MONO_FIXTURE && process.env.HEIC_NATIVE_FIXTURE) {
+  test("monochrome preference skips native claims only for validated monochrome input", async t => {
+    let claims = 0, calls = 0;
+    const { decoders } = browser(t, { support() { claims++; return { supported: false }; } });
+    const reader = await createHeicReader(await readFile(process.env.HEIC_WASM));
+    const mono = await readFile(process.env.HEIC_MONO_FIXTURE);
+    const color = await readFile(process.env.HEIC_NATIVE_FIXTURE);
+    const preference = { preferSoftwareMonochrome: true, softwareFallback(input) {
+      calls++;
+      assert.notStrictEqual(input.buffer, mono.buffer);
+      return { backend: "wasm" };
+    } };
+    assert.deepEqual(await reader.decodeStill(mono, preference), { backend: "wasm" });
+    assert.equal(claims, 0);
+    assert.equal(decoders.length, 0);
+    for (const [bytes, options] of [[mono, { ...preference, preferSoftwareMonochrome: false }],
+        [color, preference]]) {
+      assert.equal((await reader.decodeStill(bytes, options)).nativeFailure, "unsupported");
+    }
+    assert.equal(claims, 2);
+    for (const opts of [{ timeoutMs: 0 }, { maxOutputBytes: -1 }]) {
+      await assert.rejects(reader.decodeStill(mono, { ...preference, ...opts }), RangeError);
+    }
+    await assert.rejects(reader.decodeStill(mono, { ...preference, maxInputBytes: 1 }), failure("limit"));
+    await assert.rejects(reader.decodeStill(mono, { preferSoftwareMonochrome: true }), TypeError);
+    await assert.rejects(reader.decodeStill(mono, { ...preference, preferSoftwareMonochrome: 1 }), TypeError);
+    assert.equal(calls, 3);
+    const abort = new AbortController();
+    await assert.rejects(reader.decodeStill(mono, { ...preference, signal: abort.signal,
+      softwareFallback() { calls++; abort.abort(); return blocked(); } }), { name: "AbortError" });
+    assert.equal(calls, 4);
+    assert.equal(claims, 2);
+  });
+}

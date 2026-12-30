@@ -13,7 +13,7 @@ from webcodecs import local_page, PROFILES
 
 
 CHECK = """
-async cases => {
+async ({ cases, route }) => {
   const {createHeicReader, createHeicStillDecoder} = await import('./webcodecs.mjs');
   const reader = await createHeicReader();
   const still = await createHeicStillDecoder();
@@ -38,8 +38,27 @@ async cases => {
       const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
       if (frame.backend === 'wasm' && (frame.format !== 'RGBA' || hex !== c.sha))
         throw new Error('libheif RGBA mismatch ' + c.name);
-      rows.push([c.name, hardwareAcceleration, claim.status, result.status, result.frames,
-                 frame.backend, frame.format, hex, c.sha]);
+      const row = [c.name, hardwareAcceleration, claim.status, result.status, result.frames,
+                   frame.backend, frame.format, hex, c.sha];
+      if (route) {
+        let calls = 0;
+        const preferred = await reader.decodeStill(file, { ...options, preferSoftwareMonochrome: true,
+          softwareFallback(input, opts) { calls++; return still(input, opts); }
+        });
+        const sha = await crypto.subtle.digest('SHA-256', preferred.data);
+        const direct = Array.from(new Uint8Array(sha), b => b.toString(16).padStart(2, '0')).join('');
+        if (c.mono) {
+          if (calls !== 1 || 'nativeFailure' in preferred || preferred.backend !== 'wasm' ||
+              preferred.width !== c.width || preferred.height !== c.height ||
+              preferred.format !== 'RGBA' || direct !== c.sha)
+            throw new Error('monochrome routing or reference mismatch ' + c.name);
+        } else if (preferred.backend !== frame.backend || direct !== hex ||
+                   preferred.nativeFailure !== frame.nativeFailure || calls !== retries) {
+          throw new Error('color control changed ' + c.name);
+        }
+        row.push(preferred.backend, calls, preferred.nativeFailure ?? '', direct);
+      }
+      rows.push(row);
     }
   }
   return rows;
@@ -61,7 +80,7 @@ def run(args):
             continue
         name = f'sample-{i}.heic'
         width, height, rgba = reference(args.reference, file)
-        tasks.append(dict(name=name, width=width, height=height, sha=sha256(rgba).hexdigest()))
+        tasks.append(dict(name=name, width=width, height=height, mono=row['chroma'] == 400, sha=sha256(rgba).hexdigest()))
         selected[name] = row
         assets[name] = file
     require(len(tasks) == 9, 'expected eight monochrome files and a color control')
@@ -72,7 +91,7 @@ def run(args):
                        else pw.firefox.launch(firefox_user_prefs=prefs))
             with browser:
                 page = local_page(browser, assets)
-                results = page.evaluate(CHECK, tasks)
+                results = page.evaluate(CHECK, dict(cases=tasks, route=args.route))
                 for name, *values in results:
                     row = selected[name]
                     yield (profile, browser.version, row['source'], row['path'], row['chroma'],
@@ -86,15 +105,18 @@ def main():
     ap.add_argument('--reference', type=Path, default=WORK/'bin/reference')
     ap.add_argument('--data', type=Path, default=WORK/'data')
     ap.add_argument('--chromium', default='/usr/bin/chromium')
-    ap.add_argument('--check', action='store_true')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true')
+    mode.add_argument('--route', action='store_true', help='verify opt-in monochrome routing')
     args = ap.parse_args()
     rows = list(run(args))
-    output = args.work/'web-monochrome.csv'
+    output = args.work / ('web-routing.csv' if args.route else 'web-monochrome.csv')
     with output.open('w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
+        extra = ('preferred', 'software_calls', 'native_error', 'preferred_sha256') if args.route else ()
         writer.writerow(('runtime', 'version', 'source', 'path', 'chroma', 'depth', 'crop',
                          'preference', 'claim', 'actual', 'frames', 'backend', 'format',
-                         'output_sha256', 'reference_rgba_sha256'))
+                         'output_sha256', 'reference_rgba_sha256', *extra))
         writer.writerows(rows)
     if args.check:
         require(output.read_bytes() == (ROOT/'docs/p20'/output.name).read_bytes(),

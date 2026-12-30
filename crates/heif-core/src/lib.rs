@@ -19,6 +19,8 @@ pub mod vvc;
 pub use vvc::VvcEntry;
 mod backend;
 mod hevc_brand;
+mod hevc_sps;
+pub use hevc_sps::HevcSps;
 mod icc;
 pub use icc::RgbIccProfile;
 mod nal;
