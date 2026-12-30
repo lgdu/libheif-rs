@@ -246,7 +246,7 @@ fn wide_offsets_follow_each_trun_in_interleaved_fragment_media() {
     mux.add_uri_track(
         "urn:example:test",
         1000,
-        &[b"A", b"B"].map(|bytes| MetadataSample {
+        &[b"A", b"B", b"C", b"D", b"E"].map(|bytes| MetadataSample {
             bytes,
             duration: 10,
         }),
@@ -256,7 +256,7 @@ fn wide_offsets_follow_each_trun_in_interleaved_fragment_media() {
         extra: vec![AuxiliaryStream {
             kind: *b"data",
             parameter: 3,
-            samples: vec![vec![1], vec![2]],
+            samples: vec![vec![1], vec![2], vec![3, 6], vec![], vec![5]],
         }],
         ..Default::default()
     };
@@ -290,8 +290,27 @@ fn wide_offsets_follow_each_trun_in_interleaved_fragment_media() {
     f[data..data + 4].copy_from_slice(b"A\x01B\x02");
     let movie = SequenceMovie::parse(&f).unwrap();
     assert_eq!(movie.track_metadata(1).unwrap().extra, fields.extra);
-    assert_eq!(movie.sample_chunk_starts(1).unwrap(), [0, 1]);
-    assert_eq!(movie.samples(1).unwrap()[1].bytes, b"B");
+    // The following two moofs use separate 32-bit auxiliary offsets.
+    // The absent annotation for D must not shift E onto the wrong sample.
+    assert_eq!(movie.sample_chunk_starts(1).unwrap(), [0, 1, 2, 4]);
+    let media = movie
+        .sample_iter(1)
+        .unwrap()
+        .map(|s| s.bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(media, [b"A", b"B", b"C", b"D", b"E"]);
+    let mut window = heif_core::FragmentWindow::new(f.len());
+    let mut n = 0;
+    while window.position() < f.len() as u64 {
+        let at = window.position() as usize;
+        assert_ne!(window.push(&f[at..(at + 13).min(f.len())]).unwrap(), 0);
+        while let Some(packet) = window.next_packet() {
+            assert_eq!(packet.sample_index, n);
+            assert_eq!(packet.bytes, media[n]);
+            n += 1;
+        }
+    }
+    assert_eq!(n, 5);
     let recut = movie.to_fragmented(10).unwrap();
     assert_eq!(
         SequenceMovie::parse(&recut)

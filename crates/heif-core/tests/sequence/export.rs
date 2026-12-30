@@ -1017,3 +1017,127 @@ fn timed_calibration_lookup_and_capped_export_use_edited_frame_clock() {
             .is_err()
     );
 }
+
+#[test]
+fn reverse_uses_each_tracks_display_rank_and_clips_the_second_pass() {
+    let mut w = writer(SequencePlays::Finite(2));
+    w.set_premultiplied(true);
+    let reverse = SequenceEdit::reverse(40, 75, 98304).unwrap();
+    w.set_edits(SequenceEditList::new(1000, &[reverse], Some(18)).unwrap());
+    for (i, rank) in [0, 2, 1].into_iter().enumerate() {
+        w.push_sample_at(&av1(true, rank as u8), [20, 30, 40][rank], true, rank)
+            .unwrap();
+        w.push_alpha(&av1(true, 10 + i as u8), true).unwrap();
+        w.push_depth(&av1(true, 20 + i as u8), true).unwrap();
+    }
+    let data = w.finish_with_depth(AV1, Some(MONO), Some(MONO)).unwrap();
+    let t = AvifTrack::parse(&data).unwrap();
+    let export = t.export_for_player(Default::default()).unwrap();
+    assert_eq!((export.frames, export.preroll, export.edits), (5, 0, 0));
+    let out = AvifTrack::parse(&export.bytes).unwrap();
+    assert!(out.is_premultiplied());
+    assert_eq!((out.timescale, out.duration), (3000, 174));
+    for (pos, (rank, dt)) in [(2, 50), (1, 60), (0, 10), (2, 50), (1, 4)]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(out.samples()[pos].duration, dt);
+        assert_eq!(out.samples()[pos].bytes, av1(true, rank));
+        assert_eq!(
+            out.alpha_track().unwrap().samples()[pos].bytes,
+            av1(true, 10 + rank)
+        );
+        assert_eq!(
+            out.depth_track().unwrap().samples()[pos].bytes,
+            av1(true, 20 + rank)
+        );
+    }
+    assert!(
+        t.export_for_player(PlayerExportOptions {
+            max_media_bytes: export.media_bytes - 1,
+            ..EDITED
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn reverse_checks_only_selected_idrs_and_all_auxiliaries() {
+    let picture = hevc_record(false);
+    let alpha = hevc_record(true);
+    for (aux_kind, valid) in [(38, true), (42, false), (2, false)] {
+        let mut w = writer(SequencePlays::Finite(1));
+        let reverse = SequenceEdit::reverse(20, 40, 65536).unwrap();
+        w.set_edits(
+            SequenceEditList::new(1000, &[edit(Some(0), 20), edit(None, 5), reverse], None)
+                .unwrap(),
+        );
+        for i in 0..4 {
+            let packet = |kind| [0, 0, 0, 4, kind, 1, 128, i];
+            w.push_sample(&packet(if i == 1 { 2 } else { 40 }), 10, i != 1)
+                .unwrap();
+            w.push_alpha(&packet(if i == 3 { aux_kind } else { 40 }), true)
+                .unwrap();
+        }
+        let data = w
+            .finish(
+                SequenceConfig::Heic(&picture),
+                Some(SequenceConfig::Heic(&alpha)),
+            )
+            .unwrap();
+        let t = HeicTrack::parse(&data).unwrap();
+        assert!(t.export_for_player(Default::default()).is_err());
+        let result = t.export_for_player(EDITED);
+        if !valid {
+            assert!(matches!(result, Err(ItemError::Unsupported(_))));
+            continue;
+        }
+        let export = result.unwrap();
+        let out = HeicTrack::parse(&export.bytes).unwrap();
+        assert_eq!(out.presentation_duration(), 45);
+        assert_eq!(out.pass_frame_at_pts(0, 21), None);
+        for (i, index) in [0, 1, 3, 2].into_iter().enumerate() {
+            assert!(!out.frame_is_reverse(i));
+            assert_eq!(out.samples()[i].bytes, t.samples()[index].bytes);
+            assert_eq!(
+                out.alpha_track().unwrap().samples()[i].bytes,
+                t.alpha_track().unwrap().samples()[index].bytes
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_gap_materialization_includes_leading_trailing_and_clipped_gap() {
+    let edits = [edit(None, 3), edit(Some(60), 10), edit(None, 9)];
+    let file = movie(SequencePlays::Finite(2), &edits, Some(2));
+    let t = AvifTrack::parse(&file).unwrap();
+    // Sample 3 is only a restart on color. Sample 8 lies in both sync tables.
+    for sample in [3, 8, 10, usize::MAX] {
+        assert!(t.export_for_player_with_gap_frame(EDITED, sample).is_err());
+    }
+    let out = t
+        .export_for_player_with_gap_frame(Default::default(), 0)
+        .unwrap();
+    assert_eq!((out.frames, out.edits, out.preroll), (4, 0, 0));
+    let target = AvifTrack::parse(&out.bytes).unwrap();
+    assert_eq!(target.presentation_duration(), 24);
+    for (i, (src, dt)) in [(0, 3), (6, 10), (0, 9), (0, 2)].into_iter().enumerate() {
+        assert_eq!(target.samples()[i].bytes, t.samples()[src].bytes);
+        assert_eq!(target.samples()[i].duration, dt);
+        assert_eq!(
+            target.alpha_track().unwrap().samples()[i].bytes,
+            t.alpha_track().unwrap().samples()[src].bytes
+        );
+    }
+    assert!(matches!(
+        t.export_for_player_with_gap_frame(
+            PlayerExportOptions {
+                max_media_bytes: out.media_bytes - 1,
+                ..Default::default()
+            },
+            0
+        ),
+        Err(ItemError::Limit)
+    ));
+}

@@ -92,6 +92,7 @@ case "$1" in
     ;;
   stream)
     bash benchmarks/sequence/p141/stream.sh
+    bash benchmarks/sequence/p215/run.sh
     ;;
   review)
     LIBHEIF_EXTRA="$extra" LIBHEIF_RUST="$rust" bash benchmarks/c-api/p139_plugin.sh

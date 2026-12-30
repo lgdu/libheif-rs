@@ -57,23 +57,55 @@ pub struct PlayerExport {
 
 impl AvifTrack<'_> {
     /// Expand the selected group with Alpha, depth and audio into a single-pass AVIF.
-    /// Requires forward presentation and a stable color declaration.
+    /// Requires stable color. Each reversed frame must be a self-contained
+    /// key frame on every selected visual track.
     /// Unambiguous split tile groups are joined without re-encoding.
     /// Self-contained all-key groups are stored in display order. Other
     /// declared sync samples must also pass AV1 header checks to be reused
     /// as restart points. This checks framing, not full decoder validity.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
-        export(self, options)
+        export(self, options, None)
+    }
+
+    /// Fill otherwise empty display intervals with a caller-selected frame.
+    /// `sample` is a zero-based physical color sample index in this track,
+    /// before applying edits. Its aligned Alpha/depth images are included.
+    /// The application chooses the content (e.g. a transparent slate).
+    /// All selected packets must be independently decodable. A dependent
+    /// frame after a gap may still require decoder preroll and allow_edits.
+    /// The returned frame count and byte budget include every inserted packet.
+    pub fn export_for_player_with_gap_frame(
+        &self,
+        options: PlayerExportOptions,
+        sample: usize,
+    ) -> Result<PlayerExport> {
+        export(self, options, Some(sample))
     }
 }
 
 impl HeicTrack<'_> {
     /// Expand the selected group with Alpha, depth and audio into a single-pass HEIC.
-    /// Requires forward playback and a stable color declaration. B pictures
-    /// and decode-only samples stay in decode order.
+    /// Requires stable color. Reverse edits can select independent IDRs
+    /// on all visual tracks. Forward B pictures and decode-only samples
+    /// stay in decode order.
     /// Only declared IDRs can restart a run. A CRA may need leading pictures.
     pub fn export_for_player(&self, options: PlayerExportOptions) -> Result<PlayerExport> {
-        export(self, options)
+        export(self, options, None)
+    }
+
+    /// Fill otherwise empty display intervals with a caller-selected frame.
+    /// `sample` is a zero-based physical color sample index in this track,
+    /// before applying edits. Its aligned Alpha/depth images are included.
+    /// The application chooses the content (e.g. a transparent slate).
+    /// All selected packets must be independently decodable. A dependent
+    /// frame after a gap may still require decoder preroll and allow_edits.
+    /// The returned frame count and byte budget include every inserted packet.
+    pub fn export_for_player_with_gap_frame(
+        &self,
+        options: PlayerExportOptions,
+        sample: usize,
+    ) -> Result<PlayerExport> {
+        export(self, options, Some(sample))
     }
 }
 
@@ -274,14 +306,29 @@ impl<'a> Track<'a> {
     }
 }
 
+// A forward run retains the input decode permutation. A reversed edit
+// materializes only independent packets in presentation order. Never apply
+// the color track's permutation to an independently reordered auxiliary.
+#[derive(Clone, Copy)]
+struct Slot {
+    index: usize,
+    duration: u32,
+    direct: bool,
+}
+
+impl Slot {
+    fn packet<E>(self, tr: &VisualTrack<'_, E>) -> usize {
+        if self.direct {
+            tr.composition.physical(self.index)
+        } else {
+            self.index
+        }
+    }
+}
+
 #[derive(Default)]
 struct Plan {
-    // Source decode index and duration at the corresponding display rank.
-    // Each span is a complete permutation for *every* visual track. Bound it
-    // before copying media so large repeat counts cannot amplify allocation.
-    samples: Vec<(usize, u32)>,
-    // Independent AV1 samples may be copied directly in presentation order.
-    display_order: bool,
+    samples: Vec<Slot>,
     edits: Vec<SequenceEdit>,
     bytes: usize,
     frames: usize,
@@ -310,35 +357,74 @@ impl Plan {
         Ok(())
     }
 
-    fn packet<E>(&self, tr: &VisualTrack<'_, E>, i: usize) -> usize {
-        if self.display_order {
-            tr.composition.physical(i)
-        } else {
-            i
-        }
-    }
-
     fn push<E>(
         &mut self,
         t: &VisualTrack<'_, E>,
         tables: &[Track<'_>],
-        i: usize,
-        dt: u32,
+        slot: Slot,
         limit: usize,
     ) -> Result<()> {
         if self.samples.len() >= MAX_SAMPLES {
             return Err(Error::Limit);
         }
         for (tr, table) in tracks(t).zip(tables) {
-            let (prefix, payload) = table.fragments(tr, self.packet(tr, i));
+            let packet = slot.packet(tr);
+            let (prefix, payload) = table.fragments(tr, packet);
+            if slot.direct {
+                let s = tr.samples[packet];
+                let av1 = matches!(
+                    table.configs[s.description_index as usize - 1],
+                    SequenceConfig::Avif(_) | SequenceConfig::AvifSized(..)
+                );
+                // A sync flag alone cannot make an inter frame independent.
+                // HEVC restart() has already checked the IDR NAL units.
+                if !table.sync[packet]
+                    || s.duration == 0
+                    || !prefix.is_empty()
+                    || (av1 && (payload.len() != s.bytes.len() || !self_contained_av1(payload)))
+                {
+                    return Err(Error::Unsupported("dependent direct player frame"));
+                }
+            }
             self.bytes = self
                 .bytes
                 .checked_add(prefix.len() + payload.len())
                 .filter(|&n| n <= limit && n < u32::MAX as usize)
                 .ok_or(Error::Limit)?;
         }
-        self.samples.push((i, dt));
-        self.media += u64::from(dt);
+        self.samples.push(slot);
+        self.media += u64::from(slot.duration);
+        Ok(())
+    }
+
+    fn gap<E>(
+        &mut self,
+        t: &VisualTrack<'_, E>,
+        tables: &[Track<'_>],
+        mut duration: u64,
+        fill: Option<usize>,
+        options: PlayerExportOptions,
+    ) -> Result<()> {
+        let Some(index) = fill else {
+            return self.segment(duration, None);
+        };
+        self.segment(duration, Some(self.media))?;
+        // A gap may outlast stts.sample_delta. Split it without rounding.
+        while duration != 0 {
+            let dt = duration.min(u64::from(u32::MAX)) as u32;
+            self.push(
+                t,
+                tables,
+                Slot {
+                    index,
+                    duration: dt,
+                    direct: true,
+                },
+                options.max_media_bytes,
+            )?;
+            self.frames += 1;
+            duration -= u64::from(dt);
+        }
         Ok(())
     }
 
@@ -362,7 +448,16 @@ impl Plan {
             if !options.allow_edits && (dt != 0 || self.samples.is_empty()) {
                 return Err(Error::Unsupported("player dependencies require edits"));
             }
-            self.push(t, tables, rank, dt, options.max_media_bytes)?;
+            self.push(
+                t,
+                tables,
+                Slot {
+                    index: rank,
+                    duration: dt,
+                    direct: false,
+                },
+                options.max_media_bytes,
+            )?;
         }
         Ok(())
     }
@@ -397,6 +492,7 @@ impl Plan {
         tables: &[Track<'_>],
         options: PlayerExportOptions,
         other_bytes: usize,
+        fill: Option<usize>,
     ) -> Result<Self> {
         // FFmpeg and some image readers expose AV1 packets in storage
         // order. Remove this ambiguity only if *every* track is all-intra,
@@ -415,7 +511,6 @@ impl Plan {
             sync_points(t, tables)
         };
         let mut plan = Self {
-            display_order,
             bytes: other_bytes,
             ..Self::default()
         };
@@ -423,23 +518,31 @@ impl Plan {
             let mut end = 0;
             let mut next = None;
             for j in 0..t.pass_frame_count(pass) {
-                if t.frame_is_reverse(j) {
-                    return Err(Error::Unsupported("reverse player export"));
-                }
+                let direct = display_order || t.frame_is_reverse(j);
                 let frame = t
                     .pass_frame_timing(pass, j)
                     .ok_or(Error::Invalid("player frame"))?;
                 let i = t.composition.rank(frame.sample_index);
-                plan.segment(frame.pts - end, None)?;
+                let gap = frame.pts - end;
+                if gap != 0 && fill.is_some() {
+                    if let Some(last) = next.take() {
+                        plan.close(t, tables, last, options)?;
+                    }
+                }
+                plan.gap(t, tables, gap, fill, options)?;
                 // Decode-only slots between consecutive pictures belong to
                 // this run. They consume bytes and DTS, never presentation time.
                 if let Some(last) = next {
-                    if last < i && t.samples[last..i].iter().all(|s| s.duration == 0) {
+                    if !direct && last < i && t.samples[last..i].iter().all(|s| s.duration == 0) {
                         plan.hidden(t, tables, last..i, options)?;
                         next = Some(i);
                     }
                 }
-                if !display_order && next != Some(i) {
+                if direct {
+                    if let Some(last) = next {
+                        plan.close(t, tables, last, options)?;
+                    }
+                } else if next != Some(i) {
                     if let Some(last) = next {
                         plan.close(t, tables, last, options)?;
                     }
@@ -450,20 +553,29 @@ impl Plan {
                     plan.hidden(t, tables, start..i, options)?;
                 }
                 plan.segment(u64::from(frame.duration), Some(plan.media))?;
-                plan.push(t, tables, i, frame.duration, options.max_media_bytes)?;
+                plan.push(
+                    t,
+                    tables,
+                    Slot {
+                        index: i,
+                        duration: frame.duration,
+                        direct,
+                    },
+                    options.max_media_bytes,
+                )?;
                 plan.frames += 1;
                 end = frame.pts + u64::from(frame.duration);
-                next = (!display_order).then_some(i + 1);
+                next = (!direct).then_some(i + 1);
             }
             if let Some(last) = next {
                 plan.close(t, tables, last, options)?;
             }
-            plan.segment(t.pass_duration(pass) - end, None)?;
+            plan.gap(t, tables, t.pass_duration(pass) - end, fill, options)?;
         }
         // Preserve the C041 single overhanging edit. Splitting its trailing
         // gap into a second elst entry makes FFmpeg replay the entire GOP.
         if t.composition.preroll != 0
-            && plan.samples.first().is_some_and(|s| s.1 == 0)
+            && plan.samples.first().is_some_and(|s| s.duration == 0)
             && plan.edits.len() == 2
             && plan.edits[0].media_time == Some(0)
             && plan.edits[0].duration == plan.media
@@ -512,13 +624,17 @@ fn append_tracks<E>(
     plan: &Plan,
     writer: &mut SequenceWriter,
 ) -> Result<()> {
-    for (pos, &(i, _)) in plan.samples.iter().enumerate() {
+    for (pos, &slot) in plan.samples.iter().enumerate() {
         for (tr, table) in tracks(t).zip(&mut *tables) {
-            let packet = plan.packet(tr, i);
+            let packet = slot.packet(tr);
             let rank = tr.composition.rank(packet);
             let display = (pos + rank)
-                .checked_sub(i)
-                .filter(|&d| plan.samples.get(d).is_some_and(|s| s.0 == rank))
+                .checked_sub(slot.index)
+                .filter(|&d| {
+                    plan.samples
+                        .get(d)
+                        .is_some_and(|s| s.index == rank && s.direct == slot.direct)
+                })
                 .ok_or(Error::Invalid("player display permutation"))?;
             let sample = tr.samples[packet];
             let bytes = table.packet(tr, packet)?;
@@ -536,7 +652,7 @@ fn append_tracks<E>(
                 }
                 SequenceTrackKind::Picture => writer.push_sample_at(
                     &bytes,
-                    plan.samples[display].1,
+                    plan.samples[display].duration,
                     table.sync[packet],
                     display,
                 )?,
@@ -556,6 +672,7 @@ fn append_tracks<E>(
 fn export<'a, E: PlayerEntry<'a>>(
     t: &VisualTrack<'a, E>,
     options: PlayerExportOptions,
+    gap_sample: Option<usize>,
 ) -> Result<PlayerExport> {
     if t.kind != SequenceTrackKind::Picture {
         return Err(Error::Unsupported("player requires a main visual track"));
@@ -620,7 +737,19 @@ fn export<'a, E: PlayerEntry<'a>>(
         }
     }
     let mut mux = SequenceMuxer::new(movie_scale)?;
-    let mut plan = Plan::build(t, plays, &tables, options, other_bytes)?;
+    let fill = gap_sample
+        .map(|i| {
+            let sample = t
+                .samples
+                .get(i)
+                .ok_or(Error::Invalid("player gap sample"))?;
+            if sample.duration == 0 {
+                return Err(Error::Invalid("decode-only player gap sample"));
+            }
+            Ok(t.composition.rank(i))
+        })
+        .transpose()?;
+    let mut plan = Plan::build(t, plays, &tables, options, other_bytes, fill)?;
     let mut writer = SequenceWriter::with_optional_color(
         t.width.try_into().map_err(|_| Error::Limit)?,
         t.height.try_into().map_err(|_| Error::Limit)?,

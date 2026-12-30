@@ -147,6 +147,7 @@ jobs:
             target/c-api/c-*.csv
             target/c-api/p20/*.csv
             target/c-api/p21/*.csv
+            target/c-api/p219/*.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv
