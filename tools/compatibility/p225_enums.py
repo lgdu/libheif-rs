@@ -32,10 +32,16 @@ def enums(root):
             if kind == "plain":
                 pattern = ""
             elif "tuple" in kind:
-                pattern = "(..)"
+                require(None not in kind["tuple"], f"hidden tuple fields at {path}")
+                pattern = "(" + ", ".join("_" for _ in kind["tuple"]) + ")"
             else:
                 require("struct" in kind, "unknown enum shape")
-                pattern = " { .. }"
+                require(not kind["struct"]["has_stripped_fields"], f"hidden fields at {path}")
+                fields = sorted(doc["index"][str(n)]["name"] for n in kind["struct"]["fields"])
+                parts = [f"{name}: _" for name in fields]
+                if "#[non_exhaustive]" in variant["attrs"]:
+                    parts.append("..")
+                pattern = " { " + ", ".join(parts) + " }"
             variants.append(variant["name"] + pattern)
         require(path not in out and variants, f"ambiguous enum {path}")
         out[path] = (tuple(variants), "#[non_exhaustive]" in item["attrs"])

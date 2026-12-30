@@ -47,6 +47,9 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
                 otool -L "$dest/$app" | grep -F '@rpath/libheif.framework/libheif'
             fi
         done
+        if [[ $platform == iphoneos && -s $verify/large.heic ]]; then
+            bash "$here/ios/probe.sh" "$form" "$dest" "$verify/large.heic" "$folder/libheif.framework"
+        fi
         echo "$form $target C / C++ / Swift clients linked"
     done
 done

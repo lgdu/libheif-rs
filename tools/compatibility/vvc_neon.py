@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-3.0-or-later
-"""Isolate changes to individual NEON function table entries in a disposable build.
+"""Isolate changes to native NEON and translated SSE4.1 entries in a disposable build.
 
 The installed preview, controls and all pixel kernels are left untouched. Test
 both enabling and disabling entries because a later filter can mask a change.
@@ -18,41 +18,49 @@ import tempfile
 from vvc_dispatch import linked, planes, require, run
 
 GATE = """
+#ifndef P224_DISPATCH_SELECTOR
+#define P224_DISPATCH_SELECTOR
 #include <cstdlib>
 #include <cstring>
-static inline bool p224_enable(const char* group, const char* entry) {
+static inline bool p224_enable(const char* family, const char* group, const char* entry) {
     const char* only = std::getenv("P224_ONLY");
     const char* omit = std::getenv("P224_OMIT");
-    return (!only || !std::strcmp(group, only) || !std::strcmp(entry, only))
-        && (!omit || (std::strcmp(group, omit) && std::strcmp(entry, omit)));
+    return (!only || !std::strcmp(family, only) || !std::strcmp(group, only) || !std::strcmp(entry, only))
+        && (!omit || (std::strcmp(family, omit) && std::strcmp(group, omit) && std::strcmp(entry, omit)));
 }
+#endif
 """
 
 
 def instrument(work):
     groups = {}
-    start = re.compile(r"^void (\w+)::_init\w+ARM<NEON>\(\)\s*\{\n(.*?)^\}", re.S | re.M)
-    assignment = re.compile(r"^(\s+)(\w+(?:\[\w+\])*)\s*=[^\n]*;", re.M)
+    start = re.compile(r"^void (\w+)::_init\w+(?:ARM<NEON>|X86)\(\)\s*\{\n(.*?)^\}", re.S | re.M)
+    assignment = re.compile(r"^([ \t]+)([\w.]+(?:\[\w+ *\])*)\s*=[^;\n]*;", re.M)
 
     def init(block):
-        group = block[1]
+        group = f"{family}.{block[1]}"
         require(group not in groups, f"duplicate {group}")
         groups[group] = []
 
         def gate(line):
-            name = f"{group}.{line[2]}"
+            name = f"{group}.{line[2].replace(' ', '')}"
             groups[group].append(name)
-            return f'{line[1]}if (p224_enable("{group}", "{name}")) {line[0].lstrip()}'
+            return (
+                f'{line[1]}{{ if (::p224_enable("{family}", "{group}", "{name}")) {line[0].lstrip()} }}'
+            )
 
         result = assignment.sub(gate, block[0])
-        require(len(groups[group]) == block[2].count("=") > 0, f"unexpected table {group}")
+        require(len(groups[group]) == block[2].count(";") > 0, f"unexpected table {group}")
         return result
 
-    for src in sorted((work / "vvdec/source/Lib/CommonLib/arm/neon").glob("*cpp")):
-        data, count = start.subn(init, src.read_text())
-        if count:
-            src.write_text(GATE + data)
-    require(len(groups) == 12, "review the ARM initialization functions")
+    # On an ARM build the SSE4.1 table normally runs first through SIMDe.
+    # Native NEON replaces only part of it. Gate both sets of assignments.
+    for family, files in [("neon", "arm/neon/*cpp"), ("simde", "x86/*X86.h")]:
+        for src in sorted((work / "vvdec/source/Lib/CommonLib").glob(files)):
+            data, count = start.subn(init, src.read_text())
+            if count:
+                src.write_text(GATE + data)
+        require(sum(g.startswith(family + ".") for g in groups) == 12, f"review {family} tables")
     directory = work / "deps/diagnostic"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "tables.json").write_text(json.dumps(groups, indent=2) + "\n")
@@ -102,9 +110,10 @@ def diagnose(output):
     (all_on,) = replay("control", "all", "")
     (all_off,) = replay("control", "only", "none")
     require(all_on[7] == 0, "instrumentation changed clean NEON output")
-    require(all_off[4] == 0, "disabling NEON entries failed to restore scalar output")
     yield all_on
     yield all_off
+    for family in ("neon", "simde"):
+        yield from replay("family", "only", family)
     for group, entries in sorted(groups.items()):
         (only,) = replay("table", "only", group)
         (omit,) = replay("table", "omit", group)
@@ -129,6 +138,7 @@ def check():
     for row in rows:
         if row[3] and row[1] == "only" or row[7] and row[1] == "omit":
             print(*row[:-1])
+    require(rows[1][4] == 0, "disabling SIMD entries failed to restore scalar output")
 
 
 if __name__ == "__main__":
