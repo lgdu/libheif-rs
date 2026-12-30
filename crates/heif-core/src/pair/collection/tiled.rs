@@ -97,25 +97,7 @@ fn packets<'a>(
         if tile.kind != first.kind || tile.ipco != first.ipco {
             return Err(Invalid("tili shared template"));
         }
-        for (n, bits) in [
-            (data.len(), fields.offset_bits),
-            (tile.packet.len(), fields.size_bits),
-        ] {
-            if bits == 0 {
-                continue;
-            }
-            if (n as u64).checked_shr(bits.into()).is_some_and(|v| v != 0) {
-                return Err(Limit);
-            }
-            let count = usize::from(bits / 8);
-            data[cursor..cursor + count].copy_from_slice(&(n as u64).to_be_bytes()[8 - count..]);
-            cursor += count;
-        }
-        if data.len().checked_add(tile.packet.len()).ok_or(Limit)? > budget {
-            return Err(Limit);
-        }
-        data.try_reserve(tile.packet.len()).map_err(|_| Limit)?;
-        data.extend_from_slice(tile.packet);
+        fields.append_packet(&mut data, &mut cursor, tile.packet, budget)?;
     }
     Ok(Packets {
         first,

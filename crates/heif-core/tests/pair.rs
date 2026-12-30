@@ -23,6 +23,8 @@ mod overlay;
 mod regions;
 #[path = "pair/relationships.rs"]
 mod relationships;
+#[path = "pair/tile_edits.rs"]
+mod tile_edits;
 #[path = "pair/transforms.rs"]
 mod transforms;
 

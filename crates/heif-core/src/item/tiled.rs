@@ -57,7 +57,12 @@ impl TiledLayout<'_> {
         ))
     }
 
-    fn range(&self, data: &[u8], column: u32, row: u32) -> Result<std::ops::Range<usize>> {
+    pub(super) fn range(
+        &self,
+        data: &[u8],
+        column: u32,
+        row: u32,
+    ) -> Result<std::ops::Range<usize>> {
         if column >= self.columns || row >= self.rows {
             return Err(Error::Invalid("tili coordinates"));
         }
@@ -272,6 +277,36 @@ impl Default for TiledFields {
 }
 
 impl TiledFields {
+    // Used by both fresh muxing and in-place directory reconstruction.
+    pub(crate) fn append_packet(
+        self,
+        data: &mut Vec<u8>,
+        cursor: &mut usize,
+        packet: &[u8],
+        budget: usize,
+    ) -> Result<()> {
+        if data.len().checked_add(packet.len()).ok_or(Error::Limit)? > budget {
+            return Err(Error::Limit);
+        }
+        for (n, bits) in [
+            (data.len(), self.offset_bits),
+            (packet.len(), self.size_bits),
+        ] {
+            if bits == 0 {
+                continue;
+            }
+            if (n as u64).checked_shr(bits.into()).is_some_and(|v| v != 0) {
+                return Err(Error::Limit);
+            }
+            let count = usize::from(bits / 8);
+            data[*cursor..*cursor + count].copy_from_slice(&(n as u64).to_be_bytes()[8 - count..]);
+            *cursor += count;
+        }
+        data.try_reserve(packet.len()).map_err(|_| Error::Limit)?;
+        data.extend_from_slice(packet);
+        Ok(())
+    }
+
     pub fn validate(self) -> Result<()> {
         flags(self.offset_bits, self.size_bits, self.sequential).map(|_| ())
     }

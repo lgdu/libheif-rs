@@ -136,21 +136,67 @@ struct Addition {
 }
 
 mod import;
+mod tiles;
 use import::Imported;
 
 /// Edit regions, masks and captions in a self-contained image or movie cover.
 /// Rebuilds the item tables and copies compressed data without transcoding.
-/// Existing IDs are preserved. External data, protected items
+/// Existing IDs are preserved. Files with ISO alternative or pyramid groups
+/// allow edits to existing items only, to keep their entity IDs intact.
+/// External data, protected items
 /// and unknown top-level boxes cannot be relocated by this writer.
 pub struct RegionWriter<'a> {
     index: ImageIndex<'a>,
     additions: Vec<Addition>,
     replacements: BTreeMap<u16, Addition>,
     imported: BTreeMap<u16, Imported>,
+    tiles: BTreeMap<u16, tiles::Edit>,
     metadata_headers: BTreeMap<u16, Vec<u8>>,
     updates: BTreeMap<u32, Properties>,
     cameras: BTreeMap<u32, Properties>,
     remaining: usize,
+}
+
+// The editor never renumbers source items. Limit group relocation to known,
+// item-only groups. Even a valid altr that includes movie tracks needs a
+// different resolver and cannot be copied on the basis of the item table.
+fn check_groups(index: &ImageIndex<'_>, groups: &[u8]) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    let mut left = MAX_ITEMS;
+    for group in children(groups) {
+        let group = group?;
+        if !matches!(&group.kind, b"altr" | b"pymd") {
+            return Err(Error::Unsupported("region entity group"));
+        }
+        let mut r = Reader(group.payload);
+        r.full(0, 0)?;
+        let id = r.uint(4)?;
+        if id == 0 || !ids.insert(id) {
+            return Err(Error::Invalid("entity group ID"));
+        }
+        let count = r.uint(4)?;
+        left = left.checked_sub(count).ok_or(Error::Limit)?;
+        if &group.kind == b"altr" {
+            if count < 2 {
+                return Err(Error::Invalid("alternative group size"));
+            }
+            let mut members = BTreeSet::new();
+            for _ in 0..count {
+                let target = r.uint(4)? as u32;
+                if !members.insert(target)
+                    || !index
+                        .item(target)
+                        .is_some_and(|i| i.is_image || &i.kind == b"tmap")
+                {
+                    return Err(Error::Invalid("alternative group member"));
+                }
+            }
+            r.end()?;
+        }
+    }
+    index.iso_rendition_order()?;
+    index.pyramids()?;
+    Ok(())
 }
 
 impl<'a> RegionWriter<'a> {
@@ -184,16 +230,28 @@ impl<'a> RegionWriter<'a> {
         for b in children(index.meta) {
             if !matches!(
                 &b?.kind,
-                b"hdlr" | b"pitm" | b"iloc" | b"iinf" | b"iprp" | b"iref" | b"idat" | b"free"
+                b"hdlr"
+                    | b"pitm"
+                    | b"iloc"
+                    | b"iinf"
+                    | b"iprp"
+                    | b"iref"
+                    | b"idat"
+                    | b"free"
+                    | b"grpl"
             ) {
                 return Err(Error::Unsupported("region metadata layout"));
             }
+        }
+        if let Some(groups) = unique(index.meta, b"grpl")? {
+            check_groups(&index, groups)?;
         }
         Ok(Self {
             index,
             additions: Vec::new(),
             replacements: BTreeMap::new(),
             imported: BTreeMap::new(),
+            tiles: BTreeMap::new(),
             metadata_headers: BTreeMap::new(),
             updates: BTreeMap::new(),
             cameras: BTreeMap::new(),
@@ -694,6 +752,14 @@ impl<'a> RegionWriter<'a> {
         if let Some(pitm) = unique(index.meta, b"pitm")? {
             w.leaf(b"pitm", pitm);
         }
+        if let Some(groups) = unique(index.meta, b"grpl")? {
+            // Entity groups reference IDs, never offsets. Do not introduce
+            // additional item IDs in the group's shared numbering space.
+            if !self.additions.is_empty() {
+                return Err(Error::Unsupported("adding items to grouped image"));
+            }
+            w.leaf(b"grpl", groups);
+        }
         let ii = w.start(b"iinf");
         let mut info = Reader(required(index.meta, b"iinf")?);
         let (v, _) = info.full(1, 0)?;
@@ -818,6 +884,7 @@ impl<'a> RegionWriter<'a> {
         }
         let mut budget = MAX_ITEM_BYTES;
         let mut packets = Vec::new();
+        let mut packet_budget = MAX_ITEM_BYTES;
         let mut seen = BTreeSet::new();
         visit_locations(index.meta, |id, loc| {
             if !seen.insert(id) || index.item(id as u32).is_none() {
@@ -826,9 +893,14 @@ impl<'a> RegionWriter<'a> {
             let source = loc.load(index.file, index.meta, &mut budget)?;
             let packet = if let Some(a) = self.replacements.get(&(id as u16)) {
                 std::borrow::Cow::Borrowed(a.data.as_slice())
+            } else if let Some(edit) = self.tiles.get(&(id as u16)) {
+                edit.apply(index, id as u32, &source, packet_budget)?
             } else {
                 source
             };
+            packet_budget = packet_budget
+                .checked_sub(packet.len())
+                .ok_or(Error::Limit)?;
             packets.push((id as u16, packet));
             Ok(())
         })?;
@@ -840,6 +912,7 @@ impl<'a> RegionWriter<'a> {
         if self
             .replacements
             .keys()
+            .chain(self.tiles.keys())
             .any(|id| !seen.contains(&usize::from(*id)))
         {
             return Err(Error::Missing("annotation location"));
