@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Apply a display profile to the primary grid in display order.
-use super::{IccLut, Profile, Result, Unsupported, tables};
+use super::{IccIntent, IccLut, Profile, Result, Unsupported, tables};
 use crate::{
     DecodeError::Invalid,
     HdrImage, HdrPrimaries,
@@ -81,6 +81,16 @@ struct Renderer {
 /// range and YCbCr matrix are still used for codec sample conversion.
 /// Clips to [0, 1] at output. Does not apply auxiliary gain or tone maps.
 pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrImage> {
+    decode_icc_bt2020_with_intent(data, threads, IccIntent::Perceptual)
+}
+
+/// Like [decode_icc_bt2020_with_threads], explicitly select the input
+/// rendering intent. A missing table does not fall back to A2B0.
+pub fn decode_icc_bt2020_with_intent(
+    data: &[u8],
+    threads: u32,
+    intent: IccIntent,
+) -> Result<HdrImage> {
     let image = index(data, threads)?;
     let mut grid = crate::iso_base(&image)?;
     let depth = crate::grid_format(&grid)?.bit_depth();
@@ -94,7 +104,11 @@ pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrIm
     let data = normalized.as_ref();
     grid.icc_profile = Some(data);
     let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
-    let input = if profile.tags().contains_key(b"A2B0") {
+    let input = if profile
+        .tags()
+        .keys()
+        .any(|key| matches!(key, b"A2B0" | b"A2B1" | b"A2B2"))
+    {
         // A LUT describes the complete transform. Do not infer a set of
         // RGB primaries from its matrix fallback.
         if grid
@@ -103,7 +117,7 @@ pub fn decode_icc_bt2020_with_threads(data: &[u8], threads: u32) -> Result<HdrIm
         {
             return Err(Unsupported("explicit NCLX with ICC LUT"));
         }
-        Input::Lut(IccLut::from_profile(data)?)
+        Input::Lut(IccLut::from_profile_with_intent(data, intent)?)
     } else {
         let source = HdrPrimaries::from_grid(&grid)?;
         if grid

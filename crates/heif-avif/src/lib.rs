@@ -97,12 +97,12 @@ pub use grid::{DerivedDecoder, GridDecoder, GridTiling, OverlayDecoder, grid_for
 #[path = "../../native/hdr/mod.rs"]
 mod hdr;
 pub use hdr::{
-    AvifTileTransforms, GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccLut,
-    IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer,
-    decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
-    decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_rgb10_with_threads,
-    decode_iso_gain_map_with_threads, decode_iso_hdr, decode_iso_hdr_rgba,
-    decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_libavif_with_tiles,
+    AvifTileTransforms, GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccIntent,
+    IccLut, IccTarget, IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap, RgbGainMap, SdrToneMap,
+    base_transfer, decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads,
+    decode_iso_gain_map, decode_iso_gain_map_rgb, decode_iso_gain_map_rgb_with_threads,
+    decode_iso_gain_map_rgb10_with_threads, decode_iso_gain_map_with_threads, decode_iso_hdr,
+    decode_iso_hdr_rgba, decode_iso_hdr_rgba_libavif, decode_iso_hdr_rgba_libavif_with_tiles,
     decode_iso_hdr_rgba_with_options, decode_iso_hdr_rgba_with_threads,
     decode_iso_hdr_with_options, decode_iso_hdr_with_threads, decode_preferred_iso_rgba,
     decode_preferred_iso_rgba_with_options,

@@ -368,3 +368,84 @@ fn choice_handles_plain_stills_and_does_not_mask_alternate_errors() {
     assert!(decode_preferred_iso_rgba_with_options(&file, options).is_err());
     assert!(decode_wide_rgba(&file, WideFormat::RgbaLe).is_ok());
 }
+
+#[test]
+fn p214_distinct_matrix_and_lut_profiles_on_both_renditions() {
+    let (w, h) = (128, 128);
+    let rgb: Vec<_> = (0..w * h * 3).map(|i| (i * 139 + i / 307) as u8).collect();
+    let base = IsoBase::Sdr {
+        width: w,
+        height: h,
+        rgb: &rgb,
+    };
+    let map = gain(&[128; 64 * 64], 64, 64, false);
+    let matrix = srgb();
+    let lut = crate::icc_fixture::v4(false, true);
+    let mut options = lossless();
+    options.tile_size = Some((64, 64));
+    let mut last = None;
+    for (i, (primary, alternate)) in [(&matrix, &lut), (&lut, &matrix)].into_iter().enumerate() {
+        for (j, preferred) in [Base, Alternate].into_iter().enumerate() {
+            let info = IsoPresentation {
+                base: IsoRenditionProperties {
+                    icc_profile: Some(primary),
+                    ..Default::default()
+                },
+                alternate: IsoRenditionProperties {
+                    icc_profile: Some(alternate),
+                    ..Default::default()
+                },
+                preferred: Some(preferred),
+            };
+            let file =
+                encode_iso_gain_map_with_presentation(base, map, None, options, None, 1, info)
+                    .unwrap();
+            let idx = ImageIndex::parse(&file).unwrap();
+            assert_eq!(idx.iso_presentation().unwrap(), Some(info));
+            assert_eq!(idx.preferred_iso_rendition().unwrap(), preferred);
+            if let Some(bytes) = &last {
+                assert_eq!(mdat(&file), bytes);
+            }
+            last = Some(mdat(&file).to_vec());
+            if let Some(dir) = std::env::var_os("HEIF_P214_ICC_OUTPUT") {
+                let dir = std::path::Path::new(&dir);
+                let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+                std::fs::write(dir.join(format!("{ext}-{i}-{j}.{ext}")), &file).unwrap();
+                std::fs::write(dir.join(format!("{ext}-{i}.icc")), primary).unwrap();
+            }
+            if i == 1 && j == 0 {
+                assert!(matches!(
+                    crate::decode_icc_bt2020_with_threads(&file, 1),
+                    Err(crate::DecodeError::Unsupported(
+                        "explicit NCLX with ICC LUT"
+                    ))
+                ));
+                // LUTs describe the whole transform, so make primaries
+                // and transfer unspecified while retaining the YCbCr matrix.
+                let mut input = file;
+                let at = input.windows(4).position(|b| b == b"nclx").unwrap();
+                input[at + 4..at + 8].copy_from_slice(&[0, 2, 0, 2]);
+                if let Some(dir) = std::env::var_os("HEIF_P214_ICC_OUTPUT") {
+                    let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+                    let control = std::path::Path::new(&dir).join(format!("unspecified.{ext}"));
+                    std::fs::write(control, &input).unwrap();
+                }
+                let default = crate::decode_icc_bt2020_with_threads(&input, 1).unwrap();
+                let mut previous = None;
+                use crate::IccIntent::*;
+                for intent in [Perceptual, RelativeColorimetric, Saturation] {
+                    let render =
+                        |n| crate::decode_icc_bt2020_with_intent(&input, n, intent).unwrap();
+                    let one = render(1);
+                    assert!(one.rgb16_le == render(4).rgb16_le);
+                    if let Some(ref bytes) = previous {
+                        assert!(&one.rgb16_le != bytes);
+                    } else {
+                        assert!(one.rgb16_le == default.rgb16_le);
+                    }
+                    previous = Some(one.rgb16_le);
+                }
+            }
+        }
+    }
+}

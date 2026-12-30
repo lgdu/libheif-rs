@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ICC RGB input shapers, three-dimensional CLUT and PCS output shapers.
-use super::{Profile, fixed, short, word};
+use super::{
+    IccIntent, Profile, fixed,
+    pipeline::{Pipeline, decode_reference_black, interpolate},
+    short, word,
+};
 use crate::DecodeError;
 
-/// An owned perceptual A2B0 transform for an RGB display profile.
-/// Supports XYZ and Lab PCS for lut8Type (`mft1`) and XYZ for lut16Type
-/// (`mft2`). There is no fallback to a matrix or another rendering intent.
+/// An owned input transform for an RGB display profile.
+/// Supports XYZ and Lab PCS for `mAB` and `mft1`, and XYZ for `mft2`.
+/// There is no fallback to a matrix or another rendering intent.
 #[derive(Debug)]
-pub struct IccLut {
+pub struct IccLut(Input);
+
+#[derive(Debug)]
+enum Input {
+    Classic(Classic),
+    V4(Box<Pipeline>),
+}
+
+#[derive(Debug)]
+struct Classic {
     // Keep tables packed at their original precision, including large
     // cubes. Offsets below count samples, not bytes.
     samples: Vec<u8>,
@@ -17,21 +30,47 @@ pub struct IccLut {
     input_len: usize,
     output_len: usize,
     output_start: usize,
+    perceptual_black: bool,
 }
 
 impl IccLut {
-    /// Validate the tag directory and the entire A2B0 layout before
-    /// copying any samples. The returned transform owns only its tables.
+    /// Select the perceptual A2B0 table. The transform owns its tables
+    /// and never borrows bytes from the original profile.
     pub fn from_profile(data: &[u8]) -> Result<Self, DecodeError> {
-        use DecodeError::{Invalid, Limit, Unsupported};
+        Self::from_profile_with_intent(data, IccIntent::Perceptual)
+    }
+
+    /// Select one specific A2B table.
+    pub fn from_profile_with_intent(data: &[u8], intent: IccIntent) -> Result<Self, DecodeError> {
+        use DecodeError::{Invalid, Unsupported};
         let profile = Profile::parse(data).ok_or(Invalid("ICC RGB profile"))?;
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display profile"));
         }
         let tag = *profile
             .tags()
-            .get(b"A2B0")
-            .ok_or(Unsupported("missing ICC A2B0"))?;
+            .get(intent.input())
+            .ok_or(Unsupported("missing ICC A2B intent"))?;
+        if &tag[..4] == b"mAB " {
+            return Ok(Self(Input::V4(Box::new(Pipeline::parse(
+                data, tag, b"mAB ", intent,
+            )?))));
+        }
+        Ok(Self(Input::Classic(Classic::parse(data, tag, intent)?)))
+    }
+
+    fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
+        match &self.0 {
+            Input::Classic(lut) if lut.perceptual_black => decode_reference_black(lut.xyz(rgb)),
+            Input::Classic(lut) => lut.xyz(rgb),
+            Input::V4(lut) => lut.to_xyz(rgb),
+        }
+    }
+}
+
+impl Classic {
+    fn parse(data: &[u8], tag: &[u8], intent: IccIntent) -> Result<Self, DecodeError> {
+        use DecodeError::{Invalid, Limit, Unsupported};
         let (bytes, start, input_len, output_len) = match &tag[..4] {
             b"mft1" if tag.len() >= 48 => (1, 48, 256, 256),
             b"mft2" if tag.len() >= 52 => (
@@ -41,7 +80,7 @@ impl IccLut {
                 usize::from(short(&tag[50..])),
             ),
             b"mft1" | b"mft2" => return Err(Invalid("truncated ICC LUT")),
-            _ => return Err(Unsupported("ICC A2B0 type")),
+            _ => return Err(Unsupported("ICC A2B type")),
         };
         let lab = match &data[20..24] {
             b"XYZ " => false,
@@ -84,6 +123,7 @@ impl IccLut {
             input_len,
             output_len,
             output_start,
+            perceptual_black: data[8] == 4 && intent != IccIntent::RelativeColorimetric,
         })
     }
 
@@ -106,39 +146,21 @@ impl IccLut {
 
     fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
         let max = if self.bytes == 1 { 255. } else { 65535. };
-        // ICC stores blue fastest, then green, then red. Each vertex has
-        // three adjacent output components. Keep the upper endpoint in
-        // the last cell, with fractional coordinate one.
-        let stride = [3 * self.side * self.side, 3 * self.side, 3];
-        let mut corner = 3 * self.input_len;
-        let fraction: [f64; 3] = std::array::from_fn(|c| {
-            let v = self.shaper(
+        let shaped = std::array::from_fn(|c| {
+            self.shaper(
                 c * self.input_len,
                 self.input_len,
                 f64::from(rgb[c]) / 65535.,
-            );
-            let p = (v / max) * (self.side - 1) as f64;
-            let i = (p as usize).min(self.side - 2);
-            corner += i * stride[c];
-            p - i as f64
+            ) / max
         });
-        // Descending fractional order selects one of the six tetrahedra
-        // sharing the cube's lower-to-upper diagonal.
-        let mut order = [0, 1, 2];
-        order.sort_unstable_by(|&a, &b| fraction[b].total_cmp(&fraction[a]));
-        let [a, b, c] = order;
-        let v1 = corner + stride[a];
-        let v2 = v1 + stride[b];
-        let v3 = v2 + stride[c];
+        let mixed = interpolate([self.side; 3], shaped, false, |i| {
+            self.sample(3 * self.input_len + i)
+        });
         let pcs: [f64; 3] = std::array::from_fn(|j| {
-            let mixed = self.sample(corner + j) * (1. - fraction[a])
-                + self.sample(v1 + j) * (fraction[a] - fraction[b])
-                + self.sample(v2 + j) * (fraction[b] - fraction[c])
-                + self.sample(v3 + j) * fraction[c];
             self.shaper(
                 self.output_start + j * self.output_len,
                 self.output_len,
-                mixed / max,
+                mixed[j] / max,
             )
         });
         if !self.lab {
@@ -161,21 +183,24 @@ impl IccLut {
             0.8249 * inverse(y - (b - 128.) / 200.),
         ]
     }
+}
 
+// inverse(BT.2020 RGB -> XYZ) × Bradford(D50 -> D65), using ICC D50
+// XYZ (0.9642, 1, 0.8249) and D65 xy (0.3127, 0.3290).
+pub(super) const FROM_D50: [[f64; 3]; 3] = [
+    [1.647232432571893, -0.393612487905996, -0.235966812437656],
+    [-0.682617327253648, 1.647612370157605, 0.012810348866968],
+    [0.029681482923754, -0.062949259747089, 1.253885772714275],
+];
+
+impl IccLut {
     /// Transform full-range encoded RGB words to relative linear BT.2020.
     /// For implementation-defined XYZ8 encoding, follow Little CMS by
     /// expanding bytes to 16-bit values (×257) before decoding unsigned
     /// 1.15 XYZ. Adapt D50 to D65 and retain out-of-gamut components.
     pub fn linear_bt2020(&self, rgb: [u16; 3]) -> [f64; 3] {
         let [x, y, z] = self.xyz(rgb);
-        // inverse(BT.2020 RGB -> XYZ) × Bradford(D50 -> D65), using
-        // ICC D50 XYZ (0.9642, 1, 0.8249) and D65 xy (0.3127, 0.3290).
-        [
-            [1.647232432571893, -0.393612487905996, -0.235966812437656],
-            [-0.682617327253648, 1.647612370157605, 0.012810348866968],
-            [0.029681482923754, -0.062949259747089, 1.253885772714275],
-        ]
-        .map(|[r, g, b]| r * x + g * y + b * z)
+        FROM_D50.map(|[r, g, b]| r * x + g * y + b * z)
     }
 }
 
@@ -246,6 +271,32 @@ mod tests {
         let size = p.len() as u32;
         p[..4].copy_from_slice(&size.to_be_bytes());
         p
+    }
+
+    #[test]
+    fn p214_v4_reference_black_depends_on_intent_not_lut_layout() {
+        use IccIntent::*;
+        // Little CMS 2.16, the same double-precision linear BT.2020 target
+        // as p214_icc.py. This dark gray is above both reference blacks.
+        for wide in [false, true] {
+            for version in [2, 4] {
+                for intent in [Perceptual, RelativeColorimetric, Saturation] {
+                    let mut icc = profile(wide, false);
+                    icc[8] = version;
+                    icc[132..136].copy_from_slice(intent.input());
+                    let lut = IccLut::from_profile_with_intent(&icc, intent).unwrap();
+                    let actual = lut.linear_bt2020([1028; 3]);
+                    let expected = if version == 4 && intent != RelativeColorimetric {
+                        [1870, 1789, 2289]
+                    } else {
+                        [2092, 2010, 2510]
+                    };
+                    for (value, code) in actual.into_iter().zip(expected) {
+                        assert!(((value * 65535.).round() as u16).abs_diff(code) <= 2);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -20,7 +20,7 @@ pub enum HdrTransfer {
 }
 
 impl HdrImage {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         let n = self
             .width
             .checked_mul(self.height)

@@ -1,11 +1,46 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Matrix/TRC input transforms. Validate the directory before following
+//! RGB ICC input and output transforms. Validate the directory before following
 //! offsets. ICC allows exact tag sharing but not partial overlap.
 use super::{Result, Unsupported};
 mod lut;
+mod pipeline;
 mod render;
+mod target;
 pub use lut::IccLut;
-pub use render::decode_icc_bt2020_with_threads;
+pub use render::{decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads};
+pub use target::IccTarget;
+
+/// ICC table selector. The default selects the perceptual table. If an RGB
+/// profile uses LUTs the requested table must exist in that direction.
+/// Matrix/TRC profiles have one colorimetric transform for all intents.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IccIntent {
+    /// A2B0 or B2A0, including any perceptual gamut mapping in the profile.
+    #[default]
+    Perceptual,
+    /// A2B1 or B2A1, relative to the media white.
+    RelativeColorimetric,
+    /// A2B2 or B2A2.
+    Saturation,
+}
+
+impl IccIntent {
+    fn input(self) -> &'static [u8; 4] {
+        match self {
+            Self::Perceptual => b"A2B0",
+            Self::RelativeColorimetric => b"A2B1",
+            Self::Saturation => b"A2B2",
+        }
+    }
+
+    fn output(self) -> &'static [u8; 4] {
+        match self {
+            Self::Perceptual => b"B2A0",
+            Self::RelativeColorimetric => b"B2A1",
+            Self::Saturation => b"B2A2",
+        }
+    }
+}
 
 fn word(b: &[u8]) -> usize {
     u32::from_be_bytes(b[..4].try_into().unwrap()) as usize
@@ -59,24 +94,40 @@ pub(super) fn transfer(color: Option<heif_core::Nclx>, icc: Option<&[u8]>) -> u1
 // A premultiplied overlay can land between any two integer codes after
 // division by alpha. Evaluate ICC knots and piecewise thresholds at that
 // position rather than interpolating an already resampled 12-bit table.
+#[derive(Debug)]
 pub(super) enum Curve<'a> {
     Linear,
     Gamma(f64),
-    Samples(&'a [u8]),
+    Samples(std::borrow::Cow<'a, [u8]>),
     Parametric(usize, [f64; 7]),
 }
 
 impl<'a> Curve<'a> {
+    fn size(tag: &[u8]) -> Option<usize> {
+        if tag.len() < 12 {
+            return None;
+        }
+        let bytes = match &tag[..4] {
+            b"curv" => {
+                let n = word(&tag[8..]);
+                if n > 65536 {
+                    return None;
+                }
+                2 * n
+            }
+            b"para" => 4 * [1, 3, 4, 5, 7].get(usize::from(short(&tag[8..])))?,
+            _ => return None,
+        };
+        Some(12 + bytes)
+    }
+
     fn parse(tag: &'a [u8]) -> Option<Self> {
-        if tag.len() < 12 || tag[4..8] != [0; 4] {
+        if tag.len() != Self::size(tag)? || tag[4..8] != [0; 4] {
             return None;
         }
         let curve = match &tag[..4] {
             b"curv" => {
                 let n = word(&tag[8..]);
-                if n > 65536 || tag.len() != 12 + 2 * n {
-                    return None;
-                }
                 match n {
                     0 => Self::Linear,
                     1 => {
@@ -92,14 +143,13 @@ impl<'a> Curve<'a> {
                         {
                             return None;
                         }
-                        Self::Samples(samples)
+                        Self::Samples(samples.into())
                     }
                 }
             }
             b"para" => {
                 let kind = short(&tag[8..]) as usize;
-                let n = *[1, 3, 4, 5, 7].get(kind)?;
-                if tag[10..12] != [0; 2] || tag.len() != 12 + 4 * n {
+                if tag[10..12] != [0; 2] {
                     return None;
                 }
                 let mut params = [1., 1., 0., 0., 0., 0., 0.];
@@ -135,7 +185,7 @@ impl<'a> Curve<'a> {
         match *self {
             Self::Linear => x,
             Self::Gamma(g) => x.powf(g),
-            Self::Samples(samples) => {
+            Self::Samples(ref samples) => {
                 let n = samples.len() / 2;
                 let pos = x * (n - 1) as f64;
                 let i = (pos as usize).min(n - 2);
@@ -227,3 +277,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "encode"))]
+mod p214;
