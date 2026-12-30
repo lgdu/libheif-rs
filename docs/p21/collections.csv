@@ -1,0 +1,9 @@
+writer,reader,primary_index,brand,hevc_rgba,av1_rgba
+upstream,upstream,0,heic,382c282f6ea5b4e8,aa5ae1f8615352e1
+upstream,rust,0,heic,382c282f6ea5b4e8,aa5ae1f8615352e1
+rust,upstream,0,heic,382c282f6ea5b4e8,aa5ae1f8615352e1
+rust,rust,0,heic,382c282f6ea5b4e8,aa5ae1f8615352e1
+upstream,upstream,1,avif,382c282f6ea5b4e8,aa5ae1f8615352e1
+upstream,rust,1,avif,382c282f6ea5b4e8,aa5ae1f8615352e1
+rust,upstream,1,avif,382c282f6ea5b4e8,aa5ae1f8615352e1
+rust,rust,1,avif,382c282f6ea5b4e8,aa5ae1f8615352e1

@@ -24,6 +24,9 @@ table{width:100%;border-spacing:0;text-align:left;font-size:14px;min-width:1020p
 th{position:sticky;top:0;background:#e4efec;color:#35554e;z-index:1}
 th,td{padding:12px;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid #e3ebea}
 tr:hover{background:#f5faf8}td b{display:block;font-weight:620}td small{display:block;color:#5a7176;margin-top:5px}
+summary{cursor:pointer;color:var(--green);font-size:13px;margin-top:6px}
+.review{border-left:3px solid #4a978d;padding-left:9px;margin-bottom:8px}
+.review strong{display:block;color:#14644a;font-size:13px}
 td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius:4px;padding:3px 7px;display:inline-block;background:#edf1f3;color:#4a5b66}
 .ok{background:#d9f4e8;color:#14644a}.part{background:#fff0cd;color:#805710}.diff{background:#ffe0d6;color:#8c3413}
 #empty{padding:24px;text-align:center}footer{color:#4c6369;font-size:13px;padding-top:14px}
@@ -41,6 +44,7 @@ td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius
 <label>实现状态<select id="impl"></select></label>
 <label>验证状态<select id="check"></select></label>
 <label>阶段<select id="phase"></select></label>
+<label>P21 复核方式<select id="audit"></select></label>
 <button type="button" id="clearFilters">重置</button>
 </form>
 <div class="bar"><span id="total" aria-live="polite"></span>
@@ -57,6 +61,10 @@ td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius
 const data = /* INVENTORY */;
 const $ = id => document.getElementById(id);
 const all = Object.entries(data.rows).flatMap(([key, rows]) => rows.map(row => [key, row]));
+const audit = new Map(data.audit.map(a => [a.模块 + "/" + a.条目, a]));
+function record(key, row) {
+  return key === "features" ? audit.get(row[1] + "/" + row[2]) : undefined;
+}
 const perPage = 50;
 let page = 0;
 $("version").textContent = "上游 v" + data.version + "　·　" + Object.keys(data.names).length + " 张清单";
@@ -70,7 +78,10 @@ for (const [id, index] of [["impl",4], ["check",5]]) {
   if (id === "check") values.add("差异复现");
   options(id, [["", "全部"], ...[...values].map(x => [x,x])]);
 }
-options("phase", [["", "全部"], ...Array.from({length:13}, (_,i) => ["P"+(i+1),"P"+(i+1)])]);
+const phases = [...new Set(all.flatMap(([,r]) => r[8].split(" → ")))].sort((a,b) => +a.slice(1)-b.slice(1));
+options("phase", [["", "全部"], ...phases.map(x => [x,x])]);
+const modes = [...new Set(data.audit.map(a => a.复核方式))];
+options("audit", [["", "全部"], ...modes.map(x => [x, x+" · "+data.audit.filter(a => a.复核方式 === x).length])]);
 function node(parent, tag, text, cls) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -100,9 +111,15 @@ function tag(parent, value) {
 function render() {
   const table=$("table").value, impl=$("impl").value, check=$("check").value, phase=$("phase").value;
   const terms=$("query").value.toLowerCase().trim().split(/\s+/);
-  const hits = all.filter(([key,r]) => (!table || key===table) && (!impl || impl===r[4]) &&
-    (!check || check===r[5]) && (!phase || r[8].split(" → ").includes(phase)) &&
-    terms.every(term => (data.names[key]+" "+r.join(" ")).toLowerCase().includes(term)));
+  const mode = $("audit").value;
+  const hits = all.filter(([key,r]) => {
+    if ((table && key!==table) || (impl && impl!==r[4]) || (check && check!==r[5]) ||
+        (phase && !r[8].split(" → ").includes(phase))) return false;
+    const a = record(key,r);
+    if (mode && a?.复核方式 !== mode) return false;
+    const text = [data.names[key], ...r, ...Object.values(a || {})].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
   const pages = Math.max(1, Math.ceil(hits.length/perPage));
   $("total").textContent=(data.names[table] || "全部清单")+"　"+hits.length+" 条";
   $("prev").disabled=page===0; $("next").disabled=page+1>=pages;
@@ -114,14 +131,30 @@ function render() {
     node(name,"b",r[2]); node(name,"small",(table ? "" : data.names[key]+" · ")+r[0]+" · "+r[1]);
     link(name,r[9].split("/").pop(),data.upstream+"/"+r[9]);
     node(tr,"td",r[3]); tag(tr,r[4]); tag(tr,r[5]);
-    const note=node(tr,"td",r[6]);
-    if (r[7]) for (const path of r[7].split(" ")) link(note,path,"https://github.com/lgdu/libheif-rs/blob/main/"+path);
+    const note=node(tr,"td","");
+    const a=record(key,r);
+    if (a) {
+      const box=node(note,"div","","review");
+      node(box,"strong","P21 · "+a.复核方式);
+      node(box,"div",a.本次核验范围);
+      node(box,"small","下一项测试　"+a.下一项测试);
+    } else node(note,"div",r[6]);
+    if (a || r[7]) {
+      const details=node(note,"details","");
+      node(details,"summary",a ? "当前实现与证据" : "查看证据");
+      if (a) node(details,"div",r[6]);
+      if (r[7]) for (const path of r[7].split(" ")) link(details,path,"https://github.com/lgdu/libheif-rs/blob/main/"+path);
+    }
     node(tr,"td",r[8]);
   }
   document.querySelector(".box").scrollTop=0;
 }
 function refresh() {page=0; render();}
-$("filters").oninput=refresh;
+$("filters").oninput=e=>{
+  if (e.target.id === "audit" && e.target.value) $("table").value="features";
+  if (e.target.id === "table" && e.target.value !== "features") $("audit").value="";
+  refresh();
+};
 $("filters").onsubmit=e=>e.preventDefault();
 $("clearFilters").onclick=()=>focusGroup();
 $("next").onclick=()=>{page++;render();};

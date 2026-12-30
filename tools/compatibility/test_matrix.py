@@ -97,7 +97,7 @@ class MatrixTests(unittest.TestCase):
                             ("config", "BUILD_SHARED_LIBS"), ("config", "WITH_LIBSHARPYUV"),
                             ("api", "heif_color_conversion_options_set_defaults")):
             row, = [r for r in self.latest[table] if r.name == name]
-            self.assertEqual(row.phase, "P20")
+            self.assertEqual(row.phase, "P21" if name in ("独立图块", "ICC 配置") else "P20")
             self.assertIn("docs/p20.zh-CN.md", row.evidence.split())
 
     def test_p20_renditions_and_repeat_builds(self):
@@ -181,7 +181,7 @@ class MatrixTests(unittest.TestCase):
         for name, proof in (("HEIC Apple 增益图解码", "docs/p20/apple.csv"),
                             ("AVIF ISO HDR 合成", "docs/p20/pq.csv"),
                             ("网格解码", "crates/native/grid/scalar.rs")):
-            self.assertEqual(features[name].phase, "P20")
+            self.assertEqual(features[name].phase, "P21" if name == "网格解码" else "P20")
             self.assertIn(proof, features[name].evidence.split())
 
     def test_p20_layer_grids_and_native_abis(self):
@@ -4413,4 +4413,8 @@ class MatrixTests(unittest.TestCase):
             script = path.read_text().split("const data = ", 1)[1].split(";\n", 1)[0]
             embedded = json.loads(script)
             self.assertEqual(list(self.tables), list(embedded["rows"]))
+            self.assertEqual(len(embedded["audit"]), 96)
+            self.assertEqual({(r["模块"], r["条目"]) for r in embedded["audit"]},
+                             {(r.group, r.name) for r in self.latest["features"]
+                              if r.implementation == "部分实现"})
             self.assertNotIn("<", script)

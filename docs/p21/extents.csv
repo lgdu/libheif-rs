@@ -1,0 +1,13 @@
+source,storage,count,stage,error,suberror,rgb_sha256
+clap_cropped_irot_imir.avif,mdat,1,ok,,,2dfd5533f352866743279e8d3c53e792dd9ef1978e8291cc1da316e7dc77baf1
+clap_cropped_irot_imir.avif,mdat,32,ok,,,2dfd5533f352866743279e8d3c53e792dd9ef1978e8291cc1da316e7dc77baf1
+clap_cropped_irot_imir.avif,mdat,33,read,6,1000,
+clap_cropped_irot_imir.avif,idat,1,ok,,,2dfd5533f352866743279e8d3c53e792dd9ef1978e8291cc1da316e7dc77baf1
+clap_cropped_irot_imir.avif,idat,32,ok,,,2dfd5533f352866743279e8d3c53e792dd9ef1978e8291cc1da316e7dc77baf1
+clap_cropped_irot_imir.avif,idat,33,read,6,1000,
+clap_cropped.heic,mdat,1,ok,,,7a28e0a85fd5f481c137ee48e3e4915221c17ee970cf33e36c13d256c36840ac
+clap_cropped.heic,mdat,32,ok,,,7a28e0a85fd5f481c137ee48e3e4915221c17ee970cf33e36c13d256c36840ac
+clap_cropped.heic,mdat,33,read,6,1000,
+clap_cropped.heic,idat,1,ok,,,7a28e0a85fd5f481c137ee48e3e4915221c17ee970cf33e36c13d256c36840ac
+clap_cropped.heic,idat,32,ok,,,7a28e0a85fd5f481c137ee48e3e4915221c17ee970cf33e36c13d256c36840ac
+clap_cropped.heic,idat,33,read,6,1000,

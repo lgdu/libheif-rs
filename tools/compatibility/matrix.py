@@ -89,6 +89,7 @@ def apply_status(tables, path, *, direct=True, latest=True):
             review.p162(tables)
             review.experimental_images(tables)
             review.p20(tables)
+            review.p21(tables["features"])
     return previous
 
 
@@ -113,7 +114,7 @@ def validate(tables, data):
                 raise ValueError(f"Bad upstream location {r.origin}")
             if not all([r.kind, r.group, r.name, r.detail, r.gap]) or \
                     r.implementation not in IMPLEMENTATION or r.verification not in VERIFICATION or \
-                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|20)(?: → P12)?", r.phase):
+                    not re.fullmatch(r"P(?:[1-9]|1[0-9]|2[01])(?: → P12)?", r.phase):
                 raise ValueError(f"Incomplete status in {key}: {r}")
             if r.verification in {"已验证", "局部验证", "仅源码核对", "差异复现"} or \
                     r.implementation not in {"未实现", "未移植"}:
@@ -142,6 +143,7 @@ def outputs(tables):
 
 def render_html(tables, target):
     values = {"names": TABLES, "columns": COLUMNS, "upstream": UPSTREAM, "version": VERSION,
+              "audit": review.p21_audit(),
               "rows": {key: [astuple(r) for r in rows] for key, rows in tables.items()}}
     payload = json.dumps(values, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     target.parent.mkdir(parents=True, exist_ok=True)

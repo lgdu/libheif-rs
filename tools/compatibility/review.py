@@ -1061,3 +1061,47 @@ def p20(tables):
                 continue
             paths = dict.fromkeys((row.evidence + " " + evidence + " docs/p20.zh-CN.md").split())
             tables[table][i] = replace(row, gap=gap, evidence=" ".join(paths), phase=phase)
+
+
+def p21_audit():
+    with (BASE / "p21/review.csv").open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def p21(features):
+    """Attach the reviewed scope without promoting a whole feature on one observation."""
+    audit = p21_audit()
+    rows = {(r["模块"], r["条目"]): r for r in audit}
+    keys = {(r.group, r.name) for r in features if r.implementation == "部分实现"}
+    if set(rows) != keys or len(audit) != len(keys):
+        raise ValueError("P21 requires one review per partially implemented feature")
+    implementations = {
+        "独立图块": ("RegionWriter::replace_tile 沿存储坐标路径定位 Grid 或二维 tili，"
+                 "保留未编辑的编码包，拒绝修改共享路径。", "crates/heif-core/src/item/regions/write/tiles.rs"),
+        "ICC 配置": ("RGB v4 支持 mAB 输入、mBA 或矩阵曲线目标，按感知、相对比色和饱和度选择。"
+                  "未覆盖绝对比色和任意目标。", "crates/native/hdr/icc/pipeline.rs"),
+        "HDR 转 SDR": ("HdrImage::to_icc16 支持 Clip 和 Reinhard，按显式目标亮度输出 RGB16。",
+                      "crates/native/hdr/icc/target.rs"),
+        "编解码器发现": ("内置 AOM 编码器优先级对齐为 60，每次枚举持有同一份插件列表。",
+                       "crates/heif-capi/src/encoder.rs"),
+        "进度与取消": ("逐块 Alpha 不再额外报告整图进度。", "crates/native/item_planes.rs"),
+    }
+    for i, row in enumerate(features):
+        if row.implementation != "部分实现":
+            continue
+        record = rows[row.group, row.name]
+        if record["上游位置"] != row.origin:
+            raise ValueError(f"P21 upstream location changed for {row.name}")
+        paths = row.evidence.split() + ["docs/p21/review.csv"]
+        phase, gap = row.phase, row.gap
+        if record["复核方式"] in ("新增对照", "Rust 专测"):
+            phase = "P21"
+            detail, source = implementations.get(row.name, ("", ""))
+            if source:
+                paths.append(source)
+            if row.name == "ICC 配置":
+                paths.extend(["docs/p21/icc-public.csv", "docs/p21/icc-random.csv"])
+            gap += f' P21 {detail}{record["本次核验范围"]}。'
+            report = record["对应报告或仓库路径"]
+            paths.extend(["docs/p21.zh-CN.md", f"docs/{report}" if report.startswith("p21/") else report])
+        features[i] = replace(row, gap=gap, phase=phase, evidence=" ".join(dict.fromkeys(paths)))
