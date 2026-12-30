@@ -63,6 +63,15 @@ jobs:
         run: |
           bash benchmarks/c-api/p21.sh
           bash benchmarks/c-api/p218.sh
+          export LD_LIBRARY_PATH="$PWD/target/c-api/de265/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          bash benchmarks/c-api/p222_native.sh target/libheif-bench/libheif-1.23.7 \
+            target/libheif-bench/install/include "$PWD/target/c-api/rust/libheif.so.1" target/c-api/p22
+      - name: Check external multi-description and long-GOP playback
+        if: inputs.public_samples
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: bash benchmarks/sequence/p221/run.sh --fetch
       - name: Verify relocation of the exact candidate library
         run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -153,6 +162,7 @@ jobs:
             target/c-api/p20/*.csv
             target/c-api/p21/*.csv
             target/c-api/p219/*.csv
+            target/c-api/p22/*.csv
             target/c-api/capi.txt
             target/c-api/p155-*.txt
             target/c-api/p155-ports.csv

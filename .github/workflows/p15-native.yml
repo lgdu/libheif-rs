@@ -23,7 +23,7 @@ env:
 jobs:
   framework:
     runs-on: ${{ inputs.apple || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +38,7 @@ jobs:
       - name: Install native codecs
         run: |
           export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install pkgconf aom dav1d libde265 x265
+          brew install pkgconf aom dav1d libde265 x265 ninja
           pkg-config --modversion aom dav1d libde265 x265
       - name: Build and install the framework, dylib and archive
         run: |
@@ -74,6 +74,7 @@ jobs:
       - name: Verify both library forms and concurrent plugin lifetimes
         run: |
           python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
+          bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/lib/libheif.dylib" target/apps
           bash benchmarks/c-api/p203_plugins.sh install/include "$PWD/install/lib/libheif.dylib" 1 target/apps
           cargo build --release --locked -p heif-capi
           install_name_tool -id @rpath/libheif.dylib target/release/libheif.dylib
@@ -87,12 +88,13 @@ jobs:
             target/dist/*.tar.gz
             target/dist/SHA256SUMS
             target/apps/plugins-*.csv
+            target/apps/p222-*.csv
           if-no-files-found: error
           retention-days: 10
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,6 +153,7 @@ jobs:
           cmake --install native
           mv staging install
           python3 benchmarks/c-api/p201_linkage.py --source libheif-1.23.7 --prefix install --sharp
+          bash benchmarks/c-api/p222_native.sh libheif-1.23.7 install/include "$PWD/install/bin/heif.dll" target/apps
           bash benchmarks/c-api/p203_plugins.sh install/include "$PWD/install/bin/heif.dll" 1 target/apps
           bash tools/release/native-sdk.sh install libheif-1.23.7 target/dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -160,5 +163,6 @@ jobs:
             target/dist/*.tar.gz
             target/dist/SHA256SUMS
             target/apps/plugins-*.csv
+            target/apps/p222-*.csv
           if-no-files-found: error
           retention-days: 10

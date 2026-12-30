@@ -27,7 +27,7 @@ Bytes load(const char *path) {
 // The reader and bytes outlive all handles including lazy payload reads.
 struct Source final : heif::Context::Reader {
   const Bytes& bytes;
-  const std::string mode;
+  std::string mode;
   std::promise<void> waiting, available;
   size_t pos = 0;
   unsigned callbacks = 0, injected = 0;
@@ -40,7 +40,7 @@ struct Source final : heif::Context::Reader {
     if (paused) {
       paused = false;
       waiting.set_value();
-      available.get_future().wait();
+      if (available.get_future().wait_for(30s) != std::future_status::ready) return false;
     }
     if (++callbacks > 65536) return false;
     if (mode != op) return true;
@@ -50,6 +50,12 @@ struct Source final : heif::Context::Reader {
   int64_t get_position() const override { return int64_t(pos); }
   int read(void *out, size_t size) override {
     if (!enter("read") || size > bytes.size() - pos) return 1;
+    if (mode == "partial" && size) {
+      ++injected;
+      std::memcpy(out, bytes.data() + pos, size / 2);
+      pos += size / 2;
+      return 1;
+    }
     if (size) std::memcpy(out, bytes.data() + pos, size);
     pos += size;
     return 0;
@@ -151,9 +157,14 @@ void probe(int index, const Bytes& a, const Bytes& b, const std::string& mode) {
             << code << "/" << subcode << "," << result << "," << int(src.injected > 0)
             << std::endl;
 }
+
+#include "p222_late.h"
 }
 
 int main(int argc, char **argv) {
+  if (argc == 4 && std::string(argv[1]) == "--late") {
+    return delayed_inputs(load(argv[2]), load(argv[3]));
+  }
   if (argc != 3) return 2;
   const Bytes data[] = {load(argv[1]), load(argv[2])};
   for (int i : {0, 1})
