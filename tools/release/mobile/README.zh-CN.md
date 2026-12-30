@@ -68,6 +68,8 @@ Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万
 
 ## 验证开发中的核心
 
+v0.2.0 源码包用 Yasm 构建 Intel 模拟器切片。当前仓库使用支持 Mach-O 平台版本信息的 NASM 3，编译前会验证目标平台标记。
+
 默认构建仍固定在 `v0.2.0`。在完整 Git 仓库中使用新的 `MOBILE_WORK` 目录，设置 `MOBILE_CORE=checkout`，可用当前 HEAD 的已提交源码和相同的编解码器依赖验证示例。离线源码包只支持固定版本。
 
 手动运行 Android 或 iOS 工作流时可勾选 `candidate`。验证产物名为 `mobile-android-candidate` 和 `mobile-ios-candidate`，不供发布流程取用。AAR 的 `META-INF/libheif-rs/COMMIT` 和 XCFramework 根目录的 `COMMIT` 标明实际核心提交。
@@ -93,5 +95,7 @@ bash android/lifecycle.sh "$SERIAL"
 ```
 
 iOS 运行 `bash ios/build.sh`，可预先指定 `HEIF_PROBE_ID` 作为测试包名前缀。测试只创建并清理自己的临时模拟器。真机测试包位于 `$MOBILE_WORK/consumer/{static,dynamic}/aarch64-apple-ios/Probe.app`，两个包名分别带有 `.static` 和 `.dynamic` 后缀。开发者须使用本地匹配的描述文件、授权和签名身份签名并安装到已登记设备，动态包先签内嵌框架。脚本生成的临时签名不能直接安装到手机。
+
+API 35 模拟器测试会释放隐藏的预览图、结束后台进程，再检查选择的 URI 能否恢复。iOS ARM64 模拟器测试会调用内存警告回调，再分别重启动态和静态测试应用。两端均检查恢复后的 8064 × 6048 图像与参考 RGBA 散列是否一致。此项只验证应用恢复流程，真机内存压力和 HDR 面板显示需单独测量。
 
 分别启动两个包，等显示 `ready` 后退到后台，再返回应用。检查照片和沙盒 `Documents/events.txt`，事件应依次为 `ready`、`background`、`cancelled`、`native 192 100fa22a39ccee22`、`resumed 8064x6048 100fa22a39ccee22`。记录设备型号、系统版本、库形式和结果即可。编译和模拟器成功不能替代真机记录。

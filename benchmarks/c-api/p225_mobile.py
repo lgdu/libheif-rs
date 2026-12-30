@@ -127,6 +127,7 @@ def main():
     for option in ("android-log", "ios-log", "output"):
         cli.add_argument("--" + option, type=Path, required=True)
     cli.add_argument("--revision", required=True)
+    cli.add_argument("--restart", action="store_true", help="require P23 cold restart checks")
     cli.add_argument("--version", default="0.3.0")
     args = cli.parse_args()
     require(re.fullmatch("[0-9a-f]{40}", args.revision), "need an exact revision")
@@ -135,6 +136,10 @@ def main():
         log = path.read_text(encoding="utf-8", errors="replace")
         common(log, args.version, args.revision)
         rows.extend(parse(log, args.version))
+    if args.restart:
+        from p231_mobile import checked
+
+        rows = list(checked(rows, args.android_log.read_text(), args.ios_log.read_text()))
     args.output.mkdir(exist_ok=True, parents=True)
     write(args.output, "mobile", rows)
 

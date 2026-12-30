@@ -81,7 +81,7 @@ Include `<libheif/heif.h>` in C or `<libheif/heif_cxx.h>` in C++17. See [roundtr
 
 ## Rebuild
 
-The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. The Intel iOS simulator build also uses Yasm. Install the platform tools and Rust targets shown in `workflows/` first. When building from Git, start in `tools/release/mobile/` of a full clone with the release commit available. The first Git build downloads and checks the inputs.
+The [mobile source archive](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz) contains the locked core, dependency sources, headers and build scripts. Extract it, change to its root and use a fresh output directory for each build. The scripts use Rust 1.85.0, Python 3.11+, Meson 1.7.2, Ninja, CMake, pkg-config and NASM. The v0.2.0 archive also uses Yasm for the Intel simulator. Current checkouts use NASM 3 with Mach-O build version support for this slice. The build checks the platform tag before assembling the codecs. Install the platform tools and Rust targets shown in `workflows/` first. When building from Git, start in `tools/release/mobile/` of a full clone with the release commit available. The first Git build downloads and checks the inputs.
 
 ```sh
 export RUSTUP_TOOLCHAIN=1.85.0
@@ -124,5 +124,7 @@ bash android/lifecycle.sh "$SERIAL"
 ```
 
 On iOS, optionally set the bundle ID prefix in `HEIF_PROBE_ID` before running `bash ios/build.sh`. It creates and disposes of its own simulator. The device test bundles at `$MOBILE_WORK/consumer/{static,dynamic}/aarch64-apple-ios/Probe.app` have the ID suffixes `.static` and `.dynamic`. Use matching local provisioning profiles, entitlements and a development signing identity to sign and install on a registered device. Sign the embedded dynamic framework first. The generated ad hoc signatures alone cannot install the apps on a phone.
+
+The API 35 emulator also releases the hidden preview, stops the app's background process and checks restoration of the selected URI. The iOS ARM64 simulator test explicitly invokes the memory warning delegate and restarts each consumer. Both check the restored 8064 × 6048 image against the same RGBA hash. These checks exercise application recovery. They cannot measure physical memory pressure or HDR panel output.
 
 Launch each app, wait for `ready`, background it and bring it back. Check the displayed photo and the sandbox file `Documents/events.txt`. Expect `ready`, `background`, `cancelled`, `native 192 100fa22a39ccee22`, then `resumed 8064x6048 100fa22a39ccee22`. Record the device model, OS, linkage and outcome separately from build and simulator results.
