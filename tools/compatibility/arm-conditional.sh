@@ -65,6 +65,7 @@ elif [[ $1 == test ]]; then
     fi
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
     P223_REPORT=target/conditional/p223 bash benchmarks/sequence/p223/run.sh --fetch
+    P233_REPORT=target/conditional/p233 bash benchmarks/sequence/p233/run.sh --fetch
 else
     exit 2
 fi
