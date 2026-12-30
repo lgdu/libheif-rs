@@ -136,7 +136,7 @@ mod unc_encode;
 pub use encoder::sequence_config as plugin_sequence_config;
 #[cfg(feature = "encode")]
 pub use encoder::{
-    DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions,
+    DerivedIsoGainMap, EncodeError, EncoderBackend, EncoderChoice, GridEncodeOptions, IsoAlphaGrid,
     IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions, IsoRgb10Input,
     SequenceEncoder, SequenceEncodingOptions, StillControls, derive_iso_gain_map, encode,
     encode_controlled, encode_grid, encode_grid_planar, encode_grid_planar_with_alpha,

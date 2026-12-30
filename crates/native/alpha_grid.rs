@@ -58,7 +58,20 @@ fn coverage_impl<const CODED_RANGE: bool>(
             tile.color = None;
         }
     }
-    let out = grid::render(alpha, threads, timing, Target::Alpha)?;
+    let mut out = grid::render(alpha, threads, timing, Target::Alpha)?;
+    let (w, h) = color.display_dimensions().map_err(Container)?;
+    if (out.width, out.height) != (w, h) {
+        // Resample a single plane after the mask's own transforms. Do this
+        // at native precision before either association or gain is applied.
+        let mask = out.into_planar().scale(w, h)?;
+        out = Output {
+            width: w,
+            height: h,
+            format: mask.format,
+            bytes: mask.bytes,
+            color: mask.source_color,
+        };
+    }
     color.has_alpha = false;
     Ok(Some(out))
 }
@@ -93,10 +106,12 @@ pub(super) fn resolve<'a>(
     let shared = crate::avif_alpha::shared_tiles(color, &mut alpha)?;
     #[cfg(not(heif_av1))]
     let shared = false;
-    if alpha.display_dimensions().map_err(Container)?
-        != color.display_dimensions().map_err(Container)?
-    {
-        return Err(Unsupported("alpha dimensions or sampling"));
+    let mask_size = alpha.display_dimensions().map_err(Container)?;
+    let base_size = color.display_dimensions().map_err(Container)?;
+    // A synthetic per-tile grid or shared AV1 tiles cannot specify a
+    // second resolution. Only independently coded coverage can be scaled.
+    if (shared || alpha.id == color.id) && mask_size != base_size {
+        return Err(Unsupported("dependent alpha dimensions"));
     }
     Ok((alpha, shared))
 }
@@ -301,12 +316,12 @@ impl<'a> Nested<'a> {
             None
         };
         let color = decoder.run(threads, timing)?;
-        if alpha
-            .as_ref()
-            .is_some_and(|a| (a.width, a.height) != (color.width, color.height))
-        {
-            return Err(Invalid("derived alpha dimensions"));
-        }
+        let alpha = match alpha {
+            Some(a) if (a.width, a.height) != (color.width, color.height) => {
+                Some(a.scale(color.width, color.height)?)
+            }
+            other => other,
+        };
         Ok(Some(Self {
             color,
             alpha,

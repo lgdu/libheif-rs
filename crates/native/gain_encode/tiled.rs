@@ -175,19 +175,26 @@ fn graph<'a>(
     graph
 }
 
+pub(super) struct Mask<'a> {
+    pub packets: &'a [Vec<u8>],
+    pub size: Size,
+    pub transforms: Option<&'a [GridTransform]>,
+    pub premultiplied: bool,
+}
+
 pub(super) fn mux(
     base: &[Vec<u8>],
     size: Size,
     gain: &[Vec<u8>],
     input: IsoGainInput<'_>,
-    alpha: Option<(&[Vec<u8>], bool)>,
+    alpha: Option<Mask<'_>>,
     (opts, grids): (IsoEncodeOptions, IsoGridOptions<'_>),
     presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
     let ids = |n: usize| (2..n as u32 + 2).collect::<Vec<_>>();
     let base_ids = ids(base.len());
     let gain_ids = ids(gain.len());
-    let alpha_ids = ids(alpha.map_or(0, |(a, _)| a.len()));
+    let alpha_ids = ids(alpha.as_ref().map_or(0, |a| a.packets.len()));
     let base = graph(
         base,
         &base_ids,
@@ -200,22 +207,27 @@ pub(super) fn mux(
         (input.width, input.height),
         Some(grids.gain_transforms),
     );
-    let alpha = alpha.map(|(bytes, prem)| {
+    let alpha = alpha.map(|a| {
         (
-            graph(
-                bytes,
-                &alpha_ids,
-                size,
-                grids.alpha_tile_size.map(|_| grids.base_transforms),
-            ),
-            prem,
+            graph(a.packets, &alpha_ids, a.size, a.transforms),
+            a.premultiplied,
+            size != a.size || a.transforms.unwrap_or_default() != grids.base_transforms,
         )
     });
+    if let Some((items, prem, true)) = &alpha {
+        return heif_core::mux_derived_with_scaled_alpha(
+            &base,
+            (items, *prem),
+            (&gain, &input.metadata, opts.alternate),
+            presentation,
+        )
+        .map_err(container_error);
+    }
     mux_derived_with_presentation(
         &base,
         alpha
             .as_ref()
-            .map(|(items, prem)| (items.as_slice(), *prem)),
+            .map(|(items, prem, _)| (items.as_slice(), *prem)),
         (&gain, &input.metadata, opts.alternate),
         presentation,
     )

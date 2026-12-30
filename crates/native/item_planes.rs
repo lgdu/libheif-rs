@@ -181,30 +181,27 @@ fn visit<T>(
             })?;
         }
         let color = decode_child(&color, threads, &ops, crop, options, observer)?;
-        let mut mask = alpha
+        let mask = alpha
             .as_ref()
             .map(|item| {
                 let (ops, crop) = transforms(item)?;
                 decode_child(item, threads, &ops, crop, options, None)
             })
             .transpose()?;
-        if let Some(a) = mask.take() {
-            mask = Some(if (a.width, a.height) != (color.width, color.height) {
-                a.scale(color.width, color.height)?
-            } else {
-                a
-            });
-        }
         (color, mask, prem)
     };
-    if let Some(a) = &mask {
-        if (a.width, a.height) != (color.width, color.height) {
-            return Err(Invalid("alpha dimensions"));
-        }
+    let mask = if let Some(a) = mask {
         if a.format.plane_count() != 1 && !(cfg!(heif_av1) && a.format.chroma_id() == 1) {
             return Err(Unsupported("non-monochrome alpha"));
         }
-    }
+        Some(if (a.width, a.height) != (color.width, color.height) {
+            a.into_luma()?.scale(color.width, color.height)?
+        } else {
+            a
+        })
+    } else {
+        None
+    };
     let color = Native::new(color);
     let mask = mask.map(Native::new);
     Ok(consume(

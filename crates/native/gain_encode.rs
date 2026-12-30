@@ -6,8 +6,12 @@ use crate::{AlphaMode, AlphaOptions, HdrPrimaries, HdrTransfer};
 use EncodeError::{Invalid, Limit};
 use heif_core::{GridTransform, GridView, IsoGainMapMetadata, IsoPresentation, ItemError, Nclx};
 
+#[path = "gain_encode/coverage.rs"]
+mod coverage;
 #[path = "gain_encode/tiled.rs"]
 mod tiled;
+use coverage::Coverage;
+pub use coverage::IsoAlphaGrid;
 
 /// Base rendition in display order, without alpha.
 #[derive(Clone, Copy, Debug)]
@@ -394,7 +398,7 @@ pub fn encode_iso_gain_map_with_presentation(
     encode_texture(
         base,
         (gain, false),
-        alpha,
+        alpha.map(Coverage::Matched),
         options,
         grids,
         tile_workers,
@@ -416,19 +420,10 @@ pub fn encode_iso_gain_map_rgb10(
     tile_workers: u32,
     presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
-    if gain.metadata.channels != 3 || options.gain != EncodeMode::Lossless {
-        return Err(Invalid("RGB10 gain format or mode"));
-    }
-    let input = IsoGainInput {
-        width: gain.width,
-        height: gain.height,
-        samples: gain.rgb10_le,
-        metadata: gain.metadata,
-    };
     encode_texture(
         base,
-        (input, true),
-        alpha,
+        (wide_input(gain, options)?, true),
+        alpha.map(Coverage::Matched),
         options,
         grids,
         tile_workers,
@@ -436,10 +431,25 @@ pub fn encode_iso_gain_map_rgb10(
     )
 }
 
+fn wide_input(
+    gain: IsoRgb10Input<'_>,
+    options: IsoEncodeOptions,
+) -> Result<IsoGainInput<'_>, EncodeError> {
+    if gain.metadata.channels != 3 || options.gain != EncodeMode::Lossless {
+        return Err(Invalid("RGB10 gain format or mode"));
+    }
+    Ok(IsoGainInput {
+        width: gain.width,
+        height: gain.height,
+        samples: gain.rgb10_le,
+        metadata: gain.metadata,
+    })
+}
+
 fn encode_texture(
     base: IsoBase<'_>,
     (gain, wide): (IsoGainInput<'_>, bool),
-    alpha: Option<IsoAlphaInput<'_>>,
+    coverage: Option<Coverage<'_>>,
     options: IsoEncodeOptions,
     grids: Option<IsoGridOptions<'_>>,
     tile_workers: u32,
@@ -486,6 +496,18 @@ fn encode_texture(
     let alpha_tile_size = grids.and_then(|g| g.alpha_tile_size);
     let base_ops = grids.map_or(&[][..], |g| g.base_transforms);
     let gain_ops = grids.map_or(&[][..], |g| g.gain_transforms);
+    let (alpha, alpha_size, alpha_ops) = match coverage {
+        Some(Coverage::Grid(a)) => {
+            if alpha_tile_size.is_none() {
+                return Err(Invalid("missing independent alpha tile size"));
+            }
+            storage_dimensions(a.size.0, a.size.1)?;
+            GridTransform::display_size(a.size, a.transforms).map_err(container_error)?;
+            (Some(a.plane), a.size, a.transforms)
+        }
+        Some(Coverage::Matched(a)) => (Some(a), (w, h), base_ops),
+        None => (None, (w, h), base_ops),
+    };
     if alpha_tile_size.is_some() && alpha.is_none()
         || !base_ops.is_empty()
             && (options.tile_size.is_none() || alpha.is_some() && alpha_tile_size.is_none())
@@ -506,11 +528,14 @@ fn encode_texture(
     }
     let mask = alpha
         .map(|a| {
-            crate::encode_rgba::alpha_format(a.samples, (w * h) as usize, a.bit_depth)
-                .map(|format| (a, format))
+            crate::encode_rgba::alpha_format(
+                a.samples,
+                (alpha_size.0 * alpha_size.1) as usize,
+                a.bit_depth,
+            )
+            .map(|format| (a, format))
         })
         .transpose()?;
-    let associate = alpha.filter(|a| a.mode == AlphaMode::Premultiplied);
     let base_layout = options
         .tile_size
         .map(|s| tiled::Layout::new((w, h), s))
@@ -519,7 +544,7 @@ fn encode_texture(
         .map(|g| Ok((g, tiled::Layout::new(gain_size, g.gain_tile_size)?)))
         .transpose()?;
     let alpha_layout = alpha_tile_size
-        .map(|s| tiled::Layout::new((w, h), s))
+        .map(|s| tiled::Layout::new(alpha_size, s))
         .transpose()?;
     // One descriptor per grid and one tmap. Flat HEVC images with hidden
     // padding may themselves need a single-tile grid.
@@ -535,32 +560,47 @@ fn encode_texture(
     if base_count + gain_count + alpha_count + 1 > 1000 {
         return Err(Limit);
     }
-    let tiles = match base {
-        IsoBase::Sdr { rgb, .. } => compress_sdr(rgb, w, h, options, tile_workers, associate)?,
-        IsoBase::Hdr {
-            image,
-            source,
-            transfer,
-        } => {
-            if let Some(layout) = base_layout {
-                layout.hdr(image, (source, transfer), associate, options, tile_workers)?
-            } else {
-                vec![encode_input(
-                    Input::Hdr(image, source, transfer, associate),
-                    w,
-                    h,
-                    options.base,
-                    options.threads,
-                    None,
-                )?]
+    let (tiles, premultiplied) = {
+        // Release the temporary raster before encoding either auxiliary grid.
+        let scaled;
+        let associate = match coverage {
+            Some(Coverage::Grid(a)) if a.plane.mode == AlphaMode::Premultiplied => {
+                scaled = a.for_association((w, h), base_ops)?;
+                Some(IsoAlphaInput {
+                    samples: &scaled,
+                    ..a.plane
+                })
             }
-        }
+            _ => alpha.filter(|a| a.mode == AlphaMode::Premultiplied),
+        };
+        let tiles = match base {
+            IsoBase::Sdr { rgb, .. } => compress_sdr(rgb, w, h, options, tile_workers, associate)?,
+            IsoBase::Hdr {
+                image,
+                source,
+                transfer,
+            } => {
+                if let Some(layout) = base_layout {
+                    layout.hdr(image, (source, transfer), associate, options, tile_workers)?
+                } else {
+                    vec![encode_input(
+                        Input::Hdr(image, source, transfer, associate),
+                        w,
+                        h,
+                        options.base,
+                        options.threads,
+                        None,
+                    )?]
+                }
+            }
+        };
+        (tiles, associate.is_some())
     };
     let coverage = if let Some((alpha, format)) = mask {
         let opts = AlphaOptions {
             color: options.base,
             alpha: EncodeMode::Lossless,
-            premultiplied: associate.is_some(),
+            premultiplied,
             threads: Some(options.threads),
         };
         Some(if let Some(layout) = alpha_layout {
@@ -585,7 +625,12 @@ fn encode_texture(
             (w, h),
             &maps,
             gain,
-            coverage.as_deref().map(|v| (v, associate.is_some())),
+            coverage.as_deref().map(|packets| tiled::Mask {
+                packets,
+                size: alpha_size,
+                transforms: alpha_tile_size.map(|_| alpha_ops),
+                premultiplied,
+            }),
             (options, grids),
             presentation,
         );
@@ -612,7 +657,7 @@ fn encode_texture(
         &packed,
         coverage
             .as_ref()
-            .map(|items| (items[0].as_slice(), associate.is_some())),
+            .map(|items| (items[0].as_slice(), premultiplied)),
         &m,
         options.alternate,
         presentation,

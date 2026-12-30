@@ -404,3 +404,6 @@ fn no_implicit_downconversion_or_invalid_words() {
     input.rgb10_le = &[255; 48];
     assert!(run(input, lossless()).is_err());
 }
+
+#[path = "p223.rs"]
+mod p223;

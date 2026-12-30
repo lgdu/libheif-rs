@@ -12,11 +12,11 @@ mod gain;
 use Source as Input;
 use encode_frame as encode_input;
 pub use gain::{
-    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
-    IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids,
-    encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
-    encode_iso_gain_map_with_tile_workers,
+    DerivedIsoGainMap, IsoAlphaGrid, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput,
+    IsoGridOptions, IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map,
+    encode_iso_gain_map_grids, encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_presentation, encode_iso_gain_map_with_tile_workers,
 };
 fn storage_dimensions(w: u32, h: u32) -> Result<(u32, u32), EncodeError> {
     if w == 0 || h == 0 {

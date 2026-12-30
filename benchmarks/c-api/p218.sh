@@ -13,7 +13,9 @@ pkg-config --exact-version=1.1.3 libde265
 scratch=$(mktemp -d "$work/display.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 export HEIF_P218_LAYERS_OUTPUT=$scratch HEIF_P219_COLOUR_OUTPUT=$scratch
-cargo test --locked --offline -p heif-heic -p heif-avif --features encode --lib -- p218 p219_separate
+export HEIF_P223_OUTPUT=$scratch/p223
+mkdir "$HEIF_P223_OUTPUT"
+cargo test --locked --offline -p heif-heic -p heif-avif --features encode --lib -- p218 p219_separate p223
 cargo build --locked --offline -p heif-heic --lib
 lib=$(realpath "${CARGO_TARGET_DIR:-target}/debug")
 args=(-L "dependency=$lib" -L "dependency=$lib/deps")
@@ -27,3 +29,5 @@ python3 benchmarks/c-api/p218_devices.py --prefix "$prefix" --rust "$work/rust/l
   --download --output "$work/p219"
 python3 benchmarks/c-api/p219_colour.py --prefix "$prefix" --rust "$work/rust/libheif.so.1" \
   --layers "$scratch" --output "$work/p219"
+python3 benchmarks/c-api/p223_layers.py --prefix "$prefix" --rust "$work/rust/libheif.so.1" \
+  --layers "$HEIF_P223_OUTPUT" --output "$work/p22"

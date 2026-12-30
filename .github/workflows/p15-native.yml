@@ -40,6 +40,8 @@ jobs:
           export HOMEBREW_NO_AUTO_UPDATE=1
           brew install pkgconf aom dav1d libde265 x265 ninja
           pkg-config --modversion aom dav1d libde265 x265
+      - name: Compare HDR display transforms and ICC white points with macOS ColorSync
+        run: bash benchmarks/c-api/p223_colorsync.sh
       - name: Build and install the framework, dylib and archive
         run: |
           cmake -S . -B native -DCMAKE_BUILD_TYPE=Release -DBUILD_FRAMEWORK=ON \
@@ -89,6 +91,7 @@ jobs:
             target/dist/SHA256SUMS
             target/apps/plugins-*.csv
             target/apps/p222-*.csv
+            target/apps/p223-colorsync.csv
           if-no-files-found: error
           retention-days: 10
 

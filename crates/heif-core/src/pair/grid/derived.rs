@@ -104,11 +104,16 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn alpha(&self, items: &'a [DerivedItem<'a>]) -> Result<Self> {
+        let mask = self.independent_alpha(items)?;
+        if mask.display != self.display {
+            return Err(Invalid("derived alpha layout"));
+        }
+        Ok(mask)
+    }
+
+    fn independent_alpha(&self, items: &'a [DerivedItem<'a>]) -> Result<Self> {
         let mask = Self::graph(items, Role::Alpha)?;
-        if mask.first.kind != self.first.kind
-            || mask.first.layout.chroma != 0
-            || mask.display != self.display
-        {
+        if mask.first.kind != self.first.kind || mask.first.layout.chroma != 0 {
             return Err(Invalid("derived alpha layout"));
         }
         Ok(mask)
@@ -419,7 +424,7 @@ pub fn mux_derived_with_graphs(
     alpha: Option<(&[DerivedItem<'_>], bool)>,
     gain: Option<(&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx)>,
 ) -> Result<Vec<u8>> {
-    mux_graphs(items, alpha, gain, IsoPresentation::default())
+    mux_graphs(items, alpha, gain, IsoPresentation::default(), false)
 }
 
 /// Write independent base, gain and optional alpha graphs as in
@@ -430,7 +435,22 @@ pub fn mux_derived_with_presentation(
     gain: (&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx),
     presentation: IsoPresentation<'_>,
 ) -> Result<Vec<u8>> {
-    mux_graphs(items, alpha, Some(gain), presentation)
+    mux_graphs(items, alpha, Some(gain), presentation, false)
+}
+
+/// Like [mux_derived_with_presentation], with an independent opacity
+/// raster. After applying the two sets of transforms, each base pixel
+/// at (x,y) uses mask sample (floor(x * mask_w / base_w),
+/// floor(y * mask_h / base_h)). The flag indicates that stored colour
+/// samples have already been multiplied by that coverage. Readers which
+/// require identical display dimensions may reject this layout.
+pub fn mux_derived_with_scaled_alpha(
+    items: &[DerivedItem<'_>],
+    alpha: (&[DerivedItem<'_>], bool),
+    gain: (&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx),
+    presentation: IsoPresentation<'_>,
+) -> Result<Vec<u8>> {
+    mux_graphs(items, Some(alpha), Some(gain), presentation, true)
 }
 
 fn mux_graphs(
@@ -438,6 +458,7 @@ fn mux_graphs(
     alpha: Option<(&[DerivedItem<'_>], bool)>,
     gain: Option<(&[DerivedItem<'_>], &IsoGainMapMetadata, Nclx)>,
     presentation: IsoPresentation<'_>,
+    scaled_coverage: bool,
 ) -> Result<Vec<u8>> {
     let role = if gain.is_some() {
         Role::ToneMapInput
@@ -463,7 +484,15 @@ fn mux_graphs(
         None
     };
     let coverage = if let Some((items, prem)) = alpha {
-        Some((base.alpha(items)?, prem))
+        let mask = if scaled_coverage {
+            base.independent_alpha(items)?
+        } else {
+            base.alpha(items)?
+        };
+        if mask.display != base.display {
+            base.charge(base.display, 0)?;
+        }
+        Some((mask, prem))
     } else {
         None
     };

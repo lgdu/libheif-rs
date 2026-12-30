@@ -23,8 +23,9 @@ pub use gain::{
 pub use grid::{
     DerivedItem, GridTransform, GridView, OverlayInput, OverlayItem, mux_derived,
     mux_derived_with_apple_gain_map, mux_derived_with_auxiliaries, mux_derived_with_graphs,
-    mux_derived_with_presentation, mux_grid, mux_grid_with_alpha, mux_grid_with_transforms,
-    mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha, mux_overlay_graph_with_icc,
+    mux_derived_with_presentation, mux_derived_with_scaled_alpha, mux_grid, mux_grid_with_alpha,
+    mux_grid_with_transforms, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,
+    mux_overlay_graph_with_icc,
 };
 pub use items::StillEdits;
 pub use presentation::{IsoPresentation, IsoRenditionProperties};

@@ -12,7 +12,7 @@ pub(super) mod overlay;
 mod transform;
 pub use derived::{
     DerivedItem, mux_derived, mux_derived_with_apple_gain_map, mux_derived_with_auxiliaries,
-    mux_derived_with_graphs, mux_derived_with_presentation,
+    mux_derived_with_graphs, mux_derived_with_presentation, mux_derived_with_scaled_alpha,
 };
 pub use overlay::{
     OverlayInput, OverlayItem, mux_overlay, mux_overlay_graph, mux_overlay_graph_with_alpha,

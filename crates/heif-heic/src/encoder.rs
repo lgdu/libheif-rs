@@ -12,11 +12,11 @@ use std::{
 #[path = "../../native/gain_encode.rs"]
 mod gain;
 pub use gain::{
-    DerivedIsoGainMap, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput, IsoGridOptions,
-    IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map, encode_iso_gain_map_grids,
-    encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled, encode_iso_gain_map_with_alpha,
-    encode_iso_gain_map_with_alpha_and_tile_workers, encode_iso_gain_map_with_presentation,
-    encode_iso_gain_map_with_tile_workers,
+    DerivedIsoGainMap, IsoAlphaGrid, IsoAlphaInput, IsoBase, IsoEncodeOptions, IsoGainInput,
+    IsoGridOptions, IsoRgb10Input, derive_iso_gain_map, encode_iso_gain_map,
+    encode_iso_gain_map_grids, encode_iso_gain_map_rgb10, encode_iso_gain_map_tiled,
+    encode_iso_gain_map_with_alpha, encode_iso_gain_map_with_alpha_and_tile_workers,
+    encode_iso_gain_map_with_presentation, encode_iso_gain_map_with_tile_workers,
 };
 #[path = "../../native/grid_encode.rs"]
 pub(crate) mod grid;

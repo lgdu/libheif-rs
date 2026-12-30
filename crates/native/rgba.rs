@@ -354,7 +354,9 @@ fn owned_alpha(
     };
     // An owned output needs only one live decoder at a time. Finishing
     // color first also allows the allocator to reuse its decoder workspace.
-    let (color, alpha) = if crate::transform::required(&color) || crate::transform::required(&mask)
+    let (color, alpha) = if crate::transform::required(&color)
+        || crate::transform::required(&mask)
+        || (color.width, color.height) != (mask.width, mask.height)
     {
         let (image, mask) = crate::transform::pair(&index, color, Some(mask), threads, timing)?;
         (
@@ -740,7 +742,10 @@ fn with_alpha_observed<T>(
             prem,
         )
     };
-    if crate::transform::required(&color) || alpha.as_ref().is_some_and(crate::transform::required)
+    if crate::transform::required(&color)
+        || alpha.as_ref().is_some_and(|a| {
+            crate::transform::required(a) || (color.width, color.height) != (a.width, a.height)
+        })
     {
         return super::transform::with_alpha(
             &index,

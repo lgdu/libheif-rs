@@ -68,6 +68,28 @@ impl GridLayer<'_> {
         })
     }
 
+    /// Like [Self::finish_iso], but permit the supplied monochrome grid
+    /// to have its own display resolution. No layer is re-encoded. Set
+    /// the association flag only if the stored colour already uses the
+    /// scaled coverage described by [heif_core::mux_derived_with_scaled_alpha].
+    pub fn finish_iso_with_scaled_alpha(
+        self,
+        gain: Self,
+        alpha: (Self, bool),
+        metadata: &IsoGainMapMetadata,
+        alternate: Nclx,
+        presentation: IsoPresentation<'_>,
+    ) -> Result<Vec<u8>, EncodeError> {
+        self.write(Some(alpha), Some(gain), |base, mask, texture| {
+            heif_core::mux_derived_with_scaled_alpha(
+                base,
+                mask.ok_or(ItemError::Missing("alpha grid"))?,
+                (texture, metadata, alternate),
+                presentation,
+            )
+        })
+    }
+
     /// Write an Apple HEIC with a half-resolution Y8 gain layer and an
     /// XMP headroom ratio in 1..=128. Coverage follows [Self::finish_iso].
     #[cfg(not(heif_av1))]

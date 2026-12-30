@@ -165,7 +165,8 @@ impl<'a> ImageIndex<'a> {
 
     /// Resolve the primary and its independent alpha as separate graphs.
     /// A coded root is represented by a single leaf. Coverage is joined
-    /// after both graphs have reached their final display dimensions.
+    /// after both graphs have reached their own display dimensions. A
+    /// caller rendering coverage must then scale it to the colour canvas.
     /// The last value reports the validated premultiplication reference.
     pub fn derived_primary_graphs(
         &self,
@@ -204,7 +205,10 @@ impl<'a> ImageIndex<'a> {
             let left = bytes.checked_sub(work.bytes as usize).ok_or(Error::Limit)?;
             let (graph, cost) = self.derived_graph(mask, left, Role::Alpha { master: id })?;
             if base.root().display_size != graph.root().display_size {
-                return Err(Error::Invalid("derived alpha dimensions"));
+                if id != self.primary_id() {
+                    return Err(Error::Invalid("derived alpha dimensions"));
+                }
+                work.charge_coverage(base.root().display_size)?;
             }
             base.check_independent(&graph)?;
             work.combine(cost)?;
@@ -296,7 +300,7 @@ impl<'a> ImageIndex<'a> {
         let codec = color.nodes[0].item.kind;
         let alpha = self.alpha_grid_for(mask_id, codec)?;
         if alpha.display_dimensions()? != color.root().display_size {
-            return Err(Error::Invalid("derived alpha dimensions"));
+            work.charge_coverage(color.root().display_size)?;
         }
         // Coverage must be independent. Include repeated mask tiles and
         // their original, uncropped extents in the colour graph budget.
@@ -575,6 +579,18 @@ pub(super) struct Work {
 impl Work {
     pub(super) fn new(node: &DerivedNode<'_>) -> Self {
         Self::coded(&node.item)
+    }
+
+    // Independent coverage can expand to a larger displayed colour
+    // canvas. Include that raster without inventing another item visit.
+    fn charge_coverage(&mut self, (w, h): (u32, u32)) -> Result<()> {
+        self.combine(Self {
+            depth: 0,
+            transforms: 0,
+            visits: 0,
+            bytes: 0,
+            pixels: u64::from(w) * u64::from(h),
+        })
     }
 
     fn coded(item: &PrimaryItem<'_>) -> Self {
