@@ -141,10 +141,32 @@ def public(folder, arch):
 def validate(name, rows):
     unique(rows, *NEW[name])
     if name == "colour":
+        keys = NEW[name][1].split()
+        expected = product(("avif", "heic"), ("libheif", "rust"), "01", "12", ("9/13/1/1", "9/13/9/1"))
+        require({tuple(r[k] for k in keys) for r in rows} == set(expected), "missing colour control")
+        packets = {}
+        rgb = {}
         for r in rows:
+            # Changing a container matrix must leave coded bytes alone while
+            # actually changing RGB. A second item's amve/ndwt must not.
+            payload = (r["codec"], r["writer"], r["edit"])
             require(
-                r["handle"] in ("9/13/1/1", "9/13/9/1") and r["decoded"] == "1/13/6/1",
-                "container and decoded color labels",
+                re.fullmatch("[a-f0-9]{64}", r["mdat"])
+                and packets.setdefault(payload, r["mdat"]) == r["mdat"],
+                "coding changed",
+            )
+            key = (r["codec"], r["item"], r["handle"])
+            require(
+                re.fullmatch("[a-f0-9]{16}", r["rgb_fnv64"])
+                and rgb.setdefault(key, r["rgb_fnv64"]) == r["rgb_fnv64"],
+                "unexpected RGB change",
+            )
+            i = int(r["item"]) - 1
+            require(
+                r["decoded"] == "1/13/6/1"
+                and r["clli"] == f"{1000 + i}/{400 + i}"
+                and r["mastering"] == f"{15635 + i}/{16450 + i}/{10000000 + i}/{50 + i}",
+                "wrong decoded color labels or light metadata",
             )
             second = r["edit"] == "1" and r["item"] == "2"
             require(
@@ -152,10 +174,19 @@ def validate(name, rows):
                 and r["ambient"] == ("45001/15635/16450" if second else "0/0/0"),
                 "wrong display owner",
             )
+        for codec, item in product(("avif", "heic"), "12"):
+            require(rgb[codec, item, "9/13/1/1"] != rgb[codec, item, "9/13/9/1"], "matrix ignored")
     if name == "renditions":
+        require(
+            {(r["codec"], r["variant"]) for r in rows}
+            == set(product(("heic", "avif"), ("missing", "distinct"))),
+            "missing rendition control",
+        )
         for r in rows:
             require(
                 r["primary"] != r["alternate"]
+                and r["base_mdcv_peak"] == "10000000"
+                and r["alternate_mdcv_peak"] == ("absent" if r["variant"] == "missing" else "10000001")
                 and r["alternate_primaries"] == "12"
                 and r["base_clli"] == "1065/311"
                 and r["alternate_clli"] == ("absent" if r["variant"] == "missing" else "1066/312"),
@@ -280,9 +311,13 @@ def validate(name, rows):
             "ICC cross-read drift",
         )
     if name == "apertures":
+        outputs = {"0": "sRGB", "1": "Display P3", "2": "BT.2020"}
+        combinations = {("uniform", "heic"), ("uniform", "avif"), ("nonuniform", "avif")}
         require(
             all(
-                r["base"] == "114x120"
+                (r["scale"], r["codec"]) in combinations
+                and outputs.get(r["stops"]) == r["output"]
+                and r["base"] == "114x120"
                 and r["gain"] == ("76x80" if r["scale"] == "uniform" else "75x79")
                 and re.fullmatch("[a-f0-9]{64}", r["rgba16_sha256"])
                 for r in rows

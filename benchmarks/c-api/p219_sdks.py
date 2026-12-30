@@ -122,7 +122,8 @@ def inspect(work, platform, arch, form, data, revision, package):
         form=form,
         functions=465,
         objects=1,
-        external_codecs=" ".join(deps) or "none",
+        link_codecs=" ".join(deps) or "none",
+        on_demand="none",
         bytes=len(data),
         sha256=sha256(data).hexdigest(),
         package_sha256=package,
@@ -150,6 +151,20 @@ def unpack(outer, inner, path):
     )
     path.write_bytes(outer.read(inner))
     return digest(path)
+
+
+def encoder_sonames(manifest, binary):
+    """ELF DT_NEEDED excludes the two encoding libraries opened on first use."""
+    names = re.findall(
+        rb"^(HEVC|AV1) encoding: (lib(?:x265|aom)\.so\.[0-9]+) \(on demand in libheif\.so\.1\)$",
+        manifest,
+        re.MULTILINE,
+    )
+    require(len(names) == 2 and len(dict(names)) == 2, "missing or repeated Linux encoder")
+    for codec, name in names:
+        prefix = b"libx265." if codec == b"HEVC" else b"libaom."
+        require(name.startswith(prefix) and name + b"\0" in binary, "wrong on-demand codec or ABI")
+    return " ".join(sorted(name.decode("ascii") for _, name in names))
 
 
 def desktop(work, archive, platform, arch, revision):
@@ -185,7 +200,7 @@ def desktop(work, archive, platform, arch, revision):
             f"libheif-rs 0.2.0 Linux {arch} GNU",
             {lib, decoder, "verify-sdk.sh", DESKTOP["DECODER"]},
         )
-        data = members(sdk, [lib, static, decoder])
+        data = members(sdk, [lib, static, decoder, "BUILD.txt"])
         folder = archive.parent / ("sdk-linkage-" + arch)
         (link,) = read(folder / "sdk-linkage.csv")
         require(link["arch"] == arch and link["commit"] == revision, "linkage revision")
@@ -214,7 +229,10 @@ def desktop(work, archive, platform, arch, revision):
             forms.append("Frameworks/heif.framework/Versions/A/heif")
         data = members(sdk, forms)
     for kind, part in [("shared", lib), ("static", static)]:
-        yield inspect(work, platform, arch, kind, data[part], revision, sha)
+        row = inspect(work, platform, arch, kind, data[part], revision, sha)
+        if linux and kind == "shared":
+            row["on_demand"] = encoder_sonames(data["BUILD.txt"], data[part])
+        yield row
     if platform == "macos":
         yield inspect(work, platform, arch, "framework", data[forms[2]], revision, sha)
 
