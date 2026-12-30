@@ -22,7 +22,7 @@ mod hevc_brand;
 mod hevc_sps;
 pub use hevc_sps::HevcSps;
 mod icc;
-pub use icc::RgbIccProfile;
+pub use icc::{RgbIccProfile, icc_tags};
 mod nal;
 #[doc(hidden)]
 pub use nal::{scan as scan_nal_units, split_nal_units};

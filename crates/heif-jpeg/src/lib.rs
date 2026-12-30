@@ -8,10 +8,14 @@ use heif_pixels::PlaneView;
 use heif_pixels::{ENCODE_COLOR, MAX_PIXELS, PixelError, PlanarInfo, Planes};
 pub use heif_pixels::{Format, Image, PlanarImage};
 use std::ffi::{CStr, c_char, c_int, c_ulong};
+mod cmyk;
 #[cfg(heif_alt)]
 #[path = "../../native/decoder.rs"]
 mod decoder;
 mod packet;
+pub use cmyk::{
+    CmykImage, CmykPolarity, InkBlackPoint, InkIntent, InkProfile, decode_cmyk, decode_cmyk_packet,
+};
 pub use packet::{ColorModel, Header, coded_size, inspect, inspect_color};
 
 #[derive(Debug)]
@@ -100,6 +104,7 @@ unsafe extern "C" {
         w: u32,
         h: u32,
         components: c_int,
+        inks: c_int,
         out: *mut u8,
     ) -> c_int;
     fn heif_rs_jpeg_write(
@@ -221,6 +226,7 @@ fn decode_checked(
             w,
             height,
             components,
+            0,
             pixels.as_mut_ptr(),
         )
     } != 0

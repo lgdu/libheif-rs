@@ -30,7 +30,7 @@ static void setup(j_common_ptr ctx, struct error_state *state) {
 }
 
 static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
-                     unsigned w, unsigned h, int components, uint8_t *dst) {
+                     unsigned w, unsigned h, int components, int inks, uint8_t *dst) {
     struct error_state state;
     setup((j_common_ptr)d, &state);
     if (setjmp(state.escape)) return -1;
@@ -54,6 +54,12 @@ static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
                                               w*d->output_components, 1);
     for (unsigned y=0; y<h; y++) {
         if (jpeg_read_scanlines(d, row, 1) != 1) return -1;
+        if (inks && components == 4) {
+            // Retain the four independent channels for ICC processing.
+            const unsigned invert = inks == 2 ? 255 : 0;
+            for (unsigned x=0; x<w*4; x++) dst[(size_t)y*w*4+x] = row[0][x] ^ invert;
+            continue;
+        }
         if (components == 4) {
             // Adobe-inverted CMYK. Combine each component with K once,
             // rounding to nearest and storing the identity G,B,R layout.
@@ -82,9 +88,9 @@ static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
 }
 
 int heif_rs_jpeg_read(const uint8_t *src, unsigned long len, unsigned w, unsigned h,
-                      int components, uint8_t *dst) {
+                      int components, int inks, uint8_t *dst) {
     struct jpeg_decompress_struct d = {0};
-    int rc = read_rows(&d,src,len,w,h,components,dst);
+    int rc = read_rows(&d,src,len,w,h,components,inks,dst);
     jpeg_destroy_decompress(&d);
     return rc;
 }

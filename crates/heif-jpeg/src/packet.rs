@@ -176,6 +176,15 @@ fn model(h: Header, ids: Option<[u8; 4]>, transform: Option<u8>) -> Result<(Head
 }
 
 fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<(Header, ColorModel)> {
+    visit(data, header_only, limit, |_| Ok(()))
+}
+
+pub(super) fn visit<'a>(
+    data: &'a [u8],
+    header_only: bool,
+    limit: u64,
+    mut icc: impl FnMut(&'a [u8]) -> Result<()>,
+) -> Result<(Header, ColorModel)> {
     if data.len() > MAX_PACKET {
         return Err(Limit);
     }
@@ -207,7 +216,10 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<(Header, ColorM
         pos += 1;
         match kind {
             0 | 0xd0..=0xd7 if in_scan => continue,
-            0xd9 if pos == data.len() && scans > 0 => {
+            // Some fixed-size JPEG records pad a complete codestream
+            // with ASCII spaces. Never consume a second image or arbitrary
+            // bytes as padding, even when libjpeg would ignore the tail.
+            0xd9 if scans > 0 && data[pos..].iter().all(|&b| b == b' ') => {
                 return model(frame.ok_or(BAD)?, ids, transform);
             }
             0 | 1 | 0xd0..=0xd9 => return Err(BAD),
@@ -251,6 +263,7 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<(Header, ColorM
                 }
                 in_scan = true;
             }
+            0xe2 if payload.starts_with(b"ICC_PROFILE\0") => icc(&payload[12..])?,
             0xee if payload.starts_with(b"Adobe") => {
                 if scans != 0 || payload.len() < 12 || transform.replace(payload[11]).is_some() {
                     return Err(Invalid("JPEG Adobe marker"));

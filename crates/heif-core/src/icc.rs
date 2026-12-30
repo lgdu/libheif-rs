@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! A shared, borrowed RGB ICC directory for HEIF writers and renderers.
+//! Shared, borrowed ICC directories for HEIF writers and renderers.
 
 fn word(bytes: &[u8]) -> usize {
     u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize
@@ -16,37 +16,7 @@ impl<'a> RgbIccProfile<'a> {
     /// tags and overlapping payloads. Two tags may share exactly one range.
     /// Tag interpretation and color-space support are checked by renderers.
     pub fn parse(data: &'a [u8]) -> Option<Self> {
-        if data.len() < 132
-            || word(data) != data.len()
-            || &data[36..40] != b"acsp"
-            || &data[16..20] != b"RGB "
-        {
-            return None;
-        }
-        let count = word(&data[128..]);
-        if count > 1024 || count > (data.len() - 132) / 12 {
-            return None;
-        }
-        let mut tags = std::collections::BTreeMap::new();
-        let mut ranges = Vec::with_capacity(count);
-        for entry in data[132..].chunks_exact(12).take(count) {
-            let start = word(&entry[4..]);
-            let len = word(&entry[8..]);
-            let end = start.checked_add(len)?;
-            if start < 132 + count * 12 || start % 4 != 0 || len < 8 {
-                return None;
-            }
-            let tag = data.get(start..end)?;
-            if tags.insert(entry[..4].try_into().ok()?, tag).is_some() {
-                return None;
-            }
-            ranges.push((start, end));
-        }
-        ranges.sort_unstable();
-        if ranges.windows(2).any(|p| p[0] != p[1] && p[0].1 > p[1].0) {
-            return None;
-        }
-        Some(Self { tags })
+        icc_tags(data, *b"RGB ").map(|tags| Self { tags })
     }
 
     /// The original tag payloads, indexed by their four-byte signature.
@@ -71,4 +41,44 @@ impl<'a> RgbIccProfile<'a> {
             self.tags.get(b"bTRC")?,
         ])
     }
+}
+
+/// Validate an ICC header and tag directory for a requested four-byte input
+/// colour space. Exact aliasing is permitted. Tag types, device class and
+/// rendering intent still require a transform-specific check.
+pub fn icc_tags(
+    data: &[u8],
+    color_space: [u8; 4],
+) -> Option<std::collections::BTreeMap<[u8; 4], &[u8]>> {
+    if data.len() < 132
+        || word(data) != data.len()
+        || &data[36..40] != b"acsp"
+        || data[16..20] != color_space
+    {
+        return None;
+    }
+    let count = word(&data[128..]);
+    if count > 1024 || count > (data.len() - 132) / 12 {
+        return None;
+    }
+    let mut tags = std::collections::BTreeMap::new();
+    let mut ranges = Vec::with_capacity(count);
+    for entry in data[132..].chunks_exact(12).take(count) {
+        let start = word(&entry[4..]);
+        let len = word(&entry[8..]);
+        let end = start.checked_add(len)?;
+        if start < 132 + count * 12 || start % 4 != 0 || len < 8 {
+            return None;
+        }
+        let tag = data.get(start..end)?;
+        if tags.insert(entry[..4].try_into().ok()?, tag).is_some() {
+            return None;
+        }
+        ranges.push((start, end));
+    }
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|p| p[0] != p[1] && p[0].1 > p[1].0) {
+        return None;
+    }
+    Some(tags)
 }
