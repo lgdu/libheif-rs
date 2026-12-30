@@ -8,7 +8,37 @@ import libheif
 public enum HeifReader {
     public enum Failure: Error { case invalidInput, unavailable, decode, output }
 
+    /// One token per decode. Calling cancel from another thread never
+    /// blocks on codec work. Callbacks may run on native grid workers.
+    public final class Cancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stopped = false
+
+        public init() {}
+        public func cancel() {
+            lock.lock()
+            stopped = true
+            lock.unlock()
+        }
+
+        public var isCancelled: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return stopped
+        }
+    }
+
     public static func decode(_ data: Data) throws -> CGImage {
+        try decode(data, cancellation: nil)
+    }
+
+    /// Throws CancellationError before publishing partial pixels. Individual
+    /// codec calls may finish before the next cancellation check.
+    public static func decode(_ data: Data, cancellation: Cancellation?) throws -> CGImage {
+        func check() throws {
+            if cancellation?.isCancelled == true { throw CancellationError() }
+        }
+        try check()
         guard !data.isEmpty, data.count <= 128 * 1024 * 1024 else { throw Failure.invalidInput }
         guard heif_init(nil).code == heif_error_Ok else { throw Failure.unavailable }
         defer { heif_deinit() }
@@ -27,11 +57,25 @@ public enum HeifReader {
             }
             guard fits(heif_image_handle_get_width(handle), heif_image_handle_get_height(handle))
             else { throw Failure.invalidInput }
+            try check()
+            let options = cancellation == nil ? nil : heif_decoding_options_alloc()
+            defer { if let options { heif_decoding_options_free(options) } }
+            if let cancellation {
+                guard let options else { throw Failure.unavailable }
+                options.pointee.progress_user_data = Unmanaged.passUnretained(cancellation).toOpaque()
+                options.pointee.cancel_decoding = { raw in
+                    guard let raw else { return 0 }
+                    return Unmanaged<Cancellation>.fromOpaque(raw).takeUnretainedValue().isCancelled ? 1 : 0
+                }
+            }
             var rawImage: OpaquePointer?
-            guard heif_decode_image(handle, &rawImage, heif_colorspace_RGB,
-                                    heif_chroma_interleaved_RGBA, nil).code == heif_error_Ok,
-                  let image = rawImage else { throw Failure.decode }
-            defer { heif_image_release(image) }
+            let resultCode = withExtendedLifetime(cancellation) {
+                heif_decode_image(handle, &rawImage, heif_colorspace_RGB,
+                                  heif_chroma_interleaved_RGBA, options).code
+            }
+            defer { if let rawImage { heif_image_release(rawImage) } }
+            try check()
+            guard resultCode == heif_error_Ok, let image = rawImage else { throw Failure.decode }
             var stride: Int32 = 0
             let w = heif_image_get_primary_width(image)
             let h = heif_image_get_primary_height(image)
@@ -40,8 +84,9 @@ public enum HeifReader {
                   stride >= w * 4 else { throw Failure.output }
             let width = Int(w), height = Int(h), rowBytes = width * 4
             var pixels = Data(count: rowBytes * height)
-            pixels.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
+            try pixels.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
                 for y in 0..<height {
+                    if y % 32 == 0 { try check() }
                     buffer.baseAddress!.advanced(by: y * rowBytes).copyMemory(
                         from: src.advanced(by: y * Int(stride)), byteCount: rowBytes)
                 }
@@ -55,6 +100,7 @@ public enum HeifReader {
                                        bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue),
                                        provider: source, decode: nil, shouldInterpolate: true,
                                        intent: .defaultIntent) else { throw Failure.output }
+            try check()
             return result
         }
     }

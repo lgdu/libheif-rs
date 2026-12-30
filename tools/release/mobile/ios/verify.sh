@@ -4,6 +4,7 @@
 source "$(dirname "$0")/../env.sh"
 verify=$work/consumer
 mkdir -p "$verify"
+prepare_large_grid "$verify/large.heic"
 export DEVELOPER_DIR=$(xcode-select -p)
 unset CC CXX AR SDKROOT
 for form in dynamic static; do
@@ -29,10 +30,16 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
         fi
         "$CC" -std=c11 "$src/benchmarks/c-api/p171_select.c" "${args[@]}" -o "$dest/c"
         "$CXX" -std=c++17 "$src/benchmarks/c-api/p201_linkage.cc" "${args[@]}" -o "$dest/cpp"
+        "$CC" -std=c11 -O2 "$here/cancel.c" "${args[@]}" -o "$dest/cancel"
         "$CC" -std=c11 "$here/roundtrip.c" "${args[@]}" -o "$dest/roundtrip"
         xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
             "$here/ios/HeifReader.swift" "$here/ios/Smoke.swift" "${swift[@]}" -o "$dest/swift"
-        for app in c cpp roundtrip swift; do
+        if [[ $form == dynamic ]]; then
+            swift=(-F "$folder" -framework libheif -Xlinker -rpath -Xlinker @executable_path/Frameworks)
+        fi
+        xcrun swiftc -O -target "$triple" -sdk "$sdkpath" -module-cache-path "$dest/modules" \
+            "$here/ios/HeifReader.swift" "$here/ios/Lifecycle.swift" "${swift[@]}" -o "$dest/lifecycle"
+        for app in c cpp roundtrip swift cancel lifecycle; do
             codesign --force --sign - --timestamp=none "$dest/$app"
             if [[ $form == static ]]; then
                 if otool -L "$dest/$app" | grep -q 'libheif.framework'; then exit 1; fi
@@ -63,6 +70,14 @@ for form in dynamic static; do
     xcrun simctl spawn "$udid" "$dest/roundtrip" "$dest/test.avif"
     xcrun simctl spawn "$udid" "$dest/swift" "$heic" "$avif" "$alpha" | tee "$dest/swift.log"
     grep -F 'Swift reader passed' "$dest/swift.log"
+    if [[ -s $verify/large.heic ]]; then
+        xcrun simctl spawn "$udid" "$dest/cancel" "$verify/large.heic" | \
+            grep -Fx 'retry 8064x6048 100fa22a39ccee22 tiles=192 polls=192'
+        xcrun simctl spawn "$udid" "$dest/cpp" libde265 "$verify/large.heic" | \
+            grep -Fx 'libde265 8064x6048 100fa22a39ccee22'
+        bash "$here/ios/lifecycle.sh" "$udid" "$form" "$dest" "$verify/large.heic" \
+            "$verify/$form/libheif.xcframework/ios-arm64_x86_64-simulator/libheif.framework"
+    fi
     echo "iOS simulator $form passed"
 done
 cmp "$verify/dynamic/aarch64-apple-ios-sim/test.avif" "$verify/static/aarch64-apple-ios-sim/test.avif"

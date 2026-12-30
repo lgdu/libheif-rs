@@ -10,7 +10,14 @@ import CoreGraphics
         ]
         precondition(CommandLine.arguments.count == inputs.count + 1)
         for (i, path) in CommandLine.arguments.dropFirst().enumerated() {
-            let image = try HeifReader.decode(Data(contentsOf: URL(fileURLWithPath: path)))
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            let cancelled = HeifReader.Cancellation()
+            cancelled.cancel()
+            do {
+                _ = try HeifReader.decode(data, cancellation: cancelled)
+                fatalError("Cancelled output")
+            } catch is CancellationError {}
+            let image = try HeifReader.decode(data, cancellation: HeifReader.Cancellation())
             precondition(image.width == inputs[i].0 && image.height == inputs[i].1)
             let rgba = image.dataProvider!.data! as Data
             let hash = rgba.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
