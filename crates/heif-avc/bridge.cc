@@ -27,6 +27,7 @@ struct Frame {
   int stride[3];
   int w, h, depth, chroma;
   int64_t id;
+  int field_order;  // 0 progressive, 1 top first, 2 bottom first
 };
 
 struct Decoder {
@@ -49,7 +50,7 @@ struct Decoder {
     if (p.iFormat != videoFormatI420) return -1;
     frame = {{planes[0], planes[1], planes[2]},
              {p.iStride[0], p.iStride[1], p.iStride[1]},
-             p.iWidth, p.iHeight, 8, 1, int64_t(info.uiOutYuvTimeStamp)};
+             p.iWidth, p.iHeight, 8, 1, int64_t(info.uiOutYuvTimeStamp), 0};
     return 1;
   }
 #endif
@@ -86,9 +87,19 @@ struct Decoder {
       case AV_PIX_FMT_YUV444P10: chroma = 3; depth = 10; break;
       default: return -1;
     }
+    // frame_mbs_only_flag alone cannot distinguish a progressive picture
+    // in an interlace-capable stream from a pair of timed fields.
+#ifdef AV_FRAME_FLAG_INTERLACED
+    const bool interlaced = pic->flags & AV_FRAME_FLAG_INTERLACED;
+    const bool top = pic->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST;
+#else
+    const bool interlaced = pic->interlaced_frame;
+    const bool top = pic->top_field_first;
+#endif
     frame = {{pic->data[0], pic->data[1], pic->data[2]},
              {pic->linesize[0], pic->linesize[1], pic->linesize[2]},
-             pic->width, pic->height, depth, chroma, pic->pts};
+             pic->width, pic->height, depth, chroma, pic->pts,
+             interlaced ? (top ? 1 : 2) : 0};
     return 1;
   }
 #endif

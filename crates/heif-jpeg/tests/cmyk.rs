@@ -116,8 +116,11 @@ fn conflicting_or_unknown_four_channel_signals_are_not_accepted() {
     let p = decode_packet(&[], &ycck, (8, 8), None, DecoderBackend::LibjpegTurbo).unwrap();
     assert_eq!(p.bytes, [255; 192]);
     #[cfg(feature = "ffmpeg")]
-    assert!(matches!(
-        decode_packet(&[], &ycck, (8, 8), None, DecoderBackend::Ffmpeg),
-        Err(Error::Unsupported(_))
-    ));
+    {
+        let p = decode_packet(&[], &ycck, (8, 8), None, DecoderBackend::Ffmpeg).unwrap();
+        assert_eq!(p.source_color.matrix, 6);
+        assert!(p.source_color.full_range);
+        assert!(p.bytes[..64].iter().all(|&v| v >= 253));
+        assert!(p.bytes[64..].iter().all(|&v| v.abs_diff(128) <= 1));
+    }
 }

@@ -50,6 +50,7 @@ elif [[ $1 == test ]]; then
     bash benchmarks/sequence/build-webcodecs.sh
     CONDITIONAL_FETCH=1 bash tools/compatibility/conditional.sh
     bash benchmarks/sequence/p216/run.sh target/conditional/p216
+    P223_REPORT=target/conditional/p223 bash benchmarks/sequence/p223/run.sh --fetch
 else
     exit 2
 fi

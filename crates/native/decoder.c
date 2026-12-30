@@ -29,6 +29,9 @@ typedef struct {
     int stride[3];
     int width, height, depth, chroma, primaries, transfer, matrix, full, key;
     int64_t tag;
+#ifdef HEIF_JPEG
+    int ink;  // 0 ordinary, 1 converted CMYK (GBR), 2 converted YCCK (YCbCr)
+#endif
 } Picture;
 
 typedef struct {
@@ -206,9 +209,12 @@ int NAME(receive)(Decoder *d, Picture *p) {
         case AV_PIX_FMT_YUV444P10: case AV_PIX_FMT_YUV444P12:
             p->chroma = 3; break;
 #ifdef HEIF_JPEG
-        // FFmpeg returns inverted CMYK as RGB plus an opaque fourth
-        // plane. Only omit that plane after checking every visible sample.
+        // FFmpeg has already applied K. Only accept an opaque fourth
+        // plane and let the caller verify the signalled Adobe transform.
+        case AV_PIX_FMT_YUVA444P:
         case AV_PIX_FMT_GBRAP:
+            p->ink = img->format == AV_PIX_FMT_GBRAP ? 1 : 2;
+            if (p->ink == 2 && img->color_range != AVCOL_RANGE_JPEG) return -1;
             if (!img->data[3] || img->width <= 0 || img->height <= 0 ||
                 img->linesize[3] < img->width) return -1;
             for (int y = 0; y < img->height; ++y) {

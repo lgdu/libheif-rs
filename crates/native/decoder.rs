@@ -24,6 +24,8 @@ struct Picture {
     full: c_int,
     key: c_int,
     tag: i64,
+    #[cfg(heif_jpeg)]
+    ink: c_int,
 }
 
 unsafe extern "C" {
@@ -193,12 +195,23 @@ impl Decoder {
         size: (u32, u32),
         color: Option<Nclx>,
         format: Format,
+        #[cfg(heif_jpeg)] model: crate::ColorModel,
     ) -> Result<PlanarImage> {
         let mut image = None;
         loop {
             if let Some(frame) = self.receive()? {
                 if image.is_some() || frame.index()? != 0 || frame.pic.key == 0 {
                     return Err(DecodeError::Invalid("expected one key picture"));
+                }
+                #[cfg(heif_jpeg)]
+                if frame.pic.ink
+                    != match model {
+                        crate::ColorModel::Cmyk { .. } => 1,
+                        crate::ColorModel::Ycck => 2,
+                        _ => 0,
+                    }
+                {
+                    return Err(DecodeError::Invalid("JPEG output color model"));
                 }
                 image = Some(frame.view(size, format, color)?.to_planar()?);
             } else if self.is_draining() {

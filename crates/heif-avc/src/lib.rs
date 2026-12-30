@@ -60,6 +60,25 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+/// Temporal order of the fields in the returned raster. Lines remain woven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FieldOrder {
+    Progressive,
+    TopFirst,
+    BottomFirst,
+}
+
+impl FieldOrder {
+    fn cropped(self, top: u32) -> Self {
+        match (self, top % 2) {
+            (Self::TopFirst, 1) => Self::BottomFirst,
+            (Self::BottomFirst, 1) => Self::TopFirst,
+            _ => self,
+        }
+    }
+}
+
 #[repr(C)]
 struct Frame {
     plane: [*const u8; 3],
@@ -69,6 +88,7 @@ struct Frame {
     depth: c_int,
     chroma: c_int,
     id: i64,
+    field_order: c_int,
 }
 impl Default for Frame {
     fn default() -> Self {
@@ -80,6 +100,7 @@ impl Default for Frame {
             depth: 0,
             chroma: 0,
             id: 0,
+            field_order: 0,
         }
     }
 }
@@ -252,6 +273,15 @@ impl Decoder {
         }
         Ok(())
     }
+    fn field_order(&self) -> Result<FieldOrder> {
+        match self.frame.field_order {
+            0 => Ok(FieldOrder::Progressive),
+            1 => Ok(FieldOrder::TopFirst),
+            2 => Ok(FieldOrder::BottomFirst),
+            _ => Err(Error::Invalid("AVC field order")),
+        }
+    }
+
     fn pixels(&self, color: Option<Nclx>) -> Result<PlanarImage> {
         let (width, height) = self.size;
         let format = self.format;
@@ -284,6 +314,17 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
+    decode_packet_with_field_order(config, packet, size, color, backend).map(|(image, _)| image)
+}
+
+/// Like [decode_packet], preserving the picture's temporal field order.
+pub fn decode_packet_with_field_order(
+    config: &[u8],
+    packet: &[u8],
+    size: (u32, u32),
+    color: Option<Nclx>,
+    backend: DecoderBackend,
+) -> Result<(PlanarImage, FieldOrder)> {
     let (entry, idr) = AvcEntry::parse_picture(config, packet, size)?;
     if !idr {
         return Err(Error::Invalid("primary picture is not an IDR"));
@@ -298,13 +339,23 @@ pub fn decode_packet(
         return Err(Error::NoOutput);
     }
     let image = d.pixels(color)?;
+    let order = d.field_order()?;
     if d.step(None)?.is_some() {
         return Err(Error::Invalid("multiple pictures"));
     }
-    Ok(image)
+    Ok((image, order))
 }
 
 pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Result<PlanarImage> {
+    decode_with_field_order(file, backend).map(|(image, _)| image)
+}
+
+/// Read the actual decoded field order. Removing an odd number of rows
+/// from the top swaps which field contains the first remaining line.
+pub fn decode_with_field_order(
+    file: &[u8],
+    backend: DecoderBackend,
+) -> Result<(PlanarImage, FieldOrder)> {
     let item = PrimaryItem::parse(file)?;
     if &item.kind != b"avc1"
         || item.has_orientation
@@ -317,7 +368,7 @@ pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Resul
     if item.av1_config.is_some() || item.hevc_config.is_some() || item.jpeg_config.is_some() {
         return Err(Error::Invalid("primary item configuration"));
     }
-    let pic = decode_packet(
+    let (pic, order) = decode_packet_with_field_order(
         config,
         &item.data,
         (item.width, item.height),
@@ -331,9 +382,12 @@ pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Resul
     }
     if let Some(clap) = item.clean_aperture {
         let (left, top, w, h) = heif_core::grid_crop(item.width, item.height, clap)?;
-        return Ok(pic.crop(left, item.width - left - w, top, item.height - top - h)?);
+        return Ok((
+            pic.crop(left, item.width - left - w, top, item.height - top - h)?,
+            order.cropped(top),
+        ));
     }
-    Ok(pic)
+    Ok((pic, order))
 }
 
 pub fn decode_planar(file: &[u8]) -> Result<PlanarImage> {

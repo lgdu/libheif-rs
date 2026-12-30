@@ -293,6 +293,7 @@ impl SingleImageWriter<'_> {
         use ItemError::{Invalid, Limit};
         let mut mono = chroma == 0;
         let mut pixel_depth = depth;
+        let mut opacity_depth = None;
         let ratio = self.pixel_aspect_ratio;
         let mut miaf_profile = true;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
@@ -333,10 +334,11 @@ impl SingleImageWriter<'_> {
             SingleImage::Jpeg2000 { header, packet } => {
                 let s = crate::jpeg2000::Codestream::parse(packet)?;
                 if let Some(palette) = s.still_palette(header, color)? {
-                    // SIZ describes one index. pixi describes the three
-                    // reconstructed color channels, at the palette precision.
+                    // SIZ describes one index. Describe the reconstructed
+                    // channels, including any separate opacity precision.
                     mono = false;
                     pixel_depth = palette.depth();
+                    opacity_depth = palette.alpha_depth();
                 } else if !mono && color.is_some_and(|c| c.matrix == 0) {
                     return Err(Invalid("JPEG 2000 direct RGB"));
                 }
@@ -432,6 +434,7 @@ impl SingleImageWriter<'_> {
         // 40-byte clap, 19-byte colr and 16-byte pasp, each with one
         // extra association. All offsets fit in u32.
         let size = 234 - 2 * usize::from(mono) - 9 * usize::from(!has_config)
+            + usize::from(opacity_depth.is_some())
             + count * 4
             + config_len
             + usize::from(crop) * 41
@@ -504,6 +507,11 @@ impl SingleImageWriter<'_> {
         }
         if mono {
             out.leaf(b"pixi", &[0, 0, 0, 0, 1, depth]);
+        } else if let Some(alpha) = opacity_depth {
+            out.leaf(
+                b"pixi",
+                &[0, 0, 0, 0, 4, pixel_depth, pixel_depth, pixel_depth, alpha],
+            );
         } else {
             out.leaf(
                 b"pixi",

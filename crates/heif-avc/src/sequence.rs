@@ -142,6 +142,7 @@ pub struct SequenceDecoder<'a> {
     pass: u32,
     next: usize,
     run: Option<Playback>,
+    field_order: Option<FieldOrder>,
 }
 
 impl<'a> SequenceDecoder<'a> {
@@ -192,12 +193,19 @@ impl<'a> SequenceDecoder<'a> {
             pass: 0,
             next: 0,
             run: None,
+            field_order: None,
         })
     }
 
     pub fn track(&self) -> &AvcTrack<'a> {
         &self.track
     }
+    /// Field order of the last successfully returned frame, even after an
+    /// edit boundary, seek or drain. None before the first output.
+    pub fn last_field_order(&self) -> Option<FieldOrder> {
+        self.field_order
+    }
+
     pub fn timescale(&self) -> u32 {
         self.track.presentation_timescale()
     }
@@ -240,7 +248,9 @@ impl<'a> SequenceDecoder<'a> {
             self.run = None;
             self.run = Some(Playback::open(t, sample, end, self.threads, self.backend)?);
         }
-        let image = self.run.as_mut().unwrap().image(t, sample)?;
+        let run = self.run.as_mut().unwrap();
+        let image = run.image(t, sample)?;
+        self.field_order = Some(run.main.decoder.field_order()?);
         let play_index = pass as u32;
         if t.frame_ends_edit(index) {
             self.run = None;

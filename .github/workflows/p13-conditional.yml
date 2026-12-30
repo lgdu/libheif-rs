@@ -142,3 +142,4 @@ jobs:
             target/conditional/run.*/vvc-arm64.csv
             target/conditional/run.*/vvc-planes.csv
             target/conditional/p216/codecs.csv
+            target/conditional/p223/*.csv

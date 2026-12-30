@@ -2,13 +2,22 @@
 use super::{Boxes, Codestream, Error, Property, Result};
 use crate::Nclx;
 
-/// One decoded index per pixel. Columns have a common unsigned precision.
+#[derive(Debug)]
+struct Opacity {
+    column: usize,
+    depth: u8,
+    premultiplied: bool,
+}
+
+/// One index per pixel. RGB shares an unsigned precision. An optional
+/// whole-image opacity channel may use a different unsigned precision.
 /// Channel association in cdef is applied *after* the cmap lookup.
 #[derive(Debug)]
 pub struct RgbPalette {
     depth: u8,
     entries: Vec<u16>,
     columns: [usize; 3],
+    opacity: Option<Opacity>,
 }
 
 impl RgbPalette {
@@ -16,20 +25,45 @@ impl RgbPalette {
         self.depth
     }
 
-    /// Return the RGB sample values at their original precision. An invalid
-    /// index is a data error, never an instruction to clamp to the last row.
+    /// Precision of the opacity samples, if present.
+    pub fn alpha_depth(&self) -> Option<u8> {
+        self.opacity.as_ref().map(|a| a.depth)
+    }
+
+    /// True for cdef type 2. The returned colour samples retain their association.
+    pub fn is_premultiplied(&self) -> bool {
+        self.opacity.as_ref().is_some_and(|a| a.premultiplied)
+    }
+
+    fn row(&self, index: u16) -> Result<&[u16]> {
+        let width = 3 + usize::from(self.opacity.is_some());
+        let at = usize::from(index) * width;
+        self.entries
+            .get(at..at + width)
+            .ok_or(Error::Invalid("pclr index"))
+    }
+
+    /// Return RGB at its original precision. Invalid indices are data errors.
     pub fn rgb(&self, index: u16) -> Result<[u16; 3]> {
-        let at = usize::from(index) * 3;
-        let row = self
-            .entries
-            .get(at..at + 3)
-            .ok_or(Error::Invalid("pclr index"))?;
+        let row = self.row(index)?;
         Ok(self.columns.map(|column| row[column]))
+    }
+
+    /// Return the stored samples in RGBA order. For RGB-only tables, alpha
+    /// is fully opaque at RGB precision. Otherwise it uses [Self::alpha_depth].
+    pub fn rgba(&self, index: u16) -> Result<[u16; 4]> {
+        let row = self.row(index)?;
+        let [r, g, b] = self.columns.map(|column| row[column]);
+        let a = self
+            .opacity
+            .as_ref()
+            .map_or_else(|| u16::MAX >> (16 - self.depth), |a| row[a.column]);
+        Ok([r, g, b, a])
     }
 }
 
 impl Codestream {
-    /// Validate a direct image or an explicitly tagged full-range RGB
+    /// Validate a direct image or an explicitly tagged full-range RGB(A)
     /// palette. Callers handling only direct codestream planes should keep
     /// using [Self::check_header] so they cannot expose indices as luma.
     pub fn still_palette(&self, header: &[u8], color: Option<Nclx>) -> Result<Option<RgbPalette>> {
@@ -47,25 +81,23 @@ impl Codestream {
                     "JPEG 2000 palette color or index layout",
                 ));
             }
-            // Up to 65535 three-column rows, plus one precision per column.
-            let Property::Palette { depths, entries } = Property::parse(child, 6 * 65535 + 3)?
+            // Up to 65535 four-column rows, plus one precision per column.
+            let Property::Palette { depths, entries } = Property::parse(child, 8 * 65535 + 4)?
             else {
                 unreachable!()
             };
-            if depths.len() != 3
-                || !matches!(depths[0], 8 | 10 | 12 | 16)
-                || depths.iter().any(|&d| d != depths[0])
-            {
-                return Err(Error::Unsupported("pclr RGB precision"));
+            if !matches!(depths.len(), 3 | 4) {
+                return Err(Error::Unsupported("pclr RGB or RGBA columns"));
             }
             if entries.is_empty()
-                || entries.len() / 3 > 1usize.checked_shl(self.depth.into()).ok_or(Error::Limit)?
+                || entries.len() / depths.len()
+                    > 1usize.checked_shl(self.depth.into()).ok_or(Error::Limit)?
             {
                 return Err(Error::Invalid("pclr row count"));
             }
-            palette = Some((depths[0], entries));
+            palette = Some((depths, entries));
         }
-        let Some((depth, entries)) = palette else {
+        let Some((depths, entries)) = palette else {
             self.check_header(header)?;
             return Ok(None);
         };
@@ -79,43 +111,63 @@ impl Codestream {
             if !matches!(&child.kind, b"cdef" | b"cmap") {
                 return Err(Error::Unsupported("j2kH child"));
             }
-            match Property::parse(child, 18)? {
+            match Property::parse(child, 24)? {
                 Property::Channels(rows) if channels.is_none() => channels = Some(rows),
                 Property::Mapping(rows) if mappings.is_none() => mappings = Some(rows),
-                _ => return Err(Error::Invalid("duplicate JPEG 2000 property")),
+                _ => return Err(Error::Invalid("duplicate indexed channel property")),
             }
         }
         let channels = channels.ok_or(Error::Missing("cdef"))?;
         let mappings = mappings.ok_or(Error::Missing("cmap"))?;
-        if channels.len() != 3 || mappings.len() != 3 {
+        if channels.len() != depths.len() || mappings.len() != depths.len() {
             return Err(Error::Invalid("indexed channel count"));
         }
         let mut columns = [None; 3];
+        let mut opacity = None;
         let mut seen = 0;
         for c in channels {
-            if c.kind != 0 || !(1..=3).contains(&c.association) {
-                return Err(Error::Unsupported("indexed cdef mapping"));
-            }
-            if c.index >= 3 || seen & (1 << c.index) != 0 {
+            let i = usize::from(c.index);
+            if i >= mappings.len() || seen & (1 << i) != 0 {
                 return Err(Error::Invalid("indexed cdef channel"));
             }
-            seen |= 1 << c.index;
-            let m = mappings[usize::from(c.index)];
+            seen |= 1 << i;
+            let m = mappings[i];
             if m.kind != 1 || m.component != 0 {
                 return Err(Error::Unsupported("palette component mapping"));
             }
-            let dst = &mut columns[usize::from(c.association - 1)];
-            if m.column >= 3 || dst.replace(usize::from(m.column)).is_some() {
-                return Err(Error::Invalid("palette column or association"));
+            let column = usize::from(m.column);
+            let &depth = depths.get(column).ok_or(Error::Invalid("palette column"))?;
+            match (c.kind, c.association) {
+                (0, 1..=3) => {
+                    if columns[usize::from(c.association - 1)]
+                        .replace(column)
+                        .is_some()
+                    {
+                        return Err(Error::Invalid("duplicate palette association"));
+                    }
+                }
+                (1 | 2, 0) if opacity.is_none() => {
+                    opacity = Some(Opacity {
+                        column,
+                        depth,
+                        premultiplied: c.kind == 2,
+                    });
+                }
+                _ => return Err(Error::Unsupported("indexed cdef mapping")),
             }
         }
         let [Some(r), Some(g), Some(b)] = columns else {
             return Err(Error::Invalid("incomplete indexed RGB"));
         };
+        let depth = depths[r];
+        if !matches!(depth, 8 | 10 | 12 | 16) || depths[g] != depth || depths[b] != depth {
+            return Err(Error::Unsupported("pclr RGB precision"));
+        }
         Ok(Some(RgbPalette {
             depth,
             entries,
             columns: [r, g, b],
+            opacity,
         }))
     }
 }

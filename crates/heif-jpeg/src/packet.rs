@@ -141,7 +141,8 @@ pub fn inspect(data: &[u8]) -> Result<Header> {
 }
 
 /// Inspect the signalled component model. For CMYK and YCCK, the header
-/// format denotes the decoded, opaque GBR planes, not raw ink samples.
+/// format describes opaque 4:4:4 output. The returned planar image's
+/// matrix distinguishes converted GBR from FFmpeg's full-range YCbCr.
 pub fn inspect_color(data: &[u8]) -> Result<(Header, ColorModel)> {
     markers(data, false, u64::from(MAX_PIXELS))
 }

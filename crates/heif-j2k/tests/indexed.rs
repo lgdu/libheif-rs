@@ -177,3 +177,125 @@ fn invalid_index_or_channel_cannot_be_interpreted_as_luma() {
     duplicate[20..22].copy_from_slice(&1u16.to_be_bytes());
     assert!(s.still_palette(&duplicate, Some(RGB)).is_err());
 }
+
+fn rgba_table(kind: u16, association: u16, rgb: u8, alpha: u8) -> (Vec<u8>, [[u16; 4]; 3]) {
+    let max = u16::MAX >> (16 - rgb);
+    let a = u16::MAX >> (16 - alpha);
+    // The first stored column is opacity. It is the third mapped channel
+    // and the second definition. Neither file order implies channel order.
+    let rgba = [
+        [0, 0, 0, 0],
+        [max / 3, max / 4, max / 5, a - a / 3],
+        [7, 0, max, a],
+    ];
+    let mut header = Property::Channels(
+        [(3, 0, 2), (2, kind, association), (0, 0, 3), (1, 0, 1)]
+            .map(|(index, kind, association)| Channel {
+                index,
+                kind,
+                association,
+            })
+            .to_vec(),
+    )
+    .to_box()
+    .unwrap();
+    header.extend(
+        Property::Palette {
+            depths: vec![alpha, rgb, rgb, rgb],
+            entries: rgba.iter().flat_map(|&[r, g, b, a]| [a, g, r, b]).collect(),
+        }
+        .to_box()
+        .unwrap(),
+    );
+    header.extend(
+        Property::Mapping(
+            [3, 2, 0, 1]
+                .map(|column| Mapping {
+                    component: 0,
+                    kind: 1,
+                    column,
+                })
+                .to_vec(),
+        )
+        .to_box()
+        .unwrap(),
+    );
+    (header, rgba)
+}
+
+#[test]
+fn indexed_opacity_preserves_precision_order_and_association() {
+    let (packet, indices) = indices(Format::I400p10, 3);
+    for kind in [1, 2] {
+        for (rgb, alpha) in [(8, 1), (8, 12), (10, 8), (12, 16), (16, 10)] {
+            let (header, rgba) = rgba_table(kind, 0, rgb, alpha);
+            let data = SingleImage::Jpeg2000 {
+                header: &header,
+                packet: &packet,
+            }
+            .mux_jpeg2000(RGB)
+            .unwrap();
+            let depths = [rgb, rgb, rgb, alpha];
+            assert_eq!(
+                PrimaryItem::parse(&data).unwrap().pixel_depths.unwrap(),
+                depths
+            );
+            let expected = std::array::from_fn::<_, 4, _>(|c| {
+                let bytes = usize::from(depths[c]).div_ceil(8);
+                let mut out = Vec::new();
+                for &i in &indices {
+                    out.extend_from_slice(&rgba[i as usize][c].to_le_bytes()[..bytes]);
+                }
+                out
+            });
+            for decoder in available_decoders() {
+                let decoded =
+                    decode_indexed_with_backend(&data, decoder.backend, DecodeLimits::default())
+                        .unwrap();
+                assert_eq!(decoded.image.planes, expected);
+                assert_eq!(decoded.premultiplied, kind == 2);
+                let native =
+                    decode_native_with_backend(&data, decoder.backend, DecodeLimits::default());
+                if kind == 1 {
+                    assert_eq!(native.unwrap(), decoded.image);
+                } else {
+                    assert!(native.is_err());
+                }
+                assert!(decode_planar_with_backend(&data, decoder.backend).is_err());
+            }
+            let mut bad = data;
+            let pixi = bad.windows(4).position(|w| w == b"pixi").unwrap();
+            bad[pixi + 12] = if alpha == 8 { 12 } else { 8 };
+            assert!(
+                decode_indexed_with_backend(&bad, DecoderBackend::Auto, DecodeLimits::default())
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn indexed_alpha_requires_one_whole_image_association_and_a_valid_index() {
+    let (packet, _) = indices(Format::I400, 4);
+    for (kind, assoc) in [(1, 1), (2, 3), (1, u16::MAX), (0, 1), (3, 0)] {
+        let (header, _) = rgba_table(kind, assoc, 8, 8);
+        assert!(
+            SingleImage::Jpeg2000 {
+                header: &header,
+                packet: &packet
+            }
+            .mux_jpeg2000(RGB)
+            .is_err()
+        );
+    }
+    let (header, _) = rgba_table(1, 0, 8, 8);
+    let data = SingleImage::Jpeg2000 {
+        header: &header,
+        packet: &packet,
+    }
+    .mux_jpeg2000(RGB)
+    .unwrap();
+    assert!(
+        decode_indexed_with_backend(&data, DecoderBackend::Auto, DecodeLimits::default()).is_err()
+    );
+}

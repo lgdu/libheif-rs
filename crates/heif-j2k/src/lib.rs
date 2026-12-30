@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Unsigned monochrome and YCbCr JPEG 2000 / HTJ2K images and tracks.
-//! Indexed RGB stills use one index plane and an explicit full-range identity tag.
+//! Indexed RGB and RGBA stills use one index plane and an explicit full-range identity tag.
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
 mod native;
 mod parameters;
 pub use native::{
-    DecodeLimits, decode_native_with_backend, decode_planar_with_limits, encode_native,
+    DecodeLimits, IndexedImage, decode_indexed_with_backend, decode_native_with_backend,
+    decode_planar_with_limits, encode_native,
 };
 pub use parameters::J2kParameters;
 
@@ -196,6 +197,11 @@ fn planar(
         [I422, I422p10, I422p12],
         [I444, I444p10, I444p12],
     ];
+    if palette.is_some_and(|p| p.alpha_depth().is_some()) {
+        return Err(
+            ItemError::Unsupported("use decode_indexed_with_backend for palette opacity").into(),
+        );
+    }
     let depth = match palette.map_or(info.depth, |p| p.depth()) {
         8 => 0,
         10 => 1,
@@ -222,7 +228,7 @@ fn planar(
         bytes.resize(len, 0);
         let (g, br) = bytes.split_at_mut(len / 3);
         let (b, r) = br.split_at_mut(len / 3);
-        native::expand_palette(info, packet, palette, backend, [r, g, b])?;
+        native::expand_palette(info, packet, palette, backend, [r, g, b], None)?;
         bytes
     } else {
         decode_bytes(info, packet, layout, len, backend)?
@@ -301,11 +307,14 @@ fn primary(
         limits,
     )?;
     if let Some(depths) = item.pixel_depths {
-        let (n, d) = match &palette {
-            Some(p) => (3, p.depth()),
-            None => (if info.chroma == 0 { 1 } else { 3 }, info.depth),
+        let (n, d, opacity) = match &palette {
+            Some(p) => (3, p.depth(), p.alpha_depth()),
+            None => (if info.chroma == 0 { 1 } else { 3 }, info.depth, None),
         };
-        if depths.len() != n || depths.iter().any(|&b| b != d) {
+        if depths.len() != n + usize::from(opacity.is_some())
+            || depths[..n].iter().any(|&b| b != d)
+            || depths.get(n).copied() != opacity
+        {
             return Err(ItemError::Invalid("JPEG 2000 pixel information").into());
         }
     }

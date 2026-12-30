@@ -30,11 +30,9 @@ impl<'a> SampleEntry<'a> for AvcEntry<'a> {
         if optional(boxes, b"fiel")?.is_some_and(|f| f != [1, 0]) {
             return Err(Error::Unsupported("interlaced AVC track"));
         }
-        let entry = Self::parse(required(boxes, b"avcC")?)?;
-        if entry.interlaced() {
-            return Err(Error::Unsupported("interlaced AVC SPS"));
-        }
-        Ok(entry)
+        // Interlace-capable SPS can describe full frames. The entry's
+        // per-slice checks still reject individual field pictures.
+        Self::parse(required(boxes, b"avcC")?)
     }
     fn monochrome(&self) -> bool {
         self.chroma() == 0

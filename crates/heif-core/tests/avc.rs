@@ -172,6 +172,26 @@ fn sps_crop_units() {
 }
 
 #[test]
+fn interlace_capable_entry_accepts_frames_but_not_individual_fields() {
+    let sps = [0x67, 0x4d, 0x40, 0x1e, 0xda, 0x0a, 0x29, 0xcd, 0x68];
+    let config = configuration(&sps, PPS, 4).unwrap();
+    let entry = AvcEntry::parse(&config).unwrap();
+    assert!(entry.interlaced());
+    // first_mb=0, slice_type=P, pps=0, frame_num=0 (4 bits), field_pic_flag.
+    let full = pack(&[&[0x41, 0xe0, 0x80]], 4).unwrap();
+    assert!(!entry.is_idr(&full).unwrap());
+    for flag in [0x40, 0xc0] {
+        let field = pack(&[&[0x41, 0xe1, flag]], 4).unwrap();
+        assert!(matches!(
+            entry.is_idr(&field),
+            Err(ItemError::Unsupported("separate AVC field picture"))
+        ));
+        assert!(entry.annex_b(&field, true).is_err());
+        assert!(AvcEntry::parse_picture(&config, &field, entry.dimensions()).is_err());
+    }
+}
+
+#[test]
 fn reject_bad_ordinary_or_subset_sps_after_valid_sps() {
     let mut bad = [
         0x67, 0x42, 0xc0, 0x0a, 0xda, 0x10, 0x9c, 0x90, 0x00, 0x20, 0x01, 0, 0, 3, 0, 1, 0xff,

@@ -187,19 +187,20 @@ fn decode_checked(
         },
     );
     if model.four() {
-        // The fourth sample represents black ink. Both adapters return
-        // opaque, full-range G/B/R, never YUV with K as a separate Alpha.
-        color.matrix = 0;
+        // K is black ink. Only FFmpeg's converted YCCK arrives as full-range
+        // YCbCr. Its other ink output and libjpeg's are full-range G/B/R.
+        color.matrix = if backend == DecoderBackend::Ffmpeg && model == ColorModel::Ycck {
+            6
+        } else {
+            0
+        };
         color.full_range = true;
     }
     #[cfg(heif_alt)]
     if backend == DecoderBackend::Ffmpeg {
-        if model == ColorModel::Ycck {
-            return Err(Error::Unsupported("FFmpeg YCCK output"));
-        }
         let mut d = decoder::Decoder::new(backend, 1, MAX_PIXELS)?;
         d.packet(&data, 0)?;
-        return d.single(size, Some(color), h.format);
+        return d.single(size, Some(color), h.format, model);
     }
     let (components, format) = match model {
         ColorModel::Grayscale => (1, Format::I400),

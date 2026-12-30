@@ -66,10 +66,12 @@ pub(super) fn expand_palette(
     palette: &jpeg2000::RgbPalette,
     backend: DecoderBackend,
     mut rgb: [&mut [u8]; 3],
+    mut alpha: Option<&mut [u8]>,
 ) -> Result<()> {
     let l = layout(info.width, info.height, 0, info.depth)?;
     let index_bytes = if info.depth > 8 { 2 } else { 1 };
     let sample_bytes = if palette.depth() > 8 { 2 } else { 1 };
+    let opacity_bytes = usize::from(palette.alpha_depth().unwrap_or(0)).div_ceil(8);
     let count = (info.width as usize)
         .checked_mul(info.height as usize)
         .ok_or(ItemError::Limit)?;
@@ -82,15 +84,70 @@ pub(super) fn expand_palette(
             u16::from(index[0])
         };
         let start = i * sample_bytes;
-        for (plane, v) in rgb.iter_mut().zip(palette.rgb(value)?) {
+        let rgba = palette.rgba(value)?;
+        if let Some(plane) = alpha.as_deref_mut() {
+            let at = i * opacity_bytes;
+            plane[at..at + opacity_bytes].copy_from_slice(&rgba[3].to_le_bytes()[..opacity_bytes]);
+        }
+        for (plane, v) in rgb.iter_mut().zip(rgba) {
             plane[start..start + sample_bytes].copy_from_slice(&v.to_le_bytes()[..sample_bytes]);
         }
     }
     Ok(())
 }
 
-/// Decode unsigned 8/10/12/16-bit monochrome, indexed RGB or YCbCr to separate dense
-/// little-endian component buffers, preserving the optional colour tag.
+/// Reconstructed indexed channels in RGB(A) order at their original precisions.
+/// The samples are not multiplied or divided by opacity during decoding.
+#[derive(Debug)]
+pub struct IndexedImage {
+    pub image: Image,
+    pub premultiplied: bool,
+}
+
+fn indexed(
+    item: &PrimaryItem<'_>,
+    info: Codestream,
+    palette: &jpeg2000::RgbPalette,
+    backend: DecoderBackend,
+) -> Result<IndexedImage> {
+    let mut layout = Planes::rgb(palette.depth().into(), palette.alpha_depth().is_some());
+    if let Some(depth) = palette.alpha_depth() {
+        layout.components[3].depth = depth.into();
+    }
+    let mut image = layout.blank(info.width, info.height)?;
+    image.color = item.color;
+    let [r, g, b, tail @ ..] = image.planes.as_mut_slice() else {
+        unreachable!()
+    };
+    expand_palette(
+        info,
+        &item.data,
+        palette,
+        backend,
+        [r, g, b],
+        tail.first_mut().map(Vec::as_mut_slice),
+    )?;
+    Ok(IndexedImage {
+        image,
+        premultiplied: palette.is_premultiplied(),
+    })
+}
+
+/// Decode a JPEG 2000 palette, including straight and premultiplied opacity.
+/// The fourth component can have its own unsigned depth from 1 through 16.
+pub fn decode_indexed_with_backend(
+    file: &[u8],
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+) -> Result<IndexedImage> {
+    let (item, info, palette) = primary(file, backend, limits)?;
+    let palette = palette.ok_or(ItemError::Missing("pclr"))?;
+    indexed(&item, info, &palette, backend)
+}
+
+/// Decode unsigned 8/10/12/16-bit monochrome, indexed RGB, straight RGBA
+/// or YCbCr to separate dense little-endian component buffers. Use
+/// [decode_indexed_with_backend] when opacity may be premultiplied.
 pub fn decode_native_with_backend(
     file: &[u8],
     backend: DecoderBackend,
@@ -100,13 +157,13 @@ pub fn decode_native_with_backend(
     let (w, h) = (info.width, info.height);
     let l = layout(w, h, info.chroma, info.depth)?;
     if let Some(palette) = palette {
-        let mut output = Planes::rgb(palette.depth().into(), false).blank(w, h)?;
-        output.color = item.color;
-        let [r, g, b] = output.planes.as_mut_slice() else {
-            unreachable!()
-        };
-        expand_palette(info, &item.data, &palette, backend, [r, g, b])?;
-        return Ok(output);
+        if palette.is_premultiplied() {
+            return Err(ItemError::Unsupported(
+                "use decode_indexed_with_backend for premultiplied opacity",
+            )
+            .into());
+        }
+        return Ok(indexed(&item, info, &palette, backend)?.image);
     }
     let shape = shape(info.chroma, info.depth);
     let mut output = shape.blank(w, h)?;

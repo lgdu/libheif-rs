@@ -37,6 +37,10 @@ impl Sps {
     /// Read through frame cropping in H.264 section 7.3.2.1.1. Accept ordinary and
     /// subset SPS units. VUI and any extension syntax remain with the decoder.
     pub fn parse(nal: &[u8]) -> Result<Self> {
+        Self::with_frame_number(nal).map(|(sps, _)| sps)
+    }
+
+    pub(super) fn with_frame_number(nal: &[u8]) -> Result<(Self, Option<u8>)> {
         if nal.len() > u16::MAX.into() {
             return Err(Error::Limit);
         }
@@ -72,7 +76,7 @@ impl Sps {
             }
             _ => return Err(Error::Unsupported("AVC profile")),
         };
-        bits.ue(12)?; // log2_max_frame_num_minus4
+        let frame_bits = 4 + bits.ue(12)? as u8; // log2_max_frame_num_minus4
         match bits.ue(2)? {
             0 => {
                 bits.ue(12)?;
@@ -112,13 +116,16 @@ impl Sps {
         } else {
             coded
         };
-        Ok(Self {
-            coded,
-            visible,
-            interlaced,
-            chroma,
-            depth,
-            chroma_depth,
-        })
+        Ok((
+            Self {
+                coded,
+                visible,
+                interlaced,
+                chroma,
+                depth,
+                chroma_depth,
+            },
+            interlaced.then_some(frame_bits),
+        ))
     }
 }

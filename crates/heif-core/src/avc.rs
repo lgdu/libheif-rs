@@ -25,13 +25,38 @@ fn kind(nal: &[u8]) -> Result<u8> {
     Ok(kind)
 }
 
-fn access_nal(nal: &[u8], idr: &mut Option<bool>) -> Result<()> {
+// For a sequence allowing interlace, check field_pic_flag in each VCL
+// slice. MBAFF pictures are whole frames. Separate field pictures would
+// require pairing two access units and assigning one presentation time.
+fn check_frame(ebsp: &[u8], frame_bits: u8) -> Result<()> {
+    // Three bounded Exp-Golomb values, at most 16 frame_num bits and one
+    // flag fit in the first 32 EBSP bytes even with emulation prevention.
+    let mut prefix = &ebsp[..ebsp.len().min(32)];
+    if ebsp.len() > prefix.len() && prefix.ends_with(&[0, 0, 3]) {
+        prefix = &prefix[..prefix.len() - 1];
+    }
+    let bytes = nal::rbsp(prefix)?;
+    let mut b = nal::Bits(&bytes, 0);
+    b.ue((MAX_AVC_PIXELS / 256) as u32)?;
+    b.ue(9)?; // slice_type
+    b.ue(255)?; // pic_parameter_set_id
+    b.read(frame_bits.into())?;
+    if b.read(1)? != 0 {
+        return Err(Error::Unsupported("separate AVC field picture"));
+    }
+    Ok(())
+}
+
+fn access_nal(nal: &[u8], idr: &mut Option<bool>, frame_bits: Option<u8>) -> Result<()> {
     match kind(nal)? {
         slice @ (1 | 5) => {
             // The first unsigned Exp-Golomb field is first_mb_in_slice.
             // Its code is a single one bit exactly when the value is zero.
             if (nal[1] & 0x80 != 0) != idr.is_none() {
                 return Err(Error::Invalid("AVC access unit picture count"));
+            }
+            if let Some(bits) = frame_bits {
+                check_frame(&nal[1..], bits)?;
             }
             let key = slice == 5;
             if idr.replace(key).is_some_and(|old| old != key) {
@@ -84,7 +109,9 @@ pub fn max_coded_size(packet: &[u8], size: usize) -> Result<(u32, u32)> {
 /// be carried separately in the configuration record.
 pub fn pack(nals: &[&[u8]], nal_length_size: usize) -> Result<Vec<u8>> {
     let mut idr = None;
-    let out = nal::pack(nals, nal_length_size, |unit| access_nal(unit, &mut idr))?;
+    let out = nal::pack(nals, nal_length_size, |unit| {
+        access_nal(unit, &mut idr, None)
+    })?;
     idr.ok_or(Error::Missing("AVC slice"))?;
     Ok(out)
 }
@@ -134,6 +161,7 @@ pub struct AvcEntry<'a> {
     pub nal_length_size: usize,
     nals: Vec<&'a [u8]>,
     sps: Sps,
+    frame_bits: Option<u8>,
     has_extension: bool,
 }
 
@@ -153,13 +181,13 @@ impl<'a> AvcEntry<'a> {
         let mut layout = None;
         for _ in 0..count {
             let nal = parameter(&mut r, 7)?;
-            let info = Sps::parse(nal)?;
+            let info = Sps::with_frame_number(nal)?;
             if layout.replace(info).is_some_and(|old| old != info) {
                 return Err(Error::Unsupported("AVC layout change within avcC"));
             }
             nals.push(nal);
         }
-        let sps = layout.ok_or(Error::Missing("AVC SPS"))?;
+        let (sps, frame_bits) = layout.ok_or(Error::Missing("AVC SPS"))?;
         let count = r.uint(1)?;
         if count == 0 {
             return Err(Error::Missing("AVC PPS"));
@@ -188,6 +216,7 @@ impl<'a> AvcEntry<'a> {
             nal_length_size,
             nals,
             sps,
+            frame_bits,
             has_extension,
         })
     }
@@ -227,7 +256,7 @@ impl<'a> AvcEntry<'a> {
                 in_band = true;
                 check(max)
             } else {
-                access_nal(nal, &mut idr)
+                access_nal(nal, &mut idr, entry.as_ref().and_then(|e| e.frame_bits))
             }
         })?;
         if in_band {
@@ -259,11 +288,12 @@ impl<'a> AvcEntry<'a> {
     }
 
     /// Validate lengths, in-band parameter restrictions and IDR consistency.
-    /// Slice payload syntax remains the decoder's responsibility.
+    /// In interlace-capable streams require complete frames. Further slice
+    /// syntax remains the decoder's responsibility.
     pub fn is_idr(&self, packet: &[u8]) -> Result<bool> {
         let mut idr = None;
         scan(packet, self.nal_length_size, |nal| {
-            access_nal(nal, &mut idr)
+            access_nal(nal, &mut idr, self.frame_bits)
         })?;
         idr.ok_or(Error::Missing("AVC slice"))
     }
@@ -274,7 +304,7 @@ impl<'a> AvcEntry<'a> {
         let mut idr = None;
         let config = if with_config { self.config_nals() } else { &[] };
         let out = nal::annex_b(packet, self.nal_length_size, config, |unit| {
-            access_nal(unit, &mut idr)
+            access_nal(unit, &mut idr, self.frame_bits)
         })?;
         idr.ok_or(Error::Missing("AVC slice"))?;
         Ok(out)

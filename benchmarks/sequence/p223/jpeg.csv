@@ -1,0 +1,6 @@
+case,model,sha256,url
+go,CMYK,323ac0779011f0e5581af8622898d7300d65746061292718ccb6c00685e5e0b5,https://raw.githubusercontent.com/golang/go/7e6bb52768a80e5a21fb3d2f7ec7d33cd06131a5/src/image/testdata/video-001.cmyk.jpeg
+Pillow,YCCK,1086f923d60bb5d6c4f2d3f7f56ba5d315d98e6f19ee8c8797dabac630c8ae80,https://raw.githubusercontent.com/python-pillow/Pillow/b9a0a0e88e20f894431b57faea5a694895b65d95/Tests/images/pil_sample_cmyk.jpg
+jpg-cmyk-1,CMYK,425ec0fb36e9fd525363b538b71327cee3cdbd74635fcc7fd6bae995d8de9d7e,https://raw.githubusercontent.com/image-rs/jpeg-decoder/eb2d7c0f6a2d0298aba7a7f8b9ca1440353e8f8c/tests/reftest/images/mozilla/jpg-cmyk-1.jpg
+jpg-cmyk-2,CMYK,8943fd93e43a55fe2e9ffec039662e1e2402f9fb9641fafa249871b6eb3e13df,https://raw.githubusercontent.com/image-rs/jpeg-decoder/eb2d7c0f6a2d0298aba7a7f8b9ca1440353e8f8c/tests/reftest/images/mozilla/jpg-cmyk-2.jpg
+ycck,YCCK,3a17e3cca71f580d84ce054a5dd7e303766b3448a76d4583923f615a5eb5eb48,https://raw.githubusercontent.com/image-rs/jpeg-decoder/eb2d7c0f6a2d0298aba7a7f8b9ca1440353e8f8c/tests/reftest/images/ycck.jpg
