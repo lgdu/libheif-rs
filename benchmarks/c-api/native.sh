@@ -70,6 +70,7 @@ case "$1" in
     done
     bash bindings/go/check.sh
     bash bindings/node/check.sh
+    python3 benchmarks/c-api/p217_bindings.py --work "$work" --prefix "$prefix"
     ;;
   optional)
     if [[ -z ${LIBHEIF_EXTRA:-} ]]; then

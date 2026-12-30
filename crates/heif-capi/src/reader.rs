@@ -182,15 +182,28 @@ impl Source {
         let tell = self.table.get_position.ok_or(NULL)?;
         let seek = self.table.seek.ok_or(NULL)?;
         let read = self.table.read.ok_or(NULL)?;
+        // The original v1 reader reports a nonzero read/seek result as
+        // End_of_data. A successful callback lying about its position is
+        // still a broken stream, as are invalid v2 range notifications.
+        let io_error = || match self.table.reader_api_version {
+            1 => Failure::Truncated.into(),
+            _ => BAD_STREAM,
+        };
         // SAFETY: Caller-provided functions and userdata remain live through
         // the last handle. The read buffer is uniquely writable for len bytes.
         unsafe {
-            if tell(self.user) != pos && (seek(pos, self.user) != 0 || tell(self.user) != pos) {
-                return Err(BAD_STREAM);
+            if tell(self.user) != pos {
+                if seek(pos, self.user) != 0 {
+                    return Err(io_error());
+                }
+                if tell(self.user) != pos {
+                    return Err(BAD_STREAM);
+                }
             }
-            if read(bytes.as_mut_ptr().cast(), bytes.len(), self.user) != 0
-                || tell(self.user) != last
-            {
+            if read(bytes.as_mut_ptr().cast(), bytes.len(), self.user) != 0 {
+                return Err(io_error());
+            }
+            if tell(self.user) != last {
                 return Err(BAD_STREAM);
             }
         }
