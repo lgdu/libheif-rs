@@ -60,10 +60,23 @@ class MatrixTests(unittest.TestCase):
         for filename, size in (("c-encode-sharp.csv", 36), ("c-encode-public-sharp.csv", 16)):
             rows = read(filename)
             self.assertEqual(Counter(r["codec"] for r in rows), {"heic": size // 2, "avif": size // 2})
-            for row in rows:
-                self.assertEqual(row["original_file_sha256"], row["rust_file_sha256"])
-                self.assertEqual(row["original_decoded_sha256"], row["rust_decoded_sha256"])
-                self.assertEqual(row["original_bytes"], row["rust_bytes"])
+            # Encoder versions can change the file. Hold input and settings
+            # fixed across builds and check each against its own reference.
+            inputs = ("codec", "source", "path", "format", "width", "height", "quality", "input_sha256")
+            for local, hosted in zip(rows, read("hosted/" + filename), strict=True):
+                self.assertEqual([local[k] for k in inputs], [hosted[k] for k in inputs])
+                for row in (local, hosted):
+                    with self.subTest(file=filename, path=row["path"], codec=row["codec"]):
+                        for k in ("file_sha256", "decoded_sha256", "bytes", "mdat_bytes",
+                                  "psnr", "max", "alpha_psnr", "alpha_max"):
+                            self.assertEqual(row["original_"+k], row["rust_"+k])
+                        self.assertGreater(int(row["rust_mdat_bytes"]), 0)
+                        self.assertGreater(int(row["rust_bytes"]), int(row["rust_mdat_bytes"]))
+                        self.assertEqual(row["delta_bytes"], "0")
+                        for k in ("same_file", "same_mdat", "same_pixels"):
+                            self.assertEqual(row[k], "1")
+                        for k in ("c_cross_read", "cpp_cross_read", "callback"):
+                            self.assertEqual(row[k], "exact")
         grids = read("p202-grid.csv")
         self.assertEqual(len({row["sample"] for row in grids}), 36)
         self.assertEqual(sum(int(row["identical_reads"]) for row in grids), 180)
@@ -384,11 +397,12 @@ class MatrixTests(unittest.TestCase):
             if key in additions:
                 self.assertEqual(r["identical_to_p19"], "")
                 self.assertEqual(int(r["rows"]), additions[key])
-                # Bitstreams can depend on the native encoder build. All
-                # remaining P20 records must match the local transcript.
-                if not r["file"].startswith("p20/c-encode-"):
-                    actual = (ROOT / "docs" / r["file"]).read_bytes()
-                    self.assertEqual(r["sha256"], sha256(actual).hexdigest())
+                # Both hosted architectures produced the same two SharpYUV
+                # reports. Their encoders differ from the local toolchain.
+                path = ROOT / "docs" / r["file"]
+                if r["file"].startswith("p20/c-encode-"):
+                    path = folder / "hosted" / path.name
+                self.assertEqual(r["sha256"], sha256(path.read_bytes()).hexdigest())
                 continue
             self.assertEqual(r["rows"], previous[key]["rows"])
             same = r["sha256"] == previous[key]["sha256"]

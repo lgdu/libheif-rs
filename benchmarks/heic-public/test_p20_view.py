@@ -94,17 +94,26 @@ class P20Dashboard(unittest.TestCase):
         row.update(sample="P01", private_data="exclude-this-value")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "decode.csv"
-            def pack(name, cpus):
+
+            def pack(name, cpus, **parallel):
                 with path.open("w", newline="") as f:
                     writer = csv.DictWriter(f, list(row))
                     writer.writeheader()
                     for n in cpus:
-                        writer.writerow(dict(row, sample=name, cpus=n))
+                        item = dict(row, sample=name, cpus=n, clock="wall" if n == 1 else "process")
+                        if n == 4:
+                            item.update(parallel)
+                        writer.writerow(item)
+
             pack("P01", [1, 4])
             result = local_photos(path, "a"*40)
             self.assertEqual([x["cpus"] for x in result], [1, 4])
             self.assertNotIn("exclude-this-value", render(result))
-            for name, cpus in [("file", [1, 4]), ("P01", [1]), ("P01", [1, 4, 4])]:
+            for name, cpus in [("file", [1, 4]), ("P01", []), ("P01", [1]), ("P01", [1, 4, 4])]:
                 pack(name, cpus)
                 with self.assertRaises(ValueError):
+                    local_photos(path, "a"*40)
+            for change in ({"clock": "wall"}, {"width": int(row["width"]) + 1}, {"height": 0}):
+                pack("P01", [1, 4], **change)
+                with self.subTest(change=change), self.assertRaises(ValueError):
                     local_photos(path, "a"*40)

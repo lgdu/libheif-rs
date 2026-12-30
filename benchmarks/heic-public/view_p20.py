@@ -121,12 +121,16 @@ def clients(path, prefix="c"):
 def local_photos(path, rev):
     require(re.fullmatch("[0-9a-f]{40}", rev), "Apple revision")
     rows = []
+    sizes = {}
     for r in read(path):
         require(re.fullmatch("P[0-9]{2,}", r["sample"]), "only anonymous photo numbers")
-        rows.append(summary(r, "apple", rev))
-    names = {r["name"] for r in rows}
-    require(Counter((r["name"], r["cpus"]) for r in rows) ==
-            {(name, n): 1 for name in names for n in (1, 4)}, "incomplete Apple pairs")
+        row = summary(r, "apple", rev)
+        size = (row["w"], row["h"])
+        require(min(size) > 0 and sizes.setdefault(row["name"], size) == size, "Apple dimensions")
+        require(row["clock"] == ("wall" if row["cpus"] == 1 else "process"), "Apple clock")
+        rows.append(row)
+    require(rows and Counter((r["name"], r["cpus"]) for r in rows) ==
+            {(name, n): 1 for name in sizes for n in (1, 4)}, "incomplete Apple pairs")
     return rows
 
 

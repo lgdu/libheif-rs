@@ -145,7 +145,7 @@ footer{font-size:13px}
 <table><thead><tr><th>样本</th><th>机器</th><th>CPU</th><th>库自身 · ms</th><th>峰值 · KiB</th><th>整体 · ms</th><th>验收</th></tr></thead><tbody id="rows"></tbody></table>
 </div></div>
 <footer>
-<p>每格依次列出比率和原版 → Rust。未达标时，表格另列到达 2 倍加速或 30% 峰值降幅还需减少的用量。单核和没有外层并行的调用从墙钟时间扣除解码器调用区间的并集。并行网格从进程 CPU 时间扣除解码器调用及其工作线程的 CPU 时间。计时探针和整进程测试分开运行。</p>
+<p>每格依次列出比率和原版 → Rust。未达标时，表格另列超出目标的用量。峰值专项已结束，30% 降幅仍作为回归对照。单核和没有外层并行的调用从墙钟时间扣除解码器调用区间的并集。并行网格从进程 CPU 时间扣除解码器调用及其工作线程的 CPU 时间。计时探针和整进程测试分开运行。</p>
 <p>AVIF HDR 的库自身时间比较取得底图、透明度和增益图的过程。整体时间和峰值另含线性 RGB16 或 RGBA16 合成，原版使用外部参考合成器。每个比较在相同输入上验证输出。此文件内嵌测量记录，无需联网。</p>
 </footer>
 <script type="application/json" id="data">@P20_DATA@</script>
@@ -256,7 +256,7 @@ function choose(r){
   (detail||tr).scrollIntoView({block:"center"});
 }
 function shortfall(r,field){
-  if(field===1)return "还需减少 "+r.gap.toLocaleString("en-US")+" KiB";
+  if(field===1)return "超出目标 "+r.gap.toLocaleString("en-US")+" KiB";
   const us=(r.dst[0]-r.src[0]/2)/1000;
   return "还需缩短 "+(us<0.1?"<0.1":us.toFixed(1))+" µs";
 }

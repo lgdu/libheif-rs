@@ -7,14 +7,14 @@
 
 ## HEIC decode performance
 
-The Rust API decoded a **48 MP iPhone photo** on two logical CPUs. Its RGB8 output matched libheif pixel for pixel.
+Using two logical CPUs, the Rust API at [5fe32a5](https://github.com/lgdu/libheif-rs/tree/5fe32a5a3c1ce99c7820a1bd1de6a4e667129949) decoded a **48 MP iPhone photo**. Its RGB8 output matched libheif pixel for pixel.
 
 | Linux | libheif | libheif-rs | Peak memory |
 |---|---:|---:|---:|
-| x86-64 · hosted | 621 ms | **195 ms** (3.19×) | 228 → **153 MiB** |
-| ARM64 · self-hosted | 1,422 ms | **353 ms** (4.03×) | 228 → **152 MiB** |
+| x86-64 · hosted | 573 ms | **196 ms** (2.92×) | 228 → **153 MiB** |
+| ARM64 · self-hosted | 1,423 ms | **352 ms** (4.04×) | 228 → **152 MiB** |
 
-Across [54 HEIC comparisons](docs/guide/performance.md#heic-decode-performance), libheif-rs with libde265-rs decoded images **2.21–5.07× as fast** as libheif 1.23.7 with libde265 1.1.3 and used **31.5–41.9% less peak memory**. See also [AVIF with the same dav1d](docs/guide/performance.md#avif-decode-performance-at-p204) and [C and C++ with the Linux SDK](docs/guide/performance.md#linux-shared-library).
+Across [54 HEIC comparisons](docs/guide/performance.md#heic-decode-performance), libheif-rs with libde265-rs decoded images **2.21–4.51× as fast** as libheif 1.23.7 with libde265 1.1.3 and used **30.8–39.5% less peak memory**. See also [AVIF with the same dav1d](docs/guide/performance.md#avif-decode-performance-at-p204) and [C and C++ with the Linux SDK](docs/guide/performance.md#linux-shared-library).
 
 ## Linux SDK for C and C++
 
