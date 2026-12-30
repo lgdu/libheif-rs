@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 from collections import Counter
+from hashlib import sha256
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -8,7 +10,48 @@ from unittest.mock import patch
 
 import extended
 import p201_linkage
+import p204_snapshot
 from release_report import ARCHES, DOCS, read, verify_rgb
+
+
+class OfflineRelease(unittest.TestCase):
+    def test_only_workspace_versions_can_change(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["member"]\n'
+                                             '[workspace.package]\nversion = "0.2.0"\n')
+            (root / "member").mkdir()
+            (root / "member/Cargo.toml").write_text('[package]\nname = "heif-core"\n')
+            member = b'[[package]]\nname = "heif-core"\nversion = "0.2.0"\n'
+            external = b'[[package]]\nname = "external"\nversion = "0.2.0"\n'
+            lock = root / "Cargo.lock"
+            lock.write_bytes(member + external)
+            current, baseline = p204_snapshot.cargo_digests(root)
+            self.assertEqual(current, sha256(lock.read_bytes()).hexdigest())
+            self.assertEqual(baseline, sha256(member.replace(b'0.2.0', b'0.1.0') + external).hexdigest())
+            lock.write_bytes(member + external.replace(b'0.2.0', b'0.3.0'))
+            self.assertNotEqual(p204_snapshot.cargo_digests(root)[1], baseline)
+            lock.write_bytes(external)
+            with self.assertRaises(ValueError):
+                p204_snapshot.cargo_digests(root)
+
+    def test_both_package_locks_stay_bound_to_checkout_and_snapshot(self):
+        cargo = p204_snapshot.cargo_digests(p204_snapshot.ROOT)
+        for row in p204_snapshot.read(p204_snapshot.BASELINE):
+            # P19 stores the full system package list used for P20.
+            data = json.loads((DOCS / "p19/distribution" / (row["arch"] + "-packages.lock")).read_bytes())
+            data["cargo_lock"] = cargo[0]
+            lock = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode()
+            current = sha256(lock).hexdigest()
+            old = row["lock_sha256"]
+            p204_snapshot.check_lock(lock, old, current, cargo)
+            with self.assertRaises(ValueError):
+                p204_snapshot.check_lock(lock, old, "0" * 64, cargo)
+            with self.assertRaises(ValueError):
+                p204_snapshot.check_lock(lock, old, current, ("0" * 64, cargo[1]))
+            altered = lock.replace(b"libx265-dev", b"libx265-alt")
+            with self.assertRaises(ValueError):
+                p204_snapshot.check_lock(altered, old, sha256(altered).hexdigest(), cargo)
 
 
 class StaticClients(unittest.TestCase):

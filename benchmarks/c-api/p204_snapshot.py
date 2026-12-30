@@ -3,12 +3,16 @@
 """Compare dated package resolution with P20's earlier independent offline rebuild."""
 import argparse
 import csv
+import json
 import re
+import tomllib
+from hashlib import sha256
 from pathlib import Path
 
-BASELINE = Path(__file__).resolve().parents[2] / "docs/p20/offline.csv"
+ROOT = Path(__file__).resolve().parents[2]
+BASELINE = ROOT / "docs/p20/offline.csv"
 ARCHES = ("aarch64", "x86_64")
-INPUTS = ("image", "image_id", "debs", "installed", "pins", "lock_sha256",
+INPUTS = ("image", "image_id", "debs", "installed", "pins",
           "inputs_sha256", "installed_sha256", "stable_exports")
 HASHES = ("archive", "shared", "static", "decoder", "discovery", "inputs", "manifest")
 
@@ -18,7 +22,38 @@ def read(path):
         return list(csv.DictReader(handle))
 
 
-def check_snapshot(before, now, default, commit):
+def cargo_digests(root):
+    """Reconstruct the P20 lock by undoing only the workspace version bump."""
+    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    version = workspace["package"]["version"]
+    lock = (root / "Cargo.lock").read_bytes()
+    historical = lock
+    for member in workspace["members"]:
+        name = tomllib.loads((root / member / "Cargo.toml").read_text())["package"]["name"]
+        header = f'[[package]]\nname = "{name}"\nversion = '.encode()
+        current = header + f'"{version}"\n'.encode()
+        if lock.count(current) != 1:
+            raise ValueError(f"Expected one locked {name} at {version}")
+        historical = historical.replace(current, header + b'"0.1.0"\n')
+    return sha256(lock).hexdigest(), sha256(historical).hexdigest()
+
+
+def check_lock(data, old, current, cargo):
+    # Keep the actual build digest in offline.csv. Only the comparison with
+    # P20 uses the old workspace version, including all original external pins.
+    actual, historical = cargo
+    if sha256(data).hexdigest() != current or json.loads(data).get("cargo_lock") != actual:
+        raise ValueError("SDK lock does not match the build and checkout")
+    field = f'"cargo_lock": "{actual}"'.encode()
+    if data.count(field) != 1:
+        raise ValueError("Expected a single Cargo lock digest")
+    baseline = data.replace(field, f'"cargo_lock": "{historical}"'.encode())
+    if sha256(baseline).hexdigest() != old:
+        raise ValueError("Package or Cargo dependencies differ from P20")
+
+
+def check_snapshot(before, now, default, commit, report):
+    cargo = cargo_digests(ROOT)
     for rows in before, now, default:
         if sorted(row["arch"] for row in rows) != list(ARCHES):
             raise ValueError("Missing or duplicate architecture")
@@ -31,6 +66,8 @@ def check_snapshot(before, now, default, commit):
         for field in INPUTS:
             if old[field] != current[field]:
                 raise ValueError(f"{arch} changed snapshot field {field}")
+        check_lock((report / f"{arch}-packages.lock").read_bytes(),
+                   old["lock_sha256"], current["lock_sha256"], cargo)
         if "466" != current["stable_exports"]:
             raise ValueError(f"{arch} changed C ABI")
         if any(not re.fullmatch("[0-9a-f]{64}", release[field]) for field in HASHES):
@@ -55,7 +92,7 @@ def main():
         if recorded != [row["discovery"], "target/release/libheif.so"]:
             raise ValueError(f"{arch} plugin discovery hash differs from the SDK record")
         rows.append(row)
-    check_snapshot(read(BASELINE), read(args.root / "offline.csv"), rows, args.commit)
+    check_snapshot(read(BASELINE), read(args.root / "offline.csv"), rows, args.commit, args.root)
     with (args.root / "default-sdk.csv").open("w") as out:
         writer = csv.DictWriter(out, fieldnames=("arch", "commit", *HASHES), lineterminator="\n")
         writer.writeheader()
