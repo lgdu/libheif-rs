@@ -135,7 +135,7 @@ jobs:
         env:
           REPLAY_PUBLIC: ${{ inputs.public_samples }}
         run: bash benchmarks/c-api/native.sh package
-      - name: Check evaluated calls for the 369 reviewed C interfaces
+      - name: Verify all 465 stable C functions through matching client calls
         run: python3 benchmarks/c-api/p134_calls.py
       - name: Verify both providers, SharpYUV and strict transparent AVIF grids
         if: inputs.public_samples
@@ -191,6 +191,13 @@ jobs:
           python3 benchmarks/c-api/p135.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p13_final.py --compare target/reports --output target/summary
           python3 benchmarks/c-api/p21_report.py target/reports --summary target/summary
+          python3 benchmarks/c-api/p219_report.py target/reports --summary target/summary --output target/p219-pair
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
+        with:
+          name: p219-summary
+          if-no-files-found: error
+          retention-days: 10
+          path: target/p219-pair/*.csv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.3.6
         with:
           name: linux-summary

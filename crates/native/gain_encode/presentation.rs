@@ -449,3 +449,69 @@ fn p214_distinct_matrix_and_lut_profiles_on_both_renditions() {
         }
     }
 }
+
+#[test]
+fn p219_separate_light_and_mastering_metadata_by_rendition() {
+    let rgb = [0, 109, 235].repeat(64 * 64);
+    let base = IsoBase::Sdr {
+        rgb: &rgb,
+        width: 64,
+        height: 64,
+    };
+    let samples = [191; 32 * 32];
+    let input = gain(&samples, 32, 32, false);
+    let mut alt = light();
+    let level = alt.content_light_level.as_mut().unwrap();
+    level.max_content_light_level += 1;
+    level.max_pic_average_light_level += 1;
+    let mastering = alt.mastering_display_colour_volume.as_mut().unwrap();
+    mastering.max_display_mastering_luminance += 1;
+    mastering.min_display_mastering_luminance += 1;
+    mastering.white_point_x += 1;
+    mastering.white_point_y += 1;
+    let encode = |primaries, hdr| {
+        let opts = IsoEncodeOptions {
+            alternate: Nclx {
+                primaries,
+                ..lossless().alternate
+            },
+            ..lossless()
+        };
+        let props = IsoPresentation {
+            base: IsoRenditionProperties {
+                hdr: light(),
+                ..Default::default()
+            },
+            alternate: IsoRenditionProperties {
+                hdr,
+                ..Default::default()
+            },
+            preferred: Some(Alternate),
+        };
+        encode_iso_gain_map_with_presentation(base, input, None, opts, None, 1, props)
+    };
+    // CICP 11 uses a cinema white. Do not relabel it as Display P3.
+    assert!(matches!(
+        encode(11, alt),
+        Err(Invalid("gain range or alternate primaries"))
+    ));
+    let mut first = None;
+    for (name, hdr) in [("distinct", alt), ("missing", HdrMetadata::default())] {
+        let file = encode(12, hdr).unwrap();
+        let index = ImageIndex::parse(&file).unwrap();
+        let map = index.iso_gain_map().unwrap().unwrap();
+        assert_eq!(map.alternate_color.unwrap().primaries, 12);
+        assert_eq!(index.hdr_metadata(index.primary_id()).unwrap(), light());
+        assert_eq!(index.hdr_metadata(map.tmap_id).unwrap(), hdr);
+        assert_eq!(index.rendition_properties(map.tmap_id).unwrap().hdr, hdr);
+        assert!(mdat(&file) == first.get_or_insert_with(|| mdat(&file).to_vec()).as_slice());
+        if let Some(root) = std::env::var_os("HEIF_P219_COLOUR_OUTPUT") {
+            let ext = if cfg!(heif_av1) { "avif" } else { "heic" };
+            std::fs::write(
+                std::path::Path::new(&root).join(format!("{name}.{ext}")),
+                file,
+            )
+            .unwrap();
+        }
+    }
+}
