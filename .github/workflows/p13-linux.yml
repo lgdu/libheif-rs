@@ -60,7 +60,9 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: bash benchmarks/c-api/p21.sh
+        run: |
+          bash benchmarks/c-api/p21.sh
+          bash benchmarks/c-api/p218.sh
       - name: Verify relocation of the exact candidate library
         run: bash benchmarks/c-api/native.sh candidate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -169,9 +169,9 @@ pub use hdr::oppo::{
     decode_oppo_hdr_with_threads,
 };
 pub use hdr::{
-    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccIntent, IccLut, IccTarget,
-    IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap, RgbGainMap, SdrToneMap, base_transfer,
-    decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba,
+    GainMap, HdrImage, HdrPrimaries, HdrRgbaImage, HdrTransfer, IccIntent, IccLut, IccSource,
+    IccTarget, IsoHdrOptions, IsoRgbaRendition, Rgb10GainMap, RgbGainMap, SdrToneMap,
+    base_transfer, decode_gain_map, decode_gain_map_with_threads, decode_hdr, decode_hdr_rgba,
     decode_hdr_rgba_with_threads, decode_hdr_with_threads, decode_icc_bt2020_with_intent,
     decode_icc_bt2020_with_threads, decode_iso_gain_map, decode_iso_gain_map_rgb,
     decode_iso_gain_map_rgb_with_threads, decode_iso_gain_map_rgb10_with_threads,

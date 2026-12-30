@@ -21,7 +21,7 @@ use display::Display;
 pub use display::{HdrPrimaries, IsoHdrOptions};
 use icc::srgb_curves;
 pub use icc::{
-    IccIntent, IccLut, IccTarget, base_transfer, decode_icc_bt2020_with_intent,
+    IccIntent, IccLut, IccSource, IccTarget, base_transfer, decode_icc_bt2020_with_intent,
     decode_icc_bt2020_with_threads,
 };
 #[cfg(not(heif_av1))]

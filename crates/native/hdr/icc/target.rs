@@ -1,24 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Display-referred RGB transforms from the D50 profile connection space.
-use super::{Curve, IccIntent, Profile, Result, fixed, lut::FROM_D50, pipeline::Pipeline, short};
+use super::{
+    Curve, IccIntent, Profile, Result,
+    device::{Mat3, colorants, inverse, media_scale, transform},
+    lut::{ClassicOutput, FROM_D50},
+    pipeline::Pipeline,
+    short,
+};
 use crate::DecodeError::{Invalid, Limit, Unsupported};
 use crate::hdr::{HdrImage, HdrPrimaries, SdrToneMap, display::Matrix};
-
-type Mat3 = [[f64; 3]; 3];
-
-fn inverse([[a, b, c], [d, e, f], [g, h, i]]: Mat3) -> Option<Mat3> {
-    let adj = [
-        [e * i - f * h, c * h - b * i, b * f - c * e],
-        [f * g - d * i, a * i - c * g, c * d - a * f],
-        [d * h - e * g, b * g - a * h, a * e - b * d],
-    ];
-    let det = a * adj[0][0] + b * adj[1][0] + c * adj[2][0];
-    (det.abs() > 1e-10).then(|| adj.map(|row| row.map(|v| v / det)))
-}
-
-fn transform(m: Mat3, [r, g, b]: [f64; 3]) -> [f64; 3] {
-    m.map(|[x, y, z]| r * x + g * y + b * z)
-}
 
 // Device shapers keep analytic curves in their original form. Only sampled
 // curves store the inverse, computed once when the display target is built.
@@ -84,34 +74,41 @@ impl<'a> Shaper<'a> {
 /// precompute sampled inverse TRCs. LUT profiles use the
 /// selected B2A table, including the gamut mapping supplied by that table.
 #[derive(Debug)]
-pub struct IccTarget<'a>(Target<'a>);
+pub struct IccTarget<'a>(Target<'a>, [f64; 3]);
 
 #[derive(Debug)]
 enum Target<'a> {
     Matrix(Mat3, Box<[Shaper<'a>; 3]>),
     Lut(Box<Pipeline>),
+    Classic(Box<ClassicOutput>),
 }
 
 impl<'a> IccTarget<'a> {
     /// Accept an RGB matrix/TRC display profile with D50 PCS colorants or a
-    /// v4 XYZ/Lab `mBA` profile. An unsupported or absent B2A intent does
+    /// classic XYZ `mft1`/`mft2` or v4 XYZ/Lab `mBA` profile. An unsupported or absent B2A intent does
     /// not silently use a different LUT, an A2B inverse or a fallback matrix.
     pub fn from_profile(data: &'a [u8], intent: IccIntent) -> Result<Self> {
         let profile = Profile::parse(data).ok_or(Invalid("ICC RGB target"))?;
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display target"));
         }
+        super::device::check_transform(&profile, true)?;
+        let scale = media_scale(data, &profile, intent)?.map(f64::recip);
         if let Some(tag) = profile.tags().get(intent.output()) {
+            if matches!(&tag[..4], b"mft1" | b"mft2") {
+                return Ok(Self(
+                    Target::Classic(Box::new(ClassicOutput::parse(data, tag, intent)?)),
+                    scale,
+                ));
+            }
             let pipeline = Pipeline::parse(data, tag, b"mBA ", intent)?;
-            return Ok(Self(Target::Lut(Box::new(pipeline))));
+            return Ok(Self(Target::Lut(Box::new(pipeline)), scale));
         }
         if &data[20..24] != b"XYZ "
-            || profile.tags().keys().any(|key| {
-                matches!(
-                    key,
-                    b"B2A0" | b"B2A1" | b"B2A2" | b"B2D0" | b"B2D1" | b"B2D2" | b"B2D3"
-                )
-            })
+            || profile
+                .tags()
+                .keys()
+                .any(|key| matches!(key, b"B2A0" | b"B2A1" | b"B2A2"))
         {
             return Err(Unsupported("missing ICC B2A intent"));
         }
@@ -122,36 +119,22 @@ impl<'a> IccTarget<'a> {
         if curves.iter().any(|c| c.linear(0.) >= c.linear(1.)) {
             return Err(err);
         }
-        let err = Invalid("ICC target matrix");
-        let mut columns = [[0.; 3]; 3];
-        for (column, key) in columns.iter_mut().zip([b"rXYZ", b"gXYZ", b"bXYZ"]) {
-            let tag = profile.tags().get(key).ok_or(err)?;
-            if tag.len() != 20 || &tag[..8] != b"XYZ \0\0\0\0" {
-                return Err(err);
-            }
-            *column = std::array::from_fn(|i| fixed(&tag[8 + i * 4..]));
-        }
-        let m = std::array::from_fn(|i| columns.map(|col| col[i]));
-        if transform(m, [1.; 3])
-            .into_iter()
-            .zip([0.9642, 1., 0.8249])
-            .any(|(x, w)| (x - w).abs() > 0.005)
-        {
-            return Err(Unsupported("ICC target white"));
-        }
-        Ok(Self(Target::Matrix(
-            inverse(m).ok_or(err)?,
-            Box::new(curves.map(Shaper::new)),
-        )))
+        let matrix = inverse(colorants(&profile)?).ok_or(Invalid("ICC target matrix"))?;
+        Ok(Self(
+            Target::Matrix(matrix, Box::new(curves.map(Shaper::new))),
+            scale,
+        ))
     }
 
     fn encode(&self, xyz: [f64; 3]) -> [u16; 3] {
+        let xyz = std::array::from_fn(|i| xyz[i] * self.1[i]);
         let device = match &self.0 {
             Target::Matrix(matrix, curves) => {
                 let linear = transform(*matrix, xyz);
                 std::array::from_fn(|i| curves[i].encode(linear[i]))
             }
             Target::Lut(lut) => lut.encode(xyz),
+            Target::Classic(lut) => lut.encode(xyz),
         };
         device.map(|v| (v * 65535.).round() as u16)
     }

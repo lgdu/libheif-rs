@@ -404,3 +404,6 @@ fn inline_mask_and_three_channel_texture_reuse_their_packets() {
         Err(Invalid("auxiliary grid has alpha"))
     ));
 }
+
+#[path = "layers/p218.rs"]
+mod p218;

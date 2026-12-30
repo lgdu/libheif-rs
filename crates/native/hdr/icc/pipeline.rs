@@ -162,6 +162,10 @@ pub(super) fn decode_reference_black(xyz: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|i| (xyz[i] - BLACK[i]) * WHITE[i] / (WHITE[i] - BLACK[i]))
 }
 
+pub(super) fn encode_reference_black(xyz: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| xyz[i] + BLACK[i] * (1. - xyz[i] / WHITE[i]))
+}
+
 impl Pipeline {
     pub(super) fn parse(
         profile: &[u8],
@@ -224,7 +228,7 @@ impl Pipeline {
             middle,
             pcs,
             lab,
-            perceptual_black: intent != IccIntent::RelativeColorimetric,
+            perceptual_black: intent.reference_black(),
         })
     }
 
@@ -269,7 +273,7 @@ impl Pipeline {
     /// operations; never infer these by numerically inverting an A2B table.
     pub(super) fn encode(&self, xyz: [f64; 3]) -> [f64; 3] {
         let xyz = if self.perceptual_black {
-            std::array::from_fn(|i| xyz[i] + BLACK[i] * (1. - xyz[i] / WHITE[i]))
+            encode_reference_black(xyz)
         } else {
             xyz
         };

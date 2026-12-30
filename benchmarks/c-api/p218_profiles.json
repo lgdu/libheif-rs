@@ -1,0 +1,66 @@
+[
+  {
+    "id": "D1",
+    "kind": "matrix",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/BenQ PD2700U-AC19BB79-F553-4582-B898-4247D669C2F1.icc",
+    "sha256": "1dccdeb084c57aeea01c8087009844fbce07f74e8a402f8a79df7ed68d47ff08"
+  },
+  {
+    "id": "D2",
+    "kind": "matrix",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/BenQ SW271 #1 2021-11-17 14-21 2.2 F-S 1xCurve+MTX.icc",
+    "sha256": "d03afd7f6ee52ea784812d7970b3116225b2c76012fd97b109b76ea68a1b76ef"
+  },
+  {
+    "id": "D3",
+    "kind": "lut",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/Monitor 1 #1 2022-03-09 16-13 D6500 2.2 F-S XYZLUT+MTX.icc",
+    "sha256": "4be3c5998c2cec79ac2c0dee6218db5781144b7af22030d000d1e1e73dcc61d9"
+  },
+  {
+    "id": "D4",
+    "kind": "matrix",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/SW271 PM PenalNative_KB1_160_2022-03-17.icc",
+    "sha256": "81fd03248a9ba5f878e6630ca39649f467be7bef8b8114e36320acebe32ce600"
+  },
+  {
+    "id": "D5",
+    "kind": "lut",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/UP2516D #1 2022-03-20 02-08 D6500 2.2 F-S XYZLUT+MTX.icc",
+    "sha256": "fa92d665fe4c6bbbc3d6ab9a65aff37990f5378ca0dcdd390236f0a030da18ab"
+  },
+  {
+    "id": "D5-patches",
+    "kind": "patches",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/UP2516D #1 2022-03-20 02-08 D6500 2.2 F-S XYZLUT+MTX.ti3",
+    "sha256": "5574408774ed7554c91ee230f5514c10c0e08be183ea7661793cc186006d741a"
+  },
+  {
+    "id": "D6",
+    "kind": "lut",
+    "src": "eoyilmaz/displaycal-py3",
+    "commit": "4e27b048131c87ad0eac3fba084f7e746e8f63e6",
+    "remote": "tests/data/icc/UP2516D #1 2022-03-23 16-06 D6500 2.2 F-S XYZLUT+MTX.icc",
+    "sha256": "92a55a37779991c1a34013f0c09c9ed0f39814c21a8e25338c462baa97824f4e"
+  },
+  {
+    "id": "D7",
+    "kind": "matrix",
+    "src": "hughsie/colord",
+    "commit": "50a3fa8eb8808d4e15f47b440e11b927befc241a",
+    "remote": "data/tests/ibm-t61.icc",
+    "sha256": "ec70d06dee97e2609e76a2cd4b75d474906e1075bc8c3102aee4f61d7791b1fc"
+  }
+]

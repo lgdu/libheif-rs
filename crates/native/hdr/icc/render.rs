@@ -66,7 +66,7 @@ fn display_profile(data: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
 
 enum Input {
     Lut(IccLut),
-    Matrix([Vec<f64>; 3], Option<Matrix>),
+    Matrix([Vec<f64>; 3], Option<Matrix>, f64),
 }
 
 struct Renderer {
@@ -119,17 +119,30 @@ pub fn decode_icc_bt2020_with_intent(
         }
         Input::Lut(IccLut::from_profile_with_intent(data, intent)?)
     } else {
-        let source = HdrPrimaries::from_grid(&grid)?;
+        if &data[12..16] != b"mntr" || &data[20..24] != b"XYZ " {
+            return Err(Unsupported("ICC display matrix"));
+        }
+        let unspecified = grid.color.is_none_or(|c| c.primaries == 2);
+        let named = HdrPrimaries::from_grid(&grid);
+        let matrix = if intent == IccIntent::AbsoluteColorimetric || (unspecified && named.is_err())
+        {
+            if !unspecified {
+                named?;
+            }
+            let m = super::device::to_bt2020(data, &profile, intent)?;
+            Some(Matrix(m.map(|row| row.map(|x| x as f32)), m))
+        } else {
+            Matrix::between(named?, HdrPrimaries::Bt2020)
+        };
         if grid
             .color
             .is_some_and(|c| c.transfer != 2 && c.transfer != base_transfer(&grid))
         {
             return Err(Invalid("conflicting ICC and NCLX transfer"));
         }
-        Input::Matrix(
-            tables(data, depth)?,
-            Matrix::between(source, HdrPrimaries::Bt2020),
-        )
+        let shapers = tables(data, depth)?;
+        let black = super::device::black_point(&profile, shapers.each_ref().map(|c| c[0]), intent)?;
+        Input::Matrix(shapers, matrix, black)
     };
     let size = crate::hdr::display_size(&grid)?;
     let renderer = Renderer { input, size, depth };
@@ -170,14 +183,15 @@ impl Compose for Renderer {
                 Input::Lut(lut) => {
                     lut.linear_bt2020(rgb.map(|v| ((u32::from(v) * 65535 + max / 2) / max) as u16))
                 }
-                Input::Matrix(trc, matrix) => {
+                Input::Matrix(trc, matrix, black) => {
                     let values = [0, 1, 2].map(|c| trc[c][rgb[c] as usize]);
-                    match matrix {
+                    let rgb = match matrix {
                         None => values,
                         Some(m) => {
                             m.1.map(|[r, g, b]| r * values[0] + g * values[1] + b * values[2])
                         }
-                    }
+                    };
+                    super::device::compensate(rgb, *black)
                 }
             };
             for (word, x) in pix.chunks_exact_mut(2).zip(linear) {

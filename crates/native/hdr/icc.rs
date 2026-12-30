@@ -2,10 +2,12 @@
 //! RGB ICC input and output transforms. Validate the directory before following
 //! offsets. ICC allows exact tag sharing but not partial overlap.
 use super::{Result, Unsupported};
+mod device;
 mod lut;
 mod pipeline;
 mod render;
 mod target;
+pub use device::IccSource;
 pub use lut::IccLut;
 pub use render::{decode_icc_bt2020_with_intent, decode_icc_bt2020_with_threads};
 pub use target::IccTarget;
@@ -22,13 +24,20 @@ pub enum IccIntent {
     RelativeColorimetric,
     /// A2B2 or B2A2.
     Saturation,
+    /// A2B1 or B2A1 with ICC media-white scaling at full adaptation.
+    /// Requires a positive XYZ white point. No black point compensation.
+    AbsoluteColorimetric,
 }
 
 impl IccIntent {
+    fn reference_black(self) -> bool {
+        matches!(self, Self::Perceptual | Self::Saturation)
+    }
+
     fn input(self) -> &'static [u8; 4] {
         match self {
             Self::Perceptual => b"A2B0",
-            Self::RelativeColorimetric => b"A2B1",
+            Self::RelativeColorimetric | Self::AbsoluteColorimetric => b"A2B1",
             Self::Saturation => b"A2B2",
         }
     }
@@ -36,7 +45,7 @@ impl IccIntent {
     fn output(self) -> &'static [u8; 4] {
         match self {
             Self::Perceptual => b"B2A0",
-            Self::RelativeColorimetric => b"B2A1",
+            Self::RelativeColorimetric | Self::AbsoluteColorimetric => b"B2A1",
             Self::Saturation => b"B2A2",
         }
     }
@@ -122,9 +131,17 @@ impl<'a> Curve<'a> {
     }
 
     fn parse(tag: &'a [u8]) -> Option<Self> {
-        if tag.len() != Self::size(tag)? || tag[4..8] != [0; 4] {
+        let size = Self::size(tag)?;
+        // Some display writers include the final zero alignment bytes in
+        // the tag size. Never treat them as additional sampled TRC knots.
+        if tag[4..8] != [0; 4]
+            || (tag.len() != size
+                && (tag.len() != size.next_multiple_of(4)
+                    || tag.get(size..)?.iter().any(|&v| v != 0)))
+        {
             return None;
         }
+        let tag = tag.get(..size)?;
         let curve = match &tag[..4] {
             b"curv" => {
                 let n = word(&tag[8..]);
@@ -280,3 +297,6 @@ mod tests {
 
 #[cfg(all(test, feature = "encode"))]
 mod p214;
+
+#[cfg(all(test, feature = "encode"))]
+mod p218;

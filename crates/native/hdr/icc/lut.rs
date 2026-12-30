@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! ICC RGB input shapers, three-dimensional CLUT and PCS output shapers.
 use super::{
-    IccIntent, Profile, fixed,
+    IccIntent, Profile,
+    device::{Mat3, media_scale, transform},
+    fixed,
     pipeline::{Pipeline, decode_reference_black, interpolate},
     short, word,
 };
@@ -11,7 +13,7 @@ use crate::DecodeError;
 /// Supports XYZ and Lab PCS for `mAB` and `mft1`, and XYZ for `mft2`.
 /// There is no fallback to a matrix or another rendering intent.
 #[derive(Debug)]
-pub struct IccLut(Input);
+pub struct IccLut(Input, [f64; 3]);
 
 #[derive(Debug)]
 enum Input {
@@ -47,29 +49,37 @@ impl IccLut {
         if &data[12..16] != b"mntr" {
             return Err(Unsupported("ICC display profile"));
         }
+        super::device::check_transform(&profile, false)?;
         let tag = *profile
             .tags()
             .get(intent.input())
             .ok_or(Unsupported("missing ICC A2B intent"))?;
-        if &tag[..4] == b"mAB " {
-            return Ok(Self(Input::V4(Box::new(Pipeline::parse(
-                data, tag, b"mAB ", intent,
-            )?))));
-        }
-        Ok(Self(Input::Classic(Classic::parse(data, tag, intent)?)))
+        let scale = media_scale(data, &profile, intent)?;
+        let input = if &tag[..4] == b"mAB " {
+            Input::V4(Box::new(Pipeline::parse(data, tag, b"mAB ", intent)?))
+        } else {
+            Input::Classic(Classic::parse(data, tag, intent, false)?)
+        };
+        Ok(Self(input, scale))
     }
 
     fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
-        match &self.0 {
+        let xyz = match &self.0 {
             Input::Classic(lut) if lut.perceptual_black => decode_reference_black(lut.xyz(rgb)),
             Input::Classic(lut) => lut.xyz(rgb),
             Input::V4(lut) => lut.to_xyz(rgb),
-        }
+        };
+        std::array::from_fn(|i| xyz[i] * self.1[i])
     }
 }
 
 impl Classic {
-    fn parse(data: &[u8], tag: &[u8], intent: IccIntent) -> Result<Self, DecodeError> {
+    fn parse(
+        data: &[u8],
+        tag: &[u8],
+        intent: IccIntent,
+        output: bool,
+    ) -> Result<Self, DecodeError> {
         use DecodeError::{Invalid, Limit, Unsupported};
         let (bytes, start, input_len, output_len) = match &tag[..4] {
             b"mft1" if tag.len() >= 48 => (1, 48, 256, 256),
@@ -84,7 +94,7 @@ impl Classic {
         };
         let lab = match &data[20..24] {
             b"XYZ " => false,
-            b"Lab " if bytes == 1 => true,
+            b"Lab " if bytes == 1 && !output => true,
             _ => return Err(Unsupported("ICC LUT PCS")),
         };
         let side = usize::from(tag[10]);
@@ -101,7 +111,7 @@ impl Classic {
         // device RGB it must be the identity, exactly representable in 16.16.
         for i in 0..9 {
             let expected = if i % 4 == 0 { 1. } else { 0. };
-            if fixed(&tag[12 + 4 * i..]) != expected {
+            if !output && fixed(&tag[12 + 4 * i..]) != expected {
                 return Err(Unsupported("ICC LUT input matrix"));
             }
         }
@@ -123,7 +133,7 @@ impl Classic {
             input_len,
             output_len,
             output_start,
-            perceptual_black: data[8] == 4 && intent != IccIntent::RelativeColorimetric,
+            perceptual_black: data[8] == 4 && intent.reference_black(),
         })
     }
 
@@ -144,25 +154,34 @@ impl Classic {
         y + (self.sample(start + i + 1) - y) * (pos - i as f64)
     }
 
-    fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
+    fn apply(&self, rgb: [f64; 3], quantize: bool) -> [f64; 3] {
         let max = if self.bytes == 1 { 255. } else { 65535. };
+        // For B2A, the signed matrix, shapers and CLUT have distinct
+        // boundaries. A steep shaper near black amplifies even one LSB.
+        let unit = |v: f64| {
+            if quantize {
+                (v.clamp(0., 1.) * 65535.).round() / 65535.
+            } else {
+                v
+            }
+        };
         let shaped = std::array::from_fn(|c| {
-            self.shaper(
-                c * self.input_len,
-                self.input_len,
-                f64::from(rgb[c]) / 65535.,
-            ) / max
+            unit(self.shaper(c * self.input_len, self.input_len, unit(rgb[c])) / max)
         });
         let mixed = interpolate([self.side; 3], shaped, false, |i| {
             self.sample(3 * self.input_len + i)
         });
-        let pcs: [f64; 3] = std::array::from_fn(|j| {
+        std::array::from_fn(|j| {
             self.shaper(
                 self.output_start + j * self.output_len,
                 self.output_len,
-                mixed[j] / max,
+                unit(mixed[j] / max),
             )
-        });
+        })
+    }
+
+    fn xyz(&self, rgb: [u16; 3]) -> [f64; 3] {
+        let pcs = self.apply(rgb.map(|v| f64::from(v) / 65535.), false);
         if !self.lab {
             let scale = if self.bytes == 1 { 257. } else { 1. };
             return pcs.map(|v| v * scale / 32768.);
@@ -182,6 +201,37 @@ impl Classic {
             inverse(y),
             0.8249 * inverse(y - (b - 128.) / 200.),
         ]
+    }
+}
+
+/// In a classic B2A transform, the input is encoded PCS XYZ. Its matrix
+/// precedes the input shapers and may have negative cross-channel terms.
+#[derive(Debug)]
+pub(super) struct ClassicOutput {
+    table: Classic,
+    matrix: Mat3,
+}
+
+impl ClassicOutput {
+    pub(super) fn parse(data: &[u8], tag: &[u8], intent: IccIntent) -> Result<Self, DecodeError> {
+        let table = Classic::parse(data, tag, intent, true)?;
+        let matrix =
+            std::array::from_fn(|i| std::array::from_fn(|j| fixed(&tag[12 + 4 * (3 * i + j)..])));
+        if super::device::inverse(matrix).is_none() {
+            return Err(DecodeError::Invalid("ICC B2A matrix"));
+        }
+        Ok(Self { table, matrix })
+    }
+
+    pub(super) fn encode(&self, xyz: [f64; 3]) -> [f64; 3] {
+        let xyz = if self.table.perceptual_black {
+            super::pipeline::encode_reference_black(xyz)
+        } else {
+            xyz
+        };
+        let pcs = transform(self.matrix, xyz.map(|x| x * (32768. / 65535.)));
+        let max = if self.table.bytes == 1 { 255. } else { 65535. };
+        self.table.apply(pcs, true).map(|v| v / max)
     }
 }
 
