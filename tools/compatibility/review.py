@@ -1105,3 +1105,117 @@ def p21(features):
             report = record["对应报告或仓库路径"]
             paths.extend(["docs/p21.zh-CN.md", f"docs/{report}" if report.startswith("p21/") else report])
         features[i] = replace(row, gap=gap, phase=phase, evidence=" ".join(dict.fromkeys(paths)))
+
+def p219_audit():
+    with (BASE / "p219/review.csv").open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def p219_calls():
+    """Index observed callers, keeping the ABI data object separate from functions."""
+    with (BASE / "p219/direct.csv").open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def p219(tables):
+    # The audit batch and the original implementation milestone have different
+    # meanings. Keep the latter for pure replays and link to the newer record.
+    audit = p219_audit()
+    details = {(r["模块"], r["条目"]): r for r in audit}
+    features = tables["features"]
+    keys = {(r.group, r.name) for r in features if r.implementation == "部分实现"}
+    if keys != set(details) or len(details) != len(audit):
+        raise ValueError("P21.9 needs exactly one review for each partial feature")
+    with (BASE / "p219/regression.csv").open(newline="") as f:
+        reports = {(r["panel"], r["file"]) for r in csv.DictReader(f)}
+
+    additional = {
+        "4:2:2 采样": "conversions",
+        "4:4:4 采样": "conversions",
+        "色度转换选项": "conversions",
+        "轨道和时基": "players gst runs retained",
+        "逐帧解码": "players gst delayed retained",
+        "序列编码": "delayed players retained",
+        "原始样本": "retained",
+        "平面输出": "retained",
+        "AV1 配置": "retained",
+        "实验性金字塔": "retained",
+        "实验性平铺图": "retained",
+        "压缩": "retained",
+        "轨道引用": "runs players retained",
+        "流式输入": "runs players",
+        "元数据轨道": "runs",
+        "AVC": "archive x264-x86_64 x264-aarch64",
+        "VVC": "archive vvc-x86_64 vvc-aarch64 vvc-planes-x86_64 vvc-planes-aarch64",
+        "ICC 配置": "icc_read devices chart",
+        "HDR 转 SDR": "devices chart",
+        "WebCodecs": "webcodecs web-public web-playback",
+        "JavaScript 绑定": "display",
+        "公开 C ABI": "legacy sdks sdk-linux public",
+        "动态插件": "plugin_cycles sdks",
+        "初始化与版本": "plugin_cycles",
+        "随附工具与集成": "offline default-sdk sdks sdk-linux",
+    }
+    updates = {
+        "轨道和时基": "导出可指定独立空白帧。倒放区仅接受可独立解码的帧，保留正向区的参考关系。",
+        "逐帧解码": "跨描述切换后可显式重试当前帧，保留原有播放轮次。",
+        "非压缩图像": "支持单独编码和按块读取压缩 unci 透明层。",
+        "多分量图像": "可查询 Grid 分量布局，并按 ID 读取同一 URI 的不同数值类型。",
+        "替代后端": "允许按帧失败位置更新 HEVC、AV1 备选后端并显式重试。",
+        "ICC 配置": "IccSource 支持实测 RGB 矩阵和查找表，增加绝对比色。仍拒绝不支持的多处理元素。",
+        "HDR 转 SDR": "RGB 显示配置补充设备白点和黑位处理。测量色块仅用于拟合复核。",
+        "WebCodecs": "原生失败后保留回退所需输入，并可取消等待中的显示回调。",
+        "错误与警告": "对齐 v1 读取器的头部读、定位失败，按需读取数据包时仍返回独立错误。",
+    }
+    codecs = {
+        ("AVC", "ffmpeg"): "支持完整帧的隔行织帧输出，不做去隔行。",
+        ("AVC", "openh264"): "不支持的隔行输入显式拒绝。",
+        ("JPEG", "libjpeg(-turbo)"): "补充四分量 CMYK 和 YCCK 的 RGB 输出。",
+        ("JPEG", "ffmpeg"): "接受已转换且全不透明的 CMYK 输出，YCCK 明确拒绝。",
+        ("JPEG2000", "OpenJPEG"): "静图支持无符号 RGB 调色板和分量重排。",
+        ("JPEG2000", "ffmpeg"): "静图支持无符号 RGB 调色板和分量重排。",
+    }
+    for i, row in enumerate(features):
+        if row.implementation != "部分实现":
+            continue
+        record = details[row.group, row.name]
+        if record["上游位置"] != row.origin or not all(record.values()):
+            raise ValueError(f"P21.9 incomplete or stale review for {row.name}")
+        proof = record["对应报告或仓库路径"]
+        paths = row.evidence.split() + ["docs/p219/review.csv"]
+        if proof.startswith(("docs/", "crates/", "bindings/", "benchmarks/")):
+            paths.append(proof)
+        else:
+            if not all((f"reports-{arch}", proof) in reports for arch in ("aarch64", "x86_64")):
+                raise ValueError(f"P21.9 missing dual-architecture evidence for {row.name}")
+            paths.append("docs/p219/regression.csv")
+        paths.extend("docs/p219/" + name + ".csv" for name in additional.get(row.name, "").split())
+        gap = row.gap.replace("未覆盖绝对比色和任意目标。", "")
+        gap = gap.replace("未覆盖显示器校准与动态亮度管理", "尚缺实机显示测量与动态亮度管理")
+        gap = gap.replace("尚缺隔行解码及派生图", "仍缺派生图").replace("两组隔行输出仍拒绝", "编码仍拒绝两组隔行配置")
+        gap = gap.replace("CMYK、高位深和派生图未覆盖", "高位深和派生图未覆盖")
+        gap = gap.replace("，未实现索引色渲染", "")
+        phase = row.phase
+        if row.name in updates or row.name in ("AVC", "JPEG", "JPEG 2000"):
+            phase = "P21"
+            gap += f' {record["批次"]} {updates.get(row.name, "")}{record["本次核验范围"]}。'
+        features[i] = replace(row, gap=gap, phase=phase, evidence=" ".join(dict.fromkeys(paths)))
+
+    for i, row in enumerate(tables["codecs"]):
+        paths = row.evidence.split()
+        gap = row.gap
+        if row.group in ("AVC", "JPEG", "JPEG2000", "HTJ2K", "VVC", "uncompressed"):
+            paths.append("docs/p219/archive.csv")
+        if row.group == "VVC":
+            paths.extend(["docs/p219/vvc-planes-x86_64.csv", "docs/p219/vvc-planes-aarch64.csv"])
+        elif row.group == "AVC" and row.name == "x264":
+            paths.extend(["docs/p219/x264-x86_64.csv", "docs/p219/x264-aarch64.csv"])
+        elif row.name == "WebCodecs":
+            paths.extend(["docs/p219/display.csv", "docs/p219/web-playback.csv"])
+        elif "解码" in row.detail and row.group in ("AVC", "JPEG", "JPEG2000", "HTJ2K", "uncompressed"):
+            paths.append("docs/p219/codecs.csv")
+            if note := codecs.get((row.group, row.name)):
+                gap = gap.replace("未覆盖 CMYK 和高位深", "未覆盖高位深")
+                gap = gap.replace("未覆盖索引色渲染和有符号像素交付", "未覆盖有符号像素交付")
+                gap = gap.rstrip("。") + "。P21.6 " + note
+        tables["codecs"][i] = replace(row, gap=gap, evidence=" ".join(dict.fromkeys(paths)))

@@ -1,0 +1,5 @@
+arch,codec,moofs,packets,dts_intervals,explicit_duration,missing_duration,differing_duration
+aarch64,av1,2,34,30,16,18,0
+aarch64,hevc,2,34,30,22,0,12
+x86_64,av1,2,34,30,16,18,0
+x86_64,hevc,2,34,30,22,0,12

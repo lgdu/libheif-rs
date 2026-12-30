@@ -1,0 +1,4 @@
+browser,version,native,still,retry,frames,grows,cancellations,rgba_sha256
+chromium,156.0.8078.79,unsupported,wasm,unsupported,24,48,1,62286128436f3683386d98bfc44a2e54cfcacd1222e244e4db07262aeb1b4f1b
+firefox,153.0,unsupported,wasm,unsupported,24,48,1,62286128436f3683386d98bfc44a2e54cfcacd1222e244e4db07262aeb1b4f1b
+firefox-h265,153.0,decoded,webcodecs,-,24,48,1,62286128436f3683386d98bfc44a2e54cfcacd1222e244e4db07262aeb1b4f1b

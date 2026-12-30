@@ -90,6 +90,7 @@ def apply_status(tables, path, *, direct=True, latest=True):
             review.experimental_images(tables)
             review.p20(tables)
             review.p21(tables["features"])
+            review.p219(tables)
     return previous
 
 
@@ -143,7 +144,7 @@ def outputs(tables):
 
 def render_html(tables, target):
     values = {"names": TABLES, "columns": COLUMNS, "upstream": UPSTREAM, "version": VERSION,
-              "audit": review.p21_audit(),
+              "audit": review.p219_audit(), "calls": review.p219_calls(),
               "rows": {key: [astuple(r) for r in rows] for key, rows in tables.items()}}
     payload = json.dumps(values, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     target.parent.mkdir(parents=True, exist_ok=True)

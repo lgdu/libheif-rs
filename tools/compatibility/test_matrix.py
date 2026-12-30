@@ -289,8 +289,9 @@ class MatrixTests(unittest.TestCase):
                 return list(csv.DictReader(f))
 
         feature, = [r for r in self.latest["features"] if r.name == "WebCodecs"]
-        self.assertEqual(feature.phase, "P20")
+        self.assertEqual(feature.phase, "P21")
         self.assertIn("docs/p20/web-passes.csv", feature.evidence.split())
+        self.assertIn("docs/p219/display.csv", feature.evidence.split())
         cases = read("web-monochrome.csv")
         self.assertEqual(len(cases), 81)
         self.assertEqual(len({(r["runtime"], r["source"], r["path"], r["preference"]) for r in cases}), 81)
@@ -4414,6 +4415,16 @@ class MatrixTests(unittest.TestCase):
             embedded = json.loads(script)
             self.assertEqual(list(self.tables), list(embedded["rows"]))
             self.assertEqual(len(embedded["audit"]), 96)
+            self.assertEqual(Counter(r["批次"] for r in embedded["audit"]),
+                             {"P21.5": 7, "P21.6": 8, "P21.7": 10, "P21.8": 16, "P21.9": 55})
+            with (ROOT / "docs/p219/direct.csv").open(newline="") as stream:
+                self.assertEqual(embedded["calls"], list(csv.DictReader(stream)))
+            with (ROOT / "docs/c-abi-rust.csv").open(newline="") as stream:
+                functions = {r["name"] for r in csv.DictReader(stream) if r["elf_type"] == "FUNC"}
+            self.assertTrue(functions <= {r[2] for r in embedded["rows"]["api"]})
+            self.assertEqual(len(functions), 465)
+            self.assertEqual(Counter((r["arch"], r["symbol"]) for r in embedded["calls"]),
+                             Counter(product(("aarch64", "x86_64"), functions)))
             self.assertEqual({(r["模块"], r["条目"]) for r in embedded["audit"]},
                              {(r.group, r.name) for r in self.latest["features"]
                               if r.implementation == "部分实现"})

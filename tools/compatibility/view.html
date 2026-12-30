@@ -5,7 +5,7 @@
 <title>libheif-rs · 功能兼容性矩阵</title>
 <style>
 :root{font:15px/1.55 system-ui,"Noto Sans SC",sans-serif;color:#192e35;background:#f3f6f5;--green:#00675b;--line:#d8e2e1}
-*{box-sizing:border-box}body{margin:0}header{background:#102f36;color:white;padding:22px 4vw}
+*{box-sizing:border-box}label[hidden]{display:none}body{margin:0}header{background:#102f36;color:white;padding:22px 4vw}
 main{padding:20px 4vw 32px}h1{font-size:clamp(22px,3vw,31px);margin:0 0 6px;letter-spacing:-.02em}
 header p{margin:0;color:#c4dddb}header a{color:#aff3d7}a{color:#00685e;text-underline-offset:3px}
 button,input,select{font:inherit;color:inherit;background:white;padding:8px 12px;border:1px solid #b7cdca;border-radius:6px;max-width:100%}
@@ -30,21 +30,43 @@ summary{cursor:pointer;color:var(--green);font-size:13px;margin-top:6px}
 td a{display:block;font-size:13px;margin:3px 0}.tag{font-size:13px;border-radius:4px;padding:3px 7px;display:inline-block;background:#edf1f3;color:#4a5b66}
 .ok{background:#d9f4e8;color:#14644a}.part{background:#fff0cd;color:#805710}.diff{background:#ffe0d6;color:#8c3413}
 #empty{padding:24px;text-align:center}footer{color:#4c6369;font-size:13px;padding-top:14px}
-@media(max-width:600px){main{padding:14px 12px}.controls label{flex:auto}#cards button{flex-basis:40%}header{padding:16px}.box{max-height:72vh}}
+header a{white-space:nowrap}
+@media(max-width:760px){
+  header{padding:15px 4vw}header p{font-size:13px}#version{display:block}
+  main{padding:12px 3vw}#cards{gap:6px;margin-bottom:12px}
+  #cards button{padding:6px 10px;flex-basis:28%}
+  #cards strong{font-size:20px}#cards small{font-size:12px}
+  .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 9px}
+  .controls label:nth-child(-n+2){grid-column:1/-1}
+  label>*{margin-top:2px}.bar{padding:11px 0}
+  .box{max-height:75vh}
+  table,tbody{display:block;min-width:0}
+  colgroup{display:none}
+  thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+  tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:13px;border-bottom:1px solid var(--line)}
+  td{border:0;padding:0;min-width:0}
+  td:nth-child(1),td:nth-child(2),td:nth-child(5){grid-column:1/-1}
+  td:nth-child(5){grid-row:4}
+  td:nth-child(6){grid-row:3;grid-column:3;text-align:right;color:#526869;font-size:13px}
+  td b{font-size:16px}td small{margin-top:1px}td a{overflow-wrap:anywhere}
+  .review{margin-bottom:0}.review small{margin-top:5px}summary{padding:5px 0}
+}
 </style>
 <header>
 <h1>libheif-rs　功能兼容性矩阵</h1>
-<p><span id="version"></span>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a></p>
+<p><span id="version"></span> <a href="https://github.com/lgdu/libheif-rs/blob/main/docs/roadmap.zh-CN.md">开发计划</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/compatibility.zh-CN.md">统计口径</a>　·　<a href="https://github.com/lgdu/libheif-rs/blob/main/docs/p219.zh-CN.md">P21 验收</a></p>
 </header>
 <main>
 <div id="cards"></div>
 <form class="controls" id="filters">
 <label>清单<select id="table"></select></label>
+<label id="abiGroup" hidden>C 接口范围<select id="abi"></select></label>
 <label class="search">关键词<input id="query" type="search" placeholder="条目、声明、文件、证据…"></label>
 <label>实现状态<select id="impl"></select></label>
 <label>验证状态<select id="check"></select></label>
-<label>阶段<select id="phase"></select></label>
-<label>P21 复核方式<select id="audit"></select></label>
+<label>实现阶段<select id="phase"></select></label>
+<label>复核批次<select id="batch"></select></label>
+<label>复核方式<select id="audit"></select></label>
 <button type="button" id="clearFilters">重置</button>
 </form>
 <div class="bar"><span id="total" aria-live="polite"></span>
@@ -62,6 +84,18 @@ const data = /* INVENTORY */;
 const $ = id => document.getElementById(id);
 const all = Object.entries(data.rows).flatMap(([key, rows]) => rows.map(row => [key, row]));
 const audit = new Map(data.audit.map(a => [a.模块 + "/" + a.条目, a]));
+const calls = new Map(), ordinary = new Set();
+for (const r of data.calls) {
+  if (!calls.has(r.symbol)) calls.set(r.symbol, []);
+  const rust = new Set(r.rust.split(/\s+/));
+  const shared = clients => clients.split(/\s+/).filter(x => x && rust.has(x)).join("、");
+  const base = shared(r.upstream), extra = shared(r.upstream_optional);
+  if (base) {
+    ordinary.add(r.symbol);
+    calls.get(r.symbol).push([r.arch+" 原版常规构建", base]);
+  }
+  if (extra) calls.get(r.symbol).push([r.arch+" 原版可选构建", extra]);
+}
 function record(key, row) {
   return key === "features" ? audit.get(row[1] + "/" + row[2]) : undefined;
 }
@@ -72,6 +106,16 @@ function options(id, entries) {
   for (const [value, label] of entries) $(id).add(new Option(label, value));
 }
 options("table", [["", "全部清单"], ...Object.entries(data.names)]);
+const abiGroups = {
+  stable: ["稳定 ABI", r => r[0] === "C 函数" || r[0] === "C 数据"],
+  regular: ["常规构建对照函数", r => ordinary.has(r[2])],
+  optional: ["需可选构建对照的函数", r => calls.has(r[2]) && !ordinary.has(r[2])],
+  object: ["稳定数据对象", r => r[0] === "C 数据"],
+  experimental: ["实验头文件", r => r[1] === "experimental"],
+  plugin: ["插件未导出声明", r => r[1] === "plugin" && r[0] === "扩展声明"]
+};
+options("abi", [["", "全部声明"], ...Object.entries(abiGroups).map(([key, [label, keep]]) =>
+  [key, label+" · "+data.rows.api.filter(keep).length])]);
 for (const [id, index] of [["impl",4], ["check",5]]) {
   const values = new Set(all.map(([, r]) => r[index]));
   // The card for reproduced differences must also select an empty result.
@@ -80,6 +124,8 @@ for (const [id, index] of [["impl",4], ["check",5]]) {
 }
 const phases = [...new Set(all.flatMap(([,r]) => r[8].split(" → ")))].sort((a,b) => +a.slice(1)-b.slice(1));
 options("phase", [["", "全部"], ...phases.map(x => [x,x])]);
+const batches = [...new Set(data.audit.map(a => a.批次))].sort();
+options("batch", [["", "全部"], ...batches.map(x => [x, x+" · "+data.audit.filter(a => a.批次 === x).length])]);
 const modes = [...new Set(data.audit.map(a => a.复核方式))];
 options("audit", [["", "全部"], ...modes.map(x => [x, x+" · "+data.audit.filter(a => a.复核方式 === x).length])]);
 function node(parent, tag, text, cls) {
@@ -111,13 +157,18 @@ function tag(parent, value) {
 function render() {
   const table=$("table").value, impl=$("impl").value, check=$("check").value, phase=$("phase").value;
   const terms=$("query").value.toLowerCase().trim().split(/\s+/);
-  const mode = $("audit").value;
+  const mode = $("audit").value, batch = $("batch").value;
+  $("abiGroup").hidden = table !== "api";
+  if (table !== "api") $("abi").value = "";
+  const scope = abiGroups[$("abi").value];
   const hits = all.filter(([key,r]) => {
     if ((table && key!==table) || (impl && impl!==r[4]) || (check && check!==r[5]) ||
         (phase && !r[8].split(" → ").includes(phase))) return false;
+    if (scope && !scope[1](r)) return false;
     const a = record(key,r);
-    if (mode && a?.复核方式 !== mode) return false;
-    const text = [data.names[key], ...r, ...Object.values(a || {})].join(" ").toLowerCase();
+    if ((mode && a?.复核方式 !== mode) || (batch && a?.批次 !== batch)) return false;
+    const callers = key === "api" ? calls.get(r[2]) : undefined;
+    const text = [data.names[key], ...r, ...Object.values(a || {}), ...(callers || []).flat()].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   });
   const pages = Math.max(1, Math.ceil(hits.length/perPage));
@@ -135,7 +186,7 @@ function render() {
     const a=record(key,r);
     if (a) {
       const box=node(note,"div","","review");
-      node(box,"strong","P21 · "+a.复核方式);
+      node(box,"strong",a.批次+" · "+a.复核方式);
       node(box,"div",a.本次核验范围);
       node(box,"small","下一项测试　"+a.下一项测试);
     } else node(note,"div",r[6]);
@@ -143,6 +194,15 @@ function render() {
       const details=node(note,"details","");
       node(details,"summary",a ? "当前实现与证据" : "查看证据");
       if (a) node(details,"div",r[6]);
+      if (key === "api" && calls.has(r[2])) {
+        node(details,"strong","两端均实际调用的客户端");
+        for (const [arch, clients] of calls.get(r[2])) node(details,"div",arch+" · "+clients);
+        link(details,"P21.9 调用清单","https://github.com/lgdu/libheif-rs/blob/main/docs/p219/direct.csv");
+      }
+      if (key === "api" && r[2] === "heif_error_success") {
+        node(details,"div","公开数据对象。C 客户端读取错误码、子码和消息指针。");
+        link(details,"C 客户端","https://github.com/lgdu/libheif-rs/blob/main/benchmarks/c-api/client.c");
+      }
       if (r[7]) for (const path of r[7].split(" ")) link(details,path,"https://github.com/lgdu/libheif-rs/blob/main/"+path);
     }
     node(tr,"td",r[8]);
@@ -151,8 +211,11 @@ function render() {
 }
 function refresh() {page=0; render();}
 $("filters").oninput=e=>{
-  if (e.target.id === "audit" && e.target.value) $("table").value="features";
-  if (e.target.id === "table" && e.target.value !== "features") $("audit").value="";
+  if (["audit","batch"].includes(e.target.id) && e.target.value) $("table").value="features";
+  if (e.target.id === "table" && e.target.value !== "features") {
+    $("audit").value="";
+    $("batch").value="";
+  }
   refresh();
 };
 $("filters").onsubmit=e=>e.preventDefault();

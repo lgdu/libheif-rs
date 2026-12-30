@@ -1,0 +1,13 @@
+purpose,run_id,workflow,attempt,revision,trigger,conclusion,started_utc,completed_utc
+arm-codecs,52743894362,.github/workflows/p13-conditional.yml,1,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T11:50:00Z,2026-12-30T11:55:52Z
+linux-sdk,52743899275,.github/workflows/release-sdk.yml,1,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T11:50:02Z,2026-12-30T11:55:30Z
+desktop-sdk,52743912343,.github/workflows/p15-native.yml,2,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T12:06:24Z,2026-12-30T12:10:40Z
+android-pinned,52743916911,.github/workflows/mobile-android.yml,1,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T11:50:08Z,2026-12-30T11:56:14Z
+ios-pinned,52743921456,.github/workflows/mobile-ios.yml,2,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T12:06:25Z,2026-12-30T12:28:38Z
+offline-sdk,52743925940,.github/workflows/p19-sdk.yml,1,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T11:50:11Z,2026-12-30T12:04:36Z
+portable,52743930444,.github/workflows/p14-portable.yml,1,57de90f10571d4b79576b6e9d0c689141184876a,workflow_dispatch,success,2026-12-30T11:50:13Z,2026-12-30T12:01:57Z
+android-branch,52744345854,.github/workflows/mobile-android.yml,1,7a8915b68c32d51be10ac1678982810270cb7ed1,workflow_dispatch,success,2026-12-30T11:52:54Z,2026-12-30T12:00:11Z
+ios-branch,52747007010,.github/workflows/mobile-ios.yml,1,fe622f1af1cf35e9baf5b7324d5e7734caf7eee8,workflow_dispatch,success,2026-12-30T12:09:46Z,2026-12-30T12:29:31Z
+conversions,52748294916,.github/workflows/p19-color.yml,1,f4af9b38560e26058e05341b4da243c356ee2c82,workflow_dispatch,success,2026-12-30T12:17:47Z,2026-12-30T12:21:01Z
+core-ci,52750950755,.github/workflows/ci.yml,1,49c6864c3d6c46ca9adbfd1339f5f9e7b3ece7e3,push,success,2026-12-30T12:34:14Z,2026-12-30T12:44:34Z
+paired-regression,52750961940,.github/workflows/p13-linux.yml,1,49c6864c3d6c46ca9adbfd1339f5f9e7b3ece7e3,workflow_dispatch,success,2026-12-30T12:34:18Z,2026-12-30T12:57:41Z

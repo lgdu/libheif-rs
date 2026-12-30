@@ -1,0 +1,97 @@
+模块,条目,批次,复核方式,本次核验范围,对应报告或仓库路径,下一项测试,上游位置
+容器,格式探测,P21.9,双平台回归,未知主品牌，交换 avif 和 heic 顺序，逐字节检查 0–24 字节的类型、MIME、列表和支持状态,p21/prefixes.csv,扩展尺寸 ftyp 同时出现多个未知品牌,libheif/api/libheif/heif_brands.h#L333
+容器,主图索引,P21.9,双平台回归,公开样本在 read、id、handle 和 decode 各阶段的返回值及主图 ID,c-read.csv,在带 pitm 的动画中保留可读封面，另设引用缺项的隐藏 iden，分别调用目录枚举、封面解码和按 ID 解码,libheif/api/libheif/heif_context.h#L281
+容器,主图数据区间,P21.9,双平台回归,两种编码分别以 mdat 和 idat 存放带间隙的 1、32、33 段，合法输入的 RGB 摘要与连续输入一致，33 段同报 6/1000,p21/extents.csv,重复区间的累计字节限制和非零基址加相对偏移,libheif/api/libheif/heif_items.h#L160
+容器,属性关联,P21.9,双平台回归,同一头文件的属性关联、查询和释放。保留未知属性的局部重写需另验,p135-observations.csv,在 pixi 前后分别放未知属性，交换必要位，添加 pasp 后重读 ipma 并比较顺序、索引与拒绝阶段,libheif/api/libheif/heif_properties.h#L53
+容器,图像尺寸与位深,P21.9,双平台回归,逐图核对句柄、ispe、亮度和色度位深及实际可见像素尺寸,c-read.csv,以 10 位主图和 12 位 Alpha 叠加 clap 与 90° 旋转，核对 ispe、句柄宽高、首选色彩空间及实解位深,libheif/api/libheif/heif_image_handle.h#L126
+容器,通用 item,P21.9,双平台回归,添加通用项后按 ID 读回元数据。尚未验证替换主图时保留所有隐藏项,c-author.csv,在主图前插入带语言及 UTF-8 名称的隐藏 MIME 项，替换主图后逐 ID 比对描述和负载,libheif/api/libheif/heif_items.h#L262
+容器,图像引用,P21.9,双平台回归,共享子图、复用和派生关系的双向读回。共享节点的局部替换按歧义拒绝,c-derived.csv,构造两张主图共用单色辅助图的 auxl，记录两端枚举顺序，尝试只解绑一个父图并复核另一条引用,libheif/api/libheif/heif_items.h#L212
+容器,多图与主图选择,P21.9,双平台回归,从 C++ 包装调用 C 接口，在同一集合放置 HEVC 和 AV1，轮换主图。比较 ftyp 全字节、顶层图像枚举顺序与主图索引和两个图像的有效行,p21/collections.csv,异编码集合再关联共享缩略图与深度项并重排主图,libheif/api/libheif/heif_context.h#L268
+容器,实体组,P21.9,双平台回归,对两端写出的文件插入一个实体组，比较组 ID、类型和成员,c-extensions.csv,在两组各三层的 pymd 文件中加入引用两个组成员的 altr，按类型及单个成员分别查询并核对组 ID,libheif/api/libheif/heif_entity_groups.h#L207
+容器,统一 ID,P21.9,双平台回归,早、晚设置 unif 和兼容品牌顺序，尚未包含跨轨与分辨率组同写,c-display.csv,写一张封面、一条视频轨和一个分辨率组，启用 unif 后解析 pitm、tkhd 与组 ID，检查唯一性和引用可达性,libheif/api/libheif/heif_encoding.h#L400
+容器,紧凑 mini 格式,P21.9,双平台回归,开启 mini 写入后双向解码，未组合所有非隐式属性,c-extensions.csv,为同一 SDR 图逐次添加独立 Alpha、ICC 和 Exif，要求紧凑写出后检查实际盒类型和逐项元数据,libheif/api/libheif/heif_context.h#L312
+容器,品牌编辑,P21.9,双平台回归,重复添加、调整顺序及切换主品牌，核对 mdat 和文件摘要,c-display.csv,给有静态封面和两段媒体数据的文件追加重复及未知品牌，重读 iloc、stco 或 co64 指向的首尾样本,libheif/api/libheif/heif_encoding.h#L381
+静态图,AV1 配置,P21.9,补充实测,重新提取官方分层 AV1 输入的候选前缀和操作点，29 条记录与独立 dav1d 结果及历史存档逐项复核,docs/p16/layers-av1.csv,固定一个两时间层 AV1 项，将序列头分别放入 av1C 和帧数据，按 a1op 选层并与 dav1d 全码流输出比对,libheif/image-items/avif.cc#L52
+静态图,HEVC 配置,P21.9,双平台回归,单层 HEVC 与公开高位深 HEIC 的通道和像素，未扩展独立色彩平面支持,c-read.csv,准备 separate_colour_plane_flag 分别为 0 和 1 的有效 SPS，核对配置解析结果、后端能力和输出平面次序,libheif/image-items/hevc.cc#L54
+静态图,编码质量,P21.9,双平台回归,公开图同参数互读与画质。历史上两个底层解码器的低质量差别单列,c-encode-public.csv,取发生差异的相邻质量档，固定相同 HEVC 负载，按分量比较两个独立解码器的首个差异位置和最大误差,libheif/api/libheif/heif_encoding.h#L134
+静态图,无损编码,P21.9,双平台回归,不同方向读回可见平面，无损参数与透明面的独立开关仍需组合,c-encode.csv,用同一 10 位颜色和单色 Alpha，分别只开颜色、只开 Alpha 和两者无损，核对编码器能力及启用平面的精确值,libheif/api/libheif/heif_encoding.h#L137
+静态图,后端线程,P21.9,双平台回归,透明重复图块在 0、1、4 个工作线程下取消和重试，回调与输出一致,p21/runtime.csv,按 ID 单独解码深度和缩略图，观察后端实际线程预算,libheif/api/libheif/heif_decoding.h#L129
+像素,图像和平面,P21.9,双平台回归,混合分量、步长及位深查询。平面指针跨新增通道的生命周期单列,p135-observations.csv,给 YUV 图追加 12 位自定义分量，跨新增通道和释放上下文读取旧平面，核对有效位数、步长及数据,libheif/api/libheif/heif_image.h#L414
+像素,平面输出,P21.9,补充实测,用同一个 C 程序复测合成 Alpha 的原生、显式和大小端交错输出，分别保留布局、精度与可见行比较,docs/c-planes-alpha.csv,用 8 位底图配 12 位 Alpha，分别请求原生、4:4:4 和平面 RGB，比较每个平面的采样数与精度,libheif/api/libheif/heif_image.h#L56
+像素,单色,P21.9,双平台回归,8/10 位单色 HEIC 与奇宽、奇高单色 AVIF 的位深和 RGB 摘要，有限范围编码另验,c-read.csv,以 10 位黑白阶梯分别写有限和全范围，读取 NCLX，检查单色直出和 RGB 转换的黑白端点,libheif/api/libheif/heif_image.h#L101
+像素,4:2:2 采样,P21.9,双平台回归,在 8、10、12 位状态中重放七种尺寸的渐变和边缘图案，含 4:2:2 奇数末列和单列输入,docs/p20/edges.csv,对照高位深奇数宽的 RGB 直转和分步下采样尾列,libheif/api/libheif/heif_image.h#L58
+像素,4:4:4 采样,P21.9,双平台回归,打开 SharpYUV 后复测渐变、边缘、奇数尺寸和退化单行，比较同一转换路径下的共同输出,docs/p20/edges-sharp.csv,使用 10 位 RGB 色块，固定 BT.709 和全范围，回读三个 YUV 平面并按矩阵公式核对舍入误差,libheif/api/libheif/heif_image.h#L59
+像素,色度转换选项,P21.9,双平台回归,双架构分别切换 SharpYUV 与浮点收缩，独立记录 ARM64 默认舍入及不同编译策略的结果,docs/p20/edges-native-aarch64.csv,保留 ARM64 两种编译设置，独立核对矩阵舍入再扩位的顺序,libheif/api/libheif/heif_color.h#L51
+像素,色度位置,P21.9,双平台回归,重跑 C 平面写入程序，检查色度位置初值、合法设置、无效值报错和原值保留,benchmarks/c-api/writable.c,以交替色度脉冲写两种 4:2:0 位置，比较 AV1 序列头、HEVC VUI、重读位置和上采样首行,libheif/api/libheif/heif_properties.h#L436
+像素,缩放,P21.9,双平台回归,检查显式缩略图缩放和关联，未覆盖所有透明标志及颜色描述,c-author.csv,把带 ICC、NCLX 和预乘 Alpha 的 127×95 图缩至 33×17，逐项核对最近邻像素、配置文件和标记,libheif/api/libheif/heif_image.h#L295
+像素,区域和填充,P21.9,双平台回归,区域提取与填充的固定组合。附加通道和奇数起点仍需组合,c-areas.csv,给 4:2:0 图增加自定义 16 位分量，从奇数坐标提取超出右下角的区域，核对末列、末行和步长,libheif/api/libheif/heif_image.h#L226
+辅助图,Alpha 通道,P21.8,双平台新增对照,独立 10 位 Alpha、三通道增益及不同网格裁剪，分别核对单线程和四线程的 RGBA16 输出,docs/p219/apertures.csv,用 10 位渐变 Alpha 配 8 位底图，按默认和兼容两种策略对照大小端 RGBA12,libheif/api/libheif/heif_image_handle.h#L87
+辅助图,预乘 Alpha,P21.9,双平台回归,Grid 与 tili 重写后保留预乘关系，未将冲突标志自动归一,p21/tiles.csv,给单张派生图混用两种标记及一张未预乘图块，核对拒绝或逐层处理结果,libheif/api/libheif/heif_image.h#L421
+辅助图,深度图,P21.9,双平台回归,深度项的关系和枚举，Go 还在垃圾回收时并发解码深度与彩色主图,c-relation-cases.csv,给同一静图写近远距离和非均匀视差表，关联深度项后重读表示信息，核对参数、表长度和深度平面,libheif/api/libheif/heif_aux_images.h#L49
+辅助图,缩略图,P21.9,双平台回归,写入自动和手动缩略图，Go 验证母上下文可回收时仍能读取,c-author.csv,构造 256、128、64 三层图，分别写两层 thmb 链和两个直接子图，核对枚举、按 ID 读取及错误码,libheif/api/libheif/heif_aux_images.h#L126
+辅助图,任意辅助图,P21.9,双平台回归,自定义 auxC 与已知辅助项的关系，尚缺带二进制子类型的全过滤组合,c-relation-cases.csv,给一张图绑定三种辅助图，在自定义 URN 末尾附二进制子类型，逐个切换过滤位并检查返回 ID、类型与负载,libheif/api/libheif/heif_aux_images.h#L158
+辅助图,AVIF ISO 增益图封装,P21.8,双平台新增对照,两种容器分别写出有无备用亮度的 tmap，核对主项和备用项的 ID、色域及 clli，不对缺省值做隐式继承,docs/p219/renditions.csv,使用支持 ISO 增益图的独立设备，按目标显示亮度验证跨色域合成,libheif/api/libheif/heif_items.h#L228
+辅助图,AVIF ISO 增益图解码,P21.8,双平台新增对照,分别截取 114×120 的底图与 76×80 或 75×79 的增益图，逐像素检查两条采样路径和分块 Alpha,docs/p219/apertures.csv,在同一文件中叠加两层裁剪、子图旋转和第二次非等比缩放，对照连续坐标插值,libheif/api/libheif/heif_items.h#L212
+辅助图,AVIF ISO HDR 合成,P21.8,双平台新增对照,三通道在非底图色域应用增益，含 AVIF 非等比缩放和分块 Alpha，对照 sRGB、Display P3、BT.2020 三种输出,docs/p219/apertures.csv,覆盖 PQ 和 HLG 反向增益、非等比缩放和半透明高光同现的外部设备样本,libheif/api/libheif/heif_decoding.h#L209
+变换与派生图,HEIC 裁剪,P21.8,双平台新增对照,HEIC 对底图、透明度和增益层分别裁剪，等显示比例时核对原始层与 HDR 合成。非等显示比例保持拒绝,docs/p219/apertures.csv,把六次 clap 的生成器改为 10 位 4:2:0 HEVC，比较奇偶起点下中间层和最终主图的三个原生平面,libheif/api/libheif/heif_properties.h#L137
+变换与派生图,AVIF 裁剪,P21.8,双平台新增对照,AVIF 单独裁剪三层，支持等比和非等比两组增益图网格并核对插值位置,docs/p219/apertures.csv,将七层 AV1 派生图换为 4:2:2，在旋转前后各放奇数起点 clap，验证最终色度尺寸与全平面数据,libheif/api/libheif/heif_properties.h#L137
+变换与派生图,旋转,P21.8,补充实测,15 张手机原图分别用 1 和 4 个工作线程验证，覆盖方向 1 与 6，Y8、RGB8 和独立参考 HDR16 一致,docs/p219/photos.csv,补方向 3、8 及镜像实拍，独立确认旋转后增益图的取样中心,libheif/api/libheif/heif_properties.h#L126
+变换与派生图,镜像,P21.9,双平台回归,同时存在裁剪和旋转的镜像 AVIF 以连续存储的原始输出作基准,p21/extents.csv,让两个 iden 共享网格，一个先左右镜像后裁剪，另一个反序，比较两条路径首末列与父图合成,libheif/api/libheif/heif_properties.h#L118
+变换与派生图,方向写入,P21.9,补充实测,按固定的 Grid 样本重放方向与透明度，核对 CI 生成的 orientation.csv 与原记录,docs/orientation.csv,循环写八种 EXIF 方向，逐项比较颜色和蒙版的 irot、imir 顺序，打开忽略方向选项后核对原始块,libheif/api/libheif/heif_encoding.h#L278
+变换与派生图,身份派生图,P21.9,Rust 专测,重放嵌套 iden 中的图块替换和共享路径拒绝，确认其余压缩包维持原样,crates/heif-core/tests/pair/tile_edits.rs,覆盖七层 iden 与裁剪链的所有中间节点，并验证共享路径拒绝,libheif/image-items/iden.cc#L26
+变换与派生图,叠加图,P21.9,双平台回归,P20 已验证多个输入各自的 ICC 与 Alpha，线性合成另有独立公式,p20/p202-icc.csv,多层混合 mAB 源配置与非线性目标配置，检查隐藏项与透明边缘,libheif/api/libheif/heif_encoding.h#L364
+变换与派生图,网格解码,P21.8,双平台新增对照,交错图块的底图、Alpha 和独立增益图在裁剪后解码，比较可见面及合成摘要,docs/p219/apertures.csv,按显示区请求拼接含奇数起点和旋转的相邻块，逐列对照完整画布,libheif/api/libheif/heif_tiling.h#L77
+变换与派生图,网格编码,P21.9,双平台回归,36 份符合严格 AVIF 限制的透明尾块，异位深和通用品牌不作同等保证,p20/p202-grid.csv,用指定 AVIF 品牌和统一位深导出同样内容，再核对严格 MIAF 的尺寸和颜色限制,libheif/api/libheif/heif_tiling.h#L116
+变换与派生图,独立图块,P21.9,双平台回归,按存储坐标独立替换颜色与 Alpha 右下尾块，保留其余六个包、ID 和引用,p21/tiles.csv,带非等比增益图的多个独立路径连续替换，再核对派生关系和显示坐标,libheif/api/libheif/heif_tiling.h#L89
+变换与派生图,图块并发,P21.8,补充实测,约 4.40 亿像素的 15 张原图逐张比较单线程及四线程 Y8、RGB8、HDR16，输出一致,docs/p219/photos.csv,验证多层图在取消和解码错误同时发生时的预算释放,libheif/api/libheif/heif_decoding.h#L40
+变换与派生图,实验性平铺图,P21.9,双平台回归,使用单独启用实验功能的原版验证二维 tili 含补边的全部平面,p21/tiles.csv,在二维透明对照旁加入带一个额外维度的样本，分别调用布局、取块和整图接口并比较首个拒绝阶段,libheif/api/libheif/heif_experimental.h#L132
+变换与派生图,实验性金字塔,P21.9,补充实测,分别加载稳定与实验接口，重测两种编码的 pymd、Grid 和 tili，保留逐次写入和解码差异,docs/p17/images.csv,构造单图低分辨率层与 2×2 Grid 高分辨率层，核对建组结果、倍率及每层行列数,libheif/api/libheif/heif_experimental.h#L166
+色彩,NCLX 读取,P21.8,双平台新增对照,固定 HEVC 或 AV1 编码包，切换容器矩阵 1 和 9。两端句柄均按容器报告，解码图报告 1/13/6/1 并核对像素,docs/p219/colour.csv,加入与容器冲突的分块 VUI、范围标志和 Alpha 颜色标记，分别比较原生平面与 RGB,libheif/api/libheif/heif_color.h#L127
+色彩,NCLX 写入,P21.8,双平台新增对照,保留 tmap 备用原色 12。高层写入拒绝不支持的 DCI-P3 原色 11，未合并两个枚举,docs/p219/renditions.csv,补 DCI-P3 的独立白点与传递函数处理，再以原版和 ICC 参考核对往返,libheif/api/libheif/heif_color.h#L268
+色彩,ICC 配置,P21.8,双平台新增对照,七个实测 RGB 显示配置覆盖四种意图，100 组与 Little CMS 对照的 16 位通道最大误差为 7，12 组因缺少所需 LUT 明确拒绝,docs/p219/devices.csv,为多处理元素、设备链接和非 RGB 配置分别界定可支持范围，增加第三方实测灰轴,libheif/api/libheif/heif_color.h#L251
+色彩,HDR 转 SDR,P21.8,双平台新增对照,每个平台用 25 组设备与意图组合分别核对 Clip 和 Reinhard。输入与目标峰值比为 8 比 2，RGB16 通道最大差分别为 4 和 7 级。仅验证数值变换,docs/p219/devices.csv,用独立仪器复测 HDR 高光、色域外边界与实际显示亮度，区分显示映射和色彩变换,libheif/api/libheif/heif_decoding.h#L84
+色彩,内容亮度,P21.8,双平台新增对照,同一主项设置 1065/311，备用项分别缺失或为 1066/312。HEIC 与 AVIF 均按所属图读回,docs/p219/renditions.csv,增加参与编辑列表的轨级亮度信息，验证同一图像在静态封面与样本描述中的独立归属,libheif/api/libheif/heif_color.h#L312
+色彩,母版显示,P21.8,双平台新增对照,两张静图写入相邻的母版白点及亮度字段，两种写入端和两种读取端复查逐图归属,docs/p219/colour.csv,复用同一份 mdcv 后只编辑一张图，复查共享属性的写时分离及逐字节回写,libheif/api/libheif/heif_color.h#L472
+色彩,环境与白点亮度,P21.8,双平台新增对照,仅向第二张图追加 amve 和 ndwt，检查首图不受影响，第二张返回正确的环境光和漫反射白值,docs/p219/colour.csv,同时挂多份环境信息，分别核对首个返回值、属性枚举及删除后保留的原始字节,libheif/api/libheif/heif_color.h#L427
+元数据,元数据块,P21.9,双平台回归,按类型读取的元数据样本，混合压缩方式尚未全覆盖,c-metadata-cases.csv,同一主图挂两份不同压缩方式的 MIME，逐 ID 对照报告大小、返回字节数和解压后长度,libheif/api/libheif/heif_metadata.h#L85
+元数据,Exif,P21.9,双平台回归,含 TIFF 头的 Exif 交叉写入读取，非零偏移的原位更新待核,c-author.csv,分别读取大端和小端 TIFF，修改方向后重新写入，检查四字节偏移及未知标签和 MakerNote 是否保持原样,libheif/api/libheif/heif_metadata.h#L98
+元数据,XMP,P21.9,双平台回归,多层 Apple 图像的 XMP 路径和独立 Y8 辅助图，厂商显示另验,p20/apple.csv,对一份含中文及空字段的 XMP 分别指定 off、auto 和 zlib，检查内容编码、cdsc 和还原后的 UTF-8 字节,libheif/api/libheif/heif_metadata.h#L70
+元数据,MIME 与 URI,P21.9,双平台回归,通用元数据和显式 URI 关系读回。编码后原始类型需逐种复核,c-author.csv,通过两个入口写相同 URI，再追加同名 MIME 附件，比较 item_type、URI 类型、名称及关联 ID,libheif/api/libheif/heif_items.h#L303
+元数据,压缩,P21.9,补充实测,复测动画注释压缩和修改，包括原版默认构建与另启 zlib 和 Brotli 的读取结果,docs/annotation-updates.csv,用同一载荷生成 Deflate、zlib 与 Brotli MIME，分别在解压所需字节数及少一字节的限制下验证结果,libheif/api/libheif/heif_metadata.h#L42
+元数据,用户描述,P21.9,双平台回归,重复描述、语言与关联的既有用例，混合空值顺序仍单列,p135-observations.csv,在静图绑定两份同语言描述和一份空语言描述，设置不同 elng，重读并核对描述数、标签次序和空字符串,libheif/api/libheif/heif_properties.h#L90
+元数据,自定义属性,P21.9,双平台回归,UUID 和未知原始属性在新文档写出后回读，已有文档的属性重排仍需验证,c-author.csv,将带嵌入零的非必要 UUID 移到 pixi 之前，修改其他属性后检查 UUID、负载和必要位是否逐字节一致,libheif/api/libheif/heif_properties.h#L154
+元数据,相机模型,P21.9,双平台回归,非典型外参与变换后的跨格式持久化，超出原版模型时保留独立投影结果,p141b-camera.csv,分别用无倾斜和带倾斜投影，经裁剪加 90° 旋转后编码，核对重投影误差和不可表达时的拒绝状态,libheif/api/libheif/heif_properties.h#L463
+元数据,传感器,P21.9,双平台回归,校正表与传感器元数据互读，压缩阵列相位另验,p141b-sensor.csv,对同一 RGGB 图分别写普通和压缩分块，裁去首行首列后核对 Bayer 相位、坏点位置及增益表索引,libheif/api/libheif/heif_properties.h#L222
+时序与注释,轨道和时基,P21.5,双平台新增对照,比较 HEVC 和 AV1 的 12 组导出。两轮含非零媒体起点、无空白或 20 ms 空白及可选音轨，视频时长分别为 310 和 350 ms,docs/p219/players.csv,用真实 B 帧轨配 44.1 kHz 音轨，将最后一轮截在样本中间，逐轨核对末段取整和结束事件,libheif/api/libheif/heif_sequences.h#L43
+时序与注释,逐帧解码,P21.5,双平台新增对照,按顺序和时间跳转核对视频及辅助轨。显式补帧时 FFmpeg 和独立 C 客户端的有效画面一致，四组仅用空白编辑段的文件会被 FFmpeg 多输出两帧,docs/p219/players.csv,在非零媒体起点切换颜色和 Alpha 描述，跨开头空白及末轮倒放跳转并比对系统播放器,libheif/api/libheif/heif_sequences.h#L182
+时序与注释,序列编码,P21.5,双平台新增对照,HEIC、AVIF 各比较六组主辅排空。原版与 Rust 轮流写出，3+1 切片保留四个样本的时间戳和像素，回调次数单列,docs/p219/delayed.csv,组合主辅不等长重排、多层 B 帧和连续两轮无输出，再核对末帧与提前结束,libheif/api/libheif/heif_sequences.h#L496
+时序与注释,原始样本,P21.5,双平台新增对照,每种格式两个 moof，合计 68 包的位置、长度和 60 个相邻 DTS 间隔与 ffprobe 对齐。单包缺失或标称时长差异另计,docs/p219/runs.csv,补外部导出的 64 位基址和混合默认时长，对照第二个分片中途打开与顺读,libheif/api/libheif/heif_sequences.h#L264
+时序与注释,元数据轨道,P21.5,Rust 专测,交错存储两个 trun，按运行段混用 32 和 64 位辅助偏移，核对夹有空条目的附加数据仍关联正确样本,crates/heif-core/tests/fragment_metadata.rs,将同样的多段偏移与滚动恢复分组放入真实设备元数据轨，核对跨片寻址,libheif/api/libheif/heif_sequences.h#L528
+时序与注释,轨道引用,P21.5,双平台新增对照,固定稀疏 ID 901、73、2、11，按类型查询轨道引用并将返回容量从 0 变到 3。原版核对普通文件，分片读入另列,benchmarks/sequence/p215/reference.c,同时声明多个相同类型的来源，再交换顺序、逐个解绑并重读,libheif/api/libheif/heif_sequences.h#L681
+时序与注释,蒙版,P21.9,双平台回归,内联蒙版的长度、展开像素和引用蒙版，引用缺失与有效内联数据并存需另测,p134-contract.csv,在同一图中保留可读内联蒙版，另设目标为 0 或缺项的引用蒙版，分别查询区域和提取像素,libheif/api/libheif/heif_regions.h#L637
+其他格式,VVC,P21.6,双平台新增对照,九组 VVC 的标量结果与 FFmpeg 逐平面一致。VVdeC 3.3.0 默认分派在 x86-64 一致，ARM64 有六组共 16 个平面不同,docs/p219/vvc-planes-aarch64.csv,换用新版 VVdeC，分别保留默认、标量和 FFmpeg 输出，核对首次差异像素及其所在块,README.md#L44
+其他格式,AVC,P21.6,双平台新增对照,三组 x264 逐行、上场优先隔行和伪隔行码流经 FFmpeg 织帧解码，与原版逐字节一致。OpenH264 的隔行输入仍拒绝,docs/p219/codecs.csv,补下场优先和分离场样本，逐场检查展示次序与跳转。编码仍限逐行,README.md#L45
+其他格式,JPEG,P21.6,双平台新增对照,两组四分量 CMYK 文件分别保留或去掉 Adobe 标志。原版拒读，libjpeg-turbo 与 Pillow 一致，FFmpeg 最大误差为 1,docs/p219/codecs.csv,补带设备 CMYK 配置和非 Adobe 极性的实拍输入，分开核对 YCCK 与直接 CMYK,README.md#L46
+其他格式,JPEG 2000,P21.6,双平台新增对照,交换两种 j2k1 索引映射。原版输出灰度索引，Rust 用 OpenJPEG 和 FFmpeg 解码的 RGB 与手工调色板一致,docs/p219/codecs.csv,为带透明通道的索引色补混合直通及映射列，核对有符号和异位深处理,README.md#L27
+其他格式,HTJ2K,P21.6,双平台新增对照,OpenJPH 生成 129×65 的 10 位 HTJ2K。OpenJPEG、FFmpeg 和原版逐分量比对，边界与源值一致,docs/p219/codecs.csv,写含非零参考原点、非完整瓦片与抽样分量的多层 HTJ2K，逐分辨率核对,README.md#L48
+其他格式,非压缩图像,P21.6,双平台新增对照,三种压缩的 10 位 unci 加独立 Alpha，按块和整图两条路径与源值及原版对照,docs/p219/codecs.csv,比较主辅不同分块、不同压缩时的跨块请求范围，核对错误恢复与总预算,libheif/api/libheif/heif_uncompressed.h#L118
+其他格式,多分量图像,P21.6,Rust 专测,在裁短边缘的 Grid 中以两个 ID 表示相同 URI 的浮点和整数分量，核对布局、通道和块数据,crates/heif-core/tests/uncompressed_pair.rs,加入同一分量在不同块上类型冲突的外部文件，核对局部可读范围和原版错误阶段,libheif/api/libheif/heif_components.h#L157
+其他格式,替代后端,P21.6,Rust 专测,在含 Alpha 的 HEVC、AV1、HEVC 轨切换 FFmpeg 与 libaom。重复失败后显式重试，保留轮次和展示位置,crates/heif-sequence/src/recovery.rs,在 B 帧排空后同时触发主辅后端失败与流式输入暂停，逐次复核重试时的包归属,README.md#L43
+其他格式,WebCodecs,P21.7,补充实测,本机 Chromium 156 和 Firefox 153 默认走显式 Wasm 回退，Firefox 开启 H.265 后走 WebCodecs。三种配置各自处理 24 帧、48 次内存增长和一次取消,docs/p219/display.csv,扩大原生 HEVC 的系统及硬件组合，复核 8 份浏览器解码错误、单色输出与色彩标记,CMakeLists.txt#L331
+接口与运行时,初始化与版本,P21.7,双平台新增对照,两个 v4 编码模块在两轮各八个调用者完成初始化与清理竞争后仍保有四个会话。分别在另一个线程核对两次最终卸载,benchmarks/c-api/p217_lifecycle.h,在 ARM64 macOS 和 Windows 上分别重复宿主卸载后重新装载同路径不同版本的模块,libheif/api/libheif/heif_library.h#L116
+接口与运行时,通用上下文,P21.7,双平台新增对照,外部 reader 重绑后，原版旧句柄解出替换源像素，Rust 旧句柄继续读最初来源。另测故障后恢复,docs/p219/bindings.csv,将延迟读取与重绑放在两个独立工作线程，明确外部 reader 的存活期及串行化要求,libheif/api/libheif/heif_context.h#L245
+接口与运行时,流式输入,P21.5,Rust 专测,按 71 字节送入输入窗口，合并跨 GOP 的后续分片，与同步点切片逐帧核对并复查各轨原始包,benchmarks/sequence/p215/check.rs,将多轨直播截在首个可见帧前后，在下游暂停期间约束窗口和队列的合计占用,libheif/api/libheif/heif_context.h#L259
+接口与运行时,文件及回调输出,P21.9,双平台回归,新文档回调返回错误后文件仍可写。对已读文档双方均在调用 writer 前拒绝重写,p21/collections.csv,专用编辑结果的文件与分段写入逐字节比较，含静态封面和轨道,libheif/api/libheif/heif_context.h#L124
+接口与运行时,诊断输出,P21.9,双平台回归,扩展项可读回与诊断文本格式分开，复杂片段的缩进和顺序未逐行验证,c-extensions.csv,对含两个 trun、一个 UUID 和一个未知盒的文件分别转储到文件描述符，逐行比较大小、层级和字段值,libheif/api/libheif/heif_context.h#L299
+接口与运行时,错误与警告,P21.7,双平台新增对照,C++ 旧版回调发生读或定位失败时两端均返回 2/100，超时或到尾返回 2/0。延迟读取媒体数据的错误另测,docs/p219/bindings.csv,同一派生图附带可忽略属性和缺失子项，分别用严格与宽松模式记录首个错误、警告顺序和可读数量,libheif/api/libheif/heif_error.h#L34
+接口与运行时,资源限制,P21.9,双平台回归,重新验证插件分配、累计超限、取消与重试，核对分配释放计数和进度结束次数,p21/runtime.csv,同时保留多个画布和局部平面，验证外部插件资源与临时分配的合计,libheif/api/libheif/heif_security.h#L108
+接口与运行时,进度与取消,P21.9,双平台回归,逐块 Alpha 与重复 dimg 的开始结束次数、主动取消、不中断路径和重试,p21/runtime.csv,独立 Alpha Grid 的两次进度周期与中途失败后跨上下文的回调隔离,libheif/api/libheif/heif_decoding.h#L74
+接口与运行时,编解码器发现,P21.9,双平台回归,按两种顺序注册优先级 60 和 61 的外部 AV1 编码器，与内置 AOM 比较选中实例,p21/runtime.csv,跨版本插件同分时按 ID 指定后端，并检验重新注册顺序,libheif/api/libheif/heif_encoding.h#L72
+接口与运行时,参数反射,P21.9,双平台回归,既有插件参数类型和会话行为，跨 ABI 版本的私有范围另验,p134-plugins.csv,注册同名私有参数的两个版本，逐个查询元数据并写入上下界及越界值，比较返回码和读取值,libheif/api/libheif/heif_encoding.h#L147
+接口与运行时,动态插件,P21.7,双平台新增对照,Linux 两种架构分别检查插件发现开关、16 轮八线程竞争、32 次初始化与清理、64 个会话。另核 macOS 和 Windows 实际模块卸载,docs/p219/plugin_cycles.csv,针对原生宿主退出时仍存活的会话，核对显式加载与目录发现并存时的最后一次卸载,libheif/api/libheif/heif_library.h#L170
+接口与运行时,插件 ABI,P21.7,双平台新增对照,两个模块都使用上游要求的 v4 编码回调表，交错保留和释放四个插件会话，在最终卸载前验证可调用性,benchmarks/c-api/p217_lifecycle.h,把可用的不同版本解码模块用于同一重排轨的两次解码，第二轮提前中断并检查所有权,libheif/api/libheif/heif_library.h#L197
+接口与运行时,公开 C ABI,P21.9,双平台新增对照,两个 Linux 架构复核 465 个函数的共同客户端调用，另核一个公开对象。26 组短选项与错误对照覆盖两种默认解码器,docs/p219/direct.csv,将相同的旧版 C 前缀与失败用例扩展到 Windows 和 macOS 原生客户，独立核对调用约定,README.md#L53
+接口与运行时,C++ 包装,P21.7,双平台新增对照,同一 C++ 客户端重放 14 组读、定位、超时、末尾、重绑和故障恢复路径，分开记录返回码与像素,docs/p219/bindings.csv,在原生 Apple 和 Windows 应用中让最后一个 C++ 引用在取消时跨线程释放,libheif/api/libheif/heif_cxx.h#L98
+接口与运行时,Go 绑定,P21.7,双平台新增对照,Go 竞争检测下并发释放四个上下文、12 个句柄与 12 张图，分别比对主图、深度和缩略图通道,docs/p219/bindings.csv,扩展到混合 AVIF 和 HEIC 及取消中途的 Go 终结器，单测同一个外部缓冲区的存活期,go/heif/heif.go#L28
+接口与运行时,JavaScript 绑定,P21.7,双平台新增对照,Node-API 复用原版 post.js。保留对象时两端一致，HEIC 提早释放且重绑后原版两次返回 6/1000，Rust 均成功。浏览器另测停滞回调,docs/p219/bindings.csv,同一 Worker 并发显示两部动画，交错流式输入、取消、内存增长和对象回收,post.js#L156
+接口与运行时,随附工具与集成,P21.7,双平台新增对照,28 组命令核对 UTF-8 文件名、截断输入、写入失败、RGBA、缩略图和别名。目标目录不存在时 heif-dec 两端均提示写失败但返回 0,docs/p219/commands.csv,将同一错误集扩展到非 Linux 原生工具并核对 stderr 与进程退出码，继续分开复建和发布,README.md#L402
