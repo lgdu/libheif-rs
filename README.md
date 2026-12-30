@@ -15,11 +15,13 @@ A **48 MP iPhone HEIC** decoded in **196 ms** on Linux x86-64 (down from 573 ms)
 | [AVIF](docs/guide/performance.md#avif-decode-performance-at-p204) · 24 | **1.15–1.99×** | **31.73–57.88%** | 3.33–9.86× |
 | [AVIF HDR](docs/guide/performance.md#avif-hdr) · 102 | **1.01–3.01×** | **32.15–52.18%** | 2.20–6.66× |
 
-[Linux benchmarks at 5fe32a5](docs/guide/performance.md) compare against libheif 1.23.7. HEIC includes switching from libde265 1.1.3 to libde265-rs v0.1.2. Each AVIF pair uses the same dav1d. Full HDR decode includes composition. Peak RSS includes the output. [C and C++ results](docs/guide/performance.md#linux-shared-library)
+[Linux benchmarks at 5fe32a5](docs/guide/performance.md) compare against libheif 1.23.7. HEIC includes switching from libde265 1.1.3 to libde265-rs v0.1.2. Each AVIF pair uses the same dav1d. Full HDR decode includes composition. Peak RSS includes the output.
+
+In [168 C and C++ comparisons](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) using the v0.2.0 Linux shared libraries, full decode was **1.16–3.84×** faster and peak RSS fell **12.41–56.06%**. Work outside the codec was 2.10–12.32× faster.
 
 ## C and C++ SDKs
 
-Each download includes **shared and static libraries**, headers, CMake targets and pkg-config files.
+Each desktop download includes **shared and static libraries**, headers, CMake targets and pkg-config files. All SDKs use the bundled [sharpyuv-rs](https://github.com/lgdu/sharpyuv-rs) when you select SharpYUV downsampling.
 
 | Platform | Download | Setup |
 |---|---|---|
@@ -27,7 +29,13 @@ Each download includes **shared and static libraries**, headers, CMake targets a
 | macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
 | Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
 
-Link `libheif::heif` or `libheif::heif_static` with CMake. Static clients still need the codec libraries. [C example](examples/cmake) · [SHA-256 checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
+Link `libheif::heif` or `libheif::heif_static` with CMake. Desktop static clients still need the codec libraries. [C example](examples/cmake) · [SHA-256 checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
+
+## Android and iOS
+
+[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS dynamic XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS static XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip) · [Kotlin and Swift examples](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
+
+Both SDKs include HEIC and AVIF decoders, AVIF encoding and sharpyuv-rs. HEIC encoding requires a separate x265 provider. [Mobile setup](tools/release/mobile/README.md) · [Checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)
 
 ## Convert HEIC to AVIF in Rust
 
