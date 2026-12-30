@@ -174,6 +174,20 @@ impl Source {
     }
 
     fn read(&self, start: u64, bytes: &mut [u8]) -> Result<()> {
+        self.read_bytes(start, bytes, BAD_STREAM)
+    }
+
+    fn read_header(&self, start: u64, bytes: &mut [u8]) -> Result<()> {
+        // v1 maps an I/O failure in the box parser to End_of_data. The
+        // lazy coded-item reader instead returns Invalid_input/Unspecified.
+        let io_error = match self.table.reader_api_version {
+            1 => Failure::Truncated.into(),
+            _ => BAD_STREAM,
+        };
+        self.read_bytes(start, bytes, io_error)
+    }
+
+    fn read_bytes(&self, start: u64, bytes: &mut [u8], io_error: Error) -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
@@ -182,26 +196,19 @@ impl Source {
         let tell = self.table.get_position.ok_or(NULL)?;
         let seek = self.table.seek.ok_or(NULL)?;
         let read = self.table.read.ok_or(NULL)?;
-        // The original v1 reader reports a nonzero read/seek result as
-        // End_of_data. A successful callback lying about its position is
-        // still a broken stream, as are invalid v2 range notifications.
-        let io_error = || match self.table.reader_api_version {
-            1 => Failure::Truncated.into(),
-            _ => BAD_STREAM,
-        };
         // SAFETY: Caller-provided functions and userdata remain live through
         // the last handle. The read buffer is uniquely writable for len bytes.
         unsafe {
             if tell(self.user) != pos {
                 if seek(pos, self.user) != 0 {
-                    return Err(io_error());
+                    return Err(io_error);
                 }
                 if tell(self.user) != pos {
                     return Err(BAD_STREAM);
                 }
             }
             if read(bytes.as_mut_ptr().cast(), bytes.len(), self.user) != 0 {
-                return Err(io_error());
+                return Err(io_error);
             }
             if tell(self.user) != last {
                 return Err(BAD_STREAM);
@@ -215,7 +222,7 @@ impl Source {
     // still need the original complete metadata snapshot.
     fn read_meta(&mut self, start: u64, out: &mut [u8], from: usize) -> Result<()> {
         let read = |range: Range<usize>, dst: &mut [u8]| {
-            self.read(start + (range.start - from) as u64, &mut dst[range])
+            self.read_header(start + (range.start - from) as u64, &mut dst[range])
         };
         if out.len() - from < 4 {
             return Err(BAD_META);
@@ -300,7 +307,7 @@ impl Source {
                 return Err(Failure::Limit.into());
             }
             let mut buf = [0u8; 16];
-            self.read(start, &mut buf[..8])?;
+            self.read_header(start, &mut buf[..8])?;
             let short = u32::from_be_bytes(buf[..4].try_into().unwrap());
             let kind: [u8; 4] = buf[4..8].try_into().unwrap();
             let mut header = 8;
@@ -315,7 +322,7 @@ impl Source {
                     if self.covered < start + 16 {
                         return Err(Failure::Truncated.into());
                     }
-                    self.read(start + 8, &mut buf[8..])?;
+                    self.read_header(start + 8, &mut buf[8..])?;
                     header = 16;
                     u64::from_be_bytes(buf[8..].try_into().unwrap())
                 }
@@ -362,7 +369,7 @@ impl Source {
                 if &kind == b"meta" {
                     self.read_meta(start + header as u64, out, from + header)?;
                 } else {
-                    self.read(start + header as u64, &mut out[from + header..])?;
+                    self.read_header(start + header as u64, &mut out[from + header..])?;
                 }
                 found = start != 0;
             }
@@ -415,7 +422,7 @@ impl Stream {
                 return Err(BAD_STREAM);
             }
             grow(&mut metadata, len)?;
-            source.read(range.start, &mut metadata[from..])?;
+            source.read_header(range.start, &mut metadata[from..])?;
             let index = crate::sequence::ReaderTrack::new(&metadata, &source.media, limit)?;
             return Ok(Self {
                 source: Mutex::new(source),
