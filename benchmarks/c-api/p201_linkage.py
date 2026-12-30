@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 """Validate installed shared and static C providers, including after relocation."""
 import argparse
+from collections import Counter
 import csv
 import os
 import re
@@ -42,6 +43,23 @@ def symbols(library, static, *, sections=False):
     return result.stdout
 
 
+def check_imports(library, expected):
+    # An import archive and a staticlib both end in .a. Check the MinGW
+    # address slots, including the data export, and only allow call thunks
+    # for functions. A client that uses just a few APIs cannot catch gaps.
+    required = Counter(("I", "__imp_" + name) for name in expected)
+    required.update(("T", name) for name, kind in expected.items() if kind == "FUNC")
+    actual = Counter(re.findall(r"^[0-9a-fA-F]+\s+(\w)\s+((?:__imp_)?heif_\w+)$",
+                                symbols(library, True), re.M))
+    # The archive has a linker-generated DLL name record, not a C API.
+    actual.pop(("I", "heif_dll_iname"), None)
+    if actual != required:
+        missing = list((required - actual).elements())[:5]
+        extra = list((actual - required).elements())[:5]
+        raise ValueError(f"{library}: import mismatch, missing {missing}, unexpected {extra}")
+    print(f"{library.name}: {len(expected)} import slots and {required.total() - len(expected)} thunks")
+
+
 def check_symbols(library, static):
     with (ROOT / "docs/c-abi-rust.csv").open() as file:
         expected = {row["name"]: row["elf_type"] for row in csv.DictReader(file)}
@@ -72,6 +90,7 @@ def check_symbols(library, static):
         if public != set(expected):
             raise ValueError(f"{library}: DLL exports differ: {public ^ set(expected)}")
     print(f"{library.name}: {len(found)} stable C symbols")
+    return expected
 
 
 def linked(binary, static, lib, decoder, env):
@@ -109,6 +128,8 @@ def check(args, work):
     directory = args.prefix.resolve() / "bin" if WINDOWS else lib
     env[search] = os.pathsep.join([str(directory), env.get(search, "")]).rstrip(os.pathsep)
     shared = directory / ("heif.dll" if WINDOWS else "libheif.dylib" if APPLE else "libheif.so.1")
+    if WINDOWS and args.mode == "static" and (lib / "libheif.dll.a").exists():
+        raise ValueError("Unexpected import archive in a static-only install")
     suffix = ".exe" if WINDOWS else ""
     inputs = [("libde265", args.source / "examples/example.heic"),
               ("dav1d", args.source / "tests/data/clap_cropped_irot_imir.avif")]
@@ -122,7 +143,9 @@ def check(args, work):
             if file.exists():
                 raise ValueError(f"Unexpected {file}")
             continue
-        check_symbols(file, static)
+        expected = check_symbols(file, static)
+        if WINDOWS and not static:
+            check_imports(lib / "libheif.dll.a", expected)
         module = "libheif-static" if static else "libheif"
         flags = shlex.split(output("pkg-config", "--cflags", "--libs", module, env=env))
         if static and "-DLIBHEIF_STATIC_BUILD" not in flags:
