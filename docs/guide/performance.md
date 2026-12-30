@@ -60,7 +60,7 @@ one CPU. All 54 full RGB8 outputs matched, including the two phone photos.
 
 The targets are 2× faster work outside the decoder and 30% lower peak
 process RSS. Full decode speed is reported separately. The Linux SDK
-uses libde265-rs. The [project home page](../../README.md#heic-decode-performance)
+uses libde265-rs. The [project home page](../../README.md#decode-performance)
 shows the two-CPU `phone-48mp` rows for hosted x86-64 and self-hosted ARM64.
 The [per-image report](../p20/perf/heic-decode.csv) lists all three machines.
 

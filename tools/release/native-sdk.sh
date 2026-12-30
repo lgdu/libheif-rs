@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LGPL-3.0-or-later
-# Stage a tested native CMake installation. These are development artifacts.
+# Stage a tested native CMake installation for a versioned SDK.
 # The native codecs must be present on the target machine.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -31,9 +31,11 @@ test -s "$prefix/lib/libheif.a"
 test -s "$prefix/include/libheif/heif.h"
 test -s "$prefix/lib/pkgconfig/libheif-static.pc"
 test -s "$prefix/lib/cmake/libheif/libheif-config.cmake"
-revision=${GITHUB_SHA:-$(git rev-parse HEAD)}
-[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-name="libheif-rs-${revision:0:12}-$platform"
+revision=${HEIF_REVISION:-${GITHUB_SHA:-$(git rev-parse HEAD)}}
+version=$(cargo metadata --offline --locked --no-deps --format-version 1 |
+  python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "heif-capi"))')
+[[ "$revision" =~ ^[0-9a-f]{40}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+name="libheif-rs-$version-$platform-sdk"
 stage=$(mktemp -d "$out/native.XXXXXXXX")
 sdk=$stage/$name
 cp -R "$prefix" "$sdk"
@@ -50,6 +52,7 @@ done
 {
   echo "https://github.com/lgdu/libheif-rs/tree/$revision"
   echo "libheif 1.23.7 C ABI, $platform"
+  echo "libheif-rs $version $platform"
   rustc -Vv
   cc --version
   for codec in libde265 x265 dav1d aom; do

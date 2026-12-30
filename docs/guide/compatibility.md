@@ -2,11 +2,16 @@
 
 [Guide](README.md) · [Project home](../../README.md)
 
-## Linux SDK
+## C and C++ SDKs
 
-The [v0.1.0 release](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0)
-targets Ubuntu 24.04 on x86-64 and ARM64. The [release checks](https://github.com/lgdu/libheif-rs/actions/runs/52197375710)
-ran upstream clients against the unpacked SDK on both platforms. Of 357 public
+The [v0.2.0 release](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0)
+includes shared and static libraries for Ubuntu 24.04 x86-64 and ARM64,
+macOS ARM64 and Windows x86-64 (MinGW UCRT64). The [native checks](../../.github/workflows/p15-native.yml)
+exercise both linkage modes on macOS and Windows, including the macOS framework
+and the Windows DLL import library.
+
+On each Linux architecture the [release checks](../../.github/workflows/release-sdk.yml)
+run upstream clients against the unpacked SDK. Of 357 public
 images, 350 decoded with identical pixels and compared metadata, six were
 rejected by both libraries and one AVIF decoded only with Rust. The SDK is
 intended for application-local use. Check the [remaining gaps](../p19/gaps.csv)

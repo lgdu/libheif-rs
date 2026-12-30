@@ -4,7 +4,7 @@
 
 | I want to… | Start here |
 |---|---|
-| Use an existing C or C++ application | [Linux SDK and sample client](../../tools/release/README.md) |
+| Use an existing C or C++ application | [Linux SDK and sample client](../../tools/release/README.md) · [macOS and Windows SDKs](../../tools/release/native.md) |
 | Convert a photo with Rust | [HEIC to AVIF](../../README.md#convert-heic-to-avif-in-rust) |
 | Read or write still images | [Decoding](images.md) · [HEIC encoding](images.md#encode-a-heic-image) · [AVIF encoding](images.md#encode-an-avif-image) |
 | Work with large or transparent photos | [Tiles](images.md#grids-and-overlays) · [Alpha](images.md#choosing-rgba-precision) · [HDR gain maps](hdr.md) |
@@ -14,10 +14,10 @@
 
 ## Use libde265-rs with Rust
 
-The [Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0) loads libde265-rs by default for C and C++. Cargo uses the decoder found by `pkg-config`. To use the same HEIC decoder as the SDK in a Rust application, run the following from your application directory in a new shell. Point `sdk` at the extracted directory for your machine.
+The [Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) loads libde265-rs by default for C and C++. Cargo uses the decoder found by `pkg-config`. To use the same HEIC decoder as the SDK in a Rust application, run the following from your application directory in a new shell. Point `sdk` at the extracted directory for your machine.
 
 ```sh
-sdk=/absolute/path/to/libheif-rs-0.1.0-linux-$(uname -m)-gnu-sdk
+sdk=/absolute/path/to/libheif-rs-0.2.0-linux-$(uname -m)-gnu-sdk
 export PKG_CONFIG_PATH="$sdk/libde265-rs/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$sdk/libde265-rs/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cargo run --release
@@ -70,9 +70,9 @@ cmake --install target/cmake/release
 "$prefix/bin/heif-dec" --list-decoders
 ```
 
-The current branch builds both `libheif.so.1` and `libheif.a` by default.
-The v0.1.0 download contains the shared provider only. To use a local build
-in a C or C++ project, select one provider explicitly.
+Both v0.2.0 Linux SDKs and the default source build provide `libheif.so.1`
+and `libheif.a`. Set `prefix` to the unpacked SDK or install directory and
+select one library for each executable.
 
 ```sh
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
@@ -92,7 +92,7 @@ the native libraries with `cargo rustc --release --locked -p heif-capi --lib -- 
 
 The [Linux SDK example](../../examples/cmake) builds the same C source twice.
 CTest checks the paths of the loaded libraries and compares the RGBA8 output
-for HEIC and AVIF. Use an SDK built from main that includes `libheif.a`.
+for HEIC and AVIF.
 
 `release` installs five modules and scans trusted plugin directories on startup.
 Use `release-noplugins` to disable dynamic loading. `develop` adds the Bayer

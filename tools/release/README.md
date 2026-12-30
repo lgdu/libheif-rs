@@ -1,9 +1,16 @@
 # libheif-rs Linux SDK
 
-This guide describes the current build on main. The published v0.1.0 archives
-contain the shared provider only and require all four runtime libraries.
-For the static archive, on-demand encoders and CMake targets, build the SDK
-from main using the instructions below.
+The Ubuntu 24.04 SDKs for x86-64 and ARM64 include both the shared library
+(`lib/libheif.so.1`) and the static archive (`lib/libheif.a`) starting with
+v0.2.0. Each SDK ships headers, CMake targets and pkg-config files.
+Download the archive for your machine and `SHA256SUMS` from the same release.
+
+```sh
+sdk="libheif-rs-0.2.0-linux-$(uname -m)-gnu-sdk"
+grep -F "  $sdk.tar.gz" SHA256SUMS | sha256sum --check
+tar -xzf "$sdk.tar.gz"
+cd "$sdk"
+```
 
 The HEIC decoder is the bundled **libde265-rs v0.1.2**. Keep the SDK directory
 intact. Use a fresh process and an application-local path. The binary implements

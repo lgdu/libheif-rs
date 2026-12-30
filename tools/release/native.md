@@ -1,6 +1,26 @@
-# libheif-rs native development package
+# libheif-rs SDK for macOS and Windows
 
 The package supplies libheif 1.23.7 headers and the Rust C ABI. See `BUILD` for the exact source revision, platform, compiler and codec versions. Install the matching libde265, x265, dav1d and libaom packages through Homebrew on Apple Silicon or MSYS2 UCRT64 on Windows. The Linux release SDK uses its own bundled HEVC decoder.
+
+Download the archive for your platform and the release `SHA256SUMS` to the same directory. Install the codec dependencies, verify the download, then extract both libraries.
+
+**macOS on Apple Silicon**
+
+```sh
+brew install pkgconf aom dav1d libde265 x265
+sdk=libheif-rs-0.2.0-macos-arm64-sdk
+grep -F "  $sdk.tar.gz" SHA256SUMS | shasum -a 256 -c
+tar -xzf "$sdk.tar.gz"
+```
+
+**Windows x86-64 in the MSYS2 UCRT64 shell**
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-{pkgconf,aom,dav1d,libde265,x265}
+sdk=libheif-rs-0.2.0-windows-x86_64-gnu-sdk
+grep -F "  $sdk.tar.gz" SHA256SUMS | sha256sum --check
+tar -xzf "$sdk.tar.gz"
+```
 
 Set `CMAKE_PREFIX_PATH` to the extracted directory. With CMake 3.21 or newer use `find_package(libheif 1.23.7 CONFIG REQUIRED)` and link one target per application.
 

@@ -1,28 +1,33 @@
 # libheif-rs
 
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
-[**Download v0.1.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0) · [Rust quick start](#convert-heic-to-avif-in-rust) · [Guide](docs/guide/README.md) · [简体中文](README.zh-CN.md)
+[**Download v0.2.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [Rust quick start](#convert-heic-to-avif-in-rust) · [Guide](docs/guide/README.md) · [简体中文](README.zh-CN.md)
 
 **Read and write HEIC and AVIF in Rust.** Decode large photos in parallel, render HDR photos from gain maps, or step through animations. C and C++ apps can keep using the libheif API.
 
-## HEIC decode performance
+## Decode performance
 
-Using two logical CPUs, the Rust API at [5fe32a5](https://github.com/lgdu/libheif-rs/tree/5fe32a5a3c1ce99c7820a1bd1de6a4e667129949) decoded a **48 MP iPhone photo**. Its RGB8 output matched libheif pixel for pixel.
+A **48 MP iPhone HEIC** decoded in **196 ms** on Linux x86-64 (down from 573 ms) and **352 ms** on ARM64 (down from 1,423 ms). Both runs used two logical CPUs and matched libheif's RGB8 output pixel for pixel.
 
-| Linux | libheif | libheif-rs | Peak memory |
+| Rust API · 180 comparisons | Full decode speedup | Lower peak memory | Speedup outside the codec |
 |---|---:|---:|---:|
-| x86-64 · hosted | 573 ms | **196 ms** (2.92×) | 228 → **153 MiB** |
-| ARM64 · self-hosted | 1,423 ms | **352 ms** (4.04×) | 228 → **152 MiB** |
+| [HEIC](docs/guide/performance.md#heic-decode-performance) · 54 | **2.21–4.51×** | **30.79–39.45%** | 2.88–6.80× |
+| [AVIF](docs/guide/performance.md#avif-decode-performance-at-p204) · 24 | **1.15–1.99×** | **31.73–57.88%** | 3.33–9.86× |
+| [AVIF HDR](docs/guide/performance.md#avif-hdr) · 102 | **1.01–3.01×** | **32.15–52.18%** | 2.20–6.66× |
 
-Across [54 HEIC comparisons](docs/guide/performance.md#heic-decode-performance), libheif-rs with libde265-rs decoded images **2.21–4.51× as fast** as libheif 1.23.7 with libde265 1.1.3 and used **30.8–39.5% less peak memory**. See also [AVIF with the same dav1d](docs/guide/performance.md#avif-decode-performance-at-p204) and [C and C++ with the Linux SDK](docs/guide/performance.md#linux-shared-library).
+[Linux benchmarks at 5fe32a5](docs/guide/performance.md) compare against libheif 1.23.7. HEIC includes switching from libde265 1.1.3 to libde265-rs v0.1.2. Each AVIF pair uses the same dav1d. Full HDR decode includes composition. Peak RSS includes the output. [C and C++ results](docs/guide/performance.md#linux-shared-library)
 
-## Linux SDK for C and C++
+## C and C++ SDKs
 
-**Ubuntu 24.04** · [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.1.0/libheif-rs-0.1.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.1.0/libheif-rs-0.1.0-linux-aarch64-gnu-sdk.tar.gz) · [Setup and C example](tools/release/README.md)
+Each download includes **shared and static libraries**, headers, CMake targets and pkg-config files.
 
-The SDK bundles [libde265-rs](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) as the default HEIC decoder. Unpack it alongside your application and run `bash verify-sdk.sh` inside the SDK directory.
+| Platform | Download | Setup |
+|---|---|---|
+| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-aarch64-gnu-sdk.tar.gz) | [Bundled libde265-rs](tools/release/README.md) |
+| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
+| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
 
-Need a static library? [Build from main](docs/guide/README.md#install-the-linux-library-and-tools) to get both `libheif.so` and `libheif.a`.
+Link `libheif::heif` or `libheif::heif_static` with CMake. Static clients still need the codec libraries. [C example](examples/cmake) · [SHA-256 checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
 
 ## Convert HEIC to AVIF in Rust
 
@@ -30,7 +35,7 @@ In a Rust 1.85+ project on Ubuntu, install the codecs and add both crates.
 
 ```sh
 sudo apt install build-essential pkg-config libde265-dev libdav1d-dev libaom-dev
-cargo add --git https://github.com/lgdu/libheif-rs --tag v0.1.0 \
+cargo add --git https://github.com/lgdu/libheif-rs --tag v0.2.0 \
   heif-heic heif-avif --features heif-avif/encode
 ```
 

@@ -1,9 +1,9 @@
 # Link a C application to both Linux libraries
 
-Use Ubuntu 24.04, CMake 3.21+ and the x86-64 or ARM64 Linux SDK built
-from main. Check that the unpacked directory contains `select-decoder.c`,
-`lib/libheif.a` and `lib/libheif.so.1`. The older v0.1.0 release packages
-only shipped the shared library.
+Use Ubuntu 24.04, CMake 3.21+ and the x86-64 or ARM64
+[Linux SDK](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0).
+Check that the unpacked directory contains `select-decoder.c`,
+`lib/libheif.a` and `lib/libheif.so.1`.
 
 From the repository root, point the example at your SDK and two images.
 

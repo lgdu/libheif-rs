@@ -1,28 +1,33 @@
 # libheif-rs
 
 [![CI](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lgdu/libheif-rs/actions/workflows/ci.yml)
-[**下载 v0.1.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.1.0) · [Rust 快速上手](#用-rust-把-heic-转成-avif) · [使用指南](docs/guide/README.md) · [English](README.md)
+[**下载 v0.2.0**](https://github.com/lgdu/libheif-rs/releases/tag/v0.2.0) · [Rust 快速上手](#用-rust-把-heic-转成-avif) · [使用指南](docs/guide/README.md) · [English](README.md)
 
 **用 Rust 读写 HEIC 和 AVIF。** 支持并行解码大图、用增益图还原 HDR 照片和逐帧读写动画。已有的 C 和 C++ 应用可以沿用 libheif 接口。
 
-## HEIC 解码性能
+## 解码性能
 
-在 [5fe32a5](https://github.com/lgdu/libheif-rs/tree/5fe32a5a3c1ce99c7820a1bd1de6a4e667129949) 上用 Rust 接口和两个逻辑 CPU 解码一张 **4800 万像素的 iPhone 实拍照片**，RGB8 输出与原版逐像素一致。
+用两个逻辑 CPU 解码一张 **4800 万像素的 iPhone HEIC 实拍图**，Linux x86-64 耗时从 573 ms 降到 **196 ms**，ARM64 从 1,423 ms 降到 **352 ms**。两台机器的 RGB8 输出均与原版逐像素一致。
 
-| Linux 平台 | libheif | libheif-rs | 峰值内存 |
+| Rust 接口 · 共 180 组 | 整图解码加速 | 进程峰值内存降幅 | libheif 自身加速 |
 |---|---:|---:|---:|
-| 托管 x86-64 | 573 ms | **196 ms** (2.92×) | 228 → **153 MiB** |
-| 自持 ARM64 | 1,423 ms | **352 ms** (4.04×) | 228 → **152 MiB** |
+| [HEIC](docs/p204-heic.zh-CN.md) · 54 组 | **2.21–4.51×** | **30.79%–39.45%** | 2.88–6.80× |
+| [AVIF](docs/p204-perf.zh-CN.md) · 24 组 | **1.15–1.99×** | **31.73%–57.88%** | 3.33–9.86× |
+| [AVIF HDR](docs/p204-hdr.zh-CN.md) · 102 组 | **1.01–3.01×** | **32.15%–52.18%** | 2.20–6.66× |
 
-与 libheif 1.23.7 + libde265 1.1.3 相比，libheif-rs + libde265-rs 在 [54 组 HEIC 测试](docs/p204-heic.zh-CN.md)中，整图解码加速 **2.21–4.51 倍**，进程峰值内存降低 **30.8%–39.5%**。另见[固定 dav1d 的 AVIF 实测](docs/p204-perf.zh-CN.md)和 [C 和 C++ 客户端实测](docs/p20.zh-CN.md#同一个-c-客户端替换动态库)。
+[Linux 实测数据（5fe32a5）](docs/p20.zh-CN.md)以 libheif 1.23.7 为基线。HEIC 整体收益包含从 libde265 1.1.3 切换到 libde265-rs v0.1.2 的贡献。每组 AVIF 共用同一份 dav1d。HDR 整图耗时包含合成，峰值内存包含输出。[C 和 C++ 客户端实测](docs/p20.zh-CN.md#同一个-c-客户端替换动态库)
 
-## Linux SDK（C/C++）
+## C 和 C++ 开发包
 
-**Ubuntu 24.04** · [下载 x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.1.0/libheif-rs-0.1.0-linux-x86_64-gnu-sdk.tar.gz) · [下载 ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.1.0/libheif-rs-0.1.0-linux-aarch64-gnu-sdk.tar.gz) · [安装说明与 C 示例](tools/release/README.md)
+每个下载包都含**动态库和静态库**，以及头文件、CMake 和 pkg-config 配置。
 
-SDK 默认使用随包的 [libde265-rs](https://github.com/lgdu/libde265-rs/releases/tag/v0.1.2) 解码 HEIC。将 SDK 完整解压到应用目录，在 SDK 目录内运行 `bash verify-sdk.sh` 即可核对实际加载的解码器。
+| 平台 | 下载 | 安装说明 |
+|---|---|---|
+| Ubuntu 24.04 | [x86-64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-x86_64-gnu-sdk.tar.gz) · [ARM64](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-linux-aarch64-gnu-sdk.tar.gz) | [随包提供 libde265-rs](tools/release/README.md) |
+| macOS | [Apple Silicon](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-macos-arm64-sdk.tar.gz) | [Homebrew](tools/release/native.md) |
+| Windows | [x86-64 MinGW](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-windows-x86_64-gnu-sdk.tar.gz) | [MSYS2 UCRT64](tools/release/native.md) |
 
-需要静态库时，[从 main 分支构建](docs/p13-packaging.zh-CN.md)可同时生成 `libheif.so` 和 `libheif.a`。
+用 CMake 链接 `libheif::heif` 或 `libheif::heif_static`。静态库仍需链接外部编解码器。[C 示例](examples/cmake) · [SHA-256 校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS)
 
 ## 用 Rust 把 HEIC 转成 AVIF
 
@@ -30,7 +35,7 @@ SDK 默认使用随包的 [libde265-rs](https://github.com/lgdu/libde265-rs/rele
 
 ```sh
 sudo apt install build-essential pkg-config libde265-dev libdav1d-dev libaom-dev
-cargo add --git https://github.com/lgdu/libheif-rs --tag v0.1.0 \
+cargo add --git https://github.com/lgdu/libheif-rs --tag v0.2.0 \
   heif-heic heif-avif --features heif-avif/encode
 ```
 
