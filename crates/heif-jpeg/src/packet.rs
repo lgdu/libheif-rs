@@ -48,6 +48,27 @@ pub struct Header {
     /// Byte offset of the first start-of-scan marker.
     pub scan: usize,
 }
+
+/// Coded components, independent of the layout returned by the decoder.
+/// Four-channel JPEG is color, never an implicit opacity plane.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ColorModel {
+    Grayscale,
+    YCbCr,
+    /// Inverted CMYK, as used by Adobe and JPEG files with CMYK component IDs.
+    /// Without APP14 the sample polarity is a convention, not a signalled fact.
+    Cmyk {
+        adobe: bool,
+    },
+    Ycck,
+}
+
+impl ColorModel {
+    pub(crate) fn four(self) -> bool {
+        matches!(self, Self::Cmyk { .. } | Self::Ycck)
+    }
+}
+
 fn word(bytes: &[u8]) -> usize {
     u16::from_be_bytes([bytes[0], bytes[1]]) as usize
 }
@@ -93,6 +114,17 @@ fn sof(b: &[u8], limit: u64) -> Result<Header> {
                 _ => return Err(Unsupported("JPEG subsampling")),
             }
         }
+        4 => {
+            // These samples are rendered to opaque identity GBR. Reject
+            // ambiguous fourth components such as a private RGBA stream.
+            if !b[6..]
+                .chunks_exact(3)
+                .all(|c| (1..=4).contains(&(c[1] >> 4)) && (1..=4).contains(&(c[1] & 15)))
+            {
+                return Err(Invalid("JPEG sampling"));
+            }
+            Format::I444
+        }
         _ => return Err(Unsupported("JPEG components")),
     };
     Ok(Header {
@@ -105,21 +137,43 @@ fn sof(b: &[u8], limit: u64) -> Result<Header> {
 
 /// Inspect one JPEG elementary stream. Does not decode entropy data.
 pub fn inspect(data: &[u8]) -> Result<Header> {
+    Ok(inspect_color(data)?.0)
+}
+
+/// Inspect the signalled component model. For CMYK and YCCK, the header
+/// format denotes the decoded, opaque GBR planes, not raw ink samples.
+pub fn inspect_color(data: &[u8]) -> Result<(Header, ColorModel)> {
     markers(data, false, u64::from(MAX_PIXELS))
 }
 
 /// Check ispe at SOF, before processing any scan or selecting a decoder.
-pub(crate) fn inspect_picture(data: &[u8], size: (u32, u32)) -> Result<Header> {
+pub(crate) fn inspect_picture(data: &[u8], size: (u32, u32)) -> Result<(Header, ColorModel)> {
     let limit = heif_core::coded_pixel_limit(size, 64, u64::from(MAX_PIXELS));
     markers(data, false, limit)
 }
 /// Read coded dimensions even for a header-only JPEG. No cached SOF is reused.
 pub fn coded_size(data: &[u8]) -> Result<(u32, u32)> {
-    let h = markers(data, true, u64::from(MAX_PIXELS))?;
+    let (h, _) = markers(data, true, u64::from(MAX_PIXELS))?;
     Ok((h.width, h.height))
 }
 
-fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
+fn model(h: Header, ids: Option<[u8; 4]>, transform: Option<u8>) -> Result<(Header, ColorModel)> {
+    let color = if let Some(ids) = ids {
+        match transform {
+            None if ids == *b"CMYK" => ColorModel::Cmyk { adobe: false },
+            Some(0) if ids == *b"CMYK" || ids == [1, 2, 3, 4] => ColorModel::Cmyk { adobe: true },
+            Some(2) if ids == [1, 2, 3, 4] => ColorModel::Ycck,
+            _ => return Err(Unsupported("JPEG four-component color model")),
+        }
+    } else if h.format == Format::I400 {
+        ColorModel::Grayscale
+    } else {
+        ColorModel::YCbCr
+    };
+    Ok((h, color))
+}
+
+fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<(Header, ColorModel)> {
     if data.len() > MAX_PACKET {
         return Err(Limit);
     }
@@ -131,6 +185,8 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
     let mut in_scan = false;
     let mut frame: Option<Header> = None;
     let mut scans = 0;
+    let mut ids = None;
+    let mut transform = None;
     loop {
         if in_scan {
             pos += data[pos..]
@@ -149,7 +205,9 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
         pos += 1;
         match kind {
             0 | 0xd0..=0xd7 if in_scan => continue,
-            0xd9 if pos == data.len() && scans > 0 => return frame.ok_or(BAD),
+            0xd9 if pos == data.len() && scans > 0 => {
+                return model(frame.ok_or(BAD)?, ids, transform);
+            }
             0 | 1 | 0xd0..=0xd9 => return Err(BAD),
             _ => {}
         }
@@ -166,8 +224,11 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
                     return Err(Invalid("multiple JPEG frames"));
                 }
                 let h = sof(payload, limit)?;
+                if payload[5] == 4 {
+                    ids = Some([payload[6], payload[9], payload[12], payload[15]]);
+                }
                 if header_only {
-                    return Ok(h);
+                    return model(h, ids, transform);
                 }
                 frame = Some(h);
             }
@@ -187,6 +248,11 @@ fn markers(data: &[u8], header_only: bool, limit: u64) -> Result<Header> {
                     return Err(Limit);
                 }
                 in_scan = true;
+            }
+            0xee if payload.starts_with(b"Adobe") => {
+                if scans != 0 || payload.len() < 12 || transform.replace(payload[11]).is_some() {
+                    return Err(Invalid("JPEG Adobe marker"));
+                }
             }
             0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe => {}
             _ => return Err(Unsupported("JPEG marker")),

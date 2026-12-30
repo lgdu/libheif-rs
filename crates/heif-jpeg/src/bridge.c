@@ -30,7 +30,7 @@ static void setup(j_common_ptr ctx, struct error_state *state) {
 }
 
 static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
-                     unsigned w, unsigned h, int mono, uint8_t *dst) {
+                     unsigned w, unsigned h, int components, uint8_t *dst) {
     struct error_state state;
     setup((j_common_ptr)d, &state);
     if (setjmp(state.escape)) return -1;
@@ -38,16 +38,35 @@ static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
     jpeg_mem_src(d, src, len);
     if (jpeg_read_header(d, TRUE) != JPEG_HEADER_OK ||
         d->image_width != w || d->image_height != h ||
-        d->data_precision != 8 || d->num_components != (mono ? 1 : 3)) return -1;
-    d->out_color_space = mono ? JCS_GRAYSCALE : JCS_YCbCr;
+        d->data_precision != 8 || d->num_components != components) return -1;
+    const int mono = components == 1;
+    if (components == 4) {
+        if (d->jpeg_color_space != JCS_CMYK && d->jpeg_color_space != JCS_YCCK) return -1;
+        d->out_color_space = JCS_CMYK;
+    } else {
+        d->out_color_space = mono ? JCS_GRAYSCALE : JCS_YCbCr;
+    }
     if (!jpeg_start_decompress(d) || d->output_width != w || d->output_height != h ||
-        d->output_components != (mono ? 1 : 3)) return -1;
+        d->output_components != components) return -1;
 
     const size_t area = (size_t)w*h, cw = (w+1)/2, size = cw*((h+1)/2);
     JSAMPARRAY row = (*d->mem->alloc_sarray)((j_common_ptr)d, JPOOL_IMAGE,
                                               w*d->output_components, 1);
     for (unsigned y=0; y<h; y++) {
         if (jpeg_read_scanlines(d, row, 1) != 1) return -1;
+        if (components == 4) {
+            // Adobe-inverted CMYK. Combine each component with K once,
+            // rounding to nearest and storing the identity G,B,R layout.
+            for (unsigned x=0; x<w; x++) {
+                const uint8_t *ink = row[0] + 4*x;
+                const unsigned k = ink[3];
+                const size_t i = (size_t)y*w + x;
+                dst[i] = (uint8_t)((ink[1]*k + 127)/255);
+                dst[i + area] = (uint8_t)((ink[2]*k + 127)/255);
+                dst[i + 2*area] = (uint8_t)((ink[0]*k + 127)/255);
+            }
+            continue;
+        }
         // libheif's JPEG plugin selects the top left chroma sample of each
         // 2x2 group after libjpeg's normal scanline upsampling.
         for (unsigned x=0; x<w; x++) {
@@ -63,9 +82,9 @@ static int read_rows(j_decompress_ptr d, const uint8_t *src, unsigned long len,
 }
 
 int heif_rs_jpeg_read(const uint8_t *src, unsigned long len, unsigned w, unsigned h,
-                      int mono, uint8_t *dst) {
+                      int components, uint8_t *dst) {
     struct jpeg_decompress_struct d = {0};
-    int rc = read_rows(&d,src,len,w,h,mono,dst);
+    int rc = read_rows(&d,src,len,w,h,components,dst);
     jpeg_destroy_decompress(&d);
     return rc;
 }

@@ -938,6 +938,7 @@ fn write_images<const N: usize>(
                     let extra = edits.items.get(&id);
                     let hidden = edits.hidden.contains(&id)
                         || (extra.is_some()
+                            && id != primary
                             && !edits.canvases.contains(&id)
                             && Some(id) != alternative);
                     out.extend_from_slice(&[2, 0, 0, u8::from(hidden)]);

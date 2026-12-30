@@ -271,7 +271,7 @@ impl PrimaryItem<'_> {
         Ok((layout, index))
     }
 
-    fn decode_unc<'a>(
+    pub(super) fn decode_unc<'a>(
         &self,
         tile: Option<(u32, u32)>,
         budget: usize,

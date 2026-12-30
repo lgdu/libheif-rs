@@ -35,8 +35,8 @@ pub fn decode_planar_with_limits(
     backend: DecoderBackend,
     limits: DecodeLimits,
 ) -> Result<PlanarImage> {
-    let (item, info) = primary(file, backend, limits)?;
-    planar(info, &item.data, item.color, backend)
+    let (item, info, palette) = primary(file, backend, limits)?;
+    planar(info, &item.data, item.color, palette.as_ref(), backend)
 }
 
 fn shape(chroma: u8, depth: u8) -> Planes {
@@ -60,16 +60,54 @@ fn layout(w: u32, h: u32, chroma: u8, depth: u8) -> Result<Layout> {
     Ok(layout)
 }
 
-/// Decode unsigned 8/10/12/16-bit monochrome or YCbCr to separate dense
+pub(super) fn expand_palette(
+    info: Codestream,
+    packet: &[u8],
+    palette: &jpeg2000::RgbPalette,
+    backend: DecoderBackend,
+    mut rgb: [&mut [u8]; 3],
+) -> Result<()> {
+    let l = layout(info.width, info.height, 0, info.depth)?;
+    let index_bytes = if info.depth > 8 { 2 } else { 1 };
+    let sample_bytes = if palette.depth() > 8 { 2 } else { 1 };
+    let count = (info.width as usize)
+        .checked_mul(info.height as usize)
+        .ok_or(ItemError::Limit)?;
+    let len = count.checked_mul(index_bytes).ok_or(ItemError::Limit)?;
+    let indices = decode_bytes(info, packet, l, len, backend)?;
+    for (i, index) in indices.chunks_exact(index_bytes).enumerate() {
+        let value = if index_bytes == 2 {
+            u16::from_le_bytes([index[0], index[1]])
+        } else {
+            u16::from(index[0])
+        };
+        let start = i * sample_bytes;
+        for (plane, v) in rgb.iter_mut().zip(palette.rgb(value)?) {
+            plane[start..start + sample_bytes].copy_from_slice(&v.to_le_bytes()[..sample_bytes]);
+        }
+    }
+    Ok(())
+}
+
+/// Decode unsigned 8/10/12/16-bit monochrome, indexed RGB or YCbCr to separate dense
 /// little-endian component buffers, preserving the optional colour tag.
 pub fn decode_native_with_backend(
     file: &[u8],
     backend: DecoderBackend,
     limits: DecodeLimits,
 ) -> Result<Image> {
-    let (item, info) = primary(file, backend, limits)?;
+    let (item, info, palette) = primary(file, backend, limits)?;
     let (w, h) = (info.width, info.height);
     let l = layout(w, h, info.chroma, info.depth)?;
+    if let Some(palette) = palette {
+        let mut output = Planes::rgb(palette.depth().into(), false).blank(w, h)?;
+        output.color = item.color;
+        let [r, g, b] = output.planes.as_mut_slice() else {
+            unreachable!()
+        };
+        expand_palette(info, &item.data, &palette, backend, [r, g, b])?;
+        return Ok(output);
+    }
     let shape = shape(info.chroma, info.depth);
     let mut output = shape.blank(w, h)?;
     output.color = item.color;

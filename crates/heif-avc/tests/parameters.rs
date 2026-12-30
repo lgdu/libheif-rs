@@ -535,11 +535,18 @@ fn upstream_p1111_x264_encode() {
         let mut equal = "";
         if matches!(settings, ["x264:interlaced" | "x264:fake-interlaced", "1"]) {
             // The native plugin can emit non-progressive streams. The Rust
-            // AVC backend intentionally supports progressive layouts only.
+            // x264 encoder intentionally writes progressive layouts only.
             assert_eq!((reference_status, rust_status), ("ok", "progressive-only"));
             let native = fs::read(&file).unwrap();
             let config = PrimaryItem::parse(&native).unwrap().avc_config.unwrap();
             assert!(AvcEntry::parse(config).unwrap().interlaced());
+            #[cfg(feature = "ffmpeg")]
+            {
+                let picture =
+                    heif_avc::decode_planar_with_backend(&native, heif_avc::DecoderBackend::Ffmpeg)
+                        .unwrap();
+                assert_eq!((picture.width, picture.height), (96, 64));
+            }
         } else {
             assert_eq!(reference_status, rust_status, "{settings:?}");
             if let Ok(bytes) = encoded {

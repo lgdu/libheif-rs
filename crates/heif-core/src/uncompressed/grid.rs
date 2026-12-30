@@ -48,7 +48,10 @@ impl Layout {
 
 impl<'a> GridReader<'a> {
     pub fn parse(file: &'a [u8]) -> Result<Self> {
-        let grid = ImageIndex::parse(file)?.uncompressed_grid()?;
+        Self::from_index(&ImageIndex::parse(file)?)
+    }
+    pub(super) fn from_index(index: &ImageIndex<'a>) -> Result<Self> {
+        let grid = index.uncompressed_grid()?;
         if grid.has_auxiliary || !grid.orientation.is_empty() || grid.clean_aperture.is_some() {
             return Err(Error::Unsupported(
                 "uncompressed grid transforms or auxiliary images",
@@ -70,6 +73,12 @@ impl<'a> GridReader<'a> {
             first,
             selected: None,
         })
+    }
+    /// IDs follow the first tile's component order, including repeated
+    /// private URIs. Each selected tile is checked against this layout.
+    pub fn component_descriptions(&self) -> Result<components::Components> {
+        self.first
+            .component_descriptions(self.grid.width, self.grid.height)
     }
     pub fn dimensions(&self) -> (u32, u32) {
         (self.grid.width, self.grid.height)

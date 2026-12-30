@@ -9,6 +9,8 @@ use crate::{
 
 mod main_header;
 pub use main_header::{Component, MainHeader};
+mod palette;
+pub use palette::RgbPalette;
 mod properties;
 pub(crate) use properties::validate_palettes;
 pub use properties::{Channel, Layer, Mapping, Property};

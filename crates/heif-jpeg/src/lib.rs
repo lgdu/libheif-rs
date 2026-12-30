@@ -12,7 +12,7 @@ use std::ffi::{CStr, c_char, c_int, c_ulong};
 #[path = "../../native/decoder.rs"]
 mod decoder;
 mod packet;
-pub use packet::{Header, coded_size, inspect};
+pub use packet::{ColorModel, Header, coded_size, inspect, inspect_color};
 
 #[derive(Debug)]
 pub enum Error {
@@ -99,7 +99,7 @@ unsafe extern "C" {
         len: c_ulong,
         w: u32,
         h: u32,
-        mono: c_int,
+        components: c_int,
         out: *mut u8,
     ) -> c_int;
     fn heif_rs_jpeg_write(
@@ -153,14 +153,31 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
+    decode_checked(prefix, bytes, size, color, backend, None)
+}
+
+fn decode_checked(
+    prefix: &[u8],
+    bytes: &[u8],
+    size: (u32, u32),
+    color: Option<Nclx>,
+    backend: DecoderBackend,
+    pixel_depths: Option<&[u8]>,
+) -> Result<PlanarImage> {
     let data = packet::join(prefix, bytes)?;
-    let h = packet::inspect_picture(&data, size)?;
+    let (h, model) = packet::inspect_picture(&data, size)?;
+    if pixel_depths.is_some_and(|bits| {
+        (bits.len() != h.format.plane_count() && !(model.four() && bits.len() == 4))
+            || bits.iter().any(|&n| n != 8)
+    }) {
+        return Err(Error::Invalid("JPEG pixel information"));
+    }
     if (h.width, h.height) != size {
         return Err(Error::Invalid("JPEG coded size mismatch"));
     }
     let backend = decoder_info(backend)?.backend;
     let (w, height) = size;
-    let color = heif_pixels::source_color(
+    let mut color = heif_pixels::source_color(
         color,
         Nclx {
             primaries: 6,
@@ -169,28 +186,40 @@ pub fn decode_packet(
             full_range: true,
         },
     );
+    if model.four() {
+        // The fourth sample represents black ink. Both adapters return
+        // opaque, full-range G/B/R, never YUV with K as a separate Alpha.
+        color.matrix = 0;
+        color.full_range = true;
+    }
     #[cfg(heif_alt)]
     if backend == DecoderBackend::Ffmpeg {
+        if model == ColorModel::Ycck {
+            return Err(Error::Unsupported("FFmpeg YCCK output"));
+        }
         let mut d = decoder::Decoder::new(backend, 1, MAX_PIXELS)?;
         d.packet(&data, 0)?;
         return d.single(size, Some(color), h.format);
     }
-    let mono = h.format == Format::I400;
-    let format = if mono { Format::I400 } else { Format::I420 };
+    let (components, format) = match model {
+        ColorModel::Grayscale => (1, Format::I400),
+        ColorModel::YCbCr => (3, Format::I420),
+        ColorModel::Cmyk { .. } | ColorModel::Ycck => (4, Format::I444),
+    };
     let n = PlanarInfo::required_bytes(w, height, format).ok_or(Error::Limit)?;
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(n).map_err(|_| Error::Limit)?;
     pixels.resize(n, 0);
     // SAFETY: inspect and libjpeg independently check the coded dimensions.
-    // The output holds exactly one visible Y plane plus two rounded-up chroma
-    // planes for colour. Neither slice survives the synchronous C call.
+    // The component count selects the same dense layout in the C adapter:
+    // Y, YUV420 or three full-size GBR planes. Neither slice escapes.
     if unsafe {
         heif_rs_jpeg_read(
             data.as_ptr(),
             data.len() as c_ulong,
             w,
             height,
-            mono.into(),
+            components,
             pixels.as_mut_ptr(),
         )
     } != 0
@@ -219,20 +248,14 @@ pub fn decode_planar_with_backend(file: &[u8], backend: DecoderBackend) -> Resul
     if item.av1_config.is_some() || item.hevc_config.is_some() {
         return Err(Error::Invalid("JPEG item configuration"));
     }
-    let pic = decode_packet(
+    decode_checked(
         item.jpeg_config.unwrap_or_default(),
         &item.data,
         (item.width, item.height),
         item.color,
         backend,
-    )?;
-    if item
-        .pixel_depths
-        .is_some_and(|bits| bits.len() != pic.format.plane_count() || bits.iter().any(|&n| n != 8))
-    {
-        return Err(Error::Invalid("JPEG pixel information"));
-    }
-    Ok(pic)
+        item.pixel_depths,
+    )
 }
 pub fn decode_planar(file: &[u8]) -> Result<PlanarImage> {
     decode_planar_with_backend(file, DecoderBackend::Auto)

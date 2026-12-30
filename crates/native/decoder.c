@@ -204,6 +204,19 @@ int NAME(receive)(Decoder *d, Picture *p) {
             p->chroma = 2; break;
         case AV_PIX_FMT_YUV444P: case AV_PIX_FMT_YUVJ444P:
         case AV_PIX_FMT_YUV444P10: case AV_PIX_FMT_YUV444P12:
+            p->chroma = 3; break;
+#ifdef HEIF_JPEG
+        // FFmpeg returns inverted CMYK as RGB plus an opaque fourth
+        // plane. Only omit that plane after checking every visible sample.
+        case AV_PIX_FMT_GBRAP:
+            if (!img->data[3] || img->width <= 0 || img->height <= 0 ||
+                img->linesize[3] < img->width) return -1;
+            for (int y = 0; y < img->height; ++y) {
+                const uint8_t *a = img->data[3] + (size_t)y * img->linesize[3];
+                for (int x = 0; x < img->width; ++x) if (a[x] != 255) return -1;
+            }
+            p->chroma = 3; break;
+#endif
         case AV_PIX_FMT_GBRP: case AV_PIX_FMT_GBRP10: case AV_PIX_FMT_GBRP12:
             p->chroma = 3; break;
         default: return -1;

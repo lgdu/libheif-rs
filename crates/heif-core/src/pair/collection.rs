@@ -764,6 +764,16 @@ impl StillEdits {
         self.write_rasters(primary, b"mski", b"mif1\0\0\0\0mif1miaf")
     }
 
+    pub(crate) fn write_uncompressed_alpha(mut self, premultiplied: bool) -> Result<Vec<u8>> {
+        self.property(2, 2, *b"auxC", AV1_ALPHA.to_vec(), true)?;
+        self.reference(2, *b"auxl", 2, &[1])?;
+        self.hidden.insert(2);
+        if premultiplied {
+            self.reference(2, *b"prem", 1, &[2])?;
+        }
+        self.write_rasters(1, b"unci", b"mif1\0\0\0\0mif1iso8")
+    }
+
     fn write_rasters(&self, primary: u32, kind: &[u8; 4], brands: &[u8]) -> Result<Vec<u8>> {
         self.check(self.items.len(), &[])?;
         let mut props = Properties::default();

@@ -291,7 +291,8 @@ impl SingleImageWriter<'_> {
         color: Option<Nclx>,
     ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
-        let mono = chroma == 0;
+        let mut mono = chroma == 0;
+        let mut pixel_depth = depth;
         let ratio = self.pixel_aspect_ratio;
         let mut miaf_profile = true;
         let (item_type, brand, (w, h), config_len, payload_len) = match self.image {
@@ -331,10 +332,15 @@ impl SingleImageWriter<'_> {
             }
             SingleImage::Jpeg2000 { header, packet } => {
                 let s = crate::jpeg2000::Codestream::parse(packet)?;
-                s.check_header(header)?;
-                if (s.width, s.height, s.depth, s.chroma) != (width, height, depth, chroma)
-                    || !mono && color.is_some_and(|c| c.matrix == 0)
-                {
+                if let Some(palette) = s.still_palette(header, color)? {
+                    // SIZ describes one index. pixi describes the three
+                    // reconstructed color channels, at the palette precision.
+                    mono = false;
+                    pixel_depth = palette.depth();
+                } else if !mono && color.is_some_and(|c| c.matrix == 0) {
+                    return Err(Invalid("JPEG 2000 direct RGB"));
+                }
+                if (s.width, s.height, s.depth, s.chroma) != (width, height, depth, chroma) {
                     return Err(Invalid("JPEG 2000 dimensions or color"));
                 }
                 (
@@ -499,7 +505,10 @@ impl SingleImageWriter<'_> {
         if mono {
             out.leaf(b"pixi", &[0, 0, 0, 0, 1, depth]);
         } else {
-            out.leaf(b"pixi", &[0, 0, 0, 0, 3, depth, depth, depth]);
+            out.leaf(
+                b"pixi",
+                &[0, 0, 0, 0, 3, pixel_depth, pixel_depth, pixel_depth],
+            );
         }
         if let Some((horizontal, vertical)) = ratio {
             let pasp = out.start(b"pasp");

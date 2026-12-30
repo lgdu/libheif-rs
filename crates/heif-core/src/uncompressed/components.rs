@@ -181,11 +181,16 @@ impl ImageIndex<'_> {
     /// Native coded dimensions before applying clean aperture or orientation.
     /// Supports uncompressed items and AV1/HEVC with optional external alpha.
     pub fn component_descriptions(&self, id: u32) -> Result<Components> {
+        if id == self.primary_id() && self.item(id).is_some_and(|item| item.kind == *b"grid") {
+            return GridReader::from_index(self)?.component_descriptions();
+        }
         let item = self.resolve(id)?;
         let alpha = self.alpha_image_id(id)?;
         if item.kind == *b"unci" {
             if alpha.is_some() {
-                return Err(Error::Unsupported("external uncompressed alpha"));
+                return AlphaReader::open(self, id)?
+                    .layout()?
+                    .component_descriptions(item.width, item.height);
             }
             return item
                 .coded_view()

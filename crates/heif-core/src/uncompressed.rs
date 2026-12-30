@@ -9,8 +9,10 @@ use crate::{
     boxes::{Reader, Result},
     writer::Writer,
 };
+mod alpha;
 pub mod boxes;
 pub mod components;
+pub use alpha::AlphaReader;
 mod compression;
 mod convert;
 mod display;

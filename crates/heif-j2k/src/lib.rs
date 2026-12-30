@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Unsigned monochrome and YCbCr JPEG 2000 / HTJ2K images and tracks.
+//! Indexed RGB stills use one index plane and an explicit full-range identity tag.
 //! The container, marker checks and encoder policies are in Rust.
 //! Native codecs only see a single, bounded codestream or planar buffer.
 mod native;
@@ -150,7 +151,7 @@ pub fn decode_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
-    let info = checked_packet(
+    let (info, palette) = checked_packet(
         header,
         packet,
         size,
@@ -158,7 +159,7 @@ pub fn decode_packet(
         backend,
         DecodeLimits::default(),
     )?;
-    planar(info, packet, color, backend)
+    planar(info, packet, color, palette.as_ref(), backend)
 }
 
 fn checked_packet(
@@ -168,23 +169,24 @@ fn checked_packet(
     color: Option<Nclx>,
     backend: DecoderBackend,
     limits: DecodeLimits,
-) -> Result<Codestream> {
+) -> Result<(Codestream, Option<jpeg2000::RgbPalette>)> {
     limits.check(packet, backend)?;
     let info = Codestream::parse(packet)?;
-    info.check_header(header)?;
+    let palette = info.still_palette(header, color)?;
     if size != (info.width, info.height) {
         return Err(ItemError::Invalid("JPEG 2000 dimensions").into());
     }
     if info.chroma != 0 && color.is_some_and(|c| c.matrix == 0) {
         return Err(ItemError::Unsupported("JPEG 2000 RGB").into());
     }
-    Ok(info)
+    Ok((info, palette))
 }
 
 fn planar(
     info: Codestream,
     packet: &[u8],
     color: Option<Nclx>,
+    palette: Option<&jpeg2000::RgbPalette>,
     backend: DecoderBackend,
 ) -> Result<PlanarImage> {
     use Format::*;
@@ -194,7 +196,7 @@ fn planar(
         [I422, I422p10, I422p12],
         [I444, I444p10, I444p12],
     ];
-    let depth = match info.depth {
+    let depth = match palette.map_or(info.depth, |p| p.depth()) {
         8 => 0,
         10 => 1,
         12 => 2,
@@ -205,11 +207,26 @@ fn planar(
             .into());
         }
     };
-    let format = formats[info.chroma as usize][depth];
+    let chroma = if palette.is_some() {
+        3
+    } else {
+        info.chroma as usize
+    };
+    let format = formats[chroma][depth];
     let layout = Layout::new(info.width, info.height, format)?;
     let len =
         PlanarInfo::required_bytes(info.width, info.height, format).ok_or(ItemError::Limit)?;
-    let bytes = decode_bytes(info, packet, layout, len, backend)?;
+    let bytes = if let Some(palette) = palette {
+        // Identity matrix means the planar API stores G, B, R in order.
+        let mut bytes = heif_pixels::reserve_pixels(len).map_err(Error::Pixels)?;
+        bytes.resize(len, 0);
+        let (g, br) = bytes.split_at_mut(len / 3);
+        let (b, r) = br.split_at_mut(len / 3);
+        native::expand_palette(info, packet, palette, backend, [r, g, b])?;
+        bytes
+    } else {
+        decode_bytes(info, packet, layout, len, backend)?
+    };
     Ok(PlanarImage {
         width: info.width,
         height: info.height,
@@ -262,7 +279,7 @@ fn primary(
     file: &[u8],
     backend: DecoderBackend,
     limits: DecodeLimits,
-) -> Result<(PrimaryItem<'_>, Codestream)> {
+) -> Result<(PrimaryItem<'_>, Codestream, Option<jpeg2000::RgbPalette>)> {
     let item = PrimaryItem::parse(file)?;
     if &item.kind != b"j2k1"
         || item.has_transform
@@ -275,7 +292,7 @@ fn primary(
         return Err(ItemError::Invalid("JPEG 2000 configuration").into());
     }
     let header = item.jpeg_config.ok_or(ItemError::Missing("j2kH"))?;
-    let info = checked_packet(
+    let (info, palette) = checked_packet(
         header,
         &item.data,
         (item.width, item.height),
@@ -284,13 +301,15 @@ fn primary(
         limits,
     )?;
     if let Some(depths) = item.pixel_depths {
-        if depths.len() != usize::from(jpeg2000::components(header)?)
-            || depths.iter().any(|&b| b != info.depth)
-        {
+        let (n, d) = match &palette {
+            Some(p) => (3, p.depth()),
+            None => (if info.chroma == 0 { 1 } else { 3 }, info.depth),
+        };
+        if depths.len() != n || depths.iter().any(|&b| b != d) {
             return Err(ItemError::Invalid("JPEG 2000 pixel information").into());
         }
     }
-    Ok((item, info))
+    Ok((item, info, palette))
 }
 pub fn decode_planar(file: &[u8]) -> Result<PlanarImage> {
     decode_planar_with_backend(file, DecoderBackend::Auto)

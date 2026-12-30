@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-//! Opaque, progressive AVC (H.264) HEIF primary items and visual tracks.
+//! Opaque AVC (H.264) HEIF primary items and visual tracks.
+//! FFmpeg can also deliver interlaced pictures as stored full frames, in
+//! their original line order. Field-rate output and deinterlacing are not applied.
 //! The `openh264` feature supports 8-bit grey and 4:2:0. When `ffmpeg` is enabled
 //! it takes priority for Auto and supports more depths and subsampling.
 //! Explicit requests are never silently replaced. `x264` enables encoding.
@@ -151,7 +153,9 @@ impl Decoder {
         backend: DecoderBackend,
         threads: u32,
     ) -> Result<Self> {
-        if entry.interlaced() {
+        // FFmpeg supplies a full woven frame. The same size, timestamp and
+        // single-output checks below still reject unpaired fields.
+        if entry.interlaced() && backend != DecoderBackend::Ffmpeg {
             return Err(Error::Unsupported("interlaced stream"));
         }
         if entry.dimensions() != size {

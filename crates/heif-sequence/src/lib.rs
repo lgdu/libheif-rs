@@ -94,6 +94,19 @@ pub struct DecoderBackends {
     pub hevc: heif_core::DecoderBackend,
 }
 
+impl DecoderBackends {
+    fn resolve(self) -> Result<Self> {
+        Ok(Self {
+            av1: heif_avif::decoder_info(self.av1)
+                .map_err(DecodeError::Av1)?
+                .backend,
+            hevc: heif_heic::decoder_info(self.hevc)
+                .map_err(DecodeError::Hevc)?
+                .backend,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Selection {
     video: DecoderBackends,
@@ -299,6 +312,7 @@ pub struct SequenceDecoder<'a> {
     passes: u32,
     pass: u32,
     next: usize,
+    failed: Option<(u32, usize)>,
 }
 
 impl<'a> SequenceDecoder<'a> {
@@ -376,8 +390,7 @@ impl<'a> SequenceDecoder<'a> {
         if !(1..=64).contains(&threads) || max_plays == 0 {
             return Err(DecodeError::Invalid("threads or playback limit"));
         }
-        heif_avif::decoder_info(selection.av1).map_err(DecodeError::Av1)?;
-        heif_heic::decoder_info(selection.hevc).map_err(DecodeError::Hevc)?;
+        let selection = selection.resolve()?;
         let passes = match track.plays {
             SequencePlays::Infinite => max_plays,
             SequencePlays::Finite(n) => n.min(max_plays.into()) as u32,
@@ -408,7 +421,43 @@ impl<'a> SequenceDecoder<'a> {
             passes,
             pass: 0,
             next: 0,
+            failed: None,
         })
+    }
+
+    /// The effective AV1 and HEVC choices with Auto resolved.
+    pub fn video_backends(&self) -> DecoderBackends {
+        self.selection.video
+    }
+
+    /// Change AV1 and HEVC choices together without advancing playback.
+    /// Both are validated before releasing any active cursor. Only changed
+    /// codecs reopen, from their own sync point, on the next output.
+    pub fn set_video_backends(&mut self, choices: DecoderBackends) -> Result<()> {
+        let video = choices.resolve()?;
+        let previous = self.selection.video;
+        for stream in [&mut self.color, &mut self.alpha, &mut self.depth] {
+            let reset = match &stream.backend {
+                Some(Backend::Av1(_)) => previous.av1 != video.av1,
+                Some(Backend::Hevc(_)) => previous.hevc != video.hevc,
+                _ => false,
+            };
+            if reset {
+                *stream = Stream::default();
+            }
+        }
+        self.selection.video = video;
+        Ok(())
+    }
+
+    /// Retry a failed decode at its original pass and presentation index.
+    /// A failure stops iteration. Change the backend explicitly if desired,
+    /// then retry once with fresh color, Alpha and depth cursors. A failed
+    /// retry leaves the same frame pending. Success or a successful seek
+    /// clears the pending frame. No retry or codec substitution is implicit.
+    pub fn retry_frame(&mut self) -> Result<SequenceFrame> {
+        let (pass, index) = self.failed.ok_or(DecodeError::Invalid("no failed frame"))?;
+        self.read(pass.into(), index)
     }
 
     /// Select the AVC decoder. A change discards only active AVC state.
@@ -502,6 +551,7 @@ impl<'a> SequenceDecoder<'a> {
             self.alpha = Stream::default();
             self.depth = Stream::default();
         }
+        self.failed = Some((pass as u32, index));
         self.pass = self.passes;
         let image = self
             .color
@@ -521,6 +571,7 @@ impl<'a> SequenceDecoder<'a> {
             .depth_track()
             .map(|a| aux(&mut self.depth, a))
             .transpose()?;
+        self.failed = None;
         let play_index = pass as u32;
         if index + 1 == t.pass_frame_count(pass) {
             self.pass = play_index + 1;
@@ -552,3 +603,6 @@ impl Iterator for SequenceDecoder<'_> {
         Some(self.read(self.pass.into(), self.next))
     }
 }
+
+#[cfg(test)]
+mod recovery;
