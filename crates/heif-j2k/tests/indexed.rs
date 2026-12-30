@@ -163,7 +163,7 @@ fn invalid_index_or_channel_cannot_be_interpreted_as_luma() {
     }
     for invalid in [
         mapped([2, 0, 3], 8),
-        mapped([0, 1, 2], 9),
+        mapped([3, 1, 2], 9),
         [header.clone(), header.clone()].concat(),
     ] {
         assert!(s.still_palette(&invalid, Some(RGB)).is_err());
@@ -298,4 +298,126 @@ fn indexed_alpha_requires_one_whole_image_association_and_a_valid_index() {
     assert!(
         decode_indexed_with_backend(&data, DecoderBackend::Auto, DecodeLimits::default()).is_err()
     );
+}
+
+#[test]
+fn independently_signed_columns_follow_cmap_cdef_and_pixi() {
+    use heif_core::{
+        jpeg2000::{PaletteColumn, PaletteTable},
+        uncompressed::SampleFormat,
+    };
+    let (packet, indices) = indices(Format::I400, 3);
+    let rows = [[0, 1, 2, 1], [31, 0x3ff, 0xffff, 0], [17, 0x200, 0x8000, 1]];
+    // A, G, R, B. Signed one-bit samples have only the codes 0 and -1.
+    let columns = [(5, false), (10, true), (16, true), (1, true)]
+        .map(|(depth, signed)| PaletteColumn { depth, signed });
+    let table = PaletteTable::new(&columns, rows.into_iter().flatten().collect()).unwrap();
+    let mut h = rgba_table(1, 0, 8, 8).0;
+    let start = h.windows(4).position(|w| w == b"pclr").unwrap() - 4;
+    let size = u32::from_be_bytes(h[start..start + 4].try_into().unwrap()) as usize;
+    h.splice(start..start + size, table.to_box());
+    let file = SingleImage::Jpeg2000 {
+        header: &h,
+        packet: &packet,
+    }
+    .mux_jpeg2000(RGB)
+    .unwrap();
+    let depths = [16, 10, 1, 5];
+    assert_eq!(
+        PrimaryItem::parse(&file).unwrap().pixel_depths.unwrap(),
+        depths
+    );
+    let expected = [2, 1, 3, 0].map(|c| {
+        let width = usize::from(columns[c].depth).div_ceil(8);
+        let mut out = Vec::new();
+        for &i in &indices {
+            out.extend_from_slice(&rows[usize::from(i)][c].to_le_bytes()[..width]);
+        }
+        out
+    });
+    for decoder in available_decoders() {
+        let decoded =
+            decode_indexed_with_backend(&file, decoder.backend, Default::default()).unwrap();
+        assert_eq!(decoded.image.planes, expected);
+        for (i, c) in decoded.image.layout.components.iter().enumerate() {
+            assert_eq!(c.depth, u16::from(depths[i]));
+            assert_eq!(
+                c.format,
+                if i == 3 {
+                    SampleFormat::Unsigned
+                } else {
+                    SampleFormat::Signed
+                }
+            );
+        }
+        assert!(decode_planar_with_backend(&file, decoder.backend).is_err());
+    }
+    let mut bad = file;
+    let pixi = bad.windows(4).position(|w| w == b"pixi").unwrap();
+    bad[pixi + 10] = 16;
+    assert!(decode_indexed_with_backend(&bad, DecoderBackend::Auto, Default::default()).is_err());
+}
+
+#[test]
+fn signed_source_clamps_only_on_request_and_cannot_be_exposed_as_luma() {
+    let header = mapped([0, 1, 2], 9);
+    for format in [Format::I400, Format::I400p10, Format::I400p12] {
+        let shift = 1i32 << (format.bit_depth() - 1);
+        for values in [[0, 1, 2], [-1, 0, 1], [0, 1, 3]] {
+            let image = PlanarImage {
+                width: 33,
+                height: 16,
+                format,
+                source_color: heif_pixels::ENCODE_COLOR,
+                bytes: (0..33 * 16)
+                    .flat_map(|i| {
+                        ((values[i % 3] + shift) as u16)
+                            .to_le_bytes()
+                            .into_iter()
+                            .take(format.bytes_per_sample())
+                    })
+                    .collect(),
+            };
+            let mut packet =
+                encode_packet(&image, Encoder::OpenJpeg(EncodeMode::Lossless)).unwrap();
+            // Reversible mono JPEG 2000 applies no DC level shift to signed indices.
+            assert_eq!(packet[42] + 1, format.bit_depth());
+            packet[42] |= 128;
+            assert!(Codestream::parse(&packet).is_err());
+            assert!(Codestream::parse_still(&packet, &jpeg2000::header(true), None).is_err());
+            let file = SingleImage::Jpeg2000 {
+                header: &header,
+                packet: &packet,
+            }
+            .mux_jpeg2000(RGB)
+            .unwrap();
+            let strict =
+                decode_indexed_with_backend(&file, DecoderBackend::Auto, DecodeLimits::default());
+            assert_eq!(
+                strict.is_ok(),
+                values == [0, 1, 2],
+                "{format:?}: {strict:?}"
+            );
+            let out = decode_indexed_with_policy(
+                &file,
+                DecoderBackend::OpenJpeg,
+                Default::default(),
+                IndexPolicy::Clamp,
+            )
+            .unwrap();
+            for (c, plane) in out.image.planes.iter().enumerate() {
+                for (i, v) in plane.chunks_exact(2).enumerate() {
+                    let row = values[i % 3].clamp(0, 2) as usize;
+                    assert_eq!(
+                        u16::from_le_bytes([v[0], v[1]]),
+                        u16::from(COLORS[row][c]) << 1
+                    );
+                }
+            }
+            assert!(
+                decode_indexed_with_backend(&file, DecoderBackend::Ffmpeg, Default::default())
+                    .is_err()
+            );
+        }
+    }
 }

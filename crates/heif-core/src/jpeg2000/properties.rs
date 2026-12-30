@@ -37,7 +37,7 @@ pub enum Property {
     },
 }
 
-fn allocate<T>(count: usize, limit: usize) -> Result<Vec<T>> {
+pub(super) fn allocate<T>(count: usize, limit: usize) -> Result<Vec<T>> {
     if count > limit / size_of::<T>() {
         return Err(Error::Limit);
     }
@@ -110,29 +110,12 @@ impl Property {
                 Self::Layers(rows)
             }
             b"pclr" => {
-                let (n, raw) = palette_header(&mut r)?;
-                let cols = raw.len();
-                if raw.iter().any(|&p| p > 15) {
-                    return Err(Error::Unsupported("signed or wide pclr column"));
-                }
-                let stride = cols + raw.iter().filter(|&&p| p >= 8).count();
-                if n * stride != r.0.len() {
-                    return Err(Error::Invalid("pclr entries"));
-                }
-                if charge_rows && n > limit / (size_of::<Vec<u16>>() + cols * size_of::<u16>()) {
-                    return Err(Error::Limit);
-                }
-                let mut depths = allocate(cols, limit)?;
-                depths.extend(raw.iter().map(|p| p + 1));
-                let mut entries = allocate(n * cols, limit - cols)?;
-                for _ in 0..n {
-                    for &bits in &depths {
-                        let v = r.uint(if bits > 8 { 2 } else { 1 })?;
-                        if v >= 1 << bits {
-                            return Err(Error::Invalid("pclr value"));
-                        }
-                        entries.push(v as u16);
-                    }
+                let super::PaletteTable {
+                    formats: mut depths,
+                    entries,
+                } = super::PaletteTable::read(&mut r, limit, charge_rows, false)?;
+                for byte in &mut depths {
+                    *byte += 1;
                 }
                 Self::Palette { depths, entries }
             }
@@ -238,7 +221,7 @@ pub(crate) fn validate_palettes(data: &[u8]) -> Result<()> {
     walk(data, 1, &mut remaining)
 }
 
-fn palette_header<'a>(r: &mut Reader<'a>) -> Result<(usize, &'a [u8])> {
+pub(super) fn palette_header<'a>(r: &mut Reader<'a>) -> Result<(usize, &'a [u8])> {
     let n = r.uint(2)?;
     let cols = r.uint(1)?;
     if cols == 0 {

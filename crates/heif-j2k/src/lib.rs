@@ -6,8 +6,9 @@
 mod native;
 mod parameters;
 pub use native::{
-    DecodeLimits, IndexedImage, decode_indexed_with_backend, decode_native_with_backend,
-    decode_planar_with_limits, encode_native,
+    DecodeLimits, IndexPolicy, IndexedImage, decode_indexed_with_backend,
+    decode_indexed_with_policy, decode_native_with_backend, decode_planar_with_limits,
+    encode_native,
 };
 pub use parameters::J2kParameters;
 
@@ -60,6 +61,7 @@ struct Layout {
     planes: u32,
     dx: u32,
     dy: u32,
+    signed_index: u32,
 }
 impl Layout {
     fn new(w: u32, h: u32, format: Format) -> Result<Self> {
@@ -70,6 +72,7 @@ impl Layout {
             w,
             h,
             depth: format.bit_depth().into(),
+            signed_index: 0,
             planes: format.plane_count() as u32,
             dx: format.chroma_divisor() as u32,
             dy: format.chroma_divisor_y() as u32,
@@ -172,8 +175,7 @@ fn checked_packet(
     limits: DecodeLimits,
 ) -> Result<(Codestream, Option<jpeg2000::RgbPalette>)> {
     limits.check(packet, backend)?;
-    let info = Codestream::parse(packet)?;
-    let palette = info.still_palette(header, color)?;
+    let (info, palette) = Codestream::parse_still(packet, header, color)?;
     if size != (info.width, info.height) {
         return Err(ItemError::Invalid("JPEG 2000 dimensions").into());
     }
@@ -197,6 +199,13 @@ fn planar(
         [I422, I422p10, I422p12],
         [I444, I444p10, I444p12],
     ];
+    if palette.is_some_and(|p| {
+        p.rgb_columns()
+            .iter()
+            .any(|c| c.signed || c.depth != p.depth())
+    }) {
+        return Err(ItemError::Unsupported("use native planes for mixed or signed palette").into());
+    }
     if palette.is_some_and(|p| p.alpha_depth().is_some()) {
         return Err(
             ItemError::Unsupported("use decode_indexed_with_backend for palette opacity").into(),
@@ -228,7 +237,15 @@ fn planar(
         bytes.resize(len, 0);
         let (g, br) = bytes.split_at_mut(len / 3);
         let (b, r) = br.split_at_mut(len / 3);
-        native::expand_palette(info, packet, palette, backend, [r, g, b], None)?;
+        native::expand_palette(
+            info,
+            packet,
+            palette,
+            backend,
+            [r, g, b],
+            None,
+            IndexPolicy::Strict,
+        )?;
         bytes
     } else {
         decode_bytes(info, packet, layout, len, backend)?
@@ -250,6 +267,9 @@ fn decode_bytes(
     backend: DecoderBackend,
 ) -> Result<Vec<u8>> {
     let backend = decoder_info(backend)?.backend;
+    if layout.signed_index != 0 && backend != DecoderBackend::OpenJpeg {
+        return Err(ItemError::Unsupported("signed palette indices require OpenJPEG").into());
+    }
     let mut bytes = heif_pixels::reserve_pixels(len).map_err(Error::Pixels)?;
     // SAFETY: packet and layout remain live. The adapter checks the decoded
     // plane geometry against layout and writes exactly len bytes on success.
@@ -307,14 +327,17 @@ fn primary(
         limits,
     )?;
     if let Some(depths) = item.pixel_depths {
-        let (n, d, opacity) = match &palette {
-            Some(p) => (3, p.depth(), p.alpha_depth()),
-            None => (if info.chroma == 0 { 1 } else { 3 }, info.depth, None),
+        let matches = if let Some(p) = &palette {
+            depths.iter().copied().eq(p
+                .rgb_columns()
+                .map(|c| c.depth)
+                .into_iter()
+                .chain(p.alpha_depth()))
+        } else {
+            depths.len() == (if info.chroma == 0 { 1 } else { 3 })
+                && depths.iter().all(|&d| d == info.depth)
         };
-        if depths.len() != n + usize::from(opacity.is_some())
-            || depths[..n].iter().any(|&b| b != d)
-            || depths.get(n).copied() != opacity
-        {
+        if !matches {
             return Err(ItemError::Invalid("JPEG 2000 pixel information").into());
         }
     }

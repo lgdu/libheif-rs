@@ -21,7 +21,7 @@ extern "C" {
 
 namespace {
 struct Layout {
-  uint32_t w, h, depth, planes, dx, dy;
+  uint32_t w, h, depth, planes, dx, dy, signed_index;
   uint32_t sx(uint32_t i) const { return i ? dx : 1; }
   uint32_t sy(uint32_t i) const { return i ? dy : 1; }
   uint32_t width(uint32_t i) const { return (w - 1) / sx(i) + 1; }
@@ -123,15 +123,16 @@ bool decode_opj(const Layout& l, Buffer& b, uint8_t* dst, bool verify = false) {
     return false;
   for (uint32_t i = 0; i < l.planes; i++) {
     const auto& c = img->comps[i];
-    if (!c.data || c.sgnd || c.prec != l.depth || c.w != l.width(i) || c.h != l.height(i) ||
+    if (!c.data || c.sgnd != l.signed_index || c.prec != l.depth || c.w != l.width(i) || c.h != l.height(i) ||
         c.dx != l.sx(i) || c.dy != l.sy(i))
       return false;
     for (size_t k = 0; k < size_t(c.w) * c.h; k++) {
-      if (uint32_t(c.data[k]) >= (1u << l.depth)) return false;
+      const uint32_t bias = l.signed_index ? 1u << (l.depth - 1) : 0;
+      if (uint32_t(c.data[k]) + bias >= (1u << l.depth)) return false;
       if (verify) {
         if (l.read(candidate) != c.data[k]) return false;
       } else {
-        l.write(dst, c.data[k]);
+        l.write(dst, uint32_t(c.data[k]) & ((1u << l.depth) - 1));
       }
     }
   }

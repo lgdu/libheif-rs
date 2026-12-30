@@ -60,6 +60,16 @@ fn layout(w: u32, h: u32, chroma: u8, depth: u8) -> Result<Layout> {
     Ok(layout)
 }
 
+/// Policy for palette indices outside the table. Applies after sign extension.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum IndexPolicy {
+    /// Reject negative indices and indices at or above the number of rows.
+    #[default]
+    Strict,
+    /// Repeat the nearest endpoint, as in OpenJPEG's JP2 palette expansion.
+    Clamp,
+}
+
 pub(super) fn expand_palette(
     info: Codestream,
     packet: &[u8],
@@ -67,10 +77,18 @@ pub(super) fn expand_palette(
     backend: DecoderBackend,
     mut rgb: [&mut [u8]; 3],
     mut alpha: Option<&mut [u8]>,
+    policy: IndexPolicy,
 ) -> Result<()> {
-    let l = layout(info.width, info.height, 0, info.depth)?;
+    let mut l = layout(info.width, info.height, 0, info.depth)?;
+    l.signed_index = u32::from(palette.signed_index());
+    let index_format = jpeg2000::PaletteColumn {
+        depth: info.depth,
+        signed: palette.signed_index(),
+    };
     let index_bytes = if info.depth > 8 { 2 } else { 1 };
-    let sample_bytes = if palette.depth() > 8 { 2 } else { 1 };
+    let widths = palette
+        .rgb_columns()
+        .map(|c| usize::from(c.depth).div_ceil(8));
     let opacity_bytes = usize::from(palette.alpha_depth().unwrap_or(0)).div_ceil(8);
     let count = (info.width as usize)
         .checked_mul(info.height as usize)
@@ -83,13 +101,20 @@ pub(super) fn expand_palette(
         } else {
             u16::from(index[0])
         };
-        let start = i * sample_bytes;
-        let rgba = palette.rgba(value)?;
+        let value = index_format.value(value)?;
+        let row = match policy {
+            IndexPolicy::Strict => {
+                u16::try_from(value).map_err(|_| ItemError::Invalid("pclr index"))?
+            }
+            IndexPolicy::Clamp => value.clamp(0, palette.rows() as i32 - 1) as u16,
+        };
+        let rgba = palette.rgba(row)?;
         if let Some(plane) = alpha.as_deref_mut() {
             let at = i * opacity_bytes;
             plane[at..at + opacity_bytes].copy_from_slice(&rgba[3].to_le_bytes()[..opacity_bytes]);
         }
-        for (plane, v) in rgb.iter_mut().zip(rgba) {
+        for ((plane, v), sample_bytes) in rgb.iter_mut().zip(rgba).zip(widths) {
+            let start = i * sample_bytes;
             plane[start..start + sample_bytes].copy_from_slice(&v.to_le_bytes()[..sample_bytes]);
         }
     }
@@ -109,10 +134,18 @@ fn indexed(
     info: Codestream,
     palette: &jpeg2000::RgbPalette,
     backend: DecoderBackend,
+    policy: IndexPolicy,
 ) -> Result<IndexedImage> {
     let mut layout = Planes::rgb(palette.depth().into(), palette.alpha_depth().is_some());
-    if let Some(depth) = palette.alpha_depth() {
-        layout.components[3].depth = depth.into();
+    let formats = palette
+        .rgb_columns()
+        .into_iter()
+        .chain(palette.alpha_column());
+    for (component, format) in layout.components.iter_mut().zip(formats) {
+        component.depth = format.depth.into();
+        if format.signed {
+            component.format = SampleFormat::Signed;
+        }
     }
     let mut image = layout.blank(info.width, info.height)?;
     image.color = item.color;
@@ -126,6 +159,7 @@ fn indexed(
         backend,
         [r, g, b],
         tail.first_mut().map(Vec::as_mut_slice),
+        policy,
     )?;
     Ok(IndexedImage {
         image,
@@ -134,15 +168,28 @@ fn indexed(
 }
 
 /// Decode a JPEG 2000 palette, including straight and premultiplied opacity.
-/// The fourth component can have its own unsigned depth from 1 through 16.
+/// Each component retains its signedness and precision, from 1 to 16 bits.
+/// Indices outside the table fail. See [decode_indexed_with_policy].
 pub fn decode_indexed_with_backend(
     file: &[u8],
     backend: DecoderBackend,
     limits: DecodeLimits,
 ) -> Result<IndexedImage> {
+    decode_indexed_with_policy(file, backend, limits, IndexPolicy::Strict)
+}
+
+/// Decode indexed samples with an explicit out-of-table policy. Signed
+/// indices require the OpenJPEG backend. The output retains the low
+/// declared bits of each component in dense little-endian sample slots.
+pub fn decode_indexed_with_policy(
+    file: &[u8],
+    backend: DecoderBackend,
+    limits: DecodeLimits,
+    policy: IndexPolicy,
+) -> Result<IndexedImage> {
     let (item, info, palette) = primary(file, backend, limits)?;
     let palette = palette.ok_or(ItemError::Missing("pclr"))?;
-    indexed(&item, info, &palette, backend)
+    indexed(&item, info, &palette, backend, policy)
 }
 
 /// Decode unsigned 8/10/12/16-bit monochrome, indexed RGB, straight RGBA
@@ -163,7 +210,7 @@ pub fn decode_native_with_backend(
             )
             .into());
         }
-        return Ok(indexed(&item, info, &palette, backend)?.image);
+        return Ok(indexed(&item, info, &palette, backend, IndexPolicy::Strict)?.image);
     }
     let shape = shape(info.chroma, info.depth);
     let mut output = shape.blank(w, h)?;

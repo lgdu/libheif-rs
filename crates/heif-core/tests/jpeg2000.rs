@@ -124,3 +124,27 @@ fn reject_invalid_palette_columns_and_counts() {
     assert!(palette(&[0, 1, 1, 0, 2], 4096).is_err());
     assert!(components(b"\0\0\0\x0bpclr\xff\xff\0").is_err());
 }
+
+#[test]
+fn typed_tables_range_check_padding_and_the_combined_allocation_budget() {
+    use heif_core::jpeg2000::{PaletteColumn, PaletteTable};
+    let columns = [(1, true), (8, false), (12, true), (16, true)]
+        .map(|(depth, signed)| PaletteColumn { depth, signed });
+    let t = PaletteTable::new(&columns, vec![1, 128, 4095, 32768, 0, 255, 2048, 65535]).unwrap();
+    let mut data = t.to_box();
+    let parse = |b: &[u8], limit| {
+        PaletteTable::parse(heif_core::Boxes::new(b).next().unwrap().unwrap(), limit)
+    };
+    assert_eq!(parse(&data, 20), Ok(t.clone()));
+    assert_eq!(parse(&data, 19), Err(ItemError::Limit));
+    assert_eq!(columns[0].value(1).unwrap(), -1);
+    assert_eq!(columns[2].value(2048).unwrap(), -2048);
+    assert_eq!(columns[3].value(32768).unwrap(), -32768);
+    assert!(columns[0].value(2).is_err());
+    assert!(PaletteTable::new(&columns, vec![1, 2, 4096, 0]).is_err());
+    data[15] = 255;
+    data[17] = 255;
+    assert_eq!(parse(&data, 20), Ok(t));
+    data[17] = 0x8f;
+    assert!(parse(&data, 20).is_err());
+}

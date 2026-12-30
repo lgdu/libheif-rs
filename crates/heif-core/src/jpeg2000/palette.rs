@@ -1,33 +1,49 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-use super::{Boxes, Codestream, Error, Property, Result};
+use super::{Boxes, Codestream, Error, PaletteColumn, PaletteTable, Property, Result};
 use crate::Nclx;
 
 #[derive(Debug)]
 struct Opacity {
     column: usize,
-    depth: u8,
+    format: PaletteColumn,
     premultiplied: bool,
 }
 
-/// One index per pixel. RGB shares an unsigned precision. An optional
-/// whole-image opacity channel may use a different unsigned precision.
+/// One index per pixel. RGB and optional whole-image opacity each
+/// retain their own precision and signedness.
 /// Channel association in cdef is applied *after* the cmap lookup.
 #[derive(Debug)]
 pub struct RgbPalette {
-    depth: u8,
+    formats: [PaletteColumn; 3],
+    signed_index: bool,
     entries: Vec<u16>,
     columns: [usize; 3],
     opacity: Option<Opacity>,
 }
 
 impl RgbPalette {
+    /// Largest of the RGB precisions. For native output use [Self::rgb_columns].
     pub fn depth(&self) -> u8 {
-        self.depth
+        self.formats.iter().map(|f| f.depth).max().unwrap()
+    }
+
+    /// RGB formats in reconstructed channel order, independent of PCLR order.
+    pub fn rgb_columns(&self) -> [PaletteColumn; 3] {
+        self.formats
+    }
+    pub fn alpha_column(&self) -> Option<PaletteColumn> {
+        self.opacity.as_ref().map(|a| a.format)
+    }
+    pub fn signed_index(&self) -> bool {
+        self.signed_index
+    }
+    pub fn rows(&self) -> usize {
+        self.entries.len() / (3 + usize::from(self.opacity.is_some()))
     }
 
     /// Precision of the opacity samples, if present.
     pub fn alpha_depth(&self) -> Option<u8> {
-        self.opacity.as_ref().map(|a| a.depth)
+        self.alpha_column().map(|a| a.depth)
     }
 
     /// True for cdef type 2. The returned colour samples retain their association.
@@ -43,7 +59,8 @@ impl RgbPalette {
             .ok_or(Error::Invalid("pclr index"))
     }
 
-    /// Return RGB at its original precision. Invalid indices are data errors.
+    /// Return RGB code words at their original precision. Signed values use
+    /// the low bits in two's complement. Invalid indices are data errors.
     pub fn rgb(&self, index: u16) -> Result<[u16; 3]> {
         let row = self.row(index)?;
         Ok(self.columns.map(|column| row[column]))
@@ -57,12 +74,30 @@ impl RgbPalette {
         let a = self
             .opacity
             .as_ref()
-            .map_or_else(|| u16::MAX >> (16 - self.depth), |a| row[a.column]);
+            .map_or_else(|| u16::MAX >> (16 - self.depth()), |a| row[a.column]);
         Ok([r, g, b, a])
     }
 }
 
 impl Codestream {
+    /// Check the codestream and its J2K header together. Signed indices
+    /// require an explicit palette. Direct images still require unsigned samples.
+    pub fn parse_still(
+        packet: &[u8],
+        header: &[u8],
+        color: Option<Nclx>,
+    ) -> Result<(Self, Option<RgbPalette>)> {
+        let (info, signed) = Self::parse_components(packet)?;
+        let mut palette = info.still_palette(header, color)?;
+        if signed {
+            palette
+                .as_mut()
+                .ok_or(Error::Unsupported("signed JPEG 2000 direct component"))?
+                .signed_index = true;
+        }
+        Ok((info, palette))
+    }
+
     /// Validate a direct image or an explicitly tagged full-range RGB(A)
     /// palette. Callers handling only direct codestream planes should keep
     /// using [Self::check_header] so they cannot expose indices as luma.
@@ -82,22 +117,21 @@ impl Codestream {
                 ));
             }
             // Up to 65535 four-column rows, plus one precision per column.
-            let Property::Palette { depths, entries } = Property::parse(child, 8 * 65535 + 4)?
-            else {
-                unreachable!()
-            };
-            if !matches!(depths.len(), 3 | 4) {
+            let table = PaletteTable::parse(child, 8 * 65535 + 4)?;
+            let formats: Vec<_> = table.columns().collect();
+            let entries = table.entries;
+            if !matches!(formats.len(), 3 | 4) {
                 return Err(Error::Unsupported("pclr RGB or RGBA columns"));
             }
             if entries.is_empty()
-                || entries.len() / depths.len()
+                || entries.len() / formats.len()
                     > 1usize.checked_shl(self.depth.into()).ok_or(Error::Limit)?
             {
                 return Err(Error::Invalid("pclr row count"));
             }
-            palette = Some((depths, entries));
+            palette = Some((formats, entries));
         }
-        let Some((depths, entries)) = palette else {
+        let Some((formats, entries)) = palette else {
             self.check_header(header)?;
             return Ok(None);
         };
@@ -119,7 +153,7 @@ impl Codestream {
         }
         let channels = channels.ok_or(Error::Missing("cdef"))?;
         let mappings = mappings.ok_or(Error::Missing("cmap"))?;
-        if channels.len() != depths.len() || mappings.len() != depths.len() {
+        if channels.len() != formats.len() || mappings.len() != formats.len() {
             return Err(Error::Invalid("indexed channel count"));
         }
         let mut columns = [None; 3];
@@ -136,7 +170,9 @@ impl Codestream {
                 return Err(Error::Unsupported("palette component mapping"));
             }
             let column = usize::from(m.column);
-            let &depth = depths.get(column).ok_or(Error::Invalid("palette column"))?;
+            let &format = formats
+                .get(column)
+                .ok_or(Error::Invalid("palette column"))?;
             match (c.kind, c.association) {
                 (0, 1..=3) => {
                     if columns[usize::from(c.association - 1)]
@@ -149,7 +185,7 @@ impl Codestream {
                 (1 | 2, 0) if opacity.is_none() => {
                     opacity = Some(Opacity {
                         column,
-                        depth,
+                        format,
                         premultiplied: c.kind == 2,
                     });
                 }
@@ -159,12 +195,9 @@ impl Codestream {
         let [Some(r), Some(g), Some(b)] = columns else {
             return Err(Error::Invalid("incomplete indexed RGB"));
         };
-        let depth = depths[r];
-        if !matches!(depth, 8 | 10 | 12 | 16) || depths[g] != depth || depths[b] != depth {
-            return Err(Error::Unsupported("pclr RGB precision"));
-        }
         Ok(Some(RgbPalette {
-            depth,
+            formats: [formats[r], formats[g], formats[b]],
+            signed_index: false,
             entries,
             columns: [r, g, b],
             opacity,

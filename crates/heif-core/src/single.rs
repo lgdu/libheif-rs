@@ -156,10 +156,10 @@ impl<'a> SingleImage<'a> {
 
     /// As [Self::mux_jpeg2000], optionally omitting the NCLX property.
     pub fn mux_jpeg2000_with_profile(self, color: Option<Nclx>) -> Result<Vec<u8>, ItemError> {
-        let Self::Jpeg2000 { packet, .. } = self else {
+        let Self::Jpeg2000 { packet, header } = self else {
             return Err(ItemError::Invalid("JPEG 2000 item"));
         };
-        let s = crate::jpeg2000::Codestream::parse(packet)?;
+        let (s, _) = crate::jpeg2000::Codestream::parse_still(packet, header, color)?;
         self.with_pixel_aspect_ratio(1, 1)
             .write(s.width, s.height, s.depth, s.chroma, color)
     }
@@ -292,7 +292,7 @@ impl SingleImageWriter<'_> {
     ) -> Result<Vec<u8>, ItemError> {
         use ItemError::{Invalid, Limit};
         let mut mono = chroma == 0;
-        let mut pixel_depth = depth;
+        let mut pixel_depth = [depth; 3];
         let mut opacity_depth = None;
         let ratio = self.pixel_aspect_ratio;
         let mut miaf_profile = true;
@@ -332,12 +332,12 @@ impl SingleImageWriter<'_> {
                 )
             }
             SingleImage::Jpeg2000 { header, packet } => {
-                let s = crate::jpeg2000::Codestream::parse(packet)?;
-                if let Some(palette) = s.still_palette(header, color)? {
+                let (s, palette) = crate::jpeg2000::Codestream::parse_still(packet, header, color)?;
+                if let Some(palette) = palette {
                     // SIZ describes one index. Describe the reconstructed
                     // channels, including any separate opacity precision.
                     mono = false;
-                    pixel_depth = palette.depth();
+                    pixel_depth = palette.rgb_columns().map(|c| c.depth);
                     opacity_depth = palette.alpha_depth();
                 } else if !mono && color.is_some_and(|c| c.matrix == 0) {
                     return Err(Invalid("JPEG 2000 direct RGB"));
@@ -510,12 +510,31 @@ impl SingleImageWriter<'_> {
         } else if let Some(alpha) = opacity_depth {
             out.leaf(
                 b"pixi",
-                &[0, 0, 0, 0, 4, pixel_depth, pixel_depth, pixel_depth, alpha],
+                &[
+                    0,
+                    0,
+                    0,
+                    0,
+                    4,
+                    pixel_depth[0],
+                    pixel_depth[1],
+                    pixel_depth[2],
+                    alpha,
+                ],
             );
         } else {
             out.leaf(
                 b"pixi",
-                &[0, 0, 0, 0, 3, pixel_depth, pixel_depth, pixel_depth],
+                &[
+                    0,
+                    0,
+                    0,
+                    0,
+                    3,
+                    pixel_depth[0],
+                    pixel_depth[1],
+                    pixel_depth[2],
+                ],
             );
         }
         if let Some((horizontal, vertical)) = ratio {

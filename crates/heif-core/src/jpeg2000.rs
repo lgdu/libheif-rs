@@ -9,6 +9,8 @@ use crate::{
 
 mod main_header;
 pub use main_header::{Component, MainHeader};
+mod table;
+pub use table::{PaletteColumn, PaletteTable};
 mod palette;
 pub use palette::RgbPalette;
 mod properties;
@@ -107,6 +109,14 @@ fn segment<'a>(r: &mut Reader<'a>) -> Result<Reader<'a>> {
 
 impl Codestream {
     pub fn parse(packet: &[u8]) -> Result<Self> {
+        let (info, signed) = Self::parse_components(packet)?;
+        if signed {
+            return Err(Error::Unsupported("signed JPEG 2000 direct component"));
+        }
+        Ok(info)
+    }
+
+    fn parse_components(packet: &[u8]) -> Result<(Self, bool)> {
         if packet.len() > 256 << 20 {
             return Err(Error::Limit);
         }
@@ -142,7 +152,12 @@ impl Codestream {
         if !matches!(count, 1 | 3) {
             return Err(Error::Unsupported("JPEG 2000 components"));
         }
-        let precision = siz.uint(1)? as u8;
+        let field = siz.uint(1)? as u8;
+        let signed = field & 128 != 0;
+        if signed && count != 1 {
+            return Err(Error::Unsupported("signed JPEG 2000 colour"));
+        }
+        let precision = field & 127;
         if !matches!(precision, 7 | 9 | 11 | 15) || siz.uint(2)? != 0x101 {
             return Err(Error::Unsupported(
                 "JPEG 2000 signedness, precision or sampling",
@@ -176,19 +191,22 @@ impl Codestream {
                 }
                 let (reversible, levels, progression, block_size) =
                     cod.ok_or(Error::Missing("JPEG 2000 COD"))?;
-                return Ok(Self {
-                    width,
-                    height,
-                    tile_width,
-                    tile_height,
-                    depth: precision + 1,
-                    chroma,
-                    high_throughput,
-                    reversible,
-                    levels,
-                    progression,
-                    block_size,
-                });
+                return Ok((
+                    Self {
+                        width,
+                        height,
+                        tile_width,
+                        tile_height,
+                        depth: precision + 1,
+                        chroma,
+                        high_throughput,
+                        reversible,
+                        levels,
+                        progression,
+                        block_size,
+                    },
+                    signed,
+                ));
             }
             let mut s = segment(&mut r)?;
             match marker {
