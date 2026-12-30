@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -126,6 +127,59 @@ func TestInterop(t *testing.T) {
 		check(err)
 		if thumb.GetWidth(ch) != 32 {
 			t.Fatal("resize")
+		}
+	}
+}
+
+// Retain only image handles. Context finalization must not invalidate a
+// thumbnail or depth image while another goroutine decodes the primary.
+func TestHandlesAcrossGC(t *testing.T) {
+	open := func() []*ImageHandle {
+		c, err := NewContext()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.ReadFromFile(os.Getenv("HEIF_TEST_RELATIONS")); err != nil {
+			t.Fatal(err)
+		}
+		h, err := c.GetPrimaryImageHandle()
+		if err != nil {
+			t.Fatal(err)
+		}
+		depths, thumbs := h.GetListOfDepthImageIDs(), h.GetListOfThumbnailIDs()
+		if len(depths) != 1 || len(thumbs) != 1 {
+			t.Fatal("missing auxiliaries")
+		}
+		d, err := h.GetDepthImageHandle(depths[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		th, err := h.GetThumbnail(thumbs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []*ImageHandle{h, d, th}
+	}
+	handles := open()
+	runtime.GC()
+	for round := 0; round < 3; round++ {
+		done := make(chan struct{}, len(handles))
+		for _, h := range handles {
+			go func(h *ImageHandle) {
+				defer func() { done <- struct{}{} }()
+				img, err := h.DecodeImage(ColorspaceRGB, ChromaInterleavedRGBA, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if img.GetWidth(ChannelInterleaved) != h.GetWidth() || img.GetHeight(ChannelInterleaved) != h.GetHeight() {
+					t.Error("decoded dimensions changed")
+				}
+			}(h)
+		}
+		runtime.GC()
+		for range handles {
+			<-done
 		}
 	}
 }
