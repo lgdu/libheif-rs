@@ -9,3 +9,6 @@ heif-heic = { path = "../../../crates/heif-heic" }
 [[bin]]
 name = "rust"
 path = "decode.rs"
+[[bin]]
+name = "icc-device"
+path = "icc_device.rs"

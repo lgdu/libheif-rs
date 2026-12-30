@@ -16,16 +16,10 @@ export HEIF_P218_LAYERS_OUTPUT=$scratch HEIF_P219_COLOUR_OUTPUT=$scratch
 export HEIF_P223_OUTPUT=$scratch/p223
 mkdir "$HEIF_P223_OUTPUT"
 cargo test --locked --offline -p heif-heic -p heif-avif --features encode --lib -- p218 p219_separate p223
-cargo build --locked --offline -p heif-heic --lib
-lib=$(realpath "${CARGO_TARGET_DIR:-target}/debug")
-args=(-L "dependency=$lib" -L "dependency=$lib/deps")
-for dir in "$lib"/build/*/*/out; do
-    if [[ -d "$dir" ]]; then args+=(-L "dependency=$dir"); fi
-done
-rustc --edition=2024 -D warnings "${args[@]}" --extern "heif_heic=$lib/libheif_heic.rlib" \
-  benchmarks/c-api/p218_device.rs -o "$scratch/runner"
+cargo build --locked --offline --manifest-path benchmarks/heic-hdr/src/Cargo.toml --bin icc-device \
+  --target-dir "$scratch/cargo"
 python3 benchmarks/c-api/p218_devices.py --prefix "$prefix" --rust "$work/rust/libheif.so.1" \
-  --runner "$scratch/runner" --layers "$scratch" --cache "${P218_PROFILES:-$work/device-profiles}" \
+  --runner "$scratch/cargo/debug/icc-device" --layers "$scratch" --cache "${P218_PROFILES:-$work/device-profiles}" \
   --download --output "$work/p219"
 python3 benchmarks/c-api/p219_colour.py --prefix "$prefix" --rust "$work/rust/libheif.so.1" \
   --layers "$scratch" --output "$work/p219"

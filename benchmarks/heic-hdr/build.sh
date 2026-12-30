@@ -7,7 +7,7 @@ export PKG_CONFIG_PATH="$UPSTREAM/de265-install/lib/pkgconfig:${PKG_CONFIG_PATH:
 test "$(pkg-config --modversion libde265)" = 1.1.3
 mkdir -p bin
 cc -std=c11 -O2 -Wall -Wextra src/rss.c -o bin/rss
-cargo build --manifest-path src/Cargo.toml --target-dir cargo --release --locked --offline
+cargo build --manifest-path src/Cargo.toml --bin rust --target-dir cargo --release --locked --offline
 install -m700 cargo/release/rust bin/rust
 sha256sum bin/rust bin/rss
 bash build-ref.sh
