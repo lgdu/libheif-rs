@@ -33,7 +33,9 @@
 
 ## Android 和 iOS
 
-[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS 动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS 静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip) · [Kotlin 和 Swift 示例](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
+[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS 动态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS 静态 XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip)
+
+[Kotlin 源码](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift 源码](tools/release/mobile/ios/HeifReader.swift) · [全部示例](examples/README.zh-CN.md) · [示例 ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
 
 两个移动端 SDK 都内置 HEIC 和 AVIF 解码器、AVIF 编码器和 sharpyuv-rs。HEIC 编码需另行提供 x265。[移动端接入指南](tools/release/mobile/README.zh-CN.md) · [校验值](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)
 

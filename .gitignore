@@ -3,6 +3,14 @@
 .DS_Store
 /.idea/
 /.vscode/
+# Local SDK and Android Studio output for the Kotlin example.
+/tools/release/mobile/android/example/libs/*.aar
+/tools/release/mobile/android/example/local.properties
+/tools/release/mobile/android/example/.idea/
+/tools/release/mobile/android/example/.gradle/
+/tools/release/mobile/android/example/.kotlin/
+/tools/release/mobile/android/example/.cxx/
+/tools/release/mobile/android/example/build/
 .env
 .env.*
 # Keep local corpora and profiling data outside version control.

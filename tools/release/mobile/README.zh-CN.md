@@ -18,7 +18,7 @@ grep -F "  $file" SHA256SUMS-mobile | shasum -a 256 -c
 
 ## Android
 
-将 AAR 放在应用模块的 `libs/» 下，在 `build.gradle.kts» 中加入依赖。
+将 AAR 放在应用模块的 `libs/` 下，在 `build.gradle.kts` 中加入依赖。
 
 ```kotlin
 dependencies {
@@ -26,7 +26,7 @@ dependencies {
 }
 ```
 
-在后台线程调用 `Heif.decode» 即可获得预乘 Alpha 的 `ARGB_8888» 位图。无效输入会抛出 `IllegalArgumentException»。
+在后台线程调用 `Heif.decode` 即可获得预乘 Alpha 的 `ARGB_8888` 位图。无效输入会抛出 `IllegalArgumentException`。
 
 ```kotlin
 import android.graphics.Bitmap
@@ -35,13 +35,13 @@ import io.github.lgdu.heif.Heif
 fun readPhoto(encoded: ByteArray): Bitmap = Heif.decode(encoded)
 ```
 
-[示例项目](android/example)支持从系统文件选择器打开本地照片。把 AAR 放进 `android/example/libs/»，用 Android Studio 打开 `android/example/»。示例使用 JDK 17、Gradle 8.11.1、SDK 35、NDK r28c 和 CMake 3.22.1。只用 Kotlin 接口的应用可以跳过 CMake 和 Prefab。
+[Android 示例项目](android/example)通过系统文件选择器打开本地照片。[MainActivity.kt](android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) 展示了如何在后台线程解码，再回到主线程显示图片。把 AAR 放进 `android/example/libs/`，用 Android Studio 打开 `android/example/`。示例使用 JDK 17、Gradle 8.11.1、SDK 35、NDK r28c 和 CMake 3.22.1。只用 Kotlin 接口的应用可以跳过 CMake 和 Prefab。
 
-C/C++ 客户端需在 Android 配置中启用 `buildFeatures { prefab = true }»。用 `find_package(libheif CONFIG REQUIRED)» 查找库，链接 `libheif::heif» 或 `libheif::heif_static»。静态链接时定义 `LIBHEIF_STATIC_BUILD»。只用静态库的原生应用可从 APK 中排除 `libheif.so» 和 `libheif_jni.so»。Kotlin 接口需要保留这两个文件。[CMake 示例](android/example/CMakeLists.txt)
+C/C++ 客户端需在 Android 配置中启用 `buildFeatures { prefab = true }`。用 `find_package(libheif CONFIG REQUIRED)` 查找库，链接 `libheif::heif` 或 `libheif::heif_static`。静态链接时定义 `LIBHEIF_STATIC_BUILD`。只用静态库的原生应用可从 APK 中排除 `libheif.so` 和 `libheif_jni.so`。Kotlin 接口需要保留这两个文件。[CMake 示例](android/example/CMakeLists.txt)
 
 ## iOS
 
-动态包和静态包二选一。解压后将 `libheif.xcframework» 和 [HeifReader.swift](ios/HeifReader.swift) 加入 Xcode 目标，在后台线程读取照片。返回的 `CGImage» 独立持有像素内存。
+动态包和静态包二选一。解压后将 `libheif.xcframework` 和 [HeifReader.swift](ios/HeifReader.swift) 加入 Xcode 目标，在后台线程读取照片。返回的 `CGImage` 独立持有像素内存。
 
 ```swift
 import Foundation
@@ -53,15 +53,15 @@ func readPhoto(at url: URL) throws -> CGImage {
 ```
 
 - 动态包选择 **Embed & Sign**，由 Xcode 使用应用的签名身份重新签名。
-- 静态包选择 **Do Not Embed**，链接 `Security»、`CoreFoundation»、`libiconv» 和 `libresolv»。C/C++ 客户端需定义 `LIBHEIF_STATIC_BUILD»。
-- 两个包的模块名都为 `libheif»。Swift Package Manager 的 `binaryTarget» 可直接使用相应 ZIP 的 SHA-256 值。
+- 静态包选择 **Do Not Embed**，链接 `Security`、`CoreFoundation`、`libiconv` 和 `libresolv`。C/C++ 客户端需定义 `LIBHEIF_STATIC_BUILD`。
+- 两个包的模块名都为 `libheif`。Swift Package Manager 的 `binaryTarget` 可直接使用相应 ZIP 的 SHA-256 值。
 
 ## 随包依赖与限制
 
 HEIC 解码使用 libde265-rs v0.1.2，AVIF 解码使用 dav1d 1.5.3，AVIF 编码使用 libaom 3.13.1。显式选择 SharpYUV 降采样时使用 [sharpyuv-rs 3cd5f96](https://github.com/lgdu/sharpyuv-rs/tree/3cd5f96d67e7a560e0f00bd73621c4e7042e58da)。这些库已编入移动端 SDK，应用无需另装。可参考 [AVIF 编码示例](roundtrip.c)。
 
-**默认不提供 HEIC 编码。** 包里没有 x265 编码器二进制，也不从文件系统加载插件。如已另行取得合适授权，可由宿主提供全局可见的 `x265_api_get_199»，调用 `heif_have_encoder_for_format(heif_compression_HEVC)» 检查是否可用。
+**默认不提供 HEIC 编码。** 包里没有 x265 编码器二进制，也不从文件系统加载插件。如已另行取得合适授权，可由宿主提供全局可见的 `x265_api_get_199`，调用 `heif_have_encoder_for_format(heif_compression_HEVC)` 检查是否可用。
 
-Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万像素。高位深、动画和色彩管理可使用 `<libheif/heif.h>» 或 `<libheif/heif_cxx.h>»。
+Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万像素。高位深、动画和色彩管理可使用 `<libheif/heif.h>` 或 `<libheif/heif_cxx.h>`。
 
 [移动端源码包](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz)包含固定版本的核心、依赖源码和构建脚本。安装好平台工具链后可[离线构建原生库](README.md#rebuild)。分发时应保留[许可声明](NOTICE.txt)，并核对 LGPL 对源码、重新链接及安装信息的要求，以及所用编解码器的许可和专利条款。

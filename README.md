@@ -33,7 +33,9 @@ Link `libheif::heif` or `libheif::heif_static` with CMake. Desktop static client
 
 ## Android and iOS
 
-[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS dynamic XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS static XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip) · [Kotlin and Swift examples](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
+[Android AAR](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-android.aar) · [iOS dynamic XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-dynamic.xcframework.zip) · [iOS static XCFramework](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-ios-static.xcframework.zip)
+
+[Kotlin source](tools/release/mobile/android/example/src/main/java/io/github/lgdu/heif/example/MainActivity.kt) · [Swift source](tools/release/mobile/ios/HeifReader.swift) · [All examples](examples/README.md) · [Examples ZIP](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-examples.zip)
 
 Both SDKs include HEIC and AVIF decoders, AVIF encoding and sharpyuv-rs. HEIC encoding requires a separate x265 provider. [Mobile setup](tools/release/mobile/README.md) · [Checksums](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/SHA256SUMS-mobile)
 
