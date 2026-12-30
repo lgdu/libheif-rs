@@ -26,10 +26,12 @@ case $target in
         if [[ $target == x86_64-* ]]; then arch=x86_64; cpu=x86_64; aom_cpu=x86_64; fi
         triple=$arch-apple-ios$ios_min$suffix
         sdkpath=$(xcrun --sdk "$platform" --show-sdk-path)
+        # The core x265 bridge sets _POSIX_C_SOURCE before any headers. Ask
+        # the Apple SDK for its extensions too, including RTLD_DEFAULT.
         for name in clang clang++; do
             cat > "$b/$name" <<EOF
 #!/bin/sh
-exec "$(xcrun --sdk "$platform" -f "$name")" -target "$triple" -isysroot "$sdkpath" "\$@"
+exec "$(xcrun --sdk "$platform" -f "$name")" -target "$triple" -isysroot "$sdkpath" -D_DARWIN_C_SOURCE=1 "\$@"
 EOF
             chmod +x "$b/$name"
         done
