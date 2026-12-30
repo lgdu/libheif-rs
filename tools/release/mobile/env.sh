@@ -5,6 +5,23 @@ set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source_rev=01c85ceff4198390a5a6677d9bde9c36bb3ab548
+# Release archives are immutable. Checkout tests use only the checked-out
+# commit, keep dependencies pinned, and cannot consume the release tarball.
+case ${MOBILE_CORE:-release} in
+    release) ;;
+    checkout)
+        if [[ -d $here/offline ]]; then
+            echo "Checkout mode requires a source checkout" >&2
+            exit 1
+        fi
+        source_rev=$(git -C "$here" rev-parse --verify 'HEAD^{commit}')
+        if [[ -n ${GITHUB_SHA:-} && $source_rev != "$GITHUB_SHA" ]]; then
+            echo "Mobile checkout and workflow revisions disagree" >&2
+            exit 1
+        fi
+        ;;
+    *) echo "MOBILE_CORE must be release or checkout" >&2; exit 1 ;;
+esac
 sdk=libheif-rs-0.2.0
 api=24
 ios_min=14.0

@@ -2,6 +2,10 @@ name: iOS SDK and Swift consumers
 on:
   workflow_dispatch:
     inputs:
+      candidate:
+        description: Test this checkout in a separate artifact instead of the pinned release
+        type: boolean
+        default: false
       apple:
         description: Hosted Apple Silicon build image
         type: choice
@@ -22,6 +26,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.85.0'
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      MOBILE_CORE: ${{ inputs.candidate && 'checkout' || 'release' }}
       MOBILE_WORK: ${{ github.workspace }}/target/mobile-ios
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
@@ -45,7 +50,7 @@ jobs:
         run: bash tools/release/mobile/ios/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mobile-ios
+          name: mobile-ios${{ inputs.candidate && '-candidate' || '' }}
           path: target/mobile-ios/dist/*
           if-no-files-found: error
           retention-days: 10

@@ -96,3 +96,9 @@ ls "$MOBILE_WORK/dist"
 The source archive supports offline native builds with preinstalled tools. Android's optional consumer test downloads Gradle and resolves plugins. Run `android/consumer.sh` and `android/verify.sh` after building to test on a fresh x86-64 emulator with KVM. The iOS build links all three slices and runs the arm64 simulator clients.
 
 Keep the SDK notices and comply with LGPL-3.0-or-later when redistributing the covered libraries. Static applications may need to provide relinkable object files and installation information. See [NOTICE.txt](NOTICE.txt).
+
+## Testing a development checkout
+
+The default build pins the core to `v0.2.0`. In a Git checkout, use a fresh `MOBILE_WORK` and set `MOBILE_CORE=checkout` to run the same consumers against the committed HEAD with the pinned codec dependencies. Offline source bundles only support the release build.
+
+Select `candidate` in either manual mobile workflow to build `mobile-android-candidate` or `mobile-ios-candidate`. These artifacts are excluded from release staging. Check `META-INF/libheif-rs/COMMIT` in the AAR or the root `COMMIT` in the XCFramework for the actual core revision.

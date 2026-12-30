@@ -49,4 +49,4 @@ python3 "$here/prepare.py" "$work"
     cargo metadata --offline --format-version 1 > /dev/null
     python3 "$here/prepare.py" "$work" --check-lock
 )
-echo "Prepared $sdk and libde265-rs v0.1.2"
+echo "Prepared $sdk at $source_rev and libde265-rs v0.1.2"

@@ -65,3 +65,9 @@ HEIC 解码使用 libde265-rs v0.1.2，AVIF 解码使用 dav1d 1.5.3，AVIF 编�
 Kotlin 和 Swift 示例读取 8 位主图，限制为 128 MiB 输入和 6400 万像素。高位深、动画和色彩管理可使用 `<libheif/heif.h>` 或 `<libheif/heif_cxx.h>`。
 
 [移动端源码包](https://github.com/lgdu/libheif-rs/releases/download/v0.2.0/libheif-rs-0.2.0-mobile-source.tar.gz)包含固定版本的核心、依赖源码和构建脚本。安装好平台工具链后可[离线构建原生库](README.md#rebuild)。分发时应保留[许可声明](NOTICE.txt)，并核对 LGPL 对源码、重新链接及安装信息的要求，以及所用编解码器的许可和专利条款。
+
+## 验证开发中的核心
+
+默认构建仍固定在 `v0.2.0`。在完整 Git 仓库中使用新的 `MOBILE_WORK` 目录，设置 `MOBILE_CORE=checkout`，可用当前 HEAD 的已提交源码和相同的编解码器依赖验证示例。离线源码包只支持固定版本。
+
+手动运行 Android 或 iOS 工作流时可勾选 `candidate`。验证产物名为 `mobile-android-candidate` 和 `mobile-ios-candidate`，不供发布流程取用。AAR 的 `META-INF/libheif-rs/COMMIT` 和 XCFramework 根目录的 `COMMIT` 标明实际核心提交。
